@@ -14,7 +14,11 @@ from mechanics.items.equipment.tables import (
     E3_SIGNATURE_PASSIVES,
     get_e3_signature_passive,
 )
-from mechanics.system.elements import CANONICAL_ELEMENTS
+from mechanics.system.elements import (
+    CANONICAL_ELEMENTS,
+    resolve_anomalous_element_key,
+    resolve_theme_key,
+)
 
 # -----------------------------------------------------------------------------
 # 1. Trait-Derived Weapon Matrices (Spec §5.2 & §5.3)
@@ -268,34 +272,6 @@ ACCESSORY_UTILITY_TAGS: Dict[str, List[str]] = {
 # 3. Shared Enchantment & Component Helpers
 # -----------------------------------------------------------------------------
 
-THEME_ALIASES: Dict[str, str] = {
-    "shock": "electric",
-    "lightning": "electric",
-    "arc": "electric",
-    "poison": "bio",
-    "venom": "bio",
-    "toxic": "bio",
-    "acid": "bio",
-    "frost": "ice",
-    "flame": "fire",
-    "aether": "arcane",
-    "shadow": "dark",
-    "radiant": "holy",
-    "psionic": "psychic",
-    "mental": "psychic",
-    "mind": "psychic",
-    "cognito": "psychic",
-    "neural": "psychic",
-}
-ANOMALOUS_THEME_TO_ELEM: Dict[str, str] = {
-    "shock": "electric",
-    "lightning": "electric",
-    "poison": "bio",
-    "arcane": "aether",
-    "holy": "aether",
-    "dark": "aether",
-    "psychic": "aether",
-}
 ELEMENT_CONVERT_KEYS: frozenset[str] = frozenset({
     *CANONICAL_ELEMENTS,
     "energy",
@@ -347,11 +323,8 @@ def carry_bonus_for_quality(q_tier: str) -> int:
 
 
 def normalize_theme(raw_theme: str | None) -> Optional[str]:
-    if not raw_theme:
-        return None
-    key = str(raw_theme).strip().lower().replace(" ", "_").replace("-", "_")
-    key = THEME_ALIASES.get(key, key)
-    return key if key in E3_SIGNATURE_PASSIVES else None
+    canon = resolve_theme_key(raw_theme)
+    return canon if canon and canon in E3_SIGNATURE_PASSIVES else None
 
 
 def resolve_anomalous_element(
@@ -359,9 +332,9 @@ def resolve_anomalous_element(
     element_override: str | None,
     rng_obj: Any,
 ) -> str:
-    raw_t = str(enchantment_theme or element_override or "").strip().lower()
-    mapped = ANOMALOUS_THEME_TO_ELEM.get(raw_t, raw_t)
-    return mapped if mapped in ANOMALOUS_ELEMENTS else str(rng_obj.choice(ANOMALOUS_ELEMENTS))
+    candidate = enchantment_theme if (enchantment_theme is not None and str(enchantment_theme).strip()) else element_override
+    mapped = resolve_anomalous_element_key(candidate)
+    return mapped if mapped and mapped in ANOMALOUS_ELEMENTS else str(rng_obj.choice(ANOMALOUS_ELEMENTS))
 
 
 def extract_component_overrides(components: Mapping[str, Any] | None) -> Dict[str, Any]:

@@ -20,14 +20,18 @@ import copy
 import json
 import random
 from functools import lru_cache
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from content.data_paths import ANOMALOUS_STARTER_CLASSES_PATH as _STARTER_CATALOG_PATH
 from mechanics.items.envelope import serialize_item
+from mechanics.items.equipment.tables import LEGACY_TIER_TO_DUAL_AXIS
+from mechanics.items.naming import compose_item_name
 from mechanics.system.elements import (
     ELEMENT_SIGNATURE_AILMENTS,
     map_element_to_anomalous_domain,
+    resolve_anomalous_element_key,
     resolve_canonical_element,
+    resolve_theme_key,
 )
 
 ANOMALOUS_MELEE_ARCHETYPES: List[str] = [
@@ -171,6 +175,7 @@ MODERN_NON_ANOMALOUS_SUFFIXES: Dict[int, List[str]] = {
     1: ["Mk.V", "of the Special Division", "of Zero-Tolerance", "of Supreme Containment"],
 }
 
+# Deprecated: kept for legacy weapons.py compatibility; prefer naming.compose_item_name().
 ANOMALOUS_ELEMENT_AFFIXES: Dict[str, Dict[str, List[str]]] = {
     "fire": {
         "prefixes": ["Thermokinetic", "Pyro-Resonant", "Cremation-Sealed", "Ignition-Warped"],
@@ -658,11 +663,6 @@ _ANOMALOUS_E_TIER_TO_LEGACY: Dict[str, int] = {
     "major": 2,
     "mythic": 1,
 }
-_ENRICHMENT_ELEMENT_ALIASES: Dict[str, str] = {
-    "shock": "electric",
-    "lightning": "electric",
-    "poison": "bio",
-}
 
 
 def apply_anomalous_gear_enrichment(
@@ -739,9 +739,8 @@ def apply_anomalous_gear_enrichment(
         return normalize_dual_tier_metadata(meta, scenario="anomalous_incursions")
 
     anom_tier_num = _ANOMALOUS_E_TIER_TO_LEGACY.get(canon_e, 3)
-    raw_elem = str(element if element is not None else (meta.get("element") or "")).strip().lower()
-    mapped_elem = map_element_to_anomalous_domain(raw_elem) if raw_elem else ""
-    norm_elem = _ENRICHMENT_ELEMENT_ALIASES.get(mapped_elem, mapped_elem)
+    raw_elem = str(element if element is not None else (meta.get("element") or "")).strip()
+    norm_elem = resolve_anomalous_element_key(raw_elem) if raw_elem else None
     chosen_elem = norm_elem if norm_elem in ANOMALOUS_ELEMENTS else _rng.choice(ANOMALOUS_ELEMENTS)
 
     if force_cursed is False:
@@ -1046,8 +1045,24 @@ def apply_anomalous_incursions_gear_rules(
             if base_name.startswith(old_p):
                 base_name = base_name[len(old_p):]
 
+    q_tier = str(metadata.get("quality_tier") or LEGACY_TIER_TO_DUAL_AXIS.get(item_tier, ("standard", "none"))[0])
+    raw_traits = metadata.get("traits")
+    if isinstance(raw_traits, Mapping):
+        traits: Mapping[str, Any] = raw_traits
+    else:
+        inferred_family = (
+            "firearm"
+            if arch in ANOMALOUS_RANGED_ARCHETYPES
+            else ("armor" if item_type == "Armor" else ("clothing" if item_type == "Clothing" else "blade"))
+        )
+        traits = {"family": inferred_family}
+    existing_parts = dict(metadata.get("name_parts") or {}) if isinstance(metadata.get("name_parts"), Mapping) else {}
+    if not existing_parts.get("pattern"):
+        existing_parts["pattern"] = base_name
+
     if is_anom:
-        elem = element or metadata.get("element")
+        raw_theme = str(element or metadata.get("enchantment_theme") or metadata.get("element") or "").strip()
+        elem = resolve_anomalous_element_key(raw_theme) if raw_theme else None
         if elem not in ANOMALOUS_ELEMENTS:
             elem = random.choice(ANOMALOUS_ELEMENTS)
         _inject_anomalous_properties(
@@ -1058,25 +1073,33 @@ def apply_anomalous_incursions_gear_rules(
             force_granted_spell=force_granted_spell,
             force_cursed=force_cursed,
         )
-        affix_info = ANOMALOUS_ELEMENT_AFFIXES.get(elem, ANOMALOUS_ELEMENT_AFFIXES["aether"])
-        prefix = random.choice(affix_info["prefixes"])
-        suffix = random.choice(affix_info["suffixes"])
-        if item_tier == 3:
-            new_name = f"[Anomalous] {prefix} {base_name}"
-        else:
-            new_name = f"[Anomalous] {prefix} {base_name} {suffix}"
+        canon_theme = resolve_theme_key(raw_theme) if raw_theme else None
+        if not canon_theme:
+            canon_theme = "physical" if elem == "physical" else ("arcane" if elem == "aether" else elem)
+        e_tier = {1: "mythic", 2: "major", 3: "minor"}.get(item_tier, "minor")
+        new_name, new_parts = compose_item_name(
+            arch or actual_slot.lower(),
+            traits,
+            quality_tier=q_tier,
+            enchantment_tier=e_tier,
+            enchantment_theme=canon_theme,
+            scenario=scenario,
+            name_parts=existing_parts,
+        )
     else:
         _strip_elemental_properties(metadata)
-        p_pool = MODERN_NON_ANOMALOUS_PREFIXES.get(item_tier, MODERN_NON_ANOMALOUS_PREFIXES[3])
-        prefix = random.choice(p_pool)
-        if item_tier == 3:
-            new_name = f"{prefix} {base_name}"
-        else:
-            s_pool = MODERN_NON_ANOMALOUS_SUFFIXES.get(item_tier, MODERN_NON_ANOMALOUS_SUFFIXES[2])
-            suffix = random.choice(s_pool)
-            new_name = f"{prefix} {base_name} {suffix}"
+        new_name, new_parts = compose_item_name(
+            arch or actual_slot.lower(),
+            traits,
+            quality_tier=q_tier,
+            enchantment_tier="none",
+            enchantment_theme=None,
+            scenario=scenario,
+            name_parts=existing_parts,
+        )
 
     metadata["name"] = new_name
+    metadata["name_parts"] = new_parts
     item["name"] = new_name
 
     # Sync granted spell, signature passive, wearable passives, purified status, and curse warning

@@ -14,6 +14,7 @@ REFINED_ELEMENTS: tuple[str, ...] = ("ice", "electric", "bio")
 METAPHYSICAL_ELEMENTS: tuple[str, ...] = ("arcane", "holy", "dark", "psychic")
 CANONICAL_ELEMENTS: tuple[str, ...] = PRIMAL_ELEMENTS + REFINED_ELEMENTS + METAPHYSICAL_ELEMENTS
 ALL_CANONICAL_DAMAGE_TYPES: tuple[str, ...] = CANONICAL_CHANNELS + CANONICAL_ELEMENTS
+CANONICAL_ENCHANT_THEMES: tuple[str, ...] = CANONICAL_ELEMENTS + ("defense", "agility")
 
 _ANOMALOUS_NATIVE_ELEMENTS: frozenset[str] = frozenset({
     "fire", "water", "wind", "earth", "ice", "electric", "bio", "physical", "aether",
@@ -24,8 +25,29 @@ _ANOMALOUS_PHYSICAL_GROUP: frozenset[str] = frozenset({"physical", "ballistic", 
 GROUPED_WARD_CLUSTERS: dict[str, tuple[str, ...]] = {
     "thermal_ward": ("fire", "ice"),
     "storm_ward": ("wind", "electric"),
+    "terra_ward": ("earth", "water"),
     "hazard_ward": ("bio",),
     "astral_ward": ("arcane", "holy", "dark", "psychic"),
+}
+
+THEME_SYNONYMS: dict[str, str] = {
+    "shock": "electric",
+    "lightning": "electric",
+    "arc": "electric",
+    "poison": "bio",
+    "venom": "bio",
+    "toxic": "bio",
+    "acid": "bio",
+    "frost": "ice",
+    "flame": "fire",
+    "aether": "arcane",
+    "shadow": "dark",
+    "radiant": "holy",
+    "psionic": "psychic",
+    "mental": "psychic",
+    "mind": "psychic",
+    "cognito": "psychic",
+    "neural": "psychic",
 }
 
 ELEMENT_SIGNATURE_AILMENTS: dict[str, str] = {
@@ -323,6 +345,31 @@ def map_element_to_anomalous_stability(dmg_type: str) -> str:
     return map_element_to_anomalous_domain(dmg_type)
 
 
+def resolve_theme_key(raw: str | None) -> str | None:
+    """Resolve a canonical enchantment theme or legacy synonym onto ``CANONICAL_ENCHANT_THEMES``."""
+    if not raw:
+        return None
+    key = str(raw).strip().lower().replace(" ", "_").replace("-", "_")
+    if not key:
+        return None
+    mapped = THEME_SYNONYMS.get(key, key)
+    return mapped if mapped in CANONICAL_ENCHANT_THEMES else None
+
+
+def resolve_anomalous_element_key(raw: str | None) -> str | None:
+    """Resolve an element, theme, or alias onto one of the 9 Anomalous domain elements."""
+    if not raw:
+        return None
+    key = str(raw).strip().lower().replace(" ", "_").replace("-", "_")
+    if not key:
+        return None
+    if key in _ANOMALOUS_NATIVE_ELEMENTS:
+        return key
+    theme_mapped = THEME_SYNONYMS.get(key, key)
+    mapped = map_element_to_anomalous_domain(theme_mapped)
+    return mapped if mapped in _ANOMALOUS_NATIVE_ELEMENTS else None
+
+
 def _normalize_genre_skin_bucket(scenario: dict[str, Any] | str | None) -> str:
     if isinstance(scenario, Mapping):
         raw = str(
@@ -461,12 +508,14 @@ __all__ = [
     "ALL_CANONICAL_DAMAGE_TYPES",
     "CANONICAL_CHANNELS",
     "CANONICAL_ELEMENTS",
+    "CANONICAL_ENCHANT_THEMES",
     "DAMAGE_TYPE_ALIASES",
     "ELEMENT_SIGNATURE_AILMENTS",
     "GROUPED_WARD_CLUSTERS",
     "METAPHYSICAL_ELEMENTS",
     "PRIMAL_ELEMENTS",
     "REFINED_ELEMENTS",
+    "THEME_SYNONYMS",
     "TYPE_AFFINITIES",
     "get_damage_type_aliases",
     "get_element_display_key",
@@ -475,7 +524,9 @@ __all__ = [
     "map_element_to_anomalous_domain",
     "map_element_to_anomalous_stability",
     "matches_damage_type",
+    "resolve_anomalous_element_key",
     "resolve_attack_subtype",
     "resolve_canonical_element",
     "resolve_elemental_status_reaction",
+    "resolve_theme_key",
 ]

@@ -23,6 +23,10 @@ from mechanics.items.equipment.tables import (
     QUALITY_TIER_ALIASES,
     get_tier_display_label,
 )
+from mechanics.system.elements import (
+    resolve_anomalous_element_key,
+    resolve_theme_key,
+)
 
 # -----------------------------------------------------------------------------
 # 1. Scenario Vocabulary Tables (All 9 Theme Families + Isekai)
@@ -245,14 +249,15 @@ SCENARIO_NAMING_VOCAB: Dict[str, Dict[str, Any]] = {
 _FANTASY_ENCHANT_PREFIXES: Dict[str, Tuple[str, str, str]] = {
     "fire": ("Ember-Forged", "Flame-Forged", "Sunfire"),
     "ice": ("Frost-Etched", "Glacial", "Absolute-Zero"),
-    "shock": ("Spark-Etched", "Storm-Wrought", "Tempest-Born"),
-    "poison": ("Venom-Etched", "Blight-Bound", "Deathblight"),
+    "electric": ("Spark-Etched", "Storm-Wrought", "Tempest-Born"),
+    "bio": ("Venom-Etched", "Blight-Bound", "Deathblight"),
     "holy": ("Blessed", "Radiant", "Seraphic"),
     "dark": ("Shadow-Forged", "Abyssal", "Eclipse-Forged"),
     "earth": ("Stone-Bound", "Tectonic", "Titan-Hewn"),
     "water": ("Tide-Touched", "Torrential", "Leviathan"),
     "wind": ("Zephyr-Carved", "Gale-Woven", "Sky-Sovereign"),
     "arcane": ("Rune-Etched", "Runic", "Astral"),
+    "psychic": ("Mind-Etched", "Psionic", "Cerebral"),
     "defense": ("Ward-Etched", "Bulwark", "Aegis-Bound"),
     "agility": ("Fleet-Carved", "Zephyr", "Quicksilver"),
 }
@@ -260,14 +265,15 @@ _FANTASY_ENCHANT_PREFIXES: Dict[str, Tuple[str, str, str]] = {
 _STEAMPUNK_ENCHANT_PREFIXES: Dict[str, Tuple[str, str, str]] = {
     "fire": ("Spark-Valved", "Pyre-Pressurized", "Boiler-Sun"),
     "ice": ("Cryo-Valved", "Frost-Jacketed", "Zero-Gauge"),
-    "shock": ("Galvanic", "Voltaic", "Tesla-Wound"),
-    "poison": ("Vitriol-Laced", "Alchemical", "Miasma-Sealed"),
+    "electric": ("Galvanic", "Voltaic", "Tesla-Wound"),
+    "bio": ("Vitriol-Laced", "Alchemical", "Miasma-Sealed"),
     "holy": ("Brass-Consecrated", "Aether-Blessed", "Solar-Clockwork"),
     "dark": ("Soot-Shrouded", "Umbral-Valved", "Eclipse-Geared"),
     "earth": ("Piston-Weighted", "Iron-Boiler", "Tectonic-Geared"),
     "water": ("Steam-Condensed", "Hydro-Valved", "Tidal-Pressurized"),
     "wind": ("Pneumatic", "Aether-Vented", "Zephyr-Turbine"),
     "arcane": ("Aether-Tuned", "Aether-Infused", "Aetheric"),
+    "psychic": ("Mesmeric", "Aether-Neural", "Phrenic-Geared"),
     "defense": ("Rivet-Warded", "Boiler-Shielded", "Aegis-Geared"),
     "agility": ("Escapement-Tuned", "Gyro-Balanced", "Chrono-Wound"),
 }
@@ -275,9 +281,7 @@ _STEAMPUNK_ENCHANT_PREFIXES: Dict[str, Tuple[str, str, str]] = {
 _ANOMALOUS_ENCHANT_PREFIXES: Dict[str, Tuple[str, str, str]] = {
     "fire": ("Pyro-Latent", "Thermokinetic", "Cremation-Sealed"),
     "ice": ("Cryo-Latent", "Cryo-Resonant", "Zero-Kelvin"),
-    "shock": ("Static-Latent", "Electro-Anomalous", "Fulminating"),
     "electric": ("Static-Latent", "Electro-Anomalous", "Fulminating"),
-    "poison": ("Bio-Latent", "Bio-Aberrant", "Contagion-Warped"),
     "bio": ("Bio-Latent", "Bio-Aberrant", "Contagion-Warped"),
     "holy": ("Ofuda-Touched", "Shrine-Resonant", "Astral-Sanctified"),
     "dark": ("Void-Latent", "Void-Touched", "Event-Horizon"),
@@ -287,6 +291,7 @@ _ANOMALOUS_ENCHANT_PREFIXES: Dict[str, Tuple[str, str, str]] = {
     "physical": ("Vector-Latent", "Kinetic-Amplified", "Monomolecular"),
     "aether": ("Hume-Latent", "Hume-Warped", "Non-Euclidean"),
     "arcane": ("Hume-Latent", "Hume-Warped", "Non-Euclidean"),
+    "psychic": ("Cognito-Latent", "Cognito-Resonant", "Noospheric"),
     "defense": ("Phase-Latent", "Hume-Stabilized", "Bastion-Locked"),
     "agility": ("Phase-Latent", "Vector-Shifted", "Blink-Calibrated"),
 }
@@ -294,14 +299,15 @@ _ANOMALOUS_ENCHANT_PREFIXES: Dict[str, Tuple[str, str, str]] = {
 _FANTASY_E3_EPITHETS: Dict[str, Tuple[str, ...]] = {
     "fire": ("of Dawn", "of the Inferno", "of Ignition"),
     "ice": ("of Winter", "of the Glacier", "of Permafrost"),
-    "shock": ("of Thunder", "of the Tempest", "of Lightning"),
-    "poison": ("of Decay", "of the Black Serpent", "of Blight"),
+    "electric": ("of Thunder", "of the Tempest", "of Lightning"),
+    "bio": ("of Decay", "of the Black Serpent", "of Blight"),
     "holy": ("of Dawn", "of Grace", "of Celestial Light"),
     "dark": ("of the Eclipse", "of Shadows", "of the Abyss"),
     "earth": ("of the Monolith", "of Tremors", "of Stone"),
     "water": ("of the Tides", "of the Deep", "of Deluge"),
     "wind": ("of the Gale", "of the Zephyr", "of the Sky"),
     "arcane": ("of Arcana", "of Astral Ruin", "of Leylines"),
+    "psychic": ("of the Mind's Eye", "of Lucidity", "of Psychic Ruin"),
     "defense": ("of the Bastion", "of the Guardian", "of Fortitude"),
     "agility": ("of Swiftness", "of the Phantom", "of Quicksilver"),
 }
@@ -309,14 +315,15 @@ _FANTASY_E3_EPITHETS: Dict[str, Tuple[str, ...]] = {
 _STEAMPUNK_E3_EPITHETS: Dict[str, Tuple[str, ...]] = {
     "fire": ("of the High Boiler", "of Furnace Ignition", "of Brass Flame"),
     "ice": ("of Cryo-Pressure", "of Frost-Condensation", "of Stasis"),
-    "shock": ("of Galvanic Induction", "of the Dynamo", "of Voltaic Arc"),
-    "poison": ("of Alchemical Vitriol", "of the Alembic", "of Corrosion"),
+    "electric": ("of Galvanic Induction", "of the Dynamo", "of Voltaic Arc"),
+    "bio": ("of Alchemical Vitriol", "of the Alembic", "of Corrosion"),
     "holy": ("of Radiant Brass", "of the Grand Bell", "of Dawn"),
     "dark": ("of the Black Valve", "of Soot & Shadow", "of Eclipse"),
     "earth": ("of the Iron Piston", "of Heavy Flywheel", "of Stone"),
     "water": ("of Endless Steam", "of the Condenser", "of High Tide"),
     "wind": ("of Pneumatic Shear", "of the Brass Turbine", "of Zephyr"),
     "arcane": ("of Aetheric Resonance", "of Clockwork Mastery", "of the Ether"),
+    "psychic": ("of the Mesmer Coil", "of Lucid Thought", "of the Aether-Mind"),
     "defense": ("of the Ironclad", "of Boiler Bastion", "of Riveted Guard"),
     "agility": ("of Perpetual Motion", "of the Escapement", "of Precision"),
 }
@@ -324,9 +331,7 @@ _STEAMPUNK_E3_EPITHETS: Dict[str, Tuple[str, ...]] = {
 _ANOMALOUS_E3_CODENAMES: Dict[str, Tuple[str, ...]] = {
     "fire": ("Emberwell", "Pyreline", "Flashpoint"),
     "ice": ("Frostlock", "Zero-Kelvin", "Rimegate"),
-    "shock": ("Arcbreak", "Dead-Channel", "Voltwire"),
     "electric": ("Arcbreak", "Dead-Channel", "Voltwire"),
-    "poison": ("Sporeveil", "Blightcell", "Miasma-9"),
     "bio": ("Sporeveil", "Blightcell", "Miasma-9"),
     "holy": ("Dawnseal", "Shrinegate", "Kagura-Zero"),
     "dark": ("Voidglass", "Null-Eclipse", "Event-Zero"),
@@ -336,19 +341,9 @@ _ANOMALOUS_E3_CODENAMES: Dict[str, Tuple[str, ...]] = {
     "physical": ("Vectorlock", "Apex-Shear", "Impact-Zero"),
     "aether": ("Nullvector", "Hume-Zero", "Riftkey"),
     "arcane": ("Nullvector", "Hume-Zero", "Riftkey"),
+    "psychic": ("Mindglass", "Cognito-Zero", "Noosphere"),
     "defense": ("Aegis-Null", "Bastion-IX", "Phasewall"),
     "agility": ("Blinkstep", "Slipvector", "Phantom-IV"),
-}
-
-_THEME_SYNONYMS: Dict[str, str] = {
-    "flame": "fire",
-    "frost": "ice",
-    "lightning": "shock",
-    "electric": "shock",
-    "bio": "poison",
-    "radiant": "holy",
-    "shadow": "dark",
-    "aether": "arcane",
 }
 
 
@@ -545,7 +540,13 @@ def _resolve_enchant_strings(
     is_anom = vocab_key == "anomalous_incursions" or is_anomalous_incursions_scenario(scenario)
     is_steam = vocab_key == "steampunk"
     raw_t = str(enchantment_theme or "arcane").strip().lower().replace(" ", "_").replace("-", "_")
-    theme = raw_t if raw_t in _ANOMALOUS_ENCHANT_PREFIXES else _THEME_SYNONYMS.get(raw_t, "arcane")
+    if is_anom:
+        if raw_t in ("physical", "aether"):
+            theme = raw_t
+        else:
+            theme = resolve_theme_key(raw_t) or resolve_anomalous_element_key(raw_t) or "aether"
+    else:
+        theme = resolve_theme_key(raw_t) or "arcane"
 
     tier_idx = 0 if e_tier == "minor" else (1 if e_tier == "major" else 2)
 

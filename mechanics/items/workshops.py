@@ -30,7 +30,6 @@ from mechanics.items.equipment.metadata import (
 )
 from mechanics.items.equipment.slots import normalize_slot_alias
 from mechanics.items.equipment.tables import (
-    E3_SIGNATURE_PASSIVE_ALIASES,
     E3_SIGNATURE_PASSIVES,
     ENCHANTMENT_PREMIUMS,
     ENCHANTMENT_TIERS,
@@ -51,7 +50,11 @@ from mechanics.items.synthesizer import (
 )
 from mechanics.items.synthesizer.matrices import carry_bonus_for_quality
 from mechanics.items.weapons import _sanitize_custom_weapon_name
-from mechanics.system.elements import is_elemental_or_metaphysical
+from mechanics.system.elements import (
+    is_elemental_or_metaphysical,
+    resolve_anomalous_element_key,
+    resolve_theme_key,
+)
 from mechanics.items.workshop_helpers import (
     apply_additive_anomalous_enchant,
     apply_additive_fantasy_enchant,
@@ -174,27 +177,6 @@ _MASTER_LOCATION_RE = re.compile(
 
 _STANDARD_THEMES: Tuple[str, ...] = tuple(E3_SIGNATURE_PASSIVES.keys())
 _ANOMALOUS_THEMES: Tuple[str, ...] = tuple(ANOMALOUS_ELEMENTS)
-
-_THEME_SYNONYMS: Dict[str, str] = dict(E3_SIGNATURE_PASSIVE_ALIASES)
-
-_ANOMALOUS_ELEM_SYNONYMS: Dict[str, str] = {
-    "shock": "electric",
-    "lightning": "electric",
-    "arc": "electric",
-    "poison": "bio",
-    "venom": "bio",
-    "toxic": "bio",
-    "acid": "bio",
-    "arcane": "aether",
-    "holy": "aether",
-    "dark": "aether",
-    "psychic": "aether",
-    "psionic": "aether",
-    "mental": "aether",
-    "mind": "aether",
-    "cognito": "aether",
-    "neural": "aether",
-}
 
 _JSON_TAG_RE = re.compile(
     r"\[(?:ITEM|GEAR|SPELLBOOK|CONSUMABLE|DIGITAL)_JSON\]\s*(?:\{.*\})?",
@@ -348,19 +330,19 @@ def _compute_discount_factor(
 
 
 def _validate_and_normalize_theme(raw_theme: str | None, *, is_anom: bool, fallback: str | None = None) -> str:
-    candidate = str(raw_theme if raw_theme is not None and str(raw_theme).strip() else (fallback or "")).strip().lower().replace(" ", "_").replace("-", "_")
+    candidate = str(raw_theme if raw_theme is not None and str(raw_theme).strip() else (fallback or "")).strip()
     if is_anom:
-        mapped = _ANOMALOUS_ELEM_SYNONYMS.get(candidate, candidate)
-        if mapped in _ANOMALOUS_THEMES:
-            return mapped
         if not candidate:
             return "aether"
+        mapped = resolve_anomalous_element_key(candidate)
+        if mapped and mapped in _ANOMALOUS_THEMES:
+            return mapped
         raise ValueError(f"Unsupported anomalous resonance element '{raw_theme}'.")
-    mapped = _THEME_SYNONYMS.get(candidate, candidate)
-    if mapped in _STANDARD_THEMES:
-        return mapped
     if not candidate:
         return "arcane"
+    mapped = resolve_theme_key(candidate)
+    if mapped and mapped in _STANDARD_THEMES:
+        return mapped
     raise ValueError(f"Unsupported enchantment theme '{raw_theme}'.")
 
 

@@ -10,6 +10,7 @@ from content.scenario_data import (
     resolve_scenario_key,
     resolve_tag_keys,
 )
+from mechanics.system.elements import THEME_SYNONYMS, resolve_theme_key
 
 # -----------------------------------------------------------------------------
 # 1. ARCHETYPES & ATTRIBUTE TAXONOMY
@@ -448,34 +449,13 @@ E3_SIGNATURE_PASSIVES: Dict[str, Dict[str, Any]] = {
     },
 }
 
-E3_SIGNATURE_PASSIVE_ALIASES: Dict[str, str] = {
-    "shock": "electric",
-    "lightning": "electric",
-    "arc": "electric",
-    "poison": "bio",
-    "venom": "bio",
-    "toxic": "bio",
-    "acid": "bio",
-    "frost": "ice",
-    "flame": "fire",
-    "aether": "arcane",
-    "shadow": "dark",
-    "radiant": "holy",
-    "psionic": "psychic",
-    "mental": "psychic",
-    "mind": "psychic",
-    "cognito": "psychic",
-    "neural": "psychic",
-}
+E3_SIGNATURE_PASSIVE_ALIASES: Dict[str, str] = dict(THEME_SYNONYMS)
 
 
 def get_e3_signature_passive(theme: str | None) -> Dict[str, Any] | None:
     """Lookup an E3 signature passive entry by canonical theme or legacy alias."""
-    if not theme:
-        return None
-    key = str(theme).strip().lower().replace(" ", "_").replace("-", "_")
-    canon = E3_SIGNATURE_PASSIVE_ALIASES.get(key, key)
-    return E3_SIGNATURE_PASSIVES.get(canon)
+    canon = resolve_theme_key(theme)
+    return E3_SIGNATURE_PASSIVES.get(canon) if canon else None
 
 TIER_NAMES = {
     3: "Standard",
