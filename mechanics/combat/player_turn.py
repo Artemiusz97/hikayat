@@ -909,11 +909,13 @@ def resolve_player_step(
                     if isinstance(inscribed_roll, Mapping):
                         sp_id_ins = canonicalize_spell_id(str(sp_def_roll.get("id") or raw_sid_r or ""))
                         for key_ins in (sp_id_ins, raw_sid_r):
-                            if key_ins and isinstance(inscribed_roll.get(key_ins), (list, tuple, set)):
-                                for r_ins in inscribed_roll[key_ins]:
-                                    r_ins_low = str(r_ins or "").strip().lower()
-                                    if r_ins_low:
-                                        sp_affixes_roll.add(r_ins_low)
+                            if key_ins and key_ins in inscribed_roll and isinstance(inscribed_roll.get(key_ins), (list, tuple, set)):
+                                sp_affixes_roll = {
+                                    str(r_ins or "").strip().lower()
+                                    for r_ins in inscribed_roll[key_ins]
+                                    if str(r_ins or "").strip()
+                                }
+                                break
                     is_auto_hit_roll = bool(
                         is_auto_hit_roll
                         or sp_def_roll.get("auto_hit")

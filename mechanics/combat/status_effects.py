@@ -998,32 +998,39 @@ _WEAPON_COATING_ELEMENT_ALIASES: Dict[str, str] = {
 }
 
 _WEAPON_COATING_TAG_RE = re.compile(
-    r"^([a-z]+)\s+coating(?:\s+\[(\d+)%\])?(?:\s+\[(\d+)\s*turns?\])?$",
+    r"^([a-z]+)\s+(?:coating|imbue)(?:\s+\[(\d+)%\])?(?:\s+\[(\d+)\s*turns?\])?$",
     re.IGNORECASE,
 )
 
 
 def parse_weapon_coating_from_statuses(status_effects: Any) -> Optional[Dict[str, Any]]:
-    """Parse an active `<Elem> Coating [N turns]` (optional `[P%]`) status into a weapon coating dict."""
+    """Parse an active `<Elem> Coating [N turns]` or `<Elem> Imbue` status into a weapon coating dict."""
     if not status_effects:
         return None
     entries = _coerce_status_entries(status_effects)
     for entry in reversed(entries):
+        meta: Mapping[str, Any] = {}
         if isinstance(entry, Mapping):
-            raw_label = str((entry.get("metadata") or {}).get("raw_tag") or entry.get("name") or "").strip()
+            meta = entry.get("metadata") if isinstance(entry.get("metadata"), Mapping) else {}
+            raw_label = str(meta.get("raw_tag") or entry.get("name") or "").strip()
             fallback_rounds = entry.get("remaining_duration")
         else:
             raw_label = str(entry or "").strip()
             fallback_rounds = None
-        if not raw_label:
+        raw_elem = ""
+        pct_raw = None
+        turns_raw = None
+        if raw_label:
+            match = _WEAPON_COATING_TAG_RE.match(raw_label)
+            if match:
+                raw_elem = str(match.group(1) or "").strip().lower()
+                pct_raw = match.group(2)
+                turns_raw = match.group(3)
+        if not raw_elem and meta.get("is_weapon_coating") and meta.get("element"):
+            raw_elem = str(meta.get("element") or "").strip().lower()
+        if not raw_elem:
             continue
-        match = _WEAPON_COATING_TAG_RE.match(raw_label)
-        if not match:
-            continue
-        raw_elem = str(match.group(1) or "").strip().lower()
         canon_elem = _WEAPON_COATING_ELEMENT_ALIASES.get(raw_elem, raw_elem)
-        pct_raw = match.group(2)
-        turns_raw = match.group(3)
         if fallback_rounds is not None:
             try:
                 rounds = int(fallback_rounds)
@@ -1036,30 +1043,41 @@ def parse_weapon_coating_from_statuses(status_effects: Any) -> Optional[Dict[str
         if rounds <= 0:
             continue
         pct = max(0.1, min(1.0, int(pct_raw) / 100.0)) if pct_raw is not None else 1.0
-        return {
+        out: Dict[str, Any] = {
             "element": canon_elem,
             "rounds": rounds,
             "convert_pct": pct,
         }
+        if meta.get("expires_at_minute") is not None:
+            out["expires_at_minute"] = meta.get("expires_at_minute")
+        return out
     return None
 
 
 def is_weapon_coating_status(entry: Any) -> bool:
-    """Return True if a status entry represents an active elemental weapon coating tag."""
+    """Return True if a status entry represents an active elemental weapon coating or imbue tag."""
     if isinstance(entry, Mapping):
-        raw_label = str((entry.get("metadata") or {}).get("raw_tag") or entry.get("name") or "").strip()
+        meta = entry.get("metadata") if isinstance(entry.get("metadata"), Mapping) else {}
+        if meta.get("is_weapon_coating"):
+            return True
+        raw_label = str(meta.get("raw_tag") or entry.get("name") or "").strip()
     else:
         raw_label = str(entry or "").strip()
     return bool(raw_label and _WEAPON_COATING_TAG_RE.match(raw_label))
 
 
 def hydrate_weapon_coating(actor: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Ensure `actor['weapon_coating']` is hydrated from persisted `<Elem> Coating [N turns]` tags."""
+    """Ensure `actor['weapon_coating']` is hydrated from persisted `<Elem> Coating` / `<Elem> Imbue` tags."""
     if not isinstance(actor, dict):
         return None
     existing = actor.get("weapon_coating")
-    if isinstance(existing, dict) and existing.get("element") and int(existing.get("rounds", 0) or 0) > 0:
-        return existing
+    if isinstance(existing, dict) and existing.get("element"):
+        if int(existing.get("rounds", 0) or 0) > 0:
+            return existing
+        if existing.get("expires_at_minute") is not None:
+            hydrated = {**existing, "rounds": 3}
+            actor["weapon_coating"] = hydrated
+            return hydrated
     parsed = parse_weapon_coating_from_statuses(actor.get("status_effects"))
     if parsed is not None:
         actor["weapon_coating"] = parsed

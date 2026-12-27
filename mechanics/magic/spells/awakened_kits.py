@@ -528,15 +528,31 @@ def get_awakened_basic_strike(
 
 def get_actor_spell(spell_id: str, skill_progress: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """
-    Returns a per-actor shallow copy of `spell_id` with `duplicate_empowered` resolved
-    from `skill_progress['empowered_granted_spells']` without mutating shared SPELL_REGISTRY.
+    Returns a per-actor shallow copy of `spell_id` with `duplicate_empowered` and
+    authoritative per-character `inscribed_spell_runes` replacements resolved from
+    `skill_progress` without mutating shared SPELL_REGISTRY.
     """
-    sp = SPELL_REGISTRY.get(spell_id) or get_spell(spell_id)
+    from .catalog import canonicalize_spell_id
+
+    raw_id = str(spell_id or "").strip()
+    if not raw_id:
+        return None
+    canon_id = canonicalize_spell_id(raw_id)
+    sp = SPELL_REGISTRY.get(canon_id) or get_spell(canon_id) or SPELL_REGISTRY.get(raw_id) or get_spell(raw_id)
     if not isinstance(sp, dict):
         return None
-    empowered_set = set((skill_progress or {}).get("empowered_granted_spells") or [])
+    prog = skill_progress if isinstance(skill_progress, dict) else {}
+    empowered_set = set(prog.get("empowered_granted_spells") or [])
     out = dict(sp)
-    out["duplicate_empowered"] = spell_id in empowered_set
+    out["duplicate_empowered"] = (canon_id in empowered_set) or (raw_id in empowered_set)
+    inscribed = prog.get("inscribed_spell_runes")
+    if isinstance(inscribed, dict):
+        for key in (canon_id, raw_id):
+            if key and key in inscribed and isinstance(inscribed.get(key), (list, tuple, set)):
+                rep_runes = [str(r).strip().lower() for r in inscribed[key] if str(r or "").strip()]
+                out["runes"] = list(rep_runes)
+                out["affixes"] = list(rep_runes)
+                break
     return out
 
 

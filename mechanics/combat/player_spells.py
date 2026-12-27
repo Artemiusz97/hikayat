@@ -263,23 +263,23 @@ def _normalize_cast_mode_key(raw_mode: Any, spell: Mapping[str, Any], *, is_awk_
 
 
 def _collect_spell_runes(spell: Mapping[str, Any], skill_progress: Optional[Mapping[str, Any]]) -> Set[str]:
-    runes: Set[str] = {
-        str(x or "").strip().lower()
-        for x in (list(spell.get("affixes") or ()) + list(spell.get("runes") or ()))
-        if str(x or "").strip()
-    }
     if isinstance(skill_progress, Mapping):
         inscribed = skill_progress.get("inscribed_spell_runes")
         if isinstance(inscribed, Mapping):
             raw_id = str(spell.get("id") or "").strip()
             canon_id = canonicalize_spell_id(raw_id)
             for key in (canon_id, raw_id):
-                if key and isinstance(inscribed.get(key), (list, tuple, set)):
-                    for r in inscribed[key]:
-                        r_low = str(r or "").strip().lower()
-                        if r_low:
-                            runes.add(r_low)
-    return runes
+                if key and key in inscribed and isinstance(inscribed.get(key), (list, tuple, set)):
+                    return {
+                        str(r or "").strip().lower()
+                        for r in inscribed[key]
+                        if str(r or "").strip()
+                    }
+    return {
+        str(x or "").strip().lower()
+        for x in (list(spell.get("affixes") or ()) + list(spell.get("runes") or ()))
+        if str(x or "").strip()
+    }
 
 
 def _build_enemy_attrs(m: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
@@ -563,10 +563,10 @@ def resolve_player_spell_action(
         }
         spell = dict(fallback_base, _is_missing_spell_fallback=True)
         spell_runes = _collect_spell_runes(spell, sp_prog_dict)
-        eff_spell = dict(spell, duplicate_empowered=is_dup_emp, affixes=sorted(spell_runes))
+        eff_spell = dict(spell, duplicate_empowered=is_dup_emp, affixes=sorted(spell_runes), runes=sorted(spell_runes))
     else:
         spell_runes = _collect_spell_runes(spell, sp_prog_dict)
-        eff_spell = dict(spell, duplicate_empowered=is_dup_emp, affixes=sorted(spell_runes))
+        eff_spell = dict(spell, duplicate_empowered=is_dup_emp, affixes=sorted(spell_runes), runes=sorted(spell_runes))
         cast_mode_for_mp = _normalize_cast_mode_key(action.get("cast_mode"), eff_spell, is_awk_basic=is_awk_basic)
         mp_cost = compute_effective_spell_mp_cost(
             eff_spell,

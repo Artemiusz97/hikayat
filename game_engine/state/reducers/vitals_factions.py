@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from typing import Any
 
 import db
 from content import scenario_data
@@ -335,6 +336,11 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
         auth_ooc_thp = int((pre_vit.get("authorized_temp_hp_by_user") or {}).get(c_uid, 0) or 0)
         auth_ooc_hp = int((pre_vit.get("authorized_ooc_hp_by_user") or {}).get(c_uid, 0) or 0)
         auth_ooc_mp = int((pre_vit.get("consumable_mp_by_user") or {}).get(c_uid, 0) or 0)
+        has_staged_ooc_status = bool(
+            not pre_vit.get("_persisted_pre_turn")
+            and isinstance(pre_vit.get("staged_ooc_status_effects"), dict)
+            and c_uid in pre_vit["staged_ooc_status_effects"]
+        )
         needs_temp_hp_expire = (
             (not is_combat)
             and (not _combat_vitals_auth)
@@ -349,6 +355,7 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
         if (
             max(0, act_mp_for_c - spent_for_c) > 0
             or needs_temp_hp_expire
+            or has_staged_ooc_status
             or (not pre_vit.get("_persisted_pre_turn") and (auth_ooc_thp > 0 or auth_ooc_hp > 0 or auth_ooc_mp > 0))
         ):
             raw_cos.append({"name": char_entry["name"], "hp_change": 0, "mp_change": 0, "gold_change": 0})
@@ -683,7 +690,7 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
       if not isinstance(status_raw, list):
           status_raw = [status_raw] if status_raw else []
 
-      # Preserve active timed status effects on character (like Aroused [N turns]) already ticked
+      # Preserve active timed status effects on character (like Aroused [N turns] or timed Imbue dicts)
       char_status = char.get("status_effects", []) if isinstance(char, dict) else []
       if isinstance(char_status, str):
           try:
@@ -693,8 +700,41 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
       elif not isinstance(char_status, list):
           char_status = []
 
+      staged_ooc_st_map = pre_vit.get("staged_ooc_status_effects") if isinstance(pre_vit.get("staged_ooc_status_effects"), dict) else {}
+      staged_ooc_cl_map = pre_vit.get("staged_ooc_cleansed_by_user") if isinstance(pre_vit.get("staged_ooc_cleansed_by_user"), dict) else {}
+      if not pre_vit.get("_persisted_pre_turn") and user_id in staged_ooc_st_map and isinstance(staged_ooc_st_map[user_id], list):
+          char_status = list(staged_ooc_st_map[user_id])
+          cleansed_names = set(staged_ooc_cl_map.get(user_id) or ())
+          if cleansed_names:
+              status_raw = [
+                  s for s in status_raw
+                  if _status_effect_text(s).strip().lower() not in cleansed_names
+              ]
+          for ooc_s in char_status:
+              if isinstance(ooc_s, dict):
+                  ooc_nm = str(ooc_s.get("name") or "").strip().lower()
+                  if ooc_nm:
+                      status_raw = [
+                          s for s in status_raw
+                          if not (
+                              (isinstance(s, dict) and str(s.get("name") or "").strip().lower() == ooc_nm)
+                              or (isinstance(s, str) and ooc_nm in s.lower())
+                          )
+                      ]
+                      status_raw.append(ooc_s)
+              elif isinstance(ooc_s, str) and ooc_s.strip():
+                  if not any(ooc_s.strip().lower() == _status_effect_text(s).strip().lower() for s in status_raw):
+                      status_raw.append(ooc_s)
+
       for cs in char_status:
-          if isinstance(cs, str) and cs.strip():
+          if isinstance(cs, dict) and isinstance(cs.get("metadata"), dict) and cs["metadata"].get("expires_at_minute") is not None:
+              cs_nm = str(cs.get("name") or "").strip().lower()
+              if cs_nm and not any(
+                  (isinstance(s, dict) and str(s.get("name") or "").strip().lower() == cs_nm)
+                  for s in status_raw
+              ):
+                  status_raw.append(cs)
+          elif isinstance(cs, str) and cs.strip():
               if re.search(r"\[\d+\s*(?:turns?|min)\]", cs, re.IGNORECASE):
                   base_name = re.sub(r"\s*\[\d+\s*(?:turns?|min)\]", "", cs).strip().lower()
                   if not any(base_name in _status_effect_text(s).lower() for s in status_raw):
@@ -702,6 +742,26 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
 
       from content.character_data import sanitize_status_effects
       cleaned_status = sanitize_status_effects(status_raw)
+      if isinstance(session, dict) and (session.get("current_day") is not None or session.get("current_minute") is not None):
+          _st_day = max(1, int(session.get("current_day") or 1))
+          _st_min = int(session.get("current_minute") or 0)
+          _st_now_abs_1b = (_st_day * 1440) + _st_min
+          _st_now_abs_0b = ((_st_day - 1) * 1440) + _st_min
+          _non_expired: list[Any] = []
+          for _cs_entry in cleaned_status:
+              if isinstance(_cs_entry, dict):
+                  _cs_meta = _cs_entry.get("metadata") if isinstance(_cs_entry.get("metadata"), dict) else {}
+                  _exp_v = _cs_meta.get("expires_at_minute")
+                  if _exp_v is not None:
+                      try:
+                          _exp_i = int(_exp_v)
+                          _cmp_now = _st_now_abs_1b if _exp_i >= 1440 else _st_now_abs_0b
+                          if _exp_i <= _cmp_now:
+                              continue
+                      except (TypeError, ValueError):
+                          pass
+              _non_expired.append(_cs_entry)
+          cleaned_status = _non_expired
       if not is_combat:
           # Clear temporary combat turn buffs when transitioning outside combat
           cleaned_status = [

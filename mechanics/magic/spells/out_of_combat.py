@@ -182,18 +182,22 @@ def _strip_negative_statuses(actor: dict[str, Any], *, all_negative: bool = Fals
     return removed
 
 
-def _append_status(actor: dict[str, Any], entry: Any) -> None:
+def _coerce_actor_statuses(actor: Mapping[str, Any]) -> list[Any]:
     raw_status = actor.get("status_effects")
     if isinstance(raw_status, str):
         try:
             parsed = json.loads(raw_status)
-            effects = parsed if isinstance(parsed, list) else [raw_status]
+            return list(parsed) if isinstance(parsed, list) else ([raw_status] if raw_status.strip() else [])
         except Exception:
-            effects = [raw_status] if raw_status.strip() else []
-    elif isinstance(raw_status, list):
-        effects = list(raw_status)
-    else:
-        effects = []
+            return [raw_status] if raw_status.strip() else []
+    if isinstance(raw_status, list):
+        return list(raw_status)
+    return []
+
+
+def _append_status(actor: dict[str, Any], entry: Any) -> None:
+    raw_status = actor.get("status_effects")
+    effects = _coerce_actor_statuses(actor)
 
     if isinstance(entry, Mapping):
         nm_low = str(entry.get("name") or "").strip().lower()
@@ -432,7 +436,16 @@ def resolve_ooc_spell_cast(
                 f"without citing numbers."
             ),
             "skill_progress": progress,
-            "target_updates": [{"name": char_name, "mp": new_mp, "mp_delta": actual_gain}],
+            "actor_status_effects": _coerce_actor_statuses(char),
+            "target_updates": [
+                {
+                    "name": char_name,
+                    "is_player": True,
+                    "user_id": char.get("user_id"),
+                    "mp": new_mp,
+                    "mp_delta": actual_gain,
+                }
+            ],
         }
 
     # 3. Hybrid Catalyst OOC Resonance Scan
@@ -512,6 +525,7 @@ def resolve_ooc_spell_cast(
                 "expires_at_minute": None,
                 "scan_mode": "immediate_reveal",
                 "revealed_weaknesses": revealed_all,
+                "revealed_enemies": [dict(e) for e in visible_anomalies],
                 "resonance_scan_until_minute": None,
                 "stage_direction": (
                     f"[STAGE DIRECTION — RESONANCE SCAN]: {clean_actor} sweeps the nearby anomaly with a "
@@ -519,6 +533,7 @@ def resolve_ooc_spell_cast(
                     f"Narrate the qualitative sensory tell without citing numbers."
                 ),
                 "skill_progress": progress,
+                "actor_status_effects": _coerce_actor_statuses(char),
                 "target_updates": [],
             }
 
@@ -630,8 +645,8 @@ def resolve_ooc_spell_cast(
         expires_at_out = now_abs + OOC_IMBUE_DURATION_MINUTES
         for tgt in resolved_targets:
             raw_st = tgt.get("status_effects")
-            if isinstance(raw_st, list):
-                tgt["status_effects"] = [s for s in raw_st if not is_weapon_coating_status(s)]
+            kept_st = [s for s in _coerce_actor_statuses(tgt) if not is_weapon_coating_status(s)]
+            tgt["status_effects"] = json.dumps(kept_st) if isinstance(raw_st, str) else kept_st
             tgt["weapon_coating"] = {
                 "element": imbued_elem_out,
                 "expires_at_minute": expires_at_out,
@@ -648,6 +663,7 @@ def resolve_ooc_spell_cast(
                         "expires_at_minute": expires_at_out,
                         "duration_minutes": OOC_IMBUE_DURATION_MINUTES,
                         "element": imbued_elem_out,
+                        "is_weapon_coating": True,
                     },
                 },
             )
@@ -816,6 +832,7 @@ def resolve_ooc_spell_cast(
         "resonance_scan_until_minute": None,
         "stage_direction": stage_direction,
         "skill_progress": progress,
+        "actor_status_effects": _coerce_actor_statuses(char),
         "target_updates": target_updates,
     }
 

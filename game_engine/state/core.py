@@ -212,8 +212,12 @@ def resolve_pre_turn_vitals_and_resources(
     authorized_ooc_hp_by_user: dict[int, int] = {}
     staged_ooc_skill_progress: dict[int, dict] = {}
     staged_ooc_status_effects: dict[int, list] = {}
+    staged_ooc_cleansed_by_user: dict[int, list[str]] = {}
     staged_ooc_companion_updates: list[dict] = []
     staged_resonance_scan_until_minute: int | None = None
+    staged_nearby_enemies: list[dict] | None = None
+    staged_current_npcs: list[dict] | None = None
+    staged_extra_anomaly_lists: dict[str, list[dict]] = {}
     stage_directives: list[str] = []
 
     from mechanics.intimacy.intimate_excitement import is_intimate_action_label
@@ -298,8 +302,10 @@ def resolve_pre_turn_vitals_and_resources(
                         if isinstance(comp, dict):
                             party_comps_ooc.append(dict(comp))
                 sess_arg_ooc = session if (persist_db or not isinstance(session, dict)) else dict(session)
-                if isinstance(sess_arg_ooc, dict) and isinstance(session, dict) and isinstance(session.get("nearby_enemies"), list):
-                    sess_arg_ooc["nearby_enemies"] = [dict(e) if isinstance(e, dict) else e for e in session["nearby_enemies"]]
+                if isinstance(sess_arg_ooc, dict) and isinstance(session, dict) and not persist_db:
+                    for _anom_k in ("nearby_enemies", "current_npcs", "scene_anomalies", "anomalies", "active_anomalies"):
+                        if isinstance(session.get(_anom_k), list):
+                            sess_arg_ooc[_anom_k] = [dict(e) if isinstance(e, dict) else e for e in session[_anom_k]]
 
                 ooc_res = resolve_ooc_spell_cast(
                     session=sess_arg_ooc,
@@ -328,6 +334,7 @@ def resolve_pre_turn_vitals_and_resources(
                     if ooc_mp_gained > 0:
                         a_st["consumable_mp_gain"] += ooc_mp_gained
 
+                    persisted_actor_mp = False
                     for t_upd in (ooc_res.get("target_updates") or []):
                         if not isinstance(t_upd, dict):
                             continue
@@ -346,6 +353,8 @@ def resolve_pre_turn_vitals_and_resources(
                                     t_st["temp_hp_delta"] = max(int(t_st.get("temp_hp_delta") or 0), t_thp)
                                 if persist_db:
                                     net_mp_d = (ooc_mp_gained - ooc_mp_spent) if t_uid == actor_uid else 0
+                                    if t_uid == actor_uid:
+                                        persisted_actor_mp = True
                                     db.apply_hp_mp_delta(
                                         t_uid,
                                         hp_delta=h_gain,
@@ -363,16 +372,15 @@ def resolve_pre_turn_vitals_and_resources(
                         else:
                             staged_ooc_companion_updates.append(t_upd)
 
-                    if persist_db and ooc_mp_spent != 0 and not any(
-                        isinstance(tu, dict) and (tu.get("is_player") or tu.get("user_id") == actor_uid)
-                        for tu in (ooc_res.get("target_updates") or [])
-                    ):
+                    net_actor_mp = ooc_mp_gained - ooc_mp_spent
+                    if persist_db and not persisted_actor_mp and net_actor_mp != 0:
                         db.apply_hp_mp_delta(
                             actor_uid,
-                            mp_delta=(ooc_mp_gained - ooc_mp_spent),
+                            mp_delta=net_actor_mp,
                             character_id=acting_char.get("id"),
                             session_id=session_id or None,
                         )
+                        acting_char["mp"] = max(0, min(int(acting_char.get("max_mp") or 50), int(acting_char.get("mp") or 0) + net_actor_mp))
                     if persist_db:
                         act["_mp_already_deducted"] = True
 
@@ -393,8 +401,40 @@ def resolve_pre_turn_vitals_and_resources(
                             session["resonance_scan_until_minute"] = staged_resonance_scan_until_minute
                             if session_id:
                                 db.update_session(session_id, extra={"resonance_scan_until_minute": staged_resonance_scan_until_minute})
-                    raw_new_st_ooc = char_copy_ooc.get("status_effects")
-                    if raw_new_st_ooc != acting_char.get("status_effects"):
+                    if ooc_res.get("scan_mode") == "immediate_reveal" and isinstance(sess_arg_ooc, dict):
+                        _anom_db_upd: dict[str, Any] = {}
+                        if isinstance(sess_arg_ooc.get("nearby_enemies"), list) and sess_arg_ooc["nearby_enemies"]:
+                            staged_nearby_enemies = [dict(e) if isinstance(e, dict) else e for e in sess_arg_ooc["nearby_enemies"]]
+                            _anom_db_upd["nearby_enemies"] = staged_nearby_enemies
+                            if persist_db and isinstance(session, dict):
+                                session["nearby_enemies"] = staged_nearby_enemies
+                        if isinstance(sess_arg_ooc.get("current_npcs"), list) and any(
+                            isinstance(n, dict) and (n.get("is_anomaly") or n.get("is_hostile") or n.get("revealed_weaknesses") or n.get("hidden_weakness_revealed"))
+                            for n in sess_arg_ooc["current_npcs"]
+                        ):
+                            staged_current_npcs = [dict(n) if isinstance(n, dict) else n for n in sess_arg_ooc["current_npcs"]]
+                            _anom_db_upd["current_npcs"] = staged_current_npcs
+                            if persist_db and isinstance(session, dict):
+                                session["current_npcs"] = staged_current_npcs
+                        for _ek_a in ("scene_anomalies", "anomalies", "active_anomalies"):
+                            if isinstance(sess_arg_ooc.get(_ek_a), list) and sess_arg_ooc[_ek_a]:
+                                _copied_a = [dict(e) if isinstance(e, dict) else e for e in sess_arg_ooc[_ek_a]]
+                                staged_extra_anomaly_lists[_ek_a] = _copied_a
+                                _anom_db_upd.setdefault("extra", {})[_ek_a] = _copied_a
+                                if persist_db and isinstance(session, dict):
+                                    session[_ek_a] = _copied_a
+                        ooc_res["_staged_anomaly_updates"] = dict(_anom_db_upd)
+                        if persist_db and session_id and _anom_db_upd:
+                            db.update_session(session_id, **_anom_db_upd)
+                    cleansed_map_ooc = ooc_res.get("cleansed_by_target") or {}
+                    if isinstance(cleansed_map_ooc, dict) and cleansed_map_ooc.get(char_name):
+                        staged_ooc_cleansed_by_user[actor_uid] = [
+                            str(c).strip().lower() for c in cleansed_map_ooc[char_name] if c
+                        ]
+                    raw_new_st_ooc = ooc_res.get("actor_status_effects")
+                    if raw_new_st_ooc is None:
+                        raw_new_st_ooc = char_copy_ooc.get("status_effects")
+                    if raw_new_st_ooc != acting_char.get("status_effects") or ooc_res.get("imbue_element"):
                         if isinstance(raw_new_st_ooc, str):
                             try:
                                 parsed_new_st = json.loads(raw_new_st_ooc)
@@ -408,6 +448,9 @@ def resolve_pre_turn_vitals_and_resources(
                         staged_ooc_status_effects[actor_uid] = list_new_st
                         if persist_db:
                             db.set_status_effects(actor_uid, list_new_st, session_id=session_id or None, character_id=acting_char.get("id"))
+                            acting_char["status_effects"] = json.dumps(list_new_st) if isinstance(acting_char.get("status_effects"), str) else list(list_new_st)
+                            if ooc_res.get("imbue_element") and isinstance(char_copy_ooc.get("weapon_coating"), dict):
+                                acting_char["weapon_coating"] = dict(char_copy_ooc["weapon_coating"])
         else:
             act_mp_spent = int(act.get("mp_spent") or 0)
             if act_mp_spent > 0 and not act.get("_mp_already_deducted"):
@@ -1036,8 +1079,12 @@ def resolve_pre_turn_vitals_and_resources(
         "authorized_ooc_hp_by_user": authorized_ooc_hp_by_user,
         "staged_ooc_skill_progress": staged_ooc_skill_progress,
         "staged_ooc_status_effects": staged_ooc_status_effects,
+        "staged_ooc_cleansed_by_user": staged_ooc_cleansed_by_user,
         "staged_ooc_companion_updates": staged_ooc_companion_updates,
         "staged_resonance_scan_until_minute": staged_resonance_scan_until_minute,
+        "staged_nearby_enemies": staged_nearby_enemies,
+        "staged_current_npcs": staged_current_npcs,
+        "staged_extra_anomaly_lists": staged_extra_anomaly_lists,
         "consumable_hp_by_user": consumable_hp_by_user,
         "consumable_mp_by_user": consumable_mp_by_user,
         "_persisted_pre_turn": bool(persist_db),
@@ -1810,7 +1857,12 @@ def apply_outcome(
                     synth_hp: dict[int, int] = {}
                     synth_mp: dict[int, int] = {}
                     synth_prog: dict[int, dict] = {}
+                    synth_status: dict[int, list] = {}
+                    synth_cleansed: dict[int, list[str]] = {}
                     synth_scan: int | None = None
+                    synth_enemies: list[dict] | None = None
+                    synth_npcs: list[dict] | None = None
+                    synth_extra_anoms: dict[str, list[dict]] = {}
                     for a in actions:
                         ooc_r = a.get("_ooc_spell_result") if isinstance(a, dict) else None
                         if not isinstance(ooc_r, dict) or not ooc_r.get("ok"):
@@ -1820,8 +1872,24 @@ def apply_outcome(
                             synth_mp[a_uid_o] = synth_mp.get(a_uid_o, 0) + int(ooc_r["mp_gained"])
                         if isinstance(ooc_r.get("skill_progress"), dict):
                             synth_prog[a_uid_o] = dict(ooc_r["skill_progress"])
+                        if isinstance(ooc_r.get("actor_status_effects"), list):
+                            synth_status[a_uid_o] = list(ooc_r["actor_status_effects"])
+                        _a_nm_o = str(((a.get("char") or {}).get("name") if isinstance(a.get("char"), dict) else "") or (party[0][0].get("name") if party else "") or "")
+                        _cl_map_o = ooc_r.get("cleansed_by_target") or {}
+                        if isinstance(_cl_map_o, dict) and _a_nm_o and _cl_map_o.get(_a_nm_o):
+                            synth_cleansed[a_uid_o] = [str(c).strip().lower() for c in _cl_map_o[_a_nm_o] if c]
                         if ooc_r.get("resonance_scan_until_minute") is not None:
                             synth_scan = int(ooc_r["resonance_scan_until_minute"])
+                        if ooc_r.get("scan_mode") == "immediate_reveal":
+                            _sa_u = ooc_r.get("_staged_anomaly_updates") if isinstance(ooc_r.get("_staged_anomaly_updates"), dict) else {}
+                            if isinstance(_sa_u.get("nearby_enemies"), list):
+                                synth_enemies = [dict(e) if isinstance(e, dict) else e for e in _sa_u["nearby_enemies"]]
+                            if isinstance(_sa_u.get("current_npcs"), list):
+                                synth_npcs = [dict(n) if isinstance(n, dict) else n for n in _sa_u["current_npcs"]]
+                            if isinstance(_sa_u.get("extra"), dict):
+                                for _sek, _sev in _sa_u["extra"].items():
+                                    if isinstance(_sev, list):
+                                        synth_extra_anoms[_sek] = [dict(e) if isinstance(e, dict) else e for e in _sev]
                         for tu in (ooc_r.get("target_updates") or []):
                             if isinstance(tu, dict) and (tu.get("is_player") or tu.get("user_id")):
                                 tu_uid = int(tu.get("user_id") or a_uid_o)
@@ -1835,7 +1903,12 @@ def apply_outcome(
                         "authorized_ooc_hp_by_user": synth_hp,
                         "consumable_mp_by_user": synth_mp,
                         "staged_ooc_skill_progress": synth_prog,
+                        "staged_ooc_status_effects": synth_status,
+                        "staged_ooc_cleansed_by_user": synth_cleansed,
                         "staged_resonance_scan_until_minute": synth_scan,
+                        "staged_nearby_enemies": synth_enemies,
+                        "staged_current_npcs": synth_npcs,
+                        "staged_extra_anomaly_lists": synth_extra_anoms,
                     }
 
         _pv_ooc = outcome.get("_pre_turn_vitals") if isinstance(outcome, dict) else None
@@ -1857,6 +1930,23 @@ def apply_outcome(
                 _deferred_apply_extra["resonance_scan_until_minute"] = _scan_val
                 if isinstance(session, dict):
                     session["resonance_scan_until_minute"] = _scan_val
+            if isinstance(_pv_ooc.get("staged_nearby_enemies"), list):
+                _rev_enemies = [dict(e) if isinstance(e, dict) else e for e in _pv_ooc["staged_nearby_enemies"]]
+                outcome["nearby_enemies"] = _rev_enemies
+                if isinstance(session, dict):
+                    session["nearby_enemies"] = _rev_enemies
+            if isinstance(_pv_ooc.get("staged_current_npcs"), list):
+                _rev_npcs = [dict(n) if isinstance(n, dict) else n for n in _pv_ooc["staged_current_npcs"]]
+                _deferred_apply_cols["current_npcs"] = _rev_npcs
+                outcome["npcs_present"] = _rev_npcs
+                if isinstance(session, dict):
+                    session["current_npcs"] = _rev_npcs
+            for _ex_ak, _ex_av in (_pv_ooc.get("staged_extra_anomaly_lists") or {}).items():
+                if _ex_ak and isinstance(_ex_av, list):
+                    _copied_ex_av = [dict(e) if isinstance(e, dict) else e for e in _ex_av]
+                    _deferred_apply_extra[_ex_ak] = _copied_ex_av
+                    if isinstance(session, dict):
+                        session[_ex_ak] = _copied_ex_av
 
         first_char_id = party[0][0]["id"] if party else 0
         first_char_name = party[0][0].get("name", "Player") if party else "Player"
