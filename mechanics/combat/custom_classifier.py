@@ -18,7 +18,8 @@ _BUILTIN_KEYWORDS: Dict[str, Dict[str, Tuple[str, ...]]] = {
     "en": {
         "flee": ("flee", "run away", "escape", "retreat", "disengage", "bolt away", "bolt out", "dash out", "bail out", "withdraw"),
         "magic": (
-            "cast", "spell", "cantrip", "incantation", "conjure", "channel",
+            "cast", "snap cast", "snap-cast", "quick cast", "quick-cast",
+            "spell", "cantrip", "incantation", "conjure", "channel",
             "firebolt", "shadow bolt", "ice shard", "lightning", "arcane",
             "spark jolt", "water jet", "stone spike", "gale blade", "mind spike",
             "radiant spark", "venom dart", "mend", "aegis ward", "weaken hex",
@@ -76,7 +77,7 @@ _BUILTIN_KEYWORDS: Dict[str, Dict[str, Tuple[str, ...]]] = {
 
 _CAST_MODE_KEYWORDS: Dict[str, Dict[str, Tuple[str, ...]]] = {
     "en": {
-        "snap": ("snap cast", "snap-cast", "snap", "quick cast", "quick-cast"),
+        "snap": ("snap cast", "snap-cast", "quick cast", "quick-cast"),
         "overcast": ("overcast", "overcharge", "over-cast", "empower cast"),
     },
     "pl": {
@@ -304,7 +305,7 @@ def classify_custom_combat_action(
             _phrase_matches(norm_text, phrase, is_cjk=is_cjk)
             for phrase in keywords.get(action_class, ())
         )
-        if action_class == "magic" and (matched_kw or matched_spell_id is not None or detected_cast_mode is not None):
+        if action_class == "magic" and (matched_kw or matched_spell_id is not None):
             eff_cm = detected_cast_mode or "standard"
             magic_prio = (
                 ACTION_PRIORITY["quick"]

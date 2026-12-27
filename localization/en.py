@@ -784,6 +784,13 @@ COMBAT_CLASSIFIER_KEYWORDS = {
         "flee", "run away", "escape", "retreat", "disengage", "bolt away", "bolt out",
         "dash out", "bail out", "withdraw",
     ),
+    "magic": (
+        "cast", "snap cast", "snap-cast", "quick cast", "quick-cast",
+        "spell", "cantrip", "incantation", "conjure", "channel",
+        "firebolt", "shadow bolt", "ice shard", "lightning", "arcane",
+        "spark jolt", "water jet", "stone spike", "gale blade", "mind spike",
+        "radiant spark", "venom dart", "mend", "aegis ward", "weaken hex",
+    ),
     "parley": (
         "parley", "talk", "reason", "negotiate", "calm", "surrender",
         "persuade", "truce", "plead", "taunt", "distract", "appease",

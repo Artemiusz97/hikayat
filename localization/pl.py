@@ -797,6 +797,10 @@ COMBAT_CLASSIFIER_KEYWORDS = {
         "uciekaj", "uciec", "uciekam", "ucieczka", "odwrót", "wycofaj",
         "wycofuję", "wiej", "zmykam",
     ),
+    "magic": (
+        "rzuć czar", "rzucam czar", "czar", "zaklęcie", "magia", "ognista strzała",
+        "ognista kula", "pocisk cienia", "lodowy odłamek", "uzdrowienie", "klątwa",
+    ),
     "parley": (
         "rozmawiaj", "negocjuj", "uspokój", "pertraktuj", "poddaj",
         "przekonaj", "rozmowa", "rozejm", "zaczep", "prowokuj",

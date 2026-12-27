@@ -367,6 +367,14 @@ def _execute_companion_tactical_attack(
     else:
         _comp_eq_items = None
     comp_attrs = calculate_combat_attributes(comp, _comp_eq_items, scenario=scen_cbt, allow_non_combat=True)
+    if comp.get("is_summon") and comp.get("summon_atk_mult") is not None:
+        try:
+            s_atk_m = max(0.1, float(comp.get("summon_atk_mult") or 1.0))
+        except (TypeError, ValueError):
+            s_atk_m = 1.0
+        if s_atk_m != 1.0:
+            comp_attrs["atk"] = max(1, int(round(comp_attrs.get("atk", 15) * s_atk_m)))
+            comp_attrs["matk"] = max(1, int(round(comp_attrs.get("matk", 15) * s_atk_m)))
     c_mods = get_status_stat_modifiers(comp)
     if c_mods.get("damage_dealt_mult", 1.0) != 1.0:
         d_m = float(c_mods["damage_dealt_mult"])

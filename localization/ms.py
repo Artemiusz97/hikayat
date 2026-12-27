@@ -796,6 +796,10 @@ COMBAT_CLASSIFIER_KEYWORDS = {
         "lari", "cabut", "undur", "melarikan", "berundur", "lepas diri",
         "beredar cepat",
     ),
+    "magic": (
+        "lontar sihir", "sihir", "jampi", "mantera", "seru", "bola api",
+        "panah bayang", "serpihan ais", "sembuh", "sumpahan",
+    ),
     "parley": (
         "pujuk", "runding", "bincang", "tenang", "menyerah", "rayu",
         "damai", "ejek", "cakap",

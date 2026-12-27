@@ -795,6 +795,10 @@ COMBAT_CLASSIFIER_KEYWORDS = {
         "fliehen", "fliehe", "flucht", "rückzug", "weglaufen", "laufe weg",
         "entkommen", "zurückziehen", "absetzen",
     ),
+    "magic": (
+        "wirke", "zauber", "zaubere", "spruch", "magie", "feuerblitz",
+        "schattenblitz", "eissplitter", "heilung", "fluch",
+    ),
     "parley": (
         "verhandel", "rede", "beruhig", "aufgeb", "überred", "waffenstillstand",
         "spotten", "ablenken", "besänftig",

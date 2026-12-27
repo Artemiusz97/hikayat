@@ -830,11 +830,17 @@ def resolve_player_step(
             sp_crit_bonus_pct = 0.0
             if is_spell_action:
                 raw_sid_r = str(action.get("spell_id") or "").strip()
+                raw_sp_r = acting_char_data.get("skill_progress") if isinstance(acting_char_data, dict) else None
+                if isinstance(raw_sp_r, Mapping):
+                    _sp_prog_r: Dict[str, Any] = dict(raw_sp_r)
+                elif isinstance(raw_sp_r, str) and raw_sp_r.strip():
+                    _sp_prog_r = db.get_skill_progress(acting_char_data)
+                else:
+                    _sp_prog_r = {}
                 if is_anom_combat and (action.get("is_basic_strike") or raw_sid_r.startswith("awk_basic_")):
                     sp_def_roll = get_awakened_basic_strike(p_attr, p_med, equipped_weapon=weapon_item)
                 elif raw_sid_r:
                     canon_sid_r = canonicalize_spell_id(raw_sid_r)
-                    _sp_prog_r = db.get_skill_progress(acting_char_data) if isinstance(acting_char_data, dict) else {}
                     sp_def_roll = get_spell(canon_sid_r) or get_actor_spell(canon_sid_r, _sp_prog_r)
                 if isinstance(sp_def_roll, Mapping):
                     sp_affixes_roll = {
@@ -844,6 +850,15 @@ def resolve_player_step(
                         str(r or "").strip().lower()
                         for r in (sp_def_roll.get("runes") or ())
                     }
+                    inscribed_roll = _sp_prog_r.get("inscribed_spell_runes") if isinstance(_sp_prog_r, Mapping) else None
+                    if isinstance(inscribed_roll, Mapping):
+                        sp_id_ins = canonicalize_spell_id(str(sp_def_roll.get("id") or raw_sid_r or ""))
+                        for key_ins in (sp_id_ins, raw_sid_r):
+                            if key_ins and isinstance(inscribed_roll.get(key_ins), (list, tuple, set)):
+                                for r_ins in inscribed_roll[key_ins]:
+                                    r_ins_low = str(r_ins or "").strip().lower()
+                                    if r_ins_low:
+                                        sp_affixes_roll.add(r_ins_low)
                     is_auto_hit_roll = bool(
                         is_auto_hit_roll
                         or sp_def_roll.get("auto_hit")

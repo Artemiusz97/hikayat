@@ -473,6 +473,9 @@ def resolve_player_spell_action(
             )
             return
 
+    emp_list = sp_prog_dict.get("empowered_granted_spells")
+    is_dup_emp = bool(sp_id_pre in emp_list) if isinstance(emp_list, list) else bool(spell and spell.get("duplicate_empowered"))
+
     if not spell:
         raw_fb_mp = max(0, int(action.get("mp_cost", 0) or 0))
         if not is_awk_basic and not action.get("is_basic_strike") and raw_fb_mp > 0:
@@ -493,10 +496,14 @@ def resolve_player_spell_action(
             "is_silent": False,
         }
         spell = dict(fallback_base, _is_missing_spell_fallback=True)
+        spell_runes = _collect_spell_runes(spell, sp_prog_dict)
+        eff_spell = dict(spell, duplicate_empowered=is_dup_emp, affixes=sorted(spell_runes))
     else:
-        cast_mode_for_mp = _normalize_cast_mode_key(action.get("cast_mode"), spell, is_awk_basic=is_awk_basic)
+        spell_runes = _collect_spell_runes(spell, sp_prog_dict)
+        eff_spell = dict(spell, duplicate_empowered=is_dup_emp, affixes=sorted(spell_runes))
+        cast_mode_for_mp = _normalize_cast_mode_key(action.get("cast_mode"), eff_spell, is_awk_basic=is_awk_basic)
         mp_cost = compute_effective_spell_mp_cost(
-            spell,
+            eff_spell,
             player_attrs=player_attrs,
             status_effects=acting_char_data.get("status_effects"),
             cast_mode=cast_mode_for_mp,
@@ -511,10 +518,6 @@ def resolve_player_spell_action(
         if actual_mp_spent > 0:
             player_mp_change_by_name[acting_char_name] = player_mp_change_by_name.get(acting_char_name, 0) - actual_mp_spent
 
-    emp_list = sp_prog_dict.get("empowered_granted_spells")
-    is_dup_emp = bool(sp_id_pre in emp_list) if isinstance(emp_list, list) else bool(spell.get("duplicate_empowered"))
-    spell_runes = _collect_spell_runes(spell, sp_prog_dict)
-    eff_spell = dict(spell, duplicate_empowered=is_dup_emp, affixes=sorted(spell_runes))
     emp_mult = 1.20 if is_dup_emp else 1.0
     empowered_rune_mult = 1.20 if ("empowered" in spell_runes and not eff_spell.get("empowered_baked")) else 1.0
 
