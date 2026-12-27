@@ -10,11 +10,11 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
-from mechanics.combat.status_effects import extract_status_effect_modifiers
-
 
 def extract_tactile_excitement_multiplier(status_effects: Any) -> float:
     """Extract active tactile excitement multiplier (e.g. Relaxed & Warm massage oil) as >= 1.0."""
+    from mechanics.combat.status_effects import extract_status_effect_modifiers
+
     raw_list = status_effects
     if isinstance(raw_list, str):
         s_raw = raw_list.strip()
