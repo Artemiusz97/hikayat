@@ -717,15 +717,19 @@ def apply_item_to_target(
                         scen_check = c_row.get("scenario", "")
             except Exception:
                 pass
-        try:
-            from content.scenario_data import is_anomalous_incursions_scenario
-            if is_anomalous_incursions_scenario(scen_check):
-                return (
-                    False,
-                    "🚫 **Innate Ability Restriction:** In *Anomalous Incursions*, agents possess a fixed set of 5 innate special abilities and cannot learn new spells from spellbooks or grimoires. Only equipping **Anomalous** gear with an embedded ability can grant additional active skills.",
-                )
-        except Exception:
-            pass
+        from mechanics.magic.spells.arts import resolve_spell_system_mode
+
+        spell_mode = resolve_spell_system_mode(scen_check)
+        if spell_mode == "anomalous":
+            return (
+                False,
+                "🚫 **Innate Ability Restriction:** In *Anomalous Incursions*, agents possess a fixed set of 5 innate special abilities and cannot learn new spells from spellbooks or grimoires. Only equipping **Anomalous** gear with an embedded ability can grant additional active skills.",
+            )
+        if spell_mode == "none":
+            return (
+                False,
+                "🚫 **Spellcasting Unavailable:** Spellbooks, schematics, and arcane abilities cannot be learned in this setting.",
+            )
         if not spell_id:
             return False, "❌ This spellbook appears illegible or damaged."
         from mechanics.magic.spells import get_spell, register_spell

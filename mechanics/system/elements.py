@@ -18,8 +18,13 @@ CANONICAL_ENCHANT_THEMES: tuple[str, ...] = CANONICAL_ELEMENTS + ("defense", "ag
 
 _ANOMALOUS_NATIVE_ELEMENTS: frozenset[str] = frozenset({
     "fire", "water", "wind", "earth", "ice", "electric", "bio", "physical", "aether",
+    "holy", "dark", "psychic",
 })
-_ANOMALOUS_AETHER_GROUP: frozenset[str] = frozenset({"arcane", "holy", "dark", "psychic"})
+_ANOMALOUS_AETHER_GROUP: frozenset[str] = frozenset({"arcane"})
+_ANOMALOUS_GEAR_9_ELEMENTS: frozenset[str] = frozenset({
+    "fire", "water", "wind", "earth", "ice", "electric", "bio", "physical", "aether",
+})
+_ANOMALOUS_GEAR_AETHER_GROUP: frozenset[str] = frozenset({"arcane", "holy", "dark", "psychic"})
 _ANOMALOUS_PHYSICAL_GROUP: frozenset[str] = frozenset({"physical", "ballistic", "explosive", "energy"})
 
 GROUPED_WARD_CLUSTERS: dict[str, tuple[str, ...]] = {
@@ -171,6 +176,11 @@ TYPE_AFFINITIES: dict[str, dict[str, float]] = {
     "blunt": {
         "plate": 1.20, "chainmail": 1.30, "ceramic": 1.25, "composite": 1.15,
         "magic_robe": 1.00, "unarmored": 1.10, "clothes": 1.10, "leather": 1.10,
+    },
+    "physical": {
+        "plate": 0.85, "chainmail": 0.90, "ceramic": 0.85, "composite": 0.85,
+        "power_armor": 0.80, "kevlar": 0.95, "leather": 1.00,
+        "magic_robe": 1.20, "unarmored": 1.20, "clothes": 1.20,
     },
     "ranged": dict(_RANGED_AFFINITIES),
     "ballistic": dict(_RANGED_AFFINITIES),
@@ -329,7 +339,7 @@ def is_elemental_or_metaphysical(dmg_type: str) -> bool:
 
 
 def map_element_to_anomalous_domain(dmg_type: str) -> str:
-    """Bridge canonical damage/element keys onto Anomalous Incursions' 9-attribute domain keys."""
+    """Bridge canonical damage/element keys onto Anomalous Incursions' 12-attribute domain keys."""
     canon = resolve_canonical_element(dmg_type)
     if canon in _ANOMALOUS_AETHER_GROUP:
         return "aether"
@@ -357,17 +367,20 @@ def resolve_theme_key(raw: str | None) -> str | None:
 
 
 def resolve_anomalous_element_key(raw: str | None) -> str | None:
-    """Resolve an element, theme, or alias onto one of the 9 Anomalous domain elements."""
+    """Resolve an element, theme, or alias onto one of the 9 Anomalous gear domain elements."""
     if not raw:
         return None
     key = str(raw).strip().lower().replace(" ", "_").replace("-", "_")
     if not key:
         return None
-    if key in _ANOMALOUS_NATIVE_ELEMENTS:
+    if key in _ANOMALOUS_GEAR_9_ELEMENTS:
         return key
     theme_mapped = THEME_SYNONYMS.get(key, key)
+    canon = resolve_canonical_element(theme_mapped)
+    if canon in _ANOMALOUS_GEAR_AETHER_GROUP:
+        return "aether"
     mapped = map_element_to_anomalous_domain(theme_mapped)
-    return mapped if mapped in _ANOMALOUS_NATIVE_ELEMENTS else None
+    return mapped if mapped in _ANOMALOUS_GEAR_9_ELEMENTS else None
 
 
 def _normalize_genre_skin_bucket(scenario: dict[str, Any] | str | None) -> str:

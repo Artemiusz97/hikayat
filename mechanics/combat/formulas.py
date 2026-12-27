@@ -207,7 +207,7 @@ def get_elemental_multiplier(
     armor_type = armor_meta.get("armor_type", "medium").lower() if armor_meta else "medium"
     mults = []
     for dmg_t in damage_types:
-        dmg_key = dmg_t.lower()
+        dmg_key = resolve_attack_subtype(dmg_t) or resolve_canonical_element(dmg_t)
         base_m = TYPE_AFFINITIES.get(dmg_key, {}).get(armor_type, 1.0)
         mults.append(base_m)
     return (sum(mults) / len(mults)) if mults else 1.0
