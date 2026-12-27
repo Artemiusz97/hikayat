@@ -125,6 +125,40 @@ _LOUD_MELEE_TOKENS: Tuple[str, ...] = (
     "bomb",
     "molotov",
 )
+_DISCREET_CONSUMABLE_ARCHETYPES: frozenset[str] = frozenset({
+    "smoke_bomb",
+    "blade_venom",
+})
+_LOUD_THROWABLE_ARCHETYPES: frozenset[str] = frozenset({
+    "incendiary_bomb",
+    "cryo_flask",
+    "arc_emp_grenade",
+    "consecrated_salt_bomb",
+    "concussion_charge",
+    "flashbang",
+})
+_DISCREET_ITEM_NAME_TOKENS: Tuple[str, ...] = (
+    "smoke bomb",
+    "smokebomb",
+    "smoke canister",
+    "incense smokebomb",
+    "blade venom",
+    "weapon coating",
+    "blade coating",
+    "venom oil",
+)
+_LOUD_THROWABLE_NAME_TOKENS: Tuple[str, ...] = (
+    "grenade",
+    "flashbang",
+    "incendiary",
+    "cryo flask",
+    "emp grenade",
+    "salt bomb",
+    "concussion charge",
+    "molotov",
+    "explos",
+    "detonat",
+)
 _RESTRAINED_TOKENS: Tuple[str, ...] = (
     "restrained",
     "restraint",
@@ -709,10 +743,35 @@ def classify_combat_action_noise(
     w_arch = str(wmeta.get("archetype") or "").strip().lower()
     w_name = str(wmeta.get("name") or "").strip().lower()
     lbl = str(act.get("label") or act.get("custom_action_text") or "").strip().lower()
+    item_raw = act.get("item") if isinstance(act.get("item"), Mapping) else (
+        act.get("quick_belt_item") if isinstance(act.get("quick_belt_item"), Mapping) else None
+    )
+    item_arch_id = ""
+    item_tactical_kind = ""
+    if item_raw is not None:
+        from mechanics.items.consumables import normalize_consumable_metadata, parse_consumable_metadata
+
+        item_meta = normalize_consumable_metadata(parse_consumable_metadata(item_raw), item_raw)
+        item_arch_id = str(item_meta.get("archetype_id") or "").strip().lower()
+        item_tactical_kind = str(item_meta.get("tactical_kind") or "").strip().lower()
+        if item_arch_id in _DISCREET_CONSUMABLE_ARCHETYPES or item_tactical_kind in ("smoke_bomb", "weapon_coating"):
+            return 10 if (item_arch_id == "smoke_bomb" or item_tactical_kind == "smoke_bomb") else 0
+        if item_arch_id in _LOUD_THROWABLE_ARCHETYPES or item_tactical_kind == "flashbang":
+            return 50
+
     combined = " ".join(
         p for p in (lbl, w_name, str(sp.get("name") or "").lower(), str(sp.get("damage_type") or "").lower()) if p
     )
-    noise = int(calculate_action_noise(str(act.get("action_type") or ""), combined, weapon_meta=wmeta))
+    combined_no_smoke = re.sub(r"\bsmoke\s*bomb\b|\bsmokebomb\b|\bsmoke\s+canister\b", "", combined)
+    if (
+        not sp
+        and any(tok in combined for tok in _DISCREET_ITEM_NAME_TOKENS)
+        and not any(tok in combined_no_smoke for tok in _LOUD_THROWABLE_NAME_TOKENS)
+        and "bomb" not in combined_no_smoke
+    ):
+        return 10 if "smoke" in combined else 0
+
+    noise = int(calculate_action_noise(str(act.get("action_type") or ""), combined_no_smoke, weapon_meta=wmeta))
 
     w_traits = wmeta.get("traits") if isinstance(wmeta.get("traits"), Mapping) else {}
     raw_ft = w_traits.get("functional_traits") if isinstance(w_traits.get("functional_traits"), (list, tuple, set)) else ()
@@ -724,7 +783,10 @@ def classify_combat_action_noise(
         or any(str(t or "").strip().lower() == "suppressed" for t in raw_ft)
         or any(str(t or "").strip().lower() == "suppressed" for t in mod_ft)
     )
-    is_explosive = any(tok in combined for tok in ("grenade", "bomb", "explos", "detonat", "flashbang"))
+    is_explosive = (
+        any(tok in combined_no_smoke for tok in _LOUD_THROWABLE_NAME_TOKENS)
+        or ("bomb" in combined_no_smoke)
+    )
     is_firearm = (
         w_arch in _FIREARM_ARCHETYPES
         or any(tok in combined for tok in ("pistol", "rifle", "shotgun", "revolver", "firearm", "gunshot"))

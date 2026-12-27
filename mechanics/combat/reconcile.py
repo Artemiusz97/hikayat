@@ -325,7 +325,7 @@ def award_post_combat_auto_loot(
         if idx_lc == 0 and caster_spellbook_drops:
             drops.extend(caster_spellbook_drops)
         try:
-            cons = generate_random_consumable(scenario=scen_key, party_level=p_lvl)
+            cons = generate_random_consumable(scenario=scen_key, party_level=p_lvl, context="combat")
             if isinstance(cons, dict) and cons.get("name"):
                 drops.append(cons)
         except Exception:

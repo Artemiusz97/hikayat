@@ -9,10 +9,21 @@ import importlib
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+from mechanics.items.consumables import is_combat_quick_belt_consumable
+
 from .initiative import ACTION_PRIORITY
 
 _SUPPORTED_LOCALES: Tuple[str, ...] = ("en", "pl", "ms", "de", "zh")
 _ACTION_CLASSES: Tuple[str, ...] = ("flee", "magic", "defend", "heavy", "quick", "parley")
+_CONSUMABLE_VERB_CLASSES: Tuple[str, ...] = ("coat", "throw", "use", "eat_drink", "share")
+
+_ENGLISH_CONSUMABLE_VERB_FALLBACK: Dict[str, Tuple[str, ...]] = {
+    "coat": ("coat", "apply coating", "imbue weapon", "poison blade", "venom blade", "oil blade", "grease blade"),
+    "throw": ("throw", "toss", "hurl", "lob", "detonate", "pop smoke"),
+    "use": ("use", "drink", "swallow", "inject", "pop", "quaff", "chug", "gulp"),
+    "eat_drink": ("eat", "sip", "chew", "bite", "snack", "consume", "dine", "feast"),
+    "share": ("share", "split", "offer drink", "offer meal", "toast"),
+}
 
 _BUILTIN_KEYWORDS: Dict[str, Dict[str, Tuple[str, ...]]] = {
     "en": {
@@ -159,6 +170,40 @@ def _load_locale_keywords(language: str) -> Dict[str, Tuple[str, ...]]:
     return {cls: tuple(words) for cls, words in merged.items()}
 
 
+def _load_consumable_verb_keywords(language: str) -> Dict[str, Tuple[str, ...]]:
+    """Read optional `localization.<lang>.CONSUMABLE_VERB_KEYWORDS` with English fallback."""
+    lang = _normalize_locale(language)
+    merged: Dict[str, List[str]] = {
+        cls: list(words) for cls, words in _ENGLISH_CONSUMABLE_VERB_FALLBACK.items()
+    }
+    try:
+        loc_mod = importlib.import_module(f"localization.{lang}")
+    except ImportError:
+        loc_mod = None
+
+    ext_verbs = getattr(loc_mod, "CONSUMABLE_VERB_KEYWORDS", _ENGLISH_CONSUMABLE_VERB_FALLBACK) if loc_mod is not None else _ENGLISH_CONSUMABLE_VERB_FALLBACK
+    if isinstance(ext_verbs, Mapping):
+        for cls in _CONSUMABLE_VERB_CLASSES:
+            ext_words = ext_verbs.get(cls)
+            if isinstance(ext_words, (list, tuple, set)):
+                prioritized = [str(w).strip().lower() for w in ext_words if str(w).strip()]
+                for w in merged[cls]:
+                    if w not in prioritized:
+                        prioritized.append(w)
+                merged[cls] = prioritized
+
+    return {cls: tuple(words) for cls, words in merged.items()}
+
+
+def _detect_consumable_verb(norm_text: str, lang: str, *, is_cjk: bool) -> Optional[str]:
+    verb_table = _load_consumable_verb_keywords(lang)
+    for verb_cls in _CONSUMABLE_VERB_CLASSES:
+        for phrase in verb_table.get(verb_cls, ()):
+            if _phrase_matches(norm_text, phrase, is_cjk=is_cjk):
+                return verb_cls
+    return None
+
+
 def _detect_cast_mode(norm_text: str, lang: str, *, is_cjk: bool) -> Optional[str]:
     mode_tables = [ _CAST_MODE_KEYWORDS.get(lang, {}), _CAST_MODE_KEYWORDS["en"] ]
     for mode in ("overcast", "snap"):
@@ -282,14 +327,29 @@ def classify_custom_combat_action(
     matched_item = _match_inventory_item(norm_text, inventory_items, is_cjk=is_cjk)
     matched_prop = _match_room_prop(norm_text, room_props, is_cjk=is_cjk)
     detected_cast_mode = _detect_cast_mode(norm_text, lang, is_cjk=is_cjk)
+    detected_consumable_verb = _detect_consumable_verb(norm_text, lang, is_cjk=is_cjk)
 
     if matched_item is not None:
+        if not is_combat_quick_belt_consumable(matched_item):
+            out_blocked: Dict[str, Any] = {
+                "action_class": "item_blocked",
+                "action_priority": ACTION_PRIORITY["standard"],
+                "matched_item": matched_item,
+                "matched_prop": matched_prop,
+                "cast_mode": detected_cast_mode or "standard",
+                "combat_blocked": True,
+                "blocked_reason": "ooc_only_consumable",
+                "zero_llm": True,
+            }
+            if detected_consumable_verb is not None:
+                out_blocked["consumable_verb"] = detected_consumable_verb
+            return out_blocked
         is_quick_belt = bool(
             matched_item.get("quick_belt")
             or matched_item.get("is_quick_belt")
             or matched_item.get("belt_slot") is not None
         )
-        return {
+        out_item: Dict[str, Any] = {
             "action_class": "item",
             "action_priority": ACTION_PRIORITY["quick_belt"] if is_quick_belt else ACTION_PRIORITY["standard"],
             "matched_item": matched_item,
@@ -297,6 +357,9 @@ def classify_custom_combat_action(
             "cast_mode": detected_cast_mode or "standard",
             "zero_llm": True,
         }
+        if detected_consumable_verb is not None:
+            out_item["consumable_verb"] = detected_consumable_verb
+        return out_item
 
     keywords = _load_locale_keywords(lang)
     matched_spell_id = _match_known_spell_name(norm_text, is_cjk=is_cjk)
@@ -322,9 +385,11 @@ def classify_custom_combat_action(
             }
             if matched_spell_id is not None:
                 out_magic["matched_spell_id"] = matched_spell_id
+            if detected_consumable_verb is not None:
+                out_magic["consumable_verb"] = detected_consumable_verb
             return out_magic
         if matched_kw:
-            return {
+            out_kw: Dict[str, Any] = {
                 "action_class": action_class,
                 "action_priority": _CLASS_TO_PRIORITY[action_class],
                 "matched_item": None,
@@ -332,8 +397,11 @@ def classify_custom_combat_action(
                 "cast_mode": detected_cast_mode or "standard",
                 "zero_llm": True,
             }
+            if detected_consumable_verb is not None:
+                out_kw["consumable_verb"] = detected_consumable_verb
+            return out_kw
 
-    return {
+    out_std: Dict[str, Any] = {
         "action_class": "standard",
         "action_priority": ACTION_PRIORITY["standard"],
         "matched_item": None,
@@ -341,6 +409,9 @@ def classify_custom_combat_action(
         "cast_mode": detected_cast_mode or "standard",
         "zero_llm": True,
     }
+    if detected_consumable_verb is not None:
+        out_std["consumable_verb"] = detected_consumable_verb
+    return out_std
 
 
 __all__ = ["classify_custom_combat_action"]
