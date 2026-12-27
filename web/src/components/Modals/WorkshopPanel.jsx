@@ -32,6 +32,7 @@ import {
 import { MotionButton } from '../Common/MotionPrimitives';
 import WorkshopEnchantSection from './workshop/WorkshopEnchantSection';
 import WorkshopReforgePanel from './workshop/WorkshopReforgePanel';
+import WorkshopSpellcraftSection from './workshop/WorkshopSpellcraftSection';
 import {
   formatAffixChip,
   formatWarningMessage,
@@ -166,6 +167,7 @@ const WorkshopPanel = ({
 }) => {
   const { t } = useTranslation();
   const [workshop, setWorkshop] = useState(null);
+  const [workshopTab, setWorkshopTab] = useState('gear'); // 'gear' | 'spellcraft'
   const [loading, setLoading] = useState(false);
   const [filter, setFilter] = useState('all'); // 'all' | 'equipped' | 'backpack'
   const [selectedThemes, setSelectedThemes] = useState({});
@@ -200,6 +202,21 @@ const WorkshopPanel = ({
       if (previewOverride?.preview_affix_key) {
         params.set('preview_affix_key', previewOverride.preview_affix_key);
       }
+      if (previewOverride?.spell_action) {
+        params.set('spell_action', previewOverride.spell_action);
+      }
+      if (previewOverride?.spell_id) {
+        params.set('spell_id', previewOverride.spell_id);
+      }
+      if (previewOverride?.spell_tier !== undefined && previewOverride?.spell_tier !== null) {
+        params.set('spell_tier', String(previewOverride.spell_tier));
+      }
+      if (previewOverride?.spell_art) {
+        params.set('spell_art', previewOverride.spell_art);
+      }
+      if (previewOverride?.spell_element) {
+        params.set('spell_element', previewOverride.spell_element);
+      }
       const data = await apiCall(
         `/api/merchant/${session.id}/workshop?${params.toString()}`,
         { signal: controller.signal }
@@ -226,6 +243,19 @@ const WorkshopPanel = ({
       seqRef.current += 1;
     };
   }, [loadWorkshop]);
+
+  const spellcraftEnabled = Boolean(
+    workshop?.capabilities?.spellcraft_enabled ??
+      workshop?.spellcraft?.capabilities?.spellcraft_enabled
+  );
+
+  useEffect(() => {
+    if (!spellcraftEnabled && workshopTab === 'spellcraft') {
+      setWorkshopTab('gear');
+    }
+  }, [spellcraftEnabled, workshopTab]);
+
+  const effectiveWorkshopTab = spellcraftEnabled ? workshopTab : 'gear';
 
   const magicEnabled =
     workshop?.magic_enabled !== undefined
@@ -362,28 +392,66 @@ const WorkshopPanel = ({
           </p>
         )}
 
-        {/* Filter Chips */}
-        <div className="flex flex-wrap gap-1.5 pt-0.5">
-          {[
-            { id: 'all', label: t('workshop.all_eligible', 'All Eligible') },
-            { id: 'equipped', label: t('workshop.equipped', 'Equipped') },
-            { id: 'backpack', label: t('workshop.backpack', 'Backpack') },
-          ].map((chip) => (
+        {/* Gear | Spellcraft Tabs */}
+        {spellcraftEnabled && (
+          <div
+            role="tablist"
+            aria-label={t('workshop.title', 'Artisan Workshop')}
+            className="flex flex-wrap items-center gap-1.5 pt-0.5"
+          >
             <button
-              key={chip.id}
               type="button"
-              onClick={() => setFilter(chip.id)}
-              aria-pressed={filter === chip.id}
-              className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border leading-snug transition-colors ${
-                filter === chip.id
-                  ? 'bg-fantasy-accent/20 text-fantasy-accent border-fantasy-accent/50'
-                  : 'bg-black/35 text-gray-300 border-fantasy-border/40 hover:text-gray-100 hover:border-fantasy-border'
+              role="tab"
+              aria-selected={effectiveWorkshopTab === 'gear'}
+              onClick={() => setWorkshopTab('gear')}
+              className={`px-3 py-1 rounded-lg text-xs font-bold border leading-snug transition-colors ${
+                effectiveWorkshopTab === 'gear'
+                  ? 'bg-fantasy-accent/25 text-fantasy-accent border-fantasy-accent/60'
+                  : 'bg-black/35 text-gray-300 border-fantasy-border/40 hover:text-white'
               }`}
             >
-              {chip.label}
+              {t('workshop.tab_gear', 'Gear')}
             </button>
-          ))}
-        </div>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveWorkshopTab === 'spellcraft'}
+              onClick={() => setWorkshopTab('spellcraft')}
+              className={`px-3 py-1 rounded-lg text-xs font-bold border leading-snug transition-colors ${
+                effectiveWorkshopTab === 'spellcraft'
+                  ? 'bg-violet-500/25 text-violet-100 border-violet-400/70'
+                  : 'bg-black/35 text-gray-300 border-fantasy-border/40 hover:text-white'
+              }`}
+            >
+              {t('workshop.tab_spellcraft', 'Spellcraft')}
+            </button>
+          </div>
+        )}
+
+        {/* Filter Chips */}
+        {effectiveWorkshopTab === 'gear' && (
+          <div className="flex flex-wrap gap-1.5 pt-0.5">
+            {[
+              { id: 'all', label: t('workshop.all_eligible', 'All Eligible') },
+              { id: 'equipped', label: t('workshop.equipped', 'Equipped') },
+              { id: 'backpack', label: t('workshop.backpack', 'Backpack') },
+            ].map((chip) => (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => setFilter(chip.id)}
+                aria-pressed={filter === chip.id}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border leading-snug transition-colors ${
+                  filter === chip.id
+                    ? 'bg-fantasy-accent/20 text-fantasy-accent border-fantasy-accent/50'
+                    : 'bg-black/35 text-gray-300 border-fantasy-border/40 hover:text-gray-100 hover:border-fantasy-border'
+                }`}
+              >
+                {chip.label}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Feedback Banner */}
@@ -413,6 +481,32 @@ const WorkshopPanel = ({
         <div className="text-center py-10 text-gray-400 text-xs animate-pulse">
           {t('merchant.appraising', 'Appraising merchant stock...')}
         </div>
+      ) : effectiveWorkshopTab === 'spellcraft' ? (
+        <WorkshopSpellcraftSection
+          session={session}
+          user={user}
+          merchantType={workshop?.merchant_type || merchantType}
+          scenarioKey={effectiveScenario}
+          currentGold={currentGold}
+          isBusy={Boolean(busyKey)}
+          setBusyKey={setBusyKey}
+          workshop={workshop}
+          onRefreshPreview={(previewOpts) => loadWorkshop(previewOpts)}
+          onSpellcraftComplete={async (res, previewOpts) => {
+            setWorkshop((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    gold: res?.gold ?? prev.gold,
+                    ...(res?.spellcraft ? { spellcraft: res.spellcraft } : {}),
+                  }
+                : prev
+            );
+            onWorkshopComplete?.(res);
+            await loadWorkshop(previewOpts);
+          }}
+          onFeedback={setFeedback}
+        />
       ) : visibleItems.length === 0 ? (
         <div className="text-center py-10 text-gray-400 rounded-xl border border-fantasy-border/35 bg-fantasy-panel/40">
           <Package size={24} className="mx-auto mb-1.5 opacity-40" aria-hidden="true" />

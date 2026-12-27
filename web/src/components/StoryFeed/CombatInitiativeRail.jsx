@@ -51,6 +51,30 @@ function getStatusLabel(st) {
   return '';
 }
 
+function resolveOvercastTelegraph(entry) {
+  if (!entry || typeof entry !== 'object') return null;
+  if (entry.boss_overcast_telegraph && typeof entry.boss_overcast_telegraph === 'object') {
+    return {
+      skill_name: entry.boss_overcast_telegraph.skill_name || 'Arcane Overcast',
+      init_priority: Number(entry.boss_overcast_telegraph.init_priority ?? -25),
+    };
+  }
+  if (entry.telegraphed_overcast && typeof entry.telegraphed_overcast === 'object') {
+    return {
+      skill_name: entry.telegraphed_overcast.skill_name || 'Arcane Overcast',
+      init_priority: Number(entry.telegraphed_overcast.init_priority ?? -25),
+    };
+  }
+  const telSk = entry.telegraphed_skill;
+  if (telSk && typeof telSk === 'object' && (telSk.is_overcast || telSk.cast_mode === 'overcast')) {
+    return {
+      skill_name: telSk.skill_name || telSk.name || 'Arcane Overcast',
+      init_priority: Number(telSk.init_priority ?? -25),
+    };
+  }
+  return null;
+}
+
 const CombatInitiativeRail = ({
   predictedOrder = [],
   previewPriority = 0,
@@ -162,6 +186,7 @@ const CombatInitiativeRail = ({
           const curHp = Math.max(0, Number(entry.hp ?? maxHp));
           const showHpBar = maxHp > 0 && (entry.side !== 'enemy' || showEnemyHp);
           const hpPct = maxHp > 0 ? Math.max(0, Math.min(100, Math.round((curHp / maxHp) * 100))) : 0;
+          const overcastTelegraph = entry.side === 'enemy' ? resolveOvercastTelegraph(entry) : null;
 
           return (
             <div
@@ -172,7 +197,9 @@ const CombatInitiativeRail = ({
               className={`rounded-md border px-2 py-1 text-[11px] transition-all flex flex-col justify-between gap-1 min-w-[6.25rem] ${
                 entry.isPreviewShifted
                   ? 'border-amber-300 bg-amber-950/50 text-amber-100 ring-2 ring-amber-400/75 shadow-[0_0_10px_rgba(251,191,36,0.25)]'
-                  : style.chip
+                  : overcastTelegraph
+                    ? 'border-fuchsia-400/70 bg-fuchsia-950/45 text-fuchsia-100'
+                    : style.chip
               }`}
             >
               <div className="flex items-center justify-between gap-1.5">
@@ -218,6 +245,20 @@ const CombatInitiativeRail = ({
                   )}
                 </div>
               </div>
+
+              {overcastTelegraph && (
+                <div
+                  data-testid={`overcast-telegraph-${entry.cid}`}
+                  title={t('combat.boss_overcast_hint', {
+                    skill: overcastTelegraph.skill_name,
+                    defaultValue: `Gathering heavy Overcast power (${overcastTelegraph.skill_name}) — counter with Snap or interrupt via Disrupted, Break, or Hard CC!`,
+                  })}
+                  className="inline-flex flex-wrap items-center gap-1 px-1.5 py-0.5 rounded bg-fuchsia-900/55 border border-fuchsia-400/60 text-[9.5px] font-mono font-bold text-fuchsia-100 leading-snug"
+                >
+                  <span>⚡ {t('combat.boss_overcast_telegraph', 'Telegraphed Overcast')}</span>
+                  <span>({overcastTelegraph.skill_name} • {overcastTelegraph.init_priority} INIT)</span>
+                </div>
+              )}
 
               {showHpBar && (
                 <div

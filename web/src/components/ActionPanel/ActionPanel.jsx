@@ -24,6 +24,7 @@ import ActionPanelToolbar from './ActionPanelToolbar';
 const ActionPanel = forwardRef(({
   choices,
   session,
+  character = null,
   currentUserId = null,
   selectedCombatTarget,
   onSelectCombatTarget,
@@ -646,7 +647,7 @@ const ActionPanel = forwardRef(({
           {inCombat ? (
             <CombatDeckGrid
               session={session}
-              character={session?.character || null}
+              character={character || session?.character || null}
               currentUserId={currentUserId}
               livingEnemies={livingEnemies}
               activeTargetObj={activeTargetObj}

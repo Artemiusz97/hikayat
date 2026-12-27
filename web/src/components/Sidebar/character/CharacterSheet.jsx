@@ -32,6 +32,7 @@ import {
 import { extractGearPassivesAndCurse, parseItemEffectJson } from './equipmentHelpers';
 import { AcrylicModal, CollapsibleSection, MotionButton } from '../../Common/MotionPrimitives';
 import CurrencyBadge from '../../Common/CurrencyBadge';
+import CharacterGrimoireSection from './CharacterGrimoireSection';
 import {
   PLAYER_AGE_GROUP_OPTIONS,
   formatAgeCategory,
@@ -992,7 +993,9 @@ const CharacterSheet = ({
     { label: 'MDEF', val: ca.magic_dt ?? ca.magic_defense ?? ca.mdef ?? ca.magic_resist ?? 0 },
     { label: 'MDR%', val: `${magicDrPct}%` },
     { label: 'ACC%', val: `${ca.acc ?? ca.accuracy ?? 0}%` },
+    { label: t('character.macc_pct', 'MACC%'), val: `${character.macc_pct ?? ca.macc ?? 66}%` },
     { label: 'Crit%', val: `${ca.crit_chance ?? ca.crit_success ?? ca.crit_pct ?? ca.crit ?? 0}%` },
+    { label: t('character.spell_crit_pct', 'Spell Crit%'), val: `${character.spell_crit_pct ?? ca.spell_crit_chance ?? 0}%` },
     { label: 'EVA%', val: `${ca.evasion_chance ?? ca.evasion_pct ?? ca.evasion ?? ca.eva ?? 0}%` },
     { label: 'Block%', val: `${ca.block_chance ?? ca.block_pct ?? ca.block ?? 0}%` },
     { label: 'INIT', val: ca.initiative ?? ca.init ?? 0 },
@@ -1018,7 +1021,6 @@ const CharacterSheet = ({
   const nextLevelXp = Math.max(100, (character.level || 1) * 100);
   const xpPct = Math.min(100, Math.round(((character.xp || 0) / nextLevelXp) * 100));
   const skillsMeta = getScenarioSkillsMeta(scenario || character?.scenario);
-  const SkillsIcon = skillsMeta.icon;
   const scenarioKey = scenario || character?.scenario;
   const wardsModel = buildWardsAndPassivesModel(character, ca, t, scenarioKey);
   const buildcraftStatsRows = buildBuildcraftStatsRows(ca, t);
@@ -1059,8 +1061,8 @@ const CharacterSheet = ({
             {(character.name || '?').charAt(0).toUpperCase()}
           </div>
           <div className="min-w-0 flex-1">
-            <h2 className="hk-display font-bold text-lg text-gray-50 leading-tight truncate">{character.name}</h2>
-            <p className="text-xs text-gray-400 truncate" title={`Lv.${character.level || 1} ${character.char_class || character.class_name || 'Adventurer'}`}>
+            <h2 className="hk-display font-bold text-lg text-gray-50 leading-tight break-words">{character.name}</h2>
+            <p className="text-xs text-gray-400 leading-snug break-words" title={`Lv.${character.level || 1} ${character.char_class || character.class_name || 'Adventurer'}`}>
               <span className="text-fantasy-accent font-semibold">Lv.{character.level || 1}</span> {character.char_class || character.class_name || 'Adventurer'}
             </p>
           </div>
@@ -1718,80 +1720,19 @@ const CharacterSheet = ({
       </div>
 
       {/* Dynamic Scenario Skills / Abilities / Grimoire */}
-      {Array.isArray(character.learned_spells) && character.learned_spells.length > 0 && (
-        <div className="pt-1.5 border-t border-fantasy-border/40 space-y-1.5">
-          <button
-            type="button"
-            onClick={() => setSkillsOpen((v) => !v)}
-            aria-expanded={skillsOpen}
-            className="w-full py-1 text-xs uppercase font-bold text-indigo-300 hover:text-indigo-200 tracking-wider flex items-center justify-between transition-colors"
-          >
-            <span className="flex items-center gap-1.5 min-w-0 text-left">
-              <SkillsIcon size={14} className="text-indigo-400 shrink-0" />
-              <span className="leading-snug break-words">
-                {t(skillsMeta.labelKey, skillsMeta.defaultLabel)} ({character.learned_spells.length})
-              </span>
-            </span>
-            <ChevronDown
-              size={14}
-              className={`text-gray-400 shrink-0 transition-transform duration-200 ${skillsOpen ? 'rotate-180' : ''}`}
-            />
-          </button>
-          <CollapsibleSection isOpen={skillsOpen}>
-            <div className="space-y-1.5 pt-0.5">
-              {character.learned_spells.map((sp, idx) => {
-                const mpCost = Number(sp.mp_cost || 0);
-                const canAffordMp = (character.mp ?? 0) >= mpCost;
-                const spKey = String(sp.name || '').trim().toLowerCase();
-                const isSpellHighlighted = highlightedSpellKey && highlightedSpellKey === spKey;
-                return (
-                  <div
-                    key={sp.id || idx}
-                    ref={(el) => {
-                      if (spKey) spellCardRefs.current[spKey] = el;
-                    }}
-                    className={`rounded-lg p-2.5 flex flex-col gap-1 shadow-sm border transition-colors ${
-                      isSpellHighlighted
-                        ? 'bg-indigo-950/75 border-fantasy-accent ring-1 ring-fantasy-accent/60'
-                        : 'bg-black/60 border-indigo-900/60'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-1.5">
-                      <span className="text-[13px] font-bold text-indigo-200 truncate">{sp.name}</span>
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {sp.tier_name && (
-                          <span className="text-[9px] uppercase px-1.5 py-0.5 rounded bg-indigo-950/90 text-indigo-300 border border-indigo-800/60 font-semibold">
-                            {sp.tier_name}
-                          </span>
-                        )}
-                        {onCastSpell ? (
-                          <button
-                            type="button"
-                            disabled={!canAffordMp || processingTurn}
-                            onClick={() => onCastSpell(sp)}
-                            title={canAffordMp ? `Cast ${sp.name} (${mpCost} MP)` : `Requires ${mpCost} MP`}
-                            className="px-2 py-0.5 rounded bg-indigo-600/30 hover:bg-indigo-500/50 text-indigo-200 border border-indigo-500/60 text-[11px] font-mono font-bold flex items-center gap-1 disabled:opacity-40 transition-colors"
-                          >
-                            <Zap size={10} className="text-blue-300" />
-                            <span>{t('character.cast', 'Cast')} ({mpCost} MP)</span>
-                          </button>
-                        ) : (
-                          <span className="text-[11px] font-mono text-blue-400 flex items-center gap-0.5 font-semibold">
-                            <Zap size={10} /> {mpCost} MP
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                    {sp.description && (
-                      <p className="text-xs text-gray-300 leading-relaxed">{sp.description}</p>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          </CollapsibleSection>
-        </div>
-      )}
+      <CharacterGrimoireSection
+        character={character}
+        session={session}
+        scenarioKey={scenarioKey}
+        skillsMeta={skillsMeta}
+        skillsOpen={skillsOpen}
+        setSkillsOpen={setSkillsOpen}
+        onCastSpell={onCastSpell}
+        onRefreshCharacter={onRefreshCharacter}
+        processingTurn={processingTurn}
+        highlightedSpellKey={highlightedSpellKey}
+        spellCardRefs={spellCardRefs}
+      />
 
       {/* Appearance & Physical Build Live Customization Modal */}
       <AcrylicModal
@@ -1806,10 +1747,10 @@ const CharacterSheet = ({
           <div className="flex items-center gap-2 min-w-0">
             <span className="text-lg shrink-0">📐</span>
             <div className="min-w-0">
-              <h3 className="font-rpg font-bold text-sm text-fantasy-accent truncate">
+              <h3 className="font-rpg font-bold text-sm text-fantasy-accent leading-snug break-words">
                 {t('character.customize_appearance', 'Customize Appearance')}
               </h3>
-              <p className="text-[10px] text-gray-400 truncate">
+              <p className="text-[10px] text-gray-400 leading-snug break-words">
                 {t('character.appearance_desc', "Live update your character's build and appearance")}
               </p>
             </div>

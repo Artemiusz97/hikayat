@@ -1350,6 +1350,7 @@ const GameView = ({
       ref={actionPanelRef}
       choices={session.choices || []}
       session={session}
+      character={character}
       currentUserId={user?.user_id}
       selectedCombatTarget={turnActions.selectedCombatTarget}
       onSelectCombatTarget={turnActions.setSelectedCombatTarget}

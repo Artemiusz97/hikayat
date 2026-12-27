@@ -185,6 +185,9 @@ const StoryFeed = ({
         hp: entry.hp ?? match.hp,
         max_hp: entry.max_hp ?? match.max_hp,
         status_effects: entry.status_effects ?? match.status_effects,
+        boss_overcast_telegraph: entry.boss_overcast_telegraph ?? match.boss_overcast_telegraph ?? null,
+        telegraphed_overcast: entry.telegraphed_overcast ?? match.telegraphed_overcast ?? null,
+        telegraphed_skill: entry.telegraphed_skill ?? match.telegraphed_skill ?? null,
       };
     });
   }, [
