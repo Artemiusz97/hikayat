@@ -21,7 +21,16 @@ from .catalog import (
     FOLKLORE_CATALOG_MERCHANT_TYPES,
     MERCHANT_ARCHETYPES,
     MERCHANT_SHOP_SCHEMA,
+    is_legacy_v1_merchant_stock,
 )
+
+__all__ = [
+    "FACTION_QUARTERMASTER_SCHEMA",
+    "FACTION_QUARTERMASTER_SYSTEM_PROMPT",
+    "generate_faction_quartermaster_shop",
+    "generate_merchant_shop",
+    "is_legacy_v1_merchant_stock",
+]
 from .folklore_stock import (
     _build_folklore_catalog_shop_stock,
     _inject_folklore_permission_tokens_into_shop_stock,
@@ -792,6 +801,199 @@ def _resolve_active_hs_shop_clerk(
         return clerk
 
 
+_CAMPUS_LOCATION_MARKERS: tuple[str, ...] = (
+    "campus",
+    "academy",
+    "high school",
+    "school store",
+    "school grounds",
+    "cafeteria",
+    "canteen",
+    "homeroom",
+    "student union",
+    "co-op",
+)
+
+
+def _is_campus_shop_location(location: str) -> bool:
+    loc_low = str(location or "").strip().lower()
+    if not loc_low or "off-campus" in loc_low:
+        return False
+    return any(tok in loc_low for tok in _CAMPUS_LOCATION_MARKERS)
+
+
+def _build_venue_consumable_stock(
+    merchant_type: str,
+    *,
+    scen_key: str,
+    party_level: int = 1,
+    location: str = "",
+    is_nsfw: bool = False,
+    is_child_player: bool = False,
+    priv_bonus: bool = False,
+    faction_element_bias: tuple[str, ...] = (),
+) -> list[dict[str, Any]]:
+    """Build specialized Schema v2 consumable stock driven by `VENUE_MENU_PROFILES` and safety gates."""
+    from mechanics.items.consumables.catalog import VENUE_MENU_PROFILES
+    from mechanics.items.consumables.metadata import parse_consumable_metadata
+    from mechanics.items.consumables.synthesizer import synthesize_consumable
+    from mechanics.system.elements import resolve_canonical_element
+
+    profile = VENUE_MENU_PROFILES.get(merchant_type)
+    if not profile:
+        return []
+
+    non_combat = scenario_data.is_non_combat_scenario(scen_key) or not scenario_data.is_combat_enabled(scen_key)
+    is_school = scenario_data.is_school_scenario(scen_key)
+    on_campus = _is_campus_shop_location(location)
+    allow_alcohol = bool(profile.get("allow_alcohol", False)) and not is_child_player
+    if profile.get("campus_alcohol_blocked") and on_campus:
+        allow_alcohol = False
+
+    if profile.get("requires_nsfw") and (not is_nsfw or is_child_player):
+        return []
+
+    def _synth(arch_id: str, *, tier: int = 3, element: str | None = None, taste_tags: list[str] | None = None) -> dict[str, Any]:
+        it = synthesize_consumable(
+            arch_id,
+            tier=tier,
+            genre=scen_key,
+            element=element,
+            taste_tags=taste_tags,
+            is_nsfw=bool(is_nsfw and not is_child_player),
+            is_child=bool(is_child_player),
+        )
+        meta = parse_consumable_metadata(it)
+        if meta:
+            it["metadata"] = meta
+        return it
+
+    items: list[dict[str, Any]] = []
+    if merchant_type == "potion_merchant":
+        hi_tier = 1 if (priv_bonus or party_level >= 10) else 2
+        items.append(_synth("burst_heal", tier=2 if priv_bonus else 3))
+        items.append(_synth("burst_mana", tier=hi_tier))
+        items.append(_synth(random.choice(("targeted_antidote", "coagulant_salve", "panacea_elixir")), tier=2 if priv_bonus else 3))
+        elixir_pick = random.sample(
+            ("fury_elixir", "arcane_surge_elixir", "ironhide_elixir", "reflex_stim", "precision_tonic", "aegis_barrier_phial", "regeneration_salve", "lucidity_stabilizer", "shadow_veil_draught"),
+            k=2,
+        )
+        items.append(_synth(elixir_pick[0], tier=2))
+        items.append(_synth(elixir_pick[1], tier=hi_tier if random.random() < 0.45 else 3))
+        if not non_combat:
+            items.append(_synth(random.choice(("elemental_ward_tonic", "weapon_coating")), tier=2))
+            throwable_pick = random.choice(("incendiary_bomb", "cryo_flask", "caustic_acid_flask", "arc_emp_grenade", "consecrated_salt_bomb", "concussion_charge", "smoke_bomb", "flashbang"))
+            items.append(_synth(throwable_pick, tier=3))
+            if any(tok in str(scen_key or "").lower() for tok in ("dark", "anomalous", "cyberpunk", "post_apoc", "fantasy")):
+                items.append(_synth("blade_venom", tier=3))
+                if not is_child_player and not is_school:
+                    items.append(_synth("sleeping_draught", tier=3))
+    elif merchant_type == "general_merchant":
+        items.extend([
+            _synth("burst_heal", tier=3),
+            _synth("trail_ration", tier=3),
+            _synth(random.choice(("chilled_refresh", "caffeine_brew")), tier=3),
+        ])
+        if not non_combat:
+            items.append(_synth("smoke_bomb", tier=3))
+    elif merchant_type == "cafe_merchant":
+        items.extend([
+            _synth("caffeine_brew", tier=3),
+            _synth("herbal_tea", tier=2),
+            _synth("chilled_refresh", tier=3),
+            _synth("warm_comfort", tier=3),
+            _synth("sweet_comfort", tier=3, taste_tags=["sweet", "bakery"]),
+        ])
+    elif merchant_type in ("restaurant_merchant", "food_merchant"):
+        items.extend([
+            _synth("hearty_meal", tier=3, taste_tags=["savory", "comfort"]),
+            _synth("spiced_dish", tier=2, taste_tags=["spicy", "savory"]),
+            _synth("fresh_delicate", tier=2),
+            _synth("gourmet_feast", tier=1 if (party_level >= 5 or random.random() < 0.35) else 2),
+            _synth("herbal_tea" if merchant_type == "restaurant_merchant" else "warm_comfort", tier=3),
+        ])
+    elif merchant_type == "tavern_merchant":
+        items.extend([
+            _synth("hearty_meal", tier=3, taste_tags=["savory", "comfort"]),
+            _synth("spiced_dish", tier=2),
+            _synth("warm_comfort", tier=3),
+        ])
+        if allow_alcohol:
+            items.append(_synth("alcohol_spirit", tier=3))
+            if party_level >= 4 or random.random() < 0.45:
+                items.append(_synth("alcohol_spirit", tier=2))
+    elif merchant_type == "nightclub_merchant":
+        if allow_alcohol:
+            items.append(_synth("alcohol_spirit", tier=2))
+            items.append(_synth("alcohol_spirit", tier=1))
+        items.extend([
+            _synth("chilled_refresh", tier=2),
+            _synth("sweet_comfort", tier=2),
+            _synth("fresh_delicate", tier=2),
+        ])
+    elif merchant_type == "convenience_merchant":
+        items.extend([
+            _synth("caffeine_brew", tier=3),
+            _synth("chilled_refresh", tier=3),
+            _synth("sweet_comfort", tier=3),
+            _synth("spiced_dish", tier=3),
+            _synth("hearty_meal", tier=3, taste_tags=["savory"]),
+        ])
+        if allow_alcohol:
+            items.append(_synth("alcohol_spirit", tier=3))
+    elif merchant_type == "night_market_merchant":
+        items.extend([
+            _synth("spiced_dish", tier=3),
+            _synth("sweet_comfort", tier=2),
+            _synth("hearty_meal", tier=3),
+            _synth("chilled_refresh", tier=3),
+        ])
+        if allow_alcohol:
+            items.append(_synth("alcohol_spirit", tier=3))
+    elif merchant_type == "school_merchant":
+        items.extend([
+            _synth("sweet_comfort", tier=3, taste_tags=["sweet", "bakery"]),
+            _synth("caffeine_brew", tier=3),
+            _synth("chilled_refresh", tier=3),
+            _synth("herbal_tea", tier=3),
+        ])
+        if not non_combat:
+            items.append(_synth("burst_heal", tier=3))
+    elif merchant_type in ("student_merchant", "club_merchant"):
+        items.extend([
+            _synth("caffeine_brew", tier=3),
+            _synth("smoke_bomb", tier=3),
+        ])
+        if allow_alcohol:
+            items.append(_synth("alcohol_spirit", tier=3))
+        if not non_combat and not is_school and not is_child_player:
+            items.append(_synth("sleeping_draught", tier=3))
+    elif merchant_type == "adult_store_merchant":
+        items.extend([
+            _synth("warming_massage_oil", tier=2),
+            _synth("aphrodisiac_elixir", tier=2),
+            _synth("pheromone_perfume", tier=2),
+        ])
+    elif merchant_type == "anomalous_quartermaster":
+        bias_el: str | None = None
+        for raw_el in faction_element_bias:
+            canon = resolve_canonical_element(raw_el)
+            if canon:
+                bias_el = canon
+                break
+        items.extend([
+            _synth("ironhide_elixir", tier=2),
+            _synth("lucidity_stabilizer", tier=2),
+            _synth("consecrated_salt_bomb", tier=3),
+            _synth("flashbang", tier=3),
+            _synth("smoke_bomb", tier=3),
+            _synth("weapon_coating", tier=2, element=bias_el),
+            _synth("burst_heal", tier=2),
+            _synth("burst_mana", tier=2),
+        ])
+    return items
+
+
 async def generate_merchant_shop(
     party: list,
     merchant_name: str,
@@ -1011,25 +1213,49 @@ async def generate_merchant_shop(
                 eq = _generate_biased_equipment(scen_key, s, None, priv_bonus, shop_ctx, party_level=party_level)
                 if eq:
                     procedural_stock.append(eq)
-        elif merchant_type == "potion_merchant":
-            p1 = generate_procedural_potion(tier=2 if priv_bonus else 3, genre=scen_key)
-            p2 = generate_procedural_potion(tier=1 if priv_bonus else 2, genre=scen_key)
-            procedural_stock.extend([p1, p2])
-        elif merchant_type in ("food_merchant", "cafe_merchant", "tavern_merchant"):
-            f1 = generate_procedural_food(tier=3, taste_tags=["sweet", "bakery"] if merchant_type == "cafe_merchant" else None, genre=scen_key)
-            d1 = generate_procedural_drink(tier=3, genre=scen_key)
-            procedural_stock.extend([f1, d1])
-        elif merchant_type == "restaurant_merchant":
-            procedural_stock.extend([
-                generate_procedural_food(tier=3, taste_tags=["savory", "comfort"], genre=scen_key),
-                generate_procedural_food(tier=2, taste_tags=["savory", "comfort"], genre=scen_key),
-                generate_procedural_food(tier=1, taste_tags=["savory", "gourmet"], genre=scen_key),
-                generate_procedural_drink(tier=3, genre=scen_key),
-            ])
+            if merchant_type == "general_merchant":
+                procedural_stock.extend(
+                    _build_venue_consumable_stock(
+                        "general_merchant",
+                        scen_key=scen_key,
+                        party_level=party_level,
+                        location=str(session.get("current_location") or ""),
+                        is_nsfw=bool(cal_shop_ctx.get("is_nsfw")),
+                        is_child_player=bool(cal_shop_ctx.get("is_child_player")),
+                        priv_bonus=priv_bonus,
+                    )
+                )
+        elif merchant_type in (
+            "potion_merchant",
+            "food_merchant",
+            "cafe_merchant",
+            "tavern_merchant",
+            "restaurant_merchant",
+        ):
+            procedural_stock.extend(
+                _build_venue_consumable_stock(
+                    merchant_type,
+                    scen_key=scen_key,
+                    party_level=party_level,
+                    location=str(session.get("current_location") or ""),
+                    is_nsfw=bool(cal_shop_ctx.get("is_nsfw")),
+                    is_child_player=bool(cal_shop_ctx.get("is_child_player")),
+                    priv_bonus=priv_bonus,
+                )
+            )
         elif merchant_type == "convenience_merchant":
-            procedural_stock.extend([
-                generate_procedural_food(tier=3, taste_tags=["savory"], genre=scen_key),
-                generate_procedural_drink(tier=3, genre=scen_key),
+            procedural_stock.extend(
+                _build_venue_consumable_stock(
+                    "convenience_merchant",
+                    scen_key=scen_key,
+                    party_level=party_level,
+                    location=str(session.get("current_location") or ""),
+                    is_nsfw=bool(cal_shop_ctx.get("is_nsfw")),
+                    is_child_player=bool(cal_shop_ctx.get("is_child_player")),
+                    priv_bonus=priv_bonus,
+                )
+            )
+            procedural_stock.append(
                 {
                     "name": "Clear Vinyl Umbrella",
                     "item_type": "Item",
@@ -1037,16 +1263,8 @@ async def generate_merchant_shop(
                     "price": 15,
                     "quantity": 4,
                     "tier": 3,
-                },
-                {
-                    "name": "Chilled Konbini Bento Box",
-                    "item_type": "Food",
-                    "description": "Balanced convenience store bento ready to warm behind the counter.",
-                    "price": 24,
-                    "quantity": 3,
-                    "tier": 3,
-                },
-            ])
+                }
+            )
         elif merchant_type == "clothes_merchant":
             for s in ("Inner Top", "Outer Top", "Bottom", "Outer Top", "Bottom"):
                 q_c = _roll_q_tier(level=party_level)
@@ -1112,10 +1330,18 @@ async def generate_merchant_shop(
                 },
             ])
         elif merchant_type == "night_market_merchant":
-            procedural_stock.extend([
-                generate_procedural_food(tier=3, taste_tags=["savory"], genre=scen_key),
-                generate_procedural_food(tier=2, taste_tags=["sweet"], genre=scen_key),
-                generate_procedural_drink(tier=3, genre=scen_key),
+            procedural_stock.extend(
+                _build_venue_consumable_stock(
+                    "night_market_merchant",
+                    scen_key=scen_key,
+                    party_level=party_level,
+                    location=str(session.get("current_location") or ""),
+                    is_nsfw=bool(cal_shop_ctx.get("is_nsfw")),
+                    is_child_player=bool(cal_shop_ctx.get("is_child_player")),
+                    priv_bonus=priv_bonus,
+                )
+            )
+            procedural_stock.append(
                 {
                     "name": "Hand-Painted Lantern Hairpin",
                     "item_type": "Accessory",
@@ -1123,14 +1349,20 @@ async def generate_merchant_shop(
                     "price": 95,
                     "quantity": 2,
                     "tier": 2,
-                },
-            ])
+                }
+            )
         elif merchant_type == "nightclub_merchant":
-            procedural_stock.extend([
-                generate_procedural_drink(tier=2, genre=scen_key),
-                generate_procedural_drink(tier=1, genre=scen_key),
-                generate_procedural_food(tier=2, taste_tags=["savory"], genre=scen_key),
-            ])
+            procedural_stock.extend(
+                _build_venue_consumable_stock(
+                    "nightclub_merchant",
+                    scen_key=scen_key,
+                    party_level=party_level,
+                    location=str(session.get("current_location") or ""),
+                    is_nsfw=bool(cal_shop_ctx.get("is_nsfw")),
+                    is_child_player=bool(cal_shop_ctx.get("is_child_player")),
+                    priv_bonus=priv_bonus,
+                )
+            )
         elif merchant_type == "adult_store_merchant":
             if undergarments_allowed:
                 from mechanics.items.undergarments import generate_random_undergarment
@@ -1234,16 +1466,18 @@ async def generate_merchant_shop(
                         "tier": 2,
                         "requires_nsfw": True,
                     },
-                    {
-                        "name": "Warm Jasmine Massage Oil",
-                        "item_type": "Consumable",
-                        "description": "Aromatic warming body oil bottled in dark amber glass.",
-                        "price": 65,
-                        "quantity": 3,
-                        "tier": 2,
-                        "requires_nsfw": True,
-                    },
                 ])
+                adult_items.extend(
+                    _build_venue_consumable_stock(
+                        "adult_store_merchant",
+                        scen_key=scen_key,
+                        party_level=party_level,
+                        location=str(session.get("current_location") or ""),
+                        is_nsfw=True,
+                        is_child_player=bool(cal_shop_ctx.get("is_child_player")),
+                        priv_bonus=priv_bonus,
+                    )
+                )
                 procedural_stock.extend(adult_items)
         elif merchant_type == "festival_stall":
             procedural_stock.extend([
@@ -1274,6 +1508,52 @@ async def generate_merchant_shop(
                     "tier": 3,
                 },
             ])
+            procedural_stock.extend(
+                _build_venue_consumable_stock(
+                    "school_merchant",
+                    scen_key=scen_key,
+                    party_level=party_level,
+                    location=str(session.get("current_location") or ""),
+                    is_nsfw=bool(cal_shop_ctx.get("is_nsfw")),
+                    is_child_player=bool(cal_shop_ctx.get("is_child_player")),
+                    priv_bonus=priv_bonus,
+                )
+            )
+        elif merchant_type in ("student_merchant", "club_merchant"):
+            procedural_stock.extend(
+                _build_venue_consumable_stock(
+                    merchant_type,
+                    scen_key=scen_key,
+                    party_level=party_level,
+                    location=str(session.get("current_location") or ""),
+                    is_nsfw=bool(cal_shop_ctx.get("is_nsfw")),
+                    is_child_player=bool(cal_shop_ctx.get("is_child_player")),
+                    priv_bonus=priv_bonus,
+                )
+            )
+            if merchant_type == "club_merchant":
+                procedural_stock.append(
+                    {
+                        "name": "Custom Embroidered Club Armband",
+                        "item_type": "Accessory",
+                        "slot": "Accessory 1",
+                        "description": "Heavy woven club armband stitched with officer stripes.",
+                        "price": 36,
+                        "quantity": 2,
+                        "tier": 3,
+                    }
+                )
+            else:
+                procedural_stock.append(
+                    {
+                        "name": "Forged Corridor Hall Pass",
+                        "item_type": "Item",
+                        "description": "Uncannily convincing stamped hall pass tucked inside a folded sleeve.",
+                        "price": 32,
+                        "quantity": 2,
+                        "tier": 2,
+                    }
+                )
         else:
             slots = ["Main Weapon", "Accessory 1", "Outer Top", "Inner Top", "Shoes"]
             for s in slots[:3]:
@@ -1353,59 +1633,57 @@ async def generate_merchant_shop(
             "quantity": quantity,
             "tier": tier,
         }
-        for keep_k in ("effect", "metadata", "slot", "slot_cost", "category", "category_label", "badges", "requires_nsfw", "full_undergarment_set", "full_body"):
+        for keep_k in (
+            "effect", "metadata", "slot", "slot_cost", "category", "category_label",
+            "badges", "requires_nsfw", "full_undergarment_set", "full_body",
+            "schema_version", "archetype_id", "consumable_role", "combat_usable",
+            "buff_slot", "taste_tags", "purpose_tags", "effect_tags",
+            "hp_restore", "mp_restore", "buffs", "cure_status", "inflict_status",
+            "damage", "secondary_trait", "element", "tags",
+        ):
             if entry.get(keep_k) is not None:
                 st_entry[keep_k] = entry[keep_k]
         if is_phone_like:
             cat_key = infer_item_category(st_entry, store_mode=effective_store_mode or "online_general")
             st_entry.setdefault("category", cat_key)
-            st_entry.setdefault("badges", compute_phone_item_badges(st_entry))
+            eff_phone_combat = (
+                False
+                if effective_store_mode == STORE_MODE_SCHOOL_MART
+                else bool(scenario_data.is_combat_enabled(scen_key))
+            )
+            st_entry.setdefault(
+                "badges",
+                compute_phone_item_badges(
+                    st_entry,
+                    scenario=scen_key,
+                    is_combat_enabled=eff_phone_combat,
+                ),
+            )
         stock.append(st_entry)
 
-    # Integrate Procedural Potions for Potion Merchants
-    if merchant_type == "potion_merchant":
-        from mechanics.items import generate_procedural_potion
-        # Add a mix of Tier 3, Tier 2, and potential Tier 1 potion
-        p_t3 = generate_procedural_potion(tier=3, genre=scen_key)
-        p_t2 = generate_procedural_potion(tier=2, genre=scen_key)
-        stock.insert(0, p_t3)
-        stock.insert(1, p_t2)
-        if random.random() < 0.35:
-            p_t1 = generate_procedural_potion(tier=1, genre=scen_key)
-            stock.insert(2, p_t1)
-
-    # Integrate Procedural Foods & Drinks
-    if merchant_type in ("food_merchant", "cafe_merchant", "tavern_merchant"):
-        from mechanics.items import generate_procedural_food, generate_procedural_drink
-        if merchant_type == "cafe_merchant":
-            # Cafes specialize in artisanal drinks and light desserts
-            d_t3 = generate_procedural_drink(tier=3, genre=scen_key)
-            d_t2 = generate_procedural_drink(tier=2, genre=scen_key)
-            f_pastry = generate_procedural_food(tier=3, taste_tags=["sweet", "bakery"], genre=scen_key)
-            stock.insert(0, d_t3)
-            stock.insert(1, d_t2)
-            stock.insert(2, f_pastry)
-            if random.random() < 0.40:
-                d_t1 = generate_procedural_drink(tier=1, genre=scen_key)
-                stock.insert(3, d_t1)
-        elif merchant_type == "tavern_merchant":
-            # Taverns stock both hearty tavern meals and ales/ciders
-            f_meal = generate_procedural_food(tier=3, taste_tags=["savory", "comfort"], genre=scen_key)
-            d_ale = generate_procedural_drink(tier=3, taste_tags=["alcohol"], genre=scen_key)
-            stock.insert(0, f_meal)
-            stock.insert(1, d_ale)
-            if random.random() < 0.40:
-                d_aged = generate_procedural_drink(tier=2, taste_tags=["alcohol"], genre=scen_key)
-                stock.insert(2, d_aged)
-        else:
-            # Food merchants stock hearty solid meals
-            f_t3 = generate_procedural_food(tier=3, genre=scen_key)
-            f_t2 = generate_procedural_food(tier=2, genre=scen_key)
-            stock.insert(0, f_t3)
-            stock.insert(1, f_t2)
-            if random.random() < 0.35:
-                f_t1 = generate_procedural_food(tier=1, genre=scen_key)
-                stock.insert(2, f_t1)
+    # When LLM-mocked, still inject deterministic Schema v2 consumables for specialty venues
+    if _is_llm_mocked and merchant_type in (
+        "potion_merchant",
+        "food_merchant",
+        "cafe_merchant",
+        "tavern_merchant",
+        "restaurant_merchant",
+        "convenience_merchant",
+        "night_market_merchant",
+        "nightclub_merchant",
+    ):
+        for v_item in reversed(
+            _build_venue_consumable_stock(
+                merchant_type,
+                scen_key=scen_key,
+                party_level=party_level,
+                location=str(session.get("current_location") or ""),
+                is_nsfw=bool(cal_shop_ctx.get("is_nsfw")),
+                is_child_player=bool(cal_shop_ctx.get("is_child_player")),
+                priv_bonus=priv_bonus,
+            )[:3]
+        ):
+            stock.insert(0, v_item)
 
     # Integrate mode-appropriate Learnable Spellbooks / Schematics / Datapads (Disabled in Anomalous & None modes)
     from mechanics.magic.spells import (
@@ -1637,6 +1915,21 @@ async def generate_faction_quartermaster_shop(faction: dict, session: dict) -> d
             eq = _generate_biased_equipment(scen_key, slot, None, priv_bonus_qm, qm_ctx, party_level=qm_level)
             if eq:
                 q_stock.append(eq)
+        if scenario_data.is_anomalous_incursions_scenario(scen_key):
+            from mechanics.characters.rosters.origin_mode import is_child_player_profile
+
+            q_stock.extend(
+                _build_venue_consumable_stock(
+                    "anomalous_quartermaster",
+                    scen_key=scen_key,
+                    party_level=qm_level,
+                    location=str((session or {}).get("current_location") or ""),
+                    is_nsfw=bool(scenario_data.is_nsfw_scenario(scen_key)),
+                    is_child_player=is_child_player_profile(session if isinstance(session, dict) else {}),
+                    priv_bonus=priv_bonus_qm,
+                    faction_element_bias=tuple(qm_ctx.get("faction_element_bias") or ()),
+                )
+            )
         if fac_arch == "private_agency_1":
             intro_str = f"The {faction_name} ordnance officer verifies your biometric clearance and unlocks a backlit vault case of smart-linked equipment."
         elif fac_arch == "private_agency_2":
@@ -1681,7 +1974,13 @@ async def generate_faction_quartermaster_shop(faction: dict, session: dict) -> d
             "price": price,
             "quantity": 1 if fac_arch == "monastic_order" else quantity,
         }
-        for keep_k in ("effect", "metadata", "slot", "slot_cost", "tier"):
+        for keep_k in (
+            "effect", "metadata", "slot", "slot_cost", "tier",
+            "schema_version", "archetype_id", "consumable_role", "combat_usable",
+            "buff_slot", "taste_tags", "purpose_tags", "effect_tags",
+            "hp_restore", "mp_restore", "buffs", "cure_status", "inflict_status",
+            "damage", "secondary_trait", "element", "tags",
+        ):
             if entry.get(keep_k) is not None:
                 qm_item[keep_k] = entry[keep_k]
         stock.append(qm_item)

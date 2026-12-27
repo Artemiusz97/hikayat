@@ -591,8 +591,12 @@ def get_starter_gear_by_class(
 
 
 def get_starting_items(scenario: str = "fantasy", char_class: str = "", starting_faction: str = "") -> list:
-    scen_classes = get_class_templates(scenario)
-    class_info = scen_classes.get(char_class)
+    raw_templates = load_class_templates()
+    key = _resolve_template_scenario_key(scenario, raw_templates)
+    class_info = (raw_templates.get(scenario) or {}).get(char_class) or (raw_templates.get(key) or {}).get(char_class)
+    if not class_info:
+        scen_classes = get_class_templates(scenario)
+        class_info = scen_classes.get(char_class)
     if not class_info:
         try:
             from mechanics.items.anomalous_gear import get_all_anomalous_faction_classes
@@ -600,15 +604,19 @@ def get_starting_items(scenario: str = "fantasy", char_class: str = "", starting
         except Exception:
             pass
     if not class_info:
-        raw_templates = load_class_templates()
-        key = _resolve_template_scenario_key(scenario, raw_templates)
-        class_info = (raw_templates.get(scenario) or {}).get(char_class) or (raw_templates.get(key) or {}).get(char_class)
-    if not class_info:
         all_templates = get_all_class_templates()
         class_info = all_templates.get(char_class)
     if not class_info:
         scen_classes = get_class_templates("fantasy")
         class_info = scen_classes.get(char_class, {})
+
+    raw_items = class_info.get("starting_items", []) if isinstance(class_info, dict) else []
+    items = []
+    for entry in raw_items:
+        if isinstance(entry, (list, tuple)) and len(entry) >= 4:
+            items.append((entry[0], entry[1], entry[2], int(entry[3])))
+    if items:
+        return items
 
     try:
         from content.scenario_data import is_anomalous_incursions_scenario
@@ -618,21 +626,10 @@ def get_starting_items(scenario: str = "fantasy", char_class: str = "", starting
                 infer_anomalous_faction_from_class,
             )
             eff_fac = starting_faction or infer_anomalous_faction_from_class(char_class) or "public_agency"
-            anom_items = list(get_anomalous_faction_starting_items(scenario, eff_fac))
-            raw_items = class_info.get("starting_items", [])
-            for entry in raw_items:
-                if isinstance(entry, (list, tuple)) and len(entry) >= 4 and str(entry[1]).lower() in ("tool", "quest"):
-                    anom_items.append((entry[0], entry[1], entry[2], int(entry[3])))
-            return anom_items
+            return list(get_anomalous_faction_starting_items(scenario, eff_fac))
     except Exception:
         pass
-
-    raw_items = class_info.get("starting_items", [])
-    items = []
-    for entry in raw_items:
-        if isinstance(entry, (list, tuple)) and len(entry) >= 4:
-            items.append((entry[0], entry[1], entry[2], int(entry[3])))
-    return items or CUSTOM_CLASS_STARTING_ITEMS
+    return CUSTOM_CLASS_STARTING_ITEMS
 
 
 

@@ -1842,8 +1842,12 @@ def get_anomalous_faction_starting_items(
     starting_faction: Optional[str] = "public_agency",
 ) -> List[Tuple[str, str, str, int]]:
     """
-    Generates usable serialized Anomalous Incursions starting consumables
-    (Trauma Medkit, Cognitive Stabilizer Ampoule, plus a faction-specific tactical ration).
+    Deprecated compatibility shim for custom/legacy Anomalous faction starting kits.
+
+    Canonical Anomalous Incursions classes now load their 27 Schema-v2 ``[CONSUMABLE_JSON]``
+    starters directly from ``content/json/characters/classes/anomalous_incursions.json`` via
+    ``content/character_data.py::get_starting_items()``. Retained here for package-root facade
+    compatibility and custom/unlisted faction fallbacks.
     """
     from mechanics.items.consumables.generators import generate_procedural_potion
 

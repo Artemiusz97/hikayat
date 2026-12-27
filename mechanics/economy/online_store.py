@@ -12,7 +12,11 @@ import re
 from typing import Any, Mapping, Sequence
 
 from content import scenario_data
-from mechanics.items.consumables.metadata import serialize_consumable_metadata
+from mechanics.items.consumables.metadata import (
+    parse_consumable_metadata,
+    serialize_consumable_metadata,
+)
+from mechanics.items.consumables.synthesizer import synthesize_consumable
 from mechanics.items.envelope import extract_item_envelope, serialize_item
 from mechanics.items.seasonal_badges import extract_seasonal_badge_labels
 from mechanics.items.tags import derive_clothing_tags
@@ -101,7 +105,9 @@ def _has_combat_gear_tab(scen_key: str) -> bool:
 
 
 def _resolve_store_theme(scen_key: str) -> str:
-    if scenario_data.is_school_scenario(scen_key) or scenario_data.is_anomalous_incursions_scenario(scen_key):
+    if scenario_data.is_anomalous_incursions_scenario(scen_key):
+        return "anomalous_incursions"
+    if scenario_data.is_school_scenario(scen_key):
         return "modern"
     k = str(scen_key or "").strip().lower()
     tags = {str(t).strip().lower() for t in scenario_data.get_scenario_tags(scen_key)}
@@ -145,12 +151,24 @@ def get_eligible_phone_store_categories(
     return cats
 
 
-def compute_phone_item_badges(item: Mapping[str, Any]) -> list[str]:
+def compute_phone_item_badges(
+    item: Mapping[str, Any],
+    *,
+    scenario: str | None = None,
+    is_combat_enabled: bool | None = None,
+) -> list[str]:
     """Compute concise player-facing effect badges exposing combat stats & Quick-Belt previews for online stores."""
     from mechanics.items.seasonal_badges import (
         format_consumable_shop_badges,
         format_equipment_stat_badges,
     )
+
+    if is_combat_enabled is not None:
+        eff_combat = bool(is_combat_enabled)
+    elif scenario is not None:
+        eff_combat = bool(scenario_data.is_combat_enabled(scenario))
+    else:
+        eff_combat = True
 
     badges: list[str] = []
     meta = extract_item_envelope(
@@ -164,12 +182,20 @@ def compute_phone_item_badges(item: Mapping[str, Any]) -> list[str]:
         or slot_str in ("Weapon", "Main Weapon", "Off-Hand Weapon")
     )
     is_equip_row = is_weapon_row or itype_low in ("armor", "shield", "head", "headwear", "face", "facewear", "gloves", "shoes", "accessory", "clothing")
-    is_consumable_row = itype_low in ("potion", "food", "drink", "consumable") or bool(
-        item.get("hp_restore") or item.get("mp_restore") or meta.get("hp_restore") or meta.get("mp_restore") or meta.get("effect_tags")
+    is_consumable_row = itype_low in (
+        "potion", "food", "drink", "consumable", "remedy", "elixir", "coating", "throwable", "tactical"
+    ) or bool(
+        item.get("hp_restore") or item.get("mp_restore") or meta.get("hp_restore") or meta.get("mp_restore") or meta.get("effect_tags") or meta.get("consumable_role")
     )
 
     if is_consumable_row:
-        badges.extend(format_consumable_shop_badges(item))
+        badges.extend(
+            format_consumable_shop_badges(
+                item,
+                scenario=scenario,
+                is_combat_enabled=eff_combat,
+            )
+        )
     elif is_equip_row:
         badges.extend(format_equipment_stat_badges(meta, is_weapon=is_weapon_row, is_narrative=False))
 
@@ -294,6 +320,45 @@ def _make_consumable(
     return item
 
 
+def _wrap_synth_phone_item(
+    archetype_id: str,
+    *,
+    category: str,
+    tier: int,
+    genre: str,
+    scen_key: str,
+    is_combat_enabled: bool,
+    taste_tags: list[str] | None = None,
+    is_nsfw: bool = False,
+    is_child: bool = False,
+    quantity: int = 4,
+    name_override: str | None = None,
+) -> dict[str, Any]:
+    clamped_tier = 2 if int(tier or 3) <= 2 else 3
+    item = synthesize_consumable(
+        archetype_id,
+        tier=clamped_tier,
+        genre=genre,
+        taste_tags=taste_tags,
+        is_nsfw=is_nsfw,
+        is_child=is_child,
+        name_override=name_override,
+    )
+    meta = parse_consumable_metadata(item) or {}
+    item["category"] = category
+    item["category_label"] = _CATEGORY_LABELS.get(category, category.title())
+    item["quantity"] = max(1, int(quantity))
+    item["metadata"] = meta
+    if category == "adult" or meta.get("requires_nsfw"):
+        item["requires_nsfw"] = True
+    item["badges"] = compute_phone_item_badges(
+        item,
+        scenario=scen_key,
+        is_combat_enabled=is_combat_enabled,
+    )
+    return item
+
+
 def _make_equipment_entry(
     name: str,
     *,
@@ -402,20 +467,21 @@ def _rotate_pick(pool: list[dict[str, Any]], *, day: int, count: int, pinned_fir
     return pinned + [dict(x) for x in rotated[:needed]]
 
 
-def _build_school_mart_pools(day: int) -> dict[str, list[dict[str, Any]]]:
+def _build_school_mart_pools(day: int, *, scen_key: str = "high_school_drama") -> dict[str, list[dict[str, Any]]]:
+    eff_combat = False
     food_pool = [
-        _make_consumable("Deluxe Bento Box", category="food", item_type="Food", description="Balanced homeroom bento box restoring stamina and focus.", tier=2, price=25, quantity=4, hp_restore=35, mp_restore=15, taste_tags=["savory"], purpose_tags=["health", "sustenance"], effect_tags=["healing", "mana_restore"]),
-        _make_consumable("Warm Melonpan Bun", category="food", item_type="Food", description="Crisp bakery melonpan packed fresh from the campus co-op.", tier=3, price=12, quantity=5, hp_restore=18, taste_tags=["sweet", "bakery"], purpose_tags=["health"], effect_tags=["healing"]),
-        _make_consumable("Salmon Onigiri Trio", category="food", item_type="Food", description="Savory seaweed rice balls wrapped for between-class breaks.", tier=3, price=15, quantity=5, hp_restore=20, mp_restore=8, taste_tags=["savory"], purpose_tags=["health"], effect_tags=["healing"]),
-        _make_consumable("Strawberry Cream Sandwich", category="food", item_type="Food", description="Fluffy konbini fruit sando popular during cram study.", tier=2, price=22, quantity=4, hp_restore=28, mp_restore=12, buffs={"cha": 1}, taste_tags=["sweet"], purpose_tags=["health"], effect_tags=["healing", "morale_boost"]),
-        _make_consumable("Teriyaki Katsu Sando", category="food", item_type="Food", description="Crispy toasted cutlet sandwich built to power through afternoon clubs.", tier=2, price=26, quantity=3, hp_restore=36, buffs={"dt": 2}, taste_tags=["savory", "hearty"], purpose_tags=["health"], effect_tags=["healing", "defense_buff"]),
+        _wrap_synth_phone_item("hearty_meal", category="food", tier=2, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["savory"], quantity=4),
+        _wrap_synth_phone_item("sweet_comfort", category="food", tier=3, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["sweet", "bakery"], quantity=5),
+        _wrap_synth_phone_item("trail_ration", category="food", tier=3, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["savory"], quantity=5),
+        _wrap_synth_phone_item("fresh_delicate", category="food", tier=2, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["vegetarian"], quantity=4),
+        _wrap_synth_phone_item("spiced_dish", category="food", tier=2, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["spicy", "hearty"], quantity=3),
     ]
     drinks_pool = [
-        _make_consumable("Matcha Spark Energy Drink", category="drinks", item_type="Drink", description="Crisp green tea energy blend restoring 15 HP and 15 MP.", tier=2, price=22, quantity=4, hp_restore=15, mp_restore=15, taste_tags=["tea", "caffeine"], purpose_tags=["hydration"], effect_tags=["healing", "mana_restore"]),
-        _make_consumable("Iced Brown Sugar Boba", category="drinks", item_type="Drink", description="Sweet campus favorite chilled in a spill-proof courier cup.", tier=3, price=14, quantity=5, hp_restore=10, mp_restore=18, taste_tags=["boba", "sweet"], purpose_tags=["hydration"], effect_tags=["mana_restore"]),
-        _make_consumable("Cold Brew Black Coffee", category="drinks", item_type="Drink", description="High-caffeine study roast that sharpens alertness.", tier=3, price=13, quantity=5, mp_restore=22, buffs={"eva": 4}, taste_tags=["coffee", "caffeine"], purpose_tags=["hydration"], effect_tags=["mana_restore", "evasion_buff"]),
-        _make_consumable("Citrus Electrolyte Bottle", category="drinks", item_type="Drink", description="Light sports hydration bottle made for club track practice.", tier=3, price=12, quantity=5, hp_restore=14, mp_restore=12, taste_tags=["citrus", "refreshing"], purpose_tags=["hydration"], effect_tags=["healing", "mana_restore"]),
-        _make_consumable("Honey Yuzu Warm Tea", category="drinks", item_type="Drink", description="Soothing thermos blend easing tired throats after club drills.", tier=2, price=24, quantity=3, hp_restore=18, mp_restore=24, buffs={"cha": 1}, taste_tags=["tea", "sweet"], purpose_tags=["hydration"], effect_tags=["mana_restore", "charisma_buff"]),
+        _wrap_synth_phone_item("caffeine_brew", category="drinks", tier=2, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["tea", "caffeine"], quantity=4),
+        _wrap_synth_phone_item("chilled_refresh", category="drinks", tier=3, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["boba", "sweet"], quantity=5),
+        _wrap_synth_phone_item("caffeine_brew", category="drinks", tier=3, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["coffee", "caffeine"], quantity=5),
+        _wrap_synth_phone_item("chilled_refresh", category="drinks", tier=3, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["citrus", "refreshing"], quantity=5),
+        _wrap_synth_phone_item("herbal_tea", category="drinks", tier=2, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["tea", "sweet"], quantity=3),
     ]
     stationery_pool = [
         _make_consumable("Portable Fast-Charger Power Bank", category="stationery", item_type="Gadget", description="Compact campus USB-C battery pack keeping study tablets charged.", tier=2, price=45, quantity=2, buffs={"int": 1}, purpose_tags=["utility"]),
@@ -439,10 +505,10 @@ def _build_school_mart_pools(day: int) -> dict[str, list[dict[str, Any]]]:
         _make_consumable("Plush Shiba Keyring Mascot", category="gifts", item_type="Gift", description="Soft mini plushie ready to clip onto any school bag.", tier=2, price=32, quantity=3, social_affinity_bonus=2, purpose_tags=["gift"]),
     ]
     meds_pool = [
-        _make_consumable("Nurse's First-Aid Bandage Pouch", category="meds", item_type="Potion", description="Antiseptic wipes and cushioned plasters for gym scrapes.", tier=3, price=20, quantity=4, hp_restore=35, purpose_tags=["health"], effect_tags=["healing"]),
-        _make_consumable("Cooling Fever Gel Strips", category="meds", item_type="Potion", description="Menthol forehead strips clearing fatigue and dizzy spells.", tier=3, price=22, quantity=4, hp_restore=25, cure_status=["Burned", "Stunned"], purpose_tags=["cure"], effect_tags=["healing", "cleanse_all"]),
-        _make_consumable("Vitamin C Effervescent Ampoule", category="meds", item_type="Potion", description="Student wellness shot restoring 45 HP and steady poise.", tier=2, price=36, quantity=3, hp_restore=45, buffs={"cha": 1}, purpose_tags=["health"], effect_tags=["healing"]),
-        _make_consumable("Herbal Throat & Calm Lozenges", category="meds", item_type="Potion", description="Soothing botanical tin easing nerves and restoring stamina.", tier=2, price=34, quantity=3, hp_restore=25, mp_restore=30, purpose_tags=["health", "mana"], effect_tags=["healing", "mana_restore"]),
+        _wrap_synth_phone_item("burst_heal", category="meds", tier=3, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, quantity=4),
+        _wrap_synth_phone_item("panacea_elixir", category="meds", tier=3, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, quantity=4),
+        _wrap_synth_phone_item("rejuvenation_draught", category="meds", tier=2, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, quantity=3),
+        _wrap_synth_phone_item("burst_mana", category="meds", tier=2, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, quantity=3),
     ]
     return {
         "food": _rotate_pick(food_pool, day=day, count=4, pinned_first=1),
@@ -462,26 +528,46 @@ def _build_general_theme_pools(
     has_combat: bool,
     has_arcane: bool,
     is_nsfw: bool,
+    is_child_player: bool = False,
 ) -> dict[str, list[dict[str, Any]]]:
-    if theme == "fantasy":
-        food_pool = [
-            _make_consumable("Honeyed Wayfarer Meat Pie", category="food", item_type="Food", description="Flaky spiced crust baked by capital caravan guilds.", tier=3, price=16, quantity=5, hp_restore=20, taste_tags=["savory"], purpose_tags=["health"], effect_tags=["healing"]),
-            _make_consumable("Roast Pheasant Courier Ration", category="food", item_type="Food", description="Wax-sealed savory supper keeping field scouts in peak form.", tier=2, price=34, quantity=4, hp_restore=40, mp_restore=15, taste_tags=["savory", "hearty"], purpose_tags=["health"], effect_tags=["healing"]),
-            _make_consumable("Elven Waybread Loaf", category="food", item_type="Food", description="Dense honey-oat trail bread sustaining long marches.", tier=2, price=32, quantity=4, hp_restore=35, buffs={"dt": 2}, taste_tags=["sweet"], purpose_tags=["health"], effect_tags=["healing", "defense_buff"]),
-            _make_consumable("Spiced Hearth Cheese Wedge", category="food", item_type="Food", description="Aged herb-rind wedge favored by guild quartermasters.", tier=3, price=15, quantity=5, hp_restore=18, taste_tags=["savory"], purpose_tags=["health"], effect_tags=["healing"]),
-        ]
-        drinks_pool = [
-            _make_consumable("Starlight Chamomile Draught", category="drinks", item_type="Drink", description="Warm steeped blossom infusion restoring focus and calm.", tier=2, price=30, quantity=4, hp_restore=15, mp_restore=35, taste_tags=["herbal", "tea"], purpose_tags=["mana"], effect_tags=["mana_restore"]),
-            _make_consumable("Sunburst Orchard Cider", category="drinks", item_type="Drink", description="Crisp bottled apple cider lifting tavern spirits.", tier=3, price=16, quantity=5, hp_restore=12, mp_restore=18, buffs={"cha": 1}, taste_tags=["sweet"], purpose_tags=["hydration"], effect_tags=["mana_restore", "charisma_buff"]),
-            _make_consumable("Roasted Chicory Camp Brew", category="drinks", item_type="Drink", description="Bitter trail roast sharpening eyes on night watch.", tier=3, price=14, quantity=5, mp_restore=22, taste_tags=["caffeine"], purpose_tags=["mana"], effect_tags=["mana_restore"]),
-            _make_consumable("Velvet Moonberry Cordial", category="drinks", item_type="Drink", description="Rich spiced berry cordial boosting poise in court halls.", tier=2, price=34, quantity=3, hp_restore=18, mp_restore=30, buffs={"cha": 2}, taste_tags=["sweet", "spiced"], purpose_tags=["hydration"], effect_tags=["mana_restore", "charisma_buff"]),
-        ]
+    eff_combat = bool(scenario_data.is_combat_enabled(scen_key))
+    skin_genre = theme if theme in ("fantasy", "cyberpunk", "sci_fi", "steampunk", "post_apocalypse", "anomalous_incursions") else "high_school"
+
+    food_pool = [
+        _wrap_synth_phone_item("hearty_meal", category="food", tier=2, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["savory", "hearty"], quantity=4),
+        _wrap_synth_phone_item("spiced_dish", category="food", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["spicy", "savory"], quantity=5),
+        _wrap_synth_phone_item("sweet_comfort", category="food", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["sweet", "bakery"], quantity=5),
+        _wrap_synth_phone_item("fresh_delicate", category="food", tier=2, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, quantity=4),
+        _wrap_synth_phone_item("trail_ration", category="food", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, quantity=5),
+    ]
+    drinks_pool = [
+        _wrap_synth_phone_item("caffeine_brew", category="drinks", tier=2, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["coffee", "caffeine"], quantity=4),
+        _wrap_synth_phone_item("herbal_tea", category="drinks", tier=2, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["herbal", "tea"], quantity=4),
+        _wrap_synth_phone_item("chilled_refresh", category="drinks", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["citrus", "fizzy"], quantity=5),
+        _wrap_synth_phone_item("warm_comfort", category="drinks", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["warm", "sweet"], quantity=4),
+    ]
+    if not is_child_player:
+        drinks_pool.append(
+            _wrap_synth_phone_item("alcohol_spirit", category="drinks", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, is_child=False, quantity=4)
+        )
+
+    if theme == "anomalous_incursions":
         meds_pool = [
-            _make_consumable("Lesser Healing Alchemist Draught", category="meds", item_type="Potion", description="Ruby apothecary phial mending cuts cleanly.", tier=3, price=22, quantity=4, hp_restore=35, purpose_tags=["health"], effect_tags=["healing"]),
-            _make_consumable("Potent Vitalis Elixir", category="meds", item_type="Potion", description="High-potency red cordial knit-mending deep battle wounds.", tier=2, price=58, quantity=3, hp_restore=65, purpose_tags=["health"], effect_tags=["healing"]),
-            _make_consumable("Silverleaf Antidote Tonic", category="meds", item_type="Potion", description="Herbal purgative neutralizing venoms and curses.", tier=2, price=48, quantity=3, hp_restore=25, cure_status=["Poisoned", "Bleeding"], purpose_tags=["cure"], effect_tags=["cleanse_all"]),
-            _make_consumable("Azure Mana Resonance Phial", category="meds", item_type="Potion", description="Crystalline distillate replenishing arcane reserves.", tier=2, price=54, quantity=3, mp_restore=45, purpose_tags=["mana"], effect_tags=["mana_restore"]),
+            _wrap_synth_phone_item("burst_heal", category="meds", tier=3, genre="anomalous_incursions", scen_key=scen_key, is_combat_enabled=eff_combat, quantity=4),
+            _wrap_synth_phone_item("burst_mana", category="meds", tier=2, genre="anomalous_incursions", scen_key=scen_key, is_combat_enabled=eff_combat, quantity=3),
+            _wrap_synth_phone_item("lucidity_stabilizer", category="meds", tier=2, genre="anomalous_incursions", scen_key=scen_key, is_combat_enabled=eff_combat, quantity=3),
+            _wrap_synth_phone_item("panacea_elixir", category="meds", tier=2, genre="anomalous_incursions", scen_key=scen_key, is_combat_enabled=eff_combat, quantity=3),
+            _wrap_synth_phone_item("ironhide_elixir", category="meds", tier=2, genre="anomalous_incursions", scen_key=scen_key, is_combat_enabled=eff_combat, quantity=3),
         ]
+    else:
+        meds_pool = [
+            _wrap_synth_phone_item("burst_heal", category="meds", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, quantity=4),
+            _wrap_synth_phone_item("burst_heal", category="meds", tier=2, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, quantity=3),
+            _wrap_synth_phone_item("panacea_elixir", category="meds", tier=2, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, quantity=3),
+            _wrap_synth_phone_item("burst_mana", category="meds", tier=2, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, quantity=3),
+        ]
+
+    if theme == "fantasy":
         gifts_pool = [
             _make_consumable("Gilded Songbird Brooch Gift Box", category="gifts", item_type="Gift", description="Velvet-boxed keepsake prized by nobles and companions.", tier=2, price=45, quantity=3, social_affinity_bonus=2, purpose_tags=["gift"]),
             _make_consumable("Pressed Moonflower Ribbon Set", category="gifts", item_type="Gift", description="Fragrant dried blossoms wrapped in silk cord.", tier=3, price=20, quantity=4, social_affinity_bonus=1, purpose_tags=["gift"]),
@@ -515,24 +601,6 @@ def _build_general_theme_pools(
     elif theme in ("cyberpunk", "sci_fi", "steampunk", "post_apocalypse"):
         # Distinct sci-fi / tech / industrial retail flavor
         prefix_f = {"cyberpunk": "Synth", "sci_fi": "Orbital", "steampunk": "Brasswork", "post_apocalypse": "Vault-Sealed"}[theme]
-        food_pool = [
-            _make_consumable(f"{prefix_f} Protein Ration Bento", category="food", item_type="Food", description="Vacuum-sealed balanced meal pack ready on drop-pod delivery.", tier=2, price=28, quantity=4, hp_restore=36, mp_restore=14, taste_tags=["savory"], purpose_tags=["health"], effect_tags=["healing"]),
-            _make_consumable(f"{prefix_f} Spiced Noodle Cup", category="food", item_type="Food", description="Self-heating courier noodle pot with savory broth.", tier=3, price=16, quantity=5, hp_restore=20, taste_tags=["savory", "spicy"], purpose_tags=["health"], effect_tags=["healing"]),
-            _make_consumable(f"{prefix_f} Honey-Nut Nutrient Bar", category="food", item_type="Food", description="High-calorie bar built for long shifts.", tier=3, price=14, quantity=5, hp_restore=18, taste_tags=["sweet"], purpose_tags=["health"], effect_tags=["healing"]),
-            _make_consumable(f"{prefix_f} Smoked Roast MRE Kit", category="food", item_type="Food", description="Flame-free ration heater yielding a hot savory supper.", tier=2, price=32, quantity=3, hp_restore=40, buffs={"dt": 2}, taste_tags=["savory", "hearty"], purpose_tags=["health"], effect_tags=["healing", "defense_buff"]),
-        ]
-        drinks_pool = [
-            _make_consumable(f"{prefix_f} Matcha Hyper-Fuel Can", category="drinks", item_type="Drink", description="Electrolyte-infused energy drink restoring 18 HP and 26 MP.", tier=2, price=24, quantity=4, hp_restore=18, mp_restore=26, taste_tags=["caffeine", "tea"], purpose_tags=["hydration"], effect_tags=["healing", "mana_restore"]),
-            _make_consumable(f"{prefix_f} Cold-Press Espresso Shot", category="drinks", item_type="Drink", description="Pressurized coffee ampoule sharpening reflex speed.", tier=3, price=15, quantity=5, mp_restore=22, buffs={"eva": 4}, taste_tags=["coffee", "caffeine"], purpose_tags=["mana"], effect_tags=["mana_restore", "evasion_buff"]),
-            _make_consumable(f"{prefix_f} Sparkling Citrus Soda", category="drinks", item_type="Drink", description="Chilled fizzing soda refreshing weary nerves.", tier=3, price=13, quantity=5, hp_restore=12, mp_restore=15, taste_tags=["citrus", "fizzy"], purpose_tags=["hydration"], effect_tags=["mana_restore"]),
-            _make_consumable(f"{prefix_f} Spiced Tonic Reserve", category="drinks", item_type="Drink", description="Distilled botanical mixer easing diplomatic talks.", tier=2, price=28, quantity=3, hp_restore=15, mp_restore=28, buffs={"cha": 2}, taste_tags=["spiced"], purpose_tags=["hydration"], effect_tags=["mana_restore", "charisma_buff"]),
-        ]
-        meds_pool = [
-            _make_consumable(f"{prefix_f} Field Med-Patch Pack", category="meds", item_type="Potion", description="Sterile adhesive trauma patches mending wounds quickly.", tier=3, price=24, quantity=4, hp_restore=35, purpose_tags=["health"], effect_tags=["healing"]),
-            _make_consumable(f"{prefix_f} Trauma Nano-Injector", category="meds", item_type="Potion", description="Reinforced autoinjector restoring 65 HP in seconds.", tier=2, price=58, quantity=3, hp_restore=65, purpose_tags=["health"], effect_tags=["healing"]),
-            _make_consumable(f"{prefix_f} Bio-Cleanse Detox Vial", category="meds", item_type="Potion", description="Rapid purifier purging toxins, burns, and radiation.", tier=2, price=50, quantity=3, hp_restore=25, cure_status=["Poisoned", "Burned", "Corroded"], purpose_tags=["cure"], effect_tags=["cleanse_all"]),
-            _make_consumable(f"{prefix_f} Neural Capacitor Ampoule", category="meds", item_type="Potion", description="Stabilized bio-cell replenishing tactical energy reserves.", tier=2, price=52, quantity=3, mp_restore=45, purpose_tags=["mana"], effect_tags=["mana_restore"]),
-        ]
         gifts_pool = [
             _make_consumable(f"{prefix_f} Holo-Locket Keepsake", category="gifts", item_type="Gift", description="Compact brushed-alloy locket displaying stored stills.", tier=2, price=42, quantity=3, social_affinity_bonus=2, purpose_tags=["gift"]),
             _make_consumable(f"{prefix_f} Artisan Synth-Truffle Box", category="gifts", item_type="Gift", description="Luxury courier confection packed in foil.", tier=2, price=38, quantity=3, social_affinity_bonus=2, taste_tags=["sweet"], purpose_tags=["gift"]),
@@ -565,26 +633,6 @@ def _build_general_theme_pools(
         ]
     else:
         # Modern / Anomalous / High School city online retail (MetroMart / QuickMart / City Online Store)
-        food_pool = [
-            _make_consumable("Deluxe Bento Box", category="food", item_type="Food", description="Balanced hot bento box delivered fresh with miso packet.", tier=2, price=25, quantity=4, hp_restore=35, mp_restore=15, taste_tags=["savory"], purpose_tags=["health"], effect_tags=["healing", "mana_restore"]),
-            _make_consumable("Choco-Butter Croissant", category="food", item_type="Food", description="Warm flaky bakery croissant packed in a crisp box.", tier=3, price=17, quantity=5, hp_restore=20, taste_tags=["sweet", "bakery"], purpose_tags=["health"], effect_tags=["healing"]),
-            _make_consumable("Tonkotsu Ramen Delivery Bowl", category="food", item_type="Food", description="Rich pork-broth ramen kit delivered piping hot.", tier=2, price=32, quantity=3, hp_restore=42, buffs={"dt": 2}, taste_tags=["savory", "hearty"], purpose_tags=["health"], effect_tags=["healing", "defense_buff"]),
-            _make_consumable("Seared Salmon Onigiri Duo", category="food", item_type="Food", description="Two chilled seaweed rice balls wrapped for quick fuel.", tier=3, price=14, quantity=5, hp_restore=18, taste_tags=["savory"], purpose_tags=["health"], effect_tags=["healing"]),
-            _make_consumable("Artisanal Truffle Toasties", category="food", item_type="Food", description="Savory toasted sandwich box popular with late-shift crews.", tier=2, price=28, quantity=4, hp_restore=34, buffs={"cha": 1}, taste_tags=["savory"], purpose_tags=["health"], effect_tags=["healing"]),
-        ]
-        drinks_pool = [
-            _make_consumable("Matcha Spark Energy Drink", category="drinks", item_type="Drink", description="Crisp green tea energy blend restoring 15 HP and 15 MP.", tier=2, price=22, quantity=4, hp_restore=15, mp_restore=15, taste_tags=["tea", "caffeine"], purpose_tags=["hydration"], effect_tags=["healing", "mana_restore"]),
-            _make_consumable("Iced Vanilla Latte", category="drinks", item_type="Drink", description="Refreshing cold espresso latte keeping focus sharp.", tier=3, price=12, quantity=5, hp_restore=10, mp_restore=18, taste_tags=["coffee", "sweet"], purpose_tags=["hydration"], effect_tags=["mana_restore"]),
-            _make_consumable("Double-Shot Nitro Cold Brew", category="drinks", item_type="Drink", description="Strong metro coffee can built for all-night patrols.", tier=2, price=24, quantity=4, mp_restore=30, buffs={"eva": 5}, taste_tags=["coffee", "caffeine"], purpose_tags=["mana"], effect_tags=["mana_restore", "evasion_buff"]),
-            _make_consumable("Sparkling Yuzu Tonic", category="drinks", item_type="Drink", description="Bright citrus soda restoring alertness cleanly.", tier=3, price=14, quantity=5, hp_restore=12, mp_restore=16, taste_tags=["citrus", "fizzy"], purpose_tags=["hydration"], effect_tags=["mana_restore"]),
-            _make_consumable("Herbal Ginger Honey Tea", category="drinks", item_type="Drink", description="Warm bottled brew soothing nerves after long shifts.", tier=2, price=26, quantity=3, hp_restore=18, mp_restore=24, buffs={"cha": 1}, taste_tags=["tea", "herbal"], purpose_tags=["hydration"], effect_tags=["mana_restore", "charisma_buff"]),
-        ]
-        meds_pool = [
-            _make_consumable("Emergency Trauma First-Aid Kit", category="meds", item_type="Potion", description="Compact sterile gauze, antiseptic, and hemostatic gel pack.", tier=3, price=28, quantity=4, hp_restore=38, purpose_tags=["health"], effect_tags=["healing"]),
-            _make_consumable("Field Adrenaline Recovery Injector", category="meds", item_type="Potion", description="Single-dose emergency autoinjector restoring 65 HP.", tier=2, price=62, quantity=3, hp_restore=65, purpose_tags=["health"], effect_tags=["healing"]),
-            _make_consumable("Electrolyte Detox & Antidote Pack", category="meds", item_type="Potion", description="Activated charcoal ampoules cleansing toxins and burns.", tier=2, price=48, quantity=3, hp_restore=25, cure_status=["Poisoned", "Bleeding", "Burned"], purpose_tags=["cure"], effect_tags=["cleanse_all"]),
-            _make_consumable("Cognitive Focus & Stamina Ampoule", category="meds", item_type="Potion", description="Over-the-counter clinic ampoule replenishing 42 MP.", tier=2, price=52, quantity=3, mp_restore=42, purpose_tags=["mana"], effect_tags=["mana_restore"]),
-        ]
         gifts_pool = [
             _make_consumable("Gourmet Truffle Chocolates", category="gifts", item_type="Gift", description="Artisan confectionery wrapped in satin ribbon.", tier=2, price=38, quantity=3, social_affinity_bonus=2, taste_tags=["sweet"], purpose_tags=["gift"], effect_tags=["morale_boost"]),
             _make_consumable("Artisanal Cedar & Jasmine Candle", category="gifts", item_type="Gift", description="Hand-poured glass jar candle boxed with a gift tag.", tier=2, price=44, quantity=3, social_affinity_bonus=2, purpose_tags=["gift"]),
@@ -620,7 +668,7 @@ def _build_general_theme_pools(
 
     pools: dict[str, list[dict[str, Any]]] = {
         "food": _rotate_pick(food_pool, day=day, count=4, pinned_first=1 if theme == "modern" else 0),
-        "drinks": _rotate_pick(drinks_pool, day=day, count=4, pinned_first=1 if theme == "modern" else 0),
+        "drinks": _rotate_pick(drinks_pool, day=day, count=5 if not is_child_player else 4, pinned_first=1 if theme == "modern" else 0),
         "meds": _rotate_pick(meds_pool, day=day, count=4),
         "gifts": _rotate_pick(gifts_pool, day=day, count=4),
         "clothing": _rotate_pick(clothing_pool, day=day, count=4),
@@ -658,7 +706,7 @@ def _build_general_theme_pools(
                 category="arcane",
                 category_label=arcane_label,
             )
-            sp_item["badges"] = compute_phone_item_badges(sp_item)
+            sp_item["badges"] = compute_phone_item_badges(sp_item, scenario=scen_key, is_combat_enabled=eff_combat)
             arcane_pool.append(sp_item)
 
         picked_arcane = _rotate_pick(arcane_pool, day=day, count=3)
@@ -677,11 +725,11 @@ def _build_general_theme_pools(
             category_label=arcane_label,
             include_spell_data=True,
         )
-        proc_item["badges"] = compute_phone_item_badges(proc_item)
+        proc_item["badges"] = compute_phone_item_badges(proc_item, scenario=scen_key, is_combat_enabled=eff_combat)
         picked_arcane.append(proc_item)
         pools["arcane"] = picked_arcane
 
-    if is_nsfw:
+    if is_nsfw and not is_child_player:
         adult_pool = [
             _make_equipment_entry(
                 "Sheer Midnight Lace Lingerie Set",
@@ -732,18 +780,38 @@ def _build_general_theme_pools(
                 social_flags=["intimate"],
                 requires_nsfw=True,
             ),
-            _make_consumable(
-                "Warm Jasmine Massage Oil",
+            _wrap_synth_phone_item(
+                "warming_massage_oil",
                 category="adult",
-                item_type="Consumable",
-                description="Aromatic warming body oil bottled in dark amber glass.",
                 tier=3,
-                price=55,
+                genre=skin_genre,
+                scen_key=scen_key,
+                is_combat_enabled=eff_combat,
+                is_nsfw=True,
+                is_child=False,
                 quantity=3,
-                buffs={"cha": 2},
-                purpose_tags=["utility"],
-                effect_tags=["charisma_buff", "morale_boost"],
-                social_affinity_bonus=2,
+            ),
+            _wrap_synth_phone_item(
+                "aphrodisiac_elixir",
+                category="adult",
+                tier=2,
+                genre=skin_genre,
+                scen_key=scen_key,
+                is_combat_enabled=eff_combat,
+                is_nsfw=True,
+                is_child=False,
+                quantity=3,
+            ),
+            _wrap_synth_phone_item(
+                "pheromone_perfume",
+                category="adult",
+                tier=2,
+                genre=skin_genre,
+                scen_key=scen_key,
+                is_combat_enabled=eff_combat,
+                is_nsfw=True,
+                is_child=False,
+                quantity=3,
             ),
             _make_equipment_entry(
                 "Silk Halter Babydoll & Garter Set",
@@ -762,21 +830,6 @@ def _build_general_theme_pools(
                 full_undergarment_set=True,
                 requires_nsfw=True,
                 extra_tags=["lingerie", "full_undergarment_set"],
-            ),
-            _make_consumable(
-                "Velvet Rose Aphrodisiac Cordial",
-                category="adult",
-                item_type="Drink",
-                description="Spiced rosewater nightcap heightening warmth during private evenings.",
-                tier=2,
-                price=68,
-                quantity=3,
-                mp_restore=25,
-                buffs={"cha": 2},
-                taste_tags=["sweet", "spiced"],
-                purpose_tags=["hydration"],
-                effect_tags=["charisma_buff", "morale_boost"],
-                social_affinity_bonus=2,
             ),
         ]
         pools["adult"] = _rotate_pick(adult_pool, day=day, count=len(adult_pool))
@@ -811,7 +864,7 @@ def build_phone_store_catalog(
     categories = get_eligible_phone_store_categories(scen_key, store_mode=mode, is_nsfw=eff_nsfw)
 
     if mode == STORE_MODE_SCHOOL_MART:
-        pools = _build_school_mart_pools(day=int(day or 1))
+        pools = _build_school_mart_pools(day=int(day or 1), scen_key=scen_key)
         intro = "Welcome to SchoolMart! Verified student discounts (-20%) applied across snacks, study supplies, and campus essentials."
         merchant_type = "school_mart"
     else:
@@ -823,6 +876,7 @@ def build_phone_store_catalog(
             has_combat=_has_combat_gear_tab(scen_key),
             has_arcane=is_magic_combat_scenario(scen_key),
             is_nsfw=eff_nsfw,
+            is_child_player=bool(is_child_player),
         )
         intro = "Order food, drinks, meds, gifts, apparel, and tactical supplies for fast doorstep delivery."
         merchant_type = "online_merchant"
@@ -881,6 +935,7 @@ def build_phone_store_catalog(
     stock: list[dict[str, Any]] = []
     seen_names: set[str] = set()
     seen_ids: set[str] = set()
+    eff_phone_combat = False if mode == STORE_MODE_SCHOOL_MART else bool(scenario_data.is_combat_enabled(scen_key))
     for cat_entry in categories:
         cat_key = cat_entry["key"]
         if cat_key == "all":
@@ -891,7 +946,11 @@ def build_phone_store_catalog(
             item_copy["category"] = cat_key
             item_copy["category_label"] = cat_entry["label"]
             if not item_copy.get("badges"):
-                item_copy["badges"] = compute_phone_item_badges(item_copy)
+                item_copy["badges"] = compute_phone_item_badges(
+                    item_copy,
+                    scenario=scen_key,
+                    is_combat_enabled=eff_phone_combat,
+                )
             low_n = str(item_copy.get("name") or "").strip().lower()
             low_id = str(item_copy.get("id") or "").strip().lower()
             if (low_id and low_id in seen_ids) or not low_n or low_n in seen_names:

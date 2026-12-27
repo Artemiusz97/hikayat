@@ -5,13 +5,13 @@
       [
         "Field Trauma Kit",
         "Consumable",
-        "Rapid-application coagulant and adrenaline injector.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"burst_heal\",\"item_type\":\"Consumable\",\"consumable_role\":\"potion\",\"sub_role\":\"recovery\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":null,\"duration_type\":null,\"duration_value\":0,\"hp_restore\":35,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[],\"inflict_status\":[],\"damage\":0,\"damage_type\":null,\"element\":null,\"delivery\":\"ingest\",\"tactical_kind\":null,\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"health\",\"recovery\"],\"effect_tags\":[\"healing\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Restores 35 HP\",\"description\":\"Rapid-application coagulant and adrenaline injector.\"}",
         1
       ],
       [
         "Flashbang Grenade",
         "Consumable",
-        "High-intensity disorienting charge.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"flashbang\",\"item_type\":\"Consumable\",\"consumable_role\":\"throwable\",\"sub_role\":\"aoe_cc\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":null,\"duration_type\":null,\"duration_value\":0,\"hp_restore\":0,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[],\"inflict_status\":[\"Blinded\",\"Staggered\"],\"damage\":0,\"damage_type\":null,\"element\":null,\"delivery\":\"splash_aoe\",\"tactical_kind\":\"flashbang\",\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"throwable\",\"debuff\"],\"effect_tags\":[\"flashbang\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Inflicts Blinded, Staggered\",\"description\":\"High-intensity disorienting charge.\"}",
         1
       ]
     ],
@@ -483,7 +483,7 @@
       [
         "Pressurized Suppression Foam",
         "Consumable",
-        "Aerosol canister spraying fast-hardening anomalous barrier foam.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"aegis_barrier_phial\",\"item_type\":\"Consumable\",\"consumable_role\":\"elixir\",\"sub_role\":\"barrier\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":\"elixir\",\"duration_type\":\"turns\",\"duration_value\":3,\"hp_restore\":0,\"mp_restore\":0,\"temp_hp\":40,\"buffs\":{},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[],\"inflict_status\":[],\"damage\":0,\"damage_type\":null,\"element\":null,\"delivery\":\"ingest\",\"tactical_kind\":null,\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"buff\",\"defense\"],\"effect_tags\":[\"barrier_shield\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Grants 40 Barrier Shield\",\"temp_hp_pct\":0.15,\"description\":\"Aerosol canister spraying fast-hardening anomalous barrier foam.\"}",
         1
       ]
     ],
@@ -707,7 +707,7 @@
       [
         "Consecrated Silver Magazine",
         "Consumable",
-        "Extended magazine packed with silver-cored ammunition.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"weapon_coating\",\"item_type\":\"Consumable\",\"consumable_role\":\"coating\",\"sub_role\":\"weapon_coating\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":\"coating\",\"duration_type\":\"turns\",\"duration_value\":3,\"hp_restore\":0,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[],\"inflict_status\":[],\"damage\":0,\"damage_type\":\"holy\",\"element\":\"holy\",\"delivery\":\"apply_weapon\",\"tactical_kind\":\"weapon_coating\",\"weapon_coating\":{\"element\":\"holy\",\"rounds\":3,\"convert_pct\":1.0,\"proc_chance\":0.0},\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"buff\",\"coating\"],\"effect_tags\":[\"weapon_coating\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Holy Coating (3r)\",\"ooc_minutes\":60,\"description\":\"Extended magazine packed with silver-cored ammunition.\"}",
         2
       ]
     ],
@@ -949,7 +949,7 @@
       [
         "Cognitive Stabilizer Ampoule",
         "Consumable",
-        "Fast-acting neuro-sedative dampening psychological terror.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"lucidity_stabilizer\",\"item_type\":\"Consumable\",\"consumable_role\":\"elixir\",\"sub_role\":\"mental_ward\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":\"elixir\",\"duration_type\":\"turns\",\"duration_value\":3,\"hp_restore\":0,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{\"confused\":30,\"shaken\":30,\"disrupted\":30,\"stunned\":30},\"cure_status\":[\"Confused\",\"Shaken\",\"Disrupted\",\"Stunned\"],\"inflict_status\":[],\"damage\":0,\"damage_type\":null,\"element\":null,\"delivery\":\"ingest\",\"tactical_kind\":null,\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"buff\",\"cure\"],\"effect_tags\":[\"mental_ward\",\"cure_mental\"],\"social_affinity_bonus\":0,\"effect_desc\":\"+30% Status Resist \\u2022 Cleanses Confused, Shaken, Disrupted, Stunned\",\"description\":\"Fast-acting neuro-sedative dampening psychological terror.\"}",
         1
       ],
       [
@@ -1197,13 +1197,13 @@
       [
         "VitaSeal Combat Stim-Injector",
         "Consumable",
-        "Medical-grade synthetic adrenaline auto-injector restoring stamina and pain tolerance.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"burst_heal\",\"item_type\":\"Consumable\",\"consumable_role\":\"potion\",\"sub_role\":\"recovery\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":null,\"duration_type\":null,\"duration_value\":0,\"hp_restore\":35,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[],\"inflict_status\":[],\"damage\":0,\"damage_type\":null,\"element\":null,\"delivery\":\"ingest\",\"tactical_kind\":null,\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"health\",\"recovery\"],\"effect_tags\":[\"healing\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Restores 35 HP\",\"description\":\"Medical-grade synthetic adrenaline auto-injector restoring stamina and pain tolerance.\"}",
         1
       ],
       [
         "Shaped Vault-Breaching Charge",
         "Consumable",
-        "Cleanroom-engineered directional charge calibrated to shear sealed containment doors.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"concussion_charge\",\"item_type\":\"Consumable\",\"consumable_role\":\"throwable\",\"sub_role\":\"aoe_cc\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":null,\"duration_type\":null,\"duration_value\":0,\"hp_restore\":0,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[],\"inflict_status\":[\"Staggered\"],\"damage\":30,\"damage_type\":\"physical\",\"element\":null,\"delivery\":\"splash_aoe\",\"tactical_kind\":null,\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"throwable\",\"debuff\"],\"effect_tags\":[\"concussion\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Deals 30 physical damage \\u2022 Inflicts Staggered\",\"description\":\"Cleanroom-engineered directional charge calibrated to shear sealed containment doors.\"}",
         1
       ]
     ],
@@ -1427,7 +1427,7 @@
       [
         "Resonance Null-Pulse Grenade",
         "Consumable",
-        "Precision electromagnetic pulse canister collapsing localized anomalous fields.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"arc_emp_grenade\",\"item_type\":\"Consumable\",\"consumable_role\":\"throwable\",\"sub_role\":\"aoe_damage\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":null,\"duration_type\":null,\"duration_value\":0,\"hp_restore\":0,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[],\"inflict_status\":[\"Shocked\"],\"damage\":30,\"damage_type\":\"electric\",\"element\":\"electric\",\"delivery\":\"splash_aoe\",\"tactical_kind\":null,\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"throwable\",\"debuff\"],\"effect_tags\":[\"shock_emp\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Deals 30 electric damage \\u2022 Inflicts Shocked\",\"description\":\"Precision electromagnetic pulse canister collapsing localized anomalous fields.\"}",
         1
       ]
     ],
@@ -1923,7 +1923,7 @@
       [
         "Sub-Zero Sabot Magazine",
         "Consumable",
-        "Thermal-sinking sabot rounds that flash-chill anomalous tissue on impact.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"weapon_coating\",\"item_type\":\"Consumable\",\"consumable_role\":\"coating\",\"sub_role\":\"weapon_coating\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":\"coating\",\"duration_type\":\"turns\",\"duration_value\":3,\"hp_restore\":0,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[],\"inflict_status\":[],\"damage\":0,\"damage_type\":\"ice\",\"element\":\"ice\",\"delivery\":\"apply_weapon\",\"tactical_kind\":\"weapon_coating\",\"weapon_coating\":{\"element\":\"ice\",\"rounds\":3,\"convert_pct\":1.0,\"proc_chance\":0.0},\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"buff\",\"coating\"],\"effect_tags\":[\"weapon_coating\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Ice Coating (3r)\",\"ooc_minutes\":60,\"description\":\"Thermal-sinking sabot rounds that flash-chill anomalous tissue on impact.\"}",
         1
       ]
     ],
@@ -2141,13 +2141,13 @@
       [
         "Polymer Plate-Bonding Aerosol",
         "Consumable",
-        "Rapid-curing structural resin sealing micro-fractures across composite armor plates.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"ironhide_elixir\",\"item_type\":\"Consumable\",\"consumable_role\":\"elixir\",\"sub_role\":\"defense\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":\"elixir\",\"duration_type\":\"turns\",\"duration_value\":3,\"hp_restore\":0,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{\"dt\":4,\"dr\":0.08},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[],\"inflict_status\":[],\"damage\":0,\"damage_type\":null,\"element\":null,\"delivery\":\"ingest\",\"tactical_kind\":null,\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"buff\"],\"effect_tags\":[\"defense_buff\",\"resistance_buff\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Buffs (3t): +4 DT, +8% DR\",\"description\":\"Rapid-curing structural resin sealing micro-fractures across composite armor plates.\"}",
         2
       ],
       [
         "High-Decibel Concussion Canister",
         "Consumable",
-        "Directional acoustic-flash charge staggering hostile entities in enclosed corridors.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"concussion_charge\",\"item_type\":\"Consumable\",\"consumable_role\":\"throwable\",\"sub_role\":\"aoe_cc\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":null,\"duration_type\":null,\"duration_value\":0,\"hp_restore\":0,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[],\"inflict_status\":[\"Staggered\"],\"damage\":30,\"damage_type\":\"physical\",\"element\":null,\"delivery\":\"splash_aoe\",\"tactical_kind\":null,\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"throwable\",\"debuff\"],\"effect_tags\":[\"concussion\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Deals 30 physical damage \\u2022 Inflicts Staggered\",\"description\":\"Directional acoustic-flash charge staggering hostile entities in enclosed corridors.\"}",
         1
       ]
     ],
@@ -2419,7 +2419,7 @@
       [
         "Purified Rock-Salt Flare Charge",
         "Consumable",
-        "Hand-packed magnesium signal flare blended with consecrated rock salt to disrupt entities.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"consecrated_salt_bomb\",\"item_type\":\"Consumable\",\"consumable_role\":\"throwable\",\"sub_role\":\"aoe_damage\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":null,\"duration_type\":null,\"duration_value\":0,\"hp_restore\":0,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[],\"inflict_status\":[\"Staggered\"],\"damage\":30,\"damage_type\":\"holy\",\"element\":\"holy\",\"delivery\":\"splash_aoe\",\"tactical_kind\":null,\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"throwable\",\"debuff\"],\"effect_tags\":[\"holy_burst\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Deals 30 holy damage \\u2022 Inflicts Staggered\",\"description\":\"Hand-packed magnesium signal flare blended with consecrated rock salt to disrupt entities.\"}",
         1
       ]
     ],
@@ -2667,7 +2667,7 @@
       [
         "Tactical Screening Smoke Canister",
         "Consumable",
-        "Low-toxicity dense grey smoke charge masking squad movement across open sightlines.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"smoke_bomb\",\"item_type\":\"Consumable\",\"consumable_role\":\"throwable\",\"sub_role\":\"stealth_escape\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":null,\"duration_type\":\"turns\",\"duration_value\":2,\"hp_restore\":0,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{\"eva\":20},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[],\"inflict_status\":[],\"damage\":0,\"damage_type\":null,\"element\":null,\"delivery\":\"self_or_area\",\"tactical_kind\":\"smoke_bomb\",\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"throwable\",\"utility\",\"stealth\"],\"effect_tags\":[\"smoke_bomb\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Buffs (2t): +20% EVA\",\"vanish_eva_bonus\":20,\"description\":\"Low-toxicity dense grey smoke charge masking squad movement across open sightlines.\"}",
         1
       ]
     ],
@@ -3163,7 +3163,7 @@
       [
         "Warded Iron Flash-Canister",
         "Consumable",
-        "Gunsmith-packed cold-iron and magnesium flash charge disrupting incorporeal manifestations.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"flashbang\",\"item_type\":\"Consumable\",\"consumable_role\":\"throwable\",\"sub_role\":\"aoe_cc\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":null,\"duration_type\":null,\"duration_value\":0,\"hp_restore\":0,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[],\"inflict_status\":[\"Blinded\",\"Staggered\"],\"damage\":0,\"damage_type\":null,\"element\":null,\"delivery\":\"splash_aoe\",\"tactical_kind\":\"flashbang\",\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"throwable\",\"debuff\"],\"effect_tags\":[\"flashbang\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Inflicts Blinded, Staggered\",\"description\":\"Gunsmith-packed cold-iron and magnesium flash charge disrupting incorporeal manifestations.\"}",
         1
       ]
     ],
@@ -3411,7 +3411,7 @@
       [
         "Concentrated Ammonia Wake-Ampoules",
         "Consumable",
-        "Pharmaceutical inhalant snap-ampoules clearing cognitive fog and psychic drowsiness.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"lucidity_stabilizer\",\"item_type\":\"Consumable\",\"consumable_role\":\"elixir\",\"sub_role\":\"mental_ward\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":\"elixir\",\"duration_type\":\"turns\",\"duration_value\":3,\"hp_restore\":0,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{\"confused\":30,\"shaken\":30,\"disrupted\":30,\"stunned\":30},\"cure_status\":[\"Confused\",\"Shaken\",\"Disrupted\",\"Stunned\"],\"inflict_status\":[],\"damage\":0,\"damage_type\":null,\"element\":null,\"delivery\":\"ingest\",\"tactical_kind\":null,\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"buff\",\"cure\"],\"effect_tags\":[\"mental_ward\",\"cure_mental\"],\"social_affinity_bonus\":0,\"effect_desc\":\"+30% Status Resist \\u2022 Cleanses Confused, Shaken, Disrupted, Stunned\",\"description\":\"Pharmaceutical inhalant snap-ampoules clearing cognitive fog and psychic drowsiness.\"}",
         1
       ]
     ],
@@ -3677,7 +3677,7 @@
       [
         "Consecrated Salt Pouch",
         "Consumable",
-        "Blessed sea salt scattering spiritual corruption and staggering entities.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"consecrated_salt_bomb\",\"item_type\":\"Consumable\",\"consumable_role\":\"throwable\",\"sub_role\":\"aoe_damage\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":null,\"duration_type\":null,\"duration_value\":0,\"hp_restore\":0,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[],\"inflict_status\":[\"Staggered\"],\"damage\":30,\"damage_type\":\"holy\",\"element\":\"holy\",\"delivery\":\"splash_aoe\",\"tactical_kind\":null,\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"throwable\",\"debuff\"],\"effect_tags\":[\"holy_burst\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Deals 30 holy damage \\u2022 Inflicts Staggered\",\"description\":\"Blessed sea salt scattering spiritual corruption and staggering entities.\"}",
         1
       ],
       [
@@ -3931,7 +3931,7 @@
       [
         "Blessed Spring Water Flask",
         "Consumable",
-        "Purified water restoring mental lucidity and physical vitality.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"rejuvenation_draught\",\"item_type\":\"Consumable\",\"consumable_role\":\"potion\",\"sub_role\":\"hybrid_recovery\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":null,\"duration_type\":null,\"duration_value\":0,\"hp_restore\":26,\"mp_restore\":15,\"temp_hp\":0,\"buffs\":{},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[],\"inflict_status\":[],\"damage\":0,\"damage_type\":null,\"element\":null,\"delivery\":\"ingest\",\"tactical_kind\":null,\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"health\",\"mana\",\"recovery\"],\"effect_tags\":[\"healing\",\"mana_restore\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Restores 26 HP \\u2022 Restores 15 MP\",\"description\":\"Purified water restoring mental lucidity and physical vitality.\"}",
         1
       ]
     ],
@@ -4173,13 +4173,13 @@
       [
         "Whetstone of Holy Dew",
         "Consumable",
-        "Ceremonial whetstone coating weapons in phantom-cleaving light.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"weapon_coating\",\"item_type\":\"Consumable\",\"consumable_role\":\"coating\",\"sub_role\":\"weapon_coating\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":\"coating\",\"duration_type\":\"turns\",\"duration_value\":3,\"hp_restore\":0,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[],\"inflict_status\":[],\"damage\":0,\"damage_type\":\"holy\",\"element\":\"holy\",\"delivery\":\"apply_weapon\",\"tactical_kind\":\"weapon_coating\",\"weapon_coating\":{\"element\":\"holy\",\"rounds\":3,\"convert_pct\":1.0,\"proc_chance\":0.0},\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"buff\",\"coating\"],\"effect_tags\":[\"weapon_coating\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Holy Coating (3r)\",\"ooc_minutes\":60,\"description\":\"Ceremonial whetstone coating weapons in phantom-cleaving light.\"}",
         1
       ],
       [
         "Incense Smokebomb",
         "Consumable",
-        "Purifying herbal smoke cloud masking movement and blinding fiends.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"smoke_bomb\",\"item_type\":\"Consumable\",\"consumable_role\":\"throwable\",\"sub_role\":\"stealth_escape\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":null,\"duration_type\":\"turns\",\"duration_value\":2,\"hp_restore\":0,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{\"eva\":20},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[],\"inflict_status\":[],\"damage\":0,\"damage_type\":null,\"element\":null,\"delivery\":\"self_or_area\",\"tactical_kind\":\"smoke_bomb\",\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"throwable\",\"utility\",\"stealth\"],\"effect_tags\":[\"smoke_bomb\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Buffs (2t): +20% EVA\",\"vanish_eva_bonus\":20,\"description\":\"Purifying herbal smoke cloud masking movement and blinding fiends.\"}",
         1
       ]
     ],
@@ -4427,7 +4427,7 @@
       [
         "Binding Spirit Rosary",
         "Consumable",
-        "108-bead wooden rosary snaring malicious phantoms.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"elemental_ward_tonic\",\"item_type\":\"Consumable\",\"consumable_role\":\"elixir\",\"sub_role\":\"ward\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":\"elixir\",\"duration_type\":\"turns\",\"duration_value\":3,\"hp_restore\":0,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{},\"ward_cluster\":\"astral_ward\",\"ward_pct\":0.15,\"status_res\":{},\"cure_status\":[],\"inflict_status\":[],\"damage\":0,\"damage_type\":null,\"element\":null,\"delivery\":\"ingest\",\"tactical_kind\":null,\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"buff\",\"ward\"],\"effect_tags\":[\"ward_buff\",\"resistance_buff\"],\"social_affinity_bonus\":0,\"effect_desc\":\"+15% Astral Ward\",\"description\":\"108-bead wooden rosary snaring malicious phantoms.\"}",
         1
       ]
     ],
@@ -4675,7 +4675,7 @@
       [
         "Grand Warding Seal Slip",
         "Consumable",
-        "Large parchment sealing doorway portals against entity passage.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"aegis_barrier_phial\",\"item_type\":\"Consumable\",\"consumable_role\":\"elixir\",\"sub_role\":\"barrier\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":\"elixir\",\"duration_type\":\"turns\",\"duration_value\":3,\"hp_restore\":0,\"mp_restore\":0,\"temp_hp\":40,\"buffs\":{},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[],\"inflict_status\":[],\"damage\":0,\"damage_type\":null,\"element\":null,\"delivery\":\"ingest\",\"tactical_kind\":null,\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"buff\",\"defense\"],\"effect_tags\":[\"barrier_shield\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Grants 40 Barrier Shield\",\"temp_hp_pct\":0.15,\"description\":\"Large parchment sealing doorway portals against entity passage.\"}",
         1
       ]
     ],
@@ -4923,7 +4923,7 @@
       [
         "Street Trauma Patch",
         "Consumable",
-        "Cheap coagulant compress stopping acute arterial bleeding.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"coagulant_salve\",\"item_type\":\"Consumable\",\"consumable_role\":\"remedy\",\"sub_role\":\"remedy\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":null,\"duration_type\":null,\"duration_value\":0,\"hp_restore\":20,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[\"Bleeding\",\"Burned\"],\"inflict_status\":[],\"damage\":0,\"damage_type\":null,\"element\":null,\"delivery\":\"ingest\",\"tactical_kind\":null,\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"health\",\"cure\"],\"effect_tags\":[\"cure_bleed\",\"cure_burn\",\"healing\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Restores 20 HP \\u2022 Cleanses Bleeding, Burned\",\"description\":\"Cheap coagulant compress stopping acute arterial bleeding.\"}",
         1
       ]
     ],
@@ -5165,7 +5165,7 @@
       [
         "High-Intensity Flare",
         "Consumable",
-        "Blinding chemical torch driving off photophobic entities.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"flashbang\",\"item_type\":\"Consumable\",\"consumable_role\":\"throwable\",\"sub_role\":\"aoe_cc\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":null,\"duration_type\":null,\"duration_value\":0,\"hp_restore\":0,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[],\"inflict_status\":[\"Blinded\",\"Staggered\"],\"damage\":0,\"damage_type\":null,\"element\":null,\"delivery\":\"splash_aoe\",\"tactical_kind\":\"flashbang\",\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"throwable\",\"debuff\"],\"effect_tags\":[\"flashbang\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Inflicts Blinded, Staggered\",\"description\":\"Blinding chemical torch driving off photophobic entities.\"}",
         1
       ],
       [
@@ -5413,7 +5413,7 @@
       [
         "Improvised Phosphor Flask",
         "Consumable",
-        "Mason jar of volatile incendiary gel burning with blinding white heat.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"incendiary_bomb\",\"item_type\":\"Consumable\",\"consumable_role\":\"throwable\",\"sub_role\":\"aoe_damage\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":null,\"duration_type\":null,\"duration_value\":0,\"hp_restore\":0,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[],\"inflict_status\":[\"Burned\"],\"damage\":30,\"damage_type\":\"fire\",\"element\":\"fire\",\"delivery\":\"splash_aoe\",\"tactical_kind\":null,\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"throwable\",\"debuff\"],\"effect_tags\":[\"explosive_fire\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Deals 30 fire damage \\u2022 Inflicts Burned\",\"description\":\"Mason jar of volatile incendiary gel burning with blinding white heat.\"}",
         1
       ],
       [
@@ -5667,7 +5667,7 @@
       [
         "Flash Grenade",
         "Consumable",
-        "High-intensity disorienting charge.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"flashbang\",\"item_type\":\"Consumable\",\"consumable_role\":\"throwable\",\"sub_role\":\"aoe_cc\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":null,\"duration_type\":null,\"duration_value\":0,\"hp_restore\":0,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[],\"inflict_status\":[\"Blinded\",\"Staggered\"],\"damage\":0,\"damage_type\":null,\"element\":null,\"delivery\":\"splash_aoe\",\"tactical_kind\":\"flashbang\",\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"throwable\",\"debuff\"],\"effect_tags\":[\"flashbang\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Inflicts Blinded, Staggered\",\"description\":\"High-intensity disorienting charge.\"}",
         1
       ]
     ],
@@ -5915,7 +5915,7 @@
       [
         "Styptic Powder Canister",
         "Consumable",
-        "Antiseptic powder preventing septic shock from entity claw lacerations.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"coagulant_salve\",\"item_type\":\"Consumable\",\"consumable_role\":\"remedy\",\"sub_role\":\"remedy\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":null,\"duration_type\":null,\"duration_value\":0,\"hp_restore\":20,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[\"Bleeding\",\"Burned\"],\"inflict_status\":[],\"damage\":0,\"damage_type\":null,\"element\":null,\"delivery\":\"ingest\",\"tactical_kind\":null,\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"health\",\"cure\"],\"effect_tags\":[\"cure_bleed\",\"cure_burn\",\"healing\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Restores 20 HP \\u2022 Cleanses Bleeding, Burned\",\"description\":\"Antiseptic powder preventing septic shock from entity claw lacerations.\"}",
         1
       ]
     ],
@@ -6181,7 +6181,7 @@
       [
         "Blood Binding Vial",
         "Consumable",
-        "Sealed crimson vial sustaining anomalous pact resonances.",
+        "[CONSUMABLE_JSON]{\"schema_version\":2,\"archetype_id\":\"arcane_surge_elixir\",\"item_type\":\"Consumable\",\"consumable_role\":\"elixir\",\"sub_role\":\"offense\",\"tier\":3,\"combat_usable\":true,\"buff_slot\":\"elixir\",\"duration_type\":\"turns\",\"duration_value\":3,\"hp_restore\":0,\"mp_restore\":0,\"temp_hp\":0,\"buffs\":{\"matk_mult\":0.12},\"ward_cluster\":null,\"ward_pct\":0.0,\"status_res\":{},\"cure_status\":[],\"inflict_status\":[],\"damage\":0,\"damage_type\":null,\"element\":null,\"delivery\":\"ingest\",\"tactical_kind\":null,\"weapon_coating\":null,\"narrative_effect\":null,\"thermal_effect\":null,\"morale_boost\":false,\"study_fatigue_shield\":false,\"is_alcohol\":false,\"requires_nsfw\":false,\"secondary_trait\":null,\"taste_tags\":[],\"purpose_tags\":[\"buff\"],\"effect_tags\":[\"matk_buff\"],\"social_affinity_bonus\":0,\"effect_desc\":\"Buffs (3t): +12% MATK\",\"description\":\"Sealed crimson vial sustaining anomalous pact resonances.\"}",
         2
       ],
       [

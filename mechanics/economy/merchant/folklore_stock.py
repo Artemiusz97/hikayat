@@ -53,6 +53,10 @@ def _build_folklore_catalog_shop_stock(
         is_folklore_permission_token_name,
         load_folklore_villages_catalog,
     )
+    from mechanics.items.consumables.metadata import (
+        normalize_consumable_metadata,
+        serialize_consumable_metadata,
+    )
     from mechanics.items.envelope import serialize_item as _serialize_item
     from mechanics.items.equipment.slots import normalize_slot_alias
     from mechanics.magic.spells.spirit_court_perks import get_spirit_court_standing_tier_boost
@@ -249,7 +253,47 @@ def _build_folklore_catalog_shop_stock(
             it_copy["is_quest_locked"] = 1
         it_copy["metadata"] = meta
         raw_eff = str(spec.get("effect") or "")
-        if raw_eff.startswith("[ITEM_JSON]") or raw_eff.startswith("[GEAR_JSON]"):
+        is_consumable_spec = (
+            not is_perm
+            and it_copy["item_type"].lower()
+            in ("consumable", "food", "drink", "potion", "remedy", "elixir", "coating", "throwable", "tactical")
+        )
+        if is_consumable_spec:
+            c_seed = dict(meta)
+            for c_key in (
+                "archetype_id",
+                "consumable_role",
+                "sub_role",
+                "buff_slot",
+                "duration_type",
+                "duration_value",
+                "hp_restore",
+                "mp_restore",
+                "buffs",
+                "ward_cluster",
+                "ward_pct",
+                "status_res",
+                "cure_status",
+                "thermal_effect",
+                "morale_boost",
+                "study_fatigue_shield",
+                "taste_tags",
+                "purpose_tags",
+                "effect_tags",
+                "social_affinity_bonus",
+            ):
+                if spec.get(c_key) is not None and c_key not in c_seed:
+                    c_seed[c_key] = spec.get(c_key)
+            if raw_eff and not raw_eff.startswith("["):
+                c_seed.setdefault("effect_desc", raw_eff)
+            if desc_text:
+                c_seed.setdefault("effect_desc", desc_text)
+            norm_meta = normalize_consumable_metadata(c_seed, it_copy)
+            it_copy["metadata"] = norm_meta
+            it_copy["schema_version"] = 2
+            it_copy["consumable_role"] = norm_meta.get("consumable_role")
+            it_copy["effect"] = serialize_consumable_metadata(norm_meta)
+        elif raw_eff.startswith("[ITEM_JSON]") or raw_eff.startswith("[GEAR_JSON]"):
             prefix = "[GEAR_JSON]" if raw_eff.startswith("[GEAR_JSON]") else "[ITEM_JSON]"
             try:
                 eff_meta = json.loads(raw_eff[len(prefix):])

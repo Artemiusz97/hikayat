@@ -455,10 +455,27 @@ def _collect_base_merchant_types_for_location(location_str: str, scen_key: str =
         if any(k in target_lower for k in ("omikuji", "talisman stand", "carnival midway", "gift emporium", "duty-free", "campus bookstore", "bookstore", "curio", "campus co-op", "co-op")):
             if not any(s["type"] == "gift_merchant" for s in found):
                 found.append({"type": "gift_merchant", **MERCHANT_ARCHETYPES["gift_merchant"]})
-        if any(k in target_lower for k in ("bakery", "tavern", "inn", "saloon", "canteen", "refectory", "commissary", "mess hall", "food stall", "diner", "espresso", "roastery", "pour-over", "kitchenette", "skyline lounge", "ramen", "izakaya", "cafe", "café", "konbini", "convenience", "fish market", "carnival midway", "night market", "street food", "tea house", "garden terrace", "duty-free", "black bazaar")):
-            found.append({"type": "food_merchant", **MERCHANT_ARCHETYPES["food_merchant"]})
+        if any(k in target_lower for k in ("tavern", "inn", "saloon", "izakaya")):
+            if not any(s["type"] == "tavern_merchant" for s in found):
+                found.append({"type": "tavern_merchant", **MERCHANT_ARCHETYPES["tavern_merchant"]})
+        if any(k in target_lower for k in ("downtown diner", "family restaurant", "restaurant", "diner", "ramen", "steakhouse", "bistro")):
+            if not any(s["type"] == "restaurant_merchant" for s in found):
+                found.append({"type": "restaurant_merchant", **MERCHANT_ARCHETYPES["restaurant_merchant"]})
+        if any(k in target_lower for k in ("convenience store", "24-hour convenience", "konbini", "convenience", "mini-mart")):
+            if not any(s["type"] == "convenience_merchant" for s in found):
+                found.append({"type": "convenience_merchant", **MERCHANT_ARCHETYPES["convenience_merchant"]})
+        if any(k in target_lower for k in ("nightclub", "neon pulse", "vip lounge", "lounge bar", "cocktail bar")):
+            if not any(s["type"] == "nightclub_merchant" for s in found):
+                found.append({"type": "nightclub_merchant", **MERCHANT_ARCHETYPES["nightclub_merchant"]})
+        if any(k in target_lower for k in ("night market", "lantern night", "street bazaar", "night bazaar")):
+            if not any(s["type"] == "night_market_merchant" for s in found):
+                found.append({"type": "night_market_merchant", **MERCHANT_ARCHETYPES["night_market_merchant"]})
+        if any(k in target_lower for k in ("bakery", "canteen", "refectory", "commissary", "mess hall", "food stall", "espresso", "roastery", "pour-over", "kitchenette", "skyline lounge", "cafe", "café", "fish market", "carnival midway", "street food", "tea house", "garden terrace", "duty-free", "black bazaar")):
+            if not any(s["type"] == "food_merchant" for s in found):
+                found.append({"type": "food_merchant", **MERCHANT_ARCHETYPES["food_merchant"]})
         if any(k in target_lower for k in ("espresso", "roastery", "pour-over", "kitchenette", "skyline lounge", "cafe", "café", "canteen", "refectory", "commissary", "boba")):
-            found.append({"type": "cafe_merchant", **MERCHANT_ARCHETYPES["cafe_merchant"]})
+            if not any(s["type"] == "cafe_merchant" for s in found):
+                found.append({"type": "cafe_merchant", **MERCHANT_ARCHETYPES["cafe_merchant"]})
         if any(k in target_lower for k in ("black market", "pawn", "crimson masquerade", "black bazaar", "drifter enclave")):
             if not any(s["type"] == "weapon_merchant" for s in found):
                 found.append({"type": "weapon_merchant", **MERCHANT_ARCHETYPES["weapon_merchant"]})

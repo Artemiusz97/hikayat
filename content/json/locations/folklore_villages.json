@@ -1321,10 +1321,41 @@
         },
         {
           "name": "Inari Honeyed Aburaage Box",
-          "item_type": "consumable",
+          "item_type": "Food",
           "tier": 3,
           "price": 65,
-          "effect": "Restores vitality and grants warm shrine fortune"
+          "effect": "Restores vitality and grants warm shrine fortune",
+          "metadata": {
+            "schema_version": 2,
+            "archetype_id": "sweet_comfort",
+            "item_type": "Food",
+            "consumable_role": "food",
+            "combat_usable": false,
+            "buff_slot": "meal",
+            "duration_type": "minutes",
+            "duration_value": 90,
+            "taste_tags": [
+              "sweet",
+              "savory",
+              "comfort"
+            ],
+            "thermal_effect": "warming",
+            "hp_restore": 25,
+            "mp_restore": 0,
+            "buffs": {
+              "cha": 1,
+              "vibe_bonus": 6
+            },
+            "morale_boost": true,
+            "study_fatigue_shield": false,
+            "purpose_tags": [
+              "sustenance",
+              "gift"
+            ],
+            "effect_tags": [
+              "healing"
+            ]
+          }
         },
         {
           "name": "Vermilion Kitsune Ward Haori",
@@ -1394,10 +1425,44 @@
       "open_stock": [
         {
           "name": "Embun Cempaka Dew Vial",
-          "item_type": "consumable",
+          "item_type": "Drink",
           "tier": 3,
           "price": 95,
-          "effect": "Restores vitality and clears psychic exhaustion"
+          "effect": "Restores vitality and clears psychic exhaustion",
+          "metadata": {
+            "schema_version": 2,
+            "archetype_id": "herbal_tea",
+            "item_type": "Drink",
+            "consumable_role": "drink",
+            "combat_usable": false,
+            "buff_slot": "drink",
+            "duration_type": "minutes",
+            "duration_value": 60,
+            "taste_tags": [
+              "herbal",
+              "chilled",
+              "refreshing"
+            ],
+            "thermal_effect": "cooling",
+            "hp_restore": 18,
+            "mp_restore": 30,
+            "buffs": {},
+            "morale_boost": false,
+            "study_fatigue_shield": false,
+            "purpose_tags": [
+              "beverage",
+              "hydration",
+              "gift"
+            ],
+            "effect_tags": [
+              "mana_restore"
+            ],
+            "cure_status": [
+              "Mental Burnout"
+            ],
+            "ward_cluster": "astral_ward",
+            "ward_pct": 0.12
+          }
         },
         {
           "name": "Bunga Rampai Spirit Sachet",
@@ -1520,10 +1585,42 @@
         },
         {
           "name": "Cempaka-Sesame Spirit Bento",
-          "item_type": "consumable",
+          "item_type": "Food",
           "tier": 3,
           "price": 60,
-          "effect": "Restores vitality with warm confluence spices"
+          "effect": "Restores vitality with warm confluence spices",
+          "metadata": {
+            "schema_version": 2,
+            "archetype_id": "spiced_dish",
+            "item_type": "Food",
+            "consumable_role": "food",
+            "combat_usable": false,
+            "buff_slot": "meal",
+            "duration_type": "minutes",
+            "duration_value": 90,
+            "taste_tags": [
+              "savory",
+              "spicy",
+              "comfort"
+            ],
+            "thermal_effect": "warming",
+            "hp_restore": 35,
+            "mp_restore": 18,
+            "buffs": {
+              "atk_pct": 0.1
+            },
+            "morale_boost": false,
+            "study_fatigue_shield": false,
+            "purpose_tags": [
+              "sustenance",
+              "gift"
+            ],
+            "effect_tags": [
+              "healing"
+            ],
+            "ward_cluster": "thermal_ward",
+            "ward_pct": 0.12
+          }
         },
         {
           "name": "Mist-Woven Wayfarer Cloak",
@@ -1652,42 +1749,205 @@
       "open_stock": [
         {
           "name": "Roasted Chestnut & Matcha Box",
-          "item_type": "consumable",
+          "item_type": "Food",
           "tier": 3,
           "price": 55,
-          "effect": "Restores stamina along the lantern canal promenade"
+          "effect": "Restores stamina along the lantern canal promenade",
+          "metadata": {
+            "schema_version": 2,
+            "archetype_id": "sweet_comfort",
+            "item_type": "Food",
+            "consumable_role": "food",
+            "combat_usable": false,
+            "buff_slot": "meal",
+            "duration_type": "minutes",
+            "duration_value": 90,
+            "taste_tags": [
+              "sweet",
+              "bakery",
+              "comfort"
+            ],
+            "thermal_effect": "warming",
+            "hp_restore": 22,
+            "mp_restore": 0,
+            "buffs": {
+              "cha": 1,
+              "vibe_bonus": 6
+            },
+            "morale_boost": true,
+            "study_fatigue_shield": false,
+            "purpose_tags": [
+              "sustenance",
+              "gift"
+            ],
+            "effect_tags": [
+              "healing"
+            ]
+          }
         },
         {
           "name": "Sweet Inari Aburaage Platter",
-          "item_type": "consumable",
+          "item_type": "Food",
           "tier": 3,
           "price": 65,
-          "effect": "Restores spirit energy with honeyed tofu skewers"
+          "effect": "Restores spirit energy with honeyed tofu skewers",
+          "metadata": {
+            "schema_version": 2,
+            "archetype_id": "hearty_meal",
+            "item_type": "Food",
+            "consumable_role": "food",
+            "combat_usable": false,
+            "buff_slot": "meal",
+            "duration_type": "minutes",
+            "duration_value": 90,
+            "taste_tags": [
+              "sweet",
+              "savory"
+            ],
+            "thermal_effect": "warming",
+            "hp_restore": 28,
+            "mp_restore": 14,
+            "buffs": {
+              "dt": 2,
+              "hp_regen": 4
+            },
+            "morale_boost": false,
+            "study_fatigue_shield": false,
+            "purpose_tags": [
+              "sustenance",
+              "gift"
+            ],
+            "effect_tags": [
+              "healing"
+            ]
+          }
         },
         {
           "name": "Foxfire Amber Gyokuro Flask",
-          "item_type": "consumable",
+          "item_type": "Drink",
           "tier": 2,
           "price": 135,
-          "effect": "Steeped spirit-leaf tea sharpening perception across twilight mist"
+          "effect": "Steeped spirit-leaf tea sharpening perception across twilight mist",
+          "metadata": {
+            "schema_version": 2,
+            "archetype_id": "caffeine_brew",
+            "item_type": "Drink",
+            "consumable_role": "drink",
+            "combat_usable": false,
+            "buff_slot": "drink",
+            "duration_type": "minutes",
+            "duration_value": 120,
+            "taste_tags": [
+              "tea",
+              "caffeine",
+              "warm"
+            ],
+            "thermal_effect": "warming",
+            "hp_restore": 0,
+            "mp_restore": 32,
+            "buffs": {
+              "int": 1,
+              "per": 1,
+              "mp_regen": 4
+            },
+            "morale_boost": false,
+            "study_fatigue_shield": true,
+            "purpose_tags": [
+              "beverage",
+              "hydration",
+              "gift"
+            ],
+            "effect_tags": [
+              "mana_restore"
+            ]
+          }
         }
       ],
       "high_tier_themed_stock": [
         {
           "name": "Suzu-Infused Sencha Elixir",
-          "item_type": "consumable",
+          "item_type": "Drink",
           "tier": 2,
           "price": 195,
-          "effect": "Rare shrine-harvest tea restoring full clarity between frontier expeditions"
+          "effect": "Rare shrine-harvest tea restoring full clarity between frontier expeditions",
+          "metadata": {
+            "schema_version": 2,
+            "archetype_id": "herbal_tea",
+            "item_type": "Drink",
+            "consumable_role": "drink",
+            "combat_usable": false,
+            "buff_slot": "drink",
+            "duration_type": "minutes",
+            "duration_value": 120,
+            "taste_tags": [
+              "tea",
+              "herbal",
+              "warm"
+            ],
+            "thermal_effect": "warming",
+            "hp_restore": 0,
+            "mp_restore": 42,
+            "buffs": {
+              "mp_regen": 8
+            },
+            "morale_boost": false,
+            "study_fatigue_shield": false,
+            "purpose_tags": [
+              "beverage",
+              "hydration",
+              "gift"
+            ],
+            "effect_tags": [
+              "mana_restore"
+            ],
+            "ward_cluster": "astral_ward",
+            "ward_pct": 0.16
+          }
         }
       ],
       "lantern_tide_rare_stock": [
         {
           "name": "Lantern-Steeped Nine-Herbs Oolong",
-          "item_type": "consumable",
+          "item_type": "Drink",
           "tier": 1,
           "price": 320,
-          "effect": "Nocturnal master blend poured strictly during Lantern-Tide confluence hours"
+          "effect": "Nocturnal master blend poured strictly during Lantern-Tide confluence hours",
+          "metadata": {
+            "schema_version": 2,
+            "archetype_id": "ceremonial_elixir",
+            "item_type": "Drink",
+            "consumable_role": "drink",
+            "combat_usable": false,
+            "buff_slot": "drink",
+            "duration_type": "minutes",
+            "duration_value": 240,
+            "taste_tags": [
+              "tea",
+              "herbal",
+              "spiced",
+              "warm"
+            ],
+            "thermal_effect": "warming",
+            "hp_restore": 0,
+            "mp_restore": 75,
+            "buffs": {
+              "matk_mult": 0.16,
+              "macc_flat": 10,
+              "mp_regen": 12
+            },
+            "morale_boost": false,
+            "study_fatigue_shield": false,
+            "purpose_tags": [
+              "beverage",
+              "hydration",
+              "gift"
+            ],
+            "effect_tags": [
+              "mana_restore"
+            ],
+            "ward_cluster": "astral_ward",
+            "ward_pct": 0.2
+          }
         }
       ],
       "trusted_tier1_stock": [
@@ -1709,42 +1969,208 @@
       "open_stock": [
         {
           "name": "Pandan Kuih Serimuka Parcel",
-          "item_type": "consumable",
+          "item_type": "Food",
           "tier": 3,
           "price": 55,
-          "effect": "Fragrant coconut-pandan delicacy restoring vigor"
+          "effect": "Fragrant coconut-pandan delicacy restoring vigor",
+          "metadata": {
+            "schema_version": 2,
+            "archetype_id": "sweet_comfort",
+            "item_type": "Food",
+            "consumable_role": "food",
+            "combat_usable": false,
+            "buff_slot": "meal",
+            "duration_type": "minutes",
+            "duration_value": 90,
+            "taste_tags": [
+              "sweet",
+              "bakery",
+              "comfort"
+            ],
+            "thermal_effect": "warming",
+            "hp_restore": 22,
+            "mp_restore": 0,
+            "buffs": {
+              "cha": 1,
+              "vibe_bonus": 6
+            },
+            "morale_boost": true,
+            "study_fatigue_shield": false,
+            "purpose_tags": [
+              "sustenance",
+              "gift"
+            ],
+            "effect_tags": [
+              "healing"
+            ]
+          }
         },
         {
           "name": "Cempaka Spice Jamuan Flask",
-          "item_type": "consumable",
+          "item_type": "Drink",
           "tier": 3,
           "price": 70,
-          "effect": "Warm spiced jamuan herbal draught clearing weariness"
+          "effect": "Warm spiced jamuan herbal draught clearing weariness",
+          "metadata": {
+            "schema_version": 2,
+            "archetype_id": "herbal_tea",
+            "item_type": "Drink",
+            "consumable_role": "drink",
+            "combat_usable": false,
+            "buff_slot": "drink",
+            "duration_type": "minutes",
+            "duration_value": 60,
+            "taste_tags": [
+              "herbal",
+              "spiced",
+              "warm"
+            ],
+            "thermal_effect": "warming",
+            "hp_restore": 0,
+            "mp_restore": 36,
+            "buffs": {
+              "mp_regen": 6
+            },
+            "morale_boost": false,
+            "study_fatigue_shield": false,
+            "purpose_tags": [
+              "beverage",
+              "hydration",
+              "gift"
+            ],
+            "effect_tags": [
+              "mana_restore"
+            ],
+            "cure_status": [
+              "Mental Burnout"
+            ],
+            "ward_cluster": "astral_ward",
+            "ward_pct": 0.14
+          }
         },
         {
           "name": "Bunga Telang Sapphire Rice Bento",
-          "item_type": "consumable",
+          "item_type": "Food",
           "tier": 2,
           "price": 140,
-          "effect": "Royally spiced Nusantara feast parcel steadying nerve and breath"
+          "effect": "Royally spiced Nusantara feast parcel steadying nerve and breath",
+          "metadata": {
+            "schema_version": 2,
+            "archetype_id": "hearty_meal",
+            "item_type": "Food",
+            "consumable_role": "food",
+            "combat_usable": false,
+            "buff_slot": "meal",
+            "duration_type": "minutes",
+            "duration_value": 180,
+            "taste_tags": [
+              "savory",
+              "spiced",
+              "hearty"
+            ],
+            "thermal_effect": "warming",
+            "hp_restore": 42,
+            "mp_restore": 0,
+            "buffs": {
+              "dt": 4,
+              "hp_regen": 10,
+              "max_hp_bonus_pct": 0.12
+            },
+            "morale_boost": false,
+            "study_fatigue_shield": false,
+            "purpose_tags": [
+              "sustenance",
+              "gift"
+            ],
+            "effect_tags": [
+              "healing"
+            ]
+          }
         }
       ],
       "high_tier_themed_stock": [
         {
           "name": "Kayangan Royal Jamu Tonic",
-          "item_type": "consumable",
+          "item_type": "Drink",
           "tier": 2,
           "price": 205,
-          "effect": "Golden rhizome-and-dew royal jamu fortifying resilience"
+          "effect": "Golden rhizome-and-dew royal jamu fortifying resilience",
+          "metadata": {
+            "schema_version": 2,
+            "archetype_id": "warm_comfort",
+            "item_type": "Drink",
+            "consumable_role": "drink",
+            "combat_usable": false,
+            "buff_slot": "drink",
+            "duration_type": "minutes",
+            "duration_value": 120,
+            "taste_tags": [
+              "herbal",
+              "spiced",
+              "warm"
+            ],
+            "thermal_effect": "warming",
+            "hp_restore": 25,
+            "mp_restore": 40,
+            "buffs": {
+              "end": 1,
+              "cha": 2,
+              "hp_regen": 6
+            },
+            "morale_boost": true,
+            "study_fatigue_shield": false,
+            "purpose_tags": [
+              "beverage",
+              "hydration",
+              "gift"
+            ],
+            "effect_tags": [
+              "mana_restore"
+            ]
+          }
         }
       ],
       "lantern_tide_rare_stock": [
         {
           "name": "Moon-Mist Pulut Kuning Vessel",
-          "item_type": "consumable",
+          "item_type": "Food",
           "tier": 1,
           "price": 310,
-          "effect": "Nocturnal Bunian royal offering prepared at Lantern-Tide"
+          "effect": "Nocturnal Bunian royal offering prepared at Lantern-Tide",
+          "metadata": {
+            "schema_version": 2,
+            "archetype_id": "gourmet_feast",
+            "item_type": "Food",
+            "consumable_role": "food",
+            "combat_usable": false,
+            "buff_slot": "meal",
+            "duration_type": "minutes",
+            "duration_value": 300,
+            "taste_tags": [
+              "savory",
+              "luxury",
+              "hearty"
+            ],
+            "thermal_effect": "warming",
+            "hp_restore": 75,
+            "mp_restore": 35,
+            "buffs": {
+              "max_hp_bonus_pct": 0.18,
+              "atk_pct": 0.14,
+              "matk_mult": 0.14,
+              "cha": 3,
+              "vibe_bonus": 20
+            },
+            "morale_boost": true,
+            "study_fatigue_shield": false,
+            "purpose_tags": [
+              "sustenance",
+              "gift"
+            ],
+            "effect_tags": [
+              "healing"
+            ]
+          }
         }
       ],
       "trusted_tier1_stock": [

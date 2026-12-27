@@ -625,12 +625,82 @@ def calculate_balanced_price(
     e_tier = canonicalize_enchantment_tier(e_tier)
 
     item_type_lower = (item_type or "").lower().strip()
+    meta_dict = metadata if isinstance(metadata, Mapping) else {}
+    consumable_role = str(meta_dict.get("consumable_role") or "").strip().lower()
+    is_consumable_cat = (
+        item_type_lower
+        in (
+            "potion",
+            "food",
+            "drink",
+            "consumable",
+            "remedy",
+            "elixir",
+            "coating",
+            "throwable",
+            "tactical",
+        )
+        or bool(consumable_role)
+    ) and not meta_dict.get("slot")
+
+    if is_consumable_cat:
+        clean_t = max(1, min(3, int(t or 3)))
+        eff_role = consumable_role
+        if not eff_role:
+            if item_type_lower in ("food", "drink", "throwable", "coating", "remedy", "elixir", "tactical"):
+                eff_role = item_type_lower
+            elif int(meta_dict.get("damage") or 0) > 0 or str(meta_dict.get("tactical_kind") or "").lower() in ("smoke_bomb", "flashbang"):
+                eff_role = "throwable"
+            elif meta_dict.get("weapon_coating") or str(meta_dict.get("tactical_kind") or "").lower() == "weapon_coating":
+                eff_role = "coating"
+            else:
+                eff_role = "potion"
+
+        if eff_role in ("food", "drink"):
+            consumable_price = {3: 16, 2: 75, 1: 200}[clean_t]
+        else:
+            consumable_price = {3: 32, 2: 90, 1: 250}[clean_t]
+
+        covert_nsfw_effects = {
+            "blade_venom",
+            "covert_toxin",
+            "sleeping_draught",
+            "truth_serum",
+            "aphrodisiac_elixir",
+            "pheromone_perfume",
+            "warming_massage_oil",
+        }
+        name_low = str(item_name or "").lower()
+        narr_eff = str(meta_dict.get("narrative_effect") or "").strip().lower()
+        arch_id = str(meta_dict.get("archetype_id") or "").strip().lower()
+        is_covert_or_nsfw = (
+            eff_role in ("covert", "narrative")
+            or bool(meta_dict.get("requires_nsfw"))
+            or narr_eff in covert_nsfw_effects
+            or arch_id in covert_nsfw_effects
+            or any(
+                kw in name_low
+                for kw in (
+                    "aphrodisiac",
+                    "pheromone",
+                    "massage oil",
+                    "truth serum",
+                    "sleeping draught",
+                    "covert toxin",
+                    "blade venom",
+                )
+            )
+        )
+        if is_covert_or_nsfw:
+            consumable_price = int(round(consumable_price * 1.4))
+        if clean_t in (1, 2) and meta_dict.get("secondary_trait"):
+            consumable_price = int(round(consumable_price * 1.15))
+        return max(1, int(consumable_price))
+
     if item_type_lower != "spellbook" and not scenario_data.is_magic_enabled_scenario(scen_key):
         e_tier = "none"
 
-    if item_type_lower in ("potion", "food", "consumable"):
-        base_p = 15
-    elif item_type_lower in (
+    if item_type_lower in (
         "weapon",
         "main weapon",
         "off-hand weapon",
