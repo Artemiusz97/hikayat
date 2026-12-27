@@ -140,6 +140,28 @@ def _collect_raw_tokens(raw_tags: Any, out: set[str]) -> bool:
     return False
 
 
+def _collect_custom_combinator_tokens(raw_val: str, tokens: set[str]) -> bool:
+    """Parse ``custom_combinator_*`` tokens with delimiter boundaries; return True if anomalous."""
+    part = str(raw_val or "").strip().lower()
+    if part.startswith("custom_combinator_"):
+        part = part[len("custom_combinator_"):]
+    if not part:
+        return False
+
+    for anom_tok in _ANOMALOUS_TOKEN_SET:
+        variants = (anom_tok, anom_tok.replace("_", " "), anom_tok.replace("_", "-"))
+        if any(re.search(rf"(?:^|[_\-\s,+]){re.escape(v)}(?:$|[_\-\s,+])", part) for v in variants):
+            return True
+
+    genres_data = load_genres()
+    known_keys = set(genres_data.keys()) | set(TAG_ALIASES.keys())
+    for k in known_keys:
+        variants = {k, k.replace("_", " "), k.replace("_", "-")}
+        if any(re.search(rf"(?:^|[_\-\s,+]){re.escape(v)}(?:$|[_\-\s,+])", part) for v in variants):
+            tokens.add(TAG_ALIASES.get(k, k))
+    return False
+
+
 def _is_steampunk_scenario(scenario: Any) -> bool:
     if isinstance(scenario, Mapping):
         for field in ("key", "scenario", "base_scenario", "genre"):
@@ -191,17 +213,8 @@ def resolve_spell_system_mode(scenario: Any) -> SpellSystemMode:
             return "anomalous"
         tokens: set[str] = set()
         if raw.startswith("custom_combinator_"):
-            part = raw[len("custom_combinator_"):]
-            if "anomalous" in part or "urban_anomalies" in part:
+            if _collect_custom_combinator_tokens(raw, tokens):
                 return "anomalous"
-            if _collect_raw_tokens(part.split("_"), tokens):
-                return "anomalous"
-            # Also match multi-word tags like urban_fantasy, slice_of_life, post_apocalypse, high_school
-            genres_data = load_genres()
-            known_keys = set(genres_data.keys()) | set(TAG_ALIASES.keys())
-            for k in known_keys:
-                if k in part:
-                    tokens.add(TAG_ALIASES.get(k, k))
         else:
             resolved = resolve_scenario_key(raw)
             if is_anomalous_incursions_scenario(resolved):
@@ -218,6 +231,10 @@ def resolve_spell_system_mode(scenario: Any) -> SpellSystemMode:
             val = str(scenario.get(field) or "").strip().lower()
             if not val:
                 continue
+            if val.startswith("custom_combinator_"):
+                if _collect_custom_combinator_tokens(val, tokens):
+                    return "anomalous"
+                continue
             norm_val = val.replace("-", "_").replace(" ", "_")
             if norm_val in _ANOMALOUS_TOKEN_SET:
                 return "anomalous"
@@ -228,12 +245,11 @@ def resolve_spell_system_mode(scenario: Any) -> SpellSystemMode:
             if is_anomalous_incursions_scenario(val):
                 return "anomalous"
             tokens.add(val)
-            if not val.startswith("custom_combinator_"):
-                resolved = resolve_scenario_key(val)
-                if is_anomalous_incursions_scenario(resolved):
-                    return "anomalous"
-                tokens.add(resolved)
-                tokens.update(get_scenario_tags(resolved))
+            resolved = resolve_scenario_key(val)
+            if is_anomalous_incursions_scenario(resolved):
+                return "anomalous"
+            tokens.add(resolved)
+            tokens.update(get_scenario_tags(resolved))
         for field in ("tags", "combinator_genres"):
             if _collect_raw_tokens(scenario.get(field), tokens):
                 return "anomalous"
