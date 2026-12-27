@@ -373,6 +373,7 @@ def calculate_spell_damage(
     armor_base_dt: int = 0,
     sunder_pct: float = 0.0,
     armor_base_magic_dt: Optional[int] = None,
+    caster_level: int = 1,
 ) -> int:
     """
     Computes outgoing spell damage using the Unified additive_v2 FNV DR -> DT -> Floor pipeline.
@@ -385,16 +386,28 @@ def calculate_spell_damage(
     from mechanics.combat.formulas import _lookup_gear_dr, _lookup_type_dt_delta, matches_damage_type
     from mechanics.system.elements import is_elemental_or_metaphysical
 
+    spell_runes = {
+        str(x or "").strip().lower()
+        for x in (list(spell.get("affixes") or ()) + list(spell.get("runes") or ()))
+    }
     power_mult = float(spell.get("power_mult", 1.0))
     if spell.get("duplicate_empowered"):
+        power_mult *= 1.20
+    if "empowered" in spell_runes and not spell.get("empowered_baked"):
         power_mult *= 1.20
     damage_type = str(spell.get("damage_type") or "magical")
     raw_damage = max(1.0, float(caster_matk) * power_mult * affinity_multiplier * 0.75)
 
     def_attrs = defender_attrs or {}
+    is_resistant = False
 
     # Check taxonomy immunities, resistances, and weaknesses
     if def_attrs:
+        if (
+            str(def_attrs.get("physicality") or "").strip().lower() == "non_corporeal"
+            and resolve_canonical_element(damage_type) in ("physical", "ballistic")
+        ):
+            return 0
         target_immunities = def_attrs.get("immunities", [])
         target_resistances = def_attrs.get("resistances", [])
         target_weaknesses = def_attrs.get("weaknesses", [])
@@ -403,12 +416,15 @@ def calculate_spell_damage(
             return 0
         if matches_damage_type(target_resistances, damage_type):
             raw_damage *= 0.5
+            is_resistant = True
         if matches_damage_type(target_weaknesses, damage_type):
             raw_damage *= 1.5
 
-    # Check for sundering affix in spell metadata if not explicitly passed
-    if sunder_pct <= 0.0 and "sundering" in spell.get("affixes", []):
-        sunder_pct = 0.35
+    # Check for sundering affix/rune in spell metadata if not explicitly passed, capped <= 0.75
+    eff_sunder = max(0.0, float(sunder_pct or 0.0))
+    if eff_sunder <= 0.0 and "sundering" in spell_runes:
+        eff_sunder = 0.35
+    sunder_pct = min(0.75, eff_sunder)
 
     # ── Unified additive_v2 FNV DR -> DT -> Floor ────────────────────────────
     is_elem = is_elemental_or_metaphysical(damage_type)
@@ -449,9 +465,12 @@ def calculate_spell_damage(
     effective_dt = (gear_dt + innate_dt) * (1.0 - sunder_pct)
     penetrating = damage_after_dr - effective_dt
 
-    # Step 3: Floor
-    floor_damage = raw_damage * 0.20
-    return max(1, int(round(max(floor_damage, penetrating))))
+    # Step 3: Floor & Level-Unified Power Scaling
+    floor_damage = raw_damage * (0.30 if is_resistant else 0.20)
+    net_after_dt = max(floor_damage, penetrating)
+    eff_level = max(1, int(caster_level or 1))
+    scaled_damage = max(6.0, net_after_dt * 0.72 + (eff_level * 2.1))
+    return max(1, int(round(scaled_damage)))
 
 
 

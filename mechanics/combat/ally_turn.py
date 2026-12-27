@@ -17,10 +17,15 @@ from mechanics.combat.awakened_resonance import (
     update_encounter_pips,
 )
 from mechanics.combat.enemies import get_enemy_armor_profile, get_enemy_weapon_profile
-from mechanics.magic.spells import calculate_spell_damage, get_spell
+from mechanics.magic.spells import CAST_MODES, calculate_spell_damage, get_spell
 from mechanics.magic.spells.awakened_kits import normalize_anomalous_attribute
 from mechanics.combat.attributes import calculate_combat_attributes
 
+from .buildcraft_hooks import (
+    compute_crit_damage_mult,
+    compute_execute_mult,
+    resolve_on_kill_buildcraft_rewards,
+)
 from .formulas import (
     apply_elemental_reaction_on_hit,
     calculate_tactical_damage,
@@ -34,6 +39,7 @@ from .formulas import (
     resolve_weapon_hit_damage_channel,
 )
 from .loadouts import compute_companion_vitals, ensure_combatant_loadout, tick_combatant_cooldowns
+from .player_spells import compute_hybrid_spell_heal
 from .status_effects import HARD_CC_NAMES, apply_status_effect, get_status_stat_modifiers, normalize_status_effect
 from .targeting import apply_boss_cc_stagger_surge, update_threat_on_action
 from .types import get_combatant_stat
@@ -318,6 +324,7 @@ def _apply_companion_status_with_surge(
     boss_telegraph_state: Dict[str, Any],
     combat_log: List[str],
     source: str,
+    source_attrs: Optional[Mapping[str, Any]] = None,
 ) -> None:
     norm_name = normalize_status_effect(status_tag)["name"].strip().lower()
     if (
@@ -332,7 +339,7 @@ def _apply_companion_status_with_surge(
         )
     ):
         return
-    apply_status_effect(target_enemy, status_tag, source=source)
+    apply_status_effect(target_enemy, status_tag, source=source, source_attrs=source_attrs)
 
 
 def _execute_companion_tactical_attack(
@@ -389,14 +396,15 @@ def _execute_companion_tactical_attack(
     })
 
     _rng = ctx.get("rng") if ctx.get("rng") is not None else random
+    _is_comp_spell = bool((skill.get("spell_id") or skill.get("uses_matk")) and calc_dtype in _MAGICAL_CALC_TYPES)
     # Single-owner status accuracy routing: keep accuracy_mult (Blinded) and accuracy_bonus separate
-    eff_c_acc = float(comp_attrs.get("acc", 66)) * float(c_mods.get("accuracy_mult", 1.0))
+    eff_c_acc_base = float(comp_attrs.get("macc", comp_attrs.get("acc", 66))) if _is_comp_spell else float(comp_attrs.get("acc", 66))
+    eff_c_acc = eff_c_acc_base * float(c_mods.get("accuracy_mult", 1.0))
     hit_chance = compute_hit_chance(
         eff_c_acc,
         float(t_attrs.get("eva", 11)),
         status_acc_bonus=float(c_mods.get("accuracy_bonus", 0.0)),
     )
-    _is_comp_spell = bool(skill.get("spell_id") and calc_dtype in _MAGICAL_CALC_TYPES)
     _comp_crit_key = "spell_crit_chance" if _is_comp_spell else "crit_chance"
     _comp_luk = get_combatant_stat(comp, "LUK", default=3)
     _fallback_crit = compute_crit_chance(
@@ -426,6 +434,28 @@ def _execute_companion_tactical_attack(
         and is_combat_target_wet(target_m, ctx)
     )
     rng_a = _rng if isinstance(_rng, random.Random) else None
+    def _handle_comp_kill_rewards(pre_hp_val: int) -> None:
+        if (
+            pre_hp_val > 0
+            and int(target_m.get("hp", 0) or 0) <= 0
+            and not is_non_lethal_active
+            and not target_m.get("sparring")
+            and not target_m.get("is_subdued")
+        ):
+            reg_kill = ctx.get("register_kill")
+            if callable(reg_kill):
+                reg_kill(target_m)
+            c_max_hp = max(1, int(comp_attrs.get("effective_max_hp") or comp.get("max_hp", 100) or 100))
+            c_max_mp = max(0, int(comp_attrs.get("effective_max_mp") if comp_attrs.get("effective_max_mp") is not None else comp.get("max_mp", 50)))
+            rew = resolve_on_kill_buildcraft_rewards(comp, comp_attrs, eff_max_hp=c_max_hp, eff_max_mp=c_max_mp)
+            if rew["hp_restored"] > 0 or rew["mp_restored"] > 0:
+                r_parts = []
+                if rew["hp_restored"] > 0:
+                    r_parts.append(f"+{rew['hp_restored']} HP")
+                if rew["mp_restored"] > 0:
+                    r_parts.append(f"+{rew['mp_restored']} MP")
+                combat_log.append(f"✨ **{comp_name}** recovered **{', '.join(r_parts)}** on defeating **{target_m['name']}**!")
+
     spell_id = skill.get("spell_id")
     if spell_id and calc_dtype in _MAGICAL_CALC_TYPES:
         sp_obj = get_spell(str(spell_id))
@@ -447,10 +477,15 @@ def _execute_companion_tactical_attack(
                 armor_type_dt=t_armor.get("type_dt", {}),
                 armor_base_dt=t_armor.get("base_dt", 0),
                 armor_base_magic_dt=t_armor.get("base_magic_dt", 0),
+                caster_level=comp_lvl,
             )
             if tier == "crit_success":
-                sp_dmg = int(round(sp_dmg * 1.45))
+                sp_dmg = int(round(sp_dmg * compute_crit_damage_mult(1.45, comp_attrs)))
             t_hp = int(target_m.get("hp", 100) or 0)
+            if sp_dmg > 0:
+                exec_m = compute_execute_mult(t_hp, int(target_m.get("max_hp", 100) or 100), comp_attrs)
+                if exec_m > 1.0:
+                    sp_dmg = int(round(sp_dmg * exec_m))
             if is_non_lethal_active or target_m.get("requires_non_lethal_subdue"):
                 sp_dmg = min(max(0, t_hp - 1), sp_dmg)
             sp_dmg = max(1, sp_dmg) if t_hp > 1 or not (is_non_lethal_active or target_m.get("requires_non_lethal_subdue")) else 0
@@ -469,6 +504,7 @@ def _execute_companion_tactical_attack(
                     rng=rng_a,
                     source="ally_reaction",
                     apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_m, bd, attacker=comp),
+                    source_attrs=comp_attrs,
                 )
                 if actual > 0
                 else None
@@ -482,7 +518,8 @@ def _execute_companion_tactical_attack(
                 and skill.get("status_ailment")
                 and target_m.get("hp", 0) > 0
             ):
-                _apply_companion_status_with_surge(target_m, str(skill["status_ailment"]), boss_telegraph_state, combat_log, source="ally_spell")
+                _apply_companion_status_with_surge(target_m, str(skill["status_ailment"]), boss_telegraph_state, combat_log, source="ally_spell", source_attrs=comp_attrs)
+            _handle_comp_kill_rewards(t_hp)
             return actual
 
     tres = calculate_tactical_damage(
@@ -519,6 +556,7 @@ def _execute_companion_tactical_attack(
                 rng=rng_a,
                 source="ally_reaction",
                 apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_m, bd, attacker=comp),
+                source_attrs=comp_attrs,
             )
             if actual > 0
             else None
@@ -533,7 +571,8 @@ def _execute_companion_tactical_attack(
             and target_m.get("hp", 0) > 0
             and "taunted" not in str(skill["status_ailment"]).lower()
         ):
-            _apply_companion_status_with_surge(target_m, str(skill["status_ailment"]), boss_telegraph_state, combat_log, source="ally_skill")
+            _apply_companion_status_with_surge(target_m, str(skill["status_ailment"]), boss_telegraph_state, combat_log, source="ally_skill", source_attrs=comp_attrs)
+        _handle_comp_kill_rewards(t_hp)
         return actual
 
     combat_log.append(f"🎯 **{comp_name}** used **{skill['name']}** on **{target_m['name']}**: Attack deflected by {target_m['name']}.")
@@ -690,23 +729,36 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
     prefers_debuffed_low_dt = bool(trait_profile.get("prefers_debuffed_low_dt"))
     prefers_burst = bool(trait_profile.get("prefers_burst"))
 
-    # Priority 1: Emergency Triage Heal (ally <= 30% HP; Empathetic/Gentle raises to 55% or cleanses debuffs)
+    # Priority 1: Emergency Triage Heal (ally <= 30% HP; Healer/Support auto-Snap < 35% HP; Empathetic raises to 55%)
+    is_healer_role = str(comp_arch or "").strip().lower() in ("healer", "support", "medic", "cleric", "sage")
+    eff_triage_threshold = max(triage_threshold, 0.35) if is_healer_role else triage_threshold
+    emergency_below_35 = [
+        a for a in living_allies
+        if a.get("hp", 0) > 0 and (float(a.get("hp", 100)) / max(1.0, float(a.get("max_hp", 100)))) < 0.35
+    ]
     critically_wounded = [
         a for a in living_allies
-        if a.get("hp", 0) > 0 and (float(a.get("hp", 100)) / max(1.0, float(a.get("max_hp", 100)))) <= triage_threshold
+        if a.get("hp", 0) > 0 and (float(a.get("hp", 100)) / max(1.0, float(a.get("max_hp", 100)))) <= eff_triage_threshold
     ]
     debuffed_allies = (
         [a for a in living_allies if a.get("hp", 0) > 0 and _ally_has_cleanseable_debuff(a)]
         if prefers_triage_cleanse
         else []
     )
+    use_snap_heal = bool(is_healer_role and emergency_below_35)
     heal_skill: Optional[Dict[str, Any]] = None
     if critically_wounded or debuffed_allies:
+        def _heal_mp_cost(s: Mapping[str, Any]) -> int:
+            raw_c = int(s.get("mana_cost", 0) or 0)
+            if use_snap_heal and raw_c > 0:
+                return max(1, int(round(raw_c * float(CAST_MODES["snap"]["mp_mult"]))))
+            return raw_c
+
         def _skill_usable_heal(s: Optional[Dict[str, Any]]) -> bool:
             return bool(
                 s
                 and int(cds.get(s["id"], 0) or 0) <= 0
-                and comp_mp >= int(s.get("mana_cost", 0) or 0)
+                and comp_mp >= _heal_mp_cost(s)
                 and int(s.get("heal_amount", 0) or 0) > 0
             )
 
@@ -714,7 +766,7 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
             return bool(
                 s
                 and int(cds.get(s["id"], 0) or 0) <= 0
-                and comp_mp >= int(s.get("mana_cost", 0) or 0)
+                and comp_mp >= _heal_mp_cost(s)
                 and _skill_can_cleanse(s)
             )
 
@@ -726,8 +778,10 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
             heal_skill = slot3
         elif _skill_usable_heal(slot2):
             heal_skill = slot2
-        elif critically_wounded and (comp_arch in ("Caster", "Support", "Medic", "Cleric", "Sage") or comp_stats.get("INT", 3) >= 5) and comp_mp >= 6:
-            heal_skill = {"id": "emergency_aid", "name": "Restorative Aid", "mana_cost": 6, "cooldown": 0, "heal_amount": comp_lvl * 6 + 15}
+        elif critically_wounded and (is_healer_role or comp_arch == "Caster" or comp_stats.get("INT", 3) >= 5):
+            snap_aid_cost = max(1, int(round(6 * float(CAST_MODES["snap"]["mp_mult"])))) if use_snap_heal else 6
+            if comp_mp >= snap_aid_cost:
+                heal_skill = {"id": "emergency_aid", "name": "Restorative Aid", "mana_cost": 6, "cooldown": 0, "heal_amount": comp_lvl * 6 + 15}
 
     if (critically_wounded or (debuffed_allies and _skill_can_cleanse(heal_skill))) and heal_skill:
         if _skill_can_cleanse(heal_skill) and debuffed_allies:
@@ -736,15 +790,32 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
         else:
             triage_pool = critically_wounded if critically_wounded else debuffed_allies
         heal_target = min(triage_pool, key=lambda a: float(a.get("hp", 100)) / max(1.0, float(a.get("max_hp", 100))))
-        heal_cost = int(heal_skill.get("mana_cost", 0) or 0)
-        heal_amt = int(heal_skill.get("heal_amount") or ((comp_lvl * 6 + 15) if not _skill_can_cleanse(heal_skill) else 0))
-        comp["mp"] = max(0, comp_mp - heal_cost)
-        if int(heal_skill.get("cooldown", 0) or 0) > 0:
-            cds[str(heal_skill["id"])] = int(heal_skill["cooldown"])
+        raw_heal_cost = int(heal_skill.get("mana_cost", 0) or 0)
+        heal_cast_mode = "snap" if use_snap_heal else "standard"
+        heal_cost = (
+            max(1, int(round(raw_heal_cost * float(CAST_MODES["snap"]["mp_mult"]))))
+            if (use_snap_heal and raw_heal_cost > 0)
+            else raw_heal_cost
+        )
         t_name = str(heal_target.get("name") or "Ally")
         t_hp = int(heal_target.get("hp", 100) or 0)
         caps = (ctx.get("effective_caps_by_name") or {}).get(t_name)
         t_max = int(caps[0]) if caps is not None else max(1, int(heal_target.get("max_hp", 100) or 100))
+        comp_heal_attrs = calculate_combat_attributes(comp, scenario=scen_cbt, allow_non_combat=True)
+        h_sp_id = heal_skill.get("spell_id")
+        h_sp_obj = get_spell(str(h_sp_id)) if h_sp_id else None
+        if isinstance(h_sp_obj, Mapping) and ("heal_amount" in h_sp_obj or int(heal_skill.get("heal_amount", 0) or 0) > 0):
+            merged_h_sp = dict(h_sp_obj)
+            if int(heal_skill.get("heal_amount", 0) or 0) > 0:
+                merged_h_sp["heal_amount"] = max(int(merged_h_sp.get("heal_amount", 0) or 0), int(heal_skill["heal_amount"]))
+            heal_amt = compute_hybrid_spell_heal(merged_h_sp, t_max, float(comp_heal_attrs.get("matk", 18) or 18))
+        else:
+            heal_amt = int(heal_skill.get("heal_amount") or ((comp_lvl * 6 + 15) if not _skill_can_cleanse(heal_skill) else 0))
+        if heal_amt > 0 and heal_cast_mode == "snap":
+            heal_amt = max(1, int(round(heal_amt * float(CAST_MODES["snap"]["heal_mult"]))))
+        comp["mp"] = max(0, comp_mp - heal_cost)
+        if int(heal_skill.get("cooldown", 0) or 0) > 0:
+            cds[str(heal_skill["id"])] = int(heal_skill["cooldown"])
         actual_healed = 0
         if heal_amt > 0:
             heal_target["hp"] = min(t_max, t_hp + heal_amt)
@@ -758,16 +829,17 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
                 if not any(tok in normalize_status_effect(eff)["name"].lower() for tok in _NEGATIVE_CLEANSE_TOKENS)
             ]
             cleansed_note = " and cleansed negative conditions"
-        combat_log.append(f"✨ **{comp_name}** channeled **{heal_skill['name']}** into **{t_name}**: Restored **+{actual_healed} HP**{cleansed_note}!")
+        snap_note = " *(Snap Cast!)*" if heal_cast_mode == "snap" else ""
+        combat_log.append(f"✨ **{comp_name}** channeled **{heal_skill['name']}** into **{t_name}**: Restored **+{actual_healed} HP**{cleansed_note}!{snap_note}")
         if actual_healed > 0:
             all_eids = [str(e.get("id") or e.get("name")) for e in living_enemies if e.get("hp", 0) > 0]
             update_threat_on_action(
                 threat_matrix, str(comp_name), "heal", [], all_eids,
                 effective_healing=actual_healed, sticky_taunts=sticky_taunts,
             )
-        companion_actions.append({"actor": comp_name, "skill_id": str(heal_skill["id"]), "skill_name": str(heal_skill["name"]), "target": t_name, "heal": actual_healed})
+        companion_actions.append({"actor": comp_name, "skill_id": str(heal_skill["id"]), "skill_name": str(heal_skill["name"]), "target": t_name, "heal": actual_healed, "cast_mode": heal_cast_mode})
         _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
-        return {"actor": comp_name, "acted": True, "heal": actual_healed, "cooldowns_ticked": True}
+        return {"actor": comp_name, "acted": True, "heal": actual_healed, "cast_mode": heal_cast_mode, "cooldowns_ticked": True}
 
     target_m = _pick_safe_target(living_enemies, is_non_lethal_active, trait_profile=trait_profile)
 
@@ -844,13 +916,30 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
         if slot3.get("category") == "support" and not (prefers_burst and not prefers_peel_guard and not prefers_triage_cleanse):
             comp["mp"] = max(0, comp_mp - s3_cost)
             cds[str(slot3["id"])] = int(slot3.get("cooldown", 2) or 2)
+            s3_comp_attrs = calculate_combat_attributes(comp, scenario=scen_cbt, allow_non_combat=True)
             buff_target = next((a for a in living_allies if str(a.get("name") or "").strip().lower() in player_names and a.get("hp", 0) > 0), comp)
             if slot3.get("status_ailment"):
-                apply_status_effect(buff_target, f"{slot3['status_ailment']} [2 turns]", source="ally_support")
+                apply_status_effect(buff_target, f"{slot3['status_ailment']} [2 turns]", source="ally_support", source_attrs=s3_comp_attrs)
+            s3_heal_amt = 0
+            if int(slot3.get("heal_amount", 0) or 0) > 0 or slot3.get("spell_id"):
+                s3_sp = get_spell(str(slot3["spell_id"])) if slot3.get("spell_id") else None
+                if isinstance(s3_sp, Mapping) and ("heal_amount" in s3_sp or int(slot3.get("heal_amount", 0) or 0) > 0):
+                    merged_s3 = dict(s3_sp)
+                    if int(slot3.get("heal_amount", 0) or 0) > 0:
+                        merged_s3["heal_amount"] = max(int(merged_s3.get("heal_amount", 0) or 0), int(slot3["heal_amount"]))
+                    b_name = str(buff_target.get("name") or "Ally")
+                    b_caps = (ctx.get("effective_caps_by_name") or {}).get(b_name)
+                    b_max = int(b_caps[0]) if b_caps is not None else max(1, int(buff_target.get("max_hp", 100) or 100))
+                    s3_heal_amt = compute_hybrid_spell_heal(merged_s3, b_max, float(s3_comp_attrs.get("matk", 18) or 18))
+                    old_bh = int(buff_target.get("hp", 0) or 0)
+                    buff_target["hp"] = min(b_max, old_bh + s3_heal_amt)
+                    gained_bh = max(0, buff_target["hp"] - old_bh)
+                    if b_name in player_heal_by_name:
+                        player_heal_by_name[b_name] += gained_bh
             combat_log.append(f"🛡️ **{comp_name}** cast **{slot3['name']}**, fortifying **{buff_target.get('name', comp_name)}**!")
-            companion_actions.append({"actor": comp_name, "skill_id": str(slot3["id"]), "skill_name": str(slot3["name"]), "target": buff_target.get("name")})
+            companion_actions.append({"actor": comp_name, "skill_id": str(slot3["id"]), "skill_name": str(slot3["name"]), "target": buff_target.get("name"), "heal": s3_heal_amt})
             _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
-            return {"actor": comp_name, "acted": True, "cooldowns_ticked": True}
+            return {"actor": comp_name, "acted": True, "heal": s3_heal_amt, "cooldowns_ticked": True}
         elif slot3.get("category") != "support" and subdue_safe:
             comp["mp"] = max(0, comp_mp - s3_cost)
             cds[str(slot3["id"])] = int(slot3.get("cooldown", 2) or 2)

@@ -835,7 +835,7 @@ def resolve_player_step(
                 elif raw_sid_r:
                     canon_sid_r = canonicalize_spell_id(raw_sid_r)
                     _sp_prog_r = db.get_skill_progress(acting_char_data) if isinstance(acting_char_data, dict) else {}
-                    sp_def_roll = get_actor_spell(canon_sid_r, _sp_prog_r) or get_spell(canon_sid_r)
+                    sp_def_roll = get_spell(canon_sid_r) or get_actor_spell(canon_sid_r, _sp_prog_r)
                 if isinstance(sp_def_roll, Mapping):
                     sp_affixes_roll = {
                         str(a or "").strip().lower()

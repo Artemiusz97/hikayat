@@ -11,6 +11,8 @@ import random
 import re
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
+from mechanics.system.elements import matches_damage_type
+
 from .types import StatusEffectInstance
 
 STATUS_STUDY_FATIGUE = "Study Fatigue"
@@ -27,7 +29,7 @@ CLASSROOM_EFFORT_DURATION_MINUTES = 180
 # Set of hard crowd-control conditions that must never stack intensity (duration refresh only)
 HARD_CC_NAMES: Set[str] = {
     "stunned", "stun", "prone", "staggered", "incapacitated",
-    "paralyzed", "frozen", "asleep", "sleep", "unconscious"
+    "paralyzed", "frozen", "asleep", "sleep", "unconscious", "petrified",
 }
 
 # Base potencies and classifications for damage-over-time conditions
@@ -79,6 +81,9 @@ _TAG_ACC_RE = re.compile(r"\[([+-]?)(\d+)%?\s*ACC\]", re.IGNORECASE)
 _TAG_INIT_RE = re.compile(r"\[([+-]?)(\d+)\s*INIT\]", re.IGNORECASE)
 _TAG_CRIT_RE = re.compile(r"\[([+-]?)(\d+(?:\.\d+)?)%?\s*CRIT\]", re.IGNORECASE)
 _TAG_BLOCK_RE = re.compile(r"\[([+-]?)(\d+)%?\s*BLOCK\]", re.IGNORECASE)
+_TAG_DEF_PCT_RE = re.compile(r"\[([+-]?)(\d+)%\s*DEF\]", re.IGNORECASE)
+_TAG_DMG_PCT_RE = re.compile(r"\[([+-]?)(\d+)%\s*DMG\]", re.IGNORECASE)
+_TAG_DOT_RE = re.compile(r"\[(\d+(?:\.\d+)?)\s*DOT\]", re.IGNORECASE)
 
 
 def _reg_entry(
@@ -132,6 +137,7 @@ STATUS_REGISTRY: Dict[str, Dict[str, Any]] = {
     "braced": _reg_entry(category="buff", dt_flat=4),
     "defensive posture": _reg_entry(category="buff", dt_flat=6),
     "weakpoint analyzed": _reg_entry(category="buff", acc_flat=15),
+    "mirage decoy": _reg_entry(category="buff"),
     # Stances
     "defending": _reg_entry(category="stance", dt_flat=10, dr_add=0.20, block_add=10, damage_taken_mult=0.70),
     # Debuffs
@@ -309,12 +315,35 @@ def extract_status_effect_modifiers(effect: Any) -> Dict[str, Any]:
             out["dr_add"] = _signed_number(dr_m.group(1), dr_m.group(2)) / 100.0
 
         atk_m = _TAG_ATK_PCT_RE.search(raw_tag)
-        if atk_m:
-            out["atk_mult"] = _signed_number(atk_m.group(1), atk_m.group(2)) / 100.0
-
         matk_m = _TAG_MATK_PCT_RE.search(raw_tag)
+        if atk_m:
+            atk_val = _signed_number(atk_m.group(1), atk_m.group(2)) / 100.0
+            out["atk_mult"] = atk_val
+            if atk_val < 0.0 and out["damage_dealt_mult"] < 1.0:
+                out["damage_dealt_mult"] = 1.0
+            if not matk_m and (atk_val < 0.0 or (reg is not None and float(reg.get("matk_mult", 0.0) or 0.0) != 0.0)):
+                out["matk_mult"] = atk_val
+
         if matk_m:
             out["matk_mult"] = _signed_number(matk_m.group(1), matk_m.group(2)) / 100.0
+
+        dmg_m = _TAG_DMG_PCT_RE.search(raw_tag)
+        if dmg_m:
+            out["damage_dealt_mult"] = max(0.1, round(1.0 + (_signed_number(dmg_m.group(1), dmg_m.group(2)) / 100.0), 4))
+            if not atk_m:
+                out["atk_mult"] = 0.0
+            if not matk_m:
+                out["matk_mult"] = 0.0
+
+        def_m = _TAG_DEF_PCT_RE.search(raw_tag)
+        if def_m and not dr_m and not dt_pos and not dt_neg:
+            def_val = _signed_number(def_m.group(1), def_m.group(2)) / 100.0
+            if def_val >= 0.0:
+                out["dr_add"] = round(def_val, 4)
+                out["dt_flat"] = 0
+                out["damage_taken_mult"] = 1.0
+            else:
+                out["damage_taken_mult"] = round(1.0 + abs(def_val), 4)
 
         eva_m = _TAG_EVA_RE.search(raw_tag)
         if eva_m:
@@ -395,7 +424,19 @@ def normalize_status_effect(
 
         src = str(raw.get("source") or source or "").strip()
 
-        # Auto-compute potency if not explicitly set for DoTs
+        # Auto-compute potency from bracket/metadata if not explicitly set for DoTs
+        if potency == 0.0:
+            meta_dot = metadata.get("dot_damage")
+            if meta_dot is not None:
+                try:
+                    potency = float(meta_dot)
+                except (TypeError, ValueError):
+                    potency = 0.0
+        if potency == 0.0:
+            tag_for_dot = str(metadata.get("raw_tag") or raw_name or "")
+            dot_m_dict = _TAG_DOT_RE.search(tag_for_dot)
+            if dot_m_dict:
+                potency = float(dot_m_dict.group(1))
         if potency == 0.0:
             if reg_entry and float(reg_entry["dot_base"]) > 0.0:
                 potency = float(reg_entry["dot_base"])
@@ -470,7 +511,11 @@ def normalize_status_effect(
     if category == "combat" and reg_str_entry is not None:
         category = str(reg_str_entry["category"])
 
-    potency = float(reg_str_entry["dot_base"]) if (reg_str_entry and float(reg_str_entry["dot_base"]) > 0.0) else 0.0
+    dot_tag_m = _TAG_DOT_RE.search(raw_str)
+    if dot_tag_m:
+        potency = float(dot_tag_m.group(1))
+    else:
+        potency = float(reg_str_entry["dot_base"]) if (reg_str_entry and float(reg_str_entry["dot_base"]) > 0.0) else 0.0
     for k, (base_p, default_dur) in DOT_CONFIG.items():
         if k in eff_lower:
             if potency == 0.0:
@@ -637,6 +682,37 @@ def apply_status_effect(
 
     # Defensive gear immunity checks (Hazmat / Gas Mask against toxic hazards)
     attrs = target_attrs or {}
+    immunities_raw = attrs.get("immunities") if "immunities" in attrs else entity.get("immunities")
+    if isinstance(immunities_raw, (list, tuple, set)) and immunities_raw:
+        imm_list = [str(x).strip() for x in immunities_raw if str(x or "").strip()]
+        if imm_list:
+            status_channel = ""
+            if any(k in name_lower for k in ("poison", "venom", "toxic", "acid", "corros")):
+                status_channel = "bio"
+            elif any(k in name_lower for k in ("burn", "ignit")):
+                status_channel = "fire"
+            elif any(k in name_lower for k in ("chill", "frost", "froz")):
+                status_channel = "ice"
+            elif "shock" in name_lower:
+                status_channel = "electric"
+            elif any(k in name_lower for k in ("soaked", "wet")):
+                status_channel = "water"
+            elif "disrupt" in name_lower:
+                status_channel = "arcane"
+            elif "confus" in name_lower:
+                status_channel = "psychic"
+            imm_low_set = {x.lower() for x in imm_list}
+            is_status_immune = (
+                name_lower in imm_low_set
+                or matches_damage_type(imm_list, name_lower)
+                or (bool(status_channel) and matches_damage_type(imm_list, status_channel))
+            )
+            if is_status_immune:
+                target_name = entity.get("name", "The target")
+                if combat_log is not None:
+                    combat_log.append(f"🛡️ **{target_name}** is immune to *{instance['name']}*!")
+                return False
+
     target_tags: Set[str] = set(attrs.get("tags", [])) | set(attrs.get("gear_tags", []))
     for existing in entity.get("status_effects", []):
         if isinstance(existing, dict):
@@ -773,7 +849,9 @@ def apply_status_effect(
                 cur_stacks = existing_inst.get("intensity_stacks", 1)
                 existing_inst["intensity_stacks"] = min(3, cur_stacks + 1)
 
-            # Preserve or update metadata
+            # Preserve or update metadata and scaled DoT potency
+            if float(instance.get("potency") or 0.0) > 0.0:
+                existing_inst["potency"] = max(float(existing_inst.get("potency") or 0.0), float(instance["potency"]))
             if instance.get("metadata"):
                 existing_inst.setdefault("metadata", {}).update(instance["metadata"])
 

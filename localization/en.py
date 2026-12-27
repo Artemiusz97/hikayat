@@ -781,7 +781,7 @@ COMBAT_CLASSIFIER_KEYWORDS = {
         "brutal", "sweeping", "lunging cleave",
     ),
     "flee": (
-        "flee", "run away", "escape", "retreat", "disengage", "bolt",
+        "flee", "run away", "escape", "retreat", "disengage", "bolt away", "bolt out",
         "dash out", "bail out", "withdraw",
     ),
     "parley": (
