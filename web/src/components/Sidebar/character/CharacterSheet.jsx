@@ -291,7 +291,7 @@ export const StatusEffectBadge = ({ effect }) => {
 const WARD_CHIP_STYLES = {
   thermal_ward: 'bg-cyan-950/65 text-cyan-200 border-cyan-700/60',
   storm_ward: 'bg-amber-950/65 text-amber-200 border-amber-700/60',
-  terra_ward: 'bg-amber-950/65 text-amber-200 border-amber-700/60',
+  terra_ward: 'bg-emerald-950/65 text-emerald-200 border-emerald-700/60',
   hazard_ward: 'bg-emerald-950/65 text-emerald-200 border-emerald-700/60',
   astral_ward: 'bg-violet-950/65 text-violet-200 border-violet-700/60',
 };

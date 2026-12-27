@@ -1140,10 +1140,11 @@ def apply_anomalous_incursions_gear_rules(
         existing_parts["pattern"] = base_name
 
     if is_anom:
-        raw_theme = str(element or metadata.get("enchantment_theme") or metadata.get("element") or "").strip()
-        elem = resolve_anomalous_element_key(raw_theme) if raw_theme else None
-        if elem not in ANOMALOUS_ELEMENTS:
-            elem = random.choice(ANOMALOUS_ELEMENTS)
+        raw_theme = str(
+            element or kwargs.get("theme") or metadata.get("enchantment_theme") or metadata.get("element") or ""
+        ).strip()
+        resolved_elem = resolve_anomalous_element_key(raw_theme) if raw_theme else None
+        elem = resolved_elem if resolved_elem in ANOMALOUS_ELEMENTS else random.choice(ANOMALOUS_ELEMENTS)
         _inject_anomalous_properties(
             metadata,
             slot=actual_slot,
@@ -1152,9 +1153,13 @@ def apply_anomalous_incursions_gear_rules(
             force_granted_spell=force_granted_spell,
             force_cursed=force_cursed,
         )
-        canon_theme = resolve_theme_key(raw_theme) if raw_theme else None
+        canon_theme = (
+            resolve_theme_key(raw_theme) if (raw_theme and resolved_elem in ANOMALOUS_ELEMENTS) else None
+        )
         if not canon_theme:
             canon_theme = "physical" if elem == "physical" else ("arcane" if elem == "aether" else elem)
+        if "enchantment_theme" in metadata or kwargs.get("theme") is not None:
+            metadata["enchantment_theme"] = canon_theme
         e_tier = {1: "mythic", 2: "major", 3: "minor"}.get(item_tier, "minor")
         new_name, new_parts = compose_item_name(
             arch or actual_slot.lower(),

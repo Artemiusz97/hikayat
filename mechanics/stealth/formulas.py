@@ -40,6 +40,11 @@ def _extract_item_stealth_meta(item: Mapping[str, Any]) -> Dict[str, Any]:
     """Extracts structured equipment metadata safely for stealth profile resolution."""
     from mechanics.items.equipment.metadata import parse_equipment_metadata
 
+    has_envelope = bool(item.get("effect")) or bool(item.get("metadata"))
+    if not has_envelope and any(
+        k in item for k in ("components", "stealth_profile", "projectile_type", "archetype", "traits")
+    ):
+        return dict(item)
     return parse_equipment_metadata(dict(item)) or {}
 
 

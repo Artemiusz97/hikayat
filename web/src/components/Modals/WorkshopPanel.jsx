@@ -17,6 +17,7 @@ import {
 import { apiCall, createIdempotencyKey } from '../../api/client';
 import { formatScenarioCurrency } from '../../utils/currency';
 import {
+  INT_PCT_STAT_KEYS,
   RATIO_PCT_STAT_KEYS,
   formatModDeltaSummary,
   formatSignaturePassiveSummary,
@@ -134,8 +135,14 @@ function formatDeltaEntries(deltas, item, scenario, t, magicEnabled) {
       } else if (RATIO_PCT_STAT_KEYS.has(keyLow)) {
         const pct = Math.abs(rawVal) <= 1 ? Math.round(rawVal * 100) : Math.round(rawVal);
         formatted = `${pct > 0 ? '+' : ''}${pct}%`;
-      } else if (keyLow === 'block_chance' || keyLow.endsWith('_ward') || keyLow.endsWith('_res')) {
+      } else if (
+        INT_PCT_STAT_KEYS.has(keyLow) ||
+        keyLow.endsWith('_ward') ||
+        keyLow.endsWith('_res')
+      ) {
         formatted = `${rawVal > 0 ? '+' : ''}${rawVal}%`;
+      } else if (keyLow === 'status_duration') {
+        formatted = `${rawVal > 0 ? '+' : ''}${rawVal}t`;
       }
       entries.push({
         key,

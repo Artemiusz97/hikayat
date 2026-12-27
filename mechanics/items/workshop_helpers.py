@@ -598,7 +598,7 @@ def build_upgrade_affix_choices(
             return []
         seen_cats = {str(p.get("category") or "") for p in existing}
         buff_cat = "turn_regen" if slot in _ANOMALOUS_WEARABLE_REGEN_SLOTS else "combat_buff"
-        mult = 1.15 if meta.get("is_purified_relic") else 1.0
+        mult = 1.5 if meta.get("is_cursed_relic") else (1.15 if meta.get("is_purified_relic") else 1.0)
         cat_keys: List[str] = []
         if "elemental_amp" not in seen_cats:
             cat_keys.append("elemental_amp")
@@ -1178,18 +1178,22 @@ def apply_reattune_anomalous(
     else:
         res_bonus = 35 if tier_num == 1 else (25 if tier_num == 2 else 15)
         dt_bonus = 16 if tier_num == 1 else (10 if tier_num == 2 else 6)
-        transferred_res = res_bonus
+        canon_res_key = f"{canon_elem}_res"
         if old_elem and old_elem != canon_elem:
             old_res_key = f"{old_elem}_res"
             old_res_val = int(stat_mods.get(old_res_key, 0) or 0)
             if old_res_val > 0:
-                transferred_res = max(res_bonus, old_res_val)
-                rem_res = old_res_val - res_bonus
+                moved = min(old_res_val, res_bonus)
+                rem_res = old_res_val - moved
                 if rem_res > 0:
                     stat_mods[old_res_key] = rem_res
                 else:
                     stat_mods.pop(old_res_key, None)
-        stat_mods[f"{canon_elem}_res"] = max(transferred_res, int(stat_mods.get(f"{canon_elem}_res", 0) or 0))
+                stat_mods[canon_res_key] = int(stat_mods.get(canon_res_key, 0) or 0) + moved
+            else:
+                stat_mods[canon_res_key] = max(res_bonus, int(stat_mods.get(canon_res_key, 0) or 0))
+        else:
+            stat_mods[canon_res_key] = max(res_bonus, int(stat_mods.get(canon_res_key, 0) or 0))
 
         type_dt = new_meta.setdefault("type_dt", {})
         if isinstance(type_dt, dict):

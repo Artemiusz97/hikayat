@@ -2978,7 +2978,7 @@ async def get_merchant_workshop(
                         item_eval[field_k] = field_v
                 act_map = item_eval.get("actions") if isinstance(item_eval.get("actions"), dict) else {}
                 chosen_preview = None
-                for act_k in ("upgrade_enchantment", "upgrade_quality", "cleanse_curse", "reattune", "remove_mod"):
+                for act_k in ("upgrade_enchantment", "upgrade_quality", "cleanse_curse", "reattune", "reforge_affix", "switch_passive", "remove_mod"):
                     act_entry = act_map.get(act_k)
                     if isinstance(act_entry, dict) and act_entry.get("available") and isinstance(act_entry.get("upgrade_preview"), dict):
                         chosen_preview = act_entry["upgrade_preview"]
@@ -3004,6 +3004,8 @@ async def get_merchant_workshop(
         return await adb(_load_workshop_view)
     except PermissionError as exc:
         raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 async def _execute_workshop_upgrade_locked(req: WorkshopUpgradeRequest, canonical_id: int) -> dict:
@@ -3209,7 +3211,7 @@ async def _execute_workshop_upgrade_locked(req: WorkshopUpgradeRequest, canonica
 
 @router.post("/api/merchant/workshop/upgrade")
 async def merchant_workshop_upgrade(req: WorkshopUpgradeRequest, request: Request = None):
-    """Performs a deterministic physical workshop upgrade, enchant, re-attune, cleanse, or rename."""
+    """Performs a deterministic physical workshop upgrade, enchant, re-attune, reforge_affix, switch_passive, cleanse, or rename."""
     if int(req.user_id) <= 0 or int(req.session_id) <= 0:
         raise HTTPException(status_code=400, detail="Invalid user_id or session_id.")
     _, canonical_id = await verify_session_participant(request, req.session_id, req.user_id)

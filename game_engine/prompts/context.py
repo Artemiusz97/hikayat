@@ -146,7 +146,7 @@ _MOD_SENSORY_CUES: dict[str, str] = {
     "sound_suppressor": "suppressed",
     "recoil_compensator": "muzzle-compensated",
     "rifled_accelerator": "barrel-extended",
-    "flash_hider_shroud": "flash-hided",
+    "flash_hider_shroud": "flash-shrouded",
     "heavy_muzzle_brake": "heavy muzzle-braked",
     "reflex_sight": "optic-mounted",
     "precision_scope": "optic-mounted",
