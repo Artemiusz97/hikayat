@@ -1005,6 +1005,26 @@ def apply_additive_anomalous_enchant(
         rng=random.Random(seed),
     )
 
+    if isinstance(upgraded.get("anomalous_passives"), list):
+        prev_cb = next(
+            (
+                p for p in (prev_meta.get("anomalous_passives") or [])
+                if isinstance(p, Mapping) and str(p.get("category") or "") == "combat_buff"
+            ),
+            None,
+        )
+        if prev_cb is not None:
+            prev_tgt = str(prev_cb.get("stat_target") or "").strip().upper()
+            prev_bname = str(prev_cb.get("buff_name") or "").strip()
+            if prev_tgt in ("EVA", "ACC"):
+                for p in upgraded["anomalous_passives"]:
+                    if isinstance(p, dict) and str(p.get("category") or "") == "combat_buff":
+                        p["stat_target"] = prev_tgt
+                        p["buff_name"] = prev_bname or ("Phase-Step Ward" if prev_tgt == "EVA" else "Tactical Resonance Ward")
+                        b_val = int(p.get("bonus_val", 0) or 0)
+                        p["label"] = f"{p['buff_name']} (+{b_val}% {prev_tgt})"
+                _sync_anomalous_description(upgraded)
+
     if chosen_wearable_choice is not None and isinstance(upgraded.get("anomalous_passives"), list):
         prev_cats = {
             str(p.get("category") or "")
