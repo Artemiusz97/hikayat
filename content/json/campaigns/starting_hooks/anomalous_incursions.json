@@ -2345,29 +2345,29 @@
   },
   {
     "id": "anom_spirit_villa_veranda",
-    "title": "Spirit-Villa Maple Nook",
-    "teaser": "Lacquer lanterns glow along a secluded hinoki veranda beyond the Veil where a shrine-court steward awaits your quiet visit.",
-    "preview_location": "Crimson-Maple Veranda Nook",
+    "title": "Thousand-Torii Twilight Approach",
+    "teaser": "Vermilion shrine arches climb into drifting cedar mist as fox-fire glints along the mortal edge of the Veil.",
+    "preview_location": "Thousand-Torii Fox Shrine Approach",
     "locales": {
       "pl": {
-        "title": "Zakątek Klonowy w Willi Duchów",
-        "teaser": "Lakierowane latarnie żarzą się na ustronnej werandzie hinoki za Zasłoną, gdzie czeka opiekun dworu.",
-        "preview_location": "Zakątek Werandy z Klonami"
+        "title": "Zmierzch na Ścieżce Tysiąca Torii",
+        "teaser": "Cynoberowe bramy torii pną się w cedrową mgłę, gdy lisie ogniki migoczą na śmiertelnej granicy Zasłony.",
+        "preview_location": "Podejście Tysiąca Bram Torii"
       },
       "ms": {
-        "title": "Sudut Maple Vila Roh",
-        "teaser": "Lentera bervarnis menyala di beranda hinoki terpencil di balik Tabir tempat penjaga menunggu kunjungan tenangmu.",
-        "preview_location": "Sudut Beranda Maple Merah"
+        "title": "Laluan Seribu Torii Senja",
+        "teaser": "Gerbang torii merah mendaki kabus cedar apabila api musang berkelip di pinggir Tabir dunia fana.",
+        "preview_location": "Laluan Kuil Musang Seribu Torii"
       },
       "de": {
-        "title": "Ahornnische der Geistervilla",
-        "teaser": "Lacklaternen schimmern auf einer stillen Hinoki-Veranda jenseits des Schleiers, wo ein Hofwächter auf dich wartet.",
-        "preview_location": "Ahornholz-Verandanische"
+        "title": "Dämmerungspfad der Tausend Torii",
+        "teaser": "Zinnoberrote Torii-Bögen führen in treibenden Zedernnebel, wo Fuchsfreuer am diesseitigen Rand des Schleiers flackern.",
+        "preview_location": "Tausend-Torii-Fuchsschrein-Pfad"
       },
       "zh": {
-        "title": "灵庭枫庭别馆廊角",
-        "teaser": "帷幕彼端的桧木别馆回廊灯笼微明，一处隐秘枫影檐角下正有灵庭管事静候来客。",
-        "preview_location": "红枫回廊幽静角"
+        "title": "千本鸟居暮雾参道",
+        "teaser": "朱红鸟居沿雪松暮雾蜿蜒而上，狐火微光在现世帷幕边缘若隐若现。",
+        "preview_location": "千本鸟居狐神参道"
       }
     },
     "archetype": "delve_threshold",
@@ -2380,65 +2380,65 @@
       "clandestine_faction",
       "freelancer"
     ],
-    "location_node_id": "sub_kitsune_villa_maple_nook",
+    "location_node_id": "loc_et_fox_torii_tunnel",
     "starting_minute": 1140,
     "weather_policy": "live",
     "holding_policy": "scene_prop",
-    "hook": "at 07:00 PM on the secluded Crimson-Maple Veranda Nook of the Hinoki Shrine Guest-Villa beyond the lantern torii as soft paper lanterns sway and a spirit-court steward greets you for a scheduled evening audience",
-    "suggested_location": "Sato-no-Inari — Lantern Torii Hollow ➔ Hinoki Shrine Guest-Villa ➔ Maple-Garden Engawa Veranda ➔ Crimson-Maple Veranda Nook",
-    "directive": "Delve Threshold (Spirit-Court Guest Villa): Quiet etiquette across the Veil, warm lacquer tea ambiance, veiled faction intrigue, and open exploration toward the inner shrine or mortal return.",
-    "focal_point": "Seated quietly on the cedar veranda edge framed by crimson maple boughs",
+    "hook": "at 07:00 PM along the mortal-side Thousand-Torii Fox Shrine Approach in the Sacred Mountain Sanctuary as cool cedar wind drifts between vermilion arches, mossy fox statues gleam in the dusk, and a faint mirage shimmers at the threshold of the Veil",
+    "suggested_location": "Sacred Mountain Sanctuary & Onsen Quarter ➔ Thousand-Torii Fox Shrine Approach ➔ Thousand-Torii Fox Shrine Approach",
+    "directive": "Delve Threshold (Mortal Veil Approach): Ground the scene on the mortal side of the outer torii corridor approaching the Veil — quiet shrine etiquette, eerie distant suzu chimes, investigative choices around the stone altar, and clear freedom to investigate, talk to shrine caretakers, or turn back to the sanctuary.",
+    "focal_point": "Standing beneath the outer vermilion torii arch facing the mist-shrouded cedar ascent",
     "scheduled_roles": [
-      "Shrine-Court Steward",
-      "Lantern Attendant"
+      "Shrine Caretaker",
+      "Lantern Keeper"
     ],
     "cast_slots": [
       {
         "source": "world_roster",
-        "role_hint": "steward",
+        "role_hint": "shrine attendant",
         "stage_role": "dialogue_partner",
-        "fallback_role": "Shrine-Court Steward",
-        "memory_fact": "Welcomed you to the quiet maple veranda under soft paper lanterns."
+        "fallback_role": "Shrine Caretaker",
+        "memory_fact": "Met you near the outer torii steps and cautioned against ringing stray bells after dusk."
       },
       {
         "source": "world_roster",
-        "role_hint": "attendant",
+        "role_hint": "caretaker",
         "stage_role": "room_bystander",
-        "fallback_role": "Lantern Attendant",
-        "memory_fact": "Set warm tea cups gently upon the cedar tray."
+        "fallback_role": "Lantern Keeper",
+        "memory_fact": "Was trimming paper lantern wicks along the mortal sanctuary stairs."
       }
     ],
     "initial_physical_state": {
-      "posture": "sitting",
-      "posture_qualifier": "at the cedar veranda edge",
-      "holding": "folded guest invitation slip",
-      "stance": "Relaxed",
+      "posture": "standing",
+      "posture_qualifier": "beneath the outer vermilion torii arch",
+      "holding": "folded shrine advisory slip",
+      "stance": "Cautious",
       "composure": "composed",
       "is_wet": 0
     },
     "starting_prop": {
-      "name": "Crimson-Cord Guest Villa Pass",
-      "effect": "A fragrant hinoki-wood guest tally recognized at the lantern torii threshold and inner villa tea halls",
+      "name": "Weathered Shrine Approach Pass",
+      "effect": "A cedar-stamped visitor pass issued by the outer mountain sanctuary noting evening access guidelines near the fox-statue path",
       "kind": "key_item",
       "item_type": "Key Item"
     },
     "social_seeds": {
       "commitment": {
         "kind": "rendezvous",
-        "title": "Spirit-Villa Evening Audience",
+        "title": "Outer Torii Dusk Check-In",
         "offset_minutes": 60,
         "duration_minutes": 60,
-        "location_node_id": "sub_kitsune_villa_maple_nook",
-        "purpose": "Exchange quiet greetings and learn local Veil etiquette from the steward",
+        "location_node_id": "loc_et_fox_torii_tunnel",
+        "purpose": "Compare dusk harmonic readings with the outer sanctuary caretaker before the fog thickens",
         "avoid_school_hours": false
       }
     },
     "codex_seed": {
       "kind": "veil_rumor",
       "tradition_hint": "auto_scenario",
-      "clue_summary": "Guests beyond the lantern torii are advised to accept the first poured tea before voicing any request."
+      "clue_summary": "Locals warn that travelers on the Thousand-Torii path who hear a brass suzu chime without wind should stay on the mortal stone steps until they know the etiquette."
     },
-    "visual_cues": "secluded hinoki wood veranda nook, hanging paper lanterns, crimson maple leaves, warm lacquer tea tray, quiet twilight garden courtyard"
+    "visual_cues": "outer vermilion torii tunnel climbing mossy cedar hillside at dusk, weathered stone fox guardian statues, stone offering altar, drifting mountain mist, subtle distant foxfire shimmer"
   },
   {
     "id": "anom_curio_afterdark_hub",

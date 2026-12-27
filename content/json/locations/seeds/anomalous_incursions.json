@@ -186,7 +186,8 @@
                         "Warm Brass Swing-Arm Lamp",
                         "Compact Paperback Shelf"
                       ],
-                      "sensory": "Muted flannel warmth tucked behind drawn wool drapery beside a low amber reading bulb."
+                      "sensory": "Muted flannel warmth tucked behind drawn wool drapery beside a low amber reading bulb.",
+                      "venue_profile": "none"
                     }
                   ],
                   "venue_profile": "none"
@@ -286,7 +287,8 @@
                   "has_sightline": 0,
                   "travel_minutes": 1
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_metro_transit_terminal",
@@ -330,7 +332,10 @@
               "theme": "Bustling Multi-Level Metropolitan Transit Terminal",
               "features": "High vaulted steel ceilings, digital departure timetables, turnstile banks, sweeping concourses",
               "sensory": "Echoing commuter footsteps, automated chime of arriving trains, smell of warm pretzels and diesel exhaust",
-              "venue_profile": "convenience_konbini"
+              "venue_profile": "convenience_konbini",
+              "venue_tags": [
+                "transit_hub"
+              ]
             },
             {
               "id": "loc_sunken_plaza",
@@ -417,7 +422,8 @@
               ],
               "theme": "Neoclassical Municipal City Hall & Civic Courts",
               "features": "Grand granite columns, marble archways, wood-paneled council chambers, high security checkpoints",
-              "sensory": "Echoing footsteps in polished stone corridors, solemn quiet, faint smell of floor wax and aged legal briefs"
+              "sensory": "Echoing footsteps in polished stone corridors, solemn quiet, faint smell of floor wax and aged legal briefs",
+              "venue_profile": "civic_municipal"
             },
             {
               "id": "loc_occult_curio_shop",
@@ -477,7 +483,8 @@
                     "Trauma Bay Surgical Crash Carts",
                     "Decontamination Washdown Basin"
                   ],
-                  "sensory": "Antiseptic sting, urgent sneaker squeaks on linoleum, and metallic click of gurney rails."
+                  "sensory": "Antiseptic sting, urgent sneaker squeaks on linoleum, and metallic click of gurney rails.",
+                  "venue_profile": "clinic_hospital"
                 },
                 {
                   "id": "loc_hosp_inpatient_wing",
@@ -505,9 +512,11 @@
                       "sensory": "Warm sunlight through clean glass, damp fern soil, and distant city gulls.",
                       "space_role": "alcove",
                       "sound_transmission": "open",
-                      "has_sightline": 0
+                      "has_sightline": 0,
+                      "venue_profile": "none"
                     }
-                  ]
+                  ],
+                  "venue_profile": "hospital_ward"
                 },
                 {
                   "id": "loc_hosp_psych_ward",
@@ -519,7 +528,8 @@
                     "Soft-Corner Foam Dayroom Furniture",
                     "Psychotropic Medication Dispensing Cart"
                   ],
-                  "sensory": "Hushed air-lock ventilation, dull polymer surfaces, and muted muffled footsteps."
+                  "sensory": "Hushed air-lock ventilation, dull polymer surfaces, and muted muffled footsteps.",
+                  "venue_profile": "hospital_ward"
                 },
                 {
                   "id": "loc_hosp_morgue",
@@ -531,7 +541,8 @@
                     "Formalin-Drenched Autopsy Sinks",
                     "Cold Pathology Specimen Jars"
                   ],
-                  "sensory": "Bittersweet formalin chill and deep compressor hum behind cold stainless latches."
+                  "sensory": "Bittersweet formalin chill and deep compressor hum behind cold stainless latches.",
+                  "venue_profile": "none"
                 },
                 {
                   "id": "loc_hosp_floor_13",
@@ -559,9 +570,11 @@
                         "Ceiling Security Camera Dome"
                       ],
                       "sensory": "Dead vacuum silence, lead-cold metallic stillness, and the faint static buzz of cameras.",
-                      "space_role": "room"
+                      "space_role": "room",
+                      "venue_profile": "none"
                     }
-                  ]
+                  ],
+                  "venue_profile": "none"
                 },
                 {
                   "id": "loc_hosp_theater_zero",
@@ -572,7 +585,8 @@
                     "Rust-Stained Hydraulic Operating Table with Leather Straps",
                     "Cracked Bone-Saw & Ligature Tray",
                     "Overhead Surgical Halo Lamp Casting Twin Shadows"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
               ],
               "theme": "High-Volume Municipal Trauma & Triage Medical Center",
@@ -674,7 +688,8 @@
               "theme": "Phantom Subway Track & Temporal Distortion Rift",
               "features": "Rusted narrow-gauge tracks, flickering yellow sodium lights, peeling tile walls, fog drifting from rail tunnels",
               "sensory": "Distant sound of approaching train wheels that never arrive, cold subterranean draft, smell of stagnant brake dust",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "loc_inverted_skybridge",
@@ -715,7 +730,8 @@
               "theme": "Gravitationally Inverted High-Altitude Pedestrian Walkway",
               "features": "Shattered glass ceiling showing the abyss below, warped steel support trusses, floating micro-debris",
               "sensory": "Unsettling vertigo, high whistling wind through expansion joints, faint metallic creak of stressed suspension cables",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "fac_agency_residence",
@@ -737,7 +753,8 @@
                     "Duty Roster Bulletin",
                     "Umbrella Stand"
                   ],
-                  "sensory": "Umbrella drip on dark slate tile and quiet buzz of pneumatic mail-chutes."
+                  "sensory": "Umbrella drip on dark slate tile and quiet buzz of pneumatic mail-chutes.",
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_agency_res_lounge",
@@ -749,7 +766,8 @@
                     "Worn Leather Couches",
                     "Late-Shift Television"
                   ],
-                  "sensory": "Warm chamomile kettle steam and steady rhythmic thump of spinning washers."
+                  "sensory": "Warm chamomile kettle steam and steady rhythmic thump of spinning washers.",
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_agency_res_unit",
@@ -764,9 +782,11 @@
                   ],
                   "sensory": "Freshly aired cotton sheets, dark blackout quiet, and soft ticking wristwatch stillness.",
                   "space_role": "unit",
-                  "unit_template_id": "agent_billet_suite"
+                  "unit_template_id": "agent_billet_suite",
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
           ],
           "demographic_policy": {
@@ -1077,7 +1097,8 @@
               "theme": "Non-Euclidean Infinite Department Store Anomaly",
               "features": "Endless repeating aisles of mannequins, flickering ceiling tiles, mirrored cosmetic counters with no reflections",
               "sensory": "Muffled easy-listening elevator music that repeats every thirty seconds, faint ozone tang, uncanny silence between displays",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "loc_static_cinema",
@@ -1118,7 +1139,8 @@
               "theme": "Quarantined Analog Static Cinema 4 Anomaly",
               "features": "Rows of torn red velvet theater seats, glowing silver screen emitting monochromatic static, cordon pylons",
               "sensory": "Low white-noise hum rattling the floorboards, faint smell of stale popcorn and ozone, fluctuating shadow silhouettes",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "fac_downtown_walkup",
@@ -1157,7 +1179,8 @@
                   "space_role": "unit",
                   "unit_template_id": "studio_unit"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
           ],
           "demographic_policy": {
@@ -1221,7 +1244,8 @@
               ],
               "theme": "Grand Museum of Natural & Occult History",
               "features": "Towering fossil skeletons, polished marble rotunda, brass-framed display vitrines, velvet-roped galleries",
-              "sensory": "Reverberant footsteps on marble, cool museum air, scent of aged paper, cedar wood, and preservation wax"
+              "sensory": "Reverberant footsteps on marble, cool museum air, scent of aged paper, cedar wood, and preservation wax",
+              "venue_profile": "museum_archive"
             },
             {
               "id": "loc_uptown_roastery",
@@ -1328,7 +1352,8 @@
               ],
               "theme": "Gothic Revival Historic Cathedral & Nave",
               "features": "Towering ribbed stone arches, stained-glass rose window, carved oak choir stalls, flickering votive racks",
-              "sensory": "Hallowed sacred silence, cool draft from high triforium galleries, scent of beeswax candles and dry incense"
+              "sensory": "Hallowed sacred silence, cool draft from high triforium galleries, scent of beeswax candles and dry incense",
+              "venue_profile": "shrine_sanctuary"
             },
             {
               "id": "loc_botanical_zoo",
@@ -1361,9 +1386,11 @@
                         "Drip-Misted Mossy Stone Planter",
                         "Bronze Botanical Plaque Post"
                       ],
-                      "sensory": "Humid jungle mist beading on broad fern fronds around a quiet shaded teak bench."
+                      "sensory": "Humid jungle mist beading on broad fern fronds around a quiet shaded teak bench.",
+                      "venue_profile": "none"
                     }
-                  ]
+                  ],
+                  "venue_profile": "park_recreation"
                 },
                 {
                   "id": "loc_bz_abyssal_aquarium",
@@ -1374,7 +1401,8 @@
                     "Darkened Bioluminescent Jellyfish Rotunda",
                     "Submerged Coral Viewing Bench"
                   ],
-                  "sensory": "Cool cavernous blue twilight, faint ozone filtration hum, and silent drifting shadows."
+                  "sensory": "Cool cavernous blue twilight, faint ozone filtration hum, and silent drifting shadows.",
+                  "venue_profile": "park_recreation"
                 },
                 {
                   "id": "loc_bz_nocturnal_zoo",
@@ -1385,7 +1413,8 @@
                     "Padded Cork Trail Flooring",
                     "Sound-Dampening Cave Ceiling"
                   ],
-                  "sensory": "Moist mossy cavern chill, soft padded cork underfoot, and fluttering wingbeats."
+                  "sensory": "Moist mossy cavern chill, soft padded cork underfoot, and fluttering wingbeats.",
+                  "venue_profile": "park_recreation"
                 },
                 {
                   "id": "loc_bz_terrace_gift_cafe",
@@ -1414,9 +1443,12 @@
                         "Brass Botanical Menu Holder"
                       ],
                       "sensory": "Warm chamomile steam and hushed conservatory glass sheltered behind trailing potted ivy.",
-                      "allow_parent_service": true
+                      "allow_parent_service": true,
+                      "venue_profile": "none"
                     }
-                  ]
+                  ],
+                  "venue_profile": "cafe",
+                  "privacy_level": "public"
                 },
                 {
                   "id": "loc_bz_carnivorous_dome",
@@ -1427,7 +1459,8 @@
                     "Hallucinogenic Spore & Voice-Mimic Thicket",
                     "Pulsing Giant Corpse-Flower Nexus Root",
                     "Blood-Drenched Botanical Tape Recorder Desk"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 },
                 {
                   "id": "loc_bz_tank_nine",
@@ -1438,7 +1471,8 @@
                     "Hissing Sub-Level Aerator Pump Assembly",
                     "Pitch-Black Trench Waters Sweating Salt Frost",
                     "Buckled Sump Grates Vibrating With Sonar Thuds"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
               ],
               "theme": "Glass-Domed Tropical Botanical Conservatory & Aquarium",
@@ -1496,7 +1530,10 @@
                   "travel_minutes": 1
                 }
               ],
-              "venue_profile": "gift_shop"
+              "venue_profile": "gift_shop",
+              "venue_tags": [
+                "park"
+              ]
             },
             {
               "id": "loc_whispering_paleontology",
@@ -1537,7 +1574,8 @@
               "theme": "Anomalous Paleontology Exhibition Hall & Echoing Vault",
               "features": "Suspended leviathan whale skeleton, amber specimen cabinets, shifting shadows between fossil display cases",
               "sensory": "Subtle whispers echoing from hollow fossilized skulls, sudden localized temperature drops, scent of petrified bone",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "loc_weeping_crypt",
@@ -1578,7 +1616,8 @@
               "theme": "Subterranean Cathedral Bell-Tower Crypt",
               "features": "Damp vaulted limestone arches, inscribed stone sarcophagi, wrought-iron wall sconces, dripping stalactites",
               "sensory": "Rhythmic sound of water dripping like a slow pulse, deep subterranean chill, smell of ancient moss and stone",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "fac_highrise_condo",
@@ -1677,7 +1716,8 @@
                   ],
                   "sensory": "Cool brushed stone, faint dark roast coffee, and silent recessed architectural lighting."
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
           ],
           "demographic_policy": {
@@ -1741,7 +1781,8 @@
               ],
               "theme": "Exclusive Gated Hillside Promenade & Private Viewpoint",
               "features": "Wrought-iron ornate security gates, manicured hedges, gaslit pedestrian lanterns, panoramic skyline outlook",
-              "sensory": "Crisp hillside evening breeze, rustle of manicured privet leaves, distant sparkle of city lights below"
+              "sensory": "Crisp hillside evening breeze, rustle of manicured privet leaves, distant sparkle of city lights below",
+              "venue_profile": "park_recreation"
             },
             {
               "id": "loc_sky_vip_lounge",
@@ -1784,7 +1825,8 @@
               ],
               "theme": "Executive Sky-High Penthouse Lounge & Infinity Deck",
               "features": "Floor-to-ceiling glass curtain walls, open flame fire-pit tables, heated outdoor infinity pool edge, black marble bar",
-              "sensory": "High-altitude wind howling against reinforced glass, soft lounge ambient music, smell of woodsmoke and fine scotch"
+              "sensory": "High-altitude wind howling against reinforced glass, soft lounge ambient music, smell of woodsmoke and fine scotch",
+              "venue_profile": "upscale_lounge"
             },
             {
               "id": "loc_elysium_country_club",
@@ -1827,7 +1869,8 @@
               ],
               "theme": "Members-Only Private Country Club & Heritage Estate",
               "features": "Rolling golf greens, colonial porte-cochere, mahogany cigar parlor, private tennis pavilions",
-              "sensory": "Sound of polo horses or tennis rallies in the distance, aroma of aged tobacco and leather, crisp lawn air"
+              "sensory": "Sound of polo horses or tennis rallies in the distance, aroma of aged tobacco and leather, crisp lawn air",
+              "venue_profile": "upscale_lounge"
             },
             {
               "id": "loc_haute_couture_salon",
@@ -1875,7 +1918,8 @@
               ],
               "theme": "Private Haute Couture Fashion Salon & Bespoke Tailory",
               "features": "Mirrored fitting suites, silk-draped dressing rooms, velvet mannequins displaying enchanted garments, champagne cart",
-              "sensory": "Whisper of fine silk fabric, soft carpet absorbing all footfalls, subtle fragrance of lavender and French perfume"
+              "sensory": "Whisper of fine silk fabric, soft carpet absorbing all footfalls, subtle fragrance of lavender and French perfume",
+              "venue_profile": "fashion_boutique"
             },
             {
               "id": "loc_crimson_auction_house",
@@ -1916,7 +1960,8 @@
               "theme": "High-Security Private Masquerade Auction House",
               "features": "Tiered velvet opera boxes, raised marble auction podium, armed private security in formal wear, bulletproof display cases",
               "sensory": "Tense hushed murmurs, sharp strike of the ivory auction gavel, crisp rustle of high-value transfer deeds",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "loc_glass_mirage_estate",
@@ -1957,7 +2002,8 @@
               "theme": "Anomalous Shifting Glass Mansion & Hall of Reflections",
               "features": "Interlocking glass partitions that shift angles, infinite duplicate reflections, floating crystal chandeliers",
               "sensory": "Crystal chime of vibrating glass panels, disorienting refraction of daylight, absence of footsteps on glass floors",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "fac_sovereign_mansion",
@@ -2069,7 +2115,8 @@
                   ],
                   "sensory": "Cool veined marble reflecting warm brass pendants with faint wild-thyme sweetness."
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
           ],
           "demographic_policy": {
@@ -2176,7 +2223,8 @@
               ],
               "theme": "Subterranean Bare-Knuckle Boxing & Wager Pit",
               "features": "Chain-link octagonal enclosure, suspended halogen work lights, wooden bench risers, chalk betting board",
-              "sensory": "Roar of shouting spectators, dull thud of heavy leather impacts, smell of sweat, sawdust, and stale beer"
+              "sensory": "Roar of shouting spectators, dull thud of heavy leather impacts, smell of sweat, sawdust, and stale beer",
+              "venue_profile": "underground_pit"
             },
             {
               "id": "loc_community_clinic",
@@ -2369,7 +2417,8 @@
               "theme": "Anomalous Brutalist Tenement Block & Looping Corridor",
               "features": "Peeling yellow floral wallpaper, flickering hallway sconces, infinite repetition of door number 404",
               "sensory": "Dull hum of fluorescent ballasts, phantom smell of burned toast, muffled telephone ringing behind locked doors",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "loc_flesh_sewer_junction",
@@ -2410,7 +2459,8 @@
               "theme": "Quarantined Biological Sewer Incursion Site",
               "features": "Pulsing organic tissue veins along concrete drain pipes, biohazard containment bulkheads, yellow misting nozzles",
               "sensory": "Wet thumping heartbeat cadence in the walls, sickening warm biological draft, acrid smell of copper and acid",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "fac_tenement_flat",
@@ -2449,7 +2499,8 @@
                   "space_role": "unit",
                   "unit_template_id": "studio_unit"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
           ],
           "demographic_policy": {
@@ -2513,7 +2564,8 @@
               ],
               "theme": "High-Voltage Metropolitan Grid Substation",
               "features": "Towering transformer coils, ceramic insulators, humming capacitor banks, perimeter high-voltage fencing",
-              "sensory": "Continuous low 60Hz electromagnetic hum, dry metallic scent of heated copper, intermittent ozone snap"
+              "sensory": "Continuous low 60Hz electromagnetic hum, dry metallic scent of heated copper, intermittent ozone snap",
+              "venue_profile": "industrial_site"
             },
             {
               "id": "loc_steel_foundry",
@@ -2556,7 +2608,11 @@
               ],
               "theme": "Heavy Industrial Steel Smelting Foundry",
               "features": "Overhead crane tracks, glowing crucible furnaces, towering scrap metal piles, corrugated steel blast walls",
-              "sensory": "Searing radiant heat, clanking of crane chains, acrid smell of burnt flux and molten iron"
+              "sensory": "Searing radiant heat, clanking of crane chains, acrid smell of burnt flux and molten iron",
+              "venue_profile": "industrial_site",
+              "venue_tags": [
+                "industrial_yard"
+              ]
             },
             {
               "id": "loc_chemical_plant",
@@ -2599,7 +2655,8 @@
               ],
               "theme": "Automated Industrial Chemical Processing Plant",
               "features": "Tangled web of stainless steel pipes, distillation towers, hazard washdown showers, pressurized storage spheres",
-              "sensory": "Hiss of steam relief valves, faint solvent odor through ventilation, thrum of motorized chemical stirrers"
+              "sensory": "Hiss of steam relief valves, faint solvent odor through ventilation, thrum of motorized chemical stirrers",
+              "venue_profile": "industrial_site"
             },
             {
               "id": "loc_rail_freight_yard",
@@ -2642,7 +2699,8 @@
               ],
               "theme": "Derelict Rail Freight & Switching Yard",
               "features": "Overgrown rusted switch tracks, abandoned boxcars, towering floodlight poles, weathered signal control shacks",
-              "sensory": "Creak of metal siding in the wind, crunch of gravel underfoot, smell of creosote-soaked railroad ties and rain"
+              "sensory": "Creak of metal siding in the wind, crunch of gravel underfoot, smell of creosote-soaked railroad ties and rain",
+              "venue_profile": "none"
             },
             {
               "id": "loc_subterranean_bunker",
@@ -2683,7 +2741,8 @@
               "theme": "Reinforced Cold-War Civil Defense Command Bunker",
               "features": "Two-ton blast doors, air scrubber ventilation ducts, vintage rotary communication consoles, bunk racks",
               "sensory": "Heavy subterranean silence, smell of preserved hydraulic fluid and dry concrete, cool still air",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "loc_reactor_silo_7",
@@ -2724,7 +2783,8 @@
               "theme": "Quarantined Meltdown Anomaly Silo 7",
               "features": "Lead-lined containment seals, glowing cerenkov-blue fissures, deployed automated radiation monitors",
               "sensory": "Geiger counter crackle on handheld scanners, unnatural chill defying molten slag, static prickling the skin",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "fac_syndicate_residence",
@@ -2773,7 +2833,8 @@
                   ],
                   "sensory": "Muted blackout quiet behind heavy acoustic drapes and warm bitter espresso."
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
           ],
           "demographic_policy": {
@@ -2836,7 +2897,13 @@
               ],
               "theme": "Automated Deep-Water Shipping Container Terminal",
               "features": "Towering orange gantry cranes, maze of stacked shipping containers, concrete pier aprons, mooring bollards",
-              "sensory": "Deep rumble of diesel crane engines, crying seagulls, salt breeze whipping off the harbor, horn of a distant cargo ship"
+              "sensory": "Deep rumble of diesel crane engines, crying seagulls, salt breeze whipping off the harbor, horn of a distant cargo ship",
+              "venue_profile": "industrial_site",
+              "venue_tags": [
+                "pier",
+                "harbor",
+                "industrial_yard"
+              ]
             },
             {
               "id": "loc_harbor_fish_market",
@@ -2900,7 +2967,11 @@
               "theme": "Bustling Waterfront Fish Market & Seafood Diner",
               "features": "Crushed ice display tables, fresh fish stalls, wooden picnic benches, nautical fishing net decor",
               "sensory": "Cold salty brine spray, clinking of metal fillet trays, aroma of steaming clam chowder and fried fish",
-              "venue_profile": "general_shop"
+              "venue_profile": "general_shop",
+              "venue_tags": [
+                "harbor",
+                "pier"
+              ]
             },
             {
               "id": "loc_drydock_shipyard",
@@ -2943,7 +3014,13 @@
               ],
               "theme": "Commercial Naval Drydock & Repair Slipways",
               "features": "Massive concrete drydock basin, timber hull-blocking cribs, scaffolding rigs, shipwright tool sheds",
-              "sensory": "Hiss of oxy-acetylene welding torches, smell of marine anti-fouling paint and wet rust, echoing hammer blows"
+              "sensory": "Hiss of oxy-acetylene welding torches, smell of marine anti-fouling paint and wet rust, echoing hammer blows",
+              "venue_profile": "industrial_site",
+              "venue_tags": [
+                "pier",
+                "harbor",
+                "industrial_yard"
+              ]
             },
             {
               "id": "loc_harbor_customs",
@@ -2986,7 +3063,8 @@
               ],
               "theme": "Port Authority & Maritime Customs Inspection Facility",
               "features": "Cargo inspection bays, automated X-ray scanners, security administrative desks, bonded holding pens",
-              "sensory": "Clicking keyboards, stamp of official customs documents, smell of diesel exhaust and harbor dampness"
+              "sensory": "Clicking keyboards, stamp of official customs documents, smell of diesel exhaust and harbor dampness",
+              "venue_profile": "civic_municipal"
             },
             {
               "id": "loc_ghost_freighter",
@@ -3027,7 +3105,8 @@
               "theme": "Drifting Spectral Cargo Freighter Anomaly",
               "features": "Rusted barnacle-crusted hull, deserted bridge with spinning helm, silent engine room with cold boilers",
               "sensory": "Eerie groan of hull steel rolling with swells, foghorn blast sounding from an empty wheelhouse, icy ocean fog",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "loc_abyssal_drydock",
@@ -3068,7 +3147,8 @@
               "theme": "Deep-Trench Spatial Anomaly in Empty Drydock Basin",
               "features": "Bottomless void opening in the concrete drydock floor, descending iron maintenance ladders, warning buoys",
               "sensory": "Deep oceanic pressure wave vibrating in the chest, smell of ancient abyssal silt, total silence swallowing noise",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "fac_container_loft",
@@ -3107,7 +3187,8 @@
                   "space_role": "unit",
                   "unit_template_id": "studio_unit"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
           ],
           "demographic_policy": {
@@ -3224,7 +3305,8 @@
               "sensory": "Warm familiar smell of home-cooked meals, ticking wall clock, soft morning sunlight through curtained windows",
               "category": "residential",
               "access_tier": "private",
-              "privacy_level": "private"
+              "privacy_level": "private",
+              "venue_profile": "none"
             },
             {
               "id": "loc_local_park",
@@ -3286,7 +3368,11 @@
               ],
               "theme": "Lush Green Municipal Community Park",
               "features": "Winding paved walking paths, cherry blossom trees, children's playground, wooden park benches, duck pond",
-              "sensory": "Chirping morning birds, gentle rustle of willow branches, cool park breeze, sweet scent of cut grass"
+              "sensory": "Chirping morning birds, gentle rustle of willow branches, cool park breeze, sweet scent of cut grass",
+              "venue_profile": "park_recreation",
+              "venue_tags": [
+                "park"
+              ]
             },
             {
               "id": "loc_suburb_konbini",
@@ -3372,7 +3458,7 @@
               "theme": "All-Night Self-Service Coin Laundromat",
               "features": "Row of spinning front-load washing machines, stacked industrial tumble dryers, folding tables, change machine",
               "sensory": "Warm humid air smelling of detergent and fabric softener, rhythmic tumbling of clothes, quiet fluorescent hum",
-              "venue_profile": "convenience_konbini"
+              "venue_profile": "laundromat"
             },
             {
               "id": "loc_cul_de_sac_9",
@@ -3413,7 +3499,8 @@
               "theme": "Anomalous Looping Suburban Cul-de-Sac Anomaly",
               "features": "Identical white-picket fences, repeating mailboxes with no street numbers, perfectly manicured lawns with no weeds",
               "sensory": "Unnatural absence of wind or insects, eerie twilight stillness, sound of your own footsteps echoing from every lawn",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "loc_haunted_manor",
@@ -3454,7 +3541,8 @@
               "theme": "Abandoned Victorian Hill Manor",
               "features": "Boarded sash windows, overgrown ivy covering stone chimneys, warped oak front door, rusted wrought-iron fence",
               "sensory": "Cold draft filtering through cracked window panes, creak of warped timber floorboards, smell of mold and dry rot",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "fac_suburbs_townhouse",
@@ -3553,7 +3641,8 @@
                   ],
                   "sensory": "Warm espresso roast and sunlit butcher-block oak across quiet residential tile."
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
           ],
           "demographic_policy": {
@@ -3590,7 +3679,8 @@
                     "Covered Exterior Bicycle Rack",
                     "Glass-Front Campus Notice Case"
                   ],
-                  "sensory": "Morning bike-bell chimes, cherry-blossom petals underfoot, and bustling shoe-locker chatter."
+                  "sensory": "Morning bike-bell chimes, cherry-blossom petals underfoot, and bustling shoe-locker chatter.",
+                  "venue_profile": "park_recreation"
                 },
                 {
                   "id": "sub_homeroom",
@@ -3601,7 +3691,8 @@
                     "Instructor Timber Podium & Clock",
                     "Rear Cubby & Coat-Hook Wall"
                   ],
-                  "sensory": "Sun-warmed oak desks, chalk dust in window beams, and gentle corridor footsteps."
+                  "sensory": "Sun-warmed oak desks, chalk dust in window beams, and gentle corridor footsteps.",
+                  "venue_profile": "school_classroom"
                 },
                 {
                   "id": "sub_school_library",
@@ -3631,7 +3722,9 @@
                       "sensory": "Thick paper shelving hushes distant footsteps beneath warm amber study lamps.",
                       "has_sightline": 0
                     }
-                  ]
+                  ],
+                  "venue_profile": "school_library",
+                  "privacy_level": "public"
                 },
                 {
                   "id": "loc_school_rooftop",
@@ -3662,12 +3755,14 @@
                       "sound_transmission": "open",
                       "has_sightline": 0
                     }
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
               ],
               "theme": "Modern Multi-Story High School Academic Building",
               "features": "Wide linoleum corridors, rows of steel lockers, homeroom classrooms with desks, faculty staff office",
-              "sensory": "Echoing footsteps in hallways, scent of dry-erase markers and chalk dust, rhythmic chime of the class bell"
+              "sensory": "Echoing footsteps in hallways, scent of dry-erase markers and chalk dust, rhythmic chime of the class bell",
+              "venue_profile": "none"
             },
             {
               "id": "loc_school_courtyard",
@@ -3683,7 +3778,8 @@
                     "Sun-Dappled Lunch Courtyard Benches",
                     "White Chalk Circle Around Planter"
                   ],
-                  "sensory": "Warm breeze scattering pale blossoms past chattering benches and fountain mist."
+                  "sensory": "Warm breeze scattering pale blossoms past chattering benches and fountain mist.",
+                  "venue_profile": "park_recreation"
                 },
                 {
                   "id": "sub_school_cafeteria",
@@ -3694,7 +3790,8 @@
                     "Rows of Laminate Refectory Tables",
                     "Student Co-Op Bakery Glass Case"
                   ],
-                  "sensory": "Savory curry steam, clattering plastic meal trays, and lively student lunchtime hum."
+                  "sensory": "Savory curry steam, clattering plastic meal trays, and lively student lunchtime hum.",
+                  "venue_profile": "school_cafeteria"
                 },
                 {
                   "id": "sub_vending_alcove",
@@ -3705,12 +3802,14 @@
                     "Shaded Metal Courtyard Benches",
                     "Overflowing Aluminum Can Recycling Bin"
                   ],
-                  "sensory": "Refrigerated compressor hum and soft aluminum can clunks in cool breezeway shade."
+                  "sensory": "Refrigerated compressor hum and soft aluminum can clunks in cool breezeway shade.",
+                  "venue_profile": "none"
                 }
               ],
               "theme": "Open School Courtyard & Student Cafeteria",
               "features": "Brick courtyard seating, central shade trees, bustling lunch counters, vending machine alcoves",
-              "sensory": "Lively laughter of students, clatter of plastic food trays, warm aroma of freshly baked bread and lunch curry"
+              "sensory": "Lively laughter of students, clatter of plastic food trays, warm aroma of freshly baked bread and lunch curry",
+              "venue_profile": "none"
             },
             {
               "id": "loc_school_athletics",
@@ -3726,7 +3825,8 @@
                     "Equipment Checkout Clipboard Window",
                     "Framed Varsity Banner Wall"
                   ],
-                  "sensory": "Gleaming floor polish, cool draft off trophy glass, and faint leather basketball rubber."
+                  "sensory": "Gleaming floor polish, cool draft off trophy glass, and faint leather basketball rubber.",
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_gym_court",
@@ -3737,7 +3837,8 @@
                     "Retractable Pine Stadium Bleachers",
                     "Wall-Mounted Floor-Scrubber Alcove"
                   ],
-                  "sensory": "Sharp sneaker squeaks, bouncing basketball echoes, and warm dusty gymnasium rafters."
+                  "sensory": "Sharp sneaker squeaks, bouncing basketball echoes, and warm dusty gymnasium rafters.",
+                  "venue_profile": "park_recreation"
                 },
                 {
                   "id": "sub_athletic_track",
@@ -3748,12 +3849,14 @@
                     "Aluminum Trackside Timer Stands",
                     "Concrete Field-Side Spectators Steps"
                   ],
-                  "sensory": "Sun-warmed rubberized cinder track, grass clippings, and crisp stadium wind."
+                  "sensory": "Sun-warmed rubberized cinder track, grass clippings, and crisp stadium wind.",
+                  "venue_profile": "park_recreation"
                 }
               ],
               "theme": "Campus Athletic Complex & Gymnasium",
               "features": "Polished hardwood basketball courts, bleacher seating, outdoor rubberized running track, equipment lockers",
-              "sensory": "Squeak of rubber sneakers on wood, rhythmic bounce of basketballs, smell of sports floor polish and fresh sweat"
+              "sensory": "Squeak of rubber sneakers on wood, rhythmic bounce of basketballs, smell of sports floor polish and fresh sweat",
+              "venue_profile": "none"
             },
             {
               "id": "loc_school_clubs",
@@ -3769,7 +3872,8 @@
                     "Hand-Painted Banner Drying Racks",
                     "Locked Clubroom Key-Box Pillar"
                   ],
-                  "sensory": "Fresh poster paint, fluttering flyer boards, and muffled laughter behind doors."
+                  "sensory": "Fresh poster paint, fluttering flyer boards, and muffled laughter behind doors.",
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_student_council",
@@ -3780,7 +3884,8 @@
                     "Filing Cabinets of Approved Club Budgets",
                     "Stamped Permit & Budget Whiteboard"
                   ],
-                  "sensory": "Clean cedar polish, rhythmic rubber-stamp thuds, and organized paper stillness."
+                  "sensory": "Clean cedar polish, rhythmic rubber-stamp thuds, and organized paper stillness.",
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_occult_clubroom",
@@ -3791,12 +3896,14 @@
                     "Padlocked Silverware & Charm Footlocker",
                     "Milk-Crate Stacks of Pre-War Folktales"
                   ],
-                  "sensory": "Stale beeswax drippings, dusty antique cardboard bindings, and faint dry sage."
+                  "sensory": "Stale beeswax drippings, dusty antique cardboard bindings, and faint dry sage.",
+                  "venue_profile": "none"
                 }
               ],
               "theme": "Student Council Chambers & Extracurricular Club Wing",
               "features": "Decorated clubroom doors, bulletin boards cluttered with event posters, meeting tables, acoustic rehearsal rooms",
-              "sensory": "Muffled brass instruments tuning down the hall, rustle of committee paperwork, excited chatter of club members"
+              "sensory": "Muffled brass instruments tuning down the hall, rustle of committee paperwork, excited chatter of club members",
+              "venue_profile": "none"
             },
             {
               "id": "loc_abandoned_school_wing",
@@ -3837,7 +3944,8 @@
               "theme": "Derelict Old School Wing & Clock Tower",
               "features": "Dust-covered school desks, warped floorboards, broken clockwork gears, boarded classroom windows",
               "sensory": "Settling groans of old timber, smell of damp dust and mildew, faint mechanical ticking from the ruined tower",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "loc_13th_stairwell",
@@ -3878,7 +3986,8 @@
               "theme": "Anomalous Non-Euclidean Stairwell & Mirror Washroom",
               "features": "Concrete staircase that continues downward indefinitely, tarnished mirror showing movements a second late",
               "sensory": "Reversed echoes of your own voice, sudden drops in ambient air pressure, metallic taste of copper on the tongue",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             }
           ],
           "demographic_policy": {
@@ -3941,7 +4050,8 @@
               ],
               "theme": "Wide Golden Sand Beach & Coastal Shoreline",
               "features": "Gentle rolling surf, colorful beach umbrellas, weathered drift log benches, sandy dunes with sea grass",
-              "sensory": "Rhythmic crash and hiss of ocean waves, salty sea breeze, warmth of sun on the sand, distant cry of gulls"
+              "sensory": "Rhythmic crash and hiss of ocean waves, salty sea breeze, warmth of sun on the sand, distant cry of gulls",
+              "venue_profile": "park_recreation"
             },
             {
               "id": "loc_coastal_pier",
@@ -3985,7 +4095,11 @@
               "theme": "Historic Wooden Boardwalk Pier & Waterfront Strip",
               "features": "Weathered timber pilings, retro arcade kiosks, soft-serve ice cream stands, wooden railing overlooking the sea",
               "sensory": "Creak of wooden planks underfoot, bright arcade cabinet chimes, smell of sweet churros and salt water",
-              "venue_profile": "gift_shop"
+              "venue_profile": "gift_shop",
+              "venue_tags": [
+                "pier",
+                "harbor"
+              ]
             },
             {
               "id": "loc_seaside_cafe",
@@ -4092,7 +4206,8 @@
               ],
               "theme": "Dramatic Windswept Coastal Cliff Overlook",
               "features": "White safety guardrails, coin-operated binocular viewer, rocky headland drop-off, panoramic ocean view",
-              "sensory": "Fierce ocean gusts whipping the hair, thunderous crash of waves on jagged rocks below, cool salt mist"
+              "sensory": "Fierce ocean gusts whipping the hair, thunderous crash of waves on jagged rocks below, cool salt mist",
+              "venue_profile": "park_recreation"
             },
             {
               "id": "loc_theme_park",
@@ -4127,9 +4242,11 @@
                         "Planter Box of Coastal Grasses",
                         "Vintage Carnival Route Sign"
                       ],
-                      "sensory": "Caramel-corn sweetness and muffled calliope music softening beneath warm strung carnival bulbs."
+                      "sensory": "Caramel-corn sweetness and muffled calliope music softening beneath warm strung carnival bulbs.",
+                      "venue_profile": "none"
                     }
-                  ]
+                  ],
+                  "venue_profile": "theme_park_midway"
                 },
                 {
                   "id": "loc_tp_coaster_plaza",
@@ -4140,7 +4257,8 @@
                     "Fast-Pass Stanchions Bent Inward Toward Empty Queues",
                     "Weeping Steel Coaster Pilings Trembling at Midnight"
                   ],
-                  "sensory": "Rattling chain-lift clacks echoing under sea breezes and crisp funnel-cake sugar."
+                  "sensory": "Rattling chain-lift clacks echoing under sea breezes and crisp funnel-cake sugar.",
+                  "venue_profile": "theme_park_midway"
                 },
                 {
                   "id": "loc_tp_ferris_wheel",
@@ -4151,7 +4269,8 @@
                     "Wet Steel Loading Ramp Slick With Rust Condensation",
                     "Shattered Chaser Bulb Ring Buzzing Backward Cadences"
                   ],
-                  "sensory": "Cool coastal wind lifting creaking steel spokes above twinkling boardwalk sights."
+                  "sensory": "Cool coastal wind lifting creaking steel spokes above twinkling boardwalk sights.",
+                  "venue_profile": "theme_park_midway"
                 },
                 {
                   "id": "loc_tp_water_lagoon",
@@ -4162,7 +4281,8 @@
                     "Lockers Dripping Cold Saltwater Inside Dry Cabanas",
                     "Overturned Lifeguard Chair Wrapped in Pale Kelp"
                   ],
-                  "sensory": "Warm chlorinated wave splashes mingling with sunscreen scent and lively laughter."
+                  "sensory": "Warm chlorinated wave splashes mingling with sunscreen scent and lively laughter.",
+                  "venue_profile": "theme_park_midway"
                 },
                 {
                   "id": "loc_tp_haunted_mansion",
@@ -4173,7 +4293,8 @@
                     "Maintenance Catwalk Stained With Fresh Shoe Prints",
                     "Pepper's-Ghost Mirror Pane Casting Extra Shadows"
                   ],
-                  "sensory": "Chilled theatrical fog machines, painted faux-cobweb drafts, and creaking dark-ride tracks."
+                  "sensory": "Chilled theatrical fog machines, painted faux-cobweb drafts, and creaking dark-ride tracks.",
+                  "venue_profile": "theme_park_midway"
                 },
                 {
                   "id": "loc_tp_mirror_labyrinth",
@@ -4184,7 +4305,8 @@
                     "Corridor of Three-Second-Delayed Smiling Reflections",
                     "Shattered Prism Dead-End Bleeding Cold Violet Mist",
                     "Cracked Gilded Fairground Mirror Missing One Frame"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 },
                 {
                   "id": "loc_tp_midnight_carousel",
@@ -4195,7 +4317,8 @@
                     "Reversed Brass Calliope Organ Playing Backward Lullabies",
                     "Mirrored Carousel Center Drum Showing Wrong Carnival Crowds",
                     "Chipped Painted Steeds With Wet Red-Stained Bridle Teeth"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
               ],
               "theme": "Vibrant Coastal Amusement Resort & Boardwalk Midway",
@@ -4250,7 +4373,8 @@
                   "has_sightline": 0,
                   "travel_minutes": 1
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_fog_lighthouse",
@@ -4291,7 +4415,8 @@
               "theme": "Quarantined Fog-Locked Coastal Lighthouse Anomaly",
               "features": "Spiral cast-iron staircase, revolving fresnel lens casting unnatural green light, thick perimeter sea fog",
               "sensory": "Dull rhythmic blast of the automated foghorn, cold clammy sea fog, eerie emerald sweep across the dark waves",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "loc_singing_sea_grotto",
@@ -4332,7 +4457,8 @@
               "theme": "Subterranean Tidal Sea Cave & Harmonic Grotto",
               "features": "Polished basalt sea cave walls, phosphorescent tidal pools, jagged stalagmites rising from foaming water",
               "sensory": "Harmonic, ethereal whistling as tidal surges push air through rock fissures, glowing blue bioluminescence",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "fac_ocean_bungalow",
@@ -4432,7 +4558,8 @@
                   ],
                   "sensory": "Salty ocean breeze meeting fresh citrus zest across sunlit bleached pine counters."
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
           ],
           "demographic_policy": {
@@ -4496,7 +4623,8 @@
               ],
               "theme": "Dense Pine Forest Hiking Trails & Mountain Foothills",
               "features": "Winding dirt trail, towering evergreen pines, mossy fallen logs, wooden trail markers",
-              "sensory": "Soft crunch of pine needles underfoot, scent of pine resin and moist loam, gentle breeze rustling high branches"
+              "sensory": "Soft crunch of pine needles underfoot, scent of pine resin and moist loam, gentle breeze rustling high branches",
+              "venue_profile": "park_recreation"
             },
             {
               "id": "loc_mountain_campsite",
@@ -4542,7 +4670,8 @@
               ],
               "theme": "Tranquil Mountain Lake & Rustic Log Cabins",
               "features": "Stone campfire ring, wooden picnic tables, rustic log cabin porch, timber boat dock on the lake",
-              "sensory": "Crackling pine fire, smell of woodsmoke and crisp mountain air, gentle lap of lake water against dock pilings"
+              "sensory": "Crackling pine fire, smell of woodsmoke and crisp mountain air, gentle lap of lake water against dock pilings",
+              "venue_profile": "park_recreation"
             },
             {
               "id": "loc_summit_lookout",
@@ -4585,7 +4714,8 @@
               ],
               "theme": "High Mountain Summit Fire Lookout & Weather Deck",
               "features": "Elevated wooden cabin tower, 360-degree glass observation windows, topographic map table, weather anemometer",
-              "sensory": "Whistle of thin alpine wind, vast panoramic stillness overlooking mountain peaks, crisp cold mountain breath"
+              "sensory": "Whistle of thin alpine wind, vast panoramic stillness overlooking mountain peaks, crisp cold mountain breath",
+              "venue_profile": "park_recreation"
             },
             {
               "id": "loc_ranger_station",
@@ -4628,7 +4758,8 @@
               ],
               "theme": "State Forestry Ranger Headquarters",
               "features": "Log-frame administrative lodge, wall-mounted trail safety maps, radio dispatch console, emergency medical kit",
-              "sensory": "Smell of cedar wood sealant, low crackle of ranger dispatch radios, ticking wall barometer"
+              "sensory": "Smell of cedar wood sealant, low crackle of ranger dispatch radios, ticking wall barometer",
+              "venue_profile": "ranger_outpost"
             },
             {
               "id": "loc_crooked_monolith",
@@ -4669,7 +4800,8 @@
               "theme": "Ancient Crooked Obsidian Monolith Clearing Anomaly",
               "features": "Clearing where no trees grow, towering jagged black stone monolith leaning at an impossible angle, runic scratches",
               "sensory": "Complete absence of animal life, unnatural deadened acoustics, deep low-frequency vibration felt in the soles",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "loc_woods_staircase",
@@ -4710,7 +4842,8 @@
               "theme": "Free-Standing Wooden Staircase in the Woods Anomaly",
               "features": "A pristine wooden flight of stairs rising into empty air with no walls or building attached, surrounded by ferns",
               "sensory": "Unsettling unnatural quiet, hair standing on end, subtle distortion of birdsong near the steps",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "loc_bunian_mist_glade",
@@ -4734,7 +4867,8 @@
                   ],
                   "sensory": "Cool luminescent silver mist drenched in intoxicating wild white cempaka fragrance."
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_hilltop_shrine",
@@ -4775,7 +4909,8 @@
               "theme": "Weathered Hillside Shinto Shrine & Stone Torii",
               "features": "Vermilion wooden torii gate, stone purification basin, mossy stone lanterns, ancient cedar trees",
               "sensory": "Rustle of dry oak leaves, gentle trickle of fresh spring water from a bamboo spout, peaceful mountain silence",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             }
           ],
           "demographic_policy": {
@@ -4812,7 +4947,8 @@
                     "Talisman & Fortunes Stand",
                     "Purification Salt Pyramids"
                   ],
-                  "sensory": "Cool mountain cedar air, splashing bamboo ladles, and crisp crunching gravel."
+                  "sensory": "Cool mountain cedar air, splashing bamboo ladles, and crisp crunching gravel.",
+                  "venue_profile": "shrine_sanctuary"
                 },
                 {
                   "id": "loc_et_main_sanctuary",
@@ -4839,9 +4975,11 @@
                         "Heavy Silk Shoji Partition Screen"
                       ],
                       "sensory": "Clean woven rush tatami stillness with faint hot matcha bitterness in air.",
-                      "space_role": "room"
+                      "space_role": "room",
+                      "venue_profile": "none"
                     }
-                  ]
+                  ],
+                  "venue_profile": "shrine_sanctuary"
                 },
                 {
                   "id": "loc_et_five_story_pagoda",
@@ -4870,9 +5008,11 @@
                         "Smoldering Sandalwood Censer"
                       ],
                       "sensory": "Cold blessed salt stillness layered thickly with ancient sandalwood ash.",
-                      "space_role": "room"
+                      "space_role": "room",
+                      "venue_profile": "none"
                     }
-                  ]
+                  ],
+                  "venue_profile": "none"
                 },
                 {
                   "id": "loc_et_zen_tea_garden",
@@ -4901,9 +5041,11 @@
                         "Cast-Iron Tetsubin Teapot Warmer"
                       ],
                       "sensory": "Steeping roasted hojicha tea tucked behind wind-filtered bamboo slats and mossy raked gravel.",
-                      "allow_parent_service": true
+                      "allow_parent_service": true,
+                      "venue_profile": "none"
                     }
-                  ]
+                  ],
+                  "venue_profile": "onsen_teahouse"
                 },
                 {
                   "id": "loc_et_onsen_bathhouse",
@@ -4931,9 +5073,11 @@
                         "Folded Cotton Yukata Towel Basket",
                         "Bamboo Water Ladle & Bucket"
                       ],
-                      "sensory": "Sulfur-sweet cedar steam curling quietly behind damp slat screens beside warm wet slate."
+                      "sensory": "Sulfur-sweet cedar steam curling quietly behind damp slat screens beside warm wet slate.",
+                      "venue_profile": "none"
                     }
-                  ]
+                  ],
+                  "venue_profile": "onsen_teahouse"
                 },
                 {
                   "id": "loc_et_weeping_statues",
@@ -4944,7 +5088,8 @@
                     "Carved Jizo Statues With Blood-Tear Tracks",
                     "Crumbling Stone Offering Lanterns Filled With Dry Teeth",
                     "Dank Camphor Carpet Breathing Quiet Grief"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
               ],
               "theme": "Historic Mountain Buddhist Temple & Serene Sanctuary",
@@ -5016,7 +5161,8 @@
                   "has_sightline": 0,
                   "travel_minutes": 1
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_es_lantern_tea_street",
@@ -5062,6 +5208,10 @@
                   ],
                   "sensory": "Clacking painted wooden prayer plaques swaying gently beside ringing bronze bells."
                 }
+              ],
+              "venue_profile": "onsen_teahouse",
+              "venue_tags": [
+                "sanctuary_street"
               ]
             },
             {
@@ -5110,6 +5260,10 @@
                   ],
                   "sensory": "Hollow emerald bamboo clacking in calm high mountain gusts above mossy lanterns."
                 }
+              ],
+              "venue_profile": "park_recreation",
+              "venue_tags": [
+                "sanctuary_street"
               ]
             },
             {
@@ -5135,7 +5289,8 @@
                   ],
                   "sensory": "Resonant distant brass suzu chimes drifting through moss-covered vermilion torii columns in quiet twilight."
                 }
-              ]
+              ],
+              "venue_profile": "shrine_sanctuary"
             },
             {
               "id": "fac_temple_residence",
@@ -5157,7 +5312,8 @@
                     "Wooden Getabako Rack",
                     "Raked Gravel Path"
                   ],
-                  "sensory": "Tranquil stone-basin drip and cool cypress shadow across raked morning gravel."
+                  "sensory": "Tranquil stone-basin drip and cool cypress shadow across raked morning gravel.",
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_temple_res_veranda",
@@ -5169,7 +5325,8 @@
                     "Hanging Wind Chime",
                     "Bamboo Courtyard View"
                   ],
-                  "sensory": "Singing iron kettle steam under warm cedar eaves overlooking damp green bamboo."
+                  "sensory": "Singing iron kettle steam under warm cedar eaves overlooking damp green bamboo.",
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_temple_res_cell",
@@ -5184,9 +5341,11 @@
                   ],
                   "sensory": "Cool minimalist woven tatami quiet lit softly through rice-paper shoji screens.",
                   "space_role": "unit",
-                  "unit_template_id": "cloister_suite"
+                  "unit_template_id": "cloister_suite",
+                  "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "fac_onsen_villa",
@@ -5298,7 +5457,8 @@
                   ],
                   "sensory": "Clean hinoki resin, dried kelp, and faint smoky cedar warmth from the pantry stone."
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
           ],
           "demographic_policy": {
@@ -5363,7 +5523,10 @@
               "theme": "Trans-Continental International Airport Concourse & Plaza",
               "features": "Panoramic terminal glass overlooking runways, flight departure boards, jet-bridge corridors, customs gates",
               "sensory": "Distant thrum of jet turbines, rhythmic gate announcements in multiple languages, chime of passenger boarding bells",
-              "venue_profile": "convenience_konbini"
+              "venue_profile": "convenience_konbini",
+              "venue_tags": [
+                "transit_hub"
+              ]
             },
             {
               "id": "loc_ap_control_tower",
@@ -5406,7 +5569,8 @@
               ],
               "theme": "Air Traffic Control Tower & Radar Command Deck",
               "features": "Slanted panoramic observation glass, multi-monitor radar consoles, headset flight controllers, radio banks",
-              "sensory": "Rapid technical radio dialogue between controllers and pilots, soft rhythmic blip of radar sweeps, high aerial view"
+              "sensory": "Rapid technical radio dialogue between controllers and pilots, soft rhythmic blip of radar sweeps, high aerial view",
+              "venue_profile": "industrial_site"
             },
             {
               "id": "loc_ap_cargo_hangars",
@@ -5449,7 +5613,8 @@
               ],
               "theme": "Heavy Air-Freight Logistics & Cargo Hangars",
               "features": "Massive cavernous steel hangar, motorized roller conveyors, cargo container pallets, forklifts",
-              "sensory": "Echoing beeps of reversing forklifts, smell of aviation fuel and hydraulic fluid, thud of moving cargo crates"
+              "sensory": "Echoing beeps of reversing forklifts, smell of aviation fuel and hydraulic fluid, thud of moving cargo crates",
+              "venue_profile": "industrial_site"
             },
             {
               "id": "loc_ap_skyline_lounge",
@@ -5492,7 +5657,8 @@
               ],
               "theme": "First-Class Executive Airline Lounge & Capsule Suite",
               "features": "Plush leather recliners, complimentary buffet bar, frosted glass meeting pods, panoramic runway view",
-              "sensory": "Quiet tranquil atmosphere, soft instrumental jazz, aroma of warm croissants and freshly brewed cappuccino"
+              "sensory": "Quiet tranquil atmosphere, soft instrumental jazz, aroma of warm croissants and freshly brewed cappuccino",
+              "venue_profile": "upscale_lounge"
             },
             {
               "id": "loc_ap_ghost_runway",
@@ -5533,7 +5699,8 @@
               "theme": "Quarantined Decommissioned Runway 4R & Ghost Flight Anomaly",
               "features": "Cracked asphalt runway marked with faded X symbols, hazard beacons, apparition of a retro airliner stranded in fog",
               "sensory": "Distant phantom roar of propellers starting up, sudden smell of burnt aviation kerosene, cold drifting fog",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "loc_ap_baggage_void",
@@ -5574,7 +5741,8 @@
               "theme": "Infinite Looping Airport Baggage Carousel Anomaly",
               "features": "Endless black rubber conveyor belt carrying unmarked vintage suitcases from unknown destinations, hazard cordon",
               "sensory": "Clanking, rhythmic grinding of conveyor chains, faint whispering emanating from locked leather trunks",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             }
           ],
           "demographic_policy": {
@@ -5637,7 +5805,11 @@
               ],
               "theme": "Ivy-Clad University Academic Quad & Lecture Amphitheatre",
               "features": "Historic red-brick lecture halls, gothic archways, tiered wooden student benches, lecture podium",
-              "sensory": "Echoing footsteps in linoleum corridors, chalk dust, rustle of notebook pages, quiet intellectual focus"
+              "sensory": "Echoing footsteps in linoleum corridors, chalk dust, rustle of notebook pages, quiet intellectual focus",
+              "venue_profile": "university_academic",
+              "venue_tags": [
+                "university_quad"
+              ]
             },
             {
               "id": "loc_uni_clocktower_library",
@@ -5699,7 +5871,8 @@
               ],
               "theme": "Multi-Story Archival Library & Rare Occult Stacks",
               "features": "Soaring wrought-iron spiral staircases, dark oak bookshelves, brass desk lamps with green glass shades",
-              "sensory": "Muffled reverent silence, scent of aged leather and dry paper, soft ticking of the central grandfather clock"
+              "sensory": "Muffled reverent silence, scent of aged leather and dry paper, soft ticking of the central grandfather clock",
+              "venue_profile": "museum_archive"
             },
             {
               "id": "loc_uni_leyline_observatory",
@@ -5742,7 +5915,11 @@
               ],
               "theme": "High-Energy Leyline & Particle Physics Observatory",
               "features": "Brass and optical telescope dome, subterranean leyline interferometer, copper Faraday cage, oscilloscope banks",
-              "sensory": "High-pitched capacitor whine, ozone smell in the air, rhythmic clicking of particle detectors"
+              "sensory": "High-pitched capacitor whine, ozone smell in the air, rhythmic clicking of particle detectors",
+              "venue_profile": "university_academic",
+              "venue_tags": [
+                "university_quad"
+              ]
             },
             {
               "id": "loc_uni_student_union",
@@ -5806,7 +5983,10 @@
               "theme": "Lively Campus Student Commons & Bookstore",
               "features": "Coffee shop counter, study booths with power outlets, university merchandise displays, bulletin board",
               "sensory": "Murmur of lively student debates, clatter of coffee mugs, smell of toasted paninis and espresso",
-              "venue_profile": "cafe"
+              "venue_profile": "cafe",
+              "venue_tags": [
+                "university_quad"
+              ]
             },
             {
               "id": "loc_uni_parapsych_lab",
@@ -5847,7 +6027,8 @@
               "theme": "Classified Subterranean Parapsychology Research Laboratory",
               "features": "Faraday-shielded copper mesh enclosures, psychic dampening coils, vacuum-sealed containment vitrines, oscilloscopes",
               "sensory": "Soft hum of vacuum pumps, chill sterilized air, subtle vibration in the temples from psychic shielding",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "loc_uni_escher_stairwell",
@@ -5888,7 +6069,8 @@
               "theme": "Non-Euclidean Mathematics Wing Staircase Anomaly",
               "features": "Stairs running upside-down and horizontally along walls, disorienting perspective lines, chalk equations on plaster",
               "sensory": "Deep vertigo, sound of footsteps approaching from an impossible ceiling above, flickering emergency lights",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             }
           ],
           "demographic_policy": {
@@ -5952,7 +6134,10 @@
               "theme": "Vibrant Lantern-Lit Street Food Night Market",
               "features": "Hanging strings of red lanterns, sizzling street food carts, canvas canopy stalls, crowded cobblestone street",
               "sensory": "Sizzling woks with chili oil and garlic, lively shouting of stall vendors, sweet smell of roasted sugar chestnuts",
-              "venue_profile": "restaurant"
+              "venue_profile": "restaurant",
+              "venue_tags": [
+                "night_market"
+              ]
             },
             {
               "id": "loc_ct_herbal_apothecary",
@@ -6039,7 +6224,8 @@
               ],
               "theme": "Historic Traditional Martial Arts Dojo",
               "features": "Polished hardwood training floor, wooden training dummies, weapon racks of spears and dao swords, calligraphy scrolls",
-              "sensory": "Sharp shouts of martial artists executing katas, thud of bare feet on wood, smell of floor wax and cedar"
+              "sensory": "Sharp shouts of martial artists executing katas, thud of bare feet on wood, smell of floor wax and cedar",
+              "venue_profile": "martial_dojo"
             },
             {
               "id": "loc_ct_mahjong_parlor",
@@ -6082,7 +6268,8 @@
               ],
               "theme": "Intimate Back-Alley Tea House & Mahjong Parlor",
               "features": "Green felt game tables, porcelain tea service sets, carved bamboo privacy screens, ceiling fans",
-              "sensory": "Rapid clicking of heavy tiles being shuffled, fragrant floral scent of jasmine tea, murmured wagers"
+              "sensory": "Rapid clicking of heavy tiles being shuffled, fragrant floral scent of jasmine tea, murmured wagers",
+              "venue_profile": "parlor_teahouse"
             },
             {
               "id": "loc_ct_paper_opera",
@@ -6123,7 +6310,8 @@
               "theme": "Haunted Traditional Paper-Effigy Opera House Anomaly",
               "features": "Tiered wooden theater seating, ornate painted dragon stage proscenium, life-sized paper effigy actors in costumes",
               "sensory": "Eerie phantom strains of the erhu, faint rustle of stiff paper costumes moving without wind, scent of burnt joss paper",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "loc_ct_blood_jade_vault",
@@ -6164,7 +6352,8 @@
               "theme": "Quarantined Cursed Antique Pawnshop Vault Anomaly",
               "features": "Heavy iron security safe, glass vitrine holding pulsating crimson jade relics, protective yellow talisman strips",
               "sensory": "Sinister crimson glow reflecting in the shadows, subtle warmth radiating from the jade, faint heartbeat rhythm",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "fac_shophouse_loft",
@@ -6263,7 +6452,8 @@
                   ],
                   "sensory": "Toasted sesame oil and jasmine leaves lingering around dark oiled rosewood cabinetry."
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
           ],
           "demographic_policy": {
@@ -6328,7 +6518,10 @@
               "theme": "Subterranean Drifter Enclave & Black Bazaar",
               "features": "Makeshift corrugated tin shanties, string lights powered by tapped cables, makeshift trade stalls, oil drum fires",
               "sensory": "Smoke of burning scrap wood, low murmurs of underground barter, sizzle of mystery meat skewers, humid cave air",
-              "venue_profile": "black_market"
+              "venue_profile": "black_market",
+              "venue_tags": [
+                "undercity"
+              ]
             },
             {
               "id": "loc_uc_storm_cisterns",
@@ -6371,7 +6564,8 @@
               ],
               "theme": "Cavernous Cathedral Storm-Drain Cisterns",
               "features": "Towering concrete pillars rising from dark floodwaters, metal walkways overhead, high drainage culvert mouths",
-              "sensory": "Echoing drips of runoff water, cool damp air currents, vast subterranean reverberation of every footstep"
+              "sensory": "Echoing drips of runoff water, cool damp air currents, vast subterranean reverberation of every footstep",
+              "venue_profile": "none"
             },
             {
               "id": "loc_uc_forgotten_metro",
@@ -6414,7 +6608,8 @@
               ],
               "theme": "Deserted Pre-War Subway Concourse & Tile Platform",
               "features": "Vintage ceramic tile mosaics, rusted turnstiles, abandoned subway cars with smashed windows, track ballast",
-              "sensory": "Hiss of steam pipes in the darkness, distant scurrying in the ballast, stale metallic scent of old iron"
+              "sensory": "Hiss of steam pipes in the darkness, distant scurrying in the ballast, stale metallic scent of old iron",
+              "venue_profile": "none"
             },
             {
               "id": "loc_uc_geothermal_conduits",
@@ -6457,7 +6652,8 @@
               ],
               "theme": "Deep Geothermal Conduit & High-Pressure Steam Utility Tunnel",
               "features": "Insulated high-pressure steam pipes, steel grating catwalks, pressure gauges, emergency shutoff valves",
-              "sensory": "Intense humid heat, deafening hiss of escaping steam, clanking of thermal expansion joints in the pipes"
+              "sensory": "Intense humid heat, deafening hiss of escaping steam, clanking of thermal expansion joints in the pipes",
+              "venue_profile": "none"
             },
             {
               "id": "loc_uc_ossuary_catacombs",
@@ -6498,7 +6694,8 @@
               "theme": "Ancient Whispering Bone-Ossuary Catacombs Anomaly",
               "features": "Kilometer-long walls lined with neatly stacked human skulls and femurs, arched limestone alcoves, dirt floor",
               "sensory": "Eerie dry chill, soft rustling like dry leaves when no one moves, faint chorus of murmurs in forgotten dialects",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "loc_uc_fault_monolith",
@@ -6539,7 +6736,8 @@
               "theme": "Deep Fault-Line Subterranean Monolith Vault",
               "features": "Chasm opening into planetary bedrock, hovering pitch-black obsidian monolith, heavy geological monitoring rigs",
               "sensory": "Deep infrasonic hum that vibrates through teeth and bone, static electricity making hair float, profound abyssal chill",
-              "is_anomalous": true
+              "is_anomalous": true,
+              "venue_profile": "none"
             },
             {
               "id": "fac_vault_safehouse",
@@ -6578,7 +6776,8 @@
                   "space_role": "unit",
                   "unit_template_id": "studio_unit"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "fac_cult_residence",
@@ -6627,7 +6826,8 @@
                   ],
                   "sensory": "Deep hushed masonry stillness wrapped in heavy wool blankets and faint sandalwood."
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
           ],
           "demographic_policy": {
@@ -6778,7 +6978,8 @@
                     "Festive Paper-Mask & Sweet Stalls"
                   ],
                   "sensory": "Warm festival roasted chestnuts, drifting azure foxfire, and playful paper-mask chimes.",
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "spirit_commons"
                 },
                 {
                   "id": "sub_kitsune_sovereign_pavilion",
@@ -6797,7 +6998,8 @@
                     "Sunken Hinoki Incense & Sake Hearth",
                     "Private Moon-Viewing Engawa"
                   ],
-                  "sensory": "Warm plum-wine hearth steam inside tranquil golden silk-screened cedar chambers."
+                  "sensory": "Warm plum-wine hearth steam inside tranquil golden silk-screened cedar chambers.",
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_kitsune_spirit_apothecary",
@@ -6832,7 +7034,8 @@
                     "Braided Gold-and-Hemp Shimenawa Rope",
                     "Mirror-Still Starlight Divination Basin"
                   ],
-                  "sensory": "Crisp starlight chill humming softly against sacred white shinboku bark."
+                  "sensory": "Crisp starlight chill humming softly against sacred white shinboku bark.",
+                  "venue_profile": "none"
                 }
               ],
               "venue_profile": "none"
@@ -6861,13 +7064,14 @@
                     "Warm Cast-Iron Tetsubin & Matcha Bowls",
                     "Crimson Maple Branches Overhanging Eaves",
                     "Drifting Paper Chochin String-Lanterns"
-                  ]
+                  ],
+                  "venue_profile": "spirit_commons"
                 },
                 {
                   "id": "sub_kitsune_autumn_rotenburo",
                   "name": "Autumn-Starlight Mineral Rotenburo",
                   "is_enclosed": 0,
-                  "privacy_level": "semi_private",
+                  "privacy_level": "public",
                   "is_hidden": true,
                   "discovered": false,
                   "veil_village_key": "kitsune",
@@ -6900,7 +7104,8 @@
                   ],
                   "venue_profile": "spirit_inn_onsen"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_kitsune_mask_theater",
@@ -6943,7 +7148,8 @@
                     "Ring of Floating Foxfire Spotlight Lanterns"
                   ]
                 }
-              ]
+              ],
+              "venue_profile": "spirit_craft_hall"
             },
             {
               "id": "loc_kitsune_scroll_archive",
@@ -6986,7 +7192,8 @@
                     "Crimson Maple Canopy Railings"
                   ]
                 }
-              ]
+              ],
+              "venue_profile": "spirit_craft_hall"
             },
             {
               "id": "loc_kitsune_blade_yard",
@@ -7012,7 +7219,8 @@
                     "Hinoki Wooden Bokken & Naginata Stand",
                     "Straw Archery Butts Pinned With Paper Seals",
                     "Stone Lantern Timekeeper Pillar"
-                  ]
+                  ],
+                  "venue_profile": "spirit_commons"
                 },
                 {
                   "id": "sub_kitsune_talisman_rack",
@@ -7030,7 +7238,8 @@
                   ],
                   "venue_profile": "spirit_market_stall"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "fac_kitsune_guest_villa",
@@ -7140,7 +7349,8 @@
                   "discovered": false,
                   "veil_village_key": "kitsune"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
           ],
           "npc_spillover": false,
@@ -7200,7 +7410,8 @@
                     "Crystal Spring Stepping Stones"
                   ],
                   "sensory": "Soft bronze gamelan resonance drifting through warm night jasmine courtyards.",
-                  "is_entrance": 1
+                  "is_entrance": 1,
+                  "venue_profile": "spirit_commons"
                 },
                 {
                   "id": "sub_bunian_royal_istana",
@@ -7219,7 +7430,8 @@
                     "Fragrant Bunga Rampai & Silver Ewer",
                     "Moonlit Veranda Overlooking Veiled Canopy"
                   ],
-                  "sensory": "Fragrant pandan bunga rampai, crisp woven songket silk, and tranquil fountain trickle."
+                  "sensory": "Fragrant pandan bunga rampai, crisp woven songket silk, and tranquil fountain trickle.",
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_bunian_pusaka_hall",
@@ -7254,7 +7466,8 @@
                     "Floating White Cempaka & Orchid Petals",
                     "Carved Alabaster Dressing Alcove"
                   ],
-                  "sensory": "Warm mineral spring mist scented delicately with moonlit orchids and damp limestone."
+                  "sensory": "Warm mineral spring mist scented delicately with moonlit orchids and damp limestone.",
+                  "venue_profile": "none"
                 }
               ],
               "venue_profile": "none"
@@ -7307,7 +7520,8 @@
                     }
                   ]
                 }
-              ]
+              ],
+              "venue_profile": "spirit_commons"
             },
             {
               "id": "loc_bunian_songket_wakaf",
@@ -7333,7 +7547,8 @@
                     "Spools of Pure Gold-Wrapped Silk Thread",
                     "Indigo & Saffron Natural Dye Vats",
                     "Displayed Rolls of Royal Pucuk Rebung Cloth"
-                  ]
+                  ],
+                  "venue_profile": "spirit_craft_hall"
                 },
                 {
                   "id": "sub_bunian_banquet_hall",
@@ -7351,7 +7566,8 @@
                   ],
                   "venue_profile": "spirit_inn_onsen"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_bunian_silat_gelanggang",
@@ -7377,7 +7593,8 @@
                     "Bronze Gendang & Gong Rhythm Platform",
                     "Teak Rack of Blunted Practice Keris",
                     "Carved Ironwood Torch Braziers"
-                  ]
+                  ],
+                  "venue_profile": "spirit_commons"
                 },
                 {
                   "id": "sub_bunian_pusaka_pavilion",
@@ -7395,7 +7612,8 @@
                   ],
                   "venue_profile": "spirit_market_stall"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_bunian_canopy_observatory",
@@ -7438,7 +7656,8 @@
                     "Elevated Mist-Sea Viewing Balustrade"
                   ]
                 }
-              ]
+              ],
+              "venue_profile": "spirit_commons"
             },
             {
               "id": "fac_bunian_guest_house",
@@ -7548,7 +7767,8 @@
                   "discovered": false,
                   "veil_village_key": "bunian"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
           ],
           "npc_spillover": false,
@@ -7761,7 +7981,8 @@
                     "Tide-Marked Canal Depth Gauge Stone"
                   ]
                 }
-              ]
+              ],
+              "venue_profile": "spirit_commons"
             }
           ],
           "npc_spillover": false,
@@ -7835,7 +8056,8 @@
                     "Weather-Worn Kitsune & Bunian Banner Poles"
                   ]
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_wilds_corrupted_hollow",
@@ -7878,7 +8100,8 @@
                     "Crystalline Static-Fused Silica Clusters"
                   ]
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_wilds_poacher_ravine",
@@ -7921,7 +8144,8 @@
                     "Tarnished Brass Spirit-Siphon Tripod"
                   ]
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
           ],
           "npc_spillover": false
@@ -7957,7 +8181,8 @@
                     "Weeping Cypress Stone Urn",
                     "Silver Toll-Ledger Pedestal",
                     "Rain-Slick Obsidian Paving Dial"
-                  ]
+                  ],
+                  "venue_profile": "spirit_commons"
                 },
                 {
                   "id": "sub_ghoul_sovereign_manor",
@@ -7971,7 +8196,8 @@
                     "Tall Tallow Candelabra Stand",
                     "Hand-Blown Myrrh Decanter",
                     "Obsidian Relief Hearth Mantel"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_ghoul_curio_morgue",
@@ -8000,7 +8226,8 @@
                     "Moss-Etched Basalt Boundary Stele",
                     "Flickering Tallow Drift-Bowl",
                     "Chiseled Limestone Wall Niches"
-                  ]
+                  ],
+                  "venue_profile": "none"
                 }
               ],
               "venue_profile": "none"
@@ -8025,12 +8252,13 @@
                     "Steel Botanical Scalpels Roll",
                     "Hanging Dried Myrrh & Clove Bundles",
                     "Brass Sink & Frost Spigot"
-                  ]
+                  ],
+                  "venue_profile": "spirit_craft_hall"
                 },
                 {
                   "id": "sub_ghoul_distillation_vault",
                   "name": "Amber Tincture & Alembic Vault",
-                  "privacy_level": "semi_private",
+                  "privacy_level": "public",
                   "access_tier": "open",
                   "is_enclosed": 1,
                   "props": [
@@ -8041,7 +8269,8 @@
                   ],
                   "venue_profile": "spirit_market_stall"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_ghoul_carrion_tavern",
@@ -8087,7 +8316,8 @@
                   ],
                   "venue_profile": "none"
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_ghoul_kennel_pit",
@@ -8125,7 +8355,8 @@
                     "Stained Oak Fang Trophy Beam"
                   ]
                 }
-              ]
+              ],
+              "venue_profile": "spirit_commons"
             },
             {
               "id": "loc_ghoul_mausoleum_archive",
@@ -8162,7 +8393,8 @@
                     "Polished Grey Stone Kneeler"
                   ]
                 }
-              ]
+              ],
+              "venue_profile": "spirit_craft_hall"
             },
             {
               "id": "fac_ghoul_guest_manor",
@@ -8254,7 +8486,8 @@
                   ],
                   "sensory": "Rich smoked cardamom coffee and cool honed slate warmed by velvet wall drapes."
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
           ],
           "npc_spillover": false,
@@ -8324,7 +8557,8 @@
                     "Wind-Driven Snow Drift"
                   ]
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_peaks_frost_cavern",
@@ -8361,7 +8595,8 @@
                     "Chilled Basalt Shelf"
                   ]
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_peaks_relay_crag",
@@ -8398,7 +8633,8 @@
                     "Arc-Scorched Warning Placard"
                   ]
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
           ],
           "npc_spillover": false
@@ -8449,7 +8685,8 @@
                     "Flooded Sandstone Step"
                   ]
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_mire_stilt_causeway",
@@ -8486,7 +8723,8 @@
                     "Gnarled Driftwood Hummock"
                   ]
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_mire_peat_sinkhole",
@@ -8523,7 +8761,8 @@
                     "Glistening Silt-Bed Boulder"
                   ]
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
           ],
           "npc_spillover": false
@@ -8574,7 +8813,8 @@
                     "Piled Calcified Marrow Shards"
                   ]
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_boneyard_hearse_yard",
@@ -8611,7 +8851,8 @@
                     "Stacked Lead-Lined Urn Crates"
                   ]
                 }
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_boneyard_gallows_ridge",
@@ -8648,7 +8889,8 @@
                     "Tangled Silver-Thorn Briars"
                   ]
                 }
-              ]
+              ],
+              "venue_profile": "none"
             }
           ],
           "npc_spillover": false

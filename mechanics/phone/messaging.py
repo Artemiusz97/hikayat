@@ -261,7 +261,15 @@ async def generate_contact_dm_reply(
     scen_key = session.get("scenario", "fantasy")
     is_child_contact = is_child_record(contact, scen_key=scen_key)
     is_child_restricted = bool(is_child_contact or is_child_player_profile(session, player_char))
-    if is_child_restricted:
+    from mechanics.social.relationships import relationship_graph as _msg_rg
+    _msg_p_key = _msg_rg.canonical_person_key(npc_id or contact_name)
+    _msg_kin_rel = _msg_rg.get_kinship_relation(session_id, "player", _msg_p_key) if session_id else ""
+    _msg_parent_blocked = _msg_kin_rel in ("parent_child", "extended")
+    _msg_platonic_sib = (
+        _msg_kin_rel == "sibling"
+        and str(track).lower() != "romantic"
+    )
+    if is_child_restricted or _msg_parent_blocked or _msg_platonic_sib:
         track = "platonic"
         is_romantic = False
         if is_child_dm_intent_blocked(intent):

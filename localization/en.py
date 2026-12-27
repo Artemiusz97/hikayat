@@ -1054,6 +1054,14 @@ ELEMENT_LABELS = {
     "cryo": "Cryo",
 }
 
+SCANDAL_STRINGS = {
+    "scandal_kin_exposed": "{witness} just saw {player} and {partner} getting far too close at {location} — everyone is shocked that siblings would cross that line!",
+    "scandal_authority_exposed": "Word is spreading fast: {witness} caught {player} in an improper affair with {partner} at {location}. Leadership is furious.",
+    "scandal_rival_exposed": "Betrayal rumors are exploding after {witness} spotted {player} meeting {partner} in secret at {location} — rival factions are calling it treason!",
+    "scandal_infidelity_exposed": "Huge fallout: {witness} caught {player} sneaking around with {partner} at {location} behind their partner's back!",
+    "hush_secret_label": "Hush {witness} about you and {partner} (Swear to Secrecy)",
+}
+
 GROUPED_WARD_LABELS = {
     "thermal_ward": "Thermal Ward",
     "storm_ward": "Storm Ward",

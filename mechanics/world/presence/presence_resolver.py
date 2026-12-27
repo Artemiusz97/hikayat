@@ -1233,6 +1233,9 @@ def _select_zone_pool_for_ctx(
     realm_node: Mapping[str, Any] | None,
     desired_count: int,
     existing_ids: set[str],
+    *,
+    facility_node_id: str | None = None,
+    blueprint: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     if ctx.sid <= 0 or desired_count <= 0:
         return []
@@ -1262,6 +1265,8 @@ def _select_zone_pool_for_ctx(
                     block_key=ctx.block_key,
                     desired_count=desired_count,
                     existing_ids=existing_ids,
+                    facility_node_id=facility_node_id,
+                    blueprint=blueprint,
                 )
     return select_zone_pool_patrons_for_node(
         ctx.sid,
@@ -1273,6 +1278,8 @@ def _select_zone_pool_for_ctx(
         block_key=ctx.block_key,
         desired_count=desired_count,
         existing_ids=existing_ids,
+        facility_node_id=facility_node_id,
+        blueprint=blueprint,
     )
 
 
@@ -1789,11 +1796,15 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
         hier_roles = get_node_hierarchy_roles_in_memory(ctx.eff_node_id, ctx.nodes_by_id)
         zone_node = hier_roles.get("zone")
         realm_node = hier_roles.get("realm")
+        facility_node = hier_roles.get("facility")
+        parent_node = ctx.nodes_by_id.get(str(ctx.target_node.get("parent_id") or "").strip())
         blueprint = resolve_node_slot_blueprint(
             ctx.target_node,
             scen_key=ctx.scen_key,
             zone_node=zone_node,
             realm_node=realm_node,
+            facility_node=facility_node,
+            parent_node=parent_node,
         )
         target_node_probe = dict(ctx.target_node)
         if isinstance(zone_node, Mapping) and zone_node.get("node_id") and not target_node_probe.get("zone_id"):
@@ -1825,6 +1836,7 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
             calendar_ctx=ctx.calendar_ctx,
             world_scars=eff_world_scars or None,
             quest_heat_overlays=heat_overlays or None,
+            blueprint=blueprint,
         )
         heat_slots = [
             s
@@ -1894,8 +1906,13 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
             block_key=ctx.block_key,
             node_id=ctx.eff_node_id,
         )
+        patron_slots_bp = blueprint.get("patron_slots") if isinstance(blueprint.get("patron_slots"), Mapping) else {}
+        occ_filter = patron_slots_bp.get("occupant_filter") if isinstance(patron_slots_bp.get("occupant_filter"), Mapping) else {}
+        occ_origin = str(occ_filter.get("origin") or "").strip().lower()
+        allow_zone_pool_patrons = (not occ_origin or occ_origin == "zone_pool")
         if (
-            isinstance(zone_node, Mapping)
+            allow_zone_pool_patrons
+            and isinstance(zone_node, Mapping)
             and not modifiers.get("suppressed")
             and float(modifiers.get("patron_multiplier", 1.0)) > 0.0
             and target_patrons > 0
@@ -1923,6 +1940,8 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
                 realm_node,
                 target_patrons,
                 exclude_ids,
+                facility_node_id=str((facility_node or {}).get("node_id") or "") or None,
+                blueprint=blueprint,
             )
             zp_by_pair: dict[str, list[dict[str, Any]]] = {}
             for zp_row in zp_candidates:

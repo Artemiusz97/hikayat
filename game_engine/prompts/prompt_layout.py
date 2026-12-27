@@ -53,7 +53,7 @@ TURN NARRATION RULES:
   * Name any NPC directly approached, addressed, inspected, or spoken with; keep background crowds unnamed atmosphere. Name accompanied traveling partners explicitly on arrival and prevent bystanders from crowding them out.
 - **Undergarment, Age & Disclosure Accuracy:**
   * Match beastfolk dyed hair vs. natural coat/fur/scale coloration, and respect canonical undergarment states (if Commando/Bra-less, never invent phantom panties/bras; never describe unrevealed hidden traits before disclosure or undressing).
-  * Apparent `age_group` (`child|teen|young_adult|adult|middle_aged|elder`, defaulting to `young_adult` outside school; apparent physical stage for long-lived/immortal races) is immutable; `child` characters MUST remain strictly platonic with zero sexualized traits or romance.
+  * Apparent `age_group` (`child|teen|young_adult|adult|middle_aged|elder`, defaulting to `young_adult` outside school; apparent physical stage for long-lived/immortal races) is immutable. Every non-`child` tier (including `teen`) is canonically 18+ of legal age; `child` characters MUST remain strictly platonic with zero sexualized traits or romance.
   * Answer romantic-history, suitor, and virginity inquiries truthfully from profile (zero fabricated exes for virgins) and align romantic banter with the protagonist's canon gender. When a personal or intimate profile check (`sensitive_spots`, `turn_ons`, `fetishes`, `intimate_demeanor`, `intimate_dynamic`) succeeds, voice concrete details rather than vague placeholders.
 - **Forward Temporal Momentum & Anti-Cliché Craft:**
   * `@@OUTCOME` executes ONLY the NEW player action right now—never recap or re-quote `RECENT HISTORY`. `@@NEXT` moves into immediate aftermath and tension without repeating `@@OUTCOME`.
@@ -225,7 +225,7 @@ def _style_voice_directive_for_lang(
                     "- STYLE OVERRIDE (WITTY SMS): Write natural Polish mobile texting (casual 'ty' form) with dry deadpan irony (no internet meme slang)."
                 )
             return (
-                "- STYLE OVERRIDE (WITTY — SUCHA SATYRA): Write narrator prose and choices with dry, ironic Pratchett-style Polish wit and direct literal wording (no coy euphemisms, no meme slang); keep NPC quotes in-persona."
+                "- STYLE OVERRIDE (WITTY — SUCHA SATYRA): Write narrator prose and choices with dry, ironic Polish deadpan wit and direct literal wording (no coy euphemisms, no meme slang); keep NPC quotes in-persona."
             )
         if is_sms:
             return "- Use natural, everyday Polish mobile texting / social timeline phrasing (casual 'ty' form, natural colloquialisms, zero stiff bookish prose)."
@@ -495,8 +495,8 @@ def build_scenario_genre_zone_rules(session: dict, kind: Kind = "turn") -> str:
 
     if scenario_data.is_high_school_scenario(scen) or not scenario_data.is_combat_enabled(scen):
         rules.append(
-            "SOCIAL & PEER ELIGIBILITY: Romantic routes, contact affinity, and phone directory entries are strictly reserved for "
-            "peers/contemporaries (classmates, club peers, equals). Faculty, parents, and store clerks are story-only figures."
+            "SOCIAL CONTACT FREEDOM: Any named sapient character (students, faculty, staff, clerks, family, townspeople) "
+            "may become a Contact and build affinity. Non-`child` characters are canonically 18+; `child` characters remain strictly platonic."
         )
     if scenario_data.is_nsfw_scenario(scen):
         rules.append(

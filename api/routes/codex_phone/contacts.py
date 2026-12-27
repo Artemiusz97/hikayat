@@ -101,6 +101,7 @@ def _preload_fog_of_war_context(
     roster_rows: list[dict[str, Any]] = []
     primary_property: dict[str, Any] | None = None
     person_ties: list[dict[str, Any]] = []
+    scandal_ties_by_npc: dict[str, dict[str, Any]] = {}
     active_ties_by_person: dict[str, list[dict[str, Any]]] = {}
     active_events: list[dict[str, Any]] = []
     eff_contacts: list[dict[str, Any]] = list(preloaded_contacts or []) if preloaded_contacts is not None else []
@@ -151,6 +152,32 @@ def _preload_fog_of_war_context(
                     person_ties = rg.get_ties(sid, "player") or []
             except (sqlite3.Error, AttributeError, TypeError, ValueError):
                 person_ties = []
+        for _pt in person_ties:
+            if not isinstance(_pt, dict):
+                continue
+            _pa = str(_pt.get("person_a_key") or "").strip().lower()
+            _pb = str(_pt.get("person_b_key") or "").strip().lower()
+            _other_k = _pb if (_pa == "player" or _pa.startswith("player:")) else (_pa if (_pb == "player" or _pb.startswith("player:")) else "")
+            if not _other_k:
+                continue
+            _raw_sm = _pt.get("metadata_json") if "metadata_json" in _pt else _pt.get("metadata")
+            if isinstance(_raw_sm, str) and _raw_sm.strip():
+                try:
+                    _sm_dict = json.loads(_raw_sm)
+                except (ValueError, TypeError):
+                    _sm_dict = {}
+            elif isinstance(_raw_sm, dict):
+                _sm_dict = _raw_sm
+            else:
+                _sm_dict = {}
+            if not isinstance(_sm_dict, dict) or not str(_sm_dict.get("scandal_type") or "").strip():
+                continue
+            _entry = {
+                "visibility": str(_pt.get("visibility") or "secret").strip().lower(),
+                "metadata": _sm_dict,
+            }
+            scandal_ties_by_npc[db.canon_social_npc_id(_other_k)] = _entry
+            scandal_ties_by_npc[_other_k] = _entry
         try:
             active_events = [
                 ev for ev in (db.get_world_events(sid, entity_type="macro_event") or []) if isinstance(ev, dict)
@@ -274,6 +301,7 @@ def _preload_fog_of_war_context(
         "contacts_by_key": contacts_by_key,
         "contacts_by_name_low": contacts_by_name_low,
         "person_ties": person_ties,
+        "scandal_ties_by_npc": scandal_ties_by_npc,
         "active_ties_by_person": active_ties_by_person,
         "active_events": active_events,
         "current_day": current_day,
@@ -539,8 +567,66 @@ def _enrich_contact_record(
         )
 
     from mechanics.intimacy import normalize_contact_axis_fields
+    from mechanics.social.relationships.scandal import compute_scandal_decay_state
 
     apply_known_routine_to_contact(res, known_routine, lang=fow_lang)
+    scandal_status: dict[str, Any] | None = None
+    _sc_map = fow_context.get("scandal_ties_by_npc") if isinstance(fow_context, dict) else None
+    _sc_hit = None
+    if isinstance(_sc_map, dict):
+        for _cand_k in (c_in.get("npc_id"), res.get("npc_id"), c_in.get("name"), res.get("name")):
+            _ck = str(_cand_k or "").strip()
+            if not _ck:
+                continue
+            _sc_hit = _sc_map.get(db.canon_social_npc_id(_ck)) or _sc_map.get(_ck.lower())
+            if _sc_hit is not None:
+                break
+    elif isinstance(fow_context, dict) and isinstance(fow_context.get("person_ties"), list):
+        _cand_keys = {
+            db.canon_social_npc_id(str(v).strip())
+            for v in (c_in.get("npc_id"), res.get("npc_id"), c_in.get("name"), res.get("name"))
+            if str(v or "").strip()
+        }
+        for _pt in fow_context["person_ties"]:
+            if not isinstance(_pt, dict):
+                continue
+            _pa = str(_pt.get("person_a_key") or "").strip().lower()
+            _pb = str(_pt.get("person_b_key") or "").strip().lower()
+            _ok = _pb if (_pa == "player" or _pa.startswith("player:")) else (_pa if (_pb == "player" or _pb.startswith("player:")) else "")
+            if not _ok or db.canon_social_npc_id(_ok) not in _cand_keys:
+                continue
+            _raw_sm = _pt.get("metadata_json") if "metadata_json" in _pt else _pt.get("metadata")
+            if isinstance(_raw_sm, str) and _raw_sm.strip():
+                try:
+                    _sm_d = json.loads(_raw_sm)
+                except (ValueError, TypeError):
+                    _sm_d = {}
+            elif isinstance(_raw_sm, dict):
+                _sm_d = _raw_sm
+            else:
+                _sm_d = {}
+            if isinstance(_sm_d, dict) and str(_sm_d.get("scandal_type") or "").strip():
+                _sc_hit = {
+                    "visibility": str(_pt.get("visibility") or "secret").strip().lower(),
+                    "metadata": _sm_d,
+                }
+                break
+    if isinstance(_sc_hit, dict):
+        _s_meta = _sc_hit.get("metadata") if isinstance(_sc_hit.get("metadata"), dict) else {}
+        _s_type = str(_s_meta.get("scandal_type") or "").strip()
+        _s_vis = str(_sc_hit.get("visibility") or "secret").strip().lower()
+        if _s_type:
+            _w_set = {str(w).strip().lower() for w in (_s_meta.get("witnessed_by") or ()) if str(w).strip()}
+            _h_set = {str(h).strip().lower() for h in (_s_meta.get("hushed_by") or ()) if str(h).strip()}
+            _cur_day_sc = int((fow_context.get("current_day") if isinstance(fow_context, dict) else 1) or 1)
+            _decay_sc = compute_scandal_decay_state(_s_meta, _cur_day_sc)
+            scandal_status = {
+                "state": _s_vis,
+                "scandal_type": _s_type,
+                "is_hot": bool(_decay_sc.get("is_hot")) if _s_vis == "exposed" else False,
+                "witness_count": len(_w_set - _h_set),
+            }
+    res["scandal_status"] = scandal_status
     res["hobbies"] = list(res.get("hobbies") or [])
     res["liked_topics"] = list(res.get("liked_topics") or [])
     res["disliked_topics"] = list(res.get("disliked_topics") or [])

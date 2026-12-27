@@ -1044,6 +1044,62 @@ def queue_witness_gossip_post(
     return post
 
 
+_SCANDAL_GOSSIP_META: dict[str, tuple[str, str]] = {
+    "kin_taboo": ("scandal_kin_exposed", "#TabooScandal"),
+    "authority_taboo": ("scandal_authority_exposed", "#AuthorityScandal"),
+    "rival_faction_taboo": ("scandal_rival_exposed", "#RivalScandal"),
+    "infidelity_taboo": ("scandal_infidelity_exposed", "#SecretAffair"),
+}
+
+
+def queue_scandal_gossip_post(
+    session_id: int,
+    scandal_type: str,
+    player_name: str,
+    partner_name: str,
+    witness_name: str,
+    location_display: str,
+    *,
+    language: str = "en",
+) -> dict:
+    """Queue a localized social-feed scandal post for an exposed taboo pairing.
+
+    Inserts only the new row via `db.save_gossip_feed(session_id, [post])` so
+    existing feed entries are not duplicated and turn rollback cleanly prunes it.
+    """
+    from content import namegen
+
+    sc_key = str(scandal_type or "").strip().lower()
+    str_key, tag = _SCANDAL_GOSSIP_META.get(sc_key, ("scandal_infidelity_exposed", "#SecretAffair"))
+    loc_short = str(location_display or "town").split("➔")[-1].strip() or "town"
+    w_disp = str(witness_name or "Anonymous Bystander").strip() or "Anonymous Bystander"
+    witness_given = namegen.get_given_name(w_disp) or w_disp
+    handle_slug = "".join(c for c in witness_given.lower() if c.isalnum()) or "watch"
+    lang = str(language or "en").strip().lower().split("-")[0][:2] or "en"
+    content = localization.get_scandal_string(
+        str_key,
+        language=lang,
+        witness=w_disp,
+        player=str(player_name or "Someone").strip() or "Someone",
+        partner=str(partner_name or "someone").strip() or "someone",
+        location=loc_short,
+    )
+    post = {
+        "id": f"scandal_{sc_key}_{int(time.time())}_{random.randint(100, 999)}",
+        "author_name": w_disp,
+        "author_handle": f"@{handle_slug}_spotted",
+        "content": content,
+        "tag": tag,
+        "clue_hook": "",
+        "likes": random.randint(25, 95),
+        "time_ago": "Just now",
+        "is_lead": False,
+        "scandal_type": sc_key,
+    }
+    db.save_gossip_feed(session_id, [post])
+    return post
+
+
 def build_combat_peerpulse_event(
     session_id: int,
     session: Mapping[str, Any],

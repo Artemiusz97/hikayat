@@ -178,7 +178,15 @@ async def generate_player_chat_message(
     is_romantic = str(track).lower() == "romantic"
     scen_key = session.get("scenario", "fantasy")
     is_child_contact = is_child_record(contact, scen_key=scen_key)
-    if is_child_contact:
+    from mechanics.social.relationships import relationship_graph as _pd_rg
+    _c_person_key = _pd_rg.canonical_person_key(npc_id or contact_name)
+    _kin_rel_dm = _pd_rg.get_kinship_relation(session_id, "player", _c_person_key) if session_id else ""
+    _is_parent_blocked_dm = _kin_rel_dm in ("parent_child", "extended")
+    _is_platonic_sibling_dm = (
+        _kin_rel_dm == "sibling"
+        and str(track).lower() != "romantic"
+    )
+    if is_child_contact or _is_parent_blocked_dm or _is_platonic_sibling_dm:
         track = "platonic"
         is_romantic = False
         if is_child_dm_intent_blocked(intent):

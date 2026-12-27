@@ -146,6 +146,44 @@ def _build_origin_hook_meta(hook_ctx: Mapping[str, Any], *, scenario_key: str, s
     return {k: v for k, v in meta.items() if k not in SPOILER_HOOK_KEYS}
 
 
+def is_hook_node_hidden_or_off_primary_realm(session_id: int, node_id: Any) -> bool:
+    """Return True when `node_id` sits inside a hidden node or hidden/non-primary realm."""
+    sid = int(session_id or 0)
+    nid = str(node_id or "").strip()
+    if sid <= 0 or not nid:
+        return False
+    try:
+        from mechanics.world.locations.realms import (
+            get_node_realm_id_in_memory,
+            get_primary_realm_in_memory,
+            is_node_or_realm_hidden_in_memory,
+        )
+
+        nodes = db.get_session_world_nodes(sid) or []
+        if not nodes:
+            return False
+        nodes_by_id = {
+            str(n.get("node_id") or "").strip(): n
+            for n in nodes
+            if isinstance(n, Mapping) and n.get("node_id")
+        }
+        if nid not in nodes_by_id:
+            return False
+        if is_node_or_realm_hidden_in_memory(nid, nodes_by_id):
+            return True
+        prim = get_primary_realm_in_memory(nodes_by_id)
+        if prim and prim.get("node_id"):
+            prim_id = str(prim["node_id"]).strip()
+            node_realm_id = get_node_realm_id_in_memory(nid, nodes_by_id)
+            if node_realm_id and node_realm_id != prim_id:
+                return True
+        return False
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return False
+
+
 def resolve_hook_location_node_tuple(
     session_id: int,
     location_node_id: str,
@@ -361,6 +399,31 @@ def resolve_and_lock_opening_hook(
     )
     hook_ctx = normalize_hook_blueprint(raw_hook if isinstance(raw_hook, Mapping) else {})
     _sync_hook_text_fields(hook_ctx)
+
+    if session_id is not None and not hook_ctx.get("is_explicit_hook"):
+        cand_nid_guard = str(hook_ctx.get("location_node_id") or "").strip()
+        if cand_nid_guard and is_hook_node_hidden_or_off_primary_realm(session_id, cand_nid_guard):
+            rejected_hid = hook_ctx["id"]
+            for alt_h in (scenario_data.list_starting_hooks(eff_scen, faction_key=faction_key, is_child=eff_is_child) or []):
+                alt_id = str((alt_h or {}).get("id") or "").strip()
+                if not alt_id or alt_id == rejected_hid:
+                    continue
+                alt_raw = call_with_supported_kwargs(
+                    scenario_data.get_dynamic_starting_hook,
+                    eff_scen,
+                    session_id=session_id,
+                    char_name=char_name,
+                    faction_key=faction_key,
+                    hook_id=alt_id,
+                    is_child=eff_is_child,
+                )
+                alt_ctx = normalize_hook_blueprint(alt_raw if isinstance(alt_raw, Mapping) else {})
+                _sync_hook_text_fields(alt_ctx)
+                alt_nid = str(alt_ctx.get("location_node_id") or "").strip()
+                if not alt_nid or not is_hook_node_hidden_or_off_primary_realm(session_id, alt_nid):
+                    alt_ctx["is_explicit_hook"] = False
+                    hook_ctx = alt_ctx
+                    break
 
     if eff_is_child and hook_ctx.get("mature_only"):
         rejected_id = hook_ctx["id"]
@@ -623,6 +686,7 @@ def hydrate_opening_hook(
 
 __all__ = [
     "hydrate_opening_hook",
+    "is_hook_node_hidden_or_off_primary_realm",
     "resolve_and_lock_opening_hook",
     "resolve_hook_location_node_tuple",
 ]

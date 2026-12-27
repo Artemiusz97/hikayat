@@ -1,9 +1,9 @@
 from __future__ import annotations
 
-"""Sims-meets-CRPG Dynamic Social Seed Dealer for Hikayat.
+"""Dynamic Social Seed Dealer for Hikayat.
 
 Deals server-authoritative topic seeds (`topic_id`, `category`, `stat`, `dc`, `target_npc`, `is_direct_reply`, `prompt_cue`)
-across 6 Sims categories + ambient world-event gossip, enforcing:
+across 6 core social categories + ambient world-event gossip, enforcing:
 - Fixed World/NPC-driven DCs (DC 3-12; zero player-stat rubber-banding)
 - Full 7-stat SPECIAL matrix with >=1 top non-CHA wildcard slot
 - Reply-First 2-3 answer split when an NPC ends their turn asking a direct question/challenge
@@ -33,24 +33,19 @@ SPECIAL_STATS: tuple[str, ...] = ("STR", "PER", "END", "CHA", "INT", "AGI", "LUK
 NON_CHA_STATS: tuple[str, ...] = ("STR", "PER", "END", "INT", "AGI", "LUK")
 
 ROLE_NO_FLIRT_TOKENS: tuple[str, ...] = (
-    "teacher",
-    "professor",
-    "faculty",
-    "principal",
-    "vice-principal",
-    "dean",
-    "headmaster",
-    "counselor",
-    "custodian",
-    "janitor",
-    "merchant",
-    "shopkeeper",
-    "vendor",
-    "clerk",
-    "cashier",
     "parent",
     "mother",
     "father",
+    "mom",
+    "dad",
+    "stepmother",
+    "stepfather",
+    "guardian",
+    "grandmother",
+    "grandfather",
+    "grandparent",
+    "grandma",
+    "grandpa",
 )
 
 SUPERNATURAL_OR_TECH_SCENARIOS: tuple[str, ...] = (
@@ -308,26 +303,47 @@ def _is_anomaly_entity(
     return False
 
 
+_SIBLING_FAMILY_TOKENS: frozenset[str] = frozenset({
+    "sister",
+    "brother",
+    "sibling",
+    "twin",
+    "stepsister",
+    "stepbrother",
+})
+
+
 def _is_family_entity(
     npc_obj: dict[str, Any] | None,
     contact_obj: dict[str, Any] | None,
+    *,
+    exclude_siblings: bool = False,
 ) -> bool:
     # Note: contacts.household_role defaults to 'child' in SQLite schema for every NPC's own
     # family household, so only explicit player-family flags/roles (never bare 'child') match.
     explicit_family_hh_roles = set(ROLE_FAMILY_TOKENS)
+    if exclude_siblings:
+        explicit_family_hh_roles -= _SIBLING_FAMILY_TOKENS
     for cand in (npc_obj, contact_obj):
         if not isinstance(cand, dict):
             continue
         basic = cand.get("basic_info") if isinstance(cand.get("basic_info"), dict) else {}
+        rel = cand.get("relations") if isinstance(cand.get("relations"), dict) else {}
+        p_kin = str(rel.get("player_kinship") or rel.get("kinship_to_player") or "").strip().lower()
         for src in (cand, basic):
-            if src.get("is_adult_family") or src.get("is_family"):
+            if src.get("is_adult_family"):
+                return True
+            if src.get("is_family"):
+                h_check = str(src.get("household_role") or p_kin or "").strip().lower()
+                if exclude_siblings and h_check and any(tok in h_check for tok in _SIBLING_FAMILY_TOKENS):
+                    continue
                 return True
             h_role = str(src.get("household_role") or "").strip().lower()
             if h_role and h_role in explicit_family_hh_roles:
                 return True
             for txt_key in ("role", "occupation", "relationship"):
                 raw_val = str(src.get(txt_key) or "").strip().lower()
-                if raw_val and any(re.search(rf"\b{re.escape(tok)}\b", raw_val) for tok in ROLE_FAMILY_TOKENS):
+                if raw_val and any(re.search(rf"\b{re.escape(tok)}\b", raw_val) for tok in explicit_family_hh_roles):
                     return True
     return False
 
@@ -400,7 +416,7 @@ def _npc_allows_lewd(
     scen_key = str((session.get("scenario") if isinstance(session, dict) and session.get("scenario") else None) or scenario or "")
     if not is_nsfw_scenario(scen_key):
         return False
-    if _is_family_entity(npc_obj, contact_obj):
+    if _is_family_entity(npc_obj, contact_obj, exclude_siblings=True):
         return False
     if _is_anomaly_entity(npc_obj, contact_obj):
         return False
@@ -977,6 +993,23 @@ def deal_social_deck_seeds(
     profiles_by_canon: dict[str, Any] = {}
     allows_flirt_by_canon: dict[str, bool] = {}
     allows_lewd_by_canon: dict[str, bool] = {}
+    scandal_by_canon: dict[str, dict[str, Any] | None] = {}
+    sc_factions: list[dict[str, Any]] = []
+    sc_ties_list: list[dict[str, Any]] = []
+    if sid:
+        try:
+            sc_factions = db.get_factions(sid) or []
+        except Exception:
+            sc_factions = []
+        try:
+            sc_ties_list = [dict(r) for r in (db.get_session_active_social_ties(sid) or [])]
+        except Exception:
+            sc_ties_list = []
+    from mechanics.social.relationships import relationship_graph as _rg_deck
+    from mechanics.social.relationships.scandal import (
+        classify_pair_scandal as _classify_pair_scandal,
+        privacy_meets_requirement as _privacy_meets_req,
+    )
     for p_name in clean_partners:
         p_canon = db.canon_social_npc_id(p_name)
         p_npc = npc_by_low.get(p_name.lower())
@@ -1001,6 +1034,31 @@ def deal_social_deck_seeds(
             p_name, p_npc, p_contact, scen_key, session=session, session_id=sid,
             player_char=player_char, composure_row=p_comp,
         )
+        p_kin_rel = ""
+        if sid:
+            try:
+                p_kin_rel = _rg_deck.get_kinship_relation(sid, "player", p_canon)
+            except Exception:
+                p_kin_rel = ""
+        p_scandal = _classify_pair_scandal(
+            session,
+            player_char,
+            merged_ent,
+            factions=sc_factions,
+            social_ties=sc_ties_list,
+            kinship_relation=p_kin_rel,
+        )
+        scandal_by_canon[p_canon] = p_scandal
+        if p_scandal is not None:
+            p_aff_sc = int((p_contact or {}).get("relationship_score") or merged_ent.get("relationship_score") or 0)
+            sc_ok = (
+                not bool(p_scandal.get("refusal_floor"))
+                and p_aff_sc >= int(p_scandal.get("min_affinity") or 0)
+                and _privacy_meets_req(effective_privacy, str(p_scandal.get("min_privacy") or "public"))
+            )
+            if not sc_ok:
+                p_flirt = False
+                p_lewd = False
         allows_flirt_by_canon[p_canon] = p_flirt
         allows_lewd_by_canon[p_canon] = p_lewd
         profiles_by_canon[p_canon] = resolve_npc_social_profile(
@@ -1081,6 +1139,61 @@ def deal_social_deck_seeds(
     layer3_memory: list[dict[str, Any]] = []
     layer4_world: list[dict[str, Any]] = []
     reserved_seeds: list[dict[str, Any]] = []
+
+    # 2b. Lone-witness hush choice when speaking with an unhushed witness of a `witnessed` player scandal
+    if sc_ties_list:
+        import localization as _loc_sc
+        _deck_lang = str(session.get("language") or "en").strip().lower().split("-")[0][:2] or "en"
+        for p_name in clean_partners:
+            p_canon = db.canon_social_npc_id(p_name)
+            p_low_key = str(p_name).strip().lower().replace(" ", "_")
+            for _st_row in sc_ties_list:
+                if str(_st_row.get("visibility") or "").strip().lower() != "witnessed":
+                    continue
+                _pa = str(_st_row.get("person_a_key") or "").strip().lower()
+                _pb = str(_st_row.get("person_b_key") or "").strip().lower()
+                if "player" not in (_pa, _pb):
+                    continue
+                _sc_partner_k = _pb if _pa == "player" else _pa
+                _raw_meta = _st_row.get("metadata_json") or {}
+                if isinstance(_raw_meta, str):
+                    try:
+                        import json as _json_sc
+                        _sc_meta = _json_sc.loads(_raw_meta) if _raw_meta.strip() else {}
+                    except Exception:
+                        _sc_meta = {}
+                elif isinstance(_raw_meta, dict):
+                    _sc_meta = _raw_meta
+                else:
+                    _sc_meta = {}
+                if not str(_sc_meta.get("scandal_type") or "").strip():
+                    continue
+                _w_set = {str(w).strip().lower() for w in (_sc_meta.get("witnessed_by") or ()) if str(w).strip()}
+                _h_set = {str(h).strip().lower() for h in (_sc_meta.get("hushed_by") or ()) if str(h).strip()}
+                _unhushed_w = _w_set - _h_set
+                if p_canon in _unhushed_w or p_low_key in _unhushed_w:
+                    _partner_ct = contacts_by_canon.get(_sc_partner_k) or {}
+                    _partner_disp = str(_partner_ct.get("name") or _sc_partner_k.replace("_", " ").title()).strip()
+                    _hush_lbl = _loc_sc.get_scandal_string(
+                        "hush_secret_label",
+                        language=_deck_lang,
+                        witness=p_name,
+                        partner=_partner_disp,
+                    )
+                    reserved_seeds.append({
+                        "topic_id": f"utility:hush_secret:{_sc_partner_k}",
+                        "category": "friendly_situational",
+                        "intent": "social",
+                        "sub_intent": "hush_secret",
+                        "scandal_partner_key": _sc_partner_k,
+                        "stat": "CHA",
+                        "dc": 7,
+                        "label": _hush_lbl,
+                        "target_npc": p_name,
+                        "is_direct_reply": True,
+                        "prompt_cue": _hush_lbl,
+                    })
+                    break
 
     pace_by_canon: dict[str, dict[str, Any]] = {}
     for p_name in clean_partners:
@@ -1590,7 +1703,7 @@ def deal_social_deck_seeds(
     except Exception:
         pass
 
-    # 4. Build candidates across the 6 core Sims categories -> assign to their matching context layers
+    # 4. Build candidates across the 6 core social categories -> assign to their matching context layers
     ordered_cat_templates = list(CATEGORY_TEMPLATES)
     if any_romantic_active or primary_pace_ctx["stage"] in ("S1", "S2"):
         ordered_cat_templates.sort(key=lambda cd: (0 if str(cd.get("category")) == "flirt_chemistry" else 1))
@@ -1658,11 +1771,15 @@ def deal_social_deck_seeds(
             effective_privacy=effective_privacy,
             has_civilian_bystanders=has_civilian_bystanders,
         )
+        sc_dc_surcharge = 0
+        p_sc_info = scandal_by_canon.get(p_canon)
+        if p_sc_info and cat_name == "flirt_chemistry":
+            sc_dc_surcharge = int(p_sc_info.get("dc_surcharge") or 0)
         cat_seed = {
             "topic_id": t_id,
             "category": cat_name,
             "stat": sub_stat,
-            "dc": _clamp_dc(base_dc + dc_mod),
+            "dc": _clamp_dc(base_dc + dc_mod + sc_dc_surcharge, max_dc=16 if sc_dc_surcharge else 12),
             "target_npc": partner_name,
             "is_direct_reply": False,
             "prompt_cue": f"{cue} (speaking with {partner_name})",
@@ -1720,12 +1837,14 @@ def deal_social_deck_seeds(
                 effective_privacy=effective_privacy,
                 has_civilian_bystanders=has_civilian_bystanders,
             )
+            p_sc_l = scandal_by_canon.get(p_canon)
+            l_sc_surcharge = int(p_sc_l.get("dc_surcharge") or 0) if p_sc_l else 0
             lewd_seeds.append({
                 "topic_id": t_id,
                 "category": "lewd_explicit",
                 "social_category": "lewd",
                 "stat": eff_stat,
-                "dc": _clamp_dc(base_dc + l_dc_mod, max_dc=14),
+                "dc": _clamp_dc(base_dc + l_dc_mod + l_sc_surcharge, max_dc=18 if l_sc_surcharge else 14),
                 "target_npc": p_name,
                 "is_direct_reply": False,
                 "prompt_cue": f"{cue} (speaking with {p_name})",
@@ -1822,6 +1941,7 @@ def deal_social_deck_seeds(
             }
             protected_prefixes = (
                 "steered_reply:",
+                "utility:hush_secret:",
                 "lewd_explicit:",
                 "friendly_situational:calendar_",
                 "callbacks_history:calendar_",
@@ -1892,6 +2012,7 @@ def deal_social_deck_seeds(
             "friendly_situational:calendar_",
             "callbacks_history:calendar_",
             "steered_reply:",
+            "utility:hush_secret:",
         )
         rep_idx = next(
             (

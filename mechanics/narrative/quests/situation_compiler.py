@@ -433,7 +433,27 @@ def _resolve_effective_profile_key(
     if not isinstance(node, Mapping):
         return fallback
     zone_node, realm_node = _find_zone_and_realm(node, nodes_by_id)
-    bp = resolve_node_slot_blueprint(node, scen_key=scen_key, zone_node=zone_node, realm_node=realm_node)
+    parent_node = nodes_by_id.get(str(node.get("parent_id") or "").strip())
+    facility_node: Mapping[str, Any] | None = None
+    cur_walk = parent_node
+    seen_walk: set[str] = set()
+    while isinstance(cur_walk, Mapping):
+        cid_walk = str(cur_walk.get("node_id") or "").strip()
+        if cid_walk in seen_walk:
+            break
+        seen_walk.add(cid_walk)
+        if str(cur_walk.get("node_type") or "").strip().upper() == "FACILITY":
+            facility_node = cur_walk
+            break
+        cur_walk = nodes_by_id.get(str(cur_walk.get("parent_id") or "").strip())
+    bp = resolve_node_slot_blueprint(
+        node,
+        scen_key=scen_key,
+        zone_node=zone_node,
+        realm_node=realm_node,
+        facility_node=facility_node,
+        parent_node=parent_node,
+    )
     raw_key = str(bp.get("profile_key") or "").strip().lower()
     if raw_key and raw_key in profile_caps:
         return raw_key

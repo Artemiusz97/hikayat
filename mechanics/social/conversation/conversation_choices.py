@@ -6,7 +6,7 @@ Enforces the 4-Band Conversation Choice Architecture (<= 8 options total):
   1. Band 1 — Quest / Investigation (0-2 slots): ONLY when an active quest, bounty,
      discovered world rumor ([Break the News] / clue press), or claimed minor event applies.
   2. Band 2 — Dynamic Social Suite (4-6 slots, elastically flexing down when utilities stack):
-     7-SPECIAL, fixed DC 3-12 Sims-style topics, milestones (Ask on Date / Confess), and ambient gossip.
+     7-SPECIAL, fixed DC 3-12 dynamic social topics, milestones (Ask on Date / Confess), and ambient gossip.
   3. Band 3 — Pre-Exit Structural Utilities (pinned immediately above Exit):
      Recruit to Party, Move to Quieter Spot / Walk Together, Ask for Contact Info, Convince to Stay.
   4. Band 4 — Pinned Exit (1 final slot): Standardized FREE 'Leave conversation...'.
@@ -2278,7 +2278,7 @@ def build_conversation_prompt_directive(
         f"- Active Dialogue Partner(s): {', '.join(clean_partners)} ({partner}: '{tier_name}', score={score})\n"
         "- Structure `@@CHOICES` cleanly (total <= 8):\n"
         "  1. QUEST / INVESTIGATION (0-2 slots ONLY if an active quest, bounty, or discovered rumor genuinely applies).\n"
-        "  2. DYNAMIC SOCIAL SUITE (4-6 slots across `STR, PER, END, CHA, INT, AGI, LUK`): Contextual Sims-style get-to-know, situational props, banter, early/warm flirt gambles, rivalry pushback, callbacks, or casual local event gossip. Never treat student/personality tropes ('Class Clown', 'Delinquent') as paid jobs.\n"
+        "  2. DYNAMIC SOCIAL SUITE (4-6 slots across `STR, PER, END, CHA, INT, AGI, LUK`): Contextual get-to-know, situational props, banter, early/warm flirt gambles, rivalry pushback, callbacks, or casual local event gossip. Never treat student/personality tropes ('Class Clown', 'Delinquent') as paid jobs.\n"
         f"{seed_lines}"
         f"{stage_hint}"
         "  3. PRE-EXIT UTILITIES & LEAVE: Do NOT generate 'Convince ... to stay' unless instructed by [URGENT SCHEDULE DEPARTURE]. Python pins structural utilities and 'Leave conversation...' last.\n"

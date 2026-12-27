@@ -246,6 +246,7 @@ def _resolve_storm_bonus(
     node: Mapping[str, Any],
     state: Mapping[str, Any],
     calendar_ctx: Any,
+    blueprint: Mapping[str, Any] | None = None,
 ) -> int:
     raw_explicit = state.get("weather_storm_bonus")
     if raw_explicit is not None:
@@ -253,9 +254,12 @@ def _resolve_storm_bonus(
             return max(0, int(raw_explicit))
         except (TypeError, ValueError):
             return 0
-    scen_key = str(_ctx_get(calendar_ctx, "scen_key", "fantasy") or "fantasy")
-    blueprint = resolve_node_slot_blueprint(node, scen_key=scen_key)
-    patron_slots = blueprint.get("patron_slots") if isinstance(blueprint.get("patron_slots"), Mapping) else {}
+    if isinstance(blueprint, Mapping):
+        eff_blueprint: Mapping[str, Any] = blueprint
+    else:
+        scen_key = str(_ctx_get(calendar_ctx, "scen_key", "fantasy") or "fantasy")
+        eff_blueprint = resolve_node_slot_blueprint(node, scen_key=scen_key)
+    patron_slots = eff_blueprint.get("patron_slots") if isinstance(eff_blueprint.get("patron_slots"), Mapping) else {}
     raw_bonus = patron_slots.get("weather_storm_bonus")
     if raw_bonus is None:
         return 0
@@ -312,6 +316,7 @@ def evaluate_venue_slot_modifiers(
     calendar_ctx: Mapping[str, Any] | Any | None = None,
     world_scars: list[dict[str, Any]] | None = None,
     quest_heat_overlays: list[dict[str, Any]] | None = None,
+    blueprint: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compute effective patron multiplier/bonus, suppression, festival stalls, and injected staff slots."""
     result: dict[str, Any] = {
@@ -449,7 +454,7 @@ def evaluate_venue_slot_modifiers(
             result["patron_multiplier"] = 0.0
             result["patron_bonus"] = 0
         else:
-            storm_bonus = _resolve_storm_bonus(node, state, calendar_ctx)
+            storm_bonus = _resolve_storm_bonus(node, state, calendar_ctx, blueprint=blueprint)
             if storm_bonus > 0:
                 result["patron_bonus"] = max(int(result["patron_bonus"]), storm_bonus)
 

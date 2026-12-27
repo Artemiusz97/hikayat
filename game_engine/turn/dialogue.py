@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 import db
 from content import namegen
@@ -1621,131 +1622,44 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
         if _hier_dir:
             dialogue_prompt_block += f"\n{_hier_dir}\n"
 
-    if new_partners:
-        from mechanics.characters.rosters.origin_mode import resolve_player_age_profile as _dlg_resolve_pl_age
-        from mechanics.characters.rosters.roster_tags import (
-            _extract_agent_tier_int as _dlg_extract_tier,
-            _is_anomalous_high_scenario as _dlg_is_ahs,
-            derive_age_group as _dlg_derive_age,
-            format_dialogue_register_directive as _dlg_fmt_reg,
-            get_dialogue_register as _dlg_get_reg,
-            is_school_scenario as _dlg_is_school,
-            normalize_age_group as _dlg_norm_age,
-        )
-
-        if _dlg_is_school(scen_key):
-            try:
-                _pl_age_group = str(_dlg_resolve_pl_age(session, lead_char).get("age_group") or "")
-                _pl_traits = (
-                    (lead_char.get("traits") or lead_char.get("personality_traits") or [])
-                    if isinstance(lead_char, dict)
-                    else []
+    if session.get("id") and (new_partners or session.get("current_npcs")):
+        try:
+            from mechanics.social.relationships.scandal import build_scandal_prompt_block as _build_scandal_blk
+            _sc_rows = db.get_session_active_social_ties(int(session["id"])) or []
+            _active_scandals: list[dict] = []
+            for _sr in _sc_rows:
+                _sd = dict(_sr)
+                _spa = str(_sd.get("person_a_key") or "").strip().lower()
+                _spb = str(_sd.get("person_b_key") or "").strip().lower()
+                if "player" not in (_spa, _spb):
+                    continue
+                _sm_raw = _sd.get("metadata_json")
+                _sm = json.loads(_sm_raw) if isinstance(_sm_raw, str) and _sm_raw.strip() else (_sm_raw if isinstance(_sm_raw, dict) else {})
+                if not str(_sm.get("scandal_type") or "").strip():
+                    continue
+                _p_key_sc = _spb if _spa == "player" else _spa
+                _active_scandals.append({
+                    "partner_key": _p_key_sc,
+                    "partner_name": _p_key_sc.replace("_", " ").title(),
+                    "visibility": str(_sd.get("visibility") or "secret").strip().lower(),
+                    "metadata": _sm,
+                })
+            if _active_scandals:
+                _sc_present = list(new_partners or []) + [
+                    n for n in (session.get("pre_turn_stage_npcs") or session.get("current_npcs") or [])
+                    if isinstance(n, dict) and n.get("name")
+                ]
+                _sc_blk = _build_scandal_blk(
+                    _sc_present,
+                    _active_scandals,
+                    current_day=int(session.get("current_day") or 1),
                 )
-                _is_ahs = _dlg_is_ahs(scen_key)
-                _reg_targets = list(partner_register_contexts)
-                if not _reg_targets:
-                    _sess_curr_npcs = session.get("current_npcs") or [] if isinstance(session, dict) else []
-                    _reg_targets = [
-                        {
-                            "partner_name": _dp_x,
-                            "merged": next(
-                                (
-                                    dict(n)
-                                    for n in _sess_curr_npcs
-                                    if isinstance(n, dict) and str(n.get("name") or "").strip().lower() == str(_dp_x or "").strip().lower()
-                                ),
-                                {"name": _dp_x},
-                            ),
-                            "contact": {},
-                            "protocol": None,
-                        }
-                        for _dp_x in new_partners
-                        if _dp_x
-                    ]
-                _reg_dirs_seen: set[str] = set()
-                for _rc in _reg_targets:
-                    try:
-                        _p_name = str(_rc.get("partner_name") or "").strip()
-                        if not _p_name:
-                            continue
-                        _proto_r = _rc.get("protocol")
-                        _proto_mode = str(getattr(_proto_r, "mode", "") or "")
-                        if _proto_mode in ("hostile_none", "incognito_suppressed"):
-                            continue
-                        _m_ent = _rc.get("merged") if isinstance(_rc.get("merged"), dict) else {}
-                        _c_ent = _rc.get("contact") if isinstance(_rc.get("contact"), dict) else {}
-                        _m_bi = _m_ent.get("basic_info") if isinstance(_m_ent.get("basic_info"), dict) else {}
-                        _c_bi = _c_ent.get("basic_info") if isinstance(_c_ent.get("basic_info"), dict) else {}
-
-                        _npc_role = str(_m_ent.get("role") or _m_bi.get("role") or _c_bi.get("role") or "").strip()
-                        _npc_grade = str(_m_ent.get("grade") or _m_bi.get("grade") or _c_bi.get("grade") or "").strip()
-                        _npc_age = (
-                            _dlg_norm_age(_m_ent.get("age_group") or _m_bi.get("age_group") or _c_bi.get("age_group"))
-                            or _dlg_derive_age(
-                                grade=_npc_grade,
-                                role=_npc_role,
-                                social_role_type=str(_m_ent.get("social_role_type") or _m_bi.get("social_role_type") or _c_bi.get("social_role_type") or ""),
-                                scen_key=scen_key,
-                                is_family=bool(_m_ent.get("is_adult_family") or _c_ent.get("household_role") in ("father", "mother", "guardian")),
-                            )
-                        )
-                        _npc_traits = _c_ent.get("unlocked_traits") or _m_ent.get("traits") or _m_ent.get("unlocked_traits") or []
-                        _raw_aff = _c_ent.get("relationship_score") if _c_ent.get("relationship_score") is not None else _m_ent.get("relationship_score")
-                        try:
-                            _npc_aff = int(float(_raw_aff)) if _raw_aff not in (None, "") else 0
-                        except (TypeError, ValueError):
-                            _npc_aff = 0
-                        _npc_track = str(_c_ent.get("track") or _m_ent.get("track") or "platonic").strip().lower()
-                        _npc_tier_val = _m_ent.get("agent_tier") or _m_bi.get("agent_tier") or _c_bi.get("agent_tier")
-                        _npc_is_agent = bool(
-                            _m_ent.get("is_special_agent")
-                            or _m_bi.get("is_special_agent")
-                            or _c_bi.get("is_special_agent")
-                            or _m_ent.get("anomalous_npc_tag") == "special_agent"
-                            or _m_bi.get("anomalous_npc_tag") == "special_agent"
-                            or _c_bi.get("anomalous_npc_tag") == "special_agent"
-                            or str(_m_ent.get("social_role_type") or _m_bi.get("social_role_type") or _c_bi.get("social_role_type") or "").strip().lower() == "special_agent"
-                            or _dlg_extract_tier(_npc_tier_val, _npc_grade.lower()) > 0
-                        )
-                        _is_sa_pair = bool(_is_ahs and _npc_is_agent)
-                        _reg = _dlg_get_reg(
-                            _pl_age_group,
-                            _npc_age,
-                            scen_key=scen_key,
-                            is_special_agent_pair=_is_sa_pair,
-                            affinity=_npc_aff,
-                            track=_npc_track,
-                            speaker_traits=_pl_traits,
-                            listener_traits=_npc_traits,
-                        )
-                        if _proto_mode in ("relaxed_private", "family_exempt") and _reg in ("formal", "instructive"):
-                            continue
-                        if bool(getattr(_proto_r, "suppress_casual_banter", False)) and _reg == "casual" and not _is_sa_pair:
-                            continue
-                        _reg_dir = _dlg_fmt_reg(
-                            speaker_name=pl_name,
-                            listener_name=_p_name,
-                            register=_reg,
-                            listener_role=_npc_role,
-                            language=session_lang,
-                            speaker_traits=_pl_traits,
-                            listener_traits=_npc_traits,
-                            scen_key=scen_key,
-                            is_special_agent_pair=_is_sa_pair,
-                            affinity=_npc_aff,
-                            track=_npc_track,
-                        )
-                        if _reg_dir and _reg_dir not in _reg_dirs_seen:
-                            _reg_dirs_seen.add(_reg_dir)
-                            dialogue_prompt_block += f"\n{_reg_dir}\n"
-                    except (NameError, UnboundLocalError, ImportError):
-                        raise
-                    except Exception:
-                        continue
-            except (NameError, UnboundLocalError, ImportError):
-                raise
-            except Exception:
-                pass
+                if _sc_blk:
+                    dialogue_prompt_block += f"\n{_sc_blk}\n"
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
 
     return dialogue_prompt_block
 

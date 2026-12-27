@@ -1277,6 +1277,16 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
+SCHEMA_MIGRATIONS.append(
+    (
+        80,
+        "add_social_persons_age_group_v80",
+        [
+            "ALTER TABLE social_persons ADD COLUMN age_group TEXT DEFAULT ''",
+        ],
+    )
+)
+
 CURRENT_SCHEMA_VERSION: int = SCHEMA_MIGRATIONS[-1][0]
 
 

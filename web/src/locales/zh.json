@@ -1970,7 +1970,15 @@
     "partner_context_current": "现任伴侣",
     "partner_context_fwb": "亲密炮友",
     "partner_context_hookup": "露水情缘",
-    "partner_context_affair": "秘密私情"
+    "partner_context_affair": "秘密私情",
+    "scandal_secret": "秘密",
+    "scandal_witnessed": "被目击",
+    "scandal_exposed": "丑闻",
+    "scandal_lingering": "风言风语",
+    "scandal_tooltip_secret": "这段敏感关系仍对公众严格保密。",
+    "scandal_tooltip_witnessed": "有人目击了这个秘密——在消息传开前设法封口。",
+    "scandal_tooltip_exposed": "这段关系已沦为公开丑闻，正在招致严厉批评。",
+    "scandal_tooltip_lingering": "风波虽已平息，但私下议论依然挥之不去。"
   },
   "phone": {
     "load_older_messages": "加载更早的消息",

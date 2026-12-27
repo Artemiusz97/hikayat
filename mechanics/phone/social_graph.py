@@ -178,7 +178,8 @@ def _is_adult_world_row(row: dict, scen_key: str) -> bool:
     from mechanics.characters.rosters.roster_tags import (
         derive_age_group,
         is_adult_age_group,
-        is_youth_age_group,
+        is_child_age_group,
+        is_student_age_group,
         normalize_age_group,
     )
 
@@ -197,12 +198,12 @@ def _is_adult_world_row(row: dict, scen_key: str) -> bool:
         return False
     explicit_age = normalize_age_group(row.get("age_group") or bi.get("age_group"))
     if explicit_age:
-        if is_youth_age_group(explicit_age):
+        if is_student_age_group(explicit_age) or is_child_age_group(explicit_age):
             return False
         if is_adult_age_group(explicit_age) and str(row.get("origin") or "").lower() != "campus_seed":
             return True
     derived_age = derive_age_group(grade=grade_val, role=role_val, social_role_type=srt_val, scen_key=scen_key)
-    if is_youth_age_group(derived_age):
+    if is_student_age_group(derived_age) or is_child_age_group(derived_age):
         # Unknown/neutral adult citizens in anomalous scenarios sometimes lack explicit grade; check role/origin carefully
         if str(row.get("origin") or "").lower() == "campus_seed" or derived_age == "child":
             return False
@@ -415,26 +416,17 @@ def lookup_social_profile(session_id: int, user_id: int, query_name: str) -> dic
     role = target_rec.get("role", "Student")
     desc = target_rec.get("personality_summary", "")
 
-    # Check eligibility (faculty/staff/adult citizens cannot be contacts in high school scenarios)
-    from content import scenario_data
+    # Check eligibility (all named sapient NPCs are eligible as Contacts; anomalies & generic roles stay excluded)
     from mechanics.social.relationships import relationships_engine as relationships
     grade_val = target_rec.get("grade", "")
-    grade_low = str(grade_val).strip().lower()
-    if scenario_data.is_anomalous_high_school_scenario(scen_key):
-        is_eligible = relationships.is_contact_eligible(
-            target_rec,
-            scenario=scen_key,
-            session_id=session_id,
-            grade=grade_val,
-        )
-    elif grade_low in ("faculty", "citizen"):
-        is_eligible = False
-    elif grade_low in ("freshman", "sophomore", "junior", "senior", "youth peer", "grade 9", "grade 10", "grade 11", "grade 12"):
-        is_eligible = True
-    else:
-        is_eligible = relationships.is_contact_eligible(
-            name=name, role=role, description=desc, scenario=scen_key, session_id=session_id
-        )
+    is_eligible = relationships.is_contact_eligible(
+        target_rec,
+        role=role,
+        description=desc,
+        scenario=scen_key,
+        session_id=session_id,
+        grade=grade_val,
+    )
 
     contact_npc_id = str(target_rec.get("npc_id") or name).strip().lower().replace(" ", "_").replace(".", "")
     existing_contact = (
@@ -838,20 +830,12 @@ def discover_suggested_peer(session_id: int, user_id: int) -> dict | None:
         }
 
     roster = db.get_school_roster(session_id)
-    from content import scenario_data
     from mechanics.social.relationships import relationships_engine as relationships
-    if scenario_data.is_anomalous_high_school_scenario(scen_key):
-        eligible_uncontacted = [
-            r for r in roster
-            if r["npc_id"].lower() not in contact_ids
-            and relationships.is_contact_eligible(r, scenario=scen_key, session_id=session_id)
-        ]
-    else:
-        eligible_uncontacted = [
-            r for r in roster
-            if str(r.get("grade", "")).strip().lower() not in ("faculty", "citizen")
-            and r["npc_id"].lower() not in contact_ids
-        ]
+    eligible_uncontacted = [
+        r for r in roster
+        if r["npc_id"].lower() not in contact_ids
+        and relationships.is_contact_eligible(r, scenario=scen_key, session_id=session_id)
+    ]
 
     chosen = None
     if eligible_uncontacted:
@@ -1093,6 +1077,7 @@ def evaluate_pre_turn_witness_detection(
 
     fa_intent = str(actions[0].get("intent") or "").strip().lower() if (actions and isinstance(actions[0], dict)) else ""
     fa_sub = str(actions[0].get("sub_intent") or "").strip().lower() if (actions and isinstance(actions[0], dict)) else ""
+    fa_cat = str(actions[0].get("category") or actions[0].get("action_category") or "").strip().lower() if (actions and isinstance(actions[0], dict)) else ""
     is_illicit = (
         any(kw in act_low for kw in ("steal", "pick lock", "pickpocket", "sabotage", "trespass", "break in", "pry open", "sneak into", "plant evidence"))
         or fa_sub in ("lockpick", "pickpocket", "sabotage", "tamper", "steal")
@@ -1115,7 +1100,17 @@ def evaluate_pre_turn_witness_detection(
         r"strip\s+(?:off|naked|down)|fingering|fondle|fondling)\b",
         re.IGNORECASE,
     )
-    is_romantic_or_intimate = bool(_intimate_act_re.search(act_low))
+    is_romantic_or_intimate = bool(
+        _intimate_act_re.search(act_low)
+        or (
+            bool(target_npc)
+            and (
+                fa_intent in ("affection_touch", "romantic_confession", "date_invite", "intimate_act")
+                or fa_sub in ("flirt", "confess", "kiss", "date", "intimate", "lewd", "affection")
+                or any(tok in fa_cat for tok in ("flirt", "lewd", "romance", "intimate", "affection"))
+            )
+        )
+    )
 
     session_id = session.get("id") or 0
     loc_display = str(location_str or session.get("current_location", "")).strip()
@@ -1454,7 +1449,152 @@ def evaluate_pre_turn_witness_detection(
 
     post = None
     uncontained_exists = bool(witness_name)
-    if uncontained_exists and not culprit_unknown:
+    scandal_exposure_info: dict | None = None
+    scandal_reaction_info: dict | None = None
+    scandal_directive = ""
+    if uncontained_exists and not culprit_unknown and is_romantic_or_intimate and session_id and target_npc:
+        try:
+            import mechanics.social.relationships.relationship_graph as rg
+            from mechanics.phone.gossip_feed import queue_scandal_gossip_post
+            from mechanics.social.relationships.scandal import (
+                classify_pair_scandal,
+                evaluate_scandal_exposure,
+                evaluate_witness_scandal_reaction,
+            )
+
+            tgt_canon = rg.canonical_person_key(target_npc)
+            sc_factions = db.get_factions(int(session_id)) or []
+            sc_ties = [dict(r) for r in (db.get_session_active_social_ties(int(session_id)) or [])]
+            sc_kin = rg.get_kinship_relation(int(session_id), "player", tgt_canon)
+            player_char_sc = (
+                db.get_character(int(session["host_user_id"]), session_id=int(session_id))
+                if session.get("host_user_id")
+                else None
+            ) or {"name": player_name, "gender": p_gender}
+            tgt_contact_sc = db.get_contact(int(session_id), tgt_canon) or db.get_contact(int(session_id), target_npc) or {"name": target_npc}
+
+            active_sc_tie = None
+            active_sc_meta: dict = {}
+            for _tr in sc_ties:
+                _pa = str(_tr.get("person_a_key") or "").strip().lower()
+                _pb = str(_tr.get("person_b_key") or "").strip().lower()
+                if not ((_pa == "player" and _pb == tgt_canon) or (_pb == "player" and _pa == tgt_canon)):
+                    continue
+                if str(_tr.get("tie_type") or "").lower() not in ("dating", "engaged", "married", "affair"):
+                    continue
+                _rm = _tr.get("metadata_json")
+                _pm = json.loads(_rm) if isinstance(_rm, str) and _rm.strip() else (_rm if isinstance(_rm, dict) else {})
+                if str(_pm.get("scandal_type") or "").strip():
+                    active_sc_tie = _tr
+                    active_sc_meta = dict(_pm)
+                    break
+
+            sc_class = (
+                {"scandal_type": str(active_sc_meta["scandal_type"])}
+                if active_sc_meta.get("scandal_type")
+                else classify_pair_scandal(
+                    session,
+                    player_char_sc,
+                    tgt_contact_sc,
+                    factions=sc_factions,
+                    social_ties=sc_ties,
+                    kinship_relation=sc_kin,
+                )
+            )
+            if sc_class and sc_class.get("scandal_type"):
+                sc_type = str(sc_class["scandal_type"])
+                active_sc_meta.setdefault("scandal_type", sc_type)
+                cur_vis_sc = str((active_sc_tie or {}).get("visibility") or "secret").strip().lower()
+                curr_day_sc = max(1, int(session.get("current_day") or 1))
+                sess_lang_sc = str(session.get("language") or "en").strip().lower().split("-")[0][:2] or "en"
+
+                spotted_objs: list[dict] = []
+                if candidate_pool:
+                    for _wn in candidate_pool:
+                        if not isinstance(_wn, dict) or not _wn.get("name"):
+                            continue
+                        if bool(_wn.get("in_party")) or str(_wn.get("stage_role") or "").strip().lower() == "party_companion":
+                            continue
+                        spotted_objs.append(_wn)
+                if not spotted_objs:
+                    spotted_objs = [{"name": witness_name}]
+                w_disp_sc = str(spotted_objs[0].get("name") or witness_name).strip()
+                witness_name = w_disp_sc
+
+                exp_res = evaluate_scandal_exposure(
+                    active_sc_meta,
+                    spotted_objs,
+                    venue_privacy="discreet" if is_discreet_spot else "public",
+                    current_day=curr_day_sc,
+                    current_turn=int(curr_turn_val),
+                    current_visibility=cur_vis_sc,
+                )
+                scandal_exposure_info = {
+                    "scandal_type": sc_type,
+                    "visibility": exp_res["visibility"],
+                    "newly_exposed": bool(exp_res["newly_exposed"]),
+                    "newly_witnessed_by": list(exp_res["newly_witnessed_by"]),
+                    "unhushed_witnesses": list(exp_res["unhushed_witnesses"]),
+                }
+                if active_sc_tie is not None:
+                    rg.update_tie_scandal_state(
+                        int(session_id),
+                        "player",
+                        tgt_canon,
+                        visibility=exp_res["visibility"],
+                        metadata=exp_res["metadata"],
+                        turn=int(curr_turn_val),
+                    )
+                scandal_reaction_info = evaluate_witness_scandal_reaction(
+                    spotted_objs[0],
+                    sc_type,
+                    exp_res["visibility"],
+                    is_hot=True,
+                )
+                if exp_res["visibility"] == "witnessed":
+                    # Lone discreet witness: NO public gossip post yet (gives player hush counterplay window)
+                    scandal_directive = (
+                        f"[STAGE DIRECTION — WITNESSED SECRET]: {w_disp_sc} discreetly caught {player_name} "
+                        f"and {target_npc} ({sc_type.replace('_', ' ')}) at {loc_display or 'the scene'}! "
+                        "They have NOT told anyone yet — play the tense, quiet confrontation so the player can try to hush them."
+                    )
+                elif exp_res["visibility"] == "exposed":
+                    post = queue_scandal_gossip_post(
+                        int(session_id),
+                        sc_type,
+                        player_name,
+                        target_npc,
+                        w_disp_sc,
+                        loc_display,
+                        language=sess_lang_sc,
+                    )
+                    if exp_res["newly_exposed"]:
+                        _aff_d = int(scandal_reaction_info.get("affinity_delta") or 0)
+                        if _aff_d != 0:
+                            db.update_relationship_score(int(session_id), w_disp_sc, _aff_d)
+                        _frep_d = int(scandal_reaction_info.get("faction_rep_delta") or 0)
+                        if _frep_d != 0 and sc_factions:
+                            _pc_fid = str(player_char_sc.get("faction_id") or "").strip().lower()
+                            _target_f = next(
+                                (
+                                    fr for fr in sc_factions
+                                    if str(fr.get("id") or fr.get("faction_id") or "").strip().lower() == _pc_fid
+                                    or str(fr.get("name") or "").strip().lower() == _pc_fid
+                                ),
+                                sc_factions[0] if sc_type in ("authority_taboo", "rival_faction_taboo") else None,
+                            )
+                            if isinstance(_target_f, dict) and _target_f.get("name"):
+                                db.upsert_faction(int(session_id), name=str(_target_f["name"]), delta_score=_frep_d)
+                    scandal_directive = (
+                        f"[STAGE DIRECTION — EXPOSED SCANDAL]: {scandal_reaction_info['prompt_cue']} "
+                        f"Word of the {sc_type.replace('_', ' ')} between {player_name} and {target_npc} is now out in the open."
+                    )
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            scandal_exposure_info = None
+
+    if uncontained_exists and not culprit_unknown and scandal_exposure_info is None:
         post = queue_witness_gossip_post(
             session_id=session_id,
             witness_name=witness_name,
@@ -1508,7 +1648,7 @@ def evaluate_pre_turn_witness_detection(
         except Exception:
             pass
 
-    directive = (
+    directive = scandal_directive or (
         f"[STAGE DIRECTION: PUBLIC INDECENCY]: {player_name} is visibly {exposure_type} at {loc_display or 'the scene'}! {witness_name} and nearby bystanders are startled and scandalized."
         if is_public_exposure
         else f"[STAGE DIRECTION — WITNESS REACTION]: {witness_name} spotted the interaction at {loc_display or 'the scene'}! Briefly note their startled glance or reaction."
@@ -1522,6 +1662,8 @@ def evaluate_pre_turn_witness_detection(
         "sightline_origin_node_id": sightline_origin_node_id,
         "affair_confrontation_triggered": affair_confrontation_triggered,
         "eyewitness_memory": eyewitness_memory,
+        "scandal_exposure": scandal_exposure_info,
+        "scandal_reaction": scandal_reaction_info,
         "post": post,
         "directive": directive,
     }

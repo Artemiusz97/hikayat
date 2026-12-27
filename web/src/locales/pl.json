@@ -1970,7 +1970,15 @@
     "partner_context_current": "Obecny partner",
     "partner_context_fwb": "Przyjaciele z korzyściami",
     "partner_context_hookup": "Przelotny romans",
-    "partner_context_affair": "Sekretny romans"
+    "partner_context_affair": "Sekretny romans",
+    "scandal_secret": "Sekret",
+    "scandal_witnessed": "Zauważono",
+    "scandal_exposed": "Skandal",
+    "scandal_lingering": "Plotki",
+    "scandal_tooltip_secret": "Ta delikatna relacja pozostaje ukryta przed otoczeniem.",
+    "scandal_tooltip_witnessed": "Ktoś zauważył ten sekret — ucisz świadka, zanim wieść się rozniesie.",
+    "scandal_tooltip_exposed": "Ta relacja jest aktywnym publicznym skandalem wywołującym ostrą krytykę.",
+    "scandal_tooltip_lingering": "Największe oburzenie opadło, lecz ciche plotki wciąż krążą."
   },
   "phone": {
     "load_older_messages": "Wczytaj starsze wiadomości",

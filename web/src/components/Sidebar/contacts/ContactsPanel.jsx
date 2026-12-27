@@ -24,6 +24,7 @@ import {
   findLinkedPersonInRoster,
   unwrapDebugProfile,
 } from '../../../utils/npcProfile';
+import { getScandalPillMeta } from './scandalBadge';
 
 export { renderBulletPoints };
 
@@ -331,6 +332,20 @@ const ContactsPanel = ({
                             {t('codex.romantic', 'Romantic')}
                           </span>
                         )}
+                        {(() => {
+                          const scandalPill = getScandalPillMeta(npc.scandal_status, t);
+                          if (!scandalPill) return null;
+                          return (
+                            <span
+                              title={scandalPill.tooltip}
+                              data-testid="contact-scandal-pill"
+                              data-scandal-state={scandalPill.key}
+                              className={`text-[9px] px-1.5 py-0.5 rounded font-semibold uppercase leading-tight whitespace-normal ${scandalPill.className}`}
+                            >
+                              {scandalPill.label}
+                            </span>
+                          );
+                        })()}
                         {npc.clothing_status && (
                           <span className="text-[8.5px] font-mono px-1 py-0.5 rounded bg-black/60 text-gray-300 border border-neutral-700/60 leading-tight">
                             {npc.clothing_status}

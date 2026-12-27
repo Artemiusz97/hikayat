@@ -243,13 +243,29 @@ def build_dialogue_hierarchy_directive(
 
         addrs = " / ".join(proto.address_forms[:3]) or proto.target_name
         if proto.is_reverse:
+            role_hdr = "YOUNGER TO OLDER PLAYER" if proto.mode == "age_seniority" else "REVERSE DEFERENCE"
             active_items.append(
-                f"- REVERSE DEFERENCE ({proto.speaker_name} -> {proto.target_name}): "
-                f"{proto.speaker_name} is speaking to a high-ranking/noble player and MUST use '{addrs}' inside spoken NPC quotes ONLY. "
+                f"- {role_hdr} ({proto.speaker_name} -> {proto.target_name}): "
+                f"{proto.speaker_name} is speaking to a senior/high-ranking player and MUST use '{addrs}' inside spoken NPC quotes ONLY. "
                 f"Narrator prose MUST still refer to the player as second-person 'you'."
             )
             if proto.formal_pronoun_rule:
                 active_items.append(f"  * {proto.formal_pronoun_rule}")
+            continue
+
+        if proto.mode == "campus_senior":
+            active_items.append(
+                f"- UPPERCLASSMAN ({proto.target_name}): Warm familiar peer address using '{addrs}' (no stiff distance)."
+            )
+            continue
+        if proto.mode == "age_seniority":
+            tone_lbl = "polite respectful" if proto.formality_level >= 2 else "warm familiar"
+            active_items.append(
+                f"- AGE SENIORITY ({proto.target_name}): Use {tone_lbl} honorifics '{addrs}' in spoken speech"
+                + ("; NEVER casual slang ('dude', 'bro', etc.)." if proto.formality_level >= 2 else ".")
+            )
+            if proto.formal_pronoun_rule:
+                active_items.append(f"  * Spoken T-V Rule: {proto.formal_pronoun_rule}")
             continue
 
         if proto.mode == "rival_parley":

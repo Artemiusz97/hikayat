@@ -97,6 +97,27 @@ def get_location_archetype(primary_name: str, zone_name: str = "", scen_key: str
     if is_anomalous_incursions_scenario(scen_key):
         z_lower_anom = str(zone_name or "").strip().lower()
         combo_anom = f"{z_lower_anom} {p_lower}"
+        _is_spirit_realm_zone = any(
+            k in z_lower_anom
+            for k in (
+                "spirit", "inari", "myōbu", "myobu", "kayangan", "monsoon sanctum",
+                "ossuary", "myrrh enclave", "dusk confluence", "bleedwood",
+                "cloud-fang", "sunken lotus", "barrowlands", "graveyard moor",
+                "untamed spirit", "mist-drowned", "storm-riven",
+            )
+        )
+        if _is_spirit_realm_zone:
+            if any(k in p_lower for k in ("bazaar", "market", "alley", "arcade", "curio", "apothecary", "pasar malam")):
+                return ("Spirit Market & Craft", "🏮")
+            if any(k in p_lower for k in ("onsen", "tea-pavilion", "tea pavilion", "tea-house", "tea house", "villa", "cottage", "guest")):
+                return ("Spirit Sanctuary & Hearth", "🍵")
+            if any(k in p_lower for k in ("cavern", "grotto", "hollow", "mire", "bog", "fen", "sinkhole")):
+                return ("Natural Grotto & Fen", "💧")
+            if any(k in p_lower for k in ("shrine", "torii", "sanctum", "theater", "archive", "pavilion", "blade-yard", "embalming", "ossuary", "sanctuary", "istana")):
+                return ("Sacred Spirit Enclave", "⛩️")
+            if any(k in p_lower for k in ("barrow", "gallows", "hearse", "crag", "ridge", "ravine", "camp", "outpost", "causeway", "wharf", "bridge")):
+                return ("Spirit Frontier", "🌫️")
+            return ("Veiled Spirit Realm", "⛩️")
         if any(k in p_lower for k in ANOM_RIFT_KEYWORDS):
             return ("Anomaly & Containment Site", "🌀")
         if any(k in combo_anom for k in ANOM_AGENCY_FACILITY_KEYWORDS):

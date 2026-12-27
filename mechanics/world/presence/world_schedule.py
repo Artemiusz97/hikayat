@@ -722,6 +722,7 @@ def resolve_calendar_schedule_overrides(
     is_adult_ahs_override: Optional[bool] = None,
     graph_view: Any = None,
     nodes_by_id: Optional[Mapping[str, Any]] = None,
+    active_events: Any = None,
 ) -> Dict[str, Any]:
     """Resolve active calendar schedule overrides including post-midnight festival extensions."""
     from mechanics.world.calendar import (
@@ -877,7 +878,7 @@ def resolve_calendar_schedule_overrides(
 
     is_hs_setting = is_high_school_setting(scen_key)
     perm_break = _get_session_permanent_school_break(eff_sid, sess_obj) if (is_hs_setting and not is_adult_ahs) else False
-    active_scars = _get_session_active_scar_keys(eff_sid, sess_obj) if (is_hs_setting and not is_adult_ahs) else ()
+    active_scars = _get_session_active_scar_keys(eff_sid, sess_obj, active_events=active_events) if (is_hs_setting and not is_adult_ahs) else ()
     suspend_school_classes = (bool(today_ovr.get("suspend_school_classes")) or perm_break) and not is_adult_ahs
     school_flags = resolve_school_schedule_flags(
         minute=safe_min,

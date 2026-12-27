@@ -18,7 +18,8 @@
           "Covered Exterior Bicycle Rack",
           "Glass-Front Campus Notice Case"
         ],
-        "sensory": "Morning bike-bell chimes, cherry-blossom petals underfoot, and bustling shoe-locker chatter."
+        "sensory": "Morning bike-bell chimes, cherry-blossom petals underfoot, and bustling shoe-locker chatter.",
+        "venue_profile": "school_grounds"
       },
       {
         "id": "loc_school_hallway",
@@ -46,9 +47,11 @@
             "is_enclosed": 0,
             "privacy_level": "semi_private",
             "sound_transmission": "muffled",
-            "has_sightline": 0
+            "has_sightline": 0,
+            "venue_profile": "none"
           }
-        ]
+        ],
+        "venue_profile": "school_grounds"
       },
       {
         "id": "sub_school_library",
@@ -77,9 +80,11 @@
               "Low Shaded Reading Lamp"
             ],
             "sensory": "Thick paper shelving hushes distant footsteps beneath warm amber study lamps.",
-            "has_sightline": 0
+            "has_sightline": 0,
+            "venue_profile": "none"
           }
-        ]
+        ],
+        "privacy_level": "public"
       },
       {
         "id": "loc_school_rooftop",
@@ -108,9 +113,11 @@
             "sensory": "Sheltered shade behind vibrating galvanized tank walls humming softly in wind.",
             "space_role": "alcove",
             "sound_transmission": "open",
-            "has_sightline": 0
+            "has_sightline": 0,
+            "venue_profile": "none"
           }
-        ]
+        ],
+        "venue_profile": "none"
       },
       {
         "id": "loc_male_restroom",
@@ -122,7 +129,8 @@
           "Slate Urinal Privacy Divider",
           "Locked Corner Cubicle"
         ],
-        "sensory": "Cold porcelain tile echoes, brisk tap water splash, and faint pine cleaner."
+        "sensory": "Cold porcelain tile echoes, brisk tap water splash, and faint pine cleaner.",
+        "venue_profile": "none"
       },
       {
         "id": "loc_female_restroom",
@@ -134,7 +142,8 @@
           "Powder & Hairpin Tray Ledge",
           "Private Corner Cubicle"
         ],
-        "sensory": "Sweet floral hand-soap mist, bright vanity bulbs, and crisp tile acoustics."
+        "sensory": "Sweet floral hand-soap mist, bright vanity bulbs, and crisp tile acoustics.",
+        "venue_profile": "none"
       },
       {
         "id": "loc_custodian_room",
@@ -240,7 +249,8 @@
             ],
             "sensory": "Floating sunlit dust motes over stacked desks in quiet deserted classroom stillness."
           }
-        ]
+        ],
+        "venue_profile": "none"
       },
       {
         "id": "wing_school_faculty_labs",
@@ -293,7 +303,8 @@
             ],
             "sensory": "Strong dark roast coffee, warm laser-printer ozone, and hushed faculty murmur."
           }
-        ]
+        ],
+        "venue_profile": "none"
       }
     ],
     "room_edges": [
@@ -411,7 +422,8 @@
         "edge_type": "hallway",
         "travel_minutes": 1
       }
-    ]
+    ],
+    "venue_profile": "none"
   },
   "loc_school_athletics": {
     "id": "loc_school_athletics",
@@ -435,7 +447,8 @@
           "Equipment Check-Out Counter",
           "Rubber-Matted Athletics Foyer"
         ],
-        "sensory": "Fresh varnish gleam over silver trophy cases and crisp gym hallway breeze."
+        "sensory": "Fresh varnish gleam over silver trophy cases and crisp gym hallway breeze.",
+        "venue_profile": "school_grounds"
       },
       {
         "id": "loc_gymnasium",
@@ -463,9 +476,11 @@
             ],
             "sensory": "Thick dusty canvas foam mats, faint leather grease, and dim storage hush.",
             "space_role": "room",
-            "is_enclosed": 1
+            "is_enclosed": 1,
+            "venue_profile": "none"
           }
-        ]
+        ],
+        "venue_profile": "school_grounds"
       },
       {
         "id": "loc_athletics_board",
@@ -479,7 +494,8 @@
           "Coach's Conditioning Noticeboard",
           "Sign-Up Clipboard Bench"
         ],
-        "sensory": "Dry corkboard paper rustle mixed with clean cotton sweatbands and floor wax."
+        "sensory": "Dry corkboard paper rustle mixed with clean cotton sweatbands and floor wax.",
+        "venue_profile": "none"
       },
       {
         "id": "loc_athletics_equipment",
@@ -493,7 +509,8 @@
           "Protective Tape & Brace Shelf",
           "Quartermaster Issue Window"
         ],
-        "sensory": "Heavy leather pads, cool electrolyte chillers, and rubber medicine-ball musk."
+        "sensory": "Heavy leather pads, cool electrolyte chillers, and rubber medicine-ball musk.",
+        "venue_profile": "none"
       },
       {
         "id": "loc_athletics_hydro_room",
@@ -507,7 +524,8 @@
           "Frosted Medical Glass Partition",
           "Towel & Ice-Pack Warmer"
         ],
-        "sensory": "Cool stainless water mist, menthol liniment balm, and quiet tiled walls."
+        "sensory": "Cool stainless water mist, menthol liniment balm, and quiet tiled walls.",
+        "venue_profile": "none"
       },
       {
         "id": "sub_athletic_track",
@@ -540,9 +558,11 @@
             "space_role": "alcove",
             "is_enclosed": 0,
             "sound_transmission": "open",
-            "has_sightline": 0
+            "has_sightline": 0,
+            "venue_profile": "none"
           }
-        ]
+        ],
+        "venue_profile": "school_grounds"
       },
       {
         "id": "loc_martial_arts_dojo",
@@ -553,7 +573,8 @@
           "Vertical Kanji Calligraphy Scroll",
           "Cedar Kamidana Meditation Altar"
         ],
-        "sensory": "Crisp woven rush-grass tatami, oiled oak shinai wood, and solemn breathless calm."
+        "sensory": "Crisp woven rush-grass tatami, oiled oak shinai wood, and solemn breathless calm.",
+        "venue_profile": "school_grounds"
       },
       {
         "id": "wing_athletics_aquatics",
@@ -579,7 +600,8 @@
               "Swim-Team Kickboard Rack"
             ],
             "sensory": "Warm echoing chlorine steam shimmering over glassy blue lane lines.",
-            "is_entrance": 1
+            "is_entrance": 1,
+            "venue_profile": "school_grounds"
           },
           {
             "id": "loc_male_shower_room",
@@ -591,7 +613,8 @@
               "Tiled Open Shower Stalls",
               "Fogged Mirror Sinks"
             ],
-            "sensory": "Warm steam fogging locker steel, cold tiled benches, and brisk shower drip."
+            "sensory": "Warm steam fogging locker steel, cold tiled benches, and brisk shower drip.",
+            "venue_profile": "none"
           },
           {
             "id": "loc_female_shower_room",
@@ -603,9 +626,11 @@
               "Curtained Partition Showers",
               "Vanity Hair-Dryer Counter"
             ],
-            "sensory": "Warm shampoo mist rising over clean cedar duckboards and frosted glass."
+            "sensory": "Warm shampoo mist rising over clean cedar duckboards and frosted glass.",
+            "venue_profile": "none"
           }
-        ]
+        ],
+        "venue_profile": "none"
       }
     ],
     "room_edges": [
@@ -677,7 +702,8 @@
         "has_sightline": 0,
         "travel_minutes": 2
       }
-    ]
+    ],
+    "venue_profile": "none"
   },
   "loc_abandoned_school_wing": {
     "id": "loc_abandoned_school_wing",
@@ -698,7 +724,8 @@
           "Yellow Quarantine Tape Shredded by Brass Clock-Hands",
           "Shattered Trophy Case Holding Tarnished Track Medals",
           "Chalk-Scratched Lockers Rattling Silently at Night"
-        ]
+        ],
+        "venue_profile": "none"
       },
       {
         "id": "loc_ruined_hallway",
@@ -709,7 +736,8 @@
           "Ivy-Choked Window Alcove",
           "Fallen Ceiling Plaster"
         ],
-        "sensory": "Wet cracked plaster, creeping wild ivy sap, and quiet drafts in hollow lockers."
+        "sensory": "Wet cracked plaster, creeping wild ivy sap, and quiet drafts in hollow lockers.",
+        "venue_profile": "none"
       },
       {
         "id": "sub_clock_tower_gears",
@@ -719,7 +747,8 @@
           "Intermeshed Tower Cogwheels Chewing Frayed Uniform Ties",
           "Shattered Pigeon-Dust Loft With Bent Bell Hammer",
           "Backlit Frosted Clock Face Casting Reverse Shadows"
-        ]
+        ],
+        "venue_profile": "none"
       },
       {
         "id": "sub_old_storage_3b",
@@ -729,7 +758,8 @@
           "Mildewed Yearbooks With Every Graduate Face Scratched Out",
           "Dust-Stiff Gymnastics Mats Stained Dark Beneath Vinyl",
           "Rusted Supply Cabinet Ticking Like a Watch Mainspring"
-        ]
+        ],
+        "venue_profile": "none"
       },
       {
         "id": "loc_derelict_gym",
@@ -740,7 +770,8 @@
           "Dark Storage Room",
           "Collapsed Concourse Balcony"
         ],
-        "sensory": "Cold hollow hardwood echoes under dust shafts and sagging dark rafters."
+        "sensory": "Cold hollow hardwood echoes under dust shafts and sagging dark rafters.",
+        "venue_profile": "none"
       },
       {
         "id": "loc_old_infirmary",
@@ -752,7 +783,8 @@
           "Dusty Medicine Cabinet",
           "Shadowed Examination Nook"
         ],
-        "sensory": "Musty stale gauze, rusted spring squeaks, and pale light through boarded slats."
+        "sensory": "Musty stale gauze, rusted spring squeaks, and pale light through boarded slats.",
+        "venue_profile": "none"
       },
       {
         "id": "wing_abandoned_boiler",
@@ -785,7 +817,8 @@
               "Hidden Contraband Locker"
             ],
             "sensory": "Warm cast-iron pipe radiance blended with worn wool rugs and cheap clove smoke.",
-            "is_entrance": 1
+            "is_entrance": 1,
+            "venue_profile": "none"
           },
           {
             "id": "loc_sealed_custodian_closet",
@@ -799,7 +832,8 @@
             ],
             "sensory": "Sharp floor-wax resin, damp cold mop bristles, and dusty dead electrical silence.",
             "space_role": "room",
-            "is_enclosed": 1
+            "is_enclosed": 1,
+            "venue_profile": "none"
           },
           {
             "id": "sub_custodian_boiler_locker",
@@ -814,9 +848,11 @@
             ],
             "sensory": "Warm dusty iron pipes, faint machine oil, and quiet rattle of padlock chains.",
             "space_role": "room",
-            "is_enclosed": 1
+            "is_enclosed": 1,
+            "venue_profile": "none"
           }
-        ]
+        ],
+        "venue_profile": "none"
       }
     ],
     "room_edges": [
@@ -868,7 +904,8 @@
         "edge_type": "door",
         "travel_minutes": 1
       }
-    ]
+    ],
+    "venue_profile": "none"
   },
   "loc_school_courtyard": {
     "id": "loc_school_courtyard",
@@ -906,9 +943,11 @@
             "is_enclosed": 0,
             "privacy_level": "semi_private",
             "sound_transmission": "open",
-            "has_sightline": 0
+            "has_sightline": 0,
+            "venue_profile": "none"
           }
-        ]
+        ],
+        "venue_profile": "school_grounds"
       },
       {
         "id": "sub_school_cafeteria",
@@ -938,7 +977,8 @@
             "is_enclosed": 0,
             "sound_transmission": "muffled",
             "has_sightline": 0,
-            "allow_parent_service": true
+            "allow_parent_service": true,
+            "venue_profile": "none"
           },
           {
             "id": "loc_cafeteria_balcony",
@@ -955,7 +995,8 @@
             "space_role": "alcove",
             "is_enclosed": 0,
             "sound_transmission": "open",
-            "has_sightline": 0
+            "has_sightline": 0,
+            "venue_profile": "none"
           }
         ]
       },
@@ -982,9 +1023,11 @@
             ],
             "sensory": "Loamy potting peat, cool oiled iron shears, and warm cedar plank dryness.",
             "space_role": "room",
-            "is_enclosed": 1
+            "is_enclosed": 1,
+            "venue_profile": "none"
           }
-        ]
+        ],
+        "venue_profile": "none"
       },
       {
         "id": "sub_vending_alcove",
@@ -995,7 +1038,8 @@
           "Shaded Metal Courtyard Benches",
           "Overflowing Aluminum Can Recycling Bin"
         ],
-        "sensory": "Refrigerated compressor hum and soft aluminum can clunks in cool breezeway shade."
+        "sensory": "Refrigerated compressor hum and soft aluminum can clunks in cool breezeway shade.",
+        "venue_profile": "school_grounds"
       }
     ],
     "room_edges": [
@@ -1053,7 +1097,8 @@
         "has_sightline": 0,
         "travel_minutes": 1
       }
-    ]
+    ],
+    "venue_profile": "none"
   },
   "loc_school_clubs": {
     "id": "loc_school_clubs",
@@ -1074,7 +1119,8 @@
           "Hand-Painted Banner Drying Racks",
           "Locked Clubroom Key-Box Pillar"
         ],
-        "sensory": "Fresh poster paint, fluttering flyer boards, and muffled laughter behind doors."
+        "sensory": "Fresh poster paint, fluttering flyer boards, and muffled laughter behind doors.",
+        "venue_profile": "school_grounds"
       },
       {
         "id": "loc_fine_arts_studio",
@@ -1085,7 +1131,8 @@
           "Pottery Wheel Corner",
           "Gallery Display Wall"
         ],
-        "sensory": "Turpentine linseed oil, wet clay terracotta, and bright north-facing glass glare."
+        "sensory": "Turpentine linseed oil, wet clay terracotta, and bright north-facing glass glare.",
+        "venue_profile": "none"
       },
       {
         "id": "loc_broadcasting_room",
@@ -1096,7 +1143,8 @@
           "Newspaper Layout Desk",
           "Interview Recording Booth"
         ],
-        "sensory": "Warm vacuum-tube console glow, felt-padded quiet, and muffled intercom static."
+        "sensory": "Warm vacuum-tube console glow, felt-padded quiet, and muffled intercom static.",
+        "venue_profile": "none"
       },
       {
         "id": "loc_old_east_music_room",
@@ -1123,9 +1171,11 @@
             "space_role": "room",
             "is_enclosed": 1,
             "sound_transmission": "blocked",
-            "has_sightline": 0
+            "has_sightline": 0,
+            "venue_profile": "none"
           }
-        ]
+        ],
+        "venue_profile": "none"
       },
       {
         "id": "loc_old_storage_3b",
@@ -1144,7 +1194,8 @@
           "Locked Curio & Talisman Trunk",
           "Cardboard Stacks of Old Yearbooks"
         ],
-        "sensory": "Dry cardboard archives, faint beeswax candle trace, and quiet shaded shelving."
+        "sensory": "Dry cardboard archives, faint beeswax candle trace, and quiet shaded shelving.",
+        "venue_profile": "none"
       },
       {
         "id": "loc_gaming_clubroom",
@@ -1162,7 +1213,8 @@
           "Tournament Bracket Whiteboard",
           "Snack Fridge & Hardware Counter"
         ],
-        "sensory": "Warm RGB fan hum, energy-drink citrus, and brisk mechanical keyboard clacks."
+        "sensory": "Warm RGB fan hum, energy-drink citrus, and brisk mechanical keyboard clacks.",
+        "venue_profile": "none"
       }
     ],
     "room_edges": [
@@ -1208,7 +1260,8 @@
         "has_sightline": 0,
         "travel_minutes": 1
       }
-    ]
+    ],
+    "venue_profile": "none"
   },
   "loc_student_council_facility": {
     "id": "loc_student_council_facility",
@@ -1232,7 +1285,8 @@
           "Framed Charter of Student Governance",
           "Velvet Rope Waiting Bench"
         ],
-        "sensory": "Quiet executive carpet, crisp stationery paper, and faint cedar wax."
+        "sensory": "Quiet executive carpet, crisp stationery paper, and faint cedar wax.",
+        "venue_profile": "none"
       },
       {
         "id": "loc_student_council",
@@ -1246,7 +1300,8 @@
           "Campus Budget Ledger Cabinet",
           "Crest-Carved Dais"
         ],
-        "sensory": "Polished oak desk shine, quiet fountain-pen scratches, and crisp cedar stationery."
+        "sensory": "Polished oak desk shine, quiet fountain-pen scratches, and crisp cedar stationery.",
+        "venue_profile": "none"
       },
       {
         "id": "loc_stuco_notice_board",
@@ -1260,7 +1315,8 @@
           "Disciplinary Docket Clipboard",
           "Brass Stamp Carousel"
         ],
-        "sensory": "Fresh mimeograph toner, crisp corkboard notes, and soft brass bell chime."
+        "sensory": "Fresh mimeograph toner, crisp corkboard notes, and soft brass bell chime.",
+        "venue_profile": "none"
       },
       {
         "id": "loc_stuco_quartermaster",
@@ -1274,7 +1330,8 @@
           "Campus Event Permit Terminal",
           "Requisition Stamp Press"
         ],
-        "sensory": "Neat cardboard boxes, fresh fountain ink, and steady pneumatic stamp clunk."
+        "sensory": "Neat cardboard boxes, fresh fountain ink, and steady pneumatic stamp clunk.",
+        "venue_profile": "none"
       },
       {
         "id": "loc_stuco_archive_vault",
@@ -1288,7 +1345,8 @@
           "Leather Corner Settee",
           "Heavy Acoustic Oak Partition"
         ],
-        "sensory": "Thick acoustic oak silence smelling faintly of bound leather ledgers."
+        "sensory": "Thick acoustic oak silence smelling faintly of bound leather ledgers.",
+        "venue_profile": "none"
       }
     ],
     "room_edges": [
@@ -1318,7 +1376,8 @@
         "has_sightline": 0,
         "travel_minutes": 1
       }
-    ]
+    ],
+    "venue_profile": "none"
   },
   "loc_drama_club_facility": {
     "id": "loc_drama_club_facility",
@@ -1342,7 +1401,8 @@
           "Crimson Velvet Rope Barrier",
           "Ornate Lobby Chandelier"
         ],
-        "sensory": "Warm brass sconce glow, sweet popcorn hint, and hushed crimson velvet carpet."
+        "sensory": "Warm brass sconce glow, sweet popcorn hint, and hushed crimson velvet carpet.",
+        "venue_profile": "school_grounds"
       },
       {
         "id": "loc_auditorium_stage",
@@ -1371,7 +1431,8 @@
               "Lockable Brass Dressing Latch"
             ],
             "sensory": "Hot vanity bulb glow, soft talcum rice-powder, and velvet chaise quiet.",
-            "space_role": "room"
+            "space_role": "room",
+            "venue_profile": "none"
           },
           {
             "id": "loc_backstage_loft",
@@ -1386,9 +1447,11 @@
             "sensory": "Dry theatrical hemp ropes, dusty crimson velvet drapes, and faint warm stage bulbs.",
             "space_role": "room",
             "is_enclosed": 1,
-            "privacy_level": "semi_private"
+            "privacy_level": "semi_private",
+            "venue_profile": "none"
           }
-        ]
+        ],
+        "venue_profile": "school_grounds"
       },
       {
         "id": "loc_drama_callboard",
@@ -1402,7 +1465,8 @@
           "Stage Crew Task Schedule",
           "Script Revision Shelf"
         ],
-        "sensory": "Crisp greasepaint tubes, rustling audition slips, and distant backstage clangs."
+        "sensory": "Crisp greasepaint tubes, rustling audition slips, and distant backstage clangs.",
+        "venue_profile": "none"
       },
       {
         "id": "loc_drama_wardrobe",
@@ -1416,7 +1480,8 @@
           "Stage-Prop Workbench",
           "Tailoring Mannequins"
         ],
-        "sensory": "Moth-balled velvet brocade, warm steam iron mist, and cedar hanger clinks."
+        "sensory": "Moth-balled velvet brocade, warm steam iron mist, and cedar hanger clinks.",
+        "venue_profile": "none"
       }
     ],
     "room_edges": [
@@ -1450,7 +1515,8 @@
         "edge_type": "stairs",
         "travel_minutes": 1
       }
-    ]
+    ],
+    "venue_profile": "none"
   },
   "loc_nsfw_club_facility": {
     "id": "loc_nsfw_club_facility",
@@ -1479,7 +1545,8 @@
           "Brass Keyhole Escutcheon",
           "Dim Amber Wall Sconce"
         ],
-        "sensory": "Cool iron cellar dampness descending swiftly into amber candlelight stillness."
+        "sensory": "Cool iron cellar dampness descending swiftly into amber candlelight stillness.",
+        "venue_profile": "none"
       },
       {
         "id": "loc_nsfw_faction_hq",
@@ -1516,7 +1583,8 @@
             "sensory": "Hushed satin stillness cushioned inside thick candlelit soundproof drapery.",
             "space_role": "alcove",
             "sound_transmission": "muffled",
-            "has_sightline": 0
+            "has_sightline": 0,
+            "venue_profile": "none"
           }
         ]
       },
@@ -1547,7 +1615,8 @@
           "Perfume & Massage Oil Tray",
           "Discrete Counter Screen"
         ],
-        "sensory": "Warm sandalwood oil, delicate shimmering silk, and low amber glass gleam."
+        "sensory": "Warm sandalwood oil, delicate shimmering silk, and low amber glass gleam.",
+        "venue_profile": "none"
       }
     ],
     "room_edges": [
@@ -1577,6 +1646,7 @@
         "has_sightline": 0,
         "travel_minutes": 1
       }
-    ]
+    ],
+    "venue_profile": "none"
   }
 }

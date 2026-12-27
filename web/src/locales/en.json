@@ -1970,7 +1970,15 @@
     "partner_context_current": "Current Partner",
     "partner_context_fwb": "FWB",
     "partner_context_hookup": "Casual Hookup",
-    "partner_context_affair": "Secret Affair"
+    "partner_context_affair": "Secret Affair",
+    "scandal_secret": "Secret",
+    "scandal_witnessed": "Witnessed",
+    "scandal_exposed": "Scandal",
+    "scandal_lingering": "Whispers",
+    "scandal_tooltip_secret": "This sensitive relationship is kept hidden from public view.",
+    "scandal_tooltip_witnessed": "Someone witnessed this secret — hush them before word spreads.",
+    "scandal_tooltip_exposed": "This relationship is an active public scandal drawing harsh criticism.",
+    "scandal_tooltip_lingering": "The public uproar has cooled, though hushed whispers still linger."
   },
   "phone": {
     "load_older_messages": "Load older messages",

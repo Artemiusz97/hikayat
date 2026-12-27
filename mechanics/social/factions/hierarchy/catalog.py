@@ -18,6 +18,8 @@ HIERARCHY_DOMAINS: Tuple[str, ...] = (
     "faction_underworld",
     "sacred_esoteric",
     "academic_civic",
+    "age_seniority",
+    "campus_senior",
     "peer",
 )
 
@@ -32,6 +34,8 @@ PROTOCOL_MODES: Tuple[str, ...] = (
     "faction_subordinate",
     "courteous_outsider",
     "academic_civic",
+    "age_seniority",
+    "campus_senior",
     "reverse_superior",
     "peer_casual",
 )
@@ -80,6 +84,24 @@ class DeferenceProtocol:
     is_reverse: bool = False
     style_note: str = ""
     language: str = "en"
+    formality_level: int = 0
+
+
+# Canonical 33-trait TRAIT_REGISTRY formality sets
+FORMAL_SPEAKER_TRAITS: FrozenSet[str] = frozenset({
+    "diplomatic", "diligent", "honorable", "reserved", "anxious",
+    "hesitant", "perfectionist", "guarded", "scholarly",
+})
+INFORMAL_SPEAKER_TRAITS: FrozenSet[str] = frozenset({
+    "delinquent", "blunt", "mischievous", "playful", "flirtatious",
+    "easygoing", "eccentric", "cynical",
+})
+STRICT_TARGET_TRAITS: FrozenSet[str] = frozenset({
+    "proud", "commanding", "perfectionist", "honorable", "stoic", "guarded",
+})
+RELAXED_TARGET_TRAITS: FrozenSet[str] = frozenset({
+    "easygoing", "warm", "playful", "gentle", "eccentric", "outgoing", "appreciative",
+})
 
 
 # ---------------------------------------------------------------------------
@@ -372,6 +394,8 @@ FORMAL_SPOKEN_PRONOUN_RULES: Dict[str, Dict[str, str]] = {
         "faction_underworld": "Use respectful street/syndicate register in spoken dialogue without foolish bravado.",
         "sacred_esoteric": "Use reverent, ceremonial English in spoken dialogue.",
         "academic_civic": "Use polite, respectful student-to-faculty register in spoken dialogue.",
+        "age_seniority": "Use polite, age-respectful honorifics and measured phrasing in spoken dialogue.",
+        "campus_senior": "Use warm, lightly respectful upperclassman address in spoken dialogue.",
     },
     "ms": {
         "royal_court": (
@@ -395,6 +419,13 @@ FORMAL_SPOKEN_PRONOUN_RULES: Dict[str, Dict[str, str]] = {
             "In spoken Malay quotes ONLY, use 'Cikgu'/'Pengetua'/'Tuan'/'Puan' and 'saya' "
             "(NEVER 'kau'/'aku' toward teachers or principals)."
         ),
+        "age_seniority": (
+            "In spoken Malay quotes ONLY, use respectful age honorifics ('Abang'/'Kakak'/'Encik'/'Puan'/'Pakcik'/'Makcik') "
+            "and 'saya' (NEVER casual 'kau'/'aku'/'lu')."
+        ),
+        "campus_senior": (
+            "In spoken Malay quotes ONLY, address the upperclassman warmly as 'Abang'/'Kakak' (polite peer tone)."
+        ),
     },
     "pl": {
         "royal_court": (
@@ -417,6 +448,13 @@ FORMAL_SPOKEN_PRONOUN_RULES: Dict[str, Dict[str, str]] = {
             "In spoken Polish quotes ONLY, use formal 'Panie Profesorze'/'Pani Profesor'/'Pan'/'Pani' "
             "with 3rd-person singular verbs (NEVER informal 'ty'/'ci')."
         ),
+        "age_seniority": (
+            "In spoken Polish quotes ONLY, use polite 'Pan'/'Pani' with 3rd-person singular verbs "
+            "(NEVER informal 'ty'/'ci'/'ciebie')."
+        ),
+        "campus_senior": (
+            "In spoken Polish quotes ONLY, use a polite, slightly deferential peer tone toward the upperclassman."
+        ),
     },
     "zh": {
         "royal_court": (
@@ -436,6 +474,12 @@ FORMAL_SPOKEN_PRONOUN_RULES: Dict[str, Dict[str, str]] = {
         ),
         "academic_civic": (
             "In spoken Chinese quotes ONLY, use '您'/'老师'/'校长' (NEVER disrespectful '你'/'喂')."
+        ),
+        "age_seniority": (
+            "In spoken Chinese quotes ONLY, use polite '您' with age-appropriate address ('前辈'/'先生'/'女士'/'叔叔'/'阿姨')."
+        ),
+        "campus_senior": (
+            "In spoken Chinese quotes ONLY, address the upperclassman warmly as '学长'/'学姐'/'前辈'."
         ),
     },
     "de": {
@@ -458,6 +502,13 @@ FORMAL_SPOKEN_PRONOUN_RULES: Dict[str, Dict[str, str]] = {
         "academic_civic": (
             "In spoken German quotes ONLY, use formal 'Sie' / 'Ihnen' with Herr/Frau/Title "
             "(NEVER informal 'du', 'dich', 'dir')."
+        ),
+        "age_seniority": (
+            "In spoken German quotes ONLY, use polite 'Sie' / 'Ihnen' with Herr/Frau + surname "
+            "(NEVER informal 'du', 'dich', 'dir')."
+        ),
+        "campus_senior": (
+            "In spoken German quotes ONLY, use a polite, lightly respectful peer tone toward the upperclassman."
         ),
     },
 }
@@ -554,6 +605,34 @@ HONORIFIC_TABLE: Dict[str, Dict[str, Dict[int, Dict[str, List[str]]]]] = {
                 "neutral": ["Professor {surname}", "Mx. {surname}", "{title}"],
             },
         },
+        "age_seniority": {
+            3: {
+                "male": ["Sir", "Elder {surname}", "Mr. {surname}"],
+                "female": ["Ma'am", "Elder {surname}", "Ms. {surname}"],
+                "non_binary": ["Elder {surname}", "Mx. {surname}"],
+                "neutral": ["Elder {surname}", "Mx. {surname}"],
+            },
+            2: {
+                "male": ["Mr. {surname}", "Sir"],
+                "female": ["Ms. {surname}", "Ma'am"],
+                "non_binary": ["Mx. {surname}"],
+                "neutral": ["Mx. {surname}"],
+            },
+            1: {
+                "male": ["Mr. {surname}", "{name}"],
+                "female": ["Ms. {surname}", "{name}"],
+                "non_binary": ["Mx. {surname}", "{name}"],
+                "neutral": ["{name}"],
+            },
+        },
+        "campus_senior": {
+            1: {
+                "male": ["Senior", "{name}-senpai"],
+                "female": ["Senior", "{name}-senpai"],
+                "non_binary": ["Senior", "{name}-senpai"],
+                "neutral": ["Senior", "{name}-senpai"],
+            },
+        },
     },
     "ms": {
         "royal_court": {
@@ -630,6 +709,34 @@ HONORIFIC_TABLE: Dict[str, Dict[str, Dict[int, Dict[str, List[str]]]]] = {
                 "female": ["Cikgu", "Puan", "Puan {surname}"],
                 "non_binary": ["Cikgu", "Yang Dihormati {title}"],
                 "neutral": ["Cikgu", "{title}"],
+            },
+        },
+        "age_seniority": {
+            3: {
+                "male": ["Pakcik", "Tuan", "Encik {surname}"],
+                "female": ["Makcik", "Puan", "Puan {surname}"],
+                "non_binary": ["Tuan", "Puan", "Encik {surname}"],
+                "neutral": ["Pakcik", "Makcik", "Tuan"],
+            },
+            2: {
+                "male": ["Encik {surname}", "Tuan"],
+                "female": ["Puan {surname}", "Puan"],
+                "non_binary": ["Encik {surname}", "Puan {surname}"],
+                "neutral": ["Encik {surname}", "Puan {surname}"],
+            },
+            1: {
+                "male": ["Abang", "Encik {surname}"],
+                "female": ["Kakak", "Puan {surname}"],
+                "non_binary": ["Kakak", "Abang", "{name}"],
+                "neutral": ["{name}"],
+            },
+        },
+        "campus_senior": {
+            1: {
+                "male": ["Abang {name}", "Abang"],
+                "female": ["Kakak {name}", "Kakak"],
+                "non_binary": ["Senior {name}", "{name}"],
+                "neutral": ["Senior {name}", "{name}"],
             },
         },
     },
@@ -710,6 +817,34 @@ HONORIFIC_TABLE: Dict[str, Dict[str, Dict[int, Dict[str, List[str]]]]] = {
                 "neutral": ["Osobo Profesorska", "{title}"],
             },
         },
+        "age_seniority": {
+            3: {
+                "male": ["Panie {surname}", "Szanowny Panie"],
+                "female": ["Pani {surname}", "Szanowna Pani"],
+                "non_binary": ["Szanowna Osobo {surname}"],
+                "neutral": ["Panie {surname}", "Pani {surname}"],
+            },
+            2: {
+                "male": ["Panie {surname}", "Pan"],
+                "female": ["Pani {surname}", "Pani"],
+                "non_binary": ["Szanowna Osobo {surname}"],
+                "neutral": ["Panie {surname}", "Pani {surname}"],
+            },
+            1: {
+                "male": ["Panie {name}", "Panie {surname}"],
+                "female": ["Pani {name}", "Pani {surname}"],
+                "non_binary": ["{name}"],
+                "neutral": ["{name}"],
+            },
+        },
+        "campus_senior": {
+            1: {
+                "male": ["{name}", "starszy kolego"],
+                "female": ["{name}", "starsza koleżanko"],
+                "non_binary": ["{name}"],
+                "neutral": ["{name}"],
+            },
+        },
     },
     "zh": {
         "royal_court": {
@@ -788,6 +923,34 @@ HONORIFIC_TABLE: Dict[str, Dict[str, Dict[int, Dict[str, List[str]]]]] = {
                 "neutral": ["老师", "教授", "会长"],
             },
         },
+        "age_seniority": {
+            3: {
+                "male": ["老先生", "叔叔", "您"],
+                "female": ["老夫人", "阿姨", "您"],
+                "non_binary": ["前辈", "您"],
+                "neutral": ["老先生", "前辈", "您"],
+            },
+            2: {
+                "male": ["先生", "您"],
+                "female": ["女士", "您"],
+                "non_binary": ["先生/女士", "您"],
+                "neutral": ["您"],
+            },
+            1: {
+                "male": ["前辈", "兄"],
+                "female": ["前辈", "姐"],
+                "non_binary": ["前辈"],
+                "neutral": ["前辈"],
+            },
+        },
+        "campus_senior": {
+            1: {
+                "male": ["学长", "前辈"],
+                "female": ["学姐", "前辈"],
+                "non_binary": ["前辈"],
+                "neutral": ["前辈"],
+            },
+        },
     },
     "de": {
         "royal_court": {
@@ -864,6 +1027,34 @@ HONORIFIC_TABLE: Dict[str, Dict[str, Dict[int, Dict[str, List[str]]]]] = {
                 "female": ["Frau Professorin", "Frau {surname}"],
                 "non_binary": ["{title} {surname}", "Lehrkraft {surname}"],
                 "neutral": ["{title} {surname}", "{title}"],
+            },
+        },
+        "age_seniority": {
+            3: {
+                "male": ["Herr {surname}", "Sie"],
+                "female": ["Frau {surname}", "Sie"],
+                "non_binary": ["{surname}", "Sie"],
+                "neutral": ["Herr/Frau {surname}", "Sie"],
+            },
+            2: {
+                "male": ["Herr {surname}", "Sie"],
+                "female": ["Frau {surname}", "Sie"],
+                "non_binary": ["{surname}", "Sie"],
+                "neutral": ["Herr/Frau {surname}", "Sie"],
+            },
+            1: {
+                "male": ["Herr {surname}"],
+                "female": ["Frau {surname}"],
+                "non_binary": ["{name}"],
+                "neutral": ["{name}"],
+            },
+        },
+        "campus_senior": {
+            1: {
+                "male": ["{name}"],
+                "female": ["{name}"],
+                "non_binary": ["{name}"],
+                "neutral": ["{name}"],
             },
         },
     },

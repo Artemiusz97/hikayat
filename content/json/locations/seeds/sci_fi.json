@@ -76,7 +76,10 @@
                   "venue_profile": "guardhouse_precinct"
                 }
               ],
-              "venue_profile": "guardhouse_precinct"
+              "venue_profile": "guardhouse_precinct",
+              "venue_tags": [
+                "black_market"
+              ]
             }
           ],
           "demographic_policy": {

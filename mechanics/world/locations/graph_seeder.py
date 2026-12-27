@@ -116,12 +116,14 @@ def infer_node_category(z_id: str, p_id: str, name: str, parent_category: str = 
         "council", "faculty", "dorm", "infirmary", "restroom", "shower"
     )):
         return "academic"
-    if any(k in low for k in ("commercial", "downtown", "cafe", "arcade", "store", "shop", "boutique", "emporium", "bazaar", "nightclub", "hotel", "karaoke", "shopping", "bakery", "restaurant", "diner", "bar", "tavern", "laundry", "laundromat")):
+    if any(k in low for k in ("commercial", "downtown", "cafe", "arcade", "store", "shop", "boutique", "emporium", "bazaar", "nightclub", "hotel", "karaoke", "shopping", "bakery", "restaurant", "diner", "tavern", "laundry", "laundromat")) or bool(re.search(r"\bbar\b", low)):
         return "commercial"
     if (re.search(r"\b(residential|house|apartment|neighborhood|home)\b", low) or "apartment" in low or "neighborhood" in low) and not any(k in low for k in COMPOUND_HOUSE_EXCLUSIONS):
         return "residential"
-    if any(k in low for k in ("theme_park", "theme park", "amusement", "carnival", "midway", "boardwalk", "pier", "civic", "park", "beach", "sakura", "picnic")) and not any(k in low for k in ("dungeon", "tundra", "swamp", "desert", "cave", "ruins", "wilds", "frontier")):
+    if any(k in low for k in ("theme_park", "theme park", "amusement", "carnival", "midway", "boardwalk", "pier", "civic", "park", "beach", "sakura", "picnic", "footbath", "pilgrimage")) and not any(k in low for k in ("dungeon", "tundra", "swamp", "desert", "cave", "ruins", "wilds", "frontier")):
         return "civic"
+    if any(k in low for k in ("tea street", "onsen")) and z_id == "zone_eastern_sanctuary":
+        return "commercial"
     if any(k in low for k in ("seaside", "coast", "mountain", "recreational_park", "hilltop", "lookout", "forest", "woods", "lake", "swamp", "desert", "cave", "dungeon", "summit", "ruins", "tundra", "campsite")):
         return "wilderness"
     return parent_category or "civic"
@@ -136,10 +138,13 @@ def infer_node_privacy(node_type: str, p_id: str, name: str, explicit_meta: dict
         return "private"
     if meta.get("is_discreet"):
         return "semi_private"
+    ntype_up = str(node_type or "").strip().upper()
     low = f"{p_id} {name}".lower()
     if any(k in low for k in ("player_house", "bedroom", "archive", "staff room", "teachers' staff", "private", "secret", "boarded", "love_hotel_mirrored", "love_hotel_jacuzzi", "nsfw_faction_hq", "velvet basement", "fitting_room")) or (re.search(r"\bsafe\b", low) and "safety" not in low):
         return "private"
-    if any(k in low for k in ("empty_class", "behind", "storage", "rooftop", "stairwell", "greenhouse", "glasshouse", "music room", "studio", "council", "alcove", "shed", "aisle", "aisles", "stacks", "corner", "balcony", "booth", "booths", "veranda", "terrace", "patio", "restroom", "shower_room", "infirmary", "underpass")):
+    if any(k in low for k in ("empty_class", "behind", "storage", "rooftop", "stairwell", "greenhouse", "glasshouse", "music room", "studio", "council", "shed", "restroom", "shower_room", "infirmary", "underpass")):
+        return "semi_private"
+    if ntype_up == "ROOM" and any(k in low for k in ("alcove", "aisle", "aisles", "stacks", "corner", "balcony", "booth", "booths", "veranda", "terrace", "patio")):
         return "semi_private"
     return "public"
 
@@ -164,6 +169,13 @@ def infer_is_enclosed(node_type: str, node_id: str, name: str, explicit_meta: di
     return 1
 
 
+_SPIRIT_ROOM_PREFIXES: tuple[str, ...] = (
+    "sub_kitsune_", "sub_bunian_", "sub_ghoul_",
+    "loc_kitsune_", "loc_bunian_", "loc_ghoul_",
+    "sub_peaks_", "sub_mire_", "sub_boneyard_", "sub_wilds_", "sub_crossroads_",
+)
+
+
 def infer_is_transit_hub(
     node_type: str,
     z_id: str,
@@ -174,6 +186,7 @@ def infer_is_transit_hub(
 ) -> int:
     """Flags nodes that permit World Map Fast Travel (Zones, Transit Facilities, and Arrival/Gate Rooms)."""
     p_low = str(p_id or "").strip().lower()
+    z_low = str(z_id or "").strip().lower()
     name_low = str(name or "").strip().lower()
     meta = explicit_meta if isinstance(explicit_meta, dict) else {}
 
@@ -181,8 +194,15 @@ def infer_is_transit_hub(
         return 1 if is_zone_hub else 0
 
     if node_type == "ROOM":
-        # Folklore veil rooms remain non-transit until spiritual attunement unlocks them.
-        if meta.get("veil_village_key") or p_low.startswith(("sub_kitsune_", "sub_bunian_", "sub_ghoul_", "loc_kitsune_", "loc_bunian_", "loc_ghoul_")):
+        # Spirit Realm rooms are transit hubs ONLY when explicitly marked (e.g. Crossroads Tea Hall)
+        # or dynamically unlocked by Spirit Court attunement — never via generic is_entrance fallback.
+        if (
+            meta.get("veil_village_key")
+            or z_low.startswith("zone_spirit_")
+            or p_low.startswith(_SPIRIT_ROOM_PREFIXES)
+        ):
+            if "is_transit_hub" in meta and meta["is_transit_hub"] is not None:
+                return 1 if meta["is_transit_hub"] else 0
             return 0
         if "is_transit_hub" in meta and meta["is_transit_hub"] is not None:
             return 1 if meta["is_transit_hub"] else 0
@@ -565,6 +585,7 @@ def _seed_facility_and_rooms_tx(
             "has_bounty_board", "has_merchant_shop", "is_transit_hub",
             "club_tier", "faction_name", "topology", "corridor_hub",
             "venue_profile", "npc_slots", "demographic_policy",
+            "venue_tags", "profile_tags", "zone_tags",
         )
         if k in primary
     }
@@ -740,6 +761,7 @@ def _seed_facility_and_rooms_tx(
                 "club_tier", "faction_name", "sound_transmission", "has_sightline",
                 "allow_parent_service",
                 "venue_profile", "npc_slots", "demographic_policy",
+            "venue_tags", "profile_tags", "zone_tags",
             )
             if k in sub
         }
@@ -1344,6 +1366,7 @@ def _seed_session_spatial_graph_tx(session_id: int, scenario_key: str = "high_sc
                 for k in (
                     "is_hidden", "discovered", "is_frontier", "is_hub",
                     "veil_village_key", "demographic_policy", "npc_spillover",
+                    "venue_tags", "profile_tags", "zone_tags",
                 )
                 if k in zone
             }

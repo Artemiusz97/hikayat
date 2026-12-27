@@ -40,8 +40,8 @@ from mechanics.characters.rosters.roster_tags import (
     AGE_GROUP_ADULT,
     AGE_GROUP_ELDER,
     AGE_GROUP_MIDDLE_AGED,
+    AGE_GROUP_TEEN,
     AGE_GROUP_YOUNG_ADULT,
-    age_group_from_numeric_age,
     normalize_age_group,
 )
 from mechanics.intimacy.appearance import (
@@ -156,33 +156,44 @@ def _extract_pc_appearance_dict(pc: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
-def _resolve_similar_adult_age(player_char: dict[str, Any] | None, rng: random.Random) -> tuple[int, str]:
-    """Resolve an adult-consenting age close to the player's own age."""
+_DESIRE_PARTNER_AGE_LADDER: tuple[str, ...] = (
+    AGE_GROUP_TEEN,
+    AGE_GROUP_YOUNG_ADULT,
+    AGE_GROUP_ADULT,
+    AGE_GROUP_MIDDLE_AGED,
+    AGE_GROUP_ELDER,
+)
+
+
+def _resolve_similar_age_group(player_char: dict[str, Any] | None, rng: random.Random) -> str:
+    """Resolve a non-child partner age_group (~70% matching player tier, ~30% +/-1 adjacent tier)."""
     pc = player_char if isinstance(player_char, dict) else {}
     p_app = _extract_pc_appearance_dict(pc)
-    raw_age = pc.get("age") or p_app.get("age")
-    base_age = 20
-    if raw_age not in (None, "", "None", "Unknown"):
-        try:
-            base_age = int(float(str(raw_age)))
-        except (TypeError, ValueError):
-            base_age = 20
-    else:
-        ag = normalize_age_group(pc.get("age_group") or p_app.get("age_group"))
-        if ag == AGE_GROUP_ELDER:
-            base_age = 62
-        elif ag == AGE_GROUP_MIDDLE_AGED:
-            base_age = 42
-        elif ag == AGE_GROUP_ADULT:
-            base_age = 28
-        else:
-            base_age = 20
+    raw_ag = normalize_age_group(pc.get("age_group") or p_app.get("age_group"))
+    if raw_ag == "child":
+        raw_ag = AGE_GROUP_TEEN
+    elif raw_ag not in _DESIRE_PARTNER_AGE_LADDER:
+        raw_ag = AGE_GROUP_YOUNG_ADULT
+    idx = _DESIRE_PARTNER_AGE_LADDER.index(raw_ag)
+    if rng.random() < 0.70:
+        return raw_ag
+    candidates = [
+        _DESIRE_PARTNER_AGE_LADDER[j]
+        for j in (idx - 1, idx + 1)
+        if 0 <= j < len(_DESIRE_PARTNER_AGE_LADDER)
+    ]
+    return rng.choice(candidates) if candidates else raw_ag
 
-    eff_age = max(18, base_age + rng.choice((-1, 0, 1)))
-    eff_group = age_group_from_numeric_age(eff_age) or AGE_GROUP_YOUNG_ADULT
-    if eff_group not in (AGE_GROUP_YOUNG_ADULT, AGE_GROUP_ADULT, AGE_GROUP_MIDDLE_AGED, AGE_GROUP_ELDER):
-        eff_group = AGE_GROUP_YOUNG_ADULT
-    return eff_age, eff_group
+
+def _describe_age_group_prose(age_group: str) -> str:
+    ag = normalize_age_group(age_group)
+    if ag == AGE_GROUP_ELDER:
+        return "elder"
+    if ag == AGE_GROUP_MIDDLE_AGED:
+        return "middle-aged"
+    if ag == AGE_GROUP_ADULT:
+        return "mature"
+    return "young adult"
 
 
 def _pick_unique_partner_name(
@@ -445,7 +456,6 @@ def _generate_partner_profile(
     is_same_gender: bool,
     theme: str,
     species_key: str,
-    age: int,
     age_group: str,
     player_race: str,
     scenario: str,
@@ -495,7 +505,7 @@ def _generate_partner_profile(
             "bra": clothing_layers[SLOT_UNDER_TOP]["item_name"],
             "underwear": clothing_layers[SLOT_UNDER_BOTTOM]["item_name"],
         }
-        description = f"A familiar-seeming {'man' if is_male else 'woman'} of about {age}, dressed warmly and gazing at you across the bedroom."
+        description = f"A familiar-seeming {_describe_age_group_prose(age_group)} {'man' if is_male else 'woman'}, dressed warmly and gazing at you across the bedroom."
 
     elif theme == "succubus":
         race = "incubus" if is_male else "succubus"
@@ -589,7 +599,7 @@ def _generate_partner_profile(
             "body_dislikes": [],
         }
         description = (
-            f"A sinfully alluring {role.lower()} of about {age} with {distinctive.lower()}, "
+            f"A sinfully alluring {_describe_age_group_prose(age_group)} {role.lower()} with {distinctive.lower()}, "
             f"lounging effortlessly in {outfit_style.lower()}."
         )
 
@@ -737,7 +747,7 @@ def _generate_partner_profile(
             "underwear": clothing_layers[SLOT_UNDER_BOTTOM]["item_name"],
         }
         description = (
-            f"An alluring {'gentleman' if is_male else 'woman'} of about {age} dressed in {outfit_style}, "
+            f"An alluring {_describe_age_group_prose(age_group)} {'gentleman' if is_male else 'woman'} dressed in {outfit_style}, "
             f"leaning close across the candlelit Velvet Lounge banquette."
         )
 
@@ -841,7 +851,6 @@ def _generate_partner_profile(
     appearance: dict[str, Any] = {
         "gender": gender,
         "race": race,
-        "age": age,
         "age_group": age_group,
         "hair_color": hair_color,
         "hair_style": hair_style,
@@ -922,7 +931,6 @@ def _generate_partner_profile(
         "is_same_gender": is_same_gender,
         "race": race,
         "role": role,
-        "age": age,
         "age_group": age_group,
         "description": description,
         "appearance": appearance,
@@ -1058,7 +1066,7 @@ def spawn_desire_room_partners(
     for idx, (g_label, is_same) in enumerate(gender_seq):
         p_hash = int(hashlib.md5(f"{seed_material}:{idx}".encode("utf-8")).hexdigest()[:12], 16)
         p_rng = random.Random(p_hash)
-        age, age_group = _resolve_similar_adult_age(pc, p_rng)
+        age_group = _resolve_similar_age_group(pc, p_rng)
         p_name = _pick_unique_partner_name(
             theme=theme,
             gender=g_label,
@@ -1077,7 +1085,6 @@ def spawn_desire_room_partners(
             is_same_gender=is_same,
             theme=theme,
             species_key=species_key,
-            age=age,
             age_group=age_group,
             player_race=player_race,
             scenario=scenario,
@@ -1092,7 +1099,6 @@ def spawn_desire_room_partners(
             "description": prof["description"],
             "gender": g_label,
             "race": prof["race"],
-            "age": age,
             "age_group": age_group,
             "is_desire_room_partner": True,
             "desire_room_theme": theme,

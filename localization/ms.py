@@ -1065,6 +1065,14 @@ ELEMENT_LABELS = {
     "cryo": "Krio",
 }
 
+SCANDAL_STRINGS = {
+    "scandal_kin_exposed": "{witness} baru sahaja nampak {player} dan {partner} terlalu rapat di {location} — semua orang terkejut adik-beradik sanggup melampaui batas!",
+    "scandal_authority_exposed": "Berita tersebar pantas: {witness} menangkap {player} berasmara secara tidak wajar dengan {partner} di {location}. Pihak atasan sangat berang.",
+    "scandal_rival_exposed": "Khabar angin pengkhianatan tersebar selepas {witness} ternampak {player} berjumpa {partner} secara rahsia di {location} — puak lawan menuduh pembelotan!",
+    "scandal_infidelity_exposed": "Skandal besar: {witness} menangkap {player} berselindung dengan {partner} di {location} di belakang pasangan sendiri!",
+    "hush_secret_label": "Diamkan {witness} tentang anda dan {partner} (Sumpah Rahsia)",
+}
+
 GROUPED_WARD_LABELS = {
     "thermal_ward": "Perisai Termal",
     "storm_ward": "Perisai Ribut",

@@ -602,24 +602,54 @@ def apply_npc_milestones_persistence_and_ripples(
     if not is_child_target and not _in_des_ripples and session_id and track == "romantic" and existing_track != "romantic":
         try:
             import mechanics.social.relationships.relationship_graph as rg
+            from mechanics.social.relationships.scandal import classify_pair_scandal as _classify_pair_sc
             u_dict = upserted if isinstance(upserted, dict) else {}
             c_npc_id = str(u_dict.get("npc_id") or (contact or {}).get("npc_id") or npc_name)
             c_key = rg.canonical_person_key(c_npc_id)
-            cur_player_p = rg.get_current_partner(session_id, "player")
-            player_has_other_partner = bool(cur_player_p and cur_player_p.get("person_key") != c_key)
-            if not player_has_other_partner:
-                rg.end_tie(session_id, "player", c_key, rg.TIETYPE_AFFAIR, turn=turn_num, reason="promoted_to_dating", materialize=False)
-            rg.form_tie(
-                session_id,
-                "player",
-                c_key,
-                rg.TIETYPE_DATING,
-                closeness=80,
-                turn=turn_num,
-                origin="gameplay",
-                supersede=not player_has_other_partner,
-            )
-            rg.materialize_and_save_relations(session_id, c_npc_id)
+            _kin_rel = rg.get_kinship_relation(session_id, "player", c_key)
+            _is_player_init = bool(ctx.is_player_romantic_action or ctx.is_player_intimate_action or ctx.is_player_confession_action or ctx.is_player_intercourse_action or ctx.is_player_oral_action)
+            if _kin_rel == "sibling" and not _is_player_init:
+                db.update_contact_track(session_id, c_npc_id, existing_track or "platonic", character_id=first_char_id)
+            else:
+                _sc_factions = db.get_factions(session_id) or []
+                _sc_ties = [dict(r) for r in (db.get_session_active_social_ties(session_id) or [])]
+                _lead_pc = {"name": first_char_name}
+                if isinstance(session, dict) and session.get("host_user_id"):
+                    _lead_pc = db.get_character(int(session["host_user_id"]), session_id=session_id) or _lead_pc
+                _sc_info = _classify_pair_sc(
+                    session,
+                    _lead_pc,
+                    u_dict or contact or {"name": npc_name},
+                    factions=_sc_factions,
+                    social_ties=_sc_ties,
+                    kinship_relation=_kin_rel,
+                )
+                cur_player_p = rg.get_current_partner(session_id, "player")
+                player_has_other_partner = bool(cur_player_p and cur_player_p.get("person_key") != c_key)
+                if not player_has_other_partner:
+                    rg.end_tie(session_id, "player", c_key, rg.TIETYPE_AFFAIR, turn=turn_num, reason="promoted_to_dating", materialize=False)
+                _tie_kwargs: dict = {
+                    "closeness": 80,
+                    "turn": turn_num,
+                    "origin": "gameplay",
+                    "supersede": not player_has_other_partner,
+                    "allow_player_sibling_taboo": bool(_kin_rel == "sibling" and _is_player_init),
+                }
+                if _sc_info and _sc_info.get("scandal_type"):
+                    _tie_kwargs["visibility"] = "secret"
+                    _tie_kwargs["metadata"] = {
+                        "scandal_type": str(_sc_info["scandal_type"]),
+                        "witnessed_by": [],
+                        "hushed_by": [],
+                    }
+                rg.form_tie(
+                    session_id,
+                    "player",
+                    c_key,
+                    rg.TIETYPE_DATING,
+                    **_tie_kwargs,
+                )
+                rg.materialize_and_save_relations(session_id, c_npc_id)
         except Exception as _tie_err:
             log.warning("Failed to form romantic tie for %s: %s", npc_name, _tie_err)
 
@@ -883,18 +913,49 @@ def scan_active_contacts_for_milestones(ctx: _SocialPostTurnContext) -> None:
                     if session_id and track == "romantic" and orig_track != "romantic":
                         try:
                             import mechanics.social.relationships.relationship_graph as rg
+                            from mechanics.social.relationships.scandal import classify_pair_scandal as _classify_pair_sc2
                             c_npc_id = str((upserted_scan or {}).get("npc_id") or c.get("npc_id") or c_name)
-                            rg.form_tie(
-                                session_id,
-                                "player",
-                                rg.canonical_person_key(c_npc_id),
-                                rg.TIETYPE_DATING,
-                                closeness=80,
-                                turn=turn_num_scan,
-                                origin="gameplay",
-                                supersede=False,
-                            )
-                            rg.materialize_and_save_relations(session_id, c_npc_id)
+                            c_key_sc = rg.canonical_person_key(c_npc_id)
+                            _kin_rel2 = rg.get_kinship_relation(session_id, "player", c_key_sc)
+                            _is_p_init2 = bool(is_player_romantic_action or is_player_intimate_action or is_player_confession_action or is_player_intercourse_action or is_player_oral_action)
+                            if _kin_rel2 == "sibling" and not _is_p_init2:
+                                db.update_contact_track(session_id, c_npc_id, orig_track or "platonic", character_id=first_char_id)
+                            else:
+                                _sc_fac2 = db.get_factions(session_id) or []
+                                _sc_ties2 = [dict(r) for r in (db.get_session_active_social_ties(session_id) or [])]
+                                _lead_pc2 = {"name": first_char_name}
+                                if isinstance(session, dict) and session.get("host_user_id"):
+                                    _lead_pc2 = db.get_character(int(session["host_user_id"]), session_id=session_id) or _lead_pc2
+                                _sc_info2 = _classify_pair_sc2(
+                                    session,
+                                    _lead_pc2,
+                                    (upserted_scan or c),
+                                    factions=_sc_fac2,
+                                    social_ties=_sc_ties2,
+                                    kinship_relation=_kin_rel2,
+                                )
+                                _tie_kw2: dict = {
+                                    "closeness": 80,
+                                    "turn": turn_num_scan,
+                                    "origin": "gameplay",
+                                    "supersede": False,
+                                    "allow_player_sibling_taboo": bool(_kin_rel2 == "sibling" and _is_p_init2),
+                                }
+                                if _sc_info2 and _sc_info2.get("scandal_type"):
+                                    _tie_kw2["visibility"] = "secret"
+                                    _tie_kw2["metadata"] = {
+                                        "scandal_type": str(_sc_info2["scandal_type"]),
+                                        "witnessed_by": [],
+                                        "hushed_by": [],
+                                    }
+                                rg.form_tie(
+                                    session_id,
+                                    "player",
+                                    c_key_sc,
+                                    rg.TIETYPE_DATING,
+                                    **_tie_kw2,
+                                )
+                                rg.materialize_and_save_relations(session_id, c_npc_id)
                         except Exception:
                             pass
 

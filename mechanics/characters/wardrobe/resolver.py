@@ -13,8 +13,6 @@ from typing import Any, Iterable, Mapping
 from content import scenario_data
 from mechanics.characters.rosters.roster_tags import (
     is_child_record,
-    is_youth_age_group,
-    resolve_record_age_group,
 )
 from mechanics.world.calendar import (
     is_scene_sheltered_or_indoor,
@@ -773,9 +771,8 @@ def _resolve_seasonal_wardrobe_inputs(
             active_w = w_res.get("active") if isinstance(w_res.get("active"), Mapping) else {}
             weather_arch = str(active_w.get("archetype") or "clear").strip().lower()
 
-    age_group = resolve_record_age_group(npc, scen_key=scen_key)
-    npc_is_youth = bool(is_child_record(npc, scen_key=scen_key) or is_youth_age_group(age_group))
-    child_in_scene = npc_is_youth or bool(sess.get("_has_child_romance_block"))
+    npc_is_child = bool(is_child_record(npc, scen_key=scen_key))
+    child_in_scene = npc_is_child or bool(sess.get("_has_child_romance_block"))
     if not child_in_scene:
         for sc_n in sess.get("current_npcs") or ():
             if isinstance(sc_n, Mapping) and is_child_record(sc_n, scen_key=scen_key):
@@ -847,7 +844,7 @@ def _resolve_seasonal_wardrobe_inputs(
         "on_festival_outing": on_outing,
         "scenario_tags": scen_tags,
         "is_nsfw": nsfw_allowed,
-        "is_youth": npc_is_youth,
+        "is_youth": npc_is_child,
     }
 
 

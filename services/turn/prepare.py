@@ -1368,6 +1368,49 @@ async def _reconcile_client_direct_choice(
             })
             return cleaned
 
+    # 3d. Lone-Witness Scandal Hush Utility Choice
+    _raw_topic_id_dc = str(raw_dc.get("topic_id") or cleaned.get("topic_id") or "").strip()
+    if (
+        not active_enemies
+        and (cand_sub_intent == "hush_secret" or _raw_topic_id_dc.startswith("utility:hush_secret:"))
+    ):
+        _sc_partner_k = str(raw_dc.get("scandal_partner_key") or cleaned.get("scandal_partner_key") or "").strip().lower()
+        if not _sc_partner_k and _raw_topic_id_dc.startswith("utility:hush_secret:"):
+            _sc_partner_k = _raw_topic_id_dc.split("utility:hush_secret:", 1)[1].strip().lower()
+        _cand_h_tgt = str(raw_dc.get("target_npc") or cleaned.get("target_npc") or "").strip()
+        _raw_h_stat = str(raw_dc.get("stat") or "CHA").strip().upper()
+        _eff_h_stat = _raw_h_stat if _raw_h_stat in ("CHA", "INT", "STR") else "CHA"
+        _valid_hush = False
+        if session_id and _sc_partner_k:
+            def _check_hush_tie() -> bool:
+                with db.ReadUnitOfWork():
+                    t_rows = db.get_session_active_social_ties(int(session_id)) or []
+                    for tr in t_rows:
+                        td = dict(tr)
+                        if str(td.get("visibility") or "").strip().lower() != "witnessed":
+                            continue
+                        pa = str(td.get("person_a_key") or "").strip().lower()
+                        pb = str(td.get("person_b_key") or "").strip().lower()
+                        if (pa == "player" and pb == _sc_partner_k) or (pb == "player" and pa == _sc_partner_k):
+                            return True
+                    return False
+            _valid_hush = await adb(_check_hush_tie)
+        if _valid_hush:
+            cleaned.update({
+                "stat": _eff_h_stat,
+                "requirement": 7,
+                "mp_cost": 0,
+                "intent": "social",
+                "sub_intent": "hush_secret",
+                "scandal_partner_key": _sc_partner_k,
+                "target_npc": _cand_h_tgt,
+                "action_category": "social",
+                "label": raw_lbl or f"Hush {_cand_h_tgt or 'witness'}",
+            })
+            return cleaned
+        cleaned.pop("sub_intent", None)
+        cleaned.pop("scandal_partner_key", None)
+
     # 6D. Server-side Anomalous Site Puzzle / Harvest Reconciliation
     if (
         not active_enemies
@@ -4236,6 +4279,14 @@ async def prepare_and_roll_action(
         or (classification.get("sub_intent") if is_custom else "")
         or ""
     )
+    act_topic_id = str(chosen.get("topic_id") or raw_pick.get("topic_id") or "").strip()
+    act_scandal_partner_key = str(
+        chosen.get("scandal_partner_key") or raw_pick.get("scandal_partner_key") or ""
+    ).strip().lower()
+    if act_topic_id.startswith("utility:hush_secret:"):
+        act_sub_intent = "hush_secret"
+        if not act_scandal_partner_key:
+            act_scandal_partner_key = act_topic_id.split("utility:hush_secret:", 1)[1].strip().lower()
     act_prop_action = _coerce_prop_action(
         ((raw_pick.get("prop_action") or _nested_pick.get("prop_action")) if _allow_raw_prop else "")
         or chosen.get("prop_action")
@@ -4316,6 +4367,7 @@ async def prepare_and_roll_action(
     resolved_intent = {
         "intent": act_intent,
         "sub_intent": act_sub_intent,
+        "scandal_partner_key": act_scandal_partner_key,
         "target_npc": act_target or "",
         "target_prop_slug": req_target_prop_slug,
         "prop_action": act_prop_action,
@@ -4600,6 +4652,7 @@ async def prepare_and_roll_action(
         "action_category": act_cat,
         "intent": act_intent,
         "sub_intent": act_sub_intent,
+        "scandal_partner_key": act_scandal_partner_key,
         "target_npc": act_target or "",
         "target_prop_slug": _coerce_target_prop_slug(
             req_target_prop_slug

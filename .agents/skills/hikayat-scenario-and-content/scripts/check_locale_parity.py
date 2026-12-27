@@ -21,24 +21,20 @@ if str(REPO_ROOT) not in sys.path:
 import localization  # noqa: E402
 
 PLACEHOLDER_RE = re.compile(r"\{\{([A-Za-z0-9_]+)\}\}|\{([A-Za-z0-9_]+)\}")
-PY_DICT_ATTRS: Tuple[str, ...] = (
-    "ENEMY_AFFIXES",
-    "ITEM_ICON_KEYWORDS",
-    "FOLKLORE_SANCTUARY_LABELS",
-    "QUEST_UI_LABELS",
-    "ANOMALOUS_SITE_UI_LABELS",
-)
-PY_PLACEHOLDER_DICTS: Tuple[str, ...] = (
-    "QUEST_UI_LABELS",
-    "ANOMALOUS_SITE_UI_LABELS",
-)
-PY_NONEMPTY_SEQ_ATTRS: Tuple[str, ...] = (
-    "TWO_HANDED_KEYWORDS",
-    "TWO_HANDED_ARCHETYPES",
-    "DIALOGUE_EXIT_PHRASES",
-    "DIALOGUE_INIT_PREFIXES",
-    "MOVEMENT_PREFIXES",
-)
+
+
+def _discover_python_locale_attrs(en_mod: Any) -> Tuple[List[str], List[str]]:
+    """Auto-discover uppercase dict and non-empty sequence tables exported by `localization.en`."""
+    dict_attrs: List[str] = []
+    seq_attrs: List[str] = []
+    for name, val in sorted(vars(en_mod).items()):
+        if not name.isupper() or name.startswith("_"):
+            continue
+        if isinstance(val, dict):
+            dict_attrs.append(name)
+        elif isinstance(val, (list, tuple)) and len(val) > 0:
+            seq_attrs.append(name)
+    return dict_attrs, seq_attrs
 
 
 def _extract_placeholders(text: Any) -> Set[str]:
@@ -107,27 +103,29 @@ def _check_python_locales() -> Dict[str, Any]:
     seq_missing: Dict[str, List[str]] = {}
     issue_count = 0
     en_mod = localization.LOCALES["en"]
+    dict_attrs, seq_attrs = _discover_python_locale_attrs(en_mod)
 
-    for attr in PY_DICT_ATTRS:
-        base_dict = getattr(en_mod, attr, {}) or {}
-        base_keys = set(base_dict.keys())
+    for attr in dict_attrs:
+        base_dict = getattr(en_mod, attr, {})
+        base_flat = _flatten_json(base_dict) if isinstance(base_dict, dict) else {}
+        base_keys = set(base_flat.keys())
         attr_report: Dict[str, Dict[str, List[str]]] = {}
         for lang in localization.SUPPORTED_LOCALES:
             if lang == "en":
                 continue
-            cur_dict = getattr(localization.LOCALES[lang], attr, {}) or {}
-            cur_keys = set(cur_dict.keys())
+            cur_dict = getattr(localization.LOCALES[lang], attr, None)
+            cur_flat = _flatten_json(cur_dict) if isinstance(cur_dict, dict) else {}
+            cur_keys = set(cur_flat.keys())
             missing = sorted(base_keys - cur_keys)
             extra = sorted(cur_keys - base_keys)
             ph_mismatches: List[str] = []
-            if attr in PY_PLACEHOLDER_DICTS:
-                for key in sorted(base_keys & cur_keys):
-                    expected_ph = _extract_placeholders(base_dict[key])
-                    actual_ph = _extract_placeholders(cur_dict[key])
-                    if expected_ph != actual_ph:
-                        ph_mismatches.append(
-                            f"{key} (en={sorted(expected_ph)}, {lang}={sorted(actual_ph)})"
-                        )
+            for key in sorted(base_keys & cur_keys):
+                expected_ph = _extract_placeholders(base_flat[key])
+                actual_ph = _extract_placeholders(cur_flat[key])
+                if expected_ph != actual_ph:
+                    ph_mismatches.append(
+                        f"{key} (en={sorted(expected_ph)}, {lang}={sorted(actual_ph)})"
+                    )
             if missing or extra or ph_mismatches:
                 issue_count += len(missing) + len(extra) + len(ph_mismatches)
                 attr_report[lang] = {
@@ -140,12 +138,14 @@ def _check_python_locales() -> Dict[str, Any]:
 
     for lang in localization.SUPPORTED_LOCALES:
         mod = localization.LOCALES[lang]
-        empty_attrs = [attr for attr in PY_NONEMPTY_SEQ_ATTRS if not getattr(mod, attr, None)]
+        empty_attrs = [attr for attr in seq_attrs if not getattr(mod, attr, None)]
         if empty_attrs:
             issue_count += len(empty_attrs)
             seq_missing[lang] = empty_attrs
 
     return {
+        "tables_checked": len(dict_attrs),
+        "sequences_checked": len(seq_attrs),
         "dict_diffs": dict_diffs,
         "empty_sequences": seq_missing,
         "issues": issue_count,
@@ -230,7 +230,9 @@ def main(argv: List[str] | None = None) -> int:
         print(
             f"Locale parity across {len(localization.SUPPORTED_LOCALES)} languages "
             f"({', '.join(localization.SUPPORTED_LOCALES)}): "
-            f"{json_report.get('total_en_keys', 0)} JSON keys checked."
+            f"{json_report.get('total_en_keys', 0)} JSON keys, "
+            f"{py_report.get('tables_checked', 0)} Python dict table(s), "
+            f"{py_report.get('sequences_checked', 0)} sequence table(s) checked."
         )
         if args.check_usage:
             print(

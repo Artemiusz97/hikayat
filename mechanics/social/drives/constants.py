@@ -229,24 +229,17 @@ KIN_TABOO_ROLE_TOKENS: tuple[str, ...] = (
 )
 
 NON_FLIRT_ROLE_TOKENS: tuple[str, ...] = (
-    "teacher",
-    "professor",
-    "faculty",
-    "principal",
-    "vice-principal",
-    "dean",
-    "headmaster",
-    "counselor",
-    "custodian",
-    "janitor",
-    "merchant",
-    "shopkeeper",
-    "vendor",
-    "clerk",
-    "cashier",
     "parent",
     "mother",
     "father",
+    "mom",
+    "dad",
+    "stepmother",
+    "stepfather",
+    "guardian",
+    "grandmother",
+    "grandfather",
+    "grandparent",
 )
 
 SUPPRESSING_COMPOSURE_STATES: frozenset[str] = frozenset({"cold_shoulder", "walked_away"})

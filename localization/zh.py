@@ -1051,6 +1051,14 @@ ELEMENT_LABELS = {
     "cryo": "低温",
 }
 
+SCANDAL_STRINGS = {
+    "scandal_kin_exposed": "{witness}刚在{location}撞见{player}和{partner}举止过分亲密——所有人都不敢相信兄妹/姐弟之间竟越过了这条界线！",
+    "scandal_authority_exposed": "消息迅速传开：{witness}在{location}撞见{player}与{partner}有不正当关系，高层对此震怒。",
+    "scandal_rival_exposed": "背叛传闻瞬间引爆：{witness}发现{player}在{location}私会{partner}，敌对派系已斥之为通敌！",
+    "scandal_infidelity_exposed": "重大丑闻：{witness}在{location}当场撞见{player}背着伴侣与{partner}幽会！",
+    "hush_secret_label": "让{witness}对您和{partner}的事保密（起誓守秘）",
+}
+
 GROUPED_WARD_LABELS = {
     "thermal_ward": "热能防护",
     "storm_ward": "风暴防护",

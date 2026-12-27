@@ -383,19 +383,34 @@ def preload_presence_context(
     if sid > 0 and eff_node_id and eff_node_id != SHARED_ABSTRACT_RESIDENCE_NODE and isinstance(target_node, dict):
         t_ntype = str(target_node.get("node_type") or "").strip().upper()
         t_state_zp = parse_node_state(target_node)
+        hier_roles = get_node_hierarchy_roles_in_memory(eff_node_id, nodes_by_id)
         is_bare_zone = (
             t_ntype == "ZONE"
             and not t_state_zp.get("venue_profile")
             and not t_state_zp.get("npc_slots")
         )
+        parent_suppresses_patrons = False
+        if t_ntype == "ROOM" and not t_state_zp.get("venue_profile") and not t_state_zp.get("npc_slots"):
+            p_room_node = nodes_by_id.get(str(target_node.get("parent_id") or "").strip())
+            if isinstance(p_room_node, dict) and str(p_room_node.get("node_type") or "").strip().upper() == "ROOM":
+                if str(parse_node_state(p_room_node).get("venue_profile") or "").strip().lower() == "none":
+                    parent_suppresses_patrons = True
+            if not parent_suppresses_patrons:
+                p_fac_node = hier_roles.get("facility")
+                if (
+                    isinstance(p_fac_node, dict)
+                    and not is_civic_or_multi_wing_hub_node(p_fac_node, scen_key=eff_scen)
+                    and str(parse_node_state(p_fac_node).get("venue_profile") or "").strip().lower() == "none"
+                ):
+                    parent_suppresses_patrons = True
         is_no_patron_node = (
             is_bare_zone
+            or parent_suppresses_patrons
             or str(t_state_zp.get("venue_profile") or "").strip().lower() == "none"
             or is_private_home_or_wilderness(target_node, eff_node_id, eff_loc, None)
             or is_discreet_or_secluded_room(target_node)
         )
         if not is_no_patron_node:
-            hier_roles = get_node_hierarchy_roles_in_memory(eff_node_id, nodes_by_id)
             parent_zone = hier_roles.get("zone")
             if isinstance(parent_zone, dict):
                 cand_zid = str(parent_zone.get("node_id") or "").strip()
@@ -432,6 +447,11 @@ def preload_presence_context(
             else (f"Zone ➔ {chain[0]} ➔ {chain[1]}" if len(chain) == 2 else (eff_loc or str(target_node.get("name") or "")))
         )
         t_meta = parse_node_state(target_node)
+        explicit_room_vp = str(t_meta.get("venue_profile") or "").strip().lower()
+        has_explicit_room_profile = bool(
+            (explicit_room_vp and explicit_room_vp != "none")
+            or isinstance(t_meta.get("npc_slots"), Mapping)
+        )
         t_role = str(target_node.get("space_role") or t_meta.get("space_role") or "").strip().lower()
         is_priv_room = (
             bool(t_meta.get("is_player_residence"))
@@ -447,7 +467,13 @@ def preload_presence_context(
         parent_id = str(target_node.get("parent_id") or "").strip()
         parent_node = nodes_by_id.get(parent_id) if parent_id else None
         parent_is_hub = bool(parent_node and is_civic_or_multi_wing_hub_node(parent_node, scen_key=eff_scen))
-        if room_is_shop:
+        if (
+            has_explicit_room_profile
+            and not t_meta.get("is_player_residence")
+            and is_node_staffable(target_node, scen_key=eff_scen)
+        ):
+            seed_node_id = eff_node_id
+        elif room_is_shop:
             if (
                 parent_node
                 and str(parent_node.get("node_type") or "").upper() == "FACILITY"

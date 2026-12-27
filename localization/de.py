@@ -1064,6 +1064,14 @@ ELEMENT_LABELS = {
     "cryo": "Kryo",
 }
 
+SCANDAL_STRINGS = {
+    "scandal_kin_exposed": "{witness} hat {player} und {partner} an {location} viel zu vertraut erwischt — alle sind schockiert, dass Geschwister diese Grenze überschreiten!",
+    "scandal_authority_exposed": "Es spricht sich rasend schnell herum: {witness} hat {player} an {location} bei einer ungebührlichen Affäre mit {partner} ertappt. Die Führung ist außer sich.",
+    "scandal_rival_exposed": "Verratsgerüchte kochen hoch, nachdem {witness} {player} an {location} heimlich mit {partner} gesehen hat — rivalisierende Fraktionen sprechen von Verrat!",
+    "scandal_infidelity_exposed": "Großer Skandal: {witness} hat {player} an {location} hinter dem Rücken des eigenen Partners heimlich mit {partner} erwischt!",
+    "hush_secret_label": "{witness} wegen dir und {partner} zum Schweigen bringen (Geheimhaltung schwören)",
+}
+
 GROUPED_WARD_LABELS = {
     "thermal_ward": "Thermoschutz",
     "storm_ward": "Sturmschutz",

@@ -1970,7 +1970,15 @@
     "partner_context_current": "Aktueller Partner",
     "partner_context_fwb": "Freundschaft Plus",
     "partner_context_hookup": "Lockeres Abenteuer",
-    "partner_context_affair": "Heimliche Affäre"
+    "partner_context_affair": "Heimliche Affäre",
+    "scandal_secret": "Geheim",
+    "scandal_witnessed": "Beobachtet",
+    "scandal_exposed": "Skandal",
+    "scandal_lingering": "Gerüchte",
+    "scandal_tooltip_secret": "Diese heikle Beziehung wird vor der Öffentlichkeit geheim gehalten.",
+    "scandal_tooltip_witnessed": "Jemand hat dieses Geheimnis beobachtet — bring den Zeugen zum Schweigen.",
+    "scandal_tooltip_exposed": "Diese Beziehung ist ein offener Skandal und zieht scharfe Kritik auf sich.",
+    "scandal_tooltip_lingering": "Der erste Aufruhr hat sich gelegt, doch geflüsterte Gerüchte bleiben."
   },
   "phone": {
     "load_older_messages": "Ältere Nachrichten laden",

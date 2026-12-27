@@ -10,7 +10,7 @@ from typing import Any, Dict, Mapping
 from mechanics.characters.persona.core import is_male_gender as _canon_is_male_gender
 from mechanics.characters.rosters.roster_tags import (
     derive_age_group,
-    is_youth_age_group,
+    is_student_age_group,
     normalize_age_group,
     normalize_standing,
 )
@@ -217,7 +217,7 @@ def _extract_meta_flags(npc: Mapping[str, Any], scen_key: str) -> dict[str, Any]
         or basic.get("is_student_operative")
         or srt == "student_peer"
         or standing in ("Freshman", "Sophomore", "Junior", "Senior", "Student")
-        or (is_youth_age_group(age_grp) and genre_family in ("high_school", "anomalous_high") and standing not in ("Faculty", "Staff", "Citizen", "Youth Peer"))
+        or (is_student_age_group(age_grp) and genre_family in ("high_school", "anomalous_high") and standing not in ("Faculty", "Staff", "Citizen", "Youth Peer"))
     )
 
     is_special_agent = bool(

@@ -701,6 +701,56 @@ def _build_zone_pool_partner_map(
     return partner_by_npc_id
 
 
+def _patron_archetype_weight(
+    row: Mapping[str, Any],
+    archetype_weights: Mapping[str, Any],
+) -> float:
+    if not archetype_weights:
+        return 1.0
+    basic = row.get("basic_info") if isinstance(row.get("basic_info"), Mapping) else {}
+    raw_arch = str(
+        basic.get("zone_pool_archetype")
+        or basic.get("archetype")
+        or row.get("archetype")
+        or row.get("role")
+        or ""
+    ).strip().lower().replace(" ", "_")
+    if not raw_arch:
+        return 1.0
+    if raw_arch in archetype_weights:
+        try:
+            return max(0.05, float(archetype_weights[raw_arch]))
+        except (TypeError, ValueError):
+            return 1.0
+    for k, v in archetype_weights.items():
+        k_low = str(k or "").strip().lower().replace(" ", "_")
+        if k_low and (k_low in raw_arch or raw_arch in k_low):
+            try:
+                return max(0.05, float(v))
+            except (TypeError, ValueError):
+                return 1.0
+    return 1.0
+
+
+def _weighted_shuffle_pool(
+    pool: list[dict[str, Any]],
+    archetype_weights: Mapping[str, Any],
+    rng: random.Random,
+) -> list[dict[str, Any]]:
+    pool.sort(key=lambda r: str(r.get("npc_id") or ""))
+    if not archetype_weights or len(pool) <= 1:
+        rng.shuffle(pool)
+        return pool
+    scored: list[tuple[float, str, dict[str, Any]]] = []
+    for row in pool:
+        w = _patron_archetype_weight(row, archetype_weights)
+        u = max(1e-9, rng.random())
+        # Efraimidis-Spirakis weighted random ordering (descending key).
+        scored.append((u ** (1.0 / w), str(row.get("npc_id") or ""), row))
+    scored.sort(key=lambda item: (-item[0], item[1]))
+    return [item[2] for item in scored]
+
+
 def select_zone_pool_patrons_for_node(
     session_id: int,
     node: Mapping[str, Any],
@@ -712,10 +762,13 @@ def select_zone_pool_patrons_for_node(
     block_key: str,
     desired_count: int,
     existing_ids: set[str] | None = None,
+    facility_node_id: str | None = None,
+    blueprint: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Deterministically select `zone_pool` patrons for a venue node.
 
-    Applies ~50% Favorite Haunt preference for citizens whose `hangout_node_id == node_id`,
+    Applies ~50% Favorite Haunt preference for citizens whose `hangout_node_id` matches
+    the room or its owning `FACILITY`, weights selection by `blueprint.patron_slots.archetype_weights`,
     and claims active `social_ties` pairs atomically when at least 2 seats remain.
     """
     _ = (realm_node, scen_key)
@@ -729,6 +782,23 @@ def select_zone_pool_patrons_for_node(
     if not nid or not zid:
         return []
 
+    eff_fac_id = str(facility_node_id or "").strip()
+    if not eff_fac_id and str(node.get("node_type") or "").strip().upper() == "ROOM":
+        parent_id = str(node.get("parent_id") or "").strip()
+        if parent_id and parent_id != zid:
+            eff_fac_id = parent_id
+    haunt_targets = {t for t in (nid, eff_fac_id) if t}
+
+    raw_weights: Mapping[str, Any] = {}
+    if isinstance(blueprint, Mapping):
+        p_slots = blueprint.get("patron_slots")
+        if isinstance(p_slots, Mapping) and isinstance(p_slots.get("archetype_weights"), Mapping):
+            raw_weights = {
+                str(k).strip().lower().replace(" ", "_"): v
+                for k, v in p_slots["archetype_weights"].items()
+                if str(k or "").strip()
+            }
+
     exclude = {str(x).strip().lower() for x in (existing_ids or set()) if str(x or "").strip()}
     zone_rows = _existing_zone_pool_rows(db.get_world_roster(sid, include_legacy_rosters=False) or [], zid)
     eligible = [r for r in zone_rows if _is_patron_eligible(r, exclude)]
@@ -741,12 +811,10 @@ def select_zone_pool_patrons_for_node(
         _derive_seed_int(f"{session_seed}:{sid}:{int(day)}:{str(block_key).strip().lower()}:{nid}:zone_pool_patrons")
     )
 
-    haunt_pool = [r for r in eligible if str(r.get("hangout_node_id") or "").strip() == nid]
-    other_pool = [r for r in eligible if str(r.get("hangout_node_id") or "").strip() != nid]
-    haunt_pool.sort(key=lambda r: str(r.get("npc_id") or ""))
-    other_pool.sort(key=lambda r: str(r.get("npc_id") or ""))
-    rng.shuffle(haunt_pool)
-    rng.shuffle(other_pool)
+    haunt_pool = [r for r in eligible if str(r.get("hangout_node_id") or "").strip() in haunt_targets]
+    other_pool = [r for r in eligible if str(r.get("hangout_node_id") or "").strip() not in haunt_targets]
+    haunt_pool = _weighted_shuffle_pool(haunt_pool, raw_weights, rng)
+    other_pool = _weighted_shuffle_pool(other_pool, raw_weights, rng)
 
     selected: list[dict[str, Any]] = []
     claimed_ids: set[str] = set()

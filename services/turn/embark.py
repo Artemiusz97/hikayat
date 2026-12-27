@@ -148,14 +148,31 @@ async def start_adventure(
             eff_char_class = existing_char_class or safe_default_class
 
         from mechanics.characters.rosters.origin_mode import is_child_player_profile
+        from mechanics.characters.rosters.roster_tags import (
+            AGE_GROUP_YOUNG_ADULT,
+            PLAYER_ADULT_AGE_GROUPS,
+            normalize_age_group,
+        )
         from mechanics.items.equipment.slots import is_undergarment_slots_enabled
 
         merged_app_for_age = {**char_app, **(dict(appearance) if isinstance(appearance, dict) else {})}
+        coerce_adult_agent_age = bool(
+            is_anom_hs
+            and eff_origin == "adult"
+            and normalize_age_group(merged_app_for_age.get("age_group") or char.get("age_group"))
+            not in PLAYER_ADULT_AGE_GROUPS
+        )
+        if coerce_adult_agent_age:
+            merged_app_for_age["age_group"] = AGE_GROUP_YOUNG_ADULT
         char_for_age = {**dict(char), "appearance": merged_app_for_age}
         session_stub = {
             "scenario": scenario_key,
             "origin_mode": eff_origin,
-            "player_age_group": user_settings.get("player_age_group") or merged_app_for_age.get("age_group"),
+            "player_age_group": (
+                AGE_GROUP_YOUNG_ADULT
+                if coerce_adult_agent_age
+                else (user_settings.get("player_age_group") or merged_app_for_age.get("age_group"))
+            ),
         }
         is_child_embark = is_child_player_profile(session_stub, char_for_age)
         is_nsfw_embark = is_undergarment_slots_enabled(scenario_key, is_child=is_child_embark)
@@ -272,6 +289,15 @@ async def start_adventure(
                 await adb(db.update_character_stats, canonical_id, stats)
 
         app_update = dict(appearance or {})
+        if (
+            is_anom_hs
+            and eff_origin == "adult"
+            and normalize_age_group(
+                app_update.get("age_group") or char_app.get("age_group") or char.get("age_group")
+            )
+            not in PLAYER_ADULT_AGE_GROUPS
+        ):
+            app_update["age_group"] = AGE_GROUP_YOUNG_ADULT
         if stature is not None and str(stature).strip().lower() not in ("auto", "__auto__"):
             app_update["stature"] = str(stature).strip()
         if physique is not None and str(physique).strip().lower() not in ("auto", "__auto__"):

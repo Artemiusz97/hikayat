@@ -5,6 +5,7 @@ Does not belong here: SQLite schema definitions (`db/`) or pre-turn directive em
 """
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any
 
@@ -296,6 +297,134 @@ def _commit_epistemic_and_sandbox_actions(ctx: _SocialPostTurnContext) -> None:
                     )
         except Exception as _ep_err:
             log.warning("Failed committing epistemic containment action: %s", _ep_err)
+
+    # Resolve lone-witness scandal `hush_secret` actions
+    if session_id and actions:
+        _hush_acts = [
+            _ha for _ha in actions
+            if isinstance(_ha, dict)
+            and (
+                str(_ha.get("sub_intent") or "").strip().lower() == "hush_secret"
+                or str(_ha.get("topic_id") or "").strip().startswith("utility:hush_secret:")
+            )
+        ]
+        if _hush_acts:
+            try:
+                from mechanics.phone.gossip_feed import queue_scandal_gossip_post as _queue_sc_gossip
+                from mechanics.social.relationships import relationship_graph as _rg_hush
+                from mechanics.social.relationships.scandal import (
+                    evaluate_witness_scandal_reaction as _eval_w_sc_react,
+                    resolve_hush_attempt as _resolve_hush,
+                )
+
+                _h_day = max(1, int((session.get("current_day") if isinstance(session, dict) else 1) or 1))
+                _h_turn = int(
+                    (outcome.get("_target_turn") if isinstance(outcome, dict) else 0)
+                    or (session.get("turn_count") if isinstance(session, dict) else 0)
+                    or 1
+                )
+                _h_lang = str((session.get("language") if isinstance(session, dict) else "en") or "en").strip().lower().split("-")[0][:2] or "en"
+                _h_loc = str((outcome.get("location") if isinstance(outcome, dict) else "") or (session.get("current_location") if isinstance(session, dict) else "") or "")
+                _h_lead_char = (party[0][0] if party and isinstance(party[0], (tuple, list)) else (party[0] if party else {})) or {}
+                _h_player_name = str(_h_lead_char.get("name") or "Player").strip() or "Player"
+                _h_factions = db.get_factions(int(session_id)) or []
+                _h_ties = [dict(r) for r in (db.get_session_active_social_ties(int(session_id)) or [])]
+
+                for _ha in _hush_acts:
+                    _w_raw = str(_ha.get("target_npc") or "").strip()
+                    _w_key = _rg_hush.canonical_person_key(_w_raw) if _w_raw else ""
+                    _p_key_hint = str(_ha.get("scandal_partner_key") or "").strip().lower()
+                    if not _p_key_hint and str(_ha.get("topic_id") or "").startswith("utility:hush_secret:"):
+                        _p_key_hint = str(_ha["topic_id"]).split("utility:hush_secret:", 1)[1].strip().lower()
+                    _chk = _ha.get("check")
+                    if isinstance(_chk, dict):
+                        _chk_tier = str(_chk.get("tier") or ("success" if _chk.get("succeeded") else "fail"))
+                    elif _chk is not None:
+                        _chk_tier = str(getattr(_chk, "tier", "") or ("success" if getattr(_chk, "succeeded", False) else "fail"))
+                    else:
+                        _chk_tier = str(_ha.get("tier") or ("success" if _ha.get("success") else "fail"))
+
+                    _target_tie = None
+                    _target_meta: dict = {}
+                    _target_partner_k = ""
+                    for _tr in _h_ties:
+                        if str(_tr.get("visibility") or "").strip().lower() != "witnessed":
+                            continue
+                        _pa = str(_tr.get("person_a_key") or "").strip().lower()
+                        _pb = str(_tr.get("person_b_key") or "").strip().lower()
+                        if "player" not in (_pa, _pb):
+                            continue
+                        _pk = _pb if _pa == "player" else _pa
+                        if _p_key_hint and _pk != _p_key_hint:
+                            continue
+                        _rm = _tr.get("metadata_json")
+                        _pm = json.loads(_rm) if isinstance(_rm, str) and _rm.strip() else (_rm if isinstance(_rm, dict) else {})
+                        if not str(_pm.get("scandal_type") or "").strip():
+                            continue
+                        _ws = {str(w).strip().lower() for w in (_pm.get("witnessed_by") or ()) if str(w).strip()}
+                        _hs = {str(h).strip().lower() for h in (_pm.get("hushed_by") or ()) if str(h).strip()}
+                        if _w_key and _w_key not in (_ws - _hs):
+                            continue
+                        _target_tie = _tr
+                        _target_meta = dict(_pm)
+                        _target_partner_k = _pk
+                        if not _w_key and (_ws - _hs):
+                            _w_key = sorted(_ws - _hs)[0]
+                        break
+                    if _target_tie is None or not _target_partner_k:
+                        continue
+
+                    _h_res = _resolve_hush(
+                        _target_meta,
+                        _w_key,
+                        _chk_tier,
+                        current_day=_h_day,
+                        current_turn=_h_turn,
+                    )
+                    _rg_hush.update_tie_scandal_state(
+                        int(session_id),
+                        "player",
+                        _target_partner_k,
+                        visibility=_h_res["visibility"],
+                        metadata=_h_res["metadata"],
+                        turn=_h_turn,
+                    )
+                    if _h_res["backlash"] and _h_res["exposed"]:
+                        _sc_type_h = str(_target_meta.get("scandal_type") or "")
+                        _p_ct = db.get_contact(int(session_id), _target_partner_k, first_char_id) or {}
+                        _p_disp = str(_p_ct.get("name") or _target_partner_k.replace("_", " ").title()).strip()
+                        _w_ct = db.get_contact(int(session_id), _w_key, first_char_id) or {"name": _w_raw or _w_key.replace("_", " ").title()}
+                        _w_disp = str(_w_ct.get("name") or _w_raw or _w_key.replace("_", " ").title()).strip()
+                        _queue_sc_gossip(
+                            int(session_id),
+                            _sc_type_h,
+                            _h_player_name,
+                            _p_disp,
+                            _w_disp,
+                            _h_loc,
+                            language=_h_lang,
+                        )
+                        _react_h = _eval_w_sc_react(_w_ct, _sc_type_h, "exposed", is_hot=True)
+                        _aff_dh = int(_react_h.get("affinity_delta") or 0)
+                        if _aff_dh != 0 and _w_disp:
+                            db.update_relationship_score(int(session_id), _w_disp, _aff_dh, character_id=first_char_id)
+                        _frep_dh = int(_react_h.get("faction_rep_delta") or 0)
+                        if _frep_dh != 0 and _h_factions:
+                            _pc_fid_h = str(_h_lead_char.get("faction_id") or "").strip().lower()
+                            _tf_h = next(
+                                (
+                                    fr for fr in _h_factions
+                                    if str(fr.get("id") or fr.get("faction_id") or "").strip().lower() == _pc_fid_h
+                                    or str(fr.get("name") or "").strip().lower() == _pc_fid_h
+                                ),
+                                _h_factions[0] if _sc_type_h in ("authority_taboo", "rival_faction_taboo") else None,
+                            )
+                            if isinstance(_tf_h, dict) and _tf_h.get("name"):
+                                db.upsert_faction(int(session_id), name=str(_tf_h["name"]), delta_score=_frep_dh)
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception as _hush_err:
+                log.warning("Failed resolving hush_secret action: %s", _hush_err)
 
     # D9 Social Sandbox actions (wingman_matchmake, mediate_feud, stir_rivalry, win_over_partner)
     _sandbox_sub_set = {"wingman_matchmake", "mediate_feud", "stir_rivalry", "win_over_partner"}

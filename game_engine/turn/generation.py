@@ -61,7 +61,7 @@ def get_narrative_requirements(
             "STRICTLY FORBIDDEN: Do NOT use meme slang or breathless high-fantasy optimism."
         ),
         "witty": (
-            "VOICE (Witty): Dry deadpan irony in the narrator's prose, `@@TITLE`, and `@@CHOICES` (Pratchett / BG3 narrator wit). "
+            "VOICE (Witty): Dry deadpan irony in the narrator's prose, `@@TITLE`, and `@@CHOICES` (dry deadpan narrator wit). "
             "Keep NPC spoken quotes grounded in each NPC's own canonical personality. "
             "STRICTLY FORBIDDEN: Do NOT use Gen-Z/internet meme slang or fourth-wall mechanical terms."
         ),

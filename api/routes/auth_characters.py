@@ -1659,6 +1659,7 @@ def _format_character_dict(char: dict | None, *, session: dict | None = None) ->
     from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
     from mechanics.characters.rosters.roster_tags import (
         AGE_GROUP_YOUNG_ADULT,
+        PLAYER_ADULT_AGE_GROUPS,
         PLAYER_SELECTABLE_AGE_GROUPS,
         normalize_age_group,
     )
@@ -1679,6 +1680,9 @@ def _format_character_dict(char: dict | None, *, session: dict | None = None) ->
         sess_ctx["scenario"] = d["scenario"]
     age_profile = resolve_player_age_profile(sess_ctx, d)
     is_age_locked = bool(age_profile.get("age_locked_by_scenario"))
+    is_adult_field_agent = bool(age_profile.get("is_adult_field_agent"))
+    if is_adult_field_agent and eff_age_group not in PLAYER_ADULT_AGE_GROUPS:
+        eff_age_group = str(age_profile.get("age_group") or AGE_GROUP_YOUNG_ADULT)
     d["age_locked_by_scenario"] = is_age_locked
     d["age_group"] = str(age_profile.get("age_group") or eff_age_group) if is_age_locked else eff_age_group
 
@@ -2500,7 +2504,10 @@ async def update_character_appearance(req: CharacterAppearanceUpdateRequest, req
         target_char = char
 
     from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
-    from mechanics.characters.rosters.roster_tags import normalize_age_group
+    from mechanics.characters.rosters.roster_tags import (
+        PLAYER_ADULT_AGE_GROUPS,
+        normalize_age_group,
+    )
 
     is_active_char = bool(char and int(target_char["id"]) == int(char["id"])) or bool(target_char.get("is_active"))
     eff_sid = target_char.get("active_session_id")
@@ -2531,6 +2538,11 @@ async def update_character_appearance(req: CharacterAppearanceUpdateRequest, req
                         detail="Age Group is locked to Teen in the active school scenario.",
                     )
                 appearance_update.pop("age_group", None)
+            elif age_profile.get("is_adult_field_agent") and validated_age not in PLAYER_ADULT_AGE_GROUPS:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Age Group must be an adult tier for an Adult Field Agent session.",
+                )
             elif validated_age is not None:
                 appearance_update["age_group"] = validated_age
             else:

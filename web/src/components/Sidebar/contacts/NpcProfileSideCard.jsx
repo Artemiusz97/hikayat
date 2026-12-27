@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { StatusEffectBadge } from '../character/CharacterSheet';
 import { getRelationshipTier } from '../codex/CodexPanel';
+import { getScandalPillMeta } from './scandalBadge';
 import NpcDossierBody, {
   defaultBulletRenderer as renderBulletPoints,
   isRedundantAgentTierGrade,
@@ -304,8 +305,24 @@ const NpcProfileSideCard = ({
 
         {/* Relationship Tier + Affinity Meter */}
         <div className="space-y-1">
-          <div className="flex items-center justify-between text-xs">
-            <span className={`font-bold ${tier.color}`}>{tier.label}</span>
+          <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className={`font-bold ${tier.color}`}>{tier.label}</span>
+              {(() => {
+                const scandalPill = getScandalPillMeta(npc.scandal_status, t);
+                if (!scandalPill) return null;
+                return (
+                  <span
+                    title={scandalPill.tooltip}
+                    data-testid="profile-scandal-pill"
+                    data-scandal-state={scandalPill.key}
+                    className={`text-[9.5px] px-1.5 py-0.5 rounded font-semibold uppercase leading-tight whitespace-normal ${scandalPill.className}`}
+                  >
+                    {scandalPill.label}
+                  </span>
+                );
+              })()}
+            </div>
             <span className="font-mono text-[11px] font-semibold text-gray-300 tabular-nums">
               {score > 0 ? `+${score}` : score}
             </span>

@@ -253,10 +253,12 @@ def _build_npc_dict(
     race = str(record.get("race") or basic.get("race") or "human").strip() or "human"
     grade = str(record.get("grade") or basic.get("grade") or "").strip()
     age_group = str(record.get("age_group") or basic.get("age_group") or "").strip()
-    raw_age = record.get("age")
-    if raw_age is None or raw_age == "":
-        raw_age = basic.get("age")
-    has_raw_age = raw_age is not None and raw_age != "" and not isinstance(raw_age, bool)
+    if not age_group:
+        from mechanics.characters.rosters.roster_tags import AGE_GROUP_CHILD, is_legacy_underage_numeric
+        for _cand_age in (record.get("age"), basic.get("age")):
+            if is_legacy_underage_numeric(_cand_age):
+                age_group = AGE_GROUP_CHILD
+                break
     club = str(record.get("club") or basic.get("club") or "").strip()
     clique = str(record.get("clique") or basic.get("clique") or "").strip()
     faction = str(record.get("faction") or record.get("faction_key") or basic.get("faction") or "").strip()
@@ -268,8 +270,6 @@ def _build_npc_dict(
         basic["role"] = role
     if age_group and "age_group" not in basic:
         basic["age_group"] = age_group
-    if has_raw_age and basic.get("age") in (None, ""):
-        basic["age"] = raw_age
     if grade and "grade" not in basic:
         basic["grade"] = grade
     if gender and "gender" not in basic:
@@ -304,8 +304,6 @@ def _build_npc_dict(
     }
     if hh_role:
         entry["household_role"] = hh_role
-    if has_raw_age:
-        entry["age"] = raw_age
     return entry
 
 
@@ -387,6 +385,148 @@ def _spawn_fallback_npc(
     return dict(spawned) if isinstance(spawned, Mapping) and _extract_npc_name(spawned) else None
 
 
+def _is_student_record(record: Mapping[str, Any]) -> bool:
+    """Return True for school-roster or active high-school student records."""
+    origin = str(record.get("origin") or "").strip().lower()
+    if origin == "school_roster":
+        return True
+    basic = _parse_json_mapping(record.get("basic_info") or record.get("basic_info_json"))
+    shift_profile = str(record.get("shift_profile") or basic.get("shift_profile") or "").strip().lower()
+    if shift_profile == "student":
+        return True
+    role_low = str(record.get("role") or basic.get("role") or record.get("occupation") or "").strip().lower()
+    grade_low = str(record.get("grade") or basic.get("grade") or "").strip().lower()
+    if grade_low in ("freshman", "sophomore", "junior", "senior", "student"):
+        return True
+    if any(tok in role_low for tok in ("student", "classmate", "class representative")):
+        return True
+    age_low = str(record.get("age_group") or basic.get("age_group") or "").strip().lower()
+    if age_low == "teen" and (record.get("club") or basic.get("club")):
+        if not any(tok in role_low for tok in ("teacher", "professor", "faculty", "principal", "counselor", "agent", "operative")):
+            return True
+    return False
+
+
+def _matches_enclave_species(record: Mapping[str, Any], allowed_species: set[str]) -> bool:
+    """Return True when a candidate's race matches at least one allowed enclave species entry."""
+    if not allowed_species:
+        return True
+    basic = _parse_json_mapping(record.get("basic_info") or record.get("basic_info_json"))
+    raw_race = str(record.get("race") or basic.get("race") or "").strip().lower()
+    if not raw_race:
+        return False
+    race_base = raw_race.split(":", 1)[0].strip()
+    race_norm = raw_race.replace("_", " ").replace(":", " ")
+    for sp in allowed_species:
+        sp_clean = sp.strip().lower()
+        if not sp_clean:
+            continue
+        if raw_race == sp_clean or race_base == sp_clean or sp_clean in race_norm:
+            return True
+        if sp_clean.replace("_", " ") in race_norm:
+            return True
+    return False
+
+
+def _is_eligible_for_isolated_enclave(
+    record: Mapping[str, Any],
+    *,
+    enclave_village_key: str,
+    enclave_species: set[str],
+    realm_id: str,
+    nodes_by_id: Mapping[str, Mapping[str, Any]],
+) -> bool:
+    """Reject cross-realm, student, agency, or off-species candidates for isolated/hidden enclaves."""
+    basic = _parse_json_mapping(record.get("basic_info") or record.get("basic_info_json"))
+    origin = str(record.get("origin") or "").strip().lower()
+    rec_village = str(record.get("folklore_village") or basic.get("folklore_village") or basic.get("veil_village_key") or "").strip().lower()
+    is_folklore_tagged = bool(
+        record.get("is_folklore_villager")
+        or basic.get("is_folklore_villager")
+        or str(record.get("anomalous_npc_tag") or basic.get("anomalous_npc_tag") or "").strip().lower() in ("folklore_villager", "folklore_local")
+        or rec_village
+    )
+    if enclave_village_key and rec_village and rec_village != enclave_village_key and enclave_village_key not in ("crossroads",):
+        return False
+    if origin in ("school_roster", "town_roster", "agent_roster", "campus_seed") and not is_folklore_tagged:
+        return False
+    if _is_student_record(record) and not is_folklore_tagged:
+        return False
+    if realm_id and nodes_by_id:
+        from mechanics.world.locations.realms import get_node_realm_id_in_memory
+
+        for loc_key in ("workplace_node_id", "home_node_id"):
+            loc_val = str(record.get(loc_key) or basic.get(loc_key) or "").strip()
+            if loc_val and loc_val in nodes_by_id:
+                cand_realm = get_node_realm_id_in_memory(loc_val, nodes_by_id)
+                if cand_realm and cand_realm != realm_id:
+                    return False
+            elif loc_val and not is_folklore_tagged and any(tok in loc_val.lower() for tok in ("campus", "academy", "school", "city center", "downtown")):
+                return False
+    if enclave_species and not _matches_enclave_species(record, enclave_species):
+        return False
+    return True
+
+
+def _resolve_hook_node_demographic_context(
+    session_id: int | None,
+    hook_ctx: Mapping[str, Any],
+    location: str,
+    scen_key: str,
+) -> dict[str, Any]:
+    """Compute enclave isolation and campus flags for the hook's target location."""
+    from mechanics.world.locations.realms import get_node_hierarchy_roles_in_memory
+    from mechanics.world.presence.world_schedule import is_campus_node_or_location
+    from mechanics.world.venues.slot_resolver import resolve_zone_demographic_policy
+    from mechanics.world.venues.venue_templates import parse_node_state
+
+    nodes_by_id: dict[str, dict[str, Any]] = {}
+    target_node: dict[str, Any] | None = None
+    zone_node: dict[str, Any] | None = None
+    realm_node: dict[str, Any] | None = None
+    if session_id is not None:
+        raw_nodes = db.get_session_world_nodes(session_id) or []
+        nodes_by_id = {
+            str(n.get("node_id") or "").strip(): dict(n)
+            for n in raw_nodes
+            if isinstance(n, Mapping) and n.get("node_id")
+        }
+        cand_nid = str(hook_ctx.get("location_node_id") or "").strip()
+        if not cand_nid and location:
+            cand_nid = str(db.resolve_node_id_from_location(session_id, location) or "").strip()
+        if cand_nid and cand_nid in nodes_by_id:
+            target_node = nodes_by_id[cand_nid]
+            hier = get_node_hierarchy_roles_in_memory(cand_nid, nodes_by_id)
+            zone_node = hier.get("zone")
+            realm_node = hier.get("realm")
+    demo_policy = resolve_zone_demographic_policy(zone_node, realm_node=realm_node, scen_key=scen_key)
+    z_state = parse_node_state(zone_node) if isinstance(zone_node, Mapping) else {}
+    is_isolated_enclave = not bool(demo_policy.get("npc_spillover", True))
+    enclave_species = {str(s).strip().lower() for s in (demo_policy.get("species_pool") or ()) if str(s or "").strip()}
+    enclave_village_key = str(z_state.get("veil_village_key") or demo_policy.get("pool_key") or "").strip().lower()
+    if enclave_village_key == "default":
+        enclave_village_key = ""
+    realm_id = str((realm_node or {}).get("node_id") or "").strip()
+    is_campus_location = is_campus_node_or_location(
+        target_node,
+        nodes_by_id.get(str((target_node or {}).get("parent_id") or "").strip()) if target_node else None,
+        location_str=location,
+        session_id=session_id,
+        scen_key=scen_key,
+    )
+    return {
+        "nodes_by_id": nodes_by_id,
+        "target_node": target_node,
+        "zone_node": zone_node,
+        "realm_node": realm_node,
+        "realm_id": realm_id,
+        "is_isolated_enclave": is_isolated_enclave,
+        "enclave_species": enclave_species,
+        "enclave_village_key": enclave_village_key,
+        "is_campus_location": is_campus_location,
+    }
+
+
 def bind_hook_cast(
     session: dict[str, Any],
     hook_ctx: Mapping[str, Any],
@@ -450,10 +590,26 @@ def bind_hook_cast(
         return []
 
     roster_cache: dict[str, list[dict[str, Any]]] = {}
+    demo_ctx = _resolve_hook_node_demographic_context(session_id, hook_ctx, location, eff_scen)
+    is_isolated_enclave = bool(demo_ctx["is_isolated_enclave"])
+    enclave_species = demo_ctx["enclave_species"]
+    enclave_village_key = demo_ctx["enclave_village_key"]
+    target_realm_id = demo_ctx["realm_id"]
+    nodes_by_id = demo_ctx["nodes_by_id"]
+    is_campus_location = bool(demo_ctx["is_campus_location"])
 
     def _load_roster(source_key: str, slot: Mapping[str, Any]) -> list[dict[str, Any]]:
         if session_id is None:
             return []
+        if source_key == "folklore_roster":
+            if "folklore_roster" not in roster_cache:
+                raw_fk = session.get("folklore_villager_roster") if isinstance(session, Mapping) else None
+                if raw_fk is None:
+                    sess_meta = db.get_session_meta(session_id) or {}
+                    raw_fk = sess_meta.get("folklore_villager_roster")
+                members = [dict(r) for r in (raw_fk or []) if isinstance(r, Mapping)]
+                roster_cache["folklore_roster"] = members
+            return roster_cache["folklore_roster"]
         if source_key == "household_family":
             hh_keys = _extract_household_keys(session, slot)
             cache_k = "household_family:" + "|".join(hh_keys)
@@ -544,14 +700,21 @@ def bind_hook_cast(
         spawned_fallback = False
 
         if requested_source != "role_fallback":
+            hint_toks_low = set(_tokenize_hint(role_hint))
+            wants_school_role = bool(hint_toks_low & (_STUDENT_TOKENS | _TEACHER_TOKENS))
             cascade: list[str] = []
-            if requested_source == "faction_roster":
-                cascade.extend(["faction_roster", "agent_roster"])
-            elif requested_source in _ROSTER_CASCADE_ORDER:
-                cascade.append(requested_source)
-            for src in _ROSTER_CASCADE_ORDER:
-                if src not in cascade:
-                    cascade.append(src)
+            if is_isolated_enclave:
+                cascade.extend(["folklore_roster", "world_roster"])
+            else:
+                if requested_source == "faction_roster":
+                    cascade.extend(["faction_roster", "agent_roster"])
+                elif requested_source in _ROSTER_CASCADE_ORDER:
+                    cascade.append(requested_source)
+                for src in _ROSTER_CASCADE_ORDER:
+                    if src not in cascade:
+                        if not is_campus_location and not wants_school_role and src == "school_roster":
+                            continue
+                        cascade.append(src)
 
             for src in cascade:
                 candidates = _load_roster(src, slot)
@@ -563,6 +726,22 @@ def bind_hook_cast(
                 for cand in candidates:
                     cand_name = _extract_npc_name(cand)
                     if not cand_name or cand_name.lower() in bound_names:
+                        continue
+                    if is_isolated_enclave and not _is_eligible_for_isolated_enclave(
+                        cand,
+                        enclave_village_key=enclave_village_key,
+                        enclave_species=enclave_species,
+                        realm_id=target_realm_id,
+                        nodes_by_id=nodes_by_id,
+                    ):
+                        continue
+                    if (
+                        not is_isolated_enclave
+                        and not is_campus_location
+                        and src == "world_roster"
+                        and not wants_school_role
+                        and _is_student_record(cand)
+                    ):
                         continue
                     score = _score_candidate_for_source(
                         cand,

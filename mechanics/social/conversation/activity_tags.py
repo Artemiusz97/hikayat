@@ -366,13 +366,6 @@ def _npc_role_probe(npc: Mapping[str, Any]) -> str:
 def _is_eligible_for_studying(npc: Mapping[str, Any], venue: str) -> bool:
     basic = npc.get("basic_info") if isinstance(npc.get("basic_info"), Mapping) else {}
     age_group = str(npc.get("age_group") or basic.get("age_group") or "").strip().lower()
-    raw_age = npc.get("age") if npc.get("age") is not None else basic.get("age")
-    age_num: int | None = None
-    if raw_age is not None and str(raw_age).strip() != "":
-        try:
-            age_num = int(raw_age)
-        except (TypeError, ValueError):
-            age_num = None
     role_probe = _npc_role_probe(npc)
     non_student_toks = (
         "journalist", "reporter", "correspondent", "writer", "investigator",
@@ -386,8 +379,6 @@ def _is_eligible_for_studying(npc: Mapping[str, Any], venue: str) -> bool:
     if any(tok in role_probe for tok in non_student_toks):
         return False
     if age_group in ("adult", "middle_aged", "elder", "senior"):
-        return False
-    if age_num is not None and age_num >= 22:
         return False
     is_explicit_student = any(
         tok in role_probe

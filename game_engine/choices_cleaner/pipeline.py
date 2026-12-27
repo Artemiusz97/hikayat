@@ -176,6 +176,7 @@ _PRESERVED_EXTRA_CHOICE_KEYS = (
     "_tactical_cover_choice",
     "action_lens",
     "sub_intent",
+    "scandal_partner_key",
     "is_combat_sim_choice",
     "is_desire_room_choice",
 )

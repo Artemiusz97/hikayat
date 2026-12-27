@@ -53,6 +53,7 @@ from .person_generator import (
     generate_person_name,
     generate_person_name_with_surname,
     generate_role,
+    generate_role_for_age_group,
     get_scenario_cultures,
     is_spatial_or_object_homonym_name,
 )

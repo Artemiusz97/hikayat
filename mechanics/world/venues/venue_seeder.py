@@ -354,20 +354,24 @@ def _normalize_scenario_key(scen_key: str) -> str:
     return str(scenario_data.COMMON_SCENARIO_ALIASES.get(sk, sk)).strip().lower()
 
 
-def _resolve_node_zone_and_realm(
+def _resolve_node_hierarchy_context(
     session_id: int,
     node: Mapping[str, Any] | None,
     nodes_by_id: Mapping[str, Mapping[str, Any]] | None = None,
-) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None, dict[str, Any] | None, dict[str, Any] | None]:
     if not isinstance(node, Mapping):
-        return None, None
+        return None, None, None, None
     zone_node: dict[str, Any] | None = None
     realm_node: dict[str, Any] | None = None
+    facility_node: dict[str, Any] | None = None
+    parent_node: dict[str, Any] | None = None
     cur_type = str(node.get("node_type") or "").strip().upper()
     if cur_type == "ZONE":
         zone_node = dict(node)
     elif cur_type == "REALM":
         realm_node = dict(node)
+    elif cur_type == "FACILITY":
+        facility_node = dict(node)
 
     ancestors: list[Mapping[str, Any]] = []
     if nodes_by_id is not None:
@@ -385,14 +389,27 @@ def _resolve_node_zone_and_realm(
         if nid:
             ancestors = list(db.get_node_ancestors(int(session_id), nid) or [])
 
+    if ancestors:
+        parent_node = dict(ancestors[0])
     for anc in ancestors:
         if not isinstance(anc, Mapping):
             continue
         atype = str(anc.get("node_type") or "").strip().upper()
+        if facility_node is None and atype == "FACILITY":
+            facility_node = dict(anc)
         if zone_node is None and atype == "ZONE":
             zone_node = dict(anc)
         if realm_node is None and atype == "REALM":
             realm_node = dict(anc)
+    return zone_node, realm_node, facility_node, parent_node
+
+
+def _resolve_node_zone_and_realm(
+    session_id: int,
+    node: Mapping[str, Any] | None,
+    nodes_by_id: Mapping[str, Mapping[str, Any]] | None = None,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    zone_node, realm_node, _, _ = _resolve_node_hierarchy_context(session_id, node, nodes_by_id=nodes_by_id)
     return zone_node, realm_node
 
 
@@ -434,7 +451,15 @@ def _resolve_casualty_turnover_policy(
         vsk = str(basic.get("venue_slot_key") or "").strip()
         target_skey = vsk.split(":", 1)[1].strip().lower() if ":" in vsk else ""
         row_role = str(row.get("role") or basic.get("role") or "").strip().lower()
-        bp = resolve_node_slot_blueprint(node, scen_key=scen_key)
+        _cas_z, _cas_r, _cas_f, _cas_p = _resolve_node_hierarchy_context(int(row.get("session_id") or 0), node)
+        bp = resolve_node_slot_blueprint(
+            node,
+            scen_key=scen_key,
+            zone_node=_cas_z,
+            realm_node=_cas_r,
+            facility_node=_cas_f,
+            parent_node=_cas_p,
+        )
         for slot in bp.get("staff_slots") or ():
             if not isinstance(slot, Mapping):
                 continue
@@ -694,8 +719,15 @@ def ensure_venue_staff_seeded(
         if not db.is_in_readonly_uow() and (
             is_school_scenario(eff_scen) or scenario_data.has_school_campus_mechanics(eff_scen)
         ):
-            zone_node, realm_node = _resolve_node_zone_and_realm(sid, node)
-            blueprint = resolve_node_slot_blueprint(node, scen_key=eff_scen, zone_node=zone_node, realm_node=realm_node)
+            zone_node, realm_node, facility_node, parent_node = _resolve_node_hierarchy_context(sid, node)
+            blueprint = resolve_node_slot_blueprint(
+                node,
+                scen_key=eff_scen,
+                zone_node=zone_node,
+                realm_node=realm_node,
+                facility_node=facility_node,
+                parent_node=parent_node,
+            )
             _apply_student_part_time_overlays(blueprint.get("staff_slots") or ())
         return existing
 
@@ -705,8 +737,15 @@ def ensure_venue_staff_seeded(
         if isinstance(r.get("basic_info"), Mapping)
     }
 
-    zone_node, realm_node = _resolve_node_zone_and_realm(sid, node)
-    blueprint = resolve_node_slot_blueprint(node, scen_key=eff_scen, zone_node=zone_node, realm_node=realm_node)
+    zone_node, realm_node, facility_node, parent_node = _resolve_node_hierarchy_context(sid, node)
+    blueprint = resolve_node_slot_blueprint(
+        node,
+        scen_key=eff_scen,
+        zone_node=zone_node,
+        realm_node=realm_node,
+        facility_node=facility_node,
+        parent_node=parent_node,
+    )
     demo_policy = resolve_zone_demographic_policy(zone_node, realm_node=realm_node, scen_key=eff_scen)
 
     base_slots: list[dict[str, Any]] = []
@@ -842,12 +881,17 @@ def _collect_roamer_stop_tags(
     if bp_profile and bp_profile != "none":
         fallback_tags.add(bp_profile)
 
-    name_low = str(node.get("name") or "").strip().lower()
-    for tag, keywords in _NAME_STOP_TAGS:
-        if any(kw in name_low for kw in keywords):
-            fallback_tags.add(tag)
-    if str(node.get("category") or "").strip().lower() == "commercial" and any(kw in name_low for kw in ROAMER_HUB_KEYWORDS):
-        fallback_tags.add("commercial_hub")
+    has_explicit_venue_tags = bool(
+        isinstance(state.get("venue_tags"), (list, tuple, set)) and state.get("venue_tags")
+        or isinstance(state.get("profile_tags"), (list, tuple, set)) and state.get("profile_tags")
+    )
+    if not has_explicit_venue_tags and raw_profile != "industrial_site":
+        name_low = str(node.get("name") or "").strip().lower()
+        for tag, keywords in _NAME_STOP_TAGS:
+            if any(kw in name_low for kw in keywords):
+                fallback_tags.add(tag)
+        if str(node.get("category") or "").strip().lower() == "commercial" and any(kw in name_low for kw in ROAMER_HUB_KEYWORDS):
+            fallback_tags.add("commercial_hub")
 
     return explicit_tags, fallback_tags
 
@@ -877,7 +921,7 @@ def _select_roamer_candidate_records(
         state_json = parse_node_state(n)
         if not nid or nid == SHARED_ABSTRACT_RESIDENCE_NODE:
             continue
-        if ntype == "ROOM" or is_civic_or_multi_wing_hub_node(n, scen_key=scen_key):
+        if ntype != "FACILITY" or is_civic_or_multi_wing_hub_node(n, scen_key=scen_key):
             continue
         if str(state_json.get("venue_profile") or "").strip().lower() == "none":
             continue
@@ -1208,8 +1252,15 @@ def slot_fill_custom_action_role(
     if evaluate_venue_slot_modifiers(node, world_events=eff_events).get("suppressed"):
         return None
 
-    zone_node, realm_node = _resolve_node_zone_and_realm(sid, node)
-    blueprint = resolve_node_slot_blueprint(node, scen_key=eff_scen, zone_node=zone_node, realm_node=realm_node)
+    zone_node, realm_node, facility_node, parent_node = _resolve_node_hierarchy_context(sid, node)
+    blueprint = resolve_node_slot_blueprint(
+        node,
+        scen_key=eff_scen,
+        zone_node=zone_node,
+        realm_node=realm_node,
+        facility_node=facility_node,
+        parent_node=parent_node,
+    )
     demo_policy = resolve_zone_demographic_policy(zone_node, realm_node=realm_node, scen_key=eff_scen)
 
     node_name = str(node.get("name") or "").strip()
@@ -1871,8 +1922,15 @@ def assign_or_resolve_student_part_time_overlay(
     if bool(node_meta.get("nsfw_only")):
         return None
 
-    zone_node, realm_node = _resolve_node_zone_and_realm(sid, node)
-    bp = resolve_node_slot_blueprint(node, scen_key=eff_scen, zone_node=zone_node, realm_node=realm_node)
+    zone_node, realm_node, facility_node, parent_node = _resolve_node_hierarchy_context(sid, node)
+    bp = resolve_node_slot_blueprint(
+        node,
+        scen_key=eff_scen,
+        zone_node=zone_node,
+        realm_node=realm_node,
+        facility_node=facility_node,
+        parent_node=parent_node,
+    )
     target_slot = next(
         (s for s in (bp.get("staff_slots") or ()) if isinstance(s, Mapping) and str(s.get("slot_key") or "").strip() == skey),
         None,
@@ -1887,7 +1945,7 @@ def assign_or_resolve_student_part_time_overlay(
     slot_occ = str(target_slot.get("occupation") or "").strip()
     if (
         is_prohibited_teen_civilian_workplace(nid, node_name)
-        or not is_allowed_teen_part_time_venue(nid, node_name, slot_role)
+        or not is_allowed_teen_part_time_venue(nid, node_name, slot_role, allow_from_blueprint=True)
         or is_prohibited_teen_civilian_role(slot_role, slot_occ)
     ):
         return None
@@ -2559,7 +2617,15 @@ def _check_hq_requisition_counter_access(
     }
 
     if (not faction_scope or not (archs & _HQ_REQUISITION_ARCHETYPES)) and isinstance(eff_node, Mapping):
-        bp = resolve_node_slot_blueprint(eff_node, scen_key=eff_scen)
+        _hq_z, _hq_r, _hq_f, _hq_p = _resolve_node_hierarchy_context(int(session_id or 0), eff_node)
+        bp = resolve_node_slot_blueprint(
+            eff_node,
+            scen_key=eff_scen,
+            zone_node=_hq_z,
+            realm_node=_hq_r,
+            facility_node=_hq_f,
+            parent_node=_hq_p,
+        )
         for slot in (bp.get("staff_slots") or ()):
             if not isinstance(slot, Mapping):
                 continue
@@ -2814,10 +2880,23 @@ def _evaluate_shop_staff_availability_core(
             or bool(room_meta.get("is_discreet"))
             or str(node.get("privacy_level") or "").strip().lower() in ("private", "discreet", "semi_private")
         )
+        is_hard_priv_room = (
+            bool(room_meta.get("is_player_residence"))
+            or str(node.get("space_role") or room_meta.get("space_role") or "").strip().lower() == "alcove"
+            or str(node.get("privacy_level") or "").strip().lower() == "private"
+        )
         room_has_explicit_flag = bool(room_meta.get("has_merchant_shop") or room_meta.get("has_shop"))
         room_has_bp_merchant = False
-        if not room_has_explicit_flag and not is_priv_room and not has_shop_keyword and room_meta.get("venue_profile"):
-            bp_room = resolve_node_slot_blueprint(node, scen_key=eff_scen)
+        if not room_has_explicit_flag and not is_hard_priv_room and (room_meta.get("venue_profile") or not is_priv_room):
+            _rm_z, _rm_r, _rm_f, _rm_p = _resolve_node_hierarchy_context(sid, node, nodes_by_id=nodes_map)
+            bp_room = resolve_node_slot_blueprint(
+                node,
+                scen_key=eff_scen,
+                zone_node=_rm_z,
+                realm_node=_rm_r,
+                facility_node=_rm_f,
+                parent_node=_rm_p,
+            )
             room_has_bp_merchant = any(
                 bool(s.get("merchant_archetypes"))
                 for s in (bp_room.get("staff_slots") or ())
@@ -2825,7 +2904,8 @@ def _evaluate_shop_staff_availability_core(
             )
         room_is_shop = False if room_meta.get("is_player_residence") else bool(
             room_has_explicit_flag
-            or (not is_priv_room and (has_shop_keyword or room_meta.get("is_minor_club_hq") or room_has_bp_merchant))
+            or room_has_bp_merchant
+            or (not is_priv_room and (has_shop_keyword or room_meta.get("is_minor_club_hq")))
         )
         if not room_is_shop:
             return _availability_result(

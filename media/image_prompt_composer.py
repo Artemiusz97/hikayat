@@ -491,13 +491,15 @@ def _strip_child_nsfw_tags(text: str) -> str:
 
 
 def format_age_group_tags(age_group: str = "", gender: str = "", race: str = "") -> str:
-    """Maps 6-tier age_group to calibrated Danbooru age tags (skipping feral beastfolk & teen/young_adult)."""
+    """Maps 6-tier age_group to calibrated Danbooru age tags (mapping 'teen' to 'young adult', skipping feral beastfolk)."""
     r_low = str(race or "").strip().lower()
     if r_low in ("kitsune:myobu_fox", "ghoul:canid"):
         return ""
     ag = normalize_age_group(age_group)
     if ag == AGE_GROUP_CHILD:
         return "young child"
+    if ag == "teen":
+        return "teen"
     if not ag or ag not in (AGE_GROUP_ADULT, AGE_GROUP_MIDDLE_AGED, AGE_GROUP_ELDER):
         return ""
     is_fem = is_female_gender(gender)

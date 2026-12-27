@@ -9,7 +9,12 @@ import re
 from typing import Any, Mapping
 
 from content import load_slot_secrets_catalog, load_venue_profiles_catalog, scenario_data
-from mechanics.world.venues.venue_templates import parse_node_state, select_venue_template
+from mechanics.world.venues.venue_templates import (
+    is_civic_or_multi_wing_hub_node,
+    is_node_staffable,
+    parse_node_state,
+    select_venue_template,
+)
 
 
 _FALLBACK_TEMPLATE_TO_PROFILE: dict[str, str] = {
@@ -123,7 +128,7 @@ def _resolve_fallback_profile_key(tpl_key: str, location_name: str) -> str:
             return "bakery"
         return "cafe"
     if tpl_key == "tavern_inn":
-        if any(k in low for k in ("nightclub", "club", "lounge")) or " bar" in f" {low}":
+        if re.search(r"\b(?:nightclub|club|lounge|bar)\b", low):
             return "bar_nightlife"
         return "tavern_inn"
     if tpl_key == "clothing_boutique" and "arcade" in low:
@@ -137,9 +142,10 @@ def resolve_node_slot_blueprint(
     scen_key: str,
     zone_node: Mapping[str, Any] | None = None,
     realm_node: Mapping[str, Any] | None = None,
+    facility_node: Mapping[str, Any] | None = None,
+    parent_node: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Resolve staff/patron slot blueprint for a world node from explicit metadata or keyword fallback."""
-    _ = (zone_node, realm_node)
+    """Resolve staff/patron slot blueprint for a world node from explicit metadata, parent inheritance, or keyword fallback."""
     if not isinstance(node, Mapping):
         return {
             "profile_key": "none",
@@ -227,6 +233,51 @@ def resolve_node_slot_blueprint(
             "source": "explicit",
         }
 
+    # Untagged ROOM inheritance from explicit parent ROOM "none" or non-hub parent FACILITY blueprint
+    node_type = str(node.get("node_type") or "").strip().upper()
+    node_id = str(node.get("node_id") or node.get("id") or "").strip()
+    if node_type == "ROOM" and not npc_slots:
+        if isinstance(parent_node, Mapping):
+            p_type = str(parent_node.get("node_type") or "").strip().upper()
+            p_id = str(parent_node.get("node_id") or parent_node.get("id") or "").strip()
+            p_state = parse_node_state(parent_node)
+            p_profile = str(p_state.get("venue_profile") or "").strip().lower()
+            if p_type == "ROOM" and p_id != node_id and p_profile == "none":
+                return {
+                    "profile_key": "none",
+                    "staff_slots": [],
+                    "patron_slots": {},
+                    "allowed_custom_roles": [],
+                    "source": "none",
+                    "inherited_from": p_id,
+                }
+        if isinstance(facility_node, Mapping):
+            fac_id = str(facility_node.get("node_id") or facility_node.get("id") or "").strip()
+            if fac_id and fac_id != node_id:
+                fac_state = parse_node_state(facility_node)
+                fac_profile = str(fac_state.get("venue_profile") or "").strip().lower()
+                fac_npc_slots = fac_state.get("npc_slots")
+                if not is_civic_or_multi_wing_hub_node(facility_node, scen_key=norm_scen) and (
+                    fac_profile or isinstance(fac_npc_slots, Mapping)
+                ):
+                    if fac_profile == "none":
+                        return {
+                            "profile_key": "none",
+                            "staff_slots": [],
+                            "patron_slots": {},
+                            "allowed_custom_roles": [],
+                            "source": "none",
+                            "inherited_from": fac_id,
+                        }
+                    inherited_bp = resolve_node_slot_blueprint(
+                        facility_node,
+                        scen_key=norm_scen,
+                        zone_node=zone_node,
+                        realm_node=realm_node,
+                    )
+                    inherited_bp["inherited_from"] = fac_id
+                    return inherited_bp
+
     # Fallback: keyword inference via select_venue_template()
     location_name = str(node.get("name") or "").strip()
     category = str(node.get("category") or "").strip()
@@ -236,6 +287,20 @@ def resolve_node_slot_blueprint(
         scen_key=norm_scen,
         node=dict(node),
     )
+
+    if (
+        not npc_slots
+        and node_type == "FACILITY"
+        and tpl_key == "general_shop"
+        and not is_node_staffable(node, scen_key=norm_scen)
+    ):
+        return {
+            "profile_key": "none",
+            "staff_slots": [],
+            "patron_slots": {},
+            "allowed_custom_roles": [],
+            "source": "none",
+        }
 
     staff_slots = []
     seen_keys: set[str] = set()
@@ -384,7 +449,11 @@ def resolve_zone_demographic_policy(
 
 
 def find_slot_secret(scen_key: str, node_id: str, slot_key: str) -> dict[str, Any] | None:
-    """Look up a hidden NPC slot secret from `slot_secrets.json` by scenario, node_id, and slot_key."""
+    """Look up a hidden NPC slot secret from `slot_secrets.json` by scenario, node_id, and slot_key.
+
+    Supports optional `scenario_families` list on entries, and lets `anomalous_high_school`
+    inherit `anomalous_incursions` city secrets when no AHS-specific entry overrides the slot.
+    """
     norm_scen = _normalize_scenario_key(scen_key)
     nid = str(node_id or "").strip().lower()
     skey = str(slot_key or "").strip().lower()
@@ -396,13 +465,25 @@ def find_slot_secret(scen_key: str, node_id: str, slot_key: str) -> dict[str, An
     if not isinstance(secrets, list):
         return None
 
+    inherited_match: Mapping[str, Any] | None = None
     for entry in secrets:
         if not isinstance(entry, Mapping):
             continue
-        e_scen = str(entry.get("scenario_family") or "").strip().lower()
         e_nid = str(entry.get("node_id") or "").strip().lower()
         e_skey = str(entry.get("slot_key") or "").strip().lower()
         e_legacy = str(entry.get("legacy_slot_id") or "").strip().lower()
-        if e_scen == norm_scen and e_nid == nid and (e_skey == skey or (e_legacy and e_legacy == skey)):
+        if e_nid != nid or (e_skey != skey and not (e_legacy and e_legacy == skey)):
+            continue
+        e_scen = str(entry.get("scenario_family") or "").strip().lower()
+        extra_fams = {
+            str(f or "").strip().lower()
+            for f in (entry.get("scenario_families") or ())
+            if str(f or "").strip()
+        }
+        if e_scen == norm_scen or norm_scen in extra_fams:
             return copy.deepcopy(dict(entry))
+        if norm_scen == "anomalous_high_school" and e_scen == "anomalous_incursions" and inherited_match is None:
+            inherited_match = entry
+    if inherited_match is not None:
+        return copy.deepcopy(dict(inherited_match))
     return None

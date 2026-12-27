@@ -618,6 +618,77 @@ def generate_role(scenario: str = "fantasy", hash_val: int = None) -> str:
     return random.choice(roles)
 
 
+_ROLE_KEYWORDS_BY_AGE_GROUP: dict[str, tuple[str, ...]] = {
+    "teen": (
+        "student", "classmate", "peer", "senior", "junior", "freshman", "sophomore",
+        "apprentice", "intern", "rookie", "novice", "trainee", "club", "childhood friend",
+        "initiate", "acolyte", "scout", "courier", "helper", "assistant",
+    ),
+    "young_adult": (
+        "apprentice", "trainee", "intern", "junior", "rookie", "barista", "clerk",
+        "runner", "scout", "freelancer", "adventurer", "operative", "artist", "musician",
+        "student", "grad", "specialist", "courier", "waiter", "waitress", "assistant",
+    ),
+    "adult": (
+        "teacher", "professor", "instructor", "coach", "nurse", "doctor", "detective",
+        "officer", "guard", "merchant", "shopkeeper", "manager", "engineer", "scientist",
+        "researcher", "operative", "agent", "handler", "smith", "blacksmith", "alchemist",
+        "healer", "physician", "chef", "bartender", "captain", "analyst", "curator",
+    ),
+    "middle_aged": (
+        "principal", "director", "chief", "commander", "veteran", "owner", "proprietor",
+        "professor", "doctor", "magistrate", "judge", "guildmaster", "merchant",
+        "landlord", "landlady", "supervisor", "captain", "senior", "minister",
+        "inspector", "warden", "overseer", "bartender", "innkeeper", "teacher",
+    ),
+    "elder": (
+        "elder", "retired", "retiree", "veteran", "archmage", "sage", "grandmaster",
+        "patriarch", "matriarch", "oracle", "prophet", "hermit", "emeritus",
+        "keeper", "archivist", "curator", "mentor", "old", "venerable",
+    ),
+}
+
+_FALLBACK_ROLES_BY_AGE_GROUP: dict[str, tuple[str, ...]] = {
+    "teen": ("Fellow Student", "Club Member", "Former Classmate", "Academy Senior", "Apprentice"),
+    "young_adult": ("Junior Associate", "Freelancer", "Local Regular", "Travelling Adventurer", "Former Classmate"),
+    "adult": ("Local Professional", "Town Resident", "Shopkeeper", "Field Specialist", "Educator"),
+    "middle_aged": ("Senior Specialist", "Shop Proprietor", "Veteran Advisor", "Department Head", "Town Elder"),
+    "elder": ("Retired Veteran", "Village Elder", "Archivist", "Retired Educator", "Senior Patron"),
+}
+
+
+def generate_role_for_age_group(scenario: str = "fantasy", age_group: str = "young_adult", hash_val: int = None) -> str:
+    """Selects a scenario role aligned with `age_group` (falling back cleanly to age-appropriate defaults)."""
+    ag = str(age_group or "young_adult").strip().lower()
+    if ag not in _ROLE_KEYWORDS_BY_AGE_GROUP:
+        ag = "young_adult"
+    raw_roles = _get_scenario_data(scenario, "roles")
+    if not isinstance(raw_roles, list) or not raw_roles:
+        raw_roles = _get_scenario_data("default", "roles")
+    keywords = _ROLE_KEYWORDS_BY_AGE_GROUP[ag]
+    matched: list[str] = []
+    if isinstance(raw_roles, list):
+        for r in raw_roles:
+            r_str = str(r or "").strip()
+            r_low = r_str.lower()
+            if not r_str:
+                continue
+            if ag in ("adult", "middle_aged", "elder") and any(
+                stu_tok in r_low for stu_tok in ("freshman", "sophomore", "classmate", "high school student")
+            ):
+                continue
+            if ag == "teen" and any(
+                old_tok in r_low for old_tok in ("retired", "retiree", "elder", "principal", "director", "professor", "veteran", "grandmaster")
+            ):
+                continue
+            if any(kw in r_low for kw in keywords):
+                matched.append(r_str)
+    pool = matched if matched else list(_FALLBACK_ROLES_BY_AGE_GROUP[ag])
+    if hash_val is not None:
+        return pool[abs(int(hash_val) * 17 + 13) % len(pool)]
+    return random.choice(pool)
+
+
 def generate_neutral_npc(scenario: str = "fantasy", gender: str = "") -> dict:
     """Generates a nameless/neutral NPC package with name and role."""
     name = generate_person_name(scenario=scenario, gender=gender)

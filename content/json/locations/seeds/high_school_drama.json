@@ -9,7 +9,9 @@
       "sensory": "Echoes of rhythmic school bells, muffled lectures from classroom doors, crisp scent of cedar chalkboards and textbook paper, and bright daylight streaming through tall windows.",
       "demographic_policy": {
         "pool_key": "academy_district",
-        "species_pool": ["human"],
+        "species_pool": [
+          "human"
+        ],
         "pool_size": 10,
         "pair_tie_ratio": 0.18,
         "archetype_weights": {
@@ -82,7 +84,8 @@
                 "Campus Announcement Board",
                 "Outdoor Footwear Mats"
               ],
-              "sensory": "Cool tiled shoe-locker echoing hall scented lightly with damp umbrellas and rubber soles."
+              "sensory": "Cool tiled shoe-locker echoing hall scented lightly with damp umbrellas and rubber soles.",
+              "venue_profile": "school_grounds"
             }
           ],
           "extra_room_edges": [
@@ -201,7 +204,9 @@
       "sensory": "Upbeat arcade melodies, aroma of espresso and sizzling street-market skewers, fountain spray in the square, and warm neon signs illuminating evening sidewalks.",
       "demographic_policy": {
         "pool_key": "downtown_nightlife",
-        "species_pool": ["human"],
+        "species_pool": [
+          "human"
+        ],
         "pool_size": 14,
         "pair_tie_ratio": 0.18,
         "archetype_weights": {
@@ -564,7 +569,7 @@
         {
           "id": "loc_clothing_store",
           "name": "Casual Streetwear & Apparel Shop",
-          "venue_profile": "gift_shop",
+          "venue_profile": "fashion_boutique",
           "sub_locations": [
             {
               "id": "sub_cloth_front",
@@ -608,7 +613,7 @@
         {
           "id": "loc_brand_clothing_store",
           "name": "Luxury Designer Boutique",
-          "venue_profile": "gift_shop",
+          "venue_profile": "fashion_boutique",
           "sub_locations": [
             {
               "id": "sub_brand_atrium",
@@ -930,7 +935,9 @@
       "sensory": "Warm ambient sunlight casting soft shadows, gentle rustle of leaves in the breeze, distant chime of neighborhood clocks, and a calm, peaceful quiet.",
       "demographic_policy": {
         "pool_key": "suburban_residential",
-        "species_pool": ["human"],
+        "species_pool": [
+          "human"
+        ],
         "pool_size": 12,
         "pair_tie_ratio": 0.18,
         "archetype_weights": {
@@ -1102,7 +1109,8 @@
                 }
               ]
             }
-          ]
+          ],
+          "venue_profile": "park_recreation"
         },
         {
           "id": "loc_haunted_manor",
@@ -1151,7 +1159,8 @@
                 "Cold Seeping Flagstones"
               ]
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
       ]
     },
@@ -1164,7 +1173,9 @@
       "sensory": "Rhythmic sound of crashing ocean waves, salty sea spray on the skin, wheeling seagulls calling overhead, and warm seaside sun.",
       "demographic_policy": {
         "pool_key": "coastal_boardwalk",
-        "species_pool": ["human"],
+        "species_pool": [
+          "human"
+        ],
         "pool_size": 11,
         "pair_tie_ratio": 0.18,
         "archetype_weights": {
@@ -1218,7 +1229,8 @@
                 }
               ]
             }
-          ]
+          ],
+          "venue_profile": "park_recreation"
         },
         {
           "id": "loc_coastal_pier",
@@ -1347,7 +1359,9 @@
       "sensory": "Crisp woodland breeze scented with cherry blossoms and cedar, gentle lapping of lake water, chirping songbirds, and sunlit valley views.",
       "demographic_policy": {
         "pool_key": "mountain_woods",
-        "species_pool": ["human"],
+        "species_pool": [
+          "human"
+        ],
         "pool_size": 10,
         "pair_tie_ratio": 0.18,
         "archetype_weights": {
@@ -1404,7 +1418,8 @@
               "unit_template_id": "mountain_cabin_unit",
               "access_tier": "open"
             }
-          ]
+          ],
+          "venue_profile": "park_recreation"
         },
         {
           "id": "loc_park_lake",
@@ -1446,7 +1461,8 @@
                 "Carved Trail Signpost"
               ]
             }
-          ]
+          ],
+          "venue_profile": "park_recreation"
         },
         {
           "id": "loc_hilltop_lookout",
@@ -1491,7 +1507,8 @@
                 }
               ]
             }
-          ]
+          ],
+          "venue_profile": "park_recreation"
         },
         {
           "id": "loc_sakura_grove",
@@ -1536,7 +1553,8 @@
                 }
               ]
             }
-          ]
+          ],
+          "venue_profile": "park_recreation"
         },
         {
           "id": "loc_park_shrine",
@@ -1581,7 +1599,8 @@
                 }
               ]
             }
-          ]
+          ],
+          "venue_profile": "shrine_sanctuary"
         },
         {
           "id": "loc_picnic_pavilions",
@@ -1626,7 +1645,8 @@
                 }
               ]
             }
-          ]
+          ],
+          "venue_profile": "park_recreation"
         }
       ]
     }

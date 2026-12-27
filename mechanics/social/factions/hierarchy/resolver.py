@@ -16,17 +16,21 @@ from mechanics.social.factions.hierarchy.catalog import (
     DISRESPECT_SLANG_QUOTED_RE,
     FACTION_TEMPLATE_HIERARCHY_MAP,
     FALSE_POSITIVE_ROLE_RE,
+    FORMAL_SPEAKER_TRAITS,
     FORMAL_SPOKEN_PRONOUN_RULES,
     HONORIFIC_TABLE,
     HUMBLE_OR_ECCENTRIC_KEYWORDS,
     IMMEDIATE_FAMILY_ROLES,
+    INFORMAL_SPEAKER_TRAITS,
     INNER_ENCLAVE_KEYWORDS,
     NOBLE_PLAYER_CLASS_PATTERNS,
     QUOTED_SPAN_RE,
     REBELLIOUS_TRAIT_KEYWORDS,
+    RELAXED_TARGET_TRAITS,
     RESPECTFUL_GESTURE_RE,
     RESPECTFUL_TITLE_RE,
     ROLE_TAXONOMY_RULES,
+    STRICT_TARGET_TRAITS,
     DeferenceProtocol,
     SocialStanding,
 )
@@ -36,7 +40,7 @@ from mechanics.characters.rosters.roster_tags import (
     derive_age_group,
     is_adult_age_group,
     is_school_scenario,
-    is_youth_age_group,
+    is_student_age_group,
     normalize_age_group,
 )
 
@@ -626,7 +630,7 @@ def resolve_social_standing(
             tier = 3
             domain = "academic_civic"
             title = title or role or "Faculty"
-        elif is_school and is_youth_age_group(age_group):
+        elif is_school and is_student_age_group(age_group):
             tier = 1
             domain = "academic_civic"
         elif faction_rank >= 3:
@@ -634,7 +638,7 @@ def resolve_social_standing(
             domain = "faction_formal"
 
     # Special case: explicit delinquent/student council club string without loaded faction table
-    if not is_student_leader and is_school and is_youth_age_group(age_group):
+    if not is_student_leader and is_school and is_student_age_group(age_group):
         probe_low = (role + " " + fac_title + " " + rank_title).lower()
         if ("student council president" in probe_low) or ("council president" in probe_low):
             is_student_leader = True
@@ -923,6 +927,91 @@ def _build_forbidden_forms(
     return base
 
 
+_AGE_STAGE_INDEX: Dict[str, int] = {
+    "child": 0,
+    "teen": 1,
+    "young_adult": 2,
+    "adult": 3,
+    "middle_aged": 4,
+    "elder": 5,
+}
+_CAMPUS_GRADE_INDEX: Dict[str, int] = {
+    "freshman": 1,
+    "sophomore": 2,
+    "junior": 3,
+    "senior": 4,
+}
+
+
+def _extract_campus_grade_index(entity: Any) -> int:
+    if not isinstance(entity, Mapping):
+        return 0
+    bi = _extract_basic_info(entity)
+    g_raw = str(entity.get("grade") or entity.get("student_grade") or bi.get("grade") or bi.get("student_grade") or "").strip().lower()
+    for tok, idx in _CAMPUS_GRADE_INDEX.items():
+        if tok in g_raw:
+            return idx
+    return 0
+
+
+def _compute_formality_level(
+    base_pressure: int,
+    *,
+    is_public: bool,
+    affinity: int,
+    track: str,
+    speaker_traits: Sequence[str],
+    target_traits: Sequence[str],
+    is_royal_court: bool = False,
+    is_humble: bool = False,
+    is_tier5_public_court: bool = False,
+) -> int:
+    """Computes effective 4-step formality level (0=casual, 1=warm_familiar, 2=polite_formal, 3=strict_formal)."""
+    lvl = max(0, min(3, int(base_pressure)))
+    if is_public and base_pressure >= 1:
+        lvl = min(3, lvl + 1)
+    if is_humble and not is_tier5_public_court:
+        lvl -= 1
+
+    sp_set = {str(t).strip().lower() for t in (speaker_traits or ()) if t}
+    tg_set = {str(t).strip().lower() for t in (target_traits or ()) if t}
+    if sp_set & FORMAL_SPEAKER_TRAITS:
+        lvl += 1
+    if sp_set & INFORMAL_SPEAKER_TRAITS:
+        lvl -= 1
+    if tg_set & RELAXED_TARGET_TRAITS:
+        lvl -= 1
+
+    track_low = str(track or "platonic").strip().lower()
+    if not is_tier5_public_court:
+        if affinity >= 180 or track_low == "romantic":
+            lvl -= 1 if is_public else 2
+        elif affinity >= 100:
+            lvl -= 1
+
+    if is_public and (is_royal_court or (tg_set & STRICT_TARGET_TRAITS)) and base_pressure >= 2:
+        lvl = max(2, lvl)
+    return max(0, min(3, lvl))
+
+
+def _select_age_address_forms(
+    standing: SocialStanding,
+    *,
+    language: str = "en",
+    bucket: int = 1,
+    domain: str = "age_seniority",
+) -> List[str]:
+    lang = str(language or "en").strip().lower().split("-")[0]
+    if lang not in HONORIFIC_TABLE:
+        lang = "en"
+    dom_tbl = HONORIFIC_TABLE[lang].get(domain) or HONORIFIC_TABLE["en"].get(domain) or {}
+    t_bucket = bucket if bucket in dom_tbl else (max(dom_tbl.keys()) if dom_tbl else 1)
+    gender_tbl = dom_tbl.get(t_bucket) or {}
+    g_key = standing.gender if standing.gender in ("male", "female", "non_binary", "neutral") else "neutral"
+    raw_list = list(gender_tbl.get(g_key) or gender_tbl.get("neutral") or [])
+    return [_format_address_token(r, standing) for r in raw_list if r] or [standing.name]
+
+
 def resolve_deference_protocol(
     speaker: Any,
     target: Any,
@@ -989,7 +1078,13 @@ def resolve_deference_protocol(
             in_active_intimacy = True
 
     sp_traits = _extract_trait_names(speaker)
+    tg_traits = _extract_trait_names(target)
     has_rebel_trait = any(tr in REBELLIOUS_TRAIT_KEYWORDS or any(rk in tr for rk in REBELLIOUS_TRAIT_KEYWORDS) for tr in sp_traits)
+    is_public_room = not is_actually_private
+    sp_age_idx = _AGE_STAGE_INDEX.get(normalize_age_group(sp_stand.age_group), 2)
+    tg_age_idx = _AGE_STAGE_INDEX.get(normalize_age_group(tg_stand.age_group), 2)
+    sp_grade_idx = _extract_campus_grade_index(speaker)
+    tg_grade_idx = _extract_campus_grade_index(target)
 
     def _finish(
         mode: str,
@@ -998,15 +1093,44 @@ def resolve_deference_protocol(
         strictness: int,
         is_rev: bool = False,
         in_terr: bool = False,
+        formality_level: Optional[int] = None,
+        address_override: Optional[List[str]] = None,
+        pronoun_domain: Optional[str] = None,
     ) -> DeferenceProtocol:
         if tg_stand.is_humble_or_eccentric and mode not in ("hostile_none", "incognito_suppressed"):
             strictness = 0
-        addrs = [] if mode in ("peer_casual", "hostile_none", "family_exempt", "relaxed_private", "incognito_suppressed") else _select_address_forms(tg_stand, language=lang, mode=mode)
-        forbid = [] if mode in ("peer_casual", "hostile_none", "family_exempt", "relaxed_private") else _build_forbidden_forms(mode, tg_stand, lang)
+        if formality_level is None:
+            if mode in ("peer_casual", "hostile_none", "family_exempt", "incognito_suppressed"):
+                eff_formality = 0
+            elif mode == "relaxed_private":
+                eff_formality = 1
+            else:
+                base_p = 3 if strictness >= 3 else (2 if (strictness >= 2 or suppress_banter) else 1)
+                eff_formality = _compute_formality_level(
+                    base_p,
+                    is_public=is_public_room,
+                    affinity=aff,
+                    track=track,
+                    speaker_traits=sp_traits,
+                    target_traits=tg_traits,
+                    is_royal_court=(mode == "royal_court"),
+                    is_humble=tg_stand.is_humble_or_eccentric,
+                    is_tier5_public_court=(mode == "royal_court" and tg_stand.authority_tier >= 5 and is_public_room),
+                )
+        else:
+            eff_formality = max(0, min(3, int(formality_level)))
+        if address_override is not None:
+            addrs = list(address_override)
+        elif mode in ("peer_casual", "hostile_none", "family_exempt", "relaxed_private", "incognito_suppressed"):
+            addrs = []
+        else:
+            addrs = _select_address_forms(tg_stand, language=lang, mode=mode)
+        forbid = [] if mode in ("peer_casual", "hostile_none", "family_exempt", "relaxed_private", "campus_senior") else _build_forbidden_forms(mode, tg_stand, lang)
         p_rule = ""
+        eff_p_dom = pronoun_domain or tg_stand.domain
         if suppress_banter and lang in FORMAL_SPOKEN_PRONOUN_RULES:
-            p_rule = FORMAL_SPOKEN_PRONOUN_RULES[lang].get(tg_stand.domain, FORMAL_SPOKEN_PRONOUN_RULES[lang].get("faction_formal", ""))
-        rebel = bool(has_rebel_trait and mode in ("royal_court", "faction_subordinate", "courteous_outsider", "academic_civic"))
+            p_rule = FORMAL_SPOKEN_PRONOUN_RULES[lang].get(eff_p_dom, FORMAL_SPOKEN_PRONOUN_RULES[lang].get("faction_formal", ""))
+        rebel = bool(has_rebel_trait and mode in ("royal_court", "faction_subordinate", "courteous_outsider", "academic_civic", "age_seniority"))
         s_note = _style_note_for_protocol(style, mode, tg_stand.name, addrs)
         return DeferenceProtocol(
             mode=mode,
@@ -1024,6 +1148,7 @@ def resolve_deference_protocol(
             is_reverse=is_rev,
             style_note=s_note,
             language=lang,
+            formality_level=eff_formality,
         )
 
     # 1. Hostile / Combat / Severe Antagonism
@@ -1083,11 +1208,11 @@ def resolve_deference_protocol(
         return _finish("faction_subordinate", suppress_banter=True, strictness=2 if tg_stand.authority_tier >= 3 else 1)
 
     # Guard: Student Council President / Gang Boss vs non-member teen peers -> casual peer!
-    if tg_stand.is_student_leader and is_youth_age_group(sp_stand.age_group) and not same_faction and not is_target_player:
+    if tg_stand.is_student_leader and is_student_age_group(sp_stand.age_group) and not same_faction and not is_target_player:
         return _finish("peer_casual", suppress_banter=False, strictness=0)
 
     # 8c. Academic Civic (teen student -> adult faculty/principal)
-    if tg_stand.domain == "academic_civic" and is_adult_age_group(tg_stand.age_group) and is_youth_age_group(sp_stand.age_group) and not tg_stand.is_student_leader:
+    if tg_stand.domain == "academic_civic" and is_adult_age_group(tg_stand.age_group) and is_student_age_group(sp_stand.age_group) and not tg_stand.is_student_leader:
         return _finish("academic_civic", suppress_banter=True, strictness=1)
 
     # 8d. Courteous Outsider (Tier 4 Faction Head / High Noble / Sacred Leader, or Tier 3 inside HQ/territory)
@@ -1095,6 +1220,63 @@ def resolve_deference_protocol(
         tg_stand.authority_tier == 3 and in_terr and sp_stand.authority_tier < 3 and not tg_stand.is_student_leader
     ):
         return _finish("courteous_outsider", suppress_banter=True, strictness=2 if in_terr else 1, in_terr=in_terr)
+
+    # 8e. Two-way Age Seniority (younger speaker -> older target across life stages)
+    age_gap = tg_age_idx - sp_age_idx
+    if age_gap >= 1 and tg_age_idx >= 2 and not tg_stand.is_student_leader:
+        is_target_elder = normalize_age_group(tg_stand.age_group) == "elder"
+        base_p = 2 if (age_gap >= 2 or is_target_elder) else 1
+        eff_lvl = _compute_formality_level(
+            base_p,
+            is_public=is_public_room,
+            affinity=aff,
+            track=track,
+            speaker_traits=sp_traits,
+            target_traits=tg_traits,
+            is_royal_court=False,
+            is_humble=tg_stand.is_humble_or_eccentric,
+            is_tier5_public_court=False,
+        )
+        # Rebellious/blunt younger NPCs talking to older civilians skip stiff honorifics unless target is Tier 3+ authority
+        if is_target_player and tg_stand.authority_tier < 3 and ({str(t).strip().lower() for t in sp_traits} & {"delinquent", "blunt"}):
+            eff_lvl = min(eff_lvl, 1)
+        if eff_lvl >= 1:
+            bucket = 3 if is_target_elder else (2 if age_gap >= 2 else 1)
+            age_addrs = _select_age_address_forms(tg_stand, language=lang, bucket=bucket, domain="age_seniority")
+            target_is_relaxed = bool({str(t).strip().lower() for t in tg_traits} & RELAXED_TARGET_TRAITS) or tg_stand.is_humble_or_eccentric
+            strict_age = 0 if (is_target_player or eff_lvl < 2 or target_is_relaxed) else (2 if is_target_elder else 1)
+            return _finish(
+                "age_seniority",
+                suppress_banter=(eff_lvl >= 2),
+                strictness=strict_age,
+                is_rev=is_target_player,
+                in_terr=in_terr,
+                formality_level=eff_lvl,
+                address_override=age_addrs,
+                pronoun_domain="age_seniority",
+            )
+
+    # 8f. Light Campus Upperclassman Tier (Freshman < Sophomore < Junior < Senior within teen)
+    if (
+        is_school_scenario(scen)
+        and normalize_age_group(sp_stand.age_group) == AGE_GROUP_TEEN
+        and normalize_age_group(tg_stand.age_group) == AGE_GROUP_TEEN
+        and tg_grade_idx > sp_grade_idx > 0
+    ):
+        sp_set = {str(t).strip().lower() for t in sp_traits}
+        tg_set = {str(t).strip().lower() for t in tg_traits}
+        relax_campus = aff >= 50 or bool((sp_set | tg_set) & {"playful", "delinquent", "easygoing"})
+        if not relax_campus:
+            campus_addrs = _select_age_address_forms(tg_stand, language=lang, bucket=1, domain="campus_senior")
+            return _finish(
+                "campus_senior",
+                suppress_banter=False,
+                strictness=0,
+                is_rev=is_target_player,
+                formality_level=1,
+                address_override=campus_addrs,
+                pronoun_domain="campus_senior",
+            )
 
     # 9. Default Peer Casual
     return _finish("peer_casual", suppress_banter=False, strictness=0)
@@ -1246,7 +1428,7 @@ def resolve_room_hierarchy(
             is_speaker_player=False,
             is_target_player=True,
         )
-        if n2p.mode == "reverse_superior":
+        if n2p.mode == "reverse_superior" or (n2p.is_reverse and n2p.mode == "age_seniority" and n2p.formality_level >= 2):
             npc_to_player[nm] = n2p
 
     # Evaluate notable NPC/companion -> highest authority (or superiors >= Tier 3)
@@ -1395,14 +1577,21 @@ def classify_player_etiquette_intent(
     )
 
     if is_act_disrespect or is_quote_slang or is_bare_royal_voc:
-        dc_pen = 3 if tier >= 5 else 2
-        aff_pen = -4 if tier >= 5 else -3
+        if protocol.mode == "age_seniority":
+            is_elder = normalize_age_group(protocol.target_standing.age_group) == "elder"
+            dc_pen = 2 if is_elder else 1
+            aff_pen = -3 if is_elder else -2
+            f_rep = 0
+        else:
+            dc_pen = 3 if tier >= 5 else 2
+            aff_pen = -4 if tier >= 5 else -3
+            f_rep = -3 if protocol.target_standing.faction_id or tier >= 4 else 0
         reason = "disrespect_action" if is_act_disrespect else ("quoted_slang" if is_quote_slang else "bare_royal_vocative")
         return {
             "verdict": "breach",
             "dc_mod": dc_pen,
             "affinity_delta": aff_pen,
-            "faction_rep_delta": -3 if protocol.target_standing.faction_id or tier >= 4 else 0,
+            "faction_rep_delta": f_rep,
             "reason": reason,
             "target_npc": protocol.target_name,
             "target_tier": tier,

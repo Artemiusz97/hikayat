@@ -680,6 +680,26 @@ def get_academic_string(key: str, language: str = "en", **kwargs: Any) -> str:
     return text
 
 
+def get_scandal_string(key: str, language: str = "en", **kwargs: Any) -> str:
+    """Return a localized social scandal / taboo string with English fallback."""
+    norm = str(key or "").strip()
+    if not norm:
+        return ""
+    lang_code = (language or "en").lower().strip().split("-")[0][:2]
+    mod = LOCALES.get(lang_code, en)
+    strings = getattr(mod, "SCANDAL_STRINGS", {}) or {}
+    tmpl = strings.get(norm)
+    if tmpl is None or not str(tmpl).strip():
+        tmpl = (getattr(en, "SCANDAL_STRINGS", {}) or {}).get(norm, norm)
+    text = str(tmpl)
+    if kwargs:
+        try:
+            text = text.format(**kwargs)
+        except (KeyError, ValueError, IndexError):
+            pass
+    return text
+
+
 def get_school_banner_string(key: str, language: str = "en", **kwargs: Any) -> str:
     """Return a localized School Class Banner UI string with English fallback."""
     norm = str(key or "").strip()

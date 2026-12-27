@@ -4,6 +4,7 @@ from __future__ import annotations
 from mechanics.narrative.hooks.cast_binder import bind_hook_cast
 from mechanics.narrative.hooks.composer import (
     hydrate_opening_hook,
+    is_hook_node_hidden_or_off_primary_realm,
     resolve_and_lock_opening_hook,
     resolve_hook_location_node_tuple,
 )
@@ -47,6 +48,7 @@ __all__ = [
     "extract_hook_feature_badges",
     "grant_hook_starting_prop",
     "hydrate_opening_hook",
+    "is_hook_node_hidden_or_off_primary_realm",
     "normalize_hook_blueprint",
     "resolve_and_lock_opening_hook",
     "resolve_hook_location_node_tuple",

@@ -179,6 +179,7 @@ def get_or_create_person(
     person_key: Optional[str] = None,
     gender: str = "",
     role: str = "",
+    age_group: str = "",
     origin: str = "procedural",
     contact_npc_id: Optional[str] = None,
     conn: Optional[sqlite3.Connection] = None,
@@ -193,7 +194,7 @@ def get_or_create_person(
 
     with _get_connection(conn) as c:
         row = c.execute(
-            "SELECT id, display_name, gender, role, contact_npc_id FROM social_persons WHERE session_id = ? AND person_key = ?",
+            "SELECT id, display_name, gender, role, age_group, contact_npc_id FROM social_persons WHERE session_id = ? AND person_key = ?",
             (session_id, p_key),
         ).fetchone()
 
@@ -209,6 +210,9 @@ def get_or_create_person(
             if role and not row["role"]:
                 updates.append("role = ?")
                 params.append(role)
+            if age_group and not (row["age_group"] if "age_group" in row.keys() else ""):
+                updates.append("age_group = ?")
+                params.append(str(age_group).strip().lower())
             if updates:
                 updates.append("updated_at = ?")
                 params.append(now)
@@ -221,9 +225,9 @@ def get_or_create_person(
 
         c.execute(
             """INSERT INTO social_persons
-               (session_id, person_key, display_name, gender, role, origin, contact_npc_id, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (session_id, p_key, display, gender, role, origin, contact_npc_id, now, now),
+               (session_id, person_key, display_name, gender, role, age_group, origin, contact_npc_id, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (session_id, p_key, display, gender, role, str(age_group or "").strip().lower(), origin, contact_npc_id, now, now),
         )
         return p_key
 
@@ -273,6 +277,238 @@ def get_person_by_contact_id(
 
 # --- Invariants & Checks ---
 
+_SIBLING_KIN_KEYWORDS: tuple[str, ...] = (
+    "sibling",
+    "brother",
+    "sister",
+    "twin",
+    "stepsibling",
+    "stepbrother",
+    "stepsister",
+)
+_PARENT_CHILD_KIN_KEYWORDS: tuple[str, ...] = (
+    "parent",
+    "mother",
+    "father",
+    "mom",
+    "dad",
+    "stepmother",
+    "stepfather",
+    "guardian",
+    "grandmother",
+    "grandfather",
+    "grandparent",
+    "grandma",
+    "grandpa",
+)
+_EXTENDED_KIN_KEYWORDS: tuple[str, ...] = (
+    "aunt",
+    "uncle",
+    "cousin",
+    "niece",
+    "nephew",
+)
+
+
+def _classify_kinship_label(raw_label: Any) -> str:
+    txt = str(raw_label or "").strip().lower()
+    if not txt or txt in ("spouse", "husband", "wife", "partner"):
+        return ""
+    if any(k in txt for k in _PARENT_CHILD_KIN_KEYWORDS):
+        return "parent_child"
+    if any(k in txt for k in _SIBLING_KIN_KEYWORDS):
+        return "sibling"
+    if any(k in txt for k in _EXTENDED_KIN_KEYWORDS):
+        return "extended"
+    return ""
+
+
+def _resolve_contact_kinship_row(
+    c: sqlite3.Connection,
+    session_id: int,
+    person_key: str,
+    person_row: Optional[dict[str, Any]],
+) -> Optional[sqlite3.Row]:
+    cid = person_row.get("contact_npc_id") if person_row else None
+    if cid:
+        row = c.execute(
+            "SELECT household_id, household_role, basic_info_json, relations_json, npc_id, name FROM contacts WHERE session_id = ? AND npc_id = ?",
+            (session_id, cid),
+        ).fetchone()
+        if row:
+            return row
+    if is_player_person_key(person_key):
+        return c.execute(
+            "SELECT household_id, household_role, basic_info_json, relations_json, npc_id, name FROM contacts WHERE session_id = ? AND LOWER(relations_json) LIKE '%\"self\"%' LIMIT 1",
+            (session_id,),
+        ).fetchone()
+    return c.execute(
+        "SELECT household_id, household_role, basic_info_json, relations_json, npc_id, name FROM contacts WHERE session_id = ? AND (npc_id = ? OR lower(name) = ?)",
+        (session_id, person_key, person_key.replace("_", " ")),
+    ).fetchone()
+
+
+def get_kinship_relation(
+    session_id: int,
+    a_key: str,
+    b_key: str,
+    conn: Optional[sqlite3.Connection] = None,
+) -> str:
+    """
+    Classifies kinship between `a_key` and `b_key`:
+    Returns `'parent_child'`, `'sibling'`, `'extended'`, or `''`.
+    """
+    a_norm = "player" if is_player_person_key(a_key) else canonical_person_key(a_key)
+    b_norm = "player" if is_player_person_key(b_key) else canonical_person_key(b_key)
+    if not a_norm or not b_norm or a_norm == b_norm:
+        return ""
+
+    with _get_connection(conn) as c:
+        pa = get_person_by_key(session_id, a_norm, conn=c)
+        pb = get_person_by_key(session_id, b_norm, conn=c)
+        row_a = _resolve_contact_kinship_row(c, session_id, a_norm, pa)
+        row_b = _resolve_contact_kinship_row(c, session_id, b_norm, pb)
+
+        # Check explicit player kinship annotations on the non-player contact first
+        if is_player_person_key(a_norm) or is_player_person_key(b_norm):
+            other_row = row_b if is_player_person_key(a_norm) else row_a
+            if other_row is not None:
+                hh_role = str(other_row["household_role"] or "").strip().lower()
+                kind = _classify_kinship_label(hh_role)
+                if kind:
+                    return kind
+                for jcol in ("relations_json", "basic_info_json"):
+                    parsed = _parse_tie_meta_dict(other_row[jcol])
+                    for k_field in ("player_kinship", "kinship_to_player", "relationship_to_player", "kinship", "family_role"):
+                        kind = _classify_kinship_label(parsed.get(k_field))
+                        if kind:
+                            return kind
+
+        a_hid = row_a["household_id"] if (row_a is not None and row_a["household_id"]) else None
+        b_hid = row_b["household_id"] if (row_b is not None and row_b["household_id"]) else None
+
+        # Same household: distinguish parent/child vs sibling
+        if a_hid and b_hid and a_hid == b_hid:
+            role_a = str(row_a["household_role"] or "").strip().lower() if row_a is not None else ""
+            role_b = str(row_b["household_role"] or "").strip().lower() if row_b is not None else ""
+            if _classify_kinship_label(role_a) == "parent_child" or _classify_kinship_label(role_b) == "parent_child":
+                return "parent_child"
+            if _classify_kinship_label(role_a) == "extended" or _classify_kinship_label(role_b) == "extended":
+                return "extended"
+            return "sibling"
+
+        # Cross-household check via households JSON records
+        for target_hid, check_person, check_row in ((a_hid, pb, row_b), (b_hid, pa, row_a)):
+            if not target_hid:
+                continue
+            hh_row = c.execute("SELECT * FROM households WHERE id = ?", (target_hid,)).fetchone()
+            if not hh_row:
+                continue
+            name_lower = (
+                (check_person.get("display_name") if check_person else "")
+                or (check_row["name"] if check_row is not None else "")
+            ).lower().strip()
+            if not name_lower:
+                continue
+            for p_col in ("father_json", "mother_json"):
+                try:
+                    p_obj = json.loads(hh_row[p_col] or "{}")
+                    if str(p_obj.get("name") or "").lower().strip() == name_lower:
+                        return "parent_child"
+                except Exception:
+                    pass
+            try:
+                sibs = json.loads(hh_row["narrative_siblings_json"] or "[]")
+                for s in sibs:
+                    s_name = (s.get("name") if isinstance(s, dict) else str(s)).lower().strip()
+                    if s_name == name_lower:
+                        return "sibling"
+            except Exception:
+                pass
+
+    return ""
+
+
+def is_player_adult_sibling(
+    session_id: int,
+    npc_or_key: Any,
+    *,
+    contact: Optional[Mapping[str, Any]] = None,
+    scen_key: str = "",
+    conn: Optional[sqlite3.Connection] = None,
+) -> bool:
+    """True strictly for non-`child` siblings/twins/stepsiblings of the player."""
+    from mechanics.characters.rosters.roster_tags import is_child_record
+
+    npc_dict = dict(contact) if isinstance(contact, Mapping) else (dict(npc_or_key) if isinstance(npc_or_key, Mapping) else {})
+    if isinstance(npc_or_key, Mapping):
+        raw_key = str(npc_or_key.get("npc_id") or npc_or_key.get("person_key") or npc_or_key.get("name") or "").strip()
+    else:
+        raw_key = str(npc_or_key or "").strip()
+    p_key = canonical_person_key(raw_key) if raw_key else ""
+    if not p_key or is_player_person_key(p_key):
+        return False
+
+    if npc_dict and is_child_record(npc_dict, scen_key=scen_key):
+        return False
+
+    # Check in-memory kinship labels if no DB session or before DB lookup
+    is_sib_mem = False
+    if npc_dict:
+        b_info = npc_dict.get("basic_info") if isinstance(npc_dict.get("basic_info"), Mapping) else {}
+        rel = npc_dict.get("relations") if isinstance(npc_dict.get("relations"), Mapping) else {}
+        for cand_lbl in (
+            npc_dict.get("household_role"),
+            b_info.get("household_role"),
+            rel.get("player_kinship"),
+            rel.get("kinship_to_player"),
+            npc_dict.get("relationship_to_player"),
+            b_info.get("relationship_to_player"),
+        ):
+            k_lbl = _classify_kinship_label(cand_lbl)
+            if k_lbl == "parent_child" or k_lbl == "extended":
+                return False
+            if k_lbl == "sibling":
+                is_sib_mem = True
+
+    if session_id:
+        with _get_connection(conn) as c:
+            if not npc_dict:
+                p_row = get_person_by_key(session_id, p_key, conn=c)
+                c_row = _resolve_contact_kinship_row(c, session_id, p_key, p_row)
+                if c_row is not None:
+                    b_parsed = _parse_tie_meta_dict(c_row["basic_info_json"])
+                    if is_child_record({"basic_info": b_parsed, "age_group": b_parsed.get("age_group")}, scen_key=scen_key):
+                        return False
+                    # Check sibling age_group inside households if missing on contact
+                elif p_row and is_child_record({"age_group": p_row.get("age_group") if "age_group" in p_row else ""}, scen_key=scen_key):
+                    return False
+            kin_rel = get_kinship_relation(session_id, "player", p_key, conn=c)
+            if kin_rel:
+                if kin_rel != "sibling":
+                    return False
+                # Verify households narrative_siblings_json does not mark this sibling as 'child'
+                p_disp_low = raw_key.lower()
+                hh_rows = c.execute(
+                    "SELECT narrative_siblings_json FROM households WHERE session_id = ?",
+                    (session_id,),
+                ).fetchall()
+                for hr in hh_rows:
+                    try:
+                        sibs = json.loads(hr["narrative_siblings_json"] or "[]")
+                    except Exception:
+                        sibs = []
+                    for s in sibs:
+                        if not isinstance(s, dict):
+                            continue
+                        sn = str(s.get("name") or "").strip().lower()
+                        if sn and (sn == p_disp_low or canonical_person_key(sn) == p_key):
+                            if is_child_record(s, scen_key=scen_key):
+                                return False
+                return True
+    return is_sib_mem
+
+
 def is_incestuous(
     session_id: int,
     a_key: str,
@@ -281,76 +517,10 @@ def is_incestuous(
 ) -> bool:
     """
     Checks if person a and person b are related in the same household or family lineage.
-    Romance between household family members is strictly guarded.
+    Returns True for all kinship ties by default (keeping autonomous drives, random quest picks,
+    and NPC-to-NPC pairing guarded).
     """
-    with _get_connection(conn) as c:
-        pa = get_person_by_key(session_id, a_key, conn=c)
-        pb = get_person_by_key(session_id, b_key, conn=c)
-
-        # 1. Check contact household_id match
-        a_cid = pa.get("contact_npc_id") if pa else None
-        b_cid = pb.get("contact_npc_id") if pb else None
-
-        a_hid = None
-        b_hid = None
-        if a_cid:
-            row_a = c.execute("SELECT household_id FROM contacts WHERE session_id = ? AND npc_id = ?", (session_id, a_cid)).fetchone()
-            if row_a and row_a["household_id"]:
-                a_hid = row_a["household_id"]
-        else:
-            row_a = c.execute("SELECT household_id, npc_id FROM contacts WHERE session_id = ? AND (npc_id = ? OR lower(name) = ?)", (session_id, a_key, a_key.replace("_", " "))).fetchone()
-            if row_a and row_a["household_id"]:
-                a_hid = row_a["household_id"]
-                link_person_to_contact(session_id, a_key, row_a["npc_id"], conn=c)
-
-        if b_cid:
-            row_b = c.execute("SELECT household_id FROM contacts WHERE session_id = ? AND npc_id = ?", (session_id, b_cid)).fetchone()
-            if row_b and row_b["household_id"]:
-                b_hid = row_b["household_id"]
-        else:
-            row_b = c.execute("SELECT household_id, npc_id FROM contacts WHERE session_id = ? AND (npc_id = ? OR lower(name) = ?)", (session_id, b_key, b_key.replace("_", " "))).fetchone()
-            if row_b and row_b["household_id"]:
-                b_hid = row_b["household_id"]
-                link_person_to_contact(session_id, b_key, row_b["npc_id"], conn=c)
-
-        if a_hid and b_hid and a_hid == b_hid:
-            return True
-
-        # 2. Check if either person appears in the other's household parent/sibling records
-        for target_hid, check_person in ((a_hid, pb), (b_hid, pa)):
-            if not target_hid or not check_person:
-                continue
-            hh_row = c.execute("SELECT * FROM households WHERE id = ?", (target_hid,)).fetchone()
-            if not hh_row:
-                continue
-            name_lower = (check_person.get("display_name") or "").lower().strip()
-            if not name_lower:
-                continue
-
-            try:
-                father = json.loads(hh_row["father_json"] or "{}")
-                if father.get("name", "").lower().strip() == name_lower:
-                    return True
-            except Exception:
-                pass
-
-            try:
-                mother = json.loads(hh_row["mother_json"] or "{}")
-                if mother.get("name", "").lower().strip() == name_lower:
-                    return True
-            except Exception:
-                pass
-
-            try:
-                sibs = json.loads(hh_row["narrative_siblings_json"] or "[]")
-                for s in sibs:
-                    s_name = (s.get("name") if isinstance(s, dict) else str(s)).lower().strip()
-                    if s_name == name_lower:
-                        return True
-            except Exception:
-                pass
-
-    return False
+    return bool(get_kinship_relation(session_id, a_key, b_key, conn=conn))
 
 
 MAX_TIE_TURN_SNAPSHOTS = 10
@@ -419,6 +589,7 @@ def form_tie(
     origin: str = "gameplay",
     supersede: bool = False,
     affair: bool = False,
+    allow_player_sibling_taboo: bool = False,
     metadata: Optional[dict] = None,
     materialize: bool = True,
     conn: Optional[sqlite3.Connection] = None,
@@ -442,7 +613,8 @@ def form_tie(
     a_canon, b_canon = canonical_pair(a_norm, b_norm, is_directed=bool(is_directed))
     now = time.time()
     closeness_clamped = max(0, min(100, int(closeness)))
-    meta_json = json.dumps(metadata or {})
+    eff_metadata: dict[str, Any] = dict(metadata or {})
+    meta_json = json.dumps(eff_metadata)
 
     with _get_connection(conn) as c:
         # Ensure both nodes exist in registry without stripping colons or clobbering display names
@@ -467,7 +639,13 @@ def form_tie(
             if any(is_folklore_beast_race(str(r["race"] or "")) for r in _fox_tie_rows):
                 raise ValueError("Cannot form romantic tie while NPC is in non-humanoid folklore beast form.")
             if is_incestuous(session_id, a_canon, b_canon, conn=c):
-                raise ValueError(f"Incest guard blocked romantic tie between {a_canon} and {b_canon}")
+                other_key = b_canon if is_player_person_key(a_canon) else (a_canon if is_player_person_key(b_canon) else "")
+                if allow_player_sibling_taboo and other_key and is_player_adult_sibling(session_id, other_key, conn=c):
+                    visibility = "secret"
+                    eff_metadata["scandal_type"] = "kin_taboo"
+                    meta_json = json.dumps(eff_metadata)
+                else:
+                    raise ValueError(f"Incest guard blocked romantic tie between {a_canon} and {b_canon}")
 
         # 2. Decision 2: Antagonism & Friendship auto-transition
         if tie_type in PLATONIC_TYPES:
@@ -568,8 +746,8 @@ def form_tie(
             tie_id = existing["id"]
             snapped_meta = _snapshot_tie_row_metadata(existing, turn)
             merged_meta = dict(snapped_meta)
-            if isinstance(metadata, dict) and metadata:
-                for mk, mv in metadata.items():
+            if eff_metadata:
+                for mk, mv in eff_metadata.items():
                     if mk != "_turn_snapshots":
                         merged_meta[mk] = mv
             c.execute(
@@ -809,6 +987,44 @@ def record_tie_nudge(
 
 # --- Queries ---
 
+def update_tie_scandal_state(
+    session_id: int,
+    a_key: str,
+    b_key: str,
+    *,
+    visibility: str,
+    metadata: Mapping[str, Any],
+    turn: int = 0,
+    conn: Optional[sqlite3.Connection] = None,
+) -> bool:
+    """Snapshot-backed in-place update of `visibility` and `metadata_json` on an active tie (atomic rollback)."""
+    a_norm = "player" if is_player_person_key(a_key) else canonical_person_key(a_key)
+    b_norm = "player" if is_player_person_key(b_key) else canonical_person_key(b_key)
+    now = time.time()
+    with _get_connection(conn) as c:
+        row = c.execute(
+            """SELECT id, tie_type, closeness, visibility, origin, metadata_json
+               FROM social_ties
+               WHERE session_id = ? AND ((person_a_key = ? AND person_b_key = ?) OR (person_a_key = ? AND person_b_key = ?))
+                 AND status = 'active'
+                 AND tie_type IN ('dating', 'engaged', 'married', 'affair')
+               ORDER BY updated_at DESC LIMIT 1""",
+            (session_id, a_norm, b_norm, b_norm, a_norm),
+        ).fetchone()
+        if not row:
+            return False
+        snapped = _snapshot_tie_row_metadata(row, turn)
+        merged_meta = dict(snapped)
+        for mk, mv in (metadata or {}).items():
+            if mk != "_turn_snapshots":
+                merged_meta[mk] = mv
+        c.execute(
+            "UPDATE social_ties SET visibility = ?, metadata_json = ?, updated_at = ? WHERE id = ?",
+            (str(visibility or row["visibility"]), json.dumps(merged_meta), now, row["id"]),
+        )
+        return True
+
+
 def get_ties(
     session_id: int,
     person_key: str,
@@ -830,8 +1046,8 @@ def get_ties(
         return all_ties
     with _get_connection(conn) as c:
         query = [
-            "SELECT t.*, pa.display_name AS a_name, pa.role AS a_role, pa.gender AS a_gender, pa.contact_npc_id AS a_contact,",
-            "pb.display_name AS b_name, pb.role AS b_role, pb.gender AS b_gender, pb.contact_npc_id AS b_contact",
+            "SELECT t.*, pa.display_name AS a_name, pa.role AS a_role, pa.gender AS a_gender, pa.age_group AS a_age_group, pa.contact_npc_id AS a_contact,",
+            "pb.display_name AS b_name, pb.role AS b_role, pb.gender AS b_gender, pb.age_group AS b_age_group, pb.contact_npc_id AS b_contact",
             "FROM social_ties t",
             "LEFT JOIN social_persons pa ON pa.session_id = t.session_id AND pa.person_key = t.person_a_key",
             "LEFT JOIN social_persons pb ON pb.session_id = t.session_id AND pb.person_key = t.person_b_key",
@@ -862,6 +1078,7 @@ def get_ties(
                 d["other_display_name"] = other_disp
                 d["other_role"] = d.get("b_role") or ""
                 d["other_gender"] = d.get("b_gender") or ""
+                d["other_age_group"] = d.get("b_age_group") or ""
                 d["other_contact_id"] = d.get("b_contact")
                 d["direction"] = "outbound" if d["is_directed"] else "mutual"
             else:
@@ -876,6 +1093,7 @@ def get_ties(
                 d["other_display_name"] = other_disp
                 d["other_role"] = d.get("a_role") or ""
                 d["other_gender"] = d.get("a_gender") or ""
+                d["other_age_group"] = d.get("a_age_group") or ""
                 d["other_contact_id"] = d.get("a_contact")
                 d["direction"] = "inbound" if d["is_directed"] else "mutual"
             results.append(d)
@@ -899,6 +1117,7 @@ def get_current_partner(
         "person_key": top["other_person_key"],
         "name": top["other_display_name"],
         "role": top["other_role"],
+        "age_group": top.get("other_age_group") or _parse_tie_meta_dict(top.get("metadata_json")).get("partner_age_group", ""),
         "relationship_type": top["tie_type"].capitalize(),
         "is_contactable": bool(top["other_contact_id"]),
         "npc_id": top["other_contact_id"],
@@ -940,8 +1159,8 @@ def get_ex_partners(
     target_key = "player" if is_player_person_key(person_key) else canonical_person_key(person_key)
     with _get_connection(conn) as c:
         query = """
-            SELECT t.*, pa.display_name AS a_name, pa.role AS a_role, pa.gender AS a_gender, pa.contact_npc_id AS a_contact,
-                   pb.display_name AS b_name, pb.role AS b_role, pb.gender AS b_gender, pb.contact_npc_id AS b_contact
+            SELECT t.*, pa.display_name AS a_name, pa.role AS a_role, pa.gender AS a_gender, pa.age_group AS a_age_group, pa.contact_npc_id AS a_contact,
+                   pb.display_name AS b_name, pb.role AS b_role, pb.gender AS b_gender, pb.age_group AS b_age_group, pb.contact_npc_id AS b_contact
             FROM social_ties t
             LEFT JOIN social_persons pa ON pa.session_id = t.session_id AND pa.person_key = t.person_a_key
             LEFT JOIN social_persons pb ON pb.session_id = t.session_id AND pb.person_key = t.person_b_key
@@ -963,11 +1182,13 @@ def get_ex_partners(
             else:
                 other_name = (r["b_name"] if is_a else r["a_name"]) or other_key
             other_role = (r["b_role"] if is_a else r["a_role"]) or ""
+            other_age_group = (r["b_age_group"] if is_a else r["a_age_group"]) or _parse_tie_meta_dict(r["metadata_json"]).get("partner_age_group", "")
             other_contact = r["b_contact"] if is_a else r["a_contact"]
             exes.append({
                 "person_key": other_key,
                 "name": other_name,
                 "role": other_role,
+                "age_group": other_age_group,
                 "notes": f"Ended on turn {r['ended_turn'] or 0} ({r['end_reason'] or 'breakup'})",
                 "ended_turn": r["ended_turn"] or 0,
                 "end_reason": r["end_reason"] or "breakup",
@@ -1660,6 +1881,7 @@ def seed_contact_social_graph(
 
     # Role resolution
     role = ""
+    binfo: dict = {}
     try:
         binfo = json.loads(contact.get("basic_info_json") or "{}") if isinstance(contact.get("basic_info_json"), str) else (contact.get("basic_info") or {})
         role = binfo.get("role", "")
@@ -1668,12 +1890,14 @@ def seed_contact_social_graph(
 
     with _get_connection(conn) as c:
         # 1. Register contact in social_persons
+        c_age_group = str(contact.get("age_group") or binfo.get("age_group") or "").strip().lower()
         get_or_create_person(
             session_id,
             name,
             person_key=c_key,
             gender=contact.get("gender") or "",
             role=role,
+            age_group=c_age_group,
             origin="contact",
             contact_npc_id=c_npc_id,
             conn=c,
@@ -1847,13 +2071,48 @@ def seed_contact_social_graph(
             is_taken = ((abs(hash_val) % 100) < taken_rate)
             if is_taken:
                 from mechanics.characters.genealogy import generate_deterministic_full_name
-                from content import namegen
-                p_gender = "female" if (contact.get("gender") == "male") else "male"
-                partner_name = generate_deterministic_full_name(scenario, p_gender, hash_val * 47 + 13)
-                p_role = namegen.generate_role(scenario, hash_val=hash_val * 19 + 7)
-                partner_key = canonical_person_key(partner_name)
-                get_or_create_person(session_id, partner_name, person_key=partner_key, gender=p_gender, role=p_role, origin="procedural", conn=c)
-                form_tie(session_id, c_key, partner_key, TIETYPE_DATING, closeness=70, origin="procedural", turn=0, materialize=False, conn=c)
+                from mechanics.social.relationships.partner_demographics import roll_partner_demographic_and_role
+                from mechanics.characters.rosters.roster_tags import resolve_record_age_group
+                subj_ag = resolve_record_age_group(contact, scen_key=scenario) or "young_adult"
+                subj_traits = list(contact.get("unlocked_traits") or contact.get("traits") or rg_binfo.get("traits") or [])
+                rolled = roll_partner_demographic_and_role(
+                    subj_ag,
+                    openness=rg_open,
+                    traits=subj_traits,
+                    intimate_dynamic=str(rg_app.get("intimate_dynamic") or ""),
+                    partner_context="current_partner",
+                    scenario=scenario,
+                    hash_val=hash_val,
+                )
+                if rolled is not None:
+                    p_gender = "female" if (contact.get("gender") == "male") else "male"
+                    partner_name = generate_deterministic_full_name(scenario, p_gender, hash_val * 47 + 13)
+                    p_role = rolled["role"]
+                    p_ag = rolled["age_group"]
+                    p_tie_type = TIETYPE_MARRIED if rolled["marital_tie_type"] == "married" else TIETYPE_DATING
+                    partner_key = canonical_person_key(partner_name)
+                    get_or_create_person(
+                        session_id,
+                        partner_name,
+                        person_key=partner_key,
+                        gender=p_gender,
+                        role=p_role,
+                        age_group=p_ag,
+                        origin="procedural",
+                        conn=c,
+                    )
+                    form_tie(
+                        session_id,
+                        c_key,
+                        partner_key,
+                        p_tie_type,
+                        closeness=70,
+                        origin="procedural",
+                        turn=0,
+                        metadata={"partner_age_group": p_ag},
+                        materialize=False,
+                        conn=c,
+                    )
 
         if is_initial_romantic_track and not player_rom and not get_current_partner(session_id, c_key, conn=c):
             p_disp = _resolve_player_display_name(session_id, c)

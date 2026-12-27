@@ -281,7 +281,7 @@ def select_npc_residence_unit_template(
     scen_key: str,
 ) -> str:
     """Deterministically selects a residential unit template for an unlocked NPC home."""
-    from mechanics.characters.rosters.roster_tags import is_youth_age_group
+    from mechanics.characters.rosters.roster_tags import is_child_age_group, is_student_age_group
 
     npc_d = _as_dict(npc_row)
     npc_basic = _as_dict(npc_d.get("basic_info")) or _as_dict(npc_d.get("basic_info_json"))
@@ -315,7 +315,7 @@ def select_npc_residence_unit_template(
     )
     for src in sources:
         age_val = src.get("age_group")
-        if age_val and is_youth_age_group(age_val):
+        if age_val and (is_student_age_group(age_val) or is_child_age_group(age_val)):
             return "family_home_unit"
         if str(src.get("social_role_type") or "").strip().lower() == "student_peer":
             return "family_home_unit"

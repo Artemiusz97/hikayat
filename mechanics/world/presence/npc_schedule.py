@@ -1106,13 +1106,13 @@ def get_npc_schedule_node_ids(
         or str(npc.get("anomalous_npc_tag") or basic.get("anomalous_npc_tag") or "").lower() == "special_agent"
     )
     is_stu_agent = bool(npc.get("is_student_agent") or basic.get("is_student_agent"))
-    from mechanics.characters.rosters.roster_tags import _is_agent_tier_grade, is_youth_age_group
+    from mechanics.characters.rosters.roster_tags import _is_agent_tier_grade, is_student_age_group
 
     grade_raw_low = str(npc.get("grade") or basic.get("grade") or "").strip().lower()
     age_grp_low = str(npc.get("age_group") or basic.get("age_group") or "").strip().lower()
     is_teen_npc = bool(
         is_stu_agent
-        or is_youth_age_group(age_grp_low)
+        or is_student_age_group(age_grp_low)
         or age_grp_low == "student"
         or (not _is_agent_tier_grade(grade_raw_low) and any(g in grade_raw_low for g in ("freshman", "sophomore", "junior", "senior")))
     )
@@ -2520,13 +2520,13 @@ def get_npc_schedule(
         or str(hydrated_npc.get("anomalous_npc_tag") or basic.get("anomalous_npc_tag") or "").lower() == "special_agent"
     )
     is_stu_s = bool(hydrated_npc.get("is_student_agent") or basic.get("is_student_agent"))
-    from mechanics.characters.rosters.roster_tags import _is_agent_tier_grade, is_youth_age_group
+    from mechanics.characters.rosters.roster_tags import _is_agent_tier_grade, is_student_age_group
 
     grade_s_low = str(hydrated_npc.get("grade") or basic.get("grade") or "").strip().lower()
     age_s_low = str(hydrated_npc.get("age_group") or basic.get("age_group") or "").strip().lower()
     is_teen_s = bool(
         is_stu_s
-        or is_youth_age_group(age_s_low)
+        or is_student_age_group(age_s_low)
         or age_s_low == "student"
         or (not _is_agent_tier_grade(grade_s_low) and any(g in grade_s_low for g in ("freshman", "sophomore", "junior", "senior")))
     )

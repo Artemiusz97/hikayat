@@ -1130,7 +1130,10 @@ def get_dynamic_starting_hook(
 
     available_archetypes = [arch for arch, pool in archetype_pools.items() if pool]
 
-    from mechanics.narrative.hooks import resolve_hook_location_node_tuple
+    from mechanics.narrative.hooks import (
+        is_hook_node_hidden_or_off_primary_realm,
+        resolve_hook_location_node_tuple,
+    )
     from mechanics.world.locations import get_archetype_starting_location, resolve_session_location_tokens
 
     if not available_archetypes and chosen_entry is None:
@@ -1171,11 +1174,30 @@ def get_dynamic_starting_hook(
         }
 
     if chosen_entry is None:
-        if requested_archetype and archetype_pools.get(requested_archetype):
+        random_pool_source = candidate_hooks
+        if session_id and int(session_id or 0) > 0:
+            visible_hooks = [
+                h
+                for h in candidate_hooks
+                if not is_hook_node_hidden_or_off_primary_realm(int(session_id), h.get("location_node_id"))
+            ]
+            if visible_hooks:
+                random_pool_source = visible_hooks
+        rand_arch_pools: dict[str, list[dict]] = {"hub_launchpad": [], "in_media_res": [], "delve_threshold": []}
+        for h in random_pool_source:
+            arch_r = h.get("archetype", "hub_launchpad")
+            if arch_r in rand_arch_pools:
+                rand_arch_pools[arch_r].append(h)
+            else:
+                rand_arch_pools["hub_launchpad"].append(h)
+        rand_available = [arch_r for arch_r, pool_r in rand_arch_pools.items() if pool_r]
+        if requested_archetype and rand_arch_pools.get(requested_archetype):
             chosen_archetype = requested_archetype
+        elif rand_available:
+            chosen_archetype = random.choice(rand_available)
         else:
             chosen_archetype = random.choice(available_archetypes)
-        chosen_pool = archetype_pools[chosen_archetype]
+        chosen_pool = rand_arch_pools.get(chosen_archetype) or archetype_pools[chosen_archetype]
         if preferred_location and chosen_pool:
             norm_pref = str(preferred_location).strip().lower()
             for cand in chosen_pool:

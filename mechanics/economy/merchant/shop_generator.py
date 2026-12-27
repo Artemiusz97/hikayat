@@ -637,8 +637,32 @@ def _resolve_active_hs_shop_clerk(
         slot_archs_by_key: Dict[str, set[str]] = {}
         if curr_nid:
             node_obj = db.get_world_node(sid, curr_nid)
+            ancs = list(db.get_node_ancestors(sid, curr_nid) or []) if isinstance(node_obj, dict) else []
+            p_node_obj = dict(ancs[0]) if ancs and isinstance(ancs[0], dict) else None
+            fac_node_obj = next(
+                (dict(a) for a in ancs if isinstance(a, dict) and str(a.get("node_type") or "").upper() == "FACILITY"),
+                None,
+            )
+            z_node_obj = next(
+                (dict(a) for a in ancs if isinstance(a, dict) and str(a.get("node_type") or "").upper() == "ZONE"),
+                None,
+            )
+            r_node_obj = next(
+                (dict(a) for a in ancs if isinstance(a, dict) and str(a.get("node_type") or "").upper() == "REALM"),
+                None,
+            )
             bp_slots = (
-                (resolve_node_slot_blueprint(node_obj, scen_key=scen_key).get("staff_slots") or ())
+                (
+                    resolve_node_slot_blueprint(
+                        node_obj,
+                        scen_key=scen_key,
+                        zone_node=z_node_obj,
+                        realm_node=r_node_obj,
+                        facility_node=fac_node_obj,
+                        parent_node=p_node_obj,
+                    ).get("staff_slots")
+                    or ()
+                )
                 if isinstance(node_obj, dict)
                 else ()
             )

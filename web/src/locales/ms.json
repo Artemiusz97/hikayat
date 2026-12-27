@@ -1970,7 +1970,15 @@
     "partner_context_current": "Pasangan Semasa",
     "partner_context_fwb": "Rakan Mesra",
     "partner_context_hookup": "Hubungan Kasual",
-    "partner_context_affair": "Hubungan Rahsia"
+    "partner_context_affair": "Hubungan Rahsia",
+    "scandal_secret": "Rahsia",
+    "scandal_witnessed": "Disaksikan",
+    "scandal_exposed": "Skandal",
+    "scandal_lingering": "Desas-desus",
+    "scandal_tooltip_secret": "Hubungan sensitif ini dirahsiakan daripada pandangan umum.",
+    "scandal_tooltip_witnessed": "Seseorang telah menyaksikan rahsia ini — diamkan mereka sebelum tersebar.",
+    "scandal_tooltip_exposed": "Hubungan ini merupakan skandal awam aktif yang mengundang kecaman hebat.",
+    "scandal_tooltip_lingering": "Kekecohan awam sudah reda, namun desas-desus masih berlegar."
   },
   "phone": {
     "load_older_messages": "Muat mesej lebih lama",

@@ -120,6 +120,8 @@ const getScenarioSkillsMeta = (scenarioKey) => {
   };
 };
 
+const ADULT_AGE_GROUP_SET = new Set(['young_adult', 'adult', 'middle_aged', 'elder']);
+
 const StatBar = ({ label, current, max, color, icon: Icon, extraText }) => {
   const safeCurrent = Math.max(0, current || 0);
   const safeMax = Math.max(1, max || 1);
@@ -854,11 +856,19 @@ const CharacterSheet = ({
   const isAgeLocked = Boolean(
     playerProfile?.age_locked_by_scenario || character?.age_locked_by_scenario
   );
-  const charAgeGroup = normalizePlayerAgeGroupClient(
-    character?.age_group ||
-      character?.appearance?.age_group ||
-      (!isAgeLocked ? playerProfile?.age_group : '')
-  );
+  const isAdultFieldAgent = Boolean(playerProfile?.is_adult_field_agent);
+  const rawCharAgeForUi = character?.age_group || character?.appearance?.age_group || '';
+  const normRawCharAge = normalizePlayerAgeGroupClient(rawCharAgeForUi);
+  const charAgeGroup =
+    isAdultFieldAgent && !ADULT_AGE_GROUP_SET.has(normRawCharAge)
+      ? normalizePlayerAgeGroupClient(
+          ADULT_AGE_GROUP_SET.has(normalizePlayerAgeGroupClient(playerProfile?.age_group))
+            ? playerProfile?.age_group
+            : 'young_adult'
+        )
+      : normalizePlayerAgeGroupClient(
+          rawCharAgeForUi || (!isAgeLocked ? playerProfile?.age_group : '')
+        );
   const [editAgeGroup, setEditAgeGroup] = useState(charAgeGroup);
   const [editStature, setEditStature] = useState(charStature);
   const [editPhysique, setEditPhysique] = useState(charPhysique);
@@ -1083,9 +1093,15 @@ const CharacterSheet = ({
             );
           })()}
           {(() => {
+            const rawAgeForBadge = character?.age_group || character?.appearance?.age_group || '';
+            const normRawForBadge = rawAgeForBadge ? normalizePlayerAgeGroupClient(rawAgeForBadge) : '';
             const displayAgeGroup = isAgeLocked
               ? (playerProfile?.age_group || playerProfile?.age_bracket || 'teen')
-              : (character?.age_group || character?.appearance?.age_group || playerProfile?.age_group || playerProfile?.age_bracket || '');
+              : isAdultFieldAgent && !ADULT_AGE_GROUP_SET.has(normRawForBadge)
+                ? (ADULT_AGE_GROUP_SET.has(normalizePlayerAgeGroupClient(playerProfile?.age_group))
+                    ? playerProfile?.age_group
+                    : 'young_adult')
+                : (rawAgeForBadge || playerProfile?.age_group || playerProfile?.age_bracket || '');
             const ageBadgeInfo = formatAgeCategory(displayAgeGroup, t);
             if (!playerProfile?.badge_label && !ageBadgeInfo) return null;
             const roleSuffix = playerProfile?.is_student
@@ -1796,7 +1812,10 @@ const CharacterSheet = ({
                 {isAgeLocked ? (
                   <option value="teen">{t('scene.age_teen', 'Teen')}</option>
                 ) : (
-                  PLAYER_AGE_GROUP_OPTIONS.map((opt) => (
+                  (isAdultFieldAgent
+                    ? PLAYER_AGE_GROUP_OPTIONS.filter((opt) => ADULT_AGE_GROUP_SET.has(opt.value))
+                    : PLAYER_AGE_GROUP_OPTIONS
+                  ).map((opt) => (
                     <option key={opt.value} value={opt.value}>
                       {t(opt.i18nKey, opt.fallback)}{opt.rangeHint ? ` ${opt.rangeHint}` : ''}
                     </option>

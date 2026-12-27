@@ -23,7 +23,7 @@ from .roster_tags import (
     derive_age_group,
     is_adult_age_group,
     is_school_scenario,
-    is_youth_age_group,
+    is_student_age_group,
     normalize_age_group,
 )
 
@@ -273,7 +273,7 @@ def is_teen_student_civilian(npc: Mapping[str, Any] | None, *, scen_key: str = "
         return False
     basic = _parse_basic(npc)
     age_grp = normalize_age_group(npc.get("age_group") or basic.get("age_group"))
-    if is_youth_age_group(age_grp):
+    if is_student_age_group(age_grp):
         return True
     grade = str(npc.get("grade") or basic.get("grade") or npc.get("standing") or "").strip().lower()
     if grade in _STUDENT_GRADES_LOWER:
@@ -287,7 +287,7 @@ def is_teen_student_civilian(npc: Mapping[str, Any] | None, *, scen_key: str = "
         return False
     if scen_key and is_school_scenario(scen_key):
         role = str(npc.get("role") or basic.get("role") or basic.get("occupation") or "").strip()
-        return is_youth_age_group(derive_age_group(grade=grade, role=role, social_role_type=srt, scen_key=scen_key))
+        return is_student_age_group(derive_age_group(grade=grade, role=role, social_role_type=srt, scen_key=scen_key))
     return False
 
 
@@ -368,10 +368,18 @@ def is_prohibited_teen_civilian_workplace(
     return False
 
 
-def is_allowed_teen_part_time_venue(node_id: str = "", venue_name: str = "", role: str = "") -> bool:
-    """True ONLY for everyday student-friendly commercial part-time venues."""
+def is_allowed_teen_part_time_venue(
+    node_id: str = "",
+    venue_name: str = "",
+    role: str = "",
+    *,
+    allow_from_blueprint: bool = False,
+) -> bool:
+    """True for everyday student-friendly commercial part-time venues (or blueprint-approved non-prohibited slots)."""
     if is_prohibited_teen_civilian_workplace(node_id, venue_name):
         return False
+    if allow_from_blueprint:
+        return True
     probe = f"{node_id or ''} {venue_name or ''} {role or ''}".lower()
     if not probe.strip():
         return False

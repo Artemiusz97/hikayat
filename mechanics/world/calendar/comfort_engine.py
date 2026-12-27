@@ -1000,7 +1000,7 @@ def _is_youth_npc_meta(npc_meta: Mapping[str, Any] | None) -> bool:
     if bool(npc_meta.get("is_child") or npc_meta.get("is_youth") or npc_meta.get("is_minor")):
         return True
     age_grp = str(npc_meta.get("age_group") or npc_meta.get("demographic") or "").strip().lower()
-    if age_grp in ("child", "teen", "youth", "minor", "kid"):
+    if age_grp in ("child", "youth", "minor", "kid"):
         return True
     raw_age = npc_meta.get("age")
     if raw_age is not None and not isinstance(raw_age, bool) and str(raw_age).strip() != "":

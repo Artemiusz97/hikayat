@@ -407,18 +407,24 @@ def create_rendezvous(
 
     is_rom = bool(meta.get("is_romantic") or meta.get("romantic") or purpose == "date" or is_confidential)
 
-    # Invariant 1: Incest Guard - strictly prevent romantic rendezvous between household family members
+    # Kinship guard: parents/guardians & NPC-to-NPC kin remain blocked; player-initiated adult siblings route as secret kin_taboo
     if (is_rom or is_confidential) and target_entity and target_entity != "group":
         try:
             import mechanics.social.relationships.relationship_graph as rg
             org_k = rg.canonical_person_key(org_canon)
             tgt_k = rg.canonical_person_key(target_entity)
             if rg.is_incestuous(session_id, org_k, tgt_k, conn=conn):
-                is_confidential = False
-                is_rom = False
-                meta["is_romantic"] = False
-                meta["incest_guarded"] = True
-                log.info("Romantic rendezvous blocked by Incest Guard between %s and %s", org_k, tgt_k)
+                is_player_init = bool(meta.get("player_initiated") or rg.is_player_person_key(org_k))
+                other_k = tgt_k if rg.is_player_person_key(org_k) else (org_k if rg.is_player_person_key(tgt_k) else "")
+                if is_player_init and other_k and rg.is_player_adult_sibling(session_id, other_k, conn=conn):
+                    is_confidential = True
+                    meta["scandal_type"] = "kin_taboo"
+                else:
+                    is_confidential = False
+                    is_rom = False
+                    meta["is_romantic"] = False
+                    meta["incest_guarded"] = True
+                    log.info("Romantic rendezvous blocked by kinship guard between %s and %s", org_k, tgt_k)
         except Exception:
             pass
 
