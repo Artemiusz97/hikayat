@@ -803,9 +803,14 @@ def resolve_ooc_spell_cast(
             "name": str(t.get("name") or "Target"),
             "is_player": t is char,
             "user_id": t.get("user_id"),
-            "hp": int(t.get("hp") or 0),
+            "id": t.get("id"),
+            "hp": int(t["hp"]) if t.get("hp") is not None else None,
             "temp_hp": int(t.get("temp_hp") or 0),
             "hp_healed": hp_healed_by_target.get(str(t.get("name") or ""), 0),
+            "status_effects": _coerce_actor_statuses(t),
+            "cleansed": list(cleansed_by_target.get(str(t.get("name") or ""), [])),
+            "weapon_coating": copy.deepcopy(t["weapon_coating"]) if isinstance(t.get("weapon_coating"), Mapping) else None,
+            "catalyst_imbue_element": t.get("catalyst_imbue_element"),
         }
         for t in resolved_targets
     ]

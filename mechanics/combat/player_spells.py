@@ -241,8 +241,14 @@ def _clear_telegraphed_overcast(
     return True
 
 
-def _normalize_cast_mode_key(raw_mode: Any, spell: Mapping[str, Any], *, is_awk_basic: bool = False) -> str:
-    if is_awk_basic or bool(spell.get("is_basic_strike")):
+def _normalize_cast_mode_key(
+    raw_mode: Any,
+    spell: Mapping[str, Any],
+    *,
+    is_basic_action: bool = False,
+    is_awk_basic: bool = False,
+) -> str:
+    if is_basic_action or is_awk_basic or bool(spell.get("is_basic_strike")):
         return "standard"
     if bool(spell.get("is_ultimate")) and int(spell.get("pip_cost", 0) or 0) > 0:
         return "standard"
@@ -541,10 +547,11 @@ def resolve_player_spell_action(
 
     emp_list = sp_prog_dict.get("empowered_granted_spells")
     is_dup_emp = bool(sp_id_pre in emp_list) if isinstance(emp_list, list) else bool(spell and spell.get("duplicate_empowered"))
+    is_basic_action = bool(is_awk_basic or action.get("is_basic_strike"))
 
     if not spell:
         raw_fb_mp = max(0, int(action.get("mp_cost", 0) or 0))
-        if not is_awk_basic and not action.get("is_basic_strike") and raw_fb_mp > 0:
+        if not is_basic_action and raw_fb_mp > 0:
             raw_fb_mp += get_status_spell_mp_cost_delta(acting_char_data.get("status_effects"))
         mp_cost = raw_fb_mp
         fallback_base = get_spell("arcane_dart_t3_st") or {
@@ -567,13 +574,13 @@ def resolve_player_spell_action(
     else:
         spell_runes = _collect_spell_runes(spell, sp_prog_dict)
         eff_spell = dict(spell, duplicate_empowered=is_dup_emp, affixes=sorted(spell_runes), runes=sorted(spell_runes))
-        cast_mode_for_mp = _normalize_cast_mode_key(action.get("cast_mode"), eff_spell, is_awk_basic=is_awk_basic)
+        cast_mode_for_mp = _normalize_cast_mode_key(action.get("cast_mode"), eff_spell, is_basic_action=is_basic_action)
         mp_cost = compute_effective_spell_mp_cost(
             eff_spell,
             player_attrs=player_attrs,
             status_effects=acting_char_data.get("status_effects"),
             cast_mode=cast_mode_for_mp,
-            is_basic_strike=is_awk_basic,
+            is_basic_strike=is_basic_action,
         )
         if is_anom_combat and eff_spell.get("is_awakened_innate") and mp_cost > 0 and int(t_mods.get("mp_discount", 0) or 0) > 0:
             mp_cost = max(1, mp_cost - int(t_mods["mp_discount"]))
@@ -589,7 +596,7 @@ def resolve_player_spell_action(
     emp_mult = 1.20 if is_dup_emp else 1.0
     empowered_rune_mult = 1.20 if ("empowered" in spell_runes and not eff_spell.get("empowered_baked")) else 1.0
 
-    cast_mode_key = _normalize_cast_mode_key(action.get("cast_mode"), eff_spell, is_awk_basic=is_awk_basic)
+    cast_mode_key = _normalize_cast_mode_key(action.get("cast_mode"), eff_spell, is_basic_action=is_basic_action)
     cm_spec = CAST_MODES.get(cast_mode_key) or CAST_MODES["standard"]
     cm_power_mult = float(cm_spec.get("power_mult", 1.0) or 1.0)
     cm_heal_mult = float(cm_spec.get("heal_mult", 1.0) or 1.0)
@@ -985,6 +992,7 @@ def resolve_player_spell_action(
 
     support_targets_resolved: List[Dict[str, Any]] = []
     cast_damage_dealt = 0
+    primary_target_dmg = 0
 
     ctx["_spell_off_weakness_shred_mult"] = float(eff_spell.get("off_weakness_shred_mult") or 0.0)
     ctx["_spell_is_pact_skill"] = bool(eff_spell.get("is_pact_skill"))
@@ -1009,6 +1017,8 @@ def resolve_player_spell_action(
                 )
                 actual_aoe_dmg = _safe_apply_spell_dmg(m, dmg)
                 cast_damage_dealt += actual_aoe_dmg
+                if m is target_enemy:
+                    primary_target_dmg += actual_aoe_dmg
                 ctx["total_enemy_damage"] += actual_aoe_dmg
                 glance_tag = " *(Glancing blast!)*" if is_glancing else ""
                 if first:
@@ -1021,7 +1031,10 @@ def resolve_player_spell_action(
                 if actual_aoe_dmg > 0:
                     ctx.setdefault("_step_hits", []).append({"attacker": acting_char_data, "target": m, "result": {"hit": True, "damage": actual_aoe_dmg, "is_weapon_attack": False, "skip_stability_shred": True}, "pips_already_updated": is_anom_combat})
                     if int(m.get("hp", 0) or 0) > 0:
-                        cast_damage_dealt += _finalize_spell_hit(m, m_attrs, sp_dmg_loop, actual_aoe_dmg, _shred_aoe, _attr_aoe)
+                        aoe_rx_bonus = _finalize_spell_hit(m, m_attrs, sp_dmg_loop, actual_aoe_dmg, _shred_aoe, _attr_aoe)
+                        cast_damage_dealt += aoe_rx_bonus
+                        if m is target_enemy:
+                            primary_target_dmg += aoe_rx_bonus
                     else:
                         post_resolve_fn(m, _shred_aoe, _attr_aoe)
                     _check_spell_kill_rewards(m, _pre_hp_aoe)
@@ -1048,6 +1061,8 @@ def resolve_player_spell_action(
                 )
                 actual_ch_dmg = _safe_apply_spell_dmg(m, dmg)
                 cast_damage_dealt += actual_ch_dmg
+                if m is target_enemy:
+                    primary_target_dmg += actual_ch_dmg
                 ctx["total_enemy_damage"] += actual_ch_dmg
                 if bounce_idx == 0:
                     combat_log.append(
@@ -1059,7 +1074,10 @@ def resolve_player_spell_action(
                 if actual_ch_dmg > 0:
                     ctx.setdefault("_step_hits", []).append({"attacker": acting_char_data, "target": m, "result": {"hit": True, "damage": actual_ch_dmg, "is_weapon_attack": False, "skip_stability_shred": True}, "pips_already_updated": is_anom_combat})
                     if int(m.get("hp", 0) or 0) > 0:
-                        cast_damage_dealt += _finalize_spell_hit(m, m_attrs, sp_dmg_loop, actual_ch_dmg, _shred_ch, _attr_ch)
+                        ch_rx_bonus = _finalize_spell_hit(m, m_attrs, sp_dmg_loop, actual_ch_dmg, _shred_ch, _attr_ch)
+                        cast_damage_dealt += ch_rx_bonus
+                        if m is target_enemy:
+                            primary_target_dmg += ch_rx_bonus
                     else:
                         post_resolve_fn(m, _shred_ch, _attr_ch)
                     _check_spell_kill_rewards(m, _pre_hp_ch)
@@ -1094,6 +1112,7 @@ def resolve_player_spell_action(
                 )
                 actual_st_dmg = _safe_apply_spell_dmg(target_enemy, m_dmg)
                 cast_damage_dealt += actual_st_dmg
+                primary_target_dmg += actual_st_dmg
                 ctx["total_enemy_damage"] += actual_st_dmg
                 crit_tag = " *(Critical hit!)*" if tier == "crit_success" else ""
                 combat_log.append(
@@ -1102,22 +1121,27 @@ def resolve_player_spell_action(
                 if actual_st_dmg > 0:
                     ctx.setdefault("_step_hits", []).append({"attacker": acting_char_data, "target": target_enemy, "result": {"hit": True, "damage": actual_st_dmg, "is_weapon_attack": False, "skip_stability_shred": True}, "pips_already_updated": is_anom_combat})
                     if int(target_enemy.get("hp", 0) or 0) > 0:
-                        cast_damage_dealt += _finalize_spell_hit(target_enemy, st_attrs, sp_dmg_loop, actual_st_dmg, _shred_st, _attr_st)
+                        st_rx_bonus = _finalize_spell_hit(target_enemy, st_attrs, sp_dmg_loop, actual_st_dmg, _shred_st, _attr_st)
+                        cast_damage_dealt += st_rx_bonus
+                        primary_target_dmg += st_rx_bonus
                     else:
                         post_resolve_fn(target_enemy, _shred_st, _attr_st)
                     _check_spell_kill_rewards(target_enemy, _pre_hp_st)
                 else:
                     target_enemy.pop("_will_breach_this_hit", None)
                     target_enemy.pop("_pierce_temp_hp_this_hit", None)
-            elif not is_nc_zero:
-                if tier in ("fail", "failure", "crit_fail"):
-                    combat_log.append(
-                        f"💨 **{acting_char_name}** cast **{eff_spell['name']}** on **{target_enemy['name']}**, but the spell missed!"
-                    )
-                else:
-                    combat_log.append(
-                        f"🛡️ **{target_enemy['name']}** negated **{eff_spell['name']}** (0 damage)!"
-                    )
+            else:
+                target_enemy.pop("_will_breach_this_hit", None)
+                target_enemy.pop("_pierce_temp_hp_this_hit", None)
+                if not is_nc_zero:
+                    if tier in ("fail", "failure", "crit_fail"):
+                        combat_log.append(
+                            f"💨 **{acting_char_name}** cast **{eff_spell['name']}** on **{target_enemy['name']}**, but the spell missed!"
+                        )
+                    else:
+                        combat_log.append(
+                            f"🛡️ **{target_enemy['name']}** negated **{eff_spell['name']}** (0 damage)!"
+                        )
 
         # Strip stealth AFTER applying <=50% ambush bonus on direct-damage spells
         if is_vanished or any("invisib" in normalize_status_effect(s)["name"].lower() for s in acting_char_data.get("status_effects", [])):
@@ -1138,7 +1162,7 @@ def resolve_player_spell_action(
                 if echo_nc_zero or raw_echo <= 0:
                     echo_dmg = 0
                 elif echo_tgt is target_enemy:
-                    echo_dmg = max(1, int(round(cast_damage_dealt * 0.50)))
+                    echo_dmg = max(1, int(round(primary_target_dmg * 0.50))) if primary_target_dmg > 0 else 0
                 else:
                     echo_dmg = _resolve_hit_tier(raw_echo, tier, target_m=echo_tgt)
                 if echo_dmg > 0:
@@ -1192,7 +1216,14 @@ def resolve_player_spell_action(
                 if _gained_h > 0:
                     player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + _gained_h
                     combat_log.append(f"🩸 **{acting_char_name}** devoured **{_gained_h} HP** via **{eff_spell['name']}**!")
-            if eff_spell.get("execute_threshold") and target_enemy.get("hp", 0) > 0 and not target_enemy.get("is_boss") and not target_enemy.get("sparring"):
+            if (
+                eff_spell.get("execute_threshold")
+                and target_enemy.get("hp", 0) > 0
+                and not target_enemy.get("is_boss")
+                and not target_enemy.get("sparring")
+                and not is_non_lethal_active
+                and not target_enemy.get("requires_non_lethal_subdue")
+            ):
                 _ex_cap = max(1, int(round(target_enemy.get("max_hp", 100) * float(eff_spell["execute_threshold"]))))
                 if target_enemy["hp"] <= _ex_cap:
                     _pre_hp_ex = int(target_enemy.get("hp", 0) or 0)

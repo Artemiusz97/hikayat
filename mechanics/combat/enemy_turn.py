@@ -434,6 +434,10 @@ def resolve_enemy_step(
                 f"🪞 **{enemy['name']}** struck **{orig_decoy_name}**'s **Mirage Decoy** — the attack veered toward **{chosen_target.get('name', 'Ally')}**!"
             )
         else:
+            if enemy.get("telegraphed_overcast"):
+                enemy["telegraphed_overcast"] = None
+                if str(enemy.get("intent_code") or "").strip().lower() == "heavy":
+                    enemy["intent_code"] = "magic"
             combat_log.append(
                 f"🪞 **{orig_decoy_name}**'s **Mirage Decoy** deceived **{enemy['name']}**, causing the strike to miss harmlessly!"
             )

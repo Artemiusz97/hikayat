@@ -494,9 +494,13 @@ def _execute_companion_tactical_attack(
                 exec_m = compute_execute_mult(t_hp, int(target_m.get("max_hp", 100) or 100), comp_attrs)
                 if exec_m > 1.0:
                     sp_dmg = int(round(sp_dmg * exec_m))
-            if is_non_lethal_active or target_m.get("requires_non_lethal_subdue"):
-                sp_dmg = min(max(0, t_hp - 1), sp_dmg)
-            sp_dmg = max(1, sp_dmg) if t_hp > 1 or not (is_non_lethal_active or target_m.get("requires_non_lethal_subdue")) else 0
+            if sp_dmg > 0:
+                if is_non_lethal_active or target_m.get("requires_non_lethal_subdue"):
+                    sp_dmg = min(max(0, t_hp - 1), sp_dmg)
+                    if t_hp > 1:
+                        sp_dmg = max(1, sp_dmg)
+                else:
+                    sp_dmg = max(1, sp_dmg)
             actual = apply_damage_to_enemy(target_m, sp_dmg, attacker=comp)
             ctx["total_enemy_damage"] += actual
             combat_log.append(f"✨ **{comp_name}** invoked **{skill['name']}** on **{target_m['name']}**: Dealt **{actual} damage**!")

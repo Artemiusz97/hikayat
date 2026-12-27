@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import Any, Optional
+from typing import Any, Mapping, Optional, Sequence
 from game_engine.prompts.turn_context import (
     TurnExecutionContext,
     resolve_target_turn,
@@ -12,6 +12,104 @@ import logging
 import game_engine
 
 log = logging.getLogger(__name__)
+
+
+def _apply_ooc_companion_updates_to_session(
+    session: Any,
+    companion_updates: Sequence[Mapping[str, Any]],
+    *,
+    session_id: int = 0,
+    persist_db: bool = False,
+) -> bool:
+    """Apply staged OOC spell updates (HP, temp_hp ceiling, statuses/cleanses, weapon_coating) onto session['party_npcs']."""
+    if not companion_updates:
+        return False
+    if not isinstance(session, dict):
+        if persist_db and session_id:
+            session = {"id": session_id, "party_npcs": db.get_session_party_npcs(session_id) or []}
+        else:
+            return False
+    party_npcs = session.get("party_npcs")
+    if not isinstance(party_npcs, list):
+        if persist_db and session_id:
+            party_npcs = db.get_session_party_npcs(session_id) or []
+            session["party_npcs"] = party_npcs
+        else:
+            return False
+    mutated = False
+    for t_upd in companion_updates:
+        if not isinstance(t_upd, Mapping):
+            continue
+        upd_id = t_upd.get("id")
+        upd_name = str(t_upd.get("name") or "").strip().lower()
+        target_comp = None
+        for comp in party_npcs:
+            if not isinstance(comp, dict):
+                continue
+            if upd_id is not None and comp.get("id") is not None and str(comp.get("id")).strip() == str(upd_id).strip():
+                target_comp = comp
+                break
+            c_name = str(comp.get("name") or "").strip().lower()
+            if upd_name and c_name == upd_name:
+                target_comp = comp
+                break
+        if target_comp is None:
+            continue
+
+        hp_healed = int(t_upd.get("hp_healed") or 0)
+        if t_upd.get("hp") is not None and (hp_healed > 0 or target_comp.get("hp") is not None):
+            new_hp = int(t_upd["hp"])
+            if target_comp.get("hp") != new_hp:
+                target_comp["hp"] = new_hp
+                mutated = True
+
+        t_thp = int(t_upd.get("temp_hp") or 0)
+        if t_thp > 0:
+            old_thp = int(target_comp.get("temp_hp") or 0)
+            new_thp = max(old_thp, t_thp)
+            if new_thp != old_thp or target_comp.get("temp_hp") != new_thp:
+                target_comp["temp_hp"] = new_thp
+                mutated = True
+
+        if "status_effects" in t_upd and isinstance(t_upd.get("status_effects"), list):
+            new_sts = list(t_upd["status_effects"])
+            was_str = isinstance(target_comp.get("status_effects"), str)
+            if new_sts or "status_effects" in target_comp or t_upd.get("cleansed"):
+                target_comp["status_effects"] = json.dumps(new_sts) if was_str else new_sts
+                mutated = True
+        elif t_upd.get("cleansed"):
+            cleansed_low = {str(c).strip().lower() for c in (t_upd.get("cleansed") or ()) if c}
+            if cleansed_low:
+                from mechanics.combat.status_effects import normalize_status_effect
+                raw_st = target_comp.get("status_effects")
+                was_str = isinstance(raw_st, str)
+                cur_list: list[Any] = []
+                if was_str:
+                    try:
+                        parsed = json.loads(raw_st)
+                        cur_list = parsed if isinstance(parsed, list) else []
+                    except Exception:
+                        cur_list = []
+                elif isinstance(raw_st, list):
+                    cur_list = list(raw_st)
+                kept = [
+                    e for e in cur_list
+                    if normalize_status_effect(e)["name"].strip().lower() not in cleansed_low
+                ]
+                if len(kept) != len(cur_list):
+                    target_comp["status_effects"] = json.dumps(kept) if was_str else kept
+                    mutated = True
+
+        if isinstance(t_upd.get("weapon_coating"), Mapping):
+            target_comp["weapon_coating"] = dict(t_upd["weapon_coating"])
+            mutated = True
+        if t_upd.get("catalyst_imbue_element"):
+            target_comp["catalyst_imbue_element"] = str(t_upd["catalyst_imbue_element"])
+            mutated = True
+
+    if mutated and persist_db and session_id:
+        db.update_session(int(session_id), party_npcs=party_npcs)
+    return mutated
 
 def extract_scene_fields(
     data: dict,
@@ -451,6 +549,18 @@ def resolve_pre_turn_vitals_and_resources(
                             acting_char["status_effects"] = json.dumps(list_new_st) if isinstance(acting_char.get("status_effects"), str) else list(list_new_st)
                             if ooc_res.get("imbue_element") and isinstance(char_copy_ooc.get("weapon_coating"), dict):
                                 acting_char["weapon_coating"] = dict(char_copy_ooc["weapon_coating"])
+                    if persist_db and ooc_res.get("target_updates"):
+                        comp_upds = [
+                            u for u in ooc_res["target_updates"]
+                            if isinstance(u, dict) and not (u.get("is_player") or u.get("user_id") in char_by_uid)
+                        ]
+                        if comp_upds:
+                            _apply_ooc_companion_updates_to_session(
+                                session,
+                                comp_upds,
+                                session_id=session_id,
+                                persist_db=True,
+                            )
         else:
             act_mp_spent = int(act.get("mp_spent") or 0)
             if act_mp_spent > 0 and not act.get("_mp_already_deducted"):
@@ -1859,10 +1969,16 @@ def apply_outcome(
                     synth_prog: dict[int, dict] = {}
                     synth_status: dict[int, list] = {}
                     synth_cleansed: dict[int, list[str]] = {}
+                    synth_companion_updates: list[dict] = []
                     synth_scan: int | None = None
                     synth_enemies: list[dict] | None = None
                     synth_npcs: list[dict] | None = None
                     synth_extra_anoms: dict[str, list[dict]] = {}
+                    party_uid_set = {
+                        int(c["user_id"])
+                        for c, _ in party
+                        if isinstance(c, dict) and c.get("user_id") is not None
+                    }
                     for a in actions:
                         ooc_r = a.get("_ooc_spell_result") if isinstance(a, dict) else None
                         if not isinstance(ooc_r, dict) or not ooc_r.get("ok"):
@@ -1891,12 +2007,16 @@ def apply_outcome(
                                     if isinstance(_sev, list):
                                         synth_extra_anoms[_sek] = [dict(e) if isinstance(e, dict) else e for e in _sev]
                         for tu in (ooc_r.get("target_updates") or []):
-                            if isinstance(tu, dict) and (tu.get("is_player") or tu.get("user_id")):
+                            if not isinstance(tu, dict):
+                                continue
+                            if tu.get("is_player") or (tu.get("user_id") is not None and int(tu["user_id"]) in party_uid_set):
                                 tu_uid = int(tu.get("user_id") or a_uid_o)
                                 if int(tu.get("temp_hp") or 0) > 0:
                                     synth_thp[tu_uid] = max(synth_thp.get(tu_uid, 0), int(tu["temp_hp"]))
                                 if int(tu.get("hp_healed") or 0) > 0:
                                     synth_hp[tu_uid] = synth_hp.get(tu_uid, 0) + int(tu["hp_healed"])
+                            else:
+                                synth_companion_updates.append(tu)
                     outcome["_pre_turn_vitals"] = {
                         "_persisted_pre_turn": False,
                         "authorized_temp_hp_by_user": synth_thp,
@@ -1905,6 +2025,7 @@ def apply_outcome(
                         "staged_ooc_skill_progress": synth_prog,
                         "staged_ooc_status_effects": synth_status,
                         "staged_ooc_cleansed_by_user": synth_cleansed,
+                        "staged_ooc_companion_updates": synth_companion_updates,
                         "staged_resonance_scan_until_minute": synth_scan,
                         "staged_nearby_enemies": synth_enemies,
                         "staged_current_npcs": synth_npcs,
@@ -1913,6 +2034,15 @@ def apply_outcome(
 
         _pv_ooc = outcome.get("_pre_turn_vitals") if isinstance(outcome, dict) else None
         if isinstance(_pv_ooc, dict) and not _pv_ooc.get("_persisted_pre_turn"):
+            if _pv_ooc.get("staged_ooc_companion_updates"):
+                if _apply_ooc_companion_updates_to_session(
+                    session,
+                    _pv_ooc["staged_ooc_companion_updates"],
+                    session_id=session_id,
+                    persist_db=False,
+                ):
+                    if isinstance(outcome.get("party_npcs"), list) and isinstance(session, dict) and isinstance(session.get("party_npcs"), list):
+                        outcome["party_npcs"] = session["party_npcs"]
             for _sp_uid, _sp_prog in (_pv_ooc.get("staged_ooc_skill_progress") or {}).items():
                 if _sp_uid and isinstance(_sp_prog, dict):
                     _matched_pc = next((c for c, _ in party if isinstance(c, dict) and int(c.get("user_id") or 0) == int(_sp_uid)), None)

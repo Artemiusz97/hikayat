@@ -5,6 +5,7 @@ Post-LLM combat reconciliation, defeat routing, loot distribution, and session s
 import hashlib
 import logging
 import random
+import re
 from typing import Any, Dict, List, Mapping, Optional
 
 import db
@@ -56,6 +57,31 @@ _CASTER_TITLE_TOKENS: tuple[str, ...] = (
     "druid", "occultist",
 )
 
+_CASTER_TITLE_RE: re.Pattern[str] = re.compile(
+    r"\b(?:" + "|".join(re.escape(t) for t in _CASTER_TITLE_TOKENS) + r")\b"
+)
+
+_ELEM_THEME_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\b(?:pyro|flame\b|fire\b|inferno|ember)"), "fire"),
+    (re.compile(r"\b(?:frost|ice\b|cryo|blizzard|glacier)"), "ice"),
+    (re.compile(r"\b(?:storm|thunder|lightning|volt|shock|netrunner|emp\b)"), "electric"),
+    (re.compile(r"\b(?:venom|plague|poison|acid\b|chemist|hag\b|blight\b)"), "bio"),
+    (re.compile(r"\b(?:shadow|void\b|necromanc|lich\b|blood|dark\b|abyss)"), "dark"),
+    (re.compile(r"\b(?:holy\b|radiant|solar|seraph|cleric\b|priest\b)"), "holy"),
+    (re.compile(r"\b(?:psion|psychic|mind\b|neural|cognito)"), "psychic"),
+    (re.compile(r"\b(?:water\b|tidal|hydro)"), "water"),
+    (re.compile(r"\b(?:wind\b|gale\b|aero)"), "wind"),
+    (re.compile(r"\b(?:earth\b|stone\b|terra)"), "earth"),
+)
+
+_ART_THEME_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\b(?:psion|mind\b|neural|illusion|mirage)"), "noetics"),
+    (re.compile(r"\b(?:necromanc|lich\b|curse\b|hex\b|bane\b|blight\b|hag\b)"), "bane"),
+    (re.compile(r"\b(?:shaman\b|summon|conjurer|druid\b|caller\b)"), "calling"),
+    (re.compile(r"\b(?:cleric\b|priest\b|warden\b|abjurer\b|healer\b|paladin\b)"), "bastion"),
+    (re.compile(r"\b(?:chemist|alchemist|chrono|transmuter|flux\b)"), "flux"),
+)
+
 _AFFIX_TO_ELEMENT: Dict[str, str] = {
     "Volatile": "fire",
     "Overclocked": "electric",
@@ -76,7 +102,7 @@ def _is_caster_enemy(enemy: Mapping[str, Any]) -> bool:
         return True
     arch_low = arch.lower()
     name_low = str(enemy.get("name") or "").lower()
-    if any(tok in arch_low or tok in name_low for tok in _CASTER_TITLE_TOKENS):
+    if _CASTER_TITLE_RE.search(arch_low) or _CASTER_TITLE_RE.search(name_low):
         return True
     if str(enemy.get("intent_code") or "").strip().lower() == "magic" or bool(enemy.get("telegraphed_overcast")):
         return True
@@ -117,19 +143,8 @@ def _resolve_caster_theme(enemy: Mapping[str, Any], spell_mode: str) -> tuple[st
     arch_low = str(enemy.get("archetype") or "").lower()
     corpus = f"{name_low} {arch_low} {str(enemy.get('essence') or '').lower()}"
     if not raw_elem:
-        for tokens, elem_val in (
-            (("pyro", "flame", "fire", "inferno", "ember"), "fire"),
-            (("frost", "ice", "cryo", "blizzard", "glacier"), "ice"),
-            (("storm", "thunder", "lightning", "volt", "shock", "netrunner", "emp"), "electric"),
-            (("venom", "plague", "poison", "acid", "chemist", "hag", "blight"), "bio"),
-            (("shadow", "void", "necromancer", "lich", "blood", "dark", "abyss"), "dark"),
-            (("holy", "radiant", "solar", "seraph", "cleric", "priest"), "holy"),
-            (("psion", "psychic", "mind", "neural", "cognito"), "psychic"),
-            (("water", "tidal", "hydro"), "water"),
-            (("wind", "gale", "aero"), "wind"),
-            (("earth", "stone", "terra"), "earth"),
-        ):
-            if any(tok in corpus for tok in tokens):
+        for pat, elem_val in _ELEM_THEME_RULES:
+            if pat.search(corpus):
                 raw_elem = elem_val
                 break
     if not raw_elem:
@@ -142,18 +157,14 @@ def _resolve_caster_theme(enemy: Mapping[str, Any], spell_mode: str) -> tuple[st
         raw_art = enemy["telegraphed_overcast"].get("art")
     if raw_art:
         art = canonicalize_art(str(raw_art))
-    elif elem == "psychic" or arch_low == "psionic alien" or any(t in name_low for t in ("psion", "mind", "neural", "illusion", "mirage")):
+    elif elem == "psychic" or arch_low == "psionic alien":
         art = "noetics"
-    elif any(t in name_low for t in ("necromancer", "lich", "curse", "hex", "bane", "blight", "hag")):
-        art = "bane"
-    elif any(t in name_low for t in ("shaman", "summon", "conjurer", "druid", "caller")):
-        art = "calling"
-    elif any(t in name_low for t in ("cleric", "priest", "warden", "abjurer", "healer", "paladin")):
-        art = "bastion"
-    elif any(t in name_low for t in ("chemist", "alchemist", "chrono", "transmuter", "flux")):
-        art = "flux"
     else:
         art = "conduit"
+        for pat, art_val in _ART_THEME_RULES:
+            if pat.search(name_low):
+                art = art_val
+                break
 
     return art, elem
 

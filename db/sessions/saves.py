@@ -502,14 +502,31 @@ def _materialize_imported_procedural_spells(
             base_reid = f"{orig_id[:70]}_imp_{digest}"
             cand_reid = base_reid
             suffix_n = 2
-            while conn.execute("SELECT 1 FROM procedural_spells WHERE id = ?", (cand_reid,)).fetchone():
+            reused_existing = False
+            while True:
+                cand_row = conn.execute(
+                    "SELECT spell_data FROM procedural_spells WHERE id = ?",
+                    (cand_reid,),
+                ).fetchone()
+                if not cand_row:
+                    break
+                if cand_row["spell_data"]:
+                    try:
+                        cand_raw = json.loads(cand_row["spell_data"])
+                    except (json.JSONDecodeError, TypeError, ValueError):
+                        cand_raw = None
+                    cand_norm = _sanitize_imported_procedural_spell(cand_reid, cand_raw) if isinstance(cand_raw, Mapping) else None
+                    if cand_norm is not None and _procedural_spells_semantically_equal(cand_norm, sanitized):
+                        reused_existing = True
+                        break
                 cand_reid = f"{base_reid[:80]}_{suffix_n}"
                 suffix_n += 1
             reid_def = dict(sanitized, id=cand_reid)
-            conn.execute(
-                "INSERT OR IGNORE INTO procedural_spells (id, spell_data, created_at) VALUES (?, ?, ?)",
-                (cand_reid, json.dumps(reid_def), now),
-            )
+            if not reused_existing:
+                conn.execute(
+                    "INSERT OR IGNORE INTO procedural_spells (id, spell_data, created_at) VALUES (?, ?, ?)",
+                    (cand_reid, json.dumps(reid_def), now),
+                )
             reid_map[orig_id] = cand_reid
             if raw_key_canon and raw_key_canon != orig_id:
                 reid_map[raw_key_canon] = cand_reid

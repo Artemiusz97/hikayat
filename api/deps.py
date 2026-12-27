@@ -1596,9 +1596,30 @@ class WorkshopSpellcraftRequest(BaseModel):
 
 
 class PinSpellsRequest(BaseModel):
-    pinned_spells: list[str] = Field(default_factory=list)
+    pinned_spells: list[str] = Field(default_factory=list, max_length=200)
     session_id: Optional[int] = None
     character_id: Optional[int] = None
+
+    @field_validator("pinned_spells", mode="before")
+    @classmethod
+    def validate_pinned_spells(cls, v: Any) -> Any:
+        if v is None:
+            return []
+        if not isinstance(v, list):
+            raise ValueError("pinned_spells must be a list of spell IDs.")
+        if len(v) > 200:
+            raise ValueError("pinned_spells cannot exceed 200 entries.")
+        cleaned: list[str] = []
+        for item in v:
+            if not isinstance(item, str):
+                raise ValueError("Each pinned spell ID must be a string.")
+            s = item.strip()
+            if not s:
+                continue
+            if len(s) > 128:
+                raise ValueError("Spell ID exceeds maximum length of 128 characters.")
+            cleaned.append(s)
+        return cleaned
 
 
 class AwakeningReattuneRequest(BaseModel):

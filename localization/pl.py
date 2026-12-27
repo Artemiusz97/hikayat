@@ -1317,7 +1317,7 @@ ANOMALOUS_MAGIC_LABELS = {
     "break_psychic": "Pęknięcie Kognitywne",
     "keystone_holy": "Wielka Pieczęć Egzorcyzmu",
     "keystone_dark": "Głód Otchłani",
-    "keystone_psychic": "Kognitywny Zapaść",
+    "keystone_psychic": "Kognitywna Zapaść",
     "medium_ordnance_imbued": "Nasycono [{turns}t]",
     "medium_somatic_overdrive": "Przeciążenie [{turns}t]",
     "medium_resonance_focus": "Skupienie [{stacks}/3]",
