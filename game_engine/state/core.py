@@ -890,6 +890,8 @@ def resolve_pre_turn_vitals_and_resources(
                     a_st["items_lost"].append(matched_share["name"])
                     all_items_lost.append(matched_share["name"])
                 if persist_db:
+                    pre_sh_hp = int(acting_char.get("hp", 0) or 0)
+                    pre_sh_mp = int(acting_char.get("mp", 0) or 0)
                     ok_sh, _msg_sh, sh_info = share_consumable_with_target(
                         actor_uid,
                         matched_share,
@@ -898,13 +900,53 @@ def resolve_pre_turn_vitals_and_resources(
                         session=session,
                         target_user_id=int(sh_tuid) if sh_tuid is not None else None,
                     )
+                    p_hp_applied = max(0, int((sh_info or {}).get("player_actual_hp") or 0))
+                    p_mp_applied = max(0, int((sh_info or {}).get("player_actual_mp") or 0))
+                    if ok_sh:
+                        fresh_sh_actor = (
+                            db.get_character_by_id(acting_char["id"])
+                            if acting_char.get("id")
+                            else db.get_character(actor_uid, session_id=session_id or None)
+                        )
+                        if isinstance(fresh_sh_actor, dict):
+                            p_hp_applied = max(p_hp_applied, int(fresh_sh_actor.get("hp", pre_sh_hp) or 0) - pre_sh_hp)
+                            p_mp_applied = max(p_mp_applied, int(fresh_sh_actor.get("mp", pre_sh_mp) or 0) - pre_sh_mp)
+                            for _fk in ("hp", "mp", "temp_hp", "status_effects"):
+                                if _fk in fresh_sh_actor:
+                                    acting_char[_fk] = fresh_sh_actor[_fk]
+                        a_st["consumable_hp_gain"] += p_hp_applied
+                        a_st["consumable_mp_gain"] += p_mp_applied
+                        if sh_ttype == "player" and sh_tuid is not None:
+                            _coop_c = next(
+                                (pc for pc in party_chars if pc.get("user_id") is not None and int(pc["user_id"]) == int(sh_tuid)),
+                                None,
+                            )
+                            if isinstance(_coop_c, dict):
+                                _, _coop_st = _ensure_actor_state(_coop_c)
+                                _coop_pre_hp = int(_coop_c.get("hp", 0) or 0)
+                                _coop_pre_mp = int(_coop_c.get("mp", 0) or 0)
+                                _fresh_coop = (
+                                    db.get_character_by_id(_coop_c["id"])
+                                    if _coop_c.get("id")
+                                    else db.get_character(int(sh_tuid), session_id=session_id or None)
+                                )
+                                _coop_hp_ap = max(0, int((sh_info or {}).get("partner_actual_hp") or 0))
+                                _coop_mp_ap = max(0, int((sh_info or {}).get("partner_actual_mp") or 0))
+                                if isinstance(_fresh_coop, dict):
+                                    _coop_hp_ap = max(_coop_hp_ap, int(_fresh_coop.get("hp", _coop_pre_hp) or 0) - _coop_pre_hp)
+                                    _coop_mp_ap = max(_coop_mp_ap, int(_fresh_coop.get("mp", _coop_pre_mp) or 0) - _coop_pre_mp)
+                                    for _fk in ("hp", "mp", "temp_hp", "status_effects"):
+                                        if _fk in _fresh_coop:
+                                            _coop_c[_fk] = _fresh_coop[_fk]
+                                _coop_st["consumable_hp_gain"] += _coop_hp_ap
+                                _coop_st["consumable_mp_gain"] += _coop_mp_ap
                     consumed_items.append({
                         "user_id": actor_uid,
                         "actor_user_id": actor_uid,
                         "item_id": sh_id,
                         "item_name": matched_share["name"],
-                        "hp_restore": 0,
-                        "mp_restore": 0,
+                        "hp_restore": p_hp_applied,
+                        "mp_restore": p_mp_applied,
                         "_persisted_in_db": bool(ok_sh),
                     })
                     if ok_sh and sh_info.get("stage_direction"):
@@ -1160,6 +1202,8 @@ def resolve_pre_turn_vitals_and_resources(
                         eff_self_ttype = "player" if recip_uid != actor_uid else "self"
                         eff_self_tname = str(target_char.get("name") or "self") if recip_uid != actor_uid else "self"
                         if persist_db:
+                            pre_use_hp = int(target_char.get("hp", 0) or 0)
+                            pre_use_mp = int(target_char.get("mp", 0) or 0)
                             apply_item_to_target(
                                 actor_uid,
                                 matched_item,
@@ -1175,6 +1219,13 @@ def resolve_pre_turn_vitals_and_resources(
                                 else db.get_character(recip_uid, session_id=session_id or None)
                             )
                             if isinstance(fresh_t, dict):
+                                ap_use_hp = max(0, int(fresh_t.get("hp", pre_use_hp) or 0) - pre_use_hp)
+                                ap_use_mp = max(0, int(fresh_t.get("mp", pre_use_mp) or 0) - pre_use_mp)
+                                recip_st["consumable_hp_gain"] += ap_use_hp
+                                recip_st["consumable_mp_gain"] += ap_use_mp
+                                if consumed_items and int(consumed_items[-1].get("user_id") or 0) == int(recip_uid):
+                                    consumed_items[-1]["hp_restore"] = ap_use_hp
+                                    consumed_items[-1]["mp_restore"] = ap_use_mp
                                 for _fk in ("hp", "mp", "temp_hp", "status_effects"):
                                     if _fk in fresh_t:
                                         target_char[_fk] = fresh_t[_fk]
@@ -2198,6 +2249,8 @@ def apply_outcome(
 
         first_char_id = party[0][0]["id"] if party else 0
         first_char_name = party[0][0].get("name", "Player") if party else "Player"
+        _staged_cons_hp_by_uid: dict[int, int] = {}
+        _staged_cons_mp_by_uid: dict[int, int] = {}
         if isinstance(_pv_ooc, dict) and (
             _pv_ooc.get("staged_self_item_uses") or _pv_ooc.get("staged_share_consumables")
         ):
@@ -2205,6 +2258,24 @@ def apply_outcome(
                 apply_item_to_target as _apply_item_staged,
                 share_consumable_with_target as _share_item_staged,
             )
+
+            _has_unpersisted_ooc_spell = bool(
+                not _pv_ooc.get("_persisted_pre_turn")
+                and any(
+                    (_pv_ooc.get(k) or {})
+                    for k in (
+                        "authorized_temp_hp_by_user",
+                        "authorized_ooc_hp_by_user",
+                        "consumable_mp_by_user",
+                        "staged_ooc_skill_progress",
+                    )
+                )
+            )
+            _pre_staged_hp_mp: dict[int, tuple[int, int]] = {}
+            for _p_c, _p_inv in party:
+                if isinstance(_p_c, dict) and _p_c.get("user_id") is not None:
+                    _pu_k = int(_p_c["user_id"])
+                    _pre_staged_hp_mp[_pu_k] = (int(_p_c.get("hp", 0) or 0), int(_p_c.get("mp", 0) or 0))
 
             _touched_uids: set[int] = set()
             for _su in (_pv_ooc.get("staged_self_item_uses") or []):
@@ -2247,17 +2318,88 @@ def apply_outcome(
             if _touched_uids:
                 for _p_c, _p_inv in party:
                     if isinstance(_p_c, dict) and _p_c.get("user_id") is not None and int(_p_c["user_id"]) in _touched_uids:
+                        _pu_k = int(_p_c["user_id"])
+                        _pre_h, _pre_m = _pre_staged_hp_mp.get(
+                            _pu_k,
+                            (int(_p_c.get("hp", 0) or 0), int(_p_c.get("mp", 0) or 0)),
+                        )
                         _fresh_pc = (
                             db.get_character_by_id(_p_c["id"])
                             if _p_c.get("id")
-                            else db.get_character(int(_p_c["user_id"]), session_id=session_id)
+                            else db.get_character(_pu_k, session_id=session_id)
                         )
                         if isinstance(_fresh_pc, dict):
+                            _dh = max(0, int(_fresh_pc.get("hp", _pre_h) or 0) - _pre_h)
+                            _dm = max(0, int(_fresh_pc.get("mp", _pre_m) or 0) - _pre_m)
+                            if _dh > 0:
+                                _staged_cons_hp_by_uid[_pu_k] = _staged_cons_hp_by_uid.get(_pu_k, 0) + _dh
+                            if _dm > 0:
+                                _staged_cons_mp_by_uid[_pu_k] = _staged_cons_mp_by_uid.get(_pu_k, 0) + _dm
                             for _fk in ("hp", "mp", "temp_hp", "status_effects"):
                                 if _fk in _fresh_pc:
                                     _p_c[_fk] = _fresh_pc[_fk]
                 _pv_ooc["staged_self_item_uses"] = []
                 _pv_ooc["staged_share_consumables"] = []
+
+                _hp_rec = _pv_ooc.setdefault("consumable_hp_by_user", {})
+                for _cu_id, _cu_dh in _staged_cons_hp_by_uid.items():
+                    _hp_rec[_cu_id] = int(_hp_rec.get(_cu_id, 0) or 0) + int(_cu_dh)
+                if not _has_unpersisted_ooc_spell:
+                    _mp_rec = _pv_ooc.setdefault("consumable_mp_by_user", {})
+                    for _cu_id, _cu_dm in _staged_cons_mp_by_uid.items():
+                        _mp_rec[_cu_id] = int(_mp_rec.get(_cu_id, 0) or 0) + int(_cu_dm)
+                    _pv_ooc["_persisted_pre_turn"] = True
+
+        if (
+            not is_combat
+            and isinstance(outcome, dict)
+            and isinstance(outcome.get("character_outcomes"), list)
+            and isinstance(_pv_ooc, dict)
+        ):
+            _persisted_hp_to_strip: dict[int, int] = (
+                {}
+                if _pv_ooc.get("_persisted_pre_turn")
+                else dict(_staged_cons_hp_by_uid)
+            )
+            _persisted_mp_to_strip: dict[int, int] = dict(_staged_cons_mp_by_uid)
+            if _pv_ooc.get("_persisted_pre_turn"):
+                for _mu_id, _mu_val in (_pv_ooc.get("consumable_mp_by_user") or {}).items():
+                    try:
+                        _mu_i = int(_mu_id)
+                        _mv_i = max(0, int(_mu_val or 0))
+                    except (TypeError, ValueError):
+                        continue
+                    if _mv_i > 0:
+                        _persisted_mp_to_strip[_mu_i] = max(_persisted_mp_to_strip.get(_mu_i, 0), _mv_i)
+            if _persisted_hp_to_strip or _persisted_mp_to_strip:
+                _uid_by_char_name: dict[str, int] = {
+                    str(_pc.get("name") or "").strip().lower(): int(_pc["user_id"])
+                    for _pc, _ in party
+                    if isinstance(_pc, dict) and _pc.get("name") and _pc.get("user_id") is not None
+                }
+                for _co_e in outcome["character_outcomes"]:
+                    if not isinstance(_co_e, dict):
+                        continue
+                    _co_uid = _uid_by_char_name.get(str(_co_e.get("name") or "").strip().lower())
+                    if _co_uid is None:
+                        continue
+                    _strip_h = int(_persisted_hp_to_strip.get(_co_uid, 0) or 0)
+                    if _strip_h > 0:
+                        try:
+                            _raw_coh = int(_co_e.get("hp_change") or 0)
+                        except (TypeError, ValueError):
+                            _raw_coh = 0
+                        if _raw_coh > 0:
+                            _co_e["hp_change"] = max(0, _raw_coh - _strip_h)
+                    _strip_m = int(_persisted_mp_to_strip.get(_co_uid, 0) or 0)
+                    if _strip_m > 0:
+                        try:
+                            _raw_com = int(_co_e.get("mp_change") or 0)
+                        except (TypeError, ValueError):
+                            _raw_com = 0
+                        if _raw_com > 0:
+                            _co_e["mp_change"] = max(0, _raw_com - _strip_m)
+
         if not _is_sim_exit_turn and not _is_des_exit_turn:
             _reduce_vitals_and_inventory(session_id, session, party, outcome, mp_already_spent, scen_key, is_combat, items_gained_by_user, actions=actions, deferred_regen_targets=_deferred_regen_targets, deferred_tail_writes=deferred_tail_writes)
         if not _in_sim_turn and not _in_des_turn and isinstance(outcome, dict) and isinstance(outcome.get("_site_items_gained"), dict):

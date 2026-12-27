@@ -375,6 +375,9 @@ def _check_consumable_safety_gates(
     session: Optional[Mapping[str, Any]],
     actor_char: Optional[Mapping[str, Any]],
     target_npc_or_char: Optional[Mapping[str, Any]] = None,
+    contact: Optional[Mapping[str, Any]] = None,
+    session_id: Optional[int] = None,
+    target_name: str = "",
     target_is_player: bool = False,
 ) -> Tuple[bool, str]:
     """Enforce NSFW, non-child, and alcohol safety gates before any inventory deduction."""
@@ -390,11 +393,31 @@ def _check_consumable_safety_gates(
 
     pc_is_child = bool(is_child_player_profile(session, actor_char))
     tgt_is_child = False
-    if target_npc_or_char:
-        if target_is_player:
+    if target_is_player:
+        if target_npc_or_char:
             tgt_is_child = bool(is_child_player_profile(session, target_npc_or_char))
-        else:
-            tgt_is_child = bool(is_child_record(target_npc_or_char, scen_key=scen_key))
+    else:
+        for cand_rec in (target_npc_or_char, contact):
+            if cand_rec and is_child_record(cand_rec, scen_key=scen_key):
+                tgt_is_child = True
+                break
+        if not tgt_is_child:
+            eff_sid_g = int(session_id or (session or {}).get("id") or 0)
+            eff_tname_g = str(
+                target_name
+                or (target_npc_or_char or {}).get("name")
+                or (contact or {}).get("name")
+                or ""
+            ).strip()
+            if eff_sid_g and eff_tname_g:
+                try:
+                    wr_rec = db.get_world_roster_npc(eff_sid_g, eff_tname_g, include_legacy_rosters=True)
+                    if wr_rec and is_child_record(wr_rec, scen_key=scen_key):
+                        tgt_is_child = True
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    pass
 
     is_nsfw_item = bool(
         norm.get("requires_nsfw")
@@ -1697,6 +1720,10 @@ def share_consumable_with_target(
             "social_energy_delta": 0,
             "player_buff_applied": res_a.get("applied_status") or "",
             "partner_buff_applied": res_b.get("applied_status") or "",
+            "player_actual_hp": int(res_a.get("actual_hp") or 0),
+            "player_actual_mp": int(res_a.get("actual_mp") or 0),
+            "partner_actual_hp": int(res_b.get("actual_hp") or 0),
+            "partner_actual_mp": int(res_b.get("actual_mp") or 0),
             "stage_direction": stage_dir,
             "desire_room_sandbox": in_desire_room,
         }
@@ -1712,12 +1739,14 @@ def share_consumable_with_target(
         or target_name
         or "Companion"
     ).strip()
-    gate_subject = target_npc or contact
     gate_ok, gate_msg = _check_consumable_safety_gates(
         item,
         session=session,
         actor_char=actor_char,
-        target_npc_or_char=gate_subject,
+        target_npc_or_char=target_npc,
+        contact=contact,
+        session_id=eff_sid,
+        target_name=eff_npc_name,
         target_is_player=False,
     )
     if not gate_ok:
@@ -1830,6 +1859,8 @@ def share_consumable_with_target(
         "shared_block": cur_block,
         "is_party_companion": is_party_comp,
         "player_buff_applied": res_p.get("applied_status") or "",
+        "player_actual_hp": int(res_p.get("actual_hp") or 0),
+        "player_actual_mp": int(res_p.get("actual_mp") or 0),
         "stage_direction": stage_dir,
         "desire_room_sandbox": in_desire_room,
     }
@@ -2279,7 +2310,10 @@ def apply_item_to_target(
             item,
             session=session,
             actor_char=actor_char,
-            target_npc_or_char=target_npc or contact,
+            target_npc_or_char=target_npc,
+            contact=contact,
+            session_id=eff_sid_use,
+            target_name=target_name,
             target_is_player=False,
         )
         if not gate_ok:
