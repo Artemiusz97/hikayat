@@ -4,11 +4,76 @@ import json
 import logging
 import math
 import time
-from typing import Any
+from typing import Any, Mapping
 from content import character_data as cd
 from ..core import UnitOfWork, get_conn, is_in_readonly_uow, uow_cache_get, uow_cache_set, uow_fast_copy
 
 log = logging.getLogger(__name__)
+
+def _canonicalize_spell_id_list(raw_ids: Any) -> list[str]:
+    from mechanics.magic.spells.catalog import canonicalize_spell_id
+
+    if isinstance(raw_ids, str):
+        try:
+            raw_ids = json.loads(raw_ids) if raw_ids.strip() else []
+        except Exception:
+            return []
+    if not isinstance(raw_ids, (list, tuple, set)):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw_ids:
+        canon = canonicalize_spell_id(str(item or "").strip())
+        if canon and canon not in seen:
+            seen.add(canon)
+            out.append(canon)
+    return out
+
+
+def _sanitize_spell_progress_map(raw_progress: Any) -> dict[str, Any]:
+    from mechanics.magic.spells.catalog import canonicalize_spell_id
+
+    if isinstance(raw_progress, str):
+        try:
+            raw_progress = json.loads(raw_progress) if raw_progress.strip() else {}
+        except Exception:
+            raw_progress = {}
+    progress = dict(raw_progress) if isinstance(raw_progress, Mapping) else {}
+
+    if isinstance(progress.get("inscribed_spell_runes"), Mapping):
+        clean_inscribed: dict[str, list[str]] = {}
+        for raw_k, raw_v in progress["inscribed_spell_runes"].items():
+            ck = canonicalize_spell_id(str(raw_k or "").strip())
+            if not ck or not isinstance(raw_v, (list, tuple, set)):
+                continue
+            dedup_runes: list[str] = []
+            seen_r: set[str] = set()
+            for r in raw_v:
+                r_low = str(r or "").strip().lower()
+                if r_low and r_low not in seen_r:
+                    seen_r.add(r_low)
+                    dedup_runes.append(r_low)
+            clean_inscribed[ck] = dedup_runes
+        progress["inscribed_spell_runes"] = clean_inscribed
+
+    if isinstance(progress.get("spell_reforge_counts"), Mapping):
+        clean_counts: dict[str, int] = {}
+        for raw_k, raw_v in progress["spell_reforge_counts"].items():
+            ck = canonicalize_spell_id(str(raw_k or "").strip())
+            if not ck:
+                continue
+            try:
+                clean_counts[ck] = clean_counts.get(ck, 0) + max(0, int(raw_v or 0))
+            except (TypeError, ValueError):
+                clean_counts[ck] = clean_counts.get(ck, 0)
+        progress["spell_reforge_counts"] = clean_counts
+
+    for list_key in ("pinned_spells", "equipped_granted_spells", "empowered_granted_spells", "innate_spells"):
+        if list_key in progress and isinstance(progress.get(list_key), (list, tuple, set)):
+            progress[list_key] = _canonicalize_spell_id_list(progress[list_key])
+
+    return progress
+
 
 def get_learned_spells(
     user_id: int,
@@ -27,12 +92,7 @@ def get_learned_spells(
     if not char:
         return []
     raw = char.get("learned_spells", "[]")
-    if isinstance(raw, list):
-        return raw
-    try:
-        return json.loads(raw)
-    except Exception:
-        return []
+    return _canonicalize_spell_id_list(raw)
 
 def learn_spell(
     user_id: int,
@@ -43,6 +103,11 @@ def learn_spell(
     character_id: int | None = None,
     session_id: int | None = None,
 ) -> bool:
+    from mechanics.magic.spells.catalog import canonicalize_spell_id
+
+    canon_id = canonicalize_spell_id(str(spell_id or "").strip())
+    if not canon_id:
+        return False
     with UnitOfWork() as conn:
         char = _resolve_target_char(
             user_id,
@@ -54,11 +119,16 @@ def learn_spell(
         if not char:
             return False
         if spell_data and isinstance(spell_data, dict):
-            save_procedural_spell(spell_data)
+            sp_copy = dict(spell_data)
+            if sp_copy.get("id"):
+                sp_copy["id"] = canonicalize_spell_id(str(sp_copy["id"]).strip()) or canon_id
+            else:
+                sp_copy["id"] = canon_id
+            save_procedural_spell(sp_copy)
         spells = get_learned_spells(user_id, char=char)
-        if spell_id in spells:
+        if canon_id in spells:
             return False
-        spells.append(spell_id)
+        spells.append(canon_id)
         conn.execute("UPDATE characters SET learned_spells=? WHERE id=?", (json.dumps(spells), char["id"]))
     return True
 
@@ -115,10 +185,11 @@ def set_learned_spells(
         )
     if not char:
         return False
-    sp_json = json.dumps(spells)
+    canon_spells = _canonicalize_spell_id_list(spells)
+    sp_json = json.dumps(canon_spells)
     cur_raw = char.get("learned_spells")
     if isinstance(cur_raw, list):
-        if cur_raw == spells:
+        if cur_raw == canon_spells:
             return True
     elif cur_raw == sp_json:
         return True
@@ -137,8 +208,13 @@ def has_learned_spell(
     character_id: int | None = None,
     session_id: int | None = None,
 ) -> bool:
+    from mechanics.magic.spells.catalog import canonicalize_spell_id
+
+    canon_id = canonicalize_spell_id(str(spell_id or "").strip())
+    if not canon_id:
+        return False
     spells = get_learned_spells(user_id, char=char, character_id=character_id, session_id=session_id)
-    return spell_id in spells
+    return canon_id in spells
 
 def get_skill_progress(char: dict) -> dict:
     try:
@@ -161,6 +237,60 @@ def set_skill_progress(
         character_id=target_cid,
         skill_progress=json.dumps(progress),
     )
+
+
+def update_spell_progress(
+    user_id: int,
+    patch: Mapping[str, Any],
+    *,
+    char: dict | None = None,
+    character_id: int | None = None,
+    session_id: int | None = None,
+) -> dict[str, Any]:
+    """Atomically merges ``patch`` into ``characters.skill_progress`` with canonicalized spell IDs."""
+    with UnitOfWork():
+        target_char = _resolve_target_char(
+            user_id,
+            char=char,
+            character_id=character_id,
+            session_id=session_id,
+            include_overrides=False,
+        )
+        if not target_char:
+            return {}
+        progress = get_skill_progress(target_char)
+        for key, val in (patch or {}).items():
+            progress[str(key)] = val
+        sanitized = _sanitize_spell_progress_map(progress)
+        set_skill_progress(
+            user_id,
+            sanitized,
+            char=target_char,
+            character_id=int(target_char["id"]),
+            session_id=session_id,
+        )
+        return sanitized
+
+
+def set_pinned_spells(
+    user_id: int,
+    pinned_ids: list[str] | tuple[str, ...] | set[str],
+    *,
+    char: dict | None = None,
+    character_id: int | None = None,
+    session_id: int | None = None,
+) -> list[str]:
+    """Canonicalizes, deduplicates, and persists ``skill_progress['pinned_spells']``."""
+    clean_pinned = _canonicalize_spell_id_list(list(pinned_ids or ()))
+    with UnitOfWork():
+        updated = update_spell_progress(
+            user_id,
+            {"pinned_spells": clean_pinned},
+            char=char,
+            character_id=character_id,
+            session_id=session_id,
+        )
+    return list(updated.get("pinned_spells") or [])
 
 STACKABLE_CONSUMABLE_TYPES = {"potion", "food", "drink", "consumable"}
 

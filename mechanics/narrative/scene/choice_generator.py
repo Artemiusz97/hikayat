@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 """
 Code-Driven Dynamic Combat Choice Generator.
 Generates 4 non-repetitive combat choices based on:
@@ -257,6 +257,294 @@ def _sync_deck_card_fields(
     if "action_priority" not in card or card["action_priority"] is None:
         card["action_priority"] = int(default_priority)
     return card
+
+
+def extract_boss_overcast_telegraph(monster: Mapping[str, Any] | None) -> Optional[dict[str, Any]]:
+    """Extract normalized Elite/Boss Overcast telegraph metadata from an enemy dict, if present."""
+    if not isinstance(monster, Mapping):
+        return None
+    tel_oc = monster.get("telegraphed_overcast")
+    if isinstance(tel_oc, Mapping) and tel_oc:
+        return {
+            "skill_name": str(tel_oc.get("skill_name") or "Arcane Overcast"),
+            "cast_mode": str(tel_oc.get("cast_mode") or "overcast"),
+            "init_priority": int(tel_oc.get("init_priority", -25) or -25),
+            "damage_mult": float(tel_oc.get("damage_mult", 1.40) or 1.40),
+        }
+    tel_sk = monster.get("telegraphed_skill")
+    if isinstance(tel_sk, Mapping) and (tel_sk.get("is_overcast") or tel_sk.get("cast_mode") == "overcast"):
+        return {
+            "skill_name": str(tel_sk.get("skill_name") or tel_sk.get("name") or "Arcane Overcast"),
+            "cast_mode": "overcast",
+            "init_priority": int(tel_sk.get("init_priority", -25) or -25),
+            "damage_mult": float(tel_sk.get("damage_mult", 1.40) or 1.40),
+        }
+    return None
+
+
+def _resolve_visible_enemy_weaknesses(monster: Mapping[str, Any] | None) -> set[str]:
+    """Return canonicalized visible/discovered enemy weaknesses without leaking hidden weaknesses."""
+    if not isinstance(monster, Mapping):
+        return set()
+    from mechanics.magic.spells.awakened_kits import normalize_anomalous_attribute
+    from mechanics.system.elements import resolve_canonical_element
+
+    hidden_w = str(monster.get("hidden_weakness") or "").strip().lower()
+    hidden_rev = bool(monster.get("hidden_weakness_revealed"))
+    raw_list = (
+        monster.get("revealed_weaknesses")
+        if isinstance(monster.get("revealed_weaknesses"), (list, tuple))
+        else (monster.get("weaknesses") or ())
+    )
+    out: set[str] = set()
+    for w in raw_list:
+        w_str = str(w or "").strip().lower()
+        if not w_str or w_str == "?":
+            continue
+        if hidden_w and w_str == hidden_w and not hidden_rev and not isinstance(monster.get("revealed_weaknesses"), (list, tuple)):
+            continue
+        canon_w = resolve_canonical_element(w_str)
+        if canon_w:
+            out.add(canon_w)
+        anom_w = normalize_anomalous_attribute(w_str, fallback="")
+        if anom_w:
+            out.add(anom_w)
+        out.add(w_str)
+    return out
+
+
+def _resolve_catalyst_elements_set(
+    p_attrs: Mapping[str, Any] | None,
+    char: Mapping[str, Any] | None,
+    *,
+    spell_mode: str,
+) -> set[str]:
+    """Return canonical catalyst/imbue element set matching ``player_spells.py`` resonance rules."""
+    if spell_mode in ("tech_protocol", "none"):
+        return set()
+    from mechanics.combat.status_effects import hydrate_weapon_coating
+    from mechanics.system.elements import resolve_canonical_element
+
+    elems: set[str] = set()
+    if isinstance(p_attrs, Mapping):
+        for raw_ce in (p_attrs.get("catalyst_elements") or ()):
+            canon_ce = resolve_canonical_element(str(raw_ce))
+            if canon_ce:
+                elems.add(canon_ce)
+    if isinstance(char, Mapping):
+        active_coat = hydrate_weapon_coating(dict(char))
+        if isinstance(active_coat, Mapping) and int(active_coat.get("rounds", 0) or 0) > 0 and active_coat.get("element"):
+            if (isinstance(p_attrs, Mapping) and p_attrs.get("has_magic_channel")) or elems:
+                canon_imb = resolve_canonical_element(str(active_coat["element"]))
+                if canon_imb:
+                    elems.add(canon_imb)
+        if char.get("catalyst_imbue_element"):
+            canon_ci = resolve_canonical_element(str(char["catalyst_imbue_element"]))
+            if canon_ci:
+                elems.add(canon_ci)
+    return elems
+
+
+def _resolve_actor_spell_runes(
+    spell: Mapping[str, Any],
+    raw_id: str,
+    skill_prog: Mapping[str, Any] | None,
+) -> list[str]:
+    """Resolve per-actor runes using authoritative ``inscribed_spell_runes`` replacement when present."""
+    from mechanics.magic.spells.catalog import canonicalize_spell_id
+
+    canon_id = canonicalize_spell_id(str(spell.get("id") or raw_id or "").strip())
+    raw_clean = str(raw_id or "").strip()
+    if isinstance(skill_prog, Mapping):
+        inscribed = skill_prog.get("inscribed_spell_runes")
+        if isinstance(inscribed, Mapping):
+            for key in (canon_id, raw_clean):
+                if key and key in inscribed and isinstance(inscribed.get(key), (list, tuple, set)):
+                    return [str(r).strip().lower() for r in inscribed[key] if str(r or "").strip()]
+
+    raw_r = spell.get("runes") if isinstance(spell.get("runes"), (list, tuple, set)) else (spell.get("affixes") or ())
+    seen: list[str] = []
+    for r in raw_r:
+        r_low = str(r or "").strip().lower()
+        if r_low and r_low not in seen:
+            seen.append(r_low)
+    return seen
+
+
+def build_spell_deck_card(
+    spell: Mapping[str, Any],
+    *,
+    raw_spell_id: str,
+    char: Mapping[str, Any],
+    p_attrs: Mapping[str, Any],
+    m_eva: float,
+    m_hit_pct: int,
+    macc_val: float,
+    monster: Mapping[str, Any] | None = None,
+    ult_pips: int = 0,
+    is_anom_combat: bool = False,
+    spell_mode: str = "arcane",
+    weapon_meta: Mapping[str, Any] | None = None,
+    weapon_item: Mapping[str, Any] | None = None,
+    visible_weaknesses: set[str] | None = None,
+    catalyst_elems: set[str] | None = None,
+    skill_prog: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Build a fully enriched Combat Deck spell card shared by ``choice_generator`` and ``enrichment``."""
+    from mechanics.magic.spells import (
+        canonicalize_art,
+        canonicalize_spell_id,
+        compute_effective_spell_mp_cost,
+        format_spell_choice_label,
+        get_spell_canonical_element,
+    )
+    from mechanics.magic.spells.awakened_kits import normalize_anomalous_attribute
+    from mechanics.magic.spells.registry import _default_spell_init_priority
+    from mechanics.system.elements import resolve_canonical_element
+
+    disc = str(spell.get("discipline") or "attack").strip().lower()
+    target_type = str(spell.get("target_type") or "single").strip().lower()
+    acc_mod = int(spell.get("acc_mod", 0) or 0)
+    is_auto_spell = target_type in ("support", "summon") or bool(spell.get("auto_hit"))
+
+    if is_auto_spell:
+        hit_chance = compute_hit_chance(macc_val, m_eva, auto_hit=True)
+    elif target_type == "chain":
+        hit_chance = compute_hit_chance(macc_val, m_eva, stance_acc_mod=abs(acc_mod))
+    elif target_type == "aoe":
+        hit_chance = compute_hit_chance(macc_val, m_eva, stance_acc_mod=acc_mod)
+    else:
+        hit_chance = m_hit_pct
+
+    if is_anom_combat:
+        from mechanics.combat.awakened_resonance import resolve_medium_scaling_stat as _res_stat
+
+        if disc == "support":
+            stat_type = "END"
+        else:
+            stat_type, _, _ = _res_stat(
+                dict(char),
+                str(spell.get("medium") or char.get("ability_medium") or "direct_manifestation"),
+                equipped_weapon=dict(weapon_meta) if (weapon_item and isinstance(weapon_meta, Mapping)) else None,
+            )
+    else:
+        stat_type = "INT" if disc != "support" else "END"
+
+    is_ult = bool(spell.get("is_ultimate") or spell.get("slot_tier") == "ultimate")
+    canon_id = canonicalize_spell_id(str(spell.get("id") or raw_spell_id or "").strip())
+    resolved_runes = _resolve_actor_spell_runes(spell, raw_spell_id, skill_prog)
+
+    if is_ult and is_anom_combat:
+        mp_cost_val = 0
+        pip_cost_val = int(spell.get("pip_cost", 3) or 3)
+        can_afford = ult_pips >= pip_cost_val
+        filled = min(pip_cost_val, max(0, ult_pips))
+        dots = ("●" * filled) + ("○" * max(0, pip_cost_val - filled))
+        pip_status = "3/3 Pips • READY" if can_afford else f"{dots} {ult_pips}/{pip_cost_val} Pips"
+        label = f"{spell.get('emoji', '🌟')} {spell['name']} ({pip_status} • 0 MP)"
+    else:
+        spell_for_cost = dict(spell)
+        spell_for_cost["runes"] = resolved_runes
+        spell_for_cost["affixes"] = resolved_runes
+        mp_cost_val = compute_effective_spell_mp_cost(
+            spell_for_cost,
+            player_attrs=p_attrs,
+            status_effects=char.get("status_effects"),
+            cast_mode="standard",
+        )
+        pip_cost_val = 0
+        can_afford = int(char.get("mp", 0) or 0) >= mp_cost_val
+        emp_suffix = " [+20% Relic Sync]" if spell.get("duplicate_empowered") else ""
+        disp_spell = dict(spell, mp_cost=mp_cost_val) if mp_cost_val != int(spell.get("mp_cost", 0) or 0) else spell
+        label = format_spell_choice_label(dict(disp_spell), hit_chance, char.get("mp", 0)) + emp_suffix
+
+    art_id = canonicalize_art(spell.get("art") or spell.get("school"))
+    dmg_type = str(spell.get("damage_type") or spell.get("source_element") or "magical").strip().lower()
+    elem_canon = get_spell_canonical_element(spell) or resolve_canonical_element(dmg_type)
+    tier_val = max(1, min(3, int(spell.get("tier") or 3)))
+    init_prio = int(spell.get("init_priority", _default_spell_init_priority(dict(spell))))
+    is_silent = bool(spell.get("is_silent", False))
+    aoe_party = bool(spell.get("aoe_party", False))
+    locked_raw = str(spell.get("cast_mode_locked") or "").strip().lower()
+    if not locked_raw and canon_id in ("clarity_t3_st", "mana_tide_t2_st"):
+        locked_raw = "standard"
+    cast_mode_locked = locked_raw or None
+
+    cat_set = catalyst_elems if catalyst_elems is not None else _resolve_catalyst_elements_set(p_attrs, char, spell_mode=spell_mode)
+    vis_weak = visible_weaknesses if visible_weaknesses is not None else _resolve_visible_enemy_weaknesses(monster)
+
+    is_relic_sp = bool(
+        (spell.get("is_equipment_granted") or spell.get("source_element"))
+        and not (spell.get("is_awakened_innate") or spell.get("is_pact_skill") or spell.get("is_basic_strike"))
+    )
+    p_attr = normalize_anomalous_attribute(char.get("attribute") or "", fallback="") if is_anom_combat else ""
+    relic_attr = (
+        normalize_anomalous_attribute(str(spell.get("source_element") or dmg_type or elem_canon), fallback="")
+        if (is_anom_combat and is_relic_sp)
+        else ""
+    )
+    relic_harmony = bool(is_anom_combat and is_relic_sp and relic_attr and p_attr and relic_attr == p_attr)
+    catalyst_resonance = bool(spell_mode != "tech_protocol" and elem_canon and elem_canon in cat_set)
+    resonance_active = bool(catalyst_resonance or relic_harmony)
+
+    norm_dmg_anom = normalize_anomalous_attribute(dmg_type, fallback="")
+    weakness_coverage = bool(
+        vis_weak
+        and (disc != "support" or int(spell.get("stability_shred") or 0) > 0)
+        and (
+            (elem_canon and elem_canon in vis_weak)
+            or (dmg_type and dmg_type in vis_weak)
+            or (norm_dmg_anom and norm_dmg_anom in vis_weak)
+        )
+    )
+
+    sp_tags = [disc.title()]
+    if target_type in ("aoe", "chain", "support", "summon"):
+        sp_tags.append(target_type.upper() if target_type == "aoe" else target_type.title())
+    if is_ult:
+        sp_tags.append("Ultimate")
+    else:
+        sp_tags.append(f"{mp_cost_val} MP")
+    if is_auto_spell:
+        sp_tags.append("AUTO")
+    sp_detail = str(spell.get("description") or f"Cast {spell.get('name', raw_spell_id)}").strip()
+
+    spell_card: dict[str, Any] = {
+        "label": label,
+        "stat": stat_type,
+        "requirement": 0,
+        "hit_chance": hit_chance,
+        "mp_cost": mp_cost_val,
+        "pip_cost": pip_cost_val,
+        "is_ultimate": is_ult,
+        "can_afford": can_afford,
+        "slot_tier": spell.get("slot_tier", ""),
+        "duplicate_empowered": bool(spell.get("duplicate_empowered")),
+        "spell_id": canon_id or str(spell.get("id") or raw_spell_id),
+        "art": art_id,
+        "element": elem_canon,
+        "damage_type": dmg_type,
+        "tier": tier_val,
+        "runes": resolved_runes,
+        "resonance_active": resonance_active,
+        "init_priority": init_prio,
+        "is_silent": is_silent,
+        "aoe_party": aoe_party,
+        "target_type": target_type,
+        "relic_harmony": relic_harmony,
+        "weakness_coverage": weakness_coverage,
+        "cast_mode_locked": cast_mode_locked,
+        "choice_type": "MAGIC_SPELL",
+        "action_category": "magic",
+        "action_priority": init_prio,
+        "is_chain": target_type == "chain",
+        "discipline": disc,
+        "tactical_tags": sp_tags,
+        "label_detail": sp_detail,
+    }
+    if is_auto_spell:
+        spell_card["auto_hit"] = True
+    return _sync_deck_card_fields(spell_card, default_priority=init_prio)
 
 
 def _emit_weapon_attack_cards(
@@ -727,19 +1015,21 @@ def generate_categorized_combat_actions(
     # 2. MAGIC & SPELLS / AWAKENED ABILITIES CATEGORY
     magic = []
     from mechanics.magic.spells import (
-        format_spell_choice_label,
+        canonicalize_art,
+        canonicalize_spell_id,
         get_active_spirit_court_summon_spell_ids,
         get_spell,
+        get_spell_canonical_element,
         get_starter_spells,
+        resolve_spell_system_mode,
     )
     from mechanics.magic.spells.awakened_kits import get_actor_spell as _get_actor_spell_safe
+
+    spell_mode = resolve_spell_system_mode(session if isinstance(session, dict) else (scenario or "fantasy"))
+    visible_weaknesses = _resolve_visible_enemy_weaknesses(monster)
+    catalyst_elems = _resolve_catalyst_elements_set(p_attrs, char, spell_mode=spell_mode)
     user_id = char.get("user_id")
     eff_sid_mc = int(session["id"]) if isinstance(session, dict) and session.get("id") else None
-    learned_spells = list(db.get_learned_spells(user_id, char=char, session_id=eff_sid_mc) if user_id else [])
-    if isinstance(session, dict) and session.get("id"):
-        for _sc_sid in get_active_spirit_court_summon_spell_ids(int(session["id"])):
-            if _sc_sid not in learned_spells:
-                learned_spells.append(_sc_sid)
     skill_prog = db.get_skill_progress(char) if char else {}
     if is_anom_combat:
         from mechanics.combat.awakened_resonance import get_actor_resonance_pips
@@ -747,116 +1037,68 @@ def generate_categorized_combat_actions(
     else:
         ult_pips = 0
 
-    # If character has no learned spells yet, populate starter spell kit scaled by INT
-    if not learned_spells:
-        int_val = _get_stat_val(char, "INT")
-        class_desc = char.get("class_description", "")
-        learned_spells = get_starter_spells(scenario or "fantasy", char.get("char_class", ""), int_stat=int_val, class_description=class_desc)
-        if user_id:
-            _ls_char = dict(char) if isinstance(char, dict) else None
-            if isinstance(char, dict):
-                char["learned_spells"] = json.dumps(learned_spells)
-            if deferred_writes is not None:
-                _ls_uid = user_id
-                _ls_spells = list(learned_spells)
-                _ls_sid = eff_sid_mc
-                deferred_writes.append(
-                    lambda _u=_ls_uid, _sp=_ls_spells, _ch=_ls_char, _sid=_ls_sid: db.set_learned_spells(
-                        _u, _sp, char=_ch, session_id=_sid
+    if spell_mode != "none":
+        learned_spells = list(db.get_learned_spells(user_id, char=char, session_id=eff_sid_mc) if user_id else [])
+        if isinstance(session, dict) and session.get("id"):
+            for _sc_sid in get_active_spirit_court_summon_spell_ids(int(session["id"])):
+                if _sc_sid not in learned_spells:
+                    learned_spells.append(_sc_sid)
+
+        # If character has no learned spells yet, populate starter spell kit scaled by INT
+        if not learned_spells:
+            int_val = _get_stat_val(char, "INT")
+            class_desc = char.get("class_description", "")
+            learned_spells = get_starter_spells(
+                scenario or "fantasy",
+                char.get("char_class", ""),
+                int_stat=int_val,
+                class_description=class_desc,
+            )
+            if user_id and learned_spells:
+                _ls_char = dict(char) if isinstance(char, dict) else None
+                if isinstance(char, dict):
+                    char["learned_spells"] = json.dumps(learned_spells)
+                if deferred_writes is not None:
+                    _ls_uid = user_id
+                    _ls_spells = list(learned_spells)
+                    _ls_sid = eff_sid_mc
+                    deferred_writes.append(
+                        lambda _u=_ls_uid, _sp=_ls_spells, _ch=_ls_char, _sid=_ls_sid: db.set_learned_spells(
+                            _u, _sp, char=_ch, session_id=_sid
+                        )
                     )
+                else:
+                    db.set_learned_spells(user_id, learned_spells, char=char, session_id=eff_sid_mc)
+
+        seen_deck_sids: set[str] = set()
+        for spell_id in learned_spells:
+            canon_sid = canonicalize_spell_id(str(spell_id or "").strip())
+            if not canon_sid or canon_sid in seen_deck_sids:
+                continue
+            spell = _get_actor_spell_safe(spell_id, skill_prog) or get_spell(spell_id)
+            if not spell:
+                continue
+            seen_deck_sids.add(canon_sid)
+            magic.append(
+                build_spell_deck_card(
+                    spell,
+                    raw_spell_id=str(spell_id),
+                    char=char,
+                    p_attrs=p_attrs,
+                    m_eva=m_eva,
+                    m_hit_pct=m_hit_pct,
+                    macc_val=macc_val,
+                    monster=monster,
+                    ult_pips=ult_pips,
+                    is_anom_combat=is_anom_combat,
+                    spell_mode=spell_mode,
+                    weapon_meta=weapon_meta,
+                    weapon_item=weapon_item,
+                    visible_weaknesses=visible_weaknesses,
+                    catalyst_elems=catalyst_elems,
+                    skill_prog=skill_prog,
                 )
-            else:
-                db.set_learned_spells(user_id, learned_spells, char=char, session_id=eff_sid_mc)
-
-    for spell_id in learned_spells:
-        spell = _get_actor_spell_safe(spell_id, skill_prog) or get_spell(spell_id)
-        if not spell:
-            continue
-        disc = spell.get("discipline", "attack")
-        target_type = spell.get("target_type", "single")
-        acc_mod = spell.get("acc_mod", 0)
-
-        # Determine hit chance via unified combat formula
-        is_auto_spell = target_type in ("support", "summon")
-        if is_auto_spell:
-            hit_chance = compute_hit_chance(macc_val, m_eva, auto_hit=True)
-        elif target_type == "chain":
-            hit_chance = compute_hit_chance(macc_val, m_eva, stance_acc_mod=abs(acc_mod))
-        elif target_type == "aoe":
-            hit_chance = compute_hit_chance(macc_val, m_eva, stance_acc_mod=acc_mod)
-        else:
-            hit_chance = m_hit_pct
-
-        if is_anom_combat:
-            from mechanics.combat.awakened_resonance import resolve_medium_scaling_stat as _res_stat
-            if disc in ("support",):
-                stat_type = "END"
-            else:
-                stat_type, _, _ = _res_stat(
-                    char,
-                    str(spell.get("medium") or char.get("ability_medium") or "direct_manifestation"),
-                    equipped_weapon=weapon_meta if weapon_item else None,
-                )
-        else:
-            stat_type = "INT" if disc not in ("support",) else "END"
-
-        is_ult = bool(spell.get("is_ultimate") or spell.get("slot_tier") == "ultimate")
-        if is_ult and is_anom_combat:
-            mp_cost_val = 0
-            pip_cost_val = int(spell.get("pip_cost", 3) or 3)
-            can_afford = ult_pips >= pip_cost_val
-            filled = min(pip_cost_val, max(0, ult_pips))
-            dots = ("●" * filled) + ("○" * max(0, pip_cost_val - filled))
-            pip_status = "3/3 Pips • READY" if can_afford else f"{dots} {ult_pips}/{pip_cost_val} Pips"
-            label = f"{spell.get('emoji', '🌟')} {spell['name']} ({pip_status} • 0 MP)"
-        else:
-            base_mp_cost = int(spell.get("mp_cost", 0) or 0)
-            mp_cost_val = base_mp_cost
-            if base_mp_cost > 0 and p_attrs.get("has_magic_channel"):
-                sp_tier = int(spell.get("tier") or 3)
-                discounts = p_attrs.get("spell_mp_discount_by_tier") or {1: 2, 2: 1, 3: 0}
-                mp_discount = int(discounts.get(sp_tier, 0) or 0)
-                if mp_discount > 0:
-                    mp_cost_val = max(1, base_mp_cost - mp_discount)
-            pip_cost_val = 0
-            can_afford = int(char.get("mp", 0) or 0) >= mp_cost_val
-            emp_suffix = " [+20% Relic Sync]" if spell.get("duplicate_empowered") else ""
-            disp_spell = dict(spell, mp_cost=mp_cost_val) if mp_cost_val != base_mp_cost else spell
-            label = format_spell_choice_label(disp_spell, hit_chance, char.get("mp", 0)) + emp_suffix
-
-        sp_tags = [disc.title()]
-        if target_type in ("aoe", "chain", "support", "summon"):
-            sp_tags.append(target_type.upper() if target_type == "aoe" else target_type.title())
-        if is_ult:
-            sp_tags.append("Ultimate")
-        else:
-            sp_tags.append(f"{mp_cost_val} MP")
-        if is_auto_spell:
-            sp_tags.append("AUTO")
-        sp_detail = str(spell.get("description") or f"Cast {spell.get('name', spell_id)}").strip()
-        spell_card: dict[str, Any] = {
-            "label": label,
-            "stat": stat_type,
-            "requirement": 0,
-            "hit_chance": hit_chance,
-            "mp_cost": mp_cost_val,
-            "pip_cost": pip_cost_val,
-            "is_ultimate": is_ult,
-            "can_afford": can_afford,
-            "slot_tier": spell.get("slot_tier", ""),
-            "duplicate_empowered": bool(spell.get("duplicate_empowered")),
-            "spell_id": spell["id"],
-            "choice_type": "MAGIC_SPELL",
-            "action_category": "magic",
-            "action_priority": int(spell.get("init_priority", ACTION_PRIORITY["standard"])),
-            "is_chain": target_type == "chain",
-            "discipline": disc,
-            "tactical_tags": sp_tags,
-            "label_detail": sp_detail,
-        }
-        if is_auto_spell:
-            spell_card["auto_hit"] = True
-        magic.append(_sync_deck_card_fields(spell_card))
+            )
 
     # 2b. ENTITY CONTRACTS & DEVIL PACTS (0-MP Invocations)
     active_pacts = []
@@ -914,6 +1156,8 @@ def generate_categorized_combat_actions(
                 if cost_info["is_lethal_overdraw"]:
                     pact_tags.append("Lethal Overdraw")
                 pact_detail = str(sp_pact.get("description") or f"Invoke {sp_pact.get('name', 'Pact')}").strip()
+                p_dmg_t = str(sp_pact.get("damage_type") or "aether").strip().lower()
+                p_elem = get_spell_canonical_element(sp_pact) or "arcane"
                 pact_card: dict[str, Any] = {
                     "label": p_lbl,
                     "stat": p_stat,
@@ -934,6 +1178,19 @@ def generate_categorized_combat_actions(
                     "can_afford": cost_info["can_invoke"],
                     "blocked_reason": cost_info["blocked_reason"],
                     "spell_id": sp_pact["id"],
+                    "art": canonicalize_art(sp_pact.get("art") or sp_pact.get("school")),
+                    "element": p_elem,
+                    "damage_type": p_dmg_t,
+                    "tier": int(sp_pact.get("tier") or 2),
+                    "runes": [],
+                    "resonance_active": False,
+                    "init_priority": ACTION_PRIORITY["standard"],
+                    "is_silent": False,
+                    "aoe_party": bool(sp_pact.get("aoe_party", False)),
+                    "target_type": p_ttype,
+                    "relic_harmony": False,
+                    "weakness_coverage": bool(visible_weaknesses and (p_elem in visible_weaknesses or p_dmg_t in visible_weaknesses)),
+                    "cast_mode_locked": "standard",
                     "choice_type": "MAGIC_SPELL",
                     "action_category": "magic",
                     "action_priority": ACTION_PRIORITY["standard"],
@@ -971,6 +1228,8 @@ def generate_categorized_combat_actions(
             f"0 MP Awakened Basic Strike: shreds 12 Stability and generates +1 Resonance Pip "
             f"({basic_strike['attack_attribute'].title()})"
         )
+        basic_dmg_t = str(basic_strike["damage_type"]).strip().lower()
+        basic_elem = get_spell_canonical_element(basic_strike) or basic_dmg_t
         magic.insert(
             0,
             _sync_deck_card_fields({
@@ -987,7 +1246,22 @@ def generate_categorized_combat_actions(
                 "is_awakened_basic": True,
                 "awakened_basic_id": basic_strike["id"],
                 "spell_id": basic_strike["id"],
-                "damage_type": basic_strike["damage_type"],
+                "art": "conduit",
+                "element": basic_elem,
+                "damage_type": basic_dmg_t,
+                "tier": 3,
+                "runes": [],
+                "resonance_active": False,
+                "init_priority": ACTION_PRIORITY["standard"],
+                "is_silent": False,
+                "aoe_party": False,
+                "target_type": "single",
+                "relic_harmony": False,
+                "weakness_coverage": bool(
+                    visible_weaknesses
+                    and (basic_dmg_t in visible_weaknesses or basic_elem in visible_weaknesses or locked_attr in visible_weaknesses)
+                ),
+                "cast_mode_locked": "standard",
                 "choice_type": "MAGIC_SPELL",
                 "action_category": "magic",
                 "action_priority": ACTION_PRIORITY["standard"],
@@ -1398,6 +1672,7 @@ def generate_categorized_combat_actions(
         "weapon_name": weapon_name,
         "combat_stance": combat_stance,
         "equipped_weapon_summary": equipped_weapon_summary,
+        "boss_overcast_telegraph": extract_boss_overcast_telegraph(monster),
     }
 
 

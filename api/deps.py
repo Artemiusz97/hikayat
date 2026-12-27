@@ -1582,6 +1582,31 @@ class WorkshopUpgradeRequest(BaseModel):
         return _normalize_text_for_bounds(v)
 
 
+class WorkshopSpellcraftRequest(BaseModel):
+    session_id: int
+    user_id: int
+    action: str  # "inscribe_rune" | "reforge_rune" | "commission_grimoire"
+    choice_key: str
+    merchant_type: Optional[str] = None
+    spell_id: Optional[str] = None
+    slot_index: Optional[int] = None
+    tier: Optional[int] = None
+    art: str = "any"
+    element: str = "any"
+
+
+class PinSpellsRequest(BaseModel):
+    pinned_spells: list[str] = Field(default_factory=list)
+    session_id: Optional[int] = None
+    character_id: Optional[int] = None
+
+
+class AwakeningReattuneRequest(BaseModel):
+    attribute: str
+    session_id: Optional[int] = None
+    character_id: Optional[int] = None
+
+
 class PhoneMessageRequest(BaseModel):
     user_id: int
     message: Optional[str] = Field("", max_length=PLAYER_DM_MAX)

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import hmac
 import os
 import unicodedata
@@ -49,6 +50,8 @@ from ..deps import (
     CharacterSwitchRequest,
     SpendStatPointRequest,
     CharacterAppearanceUpdateRequest,
+    PinSpellsRequest,
+    AwakeningReattuneRequest,
 )
 
 
@@ -1826,8 +1829,14 @@ async def get_character(user_id: int, session_id: Optional[int] = None, request:
     combat_attrs = cd.calculate_combat_attributes(char_dict, equipped_list, session_id=active_sid)
 
     from mechanics.combat.attributes import compute_effective_special_modifiers
+    from mechanics.combat.awakened_resonance import evaluate_tier_passives
+    from mechanics.magic.spells import (
+        canonicalize_art,
+        canonicalize_spell_id,
+        get_spell_canonical_element,
+    )
     from mechanics.magic.spells.awakened_kits import get_actor_spell
-    known_sids = list(await adb(db.get_learned_spells, canonical_id))
+    known_sids = list(await adb(db.get_learned_spells, canonical_id, char=char, session_id=active_sid))
     _sc_bonuses: dict = {}
     _wx_check_mods: dict = {}
     _fest_cha_bonus = 0
@@ -1881,20 +1890,246 @@ async def get_character(user_id: int, session_id: Optional[int] = None, request:
     if isinstance(combat_attrs, dict):
         combat_attrs["special_modifiers"] = special_modifiers
     skill_prog = db.get_skill_progress(char_dict)
-    known_spells = [sp for sid in known_sids if (sp := get_actor_spell(sid, skill_prog))]
+    raw_pinned = skill_prog.get("pinned_spells") if isinstance(skill_prog.get("pinned_spells"), list) else []
+    pinned_spells: list[str] = []
+    pinned_seen: set[str] = set()
+    for p_sid in raw_pinned:
+        c_p = canonicalize_spell_id(str(p_sid or "").strip())
+        if c_p and c_p not in pinned_seen:
+            pinned_seen.add(c_p)
+            pinned_spells.append(c_p)
+
+    inscribed_map = skill_prog.get("inscribed_spell_runes") if isinstance(skill_prog.get("inscribed_spell_runes"), dict) else {}
+    known_spells = []
+    for sid in known_sids:
+        sp = get_actor_spell(sid, skill_prog)
+        if not sp:
+            continue
+        sp_copy = dict(sp)
+        canon_sid = canonicalize_spell_id(str(sp_copy.get("id") or sid))
+        raw_sid = str(sid or "").strip()
+        resolved_runes: list[str] | None = None
+        for rk in (canon_sid, raw_sid):
+            if rk and rk in inscribed_map and isinstance(inscribed_map.get(rk), (list, tuple, set)):
+                resolved_runes = [str(r).strip().lower() for r in inscribed_map[rk] if str(r or "").strip()]
+                break
+        if resolved_runes is None:
+            raw_r = sp_copy.get("runes") if isinstance(sp_copy.get("runes"), (list, tuple, set)) else (sp_copy.get("affixes") or ())
+            resolved_runes = list(dict.fromkeys(str(r).strip().lower() for r in raw_r if str(r or "").strip()))
+        sp_copy["runes"] = resolved_runes
+        sp_copy["affixes"] = list(resolved_runes)
+        sp_copy["art"] = canonicalize_art(sp_copy.get("art") or sp_copy.get("school"))
+        sp_copy["element"] = get_spell_canonical_element(sp_copy)
+        sp_copy["is_pinned"] = canon_sid in pinned_seen
+        known_spells.append(sp_copy)
+
+    macc_pct = int(round(float((combat_attrs or {}).get("macc", 66) or 66)))
+    spell_crit_pct = round(float((combat_attrs or {}).get("spell_crit_chance", 0) or 0), 1)
+    is_anom_char = bool(
+        scenario_data.is_anomalous_incursions_scenario(char_scen)
+        or (char_dict.get("attribute") and char_dict.get("combat_archetype"))
+    )
+    active_keystones: list[dict[str, str]] = []
+    medium_loop_state: dict[str, Any] | None = None
+    can_reattune_legacy_aether = False
+    if is_anom_char:
+        tp = evaluate_tier_passives(char_dict, int(char_dict.get("tier") or char_dict.get("level") or 1))
+        active_keystones = [
+            {"id": str(pid), "name": str(pname)}
+            for pid, pname in zip(tp.get("active_passive_ids") or (), tp.get("active_passive_names") or ())
+        ]
+        eff_med = str(char_dict.get("ability_medium") or "direct_manifestation").strip().lower()
+        cur_min = int((active_session or {}).get("current_minute") or 0) if isinstance(active_session, dict) else 0
+        scan_until = int(skill_prog.get("resonance_scan_until_minute") or 0)
+        res_focus = int(
+            skill_prog.get("resonance_focus")
+            or ((active_session or {}).get("_resonance_focus") or {}).get(str(canonical_id), 0)
+            or 0
+        ) if isinstance(active_session, dict) else int(skill_prog.get("resonance_focus") or 0)
+        construct_info = None
+        if isinstance(active_session, dict):
+            for c_npc in list(active_session.get("current_npcs") or ()) + list(active_session.get("party_npcs") or ()):
+                if isinstance(c_npc, dict) and c_npc.get("is_summon") and int(c_npc.get("hp", 0) or 0) > 0:
+                    construct_info = {
+                        "name": str(c_npc.get("name") or "Construct"),
+                        "hp": int(c_npc.get("hp", 0) or 0),
+                        "max_hp": max(1, int(c_npc.get("max_hp", 1) or 1)),
+                    }
+                    break
+        medium_loop_state = {
+            "ability_medium": eff_med,
+            "resonance_focus": max(0, min(3, res_focus)),
+            "imbue_turns": max(0, int(skill_prog.get("ordnance_imbue_turns") or 0)),
+            "somatic_overdrive_turns": max(0, int(skill_prog.get("somatic_overdrive_turns") or 0)),
+            "construct": construct_info,
+            "resonance_scan_active": bool(scan_until > cur_min) if isinstance(active_session, dict) else False,
+        }
+        can_reattune_legacy_aether = bool(
+            str(char_dict.get("attribute") or "").strip().lower() == "aether"
+            and not bool(skill_prog.get("legacy_aether_reattuned"))
+        )
 
     return {
         "character": char_dict,
         "combat_attributes": combat_attrs,
         "special_modifiers": special_modifiers,
+        "macc_pct": macc_pct,
+        "spell_crit_pct": spell_crit_pct,
         "is_non_combat": is_non_combat,
         "learned_spells": known_spells,
+        "pinned_spells": pinned_spells,
+        "active_keystones": active_keystones,
+        "medium_loop_state": medium_loop_state,
+        "can_reattune_legacy_aether": can_reattune_legacy_aether,
         "inventory_capacity": capacity,
         "used_inventory_slots": used_slots,
         "equipment": equipment,
         "stat_names": cd.STAT_NAMES,
         "stat_effects": cd.STAT_EFFECTS
     }
+
+
+@router.post("/api/character/{user_id}/spells/pin")
+async def pin_character_spells(user_id: int, req: PinSpellsRequest, request: Request = None):
+    """Updates the character's pinned spell IDs (canonicalized and deduplicated) in skill_progress."""
+    await verify_user_access(request, user_id)
+    if req.session_id is not None:
+        await verify_session_participant(request, int(req.session_id), user_id)
+    canonical_id = await adb(db.resolve_canonical_user_id, user_id)
+
+    def _pin_sync() -> list[str]:
+        with db.UnitOfWork():
+            char = (
+                db.get_character_by_id(int(req.character_id), include_overrides=False)
+                if req.character_id is not None
+                else db.get_character(canonical_id, session_id=req.session_id, include_overrides=False)
+            )
+            if not char or int(char.get("user_id") or 0) != int(canonical_id):
+                raise LookupError("Character not found")
+            return db.set_pinned_spells(
+                canonical_id,
+                list(req.pinned_spells or ()),
+                char=char,
+                character_id=int(char["id"]),
+                session_id=req.session_id,
+            )
+
+    try:
+        pinned = await adb(_pin_sync)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"success": True, "pinned_spells": pinned}
+
+
+@router.post("/api/character/{user_id}/awakening/reattune")
+async def reattune_legacy_aether_awakening(
+    user_id: int,
+    req: AwakeningReattuneRequest,
+    request: Request = None,
+):
+    """One-time optional Awakening Re-Attunement for legacy 'aether' agents to stay aether or switch to holy/dark/psychic."""
+    await verify_user_access(request, user_id)
+    if req.session_id is not None:
+        await verify_session_participant(request, int(req.session_id), user_id)
+    canonical_id = await adb(db.resolve_canonical_user_id, user_id)
+    target_attr = str(req.attribute or "").strip().lower()
+    if target_attr not in ("aether", "holy", "dark", "psychic"):
+        raise HTTPException(
+            status_code=400,
+            detail="Legacy Awakening Re-Attunement only supports 'aether', 'holy', 'dark', or 'psychic'.",
+        )
+
+    def _reattune_sync() -> dict[str, Any]:
+        from mechanics.magic.spells.awakened_kits import build_awakened_kit_ids
+        from mechanics.magic.spells.catalog import canonicalize_spell_id
+
+        with db.UnitOfWork():
+            char = (
+                db.get_character_by_id(int(req.character_id), include_overrides=False)
+                if req.character_id is not None
+                else db.get_character(canonical_id, session_id=req.session_id, include_overrides=False)
+            )
+            if not char or int(char.get("user_id") or 0) != int(canonical_id):
+                raise LookupError("Character not found")
+            if str(char.get("attribute") or "").strip().lower() != "aether":
+                raise ValueError("Only legacy 'aether' Awakened agents are eligible for Awakening Re-Attunement.")
+
+            skill_prog = db.get_skill_progress(char)
+            if bool(skill_prog.get("legacy_aether_reattuned")):
+                raise ValueError("Legacy Awakening Re-Attunement has already been completed for this character.")
+
+            arch = str(char.get("combat_archetype") or "vanguard").strip().lower()
+            med = str(char.get("ability_medium") or "direct_manifestation").strip().lower()
+            old_kit = list(build_awakened_kit_ids("aether", arch, med))
+            new_kit = list(build_awakened_kit_ids(target_attr, arch, med))
+            old_kit_set = set(old_kit)
+            kit_remap = {old_kit[i]: new_kit[i] for i in range(min(len(old_kit), len(new_kit)))}
+
+            existing_learned = list(
+                db.get_learned_spells(
+                    canonical_id,
+                    char=char,
+                    character_id=int(char["id"]),
+                    session_id=req.session_id,
+                )
+            )
+            preserved_non_kit = [
+                sid
+                for sid in existing_learned
+                if sid not in old_kit_set and not str(sid).startswith("awk_")
+            ]
+            updated_learned: list[str] = []
+            seen_l: set[str] = set()
+            for sid in list(new_kit) + preserved_non_kit:
+                c_sid = canonicalize_spell_id(sid)
+                if c_sid and c_sid not in seen_l:
+                    seen_l.add(c_sid)
+                    updated_learned.append(c_sid)
+
+            if isinstance(skill_prog.get("pinned_spells"), list):
+                remapped_pins: list[str] = []
+                seen_p: set[str] = set()
+                for p_sid in skill_prog["pinned_spells"]:
+                    c_p = canonicalize_spell_id(str(p_sid or "").strip())
+                    mapped_p = kit_remap.get(c_p, c_p)
+                    if mapped_p and mapped_p not in seen_p:
+                        seen_p.add(mapped_p)
+                        remapped_pins.append(mapped_p)
+                skill_prog["pinned_spells"] = remapped_pins
+
+            skill_prog["innate_spells"] = list(new_kit)
+            skill_prog["legacy_aether_reattuned"] = True
+
+            db.update_character_fields(
+                canonical_id,
+                session_id=req.session_id,
+                character_id=int(char["id"]),
+                attribute=target_attr,
+                learned_spells=json.dumps(updated_learned),
+                skill_progress=json.dumps(skill_prog),
+            )
+            db.invalidate_uow_cache()
+            refreshed = db.get_character_by_id(int(char["id"])) or char
+            return {
+                "success": True,
+                "attribute": target_attr,
+                "innate_spells": new_kit,
+                "learned_spells": db.get_learned_spells(
+                    canonical_id,
+                    char=refreshed,
+                    character_id=int(char["id"]),
+                    session_id=req.session_id,
+                ),
+                "can_reattune_legacy_aether": False,
+                "character": _format_character_dict(refreshed),
+            }
+
+    try:
+        return await adb(_reattune_sync)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post("/api/character/create")

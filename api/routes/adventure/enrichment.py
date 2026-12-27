@@ -561,6 +561,8 @@ def _enrich_session_for_client_body(
                 ):
                     e_view["tether_vessel_name"] = str(ts.get("vessel_name") or "")
             _sanitize_enemy_telegraph_view(e_view)
+            from mechanics.narrative.scene.choice_generator import extract_boss_overcast_telegraph
+            e_view["boss_overcast_telegraph"] = extract_boss_overcast_telegraph(e_view)
             sanitized_enemies.append(e_view)
         session["nearby_enemies"] = sanitized_enemies
 
@@ -585,6 +587,8 @@ def _enrich_session_for_client_body(
                 continue
             e_view = dict(raw_e)
             _sanitize_enemy_telegraph_view(e_view)
+            from mechanics.narrative.scene.choice_generator import extract_boss_overcast_telegraph
+            e_view["boss_overcast_telegraph"] = extract_boss_overcast_telegraph(e_view)
             sanitized_enemies.append(e_view)
         session["nearby_enemies"] = sanitized_enemies
 
@@ -607,14 +611,23 @@ def _enrich_session_for_client_body(
         session["combat_boss_telegraph"] = scrubbed_bt
 
     if in_combat and uid:
-        from mechanics.narrative.scene.choice_generator import generate_categorized_combat_actions
-        from mechanics.magic.spells import get_spell
+        from mechanics.combat import compute_hit_chance
+        from mechanics.combat.attributes import build_equipment_by_slot, calculate_combat_attributes
+        from mechanics.items.equipment import parse_equipment_metadata
+        from mechanics.items.equipment.slots import compute_slot_states
+        from mechanics.narrative.scene.choice_generator import (
+            build_spell_deck_card,
+            extract_boss_overcast_telegraph,
+            generate_categorized_combat_actions,
+        )
+        from mechanics.magic.spells import canonicalize_spell_id, get_spell, resolve_spell_system_mode
         from mechanics.magic.spells.awakened_kits import get_actor_spell
 
         inv = char_inv if char else []
         party = [(dict(char), inv)] if char else []
+        spell_mode_hud = resolve_spell_system_mode(session or scen_key_hud)
         learned_sids = list(db.get_learned_spells(uid, char=char) if char else [])
-        if session.get("id"):
+        if session.get("id") and spell_mode_hud != "none":
             try:
                 from mechanics.magic.spells.spirit_court_perks import get_active_spirit_court_summon_spell_ids
                 for _sc_sid in get_active_spirit_court_summon_spell_ids(int(session["id"])):
@@ -625,9 +638,17 @@ def _enrich_session_for_client_body(
         skill_prog_hud = db.get_skill_progress(char) if char else {}
         location = session.get("current_location") or "area"
         scen_key = session.get("scenario") or "fantasy"
+        equipped_hud = [it for it in inv if isinstance(it, dict) and it.get("equipped")]
+        p_attrs_hud = calculate_combat_attributes(char, equipped_hud, allow_non_combat=True, session_id=sid_int or None) if char else {}
+        eq_slots_hud = build_equipment_by_slot(equipped_hud, parse_equipment_metadata) if equipped_hud else {}
+        _, c_stance_hud = compute_slot_states(eq_slots_hud)
+        w_item_hud = eq_slots_hud.get("Off-Hand Weapon") if c_stance_hud == "offhand_only" and eq_slots_hud.get("Off-Hand Weapon") else eq_slots_hud.get("Main Weapon")
+        w_meta_hud = parse_equipment_metadata(w_item_hud) if w_item_hud else {}
+        macc_hud = float(p_attrs_hud.get("macc", 66) or 66)
 
         decks_by_target = {}
         first_deck = None
+        first_overcast_tel = None
         enemies = session.get("nearby_enemies") or []
 
         for enemy in enemies:
@@ -648,31 +669,43 @@ def _enrich_session_for_client_body(
             ) or {}
 
             magic_list = list(raw_deck.get("magic") or [])
-            existing_sids = {m.get("spell_id") for m in magic_list if isinstance(m, dict) and m.get("spell_id")}
-            ult_pips_now = int(session.get("ult_pips", 0) or 0)
-            for sid in (learned_sids or []):
-                if sid not in existing_sids:
+            if spell_mode_hud == "none":
+                magic_list = []
+            else:
+                existing_sids = {
+                    canonicalize_spell_id(str(m.get("spell_id") or ""))
+                    for m in magic_list
+                    if isinstance(m, dict) and m.get("spell_id")
+                }
+                ult_pips_now = int(session.get("ult_pips", 0) or 0)
+                m_attrs_hud = calculate_combat_attributes(enemy.get("stats") or {})
+                m_eva_hud = float(m_attrs_hud.get("eva", 11) or 11)
+                m_hit_hud = compute_hit_chance(macc_hud, m_eva_hud)
+                for sid in (learned_sids or []):
+                    canon_sid = canonicalize_spell_id(str(sid or "").strip())
+                    if not canon_sid or canon_sid in existing_sids:
+                        continue
                     sp = get_actor_spell(sid, skill_prog_hud) or get_spell(sid)
-                    if sp:
-                        is_ult_sp = bool(sp.get("is_ultimate") or sp.get("slot_tier") == "ultimate")
-                        mp_cost = 0 if (is_ult_sp and is_anom_hud) else int(sp.get("mp_cost", 6) or 0)
-                        pip_cost = 3 if (is_ult_sp and is_anom_hud) else 0
-                        can_aff = (ult_pips_now >= pip_cost) if (is_ult_sp and is_anom_hud) else (int((char or {}).get("mp", 0) or 0) >= mp_cost)
-                        cost_txt = f"{ult_pips_now}/3 Pips • 0 MP" if (is_ult_sp and is_anom_hud) else f"{mp_cost} MP"
-                        magic_list.append({
-                            "label": f"{sp.get('emoji', '🔮')} {sp.get('name', sid)} ({cost_txt})",
-                            "stat": "INT",
-                            "requirement": 5,
-                            "mp_cost": mp_cost,
-                            "pip_cost": pip_cost,
-                            "is_ultimate": is_ult_sp,
-                            "can_afford": can_aff,
-                            "choice_type": "combat",
-                            "action_category": "magic",
-                            "spell_id": sid,
-                            "combat_target": enemy_name,
-                        })
-                        existing_sids.add(sid)
+                    if sp and char:
+                        card_fb = build_spell_deck_card(
+                            sp,
+                            raw_spell_id=str(sid),
+                            char=char,
+                            p_attrs=p_attrs_hud,
+                            m_eva=m_eva_hud,
+                            m_hit_pct=m_hit_hud,
+                            macc_val=macc_hud,
+                            monster=enemy,
+                            ult_pips=ult_pips_now,
+                            is_anom_combat=is_anom_hud,
+                            spell_mode=spell_mode_hud,
+                            weapon_meta=w_meta_hud,
+                            weapon_item=w_item_hud,
+                            skill_prog=skill_prog_hud,
+                        )
+                        card_fb["combat_target"] = enemy_name
+                        magic_list.append(card_fb)
+                        existing_sids.add(canon_sid)
 
             attacks = enrich_choices_with_odds(
                 raw_deck.get("attacks") or [],
@@ -716,6 +749,10 @@ def _enrich_session_for_client_body(
             else:
                 flee_enriched = raw_flee
 
+            deck_overcast_tel = raw_deck.get("boss_overcast_telegraph") or extract_boss_overcast_telegraph(enemy)
+            if first_overcast_tel is None and deck_overcast_tel is not None:
+                first_overcast_tel = deck_overcast_tel
+
             deck_entry = {
                 "attacks": attacks,
                 "spells": magic,
@@ -724,6 +761,7 @@ def _enrich_session_for_client_body(
                 "weapon_name": raw_deck.get("weapon_name", "Unarmed"),
                 "equipped_weapon_summary": raw_deck.get("equipped_weapon_summary"),
                 "target": enemy_name,
+                "boss_overcast_telegraph": deck_overcast_tel,
             }
             decks_by_target[enemy_name] = deck_entry
             e_id = enemy.get("id") or enemy.get("enemy_id")
@@ -735,10 +773,12 @@ def _enrich_session_for_client_body(
         session["combat_decks_by_target"] = decks_by_target
         session["combat_deck"] = first_deck
         session["combat_actions"] = first_deck
+        session["boss_overcast_telegraph"] = first_overcast_tel
     else:
         session["combat_decks_by_target"] = {}
         session["combat_deck"] = None
         session["combat_actions"] = None
+        session["boss_overcast_telegraph"] = None
 
     # Dynamic Clothing Status & Present NPC Enrichment
     phys_st: dict | None = preloaded_physical_state if isinstance(preloaded_physical_state, dict) else None

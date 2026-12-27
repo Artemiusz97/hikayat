@@ -84,6 +84,10 @@ from mechanics.items.workshops import (
     evaluate_workshop_inventory,
     resolve_workshop_profile,
 )
+from mechanics.magic.spells import (
+    apply_spellcraft_action,
+    get_spellcraft_preview,
+)
 from mechanics.economy.merchant import MERCHANT_ARCHETYPES
 from ..security import verify_session_participant, verify_user_access
 from mechanics.world import evaluate_shop_staff_availability
@@ -104,6 +108,7 @@ from ..deps import (
     MerchantSellRequest,
     MerchantHaggleRequest,
     MerchantRumorRequest,
+    WorkshopSpellcraftRequest,
     WorkshopUpgradeRequest,
     distributed_adventure_lock,
     distributed_session_lock,
@@ -456,7 +461,26 @@ def _is_spellbook(item: dict) -> bool:
     name_low = str(item.get("name") or "").strip().lower()
     if it_type == "spellbook" or effect.startswith("[SPELLBOOK_JSON]"):
         return True
-    if any(name_low.startswith(p) for p in ("spellbook:", "grimoire:", "tome:", "scroll:", "schematic:", "datapad:", "data shard:", "master plan:", "black-ice drive:", "forbidden grimoire:", "blighted tome:", "foul parchment:")):
+    if any(
+        name_low.startswith(p)
+        for p in (
+            "spellbook:",
+            "grimoire:",
+            "tome:",
+            "scroll:",
+            "schematic:",
+            "aetheric schematic:",
+            "master schematic:",
+            "datapad:",
+            "data shard:",
+            "master plan:",
+            "black-ice drive:",
+            "black-ice datapad:",
+            "forbidden grimoire:",
+            "blighted tome:",
+            "foul parchment:",
+        )
+    ):
         return True
     return False
 
@@ -2851,6 +2875,11 @@ async def get_merchant_workshop(
     preview_theme: str | None = Query(None),
     preview_item_id: int | None = Query(None),
     preview_affix_key: str | None = Query(None),
+    spell_action: str | None = Query(None),
+    spell_id: str | None = Query(None),
+    spell_tier: int = Query(3),
+    spell_art: str = Query("any"),
+    spell_element: str = Query("any"),
     request: Request = None,
 ):
     """Evaluates physical workshop capabilities, venue caps, and upgrade eligibility for player gear."""
@@ -2884,6 +2913,18 @@ async def get_merchant_workshop(
             is_phone_shop=True,
             is_nsfw=is_nsfw_eff,
         )
+        sc_preview = get_spellcraft_preview(
+            session=session,
+            char=char,
+            merchant_type=eff_mtype,
+            is_master_venue=bool(prof["is_master_venue"]),
+            is_phone_shop=True,
+            tier=spell_tier,
+            art=spell_art,
+            element=spell_element,
+            spell_id=spell_id,
+            action=spell_action,
+        )
         return {
             "workshop_enabled": False,
             "capabilities": dict(prof["capabilities"]),
@@ -2898,6 +2939,7 @@ async def get_merchant_workshop(
             "gold": char.get("gold", 0),
             "discount_pct": 0,
             "items": [],
+            "spellcraft": sc_preview,
         }
 
     is_qm, updated_m = await adb(_validate_or_clear_faction_quartermaster, session_id, loc, merchant)
@@ -2984,6 +3026,27 @@ async def get_merchant_workshop(
                         chosen_preview = act_entry["upgrade_preview"]
                         break
                 item_eval["upgrade_preview"] = chosen_preview if chosen_preview is not None else dict(empty_preview)
+            sess_for_sc = dict(session)
+            sess_for_sc["merchant"] = {
+                **merchant,
+                "shop_faction_archetype": shop_ctx.get("shop_faction_archetype"),
+                "is_faction_quartermaster": bool(is_qm),
+            }
+            sc_preview = get_spellcraft_preview(
+                session=sess_for_sc,
+                char=char,
+                merchant_type=eff_mtype,
+                is_master_venue=bool(prof["is_master_venue"]),
+                is_phone_shop=False,
+                tier=spell_tier,
+                art=spell_art,
+                element=spell_element,
+                spell_id=spell_id,
+                action=spell_action,
+            )
+            if not is_shop_open:
+                sc_preview["available"] = False
+                sc_preview["reason"] = "The workshop counter is closed."
             return {
                 "workshop_enabled": bool(prof["workshop_enabled"]) and is_shop_open,
                 "capabilities": dict(prof["capabilities"]),
@@ -2998,6 +3061,7 @@ async def get_merchant_workshop(
                 "gold": char.get("gold", 0),
                 "discount_pct": disc_pct,
                 "items": items_eval,
+                "spellcraft": sc_preview,
             }
 
     try:
@@ -3222,4 +3286,193 @@ async def merchant_workshop_upgrade(req: WorkshopUpgradeRequest, request: Reques
         eff_canonical,
         "/api/merchant/workshop/upgrade",
         lambda _handle: _execute_workshop_upgrade_locked(req, canonical_id),
+    )
+
+
+async def _execute_workshop_spellcraft_locked(req: WorkshopSpellcraftRequest, canonical_id: int) -> dict:
+    async with distributed_session_lock(req.session_id):
+        session = await adb(db.get_session, req.session_id)
+        if not session:
+            raise HTTPException(status_code=404, detail="Session not found")
+        _check_workshop_room_blocks(session)
+        await _ensure_merchant_session_member(req.session_id, req.user_id, session)
+
+        merchant = dict(session.get("merchant") or {})
+        loc = str(session.get("current_location") or "")
+        scen_key = str(session.get("scenario") or "fantasy")
+        is_phone, resolved_mtype = _resolve_workshop_phone_and_type(
+            req.merchant_type,
+            merchant,
+            loc,
+            scen_key,
+            is_phone_shop_param=False,
+        )
+        if is_phone:
+            raise HTTPException(
+                status_code=400,
+                detail="Workshop Spellcraft is only available in person at physical staffed venues.",
+            )
+
+        is_qm, updated_m = await adb(_validate_or_clear_faction_quartermaster, req.session_id, loc, merchant)
+        merchant.clear()
+        merchant.update(updated_m)
+
+        if not is_qm:
+            val_mtype = _enforce_active_physical_merchant_type(req.merchant_type, merchant, loc, scen_key)
+            eff_mtype = val_mtype or resolved_mtype
+            shop_avail = await adb(
+                evaluate_shop_staff_availability,
+                req.session_id,
+                location_str=loc,
+                merchant_type=eff_mtype,
+                is_phone_shop=False,
+                scen_key=scen_key,
+                current_day=session.get("current_day"),
+                current_minute=session.get("current_minute"),
+                turn_number=int(session.get("turn_count") or 0),
+                lang=str(session.get("ui_language") or session.get("language") or "en"),
+            )
+            if not shop_avail.get("available"):
+                raise HTTPException(
+                    status_code=400,
+                    detail=shop_avail.get("reason_message") or "The workshop counter is closed.",
+                )
+        else:
+            eff_mtype = resolved_mtype
+
+        def _commit_spellcraft() -> dict[str, Any]:
+            with db.UnitOfWork():
+                char_row = db.get_character(req.user_id, session_id=req.session_id) or db.get_character(req.user_id)
+                if not char_row:
+                    raise LookupError("Character not found")
+                target_cid = int(char_row["id"])
+                shop_ctx = get_anomalous_shop_faction_context(session, loc, False, canonical_id)
+                if not shop_ctx.get("allowed", True):
+                    raise PermissionError(shop_ctx.get("access_denied_reason") or "Access denied to this faction store.")
+
+                is_child = is_child_player_profile(session, char_row)
+                is_nsfw_eff = scenario_data.is_nsfw_scenario(scen_key) and not is_child
+                prof = resolve_workshop_profile(
+                    eff_mtype,
+                    scen_key,
+                    location=loc,
+                    is_phone_shop=False,
+                    shop_faction_archetype=shop_ctx.get("shop_faction_archetype"),
+                    is_faction_quartermaster=bool(is_qm),
+                    is_monastic_free_shop=bool(shop_ctx.get("is_monastic_free_shop")),
+                    is_nsfw=is_nsfw_eff,
+                )
+                sess_for_sc = dict(session)
+                sess_for_sc["merchant"] = {
+                    **merchant,
+                    "shop_faction_archetype": shop_ctx.get("shop_faction_archetype"),
+                    "is_faction_quartermaster": bool(is_qm),
+                }
+                char_for_sc = dict(char_row)
+
+                res = apply_spellcraft_action(
+                    session=sess_for_sc,
+                    char=char_for_sc,
+                    action=req.action,
+                    merchant_type=eff_mtype,
+                    is_master_venue=bool(prof.get("is_master_venue")),
+                    is_phone_shop=False,
+                    choice_key=req.choice_key,
+                    spell_id=req.spell_id,
+                    slot_index=req.slot_index,
+                    tier=req.tier,
+                    art=req.art,
+                    element=req.element,
+                )
+
+                gold_delta = int(res.get("gold_delta") or 0)
+                if gold_delta != 0:
+                    updated_char_bal = db.apply_hp_mp_delta(req.user_id, gold_delta=gold_delta, character_id=target_cid)
+                    if updated_char_bal is None:
+                        raise RuntimeError(f"Failed to apply spellcraft gold delta ({gold_delta}) for user {req.user_id}")
+
+                if res["action"] == "commission_grimoire" and isinstance(res.get("procedural_spell"), dict):
+                    db.learn_spell(
+                        req.user_id,
+                        str(res["spell_id"]),
+                        spell_data=res["procedural_spell"],
+                        char=char_row,
+                        character_id=target_cid,
+                        session_id=req.session_id,
+                    )
+                    db.update_spell_progress(
+                        req.user_id,
+                        {"spell_commission_count": res["skill_progress"].get("spell_commission_count", 0)},
+                        char=char_row,
+                        character_id=target_cid,
+                        session_id=req.session_id,
+                    )
+                else:
+                    db.update_spell_progress(
+                        req.user_id,
+                        {
+                            "inscribed_spell_runes": res["skill_progress"].get("inscribed_spell_runes", {}),
+                            "spell_reforge_counts": res["skill_progress"].get("spell_reforge_counts", {}),
+                        },
+                        char=char_row,
+                        character_id=target_cid,
+                        session_id=req.session_id,
+                    )
+
+                db.invalidate_uow_cache()
+                fresh_char = db.get_character(req.user_id, session_id=req.session_id) or char_row
+                fresh_progress = db.get_skill_progress(fresh_char)
+                fresh_learned = db.get_learned_spells(req.user_id, char=fresh_char, character_id=target_cid, session_id=req.session_id)
+                sc_preview = get_spellcraft_preview(
+                    session=sess_for_sc,
+                    char=fresh_char,
+                    merchant_type=eff_mtype,
+                    is_master_venue=bool(prof.get("is_master_venue")),
+                    is_phone_shop=False,
+                    tier=3 if req.tier is None else int(req.tier),
+                    art=req.art,
+                    element=req.element,
+                    spell_id=res.get("spell_id") or req.spell_id,
+                    action=res["action"],
+                )
+                return {
+                    "success": True,
+                    "action": res["action"],
+                    "spell_id": res["spell_id"],
+                    "cost": int(res.get("cost") or 0),
+                    "price_paid": int(res.get("cost") or 0),
+                    "gold_delta": gold_delta,
+                    "gold": int(fresh_char.get("gold") or 0),
+                    "runes": list(res.get("runes") or []),
+                    "rune_id": res.get("rune_id"),
+                    "replaced_rune": res.get("replaced_rune"),
+                    "procedural_spell": res.get("procedural_spell"),
+                    "learned_spells": fresh_learned,
+                    "skill_progress": fresh_progress,
+                    "spellcraft": sc_preview,
+                }
+
+        try:
+            return await adb(_commit_spellcraft)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=_workshop_error_status(str(exc)), detail=str(exc)) from exc
+
+
+@router.post("/api/merchant/workshop/spellcraft")
+async def merchant_workshop_spellcraft(req: WorkshopSpellcraftRequest, request: Request = None):
+    """Performs deterministic Workshop Spellcraft (inscribe_rune, reforge_rune, or commission_grimoire)."""
+    if int(req.user_id) <= 0 or int(req.session_id) <= 0:
+        raise HTTPException(status_code=400, detail="Invalid user_id or session_id.")
+    _, canonical_id = await verify_session_participant(request, req.session_id, req.user_id)
+    await verify_user_access(request, req.user_id)
+    eff_canonical = int(db.resolve_canonical_user_id(canonical_id) or canonical_id)
+    return await run_idempotent_mutation(
+        request,
+        eff_canonical,
+        "/api/merchant/workshop/spellcraft",
+        lambda _handle: _execute_workshop_spellcraft_locked(req, canonical_id),
     )
