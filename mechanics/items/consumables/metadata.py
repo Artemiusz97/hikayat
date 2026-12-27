@@ -131,6 +131,29 @@ _COATING_NAME_RE = re.compile(
 )
 
 
+def _safe_int(value: Any, default: int = 0) -> int:
+    """Safely coerce numeric or string values to int, handling None, '', and malformed inputs."""
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, str):
+        stripped = value.strip()
+        if not stripped:
+            return default
+        try:
+            return int(stripped)
+        except ValueError:
+            try:
+                return int(float(stripped))
+            except (TypeError, ValueError):
+                return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
 def _canonicalize_consumable_element(raw_elem: Any) -> Optional[str]:
     cleaned = str(raw_elem or "").strip().lower()
     if not cleaned:
@@ -274,7 +297,7 @@ def resolve_tactical_consumable_profile(item: Dict[str, Any]) -> Dict[str, Any]:
     vanish_eva_bonus = 0
     if is_smoke_bomb:
         tactical_kind = "smoke_bomb"
-        vanish_eva_bonus = int(meta.get("vanish_eva_bonus") or 20)
+        vanish_eva_bonus = _safe_int(meta.get("vanish_eva_bonus"), 20) or 20
     elif is_flashbang:
         tactical_kind = "flashbang"
         for req_st in ("Blinded", "Staggered"):
@@ -417,17 +440,14 @@ def normalize_consumable_metadata(
     raw_eff = str(item_dict.get("effect") or item_dict.get("description") or "").strip()
     eff_text = "" if raw_eff.startswith("[") else raw_eff
 
-    raw_tier = norm.get("tier") if norm.get("tier") is not None else item_dict.get("tier")
-    if raw_tier is None:
+    raw_tier = norm.get("tier") if norm.get("tier") not in (None, "") else item_dict.get("tier")
+    if raw_tier in (None, ""):
         raw_tier = parse_item_tier(item_dict)
-    try:
-        tier = max(1, min(3, int(raw_tier or 3)))
-    except (TypeError, ValueError):
-        tier = 3
+    tier = max(1, min(3, _safe_int(raw_tier, 3)))
 
-    hp_restore = int(norm.get("hp_restore") if norm.get("hp_restore") is not None else (item_dict.get("hp_restore") or 0))
-    mp_restore = int(norm.get("mp_restore") if norm.get("mp_restore") is not None else (item_dict.get("mp_restore") or 0))
-    damage = int(norm.get("damage") if norm.get("damage") is not None else (item_dict.get("damage") or 0))
+    hp_restore = _safe_int(norm.get("hp_restore"), _safe_int(item_dict.get("hp_restore"), 0))
+    mp_restore = _safe_int(norm.get("mp_restore"), _safe_int(item_dict.get("mp_restore"), 0))
+    damage = _safe_int(norm.get("damage"), _safe_int(item_dict.get("damage"), 0))
 
     raw_buffs = norm.get("buffs") if isinstance(norm.get("buffs"), Mapping) else item_dict.get("buffs")
     buffs: dict[str, Any] = copy.deepcopy(dict(raw_buffs)) if isinstance(raw_buffs, Mapping) else {}
@@ -528,8 +548,7 @@ def normalize_consumable_metadata(
 
     if "duration_type" in norm and norm.get("duration_type") is not None:
         duration_type: Optional[str] = str(norm["duration_type"]).strip().lower() or None
-        raw_dur_val = norm.get("duration_value")
-        duration_value = int(raw_dur_val) if raw_dur_val is not None else 0
+        duration_value = _safe_int(norm.get("duration_value"), 0)
     else:
         if role == "food":
             duration_type = "minutes"
@@ -539,7 +558,7 @@ def normalize_consumable_metadata(
             duration_value = _DRINK_MINUTE_DURATIONS[tier]
         elif buff_slot in ("elixir", "coating") or role in ("elixir", "coating"):
             duration_type = "turns"
-            duration_value = max(1, int(norm.get("coating_rounds") or 3))
+            duration_value = max(1, _safe_int(norm.get("coating_rounds"), 3))
         elif role == "narrative" and buff_slot == "narrative":
             duration_type = "minutes"
             duration_value = _NARRATIVE_MINUTE_DURATIONS[tier]
@@ -882,10 +901,10 @@ def parse_item_effect(item: Dict[str, Any]) -> Dict[str, Any]:
     raw_meta = parse_consumable_metadata(item)
     if raw_meta:
         norm = normalize_consumable_metadata(raw_meta, item)
-        tier = norm.get("tier", 3)
-        hp_val = int(norm.get("hp_restore", 0) or 0)
-        mp_val = int(norm.get("mp_restore", 0) or 0)
-        dmg_val = int(norm.get("damage", 0) or 0)
+        tier = _safe_int(norm.get("tier"), 3)
+        hp_val = _safe_int(norm.get("hp_restore"), 0)
+        mp_val = _safe_int(norm.get("mp_restore"), 0)
+        dmg_val = _safe_int(norm.get("damage"), 0)
         eff_tags_low = {str(t).strip().lower() for t in (norm.get("effect_tags") or ())}
         role = str(norm.get("consumable_role") or "potion").strip().lower()
         cat = "utility"
@@ -917,7 +936,7 @@ def parse_item_effect(item: Dict[str, Any]) -> Dict[str, Any]:
                 or tactical["cure_status"]
                 or tactical["inflict_status"]
                 or tactical["tactical_kind"] is not None
-                or int(norm.get("temp_hp") or 0) > 0
+                or _safe_int(norm.get("temp_hp"), 0) > 0
                 or bool(norm.get("ward_cluster"))
                 or bool(norm.get("status_res"))
             )
@@ -1095,6 +1114,22 @@ _OOC_COVERT_NARRATIVE_EFFECTS = frozenset({
 _COMBAT_QUICK_BELT_ROLES = frozenset({"potion", "remedy", "elixir", "coating", "throwable", "tactical"})
 
 
+_EXPLICIT_CONSUMABLE_NAME_KWS = (
+    "potion",
+    "elixir",
+    "tonic",
+    "draught",
+    "remedy",
+    "aphrodisiac",
+    "sedative",
+    "venom",
+    "coating",
+    "bomb",
+    "grenade",
+    "flashbang",
+)
+
+
 def _is_obviously_non_consumable_item(item_dict: Mapping[str, Any]) -> bool:
     if bool(item_dict.get("equipped")) or is_key_item(dict(item_dict)) or is_digital_item(dict(item_dict)):
         return True
@@ -1104,11 +1139,13 @@ def _is_obviously_non_consumable_item(item_dict: Mapping[str, Any]) -> bool:
         return True
     if eff_raw.startswith(("[GEAR_JSON]", "[ITEM_JSON]")) and item_type_low not in _CONSUMABLE_TYPES:
         return True
-    if item_type_low in _NON_CONSUMABLE_TYPES and item_type_low not in _CONSUMABLE_TYPES:
-        if eff_raw.startswith("[CONSUMABLE_JSON]"):
+    if item_type_low and item_type_low not in _CONSUMABLE_TYPES:
+        if parse_consumable_metadata(item_dict) is not None:
             return False
+        if item_type_low in _NON_CONSUMABLE_TYPES and item_type_low != "misc":
+            return True
         name_low = str(item_dict.get("name") or "").strip().lower()
-        if not any(kw in name_low for kw in ("potion", "elixir", "tonic", "draught", "remedy", "aphrodisiac", "sedative", "venom", "coating", "bomb", "grenade", "flashbang")):
+        if not any(kw in name_low for kw in _EXPLICIT_CONSUMABLE_NAME_KWS):
             return True
     return False
 
