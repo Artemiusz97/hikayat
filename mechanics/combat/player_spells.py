@@ -12,7 +12,13 @@ import json
 import random
 from typing import Any, Callable, Dict, List, Mapping, Optional, Set, Tuple
 
+from content import scenario_data
 from mechanics.combat.attributes import calculate_combat_attributes
+from mechanics.combat.awakened_resonance import (
+    compute_attribute_matchup_modifiers,
+    compute_awakened_spell_power,
+    evaluate_tier_passives,
+)
 from mechanics.combat.enemies import get_enemy_armor_profile
 from mechanics.magic.spells import (
     CAST_MODES,
@@ -23,13 +29,20 @@ from mechanics.magic.spells import (
     get_spell,
     resolve_spell_system_mode,
 )
-from mechanics.magic.spells.awakened_kits import get_awakened_basic_strike
+from mechanics.magic.spells.awakened_kits import (
+    ATTRIBUTE_META,
+    get_awakened_basic_strike,
+    normalize_anomalous_attribute,
+)
 from mechanics.magic.spells.spirit_court_perks import is_spirit_court_summon_spell_active
 from mechanics.stealth import set_actor_combat_vanished
 from mechanics.system.elements import resolve_canonical_element
 
 from .bridge import CombatContext
-from .bridges.spatial_bridge import compute_effective_cover_modifiers
+from .bridges.spatial_bridge import (
+    apply_combat_acoustic_alert,
+    compute_effective_cover_modifiers,
+)
 from .bridges.world_bridge import is_tactical_intel_round_one
 from .buildcraft_hooks import (
     BUILDCRAFT_CAPS,
@@ -50,6 +63,7 @@ from .status_effects import (
     HARD_CC_NAMES,
     apply_status_effect,
     get_status_spell_mp_cost_delta,
+    get_status_stat_modifiers,
     hydrate_weapon_coating,
     is_weapon_coating_status,
     lookup_status_registry_entry,
@@ -148,6 +162,48 @@ def _strip_negative_statuses(actor: Dict[str, Any], *, all_negative: bool = Fals
     if removed:
         actor["status_effects"] = kept
     return removed
+
+
+def _is_cursed_or_undead_foe(target: Mapping[str, Any]) -> bool:
+    if bool(target.get("is_ethereal")) or str(target.get("physicality") or "").strip().lower() == "non_corporeal":
+        return True
+    parts = [str(t).lower() for t in (list(target.get("tags") or ()) + list(target.get("categories") or ()))]
+    parts.append(str(target.get("essence") or "").lower())
+    parts.append(str(target.get("anomaly_type") or "").lower())
+    corpus = " ".join(parts)
+    return any(tok in corpus for tok in ("cursed", "corrupt", "undead", "ethereal", "spirit", "phantom", "demon", "fiend", "aberration"))
+
+
+def _is_debuffed_foe(target: Mapping[str, Any]) -> bool:
+    if bool(target.get("is_breached")):
+        return True
+    return any(_is_negative_status(e) for e in (target.get("status_effects") or ()))
+
+
+def _foe_has_status_token(target: Optional[Mapping[str, Any]], token: str) -> bool:
+    if not isinstance(target, Mapping):
+        return False
+    tok = token.strip().lower()
+    return any(tok in normalize_status_effect(e)["name"].strip().lower() for e in (target.get("status_effects") or ()))
+
+
+def _collect_party_buff_targets(
+    acting_char_data: Dict[str, Any],
+    living_allies: List[Dict[str, Any]],
+    active_constructs: List[Dict[str, Any]],
+) -> List[Dict[str, Any]]:
+    seen_ids: set[int] = set()
+    out: List[Dict[str, Any]] = []
+    for cand in [acting_char_data, *living_allies, *active_constructs]:
+        if not isinstance(cand, dict) or int(cand.get("hp", 0) or 0) <= 0:
+            continue
+        if id(cand) in seen_ids:
+            continue
+        if cand.get("is_summon") and not (cand.get("is_autonomous_construct") or cand.get("spirit_court")):
+            continue
+        seen_ids.add(id(cand))
+        out.append(cand)
+    return out or [acting_char_data]
 
 
 def _clear_telegraphed_overcast(
@@ -415,6 +471,16 @@ def resolve_player_spell_action(
         else str(acting_char_data.get("scenario") or "fantasy")
     )
     spell_sys_mode = resolve_spell_system_mode(scen_sp)
+    t_passives = (
+        evaluate_tier_passives(
+            acting_char_data,
+            int(acting_char_data.get("tier") or acting_char_data.get("level") or 1),
+        )
+        if is_anom_combat
+        else {"modifiers": {}}
+    )
+    t_mods: Dict[str, Any] = dict(t_passives.get("modifiers") or {}) if is_anom_combat else {}
+    shield_mult = float(t_mods.get("shield_strength_mult", 1.0) or 1.0)
 
     def _check_spell_kill_rewards(m_obj: Dict[str, Any], pre_hp_val: int) -> None:
         if (
@@ -509,6 +575,8 @@ def resolve_player_spell_action(
             cast_mode=cast_mode_for_mp,
             is_basic_strike=is_awk_basic,
         )
+        if is_anom_combat and eff_spell.get("is_awakened_innate") and mp_cost > 0 and int(t_mods.get("mp_discount", 0) or 0) > 0:
+            mp_cost = max(1, mp_cost - int(t_mods["mp_discount"]))
 
     if mp_cost > 0 and not action.get("_mp_already_deducted"):
         old_mp = int(acting_char_data.get("mp", 0) or 0)
@@ -532,6 +600,7 @@ def resolve_player_spell_action(
     cm_status_chance_delta = float(cm_spec.get("status_chance_delta", 0.0) or 0.0)
     cm_status_dur_delta = int(cm_spec.get("status_duration_delta", 0) or 0)
     cm_reaction_mult = float(cm_spec.get("reaction_mult", 1.0) or 1.0)
+    cm_shred_mult = 0.80 if cast_mode_key == "snap" else (1.35 if cast_mode_key == "overcast" else 1.0)
 
     # Catalyst Resonance elements (equipped catalysts + active elemental imbue), skipped in tech_protocol
     eff_catalyst_elems: Set[str] = set()
@@ -553,13 +622,32 @@ def resolve_player_spell_action(
 
     sp_elem_raw = str(eff_spell.get("damage_type") or eff_spell.get("source_element") or "magical").lower()
     sp_canon_elem = resolve_canonical_element(sp_elem_raw)
+    is_relic_spell = bool(
+        (eff_spell.get("is_equipment_granted") or eff_spell.get("source_element"))
+        and not (eff_spell.get("is_awakened_innate") or eff_spell.get("is_pact_skill") or is_awk_basic)
+    )
+    relic_attr = (
+        normalize_anomalous_attribute(str(eff_spell.get("source_element") or sp_canon_elem), fallback="")
+        if (is_anom_combat and is_relic_spell)
+        else ""
+    )
+    relic_harmony_active = bool(is_anom_combat and is_relic_spell and relic_attr and relic_attr == p_attr)
     catalyst_resonance_active = bool(spell_sys_mode != "tech_protocol" and sp_canon_elem in eff_catalyst_elems)
-    res_power_mult = 1.12 if catalyst_resonance_active else 1.0
-    res_ailment_bonus = 0.10 if catalyst_resonance_active else 0.0
+    has_harmony_res = bool(catalyst_resonance_active or relic_harmony_active)
+    res_power_mult = 1.12 if has_harmony_res else 1.0
+    res_ailment_bonus = 0.10 if has_harmony_res else 0.0
     catalytic_ailment_bonus = 0.15 if "catalytic" in spell_runes else 0.0
     catalytic_rx_mult = 1.25 if "catalytic" in spell_runes else 1.0
     lingering_dur_bonus = 1 if "lingering" in spell_runes else 0
     total_ailment_chance_bonus = res_ailment_bonus + catalytic_ailment_bonus + cm_status_chance_delta
+
+    # 100-scale Awakened Medium power (never leaks raw INT into somatic_overdrive or ordnance_imbuement)
+    if is_anom_combat and (eff_spell.get("is_awakened_innate") or is_awk_basic):
+        _, awk_pow_100, _ = compute_awakened_spell_power(acting_char_data, p_med, equipped_weapon=weapon_item)
+        p_mods_sp = get_status_stat_modifiers(acting_char_data)
+        eff_caster_matk = float(awk_pow_100) * float(p_mods_sp.get("damage_dealt_mult", 1.0) or 1.0)
+    else:
+        eff_caster_matk = float(player_attrs.get("matk", 20) or 20)
 
     if eff_spell.get("unavoidable") and tier in ("fail", "failure", "crit_fail"):
         tier = "success"
@@ -665,14 +753,25 @@ def resolve_player_spell_action(
             seasonal_cmods,
             target_is_wet=is_combat_target_wet(m, ctx),
         )
+        matchup_mods: Dict[str, Any] = (
+            compute_attribute_matchup_modifiers(sp_dmg_t, acting_char_data, m)
+            if is_anom_combat
+            else {}
+        )
+        eff_sunder_pct = float(matchup_mods.get("dt_pierce", 0.0) or 0.0)
+        if is_anom_combat and normalize_anomalous_attribute(sp_dmg_t, fallback="") == "physical":
+            eff_sunder_pct += float(t_mods.get("extra_dt_pierce", 0.0) or 0.0)
+        if is_anom_combat and matchup_mods.get("pierces_temp_hp"):
+            m["_pierce_temp_hp_this_hit"] = True
         base_dmg = calculate_spell_damage(
-            player_attrs.get("matk", 20),
+            eff_caster_matk,
             eff_spell,
             elem_mult,
             defender_attrs=m_attrs,
             armor_type_dt={} if eff_spell.get("pierces_dt") else m_armor.get("type_dt", {}),
             armor_base_dt=0 if eff_spell.get("pierces_dt") else m_armor.get("base_dt", 0),
             armor_base_magic_dt=0 if eff_spell.get("pierces_dt") else m_armor.get("base_magic_dt", 0),
+            sunder_pct=eff_sunder_pct,
             caster_level=caster_level,
         )
         if base_dmg <= 0:
@@ -690,8 +789,27 @@ def resolve_player_spell_action(
                         base_dmg = int(round(base_dmg * float(_sp_ti.get("weakness_dmg_mult", 1.0) or 1.0)))
 
         total_mult = cm_power_mult * res_power_mult * damage_mult
-        if is_anom_combat and m.get("is_breached") and eff_spell.get("breach_bonus_mult"):
-            total_mult *= float(eff_spell["breach_bonus_mult"])
+        if is_anom_combat:
+            total_mult *= float(matchup_mods.get("outgoing_mult", 1.0) or 1.0)
+            if m.get("is_breached"):
+                if eff_spell.get("breach_bonus_mult"):
+                    total_mult *= float(eff_spell["breach_bonus_mult"])
+                if eff_spell.get("is_pact_skill"):
+                    total_mult *= 1.25
+                if t_mods.get("breach_dmg_bonus"):
+                    total_mult *= (1.0 + float(t_mods["breach_dmg_bonus"]))
+            if t_mods.get("mono_attr_buff_bonus") and normalize_anomalous_attribute(sp_dmg_t, fallback="") == p_attr:
+                total_mult *= (1.0 + float(t_mods["mono_attr_buff_bonus"]))
+            if target_type == "aoe" and t_mods.get("aoe_power_bonus"):
+                total_mult *= (1.0 + float(t_mods["aoe_power_bonus"]))
+            if t_mods.get("boss_dmg_bonus") and (
+                bool(m.get("is_boss")) or str(m.get("rank") or "").lower() == "boss" or int(m.get("tier_rank") or 0) >= 5
+            ):
+                total_mult *= (1.0 + float(t_mods["boss_dmg_bonus"]))
+            if t_mods.get("cursed_dmg_bonus") and _is_cursed_or_undead_foe(m):
+                total_mult *= (1.0 + float(t_mods["cursed_dmg_bonus"]))
+            if t_mods.get("debuffed_dmg_bonus") and _is_debuffed_foe(m):
+                total_mult *= (1.0 + float(t_mods["debuffed_dmg_bonus"]))
 
         # Stealth ambush bonus capped <= 50% for spells
         is_spell_ambush = bool(is_vanished or player_attrs.get("is_ambush"))
@@ -704,11 +822,25 @@ def resolve_player_spell_action(
         scaled = max(1, int(round(base_dmg * total_mult)))
         return scaled, m_armor, m_attrs, False
 
-    def _resolve_hit_tier(dmg: int, tier_val: str, is_chain_bounce: bool = False) -> int:
+    def _resolve_hit_tier(
+        dmg: int,
+        tier_val: str,
+        is_chain_bounce: bool = False,
+        target_m: Optional[Mapping[str, Any]] = None,
+    ) -> int:
         if dmg <= 0:
             return 0
         if tier_val == "crit_success":
-            return int(round(dmg * compute_crit_damage_mult(1.5 + crit_bonus, player_attrs)))
+            extra_crit_dmg = 0.0
+            if is_anom_combat:
+                if t_mods.get("frozen_crit_dmg_bonus") and _foe_has_status_token(target_m, "frozen"):
+                    extra_crit_dmg += float(t_mods["frozen_crit_dmg_bonus"])
+                if t_mods.get("confused_crit_dmg_bonus") and (
+                    _foe_has_status_token(target_m, "confused")
+                    or (isinstance(target_m, Mapping) and _is_debuffed_foe(target_m))
+                ):
+                    extra_crit_dmg += float(t_mods["confused_crit_dmg_bonus"])
+            return int(round(dmg * compute_crit_damage_mult(1.5 + crit_bonus + extra_crit_dmg, player_attrs)))
         if tier_val in ("fail", "failure", "crit_fail"):
             if target_type == "aoe":
                 return max(1, int(round(dmg * glance_floor)))
@@ -726,6 +858,14 @@ def resolve_player_spell_action(
         and _sp_cmods.get("weather_applies_wet")
     )
 
+    def _spell_base_shred(sp_obj: Mapping[str, Any], mult_override: float = 1.0) -> int:
+        raw_sh = int(sp_obj.get("stability_shred", 20) or 20)
+        if sp_obj.get("is_pact_skill"):
+            raw_sh = max(1, int(round(raw_sh * float(sp_obj.get("poise_shred_mult", 1.0) or 1.0))))
+        if not (is_awk_basic or sp_obj.get("is_basic_strike") or sp_obj.get("is_pact_skill") or (sp_obj.get("is_ultimate") and int(sp_obj.get("pip_cost", 0) or 0) > 0)):
+            raw_sh = max(1, int(round(raw_sh * cm_shred_mult)))
+        return max(1, int(round(raw_sh * mult_override)))
+
     def _finalize_spell_hit(
         m_tgt: Dict[str, Any],
         m_tgt_attrs: Dict[str, Any],
@@ -734,6 +874,16 @@ def resolve_player_spell_action(
         shred_val: int,
         attr_val: str,
     ) -> int:
+        if is_anom_combat:
+            hit_matchup = compute_attribute_matchup_modifiers(dmg_type_str, acting_char_data, m_tgt)
+            ls_b = float(hit_matchup.get("lifesteal_bonus", 0.0) or 0.0)
+            if ls_b > 0.0 and hit_dmg > 0:
+                siph = max(1, int(round(hit_dmg * ls_b)))
+                old_h_ls = int(acting_char_data.get("hp", 0) or 0)
+                acting_char_data["hp"] = min(_eff_max_hp, old_h_ls + siph)
+                gained_ls = max(0, acting_char_data["hp"] - old_h_ls)
+                if gained_ls > 0:
+                    player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + gained_ls
         rx_hit_dmg = max(1, int(round(hit_dmg * cm_reaction_mult * catalytic_rx_mult)))
         rx = apply_elemental_reaction_on_hit(
             m_tgt,
@@ -758,7 +908,13 @@ def resolve_player_spell_action(
         if rx and rx.get("bonus_damage_applied"):
             rx_bonus_applied = int(rx.get("applied_bonus_damage", 0) or 0)
             ctx["total_enemy_damage"] += rx_bonus_applied
-        post_resolve_fn(m_tgt, eff_shred, attr_val)
+        ctx["_spell_off_weakness_shred_mult"] = float(eff_spell.get("off_weakness_shred_mult") or 0.0)
+        ctx["_spell_is_pact_skill"] = bool(eff_spell.get("is_pact_skill"))
+        try:
+            post_resolve_fn(m_tgt, eff_shred, attr_val)
+        finally:
+            ctx.pop("_spell_off_weakness_shred_mult", None)
+            ctx.pop("_spell_is_pact_skill", None)
         if m_tgt.get("is_breached") or m_tgt.get("_breached_this_round"):
             _clear_telegraphed_overcast(m_tgt, reason="Stability Break", combat_log=combat_log)
         if rx and rx.get("skip_signature_ailment"):
@@ -791,6 +947,19 @@ def resolve_player_spell_action(
                     rng=_sig_rng,
                     source_attrs=player_attrs,
                 )
+        elif eff_spell.get("weakness_implant_attr"):
+            imp_a = normalize_anomalous_attribute(str(eff_spell["weakness_implant_attr"]), fallback=p_attr)
+            imp_lbl = ATTRIBUTE_META.get(imp_a, {}).get("label", imp_a.title())
+            imp_dur = max(1, 2 + cm_status_dur_delta + lingering_dur_bonus)
+            apply_status_with_boss_surge(
+                m_tgt,
+                m_tgt_attrs,
+                f"Weakness Implant ({imp_lbl}) [{imp_dur} turns]",
+                boss_telegraph_state,
+                combat_log,
+                rng=_sig_rng,
+                source_attrs=player_attrs,
+            )
 
         if player_attrs.get("has_magic_channel"):
             cat_debuffs = (player_attrs.get("signature_passives") or {}).get("on_hit_debuffs") or []
@@ -817,6 +986,9 @@ def resolve_player_spell_action(
     support_targets_resolved: List[Dict[str, Any]] = []
     cast_damage_dealt = 0
 
+    ctx["_spell_off_weakness_shred_mult"] = float(eff_spell.get("off_weakness_shred_mult") or 0.0)
+    ctx["_spell_is_pact_skill"] = bool(eff_spell.get("is_pact_skill"))
+
     if discipline == "attack":
         sp_dmg_loop = sp_elem_raw
         if target_type == "aoe":
@@ -826,14 +998,14 @@ def resolve_player_spell_action(
                 if m.get("hp", 0) <= 0:
                     continue
                 raw_dmg, _, m_attrs, _ = _compute_spell_hit_on_enemy(m)
-                dmg = _resolve_hit_tier(raw_dmg, tier)
+                dmg = _resolve_hit_tier(raw_dmg, tier, target_m=m)
                 if dmg > 0:
                     _exec_aoe = compute_execute_mult(int(m.get("hp", 0) or 0), int(m.get("max_hp", 0) or 0), player_attrs)
                     if _exec_aoe > 1.0:
                         dmg = int(round(dmg * _exec_aoe))
                 _pre_hp_aoe = int(m.get("hp", 0) or 0)
                 _shred_aoe, _attr_aoe = pre_mark_fn(
-                    m, int(eff_spell.get("stability_shred", 20) or 20), eff_spell.get("awakened_attribute") or eff_spell.get("source_element") or p_attr
+                    m, _spell_base_shred(eff_spell), eff_spell.get("awakened_attribute") or eff_spell.get("source_element") or p_attr
                 )
                 actual_aoe_dmg = _safe_apply_spell_dmg(m, dmg)
                 cast_damage_dealt += actual_aoe_dmg
@@ -859,20 +1031,20 @@ def resolve_player_spell_action(
 
         elif target_type == "chain":
             living = [m for m in enemies if m.get("hp", 0) > 0]
-            max_bounces = int(eff_spell.get("max_bounces", 3) or 3)
+            max_bounces = int(eff_spell.get("max_bounces", 3) or 3) + int(t_mods.get("extra_chain_bounce", 0) or 0)
             decay_rate = float(eff_spell.get("decay_rate", 0.25) or 0.25)
             targets = living[:max_bounces]
             for bounce_idx, m in enumerate(targets):
                 bounce_mult = (1.0 - decay_rate) ** bounce_idx
                 raw_dmg, _, m_attrs, _ = _compute_spell_hit_on_enemy(m, damage_mult=bounce_mult)
-                dmg = _resolve_hit_tier(raw_dmg, tier, is_chain_bounce=(bounce_idx > 0))
+                dmg = _resolve_hit_tier(raw_dmg, tier, is_chain_bounce=(bounce_idx > 0), target_m=m)
                 if dmg > 0:
                     _exec_ch = compute_execute_mult(int(m.get("hp", 0) or 0), int(m.get("max_hp", 0) or 0), player_attrs)
                     if _exec_ch > 1.0:
                         dmg = int(round(dmg * _exec_ch))
                 _pre_hp_ch = int(m.get("hp", 0) or 0)
                 _shred_ch, _attr_ch = pre_mark_fn(
-                    m, int(eff_spell.get("stability_shred", 20) or 20), eff_spell.get("awakened_attribute") or eff_spell.get("source_element") or p_attr
+                    m, _spell_base_shred(eff_spell), eff_spell.get("awakened_attribute") or eff_spell.get("source_element") or p_attr
                 )
                 actual_ch_dmg = _safe_apply_spell_dmg(m, dmg)
                 cast_damage_dealt += actual_ch_dmg
@@ -907,7 +1079,7 @@ def resolve_player_spell_action(
                     f"🛡️ **{target_enemy['name']}** is **Non-Corporeal** — physical resonance from **{eff_spell['name']}** phased harmlessly through it (0 damage)!"
                 )
             else:
-                m_dmg = _resolve_hit_tier(raw_st_dmg, tier)
+                m_dmg = _resolve_hit_tier(raw_st_dmg, tier, target_m=target_enemy)
                 if m_dmg > 0:
                     _exec_st = compute_execute_mult(int(target_enemy.get("hp", 0) or 0), int(target_enemy.get("max_hp", 0) or 0), player_attrs)
                     if _exec_st > 1.0:
@@ -917,7 +1089,7 @@ def resolve_player_spell_action(
                 _pre_hp_st = int(target_enemy.get("hp", 0) or 0)
                 _shred_st, _attr_st = pre_mark_fn(
                     target_enemy,
-                    int(eff_spell.get("stability_shred", 20) or 20),
+                    _spell_base_shred(eff_spell),
                     eff_spell.get("attack_attribute") or eff_spell.get("awakened_attribute") or eff_spell.get("source_element") or p_attr,
                 )
                 actual_st_dmg = _safe_apply_spell_dmg(target_enemy, m_dmg)
@@ -968,12 +1140,12 @@ def resolve_player_spell_action(
                 elif echo_tgt is target_enemy:
                     echo_dmg = max(1, int(round(cast_damage_dealt * 0.50)))
                 else:
-                    echo_dmg = _resolve_hit_tier(raw_echo, tier)
+                    echo_dmg = _resolve_hit_tier(raw_echo, tier, target_m=echo_tgt)
                 if echo_dmg > 0:
                     _pre_hp_tw = int(echo_tgt.get("hp", 0) or 0)
                     _shred_tw, _attr_tw = pre_mark_fn(
                         echo_tgt,
-                        max(1, int(round(int(eff_spell.get("stability_shred", 20) or 20) * 0.50))),
+                        _spell_base_shred(eff_spell, mult_override=0.50),
                         eff_spell.get("awakened_attribute") or eff_spell.get("source_element") or p_attr,
                     )
                     actual_tw = _safe_apply_spell_dmg(echo_tgt, echo_dmg)
@@ -1039,15 +1211,48 @@ def resolve_player_spell_action(
                 combat_log.append(f"🛡️ **{acting_char_name}** gained **+{_thp_p} Temp Barrier**!")
             if eff_spell.get("self_status_ailment"):
                 apply_status_effect(acting_char_data, str(eff_spell["self_status_ailment"]), source="pact_skill")
-        if is_anom_combat and eff_spell.get("party_temp_hp_shield"):
-            sh_v = int(eff_spell["party_temp_hp_shield"])
-            acting_char_data["temp_hp"] = max(int(acting_char_data.get("temp_hp", 0) or 0), sh_v)
+
+        if is_anom_combat:
+            if eff_spell.get("self_temp_hp_pct"):
+                _self_thp = max(4, int(round(_eff_max_hp * float(eff_spell["self_temp_hp_pct"]) * shield_mult * cm_barrier_mult)))
+                acting_char_data["temp_hp"] = max(int(acting_char_data.get("temp_hp", 0) or 0), _self_thp)
+                combat_log.append(f"🛡️ **{acting_char_name}** raised a **+{_self_thp} Hume Barrier**!")
+
+            if eff_spell.get("party_temp_hp_shield") or eff_spell.get("party_heal_amount") or eff_spell.get("party_buff_pct"):
+                atk_party_targets = _collect_party_buff_targets(acting_char_data, living_allies, active_constructs)
+                if eff_spell.get("party_temp_hp_shield"):
+                    sh_v = max(1, int(round(int(eff_spell["party_temp_hp_shield"]) * shield_mult * cm_barrier_mult)))
+                    for p_tgt in atk_party_targets:
+                        p_tgt["temp_hp"] = max(int(p_tgt.get("temp_hp", 0) or 0), sh_v)
+                    combat_log.append(f"🛡️ **{acting_char_name}** shielded the squad for **+{sh_v} Hume Ward**!")
+                if eff_spell.get("party_heal_amount"):
+                    p_heal_spec = dict(eff_spell, heal_amount=int(eff_spell["party_heal_amount"]))
+                    for p_tgt in atk_party_targets:
+                        p_nm = str(p_tgt.get("name") or "")
+                        p_caps = (ctx.get("effective_caps_by_name") or {}).get(p_nm)
+                        p_max = int(p_caps[0]) if p_caps is not None else (_eff_max_hp if p_tgt is acting_char_data else max(1, int(p_tgt.get("max_hp", 100) or 100)))
+                        h_amt = max(1, int(round(compute_hybrid_spell_heal(p_heal_spec, p_max, eff_caster_matk) * cm_heal_mult)))
+                        old_ph = int(p_tgt.get("hp", 0) or 0)
+                        p_tgt["hp"] = min(p_max, old_ph + h_amt)
+                        gained_ph = max(0, p_tgt["hp"] - old_ph)
+                        if gained_ph > 0 and (p_nm in player_heal_by_name or p_tgt is acting_char_data):
+                            player_heal_by_name[p_nm or acting_char_name] = player_heal_by_name.get(p_nm or acting_char_name, 0) + gained_ph
+                    combat_log.append(f"💚 **{acting_char_name}**'s resonance restored squad vitality!")
+                if eff_spell.get("party_buff_pct"):
+                    pb_pct = int(round((float(eff_spell["party_buff_pct"]) + float(t_mods.get("mono_attr_buff_bonus") or 0.0)) * cm_buff_mult * 100))
+                    for p_tgt in atk_party_targets:
+                        apply_status_effect(p_tgt, f"Harmonic Surge [+{pb_pct}% ATK] [2 turns]", source="awakened_ultimate")
+                    combat_log.append(f"✨ **{acting_char_name}** empowered the squad (**+{pb_pct}% ATK**)!")
+                if eff_spell.get("cleanses_debuff"):
+                    for p_tgt in atk_party_targets:
+                        _strip_negative_statuses(p_tgt, all_negative=False)
+
         if is_anom_combat and p_med == "autonomous_construct" and not eff_spell.get("is_ultimate"):
             c_unit = next((c for c in living_allies if c.get("is_autonomous_construct") and c.get("hp", 0) > 0), None)
             if c_unit is not None:
                 c_unit["queued_windup"] = {
                     "name": f"{eff_spell['name']} Overdrive",
-                    "damage": max(12, int(round(c_unit.get("atk", 15) * 1.35))),
+                    "damage": max(15, int(round(c_unit.get("atk", 15) * 1.35))),
                     "attr": p_attr,
                     "_queued_this_round": True,
                 }
@@ -1070,10 +1275,10 @@ def resolve_player_spell_action(
         non_summon_living_allies = [a for a in all_living_allies if not a.get("is_summon")]
 
         if is_aoe_party:
-            # Party-wide AoE heals/wards/buffs affect players, companions, and active Autonomous Construct
+            # Party-wide AoE heals/wards/buffs affect players, companions, active Autonomous Construct, and Spirit Court summons
             support_targets_resolved = [
                 a for a in all_living_allies
-                if (not a.get("is_summon")) or bool(a.get("is_autonomous_construct"))
+                if (not a.get("is_summon")) or bool(a.get("is_autonomous_construct")) or bool(a.get("spirit_court"))
             ] or [acting_char_data]
         else:
             req_ally = str(action.get("ally_target") or "").strip().lower()
@@ -1106,14 +1311,14 @@ def resolve_player_spell_action(
         # Apply Temp HP wards (with max() ceiling so wards never stack infinitely)
         raw_ward_amt = int(eff_spell.get("temp_hp_shield") or eff_spell.get("temp_hp") or eff_spell.get("party_temp_hp_shield") or 0)
         if raw_ward_amt > 0:
-            scaled_ward = max(1, int(round(raw_ward_amt * sup_emp_mult * cm_barrier_mult)))
+            scaled_ward = max(1, int(round(raw_ward_amt * sup_emp_mult * cm_barrier_mult * shield_mult)))
             for s_tgt in support_targets_resolved:
                 s_tgt["temp_hp"] = max(int(s_tgt.get("temp_hp", 0) or 0), scaled_ward)
             total_sup_buff_threat += scaled_ward
             combat_log.append(f"🛡️ **{acting_char_name}** cast **{eff_spell['name']}**: Granted **+{scaled_ward} Ward**!")
         elif eff_spell.get("grants_temp_hp_pct"):
             for s_tgt in support_targets_resolved:
-                _sup_thp = max(4, int(round(_target_max_hp(s_tgt) * float(eff_spell["grants_temp_hp_pct"]) * sup_emp_mult * cm_barrier_mult)))
+                _sup_thp = max(4, int(round(_target_max_hp(s_tgt) * float(eff_spell["grants_temp_hp_pct"]) * sup_emp_mult * cm_barrier_mult * shield_mult)))
                 s_tgt["temp_hp"] = max(int(s_tgt.get("temp_hp", 0) or 0), _sup_thp)
                 total_sup_buff_threat += _sup_thp
 
@@ -1136,11 +1341,27 @@ def resolve_player_spell_action(
         if eff_spell.get("self_status_ailment"):
             apply_status_effect(acting_char_data, str(eff_spell["self_status_ailment"]), source="support_spell")
         if eff_spell.get("mono_attribute_buff"):
-            apply_status_effect(acting_char_data, f"Harmony ({eff_spell['mono_attribute_buff'].title()}) [2 turns]", source="support_spell")
+            brk_eff = float(eff_spell.get("break_efficiency_bonus") or 0.0) + float(t_mods.get("mono_attr_buff_bonus") or 0.0)
+            brk_pct = int(round(brk_eff * 100))
+            apply_status_effect(
+                acting_char_data,
+                {
+                    "name": f"Harmony ({eff_spell['mono_attribute_buff'].title()})",
+                    "category": "buff",
+                    "duration": 2 + lingering_dur_bonus,
+                    "remaining_duration": 2 + lingering_dur_bonus,
+                    "source": "support_spell",
+                    "metadata": {
+                        "break_efficiency_bonus": round(brk_eff, 4),
+                        "raw_tag": f"Harmony ({eff_spell['mono_attribute_buff'].title()}) [+{brk_pct}% Break] [{2 + lingering_dur_bonus} turns]",
+                    },
+                },
+                source="support_spell",
+            )
             total_sup_buff_threat += 12
 
-        # Elemental Imbue (11-element weapon & catalyst alignment)
-        if eff_spell.get("imbue_turns"):
+        # Elemental Imbue (11-element weapon & catalyst alignment for non-awakened spellbook spells)
+        if eff_spell.get("imbue_turns") and not eff_spell.get("is_awakened_innate"):
             raw_imb = str(action.get("imbue_element") or "").strip().lower()
             if not raw_imb:
                 if spell_sys_mode == "tech_protocol":
@@ -1189,7 +1410,7 @@ def resolve_player_spell_action(
             last_heal_disp = 0
             for s_tgt in support_targets_resolved:
                 t_max = _target_max_hp(s_tgt)
-                base_hybrid = compute_hybrid_spell_heal(heal_spec, t_max, float(player_attrs.get("matk", 20) or 20))
+                base_hybrid = compute_hybrid_spell_heal(heal_spec, t_max, eff_caster_matk)
                 heal_val = max(1, int(round(base_hybrid * sup_emp_mult * cm_heal_mult)))
                 if tier == "crit_success":
                     heal_val = int(round(heal_val * 1.4))
@@ -1224,10 +1445,13 @@ def resolve_player_spell_action(
             player_mp_change_by_name[acting_char_name] = player_mp_change_by_name.get(acting_char_name, 0) + mp_gain
             total_sup_buff_threat += max(10, mp_gain // 2)
             combat_log.append(f"💙 **{acting_char_name}** cast **{eff_spell['name']}**: Restored **{mp_gain} MP**.")
-        if (eff_spell.get("buff_pct") or eff_spell.get("status_ailment")) and not eff_spell.get("imbue_turns"):
-            buff_tag = str(eff_spell.get("status_ailment") or "Fortified")
+        if (eff_spell.get("buff_pct") or eff_spell.get("status_ailment")) and (not eff_spell.get("imbue_turns") or eff_spell.get("is_awakened_innate")):
+            buff_tag = str(eff_spell.get("status_ailment") or ("Harmonic Boost" if eff_spell.get("mono_attribute_buff") else "Fortified"))
             dur = max(1, int(eff_spell.get("duration", 2) or 2) + cm_status_dur_delta + lingering_dur_bonus)
-            buff_pct = int(round(float(eff_spell.get("buff_pct", 0.15) or 0.15) * sup_emp_mult * cm_buff_mult * 100))
+            raw_bpct = float(eff_spell.get("buff_pct", 0.15) or 0.15)
+            if eff_spell.get("mono_attribute_buff") and t_mods.get("mono_attr_buff_bonus"):
+                raw_bpct += float(t_mods["mono_attr_buff_bonus"])
+            buff_pct = int(round(raw_bpct * sup_emp_mult * cm_buff_mult * 100))
             stat_t = str(eff_spell.get("stat_target") or "DEF").upper()
             buff_str = _format_scaled_status_tag(buff_tag, dur=dur, stat_target=stat_t, pct_val=buff_pct)
             for s_tgt in support_targets_resolved:
@@ -1240,7 +1464,7 @@ def resolve_player_spell_action(
             secondary_allies = [a for a in non_summon_living_allies if a is not support_targets_resolved[0] and int(a.get("hp", 0) or 0) > 0]
             if secondary_allies:
                 echo_ally = min(secondary_allies, key=lambda a: float(a.get("hp", 0) or 0) / float(_target_max_hp(a)))
-                echo_ward = max(1, int(round(raw_ward_amt * sup_emp_mult * cm_barrier_mult * 0.50)))
+                echo_ward = max(1, int(round(raw_ward_amt * sup_emp_mult * cm_barrier_mult * shield_mult * 0.50)))
                 echo_ally["temp_hp"] = max(int(echo_ally.get("temp_hp", 0) or 0), echo_ward)
                 total_sup_buff_threat += echo_ward
                 combat_log.append(f"✨ **Twinned** echo shielded **{echo_ally.get('name', 'Ally')}** with **+{echo_ward} Ward**!")
@@ -1401,6 +1625,8 @@ def resolve_player_spell_action(
                 "max_mp": s_mp,
                 "summon_duration": s_dur,
                 "summon_atk_mult": round(summon_scale, 4),
+                "summon_shred_mult": round(cm_shred_mult, 4),
+                "cast_mode": cast_mode_key,
                 "is_summon": True,
                 "stats": dict(base_stats),
             }
@@ -1414,6 +1640,14 @@ def resolve_player_spell_action(
             living_allies.append(summon_npc)
         combat_log.append(f"🔮 **{acting_char_name}** cast **{eff_spell['name']}**: Summoned **{s_count}x {s_name}** for {s_dur} turns!")
 
+        if is_anom_combat and template.get("spirit_court") and target_enemy and int(target_enemy.get("hp", 0) or 0) > 0:
+            sc_elem = normalize_anomalous_attribute(str(template.get("element") or sp_elem_raw or "aether"), fallback="aether")
+            sc_shred_base = max(1, int(round(15 * cm_shred_mult)))
+            sc_shred_val, sc_attr_val = pre_mark_fn(target_enemy, sc_shred_base, sc_elem)
+            if sc_shred_val > 0:
+                post_resolve_fn(target_enemy, sc_shred_val, sc_attr_val)
+                combat_log.append(f"🦊 **{s_name}**'s manifestation rattled **{target_enemy['name']}**'s Stability!")
+
         all_eids = [str(e.get("id") or e.get("name")) for e in enemies if int(e.get("hp", 0) or 0) > 0]
         if all_eids:
             update_threat_on_action(
@@ -1425,6 +1659,102 @@ def resolve_player_spell_action(
                 damage_dealt=max(12, (s_hp * s_count) // 4),
                 sticky_taunts=sticky_taunts,
             )
+
+    ctx.pop("_spell_off_weakness_shred_mult", None)
+    ctx.pop("_spell_is_pact_skill", None)
+
+    # Anomalous Medium Loops & Resonance Focus (Light/Heavy innate casts)
+    if is_anom_combat:
+        slot_tier_low = str(eff_spell.get("slot_tier") or "").strip().lower()
+        if p_med == "ordnance_imbuement" and slot_tier_low in ("light", "heavy") and eff_spell.get("imbue_turns"):
+            imb_ord_dur = max(1, int(eff_spell.get("imbue_turns") or 2) + int(t_mods.get("extra_imbue_turns") or 0))
+            dur_u_ord = "turn" if imb_ord_dur == 1 else "turns"
+            acting_char_data["status_effects"] = [
+                s for s in (acting_char_data.get("status_effects") or ())
+                if not is_weapon_coating_status(s)
+            ]
+            acting_char_data["weapon_coating"] = {
+                "element": p_attr,
+                "rounds": imb_ord_dur,
+                "convert_pct": 1.0,
+                "applied_this_round": True,
+                "source": "ordnance_imbuement",
+            }
+            apply_status_effect(acting_char_data, f"{p_attr.title()} Coating [{imb_ord_dur} {dur_u_ord}]", source="ordnance_imbuement")
+            ctx.setdefault("player_status_sync_by_name", {})[acting_char_name] = list(acting_char_data.get("status_effects") or [])
+            ctx.setdefault("player_status_replace_names", set()).add(acting_char_name)
+            combat_log.append(f"🔫 **{acting_char_name}**'s **Ordnance Imbuement** charged weapon rounds with **{p_attr.title()}** ({imb_ord_dur}t)!")
+
+        if p_med == "somatic_overdrive" and slot_tier_low in ("light", "heavy") and eff_spell.get("somatic_buff_turns"):
+            som_turns = max(1, int(eff_spell.get("somatic_buff_turns") or 1))
+            som_dur = som_turns + 1  # Survives round-end tick so Turn+1 melee follow-up & EVA stance stay active
+            som_eva = 10 + int(round(float(t_mods.get("stance_eva_bonus") or 0.0) * 100))
+            dur_u_som = "turn" if som_dur == 1 else "turns"
+            apply_status_effect(
+                acting_char_data,
+                f"Somatic Overdrive [+{som_eva} EVA] [+10% ATK] [{som_dur} {dur_u_som}]",
+                source="somatic_overdrive",
+            )
+            ctx.setdefault("player_status_sync_by_name", {})[acting_char_name] = list(acting_char_data.get("status_effects") or [])
+            ctx.setdefault("player_status_replace_names", set()).add(acting_char_name)
+            combat_log.append(f"🥋 **{acting_char_name}** entered **Somatic Overdrive** (+{som_eva}% EVA, melee synergy)!")
+
+        if p_med == "direct_manifestation" and eff_spell.get("is_awakened_innate"):
+            cur_f = max(0, min(3, int(acting_char_data.get("resonance_focus") or 0)))
+            new_f = min(3, cur_f + 1)
+            acting_char_data["resonance_focus"] = new_f
+            if isinstance(session, dict):
+                session.setdefault("_resonance_focus", {})[str(acting_user_id or acting_char_name)] = new_f
+            combat_log.append(f"🔮 **{acting_char_name}**'s **Resonance Focus** rose to **{new_f}/3**!")
+
+        # Anomalous High School public/campus loud Overdrive witness panic check (Quick Pulse / Standard stay discreet)
+        if (
+            cast_mode_key == "overcast"
+            and not is_awk_basic
+            and not eff_spell.get("is_pact_skill")
+            and not eff_spell.get("is_ultimate")
+            and isinstance(session, dict)
+            and scenario_data.is_anomalous_high_school_scenario(scen_sp)
+        ):
+            is_sparring_bout = any(isinstance(e, dict) and e.get("sparring") for e in enemies)
+            loc_low = " ".join(
+                str(session.get(k) or "")
+                for k in ("current_node_id", "current_location", "location", "focal_point")
+            ).strip().lower()
+            on_campus = any(
+                w in loc_low
+                for w in ("school", "academy", "campus", "classroom", "hallway", "courtyard", "cafeteria", "gym")
+            )
+            if on_campus and not is_sparring_bout:
+                from mechanics.characters.rosters.anomalous_npc_tags import TAG_CIVILIAN, classify_anomalous_npc_tag
+
+                sess_id_sc = int(session.get("id") or ctx.get("sess_id_cbt") or 0)
+                civ_witnesses = [
+                    n for n in (current_npcs or [])
+                    if isinstance(n, dict) and classify_anomalous_npc_tag(n, session_id=sess_id_sc, scen_key=scen_sp) == TAG_CIVILIAN
+                ]
+                if civ_witnesses:
+                    panic_ev = {
+                        "type": "school_civilian_panic",
+                        "actor": acting_char_name,
+                        "skill_name": str(eff_spell.get("name") or ""),
+                        "cast_mode": "overcast",
+                    }
+                    session.setdefault("_school_civilian_panic_events", []).append(panic_ev)
+                    ctx["school_civilian_panic"] = True
+                    _alert_ov = apply_combat_acoustic_alert(
+                        session,
+                        50,
+                        location_node_id=str(session.get("current_node_id") or ""),
+                        persist_db=False,
+                    )
+                    if _alert_ov is not None:
+                        ctx["_combat_acoustic_dirty"] = True
+                        if isinstance(session.get("stealth_state"), dict):
+                            ctx["_combat_stealth_state"] = dict(session["stealth_state"])
+                    combat_log.append(
+                        f"😱 **CAMPUS WITNESS PANIC!** Unawakened bystanders recoiled in alarm at **{acting_char_name}**'s unmasked **Overdrive**!"
+                    )
 
     # Universal Post-Cast Metamagic Runes: cleansing, warded, decoy (all disciplines)
     primary_cleanse_target = support_targets_resolved[0] if (discipline == "support" and len(support_targets_resolved) == 1) else acting_char_data
@@ -1441,7 +1771,7 @@ def resolve_player_spell_action(
     if "warded" in spell_runes:
         sp_tier_w = int(eff_spell.get("tier") or 3)
         base_ward = {3: 15, 2: 25, 1: 40}.get(sp_tier_w, 15)
-        ward_hp = max(1, int(round(base_ward * cm_barrier_mult * empowered_rune_mult)))
+        ward_hp = max(1, int(round(base_ward * cm_barrier_mult * empowered_rune_mult * shield_mult)))
         ward_target = support_targets_resolved[0] if (discipline == "support" and len(support_targets_resolved) == 1) else acting_char_data
         ward_target["temp_hp"] = max(int(ward_target.get("temp_hp", 0) or 0), ward_hp)
         combat_log.append(f"🛡️ **{ward_target.get('name', acting_char_name)}** gained a **+{ward_hp} Ward** barrier!")

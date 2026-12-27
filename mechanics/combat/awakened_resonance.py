@@ -5,10 +5,10 @@ Awakened Resonance & Anomaly Break Combat Engine for Anomalous Incursions.
 Provides deterministic state transitions for:
 - Integer 100-Scale Enemy Stability (Minion 60, Standard 100, Elite 140, Boss 200, Rival 80-160)
 - Weakness / Catalyst Implant / Breaker / Physical / Earth Tectonic Anchor shred multipliers
-- All 9 Attribute Signature Break Payoffs + 1 HP Break Mercy Clamp + +20% ATK Super Break
+- All 12 Attribute Signature Break Payoffs + 1 HP Break Mercy Clamp + +20% ATK Super Break
 - 3-Pip (0 MP) Encounter Ultimate economy
-- 4 Ability Medium stat-scaling curves & Autonomous Construct decoy lifecycle
-- 17 Composable Tier 3 & Tier 5 Resonance Passives
+- 4 Ability Medium stat-scaling curves (30-scale & 100-scale) & Autonomous Construct decoy lifecycle
+- 20 Composable Tier 3 & Tier 5 Resonance Passives
 """
 
 import hashlib
@@ -25,6 +25,7 @@ from mechanics.system.elements import map_element_to_anomalous_stability
 from .status_effects import (
     apply_status_effect,
     format_status_badge,
+    lookup_status_registry_entry,
     normalize_status_effect,
 )
 
@@ -76,7 +77,7 @@ def _has_implanted_weakness(target: Dict[str, Any], attr: str) -> bool:
 
 
 def init_enemy_stability_profile(enemy: Dict[str, Any], rng: Any = None) -> Dict[str, Any]:
-    """Initializes integer 100-scale Stability and 2-3 Weaknesses on an Anomalous Incursions foe."""
+    """Initializes integer 100-scale Stability and 3-4 Weaknesses on an Anomalous Incursions foe."""
     npc_tag = str(enemy.get("npc_tag") or "").lower()
     tags_low = {str(t).lower() for t in (enemy.get("tags") or [])}
     if npc_tag == "civilian" or "civilian" in tags_low:
@@ -117,10 +118,10 @@ def init_enemy_stability_profile(enemy: Dict[str, Any], rng: Any = None) -> Dict
         if w in ANOMALOUS_ATTRIBUTES and w not in dedup_weak:
             dedup_weak.append(w)
 
-    if len(dedup_weak) < 2:
+    want_count = 4 if (is_boss or is_elite) else 3
+    if len(dedup_weak) < want_count:
         seed_str = f"{enemy.get('name', 'anomaly')}:{max_stab}"
         digest = hashlib.sha256(seed_str.encode("utf-8")).digest()
-        want_count = 3 if (is_boss or is_elite) else 2
         idx = 0
         while len(dedup_weak) < want_count:
             cand = (
@@ -197,6 +198,65 @@ def resolve_medium_scaling_stat(
     best_val = max(s_int, s_cha)
     sec_val = min(s_int, s_cha)
     eff = max(10, int(round(best_val * 2.9 + sec_val * 0.9 + lvl * 2)))
+    return best_code, eff, 0
+
+
+def compute_awakened_spell_power(
+    actor: Dict[str, Any],
+    medium: str,
+    equipped_weapon: Optional[Dict[str, Any]] = None,
+) -> Tuple[str, int, int]:
+    """100-scale equivalent of `resolve_medium_scaling_stat()` for `calculate_spell_damage`.
+
+    Returns ``(primary_stat_code, spell_power_100, construct_max_hp)``:
+    - ``ordnance_imbuement`` scales strictly off ``PER``/``STR``/``AGI`` + weapon bonus (never raw ``INT``)
+    - ``somatic_overdrive`` scales strictly off ``STR``/``AGI``/``END`` (never raw ``INT``)
+    - ``autonomous_construct`` scales off ``INT``/``PER`` and returns Construct max HP
+    - ``direct_manifestation`` scales off ``INT``/``CHA``
+    """
+    med = str(medium or "direct_manifestation").strip().lower()
+    lvl = max(1, int(actor.get("level") or actor.get("tier") or 1))
+    level_bonus = max(0, (lvl - 1) * 2)
+    s_str = _stat_val(actor, "STR")
+    s_per = _stat_val(actor, "PER")
+    s_end = _stat_val(actor, "END")
+    s_cha = _stat_val(actor, "CHA")
+    s_int = _stat_val(actor, "INT")
+    s_agi = _stat_val(actor, "AGI")
+
+    if med == "ordnance_imbuement":
+        candidates = [("PER", s_per), ("STR", s_str), ("AGI", s_agi)]
+        ordered = sorted(candidates, key=lambda x: x[1], reverse=True)
+        best_code, best_val = ordered[0]
+        sec_val = ordered[1][1]
+        wpn_bonus = 0
+        if isinstance(equipped_weapon, dict):
+            meta = equipped_weapon.get("metadata") if isinstance(equipped_weapon.get("metadata"), dict) else equipped_weapon
+            wpn_bonus = max(0, int(meta.get("base_damage") or meta.get("atk_bonus") or 0))
+        eff = max(20, int(round(10 + best_val * 10 + sec_val * 2 + wpn_bonus + level_bonus)))
+        return best_code, eff, 0
+
+    if med == "somatic_overdrive":
+        candidates = [("STR", s_str), ("AGI", s_agi), ("END", s_end)]
+        ordered = sorted(candidates, key=lambda x: x[1], reverse=True)
+        best_code, best_val = ordered[0]
+        sec_val = ordered[1][1]
+        eff = max(20, int(round(10 + best_val * 10 + sec_val * 2 + level_bonus)))
+        return best_code, eff, 0
+
+    if med == "autonomous_construct":
+        best_code = "INT" if s_int >= s_per else "PER"
+        best_val = max(s_int, s_per)
+        sec_val = min(s_int, s_per)
+        eff = max(20, int(round(10 + best_val * 10 + sec_val * 2 + level_bonus)))
+        construct_hp = max(35, 25 + s_end * 8 + lvl * 5)
+        return best_code, eff, construct_hp
+
+    # direct_manifestation default
+    best_code = "INT" if s_int >= s_cha else "CHA"
+    best_val = max(s_int, s_cha)
+    sec_val = min(s_int, s_cha)
+    eff = max(20, int(round(10 + best_val * 10 + sec_val * 2 + level_bonus)))
     return best_code, eff, 0
 
 
@@ -287,6 +347,8 @@ def compute_stability_shred(
     catalyst_bonus: float = 0.0,
     weather_shred_mult: float = 1.0,
     poise_shred: float = 0.0,
+    shred_flat_bonus: int = 0,
+    off_weakness_shred_mult: float = 0.0,
 ) -> int:
     """Computes integer Stability shred against an anomaly or Rival Special Agent."""
     if not target or int(target.get("max_stability", 0) or 0) <= 0 or target.get("is_breached"):
@@ -315,12 +377,9 @@ def compute_stability_shred(
 
     if hits_weakness:
         mult = 2.0
-    elif arch == "breaker":
-        mult = 1.6
-    elif atk_a == "physical":
-        mult = 1.25
     else:
-        mult = 1.0
+        base_off = 1.6 if arch == "breaker" else (1.25 if atk_a == "physical" else 1.0)
+        mult = max(base_off, float(off_weakness_shred_mult or 0.0))
 
     if atk_a == "earth" and _is_shielded_or_armored(target):
         mult *= 1.25
@@ -332,8 +391,43 @@ def compute_stability_shred(
         * (1.0 + max(0.0, float(catalyst_bonus or 0.0)))
         * (1.0 + capped_poise)
         * max(0.5, float(weather_shred_mult or 1.0))
-    )
+    ) + max(0, int(shred_flat_bonus or 0))
     return max(1, int(round(total)))
+
+
+def _is_cursed_or_undead_target(target: Mapping[str, Any]) -> bool:
+    if bool(target.get("is_ethereal")) or str(target.get("physicality") or "").strip().lower() == "non_corporeal":
+        return True
+    corpus_tokens = [
+        str(t).lower()
+        for t in (list(target.get("tags") or ()) + list(target.get("categories") or ()))
+    ]
+    corpus_tokens.append(str(target.get("essence") or "").lower())
+    corpus_tokens.append(str(target.get("anomaly_type") or "").lower())
+    corpus = " ".join(corpus_tokens)
+    return any(
+        tok in corpus
+        for tok in ("cursed", "corrupt", "undead", "ethereal", "spirit", "phantom", "demon", "fiend", "aberration")
+    )
+
+
+def _target_has_negative_status(target: Mapping[str, Any]) -> bool:
+    if bool(target.get("is_breached")):
+        return True
+    for eff in (target.get("status_effects") or ()):
+        inst = normalize_status_effect(eff)
+        nm = inst["name"].strip().lower()
+        reg = lookup_status_registry_entry(nm)
+        if reg is not None and str(reg.get("category") or "") in ("debuff", "dot", "cc"):
+            return True
+        if str(inst.get("category") or "").strip().lower() in ("debuff", "dot", "cc"):
+            return True
+        if any(
+            tok in nm
+            for tok in ("weak", "expos", "confus", "slow", "burn", "poison", "bleed", "stun", "stagger", "froz", "blind", "corrod", "disrupt")
+        ):
+            return True
+    return False
 
 
 def apply_stability_and_break(
@@ -343,10 +437,11 @@ def apply_stability_and_break(
     attacker_atk: int,
     combat_log: Optional[List[str]] = None,
     non_lethal_mode: bool = False,
+    attacker_actor: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Applies integer Stability shred, triggers 9-Attribute Signature Break Payoffs on 0 Stability,
-    enforces the 1 HP Break Mercy Clamp strictly on `requires_non_lethal_subdue` Break bursts,
+    Applies integer Stability shred, triggers 12-Attribute Signature Break Payoffs on 0 Stability,
+    enforces the 1 HP Break Mercy Clamp strictly on `requires_non_lethal_subdue` / `sparring` Break bursts,
     and triggers +20% ATK Super Break when striking an already-BREACHED target.
     """
     if combat_log is None:
@@ -365,6 +460,9 @@ def apply_stability_and_break(
         "aoe_splash_damage": 0,
         "chain_damage": 0,
         "squad_heal": 0,
+        "squad_cleanse": 0,
+        "siphon_hp": 0,
+        "init_pushback": 0,
         "bonus_pips": 0,
         "mp_refund": 0,
     }
@@ -390,6 +488,11 @@ def apply_stability_and_break(
     target["is_breached"] = True
     target["breached_turns_left"] = 1
     result["triggered_break"] = True
+
+    t5_mods: Dict[str, Any] = {}
+    if isinstance(attacker_actor, Mapping):
+        t_lvl_a = int(attacker_actor.get("tier") or attacker_actor.get("level") or 1)
+        t5_mods = evaluate_tier_passives(dict(attacker_actor), t_lvl_a).get("modifiers") or {}
 
     max_hp = max(1, int(target.get("max_hp") or target.get("hp") or 100))
     pierce_shield = False
@@ -426,11 +529,32 @@ def apply_stability_and_break(
     elif attr == "bio":
         result["payoff_name"] = "Spore Rupture"
         result["payoff_damage"] = max(5, int(round(atk_val * 0.40)))
-        apply_status_effect(target, "Spore Rupture (-30% DEF, Anti-Heal) [2 turns]", source="anomaly_break")
+        spore_atk = int(round(float(t5_mods.get("spore_atk_debuff") or 0.0) * 100))
+        if spore_atk > 0:
+            apply_status_effect(target, f"Spore Rupture (-30% DEF, -{spore_atk}% ATK, Anti-Heal) [2 turns]", source="anomaly_break")
+        else:
+            apply_status_effect(target, "Spore Rupture (-30% DEF, Anti-Heal) [2 turns]", source="anomaly_break")
     elif attr == "physical":
         result["payoff_name"] = "Trauma Rupture"
         result["payoff_damage"] = max(8, int(round(max_hp * 0.12)))
         apply_status_effect(target, "Trauma Bleed [2 turns]", source="anomaly_break")
+    elif attr == "holy":
+        result["payoff_name"] = "Sanctified Purge"
+        holy_mult = 1.25 if _is_cursed_or_undead_target(target) else 1.0
+        result["payoff_damage"] = max(6, int(round(atk_val * 0.50 * holy_mult)))
+        result["squad_cleanse"] = 1
+        apply_status_effect(target, "Exposed [2 turns]", source="anomaly_break")
+    elif attr == "dark":
+        result["payoff_name"] = "Abyssal Eclipse"
+        result["payoff_damage"] = max(5, int(round(atk_val * 0.45)))
+        result["siphon_hp"] = max(6, int(round(result["payoff_damage"] * 0.35)))
+        result["mp_refund"] = 6
+        apply_status_effect(target, "Weakened [2 turns]", source="anomaly_break")
+    elif attr == "psychic":
+        result["payoff_name"] = "Cognito Fracture"
+        result["payoff_damage"] = max(6, int(round(atk_val * 0.48)))
+        result["init_pushback"] = 20
+        apply_status_effect(target, "Confused [-20 INIT] [2 turns]", source="anomaly_break")
     else:  # aether
         result["payoff_name"] = "Rift Collapse"
         result["payoff_damage"] = max(6, int(round(atk_val * 0.50)))
@@ -449,7 +573,19 @@ def apply_stability_and_break(
             )
         ]
 
-    # Apply payoff burst (respecting temp_hp unless Aether pierces, and 1 HP Mercy Clamp on capture targets)
+    # Apply Tier-5 Attribute Keystone Break modifiers
+    if t5_mods.get("break_payoff_mult"):
+        result["payoff_damage"] = max(1, int(round(result["payoff_damage"] * float(t5_mods["break_payoff_mult"]))))
+    if t5_mods.get("break_mp_regen"):
+        result["mp_refund"] = int(result["mp_refund"]) + int(t5_mods["break_mp_regen"])
+    if t5_mods.get("cursed_dmg_bonus"):
+        result["squad_cleanse"] = max(2, int(result["squad_cleanse"]) + 1)
+        result["squad_heal"] = max(12, int(result["squad_heal"]) + 12)
+    if t5_mods.get("debuffed_dmg_bonus"):
+        result["siphon_hp"] = max(8, int(result["siphon_hp"]) + 8)
+        result["mp_refund"] = max(5, int(result["mp_refund"]) + 5)
+
+    # Apply payoff burst (respecting temp_hp unless Aether pierces, and 1 HP Mercy Clamp on capture/sparring targets)
     dmg = result["payoff_damage"]
     cur_hp = int(target.get("hp", 0) or 0)
     if cur_hp > 0 and dmg > 0:
@@ -460,7 +596,7 @@ def apply_stability_and_break(
             target["temp_hp"] = thp - absorbed
             rem -= absorbed
         if rem > 0:
-            if target.get("requires_non_lethal_subdue") or target.get("delayed_phase_2") or non_lethal_mode:
+            if target.get("requires_non_lethal_subdue") or target.get("delayed_phase_2") or target.get("sparring") or non_lethal_mode:
                 target["hp"] = max(1, cur_hp - rem)
             else:
                 target["hp"] = max(0, cur_hp - rem)
@@ -517,7 +653,7 @@ def compute_attribute_matchup_modifiers(
     attacker_actor: Optional[Dict[str, Any]],
     defender: Optional[Dict[str, Any]],
 ) -> Dict[str, Any]:
-    """Evaluates Physical & Aether non-reaction trade-offs, Earth Anchor, and Aether Warden shield neutralization."""
+    """Evaluates Physical, Aether, Holy, Dark, Psychic, & Earth matchup trade-offs."""
     atk_a = normalize_anomalous_attribute(attack_attr)
     actor = attacker_actor or {}
     dfd = defender or {}
@@ -525,16 +661,34 @@ def compute_attribute_matchup_modifiers(
     dfd_tags = {str(t).lower() for t in (dfd.get("tags") or [])}
     is_ethereal = bool(dfd.get("is_ethereal") or "ethereal" in dfd_tags or "spirit" in dfd_tags or "phantom" in dfd_tags)
     is_boss = bool(dfd.get("is_boss") or str(dfd.get("rank") or "").lower() == "boss")
+    is_cursed_or_undead = _is_cursed_or_undead_target(dfd)
+    is_debuffed = _target_has_negative_status(dfd)
+    is_confused = any("confus" in normalize_status_effect(e)["name"].lower() for e in (dfd.get("status_effects") or ()))
 
+    actor_tier = int(actor.get("tier") or actor.get("level") or 1)
     dt_pierce = 0.25 if atk_a == "physical" else 0.0
+    if atk_a == "physical" and actor_tier >= 5 and normalize_anomalous_attribute(actor.get("attribute"), fallback="") == "physical":
+        dt_pierce += 0.15
     crit_bonus = 0.10 if atk_a == "physical" else 0.0
     pierces_temp_hp = atk_a == "aether"
     outgoing_mult = 1.0
+    ignores_cover = atk_a == "psychic"
+    lifesteal_bonus = 0.0
 
     if atk_a == "physical" and is_ethereal:
         outgoing_mult = 0.65
     elif atk_a == "aether" and (is_ethereal or is_boss):
         outgoing_mult = 1.35
+    elif atk_a == "holy" and (is_ethereal or is_cursed_or_undead):
+        outgoing_mult = 1.25
+    elif atk_a == "dark" and is_debuffed:
+        outgoing_mult = 1.15
+        lifesteal_bonus = 0.08
+    elif atk_a == "psychic":
+        if is_confused:
+            crit_bonus += 0.10
+        if is_ethereal:
+            outgoing_mult = 1.15
 
     actor_attr = normalize_anomalous_attribute(actor.get("attribute"), fallback="") if actor.get("attribute") else ""
     actor_arch = str(actor.get("combat_archetype") or "").strip().lower()
@@ -553,6 +707,8 @@ def compute_attribute_matchup_modifiers(
         "pierces_temp_hp": pierces_temp_hp,
         "outgoing_mult": outgoing_mult,
         "incoming_rift_mult": incoming_rift_mult,
+        "ignores_cover": ignores_cover,
+        "lifesteal_bonus": lifesteal_bonus,
         "elem_dr_zero": actor_attr == "physical",
         "immune_knockback_interrupt": actor_attr == "earth",
     }
@@ -611,7 +767,7 @@ def evaluate_tier_passives(
     tier: int,
     context: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Evaluates all 17 composable Tier 3 Archetype & Tier 5 Attribute/Medium Keystone passives."""
+    """Evaluates all 20 composable Tier 3 Archetype & Tier 5 Attribute/Medium Keystone passives."""
     t_lvl = int(tier or actor.get("tier") or 1)
     attr = normalize_anomalous_attribute(actor.get("attribute"), fallback="physical")
     arch = str(actor.get("combat_archetype") or "vanguard").strip().lower()
@@ -663,7 +819,7 @@ def ensure_autonomous_construct(
     owner_key = str(actor.get("id") or actor.get("name") or "player")
     owner_uid = actor.get("user_id") or actor.get("id")
     attr = normalize_anomalous_attribute(actor.get("attribute"), fallback="aether")
-    _, eff_pow, max_hp = resolve_medium_scaling_stat(actor, med)
+    _, eff_pow, max_hp = compute_awakened_spell_power(actor, med)
     t_passives = evaluate_tier_passives(actor, int(actor.get("tier") or actor.get("level") or 1))
     hp_mult = float(t_passives["modifiers"].get("construct_hp_mult", 1.0))
     max_hp = max(35, int(round(max_hp * hp_mult)))
@@ -711,7 +867,7 @@ def ensure_autonomous_construct(
         "level": max(1, int(actor.get("level") or actor.get("tier") or 1)),
         "hp": max_hp,
         "max_hp": max_hp,
-        "atk": max(10, int(round(eff_pow * 0.55))),
+        "atk": max(15, int(round(eff_pow * 0.55))),
         "taunt_weight": 2.0,
         "queued_windup": None,
         "status_effects": [],

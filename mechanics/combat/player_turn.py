@@ -12,11 +12,12 @@ import re
 from typing import Any, Dict, Mapping, Optional, Tuple
 
 import db
+from content import scenario_data
 from mechanics.combat.awakened_resonance import (
-    apply_stability_and_break, compute_stability_shred,
-    ensure_autonomous_construct, get_seasonal_weather_shred_mult,
-    get_starting_encounter_pips, resolve_signature_stability_shred_bonus,
-    update_encounter_pips,
+    apply_stability_and_break, compute_attribute_matchup_modifiers,
+    compute_stability_shred, ensure_autonomous_construct, evaluate_tier_passives,
+    get_seasonal_weather_shred_mult, get_starting_encounter_pips,
+    resolve_signature_stability_shred_bonus, update_encounter_pips,
 )
 from mechanics.combat.enemies import get_enemy_armor_profile, get_enemy_weapon_profile
 from mechanics.items.equipment import parse_equipment_metadata
@@ -60,6 +61,7 @@ from .bridges.spatial_bridge import (
 from .bridges.world_bridge import is_tactical_intel_round_one
 from .custom_classifier import classify_custom_combat_action
 from .buildcraft_hooks import (
+    compute_crit_damage_mult,
     resolve_on_hit_buildcraft_procs,
     resolve_on_kill_buildcraft_rewards,
 )
@@ -74,7 +76,14 @@ from .formulas import (
     resolve_weapon_hit_damage_channel,
     try_inflict_status,
 )
-from .player_spells import apply_status_with_boss_surge, resolve_player_spell_action
+from .player_spells import (
+    _foe_has_status_token,
+    _is_cursed_or_undead_foe,
+    _is_debuffed_foe,
+    _strip_negative_statuses,
+    apply_status_with_boss_surge,
+    resolve_player_spell_action,
+)
 from .reconcile import _enemy_has_unsealed_tether
 from .status_effects import (
     apply_status_effect,
@@ -509,7 +518,18 @@ def resolve_player_step(
         if not is_anom_combat:
             return 0, "physical"
         norm_atk_a = normalize_anomalous_attribute(atk_attr, fallback=p_attr)
-        cat_bonus = 0.25 if any("harmony" in normalize_status_effect(s)["name"].lower() for s in acting_char_data.get("status_effects", [])) else 0.0
+        t_mods_pm = evaluate_tier_passives(
+            acting_char_data,
+            int(acting_char_data.get("tier") or acting_char_data.get("level") or 1),
+        ).get("modifiers") or {}
+        cat_bonus = 0.0
+        for s_eff in (acting_char_data.get("status_effects") or ()):
+            if "harmony" in normalize_status_effect(s_eff)["name"].lower():
+                s_meta = s_eff.get("metadata") if isinstance(s_eff, Mapping) else None
+                if isinstance(s_meta, Mapping) and s_meta.get("break_efficiency_bonus") is not None:
+                    cat_bonus = max(cat_bonus, float(s_meta["break_efficiency_bonus"]))
+                else:
+                    cat_bonus = max(cat_bonus, 0.25 + float(t_mods_pm.get("mono_attr_buff_bonus") or 0.0))
         sig_shred_bonus = resolve_signature_stability_shred_bonus(
             player_attrs.get("signature_passives"),
             norm_atk_a,
@@ -529,6 +549,8 @@ def resolve_player_step(
             catalyst_bonus=cat_bonus + sig_shred_bonus,
             weather_shred_mult=w_shred_mult,
             poise_shred=float(player_attrs.get("poise_shred", 0.0) or 0.0),
+            shred_flat_bonus=int(t_mods_pm.get("shred_flat_bonus") or 0),
+            off_weakness_shred_mult=float(ctx.get("_spell_off_weakness_shred_mult") or 0.0),
         )
         if not m_obj.get("is_breached") and int(m_obj.get("max_stability", 0) or 0) > 0:
             if int(m_obj.get("stability", 100)) - shred_val <= 0:
@@ -546,11 +568,21 @@ def resolve_player_step(
         if m_obj.get("hp", 0) <= 0 and not m_obj.get("is_breached"):
             return
         atk_power = max(player_attrs.get("matk", 20), player_attrs.get("atk", 20))
-        br_res = apply_stability_and_break(m_obj, shred_val, norm_atk_a, atk_power, combat_log, non_lethal_mode=is_non_lethal_active)
+        br_res = apply_stability_and_break(
+            m_obj,
+            shred_val,
+            norm_atk_a,
+            atk_power,
+            combat_log,
+            non_lethal_mode=is_non_lethal_active,
+            attacker_actor=acting_char_data,
+        )
         if br_res["triggered_break"]:
             m_obj["_breached_this_round"] = True
             ctx["turn_triggered_break"] = True
             ctx["turn_extra_pips"] += int(br_res.get("bonus_pips", 0) or 0)
+            if ctx.get("_spell_is_pact_skill"):
+                ctx["turn_extra_pips"] += 1
             if m_obj.get("telegraphed_skill"):
                 apply_boss_cc_stagger_surge(
                     m_obj,
@@ -563,10 +595,33 @@ def resolve_player_step(
                 mp_ref = int(br_res["mp_refund"])
                 acting_char_data["mp"] = min(eff_max_mp, acting_char_data.get("mp", 0) + mp_ref)
                 player_mp_change_by_name[acting_char_name] = player_mp_change_by_name.get(acting_char_name, 0) + mp_ref
+            if br_res.get("siphon_hp", 0) > 0:
+                sip_amt = int(br_res["siphon_hp"])
+                old_sh = int(acting_char_data.get("hp", 0) or 0)
+                acting_char_data["hp"] = min(eff_max_hp, old_sh + sip_amt)
+                gained_sh = max(0, acting_char_data["hp"] - old_sh)
+                if gained_sh > 0:
+                    player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + gained_sh
             if br_res.get("squad_heal", 0) > 0:
                 sh_amt = int(br_res["squad_heal"])
-                acting_char_data["hp"] = min(eff_max_hp, acting_char_data.get("hp", 0) + sh_amt)
-                player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + sh_amt
+                old_sqh = int(acting_char_data.get("hp", 0) or 0)
+                acting_char_data["hp"] = min(eff_max_hp, old_sqh + sh_amt)
+                gained_sqh = max(0, acting_char_data["hp"] - old_sqh)
+                if gained_sqh > 0:
+                    player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + gained_sqh
+                for ally_sq in living_allies:
+                    if isinstance(ally_sq, dict) and ally_sq is not acting_char_data and int(ally_sq.get("hp", 0) or 0) > 0:
+                        a_max = max(1, int(ally_sq.get("max_hp", 100) or 100))
+                        ally_sq["hp"] = min(a_max, int(ally_sq["hp"]) + sh_amt)
+            if br_res.get("squad_cleanse", 0) > 0:
+                cl_cnt = int(br_res["squad_cleanse"])
+                for ally_cl in [acting_char_data, *living_allies]:
+                    if isinstance(ally_cl, dict) and int(ally_cl.get("hp", 0) or 0) > 0:
+                        for _ in range(cl_cnt):
+                            if not _strip_negative_statuses(ally_cl, all_negative=False):
+                                break
+            if br_res.get("init_pushback", 0) > 0:
+                ctx["_queue_dirty"] = True
             other_foes = [f for f in enemies if f is not m_obj and f.get("hp", 0) > 0]
             if splash := int(br_res.get("aoe_splash_damage", 0) or 0):
                 if other_foes:
@@ -882,6 +937,18 @@ def resolve_player_step(
                 if "seeking" in sp_affixes_roll and cover_eva_delta < 0.0:
                     cover_eva_delta = 0.0
 
+            if is_spell_action and is_anom_combat:
+                sp_elem_roll = str((sp_def_roll or {}).get("damage_type") or p_attr)
+                roll_matchup = compute_attribute_matchup_modifiers(sp_elem_roll, acting_char_data, target_enemy)
+                if roll_matchup.get("ignores_cover") and cover_eva_delta < 0.0:
+                    cover_eva_delta = 0.0
+                sp_crit_bonus_pct += float(roll_matchup.get("crit_bonus", 0.0) or 0.0) * 100.0
+                if p_med == "direct_manifestation" and isinstance(sp_def_roll, Mapping) and sp_def_roll.get("is_awakened_innate"):
+                    cur_rf = max(0, min(3, int(acting_char_data.get("resonance_focus") or ((session.get("_resonance_focus") or {}).get(uid_pip_key) if isinstance(session, dict) else 0) or 0)))
+                    if cur_rf > 0:
+                        cm_acc_delta += float(cur_rf * 5)
+                        sp_crit_bonus_pct += float(cur_rf * 5)
+
             profile_acc_mod = float(
                 action.get("acc_mod", 0.0)
                 or (sp_def_roll.get("acc_mod", 0.0) if isinstance(sp_def_roll, Mapping) else 0.0)
@@ -951,6 +1018,22 @@ def resolve_player_step(
                         "tier": str(eff_chk.tier),
                         "tier_label": str(eff_chk.tier_label),
                     })
+
+        _is_entering_spell_branch = bool(
+            c_type in ("MAGIC_SPELL", "MAGIC_ATTACK")
+            or action.get("action_category") == "magic"
+            or bool(action.get("spell_id"))
+            or (stat_name == "INT" and c_type not in ("DEFENSIVE_GUARD", "DIPLOMACY_TAUNT", "WEAKNESS_EXPLOIT", "EVADE_TACTICAL_FLEE", "ENVIRONMENTAL_TRAP"))
+        )
+        if is_anom_combat and p_med == "direct_manifestation" and (
+            _is_offensive_blocked_by_restraint
+            or _is_break_free_action
+            or bool(action.get("incursion_non_damage_turn"))
+            or not _is_entering_spell_branch
+        ):
+            acting_char_data["resonance_focus"] = 0
+            if isinstance(session, dict) and isinstance(session.get("_resonance_focus"), dict):
+                session["_resonance_focus"][uid_pip_key] = 0
 
         if _is_offensive_blocked_by_restraint:
             combat_log.append(
@@ -1699,9 +1782,25 @@ def resolve_player_step(
                 eff_weapon_meta["elem_convert_type"] = imbue_elem_active
                 eff_weapon_meta["elem_convert_pct"] = float(active_coat.get("convert_pct", 1.0) or 1.0)
             profile_ap_bonus = float(action.get("ap_bonus", 0.0) or 0.0)
-            if profile_ap_bonus > 0.0:
+            w_t_mods: Dict[str, Any] = (
+                evaluate_tier_passives(
+                    acting_char_data,
+                    int(acting_char_data.get("tier") or acting_char_data.get("level") or 1),
+                ).get("modifiers") or {}
+                if is_anom_combat
+                else {}
+            )
+            w_matchup: Dict[str, Any] = (
+                compute_attribute_matchup_modifiers(native_w_elem or p_attr, acting_char_data, target_enemy)
+                if is_anom_combat
+                else {}
+            )
+            extra_wpn_ap = float(w_matchup.get("dt_pierce", 0.0) or 0.0)
+            if is_anom_combat and normalize_anomalous_attribute(native_w_elem or p_attr, fallback="") == "physical":
+                extra_wpn_ap += float(w_t_mods.get("extra_dt_pierce", 0.0) or 0.0)
+            if profile_ap_bonus > 0.0 or extra_wpn_ap > 0.0:
                 base_w_ap = _resolve_base_weapon_ap(eff_weapon_meta)
-                eff_weapon_meta["armor_penetration"] = min(0.75, base_w_ap + profile_ap_bonus)
+                eff_weapon_meta["armor_penetration"] = min(0.75, base_w_ap + profile_ap_bonus + extra_wpn_ap)
             atk_attrs_for_calc = player_attrs
             _atk_profiles_map = eff_weapon_meta.get("attack_profiles") or {}
             _chosen_prof = _atk_profiles_map.get(attack_type) if attack_type else None
@@ -1792,6 +1891,33 @@ def resolve_player_step(
             profile_dmg_mult = float(action.get("dmg_mult", 1.0) or 1.0)
             if m_dmg > 0 and profile_dmg_mult != 1.0:
                 m_dmg = max(1, int(round(m_dmg * profile_dmg_mult)))
+            if is_anom_combat and m_dmg > 0:
+                m_out_w = float(w_matchup.get("outgoing_mult", 1.0) or 1.0)
+                if m_out_w != 1.0 and str(target_enemy.get("physicality") or "").lower() != "non_corporeal":
+                    m_dmg = max(1, int(round(m_dmg * m_out_w)))
+                if target_enemy.get("is_breached") and w_t_mods.get("breach_dmg_bonus"):
+                    m_dmg = max(1, int(round(m_dmg * (1.0 + float(w_t_mods["breach_dmg_bonus"])))))
+                if w_t_mods.get("boss_dmg_bonus") and (
+                    bool(target_enemy.get("is_boss")) or str(target_enemy.get("rank") or "").lower() == "boss" or int(target_enemy.get("tier_rank") or 0) >= 5
+                ):
+                    m_dmg = max(1, int(round(m_dmg * (1.0 + float(w_t_mods["boss_dmg_bonus"])))))
+                if w_t_mods.get("cursed_dmg_bonus") and _is_cursed_or_undead_foe(target_enemy):
+                    m_dmg = max(1, int(round(m_dmg * (1.0 + float(w_t_mods["cursed_dmg_bonus"])))))
+                if w_t_mods.get("debuffed_dmg_bonus") and _is_debuffed_foe(target_enemy):
+                    m_dmg = max(1, int(round(m_dmg * (1.0 + float(w_t_mods["debuffed_dmg_bonus"])))))
+                if tier == "crit_success":
+                    w_extra_crit = 0.0
+                    if w_t_mods.get("frozen_crit_dmg_bonus") and _foe_has_status_token(target_enemy, "frozen"):
+                        w_extra_crit += float(w_t_mods["frozen_crit_dmg_bonus"])
+                    if w_t_mods.get("confused_crit_dmg_bonus") and (_foe_has_status_token(target_enemy, "confused") or _is_debuffed_foe(target_enemy)):
+                        w_extra_crit += float(w_t_mods["confused_crit_dmg_bonus"])
+                    if w_extra_crit > 0.0:
+                        m_dmg = max(1, int(round(m_dmg * (compute_crit_damage_mult(1.5 + w_extra_crit, player_attrs) / max(1.0, compute_crit_damage_mult(1.5, player_attrs))))))
+                if p_med == "somatic_overdrive" and _melee_band_chk in ("melee", "reach") and any(
+                    "somatic overdrive" in normalize_status_effect(s)["name"].lower()
+                    for s in (acting_char_data.get("status_effects") or ())
+                ):
+                    m_dmg = max(1, int(round(m_dmg * 1.15)))
             _intel_weak_mult = float(_target_intel_r1.get("weakness_dmg_mult", 1.0) or 1.0)
             if m_dmg > 0 and _intel_weak_mult > 1.0 and float(tactical_res.get("matchup_mult", 1.0) or 1.0) > 1.0:
                 m_dmg = max(1, int(round(m_dmg * _intel_weak_mult)))
@@ -1821,9 +1947,23 @@ def resolve_player_step(
             if tier in ("crit_success", "success") and m_dmg > 0:
                 ctx["total_enemy_damage"] += m_dmg
                 _basic_info = get_awakened_basic_strike(p_attr, p_med, equipped_weapon=weapon_item) if is_anom_combat else {}
+                _base_wpn_shred = int(_basic_info.get("stability_shred", 12) or 12)
+                if is_anom_combat and p_med == "somatic_overdrive" and _melee_band_chk in ("melee", "reach") and any(
+                    "somatic overdrive" in normalize_status_effect(s)["name"].lower()
+                    for s in (acting_char_data.get("status_effects") or ())
+                ):
+                    _base_wpn_shred += 8
                 _shred_m, _attr_m = _pre_mark_anomalous_hit(
-                    target_enemy, int(_basic_info.get("stability_shred", 12) or 12), _basic_info.get("attack_attribute", p_attr)
+                    target_enemy, _base_wpn_shred, _basic_info.get("attack_attribute", p_attr)
                 )
+                if is_anom_combat and imbue_elem_active and (
+                    (isinstance(active_coat, dict) and active_coat.get("source") == "ordnance_imbuement")
+                    or p_med == "ordnance_imbuement"
+                ):
+                    _shred_imb, _attr_imb = _pre_mark_anomalous_hit(target_enemy, 8, imbue_elem_active)
+                    _shred_m += _shred_imb
+                    if _attr_imb in (target_enemy.get("weaknesses") or ()):
+                        _attr_m = _attr_imb
                 pre_hp_m = int(target_enemy.get("hp", 0) or 0)
                 pre_sub_m = bool(target_enemy.get("is_subdued_ready"))
                 actual_m_dmg = apply_damage_to_enemy(target_enemy, m_dmg)
@@ -2121,7 +2261,15 @@ def resolve_player_step(
             if action.get("spell_id"):
                 from mechanics.magic.spells import get_spell as _get_sp_noise
                 _sp_for_noise = _get_sp_noise(str(action["spell_id"]))
-            _act_noise = classify_combat_action_noise(
+            _scen_noise = str((session or {}).get("scenario") or acting_char_data.get("scenario") or "fantasy") if isinstance(session, Mapping) else str(acting_char_data.get("scenario") or "fantasy")
+            _cm_noise = str(action.get("cast_mode") or "standard").strip().lower()
+            _is_discreet_ahs_cast = bool(
+                is_anom_combat
+                and _is_spell_action_chk
+                and scenario_data.is_anomalous_high_school_scenario(_scen_noise)
+                and _cm_noise in ("snap", "quick_pulse", "quick", "standard")
+            )
+            _act_noise = 0 if _is_discreet_ahs_cast else classify_combat_action_noise(
                 action,
                 weapon_meta=player_weapon,
                 spell=_sp_for_noise,

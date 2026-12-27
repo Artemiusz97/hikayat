@@ -527,6 +527,24 @@ def _execute_companion_tactical_attack(
                 and target_m.get("hp", 0) > 0
             ):
                 _apply_companion_status_with_surge(target_m, str(skill["status_ailment"]), boss_telegraph_state, combat_log, source="ally_spell", source_attrs=comp_attrs)
+            if (
+                ctx.get("is_anom_combat")
+                and comp.get("spirit_court")
+                and actual > 0
+                and target_m.get("hp", 0) > 0
+                and int(target_m.get("max_stability", 0) or 0) > 0
+            ):
+                sc_elem = normalize_anomalous_attribute(str(comp.get("element") or calc_dtype or "aether"), fallback="aether")
+                sc_base_sh = max(1, int(round(15 * float(comp.get("summon_shred_mult", 1.0) or 1.0))))
+                sc_w_m = get_seasonal_weather_shred_mult(sc_elem, ctx.get("seasonal_combat_modifiers"), target_is_wet=is_combat_target_wet(target_m, ctx))
+                sc_shred = compute_stability_shred(sc_base_sh, sc_elem, "vanguard", sc_elem, target_m, weather_shred_mult=sc_w_m)
+                sc_br = apply_stability_and_break(target_m, sc_shred, sc_elem, max(10, int(comp_attrs.get("matk", 18) or 18)), combat_log, non_lethal_mode=is_non_lethal_active)
+                if sc_br.get("triggered_break"):
+                    target_m["_breached_this_round"] = True
+                elif sc_br.get("super_break_damage", 0) > 0:
+                    sb_sc = int(sc_br["super_break_damage"])
+                    apply_damage_to_enemy(target_m, sb_sc, attacker=comp)
+                    ctx["total_enemy_damage"] += sb_sc
             _handle_comp_kill_rewards(t_hp)
             return actual
 
@@ -580,6 +598,24 @@ def _execute_companion_tactical_attack(
             and "taunted" not in str(skill["status_ailment"]).lower()
         ):
             _apply_companion_status_with_surge(target_m, str(skill["status_ailment"]), boss_telegraph_state, combat_log, source="ally_skill", source_attrs=comp_attrs)
+        if (
+            ctx.get("is_anom_combat")
+            and comp.get("spirit_court")
+            and actual > 0
+            and target_m.get("hp", 0) > 0
+            and int(target_m.get("max_stability", 0) or 0) > 0
+        ):
+            sc_elem = normalize_anomalous_attribute(str(comp.get("element") or in_dtype or "aether"), fallback="aether")
+            sc_base_sh = max(1, int(round(15 * float(comp.get("summon_shred_mult", 1.0) or 1.0))))
+            sc_w_m = get_seasonal_weather_shred_mult(sc_elem, ctx.get("seasonal_combat_modifiers"), target_is_wet=is_combat_target_wet(target_m, ctx))
+            sc_shred = compute_stability_shred(sc_base_sh, sc_elem, "vanguard", sc_elem, target_m, weather_shred_mult=sc_w_m)
+            sc_br = apply_stability_and_break(target_m, sc_shred, sc_elem, max(10, int(comp_attrs.get("atk", 15) or 15)), combat_log, non_lethal_mode=is_non_lethal_active)
+            if sc_br.get("triggered_break"):
+                target_m["_breached_this_round"] = True
+            elif sc_br.get("super_break_damage", 0) > 0:
+                sb_sc = int(sc_br["super_break_damage"])
+                apply_damage_to_enemy(target_m, sb_sc, attacker=comp)
+                ctx["total_enemy_damage"] += sb_sc
         _handle_comp_kill_rewards(t_hp)
         return actual
 
