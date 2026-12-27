@@ -2,9 +2,10 @@ from __future__ import annotations
 """
 Post-LLM combat reconciliation, defeat routing, loot distribution, and session state cleanup.
 """
+import hashlib
 import logging
 import random
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 import db
 from content import scenario_data
@@ -40,6 +41,181 @@ def _check_feral_hunt(
     if not any(is_feral_spirit_pack_enemy(de) for de in (dead_enemies or [])):
         return ()
     return (mod,)
+
+_CASTER_DROP_ARCHETYPES: frozenset[str] = frozenset({
+    "Caster",
+    "Psionic Alien",
+    "Netrunner Spec-Op",
+    "Cognitohazard Caster",
+})
+
+_CASTER_TITLE_TOKENS: tuple[str, ...] = (
+    "caster", "mage", "wizard", "sorcerer", "warlock", "shaman",
+    "netrunner", "psion", "lich", "archmage", "necromancer",
+    "witch", "hag", "chemist", "technomancer", "cleric", "priest",
+    "druid", "occultist",
+)
+
+_AFFIX_TO_ELEMENT: Dict[str, str] = {
+    "Volatile": "fire",
+    "Overclocked": "electric",
+    "Vampiric": "dark",
+    "Corrosive": "bio",
+    "Grounded": "earth",
+    "Hydro-Shielded": "water",
+    "Tempest-Wreathed": "wind",
+    "Phasing": "arcane",
+}
+
+
+def _is_caster_enemy(enemy: Mapping[str, Any]) -> bool:
+    if bool(enemy.get("is_caster")):
+        return True
+    arch = str(enemy.get("archetype") or "").strip()
+    if arch in _CASTER_DROP_ARCHETYPES:
+        return True
+    arch_low = arch.lower()
+    name_low = str(enemy.get("name") or "").lower()
+    if any(tok in arch_low or tok in name_low for tok in _CASTER_TITLE_TOKENS):
+        return True
+    if str(enemy.get("intent_code") or "").strip().lower() == "magic" or bool(enemy.get("telegraphed_overcast")):
+        return True
+    if enemy.get("spells") or enemy.get("spell_ids") or enemy.get("spell_art") or enemy.get("art"):
+        return True
+    wp = enemy.get("weapon_profile")
+    if isinstance(wp, Mapping) and (
+        int(wp.get("matk_bonus", 0) or 0) > 0
+        or "magical" in (wp.get("damage_types") or {})
+    ):
+        return True
+    return False
+
+
+def _resolve_caster_theme(enemy: Mapping[str, Any], spell_mode: str) -> tuple[str, str]:
+    from mechanics.magic.spells.arts import canonicalize_art
+    from mechanics.system.elements import resolve_canonical_element
+
+    raw_elem = enemy.get("element") or enemy.get("spell_element") or enemy.get("damage_type")
+    if not raw_elem and isinstance(enemy.get("telegraphed_overcast"), Mapping):
+        raw_elem = enemy["telegraphed_overcast"].get("element")
+    if not raw_elem and isinstance(enemy.get("telegraphed_skill"), Mapping):
+        raw_elem = enemy["telegraphed_skill"].get("element")
+    if not raw_elem and isinstance(enemy.get("weapon_profile"), Mapping):
+        dtypes = enemy["weapon_profile"].get("damage_types")
+        if isinstance(dtypes, Mapping):
+            for k in dtypes:
+                if str(k).lower() not in ("physical", "magical", "ballistic", "slashing", "piercing", "bludgeoning"):
+                    raw_elem = str(k)
+                    break
+    if not raw_elem:
+        for afx in (enemy.get("affixes") or ()):
+            if str(afx) in _AFFIX_TO_ELEMENT:
+                raw_elem = _AFFIX_TO_ELEMENT[str(afx)]
+                break
+
+    name_low = str(enemy.get("name") or "").lower()
+    arch_low = str(enemy.get("archetype") or "").lower()
+    corpus = f"{name_low} {arch_low} {str(enemy.get('essence') or '').lower()}"
+    if not raw_elem:
+        for tokens, elem_val in (
+            (("pyro", "flame", "fire", "inferno", "ember"), "fire"),
+            (("frost", "ice", "cryo", "blizzard", "glacier"), "ice"),
+            (("storm", "thunder", "lightning", "volt", "shock", "netrunner", "emp"), "electric"),
+            (("venom", "plague", "poison", "acid", "chemist", "hag", "blight"), "bio"),
+            (("shadow", "void", "necromancer", "lich", "blood", "dark", "abyss"), "dark"),
+            (("holy", "radiant", "solar", "seraph", "cleric", "priest"), "holy"),
+            (("psion", "psychic", "mind", "neural", "cognito"), "psychic"),
+            (("water", "tidal", "hydro"), "water"),
+            (("wind", "gale", "aero"), "wind"),
+            (("earth", "stone", "terra"), "earth"),
+        ):
+            if any(tok in corpus for tok in tokens):
+                raw_elem = elem_val
+                break
+    if not raw_elem:
+        raw_elem = "electric" if spell_mode == "tech_protocol" else "arcane"
+
+    elem = resolve_canonical_element(str(raw_elem))
+
+    raw_art = enemy.get("art") or enemy.get("spell_art")
+    if not raw_art and isinstance(enemy.get("telegraphed_overcast"), Mapping):
+        raw_art = enemy["telegraphed_overcast"].get("art")
+    if raw_art:
+        art = canonicalize_art(str(raw_art))
+    elif elem == "psychic" or arch_low == "psionic alien" or any(t in name_low for t in ("psion", "mind", "neural", "illusion", "mirage")):
+        art = "noetics"
+    elif any(t in name_low for t in ("necromancer", "lich", "curse", "hex", "bane", "blight", "hag")):
+        art = "bane"
+    elif any(t in name_low for t in ("shaman", "summon", "conjurer", "druid", "caller")):
+        art = "calling"
+    elif any(t in name_low for t in ("cleric", "priest", "warden", "abjurer", "healer", "paladin")):
+        art = "bastion"
+    elif any(t in name_low for t in ("chemist", "alchemist", "chrono", "transmuter", "flux")):
+        art = "flux"
+    else:
+        art = "conduit"
+
+    return art, elem
+
+
+def _roll_caster_spellbook_drops(
+    session: Optional[Dict[str, Any]],
+    dead_enemies: List[Any],
+    llm_outcome: Dict[str, Any],
+    scen_key: str,
+) -> List[Dict[str, Any]]:
+    from mechanics.magic.spells.arts import resolve_spell_system_mode
+    from mechanics.magic.spells.procedural import generate_procedural_spellbook_item
+
+    spell_mode = resolve_spell_system_mode(scen_key)
+    if spell_mode not in ("arcane", "tech_protocol"):
+        return []
+
+    fallback_dicts: Dict[str, Dict[str, Any]] = {}
+    for entry in (llm_outcome.get("_dead_enemies") or ()):
+        if isinstance(entry, dict) and entry.get("name"):
+            fallback_dicts[str(entry["name"]).strip().lower()] = entry
+
+    sess_id = int((session or {}).get("id") or 0)
+    turn_count = int((session or {}).get("turn_count") or 0)
+
+    drops: List[Dict[str, Any]] = []
+    for raw_de in dead_enemies:
+        de: Optional[Mapping[str, Any]] = None
+        if isinstance(raw_de, Mapping):
+            de = raw_de
+        elif isinstance(raw_de, str):
+            de = fallback_dicts.get(raw_de.strip().lower())
+        if not isinstance(de, Mapping) or not _is_caster_enemy(de):
+            continue
+
+        tier_rank = int(de.get("tier_rank") or 2)
+        rank_low = str(de.get("rank") or "").strip().lower()
+        is_boss = bool(de.get("is_boss")) or rank_low in ("boss", "miniboss") or tier_rank >= 4
+        is_elite = bool(de.get("is_elite")) or rank_low == "elite" or tier_rank == 3
+        if not (is_boss or is_elite):
+            continue
+
+        seed_str = f"caster_drop:{sess_id}:{turn_count}:{de.get('id') or ''}:{de.get('name') or ''}:{scen_key}"
+        if not is_boss:
+            digest = hashlib.sha256(seed_str.encode("utf-8")).digest()
+            roll = int.from_bytes(digest[:4], "big") / 4294967296.0
+            if roll >= 0.40:
+                continue
+
+        drop_tier = 1 if (bool(de.get("is_boss")) or rank_low == "boss" or tier_rank >= 5) else 2
+        art, elem = _resolve_caster_theme(de, spell_mode)
+        sb_item = generate_procedural_spellbook_item(
+            scenario=scen_key,
+            tier=drop_tier,
+            art=art,
+            element=elem,
+            seed=seed_str,
+        )
+        if isinstance(sb_item, dict) and sb_item.get("item_type") == "Spellbook":
+            drops.append(sb_item)
+    return drops
+
 
 def award_post_combat_auto_loot(
     session: Dict[str, Any],
@@ -127,12 +303,16 @@ def award_post_combat_auto_loot(
         if proj_hp > 0:
             living_chars.append(c_dict)
 
-    for c_dict in living_chars:
+    caster_spellbook_drops = _roll_caster_spellbook_drops(session, dead_enemies, llm_outcome, scen_key)
+
+    for idx_lc, c_dict in enumerate(living_chars):
         p_nm = str(c_dict["name"]).strip()
         p_lvl = max(1, int(c_dict.get("level", 1) or 1))
         p_luk = int(c_dict.get("luk", c_dict.get("luk_", 5)) or 5)
 
         drops: List[Dict[str, Any]] = []
+        if idx_lc == 0 and caster_spellbook_drops:
+            drops.extend(caster_spellbook_drops)
         try:
             cons = generate_random_consumable(scenario=scen_key, party_level=p_lvl)
             if isinstance(cons, dict) and cons.get("name"):
@@ -1045,7 +1225,7 @@ def reconcile_combat_results(
         awarded_items = award_post_combat_auto_loot(
             session,
             party,
-            dead_enemies,
+            dead_enemy_dicts_rec or dead_enemies,
             llm_outcome,
             confiscated=confiscate_anomalous_loot,
             killed_non_hostiles_count=len(killed_non_hostiles),

@@ -14,9 +14,66 @@ Implements:
 """
 import json
 import random
-from typing import Dict, Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 from mechanics.system.elements import resolve_attack_subtype, resolve_canonical_element
+
+from .arts import ARCANE_ARTS, canonicalize_art, resolve_spell_system_mode
+from .catalog import METAMAGIC_RUNES, RUNE_BUDGET_BY_TIER, is_rune_compatible_with_spell
+
+ART_PROCEDURAL_PROFILES: Dict[str, Dict[str, Any]] = {
+    "conduit": {
+        "name": "Conduit",
+        "emoji": "💥",
+        "role": "damage",
+        "school_compat": "Evocation",
+        "default_elements": ("fire", "water", "ice", "electric", "earth", "wind", "bio", "arcane", "holy", "dark"),
+        "power_mult_range": {3: (1.1, 1.4), 2: (1.6, 2.1), 1: (2.4, 3.1)},
+    },
+    "bastion": {
+        "name": "Bastion",
+        "emoji": "🛡️",
+        "role": "support",
+        "school_compat": "Abjuration",
+        "default_elements": ("holy", "arcane", "water", "earth"),
+        "heal_range": {3: (20, 30), 2: (40, 60), 1: (75, 110)},
+        "ward_range": {3: (18, 28), 2: (36, 54), 1: (68, 100)},
+    },
+    "bane": {
+        "name": "Bane",
+        "emoji": "💀",
+        "role": "curse",
+        "school_compat": "Necromancy",
+        "default_elements": ("dark", "bio", "ice", "arcane"),
+        "debuff_targets": ("ATK", "DEF", "ACC", "AGI"),
+    },
+    "noetics": {
+        "name": "Noetics",
+        "emoji": "🧠",
+        "role": "noetics",
+        "school_compat": "Enchantment",
+        "default_elements": ("psychic", "holy", "dark", "arcane"),
+        "power_mult_range": {3: (1.05, 1.35), 2: (1.55, 2.0), 1: (2.3, 2.9)},
+        "buff_targets": ("ACC", "EVA"),
+    },
+    "calling": {
+        "name": "Calling",
+        "emoji": "🌀",
+        "role": "summon",
+        "school_compat": "Conjuration",
+        "default_elements": ("fire", "earth", "water", "wind", "bio", "holy", "dark", "physical", "electric"),
+        "power_mult_range": {3: (1.0, 1.3), 2: (1.5, 1.95), 1: (2.3, 2.9)},
+        "summon_types": ("spirit_wolf", "dire_bear", "fire_elemental", "earth_elemental", "water_elemental", "wind_elemental", "storm_sprite", "hydra", "seraph"),
+    },
+    "flux": {
+        "name": "Flux",
+        "emoji": "⚡",
+        "role": "buff",
+        "school_compat": "Transmutation",
+        "default_elements": ("wind", "electric", "arcane", "fire", "water", "ice"),
+        "buff_targets": ("AGI", "EVA", "ATK"),
+    },
+}
 
 # -----------------------------------------------------------------------------
 # 1. D&D 8 SCHOOLS OF MAGIC TAXONOMY
@@ -691,9 +748,12 @@ def generate_spell_name(
     shape: str,
     tier: int,
     affixes: List[str],
-    scenario: str = "fantasy"
+    scenario: str = "fantasy",
+    *,
+    rng: Optional[random.Random] = None,
 ) -> str:
-    """Generates an evocative, aesthetic D&D-themed spell name tailored to the scenario."""
+    """Generates an evocative, aesthetic spell name tailored to the scenario."""
+    _rng = rng if rng is not None else random
     scen_key = normalize_scenario_key(scenario)
     affix_data = SCENARIO_SPELL_AFFIXES.get(scen_key, SCENARIO_SPELL_AFFIXES["fantasy"])
 
@@ -708,14 +768,14 @@ def generate_spell_name(
     elem_adj_pool = affix_data.get("elem_adjectives", {}).get(element)
     if not elem_adj_pool:
         elem_adj_pool = elem_info.get("adjectives", ["Arcane"])
-    elem_adj = random.choice(elem_adj_pool)
+    elem_adj = _rng.choice(elem_adj_pool)
 
     # Resolve shape noun (genre-specific or default D&D)
     shape_noun_pool = affix_data.get("shape_nouns", {}).get(shape)
     if not shape_noun_pool:
         shape_noun = shape_info.get("noun", "Bolt")
     elif isinstance(shape_noun_pool, list):
-        shape_noun = random.choice(shape_noun_pool)
+        shape_noun = _rng.choice(shape_noun_pool)
     else:
         shape_noun = str(shape_noun_pool)
 
@@ -726,18 +786,21 @@ def generate_spell_name(
         return f"{elem_adj} {shape_noun}"
     elif tier == 2:
         p_list = prefixes.get(2) or THEMATIC_PREFIXES[2]
-        prefix = random.choice(p_list)
+        prefix = _rng.choice(p_list)
         return f"{prefix} {elem_adj} {shape_noun}"
     else:  # Tier 1
         p_list = prefixes.get(1) or THEMATIC_PREFIXES[1]
-        prefix = random.choice(p_list)
+        prefix = _rng.choice(p_list)
         s_list = suffixes.get(1) or THEMATIC_SUFFIXES
-        suffix = random.choice(s_list)
+        suffix = _rng.choice(s_list)
         return f"{prefix} {elem_adj} {shape_noun} {suffix}"
 
 # -----------------------------------------------------------------------------
 # 7. PROCEDURAL SPELL GENERATOR
 # -----------------------------------------------------------------------------
+
+_OFFENSIVE_SHAPES: tuple[str, ...] = ("bolt", "lance", "cone", "sphere", "line", "chain")
+
 
 def generate_procedural_spell(
     scenario: str = "fantasy",
@@ -747,146 +810,219 @@ def generate_procedural_spell(
     shape: Optional[str] = None,
     custom_theme: Optional[str] = None,
     slot_role: Optional[str] = None,
+    art: Optional[str] = None,
+    seed: Optional[Any] = None,
 ) -> Dict[str, Any]:
+    """Synthesize a procedural spell on the 6 Arcane Arts & 11/12 elements.
+
+    Enforces the unified ``1 / 1 / 2`` distinct role-compatible rune budget and
+    leaves ``quickened_baked: False`` / ``empowered_baked: False`` so runtime
+    MP/damage pipelines apply runes dynamically without double-counting.
     """
-    Synthesizes a unique procedural spell adhering to the 6 D&D dimensions.
-    Returns a complete, balanced spell definition.
-    """
-    tier = max(1, min(3, tier))
+    del custom_theme
+    rng: Any = random.Random(str(seed)) if seed is not None else random
+    tier = max(1, min(3, int(tier or 3)))
     tier_names = {3: "Basic", 2: "Advanced", 1: "Master"}
     tier_name = tier_names[tier]
     raw_source_element = str(element).strip().lower() if element else None
 
-    # 1. School selection (with Weapon 50/50 vs. Accessory 30/70 role weighting in Anomalous Incursions)
-    if not school or school not in DND_SCHOOLS:
+    # 1. Resolve Arcane Art (explicit `art`, legacy `school`, `slot_role`, or element-aware roll)
+    if art and str(art).strip():
+        resolved_art = canonicalize_art(art)
+    elif school and str(school).strip():
+        sch_low = str(school).strip().lower()
+        if sch_low == "necromancy" and shape in ("summon_swarm", "summon_titan"):
+            resolved_art = "calling"
+        else:
+            resolved_art = canonicalize_art(sch_low)
+    else:
         role_low = str(slot_role or "").strip().lower()
         if role_low == "weapon":
-            if random.random() < 0.50:
-                school = "Evocation"
+            if raw_source_element in ("psychic", "neural"):
+                resolved_art = "noetics" if rng.random() < 0.70 else "conduit"
+            elif rng.random() < 0.55:
+                resolved_art = "conduit"
             else:
-                school = random.choice(["Abjuration", "Transmutation", "Divination", "Enchantment", "Illusion", "Conjuration"])
+                resolved_art = rng.choice(["bastion", "bane", "noetics", "calling", "flux"])
         elif role_low.startswith("accessory"):
-            if random.random() < 0.30:
-                school = "Evocation"
+            if rng.random() < 0.30:
+                resolved_art = "noetics" if raw_source_element in ("psychic", "neural") else "conduit"
             else:
-                school = random.choice(["Abjuration", "Transmutation", "Divination", "Enchantment", "Illusion"])
+                resolved_art = rng.choice(["bastion", "bane", "noetics", "flux"])
+        elif raw_source_element in ("psychic", "neural"):
+            resolved_art = "noetics"
         else:
-            school = random.choice(list(DND_SCHOOLS.keys()))
-    school_info = DND_SCHOOLS[school]
+            resolved_art = rng.choice(list(ARCANE_ARTS))
 
-    # 2. Element selection (normalized via canonical elemental registry)
-    element = _resolve_dnd_damage_type(element)
-    if not element or element not in DND_DAMAGE_TYPES:
-        element = random.choice(school_info["default_damage_types"])
-    elem_info = DND_DAMAGE_TYPES[element]
+    if resolved_art not in ART_PROCEDURAL_PROFILES:
+        resolved_art = "conduit"
+    art_info = ART_PROCEDURAL_PROFILES[resolved_art]
+    compat_school = (
+        str(school).strip()
+        if (school and str(school).strip() in DND_SCHOOLS)
+        else str(art_info["school_compat"])
+    )
 
-    # 3. Shape / Delivery Form selection
+    # 2. Element selection (11 canonical elements + Anomalous physical via _resolve_dnd_damage_type)
+    resolved_elem = _resolve_dnd_damage_type(element)
+    if not resolved_elem or resolved_elem not in DND_DAMAGE_TYPES:
+        picked_canon = rng.choice(art_info["default_elements"])
+        resolved_elem = _resolve_dnd_damage_type(picked_canon) or "force"
+        if not raw_source_element:
+            raw_source_element = picked_canon
+    elem_info = DND_DAMAGE_TYPES[resolved_elem]
+    canon_elem = resolve_canonical_element(raw_source_element or resolved_elem)
+
+    # 3. Shape & sub-role selection (resolves legacy Necromancy/Transmutation/Abjuration/Noetics cleanly)
+    scen_key = normalize_scenario_key(scenario)
+    role = art_info["role"]
+    is_silent = False
+    noetics_offensive = False
+
+    if resolved_art == "noetics":
+        if shape in _OFFENSIVE_SHAPES:
+            noetics_offensive = True
+        elif shape == "aura":
+            noetics_offensive = False
+        elif raw_source_element in ("psychic", "neural") and str(slot_role or "").strip().lower() == "weapon":
+            noetics_offensive = True
+        elif raw_source_element in ("psychic", "neural"):
+            noetics_offensive = rng.random() < 0.65
+        else:
+            noetics_offensive = rng.random() < 0.40
+        role = "damage" if noetics_offensive else "support"
+
     if not shape or shape not in DND_SHAPES:
-        if school_info["role"] == "summon":
+        if role == "summon":
             shape = "summon_titan" if tier == 1 else "summon_swarm"
-        elif school_info["role"] == "support":
+        elif role in ("support", "buff"):
             shape = "aura"
+        elif role == "curse":
+            shape = "sphere" if (tier <= 2 and rng.random() < 0.30) else rng.choice(("bolt", "lance"))
         else:
-            candidates = ["bolt", "lance", "cone", "sphere", "line", "chain"]
-            shape = random.choice(candidates)
+            shape = rng.choice(_OFFENSIVE_SHAPES)
+    elif role == "calling" and shape in _OFFENSIVE_SHAPES:
+        role = "damage"
+
     shape_info = DND_SHAPES[shape]
-
-    # 4. Metamagic & Affix Budgeting
-    num_affixes = 1 if tier == 3 else (random.randint(2, 3) if tier == 2 else random.randint(3, 5))
-    available_affix_keys = [k for k, v in METAMAGIC_AFFIX_POOL.items() if tier in v["tiers"]]
-    chosen_affix_keys = random.sample(available_affix_keys, min(num_affixes, len(available_affix_keys)))
-    rolled_affixes = [METAMAGIC_AFFIX_POOL[k] for k in chosen_affix_keys]
-
-    # 5. MP Cost & Multipliers
-    # chain: 1.2x surcharge | aoe/summon: 1.4x surcharge | single/support: 1.0x
-    base_mp = 6 if tier == 3 else (14 if tier == 2 else 26)
     target_type = shape_info["target_type"]
+    if role == "curse" and target_type not in ("aoe", "single"):
+        target_type = "aoe" if shape in ("cone", "sphere", "line", "cylinder") else "single"
+    elif role in ("support", "buff"):
+        target_type = "support"
+    elif role == "summon":
+        target_type = "summon"
+
+    canonical_discipline = (
+        "attack" if role == "damage"
+        else ("support" if role in ("support", "buff") else role)
+    )
+
+    # 4. MP Cost (base + geometry surcharge; quickened is NEVER baked into mp_cost)
+    base_mp = 6 if tier == 3 else (14 if tier == 2 else 26)
     if target_type == "chain":
         base_mp = int(round(base_mp * 1.2))
     elif target_type in ("aoe", "summon"):
         base_mp = int(round(base_mp * 1.4))
 
-    # Apply Quickened MP reduction if rolled
-    for af in rolled_affixes:
-        if af["type"] == "efficiency":
-            base_mp = max(3, int(round(base_mp * (1.0 - af["mp_reduction_pct"]))))
+    # 5. Deterministic ID & themed name
+    spell_id = f"proc_{resolved_art}_{resolved_elem}_{shape}_t{tier}_{rng.randint(1000, 9999)}"
+    name = generate_spell_name(
+        compat_school,
+        resolved_elem,
+        shape,
+        tier,
+        [],
+        scenario=scenario,
+        rng=rng,
+    )
 
-    # 6. Power scaling / Heals / Buffs / Summons
-    scen_key = normalize_scenario_key(scenario)
-    spell_id = f"proc_{school.lower()}_{element}_{shape}_t{tier}_{random.randint(1000, 9999)}"
-    name = generate_spell_name(school, element, shape, tier, chosen_affix_keys, scenario=scenario)
+    is_heavy_init = (
+        (target_type == "aoe" and canonical_discipline != "support")
+        or (tier == 1 and canonical_discipline in ("attack", "summon"))
+    )
+    init_priority = -25 if is_heavy_init else 0
 
-    # Status condition
-    status_ailment = elem_info.get("ailment") if random.random() < (0.4 if tier == 3 else 0.75) else None
     duration = 2 if tier == 3 else 3
-    for af in rolled_affixes:
-        if af["type"] == "duration":
-            duration += af["duration_bonus"]
-
-    # Map school role to canonical discipline: "damage" -> "attack"
-    canonical_discipline = "attack" if school_info["role"] in ("damage", "hybrid") else school_info["role"]
+    status_ailment = elem_info.get("ailment") if rng.random() < (0.45 if tier == 3 else 0.75) else None
 
     spell_def: Dict[str, Any] = {
         "id": spell_id,
         "name": name,
-        "emoji": school_info["emoji"],
-        "school": school,
+        "emoji": art_info["emoji"],
+        "art": resolved_art,
+        "school": compat_school,
         "discipline": canonical_discipline,
-        "damage_type": element,
-        "source_element": raw_source_element or element,
-        "target_type": shape_info["target_type"],
+        "damage_type": resolved_elem,
+        "source_element": raw_source_element or canon_elem,
+        "canonical_element": canon_elem,
+        "target_type": target_type,
         "tier": tier,
         "tier_name": tier_name,
         "mp_cost": base_mp,
         "shape": shape,
-        "acc_mod": shape_info.get("acc_mod", 0),
+        "acc_mod": 100 if canonical_discipline in ("support", "summon") else shape_info.get("acc_mod", 0),
         "crit_bonus": shape_info.get("crit_bonus", 0.0),
-        "affixes": chosen_affix_keys,
-        "tags": [school, elem_info["name"], shape_info["name"], tier_name] + [af["name"] for af in rolled_affixes]
+        "init_priority": init_priority,
+        "quickened_baked": False,
+        "empowered_baked": False,
     }
+    if canonical_discipline in ("support", "summon"):
+        spell_def["auto_hit"] = True
 
-    # Chain: inject bounce metadata
-    if shape_info["target_type"] == "chain":
+    if target_type == "chain":
         spell_def["max_bounces"] = shape_info.get("max_bounces", 3)
         spell_def["decay_rate"] = shape_info.get("decay_rate", 0.25)
-
-    # AOE: inject glancing blast floor
-    if shape_info["target_type"] == "aoe":
+    elif target_type == "aoe":
         spell_def["glance_floor"] = shape_info.get("glance_floor", 0.35)
 
-
-    # Discipline specific calculations
-    if school_info["role"] in ("damage", "hybrid"):
-        min_p, max_p = school_info.get("power_mult_range", {3: (1.0, 1.2), 2: (1.6, 2.0), 1: (2.5, 3.2)}).get(tier, (1.0, 1.2))
-        power = round(random.uniform(min_p, max_p), 2)
-        for af in rolled_affixes:
-            if af["type"] == "power":
-                power = round(power * (1.0 + af["power_bonus"]), 2)
-        spell_def["power_mult"] = power
-
+    # 6. Discipline payload (must precede rune roll so role-compatibility checks exact fields)
+    if canonical_discipline == "attack":
+        min_p, max_p = art_info.get("power_mult_range", {3: (1.0, 1.3), 2: (1.5, 2.0), 1: (2.3, 3.0)}).get(tier, (1.0, 1.3))
+        spell_def["power_mult"] = round(rng.uniform(min_p, max_p), 2)
         if status_ailment:
             spell_def["status_ailment"] = status_ailment
             spell_def["duration"] = duration
             if elem_info.get("dot"):
                 spell_def["dot_damage"] = int(round(8 * tier * (1.5 if tier == 1 else 1.0)))
 
-    elif school_info["role"] == "support":
-        if school == "Abjuration":
-            heal_min, heal_max = school_info.get("heal_range", {3: (20, 30)}).get(tier, (20, 30))
-            spell_def["heal_amount"] = random.randint(heal_min, heal_max)
-        else:
-            spell_def["buff_pct"] = 0.15 if tier == 3 else (0.25 if tier == 2 else 0.40)
-            spell_def["stat_target"] = random.choice(school_info.get("buff_targets", ["DEF"]))
+    elif canonical_discipline == "support":
+        if resolved_art == "bastion":
+            if rng.random() < 0.55:
+                h_min, h_max = art_info["heal_range"].get(tier, (20, 30))
+                spell_def["heal_amount"] = rng.randint(h_min, h_max)
+                if tier in (1, 2) and rng.random() < 0.30:
+                    spell_def["aoe_party"] = True
+            else:
+                w_min, w_max = art_info["ward_range"].get(tier, (18, 28))
+                spell_def["temp_hp"] = rng.randint(w_min, w_max)
+                spell_def["stat_target"] = "DEF"
+                spell_def["duration"] = duration
+        elif resolved_art == "noetics":
+            is_silent = True
+            spell_def["buff_pct"] = 0.15 if tier == 3 else (0.25 if tier == 2 else 0.35)
+            spell_def["stat_target"] = rng.choice(art_info["buff_targets"])
             spell_def["duration"] = duration
+            if canon_elem in ("dark", "psychic") and rng.random() < 0.50:
+                spell_def["grants_stealth"] = True
+        else:  # flux
+            spell_def["buff_pct"] = 0.15 if tier == 3 else (0.25 if tier == 2 else 0.40)
+            stat_t = rng.choice(art_info["buff_targets"])
+            spell_def["stat_target"] = stat_t
+            spell_def["duration"] = duration
+            spell_def["status_ailment"] = "Haste" if stat_t in ("AGI", "EVA") else "Empowered"
 
-    elif school_info["role"] == "curse":
+    elif canonical_discipline == "curse":
         spell_def["debuff_pct"] = 0.15 if tier == 3 else (0.25 if tier == 2 else 0.40)
-        spell_def["stat_target"] = random.choice(school_info.get("debuff_targets", ["ATK"]))
+        spell_def["stat_target"] = rng.choice(art_info["debuff_targets"])
         spell_def["duration"] = duration
-        if status_ailment:
-            spell_def["status_ailment"] = status_ailment
+        curse_ail = elem_info.get("ailment") or "Weakened"
+        spell_def["status_ailment"] = curse_ail
+        if elem_info.get("dot") and rng.random() < 0.50:
+            spell_def["dot_damage"] = int(round(6 * tier * (1.4 if tier == 1 else 1.0)))
+        is_silent = bool(target_type == "single" and not spell_def.get("dot_damage"))
 
-    elif school_info["role"] == "summon":
+    elif canonical_discipline == "summon":
         if scen_key == "anomalous_incursions":
             summon_candidates = ["shikigami_hound", "micro_drone", "guardian_shikigami"]
         elif scen_key == "steampunk":
@@ -896,22 +1032,36 @@ def generate_procedural_spell(
         elif scen_key == "dark_fantasy":
             summon_candidates = ["skeleton", "ghoul", "bone_colossus"]
         else:
-            summon_candidates = school_info.get("summon_types", ["spirit_wolf"])
-        summon_key = random.choice(summon_candidates)
+            summon_candidates = list(art_info.get("summon_types", ["spirit_wolf"]))
+        summon_key = rng.choice(summon_candidates)
         template = SUMMON_TEMPLATES.get(summon_key, SUMMON_TEMPLATES["spirit_wolf"])
         spell_def["summon_template"] = summon_key
         spell_def["summon_count"] = template.get("count", 1)
         spell_def["summon_duration"] = template.get("duration", 3)
         spell_def["summon_archetype"] = template.get("archetype", "Brute")
 
-    # Generate rich description
+    spell_def["is_silent"] = is_silent
+
+    # 7. Unified 1/1/2 distinct role-compatible metamagic rune roll
+    rune_budget = int(RUNE_BUDGET_BY_TIER.get(tier, 1) or 1)
+    compatible_runes = [r_id for r_id in METAMAGIC_RUNES if is_rune_compatible_with_spell(r_id, spell_def)]
+    num_runes = min(rune_budget, len(compatible_runes))
+    chosen_runes = rng.sample(compatible_runes, num_runes) if num_runes > 0 else []
+    spell_def["runes"] = list(chosen_runes)
+    spell_def["affixes"] = list(chosen_runes)
+    spell_def["tags"] = (
+        [art_info["name"], elem_info["name"], shape_info["name"], tier_name]
+        + [METAMAGIC_RUNES[r]["name"] for r in chosen_runes]
+    )
+
+    # 8. Descriptive text
     genre_descriptor = {
-        "anomalous_incursions": f"{school_info['name']} anomalous resonance ability.",
-        "steampunk": f"{school_info['name']} mechanism (Aether/Clockwork).",
-        "cyberpunk": f"{school_info['name']} protocol (Digital/Cyberdeck).",
-        "dark_fantasy": f"{school_info['name']} hex (Grimdark/Wasteland).",
-        "fantasy": f"{school_info['name']} spell."
-    }.get(scen_key, f"{school_info['name']} spell.")
+        "anomalous_incursions": f"{art_info['name']} anomalous resonance ability.",
+        "steampunk": f"{art_info['name']} mechanism (Aether/Clockwork).",
+        "cyberpunk": f"{art_info['name']} protocol (Digital/Cyberdeck).",
+        "dark_fantasy": f"{art_info['name']} hex (Grimdark/Wasteland).",
+        "fantasy": f"{art_info['name']} spell.",
+    }.get(scen_key, f"{art_info['name']} spell.")
 
     spell_def["description"] = (
         f"{genre_descriptor} {shape_info['verb'].format(element=elem_info['name'])}. "
@@ -919,6 +1069,8 @@ def generate_procedural_spell(
     )
     if "heal_amount" in spell_def:
         spell_def["description"] += f" Restores +{spell_def['heal_amount']} HP."
+    if "temp_hp" in spell_def:
+        spell_def["description"] += f" Grants +{spell_def['temp_hp']} Ward."
     if "buff_pct" in spell_def:
         spell_def["description"] += f" Grants +{int(spell_def['buff_pct']*100)}% {spell_def.get('stat_target', 'DEF')} for {duration} turns."
     if "debuff_pct" in spell_def:
@@ -932,48 +1084,112 @@ def generate_procedural_spell(
 # 8. PROCEDURAL SPELLBOOK ITEM GENERATOR
 # -----------------------------------------------------------------------------
 
-def generate_procedural_spellbook_item(
-    scenario: str = "fantasy",
-    tier: int = 3,
-    school: Optional[str] = None
-) -> Dict[str, Any]:
-    """Generates an inventory item spellbook / grimoire teaching a procedurally generated spell."""
+
+def _spellbook_tier_prefix(tier: int, scenario: Any) -> str:
+    mode = resolve_spell_system_mode(scenario)
     scen_key = normalize_scenario_key(scenario)
-    if scen_key in ("anomalous_incursions", "urban_anomalies"):
-        from mechanics.items.consumables.generators import generate_procedural_potion
-        return generate_procedural_potion(tier=tier, genre="anomalous_incursions")
-
-    spell = generate_procedural_spell(scenario=scenario, tier=tier, school=school)
+    if mode == "tech_protocol" or scen_key == "cyberpunk":
+        return "Black-ICE Datapad" if tier == 1 else "Datapad"
     if scen_key == "steampunk":
-        tier_prefix = "Master Plan" if tier == 1 else ("Blueprint" if tier == 2 else "Schematic")
-    elif scen_key == "cyberpunk":
-        tier_prefix = "Black-ICE Drive" if tier == 1 else ("Datapad" if tier == 2 else "Data Shard")
-    elif scen_key == "dark_fantasy":
-        tier_prefix = "Forbidden Grimoire" if tier == 1 else ("Blighted Tome" if tier == 2 else "Foul Parchment")
-    else:
-        tier_prefix = "Grimoire" if tier == 1 else ("Tome" if tier == 2 else "Spellbook")
+        return "Master Schematic" if tier == 1 else ("Aetheric Schematic" if tier == 2 else "Schematic")
+    if scen_key == "dark_fantasy":
+        return "Forbidden Grimoire" if tier == 1 else ("Blighted Tome" if tier == 2 else "Spellbook")
+    return "Grimoire" if tier == 1 else ("Tome" if tier == 2 else "Spellbook")
 
-    name = f"{tier_prefix}: {spell['name']}"
-    
-    metadata = {
+
+def format_spellbook_item_for_spell(
+    spell: Dict[str, Any],
+    *,
+    scenario: Any = "fantasy",
+    price: Optional[int] = None,
+    quantity: int = 1,
+    category: Optional[str] = None,
+    category_label: Optional[str] = None,
+    include_spell_data: Optional[bool] = None,
+) -> Dict[str, Any]:
+    """Build a mode-skinned ``[SPELLBOOK_JSON]`` inventory/shop item for a spell."""
+    tier = max(1, min(3, int(spell.get("tier") or 3)))
+    spell_id = str(spell.get("id") or "").strip()
+    art_id = canonicalize_art(spell.get("art") or spell.get("school"))
+    prefix = _spellbook_tier_prefix(tier, scenario)
+    name = f"{prefix}: {spell['name']}"
+
+    attach_data = bool(spell_id.startswith("proc_")) if include_spell_data is None else bool(include_spell_data)
+    raw_tags = spell.get("tags")
+    if isinstance(raw_tags, list):
+        tags_val: Any = list(raw_tags)
+    else:
+        tags_val = [art_id.title(), f"Tier {tier}"]
+
+    metadata: Dict[str, Any] = {
         "item_type": "Spellbook",
-        "spell_id": spell["id"],
+        "spell_id": spell_id,
         "spell_name": spell["name"],
-        "school": spell["school"],
-        "discipline": spell["discipline"],
+        "art": art_id,
+        "school": spell.get("school") or ART_PROCEDURAL_PROFILES.get(art_id, {}).get("school_compat", "Evocation"),
+        "discipline": spell.get("discipline", "attack"),
         "tier": tier,
-        "damage_type": spell["damage_type"],
-        "spell_data": spell,
+        "damage_type": spell.get("damage_type", "arcane"),
         "is_spellbook": True,
-        "tags": spell["tags"]
+        "tags": tags_val,
     }
-    
+    if attach_data:
+        metadata["spell_data"] = dict(spell)
+
     effect_str = f"[SPELLBOOK_JSON]{json.dumps(metadata)}"
-    return {
+    item: Dict[str, Any] = {
         "name": name,
         "item_type": "Spellbook",
         "slot": None,
+        "description": (
+            f"Teaches {spell['name']} ({spell.get('tier_name', 'Basic')} "
+            f"{str(spell.get('discipline', 'attack')).title()}). Consumed on read."
+        ),
+        "tier": tier,
+        "quantity": max(1, int(quantity or 1)),
         "effect": effect_str,
         "metadata": metadata,
-        "slot_cost": 1
+        "slot_cost": 1,
     }
+    if price is not None:
+        item["price"] = max(1, int(price))
+    if category is not None:
+        item["category"] = category
+    if category_label is not None:
+        item["category_label"] = category_label
+    return item
+
+
+def generate_procedural_spellbook_item(
+    scenario: str = "fantasy",
+    tier: int = 3,
+    school: Optional[str] = None,
+    *,
+    art: Optional[str] = None,
+    element: Optional[str] = None,
+    seed: Optional[Any] = None,
+) -> Dict[str, Any]:
+    """Generate a mode-skinned Spellbook / Schematic / Datapad item for a procedural spell.
+
+    Suppressed in ``"anomalous"`` and ``"none"`` spell modes (returns a non-spellbook item).
+    """
+    scen_key = normalize_scenario_key(scenario)
+    mode = resolve_spell_system_mode(scenario)
+    if mode in ("anomalous", "none"):
+        from mechanics.items.consumables.generators import generate_procedural_potion
+        fallback_genre = "anomalous_incursions" if mode == "anomalous" else scen_key
+        return generate_procedural_potion(tier=tier, genre=fallback_genre)
+
+    spell = generate_procedural_spell(
+        scenario=scenario,
+        tier=tier,
+        school=school,
+        art=art,
+        element=element,
+        seed=seed,
+    )
+    return format_spellbook_item_for_spell(
+        spell,
+        scenario=scenario,
+        include_spell_data=True,
+    )

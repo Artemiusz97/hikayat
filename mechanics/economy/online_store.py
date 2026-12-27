@@ -8,7 +8,6 @@ without LLM latency, gated by scenario tags (combat, magic, NSFW) and
 player store mode (`online_general` vs `school_mart`).
 """
 
-import json
 import re
 from typing import Any, Mapping, Sequence
 
@@ -81,17 +80,13 @@ def normalize_phone_store_mode(store_mode: str | None, *, is_student: bool = Fal
 
 
 def is_magic_combat_scenario(scen_key: str) -> bool:
-    """Return True strictly for fantasy/isekai magic combat worlds (never Anomalous, Sci-Fi, Cyberpunk, Steampunk, or School)."""
+    """Return True for combat worlds in ``arcane`` or ``tech_protocol`` spell mode (excluding school presets)."""
     if not scenario_data.is_combat_enabled(scen_key):
-        return False
-    if scenario_data.is_anomalous_incursions_scenario(scen_key) or scenario_data.is_anomalous_high_school_scenario(scen_key):
         return False
     if scenario_data.is_school_scenario(scen_key):
         return False
-    tags = {str(t).strip().lower() for t in scenario_data.get_scenario_tags(scen_key)}
-    if tags & {"space", "cyberpunk", "steampunk", "post_apocalypse", "slice_of_life", "high_school"}:
-        return False
-    return bool(tags & {"fantasy", "isekai"})
+    from mechanics.magic.spells import resolve_spell_system_mode
+    return resolve_spell_system_mode(scen_key) in ("arcane", "tech_protocol")
 
 
 def _has_combat_gear_tab(scen_key: str) -> bool:
@@ -139,7 +134,12 @@ def get_eligible_phone_store_categories(
         for k, lbl in _COMBAT_CATEGORIES:
             cats.append({"key": k, "label": lbl})
     if is_magic_combat_scenario(scen_key):
-        cats.append({"key": "arcane", "label": "Arcane"})
+        theme = _resolve_store_theme(scen_key)
+        arcane_lbl = (
+            "Schematics" if theme == "steampunk"
+            else ("Datapads" if theme in ("cyberpunk", "sci_fi") else "Arcane")
+        )
+        cats.append({"key": "arcane", "label": arcane_lbl})
     if nsfw_on:
         cats.append({"key": "adult", "label": "Adult"})
     return cats
@@ -632,43 +632,54 @@ def _build_general_theme_pools(
         pools["armor"] = _rotate_pick(armor_pool, day=day, count=4)
 
     if has_arcane:
-        from mechanics.magic.spells.registry import get_all_spells
-        all_spells = get_all_spells()
+        from mechanics.magic.spells import get_merchant_learnable_spells
+        from mechanics.magic.spells.procedural import (
+            format_spellbook_item_for_spell,
+            generate_procedural_spell,
+        )
+
         eligible_spells = [
-            sp for sp in all_spells.values()
+            sp for sp in get_merchant_learnable_spells(scen_key)
             if isinstance(sp, dict) and int(sp.get("tier", 3) or 3) in (2, 3)
         ]
+        arcane_label = (
+            "Schematics" if theme == "steampunk"
+            else ("Datapads" if theme in ("cyberpunk", "sci_fi") else "Arcane")
+        )
         arcane_pool: list[dict[str, Any]] = []
-        for idx, sp in enumerate(eligible_spells):
+        for sp in eligible_spells:
             t_val = 2 if int(sp.get("tier", 3) or 3) == 2 else 3
-            prefix = "Tome" if t_val == 2 else "Spellbook"
             s_price = 280 if t_val == 2 else 85
-            sp_meta = {
-                "item_type": "Spellbook",
-                "spell_id": sp.get("id"),
-                "spell_name": sp["name"],
-                "discipline": sp.get("discipline", "attack"),
-                "school": sp.get("school", "Evocation"),
-                "tier": t_val,
-                "damage_type": sp.get("damage_type", "magical"),
-                "is_spellbook": True,
-                "tags": sp.get("tags", [sp.get("school", "Evocation"), f"Tier {t_val}"]),
-            }
-            sp_item = {
-                "name": f"{prefix}: {sp['name']}",
-                "item_type": "Spellbook",
-                "description": f"Teaches {sp['name']} ({sp.get('tier_name', 'Basic')} {sp.get('discipline', 'attack').title()} Magic). Consumed on read.",
-                "price": s_price,
-                "quantity": 1,
-                "tier": t_val,
-                "category": "arcane",
-                "category_label": "Arcane",
-                "metadata": sp_meta,
-                "effect": f"[SPELLBOOK_JSON]{json.dumps(sp_meta)}",
-            }
+            sp_item = format_spellbook_item_for_spell(
+                sp,
+                scenario=scen_key,
+                price=s_price,
+                quantity=1,
+                category="arcane",
+                category_label=arcane_label,
+            )
             sp_item["badges"] = compute_phone_item_badges(sp_item)
             arcane_pool.append(sp_item)
-        pools["arcane"] = _rotate_pick(arcane_pool, day=day, count=4)
+
+        picked_arcane = _rotate_pick(arcane_pool, day=day, count=3)
+        proc_tier = 2 if (int(day or 1) % 2 == 0) else 3
+        proc_sp = generate_procedural_spell(
+            scenario=scen_key,
+            tier=proc_tier,
+            seed=f"online_store:{scen_key}:{int(day or 1)}",
+        )
+        proc_item = format_spellbook_item_for_spell(
+            proc_sp,
+            scenario=scen_key,
+            price=280 if proc_tier == 2 else 85,
+            quantity=1,
+            category="arcane",
+            category_label=arcane_label,
+            include_spell_data=True,
+        )
+        proc_item["badges"] = compute_phone_item_badges(proc_item)
+        picked_arcane.append(proc_item)
+        pools["arcane"] = picked_arcane
 
     if is_nsfw:
         adult_pool = [

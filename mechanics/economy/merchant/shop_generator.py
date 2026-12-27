@@ -4,7 +4,6 @@ Belongs here: biased procedural/LLM stock generation, anomalous/folklore overlay
 """
 from __future__ import annotations
 
-import json
 import random
 from typing import Any, Dict, List, Optional
 
@@ -32,6 +31,55 @@ from .pricing_factions import (
     get_anomalous_shop_faction_context,
 )
 from .rumors_encounters import generate_grounded_merchant_rumors
+
+_SPELLBOOK_NAME_PREFIXES: tuple[str, ...] = (
+    "spellbook:",
+    "grimoire:",
+    "tome:",
+    "scroll:",
+    "schematic:",
+    "aetheric schematic:",
+    "master schematic:",
+    "datapad:",
+    "black-ice datapad:",
+    "data shard:",
+    "master plan:",
+    "black-ice drive:",
+    "forbidden grimoire:",
+    "blighted tome:",
+    "foul parchment:",
+)
+
+
+def _is_disallowed_spellbook_stock(
+    scen_key: str,
+    item_type: str,
+    item_name: str,
+    effect: str = "",
+    metadata: Any = None,
+) -> bool:
+    from mechanics.magic.spells import get_merchant_learnable_spells, resolve_spell_system_mode
+
+    is_sb_like = (
+        item_type.lower() == "spellbook"
+        or str(effect or "").lstrip().startswith("[SPELLBOOK_JSON]")
+        or any(item_name.lower().startswith(p) for p in _SPELLBOOK_NAME_PREFIXES)
+    )
+    if not is_sb_like:
+        return False
+    mode = resolve_spell_system_mode(scen_key)
+    if mode in ("anomalous", "none"):
+        return True
+    meta = metadata if isinstance(metadata, dict) else {}
+    sid = str(meta.get("spell_id") or "").strip()
+    if not sid:
+        return True
+    if sid.startswith(("awk_", "spirit_summon_", "pact_")):
+        return True
+    if sid.startswith("proc_"):
+        return not isinstance(meta.get("spell_data"), dict)
+    eligible_ids = {str(sp.get("id") or "") for sp in get_merchant_learnable_spells(scen_key)}
+    return sid not in eligible_ids
 
 
 def _resolve_shop_calendar_context(
@@ -1233,9 +1281,12 @@ async def generate_merchant_shop(
             continue
         item_name = truncate_display_text(str(entry["name"]), DISPLAY_TITLE_MAX_LEN)
         item_type = str(entry.get("item_type", "Item"))[:30]
-        if scenario_data.is_anomalous_incursions_scenario(scen_key) and (
-            item_type.lower() == "spellbook"
-            or any(item_name.lower().startswith(p) for p in ("spellbook:", "grimoire:", "tome:", "scroll:"))
+        if _is_disallowed_spellbook_stock(
+            scen_key,
+            item_type,
+            item_name,
+            str(entry.get("effect") or ""),
+            entry.get("metadata"),
         ):
             continue
         entry_meta = entry.get("metadata") if isinstance(entry.get("metadata"), dict) else {}
@@ -1332,45 +1383,40 @@ async def generate_merchant_shop(
                 f_t1 = generate_procedural_food(tier=1, genre=scen_key)
                 stock.insert(2, f_t1)
 
-    # Integrate Learnable Spellbooks if spellbook merchant or general magic store (Disabled in Anomalous Incursions)
+    # Integrate mode-appropriate Learnable Spellbooks / Schematics / Datapads (Disabled in Anomalous & None modes)
+    from mechanics.magic.spells import (
+        get_merchant_learnable_spells,
+        resolve_spell_system_mode,
+    )
+    from mechanics.magic.spells.procedural import (
+        format_spellbook_item_for_spell,
+        generate_procedural_spell,
+    )
+
+    spell_sys_mode = resolve_spell_system_mode(scen_key)
     if (
         scenario_data.is_combat_enabled(scen_key)
-        and not scenario_data.is_anomalous_incursions_scenario(scen_key)
+        and spell_sys_mode in ("arcane", "tech_protocol")
         and (merchant_type in ("spellbook_merchant", "magic_merchant", "general_merchant"))
     ):
-        from mechanics.magic.spells import get_all_spells
-        all_spells = get_all_spells()
-        available_keys = list(all_spells.keys())
-        random.shuffle(available_keys)
+        learnable_spells = list(get_merchant_learnable_spells(scen_key))
+        random.shuffle(learnable_spells)
         count = 4 if merchant_type == "spellbook_merchant" else 2
-        chosen_spell_keys = available_keys[:count]
+        chosen_spells = learnable_spells[:count]
+        proc_tier = random.choice((2, 3))
+        chosen_spells.append(generate_procedural_spell(scenario=scen_key, tier=proc_tier))
 
-        for s_key in chosen_spell_keys:
-            sp = all_spells[s_key]
-            tier = sp.get("tier", 3)
-            tier_prefix = "Grimoire" if tier == 1 else ("Tome" if tier == 2 else "Spellbook")
+        for sp in chosen_spells:
+            tier = int(sp.get("tier", 3) or 3)
             sp_price = 80 if tier == 3 else (300 if tier == 2 else 1200)
-            spell_meta = {
-                "item_type": "Spellbook",
-                "spell_id": sp.get("id", s_key),
-                "spell_name": sp["name"],
-                "discipline": sp.get("discipline", "attack"),
-                "school": sp.get("school", "Evocation"),
-                "tier": tier,
-                "damage_type": sp.get("damage_type", "magical"),
-                "is_spellbook": True,
-                "tags": sp.get("tags", [sp.get("school", "Evocation"), f"Tier {tier}"]),
-            }
-            stock.append({
-                "name": f"{tier_prefix}: {sp['name']}",
-                "item_type": "Spellbook",
-                "description": f"Teaches {sp['name']} ({sp.get('tier_name', 'Basic')} {sp.get('discipline', 'attack').title()} Magic). Consumed on read.",
-                "price": sp_price,
-                "quantity": 1,
-                "tier": tier,
-                "metadata": spell_meta,
-                "effect": f"[SPELLBOOK_JSON]{json.dumps(spell_meta)}"
-            })
+            stock.append(
+                format_spellbook_item_for_spell(
+                    sp,
+                    scenario=scen_key,
+                    price=sp_price,
+                    quantity=1,
+                )
+            )
 
     stock = _apply_anomalous_shop_overlays(
         stock,
@@ -1588,9 +1634,12 @@ async def generate_faction_quartermaster_shop(faction: dict, session: dict) -> d
             continue
         it_name = truncate_display_text(str(entry["name"]), DISPLAY_TITLE_MAX_LEN)
         it_type = str(entry.get("item_type", "Item"))[:30]
-        if scenario_data.is_anomalous_incursions_scenario(scen_key) and (
-            it_type.lower() == "spellbook"
-            or any(it_name.lower().startswith(p) for p in ("spellbook:", "grimoire:", "tome:", "scroll:"))
+        if _is_disallowed_spellbook_stock(
+            scen_key,
+            it_type,
+            it_name,
+            str(entry.get("effect") or ""),
+            entry.get("metadata"),
         ):
             continue
         try:
