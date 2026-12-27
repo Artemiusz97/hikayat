@@ -352,7 +352,14 @@ def _execute_companion_tactical_attack(
     comp_arch = comp.get("archetype", "Companion")
     comp_lvl = int(comp.get("level", 1) or 1)
 
-    comp_attrs = calculate_combat_attributes(comp, scenario=scen_cbt, allow_non_combat=True)
+    _comp_eq_raw = comp.get("equipped_items") if comp.get("equipped_items") is not None else comp.get("equipped")
+    if isinstance(_comp_eq_raw, Mapping):
+        _comp_eq_items: Optional[List[Dict[str, Any]]] = [dict(i) for i in _comp_eq_raw.values() if isinstance(i, Mapping)]
+    elif isinstance(_comp_eq_raw, (list, tuple)):
+        _comp_eq_items = [dict(i) for i in _comp_eq_raw if isinstance(i, Mapping)]
+    else:
+        _comp_eq_items = None
+    comp_attrs = calculate_combat_attributes(comp, _comp_eq_items, scenario=scen_cbt, allow_non_combat=True)
     c_mods = get_status_stat_modifiers(comp)
     if c_mods.get("damage_dealt_mult", 1.0) != 1.0:
         d_m = float(c_mods["damage_dealt_mult"])
@@ -389,11 +396,24 @@ def _execute_companion_tactical_attack(
         float(t_attrs.get("eva", 11)),
         status_acc_bonus=float(c_mods.get("accuracy_bonus", 0.0)),
     )
-    crit_chance = compute_crit_chance(
-        get_combatant_stat(comp, "LUK", default=3),
+    _is_comp_spell = bool(skill.get("spell_id") and calc_dtype in _MAGICAL_CALC_TYPES)
+    _comp_crit_key = "spell_crit_chance" if _is_comp_spell else "crit_chance"
+    _comp_luk = get_combatant_stat(comp, "LUK", default=3)
+    _fallback_crit = compute_crit_chance(
+        _comp_luk,
         weapon_crit_bonus=float(base_weapon.get("crit_bonus", 0.0)),
         status_crit_bonus=float(c_mods.get("crit_flat", 0.0)),
     )
+    _bare_luk_crit = compute_crit_chance(
+        _comp_luk,
+        status_crit_bonus=float(c_mods.get("crit_flat", 0.0)),
+    )
+    if _comp_eq_items and _comp_crit_key in comp_attrs:
+        crit_chance = max(5, min(50, int(round(float(comp_attrs[_comp_crit_key])))))
+    elif _comp_crit_key in comp_attrs and int(round(float(comp_attrs[_comp_crit_key]))) != _bare_luk_crit:
+        crit_chance = max(5, min(50, int(round(float(comp_attrs[_comp_crit_key])))))
+    else:
+        crit_chance = _fallback_crit
     roll_res = resolve_attack_roll(hit_chance, crit_chance, rng=_rng)
     tier = roll_res["tier"]
 

@@ -713,16 +713,31 @@ def get_session_property_slot_bonus(
             return 0
 
 
-def _extract_max_equipped_carry_bonus(rows: Any) -> int:
-    """Return max single equipped bag `carry_bonus:<n>` capped at 0..4 (zero dual-bag stacking)."""
-    from mechanics.items.envelope import extract_item_envelope
+_BAG_ARCHETYPES: frozenset[str] = frozenset({
+    "school_satchel",
+    "canvas_backpack",
+    "tote_bag",
+    "binder_folder",
+})
 
-    max_bonus = 0
+
+def _extract_equipped_carry_bonuses(rows: Any) -> tuple[int, int]:
+    """Split equipped carry bonuses into ``(bag_max_0_to_4, non_bag_sum_0_to_8)``."""
+    from mechanics.items.envelope import extract_item_envelope
+    from mechanics.items.mods import resolve_item_mod_bonuses
+
+    bag_max = 0
+    non_bag_sum = 0
     for r in rows or ():
         row_dict = dict(r) if not isinstance(r, dict) else r
         meta = extract_item_envelope(row_dict, merge_effect_and_metadata=True)
         if not meta:
             continue
+        traits = meta.get("traits") if isinstance(meta.get("traits"), dict) else {}
+        is_bag = (
+            str(traits.get("family") or "").strip().lower() == "bag"
+            or str(meta.get("archetype") or "").strip().lower() in _BAG_ARCHETYPES
+        )
         raw_utags = meta.get("utility_tags") or ()
         if isinstance(raw_utags, str):
             utags = [raw_utags]
@@ -730,6 +745,7 @@ def _extract_max_equipped_carry_bonus(rows: Any) -> int:
             utags = list(raw_utags)
         else:
             utags = []
+        tag_val = 0
         for tag in utags:
             t_low = str(tag or "").strip().lower()
             if t_low.startswith("carry_bonus:"):
@@ -737,18 +753,33 @@ def _extract_max_equipped_carry_bonus(rows: Any) -> int:
                     val = int(float(t_low.split(":", 1)[1].strip()))
                 except (TypeError, ValueError):
                     val = 0
-                clamped = max(0, min(4, val))
-                if clamped > max_bonus:
-                    max_bonus = clamped
+                if val > 0:
+                    if is_bag:
+                        tag_val = max(tag_val, val)
+                    else:
+                        tag_val += val
+        direct_val = 0
         if meta.get("carry_bonus") is not None:
             try:
-                direct_val = int(float(meta["carry_bonus"]))
+                direct_val = max(0, int(float(meta["carry_bonus"])))
             except (TypeError, ValueError):
                 direct_val = 0
-            clamped_direct = max(0, min(4, direct_val))
-            if clamped_direct > max_bonus:
-                max_bonus = clamped_direct
-    return max_bonus
+        mod_carry = max(0, int(resolve_item_mod_bonuses(meta).get("carry_bonus", 0) or 0))
+        if is_bag:
+            bag_val = max(0, min(4, max(tag_val, direct_val)))
+            if bag_val > bag_max:
+                bag_max = bag_val
+            if mod_carry > 0:
+                non_bag_sum += mod_carry
+        else:
+            non_bag_sum += max(tag_val, direct_val) + mod_carry
+    return (bag_max, min(8, non_bag_sum))
+
+
+def _extract_max_equipped_carry_bonus(rows: Any) -> int:
+    """Return max single equipped bag `carry_bonus:<n>` capped at 0..4 (zero dual-bag stacking)."""
+    bag_bonus, _ = _extract_equipped_carry_bonuses(rows)
+    return bag_bonus
 
 
 def get_character_inventory_capacity(
@@ -758,7 +789,7 @@ def get_character_inventory_capacity(
     conn: sqlite3.Connection | None = None,
 ) -> int:
     """
-    Computes total inventory slot capacity for `user_id` (`30 + STR*3 + property_slot_bonus + max_carry_bonus`),
+    Computes total inventory slot capacity for `user_id` (`30 + effective_STR*3 + property_slot_bonus + gear_carry`),
     resolving `active_session_id` automatically when `session_id` is omitted.
     """
     with _conn_ctx(conn) as c:
@@ -798,6 +829,8 @@ def get_character_inventory_capacity(
         bonus = get_session_property_slot_bonus(sid, conn=c) if sid else 0
         char_id_inv = char.get("id")
         bag_bonus = 0
+        non_bag_bonus = 0
+        effective_str = strength
         try:
             if char_id_inv is not None:
                 eq_rows = c.execute(
@@ -811,10 +844,19 @@ def get_character_inventory_capacity(
                     "WHERE user_id = ? AND equipped = 1",
                     (int(user_id),),
                 ).fetchall()
-            bag_bonus = _extract_max_equipped_carry_bonus(eq_rows)
+            eq_dicts = [dict(r) if not isinstance(r, dict) else r for r in (eq_rows or ())]
+            bag_bonus, non_bag_bonus = _extract_equipped_carry_bonuses(eq_dicts)
+            if eq_dicts:
+                from mechanics.combat.attributes import compute_effective_special_modifiers
+
+                spec_mods = compute_effective_special_modifiers(char, eq_dicts)
+                gear_str_delta = int(((spec_mods or {}).get("gear_deltas") or {}).get("STR", 0) or 0)
+                effective_str = max(1, strength + gear_str_delta)
         except sqlite3.OperationalError:
             bag_bonus = 0
-        return cd.inventory_capacity(strength, bonus_slots=bonus + bag_bonus)
+            non_bag_bonus = 0
+        total_gear_carry = min(12, bag_bonus + non_bag_bonus)
+        return cd.inventory_capacity(effective_str, bonus_slots=bonus + total_gear_carry)
 
 
 __all__ = [

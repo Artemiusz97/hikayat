@@ -51,11 +51,14 @@ from .bridges.spatial_bridge import (
 )
 from .bridges.world_bridge import is_tactical_intel_round_one
 from .custom_classifier import classify_custom_combat_action
+from .buildcraft_hooks import (
+    resolve_on_hit_buildcraft_procs,
+    resolve_on_kill_buildcraft_rewards,
+)
 from .formulas import (
     _resolve_base_weapon_ap,
     apply_elemental_reaction_on_hit,
     calculate_tactical_damage,
-    compute_crit_chance,
     compute_hit_chance,
     hydrate_enemy_dt_attrs,
     is_combat_target_wet,
@@ -68,6 +71,7 @@ from .reconcile import _enemy_has_unsealed_tether
 from .status_effects import (
     apply_status_effect,
     clear_combat_statuses,
+    extract_status_effect_modifiers,
     get_status_stat_modifiers,
     hydrate_weapon_coating,
     is_weapon_coating_status,
@@ -77,8 +81,24 @@ from .targeting import apply_boss_cc_stagger_surge, update_threat_on_action
 from .types import get_combatant_stat
 
 
-def _apply_status_or_boss_surge(target_obj: Dict[str, Any], status_tag: str, boss_telegraph_state: Dict[str, Any], combat_log: list[str], source: str = "player_action") -> None:
-    apply_status_with_boss_surge(target_obj, None, status_tag, boss_telegraph_state, combat_log, use_try_inflict=False, source=source)
+def _apply_status_or_boss_surge(
+    target_obj: Dict[str, Any],
+    status_tag: str,
+    boss_telegraph_state: Dict[str, Any],
+    combat_log: list[str],
+    source: str = "player_action",
+    source_attrs: Optional[Mapping[str, Any]] = None,
+) -> None:
+    apply_status_with_boss_surge(
+        target_obj,
+        None,
+        status_tag,
+        boss_telegraph_state,
+        combat_log,
+        use_try_inflict=False,
+        source=source,
+        source_attrs=source_attrs,
+    )
 
 
 def _is_flee_action(action: Dict[str, Any], c_type: str) -> bool:
@@ -297,8 +317,13 @@ def resolve_player_step(
         except Exception:
             pass
 
+    _has_low_light = (
+        bool(player_attrs.get("low_light_mitigation"))
+        if "low_light_mitigation" in player_attrs
+        else ("low_light_mitigation" in (player_attrs.get("gear_tags") or ()))
+    )
     ranged_per_delta = int(seasonal_cmods.get("ranged_per_delta") or 0) if isinstance(seasonal_cmods, dict) else 0
-    if ranged_per_delta < 0 and (
+    if ranged_per_delta < 0 and not _has_low_light and (
         str(action.get("attack_type") or "").lower() == "ranged"
         or "ranged" in [str(x).lower() for x in (player_weapon.get("attack_types") or ())]
     ):
@@ -314,8 +339,69 @@ def resolve_player_step(
     if player_attrs["is_ambush"] and player_attrs["combat_turn"] <= 1:
         for m in enemies:
             if m.get("hp", 0) > 0 and not any("surprised" in normalize_status_effect(s)["name"].lower() for s in m.get("status_effects", [])):
-                _apply_status_or_boss_surge(m, "Surprised [1 turn]", boss_telegraph_state, combat_log, source="ambush")
+                _apply_status_or_boss_surge(m, "Surprised [1 turn]", boss_telegraph_state, combat_log, source="ambush", source_attrs=player_attrs)
         combat_log.append("⚡ **Surprise Round!** Caught completely off-guard by the ambush, enemies are stunned for Turn 1!")
+
+    _rewarded_kill_ids: set[int] = set()
+
+    def _check_and_grant_kill_rewards(enemy_obj: Dict[str, Any], pre_hp_val: int) -> None:
+        if (
+            pre_hp_val > 0
+            and int(enemy_obj.get("hp", 0) or 0) <= 0
+            and id(enemy_obj) not in _rewarded_kill_ids
+            and not enemy_obj.get("sparring")
+            and not is_non_lethal_active
+            and not enemy_obj.get("is_subdued")
+        ):
+            _rewarded_kill_ids.add(id(enemy_obj))
+            rewards = resolve_on_kill_buildcraft_rewards(
+                acting_char_data,
+                player_attrs,
+                eff_max_hp=eff_max_hp,
+                eff_max_mp=eff_max_mp,
+            )
+            hp_r = int(rewards.get("hp_restored", 0) or 0)
+            mp_r = int(rewards.get("mp_restored", 0) or 0)
+            if hp_r > 0:
+                player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + hp_r
+            if mp_r > 0:
+                player_mp_change_by_name[acting_char_name] = player_mp_change_by_name.get(acting_char_name, 0) + mp_r
+            if hp_r > 0 or mp_r > 0:
+                r_parts = []
+                if hp_r > 0:
+                    r_parts.append(f"+{hp_r} HP")
+                if mp_r > 0:
+                    r_parts.append(f"+{mp_r} MP")
+                combat_log.append(f"✨ **{acting_char_name}** recovered **{', '.join(r_parts)}** on defeating **{enemy_obj['name']}**!")
+
+    def _run_on_hit_buildcraft(
+        enemy_obj: Dict[str, Any],
+        actual_dmg_val: int,
+        *,
+        allow_mp_on_hit: bool,
+    ) -> None:
+        if actual_dmg_val <= 0:
+            return
+        eff_attrs_for_proc: Mapping[str, Any] = (
+            player_attrs
+            if int(enemy_obj.get("hp", 0) or 0) > 0
+            else {**player_attrs, "bleed_chance": 0.0}
+        )
+        proc_res = resolve_on_hit_buildcraft_procs(
+            eff_attrs_for_proc,
+            enemy_obj,
+            actual_dmg=actual_dmg_val,
+            target_attrs=enemy_attrs,
+            attacker_data=acting_char_data,
+            eff_max_mp=eff_max_mp,
+            allow_mp_on_hit=allow_mp_on_hit,
+            source="buildcraft_bleed",
+            combat_log=combat_log,
+            rng=_rng if isinstance(_rng, random.Random) else None,
+        )
+        mp_r = int(proc_res.get("mp_restored", 0) or 0)
+        if mp_r > 0:
+            player_mp_change_by_name[acting_char_name] = player_mp_change_by_name.get(acting_char_name, 0) + mp_r
 
     c_type = action.get("choice_type", "MELEE_ATTACK")
     stat_name = action.get("stat", "STR")
@@ -655,6 +741,23 @@ def resolve_player_step(
                 combat_ctx if isinstance(combat_ctx, CombatContext) else None,
                 range_band=_atk_range_band,
             )
+            _t_statuses = target_enemy.get("status_effects") or ()
+            _shadow_eva_bonus = 0.0
+            _target_is_shadowed = bool(
+                target_enemy.get("combat_vanished")
+                or target_enemy.get("is_vanished")
+                or target_enemy.get("is_shadowed")
+            )
+            for _ts in _t_statuses:
+                _ts_parsed = extract_status_effect_modifiers(_ts)
+                _ts_name = str(_ts_parsed.get("name") or "").lower()
+                if any(tok in _ts_name for tok in ("hidden in shadows", "shadow", "vanish", "smoke", "invisib")):
+                    _target_is_shadowed = True
+                    _seva = float(_ts_parsed.get("eva_flat", 0.0) or 0.0)
+                    if _seva > 0.0:
+                        _shadow_eva_bonus += _seva
+            if _has_low_light and _atk_range_band == "ranged" and _target_is_shadowed and _cov_eva > 0:
+                _cov_eva = int(round(_cov_eva * 0.5))
             cover_eva_delta = float(-_cov_eva)
             if _cov_dt > 0:
                 enemy_attrs["innate_phys_dt"] = int(enemy_attrs.get("innate_phys_dt", 0) or 0) + _cov_dt
@@ -662,6 +765,8 @@ def resolve_player_step(
             _t_posture = resolve_actor_posture_state(session, target_enemy)
             _t_post_eva = _t_posture["melee_eva_mod"] if _atk_range_band == "melee" else _t_posture["ranged_eva_mod"]
             _eff_enemy_eva = max(0.0, float(enemy_attrs.get("eva", 11)) + float(_t_post_eva))
+            if _has_low_light and _atk_range_band == "ranged" and _shadow_eva_bonus > 0.0:
+                _eff_enemy_eva = max(0.0, _eff_enemy_eva - (_shadow_eva_bonus * 0.5))
             is_spell_action = bool(
                 c_type in ("MAGIC_SPELL", "MAGIC_ATTACK")
                 or action.get("action_category") == "magic"
@@ -670,7 +775,8 @@ def resolve_player_step(
             profile_acc_mod = float(action.get("acc_mod", 0.0) or 0.0)
             profile_crit_bonus = float(action.get("crit_bonus", 0.0) or 0.0)
             _intel_acc_bonus = float(_target_intel_r1.get("acc_bonus", 0.0) or 0.0)
-            eff_acc = float(player_attrs.get("acc", 66)) * float(p_mods.get("accuracy_mult", 1.0))
+            eff_acc_base = float(player_attrs.get("macc", player_attrs.get("acc", 66))) if is_spell_action else float(player_attrs.get("acc", 66))
+            eff_acc = eff_acc_base * float(p_mods.get("accuracy_mult", 1.0))
             hit_c = compute_hit_chance(
                 eff_acc,
                 _eff_enemy_eva,
@@ -678,15 +784,16 @@ def resolve_player_step(
                 cover_eva_delta=cover_eva_delta,
                 status_acc_bonus=float(p_mods.get("accuracy_bonus", 0.0)) + _intel_acc_bonus,
             )
-            if is_spell_action and player_attrs.get("has_magic_channel"):
-                w_crit_bonus = float(player_attrs.get("spell_crit_bonus", player_weapon.get("crit_bonus", 0.0)))
-            else:
-                w_crit_bonus = float(player_weapon.get("crit_bonus", 0.0)) + profile_crit_bonus
-            crit_c = compute_crit_chance(
-                int(player_attrs.get("luk", player_luk_val) or 5),
-                weapon_crit_bonus=w_crit_bonus,
-                status_crit_bonus=float(p_mods.get("crit_flat", 0.0)),
+            eff_first_strike_crit = (
+                float(player_attrs.get("first_strike_crit", 0.0) or 0.0)
+                if (int(player_attrs.get("combat_turn", 1) or 1) <= 1 or is_hidden_now or is_vanished)
+                else 0.0
             )
+            if is_spell_action:
+                raw_crit_c = float(player_attrs.get("spell_crit_chance", player_attrs.get("crit_chance", 12))) + eff_first_strike_crit
+            else:
+                raw_crit_c = float(player_attrs.get("crit_chance", 12)) + profile_crit_bonus + eff_first_strike_crit
+            crit_c = max(5, min(50, int(round(raw_crit_c))))
             roll_res = resolve_attack_roll(hit_c, crit_c, rng=_rng)
             tier = roll_res["tier"]
 
@@ -821,13 +928,15 @@ def resolve_player_step(
                     f"💨 **{acting_char_name}** popped **{item_display_name}**, vanishing into dense smoke (+{eva_b} EVA)!"
                 )
             elif tactical_kind == "flashbang":
+                _pre_hp_fb = int(target_enemy.get("hp", 0) or 0)
                 if parsed_item.get("damage", 0) > 0:
                     fb_dmg = apply_damage_to_enemy(target_enemy, int(parsed_item["damage"]))
                     ctx["total_enemy_damage"] += fb_dmg
                     if fb_dmg > 0:
                         _record_step_hit(ctx, acting_char_data, target_enemy, fb_dmg, is_weapon_attack=False, pips_already_updated=is_anom_combat)
-                _apply_status_or_boss_surge(target_enemy, "Blinded [2 turns]", boss_telegraph_state, combat_log, source="flashbang")
-                _apply_status_or_boss_surge(target_enemy, "Staggered [1 turn]", boss_telegraph_state, combat_log, source="flashbang")
+                    _check_and_grant_kill_rewards(target_enemy, _pre_hp_fb)
+                _apply_status_or_boss_surge(target_enemy, "Blinded [2 turns]", boss_telegraph_state, combat_log, source="flashbang", source_attrs=player_attrs)
+                _apply_status_or_boss_surge(target_enemy, "Staggered [1 turn]", boss_telegraph_state, combat_log, source="flashbang", source_attrs=player_attrs)
                 ctx["_queue_dirty"] = True
                 combat_log.append(
                     f"💥 **{acting_char_name}** tossed **{item_display_name}** at **{target_enemy['name']}**, inflicting **Blinded** and **Staggered**!"
@@ -858,6 +967,7 @@ def resolve_player_step(
                 base_throw_dmg = parsed_item.get("damage", 0)
                 if base_throw_dmg <= 0:
                     base_throw_dmg = max(20, int(target_enemy.get("max_hp", 100) * 0.40) + 15)
+                _pre_hp_th = int(target_enemy.get("hp", 0) or 0)
                 applied_dmg = apply_damage_to_enemy(target_enemy, base_throw_dmg)
                 ctx["total_enemy_damage"] += applied_dmg
                 if applied_dmg > 0:
@@ -883,9 +993,10 @@ def resolve_player_step(
                         reaction_superseded_ailment = bool(rx_throw.get("skip_signature_ailment"))
                         if rx_throw.get("bonus_damage_applied"):
                             ctx["total_enemy_damage"] += int(rx_throw.get("applied_bonus_damage", 0) or 0)
+                _check_and_grant_kill_rewards(target_enemy, _pre_hp_th)
                 if parsed_item.get("inflict_status") and not (rx_throw and rx_throw.get("skip_signature_ailment")):
                     for inf_st in parsed_item["inflict_status"]:
-                        _apply_status_or_boss_surge(target_enemy, str(inf_st), boss_telegraph_state, combat_log, source="item_throw")
+                        _apply_status_or_boss_surge(target_enemy, str(inf_st), boss_telegraph_state, combat_log, source="item_throw", source_attrs=player_attrs)
             elif parsed_item.get("hp_restore", 0) > 0 or parsed_item.get("mp_restore", 0) > 0 or parsed_item.get("cure_status") or parsed_item.get("buffs"):
                 raw_h_val = int(parsed_item.get("hp_restore", 0) or 0)
                 raw_m_val = int(parsed_item.get("mp_restore", 0) or 0)
@@ -1014,8 +1125,9 @@ def resolve_player_step(
                 combat_log.append(f"🎒 **{acting_char_name}** used item: {item_display_name}.")
 
         elif c_type == "DEFENSIVE_GUARD" or action.get("action_category") == "guard" or _custom_wants_cover:
-            g_dt = 6 + int(player_attrs.get("shield_defend_dt_bonus", 0) or 0)
-            g_blk = 30 + int(player_attrs.get("shield_defend_block_bonus", 0) or 0)
+            g_bonus = max(0, int(player_attrs.get("guard_bonus", 0) or 0))
+            g_dt = 6 + int(player_attrs.get("shield_defend_dt_bonus", 0) or 0) + g_bonus
+            g_blk = 30 + int(player_attrs.get("shield_defend_block_bonus", 0) or 0) + g_bonus
             apply_status_effect(acting_char_data, f"Defensive Guard [+{g_dt} DT] [+{g_blk}% Block] [1 turn]", source="guard")
             player_attrs["base_dt"] = player_attrs.get("base_dt", 0) + g_dt
             player_attrs["block_chance"] = player_attrs.get("block_chance", 0) + g_blk
@@ -1056,7 +1168,7 @@ def resolve_player_step(
         elif c_type == "DIPLOMACY_TAUNT" or action.get("action_category") == "taunt":
             if tier in ("crit_success", "success"):
                 debuff_val = 25 if tier == "crit_success" else 15
-                apply_status_effect(target_enemy, f"Demoralized [-{debuff_val}% ATK] [2 turns]", source="taunt")
+                apply_status_effect(target_enemy, f"Demoralized [-{debuff_val}% ATK] [2 turns]", source="taunt", source_attrs=player_attrs)
                 combat_log.append(f"🗣️ **{acting_char_name}** intimidates **{target_enemy['name']}**! They are demoralized and suffer -{debuff_val}% ATK!")
                 target_eid = str(target_enemy.get("id") or target_enemy.get("name"))
                 all_eids = [str(e.get("id") or e.get("name")) for e in enemies if e.get("hp", 0) > 0]
@@ -1152,12 +1264,14 @@ def resolve_player_step(
                 trap_stat = max(player_attrs.get("matk", 20), player_attrs.get("atk", 20))
                 mult = 1.85 if tier == "crit_success" else 1.25
                 trap_dmg = max(12, int(round(trap_stat * mult)))
+                _pre_hp_tr = int(target_enemy.get("hp", 0) or 0)
                 applied_dmg = apply_damage_to_enemy(target_enemy, trap_dmg)
                 ctx["total_enemy_damage"] += applied_dmg
                 if applied_dmg > 0:
                     _record_step_hit(ctx, acting_char_data, target_enemy, applied_dmg, is_weapon_attack=False, pips_already_updated=is_anom_combat)
+                _check_and_grant_kill_rewards(target_enemy, _pre_hp_tr)
                 if not target_enemy.get("telegraphed_skill"):
-                    _apply_status_or_boss_surge(target_enemy, "Staggered [1 turn]", boss_telegraph_state, combat_log, source="trap")
+                    _apply_status_or_boss_surge(target_enemy, "Staggered [1 turn]", boss_telegraph_state, combat_log, source="trap", source_attrs=player_attrs)
                 crit_tag = " *(Critical hit!)*" if tier == "crit_success" else ""
                 combat_log.append(f"⚙️ **{acting_char_name}** triggered an environmental hazard on **{target_enemy['name']}**: Dealt **{applied_dmg} damage** and Staggered them{crit_tag}!")
             else:
@@ -1244,8 +1358,8 @@ def resolve_player_step(
                     f"**{target_enemy['name']}** dropped their weapon and surrendered!"
                 )
             elif tier == "success":
-                apply_status_effect(target_enemy, "Hesitating / Demoralized [-25% ATK] [2 turns]", source="parley")
-                _apply_status_or_boss_surge(target_enemy, "Staggered [1 turn]", boss_telegraph_state, combat_log, source="parley")
+                apply_status_effect(target_enemy, "Hesitating / Demoralized [-25% ATK] [2 turns]", source="parley", source_attrs=player_attrs)
+                _apply_status_or_boss_surge(target_enemy, "Staggered [1 turn]", boss_telegraph_state, combat_log, source="parley", source_attrs=player_attrs)
                 combat_log.append(
                     f"🗣️ **{acting_char_name}** shook **{target_enemy['name']}**'s resolve! "
                     f"They are **Hesitating / Demoralized (-25% ATK)** and **Staggered** for 1 turn!"
@@ -1255,8 +1369,8 @@ def resolve_player_step(
 
         elif action.get("combat_tactical_archetype") == "tactical_debuff":
             if tier in ("crit_success", "success"):
-                apply_status_effect(target_enemy, "Vulnerable [-25% EVA, -20% ATK] [2 turns]", source="debuff")
-                _apply_status_or_boss_surge(target_enemy, "Staggered [1 turn]", boss_telegraph_state, combat_log, source="debuff")
+                apply_status_effect(target_enemy, "Vulnerable [-25% EVA, -20% ATK] [2 turns]", source="debuff", source_attrs=player_attrs)
+                _apply_status_or_boss_surge(target_enemy, "Staggered [1 turn]", boss_telegraph_state, combat_log, source="debuff", source_attrs=player_attrs)
                 combat_log.append(
                     f"🎯 **{acting_char_name}** executed a tactical disruption on **{target_enemy['name']}**: "
                     f"Inflicted **Vulnerable (-25% EVA, -20% ATK)** and **Staggered [1 turn]**!"
@@ -1328,6 +1442,7 @@ def resolve_player_step(
                     defender_max_hp=target_enemy.get("max_hp", 100),
                     seasonal_combat_mods=seasonal_cmods,
                     target_is_wet=is_combat_target_wet(target_enemy, ctx),
+                    target_hp=target_enemy.get("hp"),
                 )
                 mult = 1.60 if tier == "crit_success" else 1.15
                 if float(tactical_res.get("matchup_mult", 1.0) or 1.0) > 1.0:
@@ -1376,6 +1491,8 @@ def resolve_player_step(
                             if gained_cs > 0:
                                 player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + gained_cs
                                 combat_log.append(f"🩸 **{acting_char_name}** drained **+{gained_cs} HP** via Lifesteal!")
+                    _run_on_hit_buildcraft(target_enemy, applied_dmg, allow_mp_on_hit=True)
+                    _check_and_grant_kill_rewards(target_enemy, pre_hp_cs)
                 lbl_low = str(action.get("label", "")).lower()
                 if any(w in lbl_low for w in ("eye", "eyes", "head", "face", "visor", "sensor", "helm")):
                     part_status = "Blinded [-25% ACC] [2 turns]"
@@ -1383,8 +1500,8 @@ def resolve_player_step(
                     part_status = "Disarmed [-25% ATK] [2 turns]"
                 else:
                     part_status = "Crippled [-25% EVA] [2 turns]"
-                    _apply_status_or_boss_surge(target_enemy, "Staggered [1 turn]", boss_telegraph_state, combat_log, source="called_shot")
-                apply_status_effect(target_enemy, part_status, source="called_shot")
+                    _apply_status_or_boss_surge(target_enemy, "Staggered [1 turn]", boss_telegraph_state, combat_log, source="called_shot", source_attrs=player_attrs)
+                apply_status_effect(target_enemy, part_status, source="called_shot", source_attrs=player_attrs)
                 crit_tag = " *(Critical Called Shot!)*" if tier == "crit_success" else ""
                 combat_log.append(
                     f"🎯 **{acting_char_name}** landed a precision called shot on **{target_enemy['name']}**: "
@@ -1455,6 +1572,7 @@ def resolve_player_step(
                 stance=action_stance,
                 seasonal_combat_mods=seasonal_cmods,
                 target_is_wet=is_combat_target_wet(target_enemy, ctx),
+                target_hp=target_enemy.get("hp"),
             )
             m_dmg = tactical_res["damage"]
             profile_dmg_mult = float(action.get("dmg_mult", 1.0) or 1.0)
@@ -1554,6 +1672,10 @@ def resolve_player_step(
                             player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + gained_m
                             combat_log.append(f"🩸 **{acting_char_name}** drained **+{gained_m} HP** via Lifesteal!")
 
+                # Buildcraft hooks: mp_on_hit (once per weapon step) and independent bleed_chance
+                _run_on_hit_buildcraft(target_enemy, actual_m_dmg, allow_mp_on_hit=True)
+                _check_and_grant_kill_rewards(target_enemy, pre_hp_m)
+
                 # Tactical hooks: Standard-combat poise_shred stagger proc (capped 25%, Boss Stagger Surge safe)
                 poise_stag_ch = min(0.25, max(0.0, float(player_attrs.get("poise_shred_stagger_chance", 0.0) or 0.0)))
                 if (
@@ -1573,6 +1695,7 @@ def resolve_player_step(
                         use_try_inflict=True,
                         source="poise_shred",
                         rng=_rng if isinstance(_rng, random.Random) else None,
+                        source_attrs=player_attrs,
                     )
                     if poise_applied:
                         combat_log.append(
@@ -1607,7 +1730,7 @@ def resolve_player_step(
                 on_crit_status = action.get("on_crit_status")
                 if tier == "crit_success" and on_crit_status and target_enemy.get("hp", 0) > 0:
                     _apply_status_or_boss_surge(
-                        target_enemy, f"{on_crit_status} [2 turns]", boss_telegraph_state, combat_log, source="heavy_crit"
+                        target_enemy, f"{on_crit_status} [2 turns]", boss_telegraph_state, combat_log, source="heavy_crit", source_attrs=player_attrs
                     )
 
                 fu_chance = float(player_attrs.get("offhand_followup_chance", 0.0) or 0.0)
@@ -1644,15 +1767,40 @@ def resolve_player_step(
                         attack_type=off_attack_type,
                         seasonal_combat_mods=seasonal_cmods,
                         target_is_wet=is_combat_target_wet(target_enemy, ctx),
+                        target_hp=target_enemy.get("hp"),
                     )
                     fu_dmg = max(1, int(round(off_res["damage"] * 0.65)))
-                    apply_damage_to_enemy(target_enemy, fu_dmg)
-                    ctx["total_enemy_damage"] += fu_dmg
-                    _record_step_hit(ctx, acting_char_data, target_enemy, fu_dmg, is_weapon_attack=True, pips_already_updated=is_anom_combat)
+                    pre_hp_fu = int(target_enemy.get("hp", 0) or 0)
+                    pre_sub_fu = bool(target_enemy.get("is_subdued_ready"))
+                    actual_fu_dmg = apply_damage_to_enemy(target_enemy, fu_dmg)
+                    ctx["total_enemy_damage"] += actual_fu_dmg
+                    _record_step_hit(ctx, acting_char_data, target_enemy, actual_fu_dmg, is_weapon_attack=True, pips_already_updated=is_anom_combat)
                     off_disp = off_meta.get("name") or offhand_weapon_item.get("name") or "Off-Hand"
                     combat_log.append(
-                        f"⚔️ **{acting_char_name}** lands an **Off-Hand Follow-Up** with **{off_disp}** on **{target_enemy['name']}**: Dealt **{fu_dmg} damage**!"
+                        f"⚔️ **{acting_char_name}** lands an **Off-Hand Follow-Up** with **{off_disp}** on **{target_enemy['name']}**: Dealt **{actual_fu_dmg} damage**!"
                     )
+                    was_nl_fu = bool(is_non_lethal_active or target_enemy.get("sparring") or acting_char_data.get("is_non_lethal"))
+                    mercy_ov_fu = bool(
+                        was_nl_fu
+                        and (
+                            actual_fu_dmg < fu_dmg
+                            or (not pre_sub_fu and bool(target_enemy.get("is_subdued_ready")))
+                            or (pre_hp_fu <= 1 and actual_fu_dmg == 0)
+                        )
+                    )
+                    off_band_fu = resolve_attack_range_band(None, off_meta, off_attack_type)
+                    if ls_rate_m > 0.0 and off_band_fu in ("melee", "reach") and actual_fu_dmg > 0 and not mercy_ov_fu:
+                        ls_heal_fu = int(round(actual_fu_dmg * ls_rate_m))
+                        if ls_heal_fu > 0:
+                            old_hp_fu = int(acting_char_data.get("hp", 0) or 0)
+                            acting_char_data["hp"] = min(eff_max_hp, old_hp_fu + ls_heal_fu)
+                            gained_fu = acting_char_data["hp"] - old_hp_fu
+                            if gained_fu > 0:
+                                player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + gained_fu
+                                combat_log.append(f"🩸 **{acting_char_name}** drained **+{gained_fu} HP** via Lifesteal!")
+                    # Off-Hand Follow-Up rolls bleed_chance; mp_on_hit stays strictly once per weapon attack step
+                    _run_on_hit_buildcraft(target_enemy, actual_fu_dmg, allow_mp_on_hit=False)
+                    _check_and_grant_kill_rewards(target_enemy, pre_hp_fu)
             else:
                 if tactical_res.get("flanking_backstab") or is_vanished:
                     acting_char_data["status_effects"] = [
@@ -1673,7 +1821,7 @@ def resolve_player_step(
         if not reaction_superseded_ailment and is_anom_combat and ctx["turn_hit_landed"] and target_enemy and target_enemy.get("hp", 0) > 0:
             for db_proc in (anom_passives.get("on_hit_debuffs") or []):
                 if isinstance(db_proc, dict) and db_proc.get("status") and _rng.random() < float(db_proc.get("chance", 0.20)):
-                    try_inflict_status(target_enemy, enemy_attrs, f"{db_proc['status']} [2 turns]", combat_log)
+                    try_inflict_status(target_enemy, enemy_attrs, f"{db_proc['status']} [2 turns]", combat_log, source_attrs=player_attrs)
 
         sig_on_hit_debuffs = (player_attrs.get("signature_passives") or {}).get("on_hit_debuffs") or []
         weapon_mod_on_hit_debuffs = player_attrs.get("weapon_mod_on_hit_debuffs") or []
@@ -1697,6 +1845,7 @@ def resolve_player_step(
                         f"{db_proc['status']} [{dur} {dur_unit}]",
                         combat_log,
                         rng=sig_rng,
+                        source_attrs=player_attrs,
                     )
             for db_proc in weapon_mod_on_hit_debuffs:
                 if isinstance(db_proc, dict) and db_proc.get("status") and _rng.random() < float(db_proc.get("chance", 0.20) or 0.0):
@@ -1711,6 +1860,7 @@ def resolve_player_step(
                         use_try_inflict=True,
                         source="weapon_mod",
                         rng=sig_rng,
+                        source_attrs=player_attrs,
                     )
 
         if not _is_offensive_blocked_by_restraint and not _is_break_free_action:

@@ -700,6 +700,8 @@ def classify_combat_action_noise(
     combat_log: Sequence[str] = (),
 ) -> int:
     """Classify combat action acoustic noise (`0`–`50`) for venue alert bumps."""
+    from mechanics.items.mods import resolve_item_mod_bonuses
+
     act = action if isinstance(action, Mapping) else {}
     wmeta = weapon_meta if isinstance(weapon_meta, Mapping) else {}
     sp = spell if isinstance(spell, Mapping) else {}
@@ -710,11 +712,36 @@ def classify_combat_action_noise(
     combined = " ".join(
         p for p in (lbl, w_name, str(sp.get("name") or "").lower(), str(sp.get("damage_type") or "").lower()) if p
     )
-    noise = int(calculate_action_noise(str(act.get("action_type") or ""), combined))
+    noise = int(calculate_action_noise(str(act.get("action_type") or ""), combined, weapon_meta=wmeta))
 
-    if w_arch in _FIREARM_ARCHETYPES or any(
-        tok in combined for tok in ("pistol", "rifle", "shotgun", "revolver", "firearm", "gunshot", "grenade", "bomb", "explos", "detonat")
-    ):
+    w_traits = wmeta.get("traits") if isinstance(wmeta.get("traits"), Mapping) else {}
+    raw_ft = w_traits.get("functional_traits") if isinstance(w_traits.get("functional_traits"), (list, tuple, set)) else ()
+    w_mod_b = resolve_item_mod_bonuses(wmeta) if wmeta else {}
+    mod_stealth = w_mod_b.get("stealth") if isinstance(w_mod_b.get("stealth"), Mapping) else {}
+    mod_ft = w_mod_b.get("functional_traits") if isinstance(w_mod_b.get("functional_traits"), (list, tuple, set)) else ()
+    is_suppressed = bool(
+        mod_stealth.get("suppressed")
+        or any(str(t or "").strip().lower() == "suppressed" for t in raw_ft)
+        or any(str(t or "").strip().lower() == "suppressed" for t in mod_ft)
+    )
+    is_explosive = any(tok in combined for tok in ("grenade", "bomb", "explos", "detonat", "flashbang"))
+    is_firearm = (
+        w_arch in _FIREARM_ARCHETYPES
+        or any(tok in combined for tok in ("pistol", "rifle", "shotgun", "revolver", "firearm", "gunshot"))
+    )
+
+    if is_explosive:
+        noise = max(noise, 50)
+    elif is_firearm and is_suppressed and not sp:
+        proj_type = str(wmeta.get("projectile_type") or "").strip().lower()
+        is_heavy_firearm = (
+            proj_type in ("rifle_round", "scatter_shot", "high_caliber_round")
+            or w_arch in ("rifle", "carbine", "shotgun", "sniper")
+            or any(tok in combined for tok in ("rifle", "shotgun", "sniper", "carbine"))
+        )
+        sup_cap = 18 if is_heavy_firearm else 12
+        noise = min(noise, sup_cap)
+    elif is_firearm:
         noise = max(noise, 50)
     elif sp:
         sp_target = str(sp.get("target_type") or "").strip().lower()
@@ -728,7 +755,10 @@ def classify_combat_action_noise(
 
     if noise < LOUD_COMBAT_NOISE_THRESHOLD and combat_log:
         recent_txt = " ".join(str(line or "").lower() for line in combat_log[-4:])
-        if any(tok in recent_txt for tok in ("detonated", "explosion", "explosive", "gunfire", "fireball", "supreme attack unleashed")):
+        log_tokens = ("detonated", "explosion", "explosive", "fireball", "supreme attack unleashed")
+        if not (is_firearm and is_suppressed and not is_explosive):
+            log_tokens = log_tokens + ("gunfire",)
+        if any(tok in recent_txt for tok in log_tokens):
             noise = max(noise, 50)
     return min(50, max(0, noise))
 

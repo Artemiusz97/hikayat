@@ -27,6 +27,10 @@ from .bridges.spatial_bridge import (
     resolve_actor_posture_state,
     resolve_attack_range_band,
 )
+from .buildcraft_hooks import (
+    resolve_on_kill_buildcraft_rewards,
+    resolve_reactive_counter_and_riposte,
+)
 from .formulas import (
     apply_elemental_reaction_on_hit,
     calculate_tactical_damage,
@@ -406,6 +410,12 @@ def resolve_enemy_step(
     else:
         t_equipped = {}
     t_equipped_items = [i for i in t_equipped.values() if i] if t_equipped else []
+    if not t_equipped_items and isinstance(chosen_target, dict):
+        _raw_ceq = chosen_target.get("equipped_items") if chosen_target.get("equipped_items") is not None else chosen_target.get("equipped")
+        if isinstance(_raw_ceq, Mapping):
+            t_equipped_items = [dict(i) for i in _raw_ceq.values() if isinstance(i, Mapping)]
+        elif isinstance(_raw_ceq, (list, tuple)):
+            t_equipped_items = [dict(i) for i in _raw_ceq if isinstance(i, Mapping)]
     target_attrs = calculate_combat_attributes(chosen_target, t_equipped_items, allow_non_combat=True)
     target_armor = parse_equipment_metadata(t_equipped.get("Armor") or t_equipped.get("Top") or {})
 
@@ -495,8 +505,9 @@ def resolve_enemy_step(
             break
     if not has_guard_status and t_user_id == acting_user_id and (c_type == "DEFENSIVE_GUARD" or action.get("action_category") == "guard"):
         # Under additive_v2, base_dt is the shared baseline added to type_dt deltas; updating base_dt alone avoids double-counting.
-        g_dt = 6 + int(target_attrs.get("shield_defend_dt_bonus", 0) or 0)
-        g_blk = 30 + int(target_attrs.get("shield_defend_block_bonus", 0) or 0)
+        g_bonus = max(0, int(target_attrs.get("guard_bonus", 0) or 0))
+        g_dt = 6 + int(target_attrs.get("shield_defend_dt_bonus", 0) or 0) + g_bonus
+        g_blk = 30 + int(target_attrs.get("shield_defend_block_bonus", 0) or 0) + g_bonus
         target_attrs["base_dt"] = target_attrs.get("base_dt", 0) + g_dt
         target_attrs["block_chance"] = min(90, target_attrs.get("block_chance", 0) + g_blk)
 
@@ -721,7 +732,7 @@ def resolve_enemy_step(
                     if isinstance(_r_deb, dict) and _rng.random() < float(_r_deb.get("proc_chance", 0.0) or 0.0):
                         _r_ail = str(_r_deb.get("ailment") or "Staggered")
                         if not any(_r_ail.lower() in normalize_status_effect(s)["name"].lower() for s in enemy.get("status_effects", [])):
-                            apply_status_effect(enemy, f"{_r_ail} [2 turns]", source="retaliation_ward")
+                            apply_status_effect(enemy, f"{_r_ail} [2 turns]", source="retaliation_ward", source_attrs=target_attrs)
                             combat_log.append(
                                 f"⚡ **Anomalous Retaliation Ward:** **{target_name}**'s gear inflicted **{_r_ail}** on **{enemy['name']}**!"
                             )
@@ -737,7 +748,7 @@ def resolve_enemy_step(
                         _rw_dur = max(1, int(_rw.get("duration", 1) or 1))
                         if not any(_rw_status.lower() in normalize_status_effect(s)["name"].lower() for s in enemy.get("status_effects", [])):
                             _dur_label = "turn" if _rw_dur == 1 else "turns"
-                            apply_status_effect(enemy, f"{_rw_status} [{_rw_dur} {_dur_label}]", source="retaliation_ward")
+                            apply_status_effect(enemy, f"{_rw_status} [{_rw_dur} {_dur_label}]", source="retaliation_ward", source_attrs=target_attrs)
                             combat_log.append(
                                 f"⚡ **Retaliation Ward:** **{target_name}**'s mythic gear inflicted **{_rw_status}** on **{enemy['name']}**!"
                             )
@@ -850,6 +861,66 @@ def resolve_enemy_step(
         combat_log.append(f"🛡️ **{enemy['name']}** struck **{target_name}**, but the blow was completely absorbed by their armor!")
     elif not supreme_note:
         combat_log.append(f"💨 **{enemy['name']}** attacked **{target_name}**: Attack missed.")
+
+    _is_melee_or_reach_e = (
+        (not is_magic_intent)
+        and (not bool(hostile_sa_cast_note))
+        and (_e_range_band in ("melee", "reach"))
+    )
+    _evaded_e = (not bool(e_res.get("hit"))) or (e_tier in ("fail", "failure", "crit_fail"))
+    _blocked_e = bool(e_res.get("blocked"))
+    _def_alive_e = int(chosen_target.get("hp", 0) or 0) > 0
+    _enemy_non_corp_e = str(enemy.get("physicality") or "").strip().lower() == "non_corporeal"
+    if _is_melee_or_reach_e and _def_alive_e and int(enemy.get("hp", 0) or 0) > 0:
+        _counter_res = resolve_reactive_counter_and_riposte(
+            enemy,
+            target_attrs,
+            actual_dmg=actual_dmg,
+            blocked=_blocked_e,
+            evaded=_evaded_e,
+            defender_alive=_def_alive_e,
+            is_melee_or_reach=True,
+            non_lethal=bool(is_non_lethal_active),
+            is_non_corporeal=_enemy_non_corp_e,
+            rng=_rng if isinstance(_rng, random.Random) else None,
+        )
+        _c_proc = _counter_res.get("proc_type")
+        _c_dmg = int(_counter_res.get("damage", 0) or 0)
+        if _c_proc and _c_dmg > 0:
+            if _c_proc == "riposte":
+                combat_log.append(
+                    f"⚔️ **Riposte!** **{target_name}** countered **{enemy['name']}** for **{_c_dmg} damage**!"
+                )
+            else:
+                combat_log.append(
+                    f"🛡️ **Thorns!** **{target_name}**'s gear reflected **{_c_dmg} damage** back to **{enemy['name']}**!"
+                )
+            ctx["total_enemy_damage"] = int(ctx.get("total_enemy_damage", 0) or 0) + _c_dmg
+            _edbn = ctx.setdefault("enemy_damage_by_name", {})
+            _edbn[enemy["name"]] = int(_edbn.get(enemy["name"], 0) or 0) + _c_dmg
+            if _counter_res.get("lethal"):
+                _reg_kill_e = ctx.get("register_kill")
+                if callable(_reg_kill_e):
+                    _reg_kill_e(enemy)
+                if not enemy.get("sparring") and not is_non_lethal_active and not enemy.get("is_subdued"):
+                    _eff_caps_e = (ctx.get("effective_caps_by_name") or {}).get(target_name)
+                    _def_max_hp = int(_eff_caps_e[0]) if _eff_caps_e is not None else max(1, int(target_attrs.get("effective_max_hp") or target_max_hp or 100))
+                    _def_max_mp = int(_eff_caps_e[1]) if _eff_caps_e is not None else max(0, int(target_attrs.get("effective_max_mp") if target_attrs.get("effective_max_mp") is not None else chosen_target.get("max_mp", 50)))
+                    _k_rew = resolve_on_kill_buildcraft_rewards(
+                        chosen_target,
+                        target_attrs,
+                        eff_max_hp=_def_max_hp,
+                        eff_max_mp=_def_max_mp,
+                    )
+                    if target_name in player_names:
+                        if _k_rew["hp_restored"] > 0:
+                            _ph_map = ctx.setdefault("player_heal_by_name", {})
+                            _ph_map[target_name] = _ph_map.get(target_name, 0) + _k_rew["hp_restored"]
+                        if _k_rew["mp_restored"] > 0:
+                            _pm_map = ctx.setdefault("player_mp_change_by_name", {})
+                            _pm_map[target_name] = _pm_map.get(target_name, 0) + _k_rew["mp_restored"]
+                    else:
+                        _sync_companion_after_hit(chosen_target, target_name, ctx["current_npcs"], active_party_npcs)
 
     return {"actor": enemy.get("name", "Enemy"), "acted": True, "hit": bool(e_res.get("hit")), "damage": actual_dmg, "tier": e_tier}
 

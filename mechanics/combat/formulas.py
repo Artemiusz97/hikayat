@@ -6,6 +6,7 @@ from typing import Any, Mapping, Optional, Union
 import random
 
 from mechanics.items.mods import resolve_item_mod_bonuses
+from .buildcraft_hooks import compute_crit_damage_mult, compute_execute_mult
 from mechanics.system.elements import (
     DAMAGE_TYPE_ALIASES,
     TYPE_AFFINITIES,
@@ -508,6 +509,7 @@ def try_inflict_status(
     *,
     status_res: Optional[Mapping[str, Any]] = None,
     source: str = "",
+    source_attrs: Optional[Mapping[str, Any]] = None,
 ) -> bool:
     """Inflicts a status effect on the target, checking for defensive gear tag immunities
     and status resistances (stun_res, knockdown_res, hazard_res capped at 80% from nested
@@ -524,6 +526,7 @@ def try_inflict_status(
         combat_log=combat_log,
         rng=rng,
         status_res=status_res,
+        source_attrs=source_attrs,
     )
 
 
@@ -606,6 +609,7 @@ def calculate_tactical_damage(
     stance: Optional[str] = None,
     seasonal_combat_mods: Optional[Mapping[str, Any]] = None,
     target_is_wet: bool = False,
+    target_hp: Optional[int] = None,
 ) -> dict:
     """
     Unified 4-Phase Combat Resolution:
@@ -891,7 +895,8 @@ def calculate_tactical_damage(
     effective_matchup = elem_mult if is_magical else phys_mult
 
     if tier == "crit_success":
-        tier_mult = random.uniform(1.35, 1.60)
+        base_crit_mult = random.uniform(1.35, 1.60)
+        tier_mult = compute_crit_damage_mult(base_crit_mult, attacker_attrs) if not is_enemy_attacker else base_crit_mult
     elif tier == "success":
         tier_mult = random.uniform(0.90, 1.10)
     elif tier in ("fail", "failure"):
@@ -908,6 +913,14 @@ def calculate_tactical_damage(
             is_blocked = True
             block_red = max(0.0, min(0.75, float(defender_attrs.get("block_reduction", 0.40) or 0.40)))
             final_dmg *= (1.0 - block_red)  # Shield absorbs 40% of damage
+
+    if not is_enemy_attacker and tier in ("success", "crit_success"):
+        eff_def_hp = target_hp if target_hp is not None else defender_attrs.get("hp")
+        eff_def_max = defender_max_hp if defender_max_hp else defender_attrs.get("max_hp", 0)
+        if eff_def_hp is not None and eff_def_max:
+            exec_mult = compute_execute_mult(int(eff_def_hp), int(eff_def_max), attacker_attrs)
+            if exec_mult > 1.0:
+                final_dmg *= exec_mult
 
     final_damage_int = max(1 if tier in ("success", "crit_success") else 0, int(round(final_dmg)))
 

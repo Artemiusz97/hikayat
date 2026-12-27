@@ -17,6 +17,11 @@ from mechanics.magic.spells.awakened_kits import get_awakened_basic_strike
 from mechanics.combat.attributes import calculate_combat_attributes
 from mechanics.stealth import set_actor_combat_vanished
 
+from .buildcraft_hooks import (
+    compute_crit_damage_mult,
+    compute_execute_mult,
+    resolve_on_kill_buildcraft_rewards,
+)
 from .formulas import (
     apply_elemental_reaction_on_hit,
     get_elemental_multiplier,
@@ -80,6 +85,7 @@ def apply_status_with_boss_surge(
     use_try_inflict: bool = True,
     source: str = "player_spell",
     rng: Optional[random.Random] = None,
+    source_attrs: Optional[Mapping[str, Any]] = None,
 ) -> bool:
     """Intercepts Hard CC against telegraphing bosses into +50% Stagger Surge."""
     norm_name = normalize_status_effect(status_tag)["name"].strip().lower()
@@ -96,8 +102,8 @@ def apply_status_with_boss_surge(
     ):
         return False
     if use_try_inflict:
-        return bool(try_inflict_status(enemy_obj, enemy_attrs or {}, status_tag, combat_log, rng=rng, source=source))
-    return bool(apply_status_effect(enemy_obj, status_tag, source=source, rng=rng))
+        return bool(try_inflict_status(enemy_obj, enemy_attrs or {}, status_tag, combat_log, rng=rng, source=source, source_attrs=source_attrs))
+    return bool(apply_status_effect(enemy_obj, status_tag, source=source, rng=rng, source_attrs=source_attrs))
 
 
 def resolve_player_spell_action(
@@ -134,6 +140,41 @@ def resolve_player_spell_action(
     apply_damage_to_enemy = ctx["apply_damage_to_enemy"]
     register_kill = ctx["register_kill"]
     ensure_construct_fn = ctx.get("ensure_autonomous_construct")
+    is_non_lethal_active = bool(ctx.get("is_non_lethal_active", False))
+    _eff_caps_early = (ctx.get("effective_caps_by_name") or {}).get(acting_char_name)
+    _eff_max_hp = int(_eff_caps_early[0]) if _eff_caps_early is not None else max(1, int(player_attrs.get("effective_max_hp") or acting_char_data.get("max_hp", 100) or 100))
+    _eff_max_mp = int(_eff_caps_early[1]) if _eff_caps_early is not None else max(0, int(player_attrs.get("effective_max_mp") if player_attrs.get("effective_max_mp") is not None else acting_char_data.get("max_mp", 50)))
+    _rewarded_kill_ids: set[int] = set()
+
+    def _check_spell_kill_rewards(m_obj: Dict[str, Any], pre_hp_val: int) -> None:
+        if (
+            pre_hp_val > 0
+            and int(m_obj.get("hp", 0) or 0) <= 0
+            and id(m_obj) not in _rewarded_kill_ids
+            and not m_obj.get("sparring")
+            and not is_non_lethal_active
+            and not m_obj.get("is_subdued")
+        ):
+            _rewarded_kill_ids.add(id(m_obj))
+            rewards = resolve_on_kill_buildcraft_rewards(
+                acting_char_data,
+                player_attrs,
+                eff_max_hp=_eff_max_hp,
+                eff_max_mp=_eff_max_mp,
+            )
+            hp_r = int(rewards.get("hp_restored", 0) or 0)
+            mp_r = int(rewards.get("mp_restored", 0) or 0)
+            if hp_r > 0:
+                player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + hp_r
+            if mp_r > 0:
+                player_mp_change_by_name[acting_char_name] = player_mp_change_by_name.get(acting_char_name, 0) + mp_r
+            if hp_r > 0 or mp_r > 0:
+                r_parts = []
+                if hp_r > 0:
+                    r_parts.append(f"+{hp_r} HP")
+                if mp_r > 0:
+                    r_parts.append(f"+{mp_r} MP")
+                combat_log.append(f"✨ **{acting_char_name}** recovered **{', '.join(r_parts)}** on defeating **{m_obj['name']}**!")
 
     spell_id = action.get("spell_id")
     is_awk_basic = bool(is_anom_combat and (action.get("is_basic_strike") or str(spell_id or "").startswith("awk_basic_")))
@@ -174,9 +215,14 @@ def resolve_player_spell_action(
         else:
             m_dmg = max(10, int(player_attrs.get("matk", 20) * 1.2))
             if tier == "crit_success":
-                m_dmg = int(round(m_dmg * 1.5))
+                m_dmg = int(round(m_dmg * compute_crit_damage_mult(1.5, player_attrs)))
+            _exec_fb = compute_execute_mult(int(target_enemy.get("hp", 0) or 0), int(target_enemy.get("max_hp", 0) or 0), player_attrs)
+            if _exec_fb > 1.0:
+                m_dmg = int(round(m_dmg * _exec_fb))
+            _pre_hp_fb = int(target_enemy.get("hp", 0) or 0)
             applied_dmg = apply_damage_to_enemy(target_enemy, m_dmg)
             ctx["total_enemy_damage"] += applied_dmg
+            _check_spell_kill_rewards(target_enemy, _pre_hp_fb)
             if applied_dmg > 0:
                 ctx.setdefault("_step_hits", []).append({"attacker": acting_char_data, "target": target_enemy, "result": {"hit": True, "damage": applied_dmg, "is_weapon_attack": False, "skip_stability_shred": True}, "pips_already_updated": is_anom_combat})
             crit_tag = " *(Critical hit!)*" if tier == "crit_success" else ""
@@ -296,7 +342,7 @@ def resolve_player_spell_action(
 
     def _resolve_hit_tier(dmg: int, tier_val: str, is_chain_bounce: bool = False) -> int:
         if tier_val == "crit_success":
-            return int(round(dmg * (1.5 + crit_bonus)))
+            return int(round(dmg * compute_crit_damage_mult(1.5 + crit_bonus, player_attrs)))
         if tier_val in ("fail", "failure", "crit_fail"):
             if target_type == "aoe":
                 return max(1, int(round(dmg * glance_floor)))
@@ -305,9 +351,6 @@ def resolve_player_spell_action(
             return 0
         return dmg
 
-    _eff_caps = (ctx.get("effective_caps_by_name") or {}).get(acting_char_name)
-    _eff_max_hp = int(_eff_caps[0]) if _eff_caps is not None else max(1, int(player_attrs.get("effective_max_hp") or acting_char_data.get("max_hp", 100) or 100))
-    _eff_max_mp = int(_eff_caps[1]) if _eff_caps is not None else max(0, int(player_attrs.get("effective_max_mp") if player_attrs.get("effective_max_mp") is not None else acting_char_data.get("max_mp", 50)))
     _sp_rng = ctx.get("rng") if ctx.get("rng") is not None else random
     _sig_rng = _sp_rng if isinstance(_sp_rng, random.Random) else None
     _sp_cmods = ctx.get("seasonal_combat_modifiers") or {}
@@ -357,6 +400,7 @@ def resolve_player_spell_action(
                 f"{spell['status_ailment']} [{spell.get('duration', 2)} turns]",
                 boss_telegraph_state,
                 combat_log,
+                source_attrs=player_attrs,
             )
         if player_attrs.get("has_magic_channel"):
             cat_debuffs = (player_attrs.get("signature_passives") or {}).get("on_hit_debuffs") or []
@@ -373,6 +417,7 @@ def resolve_player_spell_action(
                         boss_telegraph_state,
                         combat_log,
                         source="catalyst_signature",
+                        source_attrs=player_attrs,
                     )
 
     if discipline == "attack":
@@ -394,6 +439,11 @@ def resolve_player_spell_action(
                     continue
                 raw_dmg, _, m_attrs = _apply_spell_to_enemy(m)
                 dmg = _resolve_hit_tier(raw_dmg, tier)
+                if dmg > 0:
+                    _exec_aoe = compute_execute_mult(int(m.get("hp", 0) or 0), int(m.get("max_hp", 0) or 0), player_attrs)
+                    if _exec_aoe > 1.0:
+                        dmg = int(round(dmg * _exec_aoe))
+                _pre_hp_aoe = int(m.get("hp", 0) or 0)
                 _shred_aoe, _attr_aoe = pre_mark_fn(
                     m, int(spell.get("stability_shred", 20) or 20), spell.get("awakened_attribute") or spell.get("source_element") or p_attr
                 )
@@ -413,6 +463,7 @@ def resolve_player_spell_action(
                         _finalize_spell_hit(m, m_attrs, sp_dmg_loop, actual_aoe_dmg, _shred_aoe, _attr_aoe)
                     else:
                         post_resolve_fn(m, _shred_aoe, _attr_aoe)
+                    _check_spell_kill_rewards(m, _pre_hp_aoe)
                 else:
                     m.pop("_will_breach_this_hit", None)
                     m.pop("_pierce_temp_hp_this_hit", None)
@@ -426,6 +477,11 @@ def resolve_player_spell_action(
                 bounce_mult = (1.0 - decay_rate) ** bounce_idx
                 raw_dmg, _, m_attrs = _apply_spell_to_enemy(m, damage_mult=bounce_mult)
                 dmg = _resolve_hit_tier(raw_dmg, tier, is_chain_bounce=(bounce_idx > 0))
+                if dmg > 0:
+                    _exec_ch = compute_execute_mult(int(m.get("hp", 0) or 0), int(m.get("max_hp", 0) or 0), player_attrs)
+                    if _exec_ch > 1.0:
+                        dmg = int(round(dmg * _exec_ch))
+                _pre_hp_ch = int(m.get("hp", 0) or 0)
                 _shred_ch, _attr_ch = pre_mark_fn(
                     m, int(spell.get("stability_shred", 20) or 20), spell.get("awakened_attribute") or spell.get("source_element") or p_attr
                 )
@@ -444,6 +500,7 @@ def resolve_player_spell_action(
                         _finalize_spell_hit(m, m_attrs, sp_dmg_loop, actual_ch_dmg, _shred_ch, _attr_ch)
                     else:
                         post_resolve_fn(m, _shred_ch, _attr_ch)
+                    _check_spell_kill_rewards(m, _pre_hp_ch)
                 else:
                     m.pop("_will_breach_this_hit", None)
                     m.pop("_pierce_temp_hp_this_hit", None)
@@ -488,8 +545,13 @@ def resolve_player_spell_action(
                             if isinstance(_sp_ti_st, dict) and _sp_ti_st.get("matched"):
                                 m_dmg = int(round(m_dmg * float(_sp_ti_st.get("weakness_dmg_mult", 1.0) or 1.0)))
                 m_dmg = _resolve_hit_tier(m_dmg, tier)
+                if m_dmg > 0:
+                    _exec_st = compute_execute_mult(int(target_enemy.get("hp", 0) or 0), int(target_enemy.get("max_hp", 0) or 0), player_attrs)
+                    if _exec_st > 1.0:
+                        m_dmg = int(round(m_dmg * _exec_st))
 
             if m_dmg > 0:
+                _pre_hp_st = int(target_enemy.get("hp", 0) or 0)
                 _shred_st, _attr_st = pre_mark_fn(
                     target_enemy,
                     int(spell.get("stability_shred", 20) or 20),
@@ -507,6 +569,7 @@ def resolve_player_spell_action(
                         _finalize_spell_hit(target_enemy, enemy_attrs, sp_dmg_st, actual_st_dmg, _shred_st, _attr_st)
                     else:
                         post_resolve_fn(target_enemy, _shred_st, _attr_st)
+                    _check_spell_kill_rewards(target_enemy, _pre_hp_st)
                 else:
                     target_enemy.pop("_will_breach_this_hit", None)
                     target_enemy.pop("_pierce_temp_hp_this_hit", None)
@@ -526,10 +589,12 @@ def resolve_player_spell_action(
                 combat_log.append(f"🩸 **{acting_char_name}** siphoned **{actual_leech} HP** with Vampiric Touch!")
 
             if "twinned" in spell_affixes and random.random() < 0.25 and target_enemy.get("hp", 0) > 0:
+                _pre_hp_tw = int(target_enemy.get("hp", 0) or 0)
                 echo_dmg = max(1, int(round(ctx["total_enemy_damage"] * 0.5)))
                 apply_damage_to_enemy(target_enemy, echo_dmg)
                 ctx["total_enemy_damage"] += echo_dmg
                 combat_log.append(f"✨ **Twinned** echo triggers! **{target_enemy['name']}** struck for **{echo_dmg} damage**!")
+                _check_spell_kill_rewards(target_enemy, _pre_hp_tw)
 
         if ("cleansing" in spell_affixes or spell.get("cleanses_debuff") or spell.get("cleanses_party")) and acting_char_data.get("status_effects"):
             if spell.get("cleanses_party"):
@@ -555,8 +620,10 @@ def resolve_player_spell_action(
             if spell.get("execute_threshold") and target_enemy.get("hp", 0) > 0 and not target_enemy.get("is_boss") and not target_enemy.get("sparring"):
                 _ex_cap = max(1, int(round(target_enemy.get("max_hp", 100) * float(spell["execute_threshold"]))))
                 if target_enemy["hp"] <= _ex_cap:
+                    _pre_hp_ex = int(target_enemy.get("hp", 0) or 0)
                     target_enemy["hp"] = 0
                     register_kill(target_enemy)
+                    _check_spell_kill_rewards(target_enemy, _pre_hp_ex)
                     combat_log.append(f"⚰️ **COVENANT EXECUTION!** **{spell['name']}** reaped **{target_enemy['name']}** outright!")
             if spell.get("enters_stealth"):
                 apply_status_effect(acting_char_data, "Hidden in Shadows [2 turns]", source="pact_skill")
@@ -635,12 +702,12 @@ def resolve_player_spell_action(
         eff_str = f"{debuff_tag} [{dur} turns]"
         if target_type == "aoe":
             for m in enemies:
-                apply_status_with_boss_surge(m, enemy_attrs, eff_str, boss_telegraph_state, combat_log, use_try_inflict=False)
+                apply_status_with_boss_surge(m, enemy_attrs, eff_str, boss_telegraph_state, combat_log, use_try_inflict=False, source_attrs=player_attrs)
             combat_log.append(
                 f"💀 **{acting_char_name}** cast **{spell['name']}** over all enemies: Inflicted **-{debuff_pct}% {spell.get('stat_target', 'ATK')}** for {dur} turns."
             )
         else:
-            apply_status_with_boss_surge(target_enemy, enemy_attrs, eff_str, boss_telegraph_state, combat_log, use_try_inflict=False)
+            apply_status_with_boss_surge(target_enemy, enemy_attrs, eff_str, boss_telegraph_state, combat_log, use_try_inflict=False, source_attrs=player_attrs)
             combat_log.append(
                 f"💀 **{acting_char_name}** cast **{spell['name']}** on **{target_enemy['name']}**: Inflicted **-{debuff_pct}% {spell.get('stat_target', 'ATK')}** for {dur} turns."
             )

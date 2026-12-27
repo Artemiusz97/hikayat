@@ -417,8 +417,51 @@ def calculate_action_noise(
                 and not _ATTACK_INTENT_RE.search(str(custom_text or "").lower())
             )
             if not is_covert_only and act_type_low not in ("magic", "spell"):
-                mod_noise_delta = int(resolve_item_mod_bonuses(w_parsed)["stealth"]["noise_delta"])
-                wpn_noise = max(0, int(w_stealth.get("noise", 0) or 0) + mod_noise_delta)
+                mod_b = resolve_item_mod_bonuses(w_parsed)
+                mod_stealth = mod_b.get("stealth") if isinstance(mod_b.get("stealth"), Mapping) else {}
+                func_traits = {str(t or "").strip().lower() for t in (mod_b.get("functional_traits") or ())}
+                is_suppressed = bool(mod_stealth.get("suppressed")) or ("suppressed" in func_traits)
+                if is_suppressed:
+                    from mechanics.items.mods import MOD_CATALOG
+                    from mechanics.items.synthesizer.matrices import PROJECTILE_BASE_PROFILES
+
+                    proj_type = str(w_parsed.get("projectile_type") or weapon_meta.get("projectile_type") or "").strip().lower()
+                    w_arch = str(w_parsed.get("archetype") or weapon_meta.get("archetype") or "").strip().lower()
+                    is_heavy_firearm = (
+                        proj_type in ("rifle_round", "scatter_shot", "high_caliber_round")
+                        or w_arch in ("rifle", "carbine", "shotgun", "sniper")
+                    )
+                    default_sup = 18 if is_heavy_firearm else 12
+                    p_prof = PROJECTILE_BASE_PROFILES.get(proj_type, {})
+                    if not isinstance(p_prof, Mapping):
+                        p_prof = {}
+                    snap_base = int(p_prof.get("suppressed_noise", default_sup) or default_sup)
+                    non_sup_delta = 0
+                    for rec in (mod_b.get("mods") or ()):
+                        if not isinstance(rec, Mapping):
+                            continue
+                        mod_id = str(rec.get("mod_id") or "")
+                        cat_entry = MOD_CATALOG.get(mod_id)
+                        raw_deltas = rec.get("deltas")
+                        if isinstance(raw_deltas, Mapping):
+                            deltas: Mapping[str, Any] = raw_deltas
+                        elif isinstance(cat_entry, Mapping) and isinstance(cat_entry.get("deltas"), Mapping):
+                            deltas = cat_entry["deltas"]
+                        else:
+                            deltas = {}
+                        if deltas.get("suppressed") or mod_id == "sound_suppressor":
+                            continue
+                        try:
+                            non_sup_delta += int(deltas.get("noise_delta", 0) or 0)
+                        except (TypeError, ValueError):
+                            pass
+                    wpn_noise = max(4, snap_base + non_sup_delta)
+                else:
+                    try:
+                        mod_noise_delta = int(mod_stealth.get("noise_delta", 0) or 0)
+                    except (TypeError, ValueError):
+                        mod_noise_delta = 0
+                    wpn_noise = max(0, int(w_stealth.get("noise", 0) or 0) + mod_noise_delta)
                 if _NON_WEAPON_LOUD_RE.search(act):
                     base_noise = max(base_noise, wpn_noise)
                 else:
@@ -523,6 +566,18 @@ def calculate_opposed_stealth_odds(
     safe_cover_bonus = max(0, int(cover_bonus or 0))
     cover_rating = safe_cover_bonus * 4
 
+    has_low_light = False
+    if lighting_mod > 0 and equipped_items:
+        for eq_item in equipped_items:
+            if not isinstance(eq_item, Mapping):
+                continue
+            eq_meta = _extract_item_stealth_meta(eq_item)
+            eq_mod_b = resolve_item_mod_bonuses(eq_meta)
+            if any(str(t or "").strip().lower() == "low_light_mitigation" for t in (eq_mod_b.get("functional_traits") or ())):
+                has_low_light = True
+                break
+    low_light_bonus = 5 if (has_low_light and lighting_mod > 0) else 0
+
     # Cross-engine environmental cap: dynamic weather visibility + crowd - event/festival DC swing stays in
     # [-20, +20]. Base time-of-day lighting and invisibility's optical bonus are kept separate (never clamped).
     weather_vis_delta = (
@@ -542,6 +597,7 @@ def calculate_opposed_stealth_odds(
         + cover_rating
         - armor_noise
         + optical_concealment
+        + low_light_bonus
         + crowd_mod
         - companion_penalty
         - action_noise
@@ -570,6 +626,7 @@ def calculate_opposed_stealth_odds(
         "companion_penalty": companion_penalty,
         "companion_noise_penalty": companion_penalty,
         "lighting_mod": lighting_mod,
+        "low_light_bonus": low_light_bonus,
         "crowd_density": norm_density,
         "crowd_modifier": crowd_mod,
         "weather_crowd_blend": weather_crowd_blend,
