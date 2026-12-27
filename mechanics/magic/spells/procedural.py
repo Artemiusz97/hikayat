@@ -901,7 +901,7 @@ def generate_procedural_spell(
             shape = "sphere" if (tier <= 2 and rng.random() < 0.30) else rng.choice(("bolt", "lance"))
         else:
             shape = rng.choice(_OFFENSIVE_SHAPES)
-    elif role == "calling" and shape in _OFFENSIVE_SHAPES:
+    elif resolved_art == "calling" and shape in _OFFENSIVE_SHAPES:
         role = "damage"
 
     shape_info = DND_SHAPES[shape]
