@@ -379,6 +379,7 @@ def resolve_player_spell_action(
             rng=_sig_rng,
             source="spell_reaction",
             apply_bonus_damage=lambda bd: apply_damage_to_enemy(m_tgt, bd),
+            source_attrs=player_attrs,
         )
         eff_shred = shred_val
         if rx and float(rx.get("bonus_stability_shred_pct", 0.0) or 0.0) > 0.0 and is_anom_combat:

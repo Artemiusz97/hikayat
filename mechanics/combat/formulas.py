@@ -401,6 +401,7 @@ def apply_elemental_reaction_on_hit(
     rng: Optional[random.Random] = None,
     source: str = "elemental_reaction",
     apply_bonus_damage: Optional[Any] = None,
+    source_attrs: Optional[Mapping[str, Any]] = None,
 ) -> Optional[dict[str, Any]]:
     """Resolve and apply at most one elemental status reaction when a hit lands.
 
@@ -469,6 +470,7 @@ def apply_elemental_reaction_on_hit(
                     target_attrs=dict(target_attrs or {}),
                     combat_log=combat_log,
                     rng=rng,
+                    source_attrs=source_attrs,
                 )
             )
 

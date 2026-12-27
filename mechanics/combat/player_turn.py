@@ -988,6 +988,7 @@ def resolve_player_step(
                         rng=_rng if isinstance(_rng, random.Random) else None,
                         source="item_throw_reaction",
                         apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_enemy, int(bd)),
+                        source_attrs=player_attrs,
                     )
                     if rx_throw:
                         reaction_superseded_ailment = bool(rx_throw.get("skip_signature_ailment"))
@@ -1467,6 +1468,7 @@ def resolve_player_step(
                         rng=_rng if isinstance(_rng, random.Random) else None,
                         source="elemental_reaction",
                         apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_enemy, int(bd)),
+                        source_attrs=player_attrs,
                     )
                     if rx_cs:
                         reaction_superseded_ailment = bool(rx_cs.get("skip_signature_ailment"))
@@ -1627,6 +1629,7 @@ def resolve_player_step(
                         rng=_rng if isinstance(_rng, random.Random) else None,
                         source="elemental_reaction",
                         apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_enemy, int(bd)),
+                        source_attrs=player_attrs,
                     )
                     if actual_m_dmg > 0
                     else None
