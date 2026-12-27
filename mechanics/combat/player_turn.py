@@ -1790,16 +1790,15 @@ def resolve_player_step(
                 if is_anom_combat
                 else {}
             )
+            w_primary_channel = native_w_elem or imbue_elem_active or "physical"
             w_matchup: Dict[str, Any] = (
-                compute_attribute_matchup_modifiers(native_w_elem or p_attr, acting_char_data, target_enemy)
+                compute_attribute_matchup_modifiers(w_primary_channel, acting_char_data, target_enemy)
                 if is_anom_combat
                 else {}
             )
             extra_wpn_ap = float(w_matchup.get("dt_pierce", 0.0) or 0.0)
-            if is_anom_combat and normalize_anomalous_attribute(native_w_elem or p_attr, fallback="") == "physical":
-                extra_wpn_ap += float(w_t_mods.get("extra_dt_pierce", 0.0) or 0.0)
+            base_w_ap = _resolve_base_weapon_ap(eff_weapon_meta)
             if profile_ap_bonus > 0.0 or extra_wpn_ap > 0.0:
-                base_w_ap = _resolve_base_weapon_ap(eff_weapon_meta)
                 eff_weapon_meta["armor_penetration"] = min(0.75, base_w_ap + profile_ap_bonus + extra_wpn_ap)
             atk_attrs_for_calc = player_attrs
             _atk_profiles_map = eff_weapon_meta.get("attack_profiles") or {}
@@ -1854,6 +1853,16 @@ def resolve_player_step(
                     imbue_weapon_meta["elem_convert_type"] = canon_imb_l
                     imbue_weapon_meta["elem_convert_pct"] = 1.0
                     imbue_weapon_meta["anomalous_element"] = canon_imb_l
+                    imbue_w_matchup = (
+                        compute_attribute_matchup_modifiers(canon_imb_l, acting_char_data, target_enemy)
+                        if is_anom_combat
+                        else {}
+                    )
+                    imbue_extra_ap = float(imbue_w_matchup.get("dt_pierce", 0.0) or 0.0)
+                    if base_w_ap > 0.0 or profile_ap_bonus > 0.0 or imbue_extra_ap > 0.0:
+                        imbue_weapon_meta["armor_penetration"] = min(0.75, base_w_ap + profile_ap_bonus + imbue_extra_ap)
+                    else:
+                        imbue_weapon_meta.pop("armor_penetration", None)
                     raw_profs_l = eff_weapon_meta.get("attack_profiles") or {}
                     if isinstance(raw_profs_l, Mapping) and raw_profs_l:
                         imbue_profs_l = {
@@ -1892,9 +1901,27 @@ def resolve_player_step(
             if m_dmg > 0 and profile_dmg_mult != 1.0:
                 m_dmg = max(1, int(round(m_dmg * profile_dmg_mult)))
             if is_anom_combat and m_dmg > 0:
-                m_out_w = float(w_matchup.get("outgoing_mult", 1.0) or 1.0)
-                if m_out_w != 1.0 and str(target_enemy.get("physicality") or "").lower() != "non_corporeal":
-                    m_dmg = max(1, int(round(m_dmg * m_out_w)))
+                is_non_corp = str(target_enemy.get("physicality") or "").strip().lower() == "non_corporeal"
+                if (
+                    layered_packets is not None
+                    and len(layered_packets) >= 2
+                    and normalize_anomalous_attribute(layered_packets[0][0], fallback="") != normalize_anomalous_attribute(layered_packets[1][0], fallback="")
+                ):
+                    p0_elem, p0_val, p0_share = layered_packets[0]
+                    p1_elem, p1_val, p1_share = layered_packets[1]
+                    m0_out = float(w_matchup.get("outgoing_mult", 1.0) or 1.0)
+                    m1_out = float(compute_attribute_matchup_modifiers(p1_elem, acting_char_data, target_enemy).get("outgoing_mult", 1.0) or 1.0)
+                    if p0_val > 0 and m0_out != 1.0 and not (is_non_corp and normalize_anomalous_attribute(p0_elem, fallback="physical") == "physical"):
+                        p0_val = max(1, int(round(p0_val * m0_out)))
+                    if p1_val > 0 and m1_out != 1.0 and not (is_non_corp and normalize_anomalous_attribute(p1_elem, fallback="physical") == "physical"):
+                        p1_val = max(1, int(round(p1_val * m1_out)))
+                    layered_packets = [(p0_elem, p0_val, p0_share), (p1_elem, p1_val, p1_share)]
+                    m_dmg = max(0, p0_val + p1_val)
+                else:
+                    m_out_w = float(w_matchup.get("outgoing_mult", 1.0) or 1.0)
+                    is_phys_chan = normalize_anomalous_attribute(w_primary_channel, fallback="physical") == "physical"
+                    if m_out_w != 1.0 and not (is_non_corp and is_phys_chan):
+                        m_dmg = max(1, int(round(m_dmg * m_out_w)))
                 if target_enemy.get("is_breached") and w_t_mods.get("breach_dmg_bonus"):
                     m_dmg = max(1, int(round(m_dmg * (1.0 + float(w_t_mods["breach_dmg_bonus"])))))
                 if w_t_mods.get("boss_dmg_bonus") and (

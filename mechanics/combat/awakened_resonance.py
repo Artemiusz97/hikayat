@@ -12,6 +12,7 @@ Provides deterministic state transitions for:
 """
 
 import hashlib
+import re
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from mechanics.magic.spells.awakened_kits import (
@@ -69,10 +70,24 @@ def _is_shielded_or_armored(target: Dict[str, Any]) -> bool:
 
 
 def _has_implanted_weakness(target: Dict[str, Any], attr: str) -> bool:
-    needle = f"weakness implant ({attr})"
+    raw_a = str(attr or "").strip().lower()
+    norm_a = normalize_anomalous_attribute(raw_a, fallback="")
+    needles = {f"weakness implant ({raw_a})"}
+    if norm_a:
+        needles.add(f"weakness implant ({norm_a})")
+        meta = ATTRIBUTE_META.get(norm_a)
+        if meta and meta.get("label"):
+            needles.add(f"weakness implant ({str(meta['label']).strip().lower()})")
     for eff in (target.get("status_effects") or []):
-        if needle in format_status_badge(eff).lower():
+        eff_low = format_status_badge(eff).lower()
+        if any(n in eff_low for n in needles):
             return True
+        if norm_a:
+            m = re.search(r"weakness implant\s*\(([^)]+)\)", eff_low)
+            if m:
+                tok = m.group(1).strip().lower()
+                if normalize_anomalous_attribute(tok, fallback="") == norm_a:
+                    return True
     return False
 
 
@@ -531,9 +546,9 @@ def apply_stability_and_break(
         result["payoff_damage"] = max(5, int(round(atk_val * 0.40)))
         spore_atk = int(round(float(t5_mods.get("spore_atk_debuff") or 0.0) * 100))
         if spore_atk > 0:
-            apply_status_effect(target, f"Spore Rupture (-30% DEF, -{spore_atk}% ATK, Anti-Heal) [2 turns]", source="anomaly_break")
+            apply_status_effect(target, f"Spore Rupture [-30% DEF] [-{spore_atk}% ATK] [Anti-Heal] [2 turns]", source="anomaly_break")
         else:
-            apply_status_effect(target, "Spore Rupture (-30% DEF, Anti-Heal) [2 turns]", source="anomaly_break")
+            apply_status_effect(target, "Spore Rupture [-30% DEF] [Anti-Heal] [2 turns]", source="anomaly_break")
     elif attr == "physical":
         result["payoff_name"] = "Trauma Rupture"
         result["payoff_damage"] = max(8, int(round(max_hp * 0.12)))
@@ -659,7 +674,13 @@ def compute_attribute_matchup_modifiers(
     dfd = defender or {}
 
     dfd_tags = {str(t).lower() for t in (dfd.get("tags") or [])}
-    is_ethereal = bool(dfd.get("is_ethereal") or "ethereal" in dfd_tags or "spirit" in dfd_tags or "phantom" in dfd_tags)
+    is_ethereal = bool(
+        dfd.get("is_ethereal")
+        or str(dfd.get("physicality") or "").strip().lower() == "non_corporeal"
+        or "ethereal" in dfd_tags
+        or "spirit" in dfd_tags
+        or "phantom" in dfd_tags
+    )
     is_boss = bool(dfd.get("is_boss") or str(dfd.get("rank") or "").lower() == "boss")
     is_cursed_or_undead = _is_cursed_or_undead_target(dfd)
     is_debuffed = _target_has_negative_status(dfd)
