@@ -304,6 +304,8 @@ def resolve_pre_turn_vitals_and_resources(
     staged_item_transfers: list[dict] = []
     staged_npc_gifts: list[dict] = []
     staged_npc_item_uses: list[dict] = []
+    staged_self_item_uses: list[dict] = []
+    staged_share_consumables: list[dict] = []
     staged_hostile_item_failures: list[dict] = []
     staged_physical_state_dirty = False
     authorized_temp_hp_by_user: dict[int, int] = {}
@@ -318,9 +320,20 @@ def resolve_pre_turn_vitals_and_resources(
     staged_extra_anomaly_lists: dict[str, list[dict]] = {}
     stage_directives: list[str] = []
 
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
     from mechanics.intimacy.intimate_excitement import is_intimate_action_label
+    from mechanics.items.consumables.usage import hydrate_session_npc_consumable_statuses
     from mechanics.narrative.scene.intent import classify_action_intent, IntentCategory, IntentContext
     from mechanics.phone import scenario_has_smartphone
+
+    in_desire_room_pre = bool(
+        is_session_in_desire_room(
+            session if isinstance(session, dict) else None,
+            session_id=int(session_id or 0) or None,
+        )
+    )
+    if isinstance(session, dict) and session_id:
+        hydrate_session_npc_consumable_statuses(session)
 
     for act in actions:
         if not isinstance(act, dict):
@@ -618,7 +631,7 @@ def resolve_pre_turn_vitals_and_resources(
             else:
                 try:
                     from mechanics.items.consumables.generators import generate_random_consumable
-                    rolled_item = generate_random_consumable(scenario=scen_key, party_level=char_level)
+                    rolled_item = generate_random_consumable(scenario=scen_key, party_level=char_level, context="explore")
                     item_str = rolled_item.get("formatted_string") or rolled_item.get("name")
                     item_display = rolled_item.get("name") or "Supply Cache"
                     if item_str:
@@ -685,7 +698,7 @@ def resolve_pre_turn_vitals_and_resources(
             elif any(kw in lbl_low for kw in ("forage ", "harvest ")) and not a_st["items_gained"]:
                 try:
                     from mechanics.items.consumables.generators import generate_random_consumable
-                    rolled_item = generate_random_consumable(scenario=scen_key, party_level=char_level)
+                    rolled_item = generate_random_consumable(scenario=scen_key, party_level=char_level, context="explore")
                     item_display = rolled_item.get("name") or "Foraged Supplies"
                     if item_display:
                         a_st["items_gained"].append(item_display)
@@ -825,9 +838,11 @@ def resolve_pre_turn_vitals_and_resources(
                 f"Narrate the physical scrape or strain."
             )
 
-        # 5. Deterministic Consumable Usage (D3 Atomic Staging when persist_db=False)
+        # 5. Deterministic Consumable Usage & Share Flow (D3 Atomic Staging when persist_db=False)
+        is_share_act = bool(intent == "share_consumable" or sub_intent_act == "share_consumable")
         is_consumable_act = (
-            intent not in ("gift_offer",)
+            not is_share_act
+            and intent not in ("gift_offer",)
             and sub_intent_act not in ("gift_offer",)
             and (
                 stat == "ITEM"
@@ -836,7 +851,85 @@ def resolve_pre_turn_vitals_and_resources(
                 or any(kw in lbl_low for kw in ("drink potion", "use potion", "consume potion", "take potion", "drink mana", "use healing", "drink elixir"))
             )
         )
-        if is_consumable_act and actor_inv:
+        if is_share_act and actor_inv:
+            from mechanics.items.consumables import can_share_consumable
+            from mechanics.items.consumables.usage import share_consumable_with_target
+
+            matched_share = None
+            req_sh_iid = act.get("item_id") or ((act.get("item") or {}).get("id") if isinstance(act.get("item"), dict) else None)
+            if req_sh_iid is not None:
+                try:
+                    sh_iid = int(req_sh_iid)
+                    matched_share = next((inv_it for inv_it in actor_inv if isinstance(inv_it, dict) and int(inv_it.get("id") or 0) == sh_iid), None)
+                except (TypeError, ValueError):
+                    matched_share = None
+            if matched_share is None:
+                sh_cand = str((act.get("item") or {}).get("name") or act.get("item_name") or "").strip().lower()
+                if sh_cand:
+                    matched_share = next(
+                        (inv_it for inv_it in actor_inv if isinstance(inv_it, dict) and (sh_cand in str(inv_it.get("name") or "").lower() or str(inv_it.get("name") or "").lower() in sh_cand)),
+                        None,
+                    )
+            if matched_share and can_share_consumable(matched_share):
+                sh_ttype = str(act.get("target_type") or "").strip().lower() or (
+                    "player" if act.get("target_user_id") else "npc"
+                )
+                sh_tname = str(
+                    act.get("target_name")
+                    or act.get("target_npc")
+                    or (session.get("dialogue_partner") if isinstance(session, dict) else "")
+                    or "Companion"
+                ).strip()
+                sh_tuid = act.get("target_user_id")
+                sh_id = matched_share.get("id")
+                if not in_desire_room_pre:
+                    try:
+                        actor_inv.remove(matched_share)
+                    except ValueError:
+                        pass
+                    a_st["items_lost"].append(matched_share["name"])
+                    all_items_lost.append(matched_share["name"])
+                if persist_db:
+                    ok_sh, _msg_sh, sh_info = share_consumable_with_target(
+                        actor_uid,
+                        matched_share,
+                        sh_ttype,
+                        sh_tname,
+                        session=session,
+                        target_user_id=int(sh_tuid) if sh_tuid is not None else None,
+                    )
+                    consumed_items.append({
+                        "user_id": actor_uid,
+                        "actor_user_id": actor_uid,
+                        "item_id": sh_id,
+                        "item_name": matched_share["name"],
+                        "hp_restore": 0,
+                        "mp_restore": 0,
+                        "_persisted_in_db": bool(ok_sh),
+                    })
+                    if ok_sh and sh_info.get("stage_direction"):
+                        stage_directives.append(str(sh_info["stage_direction"]))
+                else:
+                    consumed_items.append({
+                        "user_id": actor_uid,
+                        "actor_user_id": actor_uid,
+                        "item_id": sh_id,
+                        "item_name": matched_share["name"],
+                        "hp_restore": 0,
+                        "mp_restore": 0,
+                        "_persisted_in_db": True,
+                    })
+                    staged_share_consumables.append({
+                        "user_id": actor_uid,
+                        "item": dict(matched_share),
+                        "target_type": sh_ttype,
+                        "target_name": sh_tname,
+                        "target_user_id": int(sh_tuid) if sh_tuid is not None else None,
+                    })
+                    stage_directives.append(
+                        f"[STAGE DIRECTION — SHARED CONSUMABLE]: {char_name} shared {matched_share['name']} with {sh_tname}. Narrate the warm shared moment."
+                    )
+        elif is_consumable_act and actor_inv:
             matched_item = None
             req_use_iid = act.get("item_id") or ((act.get("item") or {}).get("id") if isinstance(act.get("item"), dict) else None)
             if req_use_iid is not None:
@@ -870,12 +963,18 @@ def resolve_pre_turn_vitals_and_resources(
                     apply_item_to_target,
                     classify_consumable_usage_mode,
                     is_hostile_or_covert_consumable,
+                    normalize_consumable_metadata,
+                    parse_consumable_metadata,
                     parse_item_effect,
                 )
                 use_ttype = str(act.get("target_type") or "").strip().lower()
                 use_tname = str(act.get("target_name") or act.get("target_character") or act.get("target_npc") or "").strip()
                 if not use_ttype:
                     use_ttype = "player" if (act.get("target_user_id") or (use_tname and use_tname.lower() in char_by_name)) else "self"
+
+                norm_item_meta = normalize_consumable_metadata(parse_consumable_metadata(matched_item), matched_item)
+                arch_id_act = str(norm_item_meta.get("archetype_id") or "").strip().lower()
+                narr_eff_act = str(norm_item_meta.get("narrative_effect") or "").strip().lower()
 
                 if use_ttype in ("npc", "contact", "companion"):
                     eff_npc_name = use_tname or str(session.get("dialogue_partner") if isinstance(session, dict) else "") or "NPC"
@@ -884,16 +983,17 @@ def resolve_pre_turn_vitals_and_resources(
                         or (use_ttype != "companion" and is_hostile_or_covert_consumable(matched_item))
                     )
                     it_id = matched_item.get("id")
-                    try:
-                        actor_inv.remove(matched_item)
-                    except ValueError:
-                        pass
-                    a_st["items_lost"].append(matched_item["name"])
-                    all_items_lost.append(matched_item["name"])
+                    if not in_desire_room_pre:
+                        try:
+                            actor_inv.remove(matched_item)
+                        except ValueError:
+                            pass
+                        a_st["items_lost"].append(matched_item["name"])
+                        all_items_lost.append(matched_item["name"])
 
                     if is_hostile_use and not succeeded:
                         persisted_fail_rem = False
-                        if persist_db:
+                        if persist_db and not in_desire_room_pre:
                             if it_id:
                                 persisted_fail_rem = bool(db.remove_item(actor_uid, int(it_id)))
                             else:
@@ -903,6 +1003,11 @@ def resolve_pre_turn_vitals_and_resources(
                                     db.update_relationship_score(session_id, eff_npc_name, delta_score=-15)
                                 except Exception:
                                     pass
+                        elif persist_db and in_desire_room_pre and session_id and eff_npc_name:
+                            try:
+                                db.update_relationship_score(session_id, eff_npc_name, delta_score=-15)
+                            except Exception:
+                                pass
                         consumed_items.append({
                             "user_id": actor_uid,
                             "actor_user_id": actor_uid,
@@ -910,9 +1015,9 @@ def resolve_pre_turn_vitals_and_resources(
                             "item_name": matched_item["name"],
                             "hp_restore": 0,
                             "mp_restore": 0,
-                            "_persisted_in_db": persisted_fail_rem,
+                            "_persisted_in_db": persisted_fail_rem or in_desire_room_pre,
                         })
-                        if not persist_db:
+                        if not persist_db and not in_desire_room_pre:
                             staged_consumable_removals.append({
                                 "user_id": actor_uid,
                                 "item_id": it_id,
@@ -927,7 +1032,7 @@ def resolve_pre_turn_vitals_and_resources(
                             "_persisted_in_db": bool(persist_db),
                         })
                         stage_directives.append(
-                            f"[STAGE DIRECTION — COVERT/HOSTILE ITEM FAILED]: {eff_npc_name} caught or resisted {char_name}'s attempt to use '{matched_item['name']}'! (-15 Affinity, suspicion spiked). The item was wasted. Narrate {eff_npc_name} reacting sharply."
+                            f"[STAGE DIRECTION — COVERT/HOSTILE ITEM FAILED]: {eff_npc_name} caught or resisted {char_name}'s attempt to use '{matched_item['name']}'. The item was wasted. Narrate {eff_npc_name} reacting sharply."
                         )
                     else:
                         persisted_npc_use = False
@@ -948,7 +1053,7 @@ def resolve_pre_turn_vitals_and_resources(
                             "item_name": matched_item["name"],
                             "hp_restore": 0,
                             "mp_restore": 0,
-                            "_persisted_in_db": persisted_npc_use,
+                            "_persisted_in_db": persisted_npc_use or in_desire_room_pre,
                         })
                         if not persist_db:
                             staged_npc_item_uses.append({
@@ -958,7 +1063,23 @@ def resolve_pre_turn_vitals_and_resources(
                                 "target_name": eff_npc_name,
                                 "_persisted_in_db": False,
                             })
-                        if is_hostile_use:
+                        if arch_id_act == "aphrodisiac_elixir" or narr_eff_act == "aphrodisiac_elixir":
+                            stage_directives.append(
+                                f"[STAGE DIRECTION — ITEM EFFECT APPLIED]: {matched_item['name']} took effect on {eff_npc_name}, leaving them flushed and visibly aroused. Narrate {eff_npc_name}'s sensory reaction."
+                            )
+                        elif arch_id_act == "sleeping_draught" or narr_eff_act == "sleeping_draught":
+                            stage_directives.append(
+                                f"[STAGE DIRECTION — ITEM EFFECT APPLIED]: {matched_item['name']} took effect on {eff_npc_name}, leaving them heavy-lidded and drowsy. Narrate {eff_npc_name}'s sluggish response."
+                            )
+                        elif arch_id_act == "truth_serum" or narr_eff_act == "truth_serum":
+                            stage_directives.append(
+                                f"[STAGE DIRECTION — ITEM EFFECT APPLIED]: {matched_item['name']} took effect on {eff_npc_name}, leaving them unusually candid and relaxed. Narrate {eff_npc_name} opening up."
+                            )
+                        elif arch_id_act == "covert_toxin" or narr_eff_act == "covert_toxin":
+                            stage_directives.append(
+                                f"[STAGE DIRECTION — ITEM EFFECT APPLIED]: {matched_item['name']} took effect on {eff_npc_name}, leaving them pale and visibly weakened. Narrate the subtle onset."
+                            )
+                        elif is_hostile_use:
                             stage_directives.append(
                                 f"[STAGE DIRECTION — ITEM EFFECT APPLIED]: {char_name} succeeded in administering '{matched_item['name']}' to {eff_npc_name}. Narrate the item taking effect cleanly."
                             )
@@ -993,28 +1114,17 @@ def resolve_pre_turn_vitals_and_resources(
                     parsed_eff = parse_item_effect(matched_item) if isinstance(matched_item, dict) else {}
                     hp_rest = int(parsed_eff.get("hp_restore", 0) or 0)
                     mp_rest = int(parsed_eff.get("mp_restore", 0) or 0)
-
-                    raw_eff = str(matched_item.get("effect", "") or "")
-                    if hp_rest == 0:
-                        m_hp = re.search(r'(?:heal|restor(?:e|es)|\+)\s*(\d+)\s*hp', raw_eff, re.I)
-                        if m_hp:
-                            hp_rest = int(m_hp.group(1))
-                    if mp_rest == 0:
-                        m_mp = re.search(r'(?:restor(?:e|es)|\+)\s*(\d+)\s*mp', raw_eff, re.I)
-                        if m_mp:
-                            mp_rest = int(m_mp.group(1))
-
                     u_mode = classify_consumable_usage_mode(matched_item)
-                    if hp_rest == 0 and mp_rest == 0 and u_mode != "narrative":
-                        it_low = matched_item.get("name", "").lower()
-                        if any(k in it_low for k in ("health", "healing", "heal", "salve")):
-                            hp_rest = 35
-                        elif any(k in it_low for k in ("mana", "magic", "ether")):
-                            mp_rest = 20
 
                     is_hp_full = recip_hp >= recip_max_hp
                     is_mp_full = recip_mp >= recip_max_mp
-                    has_extra_mech = bool(parsed_eff.get("cure_status") or parsed_eff.get("buffs"))
+                    has_extra_mech = bool(
+                        parsed_eff.get("cure_status")
+                        or parsed_eff.get("buffs")
+                        or parsed_eff.get("buff_slot")
+                        or parsed_eff.get("tactical_kind")
+                        or norm_item_meta.get("thermal_effect")
+                    )
 
                     wasted = False
                     if u_mode == "mechanical" and not has_extra_mech:
@@ -1031,48 +1141,54 @@ def resolve_pre_turn_vitals_and_resources(
                         )
                     else:
                         it_id = matched_item.get("id")
-                        try:
-                            actor_inv.remove(matched_item)
-                        except ValueError:
-                            pass
-                        a_st["items_lost"].append(matched_item["name"])
-                        all_items_lost.append(matched_item["name"])
+                        if not in_desire_room_pre:
+                            try:
+                                actor_inv.remove(matched_item)
+                            except ValueError:
+                                pass
+                            a_st["items_lost"].append(matched_item["name"])
+                            all_items_lost.append(matched_item["name"])
                         consumed_items.append({
                             "user_id": recip_uid,
                             "actor_user_id": actor_uid,
                             "item_id": it_id,
                             "item_name": matched_item["name"],
-                            "hp_restore": hp_rest,
-                            "mp_restore": mp_rest,
-                            "_persisted_in_db": bool(persist_db),
+                            "hp_restore": 0,
+                            "mp_restore": 0,
+                            "_persisted_in_db": True,
                         })
-                        recip_st["hp_delta"] += hp_rest
-                        recip_st["mp_delta"] += mp_rest
-                        recip_st["consumable_hp_gain"] += hp_rest
-                        recip_st["consumable_mp_gain"] += mp_rest
-                        if parsed_eff.get("cure_status"):
-                            for cs in parsed_eff["cure_status"]:
-                                if cs not in recip_st["status_effects"]:
-                                    recip_st["status_effects"].append(cs)
+                        eff_self_ttype = "player" if recip_uid != actor_uid else "self"
+                        eff_self_tname = str(target_char.get("name") or "self") if recip_uid != actor_uid else "self"
                         if persist_db:
-                            if it_id:
-                                db.remove_item(actor_uid, it_id)
-                            else:
-                                db.remove_item_by_name(actor_uid, matched_item["name"])
-                            if hp_rest > 0 or mp_rest > 0:
-                                db.apply_hp_mp_delta(recip_uid, hp_delta=hp_rest, mp_delta=mp_rest)
-                            if parsed_eff.get("cure_status"):
-                                for cs in parsed_eff["cure_status"]:
-                                    db.remove_status_effect(recip_uid, cs)
+                            apply_item_to_target(
+                                actor_uid,
+                                matched_item,
+                                eff_self_ttype,
+                                eff_self_tname,
+                                session=session,
+                                target_user_id=recip_uid if recip_uid != actor_uid else None,
+                                mode="use",
+                            )
+                            fresh_t = (
+                                db.get_character_by_id(target_char["id"])
+                                if target_char.get("id")
+                                else db.get_character(recip_uid, session_id=session_id or None)
+                            )
+                            if isinstance(fresh_t, dict):
+                                for _fk in ("hp", "mp", "temp_hp", "status_effects"):
+                                    if _fk in fresh_t:
+                                        target_char[_fk] = fresh_t[_fk]
                         else:
-                            staged_consumable_removals.append({
+                            staged_self_item_uses.append({
                                 "user_id": actor_uid,
-                                "item_id": it_id,
-                                "item_name": matched_item["name"],
+                                "target_user_id": recip_uid,
+                                "item": dict(matched_item),
+                                "target_type": eff_self_ttype,
+                                "target_name": eff_self_tname,
                             })
                         t_disp = f" on {target_char.get('name', 'teammate')}" if recip_uid != actor_uid else ""
                         stage_directives.append(
-                            f"[STAGE DIRECTION — ITEM CONSUMED]: {char_name} used '{matched_item['name']}'{t_disp} (+{hp_rest} HP, +{mp_rest} MP). Narrate using this item."
+                            f"[STAGE DIRECTION — ITEM CONSUMED]: {char_name} used '{matched_item['name']}'{t_disp}, feeling its effects take hold. Narrate using this item."
                         )
 
         # 6. Deterministic Pickpocketing & Theft (D3, D17)
@@ -1180,6 +1296,8 @@ def resolve_pre_turn_vitals_and_resources(
         "staged_item_transfers": staged_item_transfers,
         "staged_npc_gifts": staged_npc_gifts,
         "staged_npc_item_uses": staged_npc_item_uses,
+        "staged_self_item_uses": staged_self_item_uses,
+        "staged_share_consumables": staged_share_consumables,
         "staged_hostile_item_failures": staged_hostile_item_failures,
         "staged_physical_state": (session.get("physical_state") if staged_physical_state_dirty and isinstance(session, dict) else None),
         "authorized_gold_spend_by_user": authorized_gold_spend_by_user,
@@ -2080,6 +2198,66 @@ def apply_outcome(
 
         first_char_id = party[0][0]["id"] if party else 0
         first_char_name = party[0][0].get("name", "Player") if party else "Player"
+        if isinstance(_pv_ooc, dict) and (
+            _pv_ooc.get("staged_self_item_uses") or _pv_ooc.get("staged_share_consumables")
+        ):
+            from mechanics.items.consumables.usage import (
+                apply_item_to_target as _apply_item_staged,
+                share_consumable_with_target as _share_item_staged,
+            )
+
+            _touched_uids: set[int] = set()
+            for _su in (_pv_ooc.get("staged_self_item_uses") or []):
+                if not isinstance(_su, dict):
+                    continue
+                _su_uid = int(_su.get("user_id") or 0)
+                _su_tuid = _su.get("target_user_id")
+                _su_item = _su.get("item") if isinstance(_su.get("item"), dict) else {}
+                if _su_uid and _su_item:
+                    _apply_item_staged(
+                        _su_uid,
+                        _su_item,
+                        str(_su.get("target_type") or "self"),
+                        str(_su.get("target_name") or "self"),
+                        session=session,
+                        target_user_id=int(_su_tuid) if _su_tuid is not None else None,
+                        mode="use",
+                    )
+                    _touched_uids.add(_su_uid)
+                    if _su_tuid is not None:
+                        _touched_uids.add(int(_su_tuid))
+            for _sh in (_pv_ooc.get("staged_share_consumables") or []):
+                if not isinstance(_sh, dict):
+                    continue
+                _sh_uid = int(_sh.get("user_id") or 0)
+                _sh_tuid = _sh.get("target_user_id")
+                _sh_item = _sh.get("item") if isinstance(_sh.get("item"), dict) else {}
+                if _sh_uid and _sh_item:
+                    _share_item_staged(
+                        _sh_uid,
+                        _sh_item,
+                        str(_sh.get("target_type") or "npc"),
+                        str(_sh.get("target_name") or "Companion"),
+                        session=session,
+                        target_user_id=int(_sh_tuid) if _sh_tuid is not None else None,
+                    )
+                    _touched_uids.add(_sh_uid)
+                    if _sh_tuid is not None:
+                        _touched_uids.add(int(_sh_tuid))
+            if _touched_uids:
+                for _p_c, _p_inv in party:
+                    if isinstance(_p_c, dict) and _p_c.get("user_id") is not None and int(_p_c["user_id"]) in _touched_uids:
+                        _fresh_pc = (
+                            db.get_character_by_id(_p_c["id"])
+                            if _p_c.get("id")
+                            else db.get_character(int(_p_c["user_id"]), session_id=session_id)
+                        )
+                        if isinstance(_fresh_pc, dict):
+                            for _fk in ("hp", "mp", "temp_hp", "status_effects"):
+                                if _fk in _fresh_pc:
+                                    _p_c[_fk] = _fresh_pc[_fk]
+                _pv_ooc["staged_self_item_uses"] = []
+                _pv_ooc["staged_share_consumables"] = []
         if not _is_sim_exit_turn and not _is_des_exit_turn:
             _reduce_vitals_and_inventory(session_id, session, party, outcome, mp_already_spent, scen_key, is_combat, items_gained_by_user, actions=actions, deferred_regen_targets=_deferred_regen_targets, deferred_tail_writes=deferred_tail_writes)
         if not _in_sim_turn and not _in_des_turn and isinstance(outcome, dict) and isinstance(outcome.get("_site_items_gained"), dict):
@@ -2222,12 +2400,22 @@ def apply_outcome(
                 _reduce_media_capture(session_id, session, party, outcome, actions, scen_key, items_gained_by_user)
                 _reduce_entities_and_gifts(session_id, session, outcome, party, actions, is_combat, scen_key, deferred_regen_targets=_deferred_regen_targets)
             if not _is_des_exit_turn:
+                _social_actions = [
+                    _sa for _sa in (actions or ())
+                    if not (
+                        isinstance(_sa, dict)
+                        and (
+                            str(_sa.get("intent") or "").strip().lower() == "share_consumable"
+                            or str(_sa.get("sub_intent") or "").strip().lower() in ("share_consumable", "covert_dose", "force_consume")
+                        )
+                    )
+                ]
                 _reduce_social_and_milestones(
                     session_id,
                     session,
                     party,
                     outcome,
-                    actions,
+                    _social_actions,
                     scen_key,
                     items_gained_by_user,
                     first_char_id,
@@ -2418,6 +2606,15 @@ def apply_outcome(
                             ctx.invalidate("spatial_graph")
                 except Exception as _sr_e:
                     log.warning("Failed recording turn scene residue: %s", _sr_e)
+        if isinstance(session, dict) and session_id:
+            try:
+                from mechanics.items.consumables.usage import hydrate_session_npc_consumable_statuses
+
+                hydrate_session_npc_consumable_statuses(session)
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception as _hyd_post_err:
+                log.debug("Post-outcome NPC consumable status hydration skipped: %s", _hyd_post_err)
         # ── Nearby Enemies & Player Resonance Pips Persistence ──
         _combined_sess_upd: dict[str, Any] = {}
         if isinstance(outcome, dict) and session_id:

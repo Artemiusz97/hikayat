@@ -13,7 +13,7 @@ from content import scenario_data
 from mechanics.characters.rosters.origin_mode import is_child_player_profile
 from mechanics.world.locations.seeds import get_detailed_node_props
 from models.llm_schemas import _coerce_prop_action, _coerce_target_prop_slug
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 from .models import _get_turn_service, get_active_turn_timer, log, logger
 
 
@@ -224,6 +224,122 @@ async def _is_target_npc_child(
     if not str(dp_name or "").strip():
         return False
     return bool(await _find_first_child_npc_target(session_obj, [dp_name], char_id_val, scen_str))
+
+
+def _match_consumable_from_inventory(
+    text: str,
+    inventory: Optional[Sequence[Mapping[str, Any]]],
+    *,
+    preferred_name: str = "",
+) -> Optional[Dict[str, Any]]:
+    """Find the best matching inventory item referenced by `preferred_name` or `text`."""
+    if not inventory:
+        return None
+    pref_low = str(preferred_name or "").strip().lower()
+    if pref_low:
+        exact = next(
+            (dict(it) for it in inventory if isinstance(it, Mapping) and str(it.get("name") or "").strip().lower() == pref_low),
+            None,
+        )
+        if exact is not None:
+            return exact
+        sub = next(
+            (
+                dict(it)
+                for it in inventory
+                if isinstance(it, Mapping)
+                and str(it.get("name") or "").strip()
+                and (pref_low in str(it.get("name") or "").lower() or str(it.get("name") or "").lower() in pref_low)
+            ),
+            None,
+        )
+        if sub is not None:
+            return sub
+    text_low = str(text or "").strip().lower()
+    if not text_low:
+        return None
+    best: Optional[Dict[str, Any]] = None
+    best_len = 0
+    for it in inventory:
+        if not isinstance(it, Mapping):
+            continue
+        nm = str(it.get("name") or "").strip().lower()
+        if nm and nm in text_low and len(nm) > best_len:
+            best = dict(it)
+            best_len = len(nm)
+    return best
+
+
+async def _validate_consumable_turn_guards(
+    *,
+    item: Mapping[str, Any],
+    session: Optional[Dict[str, Any]],
+    session_id: int,
+    char: Mapping[str, Any],
+    target_type: str,
+    target_name: str,
+    target_user_id: Optional[int],
+    in_combat: bool,
+    is_gift: bool = False,
+    is_share: bool = False,
+) -> None:
+    """Enforce Option 1 combat guards, OOC covert guards, child-alcohol, and NSFW gates."""
+    from mechanics.items.consumables import (
+        can_share_consumable,
+        is_combat_quick_belt_consumable,
+        normalize_consumable_metadata,
+        parse_consumable_metadata,
+    )
+
+    norm = normalize_consumable_metadata(parse_consumable_metadata(item), item)
+    arch_id = str(norm.get("archetype_id") or "").strip().lower()
+    narr_eff = str(norm.get("narrative_effect") or "").strip().lower()
+    role = str(norm.get("consumable_role") or "").strip().lower()
+
+    if is_share:
+        if in_combat:
+            raise ValueError("Meals and drinks can only be shared outside combat.")
+        if not can_share_consumable(item):
+            raise ValueError("Only food and drinks can be shared.")
+    elif in_combat and not is_gift:
+        if role in ("food", "drink"):
+            raise ValueError("Food and drinks can only be consumed outside combat.")
+        if (
+            arch_id in ("truth_serum", "sleeping_draught", "covert_toxin")
+            or narr_eff in ("truth_serum", "sleeping_draught", "covert_toxin")
+        ):
+            raise ValueError("Covert vials (truth serum, sleeping draught, covert toxin) can only be used outside combat.")
+        if not is_combat_quick_belt_consumable(item):
+            raise ValueError("This item cannot be used in combat.")
+
+    scen_str = str((session or {}).get("scenario") or char.get("scenario") or "fantasy")
+    is_nsfw = bool(scenario_data.is_nsfw_scenario(scen_str))
+    pc_is_child = bool(is_child_player_profile(session, char))
+    tgt_is_child = False
+    ttype_low = str(target_type or "self").strip().lower()
+    if ttype_low == "player" and target_user_id is not None:
+        tgt_char = await adb(db.get_character, int(target_user_id), session_id=session_id)
+        if isinstance(tgt_char, Mapping):
+            tgt_is_child = bool(is_child_player_profile(session, tgt_char))
+    elif ttype_low in ("npc", "contact", "companion") and target_name:
+        tgt_is_child = await _is_target_npc_child(session, target_name, int(char.get("id") or 0), scen_str)
+
+    is_nsfw_item = bool(
+        norm.get("requires_nsfw")
+        or arch_id in ("aphrodisiac_elixir", "pheromone_perfume", "warming_massage_oil")
+        or narr_eff in ("aphrodisiac_elixir", "pheromone_perfume", "warming_massage_oil")
+    )
+    if is_nsfw_item and (not is_nsfw or pc_is_child or tgt_is_child):
+        raise ValueError("Adult narrative consumables cannot be used in SFW scenarios or with child characters.")
+
+    if bool(norm.get("is_alcohol") or arch_id == "alcohol_spirit") and (pc_is_child or tgt_is_child):
+        raise ValueError("Alcoholic consumables cannot be used by or shared with child characters.")
+
+    if (
+        arch_id in ("covert_toxin", "sleeping_draught", "truth_serum")
+        or narr_eff in ("covert_toxin", "sleeping_draught", "truth_serum")
+    ) and (pc_is_child or tgt_is_child):
+        raise ValueError("Covert vials cannot be used by or against child characters.")
 
 
 def _safe_int(val: Any, default: int = 0) -> int:
@@ -1661,6 +1777,11 @@ async def prepare_and_roll_action(
         raise LookupError("Character not found")
     char = dict(_pre_bundle["char"])
 
+    if isinstance(session, dict) and session.get("id"):
+        from mechanics.items.consumables.usage import hydrate_session_npc_consumable_statuses
+
+        await adb(hydrate_session_npc_consumable_statuses, session)
+
     if isinstance(session, dict) and session.get("id") and "_world_events_snapshot" not in session:
         we_snap_val = _pre_bundle.get("world_events_snapshot")
         session["_world_events_snapshot"] = we_snap_val if we_snap_val is not None else {}
@@ -1786,7 +1907,7 @@ async def prepare_and_roll_action(
         if not has_dialogue_exit_choice(choices):
             choices = await adb(ensure_active_dialogue_exit_choice, choices, session=session)
 
-    if (req_intent in ("use_item", "gift_offer") or req_item_id is not None) and not direct_choice and choice_index is None:
+    if (req_intent in ("use_item", "gift_offer", "share_consumable") or req_item_id is not None) and not direct_choice and choice_index is None:
         from mechanics.combat import is_in_combat as _early_is_combat
         from mechanics.items.consumables import (
             classify_consumable_usage_mode,
@@ -1830,7 +1951,47 @@ async def prepare_and_roll_action(
                 eff_target_uid = None
         in_combat_early = bool(isinstance(session, dict) and _early_is_combat(session))
 
-        if req_intent == "gift_offer":
+        await _validate_consumable_turn_guards(
+            item=matched_db_item,
+            session=session,
+            session_id=session_id,
+            char=char,
+            target_type=eff_target_type,
+            target_name=eff_target_name,
+            target_user_id=eff_target_uid,
+            in_combat=in_combat_early,
+            is_gift=(req_intent == "gift_offer"),
+            is_share=(req_intent == "share_consumable"),
+        )
+
+        if req_intent == "share_consumable":
+            if eff_target_type == "self" or not eff_target_name or eff_target_name.lower() in ("self", "yourself", "me"):
+                raise ValueError("Select a companion, NPC, or party member to share this with.")
+            if eff_target_type == "player" and eff_target_uid is not None:
+                if int(eff_target_uid) == int(user_id):
+                    raise ValueError("Select another player or NPC to share this with.")
+                if session_id:
+                    allowed_uids = set(await adb(db.get_session_participant_user_ids, int(session_id)) or [])
+                    if allowed_uids and int(eff_target_uid) not in allowed_uids:
+                        raise ValueError("Selected partner is not in this session.")
+            chosen = {
+                "stat": "NONE",
+                "requirement": 0,
+                "mp_cost": 0,
+                "label": custom_text or f"Share {matched_db_item['name']} with {eff_target_name}",
+                "action_category": "social",
+                "intent": "share_consumable",
+                "sub_intent": "share_consumable",
+                "item_id": matched_db_item.get("id"),
+                "item_name": matched_db_item.get("name", ""),
+                "item": dict(matched_db_item),
+                "target_type": eff_target_type or "npc",
+                "target_npc": eff_target_name,
+                "target_name": eff_target_name,
+                "target_user_id": eff_target_uid,
+                "item_consumed": False,
+            }
+        elif req_intent == "gift_offer":
             if in_combat_early:
                 raise ValueError("Cannot give gifts during combat.")
             if bool(matched_db_item.get("equipped")):
@@ -1887,8 +2048,16 @@ async def prepare_and_roll_action(
                     )
                     if is_aphrodisiac and session_id:
                         npc_contact = await adb(db.get_contact, int(session_id), eff_target_name.lower().replace(" ", "_"), int(char.get("id", 0) or 0))
+                        if not npc_contact:
+                            all_contacts = await adb(db.get_contacts, int(session_id), int(char.get("id", 0) or 0)) or []
+                            eff_low_c = eff_target_name.strip().lower()
+                            npc_contact = next(
+                                (c for c in all_contacts if str(c.get("name") or "").strip().lower() == eff_low_c),
+                                None,
+                            )
                         c_score = int((npc_contact or {}).get("relationship_score") or 0)
-                        if c_score >= 60:
+                        c_track = str((npc_contact or {}).get("relationship_track") or (npc_contact or {}).get("track") or "").strip().lower()
+                        if c_score >= 60 or c_track == "romantic":
                             hostile_cov = False
                 if hostile_cov:
                     if is_stealth_req or (isinstance(session, dict) and _early_is_hidden(session, user_id)):
@@ -2277,6 +2446,97 @@ async def prepare_and_roll_action(
                 )
             chosen["label"] = custom_text
             chosen["text"] = custom_text
+            from mechanics.combat import is_in_combat as _custom_is_combat
+            from mechanics.narrative.scene.intent import (
+                IntentCategory as _CustomIntentCat,
+                IntentContext as _CustomIntentCtx,
+                classify_action_intent as _custom_cls_intent,
+                classify_consumable_text_intent as _custom_cons_cls,
+            )
+
+            _in_cbt_custom = bool(isinstance(session, dict) and _custom_is_combat(session))
+            _custom_npc_names = [
+                str(n.get("name") or "")
+                for n in (session.get("current_npcs") or [])
+                if isinstance(n, Mapping) and n.get("name")
+            ] if isinstance(session, dict) else []
+            _custom_dps = get_session_dialogue_partners(session) if isinstance(session, dict) else []
+            _custom_ictx = _CustomIntentCtx(
+                dialogue_partner=_custom_dps[0] if _custom_dps else "",
+                dialogue_partners=_custom_dps,
+                present_npcs=_custom_npc_names,
+            )
+            _parsed_cons_intent = _custom_cls_intent(custom_text, context=_custom_ictx)
+            _cons_verb_info = _custom_cons_cls(custom_text, context=_custom_ictx)
+            _is_share_custom = bool(
+                _parsed_cons_intent.category == _CustomIntentCat.SHARE_CONSUMABLE
+                or str(chosen.get("intent") or "").strip().lower() == "share_consumable"
+            )
+            if _is_share_custom:
+                _matched_share_item = _match_consumable_from_inventory(
+                    custom_text,
+                    inventory,
+                    preferred_name=_cons_verb_info.get("item_name") or _parsed_cons_intent.sub_target or str(chosen.get("item_name") or ""),
+                )
+                if _in_cbt_custom:
+                    raise ValueError("Meals and drinks can only be shared outside combat.")
+                if _matched_share_item is not None:
+                    _share_tgt = (
+                        req_target_npc
+                        or _parsed_cons_intent.target_entity
+                        or _cons_verb_info.get("target_entity")
+                        or str(chosen.get("target_npc") or "")
+                        or (_custom_dps[0] if _custom_dps else "")
+                    )
+                    if not _share_tgt:
+                        raise ValueError("Specify a companion, NPC, or party member to share with.")
+                    await _validate_consumable_turn_guards(
+                        item=_matched_share_item,
+                        session=session,
+                        session_id=session_id,
+                        char=char,
+                        target_type="npc",
+                        target_name=_share_tgt,
+                        target_user_id=None,
+                        in_combat=_in_cbt_custom,
+                        is_share=True,
+                    )
+                    chosen.update({
+                        "stat": "NONE",
+                        "requirement": 0,
+                        "mp_cost": 0,
+                        "action_category": "social",
+                        "intent": "share_consumable",
+                        "sub_intent": "share_consumable",
+                        "item_id": _matched_share_item.get("id"),
+                        "item_name": _matched_share_item.get("name", ""),
+                        "item": dict(_matched_share_item),
+                        "target_type": "npc",
+                        "target_npc": _share_tgt,
+                        "target_name": _share_tgt,
+                        "item_consumed": False,
+                    })
+            elif _in_cbt_custom and (
+                _cons_verb_info.get("verb_class") in ("eat_drink", "use", "dose")
+                or str(chosen.get("intent") or "").strip().lower() == "use_item"
+                or str(chosen.get("stat") or "").strip().upper() == "ITEM"
+            ):
+                _matched_cbt_item = chosen.get("item") if isinstance(chosen.get("item"), Mapping) else _match_consumable_from_inventory(
+                    custom_text,
+                    inventory,
+                    preferred_name=_cons_verb_info.get("item_name") or str(chosen.get("item_name") or ""),
+                )
+                if _matched_cbt_item is not None:
+                    await _validate_consumable_turn_guards(
+                        item=_matched_cbt_item,
+                        session=session,
+                        session_id=session_id,
+                        char=char,
+                        target_type=str(chosen.get("target_type") or "self"),
+                        target_name=str(chosen.get("target_npc") or chosen.get("target_name") or "self"),
+                        target_user_id=chosen.get("target_user_id"),
+                        in_combat=True,
+                    )
             if is_custom and session_id:
                 _t_qid = str(classification.get("targets_quest_id") or "").strip()
                 if _t_qid:
@@ -2301,6 +2561,40 @@ async def prepare_and_roll_action(
                                 chosen["approach"] = _q_app
     else:
         raise ValueError("Must provide choice_index, direct_choice, or custom_action_text")
+
+    _chosen_intent_low = str(chosen.get("intent") or "").strip().lower()
+    _chosen_sub_low = str(chosen.get("sub_intent") or "").strip().lower()
+    if (
+        _chosen_intent_low in ("use_item", "share_consumable")
+        or _chosen_sub_low in ("use_item", "share_consumable", "covert_dose", "persuade_consume", "force_consume")
+        or str(chosen.get("stat") or "").strip().upper() == "ITEM"
+    ):
+        _guard_item = chosen.get("item") if isinstance(chosen.get("item"), Mapping) else None
+        if _guard_item is None and (chosen.get("item_id") is not None or chosen.get("item_name")):
+            if inventory is None:
+                inventory = await adb(db.get_inventory, user_id)
+            _g_iid = chosen.get("item_id")
+            if _g_iid is not None:
+                try:
+                    _guard_item = next((dict(it) for it in (inventory or []) if isinstance(it, Mapping) and int(it.get("id") or 0) == int(_g_iid)), None)
+                except (TypeError, ValueError):
+                    _guard_item = None
+            if _guard_item is None and chosen.get("item_name"):
+                _guard_item = _match_consumable_from_inventory("", inventory, preferred_name=str(chosen.get("item_name") or ""))
+        if _guard_item is not None:
+            from mechanics.combat import is_in_combat as _final_is_combat
+
+            await _validate_consumable_turn_guards(
+                item=_guard_item,
+                session=session,
+                session_id=session_id,
+                char=char,
+                target_type=str(chosen.get("target_type") or "self"),
+                target_name=str(chosen.get("target_npc") or chosen.get("target_name") or "self"),
+                target_user_id=chosen.get("target_user_id"),
+                in_combat=bool(isinstance(session, dict) and _final_is_combat(session)),
+                is_share=(_chosen_intent_low == "share_consumable" or _chosen_sub_low == "share_consumable"),
+            )
 
     if (
         not is_custom
