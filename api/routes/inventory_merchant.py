@@ -2848,6 +2848,9 @@ async def get_merchant_workshop(
     user_id: int = Query(...),
     merchant_type: str | None = Query(None),
     is_phone_shop: bool = Query(False),
+    preview_theme: str | None = Query(None),
+    preview_item_id: int | None = Query(None),
+    preview_affix_key: str | None = Query(None),
     request: Request = None,
 ):
     """Evaluates physical workshop capabilities, venue caps, and upgrade eligibility for player gear."""
@@ -2943,6 +2946,9 @@ async def get_merchant_workshop(
                     discount_pct=disc_pct,
                     shop_ctx=shop_ctx,
                     shrine_free_remaining=int(shop_ctx.get("shrine_free_remaining") or 0),
+                    preview_theme=preview_theme,
+                    preview_item_id=preview_item_id,
+                    preview_affix_key=preview_affix_key,
                 )
                 if is_shop_open
                 else []
@@ -3095,6 +3101,9 @@ async def _execute_workshop_upgrade_locked(req: WorkshopUpgradeRequest, canonica
                     element=req.element,
                     mod_id=req.mod_id,
                     custom_name=req.custom_name,
+                    affix_choice_key=req.affix_choice_key,
+                    replace_affix_key=req.replace_affix_key,
+                    passive_id=req.passive_id,
                     discount_pct=disc_pct,
                     shop_ctx=shop_ctx,
                     shrine_free_remaining=int(shop_ctx.get("shrine_free_remaining") or 0),

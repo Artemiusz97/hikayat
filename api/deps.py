@@ -1562,12 +1562,15 @@ class WorkshopUpgradeRequest(BaseModel):
     session_id: int
     user_id: int
     item_id: int
-    action: str  # "upgrade_quality" | "upgrade_enchantment" | "reattune" | "cleanse_curse" | "install_mod" | "remove_mod" | "rename"
+    action: str  # "upgrade_quality" | "upgrade_enchantment" | "reattune" | "reforge_affix" | "switch_passive" | "cleanse_curse" | "install_mod" | "remove_mod" | "rename"
     merchant_type: Optional[str] = None
     theme: Optional[str] = None
     element: Optional[str] = None
     mod_id: Optional[str] = None
     custom_name: Optional[str] = Field(None, max_length=200)
+    affix_choice_key: Optional[str] = None
+    replace_affix_key: Optional[str] = None
+    passive_id: Optional[str] = None
 
     @field_validator("custom_name", mode="before")
     @classmethod
