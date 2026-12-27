@@ -72,7 +72,55 @@ def _sanitize_spell_progress_map(raw_progress: Any) -> dict[str, Any]:
         if list_key in progress and isinstance(progress.get(list_key), (list, tuple, set)):
             progress[list_key] = _canonicalize_spell_id_list(progress[list_key])
 
+    if "pinned_quick_belt_keys" in progress:
+        progress["pinned_quick_belt_keys"] = _sanitize_quick_belt_pin_keys(progress.get("pinned_quick_belt_keys"))
+
     return progress
+
+
+_MAX_QUICK_BELT_PINS = 4
+
+
+def _normalize_quick_belt_pin_token(raw_key: Any) -> str:
+    text = str(raw_key or "").strip().lower()
+    if not text:
+        return ""
+    if "|" in text:
+        return "|".join(" ".join(part.strip().split()) for part in text.split("|"))
+    return " ".join(text.split())
+
+
+def _sanitize_quick_belt_pin_keys(raw_keys: Any) -> list[str]:
+    if isinstance(raw_keys, str):
+        try:
+            raw_keys = json.loads(raw_keys) if raw_keys.strip() else []
+        except Exception:
+            return []
+    if not isinstance(raw_keys, (list, tuple, set)):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for entry in raw_keys:
+        norm = _normalize_quick_belt_pin_token(entry)
+        if not norm or norm in seen:
+            continue
+        seen.add(norm)
+        out.append(norm)
+        if len(out) >= _MAX_QUICK_BELT_PINS:
+            break
+    return out
+
+
+def get_pinned_quick_belt_keys(char: Mapping[str, Any] | None) -> list[str]:
+    """Return up to 4 deduplicated Quick-Belt pin keys from ``char['skill_progress']``."""
+    if not isinstance(char, Mapping):
+        return []
+    raw_prog = char.get("skill_progress")
+    if isinstance(raw_prog, Mapping):
+        progress = dict(raw_prog)
+    else:
+        progress = get_skill_progress(dict(char))
+    return _sanitize_quick_belt_pin_keys(progress.get("pinned_quick_belt_keys"))
 
 
 def get_learned_spells(
@@ -292,7 +340,29 @@ def set_pinned_spells(
         )
     return list(updated.get("pinned_spells") or [])
 
-STACKABLE_CONSUMABLE_TYPES = {"potion", "food", "drink", "consumable"}
+
+def set_pinned_quick_belt_keys(
+    user_id: int,
+    keys: list[str] | tuple[str, ...] | set[str],
+    *,
+    char: dict | None = None,
+    character_id: int | None = None,
+    session_id: int | None = None,
+) -> list[str]:
+    """Deduplicates, caps at 4, and persists ``skill_progress['pinned_quick_belt_keys']``."""
+    clean_keys = _sanitize_quick_belt_pin_keys(list(keys or ()))
+    with UnitOfWork():
+        updated = update_spell_progress(
+            user_id,
+            {"pinned_quick_belt_keys": clean_keys},
+            char=char,
+            character_id=character_id,
+            session_id=session_id,
+        )
+    return list(updated.get("pinned_quick_belt_keys") or [])
+
+
+STACKABLE_CONSUMABLE_TYPES = {"potion", "food", "drink", "consumable", "throwable", "remedy", "elixir"}
 
 
 def compute_inventory_used_slots(items: list[dict]) -> int:

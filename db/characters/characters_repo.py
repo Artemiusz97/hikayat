@@ -276,12 +276,13 @@ def apply_adventure_loadout(
 
         # 1. Starting items / carried items
         if starting_items:
+            raw_envelope_prefixes = ("[ITEM_JSON]", "[GEAR_JSON]", "[SPELLBOOK_JSON]", "[CONSUMABLE_JSON]")
             for raw_entry in starting_items:
                 if isinstance(raw_entry, dict):
                     item_name = sanitize_character_name(str(raw_entry.get("name") or ""), max_len=80, fallback="")
                     item_type = sanitize_character_name(str(raw_entry.get("item_type") or "Potion"), max_len=40, fallback="Potion")
                     raw_eff = str(raw_entry.get("effect") or raw_entry.get("description") or "")
-                    effect = raw_eff if raw_eff.lstrip().startswith(("[ITEM_JSON]", "[GEAR_JSON]", "[SPELLBOOK_JSON]")) else sanitize_prompt_lore(raw_eff, max_len=500)
+                    effect = raw_eff if raw_eff.lstrip().startswith(raw_envelope_prefixes) else sanitize_prompt_lore(raw_eff, max_len=500)
                     try:
                         slot_cost = max(1, min(3, int(raw_entry.get("slot_cost", 1) or 1)))
                     except (TypeError, ValueError):
@@ -290,7 +291,7 @@ def apply_adventure_loadout(
                     item_name = sanitize_character_name(str(raw_entry[0] or ""), max_len=80, fallback="")
                     item_type = sanitize_character_name(str(raw_entry[1] or "Potion"), max_len=40, fallback="Potion")
                     raw_eff = str(raw_entry[2] or "")
-                    effect = raw_eff if raw_eff.lstrip().startswith(("[ITEM_JSON]", "[GEAR_JSON]", "[SPELLBOOK_JSON]")) else sanitize_prompt_lore(raw_eff, max_len=500)
+                    effect = raw_eff if raw_eff.lstrip().startswith(raw_envelope_prefixes) else sanitize_prompt_lore(raw_eff, max_len=500)
                     try:
                         slot_cost = max(1, min(3, int(raw_entry[3] or 1)))
                     except (TypeError, ValueError):
