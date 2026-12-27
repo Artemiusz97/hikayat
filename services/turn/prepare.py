@@ -449,8 +449,45 @@ def _strip_unowned_spell_fields(target_dict: Dict[str, Any]) -> None:
         "contract_key",
         "patron_id",
         "mp_cost",
+        "choice_type",
+        "action_category",
+        "stat",
+        "hit_chance",
+        "is_silent",
+        "acc_mod",
+        "crit_bonus",
     ):
         target_dict.pop(_sp_k, None)
+
+
+def _compute_spell_effective_mp_sync(
+    *,
+    char: Dict[str, Any],
+    inventory: Optional[List[Dict[str, Any]]],
+    scenario: str,
+    session_id: int,
+    sp_def: Dict[str, Any],
+    cast_mode: str,
+    is_basic_strike: bool,
+) -> int:
+    """Compute effective spell MP cost synchronously inside ``await adb(...)``."""
+    from mechanics.combat.attributes import calculate_combat_attributes
+    from mechanics.magic.spells import compute_effective_spell_mp_cost
+
+    p_attrs = calculate_combat_attributes(
+        char,
+        inventory,
+        scenario=scenario,
+        allow_non_combat=True,
+        session_id=session_id,
+    )
+    return compute_effective_spell_mp_cost(
+        sp_def,
+        player_attrs=p_attrs,
+        status_effects=char.get("status_effects"),
+        cast_mode=cast_mode,
+        is_basic_strike=is_basic_strike,
+    )
 
 
 def _verify_and_resolve_owned_spell_sync(
@@ -813,6 +850,8 @@ async def _reconcile_client_direct_choice(
                     dc_stance = str(dc_card.get("stance") or "").strip().lower()
                     dc_cat = str(dc_card.get("action_category") or "").strip().lower()
                     _dc_card_sid = _canon_sid_deck(str(dc_card.get("spell_id") or "").strip()) if dc_card.get("spell_id") else ""
+                    if _cleaned_canon_sid and _dc_card_sid != _cleaned_canon_sid:
+                        continue
                     if (
                         (raw_lbl and dc_lbl and raw_lbl == dc_lbl)
                         or (_cleaned_canon_sid and _dc_card_sid and _dc_card_sid == _cleaned_canon_sid)
@@ -824,8 +863,7 @@ async def _reconcile_client_direct_choice(
                         if combat_target and not matched_card.get("combat_target"):
                             matched_card["combat_target"] = combat_target
                         if matched_card.get("spell_id"):
-                            from mechanics.combat.attributes import calculate_combat_attributes
-                            from mechanics.magic.spells import compute_effective_spell_mp_cost, get_actor_spell, get_spell
+                            from mechanics.magic.spells import get_actor_spell, get_spell
 
                             _m_sid = _canon_sid_deck(str(matched_card["spell_id"]))
                             matched_card["spell_id"] = _m_sid
@@ -838,13 +876,13 @@ async def _reconcile_client_direct_choice(
                             _eff_cm_m, _, _ = _sanitize_spell_cast_fields(matched_card, _m_sp)
                             if isinstance(_m_sp, dict):
                                 _scen_m = str((session or {}).get("scenario") or char.get("scenario") or "fantasy")
-                                _pattrs_m = calculate_combat_attributes(
-                                    char, inventory, scenario=_scen_m, allow_non_combat=True, session_id=session_id
-                                )
-                                matched_card["mp_cost"] = compute_effective_spell_mp_cost(
-                                    _m_sp,
-                                    player_attrs=_pattrs_m,
-                                    status_effects=char.get("status_effects"),
+                                matched_card["mp_cost"] = await adb(
+                                    _compute_spell_effective_mp_sync,
+                                    char=char,
+                                    inventory=inventory,
+                                    scenario=_scen_m,
+                                    session_id=session_id,
+                                    sp_def=_m_sp,
                                     cast_mode=_eff_cm_m,
                                     is_basic_strike=bool(matched_card.get("is_basic_strike") or _m_sid.startswith("awk_basic_")),
                                 )
@@ -865,9 +903,6 @@ async def _reconcile_client_direct_choice(
             inventory=inventory,
         )
         if owned and isinstance(sp_def, dict):
-            from mechanics.combat.attributes import calculate_combat_attributes
-            from mechanics.magic.spells import compute_effective_spell_mp_cost
-
             resolved_sid = str(sp_extra.get("canonical_spell_id") or sp_def.get("id") or spell_id)
             cleaned["spell_id"] = resolved_sid
             if sp_extra.get("is_pact_skill"):
@@ -879,16 +914,16 @@ async def _reconcile_client_direct_choice(
             if sp_stat not in db.STAT_COLUMN:
                 sp_stat = "INT"
             scen_sp = str((session or {}).get("scenario") or char.get("scenario") or "fantasy")
-            p_attrs_sp = calculate_combat_attributes(
-                char, inventory, scenario=scen_sp, allow_non_combat=True, session_id=session_id
-            )
             is_basic = resolved_sid.startswith("awk_basic_")
             cleaned["stat"] = sp_stat
             cleaned["requirement"] = max(5, int(sp_def.get("requirement", 5) or 5))
-            cleaned["mp_cost"] = compute_effective_spell_mp_cost(
-                sp_def,
-                player_attrs=p_attrs_sp,
-                status_effects=char.get("status_effects"),
+            cleaned["mp_cost"] = await adb(
+                _compute_spell_effective_mp_sync,
+                char=char,
+                inventory=inventory,
+                scenario=scen_sp,
+                session_id=session_id,
+                sp_def=sp_def,
                 cast_mode=eff_cm,
                 is_basic_strike=is_basic,
             )
@@ -897,6 +932,7 @@ async def _reconcile_client_direct_choice(
             cleaned["label"] = raw_lbl or str(sp_def.get("name") or resolved_sid)
             return cleaned
         _strip_unowned_spell_fields(cleaned)
+        raise PermissionError(f"Spell '{spell_id}' is not learned or granted!")
 
     # 3b. Authoritative Realty Property Deed Purchase Reconciliation
     if not active_enemies and session_id and (
@@ -1660,11 +1696,11 @@ async def prepare_and_roll_action(
         _merged_dc = dict(direct_choice)
         if req_spell_id and not _merged_dc.get("spell_id"):
             _merged_dc["spell_id"] = req_spell_id
-        if req_cast_mode and not _merged_dc.get("cast_mode"):
+        if req_cast_mode:
             _merged_dc["cast_mode"] = req_cast_mode
-        if req_ally_target and not _merged_dc.get("ally_target"):
+        if req_ally_target:
             _merged_dc["ally_target"] = req_ally_target
-        if req_imbue_element and not _merged_dc.get("imbue_element"):
+        if req_imbue_element:
             _merged_dc["imbue_element"] = req_imbue_element
         direct_choice = _merged_dc
 
@@ -1885,10 +1921,8 @@ async def prepare_and_roll_action(
                 chosen["ally_target"] = req_ally_target
             if req_imbue_element:
                 chosen["imbue_element"] = req_imbue_element
-            from mechanics.combat.attributes import calculate_combat_attributes
             from mechanics.magic.spells import (
                 canonicalize_spell_id,
-                compute_effective_spell_mp_cost,
                 get_actor_spell,
                 get_spell,
             )
@@ -1899,14 +1933,13 @@ async def prepare_and_roll_action(
             _ci_cm, _, _ = _sanitize_spell_cast_fields(chosen, _ci_sp)
             if isinstance(_ci_sp, dict):
                 _ci_inv = inventory if inventory is not None else (await adb(db.get_inventory, user_id) or [])
-                _ci_pattrs = calculate_combat_attributes(
-                    char, _ci_inv, scenario=str((session or {}).get("scenario") or char.get("scenario") or "fantasy"),
-                    allow_non_combat=True, session_id=session_id,
-                )
-                chosen["mp_cost"] = compute_effective_spell_mp_cost(
-                    _ci_sp,
-                    player_attrs=_ci_pattrs,
-                    status_effects=char.get("status_effects"),
+                chosen["mp_cost"] = await adb(
+                    _compute_spell_effective_mp_sync,
+                    char=char,
+                    inventory=_ci_inv,
+                    scenario=str((session or {}).get("scenario") or char.get("scenario") or "fantasy"),
+                    session_id=session_id,
+                    sp_def=_ci_sp,
                     cast_mode=_ci_cm,
                     is_basic_strike=bool(chosen.get("is_basic_strike") or _ci_sid.startswith("awk_basic_")),
                 )
@@ -1972,10 +2005,11 @@ async def prepare_and_roll_action(
                 for _sk_k in ("site_action", "site_id", "step_index", "use_ward", "ward_item_name"):
                     chosen.pop(_sk_k, None)
             if chosen.get("spell_id"):
+                _raw_sp_t = str(chosen["spell_id"])
                 _dc_inv = inventory if inventory is not None else (await adb(db.get_inventory, user_id) or [])
                 owned_t, sp_def_t, sp_extra_t = await adb(
                     _verify_and_resolve_owned_spell_sync,
-                    spell_id=str(chosen["spell_id"]),
+                    spell_id=_raw_sp_t,
                     user_id=user_id,
                     session_id=session_id,
                     session=session,
@@ -1983,10 +2017,7 @@ async def prepare_and_roll_action(
                     inventory=_dc_inv,
                 )
                 if owned_t and isinstance(sp_def_t, dict):
-                    from mechanics.combat.attributes import calculate_combat_attributes
-                    from mechanics.magic.spells import compute_effective_spell_mp_cost
-
-                    resolved_sid_t = str(sp_extra_t.get("canonical_spell_id") or sp_def_t.get("id") or chosen["spell_id"])
+                    resolved_sid_t = str(sp_extra_t.get("canonical_spell_id") or sp_def_t.get("id") or _raw_sp_t)
                     chosen["spell_id"] = resolved_sid_t
                     if sp_extra_t.get("is_pact_skill"):
                         chosen["is_pact_skill"] = True
@@ -1994,18 +2025,19 @@ async def prepare_and_roll_action(
                         chosen["patron_id"] = sp_extra_t.get("patron_id", "")
                     eff_cm_t, _, _ = _sanitize_spell_cast_fields(chosen, sp_def_t)
                     _scen_t = str((session or {}).get("scenario") or char.get("scenario") or "fantasy")
-                    _pattrs_t = calculate_combat_attributes(
-                        char, _dc_inv, scenario=_scen_t, allow_non_combat=True, session_id=session_id
-                    )
-                    chosen["mp_cost"] = compute_effective_spell_mp_cost(
-                        sp_def_t,
-                        player_attrs=_pattrs_t,
-                        status_effects=char.get("status_effects"),
+                    chosen["mp_cost"] = await adb(
+                        _compute_spell_effective_mp_sync,
+                        char=char,
+                        inventory=_dc_inv,
+                        scenario=_scen_t,
+                        session_id=session_id,
+                        sp_def=sp_def_t,
                         cast_mode=eff_cm_t,
                         is_basic_strike=bool(chosen.get("is_basic_strike") or resolved_sid_t.startswith("awk_basic_")),
                     )
                 else:
                     _strip_unowned_spell_fields(chosen)
+                    raise PermissionError(f"Spell '{_raw_sp_t}' is not learned or granted!")
             if chosen.get("target_node_id") and session_id:
                 cand_nid = str(chosen["target_node_id"])
                 wn_row = await adb(db.get_world_node, session_id, cand_nid)

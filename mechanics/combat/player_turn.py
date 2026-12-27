@@ -70,7 +70,6 @@ from .formulas import (
     compute_hit_chance,
     hydrate_enemy_dt_attrs,
     is_combat_target_wet,
-    matches_damage_type,
     resolve_attack_roll,
     resolve_weapon_hit_damage_channel,
     try_inflict_status,
@@ -1725,23 +1724,55 @@ def resolve_player_step(
             )
             m_dmg = tactical_res["damage"]
             layered_packets: Optional[list[tuple[str, int, float]]] = None
-            if imbue_elem_active and native_w_elem is not None and m_dmg > 0 and tier in ("crit_success", "success"):
-                layered_packets = resolve_dual_element_weapon_layering(m_dmg, native_w_elem, imbue_elem_active)
-                if len(layered_packets) == 1:
-                    m_dmg = max(1, int(layered_packets[0][1]))
+            if imbue_elem_active and native_w_elem is not None and tier in ("crit_success", "success"):
+                canon_nat_l = resolve_canonical_element(native_w_elem)
+                canon_imb_l = resolve_canonical_element(imbue_elem_active)
+                if canon_nat_l == canon_imb_l:
+                    if m_dmg > 0:
+                        layered_packets = resolve_dual_element_weapon_layering(m_dmg, native_w_elem, imbue_elem_active)
+                        m_dmg = max(1, int(layered_packets[0][1]))
                 else:
-                    p0_elem, p0_dmg, p0_w = layered_packets[0]
-                    p1_elem, p1_dmg, p1_w = layered_packets[1]
-                    t_imm_l = enemy_attrs.get("immunities", [])
-                    t_res_l = enemy_attrs.get("resistances", [])
-                    t_wk_l = enemy_attrs.get("weaknesses", [])
-                    if matches_damage_type(t_imm_l, p1_elem):
-                        p1_dmg = 0
-                    elif matches_damage_type(t_res_l, p1_elem):
-                        p1_dmg = max(1, int(round(p1_dmg * 0.5))) if p1_dmg > 0 else 0
-                    elif matches_damage_type(t_wk_l, p1_elem):
-                        p1_dmg = max(1, int(round(p1_dmg * 1.5))) if p1_dmg > 0 else 0
-                    layered_packets = [(p0_elem, p0_dmg, p0_w), (p1_elem, p1_dmg, p1_w)]
+                    # Off-match dual-element layering: evaluate the imbued channel independently via
+                    # calculate_tactical_damage so native immunity/resistance/weakness does NOT leak
+                    # into or suppress the 30% imbued packet.
+                    imbue_weapon_meta = dict(eff_weapon_meta)
+                    imbue_weapon_meta["damage_types"] = {canon_imb_l: 1.0}
+                    imbue_weapon_meta["elem_convert_type"] = canon_imb_l
+                    imbue_weapon_meta["elem_convert_pct"] = 1.0
+                    imbue_weapon_meta["anomalous_element"] = canon_imb_l
+                    raw_profs_l = eff_weapon_meta.get("attack_profiles") or {}
+                    if isinstance(raw_profs_l, Mapping) and raw_profs_l:
+                        imbue_profs_l = {
+                            pk: (dict(pv, damage_type=canon_imb_l) if isinstance(pv, Mapping) else pv)
+                            for pk, pv in raw_profs_l.items()
+                        }
+                        imbue_weapon_meta["attack_profiles"] = imbue_profs_l
+                    tactical_imbue_res = calculate_tactical_damage(
+                        attacker_attrs=atk_attrs_for_calc,
+                        defender_attrs=enemy_attrs,
+                        weapon_meta=imbue_weapon_meta,
+                        armor_meta=enemy_armor,
+                        tier=tier,
+                        attacker_level=acting_char_data.get("level", 1),
+                        defender_max_hp=target_enemy.get("max_hp", 100),
+                        attack_type=attack_type,
+                        stance=action_stance,
+                        seasonal_combat_mods=seasonal_cmods,
+                        target_is_wet=is_combat_target_wet(target_enemy, ctx),
+                        target_hp=target_enemy.get("hp"),
+                    )
+                    p0_dmg = (
+                        resolve_dual_element_weapon_layering(m_dmg, native_w_elem, imbue_elem_active)[0][1]
+                        if m_dmg > 0
+                        else 0
+                    )
+                    imbue_full_dmg = int(tactical_imbue_res.get("damage", 0) or 0)
+                    p1_dmg = (
+                        resolve_dual_element_weapon_layering(imbue_full_dmg, native_w_elem, imbue_elem_active)[1][1]
+                        if imbue_full_dmg > 0
+                        else 0
+                    )
+                    layered_packets = [(canon_nat_l, p0_dmg, 1.0), (canon_imb_l, p1_dmg, 1.0)]
                     m_dmg = max(0, p0_dmg + p1_dmg)
             profile_dmg_mult = float(action.get("dmg_mult", 1.0) or 1.0)
             if m_dmg > 0 and profile_dmg_mult != 1.0:
