@@ -236,7 +236,89 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
             return a_nm == str(ch_dict["name"]).strip().lower()
         return ch_dict == party[0][0]
 
-    # Synthesize fallback entry for actors with unspent MP costs or expiring non-combat Temp HP
+    def _is_ward_status_expired(ch_dict: dict) -> bool:
+        if not isinstance(ch_dict, dict):
+            return False
+        raw_st = ch_dict.get("status_effects")
+        if isinstance(raw_st, str):
+            try:
+                parsed_st = json.loads(raw_st)
+                st_list = parsed_st if isinstance(parsed_st, list) else []
+            except Exception:
+                st_list = []
+        elif isinstance(raw_st, list):
+            st_list = raw_st
+        else:
+            st_list = []
+        cur_day = max(1, int((session or {}).get("current_day") or 1)) if isinstance(session, dict) else 1
+        cur_min = int((session or {}).get("current_minute") or 0) if isinstance(session, dict) else 0
+        now_abs_w = (cur_day * 1440) + cur_min
+        now_abs_alt = ((cur_day - 1) * 1440) + cur_min
+        for st_entry in st_list:
+            if not isinstance(st_entry, dict):
+                continue
+            meta = st_entry.get("metadata") if isinstance(st_entry.get("metadata"), dict) else {}
+            nm_low = str(st_entry.get("name") or "").strip().lower()
+            is_ward_tag = bool(
+                meta.get("is_ward")
+                or any(tok in nm_low for tok in ("ward", "aegis", "barrier", "bastion", "shell", "shield"))
+            )
+            if not is_ward_tag:
+                continue
+            exp_m = meta.get("expires_at_minute")
+            if exp_m is not None:
+                try:
+                    exp_i = int(exp_m)
+                    cmp_now = now_abs_w if exp_i >= 1440 else now_abs_alt
+                    if exp_i <= cmp_now:
+                        return True
+                except (TypeError, ValueError):
+                    pass
+        return False
+
+    _time_op_turn = (
+        outcome.get("_staged_time_op")
+        if isinstance(outcome, dict) and isinstance(outcome.get("_staged_time_op"), dict)
+        else {}
+    )
+    _time_info_turn = (
+        outcome.get("_time_info")
+        if isinstance(outcome, dict) and isinstance(outcome.get("_time_info"), dict)
+        else {}
+    )
+    _sleep_info_turn = (
+        outcome.get("_sleep_info")
+        if isinstance(outcome, dict) and isinstance(outcome.get("_sleep_info"), dict)
+        else {}
+    )
+    _is_rest_or_sleep_turn = bool(
+        _sleep_info_turn
+        or str(_time_op_turn.get("op") or "").strip().lower() in ("sleep", "nap", "rest")
+        or any(
+            isinstance(_a, dict)
+            and (
+                str(_a.get("intent") or "").strip().lower() == "rest_sleep"
+                or str(_a.get("action_category") or "").strip().lower() == "rest"
+                or str(_a.get("sleep_mode") or "").strip().lower() in ("sleep", "nap")
+            )
+            for _a in (actions or ())
+        )
+    )
+    _skip_mins_turn = max(
+        int(_time_op_turn.get("delta_minutes") or 0),
+        int(_time_info_turn.get("minutes_elapsed") or 0),
+        int((outcome.get("skip_minutes") or outcome.get("minutes_elapsed") or 0) if isinstance(outcome, dict) else 0),
+        max(
+            (int(_a.get("skip_minutes") or _a.get("wait_minutes") or 0) for _a in (actions or ()) if isinstance(_a, dict)),
+            default=0,
+        ),
+    )
+    _is_long_timeskip_turn = _skip_mins_turn >= 60
+    _is_explicit_ward_expiry = bool(
+        isinstance(outcome, dict) and (outcome.get("_ward_expired") or outcome.get("expire_temp_hp"))
+    )
+
+    # Synthesize fallback entry for actors with unspent MP costs, authorized OOC wards/heals, or expiring wards
     for char_entry, _ in party:
         if not isinstance(char_entry, dict) or not char_entry.get("name"):
             continue
@@ -250,8 +332,25 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
             for a in (actions or [])
             if isinstance(a, dict) and not a.get("_mp_already_deducted") and _action_belongs_to_char(a, char_entry)
         )
-        needs_temp_hp_expire = (not is_combat) and (not _combat_vitals_auth) and int(char_entry.get("temp_hp", 0) or 0) > 0
-        if max(0, act_mp_for_c - spent_for_c) > 0 or needs_temp_hp_expire:
+        auth_ooc_thp = int((pre_vit.get("authorized_temp_hp_by_user") or {}).get(c_uid, 0) or 0)
+        auth_ooc_hp = int((pre_vit.get("authorized_ooc_hp_by_user") or {}).get(c_uid, 0) or 0)
+        auth_ooc_mp = int((pre_vit.get("consumable_mp_by_user") or {}).get(c_uid, 0) or 0)
+        needs_temp_hp_expire = (
+            (not is_combat)
+            and (not _combat_vitals_auth)
+            and int(char_entry.get("temp_hp", 0) or 0) > 0
+            and (
+                _is_rest_or_sleep_turn
+                or _is_long_timeskip_turn
+                or _is_explicit_ward_expiry
+                or _is_ward_status_expired(char_entry)
+            )
+        )
+        if (
+            max(0, act_mp_for_c - spent_for_c) > 0
+            or needs_temp_hp_expire
+            or (not pre_vit.get("_persisted_pre_turn") and (auth_ooc_thp > 0 or auth_ooc_hp > 0 or auth_ooc_mp > 0))
+        ):
             raw_cos.append({"name": char_entry["name"], "hp_change": 0, "mp_change": 0, "gold_change": 0})
             seen_co_names.add(c_nm_low)
 
@@ -312,6 +411,10 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
               already_healed = int((pre_vit.get("consumable_hp_by_user") or {}).get(user_id, 0) or 0)
               if already_healed > 0:
                   hp_delta = max(0, hp_delta - already_healed)
+          elif not pre_vit.get("_persisted_pre_turn"):
+              ooc_hp_gain = int((pre_vit.get("authorized_ooc_hp_by_user") or {}).get(user_id, 0) or 0)
+              if ooc_hp_gain > 0:
+                  hp_delta = max(hp_delta, ooc_hp_gain)
 
           if scenario_data.is_non_combat_scenario(scen_key):
               if hp_delta < 0:
@@ -370,10 +473,19 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
                       auth_gain = 25
           gold_delta = max(0, auth_gain)
 
-      # Non-combat Temp HP expiration and social damage clamping
+      # Non-combat Temp HP: preserve OOC wards across ordinary turns; expire ONLY on rest/sleep, time-skip >= 60m, or explicit status expiry
       if not is_combat and not _combat_vitals_auth:
-          if char.get("temp_hp", 0) > 0 and temp_hp_delta <= 0:
-              temp_hp_delta = -char.get("temp_hp", 0)
+          auth_thp = int((pre_vit.get("authorized_temp_hp_by_user") or {}).get(user_id, 0) or 0)
+          if not pre_vit.get("_persisted_pre_turn") and auth_thp > 0:
+              temp_hp_delta = max(temp_hp_delta, auth_thp)
+          _should_expire_ward = (
+              _is_rest_or_sleep_turn
+              or _is_long_timeskip_turn
+              or _is_explicit_ward_expiry
+              or _is_ward_status_expired(char)
+          )
+          if _should_expire_ward and int(char.get("temp_hp", 0) or 0) > 0 and temp_hp_delta <= 0:
+              temp_hp_delta = -int(char.get("temp_hp", 0) or 0)
           elif temp_hp_delta < 0:
               temp_hp_delta = 0
 

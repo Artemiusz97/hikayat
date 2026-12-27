@@ -55,6 +55,7 @@ from mechanics.items.synthesizer import (
 )
 from mechanics.items.synthesizer.matrices import carry_bonus_for_quality
 from mechanics.items.weapons import _sanitize_custom_weapon_name
+from mechanics.magic.spells.arts import resolve_spell_system_mode
 from mechanics.system.elements import (
     is_elemental_or_metaphysical,
     resolve_anomalous_element_key,
@@ -667,6 +668,7 @@ def resolve_workshop_profile(
                 "mods_enabled": False,
                 "tailor_undergarments": False,
                 "rename_enabled": False,
+                "spellcraft_enabled": False,
             },
             "available_themes": [],
             "shop_faction_archetype": fac_arch or None,
@@ -717,6 +719,18 @@ def resolve_workshop_profile(
     workshop_enabled = bool(quality_slots or enchant_enabled)
     scen_has_mods = scenario_supports_mods(scenario)
     mods_enabled = bool(scen_has_mods and workshop_enabled and mtype != "adult_store_merchant")
+    spell_mode = resolve_spell_system_mode(scenario)
+    is_master_faction_venue = bool(
+        (is_faction_quartermaster or fac_arch in _MASTER_FACTION_ARCHETYPES)
+        and mtype not in _NON_WORKSHOP_MERCHANT_TYPES
+    )
+    spellcraft_enabled = bool(
+        spell_mode == "arcane"
+        and (
+            mtype in ("magic_merchant", "spellbook_merchant", "general_merchant")
+            or is_master_faction_venue
+        )
+    )
 
     return {
         "workshop_enabled": workshop_enabled,
@@ -734,6 +748,7 @@ def resolve_workshop_profile(
             "mods_enabled": mods_enabled,
             "tailor_undergarments": bool(_UNDERGARMENT_SLOTS.issubset(quality_slots)),
             "rename_enabled": bool(workshop_enabled),
+            "spellcraft_enabled": spellcraft_enabled,
         },
         "available_themes": list(_ANOMALOUS_THEMES if is_anom else _STANDARD_THEMES) if enchant_enabled else [],
         "shop_faction_archetype": fac_arch or None,

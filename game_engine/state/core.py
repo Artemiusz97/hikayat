@@ -189,6 +189,7 @@ def resolve_pre_turn_vitals_and_resources(
                 "authorized_hazard_dmg": 0,
                 "consumable_hp_gain": 0,
                 "consumable_mp_gain": 0,
+                "temp_hp_delta": 0,
             }
         return a_uid, actor_states[a_uid]
 
@@ -207,6 +208,12 @@ def resolve_pre_turn_vitals_and_resources(
     staged_npc_item_uses: list[dict] = []
     staged_hostile_item_failures: list[dict] = []
     staged_physical_state_dirty = False
+    authorized_temp_hp_by_user: dict[int, int] = {}
+    authorized_ooc_hp_by_user: dict[int, int] = {}
+    staged_ooc_skill_progress: dict[int, dict] = {}
+    staged_ooc_status_effects: dict[int, list] = {}
+    staged_ooc_companion_updates: list[dict] = []
+    staged_resonance_scan_until_minute: int | None = None
     stage_directives: list[str] = []
 
     from mechanics.intimacy.intimate_excitement import is_intimate_action_label
@@ -260,10 +267,151 @@ def resolve_pre_turn_vitals_and_resources(
             or is_intimate_action_label(lbl)
         )
 
-        # 0. Staged MP Cost (D3)
-        act_mp_spent = int(act.get("mp_spent") or 0)
-        if act_mp_spent > 0 and not act.get("_mp_already_deducted"):
-            a_st["mp_delta"] -= act_mp_spent
+        # 0. Out-of-Combat Spell Resolution & Staged MP Cost (D3)
+        ooc_spell_id = str(act.get("spell_id") or "").strip()
+        if ooc_spell_id and not act.get("_ooc_spell_resolved"):
+            from mechanics.magic.spells import (
+                canonicalize_spell_id,
+                get_actor_spell,
+                get_spell,
+                resolve_ooc_spell_cast,
+            )
+
+            canon_ooc_sid = canonicalize_spell_id(ooc_spell_id)
+            sp_prog_ooc = db.get_skill_progress(acting_char) if isinstance(acting_char, dict) else {}
+            sp_def_ooc = (
+                get_actor_spell(canon_ooc_sid, sp_prog_ooc)
+                or get_spell(canon_ooc_sid)
+                or get_spell(ooc_spell_id)
+            )
+            if sp_def_ooc is None and isinstance(session, dict) and isinstance(session.get("procedural_spells"), dict):
+                sp_def_ooc = session["procedural_spells"].get(canon_ooc_sid) or session["procedural_spells"].get(ooc_spell_id)
+
+            if isinstance(sp_def_ooc, dict):
+                char_copy_ooc = dict(acting_char)
+                char_copy_ooc["inventory"] = list(actor_inv)
+                if "skill_progress" not in char_copy_ooc or char_copy_ooc.get("skill_progress") is None:
+                    char_copy_ooc["skill_progress"] = dict(sp_prog_ooc)
+                party_comps_ooc: list[dict] = [dict(pc) for pc in party_chars if pc is not acting_char]
+                if isinstance(session, dict) and isinstance(session.get("party_npcs"), list):
+                    for comp in session["party_npcs"]:
+                        if isinstance(comp, dict):
+                            party_comps_ooc.append(dict(comp))
+                sess_arg_ooc = session if (persist_db or not isinstance(session, dict)) else dict(session)
+                if isinstance(sess_arg_ooc, dict) and isinstance(session, dict) and isinstance(session.get("nearby_enemies"), list):
+                    sess_arg_ooc["nearby_enemies"] = [dict(e) if isinstance(e, dict) else e for e in session["nearby_enemies"]]
+
+                ooc_res = resolve_ooc_spell_cast(
+                    session=sess_arg_ooc,
+                    char=char_copy_ooc,
+                    spell_def=sp_def_ooc,
+                    cast_mode=str(act.get("cast_mode") or "standard"),
+                    ally_target=act.get("ally_target"),
+                    imbue_element=act.get("imbue_element"),
+                    party_companions=party_comps_ooc,
+                )
+                act["_ooc_spell_resolved"] = True
+                act["_ooc_spell_result"] = ooc_res
+                if ooc_res.get("stage_direction"):
+                    stage_directives.append(str(ooc_res["stage_direction"]))
+
+                if not ooc_res.get("ok"):
+                    act["mp_spent"] = 0
+                    act["_ooc_spell_blocked"] = True
+                else:
+                    ooc_mp_spent = int(ooc_res.get("mp_spent") or 0)
+                    ooc_mp_gained = int(ooc_res.get("mp_gained") or 0)
+                    act["mp_spent"] = ooc_mp_spent
+                    if not act.get("_mp_already_deducted"):
+                        a_st["mp_delta"] -= ooc_mp_spent
+                    a_st["mp_delta"] += ooc_mp_gained
+                    if ooc_mp_gained > 0:
+                        a_st["consumable_mp_gain"] += ooc_mp_gained
+
+                    for t_upd in (ooc_res.get("target_updates") or []):
+                        if not isinstance(t_upd, dict):
+                            continue
+                        if t_upd.get("is_player") or t_upd.get("user_id") in char_by_uid:
+                            tgt_c = acting_char if t_upd.get("is_player") else char_by_uid.get(int(t_upd["user_id"]))
+                            if isinstance(tgt_c, dict):
+                                t_uid, t_st = _ensure_actor_state(tgt_c)
+                                h_gain = int(t_upd.get("hp_healed") or 0)
+                                if h_gain > 0:
+                                    t_st["hp_delta"] += h_gain
+                                    t_st["consumable_hp_gain"] += h_gain
+                                    authorized_ooc_hp_by_user[t_uid] = max(authorized_ooc_hp_by_user.get(t_uid, 0), h_gain)
+                                t_thp = int(t_upd.get("temp_hp") or 0)
+                                if t_thp > 0:
+                                    authorized_temp_hp_by_user[t_uid] = max(authorized_temp_hp_by_user.get(t_uid, 0), t_thp)
+                                    t_st["temp_hp_delta"] = max(int(t_st.get("temp_hp_delta") or 0), t_thp)
+                                if persist_db:
+                                    net_mp_d = (ooc_mp_gained - ooc_mp_spent) if t_uid == actor_uid else 0
+                                    db.apply_hp_mp_delta(
+                                        t_uid,
+                                        hp_delta=h_gain,
+                                        mp_delta=net_mp_d,
+                                        temp_hp_delta=t_thp,
+                                        character_id=tgt_c.get("id"),
+                                        session_id=session_id or None,
+                                    )
+                                    if h_gain > 0:
+                                        tgt_c["hp"] = min(int(tgt_c.get("max_hp") or 100), int(tgt_c.get("hp") or 0) + h_gain)
+                                    if t_thp > 0:
+                                        tgt_c["temp_hp"] = max(int(tgt_c.get("temp_hp") or 0), t_thp)
+                                    if net_mp_d != 0:
+                                        tgt_c["mp"] = max(0, min(int(tgt_c.get("max_mp") or 50), int(tgt_c.get("mp") or 0) + net_mp_d))
+                        else:
+                            staged_ooc_companion_updates.append(t_upd)
+
+                    if persist_db and ooc_mp_spent != 0 and not any(
+                        isinstance(tu, dict) and (tu.get("is_player") or tu.get("user_id") == actor_uid)
+                        for tu in (ooc_res.get("target_updates") or [])
+                    ):
+                        db.apply_hp_mp_delta(
+                            actor_uid,
+                            mp_delta=(ooc_mp_gained - ooc_mp_spent),
+                            character_id=acting_char.get("id"),
+                            session_id=session_id or None,
+                        )
+                    if persist_db:
+                        act["_mp_already_deducted"] = True
+
+                    new_prog_ooc = ooc_res.get("skill_progress")
+                    if isinstance(new_prog_ooc, dict):
+                        staged_ooc_skill_progress[actor_uid] = new_prog_ooc
+                        if persist_db:
+                            db.set_skill_progress(
+                                actor_uid,
+                                new_prog_ooc,
+                                char=acting_char,
+                                character_id=acting_char.get("id"),
+                                session_id=session_id or None,
+                            )
+                    if ooc_res.get("resonance_scan_until_minute") is not None:
+                        staged_resonance_scan_until_minute = int(ooc_res["resonance_scan_until_minute"])
+                        if persist_db and isinstance(session, dict):
+                            session["resonance_scan_until_minute"] = staged_resonance_scan_until_minute
+                            if session_id:
+                                db.update_session(session_id, extra={"resonance_scan_until_minute": staged_resonance_scan_until_minute})
+                    raw_new_st_ooc = char_copy_ooc.get("status_effects")
+                    if raw_new_st_ooc != acting_char.get("status_effects"):
+                        if isinstance(raw_new_st_ooc, str):
+                            try:
+                                parsed_new_st = json.loads(raw_new_st_ooc)
+                                list_new_st = parsed_new_st if isinstance(parsed_new_st, list) else []
+                            except Exception:
+                                list_new_st = []
+                        elif isinstance(raw_new_st_ooc, list):
+                            list_new_st = list(raw_new_st_ooc)
+                        else:
+                            list_new_st = []
+                        staged_ooc_status_effects[actor_uid] = list_new_st
+                        if persist_db:
+                            db.set_status_effects(actor_uid, list_new_st, session_id=session_id or None, character_id=acting_char.get("id"))
+        else:
+            act_mp_spent = int(act.get("mp_spent") or 0)
+            if act_mp_spent > 0 and not act.get("_mp_already_deducted"):
+                a_st["mp_delta"] -= act_mp_spent
 
         # 1. Gold Spending & Gamble Wager Rule (D7, D3)
         raw_gold_spent = int(act.get("gold_spent") or 0)
@@ -851,6 +999,7 @@ def resolve_pre_turn_vitals_and_resources(
             st["hp_delta"] != 0
             or st["mp_delta"] != 0
             or st["gold_delta"] != 0
+            or int(st.get("temp_hp_delta") or 0) != 0
             or st["items_gained"]
             or st["items_lost"]
             or st["status_effects"]
@@ -859,6 +1008,7 @@ def resolve_pre_turn_vitals_and_resources(
                 "name": st["name"],
                 "hp_change": st["hp_delta"],
                 "mp_change": st["mp_delta"],
+                "temp_hp_change": int(st.get("temp_hp_delta") or 0),
                 "gold_change": st["gold_delta"],
                 "items_gained": list(st["items_gained"]),
                 "items_lost": list(st["items_lost"]),
@@ -882,6 +1032,12 @@ def resolve_pre_turn_vitals_and_resources(
         "authorized_gold_spend_by_user": authorized_gold_spend_by_user,
         "authorized_gold_gain_by_user": authorized_gold_gain_by_user,
         "authorized_hazard_dmg_by_user": authorized_hazard_dmg_by_user,
+        "authorized_temp_hp_by_user": authorized_temp_hp_by_user,
+        "authorized_ooc_hp_by_user": authorized_ooc_hp_by_user,
+        "staged_ooc_skill_progress": staged_ooc_skill_progress,
+        "staged_ooc_status_effects": staged_ooc_status_effects,
+        "staged_ooc_companion_updates": staged_ooc_companion_updates,
+        "staged_resonance_scan_until_minute": staged_resonance_scan_until_minute,
         "consumable_hp_by_user": consumable_hp_by_user,
         "consumable_mp_by_user": consumable_mp_by_user,
         "_persisted_pre_turn": bool(persist_db),
@@ -1629,6 +1785,79 @@ def apply_outcome(
         scen_key = session.get("scenario", "fantasy") if session else "fantasy"
 
         is_combat = bool(outcome and (outcome.get("_combat_log") or outcome.get("_enemy_attack_notice") or game_engine.get_active_enemies(outcome)))
+        if (
+            not is_combat
+            and not _is_sim_exit_turn
+            and not _is_des_exit_turn
+            and isinstance(outcome, dict)
+            and actions
+            and any(isinstance(a, dict) and a.get("spell_id") for a in actions)
+        ):
+            if not isinstance(outcome.get("_pre_turn_vitals"), dict):
+                has_unresolved = any(
+                    isinstance(a, dict) and a.get("spell_id") and not a.get("_ooc_spell_resolved")
+                    for a in actions
+                )
+                if has_unresolved:
+                    outcome["_pre_turn_vitals"] = resolve_pre_turn_vitals_and_resources(
+                        session or {},
+                        party,
+                        actions,
+                        persist_db=False,
+                    )
+                else:
+                    synth_thp: dict[int, int] = {}
+                    synth_hp: dict[int, int] = {}
+                    synth_mp: dict[int, int] = {}
+                    synth_prog: dict[int, dict] = {}
+                    synth_scan: int | None = None
+                    for a in actions:
+                        ooc_r = a.get("_ooc_spell_result") if isinstance(a, dict) else None
+                        if not isinstance(ooc_r, dict) or not ooc_r.get("ok"):
+                            continue
+                        a_uid_o = int(a.get("user_id") or ((a.get("char") or {}).get("user_id") if isinstance(a.get("char"), dict) else 0) or (party[0][0]["user_id"] if party else 0))
+                        if int(ooc_r.get("mp_gained") or 0) > 0:
+                            synth_mp[a_uid_o] = synth_mp.get(a_uid_o, 0) + int(ooc_r["mp_gained"])
+                        if isinstance(ooc_r.get("skill_progress"), dict):
+                            synth_prog[a_uid_o] = dict(ooc_r["skill_progress"])
+                        if ooc_r.get("resonance_scan_until_minute") is not None:
+                            synth_scan = int(ooc_r["resonance_scan_until_minute"])
+                        for tu in (ooc_r.get("target_updates") or []):
+                            if isinstance(tu, dict) and (tu.get("is_player") or tu.get("user_id")):
+                                tu_uid = int(tu.get("user_id") or a_uid_o)
+                                if int(tu.get("temp_hp") or 0) > 0:
+                                    synth_thp[tu_uid] = max(synth_thp.get(tu_uid, 0), int(tu["temp_hp"]))
+                                if int(tu.get("hp_healed") or 0) > 0:
+                                    synth_hp[tu_uid] = synth_hp.get(tu_uid, 0) + int(tu["hp_healed"])
+                    outcome["_pre_turn_vitals"] = {
+                        "_persisted_pre_turn": False,
+                        "authorized_temp_hp_by_user": synth_thp,
+                        "authorized_ooc_hp_by_user": synth_hp,
+                        "consumable_mp_by_user": synth_mp,
+                        "staged_ooc_skill_progress": synth_prog,
+                        "staged_resonance_scan_until_minute": synth_scan,
+                    }
+
+        _pv_ooc = outcome.get("_pre_turn_vitals") if isinstance(outcome, dict) else None
+        if isinstance(_pv_ooc, dict) and not _pv_ooc.get("_persisted_pre_turn"):
+            for _sp_uid, _sp_prog in (_pv_ooc.get("staged_ooc_skill_progress") or {}).items():
+                if _sp_uid and isinstance(_sp_prog, dict):
+                    _matched_pc = next((c for c, _ in party if isinstance(c, dict) and int(c.get("user_id") or 0) == int(_sp_uid)), None)
+                    db.set_skill_progress(
+                        int(_sp_uid),
+                        _sp_prog,
+                        char=_matched_pc,
+                        character_id=_matched_pc.get("id") if isinstance(_matched_pc, dict) else None,
+                        session_id=session_id or None,
+                    )
+                    if isinstance(_matched_pc, dict):
+                        _matched_pc["skill_progress"] = json.dumps(_sp_prog) if isinstance(_matched_pc.get("skill_progress"), str) else dict(_sp_prog)
+            if _pv_ooc.get("staged_resonance_scan_until_minute") is not None:
+                _scan_val = int(_pv_ooc["staged_resonance_scan_until_minute"])
+                _deferred_apply_extra["resonance_scan_until_minute"] = _scan_val
+                if isinstance(session, dict):
+                    session["resonance_scan_until_minute"] = _scan_val
+
         first_char_id = party[0][0]["id"] if party else 0
         first_char_name = party[0][0].get("name", "Player") if party else "Player"
         if not _is_sim_exit_turn and not _is_des_exit_turn:
