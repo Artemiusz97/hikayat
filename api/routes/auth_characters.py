@@ -1973,6 +1973,27 @@ async def get_character(user_id: int, session_id: Optional[int] = None, request:
             and not bool(skill_prog.get("legacy_aether_reattuned"))
         )
 
+    from mechanics.items.consumables.effects import project_active_consumable_buffs
+
+    raw_char_statuses = char_dict.get("status_effects")
+    if isinstance(raw_char_statuses, str):
+        try:
+            parsed_char_statuses = json.loads(raw_char_statuses) if raw_char_statuses.strip() else []
+        except (TypeError, ValueError):
+            parsed_char_statuses = []
+    elif isinstance(raw_char_statuses, (list, tuple)):
+        parsed_char_statuses = list(raw_char_statuses)
+    else:
+        parsed_char_statuses = []
+
+    proj_day = int((active_session or {}).get("current_day") or 1) if isinstance(active_session, dict) else 1
+    proj_min = int((active_session or {}).get("current_minute") or 0) if isinstance(active_session, dict) else 0
+    active_consumable_buffs = project_active_consumable_buffs(
+        parsed_char_statuses,
+        current_day=proj_day,
+        current_minute=proj_min,
+    )
+
     return {
         "character": char_dict,
         "combat_attributes": combat_attrs,
@@ -1982,6 +2003,7 @@ async def get_character(user_id: int, session_id: Optional[int] = None, request:
         "is_non_combat": is_non_combat,
         "learned_spells": known_spells,
         "pinned_spells": pinned_spells,
+        "active_consumable_buffs": active_consumable_buffs,
         "active_keystones": active_keystones,
         "medium_loop_state": medium_loop_state,
         "can_reattune_legacy_aether": can_reattune_legacy_aether,

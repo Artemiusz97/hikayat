@@ -61,6 +61,12 @@ from mechanics.items import (
     classify_consumable_usage_mode,
     is_hostile_or_covert_consumable,
 )
+from mechanics.items.consumables.metadata import (
+    can_share_consumable,
+    canonicalize_quick_belt_pin_key,
+    is_combat_quick_belt_consumable,
+    normalize_consumable_metadata,
+)
 from mechanics.items.envelope import extract_item_envelope
 from mechanics.items.equipment import parse_equipment_metadata
 from mechanics.items.equipment.slots import (
@@ -104,6 +110,7 @@ from ..deps import (
     SwapHandsRequest,
     ItemDropRequest,
     ItemUseRequest,
+    QuickBeltPinRequest,
     MerchantBuyRequest,
     MerchantSellRequest,
     MerchantHaggleRequest,
@@ -246,7 +253,8 @@ def _annotate_stock_items(
     """Annotate in-stock merchant items with effective prices, faction pricing, Quick-Belt, and `vs_equipped` badges."""
     annotated: list[dict] = []
     eq_map = equipment if isinstance(equipment, dict) else {}
-    scen_val = str((char or {}).get("scenario") or "fantasy")
+    scen_val = str((char or {}).get("scenario") or shop_ctx.get("scenario") or "fantasy")
+    is_combat_val = bool(scenario_data.is_combat_enabled(scen_val))
     gender_val = str((char or {}).get("gender") or "Male")
     for item in raw_stock or []:
         if not isinstance(item, dict) or not str(item.get("name") or "").strip() or _stock_item_qty(item) <= 0:
@@ -261,9 +269,16 @@ def _annotate_stock_items(
         env_meta = extract_item_envelope(entry)
         entry["seasonal_badges"] = extract_seasonal_item_badges(entry, eq_meta=env_meta)
         itype_low = str(entry.get("item_type") or env_meta.get("item_type") or "").strip().lower()
-        is_consumable_row = itype_low in ("potion", "food", "drink", "consumable") or bool(parse_consumable_metadata(entry))
+        is_consumable_row = (
+            itype_low in ("potion", "food", "drink", "consumable", "throwable", "remedy", "elixir")
+            or bool(parse_consumable_metadata(entry))
+        )
         if is_consumable_row:
-            cons_badges = format_consumable_shop_badges(entry)
+            cons_badges = format_consumable_shop_badges(
+                entry,
+                scenario=scen_val,
+                is_combat_enabled=is_combat_val,
+            )
             if cons_badges:
                 entry["stat_badges"] = cons_badges
         elif itype_low not in ("misc", "gift", "spellbook", "key item", "quest"):
@@ -556,6 +571,7 @@ def _enrich_inventory_item(
         target_slot = valid_slots[0] if valid_slots else ""
     is_weapon_slot = any(s in ("Main Weapon", "Off-Hand Weapon") for s in valid_slots)
 
+    eff_combat_inv = bool(scenario_data.is_combat_enabled(eff_scenario)) if eff_scenario else True
     clean_effect = raw_effect
     category_label = str(it.get("item_type") or "Item").title()
     stats_badges: list[str] = []
@@ -598,10 +614,17 @@ def _enrich_inventory_item(
         else:
             clean_effect = "Ancient arcane tome that teaches a spell when studied."
             stats_badges = ["Spell Tome"]
-    elif cons_meta or str(it.get("item_type") or "").lower() in ("potion", "food", "drink", "consumable"):
+    elif cons_meta or str(it.get("item_type") or "").lower() in (
+        "potion", "food", "drink", "consumable", "throwable", "remedy", "elixir"
+    ):
         category_label = f"Consumable ({it.get('item_type') or 'Item'})"
-        parsed_eff = parse_item_effect(it)
-        stats_badges.extend(format_consumable_shop_badges(it))
+        stats_badges.extend(
+            format_consumable_shop_badges(
+                it,
+                scenario=eff_scenario,
+                is_combat_enabled=eff_combat_inv,
+            )
+        )
         clean_effect = (
             (cons_meta or {}).get("description")
             or (cons_meta or {}).get("desc")
@@ -652,7 +675,9 @@ def _enrich_inventory_item(
         canonical_category = "Quest"
     elif dig_flag:
         canonical_category = "Digital"
-    elif sb_flag or cons_meta or raw_type_low in ("potion", "food", "drink", "consumable", "scroll", "spellbook"):
+    elif sb_flag or cons_meta or raw_type_low in (
+        "potion", "food", "drink", "consumable", "throwable", "remedy", "elixir", "scroll", "spellbook"
+    ):
         canonical_category = "Usables"
     elif is_weapon_slot:
         canonical_category = "Weapons"
@@ -695,6 +720,28 @@ def _enrich_inventory_item(
     it["seasonal_badges"] = seasonal_badges
     it["is_passive_pack"] = passive_pack_flag
     it["can_dry_wet"] = can_dry_flag
+    is_consumable_item = bool(
+        not (key_flag or dig_flag or sb_flag)
+        and (
+            cons_meta
+            or raw_type_low in (
+                "potion", "food", "drink", "consumable", "throwable", "remedy", "elixir", "tactical", "coating"
+            )
+        )
+    )
+    cons_norm = normalize_consumable_metadata(cons_meta, it) if is_consumable_item else {}
+    cons_dur_type = str(cons_norm.get("duration_type") or "").strip().lower()
+    cons_dur_val = int(cons_norm.get("duration_value") or 0)
+    duration_label = (
+        f"{cons_dur_val}m"
+        if (cons_dur_val > 0 and cons_dur_type == "minutes")
+        else (f"{cons_dur_val}t" if (cons_dur_val > 0 and cons_dur_type == "turns") else "")
+    )
+    cons_role = str(cons_norm.get("consumable_role") or "").strip().lower() or None
+    cons_buff_slot = str(cons_norm.get("buff_slot") or "").strip().lower() or None
+    cons_arch_low = str(cons_norm.get("archetype_id") or "").strip().lower()
+    cons_narr_eff = str(cons_norm.get("narrative_effect") or "").strip().lower() or None
+
     it["inspect_data"] = {
         "category": canonical_category,
         "category_label": category_label,
@@ -711,6 +758,24 @@ def _enrich_inventory_item(
         "arcane_compatible": arcane_compatible,
         "target_slot": target_slot,
         "vs_equipped": vs_equipped,
+        "consumable_role": cons_role if is_consumable_item else None,
+        "buff_slot": cons_buff_slot if is_consumable_item else None,
+        "combat_usable": bool(is_combat_quick_belt_consumable(it)) if is_consumable_item else False,
+        "can_share": bool(can_share_consumable(it)) if is_consumable_item else False,
+        "duration_label": duration_label,
+        "thermal_effect": cons_norm.get("thermal_effect") if is_consumable_item else None,
+        "taste_tags": list(cons_norm.get("taste_tags") or ()) if is_consumable_item else [],
+        "non_combat_mode": not eff_combat_inv,
+        "is_alcohol": bool(
+            cons_norm.get("is_alcohol") or cons_arch_low == "alcohol_spirit"
+        ) if is_consumable_item else False,
+        "requires_nsfw": bool(
+            cons_norm.get("requires_nsfw")
+            or cons_arch_low in ("aphrodisiac_elixir", "pheromone_perfume", "warming_massage_oil")
+            or cons_narr_eff in ("aphrodisiac_elixir", "pheromone_perfume", "warming_massage_oil")
+        ) if is_consumable_item else False,
+        "narrative_effect": cons_narr_eff if is_consumable_item else None,
+        "pin_key": canonicalize_quick_belt_pin_key(it) if is_consumable_item else "",
         **enriched_eq_fields,
     }
     return serializable_action(it)
@@ -960,6 +1025,7 @@ async def get_inventory(user_id: int, session_id: int | None = None, request: Re
                 "slot_states": slot_states,
                 "combat_stance": combat_stance,
                 "combat_summary": combat_summary,
+                "pinned_quick_belt_keys": db.get_pinned_quick_belt_keys(char_dict),
             }
 
     payload = await adb(_load_inventory_data)
@@ -1267,6 +1333,38 @@ async def drop_item(req: ItemDropRequest, request: Request = None):
         return {"success": True, **comfort_patch}
 
 
+@router.post("/api/inventory/quick-belt/pin")
+async def pin_quick_belt_consumables(req: QuickBeltPinRequest, request: Request = None):
+    """Updates the character's pinned Quick-Belt consumable keys (deduplicated, capped at 4) in skill_progress."""
+    await verify_user_access(request, req.user_id)
+    if req.session_id is not None:
+        await verify_session_participant(request, int(req.session_id), req.user_id)
+    canonical_id = await adb(db.resolve_canonical_user_id, req.user_id)
+
+    def _pin_sync() -> list[str]:
+        with db.UnitOfWork():
+            char = (
+                db.get_character_by_id(int(req.character_id), include_overrides=False)
+                if req.character_id is not None
+                else db.get_character(canonical_id, session_id=req.session_id, include_overrides=False)
+            )
+            if not char or int(char.get("user_id") or 0) != int(canonical_id):
+                raise LookupError("Character not found")
+            return db.set_pinned_quick_belt_keys(
+                canonical_id,
+                list(req.keys or ()),
+                char=char,
+                character_id=int(char["id"]),
+                session_id=req.session_id,
+            )
+
+    try:
+        pinned = await adb(_pin_sync)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"success": True, "pinned_quick_belt_keys": pinned}
+
+
 @router.post("/api/inventory/use")
 async def use_item(req: ItemUseRequest, request: Request = None):
     """Uses a consumable item, reads a spellbook, or inspects a key/digital item."""
@@ -1293,12 +1391,32 @@ async def use_item(req: ItemUseRequest, request: Request = None):
                 session = dict(sess_row)
 
         eff_ttype = str(req.target_type or "self").strip().lower()
-        if isinstance(session, dict):
-            from mechanics.combat import is_in_combat as _inv_is_combat
-            if _inv_is_combat(session):
-                raise HTTPException(status_code=400, detail="In combat, using an item consumes a turn.")
+        if isinstance(session, dict) and is_in_combat(session):
+            if not is_combat_quick_belt_consumable(target_item):
+                norm_t = normalize_consumable_metadata(parse_consumable_metadata(target_item), target_item)
+                role_low = str(norm_t.get("consumable_role") or "").strip().lower()
+                itype_low = str(target_item.get("item_type") or "").strip().lower()
+                if role_low in ("food", "drink") or itype_low in ("food", "drink"):
+                    raise HTTPException(status_code=400, detail="Food and drinks can only be consumed outside combat.")
+                raise HTTPException(status_code=400, detail="This item cannot be used in combat.")
+            raise HTTPException(status_code=400, detail="In combat, using an item consumes a turn.")
         if eff_ttype in ("npc", "contact"):
             raise HTTPException(status_code=400, detail="Using an item on an NPC requires a story turn.")
+        if eff_ttype == "companion":
+            if not lock_sid or not isinstance(session, dict):
+                raise HTTPException(status_code=400, detail="Active session required to target a party companion.")
+            party_list = list(session.get("party_npcs") or ())
+            if not party_list:
+                party_list = list(await adb(db.get_session_party_npcs, int(lock_sid)) or ())
+            tname_low = str(req.target_name or "").strip().lower()
+            if not tname_low or not any(
+                isinstance(pn, dict) and str(pn.get("name") or "").strip().lower() == tname_low
+                for pn in party_list
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Only active party companions can be targeted with Quick Use; NPCs require a story turn.",
+                )
         u_mode = classify_consumable_usage_mode(target_item)
         if u_mode == "narrative":
             raise HTTPException(status_code=400, detail="Narrative consumables must be used during a story turn.")
@@ -1315,7 +1433,8 @@ async def use_item(req: ItemUseRequest, request: Request = None):
             eff_target_uid = target_uid_int
 
         if (
-            target_item.get("item_type") in ("Potion", "Food", "Drink", "Consumable")
+            str(target_item.get("item_type") or "").strip().lower()
+            in ("potion", "food", "drink", "consumable", "throwable", "remedy", "elixir")
             and not parse_consumable_metadata(target_item)
         ):
             scen_key = (session or {}).get("scenario", "fantasy")
@@ -1804,12 +1923,17 @@ async def get_merchant_shop(
         else []
     )
     if is_phone_shop:
+        eff_combat_flag = bool(scenario_data.is_combat_enabled(scen_key))
         for st_it in stock:
             if isinstance(st_it, dict):
                 if not st_it.get("category"):
                     st_it["category"] = infer_item_category(st_it, store_mode=effective_store_mode)
                 if not st_it.get("badges"):
-                    st_it["badges"] = compute_phone_item_badges(st_it)
+                    st_it["badges"] = compute_phone_item_badges(
+                        st_it,
+                        scenario=scen_key,
+                        is_combat_enabled=eff_combat_flag,
+                    )
 
     # Compute sellable items from player inventory
     inv_items = await adb(db.get_inventory, user_id, char=char, session_id=session_id)

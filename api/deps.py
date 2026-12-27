@@ -1622,6 +1622,34 @@ class PinSpellsRequest(BaseModel):
         return cleaned
 
 
+class QuickBeltPinRequest(BaseModel):
+    user_id: int
+    keys: list[str] = Field(default_factory=list, max_length=200)
+    session_id: Optional[int] = None
+    character_id: Optional[int] = None
+
+    @field_validator("keys", mode="before")
+    @classmethod
+    def validate_keys(cls, v: Any) -> Any:
+        if v is None:
+            return []
+        if not isinstance(v, list):
+            raise ValueError("keys must be a list of Quick-Belt pin keys.")
+        if len(v) > 200:
+            raise ValueError("keys cannot exceed 200 entries.")
+        cleaned: list[str] = []
+        for item in v:
+            if not isinstance(item, str):
+                raise ValueError("Each Quick-Belt pin key must be a string.")
+            s = item.strip()
+            if not s:
+                continue
+            if len(s) > 128:
+                raise ValueError("Quick-Belt pin key exceeds maximum length of 128 characters.")
+            cleaned.append(s)
+        return cleaned
+
+
 class AwakeningReattuneRequest(BaseModel):
     attribute: str
     session_id: Optional[int] = None
