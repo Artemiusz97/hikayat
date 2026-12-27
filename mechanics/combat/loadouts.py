@@ -184,7 +184,7 @@ def _select_magic_slot3_skill(role: str, level: int, scenario_key: str) -> Comba
             "damage_type": "magical", "status_ailment": "Fortified",
         }
     elif role == "brute":
-        candidate_ids = ["conjure_greatsword_t2_st", "war_cry_t3_st"] if level >= 3 else ["war_cry_t3_st"]
+        candidate_ids = ["blade_tempest_t2_aoe", "war_cry_t3_st"] if level >= 3 else ["war_cry_t3_st"]
         fallback = {
             "id": "war_cry_t3_st", "name": "War Cry", "discipline": "support",
             "damage_type": "physical", "status_ailment": "Empowered",

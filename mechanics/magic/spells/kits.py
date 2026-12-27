@@ -1,7 +1,9 @@
 from __future__ import annotations
-import re
-from typing import Dict, Any, List, Optional
 
+import re
+from typing import Any, Dict, List, Optional
+
+from .arts import resolve_spell_system_mode
 from .registry import get_spell
 
 def _matches_theme(words: tuple[str, ...], text: str) -> bool:
@@ -73,122 +75,159 @@ def get_starter_spells(
     scenario: str = "fantasy",
     char_class: str = "",
     int_stat: int = 5,
-    class_description: str = ""
+    class_description: str = "",
 ) -> List[str]:
     """
     Returns an INT-scaled, thematically tailored starter package of spells.
-    For Anomalous Incursions scenarios, returns strictly 5 Fixed Innate Special Abilities
-    (4 tactical + 1 Signature Ultimate).
+    Respects ``resolve_spell_system_mode(scenario)``:
+    - ``"anomalous"``: returns strictly 5 Fixed Innate Special Abilities.
+    - ``"none"``: returns ``[]``.
+    - ``"tech_protocol"``: uses class-aware budgets (full INT-scaled for tech/psion/medic classes;
+      0-2 tactical scripts for martial classes).
+    - ``"arcane"``: uses INT-scaled canonical starter pools.
     """
-    try:
-        from content.scenario_data import is_anomalous_incursions_scenario
-        if is_anomalous_incursions_scenario(scenario):
-            return get_anomalous_starting_innate_abilities(char_class, scenario, class_description)
-    except Exception:
-        pass
-    scen = str(scenario or "fantasy").lower()
-    if any(k in scen for k in ("anomalous_incursions", "urban_anomalies")):
+    mode = resolve_spell_system_mode(scenario)
+    if mode == "anomalous":
         return get_anomalous_starting_innate_abilities(char_class, scenario, class_description)
+    if mode == "none":
+        return []
+
+    scen = str(scenario or "fantasy").lower()
     cls_text = f"{str(char_class or '')} {str(class_description or '')}".lower()
     int_val = max(1, int(int_stat or 5))
 
-    # Calculate spell budget
-    t3_count = min(7, max(3, 3 + (int_val // 2)))
-    t2_count = max(0, (int_val - 3) // 2)
-    t1_count = 1 if int_val >= 10 else 0
-
-    # Categorized candidate pools
     theme_t3: List[str] = []
     theme_t2: List[str] = []
     theme_t1: List[str] = []
 
-    # 1. Necromancy / Shadow / Death
-    if _matches_theme(("necro", "death", "shadow", "undead", "blood", "lich", "warlock", "dark"), cls_text):
-        theme_t3 = ["shadow_bolt_t3_st", "venom_dart_t3_st", "raise_skeletons_t3_st", "weaken_t3_st", "dark_mist_t3_aoe", "arcane_dart_t3_st", "mend_t3_st"]
-        theme_t2 = ["nether_grasp_t2_aoe", "summon_ghoul_pack_t2_st", "enfeeble_t2_st", "acid_nova_t2_aoe", "abyssal_spike_t2_st"]
-        theme_t1 = ["awaken_bone_colossus_t1_st", "total_debilitation_t1_st", "void_singularity_t1_st"]
-
-    # 2. Druid / Nature / Beastmaster / Shaman
-    elif _matches_theme(("druid", "nature", "beast", "shaman", "ranger", "hunter", "wild", "wolf"), cls_text):
-        theme_t3 = ["call_spirit_wolves_t3_st", "stone_spike_t3_st", "gale_blade_t3_st", "mend_t3_st", "slow_t3_st", "water_jet_t3_st", "spark_jolt_t3_st"]
-        theme_t2 = ["summon_dire_bear_t2_st", "boulder_crush_t2_st", "thunder_surge_t2_aoe", "greater_heal_t2_st"]
-        theme_t1 = ["wrath_of_nature_hydra_t1_st", "continental_shatter_t1_aoe"]
-
-    # 3. Holy / Cleric / Paladin / Radiant / Inquisitor
-    elif _matches_theme(("cleric", "priest", "paladin", "holy", "radiant", "templar", "inquisitor", "angel"), cls_text):
-        theme_t3 = ["radiant_spark_t3_st", "holy_light_t3_aoe", "guardian_wisp_t3_st", "mend_t3_st", "aegis_ward_t3_st", "conjure_blade_t3_st", "clarity_t3_st"]
-        theme_t2 = ["sunburst_smite_t2_st", "summon_celestial_sentinel_t2_st", "greater_heal_t2_st", "empower_surge_t2_st"]
-        theme_t1 = ["heavens_judgement_t1_st", "solar_ascension_t1_aoe", "divine_restoration_t1_st"]
-
-    # 4. Pyromancer / Fire
-    elif _matches_theme(("pyro", "fire", "flame", "cinder", "blaze", "magma", "ember"), cls_text):
-        theme_t3 = ["firebolt_t3_st", "flame_wave_t3_aoe", "conjure_flame_imps_t3_st", "mend_t3_st", "weaken_t3_st", "arcane_dart_t3_st", "spark_jolt_t3_st"]
-        theme_t2 = ["pyroblast_t2_st", "ignition_nova_t2_aoe", "empower_surge_t2_st"]
-        theme_t1 = ["dragons_breath_t1_st", "hellfire_inferno_t1_aoe"]
-
-    # 5. Cryomancer / Frost / Ice
-    elif _matches_theme(("cryo", "frost", "ice", "glacial", "winter", "cold", "blizzard"), cls_text):
-        theme_t3 = ["ice_shard_t3_st", "frost_cone_t3_aoe", "slow_t3_st", "mend_t3_st", "aegis_ward_t3_st", "arcane_dart_t3_st", "water_jet_t3_st"]
-        theme_t2 = ["blizzard_storm_t2_aoe", "glacial_spike_t2_st", "diamond_shell_t2_st"]
-        theme_t1 = ["absolute_zero_t1_st", "glacial_ruin_t1_aoe"]
-
-    # 5a. Geomancer / Earth / Terra / Stone
-    elif _matches_theme(("geomancer", "earth", "terra", "stone", "rock", "seismic", "tectonic"), cls_text):
-        theme_t3 = ["stone_spike_t3_st", "tremor_shock_t3_aoe", "aegis_ward_t3_st", "mend_t3_st", "slow_t3_st", "spark_jolt_t3_st"]
-        theme_t2 = ["boulder_crush_t2_st", "earthquake_t2_aoe", "diamond_shell_t2_st", "empower_surge_t2_st"]
-        theme_t1 = ["meteor_drop_t1_st", "continental_shatter_t1_aoe"]
-
-    # 5b. Hydromancer / Water / Ocean / Tide
-    elif _matches_theme(("hydromancer", "water", "aqua", "ocean", "tide", "marine", "torrent"), cls_text):
-        theme_t3 = ["water_jet_t3_st", "tidal_splash_t3_aoe", "mend_t3_st", "slow_t3_st", "aegis_ward_t3_st", "ice_shard_t3_st"]
-        theme_t2 = ["hydro_surge_t2_st", "tidal_wave_t2_aoe", "greater_heal_t2_st", "empower_surge_t2_st"]
-        theme_t1 = ["abyssal_torrent_t1_st", "leviathan_maelstrom_t1_aoe"]
-
-    # 5c. Aeromancer / Wind / Tempest / Sky / Gale
-    elif _matches_theme(("aeromancer", "wind", "tempest", "gale", "air", "sky", "cyclone", "zephyr"), cls_text):
-        theme_t3 = ["gale_blade_t3_st", "wind_gust_t3_aoe", "zephyr_step_t3_st", "spark_jolt_t3_st", "clarity_t3_st", "mend_t3_st"]
-        theme_t2 = ["sonic_blade_t2_st", "vortex_cyclone_t2_aoe", "haste_surge_t2_st", "empower_surge_t2_st"]
-        theme_t1 = ["razor_tempest_t1_st", "sky_ripping_hurricane_t1_aoe"]
-
-    # 6. Steampunk / Clockwork / Aether / Alchemical
-    elif _matches_theme(("steampunk", "clockwork", "victorian"), scen) or _matches_theme(("steam", "clockwork", "alchemist", "inventor", "mechanic", "machinist", "tinkerer", "artificer", "aether"), cls_text):
-        theme_t3 = ["spark_jolt_t3_st", "chain_lightning_t3_chain", "corrode_armor_t3_st", "iron_shrapnel_t3_aoe", "deploy_micro_drones_t3_st", "aegis_ward_t3_st", "clarity_t3_st"]
-        theme_t2 = ["thunder_surge_t2_aoe", "acid_nova_t2_aoe", "lightning_strike_t2_st", "blade_tempest_t2_aoe", "haste_surge_t2_st"]
-        theme_t1 = ["ion_cannon_t1_st", "thousand_swords_t1_aoe", "thunder_gods_wrath_t1_aoe"]
-
-    # 7. Tech / Sci-Fi / Cyber / Hacker / Drone
-    elif _matches_theme(("scifi", "space", "cyber"), scen) or _matches_theme(("scifi", "space", "cyber", "hacker", "tech", "drone", "engineer", "cyborg", "netrunner"), cls_text):
-        theme_t3 = ["spark_jolt_t3_st", "chain_lightning_t3_chain", "deploy_micro_drones_t3_st", "corrode_armor_t3_st", "clarity_t3_st", "iron_shrapnel_t3_aoe", "weaken_t3_st"]
-        theme_t2 = ["lightning_strike_t2_st", "thunder_surge_t2_aoe", "acid_nova_t2_aoe", "haste_surge_t2_st"]
-        theme_t1 = ["ion_cannon_t1_st", "thunder_gods_wrath_t1_aoe", "void_singularity_t1_st"]
-
-    # 8. Dark Fantasy / Nuclear Post-Apocalypse / Wasteland / Grimdark
-    elif _matches_theme(("dark_fantasy", "nuclear_post_apocalypse", "postapoc", "wasteland", "grimdark"), scen) or _matches_theme(("rad", "mutant", "scavenger", "blight", "corrupted", "apocalypse", "raider", "wastelander"), cls_text):
-        theme_t3 = ["venom_dart_t3_st", "toxic_miasma_t3_aoe", "shadow_bolt_t3_st", "raise_skeletons_t3_st", "corrode_armor_t3_st", "weaken_t3_st", "dark_mist_t3_aoe"]
-        theme_t2 = ["noxious_blast_t2_st", "venomous_cloud_t2_aoe", "summon_ghoul_pack_t2_st", "acid_nova_t2_aoe", "enfeeble_t2_st"]
-        theme_t1 = ["deathblight_needle_t1_st", "plaguewind_t1_aoe", "total_debilitation_t1_st", "awaken_bone_colossus_t1_st"]
-
-    # 9. Rogue / Assassin / Shadowblade
-    elif _matches_theme(("rogue", "assassin", "thief", "ninja", "blade", "stalker"), cls_text):
-        theme_t3 = ["venom_dart_t3_st", "iron_shrapnel_t3_aoe", "shadow_bolt_t3_st", "zephyr_step_t3_st", "corrode_armor_t3_st", "mend_t3_st", "arcane_dart_t3_st"]
-        theme_t2 = ["nether_grasp_t2_aoe", "acid_nova_t2_aoe", "haste_surge_t2_st"]
-        theme_t1 = ["total_debilitation_t1_st", "astral_beam_t1_st"]
-
-    # 9a. Urban Street / Slice of Life (Physical / Kinetic / Acoustic / Utility)
-    elif _matches_theme(("slice_of_life", "slice"), scen) or _matches_theme(("vlogger", "courier", "hustler", "boxer", "musician", "private eye", "detective", "brawler"), cls_text):
-        theme_t3 = ["zephyr_step_t3_st", "clarity_t3_st", "weaken_t3_st", "mend_t3_st", "spark_jolt_t3_st", "iron_shrapnel_t3_aoe", "wind_gust_t3_aoe"]
-        theme_t2 = ["sonic_blade_t2_st", "haste_surge_t2_st", "empower_surge_t2_st", "enfeeble_t2_st"]
-        theme_t1 = ["thousand_swords_t1_aoe", "total_debilitation_t1_st"]
-
-    # 10. Standard Mage / Wizard / Sorcerer / Default
+    if mode == "tech_protocol":
+        is_tech_caster = _matches_theme(
+            (
+                "hacker", "netrunner", "techie", "psion", "medic", "engineer",
+                "cyber", "tech", "drone", "mage", "caster", "scholar",
+                "analyst", "doctor", "surgeon", "scientist", "splicer", "esper",
+            ),
+            cls_text,
+        )
+        if not is_tech_caster:
+            if int_val <= 3:
+                return []
+            t3_count = 1 if int_val <= 6 else 2
+            t2_count = 0
+            t1_count = 0
+            theme_t3 = ["spark_jolt_t3_st", "aegis_ward_t3_st", "zephyr_step_t3_st"]
+        else:
+            t3_count = min(7, max(3, 3 + (int_val // 2)))
+            t2_count = max(0, (int_val - 3) // 2)
+            t1_count = 1 if int_val >= 10 else 0
+            if _matches_theme(("medic", "doctor", "surgeon", "healer", "support"), cls_text):
+                theme_t3 = [
+                    "mend_t3_st", "purify_ward_t3_st", "aegis_ward_t3_st",
+                    "spark_jolt_t3_st", "deploy_micro_drones_t3_st", "corrode_armor_t3_st", "clarity_t3_st",
+                ]
+                theme_t2 = ["sanctuary_pulse_t2_aoe", "greater_heal_t2_st", "chain_lightning_t2_chain"]
+                theme_t1 = ["divine_restoration_t1_st", "thunder_gods_wrath_t1_aoe"]
+            elif _matches_theme(("psion", "esper", "psychic", "neural"), cls_text):
+                theme_t3 = [
+                    "mind_spike_t3_st", "phantom_veil_t3_st", "spark_jolt_t3_st",
+                    "weaken_t3_st", "clarity_t3_st", "aegis_ward_t3_st", "mend_t3_st",
+                ]
+                theme_t2 = ["synapse_cascade_t2_chain", "foresight_lens_t2_st", "hex_of_torpor_t2_st"]
+                theme_t1 = ["psionic_collapse_t1_aoe", "void_singularity_t1_st"]
+            else:
+                theme_t3 = [
+                    "spark_jolt_t3_st", "deploy_micro_drones_t3_st", "corrode_armor_t3_st",
+                    "clarity_t3_st", "mind_spike_t3_st", "aegis_ward_t3_st", "weaken_t3_st",
+                ]
+                theme_t2 = ["chain_lightning_t2_chain", "synapse_cascade_t2_chain", "foresight_lens_t2_st", "haste_surge_t2_st"]
+                theme_t1 = ["thunder_gods_wrath_t1_aoe", "void_singularity_t1_st"]
     else:
-        theme_t3 = ["firebolt_t3_st", "flame_wave_t3_aoe", "arcane_dart_t3_st", "mend_t3_st", "weaken_t3_st", "spark_jolt_t3_st", "conjure_flame_imps_t3_st"]
-        theme_t2 = ["arcane_lance_t2_st", "pyroblast_t2_st", "lightning_strike_t2_st", "greater_heal_t2_st"]
-        theme_t1 = ["astral_cataclysm_t1_aoe", "dragons_breath_t1_st"]
+        # "arcane" mode (including steampunk & fantasy variants)
+        t3_count = min(7, max(3, 3 + (int_val // 2)))
+        t2_count = max(0, (int_val - 3) // 2)
+        t1_count = 1 if int_val >= 10 else 0
+
+        # 1. Necromancy / Shadow / Death
+        if _matches_theme(("necro", "death", "shadow", "undead", "blood", "lich", "warlock", "dark"), cls_text):
+            theme_t3 = ["shadow_bolt_t3_st", "venom_dart_t3_st", "raise_skeletons_t3_st", "weaken_t3_st", "dark_mist_t3_aoe", "arcane_dart_t3_st", "mend_t3_st"]
+            theme_t2 = ["nether_grasp_t2_aoe", "summon_ghoul_pack_t2_st", "hex_of_torpor_t2_st", "siphon_blight_t2_st", "venomous_cloud_t2_aoe"]
+            theme_t1 = ["awaken_bone_colossus_t1_st", "total_debilitation_t1_st", "void_singularity_t1_st"]
+
+        # 2. Druid / Nature / Beastmaster / Shaman
+        elif _matches_theme(("druid", "nature", "beast", "shaman", "ranger", "hunter", "wild", "wolf"), cls_text):
+            theme_t3 = ["call_spirit_wolves_t3_st", "stone_spike_t3_st", "gale_blade_t3_st", "mend_t3_st", "slow_t3_st", "water_jet_t3_st", "spark_jolt_t3_st"]
+            theme_t2 = ["summon_dire_bear_t2_st", "earthquake_t2_aoe", "chain_lightning_t2_chain", "greater_heal_t2_st"]
+            theme_t1 = ["wrath_of_nature_hydra_t1_st", "meteor_drop_t1_st"]
+
+        # 3. Holy / Cleric / Paladin / Radiant / Inquisitor
+        elif _matches_theme(("cleric", "priest", "paladin", "holy", "radiant", "templar", "inquisitor", "angel"), cls_text):
+            theme_t3 = ["radiant_spark_t3_st", "purify_ward_t3_st", "guardian_wisp_t3_st", "mend_t3_st", "aegis_ward_t3_st", "conjure_blade_t3_st", "clarity_t3_st"]
+            theme_t2 = ["divine_radiance_t2_aoe", "summon_celestial_sentinel_t2_st", "greater_heal_t2_st", "sanctuary_pulse_t2_aoe", "empower_surge_t2_st"]
+            theme_t1 = ["heavens_judgement_t1_st", "divine_restoration_t1_st"]
+
+        # 4. Pyromancer / Fire
+        elif _matches_theme(("pyro", "fire", "flame", "cinder", "blaze", "magma", "ember"), cls_text):
+            theme_t3 = ["firebolt_t3_st", "conjure_flame_imps_t3_st", "elemental_imbue_t3_st", "mend_t3_st", "weaken_t3_st", "arcane_dart_t3_st", "spark_jolt_t3_st"]
+            theme_t2 = ["ignition_nova_t2_aoe", "empower_surge_t2_st", "chain_lightning_t2_chain"]
+            theme_t1 = ["hellfire_inferno_t1_aoe", "overwhelming_might_t1_st"]
+
+        # 5. Cryomancer / Frost / Ice
+        elif _matches_theme(("cryo", "frost", "ice", "glacial", "winter", "cold", "blizzard"), cls_text):
+            theme_t3 = ["ice_shard_t3_st", "slow_t3_st", "mend_t3_st", "aegis_ward_t3_st", "arcane_dart_t3_st", "water_jet_t3_st", "elemental_imbue_t3_st"]
+            theme_t2 = ["blizzard_storm_t2_aoe", "diamond_shell_t2_st", "tidal_wave_t2_aoe"]
+            theme_t1 = ["absolute_zero_t1_st", "invulnerable_bastion_t1_st"]
+
+        # 5a. Geomancer / Earth / Terra / Stone
+        elif _matches_theme(("geomancer", "earth", "terra", "stone", "rock", "seismic", "tectonic"), cls_text):
+            theme_t3 = ["stone_spike_t3_st", "aegis_ward_t3_st", "mend_t3_st", "slow_t3_st", "spark_jolt_t3_st", "conjure_blade_t3_st", "elemental_imbue_t3_st"]
+            theme_t2 = ["earthquake_t2_aoe", "diamond_shell_t2_st", "empower_surge_t2_st", "blade_tempest_t2_aoe"]
+            theme_t1 = ["meteor_drop_t1_st", "invulnerable_bastion_t1_st"]
+
+        # 5b. Hydromancer / Water / Ocean / Tide
+        elif _matches_theme(("hydromancer", "water", "aqua", "ocean", "tide", "marine", "torrent"), cls_text):
+            theme_t3 = ["water_jet_t3_st", "mend_t3_st", "slow_t3_st", "aegis_ward_t3_st", "ice_shard_t3_st", "purify_ward_t3_st", "elemental_imbue_t3_st"]
+            theme_t2 = ["tidal_wave_t2_aoe", "greater_heal_t2_st", "empower_surge_t2_st", "sanctuary_pulse_t2_aoe"]
+            theme_t1 = ["leviathan_maelstrom_t1_aoe", "divine_restoration_t1_st"]
+
+        # 5c. Aeromancer / Wind / Tempest / Sky / Gale
+        elif _matches_theme(("aeromancer", "wind", "tempest", "gale", "air", "sky", "cyclone", "zephyr"), cls_text):
+            theme_t3 = ["gale_blade_t3_st", "zephyr_step_t3_st", "spark_jolt_t3_st", "clarity_t3_st", "mend_t3_st", "elemental_imbue_t3_st", "phantom_veil_t3_st"]
+            theme_t2 = ["vortex_cyclone_t2_aoe", "haste_surge_t2_st", "empower_surge_t2_st", "chain_lightning_t2_chain"]
+            theme_t1 = ["sky_ripping_hurricane_t1_aoe", "thunder_gods_wrath_t1_aoe"]
+
+        # 6. Steampunk / Clockwork / Aether / Alchemical
+        elif _matches_theme(("steampunk", "clockwork", "victorian"), scen) or _matches_theme(("steam", "clockwork", "alchemist", "inventor", "mechanic", "machinist", "tinkerer", "artificer", "aether"), cls_text):
+            theme_t3 = ["spark_jolt_t3_st", "corrode_armor_t3_st", "deploy_micro_drones_t3_st", "aegis_ward_t3_st", "clarity_t3_st", "conjure_blade_t3_st", "elemental_imbue_t3_st"]
+            theme_t2 = ["chain_lightning_t2_chain", "blade_tempest_t2_aoe", "venomous_cloud_t2_aoe", "haste_surge_t2_st"]
+            theme_t1 = ["thousand_swords_t1_aoe", "thunder_gods_wrath_t1_aoe"]
+
+        # 7. Psion / Psychic / Illusionist / Diviner / Oracle
+        elif _matches_theme(("psion", "psychic", "illusion", "divin", "oracle", "mesmer", "mind", "enchanter"), cls_text):
+            theme_t3 = ["mind_spike_t3_st", "phantom_veil_t3_st", "dark_mist_t3_aoe", "arcane_dart_t3_st", "weaken_t3_st", "clarity_t3_st", "mend_t3_st"]
+            theme_t2 = ["synapse_cascade_t2_chain", "foresight_lens_t2_st", "hex_of_torpor_t2_st", "mana_tide_t2_st"]
+            theme_t1 = ["psionic_collapse_t1_aoe", "astral_beam_t1_st"]
+
+        # 8. Dark Fantasy / Grimdark / Blight
+        elif _matches_theme(("dark_fantasy", "grimdark"), scen) or _matches_theme(("mutant", "blight", "corrupted", "plague", "raider"), cls_text):
+            theme_t3 = ["venom_dart_t3_st", "shadow_bolt_t3_st", "raise_skeletons_t3_st", "corrode_armor_t3_st", "weaken_t3_st", "dark_mist_t3_aoe", "mend_t3_st"]
+            theme_t2 = ["venomous_cloud_t2_aoe", "summon_ghoul_pack_t2_st", "siphon_blight_t2_st", "hex_of_torpor_t2_st"]
+            theme_t1 = ["deathblight_needle_t1_st", "total_debilitation_t1_st", "awaken_bone_colossus_t1_st"]
+
+        # 9. Rogue / Assassin / Shadowblade
+        elif _matches_theme(("rogue", "assassin", "thief", "ninja", "blade", "stalker"), cls_text):
+            theme_t3 = ["venom_dart_t3_st", "shadow_bolt_t3_st", "phantom_veil_t3_st", "zephyr_step_t3_st", "corrode_armor_t3_st", "mend_t3_st", "arcane_dart_t3_st"]
+            theme_t2 = ["nether_grasp_t2_aoe", "siphon_blight_t2_st", "haste_surge_t2_st", "foresight_lens_t2_st"]
+            theme_t1 = ["total_debilitation_t1_st", "astral_beam_t1_st"]
+
+        # 10. Standard Mage / Wizard / Sorcerer / Default
+        else:
+            theme_t3 = ["firebolt_t3_st", "arcane_dart_t3_st", "mend_t3_st", "weaken_t3_st", "spark_jolt_t3_st", "conjure_flame_imps_t3_st", "elemental_imbue_t3_st"]
+            theme_t2 = ["arcane_barrage_t2_aoe", "ignition_nova_t2_aoe", "chain_lightning_t2_chain", "greater_heal_t2_st"]
+            theme_t1 = ["astral_beam_t1_st", "hellfire_inferno_t1_aoe"]
 
     # Assemble spells matching exact budget
     selected: List[str] = []
-    
+
     # Add Tier 3 spells
     for sp_id in theme_t3:
         if sp_id not in selected and len([s for s in selected if get_spell(s) and get_spell(s).get("tier") == 3]) < t3_count:
@@ -206,8 +245,8 @@ def get_starter_spells(
                 selected.append(sp_id)
                 break
 
-    # Fallback to ensure at least 3 starter spells if candidate pool was small
-    fallback_pool = ["firebolt_t3_st", "arcane_burst_t3_aoe", "conjure_blade_t3_st", "mend_t3_st", "weaken_t3_st"]
+    # Fallback to ensure starter budget if candidate pool was small
+    fallback_pool = ["firebolt_t3_st", "arcane_dart_t3_st", "conjure_blade_t3_st", "mend_t3_st", "weaken_t3_st"]
     for sp_id in fallback_pool:
         if len(selected) < t3_count and sp_id not in selected:
             selected.append(sp_id)
