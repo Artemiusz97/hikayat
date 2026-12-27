@@ -44,7 +44,8 @@ ANOMALOUS_RANGED_ARCHETYPES: List[str] = [
 ]
 
 ANOMALOUS_ELEMENTS: List[str] = [
-    "fire", "water", "wind", "earth", "ice", "electric", "bio", "physical", "aether"
+    "fire", "water", "wind", "earth", "ice", "electric", "bio", "physical", "aether",
+    "holy", "dark", "psychic",
 ]
 
 PRIORITY_SPELL_GRANT_SLOTS: Tuple[str, ...] = (
@@ -81,6 +82,9 @@ ELEMENT_STATUS_AILMENTS: Dict[str, str] = {
     "bio": "Poisoned",
     "physical": "Bleeding",
     "aether": "Cognito-Disrupted",
+    "holy": "Exposed",
+    "dark": "Weakened",
+    "psychic": "Confused",
 }
 
 ELEMENT_OPPOSITE_PENALTY: Dict[str, str] = {
@@ -93,6 +97,9 @@ ELEMENT_OPPOSITE_PENALTY: Dict[str, str] = {
     "bio": "fire",
     "physical": "aether",
     "aether": "electric",
+    "holy": "dark",
+    "dark": "holy",
+    "psychic": "dark",
 }
 
 MODERN_NON_ANOMALOUS_WEAPON_NAMES: Dict[str, List[str]] = {
@@ -229,6 +236,10 @@ ANOMALOUS_ELEMENT_AFFIXES: Dict[str, Dict[str, List[str]]] = {
         "prefixes": ["Hume-Warped", "Rift-Consecrated", "Non-Euclidean", "Astral-Sealed"],
         "suffixes": ["of Event Horizon", "of the Hume Singularity", "of Spatial Entropy"],
     },
+    "psychic": {
+        "prefixes": ["Cognito-Latent", "Cognito-Resonant", "Noospheric", "Psionic"],
+        "suffixes": ["of Mindglass", "of Cognito-Zero", "of the Noosphere"],
+    },
 }
 
 
@@ -287,7 +298,7 @@ def _strip_elemental_properties(metadata: Dict[str, Any]) -> None:
 
     for top_k in (
         "element", "elem_convert_type", "elem_convert_pct", "granted_spell", "granted_spell_id",
-        "omni_res", "holy_res", "dark_res", "shock_res", "energy_res", "poison_res", "ice_res",
+        "omni_res", "holy_res", "dark_res", "psychic_res", "shock_res", "energy_res", "poison_res", "ice_res",
         "fire_res", "earth_res", "water_res", "wind_res", "electric_res", "bio_res", "aether_res",
         "magic_dt", "anomalous_passives", "is_cursed_relic", "is_purified_relic",
         "cursed_drawback", "anomalous_curse", "signature_passive",
@@ -372,7 +383,7 @@ def _resolve_anomalous_ailment(elem: str) -> str:
 
 
 def _build_anomalous_grade1_passive_branches() -> Dict[str, Dict[str, Tuple[Dict[str, Any], Dict[str, Any]]]]:
-    """Build Grade I (E3) Branch A/B weapon & wearable/accessory passives for all 9 Anomalous elements."""
+    """Build Grade I (E3) Branch A/B weapon & wearable/accessory passives for all 12 Anomalous elements."""
     table: Dict[str, Dict[str, Tuple[Dict[str, Any], Dict[str, Any]]]] = {}
     for elem in ANOMALOUS_ELEMENTS:
         ailment = _resolve_anomalous_ailment(elem)
@@ -614,7 +625,7 @@ def _inject_anomalous_properties(
     rng: Optional[random.Random] = None,
 ) -> None:
     """
-    Infuses an item with the 'anomalous' tag and one of the 9 canonical elements (`ANOMALOUS_ELEMENTS`):
+    Infuses an item with the 'anomalous' tag and one of the 12 canonical elements (`ANOMALOUS_ELEMENTS`):
     - Weapons & Accessories (`Main Weapon`, `Off-Hand Weapon`, `Accessory 1..5`): Exclusive slots for temporary
       active abilities (`granted_spell`) with tier-scaled grant rates (T3: 50%, T2: 75%, T1: 100%).
     - Wearables (`Armor`, `Outer Top`, `Inner Top`, `Bottom`, `Head`, `Face`, `Gloves`, `Shoes`, `Shield`):
@@ -1442,6 +1453,24 @@ def convert_object_anomaly_to_gear(
     return anom_eq
 
 
+def _resolve_relic_art_key(sp: Mapping[str, Any]) -> str:
+    """Resolve canonical Arcane Art key for a Relic-granted spell."""
+    from mechanics.magic.spells.arts import ARCANE_ARTS, canonicalize_art
+
+    raw = sp.get("art") or sp.get("school")
+    if raw:
+        art = canonicalize_art(str(raw))
+        if art in ARCANE_ARTS:
+            return art
+    disc = str(sp.get("discipline") or "").strip().lower()
+    return {
+        "attack": "conduit",
+        "support": "bastion",
+        "curse": "bane",
+        "summon": "calling",
+    }.get(disc, "conduit")
+
+
 def sync_equipped_anomalous_spells(
     user_id: int,
     *,
@@ -1454,7 +1483,8 @@ def sync_equipped_anomalous_spells(
     Synchronizes equipment-granted spells with the character's active learned_spells list.
     - Iterates strictly in priority slot order (Weapon > Shield > Armor/Top > Accessory 1..4).
     - Caps active non-innate Relic bonus skills at MAX_EQUIPPED_RELIC_SPELLS (3) to fit 8-slot UI decks.
-    - Preserves duplicate +20% empowerment across all eligible slots without mutating shared SPELL_REGISTRY.
+    - Preserves duplicate +20% empowerment across all eligible slots without mutating shared SPELL_REGISTRY,
+      triggering whenever >= 2 equipped Relics share the same (art, canonical_element) or identical spell_id.
     """
     import db
     from mechanics.items.equipment import parse_equipment_metadata
@@ -1515,6 +1545,7 @@ def sync_equipped_anomalous_spells(
     ordered_grant_ids: List[str] = []
     grant_counts: Dict[str, int] = {}
     grant_defs: Dict[str, Dict[str, Any]] = {}
+    slot_grant_ids: List[str] = []
 
     for slot in ordered_slots:
         eq_item = equipment.get(slot)
@@ -1526,6 +1557,7 @@ def sync_equipped_anomalous_spells(
         g_spell = meta.get("granted_spell")
         g_id = meta.get("granted_spell_id") or (g_spell.get("id") if isinstance(g_spell, dict) else None)
         if g_id:
+            slot_grant_ids.append(g_id)
             if g_id not in grant_counts:
                 ordered_grant_ids.append(g_id)
             grant_counts[g_id] = grant_counts.get(g_id, 0) + 1
@@ -1540,18 +1572,34 @@ def sync_equipped_anomalous_spells(
             active_relic_ids.append(g_id)
 
     # Ensure clean base definitions in SPELL_REGISTRY (never mutating duplicate_empowered globally)
+    grant_art_elem: Dict[str, Tuple[str, str]] = {}
     for g_id in ordered_grant_ids:
         sp_def = grant_defs.get(g_id) or SPELL_REGISTRY.get(g_id) or get_spell(g_id)
         if isinstance(sp_def, dict):
             sp_clean = copy.deepcopy(sp_def)
             sp_clean["duplicate_empowered"] = False
             register_spell(sp_clean)
+            hydrated = SPELL_REGISTRY.get(g_id) or sp_clean
+            grant_art_elem[g_id] = (
+                _resolve_relic_art_key(hydrated),
+                resolve_canonical_element(
+                    str(hydrated.get("damage_type") or hydrated.get("source_element") or "magical")
+                ),
+            )
+
+    art_elem_counts: Dict[Tuple[str, str], int] = {}
+    for g_id in slot_grant_ids:
+        pair = grant_art_elem.get(g_id)
+        if pair is not None:
+            art_elem_counts[pair] = art_elem_counts.get(pair, 0) + 1
 
     empowered_ids: List[str] = []
     for g_id in ordered_grant_ids:
         count = grant_counts.get(g_id, 0)
+        pair = grant_art_elem.get(g_id)
+        pair_count = art_elem_counts.get(pair, 0) if pair is not None else 0
         is_active = (g_id in active_relic_ids) or (g_id in innate_spells)
-        is_dup = count >= 2 or (count >= 1 and g_id in innate_spells)
+        is_dup = count >= 2 or pair_count >= 2 or (count >= 1 and g_id in innate_spells)
         if is_active and is_dup:
             empowered_ids.append(g_id)
 

@@ -35,6 +35,9 @@ _ELEMENT_WARD_REWARDS: dict[str, tuple[str, str]] = {
     "electric": ("Signal Flare", "Grounded magnesium flare disrupting cognitohazard interference."),
     "physical": ("Warding Charm", "Reinforced protective charm deflecting phantom kinetic hazards."),
     "aether": ("Anchor Flare", "Spatial resonance flare locking corridor geometry true."),
+    "holy": ("Warding Charm", "Consecrated shrine ofuda charm dispelling profane hexes and spectral hazards."),
+    "dark": ("Lantern Talisman", "Silver-wicked ward lantern pushing back abyssal shadow hazards."),
+    "psychic": ("Anchor Flare", "Cognito-shielded resonance flare stabilizing mind-warping hall geometry."),
 }
 
 

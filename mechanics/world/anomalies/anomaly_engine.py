@@ -30,7 +30,7 @@ from mechanics.world.folklore.folklore_mechanics import (
     roll_procedural_folklore_primitives,
 )
 
-ANOMALOUS_9_ELEMENTS: Tuple[str, ...] = (
+ANOMALOUS_12_ELEMENTS: Tuple[str, ...] = (
     "fire",
     "water",
     "wind",
@@ -40,11 +40,14 @@ ANOMALOUS_9_ELEMENTS: Tuple[str, ...] = (
     "bio",
     "physical",
     "aether",
+    "holy",
+    "dark",
+    "psychic",
 )
 
-ANOMALOUS_ELEMENTS: Tuple[str, ...] = ANOMALOUS_9_ELEMENTS
+ANOMALOUS_ELEMENTS: Tuple[str, ...] = ANOMALOUS_12_ELEMENTS
 
-NON_PHYSICAL_8_ELEMENTS: Tuple[str, ...] = (
+NON_PHYSICAL_11_ELEMENTS: Tuple[str, ...] = (
     "fire",
     "water",
     "wind",
@@ -53,6 +56,9 @@ NON_PHYSICAL_8_ELEMENTS: Tuple[str, ...] = (
     "electric",
     "bio",
     "aether",
+    "holy",
+    "dark",
+    "psychic",
 )
 
 ANOMALY_TYPES: Tuple[str, ...] = ("entity", "object", "phenomenon")
@@ -81,6 +87,9 @@ ELEMENT_OPPOSITES: Dict[str, List[str]] = {
     "bio": ["fire", "ice", "aether"],
     "physical": ["aether", "electric", "bio"],
     "aether": ["electric", "fire", "bio"],
+    "holy": ["dark", "bio", "psychic"],
+    "dark": ["holy", "fire", "electric"],
+    "psychic": ["dark", "electric", "aether"],
 }
 
 _ELEMENT_ALIAS_MAP: Dict[str, str] = {
@@ -95,19 +104,21 @@ _ELEMENT_ALIAS_MAP: Dict[str, str] = {
     "slashing": "physical", "blunt": "physical", "bludgeoning": "physical", "pierce": "physical",
     "piercing": "physical", "thrust": "physical", "ranged": "physical",
     "aether": "aether", "hume": "aether", "rift": "aether", "force": "aether",
-    "psychic": "aether", "spatial": "aether", "void": "aether", "dark": "aether", "holy": "aether", "magical": "aether",
-    "radiant": "aether", "necrotic": "aether", "arcane": "aether",
+    "spatial": "aether", "magical": "aether", "arcane": "aether",
+    "holy": "holy", "radiant": "holy", "sacred": "holy", "divine": "holy", "light": "holy",
+    "dark": "dark", "shadow": "dark", "void": "dark", "necrotic": "dark", "umbral": "dark",
+    "psychic": "psychic", "psionic": "psychic", "cognito": "psychic", "neural": "psychic", "mental": "psychic", "mind": "psychic",
 }
 
 
 def normalize_anomaly_element(raw_element: Optional[str], fallback: str = "aether") -> str:
-    """Normalizes any damage/element string onto one of the 9 canonical Anomalous Incursions elements."""
+    """Normalizes any damage/element string onto one of the 12 canonical Anomalous Incursions elements."""
     if not raw_element:
-        return fallback if fallback in ANOMALOUS_9_ELEMENTS else "aether"
+        return fallback if fallback in ANOMALOUS_12_ELEMENTS else "aether"
     clean = str(raw_element).strip().lower()
-    if clean in ANOMALOUS_9_ELEMENTS:
+    if clean in ANOMALOUS_12_ELEMENTS:
         return clean
-    return _ELEMENT_ALIAS_MAP.get(clean, fallback if fallback in ANOMALOUS_9_ELEMENTS else "aether")
+    return _ELEMENT_ALIAS_MAP.get(clean, fallback if fallback in ANOMALOUS_12_ELEMENTS else "aether")
 
 
 def _stable_seed(seed_str: str) -> int:
@@ -476,7 +487,7 @@ def generate_anomaly_blueprint(
     immunities: List[str] = ["physical", "ballistic"] if eff_physicality == "non_corporeal" else []
     resistances: List[str] = [primary_elem]
     secondary_res_pool = [
-        e for e in ANOMALOUS_9_ELEMENTS
+        e for e in ANOMALOUS_12_ELEMENTS
         if e not in resistances and e not in immunities and e not in ELEMENT_OPPOSITES.get(primary_elem, [])
     ]
     if secondary_res_pool and rng.random() < 0.55:
@@ -487,7 +498,7 @@ def generate_anomaly_blueprint(
         if e not in resistances and e not in immunities and (eff_physicality == "corporeal" or e != "physical")
     ]
     if not opp_candidates:
-        opp_candidates = [e for e in NON_PHYSICAL_8_ELEMENTS if e not in resistances and e not in immunities]
+        opp_candidates = [e for e in NON_PHYSICAL_11_ELEMENTS if e not in resistances and e not in immunities]
     weaknesses: List[str] = []
     if opp_candidates:
         weaknesses.append(opp_candidates[0])
@@ -504,7 +515,7 @@ def generate_anomaly_blueprint(
         if norm_ve in weaknesses:
             weaknesses = [w for w in weaknesses if w != norm_ve]
             fallback_w = next(
-                (e for e in NON_PHYSICAL_8_ELEMENTS if e not in resistances and e not in immunities and e != norm_ve),
+                (e for e in NON_PHYSICAL_11_ELEMENTS if e not in resistances and e not in immunities and e != norm_ve),
                 "aether",
             )
             weaknesses.append(fallback_w)

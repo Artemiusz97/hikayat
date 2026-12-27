@@ -13,7 +13,7 @@
       ],
       "faction_gate": "public_agency",
       "min_faction_rank": 1,
-      "element": "aether",
+      "element": "psychic",
       "synergy_stat": "PER",
       "secondary_stat": "LUK",
       "required_tags": [],
@@ -43,7 +43,7 @@
         "name": "Three-Second Precognition",
         "emoji": "👁️",
         "discipline": "buff",
-        "damage_type": "aether",
+        "damage_type": "psychic",
         "target_type": "single",
         "power_mult_tiers": [
           1.35,
@@ -1251,7 +1251,7 @@
       "faction_gate": "monastic_order",
       "min_faction_rank": 1,
       "codex_id": "folk_kitsune",
-      "element": "fire",
+      "element": "holy",
       "synergy_stat": "CHA",
       "secondary_stat": "INT",
       "required_tags": [],
@@ -1280,7 +1280,7 @@
         "name": "Kitsunebi Mirage Ninefold",
         "emoji": "🦊",
         "discipline": "attack",
-        "damage_type": "fire",
+        "damage_type": "holy",
         "target_type": "aoe",
         "power_mult_tiers": [
           1.5,
@@ -1559,7 +1559,7 @@
       ],
       "faction_gate": "monastic_order",
       "min_faction_rank": 1,
-      "element": "earth",
+      "element": "holy",
       "synergy_stat": "END",
       "secondary_stat": "CHA",
       "required_tags": [],
@@ -1589,7 +1589,7 @@
         "name": "Twelve-Toll Sanctuary",
         "emoji": "🔔",
         "discipline": "buff",
-        "damage_type": "earth",
+        "damage_type": "holy",
         "target_type": "aoe",
         "power_mult_tiers": [
           1.35,
@@ -2480,7 +2480,7 @@
       ],
       "auction_eligible": true,
       "auction_buy_in": 360,
-      "element": "aether",
+      "element": "psychic",
       "synergy_stat": "CHA",
       "secondary_stat": "STR",
       "required_tags": [
@@ -2513,7 +2513,7 @@
         "name": "Collar of Shared Torment",
         "emoji": "⛓️",
         "discipline": "attack",
-        "damage_type": "aether",
+        "damage_type": "psychic",
         "target_type": "single",
         "power_mult_tiers": [
           1.75,
@@ -2890,14 +2890,14 @@
       "codex_id": "folk_toyol",
       "name": "Toyol (Bottle Familiar)",
       "title": "Green-Skinned Pilferer Spirit",
-      "element": "aether",
+      "element": "dark",
       "synergy_stat": "AGI",
       "combat_skill": {
         "base_id": "pact_saka_toyol_hex",
         "name": "Pilfering Ankle-Latch",
         "emoji": "🫙",
         "discipline": "attack",
-        "damage_type": "aether",
+        "damage_type": "dark",
         "target_type": "single",
         "power_mult_tiers": [
           1.4,
@@ -3396,14 +3396,14 @@
       "codex_id": "folk_huli_jing",
       "name": "Scholar-Pavilion Huli Jing",
       "title": "Thousand-Year Ink Fox",
-      "element": "aether",
+      "element": "psychic",
       "synergy_stat": "INT",
       "combat_skill": {
         "base_id": "pact_huli_jing_pearl",
         "name": "Star-Pearl Essence Drain",
         "emoji": "🔮",
         "discipline": "attack",
-        "damage_type": "aether",
+        "damage_type": "psychic",
         "target_type": "single",
         "power_mult_tiers": [
           1.7,
@@ -3686,14 +3686,14 @@
       "codex_id": "folk_dullahan",
       "name": "The Black-Coach Dullahan",
       "title": "Headless Death-Caller",
-      "element": "aether",
+      "element": "dark",
       "synergy_stat": "STR",
       "combat_skill": {
         "base_id": "pact_dullahan_spine_whip",
         "name": "Death-Caller Spine Lash",
         "emoji": "🏇",
         "discipline": "attack",
-        "damage_type": "aether",
+        "damage_type": "dark",
         "target_type": "single",
         "power_mult_tiers": [
           1.9,
@@ -4812,6 +4812,354 @@
         "status_ailment": "Disrupted",
         "dot_damage": 0,
         "description": "Zero-MP contracted aether warden manifestation channeling Disrupted."
+      },
+      "hp_pct_per_cast": [
+        0.07,
+        0.08,
+        0.09
+      ]
+    },
+    "holy_vanguard": {
+      "template_key": "holy_vanguard",
+      "element": "holy",
+      "archetype": "vanguard",
+      "synergy_stat": "STR",
+      "combat_skill": {
+        "base_id": "pact_proc_holy_vanguard",
+        "name": "Consecrated Execution Fang",
+        "emoji": "✨",
+        "discipline": "attack",
+        "damage_type": "holy",
+        "target_type": "single",
+        "power_mult_tiers": [
+          1.75,
+          2.2,
+          2.75
+        ],
+        "poise_shred_mult": 1.0,
+        "grants_temp_hp_pct": 0.0,
+        "status_ailment": "Exposed",
+        "dot_damage": 0,
+        "description": "Zero-MP contracted holy vanguard manifestation channeling Exposed."
+      },
+      "hp_pct_per_cast": [
+        0.1,
+        0.11,
+        0.12
+      ]
+    },
+    "holy_catalyst": {
+      "template_key": "holy_catalyst",
+      "element": "holy",
+      "archetype": "catalyst",
+      "synergy_stat": "INT",
+      "combat_skill": {
+        "base_id": "pact_proc_holy_catalyst",
+        "name": "Consecrated Calamity Choir",
+        "emoji": "✨",
+        "discipline": "attack",
+        "damage_type": "holy",
+        "target_type": "aoe",
+        "power_mult_tiers": [
+          1.45,
+          1.85,
+          2.35
+        ],
+        "poise_shred_mult": 1.0,
+        "grants_temp_hp_pct": 0.0,
+        "status_ailment": "Exposed",
+        "dot_damage": 0,
+        "description": "Zero-MP contracted holy catalyst manifestation channeling Exposed."
+      },
+      "hp_pct_per_cast": [
+        0.09,
+        0.1,
+        0.11
+      ]
+    },
+    "holy_breaker": {
+      "template_key": "holy_breaker",
+      "element": "holy",
+      "archetype": "breaker",
+      "synergy_stat": "PER",
+      "combat_skill": {
+        "base_id": "pact_proc_holy_breaker",
+        "name": "Consecrated Rupture Clamp",
+        "emoji": "✨",
+        "discipline": "attack",
+        "damage_type": "holy",
+        "target_type": "single",
+        "power_mult_tiers": [
+          1.6,
+          2.05,
+          2.55
+        ],
+        "poise_shred_mult": 1.7,
+        "grants_temp_hp_pct": 0.0,
+        "status_ailment": "Exposed",
+        "dot_damage": 0,
+        "description": "Zero-MP contracted holy breaker manifestation channeling Exposed."
+      },
+      "hp_pct_per_cast": [
+        0.09,
+        0.1,
+        0.11
+      ]
+    },
+    "holy_warden": {
+      "template_key": "holy_warden",
+      "element": "holy",
+      "archetype": "warden",
+      "synergy_stat": "END",
+      "combat_skill": {
+        "base_id": "pact_proc_holy_warden",
+        "name": "Consecrated Carapace Covenant",
+        "emoji": "✨",
+        "discipline": "buff",
+        "damage_type": "holy",
+        "target_type": "single",
+        "power_mult_tiers": [
+          1.25,
+          1.65,
+          2.1
+        ],
+        "poise_shred_mult": 1.0,
+        "grants_temp_hp_pct": 0.28,
+        "status_ailment": "Exposed",
+        "dot_damage": 0,
+        "description": "Zero-MP contracted holy warden manifestation channeling Exposed."
+      },
+      "hp_pct_per_cast": [
+        0.07,
+        0.08,
+        0.09
+      ]
+    },
+    "dark_vanguard": {
+      "template_key": "dark_vanguard",
+      "element": "dark",
+      "archetype": "vanguard",
+      "synergy_stat": "STR",
+      "combat_skill": {
+        "base_id": "pact_proc_dark_vanguard",
+        "name": "Umbral Execution Fang",
+        "emoji": "🌑",
+        "discipline": "attack",
+        "damage_type": "dark",
+        "target_type": "single",
+        "power_mult_tiers": [
+          1.75,
+          2.2,
+          2.75
+        ],
+        "poise_shred_mult": 1.0,
+        "grants_temp_hp_pct": 0.0,
+        "status_ailment": "Weakened",
+        "dot_damage": 10,
+        "description": "Zero-MP contracted dark vanguard manifestation channeling Weakened."
+      },
+      "hp_pct_per_cast": [
+        0.1,
+        0.11,
+        0.12
+      ]
+    },
+    "dark_catalyst": {
+      "template_key": "dark_catalyst",
+      "element": "dark",
+      "archetype": "catalyst",
+      "synergy_stat": "INT",
+      "combat_skill": {
+        "base_id": "pact_proc_dark_catalyst",
+        "name": "Umbral Calamity Choir",
+        "emoji": "🌑",
+        "discipline": "attack",
+        "damage_type": "dark",
+        "target_type": "aoe",
+        "power_mult_tiers": [
+          1.45,
+          1.85,
+          2.35
+        ],
+        "poise_shred_mult": 1.0,
+        "grants_temp_hp_pct": 0.0,
+        "status_ailment": "Weakened",
+        "dot_damage": 10,
+        "description": "Zero-MP contracted dark catalyst manifestation channeling Weakened."
+      },
+      "hp_pct_per_cast": [
+        0.09,
+        0.1,
+        0.11
+      ]
+    },
+    "dark_breaker": {
+      "template_key": "dark_breaker",
+      "element": "dark",
+      "archetype": "breaker",
+      "synergy_stat": "PER",
+      "combat_skill": {
+        "base_id": "pact_proc_dark_breaker",
+        "name": "Umbral Rupture Clamp",
+        "emoji": "🌑",
+        "discipline": "attack",
+        "damage_type": "dark",
+        "target_type": "single",
+        "power_mult_tiers": [
+          1.6,
+          2.05,
+          2.55
+        ],
+        "poise_shred_mult": 1.7,
+        "grants_temp_hp_pct": 0.0,
+        "status_ailment": "Weakened",
+        "dot_damage": 10,
+        "description": "Zero-MP contracted dark breaker manifestation channeling Weakened."
+      },
+      "hp_pct_per_cast": [
+        0.09,
+        0.1,
+        0.11
+      ]
+    },
+    "dark_warden": {
+      "template_key": "dark_warden",
+      "element": "dark",
+      "archetype": "warden",
+      "synergy_stat": "END",
+      "combat_skill": {
+        "base_id": "pact_proc_dark_warden",
+        "name": "Umbral Carapace Covenant",
+        "emoji": "🌑",
+        "discipline": "buff",
+        "damage_type": "dark",
+        "target_type": "single",
+        "power_mult_tiers": [
+          1.25,
+          1.65,
+          2.1
+        ],
+        "poise_shred_mult": 1.0,
+        "grants_temp_hp_pct": 0.28,
+        "status_ailment": "Weakened",
+        "dot_damage": 10,
+        "description": "Zero-MP contracted dark warden manifestation channeling Weakened."
+      },
+      "hp_pct_per_cast": [
+        0.07,
+        0.08,
+        0.09
+      ]
+    },
+    "psychic_vanguard": {
+      "template_key": "psychic_vanguard",
+      "element": "psychic",
+      "archetype": "vanguard",
+      "synergy_stat": "STR",
+      "combat_skill": {
+        "base_id": "pact_proc_psychic_vanguard",
+        "name": "Cognito Execution Fang",
+        "emoji": "🧠",
+        "discipline": "attack",
+        "damage_type": "psychic",
+        "target_type": "single",
+        "power_mult_tiers": [
+          1.75,
+          2.2,
+          2.75
+        ],
+        "poise_shred_mult": 1.0,
+        "grants_temp_hp_pct": 0.0,
+        "status_ailment": "Confused",
+        "dot_damage": 0,
+        "description": "Zero-MP contracted psychic vanguard manifestation channeling Confused."
+      },
+      "hp_pct_per_cast": [
+        0.1,
+        0.11,
+        0.12
+      ]
+    },
+    "psychic_catalyst": {
+      "template_key": "psychic_catalyst",
+      "element": "psychic",
+      "archetype": "catalyst",
+      "synergy_stat": "INT",
+      "combat_skill": {
+        "base_id": "pact_proc_psychic_catalyst",
+        "name": "Cognito Calamity Choir",
+        "emoji": "🧠",
+        "discipline": "attack",
+        "damage_type": "psychic",
+        "target_type": "aoe",
+        "power_mult_tiers": [
+          1.45,
+          1.85,
+          2.35
+        ],
+        "poise_shred_mult": 1.0,
+        "grants_temp_hp_pct": 0.0,
+        "status_ailment": "Confused",
+        "dot_damage": 0,
+        "description": "Zero-MP contracted psychic catalyst manifestation channeling Confused."
+      },
+      "hp_pct_per_cast": [
+        0.09,
+        0.1,
+        0.11
+      ]
+    },
+    "psychic_breaker": {
+      "template_key": "psychic_breaker",
+      "element": "psychic",
+      "archetype": "breaker",
+      "synergy_stat": "PER",
+      "combat_skill": {
+        "base_id": "pact_proc_psychic_breaker",
+        "name": "Cognito Rupture Clamp",
+        "emoji": "🧠",
+        "discipline": "attack",
+        "damage_type": "psychic",
+        "target_type": "single",
+        "power_mult_tiers": [
+          1.6,
+          2.05,
+          2.55
+        ],
+        "poise_shred_mult": 1.7,
+        "grants_temp_hp_pct": 0.0,
+        "status_ailment": "Confused",
+        "dot_damage": 0,
+        "description": "Zero-MP contracted psychic breaker manifestation channeling Confused."
+      },
+      "hp_pct_per_cast": [
+        0.09,
+        0.1,
+        0.11
+      ]
+    },
+    "psychic_warden": {
+      "template_key": "psychic_warden",
+      "element": "psychic",
+      "archetype": "warden",
+      "synergy_stat": "END",
+      "combat_skill": {
+        "base_id": "pact_proc_psychic_warden",
+        "name": "Cognito Carapace Covenant",
+        "emoji": "🧠",
+        "discipline": "buff",
+        "damage_type": "psychic",
+        "target_type": "single",
+        "power_mult_tiers": [
+          1.25,
+          1.65,
+          2.1
+        ],
+        "poise_shred_mult": 1.0,
+        "grants_temp_hp_pct": 0.28,
+        "status_ailment": "Confused",
+        "dot_damage": 0,
+        "description": "Zero-MP contracted psychic warden manifestation channeling Confused."
       },
       "hp_pct_per_cast": [
         0.07,

@@ -593,6 +593,9 @@ TIER5_ATTRIBUTE_KEYSTONES: Dict[str, Dict[str, Any]] = {
     "bio": {"id": "t5_attr_bio_contagion", "name": "Apex Contagion", "spore_atk_debuff": 0.15},
     "physical": {"id": "t5_attr_physical_monomolecular", "name": "Monomolecular Edge", "extra_dt_pierce": 0.15},
     "aether": {"id": "t5_attr_aether_horizon", "name": "Event Horizon Sovereign", "boss_dmg_bonus": 0.20},
+    "holy": {"id": "t5_attr_holy_exorcism", "name": "Grand Exorcism Seal", "cursed_dmg_bonus": 0.20},
+    "dark": {"id": "t5_attr_dark_umbral", "name": "Umbral Hunger", "debuffed_dmg_bonus": 0.15},
+    "psychic": {"id": "t5_attr_psychic_cognito", "name": "Cognito Collapse", "confused_crit_dmg_bonus": 0.20},
 }
 
 TIER5_MEDIUM_KEYSTONES: Dict[str, Dict[str, Any]] = {

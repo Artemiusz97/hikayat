@@ -161,14 +161,14 @@
       "night",
       "dusk"
     ],
-    "primary_element": "aether",
+    "primary_element": "dark",
     "offensive_element": null,
     "weaknesses": [
       "electric",
       "fire"
     ],
     "resistances": [
-      "aether",
+      "dark",
       "bio"
     ],
     "immunities": [],

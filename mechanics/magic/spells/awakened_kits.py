@@ -2,8 +2,8 @@ from __future__ import annotations
 """
 Compositional 3-Axis Awakened Resonance Kit Registry for Anomalous Incursions.
 
-Synthesizes all 9 Attributes x 4 Combat Archetypes x 4 Ability Mediums = 144 deterministic
-5-skill kits ([2 Light + 2 Heavy + 1 Signature Ultimate] = 720 spell entries) directly
+Synthesizes all 12 Attributes x 4 Combat Archetypes x 4 Ability Mediums = 192 deterministic
+5-skill kits ([2 Light + 2 Heavy + 1 Signature Ultimate] = 960 spell entries) directly
 into in-memory SPELL_REGISTRY without bloating SQLite `procedural_spells`.
 """
 
@@ -22,6 +22,9 @@ ANOMALOUS_ATTRIBUTES: Tuple[str, ...] = (
     "bio",
     "physical",
     "aether",
+    "holy",
+    "dark",
+    "psychic",
 )
 
 COMBAT_ARCHETYPES: Tuple[str, ...] = (
@@ -81,6 +84,18 @@ ATTRIBUTE_META: Dict[str, Dict[str, Any]] = {
     "aether": {
         "label": "Aether", "emoji": "🌌", "damage_type": "aether",
         "ailment": "Disrupted", "dot_damage": 0, "adj": "Hume-Rift", "noun": "Singularity",
+    },
+    "holy": {
+        "label": "Sacred", "emoji": "✨", "damage_type": "holy",
+        "ailment": "Exposed", "dot_damage": 0, "adj": "Consecrated", "noun": "Sanctum",
+    },
+    "dark": {
+        "label": "Abyssal", "emoji": "🌑", "damage_type": "dark",
+        "ailment": "Weakened", "dot_damage": 10, "adj": "Umbral", "noun": "Eclipse",
+    },
+    "psychic": {
+        "label": "Cognito", "emoji": "🧠", "damage_type": "psychic",
+        "ailment": "Confused", "dot_damage": 0, "adj": "Cognito", "noun": "Psion",
     },
 }
 
@@ -150,9 +165,11 @@ def derive_default_3axis(
     cls_low = f"{char_class} {faction_id}".lower()
 
     if any(k in cls_low for k in ("monastic", "shrine", "exorcist", "miko")):
-        attr_pool = ("aether", "wind", "water", "fire")
+        attr_pool = ("holy", "aether", "wind", "water", "fire")
     elif any(k in cls_low for k in ("cult", "occult", "pact", "whisper")):
-        attr_pool = ("aether", "bio", "fire", "ice")
+        attr_pool = ("dark", "aether", "bio", "fire", "ice")
+    elif any(k in cls_low for k in ("esper", "psychic", "analyst", "cognito", "psion")):
+        attr_pool = ("psychic", "aether", "electric", "ice")
     else:
         attr_pool = ANOMALOUS_ATTRIBUTES
 
@@ -423,7 +440,7 @@ _KIT_INDEX: Dict[Tuple[str, str, str], List[str]] = {}
 
 
 def ensure_awakened_kits_registered() -> None:
-    if len(_KIT_INDEX) == 144:
+    if len(_KIT_INDEX) == 192:
         return
     for attr in ANOMALOUS_ATTRIBUTES:
         for arch in COMBAT_ARCHETYPES:
