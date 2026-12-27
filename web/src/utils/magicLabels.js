@@ -178,6 +178,16 @@ export function resolveRuneDescription(t, runeId) {
 export function isCastModeLockedStandard(spell) {
   if (!spell || typeof spell !== 'object') return false;
   const sid = String(spell.spell_id || spell.id || '').trim().toLowerCase();
+  if (
+    spell.is_basic_strike ||
+    spell.is_awakened_basic ||
+    sid.startsWith('awk_basic_') ||
+    (spell.is_ultimate && Number(spell.pip_cost || 0) > 0) ||
+    spell.is_pact_skill ||
+    sid.startsWith('pact_')
+  ) {
+    return false;
+  }
   if (String(spell.cast_mode_locked || '').trim().toLowerCase() === 'standard') return true;
   if (sid === 'clarity_t3_st' || sid === 'mana_tide_t2_st') return true;
   return false;

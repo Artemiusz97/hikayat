@@ -1193,7 +1193,7 @@ export default function CombatDeckGrid({
                         </div>
                       )}
 
-                      {isCastEligible && isLockedStd && (
+                      {isLockedStd && (
                         <span className="px-1.5 py-0.5 rounded bg-black/55 border border-fantasy-border/40 text-gray-300 font-semibold leading-snug">
                           {t('combat.cast_modes.locked_standard', 'Locked to Standard')}
                         </span>

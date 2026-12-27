@@ -611,9 +611,9 @@ export default function CharacterGrimoireSection({
                     </div>
 
                     {/* OOC Cast Mode / Ally Target / 11-Element Pickers */}
-                    {onCastSpell && (isCastEligible || showAllyPicker || showImbuePicker) && (
+                    {onCastSpell && (isCastEligible || isLockedStd || showAllyPicker || showImbuePicker) && (
                       <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-indigo-900/40 text-[10px]">
-                        {isCastEligible && (
+                        {(isCastEligible || isLockedStd) && (
                           <div className="flex flex-wrap items-center gap-1">
                             <div
                               role="group"
