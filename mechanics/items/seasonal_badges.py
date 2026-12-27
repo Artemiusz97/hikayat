@@ -873,32 +873,118 @@ def format_equipment_stat_badges(
     return list(dict.fromkeys(badges))
 
 
-def format_consumable_shop_badges(item: Mapping[str, Any] | None) -> List[str]:
-    """Return Quick-Belt hybrid restore (`max(flat, X%)`), tactical effect, and `+100 INIT` badges for shop previews."""
+def format_consumable_shop_badges(
+    item: Mapping[str, Any] | None,
+    *,
+    scenario: dict[str, Any] | str | None = None,
+    is_combat_enabled: bool = True,
+) -> List[str]:
+    """Return role- and scenario-aware badges for consumable shop cards."""
     if not isinstance(item, Mapping):
         return []
     from mechanics.items.consumables.metadata import (
+        can_share_consumable,
         get_hybrid_restore_spec,
+        is_combat_quick_belt_consumable,
+        normalize_consumable_metadata,
         parse_consumable_metadata,
         parse_item_effect,
     )
 
-    badges: List[str] = []
-    meta = parse_consumable_metadata(dict(item)) or {}
-    parsed = parse_item_effect(dict(item))
-    tier = int(parsed.get("tier") or item.get("tier") or 3)
-    floor_val, pct = get_hybrid_restore_spec(tier)
-    pct_int = int(round(pct * 100))
-    eff_tags = {str(t).strip().lower() for t in (meta.get("effect_tags") or ())}
+    eff_combat = bool(is_combat_enabled)
+    if eff_combat and scenario is not None:
+        from content import scenario_data
 
-    hp_val = int(item.get("hp_restore") or parsed.get("hp_restore") or 0)
-    mp_val = int(item.get("mp_restore") or parsed.get("mp_restore") or 0)
+        if not scenario_data.is_combat_enabled(scenario):
+            eff_combat = False
+
+    item_dict = dict(item)
+    raw_meta = parse_consumable_metadata(item_dict) or {}
+    norm_meta = normalize_consumable_metadata(raw_meta, item_dict)
+    parsed = parse_item_effect(item_dict)
+    tier = int(parsed.get("tier") or norm_meta.get("tier") or item_dict.get("tier") or 3)
+    role = str(norm_meta.get("consumable_role") or parsed.get("consumable_role") or "potion").strip().lower()
+    combat_usable = is_combat_quick_belt_consumable(item_dict)
+
+    eff_tags = {str(t).strip().lower() for t in (norm_meta.get("effect_tags") or ())}
+    purpose_tags = {str(t).strip().lower() for t in (norm_meta.get("purpose_tags") or ())}
+    taste_labels = [
+        str(t).strip().replace("_", " ").title()
+        for t in (norm_meta.get("taste_tags") or ())
+        if str(t).strip()
+    ]
+    dur_type = str(norm_meta.get("duration_type") or "").strip().lower()
+    dur_val = int(norm_meta.get("duration_value") or 0)
+    dur_label = (
+        f"{dur_val}m"
+        if (dur_val > 0 and dur_type == "minutes")
+        else (f"{dur_val}t" if (dur_val > 0 and dur_type == "turns") else "")
+    )
+
+    thermal = str(norm_meta.get("thermal_effect") or "").strip().lower()
+    has_morale = bool(norm_meta.get("morale_boost") or "morale_boost" in eff_tags or "morale" in purpose_tags)
+    arch_id = str(norm_meta.get("archetype_id") or "").strip().lower()
+    has_focus = bool(
+        norm_meta.get("study_fatigue_shield")
+        or arch_id in ("caffeine_brew", "herbal_tea")
+        or "focus" in purpose_tags
+        or "focus_buff" in eff_tags
+    )
+    shareable = can_share_consumable(item_dict)
+    raw_buffs = parsed.get("buffs")
+    buffs: Mapping[str, Any] = (
+        raw_buffs
+        if isinstance(raw_buffs, Mapping)
+        else (norm_meta.get("buffs") if isinstance(norm_meta.get("buffs"), Mapping) else {})
+    )
+
+    badges: List[str] = []
+    if not eff_combat:
+        if has_focus:
+            badges.append("Focus")
+        if has_morale:
+            badges.append("Morale")
+        if thermal in ("warming", "cooling", "drying"):
+            badges.append(thermal.title())
+        non_combat_stat_keys = {
+            "cha", "int", "per", "end", "agi", "luk",
+            "social_dc_mod", "flirty_dc_mod", "vibe_bonus",
+        }
+        for bk, bv in buffs.items():
+            bk_low = str(bk or "").strip().lower()
+            if bk_low in non_combat_stat_keys:
+                num = _safe_float(bv, 0.0)
+                if num:
+                    if bk_low in ("social_dc_mod", "flirty_dc_mod"):
+                        badges.append(f"{int(round(num)):+d} {'Flirty' if 'flirty' in bk_low else 'Social'} DC")
+                    elif bk_low == "vibe_bonus":
+                        badges.append(f"{int(round(num)):+d} Vibe")
+                    else:
+                        badges.append(f"{int(round(num)):+d} {bk_low.upper()}")
+        if dur_label:
+            badges.append(f"Duration: {dur_label}")
+        if taste_labels:
+            badges.append(f"Taste: {', '.join(taste_labels[:2])}")
+        if shareable:
+            badges.append("Shareable")
+        return list(dict.fromkeys(badges))
+
+    hp_val = int(item_dict.get("hp_restore") or parsed.get("hp_restore") or 0)
+    mp_val = int(item_dict.get("mp_restore") or parsed.get("mp_restore") or 0)
     if hp_val > 0 or "healing" in eff_tags:
-        badges.append(f"HP: max({floor_val}, {pct_int}%)")
+        hp_floor, hp_pct = get_hybrid_restore_spec(tier, role=role, resource="hp")
+        badges.append(f"HP: max({hp_floor}, {int(round(hp_pct * 100))}%)")
     if mp_val > 0 or "mana_restore" in eff_tags:
-        badges.append(f"MP: max({floor_val}, {pct_int}%)")
-    if int(parsed.get("damage") or 0) > 0:
-        badges.append(f"{int(parsed['damage'])} DMG")
+        mp_floor, mp_pct = get_hybrid_restore_spec(tier, role=role, resource="mp")
+        badges.append(f"MP: max({mp_floor}, {int(round(mp_pct * 100))}%)")
+
+    dmg_val = int(parsed.get("damage") or 0)
+    if dmg_val > 0:
+        delivery = str(norm_meta.get("delivery") or "").strip().lower()
+        if delivery == "splash_aoe":
+            badges.append(f"AoE DMG: {dmg_val}")
+        else:
+            badges.append(f"{dmg_val} DMG")
 
     t_kind = parsed.get("tactical_kind")
     if t_kind == "smoke_bomb":
@@ -907,18 +993,57 @@ def format_consumable_shop_badges(item: Mapping[str, Any] | None) -> List[str]:
         badges.append("Blinded + Staggered")
     elif t_kind == "weapon_coating" and isinstance(parsed.get("weapon_coating"), Mapping):
         wc = parsed["weapon_coating"]
-        badges.append(f"{str(wc.get('element') or '').title()} Coat ({int(wc.get('rounds') or 3)}r)")
+        badges.append(
+            f"{_format_element_label(str(wc.get('element') or ''), scenario)} Coat ({int(wc.get('rounds') or 3)}r)"
+        )
+
+    ward_cluster = str(norm_meta.get("ward_cluster") or "").strip().lower()
+    ward_pct = _safe_float(norm_meta.get("ward_pct"), 0.0)
+    if ward_cluster and ward_pct:
+        badges.append(f"+{int(round(ward_pct * 100))}% {_format_stat_label(ward_cluster)}")
 
     if parsed.get("cure_status"):
         badges.append("Cleanse")
-    for bk, bv in (parsed.get("buffs") or {}).items():
-        if str(bk).endswith("_pct") or bk == "dr":
-            badges.append(f"+{int(round(float(bv) * 100))}% {str(bk).replace('_pct', '').upper()}")
-        else:
-            badges.append(f"+{bv} {str(bk).upper()}")
 
-    if int(parsed.get("action_priority") or 0) >= 100 or hp_val > 0 or mp_val > 0:
-        badges.append("+100 INIT")
+    for bk, bv in buffs.items():
+        bk_low = str(bk or "").strip().lower()
+        fv = _safe_float(bv, 0.0)
+        if not fv:
+            continue
+        if bk_low.endswith(("_pct", "_mult")) or bk_low in ("dr", "dr_add", "crit_flat", "tactile_excitement_mult"):
+            pct_v = int(round(fv * 100)) if abs(fv) <= 1.0 else int(round(fv))
+            lbl = bk_low.replace("_pct", "").replace("_mult", "").replace("_add", "").replace("_flat", "").upper()
+            badges.append(f"{pct_v:+d}% {lbl}")
+        else:
+            lbl = bk_low.replace("_flat", "").replace("_mod", "").upper()
+            badges.append(f"{int(round(fv)):+d} {lbl}")
+
+    if not combat_usable:
+        badges.append("OOC Prep")
+        if dur_label:
+            badges.append(f"Duration: {dur_label}")
+        if thermal in ("warming", "cooling", "drying"):
+            badges.append(thermal.title())
+        if has_focus:
+            badges.append("Focus")
+        if has_morale:
+            badges.append("Morale")
+        if shareable:
+            badges.append("Shareable")
+    else:
+        if dur_label:
+            badges.append(f"Duration: {dur_label}")
+        if (
+            int(parsed.get("action_priority") or 0) >= 100
+            or hp_val > 0
+            or mp_val > 0
+            or dmg_val > 0
+            or bool(buffs)
+            or bool(parsed.get("cure_status"))
+            or t_kind is not None
+        ):
+            badges.append("+100 INIT")
+
     return list(dict.fromkeys(badges))
 
 

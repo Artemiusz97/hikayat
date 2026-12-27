@@ -6,6 +6,7 @@ import re
 from typing import Any, Dict, Iterable, List, Mapping, Sequence, Tuple
 
 from content.data_paths import load_seasonal_mechanics_catalog
+from mechanics.combat.status_effects import extract_status_effect_modifiers
 from mechanics.items.envelope import ENVELOPE_PREFIXES, extract_item_envelope
 from mechanics.items.mods import resolve_item_mod_bonuses
 
@@ -642,6 +643,21 @@ def _has_status_keyword(active_status_effects: Sequence[Any], keywords: Tuple[st
     return False
 
 
+def _extract_active_thermal_effects(active_status_effects: Sequence[Any]) -> set[str]:
+    """Extract canonical thermal effects ('warming', 'cooling', 'drying') from active status entries."""
+    thermals: set[str] = set()
+    for eff in active_status_effects or ():
+        th_eff = extract_status_effect_modifiers(eff).get("thermal_effect")
+        if not th_eff and isinstance(eff, Mapping):
+            meta = eff.get("metadata") if isinstance(eff.get("metadata"), Mapping) else {}
+            mods = meta.get("modifiers") if isinstance(meta.get("modifiers"), Mapping) else {}
+            raw_th = mods.get("thermal_effect") or meta.get("thermal_effect") or eff.get("thermal_effect") or ""
+            th_eff = str(raw_th).strip().lower() or None
+        if th_eff in ("warming", "cooling", "drying"):
+            thermals.add(th_eff)
+    return thermals
+
+
 def evaluate_actor_thermal_comfort(
     *,
     weather_archetype: str,
@@ -693,6 +709,10 @@ def evaluate_actor_thermal_comfort(
     cozy_recovery_bonus = 0.0
     should_be_wet = False
     comfort_state = "mild"
+    active_thermals = _extract_active_thermal_effects(active_status_effects)
+    has_warming_status = "warming" in active_thermals
+    has_cooling_status = "cooling" in active_thermals
+    has_drying_status = "drying" in active_thermals
     species_prof = _resolve_species_thermal_profile(species, is_furry=is_furry)
     species_cue = ""
     is_hot_weather = canon_arch == "heatwave" or canon_feel in ("hot", "scorching")
@@ -724,7 +744,7 @@ def evaluate_actor_thermal_comfort(
     else:
         rain_arches = ("light_rain", "heavy_rain", "thunderstorm")
         snow_arches = ("light_snow", "heavy_snow", "blizzard")
-        should_be_wet = bool(
+        should_be_wet = False if has_drying_status else bool(
             (canon_arch in rain_arches and not has_rainproof)
             or _has_status_keyword(active_status_effects, ("soaked", "drenched", "wet"))
         )
@@ -797,6 +817,27 @@ def evaluate_actor_thermal_comfort(
         else:
             comfort_state = "mild"
 
+        is_cold_context = bool(
+            comfort_state in ("chilled", "crisp")
+            or canon_arch in snow_arches
+            or canon_feel in ("freezing", "cold", "chilly")
+        )
+        is_heat_context = bool(
+            comfort_state == "overheated"
+            or armor_overheat
+            or is_hot_weather
+        )
+        if has_warming_status:
+            if comfort_state == "chilled":
+                comfort_state = "crisp"
+            elif comfort_state == "exposed" and is_cold_context:
+                comfort_state = "chilled"
+        if has_cooling_status:
+            if comfort_state == "overheated":
+                comfort_state = "mild"
+            elif comfort_state == "exposed" and is_heat_context:
+                comfort_state = "overheated"
+
         if canon_intensity != "cozy":
             pen = int(profile.get("exposure_check_penalty") or -1)
             if comfort_state in ("exposed", "chilled"):
@@ -805,6 +846,19 @@ def evaluate_actor_thermal_comfort(
                 check_modifiers = {"AGI": pen}
             elif comfort_state == "overheated":
                 check_modifiers = {"END": pen - 1} if armor_overheat else {"END": pen}
+
+            if has_warming_status and is_cold_context:
+                for stat_k in list(check_modifiers.keys()):
+                    if check_modifiers[stat_k] < 0:
+                        check_modifiers[stat_k] = min(0, check_modifiers[stat_k] + 1)
+                        if check_modifiers[stat_k] == 0:
+                            del check_modifiers[stat_k]
+            if has_cooling_status and is_heat_context:
+                for stat_k in list(check_modifiers.keys()):
+                    if check_modifiers[stat_k] < 0:
+                        check_modifiers[stat_k] = min(0, check_modifiers[stat_k] + 1)
+                        if check_modifiers[stat_k] == 0:
+                            del check_modifiers[stat_k]
 
             extreme_weather = canon_arch in ("blizzard", "thunderstorm", "heavy_rain", "heavy_snow", "heatwave")
             if comfort_state in ("exposed", "chilled", "soaked", "overheated") and (
@@ -833,7 +887,7 @@ def evaluate_actor_thermal_comfort(
         if clean_sp_cue:
             cues.append(clean_sp_cue)
 
-    if armor_overheat and not is_temporal_stasis:
+    if armor_overheat and comfort_state != "mild" and not is_temporal_stasis:
         overheat_cue = sanitize_seasonal_prose(
             "Heavy unventilated armor traps stifling heat against your body."
         )

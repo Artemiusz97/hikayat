@@ -10,6 +10,38 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
+from mechanics.combat.status_effects import extract_status_effect_modifiers
+
+
+def extract_tactile_excitement_multiplier(status_effects: Any) -> float:
+    """Extract active tactile excitement multiplier (e.g. Relaxed & Warm massage oil) as >= 1.0."""
+    raw_list = status_effects
+    if isinstance(raw_list, str):
+        s_raw = raw_list.strip()
+        if s_raw.startswith("["):
+            try:
+                raw_list = json.loads(s_raw)
+            except (ValueError, TypeError):
+                raw_list = [p.strip() for p in s_raw.split(",") if p.strip()]
+        elif s_raw:
+            raw_list = [p.strip() for p in s_raw.split(",") if p.strip()]
+        else:
+            raw_list = []
+    if not isinstance(raw_list, (list, tuple, set)):
+        return 1.0
+
+    best_mult = 1.0
+    for eff in raw_list:
+        mods = extract_status_effect_modifiers(eff)
+        raw_tactile = float(mods.get("tactile_excitement_mult") or 0.0)
+        if raw_tactile <= 0.0 and mods.get("name") == "relaxed & warm":
+            raw_tactile = 0.10
+        if raw_tactile > 0.0:
+            cand = (1.0 + raw_tactile) if raw_tactile < 1.0 else raw_tactile
+            if cand > best_mult:
+                best_mult = cand
+    return round(best_mult, 4)
+
 
 def calculate_excitement_delta(
     base_stim: int,
@@ -18,6 +50,7 @@ def calculate_excitement_delta(
     event_arousal_multiplier: float = 1.0,
     anatomy_multiplier: float = 1.0,
     preference_multiplier: float = 1.0,
+    tactile_multiplier: float = 1.0,
 ) -> int:
     """Calculates single-turn excitement delta scaled inversely by endurance and combined anatomy/preference modifiers."""
     if base_stim <= 0:
@@ -36,10 +69,11 @@ def calculate_excitement_delta(
         min(ANATOMY_COMBINED_MULT_MAX, float(anatomy_multiplier if anatomy_multiplier is not None else 1.0)),
     )
     safe_pref = max(0.5, min(2.0, float(preference_multiplier if preference_multiplier is not None else 1.0)))
-    if abs(safe_pref - 1.0) > 1e-6:
+    safe_tactile = max(0.5, min(2.0, float(tactile_multiplier if tactile_multiplier is not None else 1.0)))
+    if abs(safe_pref - 1.0) > 1e-6 or abs(safe_tactile - 1.0) > 1e-6:
         combined_mult = max(
             COMBINED_INTIMATE_MULT_MIN,
-            min(COMBINED_INTIMATE_MULT_MAX, safe_anat * safe_pref),
+            min(COMBINED_INTIMATE_MULT_MAX, safe_anat * safe_pref * safe_tactile),
         )
     else:
         combined_mult = safe_anat
@@ -63,6 +97,7 @@ def evaluate_preference_excitement_modifiers(
     has_bystanders: bool = False,
     partner_count: int = 1,
     partner_current_excitement: int = 0,
+    player_char: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Evaluates Desires, Active Kinks, Liked/Disliked Acts, Openness pacing/privacy/multi-partner, Giving/Service reward, and discovery emission."""
     from mechanics.intimacy.constants import (
@@ -311,12 +346,21 @@ def evaluate_preference_excitement_modifiers(
                     partner_mult *= OPENNESS_MULTIPARTNER_SHY_MULT
                     multipartner_cue = "shy_group"
 
+    partner_tactile_mult = extract_tactile_excitement_multiplier(n_char.get("status_effects"))
+    player_tactile_mult = extract_tactile_excitement_multiplier((player_char or {}).get("status_effects"))
+    if type_l != "none":
+        if partner_tactile_mult > 1.0:
+            partner_mult *= partner_tactile_mult
+        if player_tactile_mult > 1.0:
+            player_mult *= player_tactile_mult
+
     partner_mult = max(COMBINED_INTIMATE_MULT_MIN, min(COMBINED_INTIMATE_MULT_MAX, partner_mult))
     player_mult = max(COMBINED_INTIMATE_MULT_MIN, min(COMBINED_INTIMATE_MULT_MAX, player_mult))
 
     return {
         "player_multiplier": round(player_mult, 4),
         "partner_multiplier": round(partner_mult, 4),
+        "tactile_excitement_mult": round(partner_tactile_mult, 4),
         "matched_desires": matched_desires,
         "matched_kinks": matched_kinks,
         "matched_liked_acts": matched_liked_acts,

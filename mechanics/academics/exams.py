@@ -15,6 +15,7 @@ from content.scenario_data import (
     is_student_academic_session,
 )
 from mechanics.combat.status_effects import apply_classroom_effort_status
+from mechanics.items.consumables.effects import resolve_drink_academic_modifiers
 from mechanics.system.skill_check import get_status_check_bonus_pct, resolve_check
 from mechanics.world.calendar.birthdays import resolve_player_birthdays_for_date
 from mechanics.world.calendar.calendar_engine import resolve_calendar_date
@@ -526,11 +527,21 @@ def resolve_term_exam(
                 )
             )
 
+        char = db.get_character(uid, session_id=sid)
+        existing_effects = _parse_character_effects(char)
+        eff_status_list = list(status_effects) if status_effects else existing_effects
+        drink_mods = resolve_drink_academic_modifiers(eff_status_list)
+        focus_dc_bonus = (
+            int(drink_mods.get("focus_dc_bonus") or 0)
+            if norm_approach in ("exam_focus", "exam_steady")
+            else 0
+        )
+
         prep_ratio = _compute_prep_ratio(term_bucket, reg_days, float((stu or {}).get("study_points_term") or 0.0))
         base_dc = 12 if term >= 4 else 10
         prep_dc_shift = _compute_prep_dc_shift(term, prep_ratio)
         scar_dc_penalty = 2 if _has_active_scar(sid, sess, _SCAR_HARSH_PROCTORING) else 0
-        eff_dc = max(4, base_dc + prep_dc_shift + scar_dc_penalty)
+        eff_dc = max(4, base_dc + prep_dc_shift + scar_dc_penalty + focus_dc_bonus)
 
         check_res = resolve_check(
             stat_value=primary_stat,
@@ -544,35 +555,48 @@ def resolve_term_exam(
         # Advance session clock BEFORE stamping Study Fatigue so expiry timestamp matches post-exam minute.
         db.update_session_time(sid, current_day, new_minute, consec_awake)
 
-        char = db.get_character(uid, session_id=sid)
-        existing_effects = _parse_character_effects(char)
         status_applied: Optional[Dict[str, Any]] = None
         now_abs_minute = ((max(1, int(current_day)) - 1) * 1440) + (int(new_minute) % 1440)
         if norm_approach == "exam_focus" and char is not None and char.get("id"):
-            status_res = apply_classroom_effort_status(existing_effects, "extra", now_minute=now_abs_minute)
-            applied_tag = status_res.get("applied_tag")
-            db.set_status_effects(
-                uid,
-                status_res["status_effects"],
-                session_id=sid,
-                character_id=int(char["id"]),
-            )
-            if applied_tag:
-                applied_inst = next(
-                    (
-                        item
-                        for item in reversed(status_res["status_effects"])
-                        if isinstance(item, Mapping)
-                        and str(item.get("name") or "").strip().lower() == str(applied_tag).strip().lower()
-                    ),
-                    {},
+            from .attendance import consume_study_fatigue_shield
+
+            shield_res = consume_study_fatigue_shield(existing_effects)
+            if shield_res["absorbed"]:
+                db.set_status_effects(
+                    uid,
+                    shield_res["status_effects"],
+                    session_id=sid,
+                    character_id=int(char["id"]),
                 )
-                inst_meta = _parse_json_dict(applied_inst.get("metadata"))
                 status_applied = {
-                    "name": applied_tag,
-                    "applied_at_minute": inst_meta.get("applied_at_minute", now_abs_minute),
-                    "expires_at_minute": inst_meta.get("expires_at_minute"),
+                    "absorbed_by": shield_res.get("drink_name") or "Drink",
+                    "shield_consumed": True,
                 }
+            else:
+                status_res = apply_classroom_effort_status(existing_effects, "extra", now_minute=now_abs_minute)
+                applied_tag = status_res.get("applied_tag")
+                db.set_status_effects(
+                    uid,
+                    status_res["status_effects"],
+                    session_id=sid,
+                    character_id=int(char["id"]),
+                )
+                if applied_tag:
+                    applied_inst = next(
+                        (
+                            item
+                            for item in reversed(status_res["status_effects"])
+                            if isinstance(item, Mapping)
+                            and str(item.get("name") or "").strip().lower() == str(applied_tag).strip().lower()
+                        ),
+                        {},
+                    )
+                    inst_meta = _parse_json_dict(applied_inst.get("metadata"))
+                    status_applied = {
+                        "name": applied_tag,
+                        "applied_at_minute": inst_meta.get("applied_at_minute", now_abs_minute),
+                        "expires_at_minute": inst_meta.get("expires_at_minute"),
+                    }
 
         levels_gained: List[Any] = []
         if char is not None:
@@ -737,6 +761,7 @@ def resolve_term_exam(
                 "base_dc": base_dc,
                 "prep_dc_shift": prep_dc_shift,
                 "scar_dc_penalty": scar_dc_penalty,
+                "focus_dc_bonus": focus_dc_bonus,
                 "effective_dc": eff_dc,
                 "status_bonus_pct": status_bonus,
                 "xp_gained": xp_gained,
@@ -781,6 +806,7 @@ def resolve_term_exam(
         "base_dc": base_dc,
         "prep_dc_shift": prep_dc_shift,
         "scar_dc_penalty": scar_dc_penalty,
+        "focus_dc_bonus": focus_dc_bonus,
         "effective_dc": eff_dc,
         "status_bonus_pct": status_bonus,
         "check_result": check_dict,

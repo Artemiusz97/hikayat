@@ -16,11 +16,12 @@ across 6 core social categories + ambient world-event gossip, enforcing:
 import hashlib
 import json
 import re
-from typing import Any
+from typing import Any, Mapping
 
 import db
 from content.scenario_data import is_nsfw_scenario
 from mechanics.characters.traits.core import is_gift_item
+from mechanics.combat.status_effects import extract_status_effect_modifiers
 from mechanics.social.conversation import pacing
 from mechanics.characters.physical_state import is_session_in_erotic_dialogue
 from mechanics.social.relationships.relationships_engine import is_contact_eligible
@@ -31,6 +32,22 @@ from mechanics.world.events.social_hooks import (
 
 SPECIAL_STATS: tuple[str, ...] = ("STR", "PER", "END", "CHA", "INT", "AGI", "LUK")
 NON_CHA_STATS: tuple[str, ...] = ("STR", "PER", "END", "INT", "AGI", "LUK")
+
+CONSUMABLE_SOCIAL_DC_MIN = -2
+CONSUMABLE_SOCIAL_DC_MAX = 2
+CONSUMABLE_INTERROGATION_DC_MIN = -3
+CONSUMABLE_CHA_BONUS_CAP = 4
+
+_CONSUMABLE_CHA_STATUS_NAMES: frozenset[str] = frozenset({
+    "well-fed", "refreshed", "focused", "tipsy", "drunk",
+    "pheromone aura", "relaxed & warm", "aroused", "loosened",
+})
+_CONSUMABLE_CHA_SLOTS: frozenset[str] = frozenset({
+    "meal", "drink", "elixir", "coating", "narrative",
+})
+_INTERROGATION_TOPIC_TOKENS: tuple[str, ...] = (
+    "interrogat", "epistemic", "secret", "truth", "confess", "call_bluff",
+)
 
 ROLE_NO_FLIRT_TOKENS: tuple[str, ...] = (
     "parent",
@@ -531,6 +548,130 @@ def compute_discovered_resonance(
     return None
 
 
+def _coerce_status_effects_list(raw_effects: Any) -> list[Any]:
+    if isinstance(raw_effects, (list, tuple, set)):
+        return list(raw_effects)
+    if isinstance(raw_effects, str):
+        stripped = raw_effects.strip()
+        if not stripped:
+            return []
+        if stripped.startswith("["):
+            try:
+                parsed = json.loads(stripped)
+                if isinstance(parsed, list):
+                    return parsed
+            except (ValueError, TypeError):
+                pass
+        return [p.strip() for p in stripped.split(",") if p.strip()]
+    return []
+
+
+def _is_consumable_cha_status(eff: Any, clean_name: str) -> bool:
+    if isinstance(eff, Mapping):
+        meta = eff.get("metadata") if isinstance(eff.get("metadata"), Mapping) else {}
+        slot = str(meta.get("consumable_slot") or "").strip().lower()
+        src = str(eff.get("source") or "").strip().lower()
+        cat = str(eff.get("category") or "").strip().lower()
+        if slot in _CONSUMABLE_CHA_SLOTS or src == "consumable" or cat in ("meal", "drink", "intimate"):
+            return True
+    return clean_name in _CONSUMABLE_CHA_STATUS_NAMES
+
+
+def compute_consumable_social_modifiers(
+    player_status_effects: Any = (),
+    target_status_effects: Any = (),
+    category: str = "friendly",
+    *,
+    topic_id: str = "",
+    clear_the_air_required: bool = False,
+    is_guarded_prude: bool = False,
+) -> dict[str, int]:
+    """Compute consumable social/flirty/interrogation DC shifts and capped +CHA bonus (Spec §4.4)."""
+    from mechanics.social.conversation.social_profile import canonicalize_social_category
+
+    raw_cat_low = str(category or "friendly").strip().lower()
+    canon_cat = canonicalize_social_category(raw_cat_low)
+    topic_low = str(topic_id or "").strip().lower()
+    is_deep_or_interrogation = bool(
+        canon_cat == "deep"
+        or raw_cat_low in ("deep", "deep_philosophical", "get_to_know", "callbacks_history")
+        or any(tok in topic_low for tok in _INTERROGATION_TOPIC_TOKENS)
+    )
+
+    player_list = _coerce_status_effects_list(player_status_effects)
+    target_list = _coerce_status_effects_list(target_status_effects)
+
+    raw_cha_sum = 0
+    social_shift = 0
+    flirty_shift = 0
+    interrogation_shift = 0
+
+    for eff in player_list:
+        mods = extract_status_effect_modifiers(eff)
+        clean_nm = str(mods.get("name") or "").strip().lower()
+        if _is_consumable_cha_status(eff, clean_nm):
+            sp = mods.get("special_deltas") or {}
+            raw_cha_sum += int(sp.get("CHA", 0) or 0)
+
+        p_soc = int(mods.get("social_dc_mod", 0) or 0)
+        p_flirt = int(mods.get("flirty_dc_mod", 0) or 0)
+        social_shift += p_soc
+        if canon_cat in ("flirty", "lewd") and not is_guarded_prude:
+            flirty_shift += p_flirt
+        if canon_cat == "friendly" and bool(mods.get("morale_boost")):
+            social_shift -= 1
+        if clean_nm == "tipsy" and p_soc == 0 and p_flirt == 0:
+            if canon_cat == "friendly":
+                social_shift -= 1
+            elif canon_cat == "flirty" and not is_guarded_prude:
+                flirty_shift -= 1
+        if clean_nm == "aroused" and p_flirt == 0 and canon_cat in ("flirty", "lewd") and not is_guarded_prude:
+            flirty_shift -= 1
+
+    for eff in target_list:
+        mods = extract_status_effect_modifiers(eff)
+        clean_nm = str(mods.get("name") or "").strip().lower()
+        t_soc = int(mods.get("social_dc_mod", 0) or 0)
+        t_flirt = int(mods.get("flirty_dc_mod", 0) or 0)
+        social_shift += t_soc
+        if canon_cat in ("flirty", "lewd") and not is_guarded_prude:
+            flirty_shift += t_flirt
+        if clean_nm == "tipsy" and t_soc == 0 and t_flirt == 0:
+            if canon_cat == "friendly":
+                social_shift -= 1
+            elif canon_cat == "flirty" and not is_guarded_prude:
+                flirty_shift -= 1
+        if clean_nm == "aroused" and t_flirt == 0 and canon_cat in ("flirty", "lewd") and not is_guarded_prude:
+            flirty_shift -= 1
+        if is_deep_or_interrogation:
+            t_interrog = int(mods.get("interrogation_dc_mod", 0) or 0)
+            if clean_nm == "loosened" and t_interrog == 0:
+                t_interrog = -2
+            interrogation_shift += t_interrog
+
+    capped_cha = min(CONSUMABLE_CHA_BONUS_CAP, raw_cha_sum) if raw_cha_sum > 0 else raw_cha_sum
+    if clear_the_air_required or raw_cat_low == "clear_the_air":
+        return {
+            "dc_mod": 0,
+            "consumable_cha_bonus": capped_cha,
+            "raw_consumable_cha_bonus": raw_cha_sum,
+            "interrogation_dc_mod": 0,
+        }
+
+    base_shift = max(CONSUMABLE_SOCIAL_DC_MIN, min(CONSUMABLE_SOCIAL_DC_MAX, social_shift + flirty_shift))
+    if interrogation_shift < 0:
+        dc_mod = max(CONSUMABLE_INTERROGATION_DC_MIN, min(CONSUMABLE_SOCIAL_DC_MAX, base_shift + interrogation_shift))
+    else:
+        dc_mod = max(CONSUMABLE_SOCIAL_DC_MIN, min(CONSUMABLE_SOCIAL_DC_MAX, base_shift + interrogation_shift))
+
+    return {
+        "dc_mod": dc_mod,
+        "consumable_cha_bonus": capped_cha,
+        "raw_consumable_cha_bonus": raw_cha_sum,
+        "interrogation_dc_mod": interrogation_shift,
+    }
+
+
 def _compute_npc_dc_modifiers(
     contact_obj: dict[str, Any] | None,
     composure_row: dict[str, Any] | None,
@@ -541,6 +682,8 @@ def _compute_npc_dc_modifiers(
     has_civilian_bystanders: bool = False,
     topic_id: str = "",
     vibe_tier: str = "",
+    player_char: dict[str, Any] | None = None,
+    npc_obj: dict[str, Any] | None = None,
 ) -> int:
     from mechanics.characters.traits import resolve_topic_id
     from mechanics.social.conversation.social_profile import (
@@ -624,7 +767,29 @@ def _compute_npc_dc_modifiers(
         if str(effective_privacy or "public").strip().lower() == "public" and has_civilian_bystanders:
             veil_dc_mod = 2
 
-    return rel_mod + trait_mod + vibe_dc_mod + priv_dc_mod + veil_dc_mod
+    is_guarded_prude = bool(
+        str(getattr(prof, "openness_tier", "moderate") or "moderate").strip().lower() == "prude"
+        and str(getattr(prof, "comfort_stage", "guarded") or "guarded").strip().lower() == "guarded"
+    )
+    npc_effs = _coerce_status_effects_list((npc_obj or {}).get("status_effects"))
+    contact_effs = _coerce_status_effects_list((contact_obj or {}).get("status_effects"))
+    target_effs = npc_effs if npc_effs else contact_effs
+    if npc_effs and contact_effs and contact_effs is not npc_effs:
+        seen_names = {str(extract_status_effect_modifiers(e).get("name") or "") for e in npc_effs}
+        for c_eff in contact_effs:
+            if str(extract_status_effect_modifiers(c_eff).get("name") or "") not in seen_names:
+                target_effs.append(c_eff)
+
+    cons_mods = compute_consumable_social_modifiers(
+        (player_char or {}).get("status_effects"),
+        target_effs,
+        category,
+        topic_id=topic_id,
+        clear_the_air_required=clear_req,
+        is_guarded_prude=is_guarded_prude,
+    )
+
+    return rel_mod + trait_mod + vibe_dc_mod + priv_dc_mod + veil_dc_mod + int(cons_mods["dc_mod"])
 
 
 def _build_clear_the_air_seeds(
@@ -748,6 +913,8 @@ def _build_steered_reply_seed(
     composure_row: dict[str, Any] | None,
     effective_privacy: str,
     has_civilian_bystanders: bool,
+    player_char: dict[str, Any] | None = None,
+    npc_obj: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Build a `_steered_reply=True` seed from `drive_state_json['active_steered_hook']` (Ruling 6)."""
     hook = drive_state.get("active_steered_hook") if isinstance(drive_state, dict) else None
@@ -808,6 +975,8 @@ def _build_steered_reply_seed(
         effective_privacy=effective_privacy,
         has_civilian_bystanders=has_civilian_bystanders,
         topic_id=social_topic_id,
+        player_char=player_char,
+        npc_obj=npc_obj,
     )
     max_dc = 14 if legacy_cat == "lewd_explicit" else 12
     seed: dict[str, Any] = {
@@ -831,6 +1000,8 @@ def _build_steered_reply_seed(
 def _stamp_seed_metadata(
     seed: dict[str, Any],
     npc_profile: Any,
+    *,
+    consumable_cha_bonus: int = 0,
 ) -> dict[str, Any]:
     """Ensure every seed carries canonical `social_category`, `social_topic_id`, `discovered_resonance`, and `_steered_reply`."""
     from mechanics.social.conversation.social_profile import canonicalize_social_category
@@ -853,6 +1024,8 @@ def _stamp_seed_metadata(
     out["social_topic_id"] = s_tid
     out["discovered_resonance"] = compute_discovered_resonance(out, npc_profile)
     out["_steered_reply"] = bool(out.get("_steered_reply"))
+    if consumable_cha_bonus > 0:
+        out["consumable_cha_bonus"] = int(consumable_cha_bonus)
     return out
 
 
@@ -1112,6 +1285,8 @@ def deal_social_deck_seeds(
             npc_profile=primary_profile,
             effective_privacy=effective_privacy,
             has_civilian_bystanders=has_civilian_bystanders,
+            player_char=player_char,
+            npc_obj=npc_by_low.get(primary_partner.lower()),
         )
         for sub_slug, sub_stat, base_dc, cue in hostile_bold_pool[:2]:
             bold_seeds.append({
@@ -1221,6 +1396,8 @@ def deal_social_deck_seeds(
             composure_row=composure_by_canon.get(p_canon),
             effective_privacy=effective_privacy,
             has_civilian_bystanders=has_civilian_bystanders,
+            player_char=player_char,
+            npc_obj=npc_by_low.get(p_name.lower()),
         )
         if steered_seed is not None:
             reserved_seeds.append(steered_seed)
@@ -1265,6 +1442,8 @@ def deal_social_deck_seeds(
                     npc_profile=profiles_by_canon[p_canon],
                     effective_privacy=effective_privacy,
                     has_civilian_bystanders=has_civilian_bystanders,
+                    player_char=player_char,
+                    npc_obj=p_npc,
                 )
                 layer4_world.append(
                     {
@@ -1303,6 +1482,7 @@ def deal_social_deck_seeds(
                 p_contact, p_comp, "friendly_situational",
                 npc_profile=p_prof, effective_privacy=effective_privacy,
                 has_civilian_bystanders=has_civilian_bystanders,
+                player_char=player_char, npc_obj=npc_by_low.get(g_partner.lower()),
             )
             ties_for_partner = _deck_rg.get_ties(sid, p_canon) or []
             tie_gossip_added = False
@@ -1390,6 +1570,7 @@ def deal_social_deck_seeds(
                                     p_contact, p_comp, sb_cat,
                                     npc_profile=p_prof, effective_privacy=effective_privacy,
                                     has_civilian_bystanders=has_civilian_bystanders,
+                                    player_char=player_char, npc_obj=npc_by_low.get(g_partner.lower()),
                                 )),
                                 "target_npc": g_partner,
                                 "is_direct_reply": False,
@@ -1426,6 +1607,7 @@ def deal_social_deck_seeds(
                     npc_profile=p_prof, effective_privacy=effective_privacy,
                     has_civilian_bystanders=has_civilian_bystanders,
                     topic_id=h_rel_topic,
+                    player_char=player_char, npc_obj=npc_by_low.get(p_name.lower()),
                 )
                 layer1_identity.append({
                     "topic_id": h_tid,
@@ -1479,6 +1661,7 @@ def deal_social_deck_seeds(
                 npc_profile=p_prof, effective_privacy=effective_privacy,
                 has_civilian_bystanders=has_civilian_bystanders,
                 topic_id=t_key,
+                player_char=player_char, npc_obj=npc_by_low.get(p_name.lower()),
             )
             guarded_hint = (
                 " in low, coded language away from listening ears"
@@ -1526,6 +1709,8 @@ def deal_social_deck_seeds(
                 npc_profile=_cal_p_prof,
                 effective_privacy=effective_privacy,
                 has_civilian_bystanders=has_civilian_bystanders,
+                player_char=player_char,
+                npc_obj=npc_by_low.get(_cal_partner.lower()),
             )
 
             # Active Birthday today -> Layer 4
@@ -1629,6 +1814,8 @@ def deal_social_deck_seeds(
                     npc_profile=_cal_p_prof,
                     effective_privacy=effective_privacy,
                     has_civilian_bystanders=has_civilian_bystanders,
+                    player_char=player_char,
+                    npc_obj=npc_by_low.get(_cal_partner.lower()),
                 )
                 if not sid or pacing.is_topic_available(
                     sid, char_id, _cal_partner, _pm_tid, category="callbacks_history",
@@ -1770,6 +1957,9 @@ def deal_social_deck_seeds(
             npc_profile=p_prof,
             effective_privacy=effective_privacy,
             has_civilian_bystanders=has_civilian_bystanders,
+            topic_id=t_id,
+            player_char=player_char,
+            npc_obj=npc_by_low.get(partner_name.lower()),
         )
         sc_dc_surcharge = 0
         p_sc_info = scandal_by_canon.get(p_canon)
@@ -1836,6 +2026,9 @@ def deal_social_deck_seeds(
                 npc_profile=p_prof,
                 effective_privacy=effective_privacy,
                 has_civilian_bystanders=has_civilian_bystanders,
+                topic_id=t_id,
+                player_char=player_char,
+                npc_obj=npc_by_low.get(p_name.lower()),
             )
             p_sc_l = scandal_by_canon.get(p_canon)
             l_sc_surcharge = int(p_sc_l.get("dc_surcharge") or 0) if p_sc_l else 0
@@ -2063,7 +2256,14 @@ def deal_social_deck_seeds(
                 ),
             )
 
+    cons_cha_cap = int(
+        compute_consumable_social_modifiers(player_char.get("status_effects")).get("consumable_cha_bonus", 0)
+    )
     return [
-        _stamp_seed_metadata(s, profiles_by_canon.get(db.canon_social_npc_id(str(s.get("target_npc") or primary_partner)), primary_profile))
+        _stamp_seed_metadata(
+            s,
+            profiles_by_canon.get(db.canon_social_npc_id(str(s.get("target_npc") or primary_partner)), primary_profile),
+            consumable_cha_bonus=cons_cha_cap,
+        )
         for s in dealt
     ]
