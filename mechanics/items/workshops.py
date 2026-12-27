@@ -9,7 +9,7 @@ from __future__ import annotations
 import copy
 import random
 import re
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from content.scenario_data import (
     is_anomalous_incursions_scenario,
@@ -21,7 +21,11 @@ from mechanics.economy.merchant.pricing_factions import (
     compute_combined_shop_multiplier,
     stamp_discounted_purchase_metadata,
 )
-from mechanics.items.anomalous_gear import ANOMALOUS_ELEMENTS, purify_anomalous_relic_meta
+from mechanics.items.anomalous_gear import (
+    ANOMALOUS_ELEMENTS,
+    get_anomalous_grade1_passive_branches,
+    purify_anomalous_relic_meta,
+)
 from mechanics.items.envelope import extract_item_envelope, serialize_item
 from mechanics.items.equipment.metadata import (
     canonicalize_enchantment_tier,
@@ -36,11 +40,12 @@ from mechanics.items.equipment.tables import (
     QUALITY_AFFINITY_BONUS,
     QUALITY_STAT_MULTIPLIERS,
     QUALITY_TIERS,
+    get_e3_signature_passive_branches,
 )
 from mechanics.items.mods import (
     install_mod_on_meta,
     remove_mod_from_meta,
-    strip_all_mods_for_awakening,
+    scenario_supports_mod_coexistence,
     validate_mod_install,
 )
 from mechanics.items.naming import update_name_for_upgrade
@@ -56,12 +61,20 @@ from mechanics.system.elements import (
     resolve_theme_key,
 )
 from mechanics.items.workshop_helpers import (
+    _is_bag_meta,
+    _map_slot_key,
     apply_additive_anomalous_enchant,
     apply_additive_fantasy_enchant,
+    apply_reattune_anomalous,
     apply_reattune_fantasy,
+    apply_reforge_affix,
+    apply_switch_passive,
     build_available_mods_payload,
     build_mod_slots_payload,
+    build_reforge_affix_choices,
+    build_upgrade_affix_choices,
     build_upgrade_preview,
+    collect_conversion_mods_strip_info,
     collect_mods_strip_info,
     compute_install_mod_cost,
     compute_preview_deltas as _compute_preview_deltas,
@@ -75,6 +88,8 @@ WORKSHOP_ACTIONS: Tuple[str, ...] = (
     "upgrade_quality",
     "upgrade_enchantment",
     "reattune",
+    "reforge_affix",
+    "switch_passive",
     "cleanse_curse",
     "install_mod",
     "remove_mod",
@@ -380,6 +395,10 @@ def _compute_action_raw_cost(
         return max(10, int(round((tgt_p - cur_p) * 1.15)))
     if action == "reattune":
         return max(25, int(round(int(ENCHANTMENT_PREMIUMS.get(cur_e, 0)) * 0.40)))
+    if action == "reforge_affix":
+        return max(20, int(float(ENCHANTMENT_PREMIUMS.get(cur_e, 0)) * 0.25 + 0.5))
+    if action == "switch_passive":
+        return max(30, int(float(ENCHANTMENT_PREMIUMS.get("mythic", 1350)) * 0.15 + 0.5))
     if action == "cleanse_curse":
         if is_monastic_free_cleanse:
             return 0
@@ -463,11 +482,14 @@ def _scale_meta_for_quality_upgrade(
             new_meta["block_chance"] = max(5, old_block + (new_q_blk - old_q_blk))
 
     # Clothing / accessory / bag / undergarment craftsmanship adjustments
+    old_aff = QUALITY_AFFINITY_BONUS.get(old_q, 0)
     new_aff = QUALITY_AFFINITY_BONUS.get(new_q, 0)
+    aff_delta = new_aff - old_aff
     soc_prof = new_meta.get("social_profile")
     if isinstance(soc_prof, dict):
         if soc_prof.get("visibility") != "overt_heavy":
-            soc_prof["impression_bonus"] = new_aff
+            cur_imp = int(soc_prof.get("impression_bonus", 0) or 0)
+            soc_prof["impression_bonus"] = max(0, cur_imp + aff_delta)
     if "social_affinity_bonus" in new_meta:
         new_meta["social_affinity_bonus"] = new_aff
 
@@ -482,7 +504,7 @@ def _scale_meta_for_quality_upgrade(
             soc_mods["eva"] = int(soc_mods.get("eva", 0) or 0) + eva_delta
 
     u_tags = list(new_meta.get("utility_tags") or [])
-    if any(str(t).startswith("carry_bonus:") for t in u_tags):
+    if _is_bag_meta(new_meta) and any(str(t).startswith("carry_bonus:") for t in u_tags):
         new_cb = carry_bonus_for_quality(new_q)
         new_meta["utility_tags"] = [
             f"carry_bonus:{new_cb}" if str(t).startswith("carry_bonus:") else t
@@ -694,8 +716,7 @@ def resolve_workshop_profile(
     max_enchantment = ("mythic" if is_master_venue else "major") if enchant_enabled else "none"
     workshop_enabled = bool(quality_slots or enchant_enabled)
     scen_has_mods = scenario_supports_mods(scenario)
-    combat_slots_present = bool(quality_slots & {"Main Weapon", "Off-Hand Weapon", "Armor", "Shield"})
-    mods_enabled = bool(scen_has_mods and (combat_slots_present or (is_anom and workshop_enabled)))
+    mods_enabled = bool(scen_has_mods and workshop_enabled and mtype != "adult_store_merchant")
 
     return {
         "workshop_enabled": workshop_enabled,
@@ -734,8 +755,12 @@ def _evaluate_item_actions(
     price_multiplier: float,
     shop_ctx: Optional[Mapping[str, Any]],
     shrine_free_remaining: int,
+    preview_theme: str | None = None,
+    preview_item_id: int | None = None,
+    preview_affix_key: str | None = None,
 ) -> Dict[str, Any]:
     slot = _resolve_item_slot(item, meta, scenario=scenario)
+    slot_key, _, sig_role = _map_slot_key(slot, meta)
     caps = workshop_profile.get("capabilities") or {}
     quality_slots = set(caps.get("quality_slots") or ())
     max_q = workshop_profile.get("max_quality")
@@ -743,6 +768,7 @@ def _evaluate_item_actions(
     magic_enabled = bool(workshop_profile.get("magic_enabled"))
     enchant_enabled = bool(caps.get("enchant_enabled")) and magic_enabled
     mods_enabled = bool(caps.get("mods_enabled"))
+    is_master = bool(workshop_profile.get("is_master_venue"))
     is_anom = bool(workshop_profile.get("is_anomalous") or is_anomalous_incursions_scenario(scenario))
     venue_tier = str(workshop_profile.get("venue_tier") or "street")
     is_monastic_free = bool(workshop_profile.get("is_monastic_free_shop")) and int(shrine_free_remaining or 0) > 0
@@ -755,6 +781,10 @@ def _evaluate_item_actions(
     is_ug = _is_undergarment(item, meta, slot)
     is_cursed = bool(meta.get("is_cursed_relic") or meta.get("cursed_drawback") or meta.get("anomalous_curse"))
     can_rename = bool(cur_q == "masterwork" or cur_e == "mythic")
+
+    item_matches_preview = preview_item_id is None or str(item.get("id") or "") == str(preview_item_id)
+    item_preview_theme = preview_theme if item_matches_preview else None
+    item_preview_affix = preview_affix_key if item_matches_preview else None
 
     disc_factor = _compute_discount_factor(
         discount_pct=discount_pct,
@@ -775,6 +805,23 @@ def _evaluate_item_actions(
             return 0
         return max(1, int(round(raw_c * disc_factor))) if raw_c > 0 else 0
 
+    def _apply_mod_refund_clamp(
+        base_fee: int,
+        mods_to_strip: List[Dict[str, Any]],
+        mod_refund_credit: int,
+        warnings_list: List[str],
+    ) -> int:
+        if not mods_to_strip:
+            return base_fee
+        if "mods_will_be_stripped" not in warnings_list:
+            warnings_list.append("mods_will_be_stripped")
+        net_fee = base_fee - mod_refund_credit
+        if net_fee < 0:
+            if "mod_refund_exceeds_fee" not in warnings_list:
+                warnings_list.append("mod_refund_exceeds_fee")
+            return 0
+        return net_fee
+
     locked_reasons: List[str] = []
     if not workshop_profile.get("workshop_enabled"):
         locked_reasons.append("Workshop services are unavailable at this venue.")
@@ -786,6 +833,10 @@ def _evaluate_item_actions(
     actions: Dict[str, Dict[str, Any]] = {}
     hard_block = locked_reasons[0] if locked_reasons else ""
     item_id = item.get("id") or meta.get("name")
+    affix_choices: List[Dict[str, Any]] = []
+    reforge_choices_by_affix: Dict[str, List[Dict[str, Any]]] = {}
+    passive_choices: List[Dict[str, Any]] = []
+    passive_choices_by_theme: Dict[str, List[Dict[str, Any]]] = {}
 
     # 1. upgrade_quality
     next_q = _next_tier(cur_q, QUALITY_TIERS)
@@ -815,6 +866,12 @@ def _evaluate_item_actions(
 
     # 2. upgrade_enchantment
     next_e = _next_tier(cur_e, ENCHANTMENT_TIERS)
+    existing_item_theme = str((meta.get("element") if is_anom else meta.get("enchantment_theme")) or "").strip()
+    eff_preview_theme = _validate_and_normalize_theme(
+        None if (cur_e != "none" and existing_item_theme) else item_preview_theme,
+        is_anom=is_anom,
+        fallback=existing_item_theme,
+    )
     if hard_block:
         actions["upgrade_enchantment"] = {"available": False, "reason": hard_block, "cost": None, "raw_cost": None, "gold_delta": 0, "target_enchantment_tier": next_e, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     elif not magic_enabled:
@@ -832,32 +889,60 @@ def _evaluate_item_actions(
     else:
         raw_e = _compute_action_raw_cost("upgrade_enchantment", item, meta, scenario=scenario, target_e=next_e)
         base_final_e = _finalize_cost(raw_e)
-        mods_to_strip, mod_refund_credit = collect_mods_strip_info(meta) if cur_e == "none" else ([], 0)
-        warnings: List[str] = []
-        if mods_to_strip:
-            warnings.append("mods_will_be_stripped")
-            net_e = base_final_e - mod_refund_credit
-            if net_e < 0:
-                warnings.append("mod_refund_exceeds_fee")
-                final_e = 0
-            else:
-                final_e = net_e
-        else:
-            final_e = base_final_e
-
-        preview_theme = _validate_and_normalize_theme(
-            None,
+        affix_choices = build_upgrade_affix_choices(
+            meta,
+            item_id=item_id,
+            slot=slot,
+            new_e=next_e,
+            chosen_theme=eff_preview_theme,
+            scenario=scenario,
             is_anom=is_anom,
-            fallback=str(meta.get("element") or meta.get("enchantment_theme") or ""),
         )
+        selected_choice: Optional[Dict[str, Any]] = None
+        if item_preview_affix and affix_choices:
+            req_low = str(item_preview_affix).strip().lower()
+            selected_choice = next(
+                (c for c in affix_choices if str(c.get("key") or "").strip().lower() == req_low),
+                affix_choices[0],
+            )
+        elif affix_choices:
+            selected_choice = affix_choices[0]
+
+        introduces_conv = bool(
+            slot_key == "weapon"
+            and (is_anom or (selected_choice and str(selected_choice.get("key") or "").endswith("_convert")))
+        )
+        if not scenario_supports_mod_coexistence(scenario):
+            mods_to_strip, mod_refund_credit = collect_mods_strip_info(meta) if cur_e == "none" else ([], 0)
+        elif introduces_conv:
+            mods_to_strip, mod_refund_credit = collect_conversion_mods_strip_info(meta)
+        else:
+            mods_to_strip, mod_refund_credit = ([], 0)
+
+        warnings: List[str] = []
+        final_e = _apply_mod_refund_clamp(base_final_e, mods_to_strip, mod_refund_credit, warnings)
+
+        selected_key = str(selected_choice["key"]) if selected_choice else None
         added_aff: List[Dict[str, Any]] = []
         if is_anom:
             preview_e = apply_additive_anomalous_enchant(
-                meta, item_id=item_id, slot=slot, new_e=next_e, chosen_elem=preview_theme, scenario=scenario,
+                meta,
+                item_id=item_id,
+                slot=slot,
+                new_e=next_e,
+                chosen_elem=eff_preview_theme,
+                scenario=scenario,
+                affix_choice_key=selected_key,
             )
         else:
             preview_e, added_aff = apply_additive_fantasy_enchant(
-                meta, item_id=item_id, slot=slot, new_e=next_e, chosen_theme=preview_theme, scenario=scenario,
+                meta,
+                item_id=item_id,
+                slot=slot,
+                new_e=next_e,
+                chosen_theme=eff_preview_theme,
+                scenario=scenario,
+                affix_choice_key=selected_key,
             )
         e_preview = build_upgrade_preview(
             meta,
@@ -896,26 +981,211 @@ def _evaluate_item_actions(
         actions["reattune"] = {"available": False, "reason": "Enchant this item before re-attuning it.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     else:
         raw_r = _compute_action_raw_cost("reattune", item, meta, scenario=scenario)
-        final_r = _finalize_cost(raw_r)
+        base_final_r = _finalize_cost(raw_r)
         r_warnings: List[str] = []
         removed_aff: List[Dict[str, Any]] = []
+        added_r: List[Dict[str, Any]] = []
+        r_mods_strip: List[Dict[str, Any]] = []
+        r_mod_credit = 0
+        preview_re_meta: Mapping[str, Any] = meta
         if not is_anom and not (isinstance(meta.get("enchantment_affixes"), list) and len(meta["enchantment_affixes"]) > 0):
             r_warnings.append("legacy_affixes_will_reroll")
         elif not is_anom:
             removed_aff = [copy.deepcopy(dict(a)) for a in meta.get("enchantment_affixes") or [] if isinstance(a, Mapping)]
-        r_preview = build_upgrade_preview(meta, meta, removed_affixes=removed_aff, warnings=r_warnings)
+        if item_preview_theme:
+            re_theme = _validate_and_normalize_theme(item_preview_theme, is_anom=is_anom, fallback="")
+            if is_anom:
+                preview_re_meta = apply_reattune_anomalous(
+                    meta, item_id=item_id, slot=slot, chosen_elem=re_theme, scenario=scenario,
+                )
+                if slot_key == "weapon" and (meta.get("components") or {}).get("mods"):
+                    r_mods_strip, r_mod_credit = collect_conversion_mods_strip_info(meta)
+            else:
+                preview_re_meta, added_r, removed_aff, r_warnings = apply_reattune_fantasy(
+                    meta,
+                    item_id=item_id,
+                    slot=slot,
+                    chosen_theme=re_theme,
+                    scenario=scenario,
+                    resynthesize_fn=_resynthesize_for_enchant_change,
+                )
+                if "mods_will_be_stripped" in r_warnings:
+                    r_mods_strip, r_mod_credit = collect_conversion_mods_strip_info(meta)
+
+        final_r = _apply_mod_refund_clamp(base_final_r, r_mods_strip, r_mod_credit, r_warnings)
+        r_preview = build_upgrade_preview(
+            meta,
+            preview_re_meta,
+            added_affixes=added_r,
+            removed_affixes=removed_aff,
+            warnings=r_warnings,
+            mods_to_strip=r_mods_strip,
+            mod_refund_credit=r_mod_credit,
+        )
         actions["reattune"] = {
             "available": True,
             "reason": "",
             "cost": final_r,
             "raw_cost": raw_r,
             "gold_delta": -final_r,
+            "mods_to_strip": r_preview["mods_to_strip"],
+            "mod_refund_credit": r_mod_credit,
             "warnings": r_warnings,
-            "preview_deltas": {},
+            "preview_deltas": r_preview["stat_deltas"],
             "upgrade_preview": r_preview,
         }
 
-    # 4. cleanse_curse
+    # 4. reforge_affix
+    has_explicit_affixes = isinstance(meta.get("enchantment_affixes"), list) and len(meta["enchantment_affixes"]) > 0
+    has_anom_passives = isinstance(meta.get("anomalous_passives"), list) and len(meta["anomalous_passives"]) > 0
+    if hard_block:
+        actions["reforge_affix"] = {"available": False, "reason": hard_block, "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    elif not magic_enabled:
+        actions["reforge_affix"] = {"available": False, "reason": "Affix reforging is disabled in this scenario.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    elif not enchant_enabled:
+        actions["reforge_affix"] = {"available": False, "reason": "This venue does not offer affix reforging.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    elif is_ug:
+        actions["reforge_affix"] = {"available": False, "reason": "Undergarments cannot be enchanted.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    elif is_relic:
+        actions["reforge_affix"] = {"available": False, "reason": "Canonical Folklore relics cannot be reforged.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    elif cur_e == "none":
+        actions["reforge_affix"] = {"available": False, "reason": "Enchant this item before reforging an affix.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    elif is_anom and slot_key == "weapon":
+        actions["reforge_affix"] = {"available": False, "reason": "Anomalous weapons cannot reforge affixes; use Re-Attune or Switch Passive.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    elif is_anom and (slot_key == "accessory" or not has_anom_passives):
+        actions["reforge_affix"] = {"available": False, "reason": "This Anomalous item has no reforgable passives.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    elif not is_anom and not has_explicit_affixes:
+        actions["reforge_affix"] = {"available": False, "reason": "Re-attune this legacy item once to migrate its affixes for reforging", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    else:
+        raw_rf = _compute_action_raw_cost("reforge_affix", item, meta, scenario=scenario)
+        base_final_rf = _finalize_cost(raw_rf)
+        if is_anom:
+            for p_entry in meta.get("anomalous_passives") or []:
+                if not isinstance(p_entry, Mapping):
+                    continue
+                p_key = (
+                    f"combat_buff:{str(p_entry.get('stat_target') or 'ACC').strip().upper()}"
+                    if p_entry.get("category") == "combat_buff"
+                    else str(p_entry.get("category") or "")
+                )
+                if p_key:
+                    reforge_choices_by_affix[p_key] = build_reforge_affix_choices(
+                        meta,
+                        item_id=item_id,
+                        slot=slot,
+                        replace_affix_key=p_key,
+                        scenario=scenario,
+                        is_anom=True,
+                    )
+        else:
+            for a_entry in meta.get("enchantment_affixes") or []:
+                if not isinstance(a_entry, Mapping) or not a_entry.get("key"):
+                    continue
+                a_key = str(a_entry["key"]).strip().lower()
+                reforge_choices_by_affix[a_key] = build_reforge_affix_choices(
+                    meta,
+                    item_id=item_id,
+                    slot=slot,
+                    replace_affix_key=a_key,
+                    scenario=scenario,
+                    is_anom=False,
+                )
+
+        rf_warnings: List[str] = []
+        rf_mods_strip: List[Dict[str, Any]] = []
+        rf_mod_credit = 0
+        if (
+            not is_anom
+            and slot_key == "weapon"
+            and item_preview_affix
+            and str(item_preview_affix).strip().lower().endswith("_convert")
+            and any(
+                str(c.get("key") or "").strip().lower() == str(item_preview_affix).strip().lower()
+                for cands in reforge_choices_by_affix.values()
+                for c in cands
+            )
+        ):
+            rf_mods_strip, rf_mod_credit = collect_conversion_mods_strip_info(meta)
+
+        final_rf = _apply_mod_refund_clamp(base_final_rf, rf_mods_strip, rf_mod_credit, rf_warnings)
+        rf_preview = build_upgrade_preview(
+            meta,
+            meta,
+            warnings=rf_warnings,
+            mods_to_strip=rf_mods_strip,
+            mod_refund_credit=rf_mod_credit,
+        )
+        actions["reforge_affix"] = {
+            "available": True,
+            "reason": "",
+            "cost": final_rf,
+            "raw_cost": raw_rf,
+            "gold_delta": -final_rf,
+            "mods_to_strip": rf_preview["mods_to_strip"],
+            "mod_refund_credit": rf_mod_credit,
+            "warnings": rf_warnings,
+            "preview_deltas": {},
+            "upgrade_preview": rf_preview,
+        }
+
+    # 5. switch_passive
+    if hard_block:
+        actions["switch_passive"] = {"available": False, "reason": hard_block, "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    elif not magic_enabled:
+        actions["switch_passive"] = {"available": False, "reason": "Signature passive switching is disabled in this scenario.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    elif not enchant_enabled:
+        actions["switch_passive"] = {"available": False, "reason": "This venue does not offer passive switching.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    elif not is_master:
+        actions["switch_passive"] = {"available": False, "reason": "Signature passive switching requires a Master workshop venue.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    elif is_ug:
+        actions["switch_passive"] = {"available": False, "reason": "Undergarments cannot be enchanted.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    elif is_relic:
+        actions["switch_passive"] = {"available": False, "reason": "Canonical Folklore relics have locked signature passives.", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    elif cur_e != "mythic":
+        actions["switch_passive"] = {"available": False, "reason": "Signature passive switching unlocks at Mythic (Grade I).", "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
+    else:
+        raw_sp = _compute_action_raw_cost("switch_passive", item, meta, scenario=scenario)
+        final_sp = _finalize_cost(raw_sp)
+        actions["switch_passive"] = {
+            "available": True,
+            "reason": "",
+            "cost": final_sp,
+            "raw_cost": raw_sp,
+            "gold_delta": -final_sp,
+            "preview_deltas": {},
+            "upgrade_preview": _empty_preview(),
+        }
+
+    # Populate passive_choices & passive_choices_by_theme when E2->E3 or E3
+    if enchant_enabled and not is_ug and not is_relic and (cur_e == "mythic" or next_e == "mythic"):
+        if cur_e == "mythic":
+            active_theme = _validate_and_normalize_theme(
+                None,
+                is_anom=is_anom,
+                fallback=str(
+                    (meta.get("element") if is_anom else meta.get("enchantment_theme"))
+                    or (meta.get("signature_passive") or {}).get("theme")
+                    or ""
+                ),
+            )
+        else:
+            active_theme = eff_preview_theme
+
+        if is_anom:
+            anom_role = "weapon" if slot_key == "weapon" else "wearable"
+            passive_choices = get_anomalous_grade1_passive_branches(active_theme, role=anom_role)
+            passive_choices_by_theme = {
+                el: get_anomalous_grade1_passive_branches(el, role=anom_role)
+                for el in _ANOMALOUS_THEMES
+            }
+        else:
+            passive_choices = get_e3_signature_passive_branches(active_theme)
+            passive_choices_by_theme = {
+                th: get_e3_signature_passive_branches(th)
+                for th in _STANDARD_THEMES
+            }
+
+    # 6. cleanse_curse
     if hard_block:
         actions["cleanse_curse"] = {"available": False, "reason": hard_block, "cost": None, "raw_cost": None, "gold_delta": 0, "preview_deltas": {}, "upgrade_preview": _empty_preview()}
     elif not magic_enabled:
@@ -1000,7 +1270,7 @@ def _evaluate_item_actions(
 
     eligible = any(bool(a.get("available")) for a in actions.values())
     primary_action = next(
-        (actions[k] for k in ("upgrade_quality", "upgrade_enchantment", "cleanse_curse", "reattune", "install_mod", "remove_mod", "rename") if actions[k]["available"]),
+        (actions[k] for k in ("upgrade_quality", "upgrade_enchantment", "cleanse_curse", "reattune", "reforge_affix", "switch_passive", "install_mod", "remove_mod", "rename") if actions[k]["available"]),
         None,
     )
     return {
@@ -1015,6 +1285,10 @@ def _evaluate_item_actions(
         "locked_reasons": locked_reasons,
         "mod_slots": mod_slots,
         "available_mods": available_mods,
+        "affix_choices": affix_choices,
+        "reforge_choices_by_affix": reforge_choices_by_affix,
+        "passive_choices": passive_choices,
+        "passive_choices_by_theme": passive_choices_by_theme,
         "actions": actions,
         "cost": primary_action["cost"] if primary_action else None,
         "preview_deltas": primary_action["preview_deltas"] if primary_action else {},
@@ -1030,6 +1304,9 @@ def evaluate_workshop_inventory(
     price_multiplier: float = 1.0,
     shop_ctx: Optional[Mapping[str, Any]] = None,
     shrine_free_remaining: int = 0,
+    preview_theme: str | None = None,
+    preview_item_id: int | None = None,
+    preview_affix_key: str | None = None,
 ) -> List[Dict[str, Any]]:
     """Evaluate player inventory items against active workshop capabilities, caps, and costs."""
     evaluated: List[Dict[str, Any]] = []
@@ -1051,6 +1328,9 @@ def evaluate_workshop_inventory(
             price_multiplier=price_multiplier,
             shop_ctx=shop_ctx,
             shrine_free_remaining=shrine_free_remaining,
+            preview_theme=preview_theme,
+            preview_item_id=preview_item_id,
+            preview_affix_key=preview_affix_key,
         )
         if not eval_info["slot"]:
             continue
@@ -1074,6 +1354,10 @@ def evaluate_workshop_inventory(
             "locked_reasons": eval_info["locked_reasons"],
             "mod_slots": eval_info["mod_slots"],
             "available_mods": eval_info["available_mods"],
+            "affix_choices": eval_info["affix_choices"],
+            "reforge_choices_by_affix": eval_info["reforge_choices_by_affix"],
+            "passive_choices": eval_info["passive_choices"],
+            "passive_choices_by_theme": eval_info["passive_choices_by_theme"],
             "cost": eval_info["cost"],
             "preview_deltas": eval_info["preview_deltas"],
             "actions": eval_info["actions"],
@@ -1091,6 +1375,9 @@ def apply_workshop_action(
     element: str | None = None,
     mod_id: str | None = None,
     custom_name: str | None = None,
+    affix_choice_key: str | None = None,
+    replace_affix_key: str | None = None,
+    passive_id: str | None = None,
     discount_pct: int = 0,
     price_multiplier: float = 1.0,
     shop_ctx: Optional[Mapping[str, Any]] = None,
@@ -1123,8 +1410,6 @@ def apply_workshop_action(
         shrine_free_remaining=shrine_free_remaining,
     )
     action_info = eval_info["actions"][act]
-    if act in ("install_mod", "remove_mod") and eval_info.get("locked_reasons"):
-        raise ValueError(eval_info["locked_reasons"][0])
     if act not in ("install_mod", "remove_mod") and not action_info["available"]:
         raise ValueError(action_info["reason"] or f"Action '{act}' is not available for this item.")
 
@@ -1155,6 +1440,19 @@ def apply_workshop_action(
     mods_to_strip: List[Dict[str, Any]] = []
     mod_refund_credit = 0
 
+    def _finalize_net_fee(base_raw: int, stripped_mods: Sequence[Mapping[str, Any]], credit: int, warn_list: List[str]) -> int:
+        base_fee = max(1, int(round(base_raw * disc_factor))) if base_raw > 0 else 0
+        if not stripped_mods:
+            return base_fee
+        if "mods_will_be_stripped" not in warn_list:
+            warn_list.append("mods_will_be_stripped")
+        net = base_fee - credit
+        if net < 0:
+            if "mod_refund_exceeds_fee" not in warn_list:
+                warn_list.append("mod_refund_exceeds_fee")
+            return 0
+        return net
+
     if act == "upgrade_quality":
         next_q = str(action_info["target_quality_tier"])
         new_meta = _scale_meta_for_quality_upgrade(meta, new_q=next_q, scenario=scenario)
@@ -1165,32 +1463,100 @@ def apply_workshop_action(
             is_anom=is_anom,
             fallback=str(meta.get("element") or meta.get("enchantment_theme") or ""),
         )
-        base_for_enchant = copy.deepcopy(dict(meta))
-        if old_e == "none" and (base_for_enchant.get("components") or {}).get("mods"):
-            base_for_enchant, mods_to_strip, mod_refund_credit = strip_all_mods_for_awakening(base_for_enchant)
-            mods_stripped_cost = sum(max(0, int(m.get("installed_cost", 0) or 0)) for m in mods_to_strip)
         if is_anom:
             new_meta = apply_additive_anomalous_enchant(
-                base_for_enchant, item_id=item_id, slot=slot, new_e=next_e, chosen_elem=chosen_theme, scenario=scenario,
+                meta,
+                item_id=item_id,
+                slot=slot,
+                new_e=next_e,
+                chosen_elem=chosen_theme,
+                scenario=scenario,
+                affix_choice_key=affix_choice_key,
+                passive_id=passive_id,
             )
         else:
             new_meta, added_affixes = apply_additive_fantasy_enchant(
-                base_for_enchant, item_id=item_id, slot=slot, new_e=next_e, chosen_theme=chosen_theme, scenario=scenario,
+                meta,
+                item_id=item_id,
+                slot=slot,
+                new_e=next_e,
+                chosen_theme=chosen_theme,
+                scenario=scenario,
+                affix_choice_key=affix_choice_key,
+                passive_id=passive_id,
             )
+        # Recompute actual stripped mods & net fee for the exact validated choice
+        warnings = []
+        if not scenario_supports_mod_coexistence(scenario):
+            mods_to_strip, mod_refund_credit = collect_mods_strip_info(meta) if old_e == "none" else ([], 0)
+        else:
+            orig_mods = (meta.get("components") or {}).get("mods") or []
+            after_mods = (new_meta.get("components") or {}).get("mods") or []
+            if len(orig_mods) > len(after_mods):
+                mods_to_strip, mod_refund_credit = collect_conversion_mods_strip_info(meta)
+            else:
+                mods_to_strip, mod_refund_credit = ([], 0)
+        mods_stripped_cost = sum(max(0, int(m.get("installed_cost", 0) or 0)) for m in mods_to_strip)
+        actual_paid = _finalize_net_fee(raw_cost, mods_to_strip, mod_refund_credit, warnings)
         gold_delta = -actual_paid
     elif act == "reattune":
         if is_relic:
             raise ValueError("Canonical Folklore relics cannot be re-attuned.")
         chosen_theme = _validate_and_normalize_theme(theme or element, is_anom=is_anom, fallback="")
+        warnings = []
         if is_anom:
-            new_meta = _resynthesize_for_enchant_change(
-                meta, item_id=item_id, slot=slot, new_e=old_e, chosen_theme=chosen_theme, scenario=scenario,
+            new_meta = apply_reattune_anomalous(
+                meta,
+                item_id=item_id,
+                slot=slot,
+                chosen_elem=chosen_theme,
+                scenario=scenario,
+                passive_id=passive_id,
             )
+            orig_mods = (meta.get("components") or {}).get("mods") or []
+            after_mods = (new_meta.get("components") or {}).get("mods") or []
+            if len(orig_mods) > len(after_mods):
+                mods_to_strip, mod_refund_credit = collect_conversion_mods_strip_info(meta)
         else:
             new_meta, added_affixes, removed_affixes, warnings = apply_reattune_fantasy(
-                meta, item_id=item_id, slot=slot, chosen_theme=chosen_theme, scenario=scenario,
+                meta,
+                item_id=item_id,
+                slot=slot,
+                chosen_theme=chosen_theme,
+                scenario=scenario,
                 resynthesize_fn=_resynthesize_for_enchant_change,
+                passive_id=passive_id,
             )
+            if "mods_will_be_stripped" in warnings:
+                mods_to_strip, mod_refund_credit = collect_conversion_mods_strip_info(meta)
+        mods_stripped_cost = sum(max(0, int(m.get("installed_cost", 0) or 0)) for m in mods_to_strip)
+        actual_paid = _finalize_net_fee(raw_cost, mods_to_strip, mod_refund_credit, warnings)
+        gold_delta = -actual_paid
+    elif act == "reforge_affix":
+        if not replace_affix_key or not str(replace_affix_key).strip():
+            raise ValueError("Please specify replace_affix_key to reforge.")
+        new_meta, added_affixes, removed_affixes, warnings, mods_to_strip, mod_refund_credit = apply_reforge_affix(
+            meta,
+            item_id=item_id,
+            slot=slot,
+            replace_affix_key=str(replace_affix_key),
+            affix_choice_key=affix_choice_key,
+            scenario=scenario,
+            is_anom=is_anom,
+        )
+        mods_stripped_cost = sum(max(0, int(m.get("installed_cost", 0) or 0)) for m in mods_to_strip)
+        actual_paid = _finalize_net_fee(raw_cost, mods_to_strip, mod_refund_credit, warnings)
+        gold_delta = -actual_paid
+    elif act == "switch_passive":
+        if not passive_id or not str(passive_id).strip():
+            raise ValueError("Please specify a passive_id to switch to.")
+        new_meta = apply_switch_passive(
+            meta,
+            slot=slot,
+            passive_id=str(passive_id),
+            scenario=scenario,
+            is_anom=is_anom,
+        )
     elif act == "cleanse_curse":
         new_meta = _cleanse_curse_in_place(meta, scenario=scenario)
     elif act == "install_mod":
@@ -1242,12 +1608,18 @@ def apply_workshop_action(
             new_meta["purchase_price_paid"] = 0
         elif "purchase_price_paid" not in new_meta and (item_copy.get("purchase_price_paid") is not None or "purchase_price_paid" in meta):
             new_meta["purchase_price_paid"] = prev_paid
-    elif act == "rename" or (act == "cleanse_curse" and actual_paid == 0):
+    elif act in ("rename", "switch_passive") or (act == "cleanse_curse" and actual_paid == 0):
         if prev_is_grant:
             new_meta["shrine_sacred_grant"] = True
             new_meta["purchase_price_paid"] = 0
         elif "purchase_price_paid" in meta or item_copy.get("purchase_price_paid") is not None:
             new_meta["purchase_price_paid"] = prev_paid
+    elif act == "reforge_affix":
+        if prev_is_grant:
+            new_meta["shrine_sacred_grant"] = True
+            new_meta["purchase_price_paid"] = 0
+        elif "purchase_price_paid" in meta or item_copy.get("purchase_price_paid") is not None:
+            new_meta["purchase_price_paid"] = max(0, prev_paid - mods_stripped_cost)
     elif prev_is_grant:
         new_meta["shrine_sacred_grant"] = True
         new_meta["purchase_price_paid"] = 0
@@ -1263,12 +1635,12 @@ def apply_workshop_action(
     eff_str = wrapped["effect"]
 
     has_mods = bool((new_meta.get("components") or {}).get("mods"))
-    if act in ("install_mod", "remove_mod") or (has_mods and act not in ("upgrade_enchantment",)):
+    if act in ("install_mod", "remove_mod") or has_mods:
         # Preserve exact per-mod installed_cost written by install_mod_on_meta / remove_mod_from_meta
         # (stamp_discounted_purchase_metadata reallocates installed_cost across mods proportionally).
         if not eff_str.startswith(("[ITEM_JSON]", "[GEAR_JSON]")):
             eff_str = serialize_item(new_meta)
-    elif act != "rename" and not (act == "cleanse_curse" and actual_paid == 0):
+    elif act not in ("rename", "switch_passive", "reforge_affix") and not (act == "cleanse_curse" and actual_paid == 0):
         if prev_is_grant:
             eff_str = stamp_discounted_purchase_metadata(
                 eff_str,
