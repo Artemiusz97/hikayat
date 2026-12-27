@@ -1489,6 +1489,10 @@ class ActionRequest(BaseModel):
     target_name: Optional[str] = None
     target_user_id: Optional[int] = None
     use_mode: Optional[str] = None
+    spell_id: Optional[str] = None
+    cast_mode: Optional[str] = None
+    ally_target: Optional[str] = None
+    imbue_element: Optional[str] = None
     async_ws: Optional[bool] = False
     autosave_periodic: Optional[bool] = True
 

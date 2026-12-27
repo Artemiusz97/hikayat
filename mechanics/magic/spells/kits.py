@@ -1,9 +1,16 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
+
+from mechanics.system.elements import (
+    ALL_CANONICAL_DAMAGE_TYPES,
+    CANONICAL_ELEMENTS,
+    resolve_canonical_element,
+)
 
 from .arts import resolve_spell_system_mode
+from .catalog import CAST_MODES, canonicalize_spell_id
 from .registry import get_spell
 
 def _matches_theme(words: tuple[str, ...], text: str) -> bool:
@@ -252,6 +259,109 @@ def get_starter_spells(
             selected.append(sp_id)
 
     return selected
+
+
+def compute_effective_spell_mp_cost(
+    spell: Mapping[str, Any],
+    *,
+    player_attrs: Mapping[str, Any] | None = None,
+    status_effects: Any = None,
+    cast_mode: str = "standard",
+    is_basic_strike: bool = False,
+) -> int:
+    """Compute effective spell MP cost through the unified 5-step pipeline.
+
+    1. Base ``spell["mp_cost"]`` (0-MP basics, 3-pip Ultimates, and 0-MP Pacts stay 0 before status).
+    2. Cast Mode MP multiplier (``snap`` 0.75x / ``standard`` 1.00x / ``overcast`` 1.50x;
+       ``clarity_t3_st``, ``mana_tide_t2_st``, and ``cast_mode_locked == "standard"`` lock to ``"standard"``).
+    3. ``quickened`` rune ``-25%`` (skipped when ``quickened_baked`` is truthy).
+    4. Tier-mapped catalyst ``mp_discount`` + ungated ``sig_mp_extra`` (floor 1 if > 0).
+    5. ``get_status_spell_mp_cost_delta(status_effects)`` (e.g., ``Study Fatigue`` +2 MP).
+    """
+    if not isinstance(spell, Mapping):
+        return 0
+    sp_id = canonicalize_spell_id(str(spell.get("id") or "").strip())
+    if is_basic_strike or bool(spell.get("is_basic_strike")) or sp_id.startswith("awk_basic_"):
+        return 0
+    if bool(spell.get("is_ultimate")) and int(spell.get("pip_cost", 0) or 0) > 0:
+        return 0
+    if bool(spell.get("is_pact_skill")):
+        return 0
+
+    try:
+        base_mp = max(0, int(spell.get("mp_cost", 0) or 0))
+    except (TypeError, ValueError):
+        base_mp = 0
+
+    is_locked_standard = (
+        str(spell.get("cast_mode_locked") or "").strip().lower() == "standard"
+        or sp_id in ("clarity_t3_st", "mana_tide_t2_st")
+    )
+    mode_key = "standard" if is_locked_standard else str(cast_mode or "standard").strip().lower()
+    mode_spec = CAST_MODES.get(mode_key) or CAST_MODES["standard"]
+    mp_mult = float(mode_spec.get("mp_mult", 1.0) or 1.0)
+    eff_mp = max(1, int(round(base_mp * mp_mult))) if base_mp > 0 else 0
+
+    raw_affixes = spell.get("affixes") if isinstance(spell.get("affixes"), (list, tuple, set)) else ()
+    raw_runes = spell.get("runes") if isinstance(spell.get("runes"), (list, tuple, set)) else ()
+    affixes = {str(a or "").strip().lower() for a in raw_affixes} | {
+        str(r or "").strip().lower() for r in raw_runes
+    }
+    if "quickened" in affixes and not bool(spell.get("quickened_baked")) and eff_mp > 0:
+        eff_mp = max(1, int(round(eff_mp * 0.75)))
+
+    if eff_mp > 0 and isinstance(player_attrs, Mapping):
+        try:
+            sp_tier = int(spell.get("tier") or 3)
+        except (TypeError, ValueError):
+            sp_tier = 3
+        discounts = player_attrs.get("spell_mp_discount_by_tier")
+        if isinstance(discounts, Mapping):
+            tier_discount = int(discounts.get(sp_tier, discounts.get(str(sp_tier), 0)) or 0)
+        else:
+            tier_discount = int(
+                player_attrs.get("spell_mp_discount_extra", player_attrs.get("sig_mp_extra", 0)) or 0
+            )
+        if tier_discount > 0:
+            eff_mp = max(1, eff_mp - tier_discount)
+
+    if status_effects is not None:
+        from mechanics.combat.status_effects import get_status_spell_mp_cost_delta
+
+        eff_mp += max(0, int(get_status_spell_mp_cost_delta(status_effects) or 0))
+
+    return max(0, int(eff_mp))
+
+
+def resolve_dual_element_weapon_layering(
+    base_dmg: int,
+    native_elem: str | None,
+    imbue_elem: str | None,
+) -> list[tuple[str, int, float]]:
+    """Resolve elemental weapon layering packets `(element, damage, weight)` for imbued hits.
+
+    - Plain physical weapon -> ``[(imbue_elem, base_dmg, 1.0)]``
+    - Off-match elemental weapon -> ``[(native_elem, 70%, 1.0), (imbue_elem, 30%, 1.0)]``
+    - Matching elemental weapon -> ``[(native_elem, round(base_dmg * 1.12), 1.0)]``
+    """
+    dmg = max(0, int(base_dmg or 0))
+    canon_native = resolve_canonical_element(native_elem) if native_elem else ""
+    canon_imbue = resolve_canonical_element(imbue_elem) if imbue_elem else ""
+
+    if not imbue_elem or canon_imbue not in CANONICAL_ELEMENTS:
+        out_elem = canon_native if canon_native in ALL_CANONICAL_DAMAGE_TYPES else "physical"
+        return [(out_elem, dmg, 1.0)]
+
+    if not native_elem or canon_native not in CANONICAL_ELEMENTS:
+        return [(canon_imbue, dmg, 1.0)]
+
+    if canon_native == canon_imbue:
+        amp_dmg = int(round(dmg * 1.12)) if dmg > 0 else 0
+        return [(canon_native, amp_dmg, 1.0)]
+
+    primary_dmg = int(round(dmg * 0.70))
+    secondary_dmg = max(0, dmg - primary_dmg)
+    return [(canon_native, primary_dmg, 1.0), (canon_imbue, secondary_dmg, 1.0)]
 
 
 def calculate_spell_damage(

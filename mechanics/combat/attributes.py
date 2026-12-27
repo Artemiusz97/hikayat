@@ -878,6 +878,9 @@ def calculate_combat_attributes(
             "poise_shred": 0.0, "poise_shred_stagger_chance": 0.0,
             "lifesteal": 0.0, "ambush_bonus": 0.0, "elemental_amp": {},
             "armor_penetration": 0.0, "style_ap_bonus": 0.0,
+            "has_magic_channel": False, "catalyst_elements": set(),
+            "spell_mp_discount_by_tier": {1: 0, 2: 0, 3: 0},
+            "spell_mp_discount_extra": 0,
             "signature_passives": {}, "anomalous_passives": {},
             "cursed_drawbacks": [], "purified_relics": [],
             "blind_immune": False, "gas_immune": False, "stealth_bonus": 0,
@@ -1447,11 +1450,53 @@ def calculate_combat_attributes(
     ]
     if has_magic_channel and explicit_cat_discounts:
         base_cat_disc = max(0, max(explicit_cat_discounts))
-        spell_mp_discount_by_tier = {t: base_cat_disc + sig_mp_extra for t in (1, 2, 3)}
+        tier_discounts = {
+            1: base_cat_disc + 1,
+            2: base_cat_disc,
+            3: max(0, base_cat_disc - 1),
+        }
+        spell_mp_discount_by_tier = {t: v + sig_mp_extra for t, v in tier_discounts.items()}
     elif has_magic_channel:
         spell_mp_discount_by_tier = {t: v + sig_mp_extra for t, v in {1: 2, 2: 1, 3: 0}.items()}
     else:
-        spell_mp_discount_by_tier = {1: 0, 2: 0, 3: 0}
+        spell_mp_discount_by_tier = {t: sig_mp_extra for t in (1, 2, 3)}
+
+    catalyst_elements: set[str] = set()
+    for cm in active_catalyst_metas:
+        for raw_k in (
+            cm.get("element"),
+            cm.get("elem_convert_type"),
+            cm.get("anomalous_element"),
+            cm.get("enchantment_theme"),
+        ):
+            if raw_k and str(raw_k).strip().lower() not in ("", "none", "defense", "agility", "physical", "magical"):
+                canon = resolve_canonical_element(str(raw_k))
+                if canon in CANONICAL_ELEMENTS:
+                    catalyst_elements.add(canon)
+        dmg_types_c = cm.get("damage_types")
+        if isinstance(dmg_types_c, Mapping):
+            for dt_k, dt_v in dmg_types_c.items():
+                if float(dt_v or 0.0) <= 0.0:
+                    continue
+                dt_low = str(dt_k or "").strip().lower()
+                if dt_low in ("", "none", "physical", "magical", "ballistic", "explosive", "energy"):
+                    continue
+                canon = resolve_canonical_element(dt_low)
+                if canon in CANONICAL_ELEMENTS:
+                    catalyst_elements.add(canon)
+        stat_mods_c = cm.get("stat_modifiers")
+        if isinstance(stat_mods_c, Mapping):
+            for sm_k, sm_v in stat_mods_c.items():
+                if str(sm_k).endswith("_convert") and float(sm_v or 0.0) > 0.0:
+                    canon = resolve_canonical_element(str(sm_k).split("_", 1)[0])
+                    if canon in CANONICAL_ELEMENTS:
+                        catalyst_elements.add(canon)
+        mod_b_c = resolve_item_mod_bonuses(cm)
+        for ec_k, ec_v in (mod_b_c.get("elem_convert") or {}).items():
+            if float(ec_v or 0.0) > 0.0:
+                canon = resolve_canonical_element(str(ec_k))
+                if canon in CANONICAL_ELEMENTS:
+                    catalyst_elements.add(canon)
 
     # Effective SPECIAL after gear and temporary status effects
     effective_str = max(1, str_ + flat_str)
@@ -1829,6 +1874,7 @@ def calculate_combat_attributes(
         "armor_penetration": round(total_armor_penetration, 4),
         "offhand_followup_chance": round(offhand_followup_chance, 4),
         "has_magic_channel": has_magic_channel,
+        "catalyst_elements": catalyst_elements,
         "spell_crit_bonus": round(spell_crit_bonus, 2),
         "spell_mp_discount_by_tier": spell_mp_discount_by_tier,
         "spell_mp_discount_extra": sig_mp_extra,

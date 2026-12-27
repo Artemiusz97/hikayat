@@ -38,6 +38,8 @@ from .kits import (
     get_anomalous_starting_innate_abilities,
     format_spell_choice_label,
     calculate_spell_damage,
+    compute_effective_spell_mp_cost,
+    resolve_dual_element_weapon_layering,
 )
 from .procedural import (
     generate_procedural_spell,
@@ -121,6 +123,7 @@ __all__ = [
     "calculate_spell_damage",
     "canonicalize_art",
     "canonicalize_spell_id",
+    "compute_effective_spell_mp_cost",
     "derive_default_3axis",
     "ensure_awakened_kits_registered",
     "format_spell_choice_label",
@@ -149,6 +152,7 @@ __all__ = [
     "normalize_scenario_key",
     "register_spell",
     "register_spirit_court_summons",
+    "resolve_dual_element_weapon_layering",
     "resolve_spell_system_mode",
     "resolve_village_key_for_spirit_faction",
     "set_active_empowered_spells_context",

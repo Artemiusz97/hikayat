@@ -22,12 +22,20 @@ from mechanics.combat.enemies import get_enemy_armor_profile, get_enemy_weapon_p
 from mechanics.items.equipment import parse_equipment_metadata
 from mechanics.items.anomalous_gear import aggregate_equipped_anomalous_passives
 from mechanics.items.consumables import compute_consumable_restore, parse_item_effect, parse_item_tier
+from mechanics.magic.spells import (
+    CAST_MODES,
+    canonicalize_spell_id,
+    get_actor_spell,
+    get_spell,
+    resolve_dual_element_weapon_layering,
+)
 from mechanics.magic.spells.awakened_kits import (
     derive_default_3axis, get_awakened_basic_strike, normalize_anomalous_attribute,
 )
 from mechanics.combat.attributes import calculate_combat_attributes
 from mechanics.stealth import is_actor_combat_vanished, is_actor_hidden, set_actor_combat_vanished
-from mechanics.system.skill_check import resolve_check  # static-check: ignore[unused-import]
+from mechanics.system.elements import CANONICAL_ELEMENTS, resolve_canonical_element
+from mechanics.system.skill_check import CheckResult, resolve_check  # static-check: ignore[unused-import]
 
 from .ally_turn import resolve_extra_player_actions
 from .bridge import CombatContext
@@ -62,6 +70,7 @@ from .formulas import (
     compute_hit_chance,
     hydrate_enemy_dt_attrs,
     is_combat_target_wet,
+    matches_damage_type,
     resolve_attack_roll,
     resolve_weapon_hit_damage_channel,
     try_inflict_status,
@@ -79,6 +88,49 @@ from .status_effects import (
 )
 from .targeting import apply_boss_cc_stagger_surge, update_threat_on_action
 from .types import get_combatant_stat
+
+
+def _extract_native_weapon_element(
+    weapon_meta: Mapping[str, Any],
+    attack_type: Optional[str] = None,
+) -> Optional[str]:
+    """Return canonical native elemental channel of a weapon before temporary imbue/coating."""
+    if not isinstance(weapon_meta, Mapping):
+        return None
+    for raw_cand in (
+        weapon_meta.get("anomalous_element"),
+        (
+            weapon_meta.get("elem_convert_type")
+            if float(weapon_meta.get("elem_convert_pct", 0.0) or 0.0) > 0.0
+            else None
+        ),
+    ):
+        if raw_cand:
+            canon = resolve_canonical_element(str(raw_cand))
+            if canon in CANONICAL_ELEMENTS:
+                return canon
+    profiles = weapon_meta.get("attack_profiles") or {}
+    all_types = list(weapon_meta.get("attack_types") or ())
+    active_type = attack_type if (attack_type and attack_type in all_types) else (all_types[0] if all_types else attack_type)
+    prof = profiles.get(active_type) if isinstance(profiles, Mapping) and active_type else None
+    if isinstance(prof, Mapping) and prof.get("damage_type"):
+        dt_low = str(prof["damage_type"]).strip().lower()
+        if dt_low not in ("physical", "magical", "ballistic", "explosive", "energy", "none", ""):
+            canon = resolve_canonical_element(dt_low)
+            if canon in CANONICAL_ELEMENTS:
+                return canon
+    dmg_types = weapon_meta.get("damage_types")
+    if isinstance(dmg_types, Mapping):
+        for dt_k, dt_v in dmg_types.items():
+            if float(dt_v or 0.0) <= 0.0:
+                continue
+            dt_low = str(dt_k or "").strip().lower()
+            if dt_low in ("physical", "magical", "ballistic", "explosive", "energy", "none", ""):
+                continue
+            canon = resolve_canonical_element(dt_low)
+            if canon in CANONICAL_ELEMENTS:
+                return canon
+    return None
 
 
 def _apply_status_or_boss_surge(
@@ -693,9 +745,9 @@ def resolve_player_step(
 
         if _is_flee_action(action, c_type) and is_session_realm_locked_down(session):
             tier = "fail"
-        elif "check" in action:
+        elif "check" in action and action["check"] is not None and not action.get("_defer_combat_attack_roll"):
             tier = action["check"].tier if hasattr(action["check"], "tier") else getattr(action["check"], "get", lambda k, d=None: d)("tier", "success")
-        elif "tier" in action:
+        elif "tier" in action and action["tier"] not in (None, "", "pending") and not action.get("_defer_combat_attack_roll"):
             tier = action["tier"]
         elif _is_flee_action(action, c_type):
             living_foes = [m for m in enemies if int(m.get("hp", 0) or 0) > 0]
@@ -770,9 +822,59 @@ def resolve_player_step(
             is_spell_action = bool(
                 c_type in ("MAGIC_SPELL", "MAGIC_ATTACK")
                 or action.get("action_category") == "magic"
-                or "spell_id" in action
+                or bool(action.get("spell_id"))
             )
-            profile_acc_mod = float(action.get("acc_mod", 0.0) or 0.0)
+            sp_def_roll: Optional[Dict[str, Any]] = None
+            sp_affixes_roll: set[str] = set()
+            is_auto_hit_roll = bool(action.get("auto_hit"))
+            cm_acc_delta = 0.0
+            sp_crit_bonus_pct = 0.0
+            if is_spell_action:
+                raw_sid_r = str(action.get("spell_id") or "").strip()
+                if is_anom_combat and (action.get("is_basic_strike") or raw_sid_r.startswith("awk_basic_")):
+                    sp_def_roll = get_awakened_basic_strike(p_attr, p_med, equipped_weapon=weapon_item)
+                elif raw_sid_r:
+                    canon_sid_r = canonicalize_spell_id(raw_sid_r)
+                    _sp_prog_r = db.get_skill_progress(acting_char_data) if isinstance(acting_char_data, dict) else {}
+                    sp_def_roll = get_actor_spell(canon_sid_r, _sp_prog_r) or get_spell(canon_sid_r)
+                if isinstance(sp_def_roll, Mapping):
+                    sp_affixes_roll = {
+                        str(a or "").strip().lower()
+                        for a in (sp_def_roll.get("affixes") or ())
+                    } | {
+                        str(r or "").strip().lower()
+                        for r in (sp_def_roll.get("runes") or ())
+                    }
+                    is_auto_hit_roll = bool(
+                        is_auto_hit_roll
+                        or sp_def_roll.get("auto_hit")
+                        or sp_def_roll.get("unavoidable")
+                        or sp_def_roll.get("discipline") == "support"
+                    )
+                    sp_id_canon_r = canonicalize_spell_id(str(sp_def_roll.get("id") or raw_sid_r))
+                    is_cm_locked = (
+                        str(sp_def_roll.get("cast_mode_locked") or "").strip().lower() == "standard"
+                        or sp_id_canon_r in ("clarity_t3_st", "mana_tide_t2_st")
+                    )
+                    eff_cm_r = "standard" if is_cm_locked else str(action.get("cast_mode") or "standard").strip().lower()
+                    cm_spec_r = CAST_MODES.get(eff_cm_r) or CAST_MODES["standard"]
+                    cm_acc_delta = float(cm_spec_r.get("acc_delta", 0) or 0)
+                    raw_sp_cb = float(
+                        action.get("crit_bonus", 0.0)
+                        or sp_def_roll.get("crit_bonus", 0.0)
+                        or 0.0
+                    )
+                    sp_crit_bonus_pct = (raw_sp_cb * 100.0) if 0.0 < abs(raw_sp_cb) <= 1.0 else raw_sp_cb
+                if "seeking" in sp_affixes_roll and cover_eva_delta < 0.0:
+                    cover_eva_delta = 0.0
+
+            profile_acc_mod = float(
+                action.get("acc_mod", 0.0)
+                or (sp_def_roll.get("acc_mod", 0.0) if isinstance(sp_def_roll, Mapping) else 0.0)
+                or 0.0
+            )
+            if is_spell_action:
+                profile_acc_mod += cm_acc_delta + (10.0 if "seeking" in sp_affixes_roll else 0.0)
             profile_crit_bonus = float(action.get("crit_bonus", 0.0) or 0.0)
             _intel_acc_bonus = float(_target_intel_r1.get("acc_bonus", 0.0) or 0.0)
             eff_acc_base = float(player_attrs.get("macc", player_attrs.get("acc", 66))) if is_spell_action else float(player_attrs.get("acc", 66))
@@ -783,6 +885,7 @@ def resolve_player_step(
                 stance_acc_mod=profile_acc_mod,
                 cover_eva_delta=cover_eva_delta,
                 status_acc_bonus=float(p_mods.get("accuracy_bonus", 0.0)) + _intel_acc_bonus,
+                auto_hit=is_auto_hit_roll,
             )
             eff_first_strike_crit = (
                 float(player_attrs.get("first_strike_crit", 0.0) or 0.0)
@@ -790,12 +893,50 @@ def resolve_player_step(
                 else 0.0
             )
             if is_spell_action:
-                raw_crit_c = float(player_attrs.get("spell_crit_chance", player_attrs.get("crit_chance", 12))) + eff_first_strike_crit
+                raw_crit_c = (
+                    float(player_attrs.get("spell_crit_chance", player_attrs.get("crit_chance", 12)))
+                    + sp_crit_bonus_pct
+                    + eff_first_strike_crit
+                )
             else:
                 raw_crit_c = float(player_attrs.get("crit_chance", 12)) + profile_crit_bonus + eff_first_strike_crit
             crit_c = max(5, min(50, int(round(raw_crit_c))))
-            roll_res = resolve_attack_roll(hit_c, crit_c, rng=_rng)
+            _dbg_chk_mode = str(action.get("_check_mode") or "").strip().lower()
+            if _dbg_chk_mode == "always_crit_success":
+                roll_res = {"tier": "crit_success", "hit": True, "roll": 1, "crit_roll": 1, "hit_chance": hit_c, "crit_chance": crit_c}
+            elif _dbg_chk_mode == "always_success":
+                roll_res = {"tier": "success", "hit": True, "roll": min(hit_c, 50), "crit_roll": 100, "hit_chance": hit_c, "crit_chance": crit_c}
+            elif _dbg_chk_mode == "always_fail":
+                roll_res = {"tier": "fail", "hit": False, "roll": max(hit_c + 1, 90), "crit_roll": None, "hit_chance": hit_c, "crit_chance": crit_c}
+            elif _dbg_chk_mode == "always_crit_fail":
+                roll_res = {"tier": "crit_fail", "hit": False, "roll": 100, "crit_roll": None, "hit_chance": hit_c, "crit_chance": crit_c}
+            else:
+                roll_res = resolve_attack_roll(hit_c, crit_c, rng=_rng, auto_hit=is_auto_hit_roll)
+                if is_spell_action and "seeking" in sp_affixes_roll and roll_res.get("tier") == "crit_fail":
+                    roll_res["tier"] = "fail"
             tier = roll_res["tier"]
+            if action.get("_defer_combat_attack_roll") or "check" not in action or action.get("check") is None:
+                eff_chk = CheckResult(
+                    chance=int(roll_res["hit_chance"]),
+                    roll=float(roll_res["roll"]),
+                    tier=str(tier),
+                    tier_label=str(tier).replace("_", " ").title(),
+                    succeeded=bool(roll_res["hit"]),
+                    requirement=int(action.get("requirement", 0) or 0),
+                )
+                action["check"] = eff_chk
+                action["rate"] = int(eff_chk.chance)
+                action["tier"] = str(eff_chk.tier)
+                action["success"] = bool(eff_chk.succeeded)
+                action["crit"] = str(eff_chk.tier) in ("crit_success", "crit_fail")
+                action["roll"] = float(eff_chk.roll)
+                if isinstance(action.get("check_breakdown"), dict):
+                    action["check_breakdown"].update({
+                        "chance": int(eff_chk.chance),
+                        "roll": round(float(eff_chk.roll), 1),
+                        "tier": str(eff_chk.tier),
+                        "tier_label": str(eff_chk.tier_label),
+                    })
 
         if _is_offensive_blocked_by_restraint:
             combat_log.append(
@@ -837,7 +978,7 @@ def resolve_player_step(
         elif (
             c_type in ("MAGIC_SPELL", "MAGIC_ATTACK")
             or action.get("action_category") == "magic"
-            or "spell_id" in action
+            or bool(action.get("spell_id"))
             or (stat_name == "INT" and c_type not in ("DEFENSIVE_GUARD", "DIPLOMACY_TAUNT", "WEAKNESS_EXPLOIT", "EVADE_TACTICAL_FLEE", "ENVIRONMENTAL_TRAP"))
         ):
             ctx["ensure_autonomous_construct"] = ensure_autonomous_construct
@@ -1533,9 +1674,15 @@ def resolve_player_step(
                         _cd_map.pop(acting_char_name, None)
                 combat_log.append(f"🏃 **{acting_char_name}** left cover to close into melee.")
             eff_weapon_meta = dict(player_weapon)
+            native_w_elem = _extract_native_weapon_element(player_weapon, attack_type)
             active_coat = hydrate_weapon_coating(acting_char_data)
-            if isinstance(active_coat, dict) and int(active_coat.get("rounds", 0) or 0) > 0 and active_coat.get("element"):
-                eff_weapon_meta["elem_convert_type"] = str(active_coat["element"]).strip().lower()
+            imbue_elem_active = (
+                str(active_coat["element"]).strip().lower()
+                if isinstance(active_coat, dict) and int(active_coat.get("rounds", 0) or 0) > 0 and active_coat.get("element")
+                else ""
+            )
+            if imbue_elem_active and native_w_elem is None:
+                eff_weapon_meta["elem_convert_type"] = imbue_elem_active
                 eff_weapon_meta["elem_convert_pct"] = float(active_coat.get("convert_pct", 1.0) or 1.0)
             profile_ap_bonus = float(action.get("ap_bonus", 0.0) or 0.0)
             if profile_ap_bonus > 0.0:
@@ -1577,6 +1724,25 @@ def resolve_player_step(
                 target_hp=target_enemy.get("hp"),
             )
             m_dmg = tactical_res["damage"]
+            layered_packets: Optional[list[tuple[str, int, float]]] = None
+            if imbue_elem_active and native_w_elem is not None and m_dmg > 0 and tier in ("crit_success", "success"):
+                layered_packets = resolve_dual_element_weapon_layering(m_dmg, native_w_elem, imbue_elem_active)
+                if len(layered_packets) == 1:
+                    m_dmg = max(1, int(layered_packets[0][1]))
+                else:
+                    p0_elem, p0_dmg, p0_w = layered_packets[0]
+                    p1_elem, p1_dmg, p1_w = layered_packets[1]
+                    t_imm_l = enemy_attrs.get("immunities", [])
+                    t_res_l = enemy_attrs.get("resistances", [])
+                    t_wk_l = enemy_attrs.get("weaknesses", [])
+                    if matches_damage_type(t_imm_l, p1_elem):
+                        p1_dmg = 0
+                    elif matches_damage_type(t_res_l, p1_elem):
+                        p1_dmg = max(1, int(round(p1_dmg * 0.5))) if p1_dmg > 0 else 0
+                    elif matches_damage_type(t_wk_l, p1_elem):
+                        p1_dmg = max(1, int(round(p1_dmg * 1.5))) if p1_dmg > 0 else 0
+                    layered_packets = [(p0_elem, p0_dmg, p0_w), (p1_elem, p1_dmg, p1_w)]
+                    m_dmg = max(0, p0_dmg + p1_dmg)
             profile_dmg_mult = float(action.get("dmg_mult", 1.0) or 1.0)
             if m_dmg > 0 and profile_dmg_mult != 1.0:
                 m_dmg = max(1, int(round(m_dmg * profile_dmg_mult)))
@@ -1616,24 +1782,50 @@ def resolve_player_step(
                 pre_sub_m = bool(target_enemy.get("is_subdued_ready"))
                 actual_m_dmg = apply_damage_to_enemy(target_enemy, m_dmg)
                 in_dtype_m, in_subtype_m = resolve_weapon_hit_damage_channel(eff_weapon_meta, attack_type)
-                rx_m = (
-                    apply_elemental_reaction_on_hit(
-                        target_enemy,
-                        in_dtype_m,
-                        actual_m_dmg,
-                        target_attrs=enemy_attrs,
-                        attack_subtype=in_subtype_m,
-                        weather_applies_wet=bool(wx_wet_active_p and is_combat_target_wet(target_enemy, ctx)),
-                        boss_telegraph_state=boss_telegraph_state,
-                        combat_log=combat_log,
-                        rng=_rng if isinstance(_rng, random.Random) else None,
-                        source="elemental_reaction",
-                        apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_enemy, int(bd)),
-                        source_attrs=player_attrs,
-                    )
-                    if actual_m_dmg > 0
-                    else None
-                )
+                rx_m: Optional[Dict[str, Any]] = None
+                if actual_m_dmg > 0:
+                    if layered_packets and len(layered_packets) > 1:
+                        for pkt_elem, pkt_dmg, _ in layered_packets:
+                            if pkt_dmg <= 0 or target_enemy.get("hp", 0) <= 0:
+                                continue
+                            pkt_rx = apply_elemental_reaction_on_hit(
+                                target_enemy,
+                                pkt_elem,
+                                pkt_dmg,
+                                target_attrs=enemy_attrs,
+                                attack_subtype=in_subtype_m,
+                                weather_applies_wet=bool(wx_wet_active_p and is_combat_target_wet(target_enemy, ctx)),
+                                boss_telegraph_state=boss_telegraph_state,
+                                combat_log=combat_log,
+                                rng=_rng if isinstance(_rng, random.Random) else None,
+                                source="elemental_reaction",
+                                apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_enemy, int(bd)),
+                                source_attrs=player_attrs,
+                            )
+                            if pkt_rx:
+                                if rx_m is None:
+                                    rx_m = dict(pkt_rx)
+                                else:
+                                    rx_m["skip_signature_ailment"] = bool(rx_m.get("skip_signature_ailment")) or bool(pkt_rx.get("skip_signature_ailment"))
+                                    rx_m["bonus_stability_shred_pct"] = float(rx_m.get("bonus_stability_shred_pct", 0.0) or 0.0) + float(pkt_rx.get("bonus_stability_shred_pct", 0.0) or 0.0)
+                                    if pkt_rx.get("bonus_damage_applied"):
+                                        rx_m["bonus_damage_applied"] = True
+                                        rx_m["applied_bonus_damage"] = int(rx_m.get("applied_bonus_damage", 0) or 0) + int(pkt_rx.get("applied_bonus_damage", 0) or 0)
+                    else:
+                        rx_m = apply_elemental_reaction_on_hit(
+                            target_enemy,
+                            in_dtype_m,
+                            actual_m_dmg,
+                            target_attrs=enemy_attrs,
+                            attack_subtype=in_subtype_m,
+                            weather_applies_wet=bool(wx_wet_active_p and is_combat_target_wet(target_enemy, ctx)),
+                            boss_telegraph_state=boss_telegraph_state,
+                            combat_log=combat_log,
+                            rng=_rng if isinstance(_rng, random.Random) else None,
+                            source="elemental_reaction",
+                            apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_enemy, int(bd)),
+                            source_attrs=player_attrs,
+                        )
                 if rx_m:
                     reaction_superseded_ailment = bool(rx_m.get("skip_signature_ailment"))
                     rx_shred_pct = float(rx_m.get("bonus_stability_shred_pct", 0.0) or 0.0)
@@ -1677,6 +1869,18 @@ def resolve_player_step(
 
                 # Buildcraft hooks: mp_on_hit (once per weapon step) and independent bleed_chance
                 _run_on_hit_buildcraft(target_enemy, actual_m_dmg, allow_mp_on_hit=True)
+                _is_catalyst_basic_hit = bool(
+                    _active_hand_model == "catalyst"
+                    and not _is_hybrid_melee
+                    and not (isinstance(_chosen_prof, dict) and _chosen_prof.get("damage_model") == "melee_mult")
+                )
+                if _is_catalyst_basic_hit and actual_m_dmg > 0:
+                    _cur_mp_cat = int(acting_char_data.get("mp", 0) or 0)
+                    _cat_mp_gain = max(0, min(3, eff_max_mp - _cur_mp_cat))
+                    if _cat_mp_gain > 0:
+                        acting_char_data["mp"] = _cur_mp_cat + _cat_mp_gain
+                        player_mp_change_by_name[acting_char_name] = player_mp_change_by_name.get(acting_char_name, 0) + _cat_mp_gain
+                        combat_log.append(f"🔮 **{acting_char_name}** channeled **+{_cat_mp_gain} MP** on catalyst hit!")
                 _check_and_grant_kill_rewards(target_enemy, pre_hp_m)
 
                 # Tactical hooks: Standard-combat poise_shred stagger proc (capped 25%, Boss Stagger Surge safe)

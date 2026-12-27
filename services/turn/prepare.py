@@ -395,6 +395,231 @@ def _coerce_academic_direct_choice(raw_dc: Dict[str, Any], raw_lbl: str = "") ->
     return None
 
 
+def _sanitize_spell_cast_fields(
+    target_dict: Dict[str, Any],
+    sp_def: Optional[Dict[str, Any]] = None,
+) -> tuple[str, Optional[str], Optional[str]]:
+    """Normalize `cast_mode`, `ally_target`, and `imbue_element` on a spell action dict."""
+    from mechanics.magic.spells import CAST_MODES, canonicalize_spell_id
+    from mechanics.system.elements import CANONICAL_ELEMENTS, resolve_canonical_element
+
+    raw_sid = str(target_dict.get("spell_id") or (sp_def.get("id") if isinstance(sp_def, dict) else "") or "").strip()
+    canon_sid = canonicalize_spell_id(raw_sid) if raw_sid else ""
+    is_locked_std = False
+    if isinstance(sp_def, dict):
+        if str(sp_def.get("cast_mode_locked") or "").strip().lower() == "standard":
+            is_locked_std = True
+        elif bool(sp_def.get("is_basic_strike")) or bool(sp_def.get("is_pact_skill")) or (
+            bool(sp_def.get("is_ultimate")) and int(sp_def.get("pip_cost", 0) or 0) > 0
+        ):
+            is_locked_std = True
+    if canon_sid in ("clarity_t3_st", "mana_tide_t2_st") or canon_sid.startswith(("awk_basic_", "pact_")):
+        is_locked_std = True
+
+    raw_cm = str(target_dict.get("cast_mode") or "standard").strip().lower()
+    eff_cm = "standard" if is_locked_std else (raw_cm if raw_cm in CAST_MODES else "standard")
+    target_dict["cast_mode"] = eff_cm
+
+    raw_at = str(target_dict.get("ally_target") or "").strip()
+    if raw_at:
+        target_dict["ally_target"] = raw_at
+    else:
+        target_dict.pop("ally_target", None)
+
+    raw_ie = str(target_dict.get("imbue_element") or "").strip().lower()
+    canon_ie = resolve_canonical_element(raw_ie) if raw_ie else ""
+    eff_ie = canon_ie if canon_ie in CANONICAL_ELEMENTS else None
+    if eff_ie:
+        target_dict["imbue_element"] = eff_ie
+    else:
+        target_dict.pop("imbue_element", None)
+
+    return eff_cm, (raw_at or None), eff_ie
+
+
+def _strip_unowned_spell_fields(target_dict: Dict[str, Any]) -> None:
+    """Strip unverified spell casting keys cleanly without deducting MP or mutating DB."""
+    for _sp_k in (
+        "spell_id",
+        "cast_mode",
+        "ally_target",
+        "imbue_element",
+        "is_basic_strike",
+        "is_pact_skill",
+        "contract_key",
+        "patron_id",
+        "mp_cost",
+    ):
+        target_dict.pop(_sp_k, None)
+
+
+def _verify_and_resolve_owned_spell_sync(
+    *,
+    spell_id: str,
+    user_id: int,
+    session_id: int,
+    session: Optional[Dict[str, Any]],
+    char: Dict[str, Any],
+    inventory: Optional[List[Dict[str, Any]]] = None,
+) -> tuple[bool, Optional[Dict[str, Any]], Dict[str, Any]]:
+    """Verify actor spell ownership (`learned_spells`, equipped relics, Awakened innates, Pacts, Spirit Courts).
+
+    Must run synchronously (via ``await adb(...)`` from async callers) so DB reads remain pool-safe.
+    """
+    from mechanics.items.equipment import parse_equipment_metadata
+    from mechanics.magic.spells import (
+        build_awakened_kit_ids,
+        canonicalize_spell_id,
+        derive_default_3axis,
+        get_actor_spell,
+        get_awakened_basic_strike,
+        get_spell,
+    )
+    from mechanics.magic.spells.spirit_court_perks import is_spirit_court_summon_spell_active
+
+    raw_sid = str(spell_id or "").strip()
+    if not raw_sid:
+        return False, None, {}
+    canon_sid = canonicalize_spell_id(raw_sid)
+    scen = str((session or {}).get("scenario") or char.get("scenario") or "fantasy")
+    is_anom = scenario_data.is_anomalous_incursions_scenario(scen)
+    skill_prog = db.get_skill_progress(char)
+
+    # 1. Active Entity Pact spells
+    if raw_sid.startswith("pact_"):
+        if not session_id or not user_id:
+            return False, None, {}
+        try:
+            from mechanics.magic.pacts import build_pact_spell_def, build_pact_spell_id, get_patron_by_id
+
+            active_pacts = list(char.get("active_pacts") or []) or (
+                db.get_player_active_pacts(int(session_id), int(user_id)) or []
+            )
+            cont_rec = list((session or {}).get("contained_anomalies_log") or []) if isinstance(session, dict) else []
+            for p_row in active_pacts:
+                pat_rec = get_patron_by_id(
+                    str(p_row.get("patron_id") or ""),
+                    scenario_or_key=scen,
+                    contained_records=cont_rec,
+                )
+                if pat_rec and build_pact_spell_id(pat_rec, int(p_row.get("tier") or 1)) == raw_sid:
+                    sp_def = build_pact_spell_def(pat_rec, int(p_row.get("tier") or 1))
+                    return True, sp_def, {
+                        "canonical_spell_id": raw_sid,
+                        "is_pact_skill": True,
+                        "contract_key": p_row.get("contract_key", ""),
+                        "patron_id": pat_rec["patron_id"],
+                    }
+        except Exception:
+            return False, None, {}
+        return False, None, {}
+
+    # 2. Active Spirit Court Sworn Ally summons
+    if raw_sid.startswith("spirit_summon_"):
+        if session_id and is_spirit_court_summon_spell_active(int(session_id), raw_sid):
+            sp_def = get_spell(raw_sid)
+            if isinstance(sp_def, dict):
+                return True, sp_def, {"canonical_spell_id": raw_sid}
+        return False, None, {}
+
+    # 3. Awakened 0-MP Basic Strikes
+    has_anom_kit_fields = bool(
+        char.get("attribute") or char.get("combat_archetype") or char.get("ability_medium") or skill_prog.get("innate_spells")
+    )
+    if raw_sid.startswith("awk_basic_"):
+        if not (is_anom or has_anom_kit_fields):
+            return False, None, {}
+        sp_def = get_actor_spell(raw_sid, skill_prog) or get_spell(raw_sid)
+        if not isinstance(sp_def, dict):
+            def_a, _, def_m = derive_default_3axis(
+                char_class=str(char.get("char_class") or ""),
+                seed=char.get("name"),
+            )
+            p_attr = str(char.get("attribute") or def_a)
+            p_med = str(char.get("ability_medium") or def_m)
+            eq_weapon = next(
+                (
+                    it for it in (inventory or ())
+                    if isinstance(it, dict) and it.get("equipped") and str(it.get("slot") or "").strip() in ("Main Weapon", "Weapon")
+                ),
+                None,
+            )
+            sp_def = get_awakened_basic_strike(p_attr, p_med, equipped_weapon=eq_weapon)
+        if isinstance(sp_def, dict):
+            return True, sp_def, {"canonical_spell_id": str(sp_def.get("id") or raw_sid)}
+        return False, None, {}
+
+    # 4. Learned spells (canonicalized), Equipped Relic granted_spell, or Active Awakened Innates
+    char_id = char.get("id")
+    owned = bool(
+        db.has_learned_spell(user_id, canon_sid, char=char, character_id=char_id, session_id=session_id)
+        or db.has_learned_spell(user_id, raw_sid, char=char, character_id=char_id, session_id=session_id)
+    )
+    if not owned:
+        learned_list = db.get_learned_spells(user_id, char=char, character_id=char_id, session_id=session_id) or []
+        owned = any(canonicalize_spell_id(str(s or "")) == canon_sid for s in learned_list if s)
+
+    relic_defs: dict[str, Dict[str, Any]] = {}
+    if not owned:
+        relic_ids: set[str] = {
+            canonicalize_spell_id(str(s))
+            for s in (skill_prog.get("equipped_relic_spells") or ())
+            if s
+        } | {
+            canonicalize_spell_id(str(s))
+            for s in (skill_prog.get("equipped_granted_spells") or ())
+            if s
+        }
+        for eq_it in (inventory or ()):
+            if not isinstance(eq_it, dict) or not eq_it.get("equipped"):
+                continue
+            eq_meta = parse_equipment_metadata(eq_it) or {}
+            g_sp = eq_meta.get("granted_spell")
+            g_id = eq_meta.get("granted_spell_id") or (g_sp.get("id") if isinstance(g_sp, dict) else None)
+            if g_id:
+                c_gid = canonicalize_spell_id(str(g_id))
+                relic_ids.add(c_gid)
+                if isinstance(g_sp, dict):
+                    relic_defs[c_gid] = g_sp
+        if canon_sid in relic_ids or raw_sid in relic_ids:
+            owned = True
+
+    if not owned:
+        innate_ids: set[str] = {
+            canonicalize_spell_id(str(s))
+            for s in (skill_prog.get("innate_spells") or ())
+            if s
+        }
+        if is_anom and has_anom_kit_fields:
+            def_a, def_ar, def_m = derive_default_3axis(
+                char_class=str(char.get("char_class") or ""),
+                seed=char.get("name"),
+            )
+            kit_ids = build_awakened_kit_ids(
+                char.get("attribute") or def_a,
+                char.get("combat_archetype") or def_ar,
+                char.get("ability_medium") or def_m,
+            )
+            innate_ids.update(canonicalize_spell_id(str(k)) for k in kit_ids)
+        if canon_sid in innate_ids or raw_sid in innate_ids:
+            owned = True
+
+    if not owned:
+        return False, None, {}
+
+    sp_def = (
+        get_actor_spell(canon_sid, skill_prog)
+        or get_spell(canon_sid)
+        or get_actor_spell(raw_sid, skill_prog)
+        or get_spell(raw_sid)
+        or relic_defs.get(canon_sid)
+    )
+    if not isinstance(sp_def, dict):
+        return False, None, {}
+    resolved_id = str(sp_def.get("id") or canon_sid)
+    return True, sp_def, {"canonical_spell_id": resolved_id}
+
+
 async def _reconcile_client_direct_choice(
     session_id: int,
     user_id: int,
@@ -579,14 +804,18 @@ async def _reconcile_client_direct_choice(
                     deck_cards.append(deck["flee"])
                 _dc_intent = str(cleaned.get("intent") or req_intent or "").strip().lower()
                 _dc_ctype = str(cleaned.get("choice_type") or "").strip().upper()
+                from mechanics.magic.spells import canonicalize_spell_id as _canon_sid_deck
+
+                _cleaned_canon_sid = _canon_sid_deck(str(cleaned.get("spell_id") or "").strip()) if cleaned.get("spell_id") else ""
                 for dc_card in deck_cards:
                     dc_lbl = str(dc_card.get("label") or dc_card.get("text") or "").strip()
                     dc_ctype = str(dc_card.get("choice_type") or "").strip().upper()
                     dc_stance = str(dc_card.get("stance") or "").strip().lower()
                     dc_cat = str(dc_card.get("action_category") or "").strip().lower()
+                    _dc_card_sid = _canon_sid_deck(str(dc_card.get("spell_id") or "").strip()) if dc_card.get("spell_id") else ""
                     if (
                         (raw_lbl and dc_lbl and raw_lbl == dc_lbl)
-                        or (cleaned.get("spell_id") and dc_card.get("spell_id") == cleaned.get("spell_id"))
+                        or (_cleaned_canon_sid and _dc_card_sid and _dc_card_sid == _cleaned_canon_sid)
                         or (cleaned.get("incursion_action") and dc_card.get("incursion_action") == cleaned.get("incursion_action"))
                         or ((_dc_intent == "stealth_hide" or _dc_ctype == "STEALTH_VANISH") and dc_ctype == "STEALTH_VANISH")
                         or (_dc_intent == "stealth_backstab" and dc_stance == "stealth" and dc_cat == "attack")
@@ -594,55 +823,80 @@ async def _reconcile_client_direct_choice(
                         matched_card = dict(dc_card)
                         if combat_target and not matched_card.get("combat_target"):
                             matched_card["combat_target"] = combat_target
+                        if matched_card.get("spell_id"):
+                            from mechanics.combat.attributes import calculate_combat_attributes
+                            from mechanics.magic.spells import compute_effective_spell_mp_cost, get_actor_spell, get_spell
+
+                            _m_sid = _canon_sid_deck(str(matched_card["spell_id"]))
+                            matched_card["spell_id"] = _m_sid
+                            for _cf_k in ("cast_mode", "ally_target", "imbue_element"):
+                                if cleaned.get(_cf_k) is not None and _cf_k not in matched_card:
+                                    matched_card[_cf_k] = cleaned[_cf_k]
+                                elif _cf_k == "cast_mode" and cleaned.get("cast_mode"):
+                                    matched_card["cast_mode"] = cleaned["cast_mode"]
+                            _m_sp = get_actor_spell(_m_sid, db.get_skill_progress(char)) or get_spell(_m_sid)
+                            _eff_cm_m, _, _ = _sanitize_spell_cast_fields(matched_card, _m_sp)
+                            if isinstance(_m_sp, dict):
+                                _scen_m = str((session or {}).get("scenario") or char.get("scenario") or "fantasy")
+                                _pattrs_m = calculate_combat_attributes(
+                                    char, inventory, scenario=_scen_m, allow_non_combat=True, session_id=session_id
+                                )
+                                matched_card["mp_cost"] = compute_effective_spell_mp_cost(
+                                    _m_sp,
+                                    player_attrs=_pattrs_m,
+                                    status_effects=char.get("status_effects"),
+                                    cast_mode=_eff_cm_m,
+                                    is_basic_strike=bool(matched_card.get("is_basic_strike") or _m_sid.startswith("awk_basic_")),
+                                )
                         return matched_card
         except Exception as _deck_err:
             log.debug("Combat deck reconciliation skipped: %s", _deck_err)
 
-    # 3. Authoritative Spell Registry lookup when `spell_id` is supplied
+    # 3. Authoritative Spell Registry lookup when `spell_id` is supplied (with strict ownership gate)
     spell_id = str(cleaned.get("spell_id") or "").strip()
     if spell_id:
-        if spell_id.startswith("pact_"):
-            if not session_id:
-                cleaned.pop("spell_id", None)
-                sp_def = None
-            else:
-                try:
-                    from mechanics.magic.pacts import build_pact_spell_def, build_pact_spell_id, get_patron_by_id
-                    active_pacts_rec = await adb(db.get_player_active_pacts, int(session_id), int(user_id))
-                    scen_rec = str((session or {}).get("scenario") or "anomalous_incursions")
-                    cont_rec = list((session or {}).get("contained_anomalies_log") or []) if isinstance(session, dict) else []
-                    sp_def = None
-                    for p_row_rec in (active_pacts_rec or []):
-                        pat_rec = get_patron_by_id(str(p_row_rec.get("patron_id") or ""), scenario_or_key=scen_rec, contained_records=cont_rec)
-                        if pat_rec and build_pact_spell_id(pat_rec, int(p_row_rec.get("tier") or 1)) == spell_id:
-                            sp_def = build_pact_spell_def(pat_rec, int(p_row_rec.get("tier") or 1))
-                            cleaned["is_pact_skill"] = True
-                            cleaned["contract_key"] = p_row_rec.get("contract_key", "")
-                            cleaned["patron_id"] = pat_rec["patron_id"]
-                            break
-                except Exception:
-                    sp_def = None
-        else:
-            sp_def = None
-            try:
-                from mechanics.magic.spells.registry import get_spell
-                from mechanics.magic.spells.awakened_kits import get_actor_spell
-                skill_prog = await adb(db.get_skill_progress, char)
-                sp_def = get_actor_spell(spell_id, skill_prog) or get_spell(spell_id)
-            except Exception:
-                sp_def = None
-        if isinstance(sp_def, dict):
+        owned, sp_def, sp_extra = await adb(
+            _verify_and_resolve_owned_spell_sync,
+            spell_id=spell_id,
+            user_id=user_id,
+            session_id=session_id,
+            session=session,
+            char=char,
+            inventory=inventory,
+        )
+        if owned and isinstance(sp_def, dict):
+            from mechanics.combat.attributes import calculate_combat_attributes
+            from mechanics.magic.spells import compute_effective_spell_mp_cost
+
+            resolved_sid = str(sp_extra.get("canonical_spell_id") or sp_def.get("id") or spell_id)
+            cleaned["spell_id"] = resolved_sid
+            if sp_extra.get("is_pact_skill"):
+                cleaned["is_pact_skill"] = True
+                cleaned["contract_key"] = sp_extra.get("contract_key", "")
+                cleaned["patron_id"] = sp_extra.get("patron_id", "")
+            eff_cm, _, _ = _sanitize_spell_cast_fields(cleaned, sp_def)
             sp_stat = str(sp_def.get("stat") or "INT").upper()
             if sp_stat not in db.STAT_COLUMN:
                 sp_stat = "INT"
+            scen_sp = str((session or {}).get("scenario") or char.get("scenario") or "fantasy")
+            p_attrs_sp = calculate_combat_attributes(
+                char, inventory, scenario=scen_sp, allow_non_combat=True, session_id=session_id
+            )
+            is_basic = resolved_sid.startswith("awk_basic_")
             cleaned["stat"] = sp_stat
             cleaned["requirement"] = max(5, int(sp_def.get("requirement", 5) or 5))
-            cleaned["mp_cost"] = int(sp_def.get("mp_cost", 0) or 0)
-            cleaned["is_basic_strike"] = spell_id.startswith("awk_basic_")
+            cleaned["mp_cost"] = compute_effective_spell_mp_cost(
+                sp_def,
+                player_attrs=p_attrs_sp,
+                status_effects=char.get("status_effects"),
+                cast_mode=eff_cm,
+                is_basic_strike=is_basic,
+            )
+            cleaned["is_basic_strike"] = is_basic
             cleaned["action_category"] = cleaned.get("action_category") or "magic"
-            cleaned["label"] = raw_lbl or str(sp_def.get("name") or spell_id)
+            cleaned["label"] = raw_lbl or str(sp_def.get("name") or resolved_sid)
             return cleaned
-        cleaned.pop("spell_id", None)
+        _strip_unowned_spell_fields(cleaned)
 
     # 3b. Authoritative Realty Property Deed Purchase Reconciliation
     if not active_enemies and session_id and (
@@ -1348,6 +1602,10 @@ async def prepare_and_roll_action(
     req_prop_slug_early = _coerce_target_prop_slug(raw_pick.get("target_prop_slug"))
     req_prop_action_early = _coerce_prop_action(raw_pick.get("prop_action"))
     req_sub_intent_early = str(raw_pick.get("sub_intent") or "").strip().lower()
+    req_spell_id = str(raw_pick.get("spell_id") or "").strip() or None
+    req_cast_mode = str(raw_pick.get("cast_mode") or "").strip().lower() or None
+    req_ally_target = str(raw_pick.get("ally_target") or "").strip() or None
+    req_imbue_element = str(raw_pick.get("imbue_element") or "").strip().lower() or None
     is_item_action = bool(raw_pick.get("is_item_action") or raw_pick.get("stat") == "ITEM")
     is_stealth_req = bool(
         raw_pick.get("is_stealth")
@@ -1387,6 +1645,28 @@ async def prepare_and_roll_action(
             req_prop_action_early = _coerce_prop_action(nested.get("prop_action"))
         if not req_sub_intent_early and nested.get("sub_intent"):
             req_sub_intent_early = str(nested.get("sub_intent") or "").strip().lower()
+        if not req_spell_id and nested.get("spell_id"):
+            req_spell_id = str(nested.get("spell_id") or "").strip() or None
+        if not req_cast_mode and nested.get("cast_mode"):
+            req_cast_mode = str(nested.get("cast_mode") or "").strip().lower() or None
+        if not req_ally_target and nested.get("ally_target"):
+            req_ally_target = str(nested.get("ally_target") or "").strip() or None
+        if not req_imbue_element and nested.get("imbue_element"):
+            req_imbue_element = str(nested.get("imbue_element") or "").strip().lower() or None
+
+    if direct_choice is None and choice_index is None and not custom_text and req_spell_id:
+        direct_choice = {"spell_id": req_spell_id}
+    if isinstance(direct_choice, dict) and direct_choice:
+        _merged_dc = dict(direct_choice)
+        if req_spell_id and not _merged_dc.get("spell_id"):
+            _merged_dc["spell_id"] = req_spell_id
+        if req_cast_mode and not _merged_dc.get("cast_mode"):
+            _merged_dc["cast_mode"] = req_cast_mode
+        if req_ally_target and not _merged_dc.get("ally_target"):
+            _merged_dc["ally_target"] = req_ally_target
+        if req_imbue_element and not _merged_dc.get("imbue_element"):
+            _merged_dc["imbue_element"] = req_imbue_element
+        direct_choice = _merged_dc
 
     _rejected_custom_prop_meta = False
     _blocked_spoofed_wait = False
@@ -1598,6 +1878,38 @@ async def prepare_and_roll_action(
         }
     elif choice_index is not None and isinstance(choices, list) and 0 <= choice_index < len(choices):
         chosen = dict(choices[choice_index])
+        if chosen.get("spell_id"):
+            if req_cast_mode:
+                chosen["cast_mode"] = req_cast_mode
+            if req_ally_target:
+                chosen["ally_target"] = req_ally_target
+            if req_imbue_element:
+                chosen["imbue_element"] = req_imbue_element
+            from mechanics.combat.attributes import calculate_combat_attributes
+            from mechanics.magic.spells import (
+                canonicalize_spell_id,
+                compute_effective_spell_mp_cost,
+                get_actor_spell,
+                get_spell,
+            )
+
+            _ci_sid = canonicalize_spell_id(str(chosen["spell_id"]))
+            chosen["spell_id"] = _ci_sid
+            _ci_sp = get_actor_spell(_ci_sid, db.get_skill_progress(char)) or get_spell(_ci_sid)
+            _ci_cm, _, _ = _sanitize_spell_cast_fields(chosen, _ci_sp)
+            if isinstance(_ci_sp, dict):
+                _ci_inv = inventory if inventory is not None else (await adb(db.get_inventory, user_id) or [])
+                _ci_pattrs = calculate_combat_attributes(
+                    char, _ci_inv, scenario=str((session or {}).get("scenario") or char.get("scenario") or "fantasy"),
+                    allow_non_combat=True, session_id=session_id,
+                )
+                chosen["mp_cost"] = compute_effective_spell_mp_cost(
+                    _ci_sp,
+                    player_attrs=_ci_pattrs,
+                    status_effects=char.get("status_effects"),
+                    cast_mode=_ci_cm,
+                    is_basic_strike=bool(chosen.get("is_basic_strike") or _ci_sid.startswith("awk_basic_")),
+                )
     elif isinstance(direct_choice, dict) and direct_choice:
         is_standalone_direct_choice = True
         if raw_pick.get("_untrusted_client_pick"):
@@ -1660,13 +1972,40 @@ async def prepare_and_roll_action(
                 for _sk_k in ("site_action", "site_id", "step_index", "use_ward", "ward_item_name"):
                     chosen.pop(_sk_k, None)
             if chosen.get("spell_id"):
-                try:
-                    from mechanics.magic.spells.registry import get_spell
-                    sp_def = get_spell(str(chosen["spell_id"]))
-                    if isinstance(sp_def, dict) and sp_def.get("mp_cost") is not None:
-                        chosen["mp_cost"] = int(sp_def["mp_cost"])
-                except Exception:
-                    pass
+                _dc_inv = inventory if inventory is not None else (await adb(db.get_inventory, user_id) or [])
+                owned_t, sp_def_t, sp_extra_t = await adb(
+                    _verify_and_resolve_owned_spell_sync,
+                    spell_id=str(chosen["spell_id"]),
+                    user_id=user_id,
+                    session_id=session_id,
+                    session=session,
+                    char=char,
+                    inventory=_dc_inv,
+                )
+                if owned_t and isinstance(sp_def_t, dict):
+                    from mechanics.combat.attributes import calculate_combat_attributes
+                    from mechanics.magic.spells import compute_effective_spell_mp_cost
+
+                    resolved_sid_t = str(sp_extra_t.get("canonical_spell_id") or sp_def_t.get("id") or chosen["spell_id"])
+                    chosen["spell_id"] = resolved_sid_t
+                    if sp_extra_t.get("is_pact_skill"):
+                        chosen["is_pact_skill"] = True
+                        chosen["contract_key"] = sp_extra_t.get("contract_key", "")
+                        chosen["patron_id"] = sp_extra_t.get("patron_id", "")
+                    eff_cm_t, _, _ = _sanitize_spell_cast_fields(chosen, sp_def_t)
+                    _scen_t = str((session or {}).get("scenario") or char.get("scenario") or "fantasy")
+                    _pattrs_t = calculate_combat_attributes(
+                        char, _dc_inv, scenario=_scen_t, allow_non_combat=True, session_id=session_id
+                    )
+                    chosen["mp_cost"] = compute_effective_spell_mp_cost(
+                        sp_def_t,
+                        player_attrs=_pattrs_t,
+                        status_effects=char.get("status_effects"),
+                        cast_mode=eff_cm_t,
+                        is_basic_strike=bool(chosen.get("is_basic_strike") or resolved_sid_t.startswith("awk_basic_")),
+                    )
+                else:
+                    _strip_unowned_spell_fields(chosen)
             if chosen.get("target_node_id") and session_id:
                 cand_nid = str(chosen["target_node_id"])
                 wn_row = await adb(db.get_world_node, session_id, cand_nid)
@@ -3551,6 +3890,20 @@ async def prepare_and_roll_action(
     # ── Roll Skill Check ─────────────────────────────────────────────────
     stat_col = db.STAT_COLUMN.get(stat, "str_" if not is_custom else "agi_")
     hit_chance = chosen.get("hit_chance")
+    _defer_combat_attack_roll = False
+    _has_active_combat_enemies = bool(
+        isinstance(session, dict)
+        and any(isinstance(e, dict) and int(e.get("hp", 1) or 0) > 0 for e in (session.get("nearby_enemies") or []))
+    )
+    _is_combat_spell_action = bool(
+        _has_active_combat_enemies
+        and not stage2_custom_auto_fail
+        and (
+            bool(chosen.get("spell_id"))
+            or str(act_cat or "").strip().lower() == "magic"
+            or str(chosen.get("choice_type") or "").strip().upper() in ("MAGIC_SPELL", "MAGIC_ATTACK")
+        )
+    )
     _bd_has_check = False
     _bd_stat = stat
     _bd_base_stat = _safe_int(char.get(stat_col, 5), 5)
@@ -3576,6 +3929,11 @@ async def prepare_and_roll_action(
             chance=100, roll=100.0, tier="success", tier_label="Item Used", succeeded=True, requirement=req_val
         )
         rate = 100
+        _bd_has_check = False
+    elif _is_combat_spell_action:
+        _defer_combat_attack_roll = True
+        rate = int(hit_chance) if hit_chance is not None else 0
+        res = None
         _bd_has_check = False
     elif hit_chance is not None:
         rate = int(hit_chance)
@@ -3805,7 +4163,7 @@ async def prepare_and_roll_action(
             res.chance, _bd_luck, check_mode=check_mode
         )
 
-    if _accept_active_bid and not _free_bid:
+    if _accept_active_bid and not _free_bid and res is not None:
         _bid_perf_tier = str(getattr(res, "tier", "success") or "success").strip().lower()
         if _bid_perf_tier in ("fail", "crit_fail"):
             _bid_perf_mult = 0.85
@@ -4051,10 +4409,18 @@ async def prepare_and_roll_action(
             toggle_stealth_stance(session, True, user_id=user_id)
             apply_stealth_decay_turn(session, is_waiting_still=True)
         elif effective_stealth:
-            is_loud_magic = bool(
-                (chosen.get("spell_id") or act_cat == "magic")
-                and not any(k in lbl_low for k in ("silent", "shadow", "stealth", "invisib", "muffle", "veil"))
-            )
+            _magic_sp_obj = None
+            _magic_sid = str(chosen.get("spell_id") or "").strip()
+            if _magic_sid:
+                from mechanics.magic.spells import canonicalize_spell_id, get_actor_spell, get_spell
+                _canon_msid = canonicalize_spell_id(_magic_sid)
+                _magic_sp_obj = get_actor_spell(_canon_msid) or get_spell(_canon_msid)
+            if isinstance(_magic_sp_obj, dict):
+                is_loud_magic = not bool(_magic_sp_obj.get("is_silent", False))
+            elif chosen.get("spell_id") or act_cat == "magic":
+                is_loud_magic = not bool(chosen.get("is_silent", False))
+            else:
+                is_loud_magic = False
             if act_intent in ("rest_sleep", "dialogue_init"):
                 break_stealth(session, reason=act_intent, user_id=user_id)
                 effective_stealth = False
@@ -4129,7 +4495,7 @@ async def prepare_and_roll_action(
 
     # D7: Deduct gold_spent only on succeeded checks OR gamble forfeitures (staged for atomic commit)
     if requested_gold > 0:
-        should_spend_gold = bool(res.succeeded or str(act_sub_intent or "").lower() == "gamble")
+        should_spend_gold = bool((res.succeeded if res is not None else True) or str(act_sub_intent or "").lower() == "gamble")
         actual_gold_spent = min(requested_gold, avail_gold) if should_spend_gold else 0
 
     act_dismisses_npc = str(
@@ -4190,10 +4556,12 @@ async def prepare_and_roll_action(
         "check": res,
         "check_breakdown": check_breakdown,
         "label": label_text,
-        "success": res.succeeded,
-        "tier": res.tier,
-        "crit": res.tier in ("crit_success", "crit_fail"),
-        "roll": res.roll,
+        "success": res.succeeded if res is not None else True,
+        "tier": res.tier if res is not None else "pending",
+        "crit": (res.tier in ("crit_success", "crit_fail")) if res is not None else False,
+        "roll": res.roll if res is not None else 0.0,
+        "_defer_combat_attack_roll": bool(_defer_combat_attack_roll),
+        "_check_mode": check_mode,
         "text": label_text,
         "type": action_type,
         "choice_type": chosen.get("choice_type") or "",
@@ -4214,6 +4582,9 @@ async def prepare_and_roll_action(
         "_stage2_custom_auto_fail": stage2_custom_auto_fail,
         "resolved_intent": resolved_intent,
         "spell_id": chosen.get("spell_id") or "",
+        "cast_mode": chosen.get("cast_mode") or ("standard" if chosen.get("spell_id") else None),
+        "ally_target": chosen.get("ally_target"),
+        "imbue_element": chosen.get("imbue_element"),
         "combat_target": combat_target or chosen.get("combat_target") or (classification.get("combat_target") if is_custom else None),
         "combat_tactical_archetype": chosen.get("combat_tactical_archetype") or (classification.get("combat_tactical_archetype", "") if is_custom else "") or "",
         "target_node_id": chosen.get("target_node_id") or "",
