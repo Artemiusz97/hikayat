@@ -1866,6 +1866,7 @@ def respec_character_attributes(
             )
 
         # Compute permanent Entity Pact negative stat lock floors (cannot drop below base 1 - total_perm_delta)
+        char_pacts: list[dict[str, Any]] = []
         total_perm_pact_delta: dict[str, int] = {}
         hp_lock_pct = 0.0
         if eff_sid:
@@ -1875,6 +1876,7 @@ def respec_character_attributes(
                     continue
                 if row.get("character_id") not in (None, 0, cid):
                     continue
+                char_pacts.append(row)
                 raw_sl = row.get("stat_locks_json") if "stat_locks_json" in row else row.get("stat_locks")
                 if isinstance(raw_sl, str):
                     try:
@@ -1960,8 +1962,12 @@ def respec_character_attributes(
             "gold": new_gold,
             "skill_progress": json.dumps(prog),
         }
+        cap_char = updated_raw_char
+        if char_pacts:
+            from mechanics.magic.pacts.appraisal import apply_active_pact_modifiers
+            cap_char = apply_active_pact_modifiers(updated_raw_char, char_pacts) or updated_raw_char
         used = db.used_slots(owner_uid, char=updated_raw_char, character_id=cid, session_id=eff_sid)
-        cap = db.get_character_inventory_capacity(owner_uid, char=updated_raw_char, session_id=eff_sid, conn=conn)
+        cap = db.get_character_inventory_capacity(owner_uid, char=cap_char, session_id=eff_sid, conn=conn)
         is_over_capacity = bool(used > cap)
 
         return {
