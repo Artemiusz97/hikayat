@@ -2030,6 +2030,45 @@ def calculate_combat_attributes(
     return result
 
 
+def compute_actor_effective_caps(
+    char: Mapping[str, Any],
+    equipped_items: Sequence[Any] | None = None,
+    *,
+    scenario: str = "",
+    session_id: int | None = None,
+) -> tuple[int, int]:
+    """Return `(effective_max_hp, effective_max_mp)` including gear and status max-cap buffs."""
+    if not isinstance(char, Mapping) or not char:
+        return (100, 0)
+    try:
+        fb_hp = max(1, int(char.get("max_hp") or 100))
+    except (TypeError, ValueError):
+        fb_hp = 100
+    try:
+        fb_mp = max(0, int(char.get("max_mp") or 0))
+    except (TypeError, ValueError):
+        fb_mp = 0
+    try:
+        eq_list = [dict(it) for it in (equipped_items or ()) if isinstance(it, Mapping)]
+        attrs = calculate_combat_attributes(
+            dict(char),
+            eq_list,
+            scenario=scenario or str(char.get("scenario") or ""),
+            allow_non_combat=True,
+            session_id=session_id,
+        )
+        eff_hp = attrs.get("effective_max_hp")
+        eff_mp = attrs.get("effective_max_mp")
+        return (
+            max(1, int(eff_hp if eff_hp is not None else fb_hp)),
+            max(0, int(eff_mp if eff_mp is not None else fb_mp)),
+        )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return (fb_hp, fb_mp)
+
+
 def format_combat_attributes_text(attrs: Dict[str, Any]) -> str:
     """Formats combat attributes for display in character sheets."""
     line1 = (

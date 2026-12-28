@@ -16,7 +16,7 @@ from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 import db
 from content import scenario_data
-from mechanics.combat.attributes import calculate_combat_attributes
+from mechanics.combat.attributes import compute_actor_effective_caps
 from mechanics.combat.awakened_resonance import (
     ensure_autonomous_construct,
     init_enemy_stability_profile,
@@ -909,6 +909,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         base_max_mp = max(0, int(_pc.get("max_mp") if _pc.get("max_mp") is not None else 50))
         eff_max_hp = base_max_hp
         eff_max_mp = base_max_mp
+        eq_list: List[Dict[str, Any]] = []
         if _pc.get("user_id"):
             try:
                 pc_eq = pre_eq_lookup.get(int(_pc["user_id"]))
@@ -916,10 +917,13 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
                 pc_eq = None
             if isinstance(pc_eq, dict) and pc_eq:
                 eq_list = [v for v in pc_eq.values() if isinstance(v, dict)]
-                if eq_list:
-                    attrs_cap = calculate_combat_attributes(_pc, eq_list, session_id=sess_id_cbt)
-                    eff_max_hp = max(1, base_max_hp + int(attrs_cap.get("bonus_max_hp") or 0))
-                    eff_max_mp = max(0, base_max_mp + int(attrs_cap.get("bonus_max_mp") or 0))
+        if eq_list or _pc.get("status_effects"):
+            eff_max_hp, eff_max_mp = compute_actor_effective_caps(
+                _pc,
+                eq_list,
+                scenario=scen_cbt,
+                session_id=sess_id_cbt,
+            )
         effective_caps_by_cid[l_cid] = (eff_max_hp, eff_max_mp)
         working_start_snapshots.append(
             (

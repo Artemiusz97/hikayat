@@ -22,10 +22,12 @@ from typing import Any, Mapping, Sequence
 
 from mechanics.combat.attributes import calculate_combat_attributes
 from mechanics.combat.status_effects import (
+    CLEANSEABLE_NEGATIVE_SOCIAL_NAMES,
     is_weapon_coating_status,
     lookup_status_registry_entry,
     normalize_status_effect,
 )
+from mechanics.items.consumables.effects import compute_abs_minute_day0
 from mechanics.system.elements import CANONICAL_ELEMENTS, resolve_canonical_element
 
 from .arts import canonicalize_art, resolve_spell_system_mode
@@ -76,22 +78,57 @@ def _write_skill_progress(char: dict[str, Any], progress: dict[str, Any]) -> Non
 def _resolve_now_minutes(session: Mapping[str, Any] | None) -> tuple[int, int, int]:
     cur_day = max(1, int((session or {}).get("current_day") or 1))
     raw_min = (session or {}).get("current_minute")
-    cur_min = int(480 if raw_min is None else raw_min)
-    now_abs = (cur_day * 1440) + cur_min
-    return cur_day, cur_min, now_abs
+    cur_min = int(480 if raw_min is None else raw_min) % 1440
+    now_day0 = compute_abs_minute_day0(cur_day, cur_min)
+    return cur_day, cur_min, now_day0
 
 
 def _is_scan_buff_active(until_raw: Any, session: Mapping[str, Any] | None) -> bool:
+    """Return True when a Resonance Scan expiry timestamp is active against canonical day0 time.
+
+    New scans store `compute_abs_minute_day0(day, minute) + 60`. Legacy 1-based timestamps
+    (`day * 1440 + minute`) remain compatible while strictly above 1-based `now_day1`.
+    """
     try:
         until_val = int(until_raw)
     except (TypeError, ValueError):
         return False
     if until_val <= 0:
         return False
-    cur_day, cur_min, now_abs = _resolve_now_minutes(session)
-    if until_val >= 1440:
-        return until_val > now_abs
-    return cur_day <= 1 and until_val > cur_min
+    cur_day, cur_min, now_day0 = _resolve_now_minutes(session)
+    if until_val <= now_day0:
+        return False
+    if until_val < 1440:
+        return True
+    now_day1 = (cur_day * 1440) + cur_min
+    if until_val > now_day1:
+        return True
+    return until_val <= (now_day0 + OOC_RESONANCE_SCAN_MINUTES)
+
+
+def is_resonance_scan_active(
+    session: Mapping[str, Any] | None,
+    char: Mapping[str, Any] | None = None,
+) -> bool:
+    """Return True when an OOC Resonance Scan prime is active on `session`, `session['extra']`, or `char`."""
+    candidates: list[Any] = []
+    if isinstance(session, Mapping):
+        candidates.append(session.get("resonance_scan_until_minute"))
+        raw_extra = session.get("extra")
+        if isinstance(raw_extra, Mapping):
+            candidates.append(raw_extra.get("resonance_scan_until_minute"))
+        elif isinstance(raw_extra, str) and raw_extra.strip():
+            try:
+                parsed_extra = json.loads(raw_extra)
+                if isinstance(parsed_extra, Mapping):
+                    candidates.append(parsed_extra.get("resonance_scan_until_minute"))
+            except (TypeError, ValueError, json.JSONDecodeError):
+                pass
+    if isinstance(char, Mapping):
+        candidates.append(char.get("resonance_scan_until_minute"))
+        progress = _parse_skill_progress(char)
+        candidates.append(progress.get("resonance_scan_until_minute"))
+    return any(_is_scan_buff_active(val, session) for val in candidates)
 
 
 def _is_meditation_on_cooldown(last_raw: Any, session: Mapping[str, Any] | None) -> bool:
@@ -101,13 +138,14 @@ def _is_meditation_on_cooldown(last_raw: Any, session: Mapping[str, Any] | None)
         last_val = int(last_raw)
     except (TypeError, ValueError):
         return False
-    if last_val <= 0:
+    if last_val < 0:
         return False
-    cur_day, cur_min, now_abs = _resolve_now_minutes(session)
+    cur_day, cur_min, now_day0 = _resolve_now_minutes(session)
+    if 0 <= (now_day0 - last_val) < OOC_MEDITATION_COOLDOWN_MINUTES:
+        return True
     if last_val >= 1440:
-        return 0 <= (now_abs - last_val) < OOC_MEDITATION_COOLDOWN_MINUTES
-    if cur_day <= 1:
-        return 0 <= (cur_min - last_val) < OOC_MEDITATION_COOLDOWN_MINUTES
+        now_day1 = (cur_day * 1440) + cur_min
+        return 0 <= (now_day1 - last_val) < OOC_MEDITATION_COOLDOWN_MINUTES
     return False
 
 
@@ -146,6 +184,8 @@ def _effective_ooc_runes(spell_def: Mapping[str, Any], progress: Mapping[str, An
 def _is_negative_status(eff: Any) -> bool:
     inst = normalize_status_effect(eff)
     nm = inst["name"].strip().lower()
+    if nm in CLEANSEABLE_NEGATIVE_SOCIAL_NAMES:
+        return True
     reg = lookup_status_registry_entry(nm)
     if reg is not None:
         return str(reg.get("category") or "") in ("debuff", "dot", "cc")
@@ -352,16 +392,32 @@ def resolve_ooc_spell_cast(
     )
     scen_str = str(scen_in.get("scenario") or "fantasy") if isinstance(scen_in, Mapping) else str(scen_in or "fantasy")
     spell_sys_mode = resolve_spell_system_mode(scen_in)
+    if spell_sys_mode == "none":
+        return _blocked_result(
+            spell_id=canon_sid,
+            spell_name=spell_name,
+            cast_mode=eff_mode,
+            reason="Magic is not available in this scenario.",
+            progress=progress,
+            char_name=char_name,
+        )
 
     eff_runes = _effective_ooc_runes(spell_def, progress)
     eff_spell = dict(spell_def, affixes=list(eff_runes), runes=list(eff_runes))
 
-    inventory = char.get("inventory") if isinstance(char.get("inventory"), (list, tuple)) else ()
+    raw_inv = char.get("inventory") if isinstance(char.get("inventory"), (list, tuple)) else ()
+    inventory = [
+        it for it in raw_inv
+        if isinstance(it, Mapping)
+        and (it.get("equipped") or it.get("is_equipped") or ("equipped" not in it and "is_equipped" not in it))
+    ]
+    sess_id_raw = session.get("id") if isinstance(session, Mapping) else None
     player_attrs = calculate_combat_attributes(
         char,
         inventory,
         scenario=scen_str,
         allow_non_combat=True,
+        session_id=sess_id_raw,
     )
 
     mp_cost = compute_effective_spell_mp_cost(
@@ -460,12 +516,7 @@ def resolve_ooc_spell_cast(
     if is_catalyst_ooc:
         visible_anomalies = _find_visible_anomalies(session)
         if not visible_anomalies:
-            already_active = (
-                _is_scan_buff_active(progress.get("resonance_scan_until_minute"), session)
-                or _is_scan_buff_active((session or {}).get("resonance_scan_until_minute"), session)
-                or _is_scan_buff_active(((session or {}).get("extra") or {}).get("resonance_scan_until_minute") if isinstance(session, Mapping) else None, session)
-            )
-            if already_active:
+            if is_resonance_scan_active(session, char):
                 return _blocked_result(
                     spell_id=canon_sid,
                     spell_name=spell_name,
@@ -659,11 +710,18 @@ def resolve_ooc_spell_cast(
                 {
                     "name": f"{imbued_elem_out.title()} Imbue",
                     "category": "buff",
+                    "duration_type": "minutes",
+                    "remaining_duration": OOC_IMBUE_DURATION_MINUTES,
+                    "max_duration": OOC_IMBUE_DURATION_MINUTES,
+                    "duration": OOC_IMBUE_DURATION_MINUTES,
+                    "consumable_slot": "coating",
                     "metadata": {
                         "expires_at_minute": expires_at_out,
                         "duration_minutes": OOC_IMBUE_DURATION_MINUTES,
+                        "abs_minute_epoch": "day0",
                         "element": imbued_elem_out,
                         "is_weapon_coating": True,
+                        "consumable_slot": "coating",
                     },
                 },
             )
@@ -671,6 +729,18 @@ def resolve_ooc_spell_cast(
     # 7. Bastion / Warden / Support Healing, Wards (max() ceiling), and Cleansing
     discipline = str(eff_spell.get("discipline") or "attack").strip().lower()
     is_support = discipline == "support" or str(eff_spell.get("target_type") or "").strip().lower() == "support"
+    shield_mult = 1.0
+    if spell_sys_mode == "anomalous":
+        from mechanics.combat.awakened_resonance import evaluate_tier_passives
+
+        t_mods = (
+            evaluate_tier_passives(
+                char,
+                max(1, int(char.get("tier") or char.get("level") or 1)),
+            ).get("modifiers")
+            or {}
+        )
+        shield_mult = float(t_mods.get("shield_strength_mult", 1.0) or 1.0)
 
     raw_ward = int(
         eff_spell.get("temp_hp_shield")
@@ -679,7 +749,7 @@ def resolve_ooc_spell_cast(
         or 0
     )
     if raw_ward > 0 and is_support:
-        scaled_ward = max(1, int(round(raw_ward * emp_mult * cm_barrier_mult)))
+        scaled_ward = max(1, int(round(raw_ward * emp_mult * cm_barrier_mult * shield_mult)))
         for tgt in resolved_targets:
             t_nm = str(tgt.get("name") or "Target")
             old_thp = int(tgt.get("temp_hp") or 0)
@@ -697,14 +767,14 @@ def resolve_ooc_spell_cast(
         pct_v = float(eff_spell.get("grants_temp_hp_pct") or eff_spell.get("self_temp_hp_pct") or 0.10)
         for tgt in (resolved_targets if eff_spell.get("grants_temp_hp_pct") else [char]):
             t_nm = str(tgt.get("name") or "Target")
-            t_max = max(1, int(tgt.get("max_hp") or max_hp))
-            scaled_ward = max(4, int(round(t_max * pct_v * emp_mult * cm_barrier_mult)))
+            t_max = max_hp if tgt is char else max(1, int(tgt.get("max_hp") or max_hp))
+            scaled_ward = max(4, int(round(t_max * pct_v * emp_mult * cm_barrier_mult * shield_mult)))
             tgt["temp_hp"] = max(int(tgt.get("temp_hp") or 0), scaled_ward)
             temp_hp_by_target[t_nm] = int(tgt["temp_hp"])
     elif "warded" in eff_runes:
         sp_tier = max(1, min(3, int(eff_spell.get("tier") or 3)))
         tier_base = 15 if sp_tier == 3 else (25 if sp_tier == 2 else 40)
-        scaled_ward = max(1, int(round(tier_base * emp_mult * cm_barrier_mult)))
+        scaled_ward = max(1, int(round(tier_base * emp_mult * cm_barrier_mult * shield_mult)))
         char["temp_hp"] = max(int(char.get("temp_hp") or 0), scaled_ward)
         temp_hp_by_target[char_name] = int(char["temp_hp"])
 
@@ -846,5 +916,6 @@ __all__ = [
     "OOC_IMBUE_DURATION_MINUTES",
     "OOC_MEDITATION_COOLDOWN_MINUTES",
     "OOC_RESONANCE_SCAN_MINUTES",
+    "is_resonance_scan_active",
     "resolve_ooc_spell_cast",
 ]

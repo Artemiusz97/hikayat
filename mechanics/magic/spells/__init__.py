@@ -98,6 +98,7 @@ from .out_of_combat import (
     OOC_IMBUE_DURATION_MINUTES,
     OOC_MEDITATION_COOLDOWN_MINUTES,
     OOC_RESONANCE_SCAN_MINUTES,
+    is_resonance_scan_active,
     resolve_ooc_spell_cast,
 )
 
@@ -169,6 +170,7 @@ __all__ = [
     "get_spirit_court_stat_bonuses",
     "get_starter_spells",
     "is_rune_compatible_with_spell",
+    "is_resonance_scan_active",
     "is_spirit_court_summon_spell_active",
     "load_all_procedural_spells",
     "normalize_anomalous_attribute",

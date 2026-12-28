@@ -60,6 +60,7 @@ from .formulas import (
     try_inflict_status,
 )
 from .status_effects import (
+    CLEANSEABLE_NEGATIVE_SOCIAL_NAMES,
     HARD_CC_NAMES,
     apply_status_effect,
     get_status_spell_mp_cost_delta,
@@ -136,6 +137,8 @@ def _is_physical_spell_channel(dmg_type: str) -> bool:
 def _is_negative_status(eff: Any) -> bool:
     inst = normalize_status_effect(eff)
     nm = inst["name"].strip().lower()
+    if nm in CLEANSEABLE_NEGATIVE_SOCIAL_NAMES:
+        return True
     reg = lookup_status_registry_entry(nm)
     if reg is not None:
         return str(reg.get("category") or "") in ("debuff", "dot", "cc")

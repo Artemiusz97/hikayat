@@ -27,22 +27,29 @@ from mechanics.combat.awakened_resonance import (
 )
 from mechanics.combat.bridge import CombatContext, CombatModifierChip
 from mechanics.combat.status_effects import apply_status_effect, lookup_status_registry_entry, normalize_status_effect
+from mechanics.items.consumables.effects import compute_abs_minute_day0
 from mechanics.magic.spells.awakened_kits import normalize_anomalous_attribute
 
 
 def _is_scan_buff_active(until_raw: Any, session: Optional[Mapping[str, Any]]) -> bool:
+    """Return True when a Resonance Scan timestamp is active against canonical day0 time."""
     try:
         until_val = int(until_raw)
     except (TypeError, ValueError):
         return False
     if until_val <= 0:
         return False
-    cur_day = int((session or {}).get("current_day") or 1)
-    cur_min = int((session or {}).get("current_minute") or 0)
-    if until_val >= 1440:
-        now_abs = (cur_day * 1440) + cur_min
-        return until_val > now_abs
-    return cur_day <= 1 and until_val > cur_min
+    cur_day = max(1, int((session or {}).get("current_day") or 1))
+    cur_min = int((session or {}).get("current_minute") or 0) % 1440
+    now_day0 = compute_abs_minute_day0(cur_day, cur_min)
+    if until_val <= now_day0:
+        return False
+    if until_val < 1440:
+        return True
+    now_day1 = (cur_day * 1440) + cur_min
+    if until_val > now_day1:
+        return True
+    return until_val <= (now_day0 + 60)
 
 
 def _consume_resonance_scan_until_minute(

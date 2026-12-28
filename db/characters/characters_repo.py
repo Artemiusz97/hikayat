@@ -1421,6 +1421,8 @@ def apply_turn_regen(
     session_id: int | None = None,
     character_id: int | None = None,
     char: dict | None = None,
+    effective_max_hp: int | None = None,
+    effective_max_mp: int | None = None,
 ):
     """Passive HP/MP regen tied to Endurance and Intelligence, applied once per resolved turn."""
     if not (isinstance(char, dict) and char.get("id")):
@@ -1434,6 +1436,8 @@ def apply_turn_regen(
         character_id=char.get("id"),
         session_id=session_id,
         char=char,
+        effective_max_hp=effective_max_hp,
+        effective_max_mp=effective_max_mp,
     )
 
 def set_status_effects(

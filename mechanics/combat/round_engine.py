@@ -516,13 +516,14 @@ def _get_effective_player_caps(
     mp_regen = 0
     eff_max_hp = base_max_hp
     eff_max_mp = base_max_mp
-    if eq_list:
+    if eq_list or player_char.get("status_effects"):
+        sess_id_raw = ctx.get("sess_id_cbt")
         attrs = calculate_combat_attributes(
             player_char,
             eq_list,
             scenario=str(ctx.get("scen_cbt") or "fantasy"),
             allow_non_combat=True,
-            session_id=int(ctx.get("sess_id_cbt") or 0),
+            session_id=int(sess_id_raw) if sess_id_raw else None,
         )
         eff_max_hp = max(1, int(attrs.get("effective_max_hp") or base_max_hp))
         eff_max_mp = max(0, int(attrs.get("effective_max_mp") if attrs.get("effective_max_mp") is not None else base_max_mp))

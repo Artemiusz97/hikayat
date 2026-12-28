@@ -204,6 +204,7 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
                 pass
 
     name_to_char = {char["name"].lower(): char for char, _ in party if isinstance(char, dict) and char.get("name")}
+    name_to_inv = {char["name"].lower(): inv for char, inv in party if isinstance(char, dict) and char.get("name")}
     raw_cos = list((outcome.get("character_outcomes") if isinstance(outcome, dict) else None) or [])
 
     # Merge any deterministic pre-turn actor outcomes omitted by LLM (D15)
@@ -937,31 +938,34 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
           )
 
       _has_max_cap_modifier_now = any(_status_has_max_cap_modifier(_s) for _s in cleaned_status)
-      _needs_effective_cap = bool(_meal_or_drink_dropped or _has_meal_or_drink_now or _has_max_cap_modifier_now)
+      _eq_for_clamp: list[dict] = []
+      if isinstance(char, dict):
+          _party_inv = name_to_inv.get(str(char.get("name") or "").lower())
+          if isinstance(_party_inv, (list, tuple)) and _party_inv:
+              _eq_for_clamp = [v for v in _party_inv if isinstance(v, dict) and v.get("equipped")]
+          elif user_id and session_id:
+              _eq_map = db.call_with_supported_kwargs(
+                  db.get_equipment,
+                  user_id,
+                  char=char,
+                  session_id=session_id,
+              ) or {}
+              _eq_for_clamp = [v for v in _eq_map.values() if isinstance(v, dict)]
+      _needs_effective_cap = bool(
+          _meal_or_drink_dropped or _has_meal_or_drink_now or _has_max_cap_modifier_now or _eq_for_clamp
+      )
       _eff_cap_hp_clamp: int | None = None
       _eff_cap_mp_clamp: int | None = None
       if _needs_effective_cap and isinstance(char, dict):
           try:
-              from mechanics.combat.attributes import calculate_combat_attributes
+              from mechanics.combat.attributes import compute_actor_effective_caps
 
-              _eq_for_clamp: list[dict] = []
-              if user_id and session_id:
-                  _eq_map = db.call_with_supported_kwargs(
-                      db.get_equipment,
-                      user_id,
-                      char=char,
-                      session_id=session_id,
-                  ) or {}
-                  _eq_for_clamp = [v for v in _eq_map.values() if isinstance(v, dict)]
-              _attrs_post = calculate_combat_attributes(
+              _eff_cap_hp_clamp, _eff_cap_mp_clamp = compute_actor_effective_caps(
                   {**char, "status_effects": list(cleaned_status)},
                   _eq_for_clamp,
                   scenario=scen_key,
-                  allow_non_combat=True,
                   session_id=session_id,
               )
-              _eff_cap_hp_clamp = max(1, int(_attrs_post.get("effective_max_hp") or char.get("max_hp") or 1))
-              _eff_cap_mp_clamp = max(0, int(_attrs_post.get("effective_max_mp") if _attrs_post.get("effective_max_mp") is not None else (char.get("max_mp") or 0)))
           except (NameError, UnboundLocalError, ImportError):
               raise
           except Exception:
@@ -1062,14 +1066,12 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
           )
       if not is_combat and not _combat_vitals_auth and _char_alive_for_regen:
           if _needs_effective_cap:
-              from content import character_data as _cd_regen
-
-              _regen_char = db.apply_hp_mp_delta(
+              _regen_char = db.call_with_supported_kwargs(
+                  db.apply_turn_regen,
                   user_id,
-                  hp_delta=_cd_regen.hp_regen(int(char.get("end_") or 1)),
-                  mp_delta=_cd_regen.mp_regen(int(char.get("end_") or 1), int(char.get("int_") or 1)),
-                  character_id=char.get("id"),
                   session_id=session_id,
+                  character_id=char.get("id"),
+                  char=char,
                   effective_max_hp=_eff_cap_hp_clamp,
                   effective_max_mp=_eff_cap_mp_clamp,
               )

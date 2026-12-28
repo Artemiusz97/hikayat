@@ -291,6 +291,26 @@ def resolve_pre_turn_vitals_and_resources(
             }
         return a_uid, actor_states[a_uid]
 
+    def _actor_effective_caps(c_uid: int, c_dict: Mapping[str, Any]) -> tuple[int, int]:
+        from mechanics.combat.attributes import compute_actor_effective_caps
+
+        c_inv = inv_by_uid.get(c_uid) or ()
+        c_eq = [it for it in c_inv if isinstance(it, Mapping) and it.get("equipped")]
+        if not c_eq and c_uid > 0 and session_id:
+            c_eq_map = db.call_with_supported_kwargs(
+                db.get_equipment,
+                c_uid,
+                char=c_dict,
+                session_id=session_id,
+            ) or {}
+            c_eq = [v for v in c_eq_map.values() if isinstance(v, Mapping)]
+        return compute_actor_effective_caps(
+            c_dict,
+            c_eq,
+            scenario=scen_key,
+            session_id=session_id or None,
+        )
+
     actor_states: dict[int, dict] = {}
     _ensure_actor_state(party_chars[0])
 
@@ -404,7 +424,9 @@ def resolve_pre_turn_vitals_and_resources(
 
             if isinstance(sp_def_ooc, dict):
                 char_copy_ooc = dict(acting_char)
-                char_copy_ooc["inventory"] = list(actor_inv)
+                char_copy_ooc["inventory"] = [
+                    it for it in actor_inv if isinstance(it, Mapping) and it.get("equipped")
+                ]
                 if "skill_progress" not in char_copy_ooc or char_copy_ooc.get("skill_progress") is None:
                     char_copy_ooc["skill_progress"] = dict(sp_prog_ooc)
                 party_comps_ooc: list[dict] = [dict(pc) for pc in party_chars if pc is not acting_char]
@@ -463,6 +485,7 @@ def resolve_pre_turn_vitals_and_resources(
                                     authorized_temp_hp_by_user[t_uid] = max(authorized_temp_hp_by_user.get(t_uid, 0), t_thp)
                                     t_st["temp_hp_delta"] = max(int(t_st.get("temp_hp_delta") or 0), t_thp)
                                 if persist_db:
+                                    _t_eff_hp, _t_eff_mp = _actor_effective_caps(t_uid, tgt_c)
                                     net_mp_d = (ooc_mp_gained - ooc_mp_spent) if t_uid == actor_uid else 0
                                     if t_uid == actor_uid:
                                         persisted_actor_mp = True
@@ -473,25 +496,29 @@ def resolve_pre_turn_vitals_and_resources(
                                         temp_hp_delta=t_thp,
                                         character_id=tgt_c.get("id"),
                                         session_id=session_id or None,
+                                        effective_max_hp=_t_eff_hp,
+                                        effective_max_mp=_t_eff_mp,
                                     )
                                     if h_gain > 0:
-                                        tgt_c["hp"] = min(int(tgt_c.get("max_hp") or 100), int(tgt_c.get("hp") or 0) + h_gain)
+                                        tgt_c["hp"] = min(_t_eff_hp, int(tgt_c.get("hp") or 0) + h_gain)
                                     if t_thp > 0:
                                         tgt_c["temp_hp"] = max(int(tgt_c.get("temp_hp") or 0), t_thp)
                                     if net_mp_d != 0:
-                                        tgt_c["mp"] = max(0, min(int(tgt_c.get("max_mp") or 50), int(tgt_c.get("mp") or 0) + net_mp_d))
+                                        tgt_c["mp"] = max(0, min(_t_eff_mp, int(tgt_c.get("mp") or 0) + net_mp_d))
                         else:
                             staged_ooc_companion_updates.append(t_upd)
 
                     net_actor_mp = ooc_mp_gained - ooc_mp_spent
                     if persist_db and not persisted_actor_mp and net_actor_mp != 0:
+                        _, _a_eff_mp = _actor_effective_caps(actor_uid, acting_char)
                         db.apply_hp_mp_delta(
                             actor_uid,
                             mp_delta=net_actor_mp,
                             character_id=acting_char.get("id"),
                             session_id=session_id or None,
+                            effective_max_mp=_a_eff_mp,
                         )
-                        acting_char["mp"] = max(0, min(int(acting_char.get("max_mp") or 50), int(acting_char.get("mp") or 0) + net_actor_mp))
+                        acting_char["mp"] = max(0, min(_a_eff_mp, int(acting_char.get("mp") or 0) + net_actor_mp))
                     if persist_db:
                         act["_mp_already_deducted"] = True
 
@@ -1156,9 +1183,8 @@ def resolve_pre_turn_vitals_and_resources(
 
                     _, recip_st = _ensure_actor_state(target_char)
                     recip_hp = int(target_char.get("hp", 0) or 0) + recip_st["consumable_hp_gain"]
-                    recip_max_hp = max(1, int(target_char.get("max_hp", 100) or 100))
                     recip_mp = int(target_char.get("mp", 0) or 0) + recip_st["consumable_mp_gain"]
-                    recip_max_mp = max(1, int(target_char.get("max_mp", 50) or 50))
+                    recip_max_hp, recip_max_mp = _actor_effective_caps(recip_uid, target_char)
 
                     parsed_eff = parse_item_effect(matched_item) if isinstance(matched_item, dict) else {}
                     hp_rest = int(parsed_eff.get("hp_restore", 0) or 0)

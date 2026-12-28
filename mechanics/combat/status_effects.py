@@ -1245,7 +1245,8 @@ def parse_weapon_coating_from_statuses(status_effects: Any) -> Optional[Dict[str
         if isinstance(entry, Mapping):
             meta = entry.get("metadata") if isinstance(entry.get("metadata"), Mapping) else {}
             raw_label = str(meta.get("raw_tag") or entry.get("name") or "").strip()
-            fallback_rounds = entry.get("remaining_duration")
+            dur_type_low = str(entry.get("duration_type") or "").strip().lower()
+            fallback_rounds = None if dur_type_low == "minutes" else entry.get("remaining_duration")
         else:
             raw_label = str(entry or "").strip()
             fallback_rounds = None
@@ -1321,6 +1322,7 @@ def hydrate_weapon_coating(actor: Dict[str, Any]) -> Optional[Dict[str, Any]]:
 
 
 _HOSTILE_STATUS_CATEGORIES: frozenset[str] = frozenset({"debuff", "dot", "cc"})
+CLEANSEABLE_NEGATIVE_SOCIAL_NAMES: frozenset[str] = frozenset({"study fatigue", "mental burnout"})
 
 
 def clear_hostile_statuses(
@@ -1345,7 +1347,7 @@ def clear_hostile_statuses(
         is_coating = is_weapon_coating_status(entry)
 
         if clear_all_hostile:
-            if not is_coating and cat_low in _HOSTILE_STATUS_CATEGORIES:
+            if not is_coating and (cat_low in _HOSTILE_STATUS_CATEGORIES or name_lower in CLEANSEABLE_NEGATIVE_SOCIAL_NAMES):
                 cleared.append(name_clean)
                 continue
         else:
