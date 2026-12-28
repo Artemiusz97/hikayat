@@ -2689,6 +2689,8 @@ async def prepare_and_roll_action(
         if _sim_sub_cand == "desire_room_enter":
             if raw_pick.get("_untrusted_client_pick") and not raw_pick.get("_desire_room_route_authorized"):
                 raise PermissionError("Debug authorization required to enter the Room of Desires.")
+            if is_child_player_profile(session, char):
+                raise PermissionError("Room of Desires is restricted to adult characters.")
             if not (bool((session or {}).get("is_nsfw")) or scenario_data.is_nsfw_scenario(str((session or {}).get("scenario") or "fantasy"))):
                 raise ValueError("Room of Desires is only available in NSFW scenarios.")
             if _sim_in_room_now:
@@ -3941,6 +3943,7 @@ async def prepare_and_roll_action(
                 is_nsfw=_cs_is_nsfw,
                 allows_flirt=_cs_allows_flirt,
                 current_minute=_safe_minute(session.get("current_minute"), 480) if isinstance(session, dict) else 480,
+                player_status_effects=char.get("status_effects") if isinstance(char, Mapping) else None,
             )
             if not _effective_dialogue_privacy and isinstance(session, dict):
                 _cs_sid = int(session.get("id") or 0)
@@ -4491,7 +4494,9 @@ async def prepare_and_roll_action(
         )
         luk_val = max(1, _raw_luk_base + _gear_luk_bonus + _status_luk_bonus)
         _actor_statuses = char.get("status_effects") or []
-        _status_check_bonus_pct = skill_check.get_status_check_bonus_pct(_actor_statuses, stat)
+        _status_check_bonus_pct = skill_check.get_status_check_bonus_pct(
+            _actor_statuses, stat, equipped_items=_chk_equipped_items
+        )
         rate = skill_check.success_chance(stat_val, req_val, check_mode=check_mode)
         if _status_check_bonus_pct and check_mode not in (
             "always_success",
@@ -4814,6 +4819,37 @@ async def prepare_and_roll_action(
                     or (stat == "AGI" and not any(w in lbl_low for w in ("flee", "sprint", "dodge", "chase")))
                 )
                 if is_covert_check:
+                    _stealth_target_entity = {"name": act_target} if act_target else None
+                    if act_target and isinstance(session, dict):
+                        _act_tgt_low = str(act_target).strip().lower()
+                        _scene_targets = list(session.get("current_npcs") or ()) + list(
+                            session.get("nearby_enemies") or ()
+                        )
+                        _matched_tgt = next(
+                            (
+                                t
+                                for t in _scene_targets
+                                if isinstance(t, dict)
+                                and str(t.get("name") or "").strip().lower() == _act_tgt_low
+                            ),
+                            None,
+                        )
+                        if _matched_tgt is None and _act_tgt_low:
+                            _matched_tgt = next(
+                                (
+                                    t
+                                    for t in _scene_targets
+                                    if isinstance(t, dict)
+                                    and str(t.get("name") or "").strip()
+                                    and (
+                                        _act_tgt_low in str(t.get("name") or "").strip().lower()
+                                        or str(t.get("name") or "").strip().lower() in _act_tgt_low
+                                    )
+                                ),
+                                None,
+                            )
+                        if _matched_tgt is not None:
+                            _stealth_target_entity = _matched_tgt
                     stealth_outcome = resolve_stealth_action(
                         session=session,
                         actor_char=char,
@@ -4825,7 +4861,7 @@ async def prepare_and_roll_action(
                             "target_prop_slug": req_target_prop_slug,
                             "prop_action": act_prop_action,
                         },
-                        target_entity={"name": act_target} if act_target else None,
+                        target_entity=_stealth_target_entity,
                         party=stealth_party,
                         equipped_items=actor_inventory,
                         current_minute=curr_min_st,

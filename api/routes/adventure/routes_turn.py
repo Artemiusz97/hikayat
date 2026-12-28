@@ -551,6 +551,11 @@ async def execute_action(req: ActionRequest, request: Request = None):
             }
     elif _req_sim_intent == DESIRE_ROOM_INTENT and _req_sim_sub == "desire_room_enter":
         await verify_debug_access(request)
+        _rst_char = await adb(db.get_character, eff_actor_uid, session_id=req.session_id)
+        from mechanics.characters.rosters.origin_mode import is_child_player_profile
+
+        if is_child_player_profile(sess_row, _rst_char):
+            raise HTTPException(status_code=403, detail="Room of Desires is restricted to adult characters.")
         if request is not None and hasattr(request, "state"):
             request.state._desire_room_route_authorized = True
     elif _req_sim_intent == DESIRE_ROOM_INTENT and _req_sim_sub == "desire_room_exit":

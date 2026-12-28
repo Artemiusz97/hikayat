@@ -7,6 +7,7 @@ import sqlite3
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import db
+from mechanics.items.consumables.effects import resolve_drink_academic_modifiers
 from mechanics.system.skill_check import get_status_check_bonus_pct, resolve_check
 from mechanics.world.calendar.calendar_engine import resolve_calendar_date
 
@@ -705,18 +706,49 @@ def resolve_study(
             if stu_day >= day_num and int(stu.get("studied_today") or 0) != 0:
                 return {"ok": False, "reason": "already_studied_today"}
 
+        char_study = db.get_character(uid, session_id=sid)
+        effects_study = _parse_character_effects(char_study)
+        eq_list_study: List[Dict[str, Any]] = []
+        if char_study is not None:
+            try:
+                eq_raw_study = db.get_equipment(uid, char=char_study, session_id=sid)
+                if isinstance(eq_raw_study, Mapping):
+                    eq_list_study = [dict(v) for v in eq_raw_study.values() if isinstance(v, Mapping)]
+                elif isinstance(eq_raw_study, (list, tuple)):
+                    eq_list_study = [dict(v) for v in eq_raw_study if isinstance(v, Mapping)]
+            except sqlite3.OperationalError:
+                eq_list_study = []
+
+        from mechanics.combat.attributes import compute_effective_special_modifiers
+
+        eff_mods_study = compute_effective_special_modifiers(char_study or {}, eq_list_study)
+        gear_deltas_study = eff_mods_study.get("gear_deltas") or {}
+        status_deltas_study = eff_mods_study.get("status_deltas") or {}
+
         stats_map = character_stats if isinstance(character_stats, Mapping) else {}
         raw_int = stats_map.get("INT", stats_map.get("int_", stats_map.get("int", 10)))
         raw_luk = stats_map.get("LUK", stats_map.get("luk", stats_map.get("luck", 5)))
-        int_val = int(raw_int if raw_int is not None else 10)
-        luk_val = int(raw_luk if raw_luk is not None else 5)
+        int_val = max(
+            1,
+            int(raw_int if raw_int is not None else 10)
+            + int(gear_deltas_study.get("INT", 0) or 0)
+            + int(status_deltas_study.get("INT", 0) or 0),
+        )
+        luk_val = max(
+            1,
+            int(raw_luk if raw_luk is not None else 5)
+            + int(gear_deltas_study.get("LUK", 0) or 0)
+            + int(status_deltas_study.get("LUK", 0) or 0),
+        )
 
-        char_study = db.get_character(uid, session_id=sid)
-        effects_study = _parse_character_effects(char_study)
-        int_status_bonus = get_status_check_bonus_pct(effects_study, "INT")
+        int_status_bonus = get_status_check_bonus_pct(
+            effects_study, "INT", equipped_items=eq_list_study
+        )
+        drink_mods_study = resolve_drink_academic_modifiers(effects_study)
+        study_dc = max(4, 10 + int(drink_mods_study.get("focus_dc_bonus") or 0))
         check_res = resolve_check(
             stat_value=int_val,
-            requirement=10,
+            requirement=study_dc,
             luck=luk_val,
             status_bonus_pct=int_status_bonus,
         )

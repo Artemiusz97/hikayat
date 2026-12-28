@@ -654,6 +654,30 @@ def _extract_active_thermal_effects(active_status_effects: Sequence[Any]) -> set
             mods = meta.get("modifiers") if isinstance(meta.get("modifiers"), Mapping) else {}
             raw_th = mods.get("thermal_effect") or meta.get("thermal_effect") or eff.get("thermal_effect") or ""
             th_eff = str(raw_th).strip().lower() or None
+        if not th_eff:
+            if isinstance(eff, Mapping):
+                meta = eff.get("metadata") if isinstance(eff.get("metadata"), Mapping) else {}
+                name_lower = str(eff.get("name") or meta.get("raw_tag") or "").strip().lower()
+                elem_lower = str(meta.get("element") or eff.get("element") or "").strip().lower()
+                is_imbue_or_ward = (
+                    "imbue" in name_lower
+                    or "ward" in name_lower
+                    or bool(meta.get("is_weapon_coating"))
+                    or bool(meta.get("is_ward"))
+                    or bool(eff.get("is_weapon_coating"))
+                    or bool(eff.get("is_ward"))
+                )
+            else:
+                name_lower = str(eff or "").strip().lower()
+                elem_lower = ""
+                is_imbue_or_ward = "imbue" in name_lower or "ward" in name_lower
+            if is_imbue_or_ward:
+                if elem_lower == "fire" or "fire" in name_lower:
+                    th_eff = "warming"
+                elif elem_lower in ("ice", "water") or "ice" in name_lower or "water" in name_lower:
+                    th_eff = "cooling"
+                elif elem_lower == "wind" or "wind" in name_lower:
+                    th_eff = "drying"
         if th_eff in ("warming", "cooling", "drying"):
             thermals.add(th_eff)
     return thermals

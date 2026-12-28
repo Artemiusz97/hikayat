@@ -1151,6 +1151,72 @@ def _resolve_preview_stealth_dc_modifier(session: Optional[Dict[str, Any]]) -> i
     return max(0, min(4, total))
 
 
+def _extract_active_weapon_meta(
+    equipped_items: Optional[List[Dict[str, Any]]] = None,
+) -> Optional[Dict[str, Any]]:
+    """Return parsed metadata dict for the equipped Main Weapon, or None."""
+    active_items = filter_equipped_stealth_items(
+        list(equipped_items.values()) if isinstance(equipped_items, Mapping) else equipped_items
+    )
+    if not active_items:
+        return None
+    from mechanics.stealth.formulas import _extract_item_stealth_meta
+
+    for item in active_items:
+        meta = _extract_item_stealth_meta(item)
+        slot_raw = str(item.get("slot") or meta.get("slot") or "").strip().lower()
+        if slot_raw in ("main weapon", "main_weapon", "mainhand", "main hand"):
+            return meta or dict(item)
+    return None
+
+
+def _resolve_scene_target_statuses(
+    session: Optional[Dict[str, Any]],
+    target_entity: Optional[Dict[str, Any]] = None,
+    target_name: str = "",
+) -> Any:
+    """Resolve live status_effects for the opposing sentry/NPC from target_entity or scene rosters."""
+    if isinstance(target_entity, Mapping) and target_entity.get("status_effects"):
+        return target_entity.get("status_effects")
+    if not isinstance(session, Mapping):
+        return None
+    t_low = str(
+        target_name
+        or (target_entity.get("name") if isinstance(target_entity, Mapping) else "")
+        or ""
+    ).strip().lower()
+    if not t_low:
+        return None
+
+    candidates: List[Mapping[str, Any]] = []
+    for raw_e in (session.get("nearby_enemies") or session.get("monsters") or ()):
+        if isinstance(raw_e, Mapping) and int(raw_e.get("hp", 1) or 0) > 0:
+            candidates.append(raw_e)
+    for raw_n in (session.get("current_npcs") or ()):
+        if isinstance(raw_n, Mapping):
+            candidates.append(raw_n)
+
+    exact = next(
+        (c for c in candidates if str(c.get("name") or "").strip().lower() == t_low),
+        None,
+    )
+    if exact is not None:
+        return exact.get("status_effects")
+    partial = next(
+        (
+            c
+            for c in candidates
+            if str(c.get("name") or "").strip()
+            and (
+                t_low in str(c.get("name") or "").strip().lower()
+                or str(c.get("name") or "").strip().lower() in t_low
+            )
+        ),
+        None,
+    )
+    return partial.get("status_effects") if partial is not None else None
+
+
 def compute_choice_stealth_odds(
     session: Optional[Dict[str, Any]],
     actor_char: Optional[Dict[str, Any]],
@@ -1193,13 +1259,28 @@ def compute_choice_stealth_odds(
         return None
 
     st = get_session_stealth_state(session)
-    target_per = resolve_scene_target_per(session, target_name=str(choice.get("target_npc") or choice.get("target_entity") or ""))
+    raw_tgt_ent = choice.get("target_entity")
+    tgt_ent_dict = dict(raw_tgt_ent) if isinstance(raw_tgt_ent, Mapping) else None
+    target_name = str(
+        choice.get("target_npc")
+        or (tgt_ent_dict.get("name") if tgt_ent_dict else raw_tgt_ent)
+        or ""
+    )
+    target_per = resolve_scene_target_per(session, target_entity=tgt_ent_dict, target_name=target_name)
+    target_statuses = _resolve_scene_target_statuses(session, target_entity=tgt_ent_dict, target_name=target_name)
     curr_min = session.get("current_minute") if isinstance(session, dict) else None
     env = resolve_scene_environment_context(session)
     weather_mods, season_key = _resolve_session_stealth_weather(session, user_id=eff_uid, actor_char=actor_char)
     status_effects = actor_char.get("status_effects") or []
     is_invisible = any("invisib" in str(eff).lower() or "optical_camo" in str(eff).lower() for eff in status_effects)
-    action_noise = calculate_action_noise(choice.get("action_type", ""), lbl_low, weather_modifiers=weather_mods)
+    wpn_meta = _extract_active_weapon_meta(equipped_items)
+    action_noise = calculate_action_noise(
+        choice.get("action_type", ""),
+        lbl_low,
+        weather_modifiers=weather_mods,
+        weapon_meta=wpn_meta,
+        actor_statuses=status_effects,
+    )
     cover_bonus = resolve_actor_cover_bonus(
         session,
         user_id=eff_uid,
@@ -1225,6 +1306,7 @@ def compute_choice_stealth_odds(
         dc_modifier=preview_dc_mod,
         weather_modifiers=weather_mods,
         season=season_key,
+        target_statuses=target_statuses,
     )
     return int(odds["success_chance"])
 
@@ -1258,18 +1340,22 @@ def resolve_stealth_action(
         or ""
     )
     target_per = resolve_scene_target_per(session, target_entity=target_entity, target_name=target_name)
+    target_statuses = _resolve_scene_target_statuses(session, target_entity=target_entity, target_name=target_name)
     eff_env = resolve_scene_environment_context(session, explicit_env=environment)
     weather_mods, season_key = _resolve_session_stealth_weather(session, user_id=eff_uid, actor_char=actor_char)
+
+    status_effects = actor_char.get("status_effects") or []
+    is_invisible = any("invisib" in str(eff).lower() or "optical_camo" in str(eff).lower() for eff in status_effects)
+    wpn_meta = _extract_active_weapon_meta(equipped_items)
 
     action_label = str(action_data.get("label") or action_data.get("custom_action_text") or "")
     action_noise = calculate_action_noise(
         action_data.get("action_type", ""),
         action_label,
         weather_modifiers=weather_mods,
+        weapon_meta=wpn_meta,
+        actor_statuses=status_effects,
     )
-
-    status_effects = actor_char.get("status_effects") or []
-    is_invisible = any("invisib" in str(eff).lower() or "optical_camo" in str(eff).lower() for eff in status_effects)
 
     current_stage = st.get("alert_level", ALERT_UNAWARE)
     luck = int(actor_stats.get("LUK", actor_stats.get("luk", 3)) or 3)
@@ -1299,6 +1385,7 @@ def resolve_stealth_action(
         cover_bonus=cover_bonus,
         weather_modifiers=weather_mods,
         season=season_key,
+        target_statuses=target_statuses,
     )
 
     new_meter, new_stage = accumulate_detection(

@@ -652,6 +652,7 @@ def resolve_npc_social_profile(
     is_hurried: bool = False,
     player_equipped_items: Sequence[Mapping[str, Any]] | None = None,
     venue_context: Mapping[str, Any] | None = None,
+    player_status_effects: Sequence[Any] | None = None,
 ) -> NpcSocialProfile:
     """Build a pure, deterministic `NpcSocialProfile` from an NPC/contact dict and context."""
     from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag
@@ -745,6 +746,37 @@ def resolve_npc_social_profile(
             eq_meta = parse_equipment_metadata(dict(eq_it))
             mod_social_delta += _safe_int(resolve_item_mod_bonuses(eq_meta)["social"]["impression_bonus"], 0)
         outfit_vibe_delta += mod_social_delta
+
+    eff_player_statuses: Any = player_status_effects
+    if eff_player_statuses is None and isinstance(session, Mapping):
+        if session.get("player_status_effects") is not None:
+            eff_player_statuses = session.get("player_status_effects")
+        elif isinstance(session.get("character"), Mapping) and session["character"].get("status_effects") is not None:
+            eff_player_statuses = session["character"].get("status_effects")
+        elif isinstance(session.get("player_character"), Mapping) and session["player_character"].get("status_effects") is not None:
+            eff_player_statuses = session["player_character"].get("status_effects")
+    if isinstance(eff_player_statuses, str):
+        s_raw = eff_player_statuses.strip()
+        if s_raw.startswith("["):
+            try:
+                parsed_se = json.loads(s_raw)
+                eff_player_statuses = parsed_se if isinstance(parsed_se, list) else []
+            except (TypeError, ValueError):
+                eff_player_statuses = []
+        elif s_raw:
+            eff_player_statuses = [s_raw]
+        else:
+            eff_player_statuses = []
+    if isinstance(eff_player_statuses, Sequence) and not isinstance(eff_player_statuses, (str, bytes)):
+        from mechanics.combat.status_effects import extract_status_effect_modifiers
+
+        vibe_sum = 0
+        for p_eff in eff_player_statuses:
+            vibe_sum += _safe_int(extract_status_effect_modifiers(p_eff).get("vibe_bonus"), 0)
+        if vibe_sum >= 10:
+            outfit_vibe_delta += 2
+        elif vibe_sum >= 1:
+            outfit_vibe_delta += 1
 
     max_social_energy = max(55, min(165, energy_total))
 

@@ -502,34 +502,84 @@ def resolve_term_exam(
                 "exam_slot_resolved": False,
             }
 
+        char = db.get_character(uid, session_id=sid)
+        existing_effects = _parse_character_effects(char)
+        eff_status_list = list(status_effects) if status_effects else existing_effects
+        eq_list: List[Dict[str, Any]] = []
+        if char is not None:
+            try:
+                eq_raw = db.get_equipment(uid, char=char, session_id=sid)
+                if isinstance(eq_raw, Mapping):
+                    eq_list = [dict(v) for v in eq_raw.values() if isinstance(v, Mapping)]
+                elif isinstance(eq_raw, (list, tuple)):
+                    eq_list = [dict(v) for v in eq_raw if isinstance(v, Mapping)]
+            except sqlite3.OperationalError:
+                eq_list = []
+
+        from mechanics.combat.attributes import compute_effective_special_modifiers
+
+        char_for_mods: Dict[str, Any] = dict(char) if isinstance(char, Mapping) else {}
+        if eff_status_list and not char_for_mods.get("status_effects"):
+            char_for_mods["status_effects"] = eff_status_list
+        eff_mods = compute_effective_special_modifiers(char_for_mods, eq_list)
+        gear_deltas = eff_mods.get("gear_deltas") or {}
+        status_deltas = eff_mods.get("status_deltas") or {}
+
         stats_map: Mapping[str, Any] = character_stats if isinstance(character_stats, Mapping) else {}
-        int_val = _get_stat_value(stats_map, "INT", 10)
-        per_val = _get_stat_value(stats_map, "PER", int_val)
-        wis_val = _get_stat_value(stats_map, "WIS", per_val)
-        cha_val = _get_stat_value(stats_map, "CHA", 8)
-        luk_val = _get_stat_value(stats_map, "LUK", 5)
+        base_int = _get_stat_value(stats_map, "INT", 10)
+        base_per = _get_stat_value(stats_map, "PER", base_int)
+        base_wis = _get_stat_value(stats_map, "WIS", base_per)
+        base_cha = _get_stat_value(stats_map, "CHA", 8)
+        base_luk = _get_stat_value(stats_map, "LUK", 5)
+
+        int_val = max(
+            1,
+            base_int + int(gear_deltas.get("INT", 0) or 0) + int(status_deltas.get("INT", 0) or 0),
+        )
+        per_val = max(
+            1,
+            base_per + int(gear_deltas.get("PER", 0) or 0) + int(status_deltas.get("PER", 0) or 0),
+        )
+        wis_val = (
+            per_val
+            if ("WIS" not in stats_map and "wis" not in stats_map)
+            else max(1, base_wis)
+        )
+        cha_val = max(
+            1,
+            base_cha + int(gear_deltas.get("CHA", 0) or 0) + int(status_deltas.get("CHA", 0) or 0),
+        )
+        luk_val = max(
+            1,
+            base_luk + int(gear_deltas.get("LUK", 0) or 0) + int(status_deltas.get("LUK", 0) or 0),
+        )
 
         if norm_approach == "exam_focus":
             primary_stat = int_val
-            status_bonus = get_status_check_bonus_pct(status_effects, "INT")
+            status_bonus = get_status_check_bonus_pct(
+                eff_status_list, "INT", equipped_items=eq_list
+            )
         elif norm_approach == "exam_steady":
             primary_stat = int(round((int_val + wis_val) / 2.0))
-            status_bonus = get_status_check_bonus_pct(status_effects, "INT")
+            status_bonus = get_status_check_bonus_pct(
+                eff_status_list, "INT", equipped_items=eq_list
+            )
         else:  # exam_gamble
             primary_stat = int(round((luk_val + cha_val) / 2.0))
             status_bonus = int(
                 round(
                     (
-                        get_status_check_bonus_pct(status_effects, "LUK")
-                        + get_status_check_bonus_pct(status_effects, "CHA")
+                        get_status_check_bonus_pct(
+                            eff_status_list, "LUK", equipped_items=eq_list
+                        )
+                        + get_status_check_bonus_pct(
+                            eff_status_list, "CHA", equipped_items=eq_list
+                        )
                     )
                     / 2.0
                 )
             )
 
-        char = db.get_character(uid, session_id=sid)
-        existing_effects = _parse_character_effects(char)
-        eff_status_list = list(status_effects) if status_effects else existing_effects
         drink_mods = resolve_drink_academic_modifiers(eff_status_list)
         focus_dc_bonus = (
             int(drink_mods.get("focus_dc_bonus") or 0)

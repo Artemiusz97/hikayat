@@ -953,12 +953,45 @@ def enrich_choices_with_odds(
         inv = db.get_inventory(user_id, char=char) or []
 
     luck_val = 1
+    eff_luck_val = 1
+    gear_deltas: Dict[str, int] = {}
+    status_deltas: Dict[str, int] = {}
+    equipped_inv: List[Mapping[str, Any]] = []
+    parsed_statuses: List[Any] = []
     if isinstance(char, dict):
         luck_col = db.STAT_COLUMN.get("LUK", "luk")
         try:
             luck_val = int(char.get(luck_col, char.get("luk", 1)) or 1)
         except (TypeError, ValueError):
             luck_val = 1
+        equipped_inv = [
+            it
+            for it in (inv or [])
+            if isinstance(it, Mapping)
+            and (
+                bool(it.get("equipped") or it.get("is_equipped"))
+                if ("equipped" in it or "is_equipped" in it)
+                else True
+            )
+        ]
+        from mechanics.combat.attributes import compute_effective_special_modifiers
+
+        spec_mods = compute_effective_special_modifiers(char, equipped_inv)
+        gear_deltas = dict(spec_mods.get("gear_deltas") or {})
+        status_deltas = dict(spec_mods.get("status_deltas") or {})
+        eff_luck_val = max(
+            1,
+            luck_val + int(gear_deltas.get("LUK", 0) or 0) + int(status_deltas.get("LUK", 0) or 0),
+        )
+        raw_se = char.get("status_effects")
+        if isinstance(raw_se, str):
+            parsed_statuses = _parse_status_effects_list(raw_se)
+            if not parsed_statuses and raw_se.strip() and not raw_se.strip().startswith("["):
+                parsed_statuses = [raw_se.strip()]
+        elif isinstance(raw_se, (list, tuple, set)):
+            parsed_statuses = list(raw_se)
+        elif raw_se:
+            parsed_statuses = [raw_se]
 
     enriched = []
     for c in (choices or []):
@@ -1010,11 +1043,35 @@ def enrich_choices_with_odds(
                         agi_col = db.STAT_COLUMN.get("AGI", "agi")
                         stat_val = char.get(agi_col, char.get("agi_", stat_val))
                     else:
+                        stat_key = "LUK" if stat == "LUCK" else stat
+                        try:
+                            base_stat_num = int(stat_val if stat_val is not None else 1)
+                        except (TypeError, ValueError):
+                            base_stat_num = 1
+                        stat_val = max(
+                            1,
+                            base_stat_num
+                            + int(gear_deltas.get(stat_key, 0) or 0)
+                            + int(status_deltas.get(stat_key, 0) or 0),
+                        )
                         rate = skill_check.success_chance(stat_val, req_int, check_mode=check_mode)
+                        bonus_pct = skill_check.get_status_check_bonus_pct(
+                            parsed_statuses, stat_key, equipped_items=equipped_inv
+                        )
+                        if bonus_pct and check_mode not in (
+                            "always_success",
+                            "always_crit_success",
+                            "always_fail",
+                            "always_crit_fail",
+                        ):
+                            rate = max(
+                                skill_check.MIN_CHANCE,
+                                min(skill_check.MAX_CHANCE, rate + bonus_pct),
+                            )
                         pct = int(round(rate))
 
                 crit_succ_pct, crit_fail_pct = skill_check.compute_effective_crit_slivers(
-                    pct, luck_val, check_mode=check_mode
+                    pct, eff_luck_val, check_mode=check_mode
                 )
                 try:
                     stat_num = int(stat_val or 0)
