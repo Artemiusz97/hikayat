@@ -667,6 +667,10 @@ def _commit_scene_in_active_uow(
             "round_two",
             "finish_me",
             "guaranteed_consent",
+            "spell_id",
+            "cast_mode",
+            "item_id",
+            "imbue_element",
         )
         scrubbed_raw_choices = []
         for _rc_item in (raw_choices or []):

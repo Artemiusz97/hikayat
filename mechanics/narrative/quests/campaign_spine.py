@@ -1289,7 +1289,7 @@ def resolve_campaign_ending_archetype(
     return "golden_restoration"
 
 
-_TAPESTRY_TAG_RE = re.compile(r"\[(?:ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON)\][^\n]*", re.IGNORECASE)
+_TAPESTRY_TAG_RE = re.compile(r"\[(?:ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON|CONSUMABLE_JSON)\][^\n]*", re.IGNORECASE)
 _TAPESTRY_STAT_RE = re.compile(r"(?:\bDC\s*\d+|\b\d+\s*(?:HP|MP)\b|(?<!\w)[+-]?\d+%\s*chance\b)", re.IGNORECASE)
 
 

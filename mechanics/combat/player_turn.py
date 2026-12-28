@@ -707,6 +707,206 @@ def _record_step_hit(
     )
 
 
+def _resolve_acting_combat_inventory(
+    acting_char_data: Mapping[str, Any],
+    acting_user_id: Any,
+    party: Any,
+    sess_id_cbt: Any,
+) -> list[dict[str, Any]]:
+    """Collect the acting character's carried inventory without hitting DB unnecessarily."""
+    for key in ("inventory", "_preloaded_inventory"):
+        raw_inv = acting_char_data.get(key)
+        if isinstance(raw_inv, list):
+            return [it for it in raw_inv if isinstance(it, dict)]
+    if party:
+        for p_entry in party:
+            if not isinstance(p_entry, (tuple, list)) or len(p_entry) < 2 or not isinstance(p_entry[1], list):
+                continue
+            p_char = p_entry[0] if isinstance(p_entry[0], dict) else {}
+            if p_char is acting_char_data or (
+                acting_user_id is not None and p_char.get("user_id") == acting_user_id
+            ):
+                return [it for it in p_entry[1] if isinstance(it, dict)]
+    if acting_user_id:
+        try:
+            rows = db.call_with_supported_kwargs(db.get_inventory, acting_user_id, session_id=sess_id_cbt)
+            if isinstance(rows, list):
+                return [it for it in rows if isinstance(it, dict)]
+        except Exception:
+            pass
+    return []
+
+
+def _match_actor_owned_spell_for_combat(
+    spell_hint: Any,
+    acting_char_data: Mapping[str, Any],
+    *,
+    session: Optional[Mapping[str, Any]] = None,
+    equipped_list: tuple[Any, ...] | list[Any] = (),
+) -> Optional[str]:
+    """Strictly match a `spell_hint` (exact case-insensitive ID or name) against owned/innate actor spells."""
+    hint_raw = str(spell_hint or "").strip()
+    if not hint_raw:
+        return None
+    hint_low = hint_raw.lower()
+    hint_canon = canonicalize_spell_id(hint_raw).lower()
+
+    skill_prog = db.get_skill_progress(dict(acting_char_data)) if isinstance(acting_char_data, Mapping) else {}
+    owned_entries: list[tuple[str, str]] = []
+    seen_ids: set[str] = set()
+
+    def _register_spell_entry(raw_id: Any, sp_dict: Optional[Mapping[str, Any]] = None) -> None:
+        sid = str(raw_id or (sp_dict.get("id") if isinstance(sp_dict, Mapping) else "") or "").strip()
+        if not sid:
+            return
+        canon = canonicalize_spell_id(sid)
+        sp_def = (
+            dict(sp_dict)
+            if isinstance(sp_dict, Mapping)
+            else (
+                get_actor_spell(canon, skill_prog)
+                or get_spell(canon)
+                or get_spell(sid)
+                or (
+                    session.get("procedural_spells", {}).get(canon)
+                    if isinstance(session, Mapping) and isinstance(session.get("procedural_spells"), Mapping)
+                    else None
+                )
+            )
+        )
+        sp_name = str((sp_def or {}).get("name") or "").strip()
+        eff_id = str((sp_def or {}).get("id") or canon or sid)
+        if eff_id not in seen_ids:
+            seen_ids.add(eff_id)
+            owned_entries.append((eff_id, sp_name))
+        if sid != eff_id:
+            owned_entries.append((sid, sp_name))
+
+    raw_learned = acting_char_data.get("learned_spells")
+    if isinstance(raw_learned, str) and raw_learned.strip().startswith("["):
+        try:
+            import json as _sp_json
+
+            raw_learned = _sp_json.loads(raw_learned)
+        except (ValueError, TypeError):
+            raw_learned = []
+    for raw_sp_list in (raw_learned, acting_char_data.get("spells")):
+        if isinstance(raw_sp_list, (list, tuple, set)):
+            for entry in raw_sp_list:
+                if isinstance(entry, Mapping):
+                    _register_spell_entry(entry.get("id"), entry)
+                elif entry:
+                    _register_spell_entry(entry)
+
+    for prog_key in ("innate_spells", "equipped_relic_spells", "equipped_granted_spells", "awakened_spells"):
+        raw_p_list = skill_prog.get(prog_key) if isinstance(skill_prog, Mapping) else None
+        if isinstance(raw_p_list, (list, tuple, set)):
+            for sid in raw_p_list:
+                if sid:
+                    _register_spell_entry(sid)
+
+    for eq_it in (equipped_list or ()):
+        if not isinstance(eq_it, Mapping):
+            continue
+        eq_meta = parse_equipment_metadata(dict(eq_it)) or {}
+        g_sp = eq_meta.get("granted_spell")
+        g_id = eq_meta.get("granted_spell_id") or (g_sp.get("id") if isinstance(g_sp, Mapping) else None)
+        if g_id:
+            _register_spell_entry(g_id, g_sp if isinstance(g_sp, Mapping) else None)
+
+    scen = str((session or {}).get("scenario") or acting_char_data.get("scenario") or "fantasy")
+    if scenario_data.is_anomalous_incursions_scenario(scen) and (
+        acting_char_data.get("attribute")
+        or acting_char_data.get("combat_archetype")
+        or acting_char_data.get("ability_medium")
+        or (isinstance(skill_prog, Mapping) and skill_prog.get("innate_spells"))
+    ):
+        try:
+            from mechanics.magic.spells.awakened_kits import build_awakened_kit_ids
+
+            def_a, def_ar, def_m = derive_default_3axis(
+                char_class=str(acting_char_data.get("char_class") or ""),
+                seed=acting_char_data.get("name"),
+            )
+            for k_sid in build_awakened_kit_ids(
+                acting_char_data.get("attribute") or def_a,
+                acting_char_data.get("combat_archetype") or def_ar,
+                acting_char_data.get("ability_medium") or def_m,
+            ):
+                _register_spell_entry(k_sid)
+        except Exception:
+            pass
+
+    for eff_id, sp_name in owned_entries:
+        eff_low = eff_id.lower()
+        if hint_low == eff_low or hint_canon == eff_low:
+            return eff_id
+        if sp_name and hint_low == sp_name.lower():
+            return eff_id
+    return None
+
+
+def _match_quick_belt_consumable_for_combat(
+    item_hint: Any,
+    acting_inv: list[dict[str, Any]],
+    *,
+    matched_item: Optional[Mapping[str, Any]] = None,
+) -> Optional[dict[str, Any]]:
+    """Strictly match a carried Quick-Belt consumable without hijacking mundane combat prose."""
+    qb_items = [
+        it
+        for it in (acting_inv or ())
+        if isinstance(it, dict) and not it.get("equipped") and is_combat_quick_belt_consumable(it)
+    ]
+    if not qb_items:
+        return None
+    if isinstance(matched_item, Mapping):
+        m_id = matched_item.get("id")
+        if m_id is not None:
+            for it in qb_items:
+                if it.get("id") == m_id:
+                    return it
+        m_name = str(matched_item.get("name") or "").strip().lower()
+        if m_name:
+            for it in qb_items:
+                if str(it.get("name") or "").strip().lower() == m_name:
+                    return it
+
+    hint_raw = str(item_hint or "").strip().lower()
+    hint_clean = re.sub(
+        r"^(?:(?:a|an|the|my|some|swój|swoją|swoje|dein|deine|deinen|ein|eine|einen)\s+)+",
+        "",
+        hint_raw,
+        flags=re.IGNORECASE,
+    ).strip()
+    if not hint_clean:
+        return None
+
+    for it in qb_items:
+        it_name_low = str(it.get("name") or "").strip().lower()
+        if it_name_low and it_name_low == hint_clean:
+            return it
+
+    hint_tokens = [
+        t
+        for t in re.findall(r"[^\W_]+", hint_clean, re.UNICODE)
+        if len(t) >= 3 or any("\u4e00" <= ch <= "\u9fff" for ch in t)
+    ]
+    if not hint_tokens:
+        return None
+
+    overlaps: list[dict[str, Any]] = []
+    for it in qb_items:
+        it_name_low = str(it.get("name") or "").strip().lower()
+        if not it_name_low:
+            continue
+        if it_name_low in hint_clean or (len(hint_clean) >= 4 and hint_clean in it_name_low):
+            overlaps.append(it)
+    if len(overlaps) == 1:
+        return overlaps[0]
+    return None
+
+
 def resolve_player_step(
     ctx: Dict[str, Any],
     player_char: Optional[Dict[str, Any]] = None,
@@ -782,6 +982,70 @@ def resolve_player_step(
     if action is None:
         action = actions[0] if actions else {"choice_type": "MELEE_ATTACK", "label": "Attack"}
     orig_action = action
+    _custom_txt_p = str(action.get("custom_action_text") or "").strip()
+    _custom_classified: Optional[Dict[str, Any]] = None
+    if _custom_txt_p:
+        _room_props_cls = _load_room_props_list(session)
+        _p_lang = (
+            str((session or {}).get("narration_language") or (session or {}).get("language") or "en")
+            if isinstance(session, dict)
+            else "en"
+        )
+        _cls_inv = _resolve_acting_combat_inventory(acting_char_data, acting_user_id, party, sess_id_cbt)
+        _custom_classified = classify_custom_combat_action(
+            _custom_txt_p,
+            language=_p_lang,
+            inventory_items=_cls_inv,
+            room_props=_room_props_cls,
+        )
+        _cls_cm = str(_custom_classified.get("cast_mode") or "").strip().lower()
+        _cm_locked = bool(action.get("cast_mode_locked"))
+        _existing_cm = str(action.get("cast_mode") or "").strip().lower()
+        _has_spell_or_magic = bool(
+            action.get("spell_id") or action.get("choice_type") in ("MAGIC_SPELL", "MAGIC_ATTACK")
+        )
+        if _has_spell_or_magic and _cls_cm in ("snap", "standard", "overcast") and not _cm_locked and _existing_cm in ("", "standard"):
+            action = dict(action)
+            action["cast_mode"] = _cls_cm
+        elif not action.get("spell_id"):
+            _sp_hint = _custom_classified.get("spell_hint") or _custom_classified.get("matched_spell_id")
+            _matched_sid = (
+                _match_actor_owned_spell_for_combat(
+                    _sp_hint,
+                    acting_char_data,
+                    session=session if isinstance(session, Mapping) else None,
+                    equipped_list=equipped_list,
+                )
+                if _sp_hint
+                else None
+            )
+            if _matched_sid:
+                action = dict(action)
+                action["spell_id"] = _matched_sid
+                action["choice_type"] = "MAGIC_SPELL"
+                action["action_category"] = "magic"
+                action["stat"] = "INT"
+                if _cls_cm in ("snap", "standard", "overcast") and not _cm_locked and _existing_cm in ("", "standard"):
+                    action["cast_mode"] = _cls_cm
+        if (
+            not action.get("spell_id")
+            and not action.get("item_id")
+            and _custom_classified.get("consumable_verb")
+            and (_custom_classified.get("item_hint") or _custom_classified.get("matched_item"))
+        ):
+            _qb_match = _match_quick_belt_consumable_for_combat(
+                _custom_classified.get("item_hint"),
+                _cls_inv,
+                matched_item=_custom_classified.get("matched_item"),
+            )
+            if _qb_match is not None:
+                action = dict(action)
+                action["item_id"] = _qb_match.get("id")
+                action["item"] = _qb_match
+                action["item_name"] = _qb_match.get("name")
+                action["action_type"] = "quick_belt_item"
+                action["stat"] = "ITEM"
+
     is_quick_belt_action = bool(
         str(action.get("action_type") or "").strip().lower() == "quick_belt_item"
         or action.get("quick_belt_item")
@@ -1189,12 +1453,6 @@ def resolve_player_step(
         or action.get("combat_tactical_archetype") == "break_free"
         or str(action.get("sub_intent") or "").strip().lower() == "break_free"
     )
-    _custom_txt_p = str(action.get("custom_action_text") or "").strip()
-    _custom_classified: Optional[Dict[str, Any]] = None
-    if _custom_txt_p:
-        _room_props_cls = _load_room_props_list(session)
-        _p_lang = str((session or {}).get("narration_language") or (session or {}).get("language") or "en") if isinstance(session, dict) else "en"
-        _custom_classified = classify_custom_combat_action(_custom_txt_p, language=_p_lang, room_props=_room_props_cls)
     _custom_cover_prop = (
         action.get("matched_prop")
         if isinstance(action.get("matched_prop"), dict)

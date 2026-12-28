@@ -2902,21 +2902,6 @@ def _scene_context_text(session_id: int, current_location: str,
                 lines.append("[EPISTEMIC MATRIX — SCENE KNOWLEDGE FILTER (Z2 VOLATILE)]")
                 lines.extend(ep_lines)
 
-    _cue_char = _loaded_lead_char
-    if _cue_char is None and isinstance(session, dict):
-        _p_list = session.get("party") or (world.get("party") if isinstance(world, dict) else None)
-        if isinstance(_p_list, (list, tuple)) and _p_list:
-            _p0 = _p_list[0]
-            _cue_char = _p0[0] if isinstance(_p0, (tuple, list)) and _p0 else (_p0 if isinstance(_p0, dict) else None)
-        if _cue_char is None and session.get("turn_order"):
-            try:
-                _cue_char = db.get_character(session["turn_order"][0], session_id=session.get("id"))
-            except Exception:
-                _cue_char = None
-    _cons_scene_cues = format_qualitative_consumable_cues(_cue_char, current_npcs)
-    if _cons_scene_cues:
-        lines.append(_cons_scene_cues)
-
     return "\n".join(lines)
 
 

@@ -86,27 +86,10 @@ _BUILTIN_KEYWORDS: Dict[str, Dict[str, Tuple[str, ...]]] = {
     },
 }
 
-_CAST_MODE_KEYWORDS: Dict[str, Dict[str, Tuple[str, ...]]] = {
-    "en": {
-        "snap": ("snap cast", "snap-cast", "quick cast", "quick-cast"),
-        "overcast": ("overcast", "overcharge", "over-cast", "empower cast"),
-    },
-    "pl": {
-        "snap": ("szybkie rzucenie", "błyskawiczny czar", "rzut szybki", "natychmiastowy czar"),
-        "overcast": ("przeciążenie", "przeładowanie", "wzmożony czar", "potężne rzucenie"),
-    },
-    "ms": {
-        "snap": ("jampi pantas", "lontar pantas", "sihir pantas", "cepat sihir"),
-        "overcast": ("jampi lampau", "sihir lampau", "kuasa penuh", "terlampau"),
-    },
-    "de": {
-        "snap": ("schnellzauber", "kurzzauber", "sofortzauber", "blitzzauber"),
-        "overcast": ("überladen", "überladung", "überzauber", "verstärkt wirken"),
-    },
-    "zh": {
-        "snap": ("瞬发", "速发", "快施"),
-        "overcast": ("过载", "超载", "强效施法"),
-    },
+_ENGLISH_CAST_MODE_FALLBACK: Dict[str, Tuple[str, ...]] = {
+    "snap": ("snap cast", "snap-cast", "quick cast", "quick-cast", "quick pulse"),
+    "standard": ("standard cast", "standard tempo"),
+    "overcast": ("overcast", "overcharge", "over-cast", "empower cast", "overdrive"),
 }
 
 _PROP_STOPWORDS: frozenset[str] = frozenset({
@@ -195,6 +178,45 @@ def _load_consumable_verb_keywords(language: str) -> Dict[str, Tuple[str, ...]]:
     return {cls: tuple(words) for cls, words in merged.items()}
 
 
+def _load_cast_mode_keywords(language: str) -> Dict[str, Tuple[str, ...]]:
+    """Read `localization.<lang>.COMBAT_CAST_MODE_KEYWORDS` with English fallback."""
+    lang = _normalize_locale(language)
+    merged: Dict[str, List[str]] = {
+        mode: list(words) for mode, words in _ENGLISH_CAST_MODE_FALLBACK.items()
+    }
+    try:
+        en_mod = importlib.import_module("localization.en")
+    except ImportError:
+        en_mod = None
+    if en_mod is not None:
+        en_table = getattr(en_mod, "COMBAT_CAST_MODE_KEYWORDS", None)
+        if isinstance(en_table, Mapping):
+            for mode in ("snap", "standard", "overcast"):
+                for w in (en_table.get(mode) or ()):
+                    w_low = str(w).strip().lower()
+                    if w_low and w_low not in merged[mode]:
+                        merged[mode].insert(0, w_low)
+
+    if lang != "en":
+        try:
+            loc_mod = importlib.import_module(f"localization.{lang}")
+        except ImportError:
+            loc_mod = None
+        if loc_mod is not None:
+            ext_table = getattr(loc_mod, "COMBAT_CAST_MODE_KEYWORDS", None)
+            if isinstance(ext_table, Mapping):
+                for mode in ("snap", "standard", "overcast"):
+                    ext_words = ext_table.get(mode)
+                    if isinstance(ext_words, (list, tuple, set)):
+                        prioritized = [str(w).strip().lower() for w in ext_words if str(w).strip()]
+                        for w in merged[mode]:
+                            if w not in prioritized:
+                                prioritized.append(w)
+                        merged[mode] = prioritized
+
+    return {mode: tuple(words) for mode, words in merged.items()}
+
+
 def _detect_consumable_verb(norm_text: str, lang: str, *, is_cjk: bool) -> Optional[str]:
     verb_table = _load_consumable_verb_keywords(lang)
     for verb_cls in _CONSUMABLE_VERB_CLASSES:
@@ -204,13 +226,86 @@ def _detect_consumable_verb(norm_text: str, lang: str, *, is_cjk: bool) -> Optio
     return None
 
 
+def _extract_consumable_item_hint(
+    norm_text: str,
+    lang: str,
+    verb_cls: Optional[str],
+    *,
+    is_cjk: bool,
+) -> Optional[str]:
+    if not verb_cls:
+        return None
+    verb_table = _load_consumable_verb_keywords(lang)
+    phrases = sorted(verb_table.get(verb_cls, ()), key=len, reverse=True)
+    for phrase in phrases:
+        p = phrase.strip().lower()
+        if not p:
+            continue
+        if is_cjk or any("\u4e00" <= ch <= "\u9fff" for ch in p):
+            idx = norm_text.find(p)
+            if idx != -1:
+                rest = norm_text[idx + len(p):].strip(" .!?,;:")
+                rest = re.sub(r"^(?:的|一瓶|一杯|一颗|一个|一块|一些)", "", rest).strip()
+                if rest:
+                    return rest
+        else:
+            m = re.search(rf"(?<![a-zA-Z0-9\u00C0-\u024F]){re.escape(p)}\b\s*(.+)$", norm_text)
+            if m:
+                rest = m.group(1).strip(" .!?,;:")
+                rest = re.sub(
+                    r"^(?:(?:a|an|the|my|some|with|using|blade\s+with|weapon\s+with|miecz|ostrze|pedang\s+dengan|klinge\s+mit|schwert\s+mit)\s+)+",
+                    "",
+                    rest,
+                    flags=re.IGNORECASE,
+                ).strip()
+                if rest:
+                    return rest
+    return None
+
+
 def _detect_cast_mode(norm_text: str, lang: str, *, is_cjk: bool) -> Optional[str]:
-    mode_tables = [ _CAST_MODE_KEYWORDS.get(lang, {}), _CAST_MODE_KEYWORDS["en"] ]
-    for mode in ("overcast", "snap"):
-        for tbl in mode_tables:
-            for phrase in tbl.get(mode, ()):
-                if _phrase_matches(norm_text, phrase, is_cjk=is_cjk):
-                    return mode
+    mode_table = _load_cast_mode_keywords(lang)
+    for mode in ("overcast", "snap", "standard"):
+        for phrase in mode_table.get(mode, ()):
+            if _phrase_matches(norm_text, phrase, is_cjk=is_cjk):
+                return mode
+    return None
+
+
+def _extract_spell_hint(
+    norm_text: str,
+    lang: str,
+    *,
+    matched_spell_id: Optional[str],
+    detected_cast_mode: Optional[str],
+    has_magic_keyword: bool,
+    is_cjk: bool,
+) -> Optional[str]:
+    if matched_spell_id:
+        return matched_spell_id
+    if not (has_magic_keyword or detected_cast_mode in ("snap", "overcast")):
+        return None
+    phrases: List[str] = []
+    if detected_cast_mode:
+        mode_tbl = _load_cast_mode_keywords(lang)
+        phrases.extend(mode_tbl.get(detected_cast_mode, ()))
+    if has_magic_keyword:
+        kw_tbl = _load_locale_keywords(lang)
+        phrases.extend(kw_tbl.get("magic", ()))
+    for phrase in sorted({p.strip().lower() for p in phrases if p.strip()}, key=len, reverse=True):
+        if is_cjk or any("\u4e00" <= ch <= "\u9fff" for ch in phrase):
+            idx = norm_text.find(phrase)
+            if idx != -1:
+                rest = norm_text[idx + len(phrase):].strip(" .!?,;:-")
+                if rest:
+                    return rest
+        else:
+            m = re.search(rf"(?<![a-zA-Z0-9\u00C0-\u024F]){re.escape(phrase)}(?:\s+|$)(.+)$", norm_text)
+            if m:
+                rest = m.group(1).strip(" .!?,;:-")
+                rest = re.sub(r"^(?:spell|czar|zaklęcie|sihir|zauber|of|with|on|at)\s+", "", rest).strip()
+                if rest:
+                    return rest
     return None
 
 
@@ -328,6 +423,11 @@ def classify_custom_combat_action(
     matched_prop = _match_room_prop(norm_text, room_props, is_cjk=is_cjk)
     detected_cast_mode = _detect_cast_mode(norm_text, lang, is_cjk=is_cjk)
     detected_consumable_verb = _detect_consumable_verb(norm_text, lang, is_cjk=is_cjk)
+    extracted_item_hint = (
+        str(matched_item.get("name") or matched_item.get("item_name") or "").strip()
+        if matched_item is not None
+        else _extract_consumable_item_hint(norm_text, lang, detected_consumable_verb, is_cjk=is_cjk)
+    )
 
     if matched_item is not None:
         if not is_combat_quick_belt_consumable(matched_item):
@@ -343,6 +443,8 @@ def classify_custom_combat_action(
             }
             if detected_consumable_verb is not None:
                 out_blocked["consumable_verb"] = detected_consumable_verb
+            if extracted_item_hint:
+                out_blocked["item_hint"] = extracted_item_hint
             return out_blocked
         is_quick_belt = bool(
             matched_item.get("quick_belt")
@@ -359,6 +461,8 @@ def classify_custom_combat_action(
         }
         if detected_consumable_verb is not None:
             out_item["consumable_verb"] = detected_consumable_verb
+        if extracted_item_hint:
+            out_item["item_hint"] = extracted_item_hint
         return out_item
 
     keywords = _load_locale_keywords(lang)
@@ -385,8 +489,20 @@ def classify_custom_combat_action(
             }
             if matched_spell_id is not None:
                 out_magic["matched_spell_id"] = matched_spell_id
+            sp_hint_m = _extract_spell_hint(
+                norm_text,
+                lang,
+                matched_spell_id=matched_spell_id,
+                detected_cast_mode=detected_cast_mode,
+                has_magic_keyword=matched_kw,
+                is_cjk=is_cjk,
+            )
+            if sp_hint_m:
+                out_magic["spell_hint"] = sp_hint_m
             if detected_consumable_verb is not None:
                 out_magic["consumable_verb"] = detected_consumable_verb
+            if extracted_item_hint:
+                out_magic["item_hint"] = extracted_item_hint
             return out_magic
         if matched_kw:
             out_kw: Dict[str, Any] = {
@@ -399,6 +515,8 @@ def classify_custom_combat_action(
             }
             if detected_consumable_verb is not None:
                 out_kw["consumable_verb"] = detected_consumable_verb
+            if extracted_item_hint:
+                out_kw["item_hint"] = extracted_item_hint
             return out_kw
 
     out_std: Dict[str, Any] = {
@@ -409,8 +527,20 @@ def classify_custom_combat_action(
         "cast_mode": detected_cast_mode or "standard",
         "zero_llm": True,
     }
+    sp_hint_std = _extract_spell_hint(
+        norm_text,
+        lang,
+        matched_spell_id=matched_spell_id,
+        detected_cast_mode=detected_cast_mode,
+        has_magic_keyword=False,
+        is_cjk=is_cjk,
+    )
+    if sp_hint_std:
+        out_std["spell_hint"] = sp_hint_std
     if detected_consumable_verb is not None:
         out_std["consumable_verb"] = detected_consumable_verb
+    if extracted_item_hint:
+        out_std["item_hint"] = extracted_item_hint
     return out_std
 
 

@@ -25,6 +25,7 @@ _ENGINE_TAG_NAMES = (
     "ITEM_JSON",
     "GEAR_JSON",
     "SPELLBOOK_JSON",
+    "CONSUMABLE_JSON",
     "STATE_JSON",
     "LOOT_JSON",
     "COMBAT_JSON",

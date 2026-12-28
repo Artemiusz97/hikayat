@@ -18,18 +18,18 @@ from mechanics.system.text_bounds import (
 )
 
 _ENVELOPE_BLOCK_RE = re.compile(
-    r"\[(?:ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON)\b[^\]]*\].*?\[/\s*(?:ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON)\s*\]",
+    r"\[(?:ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON|CONSUMABLE_JSON)\b[^\]]*\].*?\[/\s*(?:ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON|CONSUMABLE_JSON)\s*\]",
     re.IGNORECASE | re.DOTALL,
 )
 
 _TRAILING_ENVELOPE_RE = re.compile(
-    r"\[\s*(?:ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON)\s*\]\s*(?:\{[^\n]*\}|\[[^\n]*\])?",
+    r"\[\s*(?:ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON|CONSUMABLE_JSON)\s*\]\s*(?:\{[^\n]*\}|\[[^\n]*\])?",
     re.IGNORECASE,
 )
 
 _RESERVED_BRACKET_TAG_RE = re.compile(
     r"\[\s*/?\s*(?:"
-    r"ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON|"
+    r"ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON|CONSUMABLE_JSON|"
     r"[^\]]*\bDIRECTIVE\b[^\]]*|"
     r"[^\]]*\bDIRECTOR\b[^\]]*|"
     r"[^\]]*\bOVERRIDE\b[^\]]*|"

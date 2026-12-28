@@ -1344,6 +1344,8 @@ class ActionClassification(DictAccessibleModel):
     triggers_loot_roll: bool = Field(default=False)
     is_memory_recall: bool = Field(default=False)
     recall_query: Optional[str] = None
+    spell_hint: Optional[str] = Field(default="")
+    cast_mode: Optional[str] = Field(default="")
     reasoning: Optional[str] = None
 
     @field_validator("stat", mode="before")
@@ -1382,13 +1384,21 @@ class ActionClassification(DictAccessibleModel):
             return ""
         return s if s in _VALID_SUB_INTENTS else ""
 
-    @field_validator("target_npc", "target_node_id", "target_location", "spawns_npc_role", "quest_id", "targets_quest_id", "quest_approach", "incursion_action", mode="before")
+    @field_validator("target_npc", "target_node_id", "target_location", "spawns_npc_role", "quest_id", "targets_quest_id", "quest_approach", "incursion_action", "spell_hint", mode="before")
     @classmethod
     def coerce_str_empty(cls, v: Any) -> str:
         if v is None:
             return ""
         s = str(v).strip()
         return "" if s.lower() in ("none", "null", "undefined", "n/a") else s
+
+    @field_validator("cast_mode", mode="before")
+    @classmethod
+    def coerce_cast_mode(cls, v: Any) -> str:
+        if v is None:
+            return ""
+        s = str(v).strip().lower()
+        return s if s in ("snap", "standard", "overcast") else ""
 
     @field_validator("target_prop_slug", mode="before")
     @classmethod

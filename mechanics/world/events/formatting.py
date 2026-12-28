@@ -13,7 +13,7 @@ def _allow_nsfw_events(is_nsfw_enabled: bool | None) -> bool:
     return bool(_llm_client.is_nsfw_configured())
 
 _STAT_LEAK_RE = re.compile(
-    r"(\bDC\s*\d+\b|\b\d+\s*HP\b|\b\d+\s*MP\b|\b\d+%\b|\[ITEM_JSON\]|\[GEAR_JSON\]|\[SPELLBOOK_JSON\])",
+    r"(\bDC\s*\d+\b|\b\d+\s*HP\b|\b\d+\s*MP\b|\b\d+%\b|\[ITEM_JSON\]|\[GEAR_JSON\]|\[SPELLBOOK_JSON\]|\[CONSUMABLE_JSON\])",
     re.IGNORECASE,
 )
 

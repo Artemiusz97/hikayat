@@ -2526,7 +2526,7 @@ def _sanitize_phone_caption_cues(caption: str) -> str:
     raw = str(caption or "").strip()
     if not raw:
         return ""
-    raw = re.sub(r"\[(?:Attached|ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON|DIGITAL_JSON)[^\]]*\]", " ", raw, flags=re.IGNORECASE)
+    raw = re.sub(r"\[/?(?:Attached|ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON|CONSUMABLE_JSON|DIGITAL_JSON)[^\]]*\]", " ", raw, flags=re.IGNORECASE)
     raw = re.sub(r"<ref\b[^>]*>(.*?)</ref>", r"\1", raw, flags=re.IGNORECASE | re.DOTALL)
     raw = re.sub(r"\b(?:HP|MP|DC|XP)\s*[:=]?\s*\d+(?:/\d+)?", " ", raw, flags=re.IGNORECASE)
     raw = re.sub(r"[\[\]{}]", " ", raw)

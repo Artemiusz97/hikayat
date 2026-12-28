@@ -10,8 +10,69 @@ import re
 import random
 import logging
 import game_engine
+import localization
 
 log = logging.getLogger(__name__)
+
+
+def _match_ooc_consumable_by_localized_label(lbl: str, actor_inv: Sequence[Mapping[str, Any]]) -> Optional[dict[str, Any]]:
+    """Match an OOC consumable from `actor_inv` using 5-locale `CONSUMABLE_VERB_KEYWORDS`."""
+    raw_lbl = str(lbl or "").strip()
+    if not raw_lbl or not actor_inv:
+        return None
+    verb_phrases: list[str] = []
+    for mod in localization.LOCALES.values():
+        tbl = getattr(mod, "CONSUMABLE_VERB_KEYWORDS", None)
+        if not isinstance(tbl, Mapping):
+            continue
+        for cls in ("use", "eat_drink", "coat", "throw", "dose"):
+            for w in (tbl.get(cls) or ()):
+                ws = str(w).strip().lower()
+                if ws and ws not in verb_phrases:
+                    verb_phrases.append(ws)
+    low_lbl = raw_lbl.lower()
+    cand_name = ""
+    for phrase in sorted(verb_phrases, key=len, reverse=True):
+        is_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in phrase)
+        if is_cjk:
+            idx = low_lbl.find(phrase)
+            if idx != -1:
+                rest = raw_lbl[idx + len(phrase):].strip(" .!?,;:")
+                cand_name = re.sub(r"^(?:的|一瓶|一杯|一颗|一个|一块|一些)", "", rest).strip()
+                break
+        else:
+            m = re.match(rf"^(?:{re.escape(phrase)})\b\s+(.+?)(?:\s+(?:on|at|with|into|na|z|do|dengan|pada|ke|mit|auf)\b|$)", raw_lbl, re.IGNORECASE)
+            if m:
+                cand_name = re.sub(r"^(?:a|an|the|my|some)\s+", "", m.group(1).strip(), flags=re.IGNORECASE).strip()
+                break
+    if not cand_name:
+        cand_name = raw_lbl
+    cand_clean = cand_name.lower().strip()
+    for inv_it in actor_inv:
+        if not isinstance(inv_it, Mapping):
+            continue
+        inv_n = str(inv_it.get("name", "")).strip().lower()
+        if inv_n and cand_clean and (cand_clean in inv_n or inv_n in cand_clean):
+            return dict(inv_it) if not isinstance(inv_it, dict) else inv_it
+    # Longest inventory item name contained in label (covers e.g. 'Coat blade with <Item>')
+    best_it: Optional[dict[str, Any]] = None
+    best_len = 0
+    for inv_it in actor_inv:
+        if not isinstance(inv_it, Mapping):
+            continue
+        inv_n = str(inv_it.get("name", "")).strip().lower()
+        if not inv_n:
+            continue
+        is_cjk_item = any("\u4e00" <= ch <= "\u9fff" for ch in inv_n)
+        if is_cjk_item:
+            if inv_n in low_lbl and len(inv_n) > best_len:
+                best_it = dict(inv_it) if not isinstance(inv_it, dict) else inv_it
+                best_len = len(inv_n)
+        elif len(inv_n) >= 3 and re.search(rf"(?<![a-zA-Z0-9\u00C0-\u024F]){re.escape(inv_n)}(?![a-zA-Z0-9\u00C0-\u024F])", low_lbl):
+            if len(inv_n) > best_len:
+                best_it = dict(inv_it) if not isinstance(inv_it, dict) else inv_it
+                best_len = len(inv_n)
+    return best_it
 
 
 def _apply_ooc_companion_updates_to_session(
@@ -1020,13 +1081,9 @@ def resolve_pre_turn_vitals_and_resources(
                 or ""
             )
             if matched_item is None and not cand_name:
-                m_use = re.search(r"^(?:Use|Drink|Consume|Eat)\s+(.+?)(?:\s+on|\s+at|$)", lbl, re.IGNORECASE)
-                if m_use:
-                    cand_name = m_use.group(1).strip()
-                else:
-                    cand_name = lbl.strip()
+                matched_item = _match_ooc_consumable_by_localized_label(lbl, actor_inv)
 
-            if matched_item is None:
+            if matched_item is None and cand_name:
                 cand_clean = cand_name.lower().strip()
                 for inv_it in actor_inv:
                     inv_n = str(inv_it.get("name", "")).strip().lower()

@@ -19,7 +19,7 @@ log = logging.getLogger("hikayat.db.archive_search")
 
 _ARCHIVE_REF_TAG_RE = re.compile(r"</?ref\b[^>]*>", re.IGNORECASE)
 _ARCHIVE_INTERNAL_TAG_RE = re.compile(
-    r"\[(?:ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON|SECRET|GM_NOTE)[^\]]*\].*?(?=\n|$)",
+    r"\[(?:ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON|CONSUMABLE_JSON|SECRET|GM_NOTE)[^\]]*\].*?(?=\n|$)",
     re.IGNORECASE,
 )
 _ARCHIVE_MAX_HISTORY_ENTRIES = 200

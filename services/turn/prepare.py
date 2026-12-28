@@ -226,6 +226,224 @@ async def _is_target_npc_child(
     return bool(await _find_first_child_npc_target(session_obj, [dp_name], char_id_val, scen_str))
 
 
+_NON_CONSUMABLE_OOC_TYPES = frozenset({
+    "weapon", "main weapon", "off-hand weapon", "shield", "armor",
+    "head", "headwear", "helmet", "face", "facewear", "eyewear", "mask",
+    "gloves", "handwear", "shoes", "footwear", "clothing",
+    "outer top", "inner top", "top", "bottom", "outerwear",
+    "bra", "underwear", "lingerie", "accessory", "gear", "key item", "spellbook",
+})
+
+
+def _extract_ooc_use_verb_hint(text: str, language: str = "en") -> Optional[str]:
+    """Detect localized `use` consumable verbs across all 5 locales and return candidate item hint."""
+    raw = str(text or "").strip()
+    low = raw.lower()
+    if not low:
+        return None
+    short_lang = str(language or "en").strip().lower().split("-")[0].split("_")[0]
+    mod_order: list[Any] = []
+    if short_lang in localization.LOCALES:
+        mod_order.append(localization.LOCALES[short_lang])
+    for lk, lmod in localization.LOCALES.items():
+        if lk != short_lang:
+            mod_order.append(lmod)
+    phrases: list[str] = []
+    for mod in mod_order:
+        tbl = getattr(mod, "CONSUMABLE_VERB_KEYWORDS", None)
+        if isinstance(tbl, Mapping):
+            for w in (tbl.get("use") or ()):
+                ws = str(w).strip().lower()
+                if ws and ws not in phrases:
+                    phrases.append(ws)
+    for phrase in sorted(phrases, key=len, reverse=True):
+        is_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in phrase)
+        if is_cjk:
+            idx = low.find(phrase)
+            if idx != -1:
+                rest = raw[idx + len(phrase):].strip(" .!?,;:")
+                return re.sub(r"^(?:的|一瓶|一杯|一颗|一个|一块|一些)", "", rest).strip() or raw
+        else:
+            m = re.search(rf"(?<![a-zA-Z0-9\u00C0-\u024F]){re.escape(phrase)}\b\s*(.+)$", raw, re.IGNORECASE)
+            if m:
+                rest = m.group(1).strip(" .!?,;:")
+                rest = re.sub(r"^(?:a|an|the|my|some)\s+", "", rest, flags=re.IGNORECASE).strip()
+                if rest:
+                    return rest
+    return None
+
+
+def _detect_custom_cast_mode(text: str, language: str = "en") -> str:
+    """Detect Snap / Standard / Overcast (including Resonance Tempo) from `localization`."""
+    low = str(text or "").strip().lower()
+    if not low:
+        return "standard"
+    short_lang = str(language or "en").strip().lower().split("-")[0].split("_")[0]
+    mods = [localization.LOCALES[short_lang]] if short_lang in localization.LOCALES else []
+    if localization.LOCALES["en"] not in mods:
+        mods.append(localization.LOCALES["en"])
+    for mode in ("overcast", "snap", "standard"):
+        for mod in mods:
+            tbl = getattr(mod, "COMBAT_CAST_MODE_KEYWORDS", None)
+            if not isinstance(tbl, Mapping):
+                continue
+            for phrase in (tbl.get(mode) or ()):
+                p = str(phrase).strip().lower()
+                if not p:
+                    continue
+                if any("\u4e00" <= ch <= "\u9fff" for ch in p):
+                    if p in low:
+                        return mode
+                elif re.search(rf"(?<![a-zA-Z0-9\u00C0-\u024F]){re.escape(p)}", low):
+                    return mode
+    return "standard"
+
+
+def _match_ooc_owned_spell_sync(
+    *,
+    custom_text: str,
+    spell_hint: str,
+    cast_mode_hint: str,
+    language: str,
+    user_id: int,
+    session_id: int,
+    session: Optional[Dict[str, Any]],
+    char: Dict[str, Any],
+    inventory: Optional[List[Dict[str, Any]]] = None,
+) -> tuple[Optional[str], Optional[Dict[str, Any]], str]:
+    """Strictly match an OOC custom spell command against owned/innate spells (`db.get_learned_spells` / `get_spell`)."""
+    from mechanics.items.equipment import parse_equipment_metadata
+    from mechanics.magic.spells import (
+        build_awakened_kit_ids,
+        canonicalize_spell_id,
+        derive_default_3axis,
+        get_actor_spell,
+        get_spell,
+    )
+
+    skill_prog = db.get_skill_progress(char)
+    char_id = char.get("id")
+    owned_candidates: list[tuple[str, str, Dict[str, Any]]] = []
+    seen_ids: set[str] = set()
+    proc_map = (
+        session.get("procedural_spells")
+        if isinstance(session, dict) and isinstance(session.get("procedural_spells"), Mapping)
+        else {}
+    )
+
+    def _add_owned(raw_sid: Any, explicit_def: Optional[Dict[str, Any]] = None) -> None:
+        sid = str(raw_sid or (explicit_def.get("id") if isinstance(explicit_def, Mapping) else "") or "").strip()
+        if not sid:
+            return
+        canon = canonicalize_spell_id(sid)
+        sp_def = (
+            dict(explicit_def)
+            if isinstance(explicit_def, Mapping)
+            else (
+                get_actor_spell(canon, skill_prog)
+                or get_spell(canon)
+                or get_spell(sid)
+                or (dict(proc_map[canon]) if isinstance(proc_map.get(canon), Mapping) else None)
+                or (dict(proc_map[sid]) if isinstance(proc_map.get(sid), Mapping) else None)
+            )
+        )
+        if not isinstance(sp_def, dict):
+            return
+        resolved_id = str(sp_def.get("id") or canon)
+        if resolved_id in seen_ids:
+            return
+        seen_ids.add(resolved_id)
+        owned_candidates.append((resolved_id, str(sp_def.get("name") or "").strip(), sp_def))
+
+    learned_list = db.get_learned_spells(user_id, char=char, character_id=char_id, session_id=session_id) or []
+    for sid in learned_list:
+        _add_owned(sid)
+
+    for raw_sp_seq in (
+        char.get("spells"),
+        skill_prog.get("innate_spells"),
+        skill_prog.get("equipped_relic_spells"),
+        skill_prog.get("equipped_granted_spells"),
+    ):
+        if isinstance(raw_sp_seq, (list, tuple, set)):
+            for entry in raw_sp_seq:
+                if isinstance(entry, Mapping):
+                    _add_owned(entry.get("id"), dict(entry))
+                else:
+                    _add_owned(entry)
+
+    for eq_it in (inventory or ()):
+        if not isinstance(eq_it, Mapping) or not eq_it.get("equipped"):
+            continue
+        eq_meta = parse_equipment_metadata(dict(eq_it)) or {}
+        g_sp = eq_meta.get("granted_spell")
+        g_id = eq_meta.get("granted_spell_id") or (g_sp.get("id") if isinstance(g_sp, Mapping) else None)
+        if g_id:
+            _add_owned(g_id, dict(g_sp) if isinstance(g_sp, Mapping) else None)
+
+    scen = str((session or {}).get("scenario") or char.get("scenario") or "fantasy")
+    if scenario_data.is_anomalous_incursions_scenario(scen) and (
+        char.get("attribute") or char.get("combat_archetype") or char.get("ability_medium") or skill_prog.get("innate_spells")
+    ):
+        def_a, def_ar, def_m = derive_default_3axis(char_class=str(char.get("char_class") or ""), seed=char.get("name"))
+        for k_sid in build_awakened_kit_ids(
+            char.get("attribute") or def_a,
+            char.get("combat_archetype") or def_ar,
+            char.get("ability_medium") or def_m,
+        ):
+            _add_owned(k_sid)
+
+    if not owned_candidates:
+        return None, None, "standard"
+
+    raw_cm_hint = str(cast_mode_hint or "").strip().lower()
+    eff_cm = raw_cm_hint if raw_cm_hint in ("snap", "standard", "overcast") else _detect_custom_cast_mode(custom_text, language)
+
+    hint_clean = str(spell_hint or "").strip()
+    if hint_clean:
+        hint_low = hint_clean.lower()
+        hint_canon = canonicalize_spell_id(hint_clean).lower()
+        for res_id, sp_name, sp_def in owned_candidates:
+            if hint_low == res_id.lower() or hint_canon == res_id.lower() or (sp_name and hint_low == sp_name.lower()):
+                return res_id, sp_def, eff_cm
+
+    # Only inspect custom_text directly when an explicit cast cue / cast-mode keyword is present
+    low_txt = str(custom_text or "").strip().lower()
+    explicit_cast_phrases: list[str] = [
+        "cast", "snap cast", "snap-cast", "quick cast", "quick-cast", "spell", "cantrip",
+        "incantation", "conjure", "channel", "rzuć czar", "rzucam czar", "zaklęcie",
+        "lontar sihir", "wirke", "zauber", "zaubere", "施法", "法术", "咒语",
+    ]
+    for mod in localization.LOCALES.values():
+        cm_tbl = getattr(mod, "COMBAT_CAST_MODE_KEYWORDS", None)
+        if isinstance(cm_tbl, Mapping):
+            for mode_k in ("snap", "overcast", "standard"):
+                for p in (cm_tbl.get(mode_k) or ()):
+                    ps = str(p).strip().lower()
+                    if ps and ps not in explicit_cast_phrases:
+                        explicit_cast_phrases.append(ps)
+
+    has_cast_cue = any(
+        (p in low_txt) if any("\u4e00" <= ch <= "\u9fff" for ch in p)
+        else bool(re.search(rf"(?<![a-zA-Z0-9\u00C0-\u024F]){re.escape(p)}(?![a-zA-Z0-9\u00C0-\u024F])", low_txt))
+        for p in explicit_cast_phrases
+    )
+    if not has_cast_cue:
+        return None, None, "standard"
+
+    for res_id, sp_name, sp_def in owned_candidates:
+        sp_low = sp_name.lower()
+        if not sp_low:
+            continue
+        if any("\u4e00" <= ch <= "\u9fff" for ch in sp_low):
+            if sp_low in low_txt:
+                return res_id, sp_def, eff_cm
+        elif len(sp_low) >= 3 and re.search(rf"(?<![a-zA-Z0-9\u00C0-\u024F]){re.escape(sp_low)}(?![a-zA-Z0-9\u00C0-\u024F])", low_txt):
+            return res_id, sp_def, eff_cm
+
+    return None, None, "standard"
+
+
 def _match_consumable_from_inventory(
     text: str,
     inventory: Optional[Sequence[Mapping[str, Any]]],
@@ -2517,7 +2735,7 @@ async def prepare_and_roll_action(
                         "item_consumed": False,
                     })
             elif _in_cbt_custom and (
-                _cons_verb_info.get("verb_class") in ("eat_drink", "use", "dose")
+                _cons_verb_info.get("verb_class") in ("eat_drink", "use", "dose", "coat", "throw")
                 or str(chosen.get("intent") or "").strip().lower() == "use_item"
                 or str(chosen.get("stat") or "").strip().upper() == "ITEM"
             ):
@@ -2537,6 +2755,77 @@ async def prepare_and_roll_action(
                         target_user_id=chosen.get("target_user_id"),
                         in_combat=True,
                     )
+                    chosen.update({
+                        "stat": "ITEM",
+                        "intent": "use_item",
+                        "action_type": "quick_belt_item",
+                        "item_id": _matched_cbt_item.get("id"),
+                        "item_name": _matched_cbt_item.get("name", ""),
+                        "item": dict(_matched_cbt_item),
+                    })
+            elif not _in_cbt_custom:
+                _ooc_lang = str(
+                    (session or {}).get("narration_language")
+                    or (session or {}).get("language")
+                    or "en"
+                ) if isinstance(session, dict) else "en"
+                _ooc_verb_cls = _cons_verb_info.get("verb_class")
+                _ooc_use_hint = ""
+                if _ooc_verb_cls is None:
+                    _ooc_use_hint = _extract_ooc_use_verb_hint(custom_text, _ooc_lang) or ""
+                    if _ooc_use_hint:
+                        _ooc_verb_cls = "use"
+                if _ooc_verb_cls in ("eat_drink", "use", "coat", "dose"):
+                    _ooc_backpack_inv = [
+                        it for it in (inventory or ())
+                        if isinstance(it, Mapping)
+                        and not it.get("equipped")
+                        and str(it.get("item_type") or "").strip().lower() not in _NON_CONSUMABLE_OOC_TYPES
+                    ]
+                    _ooc_pref = _cons_verb_info.get("item_name") or _ooc_use_hint or str(chosen.get("item_name") or "")
+                    _matched_ooc_item = _match_consumable_from_inventory(
+                        custom_text,
+                        _ooc_backpack_inv,
+                        preferred_name=_ooc_pref,
+                    )
+                    if _matched_ooc_item is not None:
+                        chosen.update({
+                            "item_id": _matched_ooc_item.get("id"),
+                            "item_name": _matched_ooc_item.get("name", ""),
+                            "item": dict(_matched_ooc_item),
+                            "intent": "use_item",
+                        })
+                if not chosen.get("spell_id") and not chosen.get("item_id"):
+                    from mechanics.magic.spells.arts import resolve_spell_system_mode as _prep_spell_mode
+
+                    if _prep_spell_mode(session) != "none":
+                        _ooc_sid, _ooc_sp_def, _ooc_cm = await adb(
+                            _match_ooc_owned_spell_sync,
+                            custom_text=custom_text,
+                            spell_hint=str(classification.get("spell_hint") or ""),
+                            cast_mode_hint=str(classification.get("cast_mode") or ""),
+                            language=_ooc_lang,
+                            user_id=user_id,
+                            session_id=session_id,
+                            session=session,
+                            char=char,
+                            inventory=inventory,
+                        )
+                        if _ooc_sid and isinstance(_ooc_sp_def, dict):
+                            chosen["spell_id"] = _ooc_sid
+                            chosen["cast_mode"] = _ooc_cm
+                            eff_cm_ooc, _, _ = _sanitize_spell_cast_fields(chosen, _ooc_sp_def)
+                            _scen_ooc = str((session or {}).get("scenario") or char.get("scenario") or "fantasy")
+                            chosen["mp_cost"] = await adb(
+                                _compute_spell_effective_mp_sync,
+                                char=char,
+                                inventory=inventory,
+                                scenario=_scen_ooc,
+                                session_id=session_id,
+                                sp_def=_ooc_sp_def,
+                                cast_mode=eff_cm_ooc,
+                                is_basic_strike=bool(chosen.get("is_basic_strike") or _ooc_sid.startswith("awk_basic_")),
+                            )
             if is_custom and session_id:
                 _t_qid = str(classification.get("targets_quest_id") or "").strip()
                 if _t_qid:
@@ -4978,6 +5267,8 @@ async def prepare_and_roll_action(
         "_check_mode": check_mode,
         "text": label_text,
         "type": action_type,
+        "action_type": chosen.get("action_type") or "",
+        "custom_action_text": custom_text if is_custom and custom_text else (chosen.get("custom_action_text") or ""),
         "choice_type": chosen.get("choice_type") or "",
         "action_category": act_cat,
         "intent": act_intent,

@@ -1253,7 +1253,7 @@ REACTION_LABELS = {
 COMBAT_CAST_MODE_KEYWORDS = {
     "snap": ("szybkie rzucenie", "błyskawiczny czar", "rzut szybki", "natychmiastowy czar", "szybki impuls"),
     "standard": ("standardowe rzucenie", "standardowe tempo"),
-    "overcast": ("przeciążenie", "przeładowanie", "wzmożony czar", "potężne rzucenie"),
+    "overcast": ("przeciążenie", "przeładowanie", "wzmożony czar", "potężne rzucenie", "overdrive"),
 }
 
 ARCANE_ART_LABELS = {

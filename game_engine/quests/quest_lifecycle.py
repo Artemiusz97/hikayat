@@ -53,7 +53,7 @@ from mechanics.world.events.engine import (
 
 logger = logging.getLogger(__name__)
 
-_INTERNAL_TAG_RE = re.compile(r"\[(?:ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON)\][^\n]*", re.IGNORECASE)
+_INTERNAL_TAG_RE = re.compile(r"\[(?:ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON|CONSUMABLE_JSON)\][^\n]*", re.IGNORECASE)
 _STAT_LEAK_RE = re.compile(r"(?:\bDC\s*\d+|\b\d+\s*(?:HP|MP)|(?<!\w)[+-]?\d+%\s*chance\b)", re.IGNORECASE)
 
 
