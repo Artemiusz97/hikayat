@@ -628,8 +628,93 @@ def _format_epoch_party_vitals(party: list | None) -> str:
     return "\n".join(lines)
 
 
+def _extract_item_buildcraft_digest(val: Any) -> str:
+    """Return a short deterministic digest of an equipped item's buildcraft metadata."""
+    if not isinstance(val, dict):
+        return ""
+    try:
+        from mechanics.items.equipment.metadata import parse_equipment_metadata
+
+        meta = parse_equipment_metadata(val) or {}
+    except Exception:
+        meta = {}
+    nested_meta = val.get("metadata") if isinstance(val.get("metadata"), dict) else {}
+
+    def _pick(key: str, default: Any = None) -> Any:
+        for src in (val, nested_meta, meta):
+            if isinstance(src, dict) and src.get(key) not in (None, "", [], {}):
+                return src.get(key)
+        return default
+
+    q_tier = str(_pick("quality_tier", "standard") or "standard").strip().lower()
+    e_tier = str(_pick("enchantment_tier", "none") or "none").strip().lower()
+
+    raw_affixes = _pick("affixes", ()) or ()
+    affix_ids = sorted(
+        str(
+            (a.get("id") or a.get("affix_id") or a.get("key") or a.get("name"))
+            if isinstance(a, dict)
+            else a
+        ).strip().lower()
+        for a in raw_affixes
+        if a
+    )
+
+    comps = _pick("components", {}) or {}
+    raw_mods = comps.get("mods") if isinstance(comps, dict) else ()
+    mod_ids = sorted(
+        str(
+            (m.get("mod_id") or m.get("id") or m.get("key") or m.get("name"))
+            if isinstance(m, dict)
+            else m
+        ).strip().lower()
+        for m in (raw_mods or ())
+        if m
+    )
+
+    raw_sig = _pick("signature_passive")
+    if isinstance(raw_sig, dict):
+        sig_id = str(
+            raw_sig.get("id")
+            or raw_sig.get("key")
+            or raw_sig.get("passive_id")
+            or raw_sig.get("name")
+            or sorted((str(k), str(v)) for k, v in raw_sig.items())
+        ).strip().lower()
+    else:
+        sig_id = str(raw_sig or "").strip().lower()
+
+    raw_payload = f"q={q_tier}|e={e_tier}|a={','.join(affix_ids)}|m={','.join(mod_ids)}|s={sig_id}"
+    return hashlib.sha1(raw_payload.encode("utf-8")).hexdigest()[:10]
+
+
+def _extract_inscribed_runes_digest(char: dict[str, Any]) -> str:
+    """Return a short deterministic digest of inscribed spell runes in `skill_progress`."""
+    raw_sp = char.get("skill_progress")
+    if isinstance(raw_sp, str) and raw_sp.strip().startswith("{"):
+        try:
+            import json as _sp_json
+
+            raw_sp = _sp_json.loads(raw_sp)
+        except (ValueError, TypeError):
+            raw_sp = {}
+    if not isinstance(raw_sp, dict):
+        return ""
+    inscribed = raw_sp.get("inscribed_spell_runes")
+    if not isinstance(inscribed, dict) or not inscribed:
+        return ""
+    norm_entries = [
+        f"{str(sid).strip().lower()}:{','.join(sorted(str(r).strip().lower() for r in (runes or ()) if r))}"
+        for sid, runes in sorted(inscribed.items(), key=lambda kv: str(kv[0]))
+        if isinstance(runes, (list, tuple, set))
+    ]
+    if not norm_entries:
+        return ""
+    return hashlib.sha1("|".join(norm_entries).encode("utf-8")).hexdigest()[:10]
+
+
 def _party_build_signature(party: list | None) -> str:
-    """Compact signature of level, stats, all 18 canonical equipment slots, and known spells for Z2 invalidation."""
+    """Compact signature of level, stats, all 18 canonical equipment slots (plus buildcraft metadata), and known/inscribed spells for Z2 invalidation."""
     from content.character_data import EQUIPMENT_SLOTS
 
     slot_rank = {slot: idx for idx, slot in enumerate(EQUIPMENT_SLOTS)}
@@ -665,6 +750,9 @@ def _party_build_signature(party: list | None) -> str:
                 val = eq_map[slot_k]
                 if isinstance(val, dict):
                     item_tok = f"{val.get('id') or ''}:{val.get('name') or ''}".strip(":")
+                    bc_dig = _extract_item_buildcraft_digest(val)
+                    if bc_dig:
+                        item_tok = f"{item_tok}@{bc_dig}"
                 else:
                     item_tok = str(val)
                 eq_tokens.append(f"{slot_k}:{item_tok}")
@@ -679,11 +767,12 @@ def _party_build_signature(party: list | None) -> str:
                 if sp
             )
         )
+        runes_dig = _extract_inscribed_runes_digest(char)
         fac_id = str(char.get("joined_faction_id") or "")
         fac_rank = str(char.get("faction_rank") or 0)
         fac_title = str(char.get("faction_title") or "")
         c_class = str(char.get("char_class") or "")
-        parts.append(f"{char.get('name')}:{lvl}:{stats}:{eq_sig}:{sp_names}:{fac_id}:{fac_rank}:{fac_title}:{c_class}")
+        parts.append(f"{char.get('name')}:{lvl}:{stats}:{eq_sig}:{sp_names}:{runes_dig}:{fac_id}:{fac_rank}:{fac_title}:{c_class}")
     return "|".join(parts)
 
 

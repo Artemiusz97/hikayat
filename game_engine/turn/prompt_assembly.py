@@ -477,12 +477,129 @@ def build_zone3_social_directives(
 def _strip_digits_for_combat_prose(raw: Any, fallback: str = "") -> str:
     """Strip raw numeric stat tokens, alphanumeric digits, `%`, and internal JSON tags for Zone-3 combat prose."""
     text = str(raw or "").strip()
-    text = re.sub(r"\[(?:ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON)\]", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\[(?:ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON|CONSUMABLE_JSON)\]", "", text, flags=re.IGNORECASE)
     text = re.sub(r"\d+(?:\.\d+)?%?", "", text)
     text = text.replace("%", "")
     text = re.sub(r"\b(?:HP|MP|DC|INIT|DMG|GOLD)\b", "", text, flags=re.IGNORECASE)
     text = re.sub(r"\s{2,}", " ", text).strip(" :-,;.")
     return text or fallback
+
+
+def _match_action_for_party_char(
+    char: Mapping[str, Any],
+    actions: Sequence[Any] | None,
+    *,
+    single_party: bool,
+) -> Mapping[str, Any] | None:
+    """Find the matching turn action dict for a party character."""
+    if not actions:
+        return None
+    char_uid = char.get("user_id")
+    char_id = char.get("id")
+    char_name = str(char.get("name") or "").strip().lower()
+    for act in actions:
+        if not isinstance(act, Mapping):
+            continue
+        if char_uid is not None and act.get("user_id") is not None:
+            try:
+                if int(act["user_id"]) == int(char_uid):
+                    return act
+            except (TypeError, ValueError):
+                pass
+        if char_id is not None and act.get("character_id") is not None:
+            try:
+                if int(act["character_id"]) == int(char_id):
+                    return act
+            except (TypeError, ValueError):
+                pass
+        act_cname = str(act.get("character_name") or act.get("actor_name") or "").strip().lower()
+        if char_name and act_cname and char_name == act_cname:
+            return act
+    if single_party:
+        for act in actions:
+            if isinstance(act, Mapping):
+                return act
+    return None
+
+
+def build_zone3_magic_and_consumable_cues(
+    session: Mapping[str, Any] | None,
+    party: Sequence[Any] | None,
+    actions: Sequence[Any] | None = None,
+    current_npcs: Sequence[Any] | None = None,
+) -> str:
+    """Build volatile Zone-3 qualitative magic and consumable cues without digits, stats, or JSON tags."""
+    from game_engine.prompts.context import (
+        format_magic_context_cues,
+        format_qualitative_consumable_cues,
+    )
+    from mechanics.magic.spells import canonicalize_spell_id, get_actor_spell, get_spell
+
+    party_entries = list(party or ())
+    if not party_entries and isinstance(session, Mapping) and isinstance(session.get("party"), (list, tuple)):
+        party_entries = list(session["party"])
+
+    cue_lines: list[str] = []
+    seen_lines: set[str] = set()
+    single_party = len(party_entries) == 1
+
+    for idx, entry in enumerate(party_entries):
+        char = entry[0] if isinstance(entry, (tuple, list)) and entry else entry
+        if not isinstance(char, Mapping):
+            continue
+        eq_inv = (
+            entry[1]
+            if isinstance(entry, (tuple, list)) and len(entry) > 1 and isinstance(entry[1], list)
+            else (char.get("inventory") if isinstance(char.get("inventory"), list) else None)
+        )
+        matched_act = _match_action_for_party_char(char, actions, single_party=single_party)
+        active_spell: Mapping[str, Any] | None = None
+        active_cm = "standard"
+        active_imbue: str | None = None
+        if isinstance(matched_act, Mapping):
+            active_cm = str(matched_act.get("cast_mode") or "standard").strip().lower() or "standard"
+            raw_imbue = matched_act.get("imbue_element")
+            active_imbue = str(raw_imbue).strip().lower() if raw_imbue else None
+            raw_sid = str(matched_act.get("spell_id") or "").strip()
+            if raw_sid:
+                canon_sid = canonicalize_spell_id(raw_sid)
+                raw_sp = char.get("skill_progress")
+                sp_prog = raw_sp if isinstance(raw_sp, Mapping) else {}
+                proc_map = session.get("procedural_spells") if isinstance(session, Mapping) and isinstance(session.get("procedural_spells"), Mapping) else {}
+                active_spell = (
+                    get_actor_spell(canon_sid, sp_prog)
+                    or get_spell(canon_sid)
+                    or get_spell(raw_sid)
+                    or (proc_map.get(canon_sid) if isinstance(proc_map.get(canon_sid), Mapping) else None)
+                    or (proc_map.get(raw_sid) if isinstance(proc_map.get(raw_sid), Mapping) else None)
+                    or (matched_act.get("spell") if isinstance(matched_act.get("spell"), Mapping) else None)
+                )
+        magic_cue = format_magic_context_cues(
+            char,
+            session=session,
+            inventory=eq_inv,
+            spell=active_spell,
+            cast_mode=active_cm,
+            imbued_element=active_imbue,
+        )
+        if magic_cue and magic_cue not in seen_lines:
+            seen_lines.add(magic_cue)
+            cue_lines.append(magic_cue)
+
+        cons_cue = format_qualitative_consumable_cues(char, current_npcs if idx == 0 else None)
+        if cons_cue and cons_cue not in seen_lines:
+            seen_lines.add(cons_cue)
+            cue_lines.append(cons_cue)
+
+    if not party_entries and current_npcs:
+        npc_cons_cue = format_qualitative_consumable_cues(None, current_npcs)
+        if npc_cons_cue and npc_cons_cue not in seen_lines:
+            seen_lines.add(npc_cons_cue)
+            cue_lines.append(npc_cons_cue)
+
+    if not cue_lines:
+        return ""
+    return "[ACTIVE MAGIC & CONSUMABLE CUES]:\n" + "\n".join(cue_lines)
 
 
 def _build_combat_victory_quest_payoff_directive(
@@ -1238,10 +1355,18 @@ async def assemble_and_call_turn_llm(
             if _z3_cbt_payoff:
                 _z3_combat_term = "\n\n".join(p for p in (_z3_combat_term.strip(), _z3_cbt_payoff.strip()) if p)
         eff_z3_combat_term = f"{_z3_combat_term}\n" if _z3_combat_term else ""
+        _z3_magic_cons = build_zone3_magic_and_consumable_cues(
+            session,
+            party,
+            actions,
+            current_npcs=scene_npcs_for_prompt,
+        )
+        eff_z3_magic_cons = f"{_z3_magic_cons}\n\n" if _z3_magic_cons else ""
         return (
             f"{prefix_str}"
             f"{cal_transition_note}"
             f"{eff_seas}"
+            f"{eff_z3_magic_cons}"
             f"ACTIONS:\n{actions_text}\n{simultaneity_note}\n{directive_note}\n{eff_z3_combat_term}{eff_drive_note}{eff_z3_social}\n"
             f"{eff_dlg}"
             f"{ambush_req_note}"
