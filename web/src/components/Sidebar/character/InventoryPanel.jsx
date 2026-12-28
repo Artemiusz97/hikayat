@@ -191,6 +191,39 @@ const InventoryPanel = ({
     });
   };
 
+  const handleShare = (item, targetType = 'npc', targetName = '', targetUserId = null) => {
+    if (!onAction || !targetName || targetType === 'self') return;
+    setUseFeedback(null);
+    onAction({
+      choice_index: null,
+      intent: 'share_consumable',
+      item_id: item.id,
+      target_type: targetType,
+      target_name: targetName,
+      target_npc: targetType === 'npc' || targetType === 'companion' ? targetName : null,
+      target_user_id: targetUserId ?? null,
+      custom_action_text: `Share ${item.name} with ${targetName}.`,
+    });
+  };
+
+  const handleGift = (item, targetType = 'npc', targetName = '', targetUserId = null) => {
+    if (!onAction || !targetName || targetType === 'self') return;
+    setUseFeedback(null);
+    onAction({
+      choice_index: null,
+      intent: 'gift_offer',
+      item_id: item.id,
+      target_type: targetType,
+      target_name: targetName,
+      target_npc: targetType === 'npc' || targetType === 'companion' ? targetName : null,
+      target_user_id: targetUserId ?? null,
+      custom_action_text:
+        targetType === 'player'
+          ? `Give ${item.name} to ${targetName}.`
+          : `Offer and give ${item.name} to ${targetName}.`,
+    });
+  };
+
   const handleDrop = async (itemId) => {
     if (!dropItem) return;
     setActionInProgress(itemId);
@@ -312,6 +345,8 @@ const InventoryPanel = ({
             onEquip={handleEquip}
             onUse={handleUse}
             onStoryUse={handleStoryUse}
+            onShare={handleShare}
+            onGift={handleGift}
             onDrop={handleDrop}
           />
         </div>

@@ -157,3 +157,32 @@ export const apiCall = async (endpoint, options = {}) => {
     }
   }
 };
+
+/**
+ * Persist up to 4 pinned Quick-Belt consumable keys for the active character.
+ * @param {number|string} userId
+ * @param {string[]} keys
+ * @param {number|string|null} [sessionId]
+ * @param {number|string|null} [characterId]
+ * @returns {Promise<{ success: boolean, pinned_quick_belt_keys: string[] }>}
+ */
+export const pinQuickBeltConsumables = (userId, keys, sessionId = null, characterId = null) => {
+  const deduped = [];
+  const seen = new Set();
+  for (const raw of Array.isArray(keys) ? keys : []) {
+    const clean = String(raw || '').trim().toLowerCase();
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    deduped.push(clean);
+    if (deduped.length >= 4) break;
+  }
+  return apiCall('/api/inventory/quick-belt/pin', {
+    method: 'POST',
+    body: JSON.stringify({
+      user_id: userId,
+      keys: deduped,
+      session_id: sessionId ?? null,
+      character_id: characterId ?? null,
+    }),
+  });
+};

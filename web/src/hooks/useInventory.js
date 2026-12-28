@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from 'react';
-import { apiCall } from '../api/client';
+import { apiCall, pinQuickBeltConsumables } from '../api/client';
 
 export const useInventory = (user, sessionId = null, options = {}) => {
   const [items, setItems] = useState([]);
@@ -12,6 +12,7 @@ export const useInventory = (user, sessionId = null, options = {}) => {
   const [propertyBonusSlots, setPropertyBonusSlots] = useState(0);
   const [usedSlots, setUsedSlots] = useState(0);
   const [gold, setGold] = useState(0);
+  const [pinnedQuickBeltKeys, setPinnedQuickBeltKeys] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const fetchSeqRef = useRef(0);
@@ -44,6 +45,7 @@ export const useInventory = (user, sessionId = null, options = {}) => {
       setPropertyBonusSlots(0);
       setUsedSlots(0);
       setGold(0);
+      setPinnedQuickBeltKeys([]);
       setError(null);
       setLoading(false);
       return;
@@ -81,6 +83,11 @@ export const useInventory = (user, sessionId = null, options = {}) => {
       setPropertyBonusSlots(data.property_bonus_slots || 0);
       setUsedSlots(data.used_slots || 0);
       setGold(data.gold || 0);
+      setPinnedQuickBeltKeys(
+        Array.isArray(data.pinned_quick_belt_keys)
+          ? data.pinned_quick_belt_keys.map((k) => String(k || '').trim().toLowerCase()).filter(Boolean)
+          : []
+      );
     } catch (err) {
       if (err?.isUserAbort || err?.name === 'AbortError' || seq !== fetchSeqRef.current) return;
       console.error("Failed to fetch inventory:", err);
@@ -213,6 +220,33 @@ export const useInventory = (user, sessionId = null, options = {}) => {
     return res;
   };
 
+  const toggleQuickBeltPin = async (pinKey) => {
+    const cleanKey = String(pinKey || '').trim().toLowerCase();
+    if (!user || !cleanKey) return { pinned_quick_belt_keys: pinnedQuickBeltKeys };
+    const prev = pinnedQuickBeltKeys;
+    const isPinned = prev.includes(cleanKey);
+    if (!isPinned && prev.length >= 4) {
+      return { limitReached: true, pinned_quick_belt_keys: prev };
+    }
+    const next = isPinned ? prev.filter((k) => k !== cleanKey) : [...prev, cleanKey];
+    setPinnedQuickBeltKeys(next);
+    try {
+      const res = await pinQuickBeltConsumables(user.user_id, next, sessionId ?? null);
+      if (Array.isArray(res?.pinned_quick_belt_keys)) {
+        const synced = res.pinned_quick_belt_keys
+          .map((k) => String(k || '').trim().toLowerCase())
+          .filter(Boolean);
+        setPinnedQuickBeltKeys(synced);
+        return { ...res, pinned_quick_belt_keys: synced };
+      }
+      return res;
+    } catch (err) {
+      setPinnedQuickBeltKeys(prev);
+      console.error('Failed to pin quick-belt item:', err);
+      throw err;
+    }
+  };
+
   return {
     items,
     equipment,
@@ -224,6 +258,7 @@ export const useInventory = (user, sessionId = null, options = {}) => {
     propertyBonusSlots,
     usedSlots,
     gold,
+    pinnedQuickBeltKeys,
     loading,
     error,
     refreshInventory: fetchInventory,
@@ -231,6 +266,7 @@ export const useInventory = (user, sessionId = null, options = {}) => {
     unequipSlot,
     swapHands,
     dropItem,
-    useItem
+    useItem,
+    toggleQuickBeltPin
   };
 };
