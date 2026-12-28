@@ -2348,8 +2348,11 @@ def evaluate_anomalous_companion_recruitment(
                     "mp": hydrated["mp"],
                     "max_mp": hydrated["max_mp"],
                     "level": hydrated["level"],
+                    "intrinsic_level": hydrated.get("intrinsic_level", hydrated["level"]),
                     "stats": hydrated["stats"],
+                    "intrinsic_stats": hydrated.get("intrinsic_stats", hydrated["stats"]),
                     "weapon_profile": hydrated["weapon_profile"],
+                    "armor_profile": hydrated.get("armor_profile", {}),
                     "reason": f"Despite Syndicate stigma, {npc_name} agreed to accompany you beyond the veil (Affinity {affinity_score} >= 60, 0G).",
                 }
             return {
@@ -2393,8 +2396,11 @@ def evaluate_anomalous_companion_recruitment(
                     "mp": hydrated["mp"],
                     "max_mp": hydrated["max_mp"],
                     "level": hydrated["level"],
+                    "intrinsic_level": hydrated.get("intrinsic_level", hydrated["level"]),
                     "stats": hydrated["stats"],
+                    "intrinsic_stats": hydrated.get("intrinsic_stats", hydrated["stats"]),
                     "weapon_profile": hydrated["weapon_profile"],
+                    "armor_profile": hydrated.get("armor_profile", {}),
                     "reason": f"Sanctuary resident {npc_name} recognized your communion{' via an active Folklore Pact' if has_folk_pact else ''} and agreed to accompany you (Affinity {affinity_score}/{req_aff}, 0G).",
                 }
             pact_hint = " (eases to 20 with an active Folklore Patron Pact)"
@@ -2425,8 +2431,11 @@ def evaluate_anomalous_companion_recruitment(
                 "mp": hydrated["mp"],
                 "max_mp": hydrated["max_mp"],
                 "level": hydrated["level"],
+                "intrinsic_level": hydrated.get("intrinsic_level", hydrated["level"]),
                 "stats": hydrated["stats"],
+                "intrinsic_stats": hydrated.get("intrinsic_stats", hydrated["stats"]),
                 "weapon_profile": hydrated["weapon_profile"],
+                "armor_profile": hydrated.get("armor_profile", {}),
                 "reason": f"Befriended sanctuary ally {npc_name} agreed to accompany you beyond the veil (0G).",
             }
         return {
@@ -2489,8 +2498,11 @@ def evaluate_anomalous_companion_recruitment(
         "mp": hydrated["mp"],
         "max_mp": hydrated["max_mp"],
         "level": hydrated["level"],
+        "intrinsic_level": hydrated.get("intrinsic_level", hydrated["level"]),
         "stats": hydrated["stats"],
+        "intrinsic_stats": hydrated.get("intrinsic_stats", hydrated["stats"]),
         "weapon_profile": hydrated["weapon_profile"],
+        "armor_profile": hydrated.get("armor_profile", {}),
     }
 
     # Schedule-Aware Companion Gate for Anomalous High School (Weekdays 08:00-15:00)

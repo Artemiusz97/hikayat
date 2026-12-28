@@ -1140,6 +1140,11 @@ def hydrate_anomalous_npc_profile(
         pact_tell = str((sp_agent or {}).get("pact_tell") or entity.get("pact_tell") or basic.get("pact_tell") or "").strip()
         pact_ability_details = format_innate_ability_details([pact_spell_id]) if pact_spell_id else []
 
+        sa_cached_ip = (
+            cached_ip
+            if (isinstance(cached_ip, dict) and str(cached_ip.get("role_tier") or "").strip().lower() == "special_agent")
+            else None
+        )
         combat_stats = compute_special_agent_combat_stats(
             agent_tier=agent_tier,
             player_level=player_level,
@@ -1152,7 +1157,7 @@ def hydrate_anomalous_npc_profile(
             race=race_val,
             age_group=age_val,
             traits=traits_val,
-            override_intrinsic_profile=cached_ip,
+            override_intrinsic_profile=sa_cached_ip,
         )
         return {
             "anomalous_npc_tag": TAG_SPECIAL_AGENT,

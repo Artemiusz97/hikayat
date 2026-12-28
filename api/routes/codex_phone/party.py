@@ -283,6 +283,7 @@ async def _execute_manage_party_companion(req: CompanionPartyRequest):
             "intrinsic_stats": eval_int_stats,
             "stats": eval_stats,
             "weapon_profile": eval_res.get("weapon_profile", {}),
+            "armor_profile": eval_res.get("armor_profile", {}),
         }
 
     if rec_cost > 0 and char_gold < rec_cost:
@@ -342,6 +343,25 @@ async def _execute_manage_party_companion(req: CompanionPartyRequest):
         upsert_binfo.pop("contact_added", None)
         upsert_binfo.pop("is_contact", None)
     if extra_companion_fields.get("anomalous_npc_tag") == "special_agent":
+        sa_int_lvl = int(extra_companion_fields.get("intrinsic_level") or intrinsic_lvl)
+        sa_int_stats = dict(extra_companion_fields.get("intrinsic_stats") or intrinsic_stats)
+        sa_top_two = sorted(
+            sa_int_stats.keys(),
+            key=lambda s: (-int(sa_int_stats.get(s, 1)), s),
+        )[:2]
+        sa_prof_sync = dict(intrinsic_prof) if isinstance(intrinsic_prof, dict) else {"version": 1}
+        sa_prof_sync.update(
+            {
+                "version": int(sa_prof_sync.get("version") or 1),
+                "intrinsic_level": sa_int_lvl,
+                "stats": sa_int_stats,
+                "role_tier": "special_agent",
+                "top_two_stats": sa_top_two,
+                "cover_level": sa_int_lvl if not sa_prof_sync.get("hidden_level_masked") else sa_prof_sync.get("cover_level", sa_int_lvl),
+                "cover_stats": dict(sa_int_stats) if not sa_prof_sync.get("hidden_level_masked") else sa_prof_sync.get("cover_stats", dict(sa_int_stats)),
+            }
+        )
+        upsert_binfo["intrinsic_profile"] = sa_prof_sync
         upsert_binfo.update(
             {
                 "anomalous_npc_tag": "special_agent",

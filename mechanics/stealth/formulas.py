@@ -656,6 +656,46 @@ def _extract_intrinsic_per_from_entity(
     return max(1, int((prof.get("stats") or {}).get("PER", 3) or 3))
 
 
+def _has_substantive_per_metadata(entity: Mapping[str, Any]) -> bool:
+    """True when `entity` has explicit `PER` or profile metadata (not just a sparse name/id stub)."""
+    t_stats = entity.get("stats") if isinstance(entity.get("stats"), Mapping) else entity
+    for k in ("PER", "per", "per_"):
+        if k in t_stats and t_stats[k] is not None:
+            return True
+
+    for key in ("role", "occupation", "grade"):
+        if str(entity.get(key) or "").strip():
+            return True
+    if entity.get("override_level") is not None:
+        return True
+    if int(entity.get("agent_tier") or 0) > 0 or int(entity.get("faction_rank") or 0) > 0:
+        return True
+
+    raw_basic = entity.get("basic_info")
+    basic: Mapping[str, Any] = {}
+    if isinstance(raw_basic, Mapping):
+        basic = raw_basic
+    elif isinstance(entity.get("basic_info_json"), str) and entity.get("basic_info_json"):
+        try:
+            parsed = json.loads(str(entity["basic_info_json"]))
+            if isinstance(parsed, Mapping):
+                basic = parsed
+        except Exception:
+            basic = {}
+
+    if isinstance(basic.get("intrinsic_profile"), Mapping) and basic["intrinsic_profile"].get("stats"):
+        return True
+    for key in ("role", "occupation", "grade"):
+        if str(basic.get(key) or "").strip():
+            return True
+    if basic.get("override_level") is not None:
+        return True
+    if int(basic.get("agent_tier") or 0) > 0 or int(basic.get("faction_rank") or 0) > 0:
+        return True
+
+    return False
+
+
 def resolve_highest_npc_per(
     present_npcs: Optional[Sequence[Mapping[str, Any]]] = None,
     *,
@@ -667,15 +707,7 @@ def resolve_highest_npc_per(
     world_seed = int(session.get("world_seed") or session.get("id") or 0) if isinstance(session, Mapping) else 0
     scenario = str(session.get("scenario") or "fantasy") if isinstance(session, Mapping) else "fantasy"
 
-    if isinstance(target_entity, Mapping) and (
-        target_entity.get("stats")
-        or target_entity.get("PER") is not None
-        or target_entity.get("per") is not None
-        or target_entity.get("per_") is not None
-        or target_entity.get("name")
-        or target_entity.get("npc_id")
-        or target_entity.get("role")
-    ):
+    if isinstance(target_entity, Mapping) and _has_substantive_per_metadata(target_entity):
         return _extract_intrinsic_per_from_entity(target_entity, world_seed=world_seed, scenario=scenario)
 
     candidates: List[Mapping[str, Any]] = []
@@ -689,7 +721,24 @@ def resolve_highest_npc_per(
             if isinstance(raw_n, Mapping):
                 candidates.append(raw_n)
 
+    if isinstance(target_entity, Mapping) and candidates:
+        t_low = str(target_entity.get("name") or target_entity.get("npc_id") or "").strip().lower()
+        if t_low:
+            matched = next(
+                (
+                    c for c in candidates
+                    if t_low in str(c.get("name") or "").strip().lower()
+                    or (str(c.get("name") or "").strip().lower() and str(c.get("name") or "").strip().lower() in t_low)
+                    or t_low == str(c.get("npc_id") or "").strip().lower()
+                ),
+                None,
+            )
+            if matched is not None:
+                return _extract_intrinsic_per_from_entity(matched, world_seed=world_seed, scenario=scenario)
+
     if not candidates:
+        if isinstance(target_entity, Mapping) and (target_entity.get("name") or target_entity.get("npc_id")):
+            return _extract_intrinsic_per_from_entity(target_entity, world_seed=world_seed, scenario=scenario)
         return max(1, int(default_per or 3))
 
     return max(

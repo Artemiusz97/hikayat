@@ -26,6 +26,7 @@ from mechanics.stealth.alert_tracker import (
 )
 from mechanics.stealth.formulas import (
     _extract_intrinsic_per_from_entity,
+    _has_substantive_per_metadata,
     filter_equipped_stealth_items,
     calculate_opposed_stealth_odds,
     resolve_opposed_stealth_check,
@@ -958,26 +959,20 @@ def resolve_scene_target_per(
     w_seed = int(session.get("world_seed") or session.get("id") or 0) if isinstance(session, Mapping) else 0
     scen_val = str(session.get("scenario") or "fantasy") if isinstance(session, Mapping) else "fantasy"
 
-    if isinstance(target_entity, dict):
-        t_stats = target_entity.get("stats") if isinstance(target_entity.get("stats"), dict) else target_entity
-        for k in ("PER", "per", "per_"):
-            if k in t_stats and t_stats[k] is not None:
-                try:
-                    return max(1, int(t_stats[k]))
-                except (TypeError, ValueError):
-                    pass
-        if (
-            target_entity.get("name")
-            or target_entity.get("npc_id")
-            or target_entity.get("role")
-            or target_entity.get("basic_info")
-        ):
-            return _extract_intrinsic_per_from_entity(target_entity, world_seed=w_seed, scenario=scen_val)
+    if isinstance(target_entity, dict) and _has_substantive_per_metadata(target_entity):
+        return _extract_intrinsic_per_from_entity(target_entity, world_seed=w_seed, scenario=scen_val)
 
     if not isinstance(session, dict):
+        if isinstance(target_entity, dict) and (target_entity.get("name") or target_entity.get("npc_id")):
+            return _extract_intrinsic_per_from_entity(target_entity, world_seed=w_seed, scenario=scen_val)
         return 3
 
-    t_low = str(target_name or (target_entity.get("name") if isinstance(target_entity, dict) else "") or "").strip().lower()
+    t_low = str(
+        target_name
+        or (target_entity.get("name") if isinstance(target_entity, dict) else "")
+        or (target_entity.get("npc_id") if isinstance(target_entity, dict) else "")
+        or ""
+    ).strip().lower()
 
     enemies = [e for e in (session.get("nearby_enemies") or session.get("monsters") or []) if isinstance(e, dict) and int(e.get("hp", 1) or 0) > 0]
     if t_low:
