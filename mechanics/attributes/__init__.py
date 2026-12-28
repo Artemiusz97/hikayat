@@ -6,6 +6,14 @@ Re-exports all public constants, vital formulas, scaling helpers, and
 difference-check evaluators from `mechanics/attributes/`.
 """
 
+from .apex import (
+    BREAKPOINT_SPECS,
+    build_qualitative_actor_cue,
+    compute_allocation_preview,
+    evaluate_attribute_passives,
+    resolve_apex_stat,
+    resolve_aptitude_build_title,
+)
 from .checks import (
     compute_difference_chance,
     compute_opposed_edge_hint,
@@ -54,6 +62,7 @@ __all__ = [
     "APTITUDE_BUILD_TITLES",
     "ATTRIBUTE_GROUPS",
     "BASE_STAT_VALUE",
+    "BREAKPOINT_SPECS",
     "CLASS_SUGGESTED_SPREADS",
     "CORE_ATTRIBUTES",
     "MAX_LEVEL",
@@ -64,7 +73,9 @@ __all__ = [
     "ROLE_VITAL_SCALARS",
     "STAT_COLUMN_MAP",
     "XP_REWARDS",
+    "build_qualitative_actor_cue",
     "chapter_level_floor",
+    "compute_allocation_preview",
     "compute_catchup_xp_mult",
     "compute_difference_chance",
     "compute_encounter_target_level",
@@ -75,7 +86,10 @@ __all__ = [
     "derive_hp",
     "derive_mp",
     "derive_regen",
+    "evaluate_attribute_passives",
     "evaluate_choice_odds",
+    "resolve_apex_stat",
+    "resolve_aptitude_build_title",
     "scale_virtual_loadout",
     "xp_needed_for_level",
 ]
