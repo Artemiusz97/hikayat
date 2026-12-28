@@ -444,6 +444,22 @@ def _match_ooc_owned_spell_sync(
     return None, None, "standard"
 
 
+def _text_contains_item_boundary(haystack: str, needle: str) -> bool:
+    """Return True when `needle` appears in `haystack` with Unicode/Latin word boundaries."""
+    hay_low = str(haystack or "").strip().lower()
+    needle_low = str(needle or "").strip().lower()
+    if not hay_low or not needle_low:
+        return False
+    if any("\u4e00" <= ch <= "\u9fff" for ch in needle_low):
+        return needle_low in hay_low
+    return bool(
+        re.search(
+            rf"(?<![a-zA-Z0-9\u00C0-\u024F]){re.escape(needle_low)}(?![a-zA-Z0-9\u00C0-\u024F])",
+            hay_low,
+        )
+    )
+
+
 def _match_consumable_from_inventory(
     text: str,
     inventory: Optional[Sequence[Mapping[str, Any]]],
@@ -461,18 +477,17 @@ def _match_consumable_from_inventory(
         )
         if exact is not None:
             return exact
-        sub = next(
-            (
-                dict(it)
-                for it in inventory
-                if isinstance(it, Mapping)
-                and str(it.get("name") or "").strip()
-                and (pref_low in str(it.get("name") or "").lower() or str(it.get("name") or "").lower() in pref_low)
-            ),
-            None,
-        )
-        if sub is not None:
-            return sub
+        bounded_pref: Optional[Dict[str, Any]] = None
+        bounded_pref_len = 0
+        for it in inventory:
+            if not isinstance(it, Mapping):
+                continue
+            nm = str(it.get("name") or "").strip().lower()
+            if nm and _text_contains_item_boundary(pref_low, nm) and len(nm) > bounded_pref_len:
+                bounded_pref = dict(it)
+                bounded_pref_len = len(nm)
+        if bounded_pref is not None:
+            return bounded_pref
     text_low = str(text or "").strip().lower()
     if not text_low:
         return None
@@ -482,7 +497,7 @@ def _match_consumable_from_inventory(
         if not isinstance(it, Mapping):
             continue
         nm = str(it.get("name") or "").strip().lower()
-        if nm and nm in text_low and len(nm) > best_len:
+        if nm and _text_contains_item_boundary(text_low, nm) and len(nm) > best_len:
             best = dict(it)
             best_len = len(nm)
     return best

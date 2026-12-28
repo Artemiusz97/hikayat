@@ -60,6 +60,7 @@ EXEMPT_OFFERING_WORDS = frozenset(
         "study notes",
         "class notes",
         "story",
+        "stories",
         "alibi",
         "theory",
         "reasoning",
@@ -71,6 +72,7 @@ EXEMPT_OFFERING_WORDS = frozenset(
         "laugh",
         "joke",
         "secret",
+        "secrets",
         "rumor",
         "explanation",
         "complaint",
@@ -194,8 +196,16 @@ _DET_ARTICLES = (
     r"dein|deine|deinen|ein|eine|einen|der|die|das|etwas|"
     r"kamu|awak|sebuah|sebiji|secawan|你的|一杯|一瓶|一块|一些)"
 )
-_PREP_STOPWORDS = r"(?:to|with|for|while|as|in|and|across|before|during|on|about|z|ze|dla|do|na|dengan|kepada|untuk|mit|für|zu|an|给|与|和)"
-_TOK_PATTERN = r"(?!(?:half|some|your|a\s+bite|a\s+piece|a|an|the|swój|swoją|swoje|dein|deine|deinen|ein|eine|einen|der|die|das|secawan|sebiji|sebuah|etwas)\b)(?:[^\W_]|['\-])+"
+_PREP_STOPWORDS = r"(?:to|with|for|while|as|in|and|across|before|during|on|about|into|around|past|over|under|through|toward|towards|z|ze|dla|do|na|dengan|kepada|untuk|mit|für|zu|an|给|与|和)"
+_NON_TARGET_WORDS = (
+    r"half|some|your|a\s+bite|a\s+piece|a|an|the|swój|swoją|swoje|"
+    r"dein|deine|deinen|ein|eine|einen|der|die|das|secawan|sebiji|sebuah|etwas|"
+    r"with|to|for|into|onto|past|through|across|around|about|over|under|behind|beside|between|"
+    r"from|at|on|in|by|of|up|down|out|away|back|off|"
+    r"quietly|silently|slowly|quickly|softly|gently|carefully|secretly|discreetly|stealthily|lightly|calmly|"
+    r"stories|story|secrets|secret|words|thoughts"
+)
+_TOK_PATTERN = rf"(?!(?:{_NON_TARGET_WORDS})\b)(?:[^\W_]|['\-])+"
 _ITEM_SPAN_PATTERN = r"(?:[^\W_]|[ '\-])+"
 
 _OFFER_PAT1 = re.compile(
@@ -203,7 +213,7 @@ _OFFER_PAT1 = re.compile(
     re.I | re.UNICODE,
 )
 _OFFER_PAT1_BARE = re.compile(
-    rf"{_OFFER_VERB_ALT}\s+(?P<target>{_TOK_PATTERN})\s+(?P<rest>{_ITEM_SPAN_PATTERN})",
+    rf"{_OFFER_VERB_ALT}\s+(?P<target>(?!(?:it|this|that|me|us|you|them)\b){_TOK_PATTERN})\s+(?P<rest>{_ITEM_SPAN_PATTERN})",
     re.I | re.UNICODE,
 )
 _OFFER_PAT2 = re.compile(

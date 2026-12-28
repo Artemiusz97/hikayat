@@ -900,7 +900,18 @@ def _match_quick_belt_consumable_for_combat(
         it_name_low = str(it.get("name") or "").strip().lower()
         if not it_name_low:
             continue
-        if it_name_low in hint_clean or (len(hint_clean) >= 4 and hint_clean in it_name_low):
+        is_cjk_it = any("\u4e00" <= ch <= "\u9fff" for ch in it_name_low)
+        matched_it = (
+            (it_name_low in hint_clean)
+            if is_cjk_it
+            else bool(
+                re.search(
+                    rf"(?<![a-zA-Z0-9\u00C0-\u024F]){re.escape(it_name_low)}(?![a-zA-Z0-9\u00C0-\u024F])",
+                    hint_clean,
+                )
+            )
+        )
+        if matched_it:
             overlaps.append(it)
     if len(overlaps) == 1:
         return overlaps[0]
@@ -1007,7 +1018,7 @@ def resolve_player_step(
         if _has_spell_or_magic and _cls_cm in ("snap", "standard", "overcast") and not _cm_locked and _existing_cm in ("", "standard"):
             action = dict(action)
             action["cast_mode"] = _cls_cm
-        elif not action.get("spell_id"):
+        if not action.get("spell_id"):
             _sp_hint = _custom_classified.get("spell_hint") or _custom_classified.get("matched_spell_id")
             _matched_sid = (
                 _match_actor_owned_spell_for_combat(
