@@ -112,7 +112,7 @@ def compute_encounter_target_level(
 
     mod = int(level_modifier or 0)
     if ch_floor > party_lvl and mod < -1:
-        mod = max(-1, int(round(mod / 2.0)))
+        mod = min(-1, int(round(mod / 2.0)))
 
     return max(1, min(MAX_LEVEL, base_target + tier_offset + mod))
 

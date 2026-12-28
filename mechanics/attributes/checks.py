@@ -198,18 +198,18 @@ def evaluate_choice_odds(
         bonuses_list.append({"source": "attribute_edge", "delta": edge_val})
     effective_stat = max(1, eff_stat_pre + edge_val)
 
-    if is_hit_chance:
+    if check_mode in ("always_success", "always_crit_success"):
+        chance = 100
+    elif check_mode in ("always_fail", "always_crit_fail"):
+        chance = 0
+    elif is_hit_chance:
         chance = int(hit_override if hit_override is not None else 100)
     elif is_stealth:
         chance = max(0, min(100, _safe_int(stealth_pct, 0)))
     else:
         chance = compute_difference_chance(effective_stat, requirement, check_mode=check_mode)
         sb_pct = _safe_int(status_bonus_pct, 0)
-        if (
-            sb_pct != 0
-            and requirement > 0
-            and check_mode not in ("always_success", "always_crit_success", "always_fail", "always_crit_fail")
-        ):
+        if sb_pct != 0 and requirement > 0:
             chance = max(0, min(100, chance + sb_pct))
 
     if luck_override is not None:
