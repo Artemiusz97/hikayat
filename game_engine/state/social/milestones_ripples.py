@@ -157,8 +157,9 @@ def evaluate_social_milestone_xp(
             patch_info["dossier_attr_stage"] = int(new_stage)
         if updated_stages:
             patch_info["dossier_xp_stages_awarded"] = updated_stages
+        persisted = True
         if patch_info:
-            db.upsert_contact(
+            persisted = db.upsert_contact(
                 session_id=int(session_id),
                 character_id=eff_char_id,
                 npc_id=npc_id,
@@ -170,7 +171,7 @@ def evaluate_social_milestone_xp(
             or (session.get("host_user_id") if isinstance(session, dict) else 0)
             or 0
         )
-        if total_xp > 0 and user_id:
+        if total_xp > 0 and user_id and bool(persisted):
             # Do not pass a potentially stale `char` snapshot so multiple NPCs in one turn accumulate cleanly.
             levels_gained = list(
                 db.add_xp(

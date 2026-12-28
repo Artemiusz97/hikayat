@@ -871,6 +871,7 @@ async def generate_contact_dm_reply(
             tier_label="Success",
             succeeded=True,
         )
+        dm_edge_hint = "overwhelming_edge"
 
     # Strict prude barrier on NSFW media requests: requires Comfort warming_up+ AND 70+ affinity (auditor score>=60 safe)
     if is_prude and intent in ("nsfw_photo", "nsfw_video", "spicy_ask", "ask_spicy") and (
@@ -883,6 +884,7 @@ async def generate_contact_dm_reply(
             tier_label="Failure",
             succeeded=False
         )
+        dm_edge_hint = "formidable"
 
     # Fetch recent message history and in-game time cleanly off the event loop
     def _load_msg_history_and_time():

@@ -4452,10 +4452,12 @@ async def prepare_and_roll_action(
                     _opp_ct = fetched_contacts_by_low.get(_opp_target_name.lower())
                     if isinstance(_opp_ct, dict):
                         for _ok, _ov in _opp_ct.items():
-                            if _ok == "basic_info" and isinstance(_ov, dict) and isinstance(_opp_rec.get("basic_info"), dict):
-                                _m_bi_o = dict(_opp_rec["basic_info"])
-                                _m_bi_o.update(_ov)
-                                _opp_rec["basic_info"] = _m_bi_o
+                            if _ok in ("basic_info", "appearance") and isinstance(_ov, dict) and isinstance(_opp_rec.get(_ok), dict):
+                                _m_sub_o = dict(_opp_rec[_ok])
+                                for _sk, _sv in _ov.items():
+                                    if _sv not in (None, "", [], {}) or _sk not in _m_sub_o:
+                                        _m_sub_o[_sk] = _sv
+                                _opp_rec[_ok] = _m_sub_o
                             elif _ov not in (None, "", [], {}) or _ok not in _opp_rec:
                                 _opp_rec[_ok] = _ov
                 if not _opp_rec.get("name"):
@@ -4484,15 +4486,15 @@ async def prepare_and_roll_action(
                     or "friendly"
                 ).strip().lower()
                 _lbl_cat_low = label_text.lower()
-                if any(w in _lbl_cat_low for w in ("bluff", "lie", "fib", "excuse", "deceive")):
-                    _opp_cat = "bluff"
-                elif any(w in _lbl_cat_low for w in ("call bluff", "call out", "read intent")):
+                if re.search(r"\b(?:call\s+bluff|call\s+out|read\s+intent)\b", _lbl_cat_low):
                     _opp_cat = "call_bluff"
-                elif any(w in _lbl_cat_low for w in ("intimidat", "threaten")):
+                elif re.search(r"\b(?:bluff|lie|lies|lied|fib|excuse|deceive)\b", _lbl_cat_low):
+                    _opp_cat = "bluff"
+                elif re.search(r"\b(?:intimidat\w*|threaten\w*)\b", _lbl_cat_low):
                     _opp_cat = "intimidate"
-                elif any(w in _lbl_cat_low for w in ("flirt", "charm", "seduc")):
+                elif re.search(r"\b(?:flirt\w*|charm\w*|seduc\w*)\b", _lbl_cat_low):
                     _opp_cat = "flirty"
-                elif any(w in _lbl_cat_low for w in ("persuad", "debate", "convince", "argue")):
+                elif re.search(r"\b(?:persuad\w*|debate\w*|convince\w*|argue\w*)\b", _lbl_cat_low):
                     _opp_cat = "persuade"
                 elif _raw_opp_cat in ("dialogue", "social", ""):
                     _opp_cat = "friendly"
@@ -4513,27 +4515,70 @@ async def prepare_and_roll_action(
                     ] if inventory is not None else None,
                     player_status_effects=char.get("status_effects") if isinstance(char, Mapping) else None,
                 )
+                _opp_openness = str(getattr(_opp_soc_prof, "openness_tier", "moderate") or "moderate").strip().lower()
+                _opp_comfort = str(getattr(_opp_soc_prof, "comfort_stage", "guarded") or "guarded").strip().lower()
+                _opp_is_guarded_prude = bool(_opp_openness == "prude" and _opp_comfort == "guarded")
+                _opp_topic_id = str(
+                    _custom_social_topic_id or chosen.get("social_topic_id") or chosen.get("topic_id") or ""
+                ).strip()
                 _opp_cons = _compute_opp_cons(
                     char.get("status_effects") if isinstance(char, Mapping) else (),
                     _opp_rec.get("status_effects"),
                     _opp_cat,
+                    topic_id=_opp_topic_id,
                     clear_the_air_required=(_opp_cat == "clear_the_air"),
+                    is_guarded_prude=_opp_is_guarded_prude,
                 )
                 _opp_vibe_lev = 0 if _opp_cat == "clear_the_air" else _compute_opp_vibe_lev(
                     _opp_soc_prof, consumable_dc_mod=int(_opp_cons["dc_mod"])
                 )
                 _opp_rel_mod = 0
-                if _opp_cat == "flirty":
-                    if _opp_score >= 160:
-                        _opp_rel_mod = -2
-                    elif _opp_score >= 100:
-                        _opp_rel_mod = -1
+                if _opp_cat in ("flirty", "lewd"):
+                    if _opp_cat == "flirty":
+                        if _opp_score >= 160:
+                            _opp_rel_mod = -2
+                        elif _opp_score >= 100:
+                            _opp_rel_mod = -1
+                    if _opp_openness == "shameless":
+                        _opp_rel_mod -= 2
+                    elif _opp_openness == "bold":
+                        _opp_rel_mod -= 1
+                    elif _opp_openness == "prude" and _opp_cat == "flirty":
+                        if _opp_comfort == "guarded":
+                            _opp_rel_mod += 2
+                        elif _opp_comfort == "warming_up":
+                            _opp_rel_mod += 1
                 elif _opp_cat == "deep" and _opp_score >= 120:
                     _opp_rel_mod = -1
+                _opp_veil_mod = 0
+                if _opp_topic_id:
+                    from mechanics.characters.rosters.anomalous_npc_tags import (
+                        TAG_CIVILIAN as _TAG_CIV_OPP,
+                        classify_anomalous_npc_tag as _cls_anom_opp,
+                    )
+                    from mechanics.characters.traits import resolve_topic_id as _res_topic_opp
+
+                    _opp_eff_priv = str(_effective_dialogue_privacy or "public").strip().lower()
+                    if _res_topic_opp(_opp_topic_id) == "anomalies_occult" and _opp_eff_priv == "public":
+                        _opp_room_npcs = (
+                            (session.get("npcs_present") or session.get("current_npcs") or ())
+                            if isinstance(session, dict)
+                            else ()
+                        )
+                        _opp_tgt_low = _opp_target_name.lower()
+                        _opp_has_civ_bystander = any(
+                            isinstance(_rn_v, dict)
+                            and str(_rn_v.get("name") or "").strip().lower() not in ("", _opp_tgt_low)
+                            and _cls_anom_opp(_rn_v, session_id=0, scen_key=_opp_scen, read_only=True) == _TAG_CIV_OPP
+                            for _rn_v in _opp_room_npcs
+                        )
+                        if _opp_has_civ_bystander:
+                            _opp_veil_mod = 2
                 _opp_raw_mod = (
                     _cs_trait_cat_dc
                     + _cs_priv_cat_dc
                     + _opp_rel_mod
+                    + _opp_veil_mod
                     + _opp_mood_dc_mod
                     + int(_opp_cons["dc_mod"])
                     + _opp_vibe_lev
