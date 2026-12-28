@@ -13,6 +13,7 @@ Does not belong here: SQLite access (`db/`), turn orchestration (`services/`),
 API delivery (`api/`), `content.character_data`, or `mechanics/characters/rosters/`.
 """
 
+from functools import lru_cache
 import hashlib
 import random
 import re
@@ -283,6 +284,14 @@ _COMBATANT_ROLE_TOKENS: tuple[str, ...] = (
     "exorcist",
 )
 
+_CHILD_ROLE_TOKENS: tuple[str, ...] = (
+    "child",
+    "elementary",
+    "middle school",
+    "toddler",
+    "kid",
+)
+
 
 def _seeded_rng(world_seed: int, npc_id: str, salt: str = "") -> random.Random:
     seed_str = f"{int(world_seed)}:{str(npc_id or '')}:{salt}"
@@ -298,10 +307,28 @@ def _resolve_stature_band(level: int) -> str:
     return "Mythic"
 
 
+@lru_cache(maxsize=64)
+def _compile_token_pattern(tokens: tuple[str, ...]) -> re.Pattern[str]:
+    parts: list[str] = []
+    for raw_tok in tokens:
+        tok = str(raw_tok or "").strip().lower()
+        if not tok:
+            continue
+        words = tok.split()
+        if len(words) > 1:
+            parts.append(r"\b" + r"\s+".join(re.escape(word) for word in words) + r"\b")
+        else:
+            parts.append(r"\b" + re.escape(tok) + r"\b")
+    if not parts:
+        return re.compile(r"(?!)")
+    return re.compile("|".join(parts))
+
+
 def _has_any_token(text: str, tokens: Sequence[str]) -> bool:
-    if not text:
+    if not text or not tokens:
         return False
-    return any(tok in text for tok in tokens)
+    pattern = _compile_token_pattern(tuple(tokens))
+    return bool(pattern.search(text))
 
 
 def _is_long_lived_race(race: str, long_lived_race_tokens: Collection[str] | None) -> bool:
@@ -402,7 +429,7 @@ def _compute_signal_a_range(
     is_folklore_local: bool,
 ) -> tuple[str, int, int]:
     """Return `(tier_band_name, min_lvl, max_lvl)` before Signal B/C/D adjustments."""
-    if age_group_low == "child" or _has_any_token(role_low, ("child", "elementary", "middle school", "toddler", "kid")):
+    if age_group_low == "child" or _has_any_token(role_low, _CHILD_ROLE_TOKENS):
         return ("child", 1, 3)
 
     if agent_tier >= 1:
@@ -569,9 +596,7 @@ def generate_npc_intrinsic_profile(
 
     long_lived = _is_long_lived_race(race, long_lived_race_tokens)
     is_elder_or_long_lived = age_low == "elder" or long_lived
-    is_child = age_low == "child" or _has_any_token(
-        role_low, ("child", "elementary", "middle school", "toddler", "kid")
-    )
+    is_child = age_low == "child" or _has_any_token(role_low, _CHILD_ROLE_TOKENS)
 
     band_name, base_lo, base_hi = _compute_signal_a_range(
         role_low=role_low,
