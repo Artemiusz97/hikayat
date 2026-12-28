@@ -15,6 +15,15 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import db
 from content import scenario_data
+from mechanics.attributes import (
+    compute_role_vitals,
+    generate_npc_intrinsic_profile,
+    scale_virtual_loadout,
+)
+from mechanics.characters.rosters.roster_tags import (
+    LONG_LIVED_RACE_TOKENS,
+    derive_age_group,
+)
 
 TAG_SPECIAL_AGENT = "special_agent"
 TAG_CIVILIAN = "civilian"
@@ -638,86 +647,190 @@ def compute_special_agent_combat_stats(
     faction_id: str = "",
     is_party_companion: bool = False,
     seed_str: str = "",
+    *,
+    world_seed: int = 0,
+    npc_id: str = "",
+    race: str = "human",
+    age_group: str = "",
+    traits: Tuple[str, ...] | List[str] = (),
+    override_intrinsic_profile: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Computes Tier-scaled dedicated HP, MP, 7-stat spread, and faction weapon for a Special Agent.
-    - Tier 1 starts at 130 HP / 60 MP up to Tier 5 at 290 HP / 165 MP.
-    - When recruited as a party companion, adds player-level scaling (+12 HP & +6 MP per level > 1).
+    Computes unified intrinsic Level, 1-10 Core Attributes, role-scaled HP/MP,
+    and level-scaled virtual weapon/armor profiles for a Special Agent.
     """
     tier_clamped = max(1, min(5, int(agent_tier or 1)))
     lvl_clamped = max(1, int(player_level or 1))
-    base_hp, base_mp = SPECIAL_AGENT_TIER_VITALS.get(tier_clamped, (130, 60))
+    eff_npc_id = str(npc_id or seed_str or f"{faction_id}:{agent_class}:{tier_clamped}").strip().lower()
+    eff_age = str(age_group or "").strip() or derive_age_group(
+        role=agent_class,
+        agent_tier=tier_clamped,
+        scen_key="anomalous_incursions",
+    )
 
-    if is_party_companion and lvl_clamped > 1:
-        base_hp += (lvl_clamped - 1) * 12
-        base_mp += (lvl_clamped - 1) * 6
-
-    cls_low = str(agent_class or "").lower()
-    if any(k in cls_low for k in ("exorcist", "ritual", "technomancer", "analyst", "forensics", "esper", "hex", "ward")):
-        primary = ("INT", "PER", "CHA")
-    elif any(k in cls_low for k in ("breacher", "vanguard", "brawler", "sentinel", "marshal")):
-        primary = ("STR", "END", "AGI")
-    elif any(k in cls_low for k in ("assassin", "ronin", "sniper", "hunter", "stalker", "hound")):
-        primary = ("AGI", "PER", "STR")
+    if (
+        isinstance(override_intrinsic_profile, dict)
+        and isinstance(override_intrinsic_profile.get("stats"), dict)
+        and override_intrinsic_profile.get("intrinsic_level")
+    ):
+        base_prof = dict(override_intrinsic_profile)
     else:
-        primary = ("PER", "AGI", "INT")
+        base_prof = generate_npc_intrinsic_profile(
+            eff_npc_id,
+            world_seed=int(world_seed or 0),
+            role=agent_class or "Special Agent",
+            agent_tier=tier_clamped,
+            age_group=eff_age,
+            race=str(race or "human"),
+            traits=tuple(traits or ()),
+            entity_type="special_agent",
+            scenario="anomalous_incursions",
+            long_lived_race_tokens=LONG_LIVED_RACE_TOKENS,
+        )
 
-    base_floor = 3 + (tier_clamped // 2)
-    stats: Dict[str, int] = {
-        "STR": base_floor,
-        "PER": base_floor,
-        "END": base_floor,
-        "CHA": base_floor,
-        "INT": base_floor,
-        "AGI": base_floor,
-        "LUK": base_floor,
+    intrinsic_level = max(1, int(base_prof["intrinsic_level"]))
+    intrinsic_stats: Dict[str, int] = {
+        str(k): int(v) for k, v in dict(base_prof["stats"]).items()
     }
-    extra_budget = 6 + (tier_clamped * 4) + (max(0, lvl_clamped - 1) * 2 if is_party_companion else 0)
-    rng = random.Random(_stable_hash(f"sa_stats:{seed_str}:{tier_clamped}:{agent_class}"))
-    all_keys = ["STR", "PER", "END", "CHA", "INT", "AGI", "LUK"]
-    weights = [4 if k in primary else 1 for k in all_keys]
-    for _ in range(extra_budget):
-        pick = rng.choices(all_keys, weights=weights, k=1)[0]
-        stats[pick] = min(18, stats[pick] + 1)
 
-    weapon = resolve_special_agent_weapon_profile(faction_id, agent_class, tier_clamped, _stable_hash(seed_str))
-    effective_level = max(tier_clamped * 2 - 1, lvl_clamped if is_party_companion else 1)
+    if is_party_companion and lvl_clamped > intrinsic_level:
+        effective_level = lvl_clamped
+        scaled_prof = generate_npc_intrinsic_profile(
+            eff_npc_id,
+            world_seed=int(world_seed or 0),
+            role=agent_class or "Special Agent",
+            agent_tier=tier_clamped,
+            age_group=eff_age,
+            race=str(race or "human"),
+            traits=tuple(traits or ()),
+            entity_type="special_agent",
+            scenario="anomalous_incursions",
+            override_level=effective_level,
+            long_lived_race_tokens=LONG_LIVED_RACE_TOKENS,
+        )
+        stats: Dict[str, int] = {str(k): int(v) for k, v in dict(scaled_prof["stats"]).items()}
+    else:
+        effective_level = intrinsic_level
+        stats = dict(intrinsic_stats)
+
+    max_hp, max_mp = compute_role_vitals(
+        effective_level,
+        stats,
+        role_tier="special_agent",
+    )
+    weapon = resolve_special_agent_weapon_profile(
+        faction_id,
+        agent_class,
+        tier_clamped,
+        _stable_hash(seed_str or eff_npc_id),
+    )
+    v_loadout = scale_virtual_loadout(
+        agent_class or "Special Agent",
+        effective_level,
+        tier_rank=tier_clamped,
+        base_profile=weapon,
+        is_special_agent=True,
+    )
+    weapon["atk_bonus"] = int(v_loadout["atk_bonus"])
+    weapon["matk_bonus"] = int(v_loadout["matk_bonus"])
+    weapon["armor_pen"] = float(v_loadout["armor_penetration"])
+    armor_profile = {
+        "base_dt": int(v_loadout["base_dt"]),
+        "base_magic_dt": int(v_loadout["base_magic_dt"]),
+        "armor_class": "Tactical",
+    }
 
     return {
-        "hp": base_hp,
-        "max_hp": base_hp,
-        "mp": base_mp,
-        "max_mp": base_mp,
+        "hp": max_hp,
+        "max_hp": max_hp,
+        "mp": max_mp,
+        "max_mp": max_mp,
         "level": effective_level,
+        "intrinsic_level": intrinsic_level,
+        "intrinsic_stats": intrinsic_stats,
+        "role_tier": "special_agent",
         "stats": stats,
         "weapon_profile": weapon,
+        "armor_profile": armor_profile,
     }
 
 
-def compute_civilian_combat_stats(role_text: str = "", seed_str: str = "") -> Dict[str, Any]:
+def compute_civilian_combat_stats(
+    role_text: str = "",
+    seed_str: str = "",
+    *,
+    world_seed: int = 0,
+    npc_id: str = "",
+    race: str = "human",
+    age_group: str = "",
+    traits: Tuple[str, ...] | List[str] = (),
+    override_intrinsic_profile: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
     """
-    Computes fixed Civilian vitals: strictly 100 HP, 0 MP, zero abilities, mundane stats,
-    and a role-based mundane/improvised weapon.
+    Computes unified Civilian vitals (0 MP, role_tier == 'civilian'),
+    1-10 Core Attributes, and level-scaled mundane loadout.
     """
     weapon = resolve_civilian_weapon_profile(role_text, seed_str=seed_str)
-    is_armed = bool(weapon.get("is_armed_role"))
-    stats = {
-        "STR": 4 if is_armed else 2,
-        "PER": 4 if is_armed else 3,
-        "END": 3 if is_armed else 2,
-        "CHA": 3,
-        "INT": 3,
-        "AGI": 3 if is_armed else 2,
-        "LUK": 3,
+    eff_npc_id = str(npc_id or seed_str or role_text or "civilian").strip().lower()
+    eff_age = str(age_group or "").strip() or derive_age_group(
+        role=role_text,
+        scen_key="anomalous_incursions",
+    )
+
+    if (
+        isinstance(override_intrinsic_profile, dict)
+        and isinstance(override_intrinsic_profile.get("stats"), dict)
+        and override_intrinsic_profile.get("intrinsic_level")
+    ):
+        prof = dict(override_intrinsic_profile)
+    else:
+        prof = generate_npc_intrinsic_profile(
+            eff_npc_id,
+            world_seed=int(world_seed or 0),
+            role=role_text,
+            age_group=eff_age,
+            race=str(race or "human"),
+            traits=tuple(traits or ()),
+            entity_type="civilian",
+            scenario="anomalous_incursions",
+            long_lived_race_tokens=LONG_LIVED_RACE_TOKENS,
+        )
+
+    lvl = max(1, int(prof["intrinsic_level"]))
+    stats: Dict[str, int] = {str(k): int(v) for k, v in dict(prof["stats"]).items()}
+    max_hp, max_mp = compute_role_vitals(
+        lvl,
+        stats,
+        role_tier="civilian",
+        is_civilian=True,
+        is_mundane=True,
+    )
+    v_loadout = scale_virtual_loadout(
+        "Civilian",
+        lvl,
+        tier_rank=1,
+        base_profile=weapon,
+        is_civilian=True,
+    )
+    weapon["atk_bonus"] = int(v_loadout["atk_bonus"])
+    weapon["matk_bonus"] = 0
+    armor_profile = {
+        "base_dt": int(v_loadout["base_dt"]),
+        "base_magic_dt": int(v_loadout["base_magic_dt"]),
+        "armor_class": "Unarmored",
     }
     return {
-        "hp": CIVILIAN_BASE_HP,
-        "max_hp": CIVILIAN_BASE_HP,
-        "mp": CIVILIAN_BASE_MP,
-        "max_mp": CIVILIAN_BASE_MP,
-        "level": 1,
+        "hp": max_hp,
+        "max_hp": max_hp,
+        "mp": max_mp,
+        "max_mp": max_mp,
+        "level": lvl,
+        "intrinsic_level": lvl,
+        "intrinsic_stats": dict(stats),
+        "role_tier": "civilian",
         "stats": stats,
         "weapon_profile": weapon,
+        "armor_profile": armor_profile,
         "innate_abilities": [],
     }
 
@@ -814,8 +927,24 @@ def hydrate_anomalous_npc_profile(
         or ""
     ).strip()
 
+    w_seed = db.get_session_world_seed(session_id, session=preloaded_session) if session_id else 0
+    npc_id_val = str(entity.get("npc_id") or name or "").strip().lower().replace(" ", "_")
+    race_val = str(entity.get("race") or basic.get("race") or "human").strip() or "human"
+    age_val = str(entity.get("age_group") or basic.get("age_group") or "").strip()
+    cached_ip = basic.get("intrinsic_profile") if isinstance(basic.get("intrinsic_profile"), dict) else None
+    traits_val = list(entity.get("traits") or entity.get("unlocked_traits") or basic.get("traits") or ())
+
     if tag == TAG_FOLKLORE_LOCAL:
-        fl_stats = compute_civilian_combat_stats(role_text=role_text, seed_str=f"{session_id}:{name.lower()}")
+        fl_stats = compute_civilian_combat_stats(
+            role_text=role_text,
+            seed_str=f"{session_id}:{name.lower()}",
+            world_seed=w_seed,
+            npc_id=npc_id_val,
+            race=race_val,
+            age_group=age_val,
+            traits=traits_val,
+            override_intrinsic_profile=cached_ip,
+        )
         return {
             "anomalous_npc_tag": TAG_FOLKLORE_LOCAL,
             "anomalous_tag_label": format_anomalous_tag_label(TAG_FOLKLORE_LOCAL),
@@ -1018,6 +1147,12 @@ def hydrate_anomalous_npc_profile(
             faction_id=faction_id,
             is_party_companion=is_party_companion,
             seed_str=f"{session_id}:{name.lower()}",
+            world_seed=w_seed,
+            npc_id=npc_id_val,
+            race=race_val,
+            age_group=age_val,
+            traits=traits_val,
+            override_intrinsic_profile=cached_ip,
         )
         return {
             "anomalous_npc_tag": TAG_SPECIAL_AGENT,
@@ -1045,7 +1180,16 @@ def hydrate_anomalous_npc_profile(
         }
 
     # Civilian Branch
-    civ_stats = compute_civilian_combat_stats(role_text=role_text, seed_str=f"{session_id}:{name.lower()}")
+    civ_stats = compute_civilian_combat_stats(
+        role_text=role_text,
+        seed_str=f"{session_id}:{name.lower()}",
+        world_seed=w_seed,
+        npc_id=npc_id_val,
+        race=race_val,
+        age_group=age_val,
+        traits=traits_val,
+        override_intrinsic_profile=cached_ip,
+    )
     return {
         "anomalous_npc_tag": TAG_CIVILIAN,
         "anomalous_tag_label": "Civilian",
@@ -1216,18 +1360,19 @@ def build_anomalous_human_combatant_enemy(
     return {
         "name": name,
         "archetype": "Civilian Combatant",
-        "level": 1,
+        "level": int(prof.get("level") or 1),
         "tier_rank": 1,
-        "hp": CIVILIAN_BASE_HP,
-        "max_hp": CIVILIAN_BASE_HP,
-        "mp": CIVILIAN_BASE_MP,
-        "max_mp": CIVILIAN_BASE_MP,
+        "hp": int(prof.get("hp") or CIVILIAN_BASE_HP),
+        "max_hp": int(prof.get("max_hp") or CIVILIAN_BASE_HP),
+        "mp": 0,
+        "max_mp": 0,
         "stats": prof["stats"],
         "anomalous_npc_tag": TAG_CIVILIAN,
         "is_special_agent": False,
         "is_human_npc": True,
         "innate_abilities": [],
         "weapon_profile": weapon,
+        "armor_profile": dict(prof.get("armor_profile") or {"base_dt": 2, "base_magic_dt": 2, "armor_class": "Unarmored"}),
         "intent": f"Brandishing {weapon['name']} in mundane combat",
         "status_effects": list(entity.get("status_effects") or []),
         "weaknesses": [],

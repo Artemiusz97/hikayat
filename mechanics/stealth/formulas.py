@@ -6,11 +6,17 @@ Computes opposed stealth ratings (Player Agility/Luck vs Sentry Perception),
 armor noise penalties, companion interference, environmental lighting concealment,
 and sensory separation for optical invisibility.
 """
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import json
 import random
 import re
 
+from mechanics.attributes import generate_npc_intrinsic_profile
+from mechanics.characters.rosters.roster_tags import (
+    LONG_LIVED_RACE_TOKENS,
+    derive_age_group,
+    normalize_age_group,
+)
 from mechanics.system.skill_check import CheckResult
 from content import character_data as cd
 from mechanics.items.mods import resolve_item_mod_bonuses
@@ -566,9 +572,135 @@ def _extract_actor_stat(actor_stats: Dict[str, Any], upper_key: str, lower_key: 
 STEALTH_ENV_SWING_CAP = 20
 
 
+def _extract_intrinsic_per_from_entity(
+    entity: Mapping[str, Any],
+    *,
+    world_seed: int = 0,
+    scenario: str = "fantasy",
+) -> int:
+    """Resolve an NPC/sentry's explicit or procedural intrinsic `PER` (`1-10`)."""
+    t_stats = entity.get("stats") if isinstance(entity.get("stats"), Mapping) else entity
+    for k in ("PER", "per", "per_"):
+        if k in t_stats and t_stats[k] is not None:
+            try:
+                return max(1, int(t_stats[k]))
+            except (TypeError, ValueError):
+                pass
+
+    raw_basic = entity.get("basic_info")
+    basic: Mapping[str, Any] = {}
+    if isinstance(raw_basic, Mapping):
+        basic = raw_basic
+    elif isinstance(entity.get("basic_info_json"), str) and entity.get("basic_info_json"):
+        try:
+            parsed = json.loads(str(entity["basic_info_json"]))
+            if isinstance(parsed, Mapping):
+                basic = parsed
+        except Exception:
+            basic = {}
+
+    ip = basic.get("intrinsic_profile")
+    if isinstance(ip, Mapping) and isinstance(ip.get("stats"), Mapping) and ip["stats"].get("PER") is not None:
+        try:
+            return max(1, int(ip["stats"]["PER"]))
+        except (TypeError, ValueError):
+            pass
+
+    name = str(entity.get("name") or "").strip()
+    npc_id = str(entity.get("npc_id") or name or "sentry").strip().lower().replace(" ", "_")
+    role = str(entity.get("role") or entity.get("occupation") or basic.get("role") or basic.get("occupation") or "").strip()
+    grade = str(entity.get("grade") or basic.get("grade") or "").strip()
+    faction_rank = int(entity.get("faction_rank") or basic.get("faction_rank") or 0)
+    agent_tier = int(entity.get("agent_tier") or basic.get("agent_tier") or 0)
+    race = str(entity.get("race") or basic.get("race") or "human").strip() or "human"
+    age_group = normalize_age_group(entity.get("age_group") or basic.get("age_group")) or derive_age_group(
+        grade=grade,
+        role=role,
+        social_role_type=str(entity.get("social_role_type") or basic.get("social_role_type") or ""),
+        scen_key=scenario,
+        agent_tier=agent_tier,
+    )
+    raw_traits = entity.get("traits") or entity.get("unlocked_traits") or basic.get("traits") or ()
+    traits = tuple(str(t).strip() for t in raw_traits if str(t or "").strip()) if isinstance(raw_traits, Sequence) and not isinstance(raw_traits, (str, bytes)) else ()
+    raw_override = entity.get("override_level") or basic.get("override_level")
+    override_level = int(raw_override) if raw_override is not None else None
+    tag_low = str(entity.get("anomalous_npc_tag") or basic.get("anomalous_npc_tag") or "").strip().lower()
+    entity_type = str(
+        entity.get("entity_type")
+        or basic.get("entity_type")
+        or ("special_agent" if (agent_tier > 0 or tag_low == "special_agent") else "civilian")
+    ).strip().lower()
+    if entity_type not in ("civilian", "special_agent", "minion", "standard", "elite", "miniboss", "boss"):
+        entity_type = "special_agent" if agent_tier > 0 else "civilian"
+
+    prof = generate_npc_intrinsic_profile(
+        npc_id,
+        world_seed=int(world_seed or 0),
+        role=role,
+        grade=grade,
+        faction_rank=faction_rank,
+        agent_tier=agent_tier,
+        age_group=age_group,
+        race=race,
+        traits=traits,
+        is_unique_proprietor=bool(entity.get("is_unique_proprietor") or basic.get("is_unique_proprietor")),
+        has_hidden_secret=bool(entity.get("has_hidden_secret") or basic.get("hidden_secret") or basic.get("has_hidden_secret")),
+        is_hidden_awakened=bool(entity.get("is_hidden_awakened") or basic.get("hidden_awakened") or basic.get("is_hidden_awakened")),
+        is_anomalous_entity=bool(entity.get("is_anomalous_entity") or basic.get("is_anomalous_entity") or tag_low == "anomaly_entity"),
+        is_folklore_local=bool(entity.get("is_folklore_local") or basic.get("is_folklore_local") or tag_low == "folklore_local"),
+        entity_type=entity_type,
+        scenario=scenario,
+        override_level=override_level,
+        long_lived_race_tokens=LONG_LIVED_RACE_TOKENS,
+    )
+    return max(1, int((prof.get("stats") or {}).get("PER", 3) or 3))
+
+
+def resolve_highest_npc_per(
+    present_npcs: Optional[Sequence[Mapping[str, Any]]] = None,
+    *,
+    target_entity: Optional[Mapping[str, Any]] = None,
+    session: Optional[Mapping[str, Any]] = None,
+    default_per: int = 3,
+) -> int:
+    """Resolve the highest intrinsic `PER` among present NPCs, enemies, or `target_entity`."""
+    world_seed = int(session.get("world_seed") or session.get("id") or 0) if isinstance(session, Mapping) else 0
+    scenario = str(session.get("scenario") or "fantasy") if isinstance(session, Mapping) else "fantasy"
+
+    if isinstance(target_entity, Mapping) and (
+        target_entity.get("stats")
+        or target_entity.get("PER") is not None
+        or target_entity.get("per") is not None
+        or target_entity.get("per_") is not None
+        or target_entity.get("name")
+        or target_entity.get("npc_id")
+        or target_entity.get("role")
+    ):
+        return _extract_intrinsic_per_from_entity(target_entity, world_seed=world_seed, scenario=scenario)
+
+    candidates: List[Mapping[str, Any]] = []
+    if present_npcs is not None:
+        candidates.extend(c for c in present_npcs if isinstance(c, Mapping))
+    elif isinstance(session, Mapping):
+        for raw_e in (session.get("nearby_enemies") or session.get("monsters") or ()):
+            if isinstance(raw_e, Mapping) and int(raw_e.get("hp", 1) or 0) > 0:
+                candidates.append(raw_e)
+        for raw_n in (session.get("current_npcs") or ()):
+            if isinstance(raw_n, Mapping):
+                candidates.append(raw_n)
+
+    if not candidates:
+        return max(1, int(default_per or 3))
+
+    return max(
+        _extract_intrinsic_per_from_entity(cand, world_seed=world_seed, scenario=scenario)
+        for cand in candidates
+    )
+
+
 def calculate_opposed_stealth_odds(
     actor_stats: Dict[str, Any],
-    target_per: int = 3,
+    target_per: Optional[int] = None,
     equipped_items: Optional[List[Dict[str, Any]]] = None,
     current_minute: Optional[int] = None,
     party: Optional[List[Any]] = None,
@@ -584,6 +716,9 @@ def calculate_opposed_stealth_odds(
     weather_modifiers: Optional[Mapping[str, Any]] = None,
     season: Optional[str] = None,
     target_statuses: Optional[Any] = None,
+    session: Optional[Mapping[str, Any]] = None,
+    present_npcs: Optional[Sequence[Mapping[str, Any]]] = None,
+    target_entity: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Computes deterministic success chance for an opposed stealth contest.
@@ -593,7 +728,15 @@ def calculate_opposed_stealth_odds(
     """
     agi = _extract_actor_stat(actor_stats, "AGI", "agi", "agi_", cd.BASE_STAT_VALUE)
     luk = _extract_actor_stat(actor_stats, "LUK", "luk", "luk", cd.BASE_STAT_VALUE)
-    sentry_per = max(1, int(target_per or 3))
+    if target_per is not None:
+        sentry_per = max(1, int(target_per or 3))
+    else:
+        sentry_per = resolve_highest_npc_per(
+            present_npcs,
+            target_entity=target_entity,
+            session=session,
+            default_per=3,
+        )
 
     armor_noise, gear_stealth_bonus = calculate_armor_noise(equipped_items, weather_modifiers=weather_modifiers)
     companion_penalty = calculate_companion_noise_penalty(party, weather_modifiers=weather_modifiers)
@@ -736,7 +879,7 @@ def calculate_opposed_stealth_odds(
 
 def resolve_opposed_stealth_check(
     actor_stats: Dict[str, Any],
-    target_per: int = 3,
+    target_per: Optional[int] = None,
     equipped_items: Optional[List[Dict[str, Any]]] = None,
     current_minute: Optional[int] = None,
     party: Optional[List[Any]] = None,
@@ -754,6 +897,9 @@ def resolve_opposed_stealth_check(
     weather_modifiers: Optional[Mapping[str, Any]] = None,
     season: Optional[str] = None,
     target_statuses: Optional[Any] = None,
+    session: Optional[Mapping[str, Any]] = None,
+    present_npcs: Optional[Sequence[Mapping[str, Any]]] = None,
+    target_entity: Optional[Mapping[str, Any]] = None,
 ) -> Tuple[CheckResult, Dict[str, Any]]:
     """
     Executes an opposed stealth roll and returns the canonical (CheckResult, odds_meta).
@@ -775,6 +921,9 @@ def resolve_opposed_stealth_check(
         weather_modifiers=weather_modifiers,
         season=season,
         target_statuses=target_statuses,
+        session=session,
+        present_npcs=present_npcs,
+        target_entity=target_entity,
     )
 
     chance = odds["success_chance"]

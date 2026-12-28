@@ -7,8 +7,9 @@ from fastapi import APIRouter, HTTPException, Request
 import db
 from db import adb
 import game_engine
+from mechanics.attributes import generate_npc_intrinsic_profile
+from mechanics.characters.rosters.roster_tags import LONG_LIVED_RACE_TOKENS
 from mechanics.combat.loadouts import (
-    build_combatant_stat_sheet,
     compute_companion_vitals,
     ensure_combatant_loadout,
 )
@@ -204,12 +205,52 @@ async def _execute_manage_party_companion(req: CompanionPartyRequest):
     rec_cost = get_recruitment_cost(score, level=char_level)
     char_gold = int(char_row.get("gold", 0) or 0) if char_row else 0
     role_label = str(basic_info.get("role") or basic_info.get("occupation") or matched_contact.get("role") or "Companion")
-    comp_stats = build_combatant_stat_sheet(char_level, role_label, role_tier="companion")
-    comp_max_hp, comp_max_mp = compute_companion_vitals(char_level, comp_stats, is_civilian=False)
+    intrinsic_prof = await adb(
+        db.resolve_npc_intrinsic_profile,
+        req.session_id,
+        matched_contact,
+        scenario=scen_key,
+    )
+    intrinsic_lvl = max(1, int(intrinsic_prof.get("intrinsic_level") or 1))
+    intrinsic_stats = {str(k): int(v) for k, v in dict(intrinsic_prof.get("stats") or {}).items()}
+    effective_lvl = max(intrinsic_lvl, char_level)
+    if effective_lvl > intrinsic_lvl:
+        w_seed = await adb(db.get_session_world_seed, req.session_id, session=session)
+        npc_id_key = str(matched_contact.get("npc_id") or npc_name).strip().lower().replace(" ", "_")
+        npc_traits = tuple(
+            str(t).strip()
+            for t in (matched_contact.get("unlocked_traits") or matched_contact.get("traits") or ())
+            if str(t or "").strip()
+        )
+        scaled_prof = generate_npc_intrinsic_profile(
+            npc_id_key,
+            world_seed=w_seed,
+            role=role_label,
+            grade=str(basic_info.get("grade") or matched_contact.get("grade") or ""),
+            faction_rank=int(basic_info.get("faction_rank") or matched_contact.get("faction_rank") or 0),
+            agent_tier=int(basic_info.get("agent_tier") or matched_contact.get("agent_tier") or 0),
+            age_group=str(basic_info.get("age_group") or matched_contact.get("age_group") or "young_adult"),
+            race=str(matched_contact.get("race") or basic_info.get("race") or "human"),
+            traits=npc_traits,
+            is_unique_proprietor=bool(matched_contact.get("is_unique_proprietor") or basic_info.get("is_unique_proprietor")),
+            has_hidden_secret=bool(basic_info.get("hidden_secret") or basic_info.get("has_hidden_secret")),
+            is_hidden_awakened=bool(basic_info.get("hidden_awakened") or basic_info.get("is_hidden_awakened")),
+            entity_type="companion",
+            scenario=scen_key,
+            override_level=effective_lvl,
+            long_lived_race_tokens=LONG_LIVED_RACE_TOKENS,
+        )
+        comp_stats = {str(k): int(v) for k, v in dict(scaled_prof.get("stats") or {}).items()}
+    else:
+        comp_stats = dict(intrinsic_stats)
+
+    comp_max_hp, comp_max_mp = compute_companion_vitals(effective_lvl, comp_stats, is_civilian=False)
     comp_hp = comp_max_hp
     comp_mp = comp_max_mp
     extra_companion_fields = {
-        "level": char_level,
+        "level": effective_lvl,
+        "intrinsic_level": intrinsic_lvl,
+        "intrinsic_stats": intrinsic_stats,
         "stats": comp_stats,
     }
 
@@ -224,6 +265,10 @@ async def _execute_manage_party_companion(req: CompanionPartyRequest):
         comp_max_hp = int(eval_res.get("max_hp", comp_hp) or comp_hp)
         comp_mp = int(eval_res.get("mp", comp_max_mp) or comp_max_mp)
         comp_max_mp = int(eval_res.get("max_mp", comp_mp) or comp_mp)
+        eval_lvl = max(1, int(eval_res.get("level") or effective_lvl))
+        eval_stats = dict(eval_res.get("stats") or comp_stats)
+        eval_int_lvl = max(1, int(eval_res.get("intrinsic_level") or intrinsic_lvl))
+        eval_int_stats = dict(eval_res.get("intrinsic_stats") or intrinsic_stats)
         extra_companion_fields = {
             "anomalous_npc_tag": "special_agent",
             "is_special_agent": True,
@@ -233,8 +278,10 @@ async def _execute_manage_party_companion(req: CompanionPartyRequest):
             "faction_id": eval_res.get("faction_id", ""),
             "faction_name": eval_res.get("faction_name", ""),
             "innate_abilities": eval_res.get("innate_abilities", []),
-            "level": eval_res.get("level", char_level),
-            "stats": eval_res.get("stats") or comp_stats,
+            "level": eval_lvl,
+            "intrinsic_level": eval_int_lvl,
+            "intrinsic_stats": eval_int_stats,
+            "stats": eval_stats,
             "weapon_profile": eval_res.get("weapon_profile", {}),
         }
 
@@ -253,6 +300,9 @@ async def _execute_manage_party_companion(req: CompanionPartyRequest):
         "name": (matched_contact or {}).get("name") or npc_name,
         "npc_id": (matched_contact or {}).get("npc_id") or npc_name.lower().replace(" ", "_"),
         "role": extra_companion_fields.get("agent_class") or role_label or "Companion",
+        "race": str(matched_contact.get("race") or basic_info.get("race") or ""),
+        "age_group": str(basic_info.get("age_group") or matched_contact.get("age_group") or ""),
+        "traits": list(matched_contact.get("unlocked_traits") or matched_contact.get("traits") or ()),
         "hp": comp_hp,
         "max_hp": comp_max_hp,
         "mp": comp_mp,
@@ -283,6 +333,7 @@ async def _execute_manage_party_companion(req: CompanionPartyRequest):
             c_app = {}
     upsert_binfo = dict(basic_info) if isinstance(basic_info, dict) and basic_info else {"role": npc_payload["role"]}
     upsert_binfo["met_in_person"] = True
+    upsert_binfo.setdefault("intrinsic_profile", intrinsic_prof)
     if score < 100 and not (
         upsert_binfo.get("exchanged_contact")
         or upsert_binfo.get("added_via_peerpulse")

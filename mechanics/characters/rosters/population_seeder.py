@@ -40,7 +40,12 @@ from mechanics.characters.rosters.population_catalog import (
     ROLE_DRIVE_POOLS,
     ROLE_QUIRK_POOLS,
 )
-from mechanics.characters.rosters.roster_tags import derive_age_group, normalize_age_group
+from mechanics.attributes import generate_npc_intrinsic_profile
+from mechanics.characters.rosters.roster_tags import (
+    LONG_LIVED_RACE_TOKENS,
+    derive_age_group,
+    normalize_age_group,
+)
 from mechanics.characters.rosters.town_roster import remap_town_node_for_scenario
 
 _AHS_CAMPUS_LEAF_REMAP: dict[str, str] = {
@@ -422,6 +427,21 @@ def _build_skeleton_payload(
         basic_info["secret_faction"] = str(secret_spec.get("secret_faction") or "")
         basic_info["hidden_secret_revealed"] = False
 
+    basic_info["intrinsic_profile"] = generate_npc_intrinsic_profile(
+        slugify_npc_id(full_name),
+        world_seed=0,
+        role=eff_role,
+        grade=grade,
+        age_group=age_group,
+        race=race,
+        is_unique_proprietor=bool(tmpl.get("is_unique_proprietor")),
+        has_hidden_secret=bool(basic_info.get("hidden_secret")),
+        is_hidden_awakened=bool(basic_info.get("hidden_awakened")),
+        entity_type="civilian",
+        scenario=scen_key,
+        long_lived_race_tokens=LONG_LIVED_RACE_TOKENS,
+    )
+
     return {
         "npc_id": slugify_npc_id(full_name),
         "name": full_name,
@@ -793,6 +813,103 @@ def collect_session_species_coat_counts(
     return counts
 
 
+def build_npc_intrinsic_profile(
+    npc: Mapping[str, Any],
+    *,
+    world_seed: int = 0,
+    scenario: str = "fantasy",
+) -> dict[str, Any]:
+    """Compute a deterministic intrinsic profile from any roster, contact, or directory record."""
+    raw_basic = npc.get("basic_info")
+    basic: Mapping[str, Any] = (
+        raw_basic
+        if isinstance(raw_basic, Mapping)
+        else parse_json_dict(npc.get("basic_info_json"))
+    )
+    existing_ip = basic.get("intrinsic_profile")
+    if (
+        isinstance(existing_ip, Mapping)
+        and isinstance(existing_ip.get("stats"), Mapping)
+        and existing_ip.get("intrinsic_level")
+    ):
+        return dict(existing_ip)
+
+    name = str(npc.get("name") or "").strip()
+    npc_id = str(npc.get("npc_id") or slugify_npc_id(name) or "npc").strip().lower()
+    role = str(
+        npc.get("role")
+        or npc.get("occupation")
+        or basic.get("role")
+        or basic.get("occupation")
+        or ""
+    ).strip()
+    grade = str(npc.get("grade") or basic.get("grade") or "").strip()
+    faction_rank = int(npc.get("faction_rank") or basic.get("faction_rank") or 0)
+    agent_tier = int(npc.get("agent_tier") or basic.get("agent_tier") or 0)
+    race = str(npc.get("race") or basic.get("race") or "human").strip() or "human"
+    social_role_type = str(npc.get("social_role_type") or basic.get("social_role_type") or "").strip()
+    is_family = bool(npc.get("is_adult_family") or basic.get("is_adult_family"))
+    age_group = normalize_age_group(npc.get("age_group") or basic.get("age_group")) or derive_age_group(
+        grade=grade,
+        role=role,
+        social_role_type=social_role_type,
+        scen_key=scenario,
+        is_family=is_family,
+        agent_tier=agent_tier,
+    )
+    raw_traits = npc.get("traits") or npc.get("unlocked_traits") or basic.get("traits") or ()
+    traits = tuple(str(t).strip() for t in raw_traits if str(t or "").strip()) if isinstance(raw_traits, Sequence) and not isinstance(raw_traits, (str, bytes)) else ()
+
+    tag_low = str(npc.get("anomalous_npc_tag") or basic.get("anomalous_npc_tag") or "").strip().lower()
+    is_sa = bool(
+        agent_tier > 0
+        or npc.get("is_special_agent")
+        or basic.get("is_special_agent")
+        or tag_low == "special_agent"
+    )
+    is_anom_ent = bool(
+        npc.get("is_anomalous_entity")
+        or basic.get("is_anomalous_entity")
+        or tag_low == "anomaly_entity"
+    )
+    is_folk_loc = bool(
+        npc.get("is_folklore_local")
+        or basic.get("is_folklore_local")
+        or tag_low == "folklore_local"
+    )
+    entity_type = str(
+        npc.get("entity_type")
+        or basic.get("entity_type")
+        or ("special_agent" if is_sa else "civilian")
+    ).strip().lower()
+    if entity_type not in ("civilian", "special_agent", "minion", "standard", "elite", "miniboss", "boss"):
+        entity_type = "special_agent" if is_sa else "civilian"
+
+    raw_override = npc.get("override_level") or basic.get("override_level")
+    override_level = int(raw_override) if raw_override is not None else None
+
+    return generate_npc_intrinsic_profile(
+        npc_id,
+        world_seed=int(world_seed or 0),
+        role=role,
+        grade=grade,
+        faction_rank=faction_rank,
+        agent_tier=agent_tier,
+        age_group=age_group,
+        race=race,
+        traits=traits,
+        is_unique_proprietor=bool(npc.get("is_unique_proprietor") or basic.get("is_unique_proprietor")),
+        has_hidden_secret=bool(npc.get("has_hidden_secret") or basic.get("hidden_secret") or basic.get("has_hidden_secret")),
+        is_hidden_awakened=bool(npc.get("is_hidden_awakened") or basic.get("hidden_awakened") or basic.get("is_hidden_awakened")),
+        is_anomalous_entity=is_anom_ent,
+        is_folklore_local=is_folk_loc,
+        entity_type=entity_type,
+        scenario=scenario,
+        override_level=override_level,
+        long_lived_race_tokens=LONG_LIVED_RACE_TOKENS,
+    )
+
+
 def hydrate_roster_npc_on_scene(
     npc: Mapping[str, Any],
     scen_key: str,
@@ -863,6 +980,15 @@ def hydrate_roster_npc_on_scene(
         "quirk": quirk,
         "drive": drive,
     }
+    existing_ip = basic.get("intrinsic_profile")
+    if not (isinstance(existing_ip, Mapping) and isinstance(existing_ip.get("stats"), Mapping) and existing_ip.get("intrinsic_level")):
+        sid_val = int(npc.get("session_id") or 0)
+        w_seed = db.get_session_world_seed(sid_val) if sid_val else 0
+        basic_updates["intrinsic_profile"] = build_npc_intrinsic_profile(
+            {**dict(npc), "traits": traits},
+            world_seed=w_seed,
+            scenario=scen_key,
+        )
     return {
         "npc_id": npc_id,
         "name": name,

@@ -25,6 +25,7 @@ from mechanics.stealth.alert_tracker import (
     get_alert_badge_data,
 )
 from mechanics.stealth.formulas import (
+    _extract_intrinsic_per_from_entity,
     filter_equipped_stealth_items,
     calculate_opposed_stealth_odds,
     resolve_opposed_stealth_check,
@@ -887,6 +888,7 @@ def resolve_distraction_action(
         }
 
     target_per = resolve_scene_target_per(session)
+    target_statuses = _resolve_scene_target_statuses(session)
     actor_stats = actor_char.get("stats") or actor_char
     luck = int(actor_stats.get("LUK", actor_stats.get("luk", 3)) or 3)
     weather_mods, season_key = _resolve_session_stealth_weather(session, user_id=eff_uid, actor_char=actor_char)
@@ -905,6 +907,7 @@ def resolve_distraction_action(
         dc_modifier=2,
         weather_modifiers=weather_mods,
         season=season_key,
+        target_statuses=target_statuses,
     )
 
     if check_res.succeeded:
@@ -950,8 +953,11 @@ def resolve_scene_target_per(
 ) -> int:
     """
     Deterministically resolves the opposing sentry/NPC Perception stat from target_entity,
-    nearby_enemies, current_npcs, or restricted node security tier.
+    nearby_enemies, current_npcs (using procedural intrinsic PER), or restricted node security tier.
     """
+    w_seed = int(session.get("world_seed") or session.get("id") or 0) if isinstance(session, Mapping) else 0
+    scen_val = str(session.get("scenario") or "fantasy") if isinstance(session, Mapping) else "fantasy"
+
     if isinstance(target_entity, dict):
         t_stats = target_entity.get("stats") if isinstance(target_entity.get("stats"), dict) else target_entity
         for k in ("PER", "per", "per_"):
@@ -960,6 +966,13 @@ def resolve_scene_target_per(
                     return max(1, int(t_stats[k]))
                 except (TypeError, ValueError):
                     pass
+        if (
+            target_entity.get("name")
+            or target_entity.get("npc_id")
+            or target_entity.get("role")
+            or target_entity.get("basic_info")
+        ):
+            return _extract_intrinsic_per_from_entity(target_entity, world_seed=w_seed, scenario=scen_val)
 
     if not isinstance(session, dict):
         return 3
@@ -970,35 +983,25 @@ def resolve_scene_target_per(
     if t_low:
         matched_e = next((e for e in enemies if t_low in str(e.get("name") or "").lower() or str(e.get("name") or "").lower() in t_low), None)
         if matched_e:
-            e_stats = matched_e.get("stats") if isinstance(matched_e.get("stats"), dict) else matched_e
-            return max(1, int(e_stats.get("PER", e_stats.get("per", e_stats.get("per_", 4))) or 4))
+            return _extract_intrinsic_per_from_entity(matched_e, world_seed=w_seed, scenario=scen_val)
 
     if enemies:
-        best_per = 3
-        for e in enemies:
-            e_stats = e.get("stats") if isinstance(e.get("stats"), dict) else e
-            val = int(e_stats.get("PER", e_stats.get("per", e_stats.get("per_", 3))) or 3)
-            if val > best_per:
-                best_per = val
-        return best_per
+        return max(
+            _extract_intrinsic_per_from_entity(e, world_seed=w_seed, scenario=scen_val)
+            for e in enemies
+        )
 
     npcs = [n for n in (session.get("current_npcs") or []) if isinstance(n, dict)]
     if t_low:
         matched_n = next((n for n in npcs if t_low in str(n.get("name") or "").lower() or str(n.get("name") or "").lower() in t_low), None)
         if matched_n:
-            n_stats = matched_n.get("stats") if isinstance(matched_n.get("stats"), dict) else matched_n
-            for k in ("PER", "per", "per_"):
-                if k in n_stats and n_stats[k] is not None:
-                    return max(1, int(n_stats[k]))
-            role_txt = str(matched_n.get("role") or matched_n.get("occupation") or "").lower()
-            if any(w in role_txt for w in ("guard", "sentry", "captain", "warden", "detective", "security", "officer", "assassin", "scout", "ranger", "teacher", "prefect")):
-                return 5
-            return 3
+            return _extract_intrinsic_per_from_entity(matched_n, world_seed=w_seed, scenario=scen_val)
 
-    for n in npcs:
-        role_txt = str(n.get("role") or n.get("occupation") or "").lower()
-        if any(w in role_txt for w in ("guard", "sentry", "captain", "warden", "security", "officer", "watchman", "patrol", "prefect", "hall monitor")):
-            return 5
+    if npcs:
+        return max(
+            _extract_intrinsic_per_from_entity(n, world_seed=w_seed, scenario=scen_val)
+            for n in npcs
+        )
 
     loc_low = str(session.get("current_location") or "").lower()
     w_node = session.get("current_world_node") if isinstance(session.get("current_world_node"), dict) else {}
