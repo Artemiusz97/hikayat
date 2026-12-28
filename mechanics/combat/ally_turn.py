@@ -20,6 +20,7 @@ from mechanics.combat.enemies import get_enemy_armor_profile, get_enemy_weapon_p
 from mechanics.magic.spells import CAST_MODES, calculate_spell_damage, get_spell
 from mechanics.magic.spells.awakened_kits import normalize_anomalous_attribute
 from mechanics.combat.attributes import calculate_combat_attributes
+from mechanics.system.elements import ELEMENT_SIGNATURE_AILMENTS, resolve_canonical_element
 
 from .buildcraft_hooks import (
     compute_crit_damage_mult,
@@ -40,7 +41,7 @@ from .formulas import (
 )
 from .loadouts import compute_companion_vitals, ensure_combatant_loadout, tick_combatant_cooldowns
 from .player_spells import compute_hybrid_spell_heal
-from .status_effects import HARD_CC_NAMES, apply_status_effect, get_status_stat_modifiers, normalize_status_effect
+from .status_effects import HARD_CC_NAMES, apply_status_effect, get_status_stat_modifiers, hydrate_weapon_coating, normalize_status_effect
 from .targeting import apply_boss_cc_stagger_surge, update_threat_on_action
 from .types import get_combatant_stat
 
@@ -296,7 +297,7 @@ def _sync_companion_state(
     c_name = str(comp.get("name") or "").strip().lower()
     if not c_name:
         return
-    fields = ("hp", "max_hp", "mp", "max_mp", "stats", "combat_loadout", "skill_cooldowns", "status_effects", "weapon_profile", "armor_profile")
+    fields = ("hp", "max_hp", "mp", "max_mp", "temp_hp", "stats", "combat_loadout", "skill_cooldowns", "status_effects", "weapon_profile", "armor_profile", "weapon_coating")
     targets: List[Dict[str, Any]] = []
     for lst in (active_party_npcs, current_npcs):
         for entry in lst:
@@ -325,6 +326,8 @@ def _apply_companion_status_with_surge(
     combat_log: List[str],
     source: str,
     source_attrs: Optional[Mapping[str, Any]] = None,
+    target_attrs: Optional[Mapping[str, Any]] = None,
+    rng: Optional[random.Random] = None,
 ) -> None:
     norm_name = normalize_status_effect(status_tag)["name"].strip().lower()
     if (
@@ -339,7 +342,14 @@ def _apply_companion_status_with_surge(
         )
     ):
         return
-    apply_status_effect(target_enemy, status_tag, source=source, source_attrs=source_attrs)
+    apply_status_effect(
+        target_enemy,
+        status_tag,
+        source=source,
+        target_attrs=target_attrs,
+        rng=rng,
+        source_attrs=source_attrs,
+    )
 
 
 def _execute_companion_tactical_attack(
@@ -388,6 +398,20 @@ def _execute_companion_tactical_attack(
     if skill.get("uses_matk") and calc_dtype not in _MAGICAL_CALC_TYPES:
         calc_dtype = "magical"
     base_weapon["damage_types"] = {calc_dtype: 1.0}
+    active_coat = hydrate_weapon_coating(comp)
+    coat_elem_active = (
+        str(active_coat["element"]).strip().lower()
+        if isinstance(active_coat, dict) and int(active_coat.get("rounds", 0) or 0) > 0 and active_coat.get("element")
+        else ""
+    )
+    if (
+        coat_elem_active
+        and not (skill.get("spell_id") and calc_dtype in _MAGICAL_CALC_TYPES)
+        and calc_dtype == "physical"
+        and not base_weapon.get("elem_convert_type")
+    ):
+        base_weapon["elem_convert_type"] = coat_elem_active
+        base_weapon["elem_convert_pct"] = float(active_coat.get("convert_pct", 1.0) or 1.0)
     if skill.get("armor_penetration") is not None:
         base_weapon["armor_penetration"] = float(skill["armor_penetration"])
     base_weapon["multiplier"] = float(skill.get("damage_mult", 1.0) or 1.0)
@@ -602,6 +626,27 @@ def _execute_companion_tactical_attack(
             and "taunted" not in str(skill["status_ailment"]).lower()
         ):
             _apply_companion_status_with_surge(target_m, str(skill["status_ailment"]), boss_telegraph_state, combat_log, source="ally_skill", source_attrs=comp_attrs)
+        if (
+            not (rx_atk and rx_atk.get("skip_signature_ailment"))
+            and coat_elem_active
+            and isinstance(active_coat, dict)
+            and target_m.get("hp", 0) > 0
+        ):
+            coat_proc_ch = float(active_coat.get("proc_chance", 0.0) or 0.0)
+            if coat_proc_ch > 0.0 and _rng.random() < coat_proc_ch:
+                coat_canon_elem = resolve_canonical_element(coat_elem_active)
+                sig_coat_status = ELEMENT_SIGNATURE_AILMENTS.get(coat_canon_elem)
+                if sig_coat_status:
+                    _apply_companion_status_with_surge(
+                        target_m,
+                        f"{sig_coat_status} [2 turns]",
+                        boss_telegraph_state,
+                        combat_log,
+                        source="weapon_coating_proc",
+                        source_attrs=comp_attrs,
+                        target_attrs=t_attrs,
+                        rng=rng_a,
+                    )
         if (
             ctx.get("is_anom_combat")
             and comp.get("spirit_court")

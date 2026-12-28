@@ -882,13 +882,6 @@ def resolve_pre_turn_vitals_and_resources(
                 ).strip()
                 sh_tuid = act.get("target_user_id")
                 sh_id = matched_share.get("id")
-                if not in_desire_room_pre:
-                    try:
-                        actor_inv.remove(matched_share)
-                    except ValueError:
-                        pass
-                    a_st["items_lost"].append(matched_share["name"])
-                    all_items_lost.append(matched_share["name"])
                 if persist_db:
                     pre_sh_hp = int(acting_char.get("hp", 0) or 0)
                     pre_sh_mp = int(acting_char.get("mp", 0) or 0)
@@ -903,6 +896,13 @@ def resolve_pre_turn_vitals_and_resources(
                     p_hp_applied = max(0, int((sh_info or {}).get("player_actual_hp") or 0))
                     p_mp_applied = max(0, int((sh_info or {}).get("player_actual_mp") or 0))
                     if ok_sh:
+                        if not in_desire_room_pre:
+                            try:
+                                actor_inv.remove(matched_share)
+                            except ValueError:
+                                pass
+                            a_st["items_lost"].append(matched_share["name"])
+                            all_items_lost.append(matched_share["name"])
                         fresh_sh_actor = (
                             db.get_character_by_id(acting_char["id"])
                             if acting_char.get("id")
@@ -940,18 +940,25 @@ def resolve_pre_turn_vitals_and_resources(
                                             _coop_c[_fk] = _fresh_coop[_fk]
                                 _coop_st["consumable_hp_gain"] += _coop_hp_ap
                                 _coop_st["consumable_mp_gain"] += _coop_mp_ap
-                    consumed_items.append({
-                        "user_id": actor_uid,
-                        "actor_user_id": actor_uid,
-                        "item_id": sh_id,
-                        "item_name": matched_share["name"],
-                        "hp_restore": p_hp_applied,
-                        "mp_restore": p_mp_applied,
-                        "_persisted_in_db": bool(ok_sh),
-                    })
-                    if ok_sh and sh_info.get("stage_direction"):
-                        stage_directives.append(str(sh_info["stage_direction"]))
+                        consumed_items.append({
+                            "user_id": actor_uid,
+                            "actor_user_id": actor_uid,
+                            "item_id": sh_id,
+                            "item_name": matched_share["name"],
+                            "hp_restore": p_hp_applied,
+                            "mp_restore": p_mp_applied,
+                            "_persisted_in_db": True,
+                        })
+                        if sh_info.get("stage_direction"):
+                            stage_directives.append(str(sh_info["stage_direction"]))
                 else:
+                    if not in_desire_room_pre:
+                        try:
+                            actor_inv.remove(matched_share)
+                        except ValueError:
+                            pass
+                        a_st["items_lost"].append(matched_share["name"])
+                        all_items_lost.append(matched_share["name"])
                     consumed_items.append({
                         "user_id": actor_uid,
                         "actor_user_id": actor_uid,
@@ -969,7 +976,7 @@ def resolve_pre_turn_vitals_and_resources(
                         "target_user_id": int(sh_tuid) if sh_tuid is not None else None,
                     })
                     stage_directives.append(
-                        f"[STAGE DIRECTION — SHARED CONSUMABLE]: {char_name} shared {matched_share['name']} with {sh_tname}. Narrate the warm shared moment."
+                        f"[STAGE DIRECTION — SHARED CONSUMABLE]: {char_name} offered to share {matched_share['name']} with {sh_tname}. Narrate the moment naturally according to {sh_tname}'s disposition and preferences."
                     )
         elif is_consumable_act and actor_inv:
             matched_item = None
@@ -1022,7 +1029,7 @@ def resolve_pre_turn_vitals_and_resources(
                     eff_npc_name = use_tname or str(session.get("dialogue_partner") if isinstance(session, dict) else "") or "NPC"
                     is_hostile_use = (
                         sub_intent_act in ("covert_dose", "persuade_consume", "force_consume")
-                        or (use_ttype != "companion" and is_hostile_or_covert_consumable(matched_item))
+                        or is_hostile_or_covert_consumable(matched_item)
                     )
                     it_id = matched_item.get("id")
                     if not in_desire_room_pre:
@@ -2268,6 +2275,7 @@ def apply_outcome(
                         "authorized_ooc_hp_by_user",
                         "consumable_mp_by_user",
                         "staged_ooc_skill_progress",
+                        "staged_ooc_status_effects",
                     )
                 )
             )
@@ -2338,6 +2346,43 @@ def apply_outcome(
                             for _fk in ("hp", "mp", "temp_hp", "status_effects"):
                                 if _fk in _fresh_pc:
                                     _p_c[_fk] = _fresh_pc[_fk]
+                            if (
+                                isinstance(_pv_ooc.get("staged_ooc_status_effects"), dict)
+                                and isinstance(_pv_ooc["staged_ooc_status_effects"].get(_pu_k), list)
+                            ):
+                                _raw_fresh_st = _fresh_pc.get("status_effects")
+                                if isinstance(_raw_fresh_st, str):
+                                    try:
+                                        _parsed_fresh_st = json.loads(_raw_fresh_st)
+                                    except Exception:
+                                        _parsed_fresh_st = [_raw_fresh_st] if _raw_fresh_st else []
+                                elif isinstance(_raw_fresh_st, list):
+                                    _parsed_fresh_st = list(_raw_fresh_st)
+                                else:
+                                    _parsed_fresh_st = []
+
+                                if _parsed_fresh_st:
+                                    from mechanics.items.consumables.effects import apply_slotted_consumable_status as _merge_slotted_ooc
+
+                                    _st_list_ooc = list(_pv_ooc["staged_ooc_status_effects"][_pu_k])
+                                    _seen_ooc_names = {
+                                        (str(s.get("name") if isinstance(s, dict) else s) or "").strip().lower()
+                                        for s in _st_list_ooc
+                                    }
+                                    for _fs_item in _parsed_fresh_st:
+                                        _fs_meta = _fs_item.get("metadata") if isinstance(_fs_item, dict) else None
+                                        if isinstance(_fs_item, dict) and isinstance(_fs_meta, dict) and _fs_meta.get("consumable_slot"):
+                                            _st_list_ooc, _ = _merge_slotted_ooc(_st_list_ooc, _fs_item)
+                                            _seen_ooc_names = {
+                                                (str(s.get("name") if isinstance(s, dict) else s) or "").strip().lower()
+                                                for s in _st_list_ooc
+                                            }
+                                        else:
+                                            _fs_nm = (str(_fs_item.get("name") if isinstance(_fs_item, dict) else _fs_item) or "").strip().lower()
+                                            if _fs_nm and _fs_nm not in _seen_ooc_names:
+                                                _st_list_ooc.append(_fs_item)
+                                                _seen_ooc_names.add(_fs_nm)
+                                    _pv_ooc["staged_ooc_status_effects"][_pu_k] = _st_list_ooc
                 _pv_ooc["staged_self_item_uses"] = []
                 _pv_ooc["staged_share_consumables"] = []
 

@@ -1271,6 +1271,21 @@ def canonicalize_quick_belt_pin_key(item: Mapping[str, Any]) -> str:
     return f"{norm_name}|{norm_type}"
 
 
+_BENIGN_INFLICT_STATUSES = frozenset({
+    "scent-masked",
+    "pheromone aura",
+    "relaxed & warm",
+})
+
+_COVERT_NARRATIVE_EFFECTS = frozenset({
+    "truth_serum",
+    "sleeping_draught",
+    "covert_toxin",
+    "blade_venom",
+    "aphrodisiac_elixir",
+})
+
+
 def is_hostile_or_covert_consumable(item: Dict[str, Any]) -> bool:
     """Returns True if using this consumable on an NPC is hostile, harmful, sedative, or covert."""
     if not item or not isinstance(item, dict):
@@ -1280,19 +1295,31 @@ def is_hostile_or_covert_consumable(item: Dict[str, Any]) -> bool:
 
     parsed = parse_item_effect(item)
     meta = parse_consumable_metadata(item) or {}
+    role = str(meta.get("consumable_role") or parsed.get("consumable_role") or "").strip().lower()
+    arch_id = str(meta.get("archetype_id") or parsed.get("archetype_id") or "").strip().lower()
+    narr_eff = str(meta.get("narrative_effect") or parsed.get("narrative_effect") or "").strip().lower()
     purpose_tags = [str(p).lower() for p in (meta.get("purpose_tags") or [])]
     effect_tags = [str(e).lower() for e in (meta.get("effect_tags") or [])]
 
     if int(parsed.get("damage", 0) or 0) > 0:
         return True
-    if parsed.get("inflict_status"):
+    if any(str(s).strip().lower() not in _BENIGN_INFLICT_STATUSES for s in (parsed.get("inflict_status") or ())):
         return True
-    if "throwable" in purpose_tags or "debuff" in purpose_tags:
+    if role == "covert" or narr_eff in _COVERT_NARRATIVE_EFFECTS:
+        return True
+    if "throwable" in purpose_tags or "debuff" in purpose_tags or "covert" in purpose_tags:
         return True
     if any(t in {"explosive_fire", "corrosive_acid", "toxic_cloud", "paralyze", "sleep"} for t in effect_tags):
         return True
 
-    combined = f"{item.get('name', '')} {item.get('effect', '')} {item.get('description', '')}".lower()
+    # Standard elemental weapon coatings (e.g. Venom-Bio Weapon Oil) are benign combat buffs, not covert poisons.
+    if arch_id == "weapon_coating" and not narr_eff:
+        return False
+
+    eff_text = str(meta.get("effect_desc") or "") if meta else str(item.get("effect", ""))
+    combined = f"{item.get('name', '')} {eff_text} {item.get('description', '')}".lower()
+    # Ignore cure/antidote phrases such as "Antidote for Poison" or "Cleanses Poisoned, Corroded, Acid".
+    combined = re.sub(r"\b(?:cure[sd]?|cleans(?:e|es|ed)|antidote\s+for)\s+[^.;\n]+", " ", combined)
     return any(kw in combined for kw in _HOSTILE_COVERT_KEYWORDS)
 
 

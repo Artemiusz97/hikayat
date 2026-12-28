@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import copy
 import random
+import re
 from typing import Any, Mapping, Sequence
 
 from mechanics.system.elements import (
@@ -589,6 +590,8 @@ def synthesize_consumable(
         meta["excitement_boost"] = int(spec["excitement_boost"][clean_tier])
     if "alcohol_stages" in spec:
         meta["alcohol_stages"] = copy.deepcopy(spec["alcohol_stages"])
+    if "restore_scale" in spec:
+        meta["restore_scale"] = float(spec["restore_scale"])
     if extra_meta:
         meta.update(dict(extra_meta))
 
@@ -936,6 +939,7 @@ def _enrich_ad_hoc_consumable_result(item: dict[str, Any], raw_name: str, tier: 
         "tier": tier,
         "archetype_id": item["archetype_id"],
         "consumable_role": item["consumable_role"],
+        "combat_usable": bool(item.get("combat_usable", True)),
         "schema_version": 2,
     }
 
@@ -1027,12 +1031,48 @@ def classify_and_enrich_ad_hoc_item(
             )
         return _enrich_ad_hoc_consumable_result(synth, raw_name, tier)
 
-    # 4. Potions, remedies, elixirs, wards
-    potion_kws = (
-        "potion", "elixir", "draught", "tincture", "vial of", "brew", "serum", "tonic",
+    # 4. Drinks & Beverages (specific drink phrases and word-bounded drink keywords before generic 'brew'/'tonic' potion keywords)
+    explicit_potion_kws = (
+        "potion", "elixir", "draught", "tincture", "vial of", "serum",
         "flask of", "salve", "remedy", "inhaler", "stim", "stimpak", "injector", "ampoule",
         "smelling salts", "rad-away", "rad-x", "chems", "phial", "antidote", "panacea", "medkit",
     )
+    drink_phrases = (
+        "cold brew", "herbal brew", "tonic water", "gin and tonic", "vodka tonic",
+        "rum and coke", "iced coffee", "iced tea", "green tea", "black tea",
+        "milk tea", "bubble tea", "hot cocoa", "hot chocolate", "apple cider",
+        "matcha latte", "sparkling water", "mineral water",
+    )
+    drink_kws = (
+        "tea", "coffee", "latte", "boba", "cider", "ale", "wine", "beer", "mead", "juice",
+        "soda", "ramune", "smoothie", "espresso", "water", "beverage", "cocktail", "cordial",
+        "fizz", "hydrator", "absinthe", "bourbon", "whiskey", "vodka", "moonshine", "seltzer",
+        "stout", "gin", "rum", "liqueur", "lager", "matcha", "cocoa", "highball",
+    )
+    has_explicit_potion_kw = any(k in name_low for k in explicit_potion_kws)
+    has_drink_phrase = any(p in name_low for p in drink_phrases)
+    has_drink_kw = any(re.search(rf"\b{re.escape(k)}\b", name_low) for k in drink_kws)
+    if (has_drink_phrase or has_drink_kw) and not has_explicit_potion_kw:
+        if any(re.search(rf"\b{re.escape(w)}\b", name_low) for w in ("wine", "ale", "beer", "mead", "cocktail", "scotch", "absinthe", "bourbon", "whiskey", "vodka", "moonshine", "stout", "gin", "rum", "liqueur", "lager", "highball")):
+            arch_id = "chilled_refresh" if is_child else "alcohol_spirit"
+            taste = ["chilled", "refreshing"] if is_child else ["alcohol"]
+        elif any(w in name_low for w in ("coffee", "espresso", "caff", "cold brew")):
+            arch_id = "caffeine_brew"
+            taste = ["coffee", "caffeine"]
+        elif any(w in name_low for w in ("tea", "matcha", "oolong", "jasmine", "herbal")):
+            arch_id = "herbal_tea"
+            taste = ["tea", "herbal"]
+        elif any(w in name_low for w in ("cocoa", "warm", "hot", "milk")):
+            arch_id = "warm_comfort"
+            taste = ["warm", "sweet"]
+        else:
+            arch_id = "chilled_refresh"
+            taste = ["fizzy"] if any(w in name_low for w in ("soda", "fizz", "ramune", "seltzer")) else ["citrus" if any(w in name_low for w in ("juice", "citrus", "orange", "lemon")) else "refreshing"]
+        synth = synthesize_consumable(arch_id, tier=tier, genre=scenario_key, taste_tags=taste, is_child=is_child, name_override=raw_name)
+        return _enrich_ad_hoc_consumable_result(synth, raw_name, tier)
+
+    # 5. Potions, remedies, elixirs, wards
+    potion_kws = explicit_potion_kws + ("brew", "tonic")
     if any(k in name_low for k in potion_kws):
         arch_id = "burst_heal"
         if any(w in name_low for w in ("panacea", "cleanse", "purify", "rad-away")):
@@ -1066,32 +1106,6 @@ def classify_and_enrich_ad_hoc_item(
         elif any(w in name_low for w in ("speed", "swift", "agility", "evasion", "haste", "reflex")):
             arch_id = "reflex_stim"
         synth = synthesize_consumable(arch_id, tier=tier, genre=scenario_key, name_override=raw_name)
-        return _enrich_ad_hoc_consumable_result(synth, raw_name, tier)
-
-    # 5. Drinks & Beverages
-    drink_kws = (
-        "tea", "coffee", "latte", "boba", "cider", "ale", "wine", "beer", "mead", "juice",
-        "soda", "ramune", "smoothie", "espresso", "water", "beverage", "cocktail", "cordial",
-        "fizz", "hydrator", "absinthe", "bourbon", "whiskey", "vodka", "moonshine", "seltzer",
-        "stout", "gin", "rum", "liqueur", "lager", "matcha", "cocoa", "highball",
-    )
-    if any(k in name_low for k in drink_kws):
-        if any(w in name_low for w in ("wine", "ale", "beer", "mead", "cocktail", "scotch", "absinthe", "bourbon", "whiskey", "vodka", "moonshine", "stout", "gin", "rum", "liqueur", "lager", "highball")):
-            arch_id = "chilled_refresh" if is_child else "alcohol_spirit"
-            taste = ["chilled", "refreshing"] if is_child else ["alcohol"]
-        elif any(w in name_low for w in ("coffee", "espresso", "caff")):
-            arch_id = "caffeine_brew"
-            taste = ["coffee", "caffeine"]
-        elif any(w in name_low for w in ("tea", "matcha", "oolong", "jasmine", "herbal")):
-            arch_id = "herbal_tea"
-            taste = ["tea", "herbal"]
-        elif any(w in name_low for w in ("cocoa", "warm", "hot", "milk")):
-            arch_id = "warm_comfort"
-            taste = ["warm", "sweet"]
-        else:
-            arch_id = "chilled_refresh"
-            taste = ["fizzy"] if any(w in name_low for w in ("soda", "fizz", "ramune", "seltzer")) else ["citrus" if any(w in name_low for w in ("juice", "citrus", "orange", "lemon")) else "refreshing"]
-        synth = synthesize_consumable(arch_id, tier=tier, genre=scenario_key, taste_tags=taste, is_child=is_child, name_override=raw_name)
         return _enrich_ad_hoc_consumable_result(synth, raw_name, tier)
 
     # 6. Solid Foods

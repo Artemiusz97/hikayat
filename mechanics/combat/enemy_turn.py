@@ -91,10 +91,14 @@ def _sync_companion_after_hit(
         if npc.get("name") == target_name:
             npc["hp"] = chosen_target["hp"]
             npc["mp"] = chosen_target.get("mp", npc.get("mp", 0))
+            if "temp_hp" in chosen_target:
+                npc["temp_hp"] = chosen_target["temp_hp"]
     for p_comp in active_party_npcs:
         if p_comp.get("name") == target_name:
             p_comp["hp"] = chosen_target["hp"]
             p_comp["mp"] = chosen_target.get("mp", p_comp.get("mp", 0))
+            if "temp_hp" in chosen_target:
+                p_comp["temp_hp"] = chosen_target["temp_hp"]
 
 
 def _has_mirage_decoy(actor: Mapping[str, Any]) -> bool:

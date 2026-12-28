@@ -1492,6 +1492,13 @@ def resolve_player_step(
                 or meta_norm.get("ward_cluster")
                 or meta_norm.get("status_res")
             )
+            is_heal_cure_buff_item = bool(
+                parsed_item.get("hp_restore", 0) > 0
+                or parsed_item.get("mp_restore", 0) > 0
+                or parsed_item.get("cure_status")
+                or parsed_item.get("buffs")
+                or has_barrier_or_ward
+            )
             if not item_available:
                 pass
             elif tactical_kind == "smoke_bomb":
@@ -1581,7 +1588,10 @@ def resolve_player_step(
                 combat_log.append(
                     f"✨ **{acting_char_name}** applied **{item_display_name}**{coat_on}: Weapon attacks deal **{c_elem.title()}** damage for {c_rounds} rounds!"
                 )
-            elif parsed_item.get("damage", 0) > 0 or any(w in label_lower for w in ["grenade", "flask", "throw", "acid", "poison", "molotov", "damage"]):
+            elif parsed_item.get("damage", 0) > 0 or (
+                not is_heal_cure_buff_item
+                and any(w in label_lower for w in ["grenade", "flask", "throw", "acid", "poison", "molotov", "damage"])
+            ):
                 is_aoe_throw = str(meta_norm.get("delivery") or "").strip().lower() == "splash_aoe"
                 throw_targets = (
                     [target_enemy] + [e for e in enemies if e is not target_enemy and int(e.get("hp", 0) or 0) > 0]
@@ -1668,17 +1678,18 @@ def resolve_player_step(
                     _maybe_trigger_campus_explosive_panic(
                         ctx, session, _scen_th, enemies, current_npcs, acting_char_name, item_display_name, item_arch_id, combat_log
                     )
-            elif parsed_item.get("hp_restore", 0) > 0 or parsed_item.get("mp_restore", 0) > 0 or parsed_item.get("cure_status") or parsed_item.get("buffs") or has_barrier_or_ward:
+            elif is_heal_cure_buff_item:
                 raw_h_val = int(parsed_item.get("hp_restore", 0) or 0)
                 raw_m_val = int(parsed_item.get("mp_restore", 0) or 0)
+                restore_scale = float(meta_norm.get("restore_scale") or 1.0) if meta_norm.get("restore_scale") else 1.0
                 item_tier = int(parsed_item.get("tier") or (parse_item_tier(item_obj) if item_obj else 3))
                 item_notes: list[str] = []
                 cure_list = list(parsed_item.get("cure_status") or ())
                 if healed_target_npc is not None:
                     n_max_hp = max(1, int(healed_target_npc.get("max_hp", 40) or 40))
                     n_max_mp = max(0, int(healed_target_npc.get("max_mp", 20) or 20))
-                    h_val = max(raw_h_val, compute_consumable_restore(item_tier, n_max_hp, role=item_role_chk, resource="hp")) if raw_h_val > 0 else 0
-                    m_val = max(raw_m_val, compute_consumable_restore(item_tier, n_max_mp, role=item_role_chk, resource="mp")) if raw_m_val > 0 else 0
+                    h_val = int(round(max(raw_h_val, compute_consumable_restore(item_tier, n_max_hp, role=item_role_chk, resource="hp")) * restore_scale)) if raw_h_val > 0 else 0
+                    m_val = int(round(max(raw_m_val, compute_consumable_restore(item_tier, n_max_mp, role=item_role_chk, resource="mp")) * restore_scale)) if raw_m_val > 0 else 0
                     if h_val > 0:
                         n_hp = int(healed_target_npc.get("hp", n_max_hp) if healed_target_npc.get("hp") is not None else n_max_hp)
                         new_n_hp = min(n_max_hp, n_hp + h_val)
@@ -1727,8 +1738,8 @@ def resolve_player_step(
                     else:
                         tgt_max_hp = eff_max_hp if tgt_c is acting_char_data else max(1, int(tgt_c.get("max_hp", 100) or 100))
                         tgt_max_mp = eff_max_mp if tgt_c is acting_char_data else max(0, int(tgt_c.get("max_mp", 100) or 100))
-                    h_val = max(raw_h_val, compute_consumable_restore(item_tier, tgt_max_hp, role=item_role_chk, resource="hp")) if raw_h_val > 0 else 0
-                    m_val = max(raw_m_val, compute_consumable_restore(item_tier, tgt_max_mp, role=item_role_chk, resource="mp")) if raw_m_val > 0 else 0
+                    h_val = int(round(max(raw_h_val, compute_consumable_restore(item_tier, tgt_max_hp, role=item_role_chk, resource="hp")) * restore_scale)) if raw_h_val > 0 else 0
+                    m_val = int(round(max(raw_m_val, compute_consumable_restore(item_tier, tgt_max_mp, role=item_role_chk, resource="mp")) * restore_scale)) if raw_m_val > 0 else 0
                     if h_val > 0:
                         old_hp = int(tgt_c.get("hp", 0) or 0)
                         new_hp = min(tgt_max_hp, old_hp + h_val)

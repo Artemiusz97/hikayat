@@ -2039,7 +2039,7 @@ async def prepare_and_roll_action(
             use_dc = 0
             use_sub_intent = "use_item"
             use_is_stealth = is_stealth_req
-            if eff_target_type in ("npc", "contact") and not in_combat_early:
+            if eff_target_type in ("npc", "contact", "companion") and not in_combat_early:
                 hostile_cov = is_hostile_or_covert_consumable(matched_db_item)
                 if hostile_cov:
                     it_low_ts = f"{matched_db_item.get('name', '')} {matched_db_item.get('effect', '')}".lower()

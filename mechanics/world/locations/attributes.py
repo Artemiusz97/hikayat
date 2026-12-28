@@ -455,7 +455,7 @@ def _collect_base_merchant_types_for_location(location_str: str, scen_key: str =
         if any(k in target_lower for k in ("omikuji", "talisman stand", "carnival midway", "gift emporium", "duty-free", "campus bookstore", "bookstore", "curio", "campus co-op", "co-op")):
             if not any(s["type"] == "gift_merchant" for s in found):
                 found.append({"type": "gift_merchant", **MERCHANT_ARCHETYPES["gift_merchant"]})
-        if any(k in target_lower for k in ("tavern", "inn", "saloon", "izakaya")):
+        if any(k in target_lower for k in ("tavern", "saloon", "izakaya")) or re.search(r"\binn\b", target_lower):
             if not any(s["type"] == "tavern_merchant" for s in found):
                 found.append({"type": "tavern_merchant", **MERCHANT_ARCHETYPES["tavern_merchant"]})
         if any(k in target_lower for k in ("downtown diner", "family restaurant", "restaurant", "diner", "ramen", "steakhouse", "bistro")):

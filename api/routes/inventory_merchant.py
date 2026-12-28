@@ -1417,6 +1417,11 @@ async def use_item(req: ItemUseRequest, request: Request = None):
                     status_code=400,
                     detail="Only active party companions can be targeted with Quick Use; NPCs require a story turn.",
                 )
+            if is_hostile_or_covert_consumable(target_item):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Hostile or covert consumables targeting a companion require a story turn.",
+                )
         u_mode = classify_consumable_usage_mode(target_item)
         if u_mode == "narrative":
             raise HTTPException(status_code=400, detail="Narrative consumables must be used during a story turn.")

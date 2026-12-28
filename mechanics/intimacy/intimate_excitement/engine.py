@@ -1191,6 +1191,7 @@ def _evaluate_partner_turn_modifiers(
                 has_bystanders=eff_has_bystanders,
                 partner_count=eff_partner_count,
                 partner_current_excitement=int(n_d_a.get("meter", 0) or 0),
+                player_char=player_char,
             )
         partner_pref_mods[n_k_a] = pref_res
         for disc_rec in pref_res.get("discoveries") or []:
