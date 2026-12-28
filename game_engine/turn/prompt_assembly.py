@@ -433,6 +433,17 @@ def build_zone3_social_directives(
             if v_line:
                 lines.append(v_line)
 
+        if not _in_active_s3_s5 and anom_tag not in ("anomaly", "anomaly_entity"):
+            stature_line = _build_npc_stature_cue_line(
+                safe_p,
+                p_name,
+                rec=rec if isinstance(rec, Mapping) else None,
+                session=sess,
+                scen_key=scen_key,
+            )
+            if stature_line:
+                lines.append(stature_line)
+
     brushoffs = list(meta.get("_social_brushoff_npcs") or ())
     if brushoffs:
         b_names = _format_prose_name_list([_sanitize_zone3_social_text(n) for n in brushoffs if _sanitize_zone3_social_text(n)])
@@ -477,6 +488,53 @@ def build_zone3_social_directives(
     if not lines:
         return ""
     return "[SOCIAL & VOICE DIRECTIVES]:\n" + "\n".join(lines) + "\n"
+
+
+def _build_npc_stature_cue_line(
+    safe_name: str,
+    raw_name: str,
+    *,
+    rec: Mapping[str, Any] | None = None,
+    session: Mapping[str, Any] | None = None,
+    scen_key: str = "",
+) -> str:
+    """Emit a compact Zone-3 qualitative NPC stature cue with zero digits or JSON tags.
+
+    Respects `hidden_level_masked` cover masking until `secret_revealed` is true.
+    """
+    from mechanics.attributes import build_qualitative_actor_cue
+    from mechanics.social.conversation.social_profile import resolve_npc_intrinsic_profile_safe
+
+    npc_rec: dict[str, Any] = dict(rec) if isinstance(rec, Mapping) else {}
+    if not npc_rec and isinstance(session, Mapping):
+        raw_low = str(raw_name or "").strip().lower()
+        for cand in (session.get("current_npcs") or session.get("npcs_present") or ()):
+            if isinstance(cand, Mapping) and str(cand.get("name") or "").strip().lower() == raw_low:
+                npc_rec = dict(cand)
+                break
+    if not npc_rec.get("name"):
+        npc_rec["name"] = raw_name
+
+    intr_prof = resolve_npc_intrinsic_profile_safe(npc_rec, session=session, scenario=scen_key)
+    binfo = npc_rec.get("basic_info") if isinstance(npc_rec.get("basic_info"), Mapping) else {}
+    secret_rev = bool(npc_rec.get("secret_revealed") or binfo.get("secret_revealed"))
+    use_cover = bool(intr_prof.get("hidden_level_masked") and not secret_rev)
+    shown_stats = (intr_prof.get("cover_stats") if use_cover else None) or intr_prof.get("stats") or {}
+    shown_level = int((intr_prof.get("cover_level") if use_cover else None) or intr_prof.get("intrinsic_level") or 1)
+    role_label = str(npc_rec.get("role") or binfo.get("role") or "").strip()
+    raw_cue = build_qualitative_actor_cue(
+        shown_stats,
+        shown_level,
+        is_player=False,
+        role_label=role_label,
+    )
+    clean_cue = _sanitize_zone3_social_text(raw_cue)
+    clean_cue = re.sub(r"\[[A-Z0-9_]*JSON\]", "", clean_cue, flags=re.IGNORECASE)
+    clean_cue = re.sub(r"\d+", "", clean_cue)
+    clean_cue = " ".join(clean_cue.split())
+    if not clean_cue:
+        return ""
+    return f"- Presence ({safe_name}): {clean_cue}"
 
 
 def _strip_digits_for_combat_prose(raw: Any, fallback: str = "") -> str:

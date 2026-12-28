@@ -615,16 +615,41 @@ def resolve_social_friend_request(session: dict, user_id: int, profile: dict) ->
         bonus -= 2
         mod_reasons.append("-2 (Total Stranger)")
 
-    # Base DC = 11. Effective DC = 11 - bonus
-    effective_dc = max(4, 11 - bonus)
+    # Opposed NPC defending stat baseline (recalibrated from legacy DC 11 -> opposed defending stat, fallback 6)
+    from mechanics.attributes import compute_opposed_edge_hint, compute_opposed_social_target
+
+    opp_stats: dict = {"CHA": 6, "PER": 6}
+    if session_id:
+        try:
+            tgt_rec = profile.get("raw_record") or profile
+            intr_prof = db.resolve_npc_intrinsic_profile(
+                session_id,
+                tgt_rec if isinstance(tgt_rec, dict) else name,
+                scenario=str((session or {}).get("scenario") or "fantasy"),
+                persist=False,
+            )
+            if isinstance(intr_prof, dict) and isinstance(intr_prof.get("stats"), dict) and intr_prof["stats"]:
+                opp_stats = dict(intr_prof["stats"])
+        except Exception:
+            opp_stats = {"CHA": 6, "PER": 6}
+
+    opp_res = compute_opposed_social_target(
+        "friendly",
+        opp_stats,
+        approach_stat="CHA",
+        raw_social_mod=-bonus,
+    )
+    effective_dc = int(opp_res["effective_target"])
     luk_val = char.get("luk", 3) if char else 3
     check_res = skill_check.resolve_check(cha_val, effective_dc, luck=luk_val)
     check = {
         "stat": "CHA",
+        "requirement": effective_dc,
         "chance": check_res.chance,
         "tier": check_res.tier,
         "tier_label": check_res.tier_label,
-        "succeeded": check_res.succeeded
+        "succeeded": check_res.succeeded,
+        "edge_hint": compute_opposed_edge_hint(cha_val, effective_dc),
     }
 
     state = db.get_phone_social_state(session_id) or {}

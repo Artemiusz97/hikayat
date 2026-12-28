@@ -1623,13 +1623,18 @@ async def _reconcile_client_direct_choice(
             if matched_seed:
                 s_stat = str(matched_seed.get("stat") or "CHA").upper()
                 cleaned["stat"] = s_stat if s_stat in db.STAT_COLUMN else "CHA"
-                cleaned["requirement"] = max(3, min(12, int(matched_seed.get("dc") or 6)))
+                cleaned["requirement"] = max(1, min(14, int(matched_seed.get("dc") or 6)))
                 cleaned["mp_cost"] = max(0, int(matched_seed.get("mp_cost") or 0))
                 cleaned["topic_id"] = cand_tid
                 cleaned["category"] = str(matched_seed.get("category") or cleaned.get("category") or "")
                 cleaned["target_npc"] = str(matched_seed.get("target_npc") or cleaned.get("target_npc") or "")
                 cleaned["is_covert_ability"] = bool(matched_seed.get("is_covert_ability"))
                 cleaned["is_direct_reply"] = bool(matched_seed.get("is_direct_reply"))
+                if matched_seed.get("edge_hint"):
+                    cleaned["edge_hint"] = str(matched_seed["edge_hint"])
+                for _opp_k in ("npc_defending_stat", "category_offset", "leverage_shift"):
+                    if matched_seed.get(_opp_k) is not None:
+                        cleaned[_opp_k] = int(matched_seed[_opp_k])
                 cleaned["_seed_reconciled"] = True
                 cleaned["label"] = raw_lbl or "Speak"
                 return cleaned
@@ -3684,6 +3689,11 @@ async def prepare_and_roll_action(
     _custom_is_weather_commiseration = False
     _custom_social_meta: Optional[Dict[str, Any]] = None
     _effective_dialogue_privacy = ""
+    _cs_trait_cat_dc = 0
+    _cs_priv_cat_dc = 0
+    _cs_npc_dict_saved: Optional[Dict[str, Any]] = None
+    _cs_profile_saved: Any = None
+    _opp_applied: Optional[Dict[str, Any]] = None
     _non_social_custom_cats = frozenset({
         "attack", "combat", "combat_attack", "combat_spell", "combat_flee", "tactic",
         "movement", "travel", "wait", "rest", "stealth",
@@ -4122,6 +4132,7 @@ async def prepare_and_roll_action(
                     except Exception:
                         pass
 
+    _opp_mood_dc_mod = 0
     if _should_fetch_composure:
         try:
             if _soc_bundle_err is not None:
@@ -4137,6 +4148,7 @@ async def prepare_and_roll_action(
                 str(_comp_ts.get("composure_state") or "composed"),
                 clear_the_air_required=bool(int(_comp_ts.get("clear_the_air_required") or 0) == 1),
             )
+            _opp_mood_dc_mod = int(_mood_dc_mod or 0)
             if is_custom or not chosen.get("_seed_reconciled"):
                 req_val += int(_mood_dc_mod or 0)
                 if (
@@ -4342,6 +4354,8 @@ async def prepare_and_roll_action(
             chosen["_matched_hobbies"] = list(_custom_matched_hobbies)
             chosen["_is_weather_commiseration"] = _custom_is_weather_commiseration
             chosen["_custom_social_meta"] = dict(_custom_social_meta)
+            _cs_npc_dict_saved = dict(_cs_npc_dict)
+            _cs_profile_saved = _cs_profile
             if stat not in ("NONE", "FREE", "ITEM") and _custom_social_category not in ("quest", "exit"):
                 _cs_priv_eval = _eval_dlg_priv_mods(
                     _custom_social_category,
@@ -4356,11 +4370,204 @@ async def prepare_and_roll_action(
         except Exception as _cs_err:
             log.debug("Custom social parity classifier skipped: %s", _cs_err)
 
+    # ── Asymmetric Opposed Social Target (Freeform & Non-Seed LLM Social Actions) ──
+    _opp_exempt = bool(
+        child_romance_blocked
+        or chosen.get("_seed_reconciled")
+        or chosen.get("_opposed_dc_exempt")
+        or _chosen_intent_pre in ("romantic_confession", "party_recruit")
+        or str(chosen.get("intent") or "").strip().lower() in ("romantic_confession", "party_recruit")
+        or chosen.get("is_quest_action")
+        or chosen.get("quest_id")
+        or chosen.get("is_story_quest")
+        or chosen.get("is_climax_action")
+        or chosen.get("ends_dialogue")
+        or stat in ("NONE", "FREE", "ITEM")
+        or req_val <= 0
+        or (isinstance(session, dict) and game_engine.get_active_enemies(session))
+    )
+    _opp_social_cats = frozenset({
+        "dialogue", "social", "social_invite", "affection", "disclosure_inquiry",
+        "flirt", "flirty", "flirt_chemistry", "lewd", "lewd_explicit", "persuade",
+        "debate", "deep", "friendly", "funny", "bold", "intimidate", "bluff",
+        "lie", "dodge", "deceive", "call_bluff", "read_intent", "interrogation",
+        "clear_the_air", "friction_rivalry", "humor_banter", "get_to_know",
+        "callbacks_history", "friendly_situational",
+    })
+    _opp_social_intents = frozenset({
+        "dialogue_init", "dialogue_reply", "flirt", "persuade", "bluff", "intimidate",
+        "disclosure_inquiry", "affection_touch", "social", "social_sandbox",
+    })
+    _opp_is_social_action = bool(
+        not _opp_exempt
+        and act_cat not in _non_social_custom_cats
+        and _chosen_intent_pre not in _non_social_custom_intents
+        and (
+            _is_custom_social_candidate
+            or str(act_cat or "").strip().lower() in _opp_social_cats
+            or str(chosen.get("category") or "").strip().lower() in _opp_social_cats
+            or bool(chosen.get("social_category"))
+            or _chosen_intent_pre in _opp_social_intents
+            or _chosen_intent_pre.startswith("social")
+        )
+    )
+    if _opp_is_social_action:
+        _opp_target_name = str(
+            explicit_target
+            or chosen.get("target_npc")
+            or (target_candidates[0] if target_candidates else "")
+            or _primary_dp_social
+            or ""
+        ).strip()
+        if not _opp_target_name and isinstance(session, dict):
+            _lbl_opp_low = label_text.lower()
+            for _rn_opp in (session.get("current_npcs") or session.get("npcs_present") or []):
+                _rn_opp_nm = str(_rn_opp.get("name") if isinstance(_rn_opp, dict) else _rn_opp or "").strip()
+                if _rn_opp_nm and len(_rn_opp_nm) >= 3 and _rn_opp_nm.lower() in _lbl_opp_low:
+                    _opp_target_name = _rn_opp_nm
+                    break
+        if _opp_target_name:
+            try:
+                from mechanics.attributes import compute_opposed_social_target as _compute_opp_tgt
+                from mechanics.social.conversation.deck import (
+                    compute_consumable_social_modifiers as _compute_opp_cons,
+                )
+                from mechanics.social.conversation.social_profile import (
+                    canonicalize_social_category as _canon_opp_cat,
+                    compute_vibe_leverage_shift as _compute_opp_vibe_lev,
+                    resolve_npc_intrinsic_profile_safe as _resolve_opp_intr_safe,
+                    resolve_npc_social_profile as _resolve_opp_soc_prof,
+                )
+
+                _opp_scen = str((session or {}).get("scenario") or "fantasy") if isinstance(session, dict) else "fantasy"
+                _opp_rec: Dict[str, Any] = {}
+                if isinstance(_cs_npc_dict_saved, dict) and str(_cs_npc_dict_saved.get("name") or "").strip().lower() == _opp_target_name.lower():
+                    _opp_rec.update(_cs_npc_dict_saved)
+                else:
+                    if isinstance(session, dict):
+                        for _rn_o in (session.get("current_npcs") or session.get("npcs_present") or []):
+                            if isinstance(_rn_o, dict) and str(_rn_o.get("name") or "").strip().lower() == _opp_target_name.lower():
+                                _opp_rec.update(_rn_o)
+                                break
+                    _opp_ct = fetched_contacts_by_low.get(_opp_target_name.lower())
+                    if isinstance(_opp_ct, dict):
+                        for _ok, _ov in _opp_ct.items():
+                            if _ok == "basic_info" and isinstance(_ov, dict) and isinstance(_opp_rec.get("basic_info"), dict):
+                                _m_bi_o = dict(_opp_rec["basic_info"])
+                                _m_bi_o.update(_ov)
+                                _opp_rec["basic_info"] = _m_bi_o
+                            elif _ov not in (None, "", [], {}) or _ok not in _opp_rec:
+                                _opp_rec[_ok] = _ov
+                if not _opp_rec.get("name"):
+                    _opp_rec["name"] = _opp_target_name
+
+                _opp_sid = int((session or {}).get("id") or 0) if isinstance(session, dict) else 0
+
+                def _load_opp_intrinsic() -> Dict[str, Any]:
+                    if _opp_sid:
+                        try:
+                            _p_db = db.resolve_npc_intrinsic_profile(
+                                _opp_sid, _opp_rec, scenario=_opp_scen, persist=False
+                            )
+                            if isinstance(_p_db, Mapping) and isinstance(_p_db.get("stats"), Mapping):
+                                return dict(_p_db)
+                        except Exception:
+                            pass
+                    return _resolve_opp_intr_safe(_opp_rec, session=session, scenario=_opp_scen)
+
+                _opp_intr = await adb(_load_opp_intrinsic)
+                _raw_opp_cat = str(
+                    _custom_social_category
+                    or chosen.get("social_category")
+                    or chosen.get("category")
+                    or act_cat
+                    or "friendly"
+                ).strip().lower()
+                _lbl_cat_low = label_text.lower()
+                if any(w in _lbl_cat_low for w in ("bluff", "lie", "fib", "excuse", "deceive")):
+                    _opp_cat = "bluff"
+                elif any(w in _lbl_cat_low for w in ("call bluff", "call out", "read intent")):
+                    _opp_cat = "call_bluff"
+                elif any(w in _lbl_cat_low for w in ("intimidat", "threaten")):
+                    _opp_cat = "intimidate"
+                elif any(w in _lbl_cat_low for w in ("flirt", "charm", "seduc")):
+                    _opp_cat = "flirty"
+                elif any(w in _lbl_cat_low for w in ("persuad", "debate", "convince", "argue")):
+                    _opp_cat = "persuade"
+                elif _raw_opp_cat in ("dialogue", "social", ""):
+                    _opp_cat = "friendly"
+                elif _raw_opp_cat in ("bluff", "lie", "dodge", "deceive", "call_bluff", "intimidate", "persuade", "interrogation", "clear_the_air", "flirt", "charm"):
+                    _opp_cat = "flirty" if _raw_opp_cat in ("flirt", "charm") else _raw_opp_cat
+                else:
+                    _opp_cat = _canon_opp_cat(_raw_opp_cat)
+
+                _opp_score = _safe_int(_opp_rec.get("relationship_score", _opp_rec.get("score", 0)), 0)
+                _opp_track = str(_opp_rec.get("track") or _opp_rec.get("relationship_track") or "platonic").strip().lower()
+                _opp_is_warm_flirt = bool(_opp_score >= 50 or _opp_track == "romantic")
+
+                _opp_soc_prof = _cs_profile_saved if _cs_profile_saved is not None else _resolve_opp_soc_prof(
+                    _opp_rec,
+                    session=session if isinstance(session, dict) else None,
+                    player_equipped_items=[
+                        i for i in (inventory or ()) if isinstance(i, dict) and bool(i.get("equipped"))
+                    ] if inventory is not None else None,
+                    player_status_effects=char.get("status_effects") if isinstance(char, Mapping) else None,
+                )
+                _opp_cons = _compute_opp_cons(
+                    char.get("status_effects") if isinstance(char, Mapping) else (),
+                    _opp_rec.get("status_effects"),
+                    _opp_cat,
+                    clear_the_air_required=(_opp_cat == "clear_the_air"),
+                )
+                _opp_vibe_lev = 0 if _opp_cat == "clear_the_air" else _compute_opp_vibe_lev(
+                    _opp_soc_prof, consumable_dc_mod=int(_opp_cons["dc_mod"])
+                )
+                _opp_rel_mod = 0
+                if _opp_cat == "flirty":
+                    if _opp_score >= 160:
+                        _opp_rel_mod = -2
+                    elif _opp_score >= 100:
+                        _opp_rel_mod = -1
+                elif _opp_cat == "deep" and _opp_score >= 120:
+                    _opp_rel_mod = -1
+                _opp_raw_mod = (
+                    _cs_trait_cat_dc
+                    + _cs_priv_cat_dc
+                    + _opp_rel_mod
+                    + _opp_mood_dc_mod
+                    + int(_opp_cons["dc_mod"])
+                    + _opp_vibe_lev
+                    + (2 if chosen.get("_topic_locked_attempt") else 0)
+                )
+                _opp_applied = _compute_opp_tgt(
+                    _opp_cat,
+                    _opp_intr.get("stats") or {},
+                    approach_stat=stat,
+                    raw_social_mod=_opp_raw_mod,
+                    is_warm_flirt=_opp_is_warm_flirt,
+                )
+                req_val = int(_opp_applied["effective_target"])
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception as _opp_err:
+                log.debug("Opposed social target evaluation skipped: %s", _opp_err)
+
     _domain_stat_bonus = 0
     _combined_dc_mod = 0
     _fog_cordon_active = False
     _shared_fest_dc_ctx: Dict[str, Any] | None = None
-    if isinstance(session, dict) and session.get("id") and stat not in ("NONE", "FREE", "ITEM") and req_val > 0:
+    _is_milestone_dc_exempt = bool(
+        chosen.get("_opposed_dc_exempt")
+        or _chosen_intent_pre in ("romantic_confession", "party_recruit")
+        or str(chosen.get("intent") or "").strip().lower() in ("romantic_confession", "party_recruit")
+    )
+    if (
+        isinstance(session, dict)
+        and session.get("id")
+        and stat not in ("NONE", "FREE", "ITEM")
+        and req_val > 0
+        and not _is_milestone_dc_exempt
+    ):
         try:
             from mechanics.world.events.modifiers import (
                 compute_event_dc_modifier,
@@ -5372,6 +5579,21 @@ async def prepare_and_roll_action(
             "is_hit_chance": bool(_bd_is_hit_chance),
             "is_stealth": bool(_bd_is_stealth),
             "edge_hint": _bd_edge_hint,
+            "npc_defending_stat": (
+                int(_opp_applied["npc_defending_stat"])
+                if isinstance(_opp_applied, dict)
+                else (int(chosen["npc_defending_stat"]) if chosen.get("npc_defending_stat") is not None else None)
+            ),
+            "category_offset": (
+                int(_opp_applied["category_offset"])
+                if isinstance(_opp_applied, dict)
+                else (int(chosen["category_offset"]) if chosen.get("category_offset") is not None else None)
+            ),
+            "leverage_shift": (
+                int(_opp_applied["leverage_shift"])
+                if isinstance(_opp_applied, dict)
+                else (int(chosen["leverage_shift"]) if chosen.get("leverage_shift") is not None else None)
+            ),
         }
 
     action = dict(chosen) if not is_custom else {}
@@ -5392,6 +5614,22 @@ async def prepare_and_roll_action(
         "rate": rate,
         "check": res,
         "check_breakdown": check_breakdown,
+        "edge_hint": _bd_edge_hint,
+        "npc_defending_stat": (
+            int(_opp_applied["npc_defending_stat"])
+            if isinstance(_opp_applied, dict)
+            else (int(chosen["npc_defending_stat"]) if chosen.get("npc_defending_stat") is not None else None)
+        ),
+        "category_offset": (
+            int(_opp_applied["category_offset"])
+            if isinstance(_opp_applied, dict)
+            else (int(chosen["category_offset"]) if chosen.get("category_offset") is not None else None)
+        ),
+        "leverage_shift": (
+            int(_opp_applied["leverage_shift"])
+            if isinstance(_opp_applied, dict)
+            else (int(chosen["leverage_shift"]) if chosen.get("leverage_shift") is not None else None)
+        ),
         "label": label_text,
         "success": res.succeeded if res is not None else True,
         "tier": res.tier if res is not None else "pending",

@@ -1388,4 +1388,20 @@ def _filter_and_enrich_dialogue_choices(
                 clean_lbl, default_stat="CHA", default_dc=6, char=char
             )
 
+    # Guard milestone choices so they remain strictly Affinity / Faction-Rank gated,
+    # never stat-walled by high opposed NPC levels.
+    for c in dialogue_filtered:
+        _c_intent_guard = str(c.get("intent") or "").strip().lower()
+        if _c_intent_guard == "romantic_confession":
+            c["_opposed_dc_exempt"] = True
+            c["stat"] = "CHA"
+            c["requirement"] = 8
+        elif _c_intent_guard == "party_recruit":
+            c["_opposed_dc_exempt"] = True
+            if str(c.get("stat") or "").strip().upper() in ("NONE", "FREE"):
+                c["requirement"] = 0
+            else:
+                c["stat"] = "CHA"
+                c["requirement"] = 6
+
     return dialogue_filtered

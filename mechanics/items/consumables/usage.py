@@ -976,9 +976,75 @@ def evaluate_gift_reaction(
     turn_idx = int((session or {}).get("turn_count") or len((session or {}).get("history") or []) or 0)
     force_remove = bool(item.get("is_quest_locked") or is_key_item(item))
 
-    # 2. Resolve Disliked Path with Charisma Check
+    # 2. Resolve Disliked Path with Opposed Charisma Recovery Check
     if is_disliked:
-        check = resolve_check(player_cha, 6, player_luk)
+        from mechanics.attributes import compute_opposed_edge_hint, compute_opposed_social_target
+        from mechanics.social.conversation.deck import compute_consumable_social_modifiers
+        from mechanics.social.conversation.social_profile import (
+            compute_vibe_leverage_shift,
+            resolve_npc_intrinsic_profile_safe,
+            resolve_npc_social_profile,
+        )
+
+        tgt_rec: Dict[str, Any] = dict(contact) if isinstance(contact, dict) else {"name": target_name}
+        if session and not contact:
+            for _n_rec in (session.get("current_npcs") or []):
+                if isinstance(_n_rec, dict) and str(_n_rec.get("name") or "").strip().lower() == target_name.lower():
+                    tgt_rec = dict(_n_rec)
+                    break
+        tgt_scen = str((session or {}).get("scenario") or "fantasy")
+        try:
+            intr_prof = db.resolve_npc_intrinsic_profile(
+                int(session_id),
+                tgt_rec,
+                scenario=tgt_scen,
+                persist=False,
+            )
+            if not (isinstance(intr_prof, dict) and isinstance(intr_prof.get("stats"), dict)):
+                intr_prof = resolve_npc_intrinsic_profile_safe(tgt_rec, session=session, scenario=tgt_scen)
+        except Exception:
+            intr_prof = resolve_npc_intrinsic_profile_safe(tgt_rec, session=session, scenario=tgt_scen)
+
+        rel_score_g = int(tgt_rec.get("relationship_score", tgt_rec.get("score", 0)) or 0)
+        rel_track_g = str(tgt_rec.get("track") or tgt_rec.get("relationship_track") or "platonic").strip().lower()
+        is_warm_gift = bool(rel_score_g >= 50 or rel_track_g == "romantic")
+        if rel_score_g >= 100:
+            raw_gift_mod = -2
+        elif rel_score_g >= 50:
+            raw_gift_mod = -1
+        elif rel_score_g < 0:
+            raw_gift_mod = 2
+        elif rel_score_g < 15:
+            raw_gift_mod = 1
+        else:
+            raw_gift_mod = 0
+        if dislike_keyword == "indecency" and not is_warm_gift:
+            raw_gift_mod += 2
+
+        g_cons_mods = compute_consumable_social_modifiers(
+            char.get("status_effects"),
+            tgt_rec.get("status_effects"),
+            "friendly",
+        )
+        g_soc_prof = resolve_npc_social_profile(
+            tgt_rec,
+            session=session,
+            player_status_effects=char.get("status_effects"),
+        )
+        g_vibe_lev = compute_vibe_leverage_shift(g_soc_prof, consumable_dc_mod=int(g_cons_mods["dc_mod"]))
+        raw_gift_mod += int(g_cons_mods["dc_mod"]) + g_vibe_lev
+
+        opp_gift = compute_opposed_social_target(
+            "friendly",
+            intr_prof.get("stats") or {},
+            approach_stat="CHA",
+            raw_social_mod=raw_gift_mod,
+            is_warm_flirt=is_warm_gift,
+        )
+        eff_gift_cha = max(1, int(player_cha) + int(g_cons_mods["consumable_cha_bonus"]))
+        gift_req = int(opp_gift["effective_target"])
+        _gift_edge_hint = compute_opposed_edge_hint(eff_gift_cha, gift_req)
+        check = resolve_check(eff_gift_cha, gift_req, player_luk)
         if not check.succeeded:
             # Failed CHA check -> Relationship penalty
             score_delta = dislike_penalty

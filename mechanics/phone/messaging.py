@@ -781,7 +781,15 @@ async def generate_contact_dm_reply(
                 first_to = [x.strip() for x in dm_to_raw.split(",") if x.strip()][0]
                 dm_triggered_discoveries.append({"fact_category": "turn_off", "fact_key": f"turn_off:{first_to.lower()}", "fact_value": first_to})
 
-    req = get_dm_requirement(
+    from mechanics.attributes import compute_opposed_edge_hint, compute_opposed_social_target
+    from mechanics.social.conversation.deck import compute_consumable_social_modifiers
+    from mechanics.social.conversation.social_profile import (
+        compute_vibe_leverage_shift,
+        resolve_npc_intrinsic_profile_safe,
+        resolve_npc_social_profile,
+    )
+
+    legacy_dm_req = get_dm_requirement(
         score,
         intent,
         track=track,
@@ -794,9 +802,67 @@ async def generate_contact_dm_reply(
         shared_intimate_count=dm_shared_cnt,
         is_hostile=dm_is_hostile,
     ) + dm_pref_dc_mod
+    if intent == "flirt":
+        dm_opp_cat = "flirty"
+        dm_is_warm_flirt = bool(score >= 50 or str(track or "").strip().lower() == "romantic")
+        dm_baseline = 5 if dm_is_warm_flirt else 7
+    elif intent in ("nsfw_photo", "nsfw_video", "spicy_ask", "ask_spicy", "spicy_send", "send_spicy", "nsfw_send"):
+        dm_opp_cat = "lewd"
+        dm_is_warm_flirt = bool(score >= 50 or str(track or "").strip().lower() == "romantic")
+        dm_baseline = 8
+    elif intent in ("intel_rumor", "intel", "rumor", "photo", "video", "photo_ask"):
+        dm_opp_cat = "deep"
+        dm_is_warm_flirt = False
+        dm_baseline = 6
+    elif intent == "meetup":
+        dm_opp_cat = "friendly"
+        dm_is_warm_flirt = False
+        dm_baseline = 7
+    else:
+        dm_opp_cat = "friendly"
+        dm_is_warm_flirt = False
+        dm_baseline = 5
+
+    def _load_dm_intrinsic() -> dict:
+        if session_id:
+            try:
+                p = db.resolve_npc_intrinsic_profile(session_id, contact, scenario=scen_key, persist=False)
+                if isinstance(p, dict) and isinstance(p.get("stats"), dict):
+                    return p
+            except Exception:
+                pass
+        return resolve_npc_intrinsic_profile_safe(contact, session=session, scenario=scen_key)
+
+    dm_intr_prof = await db.adb(_load_dm_intrinsic)
+    dm_cons_mods = compute_consumable_social_modifiers(
+        player_char.get("status_effects"),
+        contact.get("status_effects"),
+        dm_opp_cat,
+        is_guarded_prude=bool(is_prude and dm_comfort["stage"] == "guarded"),
+    )
+    dm_soc_prof = resolve_npc_social_profile(
+        contact,
+        session=session,
+        is_nsfw=bool(scenario_data.is_nsfw_scenario(scen_key)),
+        allows_flirt=not is_child_restricted,
+        player_status_effects=player_char.get("status_effects"),
+    )
+    dm_vibe_lev = compute_vibe_leverage_shift(dm_soc_prof, consumable_dc_mod=int(dm_cons_mods["dc_mod"]))
+    dm_raw_social_mod = (legacy_dm_req - dm_baseline) + int(dm_cons_mods["dc_mod"]) + dm_vibe_lev
+    dm_opp = compute_opposed_social_target(
+        dm_opp_cat,
+        dm_intr_prof.get("stats") or {},
+        approach_stat=stat_name,
+        raw_social_mod=dm_raw_social_mod,
+        is_warm_flirt=dm_is_warm_flirt,
+    )
+    req = int(dm_opp["effective_target"])
+    if stat_name == "CHA":
+        stat_val = max(1, int(stat_val) + int(dm_cons_mods["consumable_cha_bonus"]))
     user_settings = await db.adb(db.get_settings, player_char.get("user_id", 0))
     check_mode = user_settings.get("debug_check_mode", "off") if user_settings else "off"
     check_result = resolve_check(stat_val, req, luck=player_char.get("luk", 3), check_mode=check_mode)
+    dm_edge_hint = compute_opposed_edge_hint(stat_val, req)
     if is_autonomy_ping_reply:
         check_result = CheckResult(
             chance=100,
@@ -2284,10 +2350,12 @@ async def generate_contact_dm_reply(
         "clear_the_air_required": dm_clear_air_after,
         "check_result": {
             "stat": stat_name,
+            "requirement": req,
             "chance": check_result.chance,
             "tier": check_result.tier,
             "tier_label": check_result.tier_label,
-            "succeeded": check_result.succeeded
+            "succeeded": check_result.succeeded,
+            "edge_hint": dm_edge_hint,
         }
     }
 
