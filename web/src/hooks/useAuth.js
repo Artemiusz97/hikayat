@@ -264,6 +264,7 @@ export const useAuth = () => {
           learned_spells: data.learned_spells,
           pinned_spells: data.pinned_spells,
           active_keystones: data.active_keystones,
+          active_consumable_buffs: data.active_consumable_buffs,
           medium_loop_state: data.medium_loop_state,
           can_reattune_legacy_aether: data.can_reattune_legacy_aether,
           equipment: data.equipment,
