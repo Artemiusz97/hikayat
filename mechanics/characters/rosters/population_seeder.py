@@ -340,6 +340,7 @@ def _build_skeleton_payload(
     secrets_map: dict[str, dict[str, Any]],
     res_group: str,
     cohabitant_home_nodes: dict[str, str],
+    world_seed: int | None = None,
 ) -> dict[str, Any]:
     slot_id = str(tmpl["slot_id"])
     origin = str(tmpl.get("origin") or "roaming_citizen")
@@ -427,20 +428,21 @@ def _build_skeleton_payload(
         basic_info["secret_faction"] = str(secret_spec.get("secret_faction") or "")
         basic_info["hidden_secret_revealed"] = False
 
-    basic_info["intrinsic_profile"] = generate_npc_intrinsic_profile(
-        slugify_npc_id(full_name),
-        world_seed=0,
-        role=eff_role,
-        grade=grade,
-        age_group=age_group,
-        race=race,
-        is_unique_proprietor=bool(tmpl.get("is_unique_proprietor")),
-        has_hidden_secret=bool(basic_info.get("hidden_secret")),
-        is_hidden_awakened=bool(basic_info.get("hidden_awakened")),
-        entity_type="civilian",
-        scenario=scen_key,
-        long_lived_race_tokens=LONG_LIVED_RACE_TOKENS,
-    )
+    if world_seed is not None:
+        basic_info["intrinsic_profile"] = generate_npc_intrinsic_profile(
+            slugify_npc_id(full_name),
+            world_seed=int(world_seed),
+            role=eff_role,
+            grade=grade,
+            age_group=age_group,
+            race=race,
+            is_unique_proprietor=bool(tmpl.get("is_unique_proprietor")),
+            has_hidden_secret=bool(basic_info.get("hidden_secret")),
+            is_hidden_awakened=bool(basic_info.get("hidden_awakened")),
+            entity_type="civilian",
+            scenario=scen_key,
+            long_lived_race_tokens=LONG_LIVED_RACE_TOKENS,
+        )
 
     return {
         "npc_id": slugify_npc_id(full_name),

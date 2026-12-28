@@ -974,23 +974,30 @@ def resolve_scene_target_per(
         or ""
     ).strip().lower()
 
+    def _matches_target_name(cand: Mapping[str, Any]) -> bool:
+        c_name = str(cand.get("name") or "").strip().lower()
+        c_id = str(cand.get("npc_id") or "").strip().lower()
+        return bool(
+            (c_name and (t_low in c_name or c_name in t_low))
+            or (c_id and c_id == t_low)
+        )
+
     enemies = [e for e in (session.get("nearby_enemies") or session.get("monsters") or []) if isinstance(e, dict) and int(e.get("hp", 1) or 0) > 0]
+    npcs = [n for n in (session.get("current_npcs") or []) if isinstance(n, dict)]
+
     if t_low:
-        matched_e = next((e for e in enemies if t_low in str(e.get("name") or "").lower() or str(e.get("name") or "").lower() in t_low), None)
+        matched_e = next((e for e in enemies if _matches_target_name(e)), None)
         if matched_e:
             return _extract_intrinsic_per_from_entity(matched_e, world_seed=w_seed, scenario=scen_val)
+        matched_n = next((n for n in npcs if _matches_target_name(n)), None)
+        if matched_n:
+            return _extract_intrinsic_per_from_entity(matched_n, world_seed=w_seed, scenario=scen_val)
 
     if enemies:
         return max(
             _extract_intrinsic_per_from_entity(e, world_seed=w_seed, scenario=scen_val)
             for e in enemies
         )
-
-    npcs = [n for n in (session.get("current_npcs") or []) if isinstance(n, dict)]
-    if t_low:
-        matched_n = next((n for n in npcs if t_low in str(n.get("name") or "").lower() or str(n.get("name") or "").lower() in t_low), None)
-        if matched_n:
-            return _extract_intrinsic_per_from_entity(matched_n, world_seed=w_seed, scenario=scen_val)
 
     if npcs:
         return max(

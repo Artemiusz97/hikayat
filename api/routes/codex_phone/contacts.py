@@ -64,7 +64,11 @@ def _extract_player_last_name(session_id: int, character_id: int) -> str:
     return parts[-1] if parts else ""
 
 
-def _resolve_player_effective_per(player_char: dict[str, Any] | None, character_id: int = 0) -> int:
+def _resolve_player_effective_per(
+    player_char: dict[str, Any] | None,
+    character_id: int = 0,
+    session_id: int | None = None,
+) -> int:
     if not isinstance(player_char, dict):
         return 1
     eff_map = player_char.get("effective_stats")
@@ -73,13 +77,26 @@ def _resolve_player_effective_per(player_char: dict[str, Any] | None, character_
             return max(1, int(eff_map["PER"]))
         except (TypeError, ValueError):
             pass
-    cid = int(character_id or player_char.get("id") or 0)
+    try:
+        owner_uid = int(player_char.get("user_id") or 0)
+    except (TypeError, ValueError):
+        owner_uid = 0
+    raw_sid = session_id if session_id else player_char.get("active_session_id")
+    try:
+        sid_arg = int(raw_sid) if raw_sid else None
+    except (TypeError, ValueError):
+        sid_arg = None
+    char_arg = (
+        player_char
+        if player_char.get("id") is not None or not character_id
+        else {**player_char, "id": int(character_id)}
+    )
     equipped_inv: list[dict[str, Any]] = []
-    if cid > 0:
+    if owner_uid > 0:
         try:
             equipped_inv = [
-                it for it in (db.get_inventory(cid) or [])
-                if isinstance(it, dict) and it.get("equipped")
+                it for it in (db.get_inventory(owner_uid, char=char_arg, session_id=sid_arg) or [])
+                if isinstance(it, dict) and (it.get("equipped") or it.get("is_equipped"))
             ]
         except (sqlite3.Error, AttributeError, TypeError, ValueError):
             equipped_inv = []
@@ -324,7 +341,7 @@ def _preload_fog_of_war_context(
             include_birthdays=True,
         )
 
-    player_per = _resolve_player_effective_per(eff_player_char, cid)
+    player_per = _resolve_player_effective_per(eff_player_char, cid, session_id=sid)
 
     return {
         "character_id": cid,
@@ -742,7 +759,7 @@ def _enrich_contact_record(
     eff_player_per = int(
         (fow_context.get("player_per") if isinstance(fow_context, dict) and fow_context.get("player_per") is not None else None)
         or c_in.get("player_per")
-        or _resolve_player_effective_per(preloaded_player_char, fow_char_id)
+        or _resolve_player_effective_per(preloaded_player_char, fow_char_id, session_id=session_id)
     )
     eff_per_examined = bool(
         res.get("per_examined")

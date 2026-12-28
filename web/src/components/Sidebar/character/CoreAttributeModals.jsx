@@ -339,7 +339,7 @@ export function RespecConfirmModal({
         </MotionButton>
       </div>
 
-      <div className="space-y-2.5">
+      <div className="space-y-2.5 overflow-y-auto custom-scrollbar pr-0.5">
         <p className="text-gray-200 leading-snug break-words">
           {t(
             'stats.respec_desc',
