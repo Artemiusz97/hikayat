@@ -47,10 +47,14 @@ STAT_EFFECTS = {
 BASE_STAT_VALUE = 1
 POINT_BUY_POOL = 5
 
-# Hard ceiling on any single stat. Enforced at character creation (point-buy)
-# and at level-up (spending a pending stat point) -- a stat can never be
-# pushed past this value by any means.
+# Hard ceiling on any single normal stat. Enforced at character creation
+# (point-buy) and at level-up (spending a pending stat point). A single
+# character may permanently ascend one stat to APEX_STAT_VALUE (11) at
+# Level >= APEX_MIN_LEVEL for APEX_POINT_COST pending points.
 MAX_STAT_VALUE = 10
+APEX_STAT_VALUE = 11
+APEX_POINT_COST = 2
+APEX_MIN_LEVEL = 15
 
 import re
 import json
@@ -912,21 +916,29 @@ STARTING_GOLD = 15
 # ------------------------------------------------------------- progression
 MAX_LEVEL = 50
 
-# XP awarded per action outcome tier, before the Intelligence multiplier.
+# XP awarded per action outcome tier.
 # Under Fail-Forward, failure and catastrophe provide meaningful experience
 # as characters learn from friction and adversity.
 XP_REWARDS = {
-    "crit_success": 25,
-    "success": 18,
-    "fail": 10,
-    "crit_fail": 15,
+    "crit_success": 35,
+    "success": 25,
+    "fail": 15,
+    "crit_fail": 20,
 }
-XP_PER_LEVEL = 100          # xp needed to go from level N to N+1 is N * XP_PER_LEVEL
+XP_PER_LEVEL = 100          # legacy compatibility constant; canonical curve is xp_needed_for_level()
+
+
+def xp_needed_for_level(level: int) -> int:
+    """Delegate canonical brisk Level 1-50 XP curve to `mechanics.attributes`."""
+    from mechanics.attributes import xp_needed_for_level as _xp_needed
+
+    return _xp_needed(level)
 
 
 def xp_multiplier(intelligence: int) -> float:
-    """Higher INT means you learn faster from everything you do."""
-    return 1.0 + 0.06 * intelligence
+    """XP gain is uniform across all builds (INT XP tax removed)."""
+    _ = intelligence
+    return 1.0
 
 
 # NOTE: stats may ONLY increase via a pending stat point earned from leveling
@@ -937,14 +949,16 @@ def xp_multiplier(intelligence: int) -> float:
 
 
 # ------------------------------------------------------------- derived stats
-def derive_hp(endurance: int) -> int:
-    return 200 + endurance * 100
+def derive_hp(endurance: int, level: int = 1) -> int:
+    from mechanics.attributes import derive_hp as _derive_hp
+
+    return _derive_hp(endurance, level)
 
 
-def derive_mp(endurance: int, intelligence: int | None = None) -> int:
-    if intelligence is None:
-        return 50 + int(endurance) * 25
-    return 50 + int(intelligence) * 20 + int(endurance) * 5
+def derive_mp(endurance: int, intelligence: int | None = None, level: int = 1) -> int:
+    from mechanics.attributes import derive_mp as _derive_mp
+
+    return _derive_mp(endurance, intelligence, level)
 
 
 calculate_max_hp = derive_hp
@@ -952,11 +966,15 @@ calculate_max_mp = derive_mp
 
 
 def hp_regen(endurance: int) -> int:
-    return max(1, endurance)
+    from mechanics.attributes import derive_regen as _derive_regen
+
+    return _derive_regen(endurance, 1)[0]
 
 
 def mp_regen(endurance: int, intelligence: int = 1) -> int:
-    return max(1, (int(intelligence) // 2) + (int(endurance) // 4))
+    from mechanics.attributes import derive_regen as _derive_regen
+
+    return _derive_regen(endurance, intelligence)[1]
 
 
 def inventory_capacity(strength: int, bonus_slots: int = 0) -> int:

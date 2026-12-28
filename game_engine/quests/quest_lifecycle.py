@@ -888,7 +888,7 @@ def accept_bounty_contract(
         if not econ.get("advance_taken"):
             char = db.get_character(eff_uid) or {}
             cha_val = int(char.get("cha", 5) or 5)
-            chk = skill_check.resolve_check(stat_name="CHA", stat_value=cha_val, requirement=6)
+            chk = skill_check.resolve_check(stat_name="CHA", stat_value=cha_val, requirement=4)
             if chk.succeeded:
                 base_gold = int(econ.get("base_gold") or quest.get("reward_gold") or 50)
                 adv_gold = max(10, int(round(base_gold * (0.35 if chk.tier == "crit_success" else 0.25))))

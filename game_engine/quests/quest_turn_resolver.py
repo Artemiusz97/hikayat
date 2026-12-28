@@ -2596,7 +2596,7 @@ def evaluate_intimate_liaison_turn(
                     salvage_ok = True
             else:
                 st_col = "agi" if norm_appr == "AGI" else "cha"
-                chk = skill_check.resolve_check(stat_name=norm_appr, stat_value=int(char.get(st_col, 5) or 5), requirement=6)
+                chk = skill_check.resolve_check(stat_name=norm_appr, stat_value=int(char.get(st_col, 5) or 5), requirement=4)
                 salvage_ok = bool(chk.succeeded)
 
         if salvage_ok:

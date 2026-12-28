@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Optional, Sequence
 
 from content.character_data import crit_chances
+from mechanics.attributes.checks import compute_difference_chance
 
 MIN_CHANCE = 0
 MAX_CHANCE = 100
@@ -30,14 +31,7 @@ _VALID_CHECK_STATS = frozenset({"STR", "PER", "END", "CHA", "INT", "AGI", "LUK"}
 
 def success_chance(stat_value: int, requirement: int, check_mode: str = "off") -> int:
     """Return an integer percent chance of success, clamped to [0, 100]."""
-    if check_mode in ("always_success", "always_crit_success"):
-        return MAX_CHANCE
-    if check_mode in ("always_fail", "always_crit_fail"):
-        return MIN_CHANCE
-    if requirement <= 0:
-        return MAX_CHANCE
-    pct = (stat_value / requirement) * 100
-    return int(max(MIN_CHANCE, min(MAX_CHANCE, round(pct))))
+    return compute_difference_chance(stat_value, requirement, check_mode=check_mode)
 
 
 @dataclass

@@ -1822,7 +1822,7 @@ def resolve_quest_turn_in_or_betrayal(
             }
         char = db.get_character(int(user_id), session_id=session_id) or {}
         cha_val = int(char.get("cha", 5) or 5)
-        chk = skill_check.resolve_check(stat_name="CHA", stat_value=cha_val, requirement=6)
+        chk = skill_check.resolve_check(stat_name="CHA", stat_value=cha_val, requirement=4)
         if chk.succeeded:
             hush_gold = max(0, int(round(base_gold * float(twist.get("blackmail_multiplier") or 2.0))) - adv_paid)
             twist["hush_money_claimed"] = True

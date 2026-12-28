@@ -784,7 +784,7 @@ async def scour_feed_for_rumor(session: dict, user_id: int) -> dict:
         stat_name = "INT"
         stat_val = int_val
 
-    dc = 14  # High DC to simulate unreliability/noise of internet forum digging
+    dc = 7  # Recalibrated DC on 1-10 scale to simulate unreliability/noise of internet forum digging
     luk_val = char.get("luk", 3) if char else 3
     check_res = skill_check.resolve_check(stat_val, dc, luck=luk_val)
     check = {
