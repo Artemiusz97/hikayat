@@ -519,8 +519,7 @@ def resolve_term_exam(
         from mechanics.combat.attributes import compute_effective_special_modifiers
 
         char_for_mods: Dict[str, Any] = dict(char) if isinstance(char, Mapping) else {}
-        if eff_status_list and not char_for_mods.get("status_effects"):
-            char_for_mods["status_effects"] = eff_status_list
+        char_for_mods["status_effects"] = eff_status_list
         eff_mods = compute_effective_special_modifiers(char_for_mods, eq_list)
         gear_deltas = eff_mods.get("gear_deltas") or {}
         status_deltas = eff_mods.get("status_deltas") or {}
