@@ -274,7 +274,7 @@ def aggregate_buildcraft_stats(
                     low_light_found[0] = True
 
         # Only read item-level signature_passive when caller did not pass pre-aggregated sig_passives
-        if sig_passives is None:
+        if sig_passives is None and not is_suppressed:
             raw_env = extract_item_envelope(
                 item_dict,
                 prefixes=("[ITEM_JSON]", "[GEAR_JSON]", "[SPELLBOOK_JSON]"),

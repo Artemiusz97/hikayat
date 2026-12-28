@@ -2355,47 +2355,100 @@ def apply_item_to_target(
 
     # 4. Target: MONSTER / ENEMY (Combat Throwable or distraction)
     elif target_type in ("monster", "enemy") and session:
+        from mechanics.combat.attributes import calculate_combat_attributes
+        from mechanics.combat.enemies import get_enemy_armor_profile
+        from mechanics.combat.formulas import apply_elemental_reaction_on_hit, hydrate_enemy_dt_attrs, is_combat_target_wet
+        from mechanics.combat.status_effects import apply_status_effect
+        from mechanics.items.consumables.effects import compute_throwable_damage
+
+        actor_char = (
+            ((db.get_character(user_id, session_id=eff_sid_use) if eff_sid_use else None) or db.get_character(user_id) or {})
+            if user_id
+            else {}
+        )
         monsters = session.get("nearby_enemies") or []
         monster = next((m for m in monsters if isinstance(m, dict) and m.get("name", "").lower() == target_name.lower()), None)
         if not in_desire_room:
-            _remove_inventory_item_entry(user_id, item)
+            _remove_inventory_item_entry(user_id, item, char=actor_char or None)
+
+        eq_map_u = (
+            db.call_with_supported_kwargs(db.get_equipment, user_id, char=actor_char, session_id=eff_sid_use)
+            if user_id and actor_char
+            else {}
+        ) or {}
+        eq_list_u = [v for v in eq_map_u.values() if isinstance(v, dict)]
+        scen_u = str((session or {}).get("scenario") or actor_char.get("scenario") or "fantasy")
+        player_attrs = (
+            calculate_combat_attributes(
+                actor_char,
+                eq_list_u,
+                scenario=scen_u,
+                allow_non_combat=True,
+                session_id=int(eff_sid_use or 0),
+            )
+            if actor_char
+            else {"per": 5, "int": 5}
+        )
+        s_mods_t = session.get("seasonal_combat_modifiers") if isinstance(session.get("seasonal_combat_modifiers"), Mapping) else None
+        foe_attrs: Dict[str, Any] = {}
+        if monster:
+            foe_armor = get_enemy_armor_profile(monster.get("archetype", "Brute"))
+            foe_attrs = calculate_combat_attributes(monster)
+            hydrate_enemy_dt_attrs(foe_attrs, foe_armor)
+            foe_attrs.update({
+                "armor_type": foe_armor.get("armor_type", "medium"),
+                "weaknesses": monster.get("weaknesses", []),
+                "resistances": monster.get("resistances", []),
+                "immunities": monster.get("immunities", []),
+                "physicality": monster.get("physicality", "corporeal"),
+            })
 
         if monster and parsed.get("tactical_kind") == "flashbang":
-            st_list = list(monster.get("status_effects") or [])
-            for req_tag in ("Blinded [2 turns]", "Staggered [1 turn]"):
-                req_key = req_tag.split("[", 1)[0].strip().lower()
-                if not any(req_key in str(s).lower() for s in st_list):
-                    st_list.append(req_tag)
-            monster["status_effects"] = st_list
+            apply_status_effect(monster, "Blinded [2 turns]", source="flashbang", target_attrs=foe_attrs, source_attrs=player_attrs)
+            apply_status_effect(monster, "Staggered [1 turn]", source="flashbang", target_attrs=foe_attrs, source_attrs=player_attrs)
             if parsed["damage"] > 0:
-                monster["hp"] = max(0, monster.get("hp", 30) - parsed["damage"])
+                fb_res = compute_throwable_damage(
+                    item,
+                    player_attrs,
+                    foe_attrs,
+                    is_splash=False,
+                    seasonal_combat_mods=s_mods_t,
+                )
+                fb_dmg = int(fb_res["damage"])
+                if fb_dmg > 0:
+                    monster["hp"] = max(0, int(monster.get("hp", 30) or 0) - fb_dmg)
             db.update_session_enemies(session["id"], monsters)
             return True, f"💥 You threw **{item_name}** at **{monster['name']}**, inflicting **Blinded** and **Staggered**!"
         elif monster and parsed["damage"] > 0:
-            from mechanics.combat.formulas import apply_elemental_reaction_on_hit, is_combat_target_wet
-            from mechanics.combat.status_effects import apply_status_effect
-
-            base_throw_dmg = int(parsed["damage"])
+            th_res = compute_throwable_damage(
+                item,
+                player_attrs,
+                foe_attrs,
+                is_splash=False,
+                seasonal_combat_mods=s_mods_t,
+            )
+            base_throw_dmg = int(th_res["damage"])
             total_dmg = base_throw_dmg
             monster["hp"] = max(0, int(monster.get("hp", 30) or 0) - base_throw_dmg)
-            throw_elem = _resolve_throwable_element(item, parsed, item_name)
+            throw_elem = str(th_res.get("element") or _resolve_throwable_element(item, parsed, item_name))
             rx_res: Optional[Dict[str, Any]] = None
             rx_log: List[str] = []
-            if throw_elem and int(monster.get("hp", 0) or 0) > 0:
-                s_mods_t = session.get("seasonal_combat_modifiers") if isinstance(session.get("seasonal_combat_modifiers"), Mapping) else {}
+            if base_throw_dmg > 0 and throw_elem and int(monster.get("hp", 0) or 0) > 0:
                 raw_wx_wet_t = bool(
                     session.get("weather_applies_wet")
-                    or (s_mods_t.get("is_active") and s_mods_t.get("weather_applies_wet"))
+                    or (isinstance(s_mods_t, Mapping) and s_mods_t.get("is_active") and s_mods_t.get("weather_applies_wet"))
                 )
                 wx_wet_t = bool(raw_wx_wet_t and is_combat_target_wet(monster, {"session": session}))
                 rx_res = apply_elemental_reaction_on_hit(
                     monster,
                     throw_elem,
                     base_throw_dmg,
+                    target_attrs=foe_attrs,
                     weather_applies_wet=wx_wet_t,
                     boss_telegraph_state=session.get("boss_telegraph_state") if isinstance(session.get("boss_telegraph_state"), dict) else None,
                     combat_log=rx_log,
                     source="throwable_reaction",
+                    source_attrs=player_attrs,
                 )
                 if rx_res and int(rx_res.get("bonus_damage", 0) or 0) > 0:
                     bonus_d = int(rx_res["bonus_damage"])
@@ -2403,7 +2456,7 @@ def apply_item_to_target(
                     total_dmg += bonus_d
             if int(monster.get("hp", 0) or 0) > 0 and parsed["inflict_status"] and not (rx_res and rx_res.get("skip_signature_ailment")):
                 for inf_s in parsed["inflict_status"]:
-                    apply_status_effect(monster, str(inf_s), source="throwable")
+                    apply_status_effect(monster, str(inf_s), source="throwable", target_attrs=foe_attrs, source_attrs=player_attrs)
             db.update_session_enemies(session["id"], monsters)
             rx_suffix = f" {' '.join(rx_log)}" if rx_log else ""
             return True, f"💥 You threw **{item_name}** at **{monster['name']}** dealing **{total_dmg} damage**!{rx_suffix} (❤️ {monster['hp']}/{monster.get('max_hp', 30)})"

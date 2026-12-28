@@ -165,16 +165,22 @@ def _apply_status_or_boss_surge(
     combat_log: list[str],
     source: str = "player_action",
     source_attrs: Optional[Mapping[str, Any]] = None,
-) -> None:
-    apply_status_with_boss_surge(
-        target_obj,
-        None,
-        status_tag,
-        boss_telegraph_state,
-        combat_log,
-        use_try_inflict=False,
-        source=source,
-        source_attrs=source_attrs,
+    use_try_inflict: bool = False,
+    target_attrs: Optional[Mapping[str, Any]] = None,
+    rng: Optional[random.Random] = None,
+) -> bool:
+    return bool(
+        apply_status_with_boss_surge(
+            target_obj,
+            target_attrs,
+            status_tag,
+            boss_telegraph_state,
+            combat_log,
+            use_try_inflict=use_try_inflict,
+            source=source,
+            rng=rng,
+            source_attrs=source_attrs,
+        )
     )
 
 
@@ -183,6 +189,7 @@ _LOUD_THROWABLE_ARCHETYPES: frozenset[str] = frozenset({
     "incendiary_bomb",
     "cryo_flask",
     "arc_emp_grenade",
+    "caustic_acid_flask",
     "consecrated_salt_bomb",
     "concussion_charge",
     "flashbang",
@@ -220,16 +227,245 @@ def _resolve_combat_item_target(
                 healed_target_char = pc
                 break
     elif act_t_type == "companion" and act_t_name:
-        for npc in (current_npcs or []):
-            if isinstance(npc, dict) and str(npc.get("name") or "").strip().lower() == act_t_name:
-                healed_target_npc = npc
+        for ally in (living_allies or []):
+            if isinstance(ally, dict) and str(ally.get("name") or "").strip().lower() == act_t_name:
+                healed_target_npc = ally
                 break
         if healed_target_npc is None:
-            for ally in (living_allies or []):
-                if isinstance(ally, dict) and str(ally.get("name") or "").strip().lower() == act_t_name:
-                    healed_target_npc = ally
+            for npc in (current_npcs or []):
+                if isinstance(npc, dict) and str(npc.get("name") or "").strip().lower() == act_t_name:
+                    healed_target_npc = npc
                     break
     return healed_target_char, healed_target_npc
+
+
+def _sync_companion_combat_target(
+    target_npc: Optional[Dict[str, Any]],
+    active_party_npcs: Any,
+    current_npcs: Any,
+    living_allies: Any,
+) -> None:
+    """Mirror Quick-Belt companion mutations across active_party_npcs, current_npcs, and living_allies."""
+    if not isinstance(target_npc, dict):
+        return
+    c_name = str(target_npc.get("name") or "").strip().lower()
+    if not c_name:
+        return
+    fields = ("hp", "mp", "temp_hp", "status_effects", "weapon_coating")
+    for lst in (active_party_npcs, current_npcs, living_allies):
+        for entry in (lst or ()):
+            if not isinstance(entry, dict) or entry is target_npc:
+                continue
+            if str(entry.get("name") or "").strip().lower() != c_name:
+                continue
+            for fld in fields:
+                if fld in target_npc:
+                    entry[fld] = target_npc[fld]
+
+
+def _compute_layered_weapon_tactical_damage(
+    *,
+    attacker_attrs: Mapping[str, Any],
+    defender_attrs: Mapping[str, Any],
+    weapon_meta: Mapping[str, Any],
+    armor_meta: Mapping[str, Any],
+    tier: str,
+    attacker_level: int,
+    defender_max_hp: int,
+    attack_type: Optional[str],
+    stance: Optional[str],
+    seasonal_combat_mods: Optional[Mapping[str, Any]],
+    target_is_wet: bool,
+    target_hp: Optional[int],
+    native_elem: Optional[str],
+    active_coat: Any,
+    imbue_elem_active: str,
+    is_anom_combat: bool,
+    acting_char_data: Mapping[str, Any],
+    target_enemy: Mapping[str, Any],
+    base_ap_sum: float = 0.0,
+) -> Tuple[Dict[str, Any], Dict[str, Any], int, Optional[list[tuple[str, int, float]]]]:
+    """Compute tactical weapon damage with dual-element coating layering."""
+    eff_meta = dict(weapon_meta)
+    if imbue_elem_active and native_elem is None:
+        eff_meta["elem_convert_type"] = imbue_elem_active
+        eff_meta["elem_convert_pct"] = float((active_coat or {}).get("convert_pct", 1.0) or 1.0)
+
+    tactical_res = calculate_tactical_damage(
+        attacker_attrs=dict(attacker_attrs),
+        defender_attrs=dict(defender_attrs),
+        weapon_meta=eff_meta,
+        armor_meta=dict(armor_meta),
+        tier=tier,
+        attacker_level=attacker_level,
+        defender_max_hp=defender_max_hp,
+        attack_type=attack_type,
+        stance=stance,
+        seasonal_combat_mods=seasonal_combat_mods,
+        target_is_wet=target_is_wet,
+        target_hp=target_hp,
+    )
+    dmg = int(tactical_res.get("damage", 0) or 0)
+    layered_packets: Optional[list[tuple[str, int, float]]] = None
+    if imbue_elem_active and native_elem is not None and tier in ("crit_success", "success"):
+        canon_nat = resolve_canonical_element(native_elem)
+        canon_imb = resolve_canonical_element(imbue_elem_active)
+        if canon_nat == canon_imb:
+            if dmg > 0:
+                layered_packets = resolve_dual_element_weapon_layering(dmg, native_elem, imbue_elem_active)
+                dmg = max(1, int(layered_packets[0][1]))
+        else:
+            imbue_weapon_meta = dict(eff_meta)
+            imbue_weapon_meta["damage_types"] = {canon_imb: 1.0}
+            imbue_weapon_meta["elem_convert_type"] = canon_imb
+            imbue_weapon_meta["elem_convert_pct"] = 1.0
+            imbue_weapon_meta["anomalous_element"] = canon_imb
+            imbue_matchup = (
+                compute_attribute_matchup_modifiers(canon_imb, dict(acting_char_data), dict(target_enemy))
+                if is_anom_combat
+                else {}
+            )
+            imbue_extra_ap = float(imbue_matchup.get("dt_pierce", 0.0) or 0.0)
+            if base_ap_sum > 0.0 or imbue_extra_ap > 0.0:
+                imbue_weapon_meta["armor_penetration"] = min(0.75, base_ap_sum + imbue_extra_ap)
+            else:
+                imbue_weapon_meta.pop("armor_penetration", None)
+            raw_profs_l = eff_meta.get("attack_profiles") or {}
+            if isinstance(raw_profs_l, Mapping) and raw_profs_l:
+                imbue_weapon_meta["attack_profiles"] = {
+                    pk: (dict(pv, damage_type=canon_imb) if isinstance(pv, Mapping) else pv)
+                    for pk, pv in raw_profs_l.items()
+                }
+            tactical_imbue_res = calculate_tactical_damage(
+                attacker_attrs=dict(attacker_attrs),
+                defender_attrs=dict(defender_attrs),
+                weapon_meta=imbue_weapon_meta,
+                armor_meta=dict(armor_meta),
+                tier=tier,
+                attacker_level=attacker_level,
+                defender_max_hp=defender_max_hp,
+                attack_type=attack_type,
+                stance=stance,
+                seasonal_combat_mods=seasonal_combat_mods,
+                target_is_wet=target_is_wet,
+                target_hp=target_hp,
+            )
+            p0_dmg = (
+                resolve_dual_element_weapon_layering(dmg, native_elem, imbue_elem_active)[0][1]
+                if dmg > 0
+                else 0
+            )
+            imbue_full_dmg = int(tactical_imbue_res.get("damage", 0) or 0)
+            p1_dmg = (
+                resolve_dual_element_weapon_layering(imbue_full_dmg, native_elem, imbue_elem_active)[1][1]
+                if imbue_full_dmg > 0
+                else 0
+            )
+            layered_packets = [(canon_nat, p0_dmg, 1.0), (canon_imb, p1_dmg, 1.0)]
+            dmg = max(0, p0_dmg + p1_dmg)
+    return tactical_res, eff_meta, dmg, layered_packets
+
+
+def _apply_layered_elemental_reactions(
+    *,
+    target_enemy: Dict[str, Any],
+    layered_packets: Optional[list[tuple[str, int, float]]],
+    single_dtype: str,
+    single_subtype: Optional[str],
+    actual_dmg: int,
+    target_attrs: Mapping[str, Any],
+    weather_applies_wet: bool,
+    boss_telegraph_state: Dict[str, Any],
+    combat_log: list[str],
+    rng: Optional[random.Random],
+    apply_damage_to_enemy: Any,
+    source_attrs: Mapping[str, Any],
+) -> Optional[Dict[str, Any]]:
+    """Run single-channel or per-packet elemental reactions and merge results."""
+    if actual_dmg <= 0:
+        return None
+    if layered_packets and len(layered_packets) > 1:
+        merged_rx: Optional[Dict[str, Any]] = None
+        for pkt_elem, pkt_dmg, _ in layered_packets:
+            if pkt_dmg <= 0 or target_enemy.get("hp", 0) <= 0:
+                continue
+            pkt_rx = apply_elemental_reaction_on_hit(
+                target_enemy,
+                pkt_elem,
+                pkt_dmg,
+                target_attrs=target_attrs,
+                attack_subtype=single_subtype,
+                weather_applies_wet=weather_applies_wet,
+                boss_telegraph_state=boss_telegraph_state,
+                combat_log=combat_log,
+                rng=rng,
+                source="elemental_reaction",
+                apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_enemy, int(bd)),
+                source_attrs=source_attrs,
+            )
+            if pkt_rx:
+                if merged_rx is None:
+                    merged_rx = dict(pkt_rx)
+                else:
+                    merged_rx["skip_signature_ailment"] = bool(merged_rx.get("skip_signature_ailment")) or bool(pkt_rx.get("skip_signature_ailment"))
+                    merged_rx["bonus_stability_shred_pct"] = float(merged_rx.get("bonus_stability_shred_pct", 0.0) or 0.0) + float(pkt_rx.get("bonus_stability_shred_pct", 0.0) or 0.0)
+                    if pkt_rx.get("bonus_damage_applied"):
+                        merged_rx["bonus_damage_applied"] = True
+                        merged_rx["applied_bonus_damage"] = int(merged_rx.get("applied_bonus_damage", 0) or 0) + int(pkt_rx.get("applied_bonus_damage", 0) or 0)
+        return merged_rx
+    return apply_elemental_reaction_on_hit(
+        target_enemy,
+        single_dtype,
+        actual_dmg,
+        target_attrs=target_attrs,
+        attack_subtype=single_subtype,
+        weather_applies_wet=weather_applies_wet,
+        boss_telegraph_state=boss_telegraph_state,
+        combat_log=combat_log,
+        rng=rng,
+        source="elemental_reaction",
+        apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_enemy, int(bd)),
+        source_attrs=source_attrs,
+    )
+
+
+def _maybe_apply_poise_shred_stagger(
+    *,
+    is_anom_combat: bool,
+    reaction_superseded: bool,
+    poise_stag_ch: float,
+    actual_dmg: int,
+    target_enemy: Dict[str, Any],
+    enemy_attrs: Mapping[str, Any],
+    boss_telegraph_state: Dict[str, Any],
+    combat_log: list[str],
+    acting_char_name: str,
+    player_attrs: Mapping[str, Any],
+    rng: Any,
+) -> None:
+    if (
+        not is_anom_combat
+        and not reaction_superseded
+        and poise_stag_ch > 0.0
+        and actual_dmg > 0
+        and target_enemy.get("hp", 0) > 0
+        and rng.random() < poise_stag_ch
+    ):
+        poise_applied = apply_status_with_boss_surge(
+            target_enemy,
+            enemy_attrs,
+            "Staggered [1 turn]",
+            boss_telegraph_state,
+            combat_log,
+            use_try_inflict=True,
+            source="poise_shred",
+            rng=rng if isinstance(rng, random.Random) else None,
+            source_attrs=player_attrs,
+        )
+        if poise_applied:
+            combat_log.append(
+                f"💥 **{acting_char_name}**'s heavy poise-shredding blow **Staggered** **{target_enemy['name']}**!"
+            )
 
 
 def _has_coatable_weapon(
@@ -1517,20 +1753,36 @@ def resolve_player_step(
                     if str(meta_norm.get("delivery") or "").strip().lower() == "splash_aoe" and target_enemy is not None
                     else ([target_enemy] if target_enemy is not None else [])
                 )
+                from mechanics.items.consumables.usage import _resolve_throwable_element
+                fb_elem = _resolve_throwable_element(item_obj, parsed_item, item_display_name) or "electric"
                 for idx_fb, foe_fb in enumerate(fb_targets):
                     _pre_hp_fb = int(foe_fb.get("hp", 0) or 0)
+                    is_splash_fb = idx_fb > 0
+                    fb_arch = foe_fb.get("archetype", "Brute")
+                    fb_armor = get_enemy_armor_profile(fb_arch)
+                    if foe_fb is target_enemy:
+                        fb_attrs = dict(enemy_attrs)
+                    else:
+                        fb_attrs = hydrate_enemy_dt_attrs(calculate_combat_attributes(foe_fb), fb_armor)
+                        fb_attrs.update({
+                            "armor_type": fb_armor.get("armor_type", "medium"),
+                            "weaknesses": foe_fb.get("weaknesses", []),
+                            "resistances": foe_fb.get("resistances", []),
+                            "immunities": foe_fb.get("immunities", []),
+                            "physicality": foe_fb.get("physicality", "corporeal"),
+                        })
+                    fb_shred = 0
+                    fb_attr = fb_elem
+                    if is_anom_combat:
+                        fb_shred, fb_attr = _pre_mark_anomalous_hit(foe_fb, 10 if not is_splash_fb else 6, fb_elem)
                     if parsed_item.get("damage", 0) > 0:
-                        fb_arch = foe_fb.get("archetype", "Brute")
-                        fb_armor = get_enemy_armor_profile(fb_arch)
-                        fb_attrs = enemy_attrs if foe_fb is target_enemy else hydrate_enemy_dt_attrs(calculate_combat_attributes(foe_fb), fb_armor)
-                        if foe_fb is not target_enemy:
-                            fb_attrs.update({
-                                "armor_type": fb_armor.get("armor_type", "medium"),
-                                "weaknesses": foe_fb.get("weaknesses", []),
-                                "resistances": foe_fb.get("resistances", []),
-                                "immunities": foe_fb.get("immunities", []),
-                            })
-                        fb_calc = compute_throwable_damage(item_obj, player_attrs, fb_attrs, is_splash=(idx_fb > 0))
+                        fb_calc = compute_throwable_damage(
+                            item_obj,
+                            player_attrs,
+                            fb_attrs,
+                            is_splash=is_splash_fb,
+                            seasonal_combat_mods=seasonal_cmods,
+                        )
                         fb_dmg = _apply_damage_with_sparring_floor(
                             foe_fb,
                             int(fb_calc["damage"]),
@@ -1539,10 +1791,35 @@ def resolve_player_step(
                         )
                         ctx["total_enemy_damage"] += fb_dmg
                         if fb_dmg > 0:
+                            if is_anom_combat:
+                                _post_resolve_anomalous_hit(foe_fb, fb_shred, fb_attr)
                             _record_step_hit(ctx, acting_char_data, foe_fb, fb_dmg, is_weapon_attack=False, pips_already_updated=is_anom_combat)
                         _check_and_grant_kill_rewards(foe_fb, _pre_hp_fb)
-                    _apply_status_or_boss_surge(foe_fb, "Blinded [2 turns]", boss_telegraph_state, combat_log, source="flashbang", source_attrs=player_attrs)
-                    _apply_status_or_boss_surge(foe_fb, "Staggered [1 turn]", boss_telegraph_state, combat_log, source="flashbang", source_attrs=player_attrs)
+                    elif is_anom_combat:
+                        _post_resolve_anomalous_hit(foe_fb, fb_shred, fb_attr)
+                    _fb_rng = _rng if isinstance(_rng, random.Random) else None
+                    _apply_status_or_boss_surge(
+                        foe_fb,
+                        "Blinded [2 turns]",
+                        boss_telegraph_state,
+                        combat_log,
+                        source="flashbang",
+                        source_attrs=player_attrs,
+                        use_try_inflict=True,
+                        target_attrs=fb_attrs,
+                        rng=_fb_rng,
+                    )
+                    _apply_status_or_boss_surge(
+                        foe_fb,
+                        "Staggered [1 turn]",
+                        boss_telegraph_state,
+                        combat_log,
+                        source="flashbang",
+                        source_attrs=player_attrs,
+                        use_try_inflict=True,
+                        target_attrs=fb_attrs,
+                        rng=_fb_rng,
+                    )
                 ctx["_queue_dirty"] = True
                 _scen_fb = str((session or {}).get("scenario") or ctx.get("scen_cbt") or "fantasy") if isinstance(session, Mapping) else str(ctx.get("scen_cbt") or "fantasy")
                 _maybe_trigger_campus_explosive_panic(
@@ -1581,7 +1858,14 @@ def resolve_player_step(
                     "proc_chance": c_proc,
                     "applied_this_round": True,
                 }
-                if coat_tgt_npc is None:
+                if coat_tgt_npc is not None:
+                    _sync_companion_combat_target(
+                        coat_tgt_npc,
+                        ctx.get("active_party_npcs"),
+                        current_npcs,
+                        living_allies,
+                    )
+                else:
                     ctx.setdefault("player_status_sync_by_name", {})[coat_tgt_nm] = list(coat_tgt.get("status_effects") or [])
                     ctx.setdefault("player_status_replace_names", set()).add(coat_tgt_nm)
                 coat_on = f" to **{coat_tgt_nm}**'s weapon" if coat_tgt is not acting_char_data else ""
@@ -1602,7 +1886,7 @@ def resolve_player_step(
                     item_arch_id not in _DISCREET_ITEM_ARCHETYPES
                     and (
                         item_arch_id in _LOUD_THROWABLE_ARCHETYPES
-                        or any(tok in f"{item_display_name.lower()} {label_lower}" for tok in ("grenade", "bomb", "explos", "incendiary", "flashbang", "cryo flask", "emp", "salt bomb", "concussion", "molotov"))
+                        or any(tok in f"{item_display_name.lower()} {label_lower}" for tok in ("grenade", "bomb", "explos", "incendiary", "flashbang", "cryo flask", "acid flask", "caustic flask", "emp", "salt bomb", "concussion", "molotov"))
                     )
                 )
                 if is_loud_throw:
@@ -1625,13 +1909,23 @@ def resolve_player_step(
                         })
                     foe_attrs.setdefault("armor_type", foe_armor.get("armor_type", "medium"))
                     if int(parsed_item.get("damage", 0) or 0) > 0:
-                        th_res = compute_throwable_damage(item_obj, player_attrs, foe_attrs, is_splash=is_splash)
+                        th_res = compute_throwable_damage(
+                            item_obj,
+                            player_attrs,
+                            foe_attrs,
+                            is_splash=is_splash,
+                            seasonal_combat_mods=seasonal_cmods,
+                        )
                         base_throw_dmg = int(th_res["damage"])
                         throw_elem = str(th_res.get("element") or _resolve_throwable_element(item_obj, parsed_item, item_display_name))
                     else:
                         fb_raw = max(20, int(foe_t.get("max_hp", 100) * 0.40) + 15)
                         base_throw_dmg = max(1, int(round(fb_raw * 0.75))) if is_splash else fb_raw
                         throw_elem = _resolve_throwable_element(item_obj, parsed_item, item_display_name)
+                    th_shred = 0
+                    th_attr = throw_elem or "physical"
+                    if is_anom_combat:
+                        th_shred, th_attr = _pre_mark_anomalous_hit(foe_t, 10 if not is_splash else 6, throw_elem or "physical")
                     _pre_hp_th = int(foe_t.get("hp", 0) or 0)
                     applied_dmg = _apply_damage_with_sparring_floor(
                         foe_t,
@@ -1667,12 +1961,30 @@ def resolve_player_step(
                         if rx_throw:
                             if foe_t is target_enemy:
                                 reaction_superseded_ailment = bool(rx_throw.get("skip_signature_ailment"))
+                            rx_th_pct = float(rx_throw.get("bonus_stability_shred_pct", 0.0) or 0.0)
+                            if is_anom_combat and rx_th_pct > 0.0:
+                                th_shred = int(round(th_shred * (1.0 + rx_th_pct)))
+                                if not foe_t.get("is_breached") and int(foe_t.get("max_stability", 0) or 0) > 0:
+                                    if int(foe_t.get("stability", 100)) - th_shred <= 0:
+                                        foe_t["_will_breach_this_hit"] = True
                             if rx_throw.get("bonus_damage_applied"):
                                 ctx["total_enemy_damage"] += int(rx_throw.get("applied_bonus_damage", 0) or 0)
+                    if applied_dmg > 0 and is_anom_combat:
+                        _post_resolve_anomalous_hit(foe_t, th_shred, th_attr)
                     _check_and_grant_kill_rewards(foe_t, _pre_hp_th)
                     if parsed_item.get("inflict_status") and foe_t.get("hp", 0) > 0 and not (rx_throw and rx_throw.get("skip_signature_ailment")):
                         for inf_st in parsed_item["inflict_status"]:
-                            _apply_status_or_boss_surge(foe_t, str(inf_st), boss_telegraph_state, combat_log, source="item_throw", source_attrs=player_attrs)
+                            _apply_status_or_boss_surge(
+                                foe_t,
+                                str(inf_st),
+                                boss_telegraph_state,
+                                combat_log,
+                                source="item_throw",
+                                source_attrs=player_attrs,
+                                use_try_inflict=True,
+                                target_attrs=foe_attrs,
+                                rng=_rng if isinstance(_rng, random.Random) else None,
+                            )
                 if is_loud_throw:
                     _scen_th = str((session or {}).get("scenario") or ctx.get("scen_cbt") or "fantasy") if isinstance(session, Mapping) else str(ctx.get("scen_cbt") or "fantasy")
                     _maybe_trigger_campus_explosive_panic(
@@ -1724,6 +2036,12 @@ def resolve_player_step(
                         is_npc=True,
                         item_notes=item_notes,
                         ctx=ctx,
+                    )
+                    _sync_companion_combat_target(
+                        healed_target_npc,
+                        ctx.get("active_party_npcs"),
+                        current_npcs,
+                        living_allies,
                     )
                     combat_log.append(
                         f"🧪 **{acting_char_name}** used **{item_display_name}** on **{healed_target_npc['name']}**"
@@ -2090,27 +2408,43 @@ def resolve_player_step(
                         k: (int(v * 0.60) if isinstance(v, (int, float)) else v)
                         for k, v in raw_cs_tdt.items()
                     }
-                cs_weapon_meta = dict(player_weapon)
+                native_w_elem_cs = _extract_native_weapon_element(player_weapon, action.get("attack_type"))
                 active_coat_cs = hydrate_weapon_coating(acting_char_data)
-                if isinstance(active_coat_cs, dict) and int(active_coat_cs.get("rounds", 0) or 0) > 0 and active_coat_cs.get("element"):
-                    cs_weapon_meta["elem_convert_type"] = str(active_coat_cs["element"]).strip().lower()
-                    cs_weapon_meta["elem_convert_pct"] = float(active_coat_cs.get("convert_pct", 1.0) or 1.0)
-                tactical_res = calculate_tactical_damage(
+                imbue_elem_cs = (
+                    str(active_coat_cs["element"]).strip().lower()
+                    if isinstance(active_coat_cs, dict) and int(active_coat_cs.get("rounds", 0) or 0) > 0 and active_coat_cs.get("element")
+                    else ""
+                )
+                tactical_res, cs_weapon_meta, cs_base_dmg, cs_layered_packets = _compute_layered_weapon_tactical_damage(
                     attacker_attrs=player_attrs,
                     defender_attrs=cs_enemy_attrs,
-                    weapon_meta=cs_weapon_meta,
+                    weapon_meta=player_weapon,
                     armor_meta=reduced_armor,
                     tier="success",
                     attacker_level=acting_char_data.get("level", 1),
                     defender_max_hp=target_enemy.get("max_hp", 100),
+                    attack_type=action.get("attack_type"),
+                    stance=None,
                     seasonal_combat_mods=seasonal_cmods,
                     target_is_wet=is_combat_target_wet(target_enemy, ctx),
                     target_hp=target_enemy.get("hp"),
+                    native_elem=native_w_elem_cs,
+                    active_coat=active_coat_cs,
+                    imbue_elem_active=imbue_elem_cs,
+                    is_anom_combat=is_anom_combat,
+                    acting_char_data=acting_char_data,
+                    target_enemy=target_enemy,
+                    base_ap_sum=_resolve_base_weapon_ap(player_weapon),
                 )
                 mult = 1.60 if tier == "crit_success" else 1.15
                 if float(tactical_res.get("matchup_mult", 1.0) or 1.0) > 1.0:
                     mult *= float(_target_intel_r1.get("weakness_dmg_mult", 1.0) or 1.0)
-                cs_dmg = max(6, int(round(tactical_res["damage"] * mult)))
+                cs_dmg = max(6, int(round(cs_base_dmg * mult)))
+                if cs_layered_packets:
+                    cs_layered_packets = [
+                        (pe, max(0, int(round(pd * mult))), ps)
+                        for pe, pd, ps in cs_layered_packets
+                    ]
                 pre_hp_cs = int(target_enemy.get("hp", 0) or 0)
                 pre_sub_cs = bool(target_enemy.get("is_subdued_ready"))
                 applied_dmg = apply_damage_to_enemy(target_enemy, cs_dmg)
@@ -2118,18 +2452,18 @@ def resolve_player_step(
                 if applied_dmg > 0:
                     _record_step_hit(ctx, acting_char_data, target_enemy, applied_dmg, is_weapon_attack=True, pips_already_updated=is_anom_combat)
                     cs_in_dt, cs_in_sub = resolve_weapon_hit_damage_channel(cs_weapon_meta, action.get("attack_type"))
-                    rx_cs = apply_elemental_reaction_on_hit(
-                        target_enemy,
-                        cs_in_dt,
-                        applied_dmg,
+                    rx_cs = _apply_layered_elemental_reactions(
+                        target_enemy=target_enemy,
+                        layered_packets=cs_layered_packets,
+                        single_dtype=cs_in_dt,
+                        single_subtype=cs_in_sub,
+                        actual_dmg=applied_dmg,
                         target_attrs=cs_enemy_attrs,
-                        attack_subtype=cs_in_sub,
                         weather_applies_wet=bool(wx_wet_active_p and is_combat_target_wet(target_enemy, ctx)),
                         boss_telegraph_state=boss_telegraph_state,
                         combat_log=combat_log,
                         rng=_rng if isinstance(_rng, random.Random) else None,
-                        source="elemental_reaction",
-                        apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_enemy, int(bd)),
+                        apply_damage_to_enemy=apply_damage_to_enemy,
                         source_attrs=player_attrs,
                     )
                     if rx_cs:
@@ -2245,7 +2579,7 @@ def resolve_player_step(
                 _dmg_dealt_mult = float(p_mods.get("damage_dealt_mult", 1.0))
                 atk_attrs_for_calc["atk"] = max(1, int(round(_melee_base * _dmg_dealt_mult)))
                 eff_weapon_meta.pop("projectile_type", None)
-            tactical_res = calculate_tactical_damage(
+            tactical_res, eff_weapon_meta, m_dmg, layered_packets = _compute_layered_weapon_tactical_damage(
                 attacker_attrs=atk_attrs_for_calc,
                 defender_attrs=enemy_attrs,
                 weapon_meta=eff_weapon_meta,
@@ -2258,69 +2592,14 @@ def resolve_player_step(
                 seasonal_combat_mods=seasonal_cmods,
                 target_is_wet=is_combat_target_wet(target_enemy, ctx),
                 target_hp=target_enemy.get("hp"),
+                native_elem=native_w_elem,
+                active_coat=active_coat,
+                imbue_elem_active=imbue_elem_active,
+                is_anom_combat=is_anom_combat,
+                acting_char_data=acting_char_data,
+                target_enemy=target_enemy,
+                base_ap_sum=base_w_ap + profile_ap_bonus,
             )
-            m_dmg = tactical_res["damage"]
-            layered_packets: Optional[list[tuple[str, int, float]]] = None
-            if imbue_elem_active and native_w_elem is not None and tier in ("crit_success", "success"):
-                canon_nat_l = resolve_canonical_element(native_w_elem)
-                canon_imb_l = resolve_canonical_element(imbue_elem_active)
-                if canon_nat_l == canon_imb_l:
-                    if m_dmg > 0:
-                        layered_packets = resolve_dual_element_weapon_layering(m_dmg, native_w_elem, imbue_elem_active)
-                        m_dmg = max(1, int(layered_packets[0][1]))
-                else:
-                    # Off-match dual-element layering: evaluate the imbued channel independently via
-                    # calculate_tactical_damage so native immunity/resistance/weakness does NOT leak
-                    # into or suppress the 30% imbued packet.
-                    imbue_weapon_meta = dict(eff_weapon_meta)
-                    imbue_weapon_meta["damage_types"] = {canon_imb_l: 1.0}
-                    imbue_weapon_meta["elem_convert_type"] = canon_imb_l
-                    imbue_weapon_meta["elem_convert_pct"] = 1.0
-                    imbue_weapon_meta["anomalous_element"] = canon_imb_l
-                    imbue_w_matchup = (
-                        compute_attribute_matchup_modifiers(canon_imb_l, acting_char_data, target_enemy)
-                        if is_anom_combat
-                        else {}
-                    )
-                    imbue_extra_ap = float(imbue_w_matchup.get("dt_pierce", 0.0) or 0.0)
-                    if base_w_ap > 0.0 or profile_ap_bonus > 0.0 or imbue_extra_ap > 0.0:
-                        imbue_weapon_meta["armor_penetration"] = min(0.75, base_w_ap + profile_ap_bonus + imbue_extra_ap)
-                    else:
-                        imbue_weapon_meta.pop("armor_penetration", None)
-                    raw_profs_l = eff_weapon_meta.get("attack_profiles") or {}
-                    if isinstance(raw_profs_l, Mapping) and raw_profs_l:
-                        imbue_profs_l = {
-                            pk: (dict(pv, damage_type=canon_imb_l) if isinstance(pv, Mapping) else pv)
-                            for pk, pv in raw_profs_l.items()
-                        }
-                        imbue_weapon_meta["attack_profiles"] = imbue_profs_l
-                    tactical_imbue_res = calculate_tactical_damage(
-                        attacker_attrs=atk_attrs_for_calc,
-                        defender_attrs=enemy_attrs,
-                        weapon_meta=imbue_weapon_meta,
-                        armor_meta=enemy_armor,
-                        tier=tier,
-                        attacker_level=acting_char_data.get("level", 1),
-                        defender_max_hp=target_enemy.get("max_hp", 100),
-                        attack_type=attack_type,
-                        stance=action_stance,
-                        seasonal_combat_mods=seasonal_cmods,
-                        target_is_wet=is_combat_target_wet(target_enemy, ctx),
-                        target_hp=target_enemy.get("hp"),
-                    )
-                    p0_dmg = (
-                        resolve_dual_element_weapon_layering(m_dmg, native_w_elem, imbue_elem_active)[0][1]
-                        if m_dmg > 0
-                        else 0
-                    )
-                    imbue_full_dmg = int(tactical_imbue_res.get("damage", 0) or 0)
-                    p1_dmg = (
-                        resolve_dual_element_weapon_layering(imbue_full_dmg, native_w_elem, imbue_elem_active)[1][1]
-                        if imbue_full_dmg > 0
-                        else 0
-                    )
-                    layered_packets = [(canon_nat_l, p0_dmg, 1.0), (canon_imb_l, p1_dmg, 1.0)]
-                    m_dmg = max(0, p0_dmg + p1_dmg)
             profile_dmg_mult = float(action.get("dmg_mult", 1.0) or 1.0)
             if m_dmg > 0 and profile_dmg_mult != 1.0:
                 m_dmg = max(1, int(round(m_dmg * profile_dmg_mult)))
@@ -2407,62 +2686,35 @@ def resolve_player_step(
                 _shred_m, _attr_m = _pre_mark_anomalous_hit(
                     target_enemy, _base_wpn_shred, _basic_info.get("attack_attribute", p_attr)
                 )
-                if is_anom_combat and imbue_elem_active and (
+                is_ordnance_coat = bool(
                     (isinstance(active_coat, dict) and active_coat.get("source") == "ordnance_imbuement")
                     or p_med == "ordnance_imbuement"
-                ):
-                    _shred_imb, _attr_imb = _pre_mark_anomalous_hit(target_enemy, 8, imbue_elem_active)
+                )
+                if is_anom_combat and imbue_elem_active:
+                    _shred_imb, _attr_imb = _pre_mark_anomalous_hit(
+                        target_enemy, 8 if is_ordnance_coat else 6, imbue_elem_active
+                    )
                     _shred_m += _shred_imb
-                    if _attr_imb in (target_enemy.get("weaknesses") or ()):
+                    if _attr_imb in {str(w).strip().lower() for w in (target_enemy.get("weaknesses") or ())}:
                         _attr_m = _attr_imb
                 pre_hp_m = int(target_enemy.get("hp", 0) or 0)
                 pre_sub_m = bool(target_enemy.get("is_subdued_ready"))
                 actual_m_dmg = apply_damage_to_enemy(target_enemy, m_dmg)
                 in_dtype_m, in_subtype_m = resolve_weapon_hit_damage_channel(eff_weapon_meta, attack_type)
-                rx_m: Optional[Dict[str, Any]] = None
-                if actual_m_dmg > 0:
-                    if layered_packets and len(layered_packets) > 1:
-                        for pkt_elem, pkt_dmg, _ in layered_packets:
-                            if pkt_dmg <= 0 or target_enemy.get("hp", 0) <= 0:
-                                continue
-                            pkt_rx = apply_elemental_reaction_on_hit(
-                                target_enemy,
-                                pkt_elem,
-                                pkt_dmg,
-                                target_attrs=enemy_attrs,
-                                attack_subtype=in_subtype_m,
-                                weather_applies_wet=bool(wx_wet_active_p and is_combat_target_wet(target_enemy, ctx)),
-                                boss_telegraph_state=boss_telegraph_state,
-                                combat_log=combat_log,
-                                rng=_rng if isinstance(_rng, random.Random) else None,
-                                source="elemental_reaction",
-                                apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_enemy, int(bd)),
-                                source_attrs=player_attrs,
-                            )
-                            if pkt_rx:
-                                if rx_m is None:
-                                    rx_m = dict(pkt_rx)
-                                else:
-                                    rx_m["skip_signature_ailment"] = bool(rx_m.get("skip_signature_ailment")) or bool(pkt_rx.get("skip_signature_ailment"))
-                                    rx_m["bonus_stability_shred_pct"] = float(rx_m.get("bonus_stability_shred_pct", 0.0) or 0.0) + float(pkt_rx.get("bonus_stability_shred_pct", 0.0) or 0.0)
-                                    if pkt_rx.get("bonus_damage_applied"):
-                                        rx_m["bonus_damage_applied"] = True
-                                        rx_m["applied_bonus_damage"] = int(rx_m.get("applied_bonus_damage", 0) or 0) + int(pkt_rx.get("applied_bonus_damage", 0) or 0)
-                    else:
-                        rx_m = apply_elemental_reaction_on_hit(
-                            target_enemy,
-                            in_dtype_m,
-                            actual_m_dmg,
-                            target_attrs=enemy_attrs,
-                            attack_subtype=in_subtype_m,
-                            weather_applies_wet=bool(wx_wet_active_p and is_combat_target_wet(target_enemy, ctx)),
-                            boss_telegraph_state=boss_telegraph_state,
-                            combat_log=combat_log,
-                            rng=_rng if isinstance(_rng, random.Random) else None,
-                            source="elemental_reaction",
-                            apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_enemy, int(bd)),
-                            source_attrs=player_attrs,
-                        )
+                rx_m = _apply_layered_elemental_reactions(
+                    target_enemy=target_enemy,
+                    layered_packets=layered_packets,
+                    single_dtype=in_dtype_m,
+                    single_subtype=in_subtype_m,
+                    actual_dmg=actual_m_dmg,
+                    target_attrs=enemy_attrs,
+                    weather_applies_wet=bool(wx_wet_active_p and is_combat_target_wet(target_enemy, ctx)),
+                    boss_telegraph_state=boss_telegraph_state,
+                    combat_log=combat_log,
+                    rng=_rng if isinstance(_rng, random.Random) else None,
+                    apply_damage_to_enemy=apply_damage_to_enemy,
+                    source_attrs=player_attrs,
+                )
                 if rx_m:
                     reaction_superseded_ailment = bool(rx_m.get("skip_signature_ailment"))
                     rx_shred_pct = float(rx_m.get("bonus_stability_shred_pct", 0.0) or 0.0)
@@ -2522,29 +2774,19 @@ def resolve_player_step(
 
                 # Tactical hooks: Standard-combat poise_shred stagger proc (capped 25%, Boss Stagger Surge safe)
                 poise_stag_ch = min(0.25, max(0.0, float(player_attrs.get("poise_shred_stagger_chance", 0.0) or 0.0)))
-                if (
-                    not is_anom_combat
-                    and not reaction_superseded_ailment
-                    and poise_stag_ch > 0.0
-                    and actual_m_dmg > 0
-                    and target_enemy.get("hp", 0) > 0
-                    and _rng.random() < poise_stag_ch
-                ):
-                    poise_applied = apply_status_with_boss_surge(
-                        target_enemy,
-                        enemy_attrs,
-                        "Staggered [1 turn]",
-                        boss_telegraph_state,
-                        combat_log,
-                        use_try_inflict=True,
-                        source="poise_shred",
-                        rng=_rng if isinstance(_rng, random.Random) else None,
-                        source_attrs=player_attrs,
-                    )
-                    if poise_applied:
-                        combat_log.append(
-                            f"💥 **{acting_char_name}**'s heavy poise-shredding blow **Staggered** **{target_enemy['name']}**!"
-                        )
+                _maybe_apply_poise_shred_stagger(
+                    is_anom_combat=is_anom_combat,
+                    reaction_superseded=reaction_superseded_ailment,
+                    poise_stag_ch=poise_stag_ch,
+                    actual_dmg=actual_m_dmg,
+                    target_enemy=target_enemy,
+                    enemy_attrs=enemy_attrs,
+                    boss_telegraph_state=boss_telegraph_state,
+                    combat_log=combat_log,
+                    acting_char_name=acting_char_name,
+                    player_attrs=player_attrs,
+                    rng=_rng,
+                )
 
                 tags_log = []
                 if tactical_res.get("dual_wield") or action_stance == "dual_wield" or action.get("dual_wield"):
@@ -2600,7 +2842,8 @@ def resolve_player_step(
                             off_attrs["atk"] = _scaled_off_power
                     if off_model in ("projectile_flat", "draw_hybrid"):
                         off_attack_type = "ranged"
-                    off_res = calculate_tactical_damage(
+                    off_native_elem = _extract_native_weapon_element(off_meta, off_attack_type)
+                    off_res, off_eff_meta, off_base_dmg, off_layered_packets = _compute_layered_weapon_tactical_damage(
                         attacker_attrs=off_attrs,
                         defender_attrs=enemy_attrs,
                         weapon_meta=off_meta,
@@ -2609,19 +2852,109 @@ def resolve_player_step(
                         attacker_level=acting_char_data.get("level", 1),
                         defender_max_hp=target_enemy.get("max_hp", 100),
                         attack_type=off_attack_type,
+                        stance=None,
                         seasonal_combat_mods=seasonal_cmods,
                         target_is_wet=is_combat_target_wet(target_enemy, ctx),
                         target_hp=target_enemy.get("hp"),
+                        native_elem=off_native_elem,
+                        active_coat=active_coat,
+                        imbue_elem_active=imbue_elem_active,
+                        is_anom_combat=is_anom_combat,
+                        acting_char_data=acting_char_data,
+                        target_enemy=target_enemy,
+                        base_ap_sum=_resolve_base_weapon_ap(off_meta),
                     )
-                    fu_dmg = max(1, int(round(off_res["damage"] * 0.65)))
+                    fu_dmg = max(1, int(round(off_base_dmg * 0.65)))
+                    if off_layered_packets:
+                        off_layered_packets = [
+                            (pe, max(0, int(round(pd * 0.65))), ps)
+                            for pe, pd, ps in off_layered_packets
+                        ]
+                    off_shred_base = max(6, int(round(_base_wpn_shred * 0.65)))
+                    _off_shred = 0
+                    _off_attr = off_native_elem or _basic_info.get("attack_attribute", p_attr)
+                    if is_anom_combat:
+                        _off_shred, _off_attr = _pre_mark_anomalous_hit(target_enemy, off_shred_base, _off_attr)
+                        if imbue_elem_active:
+                            _off_shred_imb, _off_attr_imb = _pre_mark_anomalous_hit(
+                                target_enemy, 8 if is_ordnance_coat else 6, imbue_elem_active
+                            )
+                            _off_shred += _off_shred_imb
+                            if _off_attr_imb in {str(w).strip().lower() for w in (target_enemy.get("weaknesses") or ())}:
+                                _off_attr = _off_attr_imb
                     pre_hp_fu = int(target_enemy.get("hp", 0) or 0)
                     pre_sub_fu = bool(target_enemy.get("is_subdued_ready"))
                     actual_fu_dmg = apply_damage_to_enemy(target_enemy, fu_dmg)
                     ctx["total_enemy_damage"] += actual_fu_dmg
+                    off_in_dt, off_in_sub = resolve_weapon_hit_damage_channel(off_eff_meta, off_attack_type)
+                    rx_fu = _apply_layered_elemental_reactions(
+                        target_enemy=target_enemy,
+                        layered_packets=off_layered_packets,
+                        single_dtype=off_in_dt,
+                        single_subtype=off_in_sub,
+                        actual_dmg=actual_fu_dmg,
+                        target_attrs=enemy_attrs,
+                        weather_applies_wet=bool(wx_wet_active_p and is_combat_target_wet(target_enemy, ctx)),
+                        boss_telegraph_state=boss_telegraph_state,
+                        combat_log=combat_log,
+                        rng=_rng if isinstance(_rng, random.Random) else None,
+                        apply_damage_to_enemy=apply_damage_to_enemy,
+                        source_attrs=player_attrs,
+                    )
+                    off_rx_superseded = False
+                    if rx_fu:
+                        off_rx_superseded = bool(rx_fu.get("skip_signature_ailment"))
+                        rx_fu_pct = float(rx_fu.get("bonus_stability_shred_pct", 0.0) or 0.0)
+                        if is_anom_combat and rx_fu_pct > 0.0:
+                            _off_shred = int(round(_off_shred * (1.0 + rx_fu_pct)))
+                            if not target_enemy.get("is_breached") and int(target_enemy.get("max_stability", 0) or 0) > 0:
+                                if int(target_enemy.get("stability", 100)) - _off_shred <= 0:
+                                    target_enemy["_will_breach_this_hit"] = True
+                        if rx_fu.get("bonus_damage_applied"):
+                            ctx["total_enemy_damage"] += int(rx_fu.get("applied_bonus_damage", 0) or 0)
+                    if actual_fu_dmg > 0:
+                        _post_resolve_anomalous_hit(target_enemy, _off_shred, _off_attr)
                     _record_step_hit(ctx, acting_char_data, target_enemy, actual_fu_dmg, is_weapon_attack=True, pips_already_updated=is_anom_combat)
                     off_disp = off_meta.get("name") or offhand_weapon_item.get("name") or "Off-Hand"
                     combat_log.append(
                         f"⚔️ **{acting_char_name}** lands an **Off-Hand Follow-Up** with **{off_disp}** on **{target_enemy['name']}**: Dealt **{actual_fu_dmg} damage**!"
+                    )
+                    if (
+                        not off_rx_superseded
+                        and actual_fu_dmg > 0
+                        and target_enemy.get("hp", 0) > 0
+                        and isinstance(active_coat, dict)
+                        and int(active_coat.get("rounds", 0) or 0) > 0
+                        and active_coat.get("element")
+                    ):
+                        fu_coat_ch = float(active_coat.get("proc_chance", 0.0) or 0.0)
+                        if fu_coat_ch > 0.0 and _rng.random() < fu_coat_ch:
+                            fu_coat_canon = resolve_canonical_element(str(active_coat["element"]))
+                            sig_fu_status = ELEMENT_SIGNATURE_AILMENTS.get(fu_coat_canon)
+                            if sig_fu_status:
+                                _apply_status_or_boss_surge(
+                                    target_enemy,
+                                    f"{sig_fu_status} [2 turns]",
+                                    boss_telegraph_state,
+                                    combat_log,
+                                    source="weapon_coating_proc",
+                                    source_attrs=player_attrs,
+                                    use_try_inflict=True,
+                                    target_attrs=enemy_attrs,
+                                    rng=_rng if isinstance(_rng, random.Random) else None,
+                                )
+                    _maybe_apply_poise_shred_stagger(
+                        is_anom_combat=is_anom_combat,
+                        reaction_superseded=off_rx_superseded,
+                        poise_stag_ch=poise_stag_ch,
+                        actual_dmg=actual_fu_dmg,
+                        target_enemy=target_enemy,
+                        enemy_attrs=enemy_attrs,
+                        boss_telegraph_state=boss_telegraph_state,
+                        combat_log=combat_log,
+                        acting_char_name=acting_char_name,
+                        player_attrs=player_attrs,
+                        rng=_rng,
                     )
                     was_nl_fu = bool(is_non_lethal_active or target_enemy.get("sparring") or acting_char_data.get("is_non_lethal"))
                     mercy_ov_fu = bool(

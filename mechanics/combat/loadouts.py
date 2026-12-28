@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from content.scenario_data import is_anomalous_incursions_scenario
 from mechanics.magic.spells import get_spell
 from .types import CombatAction
 
@@ -70,6 +71,8 @@ ARCHETYPE_RULES: Dict[str, Dict[str, List[str]]] = {
 def is_mundane_combat_scenario(scenario_key: str) -> bool:
     """Returns True for mundane/post-apocalyptic scenarios with no supernatural magic."""
     norm = str(scenario_key or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if "anomal" in norm or is_anomalous_incursions_scenario(norm):
+        return False
     if norm in MUNDANE_COMBAT_SCENARIOS:
         return True
     return any(tok in norm for tok in ("highschool", "high_school", "slice_of_life", "postapoc", "post_apocalypse"))

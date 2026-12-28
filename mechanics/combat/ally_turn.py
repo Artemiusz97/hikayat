@@ -17,7 +17,7 @@ from mechanics.combat.awakened_resonance import (
     update_encounter_pips,
 )
 from mechanics.combat.enemies import get_enemy_armor_profile, get_enemy_weapon_profile
-from mechanics.magic.spells import CAST_MODES, calculate_spell_damage, get_spell
+from mechanics.magic.spells import CAST_MODES, calculate_spell_damage, get_spell, resolve_dual_element_weapon_layering
 from mechanics.magic.spells.awakened_kits import normalize_anomalous_attribute
 from mechanics.combat.attributes import calculate_combat_attributes
 from mechanics.system.elements import ELEMENT_SIGNATURE_AILMENTS, resolve_canonical_element
@@ -404,14 +404,13 @@ def _execute_companion_tactical_attack(
         if isinstance(active_coat, dict) and int(active_coat.get("rounds", 0) or 0) > 0 and active_coat.get("element")
         else ""
     )
-    if (
-        coat_elem_active
-        and not (skill.get("spell_id") and calc_dtype in _MAGICAL_CALC_TYPES)
-        and calc_dtype == "physical"
-        and not base_weapon.get("elem_convert_type")
-    ):
-        base_weapon["elem_convert_type"] = coat_elem_active
-        base_weapon["elem_convert_pct"] = float(active_coat.get("convert_pct", 1.0) or 1.0)
+    comp_native_elem = ""
+    if coat_elem_active and not skill.get("spell_id"):
+        if calc_dtype == "physical" and not base_weapon.get("elem_convert_type"):
+            base_weapon["elem_convert_type"] = coat_elem_active
+            base_weapon["elem_convert_pct"] = float(active_coat.get("convert_pct", 1.0) or 1.0)
+        else:
+            comp_native_elem = str(base_weapon.get("elem_convert_type") or calc_dtype).strip().lower()
     if skill.get("armor_penetration") is not None:
         base_weapon["armor_penetration"] = float(skill["armor_penetration"])
     base_weapon["multiplier"] = float(skill.get("damage_mult", 1.0) or 1.0)
@@ -588,6 +587,36 @@ def _execute_companion_tactical_attack(
         target_is_wet=is_combat_target_wet(target_m, ctx),
     )
     dmg = int(tres.get("damage", 0) or 0)
+    comp_layered_packets: Optional[List[tuple[str, int, float]]] = None
+    if comp_native_elem and coat_elem_active and tier in ("crit_success", "success"):
+        canon_c_nat = resolve_canonical_element(comp_native_elem)
+        canon_c_coat = resolve_canonical_element(coat_elem_active)
+        if canon_c_nat == canon_c_coat:
+            if dmg > 0:
+                comp_layered_packets = resolve_dual_element_weapon_layering(dmg, comp_native_elem, coat_elem_active)
+                dmg = max(1, int(comp_layered_packets[0][1]))
+        else:
+            coat_w_meta = dict(base_weapon)
+            coat_w_meta["damage_types"] = {canon_c_coat: 1.0}
+            coat_w_meta["elem_convert_type"] = canon_c_coat
+            coat_w_meta["elem_convert_pct"] = 1.0
+            coat_tres = calculate_tactical_damage(
+                attacker_attrs=comp_attrs,
+                defender_attrs=t_attrs,
+                weapon_meta=coat_w_meta,
+                armor_meta=t_armor,
+                tier=tier,
+                attacker_level=comp_lvl,
+                defender_max_hp=int(target_m.get("max_hp", 100) or 100),
+                seasonal_combat_mods=ctx.get("seasonal_combat_modifiers"),
+                target_is_wet=is_combat_target_wet(target_m, ctx),
+            )
+            coat_full_dmg = int(coat_tres.get("damage", 0) or 0)
+            p0_c = resolve_dual_element_weapon_layering(dmg, comp_native_elem, coat_elem_active)[0][1] if dmg > 0 else 0
+            p1_c = resolve_dual_element_weapon_layering(coat_full_dmg, comp_native_elem, coat_elem_active)[1][1] if coat_full_dmg > 0 else 0
+            comp_layered_packets = [(canon_c_nat, p0_c, 1.0), (canon_c_coat, p1_c, 1.0)]
+            dmg = max(0, p0_c + p1_c)
+
     if tier in ("crit_success", "success") and dmg > 0:
         t_hp = int(target_m.get("hp", 100) or 0)
         if is_non_lethal_active or target_m.get("requires_non_lethal_subdue"):
@@ -597,24 +626,49 @@ def _execute_companion_tactical_attack(
         prefix = "🐾" if comp.get("is_summon") else "🎯"
         combat_log.append(f"{prefix} **{comp_name}** used **{skill['name']}** on **{target_m['name']}**: Dealt **{actual} damage**.")
         in_dtype, in_subtype = resolve_weapon_hit_damage_channel(base_weapon)
-        rx_atk = (
-            apply_elemental_reaction_on_hit(
-                target_m,
-                in_dtype,
-                actual,
-                target_attrs=t_attrs,
-                attack_subtype=in_subtype,
-                weather_applies_wet=wx_wet_a,
-                boss_telegraph_state=boss_telegraph_state,
-                combat_log=combat_log,
-                rng=rng_a,
-                source="ally_reaction",
-                apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_m, bd, attacker=comp),
-                source_attrs=comp_attrs,
-            )
-            if actual > 0
-            else None
-        )
+        rx_atk: Optional[Dict[str, Any]] = None
+        if actual > 0:
+            if comp_layered_packets and len(comp_layered_packets) > 1:
+                for pkt_elem, pkt_dmg, _ in comp_layered_packets:
+                    if pkt_dmg <= 0 or target_m.get("hp", 0) <= 0:
+                        continue
+                    pkt_rx = apply_elemental_reaction_on_hit(
+                        target_m,
+                        pkt_elem,
+                        pkt_dmg,
+                        target_attrs=t_attrs,
+                        attack_subtype=in_subtype,
+                        weather_applies_wet=wx_wet_a,
+                        boss_telegraph_state=boss_telegraph_state,
+                        combat_log=combat_log,
+                        rng=rng_a,
+                        source="ally_reaction",
+                        apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_m, bd, attacker=comp),
+                        source_attrs=comp_attrs,
+                    )
+                    if pkt_rx:
+                        if rx_atk is None:
+                            rx_atk = dict(pkt_rx)
+                        else:
+                            rx_atk["skip_signature_ailment"] = bool(rx_atk.get("skip_signature_ailment")) or bool(pkt_rx.get("skip_signature_ailment"))
+                            if pkt_rx.get("bonus_damage_applied"):
+                                rx_atk["bonus_damage_applied"] = True
+                                rx_atk["applied_bonus_damage"] = int(rx_atk.get("applied_bonus_damage", 0) or 0) + int(pkt_rx.get("applied_bonus_damage", 0) or 0)
+            else:
+                rx_atk = apply_elemental_reaction_on_hit(
+                    target_m,
+                    in_dtype,
+                    actual,
+                    target_attrs=t_attrs,
+                    attack_subtype=in_subtype,
+                    weather_applies_wet=wx_wet_a,
+                    boss_telegraph_state=boss_telegraph_state,
+                    combat_log=combat_log,
+                    rng=rng_a,
+                    source="ally_reaction",
+                    apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_m, bd, attacker=comp),
+                    source_attrs=comp_attrs,
+                )
         if rx_atk and rx_atk.get("bonus_damage_applied"):
             rx_applied_atk = int(rx_atk.get("applied_bonus_damage", 0) or 0)
             ctx["total_enemy_damage"] += rx_applied_atk
@@ -629,6 +683,7 @@ def _execute_companion_tactical_attack(
         if (
             not (rx_atk and rx_atk.get("skip_signature_ailment"))
             and coat_elem_active
+            and not skill.get("spell_id")
             and isinstance(active_coat, dict)
             and target_m.get("hp", 0) > 0
         ):

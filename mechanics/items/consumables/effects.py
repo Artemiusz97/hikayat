@@ -11,6 +11,7 @@ from typing import Any, Mapping, Sequence
 from mechanics.system.elements import (
     CANONICAL_ELEMENTS,
     is_elemental_or_metaphysical,
+    matches_damage_type,
     resolve_canonical_element,
 )
 
@@ -507,9 +508,10 @@ def compute_throwable_damage(
     defender_attrs: Mapping[str, Any],
     *,
     is_splash: bool = False,
+    seasonal_combat_mods: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compute PER/INT-scaled, capped, DT/DR/affinity-aware throwable damage (Spec §3.4)."""
-    from mechanics.combat.formulas import get_elemental_multiplier
+    from mechanics.combat.formulas import get_elemental_multiplier, get_seasonal_weather_damage_mult
 
     raw_meta = parse_consumable_metadata(item)
     meta = normalize_consumable_metadata(raw_meta, item)
@@ -517,7 +519,15 @@ def compute_throwable_damage(
     elem = resolve_canonical_element(str(meta.get("element") or meta.get("damage_type") or "physical"))
 
     base_item_dmg = _safe_int(meta.get("damage"), _safe_int(item.get("damage"), 0))
-    if base_item_dmg <= 0:
+    def_immunities = defender_attrs.get("immunities") or ()
+    is_immune = bool(
+        def_immunities
+        and (
+            matches_damage_type(list(def_immunities), elem)
+            or elem in {str(x).strip().lower() for x in def_immunities if x}
+        )
+    )
+    if base_item_dmg <= 0 or is_immune:
         return {
             "damage": 0,
             "raw_damage": 0,
@@ -545,10 +555,36 @@ def compute_throwable_damage(
     if is_splash:
         capped_raw *= 0.75
     raw_damage = max(1, int(round(capped_raw)))
+    if (
+        str(defender_attrs.get("physicality") or "").strip().lower() == "non_corporeal"
+        and not is_elemental_or_metaphysical(elem)
+    ):
+        raw_damage = max(1, int(round(raw_damage * 0.5)))
 
     armor_type = str(defender_attrs.get("armor_type") or "medium").strip().lower()
     armor_meta = {"armor_type": armor_type}
     affinity_mult = float(get_elemental_multiplier({elem: 1.0}, armor_meta, dict(defender_attrs)))
+    amp_map = attacker_attrs.get("elemental_amp")
+    if isinstance(amp_map, Mapping) and amp_map:
+        amp_bonus = 0.0
+        for amp_k, amp_v in amp_map.items():
+            if matches_damage_type([str(amp_k)], elem):
+                amp_bonus += max(0.0, float(amp_v or 0.0))
+        if amp_bonus > 0.0:
+            affinity_mult *= (1.0 + min(0.60, amp_bonus))
+    eff_seasonal_mods = (
+        seasonal_combat_mods
+        if isinstance(seasonal_combat_mods, Mapping)
+        else attacker_attrs.get("_seasonal_combat_mods")
+    )
+    if isinstance(eff_seasonal_mods, Mapping):
+        affinity_mult *= float(
+            get_seasonal_weather_damage_mult(
+                elem,
+                eff_seasonal_mods,
+                target_is_wet=bool(defender_attrs.get("is_wet")),
+            )
+        )
     after_affinity = raw_damage * affinity_mult
 
     # Resolve DR from gear_dr (or phys_dr/magic_dr fallbacks), clamped [-0.50, 0.85]
@@ -565,14 +601,14 @@ def compute_throwable_damage(
     # Resolve DT: AoE elemental/energy blasts face 50% DT effectiveness
     is_elem_or_energy = elem in CANONICAL_ELEMENTS or elem == "energy"
     if is_elemental_or_metaphysical(elem):
-        raw_dt = _safe_int(
-            defender_attrs.get("magic_dt"),
+        raw_dt = max(
             _safe_int(defender_attrs.get("base_magic_dt"), 0),
+            _safe_int(defender_attrs.get("magic_dt"), 0),
         )
     else:
-        raw_dt = _safe_int(
-            defender_attrs.get("phys_dt"),
+        raw_dt = max(
             _safe_int(defender_attrs.get("base_dt"), 0),
+            _safe_int(defender_attrs.get("phys_dt"), 0),
         )
     type_dt_map = defender_attrs.get("type_dt") if isinstance(defender_attrs.get("type_dt"), Mapping) else {}
     raw_dt += _safe_int(type_dt_map.get(elem), 0)
