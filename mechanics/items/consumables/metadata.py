@@ -558,7 +558,21 @@ def normalize_consumable_metadata(
             duration_value = _DRINK_MINUTE_DURATIONS[tier]
         elif buff_slot in ("elixir", "coating") or role in ("elixir", "coating"):
             duration_type = "turns"
-            duration_value = max(1, _safe_int(norm.get("coating_rounds"), 3))
+            raw_wc_dur = (
+                norm["weapon_coating"].get("rounds")
+                if isinstance(norm.get("weapon_coating"), Mapping)
+                else None
+            )
+            dur_seed = (
+                norm.get("coating_rounds")
+                if norm.get("coating_rounds") not in (None, "")
+                else (
+                    item_dict.get("coating_rounds")
+                    if item_dict.get("coating_rounds") not in (None, "")
+                    else raw_wc_dur
+                )
+            )
+            duration_value = max(1, _safe_int(dur_seed, 3))
         elif role == "narrative" and buff_slot == "narrative":
             duration_type = "minutes"
             duration_value = _NARRATIVE_MINUTE_DURATIONS[tier]
@@ -572,11 +586,68 @@ def normalize_consumable_metadata(
         norm["damage_type"] = _canonicalize_consumable_element(norm.get("damage_type"))
     if norm.get("coating_element"):
         norm["coating_element"] = _canonicalize_consumable_element(norm.get("coating_element"))
-    if isinstance(norm.get("weapon_coating"), Mapping):
-        wc_copy = dict(norm["weapon_coating"])
-        if wc_copy.get("element"):
-            wc_copy["element"] = _canonicalize_consumable_element(wc_copy.get("element"))
-        norm["weapon_coating"] = wc_copy
+
+    raw_wc_src = norm.get("weapon_coating") if norm.get("weapon_coating") is not None else item_dict.get("weapon_coating")
+    has_legacy_coating_keys = bool(
+        norm.get("coating_element")
+        or norm.get("coat_element")
+        or item_dict.get("coating_element")
+        or item_dict.get("coat_element")
+        or norm.get("coating_rounds") not in (None, "")
+        or item_dict.get("coating_rounds") not in (None, "")
+        or isinstance(raw_wc_src, Mapping)
+        or (isinstance(raw_wc_src, str) and raw_wc_src.strip())
+    )
+    if isinstance(raw_wc_src, Mapping):
+        wc_copy: dict[str, Any] = copy.deepcopy(dict(raw_wc_src))
+    elif isinstance(raw_wc_src, str) and raw_wc_src.strip():
+        wc_copy = {"element": raw_wc_src.strip()}
+    else:
+        wc_copy = {}
+
+    if role == "coating" or buff_slot == "coating" or tactical_kind == "weapon_coating" or has_legacy_coating_keys:
+        raw_coat_elem = (
+            wc_copy.get("element")
+            or norm.get("element")
+            or norm.get("coating_element")
+            or norm.get("coat_element")
+            or item_dict.get("coating_element")
+            or item_dict.get("coat_element")
+            or norm.get("elem_convert_type")
+            or item_dict.get("elem_convert_type")
+        )
+        canon_coat_elem = _canonicalize_consumable_element(raw_coat_elem) if raw_coat_elem else None
+        if canon_coat_elem:
+            wc_copy["element"] = canon_coat_elem
+            if not norm.get("element"):
+                norm["element"] = canon_coat_elem
+            if norm.get("coating_element"):
+                norm["coating_element"] = canon_coat_elem
+        if "rounds" not in wc_copy or wc_copy.get("rounds") in (None, ""):
+            raw_rounds = (
+                norm.get("coating_rounds")
+                if norm.get("coating_rounds") not in (None, "")
+                else (
+                    item_dict.get("coating_rounds")
+                    if item_dict.get("coating_rounds") not in (None, "")
+                    else (duration_value if duration_type == "turns" and duration_value > 0 else 3)
+                )
+            )
+            wc_copy["rounds"] = max(1, _safe_int(raw_rounds, 3))
+        else:
+            wc_copy["rounds"] = max(1, _safe_int(wc_copy.get("rounds"), 3))
+        if "convert_pct" not in wc_copy or wc_copy.get("convert_pct") in (None, ""):
+            raw_pct = (
+                norm.get("elem_convert_pct")
+                if norm.get("elem_convert_pct") not in (None, "")
+                else item_dict.get("elem_convert_pct")
+            )
+            try:
+                wc_copy["convert_pct"] = max(0.1, min(1.0, float(raw_pct if raw_pct is not None else 1.0)))
+            except (TypeError, ValueError):
+                wc_copy["convert_pct"] = 1.0
+        if wc_copy.get("element") or isinstance(raw_wc_src, Mapping) or has_legacy_coating_keys:
+            norm["weapon_coating"] = wc_copy
 
     thermal_effect = _infer_thermal_effect(norm, item_dict, all_tags, probe)
 

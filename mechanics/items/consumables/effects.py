@@ -14,7 +14,11 @@ from mechanics.system.elements import (
     resolve_canonical_element,
 )
 
-from .metadata import normalize_consumable_metadata, parse_consumable_metadata
+from .metadata import (
+    normalize_consumable_metadata,
+    parse_consumable_metadata,
+    resolve_tactical_consumable_profile,
+)
 
 _SPECIAL_KEY_MAP: dict[str, str] = {
     "str": "STR",
@@ -251,10 +255,55 @@ def _fold_raw_buffs_into_modifiers(
     return modifiers
 
 
+def _resolve_coating_spec(
+    meta: Mapping[str, Any],
+    item: Mapping[str, Any] | None = None,
+    *,
+    default_rounds: int = 3,
+) -> tuple[str, int, float, float]:
+    """Resolve canonical `(element, rounds, convert_pct, proc_chance)` for a coating consumable."""
+    coat_raw = meta.get("weapon_coating") if isinstance(meta.get("weapon_coating"), Mapping) else {}
+    tac_coat: Mapping[str, Any] = {}
+    if item is not None and (not coat_raw or not coat_raw.get("element")):
+        tac_profile = resolve_tactical_consumable_profile(dict(item))
+        cand_tac = tac_profile.get("weapon_coating") if isinstance(tac_profile, Mapping) else None
+        if isinstance(cand_tac, Mapping):
+            tac_coat = cand_tac
+
+    raw_elem = (
+        coat_raw.get("element")
+        or meta.get("element")
+        or meta.get("coating_element")
+        or meta.get("coat_element")
+        or tac_coat.get("element")
+        or "fire"
+    )
+    coat_elem = resolve_canonical_element(str(raw_elem))
+    raw_rounds = (
+        coat_raw.get("rounds")
+        if coat_raw.get("rounds") not in (None, "")
+        else (
+            meta.get("coating_rounds")
+            if meta.get("coating_rounds") not in (None, "")
+            else tac_coat.get("rounds")
+        )
+    )
+    coat_rounds = max(1, _safe_int(raw_rounds, max(1, default_rounds)))
+    raw_pct = (
+        coat_raw.get("convert_pct")
+        if coat_raw.get("convert_pct") not in (None, "")
+        else tac_coat.get("convert_pct")
+    )
+    coat_pct = max(0.1, min(1.0, _safe_float(raw_pct, 1.0) if raw_pct not in (None, "") else 1.0))
+    coat_proc = max(0.0, min(1.0, _safe_float(coat_raw.get("proc_chance"), 0.0)))
+    return (coat_elem, coat_rounds, coat_pct, coat_proc)
+
+
 def _resolve_status_identity(
     meta: Mapping[str, Any],
     *,
     is_drunk_escalation: bool,
+    item: Mapping[str, Any] | None = None,
 ) -> tuple[str, str]:
     """Return `(status_name, category)` for a slotted consumable status instance."""
     arch_id = str(meta.get("archetype_id") or "").strip().lower()
@@ -268,10 +317,8 @@ def _resolve_status_identity(
             return (("Drunk" if is_drunk_escalation else "Tipsy"), "drink")
         return (_ARCHETYPE_STATUS_NAMES.get(arch_id, "Refreshed"), "drink")
     if buff_slot == "coating" or role == "coating":
-        coat = meta.get("weapon_coating") if isinstance(meta.get("weapon_coating"), Mapping) else {}
-        raw_elem = coat.get("element") or meta.get("element") or "fire"
-        canon_elem = resolve_canonical_element(str(raw_elem))
-        return (f"{canon_elem.title()} Coating", "buff")
+        coat_elem, _, _, _ = _resolve_coating_spec(meta, item)
+        return (f"{coat_elem.title()} Coating", "buff")
     if buff_slot == "narrative" or role == "narrative":
         if arch_id == "aphrodisiac_elixir":
             return ("Aroused", "intimate")
@@ -307,7 +354,9 @@ def build_consumable_status_instance(
 
     tier = max(1, min(3, _safe_int(meta.get("tier"), 3)))
     safe_now = _safe_int(now_abs_minute, 0)
-    status_name, category = _resolve_status_identity(meta, is_drunk_escalation=is_drunk_escalation)
+    status_name, category = _resolve_status_identity(
+        meta, is_drunk_escalation=is_drunk_escalation, item=item
+    )
 
     raw_buffs = meta.get("buffs") if isinstance(meta.get("buffs"), Mapping) else {}
     modifiers = _fold_raw_buffs_into_modifiers(
@@ -357,11 +406,9 @@ def build_consumable_status_instance(
         inst_meta["is_alcohol"] = True
         inst_meta["alcohol_stage"] = "drunk" if is_drunk_escalation else "tipsy"
     if buff_slot == "coating":
-        coat_raw = meta.get("weapon_coating") if isinstance(meta.get("weapon_coating"), Mapping) else {}
-        coat_elem = resolve_canonical_element(str(coat_raw.get("element") or meta.get("element") or "fire"))
-        coat_rounds = max(1, _safe_int(coat_raw.get("rounds"), dur_val))
-        coat_pct = max(0.1, min(1.0, _safe_float(coat_raw.get("convert_pct"), 1.0)))
-        coat_proc = max(0.0, min(1.0, _safe_float(coat_raw.get("proc_chance"), 0.0)))
+        coat_elem, coat_rounds, coat_pct, coat_proc = _resolve_coating_spec(
+            meta, item, default_rounds=dur_val
+        )
         inst_meta["is_weapon_coating"] = True
         inst_meta["element"] = coat_elem
         inst_meta["rounds"] = coat_rounds
