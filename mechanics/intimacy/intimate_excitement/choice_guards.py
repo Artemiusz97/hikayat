@@ -312,6 +312,81 @@ _FACE_UNDRESS_WORDS = ("mask", "visor", "goggles", "respirator", "glasses", "spe
 _FULL_STRIP_PHRASES = ("strip everything", "strip completely", "strip bare", "strip naked", "all clothes", "undress completely", "naked", "nude")
 
 
+SCENE_POSITION_POSTURE_MAP: Dict[str, tuple[str, str]] = {
+    "oral_give_kneeling": ("Kneeling between thighs", "Lying on back"),
+    "oral_receive_kneeling": ("Lying on back", "Kneeling between thighs"),
+    "oral_69": ("Lying head-to-foot", "Lying head-to-foot"),
+    "manual_give": ("Leaning close beside partner", "Lying on back"),
+    "manual_receive": ("Lying on back", "Leaning close beside partner"),
+    "missionary": ("Leaning over partner", "Lying on back"),
+    "cowgirl": ("Lying on back", "Straddling lap"),
+    "from_behind": ("Kneeling behind partner", "On hands and knees"),
+    "spooning": ("Lying on side behind partner", "Lying on side pressed back"),
+    "anal_from_behind": ("Kneeling behind partner", "On hands and knees"),
+    "seated_lap": ("Seated upright", "Straddling lap"),
+    "reclining_foreplay": ("Reclining close", "Reclining close"),
+    "embrace_standing": ("Standing close", "Standing close"),
+    "aftercare_cuddle": ("Resting in embrace", "Resting close in embrace"),
+}
+
+_SURFACE_BEARING_POSITIONS = frozenset({
+    "oral_give_kneeling",
+    "oral_receive_kneeling",
+    "oral_69",
+    "manual_give",
+    "manual_receive",
+    "missionary",
+    "cowgirl",
+    "from_behind",
+    "spooning",
+    "anal_from_behind",
+    "reclining_foreplay",
+    "aftercare_cuddle",
+})
+
+
+def sync_actor_postures_from_scene_position(
+    physical_state: Dict[str, Any],
+    scene_position: str,
+    *,
+    player_key: str,
+    partner_key: str,
+    contact_surface: str = "",
+    respect_meta_actors: Optional[set[str]] = None,
+) -> None:
+    """Sync primary player and partner postures from canonical `scene_position`, preserving `@@META pose:` overrides."""
+    if not isinstance(physical_state, dict):
+        return
+    pos_key = str(scene_position or "").strip().lower()
+    pair = SCENE_POSITION_POSTURE_MAP.get(pos_key)
+    if pair is None:
+        return
+    actors = physical_state.get("actors")
+    if not isinstance(actors, dict):
+        return
+    skip_low = {str(k or "").strip().lower() for k in (respect_meta_actors or set()) if str(k or "").strip()}
+    surface = str(contact_surface or "").strip()
+    append_surface = bool(surface and pos_key in _SURFACE_BEARING_POSITIONS)
+
+    def _apply_one(actor_key: str, base_posture: str) -> None:
+        if not actor_key:
+            return
+        if actor_key.strip().lower() in skip_low:
+            return
+        entry = actors.get(actor_key)
+        if not isinstance(entry, dict):
+            return
+        # Check entry key or display name against respect_meta_actors
+        entry_name_low = str(entry.get("actor_name") or entry.get("name") or "").strip().lower()
+        if entry_name_low and entry_name_low in skip_low:
+            return
+        entry["posture"] = f"{base_posture} on {surface}" if append_surface else base_posture
+        entry["posture_qualifier"] = ""
+
+    _apply_one(str(player_key or ""), pair[0])
+    _apply_one(str(partner_key or ""), pair[1])
+
+
 def resolve_scene_position(
     act_type: str,
     action_str: str = "",
@@ -319,7 +394,7 @@ def resolve_scene_position(
 ) -> str:
     """Resolve a canonical micro-spatial `scene_position` key from act type and action text."""
     act_norm = str(act_type or "").strip().lower()
-    txt = str(action_str or "").strip().lower()
+    txt = str(action_str or "").strip().lower().replace("_", " ")
     if act_norm in ("none", "foreplay_nongenital", ""):
         from mechanics.characters.physical_state.continuity import resolve_posture_shift_from_action
 
@@ -602,6 +677,28 @@ def has_state_contradiction_in_choice(
                 "slow your rhythm, gently withdraw",
                 "bury yourself deeper",
                 "hilt inside",
+            )
+        ):
+            return True
+
+    # 1b. Contradiction: Mouth-to-mouth lip kiss during active giving/mutual oral without repositioning upward
+    if act_norm in ("oral_give", "oral_mutual"):
+        has_upward_move = any(
+            k in lbl for k in ("rise", "climb", "crawl", "move up", "pull up", "come up", "lift")
+        )
+        if not has_upward_move and any(
+            p in lbl for p in (
+                "deepen your kiss",
+                "deepen the kiss",
+                "kiss her lips",
+                "kiss his lips",
+                "kiss their lips",
+                "kiss on her lips",
+                "kiss on his lips",
+                "kiss on their lips",
+                "kiss her mouth",
+                "kiss his mouth",
+                "french kiss",
             )
         ):
             return True

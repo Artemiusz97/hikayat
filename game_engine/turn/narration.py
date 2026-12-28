@@ -222,6 +222,12 @@ def _build_frozen_state_text(snapshot: dict) -> str:
                 f"Player Climaxed={int_up.get('player_climaxed', False)}, "
                 f"Premature Finish={int_up.get('premature_finish', False)}"
             )
+        _p_just = bool(int_up.get("player_newly_climaxed"))
+        _n_just_list = list(int_up.get("newly_climaxed_partners") or [])
+        if _p_just and _n_just_list:
+            lines.append(
+                f"MUTUAL CLIMAX ANCHOR: Both {int_up.get('player_name', 'Player')} and {', '.join(str(x) for x in _n_just_list)} climaxed together in this beat; vividly depict BOTH climaxes."
+            )
 
     if not lines:
         lines.append("(No significant mechanical changes)")

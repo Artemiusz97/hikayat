@@ -386,7 +386,10 @@ EXPLICIT_ORAL_TRIGGERS = (
     "climax from his mouth", "release from her mouth", "release from his mouth",
     "pleasures you with her mouth", "pleasures you with his mouth",
     "pleasure each other with your mouths", "lick tenderly through her", "lick tenderly through his",
-    "taste her intimately", "taste him intimately", "tasting her intimately", "tasting him intimately"
+    "taste her intimately", "taste him intimately", "tasting her intimately", "tasting him intimately",
+    "eat her out", "eat him out", "eating her out", "eating him out", "eats her out", "eats him out",
+    "go down on her", "go down on him", "going down on her", "going down on him",
+    "between her thighs", "between his thighs", "between her legs", "taste her", "taste him"
 )
 
 # Directionality indicators

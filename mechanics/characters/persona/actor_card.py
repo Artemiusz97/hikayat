@@ -1151,16 +1151,19 @@ def build_actor_direction_card(
         lines.append(f"  * Open Conversational Thread: \"{open_thrd}\" (proactively address or reference this)")
 
     # ── Layer 2: Romantic Tension & Private Demeanor ──
+    _direct_esc_meta = session.get("_pre_turn_direct_escalate") if isinstance(session, dict) else None
+    _direct_esc_npc = str((_direct_esc_meta or {}).get("npc_name") or "").strip().lower()
+    _is_direct_escalated = bool(_direct_esc_npc and (_direct_esc_npc == name.lower() or _direct_esc_npc in name.lower() or name.lower() in _direct_esc_npc))
     if layer >= 2:
         lines.append("[Layer 2: Romantic Tension & Private Demeanor]")
         dem = appr.get("intimate_demeanor") or ""
         if dem:
             lines.append(f"  * Intimate Demeanor: {dem}")
-            lines.append(format_demeanor_prompt_directive(name, dem))
+            lines.append(format_demeanor_prompt_directive(name, dem, in_active_intimacy=in_active_erotic))
         dyn = appr.get("intimate_dynamic") or appr.get("dynamic") or ""
         if dyn:
             lines.append(f"  * Intimate Dynamic: {dyn}")
-            lines.append(format_dynamic_prompt_directive(name, dyn))
+            lines.append(format_dynamic_prompt_directive(name, dyn, direct_escalated=_is_direct_escalated))
 
         # Desires, turn-ons & turn-offs handling with conversational disclosure and boundary gating
         turn_ons_val = clean_attribute_list_string(appr.get("turn_ons") or appr.get("desires_and_kinks") or "")
@@ -1174,7 +1177,13 @@ def build_actor_direction_card(
             lines.append(f"  * Turn-Offs: {turn_offs_val}")
 
         if desires_to_pass or turn_offs_val:
-            t_dir = format_desires_and_turn_offs_prompt_directive(name, desires_val=desires_to_pass, turn_offs_val=turn_offs_val, dynamic_val=dyn)
+            t_dir = format_desires_and_turn_offs_prompt_directive(
+                name,
+                desires_val=desires_to_pass,
+                turn_offs_val=turn_offs_val,
+                dynamic_val=dyn,
+                direct_escalated=_is_direct_escalated,
+            )
             if t_dir:
                 lines.append(t_dir)
 
@@ -1390,7 +1399,8 @@ def build_actor_direction_card(
                 npc_appearance=appr,
                 player_appearance=pl_app,
                 npc_name=name,
-                npc_gender=gender
+                npc_gender=gender,
+                in_active_intimacy=in_active_erotic,
             )
             if body_asset:
                 lines.append(body_asset)
@@ -1398,7 +1408,7 @@ def build_actor_direction_card(
         # Kinks & act preferences
         fet = clean_attribute_list_string(appr.get("fetishes"))
         if fet and str(fet).lower() not in ("none", "unknown", "none (vanilla)"):
-            lines.append(format_fetish_prompt_directive(name, fet))
+            lines.append(format_fetish_prompt_directive(name, fet, direct_escalated=_is_direct_escalated))
 
         dyn_val_l3 = str(appr.get("intimate_dynamic") or appr.get("dynamic") or "").strip()
         raw_act_prefs = appr.get("act_preferences") if isinstance(appr.get("act_preferences"), dict) else {}
@@ -1422,7 +1432,15 @@ def build_actor_direction_card(
                 annotated_likes.append(f"{item} (curious / untried)" if is_curious else item)
             likes_raw = ", ".join(annotated_likes)
         if likes_raw or dislikes_raw:
-            lines.append(format_act_preferences_prompt_directive(name, likes_val=likes_raw, dislikes_val=dislikes_raw, dynamic_val=dyn_val_l3))
+            lines.append(
+                format_act_preferences_prompt_directive(
+                    name,
+                    likes_val=likes_raw,
+                    dislikes_val=dislikes_raw,
+                    dynamic_val=dyn_val_l3,
+                    direct_escalated=_is_direct_escalated,
+                )
+            )
 
         # Intimate experience canon
         exp_parts = []

@@ -80,7 +80,119 @@ def format_milestone_memory(event_type: str, npc_name: str, custom_summary: str 
         return f"Shared playful, affectionate flirtation via DM with {name}"
     return f"Romantic milestone shared with {name}"
 
-def format_demeanor_prompt_directive(partner_name: str, demeanor_val: str) -> str:
+def resolve_intimate_vocal_tier(
+    contact: dict[str, Any] | None,
+    *,
+    demeanor: str = "",
+    openness: str = "",
+    dynamic: str = "",
+    traits: list[Any] | None = None,
+) -> str:
+    """Resolve an NPC's vocal expressiveness tier during intimacy: 'quiet', 'measured', or 'expressive'."""
+    c_dict = contact if isinstance(contact, dict) else {}
+    appr = c_dict.get("appearance") if isinstance(c_dict.get("appearance"), dict) else {}
+    dem_raw = str(demeanor or appr.get("intimate_demeanor") or appr.get("demeanor") or c_dict.get("intimate_demeanor") or "").strip().lower()
+    op_raw = str(openness or appr.get("erotic_openness") or appr.get("openness") or c_dict.get("erotic_openness") or "").strip().lower()
+    dyn_raw = str(dynamic or appr.get("intimate_dynamic") or appr.get("dynamic") or c_dict.get("intimate_dynamic") or "").strip().lower()
+    trait_pool = list(traits or c_dict.get("traits") or [])
+    trait_str = " ".join(str(t).lower() for t in trait_pool if t)
+
+    dem_id = normalize_demeanor_id(dem_raw, default="")
+    op_tier = normalize_openness_tier(op_raw, default="") if op_raw else ""
+    dyn_id = normalize_dynamic_id(dyn_raw, default="")
+
+    quiet_signals = (
+        dem_id in ("bashful", "composed")
+        or op_tier in ("prude", "reserved", "modest")
+        or dyn_id in ("receptive", "yielding", "submissive")
+        or any(k in f"{dem_raw} {trait_str}" for k in ("shy", "timid", "bashful", "reserved", "modest", "stoic", "gentle", "soft-spoken", "yielding", "submissive"))
+    )
+    expressive_signals = (
+        dem_id in ("ardent", "sultry")
+        or op_tier in ("bold", "shameless")
+        or dyn_id in ("commanding", "provocateur", "voracious")
+        or any(k in f"{dem_raw} {trait_str}" for k in ("confident", "bold", "shameless", "dominant", "proactive", "passionate", "vocal", "expressive"))
+    )
+    if quiet_signals and not (dem_id == "ardent" or op_tier == "shameless"):
+        return "quiet"
+    if expressive_signals:
+        return "expressive"
+    return "measured"
+
+
+def build_intimate_vocal_and_sensory_directive(
+    stage: str,
+    partners: list[dict[str, Any] | str],
+    *,
+    dialogue_mode: str = "normal",
+    is_climax_beat: bool = False,
+) -> str:
+    """Build a strictly qualitative, zero-digit vocal restraint and sensory pacing directive."""
+    st = str(stage or "").strip().upper()
+    dlg_m = str(dialogue_mode or "normal").strip().lower()
+
+    if dlg_m == "off":
+        return (
+            "- VOCAL RESTRAINT & SENSORY FOCUS: ZERO spoken quotes for anyone; "
+            "convey heat, breath, trembling, and physical closeness purely through third-person sensory prose.\n"
+        )
+
+    tiers: list[str] = []
+    for p_item in (partners or []):
+        if isinstance(p_item, dict):
+            tiers.append(resolve_intimate_vocal_tier(p_item))
+        else:
+            tiers.append("measured")
+    if not tiers:
+        tiers = ["measured"]
+
+    has_quiet = "quiet" in tiers
+    all_expressive = all(t == "expressive" for t in tiers)
+
+    sensory_map = {
+        "S1": "linger on subtle glances, lingering proximity, and quiet warmth as tension softly awakens",
+        "S2": "focus on charged breath, racing pulses, and deliberate unhurried closeness before crossing further",
+        "S3": "emphasize skin warmth, loosening layers, soft sighs, and tactile discovery without rushing",
+        "S4": "center the beat on steady tactile rhythm, shivered exhales, grips, and physical responsiveness",
+        "S5": "heighten visceral physical sensation, trembling composure, muffled gasps, and raw shared momentum",
+        "S6": "settle into hushed warmth, slow ragged breathing, soft trembling aftershocks, and quiet tenderness",
+    }
+    sensory_cue = sensory_map.get(st, sensory_map["S4"])
+    if is_climax_beat:
+        sensory_cue = "let raw breath, arching tension, and overwhelming physical release eclipse spoken sentences"
+
+    if st in ("S1", "S2"):
+        vocal_cue = "keep dialogue brief, warm, and natural rather than lengthy monologues"
+    elif st == "S6":
+        vocal_cue = "keep spoken words soft, murmured, and sparse as breathing slows"
+    elif has_quiet:
+        vocal_cue = (
+            "keep shy or reserved voices almost silent—rely on ragged breaths, muffled whimpers, quiet gasps, "
+            "and clutching grips, allowing at most a single breathless fragment or name rather than full sentences"
+        )
+    elif all_expressive:
+        vocal_cue = (
+            "avoid conversational banter—limit confident or ardent partners to at most a single hushed command "
+            "or ragged murmur between physical sensations"
+        )
+    else:
+        vocal_cue = (
+            "keep voices sparse and broken by sensation—brief breathless fragments and natural physical sounds "
+            "rather than multi-sentence back-and-forth chatter"
+        )
+
+    return (
+        f"- VOCAL RESTRAINT & SENSORY PACING: {sensory_cue[0].upper() + sensory_cue[1:]}. "
+        f"For speech, {vocal_cue}.\n"
+    )
+
+
+def format_demeanor_prompt_directive(
+    partner_name: str,
+    demeanor_val: str,
+    *,
+    in_active_intimacy: bool = False,
+) -> str:
     """Formats an authentic speech, voice, and emotional demeanor prompt directive for an NPC.
     Ensures their spoken quotes, conversational pace, and emotional tone strictly embody their assigned demeanor.
     """
@@ -89,52 +201,57 @@ def format_demeanor_prompt_directive(partner_name: str, demeanor_val: str) -> st
     dem_id = normalize_demeanor_id(demeanor_val, default="")
     d_low = demeanor_val.lower()
     disp_val = format_demeanor_display(demeanor_val)
+    restraint_suffix = (
+        " During active physical intimacy, keep speech sparse—favor breath, physical tension, and brief fragments over full sentences."
+        if in_active_intimacy
+        else ""
+    )
 
     if dem_id == "candid" or (not dem_id and any(k in d_low for k in ("blunt", "energetic directness"))):
         return (
             f"  * INTIMATE VOICE & SPOKEN DEMEANOR ({partner_name} — Candid: {disp_val}): "
             f"In romantic, flirtatious, or intimate moments, {partner_name} speaks with plainspoken honesty, direct candor, and confident ease! "
-            f"They name what they feel and want without artificial bashfulness or stammering, expressing attraction with clear sincerity."
+            f"They name what they feel and want without artificial bashfulness or stammering, expressing attraction with clear sincerity.{restraint_suffix}"
         )
     elif dem_id == "tender" or (not dem_id and any(k in d_low for k in ("soft", "deeply affectionate", "tender whispers"))):
         return (
             f"  * INTIMATE VOICE & SPOKEN DEMEANOR ({partner_name} — Tender: {disp_val}): "
             f"In romantic, flirtatious, or intimate moments, {partner_name}'s speech is marked by soft whispers, heartfelt praise, and gentle emotional closeness. "
-            f"They speak softly, offering warm reassurances, lingering touches, and sincere devotion."
+            f"They speak softly, offering warm reassurances, lingering touches, and sincere devotion.{restraint_suffix}"
         )
     elif dem_id == "composed" or (not dem_id and any(k in d_low for k in ("poised", "articulate"))):
         return (
             f"  * INTIMATE VOICE & SPOKEN DEMEANOR ({partner_name} — Composed: {disp_val}): "
             f"In romantic, flirtatious, or intimate moments, {partner_name} maintains calm, poised restraint, speaking in a deliberate, low-voiced delivery. "
-            f"They express attraction with measured elegance and self-possessed control without awkward stammering."
+            f"They express attraction with measured elegance and self-possessed control without awkward stammering.{restraint_suffix}"
         )
     elif dem_id == "ardent" or (not dem_id and any(k in d_low for k in ("passionate", "vocal", "breathless"))):
         return (
             f"  * INTIMATE VOICE & SPOKEN DEMEANOR ({partner_name} — Ardent: {disp_val}): "
             f"In romantic, flirtatious, or intimate moments, {partner_name} is breathlessly expressive, fervent, and vocally unguarded! "
-            f"Their spoken words convey urgent whispers, gasps, and passionate declarations, openly voicing their desire."
+            f"Their spoken words convey urgent whispers, gasps, and passionate declarations, openly voicing their desire.{restraint_suffix}"
         )
     elif dem_id == "witty" or (not dem_id and any(k in d_low for k in ("playful", "bantering", "mischievous"))):
         return (
             f"  * INTIMATE VOICE & SPOKEN DEMEANOR ({partner_name} — Witty: {disp_val}): "
             f"In romantic, flirtatious, or intimate moments, {partner_name} relies on lighthearted banter, quick smiles, and warm humor between touches! "
-            f"They keep interactions lively and spirited with clever teasing, deflecting awkwardness with easy charm."
+            f"They keep interactions lively and spirited with clever teasing, deflecting awkwardness with easy charm.{restraint_suffix}"
         )
     elif dem_id == "bashful" or (not dem_id and any(k in d_low for k in ("hesitant", "flustered", "stammer"))):
         return (
             f"  * INTIMATE VOICE & SPOKEN DEMEANOR ({partner_name} — Bashful: {disp_val}): "
             f"In romantic, flirtatious, or intimate moments, {partner_name} is endearingly shy, easily flustered, and earnestly sincere. "
-            f"They blush deeply, pause sweetly before voicing wants, and show genuine bashfulness around intimate advances."
+            f"They blush deeply, pause sweetly before voicing wants, and show genuine bashfulness around intimate advances.{restraint_suffix}"
         )
     elif dem_id == "sultry" or (not dem_id and any(k in d_low for k in ("sultry", "seductive", "husky"))):
         return (
             f"  * INTIMATE VOICE & SPOKEN DEMEANOR ({partner_name} — Sultry: {disp_val}): "
             f"In romantic, flirtatious, or intimate moments, {partner_name} speaks with slow, husky allure and heavy-lidded, magnetic poise. "
-            f"Every unhurried murmur carries intoxicating confidence, drawing the listener closer with low, purring tension."
+            f"Every unhurried murmur carries intoxicating confidence, drawing the listener closer with low, purring tension.{restraint_suffix}"
         )
     return (
         f"  * INTIMATE VOICE & SPOKEN DEMEANOR ({partner_name} — {disp_val}): "
-        f"In romantic, flirtatious, or intimate moments, {partner_name}'s spoken quotes, vocal cadence, and emotional reactions strictly embody this demeanor ({disp_val})."
+        f"In romantic, flirtatious, or intimate moments, {partner_name}'s spoken quotes, vocal cadence, and emotional reactions strictly embody this demeanor ({disp_val}).{restraint_suffix}"
     )
 
 def format_dynamic_prompt_directive(
@@ -374,7 +491,14 @@ def format_openness_prompt_directive(
         )
     return " ".join(p for p in (base, sub_voice, comfort_note, contrast_note) if p).strip()
 
-def format_desires_and_turn_offs_prompt_directive(partner_name: str, desires_val: str = "", turn_offs_val: str = "", dynamic_val: str = "") -> str:
+def format_desires_and_turn_offs_prompt_directive(
+    partner_name: str,
+    desires_val: str = "",
+    turn_offs_val: str = "",
+    dynamic_val: str = "",
+    *,
+    direct_escalated: bool = False,
+) -> str:
     """Formats behavioral rules for NPC desires/kinks and turn-offs/aversions."""
     blocks = []
     d_low = str(dynamic_val or "").lower()
@@ -384,10 +508,15 @@ def format_desires_and_turn_offs_prompt_directive(partner_name: str, desires_val
     )
 
     if desires_val and str(desires_val).lower() not in ("none", "unknown", ""):
-        if is_proactive:
+        if is_proactive and direct_escalated:
             action_guide = (
-                f"THEY AUTONOMOUSLY LEAD AND GUIDE: {partner_name} actively guides the player's hands or lips directly to their desires "
-                f"({desires_val}) or demands/initiates the favored actions without hesitation!"
+                f"COORDINATED INITIATIVE ACTIVE: {partner_name} carries out the agreed transition seamlessly toward their desires "
+                f"({desires_val}), narrating physical repositioning step-by-step."
+            )
+        elif is_proactive:
+            action_guide = (
+                f"SIGNAL WITHIN CURRENT POSITION: {partner_name} signals interest in their desires ({desires_val}) through gaze, touch, "
+                f"body language, or a hushed invitation within the current physical position—never teleport abruptly into an unannounced new act!"
             )
         else:
             action_guide = (
@@ -429,19 +558,41 @@ def format_turn_ons_prompt_directive(partner_name: str, turn_ons_val: str, dynam
     """Formats a behavioral prompt directive for NPC turn-ons and reactive guidance."""
     return format_desires_and_turn_offs_prompt_directive(partner_name, desires_val=turn_ons_val, dynamic_val=dynamic_val)
 
-def format_fetish_prompt_directive(partner_name: str, fetish_val: str, dynamic_val: str = "") -> str:
+def format_fetish_prompt_directive(
+    partner_name: str,
+    fetish_val: str,
+    dynamic_val: str = "",
+    *,
+    direct_escalated: bool = False,
+) -> str:
     """Formats a fetish priority prompt directive when an NPC has an active kink."""
     if not fetish_val or str(fetish_val).lower() in ("none", "none (vanilla)", "unknown", ""):
         return ""
 
+    if direct_escalated:
+        cue = (
+            f"In this coordinated transition, {partner_name} weaves their kink ({fetish_val}) smoothly into the scene "
+            f"with clear step-by-step physical grounding."
+        )
+    else:
+        cue = (
+            f"In private or bedroom scenes, {partner_name} hints at or invites play around their kink ({fetish_val}) through "
+            f"glances, touch, or whispered invitation within the current position rather than teleporting into an unannounced new act."
+        )
     return (
         f"  * FETISH PRIORITY DIRECTIVE ({partner_name} — Active Kink: {fetish_val}):\n"
-        f"    - In private or bedroom scenes, {partner_name} will AUTONOMOUSLY ATTEMPT TO FULFILL THEIR FETISH FIRST "
-        f"(e.g. introducing props, whispering kink desires, or initiating thematic play).\n"
+        f"    - {cue}\n"
         f"    - next_choices MUST offer choices to indulge their fetish (high affinity surge) or gently decline/negotiate."
     )
 
-def format_act_preferences_prompt_directive(partner_name: str, likes_val: str = "", dislikes_val: str = "", dynamic_val: str = "") -> str:
+def format_act_preferences_prompt_directive(
+    partner_name: str,
+    likes_val: str = "",
+    dislikes_val: str = "",
+    dynamic_val: str = "",
+    *,
+    direct_escalated: bool = False,
+) -> str:
     """Formats behavioral rules for liked and disliked intimate acts."""
     lines = []
     d_low = str(dynamic_val or "").lower()
@@ -451,8 +602,10 @@ def format_act_preferences_prompt_directive(partner_name: str, likes_val: str = 
     )
 
     if likes_val and str(likes_val).lower() not in ("none", "unknown", ""):
-        if is_proactive:
-            like_desc = f"AUTONOMOUSLY initiates or eagerly steers the encounter into their preferred acts ({likes_val})"
+        if is_proactive and direct_escalated:
+            like_desc = f"smoothly carries the coordinated transition into their preferred acts ({likes_val})"
+        elif is_proactive:
+            like_desc = f"signals desire for their preferred acts ({likes_val}) through touch, gaze, or a whispered invitation while staying grounded in the current position"
         else:
             like_desc = f"welcomes without hesitation and reacts passionately when the player initiates their preferred acts ({likes_val})"
         lines.append(f"    - PREFERRED ACTS ({likes_val}): {partner_name} {like_desc}.")
@@ -487,6 +640,7 @@ def format_body_asset_narrative_directive(
     affinity: int = None,
     rear_size: str = "",
     rear_texture: str = "",
+    in_active_intimacy: bool = False,
     **kwargs
 ) -> str:
     """Formats an authentic narrative, spoken voice, micro-reaction, and tactile touch
@@ -788,6 +942,8 @@ def format_body_asset_narrative_directive(
         behavior_lines.append(bidirect)
 
     # 6. Persistent Core Trait Anchor
+    if in_active_intimacy:
+        behavior_lines.append("- ACTIVE INTIMACY FOCUS: Convey anatomical reactions through touch, breath, trembling, and posture rather than verbose spoken commentary.")
     behavior_lines.append("- PERSISTENT CORE TRAIT: This insecurity or boastfulness is an enduring personality quirk that persists even in committed, high-affinity relationships—they never lose their signature bashfulness or pride.")
 
     return f"  * [ANATOMY NARRATIVE & EMOTIONAL REACTION ({partner_name} — {asset_size})]:\n" + "\n".join(f"    {line}" for line in behavior_lines)

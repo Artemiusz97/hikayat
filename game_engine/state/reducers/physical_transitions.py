@@ -82,6 +82,7 @@ class _PhysicalReductionContext:
     w_cal_ctx: Any = None
     nodes_by_id: Optional[Mapping[str, Any]] = None
     stage_cover_dirty: bool = False
+    meta_pose_actors: set[str] = field(default_factory=set)
 
 
 def _extract_char_uid(entry, fallback_sess=None):
@@ -702,6 +703,7 @@ def reconcile_post_turn_choices(pctx: _PhysicalReductionContext) -> None:
                         char=pctx.lead_char,
                         dialogue_partner=_dlg_p,
                         session_id=pctx.session_id,
+                        session=pctx.session,
                     )
                 if _reconciled:
                     if "choices" in pctx.outcome:

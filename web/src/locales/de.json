@@ -972,6 +972,28 @@
       "reclining_foreplay": "Gemeinsam zurückgelehnt",
       "embrace_standing": "Umarmung im Stehen",
       "aftercare_cuddle": "Nachspiel & Kuscheln"
+    },
+    "postures": {
+      "kneeling_between_thighs": "Zwischen den Schenkeln kniend",
+      "lying_on_back": "Auf dem Rücken liegend",
+      "lying_head_to_foot": "Kopf-an-Fuß liegend",
+      "leaning_close_beside_partner": "Dicht neben dem Partner lehnend",
+      "leaning_over_partner": "Über den Partner gebeugt",
+      "straddling_lap": "Rittlings auf dem Schoß",
+      "kneeling_behind_partner": "Hinter dem Partner kniend",
+      "on_hands_and_knees": "Auf Händen und Knien",
+      "lying_on_side_behind_partner": "Seitlich hinter dem Partner liegend",
+      "lying_on_side_pressed_back": "Seitlich eng angeschmiegt",
+      "seated_upright": "Aufrecht sitzend",
+      "reclining_close": "Eng zurückgelehnt",
+      "standing_close": "Dicht stehend",
+      "resting_in_embrace": "In der Umarmung ruhend",
+      "resting_close_in_embrace": "Eng in der Umarmung ruhend",
+      "kneeling_before_partner": "Vor dem Partner kniend",
+      "leaning_over_surface": "Über die Fläche gebeugt",
+      "lying_side_by_side": "Nebeneinander liegend",
+      "trembling_aftershocks": "Von Nachbeben zitternd",
+      "standing": "Stehend"
     }
   },
   "conditions": {

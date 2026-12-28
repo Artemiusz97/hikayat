@@ -417,7 +417,12 @@ def build_zone3_social_directives(
             if h_line:
                 lines.append(h_line)
 
-        if prof is not None and not is_child_npc and not is_child_player and anom_tag not in ("anomaly", "anomaly_entity") and not clear_req and comp_state not in ("cold_shoulder", "walked_away", "focus_on_road"):
+        _z3_phys = (sess.get("_physical_state") or sess.get("physical_state") or {}) if isinstance(sess, Mapping) else {}
+        _z3_flow = _z3_phys.get("intimacy_flow") if isinstance(_z3_phys, Mapping) and isinstance(_z3_phys.get("intimacy_flow"), Mapping) else {}
+        _z3_stage = str(_z3_flow.get("stage") or "").strip().upper()
+        _z3_exc_active = bool((_z3_phys.get("excitement") or {}).get("active")) if isinstance(_z3_phys, Mapping) and isinstance(_z3_phys.get("excitement"), Mapping) else False
+        _in_active_s3_s5 = _z3_stage in ("S3", "S4", "S5") or _z3_exc_active
+        if prof is not None and not _in_active_s3_s5 and not is_child_npc and not is_child_player and anom_tag not in ("anomaly", "anomaly_entity") and not clear_req and comp_state not in ("cold_shoulder", "walked_away", "focus_on_road"):
             v_line = _build_provocative_voice_line(
                 safe_p,
                 prof,
@@ -1262,7 +1267,18 @@ async def assemble_and_call_turn_llm(
         if trimmed_seasonal_cue
         else ""
     )
-    closing_reminder_str = prompt_layout.build_closing_reminder(session)
+    _cr_phys = (session.get("_physical_state") or session.get("physical_state") or {}) if isinstance(session, dict) else {}
+    _cr_flow = _cr_phys.get("intimacy_flow") if isinstance(_cr_phys, dict) and isinstance(_cr_phys.get("intimacy_flow"), dict) else {}
+    _cr_stage = str(_cr_flow.get("stage") or "").strip().upper()
+    _cr_in_int = bool(
+        _cr_stage in ("S3", "S4", "S5")
+        or (isinstance(_cr_phys, dict) and isinstance(_cr_phys.get("excitement"), dict) and _cr_phys["excitement"].get("active"))
+    )
+    closing_reminder_str = prompt_layout.build_closing_reminder(
+        session,
+        in_active_intimacy=_cr_in_int,
+        intimate_stage=_cr_stage,
+    )
     _pre_cbt_rep_pa = (
         pre_state.precomputed.get("combat_report")
         if isinstance(getattr(pre_state, "precomputed", None), Mapping)

@@ -2312,6 +2312,7 @@ def clean_choices_impl(
         session_id=session_id,
         char=char,
         raw_choices_empty=raw_choices_empty,
+        session=session,
     )
 
     if (cleaned or intimate_ctx["is_active_intimate"]) and partners_list:

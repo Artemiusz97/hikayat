@@ -1080,7 +1080,12 @@ CLOSING_REMINDER = (
 )
 
 
-def build_closing_reminder(session: dict | None = None) -> str:
+def build_closing_reminder(
+    session: dict | None = None,
+    *,
+    in_active_intimacy: bool = False,
+    intimate_stage: str = "",
+) -> str:
     """Append a low-volatility-free Z3 tail micro-quota anchor without busting Z0-Z2 KV caches."""
     from game_engine.prompts.system_prompts import resolve_style_and_pacing
     eff_style, eff_pacing, eff_dialogue = resolve_style_and_pacing(session)
@@ -1099,6 +1104,11 @@ def build_closing_reminder(session: dict | None = None) -> str:
     }
     quota_hint = quota_map.get(eff_pacing, quota_map["balanced"])
     dlg_hint = dlg_map.get(eff_dialogue, dlg_map["adaptive"])
+    intimate_tail = ""
+    if in_active_intimacy and eff_dialogue != "off":
+        intimate_tail = (
+            "\n[ACTIVE INTIMACY SENSORY CUE: Favor breath, tactile sensation, and sparse broken fragments over full conversational sentences.]"
+        )
     lang = (
         str((session or {}).get("narration_language") or (session or {}).get("language") or "en")
         .lower()
@@ -1127,5 +1137,5 @@ def build_closing_reminder(session: dict | None = None) -> str:
         f"{CLOSING_REMINDER}\n"
         f"[ACTIVE NARRATION QUOTA: style={eff_style} | pacing={eff_pacing} ({quota_hint}) | "
         f"dialogue={eff_dialogue} ({dlg_hint}) — keep @@META, 3-tier location paths, "
-        f"new_entities.description, and quest clues in clean grounded canon.]{pl_gender_anchor}"
+        f"new_entities.description, and quest clues in clean grounded canon.]{intimate_tail}{pl_gender_anchor}"
     )

@@ -19,6 +19,7 @@ from .choice_guards import (
     infer_last_act_from_state,
     resolve_contact_surface,
     resolve_scene_position,
+    sync_actor_postures_from_scene_position,
 )
 from .classifier import classify_intimate_act
 from .engine import (
@@ -31,6 +32,83 @@ from .engine import (
 from .refractory_display import is_in_refractory_cooldown
 from mechanics.social.drives.constants import STAGE_KEY_MAP, STAGE_ORDER
 from mechanics.social.drives.wants import normalize_stage_code
+
+
+def _build_climax_directives(
+    player_name: str,
+    excitement_res: Dict[str, Any],
+    physical_state: Dict[str, Any],
+    *,
+    male_refr_active: bool = False,
+) -> List[str]:
+    """Build qualitative, zero-digit climax directives (unified for mutual climax, distinct for repeat peaks)."""
+    if not isinstance(excitement_res, dict):
+        return []
+    out: List[str] = []
+    pl_new_clim = (
+        bool(excitement_res["player_newly_climaxed"])
+        if "player_newly_climaxed" in excitement_res
+        else bool(excitement_res.get("player_climaxed"))
+    )
+    pl_active_clim = bool(pl_new_clim and not male_refr_active)
+    newly_c_partners = (
+        list(excitement_res["newly_climaxed_partners"])
+        if "newly_climaxed_partners" in excitement_res
+        else (
+            [k for k, v in (excitement_res.get("partner_climaxes") or {}).items() if v]
+            if excitement_res.get("partner_climaxed")
+            else []
+        )
+    )
+    exc_actors = (
+        (physical_state.get("excitement") or {}).get("actors")
+        if isinstance(physical_state, dict) and isinstance(physical_state.get("excitement"), dict)
+        else {}
+    ) or {}
+    repeat_partners: List[str] = []
+    for nm in newly_c_partners:
+        nm_low = str(nm or "").strip().lower()
+        for ak, av in exc_actors.items():
+            if isinstance(av, dict) and str(ak or "").strip().lower() == nm_low:
+                if int(av.get("climaxes_count", 0) or 0) >= 2:
+                    repeat_partners.append(nm)
+                break
+    repeat_note = ""
+    if repeat_partners:
+        rep_str = ", ".join(repeat_partners)
+        repeat_note = (
+            f" Emphasize that {rep_str} is swept over a sharper, hypersensitive repeat peak built atop lingering aftershocks."
+        )
+
+    if pl_active_clim and newly_c_partners:
+        p_clim_str = ", ".join(newly_c_partners)
+        out.append(
+            f"[MANDATORY MUTUAL CLIMAX DIRECTIVE]: Both {player_name} and {p_clim_str} have deterministically reached climax together in this beat. "
+            f"Narrate BOTH {player_name}'s release AND {p_clim_str}'s peak vividly and authentically—never omit the player character's climax.{repeat_note}"
+        )
+    elif pl_active_clim:
+        out.append(
+            f"[MANDATORY CLIMAX DIRECTIVE]: Player character {player_name} has deterministically reached climax. "
+            f"Narrate {player_name}'s peak and release vividly and authentically."
+        )
+    elif newly_c_partners:
+        p_clim_str = ", ".join(newly_c_partners)
+        out.append(
+            f"[MANDATORY CLIMAX DIRECTIVE]: {p_clim_str} has deterministically reached climax. "
+            f"Narrate their peak and release vividly and authentically.{repeat_note}"
+        )
+
+    if newly_c_partners:
+        sat_map_res = excitement_res.get("partner_satisfaction") or {}
+        unsat_new_names = [
+            nm for nm in newly_c_partners
+            if str(sat_map_res.get(nm) or "").strip().lower() == "not_satisfied"
+        ]
+        if unsat_new_names:
+            out.append(
+                f"[PARTNER POST-CLIMAX DEMAND CUE]: {', '.join(unsat_new_names)} is NOT satisfied yet despite climaxing—show breathless hunger, lingering impatience, and a clear urge to keep going for another round."
+            )
+    return out
 
 
 def resolve_pre_turn_intimacy_and_clothing(
@@ -198,13 +276,27 @@ def resolve_pre_turn_intimacy_and_clothing(
         or str(selected_act_dict.get("bid_type") or "").strip().lower() == "round_two"
     )
     if is_round_two_act:
+        from mechanics.characters.physical_state import find_player_actor_key, match_actor_key
+
         if selected_act_dict:
             selected_act_dict["_pre_turn_round_two_applied"] = True
+        _r2_prev_surf = str(
+            physical_state.get("contact_surface")
+            or (physical_state.get("intimacy_flow") or {}).get("contact_surface")
+            or ""
+        ).strip()
+        _r2_actors_map = physical_state.get("actors") if isinstance(physical_state.get("actors"), dict) else {}
+        _r2_target_stage = "S3"
         r2_flow = transition_intimacy_stage(physical_state.get("intimacy_flow"), "round_two")
         r2_flow["romantic_heat"] = 80
         r2_flow["active_bid"] = None
+        r2_flow["scene_position"] = "reclining_foreplay"
+        if _r2_prev_surf:
+            r2_flow["contact_surface"] = _r2_prev_surf
+            physical_state["contact_surface"] = _r2_prev_surf
         r2_flow["_pre_turn_round_two_applied"] = True
         physical_state["intimacy_flow"] = r2_flow
+        physical_state["scene_position"] = "reclining_foreplay"
         target_label = target_npc or partner_name or "your partner"
         physical_state["climax_state"] = {
             "player_climaxed": False,
@@ -264,11 +356,50 @@ def resolve_pre_turn_intimacy_and_clothing(
                 "status": "Arousal Building",
             }
 
-        for av in (physical_state.get("actors") or {}).values():
+        for av in _r2_actors_map.values():
             if isinstance(av, dict):
                 av["in_refractory"] = False
                 av["composure"] = "flustered"
-                av["posture"] = "pressed close on the bed"
+        if _r2_actors_map:
+            _r2_p_key = find_player_actor_key(_r2_actors_map, party=party, session_id=session_id) or match_actor_key(player_name, _r2_actors_map)
+            _r2_n_key = match_actor_key(target_label, _r2_actors_map)
+            sync_actor_postures_from_scene_position(
+                physical_state,
+                "reclining_foreplay",
+                player_key=_r2_p_key,
+                partner_key=_r2_n_key,
+                contact_surface=_r2_prev_surf,
+            )
+
+        try:
+            from mechanics.social.drives.wants import select_current_want
+            _r2_drive = (
+                primary_contact.get("drive_state")
+                if isinstance(primary_contact.get("drive_state"), dict)
+                else {"state": "lustful"}
+            )
+            _r2_want = select_current_want(
+                primary_contact,
+                stage=_r2_target_stage,
+                drive_state=_r2_drive,
+                player_char=player_char,
+                session_id=int(session_id or 0),
+                turn_number=int((session or {}).get("turn_count") or 0) + 1,
+                is_private_venue_now=True,
+                last_act="foreplay_nongenital",
+                partner_meter=int((exc_r2_actors.get(partner_name) or {}).get("meter", 30) or 30),
+                player_meter=int((exc_r2_actors.get(player_name) or {}).get("meter", 30) or 30),
+            )
+            if isinstance(_r2_want, dict) and _r2_want.get("want_id"):
+                r2_flow["active_bid"] = {
+                    "npc_name": target_label,
+                    "want_id": _r2_want.get("want_id"),
+                    "want_label": _r2_want.get("want_label"),
+                    "sub_intent": _r2_want.get("sub_intent") or "",
+                    "bid_type": "round_two_momentum",
+                }
+        except Exception:
+            pass
 
         def _strip_refr_badges(badges: Any) -> Any:
             if not isinstance(badges, list):
@@ -285,6 +416,43 @@ def resolve_pre_turn_intimacy_and_clothing(
             if isinstance(n_item, dict) and isinstance(n_item.get("status_effects"), list):
                 n_item["status_effects"] = _strip_refr_badges(n_item["status_effects"])
 
+        _r2_p_entry = exc_r2_actors.get(player_name) or {}
+        _r2_n_entry = exc_r2_actors.get(target_label) or exc_r2_actors.get(partner_name) or {}
+        _r2_pm_list = [
+            {
+                "name": str(n),
+                "meter": int((exc_r2_actors.get(n) or {}).get("meter", 30) or 30),
+                "delta": 0,
+                "status": "Arousal Building",
+                "status_key": "arousal_building",
+                "climaxed": False,
+            }
+            for n in (target_names or [target_label])
+            if str(n).strip()
+        ]
+        _r2_exc_res: Dict[str, Any] = {
+            "active": True,
+            "bar_visible": True,
+            "stage": _r2_target_stage,
+            "stage_key": exc_r2["stage_key"],
+            "act_type": "foreplay_nongenital",
+            "player_name": player_name,
+            "partner_name": target_label,
+            "player_meter": int(_r2_p_entry.get("meter", 30) or 30),
+            "partner_meter": int(_r2_n_entry.get("meter", 30) or 30),
+            "player_delta": 0,
+            "partner_delta": 0,
+            "partner_meters": _r2_pm_list,
+            "player_climaxed": False,
+            "player_newly_climaxed": False,
+            "partner_climaxed": False,
+            "newly_climaxed_partners": [],
+            "partner_climaxes": {str(n): False for n in (target_names or [target_label]) if str(n).strip()},
+            "actors": exc_r2_actors,
+        }
+        if isinstance(session, dict):
+            session["_pre_turn_excitement_res"] = _r2_exc_res
+
         directives.append(
             f"[STAGE DIRECTION — ROUND 2]: Refractory fatigue lifts as heat surges back; narrate launching eagerly into a second round of heated intimacy with {target_label}."
         )
@@ -295,7 +463,7 @@ def resolve_pre_turn_intimacy_and_clothing(
                 "partner_stimulated": True,
                 "target_partner": target_label,
             },
-            "excitement_res": None,
+            "excitement_res": _r2_exc_res,
             "physical_state": physical_state,
             "directives": directives,
             "round_two_applied": True,
@@ -345,6 +513,7 @@ def resolve_pre_turn_intimacy_and_clothing(
             "anal_give": "anal_give",
             "anal_receive": "anal_receive",
             "anal_mutual": "anal_give",
+            "round_two": "foreplay_nongenital",
             "kiss": "foreplay_nongenital",
             "foreplay": "foreplay_nongenital",
             "flirt": "foreplay_nongenital",
@@ -362,7 +531,7 @@ def resolve_pre_turn_intimacy_and_clothing(
         act_type = _ACT_MAP.get(sub_intent, "none")
         act_class = {
             "act_type": act_type,
-            "player_stimulated": (not refractory_soft_gated) and sub_intent in ("intercourse", "oral_receive", "oral_mutual", "manual_receive", "anal_receive"),
+            "player_stimulated": (not refractory_soft_gated) and sub_intent in ("intercourse", "oral_receive", "oral_mutual", "manual_receive", "manual_mutual", "anal_receive", "anal_mutual"),
             "partner_stimulated": refractory_soft_gated or sub_intent in ("intercourse", "oral_give", "oral_mutual", "manual_give", "manual_mutual", "anal_give", "anal_mutual"),
             "target_partner": target_npc or partner_name,
         }
@@ -817,6 +986,19 @@ def resolve_pre_turn_intimacy_and_clothing(
             physical_state["contact_surface"] = resolved_surf
             if has_flow:
                 physical_state["intimacy_flow"]["contact_surface"] = resolved_surf
+        if resolved_pos and not (_posture_shift is not None and _posture_shift[0] == "standing"):
+            _p_actors_sync = physical_state.get("actors") if isinstance(physical_state.get("actors"), dict) else {}
+            if _p_actors_sync:
+                _p_key_sync = find_player_actor_key(_p_actors_sync, party=party, session_id=session_id) or match_actor_key(player_name, _p_actors_sync)
+                _n_target_sync = (target_npc.split(",")[0].strip() if target_npc else "") or partner_name
+                _n_key_sync = match_actor_key(_n_target_sync, _p_actors_sync)
+                sync_actor_postures_from_scene_position(
+                    physical_state,
+                    resolved_pos,
+                    player_key=_p_key_sync,
+                    partner_key=_n_key_sync,
+                    contact_surface=str(resolved_surf or _prev_surface or ""),
+                )
 
     is_erotic = (
         is_erotic_intimate_contact(physical_state.get("intimate_contact", ""))
@@ -983,38 +1165,14 @@ def resolve_pre_turn_intimacy_and_clothing(
                     "[TURN-OFF TERMINATION DIRECTIVE]: A partner's tolerance snapped after hitting their turn-off; they abruptly pull away, put a firm stop to the intimate encounter, and refuse to continue."
                 )
 
-            _pl_new_clim = (
-                bool(excitement_res["player_newly_climaxed"])
-                if "player_newly_climaxed" in excitement_res
-                else bool(excitement_res.get("player_climaxed"))
-            )
-            if _pl_new_clim and not male_refr_active:
-                directives.append(
-                    f"[MANDATORY CLIMAX DIRECTIVE]: Player character {player_name} has deterministically reached climax (meter at {excitement_res.get('player_meter', 100)}%). Narrate {player_name}'s peak/release vividly and authentically."
-                )
-            _newly_c_partners = (
-                list(excitement_res["newly_climaxed_partners"])
-                if "newly_climaxed_partners" in excitement_res
-                else (
-                    [k for k, v in (excitement_res.get("partner_climaxes") or {}).items() if v]
-                    if excitement_res.get("partner_climaxed")
-                    else []
+            directives.extend(
+                _build_climax_directives(
+                    player_name,
+                    excitement_res,
+                    physical_state,
+                    male_refr_active=male_refr_active,
                 )
             )
-            if _newly_c_partners:
-                p_clim_str = ", ".join(_newly_c_partners)
-                directives.append(
-                    f"[MANDATORY CLIMAX DIRECTIVE]: {p_clim_str} has deterministically reached climax (meter at 100%). Narrate their peak/release vividly and authentically."
-                )
-                _sat_map_res = excitement_res.get("partner_satisfaction") or {}
-                _unsat_new_names = [
-                    nm for nm in _newly_c_partners
-                    if str(_sat_map_res.get(nm) or "").strip().lower() == "not_satisfied"
-                ]
-                if _unsat_new_names:
-                    directives.append(
-                        f"[PARTNER POST-CLIMAX DEMAND CUE]: {', '.join(_unsat_new_names)} is NOT satisfied yet despite climaxing—show breathless hunger, lingering impatience, and a clear urge to keep going for another round."
-                    )
 
     return {
         "action_classified": act_class,

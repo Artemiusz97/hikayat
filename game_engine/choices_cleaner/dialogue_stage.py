@@ -24,6 +24,7 @@ def _hydrate_intimate_scene_state(
     session_id: int | None,
     char: dict | None,
     raw_choices_empty: bool,
+    session: dict | None = None,
 ) -> dict[str, Any]:
     """Hydrate physical, excitement, refractory, and blueprint state for active dialogue/intimate partners."""
     from mechanics.intimacy.intimate_excitement import (
@@ -76,10 +77,22 @@ def _hydrate_intimate_scene_state(
     primary_partner = partners_list[0] if partners_list else ""
 
     if partners_list:
-        if session_id:
+        if session_id or isinstance(session, dict):
             try:
-                phys_st = db.get_session_physical_state(session_id)
-                sess = db.get_session(session_id) or {}
+                _in_mem_phys = (
+                    (session.get("_physical_state") if isinstance(session, dict) else None)
+                    or (session.get("physical_state") if isinstance(session, dict) else None)
+                )
+                phys_st = (
+                    _in_mem_phys
+                    if (isinstance(_in_mem_phys, dict) and _in_mem_phys)
+                    else (db.get_session_physical_state(session_id) if session_id else None)
+                )
+                sess = (
+                    session
+                    if (isinstance(session, dict) and session)
+                    else (db.get_session(session_id) if session_id else {})
+                ) or {}
                 if phys_st:
                     ic_str = str(phys_st.get("intimate_contact", "")).lower()
                     is_active_intimate = is_erotic_intimate_contact(ic_str)

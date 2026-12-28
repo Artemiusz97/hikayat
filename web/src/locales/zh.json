@@ -972,6 +972,28 @@
       "reclining_foreplay": "倚靠温存",
       "embrace_standing": "站立相拥",
       "aftercare_cuddle": "事后温存相拥"
+    },
+    "postures": {
+      "kneeling_between_thighs": "跪在双腿之间",
+      "lying_on_back": "仰卧躺平",
+      "lying_head_to_foot": "头尾相向躺卧",
+      "leaning_close_beside_partner": "紧贴身旁俯身",
+      "leaning_over_partner": "俯身压在伴侣上方",
+      "straddling_lap": "跨坐膝上",
+      "kneeling_behind_partner": "跪在伴侣身后",
+      "on_hands_and_knees": "双手双膝撑地",
+      "lying_on_side_behind_partner": "侧卧在伴侣身后",
+      "lying_on_side_pressed_back": "背靠紧贴侧卧",
+      "seated_upright": "端坐起身",
+      "reclining_close": "相依倚靠",
+      "standing_close": "贴近站立",
+      "resting_in_embrace": "相拥歇息",
+      "resting_close_in_embrace": "紧拥歇息",
+      "kneeling_before_partner": "跪在伴侣身前",
+      "leaning_over_surface": "俯身倚靠桌面",
+      "lying_side_by_side": "并肩躺卧",
+      "trembling_aftershocks": "余韵轻颤",
+      "standing": "站立"
     }
   },
   "conditions": {
