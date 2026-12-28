@@ -1834,10 +1834,16 @@ async def get_character(user_id: int, session_id: Optional[int] = None, request:
 
     from mechanics.combat.attributes import compute_effective_special_modifiers
     from mechanics.combat.awakened_resonance import evaluate_tier_passives
+    from mechanics.combat.status_effects import (
+        hydrate_weapon_coating,
+        is_weapon_coating_status,
+        normalize_status_effect,
+    )
     from mechanics.magic.spells import (
         canonicalize_art,
         canonicalize_spell_id,
         get_spell_canonical_element,
+        is_resonance_scan_active,
     )
     from mechanics.magic.spells.awakened_kits import get_actor_spell
     known_sids = list(await adb(db.get_learned_spells, canonical_id, char=char, session_id=active_sid))
@@ -1929,6 +1935,37 @@ async def get_character(user_id: int, session_id: Optional[int] = None, request:
 
     macc_pct = int(round(float((combat_attrs or {}).get("macc", 66) or 66)))
     spell_crit_pct = round(float((combat_attrs or {}).get("spell_crit_chance", 0) or 0), 1)
+    raw_char_statuses = char_dict.get("status_effects")
+    if isinstance(raw_char_statuses, str):
+        stripped_statuses = raw_char_statuses.strip()
+        if stripped_statuses:
+            try:
+                loaded_statuses = json.loads(stripped_statuses)
+                if isinstance(loaded_statuses, list):
+                    parsed_char_statuses = list(loaded_statuses)
+                elif isinstance(loaded_statuses, dict):
+                    parsed_char_statuses = (
+                        [loaded_statuses]
+                        if "name" in loaded_statuses
+                        else list(loaded_statuses.values())
+                    )
+                else:
+                    parsed_char_statuses = [stripped_statuses]
+            except (TypeError, ValueError):
+                parsed_char_statuses = [stripped_statuses]
+        else:
+            parsed_char_statuses = []
+    elif isinstance(raw_char_statuses, dict):
+        parsed_char_statuses = (
+            [raw_char_statuses]
+            if "name" in raw_char_statuses
+            else list(raw_char_statuses.values())
+        )
+    elif isinstance(raw_char_statuses, (list, tuple, set)):
+        parsed_char_statuses = list(raw_char_statuses)
+    else:
+        parsed_char_statuses = []
+
     is_anom_char = bool(
         scenario_data.is_anomalous_incursions_scenario(char_scen)
         or (char_dict.get("attribute") and char_dict.get("combat_archetype"))
@@ -1943,8 +1980,6 @@ async def get_character(user_id: int, session_id: Optional[int] = None, request:
             for pid, pname in zip(tp.get("active_passive_ids") or (), tp.get("active_passive_names") or ())
         ]
         eff_med = str(char_dict.get("ability_medium") or "direct_manifestation").strip().lower()
-        cur_min = int((active_session or {}).get("current_minute") or 0) if isinstance(active_session, dict) else 0
-        scan_until = int(skill_prog.get("resonance_scan_until_minute") or 0)
         res_focus = int(
             skill_prog.get("resonance_focus")
             or ((active_session or {}).get("_resonance_focus") or {}).get(str(canonical_id), 0)
@@ -1960,13 +1995,46 @@ async def get_character(user_id: int, session_id: Optional[int] = None, request:
                         "max_hp": max(1, int(c_npc.get("max_hp", 1) or 1)),
                     }
                     break
+        imbue_turns = 0
+        somatic_overdrive_turns = 0
+        saw_minute_coating = False
+        for st_entry in parsed_char_statuses:
+            norm_st = normalize_status_effect(st_entry)
+            st_name_low = str(norm_st.get("name") or "").strip().lower()
+            st_dur_type = str(norm_st.get("duration_type") or "turns").strip().lower()
+            st_rem = int(norm_st.get("remaining_duration") or 0)
+            is_coat = bool(
+                is_weapon_coating_status(st_entry)
+                or "imbue" in st_name_low
+                or "coating" in st_name_low
+            )
+            if is_coat:
+                if st_dur_type == "minutes":
+                    saw_minute_coating = True
+                elif st_rem > 0:
+                    imbue_turns = max(imbue_turns, st_rem)
+            if "somatic overdrive" in st_name_low and st_dur_type != "minutes" and st_rem > 0:
+                somatic_overdrive_turns = max(somatic_overdrive_turns, st_rem)
+        if imbue_turns <= 0 and not saw_minute_coating:
+            coating_payload = hydrate_weapon_coating(
+                {"status_effects": parsed_char_statuses, "weapon_coating": char_dict.get("weapon_coating")}
+            )
+            if isinstance(coating_payload, dict) and coating_payload.get("expires_at_minute") is None:
+                imbue_turns = max(0, int(coating_payload.get("rounds") or 0))
+        if imbue_turns <= 0:
+            imbue_turns = max(0, int(skill_prog.get("ordnance_imbue_turns") or 0))
+        if somatic_overdrive_turns <= 0:
+            somatic_overdrive_turns = max(
+                0,
+                int(skill_prog.get("somatic_overdrive_turns") or skill_prog.get("somatic_buff_turns") or 0),
+            )
         medium_loop_state = {
             "ability_medium": eff_med,
             "resonance_focus": max(0, min(3, res_focus)),
-            "imbue_turns": max(0, int(skill_prog.get("ordnance_imbue_turns") or 0)),
-            "somatic_overdrive_turns": max(0, int(skill_prog.get("somatic_overdrive_turns") or 0)),
+            "imbue_turns": imbue_turns,
+            "somatic_overdrive_turns": somatic_overdrive_turns,
             "construct": construct_info,
-            "resonance_scan_active": bool(scan_until > cur_min) if isinstance(active_session, dict) else False,
+            "resonance_scan_active": bool(is_resonance_scan_active(active_session, char_dict)) if isinstance(active_session, dict) else False,
         }
         can_reattune_legacy_aether = bool(
             str(char_dict.get("attribute") or "").strip().lower() == "aether"
@@ -1974,17 +2042,6 @@ async def get_character(user_id: int, session_id: Optional[int] = None, request:
         )
 
     from mechanics.items.consumables.effects import project_active_consumable_buffs
-
-    raw_char_statuses = char_dict.get("status_effects")
-    if isinstance(raw_char_statuses, str):
-        try:
-            parsed_char_statuses = json.loads(raw_char_statuses) if raw_char_statuses.strip() else []
-        except (TypeError, ValueError):
-            parsed_char_statuses = []
-    elif isinstance(raw_char_statuses, (list, tuple)):
-        parsed_char_statuses = list(raw_char_statuses)
-    else:
-        parsed_char_statuses = []
 
     proj_day = int((active_session or {}).get("current_day") or 1) if isinstance(active_session, dict) else 1
     proj_min = int((active_session or {}).get("current_minute") or 0) if isinstance(active_session, dict) else 0

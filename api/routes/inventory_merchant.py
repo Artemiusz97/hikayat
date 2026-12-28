@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
@@ -267,6 +268,7 @@ def _annotate_stock_items(
         if shop_ctx.get("pricing_badge"):
             entry["faction_pricing_badge"] = shop_ctx["pricing_badge"]
         env_meta = extract_item_envelope(entry)
+        entry["tier"] = _resolve_item_tier(entry, env_meta)
         entry["seasonal_badges"] = extract_seasonal_item_badges(entry, eq_meta=env_meta)
         itype_low = str(entry.get("item_type") or env_meta.get("item_type") or "").strip().lower()
         is_consumable_row = (
@@ -522,6 +524,52 @@ def _resolve_valid_slots(
     )
 
 
+_RAW_JSON_ENVELOPE_RE = re.compile(
+    r"\[(?:GEAR|ITEM|SPELLBOOK|CONSUMABLE|DIGITAL)_JSON\](.*)$",
+    flags=re.DOTALL,
+)
+
+
+def strip_raw_json_envelopes(raw_text: Any) -> str:
+    """Strip raw `[..._JSON]{...}` envelopes even when preceded by narrative prose."""
+    text = str(raw_text or "").strip()
+    if not text:
+        return ""
+    return _RAW_JSON_ENVELOPE_RE.sub("", text).strip()
+
+
+def _extract_embedded_envelope_meta(item: dict[str, Any]) -> dict[str, Any]:
+    """Extract structured JSON metadata from `item['metadata']` or any embedded `[..._JSON]` suffix."""
+    meta = extract_item_envelope(item)
+    if meta:
+        return meta
+    raw_effect = str(item.get("effect") or "").strip()
+    match = _RAW_JSON_ENVELOPE_RE.search(raw_effect)
+    if match:
+        try:
+            loaded = json.loads(match.group(1))
+            if isinstance(loaded, dict):
+                return loaded
+        except (TypeError, ValueError):
+            pass
+    return {}
+
+
+def _resolve_item_tier(item: dict[str, Any], env_meta: dict[str, Any] | None = None) -> int:
+    """Resolve canonical item tier (1..3) from item fields, embedded metadata, or heuristic."""
+    from mechanics.items import parse_item_tier
+
+    for candidate in (item.get("tier"), (env_meta or {}).get("tier")):
+        if candidate is not None:
+            try:
+                t_val = int(candidate)
+                if t_val in (1, 2, 3):
+                    return t_val
+            except (TypeError, ValueError):
+                pass
+    return int(parse_item_tier(item) or 3)
+
+
 def _enrich_inventory_item(
     item: dict,
     char: dict,
@@ -549,8 +597,13 @@ def _enrich_inventory_item(
         it["can_unequip"] = False
 
     raw_effect = str(it.get("effect") or "").strip()
-    eq_meta = parse_equipment_metadata(it) if not (key_flag or dig_flag) else {}
+    stripped_prose = strip_raw_json_envelopes(raw_effect)
+    emb_meta = _extract_embedded_envelope_meta(it)
+    meta_source = it if (it.get("metadata") or not emb_meta) else {**it, "metadata": emb_meta}
+    eq_meta = parse_equipment_metadata(meta_source) if not (key_flag or dig_flag) else {}
     cons_meta = parse_consumable_metadata(it)
+    if cons_meta is None and "[CONSUMABLE_JSON]" in raw_effect and emb_meta:
+        cons_meta = emb_meta
     dig_meta = parse_digital_item_metadata(it) if dig_flag else None
 
     eff_scenario = scenario if scenario is not None else ((char or {}).get("scenario") or None)
@@ -581,11 +634,11 @@ def _enrich_inventory_item(
 
     if key_flag:
         category_label = "Key Item / Narrative Artifact"
-        clean_effect = raw_effect.replace("Important narrative item:", "").strip() or "Essential story artifact."
+        clean_effect = strip_raw_json_envelopes(raw_effect.replace("Important narrative item:", "")) or "Essential story artifact."
         stats_badges = ["Plot Artifact", "Indestructible"]
     elif dig_flag:
         category_label = "Digital Media"
-        caption = (dig_meta or {}).get("caption") or raw_effect
+        caption = (dig_meta or {}).get("caption") or stripped_prose or str(emb_meta.get("caption") or "")
         contact_name = (dig_meta or {}).get("contact_name") or ""
         clean_effect = f"From {contact_name}: \"{caption}\"" if contact_name else str(caption)
         stats_badges = [str((dig_meta or {}).get("media_type", "photo")).replace("_", " ").title()]
@@ -612,7 +665,7 @@ def _enrich_inventory_item(
                 str(sp.get("damage_type", "arcane")).title(),
             ]
         else:
-            clean_effect = "Ancient arcane tome that teaches a spell when studied."
+            clean_effect = stripped_prose or "Ancient arcane tome that teaches a spell when studied."
             stats_badges = ["Spell Tome"]
     elif cons_meta or str(it.get("item_type") or "").lower() in (
         "potion", "food", "drink", "consumable", "throwable", "remedy", "elixir"
@@ -629,33 +682,38 @@ def _enrich_inventory_item(
             (cons_meta or {}).get("description")
             or (cons_meta or {}).get("desc")
             or (cons_meta or {}).get("effect_desc")
+            or stripped_prose
             or (", ".join(stats_badges) if stats_badges else "Consumable item.")
         )
     elif valid_slots:
         if item_is_narrative:
             category_label = f"Narrative Gear ({target_slot})"
             stats_badges.extend(format_equipment_stat_badges(eq_meta, is_weapon=is_weapon_slot, is_narrative=True, scenario=eff_scenario))
-            desc_from_meta = eq_meta.get("description") or ""
+            desc_from_meta = stripped_prose or eq_meta.get("description") or ""
             clean_effect = desc_from_meta or "Cosmetic / narrative item for roleplay and social actions."
         else:
             category_label = f"Equipment ({target_slot})"
             stats_badges.extend(format_equipment_stat_badges(eq_meta, is_weapon=is_weapon_slot, is_narrative=False, scenario=eff_scenario))
-            desc_from_meta = eq_meta.get("description") or ""
+            desc_from_meta = stripped_prose or eq_meta.get("description") or ""
             if desc_from_meta:
                 clean_effect = f"{desc_from_meta} ({', '.join(stats_badges)})" if stats_badges else desc_from_meta
             else:
                 clean_effect = ", ".join(stats_badges) if stats_badges else "Standard equipment."
     else:
-        for prefix in ("[GEAR_JSON]", "[ITEM_JSON]", "[SPELLBOOK_JSON]", "[CONSUMABLE_JSON]", "[DIGITAL_JSON]"):
-            if prefix in clean_effect:
-                stripped = re.sub(
-                    r"\[(?:GEAR|ITEM|SPELLBOOK|CONSUMABLE|DIGITAL)_JSON\].*$",
-                    "",
-                    clean_effect,
-                    flags=re.DOTALL,
-                ).strip()
-                clean_effect = stripped or eq_meta.get("description") or it.get("name") or "Item"
-                break
+        clean_effect = (
+            stripped_prose
+            or str(emb_meta.get("description") or emb_meta.get("caption") or "").strip()
+            or str(eq_meta.get("description") or "").strip()
+            or str(it.get("name") or "Item").strip()
+        )
+
+    clean_effect = (
+        strip_raw_json_envelopes(clean_effect)
+        or str(emb_meta.get("description") or emb_meta.get("caption") or "").strip()
+        or str(eq_meta.get("description") or "").strip()
+        or str(it.get("description") or "").strip()
+        or str(it.get("name") or "Item").strip()
+    )
 
     vs_equipped: list[dict] = []
     if target_slot and valid_slots and not item_is_narrative:
@@ -989,6 +1047,15 @@ async def get_inventory(user_id: int, session_id: int | None = None, request: Re
                 "crit": float(combat_attrs.get("crit_success", 0.0) or 0.0),
                 "block_chance": int(combat_attrs.get("block_chance", 0) or 0),
                 "special_deltas": special_deltas,
+                "main_hand_model": combat_attrs.get("main_hand_model"),
+                "off_hand_model": combat_attrs.get("off_hand_model"),
+                "main_hand_power": int(combat_attrs.get("main_hand_power", 0) or 0),
+                "off_hand_power": int(combat_attrs.get("off_hand_power", 0) or 0),
+                "ranged_atk": (
+                    int(combat_attrs["ranged_atk"])
+                    if combat_attrs.get("ranged_atk") is not None
+                    else None
+                ),
             }
 
             enriched_items = [
@@ -1941,6 +2008,7 @@ async def get_merchant_shop(
                     )
 
     # Compute sellable items from player inventory
+    is_child_shop = is_child_player_profile(session, char)
     inv_items = await adb(db.get_inventory, user_id, char=char, session_id=session_id)
     sellable = []
     for it in inv_items:
@@ -1948,8 +2016,26 @@ async def get_merchant_shop(
         sell_price, reject_reason = compute_item_resale_payout(it_dict, session, char)
         if reject_reason:
             continue
-        it_dict["sell_price"] = sell_price
-        sellable.append(it_dict)
+        enriched_sell = _enrich_inventory_item(
+            it_dict,
+            char,
+            cur_eq_map,
+            scenario=scen_key,
+            is_child=is_child_shop,
+        )
+        emb_sell_meta = _extract_embedded_envelope_meta(it_dict)
+        clean_sell = strip_raw_json_envelopes(enriched_sell.get("clean_effect"))
+        if not clean_sell:
+            clean_sell = (
+                strip_raw_json_envelopes(it_dict.get("effect"))
+                or str(emb_sell_meta.get("description") or emb_sell_meta.get("caption") or "").strip()
+                or str(it_dict.get("description") or "").strip()
+                or str(it_dict.get("name") or "Item").strip()
+            )
+        enriched_sell["clean_effect"] = clean_sell
+        enriched_sell["tier"] = _resolve_item_tier(it_dict, emb_sell_meta)
+        enriched_sell["sell_price"] = sell_price
+        sellable.append(enriched_sell)
 
     available_stores = []
     loc_node_id = str(session.get("current_node_id") or "").strip()
@@ -3348,6 +3434,30 @@ async def _execute_workshop_upgrade_locked(req: WorkshopUpgradeRequest, canonica
                     char=fresh_char,
                     session_id=req.session_id,
                 ) or {}
+                learned_spells_out: list[str] | None = None
+                if scenario_data.is_anomalous_incursions_scenario(scen_key) and bool(updated_row.get("equipped")):
+                    from mechanics.items.anomalous_gear import sync_equipped_anomalous_spells
+
+                    sync_res = sync_equipped_anomalous_spells(
+                        req.user_id,
+                        char=fresh_char,
+                        character_id=int(fresh_char.get("id") or target_cid),
+                        session_id=req.session_id,
+                    )
+                    if isinstance(sync_res, dict) and isinstance(sync_res.get("learned_spells"), list):
+                        learned_spells_out = list(sync_res["learned_spells"])
+                    db.invalidate_uow_cache()
+                    fresh_char = db.get_character(req.user_id, session_id=req.session_id) or fresh_char
+                if learned_spells_out is None:
+                    learned_spells_out = list(
+                        db.get_learned_spells(
+                            req.user_id,
+                            char=fresh_char,
+                            character_id=int(fresh_char.get("id") or target_cid),
+                            session_id=req.session_id,
+                        )
+                        or ()
+                    )
                 eq_list = [v for v in fresh_eq.values() if isinstance(v, dict)]
                 combat_attrs = calculate_combat_attributes(
                     fresh_char,
@@ -3384,6 +3494,7 @@ async def _execute_workshop_upgrade_locked(req: WorkshopUpgradeRequest, canonica
                     "gold": fresh_char.get("gold", 0),
                     "inventory": enriched_inv,
                     "equipment": enriched_eq,
+                    "learned_spells": learned_spells_out,
                     "combat_attributes": serializable_action(combat_attrs),
                     "preview_deltas": res["preview_deltas"],
                     "upgrade_preview": res.get("upgrade_preview"),
