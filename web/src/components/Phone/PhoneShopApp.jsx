@@ -2,6 +2,57 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, ShieldAlert, ShoppingBag, WifiOff } from 'lucide-react';
 import { formatScenarioCurrency } from '../../utils/currency';
 
+const NON_COMBAT_SHOP_SCENARIOS = new Set([
+  'high_school_drama',
+  'high_school',
+  'highschool',
+  'highschool_drama',
+  'high_school_romance',
+  'slice_of_life',
+]);
+
+const SHOP_BADGE_KEY_MAP = {
+  'ooc prep': 'consumables.badge_ooc_prep',
+  focus: 'consumables.badge_focus',
+  morale: 'consumables.badge_morale',
+  warming: 'consumables.badge_warming',
+  cooling: 'consumables.badge_cooling',
+  drying: 'consumables.badge_drying',
+  shareable: 'consumables.badge_shareable',
+  cleanse: 'consumables.badge_cleanse',
+  'study shield': 'consumables.badge_study_shield',
+  '18+ drink': 'consumables.badge_alcohol',
+  covert: 'consumables.badge_covert',
+  intimate: 'consumables.badge_intimate',
+};
+
+const isNonCombatShopContext = (scenarioKey, explicitFlag) => {
+  const norm = String(scenarioKey || '').trim().toLowerCase().replace(/[-\s]+/g, '_');
+  if (norm.includes('anomalous')) return false;
+  if (explicitFlag === true) return true;
+  return NON_COMBAT_SHOP_SCENARIOS.has(norm) || norm.includes('slice_of_life');
+};
+
+const getPhoneBadgeToneClass = (rawLabel, isSeasonalBadge) => {
+  if (isSeasonalBadge) {
+    return 'bg-amber-950/70 text-amber-200 border border-amber-500/45 font-semibold';
+  }
+  const low = String(rawLabel || '').trim().toLowerCase();
+  if (low === 'warming') {
+    return 'bg-orange-950/60 text-orange-200 border border-orange-600/45';
+  }
+  if (low === 'cooling' || low === 'drying') {
+    return 'bg-sky-950/60 text-sky-200 border border-sky-600/45';
+  }
+  if (low === 'focus' || low === 'morale' || low === 'shareable' || low === 'study shield') {
+    return 'bg-emerald-950/55 text-emerald-200 border border-emerald-700/50';
+  }
+  if (low.startsWith('duration:') || low.startsWith('taste:') || low === 'ooc prep') {
+    return 'bg-neutral-800/80 text-gray-200 border border-neutral-700/60';
+  }
+  return 'bg-cyan-950/60 text-cyan-300 border border-cyan-800/50 font-mono';
+};
+
 const FALLBACK_CATEGORY_LABELS = {
   all: { label: 'All', emoji: '🛒' },
   seasonal: { label: 'Seasonal', emoji: '🎉' },
@@ -34,6 +85,7 @@ const PhoneShopApp = ({
   t,
 }) => {
   const effScenario = scenario || shopData?.scenario || 'fantasy';
+  const isNonCombatShop = isNonCombatShopContext(effScenario, Boolean(shopData?.is_non_combat));
   const isSchoolMart = storeMode === 'school_mart' || shopData?.store_mode === 'school_mart';
   const combatLocked = Boolean(inCombat || shopData?.in_combat || shopData?.combat_locked);
 
@@ -158,7 +210,9 @@ const PhoneShopApp = ({
             size={15}
             className={isSchoolMart ? 'text-sky-400 shrink-0' : 'text-amber-400 shrink-0'}
           />
-          <span className="truncate">{shopData?.flavor_name || defaultStoreTitle}</span>
+          <span className="truncate" title={shopData?.flavor_name || defaultStoreTitle}>
+            {shopData?.flavor_name || defaultStoreTitle}
+          </span>
         </h4>
         {shopData && (
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -299,7 +353,10 @@ const PhoneShopApp = ({
             const basePrice = item.base_price ?? item.price ?? finalPrice;
             const canAfford = (shopData.gold ?? 0) >= finalPrice;
             const orderDisabled = commsOffline || combatLocked || !canAfford || Boolean(buyingItem);
-            const rawBadges = Array.isArray(item.badges) ? item.badges : [];
+            const rawBadges = [
+              ...(Array.isArray(item.badges) ? item.badges : []),
+              ...(Array.isArray(item.stat_badges) ? item.stat_badges : []),
+            ];
             const seasonalBadges = [];
             if (item.festival_limited || meta.festival_limited) {
               seasonalBadges.push(t('phone.shop.festival_limited_badge', 'Festival Limited'));
@@ -312,7 +369,55 @@ const PhoneShopApp = ({
             const structSeasonalLabels = (Array.isArray(item.seasonal_badges) ? item.seasonal_badges : [])
               .filter((b) => b && b.key && b.key !== 'festival_limited' && b.key !== 'festival_gift')
               .map((b) => t(`inventory.seasonal_badge.${b.key}`, b.label || b.key));
-            const badges = [...new Set([...seasonalBadges, ...structSeasonalLabels, ...rawBadges])];
+            const seasonalSet = new Set([...seasonalBadges, ...structSeasonalLabels]);
+            const role = String(item?.consumable_role || meta?.consumable_role || '').trim().toLowerCase();
+            const typeLow = String(item?.item_type || item?.category || '').trim().toLowerCase();
+            const isItemNonCombat =
+              isNonCombatShop ||
+              item?.combat_usable === false ||
+              meta?.combat_usable === false ||
+              role === 'food' ||
+              role === 'drink' ||
+              typeLow === 'food' ||
+              typeLow === 'drinks' ||
+              typeLow === 'drink';
+            const filteredRawBadges = [];
+            for (const raw of rawBadges) {
+              const clean = String(raw || '').trim();
+              if (!clean) continue;
+              if (
+                isNonCombatShop &&
+                (/^(?:hp|mp):\s*max\(/i.test(clean) || /^(?:aoe\s*)?dmg/i.test(clean) || /^\d+\s*dmg$/i.test(clean))
+              ) {
+                continue;
+              }
+              if (isItemNonCombat && /^\+100\s*init$/i.test(clean)) {
+                continue;
+              }
+              const mappedKey = SHOP_BADGE_KEY_MAP[clean.toLowerCase()];
+              filteredRawBadges.push({
+                raw: clean,
+                label: mappedKey ? t(mappedKey, clean) : clean,
+              });
+            }
+            const seenBadges = new Set();
+            const badges = [];
+            for (const sLabel of [...seasonalBadges, ...structSeasonalLabels]) {
+              const k = String(sLabel || '').toLowerCase();
+              if (!k || seenBadges.has(k)) continue;
+              seenBadges.add(k);
+              badges.push({ raw: sLabel, label: sLabel, isSeasonal: true });
+            }
+            for (const entry of filteredRawBadges) {
+              const k = entry.label.toLowerCase();
+              if (!k || seenBadges.has(k)) continue;
+              seenBadges.add(k);
+              badges.push({
+                raw: entry.raw,
+                label: entry.label,
+                isSeasonal: seasonalSet.has(entry.label),
+              });
+            }
             return (
               <div
                 key={`${item.name || 'item'}-${idx}`}
@@ -324,7 +429,9 @@ const PhoneShopApp = ({
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1 flex-wrap">
-                      <span className="font-bold text-[11px] text-gray-200 truncate">{item.name}</span>
+                      <span className="font-bold text-[11px] text-gray-200 truncate" title={item.name}>
+                        {item.name}
+                      </span>
                       {item.tier && (
                         <span className="text-[9px] px-1 py-0.5 rounded bg-indigo-950/70 text-indigo-300 border border-indigo-700/50 font-mono shrink-0">
                           T{item.tier}
@@ -341,21 +448,23 @@ const PhoneShopApp = ({
                         </span>
                       )}
                     </div>
-                    <p className="text-[10px] text-gray-400 truncate leading-tight">
+                    <p
+                      className="text-[10px] text-gray-400 truncate leading-tight"
+                      title={item.description || item.effect || 'Courier delivery item'}
+                    >
                       {item.description || item.effect || 'Courier delivery item'}
                     </p>
                     {badges.length > 0 && (
                       <div className="flex items-center gap-1 flex-wrap mt-1">
-                        {badges.map((bText, bIdx) => (
+                        {badges.map((bObj, bIdx) => (
                           <span
                             key={`${item.name}-b-${bIdx}`}
-                            className={`text-[9px] px-1.5 py-0.5 rounded font-mono leading-snug ${
-                              seasonalBadges.includes(bText) || structSeasonalLabels.includes(bText)
-                                ? 'bg-amber-950/70 text-amber-200 border border-amber-500/45 font-semibold'
-                                : 'bg-cyan-950/60 text-cyan-300 border border-cyan-800/50'
-                            }`}
+                            className={`text-[9px] px-1.5 py-0.5 rounded leading-snug ${getPhoneBadgeToneClass(
+                              bObj.raw,
+                              bObj.isSeasonal
+                            )}`}
                           >
-                            {bText}
+                            {bObj.label}
                           </span>
                         ))}
                       </div>

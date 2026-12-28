@@ -5,16 +5,22 @@ import {
   AlertTriangle,
   BookOpen,
   ChevronDown,
+  Coffee,
   Cpu,
+  Droplets,
+  Flame,
+  FlaskConical,
   Heart,
   Plus,
   Shield,
   ShieldCheck,
   Shirt,
+  Snowflake,
   Sparkles,
   Swords,
   Thermometer,
   Umbrella,
+  Utensils,
   Wrench,
   X,
   Zap,
@@ -789,10 +795,175 @@ const buildWardsAndPassivesModel = (character, ca, t, scenarioKey) => {
   };
 };
 
+const CONSUMABLE_SLOT_META = {
+  meal: {
+    key: 'meal',
+    labelKey: 'consumables.slot_meal',
+    fallback: 'Meal',
+    Icon: Utensils,
+    pillClass: 'bg-amber-950/45 border-amber-700/55 text-amber-100',
+    slotClass: 'text-amber-300',
+  },
+  drink: {
+    key: 'drink',
+    labelKey: 'consumables.slot_drink',
+    fallback: 'Drink',
+    Icon: Coffee,
+    pillClass: 'bg-sky-950/45 border-sky-700/55 text-sky-100',
+    slotClass: 'text-sky-300',
+  },
+  elixir: {
+    key: 'elixir',
+    labelKey: 'consumables.slot_elixir',
+    fallback: 'Elixir',
+    Icon: FlaskConical,
+    pillClass: 'bg-emerald-950/45 border-emerald-700/55 text-emerald-100',
+    slotClass: 'text-emerald-300',
+  },
+  coating: {
+    key: 'coating',
+    labelKey: 'consumables.slot_coating',
+    fallback: 'Coating',
+    Icon: Flame,
+    pillClass: 'bg-violet-950/45 border-violet-700/55 text-violet-100',
+    slotClass: 'text-violet-300',
+  },
+  aura: {
+    key: 'aura',
+    labelKey: 'consumables.slot_aura',
+    fallback: 'Aura',
+    Icon: Sparkles,
+    pillClass: 'bg-pink-950/45 border-pink-700/55 text-pink-100',
+    slotClass: 'text-pink-300',
+  },
+};
+
+const THERMAL_EFFECT_META = {
+  warming: {
+    Icon: Flame,
+    labelKey: 'consumables.badge_warming',
+    fallback: 'Warming',
+    chipClass: 'bg-orange-950/60 border-orange-600/50 text-orange-200',
+  },
+  cooling: {
+    Icon: Snowflake,
+    labelKey: 'consumables.badge_cooling',
+    fallback: 'Cooling',
+    chipClass: 'bg-cyan-950/60 border-cyan-600/50 text-cyan-200',
+  },
+  drying: {
+    Icon: Droplets,
+    labelKey: 'consumables.badge_drying',
+    fallback: 'Drying',
+    chipClass: 'bg-sky-950/60 border-sky-600/50 text-sky-200',
+  },
+};
+
+const CONSUMABLE_BADGE_KEY_MAP = {
+  'ooc prep': 'consumables.badge_ooc_prep',
+  focus: 'consumables.badge_focus',
+  morale: 'consumables.badge_morale',
+  warming: 'consumables.badge_warming',
+  cooling: 'consumables.badge_cooling',
+  drying: 'consumables.badge_drying',
+  shareable: 'consumables.badge_shareable',
+  cleanse: 'consumables.badge_cleanse',
+  'study shield': 'consumables.badge_study_shield',
+  '18+ drink': 'consumables.badge_alcohol',
+  covert: 'consumables.badge_covert',
+  intimate: 'consumables.badge_intimate',
+};
+
+const LEGACY_CONSUMABLE_SLOT_BY_NAME = {
+  'well-fed': 'meal',
+  refreshed: 'drink',
+  focused: 'drink',
+  tipsy: 'drink',
+  drunk: 'drink',
+  'pheromone aura': 'aura',
+  'relaxed & warm': 'aura',
+  'scent-masked': 'elixir',
+};
+
+const translateConsumableCondition = (rawName, t) => {
+  const clean = String(rawName || '').trim();
+  if (!clean) return '';
+  const andKey = clean.toLowerCase().replace(/\s*&\s*/g, '_and_').replace(/[\s-]+/g, '_');
+  const translatedAnd = t(`conditions.${andKey}`, '');
+  if (translatedAnd) return translatedAnd;
+  const plainKey = clean.toLowerCase().replace(/[\s-]+/g, '_');
+  return t(`conditions.${plainKey}`, clean);
+};
+
+const normalizeConsumableSlotKey = (rawSlot) => {
+  const low = String(rawSlot || '').trim().toLowerCase();
+  if (low === 'narrative' || low === 'aura') return 'aura';
+  if (low === 'meal' || low === 'drink' || low === 'elixir' || low === 'coating') return low;
+  return 'elixir';
+};
+
+const deriveFallbackConsumableBuffs = (statusList) => {
+  if (!Array.isArray(statusList) || statusList.length === 0) return [];
+  const derived = [];
+  for (const eff of statusList) {
+    if (!eff || typeof eff !== 'object') continue;
+    const meta = eff.metadata && typeof eff.metadata === 'object' ? eff.metadata : {};
+    const mods = meta.modifiers && typeof meta.modifiers === 'object' ? meta.modifiers : {};
+    const rawName = String(eff.name || meta.raw_tag || '').trim();
+    const nameLow = rawName.toLowerCase();
+    const cat = String(eff.category || '').trim().toLowerCase();
+    const rawSlot =
+      eff.slot ||
+      meta.consumable_slot ||
+      (cat === 'meal' || cat === 'drink' ? cat : '') ||
+      LEGACY_CONSUMABLE_SLOT_BY_NAME[nameLow] ||
+      '';
+    if (!rawSlot) continue;
+
+    const durType = String(eff.duration_type || '').trim().toLowerCase();
+    const remVal = Number(eff.remaining_duration ?? eff.duration ?? 0);
+    const remainingMinutes = durType === 'minutes' && remVal > 0 ? remVal : null;
+    const remainingTurns = durType === 'turns' && remVal > 0 ? remVal : null;
+    if (remainingMinutes === null && remainingTurns === null && (durType === 'minutes' || durType === 'turns')) {
+      continue;
+    }
+
+    const thermal = String(mods.thermal_effect || meta.thermal_effect || '').trim().toLowerCase() || null;
+    const badges = [];
+    if (mods.special_deltas && typeof mods.special_deltas === 'object') {
+      for (const [sk, sv] of Object.entries(mods.special_deltas)) {
+        const iv = Math.round(Number(sv) || 0);
+        if (iv !== 0) badges.push(`${iv > 0 ? `+${iv}` : iv} ${String(sk).toUpperCase()}`);
+      }
+    }
+    if (mods.max_hp_bonus_pct) {
+      badges.push(`+${Math.round(Number(mods.max_hp_bonus_pct) * 100)}% Max HP`);
+    }
+    if (mods.hp_regen) badges.push(`+${Math.round(Number(mods.hp_regen))} HP/r`);
+    if (mods.mp_regen) badges.push(`+${Math.round(Number(mods.mp_regen))} MP/r`);
+    if (mods.dt_flat) badges.push(`${Number(mods.dt_flat) > 0 ? `+${mods.dt_flat}` : mods.dt_flat} DT`);
+    if (mods.study_fatigue_shield) badges.push('Study Shield');
+    if (mods.morale_boost) badges.push('Morale');
+
+    derived.push({
+      slot: rawSlot,
+      name: rawName,
+      category: cat || rawSlot,
+      summary_badges: badges,
+      remaining_minutes: remainingMinutes,
+      remaining_turns: remainingTurns,
+      thermal_effect: thermal,
+      is_negative: nameLow === 'drunk' || cat === 'debuff',
+    });
+  }
+  return derived;
+};
+
 const CharacterSheet = ({
   character,
   session = null,
   weatherComfort = null,
+  activeConsumableBuffs = null,
   scenario = null,
   playerProfile = null,
   onAllocateStat,
@@ -1061,6 +1232,19 @@ const CharacterSheet = ({
         .join(' — ')
     : '';
 
+  const explicitBuffsList = Array.isArray(activeConsumableBuffs)
+    ? activeConsumableBuffs
+    : Array.isArray(character?.active_consumable_buffs)
+      ? character.active_consumable_buffs
+      : Array.isArray(character?.data?.active_consumable_buffs)
+        ? character.data.active_consumable_buffs
+        : Array.isArray(session?.active_consumable_buffs)
+          ? session.active_consumable_buffs
+          : null;
+  const resolvedConsumableBuffs = (
+    explicitBuffsList !== null ? explicitBuffsList : deriveFallbackConsumableBuffs(statusList)
+  ).filter((b) => b && typeof b === 'object' && String(b.name || '').trim());
+
   return (
     <div className="space-y-3 select-none">
       
@@ -1287,6 +1471,131 @@ const CharacterSheet = ({
             </div>
           </div>
         )}
+
+        {/* Active Consumable Buff Pills */}
+        <div
+          data-testid="active-consumable-buffs-section"
+          className="space-y-1.5 pt-1 border-t border-fantasy-border/25"
+        >
+          <div className="flex items-center gap-1.5 text-gray-300 font-medium">
+            <FlaskConical size={13} className="text-emerald-400 shrink-0" aria-hidden="true" />
+            <span className="leading-snug break-words">
+              {t('consumables.active_buffs_title', 'Active Consumable Buffs')}
+            </span>
+          </div>
+
+          {resolvedConsumableBuffs.length === 0 ? (
+            <p
+              data-testid="active-consumable-buffs-empty"
+              className="text-[11px] text-gray-400 leading-snug break-words px-2 py-1 rounded-lg bg-black/30 border border-fantasy-border/35"
+            >
+              {t('consumables.no_active_buffs', 'No active meal, drink, elixir, or coating buffs.')}
+            </p>
+          ) : (
+            <div data-testid="active-consumable-buffs-list" className="flex flex-wrap gap-1.5">
+              {resolvedConsumableBuffs.map((buff, idx) => {
+                const slotKey = normalizeConsumableSlotKey(buff.slot || buff.category);
+                const slotMeta = CONSUMABLE_SLOT_META[slotKey] || CONSUMABLE_SLOT_META.elixir;
+                const SlotIcon = slotMeta.Icon;
+                const isNegative = Boolean(buff.is_negative);
+                const pillStyle = isNegative
+                  ? 'bg-rose-950/55 border-rose-700/65 text-rose-100'
+                  : slotMeta.pillClass;
+                const slotTextStyle = isNegative ? 'text-rose-300' : slotMeta.slotClass;
+
+                const remMinutes =
+                  buff.remaining_minutes !== null && buff.remaining_minutes !== undefined
+                    ? Number(buff.remaining_minutes)
+                    : null;
+                const remTurns =
+                  buff.remaining_turns !== null && buff.remaining_turns !== undefined
+                    ? Number(buff.remaining_turns)
+                    : null;
+                const durationText =
+                  remMinutes !== null && Number.isFinite(remMinutes) && remMinutes > 0
+                    ? t('consumables.remaining_minutes', {
+                        minutes: remMinutes,
+                        defaultValue: `${remMinutes}m`,
+                      })
+                    : remTurns !== null && Number.isFinite(remTurns) && remTurns > 0
+                      ? t('consumables.remaining_turns', {
+                          turns: remTurns,
+                          defaultValue: `${remTurns}t`,
+                        })
+                      : null;
+
+                const thermalKey = String(buff.thermal_effect || '').trim().toLowerCase();
+                const thermalMeta = THERMAL_EFFECT_META[thermalKey] || null;
+                const ThermalIcon = thermalMeta?.Icon || null;
+
+                const rawSummaryBadges = Array.isArray(buff.summary_badges)
+                  ? buff.summary_badges
+                  : [];
+                const displayBadges = rawSummaryBadges
+                  .map((b) => String(b || '').trim())
+                  .filter((b) => {
+                    if (!b) return false;
+                    if (thermalMeta && b.toLowerCase() === thermalKey) return false;
+                    return true;
+                  })
+                  .map((b) => {
+                    const mappedKey = CONSUMABLE_BADGE_KEY_MAP[b.toLowerCase()];
+                    return mappedKey ? t(mappedKey, b) : b;
+                  });
+
+                return (
+                  <div
+                    key={`${slotKey}-${buff.name}-${idx}`}
+                    data-testid={`consumable-buff-pill-${slotKey}`}
+                    className={`flex flex-col gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] leading-snug max-w-full min-w-0 ${pillStyle}`}
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <SlotIcon size={12} className={`${slotTextStyle} shrink-0`} aria-hidden="true" />
+                      <span
+                        data-testid={`consumable-buff-slot-${slotKey}`}
+                        className={`text-[10px] font-bold uppercase tracking-wider leading-snug ${slotTextStyle}`}
+                      >
+                        {t(slotMeta.labelKey, slotMeta.fallback)}
+                      </span>
+                      <span className="font-semibold leading-snug break-words">
+                        {translateConsumableCondition(buff.name, t)}
+                      </span>
+                      {durationText && (
+                        <span
+                          data-testid={`consumable-buff-duration-${slotKey}`}
+                          className="font-mono tabular-nums text-[10px] px-1.5 py-0.5 rounded bg-black/35 border border-current/25 font-bold leading-none"
+                        >
+                          {durationText}
+                        </span>
+                      )}
+                      {thermalMeta && ThermalIcon && (
+                        <span
+                          data-testid={`consumable-buff-thermal-${slotKey}`}
+                          className={`inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded border font-semibold leading-none ${thermalMeta.chipClass}`}
+                        >
+                          <ThermalIcon size={10} className="shrink-0" aria-hidden="true" />
+                          <span>{t(thermalMeta.labelKey, thermalMeta.fallback)}</span>
+                        </span>
+                      )}
+                    </div>
+                    {displayBadges.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {displayBadges.map((badgeLabel, bIdx) => (
+                          <span
+                            key={`${slotKey}-sb-${bIdx}`}
+                            className="text-[10px] px-1.5 py-0.5 rounded bg-black/30 border border-current/20 font-mono leading-snug break-words"
+                          >
+                            {badgeLabel}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Vitals (HP, Temp Shield & MP) */}

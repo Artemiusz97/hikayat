@@ -7,6 +7,98 @@ import { formatScenarioCurrency } from '../../utils/currency';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
 import WorkshopPanel from './WorkshopPanel';
 
+const NON_COMBAT_SHOP_SCENARIOS = new Set([
+  'high_school_drama',
+  'high_school',
+  'highschool',
+  'highschool_drama',
+  'high_school_romance',
+  'slice_of_life',
+]);
+
+const SHOP_BADGE_KEY_MAP = {
+  'ooc prep': 'consumables.badge_ooc_prep',
+  focus: 'consumables.badge_focus',
+  morale: 'consumables.badge_morale',
+  warming: 'consumables.badge_warming',
+  cooling: 'consumables.badge_cooling',
+  drying: 'consumables.badge_drying',
+  shareable: 'consumables.badge_shareable',
+  cleanse: 'consumables.badge_cleanse',
+  'study shield': 'consumables.badge_study_shield',
+  '18+ drink': 'consumables.badge_alcohol',
+  covert: 'consumables.badge_covert',
+  intimate: 'consumables.badge_intimate',
+};
+
+const isNonCombatShopContext = (scenarioKey, explicitFlag) => {
+  const norm = String(scenarioKey || '').trim().toLowerCase().replace(/[-\s]+/g, '_');
+  if (norm.includes('anomalous')) return false;
+  if (explicitFlag === true) return true;
+  return NON_COMBAT_SHOP_SCENARIOS.has(norm) || norm.includes('slice_of_life');
+};
+
+const getShopBadgeToneClass = (rawLabel) => {
+  const low = String(rawLabel || '').trim().toLowerCase();
+  if (low === 'warming') {
+    return 'bg-orange-950/60 text-orange-200 border-orange-600/45';
+  }
+  if (low === 'cooling' || low === 'drying') {
+    return 'bg-sky-950/60 text-sky-200 border-sky-600/45';
+  }
+  if (low === 'focus' || low === 'morale' || low === 'shareable' || low === 'study shield') {
+    return 'bg-emerald-950/55 text-emerald-200 border-emerald-700/50';
+  }
+  if (low.startsWith('duration:') || low.startsWith('taste:') || low === 'ooc prep') {
+    return 'bg-gray-800/70 text-gray-200 border-fantasy-border/50';
+  }
+  return 'bg-cyan-950/60 text-cyan-200 border-cyan-700/45 font-mono';
+};
+
+const normalizeShopDisplayBadges = (item, { isNonCombat, skipLabels = new Set(), t }) => {
+  const meta = item?.metadata && typeof item.metadata === 'object' ? item.metadata : {};
+  const role = String(item?.consumable_role || meta?.consumable_role || '').trim().toLowerCase();
+  const typeLow = String(item?.item_type || '').trim().toLowerCase();
+  const isItemNonCombat =
+    isNonCombat ||
+    item?.combat_usable === false ||
+    meta?.combat_usable === false ||
+    role === 'food' ||
+    role === 'drink' ||
+    typeLow === 'food' ||
+    typeLow === 'drink';
+
+  const rawList = [
+    ...(Array.isArray(item?.stat_badges) ? item.stat_badges : []),
+    ...(Array.isArray(item?.badges) ? item.badges : []),
+  ];
+  const seen = new Set();
+  const out = [];
+  for (const raw of rawList) {
+    const clean = String(raw || '').trim();
+    if (!clean) continue;
+    const low = clean.toLowerCase();
+    if (skipLabels.has(low)) continue;
+    if (isNonCombat && (/^(?:hp|mp):\s*max\(/i.test(clean) || /^(?:aoe\s*)?dmg/i.test(clean) || /^\d+\s*dmg$/i.test(clean))) {
+      continue;
+    }
+    if (isItemNonCombat && /^\+100\s*init$/i.test(clean)) {
+      continue;
+    }
+    const mappedKey = SHOP_BADGE_KEY_MAP[low];
+    const displayLabel = mappedKey ? t(mappedKey, clean) : clean;
+    const dedupeKey = displayLabel.toLowerCase();
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    out.push({
+      raw: clean,
+      label: displayLabel,
+      toneClass: getShopBadgeToneClass(clean),
+    });
+  }
+  return out;
+};
+
 const isSeasonalPinnedItem = (item) => {
   if (!item || typeof item !== 'object') return false;
   const meta = item.metadata && typeof item.metadata === 'object' ? item.metadata : {};
@@ -36,6 +128,10 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
   selectedStoreTypeRef.current = selectedStoreType;
 
   const scenarioKey = session?.scenario || shop?.scenario || 'fantasy';
+  const isNonCombatShop = isNonCombatShopContext(
+    scenarioKey,
+    Boolean(shop?.is_non_combat || session?.is_non_combat)
+  );
   const seasonalRefreshKey = `${session?.current_day ?? ''}:${session?.calendar?.day_of_season ?? ''}:${session?.calendar?.season ?? ''}:${(
     Array.isArray(session?.calendar?.active_festivals) ? session.calendar.active_festivals : []
   )
@@ -387,8 +483,18 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
             const extraSeasonal = (Array.isArray(item.seasonal_badges) ? item.seasonal_badges : []).filter(
               (b) => b && b.key && b.key !== 'festival_limited' && b.key !== 'spirit_bazaar'
             );
-            const statBadges = Array.isArray(item.stat_badges) ? item.stat_badges.filter(Boolean) : [];
-            if (extraSeasonal.length === 0 && statBadges.length === 0) return null;
+            const skipLabels = new Set(
+              extraSeasonal.map((b) => String(b.label || b.key).trim().toLowerCase())
+            );
+            if (isFestivalLimited) skipLabels.add('festival limited');
+            if (hasSeasonalTag) skipLabels.add('seasonal');
+            if (isSpiritBazaar) skipLabels.add('spirit bazaar');
+            const displayBadges = normalizeShopDisplayBadges(item, {
+              isNonCombat: isNonCombatShop,
+              skipLabels,
+              t,
+            });
+            if (extraSeasonal.length === 0 && displayBadges.length === 0) return null;
             return (
               <div className="flex flex-wrap gap-1 mt-1.5">
                 {extraSeasonal.map((b) => (
@@ -399,12 +505,12 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
                     {t(`inventory.seasonal_badge.${b.key}`, b.label || b.key)}
                   </span>
                 ))}
-                {statBadges.map((stLabel, sIdx) => (
+                {displayBadges.map((bObj, sIdx) => (
                   <span
                     key={`${keyPrefix}-${item.name}-st-${sIdx}`}
-                    className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-950/60 text-cyan-200 border border-cyan-700/45 font-mono leading-snug"
+                    className={`text-[10px] px-1.5 py-0.5 rounded border leading-snug ${bObj.toneClass}`}
                   >
-                    {stLabel}
+                    {bObj.label}
                   </span>
                 ))}
               </div>
@@ -444,7 +550,10 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
               <ShoppingBag size={18} />
             </div>
             <div className="min-w-0">
-              <h3 className="font-rpg font-bold text-base text-fantasy-accent truncate">
+              <h3
+                className="font-rpg font-bold text-base text-fantasy-accent truncate"
+                title={shop?.merchant_name || t('merchant.title_fallback', 'Merchant Emporium')}
+              >
                 {shop?.merchant_name || t('merchant.title_fallback', 'Merchant Emporium')}
               </h3>
               <p className="text-xs text-gray-400 line-clamp-1">
