@@ -674,7 +674,7 @@ def _extract_active_thermal_effects(active_status_effects: Sequence[Any]) -> set
             if is_imbue_or_ward:
                 if elem_lower == "fire" or "fire" in name_lower:
                     th_eff = "warming"
-                elif elem_lower in ("ice", "water") or "ice" in name_lower or "water" in name_lower:
+                elif elem_lower in ("ice", "water") or "ice" in name_lower or "frost" in name_lower or "water" in name_lower:
                     th_eff = "cooling"
                 elif elem_lower == "wind" or "wind" in name_lower:
                     th_eff = "drying"

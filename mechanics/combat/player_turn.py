@@ -2872,6 +2872,11 @@ def resolve_player_step(
             profile_dmg_mult = float(action.get("dmg_mult", 1.0) or 1.0)
             if m_dmg > 0 and profile_dmg_mult != 1.0:
                 m_dmg = max(1, int(round(m_dmg * profile_dmg_mult)))
+                if layered_packets:
+                    layered_packets = [
+                        (pe, (max(1, int(round(pv * profile_dmg_mult))) if pv > 0 else 0), ps)
+                        for pe, pv, ps in layered_packets
+                    ]
             if is_anom_combat and m_dmg > 0:
                 is_non_corp = str(target_enemy.get("physicality") or "").strip().lower() == "non_corporeal"
                 if (

@@ -1213,7 +1213,7 @@ def sanitize_status_effects(effects: list, max_words: int = 3, max_count: int = 
                 continue
             if name.lower() in _NON_CONDITION_STATUS_TAGS:
                 continue
-            base_s = re.sub(r"\s*\[\d+\s*(?:turns?|min)\]", "", name, flags=re.IGNORECASE).strip()
+            base_s = re.sub(r"\s*\[.*?\]", "", name).strip()
             if len([w for w in base_s.split() if w != "/"]) > max_words:
                 continue
             # Deduplicate by name (case-insensitive)
@@ -1236,8 +1236,8 @@ def sanitize_status_effects(effects: list, max_words: int = 3, max_count: int = 
         # Reject non-condition attendance, scene-presence, or activity tags
         if s.lower() in _NON_CONDITION_STATUS_TAGS:
             continue
-        # Reject entries with more than max_words words (ignoring [N turns] or [N min] duration brackets)
-        base_s = re.sub(r"\s*\[\d+\s*(?:turns?|min)\]", "", s, flags=re.IGNORECASE).strip()
+        # Reject entries with more than max_words words (ignoring modifier/duration brackets)
+        base_s = re.sub(r"\s*\[.*?\]", "", s).strip()
         if len([w for w in base_s.split() if w != "/"]) > max_words:
             continue
         # Deduplicate (case-insensitive)

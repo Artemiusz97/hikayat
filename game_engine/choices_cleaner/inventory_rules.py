@@ -200,8 +200,8 @@ _PREP_STOPWORDS = r"(?:to|with|for|while|as|in|and|across|before|during|on|about
 _NON_TARGET_WORDS = (
     r"half|some|your|a\s+bite|a\s+piece|a|an|the|swój|swoją|swoje|"
     r"dein|deine|deinen|ein|eine|einen|der|die|das|secawan|sebiji|sebuah|etwas|"
-    r"with|to|for|into|onto|past|through|across|around|about|over|under|behind|beside|between|"
-    r"from|at|on|in|by|of|up|down|out|away|back|off|"
+    r"with|within|to|for|into|onto|past|through|across|around|about|over|under|behind|beside|between|"
+    r"from|at|on|in|by|of|up|down|out|away|back|off|tonight|today|tomorrow|now|later|soon|here|there|"
     r"quietly|silently|slowly|quickly|softly|gently|carefully|secretly|discreetly|stealthily|lightly|calmly|"
     r"stories|story|secrets|secret|words|thoughts"
 )
@@ -213,11 +213,11 @@ _OFFER_PAT1 = re.compile(
     re.I | re.UNICODE,
 )
 _OFFER_PAT1_BARE = re.compile(
-    rf"{_OFFER_VERB_ALT}\s+(?P<target>(?!(?:it|this|that|me|us|you|them)\b){_TOK_PATTERN})\s+(?P<rest>{_ITEM_SPAN_PATTERN})",
+    rf"{_OFFER_VERB_ALT}\s+(?P<target>(?!(?:it|this|that|me|us|you|them)\b){_TOK_PATTERN})\s+(?P<rest>(?!(?:{_NON_TARGET_WORDS})\b){_ITEM_SPAN_PATTERN})",
     re.I | re.UNICODE,
 )
 _OFFER_PAT2 = re.compile(
-    rf"{_OFFER_VERB_ALT}\s+(?:{_QTY_PREFIX_PATTERN}\s+(?:of\s+)?your|{_DET_ARTICLES}\s+(?:of\s+)?)?\s*(?P<item>{_ITEM_SPAN_PATTERN}?)\s+(?:to|with|z|ze|z\s+|dengan|kepada|mit|für|给|与)\s*(?P<target>{_TOK_PATTERN}(?:\s+{_TOK_PATTERN})?)",
+    rf"{_OFFER_VERB_ALT}\s+(?:{_QTY_PREFIX_PATTERN}\s+(?:of\s+)?your|{_DET_ARTICLES}\s+(?:of\s+)?)?\s*(?P<item>{_ITEM_SPAN_PATTERN}?)\s+(?:(?:to|with|z|ze|dengan|kepada|mit|für)\s+|给|与)\s*(?P<target>{_TOK_PATTERN}(?:\s+{_TOK_PATTERN})?)",
     re.I | re.UNICODE,
 )
 _OFFER_PAT3 = re.compile(

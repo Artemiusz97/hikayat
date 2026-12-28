@@ -1216,6 +1216,14 @@ async def _resolve_action_inner(
                     for c, _ in (party_obj or [])
                     if isinstance(c, dict) and c.get("id") and c.get("user_id")
                 },
+                "party_skill_progress": {
+                    str(int(c["id"])): {
+                        "user_id": int(c["user_id"]),
+                        "skill_progress": copy.deepcopy(db.get_skill_progress(c)),
+                    }
+                    for c, _ in (party_obj or [])
+                    if isinstance(c, dict) and c.get("id") and c.get("user_id")
+                },
             },
             "applied": {},
         }
@@ -1817,6 +1825,15 @@ async def _resolve_action_inner(
                         xp=int(_rb_v["xp"]),
                         level=int(_rb_v["level"]),
                     )
+                for _rb_cid_str, _rb_sp in (snapshot["pre_turn"].get("party_skill_progress") or {}).items():
+                    if not isinstance(_rb_sp, dict):
+                        continue
+                    db.set_skill_progress(
+                        int(_rb_sp["user_id"]),
+                        copy.deepcopy(_rb_sp.get("skill_progress") or {}),
+                        character_id=int(_rb_cid_str),
+                        session_id=session_id,
+                    )
                 if isinstance(rollback_kwargs.get("calendar_state"), dict):
                     live_meta_rb = db.get_session_meta(session_id) or {}
                     live_cal_rb = live_meta_rb.get("calendar_state") if isinstance(live_meta_rb.get("calendar_state"), dict) else {}
@@ -1847,6 +1864,14 @@ async def _resolve_action_inner(
                         for _vk in ("hp", "mp", "temp_hp", "xp", "level"):
                             if _vk in _rb_v:
                                 _p_char[_vk] = _rb_v[_vk]
+            for _rb_cid_str, _rb_sp in (snapshot["pre_turn"].get("party_skill_progress") or {}).items():
+                if not isinstance(_rb_sp, dict):
+                    continue
+                for _p_entry in (party or []):
+                    _p_char = _p_entry[0] if isinstance(_p_entry, (tuple, list)) and _p_entry else _p_entry
+                    if isinstance(_p_char, dict) and _p_char.get("id") and int(_p_char["id"]) == int(_rb_cid_str):
+                        _sp_copy = copy.deepcopy(_rb_sp.get("skill_progress") or {})
+                        _p_char["skill_progress"] = json.dumps(_sp_copy) if isinstance(_p_char.get("skill_progress"), str) else _sp_copy
         except Exception as _rb_err:
             log.error(
                 "Atomic turn failure rollback failed for session %s: %s",
