@@ -1349,6 +1349,7 @@ CONSUMABLE_SLOT_LABELS = {
 
 CONSUMABLE_SUBROLE_LABELS = {
     "recovery": "Recovery",
+    "hybrid_recovery": "Hybrid Recovery",
     "remedy": "Remedy",
     "offense": "Offense",
     "defense": "Defense",
@@ -1359,6 +1360,7 @@ CONSUMABLE_SUBROLE_LABELS = {
     "ward": "Elemental Ward",
     "mental_ward": "Mental Ward",
     "stealth": "Stealth",
+    "coating": "Coating",
     "weapon_coating": "Weapon Coating",
     "aoe_damage": "AoE Blast",
     "single_damage": "Targeted Blast",

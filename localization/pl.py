@@ -1377,6 +1377,7 @@ CONSUMABLE_SLOT_LABELS = {
 
 CONSUMABLE_SUBROLE_LABELS = {
     "recovery": "Odnowa",
+    "hybrid_recovery": "Odnowa mieszana",
     "remedy": "Odtrutka",
     "offense": "Atak",
     "defense": "Obrona",
@@ -1387,6 +1388,7 @@ CONSUMABLE_SUBROLE_LABELS = {
     "ward": "Ochrona Żywiołów",
     "mental_ward": "Ochrona Umysłu",
     "stealth": "Skrytość",
+    "coating": "Powłoka",
     "weapon_coating": "Powłoka Broni",
     "aoe_damage": "Wybuch Obszarowy",
     "single_damage": "Uderzenie Celowane",

@@ -1373,6 +1373,7 @@ CONSUMABLE_SLOT_LABELS = {
 
 CONSUMABLE_SUBROLE_LABELS = {
     "recovery": "Erholung",
+    "hybrid_recovery": "Kombi-Erholung",
     "remedy": "Heilmittel",
     "offense": "Angriff",
     "defense": "Verteidigung",
@@ -1383,6 +1384,7 @@ CONSUMABLE_SUBROLE_LABELS = {
     "ward": "Elementarschutz",
     "mental_ward": "Geistesschutz",
     "stealth": "Heimlichkeit",
+    "coating": "Beschichtung",
     "weapon_coating": "Waffenbeschichtung",
     "aoe_damage": "Flächenschaden",
     "single_damage": "Einzelziel",

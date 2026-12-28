@@ -1346,6 +1346,7 @@ CONSUMABLE_SLOT_LABELS = {
 
 CONSUMABLE_SUBROLE_LABELS = {
     "recovery": "恢复",
+    "hybrid_recovery": "双重恢复",
     "remedy": "解毒剂",
     "offense": "进攻",
     "defense": "防御",
@@ -1356,6 +1357,7 @@ CONSUMABLE_SUBROLE_LABELS = {
     "ward": "元素抗性",
     "mental_ward": "精神抗性",
     "stealth": "潜行",
+    "coating": "涂层",
     "weapon_coating": "武器涂层",
     "aoe_damage": "范围爆破",
     "single_damage": "单体打击",

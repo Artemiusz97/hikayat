@@ -1374,6 +1374,7 @@ CONSUMABLE_SLOT_LABELS = {
 
 CONSUMABLE_SUBROLE_LABELS = {
     "recovery": "Pemulihan",
+    "hybrid_recovery": "Pemulihan Hibrid",
     "remedy": "Penawar",
     "offense": "Serangan",
     "defense": "Pertahanan",
@@ -1384,6 +1385,7 @@ CONSUMABLE_SUBROLE_LABELS = {
     "ward": "Perlindungan Unsur",
     "mental_ward": "Perlindungan Minda",
     "stealth": "Senyap",
+    "coating": "Salutan",
     "weapon_coating": "Salutan Senjata",
     "aoe_damage": "Letupan Kawasan",
     "single_damage": "Serangan Sasaran",
