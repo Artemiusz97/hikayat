@@ -96,7 +96,8 @@
       "weather_exposure": "Weather & Comfort",
       "festival_attire": "Festival Attire",
       "spirit_court": "Spirit Court",
-      "domain": "Domain"
+      "domain": "Domain",
+      "attribute_edge": "Attribute Edge"
     },
     "core_attributes": "Core Attributes",
     "group_body": "Body",
@@ -3290,7 +3291,9 @@
     "stealth_roll": "Stealth",
     "success_chance": "Success",
     "crit_success": "Crit Success",
-    "crit_fail": "Crit Fail"
+    "crit_fail": "Crit Fail",
+    "base_stat": "Base {{stat}}",
+    "modifiers_header": "Modifiers"
   },
   "zen": {
     "exit_pill": "Exit Focus Mode (F)",
@@ -4648,6 +4651,38 @@
         "combat": "Once-per-combat miracle, +25% mythic loot weight, +2 LUK/Wildcard edge.",
         "non_combat": "Zero crit-fail at 50%+ odds, +25% rare find, +2 LUK/Wildcard edge."
       }
+    }
+  },
+  "edge_hint": {
+    "overwhelming_edge": "Strong edge",
+    "overwhelming_edge_tooltip": "Easy read — strong edge",
+    "clear_edge": "Favorable opening",
+    "clear_edge_tooltip": "Favorable opening",
+    "even_match": "Evenly matched",
+    "even_match_tooltip": "Evenly matched",
+    "uphill": "Composed foe",
+    "uphill_tooltip": "Composed foe — build rapport or leverage",
+    "formidable": "Formidable presence",
+    "formidable_tooltip": "Formidable presence — very tough read"
+  },
+  "dossier": {
+    "core_attributes_title": "Core Attributes",
+    "stage_0": "Stranger · Unread",
+    "stage_1": "Stage 1 · Read",
+    "stage_2": "Stage 2 · Known",
+    "level_badge": "Lv. {{level}}",
+    "stature_label": "Bearing / Stature",
+    "stature_cue_fallback": "Composed figure of unreadable bearing.",
+    "debug_unmasked_badge": "DEBUG · Unmasked",
+    "stage_0_hint": "Deepen rapport, examine carefully, or sharpen your perception to read their top strengths.",
+    "stage_1_hint": "Top strengths read. Reach Affinity 50+, recruit, share a faction, or Combat Scan to reveal all 7 attributes.",
+    "stature_bands": {
+      "untested": "Untested",
+      "seasoned": "Seasoned",
+      "veteran": "Veteran",
+      "formidable": "Formidable",
+      "legendary": "Legendary",
+      "mythic": "Mythic"
     }
   }
 }

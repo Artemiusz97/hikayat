@@ -96,7 +96,8 @@
       "weather_exposure": "Cuaca & Keselesaan",
       "festival_attire": "Busana Perayaan",
       "spirit_court": "Istana Roh",
-      "domain": "Domain"
+      "domain": "Domain",
+      "attribute_edge": "Kelebihan Atribut"
     },
     "core_attributes": "Atribut Teras",
     "group_body": "Tubuh",
@@ -3290,7 +3291,9 @@
     "stealth_roll": "Senyap",
     "success_chance": "Berjaya",
     "crit_success": "Kejayaan Kritikal",
-    "crit_fail": "Kegagalan Kritikal"
+    "crit_fail": "Kegagalan Kritikal",
+    "base_stat": "Asas {{stat}}",
+    "modifiers_header": "Pengubahsuai"
   },
   "zen": {
     "exit_pill": "Keluar Mod Fokus (F)",
@@ -4648,6 +4651,38 @@
         "combat": "Keajaiban sekali per tempur, +25% rampasan mitos, +2 LUK/Liaran.",
         "non_combat": "Sifar gagal kritikal pada peluang 50%+, +25% penemuan jarang, +2 LUK."
       }
+    }
+  },
+  "edge_hint": {
+    "overwhelming_edge": "Kelebihan ketara",
+    "overwhelming_edge_tooltip": "Mudah dibaca — kelebihan ketara",
+    "clear_edge": "Peluang cerah",
+    "clear_edge_tooltip": "Peluang cerah",
+    "even_match": "Seimbang",
+    "even_match_tooltip": "Seimbang",
+    "uphill": "Lawan tenang",
+    "uphill_tooltip": "Lawan tenang — bina keserasian atau pengaruh",
+    "formidable": "Aura menggerunkan",
+    "formidable_tooltip": "Aura menggerunkan — amat sukar dibaca"
+  },
+  "dossier": {
+    "core_attributes_title": "Atribut Teras",
+    "stage_0": "Asing · Belum Dibaca",
+    "stage_1": "Tahap 1 · Dibaca",
+    "stage_2": "Tahap 2 · Dikenali",
+    "level_badge": "Thp. {{level}}",
+    "stature_label": "Pembawaan / Taraf",
+    "stature_cue_fallback": "Sosok tenang dengan pembawaan sukar diduga.",
+    "debug_unmasked_badge": "DEBUG · Terdedah",
+    "stage_0_hint": "Eratkan hubungan, periksa dengan teliti, atau tajamkan persepsi untuk membaca kelebihan utama.",
+    "stage_1_hint": "Kelebihan utama dibaca. Capai Kemesraan 50+, sertai parti, puak sama, atau Imbas Tempur untuk mendedahkan kesemua 7.",
+    "stature_bands": {
+      "untested": "Belum Teruji",
+      "seasoned": "Berpengalaman",
+      "veteran": "Veteran",
+      "formidable": "Menggerunkan",
+      "legendary": "Lagenda",
+      "mythic": "Mitos"
     }
   }
 }

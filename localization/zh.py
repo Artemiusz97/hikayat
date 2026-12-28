@@ -1618,3 +1618,30 @@ ATTRIBUTE_BREAKPOINT_LABELS = {
         "non_combat": "50% 及以上胜率零大失败，稀有发现 +25%，+2 幸运/万用牌优势。"
     }
 }
+
+EDGE_HINT_LABELS = {
+    "overwhelming_edge": "明显优势",
+    "overwhelming_edge_tooltip": "易于看穿 — 明显优势",
+    "clear_edge": "有利开局",
+    "clear_edge_tooltip": "有利开局",
+    "even_match": "势均力敌",
+    "even_match_tooltip": "势均力敌",
+    "uphill": "沉着对手",
+    "uphill_tooltip": "沉着对手 — 建立好感或寻找筹码",
+    "formidable": "深不可测",
+    "formidable_tooltip": "深不可测 — 极难看穿",
+}
+
+DOSSIER_STAGE_LABELS = {
+    "stage_0": "陌生人 · 未识破",
+    "stage_1": "阶段 1 · 初窥",
+    "stage_2": "阶段 2 · 知根知底",
+    "stature_label": "气度 / 威望",
+    "debug_unmasked_badge": "调试 · 已揭晓",
+    "stature_untested": "初出茅庐",
+    "stature_seasoned": "历练老道",
+    "stature_veteran": "身经百战",
+    "stature_formidable": "威势逼人",
+    "stature_legendary": "传奇人物",
+    "stature_mythic": "神话存在",
+}

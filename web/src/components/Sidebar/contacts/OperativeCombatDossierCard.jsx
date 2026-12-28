@@ -44,6 +44,35 @@ export default function OperativeCombatDossierCard({
       isDebugRevealed ||
       npc.same_faction_colleague
   );
+  const intrDossier =
+    npc.intrinsic_dossier && typeof npc.intrinsic_dossier === 'object'
+      ? npc.intrinsic_dossier
+      : null;
+  const intrStage = intrDossier ? Math.max(0, Math.min(2, Number(intrDossier.stage ?? 0))) : null;
+  const renderIntrinsicSummary = (accentClass = 'bg-black/45 border-fantasy-border/50 text-gray-200') => {
+    if (!intrDossier) return null;
+    const showLevel = intrStage >= 1 && intrDossier.level !== null && intrDossier.level !== undefined;
+    const statureCue = intrDossier.stature_cue;
+    if (!showLevel && !statureCue && !intrDossier.debug_unmasked) return null;
+    return (
+      <div
+        data-testid="operative-intrinsic-summary"
+        className={`flex flex-wrap items-center gap-1.5 text-[10.5px] px-2 py-1 rounded border leading-snug ${accentClass}`}
+      >
+        {showLevel && (
+          <span className="font-mono font-bold px-1.5 py-0.5 rounded bg-fantasy-accent/15 text-fantasy-accent border border-fantasy-accent/40 leading-snug">
+            {tr('dossier.level_badge', 'Lv. {{level}}', { level: intrDossier.level })}
+          </span>
+        )}
+        {intrDossier.debug_unmasked && (
+          <span className="font-mono font-bold px-1.5 py-0.5 rounded bg-purple-950/80 text-purple-200 border border-purple-600/60 leading-snug">
+            {tr('dossier.debug_unmasked_badge', 'DEBUG · Unmasked')}
+          </span>
+        )}
+        {statureCue && <span className="text-gray-200 leading-snug">{statureCue}</span>}
+      </div>
+    );
+  };
 
   if (resolvedSpecialAgent) {
     const agentTier = npc.agent_tier || basic.agent_tier || 1;
@@ -114,6 +143,8 @@ export default function OperativeCombatDossierCard({
             </span>
           )}
         </div>
+
+        {renderIntrinsicSummary('bg-cyan-950/30 border-cyan-800/45 text-cyan-100')}
 
         {isCombatDossierUnlocked && abilities.length > 0 ? (
           <div className="space-y-1 pt-1 border-t border-cyan-900/40">
@@ -189,6 +220,7 @@ export default function OperativeCombatDossierCard({
             </span>
           </div>
         )}
+        {renderIntrinsicSummary('bg-amber-950/30 border-amber-700/45 text-amber-100')}
         <p className={`text-[10.5px] leading-snug ${isDeceased ? 'text-rose-200/85' : 'text-amber-200/80'}`}>
           {isDeceased
             ? tr('codex.civilian_deceased_note', 'Perished permanently during an anomalous incursion due to lacking innate mana protection.')
@@ -242,6 +274,7 @@ export default function OperativeCombatDossierCard({
           )}
         </div>
       )}
+      {renderIntrinsicSummary('bg-slate-900/60 border-slate-700/55 text-slate-200')}
       <p className="text-[10.5px] text-gray-400 leading-snug">
         {isDeceased
           ? tr('codex.civilian_deceased_note', 'Perished permanently during an anomalous incursion due to lacking innate mana protection.')

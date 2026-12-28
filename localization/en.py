@@ -1621,3 +1621,30 @@ ATTRIBUTE_BREAKPOINT_LABELS = {
         "non_combat": "Zero crit-fail at 50%+ odds, +25% rare find, +2 LUK/Wildcard edge."
     }
 }
+
+EDGE_HINT_LABELS = {
+    "overwhelming_edge": "Strong edge",
+    "overwhelming_edge_tooltip": "Easy read — strong edge",
+    "clear_edge": "Favorable opening",
+    "clear_edge_tooltip": "Favorable opening",
+    "even_match": "Evenly matched",
+    "even_match_tooltip": "Evenly matched",
+    "uphill": "Composed foe",
+    "uphill_tooltip": "Composed foe — build rapport or leverage",
+    "formidable": "Formidable presence",
+    "formidable_tooltip": "Formidable presence — very tough read",
+}
+
+DOSSIER_STAGE_LABELS = {
+    "stage_0": "Stranger · Unread",
+    "stage_1": "Stage 1 · Read",
+    "stage_2": "Stage 2 · Known",
+    "stature_label": "Bearing / Stature",
+    "debug_unmasked_badge": "DEBUG · Unmasked",
+    "stature_untested": "Untested",
+    "stature_seasoned": "Seasoned",
+    "stature_veteran": "Veteran",
+    "stature_formidable": "Formidable",
+    "stature_legendary": "Legendary",
+    "stature_mythic": "Mythic",
+}

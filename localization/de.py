@@ -1645,3 +1645,30 @@ ATTRIBUTE_BREAKPOINT_LABELS = {
         "non_combat": "Kein Krit-Fehlschlag ab 50% Chance, +25% seltene Funde, +2 LUK."
     }
 }
+
+EDGE_HINT_LABELS = {
+    "overwhelming_edge": "Klarer Vorteil",
+    "overwhelming_edge_tooltip": "Leicht zu lesen — klarer Vorteil",
+    "clear_edge": "Günstige Öffnung",
+    "clear_edge_tooltip": "Günstige Öffnung",
+    "even_match": "Ausgeglichen",
+    "even_match_tooltip": "Ausgeglichen",
+    "uphill": "Gefasstes Gegenüber",
+    "uphill_tooltip": "Gefasstes Gegenüber — Sympathie oder Hebel aufbauen",
+    "formidable": "Ehrfurchtgebietende Präsenz",
+    "formidable_tooltip": "Ehrfurchtgebietende Präsenz — sehr schwer einzuschätzen",
+}
+
+DOSSIER_STAGE_LABELS = {
+    "stage_0": "Fremd · Ungelesen",
+    "stage_1": "Stufe 1 · Eingeschätzt",
+    "stage_2": "Stufe 2 · Bekannt",
+    "stature_label": "Auftreten / Format",
+    "debug_unmasked_badge": "DEBUG · Demaskiert",
+    "stature_untested": "Unerprobt",
+    "stature_seasoned": "Erfahren",
+    "stature_veteran": "Veteran",
+    "stature_formidable": "Ehrfurchtgebietend",
+    "stature_legendary": "Legendär",
+    "stature_mythic": "Mythisch",
+}

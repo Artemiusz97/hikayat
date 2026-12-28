@@ -1649,3 +1649,30 @@ ATTRIBUTE_BREAKPOINT_LABELS = {
         "non_combat": "Brak kryt. porażek przy 50%+ szans, +25% rzadkich znalezisk, +2 LUK."
     }
 }
+
+EDGE_HINT_LABELS = {
+    "overwhelming_edge": "Wyraźna przewaga",
+    "overwhelming_edge_tooltip": "Łatwy odczyt — wyraźna przewaga",
+    "clear_edge": "Korzystne otwarcie",
+    "clear_edge_tooltip": "Korzystne otwarcie",
+    "even_match": "Wyrównane szanse",
+    "even_match_tooltip": "Wyrównane szanse",
+    "uphill": "Opanowany rozmówca",
+    "uphill_tooltip": "Opanowany rozmówca — zbuduj relację lub przewagę",
+    "formidable": "Groźna prezencja",
+    "formidable_tooltip": "Groźna prezencja — bardzo trudny odczyt",
+}
+
+DOSSIER_STAGE_LABELS = {
+    "stage_0": "Nieznajomy · Nieodczytany",
+    "stage_1": "Etap 1 · Odczytany",
+    "stage_2": "Etap 2 · Poznany",
+    "stature_label": "Postura / Prezencja",
+    "debug_unmasked_badge": "DEBUG · Odkryty",
+    "stature_untested": "Niedoświadczony",
+    "stature_seasoned": "Zaprawiony",
+    "stature_veteran": "Weteran",
+    "stature_formidable": "Groźny",
+    "stature_legendary": "Legendarny",
+    "stature_mythic": "Mityczny",
+}

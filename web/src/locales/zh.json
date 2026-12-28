@@ -96,7 +96,8 @@
       "weather_exposure": "天气与体感",
       "festival_attire": "节庆服饰",
       "spirit_court": "灵廷加成",
-      "domain": "领域"
+      "domain": "领域",
+      "attribute_edge": "属性优势"
     },
     "core_attributes": "核心属性",
     "group_body": "体魄",
@@ -3290,7 +3291,9 @@
     "stealth_roll": "潜行",
     "success_chance": "成功率",
     "crit_success": "大成功",
-    "crit_fail": "大失败"
+    "crit_fail": "大失败",
+    "base_stat": "基础 {{stat}}",
+    "modifiers_header": "修正项"
   },
   "zen": {
     "exit_pill": "退出专注模式 (F)",
@@ -4648,6 +4651,38 @@
         "combat": "每场战斗一次天命奇迹，+25% 神话战利品权重，+2 幸运/万用牌优势。",
         "non_combat": "50% 及以上胜率零大失败，稀有发现 +25%，+2 幸运/万用牌优势。"
       }
+    }
+  },
+  "edge_hint": {
+    "overwhelming_edge": "明显优势",
+    "overwhelming_edge_tooltip": "易于看穿 — 明显优势",
+    "clear_edge": "有利开局",
+    "clear_edge_tooltip": "有利开局",
+    "even_match": "势均力敌",
+    "even_match_tooltip": "势均力敌",
+    "uphill": "沉着对手",
+    "uphill_tooltip": "沉着对手 — 建立好感或寻找筹码",
+    "formidable": "深不可测",
+    "formidable_tooltip": "深不可测 — 极难看穿"
+  },
+  "dossier": {
+    "core_attributes_title": "核心属性",
+    "stage_0": "陌生人 · 未识破",
+    "stage_1": "阶段 1 · 初窥",
+    "stage_2": "阶段 2 · 知根知底",
+    "level_badge": "Lv. {{level}}",
+    "stature_label": "气度 / 威望",
+    "stature_cue_fallback": "神态沉稳，令人难以窥测深浅。",
+    "debug_unmasked_badge": "调试 · 已揭晓",
+    "stage_0_hint": "深化好感、仔细审视或提升感知，即可识破对方最突出的长处。",
+    "stage_1_hint": "已识破主要长处。好感达到 50+、入队、同阵营或战斗扫描可揭晓全部 7 项属性。",
+    "stature_bands": {
+      "untested": "初出茅庐",
+      "seasoned": "历练老道",
+      "veteran": "身经百战",
+      "formidable": "威势逼人",
+      "legendary": "传奇人物",
+      "mythic": "神话存在"
     }
   }
 }

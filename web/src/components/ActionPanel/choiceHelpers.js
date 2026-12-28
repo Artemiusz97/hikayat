@@ -875,6 +875,70 @@ const formatTimeCostChip = (val) => {
 
 const isInternalNodeId = (str) => /^(?:loc|sub|zone|node|realm)_[a-z0-9_]+$/i.test(String(str || '').trim());
 
+const EDGE_HINT_META = {
+  overwhelming_edge: {
+    key: 'overwhelming_edge',
+    icon: '⚡',
+    labelKey: 'edge_hint.overwhelming_edge',
+    fallbackLabel: 'Strong edge',
+    tooltipKey: 'edge_hint.overwhelming_edge_tooltip',
+    fallbackTooltip: 'Easy read — strong edge',
+    className: 'bg-emerald-950/70 border-emerald-500/50 text-emerald-200',
+  },
+  clear_edge: {
+    key: 'clear_edge',
+    icon: '↗',
+    labelKey: 'edge_hint.clear_edge',
+    fallbackLabel: 'Favorable opening',
+    tooltipKey: 'edge_hint.clear_edge_tooltip',
+    fallbackTooltip: 'Favorable opening',
+    className: 'bg-teal-950/70 border-teal-500/45 text-teal-200',
+  },
+  even_match: {
+    key: 'even_match',
+    icon: '⚖️',
+    labelKey: 'edge_hint.even_match',
+    fallbackLabel: 'Evenly matched',
+    tooltipKey: 'edge_hint.even_match_tooltip',
+    fallbackTooltip: 'Evenly matched',
+    className: 'bg-amber-950/65 border-amber-500/45 text-amber-200',
+  },
+  uphill: {
+    key: 'uphill',
+    icon: '🧗',
+    labelKey: 'edge_hint.uphill',
+    fallbackLabel: 'Composed foe',
+    tooltipKey: 'edge_hint.uphill_tooltip',
+    fallbackTooltip: 'Composed foe — build rapport or leverage',
+    className: 'bg-orange-950/70 border-orange-500/50 text-orange-200',
+  },
+  formidable: {
+    key: 'formidable',
+    icon: '🛡️',
+    labelKey: 'edge_hint.formidable',
+    fallbackLabel: 'Formidable presence',
+    tooltipKey: 'edge_hint.formidable_tooltip',
+    fallbackTooltip: 'Formidable presence — very tough read',
+    className: 'bg-rose-950/70 border-rose-500/55 text-rose-200',
+  },
+};
+
+export const getEdgeHintMeta = (edgeHint, t = null) => {
+  const norm = String(edgeHint || '').trim().toLowerCase();
+  const cfg = EDGE_HINT_META[norm];
+  if (!cfg) return null;
+  const tr = typeof t === 'function' ? t : (_k, fb) => fb;
+  return {
+    key: cfg.key,
+    icon: cfg.icon,
+    label: tr(cfg.labelKey, cfg.fallbackLabel),
+    tooltip: tr(cfg.tooltipKey, cfg.fallbackTooltip),
+    tooltipKey: cfg.tooltipKey,
+    fallbackTooltip: cfg.fallbackTooltip,
+    className: cfg.className,
+  };
+};
+
 export const extractChoiceMetadataChips = (choice) => {
   if (!choice || typeof choice !== 'object') return [];
   const chips = [];

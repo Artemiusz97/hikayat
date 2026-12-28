@@ -96,7 +96,8 @@
       "weather_exposure": "Pogoda i komfort",
       "festival_attire": "Strój festiwalowy",
       "spirit_court": "Dwór Duchów",
-      "domain": "Domena"
+      "domain": "Domena",
+      "attribute_edge": "Przewaga atrybutu"
     },
     "core_attributes": "Główne Atrybuty",
     "group_body": "Ciało",
@@ -3290,7 +3291,9 @@
     "stealth_roll": "Skradanie",
     "success_chance": "Sukces",
     "crit_success": "Kryt. sukces",
-    "crit_fail": "Kryt. porażka"
+    "crit_fail": "Kryt. porażka",
+    "base_stat": "Baza {{stat}}",
+    "modifiers_header": "Modyfikatory"
   },
   "zen": {
     "exit_pill": "Wyjdź z trybu skupienia (F)",
@@ -4648,6 +4651,38 @@
         "combat": "Raz na walkę cud Losu, +25% mitycznych łupów, +2 LUK/Dzika Karta.",
         "non_combat": "Brak kryt. porażek przy 50%+ szans, +25% rzadkich znalezisk, +2 LUK."
       }
+    }
+  },
+  "edge_hint": {
+    "overwhelming_edge": "Wyraźna przewaga",
+    "overwhelming_edge_tooltip": "Łatwy odczyt — wyraźna przewaga",
+    "clear_edge": "Korzystne otwarcie",
+    "clear_edge_tooltip": "Korzystne otwarcie",
+    "even_match": "Wyrównane szanse",
+    "even_match_tooltip": "Wyrównane szanse",
+    "uphill": "Opanowany rozmówca",
+    "uphill_tooltip": "Opanowany rozmówca — zbuduj relację lub przewagę",
+    "formidable": "Groźna prezencja",
+    "formidable_tooltip": "Groźna prezencja — bardzo trudny odczyt"
+  },
+  "dossier": {
+    "core_attributes_title": "Atrybuty główne",
+    "stage_0": "Nieznajomy · Nieodczytany",
+    "stage_1": "Etap 1 · Odczytany",
+    "stage_2": "Etap 2 · Poznany",
+    "level_badge": "Poz. {{level}}",
+    "stature_label": "Postura / Prezencja",
+    "stature_cue_fallback": "Opanowana postać o nieodgadnionej prezencji.",
+    "debug_unmasked_badge": "DEBUG · Odkryty",
+    "stage_0_hint": "Pogłęb relację, zbadaj uważnie lub wyostrz percepcję, aby odczytać główne atuty.",
+    "stage_1_hint": "Główne atuty odczytane. Sympatia 50+, drużyna, ta sama frakcja lub skan bojowy odsłonią wszystkie 7.",
+    "stature_bands": {
+      "untested": "Niedoświadczony",
+      "seasoned": "Zaprawiony",
+      "veteran": "Weteran",
+      "formidable": "Groźny",
+      "legendary": "Legendarny",
+      "mythic": "Mityczny"
     }
   }
 }

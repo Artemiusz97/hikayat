@@ -11,6 +11,7 @@ import {
   getChoiceQuestIcon,
   getChoiceStatBadgeMeta,
   getDiscoveredResonanceMeta,
+  getEdgeHintMeta,
   getSocialCategoryMeta,
 } from './choiceHelpers';
 
@@ -193,7 +194,22 @@ export default function ChoiceList({
 
           const questBadge = getChoiceQuestBadge(questIcon, t);
           const cleanDisplayLabel = cleanChoiceDisplayLabel(choice, questIcon);
-          const metaChips = extractChoiceMetadataChips(choice);
+          const baseMetaChips = extractChoiceMetadataChips(choice);
+          const rawEdgeHint = choice?.edge_hint || choice?.odds_breakdown?.edge_hint || '';
+          const edgeHintMeta = !statMeta.isFree ? getEdgeHintMeta(rawEdgeHint, t) : null;
+          const metaChips = edgeHintMeta
+            ? [
+                ...baseMetaChips,
+                {
+                  id: 'edge_hint',
+                  icon: edgeHintMeta.icon,
+                  label: edgeHintMeta.label,
+                  titleKey: edgeHintMeta.tooltipKey,
+                  fallbackTitle: edgeHintMeta.fallbackTooltip,
+                  className: edgeHintMeta.className,
+                },
+              ]
+            : baseMetaChips;
           const isPending = isChoicePending(choice, originalIndex);
 
           const secondaryRail =

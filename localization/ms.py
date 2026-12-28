@@ -1646,3 +1646,30 @@ ATTRIBUTE_BREAKPOINT_LABELS = {
         "non_combat": "Sifar gagal kritikal pada peluang 50%+, +25% penemuan jarang, +2 LUK."
     }
 }
+
+EDGE_HINT_LABELS = {
+    "overwhelming_edge": "Kelebihan ketara",
+    "overwhelming_edge_tooltip": "Mudah dibaca — kelebihan ketara",
+    "clear_edge": "Peluang cerah",
+    "clear_edge_tooltip": "Peluang cerah",
+    "even_match": "Seimbang",
+    "even_match_tooltip": "Seimbang",
+    "uphill": "Lawan tenang",
+    "uphill_tooltip": "Lawan tenang — bina keserasian atau pengaruh",
+    "formidable": "Aura menggerunkan",
+    "formidable_tooltip": "Aura menggerunkan — amat sukar dibaca",
+}
+
+DOSSIER_STAGE_LABELS = {
+    "stage_0": "Asing · Belum Dibaca",
+    "stage_1": "Tahap 1 · Dibaca",
+    "stage_2": "Tahap 2 · Dikenali",
+    "stature_label": "Pembawaan / Taraf",
+    "debug_unmasked_badge": "DEBUG · Terdedah",
+    "stature_untested": "Belum Teruji",
+    "stature_seasoned": "Berpengalaman",
+    "stature_veteran": "Veteran",
+    "stature_formidable": "Menggerunkan",
+    "stature_legendary": "Lagenda",
+    "stature_mythic": "Mitos",
+}

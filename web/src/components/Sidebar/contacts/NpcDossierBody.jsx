@@ -22,6 +22,12 @@ export const DOSSIER_TABS = [
   { id: 'intimate', icon: '🔥', shortKey: 'contacts.tab_intimacy_short', shortLabel: 'Intimacy', fullKey: 'contacts.tab_intimacy', fullLabel: 'Intimate Dossier' },
 ];
 
+const DOSSIER_ATTRIBUTE_GROUPS = [
+  { id: 'body', labelKey: 'stats.group_body', fallback: 'Body', stats: ['STR', 'AGI', 'END'] },
+  { id: 'mind', labelKey: 'stats.group_mind', fallback: 'Mind', stats: ['INT', 'PER', 'CHA'] },
+  { id: 'fate', labelKey: 'stats.group_fate', fallback: 'Fate', stats: ['LUK'] },
+];
+
 export const isStudentNpc = (npc, basic = {}) => {
   if (npc?.is_student !== undefined) return Boolean(npc.is_student);
   const gradeStr = String(basic?.grade || npc?.grade || '').trim().toLowerCase();
@@ -368,6 +374,128 @@ const NpcDossierBody = ({
                     {t('contacts.skill_modifier_badge', 'Skill Modifier: +{{mod}}', { mod: skillMod })}
                   </span>
                 </div>
+
+                {npc?.intrinsic_dossier && typeof npc.intrinsic_dossier === 'object' && (() => {
+                  const intr = npc.intrinsic_dossier;
+                  const intrStage = Math.max(0, Math.min(2, Number(intr.stage ?? 0)));
+                  const topTwo = intr.top_two_stats && typeof intr.top_two_stats === 'object' ? intr.top_two_stats : {};
+                  const fullStats = intr.stats && typeof intr.stats === 'object' ? intr.stats : {};
+                  const groupStats = intr.groups && typeof intr.groups === 'object' ? intr.groups : {};
+                  const stageBadgeText =
+                    intrStage === 2
+                      ? t('dossier.stage_2', 'Stage 2 · Known')
+                      : intrStage === 1
+                        ? t('dossier.stage_1', 'Stage 1 · Read')
+                        : t('dossier.stage_0', 'Stranger · Unread');
+                  const stageBadgeCls =
+                    intrStage === 2
+                      ? 'bg-emerald-950/60 text-emerald-200 border-emerald-700/50'
+                      : intrStage === 1
+                        ? 'bg-amber-950/60 text-amber-200 border-amber-700/50'
+                        : 'bg-slate-900/80 text-slate-300 border-slate-700/60';
+                  const statureCueText =
+                    intr.stature_cue || t('dossier.stature_cue_fallback', 'Composed figure of unreadable bearing.');
+
+                  return (
+                    <div
+                      data-testid="npc-intrinsic-dossier-card"
+                      data-dossier-stage={intrStage}
+                      className="bg-black/45 p-2.5 rounded-lg border border-fantasy-border/50 text-xs space-y-2"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-xs font-bold text-gray-300 uppercase tracking-wider leading-snug">
+                            {t('dossier.core_attributes_title', 'Core Attributes')}
+                          </span>
+                          <span className={`text-[10px] px-1.5 py-0.5 rounded border font-semibold leading-snug ${stageBadgeCls}`}>
+                            {stageBadgeText}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {intrStage >= 1 && intr.level !== null && intr.level !== undefined && (
+                            <span
+                              data-testid="dossier-level-badge"
+                              className="text-[10.5px] font-mono font-bold px-2 py-0.5 rounded bg-fantasy-accent/15 text-fantasy-accent border border-fantasy-accent/40 leading-snug"
+                            >
+                              {t('dossier.level_badge', 'Lv. {{level}}', { level: intr.level })}
+                            </span>
+                          )}
+                          {intr.debug_unmasked && (
+                            <span
+                              data-testid="dossier-debug-unmasked-badge"
+                              className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-purple-950/80 text-purple-200 border border-purple-600/60 leading-snug"
+                            >
+                              {t('dossier.debug_unmasked_badge', 'DEBUG · Unmasked')}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div
+                        data-testid="dossier-stature-cue"
+                        className="p-2 rounded bg-black/40 border border-fantasy-border/35 text-[11px] leading-snug text-gray-200"
+                      >
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 mr-1.5">
+                          {t('dossier.stature_label', 'Bearing / Stature')}:
+                        </span>
+                        <span>{statureCueText}</span>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        {DOSSIER_ATTRIBUTE_GROUPS.map((grp) => (
+                          <div
+                            key={grp.id}
+                            data-testid={`dossier-group-${grp.id}`}
+                            className="space-y-1"
+                          >
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block leading-snug">
+                              {t(grp.labelKey, grp.fallback)}
+                            </span>
+                            <div className="grid grid-cols-3 gap-1.5">
+                              {grp.stats.map((statCode) => {
+                                let rawVal = null;
+                                if (intrStage >= 2) {
+                                  const fromGroup = groupStats?.[grp.id]?.[statCode];
+                                  rawVal = fromGroup !== undefined && fromGroup !== null ? fromGroup : fullStats?.[statCode];
+                                } else if (intrStage === 1 && Object.prototype.hasOwnProperty.call(topTwo, statCode)) {
+                                  rawVal = topTwo[statCode];
+                                }
+                                const isRevealed = rawVal !== null && rawVal !== undefined;
+                                return (
+                                  <div
+                                    key={statCode}
+                                    data-testid={`dossier-stat-${statCode}`}
+                                    className={`flex items-center justify-between px-2 py-1 rounded border font-mono text-[11px] leading-snug ${
+                                      isRevealed
+                                        ? 'bg-black/65 border-fantasy-accent/40 text-gray-100'
+                                        : 'bg-black/35 border-dashed border-neutral-700/80 text-gray-500'
+                                    }`}
+                                  >
+                                    <span className="font-bold text-[10.5px]">{statCode}</span>
+                                    <span className={isRevealed ? 'font-bold text-fantasy-accent tabular-nums' : 'text-gray-500'}>
+                                      {isRevealed ? rawVal : maskedSlot}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      {intrStage === 0 && (
+                        <p className="text-[10.5px] text-gray-400 italic leading-snug">
+                          {t('dossier.stage_0_hint', 'Deepen rapport, examine carefully, or sharpen your perception to read their top strengths.')}
+                        </p>
+                      )}
+                      {intrStage === 1 && (
+                        <p className="text-[10.5px] text-gray-400 italic leading-snug">
+                          {t('dossier.stage_1_hint', 'Top strengths read. Reach Affinity 50+, recruit, share a faction, or Combat Scan to reveal all 7 attributes.')}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {hasPhysicalAttributes && (() => {
                   const hasVitals = Boolean(

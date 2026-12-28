@@ -96,7 +96,8 @@
       "weather_exposure": "Wetter & Komfort",
       "festival_attire": "Festtagskleidung",
       "spirit_court": "Geisterhof",
-      "domain": "Domäne"
+      "domain": "Domäne",
+      "attribute_edge": "Attributsvorteil"
     },
     "core_attributes": "Kernattribute",
     "group_body": "Körper",
@@ -3290,7 +3291,9 @@
     "stealth_roll": "Heimlich",
     "success_chance": "Erfolg",
     "crit_success": "Krit. Erfolg",
-    "crit_fail": "Krit. Patzer"
+    "crit_fail": "Krit. Patzer",
+    "base_stat": "Basis {{stat}}",
+    "modifiers_header": "Modifikatoren"
   },
   "zen": {
     "exit_pill": "Fokusmodus verlassen (F)",
@@ -4648,6 +4651,38 @@
         "combat": "Einmal je Kampf Wunder, +25% mythische Beute, +2 LUK/Joker-Vorteil.",
         "non_combat": "Kein Krit-Fehlschlag ab 50% Chance, +25% seltene Funde, +2 LUK."
       }
+    }
+  },
+  "edge_hint": {
+    "overwhelming_edge": "Klarer Vorteil",
+    "overwhelming_edge_tooltip": "Leicht zu lesen — klarer Vorteil",
+    "clear_edge": "Günstige Öffnung",
+    "clear_edge_tooltip": "Günstige Öffnung",
+    "even_match": "Ausgeglichen",
+    "even_match_tooltip": "Ausgeglichen",
+    "uphill": "Gefasstes Gegenüber",
+    "uphill_tooltip": "Gefasstes Gegenüber — Sympathie oder Hebel aufbauen",
+    "formidable": "Ehrfurchtgebietende Präsenz",
+    "formidable_tooltip": "Ehrfurchtgebietende Präsenz — sehr schwer einzuschätzen"
+  },
+  "dossier": {
+    "core_attributes_title": "Kernattribute",
+    "stage_0": "Fremd · Ungelesen",
+    "stage_1": "Stufe 1 · Eingeschätzt",
+    "stage_2": "Stufe 2 · Bekannt",
+    "level_badge": "St. {{level}}",
+    "stature_label": "Auftreten / Format",
+    "stature_cue_fallback": "Gefasste Erscheinung mit schwer lesbarer Ausstrahlung.",
+    "debug_unmasked_badge": "DEBUG · Demaskiert",
+    "stage_0_hint": "Vertiefe das Verhältnis, untersuche genau oder schärfe deine Wahrnehmung, um die größten Stärken zu lesen.",
+    "stage_1_hint": "Top-Stärken erkannt. Zuneigung 50+, Gruppe, gleiche Fraktion oder Kampfscan enthüllen alle 7 Attribute.",
+    "stature_bands": {
+      "untested": "Unerprobt",
+      "seasoned": "Erfahren",
+      "veteran": "Veteran",
+      "formidable": "Ehrfurchtgebietend",
+      "legendary": "Legendär",
+      "mythic": "Mythisch"
     }
   }
 }

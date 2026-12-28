@@ -64,6 +64,47 @@ def _extract_player_last_name(session_id: int, character_id: int) -> str:
     return parts[-1] if parts else ""
 
 
+def _resolve_player_effective_per(player_char: dict[str, Any] | None, character_id: int = 0) -> int:
+    if not isinstance(player_char, dict):
+        return 1
+    eff_map = player_char.get("effective_stats")
+    if isinstance(eff_map, dict) and eff_map.get("PER") is not None:
+        try:
+            return max(1, int(eff_map["PER"]))
+        except (TypeError, ValueError):
+            pass
+    cid = int(character_id or player_char.get("id") or 0)
+    equipped_inv: list[dict[str, Any]] = []
+    if cid > 0:
+        try:
+            equipped_inv = [
+                it for it in (db.get_inventory(cid) or [])
+                if isinstance(it, dict) and it.get("equipped")
+            ]
+        except (sqlite3.Error, AttributeError, TypeError, ValueError):
+            equipped_inv = []
+    if equipped_inv:
+        try:
+            from mechanics.combat.attributes import compute_effective_special_modifiers
+
+            spec_mods = compute_effective_special_modifiers(player_char, equipped_inv)
+            eff_per = (spec_mods.get("effective") or {}).get("PER")
+            if eff_per is not None:
+                return max(1, int(eff_per))
+        except (ImportError, AttributeError, TypeError, ValueError):
+            pass
+    stats_m = player_char.get("stats") if isinstance(player_char.get("stats"), dict) else {}
+    for src in (player_char, stats_m):
+        for key in ("per_", "PER", "per"):
+            val = src.get(key)
+            if val is not None:
+                try:
+                    return max(1, int(val))
+                except (TypeError, ValueError):
+                    pass
+    return 1
+
+
 def _preload_fog_of_war_context(
     session_id: int,
     character_id: int,
@@ -283,11 +324,14 @@ def _preload_fog_of_war_context(
             include_birthdays=True,
         )
 
+    player_per = _resolve_player_effective_per(eff_player_char, cid)
+
     return {
         "character_id": cid,
         "lang": str(lang or "en"),
         "session": eff_session,
         "player_char": eff_player_char,
+        "player_per": player_per,
         "disc_by_npc": disc_by_npc,
         "party_npc_keys": party_npc_keys,
         "kin_npc_keys": kin_npc_keys,
@@ -511,6 +555,7 @@ def _enrich_contact_record(
 
     res["faction_affiliation"] = _resolve_faction_affiliation(res)
 
+    matched_roster: dict[str, Any] | None = None
     if is_fow_preloaded and isinstance(fow_context, dict):
         matched_roster = _lookup_indexed_npc(fow_context, "roster_by_key", "roster_by_name_low", c_in)
         matched_contact = _lookup_indexed_npc(fow_context, "contacts_by_key", "contacts_by_name_low", c_in)
@@ -642,6 +687,114 @@ def _enrich_contact_record(
         "favorite_festival": str(res.get("favorite_festival") or ""),
         "favorite_festival_title": str(res.get("favorite_festival_title") or ""),
     }
+
+    from mechanics.attributes import resolve_npc_dossier_visibility
+
+    c_basic_raw = c_in.get("basic_info")
+    if isinstance(c_basic_raw, str):
+        try:
+            c_basic_raw = json.loads(c_basic_raw)
+        except (TypeError, ValueError):
+            c_basic_raw = {}
+    c_basic_dict = dict(c_basic_raw) if isinstance(c_basic_raw, dict) else {}
+    roster_basic_raw = matched_roster.get("basic_info") if isinstance(matched_roster, dict) else None
+    if isinstance(roster_basic_raw, str):
+        try:
+            roster_basic_raw = json.loads(roster_basic_raw)
+        except (TypeError, ValueError):
+            roster_basic_raw = {}
+    roster_basic_dict = dict(roster_basic_raw) if isinstance(roster_basic_raw, dict) else {}
+    res_basic_dict = res.get("basic_info") if isinstance(res.get("basic_info"), dict) else {}
+    merged_basic_for_prof = {**roster_basic_dict, **res_basic_dict, **c_basic_dict}
+    prof_source = {
+        **res,
+        **{k: v for k, v in c_in.items() if k != "basic_info" and v is not None},
+        "basic_info": merged_basic_for_prof,
+    }
+    intr_prof = db.resolve_npc_intrinsic_profile(
+        session_id,
+        prof_source,
+        scenario=scen_key,
+        persist=False,
+    )
+    res_name_low = str(res.get("name") or c_in.get("name") or "").strip().lower()
+    res_nid_canon = db.canon_social_npc_id(res.get("npc_id") or c_in.get("npc_id") or res_name_low)
+    eff_in_party = bool(
+        res.get("is_in_party")
+        or (party_names and res_name_low in party_names)
+        or (party_keys and (res_nid_canon in party_keys or db.canon_social_npc_id(res_name_low) in party_keys))
+    )
+    player_joined_fid = str((preloaded_player_char or {}).get("joined_faction_id") or "").strip().lower()
+    sess_faction_key = str((preloaded_faction_state or {}).get("faction_archetype_key") or "").strip().lower()
+    npc_fid = str(
+        res.get("faction_id")
+        or merged_basic_for_prof.get("faction_id")
+        or c_in.get("faction_id")
+        or ""
+    ).strip().lower()
+    eff_same_faction = bool(
+        res.get("same_faction_colleague")
+        or res.get("same_faction")
+        or merged_basic_for_prof.get("same_faction")
+        or (player_joined_fid and npc_fid and player_joined_fid == npc_fid)
+        or (sess_faction_key and sess_faction_key != "freelancer" and npc_fid and sess_faction_key == npc_fid)
+    )
+    eff_player_per = int(
+        (fow_context.get("player_per") if isinstance(fow_context, dict) and fow_context.get("player_per") is not None else None)
+        or c_in.get("player_per")
+        or _resolve_player_effective_per(preloaded_player_char, fow_char_id)
+    )
+    eff_per_examined = bool(
+        res.get("per_examined")
+        or c_in.get("per_examined")
+        or merged_basic_for_prof.get("per_examined")
+    )
+    eff_combat_scanned = bool(
+        res.get("combat_scanned")
+        or c_in.get("combat_scanned")
+        or merged_basic_for_prof.get("combat_scanned")
+        or res.get("dossier_intel_unlocked")
+        or merged_basic_for_prof.get("dossier_intel_unlocked")
+    )
+    eff_secret_revealed = bool(
+        res.get("secret_revealed")
+        or res.get("hidden_secret_revealed")
+        or c_in.get("secret_revealed")
+        or c_in.get("hidden_secret_revealed")
+        or merged_basic_for_prof.get("secret_revealed")
+        or merged_basic_for_prof.get("hidden_secret_revealed")
+    )
+    try:
+        eff_dossier_attr_stage = max(
+            0,
+            min(
+                2,
+                int(
+                    merged_basic_for_prof.get("dossier_attr_stage")
+                    if merged_basic_for_prof.get("dossier_attr_stage") is not None
+                    else (c_in.get("dossier_attr_stage") or 0)
+                ),
+            ),
+        )
+    except (TypeError, ValueError):
+        eff_dossier_attr_stage = 0
+    eff_affinity = int(
+        res.get("relationship_score")
+        if res.get("relationship_score") is not None
+        else (res.get("affinity_score") or res.get("affinity") or 0)
+    )
+    res["intrinsic_dossier"] = resolve_npc_dossier_visibility(
+        intr_prof,
+        affinity=eff_affinity,
+        dossier_stage=eff_dossier_attr_stage,
+        is_in_party=eff_in_party,
+        same_faction=eff_same_faction,
+        player_per=eff_player_per,
+        per_examined=eff_per_examined,
+        combat_scanned=eff_combat_scanned,
+        debug_reveal=effective_debug_reveal,
+        secret_revealed=eff_secret_revealed,
+    )
     return normalize_contact_axis_fields(res)
 
 
