@@ -1411,3 +1411,210 @@ CONSUMABLE_FEEDBACK_TEMPLATES = {
     "sobered_up": "驱散了醉意，恢复了清醒。",
     "study_shield_absorbed": "{drink}为你抵挡了学习疲劳。",
 }
+
+CORE_ATTRIBUTE_LABELS = {
+    "core_attributes": "核心属性",
+    "group_body": "体魄",
+    "group_mind": "心智",
+    "group_fate": "命数",
+    "STR": "力量",
+    "AGI": "敏捷",
+    "END": "体质",
+    "INT": "智力",
+    "PER": "感知",
+    "CHA": "魅力",
+    "LUK": "幸运",
+    "apex_badge": "巅峰",
+    "retrain_attributes": "重修属性",
+    "threat_gap_formidable": "强敌",
+    "threat_gap_overwhelming": "压倒性",
+    "level_up_title": "等级提升！",
+    "apex_eligible": "11阶巅峰已解锁！"
+}
+
+APTITUDE_BUILD_LABELS = {
+    "generalist": "全能者",
+    "vanguard": "先锋",
+    "duelist": "决斗家",
+    "sentinel": "哨兵",
+    "warlord": "战帅",
+    "battlemage": "战法师",
+    "brawler": "斗士",
+    "skirmisher": "散兵",
+    "scout": "斥候",
+    "swashbuckler": "侠客",
+    "spellblade": "魔剑士",
+    "trickster": "诡诈师",
+    "warden": "守望者",
+    "anchor": "砥柱",
+    "bastion_scholar": "壁垒学者",
+    "survivor": "幸存者",
+    "strategist": "谋略家",
+    "diplomat": "外交官",
+    "prodigy": "奇才",
+    "envoy": "使节",
+    "opportunist": "投机者",
+    "charmer": "魅力大师",
+    "apex_str": "泰坦",
+    "apex_agi": "幻影",
+    "apex_end": "不屈之躯",
+    "apex_int": "至高智脑",
+    "apex_per": "鹰眼死神",
+    "apex_cha": "统御君主",
+    "apex_luk": "天命眷顾"
+}
+
+ATTRIBUTE_ALLOCATION_MESSAGES = {
+    "apex_confirm_required": "11阶巅峰飞升需要明确确认。",
+    "apex_level_locked": "11阶巅峰飞升需要达到 {min_level} 级或更高。",
+    "apex_insufficient_points": "11阶巅峰飞升需要 {cost} 点未分配属性点。",
+    "apex_already_claimed": "该角色唯一的 11 阶巅峰名额已被其他属性占用。",
+    "in_combat_sim": "战斗模拟室中无法重修属性。",
+    "in_desire_room": "欲望之室中无法重修属性。",
+    "in_combat": "战斗中无法重修属性。",
+    "not_in_safe_hub": "仅可在安全据点（住所、诊所、神社、道场、辅导室或阵营总部）重修属性。",
+    "insufficient_gold": "金币不足（需要 {gold}G）。"
+}
+
+ATTRIBUTE_BREAKPOINT_LABELS = {
+    "str_4": {
+        "title": "稳固握持",
+        "combat": "+5% 失衡削减与 +5 负重格。",
+        "non_combat": "+5 负重格及 +1 运动/体育检定优势。"
+    },
+    "str_7": {
+        "title": "粉碎之力",
+        "combat": "+10% 重型武器伤害与 +10% 击倒抗性。",
+        "non_combat": "-15% 体力疲劳及 +1 大胆/运动社检定优势。"
+    },
+    "str_10": {
+        "title": "主宰之躯",
+        "combat": "+10% 重武器/徒手破甲与 +15% 失衡抗性。",
+        "non_combat": "+10 负重格、体力劳作毫不费力及 +1 体魄威慑优势。"
+    },
+    "str_11": {
+        "title": "泰坦",
+        "combat": "+15% 破甲、暴击必致失衡，+2 威吓与大胆检定优势。",
+        "non_combat": "主宰体能对抗，+2 运动/大胆/威吓检定优势。"
+    },
+    "agi_4": {
+        "title": "疾步",
+        "combat": "+6 先攻与 +4 闪避。",
+        "non_combat": "-4 潜行噪音及 +1 灵巧接话/时机检定优势。"
+    },
+    "agi_7": {
+        "title": "残影",
+        "combat": "8% 副手追击几率与 +10 潜行。",
+        "non_combat": "+10 潜行及 +1 脱身/规避宵禁/逃跑检定优势。"
+    },
+    "agi_10": {
+        "title": "滑流",
+        "combat": "+12 先攻与 +10% 首次闪避反击暴击。",
+        "non_combat": "闲聊社交精力消耗 -10% 且精准把握时机。"
+    },
+    "agi_11": {
+        "title": "幻影",
+        "combat": "首回合 +35 先攻、+10 闪避、15% 副手追击及 +2 潜行/逃跑优势。",
+        "non_combat": "轻松抽身尴尬场面及 +2 潜行/宵禁/脱身优势。"
+    },
+    "end_4": {
+        "title": "铁肺",
+        "combat": "+2 物理减伤与 +10% 险境抗性。",
+        "non_combat": "学习疲劳时长 -25%、惩罚上限 -6、天气不适 -25%。"
+    },
+    "end_7": {
+        "title": "回气重振",
+        "combat": "生命恢复保底 4（体质>6 每点 +1），学习疲劳减益 -3%。",
+        "non_combat": "学习疲劳时长 -50%、惩罚上限 -4 及 +1 镇定/回绝优势。"
+    },
+    "end_10": {
+        "title": "壁垒",
+        "combat": "+10% 眩晕与击倒抗性，所受伤害 -5%。",
+        "non_combat": "免疫学习倦怠且社交精力 +15。"
+    },
+    "end_11": {
+        "title": "不屈之躯",
+        "combat": "每场战斗一次坚毅（+6 减伤），免疫恶劣天气，学习疲劳 -50%。",
+        "non_combat": "免疫天气与学习疲劳，社交精力 +25，+2 镇定/抗胁迫优势。"
+    },
+    "int_4": {
+        "title": "锐意专注",
+        "combat": "+1 魔力恢复与 +5% 法术及状态效力。",
+        "non_combat": "学业学习收益 +10%。"
+    },
+    "int_7": {
+        "title": "洞悉明察",
+        "combat": "法术魔力消耗 -1，+1 线索/研究/考试检定优势。",
+        "non_combat": "学习效率加成及 +1 线索/研究/考试检定优势。"
+    },
+    "int_10": {
+        "title": "奥术宗师",
+        "combat": "+8% 法术暴击与 +20% 元素反应爆发。",
+        "non_combat": "学业学习收益 +20% 且调查获得额外洞察。"
+    },
+    "int_11": {
+        "title": "至高智脑",
+        "combat": "法术消耗 -15%、法术与状态效力 +15%、魔法减伤 +10%，+2 学术/线索优势。",
+        "non_combat": "自动识破矛盾、考试精通及 +2 学术/辩论/线索优势。"
+    },
+    "per_4": {
+        "title": "锐眼",
+        "combat": "+4 命中与 +5% 暴击伤害。",
+        "non_combat": "+1 细节观察与调查检定优势。"
+    },
+    "per_7": {
+        "title": "解析目光",
+        "combat": "自动揭示档案一阶信息与 1 项弱点，+5% 破甲。",
+        "non_combat": "自动揭示档案一阶信息及 +1 识破谎言/拆穿虚张声势优势。"
+    },
+    "per_10": {
+        "title": "鹰视",
+        "combat": "+10% 破甲、+10% 暴击伤害，免疫致盲擦伤。",
+        "non_combat": "提前察觉情绪转变及 +1 气氛/意图识读优势。"
+    },
+    "per_11": {
+        "title": "鹰眼死神",
+        "combat": "自动扫描全部弱点、+15% 暴击伤害、+10% 破甲，+2 感知/识谎优势。",
+        "non_combat": "被动识破隐藏体型与真实动机，+2 感知/读心/识谎优势。"
+    },
+    "cha_4": {
+        "title": "振奋之声",
+        "combat": "同伴攻击 +5%（独行时交涉 +4%）。",
+        "non_combat": "每日同行好感 +1 及商店 5% 折扣。"
+    },
+    "cha_7": {
+        "title": "信赖领袖",
+        "combat": "同伴命中 +6、协同伤害 +10%（独行时士气抗性 +10%）。",
+        "non_combat": "社交精力消耗 -10% 及 +1 说服/魅惑/欺瞒优势。"
+    },
+    "cha_10": {
+        "title": "威严气场",
+        "combat": "交涉难度 -1 及商店 8% 折扣。",
+        "non_combat": "商店 8% 折扣及领导/冰释前嫌检定难度 -1。"
+    },
+    "cha_11": {
+        "title": "统御君主",
+        "combat": "同伴攻击 +15%、协同上限 +1、最高交涉阶位、15% 折扣及 +2 社交优势。",
+        "non_combat": "15% 折扣、社交消耗 -20%、人群亲和及 +2 社交/领导优势。"
+    },
+    "luk_4": {
+        "title": "吉星高照",
+        "combat": "+4% 暴击率与 +10% 精良战利品权重。",
+        "non_combat": "稀有发现加成 +5%。"
+    },
+    "luk_7": {
+        "title": "鸿运齐天",
+        "combat": "每场战斗一次奇缘救急。",
+        "non_combat": "非战斗大失败风险 -15%，兼职薪酬 +10%。"
+    },
+    "luk_10": {
+        "title": "福星高照",
+        "combat": "+6% 暴击率与 +20% 稀有战利品权重。",
+        "non_combat": "稀有发现加成 +15% 并化解尴尬失误。"
+    },
+    "luk_11": {
+        "title": "天命眷顾",
+        "combat": "每场战斗一次天命奇迹，+25% 神话战利品权重，+2 幸运/万用牌优势。",
+        "non_combat": "50% 及以上胜率零大失败，稀有发现 +25%，+2 幸运/万用牌优势。"
+    }
+}

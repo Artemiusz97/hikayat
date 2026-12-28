@@ -1439,3 +1439,210 @@ CONSUMABLE_FEEDBACK_TEMPLATES = {
     "sobered_up": "Menghilangkan mabuk dan menenangkan deria anda.",
     "study_shield_absorbed": "{drink} melindungi anda daripada Keletihan Belajar.",
 }
+
+CORE_ATTRIBUTE_LABELS = {
+    "core_attributes": "Atribut Teras",
+    "group_body": "Tubuh",
+    "group_mind": "Minda",
+    "group_fate": "Takdir",
+    "STR": "Kekuatan",
+    "AGI": "Ketangkasan",
+    "END": "Ketahanan",
+    "INT": "Kecerdasan",
+    "PER": "Persepsi",
+    "CHA": "Karisma",
+    "LUK": "Tuah",
+    "apex_badge": "PUNCAK",
+    "retrain_attributes": "Latih Semula Atribut",
+    "threat_gap_formidable": "Gerun",
+    "threat_gap_overwhelming": "Menggerunkan",
+    "level_up_title": "Naik Tahap!",
+    "apex_eligible": "Puncak Tahap-11 Tersedia!"
+}
+
+APTITUDE_BUILD_LABELS = {
+    "generalist": "Serba Boleh",
+    "vanguard": "Perintis",
+    "duelist": "Pendekar",
+    "sentinel": "Pengawal",
+    "warlord": "Panglima",
+    "battlemage": "Ahli Sihir Tempur",
+    "brawler": "Petarung",
+    "skirmisher": "Penyerang Ringan",
+    "scout": "Peninjau",
+    "swashbuckler": "Perwira",
+    "spellblade": "Pedang Sihir",
+    "trickster": "Licik",
+    "warden": "Penjaga",
+    "anchor": "Tunjang",
+    "bastion_scholar": "Cendekiawan Kubu",
+    "survivor": "Pemintas Hayat",
+    "strategist": "Ahli Strategi",
+    "diplomat": "Diplomat",
+    "prodigy": "Anak Ajaib",
+    "envoy": "Utusan",
+    "opportunist": "Peluang",
+    "charmer": "Penawan",
+    "apex_str": "Titan",
+    "apex_agi": "Bayangan",
+    "apex_end": "Kebal",
+    "apex_int": "Minda Agung",
+    "apex_per": "Mata Helang",
+    "apex_cha": "Daulat",
+    "apex_luk": "Disentuh Takdir"
+}
+
+ATTRIBUTE_ALLOCATION_MESSAGES = {
+    "apex_confirm_required": "Kenaikan Puncak Tahap-11 memerlukan pengesahan jelas.",
+    "apex_level_locked": "Puncak Tahap-11 memerlukan Tahap {min_level} atau lebih tinggi.",
+    "apex_insufficient_points": "Puncak Tahap-11 memerlukan {cost} mata atribut belum diagih.",
+    "apex_already_claimed": "Atribut lain telah menuntut satu-satunya Puncak Tahap-11 watak ini.",
+    "in_combat_sim": "Tidak boleh melatih semula atribut di dalam Bilik Simulasi Tempur.",
+    "in_desire_room": "Tidak boleh melatih semula atribut di dalam Bilik Keinginan.",
+    "in_combat": "Tidak boleh melatih semula atribut semasa pertempuran aktif.",
+    "not_in_safe_hub": "Latihan semula hanya tersedia di hab selamat (rumah, klinik, kuil, dojo, atau markas puak).",
+    "insufficient_gold": "Emas tidak mencukupi (memerlukan {gold}G)."
+}
+
+ATTRIBUTE_BREAKPOINT_LABELS = {
+    "str_4": {
+        "title": "Genggaman Kukuh",
+        "combat": "+5% hakisan goyah dan +5 slot muatan.",
+        "non_combat": "+5 slot muatan dan +1 kelebihan ujian Olahraga / PJK."
+    },
+    "str_7": {
+        "title": "Kuasa Menghancur",
+        "combat": "+10% kerosakan senjata berat dan +10% tahan tumbang.",
+        "non_combat": "-15% keletihan fizikal dan +1 kelebihan Berani / Kelab Sukan."
+    },
+    "str_10": {
+        "title": "Gergasi Kebal",
+        "combat": "+10% penembusan perisai berat/tanpa senjata dan +15% tahan goyah.",
+        "non_combat": "+10 slot, kerja berat mudah, dan +1 kelebihan Kehadiran Fizikal."
+    },
+    "str_11": {
+        "title": "Titan",
+        "combat": "+15% penembusan, goyah pada krit, dan +2 Ugut/Berani.",
+        "non_combat": "Menguasai cabaran fizikal dengan +2 Olahraga/Berani/Ugut."
+    },
+    "agi_4": {
+        "title": "Langkah Pantas",
+        "combat": "+6 Inisiatif dan +4 Elak.",
+        "non_combat": "-4 bunyi hendap dan +1 kelebihan Gurauan Tangkas / Masa."
+    },
+    "agi_7": {
+        "title": "Kabur Pantas",
+        "combat": "8% peluang susulan tangan kiri dan +10 hendap.",
+        "non_combat": "+10 hendap dan +1 kelebihan Lolos / Mengelak Perintah Berkurung."
+    },
+    "agi_10": {
+        "title": "Aliran Gelincir",
+        "combat": "+12 Inisiatif dan +10% krit balas elakan pertama.",
+        "non_combat": "-10% kos tenaga sosial gurauan dan ketepatan masa mudah."
+    },
+    "agi_11": {
+        "title": "Bayangan",
+        "combat": "+35 INIT Pusingan-1, +10 Elak, 15% susulan, +2 Hendap/Lari.",
+        "non_combat": "Undur diri daripada situasi janggal dengan mudah (+2 Hendap/Lari)."
+    },
+    "end_4": {
+        "title": "Paru-paru Besi",
+        "combat": "+2 DT Fizikal dan +10% tahan bahaya.",
+        "non_combat": "-25% tempoh letih belajar, had penalti -6, -25% ketidakselesaan cuaca."
+    },
+    "end_7": {
+        "title": "Nafas Kedua",
+        "combat": "Pemulihan HP min 4 (+1 setiap END > 6) dan -3% penalti letih belajar.",
+        "non_combat": "-50% tempoh letih belajar, had -4, +1 kelebihan Ketenangan."
+    },
+    "end_10": {
+        "title": "Kubu Teguh",
+        "combat": "+10% tahan pegun & tumbang serta -5% kerosakan diterima.",
+        "non_combat": "Kebal lesu belajar dan +15 tenaga sosial."
+    },
+    "end_11": {
+        "title": "Kebal",
+        "combat": "Sekali per tempur Cekal (+6 DT), kebal cuaca, -50% letih belajar.",
+        "non_combat": "Kebal cuaca & letih belajar, +25 tenaga sosial, +2 Ketenangan."
+    },
+    "int_4": {
+        "title": "Fokus Tajam",
+        "combat": "+1 pemulihan MP dan +5% kuasa sihir & status.",
+        "non_combat": "+10% perolehan kajian akademik."
+    },
+    "int_7": {
+        "title": "Berwawasan",
+        "combat": "-1 kos MP sihir dan +1 kelebihan Petunjuk / Kajian / Peperiksaan.",
+        "non_combat": "Bonus kecekapan belajar dan +1 kelebihan Petunjuk / Kajian / Peperiksaan."
+    },
+    "int_10": {
+        "title": "Sarjana Sihir",
+        "combat": "+8% krit sihir dan +20% ledakan tindak balas unsur.",
+        "non_combat": "+20% kajian akademik dan wawasan pemeriksaan tambahan."
+    },
+    "int_11": {
+        "title": "Minda Agung",
+        "combat": "-15% MP, +15% kuasa sihir, +10% DR sihir, +2 Akademik/Petunjuk.",
+        "non_combat": "Kesan percanggahan automatik, penguasaan peperiksaan (+2 Akademik/Debat)."
+    },
+    "per_4": {
+        "title": "Mata Tajam",
+        "combat": "+4 Ketepatan dan +5% kerosakan krit.",
+        "non_combat": "+1 kelebihan ujian Perincian dan Pemeriksaan."
+    },
+    "per_7": {
+        "title": "Renungan Analitik",
+        "combat": "Buka automatik Tahap 1 Dossier & 1 kelemahan, +5% AP.",
+        "non_combat": "Buka automatik Tahap 1 Dossier dan +1 kelebihan Kesan Bohong."
+    },
+    "per_10": {
+        "title": "Penglihatan Helang",
+        "combat": "+10% AP, +10% rosak krit, kebal silau tergelincir.",
+        "non_combat": "Baca perubahan emosi awal dan +1 kelebihan Baca Niat."
+    },
+    "per_11": {
+        "title": "Mata Helang",
+        "combat": "Imbas semua kelemahan, +15% rosak krit, +10% AP, +2 PER/Kesan Bohong.",
+        "non_combat": "Bacaan pasif bentuk badan tersembunyi & motif (+2 PER/Baca Niat)."
+    },
+    "cha_4": {
+        "title": "Suara Pembangkit",
+        "combat": "+5% ATK rakan (atau +4% rundingan solo).",
+        "non_combat": "+1 kemesraan keluar harian dan diskaun kedai 5%."
+    },
+    "cha_7": {
+        "title": "Peneraju Dipercayai",
+        "combat": "+6 ACC rakan, +10% kerosakan sinergi (atau +10% tahan moral solo).",
+        "non_combat": "-10% susut tenaga sosial dan +1 kelebihan Pujuk/Pikat/Tipu."
+    },
+    "cha_10": {
+        "title": "Aura Memerintah",
+        "combat": "-1 DC rundingan dan diskaun kedai 8%.",
+        "non_combat": "Diskaun kedai 8% dan -1 DC Kepimpinan / Jernihkan Suasana."
+    },
+    "cha_11": {
+        "title": "Daulat",
+        "combat": "+15% ATK rakan, +1 had sinergi, rundingan maks, diskaun 15%, +2 Sosial.",
+        "non_combat": "Diskaun 15%, -20% susut sosial, mesra khalayak, +2 Sosial/Kepimpinan."
+    },
+    "luk_4": {
+        "title": "Bertuah",
+        "combat": "+4% peluang krit dan +10% berat rampasan luar biasa.",
+        "non_combat": "+5% bonus penemuan jarang."
+    },
+    "luk_7": {
+        "title": "Kebetulan Indah",
+        "combat": "Penyelamat Kebetulan sekali per tempur.",
+        "non_combat": "-15% risiko gagal kritikal luar tempur dan +10% gaji sambilan."
+    },
+    "luk_10": {
+        "title": "Beruntung Besar",
+        "combat": "+6% peluang krit dan +20% berat rampasan jarang.",
+        "non_combat": "+15% penemuan jarang dan pemulihan tersasul janggal."
+    },
+    "luk_11": {
+        "title": "Disentuh Takdir",
+        "combat": "Keajaiban sekali per tempur, +25% rampasan mitos, +2 LUK/Liaran.",
+        "non_combat": "Sifar gagal kritikal pada peluang 50%+, +25% penemuan jarang, +2 LUK."
+    }
+}

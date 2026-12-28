@@ -70,7 +70,7 @@
     "per_desc": "Ranged accuracy & discovering hidden clues",
     "end_desc": "Max HP, minor MP & damage threshold",
     "cha_desc": "Social checks, discounts & persuasion",
-    "int_desc": "Max MP (primary), magic power & XP gain multiplier",
+    "int_desc": "Max MP (primary), magic power & mental acuity",
     "agi_desc": "Evasion, attack speed & turn initiative",
     "luk_desc": "Critical strike chance & rare loot",
     "hp": "Health",
@@ -85,7 +85,6 @@
     "unspent_points_one": "{{count}} unspent point!",
     "unspent_points_other": "{{count}} unspent points!",
     "allocate_below": "Allocate Below",
-    "special_attributes": "S.P.E.C.I.A.L. Attributes",
     "slots_label": "Slots",
     "add": "Add",
     "combat_tactical_stats": "Combat & Tactical Stats",
@@ -98,7 +97,57 @@
       "festival_attire": "Festival Attire",
       "spirit_court": "Spirit Court",
       "domain": "Domain"
-    }
+    },
+    "core_attributes": "Core Attributes",
+    "group_body": "Body",
+    "group_mind": "Mind",
+    "group_fate": "Fate",
+    "apex_badge": "APEX",
+    "aptitude_crest_label": "Aptitude",
+    "active_breakpoints": "Active Breakpoints",
+    "no_active_breakpoints": "Reach 4, 7, or 10 in an attribute to unlock passive breakpoints.",
+    "tier_label": "Tier {{tier}}",
+    "unlocks_breakpoint": "Unlocks Tier-{{tier}} Breakpoint: {{title}}",
+    "over_capacity_banner": "Over Carry Capacity: Drop or store items to restore full mobility.",
+    "delta_hp": "+{{val}} HP",
+    "delta_mp": "+{{val}} MP",
+    "delta_hp_regen": "+{{val}} HP/t",
+    "delta_mp_regen": "+{{val}} MP/t",
+    "delta_check": "+{{val}}% Check",
+    "delta_dt": "+{{val}} Phys DT",
+    "delta_hazard_res": "+{{val}}% Hazard Res",
+    "delta_eva": "+{{val}} EVA",
+    "delta_acc": "+{{val}} ACC",
+    "delta_crit": "+{{val}}% Crit",
+    "delta_crit_dmg": "+{{val}}% Crit DMG",
+    "delta_spell_potency": "+{{val}}% Spell Power",
+    "delta_init": "+{{val}} INIT",
+    "delta_carry": "+{{val}} Slots",
+    "delta_academic": "+{{val}}% Study Gain",
+    "delta_discount": "+{{val}}% Shop Discount",
+    "apex_modal_title": "Tier-11 Apex Ascension",
+    "apex_modal_subtitle": "{{stat}} → 11 ({{title}})",
+    "apex_cost_label": "Cost: 2 Attribute Points",
+    "apex_permanent_warning": "Permanent capstone: Each character may claim only one Tier-11 Apex attribute, and it remains locked across attribute retraining.",
+    "apex_combat_passive": "Combat Passive",
+    "apex_world_passive": "World & Social Passive",
+    "apex_confirm_btn": "Ascend to Apex (-2 pts)",
+    "apex_blocked_level": "Requires Level 15+",
+    "apex_blocked_points": "Requires 2 unspent attribute points",
+    "apex_blocked_claimed": "Tier-11 Apex already claimed on another attribute",
+    "retrain_attributes": "Retrain Attributes",
+    "respec_modal_title": "Retrain Core Attributes",
+    "respec_free_badge": "Free (First Retrain)",
+    "respec_gold_cost": "Cost: {{gold}}G",
+    "respec_time_cost": "Time: +{{minutes}}m",
+    "respec_desc": "Reset all non-Apex attributes back to 1 and refund spent points to your unspent pool.",
+    "respec_apex_locked_note": "Your Tier-11 Apex attribute ({{stat}}) stays permanently locked.",
+    "respec_confirm_btn": "Confirm Retrain",
+    "respec_blocked_in_combat": "Cannot retrain attributes during combat.",
+    "respec_blocked_in_combat_sim": "Cannot retrain attributes inside the Combat Simulation Room.",
+    "respec_blocked_in_desire_room": "Cannot retrain attributes inside the Room of Desires.",
+    "respec_blocked_not_safe_hub": "Retraining is only available at a safe hub (home, clinic, shrine, dojo, or faction HQ).",
+    "respec_blocked_insufficient_gold": "Insufficient gold ({{gold}}G required)."
   },
   "combat": {
     "attack": "Attack",
@@ -286,7 +335,9 @@
       "standard_hint": "Baseline timing, MP & power",
       "overcast_hint": "-25 INIT • 1.50x MP • 1.40x Power • +1t Status",
       "locked_standard": "Locked to Standard"
-    }
+    },
+    "threat_gap_formidable": "Formidable",
+    "threat_gap_overwhelming": "Overwhelming"
   },
   "inventory": {
     "all": "All Items",
@@ -2700,7 +2751,15 @@
     "reroll_illustration": "Reroll scene illustration",
     "regenerating": "Regenerating...",
     "reroll": "Reroll",
-    "close_preview": "Close preview (Esc)"
+    "close_preview": "Close preview (Esc)",
+    "level_up_banner_title": "Level Up!",
+    "level_up_range": "Lv.{{from}} → Lv.{{to}}",
+    "level_up_hp_gain": "+{{hp}} Max HP",
+    "level_up_mp_gain": "+{{mp}} Max MP",
+    "level_up_points_one": "+{{count}} Attribute Point",
+    "level_up_points_other": "+{{count}} Attribute Points",
+    "level_up_breakpoint_unlocked": "Unlocked: {{title}}",
+    "level_up_apex_eligible": "Tier-11 Apex Available!"
   },
   "creator": {
     "name_placeholder": "e.g. Alistair, Lyra, Kael...",
@@ -2756,7 +2815,7 @@
       "PER": "Perception affects accuracy, observation skills, and detecting hidden objects.",
       "END": "Endurance governs health points (HP), minor MP, stamina, and resistance to damage/poison.",
       "CHA": "Charisma improves social interactions, persuasion, and trading prices.",
-      "INT": "Intelligence increases Max MP, magical ability, hacking, learning speed, and skill points.",
+      "INT": "Intelligence increases Max MP, magical power, research, and analytical skill checks.",
       "AGI": "Agility improves evasion, stealth, initiative in combat, and movement speed.",
       "LUK": "Luck influences critical hit chance, finding rare loot, and random encounters."
     },
@@ -2771,7 +2830,13 @@
     "birthday_season_label": "Birthday Season",
     "birthday_day_label": "Birthday Day",
     "birthday_unset": "Unset (Optional)",
-    "birthday_day_unset": "Day"
+    "birthday_day_unset": "Day",
+    "suggested_spread_btn": "Suggested Class Spread",
+    "spread_vanguard": "Vanguard",
+    "spread_scholar": "Scholar",
+    "spread_trickster": "Trickster",
+    "spread_diplomat": "Diplomat",
+    "spread_balanced": "Balanced"
   },
   "folklore": {
     "kitsune_spirit_merchant": "Inari Spirit Apothecary",
@@ -4409,5 +4474,180 @@
     "badge_covert": "Covert",
     "badge_intimate": "Intimate",
     "replaces_slot_hint": "Replaces active {{slot}} buff"
+  },
+  "attr": {
+    "aptitude": {
+      "generalist": "Generalist",
+      "vanguard": "Vanguard",
+      "duelist": "Duelist",
+      "sentinel": "Sentinel",
+      "warlord": "Warlord",
+      "battlemage": "Battlemage",
+      "brawler": "Brawler",
+      "skirmisher": "Skirmisher",
+      "scout": "Scout",
+      "swashbuckler": "Swashbuckler",
+      "spellblade": "Spellblade",
+      "trickster": "Trickster",
+      "warden": "Warden",
+      "anchor": "Anchor",
+      "bastion_scholar": "Bastion Scholar",
+      "survivor": "Survivor",
+      "strategist": "Strategist",
+      "diplomat": "Diplomat",
+      "prodigy": "Prodigy",
+      "envoy": "Envoy",
+      "opportunist": "Opportunist",
+      "charmer": "Charmer",
+      "apex_str": "Titan",
+      "apex_agi": "Phantom",
+      "apex_end": "Unbreakable",
+      "apex_int": "Archmind",
+      "apex_per": "Deadeye",
+      "apex_cha": "Sovereign",
+      "apex_luk": "Fate-Touched"
+    },
+    "breakpoint": {
+      "str_4": {
+        "title": "Firm Grip",
+        "combat": "+5% stagger shred and +5 carry slots.",
+        "non_combat": "+5 carry slots and +1 Athletics / PE check edge."
+      },
+      "str_7": {
+        "title": "Crushing Force",
+        "combat": "+10% heavy weapon damage and +10% knockdown resist.",
+        "non_combat": "-15% physical fatigue and +1 Bold / Physical Club edge."
+      },
+      "str_10": {
+        "title": "Juggernaut",
+        "combat": "+10% heavy/unarmed armor pen and +15% stagger resist.",
+        "non_combat": "+10 carry slots, effortless labor, and +1 Physical Presence edge."
+      },
+      "str_11": {
+        "title": "Titan",
+        "combat": "+15% heavy/unarmed AP, stagger on crit, and +2 Intimidate/Bold edge.",
+        "non_combat": "Dominates physical contests with +2 Athletics/Bold/Intimidate edge."
+      },
+      "agi_4": {
+        "title": "Quick Step",
+        "combat": "+6 INIT and +4 EVA.",
+        "non_combat": "-4 stealth noise and +1 Nimble Banter / Timing edge."
+      },
+      "agi_7": {
+        "title": "Blur",
+        "combat": "8% offhand follow-up chance and +10 stealth.",
+        "non_combat": "+10 stealth and +1 Quick Escape / Curfew Evasion / Flee edge."
+      },
+      "agi_10": {
+        "title": "Slipstream",
+        "combat": "+12 INIT and +10% first-dodge counter crit.",
+        "non_combat": "-10% banter social energy cost and effortless timing."
+      },
+      "agi_11": {
+        "title": "Phantom",
+        "combat": "+35 Round-1 INIT, +10 EVA, 15% offhand follow-up, +2 Stealth/Flee edge.",
+        "non_combat": "Effortless awkward-scene disengage and +2 Stealth/Curfew/Flee edge."
+      },
+      "end_4": {
+        "title": "Iron Lungs",
+        "combat": "+2 Phys DT and +10% hazard resist.",
+        "non_combat": "-25% study fatigue duration, -6 penalty cap, -25% weather discomfort."
+      },
+      "end_7": {
+        "title": "Second Wind",
+        "combat": "HP regen floor 4 (+1 per END above 6) and -3% study fatigue penalty.",
+        "non_combat": "-50% study fatigue duration, -4 penalty cap, +1 Composure/Pushback edge."
+      },
+      "end_10": {
+        "title": "Bastion",
+        "combat": "+10% stun & knockdown resist and -5% damage taken.",
+        "non_combat": "Immune to study burnout and +15 social energy."
+      },
+      "end_11": {
+        "title": "Unbreakable",
+        "combat": "Once per combat Grit (+6 DT), weather exposure immune, -50% study fatigue.",
+        "non_combat": "Immune to weather & study fatigue, +25 social energy, +2 Composure edge."
+      },
+      "int_4": {
+        "title": "Sharp Focus",
+        "combat": "+1 MP regen and +5% spell & status potency.",
+        "non_combat": "+10% academic study gain."
+      },
+      "int_7": {
+        "title": "Insightful",
+        "combat": "-1 spell MP cost and +1 Clue / Research / Exam edge.",
+        "non_combat": "Study efficiency bonus and +1 Clue / Research / Exam edge."
+      },
+      "int_10": {
+        "title": "Arcane Savant",
+        "combat": "+8% spell crit and +20% elemental reaction burst.",
+        "non_combat": "+20% academic study gain and extra examine insights."
+      },
+      "int_11": {
+        "title": "Archmind",
+        "combat": "-15% spell MP, +15% spell/status potency, +10% magic DR, +2 Academic/Clue edge.",
+        "non_combat": "Auto-spot contradictions, exam mastery, +2 Academic/Debate/Clue edge."
+      },
+      "per_4": {
+        "title": "Keen Eye",
+        "combat": "+4 ACC and +5% crit damage.",
+        "non_combat": "+1 Detail and Examine check edge."
+      },
+      "per_7": {
+        "title": "Analytical Gaze",
+        "combat": "Auto-reveal Dossier Stage 1 & 1 weakness, +5% AP.",
+        "non_combat": "Auto-reveal Dossier Stage 1 and +1 Lie Detect / Call Bluff edge."
+      },
+      "per_10": {
+        "title": "Hawk Sight",
+        "combat": "+10% AP, +10% crit damage, immune to blinded glancing.",
+        "non_combat": "Early mood-shift read and +1 Vibe Read / Read Intent edge."
+      },
+      "per_11": {
+        "title": "Deadeye",
+        "combat": "Auto-scan all weaknesses, +15% crit damage, +10% AP, +2 PER/Lie Detect edge.",
+        "non_combat": "Passive hidden-stature & motive reads, +2 PER/Read Intent/Lie Detect edge."
+      },
+      "cha_4": {
+        "title": "Rallying Voice",
+        "combat": "+5% companion ATK (or +4% solo parley).",
+        "non_combat": "+1 daily hangout affinity and 5% shop discount."
+      },
+      "cha_7": {
+        "title": "Trusted Lead",
+        "combat": "+6 companion ACC, +10% synergy DMG (or +10% solo morale resist).",
+        "non_combat": "-10% social energy drain and +1 Persuade / Charm / Bluff edge."
+      },
+      "cha_10": {
+        "title": "Commanding Presence",
+        "combat": "-1 parley DC and 8% shop discount.",
+        "non_combat": "8% shop discount and -1 Leadership / Clear-the-Air DC."
+      },
+      "cha_11": {
+        "title": "Sovereign",
+        "combat": "+15% companion ATK, +1 synergy cap, max parley, 15% discount, +2 Social edge.",
+        "non_combat": "15% discount, -20% social drain, crowd rapport, +2 Social/Leadership edge."
+      },
+      "luk_4": {
+        "title": "Charmed",
+        "combat": "+4% crit chance and +10% uncommon loot weight.",
+        "non_combat": "+5% rare find bonus."
+      },
+      "luk_7": {
+        "title": "Serendipity",
+        "combat": "Once-per-combat Serendipity save.",
+        "non_combat": "-15% non-combat crit-fail risk and +10% part-time payout."
+      },
+      "luk_10": {
+        "title": "Fortunate",
+        "combat": "+6% crit chance and +20% rare loot weight.",
+        "non_combat": "+15% rare find bonus and awkward-slip recovery."
+      },
+      "luk_11": {
+        "title": "Fate-Touched",
+        "combat": "Once-per-combat miracle, +25% mythic loot weight, +2 LUK/Wildcard edge.",
+        "non_combat": "Zero crit-fail at 50%+ odds, +25% rare find, +2 LUK/Wildcard edge."
+      }
+    }
   }
 }

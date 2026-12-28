@@ -106,6 +106,7 @@ const GameView = ({
   refreshCharacter,
   refreshCharacters = null,
   allocateStatPoint,
+  respecAttributes = null,
   session,
   setSession,
   replaceLoadedSession = null,
@@ -209,6 +210,28 @@ const GameView = ({
       });
     },
     [setSession]
+  );
+
+  const handleRespecAttributes = useCallback(
+    async (sessionId = session?.id ?? null, characterId = character?.id ?? null) => {
+      if (!respecAttributes) return null;
+      const res = await respecAttributes(sessionId, characterId);
+      if (res?.session_time && setSession) {
+        const expectedSid = activeSessionIdRef.current;
+        setSession((prev) => {
+          if (!prev || (expectedSid != null && prev.id !== expectedSid)) return prev;
+          return {
+            ...prev,
+            current_day: res.session_time.current_day ?? prev.current_day,
+            current_minute: res.session_time.current_minute ?? prev.current_minute,
+            consecutive_days_awake: res.session_time.consecutive_days_awake ?? prev.consecutive_days_awake,
+            formatted_time: res.session_time.formatted_time ?? prev.formatted_time,
+          };
+        });
+      }
+      return res;
+    },
+    [respecAttributes, session?.id, character?.id, setSession]
   );
 
   const inventory = useInventory(user, session?.id ?? null, {
@@ -1218,6 +1241,7 @@ const GameView = ({
     kickPartyMember,
     leaveCoopSession,
     allocateStatPoint,
+    respecAttributes: handleRespecAttributes,
     refreshCharacter,
     handleAction: turnActions.handleAction,
     handleFastTravel: turnActions.handleFastTravel,

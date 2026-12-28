@@ -607,8 +607,23 @@ export default function CombatDeckGrid({
                 <span className="leading-snug">
                   {isSelected ? '🎯 ' : ''}
                   {eName}
+                  {(showEnemyIntent || showPercentages) ? ` Lv.${enemy.level || 1}` : ''}
                   {showEnemyHp ? ` (${curHp}/${maxHp})` : ''}
                 </span>
+                {enemy.threat_gap_tier && (
+                  <span
+                    data-testid="deck-threat-gap-badge"
+                    className={`text-[9.5px] px-1.5 py-0.5 rounded border font-bold uppercase tracking-wider leading-none ${
+                      enemy.threat_gap_tier === 'overwhelming'
+                        ? 'bg-rose-950/85 border-rose-500/80 text-rose-200'
+                        : 'bg-amber-950/85 border-amber-500/75 text-amber-200'
+                    }`}
+                  >
+                    {enemy.threat_gap_tier === 'overwhelming'
+                      ? t('combat.threat_gap_overwhelming', 'Overwhelming')
+                      : t('combat.threat_gap_formidable', 'Formidable')}
+                  </span>
+                )}
                 {enemy.tether_vessel_name && (
                   <span className="text-[9.5px] px-1 rounded bg-amber-950/80 border border-amber-600/50 text-amber-300">
                     {enemy.tether_sealed

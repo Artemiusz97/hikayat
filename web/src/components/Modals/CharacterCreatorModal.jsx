@@ -17,14 +17,28 @@ import {
   normalizeSeasonLength,
 } from '../../utils/calendarFormat';
 
-const STAT_KEYS = [
-  { key: 'str', code: 'STR', label: 'Strength', emoji: '💪' },
-  { key: 'per', code: 'PER', label: 'Perception', emoji: '👁️' },
-  { key: 'end', code: 'END', label: 'Endurance', emoji: '🛡️' },
-  { key: 'cha', code: 'CHA', label: 'Charisma', emoji: '🗣️' },
-  { key: 'int', code: 'INT', label: 'Intelligence', emoji: '🧠' },
-  { key: 'agi', code: 'AGI', label: 'Agility', emoji: '🏹' },
-  { key: 'luk', code: 'LUK', label: 'Luck', emoji: '🍀' },
+const STAT_KEYS_BY_CODE = {
+  STR: { key: 'str', code: 'STR', label: 'Strength', emoji: '💪' },
+  AGI: { key: 'agi', code: 'AGI', label: 'Agility', emoji: '🏹' },
+  END: { key: 'end', code: 'END', label: 'Endurance', emoji: '🛡️' },
+  INT: { key: 'int', code: 'INT', label: 'Intelligence', emoji: '🧠' },
+  PER: { key: 'per', code: 'PER', label: 'Perception', emoji: '👁️' },
+  CHA: { key: 'cha', code: 'CHA', label: 'Charisma', emoji: '🗣️' },
+  LUK: { key: 'luk', code: 'LUK', label: 'Luck', emoji: '🍀' },
+};
+
+const CREATOR_STAT_GROUPS = [
+  { id: 'body', labelKey: 'stats.group_body', fallback: 'Body', codes: ['STR', 'AGI', 'END'] },
+  { id: 'mind', labelKey: 'stats.group_mind', fallback: 'Mind', codes: ['INT', 'PER', 'CHA'] },
+  { id: 'fate', labelKey: 'stats.group_fate', fallback: 'Fate', codes: ['LUK'] },
+];
+
+const SUGGESTED_SPREAD_PRESETS = [
+  { id: 'vanguard', labelKey: 'creator.spread_vanguard', fallback: 'Vanguard', stats: { str: 3, agi: 2, end: 3, int: 1, per: 1, cha: 1, luk: 1 } },
+  { id: 'scholar', labelKey: 'creator.spread_scholar', fallback: 'Scholar', stats: { str: 1, agi: 1, end: 1, int: 3, per: 3, cha: 2, luk: 1 } },
+  { id: 'trickster', labelKey: 'creator.spread_trickster', fallback: 'Trickster', stats: { str: 1, agi: 3, end: 1, int: 1, per: 2, cha: 1, luk: 3 } },
+  { id: 'diplomat', labelKey: 'creator.spread_diplomat', fallback: 'Diplomat', stats: { str: 1, agi: 1, end: 2, int: 2, per: 2, cha: 3, luk: 1 } },
+  { id: 'balanced', labelKey: 'creator.spread_balanced', fallback: 'Balanced', stats: { str: 2, agi: 1, end: 2, int: 2, per: 2, cha: 2, luk: 1 } },
 ];
 
 const GENDER_OPTIONS = [
@@ -63,6 +77,7 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter, seasonLengt
   const creatorResId = useId();
 
   const [stats, setStats] = useState({ ...DEFAULT_STATS });
+  const [spreadPreset, setSpreadPreset] = useState('vanguard');
 
   const resetForm = useCallback(() => {
     setSubmitting(false);
@@ -79,6 +94,7 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter, seasonLengt
     setBirthdaySeason('');
     setBirthdayDay('');
     setStats({ ...DEFAULT_STATS });
+    setSpreadPreset('vanguard');
   }, []);
 
   useEffect(() => {
@@ -91,16 +107,16 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter, seasonLengt
   const totalAllocated = Object.values(stats).reduce((acc, v) => acc + Number(v || 1), 0);
   const pointsRemaining = maxTotalPoints - totalAllocated;
 
-  const derivedHp = 200 + stats.end * 100;
-  const derivedMp = 50 + stats.int * 20 + stats.end * 5;
+  const derivedHp = 200 + stats.end * 45;
+  const derivedMp = 45 + stats.int * 18 + stats.end * 5;
   const derivedCap = 30 + stats.str * 3;
-  // Level-1, gear-free mirrors of content/character_data.py + mechanics/combat/attributes.py.
+  // Level-1, gear-free mirrors of mechanics/attributes/vitals.py + mechanics/combat/attributes.py.
   const derivedAtk = 10 + stats.str * 10 + stats.agi * 2;
   const derivedMatk = 10 + stats.int * 10 + stats.per * 2;
   const derivedAcc = 60 + stats.per * 4 + stats.agi * 2;
   const derivedEva = 5 + stats.agi * 4 + stats.luk * 2;
   const derivedCrit = Math.min(15, 3 + stats.luk * 0.6).toFixed(1);
-  const derivedXp = (1 + 0.06 * stats.int).toFixed(2);
+  const derivedXp = '1.00';
 
   const effectiveGender = gender === '__custom__' ? customGender.trim() || 'Non-binary' : gender;
   const effectiveRace = race === '__custom__' ? customRace.trim() || 'Human' : race;
@@ -115,6 +131,12 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter, seasonLengt
   }, [physique, effectiveGender, stature, effectiveRace]);
 
   const handleResetStats = () => setStats({ ...DEFAULT_STATS });
+
+  const handleApplySuggestedSpread = (presetId = spreadPreset) => {
+    const preset =
+      SUGGESTED_SPREAD_PRESETS.find((p) => p.id === presetId) || SUGGESTED_SPREAD_PRESETS[0];
+    setStats({ ...preset.stats });
+  };
 
   const adjustStat = (key, delta) => {
     setStats((prev) => {
@@ -210,7 +232,7 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter, seasonLengt
             <div className="p-1.5 rounded-lg bg-fantasy-accent/15 text-fantasy-accent shrink-0">
               <Sparkles size={16} />
             </div>
-            <h2 className="font-rpg font-bold text-lg text-fantasy-accent truncate">
+            <h2 className="font-rpg font-bold text-lg text-fantasy-accent leading-snug break-words">
               {t('creator.title', 'Character Creation')}
             </h2>
           </div>
@@ -224,7 +246,7 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter, seasonLengt
           <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-1.5" aria-live="polite">
             {vitals.map(({ key, icon: Icon, tone, label, value }) => (
               <div key={key} className="rounded-lg bg-white/[0.03] border border-white/5 px-2 py-1.5 text-center">
-                <div className="text-[9px] uppercase tracking-wider text-gray-500 flex items-center justify-center gap-1 truncate">
+                <div className="text-[9px] uppercase tracking-wider text-gray-500 flex items-center justify-center gap-1 leading-snug break-words">
                   <Icon size={10} className={tone} /> {label}
                 </div>
                 <div className={`text-sm font-bold font-mono tabular-nums ${tone}`}>{value}</div>
@@ -487,11 +509,34 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter, seasonLengt
 
             {/* Attributes */}
             <div className="lg:col-span-7 lg:border-l lg:border-white/5 lg:pl-6">
-              <div className="flex items-center justify-between gap-2 mb-3">
-                <h3 className="text-[10px] uppercase tracking-[0.14em] font-semibold text-gray-500">
+              <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                <h3 className="text-[10px] uppercase tracking-[0.14em] font-semibold text-gray-500 leading-snug">
                   {t('creator.attributes_title', 'Attributes')}
                 </h3>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    aria-label={t('creator.suggested_spread_btn', 'Suggested Class Spread')}
+                    value={spreadPreset}
+                    onChange={(e) => {
+                      const nextId = e.target.value;
+                      setSpreadPreset(nextId);
+                      handleApplySuggestedSpread(nextId);
+                    }}
+                    className="h-7 rounded-lg bg-black/40 border border-white/10 px-2 text-[11px] text-gray-200 focus:outline-none focus:border-fantasy-accent/70"
+                  >
+                    {SUGGESTED_SPREAD_PRESETS.map((preset) => (
+                      <option key={preset.id} value={preset.id}>
+                        {t(preset.labelKey, preset.fallback)}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => handleApplySuggestedSpread(spreadPreset)}
+                    className="h-7 px-2.5 rounded-lg bg-fantasy-accent/15 hover:bg-fantasy-accent/25 border border-fantasy-accent/45 text-[11px] font-bold text-amber-200 transition-colors leading-snug"
+                  >
+                    {t('creator.suggested_spread_btn', 'Suggested Class Spread')}
+                  </button>
                   <button
                     type="button"
                     onClick={handleResetStats}
@@ -513,54 +558,64 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter, seasonLengt
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {STAT_KEYS.map((s) => {
-                  const val = stats[s.key] ?? 1;
-                  const tipId = `${creatorResId}-tip-${s.key}`;
-                  return (
-                    <div
-                      key={s.key}
-                      className="group relative flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white/[0.03] border border-white/5 hover:border-fantasy-accent/40 focus-within:border-fantasy-accent/40 transition-colors"
-                    >
-                      <div tabIndex={0} aria-describedby={tipId} className="flex items-center gap-2 min-w-0 cursor-help outline-none">
-                        <span className="text-sm shrink-0">{s.emoji}</span>
-                        <div className="truncate">
-                          <span className="text-xs font-bold text-gray-100">{s.code}</span>
-                          <span className="text-[11px] text-gray-500 ml-1.5">{t(`creator.stat_labels.${s.key}`, s.label)}</span>
-                        </div>
-                      </div>
-                      <div
-                        id={tipId}
-                        role="tooltip"
-                        className="pointer-events-none absolute left-2 right-2 bottom-full mb-1.5 z-20 rounded-lg bg-black/95 border border-white/10 px-2.5 py-1.5 text-[11px] leading-snug text-gray-300 shadow-xl opacity-0 translate-y-1 transition-all group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0"
-                      >
-                        {statEffects[s.code]}
-                      </div>
-
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => adjustStat(s.key, -1)}
-                          disabled={val <= 1}
-                          aria-label={`- ${s.code}`}
-                          className="w-6 h-6 rounded-md bg-black/40 border border-white/10 text-gray-200 hover:border-fantasy-accent disabled:opacity-30 text-xs font-bold flex items-center justify-center"
-                        >
-                          −
-                        </button>
-                        <span className="w-5 text-center font-mono tabular-nums text-sm font-bold text-fantasy-accent">{val}</span>
-                        <button
-                          type="button"
-                          onClick={() => adjustStat(s.key, 1)}
-                          disabled={pointsRemaining <= 0 || val >= 10}
-                          aria-label={`+ ${s.code}`}
-                          className="w-6 h-6 rounded-md bg-black/40 border border-white/10 text-gray-200 hover:border-fantasy-accent disabled:opacity-30 text-xs font-bold flex items-center justify-center"
-                        >
-                          +
-                        </button>
-                      </div>
+              <div className="space-y-3">
+                {CREATOR_STAT_GROUPS.map((group) => (
+                  <div key={group.id} className="space-y-1.5">
+                    <div className="text-[10px] uppercase tracking-[0.14em] font-semibold text-gray-400 leading-snug">
+                      {t(group.labelKey, group.fallback)}
                     </div>
-                  );
-                })}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {group.codes.map((code) => {
+                        const s = STAT_KEYS_BY_CODE[code];
+                        const val = stats[s.key] ?? 1;
+                        const tipId = `${creatorResId}-tip-${s.key}`;
+                        return (
+                          <div
+                            key={s.key}
+                            className="group relative flex items-center justify-between gap-2 px-3 py-2 rounded-lg bg-white/[0.03] border border-white/5 hover:border-fantasy-accent/40 focus-within:border-fantasy-accent/40 transition-colors"
+                          >
+                            <div tabIndex={0} aria-describedby={tipId} className="flex items-center gap-2 min-w-0 cursor-help outline-none">
+                              <span className="text-sm shrink-0">{s.emoji}</span>
+                              <div className="min-w-0 leading-snug break-words">
+                                <span className="text-xs font-bold text-gray-100">{s.code}</span>
+                                <span className="text-[11px] text-gray-500 ml-1.5">{t(`creator.stat_labels.${s.key}`, s.label)}</span>
+                              </div>
+                            </div>
+                            <div
+                              id={tipId}
+                              role="tooltip"
+                              className="pointer-events-none absolute left-2 right-2 bottom-full mb-1.5 z-20 rounded-lg bg-black/95 border border-white/10 px-2.5 py-1.5 text-[11px] leading-snug text-gray-300 shadow-xl opacity-0 translate-y-1 transition-all group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0"
+                            >
+                              {statEffects[s.code]}
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => adjustStat(s.key, -1)}
+                                disabled={val <= 1}
+                                aria-label={`- ${s.code}`}
+                                className="w-6 h-6 rounded-md bg-black/40 border border-white/10 text-gray-200 hover:border-fantasy-accent disabled:opacity-30 text-xs font-bold flex items-center justify-center"
+                              >
+                                −
+                              </button>
+                              <span className="w-5 text-center font-mono tabular-nums text-sm font-bold text-fantasy-accent">{val}</span>
+                              <button
+                                type="button"
+                                onClick={() => adjustStat(s.key, 1)}
+                                disabled={pointsRemaining <= 0 || val >= 10}
+                                aria-label={`+ ${s.code}`}
+                                className="w-6 h-6 rounded-md bg-black/40 border border-white/10 text-gray-200 hover:border-fantasy-accent disabled:opacity-30 text-xs font-bold flex items-center justify-center"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
               </div>
             </div>
           </div>

@@ -39,6 +39,7 @@ const GameLeftDrawerContent = ({
   kickPartyMember = null,
   leaveCoopSession = null,
   allocateStatPoint,
+  respecAttributes = null,
   refreshCharacter,
   handleAction,
   handleFastTravel,
@@ -232,6 +233,7 @@ const GameLeftDrawerContent = ({
             scenario={session?.scenario || character?.scenario}
             playerProfile={session?.player_profile || null}
             onAllocateStat={allocateStatPoint}
+            onRespecAttributes={respecAttributes}
             onCastSpell={handleCastSpell}
             onRefreshCharacter={refreshCharacter}
             processingTurn={processingTurn}

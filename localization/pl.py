@@ -1442,3 +1442,210 @@ CONSUMABLE_FEEDBACK_TEMPLATES = {
     "sobered_up": "Rozwiano upojenie i wyostrzono zmysły.",
     "study_shield_absorbed": "{drink} osłonił cię przed Zmęczeniem Nauką.",
 }
+
+CORE_ATTRIBUTE_LABELS = {
+    "core_attributes": "Główne Atrybuty",
+    "group_body": "Ciało",
+    "group_mind": "Umysł",
+    "group_fate": "Los",
+    "STR": "Siła",
+    "AGI": "Zręczność",
+    "END": "Wytrzymałość",
+    "INT": "Inteligencja",
+    "PER": "Percepcja",
+    "CHA": "Charyzma",
+    "LUK": "Szczęście",
+    "apex_badge": "APOGEUM",
+    "retrain_attributes": "Przekuj Atrybuty",
+    "threat_gap_formidable": "Groźny",
+    "threat_gap_overwhelming": "Przytłaczający",
+    "level_up_title": "Awans Poziomu!",
+    "apex_eligible": "Dostępne Apogeum 11!"
+}
+
+APTITUDE_BUILD_LABELS = {
+    "generalist": "Wszechstronny",
+    "vanguard": "Awangarda",
+    "duelist": "Pojedynkowicz",
+    "sentinel": "Strażnik",
+    "warlord": "Wódz",
+    "battlemage": "Mag Bitewny",
+    "brawler": "Zawadiaka",
+    "skirmisher": "Harcownik",
+    "scout": "Zwiadowca",
+    "swashbuckler": "Szermierz",
+    "spellblade": "Zaklęte Ostrze",
+    "trickster": "Szalbierz",
+    "warden": "Opiekun",
+    "anchor": "Ostoja",
+    "bastion_scholar": "Uczony Bastionu",
+    "survivor": "Ocalały",
+    "strategist": "Strateg",
+    "diplomat": "Dyplomata",
+    "prodigy": "Cudowne Dziecko",
+    "envoy": "Wysłannik",
+    "opportunist": "Oportunista",
+    "charmer": "Uwodziciel",
+    "apex_str": "Tytan",
+    "apex_agi": "Fantom",
+    "apex_end": "Niezłomny",
+    "apex_int": "Arcyumysł",
+    "apex_per": "Sokole Oko",
+    "apex_cha": "Suweren",
+    "apex_luk": "Wybraniec Losu"
+}
+
+ATTRIBUTE_ALLOCATION_MESSAGES = {
+    "apex_confirm_required": "Wniebowstąpienie Apogeum 11 wymaga wyraźnego potwierdzenia.",
+    "apex_level_locked": "Apogeum 11 wymaga poziomu {min_level} lub wyższego.",
+    "apex_insufficient_points": "Apogeum 11 wymaga {cost} niewydanych punktów atrybutów.",
+    "apex_already_claimed": "Inny atrybut zajął już jedyne miejsce Apogeum 11 tej postaci.",
+    "in_combat_sim": "Nie można przekuć atrybutów w Symulatorze Walki.",
+    "in_desire_room": "Nie można przekuć atrybutów w Komnacie Pragnień.",
+    "in_combat": "Nie można przekuć atrybutów podczas aktywnej walki.",
+    "not_in_safe_hub": "Przekucie jest dostępne tylko w bezpiecznym schronieniu (dom, klinika, świątynia, dojo, kwatera).",
+    "insufficient_gold": "Za mało złota (wymagane {gold}G)."
+}
+
+ATTRIBUTE_BREAKPOINT_LABELS = {
+    "str_4": {
+        "title": "Pewny Chwyt",
+        "combat": "+5% niszczenia równowagi i +5 miejsc w ekwipunku.",
+        "non_combat": "+5 miejsc i +1 do testów Atletyki / WF."
+    },
+    "str_7": {
+        "title": "Miażdżąca Siła",
+        "combat": "+10% obrażeń ciężkiej broni i +10% odporności na powalenie.",
+        "non_combat": "-15% zmęczenia fizycznego i +1 do testów Odważnych / Sportowych."
+    },
+    "str_10": {
+        "title": "Kolos",
+        "combat": "+10% przebicia pancerza ciężką bronią/wręcz i +15% odp. na zachwianie.",
+        "non_combat": "+10 miejsc, łatwa praca fizyczna i +1 do Obecności Fizycznej."
+    },
+    "str_11": {
+        "title": "Tytan",
+        "combat": "+15% przebicia, zachwianie przy kryt. oraz +2 Zastraszanie/Odwaga.",
+        "non_combat": "Dominuje próby fizyczne (+2 Atletyka/Odwaga/Zastraszanie)."
+    },
+    "agi_4": {
+        "title": "Szybki Krok",
+        "combat": "+6 Inicjatywy i +4 Uniku.",
+        "non_combat": "-4 hałasu skradania i +1 do Zręcznej Riposty / Wykorzystania Chwili."
+    },
+    "agi_7": {
+        "title": "Rozmycie",
+        "combat": "8% szansy na cios drugą ręką i +10 skradania.",
+        "non_combat": "+10 skradania i +1 do Ucieczki / Omijania Godziny Policyjnej."
+    },
+    "agi_10": {
+        "title": "Strumień",
+        "combat": "+12 Inicjatywy i +10% kryt. kontry po pierwszym uniku.",
+        "non_combat": "-10% kosztu energii towarzyskiej przy przekomarzaniu."
+    },
+    "agi_11": {
+        "title": "Fantom",
+        "combat": "+35 Inicjatywy w 1. rundzie, +10 Uniku, 15% ciosu drugą ręką, +2 Skradanie/Ucieczka.",
+        "non_combat": "Swobodne wyjście z niezręcznych scen i +2 Skradanie/Ucieczka."
+    },
+    "end_4": {
+        "title": "Żelazne Płuca",
+        "combat": "+2 Obr. Fiz. i +10% odporności na zagrożenia.",
+        "non_combat": "-25% czasu zmęczenia nauką, limit kary -6, -25% dyskomfortu pogody."
+    },
+    "end_7": {
+        "title": "Drugi Oddech",
+        "combat": "Min. 4 regeneracji PŻ (+1 za END pow. 6) i -3% kary nauki.",
+        "non_combat": "-50% czasu zmęczenia nauką, limit -4 i +1 do Opanowania."
+    },
+    "end_10": {
+        "title": "Bastion",
+        "combat": "+10% odp. na ogłuszenie i powalenie oraz -5% otrzymywanych obrażeń.",
+        "non_combat": "Odporność na wypalenie nauką i +15 energii towarzyskiej."
+    },
+    "end_11": {
+        "title": "Niezłomny",
+        "combat": "Raz na walkę Hart (+6 Obr.), pełna odp. na pogodę, -50% zmęczenia nauką.",
+        "non_combat": "Pełna odp. na pogodę i zmęczenie nauką, +25 energii, +2 Opanowanie."
+    },
+    "int_4": {
+        "title": "Ostre Skupienie",
+        "combat": "+1 regen. PM oraz +5% mocy zaklęć i efektów.",
+        "non_combat": "+10% postępu nauki akademickiej."
+    },
+    "int_7": {
+        "title": "Przenikliwy",
+        "combat": "-1 kosztu PM zaklęć i +1 do Tropów / Badań / Egzaminów.",
+        "non_combat": "Premia wydajności nauki i +1 do Tropów / Badań / Egzaminów."
+    },
+    "int_10": {
+        "title": "Mistrz Arkanów",
+        "combat": "+8% kryt. zaklęć i +20% wybuchu reakcji żywiołów.",
+        "non_combat": "+20% postępu nauki i dodatkowe spostrzeżenia przy badaniu."
+    },
+    "int_11": {
+        "title": "Arcyumysł",
+        "combat": "-15% PM, +15% mocy zaklęć, +10% odp. magicznej, +2 Nauka/Tropy.",
+        "non_combat": "Automatyczne wykrywanie sprzeczności, mistrzostwo egzaminów (+2 Nauka/Debata)."
+    },
+    "per_4": {
+        "title": "Bystre Oko",
+        "combat": "+4 Celności i +5% obrażeń kryt.",
+        "non_combat": "+1 do testów Szczegółów i Badania."
+    },
+    "per_7": {
+        "title": "Analityczne Spojrzenie",
+        "combat": "Auto-odkrycie 1. etapu akt i 1 słabości, +5% przebicia.",
+        "non_combat": "Auto-odkrycie 1. etapu akt i +1 Wykrywanie Kłamstw / Blef."
+    },
+    "per_10": {
+        "title": "Sokoli Wzrok",
+        "combat": "+10% przebicia, +10% obr. kryt., brak chybień od oślepienia.",
+        "non_combat": "Wczesne wyczucie zmiany nastroju i +1 Czytanie Intencji."
+    },
+    "per_11": {
+        "title": "Sokole Oko",
+        "combat": "Skan wszystkich słabości, +15% obr. kryt., +10% przebicia, +2 PER/Kłamstwa.",
+        "non_combat": "Pasywny odczyt ukrytej postury i motywów (+2 PER/Intencje)."
+    },
+    "cha_4": {
+        "title": "Budujący Głos",
+        "combat": "+5% ataku towarzyszy (lub +4% pertraktacji solo).",
+        "non_combat": "+1 sympatii za codzienne wyjście i 5% zniżki w sklepie."
+    },
+    "cha_7": {
+        "title": "Zaufany Lider",
+        "combat": "+6 celności towarzyszy, +10% obr. synergii (lub +10% odp. morale solo).",
+        "non_combat": "-10% zużycia energii towarzyskiej i +1 Przekonywanie/Urok/Blef."
+    },
+    "cha_10": {
+        "title": "Władcza Prezencja",
+        "combat": "-1 ST pertraktacji i 8% zniżki w sklepie.",
+        "non_combat": "8% zniżki w sklepie oraz -1 ST Przywództwa i Wyjaśniania Spraw."
+    },
+    "cha_11": {
+        "title": "Suweren",
+        "combat": "+15% ataku towarzyszy, +1 limit synergii, maks. pertraktacje, 15% zniżki, +2 Społeczne.",
+        "non_combat": "15% zniżki, -20% zużycia energii, swoboda w tłumie, +2 Społeczne/Przywództwo."
+    },
+    "luk_4": {
+        "title": "Szczęśliwy Traf",
+        "combat": "+4% szansy na kryt. i +10% wagi rzadszych łupów.",
+        "non_combat": "+5% szansy na rzadkie znaleziska."
+    },
+    "luk_7": {
+        "title": "Łut Szczęścia",
+        "combat": "Raz na walkę ratunek Szczęśliwego Trafu.",
+        "non_combat": "-15% ryzyka kryt. porażki poza walką i +10% wypłaty z pracy."
+    },
+    "luk_10": {
+        "title": "Fartowny",
+        "combat": "+6% szansy na kryt. i +20% wagi rzadkich łupów.",
+        "non_combat": "+15% na rzadkie znaleziska i wyjście z niezręcznych wpadek."
+    },
+    "luk_11": {
+        "title": "Wybraniec Losu",
+        "combat": "Raz na walkę cud Losu, +25% mitycznych łupów, +2 LUK/Dzika Karta.",
+        "non_combat": "Brak kryt. porażek przy 50%+ szans, +25% rzadkich znalezisk, +2 LUK."
+    }
+}

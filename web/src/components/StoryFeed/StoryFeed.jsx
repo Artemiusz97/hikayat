@@ -12,10 +12,100 @@ import {
   History,
   PlayCircle,
   Skull,
+  Sparkles,
   Square,
   Swords,
   Volume2,
 } from 'lucide-react';
+
+function LevelUpBanner({ summary }) {
+  const { t } = useTranslation();
+  if (!summary || typeof summary !== 'object') return null;
+
+  const fromLvl = Number(summary.from_level || 1);
+  const toLvl = Number(summary.to_level || fromLvl + 1);
+  const hpGain = Number(summary.hp_gain || 0);
+  const mpGain = Number(summary.mp_gain || 0);
+  const pointsGained = Number(summary.points_gained || 0);
+  const unlockedBps = Array.isArray(summary.unlocked_breakpoints)
+    ? summary.unlocked_breakpoints
+    : [];
+  const apexNewlyEligible = Boolean(summary.apex_newly_eligible);
+
+  return (
+    <div
+      data-testid="level-up-banner"
+      role="status"
+      className="my-3 rounded-xl border border-amber-400/55 bg-gradient-to-r from-amber-950/60 via-amber-900/35 to-amber-950/60 px-3.5 py-2.5 text-xs text-amber-100 shadow-sm space-y-1.5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 font-rpg font-bold text-amber-300 uppercase tracking-wider leading-snug">
+          <Sparkles size={14} className="text-amber-300 shrink-0" aria-hidden="true" />
+          <span>{t('feed.level_up_banner_title', 'Level Up!')}</span>
+        </div>
+        <span className="font-mono font-bold text-amber-200 px-2 py-0.5 rounded bg-black/40 border border-amber-400/40 leading-snug">
+          {t('feed.level_up_range', {
+            from: fromLvl,
+            to: toLvl,
+            defaultValue: `Lv.${fromLvl} → Lv.${toLvl}`,
+          })}
+        </span>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
+        {hpGain > 0 && (
+          <span className="px-2 py-0.5 rounded bg-emerald-950/65 border border-emerald-600/50 text-emerald-200 leading-snug">
+            {t('feed.level_up_hp_gain', { hp: hpGain, defaultValue: `+${hpGain} Max HP` })}
+          </span>
+        )}
+        {mpGain > 0 && (
+          <span className="px-2 py-0.5 rounded bg-sky-950/65 border border-sky-600/50 text-sky-200 leading-snug">
+            {t('feed.level_up_mp_gain', { mp: mpGain, defaultValue: `+${mpGain} Max MP` })}
+          </span>
+        )}
+        {pointsGained > 0 && (
+          <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/55 text-amber-200 font-bold leading-snug">
+            {pointsGained === 1
+              ? t('feed.level_up_points_one', {
+                  count: pointsGained,
+                  defaultValue: `+${pointsGained} Attribute Point`,
+                })
+              : t('feed.level_up_points_other', {
+                  count: pointsGained,
+                  defaultValue: `+${pointsGained} Attribute Points`,
+                })}
+          </span>
+        )}
+        {apexNewlyEligible && (
+          <span className="px-2 py-0.5 rounded bg-gradient-to-r from-amber-500/35 to-yellow-500/35 border border-amber-300 text-amber-100 font-extrabold leading-snug">
+            {t('feed.level_up_apex_eligible', 'Tier-11 Apex Available!')}
+          </span>
+        )}
+      </div>
+
+      {unlockedBps.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 pt-0.5">
+          {unlockedBps.map((bp, bIdx) => {
+            const bpTitle = bp?.id
+              ? t(`attr.breakpoint.${bp.id}.title`, bp.title || bp.id)
+              : bp?.title || '';
+            return (
+              <span
+                key={bp?.id || bIdx}
+                className="px-2 py-0.5 rounded bg-indigo-950/65 border border-indigo-500/55 text-indigo-100 text-[10.5px] font-semibold leading-snug break-words"
+              >
+                {t('feed.level_up_breakpoint_unlocked', {
+                  title: bpTitle,
+                  defaultValue: `Unlocked: ${bpTitle}`,
+                })}
+              </span>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const StoryFeed = ({
   history,
@@ -323,9 +413,25 @@ const StoryFeed = ({
                           </span>
                         )}
                       </div>
-                      <span className="text-[10px] font-mono tabular-nums text-red-300 shrink-0">
-                        Lv.{monster.level || 1}
-                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {!isDefeated && monster.threat_gap_tier && (
+                          <span
+                            data-testid="story-threat-gap-badge"
+                            className={`px-1.5 py-0.5 rounded border text-[9.5px] font-bold uppercase tracking-wider leading-none ${
+                              monster.threat_gap_tier === 'overwhelming'
+                                ? 'bg-rose-950/85 border-rose-500/80 text-rose-200'
+                                : 'bg-amber-950/85 border-amber-500/75 text-amber-200'
+                            }`}
+                          >
+                            {monster.threat_gap_tier === 'overwhelming'
+                              ? t('combat.threat_gap_overwhelming', 'Overwhelming')
+                              : t('combat.threat_gap_formidable', 'Formidable')}
+                          </span>
+                        )}
+                        <span className="text-[10px] font-mono tabular-nums text-red-300 shrink-0">
+                          Lv.{monster.level || 1}
+                        </span>
+                      </div>
                     </div>
 
                     {showEnemyHp && (
@@ -635,6 +741,11 @@ const StoryFeed = ({
                     onToggleReadAloudTurn ? () => onToggleReadAloudTurn(entry, turnKey) : null
                   }
                 />
+                {(entry?.level_up_summary || entry?.outcome?.level_up_summary) && (
+                  <LevelUpBanner
+                    summary={entry?.level_up_summary || entry?.outcome?.level_up_summary}
+                  />
+                )}
                 {(entry?.combat_report || entry?.outcome?.combat_report) && (
                   <CombatReportCard
                     report={entry.combat_report || entry.outcome.combat_report}

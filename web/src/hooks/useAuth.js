@@ -72,6 +72,8 @@ export const useAuth = () => {
   const activeSessionIdRef = useRef(null);
   const userRef = useRef(user);
   userRef.current = user;
+  const characterRef = useRef(character);
+  characterRef.current = character;
 
   const cancelAuthFetches = useCallback(() => {
     charFetchSeqRef.current += 1;
@@ -568,11 +570,40 @@ export const useAuth = () => {
     return () => window.removeEventListener('storage', handleStorage);
   }, [cancelAuthFetches]);
 
-  const allocateStatPoint = async (stat) => {
-    if (!user?.user_id) return null;
+  const allocateStatPoint = async (
+    stat,
+    { confirmApex = false, sessionId = undefined, characterId = undefined } = {}
+  ) => {
+    const curUser = userRef.current;
+    if (!curUser?.user_id) return null;
+    const effSessionId = sessionId !== undefined ? sessionId : activeSessionIdRef.current;
+    const effCharacterId = characterId !== undefined ? characterId : characterRef.current?.id;
     const res = await apiCall('/api/character/allocate', {
       method: 'POST',
-      body: JSON.stringify({ user_id: user.user_id, stat }),
+      body: JSON.stringify({
+        user_id: curUser.user_id,
+        stat,
+        confirm_apex: Boolean(confirmApex),
+        ...(isValidSessionId(effSessionId) ? { session_id: Number(effSessionId) } : {}),
+        ...(effCharacterId ? { character_id: Number(effCharacterId) } : {}),
+      }),
+    });
+    await fetchActiveCharacter();
+    return res;
+  };
+
+  const respecAttributes = async (sessionId = undefined, characterId = undefined) => {
+    const curUser = userRef.current;
+    if (!curUser?.user_id) return null;
+    const effSessionId = sessionId !== undefined ? sessionId : activeSessionIdRef.current;
+    const effCharacterId = characterId !== undefined ? characterId : characterRef.current?.id;
+    const res = await apiCall('/api/character/respec', {
+      method: 'POST',
+      body: JSON.stringify({
+        user_id: curUser.user_id,
+        ...(isValidSessionId(effSessionId) ? { session_id: Number(effSessionId) } : {}),
+        ...(effCharacterId ? { character_id: Number(effCharacterId) } : {}),
+      }),
     });
     await fetchActiveCharacter();
     return res;
@@ -642,6 +673,7 @@ export const useAuth = () => {
     switchCharacter,
     deleteCharacter,
     allocateStatPoint,
+    respecAttributes,
     refreshCharacter,
     refreshCharacters,
   };

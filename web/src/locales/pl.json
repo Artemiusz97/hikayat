@@ -70,7 +70,7 @@
     "per_desc": "Celność na dystans i wykrywanie ukrytych wskazówek",
     "end_desc": "Maksymalne PŻ, niewielki bonus PM i próg redukcji obrażeń",
     "cha_desc": "Testy socjalne, zniżki handlowe i perswazja",
-    "int_desc": "Maksymalne PM (głównie), moc magiczna i mnożnik PD",
+    "int_desc": "Maks. PM (główny), moc magiczna i bystrość umysłu",
     "agi_desc": "Uniki, szybkość ataku i inicjatywa w walce",
     "luk_desc": "Szansa na trafienie krytyczne i rzadkie łupy",
     "hp": "Zdrowie",
@@ -85,7 +85,6 @@
     "unspent_points_one": "{{count}} niewydany punkt!",
     "unspent_points_other": "{{count}} niewydane punkty!",
     "allocate_below": "Przydziel poniżej",
-    "special_attributes": "Atrybuty S.P.E.C.I.A.L.",
     "slots_label": "Miejsca",
     "add": "Dodaj",
     "combat_tactical_stats": "Statystyki Bojowe i Taktyczne",
@@ -98,7 +97,57 @@
       "festival_attire": "Strój festiwalowy",
       "spirit_court": "Dwór Duchów",
       "domain": "Domena"
-    }
+    },
+    "core_attributes": "Główne Atrybuty",
+    "group_body": "Ciało",
+    "group_mind": "Umysł",
+    "group_fate": "Los",
+    "apex_badge": "APOGEUM",
+    "aptitude_crest_label": "Predyspozycja",
+    "active_breakpoints": "Aktywne Progi",
+    "no_active_breakpoints": "Osiągnij 4, 7 lub 10 w atrybucie, aby odblokować pasywne progi.",
+    "tier_label": "Próg {{tier}}",
+    "unlocks_breakpoint": "Odblokowuje Próg {{tier}}: {{title}}",
+    "over_capacity_banner": "Przeciążenie: wyrzuć lub schowaj przedmioty, aby odzyskać pełną mobilność.",
+    "delta_hp": "+{{val}} PŻ",
+    "delta_mp": "+{{val}} PM",
+    "delta_hp_regen": "+{{val}} PŻ/t",
+    "delta_mp_regen": "+{{val}} PM/t",
+    "delta_check": "+{{val}}% Test",
+    "delta_dt": "+{{val}} Obr. Fiz.",
+    "delta_hazard_res": "+{{val}}% Odp. Zagrożenia",
+    "delta_eva": "+{{val}} Unik",
+    "delta_acc": "+{{val}} Celność",
+    "delta_crit": "+{{val}}% Kryt.",
+    "delta_crit_dmg": "+{{val}}% Obr. Kryt.",
+    "delta_spell_potency": "+{{val}}% Moc Zaklęć",
+    "delta_init": "+{{val}} Inicjatywa",
+    "delta_carry": "+{{val}} Miejsca",
+    "delta_academic": "+{{val}}% Nauka",
+    "delta_discount": "+{{val}}% Zniżka",
+    "apex_modal_title": "Wniebowstąpienie Apogeum (Poziom 11)",
+    "apex_modal_subtitle": "{{stat}} → 11 ({{title}})",
+    "apex_cost_label": "Koszt: 2 Punkty Atrybutów",
+    "apex_permanent_warning": "Trwały wybór: każda postać może zdobyć tylko jeden atrybut Apogeum 11, który pozostaje zablokowany przy resecie.",
+    "apex_combat_passive": "Efekt Bojowy",
+    "apex_world_passive": "Efekt Świata i Rozmów",
+    "apex_confirm_btn": "Awansuj do Apogeum (-2 pkt)",
+    "apex_blocked_level": "Wymaga 15+ poziomu",
+    "apex_blocked_points": "Wymaga 2 niewydanych punktów atrybutów",
+    "apex_blocked_claimed": "Apogeum 11 zostało już wybrane dla innego atrybutu",
+    "retrain_attributes": "Przekuj Atrybuty",
+    "respec_modal_title": "Przekuj Główne Atrybuty",
+    "respec_free_badge": "Darmowe (Pierwszy Reset)",
+    "respec_gold_cost": "Koszt: {{gold}}G",
+    "respec_time_cost": "Czas: +{{minutes}}m",
+    "respec_desc": "Zresetuj wszystkie atrybuty poza Apogeum do 1 i odzyskaj wydane punkty.",
+    "respec_apex_locked_note": "Twój atrybut Apogeum ({{stat}}) pozostaje trwale zablokowany.",
+    "respec_confirm_btn": "Potwierdź Reset",
+    "respec_blocked_in_combat": "Nie można przekuć atrybutów podczas walki.",
+    "respec_blocked_in_combat_sim": "Nie można przekuć atrybutów w Symulatorze Walki.",
+    "respec_blocked_in_desire_room": "Nie można przekuć atrybutów w Komnacie Pragnień.",
+    "respec_blocked_not_safe_hub": "Przekucie jest dostępne tylko w bezpiecznym schronieniu (dom, klinika, świątynia, dojo lub kwatera).",
+    "respec_blocked_insufficient_gold": "Za mało złota (wymagane {{gold}}G)."
   },
   "combat": {
     "attack": "Atak",
@@ -286,7 +335,9 @@
       "standard_hint": "Bazowe tempo, PM i moc",
       "overcast_hint": "-25 INIC • 1.50x PM • 1.40x Moc • +1t Efekt",
       "locked_standard": "Zablokowano na Standard"
-    }
+    },
+    "threat_gap_formidable": "Groźny",
+    "threat_gap_overwhelming": "Przytłaczający"
   },
   "inventory": {
     "all": "Wszystkie",
@@ -2700,7 +2751,15 @@
     "reroll_illustration": "Wygeneruj ilustrację ponownie",
     "regenerating": "Odświeżanie...",
     "reroll": "Przelosuj",
-    "close_preview": "Zamknij podgląd (Esc)"
+    "close_preview": "Zamknij podgląd (Esc)",
+    "level_up_banner_title": "Awans Poziomu!",
+    "level_up_range": "Poz.{{from}} → Poz.{{to}}",
+    "level_up_hp_gain": "+{{hp}} Maks. PŻ",
+    "level_up_mp_gain": "+{{mp}} Maks. PM",
+    "level_up_points_one": "+{{count}} Punkt Atrybutu",
+    "level_up_points_other": "+{{count}} Punkty Atrybutów",
+    "level_up_breakpoint_unlocked": "Odblokowano: {{title}}",
+    "level_up_apex_eligible": "Dostępne Apogeum 11!"
   },
   "creator": {
     "name_placeholder": "np. Alistair, Lyra, Kael...",
@@ -2756,7 +2815,7 @@
       "PER": "Percepcja wpływa na celność, spostrzegawczość i wykrywanie ukrytych obiektów.",
       "END": "Wytrzymałość decyduje o punktach życia (PŻ), niewielkim bonusie PM, kondycji oraz odporności na obrażenia i trucizny.",
       "CHA": "Charyzma poprawia relacje społeczne, perswazję oraz ceny w handlu.",
-      "INT": "Inteligencja zwiększa maksymalne PM, zdolności magiczne, hakowanie, szybkość nauki i punkty umiejętności.",
+      "INT": "Inteligencja zwiększa Maks. PM, moc magiczną, badania i testy analityczne.",
       "AGI": "Zwinność zwiększa uniki, skradanie, inicjatywę w walce oraz szybkość ruchu.",
       "LUK": "Szczęście wpływa na szansę trafienia krytycznego, rzadkie łupy i zdarzenia losowe."
     },
@@ -2771,7 +2830,13 @@
     "birthday_season_label": "Pora urodzin",
     "birthday_day_label": "Dzień urodzin",
     "birthday_unset": "Nie ustawiono (opcjonalnie)",
-    "birthday_day_unset": "Dzień"
+    "birthday_day_unset": "Dzień",
+    "suggested_spread_btn": "Sugerowany Rozkład Klasy",
+    "spread_vanguard": "Awangarda",
+    "spread_scholar": "Uczony",
+    "spread_trickster": "Szalbierz",
+    "spread_diplomat": "Dyplomata",
+    "spread_balanced": "Zbalansowany"
   },
   "folklore": {
     "kitsune_spirit_merchant": "Duchowa Apteka Inari",
@@ -4409,5 +4474,180 @@
     "badge_covert": "Skryte",
     "badge_intimate": "Intymne",
     "replaces_slot_hint": "Zastępuje aktywną premię: {{slot}}"
+  },
+  "attr": {
+    "aptitude": {
+      "generalist": "Wszechstronny",
+      "vanguard": "Awangarda",
+      "duelist": "Pojedynkowicz",
+      "sentinel": "Strażnik",
+      "warlord": "Wódz",
+      "battlemage": "Mag Bitewny",
+      "brawler": "Zawadiaka",
+      "skirmisher": "Harcownik",
+      "scout": "Zwiadowca",
+      "swashbuckler": "Szermierz",
+      "spellblade": "Zaklęte Ostrze",
+      "trickster": "Szalbierz",
+      "warden": "Opiekun",
+      "anchor": "Ostoja",
+      "bastion_scholar": "Uczony Bastionu",
+      "survivor": "Ocalały",
+      "strategist": "Strateg",
+      "diplomat": "Dyplomata",
+      "prodigy": "Cudowne Dziecko",
+      "envoy": "Wysłannik",
+      "opportunist": "Oportunista",
+      "charmer": "Uwodziciel",
+      "apex_str": "Tytan",
+      "apex_agi": "Fantom",
+      "apex_end": "Niezłomny",
+      "apex_int": "Arcyumysł",
+      "apex_per": "Sokole Oko",
+      "apex_cha": "Suweren",
+      "apex_luk": "Wybraniec Losu"
+    },
+    "breakpoint": {
+      "str_4": {
+        "title": "Pewny Chwyt",
+        "combat": "+5% niszczenia równowagi i +5 miejsc w ekwipunku.",
+        "non_combat": "+5 miejsc i +1 do testów Atletyki / WF."
+      },
+      "str_7": {
+        "title": "Miażdżąca Siła",
+        "combat": "+10% obrażeń ciężkiej broni i +10% odporności na powalenie.",
+        "non_combat": "-15% zmęczenia fizycznego i +1 do testów Odważnych / Sportowych."
+      },
+      "str_10": {
+        "title": "Kolos",
+        "combat": "+10% przebicia pancerza ciężką bronią/wręcz i +15% odp. na zachwianie.",
+        "non_combat": "+10 miejsc, łatwa praca fizyczna i +1 do Obecności Fizycznej."
+      },
+      "str_11": {
+        "title": "Tytan",
+        "combat": "+15% przebicia, zachwianie przy kryt. oraz +2 Zastraszanie/Odwaga.",
+        "non_combat": "Dominuje próby fizyczne (+2 Atletyka/Odwaga/Zastraszanie)."
+      },
+      "agi_4": {
+        "title": "Szybki Krok",
+        "combat": "+6 Inicjatywy i +4 Uniku.",
+        "non_combat": "-4 hałasu skradania i +1 do Zręcznej Riposty / Wykorzystania Chwili."
+      },
+      "agi_7": {
+        "title": "Rozmycie",
+        "combat": "8% szansy na cios drugą ręką i +10 skradania.",
+        "non_combat": "+10 skradania i +1 do Ucieczki / Omijania Godziny Policyjnej."
+      },
+      "agi_10": {
+        "title": "Strumień",
+        "combat": "+12 Inicjatywy i +10% kryt. kontry po pierwszym uniku.",
+        "non_combat": "-10% kosztu energii towarzyskiej przy przekomarzaniu."
+      },
+      "agi_11": {
+        "title": "Fantom",
+        "combat": "+35 Inicjatywy w 1. rundzie, +10 Uniku, 15% ciosu drugą ręką, +2 Skradanie/Ucieczka.",
+        "non_combat": "Swobodne wyjście z niezręcznych scen i +2 Skradanie/Ucieczka."
+      },
+      "end_4": {
+        "title": "Żelazne Płuca",
+        "combat": "+2 Obr. Fiz. i +10% odporności na zagrożenia.",
+        "non_combat": "-25% czasu zmęczenia nauką, limit kary -6, -25% dyskomfortu pogody."
+      },
+      "end_7": {
+        "title": "Drugi Oddech",
+        "combat": "Min. 4 regeneracji PŻ (+1 za END pow. 6) i -3% kary nauki.",
+        "non_combat": "-50% czasu zmęczenia nauką, limit -4 i +1 do Opanowania."
+      },
+      "end_10": {
+        "title": "Bastion",
+        "combat": "+10% odp. na ogłuszenie i powalenie oraz -5% otrzymywanych obrażeń.",
+        "non_combat": "Odporność na wypalenie nauką i +15 energii towarzyskiej."
+      },
+      "end_11": {
+        "title": "Niezłomny",
+        "combat": "Raz na walkę Hart (+6 Obr.), pełna odp. na pogodę, -50% zmęczenia nauką.",
+        "non_combat": "Pełna odp. na pogodę i zmęczenie nauką, +25 energii, +2 Opanowanie."
+      },
+      "int_4": {
+        "title": "Ostre Skupienie",
+        "combat": "+1 regen. PM oraz +5% mocy zaklęć i efektów.",
+        "non_combat": "+10% postępu nauki akademickiej."
+      },
+      "int_7": {
+        "title": "Przenikliwy",
+        "combat": "-1 kosztu PM zaklęć i +1 do Tropów / Badań / Egzaminów.",
+        "non_combat": "Premia wydajności nauki i +1 do Tropów / Badań / Egzaminów."
+      },
+      "int_10": {
+        "title": "Mistrz Arkanów",
+        "combat": "+8% kryt. zaklęć i +20% wybuchu reakcji żywiołów.",
+        "non_combat": "+20% postępu nauki i dodatkowe spostrzeżenia przy badaniu."
+      },
+      "int_11": {
+        "title": "Arcyumysł",
+        "combat": "-15% PM, +15% mocy zaklęć, +10% odp. magicznej, +2 Nauka/Tropy.",
+        "non_combat": "Automatyczne wykrywanie sprzeczności, mistrzostwo egzaminów (+2 Nauka/Debata)."
+      },
+      "per_4": {
+        "title": "Bystre Oko",
+        "combat": "+4 Celności i +5% obrażeń kryt.",
+        "non_combat": "+1 do testów Szczegółów i Badania."
+      },
+      "per_7": {
+        "title": "Analityczne Spojrzenie",
+        "combat": "Auto-odkrycie 1. etapu akt i 1 słabości, +5% przebicia.",
+        "non_combat": "Auto-odkrycie 1. etapu akt i +1 Wykrywanie Kłamstw / Blef."
+      },
+      "per_10": {
+        "title": "Sokoli Wzrok",
+        "combat": "+10% przebicia, +10% obr. kryt., brak chybień od oślepienia.",
+        "non_combat": "Wczesne wyczucie zmiany nastroju i +1 Czytanie Intencji."
+      },
+      "per_11": {
+        "title": "Sokole Oko",
+        "combat": "Skan wszystkich słabości, +15% obr. kryt., +10% przebicia, +2 PER/Kłamstwa.",
+        "non_combat": "Pasywny odczyt ukrytej postury i motywów (+2 PER/Intencje)."
+      },
+      "cha_4": {
+        "title": "Budujący Głos",
+        "combat": "+5% ataku towarzyszy (lub +4% pertraktacji solo).",
+        "non_combat": "+1 sympatii za codzienne wyjście i 5% zniżki w sklepie."
+      },
+      "cha_7": {
+        "title": "Zaufany Lider",
+        "combat": "+6 celności towarzyszy, +10% obr. synergii (lub +10% odp. morale solo).",
+        "non_combat": "-10% zużycia energii towarzyskiej i +1 Przekonywanie/Urok/Blef."
+      },
+      "cha_10": {
+        "title": "Władcza Prezencja",
+        "combat": "-1 ST pertraktacji i 8% zniżki w sklepie.",
+        "non_combat": "8% zniżki w sklepie oraz -1 ST Przywództwa i Wyjaśniania Spraw."
+      },
+      "cha_11": {
+        "title": "Suweren",
+        "combat": "+15% ataku towarzyszy, +1 limit synergii, maks. pertraktacje, 15% zniżki, +2 Społeczne.",
+        "non_combat": "15% zniżki, -20% zużycia energii, swoboda w tłumie, +2 Społeczne/Przywództwo."
+      },
+      "luk_4": {
+        "title": "Szczęśliwy Traf",
+        "combat": "+4% szansy na kryt. i +10% wagi rzadszych łupów.",
+        "non_combat": "+5% szansy na rzadkie znaleziska."
+      },
+      "luk_7": {
+        "title": "Łut Szczęścia",
+        "combat": "Raz na walkę ratunek Szczęśliwego Trafu.",
+        "non_combat": "-15% ryzyka kryt. porażki poza walką i +10% wypłaty z pracy."
+      },
+      "luk_10": {
+        "title": "Fartowny",
+        "combat": "+6% szansy na kryt. i +20% wagi rzadkich łupów.",
+        "non_combat": "+15% na rzadkie znaleziska i wyjście z niezręcznych wpadek."
+      },
+      "luk_11": {
+        "title": "Wybraniec Losu",
+        "combat": "Raz na walkę cud Losu, +25% mitycznych łupów, +2 LUK/Dzika Karta.",
+        "non_combat": "Brak kryt. porażek przy 50%+ szans, +25% rzadkich znalezisk, +2 LUK."
+      }
+    }
   }
 }

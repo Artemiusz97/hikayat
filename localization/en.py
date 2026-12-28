@@ -1414,3 +1414,210 @@ CONSUMABLE_FEEDBACK_TEMPLATES = {
     "sobered_up": "Cleared intoxication and steadied your senses.",
     "study_shield_absorbed": "{drink} shielded you from Study Fatigue.",
 }
+
+CORE_ATTRIBUTE_LABELS = {
+    "core_attributes": "Core Attributes",
+    "group_body": "Body",
+    "group_mind": "Mind",
+    "group_fate": "Fate",
+    "STR": "Strength",
+    "AGI": "Agility",
+    "END": "Endurance",
+    "INT": "Intelligence",
+    "PER": "Perception",
+    "CHA": "Charisma",
+    "LUK": "Luck",
+    "apex_badge": "APEX",
+    "retrain_attributes": "Retrain Attributes",
+    "threat_gap_formidable": "Formidable",
+    "threat_gap_overwhelming": "Overwhelming",
+    "level_up_title": "Level Up!",
+    "apex_eligible": "Tier-11 Apex Available!"
+}
+
+APTITUDE_BUILD_LABELS = {
+    "generalist": "Generalist",
+    "vanguard": "Vanguard",
+    "duelist": "Duelist",
+    "sentinel": "Sentinel",
+    "warlord": "Warlord",
+    "battlemage": "Battlemage",
+    "brawler": "Brawler",
+    "skirmisher": "Skirmisher",
+    "scout": "Scout",
+    "swashbuckler": "Swashbuckler",
+    "spellblade": "Spellblade",
+    "trickster": "Trickster",
+    "warden": "Warden",
+    "anchor": "Anchor",
+    "bastion_scholar": "Bastion Scholar",
+    "survivor": "Survivor",
+    "strategist": "Strategist",
+    "diplomat": "Diplomat",
+    "prodigy": "Prodigy",
+    "envoy": "Envoy",
+    "opportunist": "Opportunist",
+    "charmer": "Charmer",
+    "apex_str": "Titan",
+    "apex_agi": "Phantom",
+    "apex_end": "Unbreakable",
+    "apex_int": "Archmind",
+    "apex_per": "Deadeye",
+    "apex_cha": "Sovereign",
+    "apex_luk": "Fate-Touched"
+}
+
+ATTRIBUTE_ALLOCATION_MESSAGES = {
+    "apex_confirm_required": "Tier-11 Apex ascension requires explicit confirmation.",
+    "apex_level_locked": "Tier-11 Apex ascension requires Level {min_level} or higher.",
+    "apex_insufficient_points": "Tier-11 Apex ascension requires {cost} unspent attribute points.",
+    "apex_already_claimed": "Another attribute has already claimed this character's single Tier-11 Apex capstone.",
+    "in_combat_sim": "Cannot retrain attributes inside the Combat Simulation Room.",
+    "in_desire_room": "Cannot retrain attributes inside the Room of Desires.",
+    "in_combat": "Cannot retrain attributes during active combat.",
+    "not_in_safe_hub": "Attributes can only be retrained at a safe hub (home, clinic, shrine, dojo, counselor, or faction HQ).",
+    "insufficient_gold": "Insufficient gold (requires {gold}G)."
+}
+
+ATTRIBUTE_BREAKPOINT_LABELS = {
+    "str_4": {
+        "title": "Firm Grip",
+        "combat": "+5% stagger shred and +5 carry slots.",
+        "non_combat": "+5 carry slots and +1 Athletics / PE check edge."
+    },
+    "str_7": {
+        "title": "Crushing Force",
+        "combat": "+10% heavy weapon damage and +10% knockdown resist.",
+        "non_combat": "-15% physical fatigue and +1 Bold / Physical Club edge."
+    },
+    "str_10": {
+        "title": "Juggernaut",
+        "combat": "+10% heavy/unarmed armor pen and +15% stagger resist.",
+        "non_combat": "+10 carry slots, effortless labor, and +1 Physical Presence edge."
+    },
+    "str_11": {
+        "title": "Titan",
+        "combat": "+15% heavy/unarmed AP, stagger on crit, and +2 Intimidate/Bold edge.",
+        "non_combat": "Dominates physical contests with +2 Athletics/Bold/Intimidate edge."
+    },
+    "agi_4": {
+        "title": "Quick Step",
+        "combat": "+6 INIT and +4 EVA.",
+        "non_combat": "-4 stealth noise and +1 Nimble Banter / Timing edge."
+    },
+    "agi_7": {
+        "title": "Blur",
+        "combat": "8% offhand follow-up chance and +10 stealth.",
+        "non_combat": "+10 stealth and +1 Quick Escape / Curfew Evasion / Flee edge."
+    },
+    "agi_10": {
+        "title": "Slipstream",
+        "combat": "+12 INIT and +10% first-dodge counter crit.",
+        "non_combat": "-10% banter social energy cost and effortless timing."
+    },
+    "agi_11": {
+        "title": "Phantom",
+        "combat": "+35 Round-1 INIT, +10 EVA, 15% offhand follow-up, +2 Stealth/Flee edge.",
+        "non_combat": "Effortless awkward-scene disengage and +2 Stealth/Curfew/Flee edge."
+    },
+    "end_4": {
+        "title": "Iron Lungs",
+        "combat": "+2 Phys DT and +10% hazard resist.",
+        "non_combat": "-25% study fatigue duration, -6 penalty cap, -25% weather discomfort."
+    },
+    "end_7": {
+        "title": "Second Wind",
+        "combat": "HP regen floor 4 (+1 per END above 6) and -3% study fatigue penalty.",
+        "non_combat": "-50% study fatigue duration, -4 penalty cap, +1 Composure/Pushback edge."
+    },
+    "end_10": {
+        "title": "Bastion",
+        "combat": "+10% stun & knockdown resist and -5% damage taken.",
+        "non_combat": "Immune to study burnout and +15 social energy."
+    },
+    "end_11": {
+        "title": "Unbreakable",
+        "combat": "Once per combat Grit (+6 DT), weather exposure immune, -50% study fatigue.",
+        "non_combat": "Immune to weather & study fatigue, +25 social energy, +2 Composure edge."
+    },
+    "int_4": {
+        "title": "Sharp Focus",
+        "combat": "+1 MP regen and +5% spell & status potency.",
+        "non_combat": "+10% academic study gain."
+    },
+    "int_7": {
+        "title": "Insightful",
+        "combat": "-1 spell MP cost and +1 Clue / Research / Exam edge.",
+        "non_combat": "Study efficiency bonus and +1 Clue / Research / Exam edge."
+    },
+    "int_10": {
+        "title": "Arcane Savant",
+        "combat": "+8% spell crit and +20% elemental reaction burst.",
+        "non_combat": "+20% academic study gain and extra examine insights."
+    },
+    "int_11": {
+        "title": "Archmind",
+        "combat": "-15% spell MP, +15% spell/status potency, +10% magic DR, +2 Academic/Clue edge.",
+        "non_combat": "Auto-spot contradictions, exam mastery, +2 Academic/Debate/Clue edge."
+    },
+    "per_4": {
+        "title": "Keen Eye",
+        "combat": "+4 ACC and +5% crit damage.",
+        "non_combat": "+1 Detail and Examine check edge."
+    },
+    "per_7": {
+        "title": "Analytical Gaze",
+        "combat": "Auto-reveal Dossier Stage 1 & 1 weakness, +5% AP.",
+        "non_combat": "Auto-reveal Dossier Stage 1 and +1 Lie Detect / Call Bluff edge."
+    },
+    "per_10": {
+        "title": "Hawk Sight",
+        "combat": "+10% AP, +10% crit damage, immune to blinded glancing.",
+        "non_combat": "Early mood-shift read and +1 Vibe Read / Read Intent edge."
+    },
+    "per_11": {
+        "title": "Deadeye",
+        "combat": "Auto-scan all weaknesses, +15% crit damage, +10% AP, +2 PER/Lie Detect edge.",
+        "non_combat": "Passive hidden-stature & motive reads, +2 PER/Read Intent/Lie Detect edge."
+    },
+    "cha_4": {
+        "title": "Rallying Voice",
+        "combat": "+5% companion ATK (or +4% solo parley).",
+        "non_combat": "+1 daily hangout affinity and 5% shop discount."
+    },
+    "cha_7": {
+        "title": "Trusted Lead",
+        "combat": "+6 companion ACC, +10% synergy DMG (or +10% solo morale resist).",
+        "non_combat": "-10% social energy drain and +1 Persuade / Charm / Bluff edge."
+    },
+    "cha_10": {
+        "title": "Commanding Presence",
+        "combat": "-1 parley DC and 8% shop discount.",
+        "non_combat": "8% shop discount and -1 Leadership / Clear-the-Air DC."
+    },
+    "cha_11": {
+        "title": "Sovereign",
+        "combat": "+15% companion ATK, +1 synergy cap, max parley, 15% discount, +2 Social edge.",
+        "non_combat": "15% discount, -20% social drain, crowd rapport, +2 Social/Leadership edge."
+    },
+    "luk_4": {
+        "title": "Charmed",
+        "combat": "+4% crit chance and +10% uncommon loot weight.",
+        "non_combat": "+5% rare find bonus."
+    },
+    "luk_7": {
+        "title": "Serendipity",
+        "combat": "Once-per-combat Serendipity save.",
+        "non_combat": "-15% non-combat crit-fail risk and +10% part-time payout."
+    },
+    "luk_10": {
+        "title": "Fortunate",
+        "combat": "+6% crit chance and +20% rare loot weight.",
+        "non_combat": "+15% rare find bonus and awkward-slip recovery."
+    },
+    "luk_11": {
+        "title": "Fate-Touched",
+        "combat": "Once-per-combat miracle, +25% mythic loot weight, +2 LUK/Wildcard edge.",
+        "non_combat": "Zero crit-fail at 50%+ odds, +25% rare find, +2 LUK/Wildcard edge."
+    }
+}

@@ -7,11 +7,13 @@ import {
   ChevronDown,
   Coffee,
   Cpu,
+  Crown,
   Droplets,
   Flame,
   FlaskConical,
   Heart,
   Plus,
+  RotateCcw,
   Shield,
   ShieldCheck,
   Shirt,
@@ -39,6 +41,11 @@ import { extractGearPassivesAndCurse, parseItemEffectJson } from './equipmentHel
 import { AcrylicModal, CollapsibleSection, MotionButton } from '../../Common/MotionPrimitives';
 import CurrencyBadge from '../../Common/CurrencyBadge';
 import CharacterGrimoireSection from './CharacterGrimoireSection';
+import {
+  ApexConfirmModal,
+  RespecConfirmModal,
+  formatAllocationDeltaSummary,
+} from './CoreAttributeModals';
 import {
   PLAYER_AGE_GROUP_OPTIONS,
   formatAgeCategory,
@@ -967,6 +974,7 @@ const CharacterSheet = ({
   scenario = null,
   playerProfile = null,
   onAllocateStat,
+  onRespecAttributes = null,
   onCastSpell,
   onRefreshCharacter = null,
   processingTurn,
@@ -976,6 +984,12 @@ const CharacterSheet = ({
 }) => {
   const { t } = useTranslation();
   const [allocating, setAllocating] = useState(null);
+  const [hoveredAllocStat, setHoveredAllocStat] = useState(null);
+  const [apexModalStat, setApexModalStat] = useState(null);
+  const [apexError, setApexError] = useState(null);
+  const [showRespecModal, setShowRespecModal] = useState(false);
+  const [respecSubmitting, setRespecSubmitting] = useState(false);
+  const [respecError, setRespecError] = useState(null);
   const [showAppearanceModal, setShowAppearanceModal] = useState(false);
   const [editBSize, setEditBSize] = useState(character?.appearance?.breast_size || character?.breast_size || 'average');
   const [editPSize, setEditPSize] = useState(character?.appearance?.penis_size || character?.penis_size || 'average');
@@ -1118,15 +1132,39 @@ const CharacterSheet = ({
   const ca = character.combat_attributes || {};
   const specialMods = character.special_modifiers || ca.special_modifiers || null;
 
-  const handleAllocate = async (stat) => {
+  const handleAllocate = async (stat, { confirmApex = false } = {}) => {
     if (!onAllocateStat || allocating) return;
     setAllocating(stat);
     try {
-      await onAllocateStat(stat);
+      if (confirmApex) {
+        await onAllocateStat(stat, { confirmApex: true });
+        setApexModalStat(null);
+        setApexError(null);
+      } else {
+        await onAllocateStat(stat);
+      }
     } catch (err) {
       console.error("Allocation failed:", err);
+      if (confirmApex) {
+        setApexError(err?.message || t('common.error', 'Error'));
+      }
     } finally {
       setAllocating(null);
+    }
+  };
+
+  const handleConfirmRespec = async () => {
+    if (!onRespecAttributes || respecSubmitting) return;
+    setRespecSubmitting(true);
+    setRespecError(null);
+    try {
+      await onRespecAttributes(session?.id ?? null, character?.id ?? null);
+      setShowRespecModal(false);
+    } catch (err) {
+      console.error('Respec failed:', err);
+      setRespecError(err?.message || t('common.error', 'Error'));
+    } finally {
+      setRespecSubmitting(false);
     }
   };
 
@@ -1152,14 +1190,45 @@ const CharacterSheet = ({
 
   // Core 7 attributes
   const coreStats = [
-    { key: 'str_', label: 'STR', name: 'STR', val: character.str_ ?? 1, fullLabel: t('stats.str', 'Strength'), desc: t('stats.str_desc', 'Melee damage & carrying capacity'), icon: '💪' },
-    { key: 'agi', label: 'AGI', name: 'AGI', val: character.agi ?? 1, fullLabel: t('stats.agi', 'Agility'), desc: t('stats.agi_desc', 'Turn initiative & evasion chance'), icon: '🏹' },
-    { key: 'int_', label: 'INT', name: 'INT', val: character.int_ ?? 1, fullLabel: t('stats.int', 'Intelligence'), desc: t('stats.int_desc', 'Max MP (primary), magic power & XP gain multiplier'), icon: '🧠' },
-    { key: 'end_', label: 'END', name: 'END', val: character.end_ ?? 1, fullLabel: t('stats.end', 'Endurance'), desc: t('stats.end_desc', 'Max HP, minor MP & damage threshold'), icon: '🛡️' },
-    { key: 'per_', label: 'PER', name: 'PER', val: character.per_ ?? 1, fullLabel: t('stats.per', 'Perception'), desc: t('stats.per_desc', 'Noticing clues & ranged accuracy'), icon: '👁️' },
-    { key: 'cha', label: 'CHA', name: 'CHA', val: character.cha ?? 1, fullLabel: t('stats.cha', 'Charisma'), desc: t('stats.cha_desc', 'Social persuasion & charm'), icon: '🗣️' },
-    { key: 'luk', label: 'LUK', name: 'LUK', val: character.luk ?? 1, fullLabel: t('stats.luk', 'Luck'), desc: t('stats.luk_desc', 'Critical chance & serendipitous rolls'), icon: '🍀' },
+    { key: 'str_', label: 'STR', name: 'STR', val: character.str_ ?? character.str ?? 1, fullLabel: t('stats.str', 'Strength'), desc: t('stats.str_desc', 'Melee damage multiplier & inventory capacity'), icon: '💪' },
+    { key: 'agi', label: 'AGI', name: 'AGI', val: character.agi ?? 1, fullLabel: t('stats.agi', 'Agility'), desc: t('stats.agi_desc', 'Evasion, attack speed & turn initiative'), icon: '🏹' },
+    { key: 'end_', label: 'END', name: 'END', val: character.end_ ?? character.end ?? 1, fullLabel: t('stats.end', 'Endurance'), desc: t('stats.end_desc', 'Max HP, minor MP & damage threshold'), icon: '🛡️' },
+    { key: 'int_', label: 'INT', name: 'INT', val: character.int_ ?? character.int ?? 1, fullLabel: t('stats.int', 'Intelligence'), desc: t('stats.int_desc', 'Max MP (primary), magic power & mental acuity'), icon: '🧠' },
+    { key: 'per_', label: 'PER', name: 'PER', val: character.per_ ?? character.per ?? 1, fullLabel: t('stats.per', 'Perception'), desc: t('stats.per_desc', 'Ranged accuracy & discovering hidden clues'), icon: '👁️' },
+    { key: 'cha', label: 'CHA', name: 'CHA', val: character.cha ?? 1, fullLabel: t('stats.cha', 'Charisma'), desc: t('stats.cha_desc', 'Social checks, discounts & persuasion'), icon: '🗣️' },
+    { key: 'luk', label: 'LUK', name: 'LUK', val: character.luk ?? 1, fullLabel: t('stats.luk', 'Luck'), desc: t('stats.luk_desc', 'Critical strike chance & rare loot'), icon: '🍀' },
   ];
+  const coreStatsByName = Object.fromEntries(coreStats.map((s) => [s.name, s]));
+  const rawAttributeGroups =
+    character.core_attributes && typeof character.core_attributes === 'object'
+      ? character.core_attributes
+      : { body: ['STR', 'AGI', 'END'], mind: ['INT', 'PER', 'CHA'], fate: ['LUK'] };
+  const coreAttributeGroups = [
+    { id: 'body', label: t('stats.group_body', 'Body'), stats: rawAttributeGroups.body || ['STR', 'AGI', 'END'] },
+    { id: 'mind', label: t('stats.group_mind', 'Mind'), stats: rawAttributeGroups.mind || ['INT', 'PER', 'CHA'] },
+    { id: 'fate', label: t('stats.group_fate', 'Fate'), stats: rawAttributeGroups.fate || ['LUK'] },
+  ];
+  const activeBreakpoints = Array.isArray(character.breakpoints)
+    ? character.breakpoints
+    : Array.isArray(ca.breakpoints)
+      ? ca.breakpoints
+      : [];
+  const apexStat = character.apex_stat || ca.apex_stat || null;
+  const aptitudeInfo = character.aptitude_title || ca.aptitude_title || null;
+  const aptitudeLabel =
+    aptitudeInfo && typeof aptitudeInfo === 'object'
+      ? t(`attr.aptitude.${aptitudeInfo.key}`, aptitudeInfo.label || '')
+      : typeof aptitudeInfo === 'string'
+        ? aptitudeInfo
+        : '';
+  const aptitudeIsApex = Boolean(aptitudeInfo && typeof aptitudeInfo === 'object' && aptitudeInfo.is_apex);
+  const allocationPreviewMap =
+    character.allocation_preview && typeof character.allocation_preview === 'object'
+      ? character.allocation_preview
+      : {};
+  const respecInfo =
+    character.respec_info && typeof character.respec_info === 'object' ? character.respec_info : null;
+  const isOverCapacity = Boolean(character.is_over_capacity);
 
   const rawMagicDr = ca.magic_dr ?? 0;
   const magicDrPct =
@@ -1199,7 +1268,11 @@ const CharacterSheet = ({
         0)
     : 0;
 
-  const nextLevelXp = Math.max(100, (character.level || 1) * 100);
+  const charLevelNum = Math.max(1, Number(character.level || 1));
+  const nextLevelXp = Math.max(
+    1,
+    Number(character.xp_for_next_level ?? (75 + (charLevelNum - 1) * 35))
+  );
   const xpPct = Math.min(100, Math.round(((character.xp || 0) / nextLevelXp) * 100));
   const skillsMeta = getScenarioSkillsMeta(scenario || character?.scenario);
   const scenarioKey = scenario || character?.scenario;
@@ -1259,6 +1332,25 @@ const CharacterSheet = ({
             <p className="text-xs text-gray-400 leading-snug break-words" title={`Lv.${character.level || 1} ${character.char_class || character.class_name || 'Adventurer'}`}>
               <span className="text-fantasy-accent font-semibold">Lv.{character.level || 1}</span> {character.char_class || character.class_name || 'Adventurer'}
             </p>
+            {aptitudeLabel && (
+              <div className="mt-1">
+                <span
+                  data-testid="aptitude-crest-pill"
+                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10.5px] font-bold leading-snug ${
+                    aptitudeIsApex
+                      ? 'bg-gradient-to-r from-amber-500/25 via-yellow-400/25 to-amber-500/25 border-amber-400/75 text-amber-200'
+                      : 'bg-indigo-950/60 border-indigo-600/55 text-indigo-200'
+                  }`}
+                >
+                  {aptitudeIsApex ? (
+                    <Crown size={11} className="text-amber-300 shrink-0" aria-hidden="true" />
+                  ) : (
+                    <Sparkles size={11} className="text-indigo-300 shrink-0" aria-hidden="true" />
+                  )}
+                  <span>{aptitudeLabel}</span>
+                </span>
+              </div>
+            )}
           </div>
           <CurrencyBadge
             amount={character.gold !== undefined ? character.gold : 0}
@@ -1651,107 +1743,325 @@ const CharacterSheet = ({
         </div>
       )}
 
-      {/* Core S.P.E.C.I.A.L. Attributes Grid */}
-      <div className="space-y-1.5">
-        <button
-          type="button"
-          onClick={() => setSpecialOpen((v) => !v)}
-          aria-expanded={specialOpen}
-          className="w-full py-1 text-xs uppercase font-bold text-gray-200 hover:text-fantasy-accent tracking-wider flex justify-between items-center transition-colors"
-        >
-          <span className="flex items-center gap-1.5 min-w-0 text-left">
-            <Sparkles size={14} className="text-amber-400 shrink-0" />
-            <span className="leading-snug break-words">{t('stats.special_attributes', 'S.P.E.C.I.A.L. Attributes')}</span>
-          </span>
-          <ChevronDown
-            size={14}
-            className={`text-gray-400 shrink-0 transition-transform duration-200 ${specialOpen ? 'rotate-180' : ''}`}
-          />
-        </button>
+      {/* Core Attributes Grouped Grid (Body / Mind / Fate) */}
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setSpecialOpen((v) => !v)}
+            aria-expanded={specialOpen}
+            className="flex-1 py-1 text-xs uppercase font-bold text-gray-200 hover:text-fantasy-accent tracking-wider flex justify-between items-center transition-colors min-w-0"
+          >
+            <span className="flex items-center gap-1.5 min-w-0 text-left">
+              <Sparkles size={14} className="text-amber-400 shrink-0" />
+              <span className="leading-snug break-words">{t('stats.core_attributes', 'Core Attributes')}</span>
+            </span>
+            <ChevronDown
+              size={14}
+              className={`text-gray-400 shrink-0 transition-transform duration-200 ${specialOpen ? 'rotate-180' : ''}`}
+            />
+          </button>
+          {(onRespecAttributes || respecInfo) && (() => {
+            const blocked = respecInfo?.blocked_reason || null;
+            const respecBlockedTooltipMap = {
+              in_combat: t('stats.respec_blocked_in_combat', 'Cannot retrain attributes during combat.'),
+              in_combat_sim: t('stats.respec_blocked_in_combat_sim', 'Cannot retrain attributes inside the Combat Simulation Room.'),
+              in_desire_room: t('stats.respec_blocked_in_desire_room', 'Cannot retrain attributes inside the Room of Desires.'),
+              not_in_safe_hub: t('stats.respec_blocked_not_safe_hub', 'Retraining is only available at a safe hub (home, clinic, shrine, dojo, or faction HQ).'),
+              insufficient_gold: t('stats.respec_blocked_insufficient_gold', {
+                gold: Number(respecInfo?.gold_cost || 0),
+                defaultValue: `Insufficient gold (${Number(respecInfo?.gold_cost || 0)}G required).`,
+              }),
+            };
+            const blockedTooltip = blocked ? (respecBlockedTooltipMap[blocked] || blocked) : undefined;
+            return (
+              <button
+                type="button"
+                data-testid="respec-attributes-btn"
+                disabled={Boolean(processingTurn || blocked)}
+                title={blockedTooltip}
+                onClick={() => {
+                  setRespecError(null);
+                  setShowRespecModal(true);
+                }}
+                className="px-2 py-1 rounded-lg border border-fantasy-border/65 bg-black/45 hover:bg-fantasy-accent/15 hover:border-fantasy-accent/55 text-[10.5px] font-bold text-gray-200 inline-flex items-center gap-1 leading-snug transition-colors disabled:opacity-45 disabled:cursor-not-allowed shrink-0"
+              >
+                <RotateCcw size={11} aria-hidden="true" />
+                <span>{t('stats.retrain_attributes', 'Retrain Attributes')}</span>
+              </button>
+            );
+          })()}
+        </div>
+
         <CollapsibleSection isOpen={specialOpen}>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(5.6rem,1fr))] gap-2 pt-0.5">
-            {coreStats.map((st) => {
-              const statDelta = Number(specialMods?.deltas?.[st.name] ?? 0);
-              const effectiveVal =
-                specialMods?.effective?.[st.name] ??
-                Math.max(1, Number(st.val ?? 1) + statDelta);
-              const breakdownList = Array.isArray(specialMods?.breakdown?.[st.name])
-                ? specialMods.breakdown[st.name]
-                : [];
-              const breakdownLines = breakdownList
-                .filter((entry) => entry && Number(entry.delta || 0) !== 0)
-                .map((entry) => {
-                  const srcLabel = t(`stats.modifier_source.${entry.source}`, entry.source);
-                  const dNum = Number(entry.delta);
-                  return `${srcLabel}: ${dNum > 0 ? `+${dNum}` : dNum}`;
-                });
-              const tileTooltip =
-                statDelta !== 0
-                  ? [
-                      `${st.fullLabel}: ${st.val} -> ${effectiveVal} (${statDelta > 0 ? `+${statDelta}` : statDelta})`,
-                      ...breakdownLines,
-                    ].join(' | ')
-                  : st.desc;
+          <div className="space-y-2.5 pt-0.5">
+            {isOverCapacity && (
+              <div
+                data-testid="over-capacity-banner"
+                role="alert"
+                className="p-2 rounded-lg bg-rose-950/60 border border-rose-500/60 text-[11px] text-rose-100 flex items-start gap-1.5 leading-snug break-words"
+              >
+                <AlertTriangle size={13} className="text-rose-300 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>
+                  {t(
+                    'stats.over_capacity_banner',
+                    'Over Carry Capacity: Drop or store items to restore full mobility.'
+                  )}
+                </span>
+              </div>
+            )}
 
-              return (
-                <div
-                  key={st.key}
-                  data-testid={`special-stat-${st.name.toLowerCase()}`}
-                  title={tileTooltip}
-                  className="bg-gradient-to-b from-black/55 to-black/80 p-2.5 rounded-lg border border-fantasy-border/70 hover:border-fantasy-accent/60 transition-all flex flex-col justify-between min-h-[5.25rem] shadow-sm relative group"
-                >
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-gray-200 uppercase tracking-wider">{st.label}</span>
-                      <span className="text-[11px] opacity-75">{st.icon}</span>
-                    </div>
-                    <div className="text-[10.5px] text-gray-400 font-medium leading-tight break-words" title={st.desc}>
-                      {st.fullLabel}
-                    </div>
-                  </div>
+            {coreAttributeGroups.map((group) => (
+              <div
+                key={group.id}
+                data-testid={`core-group-${group.id}`}
+                className="space-y-1.5"
+              >
+                <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-gray-400 px-0.5 leading-snug break-words">
+                  {group.label}
+                </div>
+                <div className="grid grid-cols-[repeat(auto-fill,minmax(5.6rem,1fr))] gap-2">
+                  {group.stats.map((statCode) => {
+                    const st = coreStatsByName[statCode];
+                    if (!st) return null;
+                    const statDelta = Number(specialMods?.deltas?.[st.name] ?? 0);
+                    const effectiveVal =
+                      specialMods?.effective?.[st.name] ??
+                      Math.max(1, Number(st.val ?? 1) + statDelta);
+                    const breakdownList = Array.isArray(specialMods?.breakdown?.[st.name])
+                      ? specialMods.breakdown[st.name]
+                      : [];
+                    const breakdownLines = breakdownList
+                      .filter((entry) => entry && Number(entry.delta || 0) !== 0)
+                      .map((entry) => {
+                        const srcLabel = t(`stats.modifier_source.${entry.source}`, entry.source);
+                        const dNum = Number(entry.delta);
+                        return `${srcLabel}: ${dNum > 0 ? `+${dNum}` : dNum}`;
+                      });
+                    const tileTooltip =
+                      statDelta !== 0
+                        ? [
+                            `${st.fullLabel}: ${st.val} -> ${effectiveVal} (${statDelta > 0 ? `+${statDelta}` : statDelta})`,
+                            ...breakdownLines,
+                          ].join(' | ')
+                        : st.desc;
 
-                  <div className="flex items-baseline justify-center gap-1 my-0.5 flex-wrap">
-                    <span className="font-mono tabular-nums text-xl font-bold text-amber-300">{st.val}</span>
-                    {statDelta !== 0 && (
-                      <span
-                        data-testid={`special-delta-${st.name.toLowerCase()}`}
-                        className={`font-mono tabular-nums text-xs font-bold px-1 py-0.5 rounded border leading-none ${
-                          statDelta > 0
-                            ? 'text-emerald-300 bg-emerald-950/70 border-emerald-600/50'
-                            : 'text-rose-300 bg-rose-950/70 border-rose-600/50'
+                    const isApexStat = apexStat === st.name || Number(st.val || 1) >= 11;
+                    const statBps = activeBreakpoints.filter((bp) => bp && bp.stat === st.name);
+                    const allocPreview = allocationPreviewMap[st.name] || null;
+                    const isApexStep = Boolean(
+                      allocPreview ? allocPreview.is_apex_step : Number(st.val || 1) === 10
+                    );
+                    const canAllocateThis = Boolean(
+                      pendingPoints > 0 &&
+                        Number(st.val || 1) < 11 &&
+                        (allocPreview
+                          ? allocPreview.eligible
+                          : isApexStep
+                            ? charLevelNum >= 15 && pendingPoints >= 2 && !apexStat
+                            : pendingPoints >= 1)
+                    );
+                    const blockedReason = allocPreview?.blocked_reason || null;
+                    const allocBlockedHint =
+                      blockedReason === 'apex_level_locked'
+                        ? t('stats.apex_blocked_level', 'Requires Level 15+')
+                        : blockedReason === 'apex_insufficient_points'
+                          ? t('stats.apex_blocked_points', 'Requires 2 unspent attribute points')
+                          : blockedReason === 'apex_already_claimed'
+                            ? t('stats.apex_blocked_claimed', 'Tier-11 Apex already claimed on another attribute')
+                            : `Add +1 to ${st.fullLabel}`;
+
+                    const previewLines =
+                      hoveredAllocStat === st.name && allocPreview
+                        ? formatAllocationDeltaSummary(allocPreview, isNonCombat, t)
+                        : [];
+
+                    return (
+                      <div
+                        key={st.key}
+                        data-testid={`special-stat-${st.name.toLowerCase()}`}
+                        title={tileTooltip}
+                        className={`bg-gradient-to-b from-black/55 to-black/80 p-2.5 rounded-lg border transition-all flex flex-col justify-between min-h-[5.5rem] shadow-sm relative group ${
+                          isApexStat
+                            ? 'border-amber-400/80 ring-1 ring-amber-400/35'
+                            : 'border-fantasy-border/70 hover:border-fantasy-accent/60'
                         }`}
                       >
-                        {statDelta > 0 ? `+${statDelta}` : statDelta}
-                      </span>
-                    )}
-                  </div>
+                        <div>
+                          <div className="flex items-center justify-between gap-1">
+                            <span className="text-xs font-bold text-gray-200 uppercase tracking-wider">{st.label}</span>
+                            {isApexStat ? (
+                              <span
+                                data-testid={`apex-badge-${st.name.toLowerCase()}`}
+                                className="px-1.5 py-0.5 rounded bg-gradient-to-r from-amber-500/35 via-yellow-400/35 to-amber-500/35 border border-amber-400 text-[9px] font-extrabold uppercase tracking-wider text-amber-200 leading-none"
+                              >
+                                {t('stats.apex_badge', 'APEX')}
+                              </span>
+                            ) : (
+                              <span className="text-[11px] opacity-75">{st.icon}</span>
+                            )}
+                          </div>
+                          <div className="text-[10.5px] text-gray-400 font-medium leading-tight break-words" title={st.desc}>
+                            {st.fullLabel}
+                          </div>
+                        </div>
 
-                  {/* Stat Allocation Plus Button */}
-                  {pendingPoints > 0 && (
-                    <button
-                      onClick={() => handleAllocate(st.name)}
-                      disabled={allocating !== null}
-                      className="mt-0.5 flex items-center justify-center gap-0.5 w-full py-0.5 bg-amber-500/25 hover:bg-amber-500/40 text-amber-300 border border-amber-500/50 rounded text-[10px] font-bold transition-all disabled:opacity-50"
-                      title={`Add +1 to ${st.fullLabel}`}
+                        <div className="flex items-baseline justify-center gap-1 my-0.5 flex-wrap">
+                          <span className="font-mono tabular-nums text-xl font-bold text-amber-300">{st.val}</span>
+                          {statDelta !== 0 && (
+                            <span
+                              data-testid={`special-delta-${st.name.toLowerCase()}`}
+                              className={`font-mono tabular-nums text-xs font-bold px-1 py-0.5 rounded border leading-none ${
+                                statDelta > 0
+                                  ? 'text-emerald-300 bg-emerald-950/70 border-emerald-600/50'
+                                  : 'text-rose-300 bg-rose-950/70 border-rose-600/50'
+                              }`}
+                            >
+                              {statDelta > 0 ? `+${statDelta}` : statDelta}
+                            </span>
+                          )}
+                        </div>
+
+                        {statBps.length > 0 && (
+                          <div className="flex flex-wrap justify-center gap-1 mb-1">
+                            {statBps.map((bp) => (
+                              <span
+                                key={bp.id}
+                                title={t(isNonCombat ? bp.non_combat_summary_key : bp.summary_key, bp.title)}
+                                className={`px-1 py-0.5 rounded text-[9px] font-mono font-bold border leading-none ${
+                                  bp.is_apex
+                                    ? 'bg-amber-500/25 border-amber-400/70 text-amber-200'
+                                    : 'bg-indigo-950/65 border-indigo-600/55 text-indigo-200'
+                                }`}
+                              >
+                                T{bp.tier}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        {pendingPoints > 0 && Number(st.val || 1) < 11 && (
+                          <div className="relative">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (isApexStep) {
+                                  setApexError(null);
+                                  setApexModalStat(st.name);
+                                } else {
+                                  handleAllocate(st.name);
+                                }
+                              }}
+                              onMouseEnter={() => setHoveredAllocStat(st.name)}
+                              onMouseLeave={() =>
+                                setHoveredAllocStat((cur) => (cur === st.name ? null : cur))
+                              }
+                              onFocus={() => setHoveredAllocStat(st.name)}
+                              onBlur={() =>
+                                setHoveredAllocStat((cur) => (cur === st.name ? null : cur))
+                              }
+                              disabled={allocating !== null || !canAllocateThis}
+                              className={`mt-0.5 flex items-center justify-center gap-0.5 w-full py-0.5 rounded text-[10px] font-bold transition-all disabled:opacity-45 disabled:cursor-not-allowed border ${
+                                isApexStep
+                                  ? 'bg-amber-500/30 hover:bg-amber-500/45 text-amber-200 border-amber-400/70'
+                                  : 'bg-amber-500/25 hover:bg-amber-500/40 text-amber-300 border-amber-500/50'
+                              }`}
+                              title={allocBlockedHint}
+                            >
+                              <Plus size={10} />
+                              <span>{isApexStep ? t('stats.apex_badge', 'APEX') : t('stats.add', 'Add')}</span>
+                            </button>
+
+                            {previewLines.length > 0 && (
+                              <div
+                                data-testid={`allocation-delta-preview-${st.name.toLowerCase()}`}
+                                role="status"
+                                className="mt-1 p-1.5 rounded-md bg-black/95 border border-amber-500/45 text-[10px] text-amber-100 leading-snug break-words space-y-0.5 shadow-lg"
+                              >
+                                {previewLines.map((line, pIdx) => (
+                                  <div key={pIdx}>{line}</div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  {group.id === 'fate' && (
+                    <div
+                      className={`bg-gradient-to-b from-black/55 to-black/80 p-2.5 rounded-lg border flex flex-col justify-between min-h-[5.5rem] shadow-sm text-center ${
+                        isOverCapacity
+                          ? 'border-rose-500/75 bg-rose-950/30'
+                          : 'border-fantasy-border/70'
+                      }`}
                     >
-                      <Plus size={10} />
-                      <span>{t('stats.add', 'Add')}</span>
-                    </button>
+                      <div>
+                        <div className="text-xs font-bold text-gray-300 uppercase tracking-wider leading-snug break-words">
+                          {t('stats.slots_label', 'Slots')}
+                        </div>
+                        <div className="text-[10.5px] text-gray-400 font-medium leading-snug break-words">
+                          {t('character.capacity', 'Capacity')}
+                        </div>
+                      </div>
+                      <div
+                        className={`font-mono tabular-nums text-xs sm:text-[0.875rem] font-bold my-auto ${
+                          isOverCapacity ? 'text-rose-200' : 'text-gray-200'
+                        }`}
+                      >
+                        {character.used_inventory_slots ?? 0} / {character.inventory_capacity ?? 10}
+                      </div>
+                    </div>
                   )}
                 </div>
-              );
-            })}
+              </div>
+            ))}
 
-            {/* Capacity stat tile */}
-            <div className="bg-gradient-to-b from-black/55 to-black/80 p-2.5 rounded-lg border border-fantasy-border/70 flex flex-col justify-between min-h-[5.25rem] shadow-sm text-center">
-              <div>
-                <div className="text-xs font-bold text-gray-300 uppercase tracking-wider">{t('stats.slots_label', 'Slots')}</div>
-                <div className="text-[10.5px] text-gray-400 font-medium">{t('character.capacity', 'Capacity')}</div>
+            {/* Active Breakpoint Pills */}
+            {activeBreakpoints.length > 0 && (
+              <div
+                data-testid="active-breakpoints-list"
+                className="pt-1.5 border-t border-fantasy-border/30 space-y-1.5"
+              >
+                <div className="text-[10px] font-bold uppercase tracking-[0.14em] text-gray-400 leading-snug break-words">
+                  {t('stats.active_breakpoints', 'Active Breakpoints')}
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {activeBreakpoints.map((bp) => {
+                    const bpTitle = t(`attr.breakpoint.${bp.id}.title`, bp.title || bp.id);
+                    const summaryText = t(
+                      isNonCombat ? bp.non_combat_summary_key : bp.summary_key,
+                      ''
+                    );
+                    return (
+                      <div
+                        key={bp.id}
+                        data-testid={`breakpoint-pill-${bp.id}`}
+                        title={summaryText}
+                        className={`px-2 py-1 rounded-lg border text-[10.5px] leading-snug break-words max-w-full ${
+                          bp.is_apex
+                            ? 'bg-amber-950/60 border-amber-400/70 text-amber-100'
+                            : 'bg-indigo-950/45 border-indigo-600/50 text-indigo-100'
+                        }`}
+                      >
+                        <div className="font-bold flex flex-wrap items-center gap-1">
+                          <span className="font-mono text-[9.5px] px-1 py-0.5 rounded bg-black/40 border border-current/25">
+                            {bp.stat} {bp.tier}
+                          </span>
+                          <span>{bpTitle}</span>
+                        </div>
+                        {summaryText && (
+                          <p className="text-[10px] opacity-85 mt-0.5 leading-snug break-words">
+                            {summaryText}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="font-mono tabular-nums text-xs sm:text-[0.875rem] font-bold text-gray-200 my-auto whitespace-nowrap">
-                {character.used_inventory_slots ?? 0} / {character.inventory_capacity ?? 10}
-              </div>
-            </div>
+            )}
           </div>
         </CollapsibleSection>
       </div>
@@ -2342,6 +2652,36 @@ const CharacterSheet = ({
           </MotionButton>
         </div>
       </AcrylicModal>
+
+      <ApexConfirmModal
+        isOpen={Boolean(apexModalStat)}
+        stat={apexModalStat}
+        statLabel={apexModalStat ? coreStatsByName[apexModalStat]?.fullLabel : ''}
+        submitting={allocating !== null}
+        error={apexError}
+        onClose={() => {
+          setApexModalStat(null);
+          setApexError(null);
+        }}
+        onConfirm={() => {
+          if (apexModalStat) {
+            handleAllocate(apexModalStat, { confirmApex: true });
+          }
+        }}
+      />
+
+      <RespecConfirmModal
+        isOpen={showRespecModal}
+        respecInfo={respecInfo}
+        apexStat={apexStat}
+        submitting={respecSubmitting}
+        error={respecError}
+        onClose={() => {
+          setShowRespecModal(false);
+          setRespecError(null);
+        }}
+        onConfirm={handleConfirmRespec}
+      />
 
     </div>
   );

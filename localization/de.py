@@ -1438,3 +1438,210 @@ CONSUMABLE_FEEDBACK_TEMPLATES = {
     "sobered_up": "Ernüchtert und die Sinne wieder geschärft.",
     "study_shield_absorbed": "{drink} hat dich vor Lernmüdigkeit geschützt.",
 }
+
+CORE_ATTRIBUTE_LABELS = {
+    "core_attributes": "Kernattribute",
+    "group_body": "Körper",
+    "group_mind": "Geist",
+    "group_fate": "Schicksal",
+    "STR": "Stärke",
+    "AGI": "Geschicklichkeit",
+    "END": "Ausdauer",
+    "INT": "Intelligenz",
+    "PER": "Wahrnehmung",
+    "CHA": "Charisma",
+    "LUK": "Glück",
+    "apex_badge": "APEX",
+    "retrain_attributes": "Attribute neu verteilen",
+    "threat_gap_formidable": "Gefürchtet",
+    "threat_gap_overwhelming": "Überwältigend",
+    "level_up_title": "Stufenaufstieg!",
+    "apex_eligible": "Stufe-11-Apex verfügbar!"
+}
+
+APTITUDE_BUILD_LABELS = {
+    "generalist": "Allrounder",
+    "vanguard": "Vorhut",
+    "duelist": "Duellant",
+    "sentinel": "Wächter",
+    "warlord": "Kriegsherr",
+    "battlemage": "Kampfmagier",
+    "brawler": "Raufbold",
+    "skirmisher": "Plänkler",
+    "scout": "Späher",
+    "swashbuckler": "Draufgänger",
+    "spellblade": "Zauberklinge",
+    "trickster": "Trickser",
+    "warden": "Hüter",
+    "anchor": "Fels",
+    "bastion_scholar": "Bastionsgelehrter",
+    "survivor": "Überlebender",
+    "strategist": "Stratege",
+    "diplomat": "Diplomat",
+    "prodigy": "Wunderkind",
+    "envoy": "Gesandter",
+    "opportunist": "Opportunist",
+    "charmer": "Charmeur",
+    "apex_str": "Titan",
+    "apex_agi": "Phantom",
+    "apex_end": "Unbrechbar",
+    "apex_int": "Erzgeist",
+    "apex_per": "Scharfauge",
+    "apex_cha": "Souverän",
+    "apex_luk": "Schicksalsgeweiht"
+}
+
+ATTRIBUTE_ALLOCATION_MESSAGES = {
+    "apex_confirm_required": "Der Stufe-11-Apex-Aufstieg erfordert eine ausdrückliche Bestätigung.",
+    "apex_level_locked": "Der Stufe-11-Apex-Aufstieg erfordert Stufe {min_level} oder höher.",
+    "apex_insufficient_points": "Der Stufe-11-Apex-Aufstieg erfordert {cost} ungenutzte Attributpunkte.",
+    "apex_already_claimed": "Ein anderes Attribut hat bereits den einzigen Stufe-11-Apex dieses Charakters beansprucht.",
+    "in_combat_sim": "Attribute können im Kampfsimulator nicht neu verteilt werden.",
+    "in_desire_room": "Attribute können im Raum der Begierden nicht neu verteilt werden.",
+    "in_combat": "Attribute können im aktiven Kampf nicht neu verteilt werden.",
+    "not_in_safe_hub": "Attribute können nur in einem sicheren Zufluchtsort neu verteilt werden (Zuhause, Klinik, Schrein, Dojo oder Fraktions-HQ).",
+    "insufficient_gold": "Nicht genug Gold (benötigt {gold}G)."
+}
+
+ATTRIBUTE_BREAKPOINT_LABELS = {
+    "str_4": {
+        "title": "Fester Griff",
+        "combat": "+5% Taumelbruch und +5 Trageplätze.",
+        "non_combat": "+5 Trageplätze und +1 Vorteil auf Athletik / Sport."
+    },
+    "str_7": {
+        "title": "Zermalmende Kraft",
+        "combat": "+10% Schaden schwerer Waffen und +10% Niederschlagsresistenz.",
+        "non_combat": "-15% körperliche Erschöpfung und +1 Mutig / Sportklub-Vorteil."
+    },
+    "str_10": {
+        "title": "Koloss",
+        "combat": "+10% Rüstungsdurchdringung (Schwer/Waffenlos) und +15% Taumelresistenz.",
+        "non_combat": "+10 Plätze, mühelose Arbeit und +1 Physische Präsenz-Vorteil."
+    },
+    "str_11": {
+        "title": "Titan",
+        "combat": "+15% Durchdringung, Taumel bei Krit und +2 Einschüchtern/Mutig.",
+        "non_combat": "Dominiert physische Proben mit +2 Athletik/Mutig/Einschüchtern."
+    },
+    "agi_4": {
+        "title": "Flinker Schritt",
+        "combat": "+6 INIT und +4 Ausw.",
+        "non_combat": "-4 Schleichlärm und +1 Flinkes Geplänkel / Timing-Vorteil."
+    },
+    "agi_7": {
+        "title": "Schemen",
+        "combat": "8% Nebenhand-Folgeangriff und +10 Schleichen.",
+        "non_combat": "+10 Schleichen und +1 Flucht / Sperrstunde-Umgehung-Vorteil."
+    },
+    "agi_10": {
+        "title": "Windschatten",
+        "combat": "+12 INIT und +10% Konter-Krit nach erstem Ausweichen.",
+        "non_combat": "-10% Sozialenergie für Geplänkel und müheloses Timing."
+    },
+    "agi_11": {
+        "title": "Phantom",
+        "combat": "+35 Runde-1-INIT, +10 Ausw., 15% Folgeangriff, +2 Schleichen/Flucht.",
+        "non_combat": "Müheloser Rückzug aus peinlichen Szenen (+2 Schleichen/Flucht)."
+    },
+    "end_4": {
+        "title": "Eisenlunge",
+        "combat": "+2 Phys. RS und +10% Gefahrenresistenz.",
+        "non_combat": "-25% Lernmüdigkeit-Dauer, -6 Strafgrenze, -25% Wetterunbehagen."
+    },
+    "end_7": {
+        "title": "Zweiter Atem",
+        "combat": "LP-Regen mind. 4 (+1 je END > 6) und -3% Lernmüdigkeit.",
+        "non_combat": "-50% Lernmüdigkeit-Dauer, -4 Grenze, +1 Fassung/Gegenwehr-Vorteil."
+    },
+    "end_10": {
+        "title": "Bastion",
+        "combat": "+10% Betäubungs-/Niederschlagsres. und -5% erlittener Schaden.",
+        "non_combat": "Immun gegen Lern-Burnout und +15 Sozialenergie."
+    },
+    "end_11": {
+        "title": "Unbrechbar",
+        "combat": "Einmal je Kampf Zähigkeit (+6 RS), Wetterimmunität, -50% Lernmüdigkeit.",
+        "non_combat": "Immun gegen Wetter & Lernmüdigkeit, +25 Sozialenergie, +2 Fassung."
+    },
+    "int_4": {
+        "title": "Scharfer Fokus",
+        "combat": "+1 MP-Regen und +5% Zauber-/Statuseffektstärke.",
+        "non_combat": "+10% akademischer Lernfortschritt."
+    },
+    "int_7": {
+        "title": "Scharfsinnig",
+        "combat": "-1 Zauber-MP und +1 Hinweis-/Forschungs-/Prüfungsvorteil.",
+        "non_combat": "Lerneffizienz-Bonus und +1 Hinweis-/Forschungs-/Prüfungsvorteil."
+    },
+    "int_10": {
+        "title": "Arkaner Gelehrter",
+        "combat": "+8% Zauberkrit und +20% Elementarreaktions-Explosion.",
+        "non_combat": "+20% Lernfortschritt und zusätzliche Untersuchungseinblicke."
+    },
+    "int_11": {
+        "title": "Erzgeist",
+        "combat": "-15% Zauber-MP, +15% Zauberkraft, +10% Magie-DR, +2 Akademik/Hinweis.",
+        "non_combat": "Erkennt Widersprüche automatisch, Prüfungsmeisterschaft (+2 Akademik/Debatte)."
+    },
+    "per_4": {
+        "title": "Adlerauge",
+        "combat": "+4 Treff. und +5% Krit-Schaden.",
+        "non_combat": "+1 Vorteil auf Detail- und Untersuchungsproben."
+    },
+    "per_7": {
+        "title": "Analytischer Blick",
+        "combat": "Enthüllt automatisch Dossier-Stufe 1 & 1 Schwäche, +5% Durchdringung.",
+        "non_combat": "Enthüllt Dossier-Stufe 1 und +1 Lügendetektor / Bluff-Enttarnung-Vorteil."
+    },
+    "per_10": {
+        "title": "Falkenblick",
+        "combat": "+10% Durchdringung, +10% Krit-Schaden, immun gegen Blend-Streifer.",
+        "non_combat": "Frühes Erkennen von Stimmungswechseln und +1 Absicht-Lesen-Vorteil."
+    },
+    "per_11": {
+        "title": "Scharfauge",
+        "combat": "Scannt alle Schwächen, +15% Krit-Schaden, +10% AP, +2 PER/Lügen.",
+        "non_combat": "Passives Erkennen verborgener Statur & Motive (+2 PER/Absicht)."
+    },
+    "cha_4": {
+        "title": "Anfeuernde Stimme",
+        "combat": "+5% Gefährten-ATK (oder +4% Solo-Verhandlung).",
+        "non_combat": "+1 tägliche Ausflug-Sympathie und 5% Ladenrabatt."
+    },
+    "cha_7": {
+        "title": "Vertraute Führung",
+        "combat": "+6 Gefährten-TRE, +10% Synergieschaden (oder +10% Solo-Moralres.).",
+        "non_combat": "-10% Sozialenergieverlust und +1 Überreden/Charme/Bluff-Vorteil."
+    },
+    "cha_10": {
+        "title": "Gebietende Präsenz",
+        "combat": "-1 Verhandlungs-SG und 8% Ladenrabatt.",
+        "non_combat": "8% Ladenrabatt und -1 SG auf Führung / Aussprache."
+    },
+    "cha_11": {
+        "title": "Souverän",
+        "combat": "+15% Gefährten-ATK, +1 Synergielimit, max. Verhandlung, 15% Rabatt, +2 Sozial.",
+        "non_combat": "15% Rabatt, -20% Sozialverlust, Publikumsnähe, +2 Sozial/Führung."
+    },
+    "luk_4": {
+        "title": "Vom Glück geküsst",
+        "combat": "+4% Krit-Chance und +10% ungewöhnliche Beute.",
+        "non_combat": "+5% Bonus auf seltene Funde."
+    },
+    "luk_7": {
+        "title": "Fügung",
+        "combat": "Einmal je Kampf Fügungs-Rettung.",
+        "non_combat": "-15% Krit-Fehlschlag-Risiko außerhalb des Kampfes und +10% Nebenjob-Lohn."
+    },
+    "luk_10": {
+        "title": "Glückspilz",
+        "combat": "+6% Krit-Chance und +20% seltene Beute.",
+        "non_combat": "+15% seltene Funde und Erholung nach peinlichen Patzern."
+    },
+    "luk_11": {
+        "title": "Schicksalsgeweiht",
+        "combat": "Einmal je Kampf Wunder, +25% mythische Beute, +2 LUK/Joker-Vorteil.",
+        "non_combat": "Kein Krit-Fehlschlag ab 50% Chance, +25% seltene Funde, +2 LUK."
+    }
+}
