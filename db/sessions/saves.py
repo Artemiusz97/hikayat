@@ -1602,6 +1602,7 @@ def _build_session_snapshot_in_conn(
         "max_hp": char.get("max_hp"),
         "mp": char["mp"],
         "max_mp": char.get("max_mp"),
+        "temp_hp": int(char.get("temp_hp") or 0),
         "gold": char["gold"],
         "status_effects": char.get("status_effects", "[]"),
         "days_adventured": char.get("days_adventured", 1),
@@ -2380,6 +2381,18 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
         # Restore character vitals, 3-axis resonance, spell progress, and link active_session_id
         raw_status = char_state.get("status_effects", "[]")
         status_effects_val = json.dumps(raw_status) if isinstance(raw_status, (list, dict)) else str(raw_status or "[]")
+        if isinstance(raw_status, list):
+            parsed_status_effects = list(raw_status)
+        elif isinstance(raw_status, dict):
+            parsed_status_effects = [raw_status]
+        else:
+            try:
+                _parsed_se = json.loads(status_effects_val)
+                parsed_status_effects = (
+                    _parsed_se if isinstance(_parsed_se, list) else ([_parsed_se] if _parsed_se else [])
+                )
+            except (json.JSONDecodeError, TypeError, ValueError):
+                parsed_status_effects = []
         restored_attr = char_state.get("attribute")
         restored_arch = char_state.get("combat_archetype")
         restored_med = char_state.get("ability_medium")
@@ -2389,8 +2402,50 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
         spells_val = json.dumps(raw_spells) if isinstance(raw_spells, (list, dict)) else str(raw_spells or "[]")
         max_hp_cap = _clamp_loaded_int(char.get("max_hp"), min_val=1, max_val=_MAX_IMPORT_VITAL, fallback=100)
         max_mp_cap = _clamp_loaded_int(char.get("max_mp"), min_val=0, max_val=_MAX_IMPORT_VITAL, fallback=0)
-        safe_hp = _clamp_loaded_int(char_state.get("hp"), min_val=0, max_val=max_hp_cap, fallback=max_hp_cap)
-        safe_mp = _clamp_loaded_int(char_state.get("mp"), min_val=0, max_val=max_mp_cap, fallback=max_mp_cap)
+        equipped_rows = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM inventory WHERE character_id = ? AND equipped = 1",
+                (char_id,),
+            ).fetchall()
+        ]
+        from mechanics.combat.attributes import compute_actor_effective_caps
+        char_for_caps = {
+            **dict(char),
+            "max_hp": max_hp_cap,
+            "max_mp": max_mp_cap,
+            "status_effects": parsed_status_effects,
+            "attribute": restored_attr,
+            "combat_archetype": restored_arch,
+            "ability_medium": restored_med,
+            "skill_progress": prog_val,
+            "learned_spells": spells_val,
+            "scenario": restored_scen,
+        }
+        eff_hp_cap, eff_mp_cap = compute_actor_effective_caps(
+            char_for_caps,
+            equipped_rows,
+            scenario=str(restored_scen or ""),
+            session_id=new_session_id,
+        )
+        safe_hp = _clamp_loaded_int(
+            char_state.get("hp"),
+            min_val=0,
+            max_val=max(max_hp_cap, eff_hp_cap),
+            fallback=max_hp_cap,
+        )
+        safe_mp = _clamp_loaded_int(
+            char_state.get("mp"),
+            min_val=0,
+            max_val=max(max_mp_cap, eff_mp_cap),
+            fallback=max_mp_cap,
+        )
+        safe_temp_hp = _clamp_loaded_int(
+            char_state.get("temp_hp"),
+            min_val=0,
+            max_val=_MAX_IMPORT_VITAL,
+            fallback=0,
+        )
         safe_gold = _clamp_loaded_int(
             char_state.get("gold"),
             min_val=0,
@@ -2401,7 +2456,7 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
         safe_rank = _clamp_loaded_int(char_state.get("faction_rank"), min_val=0, max_val=_MAX_IMPORT_FACTION_RANK, fallback=0)
         conn.execute(
             """UPDATE characters
-               SET hp = ?, mp = ?, gold = ?, status_effects = ?, days_adventured = ?,
+               SET hp = ?, mp = ?, temp_hp = ?, gold = ?, status_effects = ?, days_adventured = ?,
                    attribute = ?, combat_archetype = ?, ability_medium = ?,
                    skill_progress = ?, learned_spells = ?, active_session_id = ?,
                    joined_faction_id = ?, faction_rank = ?, faction_title = ?
@@ -2409,6 +2464,7 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
             (
                 safe_hp,
                 safe_mp,
+                safe_temp_hp,
                 safe_gold,
                 status_effects_val,
                 safe_days,

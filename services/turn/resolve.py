@@ -1112,6 +1112,7 @@ async def _resolve_action_inner(
                 "leyline_unlocked_turn",
                 "leyline_unlock_reason",
                 "prompt_epoch",
+                "resonance_scan_until_minute",
                 "_just_advanced_quest_ids",
             )
         }
@@ -1198,6 +1199,18 @@ async def _resolve_action_inner(
                     }
                     for c, _ in (party_obj or [])
                     if isinstance(c, dict) and c.get("user_id")
+                },
+                "party_vitals": {
+                    str(int(c["id"])): {
+                        "user_id": int(c["user_id"]),
+                        "hp": int(c.get("hp") or 0),
+                        "mp": int(c.get("mp") or 0),
+                        "temp_hp": int(c.get("temp_hp") or 0),
+                        "xp": int(c.get("xp") or 0),
+                        "level": int(c.get("level") or 1),
+                    }
+                    for c, _ in (party_obj or [])
+                    if isinstance(c, dict) and c.get("id") and c.get("user_id")
                 },
             },
             "applied": {},
@@ -1696,6 +1709,12 @@ async def _resolve_action_inner(
             session.pop("_pre_turn_social_res", None)
             session["dialogue_partner"] = pre_turn_dialogue_partner
             session["dialogue_partners"] = copy.deepcopy(pre_turn_anomaly_extra_snapshot.get("dialogue_partners"))
+            if pre_turn_anomaly_extra_snapshot.get("resonance_scan_until_minute") is None:
+                session.pop("resonance_scan_until_minute", None)
+            else:
+                session["resonance_scan_until_minute"] = copy.deepcopy(
+                    pre_turn_anomaly_extra_snapshot["resonance_scan_until_minute"]
+                )
             session["waiting_outside_companions"] = copy.deepcopy(
                 list(snapshot["pre_turn"].get("waiting_outside_companions") or [])
             )
@@ -1781,6 +1800,19 @@ async def _resolve_action_inner(
                     db.set_session_party_npcs(session_id, snapshot["pre_turn"]["party_npcs"])
                 for _rb_uid, _rb_effs in pre_turn_char_status_effects.items():
                     db.set_status_effects(int(_rb_uid), copy.deepcopy(_rb_effs), session_id=session_id)
+                for _rb_cid_str, _rb_v in (snapshot["pre_turn"].get("party_vitals") or {}).items():
+                    if not isinstance(_rb_v, dict):
+                        continue
+                    db.update_character_fields(
+                        int(_rb_v["user_id"]),
+                        session_id=session_id,
+                        character_id=int(_rb_cid_str),
+                        hp=int(_rb_v["hp"]),
+                        mp=int(_rb_v["mp"]),
+                        temp_hp=int(_rb_v["temp_hp"]),
+                        xp=int(_rb_v["xp"]),
+                        level=int(_rb_v["level"]),
+                    )
                 if isinstance(rollback_kwargs.get("calendar_state"), dict):
                     live_meta_rb = db.get_session_meta(session_id) or {}
                     live_cal_rb = live_meta_rb.get("calendar_state") if isinstance(live_meta_rb.get("calendar_state"), dict) else {}
@@ -1802,6 +1834,15 @@ async def _resolve_action_inner(
                     _p_char = _p_entry[0] if isinstance(_p_entry, (tuple, list)) and _p_entry else _p_entry
                     if isinstance(_p_char, dict) and _p_char.get("user_id") and int(_p_char["user_id"]) == int(_rb_uid):
                         _p_char["status_effects"] = copy.deepcopy(_rb_effs)
+            for _rb_cid_str, _rb_v in (snapshot["pre_turn"].get("party_vitals") or {}).items():
+                if not isinstance(_rb_v, dict):
+                    continue
+                for _p_entry in (party or []):
+                    _p_char = _p_entry[0] if isinstance(_p_entry, (tuple, list)) and _p_entry else _p_entry
+                    if isinstance(_p_char, dict) and _p_char.get("id") and int(_p_char["id"]) == int(_rb_cid_str):
+                        for _vk in ("hp", "mp", "temp_hp", "xp", "level"):
+                            if _vk in _rb_v:
+                                _p_char[_vk] = _rb_v[_vk]
         except Exception as _rb_err:
             log.error(
                 "Atomic turn failure rollback failed for session %s: %s",

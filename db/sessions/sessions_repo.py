@@ -1644,25 +1644,30 @@ def reset_character_for_new_adventure(
         # Reset vitals, gold, status effects, scenario, and unlink stale active session
         if not is_anom_scen:
             conn.execute(
-                "UPDATE characters SET hp=?, mp=?, gold=?, status_effects='[]', scenario=?, active_session_id=NULL, attribute=NULL, combat_archetype=NULL, ability_medium=NULL WHERE id=?",
+                "UPDATE characters SET hp=?, mp=?, temp_hp=0, gold=?, status_effects='[]', scenario=?, active_session_id=NULL, attribute=NULL, combat_archetype=NULL, ability_medium=NULL WHERE id=?",
                 (max_hp, max_mp, cd.STARTING_GOLD, scenario, char_id)
             )
         else:
             conn.execute(
-                "UPDATE characters SET hp=?, mp=?, gold=?, status_effects='[]', scenario=?, active_session_id=NULL WHERE id=?",
+                "UPDATE characters SET hp=?, mp=?, temp_hp=0, gold=?, status_effects='[]', scenario=?, active_session_id=NULL WHERE id=?",
                 (max_hp, max_mp, cd.STARTING_GOLD, scenario, char_id)
             )
 
-        # Clear transient scenario-specific spell state on reset before re-granting loadout
+        # Clear transient scenario-specific spell state and OOC magic/resonance timers on reset
         try:
+            prog = db.get_skill_progress(char)
+            prog_changed = False
+            for ooc_key in ("resonance_scan_until_minute", "last_ooc_meditation_minute", "resonance_focus"):
+                if ooc_key in prog:
+                    prog.pop(ooc_key, None)
+                    prog_changed = True
             if not is_anom_scen:
-                prog = db.get_skill_progress(char)
                 old_anom_spells = set(prog.get("innate_spells") or []) | set(prog.get("equipped_granted_spells") or [])
                 if "innate_spells" in prog or "equipped_granted_spells" in prog or "empowered_granted_spells" in prog:
                     prog.pop("innate_spells", None)
                     prog.pop("equipped_granted_spells", None)
                     prog.pop("empowered_granted_spells", None)
-                    db.set_skill_progress(user_id, prog, char=char, character_id=char_id, session_id=session_id)
+                    prog_changed = True
                 cur_learned = db.get_learned_spells(user_id, char=char, character_id=char_id, session_id=session_id) or []
                 filtered_spells = [
                     sp_id for sp_id in cur_learned
@@ -1670,6 +1675,8 @@ def reset_character_for_new_adventure(
                 ]
                 if len(filtered_spells) != len(cur_learned):
                     db.set_learned_spells(user_id, filtered_spells, char=char, character_id=char_id, session_id=session_id)
+            if prog_changed:
+                db.set_skill_progress(user_id, prog, char=char, character_id=char_id, session_id=session_id)
         except (json.JSONDecodeError, TypeError, ValueError) as exc:
             log.warning("Failed clearing transient spell state on reset for user %s: %s", user_id, exc)
         if not regrant_loadout:
@@ -1896,6 +1903,7 @@ def reset_session_for_opening_retry(session_id: int, user_id: int = 0) -> None:
         extra_dict.pop("leyline_unlocked_turn", None)
         extra_dict.pop("leyline_unlock_reason", None)
         extra_dict.pop("prompt_epoch", None)
+        extra_dict.pop("resonance_scan_until_minute", None)
         if isinstance(prop_grants, list) and prop_grants:
             deleted_targets: set[tuple[int, str]] = set()
             for entry in prop_grants:

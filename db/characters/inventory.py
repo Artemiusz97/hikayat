@@ -362,7 +362,7 @@ def set_pinned_quick_belt_keys(
     return list(updated.get("pinned_quick_belt_keys") or [])
 
 
-STACKABLE_CONSUMABLE_TYPES = {"potion", "food", "drink", "consumable", "throwable", "remedy", "elixir"}
+STACKABLE_CONSUMABLE_TYPES = {"potion", "food", "drink", "consumable", "throwable", "remedy", "elixir", "tactical", "coating"}
 
 
 def compute_inventory_used_slots(items: list[dict]) -> int:
