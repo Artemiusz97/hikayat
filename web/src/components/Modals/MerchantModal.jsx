@@ -4,6 +4,8 @@ import { X, ShoppingBag, Tag, MessageCircle, Package, Handshake, Ear, CheckCircl
 import { apiCall, createIdempotencyKey } from '../../api/client';
 import CurrencyBadge from '../Common/CurrencyBadge';
 import { formatScenarioCurrency } from '../../utils/currency';
+import { stripEnvelopeTags } from '../../utils/consumables';
+import { parseRawStatDeltas } from '../Sidebar/character/equipmentHelpers';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
 import WorkshopPanel from './WorkshopPanel';
 
@@ -445,6 +447,11 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
     const basePrice = item.base_price ?? item.price ?? price;
     const canAfford = (shop?.gold ?? 0) >= price;
     const isBuying = busyKey === `buy:${item.name}`;
+    const cleanDescription =
+      item.clean_effect || stripEnvelopeTags(item.description || item.effect || '');
+    const statDeltaRows = parseRawStatDeltas(
+      item.vs_equipped || item.inspect_data?.vs_equipped
+    );
 
     return (
       <div
@@ -454,6 +461,11 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
         <div className="min-w-0 flex-1">
           <div className="flex items-center flex-wrap gap-1.5">
             <span className="font-semibold text-sm text-gray-100 leading-snug">{item.name}</span>
+            {item.tier && (
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-950/70 text-indigo-300 border border-indigo-700/50 font-mono shrink-0">
+                T{item.tier}
+              </span>
+            )}
             <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-gray-500/15 text-gray-300 border border-fantasy-border/40 font-mono">
               {item.item_type || 'Item'}
             </span>
@@ -476,8 +488,44 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
               <span className="text-[10px] font-mono text-amber-400">x{item.quantity}</span>
             )}
           </div>
-          {item.description && (
-            <p className="text-xs text-gray-400 mt-1 leading-snug">{item.description}</p>
+          {cleanDescription && (
+            <p className="text-xs text-gray-400 mt-1 leading-snug">{cleanDescription}</p>
+          )}
+          {statDeltaRows.length > 0 && (
+            <div className="space-y-1 mt-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block leading-snug">
+                🔄 {t('inventory.vs_equipped', 'vs Equipped Comparison')}
+              </span>
+              <div className="flex flex-wrap gap-1">
+                {statDeltaRows.map(({ key: statName, num, display }) => {
+                  const isCategorical =
+                    num === null || num === undefined || Number.isNaN(num);
+                  const isUp = !isCategorical && num > 0;
+                  return (
+                    <span
+                      key={statName}
+                      className={`px-2 py-0.5 rounded border font-mono text-[10px] inline-flex items-center gap-1 leading-snug ${
+                        isCategorical
+                          ? 'bg-slate-900/60 border-slate-600/50 text-slate-200'
+                          : isUp
+                            ? 'bg-emerald-950/50 border-emerald-700/50 text-emerald-300'
+                            : 'bg-red-950/50 border-red-800/50 text-red-300'
+                      }`}
+                      title={display || undefined}
+                    >
+                      <span className="uppercase">{statName}</span>
+                      <span className="font-bold shrink-0">
+                        {isCategorical
+                          ? display || '—'
+                          : isUp
+                            ? `🔺 +${num}`
+                            : `🔻 ${num}`}
+                      </span>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
           )}
           {(() => {
             const extraSeasonal = (Array.isArray(item.seasonal_badges) ? item.seasonal_badges : []).filter(
@@ -755,6 +803,8 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
               <div className="divide-y divide-fantasy-border/30">
                 {(shop?.sellable_items || []).map(item => {
                   const isSelling = busyKey === `sell:${item.id}`;
+                  const sellDesc =
+                    item.clean_effect || stripEnvelopeTags(item.description || item.effect || '');
                   return (
                     <div
                       key={item.id}
@@ -762,13 +812,13 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center flex-wrap gap-2">
-                          <span className="font-semibold text-sm text-gray-200 truncate">{item.name}</span>
+                          <span className="font-semibold text-sm text-gray-200 leading-snug">{item.name}</span>
                           <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-gray-500/15 text-gray-300 border border-fantasy-border/40 font-mono">
                             {item.item_type || 'Item'}
                           </span>
                         </div>
-                        {item.effect && !item.effect.startsWith('[') && (
-                          <p className="text-xs text-gray-400 mt-1 truncate">{item.effect}</p>
+                        {sellDesc && (
+                          <p className="text-xs text-gray-400 mt-1 leading-snug">{sellDesc}</p>
                         )}
                       </div>
 

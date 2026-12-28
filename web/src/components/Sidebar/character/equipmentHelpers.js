@@ -526,7 +526,7 @@ function mergeNormalizedStatModifiers(meta) {
   return merged;
 }
 
-function parseRawStatDeltas(rawStatDeltas) {
+export function parseRawStatDeltas(rawStatDeltas) {
   if (!rawStatDeltas) return [];
   if (Array.isArray(rawStatDeltas)) {
     return rawStatDeltas

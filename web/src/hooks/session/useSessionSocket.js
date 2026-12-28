@@ -377,9 +377,7 @@ export const useSessionSocket = ({
             scene_image_url: data.session?.scene_image_url || prev?.scene_image_url || null,
             ...(data.non_lethal_mode !== undefined ? { non_lethal_mode: data.non_lethal_mode } : {}),
           }));
-          if (data.type === 'UPDATE_SCENE') {
-            setLastSyncTimestamp(data.sync_timestamp || Date.now());
-          }
+          setLastSyncTimestamp(data.sync_timestamp || Date.now());
         } else if (data.non_lethal_mode !== undefined) {
           setSession(prev => (prev ? { ...prev, non_lethal_mode: data.non_lethal_mode } : prev));
         }

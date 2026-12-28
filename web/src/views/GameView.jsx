@@ -1392,6 +1392,7 @@ const GameView = ({
       onConsumePrefillAction={ui.handleConsumePrefillAction}
       onPreviewPriority={setCombatPreviewPriority}
       inventoryItems={inventory?.items || []}
+      pinnedQuickBeltKeys={inventory?.pinnedQuickBeltKeys || []}
     />
   );
 

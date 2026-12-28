@@ -572,3 +572,106 @@ export const getAllowedUseActions = ({ item, targetType = 'self', inCombat = fal
     combatBlocked: false,
   };
 };
+
+const ENVELOPE_TAG_NAMES = [
+  'GEAR_JSON',
+  'ITEM_JSON',
+  'SPELLBOOK_JSON',
+  'CONSUMABLE_JSON',
+  'DIGITAL_JSON',
+];
+const PAIRED_ENVELOPE_TAG_RE = new RegExp(
+  `\\[(${ENVELOPE_TAG_NAMES.join('|')})(?:\\b|:)[\\s\\S]*?\\[\\/\\1\\]`,
+  'gi'
+);
+const ENVELOPE_TAG_HEAD_RE = new RegExp(
+  `^\\[(?:${ENVELOPE_TAG_NAMES.join('|')})(?::|\\])`,
+  'i'
+);
+const TRAILING_ENVELOPE_TAG_RE = new RegExp(
+  `\\[(?:${ENVELOPE_TAG_NAMES.join('|')})(?:\\]|\\s*:)[\\s\\S]*$`,
+  'i'
+);
+
+export const stripEnvelopeTags = (text) => {
+  if (text == null) return '';
+  const src = String(text)
+    .replace(/\r\n?/g, '\n')
+    .replace(PAIRED_ENVELOPE_TAG_RE, '');
+
+  let out = '';
+  let i = 0;
+  const len = src.length;
+  while (i < len) {
+    if (src[i] === '[') {
+      const slice = src.slice(i, i + 24);
+      const headMatch = slice.match(ENVELOPE_TAG_HEAD_RE);
+      if (headMatch) {
+        const tagToken = headMatch[0];
+        let j = i + tagToken.length;
+        if (tagToken.endsWith(':')) {
+          let depth = 1;
+          let inStr = false;
+          let esc = false;
+          while (j < len && depth > 0) {
+            const ch = src[j];
+            if (inStr) {
+              if (esc) esc = false;
+              else if (ch === '\\') esc = true;
+              else if (ch === '"') inStr = false;
+            } else if (ch === '"') {
+              inStr = true;
+            } else if (ch === '[') {
+              depth += 1;
+            } else if (ch === ']') {
+              depth -= 1;
+            }
+            j += 1;
+          }
+          i = j;
+          continue;
+        }
+        while (j < len && (src[j] === ' ' || src[j] === '\t')) {
+          j += 1;
+        }
+        if (j < len && src[j] === '{') {
+          let depth = 0;
+          let inStr = false;
+          let esc = false;
+          while (j < len) {
+            const ch = src[j];
+            if (inStr) {
+              if (esc) esc = false;
+              else if (ch === '\\') esc = true;
+              else if (ch === '"') inStr = false;
+            } else if (ch === '"') {
+              inStr = true;
+            } else if (ch === '{') {
+              depth += 1;
+            } else if (ch === '}') {
+              depth -= 1;
+              if (depth === 0) {
+                j += 1;
+                break;
+              }
+            }
+            j += 1;
+          }
+          i = j;
+          continue;
+        }
+        const nl = src.indexOf('\n', i);
+        i = nl === -1 ? len : nl;
+        continue;
+      }
+    }
+    out += src[i];
+    i += 1;
+  }
+
+  return out
+    .replace(TRAILING_ENVELOPE_TAG_RE, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s*\n\s*/g, ' ')
+    .trim();
+};

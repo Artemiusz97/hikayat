@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshCw, ShieldAlert, ShoppingBag, WifiOff } from 'lucide-react';
 import { formatScenarioCurrency } from '../../utils/currency';
+import { stripEnvelopeTags } from '../../utils/consumables';
+import { parseRawStatDeltas } from '../Sidebar/character/equipmentHelpers';
 
 const NON_COMBAT_SHOP_SCENARIOS = new Set([
   'high_school_drama',
@@ -418,6 +420,13 @@ const PhoneShopApp = ({
                 isSeasonal: seasonalSet.has(entry.label),
               });
             }
+            const cleanDesc =
+              item.clean_effect ||
+              stripEnvelopeTags(item.description || item.effect || '') ||
+              'Courier delivery item';
+            const statDeltaRows = parseRawStatDeltas(
+              item.vs_equipped || item.inspect_data?.vs_equipped
+            );
             return (
               <div
                 key={`${item.name || 'item'}-${idx}`}
@@ -450,10 +459,46 @@ const PhoneShopApp = ({
                     </div>
                     <p
                       className="text-[10px] text-gray-400 truncate leading-tight"
-                      title={item.description || item.effect || 'Courier delivery item'}
+                      title={cleanDesc}
                     >
-                      {item.description || item.effect || 'Courier delivery item'}
+                      {cleanDesc}
                     </p>
+                    {statDeltaRows.length > 0 && (
+                      <div className="space-y-0.5 mt-1">
+                        <span className="text-[9px] font-bold uppercase tracking-wider text-gray-400 block leading-snug">
+                          🔄 {t('inventory.vs_equipped', 'vs Equipped Comparison')}
+                        </span>
+                        <div className="flex flex-wrap gap-1">
+                          {statDeltaRows.map(({ key: statName, num, display }) => {
+                            const isCategorical =
+                              num === null || num === undefined || Number.isNaN(num);
+                            const isUp = !isCategorical && num > 0;
+                            return (
+                              <span
+                                key={statName}
+                                className={`px-1.5 py-0.5 rounded border font-mono text-[9px] inline-flex items-center gap-1 leading-snug ${
+                                  isCategorical
+                                    ? 'bg-slate-900/60 border-slate-600/50 text-slate-200'
+                                    : isUp
+                                      ? 'bg-emerald-950/50 border-emerald-700/50 text-emerald-300'
+                                      : 'bg-red-950/50 border-red-800/50 text-red-300'
+                                }`}
+                                title={display || undefined}
+                              >
+                                <span className="uppercase">{statName}</span>
+                                <span className="font-bold shrink-0">
+                                  {isCategorical
+                                    ? display || '—'
+                                    : isUp
+                                      ? `🔺 +${num}`
+                                      : `🔻 ${num}`}
+                                </span>
+                              </span>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                     {badges.length > 0 && (
                       <div className="flex items-center gap-1 flex-wrap mt-1">
                         {badges.map((bObj, bIdx) => (

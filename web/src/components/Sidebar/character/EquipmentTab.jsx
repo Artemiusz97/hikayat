@@ -149,6 +149,7 @@ const EquipmentTab = ({
                     onSelectSlot={handleToggleSlot}
                     onSelectBlocker={handleSelectBlocker}
                     onUnequip={onUnequip}
+                    scenario={scenario}
                   />
                 ))}
               </div>
@@ -169,6 +170,7 @@ const EquipmentTab = ({
                 onSelectSlot={handleToggleSlot}
                 onSelectBlocker={handleSelectBlocker}
                 onUnequip={onUnequip}
+                scenario={scenario}
               />
             ))}
           </div>
@@ -283,6 +285,7 @@ const EquipmentTab = ({
           onEquip={onEquip}
           actionInProgress={actionInProgress}
           mode="drawer"
+          scenario={scenario}
         />
       )}
     </div>

@@ -1,9 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Hand, Lock, RefreshCw, Shield, Skull, Users } from 'lucide-react';
 import { apiCall } from '../../api/client';
 import { playSfx, unlockAudio } from '../../utils/audioEngine';
-import { getAllowedUseActions, isUsableConsumable, isHostileConsumable } from '../../utils/consumables';
+import {
+  getAllowedUseActions,
+  isCombatQuickBeltConsumable,
+  isHostileConsumable,
+  sortCombatQuickBeltItems,
+  stripEnvelopeTags,
+} from '../../utils/consumables';
 import { groupInventoryItems, isAnomalousNpc, normalizeActorName } from '../../utils/sceneTargets';
 import { resolveChoiceSocialCategory } from './actionLens';
 import ActionChoiceCard from './ActionChoiceCard';
@@ -59,8 +65,7 @@ function getItemCleanEffect(item) {
   if (item.clean_effect !== undefined && item.clean_effect !== null) {
     return String(item.clean_effect).trim();
   }
-  const eff = String(item.effect || '').trim();
-  return eff && !eff.startsWith('[') ? eff : '';
+  return stripEnvelopeTags(item.effect || '');
 }
 
 function isGuaranteedCombatAction(item) {
@@ -90,6 +95,8 @@ export default function CombatDeckGrid({
   deckSpells,
   deckTactics,
   inventoryItems = null,
+  pinnedQuickBeltKeys = [],
+  deckTriggerRef = null,
   fleeChoice,
   showPercentages,
   showEnemyHp,
@@ -186,8 +193,9 @@ export default function CombatDeckGrid({
       : Array.isArray(session?.inventory)
         ? session.inventory
         : [];
-    return groupInventoryItems(src.filter((it) => isUsableConsumable(it)));
-  }, [inventoryItems, session?.inventory]);
+    const combatItems = groupInventoryItems(src.filter((it) => isCombatQuickBeltConsumable(it)));
+    return sortCombatQuickBeltItems(combatItems, pinnedQuickBeltKeys);
+  }, [inventoryItems, session?.inventory, pinnedQuickBeltKeys]);
 
   const itemTargets = useMemo(() => {
     const selfTarget = {
@@ -271,9 +279,156 @@ export default function CombatDeckGrid({
       fleeChoice?.disabled
   );
 
-  const emitPreview = (prio) => {
-    onPreviewPriority?.(Number.isFinite(Number(prio)) ? Number(prio) : 0);
-  };
+  const emitPreview = useCallback(
+    (prio) => {
+      onPreviewPriority?.(Number.isFinite(Number(prio)) ? Number(prio) : 0);
+    },
+    [onPreviewPriority]
+  );
+
+  const triggerChoiceCard = useCallback(
+    (choice, idx) => {
+      if (isBusy || !choice) return false;
+      emitPreview(0);
+      unlockAudio();
+      playSfx('choiceClick');
+      onAction({
+        choice_index: idx,
+        direct_choice: choice,
+        combat_target: selectedTargetName,
+      });
+      return true;
+    },
+    [isBusy, emitPreview, onAction, selectedTargetName]
+  );
+
+  const triggerQuickBeltItem = useCallback(
+    (item) => {
+      if (isBusy || !item) return false;
+      emitPreview(0);
+      unlockAudio();
+      playSfx('choiceClick');
+      const tgt = selectedItemTarget || itemTargets[0];
+      const { mode } = getAllowedUseActions({
+        item,
+        targetType: tgt.type,
+        inCombat: true,
+      });
+      const stealthNow = Boolean(
+        isStealthActive || session?.is_stealth || session?.stealth_state?.active
+      );
+      onAction({
+        choice_index: null,
+        action_type: 'quick_belt_item',
+        action_priority: 100,
+        intent: 'use_item',
+        item_id: item.id,
+        target: tgt.name,
+        target_type: tgt.type,
+        target_name: tgt.name,
+        target_npc:
+          tgt.type === 'npc' || tgt.type === 'companion' ? tgt.name : null,
+        target_user_id: tgt.userId ?? null,
+        use_mode: mode,
+        combat_target: tgt.type === 'monster' ? tgt.name : null,
+        is_stealth: stealthNow,
+        stance: stealthNow ? 'stealth' : null,
+        custom_action_text: buildUseStoryText(item, tgt),
+      });
+      return true;
+    },
+    [
+      isBusy,
+      emitPreview,
+      selectedItemTarget,
+      itemTargets,
+      isStealthActive,
+      session?.is_stealth,
+      session?.stealth_state?.active,
+      onAction,
+    ]
+  );
+
+  const resolveDeckItemOptions = useCallback(
+    (item, idx, isSpellTab) => {
+      const cardTitle = String(item.label || item.name || item.text || '').trim();
+      const spellKey = String(item.spell_id || item.id || cardTitle || idx).trim().toLowerCase();
+      const isCastEligible = isSpellTab && isCastModeEligible(item);
+      const isLockedStd = isSpellTab && isCastModeLockedStandard(item);
+      const selectedCastMode =
+        !isCastEligible || isLockedStd ? 'standard' : castModesBySpell[spellKey] || 'standard';
+      const baseMpCost = item.mp_cost || 0;
+      const mpCost = isCastEligible ? computeCastModeMp(baseMpCost, selectedCastMode) : baseMpCost;
+      const baseInit = item.init_priority ?? item.action_priority ?? 0;
+      const effectivePriority = isCastEligible
+        ? computeCastModePriority(baseInit, selectedCastMode)
+        : baseInit;
+      const canAfford =
+        item.can_afford !== false &&
+        (!isCastEligible ||
+          character?.mp === undefined ||
+          Number(character.mp) >= mpCost);
+      const showAllyPicker = isSpellTab && supportsAllyTargetPicker(item);
+      const selectedAllyTarget = showAllyPicker
+        ? (allyTargetsBySpell[spellKey] ?? allyTargetOptions[0]?.value ?? 'self')
+        : null;
+      const showImbuePicker = isSpellTab && spellKey === 'elemental_imbue_t3_st';
+      const selectedImbueElement = showImbuePicker
+        ? (imbueElementsBySpell[spellKey] || item.element || 'fire')
+        : null;
+
+      return {
+        cardTitle,
+        spellKey,
+        isCastEligible,
+        isLockedStd,
+        selectedCastMode,
+        mpCost,
+        baseInit,
+        effectivePriority,
+        canAfford,
+        showAllyPicker,
+        selectedAllyTarget,
+        showImbuePicker,
+        selectedImbueElement,
+      };
+    },
+    [
+      castModesBySpell,
+      character?.mp,
+      allyTargetsBySpell,
+      allyTargetOptions,
+      imbueElementsBySpell,
+    ]
+  );
+
+  const triggerDeckAction = useCallback(
+    (item, opts, isSpellTab) => {
+      if (isBusy || !item || !opts.canAfford) return false;
+      emitPreview(0);
+      unlockAudio();
+      playSfx('choiceClick');
+      if (isSpellTab) {
+        const nextChoice = {
+          ...item,
+          ...(opts.isCastEligible ? { cast_mode: opts.selectedCastMode } : {}),
+          ...(opts.selectedAllyTarget ? { ally_target: opts.selectedAllyTarget } : {}),
+          ...(opts.selectedImbueElement ? { imbue_element: opts.selectedImbueElement } : {}),
+        };
+        onAction({
+          direct_choice: nextChoice,
+          ...(opts.isCastEligible ? { cast_mode: opts.selectedCastMode } : {}),
+          ...(opts.selectedAllyTarget ? { ally_target: opts.selectedAllyTarget } : {}),
+          ...(opts.selectedImbueElement ? { imbue_element: opts.selectedImbueElement } : {}),
+          combat_target: selectedTargetName,
+        });
+      } else {
+        onAction({ direct_choice: item, combat_target: selectedTargetName });
+      }
+      return true;
+    },
+    [isBusy, emitPreview, onAction, selectedTargetName]
+  );
 
   const handleToggleNonLethal = async () => {
     if (togglingNonLethal || isBusy || !session?.id) return;
@@ -332,12 +487,49 @@ export default function CombatDeckGrid({
     });
   }, [rawSpellsList, showAllPinnedFilter, spellPinFilter, pinnedSpellSet]);
 
-  const deckItems =
-    effectiveCombatTab === 'attacks'
-      ? deckAttacks
-      : effectiveCombatTab === 'spells'
-        ? filteredSpells
-        : deckTactics;
+  const deckItems = useMemo(
+    () =>
+      effectiveCombatTab === 'attacks'
+        ? deckAttacks
+        : effectiveCombatTab === 'spells'
+          ? filteredSpells
+          : deckTactics,
+    [effectiveCombatTab, deckAttacks, filteredSpells, deckTactics]
+  );
+
+  useEffect(() => {
+    if (!deckTriggerRef) return undefined;
+    deckTriggerRef.current = (visibleIdx) => {
+      if (typeof visibleIdx !== 'number' || visibleIdx < 0 || visibleIdx >= 9 || isBusy) {
+        return false;
+      }
+      if (effectiveCombatTab === 'choices') {
+        return triggerChoiceCard((choices || [])[visibleIdx], visibleIdx);
+      }
+      if (effectiveCombatTab === 'items') {
+        return triggerQuickBeltItem(usableItems[visibleIdx]);
+      }
+      const item = (deckItems || [])[visibleIdx];
+      if (!item) return false;
+      const isSpellTab = effectiveCombatTab === 'spells';
+      const opts = resolveDeckItemOptions(item, visibleIdx, isSpellTab);
+      return triggerDeckAction(item, opts, isSpellTab);
+    };
+    return () => {
+      if (deckTriggerRef) deckTriggerRef.current = null;
+    };
+  }, [
+    deckTriggerRef,
+    isBusy,
+    effectiveCombatTab,
+    choices,
+    usableItems,
+    deckItems,
+    triggerChoiceCard,
+    triggerQuickBeltItem,
+    resolveDeckItemOptions,
+    triggerDeckAction,
+  ]);
 
   const tabs = [
     { id: 'attacks', label: `⚔️ ${t('combat.attack', 'Attack')}` },
@@ -738,12 +930,7 @@ export default function CombatDeckGrid({
                 isPending={isPending}
                 disabled={isBusy}
                 dataSocialCategory={socialCategory || undefined}
-                onClick={() => {
-                  emitPreview(0);
-                  unlockAudio();
-                  playSfx('choiceClick');
-                  onAction({ choice_index: idx, direct_choice: choice, combat_target: selectedTargetName });
-                }}
+                onClick={() => triggerChoiceCard(choice, idx)}
                 className={
                   isPending
                     ? 'bg-amber-950/70 border border-amber-400 ring-2 ring-amber-400 shadow-[0_0_15px_rgba(245,158,11,0.35)] !opacity-100'
@@ -836,38 +1023,7 @@ export default function CombatDeckGrid({
                     onMouseLeave={() => emitPreview(0)}
                     onFocus={() => emitPreview(100)}
                     onBlur={() => emitPreview(0)}
-                    onClick={() => {
-                      emitPreview(0);
-                      unlockAudio();
-                      playSfx('choiceClick');
-                      const tgt = selectedItemTarget || itemTargets[0];
-                      const { mode } = getAllowedUseActions({
-                        item,
-                        targetType: tgt.type,
-                        inCombat: true,
-                      });
-                      const stealthNow = Boolean(
-                        isStealthActive || session?.is_stealth || session?.stealth_state?.active
-                      );
-                      onAction({
-                        choice_index: null,
-                        action_type: 'quick_belt_item',
-                        action_priority: 100,
-                        intent: 'use_item',
-                        item_id: item.id,
-                        target: tgt.name,
-                        target_type: tgt.type,
-                        target_name: tgt.name,
-                        target_npc:
-                          tgt.type === 'npc' || tgt.type === 'companion' ? tgt.name : null,
-                        target_user_id: tgt.userId ?? null,
-                        use_mode: mode,
-                        combat_target: tgt.type === 'monster' ? tgt.name : null,
-                        is_stealth: stealthNow,
-                        stance: stealthNow ? 'stealth' : null,
-                        custom_action_text: buildUseStoryText(item, tgt),
-                      });
-                    }}
+                    onClick={() => triggerQuickBeltItem(item)}
                     className="bg-emerald-950/20 border border-emerald-500/35 hover:border-amber-400 hover:bg-emerald-900/30"
                   />
                 );
@@ -889,24 +1045,23 @@ export default function CombatDeckGrid({
           ) : (
             deckItems.map((item, idx) => {
               const isSpellTab = effectiveCombatTab === 'spells';
-              const cardTitle = String(item.label || item.name || item.text || '').trim();
               const cardSubtitle = String(item.description || item.label_detail || '').trim();
-              const spellKey = String(item.spell_id || item.id || cardTitle || idx).trim().toLowerCase();
-              const isCastEligible = isSpellTab && isCastModeEligible(item);
-              const isLockedStd = isSpellTab && isCastModeLockedStandard(item);
-              const selectedCastMode =
-                !isCastEligible || isLockedStd ? 'standard' : castModesBySpell[spellKey] || 'standard';
-              const baseMpCost = item.mp_cost || 0;
-              const mpCost = isCastEligible ? computeCastModeMp(baseMpCost, selectedCastMode) : baseMpCost;
-              const baseInit = item.init_priority ?? item.action_priority ?? 0;
-              const effectivePriority = isCastEligible
-                ? computeCastModePriority(baseInit, selectedCastMode)
-                : baseInit;
-              const canAfford =
-                item.can_afford !== false &&
-                (!isCastEligible ||
-                  character?.mp === undefined ||
-                  Number(character.mp) >= mpCost);
+              const opts = resolveDeckItemOptions(item, idx, isSpellTab);
+              const {
+                cardTitle,
+                spellKey,
+                isCastEligible,
+                isLockedStd,
+                selectedCastMode,
+                mpCost,
+                baseInit,
+                effectivePriority,
+                canAfford,
+                showAllyPicker,
+                selectedAllyTarget,
+                showImbuePicker,
+                selectedImbueElement,
+              } = opts;
 
               const pct = item.hit_chance !== undefined ? item.hit_chance : item.success_pct !== undefined ? item.success_pct : item.chance;
               const itemStat = String(item.stat || 'STR').toUpperCase();
@@ -916,15 +1071,6 @@ export default function CombatDeckGrid({
               const isPending = isChoicePending(item);
               const matchups = getDiscoveredTargetMatchups(activeTargetObj, item);
               const tags = Array.isArray(item.tactical_tags) ? item.tactical_tags : [];
-
-              const showAllyPicker = isSpellTab && supportsAllyTargetPicker(item);
-              const selectedAllyTarget = showAllyPicker
-                ? (allyTargetsBySpell[spellKey] ?? allyTargetOptions[0]?.value ?? 'self')
-                : null;
-              const showImbuePicker = isSpellTab && spellKey === 'elemental_imbue_t3_st';
-              const selectedImbueElement = showImbuePicker
-                ? (imbueElementsBySpell[spellKey] || item.element || 'fire')
-                : null;
 
               let specialRight = null;
               if (item.is_pact_skill && !isPending) {
@@ -1002,28 +1148,7 @@ export default function CombatDeckGrid({
                   onMouseLeave={() => emitPreview(0)}
                   onFocus={() => emitPreview(effectivePriority)}
                   onBlur={() => emitPreview(0)}
-                  onClick={() => {
-                    emitPreview(0);
-                    unlockAudio();
-                    playSfx('choiceClick');
-                    if (isSpellTab) {
-                      const nextChoice = {
-                        ...item,
-                        ...(isCastEligible ? { cast_mode: selectedCastMode } : {}),
-                        ...(selectedAllyTarget ? { ally_target: selectedAllyTarget } : {}),
-                        ...(selectedImbueElement ? { imbue_element: selectedImbueElement } : {}),
-                      };
-                      onAction({
-                        direct_choice: nextChoice,
-                        ...(isCastEligible ? { cast_mode: selectedCastMode } : {}),
-                        ...(selectedAllyTarget ? { ally_target: selectedAllyTarget } : {}),
-                        ...(selectedImbueElement ? { imbue_element: selectedImbueElement } : {}),
-                        combat_target: selectedTargetName,
-                      });
-                    } else {
-                      onAction({ direct_choice: item, combat_target: selectedTargetName });
-                    }
-                  }}
+                  onClick={() => triggerDeckAction(item, opts, isSpellTab)}
                   className={cardToneClass}
                 />
               );
