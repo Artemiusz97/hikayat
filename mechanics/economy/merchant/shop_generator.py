@@ -857,7 +857,14 @@ def _build_venue_consumable_stock(
     if not profile:
         return []
 
+    from mechanics.magic.spells import resolve_spell_system_mode
+
+    tags_set = {str(t).strip().lower() for t in scenario_data.get_scenario_tags(scen_key)}
+    is_pure_slice_of_life = "slice_of_life" in tags_set and not (
+        tags_set & {"fantasy", "isekai", "urban_fantasy", "cyberpunk", "space", "steampunk", "post_apocalypse", "horror"}
+    )
     non_combat = scenario_data.is_non_combat_scenario(scen_key) or not scenario_data.is_combat_enabled(scen_key)
+    non_combat_non_magic = (non_combat or is_pure_slice_of_life) and resolve_spell_system_mode(scen_key) == "none"
     is_school = scenario_data.is_school_scenario(scen_key)
     on_campus = _is_campus_shop_location(location)
     allow_alcohol = bool(profile.get("allow_alcohol", False)) and not is_child_player
@@ -884,32 +891,49 @@ def _build_venue_consumable_stock(
 
     items: list[dict[str, Any]] = []
     if merchant_type == "potion_merchant":
-        hi_tier = 1 if (priv_bonus or party_level >= 10) else 2
-        items.append(_synth("burst_heal", tier=2 if priv_bonus else 3))
-        items.append(_synth("burst_mana", tier=hi_tier))
-        items.append(_synth(random.choice(("targeted_antidote", "coagulant_salve", "panacea_elixir")), tier=2 if priv_bonus else 3))
-        elixir_pick = random.sample(
-            ("fury_elixir", "arcane_surge_elixir", "ironhide_elixir", "reflex_stim", "precision_tonic", "aegis_barrier_phial", "regeneration_salve", "lucidity_stabilizer", "shadow_veil_draught"),
-            k=2,
-        )
-        items.append(_synth(elixir_pick[0], tier=2))
-        items.append(_synth(elixir_pick[1], tier=hi_tier if random.random() < 0.45 else 3))
-        if not non_combat:
-            items.append(_synth(random.choice(("elemental_ward_tonic", "weapon_coating")), tier=2))
-            throwable_pick = random.choice(("incendiary_bomb", "cryo_flask", "caustic_acid_flask", "arc_emp_grenade", "consecrated_salt_bomb", "concussion_charge", "smoke_bomb", "flashbang"))
-            items.append(_synth(throwable_pick, tier=3))
-            if any(tok in str(scen_key or "").lower() for tok in ("dark", "anomalous", "cyberpunk", "post_apoc", "fantasy")):
-                items.append(_synth("blade_venom", tier=3))
-                if not is_child_player and not is_school:
-                    items.append(_synth("sleeping_draught", tier=3))
+        if non_combat_non_magic:
+            items.extend([
+                _synth("caffeine_brew", tier=2 if priv_bonus else 3),
+                _synth("herbal_tea", tier=2),
+                _synth("warm_comfort", tier=3),
+                _synth("chilled_refresh", tier=3),
+                _synth("sweet_comfort", tier=2 if priv_bonus else 3),
+            ])
+        else:
+            hi_tier = 1 if (priv_bonus or party_level >= 10) else 2
+            items.append(_synth("burst_heal", tier=2 if priv_bonus else 3))
+            items.append(_synth("burst_mana", tier=hi_tier))
+            items.append(_synth(random.choice(("targeted_antidote", "coagulant_salve", "panacea_elixir")), tier=2 if priv_bonus else 3))
+            elixir_pick = random.sample(
+                ("fury_elixir", "arcane_surge_elixir", "ironhide_elixir", "reflex_stim", "precision_tonic", "aegis_barrier_phial", "regeneration_salve", "lucidity_stabilizer", "shadow_veil_draught"),
+                k=2,
+            )
+            items.append(_synth(elixir_pick[0], tier=2))
+            items.append(_synth(elixir_pick[1], tier=hi_tier if random.random() < 0.45 else 3))
+            if not non_combat:
+                items.append(_synth(random.choice(("elemental_ward_tonic", "weapon_coating")), tier=2))
+                throwable_pick = random.choice(("incendiary_bomb", "cryo_flask", "caustic_acid_flask", "arc_emp_grenade", "consecrated_salt_bomb", "concussion_charge", "smoke_bomb", "flashbang"))
+                items.append(_synth(throwable_pick, tier=3))
+                if any(tok in str(scen_key or "").lower() for tok in ("dark", "anomalous", "cyberpunk", "post_apoc", "fantasy")):
+                    items.append(_synth("blade_venom", tier=3))
+                    if not is_child_player and not is_school:
+                        items.append(_synth("sleeping_draught", tier=3))
     elif merchant_type == "general_merchant":
-        items.extend([
-            _synth("burst_heal", tier=3),
-            _synth("trail_ration", tier=3),
-            _synth(random.choice(("chilled_refresh", "caffeine_brew")), tier=3),
-        ])
-        if not non_combat:
-            items.append(_synth("smoke_bomb", tier=3))
+        if non_combat_non_magic:
+            items.extend([
+                _synth("herbal_tea", tier=3),
+                _synth("trail_ration", tier=3),
+                _synth(random.choice(("chilled_refresh", "caffeine_brew")), tier=3),
+                _synth("warm_comfort", tier=3),
+            ])
+        else:
+            items.extend([
+                _synth("burst_heal", tier=3),
+                _synth("trail_ration", tier=3),
+                _synth(random.choice(("chilled_refresh", "caffeine_brew")), tier=3),
+            ])
+            if not non_combat:
+                items.append(_synth("smoke_bomb", tier=3))
     elif merchant_type == "cafe_merchant":
         items.extend([
             _synth("caffeine_brew", tier=3),
@@ -971,7 +995,7 @@ def _build_venue_consumable_stock(
             _synth("chilled_refresh", tier=3),
             _synth("herbal_tea", tier=3),
         ])
-        if not non_combat:
+        if not non_combat and not non_combat_non_magic:
             items.append(_synth("burst_heal", tier=3))
     elif merchant_type in ("student_merchant", "club_merchant"):
         items.extend([

@@ -414,10 +414,11 @@ def build_pact_bound_gear_spec(
     archetype = str(gear_cfg.get("archetype") or ("gauntlet" if slot == "Gloves" else "shortsword"))
 
     tier_offset = max(0, int(tier) - min_tier)
-    q_tier = "masterwork" if tier >= 3 or lvl >= 7 else "high_quality"
-    e_tier = "tier_1" if tier >= 3 else "tier_2"
+    q_tier = "masterwork" if tier >= 3 or lvl >= 7 else "fine"
+    e_tier = "mythic" if tier >= 3 else "major"
 
     metadata: Dict[str, Any] = {
+        "schema_version": 2,
         "name": name,
         "slot": slot,
         "item_type": item_type,

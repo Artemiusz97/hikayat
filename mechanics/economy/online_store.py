@@ -467,7 +467,64 @@ def _rotate_pick(pool: list[dict[str, Any]], *, day: int, count: int, pinned_fir
     return pinned + [dict(x) for x in rotated[:needed]]
 
 
+def _build_non_combat_meds_pool(
+    *,
+    genre: str,
+    scen_key: str,
+    is_combat_enabled: bool = False,
+) -> list[dict[str, Any]]:
+    """Build wellness/first-aid meds stock with non-empty non-combat badges (no mana/combat potions)."""
+    return [
+        _wrap_synth_phone_item(
+            "caffeine_brew",
+            category="meds",
+            tier=2,
+            genre=genre,
+            scen_key=scen_key,
+            is_combat_enabled=is_combat_enabled,
+            taste_tags=["coffee", "caffeine"],
+            quantity=3,
+            name_override="Restorative Focus Vitamin Shot",
+        ),
+        _wrap_synth_phone_item(
+            "herbal_tea",
+            category="meds",
+            tier=3,
+            genre=genre,
+            scen_key=scen_key,
+            is_combat_enabled=is_combat_enabled,
+            taste_tags=["herbal", "tea"],
+            quantity=4,
+            name_override="Soothing Apothecary Herbal Tonic",
+        ),
+        _wrap_synth_phone_item(
+            "warm_comfort",
+            category="meds",
+            tier=3,
+            genre=genre,
+            scen_key=scen_key,
+            is_combat_enabled=is_combat_enabled,
+            taste_tags=["warm", "sweet"],
+            quantity=4,
+            name_override="Warm Ginger Recovery Brew",
+        ),
+        _wrap_synth_phone_item(
+            "chilled_refresh",
+            category="meds",
+            tier=3,
+            genre=genre,
+            scen_key=scen_key,
+            is_combat_enabled=is_combat_enabled,
+            taste_tags=["citrus", "refreshing"],
+            quantity=4,
+            name_override="Cooling Electrolyte Citrus Relief",
+        ),
+    ]
+
+
 def _build_school_mart_pools(day: int, *, scen_key: str = "high_school_drama") -> dict[str, list[dict[str, Any]]]:
+    from mechanics.magic.spells import resolve_spell_system_mode
+
     eff_combat = False
     food_pool = [
         _wrap_synth_phone_item("hearty_meal", category="food", tier=2, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["savory"], quantity=4),
@@ -504,12 +561,19 @@ def _build_school_mart_pools(day: int, *, scen_key: str = "high_school_drama") -
         _make_consumable("Scented Lavender Hand Cream", category="gifts", item_type="Gift", description="Calming pocket hand lotion popular around campus.", tier=3, price=24, quantity=4, social_affinity_bonus=1, purpose_tags=["gift"]),
         _make_consumable("Plush Shiba Keyring Mascot", category="gifts", item_type="Gift", description="Soft mini plushie ready to clip onto any school bag.", tier=2, price=32, quantity=3, social_affinity_bonus=2, purpose_tags=["gift"]),
     ]
-    meds_pool = [
-        _wrap_synth_phone_item("burst_heal", category="meds", tier=3, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, quantity=4),
-        _wrap_synth_phone_item("panacea_elixir", category="meds", tier=3, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, quantity=4),
-        _wrap_synth_phone_item("rejuvenation_draught", category="meds", tier=2, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, quantity=3),
-        _wrap_synth_phone_item("burst_mana", category="meds", tier=2, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, quantity=3),
-    ]
+    if not eff_combat and resolve_spell_system_mode(scen_key) == "none":
+        meds_pool = _build_non_combat_meds_pool(
+            genre="high_school",
+            scen_key=scen_key,
+            is_combat_enabled=eff_combat,
+        )
+    else:
+        meds_pool = [
+            _wrap_synth_phone_item("burst_heal", category="meds", tier=3, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, quantity=4),
+            _wrap_synth_phone_item("panacea_elixir", category="meds", tier=3, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, quantity=4),
+            _wrap_synth_phone_item("rejuvenation_draught", category="meds", tier=2, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, quantity=3),
+            _wrap_synth_phone_item("burst_mana", category="meds", tier=2, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, quantity=3),
+        ]
     return {
         "food": _rotate_pick(food_pool, day=day, count=4, pinned_first=1),
         "drinks": _rotate_pick(drinks_pool, day=day, count=4, pinned_first=1),
@@ -530,7 +594,10 @@ def _build_general_theme_pools(
     is_nsfw: bool,
     is_child_player: bool = False,
 ) -> dict[str, list[dict[str, Any]]]:
+    from mechanics.magic.spells import resolve_spell_system_mode
+
     eff_combat = bool(scenario_data.is_combat_enabled(scen_key))
+    is_non_combat_non_magic = (not eff_combat or not has_combat) and resolve_spell_system_mode(scen_key) == "none"
     skin_genre = theme if theme in ("fantasy", "cyberpunk", "sci_fi", "steampunk", "post_apocalypse", "anomalous_incursions") else "high_school"
 
     food_pool = [
@@ -551,7 +618,13 @@ def _build_general_theme_pools(
             _wrap_synth_phone_item("alcohol_spirit", category="drinks", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, is_child=False, quantity=4)
         )
 
-    if theme == "anomalous_incursions":
+    if is_non_combat_non_magic:
+        meds_pool = _build_non_combat_meds_pool(
+            genre=skin_genre,
+            scen_key=scen_key,
+            is_combat_enabled=False,
+        )
+    elif theme == "anomalous_incursions":
         meds_pool = [
             _wrap_synth_phone_item("burst_heal", category="meds", tier=3, genre="anomalous_incursions", scen_key=scen_key, is_combat_enabled=eff_combat, quantity=4),
             _wrap_synth_phone_item("burst_mana", category="meds", tier=2, genre="anomalous_incursions", scen_key=scen_key, is_combat_enabled=eff_combat, quantity=3),
@@ -935,7 +1008,11 @@ def build_phone_store_catalog(
     stock: list[dict[str, Any]] = []
     seen_names: set[str] = set()
     seen_ids: set[str] = set()
-    eff_phone_combat = False if mode == STORE_MODE_SCHOOL_MART else bool(scenario_data.is_combat_enabled(scen_key))
+    eff_phone_combat = (
+        False
+        if (mode == STORE_MODE_SCHOOL_MART or not _has_combat_gear_tab(scen_key))
+        else bool(scenario_data.is_combat_enabled(scen_key))
+    )
     for cat_entry in categories:
         cat_key = cat_entry["key"]
         if cat_key == "all":
