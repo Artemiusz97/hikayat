@@ -293,8 +293,8 @@ def _collect_spell_runes(spell: Mapping[str, Any], skill_progress: Optional[Mapp
 
 def _build_enemy_attrs(m: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     m_arch = m.get("archetype", "Brute")
-    m_armor = get_enemy_armor_profile(m_arch)
-    m_attrs = calculate_combat_attributes(m.get("stats", {}))
+    m_armor = dict(m.get("armor_profile") or get_enemy_armor_profile(m_arch))
+    m_attrs = calculate_combat_attributes(m, actor_role="enemy")
     hydrate_enemy_dt_attrs(m_attrs, m_armor)
     m_attrs.update({
         "weaknesses": list(m.get("weaknesses") or ()),
@@ -587,6 +587,10 @@ def resolve_player_spell_action(
         )
         if is_anom_combat and eff_spell.get("is_awakened_innate") and mp_cost > 0 and int(t_mods.get("mp_discount", 0) or 0) > 0:
             mp_cost = max(1, mp_cost - int(t_mods["mp_discount"]))
+    # Archmind (INT 11): -15% spell MP cost reduction (min 1)
+    sp_mp_pct_red = float(player_attrs.get("spell_mp_pct_reduction", 0.0) or 0.0)
+    if mp_cost > 0 and sp_mp_pct_red > 0.0 and not is_basic_action:
+        mp_cost = max(1, int(round(mp_cost * (1.0 - min(0.50, sp_mp_pct_red)))))
 
     if mp_cost > 0 and not action.get("_mp_already_deducted"):
         old_mp = int(acting_char_data.get("mp", 0) or 0)
@@ -658,6 +662,10 @@ def resolve_player_spell_action(
         eff_caster_matk = float(awk_pow_100) * float(p_mods_sp.get("damage_dealt_mult", 1.0) or 1.0)
     else:
         eff_caster_matk = float(player_attrs.get("matk", 20) or 20)
+    # INT +2%/pt Spell & Status Potency + Sharp Focus (+5%) + Archmind (+15%)
+    spell_potency_bonus = max(0.0, float(player_attrs.get("spell_status_potency", 0.0) or 0.0))
+    if spell_potency_bonus > 0.0:
+        eff_caster_matk *= (1.0 + spell_potency_bonus)
 
     if eff_spell.get("unavoidable") and tier in ("fail", "failure", "crit_fail"):
         tier = "success"
@@ -851,6 +859,8 @@ def resolve_player_spell_action(
                 ):
                     extra_crit_dmg += float(t_mods["confused_crit_dmg_bonus"])
             return int(round(dmg * compute_crit_damage_mult(1.5 + crit_bonus + extra_crit_dmg, player_attrs)))
+        if action.get("_fate_touched_glancing") or action.get("_serendipity_glancing"):
+            return max(1, int(round(dmg * 0.50)))
         if tier_val in ("fail", "failure", "crit_fail"):
             if target_type == "aoe":
                 return max(1, int(round(dmg * glance_floor)))
@@ -894,7 +904,8 @@ def resolve_player_spell_action(
                 gained_ls = max(0, acting_char_data["hp"] - old_h_ls)
                 if gained_ls > 0:
                     player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + gained_ls
-        rx_hit_dmg = max(1, int(round(hit_dmg * cm_reaction_mult * catalytic_rx_mult)))
+        rx_burst_mult = 1.0 + max(0.0, float(player_attrs.get("reaction_burst_bonus_pct", 0.0) or 0.0))
+        rx_hit_dmg = max(1, int(round(hit_dmg * cm_reaction_mult * catalytic_rx_mult * rx_burst_mult)))
         rx = apply_elemental_reaction_on_hit(
             m_tgt,
             dmg_type_str,
@@ -942,7 +953,8 @@ def resolve_player_spell_action(
                 ail_dur = max(1, int(eff_spell.get("duration", 2) or 2) + cm_status_dur_delta + lingering_dur_bonus)
                 dot_val = 0
                 if eff_spell.get("dot_damage"):
-                    dot_val = max(1, int(round(float(eff_spell["dot_damage"]) * cm_power_mult * empowered_rune_mult * res_power_mult)))
+                    st_pot_mult = 1.0 + max(0.0, float(player_attrs.get("status_potency_pct", player_attrs.get("spell_status_potency", 0.0)) or 0.0))
+                    dot_val = max(1, int(round(float(eff_spell["dot_damage"]) * cm_power_mult * empowered_rune_mult * res_power_mult * st_pot_mult)))
                 ail_tag = _format_scaled_status_tag(
                     str(eff_spell["status_ailment"]),
                     dur=ail_dur,

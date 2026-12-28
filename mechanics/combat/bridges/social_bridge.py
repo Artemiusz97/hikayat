@@ -27,7 +27,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 import db
 from localization import get_combat_bridge_label
 from mechanics.characters.traits.core import get_trait
-from mechanics.combat.attributes import calculate_combat_attributes
+from mechanics.combat.attributes import calculate_combat_attributes, resolve_party_command_aura
 from mechanics.combat.bridge import (
     CombatContext,
     CombatModifierChip,
@@ -410,6 +410,26 @@ def compute_morale_parley_bonus(
         + (2 if auth_active else 0)
         + max(0, (cha_val - 5) // 2)
     )
+    if actor:
+        alive_non_summon = [
+            a for a in (living_allies or ())
+            if isinstance(a, Mapping)
+            and _safe_int(a.get("hp", a.get("max_hp", 1)), 0) > 0
+            and not a.get("is_summon")
+            and not a.get("is_autonomous_construct")
+        ]
+        is_solo_parley = len(alive_non_summon) <= 1
+        actor_aura = calculate_combat_attributes(
+            dict(actor),
+            eq_items,
+            scenario=str(session.get("scenario") or "fantasy") if isinstance(session, Mapping) else "fantasy",
+            allow_non_combat=True,
+            actor_role="player",
+            is_solo=is_solo_parley,
+        ).get("party_command_aura") or {}
+        dc_bonus += int(actor_aura.get("parley_dc_reduction", 0) or 0)
+        if is_solo_parley and float(actor_aura.get("solo_parley_bonus_pct", 0.0) or 0.0) > 0.0:
+            total_bonus += int(round(float(actor_aura["solo_parley_bonus_pct"]) * 100.0))
     return {
         "cha": cha_val,
         "cha_bonus": cha_bonus,
@@ -578,7 +598,22 @@ def _make_synergy_followup_hook(
             return {"triggered": False}
         eff_sess = round_ctx.get("session") if isinstance(round_ctx.get("session"), dict) else session
         state = _get_session_bridge_state(eff_sess)
-        if state.get("synergy_followup_used") or combat_ctx.extra.get("synergy_followup_used"):
+        apex_state = (
+            eff_sess.setdefault("_attribute_apex_state", {})
+            if isinstance(eff_sess, dict)
+            else {}
+        )
+        live_allies = list(round_ctx.get("living_allies") or combat_ctx.combatants or ())
+        scen_k = str(round_ctx.get("scen_cbt") or combat_ctx.scenario_key or "fantasy")
+        party_aura = resolve_party_command_aura(live_allies, scenario=scen_k, session=eff_sess if isinstance(eff_sess, Mapping) else None)
+        synergy_cap_from_aura = min(2, 1 + int(party_aura.get("synergy_cap_bonus", 0) or 0))
+        synergy_max = min(2, max(1, int(apex_state.get("synergy_max_per_combat") or synergy_cap_from_aura)))
+        if isinstance(eff_sess, dict):
+            apex_state["synergy_max_per_combat"] = synergy_max
+        cur_count = int(state.get("synergy_followup_count", combat_ctx.extra.get("synergy_followup_count", 0)) or 0)
+        if state.get("synergy_followup_used") and cur_count == 0:
+            cur_count = 1
+        if cur_count >= synergy_max:
             return {"triggered": False}
 
         enemies = list(round_ctx.get("enemies") or ())
@@ -590,7 +625,6 @@ def _make_synergy_followup_hook(
         if foe is None:
             return {"triggered": False}
 
-        live_allies = list(round_ctx.get("living_allies") or combat_ctx.combatants or ())
         live_by_name = {
             str(a.get("name") or "").strip().lower(): a
             for a in live_allies
@@ -605,17 +639,22 @@ def _make_synergy_followup_hook(
         if comp is None:
             return {"triggered": False}
 
-        scen_k = str(round_ctx.get("scen_cbt") or combat_ctx.scenario_key or "fantasy")
         comp_name = str(comp.get("name") or "Companion")
         comp_arch = str(comp.get("archetype") or "Companion")
         comp_lvl = max(1, _safe_int(comp.get("level", 1), 1))
-        comp_attrs = calculate_combat_attributes(comp, scenario=scen_k, allow_non_combat=True)
+        comp_attrs = calculate_combat_attributes(comp, scenario=scen_k, allow_non_combat=True, actor_role="companion")
+        if float(party_aura.get("atk_mult_bonus", 0.0) or 0.0) > 0.0:
+            comp_attrs["atk"] = max(1, int(round(comp_attrs.get("atk", 15) * (1.0 + float(party_aura["atk_mult_bonus"])))))
+            comp_attrs["matk"] = max(1, int(round(comp_attrs.get("matk", 15) * (1.0 + float(party_aura["matk_mult_bonus"])))))
+        if int(party_aura.get("acc_bonus", 0) or 0) > 0:
+            comp_attrs["acc"] = int(comp_attrs.get("acc", 66)) + int(party_aura["acc_bonus"])
+            comp_attrs["macc"] = int(comp_attrs.get("macc", 66)) + int(party_aura["macc_bonus"])
         weapon_meta = dict(comp.get("weapon_profile") or get_enemy_weapon_profile(comp_arch))
         weapon_meta.pop("attack_profiles", None)
 
         foe_arch = str(foe.get("archetype") or "Brute")
         foe_armor = dict(foe.get("armor_profile") or get_enemy_armor_profile(foe_arch))
-        foe_attrs = calculate_combat_attributes(foe)
+        foe_attrs = calculate_combat_attributes(foe, actor_role="enemy")
         foe_attrs.update({
             "weaknesses": foe.get("weaknesses", []),
             "resistances": foe.get("resistances", []),
@@ -632,7 +671,8 @@ def _make_synergy_followup_hook(
             attacker_level=comp_lvl,
             defender_max_hp=max(1, _safe_int(foe.get("max_hp", 100), 100)),
         )
-        raw_dmg = max(1, int(round(max(2, _safe_int(tres.get("damage", 0), 0)) * SYNERGY_FOLLOWUP_DAMAGE_MULT)))
+        syn_dmg_mult = SYNERGY_FOLLOWUP_DAMAGE_MULT * (1.0 + float(party_aura.get("synergy_damage_bonus_pct", 0.0) or 0.0))
+        raw_dmg = max(1, int(round(max(2, _safe_int(tres.get("damage", 0), 0)) * syn_dmg_mult)))
         is_nl = bool(round_ctx.get("is_non_lethal_active") or foe.get("requires_non_lethal_subdue"))
         if is_nl:
             raw_dmg = min(max(0, _safe_int(foe.get("hp", 0), 0) - 1), raw_dmg)
@@ -643,9 +683,12 @@ def _make_synergy_followup_hook(
         else:
             actual = apply_damage_to_combatant(foe, raw_dmg, attacker=comp, non_lethal_mode=is_nl)
 
-        combat_ctx.extra["synergy_followup_used"] = True
+        new_count = cur_count + 1
+        combat_ctx.extra["synergy_followup_count"] = new_count
+        combat_ctx.extra["synergy_followup_used"] = new_count >= synergy_max
         if isinstance(eff_sess, dict):
-            state["synergy_followup_used"] = True
+            state["synergy_followup_count"] = new_count
+            state["synergy_followup_used"] = new_count >= synergy_max
             state["synergy_followup_by"] = comp_name
 
         round_ctx["total_enemy_damage"] = _safe_int(round_ctx.get("total_enemy_damage", 0), 0) + actual
@@ -737,7 +780,15 @@ def social_context_provider(
     comp_perks_map: Dict[str, Dict[str, Any]] = {}
     trusted_list: List[Dict[str, Any]] = []
     devoted_list: List[Dict[str, Any]] = []
-    synergy_spent = bool(state.get("synergy_followup_used") or ctx.extra.get("synergy_followup_used"))
+    party_aura_ctx = resolve_party_command_aura(combatants, scenario=scenario_key or str(sess.get("scenario") or "fantasy"), session=sess)
+    synergy_max_ctx = min(2, 1 + int(party_aura_ctx.get("synergy_cap_bonus", 0) or 0))
+    if isinstance(sess, dict):
+        apex_state_ctx = sess.setdefault("_attribute_apex_state", {})
+        apex_state_ctx["synergy_max_per_combat"] = synergy_max_ctx
+    synergy_count_ctx = int(state.get("synergy_followup_count", ctx.extra.get("synergy_followup_count", 0)) or 0)
+    if state.get("synergy_followup_used") and synergy_count_ctx == 0:
+        synergy_count_ctx = 1
+    synergy_spent = synergy_count_ctx >= synergy_max_ctx
     intercept_spent = bool(state.get("guardian_intercept_used") or ctx.extra.get("guardian_intercept_used"))
 
     for comp in companion_candidates:

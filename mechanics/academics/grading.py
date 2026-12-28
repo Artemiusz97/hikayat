@@ -719,6 +719,7 @@ def resolve_study(
             except sqlite3.OperationalError:
                 eq_list_study = []
 
+        from mechanics.attributes import evaluate_attribute_passives
         from mechanics.combat.attributes import compute_effective_special_modifiers
 
         eff_mods_study = compute_effective_special_modifiers(char_study or {}, eq_list_study)
@@ -726,7 +727,12 @@ def resolve_study(
         status_deltas_study = eff_mods_study.get("status_deltas") or {}
 
         stats_map = character_stats if isinstance(character_stats, Mapping) else {}
+        raw_str = stats_map.get("STR", stats_map.get("str_", stats_map.get("str", 5)))
+        raw_per = stats_map.get("PER", stats_map.get("per_", stats_map.get("per", 5)))
+        raw_end = stats_map.get("END", stats_map.get("end_", stats_map.get("end", 5)))
+        raw_cha = stats_map.get("CHA", stats_map.get("cha", 5))
         raw_int = stats_map.get("INT", stats_map.get("int_", stats_map.get("int", 10)))
+        raw_agi = stats_map.get("AGI", stats_map.get("agi", 5))
         raw_luk = stats_map.get("LUK", stats_map.get("luk", stats_map.get("luck", 5)))
         int_val = max(
             1,
@@ -740,12 +746,45 @@ def resolve_study(
             + int(gear_deltas_study.get("LUK", 0) or 0)
             + int(status_deltas_study.get("LUK", 0) or 0),
         )
+        eff_stats_study: Dict[str, int] = {
+            "STR": max(1, int(raw_str if raw_str is not None else 5) + int(gear_deltas_study.get("STR", 0) or 0) + int(status_deltas_study.get("STR", 0) or 0)),
+            "PER": max(1, int(raw_per if raw_per is not None else 5) + int(gear_deltas_study.get("PER", 0) or 0) + int(status_deltas_study.get("PER", 0) or 0)),
+            "END": max(1, int(raw_end if raw_end is not None else 5) + int(gear_deltas_study.get("END", 0) or 0) + int(status_deltas_study.get("END", 0) or 0)),
+            "CHA": max(1, int(raw_cha if raw_cha is not None else 5) + int(gear_deltas_study.get("CHA", 0) or 0) + int(status_deltas_study.get("CHA", 0) or 0)),
+            "INT": int_val,
+            "AGI": max(1, int(raw_agi if raw_agi is not None else 5) + int(gear_deltas_study.get("AGI", 0) or 0) + int(status_deltas_study.get("AGI", 0) or 0)),
+            "LUK": luk_val,
+        }
+        base_stats_study: Dict[str, int] = {
+            "STR": max(1, int(raw_str if raw_str is not None else 5)),
+            "PER": max(1, int(raw_per if raw_per is not None else 5)),
+            "END": max(1, int(raw_end if raw_end is not None else 5)),
+            "CHA": max(1, int(raw_cha if raw_cha is not None else 5)),
+            "INT": max(1, int(raw_int if raw_int is not None else 10)),
+            "AGI": max(1, int(raw_agi if raw_agi is not None else 5)),
+            "LUK": max(1, int(raw_luk if raw_luk is not None else 5)),
+        }
+        nc_mods_study = evaluate_attribute_passives(
+            eff_stats_study,
+            base_stats_study,
+            actor_role="player",
+            is_non_combat=True,
+        )["non_combat_mods"]
+        sf_pen_cap_study: Optional[int] = (
+            int(nc_mods_study["study_fatigue_penalty_cap"])
+            if int(nc_mods_study.get("study_fatigue_penalty_cap", -10)) > -10
+            else None
+        )
+        academic_gain_mult_study = float(nc_mods_study.get("academic_gain_mult", 1.0))
 
         int_status_bonus = get_status_check_bonus_pct(
-            effects_study, "INT", equipped_items=eq_list_study
+            effects_study,
+            "INT",
+            equipped_items=eq_list_study,
+            end_study_fatigue_cap=sf_pen_cap_study,
         )
         drink_mods_study = resolve_drink_academic_modifiers(effects_study)
-        study_dc = max(4, 10 + int(drink_mods_study.get("focus_dc_bonus") or 0))
+        study_dc = max(2, 5 + int(drink_mods_study.get("focus_dc_bonus") or 0))
         check_res = resolve_check(
             stat_value=int_val,
             requirement=study_dc,
@@ -759,6 +798,8 @@ def resolve_study(
             study_pts_gained = 3.0
         else:
             study_pts_gained = 2.0
+        if academic_gain_mult_study != 1.0:
+            study_pts_gained = round(study_pts_gained * academic_gain_mult_study, 4)
 
         year, term, _state_day, reg_days, _season, _scenario_key = _resolve_term_calendar_context(sid, state)
         term_key = str(term)
@@ -816,6 +857,7 @@ def resolve_study(
             "tier_label": check_res.tier_label,
             "succeeded": bool(check_res.succeeded),
             "chance": float(check_res.chance),
+            "requirement": int(check_res.requirement),
         }
         db.append_academic_event(
             sid,

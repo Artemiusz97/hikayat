@@ -57,6 +57,7 @@ def cleanup_anomalous_combat_session_state(session: Dict[str, Any]) -> None:
     session.pop("_social_bridge_state", None)
     session.pop("_spatial_bridge_state", None)
     session.pop("_world_bridge_state", None)
+    session.pop("_attribute_apex_state", None)
     session.pop("combat_round", None)
     session["player_resonance_pips"] = {}
     session["combat_threat_ledger"] = {}
@@ -808,7 +809,10 @@ def finalize_post_combat_state(
         p_lvl = party[0][0].get("level", 1)
         updated_npcs = []
         for c in party_npcs:
-            c_lvl = max(c.get("level", 1), p_lvl)
+            prev_lvl = int(c.get("level", 1) or 1)
+            intrinsic_lvl = int(c.get("intrinsic_level") or prev_lvl or 1)
+            c.setdefault("intrinsic_level", intrinsic_lvl)
+            c_lvl = max(intrinsic_lvl, int(p_lvl or 1))
             c["level"] = c_lvl
             if is_anom_lvl and c.get("anomalous_npc_tag") == "special_agent":
                 from mechanics.characters.rosters.anomalous_npc_tags import compute_special_agent_combat_stats
@@ -824,8 +828,12 @@ def finalize_post_combat_state(
                 c["max_mp"] = scaled_st["max_mp"]
                 c["stats"] = scaled_st["stats"]
             else:
-                if not isinstance(c.get("stats"), dict) or not c.get("stats"):
-                    c["stats"] = build_combatant_stat_sheet(c_lvl, c.get("archetype", "Companion"), role_tier="companion")
+                has_stats = isinstance(c.get("stats"), dict) and bool(c.get("stats"))
+                if not has_stats or c_lvl > prev_lvl:
+                    if c_lvl == intrinsic_lvl and isinstance(c.get("intrinsic_stats"), dict) and c.get("intrinsic_stats"):
+                        c["stats"] = dict(c["intrinsic_stats"])
+                    else:
+                        c["stats"] = build_combatant_stat_sheet(c_lvl, c.get("archetype", "Companion"), role_tier="companion")
                 is_civ = str(c.get("anomalous_npc_tag") or "").strip().lower() == "civilian"
                 c_max_hp, c_max_mp = compute_companion_vitals(c_lvl, c.get("stats"), is_civilian=is_civ)
                 c["max_hp"] = c_max_hp

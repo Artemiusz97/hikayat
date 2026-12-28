@@ -452,7 +452,7 @@ def resolve_enemy_step(
     enemy_weapon = dict(get_enemy_weapon_profile(enemy_arch))
     if isinstance(enemy.get("weapon_profile"), dict) and enemy["weapon_profile"]:
         enemy_weapon.update(enemy["weapon_profile"])
-    enemy_atk_attrs = calculate_combat_attributes(enemy)
+    enemy_atk_attrs = calculate_combat_attributes(enemy, actor_role="enemy")
     enemy_atk_attrs.update({
         "weaknesses": enemy.get("weaknesses", []),
         "resistances": enemy.get("resistances", []),
@@ -494,7 +494,29 @@ def resolve_enemy_step(
             t_equipped_items = [dict(i) for i in _raw_ceq.values() if isinstance(i, Mapping)]
         elif isinstance(_raw_ceq, (list, tuple)):
             t_equipped_items = [dict(i) for i in _raw_ceq if isinstance(i, Mapping)]
-    target_attrs = calculate_combat_attributes(chosen_target, t_equipped_items, allow_non_combat=True)
+    target_is_player = target_name in player_names
+    alive_non_summon_allies = [
+        a for a in (living_allies or ())
+        if isinstance(a, Mapping)
+        and int(a.get("hp", a.get("max_hp", 1)) or 0) > 0
+        and not a.get("is_summon")
+        and not a.get("is_autonomous_construct")
+    ]
+    target_is_solo = len(alive_non_summon_allies) <= 1
+    target_attrs = calculate_combat_attributes(
+        chosen_target,
+        t_equipped_items,
+        allow_non_combat=True,
+        actor_role="player" if target_is_player else "companion",
+        is_solo=target_is_solo,
+    )
+    apex_state = session.setdefault("_attribute_apex_state", {}) if isinstance(session, dict) else {}
+    if target_is_player and target_is_solo and int(turn_count_cbt or 1) <= 1:
+        t_aura = target_attrs.get("party_command_aura") or {}
+        r1_enemy_atk_mult = float(t_aura.get("solo_round1_enemy_atk_mult", 1.0) or 1.0)
+        if 0.0 < r1_enemy_atk_mult < 1.0:
+            enemy_atk_attrs["atk"] = max(1, int(round(enemy_atk_attrs.get("atk", 10) * r1_enemy_atk_mult)))
+            enemy_atk_attrs["matk"] = max(1, int(round(enemy_atk_attrs.get("matk", 10) * r1_enemy_atk_mult)))
     target_armor = parse_equipment_metadata(t_equipped.get("Armor") or t_equipped.get("Top") or {})
 
     is_phasing = "Phasing" in enemy.get("affixes", [])
@@ -647,8 +669,34 @@ def resolve_enemy_step(
         weapon_crit_bonus=float(enemy_weapon.get("crit_bonus", 0.0)) + dom_crit_bonus_pct,
         status_crit_bonus=float(e_mods.get("crit_flat", 0.0)),
     )
+    if target_is_player and target_is_solo and int(turn_count_cbt or 1) <= 1:
+        t_aura_acc = target_attrs.get("party_command_aura") or {}
+        acc_pen = float(t_aura_acc.get("solo_opening_enemy_acc_penalty", 0.0) or 0.0)
+        if acc_pen > 0.0:
+            stance_acc_mod -= acc_pen * 100.0
     roll_res = resolve_attack_roll(hit_chance, crit_chance, rng=_rng)
     e_tier = roll_res["tier"]
+    # LUK 11 Fate-Touched: downgrade incoming enemy crit_success -> normal hit (1/combat)
+    if (
+        e_tier == "crit_success"
+        and target_is_player
+        and target_attrs.get("fate_touched_once_per_combat")
+        and not apex_state.get("fate_touched_used")
+    ):
+        apex_state["fate_touched_used"] = True
+        e_tier = "success"
+        combat_log.append(
+            f"🍀 **Fate-Touched!** **{target_name}** bent fate aside, downgrading **{enemy['name']}**'s critical strike into a normal hit!"
+        )
+    # AGI 10 Slipstream: first dodge/miss grants +10% counter crit chance
+    if (
+        e_tier in ("fail", "failure", "crit_fail")
+        and target_is_player
+        and float(target_attrs.get("first_dodge_counter_crit_pct", 0.0) or 0.0) > 0.0
+        and not apex_state.get("slipstream_dodge_used")
+    ):
+        apex_state["slipstream_dodge_used"] = True
+        apex_state["slipstream_dodge_ready"] = True
 
     t_inv: Any = ()
     t_has_explicit_wet = False
@@ -754,6 +802,9 @@ def resolve_enemy_step(
             combat_log=combat_log,
             is_anom_combat=is_anom_combat,
             pre_lethal_hook=pre_lethal_cb,
+            is_crit=(e_tier == "crit_success"),
+            apex_state=apex_state if target_is_player else None,
+            target_attrs=target_attrs,
         )
         rx_e: Optional[Dict[str, Any]] = None
         if actual_dmg > 0:
@@ -782,6 +833,8 @@ def resolve_enemy_step(
                     combat_log=combat_log,
                     is_anom_combat=is_anom_combat,
                     pre_lethal_hook=pre_lethal_cb,
+                    apex_state=apex_state if target_is_player else None,
+                    target_attrs=target_attrs,
                 ),
             )
             if rx_e and rx_e.get("bonus_damage_applied"):

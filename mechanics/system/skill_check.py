@@ -159,11 +159,13 @@ def get_status_check_bonus_pct(
     stat_name: str,
     *,
     equipped_items: Sequence[Any] | None = None,
+    end_study_fatigue_cap: int | None = None,
 ) -> int:
     """Returns percentage skill-check shift from classroom status effects for ``stat_name``.
 
-    - ``Study Fatigue``: ``-10`` on ``PER`` / ``CHA`` (softened to ``-6`` Q1-Q2 or ``-5`` Q3-Q4 with ``study_focus`` gear)
-    - ``Mental Burnout``: ``-15`` on all SPECIAL stats
+    - ``Study Fatigue``: ``-10`` on ``PER`` / ``CHA`` (softened to ``-6`` Q1-Q2 or ``-5`` Q3-Q4
+      with ``study_focus`` gear, taking best-of ``max(gear_pen, end_pen)`` with END 4/7 caps)
+    - ``Mental Burnout``: ``-15`` on all Core Attribute stats
     - ``Refreshed Mind``: ``+10`` on ``CHA`` / ``LUK``
     """
     stat_key = str(stat_name or "").strip().upper()
@@ -205,7 +207,12 @@ def get_status_check_bonus_pct(
         seen.add(clean_low)
         if clean_low == "study fatigue" and stat_key in ("PER", "CHA"):
             if study_fatigue_pen is None:
-                study_fatigue_pen = _study_fatigue_penalty_with_gear(equipped_items)
+                gear_pen = _study_fatigue_penalty_with_gear(equipped_items)
+                if end_study_fatigue_cap is not None:
+                    end_pen = min(0, int(end_study_fatigue_cap))
+                    study_fatigue_pen = max(gear_pen, end_pen)
+                else:
+                    study_fatigue_pen = gear_pen
             bonus += study_fatigue_pen
         elif clean_low == "mental burnout":
             bonus -= 15

@@ -6,9 +6,35 @@ Handles Damage Thresholds, Temp HP absorption, Universal 1 HP Mercy Clamps, and 
 from __future__ import annotations
 
 import json
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Mapping, Optional
 
 from .status_effects import apply_status_effect, extract_status_effect_modifiers
+
+
+def _is_player_target_for_apex(target: Mapping[str, Any]) -> bool:
+    if target.get("_is_party_npc") or target.get("is_summon") or target.get("is_autonomous_construct"):
+        return False
+    e_type = str(target.get("entity_type") or "").strip().lower()
+    if e_type in ("enemy", "monster", "companion", "construct", "summon"):
+        return False
+    if target.get("is_enemy") or target.get("is_monster"):
+        return False
+    if e_type == "player":
+        return True
+    return target.get("user_id") is not None
+
+
+def _base_stat_value(target: Mapping[str, Any], up_key: str, low_key: str) -> int:
+    nested = target.get("stats") if isinstance(target.get("stats"), Mapping) else {}
+    for src in (target, nested):
+        for k in (up_key, low_key, up_key.lower()):
+            val = src.get(k)
+            if val is not None:
+                try:
+                    return int(val)
+                except (TypeError, ValueError):
+                    pass
+    return 0
 
 
 def apply_damage_to_combatant(
@@ -20,6 +46,10 @@ def apply_damage_to_combatant(
     non_lethal_mode: bool = False,
     pierce_temp_hp: bool = False,
     pre_lethal_hook: Optional[Callable[[Dict[str, Any], int, Optional[Dict[str, Any]]], Any]] = None,
+    *,
+    is_crit: bool = False,
+    apex_state: Optional[Dict[str, Any]] = None,
+    target_attrs: Optional[Mapping[str, Any]] = None,
 ) -> int:
     """Applies incoming damage to any combatant (Player, Companion, or Enemy) with unified rules:
     
@@ -42,6 +72,36 @@ def apply_damage_to_combatant(
     # 1. Anomalous Breach Damage Amplification
     if is_anom_combat and target.get("is_breached") and not target.get("_breached_this_round"):
         dmg = max(1, int(round(dmg * 1.35)))
+
+    # Pre-lethal Priority #1: LUK 11 Fate-Touched downgrades an incoming enemy crit BEFORE lethal checks.
+    is_player_tgt = _is_player_target_for_apex(target)
+    has_fate_touched = bool(
+        is_player_tgt
+        and (
+            bool(target_attrs.get("fate_touched_once_per_combat"))
+            if isinstance(target_attrs, Mapping)
+            else _base_stat_value(target, "LUK", "luk") >= 11
+        )
+    )
+    if (
+        is_crit
+        and has_fate_touched
+        and isinstance(apex_state, dict)
+        and not apex_state.get("fate_touched_used")
+    ):
+        apex_state["fate_touched_used"] = True
+        dmg = max(1, int(round(dmg / 1.475)))
+        if combat_log is not None:
+            t_name_ft = target.get("name", "Hero")
+            combat_log.append(
+                f"🍀 **Fate-Touched!** **{t_name_ft}** bent fate aside, downgrading a critical strike into a normal hit!"
+            )
+
+    # Bastion (END 10) passive omni combat damage mitigation
+    if isinstance(target_attrs, Mapping):
+        attr_dt_mult = float(target_attrs.get("attr_damage_taken_mult", 1.0) or 1.0)
+        if 0.0 < attr_dt_mult < 1.0:
+            dmg = max(1, int(round(dmg * attr_dt_mult)))
 
     # Status Effect Damage Taken Multipliers (e.g. Staggered 1.25x, Defending 0.70x)
     stagger_mult = 1.0
@@ -175,7 +235,10 @@ def apply_damage_to_combatant(
             )
         return actual_dmg
 
-    # 5. Core HP reduction (with optional pre-lethal hook evaluated before hitting 0 HP)
+    # 5. Core HP reduction — pre-lethal order:
+    #    1) LUK 11 crit downgrade (applied above before Temp HP / lethality check)
+    #    2) pre_lethal_hook (Devoted Guardian Intercept)
+    #    3) END 11 Unbreakable Grit (1/combat, 1 HP + +6 DT)
     floor_hp = 0
     if new_hp <= 0 and pre_lethal_hook is not None:
         hook_res = pre_lethal_hook(target, actual_dmg, attacker)
@@ -189,5 +252,22 @@ def apply_damage_to_combatant(
         elif isinstance(hook_res, (int, float)) and not isinstance(hook_res, bool):
             actual_dmg = max(0, int(hook_res))
         new_hp = curr_hp - actual_dmg
+
+    if new_hp <= 0 and floor_hp <= 0 and is_player_tgt and isinstance(apex_state, dict) and not apex_state.get("unbreakable_used"):
+        has_unbreakable = bool(
+            bool(target_attrs.get("has_unbreakable_grit"))
+            if isinstance(target_attrs, Mapping)
+            else _base_stat_value(target, "END", "end_") >= 11
+        )
+        if has_unbreakable:
+            apex_state["unbreakable_used"] = True
+            floor_hp = 1
+            apply_status_effect(target, "Unbreakable Grit [+6 DT] [1 turn]", source="apex_unbreakable")
+            if combat_log is not None:
+                t_name_ub = target.get("name", "Hero")
+                combat_log.append(
+                    f"🔥 **UNBREAKABLE!** **{t_name_ub}** refused to fall — clinging to **1 HP** with **+6 DT**!"
+                )
+
     target["hp"] = max(floor_hp, new_hp)
     return max(0, curr_hp - target["hp"])

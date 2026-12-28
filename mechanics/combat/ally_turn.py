@@ -19,7 +19,7 @@ from mechanics.combat.awakened_resonance import (
 from mechanics.combat.enemies import get_enemy_armor_profile, get_enemy_weapon_profile
 from mechanics.magic.spells import CAST_MODES, calculate_spell_damage, get_spell, resolve_dual_element_weapon_layering
 from mechanics.magic.spells.awakened_kits import normalize_anomalous_attribute
-from mechanics.combat.attributes import calculate_combat_attributes
+from mechanics.combat.attributes import calculate_combat_attributes, resolve_party_command_aura
 from mechanics.system.elements import ELEMENT_SIGNATURE_AILMENTS, resolve_canonical_element
 
 from .buildcraft_hooks import (
@@ -376,7 +376,14 @@ def _execute_companion_tactical_attack(
         _comp_eq_items = [dict(i) for i in _comp_eq_raw if isinstance(i, Mapping)]
     else:
         _comp_eq_items = None
-    comp_attrs = calculate_combat_attributes(comp, _comp_eq_items, scenario=scen_cbt, allow_non_combat=True)
+    comp_attrs = calculate_combat_attributes(comp, _comp_eq_items, scenario=scen_cbt, allow_non_combat=True, actor_role="companion")
+    party_aura = resolve_party_command_aura(ctx.get("living_allies") or [], scenario=scen_cbt, session=ctx.get("session"))
+    if float(party_aura.get("atk_mult_bonus", 0.0) or 0.0) > 0.0:
+        comp_attrs["atk"] = max(1, int(round(comp_attrs.get("atk", 15) * (1.0 + float(party_aura["atk_mult_bonus"])))))
+        comp_attrs["matk"] = max(1, int(round(comp_attrs.get("matk", 15) * (1.0 + float(party_aura["matk_mult_bonus"])))))
+    if int(party_aura.get("acc_bonus", 0) or 0) > 0:
+        comp_attrs["acc"] = int(comp_attrs.get("acc", 66)) + int(party_aura["acc_bonus"])
+        comp_attrs["macc"] = int(comp_attrs.get("macc", 66)) + int(party_aura["macc_bonus"])
     if comp.get("is_summon") and comp.get("summon_atk_mult") is not None:
         try:
             s_atk_m = max(0.1, float(comp.get("summon_atk_mult") or 1.0))
@@ -417,7 +424,7 @@ def _execute_companion_tactical_attack(
 
     t_arch = target_m.get("archetype", "Brute")
     t_armor = dict(target_m.get("armor_profile") or get_enemy_armor_profile(t_arch))
-    t_attrs = calculate_combat_attributes(target_m)
+    t_attrs = calculate_combat_attributes(target_m, actor_role="enemy")
     hydrate_enemy_dt_attrs(t_attrs, t_armor)
     t_attrs.update({
         "weaknesses": target_m.get("weaknesses", []),

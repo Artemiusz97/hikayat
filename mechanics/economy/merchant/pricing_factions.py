@@ -493,11 +493,17 @@ def compute_anomalous_resale_price(item_dict: dict, default_sell_price: int) -> 
 
 
 def compute_charisma_discount(char: Optional[Dict[str, Any]], merchant: Optional[Dict[str, Any]]) -> int:
-    """Computes total buy/sell charisma + haggle discount percentage (capped at 40%)."""
-    cha = int(char.get("cha", 1) or 1) if isinstance(char, dict) else 1
+    """Computes total buy/sell charisma, CHA 10/Sovereign breakpoint, and haggle discount (capped at 40%)."""
+    from mechanics.attributes import evaluate_attribute_passives
+
+    cha = int(char.get("cha", char.get("CHA", 1)) or 1) if isinstance(char, dict) else 1
     cha_bonus = max(0, (cha - 2) * 3)
+    bp_disc = 0
+    if isinstance(char, Mapping):
+        bp_passives = evaluate_attribute_passives(char, char, actor_role="player", is_non_combat=False)
+        bp_disc = int((bp_passives.get("combat_mods") or {}).get("store_discount_pct", 0) or 0)
     haggle_disc = int((merchant or {}).get("discount_pct", 0) or 0) if isinstance(merchant, dict) else 0
-    return min(40, cha_bonus + haggle_disc)
+    return min(40, cha_bonus + bp_disc + haggle_disc)
 
 
 def compute_item_resale_payout(

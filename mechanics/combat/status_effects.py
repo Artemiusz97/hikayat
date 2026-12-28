@@ -1680,11 +1680,13 @@ def apply_classroom_effort_status(
     status_effects: List[Any],
     effort: str,
     now_minute: int,
+    *,
+    duration_mult: float = 1.0,
 ) -> Dict[str, Any]:
     """Applies classroom effort status transitions without colliding with sleep-deprivation tags.
 
     Rules:
-      - ``"extra"`` (first time): applies ``Study Fatigue`` [180 min] (`expires_at_minute = now_minute + 180`).
+      - ``"extra"`` (first time): applies ``Study Fatigue`` [180 min * duration_mult].
       - ``"extra"`` (when ``Study Fatigue`` or ``Mental Burnout`` is present): upgrades to ``Mental Burnout``
         (persists until ``rest_sleep`` clears it).
       - ``"daydream"``: replaces ``Study Fatigue`` with ``Refreshed Mind`` [180 min], clears mild
@@ -1719,11 +1721,20 @@ def apply_classroom_effort_status(
                 "cleared_fatigued": False,
                 "applied_tag": STATUS_MENTAL_BURNOUT,
             }
+        eff_mult = max(0.0, float(duration_mult))
+        if eff_mult <= 0.0:
+            return {
+                "status_effects": updated,
+                "hp_mp_restore_pct": 0.0,
+                "cleared_fatigued": False,
+                "applied_tag": None,
+            }
+        eff_duration = max(1, int(round(CLASSROOM_EFFORT_DURATION_MINUTES * eff_mult)))
         updated.append(
             _build_classroom_status_instance(
                 STATUS_STUDY_FATIGUE,
                 now_minute=cur_min,
-                duration_minutes=CLASSROOM_EFFORT_DURATION_MINUTES,
+                duration_minutes=eff_duration,
             )
         )
         return {

@@ -22,6 +22,10 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 import json
 import re
 from content import character_data as cd
+from mechanics.attributes import (
+    evaluate_attribute_passives,
+    resolve_aptitude_build_title,
+)
 from mechanics.items.mods import resolve_item_mod_bonuses
 from mechanics.system.elements import (
     CANONICAL_ELEMENTS,
@@ -29,7 +33,7 @@ from mechanics.system.elements import (
     is_elemental_or_metaphysical,
     resolve_canonical_element,
 )
-from .buildcraft_hooks import aggregate_buildcraft_stats
+from .buildcraft_hooks import BUILDCRAFT_CAPS, aggregate_buildcraft_stats
 from .formulas import _resolve_base_weapon_ap, compute_crit_chance
 from .status_effects import extract_status_effect_modifiers
 
@@ -829,22 +833,108 @@ def _is_magic_channel_weapon(w_meta: Dict[str, Any], item: Dict[str, Any]) -> bo
     return bool(item_name and _ARCANE_FOCUS_NAME_RE.search(item_name))
 
 
+def _infer_actor_role(character: Mapping[str, Any], explicit_role: Optional[str] = None) -> str:
+    if explicit_role is not None and str(explicit_role).strip():
+        return str(explicit_role).strip().lower()
+    raw_role = str(character.get("actor_role") or "").strip().lower()
+    if raw_role in ("player", "companion", "enemy"):
+        return raw_role
+    e_type = str(character.get("entity_type") or "").strip().lower()
+    if character.get("is_enemy") or character.get("is_monster") or e_type in ("enemy", "monster"):
+        return "enemy"
+    if (
+        character.get("_is_party_npc")
+        or character.get("is_summon")
+        or character.get("is_autonomous_construct")
+        or e_type in ("companion", "party_npc", "construct", "summon")
+    ):
+        return "companion"
+    if character.get("tier_rank") is not None and not character.get("user_id"):
+        return "enemy"
+    if str(character.get("anomalous_npc_tag") or "").strip().lower() in ("civilian", "special_agent") and not character.get("user_id"):
+        return "enemy" if character.get("hostile") else "companion"
+    return "player"
+
+
+def _empty_party_command_aura() -> Dict[str, Any]:
+    return {
+        "source_cha": 0,
+        "atk_mult_bonus": 0.0,
+        "matk_mult_bonus": 0.0,
+        "acc_bonus": 0,
+        "macc_bonus": 0,
+        "synergy_damage_bonus_pct": 0.0,
+        "synergy_cap_bonus": 0,
+        "solo_parley_bonus_pct": 0.0,
+        "solo_demoralize_res_pct": 0.0,
+        "solo_opening_enemy_acc_penalty": 0.0,
+        "solo_round1_enemy_atk_mult": 1.0,
+        "parley_dc_reduction": 0,
+        "parley_max_tier": 0,
+        "store_discount_pct": 0,
+    }
+
+
+def _extract_simple_stat_map(char: Mapping[str, Any]) -> Dict[str, int]:
+    nested = char.get("stats") if isinstance(char.get("stats"), Mapping) else {}
+    pairs = (
+        ("STR", "str_"),
+        ("PER", "per_"),
+        ("END", "end_"),
+        ("CHA", "cha"),
+        ("INT", "int_"),
+        ("AGI", "agi"),
+        ("LUK", "luk"),
+    )
+    out: Dict[str, int] = {}
+    for up, low in pairs:
+        val: Any = None
+        for src in (char, nested):
+            for k in (up, low, up.lower()):
+                if src.get(k) is not None:
+                    val = src.get(k)
+                    break
+            if val is not None:
+                break
+        try:
+            out[up] = max(1, int(val if val is not None else cd.BASE_STAT_VALUE))
+        except (TypeError, ValueError):
+            out[up] = cd.BASE_STAT_VALUE
+    return out
+
+
 def calculate_combat_attributes(
     character: Dict[str, Any],
     equipped_items: Optional[List[Dict[str, Any]]] = None,
     scenario: Optional[str] = None,
     allow_non_combat: bool = False,
     session_id: Optional[int] = None,
+    *,
+    actor_role: Optional[str] = None,
+    is_solo: bool = False,
 ) -> Dict[str, Any]:
     """
-    Computes base combat attributes dynamically from a character's SPECIAL stats
+    Computes base combat attributes dynamically from a character's Core Attributes
     and any equipped gear modifiers.
-    If the character's scenario is non-combat, returns 0 values with is_non_combat=True
-    unless allow_non_combat=True (active combat/brawl resolution).
+    If the character's scenario is non-combat, returns 0 combat values with is_non_combat=True
+    unless allow_non_combat=True (active combat/brawl resolution), while still reporting
+    non-combat breakpoints and aptitude metadata.
     """
     from content.scenario_data import is_non_combat_scenario
     scen = scenario or character.get("scenario")
+    resolved_role = _infer_actor_role(character if isinstance(character, Mapping) else {}, actor_role)
     if not allow_non_combat and scen and is_non_combat_scenario(scen):
+        spec_mods_nc = compute_effective_special_modifiers(character, equipped_items)
+        base_map_nc = _extract_simple_stat_map(character if isinstance(character, Mapping) else {})
+        eff_map_nc = dict(spec_mods_nc.get("effective") or base_map_nc)
+        nc_passives = evaluate_attribute_passives(
+            eff_map_nc,
+            base_map_nc,
+            actor_role=resolved_role,
+            is_non_combat=True,
+            is_solo=is_solo,
+        )
+        nc_apt = resolve_aptitude_build_title(eff_map_nc, apex_stat=nc_passives["apex_stat"])
         return {
             "atk": 0, "matk": 0,
             "acc": 0, "macc": 0, "eva": 0, "block_chance": 0,
@@ -858,7 +948,7 @@ def calculate_combat_attributes(
             "mp_on_hit": 0, "bleed_chance": 0.0, "guard_bonus": 0,
             "status_duration": 0, "first_strike_crit": 0,
             "low_light_mitigation": False,
-            "initiative": 0, "gear_init_mod": 0,
+            "initiative": 0, "gear_init_mod": 0, "round1_init_flat": 0,
             "effective_max_hp": 0, "effective_max_mp": 0,
             "base_atk": 0, "base_matk": 0,
             "base_acc": 0, "base_macc": 0, "base_eva": 0,
@@ -872,16 +962,24 @@ def calculate_combat_attributes(
             "heat_res": 0, "acid_res": 0,
             "poise_shred": 0.0, "poise_shred_stagger_chance": 0.0,
             "lifesteal": 0.0, "ambush_bonus": 0.0, "elemental_amp": {},
-            "armor_penetration": 0.0, "style_ap_bonus": 0.0,
+            "armor_penetration": 0.0, "style_ap_bonus": 0.0, "innate_ap": 0.0,
             "has_magic_channel": False, "catalyst_elements": set(),
             "spell_mp_discount_by_tier": {1: 0, 2: 0, 3: 0},
-            "spell_mp_discount_extra": 0,
+            "spell_mp_discount_extra": 0, "spell_mp_pct_reduction": 0.0,
+            "spell_status_potency": 0.0, "status_potency_pct": 0.0,
+            "party_command_aura": _empty_party_command_aura(),
+            "has_unbreakable_grit": False,
+            "breakpoints": nc_passives["active_breakpoints"],
+            "apex_stat": nc_passives["apex_stat"],
+            "aptitude_title": nc_apt,
+            "attr_passives": nc_passives,
             "signature_passives": {}, "anomalous_passives": {},
             "cursed_drawbacks": [], "purified_relics": [],
             "blind_immune": False, "gas_immune": False, "stealth_bonus": 0,
-            "carry_bonus": 0, "elem_convert": {},
+            "carry_bonus": int(nc_passives["non_combat_mods"].get("carry_slots_bonus", 0) or 0),
+            "elem_convert": {},
             "is_non_combat": True,
-            "special_modifiers": compute_effective_special_modifiers(character, equipped_items),
+            "special_modifiers": spec_mods_nc,
         }
 
     spirit_bonuses: Dict[str, int] = {}
@@ -944,10 +1042,10 @@ def calculate_combat_attributes(
     base_macc = 60 + (int_ * 4) + (per_ * 2)
     base_eva = 5 + (agi * 4) + (luk * 2)
 
-    # Innate DT / DR from SPECIAL (Unified FNV Defense)
-    innate_phys_dt = int(end_ // 3) + int(level // 5)
-    innate_magic_dt = int(int_ // 3) + int(level // 5)
-    innate_magic_dr = min(0.85, int_ * 0.015)  # INT * 1.5%, hard-cap 85%
+    # Innate DT / DR from Core Attributes (Unified Defense)
+    innate_phys_dt = int(end_ // 2) + int(level // 4)
+    innate_magic_dt = int(int_ // 2) + int(level // 4)
+    innate_magic_dr = min(0.25, round(int_ * 0.02, 4))  # INT * 2%, hard-cap 25%
 
     # 2. Equipment modifiers (flat additions and percentage multipliers)
     flat_atk, mult_atk = 0, 0.0
@@ -1527,7 +1625,7 @@ def calculate_combat_attributes(
                 if canon in CANONICAL_ELEMENTS:
                     catalyst_elements.add(canon)
 
-    # Effective SPECIAL after gear and temporary status effects
+    # Effective Core Attributes after gear and temporary status effects
     effective_str = max(1, str_ + flat_str)
     effective_per = max(1, per_ + flat_per)
     effective_end = max(1, end_ + flat_end)
@@ -1536,9 +1634,97 @@ def calculate_combat_attributes(
     effective_agi = max(1, agi + flat_agi)
     effective_luk = max(1, luk + flat_luk)
 
-    innate_phys_dt = int(effective_end // 3) + int(level // 5)
-    innate_magic_dt = int(effective_int // 3) + int(level // 5)
-    innate_magic_dr = min(0.85, effective_int * 0.015)
+    base_attr_map: Dict[str, int] = {
+        "STR": max(1, str_),
+        "PER": max(1, per_),
+        "END": max(1, end_),
+        "CHA": max(1, cha),
+        "INT": max(1, int_),
+        "AGI": max(1, agi),
+        "LUK": max(1, luk),
+    }
+    eff_attr_map: Dict[str, int] = {
+        "STR": effective_str,
+        "PER": effective_per,
+        "END": effective_end,
+        "CHA": effective_cha,
+        "INT": effective_int,
+        "AGI": effective_agi,
+        "LUK": effective_luk,
+    }
+    attr_passives = evaluate_attribute_passives(
+        eff_attr_map,
+        base_attr_map,
+        actor_role=resolved_role,
+        is_non_combat=False,
+        is_solo=bool(is_solo),
+    )
+    bp_cm = attr_passives["combat_mods"]
+    aptitude_title = resolve_aptitude_build_title(eff_attr_map, apex_stat=attr_passives["apex_stat"])
+
+    # Dual Core Attribute hooks + scoped 4/7/10/11 breakpoints
+    innate_phys_dt = int(effective_end // 2) + int(level // 4)
+    innate_magic_dt = int(effective_int // 2) + int(level // 4)
+    innate_magic_dr = min(0.25, round(effective_int * 0.02, 4))
+
+    raw_poise_shred += (effective_str * 0.015) + float(bp_cm.get("stagger_shred_pct", 0.0) or 0.0)
+    stagger_resist += (effective_str * 0.015) + float(bp_cm.get("stagger_res_pct", 0.0) or 0.0)
+    knockdown_res += (effective_str * 2) + int(round(float(bp_cm.get("knockdown_res_pct", 0.0) or 0.0) * 100))
+    hazard_res += (effective_end * 2) + int(round(float(bp_cm.get("hazard_res_pct", 0.0) or 0.0) * 100))
+    stun_res += (effective_end * 2) + int(round(float(bp_cm.get("stun_res_pct", 0.0) or 0.0) * 100))
+    mod_carry_bonus += int(bp_cm.get("carry_slots_bonus", 0) or 0)
+    stealth_bonus += int(bp_cm.get("stealth_bonus", 0) or 0)
+    hp_regen += int(bp_cm.get("hp_regen_bonus", 0) or 0)
+    if int(bp_cm.get("hp_regen_floor", 0) or 0) > 0:
+        hp_regen = max(hp_regen, int(bp_cm["hp_regen_floor"]))
+    mp_regen += int(bp_cm.get("mp_regen_bonus", 0) or 0)
+
+    if combat_stance in ("dual_wield", "finesse_1h"):
+        offhand_followup_chance = min(
+            0.75,
+            offhand_followup_chance + (effective_agi * 0.015) + float(bp_cm.get("offhand_followup_chance", 0.0) or 0.0),
+        )
+    elif float(bp_cm.get("offhand_followup_chance", 0.0) or 0.0) > 0.0:
+        offhand_followup_chance = min(0.75, offhand_followup_chance + float(bp_cm["offhand_followup_chance"]))
+
+    innate_ap = round((effective_per * 0.015) + float(bp_cm.get("ap_bonus", 0.0) or 0.0), 4)
+    style_ap_bonus = min(0.75, max(0.0, style_ap_bonus + innate_ap))
+    total_armor_penetration = min(0.75, max(0.0, style_ap_bonus + weapon_ap_total))
+
+    spell_status_potency = round((effective_int * 0.02) + float(bp_cm.get("spell_potency_pct", 0.0) or 0.0), 4)
+    status_potency_pct = round((effective_int * 0.02) + float(bp_cm.get("status_potency_pct", 0.0) or 0.0), 4)
+    bp_spell_mp_flat = int(bp_cm.get("spell_mp_flat_reduction", 0) or 0)
+    if bp_spell_mp_flat > 0:
+        sig_mp_extra += bp_spell_mp_flat
+        spell_mp_discount_by_tier = {
+            t: int(v) + bp_spell_mp_flat
+            for t, v in spell_mp_discount_by_tier.items()
+        }
+    spell_mp_pct_reduction = min(0.50, max(0.0, float(bp_cm.get("spell_mp_pct_reduction", 0.0) or 0.0)))
+    spell_crit_bonus += float(bp_cm.get("spell_crit_chance", 0.0) or 0.0) * 100.0
+    bp_crit_flat_pct = float(bp_cm.get("crit_chance", 0.0) or 0.0) * 100.0
+
+    if resolved_role in ("player", "companion"):
+        aura_atk_pct = round(max(0, effective_cha - 3) * 0.02 + float(bp_cm.get("companion_atk_mult_bonus", 0.0) or 0.0), 4)
+        aura_acc_flat = max(0, effective_cha - 3) + int(bp_cm.get("companion_acc_bonus", 0) or 0)
+        party_command_aura: Dict[str, Any] = {
+            "source_cha": effective_cha,
+            "atk_mult_bonus": aura_atk_pct,
+            "matk_mult_bonus": aura_atk_pct,
+            "acc_bonus": aura_acc_flat,
+            "macc_bonus": aura_acc_flat,
+            "synergy_damage_bonus_pct": round(float(bp_cm.get("synergy_damage_bonus_pct", 0.0) or 0.0), 4),
+            "synergy_cap_bonus": int(bp_cm.get("synergy_cap_bonus", 0) or 0),
+            "solo_parley_bonus_pct": round(float(bp_cm.get("solo_parley_bonus_pct", 0.0) or 0.0), 4),
+            "solo_demoralize_res_pct": round(float(bp_cm.get("solo_demoralize_res_pct", 0.0) or 0.0), 4),
+            "solo_opening_enemy_acc_penalty": round(max(0, effective_cha - 3) * 0.02, 4),
+            "solo_round1_enemy_atk_mult": float(bp_cm.get("solo_round1_enemy_atk_mult", 1.0) or 1.0),
+            "parley_dc_reduction": int(bp_cm.get("parley_dc_reduction", 0) or 0),
+            "parley_max_tier": int(bp_cm.get("parley_max_tier", 0) or 0),
+            "store_discount_pct": int(bp_cm.get("store_discount_pct", 0) or 0),
+        }
+    else:
+        party_command_aura = _empty_party_command_aura()
 
     # Recalculate base accuracy, evasion, and attack power using effective SPECIAL
     base_acc_eff = 60 + (effective_per * 4) + (effective_agi * 2)
@@ -1624,28 +1810,35 @@ def calculate_combat_attributes(
     elif off_profile["model"] in ("projectile_flat", "draw_hybrid"):
         ranged_atk = int(off_profile["power"])
 
-    final_acc = int(round(base_acc_eff + flat_acc))
+    final_acc = int(round(base_acc_eff + flat_acc + int(bp_cm.get("acc", 0) or 0)))
     final_macc = int(round(base_macc_eff + flat_macc))
-    final_eva = int(round(base_eva_eff + flat_eva))
+    final_eva = int(round(base_eva_eff + flat_eva + int(bp_cm.get("eva", 0) or 0)))
 
     base_crit_success, crit_fail = cd.crit_chances(effective_luk)
-    final_crit_success = round(base_crit_success + flat_crit + crit_bonus_from_weapon, 1)
+    final_crit_success = round(base_crit_success + flat_crit + crit_bonus_from_weapon + bp_crit_flat_pct, 1)
     final_crit_chance = compute_crit_chance(
         effective_luk,
-        weapon_crit_bonus=flat_crit + crit_bonus_from_weapon,
+        weapon_crit_bonus=flat_crit + crit_bonus_from_weapon + bp_crit_flat_pct,
         status_crit_bonus=status_crit_flat,
     )
     final_spell_crit_chance = compute_crit_chance(
         effective_luk,
-        weapon_crit_bonus=spell_crit_bonus + flat_crit,
+        weapon_crit_bonus=spell_crit_bonus + flat_crit + bp_crit_flat_pct,
         status_crit_bonus=status_crit_flat,
     )
-    final_initiative = (effective_agi * 8) + (effective_per * 2) + gear_init_mod + status_init_mod
+    round1_init_flat = int(bp_cm.get("round1_init_flat", 0) or 0)
+    final_initiative = (
+        (effective_agi * 8)
+        + (effective_per * 2)
+        + gear_init_mod
+        + status_init_mod
+        + int(bp_cm.get("init_flat", 0) or 0)
+    )
 
     raw_max_hp = eff_char.get("max_hp")
-    base_max_hp = int(raw_max_hp) if raw_max_hp is not None else cd.derive_hp(end_)
+    base_max_hp = int(raw_max_hp) if raw_max_hp is not None else cd.derive_hp(end_, level)
     raw_max_mp = eff_char.get("max_mp")
-    base_max_mp = int(raw_max_mp) if raw_max_mp is not None else cd.derive_mp(end_, int_)
+    base_max_mp = int(raw_max_mp) if raw_max_mp is not None else cd.derive_mp(end_, int_, level)
     raw_status_hp_cap = status_max_hp_bonus + int(round(base_max_hp * status_max_hp_bonus_pct))
     raw_status_mp_cap = status_max_mp_bonus + int(round(base_max_mp * status_max_mp_bonus_pct))
     capped_status_hp_bonus = min(int(round(base_max_hp * 0.25)), max(0, raw_status_hp_cap))
@@ -1907,7 +2100,21 @@ def calculate_combat_attributes(
     if buildcraft_stats.get("low_light_mitigation"):
         gear_tags.add("low_light_mitigation")
 
-    # Innate DT / DR separated cleanly per baseline
+    # Fold PER innate weakpoint crit damage + PER 10/11 breakpoints inside BUILDCRAFT_CAPS["crit_damage"]
+    raw_crit_dmg_bonus = (
+        float(buildcraft_stats.get("crit_damage", 0.0) or 0.0)
+        + (effective_per * 0.02)
+        + float(bp_cm.get("crit_damage", 0.0) or 0.0)
+    )
+    buildcraft_stats["crit_damage"] = round(
+        max(0.0, min(float(BUILDCRAFT_CAPS["crit_damage"]), raw_crit_dmg_bonus)),
+        4,
+    )
+
+    # Breakpoint flat DT adds directly to base_dt so innate_phys_dt remains strictly floor(END/2)+floor(L/4)
+    total_base_dt += int(bp_cm.get("dt_flat", 0) or 0)
+
+    # Innate DT / DR separated cleanly per baseline (innate_magic_dr strictly capped <= 0.25)
     final_innate_phys_dt = innate_phys_dt
     final_innate_magic_dt = innate_magic_dt
     final_innate_magic_dr = innate_magic_dr
@@ -1915,7 +2122,16 @@ def calculate_combat_attributes(
     phys_dt = int(total_base_dt + final_innate_phys_dt)
     magic_dt = int(total_base_magic_dt + final_innate_magic_dt)
     phys_dr = round(max(-0.50, min(max_dr_cap, float(gear_dr.get("physical", 0.0)))), 4)
-    magic_dr = round(max(-0.50, min(max_dr_cap, float(gear_dr.get("arcane", 0.0)) + final_innate_magic_dr)), 4)
+    magic_dr = round(
+        max(
+            -0.50,
+            min(
+                max_dr_cap,
+                float(gear_dr.get("arcane", 0.0)) + final_innate_magic_dr + float(bp_cm.get("magic_dr_pct", 0.0) or 0.0),
+            ),
+        ),
+        4,
+    )
 
     result = {
         "atk": final_atk,
@@ -1936,12 +2152,37 @@ def calculate_combat_attributes(
         "spell_crit_bonus": round(spell_crit_bonus, 2),
         "spell_mp_discount_by_tier": spell_mp_discount_by_tier,
         "spell_mp_discount_extra": sig_mp_extra,
+        "spell_mp_pct_reduction": spell_mp_pct_reduction,
+        "spell_status_potency": spell_status_potency,
+        "status_potency_pct": status_potency_pct,
+        "reaction_burst_bonus_pct": round(float(bp_cm.get("reaction_burst_bonus_pct", 0.0) or 0.0), 4),
+        "innate_ap": innate_ap,
+        "party_command_aura": party_command_aura,
+        "has_unbreakable_grit": bool(bp_cm.get("grit_once_per_combat")),
+        "attr_damage_taken_mult": float(bp_cm.get("damage_taken_mult", 1.0) or 1.0),
+        "heavy_damage_mult_bonus": round(float(bp_cm.get("heavy_damage_mult_bonus", 0.0) or 0.0), 4),
+        "heavy_unarmed_ap_bonus": round(float(bp_cm.get("heavy_unarmed_ap_bonus", 0.0) or 0.0), 4),
+        "stagger_on_crit": bool(bp_cm.get("stagger_on_crit")),
+        "blinded_glancing_immune": bool(bp_cm.get("blinded_glancing_immune")),
+        "auto_scan_weaknesses": int(bp_cm.get("auto_scan_weaknesses", 0) or 0),
+        "auto_scan_all_weaknesses": bool(bp_cm.get("auto_scan_all_weaknesses")),
+        "serendipity_once_per_combat": bool(bp_cm.get("serendipity_once_per_combat")),
+        "fate_touched_once_per_combat": bool(bp_cm.get("fate_touched_once_per_combat")),
+        "first_dodge_counter_crit_pct": round(float(bp_cm.get("first_dodge_counter_crit_pct", 0.0) or 0.0), 4),
+        "uncommon_loot_weight_bonus": round(float(bp_cm.get("uncommon_loot_weight_bonus", 0.0) or 0.0), 4),
+        "rare_loot_weight_bonus": round(float(bp_cm.get("rare_loot_weight_bonus", 0.0) or 0.0), 4),
+        "mythic_loot_weight_bonus": round(float(bp_cm.get("mythic_loot_weight_bonus", 0.0) or 0.0), 4),
+        "breakpoints": attr_passives["active_breakpoints"],
+        "apex_stat": attr_passives["apex_stat"],
+        "aptitude_title": aptitude_title,
+        "attr_passives": attr_passives,
         "crit_chance": final_crit_chance,
         "spell_crit_chance": final_spell_crit_chance,
         "crit_success": final_crit_success,
         "crit_fail": crit_fail,
         "initiative": final_initiative,
         "gear_init_mod": gear_init_mod,
+        "round1_init_flat": round1_init_flat,
         "phys_dt": phys_dt,
         "magic_dt": magic_dt,
         "phys_dr": phys_dr,
@@ -2028,6 +2269,82 @@ def calculate_combat_attributes(
     result.update(buildcraft_stats)
     result.update(elem_res)
     return result
+
+
+def resolve_party_command_aura(
+    living_allies: Sequence[Any],
+    *,
+    scenario: str = "fantasy",
+    session: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Return the single strongest CHA Party Command Aura across living allies (`max()`, never summed)."""
+    best = _empty_party_command_aura()
+    alive_non_summon = [
+        a for a in (living_allies or ())
+        if isinstance(a, Mapping)
+        and int(a.get("hp", a.get("max_hp", 1)) or 0) > 0
+        and not a.get("is_summon")
+        and not a.get("is_autonomous_construct")
+    ]
+    is_solo = len(alive_non_summon) <= 1
+    pre_eq = session.get("_preloaded_equipment_by_uid") if isinstance(session, Mapping) else None
+    sess_id_raw = session.get("id") if isinstance(session, Mapping) else None
+
+    for ally in alive_non_summon:
+        role = _infer_actor_role(ally)
+        if role not in ("player", "companion"):
+            continue
+        eq_items: Optional[List[Dict[str, Any]]] = None
+        uid = ally.get("user_id")
+        if uid and isinstance(pre_eq, Mapping):
+            try:
+                eq_raw = pre_eq.get(int(uid))
+                if isinstance(eq_raw, Mapping):
+                    eq_items = [dict(v) for v in eq_raw.values() if isinstance(v, Mapping)]
+            except (TypeError, ValueError):
+                eq_items = None
+        if eq_items is None:
+            raw_eq = ally.get("equipped_items") if ally.get("equipped_items") is not None else ally.get("equipped")
+            if isinstance(raw_eq, Mapping):
+                eq_items = [dict(v) for v in raw_eq.values() if isinstance(v, Mapping)]
+            elif isinstance(raw_eq, (list, tuple)):
+                eq_items = [dict(v) for v in raw_eq if isinstance(v, Mapping)]
+        attrs = calculate_combat_attributes(
+            dict(ally),
+            eq_items,
+            scenario=scenario,
+            allow_non_combat=True,
+            session_id=int(sess_id_raw) if sess_id_raw else None,
+            actor_role=role,
+            is_solo=is_solo,
+        )
+        aura = attrs.get("party_command_aura")
+        if not isinstance(aura, Mapping):
+            continue
+        for key in (
+            "source_cha",
+            "acc_bonus",
+            "macc_bonus",
+            "synergy_cap_bonus",
+            "parley_dc_reduction",
+            "parley_max_tier",
+            "store_discount_pct",
+        ):
+            best[key] = max(int(best.get(key, 0) or 0), int(aura.get(key, 0) or 0))
+        for key in (
+            "atk_mult_bonus",
+            "matk_mult_bonus",
+            "synergy_damage_bonus_pct",
+            "solo_parley_bonus_pct",
+            "solo_demoralize_res_pct",
+            "solo_opening_enemy_acc_penalty",
+        ):
+            best[key] = max(float(best.get(key, 0.0) or 0.0), float(aura.get(key, 0.0) or 0.0))
+        best["solo_round1_enemy_atk_mult"] = min(
+            float(best.get("solo_round1_enemy_atk_mult", 1.0) or 1.0),
+            float(aura.get("solo_round1_enemy_atk_mult", 1.0) or 1.0),
+        )
+    return best
 
 
 def compute_actor_effective_caps(

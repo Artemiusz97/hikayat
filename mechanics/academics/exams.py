@@ -516,6 +516,7 @@ def resolve_term_exam(
             except sqlite3.OperationalError:
                 eq_list = []
 
+        from mechanics.attributes import evaluate_attribute_passives
         from mechanics.combat.attributes import compute_effective_special_modifiers
 
         char_for_mods: Dict[str, Any] = dict(char) if isinstance(char, Mapping) else {}
@@ -525,12 +526,18 @@ def resolve_term_exam(
         status_deltas = eff_mods.get("status_deltas") or {}
 
         stats_map: Mapping[str, Any] = character_stats if isinstance(character_stats, Mapping) else {}
+        base_str = _get_stat_value(stats_map, "STR", 5)
+        base_end = _get_stat_value(stats_map, "END", 5)
+        base_agi = _get_stat_value(stats_map, "AGI", 5)
         base_int = _get_stat_value(stats_map, "INT", 10)
         base_per = _get_stat_value(stats_map, "PER", base_int)
         base_wis = _get_stat_value(stats_map, "WIS", base_per)
         base_cha = _get_stat_value(stats_map, "CHA", 8)
         base_luk = _get_stat_value(stats_map, "LUK", 5)
 
+        str_val = max(1, base_str + int(gear_deltas.get("STR", 0) or 0) + int(status_deltas.get("STR", 0) or 0))
+        end_val = max(1, base_end + int(gear_deltas.get("END", 0) or 0) + int(status_deltas.get("END", 0) or 0))
+        agi_val = max(1, base_agi + int(gear_deltas.get("AGI", 0) or 0) + int(status_deltas.get("AGI", 0) or 0))
         int_val = max(
             1,
             base_int + int(gear_deltas.get("INT", 0) or 0) + int(status_deltas.get("INT", 0) or 0),
@@ -553,15 +560,53 @@ def resolve_term_exam(
             base_luk + int(gear_deltas.get("LUK", 0) or 0) + int(status_deltas.get("LUK", 0) or 0),
         )
 
+        eff_stats_exam: Dict[str, int] = {
+            "STR": str_val,
+            "PER": per_val,
+            "END": end_val,
+            "CHA": cha_val,
+            "INT": int_val,
+            "AGI": agi_val,
+            "LUK": luk_val,
+        }
+        base_stats_exam: Dict[str, int] = {
+            "STR": base_str,
+            "PER": base_per,
+            "END": base_end,
+            "CHA": base_cha,
+            "INT": base_int,
+            "AGI": base_agi,
+            "LUK": base_luk,
+        }
+        nc_mods_exam = evaluate_attribute_passives(
+            eff_stats_exam,
+            base_stats_exam,
+            actor_role="player",
+            is_non_combat=True,
+        )["non_combat_mods"]
+        sf_pen_cap_exam: Optional[int] = (
+            int(nc_mods_exam["study_fatigue_penalty_cap"])
+            if int(nc_mods_exam.get("study_fatigue_penalty_cap", -10)) > -10
+            else None
+        )
+        sf_dur_mult_exam = float(nc_mods_exam.get("study_fatigue_duration_mult", 1.0))
+        academic_gain_mult_exam = float(nc_mods_exam.get("academic_gain_mult", 1.0))
+
         if norm_approach == "exam_focus":
             primary_stat = int_val
             status_bonus = get_status_check_bonus_pct(
-                eff_status_list, "INT", equipped_items=eq_list
+                eff_status_list,
+                "INT",
+                equipped_items=eq_list,
+                end_study_fatigue_cap=sf_pen_cap_exam,
             )
         elif norm_approach == "exam_steady":
             primary_stat = int(round((int_val + wis_val) / 2.0))
             status_bonus = get_status_check_bonus_pct(
-                eff_status_list, "INT", equipped_items=eq_list
+                eff_status_list,
+                "INT",
+                equipped_items=eq_list,
+                end_study_fatigue_cap=sf_pen_cap_exam,
             )
         else:  # exam_gamble
             primary_stat = int(round((luk_val + cha_val) / 2.0))
@@ -569,10 +614,16 @@ def resolve_term_exam(
                 round(
                     (
                         get_status_check_bonus_pct(
-                            eff_status_list, "LUK", equipped_items=eq_list
+                            eff_status_list,
+                            "LUK",
+                            equipped_items=eq_list,
+                            end_study_fatigue_cap=sf_pen_cap_exam,
                         )
                         + get_status_check_bonus_pct(
-                            eff_status_list, "CHA", equipped_items=eq_list
+                            eff_status_list,
+                            "CHA",
+                            equipped_items=eq_list,
+                            end_study_fatigue_cap=sf_pen_cap_exam,
                         )
                     )
                     / 2.0
@@ -587,10 +638,10 @@ def resolve_term_exam(
         )
 
         prep_ratio = _compute_prep_ratio(term_bucket, reg_days, float((stu or {}).get("study_points_term") or 0.0))
-        base_dc = 12 if term >= 4 else 10
+        base_dc = 7 if term >= 4 else 5
         prep_dc_shift = _compute_prep_dc_shift(term, prep_ratio)
         scar_dc_penalty = 2 if _has_active_scar(sid, sess, _SCAR_HARSH_PROCTORING) else 0
-        eff_dc = max(4, base_dc + prep_dc_shift + scar_dc_penalty + focus_dc_bonus)
+        eff_dc = max(2, base_dc + prep_dc_shift + scar_dc_penalty + focus_dc_bonus)
 
         check_res = resolve_check(
             stat_value=primary_stat,
@@ -599,6 +650,8 @@ def resolve_term_exam(
             status_bonus_pct=status_bonus,
         )
         paper_score = _score_exam_paper(norm_approach, check_res.tier, prep_ratio, status_bonus)
+        if academic_gain_mult_exam != 1.0:
+            paper_score = round(_clamp(paper_score * academic_gain_mult_exam, 0.0, 100.0), 2)
         xp_gained = _compute_exam_xp(term, check_res.tier)
 
         # Advance session clock BEFORE stamping Study Fatigue so expiry timestamp matches post-exam minute.
@@ -622,7 +675,12 @@ def resolve_term_exam(
                     "shield_consumed": True,
                 }
             else:
-                status_res = apply_classroom_effort_status(existing_effects, "extra", now_minute=now_abs_minute)
+                status_res = apply_classroom_effort_status(
+                    existing_effects,
+                    "extra",
+                    now_minute=now_abs_minute,
+                    duration_mult=sf_dur_mult_exam,
+                )
                 applied_tag = status_res.get("applied_tag")
                 db.set_status_effects(
                     uid,

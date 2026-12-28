@@ -5,7 +5,9 @@ and Anomalous Incursions conditional danger-zone encounter rules.
 """
 from __future__ import annotations
 
-from typing import Tuple
+from typing import Any, Tuple
+
+from mechanics.attributes import scale_virtual_loadout
 
 
 def get_enemy_armor_profile(archetype: str) -> dict:
@@ -24,8 +26,6 @@ def get_enemy_armor_profile(archetype: str) -> dict:
                 "bolt": -4, "electric": -8, "fire": -2, "ice": 2,
                 "earth": 4, "wind": 2,
             },
-            "def_bonus": 18,
-            "mdef_bonus": 8,
             "block_chance": 20,
         }
     elif arch in ("Brute", "Rad-Mutant", "Bio-Horror Brute"):
@@ -40,8 +40,6 @@ def get_enemy_armor_profile(archetype: str) -> dict:
                 "bolt": -4, "pistol_round": -6, "rifle_round": -8,
                 "arcane": 2, "electric": -4, "ice": 2, "earth": 2,
             },
-            "def_bonus": 12,
-            "mdef_bonus": 4,
             "block_chance": 0,
         }
     elif arch in ("Campus Bully", "Hall Monitor"):
@@ -54,8 +52,6 @@ def get_enemy_armor_profile(archetype: str) -> dict:
             "type_dt": {
                 "physical": 1, "slashing": 1,
             },
-            "def_bonus": 8,
-            "mdef_bonus": 5,
             "block_chance": 10 if arch == "Hall Monitor" else 0,
         }
     elif arch in ("Rival Debater", "Gossip Monger"):
@@ -68,8 +64,6 @@ def get_enemy_armor_profile(archetype: str) -> dict:
             "type_dt": {
                 "physical": 1, "blunt": 1,
             },
-            "def_bonus": 5,
-            "mdef_bonus": 8,
             "block_chance": 0,
         }
     elif arch in ("Caster", "Psionic Alien", "Netrunner Spec-Op", "Cognitohazard Caster"):
@@ -83,8 +77,6 @@ def get_enemy_armor_profile(archetype: str) -> dict:
                 "arcane": 4, "holy": 2, "dark": 2, "bio": -2,
                 "energy": 12, "energy_cell": 12, "physical": -1,
             },
-            "def_bonus": 4,
-            "mdef_bonus": 24,
             "block_chance": 0,
         }
     elif arch in ("Security Drone", "Corporate Operative"):
@@ -98,8 +90,6 @@ def get_enemy_armor_profile(archetype: str) -> dict:
                 "ballistic": 12, "pistol_round": 14, "scatter_shot": 10, "slashing": 2,
                 "rifle_round": -2, "arrow": -4, "electric": 2, "earth": 1,
             },
-            "def_bonus": 14,
-            "mdef_bonus": 8,
             "block_chance": 0,
         }
     elif arch in ("Skirmisher", "Stalker", "Chrome Cyberhound", "Feral Beast", "Void Swarm", "Spatial Stalker"):
@@ -113,8 +103,6 @@ def get_enemy_armor_profile(archetype: str) -> dict:
                 "slashing": 2, "ballistic": -2, "arrow": 2, "pistol_round": -2, "rifle_round": -4,
                 "arcane": 1, "ice": 1, "earth": 1, "wind": 1,
             },
-            "def_bonus": 6,
-            "mdef_bonus": 6,
             "eva_bonus": 8,
             "block_chance": 0,
         }
@@ -127,10 +115,32 @@ def get_enemy_armor_profile(archetype: str) -> dict:
         "type_dt": {
             "physical": 2, "slashing": 2, "pistol_round": -4,
         },
-        "def_bonus": 8,
-        "mdef_bonus": 6,
         "block_chance": 0,
     }
+
+
+def get_scaled_enemy_loadout(
+    archetype: str,
+    level: int,
+    tier_rank: int = 2,
+    *,
+    is_civilian: bool = False,
+    is_special_agent: bool = False,
+) -> dict[str, Any]:
+    """Bridge enemy archetype base profiles onto `mechanics.attributes.scale_virtual_loadout`."""
+    armor_base = get_enemy_armor_profile(archetype)
+    base_profile: dict[str, Any] = {
+        "base_dt": armor_base.get("base_dt", 0),
+        "base_magic_dt": armor_base.get("base_magic_dt", 0),
+    }
+    return scale_virtual_loadout(
+        archetype,
+        level,
+        tier_rank=tier_rank,
+        base_profile=base_profile,
+        is_civilian=is_civilian,
+        is_special_agent=is_special_agent,
+    )
 
 
 # Tier-calibrated symmetric offense bonus offsets: (flat_offset, arch_bonus_mult)

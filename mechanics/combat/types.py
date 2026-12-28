@@ -75,7 +75,7 @@ class CombatantState(TypedDict, total=False):
     attribute: str                    # 9-attribute wheel (physical, aether, thermal, etc.)
     combat_archetype: str             # vanguard, skirmisher, brute, caster, etc.
     weapon_profile: Dict[str, Any]    # atk_bonus, matk_bonus, damage_types, attack_types
-    armor_profile: Dict[str, Any]     # base_dt, type_dt, block_chance, def_bonus, mdef_bonus
+    armor_profile: Dict[str, Any]     # dt_model, armor_type, base_dt, base_magic_dt, type_dt, block_chance
     active_intent: Optional[CombatAction]
     known_actions: List[CombatAction]
     status_effects: List[Any]

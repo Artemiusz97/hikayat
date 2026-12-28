@@ -1103,12 +1103,23 @@ def resolve_player_step(
 
     player_weapon = parse_equipment_metadata(weapon_item) if weapon_item else {}
     player_armor = parse_equipment_metadata(armor_item) if armor_item else {}
+    alive_non_summon_p = [
+        a for a in (living_allies or ())
+        if isinstance(a, Mapping)
+        and int(a.get("hp", a.get("max_hp", 1)) or 0) > 0
+        and not a.get("is_summon")
+        and not a.get("is_autonomous_construct")
+    ]
+    is_solo_p = len(alive_non_summon_p) <= 1
+    apex_state = session.setdefault("_attribute_apex_state", {}) if isinstance(session, dict) else {}
     player_attrs = calculate_combat_attributes(
         acting_char_data,
         equipped_list_for_calc,
         scenario=session.get("scenario", "fantasy"),
         allow_non_combat=True,
         session_id=sess_id_cbt,
+        actor_role="player",
+        is_solo=is_solo_p,
     )
     player_attrs["combat_turn"] = session.get("combat_turn", 1)
     if any(t in player_attrs.get("tags", []) for t in ("precision", "optics", "hud", "smart_link")):
@@ -1493,9 +1504,9 @@ def resolve_player_step(
     )
     if target_enemy:
         enemy_arch = target_enemy.get("archetype", "Brute")
-        enemy_armor = get_enemy_armor_profile(enemy_arch)
-        enemy_weapon = get_enemy_weapon_profile(enemy_arch)
-        enemy_attrs = calculate_combat_attributes(target_enemy)
+        enemy_armor = dict(target_enemy.get("armor_profile") or get_enemy_armor_profile(enemy_arch))
+        enemy_weapon = dict(target_enemy.get("weapon_profile") or get_enemy_weapon_profile(enemy_arch))
+        enemy_attrs = calculate_combat_attributes(target_enemy, actor_role="enemy")
         hydrate_enemy_dt_attrs(enemy_attrs, enemy_armor)
         enemy_attrs.update({
             "weaknesses": target_enemy.get("weaknesses", []),
@@ -1503,6 +1514,23 @@ def resolve_player_step(
             "immunities": target_enemy.get("immunities", []),
             "physicality": target_enemy.get("physicality", "corporeal"),
         })
+        # PER 7 Analytical Gaze / PER 11 Deadeye Round-1 auto-scan
+        if (
+            int(player_attrs.get("combat_turn", 1) or 1) <= 1
+            and not apex_state.get("per_auto_scan_done")
+            and (player_attrs.get("auto_scan_all_weaknesses") or int(player_attrs.get("auto_scan_weaknesses", 0) or 0) > 0)
+        ):
+            weak_all = list(target_enemy.get("weaknesses") or ())
+            apex_state["per_auto_scan_done"] = True
+            if weak_all:
+                if player_attrs.get("auto_scan_all_weaknesses"):
+                    revealed_w = weak_all
+                else:
+                    revealed_w = weak_all[: int(player_attrs.get("auto_scan_weaknesses", 1) or 1)]
+                target_enemy["revealed_weaknesses"] = list(dict.fromkeys(list(target_enemy.get("revealed_weaknesses") or ()) + revealed_w))
+                combat_log.append(
+                    f"👁️ **{acting_char_name}** automatically analyzed **{target_enemy['name']}**'s weakpoints: {', '.join(revealed_w)}!"
+                )
         _target_intel_r1: Dict[str, Any] = {}
         if isinstance(combat_ctx, CombatContext) and is_tactical_intel_round_one(ctx, session):
             _ti_cand = combat_ctx.target_intel.get(str(target_enemy.get("name") or "").strip())
@@ -1741,7 +1769,14 @@ def resolve_player_step(
             profile_crit_bonus = float(action.get("crit_bonus", 0.0) or 0.0)
             _intel_acc_bonus = float(_target_intel_r1.get("acc_bonus", 0.0) or 0.0)
             eff_acc_base = float(player_attrs.get("macc", player_attrs.get("acc", 66))) if is_spell_action else float(player_attrs.get("acc", 66))
-            eff_acc = eff_acc_base * float(p_mods.get("accuracy_mult", 1.0))
+            eff_acc_mult = float(p_mods.get("accuracy_mult", 1.0))
+            if (
+                eff_acc_mult < 1.0
+                and player_attrs.get("blinded_glancing_immune")
+                and any("blind" in normalize_status_effect(s)["name"].lower() for s in (acting_char_data.get("status_effects") or ()))
+            ):
+                eff_acc_mult = 1.0
+            eff_acc = eff_acc_base * eff_acc_mult
             hit_c = compute_hit_chance(
                 eff_acc,
                 _eff_enemy_eva,
@@ -1755,14 +1790,19 @@ def resolve_player_step(
                 if (int(player_attrs.get("combat_turn", 1) or 1) <= 1 or is_hidden_now or is_vanished)
                 else 0.0
             )
+            slipstream_crit_bonus = 0.0
+            if apex_state.get("slipstream_dodge_ready"):
+                slipstream_crit_bonus = float(player_attrs.get("first_dodge_counter_crit_pct", 0.0) or 0.0) * 100.0
+                apex_state["slipstream_dodge_ready"] = False
             if is_spell_action:
                 raw_crit_c = (
                     float(player_attrs.get("spell_crit_chance", player_attrs.get("crit_chance", 12)))
                     + sp_crit_bonus_pct
                     + eff_first_strike_crit
+                    + slipstream_crit_bonus
                 )
             else:
-                raw_crit_c = float(player_attrs.get("crit_chance", 12)) + profile_crit_bonus + eff_first_strike_crit
+                raw_crit_c = float(player_attrs.get("crit_chance", 12)) + profile_crit_bonus + eff_first_strike_crit + slipstream_crit_bonus
             crit_c = max(5, min(50, int(round(raw_crit_c))))
             _dbg_chk_mode = str(action.get("_check_mode") or "").strip().lower()
             if _dbg_chk_mode == "always_crit_success":
@@ -1777,6 +1817,23 @@ def resolve_player_step(
                 roll_res = resolve_attack_roll(hit_c, crit_c, rng=_rng, auto_hit=is_auto_hit_roll)
                 if is_spell_action and "seeking" in sp_affixes_roll and roll_res.get("tier") == "crit_fail":
                     roll_res["tier"] = "fail"
+                # LUK 7 Serendipity & LUK 11 Fate-Touched (1/combat)
+                if roll_res.get("tier") == "crit_fail" and player_attrs.get("serendipity_once_per_combat") and not apex_state.get("serendipity_used"):
+                    apex_state["serendipity_used"] = True
+                    roll_res["tier"] = "fail"
+                    combat_log.append(f"🍀 **Serendipity!** **{acting_char_name}** turned a critical blunder into a normal miss!")
+                elif roll_res.get("tier") == "fail" and player_attrs.get("fate_touched_once_per_combat") and not apex_state.get("fate_touched_used"):
+                    apex_state["fate_touched_used"] = True
+                    roll_res["tier"] = "success"
+                    roll_res["hit"] = True
+                    action["_fate_touched_glancing"] = True
+                    combat_log.append(f"🍀 **Fate-Touched!** **{acting_char_name}** turned a missed strike into a glancing graze!")
+                elif roll_res.get("tier") == "fail" and player_attrs.get("serendipity_once_per_combat") and not apex_state.get("serendipity_used"):
+                    apex_state["serendipity_used"] = True
+                    roll_res["tier"] = "success"
+                    roll_res["hit"] = True
+                    action["_serendipity_glancing"] = True
+                    combat_log.append(f"🍀 **Serendipity!** **{acting_char_name}** grazed the target on a narrow miss!")
             tier = roll_res["tier"]
             if action.get("_defer_combat_attack_roll") or "check" not in action or action.get("check") is None:
                 eff_chk = CheckResult(
@@ -2591,6 +2648,7 @@ def resolve_player_step(
                 tier == "success"
                 and (
                     (enemy_tier_rank <= 3 and enemy_hp_pct <= 0.50)
+                    or (enemy_tier_rank <= int((player_attrs.get("party_command_aura") or {}).get("parley_max_tier", 0) or 0) and enemy_tier_rank >= 3)
                     or (enemy_tier_rank <= 4 and strong_morale_leverage and enemy_hp_pct < 0.35)
                     or (enemy_tier_rank <= 2 and strong_morale_leverage)
                 )
@@ -2809,6 +2867,18 @@ def resolve_player_step(
                 eff_weapon_meta["elem_convert_type"] = imbue_elem_active
                 eff_weapon_meta["elem_convert_pct"] = float(active_coat.get("convert_pct", 1.0) or 1.0)
             profile_ap_bonus = float(action.get("ap_bonus", 0.0) or 0.0)
+            is_heavy_atk = bool(
+                action.get("intent_code") == "heavy"
+                or action.get("action_category") == "heavy"
+                or action_stance in ("2H", "versatile_2h", "two_handed")
+                or "heavy" in str(action.get("label") or "").lower()
+            )
+            is_unarmed_atk = bool(
+                weapon_item is None
+                or str(player_weapon.get("archetype") or "").lower() in ("unarmed", "fists", "cloth_wraps", "brass_knuckles", "fist")
+            )
+            if is_heavy_atk or is_unarmed_atk:
+                profile_ap_bonus += float(player_attrs.get("heavy_unarmed_ap_bonus", 0.0) or 0.0)
             w_t_mods: Dict[str, Any] = (
                 evaluate_tier_passives(
                     acting_char_data,
@@ -2870,6 +2940,10 @@ def resolve_player_step(
                 base_ap_sum=base_w_ap + profile_ap_bonus,
             )
             profile_dmg_mult = float(action.get("dmg_mult", 1.0) or 1.0)
+            if is_heavy_atk and float(player_attrs.get("heavy_damage_mult_bonus", 0.0) or 0.0) > 0.0:
+                profile_dmg_mult *= (1.0 + float(player_attrs["heavy_damage_mult_bonus"]))
+            if action.get("_fate_touched_glancing") or action.get("_serendipity_glancing"):
+                profile_dmg_mult *= 0.50
             if m_dmg > 0 and profile_dmg_mult != 1.0:
                 m_dmg = max(1, int(round(m_dmg * profile_dmg_mult)))
                 if layered_packets:
@@ -3091,6 +3165,15 @@ def resolve_player_step(
                 if tier == "crit_success" and on_crit_status and target_enemy.get("hp", 0) > 0:
                     _apply_status_or_boss_surge(
                         target_enemy, f"{on_crit_status} [2 turns]", boss_telegraph_state, combat_log, source="heavy_crit", source_attrs=player_attrs
+                    )
+                if (
+                    tier == "crit_success"
+                    and (is_heavy_atk or is_unarmed_atk)
+                    and player_attrs.get("stagger_on_crit")
+                    and target_enemy.get("hp", 0) > 0
+                ):
+                    _apply_status_or_boss_surge(
+                        target_enemy, "Staggered [1 turn]", boss_telegraph_state, combat_log, source="apex_titan", source_attrs=player_attrs
                     )
 
                 fu_chance = float(player_attrs.get("offhand_followup_chance", 0.0) or 0.0)

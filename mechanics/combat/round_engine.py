@@ -199,32 +199,36 @@ def _resolve_actor_for_init(
     session: Any,
     scen_cbt: str,
     sess_id_cbt: int,
+    round_num: int = 1,
 ) -> Dict[str, Any]:
-    """Return a lightweight view containing effective AGI/PER and gear_init_mod without mutating input."""
+    """Return a lightweight view containing effective AGI/PER, gear_init_mod, and Phantom R1 surge."""
     view: Dict[str, Any] = dict(actor)
-    if side == "player" and isinstance(session, dict):
-        uid = actor.get("user_id")
-        pre_eq = session.get("_preloaded_equipment_by_uid")
-        eq_dict: Dict[str, Any] = {}
-        if uid and isinstance(pre_eq, dict):
-            try:
-                eq_dict = pre_eq.get(int(uid)) or {}
-            except (TypeError, ValueError):
-                eq_dict = {}
-        if eq_dict:
-            eq_list = [v for v in eq_dict.values() if isinstance(v, dict)]
-            if eq_list:
-                attrs = calculate_combat_attributes(
-                    actor,
-                    eq_list,
-                    scenario=scen_cbt,
-                    allow_non_combat=True,
-                    session_id=sess_id_cbt,
-                )
-                view["effective_agi"] = int(attrs.get("agi", get_combatant_stat(actor, "AGI", 3)))
-                view["effective_per"] = int(attrs.get("per", get_combatant_stat(actor, "PER", 3)))
-                view["gear_init_mod"] = int(attrs.get("gear_init_mod", 0) or 0)
-                return view
+    if side == "player":
+        eq_list: List[Dict[str, Any]] = []
+        if isinstance(session, dict):
+            uid = actor.get("user_id")
+            pre_eq = session.get("_preloaded_equipment_by_uid")
+            eq_dict: Dict[str, Any] = {}
+            if uid and isinstance(pre_eq, dict):
+                try:
+                    eq_dict = pre_eq.get(int(uid)) or {}
+                except (TypeError, ValueError):
+                    eq_dict = {}
+            if eq_dict:
+                eq_list = [v for v in eq_dict.values() if isinstance(v, dict)]
+        attrs = calculate_combat_attributes(
+            actor,
+            eq_list,
+            scenario=scen_cbt,
+            allow_non_combat=True,
+            session_id=sess_id_cbt,
+            actor_role="player",
+        )
+        view["effective_agi"] = int(attrs.get("agi", get_combatant_stat(actor, "AGI", 3)))
+        view["effective_per"] = int(attrs.get("per", get_combatant_stat(actor, "PER", 3)))
+        r1_bonus = int(attrs.get("round1_init_flat", 0) or 0) if int(round_num or 1) <= 1 else 0
+        view["gear_init_mod"] = int(attrs.get("gear_init_mod", 0) or 0) + r1_bonus
+        return view
     return view
 
 
@@ -305,6 +309,7 @@ def build_round_queue(
             session=session,
             scen_cbt=scen_cbt,
             sess_id_cbt=sess_id_cbt,
+            round_num=int(ctx.get("turn_count_cbt") or (session.get("combat_turn") if isinstance(session, dict) else 1) or 1),
         )
         telegraph_releasing = bool(side == "enemy" and id(actor) in armed_ids)
         action_prio = get_action_priority(

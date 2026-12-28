@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Mapping, Optional
 
 import db
 from content import scenario_data
+from mechanics.attributes import compute_catchup_xp_mult, evaluate_attribute_passives
 from mechanics.system.text_bounds import MAX_CHOICE_LABEL_LEN, truncate_on_word_boundary
 from .formulas import (
     calculate_opposed_dc,
@@ -320,6 +321,10 @@ def award_post_combat_auto_loot(
         p_nm = str(c_dict["name"]).strip()
         p_lvl = max(1, int(c_dict.get("level", 1) or 1))
         p_luk = int(c_dict.get("luk", c_dict.get("luk_", 5)) or 5)
+        luk_bp_mods = evaluate_attribute_passives(c_dict, c_dict, actor_role="player", is_non_combat=False)["combat_mods"]
+        uncommon_loot_b = float(luk_bp_mods.get("uncommon_loot_weight_bonus", 0.0) or 0.0)
+        rare_loot_b = float(luk_bp_mods.get("rare_loot_weight_bonus", 0.0) or 0.0)
+        mythic_loot_b = float(luk_bp_mods.get("mythic_loot_weight_bonus", 0.0) or 0.0)
 
         drops: List[Dict[str, Any]] = []
         if idx_lc == 0 and caster_spellbook_drops:
@@ -331,11 +336,27 @@ def award_post_combat_auto_loot(
         except Exception:
             pass
 
-        equip_chance = 0.25 + max(0, p_luk - 5) * 0.02 + (0.15 if len(dead_enemies) > 1 or max_tier < 3 else 0.0)
-        if random.random() < min(0.75, equip_chance):
+        equip_chance = (
+            0.25
+            + max(0, p_luk - 5) * 0.02
+            + uncommon_loot_b * 0.50
+            + rare_loot_b * 0.50
+            + mythic_loot_b * 0.40
+            + (0.15 if len(dead_enemies) > 1 or max_tier < 3 else 0.0)
+        )
+        if random.random() < min(0.85, equip_chance):
             try:
                 eq_slot = random.choice(("Main Weapon", "Armor", "Accessory 1", "Gloves", "Shoes"))
-                eq_tier = max_tier if random.random() < 0.5 else (1 if p_lvl >= 10 else (2 if p_lvl >= 5 else 3))
+                tier_upgrade_roll = random.random()
+                base_eq_tier = max_tier if tier_upgrade_roll < 0.5 else (1 if p_lvl >= 10 else (2 if p_lvl >= 5 else 3))
+                if mythic_loot_b > 0.0 and random.random() < mythic_loot_b:
+                    eq_tier = 1
+                elif rare_loot_b > 0.0 and random.random() < rare_loot_b:
+                    eq_tier = max(1, min(2, base_eq_tier))
+                elif uncommon_loot_b > 0.0 and random.random() < uncommon_loot_b:
+                    eq_tier = max(1, base_eq_tier - 1)
+                else:
+                    eq_tier = base_eq_tier
                 eq = generate_random_equipment(scenario=scen_key, slot=eq_slot, tier=eq_tier)
                 if isinstance(eq, dict) and eq.get("name"):
                     drops.append(eq)
@@ -588,6 +609,23 @@ def reconcile_combat_results(
     dead_enemy_dicts_rec = precomputed.get("dead_enemy_dicts") or []
     surrendered_enemy_dicts_rec = precomputed.get("surrendered_enemy_dicts") or []
     total_xp_gain = precomputed.get("xp_gain", 0)
+    if total_xp_gain > 0 and not precomputed.get("_catchup_xp_applied"):
+        lead_lvl_xp = 1
+        if party and party[0]:
+            p0_xp = party[0][0] if isinstance(party[0], (tuple, list)) else party[0]
+            if isinstance(p0_xp, dict):
+                lead_lvl_xp = max(1, int(p0_xp.get("level", 1) or 1))
+        elif isinstance(precomputed.get("player_stats"), dict):
+            lead_lvl_xp = max(1, int(precomputed["player_stats"].get("level", 1) or 1))
+        slain_levels = [
+            int(d["level"])
+            for d in list(dead_enemy_dicts_rec) + list(surrendered_enemy_dicts_rec)
+            if isinstance(d, dict) and d.get("level") and not d.get("requires_non_lethal_subdue")
+        ]
+        if slain_levels:
+            avg_catchup = sum(compute_catchup_xp_mult(lead_lvl_xp, fl) for fl in slain_levels) / len(slain_levels)
+            if avg_catchup > 1.0:
+                total_xp_gain = int(round(total_xp_gain * avg_catchup))
     if dead_enemies or dead_enemy_dicts_rec:
         _dead_hook_entries: List[Any] = []
         _seen_dead_hook_low: set[str] = set()
