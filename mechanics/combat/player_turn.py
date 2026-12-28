@@ -1817,23 +1817,23 @@ def resolve_player_step(
                 roll_res = resolve_attack_roll(hit_c, crit_c, rng=_rng, auto_hit=is_auto_hit_roll)
                 if is_spell_action and "seeking" in sp_affixes_roll and roll_res.get("tier") == "crit_fail":
                     roll_res["tier"] = "fail"
-                # LUK 7 Serendipity & LUK 11 Fate-Touched (1/combat)
+                # LUK 7 Serendipity fires BEFORE LUK 11 Fate-Touched on normal fail to preserve defensive crit-downgrade
                 if roll_res.get("tier") == "crit_fail" and player_attrs.get("serendipity_once_per_combat") and not apex_state.get("serendipity_used"):
                     apex_state["serendipity_used"] = True
                     roll_res["tier"] = "fail"
                     combat_log.append(f"🍀 **Serendipity!** **{acting_char_name}** turned a critical blunder into a normal miss!")
-                elif roll_res.get("tier") == "fail" and player_attrs.get("fate_touched_once_per_combat") and not apex_state.get("fate_touched_used"):
-                    apex_state["fate_touched_used"] = True
-                    roll_res["tier"] = "success"
-                    roll_res["hit"] = True
-                    action["_fate_touched_glancing"] = True
-                    combat_log.append(f"🍀 **Fate-Touched!** **{acting_char_name}** turned a missed strike into a glancing graze!")
                 elif roll_res.get("tier") == "fail" and player_attrs.get("serendipity_once_per_combat") and not apex_state.get("serendipity_used"):
                     apex_state["serendipity_used"] = True
                     roll_res["tier"] = "success"
                     roll_res["hit"] = True
                     action["_serendipity_glancing"] = True
                     combat_log.append(f"🍀 **Serendipity!** **{acting_char_name}** grazed the target on a narrow miss!")
+                elif roll_res.get("tier") == "fail" and player_attrs.get("fate_touched_once_per_combat") and not apex_state.get("fate_touched_used"):
+                    apex_state["fate_touched_used"] = True
+                    roll_res["tier"] = "success"
+                    roll_res["hit"] = True
+                    action["_fate_touched_glancing"] = True
+                    combat_log.append(f"🍀 **Fate-Touched!** **{acting_char_name}** turned a missed strike into a glancing graze!")
             tier = roll_res["tier"]
             if action.get("_defer_combat_attack_roll") or "check" not in action or action.get("check") is None:
                 eff_chk = CheckResult(

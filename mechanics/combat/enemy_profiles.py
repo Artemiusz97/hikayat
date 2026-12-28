@@ -164,18 +164,29 @@ def get_enemy_weapon_profile(archetype: str, tier_rank: int = 2) -> dict:
             "damage_types": {"magical": 1.0},
             "matk_bonus": 15,
         }
-    elif arch in ("Security Drone", "Corporate Operative", "Scrap-Scavenger"):
+    elif arch in ("Security Drone", "Corporate Operative"):
         if arch == "Security Drone":
             proj = "rifle_round"
-        elif arch == "Corporate Operative":
-            proj = "rifle_round" if eff_tier >= 3 else "pistol_round"
         else:
-            proj = "scatter_shot" if eff_tier >= 3 else "pistol_round"
+            proj = "rifle_round" if eff_tier >= 3 else "pistol_round"
         profile = {
             "attack_types": ["ranged"],
             "damage_types": {"ballistic": 1.0},
             "projectile_type": proj,
             "atk_bonus": 14,
+        }
+    elif arch == "Scrap-Scavenger":
+        profile = {
+            "attack_types": ["ranged"],
+            "damage_types": {"ballistic": 1.0},
+            "projectile_type": "scatter_shot" if eff_tier >= 3 else "pistol_round",
+            "atk_bonus": 12,
+        }
+    elif arch in ("Brute", "Rad-Mutant", "Bio-Horror Brute"):
+        profile = {
+            "attack_types": ["slash", "blunt"],
+            "damage_types": {"physical": 1.0},
+            "atk_bonus": 12,
         }
     elif arch in ("Guardian", "Heavy Mech", "Heavy Borg", "Cursed Construct"):
         profile = {

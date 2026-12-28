@@ -500,8 +500,8 @@ def compute_charisma_discount(char: Optional[Dict[str, Any]], merchant: Optional
     cha_bonus = max(0, (cha - 2) * 3)
     bp_disc = 0
     if isinstance(char, Mapping):
-        bp_passives = evaluate_attribute_passives(char, char, actor_role="player", is_non_combat=False)
-        bp_disc = int((bp_passives.get("combat_mods") or {}).get("store_discount_pct", 0) or 0)
+        bp_passives = evaluate_attribute_passives(char, char, actor_role="player", is_non_combat=True)
+        bp_disc = int((bp_passives.get("non_combat_mods") or {}).get("store_discount_pct", 0) or 0)
     haggle_disc = int((merchant or {}).get("discount_pct", 0) or 0) if isinstance(merchant, dict) else 0
     return min(40, cha_bonus + bp_disc + haggle_disc)
 

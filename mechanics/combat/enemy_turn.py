@@ -654,6 +654,11 @@ def resolve_enemy_step(
     _t_post_eva_e = _t_posture_e["melee_eva_mod"] if _e_range_band == "melee" else _t_posture_e["ranged_eva_mod"]
     _eff_target_eva_e = max(0.0, float(target_attrs.get("eva", 11)) + float(_t_post_eva_e))
 
+    if target_is_player and target_is_solo and int(turn_count_cbt or 1) <= 1:
+        t_aura_acc = target_attrs.get("party_command_aura") or {}
+        acc_pen = float(t_aura_acc.get("solo_opening_enemy_acc_penalty", 0.0) or 0.0)
+        if acc_pen > 0.0:
+            stance_acc_mod -= acc_pen * 100.0
     is_magic_attack_e = bool(is_magic_intent or hostile_sa_cast_note or active_overcast)
     eff_e_acc_base = float(enemy_atk_attrs.get("macc", enemy_atk_attrs.get("acc", 66))) if is_magic_attack_e else float(enemy_atk_attrs.get("acc", 66))
     eff_e_acc = eff_e_acc_base * float(e_mods.get("accuracy_mult", 1.0))
@@ -669,11 +674,6 @@ def resolve_enemy_step(
         weapon_crit_bonus=float(enemy_weapon.get("crit_bonus", 0.0)) + dom_crit_bonus_pct,
         status_crit_bonus=float(e_mods.get("crit_flat", 0.0)),
     )
-    if target_is_player and target_is_solo and int(turn_count_cbt or 1) <= 1:
-        t_aura_acc = target_attrs.get("party_command_aura") or {}
-        acc_pen = float(t_aura_acc.get("solo_opening_enemy_acc_penalty", 0.0) or 0.0)
-        if acc_pen > 0.0:
-            stance_acc_mod -= acc_pen * 100.0
     roll_res = resolve_attack_roll(hit_chance, crit_chance, rng=_rng)
     e_tier = roll_res["tier"]
     # LUK 11 Fate-Touched: downgrade incoming enemy crit_success -> normal hit (1/combat)

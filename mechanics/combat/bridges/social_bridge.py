@@ -607,9 +607,9 @@ def _make_synergy_followup_hook(
         scen_k = str(round_ctx.get("scen_cbt") or combat_ctx.scenario_key or "fantasy")
         party_aura = resolve_party_command_aura(live_allies, scenario=scen_k, session=eff_sess if isinstance(eff_sess, Mapping) else None)
         synergy_cap_from_aura = min(2, 1 + int(party_aura.get("synergy_cap_bonus", 0) or 0))
-        synergy_max = min(2, max(1, int(apex_state.get("synergy_max_per_combat") or synergy_cap_from_aura)))
+        synergy_max = synergy_cap_from_aura
         if isinstance(eff_sess, dict):
-            apex_state["synergy_max_per_combat"] = synergy_max
+            apex_state["synergy_max_per_combat"] = synergy_cap_from_aura
         cur_count = int(state.get("synergy_followup_count", combat_ctx.extra.get("synergy_followup_count", 0)) or 0)
         if state.get("synergy_followup_used") and cur_count == 0:
             cur_count = 1
