@@ -1631,14 +1631,21 @@ def spend_stat_point(
       "apex_insufficient_points" -- 10 -> 11 requires >= APEX_POINT_COST pending points
       "apex_confirm_required"    -- 10 -> 11 requires confirm_apex=True
       "apex_already_claimed"     -- another attribute is already at Tier-11 Apex
+      "not_found"                -- character_id was specified but does not exist for user_id
     """
     stat_key = str(stat or "").strip().upper()
     col = STAT_COLUMN[stat_key]
 
     with UnitOfWork() as conn:
+        canon_uid = resolve_canonical_user_id(user_id)
         raw_row = None
-        if character_id:
-            raw_row = conn.execute("SELECT * FROM characters WHERE id=?", (int(character_id),)).fetchone()
+        if character_id is not None:
+            raw_row = conn.execute(
+                "SELECT * FROM characters WHERE id=? AND user_id=?",
+                (int(character_id), canon_uid),
+            ).fetchone()
+            if not raw_row:
+                return "not_found"
         if not raw_row and session_id is not None:
             raw_row = conn.execute(
                 """SELECT c.*
@@ -1646,7 +1653,7 @@ def spend_stat_point(
                    JOIN sessions s ON s.character_id = c.id
                    WHERE s.id = ? AND c.user_id = ?
                    LIMIT 1""",
-                (int(session_id), resolve_canonical_user_id(user_id)),
+                (int(session_id), canon_uid),
             ).fetchone()
             if not raw_row:
                 raw_row = conn.execute(
@@ -1654,12 +1661,12 @@ def spend_stat_point(
                        WHERE user_id = ? AND active_session_id = ?
                        ORDER BY is_active DESC, id DESC
                        LIMIT 1""",
-                    (resolve_canonical_user_id(user_id), int(session_id)),
+                    (canon_uid, int(session_id)),
                 ).fetchone()
         if not raw_row:
             raw_row = conn.execute(
                 "SELECT * FROM characters WHERE user_id=? ORDER BY is_active DESC, id DESC LIMIT 1",
-                (resolve_canonical_user_id(user_id),),
+                (canon_uid,),
             ).fetchone()
         if not raw_row:
             return "no_points"
@@ -1801,8 +1808,13 @@ def respec_character_attributes(
     with UnitOfWork() as conn:
         canon_uid = resolve_canonical_user_id(user_id)
         raw_row = None
-        if character_id:
-            raw_row = conn.execute("SELECT * FROM characters WHERE id=?", (int(character_id),)).fetchone()
+        if character_id is not None:
+            raw_row = conn.execute(
+                "SELECT * FROM characters WHERE id=? AND user_id=?",
+                (int(character_id), canon_uid),
+            ).fetchone()
+            if not raw_row:
+                return _fail("character_not_found")
         if not raw_row and session_id is not None:
             raw_row = conn.execute(
                 """SELECT c.*

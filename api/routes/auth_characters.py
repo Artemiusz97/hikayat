@@ -2833,61 +2833,79 @@ async def spend_stat_point(req: SpendStatPointRequest, request: Request = None):
     canonical_id = await adb(db.resolve_canonical_user_id, req.user_id)
     from mechanics.attributes import APEX_MIN_LEVEL, APEX_POINT_COST
 
-    res = await adb(
-        db.spend_stat_point,
-        canonical_id,
-        stat,
-        session_id=req.session_id,
-        character_id=req.character_id,
-        confirm_apex=bool(req.confirm_apex),
-    )
-    if res == "no_points":
-        raise HTTPException(status_code=400, detail="No unspent stat points available")
-    if res == "capped":
-        raise HTTPException(status_code=400, detail=f"{stat} is already at maximum level")
-    if res == "apex_confirm_required":
-        raise HTTPException(
-            status_code=400,
-            detail="Tier-11 Apex ascension requires explicit confirmation (confirm_apex=true)",
-        )
-    if res == "apex_level_locked":
-        raise HTTPException(
-            status_code=400,
-            detail=f"Tier-11 Apex ascension requires Level {APEX_MIN_LEVEL} or higher",
-        )
-    if res == "apex_insufficient_points":
-        raise HTTPException(
-            status_code=400,
-            detail=f"Tier-11 Apex ascension requires {APEX_POINT_COST} unspent attribute points",
-        )
-    if res == "apex_already_claimed":
-        raise HTTPException(
-            status_code=400,
-            detail="Another attribute has already claimed this character's single Tier-11 Apex capstone",
-        )
-
-    def _load_after_allocate() -> tuple[dict | None, dict | None, Optional[int], Optional[int], Optional[bool]]:
+    def _resolve_alloc_target() -> tuple[dict | None, Optional[int]]:
         with db.ReadUnitOfWork():
             ch = (
                 db.get_character_by_id(int(req.character_id))
                 if req.character_id is not None
                 else db.get_character(canonical_id, session_id=req.session_id)
             )
-            if not ch:
-                return None, None, None, None, None
+            if not ch or int(ch.get("user_id") or 0) != int(canonical_id):
+                return None, None
             eff_sid = (
                 int(req.session_id)
                 if req.session_id is not None
                 else (int(ch["active_session_id"]) if ch.get("active_session_id") else None)
             )
-            sess = db.get_session(eff_sid) if eff_sid else None
-            items_a = db.get_inventory(canonical_id, ch, session_id=eff_sid)
-            used_a = db.compute_inventory_used_slots(items_a)
-            cap_a = db.get_character_inventory_capacity(canonical_id, ch, eff_sid)
-            safe_hub_a = _resolve_session_respec_safe_hub(sess, eff_sid) if sess is not None else None
-            return ch, sess, used_a, cap_a, safe_hub_a
+            return ch, eff_sid
 
-    char, active_sess, used_a, cap_a, safe_hub_a = await adb(_load_after_allocate)
+    target_char, eff_sid = await adb(_resolve_alloc_target)
+    if not target_char:
+        raise HTTPException(status_code=404, detail="Character not found")
+    if req.session_id is None and eff_sid is not None:
+        await verify_session_participant(request, int(eff_sid), user_id=canonical_id)
+
+    async with distributed_adventure_lock(canonical_id, session_ids=eff_sid):
+        res = await adb(
+            db.spend_stat_point,
+            canonical_id,
+            stat,
+            session_id=eff_sid,
+            character_id=int(target_char["id"]),
+            confirm_apex=bool(req.confirm_apex),
+        )
+        if res == "not_found":
+            raise HTTPException(status_code=404, detail="Character not found")
+        if res == "no_points":
+            raise HTTPException(status_code=400, detail="No unspent stat points available")
+        if res == "capped":
+            raise HTTPException(status_code=400, detail=f"{stat} is already at maximum level")
+        if res == "apex_confirm_required":
+            raise HTTPException(
+                status_code=400,
+                detail="Tier-11 Apex ascension requires explicit confirmation (confirm_apex=true)",
+            )
+        if res == "apex_level_locked":
+            raise HTTPException(
+                status_code=400,
+                detail=f"Tier-11 Apex ascension requires Level {APEX_MIN_LEVEL} or higher",
+            )
+        if res == "apex_insufficient_points":
+            raise HTTPException(
+                status_code=400,
+                detail=f"Tier-11 Apex ascension requires {APEX_POINT_COST} unspent attribute points",
+            )
+        if res == "apex_already_claimed":
+            raise HTTPException(
+                status_code=400,
+                detail="Another attribute has already claimed this character's single Tier-11 Apex capstone",
+            )
+
+        def _load_after_allocate() -> tuple[dict | None, dict | None, Optional[int], Optional[int], Optional[bool]]:
+            with db.ReadUnitOfWork():
+                ch = db.get_character_by_id(int(target_char["id"]))
+                if not ch or int(ch.get("user_id") or 0) != int(canonical_id):
+                    return None, None, None, None, None
+                sess = db.get_session(eff_sid) if eff_sid else None
+                items_a = db.get_inventory(canonical_id, ch, session_id=eff_sid)
+                used_a = db.compute_inventory_used_slots(items_a)
+                cap_a = db.get_character_inventory_capacity(canonical_id, ch, eff_sid)
+                safe_hub_a = _resolve_session_respec_safe_hub(sess, eff_sid) if sess is not None else None
+                return ch, sess, used_a, cap_a, safe_hub_a
+
+        char, active_sess, used_a, cap_a, safe_hub_a = await adb(_load_after_allocate)
+    if not char:
+        raise HTTPException(status_code=404, detail="Character not found")
     return {
         "success": True,
         "character": _format_character_dict(
@@ -2932,6 +2950,8 @@ async def respec_character_endpoint(req: RespecAttributesRequest, request: Reque
     target_char, eff_sid = await adb(_resolve_target_char_and_sid)
     if not target_char:
         raise HTTPException(status_code=404, detail="Character not found")
+    if req.session_id is None and eff_sid is not None:
+        verified_session, _ = await verify_session_participant(request, int(eff_sid), user_id=canonical_id)
 
     async with distributed_adventure_lock(canonical_id, session_ids=eff_sid):
         def _execute_respec() -> tuple[dict[str, Any], dict | None, dict | None, Optional[dict], int, int]:
@@ -2955,36 +2975,36 @@ async def respec_character_endpoint(req: RespecAttributesRequest, request: Reque
                         )
 
             is_nc = scenario_data.is_non_combat_scenario(str(target_char.get("scenario") or "fantasy"))
-            respec_out = db.respec_character_attributes(
-                canonical_id,
-                session_id=eff_sid,
-                character_id=int(target_char["id"]),
-                is_non_combat_scenario=is_nc,
-            )
-            if not respec_out.get("success"):
-                err_code = str(respec_out.get("error") or "respec_failed")
-                err_messages = {
-                    "in_combat_sim": "Cannot retrain attributes inside the Combat Simulation Room",
-                    "in_desire_room": "Cannot retrain attributes inside the Room of Desires",
-                    "in_combat": "Cannot retrain attributes during active combat",
-                    "insufficient_gold": f"Insufficient gold (requires {int(respec_out.get('gold_cost') or 0)}G)",
-                    "character_not_found": "Character not found",
-                }
-                raise ValueError(err_messages.get(err_code, err_code))
+            with db.UnitOfWork():
+                respec_out = db.respec_character_attributes(
+                    canonical_id,
+                    session_id=eff_sid,
+                    character_id=int(target_char["id"]),
+                    is_non_combat_scenario=is_nc,
+                )
+                if not respec_out.get("success"):
+                    err_code = str(respec_out.get("error") or "respec_failed")
+                    err_messages = {
+                        "in_combat_sim": "Cannot retrain attributes inside the Combat Simulation Room",
+                        "in_desire_room": "Cannot retrain attributes inside the Room of Desires",
+                        "in_combat": "Cannot retrain attributes during active combat",
+                        "insufficient_gold": f"Insufficient gold (requires {int(respec_out.get('gold_cost') or 0)}G)",
+                        "character_not_found": "Character not found",
+                    }
+                    raise ValueError(err_messages.get(err_code, err_code))
 
-            session_time_payload: Optional[dict] = None
-            adv_mins = int(respec_out.get("time_advance_minutes") or 60)
-            if eff_sid and adv_mins > 0:
-                advance_time(eff_sid, adv_mins, party_uids=[canonical_id])
-                c_day, c_min, c_awake = db.get_session_time(eff_sid)
-                session_time_payload = {
-                    "current_day": int(c_day),
-                    "current_minute": int(c_min),
-                    "consecutive_days_awake": int(c_awake),
-                    "formatted_time": f"{int(c_min) // 60:02d}:{int(c_min) % 60:02d}",
-                }
+                session_time_payload: Optional[dict] = None
+                adv_mins = int(respec_out.get("time_advance_minutes") or 60)
+                if eff_sid and adv_mins > 0:
+                    advance_time(eff_sid, adv_mins, party_uids=[canonical_id])
+                    c_day, c_min, c_awake = db.get_session_time(eff_sid)
+                    session_time_payload = {
+                        "current_day": int(c_day),
+                        "current_minute": int(c_min),
+                        "consecutive_days_awake": int(c_awake),
+                        "formatted_time": f"{int(c_min) // 60:02d}:{int(c_min) % 60:02d}",
+                    }
 
-            with db.ReadUnitOfWork():
                 updated_ch = db.get_character_by_id(int(target_char["id"])) or db.get_character(
                     canonical_id, session_id=eff_sid
                 )
