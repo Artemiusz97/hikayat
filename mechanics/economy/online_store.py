@@ -525,7 +525,7 @@ def _build_non_combat_meds_pool(
 def _build_school_mart_pools(day: int, *, scen_key: str = "high_school_drama") -> dict[str, list[dict[str, Any]]]:
     from mechanics.magic.spells import resolve_spell_system_mode
 
-    eff_combat = False
+    eff_combat = bool(scenario_data.is_combat_enabled(scen_key) and _has_combat_gear_tab(scen_key))
     food_pool = [
         _wrap_synth_phone_item("hearty_meal", category="food", tier=2, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["savory"], quantity=4),
         _wrap_synth_phone_item("sweet_comfort", category="food", tier=3, genre="high_school", scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["sweet", "bakery"], quantity=5),
@@ -598,24 +598,25 @@ def _build_general_theme_pools(
 
     eff_combat = bool(scenario_data.is_combat_enabled(scen_key))
     is_non_combat_non_magic = (not eff_combat or not has_combat) and resolve_spell_system_mode(scen_key) == "none"
+    pool_combat = bool(eff_combat and has_combat and not is_non_combat_non_magic)
     skin_genre = theme if theme in ("fantasy", "cyberpunk", "sci_fi", "steampunk", "post_apocalypse", "anomalous_incursions") else "high_school"
 
     food_pool = [
-        _wrap_synth_phone_item("hearty_meal", category="food", tier=2, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["savory", "hearty"], quantity=4),
-        _wrap_synth_phone_item("spiced_dish", category="food", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["spicy", "savory"], quantity=5),
-        _wrap_synth_phone_item("sweet_comfort", category="food", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["sweet", "bakery"], quantity=5),
-        _wrap_synth_phone_item("fresh_delicate", category="food", tier=2, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, quantity=4),
-        _wrap_synth_phone_item("trail_ration", category="food", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, quantity=5),
+        _wrap_synth_phone_item("hearty_meal", category="food", tier=2, genre=skin_genre, scen_key=scen_key, is_combat_enabled=pool_combat, taste_tags=["savory", "hearty"], quantity=4),
+        _wrap_synth_phone_item("spiced_dish", category="food", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=pool_combat, taste_tags=["spicy", "savory"], quantity=5),
+        _wrap_synth_phone_item("sweet_comfort", category="food", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=pool_combat, taste_tags=["sweet", "bakery"], quantity=5),
+        _wrap_synth_phone_item("fresh_delicate", category="food", tier=2, genre=skin_genre, scen_key=scen_key, is_combat_enabled=pool_combat, quantity=4),
+        _wrap_synth_phone_item("trail_ration", category="food", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=pool_combat, quantity=5),
     ]
     drinks_pool = [
-        _wrap_synth_phone_item("caffeine_brew", category="drinks", tier=2, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["coffee", "caffeine"], quantity=4),
-        _wrap_synth_phone_item("herbal_tea", category="drinks", tier=2, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["herbal", "tea"], quantity=4),
-        _wrap_synth_phone_item("chilled_refresh", category="drinks", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["citrus", "fizzy"], quantity=5),
-        _wrap_synth_phone_item("warm_comfort", category="drinks", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, taste_tags=["warm", "sweet"], quantity=4),
+        _wrap_synth_phone_item("caffeine_brew", category="drinks", tier=2, genre=skin_genre, scen_key=scen_key, is_combat_enabled=pool_combat, taste_tags=["coffee", "caffeine"], quantity=4),
+        _wrap_synth_phone_item("herbal_tea", category="drinks", tier=2, genre=skin_genre, scen_key=scen_key, is_combat_enabled=pool_combat, taste_tags=["herbal", "tea"], quantity=4),
+        _wrap_synth_phone_item("chilled_refresh", category="drinks", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=pool_combat, taste_tags=["citrus", "fizzy"], quantity=5),
+        _wrap_synth_phone_item("warm_comfort", category="drinks", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=pool_combat, taste_tags=["warm", "sweet"], quantity=4),
     ]
     if not is_child_player:
         drinks_pool.append(
-            _wrap_synth_phone_item("alcohol_spirit", category="drinks", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, is_child=False, quantity=4)
+            _wrap_synth_phone_item("alcohol_spirit", category="drinks", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=pool_combat, is_child=False, quantity=4)
         )
 
     if is_non_combat_non_magic:
@@ -859,7 +860,7 @@ def _build_general_theme_pools(
                 tier=3,
                 genre=skin_genre,
                 scen_key=scen_key,
-                is_combat_enabled=eff_combat,
+                is_combat_enabled=pool_combat,
                 is_nsfw=True,
                 is_child=False,
                 quantity=3,
@@ -870,7 +871,7 @@ def _build_general_theme_pools(
                 tier=2,
                 genre=skin_genre,
                 scen_key=scen_key,
-                is_combat_enabled=eff_combat,
+                is_combat_enabled=pool_combat,
                 is_nsfw=True,
                 is_child=False,
                 quantity=3,
@@ -881,7 +882,7 @@ def _build_general_theme_pools(
                 tier=2,
                 genre=skin_genre,
                 scen_key=scen_key,
-                is_combat_enabled=eff_combat,
+                is_combat_enabled=pool_combat,
                 is_nsfw=True,
                 is_child=False,
                 quantity=3,
