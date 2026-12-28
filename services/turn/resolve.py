@@ -8,7 +8,17 @@ import random
 import re
 import tempfile
 import time
-from content.character_data import EQUIPMENT_SLOTS, MAX_LEVEL, XP_PER_LEVEL, XP_REWARDS, xp_multiplier
+from content.character_data import (
+    EQUIPMENT_SLOTS,
+    MAX_LEVEL,
+    XP_REWARDS,
+    derive_hp,
+    derive_mp,
+    xp_multiplier,
+    xp_needed_for_level,
+)
+from content.scenario_data import is_non_combat_scenario
+from mechanics.attributes import APEX_MIN_LEVEL, evaluate_attribute_passives
 import db
 from db import adb
 import game_engine
@@ -1210,8 +1220,19 @@ async def _resolve_action_inner(
                         "hp": int(c.get("hp") or 0),
                         "mp": int(c.get("mp") or 0),
                         "temp_hp": int(c.get("temp_hp") or 0),
+                        "max_hp": int(
+                            c.get("_base_max_hp")
+                            if c.get("_base_max_hp") is not None
+                            else (c.get("max_hp") or 0)
+                        ),
+                        "max_mp": int(
+                            c.get("_base_max_mp")
+                            if c.get("_base_max_mp") is not None
+                            else (c.get("max_mp") or 0)
+                        ),
                         "xp": int(c.get("xp") or 0),
                         "level": int(c.get("level") or 1),
+                        "pending_stat_points": int(c.get("pending_stat_points") or 0),
                     }
                     for c, _ in (party_obj or [])
                     if isinstance(c, dict) and c.get("id") and c.get("user_id")
@@ -1815,15 +1836,24 @@ async def _resolve_action_inner(
                 for _rb_cid_str, _rb_v in (snapshot["pre_turn"].get("party_vitals") or {}).items():
                     if not isinstance(_rb_v, dict):
                         continue
+                    _rb_fields: Dict[str, Any] = {
+                        "hp": int(_rb_v["hp"]),
+                        "mp": int(_rb_v["mp"]),
+                        "temp_hp": int(_rb_v["temp_hp"]),
+                        "xp": int(_rb_v["xp"]),
+                        "level": int(_rb_v["level"]),
+                    }
+                    if "max_hp" in _rb_v and _rb_v["max_hp"] is not None:
+                        _rb_fields["max_hp"] = int(_rb_v["max_hp"])
+                    if "max_mp" in _rb_v and _rb_v["max_mp"] is not None:
+                        _rb_fields["max_mp"] = int(_rb_v["max_mp"])
+                    if "pending_stat_points" in _rb_v and _rb_v["pending_stat_points"] is not None:
+                        _rb_fields["pending_stat_points"] = int(_rb_v["pending_stat_points"])
                     db.update_character_fields(
                         int(_rb_v["user_id"]),
                         session_id=session_id,
                         character_id=int(_rb_cid_str),
-                        hp=int(_rb_v["hp"]),
-                        mp=int(_rb_v["mp"]),
-                        temp_hp=int(_rb_v["temp_hp"]),
-                        xp=int(_rb_v["xp"]),
-                        level=int(_rb_v["level"]),
+                        **_rb_fields,
                     )
                 for _rb_cid_str, _rb_sp in (snapshot["pre_turn"].get("party_skill_progress") or {}).items():
                     if not isinstance(_rb_sp, dict):
@@ -1861,7 +1891,7 @@ async def _resolve_action_inner(
                 for _p_entry in (party or []):
                     _p_char = _p_entry[0] if isinstance(_p_entry, (tuple, list)) and _p_entry else _p_entry
                     if isinstance(_p_char, dict) and _p_char.get("id") and int(_p_char["id"]) == int(_rb_cid_str):
-                        for _vk in ("hp", "mp", "temp_hp", "xp", "level"):
+                        for _vk in ("hp", "mp", "temp_hp", "max_hp", "max_mp", "xp", "level", "pending_stat_points"):
                             if _vk in _rb_v:
                                 _p_char[_vk] = _rb_v[_vk]
             for _rb_cid_str, _rb_sp in (snapshot["pre_turn"].get("party_skill_progress") or {}).items():
@@ -2857,18 +2887,57 @@ async def _resolve_action_inner(
                 if _sc_xp > 0:
                     _nc_xp = int(n_char.get("xp") or 0) + _sc_xp
                     _nc_lvl = int(n_char.get("level") or 1)
+                    _nc_old_lvl = _nc_lvl
                     _nc_pend = int(n_char.get("pending_stat_points") or 0)
-                    _nc_need = _nc_lvl * XP_PER_LEVEL
+                    _nc_need = xp_needed_for_level(_nc_lvl)
                     while _nc_xp >= _nc_need and _nc_lvl < MAX_LEVEL:
                         _nc_xp -= _nc_need
                         _nc_lvl += 1
                         _nc_pend += 1
-                        _nc_need = _nc_lvl * XP_PER_LEVEL
+                        _nc_need = xp_needed_for_level(_nc_lvl)
                     if _nc_lvl >= MAX_LEVEL:
                         _nc_xp = 0
                     n_char["xp"] = _nc_xp
                     n_char["level"] = _nc_lvl
                     n_char["pending_stat_points"] = _nc_pend
+                    if _nc_lvl > _nc_old_lvl:
+                        _nc_base_stats = n_char.get("_base_stats") or {}
+                        _nc_end = max(1, int(_nc_base_stats.get("END", n_char.get("end_", 1)) or 1))
+                        _nc_int = max(1, int(_nc_base_stats.get("INT", n_char.get("int_", 1)) or 1))
+                        _nc_old_max_hp = int(
+                            n_char.get("_base_max_hp")
+                            if n_char.get("_base_max_hp") is not None
+                            else (n_char.get("max_hp") or derive_hp(_nc_end, _nc_old_lvl))
+                        )
+                        _nc_new_max_hp = derive_hp(_nc_end, _nc_lvl)
+                        _nc_hp_gain = max(0, _nc_new_max_hp - _nc_old_max_hp)
+                        _nc_pact_lock = float(n_char.get("pact_max_hp_lock_pct") or 0.0)
+                        _nc_eff_cap_hp = (
+                            max(10, int(round(_nc_new_max_hp * (1.0 - max(0.0, min(0.75, _nc_pact_lock))))))
+                            if _nc_pact_lock > 0.0
+                            else _nc_new_max_hp
+                        )
+                        _nc_old_max_mp = int(
+                            n_char.get("_base_max_mp")
+                            if n_char.get("_base_max_mp") is not None
+                            else (n_char.get("max_mp") if n_char.get("max_mp") is not None else derive_mp(_nc_end, _nc_int, _nc_old_lvl))
+                        )
+                        _nc_new_max_mp = derive_mp(_nc_end, _nc_int, _nc_lvl)
+                        _nc_mp_gain = max(0, _nc_new_max_mp - _nc_old_max_mp)
+                        n_char["max_hp"] = _nc_eff_cap_hp
+                        n_char["max_mp"] = _nc_new_max_mp
+                        n_char["hp"] = min(_nc_eff_cap_hp, max(0, int(n_char.get("hp") or 0) + _nc_hp_gain))
+                        n_char["mp"] = max(
+                            0,
+                            min(
+                                _nc_new_max_mp,
+                                int(n_char.get("mp") if n_char.get("mp") is not None else _nc_old_max_mp) + _nc_mp_gain,
+                            ),
+                        )
+                        if "_base_max_hp" in n_char:
+                            n_char["_base_max_hp"] = _nc_new_max_hp
+                        if "_base_max_mp" in n_char:
+                            n_char["_base_max_mp"] = _nc_new_max_mp
         else:
             n_char = db.get_character(user_id, session_id=session_id)
 
@@ -2961,6 +3030,49 @@ async def _resolve_action_inner(
             if n_name and n_name.lower() != "none" and n_name not in witnesses:
                 witnesses.append(n_name)
 
+        level_up_summary: Optional[Dict[str, Any]] = None
+        if lvls_l_gained and isinstance(n_char, dict):
+            _lu_ref = char_row_main if isinstance(char_row_main, dict) else n_char
+            _lu_from = (
+                int(char_row_main.get("level") or max(1, lvls_l_gained[0] - 1))
+                if isinstance(char_row_main, dict)
+                else max(1, lvls_l_gained[0] - 1)
+            )
+            _lu_to = int(n_char.get("level") or lvls_l_gained[-1])
+            _lu_base_stats = _lu_ref.get("_base_stats") or {}
+            _lu_end = max(1, int(_lu_base_stats.get("END", _lu_ref.get("end_", 1)) or 1))
+            _lu_int = max(1, int(_lu_base_stats.get("INT", _lu_ref.get("int_", 1)) or 1))
+            _lu_old_max_hp = int(
+                _lu_ref.get("_base_max_hp")
+                if _lu_ref.get("_base_max_hp") is not None
+                else (_lu_ref.get("max_hp") or derive_hp(_lu_end, _lu_from))
+            )
+            _lu_new_max_hp = derive_hp(_lu_end, _lu_to)
+            _lu_old_max_mp = int(
+                _lu_ref.get("_base_max_mp")
+                if _lu_ref.get("_base_max_mp") is not None
+                else (_lu_ref.get("max_mp") if _lu_ref.get("max_mp") is not None else derive_mp(_lu_end, _lu_int, _lu_from))
+            )
+            _lu_new_max_mp = derive_mp(_lu_end, _lu_int, _lu_to)
+            _lu_is_nc = is_non_combat_scenario(str((f_sess or session or {}).get("scenario") or ""))
+            _lu_before_bps = {
+                str(bp.get("id") or "")
+                for bp in evaluate_attribute_passives(_lu_ref, _lu_ref.get("_base_stats") or _lu_ref, is_non_combat=_lu_is_nc).get("active_breakpoints", [])
+            }
+            _lu_after_all = evaluate_attribute_passives(n_char, n_char.get("_base_stats") or n_char, is_non_combat=_lu_is_nc).get("active_breakpoints", [])
+            _lu_unlocked_bps = [dict(bp) for bp in _lu_after_all if str(bp.get("id") or "") not in _lu_before_bps]
+            level_up_summary = {
+                "from_level": _lu_from,
+                "to_level": _lu_to,
+                "hp_gain": max(0, _lu_new_max_hp - _lu_old_max_hp),
+                "mp_gain": max(0, _lu_new_max_mp - _lu_old_max_mp),
+                "points_gained": max(0, _lu_to - _lu_from),
+                "unlocked_breakpoints": _lu_unlocked_bps,
+                "apex_newly_eligible": bool(_lu_from < APEX_MIN_LEVEL <= _lu_to),
+            }
+            if isinstance(outcome, dict):
+                outcome["level_up_summary"] = level_up_summary
+
         history_entry = {
             "type": "action",
             "turn_number": target_turn,
@@ -2981,6 +3093,7 @@ async def _resolve_action_inner(
             "items_gained": items_gained_local.get(user_id, []),
             "xp_gained": xp_l_gained,
             "levels_gained": lvls_l_gained,
+            **({"level_up_summary": level_up_summary} if level_up_summary is not None else {}),
             "mp_spent": action.get("mp_spent", 0),
             "character_outcomes": outcome.get("character_outcomes") or [],
             "relationship_updates": outcome.get("relationship_updates") or [],

@@ -3748,7 +3748,7 @@ def import_adventure_save_bundle(
                     raw_val,
                     field_name=f"character_profile.stats.{stat_key}",
                     min_val=cd.BASE_STAT_VALUE,
-                    max_val=cd.MAX_STAT_VALUE,
+                    max_val=cd.APEX_STAT_VALUE,
                 )
             validated_stats[stat_key] = val
 
@@ -3773,6 +3773,15 @@ def import_adventure_save_bundle(
             max_val=cd.MAX_LEVEL,
             default=1,
         )
+        apex_stats = [sk for sk, sv in validated_stats.items() if sv == cd.APEX_STAT_VALUE]
+        if len(apex_stats) > 1:
+            raise ValueError(
+                f"Invalid save bundle: at most one Tier-11 Apex attribute is allowed (got {', '.join(apex_stats)})."
+            )
+        if apex_stats and c_level < cd.APEX_MIN_LEVEL:
+            raise ValueError(
+                f"Invalid save bundle: Tier-11 Apex attribute {apex_stats[0]} requires level >= {cd.APEX_MIN_LEVEL} (got level {c_level})."
+            )
         c_xp = _bounded_int(
             raw_profile.get("xp"),
             field_name="character_profile.xp",
@@ -3836,13 +3845,13 @@ def import_adventure_save_bundle(
                 ability_medium=raw_profile.get("ability_medium"),
             )
             new_cid = int(created_char["id"])
-            max_hp_bound = int(created_char.get("max_hp") or 100)
-            max_mp_bound = int(created_char.get("max_mp") or 50)
+            max_hp_bound = cd.derive_hp(validated_stats["END"], c_level)
+            max_mp_bound = cd.derive_mp(validated_stats["END"], validated_stats["INT"], c_level)
             c_hp = max(1, min(max_hp_bound, raw_char_hp if raw_char_hp is not None else max_hp_bound))
             c_mp = max(0, min(max_mp_bound, raw_char_mp if raw_char_mp is not None else max_mp_bound))
             conn.execute(
-                "UPDATE characters SET level = ?, xp = ?, hp = ?, mp = ?, days_adventured = ? WHERE id = ?",
-                (c_level, c_xp, c_hp, c_mp, c_days, new_cid),
+                "UPDATE characters SET level = ?, xp = ?, max_hp = ?, max_mp = ?, hp = ?, mp = ?, days_adventured = ? WHERE id = ?",
+                (c_level, c_xp, max_hp_bound, max_mp_bound, c_hp, c_mp, c_days, new_cid),
             )
             target_char = db.get_character_by_id(new_cid) or created_char
 

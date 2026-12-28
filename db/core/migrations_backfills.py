@@ -2862,3 +2862,120 @@ def migrate_int_weighted_mp_v79(conn: sqlite3.Connection) -> int:
             )
             updated += 1
     return updated
+
+
+def migrate_unified_vitals_and_xp_v81(conn: sqlite3.Connection) -> int:
+    """Zero-DDL Migration v81: recalibrates characters' max_hp/max_mp to unified Level+END/INT
+    curves while preserving current HP/MP %, and proportionally rescales stored XP onto the brisk
+    Level 1-50 curve. Callers must gate execution via `schema_migrations` version 81 so XP is
+    never double-rescaled on subsequent boots."""
+    if not conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='characters' LIMIT 1"
+    ).fetchone():
+        return 0
+    char_cols = {
+        str(_row_val(r, "name", 1, ""))
+        for r in conn.execute("PRAGMA table_info(characters)").fetchall()
+    }
+    if not {"id", "end_", "int_", "hp", "max_hp"}.issubset(char_cols):
+        return 0
+
+    from mechanics.attributes import MAX_LEVEL, derive_hp, derive_mp, xp_needed_for_level
+
+    has_level = "level" in char_cols
+    has_mp = {"mp", "max_mp"}.issubset(char_cols)
+    has_xp = "xp" in char_cols
+
+    select_cols = ["id", "end_", "int_", "hp", "max_hp"]
+    if has_level:
+        select_cols.append("level")
+    if has_mp:
+        select_cols.extend(["mp", "max_mp"])
+    if has_xp:
+        select_cols.append("xp")
+
+    rows = conn.execute(
+        f"SELECT {', '.join(select_cols)} FROM characters ORDER BY id ASC"
+    ).fetchall()
+    if not rows:
+        return 0
+
+    col_idx = {col: idx for idx, col in enumerate(select_cols)}
+    updated = 0
+    for r in rows:
+        cid = int(_row_val(r, "id", col_idx["id"]))
+        raw_end = _row_val(r, "end_", col_idx["end_"])
+        raw_int = _row_val(r, "int_", col_idx["int_"])
+        raw_level = _row_val(r, "level", col_idx["level"]) if has_level else 1
+
+        end_val = max(1, int(raw_end) if raw_end is not None else 1)
+        int_val = max(1, int(raw_int) if raw_int is not None else 1)
+        level_val = max(1, int(raw_level) if raw_level is not None else 1)
+
+        new_max_hp = derive_hp(end_val, level_val)
+        raw_old_hp = _row_val(r, "hp", col_idx["hp"])
+        raw_old_max_hp = _row_val(r, "max_hp", col_idx["max_hp"])
+        if raw_old_hp is None:
+            new_hp = new_max_hp
+        else:
+            old_hp = max(0, int(raw_old_hp))
+            if raw_old_max_hp is None:
+                new_hp = max(1 if old_hp > 0 else 0, min(new_max_hp, old_hp))
+            else:
+                old_max_hp = max(1, int(raw_old_max_hp))
+                new_hp = max(
+                    1 if old_hp > 0 else 0,
+                    min(new_max_hp, round((old_hp / old_max_hp) * new_max_hp)),
+                )
+
+        set_parts: list[str] = ["hp = ?", "max_hp = ?"]
+        params: list[Any] = [new_hp, new_max_hp]
+        changed = (
+            raw_old_hp is None
+            or raw_old_max_hp is None
+            or int(raw_old_hp) != new_hp
+            or int(raw_old_max_hp) != new_max_hp
+        )
+
+        if has_mp:
+            new_max_mp = derive_mp(end_val, int_val, level_val)
+            raw_old_mp = _row_val(r, "mp", col_idx["mp"])
+            raw_old_max_mp = _row_val(r, "max_mp", col_idx["max_mp"])
+            old_max_mp = max(0, int(raw_old_max_mp)) if raw_old_max_mp is not None else 0
+            if old_max_mp == 0:
+                new_mp = new_max_mp
+            else:
+                old_mp = max(0, int(raw_old_mp)) if raw_old_mp is not None else old_max_mp
+                new_mp = max(0, min(new_max_mp, round((old_mp / old_max_mp) * new_max_mp)))
+            set_parts.extend(["mp = ?", "max_mp = ?"])
+            params.extend([new_mp, new_max_mp])
+            if (
+                raw_old_mp is None
+                or raw_old_max_mp is None
+                or int(raw_old_mp) != new_mp
+                or int(raw_old_max_mp) != new_max_mp
+            ):
+                changed = True
+
+        if has_xp:
+            raw_old_xp = _row_val(r, "xp", col_idx["xp"])
+            old_xp = max(0, int(raw_old_xp)) if raw_old_xp is not None else 0
+            if level_val >= MAX_LEVEL:
+                new_xp = 0
+            else:
+                old_needed = max(1, level_val * 100)
+                new_needed = xp_needed_for_level(level_val)
+                new_xp = max(0, min(new_needed - 1, round((old_xp / old_needed) * new_needed)))
+            set_parts.append("xp = ?")
+            params.append(new_xp)
+            if raw_old_xp is None or int(raw_old_xp) != new_xp:
+                changed = True
+
+        if changed:
+            params.append(cid)
+            conn.execute(
+                f"UPDATE characters SET {', '.join(set_parts)} WHERE id = ?",
+                tuple(params),
+            )
+            updated += 1
+    return updated

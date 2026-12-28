@@ -100,6 +100,7 @@ from .migrations_backfills import (
     _strip_legacy_session_fk_constraints,
     migrate_int_weighted_mp_v79,
     migrate_recursive_room_trees_v77,
+    migrate_unified_vitals_and_xp_v81,
 )
 from .lifecycle import (
     _ISOLATED_PREV_DB_PATHS,
@@ -182,6 +183,7 @@ __all__ = [
     "maybe_run_wal_maintenance",
     "migrate_int_weighted_mp_v79",
     "migrate_recursive_room_trees_v77",
+    "migrate_unified_vitals_and_xp_v81",
     "nullify_orphaned_implicated_contacts",
     "preload_prepare_action_bundle",
     "preload_turn_party_bundle",

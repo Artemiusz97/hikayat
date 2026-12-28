@@ -51,6 +51,7 @@ from .migrations_backfills import (
     migrate_recursive_room_trees_v77,
     reconcile_three_scenario_room_trees_v78,
     migrate_int_weighted_mp_v79,
+    migrate_unified_vitals_and_xp_v81,
 )
 from .schema import SCHEMA
 
@@ -1287,6 +1288,14 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
+SCHEMA_MIGRATIONS.append(
+    (
+        81,
+        "unified_vitals_recalibration_v81",
+        [],
+    )
+)
+
 CURRENT_SCHEMA_VERSION: int = SCHEMA_MIGRATIONS[-1][0]
 
 
@@ -1597,6 +1606,12 @@ def run_schema_migrations(conn: sqlite3.Connection) -> list[int]:
             migrate_int_weighted_mp_v79(conn)
         except (sqlite3.Error, TypeError, ValueError) as e:
             log.warning("[migration 79] Warning: INT-weighted MP backfill encountered: %s", e)
+
+    if 81 in newly_applied:
+        try:
+            migrate_unified_vitals_and_xp_v81(conn)
+        except (sqlite3.Error, TypeError, ValueError) as e:
+            log.warning("[migration 81] Warning: unified vitals & XP recalibration encountered: %s", e)
 
     try:
         _strip_legacy_session_fk_constraints(conn)
