@@ -3,8 +3,9 @@ from __future__ import annotations
 import json
 import hmac
 import os
+import re
 import unicodedata
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 from fastapi import APIRouter, Body, HTTPException, Request
 from ..security import (
     check_auth_rate_limit,
@@ -49,6 +50,7 @@ from ..deps import (
     RegenerateGearRequest,
     CharacterSwitchRequest,
     SpendStatPointRequest,
+    RespecAttributesRequest,
     CharacterAppearanceUpdateRequest,
     PinSpellsRequest,
     AwakeningReattuneRequest,
@@ -1643,7 +1645,256 @@ def _resolve_validated_player_age_group(
     return norm
 
 
-def _format_character_dict(char: dict | None, *, session: dict | None = None) -> dict | None:
+_SAFE_HUB_TOKEN_RE = re.compile(
+    r"\b(?:sanctuary|residential|medical|inn|clinic|hospital|infirmary|shrine|temple|dojo|counselor|faction[\s_]?hq|nsfw[\s_]?faction[\s_]?hq)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_respec_safe_hub(
+    session: Optional[Mapping[str, Any]],
+    current_node: Optional[Mapping[str, Any]],
+    *,
+    has_world_nodes: Optional[bool] = None,
+    is_residential_safe: Optional[bool] = None,
+) -> bool:
+    """Return True when the character is at a curated safe hub or a legacy/session-less state."""
+    if not isinstance(session, Mapping) or not session.get("id"):
+        return True
+
+    if current_node is None:
+        if has_world_nodes is False:
+            return True
+        if has_world_nodes is None and not str(session.get("current_node_id") or "").strip():
+            return True
+        if is_residential_safe is True:
+            return True
+        if has_world_nodes is None and _SAFE_HUB_TOKEN_RE.search(str(session.get("current_location") or "")):
+            return True
+        return False
+
+    raw_state = current_node.get("state_json") if "state_json" in current_node else current_node.get("state")
+    state_dict: dict[str, Any] = {}
+    if isinstance(raw_state, Mapping):
+        state_dict = dict(raw_state)
+    elif isinstance(raw_state, str) and raw_state.strip():
+        try:
+            parsed_st = json.loads(raw_state)
+            if isinstance(parsed_st, Mapping):
+                state_dict = dict(parsed_st)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            state_dict = {}
+
+    is_sanctuary_exempt = bool(
+        state_dict.get("safe_sanctuary_exempt") or current_node.get("safe_sanctuary_exempt")
+    )
+    if is_sanctuary_exempt:
+        return True
+
+    if is_residential_safe is True:
+        return True
+
+    if bool(current_node.get("is_transit_hub")):
+        return False
+
+    cat_low = str(current_node.get("category") or "").strip().lower()
+    ntype_low = str(current_node.get("node_type") or "").strip().lower()
+    if cat_low == "residential" or ntype_low == "residential" or bool(state_dict.get("is_faction_hq")):
+        return True
+
+    node_id_low = str(current_node.get("node_id") or "").strip().lower()
+    name_low = str(current_node.get("name") or "").strip().lower()
+    if node_id_low in ("loc_player_house", "sub_player_bedroom") or "player's house" in name_low:
+        return True
+
+    corpus_parts = [
+        cat_low,
+        ntype_low,
+        node_id_low.replace("_", " "),
+        name_low,
+        str(current_node.get("atmosphere") or ""),
+        " ".join(str(v) for v in state_dict.values() if isinstance(v, str)),
+    ]
+    return bool(_SAFE_HUB_TOKEN_RE.search(" ".join(corpus_parts)))
+
+
+def _resolve_session_respec_safe_hub(
+    session: Optional[Mapping[str, Any]],
+    session_id: Optional[int],
+) -> bool:
+    """Resolve current safe-hub eligibility for an active session inside a ReadUnitOfWork."""
+    if not session_id or not isinstance(session, Mapping):
+        return _is_respec_safe_hub(session, None)
+
+    from mechanics.world.locations.residences import is_residential_safe_zone
+
+    all_nodes = db.get_session_world_nodes(int(session_id)) or []
+    has_nodes = bool(all_nodes)
+    curr_nid = str(session.get("current_node_id") or "").strip()
+    curr_node = db.get_world_node(int(session_id), curr_nid) if curr_nid else None
+    is_res_safe = (
+        is_residential_safe_zone(
+            int(session_id),
+            node_id=curr_nid,
+            location_str=str(session.get("current_location") or ""),
+            session=session,
+            world_node=curr_node,
+            world_node_loaded=bool(curr_node),
+        )
+        if has_nodes
+        else True
+    )
+    return _is_respec_safe_hub(
+        session,
+        curr_node,
+        has_world_nodes=has_nodes,
+        is_residential_safe=is_res_safe,
+    )
+
+
+def _populate_character_attribute_fields(
+    d: dict[str, Any],
+    *,
+    session: Optional[Mapping[str, Any]] = None,
+    base_stats_override: Optional[Mapping[str, int]] = None,
+    effective_stats: Optional[Mapping[str, int]] = None,
+    used_slots: Optional[int] = None,
+    capacity: Optional[int] = None,
+    in_safe_hub: Optional[bool] = None,
+) -> dict[str, Any]:
+    """Populate Core Attributes grouping, breakpoints, Apex, aptitude title, preview, and respec info."""
+    from mechanics.attributes import (
+        ATTRIBUTE_GROUPS,
+        CORE_ATTRIBUTES,
+        STAT_COLUMN_MAP,
+        compute_allocation_preview,
+        evaluate_attribute_passives,
+        resolve_aptitude_build_title,
+        xp_needed_for_level,
+    )
+    from mechanics.combat.simulation_room import is_session_in_combat_sim
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
+
+    if isinstance(base_stats_override, Mapping) and all(s in base_stats_override for s in CORE_ATTRIBUTES):
+        base_stats = {s: max(1, int(base_stats_override[s] or 1)) for s in CORE_ATTRIBUTES}
+    else:
+        base_stats = {
+            s: max(1, int(d.get(STAT_COLUMN_MAP[s]) or 1))
+            for s in CORE_ATTRIBUTES
+        }
+        if d.get("_spirit_court_bonuses_applied") and isinstance(d.get("_spirit_court_stat_bonuses"), Mapping):
+            sc_app = d["_spirit_court_stat_bonuses"]
+            for s in CORE_ATTRIBUTES:
+                base_stats[s] = max(1, base_stats[s] - int(sc_app.get(s, 0) or 0))
+
+    if isinstance(effective_stats, Mapping) and all(s in effective_stats for s in CORE_ATTRIBUTES):
+        eff_stats = {s: max(1, int(effective_stats[s] or 1)) for s in CORE_ATTRIBUTES}
+    elif isinstance(d.get("special_modifiers"), Mapping) and isinstance(d["special_modifiers"].get("effective"), Mapping):
+        raw_eff = d["special_modifiers"]["effective"]
+        eff_stats = {s: max(1, int(raw_eff.get(s, base_stats[s]) or 1)) for s in CORE_ATTRIBUTES}
+    else:
+        eff_stats = dict(base_stats)
+
+    scen_val = str(
+        d.get("scenario")
+        or (session.get("scenario") if isinstance(session, Mapping) else None)
+        or "fantasy"
+    )
+    is_non_combat = scenario_data.is_non_combat_scenario(scen_val)
+    passives = evaluate_attribute_passives(
+        eff_stats,
+        base_stats,
+        actor_role="player",
+        is_non_combat=is_non_combat,
+    )
+    apex_stat = passives.get("apex_stat")
+    level = max(1, int(d.get("level") or 1))
+    pending = max(0, int(d.get("pending_stat_points") or 0))
+    alloc_preview = compute_allocation_preview(
+        base_stats,
+        eff_stats,
+        level,
+        pending,
+        role_tier="player",
+        is_non_combat=is_non_combat,
+    )
+    apex_eligible_stats = [
+        s
+        for s in CORE_ATTRIBUTES
+        if alloc_preview.get(s, {}).get("is_apex_step") and alloc_preview.get(s, {}).get("eligible")
+    ]
+
+    if used_slots is not None and capacity is not None:
+        is_over_cap = bool(int(used_slots) > int(capacity))
+    elif "used_inventory_slots" in d and "inventory_capacity" in d:
+        is_over_cap = bool(int(d.get("used_inventory_slots") or 0) > int(d.get("inventory_capacity") or 0))
+    else:
+        is_over_cap = bool(d.get("is_over_capacity", False))
+
+    raw_sp = d.get("skill_progress")
+    skill_prog: dict[str, Any] = {}
+    if isinstance(raw_sp, Mapping):
+        skill_prog = dict(raw_sp)
+    elif isinstance(raw_sp, str) and raw_sp.strip():
+        try:
+            parsed_sp = json.loads(raw_sp)
+            if isinstance(parsed_sp, Mapping):
+                skill_prog = dict(parsed_sp)
+        except (TypeError, ValueError, json.JSONDecodeError):
+            skill_prog = {}
+
+    respec_count = max(0, int(skill_prog.get("respec_count") or 0))
+    is_free = respec_count == 0
+    if is_free:
+        gold_cost = 0
+    elif is_non_combat:
+        gold_cost = min(120, 10 + level * 3)
+    else:
+        gold_cost = min(500, 50 + level * 15)
+
+    eff_in_safe_hub = (
+        bool(in_safe_hub)
+        if in_safe_hub is not None
+        else _is_respec_safe_hub(session, None)
+    )
+    blocked_reason: Optional[str] = None
+    if isinstance(session, Mapping) and is_session_in_combat_sim(dict(session)):
+        blocked_reason = "in_combat_sim"
+    elif isinstance(session, Mapping) and is_session_in_desire_room(dict(session)):
+        blocked_reason = "in_desire_room"
+    elif isinstance(session, Mapping) and session.get("nearby_enemies"):
+        blocked_reason = "in_combat"
+    elif not eff_in_safe_hub:
+        blocked_reason = "not_in_safe_hub"
+    elif max(0, int(d.get("gold") or 0)) < gold_cost:
+        blocked_reason = "insufficient_gold"
+
+    d["core_attributes"] = {grp: list(stats) for grp, stats in ATTRIBUTE_GROUPS.items()}
+    d["breakpoints"] = list(passives.get("active_breakpoints") or [])
+    d["apex_stat"] = apex_stat
+    d["apex_eligible_stats"] = apex_eligible_stats
+    d["aptitude_title"] = resolve_aptitude_build_title(eff_stats, apex_stat=apex_stat)
+    d["xp_for_next_level"] = xp_needed_for_level(level)
+    d["is_over_capacity"] = is_over_cap
+    d["allocation_preview"] = alloc_preview
+    d["respec_info"] = {
+        "is_free": is_free,
+        "gold_cost": gold_cost,
+        "time_minutes": 60,
+        "in_safe_hub": eff_in_safe_hub,
+        "blocked_reason": blocked_reason,
+    }
+    return d
+
+
+def _format_character_dict(
+    char: dict | None,
+    *,
+    session: dict | None = None,
+    in_safe_hub: Optional[bool] = None,
+    used_slots: Optional[int] = None,
+    capacity: Optional[int] = None,
+) -> dict | None:
     if not char:
         return None
     d = dict(char)
@@ -1737,6 +1988,13 @@ def _format_character_dict(char: dict | None, *, session: dict | None = None) ->
     d["birthday_origin_season_length"] = (
         bday_meta["birthday_origin_season_length"] if bday_meta else None
     )
+    _populate_character_attribute_fields(
+        d,
+        session=sess_ctx if isinstance(session, dict) else session,
+        used_slots=used_slots,
+        capacity=capacity,
+        in_safe_hub=in_safe_hub,
+    )
     return d
 
 
@@ -1828,10 +2086,6 @@ async def get_character(user_id: int, session_id: Optional[int] = None, request:
     equipment = await adb(db.get_equipment, canonical_id, char=char_dict, session_id=active_sid)
     equipped_list = [item for item in equipment.values() if item] if equipment else None
     from content.scenario_data import is_non_combat_scenario
-    char_scen = char_dict.get("scenario", "fantasy")
-    is_non_combat = is_non_combat_scenario(char_scen)
-    combat_attrs = cd.calculate_combat_attributes(char_dict, equipped_list, session_id=active_sid)
-
     from mechanics.combat.attributes import compute_effective_special_modifiers
     from mechanics.combat.awakened_resonance import evaluate_tier_passives
     from mechanics.combat.status_effects import (
@@ -1846,13 +2100,17 @@ async def get_character(user_id: int, session_id: Optional[int] = None, request:
         is_resonance_scan_active,
     )
     from mechanics.magic.spells.awakened_kits import get_actor_spell
+
+    char_scen = char_dict.get("scenario", "fantasy")
+    is_non_combat = is_non_combat_scenario(char_scen)
     known_sids = list(await adb(db.get_learned_spells, canonical_id, char=char, session_id=active_sid))
     _sc_bonuses: dict = {}
     _wx_check_mods: dict = {}
     _fest_cha_bonus = 0
+    _in_safe_hub: Optional[bool] = None
     if active_sid:
         try:
-            def _load_char_session_modifiers() -> tuple[dict, list, dict, int]:
+            def _load_char_session_modifiers() -> tuple[dict, list, dict, int, bool]:
                 from mechanics.magic.spells.spirit_court_perks import (
                     get_active_spirit_court_summon_spell_ids,
                     get_spirit_court_stat_bonuses,
@@ -1864,6 +2122,7 @@ async def get_character(user_id: int, session_id: Optional[int] = None, request:
                     sc_sids = list(get_active_spirit_court_summon_spell_ids(int(active_sid)) or ())
                     wx_mods: dict = {}
                     fest_cha = 0
+                    safe_hub = True
                     if isinstance(active_session, dict):
                         s3_ctx = resolve_session_seasonal_mechanics_context(
                             int(active_sid),
@@ -1877,9 +2136,10 @@ async def get_character(user_id: int, session_id: Optional[int] = None, request:
                         p_comf = s3_ctx.get("player_comfort") or {}
                         wx_mods = dict(p_comf.get("check_modifiers") or {})
                         fest_cha = int(p_comf.get("festival_cha_bonus") or 0)
-                    return sc_bon, sc_sids, wx_mods, fest_cha
+                        safe_hub = _resolve_session_respec_safe_hub(active_session, int(active_sid))
+                    return sc_bon, sc_sids, wx_mods, fest_cha, safe_hub
 
-            _sc_bonuses, _sc_sids, _wx_check_mods, _fest_cha_bonus = await adb(_load_char_session_modifiers)
+            _sc_bonuses, _sc_sids, _wx_check_mods, _fest_cha_bonus, _in_safe_hub = await adb(_load_char_session_modifiers)
             if _sc_bonuses:
                 char_dict["spirit_court_stat_bonuses"] = _sc_bonuses
             for _sc_sid in _sc_sids:
@@ -1889,6 +2149,7 @@ async def get_character(user_id: int, session_id: Optional[int] = None, request:
             raise
         except Exception:
             pass
+
     special_modifiers = compute_effective_special_modifiers(
         char_dict,
         equipped_list,
@@ -1896,9 +2157,22 @@ async def get_character(user_id: int, session_id: Optional[int] = None, request:
         festival_cha_bonus=_fest_cha_bonus,
         spirit_court_bonuses=_sc_bonuses,
     )
+    combat_attrs = await adb(cd.calculate_combat_attributes, char_dict, equipped_list, session_id=active_sid)
     char_dict["special_modifiers"] = special_modifiers
+    _populate_character_attribute_fields(
+        char_dict,
+        session=active_session,
+        base_stats_override=special_modifiers.get("base"),
+        effective_stats=special_modifiers.get("effective"),
+        used_slots=used_slots,
+        capacity=capacity,
+        in_safe_hub=_in_safe_hub,
+    )
     if isinstance(combat_attrs, dict):
         combat_attrs["special_modifiers"] = special_modifiers
+        combat_attrs["breakpoints"] = list(char_dict.get("breakpoints") or [])
+        combat_attrs["apex_stat"] = char_dict.get("apex_stat")
+        combat_attrs["aptitude_title"] = char_dict.get("aptitude_title")
     skill_prog = db.get_skill_progress(char_dict)
     raw_pinned = skill_prog.get("pinned_spells") if isinstance(skill_prog.get("pinned_spells"), list) else []
     pinned_spells: list[str] = []
@@ -2548,21 +2822,200 @@ async def regenerate_character_gear(req: RegenerateGearRequest, request: Request
 
 @router.post("/api/character/allocate")
 async def spend_stat_point(req: SpendStatPointRequest, request: Request = None):
-    """Allocates 1 pending stat point into a stat."""
+    """Allocates 1 pending stat point into a stat (or 2 points for Tier-11 Apex with confirm_apex=True)."""
     await verify_user_access(request, req.user_id)
+    if req.session_id is not None:
+        await verify_session_participant(request, int(req.session_id), req.user_id)
     stat = req.stat.upper()
     if stat not in cd.STATS:
         raise HTTPException(status_code=400, detail="Invalid stat name")
 
     canonical_id = await adb(db.resolve_canonical_user_id, req.user_id)
-    res = await adb(db.spend_stat_point, canonical_id, stat)
+    from mechanics.attributes import APEX_MIN_LEVEL, APEX_POINT_COST
+
+    res = await adb(
+        db.spend_stat_point,
+        canonical_id,
+        stat,
+        session_id=req.session_id,
+        character_id=req.character_id,
+        confirm_apex=bool(req.confirm_apex),
+    )
     if res == "no_points":
         raise HTTPException(status_code=400, detail="No unspent stat points available")
-    elif res == "capped":
+    if res == "capped":
         raise HTTPException(status_code=400, detail=f"{stat} is already at maximum level")
+    if res == "apex_confirm_required":
+        raise HTTPException(
+            status_code=400,
+            detail="Tier-11 Apex ascension requires explicit confirmation (confirm_apex=true)",
+        )
+    if res == "apex_level_locked":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Tier-11 Apex ascension requires Level {APEX_MIN_LEVEL} or higher",
+        )
+    if res == "apex_insufficient_points":
+        raise HTTPException(
+            status_code=400,
+            detail=f"Tier-11 Apex ascension requires {APEX_POINT_COST} unspent attribute points",
+        )
+    if res == "apex_already_claimed":
+        raise HTTPException(
+            status_code=400,
+            detail="Another attribute has already claimed this character's single Tier-11 Apex capstone",
+        )
 
-    char = await adb(db.get_character, canonical_id)
-    return {"success": True, "character": _format_character_dict(char)}
+    def _load_after_allocate() -> tuple[dict | None, dict | None, Optional[int], Optional[int], Optional[bool]]:
+        with db.ReadUnitOfWork():
+            ch = (
+                db.get_character_by_id(int(req.character_id))
+                if req.character_id is not None
+                else db.get_character(canonical_id, session_id=req.session_id)
+            )
+            if not ch:
+                return None, None, None, None, None
+            eff_sid = (
+                int(req.session_id)
+                if req.session_id is not None
+                else (int(ch["active_session_id"]) if ch.get("active_session_id") else None)
+            )
+            sess = db.get_session(eff_sid) if eff_sid else None
+            items_a = db.get_inventory(canonical_id, ch, session_id=eff_sid)
+            used_a = db.compute_inventory_used_slots(items_a)
+            cap_a = db.get_character_inventory_capacity(canonical_id, ch, eff_sid)
+            safe_hub_a = _resolve_session_respec_safe_hub(sess, eff_sid) if sess is not None else None
+            return ch, sess, used_a, cap_a, safe_hub_a
+
+    char, active_sess, used_a, cap_a, safe_hub_a = await adb(_load_after_allocate)
+    return {
+        "success": True,
+        "character": _format_character_dict(
+            char,
+            session=active_sess,
+            in_safe_hub=safe_hub_a,
+            used_slots=used_a,
+            capacity=cap_a,
+        ),
+    }
+
+
+@router.post("/api/character/respec")
+async def respec_character_endpoint(req: RespecAttributesRequest, request: Request = None):
+    """Resets non-Apex Core Attributes at a safe hub, preserving Tier-11 Apex and advancing session time +60m."""
+    await verify_user_access(request, req.user_id)
+    verified_session = None
+    if req.session_id is not None:
+        verified_session, _ = await verify_session_participant(request, int(req.session_id), req.user_id)
+    canonical_id = await adb(db.resolve_canonical_user_id, req.user_id)
+
+    def _resolve_target_char_and_sid() -> tuple[dict | None, Optional[int]]:
+        with db.ReadUnitOfWork():
+            ch = (
+                db.get_character_by_id(int(req.character_id))
+                if req.character_id is not None
+                else db.get_character(canonical_id, session_id=req.session_id)
+            )
+            if not ch or int(ch.get("user_id") or 0) != int(canonical_id):
+                return None, None
+            eff_sid = (
+                int(req.session_id)
+                if req.session_id is not None
+                else (
+                    int(ch["active_session_id"])
+                    if ch.get("active_session_id")
+                    else db.get_active_session_id_for_user(canonical_id)
+                )
+            )
+            return ch, (int(eff_sid) if eff_sid else None)
+
+    target_char, eff_sid = await adb(_resolve_target_char_and_sid)
+    if not target_char:
+        raise HTTPException(status_code=404, detail="Character not found")
+
+    async with distributed_adventure_lock(canonical_id, session_ids=eff_sid):
+        def _execute_respec() -> tuple[dict[str, Any], dict | None, dict | None, Optional[dict], int, int]:
+            from mechanics.combat.simulation_room import is_session_in_combat_sim
+            from mechanics.intimacy.desire_room import is_session_in_desire_room
+            from mechanics.system.time_engine import advance_time
+
+            with db.ReadUnitOfWork():
+                sess = verified_session or (db.get_session(eff_sid) if eff_sid else None)
+                if isinstance(sess, dict):
+                    if is_session_in_combat_sim(sess):
+                        raise ValueError("Cannot retrain attributes inside the Combat Simulation Room")
+                    if is_session_in_desire_room(sess):
+                        raise ValueError("Cannot retrain attributes inside the Room of Desires")
+                    if sess.get("nearby_enemies"):
+                        raise ValueError("Cannot retrain attributes during active combat")
+
+                    if eff_sid and not _resolve_session_respec_safe_hub(sess, eff_sid):
+                        raise ValueError(
+                            "Attributes can only be retrained at a safe hub (home, clinic, shrine, dojo, counselor, or faction HQ)"
+                        )
+
+            is_nc = scenario_data.is_non_combat_scenario(str(target_char.get("scenario") or "fantasy"))
+            respec_out = db.respec_character_attributes(
+                canonical_id,
+                session_id=eff_sid,
+                character_id=int(target_char["id"]),
+                is_non_combat_scenario=is_nc,
+            )
+            if not respec_out.get("success"):
+                err_code = str(respec_out.get("error") or "respec_failed")
+                err_messages = {
+                    "in_combat_sim": "Cannot retrain attributes inside the Combat Simulation Room",
+                    "in_desire_room": "Cannot retrain attributes inside the Room of Desires",
+                    "in_combat": "Cannot retrain attributes during active combat",
+                    "insufficient_gold": f"Insufficient gold (requires {int(respec_out.get('gold_cost') or 0)}G)",
+                    "character_not_found": "Character not found",
+                }
+                raise ValueError(err_messages.get(err_code, err_code))
+
+            session_time_payload: Optional[dict] = None
+            adv_mins = int(respec_out.get("time_advance_minutes") or 60)
+            if eff_sid and adv_mins > 0:
+                advance_time(eff_sid, adv_mins, party_uids=[canonical_id])
+                c_day, c_min, c_awake = db.get_session_time(eff_sid)
+                session_time_payload = {
+                    "current_day": int(c_day),
+                    "current_minute": int(c_min),
+                    "consecutive_days_awake": int(c_awake),
+                    "formatted_time": f"{int(c_min) // 60:02d}:{int(c_min) % 60:02d}",
+                }
+
+            with db.ReadUnitOfWork():
+                updated_ch = db.get_character_by_id(int(target_char["id"])) or db.get_character(
+                    canonical_id, session_id=eff_sid
+                )
+                updated_sess = db.get_session(eff_sid) if eff_sid else None
+                items_r = db.get_inventory(canonical_id, updated_ch, session_id=eff_sid) if updated_ch else []
+                used_r = db.compute_inventory_used_slots(items_r)
+                cap_r = (
+                    db.get_character_inventory_capacity(canonical_id, updated_ch, eff_sid)
+                    if updated_ch
+                    else 0
+                )
+            return respec_out, updated_ch, updated_sess, session_time_payload, used_r, cap_r
+
+        try:
+            respec_out, updated_ch, updated_sess, session_time_payload, used_r, cap_r = await adb(_execute_respec)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    formatted_char = _format_character_dict(
+        updated_ch,
+        session=updated_sess,
+        in_safe_hub=True,
+        used_slots=used_r,
+        capacity=cap_r,
+    )
+    return {
+        "success": True,
+        "character": formatted_char,
+        "session_time": session_time_payload,
+        "respec": respec_out,
+    }
 
 
 @router.post("/api/character/appearance")

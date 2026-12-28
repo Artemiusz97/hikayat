@@ -57,6 +57,66 @@ def _safe_minute(val: Any, default: int = 480) -> int:
         return default
 
 
+_STAT_CHECK_EDGE_KEYS: Dict[str, frozenset[str]] = {
+    "STR": frozenset({"athletics", "pe", "physical_club", "bold", "physical_presence", "intimidate", "intimidation"}),
+    "AGI": frozenset({"nimble_banter", "timing", "quick_escape", "curfew_evasion", "flee", "stealth", "disengagement"}),
+    "END": frozenset({"composure", "pushback", "anti_coercion"}),
+    "INT": frozenset({"clue", "research", "exam", "academic", "debate", "deduction"}),
+    "PER": frozenset({"PER", "detail", "examine", "lie_detect", "call_bluff", "vibe_read", "read_intent"}),
+    "CHA": frozenset({"persuade", "charm", "bluff", "social", "barter", "leadership"}),
+    "LUK": frozenset({"LUK", "wildcard"}),
+}
+
+
+def resolve_choice_check_edge(
+    choice: Mapping[str, Any],
+    stat_key: str,
+    check_edges: Mapping[str, int] | None,
+    *,
+    extra_category: str = "",
+) -> int:
+    """Resolve the active breakpoint/Apex check edge applicable to a choice without double-counting aliases."""
+    if not isinstance(check_edges, Mapping) or not check_edges:
+        return 0
+    allowed = _STAT_CHECK_EDGE_KEYS.get(stat_key, frozenset())
+    if not allowed:
+        return 0
+    tags: set[str] = {stat_key}
+    for fld in (
+        "intent",
+        "sub_intent",
+        "action_category",
+        "category",
+        "social_category",
+        "prop_action",
+        "choice_type",
+    ):
+        raw_v = str(choice.get(fld) or "").strip().lower()
+        if raw_v:
+            tags.add(raw_v)
+    if extra_category:
+        tags.add(str(extra_category).strip().lower())
+    if (
+        str(choice.get("action_category") or "").strip().lower() in ("social", "dialogue")
+        or str(choice.get("category") or "").strip().lower() in ("social", "dialogue")
+        or bool(choice.get("social_category"))
+        or str(choice.get("intent") or "").strip().lower().startswith("social")
+    ):
+        tags.add("social")
+    if choice.get("is_quest_action") or choice.get("quest_id"):
+        tags.add("clue")
+    if (
+        str(choice.get("prop_action") or "").strip().lower() in ("examine", "inspect", "search", "investigate")
+        or str(choice.get("intent") or "").strip().lower() in ("examine", "investigate")
+    ):
+        tags.add("examine")
+        tags.add("detail")
+    if choice.get("is_stealth"):
+        tags.add("stealth")
+    matched = [int(check_edges[k]) for k in tags if k in allowed and k in check_edges]
+    return max(matched) if matched else 0
+
+
 async def _find_first_child_npc_target(
     session_obj: dict[str, Any] | None,
     candidates: list[str] | tuple[str, ...],
@@ -4591,6 +4651,7 @@ async def prepare_and_roll_action(
     _bd_is_stealth = False
     _bd_crit_succ = 0.0
     _bd_crit_fail = 0.0
+    _bd_edge_hint: Optional[str] = None
     if stage2_custom_auto_fail:
         res = skill_check.CheckResult(
             chance=0, roll=100.0, tier="fail", tier_label="Failed", succeeded=False, requirement=req_val
@@ -4667,6 +4728,7 @@ async def prepare_and_roll_action(
         _status_stat_bonus = 0
         _gear_luk_bonus = 0
         _status_luk_bonus = 0
+        _sc_bonuses_chk: Dict[str, Any] = {}
         _chk_equipped_items: List[Dict[str, Any]] = [
             i for i in (inventory or ()) if isinstance(i, dict) and bool(i.get("equipped"))
         ]
@@ -4674,11 +4736,12 @@ async def prepare_and_roll_action(
             try:
                 from mechanics.magic.spells.spirit_court_perks import get_spirit_court_stat_bonuses
                 if preloaded_factions is not None:
-                    _sc_bonuses_chk = get_spirit_court_stat_bonuses(int(session["id"]), preloaded_factions=preloaded_factions)
+                    _sc_bonuses_chk = dict(get_spirit_court_stat_bonuses(int(session["id"]), preloaded_factions=preloaded_factions) or {})
                 else:
-                    _sc_bonuses_chk = await adb(get_spirit_court_stat_bonuses, int(session["id"]))
+                    _sc_bonuses_chk = dict(await adb(get_spirit_court_stat_bonuses, int(session["id"])) or {})
                 _sc_stat_bonus = int(_sc_bonuses_chk.get(stat, 0) or 0)
             except Exception:
+                _sc_bonuses_chk = {}
                 _sc_stat_bonus = 0
             try:
                 from mechanics.system.calendar_context import (
@@ -4771,6 +4834,9 @@ async def prepare_and_roll_action(
             except Exception:
                 _seasonal_stat_bonus = 0
                 _env_cap_adjust = 0
+        from mechanics.attributes import evaluate_attribute_passives, evaluate_choice_odds
+
+        _spec_mods_chk: Dict[str, Any] = {}
         try:
             from mechanics.combat.attributes import compute_effective_special_modifiers
 
@@ -4782,45 +4848,62 @@ async def prepare_and_roll_action(
         except (NameError, UnboundLocalError, ImportError):
             raise
         except Exception:
+            _spec_mods_chk = {}
             _gear_stat_bonus = 0
             _status_stat_bonus = 0
             _gear_luk_bonus = 0
             _status_luk_bonus = 0
-        _raw_luk_base = int(char.get("luk", 3) if char.get("luk") is not None else 3)
-        stat_val = max(
-            1,
-            int(char.get(stat_col, 5) or 5)
-            + _domain_stat_bonus
-            + _sc_stat_bonus
-            + _seasonal_stat_bonus
-            + _gear_stat_bonus
-            + _status_stat_bonus,
+
+        _base_attr_chk = dict(_spec_mods_chk.get("base") or {})
+        _eff_attr_chk = dict(_spec_mods_chk.get("effective") or {})
+        for _sc_k, _sc_v in (_sc_bonuses_chk or {}).items():
+            _sc_ku = str(_sc_k or "").strip().upper()
+            if _sc_ku in _eff_attr_chk:
+                _eff_attr_chk[_sc_ku] = max(1, int(_eff_attr_chk[_sc_ku]) + int(_sc_v or 0))
+        if stat in _eff_attr_chk:
+            _eff_attr_chk[stat] = max(
+                1,
+                int(_base_attr_chk.get(stat, _safe_int(char.get(stat_col, 5), 5)))
+                + _domain_stat_bonus
+                + _sc_stat_bonus
+                + _seasonal_stat_bonus
+                + _gear_stat_bonus
+                + _status_stat_bonus,
+            )
+
+        _scen_chk_attr = (
+            (session.get("scenario") if isinstance(session, dict) else None)
+            or char.get("scenario")
+            or "fantasy"
         )
+        _attr_passives_chk = evaluate_attribute_passives(
+            _eff_attr_chk,
+            _base_attr_chk,
+            actor_role="player",
+            is_non_combat=scenario_data.is_non_combat_scenario(_scen_chk_attr),
+        )
+        _check_edges_chk = dict(_attr_passives_chk.get("check_edges") or {})
+        _nc_mods_chk = _attr_passives_chk.get("non_combat_mods") or {}
+        _raw_sf_cap_chk = int(_nc_mods_chk.get("study_fatigue_penalty_cap", -10))
+        _sf_pen_cap_chk: Optional[int] = _raw_sf_cap_chk if _raw_sf_cap_chk > -10 else None
+
+        _edge_src_choice = chosen if isinstance(chosen, dict) else {}
+        _edge_extra_chk = resolve_choice_check_edge(
+            _edge_src_choice,
+            stat,
+            _check_edges_chk,
+            extra_category=str(act_cat or ""),
+        )
+
+        _raw_luk_base = int(char.get("luk", 3) if char.get("luk") is not None else 3)
         luk_val = max(1, _raw_luk_base + _gear_luk_bonus + _status_luk_bonus)
         _actor_statuses = char.get("status_effects") or []
         _status_check_bonus_pct = skill_check.get_status_check_bonus_pct(
-            _actor_statuses, stat, equipped_items=_chk_equipped_items
+            _actor_statuses,
+            stat,
+            equipped_items=_chk_equipped_items,
+            end_study_fatigue_cap=_sf_pen_cap_chk,
         )
-        rate = skill_check.success_chance(stat_val, req_val, check_mode=check_mode)
-        if _status_check_bonus_pct and check_mode not in (
-            "always_success",
-            "always_crit_success",
-            "always_fail",
-            "always_crit_fail",
-        ):
-            rate = max(skill_check.MIN_CHANCE, min(skill_check.MAX_CHANCE, rate + _status_check_bonus_pct))
-        res = skill_check.resolve_check(
-            stat_val,
-            req_val,
-            luk_val,
-            check_mode=check_mode,
-            status_bonus_pct=_status_check_bonus_pct,
-        )
-        _bd_has_check = True
-        _bd_stat = stat
-        _bd_base_stat = _safe_int(char.get(stat_col, 5), 5)
-        _bd_effective_stat = int(stat_val)
-        _bd_luck = _safe_int(luk_val, 3)
         if _gear_stat_bonus != 0:
             _bd_bonuses.append({"source": "equipment", "delta": int(_gear_stat_bonus)})
         if _status_stat_bonus != 0:
@@ -4837,9 +4920,44 @@ async def prepare_and_roll_action(
             _bd_bonuses.append({"source": "weather_visibility", "delta": int(_seasonal_ranged_per_delta)})
         if _env_cap_adjust != 0:
             _bd_bonuses.append({"source": "environment_cap", "delta": int(_env_cap_adjust)})
-        _bd_crit_succ, _bd_crit_fail = skill_check.compute_effective_crit_slivers(
-            res.chance, _bd_luck, check_mode=check_mode
+
+        _odds_choice_chk = dict(_edge_src_choice)
+        _odds_choice_chk["stat"] = stat
+        _odds_choice_chk["requirement"] = req_val
+        _odds_choice_chk.pop("hit_chance", None)
+        _odds_res_chk = evaluate_choice_odds(
+            char,
+            _odds_choice_chk,
+            effective_stats=_eff_attr_chk if _eff_attr_chk else None,
+            bonus_entries=_bd_bonuses,
+            status_bonus_pct=0 if check_mode in (
+                "always_success",
+                "always_crit_success",
+                "always_fail",
+                "always_crit_fail",
+            ) else _status_check_bonus_pct,
+            edge_extra=_edge_extra_chk,
+            check_mode=check_mode,
+            luck_override=luk_val,
         )
+        stat_val = int(_odds_res_chk["effective_stat"])
+        rate = int(_odds_res_chk["chance"])
+        res = skill_check.resolve_check(
+            stat_val,
+            req_val,
+            luk_val,
+            check_mode=check_mode,
+            status_bonus_pct=_status_check_bonus_pct,
+        )
+        _bd_has_check = True
+        _bd_stat = str(_odds_res_chk["stat"])
+        _bd_base_stat = int(_odds_res_chk["base_stat"])
+        _bd_effective_stat = stat_val
+        _bd_luck = _safe_int(luk_val, 3)
+        _bd_bonuses = list(_odds_res_chk["bonuses"])
+        _bd_crit_succ = float(_odds_res_chk["crit_success_pct"])
+        _bd_crit_fail = float(_odds_res_chk["crit_fail_pct"])
+        _bd_edge_hint = _odds_res_chk.get("edge_hint")
 
     if _accept_active_bid and not _free_bid and res is not None:
         _bid_perf_tier = str(getattr(res, "tier", "success") or "success").strip().lower()
@@ -5253,6 +5371,7 @@ async def prepare_and_roll_action(
             "check_mode": str(check_mode or "off"),
             "is_hit_chance": bool(_bd_is_hit_chance),
             "is_stealth": bool(_bd_is_stealth),
+            "edge_hint": _bd_edge_hint,
         }
 
     action = dict(chosen) if not is_custom else {}

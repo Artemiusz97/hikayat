@@ -1413,10 +1413,26 @@ def _character_sheet_text(
         cons_cue_line = format_qualitative_consumable_cues(char, None)
         if cons_cue_line:
             lines.append(cons_cue_line)
-    lines.append(
-        f"STR {str_val} | PER {char.get('per_', 5)} | END {char.get('end_', 5)} | CHA {char.get('cha', 5)} | "
-        f"INT {char.get('int_', 5)} | AGI {char.get('agi', 5)} | LUK {char.get('luk', 5)}"
+    from mechanics.attributes import (
+        CORE_ATTRIBUTES,
+        STAT_COLUMN_MAP,
+        build_qualitative_actor_cue,
+        resolve_apex_stat,
     )
+
+    base_attr_vals = {
+        stat_k: max(1, int(char.get(STAT_COLUMN_MAP[stat_k], 5) or 5))
+        for stat_k in CORE_ATTRIBUTES
+    }
+    apex_stat_val = resolve_apex_stat(base_attr_vals)
+    aptitude_cue = build_qualitative_actor_cue(
+        base_attr_vals,
+        int(char.get("level") or 1),
+        apex_stat=apex_stat_val,
+        is_player=True,
+    )
+    aptitude_cue = re.sub(r"\d+", "", aptitude_cue).strip()
+    lines.append(f"Aptitude Profile: {aptitude_cue}")
     if static_only:
         lines.append(
             f"Equipped Loadout (see Live Physical State in Z3 for currently holstered or removed items): {equipped_text}"

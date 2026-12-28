@@ -934,12 +934,16 @@ def enrich_choices_with_odds(
     inv: list | None = None,
 ) -> list:
     """Enriches scene choices with calculated success_pct, chance, odds_breakdown, action_lens, and action icons."""
+    from content.scenario_data import is_non_combat_scenario
     from game_engine import (
         get_choice_quest_icon as _get_choice_quest_icon,
         get_choice_skill_emoji as _get_choice_skill_emoji,
         get_choice_emoji as _get_choice_emoji,
     )
+    from mechanics.attributes import evaluate_attribute_passives, evaluate_choice_odds
+    from mechanics.combat.attributes import compute_effective_special_modifiers
     from mechanics.stealth import compute_choice_stealth_odds
+    from services.turn.prepare import resolve_choice_check_edge
 
     if user_settings is None and user_id:
         user_settings = db.get_settings(user_id)
@@ -952,18 +956,22 @@ def enrich_choices_with_odds(
     if inv is None and char and choices and isinstance(session, dict):
         inv = db.get_inventory(user_id, char=char) or []
 
-    luck_val = 1
     eff_luck_val = 1
-    gear_deltas: Dict[str, int] = {}
-    status_deltas: Dict[str, int] = {}
     equipped_inv: List[Mapping[str, Any]] = []
     parsed_statuses: List[Any] = []
+    spec_mods: Dict[str, Any] = {}
+    eff_stats_map: Dict[str, int] = {}
+    check_edges: Dict[str, int] = {}
+    sf_pen_cap: Optional[int] = None
+
+    scen = (
+        (session.get("scenario") if isinstance(session, Mapping) else None)
+        or (char.get("scenario") if isinstance(char, Mapping) else None)
+        or "fantasy"
+    )
+    is_nc = is_non_combat_scenario(scen)
+
     if isinstance(char, dict):
-        luck_col = db.STAT_COLUMN.get("LUK", "luk")
-        try:
-            luck_val = int(char.get(luck_col, char.get("luk", 1)) or 1)
-        except (TypeError, ValueError):
-            luck_val = 1
         equipped_inv = [
             it
             for it in (inv or [])
@@ -974,15 +982,52 @@ def enrich_choices_with_odds(
                 else True
             )
         ]
-        from mechanics.combat.attributes import compute_effective_special_modifiers
-
-        spec_mods = compute_effective_special_modifiers(char, equipped_inv)
-        gear_deltas = dict(spec_mods.get("gear_deltas") or {})
-        status_deltas = dict(spec_mods.get("status_deltas") or {})
-        eff_luck_val = max(
-            1,
-            luck_val + int(gear_deltas.get("LUK", 0) or 0) + int(status_deltas.get("LUK", 0) or 0),
+        sc_bonuses = char.get("spirit_court_stat_bonuses") or (
+            session.get("spirit_court_stat_bonuses") if isinstance(session, Mapping) else None
         )
+        dom_bonuses = (
+            session.get("domain_stat_bonuses") or session.get("_domain_stat_bonuses")
+            if isinstance(session, Mapping)
+            else None
+        )
+        seasonal_ctx = (
+            session.get("seasonal_mechanics_context")
+            if isinstance(session, Mapping) and isinstance(session.get("seasonal_mechanics_context"), Mapping)
+            else {}
+        )
+        p_comf = seasonal_ctx.get("player_comfort") if isinstance(seasonal_ctx.get("player_comfort"), Mapping) else {}
+        wx_mods = (
+            (session.get("weather_check_modifiers") if isinstance(session, Mapping) else None)
+            or p_comf.get("check_modifiers")
+        )
+        fest_cha = int(
+            (session.get("festival_cha_bonus") if isinstance(session, Mapping) else None)
+            or p_comf.get("festival_cha_bonus")
+            or 0
+        )
+
+        spec_mods = compute_effective_special_modifiers(
+            char,
+            equipped_inv,
+            weather_check_modifiers=wx_mods,
+            festival_cha_bonus=fest_cha,
+            spirit_court_bonuses=sc_bonuses,
+            domain_bonuses=dom_bonuses,
+        )
+        base_stats_map = dict(spec_mods.get("base") or {})
+        eff_stats_map = dict(spec_mods.get("effective") or {})
+        eff_luck_val = max(1, int(eff_stats_map.get("LUK", 1) or 1))
+        attr_passives = evaluate_attribute_passives(
+            eff_stats_map,
+            base_stats_map,
+            actor_role="player",
+            is_non_combat=is_nc,
+        )
+        check_edges = dict(attr_passives.get("check_edges") or {})
+        nc_mods = attr_passives.get("non_combat_mods") or {}
+        raw_sf_cap = int(nc_mods.get("study_fatigue_penalty_cap", -10))
+        sf_pen_cap = raw_sf_cap if raw_sf_cap > -10 else None
+
         raw_se = char.get("status_effects")
         if isinstance(raw_se, str):
             parsed_statuses = _parse_status_effects_list(raw_se)
@@ -998,7 +1043,8 @@ def enrich_choices_with_odds(
         if not isinstance(c, dict):
             continue
         choice_copy = dict(c)
-        stat = str(c.get("stat", "STR") or "STR").upper()
+        stat = str(c.get("stat", "STR") or "STR").strip().upper()
+        stat_key = "LUK" if stat == "LUCK" else stat
         req = c.get("requirement", 5)
         try:
             req_int = int(req) if req is not None else 5
@@ -1006,7 +1052,7 @@ def enrich_choices_with_odds(
             req_int = 5
 
         if char:
-            stat_val = char.get(db.STAT_COLUMN.get(stat, "str_"), 1)
+            stat_val = char.get(db.STAT_COLUMN.get(stat_key, "str_"), 1)
             raw_hit = c.get("hit_chance")
             hit_override: int | None = None
             if raw_hit is not None:
@@ -1015,17 +1061,14 @@ def enrich_choices_with_odds(
                 except (TypeError, ValueError):
                     hit_override = None
 
-            is_free_choice = stat in ("NONE", "FREE", "ITEM") or (req_int <= 0 and hit_override is None)
+            is_free_choice = stat_key in ("NONE", "FREE", "ITEM") or (req_int <= 0 and hit_override is None)
             if is_free_choice:
                 pct = hit_override if hit_override is not None else 100
                 choice_copy.pop("odds_breakdown", None)
             else:
                 is_hit_chance = hit_override is not None
                 stealth_pct = None
-                if is_hit_chance:
-                    pct = hit_override
-                    is_stealth_odds = False
-                else:
+                if not is_hit_chance:
                     stealth_pct = (
                         compute_choice_stealth_odds(
                             session,
@@ -1037,56 +1080,55 @@ def enrich_choices_with_odds(
                         if isinstance(session, dict) and check_mode in ("off", "", None)
                         else None
                     )
-                    is_stealth_odds = stealth_pct is not None
-                    if is_stealth_odds:
-                        pct = int(stealth_pct)
-                        agi_col = db.STAT_COLUMN.get("AGI", "agi")
-                        stat_val = char.get(agi_col, char.get("agi_", stat_val))
-                    else:
-                        stat_key = "LUK" if stat == "LUCK" else stat
-                        try:
-                            base_stat_num = int(stat_val if stat_val is not None else 1)
-                        except (TypeError, ValueError):
-                            base_stat_num = 1
-                        stat_val = max(
-                            1,
-                            base_stat_num
-                            + int(gear_deltas.get(stat_key, 0) or 0)
-                            + int(status_deltas.get(stat_key, 0) or 0),
-                        )
-                        rate = skill_check.success_chance(stat_val, req_int, check_mode=check_mode)
-                        bonus_pct = skill_check.get_status_check_bonus_pct(
-                            parsed_statuses, stat_key, equipped_items=equipped_inv
-                        )
-                        if bonus_pct and check_mode not in (
-                            "always_success",
-                            "always_crit_success",
-                            "always_fail",
-                            "always_crit_fail",
-                        ):
-                            rate = max(
-                                skill_check.MIN_CHANCE,
-                                min(skill_check.MAX_CHANCE, rate + bonus_pct),
-                            )
-                        pct = int(round(rate))
-
-                crit_succ_pct, crit_fail_pct = skill_check.compute_effective_crit_slivers(
-                    pct, eff_luck_val, check_mode=check_mode
+                is_stealth_odds = (stealth_pct is not None) and not is_hit_chance
+                eff_key = "AGI" if is_stealth_odds else stat_key
+                edge_extra = (
+                    0
+                    if (is_hit_chance or is_stealth_odds)
+                    else resolve_choice_check_edge(choice_copy, eff_key, check_edges)
                 )
-                try:
-                    stat_num = int(stat_val or 0)
-                except (TypeError, ValueError):
-                    stat_num = 0
+                if is_hit_chance or is_stealth_odds or check_mode in (
+                    "always_success",
+                    "always_crit_success",
+                    "always_fail",
+                    "always_crit_fail",
+                ):
+                    bonus_pct = 0
+                else:
+                    bonus_pct = skill_check.get_status_check_bonus_pct(
+                        parsed_statuses,
+                        eff_key,
+                        equipped_items=equipped_inv,
+                        end_study_fatigue_cap=sf_pen_cap,
+                    )
+
+                odds = evaluate_choice_odds(
+                    char,
+                    choice_copy,
+                    effective_stats=eff_stats_map,
+                    bonus_entries=(spec_mods.get("breakdown") or {}).get(eff_key, ()),
+                    status_bonus_pct=bonus_pct,
+                    edge_extra=edge_extra,
+                    stealth_pct=stealth_pct,
+                    check_mode=check_mode,
+                    luck_override=eff_luck_val,
+                )
+                pct = int(odds["chance"])
+                stat_val = int(odds["effective_stat"])
                 choice_copy["odds_breakdown"] = {
-                    "stat": "AGI" if is_stealth_odds else stat,
-                    "stat_value": stat_num,
-                    "requirement": req_int,
+                    "stat": odds["stat"],
+                    "stat_value": stat_val,
+                    "base_stat": int(odds["base_stat"]),
+                    "effective_stat": stat_val,
+                    "requirement": int(odds["requirement"]),
                     "chance": pct,
-                    "crit_success_pct": round(float(crit_succ_pct), 1),
-                    "crit_fail_pct": round(float(crit_fail_pct), 1),
-                    "is_stealth": is_stealth_odds,
-                    "stealth_pct": int(stealth_pct) if is_stealth_odds else None,
-                    "is_hit_chance": is_hit_chance,
+                    "bonuses": list(odds["bonuses"]),
+                    "crit_success_pct": float(odds["crit_success_pct"]),
+                    "crit_fail_pct": float(odds["crit_fail_pct"]),
+                    "is_stealth": bool(odds["is_stealth"]),
+                    "stealth_pct": odds["stealth_pct"],
+                    "is_hit_chance": bool(odds["is_hit_chance"]),
+                    "edge_hint": odds["edge_hint"],
                 }
             choice_copy["success_pct"] = pct
             choice_copy["chance"] = pct
@@ -1384,6 +1426,15 @@ class CharacterSwitchRequest(BaseModel):
 class SpendStatPointRequest(BaseModel):
     user_id: int
     stat: str
+    confirm_apex: bool = False
+    session_id: Optional[int] = None
+    character_id: Optional[int] = None
+
+
+class RespecAttributesRequest(BaseModel):
+    user_id: int
+    session_id: Optional[int] = None
+    character_id: Optional[int] = None
 
 
 class EquipRequest(BaseModel):
