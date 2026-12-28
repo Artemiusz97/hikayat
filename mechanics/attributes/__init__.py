@@ -39,6 +39,11 @@ from .constants import (
     STAT_COLUMN_MAP,
     XP_REWARDS,
 )
+from .npc_profiles import (
+    compute_npc_stat_budget,
+    generate_npc_intrinsic_profile,
+    resolve_npc_dossier_visibility,
+)
 from .scaling import (
     chapter_level_floor,
     compute_catchup_xp_mult,
@@ -79,6 +84,7 @@ __all__ = [
     "compute_catchup_xp_mult",
     "compute_difference_chance",
     "compute_encounter_target_level",
+    "compute_npc_stat_budget",
     "compute_opposed_edge_hint",
     "compute_opposed_social_target",
     "compute_role_vitals",
@@ -88,8 +94,10 @@ __all__ = [
     "derive_regen",
     "evaluate_attribute_passives",
     "evaluate_choice_odds",
+    "generate_npc_intrinsic_profile",
     "resolve_apex_stat",
     "resolve_aptitude_build_title",
+    "resolve_npc_dossier_visibility",
     "scale_virtual_loadout",
     "xp_needed_for_level",
 ]
