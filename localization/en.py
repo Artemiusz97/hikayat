@@ -1327,3 +1327,88 @@ ANOMALOUS_MAGIC_LABELS = {
     "boss_overcast_telegraph": "Telegraphed Overcast",
     "overcast_interrupted": "Overcast Interrupted!",
 }
+
+CONSUMABLE_VERB_KEYWORDS = {
+    "share": ("share", "split", "offer drink", "offer meal", "toast"),
+    "coat": ("coat", "apply coating", "imbue weapon", "poison blade", "venom blade", "oil blade", "grease blade"),
+    "dose": ("dose", "slip", "spike", "administer"),
+    "throw": ("throw", "toss", "hurl", "lob", "detonate", "pop smoke"),
+    "eat_drink": ("eat", "drink", "sip", "chew", "bite", "snack", "consume", "dine", "feast", "quaff", "chug", "gulp"),
+    "use": ("use", "drink", "swallow", "inject", "pop", "quaff", "chug", "gulp"),
+}
+
+CONSUMABLE_SLOT_LABELS = {
+    "meal": "Meal",
+    "drink": "Drink",
+    "elixir": "Elixir",
+    "coating": "Coating",
+    "narrative": "Aura",
+    "ooc_prep": "OOC Prep",
+    "quick_belt": "Quick-Belt",
+}
+
+CONSUMABLE_SUBROLE_LABELS = {
+    "recovery": "Recovery",
+    "remedy": "Remedy",
+    "offense": "Offense",
+    "defense": "Defense",
+    "mobility": "Mobility",
+    "precision": "Precision",
+    "barrier": "Barrier",
+    "sustain": "Sustain",
+    "ward": "Elemental Ward",
+    "mental_ward": "Mental Ward",
+    "stealth": "Stealth",
+    "weapon_coating": "Weapon Coating",
+    "aoe_damage": "AoE Blast",
+    "single_damage": "Targeted Blast",
+    "aoe_cc": "Disruption",
+    "stealth_escape": "Smoke Escape",
+    "covert": "Covert",
+    "nsfw_narrative": "Intimate",
+    "vitality": "Hearty Meal",
+    "morale": "Comfort Treat",
+    "agility": "Light Dish",
+    "endurance": "Trail Ration",
+    "luxury": "Gourmet Feast",
+    "focus": "Focus Brew",
+    "calm": "Herbal Infusion",
+    "refresh": "Chilled Refreshment",
+    "comfort": "Warm Comfort",
+    "alcohol": "Spirits",
+    "ceremonial": "Ceremonial Elixir",
+}
+
+CONSUMABLE_THERMAL_LABELS = {
+    "warming": "Warming",
+    "cooling": "Cooling",
+    "drying": "Drying",
+}
+
+CONSUMABLE_STATUS_LABELS = {
+    "well_fed": "Well-Fed",
+    "refreshed": "Refreshed",
+    "focused": "Focused",
+    "tipsy": "Tipsy",
+    "drunk": "Drunk",
+    "drowsy": "Drowsy",
+    "loosened": "Loosened",
+    "scent_masked": "Scent-Masked",
+    "pheromone_aura": "Pheromone Aura",
+    "relaxed_and_warm": "Relaxed & Warm",
+    "aroused": "Aroused",
+    "asleep": "Asleep",
+}
+
+CONSUMABLE_FEEDBACK_TEMPLATES = {
+    "combat_ooc_only": "Food and drinks can only be consumed outside combat.",
+    "share_success": "Shared {item} with {target}.",
+    "share_loved": "Shared {item} with {target} — they loved it!",
+    "share_declined": "You enjoyed {item} while {target} politely passed.",
+    "share_cap_reached": "Shared {item} with {target} (you feel refreshed).",
+    "slot_replaced": "Replaced {prev} with {next}.",
+    "covert_dose_success": "Quietly slipped {item} to {target}.",
+    "covert_dose_failed": "{target} caught you trying to slip {item}!",
+    "sobered_up": "Cleared intoxication and steadied your senses.",
+    "study_shield_absorbed": "{drink} shielded you from Study Fatigue.",
+}

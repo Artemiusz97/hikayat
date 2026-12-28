@@ -1338,3 +1338,102 @@ ANOMALOUS_MAGIC_LABELS = {
     "boss_overcast_telegraph": "Isyarat Lontaran Lampau",
     "overcast_interrupted": "Lontaran Lampau Diganggu!",
 }
+
+CONSUMABLE_VERB_KEYWORDS = {
+    "share": (
+        "kongsi", "berkongsi", "pelawa makan", "pelawa minum",
+        "hidang bersama", "jamu bersama", "angkat gelas",
+    ),
+    "coat": (
+        "salut", "sapu salutan", "sapukan racun", "racuni bilah",
+        "lumur senjata", "minyakkan bilah",
+    ),
+    "dose": (
+        "campur diam-diam", "titiskan", "bubuh ubat",
+        "masukkan racun", "selitkan dos",
+    ),
+    "throw": (
+        "baling", "lempar", "campak", "letupkan", "lempar bom asap",
+    ),
+    "eat_drink": (
+        "makan", "minum", "hirup", "kunyah", "gigit",
+        "jamah", "santap", "teguk", "telan",
+    ),
+    "use": ("guna", "gunakan", "pakai", "suntik", "telan"),
+}
+
+CONSUMABLE_SLOT_LABELS = {
+    "meal": "Hidangan",
+    "drink": "Minuman",
+    "elixir": "Eliksir",
+    "coating": "Salutan",
+    "narrative": "Aura",
+    "ooc_prep": "Luar Tempur",
+    "quick_belt": "Tali Pinggang Pantas",
+}
+
+CONSUMABLE_SUBROLE_LABELS = {
+    "recovery": "Pemulihan",
+    "remedy": "Penawar",
+    "offense": "Serangan",
+    "defense": "Pertahanan",
+    "mobility": "Ketangkasan",
+    "precision": "Ketepatan",
+    "barrier": "Perisai",
+    "sustain": "Daya Tahan",
+    "ward": "Perlindungan Unsur",
+    "mental_ward": "Perlindungan Minda",
+    "stealth": "Senyap",
+    "weapon_coating": "Salutan Senjata",
+    "aoe_damage": "Letupan Kawasan",
+    "single_damage": "Serangan Sasaran",
+    "aoe_cc": "Gangguan",
+    "stealth_escape": "Asap Pelarian",
+    "covert": "Sulit",
+    "nsfw_narrative": "Intim",
+    "vitality": "Hidangan Mengenyangkan",
+    "morale": "Sajian Penenang",
+    "agility": "Hidangan Ringan",
+    "endurance": "Bekalan Kembara",
+    "luxury": "Jamuan Mewah",
+    "focus": "Minuman Fokus",
+    "calm": "Teh Herba",
+    "refresh": "Minuman Sejuk",
+    "comfort": "Minuman Hangat",
+    "alcohol": "Minuman Keras",
+    "ceremonial": "Eliksir Istiadat",
+}
+
+CONSUMABLE_THERMAL_LABELS = {
+    "warming": "Menghangatkan",
+    "cooling": "Menyejukkan",
+    "drying": "Mengeringkan",
+}
+
+CONSUMABLE_STATUS_LABELS = {
+    "well_fed": "Kenyang",
+    "refreshed": "Segar",
+    "focused": "Fokus",
+    "tipsy": "Pening Sedikit",
+    "drunk": "Mabuk",
+    "drowsy": "Mengantuk",
+    "loosened": "Mulut Terbuka",
+    "scent_masked": "Bau Terlindung",
+    "pheromone_aura": "Aura Feromon",
+    "relaxed_and_warm": "Tenang & Hangat",
+    "aroused": "Terangsang",
+    "asleep": "Tertidur",
+}
+
+CONSUMABLE_FEEDBACK_TEMPLATES = {
+    "combat_ooc_only": "Makanan dan minuman hanya boleh diambil di luar pertempuran.",
+    "share_success": "Berkongsi {item} dengan {target}.",
+    "share_loved": "Berkongsi {item} dengan {target} — mereka sangat menyukainya!",
+    "share_declined": "Anda menikmati {item} sementara {target} menolak dengan sopan.",
+    "share_cap_reached": "Berkongsi {item} dengan {target} (anda berasa segar).",
+    "slot_replaced": "Menggantikan {prev} dengan {next}.",
+    "covert_dose_success": "Berjaya menyelitkan {item} kepada {target} secara diam-diam.",
+    "covert_dose_failed": "{target} menangkap anda cuba memasukkan {item}!",
+    "sobered_up": "Menghilangkan mabuk dan menenangkan deria anda.",
+    "study_shield_absorbed": "{drink} melindungi anda daripada Keletihan Belajar.",
+}

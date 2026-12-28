@@ -1324,3 +1324,88 @@ ANOMALOUS_MAGIC_LABELS = {
     "boss_overcast_telegraph": "过载施法蓄力中",
     "overcast_interrupted": "过载施法被打断！",
 }
+
+CONSUMABLE_VERB_KEYWORDS = {
+    "share": ("分享", "共享", "分着吃", "分着喝", "请喝", "请吃", "敬酒", "干杯", "分一份"),
+    "coat": ("涂抹", "淬毒", "涂油", "涂层", "附涂", "给武器涂"),
+    "dose": ("下药", "掺入", "偷偷加入", "迷晕", "暗中下药", "投药"),
+    "throw": ("投掷", "扔出", "抛掷", "引爆", "丢出", "扔烟雾弹"),
+    "eat_drink": ("吃", "喝", "啜饮", "咀嚼", "咬一口", "品尝", "进食", "畅饮", "吞服", "干掉"),
+    "use": ("使用", "服用", "饮下", "注射", "吞服"),
+}
+
+CONSUMABLE_SLOT_LABELS = {
+    "meal": "餐食",
+    "drink": "饮品",
+    "elixir": "灵药",
+    "coating": "涂层",
+    "narrative": "氛围",
+    "ooc_prep": "非战斗准备",
+    "quick_belt": "快捷腰带",
+}
+
+CONSUMABLE_SUBROLE_LABELS = {
+    "recovery": "恢复",
+    "remedy": "解毒剂",
+    "offense": "进攻",
+    "defense": "防御",
+    "mobility": "机动",
+    "precision": "精准",
+    "barrier": "护盾",
+    "sustain": "持续恢复",
+    "ward": "元素抗性",
+    "mental_ward": "精神抗性",
+    "stealth": "潜行",
+    "weapon_coating": "武器涂层",
+    "aoe_damage": "范围爆破",
+    "single_damage": "单体打击",
+    "aoe_cc": "干扰控制",
+    "stealth_escape": "烟雾脱身",
+    "covert": "隐蔽",
+    "nsfw_narrative": "亲密",
+    "vitality": "丰盛餐点",
+    "morale": "舒心甜点",
+    "agility": "精致轻食",
+    "endurance": "干粮补给",
+    "luxury": "珍馐盛宴",
+    "focus": "提神饮品",
+    "calm": "草药茶饮",
+    "refresh": "冰爽饮品",
+    "comfort": "暖心热饮",
+    "alcohol": "酒类",
+    "ceremonial": "仪式灵饮",
+}
+
+CONSUMABLE_THERMAL_LABELS = {
+    "warming": "暖身",
+    "cooling": "清凉",
+    "drying": "干爽",
+}
+
+CONSUMABLE_STATUS_LABELS = {
+    "well_fed": "饱足",
+    "refreshed": "神清气爽",
+    "focused": "专注",
+    "tipsy": "微醺",
+    "drunk": "醉酒",
+    "drowsy": "昏沉",
+    "loosened": "吐露心声",
+    "scent_masked": "气味掩蔽",
+    "pheromone_aura": "费洛蒙光环",
+    "relaxed_and_warm": "舒缓暖意",
+    "aroused": "情动",
+    "asleep": "沉睡",
+}
+
+CONSUMABLE_FEEDBACK_TEMPLATES = {
+    "combat_ooc_only": "食物与饮品只能在战斗外享用。",
+    "share_success": "与{target}分享了{item}。",
+    "share_loved": "与{target}分享了{item}——对方非常喜欢！",
+    "share_declined": "你享用了{item}，而{target}礼貌地谢绝了。",
+    "share_cap_reached": "与{target}分享了{item}（你感到精神焕发）。",
+    "slot_replaced": "已用{next}替换{prev}。",
+    "covert_dose_success": "悄无声息地将{item}掺给了{target}。",
+    "covert_dose_failed": "{target}发现你试图偷下{item}！",
+    "sobered_up": "驱散了醉意，恢复了清醒。",
+    "study_shield_absorbed": "{drink}为你抵挡了学习疲劳。",
+}

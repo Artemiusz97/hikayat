@@ -1337,3 +1337,102 @@ ANOMALOUS_MAGIC_LABELS = {
     "boss_overcast_telegraph": "Angekündigte Überladung",
     "overcast_interrupted": "Überladung unterbrochen!",
 }
+
+CONSUMABLE_VERB_KEYWORDS = {
+    "share": (
+        "teile", "teilen", "anstoßen", "spendiere",
+        "lade auf ein getränk ein", "essen teilen", "trinken teilen",
+    ),
+    "coat": (
+        "bestreiche", "beschichte", "waffe einölen", "klinge vergiften",
+        "klinge einreiben", "auftragen",
+    ),
+    "dose": (
+        "mische heimlich", "untermischen", "verabreiche",
+        "betäube", "kippe ins glas",
+    ),
+    "throw": (
+        "wirf", "werfe", "schleudere", "zünde", "rauchbombe werfen",
+    ),
+    "eat_drink": (
+        "iss", "esse", "essen", "trinke", "trinken", "nippe",
+        "kaue", "beiße", "nasche", "speise", "schlucke", "exen",
+    ),
+    "use": ("benutze", "verwende", "nimm ein", "injiziere", "schlucke"),
+}
+
+CONSUMABLE_SLOT_LABELS = {
+    "meal": "Mahlzeit",
+    "drink": "Getränk",
+    "elixir": "Elixier",
+    "coating": "Beschichtung",
+    "narrative": "Aura",
+    "ooc_prep": "Außerhalb Kampf",
+    "quick_belt": "Schnellgürtel",
+}
+
+CONSUMABLE_SUBROLE_LABELS = {
+    "recovery": "Erholung",
+    "remedy": "Heilmittel",
+    "offense": "Angriff",
+    "defense": "Verteidigung",
+    "mobility": "Beweglichkeit",
+    "precision": "Präzision",
+    "barrier": "Barriere",
+    "sustain": "Regeneration",
+    "ward": "Elementarschutz",
+    "mental_ward": "Geistesschutz",
+    "stealth": "Heimlichkeit",
+    "weapon_coating": "Waffenbeschichtung",
+    "aoe_damage": "Flächenschaden",
+    "single_damage": "Einzelziel",
+    "aoe_cc": "Störung",
+    "stealth_escape": "Rauchflucht",
+    "covert": "Verdeckt",
+    "nsfw_narrative": "Intim",
+    "vitality": "Deftige Mahlzeit",
+    "morale": "Seelentröster",
+    "agility": "Leichte Speise",
+    "endurance": "Reiseproviant",
+    "luxury": "Festmahl",
+    "focus": "Wachmacher",
+    "calm": "Kräuteraufguss",
+    "refresh": "Erfrischung",
+    "comfort": "Wärmendes Getränk",
+    "alcohol": "Spirituosen",
+    "ceremonial": "Zeremonielles Elixier",
+}
+
+CONSUMABLE_THERMAL_LABELS = {
+    "warming": "Wärmend",
+    "cooling": "Kühlend",
+    "drying": "Trocknend",
+}
+
+CONSUMABLE_STATUS_LABELS = {
+    "well_fed": "Gut genährt",
+    "refreshed": "Erfrischt",
+    "focused": "Fokussiert",
+    "tipsy": "Angeheitert",
+    "drunk": "Betrunken",
+    "drowsy": "Schläfrig",
+    "loosened": "Gelöste Zunge",
+    "scent_masked": "Duftmaskiert",
+    "pheromone_aura": "Pheromon-Aura",
+    "relaxed_and_warm": "Entspannt & Warm",
+    "aroused": "Erregt",
+    "asleep": "Schlafend",
+}
+
+CONSUMABLE_FEEDBACK_TEMPLATES = {
+    "combat_ooc_only": "Speisen und Getränke können nur außerhalb des Kampfes konsumiert werden.",
+    "share_success": "{item} mit {target} geteilt.",
+    "share_loved": "{item} mit {target} geteilt — hellauf begeistert!",
+    "share_declined": "Du genießt {item}, während {target} höflich ablehnt.",
+    "share_cap_reached": "{item} mit {target} geteilt (du fühlst dich erfrischt).",
+    "slot_replaced": "{prev} durch {next} ersetzt.",
+    "covert_dose_success": "{item} heimlich in {target}s Getränk gemischt.",
+    "covert_dose_failed": "{target} hat dich beim Verabreichen von {item} erwischt!",
+    "sobered_up": "Ernüchtert und die Sinne wieder geschärft.",
+    "study_shield_absorbed": "{drink} hat dich vor Lernmüdigkeit geschützt.",
+}

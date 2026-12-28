@@ -1339,3 +1339,104 @@ ANOMALOUS_MAGIC_LABELS = {
     "boss_overcast_telegraph": "Zapowiedziane Przeciążenie",
     "overcast_interrupted": "Przerwano Przeciążenie!",
 }
+
+CONSUMABLE_VERB_KEYWORDS = {
+    "share": (
+        "podziel się", "podzielić się", "poczęstuj", "poczęstować",
+        "wypijmy razem", "zjedzmy razem", "zaproponuj drinka",
+        "zaproponuj posiłek", "wznieś toast", "udostępnij posiłek",
+    ),
+    "coat": (
+        "posmaruj", "nałóż powłokę", "natrzyj ostrze", "zatruj ostrze",
+        "nasącz broń", "powlecz broń", "olejuj ostrze",
+    ),
+    "dose": (
+        "dosyp", "dolej", "podaj potajemnie", "podrzuć do napoju",
+        "zapraw napój", "uśpij",
+    ),
+    "throw": (
+        "rzuć", "rzucam", "ciśnij", "wyrzuć", "zdetonuj",
+        "rzuć granat", "rzuć bombę dymną",
+    ),
+    "eat_drink": (
+        "zjedz", "jem", "jedz", "wypij", "piję", "pij",
+        "łyknij", "przekąś", "skosztuj", "uczta", "sącz",
+    ),
+    "use": ("użyj", "używam", "zażyj", "wstrzyknij", "połknij"),
+}
+
+CONSUMABLE_SLOT_LABELS = {
+    "meal": "Posiłek",
+    "drink": "Napój",
+    "elixir": "Eliksir",
+    "coating": "Powłoka",
+    "narrative": "Aura",
+    "ooc_prep": "Poza walką",
+    "quick_belt": "Szybki Pas",
+}
+
+CONSUMABLE_SUBROLE_LABELS = {
+    "recovery": "Odnowa",
+    "remedy": "Odtrutka",
+    "offense": "Atak",
+    "defense": "Obrona",
+    "mobility": "Mobilność",
+    "precision": "Celność",
+    "barrier": "Bariera",
+    "sustain": "Regeneracja",
+    "ward": "Ochrona Żywiołów",
+    "mental_ward": "Ochrona Umysłu",
+    "stealth": "Skrytość",
+    "weapon_coating": "Powłoka Broni",
+    "aoe_damage": "Wybuch Obszarowy",
+    "single_damage": "Uderzenie Celowane",
+    "aoe_cc": "Zakłócenie",
+    "stealth_escape": "Zasłona Dymna",
+    "covert": "Skryte",
+    "nsfw_narrative": "Intymne",
+    "vitality": "Sycący Posiłek",
+    "morale": "Słodkie Pocieszenie",
+    "agility": "Lekkie Danie",
+    "endurance": "Racja Podróżna",
+    "luxury": "Wykwintna Uczta",
+    "focus": "Napar Skupienia",
+    "calm": "Napar Ziołowy",
+    "refresh": "Chłodzący Napój",
+    "comfort": "Ciepły Napój",
+    "alcohol": "Trunki",
+    "ceremonial": "Eliksir Rytualny",
+}
+
+CONSUMABLE_THERMAL_LABELS = {
+    "warming": "Rozgrzewające",
+    "cooling": "Chłodzące",
+    "drying": "Osuszające",
+}
+
+CONSUMABLE_STATUS_LABELS = {
+    "well_fed": "Najedzony",
+    "refreshed": "Orzeźwiony",
+    "focused": "Skupiony",
+    "tipsy": "Podchmielony",
+    "drunk": "Pijany",
+    "drowsy": "Senny",
+    "loosened": "Rozwiązany Język",
+    "scent_masked": "Zamaskowany Zapach",
+    "pheromone_aura": "Aura Feromonów",
+    "relaxed_and_warm": "Odprężony i Rozgrzany",
+    "aroused": "Podniecony",
+    "asleep": "Uśpiony",
+}
+
+CONSUMABLE_FEEDBACK_TEMPLATES = {
+    "combat_ooc_only": "Jedzenie i napoje można spożywać wyłącznie poza walką.",
+    "share_success": "Podzielono się: {item} z {target}.",
+    "share_loved": "Podzielono się: {item} z {target} — zachwyt!",
+    "share_declined": "Smakujesz {item}, podczas gdy {target} grzecznie odmawia.",
+    "share_cap_reached": "Podzielono się: {item} z {target} (czujesz odświeżenie).",
+    "slot_replaced": "Zastąpiono {prev} przez {next}.",
+    "covert_dose_success": "Po cichu dolano {item} osobie {target}.",
+    "covert_dose_failed": "{target} przyłapał cię na próbie podania {item}!",
+    "sobered_up": "Rozwiano upojenie i wyostrzono zmysły.",
+    "study_shield_absorbed": "{drink} osłonił cię przed Zmęczeniem Nauką.",
+}

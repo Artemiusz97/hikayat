@@ -837,6 +837,247 @@ def format_magic_context_cues(
     return f"[Magic Context: {'; '.join(clean_parts)}]"
 
 
+_CONSUMABLE_CUE_LEAK_RE = re.compile(
+    r"\[[A-Z_]*JSON\].*$|\b(?:DC|HP|MP)\b|\d+|%|×",
+    re.IGNORECASE | re.DOTALL,
+)
+
+_COATING_SENSORY_PHRASES: dict[str, str] = {
+    "fire": "weapon glistening with volatile flame coating",
+    "water": "weapon slick with tidal oil coating",
+    "wind": "weapon humming with gale-infused coating",
+    "earth": "weapon weighted with stone-tempered coating",
+    "ice": "weapon rimed with volatile frost coating",
+    "electric": "weapon crackling with charged arc coating",
+    "bio": "blade slick with venomous bio-toxin coating",
+    "arcane": "weapon shimmering with arcane oil coating",
+    "holy": "weapon gleaming with consecrated sacred coating",
+    "dark": "weapon veiled in shadow-laced coating",
+    "psychic": "weapon humming with mind-attuned coating",
+}
+
+_ELIXIR_SENSORY_PHRASES: dict[str, str] = {
+    "fury_elixir": "muscles taut with surging physical vigor",
+    "arcane_surge_elixir": "pulse humming with heightened arcane potency",
+    "ironhide_elixir": "skin braced with hardened resilience",
+    "reflex_stim": "nerves coiled for hair-trigger reflexes",
+    "precision_tonic": "gaze razor-sharp and steady",
+    "aegis_barrier_phial": "sheathed in a faint protective barrier",
+    "regeneration_salve": "vitality steadily mending beneath the surface",
+    "elemental_ward_tonic": "guarded by a subtle elemental ward",
+    "lucidity_stabilizer": "mind anchored in calm, unshakeable lucidity",
+    "shadow_veil_draught": "veiled by faint scent-masking herbs that muffle movement",
+}
+
+_MEAL_SENSORY_PHRASES: dict[str, str] = {
+    "hearty_meal": "well-fed and energized from a hearty meal",
+    "spiced_dish": "well-fed and energized by a spiced meal",
+    "sweet_comfort": "comforted and uplifted by a sweet treat",
+    "fresh_delicate": "light-footed and satisfied from a delicate meal",
+    "trail_ration": "sustained and steady from hearty provisions",
+    "gourmet_feast": "well-fed and buoyant from a lavish feast",
+}
+
+_DRINK_SENSORY_PHRASES: dict[str, str] = {
+    "caffeine_brew": "alert, sharp, and caffeinated",
+    "herbal_tea": "calm and centered from warm herbal tea",
+    "chilled_refresh": "cool, brisk, and refreshed",
+    "warm_comfort": "comforted and steady from a warm drink",
+    "ceremonial_elixir": "serenely focused and spirit-attuned",
+}
+
+_THERMAL_SENSORY_PHRASES: dict[str, str] = {
+    "warming": "warmed from within against the chill",
+    "cooling": "refreshed and cooled against the heat",
+    "drying": "dry and comfortable",
+}
+
+
+def _sanitize_consumable_cue_text(raw: Any, max_len: int = 120) -> str:
+    """Strip digits, percentages, stat/DC tokens, multipliers, and internal JSON tags."""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    text = re.sub(r"\[[A-Z_]*JSON\][^\n]*", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\b(?:DC|HP|MP)\b", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\d+(?:\.\d+)?\s*[×x%]?|[×x]\s*\d+(?:\.\d+)?|%|×", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"[\[\]{}()]+", " ", text)
+    text = re.sub(r"\s+", " ", text).strip(" ,;:-")
+    if not text or _CONSUMABLE_CUE_LEAK_RE.search(text):
+        return ""
+    if len(text) > max_len:
+        text = text[:max_len].rstrip()
+    return text
+
+
+def _coerce_raw_status_entries(raw_status: Any) -> list[Any]:
+    if isinstance(raw_status, str):
+        stripped = raw_status.strip()
+        if not stripped:
+            return []
+        try:
+            parsed = json.loads(stripped)
+            raw_status = parsed
+        except Exception:
+            raw_status = [stripped]
+    if isinstance(raw_status, dict):
+        return [raw_status]
+    if isinstance(raw_status, (list, tuple, set)):
+        return [e for e in raw_status if e]
+    return []
+
+
+def _extract_actor_consumable_cues(
+    raw_statuses: Any,
+    *,
+    is_npc: bool = False,
+) -> list[str]:
+    from mechanics.combat.status_effects import extract_status_effect_modifiers
+    from mechanics.system.elements import resolve_canonical_element
+
+    entries = _coerce_raw_status_entries(raw_statuses)
+    if not entries:
+        return []
+
+    cues: list[str] = []
+
+    def _add(phrase: str) -> None:
+        cleaned = _sanitize_consumable_cue_text(phrase)
+        if cleaned and cleaned not in cues:
+            cues.append(cleaned)
+
+    for entry in entries:
+        meta: Mapping[str, Any] = {}
+        mods: Mapping[str, Any] = {}
+        raw_name = ""
+        if isinstance(entry, Mapping):
+            meta = entry.get("metadata") if isinstance(entry.get("metadata"), Mapping) else {}
+            mods = meta.get("modifiers") if isinstance(meta.get("modifiers"), Mapping) else {}
+            raw_name = str(entry.get("name") or meta.get("raw_tag") or "").strip()
+        else:
+            raw_name = str(entry or "").strip()
+
+        clean_name = re.sub(r"\s*\[.*?\]", "", raw_name).strip().lower()
+        arch_id = str(meta.get("archetype_id") or "").strip().lower()
+        slot = str(meta.get("consumable_slot") or "").strip().lower()
+        folded = extract_status_effect_modifiers(entry)
+        thermal = str(
+            mods.get("thermal_effect")
+            or meta.get("thermal_effect")
+            or folded.get("thermal_effect")
+            or ""
+        ).strip().lower()
+
+        is_coating = bool(
+            slot == "coating"
+            or (isinstance(entry, Mapping) and (entry.get("is_weapon_coating") or meta.get("is_weapon_coating")))
+            or "coating" in clean_name
+            or arch_id in ("weapon_coating", "blade_venom")
+        )
+        if is_coating:
+            raw_elem = ""
+            if isinstance(entry, Mapping):
+                raw_elem = str(entry.get("element") or meta.get("element") or "").strip()
+            if not raw_elem:
+                raw_elem = _extract_coating_element_from_text(raw_name)
+            canon_elem = resolve_canonical_element(raw_elem) if raw_elem else ""
+            if arch_id == "blade_venom" or "venom" in str(meta.get("item_name") or "").lower():
+                _add(_COATING_SENSORY_PHRASES["bio"])
+            elif canon_elem in _COATING_SENSORY_PHRASES:
+                _add(_COATING_SENSORY_PHRASES[canon_elem])
+            else:
+                _add("weapon glistening with a volatile elemental coating")
+            continue
+
+        if clean_name == "well-fed" or slot == "meal":
+            if is_npc:
+                _add("well-fed and content")
+            else:
+                _add(_MEAL_SENSORY_PHRASES.get(arch_id, _MEAL_SENSORY_PHRASES["hearty_meal"]))
+        elif clean_name == "focused":
+            if is_npc:
+                _add("alert and focused")
+            else:
+                _add(_DRINK_SENSORY_PHRASES.get(arch_id, _DRINK_SENSORY_PHRASES["caffeine_brew"]))
+        elif clean_name == "refreshed":
+            if is_npc:
+                _add("refreshed and at ease")
+            else:
+                _add(_DRINK_SENSORY_PHRASES.get(arch_id, "refreshed and clear-headed"))
+        elif clean_name == "tipsy":
+            _add("pleasantly tipsy with loosened restraint and warm cheeks")
+        elif clean_name == "drunk":
+            _add("heavily intoxicated, slurring slightly and unsteady on their feet")
+        elif clean_name == "scent-masked" or arch_id == "shadow_veil_draught":
+            _add("veiled by faint scent-masking herbs that muffle movement")
+        elif clean_name == "pheromone aura" or arch_id == "pheromone_perfume":
+            _add("wrapped in subtle alluring warmth and lingering fragrance")
+        elif clean_name == "relaxed & warm" or arch_id == "warming_massage_oil":
+            _add("relaxed, supple, and warmed by soothing oil")
+        elif clean_name == "aroused" or arch_id == "aphrodisiac_elixir":
+            _add("flushed and visibly aroused")
+        elif clean_name == "drowsy":
+            _add("drowsy and heavy-lidded")
+        elif clean_name == "asleep":
+            _add("fast asleep and unresponsive")
+        elif clean_name == "loosened" or arch_id == "truth_serum":
+            _add("unusually candid and relaxed in conversation")
+        elif arch_id in _ELIXIR_SENSORY_PHRASES:
+            _add(_ELIXIR_SENSORY_PHRASES[arch_id])
+        elif is_npc and arch_id == "covert_toxin":
+            if clean_name == "poisoned":
+                _add("pale and visibly unwell")
+            elif clean_name == "weakened":
+                _add("visibly fatigued and unsteady")
+
+        if thermal in _THERMAL_SENSORY_PHRASES and not is_npc:
+            if not (thermal == "warming" and clean_name in ("relaxed & warm", "refreshed") and arch_id in ("herbal_tea", "warming_massage_oil")):
+                _add(_THERMAL_SENSORY_PHRASES[thermal])
+
+    return cues
+
+
+def format_qualitative_consumable_cues(
+    char: Mapping[str, Any] | None,
+    present_npcs: Sequence[Any] | None = None,
+) -> str:
+    """Format strictly qualitative, zero-number Narrator sensory cues for active consumable buffs and NPC states.
+
+    Emits zero digits, percentages, DC/HP/MP tokens, or ``[*_JSON]`` tags.
+    """
+    sections: list[str] = []
+
+    if isinstance(char, Mapping):
+        pc_cues = _extract_actor_consumable_cues(char.get("status_effects"), is_npc=False)
+        if pc_cues:
+            char_label = _sanitize_consumable_cue_text(char.get("name") or "", max_len=48)
+            prefix = f"Protagonist ({char_label})" if char_label else "Protagonist"
+            sections.append(f"{prefix}: {', '.join(pc_cues)}")
+
+    if present_npcs:
+        seen_npcs: set[str] = set()
+        for npc in present_npcs:
+            if not isinstance(npc, Mapping):
+                continue
+            npc_name = _sanitize_consumable_cue_text(npc.get("name") or "", max_len=48)
+            if not npc_name:
+                continue
+            low_n = npc_name.lower()
+            if low_n in seen_npcs:
+                continue
+            npc_cues = _extract_actor_consumable_cues(npc.get("status_effects"), is_npc=True)
+            if npc_cues:
+                seen_npcs.add(low_n)
+                sections.append(f"{npc_name}: {', '.join(npc_cues)}")
+
+    if not sections:
+        return ""
+    joined = _sanitize_consumable_cue_text("; ".join(sections), max_len=600)
+    if not joined:
+        return ""
+    return f"[Consumable Sensory Cues: {joined}]"
+
+
 def _character_sheet_text(
     char: dict,
     inventory: list | None = None,
@@ -1169,6 +1410,9 @@ def _character_sheet_text(
         magic_ctx_line = format_magic_context_cues(char, session=eff_session_ctx, inventory=inventory_list)
         if magic_ctx_line:
             lines.append(magic_ctx_line)
+        cons_cue_line = format_qualitative_consumable_cues(char, None)
+        if cons_cue_line:
+            lines.append(cons_cue_line)
     lines.append(
         f"STR {str_val} | PER {char.get('per_', 5)} | END {char.get('end_', 5)} | CHA {char.get('cha', 5)} | "
         f"INT {char.get('int_', 5)} | AGI {char.get('agi', 5)} | LUK {char.get('luk', 5)}"
@@ -2657,6 +2901,21 @@ def _scene_context_text(session_id: int, current_location: str,
             if ep_lines:
                 lines.append("[EPISTEMIC MATRIX — SCENE KNOWLEDGE FILTER (Z2 VOLATILE)]")
                 lines.extend(ep_lines)
+
+    _cue_char = _loaded_lead_char
+    if _cue_char is None and isinstance(session, dict):
+        _p_list = session.get("party") or (world.get("party") if isinstance(world, dict) else None)
+        if isinstance(_p_list, (list, tuple)) and _p_list:
+            _p0 = _p_list[0]
+            _cue_char = _p0[0] if isinstance(_p0, (tuple, list)) and _p0 else (_p0 if isinstance(_p0, dict) else None)
+        if _cue_char is None and session.get("turn_order"):
+            try:
+                _cue_char = db.get_character(session["turn_order"][0], session_id=session.get("id"))
+            except Exception:
+                _cue_char = None
+    _cons_scene_cues = format_qualitative_consumable_cues(_cue_char, current_npcs)
+    if _cons_scene_cues:
+        lines.append(_cons_scene_cues)
 
     return "\n".join(lines)
 
