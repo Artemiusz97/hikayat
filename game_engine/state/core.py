@@ -374,6 +374,22 @@ def resolve_pre_turn_vitals_and_resources(
             session_id=session_id or None,
         )
 
+    def _resolve_action_actor(act_dict: dict) -> dict:
+        act_char_obj = act_dict.get("char") if isinstance(act_dict.get("char"), dict) else {}
+        cand_uid = act_dict.get("user_id") or act_char_obj.get("user_id")
+        cand_name_actor = str(act_char_obj.get("name") or act_dict.get("character_name") or "").strip().lower()
+        resolved = None
+        if cand_uid is not None:
+            try:
+                resolved = char_by_uid.get(int(cand_uid))
+            except (ValueError, TypeError):
+                resolved = None
+        if resolved is None and cand_name_actor:
+            resolved = char_by_name.get(cand_name_actor)
+        if resolved is None:
+            resolved = party_chars[0]
+        return resolved
+
     actor_states: dict[int, dict] = {}
     _ensure_actor_state(party_chars[0])
 
@@ -424,19 +440,7 @@ def resolve_pre_turn_vitals_and_resources(
             continue
 
         # Resolve acting character for multiplayer co-op parity (D15)
-        act_char_obj = act.get("char") if isinstance(act.get("char"), dict) else {}
-        cand_uid = act.get("user_id") or act_char_obj.get("user_id")
-        cand_name_actor = str(act_char_obj.get("name") or act.get("character_name") or "").strip().lower()
-        acting_char = None
-        if cand_uid is not None:
-            try:
-                acting_char = char_by_uid.get(int(cand_uid))
-            except (ValueError, TypeError):
-                acting_char = None
-        if acting_char is None and cand_name_actor:
-            acting_char = char_by_name.get(cand_name_actor)
-        if acting_char is None:
-            acting_char = party_chars[0]
+        acting_char = _resolve_action_actor(act)
 
         actor_uid, a_st = _ensure_actor_state(acting_char)
         char_name = a_st["name"]
@@ -1453,12 +1457,7 @@ def resolve_pre_turn_vitals_and_resources(
                 user_acts = [
                     a for a in actions
                     if isinstance(a, dict)
-                    and int(
-                        a.get("user_id")
-                        or ((a.get("char") or {}).get("user_id") if isinstance(a.get("char"), dict) else None)
-                        or party_chars[0].get("user_id")
-                        or 0
-                    ) == pen_uid
+                    and int(_resolve_action_actor(a).get("user_id") or 0) == pen_uid
                 ]
                 if user_acts and all(a.get("_outcome_mp_penalty_staged") for a in user_acts):
                     continue

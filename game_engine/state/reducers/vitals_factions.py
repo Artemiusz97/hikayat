@@ -520,6 +520,8 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
                           )
               if hp_delta < 0:
                   hp_delta = auth_hazard_dmg if auth_hazard_dmg < 0 else 0
+              elif auth_hazard_dmg < 0:
+                  hp_delta = (hp_delta + auth_hazard_dmg) if hp_delta > 0 else auth_hazard_dmg
 
       # Currency Closed Loop + Gamble Wager Rule (D7)
       if gold_delta < 0:

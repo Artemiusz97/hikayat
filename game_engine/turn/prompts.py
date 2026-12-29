@@ -376,8 +376,31 @@ def _build_player_actions_text(actions: list, session: dict | None = None) -> st
 
         stat = a.get("stat") if isinstance(a, dict) else None
         check_obj = a.get("check") if isinstance(a, dict) else None
-        tier = getattr(check_obj, "tier", None) if check_obj else (check_obj.get("tier") if isinstance(check_obj, dict) else "success")
-        chance = getattr(check_obj, "chance", 100) if check_obj else (check_obj.get("chance", 100) if isinstance(check_obj, dict) else 100)
+        if isinstance(check_obj, dict):
+            raw_tier = check_obj.get("tier") or check_obj.get("result_tier")
+            if raw_tier is None and check_obj.get("succeeded") is not None:
+                raw_tier = "success" if check_obj.get("succeeded") else "fail"
+            chance = check_obj.get("chance", 100)
+        elif check_obj is not None:
+            raw_tier = getattr(check_obj, "tier", None) or getattr(check_obj, "result_tier", None)
+            if raw_tier is None and getattr(check_obj, "succeeded", None) is not None:
+                raw_tier = "success" if getattr(check_obj, "succeeded") else "fail"
+            chance = getattr(check_obj, "chance", 100)
+        else:
+            raw_tier = "success"
+            chance = 100
+
+        norm_tier = str(raw_tier or "success").strip().lower().replace("-", "_").replace(" ", "_")
+        if norm_tier in ("partial_success", "pyrrhic_success", "mixed_success"):
+            tier = "partial_success"
+        elif norm_tier in ("crit_fail", "critical_failure", "critical_fail"):
+            tier = "crit_fail"
+        elif norm_tier in ("fail", "failure"):
+            tier = "fail"
+        elif norm_tier in ("crit_success", "critical_success"):
+            tier = "crit_success"
+        else:
+            tier = norm_tier
 
         c_name_act = (a.get("char") or {}).get("name") if isinstance(a.get("char"), dict) and (a.get("char") or {}).get("name") else "the protagonist"
 
@@ -462,8 +485,8 @@ def _build_player_actions_text(actions: list, session: dict | None = None) -> st
 
 
 
-        check_obj = a.get("check")
-        chance_note = f" (success chance was {check_obj.chance}%)" if check_obj and hasattr(check_obj, "chance") else ""
+        has_chance = (isinstance(check_obj, dict) and check_obj.get("chance") is not None) or (check_obj is not None and hasattr(check_obj, "chance"))
+        chance_note = f" (success chance was {chance}%)" if has_chance else ""
         c_name = a["char"]["name"] if isinstance(a.get("char"), dict) and a["char"].get("name") else "You"
         scen_for_act = str((session.get("scenario") if isinstance(session, dict) else None) or "fantasy")
         is_recruit_act = (
