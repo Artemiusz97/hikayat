@@ -3634,6 +3634,8 @@ def _run_pre_turn_phase_impl(
             "that shape how the actions play out across `@@OUTCOME` and `@@NEXT`.\n"
         )
 
+    if isinstance(session, dict):
+        session["_pre_turn_tension_register"] = ""
     active_quests_str = ""
     if not _in_intimate_for_core and not _in_aftercare_for_core and not _in_desire_room:
         story_quest_context, side_bounties_context = _build_quest_and_bounty_directives(session, ctx, include_fow=False)

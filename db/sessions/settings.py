@@ -119,9 +119,10 @@ def get_settings(user_id: int) -> dict:
         if row:
             d = dict(row)
             raw_verb = d.get("verbosity")
-            d["verbosity"] = normalize_narration_style(raw_verb, allow_legacy_concise=True)
-            d["narrative_pacing"] = normalize_narrative_pacing(
-                d.get("narrative_pacing"), verbosity=raw_verb
+            eff_pacing = normalize_narrative_pacing(d.get("narrative_pacing"), verbosity=raw_verb)
+            d["narrative_pacing"] = eff_pacing
+            d["verbosity"] = normalize_narration_style(
+                raw_verb, allow_legacy_concise=(eff_pacing == "concise")
             )
             d["dialogue_mode"] = normalize_dialogue_mode(d.get("dialogue_mode"))
             d.setdefault("show_percentages", 1)

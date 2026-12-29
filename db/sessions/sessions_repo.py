@@ -254,9 +254,10 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
     d["scenario"] = d.get("scenario") or "fantasy"
     d["schema_epoch"] = int(d.get("schema_epoch") or 1)
     raw_verb = d.get("verbosity")
-    d["verbosity"] = normalize_narration_style(raw_verb, allow_legacy_concise=True)
-    d["narrative_pacing"] = normalize_narrative_pacing(
-        d.get("narrative_pacing"), verbosity=raw_verb
+    eff_pacing = normalize_narrative_pacing(d.get("narrative_pacing"), verbosity=raw_verb)
+    d["narrative_pacing"] = eff_pacing
+    d["verbosity"] = normalize_narration_style(
+        raw_verb, allow_legacy_concise=(eff_pacing == "concise")
     )
     d["dialogue_mode"] = normalize_dialogue_mode(d.get("dialogue_mode"))
     d.setdefault("show_enemy_hp", 1)
@@ -477,9 +478,10 @@ def _hydrate_session_meta_row(row: Any, conn: sqlite3.Connection, *, include_wor
     d["scenario"] = d.get("scenario") or "fantasy"
     d["schema_epoch"] = int(d.get("schema_epoch") or 1)
     raw_verb = d.get("verbosity")
-    d["verbosity"] = normalize_narration_style(raw_verb, allow_legacy_concise=True)
-    d["narrative_pacing"] = normalize_narrative_pacing(
-        d.get("narrative_pacing"), verbosity=raw_verb
+    eff_pacing = normalize_narrative_pacing(d.get("narrative_pacing"), verbosity=raw_verb)
+    d["narrative_pacing"] = eff_pacing
+    d["verbosity"] = normalize_narration_style(
+        raw_verb, allow_legacy_concise=(eff_pacing == "concise")
     )
     d["dialogue_mode"] = normalize_dialogue_mode(d.get("dialogue_mode"))
     d.setdefault("show_enemy_hp", 1)
@@ -897,6 +899,7 @@ def update_session(session_id: int, **kwargs):
         style_val = kwargs.pop("narrative_style")
         if style_val is not None:
             kwargs.setdefault("verbosity", style_val)
+    unlock_legacy_verbosity = False
     if kwargs.get("narrative_pacing") is not None:
         kwargs["narrative_pacing"] = normalize_narrative_pacing(kwargs["narrative_pacing"])
         if kwargs.get("verbosity") is not None:
@@ -905,6 +908,8 @@ def update_session(session_id: int, **kwargs):
                 if str(kwargs["verbosity"]).strip().lower() in ("concise", "direct")
                 else normalize_narration_style(kwargs["verbosity"])
             )
+        else:
+            unlock_legacy_verbosity = True
     elif kwargs.get("verbosity") is not None:
         raw_sess_v = str(kwargs["verbosity"]).strip().lower()
         if raw_sess_v in ("concise", "direct"):
@@ -1016,6 +1021,14 @@ def update_session(session_id: int, **kwargs):
                 elif not v:
                     v = None
             fields[col] = v
+
+        if unlock_legacy_verbosity:
+            cur_v_row = conn.execute(
+                "SELECT verbosity FROM sessions WHERE id=?",
+                (session_id,),
+            ).fetchone()
+            if cur_v_row and str(cur_v_row["verbosity"] or "").strip().lower() in ("concise", "direct"):
+                fields["verbosity"] = "normal"
 
         fields["updated_at"] = time.time()
 

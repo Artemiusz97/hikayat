@@ -197,6 +197,13 @@ _NATURAL_DIALOGUE_INSTRUCTION = (
     "to the chosen action—never invent multi-turn protagonist speeches or unsolicited decisions."
 )
 
+_OPENING_NATURAL_DIALOGUE_INSTRUCTION = (
+    "Context- and pacing-adaptive dialogue: keep quiet/solo/stealth beats purely prose or a brief muttered line, use terse urgent barks in combat, "
+    "and let NPCs drive natural spoken exchanges in social, investigation, and romance scenes (no hardcoded turn-count quota). "
+    "PLACEMENT & AGENCY: Keep protagonist spoken lines brief and faithful to the starting setup; let present NPCs drive spoken replies, "
+    "banter, and conversational momentum—never invent multi-turn protagonist speeches or unsolicited decisions."
+)
+
 DIALOGUE_INSTRUCTIONS: dict[str, str] = {
     "off": (
         "Narrative ONLY: zero spoken dialogue or quotation marks for any character; convey intent, emotion, and information strictly through "
@@ -222,6 +229,29 @@ DIALOGUE_INSTRUCTIONS: dict[str, str] = {
     "default": _NATURAL_DIALOGUE_INSTRUCTION,
     "concise": _NATURAL_DIALOGUE_INSTRUCTION,
     "atmospheric": _NATURAL_DIALOGUE_INSTRUCTION,
+}
+
+OPENING_DIALOGUE_INSTRUCTIONS: dict[str, str] = {
+    "off": DIALOGUE_INSTRUCTIONS["off"],
+    "natural": _OPENING_NATURAL_DIALOGUE_INSTRUCTION,
+    "rich": (
+        "Dialogue-forward novel prose: let character voices, subtext, teasing, and banter carry the scene woven smoothly into prose paragraphs "
+        "(no `**Name** *(action)*:` script prefixes and no walls of exposition; no rigid minimum exchange count). "
+        "PLACEMENT & AGENCY: Keep protagonist spoken lines brief and faithful to the starting setup; let present NPCs carry extended "
+        "banter and replies while keeping protagonist speech concise and faithful."
+    ),
+    "script": (
+        "Stage/visual-novel script formatting on distinct lines: `**Name** *(brief physical action or vocal tone)*: \"Quote\"`, "
+        "with ultra-brief connecting prose (no rigid minimum exchange count). "
+        "PLACEMENT & AGENCY: Keep protagonist script lines brief and faithful to the starting setup; let present NPCs drive script "
+        "exchanges and replies without auto-piloting extra protagonist decisions."
+    ),
+    "minimal": _OPENING_NATURAL_DIALOGUE_INSTRUCTION,
+    "balanced": _OPENING_NATURAL_DIALOGUE_INSTRUCTION,
+    "adaptive": _OPENING_NATURAL_DIALOGUE_INSTRUCTION,
+    "default": _OPENING_NATURAL_DIALOGUE_INSTRUCTION,
+    "concise": _OPENING_NATURAL_DIALOGUE_INSTRUCTION,
+    "atmospheric": _OPENING_NATURAL_DIALOGUE_INSTRUCTION,
 }
 
 OPENING_PACING_INSTRUCTIONS: dict[str, str] = {
@@ -391,14 +421,14 @@ def build_style_block(session: dict[str, Any] | None, *, kind: str = "turn") -> 
     sess = session if isinstance(session, dict) else {}
     style, pacing, dialogue_mode = resolve_style_and_pacing(sess)
     style_text = VERBOSITY_INSTRUCTIONS.get(style, VERBOSITY_INSTRUCTIONS["normal"])
-    dlg_text = DIALOGUE_INSTRUCTIONS.get(dialogue_mode, DIALOGUE_INSTRUCTIONS["natural"])
     if kind == "opening":
         style_text = _adapt_for_opening(style_text)
-        dlg_text = _adapt_for_opening(dlg_text)
+        dlg_text = OPENING_DIALOGUE_INSTRUCTIONS.get(dialogue_mode, OPENING_DIALOGUE_INSTRUCTIONS["natural"])
         pacing_text = OPENING_PACING_INSTRUCTIONS.get(pacing, OPENING_PACING_INSTRUCTIONS["adaptive"])
         choice_note = OPENING_CHOICE_INSTRUCTIONS.get(pacing, OPENING_CHOICE_INSTRUCTIONS["adaptive"])
         shield_text = OPENING_CANON_PERSISTENCE_SHIELD
     else:
+        dlg_text = DIALOGUE_INSTRUCTIONS.get(dialogue_mode, DIALOGUE_INSTRUCTIONS["natural"])
         pacing_text = NARRATIVE_PACING_INSTRUCTIONS.get(pacing, NARRATIVE_PACING_INSTRUCTIONS["adaptive"])
         choice_note = PACING_CHOICE_INSTRUCTIONS.get(pacing, PACING_CHOICE_INSTRUCTIONS["adaptive"])
         shield_text = CANON_PERSISTENCE_SHIELD
@@ -455,11 +485,10 @@ def get_narrative_requirements(
     )
     section_pacing = get_section_pacing_instructions(pacing)
     voice_line = VERBOSITY_INSTRUCTIONS.get(style, VERBOSITY_INSTRUCTIONS["normal"])
-    dlg_line = DIALOGUE_INSTRUCTIONS.get(d, DIALOGUE_INSTRUCTIONS["natural"])
 
     if kind == "opening":
         voice_line = _adapt_for_opening(voice_line)
-        dlg_line = _adapt_for_opening(dlg_line)
+        dlg_line = OPENING_DIALOGUE_INSTRUCTIONS.get(d, OPENING_DIALOGUE_INSTRUCTIONS["natural"])
         return (
             f"- {section_pacing['opening']}\n"
             f"- {voice_line}\n"
@@ -468,6 +497,7 @@ def get_narrative_requirements(
             f"- {OPENING_CANON_PERSISTENCE_SHIELD}"
         )
 
+    dlg_line = DIALOGUE_INSTRUCTIONS.get(d, DIALOGUE_INSTRUCTIONS["natural"])
     return (
         f"- {section_pacing['outcome']}\n"
         f"- {section_pacing['next']}\n"

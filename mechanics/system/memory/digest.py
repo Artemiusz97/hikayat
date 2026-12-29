@@ -316,17 +316,28 @@ def build_deterministic_arc_digest(raw_turns: list) -> dict:
         if latest_nxt and latest_nxt.lower() != latest_out.lower():
             latest_nxt_sents = _split_sentences(latest_nxt)
             if latest_nxt_sents:
-                closing_hook = _clip_digest_text(latest_nxt_sents[-1], 180)
+                raw_closing = str(latest_nxt_sents[-1] or "").strip()
                 latest_out_sents = _split_sentences(latest_out)
-                latest_out_lead = latest_out_sents[0] if latest_out_sents else ""
-                if (
-                    closing_hook
-                    and closing_hook.lower() != latest_out.lower()
-                    and closing_hook.lower() != latest_out_lead.lower()
-                    and closing_hook not in active_hooks
-                    and not any(closing_hook in existing for existing in active_hooks)
-                ):
-                    active_hooks.append(closing_hook)
+                latest_out_lead = str(latest_out_sents[0] or "").strip() if latest_out_sents else ""
+                latest_out_tail = str(latest_out_sents[-1] or "").strip() if latest_out_sents else ""
+                raw_closing_low = raw_closing.lower()
+                is_dup_outcome = bool(
+                    raw_closing_low
+                    and raw_closing_low
+                    in {
+                        latest_out.lower(),
+                        latest_out_lead.lower(),
+                        latest_out_tail.lower(),
+                    }
+                )
+                if raw_closing and not is_dup_outcome:
+                    closing_hook = _clip_digest_text(raw_closing, 180)
+                    if (
+                        closing_hook
+                        and closing_hook not in active_hooks
+                        and not any(closing_hook in existing for existing in active_hooks)
+                    ):
+                        active_hooks.append(closing_hook)
 
     max_bullets = max(MAX_WINDOW_DIGEST_BULLETS, len(filtered_turns))
     return {

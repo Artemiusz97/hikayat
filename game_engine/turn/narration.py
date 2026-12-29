@@ -287,10 +287,34 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         if isinstance(applied_snap.get("_physical_state"), dict)
         else (session.get("physical_state") if isinstance(session.get("physical_state"), dict) else {})
     )
+    _retry_flow = (
+        _retry_phys_state.get("intimacy_flow")
+        if isinstance(_retry_phys_state, dict) and isinstance(_retry_phys_state.get("intimacy_flow"), dict)
+        else {}
+    )
+    _retry_int_stage = str(_retry_flow.get("stage") or "").strip().upper()
+    _retry_prev_stage = str(_retry_flow.get("previous_stage") or _retry_flow.get("prev_stage") or "").strip().upper()
+    _retry_beat_intimate_stage = (
+        f"{_retry_prev_stage}->{_retry_int_stage}"
+        if (_retry_prev_stage and _retry_int_stage and _retry_prev_stage != _retry_int_stage)
+        else _retry_int_stage
+    )
+    _retry_cr_in_int = bool(
+        not _has_child_romance_block
+        and (
+            _retry_int_stage in ("S3", "S4", "S5")
+            or (
+                isinstance(_retry_phys_state, dict)
+                and isinstance(_retry_phys_state.get("excitement"), dict)
+                and _retry_phys_state["excitement"].get("active")
+            )
+        )
+    )
     retry_in_intimate = (
         not _has_child_romance_block
         and (
-            is_erotic_intimate_contact(str((_retry_phys_state or {}).get("intimate_contact") or ""))
+            _retry_cr_in_int
+            or is_erotic_intimate_contact(str((_retry_phys_state or {}).get("intimate_contact") or ""))
             or _is_intimate_turn(actions)
         )
     )
@@ -664,8 +688,6 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
     )
     bridge_dir = str(snapshot.get("chapter_bridge_directive") or "").strip() if isinstance(snapshot, dict) else ""
     bridge_directive = f"\n\n{bridge_dir}" if bridge_dir else ""
-    _retry_flow = _retry_phys_state.get("intimacy_flow") if isinstance(_retry_phys_state, dict) and isinstance(_retry_phys_state.get("intimacy_flow"), dict) else {}
-    _retry_int_stage = str(_retry_flow.get("stage") or "").strip().upper()
     _retry_int_up = applied_snap.get("intimate_update") if isinstance(applied_snap.get("intimate_update"), dict) else {}
     _retry_is_climax_beat = bool(
         _retry_int_up.get("player_newly_climaxed") or _retry_int_up.get("newly_climaxed_partners")
@@ -693,7 +715,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
             has_quest_complication=bool(_r_q_flags.get("has_complication")),
             tension_register=str(_retry_beat_inputs.get("tension_register") or ""),
             in_active_intimacy=bool(retry_in_intimate),
-            intimate_stage=_retry_int_stage,
+            intimate_stage=_retry_beat_intimate_stage,
             is_climax_beat=_retry_is_climax_beat,
             is_desire_setup=bool(_retry_beat_inputs.get("is_desire_setup")),
             enemies_defeated_count=int(_retry_beat_inputs.get("enemies_defeated_count") or 0),
@@ -721,7 +743,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
             cast_arrivals_count=0,
             cast_departures_count=0,
             in_active_intimacy=bool(retry_in_intimate),
-            intimate_stage=_retry_int_stage,
+            intimate_stage=_retry_beat_intimate_stage,
             is_climax_beat=_retry_is_climax_beat,
             is_desire_setup=False,
             enemies_defeated_count=len(applied_snap.get("dead_enemies") or ()),

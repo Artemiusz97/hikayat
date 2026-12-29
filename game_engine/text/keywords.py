@@ -1774,13 +1774,24 @@ _OFF_QUOTE_LATIN_VERBS = (
     "sagte|sagt|fragte|fragt|flüsterte|flüstert|antwortete|antwortet|"
     "murmelte|murmelt|rief|ruft|schrie|schreit|zischte|zischt|brummte|brummt|entgegnete|meinte"
 )
+_OFF_QUOTE_AUXILIARIES = (
+    "is|am|are|was|were|be|been|being|has|have|had|"
+    "will|would|could|should|might|may|can|must|do|did|does|"
+    "jest|są|był|była|było|byli|były|został|została|zostało|będzie|"
+    "ist|sind|war|waren|wird|werden|wurde|wurden|worden|hat|haben|hatte|hatten|sein|"
+    "telah|sudah|sedang|pernah|adalah|merupakan"
+)
 _OFF_QUOTE_CJK_VERBS = "说道|问道|低声说|轻声说|小声说|回道|回答|喊道|叫道|喃喃|叹道|说|问|低声|轻声|小声"
 _OFF_QUOTE_PRE_RE = re.compile(
     rf"(?:\b(?:{_OFF_QUOTE_LATIN_VERBS})\b(?:\s+(?:him|her|them|me|us|you|mu|jej|go|nya|ihm|ihr))?|(?:{_OFF_QUOTE_CJK_VERBS}))\s*[,:：\-—]?\s*$",
     re.IGNORECASE,
 )
 _OFF_QUOTE_POST_RE = re.compile(
-    rf"^\s*[,—\-]?\s*(?:(?:\w+\s+){{0,2}}\b(?:{_OFF_QUOTE_LATIN_VERBS})\b|[^\s。，！？\.\,\!\?]{{0,4}}(?:{_OFF_QUOTE_CJK_VERBS}))",
+    rf"^\s*[,—\-]?\s*(?:"
+    rf"(?:(?!\b(?:{_OFF_QUOTE_AUXILIARIES})\b)\w+\s+){{1,2}}\b(?:{_OFF_QUOTE_LATIN_VERBS})\b"
+    rf"|\b(?:{_OFF_QUOTE_LATIN_VERBS})\b(?!\s+(?:to|be|for|by|as|out\s+to)\b)"
+    rf"|[^\s。，！？\.\,\!\?]{{0,4}}(?:{_OFF_QUOTE_CJK_VERBS})"
+    rf")",
     re.IGNORECASE,
 )
 _OFF_QUOTE_SPAN_RE = re.compile(r'["“]([^"”\n]+)["”]|「([^」\n]+)」|『([^』\n]+)』')
@@ -1846,15 +1857,21 @@ def sanitize_dialogue_off_quotes(text: str) -> str:
 
         before = text[max(0, match.start() - 40):match.start()]
         after = text[match.end():min(len(text), match.end() + 40)]
-        adjacent_verb = bool(_OFF_QUOTE_PRE_RE.search(before) or _OFF_QUOTE_POST_RE.match(after))
+        pre_match = bool(_OFF_QUOTE_PRE_RE.search(before))
+        post_match = bool(_OFF_QUOTE_POST_RE.match(after))
 
         has_cjk = is_east_asian or bool(_OFF_QUOTE_CJK_CHAR_RE.search(stripped))
         if has_cjk:
             char_count = len(re.sub(r"\s+", "", stripped))
+            adjacent_verb = pre_match or post_match
             looks_spoken = (char_count >= 4 and bool(_OFF_QUOTE_EA_END_PUNCT_RE.search(stripped))) or adjacent_verb
         else:
             word_count = len(stripped.split())
-            looks_spoken = (word_count >= 4 and bool(_OFF_QUOTE_LATIN_END_PUNCT_RE.search(stripped))) or adjacent_verb
+            has_end_punct = bool(_OFF_QUOTE_LATIN_END_PUNCT_RE.search(stripped))
+            has_post_sep = bool(re.match(r"^\s*[,—\-]", after))
+            post_spoken = post_match and (has_end_punct or has_post_sep or word_count > 3)
+            adjacent_verb = pre_match or post_spoken
+            looks_spoken = (word_count >= 4 and has_end_punct) or adjacent_verb
 
         return inner if looks_spoken else match.group(0)
 

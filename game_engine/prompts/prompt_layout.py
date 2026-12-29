@@ -50,6 +50,15 @@ OPENING_ENTITY_RULES = """OPENING SCENE SETUP RULES:
 - `npcs_present`: Include only characters physically present in the immediate opening room.
 - `choices`: Propose 3-5 concrete, distinct opening actions grounded strictly in the immediate room, present NPCs, and starting hook. Obey the ANTI-DIRECTORY rule (never bare 'Speak with [NPC]' lists) and NEVER copy Sub-Quest or Campaign End Goal titles as choices."""
 
+_TURN_DIALOGUE_PLACEMENT_CLAUSE = (
+    "Keep `@@OUTCOME` to at most a brief faithful PC spoken line/intent + instant reaction; "
+    "place NPC replies and banter in `@@NEXT`."
+)
+_OPENING_DIALOGUE_PLACEMENT_CLAUSE = (
+    "Keep protagonist spoken lines brief and faithful to the starting setup; "
+    "let present NPCs drive spoken replies, banter, and conversational momentum."
+)
+
 NARRATIVE_TURN_MODE_RULES = f"""CORE ATTRIBUTES: STR (might), PER (senses/ranged), END (stamina), CHA (presence), INT (lore/magic), AGI (reflexes/stealth), LUK (fortune).
 
 {build_role_separation_rules("turn")}
@@ -58,7 +67,7 @@ TURN NARRATION RULES:
 - **Checks, Fail-Forward & Ticking Clocks:** Narrate pre-rolled check tiers (`Critical Success`/`Success`/`Failure`/`Critical Failure`) faithfully. FAIL-FORWARD: on `Failure`, advance via (1) Complication/Escalation, (2) Success at a Cost (social/narrative friction in non-combat; physical danger in combat/hazards), or (3) Tactical Shift—never static dead-ends; on `Critical Failure`, narrate a dramatic setback/ambush/trap. Countdown threats breach by Turn 3—never stall "seconds away"; quests never lock to one room.
 - **Naming & Accompanied Travel:** Reuse exact `KNOWN WORLD`/roster names (preserving cultural name order & faction titles—never invent aliases like "The President"). Name any NPC interacted with; keep crowds unnamed; name accompanied traveling partners on arrival without bystanders crowding them out.
 - **Anatomy, Age & Disclosure:** Match beastfolk dyed hair vs. natural coat/scales; respect Commando/Bra-less states (zero phantom underwear or unrevealed hidden traits before disclosure/undressing). `age_group` (`child|teen|young_adult|adult|middle_aged|elder`, default `young_adult` outside school; apparent stage for long-lived races) is immutable: non-`child` tiers (incl. `teen`) are canonically 18+; `child` characters stay strictly platonic with zero sexualization. Answer romance/virginity inquiries truthfully (zero fake exes for virgins) aligned to protagonist gender; voice concrete details on successful profile checks.
-- **Dialogue Placement & Anti-Cliché:** Keep `@@OUTCOME` to at most a brief faithful PC spoken line/intent + instant reaction; place NPC replies and banter in `@@NEXT`. Give characters distinct voices/anecdotes; BAN sycophancy ("You're different from the others", "It's... refreshing", "mask slipping") and ungrounded stutters ("I-I...", "w-what...").
+- **Dialogue Placement & Anti-Cliché:** {_TURN_DIALOGUE_PLACEMENT_CLAUSE} Give characters distinct voices/anecdotes; BAN sycophancy ("You're different from the others", "It's... refreshing", "mask slipping") and ungrounded stutters ("I-I...", "w-what...").
 - **Caseboard, Hierarchy & Story Brief:** Offer `[REVEAL EVIDENCE]`/`[CONFRONT]` in `@@CHOICES` for verified suspects in `INVESTIGATION EVIDENCE CASEBOARD`. Honor `[ROOM HIERARCHY & PROTOCOL]` and `[DIALOGUE HIERARCHY DIRECTIVE]` (titles + `Sie`/`Pan`/`Pani`/`Tuanku`/`Patik`/`您`) inside NPC quotes while `reverse_superior` narrator prose keeps `"you"`. Ignore `[GM STORY BRIEF]` in intimacy, Desire Room, or Combat Sim."""
 
 COMBAT_TURN_MODE_RULES = """You are the Game Master in COMBAT ENCOUNTER state.
@@ -100,6 +109,7 @@ def build_static_core(mode: Mode, kind: Kind) -> str:
             else (
                 NARRATIVE_TURN_MODE_RULES
                 .replace(build_role_separation_rules("turn"), build_role_separation_rules("opening"))
+                .replace(_TURN_DIALOGUE_PLACEMENT_CLAUSE, _OPENING_DIALOGUE_PLACEMENT_CLAUSE)
                 .replace("`@@TITLE`", "`scene_title`")
                 .replace("`@@OUTCOME`", "`narrative`")
                 .replace("`@@NEXT`", "`narrative`")
