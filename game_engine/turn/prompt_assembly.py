@@ -444,6 +444,32 @@ def build_zone3_social_directives(
             if stature_line:
                 lines.append(stature_line)
 
+    _z3_phys_pl = (sess.get("_physical_state") or sess.get("physical_state") or {}) if isinstance(sess, Mapping) else {}
+    _z3_flow_pl = _z3_phys_pl.get("intimacy_flow") if isinstance(_z3_phys_pl, Mapping) and isinstance(_z3_phys_pl.get("intimacy_flow"), Mapping) else {}
+    _z3_in_intimate = str(_z3_flow_pl.get("stage") or "").strip().upper() in ("S3", "S4", "S5") or (
+        bool((_z3_phys_pl.get("excitement") or {}).get("active"))
+        if isinstance(_z3_phys_pl, Mapping) and isinstance(_z3_phys_pl.get("excitement"), Mapping)
+        else False
+    )
+    if not _z3_in_intimate:
+        _pl_char_z3 = meta.get("acting_char") if isinstance(meta.get("acting_char"), Mapping) else None
+        if _pl_char_z3 is None and isinstance(sess, Mapping):
+            _pl_list_z3 = sess.get("party") or sess.get("players")
+            if isinstance(_pl_list_z3, list) and _pl_list_z3:
+                _p0_z3 = _pl_list_z3[0]
+                _pl_char_z3 = _p0_z3[0] if isinstance(_p0_z3, (list, tuple)) and _p0_z3 and isinstance(_p0_z3[0], Mapping) else (_p0_z3 if isinstance(_p0_z3, Mapping) else None)
+        if _pl_char_z3 is None and isinstance(meta.get("party"), list) and meta["party"]:
+            _pm0 = meta["party"][0]
+            _pl_char_z3 = _pm0[0] if isinstance(_pm0, (list, tuple)) and _pm0 and isinstance(_pm0[0], Mapping) else (_pm0 if isinstance(_pm0, Mapping) else None)
+        if isinstance(_pl_char_z3, Mapping):
+            _apt_z3_line = _build_player_non_combat_aptitude_cue_line(
+                _pl_char_z3,
+                _pl_char_z3.get("equipped_items") or _pl_char_z3.get("inventory"),
+                scen_key,
+            )
+            if _apt_z3_line:
+                lines.append(_apt_z3_line)
+
     brushoffs = list(meta.get("_social_brushoff_npcs") or ())
     if brushoffs:
         b_names = _format_prose_name_list([_sanitize_zone3_social_text(n) for n in brushoffs if _sanitize_zone3_social_text(n)])
@@ -488,6 +514,60 @@ def build_zone3_social_directives(
     if not lines:
         return ""
     return "[SOCIAL & VOICE DIRECTIVES]:\n" + "\n".join(lines) + "\n"
+
+
+def _build_player_non_combat_aptitude_cue_line(
+    char: Mapping[str, Any] | None,
+    equipped_items: Any = None,
+    scenario: str = "",
+) -> str:
+    """Emit at most one compact zero-digit Zone-3 qualitative cue for active non-combat flavor flags."""
+    if not isinstance(char, Mapping) or not char:
+        return ""
+    try:
+        from content.scenario_data import is_non_combat_scenario
+        from mechanics.attributes import evaluate_attribute_passives
+        from mechanics.combat.attributes import compute_effective_special_modifiers
+
+        eq_list = [
+            it for it in (equipped_items or ())
+            if isinstance(it, Mapping) and (it.get("equipped") or it.get("is_equipped") or "equipped" not in it)
+        ]
+        spec = compute_effective_special_modifiers(char, eq_list)
+        eff_st = spec.get("effective") or {}
+        base_st = char.get("_base_stats") if isinstance(char.get("_base_stats"), Mapping) else (spec.get("base") or {})
+        nc_mods = evaluate_attribute_passives(
+            eff_st,
+            base_st,
+            actor_role="player",
+            is_non_combat=is_non_combat_scenario(str(scenario or char.get("scenario") or "")),
+        ).get("non_combat_mods") or {}
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return ""
+
+    flag_phrases: list[tuple[str, str]] = [
+        ("physical_challenge_dominance", "commanding physical ease"),
+        ("mundane_labor_effortless", "effortless physical endurance"),
+        ("awkward_scene_disengage", "graceful exits from tense moments"),
+        ("effortless_timing", "effortless timing and poise"),
+        ("auto_spot_contradictions", "quick to spot contradictions"),
+        ("early_mood_shift_read", "attuned to subtle mood shifts"),
+        ("effortless_motive_read", "uncanny read on motives"),
+        ("effortless_crowd_rapport", "natural crowd rapport"),
+        ("awkward_slip_recovery", "smooth recovery from awkward slips"),
+    ]
+    active_phrases = [phrase for key, phrase in flag_phrases if nc_mods.get(key)][:3]
+    if not active_phrases:
+        return ""
+    joined = ", ".join(active_phrases)
+    clean = re.sub(r"\[[A-Z0-9_]*JSON\]", "", joined, flags=re.IGNORECASE)
+    clean = re.sub(r"\d+", "", clean)
+    clean = " ".join(clean.split())
+    if not clean:
+        return ""
+    return f"- Player Aptitudes: {clean}."
 
 
 def _build_npc_stature_cue_line(

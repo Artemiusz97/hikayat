@@ -320,8 +320,27 @@ def award_post_combat_auto_loot(
     for idx_lc, c_dict in enumerate(living_chars):
         p_nm = str(c_dict["name"]).strip()
         p_lvl = max(1, int(c_dict.get("level", 1) or 1))
-        p_luk = int(c_dict.get("luk", c_dict.get("luk_", 5)) or 5)
-        luk_bp_mods = evaluate_attribute_passives(c_dict, c_dict, actor_role="player", is_non_combat=False)["combat_mods"]
+        from mechanics.combat.attributes import compute_effective_special_modifiers
+        _loot_uid = c_dict.get("user_id")
+        _pre_eq_map = session.get("_preloaded_equipment_by_uid") if isinstance(session, Mapping) else None
+        _loot_eq: list[Any] = []
+        if _loot_uid and isinstance(_pre_eq_map, Mapping):
+            try:
+                _eq_r = _pre_eq_map.get(int(_loot_uid))
+                if isinstance(_eq_r, Mapping):
+                    _loot_eq = [dict(v) for v in _eq_r.values() if isinstance(v, Mapping)]
+                elif isinstance(_eq_r, (list, tuple)):
+                    _loot_eq = [dict(v) for v in _eq_r if isinstance(v, Mapping)]
+            except (TypeError, ValueError):
+                _loot_eq = []
+        if not _loot_eq and isinstance(c_dict.get("equipped_items"), (list, tuple)):
+            _loot_eq = [dict(v) for v in c_dict["equipped_items"] if isinstance(v, Mapping)]
+        _sc_loot = c_dict.get("_spirit_court_stat_bonuses") if isinstance(c_dict.get("_spirit_court_stat_bonuses"), Mapping) else None
+        _spec_loot = compute_effective_special_modifiers(c_dict, _loot_eq, spirit_court_bonuses=_sc_loot)
+        _eff_loot = _spec_loot.get("effective") or c_dict
+        _base_loot = c_dict.get("_base_stats") if isinstance(c_dict.get("_base_stats"), Mapping) else (_spec_loot.get("base") or c_dict)
+        p_luk = max(1, int(_eff_loot.get("LUK", c_dict.get("luk", c_dict.get("luk_", 1))) or 1))
+        luk_bp_mods = evaluate_attribute_passives(_eff_loot, _base_loot, actor_role="player", is_non_combat=False)["combat_mods"]
         uncommon_loot_b = float(luk_bp_mods.get("uncommon_loot_weight_bonus", 0.0) or 0.0)
         rare_loot_b = float(luk_bp_mods.get("rare_loot_weight_bonus", 0.0) or 0.0)
         mythic_loot_b = float(luk_bp_mods.get("mythic_loot_weight_bonus", 0.0) or 0.0)

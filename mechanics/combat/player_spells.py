@@ -587,10 +587,6 @@ def resolve_player_spell_action(
         )
         if is_anom_combat and eff_spell.get("is_awakened_innate") and mp_cost > 0 and int(t_mods.get("mp_discount", 0) or 0) > 0:
             mp_cost = max(1, mp_cost - int(t_mods["mp_discount"]))
-    # Archmind (INT 11): -15% spell MP cost reduction (min 1)
-    sp_mp_pct_red = float(player_attrs.get("spell_mp_pct_reduction", 0.0) or 0.0)
-    if mp_cost > 0 and sp_mp_pct_red > 0.0 and not is_basic_action:
-        mp_cost = max(1, int(round(mp_cost * (1.0 - min(0.50, sp_mp_pct_red)))))
 
     if mp_cost > 0 and not action.get("_mp_already_deducted"):
         old_mp = int(acting_char_data.get("mp", 0) or 0)
@@ -904,8 +900,7 @@ def resolve_player_spell_action(
                 gained_ls = max(0, acting_char_data["hp"] - old_h_ls)
                 if gained_ls > 0:
                     player_heal_by_name[acting_char_name] = player_heal_by_name.get(acting_char_name, 0) + gained_ls
-        rx_burst_mult = 1.0 + max(0.0, float(player_attrs.get("reaction_burst_bonus_pct", 0.0) or 0.0))
-        rx_hit_dmg = max(1, int(round(hit_dmg * cm_reaction_mult * catalytic_rx_mult * rx_burst_mult)))
+        rx_hit_dmg = max(1, int(round(hit_dmg * cm_reaction_mult * catalytic_rx_mult)))
         rx = apply_elemental_reaction_on_hit(
             m_tgt,
             dmg_type_str,
@@ -1545,10 +1540,17 @@ def resolve_player_spell_action(
             combat_log.append(f"💨 **{acting_char_name}** cast **{eff_spell['name']}** on **{target_enemy['name']}**, but the hex missed!")
         else:
             tier_curse_mult = 1.25 if tier == "crit_success" else (glance_floor if (target_type == "aoe" and tier in ("fail", "failure", "crit_fail")) else 1.0)
-            debuff_pct = max(1, int(round(float(eff_spell.get("debuff_pct", 0.15) or 0.15) * emp_mult * empowered_rune_mult * cm_buff_mult * tier_curse_mult * 100)))
+            st_pot_mult = 1.0 + max(0.0, float(player_attrs.get("status_potency_pct", player_attrs.get("spell_status_potency", 0.0)) or 0.0))
+            debuff_pct = max(
+                1,
+                min(
+                    50,
+                    int(round(float(eff_spell.get("debuff_pct", 0.15) or 0.15) * emp_mult * empowered_rune_mult * cm_buff_mult * tier_curse_mult * st_pot_mult * 100)),
+                ),
+            )
             dot_val = 0
             if eff_spell.get("dot_damage"):
-                dot_val = max(1, int(round(float(eff_spell["dot_damage"]) * emp_mult * empowered_rune_mult * cm_power_mult * tier_curse_mult)))
+                dot_val = max(1, int(round(float(eff_spell["dot_damage"]) * emp_mult * empowered_rune_mult * cm_power_mult * tier_curse_mult * st_pot_mult)))
             init_pen = int(round(float(eff_spell.get("init_penalty", 0) or 0) * cm_buff_mult))
             stat_t = str(eff_spell.get("stat_target") or "ATK").upper()
             eff_str = _format_scaled_status_tag(
@@ -1649,12 +1651,13 @@ def resolve_player_spell_action(
         s_mp = int(template.get("max_mp", 25) or 25)
         s_name = template.get("name", "Summoned Minion")
         stat_weights = template.get("stat_weights")
+        _s_stat_fb = min(10, 3 + max(0, (c_lvl - 1) // 5))
         base_stats = (
             dict(stat_weights)
             if isinstance(stat_weights, dict)
             else {
-                "STR": 4 + c_lvl, "AGI": 4 + c_lvl, "INT": 4 + c_lvl,
-                "PER": 4 + c_lvl, "END": 4 + c_lvl, "CHA": 1, "LUK": 1,
+                "STR": _s_stat_fb, "AGI": _s_stat_fb, "INT": _s_stat_fb,
+                "PER": _s_stat_fb, "END": _s_stat_fb, "CHA": 1, "LUK": 1,
             }
         )
         tmpl_loadout = template.get("combat_loadout")

@@ -1080,9 +1080,10 @@ def parse_equipment_metadata(item: dict) -> dict:
 
 def reconcile_character_outcomes(char: dict, outcome: dict, is_non_combat: bool = False, allow_mp_loss: bool = True, allow_gold_loss: bool = True) -> dict:
     """Deterministically validates and bounds HP/MP/Gold deltas and status effects reported by LLM or engine."""
-    max_hp = char.get("max_hp", derive_hp(char.get("end_", 1)))
+    c_lvl = max(1, int(char.get("level") or 1))
+    max_hp = char.get("max_hp", derive_hp(char.get("end_", 1), c_lvl))
     _raw_max_mp = char.get("max_mp")
-    max_mp = _raw_max_mp if _raw_max_mp is not None else derive_mp(char.get("end_") or 1, char.get("int_") or 1)
+    max_mp = _raw_max_mp if _raw_max_mp is not None else derive_mp(char.get("end_") or 1, char.get("int_") or 1, c_lvl)
     
     current_hp = char.get("hp", max_hp)
     current_mp = char.get("mp", max_mp)

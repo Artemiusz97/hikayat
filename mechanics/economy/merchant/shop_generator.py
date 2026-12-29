@@ -1040,6 +1040,7 @@ async def generate_merchant_shop(
     is_phone_shop: bool = False,
     merchant_type: str = "general_merchant",
     store_mode: str | None = None,
+    rare_find_bonus: float = 0.0,
 ) -> dict:
     """Generate shop stock and rumors via LLM or deterministic catalog for a specific merchant archetype."""
     names = ", ".join(char["name"] for char, _ in party)
@@ -1184,7 +1185,8 @@ async def generate_merchant_shop(
         and effective_store_mode != "school_mart"
     )
     priv_bonus = bool(shop_ctx.get("private_agency_bonus", False))
-    party_level = max(1, int(cal_shop_ctx.get("party_level") or 1))
+    _rare_b_clamped = min(0.25, max(0.0, float(rare_find_bonus or 0.0)))
+    party_level = max(1, int(cal_shop_ctx.get("party_level") or 1)) + int(round(_rare_b_clamped * 20))
 
     if _is_llm_mocked:
         result = await call_llm_json(system_prompt, user_prompt, temperature=0.8,

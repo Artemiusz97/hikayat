@@ -10,7 +10,7 @@ truth directives for LLM narration.
 from contextlib import nullcontext
 from collections.abc import Mapping
 import re
-from typing import Dict, Any, Optional, List, Tuple
+from typing import Dict, Any, Optional, List, Sequence, Tuple
 
 import db
 
@@ -1295,8 +1295,9 @@ def compute_choice_stealth_odds(
     )
     preview_dc_mod = _resolve_preview_stealth_dc_modifier(session)
 
+    eff_stealth_stats = _build_effective_stealth_actor_stats(actor_char, equipped_items, session)
     odds = calculate_opposed_stealth_odds(
-        actor_stats=actor_char.get("stats") or actor_char,
+        actor_stats=eff_stealth_stats,
         target_per=target_per,
         equipped_items=filter_equipped_stealth_items(equipped_items),
         current_minute=curr_min,
@@ -1314,6 +1315,49 @@ def compute_choice_stealth_odds(
         target_statuses=target_statuses,
     )
     return int(odds["success_chance"])
+
+
+def _build_effective_stealth_actor_stats(
+    actor_char: Mapping[str, Any],
+    equipped_items: Optional[Sequence[Dict[str, Any]]],
+    session: Optional[Mapping[str, Any]],
+) -> Dict[str, Any]:
+    """Compute effective AGI/LUK plus AGI 4/7/11 stealth breakpoint modifiers for preview and roll parity."""
+    from content.scenario_data import is_non_combat_scenario
+    from mechanics.attributes import evaluate_attribute_passives
+    from mechanics.combat.attributes import compute_effective_special_modifiers
+
+    eq_filt = filter_equipped_stealth_items(equipped_items)
+    spec = compute_effective_special_modifiers(actor_char, eq_filt)
+    eff_map = dict(spec.get("effective") or {})
+    base_map = (
+        dict(actor_char["_base_stats"])
+        if isinstance(actor_char.get("_base_stats"), Mapping)
+        else dict(spec.get("base") or {})
+    )
+    scen_s = str((session or {}).get("scenario") or actor_char.get("scenario") or "fantasy")
+    is_nc = is_non_combat_scenario(scen_s)
+    passives = evaluate_attribute_passives(eff_map, base_map, actor_role="player", is_non_combat=is_nc)
+    nc_mods = passives.get("non_combat_mods") or {}
+    c_mods = passives.get("combat_mods") or {}
+    edges = passives.get("check_edges") or {}
+    st_bonus = int((nc_mods if is_nc else c_mods).get("stealth_bonus", 0) or 0)
+    st_noise_delta = int(nc_mods.get("stealth_noise_delta", 0) or 0)
+    st_edge = int(edges.get("stealth", 0) or 0)
+
+    out = dict(actor_char.get("stats") or actor_char)
+    if actor_char.get("status_effects") is not None and "status_effects" not in out:
+        out["status_effects"] = actor_char.get("status_effects")
+    out["AGI"] = max(1, int(eff_map.get("AGI", out.get("AGI", out.get("agi", 1))) or 1))
+    out["agi"] = out["AGI"]
+    out["LUK"] = max(1, int(eff_map.get("LUK", out.get("LUK", out.get("luk", 1))) or 1))
+    out["luk"] = out["LUK"]
+    out["_bp_stealth_bonus"] = st_bonus
+    out["_bp_stealth_noise_delta"] = st_noise_delta
+    out["_bp_stealth_edge"] = st_edge
+    out["_bp_zero_crit_fail_at_50"] = bool(nc_mods.get("zero_crit_fail_at_50_pct_odds"))
+    out["_bp_crit_fail_soften"] = float(nc_mods.get("non_combat_crit_fail_soften", 0.0) or 0.0)
+    return out
 
 
 def resolve_stealth_action(
@@ -1336,7 +1380,7 @@ def resolve_stealth_action(
     """
     st = get_session_stealth_state(session)
     eff_uid = user_id if user_id is not None else actor_char.get("user_id")
-    actor_stats = actor_char.get("stats") or actor_char
+    actor_stats = _build_effective_stealth_actor_stats(actor_char, equipped_items, session)
 
     target_name = str(
         action_data.get("target_npc")
@@ -1391,6 +1435,8 @@ def resolve_stealth_action(
         weather_modifiers=weather_mods,
         season=season_key,
         target_statuses=target_statuses,
+        zero_crit_fail_at_50=bool(actor_stats.get("_bp_zero_crit_fail_at_50")),
+        crit_fail_soften_chance=float(actor_stats.get("_bp_crit_fail_soften", 0.0) or 0.0),
     )
 
     new_meter, new_stage = accumulate_detection(

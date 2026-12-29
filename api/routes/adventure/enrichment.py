@@ -141,6 +141,34 @@ def heal_session_before_projection(
                 db.grant_or_relocate_starter_quarters(sid_val)
     except Exception:
         pass
+    try:
+        from mechanics.world.venues.venue_seeder import (
+            ensure_roaming_merchants_seeded,
+            ensure_venue_staff_seeded,
+        )
+
+        _heal_scen = str(session.get("scenario") or "")
+        _heal_turn = int(session.get("turn_count") or 0)
+        ensure_roaming_merchants_seeded(
+            sid_val,
+            scen_key=_heal_scen,
+            turn_number=_heal_turn,
+            session=session,
+        )
+        _heal_nid = str(session.get("current_node_id") or "").strip()
+        if _heal_nid:
+            ensure_venue_staff_seeded(
+                sid_val,
+                _heal_nid,
+                scen_key=_heal_scen,
+                current_day=int(session.get("current_day") or 1),
+                turn_number=_heal_turn,
+                session=session,
+            )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
     return pre_agent_roster
 
 
@@ -2430,6 +2458,7 @@ def _enrich_session_for_client_body(
             nodes=_cal_nodes,
             actor_char=char or {},
         )
+        session["seasonal_mechanics_context"] = _s3_ctx
         session["active_conditions"] = _s3_ctx["active_conditions"]
         session["weather_comfort"] = {
             **_s3_ctx["player_comfort"],
@@ -2437,6 +2466,15 @@ def _enrich_session_for_client_body(
             "duo_umbrella": _s3_ctx["duo_umbrella"],
         }
         session["seasonal_mechanics_intensity"] = _s3_ctx["intensity"]
+        if uid and isinstance(session.get("choices"), list) and session["choices"]:
+            session["choices"] = enrich_choices_with_odds(
+                session["choices"],
+                uid,
+                session=session,
+                char=char,
+                user_settings=user_settings,
+                inv=char_inv,
+            )
         _cal_wday_name = str(_cal_date.get("weekday_name") or session.get("day_name") or "Monday")
         _cal_wday_idx = int(_cal_date.get("weekday_index") or 0)
         session["day_name"] = _cal_wday_name

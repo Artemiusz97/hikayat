@@ -26,16 +26,21 @@ def make_sparring_monster(incumbent_name: str, avg_level: int, scen_key: str) ->
     HP is scaled so the fight lasts 2-4 rounds. The monster does NOT award
     gold/XP and does NOT enter the loot tables.
     """
+    from content import scenario_data
+    from mechanics.attributes import compute_role_vitals
     from mechanics.combat.enemies import build_monster_stat_sheet
     level = max(1, avg_level + 1)  # Incumbent is slightly stronger
-    max_hp = 30 + level * 10
-    stats = build_monster_stat_sheet(level, "Duelist")
+    stats = build_monster_stat_sheet(level, "Skirmisher")
+    is_mundane = not scenario_data.is_magic_enabled_scenario(scen_key)
+    max_hp, max_mp = compute_role_vitals(level, stats, role_tier="standard", is_mundane=is_mundane)
     return {
         "name": incumbent_name,
         "level": level,
+        "archetype": "Skirmisher",
         "hp": max_hp,
         "max_hp": max_hp,
-        "mp": 0,
+        "mp": max_mp,
+        "max_mp": max_mp,
         "stats": stats,
         "status_effects": [],
         "sparring": True,       # Non-lethal flag

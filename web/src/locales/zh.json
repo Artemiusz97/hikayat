@@ -4676,6 +4676,7 @@
     "debug_unmasked_badge": "调试 · 已揭晓",
     "stage_0_hint": "深化好感、仔细审视或提升感知，即可识破对方最突出的长处。",
     "stage_1_hint": "已识破主要长处。好感达到 50+、入队、同阵营或战斗扫描可揭晓全部 7 项属性。",
+    "hidden_stature_sensed": "鹰眼直觉：对方的镇定显得过于老练——表面之下另有深藏。",
     "stature_bands": {
       "untested": "初出茅庐",
       "seasoned": "历练老道",

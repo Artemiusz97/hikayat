@@ -37,9 +37,13 @@ def _resolve_effective_caps(
     session_id: Optional[int],
 ) -> Tuple[int, int]:
     """Return `(effective_max_hp, effective_max_mp)` including equipped gear and active status bonuses."""
+    from content import character_data as cd
     c_dict = dict(char) if isinstance(char, Mapping) else {}
-    base_hp = max(1, int(c_dict.get("max_hp") or c_dict.get("hp") or 100))
-    base_mp = max(0, int(c_dict.get("max_mp") if c_dict.get("max_mp") is not None else 50))
+    c_lvl_cap = max(1, int(c_dict.get("level") or 1))
+    _fb_hp = cd.derive_hp(int(c_dict.get("end_") or 1), c_lvl_cap)
+    _fb_mp = cd.derive_mp(int(c_dict.get("end_") or 1), int(c_dict.get("int_") or 1), c_lvl_cap)
+    base_hp = max(1, int(c_dict.get("max_hp") or c_dict.get("hp") or _fb_hp))
+    base_mp = max(0, int(c_dict.get("max_mp") if c_dict.get("max_mp") is not None else _fb_mp))
     if not user_id or not c_dict:
         return base_hp, base_mp
     try:
@@ -860,8 +864,20 @@ def evaluate_gift_reaction(
     item_name = item.get("name", "Gift")
     tier = parse_item_tier(item)
     char = db.get_character(user_id, session_id=session_id) or {}
-    player_cha = char.get("cha", 10)
-    player_luk = char.get("luk", 10)
+    from mechanics.attributes import evaluate_attribute_passives
+    from mechanics.combat.attributes import compute_effective_special_modifiers
+
+    _gift_eq_map = db.get_equipment(user_id, char=char, session_id=session_id) or {} if char else {}
+    _gift_eq_items = [dict(v) for v in _gift_eq_map.values() if isinstance(v, dict)]
+    _gift_spec = compute_effective_special_modifiers(char, _gift_eq_items)
+    _gift_eff = _gift_spec.get("effective") or {}
+    _gift_base = char.get("_base_stats") if isinstance(char.get("_base_stats"), Mapping) else (_gift_spec.get("base") or {})
+    _gift_passives = evaluate_attribute_passives(_gift_eff, _gift_base, actor_role="player", is_non_combat=True)
+    _gift_edges = _gift_passives.get("check_edges") or {}
+    _gift_nc = _gift_passives.get("non_combat_mods") or {}
+    player_cha = max(1, int(_gift_eff.get("CHA", char.get("cha", 1)) or 1))
+    player_luk = max(1, int(_gift_eff.get("LUK", char.get("luk", 1)) or 1))
+    _gift_cha_edge = max(int(_gift_edges.get("social", 0) or 0), int(_gift_edges.get("charm", 0) or 0))
 
     # Extract structured consumable metadata if present
     meta = parse_consumable_metadata(item)
@@ -1041,10 +1057,16 @@ def evaluate_gift_reaction(
             raw_social_mod=raw_gift_mod,
             is_warm_flirt=is_warm_gift,
         )
-        eff_gift_cha = max(1, int(player_cha) + int(g_cons_mods["consumable_cha_bonus"]))
+        eff_gift_cha = max(1, int(player_cha) + int(g_cons_mods["consumable_cha_bonus"]) + _gift_cha_edge)
         gift_req = int(opp_gift["effective_target"])
         _gift_edge_hint = compute_opposed_edge_hint(eff_gift_cha, gift_req)
-        check = resolve_check(eff_gift_cha, gift_req, player_luk)
+        check = resolve_check(
+            eff_gift_cha,
+            gift_req,
+            player_luk,
+            zero_crit_fail_at_50=bool(_gift_nc.get("zero_crit_fail_at_50_pct_odds")),
+            crit_fail_soften_chance=float(_gift_nc.get("non_combat_crit_fail_soften", 0.0) or 0.0),
+        )
         if not check.succeeded:
             # Failed CHA check -> Relationship penalty
             score_delta = dislike_penalty

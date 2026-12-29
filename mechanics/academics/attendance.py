@@ -1005,7 +1005,31 @@ def resolve_attend_class(
                     "shield_consumed": True,
                 }
             else:
-                status_res = apply_classroom_effort_status(existing_effects, effort_key, now_minute=now_abs_minute)
+                from mechanics.attributes import evaluate_attribute_passives
+                from mechanics.combat.attributes import compute_effective_special_modifiers
+
+                _att_eq_items: List[Dict[str, Any]] = []
+                if char is not None:
+                    try:
+                        _att_eq_map = db.get_equipment(uid, char=char, session_id=sid) or {}
+                        _att_eq_items = [v for v in _att_eq_map.values() if isinstance(v, dict)]
+                    except sqlite3.OperationalError:
+                        _att_eq_items = []
+                _att_spec = compute_effective_special_modifiers(char or {}, _att_eq_items)
+                _att_eff = _att_spec.get("effective") or {}
+                _att_base = (char or {}).get("_base_stats") if isinstance((char or {}).get("_base_stats"), Mapping) else (_att_spec.get("base") or {})
+                _att_nc = evaluate_attribute_passives(_att_eff, _att_base, actor_role="player", is_non_combat=True)["non_combat_mods"]
+                _att_sf_dur_mult = float(_att_nc.get("study_fatigue_duration_mult", 1.0))
+                _att_burnout_immune = bool(_att_nc.get("study_fatigue_burnout_immune"))
+                _att_sf_cap_raw = int(_att_nc.get("study_fatigue_penalty_cap", -10))
+                _att_sf_cap: Optional[int] = _att_sf_cap_raw if _att_sf_cap_raw > -10 else None
+                status_res = apply_classroom_effort_status(
+                    existing_effects,
+                    effort_key,
+                    now_minute=now_abs_minute,
+                    duration_mult=_att_sf_dur_mult,
+                    burnout_immune=_att_burnout_immune,
+                )
                 applied_tag = status_res.get("applied_tag")
                 hp_mp_restore_pct = float(status_res.get("hp_mp_restore_pct") or 0.0)
                 if char is not None and char.get("id"):
@@ -1038,18 +1062,13 @@ def resolve_attend_class(
                         {},
                     )
                     inst_meta = _parse_json_dict(applied_inst.get("metadata"))
-                    eq_items_study: List[Dict[str, Any]] = []
-                    if char is not None and str(applied_tag).strip().lower() == "study fatigue":
-                        try:
-                            eq_map_study = db.get_equipment(uid, char=char, session_id=sid) or {}
-                            eq_items_study = [v for v in eq_map_study.values() if isinstance(v, dict)]
-                        except sqlite3.OperationalError:
-                            eq_items_study = []
+                    eq_items_study: List[Dict[str, Any]] = list(_att_eq_items)
                     eff_fatigue_pct = (
                         get_status_check_bonus_pct(
                             status_res["status_effects"],
                             "PER",
                             equipped_items=eq_items_study,
+                            end_study_fatigue_cap=_att_sf_cap,
                         )
                         if str(applied_tag).strip().lower() == "study fatigue"
                         else 0

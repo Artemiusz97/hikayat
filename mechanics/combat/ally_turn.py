@@ -192,10 +192,33 @@ def resolve_extra_player_actions(ctx: Dict[str, Any]) -> None:
         ex_name = ex_char.get("name", acting_char_name)
         ex_uid = extra_act.get("user_id") or ex_char.get("user_id") or acting_user_id
         ex_attrs = (
-            calculate_combat_attributes(ex_char, scenario=scen, allow_non_combat=True)
+            dict(
+                calculate_combat_attributes(
+                    ex_char,
+                    scenario=scen,
+                    allow_non_combat=True,
+                    session_id=session.get("id") if isinstance(session, Mapping) else None,
+                    actor_role="player",
+                )
+            )
             if isinstance(ex_char, dict) and ex_char is not acting_char_data
-            else player_attrs
+            else dict(player_attrs)
         )
+        _ex_aura = resolve_party_command_aura(
+            ctx.get("living_allies") or [],
+            scenario=scen,
+            session=session if isinstance(session, Mapping) else None,
+            exclude_actor_id=id(ex_char),
+            exclude_user_id=ex_uid,
+        )
+        if float(_ex_aura.get("atk_mult_bonus", 0.0) or 0.0) > 0.0:
+            ex_attrs["atk"] = max(1, int(round(ex_attrs.get("atk", 15) * (1.0 + float(_ex_aura["atk_mult_bonus"])))))
+        if float(_ex_aura.get("matk_mult_bonus", 0.0) or 0.0) > 0.0:
+            ex_attrs["matk"] = max(1, int(round(ex_attrs.get("matk", 15) * (1.0 + float(_ex_aura["matk_mult_bonus"])))))
+        if int(_ex_aura.get("acc_bonus", 0) or 0) > 0:
+            ex_attrs["acc"] = int(ex_attrs.get("acc", 66)) + int(_ex_aura["acc_bonus"])
+        if int(_ex_aura.get("macc_bonus", 0) or 0) > 0:
+            ex_attrs["macc"] = int(ex_attrs.get("macc", 66)) + int(_ex_aura["macc_bonus"])
         ex_tier = extra_act.get("tier") or (
             extra_act["check"].tier if "check" in extra_act and hasattr(extra_act["check"], "tier") else "success"
         )

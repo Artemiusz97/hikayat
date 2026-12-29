@@ -109,7 +109,7 @@ const CharacterCreatorModal = ({ isOpen, onClose, onCreateCharacter, seasonLengt
 
   const derivedHp = 200 + stats.end * 45;
   const derivedMp = 45 + stats.int * 18 + stats.end * 5;
-  const derivedCap = 30 + stats.str * 3;
+  const derivedCap = 30 + stats.str * 3 + (stats.str >= 4 ? 5 : 0);
   // Level-1, gear-free mirrors of mechanics/attributes/vitals.py + mechanics/combat/attributes.py.
   const derivedAtk = 10 + stats.str * 10 + stats.agi * 2;
   const derivedMatk = 10 + stats.int * 10 + stats.per * 2;

@@ -154,6 +154,8 @@ def finalize_post_combat_state(
             pre_npcs = session.get("party_npcs")
             if persist_db and session_id and isinstance(pre_npcs, list):
                 db.set_session_party_npcs(session_id, pre_npcs)
+        elif str(llm_outcome.get("_pre_resolved_terminal_outcome") or "") in ("fled", "defeat_extracted", "victory", "surrendered"):
+            session.pop("_attribute_apex_state", None)
         return
     party_npcs = db.get_session_party_npcs(session_id) if session_id else []
     if not party_npcs and isinstance(session, dict) and isinstance(session.get("party_npcs"), list):

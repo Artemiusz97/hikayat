@@ -751,6 +751,7 @@ def resolve_npc_dossier_visibility(
     combat_scanned: bool = False,
     debug_reveal: bool = False,
     secret_revealed: bool = False,
+    player_has_hidden_stature_flag: bool = False,
 ) -> dict[str, Any]:
     """Resolve 3-stage Fog-of-War Dossier visibility and hidden-awakened masking."""
     stage = max(0, min(2, int(dossier_stage or 0)))
@@ -765,6 +766,7 @@ def resolve_npc_dossier_visibility(
     profile_masked = bool(profile.get("hidden_level_masked"))
     debug_unmasked = bool(profile_masked and debug_reveal and not secret_revealed)
     is_masked_secret = bool(profile_masked and not secret_revealed and not debug_reveal)
+    hidden_stature_sensed = bool(is_masked_secret and player_has_hidden_stature_flag)
 
     if is_masked_secret:
         shown_level = max(1, int(profile.get("cover_level") or profile.get("intrinsic_level") or 1))
@@ -798,6 +800,7 @@ def resolve_npc_dossier_visibility(
             "role_tier": None,
             "is_masked_secret": is_masked_secret,
             "debug_unmasked": debug_unmasked,
+            "hidden_stature_sensed": hidden_stature_sensed,
         }
 
     top_two_dict = {stat: shown_stats[stat] for stat in top_two_keys}
@@ -812,6 +815,7 @@ def resolve_npc_dossier_visibility(
             "role_tier": None,
             "is_masked_secret": is_masked_secret,
             "debug_unmasked": debug_unmasked,
+            "hidden_stature_sensed": hidden_stature_sensed,
         }
 
     groups = {
@@ -828,6 +832,7 @@ def resolve_npc_dossier_visibility(
         "role_tier": shown_role_tier,
         "is_masked_secret": is_masked_secret,
         "debug_unmasked": debug_unmasked,
+        "hidden_stature_sensed": hidden_stature_sensed,
     }
 
 

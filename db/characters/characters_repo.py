@@ -1375,9 +1375,12 @@ def apply_hp_mp_delta(
     
     current_temp_hp = char.get("temp_hp", 0)
     current_hp = char.get("hp", 0)
-    cap_max_hp = int(effective_max_hp) if effective_max_hp is not None else int(char.get("max_hp", 100) or 100)
+    _c_lvl_fb = max(1, int(char.get("level") or 1))
+    _raw_char_max_hp = char.get("max_hp")
+    _fallback_max_hp = cd.derive_hp(int(char.get("end_") or 1), _c_lvl_fb)
+    cap_max_hp = int(effective_max_hp) if effective_max_hp is not None else int(_raw_char_max_hp if _raw_char_max_hp is not None else _fallback_max_hp)
     _raw_char_max_mp = char.get("max_mp")
-    _fallback_max_mp = cd.derive_mp(int(char.get("end_") or 1), int(char.get("int_") or 1))
+    _fallback_max_mp = cd.derive_mp(int(char.get("end_") or 1), int(char.get("int_") or 1), _c_lvl_fb)
     cap_max_mp = int(effective_max_mp) if effective_max_mp is not None else int(_raw_char_max_mp if _raw_char_max_mp is not None else _fallback_max_mp)
     
     # Handle damage absorption through Temp HP
@@ -1430,20 +1433,64 @@ def apply_turn_regen(
     effective_max_hp: int | None = None,
     effective_max_mp: int | None = None,
 ):
-    """Passive HP/MP regen tied to Endurance and Intelligence, applied once per resolved turn."""
+    """Passive HP/MP regen tied to effective Endurance/Intelligence and END 7 / INT 4 breakpoints."""
     if not (isinstance(char, dict) and char.get("id")):
         char = (get_character_by_id(character_id) if character_id else None) or db.get_character(user_id, session_id=session_id)
     if not char or char.get("hp", 0) <= 0:
         return None
+    eff_end = max(1, int(char.get("end_") or 1))
+    eff_int = max(1, int(char.get("int_") or 1))
+    hp_delta = cd.hp_regen(eff_end)
+    mp_delta = cd.mp_regen(eff_end, eff_int)
+    resolved_cap_hp = effective_max_hp
+    resolved_cap_mp = effective_max_mp
+    try:
+        from mechanics.attributes import evaluate_attribute_passives
+        from mechanics.combat.attributes import compute_actor_effective_caps, compute_effective_special_modifiers
+
+        eq_list_rg: list[dict] = []
+        raw_eq_rg = char.get("equipped_items")
+        if isinstance(raw_eq_rg, list):
+            eq_list_rg = [it for it in raw_eq_rg if isinstance(it, dict)]
+        elif user_id:
+            eq_map_rg = db.get_equipment(user_id, char=char, session_id=session_id) or {}
+            eq_list_rg = [v for v in eq_map_rg.values() if isinstance(v, dict)]
+        spec_rg = compute_effective_special_modifiers(char, eq_list_rg)
+        eff_stats_rg = spec_rg.get("effective") or {}
+        base_stats_rg = char.get("_base_stats") if isinstance(char.get("_base_stats"), dict) else (spec_rg.get("base") or {})
+        eff_end = max(1, int(eff_stats_rg.get("END", eff_end) or eff_end))
+        eff_int = max(1, int(eff_stats_rg.get("INT", eff_int) or eff_int))
+        hp_delta = cd.hp_regen(eff_end)
+        mp_delta = cd.mp_regen(eff_end, eff_int)
+        bp_rg = evaluate_attribute_passives(eff_stats_rg, base_stats_rg, actor_role="player", is_non_combat=False)["combat_mods"]
+        hp_delta += int(bp_rg.get("hp_regen_bonus", 0) or 0)
+        if int(bp_rg.get("hp_regen_floor", 0) or 0) > 0:
+            hp_delta = max(hp_delta, int(bp_rg["hp_regen_floor"]))
+        mp_delta += int(bp_rg.get("mp_regen_bonus", 0) or 0)
+        if resolved_cap_hp is None or resolved_cap_mp is None:
+            c_hp, c_mp = compute_actor_effective_caps(
+                char,
+                eq_list_rg,
+                scenario=str(char.get("scenario") or ""),
+                session_id=session_id,
+            )
+            if resolved_cap_hp is None:
+                resolved_cap_hp = c_hp
+            if resolved_cap_mp is None:
+                resolved_cap_mp = c_mp
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
     return db.apply_hp_mp_delta(
         user_id,
-        hp_delta=cd.hp_regen(char["end_"]),
-        mp_delta=cd.mp_regen(int(char.get("end_") or 1), int(char.get("int_") or 1)),
+        hp_delta=hp_delta,
+        mp_delta=mp_delta,
         character_id=char.get("id"),
         session_id=session_id,
         char=char,
-        effective_max_hp=effective_max_hp,
-        effective_max_mp=effective_max_mp,
+        effective_max_hp=resolved_cap_hp,
+        effective_max_mp=resolved_cap_mp,
     )
 
 def set_status_effects(
@@ -1716,27 +1763,49 @@ def spend_stat_point(
             new_max_mp = cd.derive_mp(base_end, base_int, level)
             mp_gain = new_max_mp - old_max_mp
             cur_mp = int(char_raw["mp"]) if char_raw.get("mp") is not None else old_max_mp
-            new_mp = max(0, min(new_max_mp, cur_mp + mp_gain))
+            eff_sid = session_id if session_id is not None else char_raw.get("active_session_id")
+            eq_rows_sp = conn.execute(
+                "SELECT * FROM inventory WHERE (character_id = ? OR (character_id IS NULL AND user_id = ?)) AND equipped = 1",
+                (target_cid, int(char_raw["user_id"])),
+            ).fetchall()
+            eq_dicts_sp = [dict(r) for r in (eq_rows_sp or ())]
+            new_max_hp_for_cap = int(char_raw["max_hp"]) if char_raw.get("max_hp") is not None else cd.derive_hp(raw_stats["END"], level)
+            if stat_key == "END":
+                new_max_hp_for_cap = cd.derive_hp(base_end, level)
+            eff_base_hp_for_cap = new_max_hp_for_cap
+            if eff_sid and stat_key == "END":
+                hp_lock_pct = _compute_character_hp_lock_pct(
+                    conn,
+                    int(eff_sid),
+                    int(char_raw["user_id"]),
+                    target_cid,
+                )
+                if hp_lock_pct > 0.0:
+                    eff_base_hp_for_cap = max(10, int(round(new_max_hp_for_cap * (1.0 - hp_lock_pct))))
+            from mechanics.combat.attributes import compute_actor_effective_caps
+            _upd_char_sp = {
+                **char_raw,
+                "end_": base_end,
+                "int_": base_int,
+                "max_hp": eff_base_hp_for_cap,
+                "max_mp": new_max_mp,
+            }
+            eff_cap_hp_sp, eff_cap_mp_sp = compute_actor_effective_caps(
+                _upd_char_sp,
+                eq_dicts_sp,
+                scenario=str(char_raw.get("scenario") or ""),
+                session_id=int(eff_sid) if eff_sid else None,
+            )
+            new_mp = max(0, min(eff_cap_mp_sp, cur_mp + mp_gain))
             set_parts.extend(["max_mp = ?", "mp = ?"])
             params.extend([new_max_mp, new_mp])
 
             if stat_key == "END":
                 old_max_hp = int(char_raw["max_hp"]) if char_raw.get("max_hp") is not None else cd.derive_hp(raw_stats["END"], level)
-                new_max_hp = cd.derive_hp(base_end, level)
+                new_max_hp = new_max_hp_for_cap
                 hp_gain = new_max_hp - old_max_hp
                 cur_hp = int(char_raw.get("hp") or 0)
-                eff_cap_hp = new_max_hp
-                eff_sid = session_id if session_id is not None else char_raw.get("active_session_id")
-                if eff_sid:
-                    hp_lock_pct = _compute_character_hp_lock_pct(
-                        conn,
-                        int(eff_sid),
-                        int(char_raw["user_id"]),
-                        target_cid,
-                    )
-                    if hp_lock_pct > 0.0:
-                        eff_cap_hp = max(10, int(round(new_max_hp * (1.0 - hp_lock_pct))))
-                new_hp = min(eff_cap_hp, max(0, cur_hp + hp_gain))
+                new_hp = min(eff_cap_hp_sp, max(0, cur_hp + hp_gain))
                 set_parts.extend(["max_hp = ?", "hp = ?"])
                 params.extend([new_max_hp, new_hp])
 
@@ -1929,8 +1998,32 @@ def respec_character_attributes(
         )
         old_hp = max(0, int(char_raw.get("hp") or 0))
         old_mp = max(0, int(char_raw["mp"]) if char_raw.get("mp") is not None else new_max_mp)
-        new_hp = min(eff_cap_hp, old_hp)
-        new_mp = min(new_max_mp, old_mp)
+        eq_rows_rs = conn.execute(
+            "SELECT * FROM inventory WHERE (character_id = ? OR (character_id IS NULL AND user_id = ?)) AND equipped = 1",
+            (cid, int(char_raw["user_id"])),
+        ).fetchall()
+        eq_dicts_rs = [dict(r) for r in (eq_rows_rs or ())]
+        from mechanics.combat.attributes import compute_actor_effective_caps
+        _upd_char_rs = {
+            **char_raw,
+            "str_": new_stats["STR"],
+            "per_": new_stats["PER"],
+            "end_": new_stats["END"],
+            "cha": new_stats["CHA"],
+            "int_": new_stats["INT"],
+            "agi": new_stats["AGI"],
+            "luk": new_stats["LUK"],
+            "max_hp": eff_cap_hp,
+            "max_mp": new_max_mp,
+        }
+        eff_rs_hp, eff_rs_mp = compute_actor_effective_caps(
+            _upd_char_rs,
+            eq_dicts_rs,
+            scenario=str(char_raw.get("scenario") or ""),
+            session_id=int(eff_sid) if eff_sid else None,
+        )
+        new_hp = min(eff_rs_hp, old_hp)
+        new_mp = min(eff_rs_mp, old_mp)
         new_gold = gold - gold_cost
         new_respec_count = respec_count + 1
         prog["respec_count"] = new_respec_count
@@ -2096,8 +2189,9 @@ def update_character_stats(
     agi_val = int(stats.get('agi') or stats.get('AGI') or base_stats.get('AGI', char.get('agi', 1)))
     luk_val = int(stats.get('luk') or stats.get('LUK') or base_stats.get('LUK', char.get('luk', 1)))
     
-    max_hp = int(stats.get('max_hp')) if stats.get('max_hp') is not None else cd.calculate_max_hp(end_val)
-    max_mp = int(stats.get('max_mana') or stats.get('max_mp')) if (stats.get('max_mana') is not None or stats.get('max_mp') is not None) else cd.calculate_max_mp(end_val, int_val)
+    c_lvl = max(1, int(char.get("level") or 1))
+    max_hp = int(stats.get('max_hp')) if stats.get('max_hp') is not None else cd.calculate_max_hp(end_val, c_lvl)
+    max_mp = int(stats.get('max_mana') or stats.get('max_mp')) if (stats.get('max_mana') is not None or stats.get('max_mp') is not None) else cd.calculate_max_mp(end_val, int_val, c_lvl)
     current_hp = int(char.get('hp') if char.get('hp') is not None else max_hp)
     current_mp = int(char.get('mp') if char.get('mp') is not None else max_mp)
     hp_val = int(stats.get('hp')) if stats.get('hp') is not None else min(current_hp, max_hp)

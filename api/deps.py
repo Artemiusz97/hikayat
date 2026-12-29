@@ -963,6 +963,7 @@ def enrich_choices_with_odds(
     eff_stats_map: Dict[str, int] = {}
     check_edges: Dict[str, int] = {}
     sf_pen_cap: Optional[int] = None
+    nc_mods: Dict[str, Any] = {}
 
     scen = (
         (session.get("scenario") if isinstance(session, Mapping) else None)
@@ -1085,7 +1086,16 @@ def enrich_choices_with_odds(
                 edge_extra = (
                     0
                     if (is_hit_chance or is_stealth_odds)
-                    else resolve_choice_check_edge(choice_copy, eff_key, check_edges)
+                    else resolve_choice_check_edge(
+                        choice_copy,
+                        eff_key,
+                        check_edges,
+                        extra_category=str(
+                            choice_copy.get("action_category")
+                            or choice_copy.get("social_category")
+                            or ""
+                        ),
+                    )
                 )
                 if is_hit_chance or is_stealth_odds or check_mode in (
                     "always_success",
@@ -1112,6 +1122,7 @@ def enrich_choices_with_odds(
                     stealth_pct=stealth_pct,
                     check_mode=check_mode,
                     luck_override=eff_luck_val,
+                    zero_crit_fail_at_50=bool(nc_mods.get("zero_crit_fail_at_50_pct_odds")),
                 )
                 pct = int(odds["chance"])
                 stat_val = int(odds["effective_stat"])
@@ -1251,10 +1262,10 @@ def enrich_session_party_members(
         c_inv = inv_by_cid.get(int(cid), []) if cid is not None else []
         try:
             u_slots = db.compute_inventory_used_slots(c_inv)
-            cap = cd.inventory_capacity(int(c.get("str_", 1) or 1), bonus_slots=prop_bonus)
+            cap = db.get_character_inventory_capacity(uid, char=c, session_id=int(session_id))
         except Exception:
             u_slots = len(c_inv)
-            cap = cd.inventory_capacity(int(c.get("str_", 5) or 5))
+            cap = cd.inventory_capacity(int(c.get("str_", 1) or 1), bonus_slots=prop_bonus)
         members.append(_format_party_member_entry(uid, c, used_slots=u_slots, capacity=cap))
     return members
 

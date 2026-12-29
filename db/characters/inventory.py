@@ -407,7 +407,7 @@ def can_add_item(
         char = _resolve_target_char(user_id, character_id=character_id, session_id=session_id)
     if not char:
         return True
-    cap = db.get_character_inventory_capacity(user_id, char=char)
+    cap = db.get_character_inventory_capacity(user_id, char=char, session_id=session_id)
     existing = get_inventory(user_id, char=char, session_id=session_id)
     raw_cost = int(slot_cost) if slot_cost is not None else 1
     if raw_cost <= 0:

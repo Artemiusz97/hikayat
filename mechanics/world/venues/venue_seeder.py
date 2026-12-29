@@ -2125,7 +2125,8 @@ def _evaluate_facility_staff(
     calendar_ctx: Any = None,
 ) -> tuple[dict[str, Any] | None, bool]:
     """Evaluate venue-seeded staff, casualties, and D+3 replacements; returns (decision_or_None, has_relevant_staff)."""
-    ensure_venue_staff_seeded(sid, resolved_node_id, scen_key=eff_scen, current_day=eff_day, turn_number=turn_number, session=session)
+    if not db.is_in_readonly_uow():
+        ensure_venue_staff_seeded(sid, resolved_node_id, scen_key=eff_scen, current_day=eff_day, turn_number=turn_number, session=session)
     workplace_staff = [
         r
         for r in (db.get_world_roster(sid, workplace_node_id=resolved_node_id, include_legacy_rosters=False) or [])
@@ -2309,10 +2310,14 @@ def _evaluate_facility_staff(
             )
             return _availability_result(available=False, reason="casualty_shuttered", reason_message=msg, facility_node_id=resolved_node_id), True
 
-        replacement = _spawn_replacement_hire(
-            session_id=sid, facility_node_id=resolved_node_id, node=node, casualties=casualties,
-            status_day=latest_sd, scen_key=eff_scen, session=session, turn_number=turn_number,
-            reopen_delay=reopen_delay, turnover_policy=eff_policy,
+        replacement = (
+            _spawn_replacement_hire(
+                session_id=sid, facility_node_id=resolved_node_id, node=node, casualties=casualties,
+                status_day=latest_sd, scen_key=eff_scen, session=session, turn_number=turn_number,
+                reopen_delay=reopen_delay, turnover_policy=eff_policy,
+            )
+            if not db.is_in_readonly_uow()
+            else None
         )
         if replacement is not None:
             rep_open = is_npc_on_active_shift(
@@ -2915,7 +2920,8 @@ def _evaluate_shop_staff_availability_core(
                 facility_node_id=resolved_node_id,
             )
 
-    ensure_roaming_merchants_seeded(sid, scen_key=eff_scen, turn_number=turn_number, session=eff_session)
+    if not db.is_in_readonly_uow():
+        ensure_roaming_merchants_seeded(sid, scen_key=eff_scen, turn_number=turn_number, session=eff_session)
     m_type = str(merchant_type or "").strip()
     has_relevant_staff = False
 

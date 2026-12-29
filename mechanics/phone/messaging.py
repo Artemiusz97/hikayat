@@ -441,6 +441,21 @@ async def generate_contact_dm_reply(
         allows_flirt=(not is_child_restricted),
         current_minute=current_minute,
     )
+    from mechanics.attributes import evaluate_attribute_passives
+    from mechanics.combat.attributes import compute_effective_special_modifiers
+
+    _dm_p_eq = [
+        dict(v) for v in (
+            (await db.adb(db.get_equipment, int(player_char["user_id"]), char=player_char, session_id=session_id) or {})
+            if player_char.get("user_id")
+            else {}
+        ).values()
+        if isinstance(v, dict)
+    ]
+    _dm_p_spec = compute_effective_special_modifiers(player_char, _dm_p_eq)
+    _dm_p_eff = _dm_p_spec.get("effective") or {}
+    _dm_p_base = player_char.get("_base_stats") if isinstance(player_char.get("_base_stats"), dict) else (_dm_p_spec.get("base") or {})
+    _dm_p_nc = evaluate_attribute_passives(_dm_p_eff, _dm_p_base, actor_role="player", is_non_combat=True).get("non_combat_mods") or {}
     dm_pre_comp = await db.adb(
         lambda: _soc_pacing.sync_and_get_composure(
             session_id,
@@ -449,6 +464,7 @@ async def generate_contact_dm_reply(
             current_minute=current_minute,
             scenario=scen_key,
             max_composure=dm_npc_profile.max_social_energy,
+            social_energy_bonus=int(_dm_p_nc.get("social_energy_bonus", 0) or 0),
             relationship_score=score,
             persist_db=False,
         )
@@ -637,10 +653,29 @@ async def generate_contact_dm_reply(
             is_child_contact=is_child_restricted,
         )
 
-    # Determine stat to check
-    cha_val = player_char.get("cha", 5)
-    per_val = player_char.get("per_", player_char.get("per", 5))
-    int_val = player_char.get("int_", player_char.get("int", 5))
+    # Determine stat to check using effective attributes (gear + status effects + breakpoints)
+    from mechanics.attributes import evaluate_attribute_passives
+    from mechanics.combat.attributes import compute_effective_special_modifiers
+
+    _dm_eq_items: list[dict] = []
+    if player_char.get("user_id"):
+        try:
+            _dm_eq_map = await db.adb(db.get_equipment, int(player_char["user_id"]), char=player_char, session_id=session_id) or {}
+            _dm_eq_items = [dict(v) for v in _dm_eq_map.values() if isinstance(v, dict)]
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            _dm_eq_items = []
+    _dm_spec = compute_effective_special_modifiers(player_char, _dm_eq_items)
+    _dm_eff = _dm_spec.get("effective") or {}
+    _dm_base = player_char.get("_base_stats") if isinstance(player_char.get("_base_stats"), dict) else (_dm_spec.get("base") or {})
+    _dm_passives = evaluate_attribute_passives(_dm_eff, _dm_base, actor_role="player", is_non_combat=True)
+    _dm_edges = _dm_passives.get("check_edges") or {}
+    _dm_nc_mods = _dm_passives.get("non_combat_mods") or {}
+    cha_val = max(1, int(_dm_eff.get("CHA", player_char.get("cha", 1)) or 1))
+    per_val = max(1, int(_dm_eff.get("PER", player_char.get("per_", player_char.get("per", 1))) or 1))
+    int_val = max(1, int(_dm_eff.get("INT", player_char.get("int_", player_char.get("int", 1))) or 1))
+    dm_luk_val = max(1, int(_dm_eff.get("LUK", player_char.get("luk", 1)) or 1))
 
     if intent in ("intel_rumor", "intel", "rumor"):
         best_val = max(cha_val, per_val, int_val)
@@ -858,10 +893,22 @@ async def generate_contact_dm_reply(
     )
     req = int(dm_opp["effective_target"])
     if stat_name == "CHA":
-        stat_val = max(1, int(stat_val) + int(dm_cons_mods["consumable_cha_bonus"]))
+        _dm_edge = max(int(_dm_edges.get("social", 0) or 0), int(_dm_edges.get("charm", 0) or 0))
+        stat_val = max(1, int(stat_val) + int(dm_cons_mods["consumable_cha_bonus"]) + _dm_edge)
+    elif stat_name == "PER":
+        stat_val = max(1, int(stat_val) + max(int(_dm_edges.get("PER", 0) or 0), int(_dm_edges.get("detail", 0) or 0)))
+    elif stat_name == "INT":
+        stat_val = max(1, int(stat_val) + max(int(_dm_edges.get("clue", 0) or 0), int(_dm_edges.get("deduction", 0) or 0)))
     user_settings = await db.adb(db.get_settings, player_char.get("user_id", 0))
     check_mode = user_settings.get("debug_check_mode", "off") if user_settings else "off"
-    check_result = resolve_check(stat_val, req, luck=player_char.get("luk", 3), check_mode=check_mode)
+    check_result = resolve_check(
+        stat_val,
+        req,
+        luck=dm_luk_val,
+        check_mode=check_mode,
+        zero_crit_fail_at_50=bool(_dm_nc_mods.get("zero_crit_fail_at_50_pct_odds")),
+        crit_fail_soften_chance=float(_dm_nc_mods.get("non_combat_crit_fail_soften", 0.0) or 0.0),
+    )
     dm_edge_hint = compute_opposed_edge_hint(stat_val, req)
     if is_autonomy_ping_reply:
         check_result = CheckResult(
@@ -2040,6 +2087,8 @@ async def generate_contact_dm_reply(
             category=dm_social_cat,
             profile=dm_npc_profile,
             vibe_tier=dm_pre_vibe_tier,
+            social_drain_mult=float(_dm_p_nc.get("social_drain_mult", 1.0) or 1.0),
+            banter_social_energy_mult=float(_dm_p_nc.get("banter_social_energy_mult", 1.0) or 1.0),
             is_dm=True,
             is_exempt=dm_is_exempt_drain,
             is_free_hostile=bool(dm_cls.get("is_hostile_or_pushy")),

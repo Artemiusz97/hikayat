@@ -527,10 +527,24 @@ def compute_effective_special_modifiers(
     base_stats: Dict[str, int] = {
         up_key: _base_stat(col_key, up_key) for up_key, col_key, _ in _SPECIAL_STAT_KEYS
     }
-    if char_map.get("_spirit_court_bonuses_applied") and isinstance(char_map.get("_spirit_court_stat_bonuses"), Mapping):
-        applied_sc = char_map["_spirit_court_stat_bonuses"]
+    raw_applied_sc = (
+        char_map.get("_spirit_court_stat_bonuses")
+        if char_map.get("_spirit_court_bonuses_applied") and isinstance(char_map.get("_spirit_court_stat_bonuses"), Mapping)
+        else None
+    )
+    if raw_applied_sc is not None:
         for up_key, _, _ in _SPECIAL_STAT_KEYS:
-            base_stats[up_key] -= _safe_int_attr(applied_sc.get(up_key, 0))
+            base_stats[up_key] -= _safe_int_attr(raw_applied_sc.get(up_key, 0))
+    working_before_sc: Dict[str, int] = dict(base_stats)
+    pact_deltas: Dict[str, int] = {up_key: 0 for up_key, _, _ in _SPECIAL_STAT_KEYS}
+    raw_pact_base = char_map.get("_base_stats")
+    if isinstance(raw_pact_base, Mapping):
+        for up_key, col_key, _ in _SPECIAL_STAT_KEYS:
+            pb_raw = raw_pact_base.get(up_key, raw_pact_base.get(col_key))
+            if pb_raw is not None:
+                pb_val = _safe_int_attr(pb_raw, base_stats[up_key])
+                pact_deltas[up_key] = working_before_sc[up_key] - pb_val
+                base_stats[up_key] = pb_val
 
     from mechanics.items.equipment import parse_equipment_metadata
 
@@ -594,12 +608,17 @@ def compute_effective_special_modifiers(
     breakdown: Dict[str, List[Dict[str, Any]]] = {up_key: [] for up_key, _, _ in _SPECIAL_STAT_KEYS}
     total_deltas: Dict[str, int] = {up_key: 0 for up_key, _, _ in _SPECIAL_STAT_KEYS}
 
-    sc_map = spirit_court_bonuses if isinstance(spirit_court_bonuses, Mapping) else {}
+    sc_map = (
+        spirit_court_bonuses
+        if isinstance(spirit_court_bonuses, Mapping)
+        else (raw_applied_sc if raw_applied_sc is not None else {})
+    )
     dom_map = domain_bonuses if isinstance(domain_bonuses, Mapping) else {}
     wx_map = weather_check_modifiers if isinstance(weather_check_modifiers, Mapping) else {}
 
     for up_key, _, _ in _SPECIAL_STAT_KEYS:
         parts: List[tuple[str, int]] = [
+            ("entity_pact", int(pact_deltas.get(up_key, 0))),
             ("equipment", int(gear_deltas.get(up_key, 0))),
             ("status_effect", int(status_deltas.get(up_key, 0))),
             ("spirit_court", _safe_int_attr(sc_map.get(up_key, 0))),
@@ -984,19 +1003,16 @@ def calculate_combat_attributes(
 
     spirit_bonuses: Dict[str, int] = {}
     eff_char: Dict[str, Any] = dict(character or {})
+    sc_already_applied = bool(eff_char.get("_spirit_court_bonuses_applied"))
     if not eff_char.get("is_monster") and not eff_char.get("is_enemy") and not eff_char.get("is_summon"):
         try:
-            from mechanics.magic.spells.spirit_court_perks import (
-                apply_spirit_court_stat_bonuses,
-                get_spirit_court_stat_bonuses,
-            )
+            from mechanics.magic.spells.spirit_court_perks import get_spirit_court_stat_bonuses
+
             eff_sid = session_id if session_id is not None else eff_char.get("session_id")
-            if eff_char.get("_spirit_court_bonuses_applied"):
+            if sc_already_applied:
                 spirit_bonuses = dict(eff_char.get("_spirit_court_stat_bonuses") or {})
             elif eff_sid:
-                spirit_bonuses = get_spirit_court_stat_bonuses(int(eff_sid))
-                if spirit_bonuses:
-                    eff_char = apply_spirit_court_stat_bonuses(eff_char, bonuses=spirit_bonuses)
+                spirit_bonuses = dict(get_spirit_court_stat_bonuses(int(eff_sid)) or {})
         except Exception:
             spirit_bonuses = {}
 
@@ -1020,6 +1036,30 @@ def calculate_combat_attributes(
     int_ = _extract_stat("int_", "INT")
     agi = _extract_stat("agi", "AGI")
     luk = _extract_stat("luk", "LUK")
+    if sc_already_applied and spirit_bonuses:
+        str_ = max(1, str_ - _safe_int_attr(spirit_bonuses.get("STR", 0)))
+        per_ = max(1, per_ - _safe_int_attr(spirit_bonuses.get("PER", 0)))
+        end_ = max(1, end_ - _safe_int_attr(spirit_bonuses.get("END", 0)))
+        cha = max(1, cha - _safe_int_attr(spirit_bonuses.get("CHA", 0)))
+        int_ = max(1, int_ - _safe_int_attr(spirit_bonuses.get("INT", 0)))
+        agi = max(1, agi - _safe_int_attr(spirit_bonuses.get("AGI", 0)))
+        luk = max(1, luk - _safe_int_attr(spirit_bonuses.get("LUK", 0)))
+
+    # True unmodified base stats (honoring Entity Pact `_base_stats` and excluding Spirit Court buffs)
+    _pact_base_map = eff_char.get("_base_stats") if isinstance(eff_char.get("_base_stats"), Mapping) else {}
+    def _true_base_stat(k_up: str, k_low: str, fallback: int) -> int:
+        raw_pb = _pact_base_map.get(k_up, _pact_base_map.get(k_low))
+        if raw_pb is not None:
+            return max(1, _safe_int_attr(raw_pb, fallback))
+        return max(1, int(fallback))
+
+    raw_base_str = _true_base_stat("STR", "str_", str_)
+    raw_base_per = _true_base_stat("PER", "per_", per_)
+    raw_base_end = _true_base_stat("END", "end_", end_)
+    raw_base_cha = _true_base_stat("CHA", "cha", cha)
+    raw_base_int = _true_base_stat("INT", "int_", int_)
+    raw_base_agi = _true_base_stat("AGI", "agi", agi)
+    raw_base_luk = _true_base_stat("LUK", "luk", luk)
 
     def _extract_level(default: int = 1) -> int:
         nested = eff_char.get("stats") if isinstance(eff_char.get("stats"), dict) else {}
@@ -1625,7 +1665,17 @@ def calculate_combat_attributes(
                 if canon in CANONICAL_ELEMENTS:
                     catalyst_elements.add(canon)
 
-    # Effective Core Attributes after gear and temporary status effects
+    # Fold temporary Spirit Court bonuses into effective deltas (never base stats or Apex checks)
+    if spirit_bonuses:
+        flat_str += _safe_int_attr(spirit_bonuses.get("STR", 0))
+        flat_per += _safe_int_attr(spirit_bonuses.get("PER", 0))
+        flat_end += _safe_int_attr(spirit_bonuses.get("END", 0))
+        flat_cha += _safe_int_attr(spirit_bonuses.get("CHA", 0))
+        flat_int += _safe_int_attr(spirit_bonuses.get("INT", 0))
+        flat_agi += _safe_int_attr(spirit_bonuses.get("AGI", 0))
+        flat_luk += _safe_int_attr(spirit_bonuses.get("LUK", 0))
+
+    # Effective Core Attributes after gear, temporary status effects, and Spirit Court bonuses
     effective_str = max(1, str_ + flat_str)
     effective_per = max(1, per_ + flat_per)
     effective_end = max(1, end_ + flat_end)
@@ -1635,13 +1685,13 @@ def calculate_combat_attributes(
     effective_luk = max(1, luk + flat_luk)
 
     base_attr_map: Dict[str, int] = {
-        "STR": max(1, str_),
-        "PER": max(1, per_),
-        "END": max(1, end_),
-        "CHA": max(1, cha),
-        "INT": max(1, int_),
-        "AGI": max(1, agi),
-        "LUK": max(1, luk),
+        "STR": raw_base_str,
+        "PER": raw_base_per,
+        "END": raw_base_end,
+        "CHA": raw_base_cha,
+        "INT": raw_base_int,
+        "AGI": raw_base_agi,
+        "LUK": raw_base_luk,
     }
     eff_attr_map: Dict[str, int] = {
         "STR": effective_str,
@@ -1684,8 +1734,8 @@ def calculate_combat_attributes(
             0.75,
             offhand_followup_chance + (effective_agi * 0.015) + float(bp_cm.get("offhand_followup_chance", 0.0) or 0.0),
         )
-    elif float(bp_cm.get("offhand_followup_chance", 0.0) or 0.0) > 0.0:
-        offhand_followup_chance = min(0.75, offhand_followup_chance + float(bp_cm["offhand_followup_chance"]))
+    else:
+        offhand_followup_chance = 0.0
 
     innate_ap = round((effective_per * 0.015) + float(bp_cm.get("ap_bonus", 0.0) or 0.0), 4)
     style_ap_bonus = min(0.75, max(0.0, style_ap_bonus + innate_ap))
@@ -1836,9 +1886,9 @@ def calculate_combat_attributes(
     )
 
     raw_max_hp = eff_char.get("max_hp")
-    base_max_hp = int(raw_max_hp) if raw_max_hp is not None else cd.derive_hp(end_, level)
+    base_max_hp = int(raw_max_hp) if raw_max_hp is not None else cd.derive_hp(raw_base_end, level)
     raw_max_mp = eff_char.get("max_mp")
-    base_max_mp = int(raw_max_mp) if raw_max_mp is not None else cd.derive_mp(end_, int_, level)
+    base_max_mp = int(raw_max_mp) if raw_max_mp is not None else cd.derive_mp(raw_base_end, raw_base_int, level)
     raw_status_hp_cap = status_max_hp_bonus + int(round(base_max_hp * status_max_hp_bonus_pct))
     raw_status_mp_cap = status_max_mp_bonus + int(round(base_max_mp * status_max_mp_bonus_pct))
     capped_status_hp_bonus = min(int(round(base_max_hp * 0.25)), max(0, raw_status_hp_cap))
@@ -2083,6 +2133,10 @@ def calculate_combat_attributes(
     capped_stun_res = max(0, min(80, stun_res))
     capped_knockdown_res = max(0, min(80, knockdown_res))
     capped_hazard_res = max(0, min(80, hazard_res))
+    solo_demoralize_res_int = int(round(float(bp_cm.get("solo_demoralize_res_pct", 0.0) or 0.0) * 100))
+    if solo_demoralize_res_int > 0:
+        extra_status_res["demoralized_res"] = min(80, extra_status_res.get("demoralized_res", 0) + solo_demoralize_res_int)
+        extra_status_res["hesitating_res"] = min(80, extra_status_res.get("hesitating_res", 0) + solo_demoralize_res_int)
     merged_status_res: Dict[str, int] = {
         "stun_res": capped_stun_res,
         "knockdown_res": capped_knockdown_res,
@@ -2118,6 +2172,7 @@ def calculate_combat_attributes(
     final_innate_phys_dt = innate_phys_dt
     final_innate_magic_dt = innate_magic_dt
     final_innate_magic_dr = innate_magic_dr
+    bp_magic_dr_pct = round(float(bp_cm.get("magic_dr_pct", 0.0) or 0.0), 4)
 
     phys_dt = int(total_base_dt + final_innate_phys_dt)
     magic_dt = int(total_base_magic_dt + final_innate_magic_dt)
@@ -2127,7 +2182,7 @@ def calculate_combat_attributes(
             -0.50,
             min(
                 max_dr_cap,
-                float(gear_dr.get("arcane", 0.0)) + final_innate_magic_dr + float(bp_cm.get("magic_dr_pct", 0.0) or 0.0),
+                float(gear_dr.get("arcane", 0.0)) + final_innate_magic_dr + bp_magic_dr_pct,
             ),
         ),
         4,
@@ -2182,7 +2237,12 @@ def calculate_combat_attributes(
         "crit_fail": crit_fail,
         "initiative": final_initiative,
         "gear_init_mod": gear_init_mod,
+        "init_bp_flat": int(bp_cm.get("init_flat", 0) or 0),
         "round1_init_flat": round1_init_flat,
+        "flat_atk": flat_atk,
+        "mult_atk": mult_atk,
+        "magic_dr_bonus": bp_magic_dr_pct,
+        "max_dr_cap": max_dr_cap,
         "phys_dt": phys_dt,
         "magic_dt": magic_dt,
         "phys_dr": phys_dr,
@@ -2276,6 +2336,8 @@ def resolve_party_command_aura(
     *,
     scenario: str = "fantasy",
     session: Optional[Mapping[str, Any]] = None,
+    exclude_actor_id: Optional[int] = None,
+    exclude_user_id: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Return the single strongest CHA Party Command Aura across living allies (`max()`, never summed)."""
     best = _empty_party_command_aura()
@@ -2291,6 +2353,14 @@ def resolve_party_command_aura(
     sess_id_raw = session.get("id") if isinstance(session, Mapping) else None
 
     for ally in alive_non_summon:
+        if exclude_actor_id is not None and id(ally) == exclude_actor_id:
+            continue
+        if exclude_user_id is not None and ally.get("user_id") is not None:
+            try:
+                if int(ally["user_id"]) == int(exclude_user_id):
+                    continue
+            except (TypeError, ValueError):
+                pass
         role = _infer_actor_role(ally)
         if role not in ("player", "companion"):
             continue

@@ -652,6 +652,8 @@ def resolve_term_exam(
         paper_score = _score_exam_paper(norm_approach, check_res.tier, prep_ratio, status_bonus)
         if academic_gain_mult_exam != 1.0:
             paper_score = round(_clamp(paper_score * academic_gain_mult_exam, 0.0, 100.0), 2)
+        if nc_mods_exam.get("exam_mastery"):
+            paper_score = round(_clamp(max(80.0, paper_score * 1.10), 0.0, 100.0), 2)
         xp_gained = _compute_exam_xp(term, check_res.tier)
 
         # Advance session clock BEFORE stamping Study Fatigue so expiry timestamp matches post-exam minute.
@@ -680,6 +682,7 @@ def resolve_term_exam(
                     "extra",
                     now_minute=now_abs_minute,
                     duration_mult=sf_dur_mult_exam,
+                    burnout_immune=bool(nc_mods_exam.get("study_fatigue_burnout_immune")),
                 )
                 applied_tag = status_res.get("applied_tag")
                 db.set_status_effects(

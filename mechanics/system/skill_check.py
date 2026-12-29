@@ -42,6 +42,7 @@ class CheckResult:
     tier_label: str
     succeeded: bool
     requirement: int = 10 # the DC that was checked against
+    softened_by_luck: bool = False
 
 
 def calculate_hazard_damage(requirement: int, tier: str, max_hp: int) -> int:
@@ -64,7 +65,13 @@ def calculate_hazard_damage(requirement: int, tier: str, max_hp: int) -> int:
     return max(1, int(min(base_dmg, cap)))
 
 
-def compute_effective_crit_slivers(chance: int, luck: int = 3, check_mode: str = "off") -> tuple[float, float]:
+def compute_effective_crit_slivers(
+    chance: int,
+    luck: int = 3,
+    check_mode: str = "off",
+    *,
+    zero_crit_fail_at_50: bool = False,
+) -> tuple[float, float]:
     """Deterministically compute (crit_success_pct, crit_fail_pct) using Luck + threshold rules."""
     if check_mode in ("always_success", "always_fail"):
         return 0.0, 0.0
@@ -78,8 +85,8 @@ def compute_effective_crit_slivers(chance: int, luck: int = 3, check_mode: str =
     crit_success_pct, crit_fail_pct = crit_chances(luck_int)
 
     # Threshold rules for critical failure / success chances:
-    # 1. Success rate >= 90%: Impossible to get critical failure.
-    if chance_int >= 90:
+    # 1. Success rate >= 90% (or >= 50% with LUK 11 Fate-Touched): Impossible to get critical failure.
+    if chance_int >= 90 or (zero_crit_fail_at_50 and chance_int >= 50):
         crit_fail_pct = 0.0
     # 2. Success rate == 100%: High chance for critical success.
     if chance_int == 100:
@@ -95,9 +102,20 @@ def compute_effective_crit_slivers(chance: int, luck: int = 3, check_mode: str =
     return float(crit_success_pct), float(crit_fail_pct)
 
 
-def compute_crit_odds(chance: int, luck: int = 3, check_mode: str = "off") -> tuple[float, float]:
+def compute_crit_odds(
+    chance: int,
+    luck: int = 3,
+    check_mode: str = "off",
+    *,
+    zero_crit_fail_at_50: bool = False,
+) -> tuple[float, float]:
     """Compatibility alias delegating to compute_effective_crit_slivers()."""
-    return compute_effective_crit_slivers(chance, luck, check_mode=check_mode)
+    return compute_effective_crit_slivers(
+        chance,
+        luck,
+        check_mode=check_mode,
+        zero_crit_fail_at_50=zero_crit_fail_at_50,
+    )
 
 
 def _study_fatigue_penalty_with_gear(equipped_items: Sequence[Any] | None) -> int:
@@ -227,6 +245,9 @@ def resolve_check(
     luck: int = 3,
     check_mode: str = "off",
     status_bonus_pct: int = 0,
+    *,
+    zero_crit_fail_at_50: bool = False,
+    crit_fail_soften_chance: float = 0.0,
     **kwargs: Any,
 ) -> CheckResult:
     if requirement is None:
@@ -245,11 +266,26 @@ def resolve_check(
     bonus_pct = int(status_bonus_pct or 0)
     if bonus_pct:
         chance = max(MIN_CHANCE, min(MAX_CHANCE, chance + bonus_pct))
-    crit_success_pct, crit_fail_pct = compute_effective_crit_slivers(chance, luck)
+    crit_success_pct, crit_fail_pct = compute_effective_crit_slivers(
+        chance,
+        luck,
+        zero_crit_fail_at_50=bool(zero_crit_fail_at_50),
+    )
 
     roll = random.uniform(0, 100)
 
     if roll < crit_fail_pct:
+        soften_ch = max(0.0, min(1.0, float(crit_fail_soften_chance or 0.0)))
+        if soften_ch > 0.0 and random.random() < soften_ch:
+            return CheckResult(
+                chance,
+                roll,
+                "fail",
+                "Failure",
+                False,
+                requirement=requirement,
+                softened_by_luck=True,
+            )
         return CheckResult(chance, roll, "crit_fail", "Critical Failure", False, requirement=requirement)
     if roll > 100 - crit_success_pct:
         return CheckResult(chance, roll, "crit_success", "Critical Success", True, requirement=requirement)

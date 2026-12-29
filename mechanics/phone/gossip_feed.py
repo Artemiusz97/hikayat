@@ -775,18 +775,35 @@ async def scour_feed_for_rumor(session: dict, user_id: int) -> dict:
             "message": "📵 **No new feeds or trending whispers available right now.**\nCheck back in a few turns once new discussions trend!"
         }
 
-    per_val = char.get("per_", 10) if char else 10
-    int_val = char.get("int_", 10) if char else 10
+    from mechanics.attributes import evaluate_attribute_passives
+    from mechanics.combat.attributes import compute_effective_special_modifiers
+
+    _gf_eq_map = await db.adb(db.get_equipment, user_id, char=char, session_id=session_id) if char else {}
+    _gf_eq_items = [dict(v) for v in (_gf_eq_map or {}).values() if isinstance(v, dict)]
+    _gf_spec = compute_effective_special_modifiers(char or {}, _gf_eq_items)
+    _gf_eff = _gf_spec.get("effective") or {}
+    _gf_base = (char or {}).get("_base_stats") if isinstance((char or {}).get("_base_stats"), dict) else (_gf_spec.get("base") or {})
+    _gf_passives = evaluate_attribute_passives(_gf_eff, _gf_base, actor_role="player", is_non_combat=True)
+    _gf_edges = _gf_passives.get("check_edges") or {}
+    _gf_nc = _gf_passives.get("non_combat_mods") or {}
+    per_val = max(1, int(_gf_eff.get("PER", (char or {}).get("per_", 1)) or 1))
+    int_val = max(1, int(_gf_eff.get("INT", (char or {}).get("int_", 1)) or 1))
     if per_val >= int_val:
         stat_name = "PER"
-        stat_val = per_val
+        stat_val = per_val + max(int(_gf_edges.get("PER", 0) or 0), int(_gf_edges.get("detail", 0) or 0))
     else:
         stat_name = "INT"
-        stat_val = int_val
+        stat_val = int_val + max(int(_gf_edges.get("clue", 0) or 0), int(_gf_edges.get("research", 0) or 0))
 
     dc = 7  # Recalibrated DC on 1-10 scale to simulate unreliability/noise of internet forum digging
-    luk_val = char.get("luk", 3) if char else 3
-    check_res = skill_check.resolve_check(stat_val, dc, luck=luk_val)
+    luk_val = max(1, int(_gf_eff.get("LUK", (char or {}).get("luk", 1)) or 1))
+    check_res = skill_check.resolve_check(
+        stat_val,
+        dc,
+        luck=luk_val,
+        zero_crit_fail_at_50=bool(_gf_nc.get("zero_crit_fail_at_50_pct_odds")),
+        crit_fail_soften_chance=float(_gf_nc.get("non_combat_crit_fail_soften", 0.0) or 0.0),
+    )
     check = {
         "stat": stat_name,
         "chance": check_res.chance,

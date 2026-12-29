@@ -691,6 +691,33 @@ def resolve_session_seasonal_mechanics_context(
 
     actor_species = str((eff_char or {}).get("race") or "")
     actor_status = list((eff_char or {}).get("status_effects") or ())
+    _wx_discomfort_mult = 1.0
+    _wx_exposure_immune = False
+    if isinstance(eff_char, Mapping) and eff_char:
+        try:
+            from mechanics.attributes import evaluate_attribute_passives
+            from mechanics.combat.attributes import compute_effective_special_modifiers
+
+            _wx_spec = compute_effective_special_modifiers(eff_char, eff_eq)
+            _wx_eff = _wx_spec.get("effective") or {}
+            _wx_base = (
+                eff_char.get("_base_stats")
+                if isinstance(eff_char.get("_base_stats"), Mapping)
+                else (_wx_spec.get("base") or {})
+            )
+            _wx_nc = evaluate_attribute_passives(
+                _wx_eff,
+                _wx_base,
+                actor_role="player",
+                is_non_combat=True,
+            )["non_combat_mods"]
+            _wx_discomfort_mult = float(_wx_nc.get("weather_discomfort_mult", 1.0) or 1.0)
+            _wx_exposure_immune = bool(_wx_nc.get("weather_exposure_immune"))
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            _wx_discomfort_mult = 1.0
+            _wx_exposure_immune = False
     player_comfort = evaluate_actor_thermal_comfort(
         weather_archetype=weather_arch,
         feel_band=feel_band,
@@ -704,6 +731,8 @@ def resolve_session_seasonal_mechanics_context(
         is_furry=is_furry,
         species=actor_species,
         active_festival_ids=visible_festival_ids,
+        weather_discomfort_mult=_wx_discomfort_mult,
+        weather_exposure_immune=_wx_exposure_immune,
     )
     player_comfort["is_wet_db"] = bool(player_phys.get("is_wet"))
     player_comfort["is_wet"] = False if stasis else bool(player_phys.get("is_wet") or player_comfort.get("should_be_wet"))

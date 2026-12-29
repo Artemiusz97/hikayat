@@ -5,7 +5,7 @@ Belongs here: dual-axis balanced pricing, charisma/haggle/faction discounts, res
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, Mapping, Optional, Tuple
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 import db
 from content import scenario_data
@@ -492,16 +492,26 @@ def compute_anomalous_resale_price(item_dict: dict, default_sell_price: int) -> 
     return default_sell_price
 
 
-def compute_charisma_discount(char: Optional[Dict[str, Any]], merchant: Optional[Dict[str, Any]]) -> int:
-    """Computes total buy/sell charisma, CHA 10/Sovereign breakpoint, and haggle discount (capped at 40%)."""
+def compute_charisma_discount(
+    char: Optional[Dict[str, Any]],
+    merchant: Optional[Dict[str, Any]],
+    *,
+    equipped_items: Optional[Sequence[Any]] = None,
+) -> int:
+    """Computes total buy/sell effective-CHA, CHA 4/10/Sovereign breakpoint, and haggle discount (capped at 40%)."""
     from mechanics.attributes import evaluate_attribute_passives
+    from mechanics.combat.attributes import compute_effective_special_modifiers
 
-    cha = int(char.get("cha", char.get("CHA", 1)) or 1) if isinstance(char, dict) else 1
-    cha_bonus = max(0, (cha - 2) * 3)
+    cha = 1
     bp_disc = 0
     if isinstance(char, Mapping):
-        bp_passives = evaluate_attribute_passives(char, char, actor_role="player", is_non_combat=True)
+        spec_mods = compute_effective_special_modifiers(char, equipped_items)
+        eff_stats = spec_mods.get("effective") or {}
+        base_stats = char.get("_base_stats") if isinstance(char.get("_base_stats"), Mapping) else (spec_mods.get("base") or {})
+        cha = max(1, int(eff_stats.get("CHA", char.get("cha", char.get("CHA", 1))) or 1))
+        bp_passives = evaluate_attribute_passives(eff_stats, base_stats, actor_role="player", is_non_combat=True)
         bp_disc = int((bp_passives.get("non_combat_mods") or {}).get("store_discount_pct", 0) or 0)
+    cha_bonus = max(0, (cha - 2) * 3)
     haggle_disc = int((merchant or {}).get("discount_pct", 0) or 0) if isinstance(merchant, dict) else 0
     return min(40, cha_bonus + bp_disc + haggle_disc)
 

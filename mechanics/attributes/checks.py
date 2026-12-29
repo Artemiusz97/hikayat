@@ -50,7 +50,13 @@ def _extract_actor_stat(actor: Mapping[str, Any] | None, stat_key: str, default:
     return int(default)
 
 
-def _compute_crit_slivers(chance: int, luck: int = 3, *, check_mode: str = "off") -> tuple[float, float]:
+def _compute_crit_slivers(
+    chance: int,
+    luck: int = 3,
+    *,
+    check_mode: str = "off",
+    zero_crit_fail_at_50: bool = False,
+) -> tuple[float, float]:
     """Pure Layer-2 equivalent of `skill_check.compute_effective_crit_slivers`."""
     if check_mode in ("always_success", "always_fail"):
         return 0.0, 0.0
@@ -64,7 +70,7 @@ def _compute_crit_slivers(chance: int, luck: int = 3, *, check_mode: str = "off"
     crit_success_pct = min(15.0, 3.0 + luck_int * 0.6)
     crit_fail_pct = max(0.5, 3.0 - luck_int * 0.4)
 
-    if chance_int >= 90:
+    if chance_int >= 90 or (zero_crit_fail_at_50 and chance_int >= 50):
         crit_fail_pct = 0.0
     if chance_int == 100:
         crit_success_pct = min(50.0, crit_success_pct * _HIGH_CRIT_MULTIPLIER)
@@ -163,6 +169,7 @@ def evaluate_choice_odds(
     check_mode: str = "off",
     luck_override: int | None = None,
     edge_hint: str | None = None,
+    zero_crit_fail_at_50: bool = False,
 ) -> dict[str, Any]:
     """Evaluate canonical choice check odds, crit slivers, and breakdown metadata."""
     raw_stat = str(choice.get("stat") or "STR").strip().upper()
@@ -219,7 +226,12 @@ def evaluate_choice_odds(
     else:
         eff_luck = max(1, _extract_actor_stat(char, "LUK", default=1))
 
-    crit_success_pct, crit_fail_pct = _compute_crit_slivers(chance, eff_luck, check_mode=check_mode)
+    crit_success_pct, crit_fail_pct = _compute_crit_slivers(
+        chance,
+        eff_luck,
+        check_mode=check_mode,
+        zero_crit_fail_at_50=bool(zero_crit_fail_at_50),
+    )
     resolved_hint = edge_hint if edge_hint is not None else compute_opposed_edge_hint(effective_stat, requirement)
 
     return {

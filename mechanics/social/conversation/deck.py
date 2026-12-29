@@ -851,8 +851,46 @@ def _compute_opposed_npc_social_check(
         is_guarded_prude=is_guarded_prude,
     )
     vibe_lev = 0 if clear_req else compute_vibe_leverage_shift(prof, consumable_dc_mod=int(cons_mods["dc_mod"]))
+    bp_social_dc_red = 0
+    if isinstance(player_char, Mapping):
+        try:
+            from mechanics.attributes import evaluate_attribute_passives
+            from mechanics.combat.attributes import compute_effective_special_modifiers
+
+            _dk_eq = [
+                it for it in (player_char.get("_preloaded_inventory") or player_char.get("equipped_items") or ())
+                if isinstance(it, Mapping) and (it.get("equipped") or it.get("is_equipped") or "equipped" not in it)
+            ]
+            _dk_spec = compute_effective_special_modifiers(player_char, _dk_eq)
+            _dk_eff = _dk_spec.get("effective") or {}
+            _dk_base = (
+                player_char.get("_base_stats")
+                if isinstance(player_char.get("_base_stats"), Mapping)
+                else (_dk_spec.get("base") or {})
+            )
+            _dk_nc = evaluate_attribute_passives(_dk_eff, _dk_base, actor_role="player", is_non_combat=True).get("non_combat_mods") or {}
+            if clear_req or str(category or "").strip().lower() == "clear_the_air":
+                _dk_cha_no_cons = max(
+                    1,
+                    int(_dk_eff.get("CHA", 1) or 1)
+                    - int((_dk_spec.get("status_deltas") or {}).get("CHA", 0) or 0),
+                )
+                _dk_cta_nc = evaluate_attribute_passives(
+                    {**_dk_eff, "CHA": _dk_cha_no_cons},
+                    _dk_base,
+                    actor_role="player",
+                    is_non_combat=True,
+                ).get("non_combat_mods") or {}
+                bp_social_dc_red += int(_dk_cta_nc.get("clear_the_air_dc_reduction", 0) or 0)
+            _dk_lead_blob = f"{category or ''} {topic_id or ''}".lower()
+            if any(tok in _dk_lead_blob for tok in ("leader", "club", "council", "command")):
+                bp_social_dc_red += int(_dk_nc.get("leadership_dc_reduction", 0) or 0)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            bp_social_dc_red = 0
     raw_social_mod = (
-        rel_mod + trait_mod + vibe_dc_mod + priv_dc_mod + veil_dc_mod + int(cons_mods["dc_mod"]) + vibe_lev + int(extra_dc_shift or 0)
+        rel_mod + trait_mod + vibe_dc_mod + priv_dc_mod + veil_dc_mod + int(cons_mods["dc_mod"]) + vibe_lev + int(extra_dc_shift or 0) - bp_social_dc_red
     )
 
     if isinstance(intrinsic_profile, Mapping) and isinstance(intrinsic_profile.get("stats"), Mapping):

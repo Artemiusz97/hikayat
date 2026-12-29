@@ -856,7 +856,28 @@ def get_character_inventory_capacity(
             bag_bonus = 0
             non_bag_bonus = 0
         total_gear_carry = min(12, bag_bonus + non_bag_bonus)
-        return cd.inventory_capacity(effective_str, bonus_slots=bonus + total_gear_carry)
+        attr_carry_bonus = 0
+        try:
+            from content.scenario_data import is_non_combat_scenario
+            from mechanics.attributes import evaluate_attribute_passives
+
+            scen_cap = str(char.get("scenario") or "")
+            if sid:
+                s_row_cap = c.execute("SELECT scenario FROM sessions WHERE id = ?", (int(sid),)).fetchone()
+                if s_row_cap and s_row_cap["scenario"]:
+                    scen_cap = str(s_row_cap["scenario"])
+            is_nc_cap = is_non_combat_scenario(scen_cap) if scen_cap else False
+            attr_p_cap = evaluate_attribute_passives(
+                {"STR": effective_str},
+                {"STR": strength},
+                actor_role="player",
+                is_non_combat=is_nc_cap,
+            )
+            mod_bucket_cap = attr_p_cap["non_combat_mods" if is_nc_cap else "combat_mods"]
+            attr_carry_bonus = int(mod_bucket_cap.get("carry_slots_bonus", 0) or 0)
+        except sqlite3.OperationalError:
+            attr_carry_bonus = 0
+        return cd.inventory_capacity(effective_str, bonus_slots=bonus + total_gear_carry + attr_carry_bonus)
 
 
 __all__ = [

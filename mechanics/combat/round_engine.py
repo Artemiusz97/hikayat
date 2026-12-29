@@ -203,9 +203,11 @@ def _resolve_actor_for_init(
 ) -> Dict[str, Any]:
     """Return a lightweight view containing effective AGI/PER, gear_init_mod, and Phantom R1 surge."""
     view: Dict[str, Any] = dict(actor)
-    if side == "player":
+    if side in ("player", "ally"):
+        if side == "ally" and (actor.get("is_summon") or actor.get("is_autonomous_construct")):
+            return view
         eq_list: List[Dict[str, Any]] = []
-        if isinstance(session, dict):
+        if side == "player" and isinstance(session, dict):
             uid = actor.get("user_id")
             pre_eq = session.get("_preloaded_equipment_by_uid")
             eq_dict: Dict[str, Any] = {}
@@ -216,18 +218,29 @@ def _resolve_actor_for_init(
                     eq_dict = {}
             if eq_dict:
                 eq_list = [v for v in eq_dict.values() if isinstance(v, dict)]
+        elif side == "ally":
+            raw_eq = actor.get("equipped_items") if actor.get("equipped_items") is not None else actor.get("equipped")
+            if isinstance(raw_eq, Mapping):
+                eq_list = [dict(v) for v in raw_eq.values() if isinstance(v, Mapping)]
+            elif isinstance(raw_eq, (list, tuple)):
+                eq_list = [dict(v) for v in raw_eq if isinstance(v, Mapping)]
         attrs = calculate_combat_attributes(
             actor,
             eq_list,
             scenario=scen_cbt,
             allow_non_combat=True,
             session_id=sess_id_cbt,
-            actor_role="player",
+            actor_role="player" if side == "player" else "companion",
         )
         view["effective_agi"] = int(attrs.get("agi", get_combatant_stat(actor, "AGI", 3)))
         view["effective_per"] = int(attrs.get("per", get_combatant_stat(actor, "PER", 3)))
-        r1_bonus = int(attrs.get("round1_init_flat", 0) or 0) if int(round_num or 1) <= 1 else 0
-        view["gear_init_mod"] = int(attrs.get("gear_init_mod", 0) or 0) + r1_bonus
+        init_bp_flat = int(attrs.get("init_bp_flat", 0) or 0)
+        r1_bonus = (
+            int(attrs.get("round1_init_flat", 0) or 0)
+            if (side == "player" and int(round_num or 1) <= 1)
+            else 0
+        )
+        view["gear_init_mod"] = int(attrs.get("gear_init_mod", 0) or 0) + init_bp_flat + r1_bonus
         return view
     return view
 
@@ -601,6 +614,31 @@ def _tick_round_end_effects(ctx: Dict[str, Any], acted_cooldown_ids: Set[int]) -
             else []
         )
         pre_lethal_dot_cb = _build_pre_lethal_callback(ctx) if is_player else None
+        sess = ctx.get("session")
+        scen_cbt = str(sess.get("scenario") or "fantasy") if isinstance(sess, Mapping) else "fantasy"
+        sess_id_cbt = int(sess.get("id") or 0) if isinstance(sess, Mapping) else 0
+        dot_apex_state = sess.setdefault("_attribute_apex_state", {}) if (is_player and isinstance(sess, dict)) else None
+        dot_target_attrs = None
+        if is_player:
+            dot_eq: List[Dict[str, Any]] = []
+            if isinstance(sess, dict):
+                _d_uid = actor.get("user_id")
+                _d_pre_eq = sess.get("_preloaded_equipment_by_uid")
+                if _d_uid and isinstance(_d_pre_eq, Mapping):
+                    try:
+                        _d_map = _d_pre_eq.get(int(_d_uid)) or {}
+                        if isinstance(_d_map, Mapping):
+                            dot_eq = [v for v in _d_map.values() if isinstance(v, dict)]
+                    except (TypeError, ValueError):
+                        dot_eq = []
+            dot_target_attrs = calculate_combat_attributes(
+                actor,
+                dot_eq,
+                scenario=scen_cbt,
+                allow_non_combat=True,
+                session_id=sess_id_cbt,
+                actor_role="player",
+            )
         tick_status_instance_timers(
             actor,
             non_lethal_mode=is_non_lethal,
@@ -608,6 +646,8 @@ def _tick_round_end_effects(ctx: Dict[str, Any], acted_cooldown_ids: Set[int]) -
             weather_archetype=weather_arch,
             pre_lethal_hook=pre_lethal_dot_cb,
             combat_log=combat_log,
+            apex_state=dot_apex_state,
+            target_attrs=dot_target_attrs,
         )
         if isinstance(coat, dict):
             if coat_applied_now:

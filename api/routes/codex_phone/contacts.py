@@ -800,6 +800,27 @@ def _enrich_contact_record(
         if res.get("relationship_score") is not None
         else (res.get("affinity_score") or res.get("affinity") or 0)
     )
+    eff_hidden_stature_flag = False
+    if isinstance(preloaded_player_char, dict):
+        from mechanics.attributes import CORE_ATTRIBUTES, STAT_COLUMN_MAP, resolve_apex_stat
+
+        _pc_base_stats = (
+            dict(preloaded_player_char["_base_stats"])
+            if isinstance(preloaded_player_char.get("_base_stats"), dict)
+            else {
+                s: int(preloaded_player_char.get(STAT_COLUMN_MAP[s]) or 1)
+                for s in CORE_ATTRIBUTES
+            }
+        )
+        if (
+            not isinstance(preloaded_player_char.get("_base_stats"), dict)
+            and preloaded_player_char.get("_spirit_court_bonuses_applied")
+            and isinstance(preloaded_player_char.get("_spirit_court_stat_bonuses"), dict)
+        ):
+            _sc_h = preloaded_player_char["_spirit_court_stat_bonuses"]
+            for s in CORE_ATTRIBUTES:
+                _pc_base_stats[s] = max(1, _pc_base_stats[s] - int(_sc_h.get(s, 0) or 0))
+        eff_hidden_stature_flag = resolve_apex_stat(_pc_base_stats) == "PER"
     res["intrinsic_dossier"] = resolve_npc_dossier_visibility(
         intr_prof,
         affinity=eff_affinity,
@@ -811,6 +832,7 @@ def _enrich_contact_record(
         combat_scanned=eff_combat_scanned,
         debug_reveal=effective_debug_reveal,
         secret_revealed=eff_secret_revealed,
+        player_has_hidden_stature_flag=eff_hidden_stature_flag,
     )
     if isinstance(res.get("basic_info"), dict):
         res["basic_info"] = {

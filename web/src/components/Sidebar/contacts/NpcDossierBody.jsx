@@ -493,6 +493,17 @@ const NpcDossierBody = ({
                           {t('dossier.stage_1_hint', 'Top strengths read. Reach Affinity 50+, recruit, share a faction, or Combat Scan to reveal all 7 attributes.')}
                         </p>
                       )}
+                      {Boolean(intr?.hidden_stature_sensed) && (
+                        <p
+                          data-testid="dossier-hidden-stature-hint"
+                          className="text-[10.5px] text-amber-200/90 italic leading-snug px-2 py-1 rounded bg-amber-950/35 border border-amber-500/35 break-words"
+                        >
+                          {t(
+                            'dossier.hidden_stature_sensed',
+                            'Deadeye intuition: their composure feels too practiced — there is more beneath the surface.'
+                          )}
+                        </p>
+                      )}
                     </div>
                   );
                 })()}

@@ -592,8 +592,22 @@ def resolve_social_friend_request(session: dict, user_id: int, profile: dict) ->
             "message": f"⏳ **Recent Request Pending/Declined:** {name} hasn't responded. You can try sending another request tomorrow."
         }
 
-    # Dynamic Modifier Calculation
-    cha_val = char.get("cha", 10) if char else 10
+    # Dynamic Modifier Calculation (effective CHA/LUK + social check edges)
+    from mechanics.attributes import evaluate_attribute_passives
+    from mechanics.combat.attributes import compute_effective_special_modifiers
+
+    _fr_eq_map = db.get_equipment(user_id, char=char, session_id=session_id) or {} if char else {}
+    _fr_eq_items = [dict(v) for v in _fr_eq_map.values() if isinstance(v, dict)]
+    _fr_spec = compute_effective_special_modifiers(char or {}, _fr_eq_items)
+    _fr_eff = _fr_spec.get("effective") or {}
+    _fr_base = (char or {}).get("_base_stats") if isinstance((char or {}).get("_base_stats"), dict) else (_fr_spec.get("base") or {})
+    _fr_passives = evaluate_attribute_passives(_fr_eff, _fr_base, actor_role="player", is_non_combat=True)
+    _fr_edges = _fr_passives.get("check_edges") or {}
+    _fr_nc = _fr_passives.get("non_combat_mods") or {}
+    cha_val = max(1, int(_fr_eff.get("CHA", (char or {}).get("cha", 1)) or 1)) + max(
+        int(_fr_edges.get("social", 0) or 0),
+        int(_fr_edges.get("charm", 0) or 0),
+    )
     bonus = 0
     mod_reasons = []
 
@@ -640,8 +654,14 @@ def resolve_social_friend_request(session: dict, user_id: int, profile: dict) ->
         raw_social_mod=-bonus,
     )
     effective_dc = int(opp_res["effective_target"])
-    luk_val = char.get("luk", 3) if char else 3
-    check_res = skill_check.resolve_check(cha_val, effective_dc, luck=luk_val)
+    luk_val = max(1, int(_fr_eff.get("LUK", (char or {}).get("luk", 1)) or 1))
+    check_res = skill_check.resolve_check(
+        cha_val,
+        effective_dc,
+        luck=luk_val,
+        zero_crit_fail_at_50=bool(_fr_nc.get("zero_crit_fail_at_50_pct_odds")),
+        crit_fail_soften_chance=float(_fr_nc.get("non_combat_crit_fail_soften", 0.0) or 0.0),
+    )
     check = {
         "stat": "CHA",
         "requirement": effective_dc,

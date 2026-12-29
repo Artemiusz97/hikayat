@@ -46,7 +46,7 @@ from mechanics.magic.spells import (
 from mechanics.magic.spells.awakened_kits import (
     derive_default_3axis, get_awakened_basic_strike, normalize_anomalous_attribute,
 )
-from mechanics.combat.attributes import calculate_combat_attributes
+from mechanics.combat.attributes import calculate_combat_attributes, resolve_party_command_aura
 from mechanics.stealth import is_actor_combat_vanished, is_actor_hidden, set_actor_combat_vanished
 from mechanics.system.elements import (
     CANONICAL_ELEMENTS,
@@ -1121,6 +1121,22 @@ def resolve_player_step(
         actor_role="player",
         is_solo=is_solo_p,
     )
+    if not is_solo_p:
+        _coop_aura = resolve_party_command_aura(
+            alive_non_summon_p,
+            scenario=session.get("scenario", "fantasy"),
+            session=session,
+            exclude_actor_id=id(acting_char_data),
+            exclude_user_id=acting_user_id,
+        )
+        if float(_coop_aura.get("atk_mult_bonus", 0.0) or 0.0) > 0.0:
+            player_attrs["atk"] = max(1, int(round(player_attrs.get("atk", 15) * (1.0 + float(_coop_aura["atk_mult_bonus"])))))
+        if float(_coop_aura.get("matk_mult_bonus", 0.0) or 0.0) > 0.0:
+            player_attrs["matk"] = max(1, int(round(player_attrs.get("matk", 15) * (1.0 + float(_coop_aura["matk_mult_bonus"])))))
+        if int(_coop_aura.get("acc_bonus", 0) or 0) > 0:
+            player_attrs["acc"] = int(player_attrs.get("acc", 66)) + int(_coop_aura["acc_bonus"])
+        if int(_coop_aura.get("macc_bonus", 0) or 0) > 0:
+            player_attrs["macc"] = int(player_attrs.get("macc", 66)) + int(_coop_aura["macc_bonus"])
     player_attrs["combat_turn"] = session.get("combat_turn", 1)
     if any(t in player_attrs.get("tags", []) for t in ("precision", "optics", "hud", "smart_link")):
         player_attrs["acc"] += 5
@@ -1514,22 +1530,46 @@ def resolve_player_step(
             "immunities": target_enemy.get("immunities", []),
             "physicality": target_enemy.get("physicality", "corporeal"),
         })
-        # PER 7 Analytical Gaze / PER 11 Deadeye Round-1 auto-scan
+        # PER 7 Analytical Gaze / PER 11 Deadeye Round-1 auto-scan (skip non-targeted self-actions)
+        _is_non_targeted_self_act = bool(
+            _is_defensive_action
+            or stat_name == "ITEM"
+            or str(action.get("action_category") or "").lower() in ("item", "consumable", "flee", "stealth")
+            or c_type in ("EVADE_TACTICAL_FLEE", "STEALTH_VANISH")
+            or (
+                _is_spell_action_chk
+                and str(action.get("discipline") or "").lower() in ("heal", "support", "buff", "shield", "cleanse")
+            )
+        )
         if (
-            int(player_attrs.get("combat_turn", 1) or 1) <= 1
+            not _is_non_targeted_self_act
+            and int(player_attrs.get("combat_turn", 1) or 1) <= 1
             and not apex_state.get("per_auto_scan_done")
             and (player_attrs.get("auto_scan_all_weaknesses") or int(player_attrs.get("auto_scan_weaknesses", 0) or 0) > 0)
         ):
-            weak_all = list(target_enemy.get("weaknesses") or ())
-            apex_state["per_auto_scan_done"] = True
-            if weak_all:
+            def _unrevealed_weaknesses(e_obj: Mapping[str, Any]) -> list[str]:
+                rev_set = {str(w).strip().lower() for w in (e_obj.get("revealed_weaknesses") or ())}
+                cands = list(e_obj.get("weaknesses") or ())
+                if e_obj.get("hidden_weakness"):
+                    cands.append(e_obj["hidden_weakness"])
+                return [str(w) for w in cands if w and str(w).strip().lower() not in rev_set]
+
+            scan_target = target_enemy if _unrevealed_weaknesses(target_enemy) else next(
+                (m for m in enemies if isinstance(m, dict) and int(m.get("hp", 0) or 0) > 0 and _unrevealed_weaknesses(m)),
+                None,
+            )
+            if scan_target is not None:
+                weak_all = _unrevealed_weaknesses(scan_target)
+                apex_state["per_auto_scan_done"] = True
                 if player_attrs.get("auto_scan_all_weaknesses"):
                     revealed_w = weak_all
                 else:
                     revealed_w = weak_all[: int(player_attrs.get("auto_scan_weaknesses", 1) or 1)]
-                target_enemy["revealed_weaknesses"] = list(dict.fromkeys(list(target_enemy.get("revealed_weaknesses") or ()) + revealed_w))
+                scan_target["revealed_weaknesses"] = list(
+                    dict.fromkeys(list(scan_target.get("revealed_weaknesses") or ()) + revealed_w)
+                )
                 combat_log.append(
-                    f"👁️ **{acting_char_name}** automatically analyzed **{target_enemy['name']}**'s weakpoints: {', '.join(revealed_w)}!"
+                    f"👁️ **{acting_char_name}** automatically analyzed **{scan_target['name']}**'s weakpoints: {', '.join(revealed_w)}!"
                 )
         _target_intel_r1: Dict[str, Any] = {}
         if isinstance(combat_ctx, CombatContext) and is_tactical_intel_round_one(ctx, session):
@@ -2720,6 +2760,8 @@ def resolve_player_step(
                     s for s in acting_char_data.get("status_effects", [])
                     if "hidden in shadows" not in normalize_status_effect(s)["name"].lower()
                 ]
+                ctx.setdefault("player_status_sync_by_name", {})[acting_char_name] = list(acting_char_data["status_effects"])
+                ctx.setdefault("player_status_replace_names", set()).add(acting_char_name)
                 if isinstance(session, dict):
                     set_actor_combat_vanished(session, False, user_id=acting_user_id)
             if tier in ("crit_success", "success"):
@@ -2742,10 +2784,18 @@ def resolve_player_step(
                     if isinstance(active_coat_cs, dict) and int(active_coat_cs.get("rounds", 0) or 0) > 0 and active_coat_cs.get("element")
                     else ""
                 )
+                _cs_is_heavy, _cs_is_unarmed = _is_heavy_or_unarmed_attack(
+                    action, player_attrs, weapon_item, player_weapon, action.get("stance")
+                )
+                _cs_ap_bonus = float(player_attrs.get("heavy_unarmed_ap_bonus", 0.0) or 0.0) if (_cs_is_heavy or _cs_is_unarmed) else 0.0
+                _cs_eff_wmeta = dict(player_weapon)
+                _cs_base_ap = _resolve_base_weapon_ap(_cs_eff_wmeta)
+                if _cs_ap_bonus > 0.0:
+                    _cs_eff_wmeta["armor_penetration"] = min(0.75, _cs_base_ap + _cs_ap_bonus)
                 tactical_res, cs_weapon_meta, cs_base_dmg, cs_layered_packets = _compute_layered_weapon_tactical_damage(
                     attacker_attrs=player_attrs,
                     defender_attrs=cs_enemy_attrs,
-                    weapon_meta=player_weapon,
+                    weapon_meta=_cs_eff_wmeta,
                     armor_meta=reduced_armor,
                     tier="success",
                     attacker_level=acting_char_data.get("level", 1),
@@ -2761,9 +2811,11 @@ def resolve_player_step(
                     is_anom_combat=is_anom_combat,
                     acting_char_data=acting_char_data,
                     target_enemy=target_enemy,
-                    base_ap_sum=_resolve_base_weapon_ap(player_weapon),
+                    base_ap_sum=_cs_base_ap + _cs_ap_bonus,
                 )
                 mult = 1.60 if tier == "crit_success" else 1.15
+                if _cs_is_heavy and float(player_attrs.get("heavy_damage_mult_bonus", 0.0) or 0.0) > 0.0:
+                    mult *= (1.0 + float(player_attrs["heavy_damage_mult_bonus"]))
                 if float(tactical_res.get("matchup_mult", 1.0) or 1.0) > 1.0:
                     mult *= float(_target_intel_r1.get("weakness_dmg_mult", 1.0) or 1.0)
                 cs_dmg = max(6, int(round(cs_base_dmg * mult)))
@@ -2827,6 +2879,15 @@ def resolve_player_step(
                     part_status = "Crippled [-25% EVA] [2 turns]"
                     _apply_status_or_boss_surge(target_enemy, "Staggered [1 turn]", boss_telegraph_state, combat_log, source="called_shot", source_attrs=player_attrs)
                 apply_status_effect(target_enemy, part_status, source="called_shot", source_attrs=player_attrs)
+                if (
+                    tier == "crit_success"
+                    and (_cs_is_heavy or _cs_is_unarmed)
+                    and player_attrs.get("stagger_on_crit")
+                    and target_enemy.get("hp", 0) > 0
+                ):
+                    _apply_status_or_boss_surge(
+                        target_enemy, "Staggered [1 turn]", boss_telegraph_state, combat_log, source="apex_titan", source_attrs=player_attrs
+                    )
                 crit_tag = " *(Critical Called Shot!)*" if tier == "crit_success" else ""
                 combat_log.append(
                     f"🎯 **{acting_char_name}** landed a precision called shot on **{target_enemy['name']}**: "
@@ -2867,15 +2928,8 @@ def resolve_player_step(
                 eff_weapon_meta["elem_convert_type"] = imbue_elem_active
                 eff_weapon_meta["elem_convert_pct"] = float(active_coat.get("convert_pct", 1.0) or 1.0)
             profile_ap_bonus = float(action.get("ap_bonus", 0.0) or 0.0)
-            is_heavy_atk = bool(
-                action.get("intent_code") == "heavy"
-                or action.get("action_category") == "heavy"
-                or action_stance in ("2H", "versatile_2h", "two_handed")
-                or "heavy" in str(action.get("label") or "").lower()
-            )
-            is_unarmed_atk = bool(
-                weapon_item is None
-                or str(player_weapon.get("archetype") or "").lower() in ("unarmed", "fists", "cloth_wraps", "brass_knuckles", "fist")
+            is_heavy_atk, is_unarmed_atk = _is_heavy_or_unarmed_attack(
+                action, player_attrs, weapon_item, player_weapon, action_stance
             )
             if is_heavy_atk or is_unarmed_atk:
                 profile_ap_bonus += float(player_attrs.get("heavy_unarmed_ap_bonus", 0.0) or 0.0)
@@ -2915,8 +2969,10 @@ def resolve_player_step(
                 _p_agi = int(player_attrs.get("agi", acting_char_data.get("agi", 5)) or 5)
                 _p_lvl = max(1, int(acting_char_data.get("level", 1) or 1))
                 _melee_base = 10 + (_p_str * 10) + (_p_agi * 2) + max(0, (_p_lvl - 1) * 2)
+                _melee_flat = int(player_attrs.get("flat_atk", 0) or 0)
+                _melee_mult = 1.0 + float(player_attrs.get("mult_atk", 0.0) or 0.0)
                 _dmg_dealt_mult = float(p_mods.get("damage_dealt_mult", 1.0))
-                atk_attrs_for_calc["atk"] = max(1, int(round(_melee_base * _dmg_dealt_mult)))
+                atk_attrs_for_calc["atk"] = max(1, int(round((_melee_base + _melee_flat) * _melee_mult * _dmg_dealt_mult)))
                 eff_weapon_meta.pop("projectile_type", None)
             tactical_res, eff_weapon_meta, m_dmg, layered_packets = _compute_layered_weapon_tactical_damage(
                 attacker_attrs=atk_attrs_for_calc,
@@ -3147,6 +3203,8 @@ def resolve_player_step(
                         s for s in acting_char_data.get("status_effects", [])
                         if "hidden in shadows" not in normalize_status_effect(s)["name"].lower()
                     ]
+                    ctx.setdefault("player_status_sync_by_name", {})[acting_char_name] = list(acting_char_data["status_effects"])
+                    ctx.setdefault("player_status_replace_names", set()).add(acting_char_name)
                     if isinstance(session, dict):
                         set_actor_combat_vanished(session, False, user_id=acting_user_id)
                 elif tactical_res.get("ambush_strike"):
@@ -3335,12 +3393,81 @@ def resolve_player_step(
                     # Off-Hand Follow-Up rolls bleed_chance; mp_on_hit stays strictly once per weapon attack step
                     _run_on_hit_buildcraft(target_enemy, actual_fu_dmg, allow_mp_on_hit=False)
                     _check_and_grant_kill_rewards(target_enemy, pre_hp_fu)
+                elif (
+                    player_attrs.get("combat_stance") == "finesse_1h"
+                    and weapon_item is not None
+                    and target_enemy.get("hp", 0) > 0
+                    and fu_chance > 0.0
+                    and _rng.random() < fu_chance
+                ):
+                    _, _, nim_base_dmg, nim_layered_packets = _compute_layered_weapon_tactical_damage(
+                        attacker_attrs=atk_attrs_for_calc,
+                        defender_attrs=enemy_attrs,
+                        weapon_meta=eff_weapon_meta,
+                        armor_meta=enemy_armor,
+                        tier="success",
+                        attacker_level=acting_char_data.get("level", 1),
+                        defender_max_hp=target_enemy.get("max_hp", 100),
+                        attack_type=attack_type,
+                        stance=action_stance,
+                        seasonal_combat_mods=seasonal_cmods,
+                        target_is_wet=is_combat_target_wet(target_enemy, ctx),
+                        target_hp=target_enemy.get("hp"),
+                        native_elem=native_w_elem,
+                        active_coat=active_coat,
+                        imbue_elem_active=imbue_elem_active,
+                        is_anom_combat=is_anom_combat,
+                        acting_char_data=acting_char_data,
+                        target_enemy=target_enemy,
+                        base_ap_sum=base_w_ap + profile_ap_bonus,
+                    )
+                    nim_dmg = max(1, int(round(nim_base_dmg * 0.50)))
+                    if nim_layered_packets:
+                        nim_layered_packets = [
+                            (pe, max(0, int(round(pd * 0.50))), ps)
+                            for pe, pd, ps in nim_layered_packets
+                        ]
+                    nim_shred_base = max(4, int(round(_base_wpn_shred * 0.50)))
+                    _nim_shred = 0
+                    _nim_attr = native_w_elem or _basic_info.get("attack_attribute", p_attr)
+                    if is_anom_combat:
+                        _nim_shred, _nim_attr = _pre_mark_anomalous_hit(target_enemy, nim_shred_base, _nim_attr)
+                    pre_hp_nim = int(target_enemy.get("hp", 0) or 0)
+                    actual_nim_dmg = apply_damage_to_enemy(target_enemy, nim_dmg)
+                    ctx["total_enemy_damage"] += actual_nim_dmg
+                    nim_in_dt, nim_in_sub = resolve_weapon_hit_damage_channel(eff_weapon_meta, attack_type)
+                    rx_nim = _apply_layered_elemental_reactions(
+                        target_enemy=target_enemy,
+                        layered_packets=nim_layered_packets,
+                        single_dtype=nim_in_dt,
+                        single_subtype=nim_in_sub,
+                        actual_dmg=actual_nim_dmg,
+                        target_attrs=enemy_attrs,
+                        weather_applies_wet=bool(wx_wet_active_p and is_combat_target_wet(target_enemy, ctx)),
+                        boss_telegraph_state=boss_telegraph_state,
+                        combat_log=combat_log,
+                        rng=_rng if isinstance(_rng, random.Random) else None,
+                        apply_damage_to_enemy=apply_damage_to_enemy,
+                        source_attrs=player_attrs,
+                    )
+                    if rx_nim and rx_nim.get("bonus_damage_applied"):
+                        ctx["total_enemy_damage"] += int(rx_nim.get("applied_bonus_damage", 0) or 0)
+                    if actual_nim_dmg > 0:
+                        _post_resolve_anomalous_hit(target_enemy, _nim_shred, _nim_attr)
+                    _record_step_hit(ctx, acting_char_data, target_enemy, actual_nim_dmg, is_weapon_attack=True, pips_already_updated=is_anom_combat)
+                    combat_log.append(
+                        f"⚡ **Nimble Follow-up!** **{acting_char_name}** followed through swiftly on **{target_enemy['name']}** for **{actual_nim_dmg} damage**!"
+                    )
+                    _run_on_hit_buildcraft(target_enemy, actual_nim_dmg, allow_mp_on_hit=False)
+                    _check_and_grant_kill_rewards(target_enemy, pre_hp_nim)
             else:
                 if tactical_res.get("flanking_backstab") or is_vanished:
                     acting_char_data["status_effects"] = [
                         s for s in acting_char_data.get("status_effects", [])
                         if "hidden in shadows" not in normalize_status_effect(s)["name"].lower()
                     ]
+                    ctx.setdefault("player_status_sync_by_name", {})[acting_char_name] = list(acting_char_data["status_effects"])
+                    ctx.setdefault("player_status_replace_names", set()).add(acting_char_name)
                     if isinstance(session, dict):
                         set_actor_combat_vanished(session, False, user_id=acting_user_id)
                 if tactical_res.get("ambush_strike") or player_attrs.get("is_ambush"):
@@ -3498,6 +3625,35 @@ def resolve_player_step(
                 ctx.pop(k, None)
 
     return step_result
+
+
+def _is_heavy_or_unarmed_attack(
+    action: Mapping[str, Any],
+    player_attrs: Mapping[str, Any],
+    weapon_item: Optional[Mapping[str, Any]],
+    player_weapon: Mapping[str, Any],
+    action_stance: Optional[str] = None,
+) -> tuple[bool, bool]:
+    """Return `(is_heavy, is_unarmed)` for STR 7/10/11 breakpoints across attacks and called shots."""
+    stance_eff = str(action_stance or action.get("stance") or "").strip().lower()
+    combat_stance = str(player_attrs.get("combat_stance") or "").strip().lower()
+    handedness = str(player_weapon.get("handedness") or "").strip().lower()
+    mass_val = str(player_weapon.get("mass") or "").strip().lower()
+    is_heavy = bool(
+        action.get("intent_code") == "heavy"
+        or action.get("action_category") == "heavy"
+        or stance_eff in ("2h", "versatile_2h", "two_handed")
+        or combat_stance in ("two_handed", "versatile_2h")
+        or handedness in ("2h", "two-handed", "two_handed")
+        or mass_val == "heavy"
+        or "heavy" in str(action.get("label") or "").lower()
+    )
+    w_arch = str(player_weapon.get("archetype") or "").strip().lower()
+    is_unarmed = bool(
+        weapon_item is None
+        or w_arch in ("unarmed", "fists", "cloth_wraps", "brass_knuckles", "fist", "fist_weapon")
+    )
+    return is_heavy, is_unarmed
 
 
 def resolve_player_combat_phase(ctx: Dict[str, Any]) -> None:

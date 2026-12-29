@@ -63,7 +63,7 @@ _STAT_CHECK_EDGE_KEYS: Dict[str, frozenset[str]] = {
     "END": frozenset({"composure", "pushback", "anti_coercion"}),
     "INT": frozenset({"clue", "research", "exam", "academic", "debate", "deduction"}),
     "PER": frozenset({"PER", "detail", "examine", "lie_detect", "call_bluff", "vibe_read", "read_intent"}),
-    "CHA": frozenset({"persuade", "charm", "bluff", "social", "barter", "leadership"}),
+    "CHA": frozenset({"persuade", "charm", "bluff", "social", "barter", "leadership", "clear_the_air"}),
     "LUK": frozenset({"LUK", "wildcard"}),
 }
 
@@ -4574,6 +4574,48 @@ async def prepare_and_roll_action(
                         )
                         if _opp_has_civ_bystander:
                             _opp_veil_mod = 2
+                _opp_bp_dc_red = 0
+                try:
+                    from mechanics.attributes import evaluate_attribute_passives as _eval_opp_ap
+                    from mechanics.combat.attributes import compute_effective_special_modifiers as _comp_opp_sm
+
+                    _opp_eq_list = [
+                        i for i in (inventory or ())
+                        if isinstance(i, Mapping) and bool(i.get("equipped") or i.get("is_equipped"))
+                    ]
+                    _opp_sm = _comp_opp_sm(char if isinstance(char, Mapping) else {}, _opp_eq_list)
+                    _opp_eff_st = _opp_sm.get("effective") or {}
+                    _opp_base_st = (
+                        char.get("_base_stats")
+                        if isinstance(char, Mapping) and isinstance(char.get("_base_stats"), Mapping)
+                        else (_opp_sm.get("base") or {})
+                    )
+                    _opp_nc_mods = _eval_opp_ap(
+                        _opp_eff_st,
+                        _opp_base_st,
+                        actor_role="player",
+                        is_non_combat=True,
+                    ).get("non_combat_mods") or {}
+                    if _opp_cat == "clear_the_air":
+                        _opp_cha_no_cons = max(
+                            1,
+                            int(_opp_eff_st.get("CHA", 1) or 1)
+                            - int((_opp_sm.get("status_deltas") or {}).get("CHA", 0) or 0),
+                        )
+                        _opp_cta_nc = _eval_opp_ap(
+                            {**_opp_eff_st, "CHA": _opp_cha_no_cons},
+                            _opp_base_st,
+                            actor_role="player",
+                            is_non_combat=True,
+                        ).get("non_combat_mods") or {}
+                        _opp_bp_dc_red += int(_opp_cta_nc.get("clear_the_air_dc_reduction", 0) or 0)
+                    _lead_blob = f"{_opp_cat} {_opp_topic_id}".lower()
+                    if any(tok in _lead_blob for tok in ("leader", "club", "council", "command")):
+                        _opp_bp_dc_red += int(_opp_nc_mods.get("leadership_dc_reduction", 0) or 0)
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    _opp_bp_dc_red = 0
                 _opp_raw_mod = (
                     _cs_trait_cat_dc
                     + _cs_priv_cat_dc
@@ -4582,6 +4624,7 @@ async def prepare_and_roll_action(
                     + _opp_mood_dc_mod
                     + int(_opp_cons["dc_mod"])
                     + _opp_vibe_lev
+                    - _opp_bp_dc_red
                     + (2 if chosen.get("_topic_locked_attempt") else 0)
                 )
                 _opp_applied = _compute_opp_tgt(
@@ -5147,8 +5190,23 @@ async def prepare_and_roll_action(
             extra_category=str(act_cat or ""),
         )
 
-        _raw_luk_base = int(char.get("luk", 3) if char.get("luk") is not None else 3)
-        luk_val = max(1, _raw_luk_base + _gear_luk_bonus + _status_luk_bonus)
+        _raw_luk_base = int(char.get("luk", 1) if char.get("luk") is not None else 1)
+        luk_val = max(
+            1,
+            int(
+                (_eff_attr_chk or {}).get(
+                    "LUK",
+                    _raw_luk_base + _gear_luk_bonus + _status_luk_bonus,
+                )
+                or 1
+            ),
+        )
+        _zero_cf_50_chk = bool(_nc_mods_chk.get("zero_crit_fail_at_50_pct_odds"))
+        _cf_soften_chk = (
+            float(_nc_mods_chk.get("non_combat_crit_fail_soften", 0.0) or 0.0)
+            if not (isinstance(session, dict) and session.get("nearby_enemies"))
+            else 0.0
+        )
         _actor_statuses = char.get("status_effects") or []
         _status_check_bonus_pct = skill_check.get_status_check_bonus_pct(
             _actor_statuses,
@@ -5191,6 +5249,7 @@ async def prepare_and_roll_action(
             edge_extra=_edge_extra_chk,
             check_mode=check_mode,
             luck_override=luk_val,
+            zero_crit_fail_at_50=_zero_cf_50_chk,
         )
         stat_val = int(_odds_res_chk["effective_stat"])
         rate = int(_odds_res_chk["chance"])
@@ -5200,6 +5259,8 @@ async def prepare_and_roll_action(
             luk_val,
             check_mode=check_mode,
             status_bonus_pct=_status_check_bonus_pct,
+            zero_crit_fail_at_50=_zero_cf_50_chk,
+            crit_fail_soften_chance=_cf_soften_chk,
         )
         _bd_has_check = True
         _bd_stat = str(_odds_res_chk["stat"])

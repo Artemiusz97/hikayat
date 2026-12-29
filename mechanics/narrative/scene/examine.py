@@ -171,7 +171,26 @@ def build_examine_snapshot(
     session_id = int(session.get("id") or 0)
     eff_uid = int(user_id or char.get("user_id") or 0)
     scen_key = str(session.get("scenario") or char.get("scenario") or "fantasy").strip()
-    per_val = int(char.get("per_", 5) or 5)
+    from mechanics.attributes import evaluate_attribute_passives
+    from mechanics.combat.attributes import compute_effective_special_modifiers
+
+    _ex_eq_items: List[Dict[str, Any]] = []
+    if eff_uid:
+        try:
+            _ex_eq_map = db.get_equipment(eff_uid, char=char, session_id=session_id or None) or {}
+            _ex_eq_items = [dict(v) for v in _ex_eq_map.values() if isinstance(v, dict)]
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            _ex_eq_items = []
+    _ex_spec = compute_effective_special_modifiers(char, _ex_eq_items)
+    _ex_eff = _ex_spec.get("effective") or {}
+    _ex_base = char.get("_base_stats") if isinstance(char.get("_base_stats"), dict) else (_ex_spec.get("base") or {})
+    _ex_passives = evaluate_attribute_passives(_ex_eff, _ex_base, actor_role="player", is_non_combat=True)
+    _ex_edges = _ex_passives.get("check_edges") or {}
+    _ex_nc = _ex_passives.get("non_combat_mods") or {}
+    _ex_per_edge = max(int(_ex_edges.get("examine", 0) or 0), int(_ex_edges.get("detail", 0) or 0))
+    per_val = max(1, int(_ex_eff.get("PER", char.get("per_", 1)) or 1)) + _ex_per_edge
     per_tier = get_per_tier(per_val)
 
     phys = session.get("physical_state")
@@ -619,7 +638,13 @@ def build_examine_snapshot(
         "stealth_and_epistemic": stealth_and_epistemic,
         "combat_intel": combat_intel,
     }
+    if _ex_nc.get("examine_extra_insight"):
+        snapshot["extra_insight"] = True
     snapshot["fallback_prose"] = _build_deterministic_fallback_prose(snapshot)
+    if _ex_nc.get("examine_extra_insight") and (clues or objects or present_npcs):
+        snapshot["fallback_prose"] = (
+            f"{snapshot['fallback_prose']} A sharp analytical glance highlights subtle patterns connecting the details before you."
+        ).strip()
     return snapshot
 
 

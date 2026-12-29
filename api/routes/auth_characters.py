@@ -5,7 +5,7 @@ import hmac
 import os
 import re
 import unicodedata
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping, Optional, Sequence
 from fastapi import APIRouter, Body, HTTPException, Request
 from ..security import (
     check_auth_rate_limit,
@@ -1887,6 +1887,53 @@ def _populate_character_attribute_fields(
     return d
 
 
+def _load_character_effective_special_modifiers(
+    canonical_id: int,
+    ch: dict[str, Any],
+    eff_sid: Optional[int],
+    sess: Optional[dict[str, Any]],
+    items: Sequence[dict[str, Any]] | None = None,
+) -> tuple[dict[str, Any], dict[str, int]]:
+    """Load equipped gear, Spirit Court bonuses, and weather/festival context to compute effective stats."""
+    from mechanics.combat.attributes import compute_effective_special_modifiers
+
+    eq_map = db.get_equipment(canonical_id, char=ch, session_id=eff_sid)
+    equipped_list = [item for item in eq_map.values() if item] if isinstance(eq_map, Mapping) else None
+    sc_bon: dict[str, int] = {}
+    wx_mods: dict[str, Any] = {}
+    fest_cha = 0
+    if eff_sid:
+        try:
+            from mechanics.magic.spells.spirit_court_perks import get_spirit_court_stat_bonuses
+            from mechanics.system.calendar_context import resolve_session_seasonal_mechanics_context
+
+            sc_bon = dict(get_spirit_court_stat_bonuses(int(eff_sid)) or {})
+            if isinstance(sess, dict):
+                s3_ctx = resolve_session_seasonal_mechanics_context(
+                    int(eff_sid),
+                    sess,
+                    user_id=canonical_id,
+                    equipped_items=equipped_list or (),
+                    inventory_items=items or (),
+                    actor_char=ch,
+                )
+                p_comf = s3_ctx.get("player_comfort") or {}
+                wx_mods = dict(p_comf.get("check_modifiers") or {})
+                fest_cha = int(p_comf.get("festival_cha_bonus") or 0)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+    spec_mods = compute_effective_special_modifiers(
+        ch,
+        equipped_list,
+        weather_check_modifiers=wx_mods,
+        festival_cha_bonus=fest_cha,
+        spirit_court_bonuses=sc_bon,
+    )
+    return spec_mods, sc_bon
+
+
 def _format_character_dict(
     char: dict | None,
     *,
@@ -1894,6 +1941,8 @@ def _format_character_dict(
     in_safe_hub: Optional[bool] = None,
     used_slots: Optional[int] = None,
     capacity: Optional[int] = None,
+    base_stats_override: Optional[Mapping[str, int]] = None,
+    effective_stats: Optional[Mapping[str, int]] = None,
 ) -> dict | None:
     if not char:
         return None
@@ -1991,6 +2040,8 @@ def _format_character_dict(
     _populate_character_attribute_fields(
         d,
         session=sess_ctx if isinstance(session, dict) else session,
+        base_stats_override=base_stats_override,
+        effective_stats=effective_stats,
         used_slots=used_slots,
         capacity=capacity,
         in_safe_hub=in_safe_hub,
@@ -2891,19 +2942,23 @@ async def spend_stat_point(req: SpendStatPointRequest, request: Request = None):
                 detail="Another attribute has already claimed this character's single Tier-11 Apex capstone",
             )
 
-        def _load_after_allocate() -> tuple[dict | None, dict | None, Optional[int], Optional[int], Optional[bool]]:
+        def _load_after_allocate() -> tuple[dict | None, dict | None, Optional[int], Optional[int], Optional[bool], Optional[dict]]:
             with db.ReadUnitOfWork():
                 ch = db.get_character_by_id(int(target_char["id"]))
                 if not ch or int(ch.get("user_id") or 0) != int(canonical_id):
-                    return None, None, None, None, None
+                    return None, None, None, None, None, None
                 sess = db.get_session(eff_sid) if eff_sid else None
                 items_a = db.get_inventory(canonical_id, ch, session_id=eff_sid)
                 used_a = db.compute_inventory_used_slots(items_a)
                 cap_a = db.get_character_inventory_capacity(canonical_id, ch, eff_sid)
                 safe_hub_a = _resolve_session_respec_safe_hub(sess, eff_sid) if sess is not None else None
-                return ch, sess, used_a, cap_a, safe_hub_a
+                spec_a, sc_a = _load_character_effective_special_modifiers(canonical_id, ch, eff_sid, sess, items_a)
+                if sc_a:
+                    ch["spirit_court_stat_bonuses"] = sc_a
+                ch["special_modifiers"] = spec_a
+                return ch, sess, used_a, cap_a, safe_hub_a, spec_a
 
-        char, active_sess, used_a, cap_a, safe_hub_a = await adb(_load_after_allocate)
+        char, active_sess, used_a, cap_a, safe_hub_a, spec_a = await adb(_load_after_allocate)
     if not char:
         raise HTTPException(status_code=404, detail="Character not found")
     return {
@@ -2914,6 +2969,8 @@ async def spend_stat_point(req: SpendStatPointRequest, request: Request = None):
             in_safe_hub=safe_hub_a,
             used_slots=used_a,
             capacity=cap_a,
+            base_stats_override=(spec_a.get("base") if isinstance(spec_a, dict) else None),
+            effective_stats=(spec_a.get("effective") if isinstance(spec_a, dict) else None),
         ),
     }
 
@@ -2954,7 +3011,7 @@ async def respec_character_endpoint(req: RespecAttributesRequest, request: Reque
         verified_session, _ = await verify_session_participant(request, int(eff_sid), user_id=canonical_id)
 
     async with distributed_adventure_lock(canonical_id, session_ids=eff_sid):
-        def _execute_respec() -> tuple[dict[str, Any], dict | None, dict | None, Optional[dict], int, int]:
+        def _execute_respec() -> tuple[dict[str, Any], dict | None, dict | None, Optional[dict], int, int, Optional[dict]]:
             from mechanics.combat.simulation_room import is_session_in_combat_sim
             from mechanics.intimacy.desire_room import is_session_in_desire_room
             from mechanics.system.time_engine import advance_time
@@ -3016,10 +3073,18 @@ async def respec_character_endpoint(req: RespecAttributesRequest, request: Reque
                     if updated_ch
                     else 0
                 )
-            return respec_out, updated_ch, updated_sess, session_time_payload, used_r, cap_r
+                spec_r: Optional[dict] = None
+                if updated_ch:
+                    spec_r, sc_r = _load_character_effective_special_modifiers(
+                        canonical_id, updated_ch, eff_sid, updated_sess, items_r
+                    )
+                    if sc_r:
+                        updated_ch["spirit_court_stat_bonuses"] = sc_r
+                    updated_ch["special_modifiers"] = spec_r
+            return respec_out, updated_ch, updated_sess, session_time_payload, used_r, cap_r, spec_r
 
         try:
-            respec_out, updated_ch, updated_sess, session_time_payload, used_r, cap_r = await adb(_execute_respec)
+            respec_out, updated_ch, updated_sess, session_time_payload, used_r, cap_r, spec_r = await adb(_execute_respec)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -3029,6 +3094,8 @@ async def respec_character_endpoint(req: RespecAttributesRequest, request: Reque
         in_safe_hub=True,
         used_slots=used_r,
         capacity=cap_r,
+        base_stats_override=(spec_r.get("base") if isinstance(spec_r, dict) else None),
+        effective_stats=(spec_r.get("effective") if isinstance(spec_r, dict) else None),
     )
     return {
         "success": True,

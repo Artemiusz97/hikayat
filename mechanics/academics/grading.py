@@ -615,13 +615,35 @@ def recompute_ranks_and_honor_rewards(
                 if not already_paid_today:
                     uid = _extract_player_uid(akey)
                     if uid is not None:
+                        _honor_payout = TOP_RANK_HONOR_GOLD
+                        try:
+                            from mechanics.attributes import evaluate_attribute_passives
+                            from mechanics.combat.attributes import compute_effective_special_modifiers
+
+                            _h_char = db.get_character(uid, session_id=sid) or {}
+                            _h_eq_map = db.get_equipment(uid, char=_h_char, session_id=sid) or {} if _h_char else {}
+                            _h_eq = [v for v in _h_eq_map.values() if isinstance(v, dict)]
+                            _h_spec = compute_effective_special_modifiers(_h_char, _h_eq)
+                            _h_eff = _h_spec.get("effective") or {}
+                            _h_base = _h_char.get("_base_stats") if isinstance(_h_char.get("_base_stats"), Mapping) else (_h_spec.get("base") or {})
+                            _h_pt_b = float(
+                                evaluate_attribute_passives(_h_eff, _h_base, actor_role="player", is_non_combat=True)["non_combat_mods"].get(
+                                    "part_time_payout_mult_bonus", 0.0
+                                ) or 0.0
+                            )
+                            if _h_pt_b > 0.0:
+                                _honor_payout = max(TOP_RANK_HONOR_GOLD, int(round(TOP_RANK_HONOR_GOLD * (1.0 + _h_pt_b))))
+                        except (NameError, UnboundLocalError, ImportError):
+                            raise
+                        except Exception:
+                            _honor_payout = TOP_RANK_HONOR_GOLD
                         updated_char = db.apply_hp_mp_delta(
                             uid,
-                            gold_delta=TOP_RANK_HONOR_GOLD,
+                            gold_delta=_honor_payout,
                             session_id=sid,
                         )
                         if updated_char is not None:
-                            gold_granted += TOP_RANK_HONOR_GOLD
+                            gold_granted += _honor_payout
                             honor_recipients.append(akey)
                             db.append_academic_event(
                                 sid,
@@ -633,7 +655,7 @@ def recompute_ranks_and_honor_rewards(
                                 points_delta=0.0,
                                 is_late=0,
                                 metadata={
-                                    "gold_delta": TOP_RANK_HONOR_GOLD,
+                                    "gold_delta": _honor_payout,
                                     "school_year_number": year,
                                     "rank": rank_pos,
                                     "ranks_snapshot": saved_ranks,
@@ -800,6 +822,8 @@ def resolve_study(
             study_pts_gained = 2.0
         if academic_gain_mult_study != 1.0:
             study_pts_gained = round(study_pts_gained * academic_gain_mult_study, 4)
+        if nc_mods_study.get("study_efficiency_bonus"):
+            study_pts_gained = round(study_pts_gained * 1.15, 4)
 
         year, term, _state_day, reg_days, _season, _scenario_key = _resolve_term_calendar_context(sid, state)
         term_key = str(term)

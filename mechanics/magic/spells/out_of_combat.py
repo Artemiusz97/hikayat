@@ -639,7 +639,8 @@ def resolve_ooc_spell_cast(
     cm_heal_mult = float(cm_spec.get("heal_mult", 1.0) or 1.0)
     cm_barrier_mult = float(cm_spec.get("barrier_mult", 1.0) or 1.0)
     emp_mult = 1.20 if ("empowered" in eff_runes and not eff_spell.get("empowered_baked")) else 1.0
-    caster_matk = float(player_attrs.get("matk", 20) or 20)
+    spell_potency_bonus = max(0.0, float(player_attrs.get("spell_status_potency", 0.0) or 0.0))
+    caster_matk = float(player_attrs.get("matk", 20) or 20) * (1.0 + spell_potency_bonus)
 
     # 5. Resolve Support / Companion Targets
     companions_clean: list[dict[str, Any]] = [

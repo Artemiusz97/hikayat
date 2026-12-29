@@ -1043,9 +1043,17 @@ def apply_status_effect(
                 return False
 
     # Hostile-only status_duration extension (category in debuff/dot/cc; Hard CC max +1t; cap 5t)
+    # and generic DoT status_potency_pct scaling when not already pre-scaled by player_spells.py.
     reg_eff = lookup_status_registry_entry(name_lower)
     is_hard_cc_eff = any(cc in name_lower for cc in HARD_CC_NAMES) or bool(reg_eff and reg_eff.get("hard_cc"))
     if isinstance(source_attrs, Mapping):
+        if source not in ("player_spell", "curse_spell", "curse_twinned") and float(instance.get("potency") or 0.0) > 0.0:
+            st_pot_bonus = max(0.0, float(source_attrs.get("status_potency_pct", 0.0) or 0.0))
+            if st_pot_bonus > 0.0:
+                scaled_pot = float(instance["potency"]) * (1.0 + st_pot_bonus)
+                instance["potency"] = round(scaled_pot, 2)
+                if isinstance(instance.get("metadata"), dict) and instance["metadata"].get("dot_damage"):
+                    instance["metadata"]["dot_damage"] = max(1, int(round(scaled_pot)))
         try:
             raw_sd = max(0, min(2, int(source_attrs.get("status_duration", 0) or 0)))
         except (TypeError, ValueError):
@@ -1113,6 +1121,8 @@ def _apply_dot_damage_to_entity(
     non_lethal_mode: bool = False,
     pre_lethal_hook: Optional[Any] = None,
     combat_log: Optional[List[str]] = None,
+    apex_state: Optional[Dict[str, Any]] = None,
+    target_attrs: Optional[Mapping[str, Any]] = None,
 ) -> int:
     if dmg_int <= 0:
         return 0
@@ -1151,6 +1161,33 @@ def _apply_dot_damage_to_entity(
                     combat_log.append(str(hook_res["message"]))
             elif isinstance(hook_res, (int, float)) and not isinstance(hook_res, bool):
                 actual = max(0, int(hook_res))
+        if (
+            cur_hp > 0
+            and (cur_hp - actual) <= 0
+            and floor_hp <= 0
+            and isinstance(apex_state, dict)
+            and not apex_state.get("unbreakable_used")
+            and not entity.get("_is_party_npc")
+            and not entity.get("is_enemy")
+            and not entity.get("is_monster")
+            and not entity.get("is_summon")
+            and (str(entity.get("entity_type") or "").lower() == "player" or entity.get("user_id") is not None)
+        ):
+            _end_ub = int(entity.get("end_", (entity.get("stats") or {}).get("END", 0)) or 0)
+            has_unbreakable = (
+                bool(target_attrs.get("has_unbreakable_grit"))
+                if isinstance(target_attrs, Mapping)
+                else _end_ub >= 11
+            )
+            if has_unbreakable:
+                apex_state["unbreakable_used"] = True
+                floor_hp = 1
+                apply_status_effect(entity, "Unbreakable Grit [+6 DT] [1 turn]", source="apex_unbreakable")
+                if combat_log is not None:
+                    t_name_ub = entity.get("name", "Hero")
+                    combat_log.append(
+                        f"🔥 **UNBREAKABLE!** **{t_name_ub}** refused to fall — clinging to **1 HP** with **+6 DT**!"
+                    )
         entity["hp"] = max(floor_hp, cur_hp - actual)
     return dmg_int
 
@@ -1400,6 +1437,8 @@ def tick_status_instance_timers(
     weather_archetype: str = "",
     pre_lethal_hook: Optional[Any] = None,
     combat_log: Optional[List[str]] = None,
+    apex_state: Optional[Dict[str, Any]] = None,
+    target_attrs: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Ticks turn timers on active status effects and applies DoT damage.
 
@@ -1513,6 +1552,8 @@ def tick_status_instance_timers(
         non_lethal_mode=non_lethal_mode,
         pre_lethal_hook=pre_lethal_hook,
         combat_log=combat_log,
+        apex_state=apex_state,
+        target_attrs=target_attrs,
     )
 
     entity["status_effects"] = new_effects
@@ -1682,6 +1723,7 @@ def apply_classroom_effort_status(
     now_minute: int,
     *,
     duration_mult: float = 1.0,
+    burnout_immune: bool = False,
 ) -> Dict[str, Any]:
     """Applies classroom effort status transitions without colliding with sleep-deprivation tags.
 
@@ -1707,7 +1749,7 @@ def apply_classroom_effort_status(
             STATUS_REFRESHED_MIND.lower(),
         }
         updated = [e for e in entries if _extract_status_name(e).lower() not in drop_tags]
-        if has_study_fatigue or has_burnout:
+        if has_burnout or (has_study_fatigue and not burnout_immune):
             updated.append(
                 _build_classroom_status_instance(
                     STATUS_MENTAL_BURNOUT,

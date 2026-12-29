@@ -437,6 +437,10 @@ def apply_elemental_reaction_on_hit(
             consumed_status = str(status_to_consume)
 
     bonus_dmg = int(reaction.get("bonus_damage", 0) or 0)
+    if bonus_dmg > 0 and isinstance(source_attrs, Mapping):
+        rx_burst_mult = 1.0 + max(0.0, float(source_attrs.get("reaction_burst_bonus_pct", 0.0) or 0.0))
+        if rx_burst_mult > 1.0:
+            bonus_dmg = max(1, int(round(bonus_dmg * rx_burst_mult)))
     applied_bonus_damage = 0
     bonus_damage_applied = False
     if apply_bonus_damage is not None and bonus_dmg > 0:
@@ -492,6 +496,7 @@ def apply_elemental_reaction_on_hit(
 
     return {
         **reaction,
+        "bonus_damage": bonus_dmg,
         "consume_status": consumed_status,
         "consumed_status": consumed_status,
         "applied_status": applied_status,
@@ -665,7 +670,7 @@ def calculate_tactical_damage(
 
     # Tag Synergy: Brawler / Unarmed (+25% strike damage with fist/wraps/unarmed)
     w_arch = str(weapon_meta.get("archetype", "")).lower()
-    is_unarmed_weapon = w_arch in ("unarmed", "fists", "cloth_wraps", "brass_knuckles", "fist") or "unarmed" in attacker_tags
+    is_unarmed_weapon = w_arch in ("unarmed", "fists", "cloth_wraps", "brass_knuckles", "fist", "fist_weapon") or "unarmed" in attacker_tags
     has_brawler = "brawler" in attacker_tags
     brawler_synergy_active = False
     if is_unarmed_weapon and has_brawler:
@@ -773,6 +778,8 @@ def calculate_tactical_damage(
     innate_phys_dt = defender_attrs.get("innate_phys_dt", 0)
     innate_magic_dt = defender_attrs.get("innate_magic_dt", 0)
     innate_magic_dr = defender_attrs.get("innate_magic_dr", 0.0)
+    magic_dr_bonus = float(defender_attrs.get("magic_dr_bonus", 0.0) or 0.0)
+    dr_cap = float(defender_attrs.get("max_dr_cap", 0.85) or 0.85)
     gear_dr: dict = defender_attrs.get("gear_dr", {})
 
     def _apply_dt(
@@ -787,13 +794,13 @@ def calculate_tactical_damage(
         all 11 Primal/Refined/Metaphysical elements resolve against base_magic_dt + delta + innate_magic_dt.
         Armor Penetration is strictly capped at 75% maximum (0.75).
         """
-        # Step 1: Resolve total DR for this damage channel
+        # Step 1: Resolve total DR for this damage channel (Archmind magic_dr_bonus stacks atop innate_magic_dr cap)
         is_elem = is_elemental_or_metaphysical(damage_type)
         ch_gear_dr = _lookup_gear_dr(gear_dr, damage_type)
         if is_elem:
-            total_dr = max(-0.50, min(0.85, ch_gear_dr + innate_magic_dr))
+            total_dr = max(-0.50, min(dr_cap, ch_gear_dr + innate_magic_dr + magic_dr_bonus))
         else:
-            total_dr = max(-0.50, min(0.85, ch_gear_dr))
+            total_dr = max(-0.50, min(dr_cap, ch_gear_dr))
         damage_after_dr = raw * (1.0 - total_dr)
 
         # Step 2: Resolve effective DT (additive baseline + delta + innate SPECIAL, clamped >= 0)

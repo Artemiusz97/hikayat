@@ -1573,6 +1573,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         session.pop("_social_bridge_state", None)
         session.pop("_spatial_bridge_state", None)
         session.pop("_world_bridge_state", None)
+        session.pop("_attribute_apex_state", None)
         clear_all_combat_vanished(session)
     elif isinstance(session, dict):
         next_combat_round = combat_round + 1

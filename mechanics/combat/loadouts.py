@@ -46,6 +46,7 @@ ARCHETYPE_RULES: Dict[str, Dict[str, List[str]]] = {
     "Caster": {"primary": ["INT", "PER"], "forbidden": ["STR"]},
     "Stalker": {"primary": ["PER", "AGI"], "forbidden": ["CHA"]},
     "Guardian": {"primary": ["END", "STR"], "forbidden": ["AGI"]},
+    "Duelist": {"primary": ["AGI", "PER"], "forbidden": ["INT"]},
     "Void Swarm": {"primary": ["AGI", "LUK"], "forbidden": ["CHA", "INT"]},
     "Security Drone": {"primary": ["PER", "AGI"], "forbidden": ["CHA"]},
     "Heavy Mech": {"primary": ["END", "STR"], "forbidden": ["LUK"]},

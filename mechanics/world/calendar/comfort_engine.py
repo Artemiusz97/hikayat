@@ -535,16 +535,17 @@ def inspect_actor_weather_readiness(
                 flags["has_climate_sealed"] = True
                 if name_label:
                     active_sources.add(name_label)
-            facewear_tag_set = set(protective_facewear_matcher["tags"])
-            if (
-                slot_low_eq in ("face", "facewear", "eyewear", "mask", "head")
-                or itype_low_eq in ("face", "facewear", "eyewear", "mask")
-                or bool(tags & facewear_tag_set)
-            ) and _matches_category(tags, text_blob, protective_facewear_matcher):
-                flags["has_protective_facewear"] = True
-                detected_tags.add("protective_facewear")
-                if name_label:
-                    active_sources.add(name_label)
+
+        facewear_tag_set = set(protective_facewear_matcher["tags"])
+        if (
+            slot_low_eq in ("face", "facewear", "eyewear", "mask", "head")
+            or itype_low_eq in ("face", "facewear", "eyewear", "mask")
+            or bool(tags & facewear_tag_set)
+        ) and _matches_category(tags, text_blob, protective_facewear_matcher):
+            flags["has_protective_facewear"] = True
+            detected_tags.add("protective_facewear")
+            if name_label:
+                active_sources.add(name_label)
 
         for cat_key, flag_key in (
             ("umbrella_passive", "has_umbrella"),
@@ -697,6 +698,8 @@ def evaluate_actor_thermal_comfort(
     is_furry: bool = False,
     species: str = "",
     active_festival_ids: Sequence[str] | Iterable[str] = (),
+    weather_discomfort_mult: float = 1.0,
+    weather_exposure_immune: bool = False,
 ) -> Dict[str, Any]:
     """Evaluate thermal comfort, wetness, cozy indoor bonuses, and stat-free sensory cues (always 0 HP drain)."""
     canon_arch = str(weather_archetype or "clear").strip().lower()
@@ -892,6 +895,20 @@ def evaluate_actor_thermal_comfort(
                 travel_fatigue_delta = int(profile.get("travel_fatigue_delta") or 0)
                 if armor_overheat and is_hot_weather:
                     travel_fatigue_delta = max(travel_fatigue_delta, 1)
+
+            if not hazard_exposed:
+                if weather_exposure_immune:
+                    check_modifiers.clear()
+                    travel_fatigue_delta = 0
+                elif 0.0 < float(weather_discomfort_mult) < 1.0:
+                    w_mult = float(weather_discomfort_mult)
+                    travel_fatigue_delta = int(travel_fatigue_delta * w_mult)
+                    for stat_k, pen_v in list(check_modifiers.items()):
+                        if pen_v < 0:
+                            if abs(pen_v) >= 2:
+                                check_modifiers[stat_k] = int(pen_v * w_mult)
+                            elif pen_v == -1 and comfort_state in ("chilled", "soaked", "overheated") and not extreme_weather:
+                                del check_modifiers[stat_k]
 
     cues: List[str] = []
     base_cue = sanitize_seasonal_prose(str((states_cfg.get(comfort_state) or {}).get("prose_cue") or ""))

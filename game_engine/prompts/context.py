@@ -1438,10 +1438,33 @@ def _character_sheet_text(
             f"Equipped Loadout (see Live Physical State in Z3 for currently holstered or removed items): {equipped_text}"
         )
     else:
+        _inv_cap_val = inventory_capacity(str_val)
+        try:
+            from content.scenario_data import is_non_combat_scenario
+            from mechanics.attributes import evaluate_attribute_passives
+            from mechanics.combat.attributes import compute_effective_special_modifiers
+
+            _eq_for_cap = [it for it in inventory_list if isinstance(it, dict) and (it.get("equipped") or it.get("is_equipped"))]
+            _uid_cap = char.get("user_id")
+            _sid_cap = eff_session_ctx.get("id") if isinstance(eff_session_ctx, dict) else char.get("active_session_id")
+            if _uid_cap:
+                import db as _db_cap
+                _inv_cap_val = _db_cap.get_character_inventory_capacity(int(_uid_cap), char=char, session_id=int(_sid_cap) if _sid_cap else None)
+            else:
+                _sm_cap = compute_effective_special_modifiers(char, _eq_for_cap)
+                _eff_str_cap = max(1, int(str_val) + int((_sm_cap.get("gear_deltas") or {}).get("STR", 0) or 0))
+                _is_nc_cap = is_non_combat_scenario(str(char.get("scenario") or ""))
+                _ap_cap = evaluate_attribute_passives({"STR": _eff_str_cap}, {"STR": max(1, int(str_val))}, actor_role="player", is_non_combat=_is_nc_cap)
+                _bp_carry = int((_ap_cap["non_combat_mods" if _is_nc_cap else "combat_mods"]).get("carry_slots_bonus", 0) or 0)
+                _inv_cap_val = inventory_capacity(_eff_str_cap, bonus_slots=_bp_carry)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            _inv_cap_val = inventory_capacity(str_val)
         lines.extend([
             f"{hp_line} | MP: {char.get('mp', 30)}/{char.get('max_mp', 30)} | Gold: {char.get('gold', 50)}",
             f"Status effects: {status_str}",
-            f"Inventory capacity: {len(inventory_list)}/{inventory_capacity(str_val)} slots",
+            f"Inventory capacity: {len(inventory_list)}/{_inv_cap_val} slots",
             f"Equipped: {equipped_text}",
             f"Carried: {', '.join(carried) or 'nothing'}",
         ])

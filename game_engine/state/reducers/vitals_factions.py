@@ -415,6 +415,32 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
           gold_delta = int(co.get("gold_change", 0))
       except (ValueError, TypeError):
           gold_delta = 0
+      if gold_delta > 0 and scenario_data.is_non_combat_scenario(scen_key):
+          _pt_blob = " ".join(
+              str((a or {}).get("label") or (a or {}).get("custom_action_text") or (a or {}).get("action_category") or "")
+              for a in (char_actions or ())
+              if isinstance(a, dict)
+          ).lower()
+          if any(tok in _pt_blob for tok in ("part-time", "part time", "shift", "allowance", "pocket money", "wage", "stipend", "odd job")):
+              try:
+                  from mechanics.attributes import evaluate_attribute_passives
+                  from mechanics.combat.attributes import compute_effective_special_modifiers
+
+                  _pt_eq = [dict(i) for i in (inv or ()) if isinstance(i, dict) and (i.get("equipped") or i.get("is_equipped"))]
+                  _pt_spec = compute_effective_special_modifiers(char, _pt_eq)
+                  _pt_eff = _pt_spec.get("effective") or {}
+                  _pt_base = char.get("_base_stats") if isinstance(char.get("_base_stats"), dict) else (_pt_spec.get("base") or {})
+                  _pt_bonus = float(
+                      evaluate_attribute_passives(_pt_eff, _pt_base, actor_role="player", is_non_combat=True)["non_combat_mods"].get(
+                          "part_time_payout_mult_bonus", 0.0
+                      ) or 0.0
+                  )
+                  if _pt_bonus > 0.0:
+                      gold_delta = max(gold_delta, int(round(gold_delta * (1.0 + _pt_bonus))))
+              except (NameError, UnboundLocalError, ImportError):
+                  raise
+              except Exception:
+                  pass
 
       try:
           temp_hp_delta = int(co.get("temp_hp_change", 0))

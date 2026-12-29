@@ -999,8 +999,7 @@ async def get_inventory(user_id: int, session_id: int | None = None, request: Re
             items = db.get_inventory(user_id, char=char_dict, session_id=active_sid)
             equipment = db.get_equipment(user_id, char=char_dict, session_id=active_sid)
             capacity = db.get_character_inventory_capacity(user_id, char_dict, active_sid)
-            base_capacity = cd.inventory_capacity(char_dict["str_"])
-            property_bonus_slots = max(0, int(capacity) - int(base_capacity))
+            property_bonus_slots = db.get_session_property_slot_bonus(int(active_sid)) if active_sid else 0
             used_slots = db.compute_inventory_used_slots(items)
 
             scenario = str((sess_meta or {}).get("scenario") or char_dict.get("scenario") or "fantasy")
@@ -1541,8 +1540,13 @@ async def use_item(req: ItemUseRequest, request: Request = None):
         }
 
 
-def _compute_charisma_discount(char: dict, merchant: dict) -> int:
-    return compute_charisma_discount(char, merchant)
+def _compute_charisma_discount(
+    char: dict,
+    merchant: dict,
+    *,
+    equipped_items: list[dict[str, Any]] | None = None,
+) -> int:
+    return compute_charisma_discount(char, merchant, equipped_items=equipped_items)
 
 
 async def _ensure_merchant_session_member(session_id: int, user_id: int, session: dict) -> None:
@@ -1836,6 +1840,24 @@ async def get_merchant_shop(
             }
             if is_phone_shop:
                 gen_kwargs["store_mode"] = effective_store_mode
+            try:
+                from mechanics.attributes import evaluate_attribute_passives
+                from mechanics.combat.attributes import compute_effective_special_modifiers
+
+                _shop_eq_r = [dict(it) for it in (inv or ()) if isinstance(it, dict) and (it.get("equipped") or it.get("is_equipped"))]
+                _shop_spec_r = compute_effective_special_modifiers(char or {}, _shop_eq_r)
+                _shop_eff_r = _shop_spec_r.get("effective") or {}
+                _shop_base_r = (char or {}).get("_base_stats") if isinstance((char or {}).get("_base_stats"), dict) else (_shop_spec_r.get("base") or {})
+                _shop_rare_b = float(
+                    evaluate_attribute_passives(_shop_eff_r, _shop_base_r, actor_role="player", is_non_combat=True)["non_combat_mods"].get(
+                        "rare_find_bonus", 0.0
+                    ) or 0.0
+                )
+                gen_kwargs["rare_find_bonus"] = _shop_rare_b
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception:
+                pass
             shop_data = await generate_merchant_shop(**gen_kwargs)
         except Exception:
             if is_phone_shop:
@@ -1938,9 +1960,11 @@ async def get_merchant_shop(
             if switched_store or moved_store or was_phone_flag or sig_dirty:
                 await adb(db.save_merchant_state, session_id, merchant)
 
+    _shop_eq_map = await adb(db.get_equipment, user_id, char=char, session_id=session_id) if char else {}
+    _shop_eq_items = [dict(v) for v in (_shop_eq_map or {}).values() if isinstance(v, dict)]
     if is_phone_shop:
         if effective_store_mode == STORE_MODE_SCHOOL_MART:
-            cha_disc = _compute_charisma_discount(char, {"discount_pct": 0})
+            cha_disc = _compute_charisma_discount(char, {"discount_pct": 0}, equipped_items=_shop_eq_items)
             student_discount_pct = SCHOOL_MART_STUDENT_DISCOUNT_PCT
             discount_pct = min(40, student_discount_pct + cha_disc)
         else:
@@ -1948,7 +1972,7 @@ async def get_merchant_shop(
             discount_pct = 0
     else:
         student_discount_pct = 0
-        discount_pct = _compute_charisma_discount(char, merchant)
+        discount_pct = _compute_charisma_discount(char, merchant, equipped_items=_shop_eq_items)
     shop_ctx = await adb(
         get_anomalous_shop_faction_context,
         session,
@@ -2309,7 +2333,27 @@ async def merchant_haggle(req: MerchantHaggleRequest, request: Request = None):
         requirement = 4 + attempts * 2
         settings = await adb(db.get_settings, canonical_id)
         check_mode = (settings or {}).get("debug_check_mode", "off")
-        check = resolve_check(int(char.get("cha", 1) or 1), requirement, int(char.get("luk", 1) or 1), check_mode=check_mode)
+        _haggle_eq_map = await adb(db.get_equipment, canonical_id, char=char, session_id=req.session_id) if char else {}
+        _haggle_eq_items = [dict(v) for v in (_haggle_eq_map or {}).values() if isinstance(v, dict)]
+        from mechanics.attributes import evaluate_attribute_passives
+        from mechanics.combat.attributes import compute_effective_special_modifiers
+
+        _haggle_spec = compute_effective_special_modifiers(char, _haggle_eq_items)
+        _haggle_eff = _haggle_spec.get("effective") or {}
+        _haggle_base = char.get("_base_stats") if isinstance(char.get("_base_stats"), dict) else (_haggle_spec.get("base") or {})
+        _haggle_passives = evaluate_attribute_passives(_haggle_eff, _haggle_base, actor_role="player", is_non_combat=True)
+        _barter_edge = int((_haggle_passives.get("check_edges") or {}).get("barter", 0) or 0)
+        _haggle_nc = _haggle_passives.get("non_combat_mods") or {}
+        _haggle_cha = max(1, int(_haggle_eff.get("CHA", char.get("cha", 1)) or 1)) + _barter_edge
+        _haggle_luk = max(1, int(_haggle_eff.get("LUK", char.get("luk", 1)) or 1))
+        check = resolve_check(
+            _haggle_cha,
+            requirement,
+            _haggle_luk,
+            check_mode=check_mode,
+            zero_crit_fail_at_50=bool(_haggle_nc.get("zero_crit_fail_at_50_pct_odds")),
+            crit_fail_soften_chance=float(_haggle_nc.get("non_combat_crit_fail_soften", 0.0) or 0.0),
+        )
 
         merchant["haggle_attempts"] = attempts + 1
         if check.succeeded:
@@ -2330,7 +2374,7 @@ async def merchant_haggle(req: MerchantHaggleRequest, request: Request = None):
             merchant["catalogues"][active_key]["discount_pct"] = merchant.get("discount_pct", 0)
 
         await adb(db.save_merchant_state, req.session_id, merchant)
-        total_discount = _compute_charisma_discount(char, merchant)
+        total_discount = _compute_charisma_discount(char, merchant, equipped_items=_haggle_eq_items)
         haggle_shop_ctx = await adb(
             get_anomalous_shop_faction_context,
             session,
@@ -2721,13 +2765,15 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
                 status_code=403,
                 detail="Sanctuary spirit relics can only be acquired in person within the veiled enclave.",
             )
+        _buy_eq_map = await adb(db.get_equipment, canonical_id, char=char, session_id=req.session_id) if char else {}
+        _buy_eq_items = [dict(v) for v in (_buy_eq_map or {}).values() if isinstance(v, dict)]
         if req.is_phone_shop:
             if buy_store_mode == STORE_MODE_SCHOOL_MART:
-                discount_pct = min(40, SCHOOL_MART_STUDENT_DISCOUNT_PCT + _compute_charisma_discount(char, {"discount_pct": 0}))
+                discount_pct = min(40, SCHOOL_MART_STUDENT_DISCOUNT_PCT + _compute_charisma_discount(char, {"discount_pct": 0}, equipped_items=_buy_eq_items))
             else:
                 discount_pct = 0
         else:
-            discount_pct = _compute_charisma_discount(char, merchant)
+            discount_pct = _compute_charisma_discount(char, merchant, equipped_items=_buy_eq_items)
         shop_ctx = await adb(
             get_anomalous_shop_faction_context,
             session,
@@ -3183,7 +3229,9 @@ async def get_merchant_workshop(
             if not shop_ctx.get("allowed", True):
                 raise PermissionError(shop_ctx.get("access_denied_reason") or "Access denied to this faction store.")
             _attach_shop_pricing_multipliers(shop_ctx, merchant, None, is_phone_shop=False)
-            disc_pct = _compute_charisma_discount(char, merchant)
+            inv_rows = db.get_inventory(user_id, char=char, session_id=session_id) or []
+            _ws_eq_items = [dict(r) for r in inv_rows if isinstance(r, dict) and (r.get("equipped") or r.get("is_equipped"))]
+            disc_pct = _compute_charisma_discount(char, merchant, equipped_items=_ws_eq_items)
             prof = resolve_workshop_profile(
                 eff_mtype,
                 scen_key,
@@ -3194,7 +3242,6 @@ async def get_merchant_workshop(
                 is_monastic_free_shop=bool(shop_ctx.get("is_monastic_free_shop")),
                 is_nsfw=is_nsfw_eff,
             )
-            inv_rows = db.get_inventory(user_id, char=char, session_id=session_id) or []
             items_eval = (
                 evaluate_workshop_inventory(
                     inv_rows,
@@ -3356,7 +3403,8 @@ async def _execute_workshop_upgrade_locked(req: WorkshopUpgradeRequest, canonica
                 if not shop_ctx.get("allowed", True):
                     raise PermissionError(shop_ctx.get("access_denied_reason") or "Access denied to this faction store.")
                 _attach_shop_pricing_multipliers(shop_ctx, merchant, None, is_phone_shop=False)
-                disc_pct = _compute_charisma_discount(char_row, merchant)
+                _wsa_eq_items = [dict(r) for r in inv_rows if isinstance(r, dict) and (r.get("equipped") or r.get("is_equipped"))]
+                disc_pct = _compute_charisma_discount(char_row, merchant, equipped_items=_wsa_eq_items)
                 is_child = is_child_player_profile(session, char_row)
                 is_nsfw_eff = scenario_data.is_nsfw_scenario(scen_key) and not is_child
 

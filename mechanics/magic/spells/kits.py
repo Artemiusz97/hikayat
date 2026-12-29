@@ -324,6 +324,9 @@ def compute_effective_spell_mp_cost(
             )
         if tier_discount > 0:
             eff_mp = max(1, eff_mp - tier_discount)
+        sp_mp_pct_red = min(0.50, max(0.0, float(player_attrs.get("spell_mp_pct_reduction", 0.0) or 0.0)))
+        if eff_mp > 0 and sp_mp_pct_red > 0.0:
+            eff_mp = max(1, int(round(eff_mp * (1.0 - sp_mp_pct_red))))
 
     if status_effects is not None:
         from mechanics.combat.status_effects import get_status_spell_mp_cost_delta
@@ -430,14 +433,16 @@ def calculate_spell_damage(
     is_elem = is_elemental_or_metaphysical(damage_type)
     pierces_dt = bool(spell.get("pierces_dt"))
     innate_magic_dr = float(def_attrs.get("innate_magic_dr", 0.0) or 0.0)
+    magic_dr_bonus = float(def_attrs.get("magic_dr_bonus", 0.0) or 0.0)
+    dr_cap = float(def_attrs.get("max_dr_cap", 0.85) or 0.85)
     gear_dr = def_attrs.get("gear_dr") or {}
     ch_gear_dr = _lookup_gear_dr(gear_dr, damage_type)
     if is_elem:
-        raw_dr = ch_gear_dr + innate_magic_dr
-        total_dr = max(-0.50, min(0.85, (raw_dr * (1.0 - sunder_pct)) if raw_dr > 0 else raw_dr))
+        raw_dr = ch_gear_dr + innate_magic_dr + magic_dr_bonus
+        total_dr = max(-0.50, min(dr_cap, (raw_dr * (1.0 - sunder_pct)) if raw_dr > 0 else raw_dr))
     else:
         raw_dr = ch_gear_dr
-        total_dr = max(-0.50, min(0.85, (raw_dr * (1.0 - sunder_pct)) if raw_dr > 0 else raw_dr))
+        total_dr = max(-0.50, min(dr_cap, (raw_dr * (1.0 - sunder_pct)) if raw_dr > 0 else raw_dr))
     damage_after_dr = raw_damage * (1.0 - total_dr)
 
     if pierces_dt:

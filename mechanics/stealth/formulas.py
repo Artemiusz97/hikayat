@@ -860,14 +860,24 @@ def calculate_opposed_stealth_odds(
 
     # Status concealment bonus (capped at +20) and sentry Drowsy (-2) / Asleep witness skip
     _, status_conceal_bonus = _aggregate_status_stealth_modifiers(actor_stats)
+    bp_stealth_bonus = 0
+    bp_stealth_noise_delta = 0
+    bp_stealth_edge = 0
+    if isinstance(actor_stats, Mapping):
+        bp_stealth_bonus = int(actor_stats.get("_bp_stealth_bonus", 0) or 0)
+        bp_stealth_noise_delta = int(actor_stats.get("_bp_stealth_noise_delta", 0) or 0)
+        bp_stealth_edge = int(actor_stats.get("_bp_stealth_edge", 0) or 0)
+    eff_action_noise = max(0, int(action_noise or 0) + bp_stealth_noise_delta)
+    eff_agi = agi + bp_stealth_edge
     target_asleep = is_npc_asleep_for_witness(target_statuses)
     drowsy_penalty = 2 if (not target_asleep and _has_active_status_name(target_statuses, "drowsy")) else 0
 
     # Net ratings
     stealth_rating = (
-        (agi * 10)
+        (eff_agi * 10)
         + (luk * 2)
         + gear_stealth_bonus
+        + bp_stealth_bonus
         + status_conceal_bonus
         + cover_rating
         - armor_noise
@@ -875,7 +885,7 @@ def calculate_opposed_stealth_odds(
         + low_light_bonus
         + crowd_mod
         - companion_penalty
-        - action_noise
+        - eff_action_noise
         - dc_mod_penalty
         + env_cap_adjust
     )
@@ -949,6 +959,8 @@ def resolve_opposed_stealth_check(
     session: Optional[Mapping[str, Any]] = None,
     present_npcs: Optional[Sequence[Mapping[str, Any]]] = None,
     target_entity: Optional[Mapping[str, Any]] = None,
+    zero_crit_fail_at_50: bool = False,
+    crit_fail_soften_chance: float = 0.0,
 ) -> Tuple[CheckResult, Dict[str, Any]]:
     """
     Executes an opposed stealth roll and returns the canonical (CheckResult, odds_meta).
@@ -993,11 +1005,27 @@ def resolve_opposed_stealth_check(
 
     from mechanics.system.skill_check import compute_effective_crit_slivers
 
-    crit_success_pct, crit_fail_pct = compute_effective_crit_slivers(chance, luck)
+    crit_success_pct, crit_fail_pct = compute_effective_crit_slivers(
+        chance,
+        luck,
+        zero_crit_fail_at_50=bool(zero_crit_fail_at_50),
+    )
 
     roll = random.uniform(0, 100)
 
     if roll < crit_fail_pct:
+        soften_ch = max(0.0, min(1.0, float(crit_fail_soften_chance or 0.0)))
+        if soften_ch > 0.0 and random.random() < soften_ch:
+            result = CheckResult(
+                chance=chance,
+                roll=roll,
+                tier="fail",
+                tier_label="Failure",
+                succeeded=False,
+                requirement=dc,
+                softened_by_luck=True,
+            )
+            return result, odds
         result = CheckResult(chance=chance, roll=roll, tier="crit_fail", tier_label="Critical Failure", succeeded=False, requirement=dc)
         return result, odds
     if roll > 100 - crit_success_pct:
