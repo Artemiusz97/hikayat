@@ -39,7 +39,11 @@ from .report import (
     stabilize_downed_companions,
 )
 from .round_engine import execute_dynamic_round
-from .reconcile import cleanup_anomalous_combat_session_state
+from .reconcile import (
+    _extract_party_user_ids,
+    _is_bestiary_eligible_enemy,
+    cleanup_anomalous_combat_session_state,
+)
 from .sparring import resolve_sparring_defeat
 from .status_effects import apply_status_effect, clear_combat_statuses
 from .targeting import (
@@ -624,6 +628,120 @@ def _hydrate_friendly_allies(
     return friendly_npcs, active_party_npcs, current_npcs, living_allies, active_constructs
 
 
+def _sync_combat_entry_bestiary(
+    session: Any,
+    working_party: List[Any],
+    enemies: List[Dict[str, Any]],
+    combat_log: List[str],
+    *,
+    sess_id_cbt: int,
+    scen_cbt: str,
+    turn_count_cbt: int,
+    persist_db: bool,
+) -> None:
+    """Batch-record `sighted` entries and apply current-session-only `Mastered` Round-1 weakness perks."""
+    if sess_id_cbt <= 0 or not enemies:
+        return
+    from .simulation_room import is_session_in_combat_sim
+
+    if is_session_in_combat_sim(session):
+        return
+
+    from mechanics.enemies.catalog import get_species, resolve_enemy_genre_family
+
+    genre_family = resolve_enemy_genre_family(scen_cbt)
+    eligible = [e for e in enemies if _is_bestiary_eligible_enemy(e, genre_family=genre_family)]
+    if not eligible:
+        return
+
+    sighted_tier_by_sp: Dict[str, int] = {}
+    mastery_species_needed: set[str] = set()
+    for e in eligible:
+        sp_id = str(e.get("species_id") or "").strip()
+        if persist_db and not e.get("_bestiary_sighted_recorded"):
+            t_rank = max(1, int(e.get("tier_rank") or 1))
+            sighted_tier_by_sp[sp_id] = max(sighted_tier_by_sp.get(sp_id, 1), t_rank)
+        if not e.get("_bestiary_mastery_checked"):
+            mastery_species_needed.add(sp_id)
+
+    if not sighted_tier_by_sp and not mastery_species_needed:
+        return
+
+    user_ids = _extract_party_user_ids(session if isinstance(session, Mapping) else None, working_party)
+    turn_arg = turn_count_cbt if turn_count_cbt > 0 else None
+    mastery_by_sp: Dict[str, bool] = {}
+
+    def _run_bestiary_io(active_conn: Any) -> None:
+        for sp_id in mastery_species_needed:
+            mastery_by_sp[sp_id] = bool(
+                db.session_has_bestiary_mastery(sess_id_cbt, sp_id, conn=active_conn)
+            )
+        for sp_id, max_tier in sighted_tier_by_sp.items():
+            db.record_bestiary_progress(
+                sess_id_cbt,
+                user_ids,
+                sp_id,
+                genre_family=genre_family,
+                stage="sighted",
+                tier_rank=max_tier,
+                turn_number=turn_arg,
+                conn=active_conn,
+            )
+
+    try:
+        if sighted_tier_by_sp:
+            with db.UnitOfWork() as uow_conn:
+                _run_bestiary_io(uow_conn)
+        else:
+            with db.ReadUnitOfWork() as read_conn:
+                _run_bestiary_io(read_conn)
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception as exc:
+        logger.warning("Bestiary combat-entry sync skipped for session %s: %s", sess_id_cbt, exc)
+        return
+
+    sp_cache: Dict[str, Optional[Dict[str, Any]]] = {}
+    for e in eligible:
+        sp_id = str(e.get("species_id") or "").strip()
+        if sp_id in sighted_tier_by_sp:
+            e["_bestiary_sighted_recorded"] = True
+        if sp_id in mastery_by_sp:
+            e["_bestiary_mastery_checked"] = True
+            if mastery_by_sp[sp_id]:
+                e["_bestiary_mastery_perk"] = True
+                if not e.get("_bestiary_mastery_logged"):
+                    e["_bestiary_mastery_logged"] = True
+                    if sp_id not in sp_cache:
+                        sp_cache[sp_id] = get_species(sp_id)
+                    sp_entry = sp_cache[sp_id] or {}
+                    weak_candidates = [
+                        str(w).strip().lower()
+                        for w in (e.get("weaknesses") or ())
+                        if str(w).strip()
+                    ]
+                    if not weak_candidates:
+                        cc = sp_entry.get("combat_chassis") if isinstance(sp_entry.get("combat_chassis"), Mapping) else {}
+                        weak_candidates = [
+                            str(w).strip().lower()
+                            for w in (cc.get("canonical_weaknesses") or ())
+                            if str(w).strip()
+                        ]
+                    existing_rev = list(e.get("revealed_weaknesses") or ())
+                    rev_low = {str(w).strip().lower() for w in existing_rev if str(w).strip()}
+                    newly_revealed = next((w for w in weak_candidates if w not in rev_low), None)
+                    if newly_revealed:
+                        existing_rev.append(newly_revealed)
+                        e["revealed_weaknesses"] = list(dict.fromkeys(existing_rev))
+                    sp_label = str(sp_entry.get("display_name") or e.get("species_label") or e.get("name") or sp_id).strip()
+                    if newly_revealed:
+                        combat_log.append(f"📖 Bestiary Mastery: Recognized {sp_label} vulnerability ({newly_revealed})!")
+                    else:
+                        combat_log.append(f"📖 Bestiary Mastery: Recognized {sp_label} vulnerability!")
+            else:
+                e["_bestiary_mastery_perk"] = False
+
+
 def precompute_combat_turn(session: dict, party: list, actions: list, *, persist_db: bool = True) -> dict:
     """Executes the Unified 3-Phase Tactical Combat Round before LLM narration."""
     has_hostiles = session.get("nearby_enemies", [])
@@ -747,6 +865,16 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
 
     slain_civilians: List[Dict[str, Any]] = []
     combat_log: List[str] = []
+    _sync_combat_entry_bestiary(
+        session,
+        working_party,
+        enemies,
+        combat_log,
+        sess_id_cbt=sess_id_cbt,
+        scen_cbt=scen_cbt,
+        turn_count_cbt=turn_count_cbt,
+        persist_db=persist_db,
+    )
     if isinstance(session, dict):
         session["_pre_combat_enemies"] = [dict(e) for e in enemies if isinstance(e, dict)]
 

@@ -101,7 +101,7 @@ from .player_spells import (
     apply_status_with_boss_surge,
     resolve_player_spell_action,
 )
-from .reconcile import _enemy_has_unsealed_tether
+from .reconcile import _enemy_has_unsealed_tether, _is_bestiary_eligible_enemy
 from .status_effects import (
     apply_status_effect,
     clear_hostile_statuses,
@@ -267,6 +267,46 @@ def _sync_companion_combat_target(
             for fld in fields:
                 if fld in target_npc:
                     entry[fld] = target_npc[fld]
+
+
+def _has_bestiary_mastery_perk(ctx: Mapping[str, Any], target_enemy: Optional[Mapping[str, Any]]) -> bool:
+    """Return True strictly when current session has Bestiary Mastery for an eligible `target_enemy`."""
+    if not isinstance(target_enemy, Mapping):
+        return False
+    if (
+        target_enemy.get("is_combat_sim_enemy")
+        or target_enemy.get("is_sparring_monster")
+        or target_enemy.get("sparring")
+    ):
+        return False
+    if target_enemy.get("_bestiary_mastery_perk") is True:
+        return True
+    if target_enemy.get("_bestiary_mastery_perk") is False or target_enemy.get("_bestiary_mastery_checked"):
+        return False
+    sess_id = int(ctx.get("sess_id_cbt") or 0)
+    if sess_id <= 0:
+        return False
+    from .simulation_room import is_session_in_combat_sim
+
+    session_obj = ctx.get("session")
+    if is_session_in_combat_sim(session_obj if isinstance(session_obj, dict) else None):
+        return False
+    from mechanics.enemies.catalog import resolve_enemy_genre_family
+
+    genre_family = resolve_enemy_genre_family(str(ctx.get("scen_cbt") or "fantasy"))
+    if not _is_bestiary_eligible_enemy(target_enemy, genre_family=genre_family):
+        return False
+    sp_id = str(target_enemy.get("species_id") or "").strip()
+    if not sp_id:
+        return False
+    cache = ctx.get("_bestiary_mastery_cache")
+    if not isinstance(cache, dict):
+        cache = {}
+        if isinstance(ctx, dict):
+            ctx["_bestiary_mastery_cache"] = cache
+    if sp_id not in cache:
+        cache[sp_id] = bool(db.session_has_bestiary_mastery(sess_id, sp_id))
+    return bool(cache[sp_id])
 
 
 def _record_hit_affinity_reveal(
@@ -1714,17 +1754,21 @@ def resolve_player_step(
                     else None
                 ),
             )
+            _mastery_parley = _has_bestiary_mastery_perk(ctx, target_enemy)
+            if _mastery_parley:
+                action["_bestiary_mastery_parley_bonus"] = 1
+            _eff_morale_bonus = float(morale_roll_info.get("total_bonus", 0) or 0) + (15.0 if _mastery_parley else 0.0)
             if target_enemy.get("npc_capable"):
                 from mechanics.enemies.npc_bridge import compute_npc_capable_parley_check
 
                 opposed = compute_npc_capable_parley_check(
                     player_attrs,
                     target_enemy,
-                    float(morale_roll_info.get("total_bonus", 0) or 0),
+                    _eff_morale_bonus,
                 )
                 parley_chance = max(5, min(95, int(opposed["chance"])))
             else:
-                parley_chance = max(15, min(95, 40 + int(morale_roll_info.get("total_bonus", 0) or 0)))
+                parley_chance = max(15, min(95, 40 + int(round(_eff_morale_bonus))))
             p_roll = int(_rng.randint(1, 100))
             if p_roll <= max(5, int(parley_chance * 0.2)):
                 tier = "crit_success"
@@ -1884,15 +1928,23 @@ def resolve_player_step(
             if apex_state.get("slipstream_dodge_ready"):
                 slipstream_crit_bonus = float(player_attrs.get("first_dodge_counter_crit_pct", 0.0) or 0.0) * 100.0
                 apex_state["slipstream_dodge_ready"] = False
+            mastery_crit_bonus = 5.0 if _has_bestiary_mastery_perk(ctx, target_enemy) else 0.0
             if is_spell_action:
                 raw_crit_c = (
                     float(player_attrs.get("spell_crit_chance", player_attrs.get("crit_chance", 12)))
                     + sp_crit_bonus_pct
                     + eff_first_strike_crit
                     + slipstream_crit_bonus
+                    + mastery_crit_bonus
                 )
             else:
-                raw_crit_c = float(player_attrs.get("crit_chance", 12)) + profile_crit_bonus + eff_first_strike_crit + slipstream_crit_bonus
+                raw_crit_c = (
+                    float(player_attrs.get("crit_chance", 12))
+                    + profile_crit_bonus
+                    + eff_first_strike_crit
+                    + slipstream_crit_bonus
+                    + mastery_crit_bonus
+                )
             crit_c = max(5, min(50, int(round(raw_crit_c))))
             _dbg_chk_mode = str(action.get("_check_mode") or "").strip().lower()
             if _dbg_chk_mode == "always_crit_success":
@@ -2582,6 +2634,15 @@ def resolve_player_step(
                 target_enemy["revealed_weaknesses"] = list(dict.fromkeys([*(target_enemy.get("revealed_weaknesses") or ()), *weak_list]))
                 target_enemy["revealed_resistances"] = list(dict.fromkeys([*(target_enemy.get("revealed_resistances") or ()), *res_list]))
                 target_enemy["revealed_immunities"] = list(dict.fromkeys([*(target_enemy.get("revealed_immunities") or ()), *imm_list]))
+                from mechanics.enemies.catalog import resolve_enemy_genre_family
+
+                _scen_scan = (
+                    str((session or {}).get("scenario") or ctx.get("scen_cbt") or "fantasy")
+                    if isinstance(session, Mapping)
+                    else str(ctx.get("scen_cbt") or "fantasy")
+                )
+                if _is_bestiary_eligible_enemy(target_enemy, genre_family=resolve_enemy_genre_family(_scen_scan)):
+                    target_enemy["_bestiary_analyzed"] = True
                 r_str = f"Resistances: {', '.join(res_list)}" if res_list else "No resistances"
                 w_str = f"Weaknesses: {', '.join(weak_list)}" if weak_list else "No weaknesses"
                 i_str = f" | Immunities: {', '.join(imm_list)}" if imm_list else ""

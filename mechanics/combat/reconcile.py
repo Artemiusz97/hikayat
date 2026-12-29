@@ -6,7 +6,7 @@ import hashlib
 import logging
 import random
 import re
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 import db
 from content import scenario_data
@@ -579,6 +579,260 @@ def _persist_singular_folklore_states(
     session["singular_folklore_states"] = states
     if persist_db and session.get("id"):
         db.update_session(int(session["id"]), extra={"singular_folklore_states": states})
+
+
+_BESTIARY_EXCLUDED_FLAGS: tuple[str, ...] = (
+    "is_combat_sim_enemy",
+    "is_sparring_monster",
+    "sparring",
+    "is_promoted_from_npc",
+    "is_unclassified_fallback",
+    "is_supernatural_anomaly",
+    "is_anomalous_manifestation",
+    "is_canonical_folklore",
+    "incursion_id",
+    "breach_id",
+    "requires_non_lethal_subdue",
+)
+
+_EXPLICIT_ANOMALY_CATEGORIES: frozenset[str] = frozenset({
+    "anomaly",
+    "anomalous",
+    "cognitohazard",
+    "spatial_warp",
+    "bio_aberration",
+    "cursed_relic",
+    "spectral_echo",
+})
+
+_ANOMALOUS_ESSENCE_TOKENS: frozenset[str] = frozenset({
+    "anomalous",
+    "eldritch",
+    "void",
+    "spectral",
+})
+
+_ANOMALY_CHECK_HINT_KEYS: tuple[str, ...] = (
+    "category",
+    "categories",
+    "enemy_type",
+    "essence",
+    "lineage",
+    "is_human_operative",
+)
+
+
+def _extract_party_user_ids(session: Optional[Mapping[str, Any]], party: Any) -> list[int]:
+    """Unwrap dict, 1-tuple `(char,)`, or 2-tuple `(char, inv)` party entries with `host_user_id` fallback."""
+    uids: list[int] = []
+    seen: set[int] = set()
+    for p_entry in (party or ()):
+        if isinstance(p_entry, (tuple, list)):
+            char_obj = p_entry[0] if p_entry else None
+        else:
+            char_obj = p_entry
+        if isinstance(char_obj, Mapping) and char_obj.get("user_id") is not None:
+            raw_uid = char_obj.get("user_id")
+            if isinstance(raw_uid, bool):
+                continue
+            try:
+                uid = int(raw_uid)
+            except (TypeError, ValueError):
+                continue
+            if uid > 0 and uid not in seen:
+                seen.add(uid)
+                uids.append(uid)
+    if not uids and isinstance(session, Mapping) and session.get("host_user_id") is not None:
+        raw_host = session.get("host_user_id")
+        if not isinstance(raw_host, bool):
+            try:
+                host_uid = int(raw_host)
+            except (TypeError, ValueError):
+                host_uid = 0
+            if host_uid > 0:
+                uids.append(host_uid)
+    return uids
+
+
+def _is_bestiary_eligible_enemy(enemy: Any, *, genre_family: str = "") -> bool:
+    """Return True strictly for non-sim, non-sparring, non-NPC, non-anomaly Bestiary species."""
+    if not isinstance(enemy, Mapping):
+        return False
+    sp_id = str(enemy.get("species_id") or "").strip()
+    if not sp_id:
+        return False
+    for flag in _BESTIARY_EXCLUDED_FLAGS:
+        if enemy.get(flag):
+            return False
+    if enemy.get("anomaly_blueprint"):
+        return False
+
+    for cat_key in ("category", "categories", "enemy_type"):
+        raw_val = enemy.get(cat_key)
+        if isinstance(raw_val, str):
+            if raw_val.strip().lower() in _EXPLICIT_ANOMALY_CATEGORIES:
+                return False
+        elif isinstance(raw_val, (list, tuple, set, frozenset)):
+            if any(str(item or "").strip().lower() in _EXPLICIT_ANOMALY_CATEGORIES for item in raw_val):
+                return False
+
+    physiology = enemy.get("physiology") if isinstance(enemy.get("physiology"), Mapping) else {}
+    essence = str(physiology.get("essence") or enemy.get("essence") or "").strip().lower()
+    if essence in _ANOMALOUS_ESSENCE_TOKENS:
+        return False
+
+    from mechanics.characters.rosters.anomalous_npc_tags import is_supernatural_anomalous_entity
+    from mechanics.enemies.catalog import get_species, resolve_enemy_genre_family
+
+    eff_genre = (
+        str(genre_family).strip().lower()
+        if genre_family
+        else (
+            resolve_enemy_genre_family(str(enemy.get("genre_family")))
+            if enemy.get("genre_family")
+            else ""
+        )
+    )
+    if eff_genre == "anomalous_incursions":
+        if is_supernatural_anomalous_entity(dict(enemy)):
+            return False
+    elif get_species(sp_id) is None and (
+        any(enemy.get(k) is not None for k in _ANOMALY_CHECK_HINT_KEYS)
+        or physiology.get("lineage") is not None
+        or physiology.get("essence") is not None
+    ):
+        if is_supernatural_anomalous_entity(dict(enemy)):
+            return False
+
+    return True
+
+
+def _enemy_resolution_key(enemy: Mapping[str, Any]) -> tuple[str, str]:
+    eid = str(enemy.get("id") or "").strip()
+    ename = _enemy_display_name(enemy).lower()
+    return (eid, ename)
+
+
+def sync_post_combat_bestiary(
+    session: Optional[Mapping[str, Any]],
+    party: Any,
+    *,
+    dead_dicts: Sequence[Any] = (),
+    surrendered_dicts: Sequence[Any] = (),
+    yielded_dicts: Sequence[Any] = (),
+    fled_dicts: Sequence[Any] = (),
+    conn: Any = None,
+) -> dict[str, int]:
+    """Batch-sync eligible defeated/pacified/fled enemies into Bestiary in one UnitOfWork."""
+    if not isinstance(session, Mapping) or not session.get("id"):
+        return {"recorded": 0, "skipped": 0}
+    try:
+        sess_id = int(session.get("id") or 0)
+    except (TypeError, ValueError):
+        return {"recorded": 0, "skipped": 0}
+    if sess_id <= 0:
+        return {"recorded": 0, "skipped": 0}
+
+    from .simulation_room import is_session_in_combat_sim
+
+    if is_session_in_combat_sim(dict(session)):
+        return {"recorded": 0, "skipped": 0}
+
+    from mechanics.enemies.catalog import resolve_enemy_genre_family
+
+    genre_family = resolve_enemy_genre_family(str(session.get("scenario") or "fantasy"))
+    user_ids = _extract_party_user_ids(session, party)
+    turn_raw = session.get("_target_turn")
+    if turn_raw is None:
+        turn_raw = session.get("current_turn")
+    if turn_raw is None:
+        turn_raw = session.get("turn_count")
+    try:
+        turn_number: int | None = int(turn_raw) if turn_raw is not None else None
+    except (TypeError, ValueError):
+        turn_number = None
+
+    pending: list[tuple[Mapping[str, Any], str, bool, bool]] = []
+    skipped = 0
+    resolved_ids: set[str] = set()
+    resolved_names: set[str] = set()
+
+    for ent in (dead_dicts or ()):
+        if not _is_bestiary_eligible_enemy(ent, genre_family=genre_family):
+            skipped += 1
+            continue
+        stage = "analyzed" if ent.get("_bestiary_analyzed") else "defeated"
+        pending.append((ent, stage, True, False))
+        eid, ename = _enemy_resolution_key(ent)
+        if eid:
+            resolved_ids.add(eid)
+        if ename:
+            resolved_names.add(ename)
+
+    for ent in (*list(surrendered_dicts or ()), *list(yielded_dicts or ())):
+        if not _is_bestiary_eligible_enemy(ent, genre_family=genre_family):
+            skipped += 1
+            continue
+        is_ko = bool(ent.get("non_lethal_ko"))
+        stage = "analyzed" if ent.get("_bestiary_analyzed") else ("defeated" if is_ko else "pacified")
+        pending.append((ent, stage, is_ko, not is_ko))
+        eid, ename = _enemy_resolution_key(ent)
+        if eid:
+            resolved_ids.add(eid)
+        if ename:
+            resolved_names.add(ename)
+
+    for ent in (fled_dicts or ()):
+        if not _is_bestiary_eligible_enemy(ent, genre_family=genre_family):
+            skipped += 1
+            continue
+        eid, ename = _enemy_resolution_key(ent)
+        if ent.get("surrendered") or (eid and eid in resolved_ids) or (ename and ename in resolved_names):
+            continue
+        analyzed = bool(ent.get("_bestiary_analyzed"))
+        has_discoveries = bool(
+            ent.get("revealed_weaknesses")
+            or ent.get("revealed_resistances")
+            or ent.get("revealed_immunities")
+            or ent.get("_observed_moves")
+        )
+        if ent.get("_bestiary_sighted_recorded") and not analyzed and not has_discoveries:
+            continue
+        stage = "analyzed" if analyzed else "sighted"
+        pending.append((ent, stage, False, False))
+
+    if not pending:
+        return {"recorded": 0, "skipped": skipped}
+
+    def _write_all(active_conn: Any) -> int:
+        count = 0
+        for ent, stage, is_defeated, is_pacified in pending:
+            sp_id = str(ent.get("species_id") or "").strip()
+            db.record_bestiary_progress(
+                sess_id,
+                user_ids,
+                sp_id,
+                genre_family=genre_family,
+                stage=stage,
+                defeated=is_defeated,
+                pacified=is_pacified,
+                tier_rank=max(1, int(ent.get("tier_rank") or 1)),
+                discovered_weaknesses=tuple(ent.get("revealed_weaknesses") or ()),
+                discovered_resistances=tuple(ent.get("revealed_resistances") or ()),
+                discovered_immunities=tuple(ent.get("revealed_immunities") or ()),
+                discovered_moves=tuple(ent.get("_observed_moves") or ()),
+                turn_number=turn_number,
+                conn=active_conn,
+            )
+            count += 1
+        return count
+
+    if conn is not None:
+        recorded = _write_all(conn)
+    else:
+        with db.UnitOfWork() as uow_conn:
+            recorded = _write_all(uow_conn)
+    return {"recorded": recorded, "skipped": skipped}
 
 
 def _enemy_display_name(rec: Any) -> str:
@@ -1434,6 +1688,26 @@ def reconcile_combat_results(
 
     fled_enemy_dicts_rec = precomputed.get("fled_enemy_dicts") or []
     yielded_enemy_dicts_rec = precomputed.get("yielded_enemy_dicts") or []
+    if (
+        persist_db
+        and isinstance(session, dict)
+        and session.get("id")
+        and terminal_outcome not in ("sim_end", "spar_end")
+        and (dead_enemy_dicts_rec or surrendered_enemy_dicts_rec or yielded_enemy_dicts_rec or fled_enemy_dicts_rec)
+    ):
+        try:
+            sync_post_combat_bestiary(
+                session,
+                party,
+                dead_dicts=dead_enemy_dicts_rec,
+                surrendered_dicts=surrendered_enemy_dicts_rec,
+                yielded_dicts=yielded_enemy_dicts_rec,
+                fled_dicts=fled_enemy_dicts_rec,
+            )
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception as bestiary_exc:
+            logger.warning("Post-combat bestiary sync skipped: %s", bestiary_exc)
     if terminal_outcome not in ("sim_end", "spar_end") and (fled_enemy_dicts_rec or surrendered_enemy_dicts_rec or yielded_enemy_dicts_rec):
         _persist_singular_folklore_states(
             session,
