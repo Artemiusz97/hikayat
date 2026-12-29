@@ -1,4 +1,5 @@
 import { formatTitle } from '../../../utils/npcDemographics';
+import { isAnomalousScenarioKey } from '../../../utils/session';
 
 const EMPTY_AFFIL_VALUES = new Set(['none', 'unaffiliated', 'unknown', 'general']);
 
@@ -21,6 +22,7 @@ export default function OperativeCombatDossierCard({
   isInParty = false,
   isDeceased = false,
   isDebugRevealed = false,
+  scenario = null,
   t,
 }) {
   const tr = typeof t === 'function' ? t : (_key, fallback) => fallback;
@@ -242,6 +244,11 @@ export default function OperativeCombatDossierCard({
       basic.faction ||
       npc.faction
   );
+  const resolvedScenario = scenario ?? npc?.scenario ?? null;
+  const showUnawakenedPenalty =
+    resolvedScenario !== null && resolvedScenario !== ''
+      ? isAnomalousScenarioKey(resolvedScenario)
+      : false;
 
   return (
     <div
@@ -271,6 +278,17 @@ export default function OperativeCombatDossierCard({
             <span className="px-1.5 py-0.5 rounded bg-black/50 text-slate-300 border border-slate-700/50 leading-snug">
               {tr('codex.employer_label', 'Employer')}: <strong className="text-slate-100">{civilianEmployer}</strong>
             </span>
+          )}
+        </div>
+      )}
+      {showUnawakenedPenalty && (
+        <div
+          data-testid="civilian-unawakened-penalty-badge"
+          className="px-2 py-1 rounded border border-amber-600/55 bg-amber-950/45 text-amber-200 text-[10px] font-semibold leading-snug break-words"
+        >
+          {tr(
+            'codex.unawakened_penalty_badge',
+            'Unawakened (Mundane vs. Anomaly: -50% DMG · Cannot harm Incorporeal)'
           )}
         </div>
       )}

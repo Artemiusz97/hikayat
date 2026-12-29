@@ -13,6 +13,7 @@ import {
 import { groupInventoryItems, isAnomalousNpc, normalizeActorName } from '../../utils/sceneTargets';
 import { resolveChoiceSocialCategory } from './actionLens';
 import ActionChoiceCard from './ActionChoiceCard';
+import EnemyTacticalCard from './EnemyTacticalCard';
 import {
   STAT_EMOJI,
   cleanChoiceDisplayLabel,
@@ -566,6 +567,7 @@ export default function CombatDeckGrid({
   const rangeMeta = weaponSummary?.range_band
     ? RANGE_BAND_LABELS[String(weaponSummary.range_band).toLowerCase()] || null
     : null;
+  const inspectedEnemy = activeTargetObj || enemiesList[0] || null;
 
   return (
     <div className="space-y-1.5">
@@ -740,6 +742,14 @@ export default function CombatDeckGrid({
             ✕
           </button>
         </div>
+      )}
+
+      {inspectedEnemy && (
+        <EnemyTacticalCard
+          enemy={inspectedEnemy}
+          scenario={session?.scenario}
+          showEnemyIntent={showEnemyIntent}
+        />
       )}
 
       {/* Row 2: 5-Tab Bar + Anomalous Resonance Pips Badge */}

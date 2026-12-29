@@ -338,7 +338,54 @@
       "locked_standard": "Auf Standard gesperrt"
     },
     "threat_gap_formidable": "Gefürchtet",
-    "threat_gap_overwhelming": "Überwältigend"
+    "threat_gap_overwhelming": "Überwältigend",
+    "tactical_card": {
+      "heading": "Zielinformationen",
+      "toggle_expand": "Untersuchen",
+      "toggle_collapse": "Infos Ausblenden",
+      "sapient_negotiable": "Vernunftbegabt · Verhandelbar",
+      "weapon_label": "Waffe",
+      "offhand_label": "Nebenhand",
+      "armor_label": "Rüstung",
+      "hide_label": "Haut",
+      "weaknesses_label": "Schwach",
+      "resistances_label": "Resistent",
+      "immunities_label": "Immun",
+      "unrevealed_tooltip": "Unentdeckte Eigenschaft — im Kampf analysieren oder ausnutzen",
+      "telegraph_label": "Nächster Zug",
+      "consumable_pill": "{{count}} Objekt",
+      "consumable_pill_plural": "{{count}} Objekte",
+      "consumable_cues": {
+        "carrying_flask": "Trägt Flakon",
+        "carrying_remedy": "Trägt Heilmittel",
+        "carrying_tonic": "Trägt Tonikum",
+        "carrying_stim": "Trägt Stimulans",
+        "carrying_vial": "Trägt Phiole",
+        "carrying_ration": "Trägt Ration",
+        "carrying_drink": "Trägt Getränk",
+        "carrying_supply": "Trägt Vorrat"
+      },
+      "sizes": {
+        "tiny": "Winzig",
+        "small": "Klein",
+        "medium": "Mittel",
+        "large": "Groß",
+        "huge": "Riesig"
+      },
+      "locomotions": {
+        "aquatic": "Aquatisch",
+        "bipedal": "Zweibeinig",
+        "burrowing": "Grabend",
+        "crawler": "Kriechend",
+        "hovering": "Schwebend",
+        "multi_legged": "Vielbeinig",
+        "phasing": "Phasenwechselnd",
+        "quadruped": "Vierbeinig",
+        "sessile": "Sesshaft",
+        "slithering": "Schlängelnd",
+        "winged": "Geflügelt"
+      }
+    }
   },
   "inventory": {
     "all": "Alle Gegenstände",
@@ -749,6 +796,7 @@
     "abilities_locked_note": "Erreiche Freund-Status (100+ Zuneigung) oder rekrutiere sie in deine Gruppe, um Spezialfähigkeiten freizuschalten.",
     "civilian_classification": "Zivile Einstufung",
     "unawakened_tag": "Unerweckt",
+    "unawakened_penalty_badge": "Unerweckt (Profan vs. Anomalie: -50 % Schaden · Verletzt keine Körperlosen)",
     "civilian_party_note": "Gewöhnlicher Bürger ohne Mana oder Spezialfähigkeiten. Als Kontakt verfügbar, kann aber nicht in die Einsatzgruppe rekrutiert werden.",
     "civilian_deceased_note": "Während eines Anomalie-Bruchs mangels angeborenen Manaschutzes dauerhaft ums Leben gekommen.",
     "spirit_resident_classification": "Einstufung als Geisterbewohner",

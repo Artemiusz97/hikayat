@@ -338,7 +338,54 @@
       "locked_standard": "Zablokowano na Standard"
     },
     "threat_gap_formidable": "Groźny",
-    "threat_gap_overwhelming": "Przytłaczający"
+    "threat_gap_overwhelming": "Przytłaczający",
+    "tactical_card": {
+      "heading": "Dane o Celu",
+      "toggle_expand": "Zbadaj",
+      "toggle_collapse": "Ukryj Dane",
+      "sapient_negotiable": "Rozumny · Negocjowalny",
+      "weapon_label": "Broń",
+      "offhand_label": "Druga Ręka",
+      "armor_label": "Pancerz",
+      "hide_label": "Skóra",
+      "weaknesses_label": "Słabość",
+      "resistances_label": "Odporność",
+      "immunities_label": "Niewrażliwość",
+      "unrevealed_tooltip": "Nieujawniona cecha — zbadaj lub wykorzystaj w walce",
+      "telegraph_label": "Następny Ruch",
+      "consumable_pill": "{{count}} Przedmiot",
+      "consumable_pill_plural": "{{count}} Przedmioty",
+      "consumable_cues": {
+        "carrying_flask": "Niesie Fiolę",
+        "carrying_remedy": "Niesie Lek",
+        "carrying_tonic": "Niesie Tonik",
+        "carrying_stim": "Niesie Stymulant",
+        "carrying_vial": "Niesie Fioleczkę",
+        "carrying_ration": "Niesie Rację",
+        "carrying_drink": "Niesie Napój",
+        "carrying_supply": "Niesie Zapasy"
+      },
+      "sizes": {
+        "tiny": "Malutki",
+        "small": "Mały",
+        "medium": "Średni",
+        "large": "Duży",
+        "huge": "Ogromny"
+      },
+      "locomotions": {
+        "aquatic": "Wodny",
+        "bipedal": "Dwunożny",
+        "burrowing": "Ryjący",
+        "crawler": "Pełzający",
+        "hovering": "Lewitujący",
+        "multi_legged": "Wielonożny",
+        "phasing": "Przenikający",
+        "quadruped": "Czworonożny",
+        "sessile": "Osiadły",
+        "slithering": "Wijący się",
+        "winged": "Skrzydlaty"
+      }
+    }
   },
   "inventory": {
     "all": "Wszystkie",
@@ -749,6 +796,7 @@
     "abilities_locked_note": "Osiągnij status Przyjaciela (100+ Sympatii) lub zrekrutuj postać do drużyny, aby odkryć zdolności.",
     "civilian_classification": "Klasyfikacja Cywilna",
     "unawakened_tag": "Nieprzebudzony",
+    "unawakened_penalty_badge": "Nieprzebudzony (Zwykłe vs. Anomalia: -50% Obrażeń · Nie rani Niematerialnych)",
     "civilian_party_note": "Zwykły obywatel bez many i zdolności specjalnych. Może zostać Kontaktem, lecz nie może dołączyć do drużyny bojowej.",
     "civilian_deceased_note": "Poległ na stałe podczas wyłomu anomalii z braku wrodzonej osłony many.",
     "spirit_resident_classification": "Klasyfikacja Mieszkańca Duchowego",

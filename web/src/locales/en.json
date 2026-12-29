@@ -338,7 +338,54 @@
       "locked_standard": "Locked to Standard"
     },
     "threat_gap_formidable": "Formidable",
-    "threat_gap_overwhelming": "Overwhelming"
+    "threat_gap_overwhelming": "Overwhelming",
+    "tactical_card": {
+      "heading": "Target Intel",
+      "toggle_expand": "Inspect",
+      "toggle_collapse": "Hide Intel",
+      "sapient_negotiable": "Sapient · Negotiable",
+      "weapon_label": "Weapon",
+      "offhand_label": "Off-Hand",
+      "armor_label": "Armor",
+      "hide_label": "Hide",
+      "weaknesses_label": "Weak",
+      "resistances_label": "Resist",
+      "immunities_label": "Immune",
+      "unrevealed_tooltip": "Unrevealed trait — analyze or exploit in combat",
+      "telegraph_label": "Next Move",
+      "consumable_pill": "{{count}} Item",
+      "consumable_pill_plural": "{{count}} Items",
+      "consumable_cues": {
+        "carrying_flask": "Carrying Flask",
+        "carrying_remedy": "Carrying Remedy",
+        "carrying_tonic": "Carrying Tonic",
+        "carrying_stim": "Carrying Stim",
+        "carrying_vial": "Carrying Vial",
+        "carrying_ration": "Carrying Ration",
+        "carrying_drink": "Carrying Drink",
+        "carrying_supply": "Carrying Supply"
+      },
+      "sizes": {
+        "tiny": "Tiny",
+        "small": "Small",
+        "medium": "Medium",
+        "large": "Large",
+        "huge": "Huge"
+      },
+      "locomotions": {
+        "aquatic": "Aquatic",
+        "bipedal": "Bipedal",
+        "burrowing": "Burrowing",
+        "crawler": "Crawler",
+        "hovering": "Hovering",
+        "multi_legged": "Multi-Legged",
+        "phasing": "Phasing",
+        "quadruped": "Quadruped",
+        "sessile": "Sessile",
+        "slithering": "Slithering",
+        "winged": "Winged"
+      }
+    }
   },
   "inventory": {
     "all": "All Items",
@@ -749,6 +796,7 @@
     "abilities_locked_note": "Reach Friend standing (100+ Affinity) or recruit into your party to reveal innate abilities.",
     "civilian_classification": "Civilian Classification",
     "unawakened_tag": "Unawakened",
+    "unawakened_penalty_badge": "Unawakened (Mundane vs. Anomaly: -50% DMG · Cannot harm Incorporeal)",
     "civilian_party_note": "Mundane citizen with no mana or special abilities. Eligible as a Contact, but cannot be recruited into your field party.",
     "civilian_deceased_note": "Perished permanently during an anomaly breach due to lacking innate mana protection.",
     "spirit_resident_classification": "Spirit Resident Classification",

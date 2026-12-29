@@ -338,7 +338,54 @@
       "locked_standard": "Dikunci ke Piawai"
     },
     "threat_gap_formidable": "Gerun",
-    "threat_gap_overwhelming": "Menggerunkan"
+    "threat_gap_overwhelming": "Menggerunkan",
+    "tactical_card": {
+      "heading": "Risikan Sasaran",
+      "toggle_expand": "Periksa",
+      "toggle_collapse": "Tutup Risikan",
+      "sapient_negotiable": "Berakal · Boleh Dirunding",
+      "weapon_label": "Senjata",
+      "offhand_label": "Tangan Kedua",
+      "armor_label": "Perisai",
+      "hide_label": "Kulit",
+      "weaknesses_label": "Lemah",
+      "resistances_label": "Tahan",
+      "immunities_label": "Kebal",
+      "unrevealed_tooltip": "Ciri belum didedahkan — analisis atau eksploitasi dalam pertempuran",
+      "telegraph_label": "Gerak Seterusnya",
+      "consumable_pill": "{{count}} Item",
+      "consumable_pill_plural": "{{count}} Item",
+      "consumable_cues": {
+        "carrying_flask": "Membawa Botol",
+        "carrying_remedy": "Membawa Penawar",
+        "carrying_tonic": "Membawa Tonik",
+        "carrying_stim": "Membawa Perangsang",
+        "carrying_vial": "Membawa Bebuli",
+        "carrying_ration": "Membawa Catuan",
+        "carrying_drink": "Membawa Minuman",
+        "carrying_supply": "Membawa Bekalan"
+      },
+      "sizes": {
+        "tiny": "Kerdil",
+        "small": "Kecil",
+        "medium": "Sederhana",
+        "large": "Besar",
+        "huge": "Gergasi"
+      },
+      "locomotions": {
+        "aquatic": "Akuatik",
+        "bipedal": "Berkaki Dua",
+        "burrowing": "Menggali",
+        "crawler": "Merangkak",
+        "hovering": "Melayang",
+        "multi_legged": "Berkaki Banyak",
+        "phasing": "Menembus Fasa",
+        "quadruped": "Berkaki Empat",
+        "sessile": "Pegun",
+        "slithering": "Menjalar",
+        "winged": "Bersayap"
+      }
+    }
   },
   "inventory": {
     "all": "Semua",
@@ -749,6 +796,7 @@
     "abilities_locked_note": "Capai tahap Rakan (100+ Afiniti) atau rekrut ke dalam kumpulan anda untuk mendedahkan kebolehan khas.",
     "civilian_classification": "Klasifikasi Orang Awam",
     "unawakened_tag": "Belum Terjaga",
+    "unawakened_penalty_badge": "Belum Terjaga (Biasa vs. Anomali: -50% DMG · Tidak dapat mencederakan Tidak Berjasad)",
     "civilian_party_note": "Warga biasa tanpa mana atau kebolehan khas. Boleh dijadikan Kenalan, tetapi tidak boleh direkrut ke dalam kumpulan tempur.",
     "civilian_deceased_note": "Terkorban secara kekal semasa retakan anomali kerana tiada perlindungan mana semula jadi.",
     "spirit_resident_classification": "Klasifikasi Penduduk Roh",

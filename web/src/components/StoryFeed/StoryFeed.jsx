@@ -8,6 +8,7 @@ import HistoryCard, { formatNarrative } from './HistoryCard';
 import LiveStreamingSection from './LiveStreamingSection';
 import SceneImageCard from './SceneImageCard';
 import {
+  FlaskConical,
   Heart,
   History,
   PlayCircle,
@@ -17,6 +18,7 @@ import {
   Swords,
   Volume2,
 } from 'lucide-react';
+import { localizeConsumableCue } from '../ActionPanel/EnemyTacticalCard';
 
 function LevelUpBanner({ summary }) {
   const { t } = useTranslation();
@@ -356,6 +358,22 @@ const StoryFeed = ({
                 const statuses = Array.isArray(monster.status_effects)
                   ? monster.status_effects
                   : [];
+                const speciesLabel = String(monster.species_label || '').trim();
+                const roleLabel = String(monster.role_label || '').trim();
+                const affixesText = Array.isArray(monster.localized_affixes)
+                  ? monster.localized_affixes
+                      .map((a) => String(a || '').trim())
+                      .filter(Boolean)
+                      .join(', ')
+                  : '';
+                const compactSubtitle = [speciesLabel, roleLabel, affixesText]
+                  .filter(Boolean)
+                  .join(' · ');
+                const consumableCues = Array.isArray(monster.carried_consumable_cues)
+                  ? monster.carried_consumable_cues
+                      .map((c) => localizeConsumableCue(t, c))
+                      .filter(Boolean)
+                  : [];
 
                 return (
                   <div
@@ -386,6 +404,7 @@ const StoryFeed = ({
                           }
                         />
                         <span
+                          title={monster.name}
                           className={`text-xs font-bold truncate ${
                             isDefeated
                               ? 'line-through text-gray-400'
@@ -433,6 +452,39 @@ const StoryFeed = ({
                         </span>
                       </div>
                     </div>
+
+                    {(compactSubtitle || (!isDefeated && consumableCues.length > 0)) && (
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 mb-1">
+                        {compactSubtitle && (
+                          <span
+                            data-testid="story-enemy-compact-subtitle"
+                            className="text-[10.5px] text-gray-300/90 leading-snug break-words"
+                          >
+                            {compactSubtitle}
+                          </span>
+                        )}
+                        {!isDefeated && consumableCues.length > 0 && (
+                          <span
+                            data-testid="story-enemy-consumable-pill"
+                            title={consumableCues.join(', ')}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-950/65 border border-emerald-600/55 text-emerald-200 text-[9.5px] font-mono font-semibold leading-snug"
+                          >
+                            <FlaskConical size={10} className="text-emerald-300 shrink-0" aria-hidden="true" />
+                            <span>
+                              {t(
+                                consumableCues.length === 1
+                                  ? 'combat.tactical_card.consumable_pill'
+                                  : 'combat.tactical_card.consumable_pill_plural',
+                                {
+                                  count: consumableCues.length,
+                                  defaultValue: `${consumableCues.length} ${consumableCues.length === 1 ? 'Item' : 'Items'}`,
+                                }
+                              )}
+                            </span>
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                     {showEnemyHp && (
                       <div className="space-y-0.5">

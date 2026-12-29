@@ -977,6 +977,7 @@ const NpcDossierBody = ({
         isInParty={isInParty}
         isDeceased={isDeceased}
         isDebugRevealed={isDebugRevealed}
+        scenario={session?.scenario}
         t={t}
       />
 

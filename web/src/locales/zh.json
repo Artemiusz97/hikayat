@@ -338,7 +338,54 @@
       "locked_standard": "锁定为标准模式"
     },
     "threat_gap_formidable": "强敌",
-    "threat_gap_overwhelming": "压倒性"
+    "threat_gap_overwhelming": "压倒性",
+    "tactical_card": {
+      "heading": "目标情报",
+      "toggle_expand": "检视",
+      "toggle_collapse": "收起情报",
+      "sapient_negotiable": "有知 · 可交涉",
+      "weapon_label": "武器",
+      "offhand_label": "副手",
+      "armor_label": "护甲",
+      "hide_label": "外皮",
+      "weaknesses_label": "弱点",
+      "resistances_label": "抗性",
+      "immunities_label": "免疫",
+      "unrevealed_tooltip": "尚未揭露的特性 — 可在战斗中分析或试探",
+      "telegraph_label": "下一招",
+      "consumable_pill": "{{count}} 件补给",
+      "consumable_pill_plural": "{{count}} 件补给",
+      "consumable_cues": {
+        "carrying_flask": "携有投掷瓶",
+        "carrying_remedy": "携有解药",
+        "carrying_tonic": "携有药剂",
+        "carrying_stim": "携有兴奋剂",
+        "carrying_vial": "携有小瓶",
+        "carrying_ration": "携有干粮",
+        "carrying_drink": "携有饮品",
+        "carrying_supply": "携有补给"
+      },
+      "sizes": {
+        "tiny": "微小",
+        "small": "小型",
+        "medium": "中型",
+        "large": "大型",
+        "huge": "巨型"
+      },
+      "locomotions": {
+        "aquatic": "水栖",
+        "bipedal": "双足",
+        "burrowing": "掘地",
+        "crawler": "爬行",
+        "hovering": "悬浮",
+        "multi_legged": "多足",
+        "phasing": "相位穿梭",
+        "quadruped": "四足",
+        "sessile": "固着",
+        "slithering": "蜿蜒",
+        "winged": "有翼"
+      }
+    }
   },
   "inventory": {
     "all": "全部物品",
@@ -749,6 +796,7 @@
     "abilities_locked_note": "达到朋友关系（100+ 好感）或招募入队即可解锁固有特殊能力。",
     "civilian_classification": "平民身份归类",
     "unawakened_tag": "未觉醒",
+    "unawakened_penalty_badge": "未觉醒（凡俗对异常：-50% 伤害 · 无法伤害无实体目标）",
     "civilian_party_note": "无魔力与特殊能力的普通市民。可结交为联系人，但无法招募进入外勤小队。",
     "civilian_deceased_note": "因缺乏先天魔力护盾，在异常裂隙事件中永久遇难。",
     "spirit_resident_classification": "灵界居民身份归类",
