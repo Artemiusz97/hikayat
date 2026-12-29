@@ -12,6 +12,10 @@ import db
 from db import adb
 import llm_client
 from content import scenario_data
+from game_engine.prompts.narration_contract import (
+    build_examine_style_directive,
+    resolve_style_and_pacing,
+)
 from mechanics.narrative.scene.examine import build_examine_snapshot, scrub_examine_prose
 from mechanics.world.locations.seeds import get_player_anchor_record
 
@@ -66,42 +70,56 @@ if callable(_register_rb_hook):
     _register_rb_hook(invalidate_examine_cache)
 
 _EXAMINE_PACING_GUIDANCE: Dict[str, str] = {
-    "concise": "Write 1 punchy paragraph (60 to 110 words total) in plain prose.",
-    "balanced": "Write 1 to 2 evocative paragraphs (100 to 170 words total) in plain prose.",
-    "novelistic": "Write 2 to 3 rich, atmospheric paragraphs (150 to 260 words total) in plain prose.",
+    "concise": "Write 1 punchy paragraph (60 to 110 words total) as a tight single-beat snapshot.",
+    "adaptive": (
+        "Write 1 to 2 paragraphs (100 to 170 words total), scaling naturally to room density "
+        "— compact for sparse rooms, fuller for crowded or clue-rich rooms."
+    ),
+    "novelistic": "Write 2 to 3 unhurried paragraphs (150 to 260 words total) of atmospheric observation.",
 }
 
 _EXAMINE_PACING_MAX_TOKENS: Dict[str, int] = {
     "concise": 650,
-    "balanced": 800,
+    "adaptive": 800,
     "novelistic": 1000,
 }
 
 
-def _normalize_examine_pacing(
+def _resolve_examine_style_and_pacing(
     session: Optional[Dict[str, Any]],
     user_settings: Optional[Dict[str, Any]],
-) -> str:
-    """Resolve effective examine pacing ('concise' | 'balanced' | 'novelistic') from settings or session."""
+) -> Tuple[str, str]:
+    """Resolve effective (style, pacing) for Examine with user_settings overriding session."""
     u_set = user_settings if isinstance(user_settings, dict) else {}
     sess = session if isinstance(session, dict) else {}
+    raw_style = (
+        u_set.get("verbosity")
+        or u_set.get("narrative_style")
+        or sess.get("verbosity")
+        or sess.get("narrative_style")
+    )
     raw_pacing = (
         u_set.get("narrative_pacing")
         or u_set.get("pacing")
         or sess.get("narrative_pacing")
         or sess.get("pacing")
     )
-    if raw_pacing is not None and str(raw_pacing).strip():
-        low = str(raw_pacing).strip().lower()
-        if low == "direct":
-            return "concise"
-        if low in _EXAMINE_PACING_GUIDANCE:
-            return low
-        return "balanced"
-    raw_verb = u_set.get("verbosity") or sess.get("verbosity")
-    if raw_verb is not None and str(raw_verb).strip().lower() in ("concise", "direct"):
-        return "concise"
-    return "balanced"
+    raw_dialogue = u_set.get("dialogue_mode") or sess.get("dialogue_mode")
+    eff_style, eff_pacing, _ = resolve_style_and_pacing(
+        verbosity=str(raw_style) if raw_style is not None else None,
+        narrative_pacing=str(raw_pacing) if raw_pacing is not None else None,
+        dialogue_mode=str(raw_dialogue) if raw_dialogue is not None else None,
+    )
+    return eff_style, eff_pacing
+
+
+def _normalize_examine_pacing(
+    session: Optional[Dict[str, Any]],
+    user_settings: Optional[Dict[str, Any]],
+) -> str:
+    """Resolve effective examine pacing ('concise' | 'adaptive' | 'novelistic') from settings or session."""
+    _, eff_pacing = _resolve_examine_style_and_pacing(session, user_settings)
+    return eff_pacing
 
 
 def _make_examine_cache_key(
@@ -133,7 +151,7 @@ def _make_examine_cache_key(
         or session.get("language")
         or "en"
     ).strip().lower()
-    pacing = _normalize_examine_pacing(session, user_settings)
+    eff_style, pacing = _resolve_examine_style_and_pacing(session, user_settings)
     st_blk = snapshot.get("stealth_and_epistemic") or {}
     stealth_sig = (
         bool(st_blk.get("is_hidden")),
@@ -214,6 +232,7 @@ def _make_examine_cache_key(
         str(snapshot.get("per_tier") or "medium"),
         str(snapshot.get("scene_mode") or "exploration"),
         lang,
+        eff_style,
         pacing,
         bool(snapshot.get("show_enemy_hp", True)),
         bool(snapshot.get("show_enemy_intent", True)),
@@ -271,6 +290,10 @@ def _build_examine_prompts(
     if isinstance(char, dict) and char.get("gender"):
         sess_for_lang.setdefault("lead_character_gender", char["gender"])
 
+    eff_style, pacing = _resolve_examine_style_and_pacing(session, user_settings)
+    sess_for_lang["verbosity"] = eff_style
+    sess_for_lang["narrative_pacing"] = pacing
+
     lang_block = ""
     try:
         from game_engine.prompts.prompt_layout import build_language_directive
@@ -286,13 +309,14 @@ def _build_examine_prompts(
         "keen": "Deliver razor-sharp observational clarity across spatial geometry, micro-expressions, sound cues, and tactical angles.",
     }.get(per_tier, "Describe the immediate surroundings accurately.")
 
-    pacing = _normalize_examine_pacing(session, user_settings)
     pacing_rule = _EXAMINE_PACING_GUIDANCE[pacing]
+    style_directive = build_examine_style_directive(eff_style, pacing)
 
     system_prompt = (
         "You are an observational narrator describing ONLY what the protagonist perceives right now during a quick look around.\n"
         "Strict Rules:\n"
         f"- {pacing_rule}\n"
+        f"- {style_directive}\n"
         "- Ground every single detail strictly in the structured snapshot JSON below. NEVER invent new rooms, doors, loot, enemies, or secrets.\n"
         "- NEVER reveal hidden secrets, unrevealed NPC traits, game-mechanic terms, HP/MP numbers, dice percentages, DC integers, JSON tags, or choice lists.\n"
         "- Do NOT advance time, resolve actions, or add headings like Title/Choices.\n"

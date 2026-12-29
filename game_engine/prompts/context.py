@@ -1902,7 +1902,10 @@ def _format_history_prompt_entry(item, is_latest: bool = True) -> str:
         nxt_nar = strip_pronoun_tags(item.get("next_narrative") or "")
 
         if is_latest:
-            combined = f"{out_nar} {nxt_nar}".strip() if nxt_nar and nxt_nar != out_nar else out_nar
+            if out_nar and nxt_nar and nxt_nar != out_nar:
+                combined = f"[Result]: {out_nar} | [Scene & Hook]: {nxt_nar}"
+            else:
+                combined = out_nar or nxt_nar
         else:
             # Asymmetric Recency: Compact older turns by stripping quoted dialogue and keeping core resolutions
             parts = []
