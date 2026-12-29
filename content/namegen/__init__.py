@@ -7,11 +7,16 @@ from __future__ import annotations
 import random
 
 from . import (
+    enemy_names as _mod_enemy_names,
     orgs_urban as _mod_orgs_urban,
     person_generator as _mod_person_generator,
     person_names as _mod_person_names,
     places_biomes as _mod_places_biomes,
     starter_factions as _mod_starter_factions,
+)
+from .enemy_names import (
+    generate_enemy_name,
+    is_generic_enemy_name_v2,
 )
 from .orgs_urban import (
     LINKED_EPITHET_PARENTS,
@@ -151,6 +156,7 @@ from .starter_factions import (
 )
 
 _SUBMODULES = (
+    _mod_enemy_names,
     _mod_person_names,
     _mod_person_generator,
     _mod_places_biomes,
@@ -159,6 +165,7 @@ _SUBMODULES = (
 )
 _SUBMODULE_NAMES = frozenset(
     {
+        "enemy_names",
         "person_names",
         "person_generator",
         "places_biomes",
@@ -233,6 +240,7 @@ __all__ = [
     "generate_cyber_city_name",
     "generate_desert_name",
     "generate_dungeon_name",
+    "generate_enemy_name",
     "generate_exorcist_order_name",
     "generate_faction_name",
     "generate_forest_name",
@@ -284,6 +292,7 @@ __all__ = [
     "infer_name_culture",
     "infer_surname_culture",
     "is_collective_entity_name",
+    "is_generic_enemy_name_v2",
     "is_generic_role_name",
     "is_known_female_name",
     "is_known_male_name",
