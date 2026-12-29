@@ -4174,7 +4174,7 @@ def _run_pre_turn_phase_impl(
             intent=_o_int,
             is_combat_capable=not scenario_data.is_non_combat_scenario(scen_key),
         )
-        if _o_dom == "social":
+        if _o_dom == "social" and _o_tier in ("partial_success", "fail", "crit_fail"):
             _o_tgt = str(_oa.get("target_npc") or _oa.get("combat_target") or "").strip()
             if _o_tgt and _o_tgt.lower() not in _oc_seen_tgts:
                 _oc_seen_tgts.add(_o_tgt.lower())
@@ -4451,8 +4451,8 @@ def _run_pre_turn_phase_impl(
                 )
                 if _has_row_tgt and _oc_comp_d < 0:
                     _staged_oc_comp[_st_tgt] = _oc_comp_d
-                elif _oc_aff_d < 0:
-                    _staged_oc_aff[_st_tgt] = _oc_aff_d
+                else:
+                    _staged_oc_aff[_st_tgt] = _oc_aff_d if _oc_aff_d < 0 else -1
             if _staged_oc_comp:
                 pre_social_res["staged_outcome_composure_deltas"] = _staged_oc_comp
             if _staged_oc_aff:

@@ -2165,12 +2165,18 @@ async def _resolve_action_inner(
                                 turn_updated=int(target_turn),
                             )
                         elif db.get_contact(session_id, str(_oc_npc), _lead_cid_uow):
+                            _raw_fb_aff = (
+                                _oc_res_uow.get("social_affinity_delta")
+                                if isinstance(_oc_res_uow, dict)
+                                else getattr(_oc_res_uow, "social_affinity_delta", 0)
+                            ) if _oc_res_uow is not None else 0
+                            _fb_aff_delta = int(_raw_fb_aff) if int(_raw_fb_aff or 0) < 0 else -1
                             db.upsert_contact(
                                 session_id=session_id,
                                 npc_id=str(_oc_npc).strip().lower().replace(" ", "_"),
                                 name=str(_oc_npc).strip(),
                                 character_id=_lead_cid_uow,
-                                delta_score=-1,
+                                delta_score=_fb_aff_delta,
                             )
                 if isinstance(_oc_aff_map, dict) and _oc_aff_map:
                     _lead_cid_aff = int(((party[0][0] if isinstance(party[0], (tuple, list)) else party[0]) or {}).get("id") or 0) if party else 0
@@ -2213,18 +2219,45 @@ async def _resolve_action_inner(
                                 _merged_tc_dirs = list(_prev_tc_tick.get("directives") or []) + list(_sf_tc_res.get("directives") or [])
                                 outcome["threat_clock_tick"] = {**_sf_tc_res, "directives": _merged_tc_dirs}
 
-            # Surface Threat Clock ticks & directives if time/sleep advanced during the turn
-            tc_tick = (
-                (outcome.get("_sleep_info") or {}).get("threat_clock_tick")
-                or (outcome.get("_time_info") or {}).get("threat_clock_tick")
-                or outcome.get("threat_clock_tick")
-            )
-            if isinstance(tc_tick, dict) and tc_tick.get("ticked"):
-                outcome["threat_clock_tick"] = tc_tick
-                tc_dirs = [str(d) for d in (tc_tick.get("directives") or []) if d]
-                if tc_dirs:
+            # Surface Threat Clock ticks & directives if time/sleep/scene_friction advanced during the turn
+            _ticked_sources: list[dict[str, Any]] = []
+            for _tc_cand in (
+                (outcome.get("_sleep_info") or {}).get("threat_clock_tick"),
+                (outcome.get("_time_info") or {}).get("threat_clock_tick"),
+                outcome.get("threat_clock_tick"),
+            ):
+                if isinstance(_tc_cand, dict) and _tc_cand.get("ticked"):
+                    _ticked_sources.append(_tc_cand)
+
+            if _ticked_sources:
+                _merged_tc_dirs: list[str] = []
+                _seen_tc_dirs: set[str] = set()
+                _merged_tc_notes: list[str] = []
+                _seen_tc_notes: set[str] = set()
+                for _tsrc in _ticked_sources:
+                    for _d_raw in (_tsrc.get("directives") or ()):
+                        _d_str = str(_d_raw or "")
+                        if _d_str and _d_str not in _seen_tc_dirs:
+                            _seen_tc_dirs.add(_d_str)
+                            _merged_tc_dirs.append(_d_str)
+                    for _n_raw in (_tsrc.get("notes") or ()):
+                        _n_str = str(_n_raw or "")
+                        if _n_str and _n_str not in _seen_tc_notes:
+                            _seen_tc_notes.add(_n_str)
+                            _merged_tc_notes.append(_n_str)
+                _merged_tc_tick = dict(_ticked_sources[-1])
+                _merged_tc_tick["directives"] = _merged_tc_dirs
+                if _merged_tc_notes or "notes" in _merged_tc_tick:
+                    _merged_tc_tick["notes"] = _merged_tc_notes
+                outcome["threat_clock_tick"] = _merged_tc_tick
+                if _merged_tc_dirs:
                     existing_qd = list(outcome.get("quest_directives") or [])
-                    outcome["quest_directives"] = existing_qd + tc_dirs
+                    _existing_qd_set = set(existing_qd)
+                    for _d_str in _merged_tc_dirs:
+                        if _d_str not in _existing_qd_set:
+                            existing_qd.append(_d_str)
+                            _existing_qd_set.add(_d_str)
+                    outcome["quest_directives"] = existing_qd
 
             turn_ctx.notices.sync_from_outcome(outcome)
 
