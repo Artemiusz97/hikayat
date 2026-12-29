@@ -537,6 +537,50 @@ def _record_non_incursion_anomaly_kills(session: dict, party: Optional[list], de
             logger.warning("Folklore codex kill record failed for %s: %s", d.get("name"), rec_err)
 
 
+def _persist_singular_folklore_states(
+    session: Optional[Dict[str, Any]],
+    *,
+    escaped_or_spared_dicts: List[Any],
+    dead_enemy_dicts: List[Any],
+    persist_db: bool = True,
+) -> None:
+    """Persist escaped/spared non-Vault `singular` folklore state into `sessions.extra_json`."""
+    if not isinstance(session, dict) or not escaped_or_spared_dicts:
+        return
+    from mechanics.enemies.anomalous_bridge import capture_singular_folklore_state
+
+    dead_codex_ids = {
+        str(d.get("codex_id") or ((d.get("anomaly_blueprint") or {}).get("codex_id")) or "").strip()
+        for d in (dead_enemy_dicts or ())
+        if isinstance(d, Mapping)
+    }
+    dead_codex_ids.discard("")
+    cur_day = int(session.get("current_day") or 1)
+    states = dict(session.get("singular_folklore_states") or {})
+    changed = False
+    for ent in escaped_or_spared_dicts:
+        if not isinstance(ent, Mapping):
+            continue
+        if (
+            ent.get("contained_via_parley")
+            or ent.get("is_combat_sim_enemy")
+            or ent.get("is_sparring_monster")
+            or ent.get("sparring")
+            or ent.get("dead")
+        ):
+            continue
+        snap = capture_singular_folklore_state(ent, current_day=cur_day)
+        if not snap or snap["codex_id"] in dead_codex_ids:
+            continue
+        states[snap["codex_id"]] = snap
+        changed = True
+    if not changed:
+        return
+    session["singular_folklore_states"] = states
+    if persist_db and session.get("id"):
+        db.update_session(int(session["id"]), extra={"singular_folklore_states": states})
+
+
 def _enemy_display_name(rec: Any) -> str:
     """Resolve an enemy record's display name with entity_name / public_name fallbacks."""
     if isinstance(rec, dict):
@@ -1389,6 +1433,18 @@ def reconcile_combat_results(
             logger.warning("Enemy promotion hook skipped: %s", promo_exc)
 
     fled_enemy_dicts_rec = precomputed.get("fled_enemy_dicts") or []
+    yielded_enemy_dicts_rec = precomputed.get("yielded_enemy_dicts") or []
+    if terminal_outcome not in ("sim_end", "spar_end") and (fled_enemy_dicts_rec or surrendered_enemy_dicts_rec or yielded_enemy_dicts_rec):
+        _persist_singular_folklore_states(
+            session,
+            escaped_or_spared_dicts=[
+                *list(fled_enemy_dicts_rec),
+                *list(surrendered_enemy_dicts_rec),
+                *list(yielded_enemy_dicts_rec),
+            ],
+            dead_enemy_dicts=dead_enemy_dicts_rec,
+            persist_db=persist_db,
+        )
     awarded_items: List[str] = []
     if (
         (dead_enemies or fled_enemy_dicts_rec)

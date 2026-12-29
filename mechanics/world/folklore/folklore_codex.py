@@ -570,7 +570,7 @@ def build_blueprint_from_codex_entry(
     sapience = str(entry.get("sapience") or "instinctive")
     disposition = str(entry.get("disposition") or "hostile")
     nh_temp = str(entry.get("non_hostile_temperament") or "")
-    prim_elem = str(entry.get("primary_element") or "kinetic")
+    prim_elem = str(entry.get("primary_element") or "physical")
     off_elem = entry.get("offensive_element")
     weaknesses = list(entry.get("weaknesses") or [])
     resistances = list(entry.get("resistances") or [])

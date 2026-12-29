@@ -11,6 +11,11 @@ from .ai import (
     evaluate_morale_profile_rout,
     select_enemy_action,
 )
+from .anomalous_bridge import (
+    capture_singular_folklore_state,
+    instantiate_unified_anomaly_enemy,
+    restore_singular_folklore_state,
+)
 from .bestiary import (
     BESTIARY_ARCHIVE_MODE_LABELS,
     BESTIARY_ELEMENT_LABELS,
@@ -112,6 +117,7 @@ __all__ = [
     "build_npc_promotion_payload",
     "build_unified_enemy_stats",
     "build_visible_gear_summary",
+    "capture_singular_folklore_state",
     "classify_custom_enemy_spec",
     "compose_enemy_appearance",
     "compute_bestiary_stage",
@@ -132,6 +138,7 @@ __all__ = [
     "get_species",
     "hydrate_custom_llm_enemy",
     "hydrate_legacy_enemy",
+    "instantiate_unified_anomaly_enemy",
     "is_incorporeal_combatant",
     "list_species_for_genre",
     "map_legacy_archetype_to_role",
@@ -140,6 +147,7 @@ __all__ = [
     "resolve_role_legacy_archetype",
     "resolve_role_tier",
     "resolve_species_chassis",
+    "restore_singular_folklore_state",
     "roll_canonical_affixes",
     "select_enemy_action",
     "should_attach_npc_identity",

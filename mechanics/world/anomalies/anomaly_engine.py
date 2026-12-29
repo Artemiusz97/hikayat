@@ -938,180 +938,43 @@ def instantiate_enemy_from_blueprint(
     is_agitated_non_hostile: Optional[bool] = None,
     is_story_quest: bool = False,
     base_enemy: Optional[Dict[str, Any]] = None,
+    scenario: str = "anomalous_incursions",
+    language: str = "en",
+    current_day: int = 1,
+    singular_states: Optional[Dict[str, Any]] = None,
+    rng: Optional[random.Random] = None,
     **kwargs: Any,
 ) -> Dict[str, Any]:
     """
-    Converts an `AnomalyBlueprint` into a deterministic combat enemy dictionary
-    for `session["nearby_enemies"]`, honoring Canonical Folklore `combat_profile` (`archetype`,
-    `hp_scale`, `stat_weights`) and Vessel Tether / Disguise state.
+    Converts an `AnomalyBlueprint` into a unified v5.0 combat enemy dictionary
+    via `mechanics.enemies.anomalous_bridge.instantiate_unified_anomaly_enemy`,
+    preserving Canonical Folklore determinism, Option A gear, move kits, and
+    Taboo / Tether / Disguise / `npc_capable` state.
     """
-    from mechanics.combat.awakened_resonance import init_enemy_stability_profile
-    from mechanics.combat.enemies import build_enemy_stat_sheet
+    from mechanics.enemies.anomalous_bridge import instantiate_unified_anomaly_enemy
 
     if tier is not None and tier_rank is None:
         tier_rank = int(tier)
     if is_agitated_non_hostile is not None:
         requires_non_lethal_subdue = bool(is_agitated_non_hostile)
+    eff_tier = int(tier_rank if tier_rank is not None else (blueprint.get("tier_rank") or 3))
 
-    t_rank = int(tier_rank if tier_rank is not None else (blueprint.get("tier_rank") or 3))
-    lvl = max(1, int(level or 1))
-    anom_type = str(blueprint.get("type") or "entity")
-    anom_form = str(blueprint.get("form") or "spectral_apparition")
-    physicality = str(blueprint.get("physicality") or "corporeal")
-    sapience = str(blueprint.get("sapience") or "instinctual")
-    born_disp = str(blueprint.get("disposition") or "hostile")
-    off_elem = blueprint.get("offensive_element")
-    prim_elem = str(blueprint.get("primary_element") or "aether")
-
-    combat_prof = blueprint.get("combat_profile") if isinstance(blueprint.get("combat_profile"), dict) else {}
-    if combat_prof.get("archetype") in ("Caster", "Brute", "Void Swarm", "Stalker"):
-        archetype = str(combat_prof["archetype"])
-    elif anom_type == "phenomenon" or anom_form in (
-        "memetic_sensory_hazard", "possessed_media_device", "spectral_apparition",
-        "astral_polyhedron", "phantom_procession", "acoustic_dead_zone",
-        "illusory_market_mirage", "chromatic_bleed_rift", "mirror_corridor_fracture",
-        "endless_book_scroll", "clockwork_astrolabe",
-    ):
-        archetype = "Caster"
-    elif anom_form in (
-        "cursed_vehicle", "anatomical_amalgam", "architectural_fixture",
-        "skeletal_leviathan", "anomalous_vending_kiosk", "threshold_warden",
-    ):
-        archetype = "Brute"
-    elif anom_form in ("parasitic_colony", "origami_effigy"):
-        archetype = "Void Swarm"
-    else:
-        archetype = "Stalker"
-
-    cid_det = str(blueprint.get("codex_id") or "").strip()
-    saved_rng_state = random.getstate() if cid_det else None
-    try:
-        if cid_det:
-            random.seed(_stable_seed(f"canonical_folklore_stats:{cid_det}:{lvl}:{t_rank}"))
-        stats = dict(build_enemy_stat_sheet(lvl, archetype))
-    finally:
-        if saved_rng_state is not None:
-            random.setstate(saved_rng_state)
-    stat_weights = combat_prof.get("stat_weights")
-    if isinstance(stat_weights, dict):
-        for sk, mult in stat_weights.items():
-            if sk in stats and isinstance(stats[sk], (int, float)):
-                stats[sk] = max(1, int(round(stats[sk] * float(mult))))
-
-    hp_scale = float(combat_prof.get("hp_scale", 1.0) or 1.0)
-    base_hp_by_rank = {1: 42, 2: 80, 3: 155, 4: 220, 5: 300}
-    max_hp = int(round((base_hp_by_rank.get(t_rank, 130) + (lvl - 1) * 18) * hp_scale))
-    if requires_non_lethal_subdue:
-        max_hp = max(75, min(180, int(max_hp * 0.72)))
-
-    immunities = list(blueprint.get("immunities") or [])
-    if physicality == "non_corporeal":
-        for phys_tag in ("physical", "ballistic", "ranged", "slash", "slashing", "thrust", "piercing", "blunt", "bludgeoning"):
-            if phys_tag not in immunities:
-                immunities.append(phys_tag)
-
-    resistances = [r for r in (blueprint.get("resistances") or []) if r not in immunities]
-    weaknesses = [w for w in (blueprint.get("weaknesses") or []) if w not in immunities and w not in resistances]
-
-    dmg_type = normalize_anomaly_element(off_elem or prim_elem) if (off_elem or physicality == "non_corporeal") else "physical"
-    weapon_profile = {
-        "name": f"{blueprint.get('form_label', 'Anomalous')} Manifestation",
-        "atk_bonus": 4 + t_rank * 2,
-        "matk_bonus": 5 + t_rank * 2,
-        "damage_types": {dmg_type: 1.0},
-        "attack_types": ["magical"] if dmg_type != "physical" else ["slash"],
-    }
-
-    affixes: List[str] = []
-    if physicality == "non_corporeal" and "Phasing" not in affixes:
-        affixes.append("Phasing")
-
-    # Entering open combat provokes and unmasks any mundane disguise immediately
-    bp_inst = dict(blueprint)
-    if isinstance(bp_inst.get("disguise_state"), dict) and bp_inst["disguise_state"].get("is_disguised"):
-        ds_copy = dict(bp_inst["disguise_state"])
-        ds_copy["is_disguised"] = False
-        bp_inst["disguise_state"] = ds_copy
-
-    subdue_pct = 0.50 if sapience == "instinctual" else 0.35
-    taboo_obj = bp_inst.get("taboo") if isinstance(bp_inst.get("taboo"), dict) else {
-        "key": bp_inst.get("taboo_id", ""),
-        "taboo_id": bp_inst.get("taboo_id", ""),
-        "name": bp_inst.get("taboo_name", ""),
-        "taboo_rule": bp_inst.get("taboo_rule", ""),
-        "containment_protocol": bp_inst.get("containment_protocol", ""),
-        "exploit_stats": list(bp_inst.get("exploit_stats") or []),
-        "violate_stats": list(bp_inst.get("violate_stats") or []),
-        "violate_elements": list(bp_inst.get("violate_elements") or []),
-        "exploit_keywords": list(bp_inst.get("exploit_keywords") or []),
-    }
-
-    tether_state = dict(bp_inst["tether_state"]) if isinstance(bp_inst.get("tether_state"), dict) else None
-
-    use_bp_combat = bool(bp_inst.get("is_canonical_folklore")) or not isinstance(base_enemy, dict)
-    enemy_dict: Dict[str, Any] = dict(base_enemy) if isinstance(base_enemy, dict) else {}
-    enemy_dict.update({
-        "name": str(bp_inst.get("name") or bp_inst.get("canonical_name") or bp_inst.get("entity_name") or enemy_dict.get("name") or "Anomalous Manifestation"),
-        "codex_id": str(bp_inst.get("codex_id") or ""),
-        "is_canonical_folklore": bool(bp_inst.get("is_canonical_folklore")),
-        "archetype": archetype if use_bp_combat else (enemy_dict.get("archetype") or archetype),
-        "level": enemy_dict.get("level") or lvl,
-        "tier_rank": enemy_dict.get("tier_rank") or t_rank,
-        "hp": max_hp if use_bp_combat else (enemy_dict.get("hp") or max_hp),
-        "max_hp": max_hp if use_bp_combat else (enemy_dict.get("max_hp") or max_hp),
-        "mp": enemy_dict.get("mp") or (40 + t_rank * 15),
-        "max_mp": enemy_dict.get("max_mp") or (40 + t_rank * 15),
-        "stats": stats if use_bp_combat else (enemy_dict.get("stats") or stats),
-        "categories": ["aberration", anom_type, physicality],
-        "essence": "ethereal" if physicality == "non_corporeal" else "anomalous",
-        "is_anomalous_manifestation": True,
-        "anomaly_blueprint": bp_inst,
-        "blueprint_id": bp_inst.get("blueprint_id", ""),
-        "anomaly_type": anom_type,
-        "anomaly_form": anom_form,
-        "physicality": physicality,
-        "sapience": sapience,
-        "temperament": str(bp_inst.get("temperament") or ""),
-        "born_disposition": born_disp,
-        "element": prim_elem,
-        "primary_element": prim_elem,
-        "offensive_element": off_elem,
-        "weaknesses": weaknesses,
-        "resistances": resistances,
-        "immunities": immunities,
-        "affixes": affixes,
-        "weapon_profile": weapon_profile,
-        "taboo": taboo_obj,
-        "taboo_id": bp_inst.get("taboo_id", ""),
-        "taboo_name": bp_inst.get("taboo_name", ""),
-        "taboo_rule": bp_inst.get("taboo_rule", ""),
-        "containment_protocol": bp_inst.get("containment_protocol", ""),
-        "taboo_exploited": False,
-        "tether_state": tether_state,
-        "tether_reformed_once": bool((tether_state or {}).get("reformed_once")),
-        "tether_sealed": bool((tether_state or {}).get("sealed")),
-        "appeasement_tags": list(bp_inst.get("appeasement_tags") or []),
-        "dossier_revealed": bool(bp_inst.get("dossier_revealed")),
-        "category_tag": bp_inst.get("category_tag", "spatial_warp"),
-        "requires_non_lethal_subdue": bool(requires_non_lethal_subdue),
-        "subdue_threshold_pct": subdue_pct,
-        "incursion_id": incursion_id,
-        "breach_id": incursion_id,
-        "linked_quest_id": linked_quest_id,
-        "linked_sub_obj_id": linked_sub_obj_id,
-        "is_story_quest": bool(is_story_quest),
-        "intent": f"Manifesting {bp_inst.get('form_label', 'anomalous distortion')} ({prim_elem.title()} resonance)",
-        "status_effects": enemy_dict.get("status_effects") or [],
-    })
-    saved_stab_rng = random.getstate() if cid_det else None
-    try:
-        if cid_det:
-            random.seed(_stable_seed(f"canonical_folklore_poise:{cid_det}:{lvl}:{t_rank}"))
-        init_enemy_stability_profile(enemy_dict)
-    finally:
-        if saved_stab_rng is not None:
-            random.setstate(saved_stab_rng)
-    return enemy_dict
+    return instantiate_unified_anomaly_enemy(
+        blueprint,
+        level=max(1, int(level or 1)),
+        tier_rank=eff_tier,
+        scenario=scenario,
+        language=language,
+        current_day=int(current_day or 1),
+        singular_states=singular_states,
+        rng=rng,
+        requires_non_lethal_subdue=bool(requires_non_lethal_subdue),
+        incursion_id=incursion_id,
+        linked_quest_id=linked_quest_id,
+        linked_sub_obj_id=linked_sub_obj_id,
+        is_story_quest=bool(is_story_quest),
+        base_enemy=base_enemy,
+    )
 
 
 def evaluate_anomalous_quest_containment(
