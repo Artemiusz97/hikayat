@@ -267,7 +267,8 @@
     "preferred_weapon_families": ["staff", "wand", "pistol", "baton"],
     "preferred_armor_classes": ["magic_robe", "clothes", "leather", "kevlar"],
     "allow_shield": false,
-    "is_caster": true,
+    "is_caster": false,
+    "is_caster_when_magic_allowed": true,
     "mundane_safe": true,
     "ai_profile": {
       "opening_priority": "buff_ally",
@@ -287,7 +288,22 @@
         "cooldown": 3,
         "damage_mult": 0.0,
         "damage_type": "holy",
-        "target_type": "single_ally"
+        "target_type": "single_ally",
+        "requires_magic": true
+      }
+    ],
+    "tactical_skills_mundane": [
+      {
+        "id": "role_field_patch",
+        "name": "Quick Bandage & Rally",
+        "category": "heal",
+        "intent_code": "defensive",
+        "mana_cost": 0,
+        "cooldown": 3,
+        "damage_mult": 0.0,
+        "damage_type": "physical",
+        "target_type": "single_ally",
+        "status_ailment": "Fortified [1 turn]"
       }
     ],
     "locales": {

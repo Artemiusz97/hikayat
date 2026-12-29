@@ -21,6 +21,7 @@
       "sensory_tells": ["rasping labored breath", "faint Geiger crackle"]
     },
     "combat_chassis": {
+      "allow_magic": false,
       "gear_mode": "hybrid",
       "npc_capable_default": "never",
       "stat_bias": {"STR": 2, "END": 2, "INT": -2, "CHA": -2},
@@ -64,6 +65,7 @@
       "sensory_tells": ["coughing diesel clatter", "grating rusted sheet metal"]
     },
     "combat_chassis": {
+      "allow_magic": false,
       "gear_mode": "anatomical",
       "npc_capable_default": "never",
       "stat_bias": {"END": 2, "STR": 2, "AGI": -2, "CHA": -2},
@@ -107,6 +109,7 @@
       "sensory_tells": ["crunching gravel sprint", "dry coughing whisper"]
     },
     "combat_chassis": {
+      "allow_magic": false,
       "gear_mode": "armed",
       "npc_capable_default": "elite_plus",
       "stat_bias": {"AGI": 1, "PER": 1, "CHA": -1},
@@ -146,6 +149,7 @@
       "sensory_tells": ["dry rustling sand", "snapping heavy pincers"]
     },
     "combat_chassis": {
+      "allow_magic": false,
       "gear_mode": "anatomical",
       "npc_capable_default": "never",
       "stat_bias": {"STR": 1, "END": 1, "AGI": 1, "INT": -2},
@@ -189,6 +193,7 @@
       "sensory_tells": ["revving engine exhaust nearby", "hoarse screaming taunts"]
     },
     "combat_chassis": {
+      "allow_magic": false,
       "gear_mode": "armed",
       "npc_capable_default": "elite_plus",
       "stat_bias": {"STR": 1, "AGI": 1, "INT": -1},
@@ -228,6 +233,7 @@
       "sensory_tells": ["hissing acidic drips", "acrid bleach-like fumes"]
     },
     "combat_chassis": {
+      "allow_magic": false,
       "gear_mode": "anatomical",
       "npc_capable_default": "never",
       "stat_bias": {"END": 2, "STR": 1, "AGI": -2, "CHA": -2},
@@ -271,6 +277,7 @@
       "sensory_tells": ["thunderous low roar", "heavy thudding gait"]
     },
     "combat_chassis": {
+      "allow_magic": false,
       "gear_mode": "anatomical",
       "npc_capable_default": "never",
       "stat_bias": {"STR": 2, "END": 2, "AGI": -1, "INT": -2},
@@ -314,6 +321,7 @@
       "sensory_tells": ["ripples without wind", "wet snapping jaws"]
     },
     "combat_chassis": {
+      "allow_magic": false,
       "gear_mode": "anatomical",
       "npc_capable_default": "never",
       "stat_bias": {"AGI": 2, "PER": 1, "CHA": -2},
@@ -357,6 +365,7 @@
       "sensory_tells": ["sharp glint of glass scope", "quiet brass bolt rack"]
     },
     "combat_chassis": {
+      "allow_magic": false,
       "gear_mode": "armed",
       "npc_capable_default": "elite_plus",
       "stat_bias": {"PER": 2, "AGI": 1, "STR": -1},
@@ -396,6 +405,7 @@
       "sensory_tells": ["sharp barking", "scuffing dirt sprint"]
     },
     "combat_chassis": {
+      "allow_magic": false,
       "gear_mode": "anatomical",
       "npc_capable_default": "never",
       "stat_bias": {"AGI": 1, "PER": 1, "INT": -2},
@@ -439,6 +449,7 @@
       "sensory_tells": ["muffled liturgical chanting", "sulfur flare hiss"]
     },
     "combat_chassis": {
+      "allow_magic": false,
       "gear_mode": "armed",
       "npc_capable_default": "elite_plus",
       "stat_bias": {"CHA": 1, "INT": 1, "END": -1},
@@ -478,6 +489,7 @@
       "sensory_tells": ["dry rustling swarm sound", "stale moldy odor"]
     },
     "combat_chassis": {
+      "allow_magic": false,
       "gear_mode": "anatomical",
       "npc_capable_default": "never",
       "stat_bias": {"AGI": 2, "LUK": 1, "STR": -2, "CHA": -2},
