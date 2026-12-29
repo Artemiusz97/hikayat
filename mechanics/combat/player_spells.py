@@ -375,6 +375,31 @@ def compute_hybrid_spell_heal(
     return max(floor_hp, scaled)
 
 
+def _record_spell_hit_affinity_reveal(target_enemy: Dict[str, Any], dmg_type: Any) -> None:
+    """Reveal matched canonical weaknesses/resistances/immunities when a spell hits `target_enemy`."""
+    if not isinstance(target_enemy, dict):
+        return
+    raw_dt = str(dmg_type or "").strip().lower()
+    if not raw_dt:
+        return
+    canon_dt = resolve_canonical_element(raw_dt)
+    probes = list(dict.fromkeys([p for p in (canon_dt, raw_dt) if p]))
+    for src_key, dst_key in (
+        ("weaknesses", "revealed_weaknesses"),
+        ("resistances", "revealed_resistances"),
+        ("immunities", "revealed_immunities"),
+    ):
+        raw_vals = target_enemy.get(src_key) or ()
+        known = {resolve_canonical_element(str(x)) for x in raw_vals if x}
+        known_raw = {str(x).strip().lower() for x in raw_vals if x}
+        matched = [p for p in probes if p in known or p in known_raw]
+        if matched:
+            existing = list(target_enemy.get(dst_key) or ())
+            # Preserve canonical element probe when present.
+            reveal_tok = canon_dt if canon_dt in matched else matched[0]
+            target_enemy[dst_key] = list(dict.fromkeys([*existing, reveal_tok]))
+
+
 def _is_raw_spell_weakness_hit(
     damage_type: str,
     raw_elem_mult: float,
@@ -1032,6 +1057,8 @@ def resolve_player_spell_action(
                     m, _spell_base_shred(eff_spell), eff_spell.get("awakened_attribute") or eff_spell.get("source_element") or p_attr
                 )
                 actual_aoe_dmg = _safe_apply_spell_dmg(m, dmg)
+                if actual_aoe_dmg > 0 or matches_damage_type(m_attrs.get("immunities", []), sp_dmg_loop):
+                    _record_spell_hit_affinity_reveal(m, sp_dmg_loop)
                 cast_damage_dealt += actual_aoe_dmg
                 if m is target_enemy:
                     primary_target_dmg += actual_aoe_dmg
@@ -1076,6 +1103,8 @@ def resolve_player_spell_action(
                     m, _spell_base_shred(eff_spell), eff_spell.get("awakened_attribute") or eff_spell.get("source_element") or p_attr
                 )
                 actual_ch_dmg = _safe_apply_spell_dmg(m, dmg)
+                if actual_ch_dmg > 0 or matches_damage_type(m_attrs.get("immunities", []), sp_dmg_loop):
+                    _record_spell_hit_affinity_reveal(m, sp_dmg_loop)
                 cast_damage_dealt += actual_ch_dmg
                 if m is target_enemy:
                     primary_target_dmg += actual_ch_dmg
@@ -1127,6 +1156,8 @@ def resolve_player_spell_action(
                     eff_spell.get("attack_attribute") or eff_spell.get("awakened_attribute") or eff_spell.get("source_element") or p_attr,
                 )
                 actual_st_dmg = _safe_apply_spell_dmg(target_enemy, m_dmg)
+                if actual_st_dmg > 0:
+                    _record_spell_hit_affinity_reveal(target_enemy, sp_dmg_loop)
                 cast_damage_dealt += actual_st_dmg
                 primary_target_dmg += actual_st_dmg
                 ctx["total_enemy_damage"] += actual_st_dmg
@@ -1155,6 +1186,8 @@ def resolve_player_spell_action(
                             f"💨 **{acting_char_name}** cast **{eff_spell['name']}** on **{target_enemy['name']}**, but the spell missed!"
                         )
                     else:
+                        if matches_damage_type(st_attrs.get("immunities", []), sp_dmg_loop):
+                            _record_spell_hit_affinity_reveal(target_enemy, sp_dmg_loop)
                         combat_log.append(
                             f"🛡️ **{target_enemy['name']}** negated **{eff_spell['name']}** (0 damage)!"
                         )
@@ -1189,6 +1222,8 @@ def resolve_player_spell_action(
                         eff_spell.get("awakened_attribute") or eff_spell.get("source_element") or p_attr,
                     )
                     actual_tw = _safe_apply_spell_dmg(echo_tgt, echo_dmg)
+                    if actual_tw > 0:
+                        _record_spell_hit_affinity_reveal(echo_tgt, sp_dmg_loop)
                     cast_damage_dealt += actual_tw
                     ctx["total_enemy_damage"] += actual_tw
                     combat_log.append(f"✨ **Twinned** echo strikes **{echo_tgt['name']}** for **{actual_tw} damage**!")
@@ -1201,6 +1236,8 @@ def resolve_player_spell_action(
                     else:
                         echo_tgt.pop("_will_breach_this_hit", None)
                         echo_tgt.pop("_pierce_temp_hp_this_hit", None)
+                elif not echo_nc_zero and matches_damage_type(echo_attrs.get("immunities", []), sp_dmg_loop):
+                    _record_spell_hit_affinity_reveal(echo_tgt, sp_dmg_loop)
 
         # Vampiric (heals 25% of THIS cast's cast_damage_dealt, never round total)
         if cast_damage_dealt > 0 and "vampiric" in spell_runes:

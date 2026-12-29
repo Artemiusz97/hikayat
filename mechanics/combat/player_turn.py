@@ -1755,19 +1755,22 @@ def resolve_player_step(
                 ),
             )
             _mastery_parley = _has_bestiary_mastery_perk(ctx, target_enemy)
+            _base_morale_bonus = float(morale_roll_info.get("total_bonus", 0) or 0)
+            _extra_social_mod = -1 if _mastery_parley else 0
             if _mastery_parley:
                 action["_bestiary_mastery_parley_bonus"] = 1
-            _eff_morale_bonus = float(morale_roll_info.get("total_bonus", 0) or 0) + (15.0 if _mastery_parley else 0.0)
             if target_enemy.get("npc_capable"):
                 from mechanics.enemies.npc_bridge import compute_npc_capable_parley_check
 
                 opposed = compute_npc_capable_parley_check(
                     player_attrs,
                     target_enemy,
-                    _eff_morale_bonus,
+                    _base_morale_bonus,
+                    extra_social_mod=_extra_social_mod,
                 )
                 parley_chance = max(5, min(95, int(opposed["chance"])))
             else:
+                _eff_morale_bonus = _base_morale_bonus + (15.0 if _mastery_parley else 0.0)
                 parley_chance = max(15, min(95, 40 + int(round(_eff_morale_bonus))))
             p_roll = int(_rng.randint(1, 100))
             if p_roll <= max(5, int(parley_chance * 0.2)):
@@ -2816,13 +2819,13 @@ def resolve_player_step(
                     target_enemy["contained_via_parley"] = True
                     surrendered_enemy_dicts.append(dict(target_enemy))
                 elif (
-                    target_enemy.get("npc_capable")
-                    and not target_enemy.get("is_combat_sim_enemy")
+                    not target_enemy.get("is_combat_sim_enemy")
                     and not target_enemy.get("is_sparring_monster")
                     and not target_enemy.get("sparring")
                     and not target_enemy.get("non_lethal_ko")
                 ):
-                    target_enemy["_promotion_outcome"] = "pacified"
+                    if target_enemy.get("npc_capable"):
+                        target_enemy["_promotion_outcome"] = "pacified"
                     surrendered_enemy_dicts.append(dict(target_enemy))
                 leverage_note = " *(Morale Leverage)*" if strong_morale_leverage else ""
                 combat_log.append(

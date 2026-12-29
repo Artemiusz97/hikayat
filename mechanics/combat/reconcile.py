@@ -593,6 +593,9 @@ _BESTIARY_EXCLUDED_FLAGS: tuple[str, ...] = (
     "incursion_id",
     "breach_id",
     "requires_non_lethal_subdue",
+    "contained_via_parley",
+    "is_anomalous_entity",
+    "category_tag",
 )
 
 _EXPLICIT_ANOMALY_CATEGORIES: frozenset[str] = frozenset({
@@ -619,6 +622,8 @@ _ANOMALY_CHECK_HINT_KEYS: tuple[str, ...] = (
     "essence",
     "lineage",
     "is_human_operative",
+    "is_anomalous_entity",
+    "category_tag",
 )
 
 
@@ -752,7 +757,7 @@ def sync_post_combat_bestiary(
     except (TypeError, ValueError):
         turn_number = None
 
-    pending: list[tuple[Mapping[str, Any], str, bool, bool]] = []
+    pending: list[tuple[Mapping[str, Any], str, bool, bool, bool]] = []
     skipped = 0
     resolved_ids: set[str] = set()
     resolved_names: set[str] = set()
@@ -762,7 +767,7 @@ def sync_post_combat_bestiary(
             skipped += 1
             continue
         stage = "analyzed" if ent.get("_bestiary_analyzed") else "defeated"
-        pending.append((ent, stage, True, False))
+        pending.append((ent, stage, True, False, False))
         eid, ename = _enemy_resolution_key(ent)
         if eid:
             resolved_ids.add(eid)
@@ -775,7 +780,7 @@ def sync_post_combat_bestiary(
             continue
         is_ko = bool(ent.get("non_lethal_ko"))
         stage = "analyzed" if ent.get("_bestiary_analyzed") else ("defeated" if is_ko else "pacified")
-        pending.append((ent, stage, is_ko, not is_ko))
+        pending.append((ent, stage, is_ko, not is_ko, False))
         eid, ename = _enemy_resolution_key(ent)
         if eid:
             resolved_ids.add(eid)
@@ -796,17 +801,18 @@ def sync_post_combat_bestiary(
             or ent.get("revealed_immunities")
             or ent.get("_observed_moves")
         )
-        if ent.get("_bestiary_sighted_recorded") and not analyzed and not has_discoveries:
+        already_sighted = bool(ent.get("_bestiary_sighted_recorded"))
+        if already_sighted and not analyzed and not has_discoveries:
             continue
         stage = "analyzed" if analyzed else "sighted"
-        pending.append((ent, stage, False, False))
+        pending.append((ent, stage, False, False, not already_sighted))
 
     if not pending:
         return {"recorded": 0, "skipped": skipped}
 
     def _write_all(active_conn: Any) -> int:
         count = 0
-        for ent, stage, is_defeated, is_pacified in pending:
+        for ent, stage, is_defeated, is_pacified, inc_sighted in pending:
             sp_id = str(ent.get("species_id") or "").strip()
             db.record_bestiary_progress(
                 sess_id,
@@ -822,6 +828,7 @@ def sync_post_combat_bestiary(
                 discovered_immunities=tuple(ent.get("revealed_immunities") or ()),
                 discovered_moves=tuple(ent.get("_observed_moves") or ()),
                 turn_number=turn_number,
+                increment_sighted=inc_sighted,
                 conn=active_conn,
             )
             count += 1

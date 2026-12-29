@@ -399,9 +399,12 @@ def compute_npc_capable_parley_check(
     category: str = "persuade",
     approach_stat: str = "CHA",
     check_mode: str = "off",
+    extra_social_mod: int = 0,
 ) -> dict[str, Any]:
     """Evaluate an opposed mid-combat social target and percentage for an `npc_capable` enemy."""
-    raw_social_mod = compute_npc_capable_parley_mod(total_morale_bonus)
+    clamped_morale_mod = compute_npc_capable_parley_mod(total_morale_bonus)
+    extra_mod = int(extra_social_mod or 0)
+    raw_social_mod = clamped_morale_mod + extra_mod
     ident = enemy.get("npc_identity") if isinstance(enemy.get("npc_identity"), Mapping) else {}
     intrinsic = ident.get("intrinsic_profile") if isinstance(ident.get("intrinsic_profile"), Mapping) else {}
     npc_stats: Mapping[str, Any] = (
@@ -413,8 +416,9 @@ def compute_npc_capable_parley_check(
         category,
         npc_stats,
         approach_stat=approach_stat,
-        raw_social_mod=raw_social_mod,
+        raw_social_mod=clamped_morale_mod,
     )
+    effective_target = max(1, min(14, int(target["effective_target"]) + extra_mod))
     stat_key = str(approach_stat or "CHA").strip().upper()
     if stat_key == "LUCK":
         stat_key = "LUK"
@@ -425,12 +429,12 @@ def compute_npc_capable_parley_check(
     )
     chance = compute_difference_chance(
         eff_player_stat,
-        int(target["effective_target"]),
+        effective_target,
         check_mode=check_mode,
     )
     return {
         "raw_social_mod": raw_social_mod,
-        "effective_target": int(target["effective_target"]),
+        "effective_target": int(effective_target),
         "npc_defending_stat": int(target["npc_defending_stat"]),
         "chance": int(chance),
     }

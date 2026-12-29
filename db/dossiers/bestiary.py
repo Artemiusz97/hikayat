@@ -373,6 +373,7 @@ def record_bestiary_progress(
     discovered_immunities: Sequence[str] = (),
     discovered_moves: Sequence[str] = (),
     turn_number: int | None = None,
+    increment_sighted: bool = True,
     conn: Any = None,
 ) -> dict[str, Any]:
     """
@@ -468,7 +469,7 @@ def record_bestiary_progress(
             else:
                 prev_stage = str(existing_sess["unlock_stage"] or "sighted").strip().lower()
                 new_sighted = int(existing_sess["times_sighted"] or 1) + (
-                    1 if norm_stage == "sighted" else 0
+                    1 if (norm_stage == "sighted" and increment_sighted) else 0
                 )
                 new_defeated = int(existing_sess["times_defeated"] or 0) + (1 if eff_defeated else 0)
                 new_pacified = int(existing_sess["times_pacified"] or 0) + (1 if eff_pacified else 0)
@@ -601,7 +602,7 @@ def record_bestiary_progress(
             else:
                 prev_u_stage = str(existing_user["unlock_stage"] or "sighted").strip().lower()
                 u_sighted = int(existing_user["times_sighted"] or 1) + (
-                    1 if norm_stage == "sighted" else 0
+                    1 if (norm_stage == "sighted" and increment_sighted) else 0
                 )
                 u_defeated = int(existing_user["times_defeated"] or 0) + (1 if eff_defeated else 0)
                 u_pacified = int(existing_user["times_pacified"] or 0) + (1 if eff_pacified else 0)

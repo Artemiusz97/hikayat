@@ -888,6 +888,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
     dead_enemies: List[str] = []
     dead_enemy_dicts: List[Dict[str, Any]] = []
     yielded_enemies: List[str] = []
+    yielded_enemy_dicts: List[Dict[str, Any]] = []
     fled_enemies: List[str] = []
     fled_enemy_dicts: List[Dict[str, Any]] = []
     surrendered_enemies: List[str] = []
@@ -933,6 +934,9 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
                 combat_log.append(f"⚔️ **{m['name']}** yields!")
             elif is_non_lethal_active:
                 yielded_enemies.append(m["name"])
+                ko_copy = dict(m)
+                ko_copy["non_lethal_ko"] = True
+                yielded_enemy_dicts.append(ko_copy)
                 combat_log.append(f"🎯 **{m['name']}** was cleanly subdued and contained!")
             elif m.get("requires_non_lethal_subdue"):
                 dead_enemies.append(m["name"])
@@ -1111,7 +1115,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
             "companion_damage_by_name": companion_damage_by_name, "companion_actions": companion_actions,
             "enemy_damage_by_name": enemy_damage_by_name, "total_enemy_damage": 0, "total_player_damage": 0,
             "attackers_against_player": attackers_against_player, "dead_enemies": dead_enemies, "dead_enemy_dicts": dead_enemy_dicts,
-            "yielded_enemies": yielded_enemies, "fled_enemies": fled_enemies, "fled_enemy_dicts": fled_enemy_dicts,
+            "yielded_enemies": yielded_enemies, "yielded_enemy_dicts": yielded_enemy_dicts, "fled_enemies": fled_enemies, "fled_enemy_dicts": fled_enemy_dicts,
             "surrendered_enemies": surrendered_enemies, "surrendered_enemy_dicts": surrendered_enemy_dicts,
             "fled_battle": False, "items_consumed_this_turn": items_consumed_this_turn,
             "is_non_lethal_active": is_non_lethal_active, "threat_ledger": threat_ledger, "threat_matrix": threat_matrix,
@@ -1976,6 +1980,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         "dead_enemy_dicts": dead_enemy_dicts,
         "dead_monsters": dead_enemies,
         "yielded_enemies": yielded_enemies,
+        "yielded_enemy_dicts": yielded_enemy_dicts,
         "yielded_monsters": yielded_enemies,
         "fled_enemies": fled_enemies,
         "fled_enemy_dicts": fled_enemy_dicts,
