@@ -115,6 +115,12 @@ from .targeting import apply_boss_cc_stagger_surge, update_threat_on_action
 from .types import get_combatant_stat
 
 
+def _is_incorporeal_target(target: Optional[Mapping[str, Any]]) -> bool:
+    from mechanics.enemies.taxonomy import is_incorporeal_combatant
+
+    return is_incorporeal_combatant(target)
+
+
 def _extract_native_weapon_element(
     weapon_meta: Mapping[str, Any],
     attack_type: Optional[str] = None,
@@ -1562,7 +1568,7 @@ def resolve_player_step(
             "weaknesses": target_enemy.get("weaknesses", []),
             "resistances": target_enemy.get("resistances", []),
             "immunities": target_enemy.get("immunities", []),
-            "physicality": target_enemy.get("physicality", "corporeal"),
+            "physicality": "non_corporeal" if _is_incorporeal_target(target_enemy) else "corporeal",
         })
         # PER 7 Analytical Gaze / PER 11 Deadeye Round-1 auto-scan (skip non-targeted self-actions)
         _is_non_targeted_self_act = bool(
@@ -2179,7 +2185,7 @@ def resolve_player_step(
                             "weaknesses": foe_fb.get("weaknesses", []),
                             "resistances": foe_fb.get("resistances", []),
                             "immunities": foe_fb.get("immunities", []),
-                            "physicality": foe_fb.get("physicality", "corporeal"),
+                            "physicality": "non_corporeal" if _is_incorporeal_target(foe_fb) else "corporeal",
                         })
                     fb_shred = 0
                     fb_attr = fb_elem
@@ -2315,7 +2321,7 @@ def resolve_player_step(
                             "weaknesses": foe_t.get("weaknesses", []),
                             "resistances": foe_t.get("resistances", []),
                             "immunities": foe_t.get("immunities", []),
-                            "physicality": foe_t.get("physicality", "corporeal"),
+                            "physicality": "non_corporeal" if _is_incorporeal_target(foe_t) else "corporeal",
                         })
                     foe_attrs.setdefault("armor_type", foe_armor.get("armor_type", "medium"))
                     if int(parsed_item.get("damage", 0) or 0) > 0:
@@ -3071,7 +3077,7 @@ def resolve_player_step(
                         for pe, pv, ps in layered_packets
                     ]
             if is_anom_combat and m_dmg > 0:
-                is_non_corp = str(target_enemy.get("physicality") or "").strip().lower() == "non_corporeal"
+                is_non_corp = _is_incorporeal_target(target_enemy)
                 if (
                     layered_packets is not None
                     and len(layered_packets) >= 2

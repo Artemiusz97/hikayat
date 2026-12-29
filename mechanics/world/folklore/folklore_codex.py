@@ -564,7 +564,9 @@ def build_blueprint_from_codex_entry(
     anom_type = str(entry.get("type") or "entity")
     anom_form = str(entry.get("form") or "spectral")
     form_label = str(entry.get("form_label") or anom_form.replace("_", " ").title())
-    physicality = str(entry.get("physicality") or "ethereal")
+    from mechanics.enemies.taxonomy import is_incorporeal_combatant
+
+    physicality = "non_corporeal" if is_incorporeal_combatant(entry) else "corporeal"
     sapience = str(entry.get("sapience") or "instinctive")
     disposition = str(entry.get("disposition") or "hostile")
     nh_temp = str(entry.get("non_hostile_temperament") or "")

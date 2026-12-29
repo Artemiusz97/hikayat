@@ -168,7 +168,9 @@ def _strip_negative_statuses(actor: Dict[str, Any], *, all_negative: bool = Fals
 
 
 def _is_cursed_or_undead_foe(target: Mapping[str, Any]) -> bool:
-    if bool(target.get("is_ethereal")) or str(target.get("physicality") or "").strip().lower() == "non_corporeal":
+    from mechanics.enemies.taxonomy import is_incorporeal_combatant
+
+    if bool(target.get("is_ethereal")) or is_incorporeal_combatant(target):
         return True
     parts = [str(t).lower() for t in (list(target.get("tags") or ()) + list(target.get("categories") or ()))]
     parts.append(str(target.get("essence") or "").lower())
@@ -292,6 +294,8 @@ def _collect_spell_runes(spell: Mapping[str, Any], skill_progress: Optional[Mapp
 
 
 def _build_enemy_attrs(m: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    from mechanics.enemies.taxonomy import is_incorporeal_combatant
+
     m_arch = m.get("archetype", "Brute")
     m_armor = dict(m.get("armor_profile") or get_enemy_armor_profile(m_arch))
     m_attrs = calculate_combat_attributes(m, actor_role="enemy")
@@ -300,7 +304,7 @@ def _build_enemy_attrs(m: Dict[str, Any]) -> Tuple[Dict[str, Any], Dict[str, Any
         "weaknesses": list(m.get("weaknesses") or ()),
         "resistances": list(m.get("resistances") or ()),
         "immunities": list(m.get("immunities") or ()),
-        "physicality": m.get("physicality", "corporeal"),
+        "physicality": "non_corporeal" if is_incorporeal_combatant(m) else "corporeal",
     })
     if isinstance(m.get("status_res"), Mapping):
         m_attrs["status_res"] = dict(m["status_res"])
@@ -720,6 +724,8 @@ def resolve_player_spell_action(
         *,
         damage_mult: float = 1.0,
     ) -> Tuple[int, Dict[str, Any], Dict[str, Any], bool]:
+        from mechanics.enemies.taxonomy import is_incorporeal_combatant
+
         if m_armor_in and m_attrs_in:
             m_armor = dict(m_armor_in)
             m_attrs = dict(m_attrs_in)
@@ -729,8 +735,8 @@ def resolve_player_spell_action(
                 m_attrs["resistances"] = list(m["resistances"])
             if not m_attrs.get("immunities") and m.get("immunities"):
                 m_attrs["immunities"] = list(m["immunities"])
-            if not m_attrs.get("physicality") and m.get("physicality"):
-                m_attrs["physicality"] = m["physicality"]
+            if not m_attrs.get("physicality") or is_incorporeal_combatant(m):
+                m_attrs["physicality"] = "non_corporeal" if is_incorporeal_combatant(m) else "corporeal"
         else:
             m_armor, m_attrs = _build_enemy_attrs(m)
 
@@ -746,7 +752,7 @@ def resolve_player_spell_action(
                 m_attrs["innate_magic_dt"] = int(m_attrs.get("innate_magic_dt", 0) or 0) + _sp_cov_dt
 
         sp_dmg_t = sp_elem_raw
-        if str(m.get("physicality") or m_attrs.get("physicality") or "").lower() == "non_corporeal" and _is_physical_spell_channel(sp_dmg_t):
+        if (is_incorporeal_combatant(m) or is_incorporeal_combatant(m_attrs)) and _is_physical_spell_channel(sp_dmg_t):
             return 0, m_armor, m_attrs, True
 
         raw_elem_mult = get_elemental_multiplier({sp_dmg_t: 1.0}, m_armor, m_attrs)

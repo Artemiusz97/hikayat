@@ -502,6 +502,8 @@ def resolve_reactive_counter_and_riposte(
     cur_hp = _safe_int(attacker.get("hp", 0)) if isinstance(attacker, dict) else 0
     no_proc = {"proc_type": None, "damage": 0, "attacker_hp_after": cur_hp, "lethal": False}
 
+    from mechanics.enemies.taxonomy import is_incorporeal_combatant
+
     if (
         not isinstance(attacker, dict)
         or not isinstance(defender_attrs, Mapping)
@@ -509,14 +511,9 @@ def resolve_reactive_counter_and_riposte(
         or not is_melee_or_reach
         or is_non_corporeal
         or bool(attacker.get("is_non_corporeal"))
+        or is_incorporeal_combatant(attacker)
     ):
         return no_proc
-
-    tags_raw = attacker.get("tags") or ()
-    if isinstance(tags_raw, (list, tuple, set)):
-        tag_lows = {str(t or "").strip().lower() for t in tags_raw}
-        if "incorporeal" in tag_lows or "non_corporeal" in tag_lows:
-            return no_proc
 
     _rng = rng if rng is not None else random
     if blocked or evaded:
