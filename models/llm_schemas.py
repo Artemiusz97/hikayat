@@ -1302,6 +1302,12 @@ class SocialArbiterOutcome(DictAccessibleModel):
 _VALID_TACTICAL_ARCHETYPES = {
     "", "environmental_hazard", "tactical_debuff", "combat_parley", "called_shot", "reposition"
 }
+_VALID_CREATIVITY_TIERS = frozenset({
+    "cosmetic_rp",
+    "standard",
+    "grounded_creative",
+    "audacious_stunt",
+})
 
 class ActionClassification(DictAccessibleModel):
     stat: str = Field(default="NONE")
@@ -1311,6 +1317,42 @@ class ActionClassification(DictAccessibleModel):
     sub_intent: Optional[str] = Field(default="")
     topic_id: Optional[str] = Field(default="")
     category: Optional[str] = Field(default="")
+    creativity_tier: str = Field(default="standard")
+    creative_leverage: str = Field(default="")
+    creative_dc_delta: int = Field(default=0)
+
+    @field_validator("creativity_tier", mode="before")
+    @classmethod
+    def coerce_creativity_tier(cls, v: Any) -> str:
+        if v is None or isinstance(v, (bool, int, float, list, dict)):
+            return "standard"
+        s = _strip_wrapping_quotes(v).strip().lower().replace("-", "_").replace(" ", "_")
+        return s if s in _VALID_CREATIVITY_TIERS else "standard"
+
+    @field_validator("creative_leverage", mode="before")
+    @classmethod
+    def coerce_creative_leverage(cls, v: Any) -> str:
+        if v is None or isinstance(v, (bool, int, float, list, dict)):
+            return ""
+        s = _strip_wrapping_quotes(str(v).replace("\x00", "")).strip()
+        s = re.sub(r"[\x00-\x1f\x7f]+", " ", s)
+        s = re.sub(r"\s+", " ", s).strip()
+        if not s or s.lower() in ("none", "null", "undefined", "n/a"):
+            return ""
+        return s[:120]
+
+    @field_validator("creative_dc_delta", mode="before")
+    @classmethod
+    def coerce_creative_dc_delta(cls, v: Any) -> int:
+        if v is None or v == "" or isinstance(v, (bool, list, dict)):
+            return 0
+        try:
+            return max(-2, min(0, int(v)))
+        except (TypeError, ValueError):
+            try:
+                return max(-2, min(0, int(float(v))))
+            except (TypeError, ValueError):
+                return 0
 
     @field_validator("topic_id", "category", mode="before")
     @classmethod
