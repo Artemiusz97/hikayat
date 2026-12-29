@@ -1111,7 +1111,6 @@ def instantiate_unified_anomaly_enemy(
         "weaknesses": weaknesses,
         "resistances": resistances,
         "immunities": immunities,
-        "revealed_weaknesses": [],
         "revealed_resistances": [],
         "revealed_immunities": [],
         "status_immunities": list(chassis["status_immunities"]),
@@ -1167,8 +1166,12 @@ def instantiate_unified_anomaly_enemy(
 
     attach_npc_identity(enemy_dict, chassis, rng=picker)
 
+    # Omit revealed_weaknesses / hidden_weakness until after stability init + collision cleanup.
+    enemy_dict.pop("revealed_weaknesses", None)
+    enemy_dict.pop("hidden_weakness", None)
+
     # Deferred import breaks any top-level mechanics.enemies <-> mechanics.combat cycle.
-    from mechanics.combat.awakened_resonance import init_enemy_stability_profile
+    from mechanics.combat.awakened_resonance import ANOMALOUS_ATTRIBUTES, init_enemy_stability_profile
 
     init_enemy_stability_profile(enemy_dict, rng=picker)
     # Re-canonicalize weaknesses onto the 15-type damage wheel without colliding with immunities/resistances.
@@ -1176,15 +1179,21 @@ def instantiate_unified_anomaly_enemy(
         w for w in _canon_elem_list(enemy_dict.get("weaknesses"))
         if w not in immunities and w not in resistances
     ]
+    want_count = 4 if t_rank >= 3 else 3
+    if len(clean_w) < want_count:
+        fallback_pool = _canon_elem_list(ANOMALOUS_ATTRIBUTES)
+        available = [c for c in fallback_pool if c not in clean_w and c not in immunities and c not in resistances]
+        while len(clean_w) < want_count and available:
+            pick = picker.choice(available)
+            clean_w.append(pick)
+            available.remove(pick)
     enemy_dict["weaknesses"] = clean_w
-    if "revealed_weaknesses" in enemy_dict:
-        enemy_dict["revealed_weaknesses"] = [
-            w for w in _canon_elem_list(enemy_dict.get("revealed_weaknesses"))
-            if w in clean_w
-        ]
-    if enemy_dict.get("hidden_weakness"):
-        hw_canon = _canon_elem(enemy_dict["hidden_weakness"], fallback="")
-        enemy_dict["hidden_weakness"] = hw_canon if hw_canon in clean_w else None
+    if t_rank >= 3 and len(clean_w) >= 2:
+        enemy_dict["hidden_weakness"] = clean_w[-1]
+        enemy_dict["revealed_weaknesses"] = list(clean_w[:-1])
+    else:
+        enemy_dict["hidden_weakness"] = None
+        enemy_dict["revealed_weaknesses"] = list(clean_w)
 
     if (
         isinstance(singular_states, Mapping)
