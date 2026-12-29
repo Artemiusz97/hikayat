@@ -89,7 +89,9 @@ const BestiarySubTab = ({
   const [internalAllGenres, setInternalAllGenres] = useState(
     Boolean(bestiary?.include_all_genres)
   );
-  const [internalSearch, setInternalSearch] = useState('');
+  const [internalSearch, setInternalSearch] = useState(
+    searchQuery !== undefined && searchQuery !== null ? String(searchQuery) : ''
+  );
   const [stageFilter, setStageFilter] = useState('all'); // 'all' | 'mastered' | 'analyzed' | 'sighted' | 'undiscovered'
   const [expandedSpeciesId, setExpandedSpeciesId] = useState(null);
 
@@ -99,9 +101,11 @@ const BestiarySubTab = ({
   const effIncludeAllGenres = includeAllGenres !== undefined && includeAllGenres !== null
     ? Boolean(includeAllGenres)
     : internalAllGenres;
-  const effSearchQuery = searchQuery !== undefined && searchQuery !== null
-    ? searchQuery
-    : internalSearch;
+  const isSearchControlled =
+    searchQuery !== undefined &&
+    searchQuery !== null &&
+    typeof onSearchQueryChange === 'function';
+  const effSearchQuery = isSearchControlled ? searchQuery : internalSearch;
 
   const handleArchiveMode = (nextMode) => {
     const normalized = nextMode === 'account' ? 'account' : 'session';
@@ -120,7 +124,7 @@ const BestiarySubTab = ({
   };
 
   const handleSearchChange = (val) => {
-    if (searchQuery === undefined || searchQuery === null) {
+    if (!isSearchControlled) {
       setInternalSearch(val);
     }
     onSearchQueryChange?.(val);

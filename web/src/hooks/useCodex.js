@@ -74,6 +74,9 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
     setBestiary(null);
     archiveModeRef.current = 'session';
     includeAllGenresRef.current = false;
+    fetchSeqRef.current += 1;
+    bestiarySeqRef.current += 1;
+    encSeqRef.current += 1;
     setArchiveModeState('session');
     setIncludeAllGenresState(false);
     setError(null);
@@ -90,6 +93,8 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
       return;
     }
     const seq = ++fetchSeqRef.current;
+    const bSeq = ++bestiarySeqRef.current;
+    const eSeq = ++encSeqRef.current;
     if (abortRef.current) {
       try {
         abortRef.current.abort();
@@ -175,12 +180,12 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
           setPlayerProfile(qData.player_profile);
         }
       }
-      if (bestiaryRes && bestiaryRes.status === 'fulfilled') {
+      if (bestiaryRes && bestiaryRes.status === 'fulfilled' && bestiarySeqRef.current === bSeq) {
         setBestiary(bestiaryRes.value || null);
       }
-      if (encyclopediaRes && encyclopediaRes.status === 'fulfilled') {
+      if (encyclopediaRes && encyclopediaRes.status === 'fulfilled' && encSeqRef.current === eSeq) {
         setEncyclopedia(encyclopediaRes.value || null);
-      } else if (!isAnomalousScenario) {
+      } else if (!isAnomalousScenario && encSeqRef.current === eSeq) {
         setEncyclopedia(null);
       }
     } catch (err) {

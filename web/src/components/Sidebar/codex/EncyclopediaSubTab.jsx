@@ -340,7 +340,6 @@ const EncyclopediaSubTab = ({
           includeAllGenres={includeAllGenres}
           onToggleIncludeAllGenres={onToggleIncludeAllGenres}
           scenario={scenario}
-          searchQuery={searchQuery}
         />
       ) : viewMode === 'sites' ? (
         <div className="space-y-2.5">
