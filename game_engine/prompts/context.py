@@ -41,6 +41,7 @@ from mechanics.characters.persona import (
 )
 from mechanics.characters.races import format_race_display
 from mechanics.world.locations import format_llm_location_context, is_location_engine_enabled
+from .narration_contract import build_style_block as _contract_build_style_block
 from ..core import *
 
 
@@ -3233,53 +3234,7 @@ def _known_world_text(session_id: int, current_location: str,
     return "\n".join(p for p in parts if p)
 
 def _style_block(session: dict, *, kind: str = "turn") -> str:
-    style, pacing, dialogue_mode = resolve_style_and_pacing(session)
-    style_text = VERBOSITY_INSTRUCTIONS.get(style, VERBOSITY_INSTRUCTIONS['vivid'])
-    if style == "vivid" and pacing == "novelistic":
-        style_text = (
-            f"{style_text} "
-            "NOVELISTIC BLEND: At novelistic pacing, soften vivid directness into richer evocative literary prose and sensory metaphor while keeping physical actions clear and unambiguous."
-        )
-    if kind == "opening":
-        style_text = (
-            style_text
-            .replace("`@@TITLE`", "`scene_title`")
-            .replace("`@@CHOICES`", "`choices[].label`")
-        )
-        pacing_text = OPENING_PACING_INSTRUCTIONS.get(pacing, OPENING_PACING_INSTRUCTIONS['balanced'])
-        choice_note = OPENING_CHOICE_INSTRUCTIONS.get(pacing, OPENING_CHOICE_INSTRUCTIONS['balanced'])
-        shield_text = (
-            "CANON PERSISTENCE SHIELD: Style and voice directives govern ONLY player-facing story text "
-            "(`scene_title`, `narrative`, `choices[].label`). Keep `new_entities.description`, `campaign_end_goals`, "
-            "and 3-tier `location` paths (`Zone ➔ Primary Place ➔ Sub-Area`) strictly in clean, grounded canon prose — "
-            "NEVER inject internet slang, memes, or archaicisms into entity metadata or location paths."
-        )
-    else:
-        pacing_text = NARRATIVE_PACING_INSTRUCTIONS.get(pacing, NARRATIVE_PACING_INSTRUCTIONS['balanced'])
-        choice_note = PACING_CHOICE_INSTRUCTIONS.get(pacing, PACING_CHOICE_INSTRUCTIONS['balanced'])
-        shield_text = CANON_PERSISTENCE_SHIELD
-
-    lang_code = (
-        str((session or {}).get("narration_language") or (session or {}).get("language") or "en")
-        .lower().strip().split("-")[0]
-    )
-    locale_note = (
-        "\nLOCALE NOTE: Apply the active style's cadence, register, and humor strictly in the target language "
-        "specified by LANGUAGE DIRECTIVE below (using native target-language phrasing/slang rather than English example words)."
-        if lang_code in ("pl", "ms", "zh", "de")
-        else ""
-    )
-
-    return (
-        f"=== ACTIVE NARRATIVE STYLE, PACING & DIALOGUE DIRECTIVES (STRICT SUPREMACY — OVERRIDES ALL OTHER INSTRUCTIONS) ===\n"
-        f"STYLE: {style_text}\n"
-        f"PACING: {pacing_text}\n"
-        f"DIALOGUE: {DIALOGUE_INSTRUCTIONS.get(dialogue_mode, DIALOGUE_INSTRUCTIONS['adaptive'])}\n"
-        f"{choice_note}\n"
-        f"{shield_text}"
-        f"{locale_note}\n"
-        f"=== END STYLE & DIALOGUE DIRECTIVES — ALL OTHER INSTRUCTIONS IN THIS PROMPT MUST COMPLY WITH THESE DIRECTIVES ==="
-    )
+    return _contract_build_style_block(session, kind=kind)
 
 def get_session_scenario(session: dict) -> dict:
     """Load the scenario dict for an adventure session (defaults to fantasy)."""

@@ -19,6 +19,9 @@ import logging
 log = logging.getLogger(__name__)
 import game_engine
 from db import adb
+from game_engine.prompts.narration_contract import (
+    get_narrative_requirements as _contract_get_narrative_requirements,
+)
 from game_engine.prompts.turn_context import TurnContext
 from models.llm_schemas import ActionClassification, OpeningScene
 
@@ -30,95 +33,11 @@ def get_narrative_requirements(
     kind: str = "turn",
 ) -> str:
     """Generate dynamic NARRATIVE REQUIREMENTS text from Narrative Style, Pacing, and Dialogue Style."""
-    from game_engine.prompts.system_prompts import (
-        CANON_PERSISTENCE_SHIELD,
-        OPENING_CHOICE_INSTRUCTIONS,
-        PACING_CHOICE_INSTRUCTIONS,
-        get_section_pacing_instructions,
-        resolve_style_and_pacing,
-    )
-
-    style, pacing, d = resolve_style_and_pacing(
-        verbosity=verbosity,
-        narrative_pacing=narrative_pacing,
-        dialogue_mode=dialogue_mode,
-    )
-
-    section_pacing = get_section_pacing_instructions(pacing)
-
-    _style_voice = {
-        "normal": (
-            "VOICE (Standard): Clear contemporary modern English with accessible vocabulary. "
-            "STRICTLY FORBIDDEN: Do NOT use purple prose, archaic words, or internet meme slang."
-        ),
-        "vivid": (
-            "VOICE (Vivid): Rich, atmospheric sensory RPG prose with evocative detail and novel-quality texture. "
-            "STRICTLY FORBIDDEN: Do NOT write flat, dry, or rushed summaries."
-        ),
-        "noir": (
-            "VOICE (Noir): Hardboiled detective pulp—cynical staccato metaphors, shadow-and-rain atmosphere, and dry narrator edge "
-            "in prose, `@@TITLE`, and `@@CHOICES`. Keep NPC spoken quotes grounded in each NPC's own canonical persona. "
-            "STRICTLY FORBIDDEN: Do NOT use meme slang or breathless high-fantasy optimism."
-        ),
-        "witty": (
-            "VOICE (Witty): Dry deadpan irony in the narrator's prose, `@@TITLE`, and `@@CHOICES` (dry deadpan narrator wit). "
-            "Keep NPC spoken quotes grounded in each NPC's own canonical personality. "
-            "STRICTLY FORBIDDEN: Do NOT use Gen-Z/internet meme slang or fourth-wall mechanical terms."
-        ),
-        "shakespearean": (
-            "VOICE (Shakespearean): Theatrical Elizabethan English (`thee`, `thou`, `dost`, `hath`, `wherefore`, dramatic cadence) "
-            "across prose, `@@TITLE`, `@@CHOICES`, AND spoken character dialogue. "
-            "STRICTLY FORBIDDEN: Do NOT use modern slang or flat casual phrasing."
-        ),
-        "brainrot": (
-            "VOICE (Brainrot): Playable comedic Gen-Z/Gen-Alpha slang & meme energy (`cooked`, `locked in`, `aura`, `rizz`, "
-            "`crashout`, `glazing`, `no cap`, `fr`, `mogging`, `delulu`, `skibidi`, `Ohio`, `sigma`, `GOAT`) across prose, "
-            "`@@TITLE`, `@@CHOICES`, AND spoken quotes (flavored by each NPC's personality). Keep actions clear and followable; "
-            "rotate ~2-4 fresh slang beats per paragraph. STRICTLY FORBIDDEN: Unreadable word-salad spam, repeating one slang word "
-            "every sentence, numeric HP/MP/DC leaks, or altering canonical character/location names."
-        ),
-    }
-
-    _dialogue_reqs = {
-        "off": "Do NOT include any spoken dialogue or quotation marks in any narrative field.",
-        "minimal": "Include at most 1-2 short spoken quotes total across both narrative fields. STRICTLY FORBIDDEN: No extended exchanges.",
-        "balanced": (
-            "When the player character interacts with or speaks to an NPC, write BOTH characters speaking aloud in direct quotes — "
-            "at least 2-3 back-and-forth spoken turns. STRICTLY FORBIDDEN: Do NOT write only the NPC's quote while summarizing the player character's words in third-person."
-        ),
-        "adaptive": (
-            "In social/investigation/romance contexts: write at least 2-3 back-and-forth spoken turns between BOTH the player character and NPC. "
-            "In combat contexts: short tactical callouts only. STRICTLY FORBIDDEN: In social scenes, do NOT reduce conversation to a single NPC quote."
-        ),
-        "rich": (
-            "Drive narrative primarily through natural, expressive two-way spoken banter woven smoothly into novel prose — "
-            "at least 3-5 back-and-forth quoted exchanges between the player character and NPCs. "
-            "STRICTLY FORBIDDEN: Do NOT use stage-play `**Name** *(action)*:` prefixes and do NOT bury dialogue under walls of exposition."
-        ),
-        "script": (
-            "Drive narrative primarily through stage-play dialogue formatted on distinct lines as **Name** *(action)*: \"Quote\" — "
-            "at least 3-5 back-and-forth exchanges between the player character and NPCs. STRICTLY FORBIDDEN: Do NOT bury dialogue under walls of prose."
-        ),
-    }
-
-    voice_line = _style_voice[style]
-    if kind == "opening":
-        voice_line = voice_line.replace("`@@TITLE`", "`scene_title`").replace("`@@CHOICES`", "`choices[].label`")
-        return (
-            f"- {section_pacing['opening']}\n"
-            f"- {voice_line}\n"
-            f"- DIALOGUE RULE: {_dialogue_reqs[d]}\n"
-            f"- {OPENING_CHOICE_INSTRUCTIONS[pacing]}\n"
-            f"- CANON PERSISTENCE SHIELD: Keep `new_entities.description`, `campaign_end_goals`, and 3-tier `location` paths strictly in clean grounded canon prose."
-        )
-
-    return (
-        f"- {section_pacing['outcome']}\n"
-        f"- {section_pacing['next']}\n"
-        f"- {voice_line}\n"
-        f"- DIALOGUE RULE: {_dialogue_reqs[d]}\n"
-        f"- {PACING_CHOICE_INSTRUCTIONS[pacing]}\n"
-        f"- {CANON_PERSISTENCE_SHIELD}"
+    return _contract_get_narrative_requirements(
+        verbosity,
+        dialogue_mode,
+        narrative_pacing,
+        kind=kind,
     )
 
 async def generate_opening_scene(

@@ -124,12 +124,12 @@ def build_intimate_vocal_and_sensory_directive(
     stage: str,
     partners: list[dict[str, Any] | str],
     *,
-    dialogue_mode: str = "normal",
+    dialogue_mode: str = "natural",
     is_climax_beat: bool = False,
 ) -> str:
     """Build a strictly qualitative, zero-digit vocal restraint and sensory pacing directive."""
     st = str(stage or "").strip().upper()
-    dlg_m = str(dialogue_mode or "normal").strip().lower()
+    dlg_m = str(dialogue_mode or "natural").strip().lower()
 
     if dlg_m == "off":
         return (
