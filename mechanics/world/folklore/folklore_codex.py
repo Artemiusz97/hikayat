@@ -798,7 +798,10 @@ _VEILED_NAME_FALLBACK: Dict[str, str] = {
 def _canonicalize_element(raw: Any) -> str:
     from mechanics.system.elements import resolve_canonical_element
 
-    return resolve_canonical_element(str(raw) if raw is not None else None)
+    raw_str = str(raw).strip().lower() if raw is not None else ""
+    if raw_str == "kinetic":
+        return "physical"
+    return resolve_canonical_element(raw_str or None)
 
 
 def _canonicalize_element_list(items: Any) -> List[str]:
@@ -1315,13 +1318,21 @@ def build_encyclopedia_payload(
         }
         codex_cards.append(card)
 
+    true_totals_by_tradition: Dict[str, int] = {}
+    disguised_codex_ids: Set[str] = set()
+    for raw_e in all_entries:
+        tk = str(raw_e.get("tradition_key") or "")
+        true_totals_by_tradition[tk] = true_totals_by_tradition.get(tk, 0) + 1
+        if isinstance(raw_e.get("disguise_profile"), dict) and raw_e.get("disguise_profile"):
+            disguised_codex_ids.add(str(raw_e.get("codex_id") or "").strip())
+
     enriched_traditions: List[Dict[str, Any]] = []
     for tr in traditions:
         t_key = str(tr.get("key") or "")
         t_cards = [c for c in codex_cards if c.get("tradition_key") == t_key]
         enriched_traditions.append({
             **tr,
-            "total": len(t_cards),
+            "total": true_totals_by_tradition.get(t_key, 0),
             "discovered": sum(1 for c in t_cards if c.get("unlock_stage") != "undiscovered"),
             "contained": sum(1 for c in t_cards if c.get("unlock_stage") == "contained"),
         })
@@ -1333,24 +1344,47 @@ def build_encyclopedia_payload(
         stg = str(fl_row.get("stage") or fl_row.get("status") or "sighted").strip().lower()
         is_fl_ver = (stg in ("verified", "contained")) or eff_debug_reveal
         fl_entry = dict(fl_row)
-        if fl_entry.get("is_disguised") and not eff_debug_reveal:
-            # Disguised sightings must not leak their canonical identity (searchable codex_id / true name / taboo)
+        fl_cid = str(fl_entry.get("codex_id") or "").strip()
+        is_fl_disguised = bool(fl_entry.get("is_disguised")) or (not is_fl_ver and fl_cid in disguised_codex_ids)
+        if is_fl_disguised and not eff_debug_reveal:
+            # Disguised sightings must not leak canonical identity, origin flags, slug IDs, or elements
+            raw_bp_id = str(fl_entry.get("blueprint_id") or "")
+            opaque_bp_id = (
+                f"veiled-{hashlib.sha256(raw_bp_id.encode('utf-8')).hexdigest()[:10]}"
+                if raw_bp_id
+                else ""
+            )
             fl_entry = {
                 k: v for k, v in fl_entry.items()
                 if k not in (
                     "codex_id", "true_name", "canonical_name", "form", "form_label", "tradition",
                     "taboo_rule", "containment_protocol", "weaknesses", "resistances", "immunities",
+                    "primary_element", "is_canonical_folklore", "observed_moves", "blueprint_id",
                 )
             }
             fl_entry["codex_id"] = ""
+            fl_entry["blueprint_id"] = opaque_bp_id
+            fl_entry["primary_element"] = "unknown"
+            fl_entry["weaknesses"] = []
+            fl_entry["resistances"] = []
+            fl_entry["immunities"] = []
+            fl_entry["taboo_rule"] = unver_short
+            fl_entry["containment_protocol"] = unver_short
             fl_entry["name"] = str(fl_entry.get("public_name") or fl_entry.get("name") or veiled_name_fallback)
         elif not is_fl_ver:
             # Sighted / rewound unverified encounters must not leak taboo rules, protocols, or elemental charts
+            fl_entry["primary_element"] = "unknown"
             fl_entry["taboo_rule"] = unver_short
             fl_entry["containment_protocol"] = unver_short
             fl_entry["weaknesses"] = []
             fl_entry["resistances"] = []
             fl_entry["immunities"] = []
+        else:
+            if "primary_element" in fl_entry and fl_entry["primary_element"] is not None:
+                fl_entry["primary_element"] = _canonicalize_element(fl_entry["primary_element"])
+            fl_entry["weaknesses"] = _canonicalize_element_list(fl_entry.get("weaknesses"))
+            fl_entry["resistances"] = _canonicalize_element_list(fl_entry.get("resistances"))
+            fl_entry["immunities"] = _canonicalize_element_list(fl_entry.get("immunities"))
         field_log.append(fl_entry)
     vault_log = list(reversed(list(sess.get("contained_anomalies_log") or sess.get("anomalous_vault_log") or [])))
     requisitions = list(sess.get("anomalous_vault_requisitions") or [])
