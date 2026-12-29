@@ -13,6 +13,11 @@ from mechanics.system.text_bounds import DISPLAY_DESC_MAX_LEN, truncate_display_
 from ..core import *
 from ..core import _json_dataclass_default
 from ..core.registry import SessionTableSpec, get_load_specs, get_save_specs
+from .settings import (
+    normalize_dialogue_mode,
+    normalize_narration_style,
+    normalize_narrative_pacing,
+)
 
 _log = logging.getLogger(__name__)
 MAX_SAVE_SLOTS_PER_CHAR = 50
@@ -1553,6 +1558,12 @@ def _build_session_snapshot_in_conn(
     if not sess_row or sess_row["status"] != "active":
         raise ValueError("Your current adventure session is not active.")
     sess_dict = dict(sess_row)
+    raw_save_verb = sess_dict.get("verbosity")
+    sess_dict["narrative_pacing"] = normalize_narrative_pacing(
+        sess_dict.get("narrative_pacing"), verbosity=raw_save_verb
+    )
+    sess_dict["verbosity"] = normalize_narration_style(raw_save_verb)
+    sess_dict["dialogue_mode"] = normalize_dialogue_mode(sess_dict.get("dialogue_mode"))
 
     # Gather all child table data declaratively from SESSION_TABLE_REGISTRY
     child_data: dict[str, list[dict[str, Any]]] = {}
@@ -2063,14 +2074,12 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
             or str(sess_data.get("mode") or "solo").strip().lower() != "solo"
         )
         sess_data["invite_code"] = db.generate_unique_invite_code(conn) if is_coop_save else ""
-        if not sess_data.get("narrative_pacing"):
-            sess_data["narrative_pacing"] = (
-                "concise"
-                if str(sess_data.get("verbosity") or "").strip().lower() in ("concise", "direct")
-                else "balanced"
-            )
-        if str(sess_data.get("verbosity") or "").strip().lower() in ("concise", "direct"):
-            sess_data["verbosity"] = "normal"
+        raw_load_verb = sess_data.get("verbosity")
+        sess_data["narrative_pacing"] = normalize_narrative_pacing(
+            sess_data.get("narrative_pacing"), verbosity=raw_load_verb
+        )
+        sess_data["verbosity"] = normalize_narration_style(raw_load_verb)
+        sess_data["dialogue_mode"] = normalize_dialogue_mode(sess_data.get("dialogue_mode"))
         sess_data = {k: v for k, v in sess_data.items() if k in valid_session_cols}
 
         # Make sure any dict/list fields are serialized

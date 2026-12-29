@@ -21,6 +21,11 @@ from mechanics.system.text_bounds import (
 from ..core import *
 from ..core import _delete_session_records, _to_str, _sanitize_npcs_list, _json_dataclass_default
 from ..core.registry import get_purge_specs, get_simple_rollback_specs
+from .settings import (
+    normalize_dialogue_mode,
+    normalize_narration_style,
+    normalize_narrative_pacing,
+)
 
 _INVITE_CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 
@@ -89,9 +94,17 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
             raise ValueError(f"Invalid campaign slot (must be 1–{MAX_ACTIVE_SESSION_SLOTS}).")
     status = "active" if capacity <= 1 else "waiting"
     eff_narr_lang = narration_language or language or "en"
-    eff_pacing = narrative_pacing if narrative_pacing is not None else (
-        "concise" if str(verbosity or "").strip().lower() in ("concise", "direct") else "balanced"
-    )
+    if narrative_pacing is not None and str(narrative_pacing).strip() != "":
+        eff_pacing = normalize_narrative_pacing(narrative_pacing)
+        eff_verbosity = (
+            "normal"
+            if str(verbosity or "").strip().lower() in ("concise", "direct")
+            else normalize_narration_style(verbosity)
+        )
+    else:
+        eff_verbosity = normalize_narration_style(verbosity, allow_legacy_concise=True)
+        eff_pacing = normalize_narrative_pacing(None, verbosity=verbosity)
+    eff_dialogue = normalize_dialogue_mode(dialogue_mode)
     if isinstance(image_gen_enabled, bool):
         eff_img_gen = 1 if image_gen_enabled else 0
     elif isinstance(image_gen_enabled, str):
@@ -157,8 +170,8 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
                                       language, narration_language, character_id, slot, schema_epoch,
                                       invite_code, is_public, season_length, calendar_state_json, world_seed)
                VALUES (?,?,?,?,0,'[]','[]','{}','','[]','[]',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (mode, capacity, status, json.dumps([host_user_id]), verbosity, eff_pacing,
-             dialogue_mode, eff_img_gen,
+            (mode, capacity, status, json.dumps([host_user_id]), eff_verbosity, eff_pacing,
+             eff_dialogue, eff_img_gen,
              scenario, host_user_id, time.time(), time.time(),
              1 if show_percentages else 0, 1 if show_enemy_hp else 0, 1 if show_enemy_intent else 0,
              1 if show_social_meter else 0,
@@ -240,14 +253,12 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
     d["phone_social_state"] = json.loads(d.pop("phone_social_state_json", None) or "{}")
     d["scenario"] = d.get("scenario") or "fantasy"
     d["schema_epoch"] = int(d.get("schema_epoch") or 1)
-    if not d.get("verbosity"):
-        d["verbosity"] = "vivid"
-    if not d.get("narrative_pacing"):
-        d["narrative_pacing"] = (
-            "concise" if str(d.get("verbosity") or "").strip().lower() in ("concise", "direct") else "balanced"
-        )
-    if not d.get("dialogue_mode"):
-        d["dialogue_mode"] = "adaptive"
+    raw_verb = d.get("verbosity")
+    d["verbosity"] = normalize_narration_style(raw_verb, allow_legacy_concise=True)
+    d["narrative_pacing"] = normalize_narrative_pacing(
+        d.get("narrative_pacing"), verbosity=raw_verb
+    )
+    d["dialogue_mode"] = normalize_dialogue_mode(d.get("dialogue_mode"))
     d.setdefault("show_enemy_hp", 1)
     d.setdefault("show_enemy_intent", 1)
     d.setdefault("show_social_meter", 0)
@@ -465,14 +476,12 @@ def _hydrate_session_meta_row(row: Any, conn: sqlite3.Connection, *, include_wor
     uow_cache_set(("session_temp_companions", sid), d["temporary_companions"], conn=conn, copy_value=True)
     d["scenario"] = d.get("scenario") or "fantasy"
     d["schema_epoch"] = int(d.get("schema_epoch") or 1)
-    if not d.get("verbosity"):
-        d["verbosity"] = "vivid"
-    if not d.get("narrative_pacing"):
-        d["narrative_pacing"] = (
-            "concise" if str(d.get("verbosity") or "").strip().lower() in ("concise", "direct") else "balanced"
-        )
-    if not d.get("dialogue_mode"):
-        d["dialogue_mode"] = "adaptive"
+    raw_verb = d.get("verbosity")
+    d["verbosity"] = normalize_narration_style(raw_verb, allow_legacy_concise=True)
+    d["narrative_pacing"] = normalize_narrative_pacing(
+        d.get("narrative_pacing"), verbosity=raw_verb
+    )
+    d["dialogue_mode"] = normalize_dialogue_mode(d.get("dialogue_mode"))
     d.setdefault("show_enemy_hp", 1)
     d.setdefault("show_enemy_intent", 1)
     d.setdefault("show_social_meter", 0)
@@ -883,6 +892,28 @@ def update_session(session_id: int, **kwargs):
         if extra_update is None or not isinstance(extra_update, dict):
             extra_update = {}
         extra_update["stealth_state"] = st_val
+
+    if "narrative_style" in kwargs:
+        style_val = kwargs.pop("narrative_style")
+        if style_val is not None:
+            kwargs.setdefault("verbosity", style_val)
+    if kwargs.get("narrative_pacing") is not None:
+        kwargs["narrative_pacing"] = normalize_narrative_pacing(kwargs["narrative_pacing"])
+        if kwargs.get("verbosity") is not None:
+            kwargs["verbosity"] = (
+                "normal"
+                if str(kwargs["verbosity"]).strip().lower() in ("concise", "direct")
+                else normalize_narration_style(kwargs["verbosity"])
+            )
+    elif kwargs.get("verbosity") is not None:
+        raw_sess_v = str(kwargs["verbosity"]).strip().lower()
+        if raw_sess_v in ("concise", "direct"):
+            kwargs["verbosity"] = raw_sess_v
+            kwargs.setdefault("narrative_pacing", "concise")
+        else:
+            kwargs["verbosity"] = normalize_narration_style(kwargs["verbosity"])
+    if kwargs.get("dialogue_mode") is not None:
+        kwargs["dialogue_mode"] = normalize_dialogue_mode(kwargs["dialogue_mode"])
 
     column_aliases = {
         "history": "history_json",
