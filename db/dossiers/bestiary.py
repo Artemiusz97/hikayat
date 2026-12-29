@@ -525,7 +525,7 @@ def record_bestiary_progress(
                            stage_history_json = ?
                        WHERE session_id = ? AND species_id = ?""",
                     (
-                        eff_genre or str(existing_sess["genre_family"] or "fantasy"),
+                        str(existing_sess["genre_family"] or "").strip().lower() or eff_genre,
                         new_stage,
                         new_sighted,
                         new_defeated,
@@ -636,7 +636,7 @@ def record_bestiary_progress(
                            updated_at = ?
                        WHERE user_id = ? AND species_id = ?""",
                     (
-                        eff_genre or str(existing_user["genre_family"] or "fantasy"),
+                        str(existing_user["genre_family"] or "").strip().lower() or eff_genre,
                         u_stage,
                         u_sighted,
                         u_defeated,
