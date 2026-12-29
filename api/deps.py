@@ -1102,7 +1102,6 @@ def enrich_choices_with_odds(
                     "always_crit_success",
                     "always_fail",
                     "always_crit_fail",
-                    "always_pyrrhic_success",
                 ):
                     bonus_pct = 0
                 else:

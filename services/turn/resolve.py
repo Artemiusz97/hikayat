@@ -2135,6 +2135,11 @@ async def _resolve_action_inner(
                 _pre_soc_oc = outcome.get("_pre_turn_social") if isinstance(outcome.get("_pre_turn_social"), dict) else {}
                 _oc_comp_map = _pre_soc_oc.get("staged_outcome_composure_deltas") if isinstance(_pre_soc_oc, dict) else None
                 _oc_aff_map = _pre_soc_oc.get("staged_outcome_affinity_deltas") if isinstance(_pre_soc_oc, dict) else None
+                _oc_actor_cids = (
+                    _pre_soc_oc.get("staged_outcome_actor_cids")
+                    if isinstance(_pre_soc_oc, dict) and isinstance(_pre_soc_oc.get("staged_outcome_actor_cids"), dict)
+                    else {}
+                )
                 _oc_res_uow = outcome.get("_outcome_resolution")
                 _oc_tier_uow = str(
                     _oc_res_uow.get("primary_tier")
@@ -2149,46 +2154,98 @@ async def _resolve_action_inner(
                     _oc_min_uow = int(480 if _raw_min_uow is None else _raw_min_uow)
                     _oc_scen_uow = str((session or {}).get("scenario") or "fantasy")
                     _lead_cid_uow = int(((party[0][0] if isinstance(party[0], (tuple, list)) else party[0]) or {}).get("id") or 0) if party else 0
+                    _oc_party_names_low: set[str] = set()
+                    _oc_party_canons: set[str] = set()
+                    for _pm_oc in list((session or {}).get("party_npcs") or []) + list(db.get_session_party_npcs(session_id) or []):
+                        if isinstance(_pm_oc, dict) and _pm_oc.get("name"):
+                            _pm_nm = str(_pm_oc["name"]).strip()
+                            _oc_party_names_low.add(_pm_nm.lower())
+                            _oc_party_canons.add(db.canon_social_npc_id(_pm_nm))
+                    _oc_scene_npcs_by_low: dict[str, dict] = {}
+                    for _sn_oc in (
+                        list((snapshot.get("pre_turn") or {}).get("npcs") or [])
+                        + list((session or {}).get("current_npcs") or [])
+                        + list(outcome.get("npcs_present") or [])
+                    ):
+                        if isinstance(_sn_oc, dict) and _sn_oc.get("name"):
+                            _sn_low_oc = str(_sn_oc["name"]).strip().lower()
+                            _prev_sn_oc = _oc_scene_npcs_by_low.get(_sn_low_oc)
+                            if _prev_sn_oc is None:
+                                _oc_scene_npcs_by_low[_sn_low_oc] = dict(_sn_oc)
+                            else:
+                                if _sn_oc.get("quest_protected"):
+                                    _prev_sn_oc["quest_protected"] = True
+                                if _sn_oc.get("is_quest_giver"):
+                                    _prev_sn_oc["is_quest_giver"] = True
+                    _oc_active_quests_blob = str(db.get_quests(session_id, status="active") or []).lower()
+                    _oc_cur_loc_low = str(
+                        outcome.get("location") or (session or {}).get("current_location") or ""
+                    ).strip().lower()
+                    _oc_wp_npc_lows: set[str] = set()
+                    for _wp_oc in (db.get_all_session_active_waypoints(session_id) or []):
+                        if not isinstance(_wp_oc, dict):
+                            continue
+                        _wp_npc_oc = str(_wp_oc.get("target_npc") or "").strip().lower()
+                        _wp_loc_oc = str(_wp_oc.get("target_location") or _wp_oc.get("location") or "").strip().lower()
+                        if _wp_npc_oc and (not _wp_loc_oc or _wp_loc_oc == _oc_cur_loc_low):
+                            _oc_wp_npc_lows.add(_wp_npc_oc)
                     for _oc_npc, _oc_cd in _oc_comp_map.items():
                         if not _oc_npc or not int(_oc_cd or 0):
                             continue
-                        _existing_comp_row = db.get_npc_social_composure(session_id, str(_oc_npc), conn=uow_conn)
+                        _oc_npc_s = str(_oc_npc).strip()
+                        _oc_npc_low = _oc_npc_s.lower()
+                        _oc_npc_canon = db.canon_social_npc_id(_oc_npc_s)
+                        _oc_scene_npc = _oc_scene_npcs_by_low.get(_oc_npc_low)
+                        _oc_is_party = (_oc_npc_low in _oc_party_names_low) or (_oc_npc_canon in _oc_party_canons)
+                        _oc_is_quest_stationed = bool(
+                            (_oc_scene_npc or {}).get("quest_protected")
+                            or (_oc_scene_npc or {}).get("is_quest_giver")
+                            or (_oc_npc_low and _oc_npc_low in _oc_active_quests_blob)
+                            or (_oc_npc_low in _oc_wp_npc_lows)
+                        )
+                        _existing_comp_row = db.get_npc_social_composure(session_id, _oc_npc_s, conn=uow_conn)
                         if isinstance(_existing_comp_row, dict) and _existing_comp_row:
                             apply_composure_delta(
                                 session_id,
-                                str(_oc_npc),
+                                _oc_npc_s,
                                 delta=int(_oc_cd),
                                 current_day=_oc_day_uow,
                                 current_minute=_oc_min_uow,
                                 scenario=_oc_scen_uow,
                                 outcome_tier=_oc_tier_uow,
+                                is_quest_stationed_here=_oc_is_quest_stationed,
+                                is_party_member=_oc_is_party,
                                 turn_updated=int(target_turn),
                             )
-                        elif db.get_contact(session_id, str(_oc_npc), _lead_cid_uow):
-                            _raw_fb_aff = (
-                                _oc_res_uow.get("social_affinity_delta")
-                                if isinstance(_oc_res_uow, dict)
-                                else getattr(_oc_res_uow, "social_affinity_delta", 0)
-                            ) if _oc_res_uow is not None else 0
-                            _fb_aff_delta = int(_raw_fb_aff) if int(_raw_fb_aff or 0) < 0 else -1
-                            db.upsert_contact(
-                                session_id=session_id,
-                                npc_id=str(_oc_npc).strip().lower().replace(" ", "_"),
-                                name=str(_oc_npc).strip(),
-                                character_id=_lead_cid_uow,
-                                delta_score=_fb_aff_delta,
-                            )
+                        else:
+                            _oc_fb_cid = int(_oc_actor_cids.get(_oc_npc) or _lead_cid_uow or 0)
+                            if _oc_fb_cid and db.get_contact(session_id, _oc_npc_s, _oc_fb_cid):
+                                _raw_fb_aff = (
+                                    _oc_res_uow.get("social_affinity_delta")
+                                    if isinstance(_oc_res_uow, dict)
+                                    else getattr(_oc_res_uow, "social_affinity_delta", 0)
+                                ) if _oc_res_uow is not None else 0
+                                _fb_aff_delta = int(_raw_fb_aff) if int(_raw_fb_aff or 0) < 0 else -1
+                                db.upsert_contact(
+                                    session_id=session_id,
+                                    npc_id=_oc_npc_canon,
+                                    name=_oc_npc_s,
+                                    character_id=_oc_fb_cid,
+                                    delta_score=_fb_aff_delta,
+                                )
                 if isinstance(_oc_aff_map, dict) and _oc_aff_map:
                     _lead_cid_aff = int(((party[0][0] if isinstance(party[0], (tuple, list)) else party[0]) or {}).get("id") or 0) if party else 0
                     for _oc_npc_a, _oc_ad in _oc_aff_map.items():
                         if not _oc_npc_a or not int(_oc_ad or 0):
                             continue
-                        if db.get_contact(session_id, str(_oc_npc_a), _lead_cid_aff):
+                        _oc_npc_as = str(_oc_npc_a).strip()
+                        _oc_aff_cid = int(_oc_actor_cids.get(_oc_npc_a) or _lead_cid_aff or 0)
+                        if _oc_aff_cid and db.get_contact(session_id, _oc_npc_as, _oc_aff_cid):
                             db.upsert_contact(
                                 session_id=session_id,
-                                npc_id=str(_oc_npc_a).strip().lower().replace(" ", "_"),
-                                name=str(_oc_npc_a).strip(),
-                                character_id=_lead_cid_aff,
+                                npc_id=db.canon_social_npc_id(_oc_npc_as),
+                                name=_oc_npc_as,
+                                character_id=_oc_aff_cid,
                                 delta_score=int(_oc_ad),
                             )
 
@@ -3406,42 +3463,52 @@ async def _resolve_action_inner(
         _outcome_directive_to_save = str(outcome.pop("_outcome_directive", "") or "").strip() if isinstance(outcome, dict) else ""
         _outcome_inputs_to_save = outcome.pop("_outcome_inputs", None) if isinstance(outcome, dict) else None
         _outcome_res_to_save = outcome.pop("_outcome_resolution", None) if isinstance(outcome, dict) else None
-        _scene_friction_to_save: Optional[Dict[str, Any]] = None
-        if _outcome_res_to_save is not None:
-            _nfs_obj = (
-                _outcome_res_to_save.get("next_friction_state")
+        _is_retry_turn_sf = bool(
+            (isinstance(session, dict) and (session.get("_is_retry") or session.get("is_retry")))
+            or (isinstance(outcome, dict) and (outcome.get("_is_retry") or outcome.get("is_retry")))
+            or (
+                _outcome_res_to_save.get("is_retry")
                 if isinstance(_outcome_res_to_save, dict)
-                else getattr(_outcome_res_to_save, "next_friction_state", None)
+                else getattr(_outcome_res_to_save, "is_retry", False)
             )
-            if _nfs_obj is not None:
-                if isinstance(_nfs_obj, dict):
-                    _scene_friction_to_save = {
-                        "location_key": str(_nfs_obj.get("location_key") or ""),
-                        "count": int(_nfs_obj.get("count") or 0),
-                        "last_trigger_turn": int(_nfs_obj.get("last_trigger_turn") or 0),
-                        "threat_clock_ticked_locations": [
-                            str(x) for x in (_nfs_obj.get("threat_clock_ticked_locations") or ())
-                        ],
-                    }
-                else:
-                    _scene_friction_to_save = {
-                        "location_key": str(getattr(_nfs_obj, "location_key", "") or ""),
-                        "count": int(getattr(_nfs_obj, "count", 0) or 0),
-                        "last_trigger_turn": int(getattr(_nfs_obj, "last_trigger_turn", 0) or 0),
-                        "threat_clock_ticked_locations": [
-                            str(x) for x in (getattr(_nfs_obj, "threat_clock_ticked_locations", ()) or ())
-                        ],
-                    }
-        elif isinstance(session, dict) and isinstance(session.get("scene_friction"), dict):
-            _sf_sess_cur = session["scene_friction"]
-            _scene_friction_to_save = {
-                "location_key": str(_sf_sess_cur.get("location_key") or ""),
-                "count": int(_sf_sess_cur.get("count") or 0),
-                "last_trigger_turn": int(_sf_sess_cur.get("last_trigger_turn") or 0),
-                "threat_clock_ticked_locations": [
-                    str(x) for x in (_sf_sess_cur.get("threat_clock_ticked_locations") or ())
-                ],
-            }
+        )
+        _scene_friction_to_save: Optional[Dict[str, Any]] = None
+        if not _is_retry_turn_sf:
+            if _outcome_res_to_save is not None:
+                _nfs_obj = (
+                    _outcome_res_to_save.get("next_friction_state")
+                    if isinstance(_outcome_res_to_save, dict)
+                    else getattr(_outcome_res_to_save, "next_friction_state", None)
+                )
+                if _nfs_obj is not None:
+                    if isinstance(_nfs_obj, dict):
+                        _scene_friction_to_save = {
+                            "location_key": str(_nfs_obj.get("location_key") or ""),
+                            "count": int(_nfs_obj.get("count") or 0),
+                            "last_trigger_turn": int(_nfs_obj.get("last_trigger_turn") or 0),
+                            "threat_clock_ticked_locations": [
+                                str(x) for x in (_nfs_obj.get("threat_clock_ticked_locations") or ())
+                            ],
+                        }
+                    else:
+                        _scene_friction_to_save = {
+                            "location_key": str(getattr(_nfs_obj, "location_key", "") or ""),
+                            "count": int(getattr(_nfs_obj, "count", 0) or 0),
+                            "last_trigger_turn": int(getattr(_nfs_obj, "last_trigger_turn", 0) or 0),
+                            "threat_clock_ticked_locations": [
+                                str(x) for x in (getattr(_nfs_obj, "threat_clock_ticked_locations", ()) or ())
+                            ],
+                        }
+            elif isinstance(session, dict) and isinstance(session.get("scene_friction"), dict):
+                _sf_sess_cur = session["scene_friction"]
+                _scene_friction_to_save = {
+                    "location_key": str(_sf_sess_cur.get("location_key") or ""),
+                    "count": int(_sf_sess_cur.get("count") or 0),
+                    "last_trigger_turn": int(_sf_sess_cur.get("last_trigger_turn") or 0),
+                    "threat_clock_ticked_locations": [
+                        str(x) for x in (_sf_sess_cur.get("threat_clock_ticked_locations") or ())
+                    ],
+                }
         _pending_cal_obs = outcome.pop("_pending_calendar_last_observed", None) if isinstance(outcome, dict) else None
         _pending_toast_raw = outcome.pop("_pending_season_arrival_toast", None) if isinstance(outcome, dict) else None
         _pending_disc_omens = outcome.pop("_pending_discovered_omens", None) if isinstance(outcome, dict) else None
@@ -3516,7 +3583,11 @@ async def _resolve_action_inner(
             "beat_inputs": dict(_beat_inputs_to_save) if isinstance(_beat_inputs_to_save, dict) else {},
             "outcome_directive": _outcome_directive_to_save,
             "outcome_inputs": dict(_outcome_inputs_to_save) if isinstance(_outcome_inputs_to_save, dict) else {},
-            "scene_friction": copy.deepcopy(_scene_friction_to_save) if isinstance(_scene_friction_to_save, dict) else {},
+            "scene_friction": (
+                copy.deepcopy(_scene_friction_to_save)
+                if isinstance(_scene_friction_to_save, dict)
+                else copy.deepcopy((f_sess or session or {}).get("scene_friction") or {})
+            ),
         }
         if outcome.get("_chapter_bridge_directive"):
             snapshot["chapter_bridge_directive"] = outcome["_chapter_bridge_directive"]

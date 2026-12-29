@@ -4161,7 +4161,15 @@ def _run_pre_turn_phase_impl(
         resolve_turn_outcome,
     )
 
+    _oc_cid_by_uid: dict[int, int] = {}
+    for _pe_oc in (party or ()):
+        _pc_oc = _pe_oc[0] if isinstance(_pe_oc, (tuple, list)) and _pe_oc else _pe_oc
+        if isinstance(_pc_oc, dict) and _pc_oc.get("user_id") is not None and _pc_oc.get("id"):
+            _oc_cid_by_uid[int(_pc_oc["user_id"])] = int(_pc_oc["id"])
+
     _oc_social_targets: list[str] = []
+    _oc_social_actor_cids: dict[str, int] = {}
+    _oc_fallback_cid = 0
     _oc_seen_tgts: set[str] = set()
     for _oa in (actions or ()):
         if not isinstance(_oa, dict):
@@ -4174,11 +4182,23 @@ def _run_pre_turn_phase_impl(
             intent=_o_int,
             is_combat_capable=not scenario_data.is_non_combat_scenario(scen_key),
         )
-        if _o_dom == "social" and _o_tier in ("partial_success", "fail", "crit_fail"):
+        if _o_dom == "social" and _o_tier == "partial_success":
+            _o_char = _oa.get("char") if isinstance(_oa.get("char"), dict) else {}
+            _o_uid = _oa.get("user_id") if _oa.get("user_id") is not None else _o_char.get("user_id")
+            _o_cid = int(
+                _o_char.get("id")
+                or _oa.get("character_id")
+                or (_oc_cid_by_uid.get(int(_o_uid)) if _o_uid is not None else 0)
+                or 0
+            )
             _o_tgt = str(_oa.get("target_npc") or _oa.get("combat_target") or "").strip()
             if _o_tgt and _o_tgt.lower() not in _oc_seen_tgts:
                 _oc_seen_tgts.add(_o_tgt.lower())
                 _oc_social_targets.append(_o_tgt)
+                if _o_cid > 0:
+                    _oc_social_actor_cids[_o_tgt] = _o_cid
+            elif not _o_tgt and _o_cid > 0 and not _oc_fallback_cid:
+                _oc_fallback_cid = _o_cid
     if not _oc_social_targets:
         _fallback_dps_oc = list(new_partners or ()) or (
             list(session.get("dialogue_partners") or ())
@@ -4192,6 +4212,8 @@ def _run_pre_turn_phase_impl(
             if _fdp_s and _fdp_s.lower() not in _oc_seen_tgts:
                 _oc_seen_tgts.add(_fdp_s.lower())
                 _oc_social_targets.append(_fdp_s)
+                if _oc_fallback_cid > 0:
+                    _oc_social_actor_cids[_fdp_s] = _oc_fallback_cid
 
     _oc_lead_char = (
         party[0][0]
@@ -4426,15 +4448,17 @@ def _run_pre_turn_phase_impl(
         _oc_stealth_delta = int(outcome_resolution.stealth_alert_delta or 0)
         if (
             _oc_stealth_delta > 0
+            and outcome_resolution.primary_tier == "partial_success"
             and isinstance(session, dict)
             and not any(isinstance(a, dict) and isinstance(a.get("stealth_outcome"), dict) for a in (actions or ()))
         ):
             from mechanics.stealth import get_alert_stage, get_session_stealth_state, set_session_stealth_state
 
             _st_oc = get_session_stealth_state(session)
-            _new_meter_oc = max(0, min(100, int(_st_oc.get("detection_meter") or 0) + _oc_stealth_delta))
+            _new_meter_oc = max(0, min(95, int(_st_oc.get("detection_meter") or 0) + _oc_stealth_delta))
             _st_oc["detection_meter"] = _new_meter_oc
             _st_oc["alert_level"] = get_alert_stage(_new_meter_oc)
+            _st_oc["unpatrolled_turns"] = 0
             _st_oc["alert_event"] = "suspicion_raised"
             set_session_stealth_state(session, _st_oc)
 
@@ -4443,6 +4467,7 @@ def _run_pre_turn_phase_impl(
         if (_oc_comp_d < 0 or _oc_aff_d < 0) and _oc_social_targets and isinstance(pre_social_res, dict):
             _staged_oc_comp: dict[str, int] = {}
             _staged_oc_aff: dict[str, int] = {}
+            _staged_oc_cids: dict[str, int] = {}
             for _st_tgt in _oc_social_targets:
                 _canon_tgt = db.canon_social_npc_id(_st_tgt)
                 _has_row_tgt = bool(
@@ -4453,10 +4478,14 @@ def _run_pre_turn_phase_impl(
                     _staged_oc_comp[_st_tgt] = _oc_comp_d
                 else:
                     _staged_oc_aff[_st_tgt] = _oc_aff_d if _oc_aff_d < 0 else -1
+                if _oc_social_actor_cids.get(_st_tgt):
+                    _staged_oc_cids[_st_tgt] = int(_oc_social_actor_cids[_st_tgt])
             if _staged_oc_comp:
                 pre_social_res["staged_outcome_composure_deltas"] = _staged_oc_comp
             if _staged_oc_aff:
                 pre_social_res["staged_outcome_affinity_deltas"] = _staged_oc_aff
+            if _staged_oc_cids:
+                pre_social_res["staged_outcome_actor_cids"] = _staged_oc_cids
             if isinstance(session, dict):
                 session["_pre_turn_social_res"] = pre_social_res
     for p_dir in (pre_vitals_res.get("stage_directives") or pre_vitals_res.get("directives") or []):

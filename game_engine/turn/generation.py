@@ -1402,7 +1402,7 @@ _COSMETIC_GATED_TEXT_RE = re.compile(
     r"\b(?:"
     r"attack|strike|stab|slash|shoot|punch|kick|threaten|intimidate|ambush|kill|harm|curse|hex"
     r"|leave|exit|walk\s+away|head\s+to|go\s+to|travel|climb|jump|escape|flee|sneak\s+out"
-    r"|sneak|hide|crouch|duck\s+behind|slip\s+past|eavesdrop|spy|pickpocket|steal|pilfer|swipe|pocket|snatch"
+    r"|sneak|hide|crouch|duck\s+behind|slip\s+past|eavesdrop|spy|pickpocket|steal|pilfer|swipe|pocket|snatch|take|grab|loot"
     r"|persuade|convince|bribe|bargain|haggle|negotiate|blackmail|extort|deceive|bluff|lie\s+to|trick|coax|plead"
     r"|probe|interrogate|extract|uncover|confess|secret|alibi|dossier|investigate|search|examine|inspect"
     r"|flirt|seduc\w*|kiss|caress|grope|fondle|undress|strip|wink\s+suggestively|hit\s+on|make\s+out|whisper\s+dirty"

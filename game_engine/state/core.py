@@ -1459,7 +1459,7 @@ def resolve_pre_turn_vitals_and_resources(
                     if isinstance(a, dict)
                     and int(_resolve_action_actor(a).get("user_id") or 0) == pen_uid
                 ]
-                if user_acts and all(a.get("_outcome_mp_penalty_staged") for a in user_acts):
+                if not user_acts or all(a.get("_outcome_mp_penalty_staged") for a in user_acts):
                     continue
                 _, pen_st = _ensure_actor_state(char_by_uid[pen_uid])
                 pen_st["mp_delta"] -= pen_val

@@ -153,7 +153,7 @@ def _safe_int(val: Any, default: int = 0) -> int:
         return default
     try:
         return int(val)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return default
 
 
@@ -312,10 +312,12 @@ def _classify_action_domain(
     label: str,
     intent: str,
     is_combat_capable: bool,
+    skip_spell_strain: bool = False,
 ) -> OutcomeDomain:
-    mp_cost = _safe_int(_read_attr_or_key(act, "mp_cost", 0), 0)
-    if mp_cost > 0:
-        return "spell_strain"
+    if not skip_spell_strain:
+        mp_cost = _safe_int(_read_attr_or_key(act, "mp_cost", 0), 0)
+        if mp_cost > 0:
+            return "spell_strain"
 
     sub_intent = str(_read_attr_or_key(act, "sub_intent", "") or "").strip().lower()
     skill = str(_read_attr_or_key(act, "skill", "") or "").strip().lower()
@@ -406,7 +408,7 @@ def _advance_friction(
     eff_loc = str(location_key or prev_state.location_key or "").strip()
     ticked_locs = prev_state.threat_clock_ticked_locations
 
-    if primary_tier == "free":
+    if is_retry or primary_tier == "free":
         return before, before, "none", False, prev_state
 
     if primary_tier in ("success", "crit_success"):
@@ -597,27 +599,30 @@ def resolve_turn_outcome(
                 intent=intent,
                 is_combat_capable=is_combat_capable,
             )
-            if _DOMAIN_PRIORITY[act_domain] > _DOMAIN_PRIORITY[dominant_domain]:
-                dominant_domain = act_domain
-
             raw_uid = _read_attr_or_key(act, "user_id", None)
             uid = _safe_int(raw_uid, 0) if raw_uid is not None else None
 
             if act_domain == "spell_strain":
                 mp_pen = _compute_action_mp_penalty(act)
-                if mp_pen > 0:
+                if mp_pen == 0:
+                    act_domain = _classify_action_domain(
+                        act,
+                        stat=stat,
+                        label=label,
+                        intent=intent,
+                        is_combat_capable=is_combat_capable,
+                        skip_spell_strain=True,
+                    )
+                elif tier == "partial_success":
                     if uid is not None:
                         mp_by_user[uid] = max(mp_by_user.get(uid, 0), mp_pen)
                     else:
                         unkeyed_mp = max(unkeyed_mp, mp_pen)
-            elif act_domain == "stealth":
-                stealth_alert_delta = max(stealth_alert_delta, 15)
-            elif act_domain == "social":
-                if has_social_composure:
-                    social_composure_delta = min(social_composure_delta, -6)
-                else:
-                    social_affinity_delta = min(social_affinity_delta, -1)
-            elif act_domain == "physical_hazard":
+
+            if _DOMAIN_PRIORITY[act_domain] > _DOMAIN_PRIORITY[dominant_domain]:
+                dominant_domain = act_domain
+
+            if act_domain == "physical_hazard":
                 dmg = _compute_action_hazard_dmg(
                     act,
                     req=req,
@@ -630,9 +635,17 @@ def resolve_turn_outcome(
                         hazard_by_user[uid] = max(hazard_by_user.get(uid, 0), dmg)
                     else:
                         unkeyed_hazard = max(unkeyed_hazard, dmg)
-            else:
-                if not is_time_frozen:
-                    time_penalty_minutes = max(time_penalty_minutes, 10 if req <= 6 else 15)
+            elif tier == "partial_success":
+                if act_domain == "stealth":
+                    stealth_alert_delta = max(stealth_alert_delta, 15)
+                elif act_domain == "social":
+                    if has_social_composure:
+                        social_composure_delta = min(social_composure_delta, -6)
+                    else:
+                        social_affinity_delta = min(social_affinity_delta, -1)
+                elif act_domain != "spell_strain":
+                    if not is_time_frozen:
+                        time_penalty_minutes = max(time_penalty_minutes, 10 if req <= 6 else 15)
 
     hazard_damage = sum(hazard_by_user.values()) + unkeyed_hazard
     mp_penalty = sum(mp_by_user.values()) + unkeyed_mp
