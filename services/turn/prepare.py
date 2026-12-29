@@ -4991,11 +4991,24 @@ async def prepare_and_roll_action(
         "party_recruit",
         "hush_secret",
     })
+    _COMBAT_BINARY_INTENTS = frozenset({
+        "combat_attack",
+        "combat_magic",
+        "combat_tactic",
+        "combat_flee",
+        "combat_spell",
+        "attack",
+    })
     _is_specialized_binary_chk = bool(
         _early_intent_chk in _BINARY_SPECIALIZED_INTENTS
         or _early_sub_chk in _BINARY_SPECIALIZED_INTENTS
         or _early_cat_chk in _BINARY_SPECIALIZED_INTENTS
         or bool(chosen.get("site_action"))
+    )
+    _is_combat_intent_chk = bool(
+        _early_intent_chk in _COMBAT_BINARY_INTENTS
+        or _early_sub_chk in _COMBAT_BINARY_INTENTS
+        or _early_cat_chk in _COMBAT_BINARY_INTENTS
     )
     _flow_chk = _phys_bid_ctx.get("intimacy_flow") if isinstance(_phys_bid_ctx.get("intimacy_flow"), dict) else {}
     _exc_chk = _phys_bid_ctx.get("excitement") if isinstance(_phys_bid_ctx.get("excitement"), dict) else {}
@@ -5060,6 +5073,7 @@ async def prepare_and_roll_action(
         not _in_combat_chk
         and hit_chance is None
         and not _is_combat_spell_action
+        and not _is_combat_intent_chk
         and not child_romance_blocked
         and not _is_specialized_binary_chk
         and not _in_active_intimacy_chk
