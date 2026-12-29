@@ -17,6 +17,7 @@ import { apiCall } from '../api/client';
 import { useTranslation } from 'react-i18next';
 import LanguageSwitcher from '../components/Common/LanguageSwitcher';
 import ThemeSwitcher from '../components/Common/ThemeSwitcher';
+import BackdropSwitcher from '../components/Common/BackdropSwitcher';
 import AcrylicModeSwitcher from '../components/Common/AcrylicModeSwitcher';
 import HikayatLogoIcon from '../components/Common/HikayatLogoIcon';
 import GuestNudgeBanner from '../components/Common/GuestNudgeBanner';
@@ -490,6 +491,7 @@ const DashboardView = ({
             t('dashboard.guest', 'Guest')}
         </span>
         <ThemeSwitcher compact />
+        <BackdropSwitcher isMenu />
         <AcrylicModeSwitcher />
         <LanguageSwitcher settingsHook={settings} />
       </div>

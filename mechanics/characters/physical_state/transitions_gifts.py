@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import copy
 import re
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Mapping, Optional
 
 import db
 from mechanics.characters.persona.core import is_male_gender
@@ -487,10 +487,18 @@ def restore_equipped_outfit(
                 )
             )
 
+            from .continuity import classify_holding_kind, normalize_holding_is_empty
+
             if draw_weapon and snap["holding"]:
                 actors[matched_key]["holding"] = snap["holding"]
             elif not draw_weapon:
-                actors[matched_key]["holding"] = "Empty hands"
+                cur_hold_val = str(actors[matched_key].get("holding") or "").strip()
+                if not normalize_holding_is_empty(cur_hold_val):
+                    h_kind = classify_holding_kind(cur_hold_val, equipped_weapon=snap["holding"])
+                    if h_kind != "portable_prop":
+                        actors[matched_key]["holding"] = "Empty hands"
+                else:
+                    actors[matched_key]["holding"] = "Empty hands"
 
             # Restore canonical/equipped layers (preserving removed accessories within same building)
             if isinstance(cloth, dict):
@@ -637,6 +645,8 @@ def handle_location_transition(
     skip_minutes: int = 0,
     sleep_mode: str = "",
     active_incursion: Any = None,
+    nodes_by_id: Optional[Mapping[str, Any]] = None,
+    actions: Optional[list] = None,
 ) -> dict:
     """Purges location-bound room furniture/props while preserving actor postures, garments, and personal gear."""
     if not isinstance(current_state, dict):
@@ -696,10 +706,37 @@ def handle_location_transition(
             )):
                 actor_copy["posture"] = "Standing / arriving in new area"
 
-            # If actor was holding room furniture/prop from the old room, reset to Empty hands
-            holding = str(actor_copy.get("holding") or "").strip().lower()
-            if holding and holding in old_props:
-                actor_copy["holding"] = "Empty hands"
+            # 3-way holding lifecycle:
+            # - room props drop on room exit
+            # - weapons auto-holster on travel
+            # - portable props persist across travel (umbrella auto-stows indoors unless kept)
+            from .continuity import _has_keep_umbrella_indoor_intent, classify_holding_kind, is_umbrella_item
+
+            raw_holding = str(actor_copy.get("holding") or "").strip()
+            holding_low = raw_holding.lower()
+            if holding_low:
+                if holding_low in old_props:
+                    actor_copy["holding"] = "Empty hands"
+                else:
+                    h_kind = classify_holding_kind(raw_holding, room_props=old_props)
+                    if h_kind == "weapon":
+                        actor_copy["holding"] = "Empty hands"
+                    elif h_kind == "portable_prop" and is_umbrella_item(raw_holding):
+                        try:
+                            from mechanics.world.calendar import is_scene_sheltered_or_indoor
+
+                            _dst_node = nodes_by_id.get(str(new_node_id or "").strip()) if isinstance(nodes_by_id, Mapping) else None
+                            _dst_indoor = bool(
+                                is_scene_sheltered_or_indoor(
+                                    session if isinstance(session, dict) else None,
+                                    current_node=_dst_node if isinstance(_dst_node, Mapping) else None,
+                                    location=str(new_loc or ""),
+                                )
+                            )
+                            if _dst_indoor and not _has_keep_umbrella_indoor_intent(actions):
+                                actor_copy["holding"] = "Empty hands"
+                        except Exception:
+                            pass
 
             # Clear room-specific relative position anchor and stale posture qualifier upon room transition
             actor_copy.pop("relative_position", None)
@@ -797,6 +834,7 @@ def handle_location_transition(
             new_node_id=new_node_id,
             old_loc=old_loc,
             new_loc=new_loc,
+            nodes_by_id=nodes_by_id,
         )
     )
     resolved_scen = str(eff_session.get("scenario") or eff_session.get("scenario_key") or "fantasy")

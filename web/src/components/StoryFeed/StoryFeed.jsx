@@ -1,6 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useStreamingSelector } from '../../context/StreamingContext';
+import CombatInitiativeRail from './CombatInitiativeRail';
+import CombatModifiersStrip from './CombatModifiersStrip';
+import CombatReportCard from './CombatReportCard';
 import HistoryCard, { formatNarrative } from './HistoryCard';
 import LiveStreamingSection from './LiveStreamingSection';
 import SceneImageCard from './SceneImageCard';
@@ -43,6 +46,7 @@ const StoryFeed = ({
   onToggleReadAloudTurn = null,
   onPlayAllFromStory = null,
   onStopSpeech = null,
+  combatPreviewPriority = 0,
 }) => {
   const { t } = useTranslation();
   const scrollContainerRef = useRef(null);
@@ -142,12 +146,54 @@ const StoryFeed = ({
     return () => cancelAnimationFrame(rafId);
   }, [currentScene?.id, histList.length, currentNar, processing, readingMode]);
 
-  const rawMonsters =
-    currentScene?.nearby_enemies || currentScene?.monsters || [];
-  const activeMonsters = Array.isArray(rawMonsters)
-    ? rawMonsters.filter((m) => m && m.name)
-    : [];
+  const rawMonsters = useMemo(
+    () => currentScene?.nearby_enemies || currentScene?.monsters || [],
+    [currentScene?.nearby_enemies, currentScene?.monsters]
+  );
+  const activeMonsters = useMemo(
+    () => (Array.isArray(rawMonsters) ? rawMonsters.filter((m) => m && m.name) : []),
+    [rawMonsters]
+  );
   const conversationLock = currentScene?.conversation_lock;
+
+  const enrichedPredictedOrder = useMemo(() => {
+    const rawOrder = Array.isArray(currentScene?.predicted_initiative)
+      ? currentScene.predicted_initiative
+      : [];
+    if (rawOrder.length === 0) return [];
+
+    const rosterByName = new Map();
+    const registerActor = (actor) => {
+      if (!actor || typeof actor !== 'object') return;
+      const key = String(actor.name || actor.character_name || '').trim().toLowerCase();
+      if (key && !rosterByName.has(key)) {
+        rosterByName.set(key, actor);
+      }
+    };
+
+    registerActor(currentScene?.character);
+    (Array.isArray(currentScene?.party_members) ? currentScene.party_members : []).forEach(registerActor);
+    (Array.isArray(currentScene?.party_npcs) ? currentScene.party_npcs : []).forEach(registerActor);
+    (Array.isArray(rawMonsters) ? rawMonsters : []).forEach(registerActor);
+
+    return rawOrder.map((entry) => {
+      if (!entry || typeof entry !== 'object') return entry;
+      const match = rosterByName.get(String(entry.name || '').trim().toLowerCase());
+      if (!match) return entry;
+      return {
+        ...entry,
+        hp: entry.hp ?? match.hp,
+        max_hp: entry.max_hp ?? match.max_hp,
+        status_effects: entry.status_effects ?? match.status_effects,
+      };
+    });
+  }, [
+    currentScene?.predicted_initiative,
+    currentScene?.character,
+    currentScene?.party_members,
+    currentScene?.party_npcs,
+    rawMonsters,
+  ]);
 
   return (
     <div className="flex flex-col flex-auto min-h-0 max-h-full w-full min-w-0 relative z-10">
@@ -187,6 +233,18 @@ const StoryFeed = ({
                 </span>
               </div>
             </div>
+
+            <CombatInitiativeRail
+              predictedOrder={enrichedPredictedOrder}
+              previewPriority={combatPreviewPriority}
+              showEnemyIntent={showEnemyIntent}
+              showPercentages={showPercentages}
+              showEnemyHp={showEnemyHp}
+            />
+            <CombatModifiersStrip
+              modifierChips={currentScene?.combat_context?.modifier_chips || []}
+              showPercentages={showPercentages}
+            />
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 divide-y sm:divide-y-0 divide-red-500/20">
               {activeMonsters.map((monster, mIdx) => {
@@ -574,6 +632,14 @@ const StoryFeed = ({
                     onToggleReadAloudTurn ? () => onToggleReadAloudTurn(entry, turnKey) : null
                   }
                 />
+                {(entry?.combat_report || entry?.outcome?.combat_report) && (
+                  <CombatReportCard
+                    report={entry.combat_report || entry.outcome.combat_report}
+                    isLatest={isLast}
+                    scenario={currentScene?.scenario}
+                    showPercentages={showPercentages}
+                  />
+                )}
               </div>
             );
           })}

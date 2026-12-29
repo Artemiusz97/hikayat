@@ -33,6 +33,82 @@ from .models import (
 )
 
 
+def _commit_vitals_ledger_if_authoritative(
+    session_id: int,
+    outcome: Any,
+    uid_char_cache: Dict[Any, Any],
+    party: Optional[List[Any]] = None,
+) -> bool:
+    """Commit `outcome['_vitals_ledger']` end_hp/end_temp_hp/end_mp exactly once inside an active UnitOfWork."""
+    if not isinstance(outcome, dict) or outcome.get("_combat_vitals_committed"):
+        return False
+    raw_ledger = outcome.get("_vitals_ledger")
+    if not isinstance(raw_ledger, dict):
+        return False
+    if not raw_ledger and not outcome.get("_combat_vitals_authoritative"):
+        return False
+    for raw_key, entry in raw_ledger.items():
+        if not isinstance(entry, dict):
+            continue
+        cid_raw = entry.get("character_id", raw_key)
+        try:
+            cid = int(cid_raw)
+        except (TypeError, ValueError):
+            continue
+        uid_raw = entry.get("user_id")
+        uid_int: Optional[int] = None
+        if uid_raw is not None:
+            try:
+                uid_int = int(uid_raw)
+            except (TypeError, ValueError):
+                uid_int = None
+        cached_char = uid_char_cache.get(uid_int) if uid_int is not None else None
+        if not isinstance(cached_char, dict) and cid > 0:
+            cached_char = db.get_character_by_id(cid)
+            if isinstance(cached_char, dict) and cached_char.get("user_id") is not None:
+                uid_int = int(cached_char["user_id"])
+                uid_char_cache[uid_int] = cached_char
+        if uid_int is None:
+            continue
+        target_cid = int(cached_char["id"]) if isinstance(cached_char, dict) and cached_char.get("id") else cid
+        base_max_hp = int((cached_char or {}).get("max_hp", 100) or 100)
+        base_max_mp = int((cached_char or {}).get("max_mp", 50) or 50)
+        eff_max_hp = max(
+            1,
+            int(entry.get("effective_max_hp") if entry.get("effective_max_hp") is not None else base_max_hp),
+        )
+        eff_max_mp = max(
+            0,
+            int(entry.get("effective_max_mp") if entry.get("effective_max_mp") is not None else base_max_mp),
+        )
+        end_hp = max(0, min(eff_max_hp, int(entry.get("end_hp", base_max_hp) or 0)))
+        end_temp_hp = max(0, int(entry.get("end_temp_hp", 0) or 0))
+        end_mp = max(0, min(eff_max_mp, int(entry.get("end_mp", base_max_mp) or 0)))
+        db.update_character_fields(
+            uid_int,
+            session_id=session_id,
+            character_id=target_cid,
+            hp=end_hp,
+            temp_hp=end_temp_hp,
+            mp=end_mp,
+        )
+        if isinstance(uid_char_cache.get(uid_int), dict):
+            uid_char_cache[uid_int]["hp"] = end_hp
+            uid_char_cache[uid_int]["temp_hp"] = end_temp_hp
+            uid_char_cache[uid_int]["mp"] = end_mp
+        for p_entry in (party or ()):
+            p_char = p_entry[0] if isinstance(p_entry, (tuple, list)) and p_entry else p_entry
+            if isinstance(p_char, dict) and (
+                (p_char.get("id") is not None and int(p_char["id"]) == target_cid)
+                or (uid_int is not None and p_char.get("user_id") is not None and int(p_char["user_id"]) == uid_int)
+            ):
+                p_char["hp"] = end_hp
+                p_char["temp_hp"] = end_temp_hp
+                p_char["mp"] = end_mp
+    outcome["_combat_vitals_committed"] = True
+    return True
+
+
 def _resolve_sync_academic_picks_batch(
     session_id: int,
     fallback_user_id: int,
@@ -1943,6 +2019,38 @@ async def _resolve_action_inner(
             if (_acad_post_day, _acad_post_min) > (_acad_pre_day, _acad_pre_min):
                 try:
                     from mechanics.academics import attendance as _acad_att_res
+                    _is_ext_turn_acad = (
+                        isinstance(outcome, dict)
+                        and str(
+                            outcome.get("terminal_outcome")
+                            or (outcome.get("combat_report") or {}).get("outcome")
+                            or ""
+                        ).strip().lower()
+                        == "defeat_extracted"
+                    )
+                    if _is_ext_turn_acad:
+                        # File pass-exempt medical excuse BEFORE missed-session detection so
+                        # school-hours extraction isn't penalized as 'skipped' (-4.0/-6.0 pts).
+                        _ext_lead_uid = int(user_id or 0)
+                        if party:
+                            _p0 = party[0][0] if isinstance(party[0], (tuple, list)) and party[0] else party[0]
+                            if isinstance(_p0, dict) and _p0.get("user_id") is not None:
+                                _ext_lead_uid = int(_p0["user_id"])
+                        if _ext_lead_uid > 0:
+                            _pre_ext_day_acad = int(outcome.get("_combat_pre_ext_day") or _acad_pre_day)
+                            _pre_ext_min_raw = outcome.get("_combat_pre_ext_minute")
+                            _pre_ext_min_acad = int(
+                                _pre_ext_min_raw if _pre_ext_min_raw is not None else _acad_pre_min
+                            )
+                            _acad_att_res.file_medical_excuse_for_extraction(
+                                session_id,
+                                _ext_lead_uid,
+                                current_day=_pre_ext_day_acad,
+                                current_minute=_pre_ext_min_acad,
+                                turn_number=target_turn,
+                                session=session,
+                                persist_db=True,
+                            )
                     _acad_in_combat = bool(
                         game_engine.get_active_enemies(outcome if isinstance(outcome, dict) else session)
                         or game_engine.get_active_enemies(session)
@@ -2185,6 +2293,8 @@ async def _resolve_action_inner(
                 or outcome.get("_staged_domain_vitals")
                 or outcome.get("_party_defeated_notice")
                 or outcome.get("_intimacy_vitals_applied")
+                or outcome.get("_vitals_ledger")
+                or outcome.get("_combat_vitals_authoritative")
                 or outcome.get("fulfilled_commitments")
             ))
             or any(
@@ -2294,10 +2404,21 @@ async def _resolve_action_inner(
         for _vs_uid, _vs_effs, _vs_sid, _vs_cid in _coalesced_vitals_status.values():
             db.set_status_effects(_vs_uid, _vs_effs, session_id=_vs_sid, character_id=_vs_cid)
 
+        _ledger_authoritative = isinstance(outcome, dict) and bool(
+            outcome.get("_combat_vitals_authoritative")
+            or outcome.get("_combat_vitals_committed")
+            or isinstance(outcome.get("_vitals_ledger"), dict)
+        )
         _hp_delta_accepts_char = _callable_accepts_kwarg(db.apply_hp_mp_delta, "char")
         for _dw_kind, _dw_payload in deferred_tail_writes_local:
             if _dw_kind == "vitals_hp_mp":
                 _vh_uid, _vh_hp, _vh_mp, _vh_gold, _vh_thp, _vh_sid, _vh_cid, _vh_pre_char = _dw_payload
+                if _ledger_authoritative:
+                    _vh_hp = 0
+                    _vh_mp = 0
+                    _vh_thp = 0
+                    if not _vh_gold:
+                        continue
                 _vh_kwargs: Dict[str, Any] = {"character_id": _vh_cid, "session_id": _vh_sid}
                 _vh_base = (
                     _fresh_pre_vitals_chars.get(int(_vh_uid), _vh_pre_char)
@@ -2320,25 +2441,32 @@ async def _resolve_action_inner(
                     and int(_vh_uid) in uid_char_cache
                     and isinstance(uid_char_cache[int(_vh_uid)], dict)
                 ):
-                    for _vk in ("hp", "mp", "temp_hp", "gold"):
+                    _res_sync_keys = ("gold",) if _ledger_authoritative else ("hp", "mp", "temp_hp", "gold")
+                    for _vk in _res_sync_keys:
                         if _vk in _vh_res:
                             uid_char_cache[int(_vh_uid)][_vk] = _vh_res[_vk]
 
+        _commit_vitals_ledger_if_authoritative(session_id, outcome, uid_char_cache, party=party)
+
         _regen_accepts_char = _callable_accepts_kwarg(db.apply_turn_regen, "char")
-        for _dw_kind, _dw_payload in deferred_tail_writes_local:
-            if _dw_kind == "regen":
-                for _rg_uid, _rg_sid, _rg_cid in _dw_payload:
-                    _rg_kwargs: Dict[str, Any] = {}
-                    if _rg_sid is not None or _rg_cid is not None:
-                        _rg_kwargs["session_id"] = _rg_sid
-                        _rg_kwargs["character_id"] = _rg_cid
-                    if _regen_accepts_char and _rg_uid is not None and int(_rg_uid) in uid_char_cache:
-                        _rg_kwargs["char"] = uid_char_cache[int(_rg_uid)]
-                    _rg_res = db.apply_turn_regen(_rg_uid, **_rg_kwargs)
-                    if isinstance(_rg_res, dict) and _rg_uid is not None and int(_rg_uid) in uid_char_cache and isinstance(uid_char_cache[int(_rg_uid)], dict):
-                        for _rk in ("hp", "mp", "temp_hp", "gold"):
-                            if _rk in _rg_res:
-                                uid_char_cache[int(_rg_uid)][_rk] = _rg_res[_rk]
+        if not (
+            isinstance(outcome, dict)
+            and (outcome.get("_combat_vitals_committed") or outcome.get("_combat_vitals_authoritative"))
+        ):
+            for _dw_kind, _dw_payload in deferred_tail_writes_local:
+                if _dw_kind == "regen":
+                    for _rg_uid, _rg_sid, _rg_cid in _dw_payload:
+                        _rg_kwargs: Dict[str, Any] = {}
+                        if _rg_sid is not None or _rg_cid is not None:
+                            _rg_kwargs["session_id"] = _rg_sid
+                            _rg_kwargs["character_id"] = _rg_cid
+                        if _regen_accepts_char and _rg_uid is not None and int(_rg_uid) in uid_char_cache:
+                            _rg_kwargs["char"] = uid_char_cache[int(_rg_uid)]
+                        _rg_res = db.apply_turn_regen(_rg_uid, **_rg_kwargs)
+                        if isinstance(_rg_res, dict) and _rg_uid is not None and int(_rg_uid) in uid_char_cache and isinstance(uid_char_cache[int(_rg_uid)], dict):
+                            for _rk in ("hp", "mp", "temp_hp", "gold"):
+                                if _rk in _rg_res:
+                                    uid_char_cache[int(_rg_uid)][_rk] = _rg_res[_rk]
 
         # 2) Remaining deferred apply_outcome tail writes (zero-SELECT physical state / timestamp / coalesced session fields)
         _phys_tables_changed = False
@@ -2392,6 +2520,28 @@ async def _resolve_action_inner(
                                     f_sess[_ek] = _ev
                         else:
                             f_sess[_su_k] = _su_v
+
+        if isinstance(outcome, dict) and isinstance(outcome.get("_combat_wear_events"), list) and outcome["_combat_wear_events"]:
+            from mechanics.characters.physical_state import upsert_actor_physical_state as _upsert_combat_wear
+            _persisted_any_wear = False
+            for _w_ev_res in outcome["_combat_wear_events"]:
+                if isinstance(_w_ev_res, dict) and _w_ev_res.get("actor"):
+                    _w_garms = (
+                        dict(_w_ev_res["garments"])
+                        if isinstance(_w_ev_res.get("garments"), dict) and _w_ev_res["garments"]
+                        else None
+                    )
+                    _upsert_combat_wear(
+                        session_id,
+                        str(_w_ev_res["actor"]),
+                        {"composure": str(_w_ev_res.get("composure") or "disheveled"), "actor_type": "player"},
+                        garments=_w_garms,
+                        conn=uow_conn,
+                    )
+                    _persisted_any_wear = True
+            if _persisted_any_wear:
+                _phys_tables_changed = True
+                outcome["_combat_wear_persisted"] = True
 
         try:
             _sps_kwargs: Dict[str, Any] = {}
@@ -2766,6 +2916,151 @@ async def _resolve_action_inner(
         combat_log = outcome.get("combat_log") or outcome.get("_combat_log")
         if combat_log:
             history_entry["combat_log"] = combat_log
+        combat_report = outcome.get("combat_report") if isinstance(outcome.get("combat_report"), dict) else None
+        if combat_report is not None:
+            _rep_outcome = str(combat_report.get("outcome") or "").strip()
+            if _rep_outcome and _rep_outcome != "ongoing" and not outcome.get("_combat_ended_event_persisted"):
+                try:
+                    from mechanics.combat.bridge import emit_combat_event
+                    from mechanics.narrative.scene.events import CombatEndedEvent
+
+                    _ev_report = dict(combat_report)
+                    _ev_report["mode"] = "combat_contextual"
+                    _dead_ev = list(outcome.get("_dead_enemies") or ())
+                    if not _dead_ev:
+                        _dead_ev = [
+                            {"name": e.get("name")}
+                            for e in (combat_report.get("enemies") or ())
+                            if isinstance(e, dict) and e.get("status") == "defeated" and e.get("name")
+                        ]
+                    if _dead_ev:
+                        _ev_report.setdefault("defeated_enemies", _dead_ev)
+                        _ev_report.setdefault("killed_enemies", _dead_ev)
+                    _ev_report["b17_already_neutralized"] = bool(outcome.get("_b17_neutralized"))
+                    _ev_report["evidence_already_extracted"] = bool(outcome.get("_pocket_evidence_extracted"))
+                    if outcome.get("_combat_max_noise_level"):
+                        _ev_report["_combat_max_noise_level"] = int(outcome["_combat_max_noise_level"])
+                    if isinstance(outcome.get("_combat_stealth_state"), dict):
+                        _ev_report["_combat_stealth_state"] = dict(outcome["_combat_stealth_state"])
+                    if isinstance(outcome.get("_combat_wear_events"), list) and outcome["_combat_wear_events"]:
+                        _ev_report["_combat_wear_events"] = [dict(ev) for ev in outcome["_combat_wear_events"] if isinstance(ev, dict)]
+                        if outcome.get("_combat_wear_persisted"):
+                            _ev_report["_combat_wear_persisted"] = True
+                    for _pc_key in (
+                        "_combat_enemies_snapshot",
+                        "_combat_non_lethal_ko",
+                        "_combat_was_provoked",
+                        "_combat_is_self_defense",
+                        "_combat_is_face_concealed",
+                        "_combat_pre_ext_day",
+                        "_combat_pre_ext_minute",
+                        "_combat_origin_location",
+                    ):
+                        if _pc_key in outcome and outcome[_pc_key] is not None:
+                            _ev_report[_pc_key] = outcome[_pc_key]
+                    if isinstance(combat_report.get("extraction"), dict):
+                        _ext_copy = dict(combat_report["extraction"])
+                        _ext_copy["medical_excuse_filed"] = False
+                        _ext_copy["threat_clock_delta"] = 0
+                        _ev_report["extraction"] = _ext_copy
+                    if isinstance(_ev_report.get("world_impacts"), list):
+                        _preview_hook3_prefixes = (
+                            "witness_",
+                            "peerpulse_",
+                            "threat_clock_up_",
+                            "threat_clock_down_",
+                            "medical_excuse_",
+                        )
+                        _ev_report["world_impacts"] = [
+                            _wi
+                            for _wi in _ev_report["world_impacts"]
+                            if not (
+                                isinstance(_wi, dict)
+                                and _wi.get("source") == "world_bridge"
+                                and any(str(_wi.get("id") or "").startswith(_p) for _p in _preview_hook3_prefixes)
+                            )
+                        ]
+                    _ev_report.setdefault(
+                        "current_location",
+                        str(
+                            (combat_report.get("extraction") or {}).get("from_location")
+                            or (combat_report.get("retreat") or {}).get("from_location")
+                            or outcome.get("location")
+                            or session.get("current_location")
+                            or ""
+                        ),
+                    )
+                    _dead_ev_names_low = {
+                        str((de.get("name") if isinstance(de, dict) else de) or "").strip().lower()
+                        for de in _dead_ev
+                        if str((de.get("name") if isinstance(de, dict) else de) or "").strip()
+                    }
+                    _raw_witness_npcs = outcome.get("npcs_present")
+                    if _raw_witness_npcs is None:
+                        _raw_witness_npcs = session.get("current_npcs")
+                    _surviving_witnesses = [
+                        npc
+                        for npc in (_raw_witness_npcs or ())
+                        if isinstance(npc, dict)
+                        and str(npc.get("name") or "").strip().lower() not in _dead_ev_names_low
+                        and not npc.get("is_summon")
+                    ]
+                    _battle_node_id = str(
+                        outcome.get("_combat_origin_node_id")
+                        or (snapshot.get("pre_turn") or {}).get("current_node_id")
+                        or session.get("current_node_id")
+                        or outcome.get("current_node_id")
+                        or ""
+                    )
+                    _party_uids_ev = [
+                        int((p_e[0] if isinstance(p_e, (tuple, list)) and p_e else p_e)["user_id"])
+                        for p_e in (party or ())
+                        if isinstance((p_e[0] if isinstance(p_e, (tuple, list)) and p_e else p_e), dict)
+                        and (p_e[0] if isinstance(p_e, (tuple, list)) and p_e else p_e).get("user_id") is not None
+                    ]
+                    emit_combat_event(
+                        CombatEndedEvent(
+                            session_id=int(session_id),
+                            turn=int(target_turn),
+                            outcome=_rep_outcome,
+                            combat_report=_ev_report,
+                            location_node_id=_battle_node_id,
+                            party_uids=_party_uids_ev,
+                            surviving_witnesses=_surviving_witnesses,
+                            persist_db=True,
+                        )
+                    )
+                    if isinstance(_ev_report.get("world_impacts"), list):
+                        combat_report["world_impacts"] = list(_ev_report["world_impacts"])
+                    if isinstance(_ev_report.get("extraction"), dict) and isinstance(combat_report.get("extraction"), dict):
+                        combat_report["extraction"]["medical_excuse_filed"] = bool(
+                            _ev_report["extraction"].get("medical_excuse_filed")
+                        )
+                        combat_report["extraction"]["threat_clock_delta"] = int(
+                            _ev_report["extraction"].get("threat_clock_delta") or 0
+                        )
+                    if _ev_report.get("evidence_recovered"):
+                        _rew_mut = combat_report.setdefault("rewards", {})
+                        if isinstance(_rew_mut, dict):
+                            _clues_mut = list(_rew_mut.get("clues_recovered") or ())
+                            _seen_clue_low = {
+                                str(c.get("title") or "").strip().lower()
+                                for c in _clues_mut
+                                if isinstance(c, dict) and str(c.get("title") or "").strip()
+                            }
+                            for _ev_cl in _ev_report["evidence_recovered"]:
+                                if isinstance(_ev_cl, dict) and _ev_cl.get("title"):
+                                    _ct = str(_ev_cl["title"]).strip()
+                                    if _ct.lower() not in _seen_clue_low:
+                                        _seen_clue_low.add(_ct.lower())
+                                        _clues_mut.append({"title": _ct})
+                            _rew_mut["clues_recovered"] = _clues_mut
+                    outcome["_combat_ended_event_persisted"] = True
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception as _ce_err:
+                    log.warning("CombatEndedEvent persistence failed for session %s: %s", session_id, _ce_err)
+            history_entry["combat_report"] = copy.deepcopy(combat_report)
         if outcome.get("_enemy_attack_notice"):
             history_entry["enemy_attack_notice"] = outcome["_enemy_attack_notice"]
         if outcome.get("intimate_update"):
@@ -2794,6 +3089,8 @@ async def _resolve_action_inner(
             f_sess["history"] = built_hist
             f_sess["turn_count"] = target_turn
             f_sess["world_pulse"] = wp_payload
+            if combat_report is not None:
+                f_sess["latest_combat_report"] = copy.deepcopy(combat_report)
             if isinstance(_epoch_to_save, dict):
                 f_sess["prompt_epoch"] = _epoch_to_save
             if _prewarm_next_ch_to_save is not None:
@@ -2861,6 +3158,8 @@ async def _resolve_action_inner(
             final_extra["_birthday_gift_turn_rows"] = _bg_rows[-30:]
         if isinstance(_epoch_to_save, dict):
             final_extra["prompt_epoch"] = _epoch_to_save
+        if combat_report is not None:
+            final_extra["latest_combat_report"] = copy.deepcopy(combat_report)
         if _prewarm_next_ch_to_save is not None:
             final_extra["_last_prewarmed_chapter"] = _prewarm_next_ch_to_save
         final_sess_fields: Dict[str, Any] = dict(_merged_sess_kwargs)
@@ -2986,6 +3285,14 @@ async def _resolve_action_inner(
                 f_sess["calendar_state"] = dict(base_cal_state)
             if isinstance(session, dict):
                 session["calendar_state"] = dict(base_cal_state)
+        if isinstance(outcome, dict) and outcome.get("_combat_acoustic_dirty") and isinstance(outcome.get("_combat_stealth_state"), dict):
+            final_sess_fields["stealth_state"] = copy.deepcopy(outcome["_combat_stealth_state"])
+            if isinstance(f_sess, dict):
+                f_sess["stealth_state"] = copy.deepcopy(outcome["_combat_stealth_state"])
+            if isinstance(session, dict):
+                session["stealth_state"] = copy.deepcopy(outcome["_combat_stealth_state"])
+        if isinstance(outcome, dict) and "_next_combat_round" in outcome:
+            final_extra["combat_round"] = outcome["_next_combat_round"]
         combined_final_extra = {**_merged_sess_extra, **final_extra}
         if combined_final_extra:
             final_sess_fields["extra"] = combined_final_extra
@@ -3545,6 +3852,7 @@ async def _resolve_action_inner(
         next_narrative=next_narrative,
         cleaned_choices=cleaned_choices,
         season_arrival_toast=_season_toast_holder[0],
+        combat_report=outcome.get("combat_report") if isinstance(outcome, dict) and isinstance(outcome.get("combat_report"), dict) else None,
     )
 
 
@@ -3780,4 +4088,9 @@ async def retry_narration(
         next_narrative=next_narrative,
         cleaned_choices=cleaned_choices,
         season_arrival_toast=None,
+        combat_report=(
+            saved_retry_session.get("latest_combat_report")
+            if isinstance(saved_retry_session, dict) and isinstance(saved_retry_session.get("latest_combat_report"), dict)
+            else None
+        ),
     )

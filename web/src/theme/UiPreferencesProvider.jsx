@@ -6,6 +6,7 @@ import {
   syncCustomFontFaces,
 } from '../utils/fonts';
 import { configureAudio } from '../utils/audioEngine';
+import { DEFAULT_BACKDROP_MODE, isValidBackdropMode } from './backgrounds';
 
 const STORAGE_KEY = 'hikayat_ui_prefs_v1';
 export const PREFS_VERSION = 2;
@@ -127,6 +128,7 @@ const DEFAULT_PREFS = {
   acrylicOpacity: DEFAULT_ACRYLIC_OPACITY,
   textScale: DEFAULT_TEXT_SCALE,
   illustratedBackdrops: true,
+  backdropMode: DEFAULT_BACKDROP_MODE,
   readingMode: 'continuous',
   clockFormat: DEFAULT_CLOCK_FORMAT,
   timeSkipControl: DEFAULT_TIME_SKIP_CONTROL,
@@ -175,6 +177,9 @@ export const readStoredPrefs = () => {
       typeof parsed.illustratedBackdrops === 'boolean'
         ? parsed.illustratedBackdrops
         : DEFAULT_PREFS.illustratedBackdrops;
+    const backdropMode = isValidBackdropMode(parsed.backdropMode)
+      ? parsed.backdropMode
+      : DEFAULT_PREFS.backdropMode;
     const rawReadingMode = READING_MODES.includes(parsed.readingMode)
       ? parsed.readingMode
       : DEFAULT_PREFS.readingMode;
@@ -307,6 +312,7 @@ export const readStoredPrefs = () => {
       acrylicOpacity,
       textScale,
       illustratedBackdrops,
+      backdropMode,
       readingMode,
       clockFormat,
       timeSkipControl,
@@ -445,6 +451,22 @@ export const UiPreferencesProvider = ({ children }) => {
       prev.illustratedBackdrops === next
         ? prev
         : { ...prev, illustratedBackdrops: next }
+    );
+  }, []);
+
+  const setBackdropMode = useCallback((mode) => {
+    if (!isValidBackdropMode(mode)) return;
+    setPrefs((prev) =>
+      prev.backdropMode === mode ? prev : { ...prev, backdropMode: mode }
+    );
+  }, []);
+
+  const selectBackdrop = useCallback((mode) => {
+    if (!isValidBackdropMode(mode)) return;
+    setPrefs((prev) =>
+      prev.backdropMode === mode && prev.illustratedBackdrops === true
+        ? prev
+        : { ...prev, backdropMode: mode, illustratedBackdrops: true }
     );
   }, []);
 
@@ -724,6 +746,9 @@ export const UiPreferencesProvider = ({ children }) => {
       refreshCustomFonts,
       illustratedBackdrops: prefs.illustratedBackdrops,
       setIllustratedBackdrops,
+      backdropMode: prefs.backdropMode,
+      setBackdropMode,
+      selectBackdrop,
       readingMode: prefs.readingMode,
       setReadingMode,
       clockFormat: prefs.clockFormat,
@@ -783,6 +808,8 @@ export const UiPreferencesProvider = ({ children }) => {
       setUiFont,
       setNarrationFont,
       setIllustratedBackdrops,
+      setBackdropMode,
+      selectBackdrop,
       setReadingMode,
       setClockFormat,
       setTimeSkipControl,

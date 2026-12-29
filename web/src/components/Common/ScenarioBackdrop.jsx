@@ -3,18 +3,33 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   BACKGROUND_URLS,
   TIME_OF_DAY_GRADES,
-  resolveScenarioBackdrop,
+  isTrueColorBackdrop,
+  resolveActiveBackdropId,
+  resolveBackdropTone,
   resolveTimeOfDayPhase,
 } from '../../theme/backgrounds';
+import { useOptionalTheme } from '../../theme/ThemeProvider';
 import { useUiPreferences } from '../../theme/UiPreferencesProvider';
 import WeatherParticlesOverlay from './WeatherParticlesOverlay';
 
 const CROSSFADE_EASE = [0.22, 1, 0.36, 1];
 
-const ScenarioBackdrop = ({ session = null, isMenu = false }) => {
-  const { ambientSceneBackdrop, illustratedBackdrops, weatherAmbientParticles } = useUiPreferences();
+const ScenarioBackdrop = ({ session = null, isMenu = false, activeTheme = null }) => {
+  const themeCtx = useOptionalTheme();
+  const effectiveTheme = activeTheme ?? themeCtx?.activeTheme ?? null;
+  const {
+    ambientSceneBackdrop,
+    backdropMode,
+    illustratedBackdrops,
+    weatherAmbientParticles,
+  } = useUiPreferences();
 
-  const backdropId = resolveScenarioBackdrop(isMenu ? null : session);
+  const backdropId = resolveActiveBackdropId({
+    session,
+    isMenu,
+    activeTheme: effectiveTheme,
+    backdropMode,
+  });
   const nextUrl = BACKGROUND_URLS[backdropId] || BACKGROUND_URLS.menu;
 
   const [layerState, setLayerState] = useState(() => ({
@@ -43,10 +58,34 @@ const ScenarioBackdrop = ({ session = null, isMenu = false }) => {
     });
   };
 
+  const sceneImageUrl =
+    !isMenu && ambientSceneBackdrop && session?.scene_image_url
+      ? session.scene_image_url
+      : null;
+
+  const showAmbientScene = Boolean(sceneImageUrl && !failedUrls.has(sceneImageUrl));
+  const backdropTone = illustratedBackdrops
+    ? resolveBackdropTone(backdropId, { hasAmbientScene: showAmbientScene })
+    : null;
+
+  useEffect(() => {
+    const root = document.documentElement;
+    if (backdropTone) {
+      root.dataset.backdropTone = backdropTone;
+    } else {
+      delete root.dataset.backdropTone;
+    }
+    return () => {
+      delete root.dataset.backdropTone;
+    };
+  }, [backdropTone]);
+
   if (!illustratedBackdrops) {
     return (
       <div
         aria-hidden="true"
+        data-backdrop-id="pattern"
+        data-backdrop-tone="pattern"
         className="hk-backdrop-root fixed inset-0 -z-10 pointer-events-none select-none overflow-hidden"
       >
         <div className="hk-pattern-backdrop absolute inset-0" />
@@ -55,12 +94,8 @@ const ScenarioBackdrop = ({ session = null, isMenu = false }) => {
     );
   }
 
-  const sceneImageUrl =
-    !isMenu && ambientSceneBackdrop && session?.scene_image_url
-      ? session.scene_image_url
-      : null;
-
-  const timePhase = isMenu
+  const skipTimeGrade = isMenu || isTrueColorBackdrop(backdropId);
+  const timePhase = skipTimeGrade
     ? 'neutral'
     : resolveTimeOfDayPhase(
         session?.formatted_time,
@@ -77,11 +112,11 @@ const ScenarioBackdrop = ({ session = null, isMenu = false }) => {
   const showCurrent =
     layerState.currentUrl && !failedUrls.has(layerState.currentUrl);
 
-  const showAmbientScene = sceneImageUrl && !failedUrls.has(sceneImageUrl);
-
   return (
     <div
       aria-hidden="true"
+      data-backdrop-id={backdropId}
+      data-backdrop-tone={backdropTone || 'pattern'}
       className="hk-backdrop-root fixed inset-0 -z-10 pointer-events-none select-none overflow-hidden"
     >
       {showPrevious && (

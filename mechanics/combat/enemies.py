@@ -594,7 +594,7 @@ def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_n
         "affixes": affixes,
         "intent": initial_intent,
         "intent_code": initial_intent_code,
-        "weapon_profile": get_enemy_weapon_profile(arch_name),
+        "weapon_profile": get_enemy_weapon_profile(arch_name, tier_rank=tier_rank),
         "armor_profile": get_enemy_armor_profile(arch_name),
         "hp": max_hp,
         "max_hp": max_hp,

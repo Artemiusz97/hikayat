@@ -30,6 +30,7 @@ ANOMALOUS_STARTER_CLASSES_PATH: Path = CHARACTERS_DIR / "anomalous_starter_class
 CLASS_WEAPON_LOCALES_PATH: Path = CHARACTERS_DIR / "class_weapon_locales.json"
 STARTING_WEAPONS_PATH: Path = CHARACTERS_DIR / "starting_weapons.json"
 NAMEGEN_DATA_PATH: Path = CHARACTERS_DIR / "namegen_data.json"
+PHYSICAL_CONTINUITY_LEXICON_PATH: Path = CHARACTERS_DIR / "physical_continuity_lexicon.json"
 
 # Locations
 LOCATIONS_SEED_DIR: Path = LOCATIONS_DIR / "seeds"
@@ -79,6 +80,7 @@ ALL_CATALOG_PATHS: Dict[str, Path] = {
     "world_events": WORLD_EVENTS_PATH,
     "high_school_semester_arcs": HIGH_SCHOOL_SEMESTER_ARCS_PATH,
     "calendar_weather": CALENDAR_WEATHER_PATH,
+    "physical_continuity_lexicon": PHYSICAL_CONTINUITY_LEXICON_PATH,
     "festivals": FESTIVALS_PATH,
     "seasonal_mechanics": SEASONAL_MECHANICS_PATH,
     "folklore_codex": FOLKLORE_CODEX_DIR,
@@ -788,6 +790,12 @@ def load_calendar_weather_catalog() -> Dict[str, Any]:
 
 
 @functools.lru_cache(maxsize=1)
+def load_physical_continuity_lexicon() -> Dict[str, Any]:
+    """Load and cache the Layer-1 5-locale physical continuity lexicon."""
+    return _read_json_file(PHYSICAL_CONTINUITY_LEXICON_PATH)
+
+
+@functools.lru_cache(maxsize=1)
 def load_festivals_catalog() -> Dict[str, Any]:
     """Load and cache the static multi-layer festivals and seasonal events catalog."""
     return _read_json_file(FESTIVALS_PATH)
@@ -916,6 +924,7 @@ def clear_catalog_caches() -> None:
     load_folklore_codex_catalog.cache_clear()
     load_anomalous_sites_catalog.cache_clear()
     load_calendar_weather_catalog.cache_clear()
+    load_physical_continuity_lexicon.cache_clear()
     load_festivals_catalog.cache_clear()
     load_seasonal_mechanics_catalog.cache_clear()
     load_high_school_semester_arcs_catalog.cache_clear()
@@ -953,6 +962,7 @@ __all__ = [
     "LOCATIONS_SEED_DIR",
     "LORE_DIR",
     "NAMEGEN_DATA_PATH",
+    "PHYSICAL_CONTINUITY_LEXICON_PATH",
     "NARRATIVE_DIR",
     "QUEST_ENGINES_PATH",
     "REPO_ROOT",
@@ -966,6 +976,7 @@ __all__ = [
     "clear_catalog_caches",
     "load_anomalous_sites_catalog",
     "load_calendar_weather_catalog",
+    "load_physical_continuity_lexicon",
     "load_class_templates_catalog",
     "load_festivals_catalog",
     "load_folklore_codex_catalog",

@@ -9,6 +9,7 @@ import db
 from mechanics.system.skill_check import resolve_check
 
 from .metadata import (
+    compute_consumable_restore,
     parse_consumable_metadata,
     parse_digital_item_metadata,
     is_digital_item,
@@ -17,6 +18,46 @@ from .metadata import (
     is_giftable_item,
     parse_item_effect,
 )
+
+
+def _resolve_effective_caps(
+    user_id: int,
+    char: Mapping[str, Any] | None,
+    session_id: Optional[int],
+) -> Tuple[int, int]:
+    """Return `(effective_max_hp, effective_max_mp)` including equipped gear bonuses."""
+    c_dict = dict(char) if isinstance(char, Mapping) else {}
+    base_hp = max(1, int(c_dict.get("max_hp") or c_dict.get("hp") or 100))
+    base_mp = max(0, int(c_dict.get("max_mp") if c_dict.get("max_mp") is not None else 50))
+    if not user_id or not c_dict:
+        return base_hp, base_mp
+    try:
+        eq_map = db.call_with_supported_kwargs(
+            db.get_equipment,
+            user_id,
+            char=c_dict,
+            session_id=session_id,
+        ) or {}
+        eq_list = [v for v in eq_map.values() if isinstance(v, dict)]
+        if eq_list:
+            from mechanics.combat.attributes import calculate_combat_attributes
+
+            attrs = calculate_combat_attributes(
+                c_dict,
+                eq_list,
+                scenario=str(c_dict.get("scenario") or "fantasy"),
+                allow_non_combat=True,
+                session_id=int(session_id or 0),
+            )
+            return (
+                max(1, int(attrs.get("effective_max_hp") or base_hp)),
+                max(0, int(attrs.get("effective_max_mp") if attrs.get("effective_max_mp") is not None else base_mp)),
+            )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
+    return base_hp, base_mp
 
 
 def _remove_inventory_item_entry(
@@ -911,9 +952,21 @@ def apply_item_to_target(
                 f"❤️ **{new_char['hp']}/{new_char['max_hp']}** | 💙 **{new_char['mp']}/{new_char['max_mp']}**"
             )
 
-        # 1c. Standard Self Consumables + Cozy Indoor Bonus + Wetness / Thermal Recovery
-        hp_restore = int(parsed["hp_restore"] or 0)
-        mp_restore = int(parsed["mp_restore"] or 0)
+        # 1c. Standard Self Consumables + Hybrid Restore + Tactical Hooks + Cozy Indoor Bonus
+        eff_max_hp, eff_max_mp = _resolve_effective_caps(user_id, char, eff_sid_use)
+        item_tier = int(parsed.get("tier") or parse_item_tier(item))
+        base_hp_restore = int(parsed["hp_restore"] or 0)
+        base_mp_restore = int(parsed["mp_restore"] or 0)
+        hp_restore = (
+            max(base_hp_restore, compute_consumable_restore(item_tier, eff_max_hp))
+            if base_hp_restore > 0
+            else 0
+        )
+        mp_restore = (
+            max(base_mp_restore, compute_consumable_restore(item_tier, eff_max_mp))
+            if base_mp_restore > 0
+            else 0
+        )
         feedback: List[str] = []
 
         if eff_sid_use and (hp_restore > 0 or mp_restore > 0):
@@ -938,8 +991,8 @@ def apply_item_to_target(
             except Exception:
                 pass
 
-        actual_hp = min(hp_restore, max(0, int(char["max_hp"]) - int(char["hp"]))) if hp_restore > 0 else 0
-        actual_mp = min(mp_restore, max(0, int(char["max_mp"]) - int(char["mp"]))) if mp_restore > 0 else 0
+        actual_hp = min(hp_restore, max(0, eff_max_hp - int(char["hp"]))) if hp_restore > 0 else 0
+        actual_mp = min(mp_restore, max(0, eff_max_mp - int(char["mp"]))) if mp_restore > 0 else 0
 
         db.apply_hp_mp_delta(
             user_id,
@@ -947,6 +1000,8 @@ def apply_item_to_target(
             mp_delta=actual_mp,
             character_id=char.get("id"),
             session_id=eff_sid_use,
+            effective_max_hp=eff_max_hp,
+            effective_max_mp=eff_max_mp,
         )
 
         clears_wet = bool(
@@ -1053,12 +1108,51 @@ def apply_item_to_target(
                     lbl = f"+{v} {k.upper()}"
                 feedback.append(lbl)
                 db.add_status_effect(user_id, f"[{lbl}] [{dur} turns]", character_id=char.get("id"), session_id=eff_sid_use)
+        if parsed.get("tactical_kind") == "smoke_bomb":
+            eva_b = int(parsed.get("vanish_eva_bonus") or 20)
+            db.add_status_effect(
+                user_id,
+                f"Hidden in Shadows [+{eva_b} EVA] [2 turns]",
+                character_id=char.get("id"),
+                session_id=eff_sid_use,
+            )
+            if isinstance(session, dict):
+                from mechanics.stealth import set_actor_combat_vanished
+
+                set_actor_combat_vanished(session, True, user_id=user_id, also_set_hidden=True)
+            feedback.append(f"+{eva_b} Vanish")
+        elif parsed.get("tactical_kind") == "weapon_coating" and isinstance(parsed.get("weapon_coating"), dict):
+            wc = parsed["weapon_coating"]
+            c_elem = str(wc.get("element") or "fire").strip().lower()
+            c_rounds = max(1, int(wc.get("rounds") or 3))
+            c_pct = max(0.1, min(1.0, float(wc.get("convert_pct", 1.0) or 1.0)))
+            pct_tag = f" [{int(round(c_pct * 100))}%]" if c_pct < 1.0 else ""
+            existing_effs = db.get_status_effects(user_id, character_id=char.get("id"), session_id=eff_sid_use) or []
+            from mechanics.combat.status_effects import is_weapon_coating_status
+
+            for st_e in existing_effs:
+                if is_weapon_coating_status(st_e):
+                    st_lbl = (
+                        str((st_e.get("metadata") or {}).get("raw_tag") or st_e.get("name") or "").strip()
+                        if isinstance(st_e, dict)
+                        else str(st_e or "").strip()
+                    )
+                    if st_lbl:
+                        db.remove_status_effect(user_id, st_lbl, character_id=char.get("id"), session_id=eff_sid_use)
+            db.add_status_effect(
+                user_id,
+                f"{c_elem.title()} Coating{pct_tag} [{c_rounds} turns]",
+                character_id=char.get("id"),
+                session_id=eff_sid_use,
+            )
+            feedback.append(f"{c_elem.title()} weapon coating ({c_rounds} rounds)")
+
         if parsed["cure_status"]:
             feedback.append(f"cleansed {', '.join(parsed['cure_status'])}")
 
         desc = f" ({', '.join(feedback)})" if feedback else ""
         new_char = (db.get_character_by_id(char["id"]) if char.get("id") else None) or db.get_character(user_id)
-        return True, f"✨ You used **{item_name}** on yourself!{desc}\n❤️ **{new_char['hp']}/{new_char['max_hp']}** | 💙 **{new_char['mp']}/{new_char['max_mp']}**"
+        return True, f"✨ You used **{item_name}** on yourself!{desc}\n❤️ **{new_char['hp']}/{eff_max_hp}** | 💙 **{new_char['mp']}/{eff_max_mp}**"
 
     # 2. Target: OTHER PLAYER (Multiplayer)
     elif target_type == "player" and target_user_id:
@@ -1067,13 +1161,36 @@ def apply_item_to_target(
         if not target_char:
             return False, f"❌ Player '{target_name}' not found."
 
-        actual_hp = min(parsed["hp_restore"], target_char["max_hp"] - target_char["hp"]) if parsed["hp_restore"] > 0 else 0
-        actual_mp = min(parsed["mp_restore"], target_char["max_mp"] - target_char["mp"]) if parsed["mp_restore"] > 0 else 0
+        t_max_hp, t_max_mp = _resolve_effective_caps(target_user_id, target_char, eff_sid_use)
+        item_tier = int(parsed.get("tier") or parse_item_tier(item))
+        p_hp_req = max(int(parsed["hp_restore"]), compute_consumable_restore(item_tier, t_max_hp)) if parsed["hp_restore"] > 0 else 0
+        p_mp_req = max(int(parsed["mp_restore"]), compute_consumable_restore(item_tier, t_max_mp)) if parsed["mp_restore"] > 0 else 0
+        actual_hp = min(p_hp_req, max(0, t_max_hp - int(target_char["hp"]))) if p_hp_req > 0 else 0
+        actual_mp = min(p_mp_req, max(0, t_max_mp - int(target_char["mp"]))) if p_mp_req > 0 else 0
 
-        db.apply_hp_mp_delta(target_user_id, hp_delta=actual_hp, mp_delta=actual_mp, character_id=target_char.get("id"))
+        db.apply_hp_mp_delta(
+            target_user_id,
+            hp_delta=actual_hp,
+            mp_delta=actual_mp,
+            character_id=target_char.get("id"),
+            session_id=eff_sid_use,
+            effective_max_hp=t_max_hp,
+            effective_max_mp=t_max_mp,
+        )
         if parsed["cure_status"]:
-            for c in parsed["cure_status"]:
-                db.remove_status_effect(target_user_id, c, character_id=target_char.get("id"), session_id=eff_sid_use)
+            cure_low = {str(c).strip().lower() for c in parsed["cure_status"]}
+            if "all" in cure_low:
+                for st_entry in (db.get_status_effects(target_user_id, character_id=target_char.get("id"), session_id=eff_sid_use) or []):
+                    st_name = (
+                        str((st_entry.get("metadata") or {}).get("raw_tag") or st_entry.get("name") or "").strip()
+                        if isinstance(st_entry, dict)
+                        else str(st_entry or "").strip()
+                    )
+                    if st_name:
+                        db.remove_status_effect(target_user_id, st_name, character_id=target_char.get("id"), session_id=eff_sid_use)
+            else:
+                for c in parsed["cure_status"]:
+                    db.remove_status_effect(target_user_id, c, character_id=target_char.get("id"), session_id=eff_sid_use)
 
         feedback = []
         if actual_hp > 0:
@@ -1122,14 +1239,17 @@ def apply_item_to_target(
         _remove_inventory_item_entry(user_id, item, char=actor_char)
 
         if target_npc is not None:
+            item_tier = int(parsed.get("tier") or parse_item_tier(item))
             max_hp = int(target_npc.get("max_hp", 40) or 40)
             curr_hp = int(target_npc.get("hp", max_hp) if target_npc.get("hp") is not None else max_hp)
-            actual_hp = min(parsed["hp_restore"], max(0, max_hp - curr_hp)) if parsed["hp_restore"] > 0 else 0
+            n_hp_req = max(int(parsed["hp_restore"]), compute_consumable_restore(item_tier, max_hp)) if parsed["hp_restore"] > 0 else 0
+            actual_hp = min(n_hp_req, max(0, max_hp - curr_hp)) if n_hp_req > 0 else 0
             target_npc["hp"] = min(max_hp, curr_hp + actual_hp)
 
             max_mp = int(target_npc.get("max_mp", 20) or 20)
             curr_mp = int(target_npc.get("mp", max_mp) if target_npc.get("mp") is not None else max_mp)
-            actual_mp = min(parsed["mp_restore"], max(0, max_mp - curr_mp)) if parsed["mp_restore"] > 0 else 0
+            n_mp_req = max(int(parsed["mp_restore"]), compute_consumable_restore(item_tier, max_mp)) if parsed["mp_restore"] > 0 else 0
+            actual_mp = min(n_mp_req, max(0, max_mp - curr_mp)) if n_mp_req > 0 else 0
             target_npc["mp"] = min(max_mp, curr_mp + actual_mp)
 
             status_list = list(target_npc.get("status_effects") or [])
@@ -1185,7 +1305,18 @@ def apply_item_to_target(
         monster = next((m for m in monsters if isinstance(m, dict) and m.get("name", "").lower() == target_name.lower()), None)
         _remove_inventory_item_entry(user_id, item)
 
-        if monster and parsed["damage"] > 0:
+        if monster and parsed.get("tactical_kind") == "flashbang":
+            st_list = list(monster.get("status_effects") or [])
+            for req_tag in ("Blinded [2 turns]", "Staggered [1 turn]"):
+                req_key = req_tag.split("[", 1)[0].strip().lower()
+                if not any(req_key in str(s).lower() for s in st_list):
+                    st_list.append(req_tag)
+            monster["status_effects"] = st_list
+            if parsed["damage"] > 0:
+                monster["hp"] = max(0, monster.get("hp", 30) - parsed["damage"])
+            db.update_session_enemies(session["id"], monsters)
+            return True, f"💥 You threw **{item_name}** at **{monster['name']}**, inflicting **Blinded** and **Staggered**!"
+        elif monster and parsed["damage"] > 0:
             monster["hp"] = max(0, monster.get("hp", 30) - parsed["damage"])
             if parsed["inflict_status"]:
                 monster["status_effects"] = list(set((monster.get("status_effects") or []) + parsed["inflict_status"]))

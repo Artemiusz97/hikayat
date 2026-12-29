@@ -2803,3 +2803,62 @@ def reconcile_three_scenario_room_trees_v78(
 
 def _v78_parse_state_dict(raw: Any) -> dict[str, Any]:
     return _v77_parse_state_dict(raw)
+
+
+def migrate_int_weighted_mp_v79(conn: sqlite3.Connection) -> int:
+    """Idempotently backfills characters.max_mp = derive_mp(end_, int_) and preserves MP ratio."""
+    if not conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='characters' LIMIT 1"
+    ).fetchone():
+        return 0
+    char_cols = {
+        str(_row_val(r, "name", 1, ""))
+        for r in conn.execute("PRAGMA table_info(characters)").fetchall()
+    }
+    if not {"id", "end_", "int_", "mp", "max_mp"}.issubset(char_cols):
+        return 0
+
+    from content.character_data import derive_mp
+
+    rows = conn.execute(
+        "SELECT id, end_, int_, mp, max_mp FROM characters ORDER BY id ASC"
+    ).fetchall()
+    if not rows:
+        return 0
+
+    updated = 0
+    for r in rows:
+        cid = int(_row_val(r, "id", 0))
+        raw_end = _row_val(r, "end_", 1)
+        raw_int = _row_val(r, "int_", 2)
+        end_val = int(raw_end) if raw_end is not None else 1
+        int_val = int(raw_int) if raw_int is not None else 1
+        new_max = derive_mp(end_val, int_val)
+
+        raw_old_mp = _row_val(r, "mp", 3)
+        raw_old_max = _row_val(r, "max_mp", 4)
+        if raw_old_max is None:
+            new_mp = (
+                new_max
+                if raw_old_mp is None
+                else max(0, min(new_max, int(raw_old_mp)))
+            )
+        else:
+            old_max = int(raw_old_max)
+            old_mp = int(raw_old_mp) if raw_old_mp is not None else old_max
+            if old_max == new_max and raw_old_mp is not None and 0 <= old_mp <= new_max:
+                continue
+            new_mp = max(0, min(new_max, round(old_mp * new_max / max(1, old_max))))
+
+        if (
+            raw_old_max is None
+            or raw_old_mp is None
+            or int(raw_old_max) != new_max
+            or int(raw_old_mp) != new_mp
+        ):
+            conn.execute(
+                "UPDATE characters SET max_mp = ?, mp = ? WHERE id = ?",
+                (new_max, new_mp, cid),
+            )
+            updated += 1
+    return updated

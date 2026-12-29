@@ -50,6 +50,7 @@ from .migrations_backfills import (
     _migrate_contacts_intimacy_profiles,
     migrate_recursive_room_trees_v77,
     reconcile_three_scenario_room_trees_v78,
+    migrate_int_weighted_mp_v79,
 )
 from .schema import SCHEMA
 
@@ -1268,6 +1269,14 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
+SCHEMA_MIGRATIONS.append(
+    (
+        79,
+        "int_weighted_mp_v79",
+        [],
+    )
+)
+
 CURRENT_SCHEMA_VERSION: int = SCHEMA_MIGRATIONS[-1][0]
 
 
@@ -1572,6 +1581,12 @@ def run_schema_migrations(conn: sqlite3.Connection) -> list[int]:
             reconcile_three_scenario_room_trees_v78(conn)
         except (sqlite3.Error, TypeError, ValueError, KeyError, json.JSONDecodeError) as e:
             log.warning("[migration 78] Warning: three-scenario room tree reconciliation encountered: %s", e)
+
+    if 79 in newly_applied:
+        try:
+            migrate_int_weighted_mp_v79(conn)
+        except (sqlite3.Error, TypeError, ValueError) as e:
+            log.warning("[migration 79] Warning: INT-weighted MP backfill encountered: %s", e)
 
     try:
         _strip_legacy_session_fk_constraints(conn)

@@ -4,6 +4,7 @@ import { ArrowRight, Eye, EyeOff, KeyRound, Loader2, LogIn, Sparkles, UserPlus, 
 import { apiCall } from '../api/client';
 import LanguageSwitcher from '../components/Common/LanguageSwitcher';
 import ThemeSwitcher from '../components/Common/ThemeSwitcher';
+import BackdropSwitcher from '../components/Common/BackdropSwitcher';
 import AcrylicModeSwitcher from '../components/Common/AcrylicModeSwitcher';
 import HikayatLogoIcon from '../components/Common/HikayatLogoIcon';
 import { AcrylicPanel, MotionButton } from '../components/Common/MotionPrimitives';
@@ -129,6 +130,7 @@ const AuthView = ({
     <div className="h-full w-full overflow-y-auto overflow-x-clip custom-scrollbar relative flex flex-col items-center px-4 py-16">
       <div className="fixed top-3 right-3 z-20 hk-acrylic-pill px-1.5 py-1 flex items-center gap-0.5 max-w-[calc(100dvw-1.5rem)]">
         <ThemeSwitcher compact />
+        <BackdropSwitcher isMenu />
         <AcrylicModeSwitcher />
         <LanguageSwitcher />
       </div>

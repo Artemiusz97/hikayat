@@ -1,29 +1,80 @@
-import { useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Loader2, RefreshCw, Zap } from 'lucide-react';
-import { MotionButton } from '../Common/MotionPrimitives';
+import { Hand, Lock, RefreshCw, Shield, Skull, Users } from 'lucide-react';
+import { apiCall } from '../../api/client';
 import { playSfx, unlockAudio } from '../../utils/audioEngine';
-import OddsBreakdownBadge from './OddsBreakdownBadge';
+import { getAllowedUseActions, isUsableConsumable, isHostileConsumable } from '../../utils/consumables';
+import { groupInventoryItems, isAnomalousNpc, normalizeActorName } from '../../utils/sceneTargets';
+import { resolveChoiceSocialCategory } from './actionLens';
+import ActionChoiceCard from './ActionChoiceCard';
 import {
   STAT_EMOJI,
   cleanChoiceDisplayLabel,
-  getChoiceEmoji,
+  extractChoiceMetadataChips,
+  getChoiceInteractionIcon,
   getChoiceQuestBadge,
   getChoiceQuestIcon,
-  getChoiceSkillEmoji,
+  getChoiceStatBadgeMeta,
+  getDiscoveredEnemyWeaknesses,
+  getDiscoveredResonanceMeta,
+  getDiscoveredTargetMatchups,
+  getSocialCategoryMeta,
+  isAutoNonLethalScenario,
 } from './choiceHelpers';
+
+const RANGE_BAND_LABELS = {
+  melee: { key: 'combat.range_melee', fallback: 'Melee' },
+  reach: { key: 'combat.range_reach', fallback: 'Reach' },
+  ranged: { key: 'combat.range_ranged', fallback: 'Ranged' },
+};
+
+function buildUseStoryText(item, target) {
+  const itemName = item?.name || 'item';
+  if (!target || target.type === 'self') {
+    return `Use ${itemName} on myself.`;
+  }
+  if (target.type === 'monster') {
+    return `Use ${itemName} against ${target.label || target.name}.`;
+  }
+  return `Use ${itemName} on ${target.label || target.name}.`;
+}
+
+function getItemCleanEffect(item) {
+  if (!item || typeof item !== 'object') return '';
+  if (item.clean_effect !== undefined && item.clean_effect !== null) {
+    return String(item.clean_effect).trim();
+  }
+  const eff = String(item.effect || '').trim();
+  return eff && !eff.startsWith('[') ? eff : '';
+}
+
+function isGuaranteedCombatAction(item) {
+  if (!item || typeof item !== 'object') return false;
+  if (item.auto_hit === true) return true;
+  const ctype = String(item.choice_type || '').toUpperCase();
+  const req = item.requirement;
+  const hit = item.hit_chance ?? item.success_pct ?? item.chance;
+  if (ctype === 'DEFENSIVE_GUARD' && (req === 0 || req === undefined || req === null)) return true;
+  return req === 0 && hit === 100;
+}
 
 export default function CombatDeckGrid({
   session,
+  character = null,
+  currentUserId = null,
+  livingEnemies = null,
   activeTargetObj,
   selectedTargetName,
+  onSelectTarget = null,
   onCycleTarget,
   combatTab,
   setCombatTab,
+  equippedWeaponSummary = null,
   choices,
   deckAttacks,
   deckSpells,
   deckTactics,
+  inventoryItems = null,
   fleeChoice,
   showPercentages,
   showEnemyHp,
@@ -32,110 +83,304 @@ export default function CombatDeckGrid({
   isBusy,
   isRetryBusy,
   isChoicePending,
+  isStealthActive = false,
   onAction,
   onRetry,
+  onSessionUpdate = null,
+  onPreviewPriority = null,
 }) {
   const { t } = useTranslation();
   const combatTabRefs = useRef({});
-  const isAnomDeck = Boolean(session?.max_ult_pips || String(session?.scenario || '').toLowerCase().includes('anomalous'));
-  const rawPips = session?.ult_pips ?? (typeof session?.player_resonance_pips === 'object' ? Object.values(session?.player_resonance_pips || {})[0] : session?.player_resonance_pips);
+  const [togglingNonLethal, setTogglingNonLethal] = useState(false);
+  const [nonLethalError, setNonLethalError] = useState(null);
+  const [selectedItemTargetKey, setSelectedItemTargetKey] = useState('self:self');
+
+  const isAnomDeck = Boolean(
+    session?.max_ult_pips || String(session?.scenario || '').toLowerCase().includes('anomalous')
+  );
+  const rawPips =
+    session?.ult_pips ??
+    (typeof session?.player_resonance_pips === 'object'
+      ? Object.values(session?.player_resonance_pips || {})[0]
+      : session?.player_resonance_pips);
   const ultPips = Math.max(0, Math.min(3, Number(rawPips) || 0));
   const pipDots = `${'●'.repeat(ultPips)}${'○'.repeat(3 - ultPips)}`;
 
-  const deckItems = combatTab === 'attacks' ? deckAttacks : combatTab === 'spells' ? deckSpells : deckTactics;
+  const enemiesList = useMemo(() => {
+    if (Array.isArray(livingEnemies) && livingEnemies.length > 0) {
+      return livingEnemies.filter((e) => e && e.name && (e.hp ?? 1) > 0);
+    }
+    const fromSess = (session?.nearby_enemies || session?.monsters || []).filter(
+      (e) => e && e.name && (e.hp ?? 1) > 0
+    );
+    if (fromSess.length > 0) return fromSess;
+    return activeTargetObj ? [activeTargetObj] : [];
+  }, [livingEnemies, session?.nearby_enemies, session?.monsters, activeTargetObj]);
+
+  const usableItems = useMemo(() => {
+    const src = Array.isArray(inventoryItems)
+      ? inventoryItems
+      : Array.isArray(session?.inventory)
+        ? session.inventory
+        : [];
+    return groupInventoryItems(src.filter((it) => isUsableConsumable(it)));
+  }, [inventoryItems, session?.inventory]);
+
+  const itemTargets = useMemo(() => {
+    const selfTarget = {
+      key: 'self:self',
+      type: 'self',
+      name: 'self',
+      label: character?.name || t('inventory.target_yourself', 'Yourself'),
+      userId: currentUserId ?? session?.character?.user_id ?? null,
+    };
+
+    const list = [selfTarget];
+    const seen = new Set();
+
+    (Array.isArray(session?.party_members) ? session.party_members : []).forEach((member) => {
+      if (!member) return;
+      if (
+        currentUserId !== null &&
+        currentUserId !== undefined &&
+        String(member.user_id) === String(currentUserId)
+      ) {
+        return;
+      }
+      const mName = String(member.name || member.char_name || member.username || `Adventurer ${member.user_id}`).trim();
+      const key = `player:${member.user_id}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        list.push({ key, type: 'player', name: mName, label: mName, userId: member.user_id });
+      }
+    });
+
+    (Array.isArray(session?.party_npcs) ? session.party_npcs : []).forEach((entry) => {
+      if (isAnomalousNpc(entry)) return;
+      const npcName = normalizeActorName(entry);
+      const low = npcName.toLowerCase();
+      if (!npcName || seen.has(`companion:${low}`)) return;
+      seen.add(`companion:${low}`);
+      list.push({ key: `companion:${low}`, type: 'companion', name: npcName, label: npcName, userId: null });
+    });
+
+    enemiesList.forEach((enemy, idx) => {
+      const eName = String(enemy.name || `Enemy ${idx + 1}`).trim();
+      const low = eName.toLowerCase();
+      if (!eName || seen.has(`monster:${low}`)) return;
+      seen.add(`monster:${low}`);
+      list.push({ key: `monster:${low}`, type: 'monster', name: eName, label: eName, userId: null });
+    });
+
+    return list;
+  }, [character?.name, currentUserId, session?.character?.user_id, session?.party_members, session?.party_npcs, enemiesList, t]);
+
+  useEffect(() => {
+    if (!itemTargets.some((tgt) => tgt.key === selectedItemTargetKey)) {
+      setSelectedItemTargetKey('self:self');
+    }
+  }, [itemTargets, selectedItemTargetKey]);
+
+  useEffect(() => {
+    return () => {
+      onPreviewPriority?.(0);
+    };
+  }, [onPreviewPriority]);
+
+  const selectedItemTarget = useMemo(
+    () => itemTargets.find((tgt) => tgt.key === selectedItemTargetKey) || itemTargets[0],
+    [itemTargets, selectedItemTargetKey]
+  );
+
+  const hasQuestSceneChoice = useMemo(
+    () => (choices || []).some((ch) => Boolean(getChoiceQuestIcon(ch))),
+    [choices]
+  );
+
+  const weaponSummary = equippedWeaponSummary || session?.combat_deck?.equipped_weapon_summary || null;
+  const hideNonLethalToggle = isAutoNonLethalScenario(session);
+  const isNonLethal = Boolean(session?.non_lethal_mode);
+  const isFleeLocked = Boolean(
+    session?.lockdown_until_cleared ||
+      session?.active_realm?.lockdown_until_cleared ||
+      session?.realm_hud?.lockdown_until_cleared ||
+      fleeChoice?.lockdown_blocked ||
+      fleeChoice?.disabled
+  );
+
+  const emitPreview = (prio) => {
+    onPreviewPriority?.(Number.isFinite(Number(prio)) ? Number(prio) : 0);
+  };
+
+  const handleToggleNonLethal = async () => {
+    if (togglingNonLethal || isBusy || !session?.id) return;
+    const uid =
+      currentUserId ??
+      session?.character?.user_id ??
+      session?.host_user_id ??
+      session?.user_id;
+    if (uid === null || uid === undefined) return;
+    setTogglingNonLethal(true);
+    setNonLethalError(null);
+    try {
+      const res = await apiCall('/api/adventure/toggle_non_lethal', {
+        method: 'POST',
+        body: JSON.stringify({
+          session_id: session.id,
+          user_id: uid,
+          active: !isNonLethal,
+        }),
+      });
+      if (onSessionUpdate) {
+        onSessionUpdate((prev) =>
+          res?.session
+            ? res.session
+            : prev
+              ? { ...prev, non_lethal_mode: res?.non_lethal_mode ?? !isNonLethal }
+              : prev
+        );
+      }
+    } catch (err) {
+      console.error('Failed to toggle non-lethal mode:', err);
+      setNonLethalError(
+        err?.message ||
+          t('combat.non_lethal_toggle_error', 'Could not update combat lethality mode.')
+      );
+    } finally {
+      setTogglingNonLethal(false);
+    }
+  };
+
+  const handleTabChange = (nextId) => {
+    emitPreview(0);
+    setCombatTab(nextId);
+  };
+
+  const deckItems =
+    combatTab === 'attacks' ? deckAttacks : combatTab === 'spells' ? deckSpells : deckTactics;
+
+  const tabs = [
+    { id: 'attacks', label: `⚔️ ${t('combat.attack', 'Attack')}` },
+    {
+      id: 'spells',
+      label: isAnomDeck
+        ? `🧬 ${t('awakened.abilities_tab', 'Abilities')}${deckSpells.length ? ` (${deckSpells.length})` : ''}`
+        : `🔮 ${t('combat.magic', 'Magic')}${deckSpells.length ? ` (${deckSpells.length})` : ''}`,
+    },
+    { id: 'tactics', label: `🧠 ${t('combat.tactics', 'Tactics')}` },
+    {
+      id: 'items',
+      label: `🎒 ${t('combat.items_tab', 'Items')}${usableItems.length ? ` (${usableItems.length})` : ''}`,
+    },
+    {
+      id: 'choices',
+      label: `📜 ${t('combat.scene_tab', 'Scene')}`,
+      hasDot: hasQuestSceneChoice,
+    },
+  ];
+
+  const handleEnemyPillClick = (enemyName) => {
+    if (onSelectTarget) {
+      onSelectTarget(enemyName);
+    } else if (onCycleTarget) {
+      onCycleTarget();
+    }
+  };
+
+  const rangeMeta = weaponSummary?.range_band
+    ? RANGE_BAND_LABELS[String(weaponSummary.range_band).toLowerCase()] || null
+    : null;
 
   return (
     <div className="space-y-1.5">
+      {/* Row 1: Multi-Enemy Target Pills + Lethal/Non-Lethal + Retry + Flee */}
       <div className="flex flex-wrap items-center justify-between gap-1.5 pb-1.5 border-b border-red-900/50">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          {activeTargetObj && (
-            <button
-              type="button"
-              onClick={onCycleTarget}
-              title={t('actions.cycle_target', 'Click to cycle target enemy')}
-              className="px-2.5 py-0.5 rounded-full bg-red-950/80 hover:bg-red-900/80 border border-amber-500/60 text-[11px] font-mono font-bold text-amber-200 flex items-center gap-1 transition-colors"
-            >
-              <span>
-                🎯 {activeTargetObj.name}{showEnemyHp ? ` (${activeTargetObj.hp ?? activeTargetObj.max_hp ?? 100}/${activeTargetObj.max_hp ?? 100})` : ''}
-              </span>
-              {activeTargetObj.tether_vessel_name && (
-                <span className="text-[9.5px] px-1 rounded bg-amber-950/80 border border-amber-600/50 text-amber-300">
-                  {activeTargetObj.tether_sealed
-                    ? `⛓️ ${t('codex.tether_sealed', 'Tether Sealed')}`
-                    : `🏺 ${activeTargetObj.tether_vessel_name}`}
-                </span>
-              )}
-              {showEnemyIntent && activeTargetObj.telegraphed_skill && typeof activeTargetObj.telegraphed_skill === 'object' && (
-                <span className="text-[9.5px] px-1 rounded bg-amber-950/90 border border-amber-500/70 text-amber-200 font-bold">
-                  ⚠️ {activeTargetObj.telegraphed_skill.skill_name || activeTargetObj.telegraphed_skill.telegraphed_label || activeTargetObj.telegraphed_skill.name}
-                </span>
-              )}
-            </button>
-          )}
+        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+          {enemiesList.map((enemy, idx) => {
+            const eName = String(enemy.name || `Enemy ${idx + 1}`).trim();
+            const isSelected = Boolean(
+              activeTargetObj
+                ? activeTargetObj.name === eName ||
+                    (enemy.id && activeTargetObj.id && String(enemy.id) === String(activeTargetObj.id))
+                : idx === 0
+            );
+            const discWeak = getDiscoveredEnemyWeaknesses(enemy);
+            const maxHp = enemy.max_hp ?? 100;
+            const curHp = enemy.hp ?? maxHp;
+            const telegraphLabel =
+              showEnemyIntent && enemy.telegraphed_skill && typeof enemy.telegraphed_skill === 'object'
+                ? enemy.telegraphed_skill.skill_name ||
+                  enemy.telegraphed_skill.telegraphed_label ||
+                  enemy.telegraphed_skill.name
+                : '';
 
-          <div role="tablist" aria-label={t('actions.combat_categories_aria', 'Combat Action Categories')} className="flex items-center gap-1 bg-black/60 p-0.5 rounded-lg border border-fantasy-border">
-            {[
-              { id: 'attacks', label: `⚔️ ${t('combat.attack')}` },
-              {
-                id: 'spells',
-                label: isAnomDeck
-                  ? `🧬 ${t('awakened.abilities_tab', 'Abilities')}${deckSpells.length ? ` (${deckSpells.length})` : ''}`
-                  : `🔮 ${t('combat.magic')}${deckSpells.length ? ` (${deckSpells.length})` : ''}`,
-              },
-              { id: 'tactics', label: `🧠 ${t('combat.tactics')}` },
-              { id: 'choices', label: `📜 ${t('nav.quests')}` },
-            ].map((tab, idx, arr) => {
-              const active = combatTab === tab.id;
-              return (
-                <button
-                  key={tab.id}
-                  ref={(el) => {
-                    combatTabRefs.current[tab.id] = el;
-                  }}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  tabIndex={active ? 0 : -1}
-                  onClick={() => setCombatTab(tab.id)}
-                  onKeyDown={(e) => {
-                    let nextIdx = null;
-                    if (e.key === 'ArrowRight') nextIdx = (idx + 1) % arr.length;
-                    else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + arr.length) % arr.length;
-                    else if (e.key === 'Home') nextIdx = 0;
-                    else if (e.key === 'End') nextIdx = arr.length - 1;
-                    if (nextIdx !== null) {
-                      e.preventDefault();
-                      const nextId = arr[nextIdx].id;
-                      setCombatTab(nextId);
-                      combatTabRefs.current[nextId]?.focus();
-                    }
-                  }}
-                  className={`px-2 py-0.5 rounded text-[11px] font-bold transition-colors ${
-                    active
-                      ? 'bg-red-900/60 text-amber-300 border border-amber-500/50'
-                      : 'text-gray-400 hover:text-gray-200'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              );
-            })}
-          </div>
-          {isAnomDeck && (
-            <span
-              title={t('awakened.ult_pips_label', 'Resonance Pips')}
-              className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-bold border ${
-                ultPips >= 3
-                  ? 'bg-purple-950/80 border-purple-400 text-purple-200 animate-pulse'
-                  : 'bg-black/70 border-cyan-800/60 text-cyan-300'
-              }`}
-            >
-              {ultPips >= 3 ? `🌟 ${t('awakened.ult_ready', 'ULT READY')} [${pipDots}]` : `[${pipDots}] ${ultPips}/3`}
-            </span>
-          )}
+            return (
+              <button
+                key={`${enemy.id || eName}-${idx}`}
+                type="button"
+                aria-pressed={isSelected}
+                data-enemy-target-pill={eName}
+                onClick={() => handleEnemyPillClick(eName)}
+                title={t('actions.cycle_target', 'Click to select target enemy')}
+                className={`px-2.5 py-0.5 rounded-full border text-[11px] font-mono font-bold flex flex-wrap items-center gap-1 transition-colors ${
+                  isSelected
+                    ? 'bg-red-950/85 hover:bg-red-900/85 border-amber-400 text-amber-100 ring-1 ring-amber-400/60'
+                    : 'bg-black/45 hover:bg-red-950/60 border-red-900/60 text-gray-300 hover:border-amber-500/50'
+                }`}
+              >
+                <span className="leading-snug">
+                  {isSelected ? '🎯 ' : ''}
+                  {eName}
+                  {showEnemyHp ? ` (${curHp}/${maxHp})` : ''}
+                </span>
+                {enemy.tether_vessel_name && (
+                  <span className="text-[9.5px] px-1 rounded bg-amber-950/80 border border-amber-600/50 text-amber-300">
+                    {enemy.tether_sealed
+                      ? `⛓️ ${t('codex.tether_sealed', 'Tether Sealed')}`
+                      : `🏺 ${enemy.tether_vessel_name}`}
+                  </span>
+                )}
+                {telegraphLabel && (
+                  <span className="text-[9.5px] px-1 rounded bg-amber-950/90 border border-amber-500/70 text-amber-200 font-bold">
+                    ⚠️ {telegraphLabel}
+                  </span>
+                )}
+                {discWeak.length > 0 && (
+                  <span className="text-[9.5px] px-1 rounded bg-amber-500/15 border border-amber-400/50 text-amber-200">
+                    🔥 {discWeak.join(', ')}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {!hideNonLethalToggle && (
+            <button
+              type="button"
+              data-testid="toggle-non-lethal-btn"
+              aria-pressed={isNonLethal}
+              disabled={isBusy || togglingNonLethal}
+              onClick={handleToggleNonLethal}
+              title={t(
+                'combat.non_lethal_toggle_tooltip',
+                'Switch between Lethal and Non-Lethal (knockout) strikes'
+              )}
+              className={`px-2 py-0.5 rounded-full text-[11px] font-bold border inline-flex items-center gap-1 transition-colors disabled:opacity-50 ${
+                isNonLethal
+                  ? 'bg-emerald-950/80 border-emerald-400/70 text-emerald-200 hover:bg-emerald-900/70'
+                  : 'bg-rose-950/70 border-rose-500/60 text-rose-200 hover:bg-rose-900/70'
+              }`}
+            >
+              {isNonLethal ? <Hand size={11} aria-hidden="true" /> : <Skull size={11} aria-hidden="true" />}
+              <span>
+                {isNonLethal
+                  ? t('combat.non_lethal_on', 'Non-Lethal')
+                  : t('combat.lethal_mode', 'Lethal')}
+              </span>
+            </button>
+          )}
           {onRetry && (
             <button
               type="button"
@@ -154,19 +399,145 @@ export default function CombatDeckGrid({
           )}
           <button
             type="button"
-            disabled={isBusy}
+            disabled={isBusy || isFleeLocked}
+            title={
+              isFleeLocked
+                ? t(
+                    'combat.flee_lockdown_tooltip',
+                    'Escape is blocked while this area is locked down. Clear all hostiles to lift the lockdown.'
+                  )
+                : undefined
+            }
+            onMouseEnter={() => {
+              if (!isFleeLocked) emitPreview(fleeChoice?.action_priority ?? 20);
+            }}
+            onMouseLeave={() => emitPreview(0)}
+            onFocus={() => {
+              if (!isFleeLocked) emitPreview(fleeChoice?.action_priority ?? 20);
+            }}
+            onBlur={() => emitPreview(0)}
             onClick={() => {
+              emitPreview(0);
               unlockAudio();
               playSfx('choiceClick');
               onAction({ direct_choice: fleeChoice, combat_target: selectedTargetName });
             }}
-            className="px-2.5 py-0.5 rounded bg-neutral-900 hover:bg-red-950/70 text-gray-300 hover:text-red-200 border border-neutral-700 hover:border-red-700 text-[11px] font-bold transition-colors disabled:opacity-50"
+            className="px-2.5 py-0.5 rounded bg-neutral-900 hover:bg-red-950/70 text-gray-300 hover:text-red-200 border border-neutral-700 hover:border-red-700 text-[11px] font-bold inline-flex items-center gap-1 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            🏃 {t('combat.flee')}
+            {isFleeLocked ? (
+              <Lock size={11} aria-hidden="true" className="text-amber-300" />
+            ) : (
+              <span aria-hidden="true">🏃</span>
+            )}
+            <span>{t('combat.flee')}</span>
           </button>
         </div>
       </div>
 
+      {nonLethalError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 px-2.5 py-1 rounded-lg bg-rose-950/75 border border-rose-500/60 text-[11px] text-rose-200"
+        >
+          <span className="leading-snug break-words">{nonLethalError}</span>
+          <button
+            type="button"
+            onClick={() => setNonLethalError(null)}
+            aria-label={t('common.close', 'Close')}
+            className="text-rose-300 hover:text-white px-1 rounded shrink-0"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* Row 2: 5-Tab Bar + Anomalous Resonance Pips Badge */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <div
+          role="tablist"
+          aria-label={t('actions.combat_categories_aria', 'Combat Action Categories')}
+          className="flex flex-wrap items-center gap-1 bg-black/60 p-0.5 rounded-lg border border-fantasy-border"
+        >
+          {tabs.map((tab, idx, arr) => {
+            const active = combatTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                ref={(el) => {
+                  combatTabRefs.current[tab.id] = el;
+                }}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                tabIndex={active ? 0 : -1}
+                onClick={() => handleTabChange(tab.id)}
+                onKeyDown={(e) => {
+                  let nextIdx = null;
+                  if (e.key === 'ArrowRight') nextIdx = (idx + 1) % arr.length;
+                  else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + arr.length) % arr.length;
+                  else if (e.key === 'Home') nextIdx = 0;
+                  else if (e.key === 'End') nextIdx = arr.length - 1;
+                  if (nextIdx !== null) {
+                    e.preventDefault();
+                    const nextId = arr[nextIdx].id;
+                    handleTabChange(nextId);
+                    combatTabRefs.current[nextId]?.focus();
+                  }
+                }}
+                className={`px-2 py-0.5 rounded text-[11px] font-bold inline-flex items-center gap-1 transition-colors ${
+                  active
+                    ? 'bg-red-900/60 text-amber-300 border border-amber-500/50'
+                    : 'text-gray-400 hover:text-gray-200 border border-transparent'
+                }`}
+              >
+                <span className="leading-snug">{tab.label}</span>
+                {tab.hasDot && (
+                  <span
+                    data-testid="scene-quest-dot"
+                    title={t('combat.scene_quest_available', 'Quest action available')}
+                    className="w-2 h-2 rounded-full bg-amber-400 ring-1 ring-amber-200/80 shrink-0"
+                    aria-label={t('combat.scene_quest_available', 'Quest action available')}
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {isAnomDeck && (
+          <span
+            title={t('awakened.ult_pips_label', 'Resonance Pips')}
+            className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-bold border ${
+              ultPips >= 3
+                ? 'bg-purple-950/80 border-purple-400 text-purple-200 animate-pulse'
+                : 'bg-black/70 border-cyan-800/60 text-cyan-300'
+            }`}
+          >
+            {ultPips >= 3 ? `🌟 ${t('awakened.ult_ready', 'ULT READY')} [${pipDots}]` : `[${pipDots}] ${ultPips}/3`}
+          </span>
+        )}
+      </div>
+
+      {/* Attack Tab Weapon Summary (rendered ONCE above cards) */}
+      {combatTab === 'attacks' && weaponSummary?.name && (
+        <div
+          data-testid="equipped-weapon-summary"
+          className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/40 border border-red-900/40 text-[11px] text-amber-200"
+        >
+          <span aria-hidden="true">{weaponSummary.icon || '⚔️'}</span>
+          <span className="font-semibold leading-snug">
+            {weaponSummary.name}
+            {weaponSummary.dual_wield_name ? ` + ${weaponSummary.dual_wield_name}` : ''}
+          </span>
+          {rangeMeta && (
+            <span className="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-400/40 text-[9.5px] font-mono font-bold uppercase text-amber-200">
+              {t(rangeMeta.key, rangeMeta.fallback)}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Tab Content */}
       {combatTab === 'choices' ? (
         <div className="hk-choice-grid max-h-[28dvh] sm:max-h-[32dvh] lg:max-h-[36dvh] overflow-y-auto custom-scrollbar pr-0.5">
           {(choices || []).map((choice, idx) => {
@@ -174,169 +545,317 @@ export default function CombatDeckGrid({
             const mpCost = choice.mp_cost || 0;
             const questIcon = getChoiceQuestIcon(choice);
             const questBadge = getChoiceQuestBadge(questIcon, t);
+            const socialCategory = choice?.social_category ? resolveChoiceSocialCategory(choice) : null;
+            const socialMeta = getSocialCategoryMeta(socialCategory);
+            const resonanceMeta = getDiscoveredResonanceMeta(choice?.discovered_resonance);
+            const isQuestHighlighted = Boolean(questIcon && ['⭐', '🎯', '⚡'].includes(questIcon));
+            const statMeta = getChoiceStatBadgeMeta(choice);
+            const interactionMeta = getChoiceInteractionIcon(choice, { socialMeta });
             const cleanDisplayLabel = cleanChoiceDisplayLabel(choice, questIcon);
-            const skillEmoji = getChoiceSkillEmoji(choice);
-            const choiceEmoji = getChoiceEmoji(choice);
-            const statName = String(choice.stat || 'FREE').toUpperCase();
-            const displayStat = statName === 'NONE' ? 'FREE' : statName;
+            const metaChips = extractChoiceMetadataChips(choice);
             const isPending = isChoicePending(choice, idx);
+
             return (
-              <button
+              <ActionChoiceCard
                 key={idx}
+                hotkey={idx < 9 ? idx + 1 : null}
+                icon={interactionMeta.icon}
+                iconChipClass={interactionMeta.chipClass}
+                iconTitle={
+                  interactionMeta.titleKey
+                    ? t(interactionMeta.titleKey, interactionMeta.fallbackTitle)
+                    : undefined
+                }
+                iconDataAttrs={
+                  interactionMeta.socialCategoryId
+                    ? { 'data-social-category-chip': interactionMeta.socialCategoryId }
+                    : undefined
+                }
+                secondaryRail={
+                  resonanceMeta && !isPending ? (
+                    <span
+                      data-discovered-resonance={resonanceMeta.key}
+                      title={t(resonanceMeta.labelKey, resonanceMeta.fallbackLabel)}
+                      className={`w-7 py-0.5 rounded border inline-flex items-center justify-center text-[10px] leading-none ${resonanceMeta.className}`}
+                    >
+                      <span aria-hidden="true">{resonanceMeta.icon}</span>
+                    </span>
+                  ) : null
+                }
+                questEyebrow={
+                  questBadge ? (
+                    <span
+                      title={questBadge.label}
+                      className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9.5px] md:text-[0.765rem] font-mono font-extrabold uppercase tracking-wider leading-snug border ${questBadge.className}`}
+                    >
+                      <span aria-hidden="true" className="text-xs leading-none">{questBadge.icon}</span>
+                      <span className="leading-snug">{questBadge.label}</span>
+                    </span>
+                  ) : null
+                }
+                title={cleanDisplayLabel}
+                titleClassName={
+                  isQuestHighlighted
+                    ? 'font-semibold text-amber-50 group-hover:text-white'
+                    : 'font-medium text-gray-100 group-hover:text-white'
+                }
+                subtitle={choice.description || choice.label_detail || ''}
+                metadataChips={metaChips}
+                statLabel={statMeta.stat}
+                statEmoji={statMeta.emoji}
+                hasCheck={!statMeta.isFree}
+                pct={pct}
+                oddsBreakdown={choice.odds_breakdown}
+                showPercentages={showPercentages}
+                mpCost={mpCost}
+                isPending={isPending}
+                disabled={isBusy}
+                dataSocialCategory={socialCategory || undefined}
                 onClick={() => {
+                  emitPreview(0);
                   unlockAudio();
                   playSfx('choiceClick');
                   onAction({ choice_index: idx, direct_choice: choice, combat_target: selectedTargetName });
                 }}
-                disabled={isBusy}
-                className={`group flex items-center justify-between gap-1.5 md:gap-2 px-2.5 md:px-3 py-1 md:py-1.5 rounded-md md:rounded-lg border transition-all disabled:opacity-50 text-left ${
+                className={
                   isPending
-                    ? 'bg-amber-950/70 border-amber-400 ring-2 ring-amber-400 shadow-[0_0_15px_rgba(245,158,11,0.35)] !opacity-100'
-                    : 'bg-black/50 border-fantasy-border hover:border-fantasy-accent hover:bg-fantasy-accent/10'
-                }`}
-              >
-                <div className="flex items-center gap-1 shrink-0">
-                  {idx < 9 && (
-                    <kbd
-                      aria-hidden="true"
-                      className="hidden xl:inline-flex items-center justify-center min-w-[1.2rem] h-5 px-1 rounded bg-black/45 border border-fantasy-border/50 text-[10px] font-mono font-bold text-gray-400 group-hover:text-fantasy-accent shrink-0"
-                    >
-                      {idx + 1}
-                    </kbd>
-                  )}
-                  {questBadge && (
-                    <span
-                      title={questBadge.label}
-                      className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9.5px] md:text-[0.765rem] font-mono font-extrabold uppercase tracking-wider border ${questBadge.className}`}
-                    >
-                      <span className="text-xs leading-none">{questBadge.icon}</span>
-                    </span>
-                  )}
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-[9.5px] md:text-[0.765rem] font-mono font-bold uppercase text-fantasy-accent shrink-0">
-                    <span className="text-xs leading-none">{questBadge ? (skillEmoji || '✨') : choiceEmoji}</span>
-                    <span>{displayStat}</span>
-                  </span>
-                </div>
-                <span className="flex-1 min-w-0 text-xs sm:text-[0.875rem] md:text-sm font-medium text-gray-100 group-hover:text-white leading-snug">
-                  {cleanDisplayLabel}
-                </span>
-                <div className="flex items-center gap-1 shrink-0">
-                  {isPending && (
-                    <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-amber-300 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40">
-                      <Loader2 size={11} className="animate-spin text-amber-300" />
-                      <span>{t('actions.resolving', 'Resolving...')}</span>
-                    </span>
-                  )}
-                  {mpCost > 0 && !isPending && (
-                    <span className="text-blue-400 font-mono flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-blue-950/50 border border-blue-800/40">
-                      <Zap size={10} /> {mpCost}
-                    </span>
-                  )}
-                  {showPercentages && pct !== undefined && pct !== null && !isPending && (
-                    <OddsBreakdownBadge pct={pct} oddsBreakdown={choice.odds_breakdown} />
-                  )}
-                </div>
-              </button>
+                    ? 'bg-amber-950/70 border border-amber-400 ring-2 ring-amber-400 shadow-[0_0_15px_rgba(245,158,11,0.35)] !opacity-100'
+                    : isQuestHighlighted
+                      ? 'bg-amber-500/15 border border-amber-400/65 hover:border-amber-300 hover:bg-amber-500/25 shadow-[0_0_12px_rgba(245,158,11,0.16)]'
+                      : 'bg-black/50 border border-fantasy-border hover:border-fantasy-accent hover:bg-fantasy-accent/10'
+                }
+              />
             );
           })}
+        </div>
+      ) : combatTab === 'items' ? (
+        <div className="space-y-1.5">
+          {/* Compact Inline Quick-Belt Target Selector */}
+          <div
+            data-testid="inline-item-targets"
+            className="flex flex-wrap items-center gap-1 px-2 py-1 rounded-lg bg-black/35 border border-fantasy-border/40"
+          >
+            <span className="text-[10px] font-mono uppercase tracking-wider text-gray-400 inline-flex items-center gap-1 mr-1">
+              <Users size={11} className="text-fantasy-accent" aria-hidden="true" />
+              {t('inventory.target', 'Target:')}
+            </span>
+            {itemTargets.map((tgt) => {
+              const active = selectedItemTarget?.key === tgt.key;
+              return (
+                <button
+                  key={tgt.key}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setSelectedItemTargetKey(tgt.key)}
+                  className={`px-2 py-0.5 rounded-full border text-[10.5px] font-semibold transition-colors ${
+                    active
+                      ? tgt.type === 'monster'
+                        ? 'bg-rose-950/80 border-rose-400 text-rose-100'
+                        : 'bg-emerald-950/80 border-emerald-400 text-emerald-100'
+                      : 'bg-white/5 border-fantasy-border/40 text-gray-300 hover:bg-white/10'
+                  }`}
+                >
+                  {tgt.type === 'monster' ? '🎯 ' : tgt.type === 'self' ? '🧍 ' : '🤝 '}
+                  {tgt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="hk-choice-grid max-h-[28dvh] sm:max-h-[32dvh] lg:max-h-[36dvh] overflow-y-auto custom-scrollbar pr-0.5">
+            {usableItems.length === 0 ? (
+              <div className="col-span-full text-center py-2 text-xs text-gray-500 italic">
+                {t('combat.quick_belt_empty', 'No quick-belt consumables in pack.')}
+              </div>
+            ) : (
+              usableItems.map((item, idx) => {
+                const hostile = isHostileConsumable(item);
+                const matchups = getDiscoveredTargetMatchups(activeTargetObj, item);
+                const tags = [
+                  t('combat.quick_belt_priority_badge', '+100 INIT'),
+                  ...(Number(item.count || 1) > 1 ? [`x${item.count}`] : []),
+                  ...(hostile ? [t('quickbelt.hostile_tag', 'Hostile / Covert')] : []),
+                ];
+                return (
+                  <ActionChoiceCard
+                    key={item.id ?? `${item.name}-${idx}`}
+                    hotkey={idx < 9 ? idx + 1 : null}
+                    icon={hostile ? '💥' : '🧪'}
+                    iconChipClass={
+                      hostile
+                        ? 'bg-rose-950/60 border-rose-500/50 text-rose-200'
+                        : 'bg-emerald-950/60 border-emerald-500/50 text-emerald-200'
+                    }
+                    title={item.name}
+                    titleClassName="font-semibold text-gray-100 group-hover:text-white"
+                    subtitle={getItemCleanEffect(item)}
+                    tacticalTags={tags}
+                    matchupBadges={matchups}
+                    specialRight={
+                      <span
+                        data-check-capsule="true"
+                        className="inline-flex flex-col items-stretch min-w-[3.75rem] rounded-lg border border-emerald-500/60 overflow-hidden shrink-0 font-mono leading-none"
+                      >
+                        <span className="flex items-center justify-center px-1.5 py-[3px] text-[9.5px] font-bold uppercase bg-black/40 text-amber-300">
+                          +100
+                        </span>
+                        <span className="flex items-center justify-center px-1.5 py-[3px] text-[9.5px] font-extrabold uppercase bg-emerald-950/80 text-emerald-300 border-t border-emerald-700/50">
+                          {t('combat.auto_capsule', 'AUTO')}
+                        </span>
+                      </span>
+                    }
+                    disabled={isBusy}
+                    onMouseEnter={() => emitPreview(100)}
+                    onMouseLeave={() => emitPreview(0)}
+                    onFocus={() => emitPreview(100)}
+                    onBlur={() => emitPreview(0)}
+                    onClick={() => {
+                      emitPreview(0);
+                      unlockAudio();
+                      playSfx('choiceClick');
+                      const tgt = selectedItemTarget || itemTargets[0];
+                      const { mode } = getAllowedUseActions({
+                        item,
+                        targetType: tgt.type,
+                        inCombat: true,
+                      });
+                      const stealthNow = Boolean(
+                        isStealthActive || session?.is_stealth || session?.stealth_state?.active
+                      );
+                      onAction({
+                        choice_index: null,
+                        action_type: 'quick_belt_item',
+                        action_priority: 100,
+                        intent: 'use_item',
+                        item_id: item.id,
+                        target: tgt.name,
+                        target_type: tgt.type,
+                        target_name: tgt.name,
+                        target_npc:
+                          tgt.type === 'npc' || tgt.type === 'companion' ? tgt.name : null,
+                        target_user_id: tgt.userId ?? null,
+                        use_mode: mode,
+                        combat_target: tgt.type === 'monster' ? tgt.name : null,
+                        is_stealth: stealthNow,
+                        stance: stealthNow ? 'stealth' : null,
+                        custom_action_text: buildUseStoryText(item, tgt),
+                      });
+                    }}
+                    className="bg-emerald-950/20 border border-emerald-500/35 hover:border-amber-400 hover:bg-emerald-900/30"
+                  />
+                );
+              })
+            )}
+          </div>
         </div>
       ) : (
         <div className="hk-choice-grid max-h-[28dvh] sm:max-h-[32dvh] lg:max-h-[36dvh] overflow-y-auto custom-scrollbar pr-0.5">
           {deckItems.length === 0 ? (
             <div className="col-span-full text-center py-2 text-xs text-gray-500 italic">
-              No {combatTab} available right now. Study spellbooks or switch tabs!
+              {t('combat.deck_empty_tab', {
+                tab: combatTab,
+                defaultValue: `No ${combatTab} available right now.`,
+              })}
             </div>
           ) : (
             deckItems.map((item, idx) => {
-              const pct = item.success_pct !== undefined ? item.success_pct : item.chance;
+              const pct = item.hit_chance !== undefined ? item.hit_chance : item.success_pct !== undefined ? item.success_pct : item.chance;
               const mpCost = item.mp_cost || 0;
               const canAfford = item.can_afford !== false;
               const itemStat = String(item.stat || 'STR').toUpperCase();
-              const itemEmoji = STAT_EMOJI[itemStat] || getChoiceEmoji(item);
+              const isFree = ['NONE', 'FREE', ''].includes(itemStat);
+              const itemEmoji = isFree ? '🛡️' : STAT_EMOJI[itemStat] || '⚔️';
+              const autoHit = isGuaranteedCombatAction(item);
               const isPending = isChoicePending(item);
+              const matchups = getDiscoveredTargetMatchups(activeTargetObj, item);
+              const cardTitle = String(item.label || item.name || item.text || '').trim();
+              const cardSubtitle = String(item.description || item.label_detail || '').trim();
+              const tags = Array.isArray(item.tactical_tags) ? item.tactical_tags : [];
+
+              let specialRight = null;
+              if (item.is_pact_skill && !isPending) {
+                specialRight = (
+                  <span
+                    className={`font-mono flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded border ${
+                      item.is_lethal_overdraw
+                        ? 'bg-red-950/90 text-red-200 border-red-400 font-bold animate-pulse'
+                        : 'bg-rose-950/80 text-rose-200 border-rose-500/70 font-bold'
+                    }`}
+                    title={
+                      item.is_lethal_overdraw
+                        ? t('contracts.lethal_overdraw', 'Lethal Overdraw • Blood Debt')
+                        : undefined
+                    }
+                  >
+                    {item.is_lethal_overdraw ? '⚠️ Debt' : `🩸 ${item.pact_hp_cost || 0} HP`} • 0 MP
+                  </span>
+                );
+              } else if (item.is_ultimate && !isPending) {
+                specialRight = (
+                  <span
+                    className={`font-mono flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded border ${
+                      canAfford
+                        ? 'bg-purple-950/80 text-purple-200 border-purple-400/70 font-bold'
+                        : 'bg-neutral-900/80 text-gray-400 border-neutral-700/60'
+                    }`}
+                  >
+                    🌟 {item.pip_cost || 3} Pips • 0 MP
+                  </span>
+                );
+              }
+
+              const cardToneClass = isPending
+                ? 'bg-amber-950/70 border border-amber-400 ring-2 ring-amber-400 shadow-[0_0_15px_rgba(245,158,11,0.35)] !opacity-100'
+                : item.subdue_highlighted
+                  ? 'bg-emerald-950/70 border border-emerald-400 ring-1 ring-emerald-400/50 hover:bg-emerald-900/60 text-emerald-100'
+                  : item.is_pact_skill
+                    ? item.is_lethal_overdraw
+                      ? 'bg-red-950/70 border border-red-500 ring-1 ring-red-500/60 hover:bg-red-900/60'
+                      : 'bg-rose-950/55 border border-rose-500/80 hover:border-rose-300 hover:bg-rose-900/45'
+                    : item.is_ultimate && canAfford
+                      ? 'bg-purple-950/60 border border-purple-400 ring-1 ring-purple-400/50 hover:bg-purple-900/50'
+                      : 'bg-gray-500/10 border border-red-500/35 hover:border-amber-400 hover:bg-red-500/15';
+
               return (
-                <MotionButton
-                  key={idx}
+                <ActionChoiceCard
+                  key={`${cardTitle}-${idx}`}
+                  hotkey={idx < 9 ? idx + 1 : null}
+                  icon={
+                    item.choice_type === 'DEFENSIVE_GUARD' ? (
+                      <Shield size={14} className="text-emerald-300" aria-hidden="true" />
+                    ) : (
+                      itemEmoji
+                    )
+                  }
+                  iconChipClass="bg-red-950/55 border-red-800/45 text-amber-300"
+                  title={cardTitle}
+                  titleClassName="font-semibold text-gray-100 group-hover:text-white"
+                  subtitle={cardSubtitle}
+                  tacticalTags={tags}
+                  matchupBadges={matchups}
+                  statLabel={itemStat}
+                  statEmoji={itemEmoji}
+                  hasCheck={!isFree}
+                  pct={pct}
+                  oddsBreakdown={item.odds_breakdown}
+                  showPercentages={showPercentages}
+                  mpCost={mpCost}
+                  autoHit={autoHit}
+                  specialRight={specialRight}
+                  isPending={isPending}
                   disabled={isBusy || !canAfford}
+                  onMouseEnter={() => emitPreview(item.action_priority ?? 0)}
+                  onMouseLeave={() => emitPreview(0)}
+                  onFocus={() => emitPreview(item.action_priority ?? 0)}
+                  onBlur={() => emitPreview(0)}
                   onClick={() => {
+                    emitPreview(0);
                     unlockAudio();
                     playSfx('choiceClick');
                     onAction({ direct_choice: item, combat_target: selectedTargetName });
                   }}
-                  className={`group flex items-center justify-between gap-1.5 md:gap-2 px-2.5 md:px-3 py-1.5 rounded-xl border transition-all disabled:opacity-40 text-left ${
-                    isPending
-                      ? 'bg-amber-950/70 border-amber-400 ring-2 ring-amber-400 shadow-[0_0_15px_rgba(245,158,11,0.35)] !opacity-100'
-                      : item.subdue_highlighted
-                        ? 'bg-emerald-950/70 border-emerald-400 ring-1 ring-emerald-400/50 hover:bg-emerald-900/60 text-emerald-100'
-                        : item.is_pact_skill
-                          ? (item.is_lethal_overdraw
-                              ? 'bg-red-950/70 border-red-500 ring-1 ring-red-500/60 hover:bg-red-900/60'
-                              : 'bg-rose-950/55 border-rose-500/80 hover:border-rose-300 hover:bg-rose-900/45')
-                        : (item.is_ultimate && canAfford)
-                          ? 'bg-purple-950/60 border-purple-400 ring-1 ring-purple-400/50 hover:bg-purple-900/50'
-                          : 'bg-gray-500/10 border-red-500/35 hover:border-amber-400 hover:bg-red-500/15'
-                  }`}
-                >
-                  {idx < 9 && (
-                    <kbd
-                      aria-hidden="true"
-                      className="hidden xl:inline-flex items-center justify-center min-w-[1.2rem] h-5 px-1 rounded bg-black/45 border border-red-900/60 text-[10px] font-mono font-bold text-gray-400 group-hover:text-amber-300 shrink-0"
-                    >
-                      {idx + 1}
-                    </kbd>
-                  )}
-                  <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-950/50 border border-red-800/40 text-[9.5px] md:text-[0.765rem] font-mono font-bold uppercase text-amber-300 shrink-0">
-                    <span className="text-xs leading-none">{itemEmoji}</span>
-                    <span>{itemStat}</span>
-                  </span>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-xs sm:text-[0.875rem] md:text-sm font-semibold text-gray-100 group-hover:text-white leading-snug truncate">
-                      {item.label || item.name || item.text}
-                    </div>
-                    {item.description && (
-                      <div
-                        className="text-[10px] text-gray-400 line-clamp-2 leading-snug"
-                        title={item.description}
-                      >
-                        {item.description}
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    {isPending && (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-mono font-bold text-amber-300 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-500/40">
-                        <Loader2 size={11} className="animate-spin text-amber-300" />
-                        <span>{t('actions.resolving', 'Resolving...')}</span>
-                      </span>
-                    )}
-                    {item.is_pact_skill && !isPending ? (
-                      <span className={`font-mono flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded border ${
-                        item.is_lethal_overdraw
-                          ? 'bg-red-950/90 text-red-200 border-red-400 font-bold animate-pulse'
-                          : 'bg-rose-950/80 text-rose-200 border-rose-500/70 font-bold'
-                      }`} title={item.is_lethal_overdraw ? t('contracts.lethal_overdraw', 'Lethal Overdraw • Blood Debt') : undefined}>
-                        {item.is_lethal_overdraw ? '⚠️ Debt' : `🩸 ${item.pact_hp_cost || 0} HP`} • 0 MP
-                      </span>
-                    ) : item.is_ultimate && !isPending ? (
-                      <span className={`font-mono flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded border ${
-                        canAfford
-                          ? 'bg-purple-950/80 text-purple-200 border-purple-400/70 font-bold'
-                          : 'bg-neutral-900/80 text-gray-400 border-neutral-700/60'
-                      }`}>
-                        🌟 {item.pip_cost || 3} Pips • 0 MP
-                      </span>
-                    ) : (
-                      mpCost > 0 && !isPending && (
-                        <span className="text-blue-400 font-mono flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded bg-blue-950/50 border border-blue-800/40">
-                          <Zap size={10} aria-hidden="true" /> {mpCost}
-                        </span>
-                      )
-                    )}
-                    {showPercentages && pct !== undefined && pct !== null && !isPending && (
-                      <OddsBreakdownBadge pct={pct} oddsBreakdown={item.odds_breakdown} />
-                    )}
-                  </div>
-                </MotionButton>
+                  className={cardToneClass}
+                />
               );
             })
           )}

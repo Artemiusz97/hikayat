@@ -7,8 +7,9 @@ non-stacking hard crowd-control guardrails, defensive gear immunities, and turn 
 from __future__ import annotations
 
 import json
+import random
 import re
-from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 from .types import StatusEffectInstance
 
@@ -52,8 +53,302 @@ INTENSITY_MULTIPLIERS: Dict[int, float] = {
 NON_COMBAT_KEYWORDS: Set[str] = {
     "sensitive", "flustered", "breathless", "exhausted", "recovering",
     "rested", "drunk", "full", "smitten", "heartbroken", "aroused",
-    "study fatigue", "mental burnout", "refreshed mind",
+    "study fatigue", "mental burnout", "refreshed mind", "extracted",
 }
+
+COMBAT_STATUS_CATEGORIES: frozenset[str] = frozenset({
+    "combat", "buff", "debuff", "cc", "dot", "stance",
+})
+NON_COMBAT_STATUS_CATEGORIES: frozenset[str] = frozenset({
+    "social", "intimate", "weather", "composure", "hazard",
+})
+
+_NON_COMBAT_PRESERVE_KEYWORDS: Tuple[str, ...] = (
+    "soaked", "drenched", "wet", "composure", "refractory", "satisfied", "extracted",
+)
+
+_STATUS_SPECIAL_TAG_RE = re.compile(r"\[([+-]?\d+)\s*(STR|PER|END|CHA|INT|AGI|LUK)\]", re.IGNORECASE)
+_TAG_DT_POS_RE = re.compile(r"\[\+(\d+)\s*DT\]", re.IGNORECASE)
+_TAG_DT_NEG_RE = re.compile(r"\[-(\d+)\s*DT\]", re.IGNORECASE)
+_TAG_DT_PCT_NEG_RE = re.compile(r"\[-(\d+)%\s*DT\]", re.IGNORECASE)
+_TAG_DR_PCT_RE = re.compile(r"\[([+-]?)(\d+)%\s*DR\]", re.IGNORECASE)
+_TAG_ATK_PCT_RE = re.compile(r"\[([+-]?)(\d+)%\s*ATK\]", re.IGNORECASE)
+_TAG_MATK_PCT_RE = re.compile(r"\[([+-]?)(\d+)%\s*MATK\]", re.IGNORECASE)
+_TAG_EVA_RE = re.compile(r"\[([+-]?)(\d+)%?\s*EVA\]", re.IGNORECASE)
+_TAG_ACC_RE = re.compile(r"\[([+-]?)(\d+)%?\s*ACC\]", re.IGNORECASE)
+_TAG_INIT_RE = re.compile(r"\[([+-]?)(\d+)\s*INIT\]", re.IGNORECASE)
+_TAG_CRIT_RE = re.compile(r"\[([+-]?)(\d+(?:\.\d+)?)%?\s*CRIT\]", re.IGNORECASE)
+_TAG_BLOCK_RE = re.compile(r"\[([+-]?)(\d+)%?\s*BLOCK\]", re.IGNORECASE)
+
+
+def _reg_entry(
+    *,
+    category: str = "debuff",
+    atk_mult: float = 0.0,
+    matk_mult: float = 0.0,
+    dt_flat: int = 0,
+    dr_add: float = 0.0,
+    eva_flat: int = 0,
+    acc_flat: int = 0,
+    init_flat: int = 0,
+    crit_flat: float = 0.0,
+    damage_taken_mult: float = 1.0,
+    damage_dealt_mult: float = 1.0,
+    mp_cost_add: int = 0,
+    skip_turn: bool = False,
+    dot_base: float = 0.0,
+    dot_type: str = "",
+    hard_cc: bool = False,
+    block_add: int = 0,
+) -> Dict[str, Any]:
+    return {
+        "atk_mult": atk_mult,
+        "matk_mult": matk_mult,
+        "dt_flat": dt_flat,
+        "dr_add": dr_add,
+        "eva_flat": eva_flat,
+        "acc_flat": acc_flat,
+        "init_flat": init_flat,
+        "crit_flat": crit_flat,
+        "damage_taken_mult": damage_taken_mult,
+        "damage_dealt_mult": damage_dealt_mult,
+        "mp_cost_add": mp_cost_add,
+        "skip_turn": skip_turn,
+        "dot_base": dot_base,
+        "dot_type": dot_type,
+        "category": category,
+        "hard_cc": hard_cc,
+        "block_add": block_add,
+    }
+
+
+STATUS_REGISTRY: Dict[str, Dict[str, Any]] = {
+    # Buffs
+    "fortified": _reg_entry(category="buff", dt_flat=6, dr_add=0.08),
+    "invulnerable": _reg_entry(category="buff", dt_flat=18, dr_add=0.35, damage_taken_mult=0.50),
+    "empowered": _reg_entry(category="buff", atk_mult=0.20, matk_mult=0.20),
+    "haste": _reg_entry(category="buff", init_flat=25, eva_flat=10),
+    "enraged": _reg_entry(category="buff", damage_dealt_mult=1.30),
+    "braced": _reg_entry(category="buff", dt_flat=4),
+    "defensive posture": _reg_entry(category="buff", dt_flat=6),
+    "weakpoint analyzed": _reg_entry(category="buff", acc_flat=15),
+    # Stances
+    "defending": _reg_entry(category="stance", dt_flat=10, dr_add=0.20, block_add=10, damage_taken_mult=0.70),
+    # Debuffs
+    "slowed": _reg_entry(category="debuff", init_flat=-25, eva_flat=-10),
+    "grounded": _reg_entry(category="debuff", init_flat=-15, eva_flat=-10),
+    "crippled": _reg_entry(category="debuff", init_flat=-20, damage_dealt_mult=0.85),
+    "weakened": _reg_entry(category="debuff", damage_dealt_mult=0.80),
+    "enfeebled": _reg_entry(category="debuff", damage_dealt_mult=0.80),
+    "demoralized": _reg_entry(category="debuff", damage_dealt_mult=0.85),
+    "exposed": _reg_entry(category="debuff", damage_taken_mult=1.15),
+    "weakness implant": _reg_entry(category="debuff", damage_taken_mult=1.20),
+    "disrupted": _reg_entry(category="debuff", acc_flat=-12, mp_cost_add=2, damage_dealt_mult=0.90),
+    "shocked": _reg_entry(category="debuff", init_flat=-10, acc_flat=-8, damage_taken_mult=1.10),
+    "blinded": _reg_entry(category="debuff", acc_flat=-20),
+    "swarmed": _reg_entry(category="debuff", acc_flat=-10),
+    "chilled": _reg_entry(category="debuff", acc_flat=-8, damage_dealt_mult=0.92, init_flat=-10),
+    "cryo chill": _reg_entry(category="debuff", acc_flat=-8, damage_dealt_mult=0.92, init_flat=-10),
+    "deep freeze": _reg_entry(category="debuff", acc_flat=-8, damage_dealt_mult=0.92, init_flat=-15),
+    "marrow frost": _reg_entry(category="debuff", acc_flat=-8, damage_dealt_mult=0.92, init_flat=-10),
+    "dread chill": _reg_entry(category="debuff", damage_dealt_mult=0.90),
+    "emp static": _reg_entry(category="debuff", acc_flat=-10, damage_dealt_mult=0.90),
+    "smog irritation": _reg_entry(category="debuff", acc_flat=-10),
+    "radiation glare": _reg_entry(category="debuff", acc_flat=-10),
+    "radiation sickness": _reg_entry(category="debuff", damage_taken_mult=1.10, damage_dealt_mult=0.92),
+    # Hard CC
+    "stunned": _reg_entry(category="cc", skip_turn=True, hard_cc=True),
+    "stun": _reg_entry(category="cc", skip_turn=True, hard_cc=True),
+    "staggered": _reg_entry(category="cc", damage_taken_mult=1.25, hard_cc=True),
+    "prone": _reg_entry(category="cc", skip_turn=True, hard_cc=True),
+    "restrained": _reg_entry(category="cc", hard_cc=True),
+    "paralyzed": _reg_entry(category="cc", skip_turn=True, hard_cc=True),
+    "frozen": _reg_entry(category="cc", skip_turn=True, hard_cc=True),
+    "asleep": _reg_entry(category="cc", skip_turn=True, hard_cc=True),
+    "sleep": _reg_entry(category="cc", skip_turn=True, hard_cc=True),
+    "unconscious": _reg_entry(category="cc", skip_turn=True, hard_cc=True),
+    "incapacitated": _reg_entry(category="cc", skip_turn=True, hard_cc=True),
+    "petrified": _reg_entry(category="cc", skip_turn=True, hard_cc=True),
+    "surprised": _reg_entry(category="cc", init_flat=-100, skip_turn=True, hard_cc=True),
+    # DoTs
+    "burn": _reg_entry(category="dot", dot_base=8.0, dot_type="burn"),
+    "burned": _reg_entry(category="dot", dot_base=8.0, dot_type="burn"),
+    "ignite": _reg_entry(category="dot", dot_base=8.0, dot_type="burn"),
+    "ignited": _reg_entry(category="dot", dot_base=8.0, dot_type="burn"),
+    "poison": _reg_entry(category="dot", dot_base=10.0, dot_type="poison"),
+    "poisoned": _reg_entry(category="dot", dot_base=10.0, dot_type="poison"),
+    "venom": _reg_entry(category="dot", dot_base=10.0, dot_type="poison"),
+    "bleed": _reg_entry(category="dot", dot_base=6.0, dot_type="bleed"),
+    "bleeding": _reg_entry(category="dot", dot_base=6.0, dot_type="bleed"),
+    "acid": _reg_entry(category="dot", dot_base=7.0, dot_type="acid"),
+    "corrosive": _reg_entry(category="dot", dot_base=7.0, dot_type="acid"),
+    # Non-combat social conditions
+    "study fatigue": _reg_entry(category="social", acc_flat=-10, mp_cost_add=2),
+    "mental burnout": _reg_entry(category="social", acc_flat=-10, mp_cost_add=2),
+    "refreshed mind": _reg_entry(category="social", eva_flat=10),
+    "extracted / recovering": _reg_entry(category="social"),
+}
+
+
+_STATUS_FALLBACK_NEG_PREFIX_RE = re.compile(
+    r"(?:^|[\s(/])(?:anti[-\s]*|non[-\s]*|not\s+|no\s+|un[-\s]*|counter[-\s]*|cure\s+|remove\s+|resist\s+|immune\s+to\s+)$",
+    re.IGNORECASE,
+)
+_STATUS_FALLBACK_QUALIFIER_SUFFIX_RE = re.compile(
+    r"^(?:\s*[-:/]?\s*)(?:resist(?:ance|ant)?|immun(?:e|ity)|ward|tonic|elixir|potion|salve|antidote|water|ration|food|tea|soup|pack|kit|flask|pill|capsule|vial|serum|balm|cream|spray|gel|meal|drink|snack|brew|cure|relief|protection|shield|guard|proof)\b",
+    re.IGNORECASE,
+)
+
+
+def lookup_status_registry_entry(name: str) -> Optional[Dict[str, Any]]:
+    """Look up a canonical STATUS_REGISTRY entry by clean or bracketed status name.
+
+    Fallback word-boundary matching rejects negation, resistance, and consumable/item qualifiers
+    so tags like 'Poison Resistance', 'Anti-Poison Tonic', or 'Frozen Ration' never false-match.
+    """
+    raw = str(name or "").strip()
+    if not raw:
+        return None
+    cleaned = re.sub(r"\s*\[.*?\]", "", raw).strip().lower().replace("_", " ")
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    if cleaned in STATUS_REGISTRY:
+        return STATUS_REGISTRY[cleaned]
+    no_parens = re.sub(r"\s*\(.*?\)", "", cleaned).strip()
+    if no_parens and no_parens in STATUS_REGISTRY:
+        return STATUS_REGISTRY[no_parens]
+    for key in sorted(STATUS_REGISTRY.keys(), key=len, reverse=True):
+        if len(key) < 5:
+            continue
+        for match in re.finditer(rf"\b{re.escape(key)}\b", cleaned):
+            prefix = cleaned[:match.start()]
+            suffix = cleaned[match.end():]
+            if _STATUS_FALLBACK_NEG_PREFIX_RE.search(prefix):
+                continue
+            if _STATUS_FALLBACK_QUALIFIER_SUFFIX_RE.match(suffix):
+                continue
+            return STATUS_REGISTRY[key]
+    return None
+
+
+def compute_hybrid_dot_potency(
+    dot_type: str,
+    applier_power: float,
+    target_max_hp: int,
+) -> float:
+    """Compute hybrid DoT tick potency: max(base_flat, round(0.20 * applier_power + 0.03 * target_max_hp))."""
+    key = str(dot_type or "").strip().lower()
+    base_flat = 0.0
+    if key in DOT_CONFIG:
+        base_flat = float(DOT_CONFIG[key][0])
+    else:
+        reg = lookup_status_registry_entry(key)
+        if reg is not None and float(reg.get("dot_base", 0.0) or 0.0) > 0.0:
+            base_flat = float(reg["dot_base"])
+        else:
+            for cfg_k, (cfg_base, _) in DOT_CONFIG.items():
+                if cfg_k in key:
+                    base_flat = float(cfg_base)
+                    break
+    scaled = float(round(0.20 * max(0.0, float(applier_power or 0.0)) + 0.03 * max(0, int(target_max_hp or 0))))
+    return float(max(base_flat, scaled))
+
+
+def _signed_number(sign: str, num_str: str) -> float:
+    val = float(num_str)
+    return -val if sign == "-" else val
+
+
+def extract_status_effect_modifiers(effect: Any) -> Dict[str, Any]:
+    """Extract canonical STATUS_REGISTRY modifiers with explicit bracket-tag overrides (no double-counting)."""
+    if isinstance(effect, Mapping):
+        raw_tag = str((effect.get("metadata") or {}).get("raw_tag") or effect.get("name") or "").strip()
+        name_src = str(effect.get("name") or raw_tag).strip()
+    else:
+        raw_tag = str(effect or "").strip()
+        name_src = raw_tag
+
+    clean_name = re.sub(r"\s*\[.*?\]", "", name_src).strip().lower()
+    reg = lookup_status_registry_entry(clean_name or raw_tag)
+    out: Dict[str, Any] = {
+        "name": clean_name,
+        "registry_matched": reg is not None,
+        "atk_mult": float(reg["atk_mult"]) if reg else 0.0,
+        "matk_mult": float(reg["matk_mult"]) if reg else 0.0,
+        "dt_flat": int(reg["dt_flat"]) if reg else 0,
+        "dt_degrade_pct": 0.0,
+        "dr_add": float(reg["dr_add"]) if reg else 0.0,
+        "eva_flat": int(reg["eva_flat"]) if reg else 0,
+        "acc_flat": int(reg["acc_flat"]) if reg else 0,
+        "init_flat": int(reg["init_flat"]) if reg else 0,
+        "crit_flat": float(reg["crit_flat"]) if reg else 0.0,
+        "block_add": int(reg["block_add"]) if reg else 0,
+        "damage_taken_mult": float(reg["damage_taken_mult"]) if reg else 1.0,
+        "damage_dealt_mult": float(reg["damage_dealt_mult"]) if reg else 1.0,
+        "mp_cost_add": int(reg["mp_cost_add"]) if reg else 0,
+        "skip_turn": bool(reg["skip_turn"]) if reg else False,
+        "has_acc_bracket": False,
+        "special_deltas": {},
+    }
+
+    if raw_tag:
+        dt_pos = _TAG_DT_POS_RE.search(raw_tag)
+        dt_neg = _TAG_DT_NEG_RE.search(raw_tag)
+        if dt_pos or dt_neg:
+            out["dt_flat"] = (int(dt_pos.group(1)) if dt_pos else 0) - (int(dt_neg.group(1)) if dt_neg else 0)
+
+        dt_pct = _TAG_DT_PCT_NEG_RE.search(raw_tag)
+        if dt_pct:
+            out["dt_degrade_pct"] = int(dt_pct.group(1)) / 100.0
+
+        dr_m = _TAG_DR_PCT_RE.search(raw_tag)
+        if dr_m:
+            out["dr_add"] = _signed_number(dr_m.group(1), dr_m.group(2)) / 100.0
+
+        atk_m = _TAG_ATK_PCT_RE.search(raw_tag)
+        if atk_m:
+            out["atk_mult"] = _signed_number(atk_m.group(1), atk_m.group(2)) / 100.0
+
+        matk_m = _TAG_MATK_PCT_RE.search(raw_tag)
+        if matk_m:
+            out["matk_mult"] = _signed_number(matk_m.group(1), matk_m.group(2)) / 100.0
+
+        eva_m = _TAG_EVA_RE.search(raw_tag)
+        if eva_m:
+            out["eva_flat"] = int(round(_signed_number(eva_m.group(1), eva_m.group(2))))
+
+        acc_m = _TAG_ACC_RE.search(raw_tag)
+        if acc_m:
+            out["acc_flat"] = int(round(_signed_number(acc_m.group(1), acc_m.group(2))))
+            out["has_acc_bracket"] = True
+
+        init_m = _TAG_INIT_RE.search(raw_tag)
+        if init_m:
+            out["init_flat"] = int(round(_signed_number(init_m.group(1), init_m.group(2))))
+
+        crit_m = _TAG_CRIT_RE.search(raw_tag)
+        if crit_m:
+            out["crit_flat"] = _signed_number(crit_m.group(1), crit_m.group(2))
+
+        block_m = _TAG_BLOCK_RE.search(raw_tag)
+        if block_m:
+            out["block_add"] = int(round(_signed_number(block_m.group(1), block_m.group(2))))
+
+        special_deltas: Dict[str, int] = {}
+        for sp_match in _STATUS_SPECIAL_TAG_RE.finditer(raw_tag):
+            sp_key = str(sp_match.group(2) or "").upper()
+            special_deltas[sp_key] = special_deltas.get(sp_key, 0) + int(sp_match.group(1))
+        out["special_deltas"] = special_deltas
+
+    return out
+
+
+def _is_boss_or_miniboss(target: Mapping[str, Any]) -> bool:
+    if bool(target.get("is_boss")):
+        return True
+    try:
+        return int(target.get("tier_rank") or 0) >= 4
+    except (TypeError, ValueError):
+        return False
 
 
 def normalize_status_effect(
@@ -76,7 +371,9 @@ def normalize_status_effect(
             metadata.setdefault("raw_tag", raw_name)
         clean_dict_name = re.sub(r"\s*\[.*?\]", "", raw_name).strip()
         name = clean_dict_name or raw_name
-        category = raw.get("category", "combat")
+        reg_entry = lookup_status_registry_entry(name)
+        explicit_cat = raw.get("category")
+        category = explicit_cat if explicit_cat is not None else (reg_entry["category"] if reg_entry else "combat")
         duration_type = raw.get("duration_type", "turns")
         rem_raw = raw.get("remaining_duration")
         if rem_raw is None:
@@ -96,11 +393,17 @@ def normalize_status_effect(
 
         # Auto-compute potency if not explicitly set for DoTs
         if potency == 0.0:
-            name_lower = name.lower()
-            for k, (base_p, _) in DOT_CONFIG.items():
-                if k in name_lower:
-                    potency = base_p
-                    break
+            if reg_entry and float(reg_entry["dot_base"]) > 0.0:
+                potency = float(reg_entry["dot_base"])
+            else:
+                name_lower = name.lower()
+                for k, (base_p, _) in DOT_CONFIG.items():
+                    if k in name_lower:
+                        potency = base_p
+                        break
+
+        if reg_entry and float(reg_entry["damage_taken_mult"]) != 1.0:
+            metadata.setdefault("damage_taken_mult", float(reg_entry["damage_taken_mult"]))
 
         return StatusEffectInstance(
             name=name,
@@ -158,11 +461,16 @@ def normalize_status_effect(
         if clean_name:
             name_str = clean_name
 
-    # Base potency for recognized DoT types
-    potency = 0.0
+    # Base potency & canonical category for recognized DoT / STATUS_REGISTRY types
+    reg_str_entry = lookup_status_registry_entry(name_str)
+    if category == "combat" and reg_str_entry is not None:
+        category = str(reg_str_entry["category"])
+
+    potency = float(reg_str_entry["dot_base"]) if (reg_str_entry and float(reg_str_entry["dot_base"]) > 0.0) else 0.0
     for k, (base_p, default_dur) in DOT_CONFIG.items():
         if k in eff_lower:
-            potency = base_p
+            if potency == 0.0:
+                potency = base_p
             if duration_type == "turns" and not turn_match:
                 remaining_duration = int(default_dur)
                 max_duration = int(default_dur)
@@ -172,6 +480,8 @@ def normalize_status_effect(
     metadata: Dict[str, Any] = {}
     if "[" in raw_str:
         metadata["raw_tag"] = raw_str
+    if reg_str_entry and float(reg_str_entry["damage_taken_mult"]) != 1.0:
+        metadata.setdefault("damage_taken_mult", float(reg_str_entry["damage_taken_mult"]))
     if "stagger" in eff_lower:
         metadata["stagger_vulnerable"] = True
         metadata["damage_taken_mult"] = 1.25
@@ -258,6 +568,7 @@ def apply_status_effect(
     source: str = "",
     target_attrs: Optional[Dict[str, Any]] = None,
     combat_log: Optional[List[str]] = None,
+    rng: Optional[random.Random] = None,
 ) -> bool:
     """Applies a status effect to an entity with immunity checks and stacking rules.
 
@@ -300,6 +611,17 @@ def apply_status_effect(
                 combat_log.append(f"🛡️ **{target_name}**'s sealed Hazmat gear repelled the toxic hazard (*{instance['name']}*)!")
             return False
 
+    # Heavy armor stagger resistance (-25% stagger chance by default)
+    if "stagger" in name_lower:
+        stagger_resist = max(0.0, min(0.75, float(attrs.get("stagger_resist", 0.0) or 0.0)))
+        if stagger_resist > 0.0:
+            _rng = rng if rng is not None else random
+            if _rng.random() < stagger_resist:
+                target_name = entity.get("name", "The target")
+                if combat_log is not None:
+                    combat_log.append(f"🛡️ **{target_name}**'s heavy armor resisted the stagger!")
+                return False
+
     # Ensure status_effects list exists
     effects_list = entity.get("status_effects")
     if not isinstance(effects_list, list):
@@ -316,7 +638,8 @@ def apply_status_effect(
             existing_inst["duration"] = refreshed_duration
             existing_inst["max_duration"] = max(existing_inst["max_duration"], instance["max_duration"])
 
-            is_hard_cc = any(cc in name_lower for cc in HARD_CC_NAMES)
+            reg_cc = lookup_status_registry_entry(name_lower)
+            is_hard_cc = any(cc in name_lower for cc in HARD_CC_NAMES) or bool(reg_cc and reg_cc.get("hard_cc"))
             if is_hard_cc:
                 # CC intensity stacks remain locked at 1
                 existing_inst["intensity_stacks"] = 1
@@ -338,12 +661,246 @@ def apply_status_effect(
     return True
 
 
+def _apply_dot_damage_to_entity(
+    entity: Dict[str, Any],
+    dmg_int: int,
+    *,
+    non_lethal_mode: bool = False,
+    pre_lethal_hook: Optional[Any] = None,
+    combat_log: Optional[List[str]] = None,
+) -> int:
+    if dmg_int <= 0:
+        return 0
+    temp = int(entity.get("temp_hp") or 0)
+    actual = dmg_int
+    if temp > 0:
+        if temp >= dmg_int:
+            entity["temp_hp"] = temp - dmg_int
+            actual = 0
+        else:
+            actual = dmg_int - temp
+            entity["temp_hp"] = 0
+    cur_hp = int(entity.get("hp") or 0)
+    requires_dot_mercy = bool(
+        non_lethal_mode
+        or entity.get("sparring")
+        or entity.get("is_subdued_ready")
+        or entity.get("is_subdued")
+        or entity.get("requires_non_lethal_subdue")
+    )
+    if requires_dot_mercy and cur_hp > 0:
+        new_hp = max(1, cur_hp - actual)
+        entity["hp"] = new_hp
+        if new_hp == 1 and (cur_hp - actual) < 1:
+            entity["is_subdued_ready"] = True
+    else:
+        floor_hp = 0
+        if cur_hp > 0 and (cur_hp - actual) <= 0 and pre_lethal_hook is not None:
+            hook_res = pre_lethal_hook(entity, actual, None)
+            if isinstance(hook_res, dict):
+                if hook_res.get("damage") is not None:
+                    actual = max(0, int(hook_res["damage"]))
+                if hook_res.get("floor_hp") is not None:
+                    floor_hp = max(0, int(hook_res["floor_hp"]))
+                if hook_res.get("message") and combat_log is not None:
+                    combat_log.append(str(hook_res["message"]))
+            elif isinstance(hook_res, (int, float)) and not isinstance(hook_res, bool):
+                actual = max(0, int(hook_res))
+        entity["hp"] = max(floor_hp, cur_hp - actual)
+    return dmg_int
+
+
+def _cap_dot_for_target(target: Mapping[str, Any], total_dot: float) -> int:
+    dmg_int = int(round(total_dot))
+    if dmg_int <= 0:
+        return 0
+    if _is_boss_or_miniboss(target):
+        raw_max_hp = target.get("max_hp")
+        max_hp = int(raw_max_hp) if raw_max_hp is not None else max(1, int(target.get("hp") or 1))
+        cap = max(1, int(round(max_hp * 0.08)))
+        dmg_int = min(dmg_int, cap)
+    return dmg_int
+
+
+def tick_dot_damage(
+    target: Dict[str, Any],
+    *,
+    non_lethal_mode: bool = False,
+    is_wet: bool = False,
+    weather_archetype: str = "",
+    apply_damage: bool = True,
+) -> int:
+    """Compute (and optionally apply) one round of stacked DoT tick damage on `target`.
+
+    Applies 1.0x / 1.5x / 2.0x intensity stack multipliers and caps total per-tick DoT
+    damage at 8% of target max_hp for bosses/minibosses (is_boss or tier_rank >= 4).
+    """
+    if not isinstance(target, dict):
+        return 0
+    raw_effects = target.get("status_effects")
+    if not raw_effects:
+        return 0
+    effects = _coerce_status_entries(raw_effects)
+    rain_quench = bool(
+        is_wet
+        or bool(target.get("is_wet"))
+        or str(weather_archetype or "").strip().lower() in ("heavy_rain", "thunderstorm")
+    )
+    total_dot = 0.0
+    for eff in effects:
+        inst = normalize_status_effect(eff)
+        if inst["potency"] <= 0.0:
+            continue
+        name_lower = inst["name"].lower()
+        is_fire_burn = ("burn" in name_lower or "ignite" in name_lower) and not (
+            "corrosive" in name_lower or "acid" in name_lower
+        )
+        quenched_this_effect = bool(rain_quench and is_fire_burn)
+        stacks = inst.get("intensity_stacks", 1)
+        mult = INTENSITY_MULTIPLIERS.get(stacks, 1.0 + 0.5 * (stacks - 1))
+        potency_tick = inst["potency"] * (0.5 if quenched_this_effect else 1.0)
+        total_dot += potency_tick * mult
+
+    dmg_int = _cap_dot_for_target(target, total_dot)
+    if apply_damage and dmg_int > 0:
+        _apply_dot_damage_to_entity(target, dmg_int, non_lethal_mode=non_lethal_mode)
+    return dmg_int
+
+
+_WEAPON_COATING_ELEMENT_ALIASES: Dict[str, str] = {
+    "fire": "fire",
+    "flame": "fire",
+    "flames": "fire",
+    "pyro": "fire",
+    "frost": "ice",
+    "ice": "ice",
+    "cryo": "ice",
+    "cold": "ice",
+    "shock": "shock",
+    "electric": "shock",
+    "lightning": "shock",
+    "volt": "shock",
+    "poison": "poison",
+    "venom": "poison",
+    "acid": "acid",
+    "corrosive": "acid",
+    "holy": "holy",
+    "radiant": "holy",
+    "dark": "dark",
+    "shadow": "dark",
+    "water": "water",
+    "earth": "earth",
+    "wind": "wind",
+    "aether": "aether",
+}
+
+_WEAPON_COATING_TAG_RE = re.compile(
+    r"^([a-z]+)\s+coating(?:\s+\[(\d+)%\])?(?:\s+\[(\d+)\s*turns?\])?$",
+    re.IGNORECASE,
+)
+
+
+def parse_weapon_coating_from_statuses(status_effects: Any) -> Optional[Dict[str, Any]]:
+    """Parse an active `<Elem> Coating [N turns]` (optional `[P%]`) status into a weapon coating dict."""
+    if not status_effects:
+        return None
+    entries = _coerce_status_entries(status_effects)
+    for entry in reversed(entries):
+        if isinstance(entry, Mapping):
+            raw_label = str((entry.get("metadata") or {}).get("raw_tag") or entry.get("name") or "").strip()
+            fallback_rounds = entry.get("remaining_duration")
+        else:
+            raw_label = str(entry or "").strip()
+            fallback_rounds = None
+        if not raw_label:
+            continue
+        match = _WEAPON_COATING_TAG_RE.match(raw_label)
+        if not match:
+            continue
+        raw_elem = str(match.group(1) or "").strip().lower()
+        canon_elem = _WEAPON_COATING_ELEMENT_ALIASES.get(raw_elem, raw_elem)
+        pct_raw = match.group(2)
+        turns_raw = match.group(3)
+        if fallback_rounds is not None:
+            try:
+                rounds = int(fallback_rounds)
+            except (TypeError, ValueError):
+                rounds = int(turns_raw) if turns_raw is not None else 3
+        elif turns_raw is not None:
+            rounds = int(turns_raw)
+        else:
+            rounds = 3
+        if rounds <= 0:
+            continue
+        pct = max(0.1, min(1.0, int(pct_raw) / 100.0)) if pct_raw is not None else 1.0
+        return {
+            "element": canon_elem,
+            "rounds": rounds,
+            "convert_pct": pct,
+        }
+    return None
+
+
+def is_weapon_coating_status(entry: Any) -> bool:
+    """Return True if a status entry represents an active elemental weapon coating tag."""
+    if isinstance(entry, Mapping):
+        raw_label = str((entry.get("metadata") or {}).get("raw_tag") or entry.get("name") or "").strip()
+    else:
+        raw_label = str(entry or "").strip()
+    return bool(raw_label and _WEAPON_COATING_TAG_RE.match(raw_label))
+
+
+def hydrate_weapon_coating(actor: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Ensure `actor['weapon_coating']` is hydrated from persisted `<Elem> Coating [N turns]` tags."""
+    if not isinstance(actor, dict):
+        return None
+    existing = actor.get("weapon_coating")
+    if isinstance(existing, dict) and existing.get("element") and int(existing.get("rounds", 0) or 0) > 0:
+        return existing
+    parsed = parse_weapon_coating_from_statuses(actor.get("status_effects"))
+    if parsed is not None:
+        actor["weapon_coating"] = parsed
+        return parsed
+    actor.pop("weapon_coating", None)
+    return None
+
+
+def clear_combat_statuses(entity: Dict[str, Any]) -> List[str]:
+    """Remove combat-scoped statuses (buff, debuff, cc, dot, stance, combat) while preserving non-combat tags."""
+    if not isinstance(entity, dict):
+        return []
+    entries = _coerce_status_entries(entity.get("status_effects"))
+    kept: List[Any] = []
+    cleared: List[str] = []
+    for entry in entries:
+        inst = normalize_status_effect(entry)
+        name_clean = inst["name"]
+        name_lower = name_clean.lower()
+        cat_low = str(inst.get("category") or "").strip().lower()
+        dur_type = str(inst.get("duration_type") or "").strip().lower()
+
+        is_non_combat = (
+            cat_low in NON_COMBAT_STATUS_CATEGORIES
+            or dur_type == "minutes"
+            or any(k in name_lower for k in NON_COMBAT_KEYWORDS)
+            or any(k in name_lower for k in _NON_COMBAT_PRESERVE_KEYWORDS)
+        )
+        if not is_non_combat and cat_low in COMBAT_STATUS_CATEGORIES:
+            cleared.append(name_clean)
+            continue
+        kept.append(entry)
+    entity["status_effects"] = kept
+    return cleared
+
+
 def tick_status_instance_timers(
     entity: Dict[str, Any],
     non_lethal_mode: bool = False,
     *,
     is_wet: bool = False,
     weather_archetype: str = "",
+    pre_lethal_hook: Optional[Any] = None,
+    combat_log: Optional[List[str]] = None,
 ) -> Dict[str, Any]:
     """Ticks turn timers on active status effects and applies DoT damage.
 
@@ -352,6 +909,7 @@ def tick_status_instance_timers(
       - 2 stacks: 1.5x potency
       - 3 stacks: 2.0x potency
 
+    Caps total DoT damage per tick at 8% of max_hp for bosses/minibosses (is_boss or tier_rank >= 4).
     Damage is deducted from temp_hp first, then hp (clamped at 0, or 1 HP when
     non_lethal_mode, sparring, or requires_non_lethal_subdue is active).
     Combat turn timers decrement by 1. Effects reaching 0 turns are expired.
@@ -448,33 +1006,15 @@ def tick_status_instance_timers(
             new_effects.append(inst)
         # If remaining <= 0: effect has expired, do not append to new_effects
 
-    # Apply aggregated DoT damage
-    dmg_int = int(round(total_dot))
-    if dmg_int > 0:
-        temp = int(entity.get("temp_hp") or 0)
-        actual = dmg_int
-        if temp > 0:
-            if temp >= dmg_int:
-                entity["temp_hp"] = temp - dmg_int
-                actual = 0
-            else:
-                actual = dmg_int - temp
-                entity["temp_hp"] = 0
-        cur_hp = int(entity.get("hp") or 0)
-        requires_dot_mercy = bool(
-            non_lethal_mode
-            or entity.get("sparring")
-            or entity.get("is_subdued_ready")
-            or entity.get("is_subdued")
-            or entity.get("requires_non_lethal_subdue")
-        )
-        if requires_dot_mercy and cur_hp > 0:
-            new_hp = max(1, cur_hp - actual)
-            entity["hp"] = new_hp
-            if new_hp == 1 and (cur_hp - actual) < 1:
-                entity["is_subdued_ready"] = True
-        else:
-            entity["hp"] = max(0, cur_hp - actual)
+    # Apply aggregated DoT damage with boss/miniboss 8% cap and optional pre-lethal hook
+    dmg_int = _cap_dot_for_target(entity, total_dot)
+    _apply_dot_damage_to_entity(
+        entity,
+        dmg_int,
+        non_lethal_mode=non_lethal_mode,
+        pre_lethal_hook=pre_lethal_hook,
+        combat_log=combat_log,
+    )
 
     entity["status_effects"] = new_effects
     return entity
@@ -508,6 +1048,17 @@ def get_status_stat_modifiers(entity: Dict[str, Any]) -> Dict[str, float]:
         "damage_dealt_mult": 1.0,
         "accuracy_mult": 1.0,
         "accuracy_bonus": 0.0,
+        "atk_mult": 0.0,
+        "matk_mult": 0.0,
+        "dt_flat": 0.0,
+        "dr_add": 0.0,
+        "eva_flat": 0.0,
+        "acc_flat": 0.0,
+        "init_flat": 0.0,
+        "crit_flat": 0.0,
+        "block_add": 0.0,
+        "mp_cost_add": 0.0,
+        "skip_turn": 0.0,
     }
     effects = entity.get("status_effects", [])
     if not isinstance(effects, list):
@@ -516,37 +1067,34 @@ def get_status_stat_modifiers(entity: Dict[str, Any]) -> Dict[str, float]:
     for eff in effects:
         if eff is None or (isinstance(eff, str) and not eff.strip()):
             continue
-        inst = normalize_status_effect(eff)
-        name_lower = inst["name"].lower()
-        if "stagger" in name_lower:
-            mods["damage_taken_mult"] *= 1.25
-        if "weakened" in name_lower or "enfeebled" in name_lower:
-            mods["damage_dealt_mult"] *= 0.8
-        if "demoralized" in name_lower:
-            mods["damage_dealt_mult"] *= 0.85
-        if "enraged" in name_lower:
-            mods["damage_dealt_mult"] *= 1.30
-        if "blinded" in name_lower:
+        parsed = extract_status_effect_modifiers(eff)
+        name_lower = parsed["name"]
+        mods["damage_taken_mult"] *= float(parsed["damage_taken_mult"])
+        mods["damage_dealt_mult"] *= float(parsed["damage_dealt_mult"])
+        mods["atk_mult"] += float(parsed["atk_mult"])
+        mods["matk_mult"] += float(parsed["matk_mult"])
+        mods["dt_flat"] += float(parsed["dt_flat"])
+        mods["dr_add"] += float(parsed["dr_add"])
+        mods["eva_flat"] += float(parsed["eva_flat"])
+        mods["acc_flat"] += float(parsed["acc_flat"])
+        mods["init_flat"] += float(parsed["init_flat"])
+        mods["crit_flat"] += float(parsed["crit_flat"])
+        mods["block_add"] += float(parsed["block_add"])
+        mods["mp_cost_add"] += float(parsed["mp_cost_add"])
+        if parsed["skip_turn"]:
+            mods["skip_turn"] = 1.0
+        # Single-owner accuracy routing (prevents double-counting with attributes.py / player_turn.py):
+        # - blinded penalty is owned by accuracy_mult=0.6 (Task 4 unifies turn hit math)
+        # - explicit [±N ACC] bracket tags and Study Fatigue/Mental Burnout are owned by attributes.py
+        # - unbracketed STATUS_REGISTRY acc_flat entries are owned by accuracy_bonus here
+        if parsed.get("registry_matched") and "blinded" in name_lower and not parsed.get("has_acc_bracket"):
             mods["accuracy_mult"] *= 0.6
-        if "weakpoint analyzed" in name_lower:
-            mods["accuracy_bonus"] += 15.0
-        if "swarmed" in name_lower:
-            mods["accuracy_bonus"] -= 10.0
-        if "exposed" in name_lower:
-            mods["damage_taken_mult"] *= 1.15
-        if any(k in name_lower for k in ("cryo_chill", "cryo chill", "deep_freeze", "deep freeze", "marrow_frost", "marrow frost", "chilled")):
-            mods["accuracy_bonus"] -= 8.0
-            mods["damage_dealt_mult"] *= 0.92
-        if "dread_chill" in name_lower or "dread chill" in name_lower:
-            mods["damage_dealt_mult"] *= 0.90
-        if "emp_static" in name_lower or "emp static" in name_lower:
-            mods["accuracy_bonus"] -= 10.0
-            mods["damage_dealt_mult"] *= 0.90
-        if any(k in name_lower for k in ("smog_irritation", "smog irritation", "radiation_glare", "radiation glare")):
-            mods["accuracy_bonus"] -= 10.0
-        if "radiation_sickness" in name_lower or "radiation sickness" in name_lower:
-            mods["damage_taken_mult"] *= 1.10
-            mods["damage_dealt_mult"] *= 0.92
+        elif (
+            parsed["acc_flat"]
+            and not parsed.get("has_acc_bracket")
+            and name_lower not in ("study fatigue", "mental burnout")
+        ):
+            mods["accuracy_bonus"] += float(parsed["acc_flat"])
 
     return mods
 

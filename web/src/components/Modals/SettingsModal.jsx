@@ -168,6 +168,7 @@ const SettingsModal = ({
             settings={settings}
             saving={saving}
             updateSettings={updateSettings}
+            session={session}
           />
         )}
 

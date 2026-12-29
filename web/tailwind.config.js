@@ -26,12 +26,16 @@ const themePlugin = plugin(({ addBase }) => {
   for (const id of THEME_IDS) {
     base[`[data-theme="${id}"]`] = buildThemeVars(id);
   }
-  // Light schemes mirror status hues (text-red-300 -> red-700, bg-red-950 -> red-50).
+  // Light schemes deepen status text shades (100-500) by one stop while keeping bright surface shades (600-950).
+  const LIGHT_STATUS_SHADE = {
+    50: 950, 100: 950, 200: 950, 300: 900, 400: 800, 500: 700,
+    600: 400, 700: 300, 800: 200, 900: 100, 950: 50,
+  };
   const lightStatus = {};
   const darkStatus = {};
   for (const hue of STATUS_HUES) {
     for (const s of SHADES) {
-      lightStatus[`--${hue}-${s}`] = hexToRgb(twColors[hue][1000 - s]);
+      lightStatus[`--${hue}-${s}`] = hexToRgb(twColors[hue][LIGHT_STATUS_SHADE[s]]);
       darkStatus[`--${hue}-${s}`] = hexToRgb(twColors[hue][s]);
     }
   }

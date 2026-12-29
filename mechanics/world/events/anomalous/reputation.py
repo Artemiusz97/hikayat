@@ -33,18 +33,25 @@ def resolve_anomalous_emergency_extraction(
     from mechanics.world.locations.seeds import get_session_urban_zone_name, get_session_urban_facility_name
 
     sess = db.get_session(session_id) or {}
+    site_collapsed = False
     if session_id:
         try:
             from mechanics.world.anomalies.sites import collapse_anomalous_site_on_extraction
-            collapse_anomalous_site_on_extraction(
+            collapse_res = collapse_anomalous_site_on_extraction(
                 int(session_id),
                 str(sess.get("current_node_id") or ""),
                 str(sess.get("current_location") or ""),
                 int(sess.get("current_day", 1) or 1),
                 len(sess.get("history") or []) + 1,
             )
+            site_collapsed = bool(
+                isinstance(collapse_res, dict)
+                and collapse_res
+                and not collapse_res.get("pacified")
+                and collapse_res.get("jammed_until_day")
+            )
         except Exception:
-            pass
+            site_collapsed = False
     scen_key = str(sess.get("scenario") or "anomalous_incursions")
     char = db.get_character(user_id) or {}
     fac_state = get_anomalous_faction_state(session_id, user_id=user_id)
@@ -157,6 +164,7 @@ def resolve_anomalous_emergency_extraction(
         "new_day": new_day,
         "new_minute": new_min,
         "provider_label": provider_label,
+        "site_collapsed": site_collapsed,
         "narrative": (
             f"🚨 **[EMERGENCY MEDICAL EXTRACTION]**: Critical vitals triggered your emergency transponder! "
             f"{provider_label} evacuated you from the breach zone to **{dest_location}** ({fee_text}). "

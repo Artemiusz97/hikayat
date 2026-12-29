@@ -101,6 +101,7 @@ def _build_active_combat_override(
         current_npcs=eff_npcs,
         session_id=session_id,
         departed_npcs=eff_departed,
+        session=session,
     )
 
 

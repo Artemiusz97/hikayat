@@ -700,6 +700,26 @@ def get_school_banner_string(key: str, language: str = "en", **kwargs: Any) -> s
     return text
 
 
+def get_combat_bridge_label(key: str, language: str = "en", **kwargs: Any) -> str:
+    """Return a localized Combat Overhaul / M4 Bridge label or template with English fallback."""
+    norm = str(key or "").strip()
+    if not norm:
+        return ""
+    lang_code = (language or "en").lower().strip().split("-")[0][:2]
+    mod = LOCALES.get(lang_code, en)
+    strings = getattr(mod, "COMBAT_BRIDGE_LABELS", {}) or {}
+    tmpl = strings.get(norm)
+    if tmpl is None or not str(tmpl).strip():
+        tmpl = (getattr(en, "COMBAT_BRIDGE_LABELS", {}) or {}).get(norm, norm)
+    text = str(tmpl)
+    if kwargs:
+        try:
+            text = text.format(**kwargs)
+        except (KeyError, ValueError, IndexError):
+            pass
+    return text
+
+
 __all__ = [
     "SUPPORTED_LOCALES",
     "LOCALES",
@@ -756,6 +776,7 @@ __all__ = [
     "get_intimate_axis_label",
     "get_academic_string",
     "get_school_banner_string",
+    "get_combat_bridge_label",
     "en",
     "pl",
     "ms",

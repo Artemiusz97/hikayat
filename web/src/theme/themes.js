@@ -15,6 +15,9 @@ const NEUTRAL_L = { 50: 0.985, 100: 0.962, 200: 0.918, 300: 0.86, 400: 0.72, 500
 const NEUTRAL_C = { 50: 0.3, 100: 0.4, 200: 0.55, 300: 0.7, 400: 0.9, 500: 1, 600: 1, 700: 1, 800: 1, 900: 1, 950: 1 };
 const ACCENT_L = { 50: 0.985, 100: 0.96, 200: 0.925, 300: 0.88, 400: 0.825, 500: 0.765, 600: 0.665, 700: 0.555, 800: 0.47, 900: 0.405, 950: 0.27 };
 const ACCENT_C = { 50: 0.02, 100: 0.05, 200: 0.09, 300: 0.13, 400: 0.155, 500: 0.165, 600: 0.155, 700: 0.135, 800: 0.115, 900: 0.095, 950: 0.065 };
+// Light schemes use deeper ink tones (50-500) so text remains legible on translucent glass over dark backdrops.
+const LIGHT_NEUTRAL_L = { 50: 0.08, 100: 0.11, 200: 0.15, 300: 0.21, 400: 0.28, 500: 0.34, 600: 0.72, 700: 0.86, 800: 0.918, 900: 0.962, 950: 0.985 };
+const LIGHT_ACCENT_L = { 50: 0.20, 100: 0.25, 200: 0.31, 300: 0.37, 400: 0.43, 500: 0.50, 600: 0.78, 700: 0.85, 800: 0.90, 900: 0.945, 950: 0.975 };
 
 const f = (n) => Number(n.toFixed(4));
 
@@ -168,11 +171,11 @@ export const THEMES = {
       deep: '0.948 0.018 72',
       panel: '0.988 0.014 74',
       border: '0.88 0.032 62',
-      accent: '0.59 0.165 28',
-      accentHover: '0.53 0.175 28',
-      accent2: '0.68 0.135 76',
+      accent: '0.44 0.165 28',
+      accentHover: '0.38 0.175 28',
+      accent2: '0.48 0.135 76',
       ink: '0.995 0.004 72',
-      paper: '0.21 0.016 45',
+      paper: '0.11 0.016 45',
       shadow: '0.42 0.045 48',
     },
     alpha: { panel: 0.92, bg: 1 },
@@ -187,11 +190,11 @@ export const THEMES = {
       deep: '0.942 0.028 352',
       panel: '0.982 0.022 355',
       border: '0.865 0.048 350',
-      accent: '0.52 0.185 352',
-      accentHover: '0.46 0.195 350',
-      accent2: '0.47 0.14 322',
+      accent: '0.41 0.185 352',
+      accentHover: '0.36 0.195 350',
+      accent2: '0.38 0.14 322',
       ink: '0.995 0.006 355',
-      paper: '0.21 0.036 336',
+      paper: '0.11 0.036 336',
       shadow: '0.42 0.065 340',
     },
     alpha: { panel: 0.78, bg: 0.90 },
@@ -263,11 +266,11 @@ export const THEMES = {
       deep: '0.875 0.045 224',
       panel: '0.965 0.012 222',
       border: '0.82 0.035 222',
-      accent: '0.48 0.18 222',
-      accentHover: '0.42 0.20 222',
-      accent2: '0.52 0.135 190',
+      accent: '0.39 0.18 222',
+      accentHover: '0.34 0.195 222',
+      accent2: '0.40 0.135 190',
       ink: '0.995 0.003 220',
-      paper: '0.16 0.025 225',
+      paper: '0.10 0.025 225',
       shadow: '0.35 0.08 230',
     },
     alpha: { panel: 0.68, bg: 0.60 },
@@ -386,10 +389,12 @@ export function buildThemeVars(id) {
   const [nh, nc] = t.neutral;
   const [ah, af] = t.accent;
   for (const s of SHADES) {
-    // Light schemes mirror the ramp so "light text" classes become dark text.
+    // Light schemes use dedicated ink lightness for readable text while keeping airy surface shades.
     const src = light ? 1000 - s : s;
-    vars[`--g-${s}`] = `${f(NEUTRAL_L[src])} ${f(nc * NEUTRAL_C[src])} ${nh}`;
-    vars[`--a-${s}`] = `${f(ACCENT_L[src] - (light ? 0.04 : 0))} ${f(ACCENT_C[src] * af)} ${ah}`;
+    const nL = light ? LIGHT_NEUTRAL_L[s] : NEUTRAL_L[src];
+    const aL = light ? LIGHT_ACCENT_L[s] : ACCENT_L[src];
+    vars[`--g-${s}`] = `${f(nL)} ${f(nc * NEUTRAL_C[src])} ${nh}`;
+    vars[`--a-${s}`] = `${f(aL)} ${f(ACCENT_C[src] * af)} ${ah}`;
   }
   const sf = t.surface;
   Object.assign(vars, {

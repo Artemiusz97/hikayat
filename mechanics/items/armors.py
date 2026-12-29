@@ -18,7 +18,7 @@ ARMOR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
             "fire": 0, "shock": 0, "ice": 0, "poison": 0,
             "earth": 0, "water": 0, "wind": 0
         },
-        "base_eva": 6
+        "base_eva": 6, "init_mod": 6, "stagger_resist": 0.0
     },
 
     # ── Arcane / Caster ──────────────────────────────────────────────────────
@@ -34,7 +34,7 @@ ARMOR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
             "energy": 14, "energy_cell": 14,
             "physical": 1
         },
-        "base_eva": 4
+        "base_eva": 4, "init_mod": 4, "stagger_resist": 0.0, "mp_regen_by_tier": {3: 1, 2: 2, 1: 3}
     },
 
     # ── Light Physical ───────────────────────────────────────────────────────
@@ -50,7 +50,7 @@ ARMOR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
             "poison": 2, "holy": 2, "dark": 2,
             "earth": 3, "water": 4, "wind": 2
         },
-        "base_eva": 4
+        "base_eva": 6, "init_mod": 6, "stagger_resist": 0.0
     },
 
     # ── Modern Light Ballistic ───────────────────────────────────────────────
@@ -65,7 +65,7 @@ ARMOR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
             "magical": 2, "shock": 4, "ice": 2, "holy": 2, "dark": 2,
             "earth": 4, "water": 2, "wind": 2
         },
-        "base_eva": 2
+        "base_eva": 6, "init_mod": 6, "stagger_resist": 0.0
     },
 
     # ── Medium Physical ──────────────────────────────────────────────────────
@@ -81,7 +81,7 @@ ARMOR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
             "fire": 4, "shock": 0, "ice": 6, "poison": 4,
             "earth": 6, "water": 4, "wind": 6
         },
-        "base_eva": 0,
+        "base_eva": 0, "init_mod": 0, "stagger_resist": 0.0,
         "stat_modifiers": {"shock_res": -15}
     },
 
@@ -97,7 +97,7 @@ ARMOR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
             "fire": 6, "shock": 0, "ice": 8, "poison": 5,
             "earth": 8, "water": 6, "wind": 6
         },
-        "base_eva": -2,
+        "base_eva": -2, "init_mod": 0, "stagger_resist": 0.0,
         "stat_modifiers": {"shock_res": -15}
     },
 
@@ -115,7 +115,7 @@ ARMOR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
             "holy": 6, "dark": 6, "poison": 4,
             "earth": 10, "water": 8, "wind": 8
         },
-        "base_eva": -2
+        "base_eva": -2, "init_mod": 0, "stagger_resist": 0.0
     },
 
     # ── Heavy Physical ───────────────────────────────────────────────────────
@@ -132,7 +132,7 @@ ARMOR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
             "fire": 4, "ice": 12, "poison": 6, "acid": 2,
             "earth": 16, "water": 8, "wind": 10
         },
-        "base_eva": -6,
+        "base_eva": -6, "init_mod": -8, "stagger_resist": 0.25,
         "stat_modifiers": {"shock_res": -15}
     },
 
@@ -150,7 +150,7 @@ ARMOR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
             "holy": 8, "dark": 8, "poison": 6, "energy": 12,
             "earth": 14, "water": 12, "wind": 12
         },
-        "base_eva": -6
+        "base_eva": -6, "init_mod": -8, "stagger_resist": 0.25
     },
 
     # ── Power Armor ──────────────────────────────────────────────────────────
@@ -169,7 +169,7 @@ ARMOR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
             "holy": 12, "dark": 12, "poison": 20, "acid": 16,
             "earth": 18, "water": 18, "wind": 16
         },
-        "base_eva": -8
+        "base_eva": -8, "init_mod": -8, "stagger_resist": 0.25
     }
 }
 
@@ -384,9 +384,17 @@ def generate_random_equipment(scenario: str = "fantasy", slot: str = "Armor", ti
         suffix = random.choice(suffix_pool)
         name = f"{prefix} {base_name} {suffix}"
         
+    init_mod = int(base_data.get("init_mod", 0))
+    stagger_resist = float(base_data.get("stagger_resist", 0.0))
+    mp_regen_val = int((base_data.get("mp_regen_by_tier") or {}).get(item_tier, base_data.get("mp_regen", 0)))
+
     stat_mods: Dict[str, Any] = {"base_dt": base_dt} if base_dt > 0 else {}
     if "base_eva" in base_data:
         stat_mods["eva"] = base_data["base_eva"]
+    if init_mod != 0:
+        stat_mods["init_mod"] = init_mod
+    if mp_regen_val > 0:
+        stat_mods["mp_regen"] = mp_regen_val
     for k, v in base_data.get("stat_modifiers", {}).items():
         stat_mods[k] = v
 
@@ -401,9 +409,13 @@ def generate_random_equipment(scenario: str = "fantasy", slot: str = "Armor", ti
         "base_dt": base_dt,
         "type_dt": type_dt,
         "base_eva": base_data.get("base_eva", 0),
+        "init_mod": init_mod,
+        "stagger_resist": stagger_resist,
         "tags": copy.deepcopy(base_data["tags"]),
         "stat_modifiers": stat_mods
     }
+    if mp_regen_val > 0:
+        metadata["mp_regen"] = mp_regen_val
     if base_data.get("sealed_helmet") is not None:
         metadata["sealed_helmet"] = bool(base_data["sealed_helmet"])
     
@@ -427,9 +439,15 @@ def format_equipment_card(metadata: Dict[str, Any]) -> str:
     type_dt_str = ", ".join(f"{k.title()}: {v}" for k, v in type_dt.items()) or "None"
     
     eva_str = f" • **EVA Mod:** {base_eva:+d}%" if base_eva != 0 else ""
+    init_mod = int(metadata.get("init_mod", metadata.get("stat_modifiers", {}).get("init_mod", 0)) or 0)
+    init_str = f" • **INIT:** {init_mod:+d}" if init_mod != 0 else ""
+    mp_regen = int(metadata.get("mp_regen", metadata.get("stat_modifiers", {}).get("mp_regen", 0)) or 0)
+    regen_str = f" • **MP Regen:** +{mp_regen}/rnd" if mp_regen > 0 else ""
+    stagger_res = float(metadata.get("stagger_resist", 0.0) or 0.0)
+    stag_str = f" • **Stagger Resist:** {int(round(stagger_res * 100))}%" if stagger_res > 0 else ""
     lines = [
         f"**{name}** (Tier {tier})",
-        f"**Slot:** Armor • **Archetype:** {arch}{eva_str}",
+        f"**Slot:** Armor • **Archetype:** {arch}{eva_str}{init_str}{regen_str}{stag_str}",
         f"**Base DT:** {base_dt}",
         f"**Type DT:** {type_dt_str}"
     ]

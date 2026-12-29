@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import Optional
+from typing import Any, Optional
 """
 Code-Driven Dynamic Combat Choice Generator.
 Generates 4 non-repetitive combat choices based on:
@@ -11,7 +11,7 @@ Formats: <EMOJI> <STAT> <PCT>% <action text>  (max 100 chars)
 """
 import db
 import json
-from mechanics.combat import calculate_opposed_dc
+from mechanics.combat import ACTION_PRIORITY, calculate_opposed_dc, compute_hit_chance
 
 STAT_ICONS = {
     "STR": "💪",
@@ -156,6 +156,434 @@ def _classify_hand_weapon(meta: dict) -> tuple[str, str, str, str]:
     return ("melee", pri_type, native_stat, choice_type)
 
 
+_REACH_WEAPON_ARCHETYPES: frozenset[str] = frozenset({
+    "spear", "halberd", "pike", "glaive", "polearm", "lance", "trident",
+    "whip", "quarterstaff", "staff", "naginata", "scythe",
+})
+_RANGED_WEAPON_ARCHETYPES: frozenset[str] = frozenset({
+    "bow", "crossbow", "gun", "firearm", "pistol", "revolver", "rifle",
+    "carbine", "shotgun", "smg", "sniper", "blaster", "cannon", "blade rifle",
+    "slingshot", "thrown",
+})
+_FIREARM_ARCHETYPES: frozenset[str] = frozenset({
+    "gun", "firearm", "pistol", "revolver", "rifle", "carbine", "shotgun",
+    "smg", "sniper", "blade rifle",
+})
+
+
+def _build_equipped_weapon_summary(
+    weapon_item: Optional[dict[str, Any]],
+    weapon_meta: dict[str, Any],
+    weapon_name: str,
+    *,
+    offhand_name: Optional[str] = None,
+    is_dual_wield: bool = False,
+) -> dict[str, Any]:
+    """Build compact header summary metadata for the actor's equipped weapon(s)."""
+    if not weapon_item:
+        return {
+            "name": "Fists",
+            "range_band": "melee",
+            "icon": "👊",
+            "dual_wield_name": None,
+        }
+
+    atk_types = [str(t or "").strip().lower() for t in (weapon_meta.get("attack_types") or [])]
+    arch = str(weapon_meta.get("archetype") or "").strip().lower()
+    name_low = str(weapon_name or "").strip().lower()
+    explicit_band = str(weapon_meta.get("range_band") or "").strip().lower()
+
+    if explicit_band in ("melee", "reach", "ranged"):
+        range_band = explicit_band
+    elif any(t in ("ranged", "firearm") for t in atk_types) or arch in _RANGED_WEAPON_ARCHETYPES:
+        range_band = "ranged"
+    elif (
+        arch in _REACH_WEAPON_ARCHETYPES
+        or any(tok in name_low for tok in ("spear", "halberd", "pike", "glaive", "polearm", "lance", "whip", "staff"))
+    ):
+        range_band = "reach"
+    elif "magic_channel" in atk_types and not any(t in ("slash", "thrust", "hack", "blunt", "club") for t in atk_types):
+        range_band = "ranged"
+    else:
+        range_band = "melee"
+
+    if range_band == "ranged":
+        if arch in _FIREARM_ARCHETYPES or any(tok in name_low for tok in ("pistol", "revolver", "rifle", "gun", "carbine", "shotgun")):
+            icon = "🔫"
+        elif "magic_channel" in atk_types:
+            icon = "🔮"
+        else:
+            icon = "🏹"
+    elif range_band == "reach":
+        if "magic_channel" in atk_types or "staff" in arch or "staff" in name_low:
+            icon = "🪄"
+        else:
+            icon = "🔱"
+    else:
+        if "axe" in arch or "axe" in name_low:
+            icon = "🪓"
+        elif any(k in arch or k in name_low for k in ("hammer", "mace", "club", "maul")):
+            icon = "🔨"
+        elif any(k in arch or k in name_low for k in ("dagger", "knife", "dirk")):
+            icon = "🗡️"
+        elif "magic_channel" in atk_types:
+            icon = "🪄"
+        else:
+            icon = "⚔️"
+
+    return {
+        "name": weapon_name,
+        "range_band": range_band,
+        "icon": icon,
+        "dual_wield_name": offhand_name if is_dual_wield and offhand_name else None,
+    }
+
+
+def _sync_deck_card_fields(
+    card: dict[str, Any],
+    *,
+    default_detail: str = "",
+    default_tags: Optional[list[str]] = None,
+    default_priority: int = ACTION_PRIORITY["standard"],
+) -> dict[str, Any]:
+    """Ensure every deck card carries consistent description, label_detail, tactical_tags, and action_priority."""
+    detail = str(card.get("label_detail") or card.get("description") or default_detail or card.get("label") or "").strip()
+    card["label_detail"] = detail
+    card["description"] = detail
+    tags = card.get("tactical_tags")
+    if not isinstance(tags, list):
+        card["tactical_tags"] = list(default_tags or [])
+    if "action_priority" not in card or card["action_priority"] is None:
+        card["action_priority"] = int(default_priority)
+    return card
+
+
+def _emit_weapon_attack_cards(
+    *,
+    weapon_item: Optional[dict[str, Any]],
+    weapon_meta: dict[str, Any],
+    weapon_name: str,
+    attack_types: list[str],
+    offhand_meta: dict[str, Any],
+    offhand_name: str,
+    combat_stance: str,
+    is_dual_wield: bool,
+    is_offhand_only: bool,
+    acc_val: float,
+    m_eva: float,
+) -> list[dict[str, Any]]:
+    """Emit crisp, short-labeled physical/weapon attack cards with unified hit_chance and action_priority."""
+    attacks: list[dict[str, Any]] = []
+    base_hit = compute_hit_chance(acc_val, m_eva)
+
+    if not weapon_item:
+        attacks.append({
+            "label": "👊 Unarmed Punch",
+            "stat": "STR",
+            "requirement": 0,
+            "hit_chance": base_hit,
+            "mp_cost": 0,
+            "choice_type": "MELEE_SLASHING_PIERCING",
+            "attack_type": "blunt",
+            "action_category": "attack",
+            "action_priority": ACTION_PRIORITY["standard"],
+            "tactical_tags": ["Melee", "Blunt"],
+            "label_detail": "Direct bare-knuckle strike to the target",
+        })
+        attacks.append({
+            "label": "🥋 Roundhouse Kick",
+            "stat": "AGI",
+            "requirement": 0,
+            "hit_chance": compute_hit_chance(acc_val, m_eva, stance_acc_mod=-10),
+            "mp_cost": 0,
+            "choice_type": "MELEE_BLUNT",
+            "attack_type": "blunt",
+            "action_category": "attack",
+            "action_priority": ACTION_PRIORITY["standard"],
+            "tactical_tags": ["Melee", "Blunt", "-10% Hit"],
+            "label_detail": "Sweeping high kick trading accuracy for force (-10% hit)",
+        })
+        attacks.append({
+            "label": "🤼 Grapple & Takedown",
+            "stat": "STR",
+            "requirement": 0,
+            "hit_chance": compute_hit_chance(acc_val, m_eva, stance_acc_mod=-5),
+            "mp_cost": 0,
+            "choice_type": "MELEE_BLUNT",
+            "attack_type": "blunt",
+            "action_category": "attack",
+            "action_priority": ACTION_PRIORITY["standard"],
+            "tactical_tags": ["Melee", "Grapple", "-5% Hit"],
+            "label_detail": "Close-quarters clinch and takedown attempt (-5% hit)",
+        })
+        return [_sync_deck_card_fields(c) for c in attacks]
+
+    if is_dual_wield:
+        main_kind, main_atk_type, main_stat, main_choice_type = _classify_hand_weapon(weapon_meta)
+        off_kind, off_atk_type, off_stat, off_choice_type = _classify_hand_weapon(offhand_meta)
+        offhand_hit = compute_hit_chance(acc_val, m_eva, stance_acc_mod=4)
+
+        if main_kind == "ranged" and off_kind == "ranged":
+            attacks.append({
+                "label": "🔫 Dual Barrage",
+                "stat": "PER",
+                "requirement": 0,
+                "hit_chance": compute_hit_chance(acc_val, m_eva, stance_acc_mod=0),
+                "mp_cost": 0,
+                "choice_type": "RANGED_ATTACK",
+                "attack_type": "ranged",
+                "action_category": "attack",
+                "dual_wield": True,
+                "stance": "dual_wield",
+                "action_priority": ACTION_PRIORITY["standard"],
+                "tactical_tags": ["Ranged", "Dual-Wield", "+4 INIT", "15% Follow-Up"],
+                "label_detail": f"Dual-wield barrage with {weapon_name} & {offhand_name} (+4 INIT, -5 ACC, 15% off-hand follow-up)",
+            })
+            attacks.append({
+                "label": "🎯 Lead Shot",
+                "stat": "PER",
+                "requirement": 0,
+                "hit_chance": offhand_hit,
+                "mp_cost": 0,
+                "choice_type": "RANGED_ATTACK",
+                "attack_type": "ranged",
+                "action_category": "attack",
+                "action_priority": ACTION_PRIORITY["standard"],
+                "tactical_tags": ["Ranged", "+4% Hit"],
+                "label_detail": f"Primary ranged shot using {weapon_name} (+4% hit)",
+            })
+            attacks.append({
+                "label": "🎯 Off-Hand Shot",
+                "stat": "PER",
+                "requirement": 0,
+                "hit_chance": offhand_hit,
+                "mp_cost": 0,
+                "choice_type": "RANGED_ATTACK",
+                "attack_type": "ranged",
+                "action_category": "attack",
+                "weapon_slot": "Off-Hand Weapon",
+                "action_priority": ACTION_PRIORITY["standard"],
+                "tactical_tags": ["Ranged", "Off-Hand", "+4% Hit"],
+                "label_detail": f"Secondary ranged shot using {offhand_name} (+4% hit)",
+            })
+        elif main_kind == "melee" and off_kind == "melee":
+            attacks.append({
+                "label": "⚔️ Dual Flurry",
+                "stat": "AGI",
+                "requirement": 0,
+                "hit_chance": base_hit,
+                "mp_cost": 0,
+                "choice_type": "MELEE_SLASHING_PIERCING",
+                "attack_type": main_atk_type,
+                "action_category": "attack",
+                "dual_wield": True,
+                "stance": "dual_wield",
+                "action_priority": ACTION_PRIORITY["standard"],
+                "tactical_tags": ["Melee", "Dual-Wield", "+4 INIT", "15% Follow-Up"],
+                "label_detail": f"Dual-wield flurry with {weapon_name} & {offhand_name} (+4 INIT, -5 ACC, 15% off-hand follow-up)",
+            })
+            attacks.append({
+                "label": "🗡️ Off-Hand Strike",
+                "stat": "AGI",
+                "requirement": 0,
+                "hit_chance": offhand_hit,
+                "mp_cost": 0,
+                "choice_type": off_choice_type,
+                "attack_type": off_atk_type,
+                "action_category": "attack",
+                "weapon_slot": "Off-Hand Weapon",
+                "action_priority": ACTION_PRIORITY["standard"],
+                "tactical_tags": ["Melee", "Off-Hand", "+4% Hit"],
+                "label_detail": f"Quick secondary attack using {offhand_name} (+4% hit)",
+            })
+            attacks.append({
+                "label": "🗡️ Lead Strike",
+                "stat": main_stat,
+                "requirement": 0,
+                "hit_chance": base_hit,
+                "mp_cost": 0,
+                "choice_type": main_choice_type,
+                "attack_type": main_atk_type,
+                "action_category": "attack",
+                "action_priority": ACTION_PRIORITY["standard"],
+                "tactical_tags": ["Melee", main_atk_type.title()],
+                "label_detail": f"Primary lead strike with {weapon_name}",
+            })
+        else:
+            flurry_stat = "PER" if main_kind == "ranged" else ("INT" if main_kind == "magic" and off_kind == "magic" else "AGI")
+            attacks.append({
+                "label": "⚔️ Dual Flurry",
+                "stat": flurry_stat,
+                "requirement": 0,
+                "hit_chance": base_hit,
+                "mp_cost": 0,
+                "choice_type": main_choice_type,
+                "attack_type": main_atk_type,
+                "action_category": "attack",
+                "dual_wield": True,
+                "stance": "dual_wield",
+                "action_priority": ACTION_PRIORITY["standard"],
+                "tactical_tags": ["Dual-Wield", "+4 INIT", "15% Follow-Up"],
+                "label_detail": f"Combined dual-wield flurry with {weapon_name} & {offhand_name} (+4 INIT, -5 ACC, 15% off-hand follow-up)",
+            })
+            lead_title = "Lead Shot" if main_kind == "ranged" else ("Lead Arcane Cast" if main_kind == "magic" else "Lead Strike")
+            lead_icon = "🎯" if main_kind == "ranged" else ("🔮" if main_kind == "magic" else "🗡️")
+            attacks.append({
+                "label": f"{lead_icon} {lead_title}",
+                "stat": main_stat,
+                "requirement": 0,
+                "hit_chance": base_hit,
+                "mp_cost": 0,
+                "choice_type": main_choice_type,
+                "attack_type": main_atk_type,
+                "action_category": "attack",
+                "action_priority": ACTION_PRIORITY["standard"],
+                "tactical_tags": [main_kind.title()],
+                "label_detail": f"Primary attack using {weapon_name}",
+            })
+            off_action_stat = "AGI" if off_kind == "melee" else off_stat
+            off_title = "Off-Hand Shot" if off_kind == "ranged" else ("Off-Hand Arcane Cast" if off_kind == "magic" else "Off-Hand Strike")
+            off_icon = "🎯" if off_kind == "ranged" else ("🔮" if off_kind == "magic" else "🗡️")
+            attacks.append({
+                "label": f"{off_icon} {off_title}",
+                "stat": off_action_stat,
+                "requirement": 0,
+                "hit_chance": offhand_hit,
+                "mp_cost": 0,
+                "choice_type": off_choice_type,
+                "attack_type": off_atk_type,
+                "action_category": "attack",
+                "weapon_slot": "Off-Hand Weapon",
+                "action_priority": ACTION_PRIORITY["standard"],
+                "tactical_tags": [off_kind.title(), "Off-Hand", "+4% Hit"],
+                "label_detail": f"Quick secondary attack using {offhand_name} (+4% hit)",
+            })
+        return [_sync_deck_card_fields(c) for c in attacks]
+
+    from mechanics.items.weapons import get_weapon_attack_profiles
+
+    is_slot_versatile_2h = combat_stance == "versatile_2h"
+    is_slot_2h = combat_stance in ("versatile_2h", "two_handed")
+    slot_extra: dict[str, Any] = {"weapon_slot": "Off-Hand Weapon"} if is_offhand_only else {}
+    stance_extra: dict[str, Any] = {"stance": "2H"} if is_slot_versatile_2h else {}
+    grip_detail = " with two-handed grip (+20% dmg, +10% AP, -4 INIT)" if is_slot_2h else ""
+    grip_tags = ["2H", "+20% Dmg", "+10% AP"] if is_slot_2h else []
+
+    profile_meta = dict(weapon_meta or {})
+    if attack_types and "attack_types" not in profile_meta:
+        profile_meta["attack_types"] = list(attack_types)
+    profiles = get_weapon_attack_profiles(profile_meta)
+
+    has_pure_magic = "magic_channel" in attack_types and not any(t in ("slash", "thrust", "hack", "blunt", "club", "ranged", "firearm") for t in attack_types)
+    if has_pure_magic:
+        attacks.append({
+            "label": "🔮 Arcane Burst",
+            "stat": "INT",
+            "requirement": 0,
+            "hit_chance": base_hit,
+            "mp_cost": 0,
+            "choice_type": "MAGIC_SPELL",
+            "attack_type": "magical",
+            "action_category": "attack",
+            "action_priority": ACTION_PRIORITY["standard"],
+            "tactical_tags": ["Arcane", "Channel"],
+            "label_detail": f"Channel focused arcane burst through {weapon_name}",
+            **slot_extra,
+        })
+    else:
+        for prof in profiles:
+            p_id = str(prof["id"])
+            p_label = str(prof["label"])
+            p_prio = int(prof["init_priority"])
+            p_acc = int(prof["acc_mod"])
+            p_mult = float(prof["dmg_mult"])
+            p_ap = float(prof["ap_bonus"])
+            p_crit = int(prof.get("crit_bonus", 0) or 0)
+            p_crit_st = prof.get("on_crit_status")
+            p_atk_t = str(prof["attack_type"])
+            p_band = str(prof["range_band"]).title()
+
+            icon = "⚡" if p_id in ("quick", "snap_shot") else ("🎯" if p_id == "aimed_shot" else ("💥" if p_id == "heavy" else ("🔫" if p_band == "Ranged" else "⚔️")))
+            tags = [p_band, p_atk_t.title()]
+            if p_prio != 0:
+                tags.append(f"{p_prio:+d} INIT")
+            if p_acc != 0:
+                tags.append(f"{p_acc:+d}% Hit")
+            if p_mult != 1.0:
+                tags.append(f"{p_mult:.2f}x Dmg")
+            if p_ap > 0.0:
+                tags.append(f"+{int(round(p_ap * 100))}% AP")
+            if p_crit > 0:
+                tags.append(f"+{p_crit}% Crit")
+            if p_crit_st:
+                tags.append(f"Crit: {p_crit_st}")
+            tags.extend(grip_tags)
+
+            detail_bits = [f"{p_label} with {weapon_name}"]
+            mod_bits = []
+            if p_prio != 0:
+                mod_bits.append(f"{p_prio:+d} INIT")
+            if p_acc != 0:
+                mod_bits.append(f"{p_acc:+d} ACC")
+            if p_mult != 1.0:
+                mod_bits.append(f"{p_mult:.2f}x dmg")
+            if p_ap > 0.0:
+                mod_bits.append(f"+{int(round(p_ap * 100))}% AP")
+            if p_crit > 0:
+                mod_bits.append(f"+{p_crit}% crit")
+            if p_crit_st:
+                mod_bits.append(f"{p_crit_st} on crit")
+            if mod_bits:
+                detail_bits.append(f"({', '.join(mod_bits)})")
+            detail_str = " ".join(detail_bits) + grip_detail
+
+            card: dict[str, Any] = {
+                "label": f"{icon} {p_label}",
+                "stat": str(prof["stat"]),
+                "requirement": 0,
+                "hit_chance": compute_hit_chance(acc_val, m_eva, stance_acc_mod=p_acc),
+                "mp_cost": 0,
+                "choice_type": str(prof["choice_type"]),
+                "attack_type": p_atk_t,
+                "action_category": "attack",
+                "profile_id": p_id,
+                "dmg_mult": p_mult,
+                "ap_bonus": p_ap,
+                "acc_mod": p_acc,
+                "crit_bonus": p_crit,
+                "action_priority": p_prio,
+                "tactical_tags": tags,
+                "label_detail": detail_str,
+                **stance_extra,
+                **slot_extra,
+            }
+            if p_crit_st:
+                card["on_crit_status"] = str(p_crit_st)
+            if p_id in ("quick", "snap_shot"):
+                card["stance"] = "quick"
+            elif p_id == "heavy":
+                card["intent_code"] = "heavy"
+            attacks.append(card)
+
+        if "magic_channel" in attack_types:
+            attacks.append({
+                "label": "🔮 Arcane Burst",
+                "stat": "INT",
+                "requirement": 0,
+                "hit_chance": base_hit,
+                "mp_cost": 0,
+                "choice_type": "MAGIC_SPELL",
+                "attack_type": "magical",
+                "action_category": "attack",
+                "action_priority": ACTION_PRIORITY["standard"],
+                "tactical_tags": ["Arcane", "Channel"],
+                "label_detail": f"Channel focused arcane burst through {weapon_name}",
+                **slot_extra,
+            })
+
+    return [_sync_deck_card_fields(c) for c in attacks]
+
+
 def generate_categorized_combat_actions(
     party: list,
     monster: dict,
@@ -173,11 +601,27 @@ def generate_categorized_combat_actions(
     - flee: flee attempt action (AGI check)
     """
     if not party:
-        return {"attacks": [], "magic": [], "tactics": [], "flee": None, "flat_choices": [], "weapon_name": "Fists"}
+        return {
+            "attacks": [],
+            "magic": [],
+            "tactics": [],
+            "flee": None,
+            "flat_choices": [],
+            "weapon_name": "Fists",
+            "equipped_weapon_summary": _build_equipped_weapon_summary(None, {}, "Fists"),
+        }
 
     char, inventory = (party[0] if isinstance(party[0], tuple) else (party[0], []))
     if not isinstance(char, dict):
-        return {"attacks": [], "magic": [], "tactics": [], "flee": None, "flat_choices": [], "weapon_name": "Fists"}
+        return {
+            "attacks": [],
+            "magic": [],
+            "tactics": [],
+            "flee": None,
+            "flat_choices": [],
+            "weapon_name": "Fists",
+            "equipped_weapon_summary": _build_equipped_weapon_summary(None, {}, "Fists"),
+        }
 
     monster_stats = monster.get("stats", {})
     monster_name = monster.get("name", "Enemy")
@@ -195,8 +639,8 @@ def generate_categorized_combat_actions(
     macc_val = p_attrs.get("macc", 66)
     m_eva = m_attrs.get("eva", 11)
 
-    hit_pct = max(10, min(100, acc_val - m_eva))
-    m_hit_pct = max(10, min(100, macc_val - m_eva))
+    hit_pct = compute_hit_chance(acc_val, m_eva)
+    m_hit_pct = compute_hit_chance(macc_val, m_eva)
 
     from mechanics.items.equipment.slots import compute_slot_states
 
@@ -215,273 +659,28 @@ def generate_categorized_combat_actions(
     offhand_meta = parse_equipment_metadata(offhand_item) if offhand_item else {}
     offhand_name = offhand_meta.get("name") or (offhand_item.get("name") if offhand_item else "Offhand")
     is_dual_wield = combat_stance == "dual_wield" and main_weapon_item is not None and offhand_item is not None
+    equipped_weapon_summary = _build_equipped_weapon_summary(
+        weapon_item,
+        weapon_meta,
+        weapon_name,
+        offhand_name=offhand_name,
+        is_dual_wield=is_dual_wield,
+    )
 
-    # 1. ATTACKS CATEGORY
-    attacks = []
-    if not weapon_item:
-        attacks.append({
-            "label": "👊 Unarmed Punch",
-            "stat": "STR",
-            "requirement": 0,
-            "hit_chance": hit_pct,
-            "mp_cost": 0,
-            "choice_type": "MELEE_SLASHING_PIERCING",
-            "attack_type": "blunt",
-            "action_category": "attack"
-        })
-        attacks.append({
-            "label": "🥋 Roundhouse Kick",
-            "stat": "AGI",
-            "requirement": 0,
-            "hit_chance": max(10, hit_pct - 10),
-            "mp_cost": 0,
-            "choice_type": "MELEE_BLUNT",
-            "attack_type": "blunt",
-            "action_category": "attack"
-        })
-        attacks.append({
-            "label": "🤼 Grapple & Takedown",
-            "stat": "STR",
-            "requirement": 0,
-            "hit_chance": max(10, hit_pct - 5),
-            "mp_cost": 0,
-            "choice_type": "MELEE_BLUNT",
-            "attack_type": "blunt",
-            "action_category": "attack"
-        })
-    elif is_dual_wield:
-        main_kind, main_atk_type, main_stat, main_choice_type = _classify_hand_weapon(weapon_meta)
-        off_kind, off_atk_type, off_stat, off_choice_type = _classify_hand_weapon(offhand_meta)
-
-        if main_kind == "ranged" and off_kind == "ranged":
-            attacks.append({
-                "label": f"🔫 Dual Barrage with {weapon_name} & {offhand_name}",
-                "stat": "PER",
-                "requirement": 0,
-                "hit_chance": hit_pct,
-                "mp_cost": 0,
-                "choice_type": "RANGED_ATTACK",
-                "attack_type": "ranged",
-                "action_category": "attack",
-                "dual_wield": True,
-                "stance": "dual_wield",
-                "label_detail": f"Dual-wield barrage with {weapon_name} & {offhand_name}: +15% flurry damage",
-            })
-            attacks.append({
-                "label": f"🎯 Lead Shot with {weapon_name}",
-                "stat": "PER",
-                "requirement": 0,
-                "hit_chance": min(100, hit_pct + 4),
-                "mp_cost": 0,
-                "choice_type": "RANGED_ATTACK",
-                "attack_type": "ranged",
-                "action_category": "attack",
-                "label_detail": f"Primary ranged shot using {weapon_name}",
-            })
-            attacks.append({
-                "label": f"🎯 Off-Hand Shot with {offhand_name}",
-                "stat": "PER",
-                "requirement": 0,
-                "hit_chance": min(100, hit_pct + 4),
-                "mp_cost": 0,
-                "choice_type": "RANGED_ATTACK",
-                "attack_type": "ranged",
-                "action_category": "attack",
-                "weapon_slot": "Off-Hand Weapon",
-                "label_detail": f"Secondary ranged shot using {offhand_name}",
-            })
-        elif main_kind == "melee" and off_kind == "melee":
-            attacks.append({
-                "label": f"⚔️ Dual Flurry with {weapon_name} & {offhand_name}",
-                "stat": "AGI",
-                "requirement": 0,
-                "hit_chance": hit_pct,
-                "mp_cost": 0,
-                "choice_type": "MELEE_SLASHING_PIERCING",
-                "attack_type": main_atk_type,
-                "action_category": "attack",
-                "dual_wield": True,
-                "stance": "dual_wield",
-                "label_detail": f"Dual-wield flurry with {weapon_name} & {offhand_name}: +15% flurry damage",
-            })
-            attacks.append({
-                "label": f"🗡️ Off-Hand Strike with {offhand_name}",
-                "stat": "AGI",
-                "requirement": 0,
-                "hit_chance": min(100, hit_pct + 4),
-                "mp_cost": 0,
-                "choice_type": off_choice_type,
-                "attack_type": off_atk_type,
-                "action_category": "attack",
-                "weapon_slot": "Off-Hand Weapon",
-                "label_detail": f"Quick secondary attack using {offhand_name}",
-            })
-            attacks.append({
-                "label": f"🗡️ Lead Strike with {weapon_name}",
-                "stat": main_stat,
-                "requirement": 0,
-                "hit_chance": hit_pct,
-                "mp_cost": 0,
-                "choice_type": main_choice_type,
-                "attack_type": main_atk_type,
-                "action_category": "attack",
-                "label_detail": f"Primary lead strike with {weapon_name}",
-            })
-        else:
-            flurry_stat = "PER" if main_kind == "ranged" else ("INT" if main_kind == "magic" and off_kind == "magic" else "AGI")
-            attacks.append({
-                "label": f"⚔️ Dual Flurry with {weapon_name} & {offhand_name}",
-                "stat": flurry_stat,
-                "requirement": 0,
-                "hit_chance": hit_pct,
-                "mp_cost": 0,
-                "choice_type": main_choice_type,
-                "attack_type": main_atk_type,
-                "action_category": "attack",
-                "dual_wield": True,
-                "stance": "dual_wield",
-                "label_detail": f"Combined dual-wield flurry with {weapon_name} & {offhand_name}: +15% flurry damage",
-            })
-            lead_title = "Lead Shot" if main_kind == "ranged" else ("Lead Arcane Cast" if main_kind == "magic" else "Lead Strike")
-            lead_icon = "🎯" if main_kind == "ranged" else ("🔮" if main_kind == "magic" else "🗡️")
-            attacks.append({
-                "label": f"{lead_icon} {lead_title} with {weapon_name}",
-                "stat": main_stat,
-                "requirement": 0,
-                "hit_chance": hit_pct,
-                "mp_cost": 0,
-                "choice_type": main_choice_type,
-                "attack_type": main_atk_type,
-                "action_category": "attack",
-                "label_detail": f"Primary attack using {weapon_name}",
-            })
-            off_action_stat = "AGI" if off_kind == "melee" else off_stat
-            off_title = "Off-Hand Shot" if off_kind == "ranged" else ("Off-Hand Arcane Cast" if off_kind == "magic" else "Off-Hand Strike")
-            off_icon = "🎯" if off_kind == "ranged" else ("🔮" if off_kind == "magic" else "🗡️")
-            attacks.append({
-                "label": f"{off_icon} {off_title} with {offhand_name}",
-                "stat": off_action_stat,
-                "requirement": 0,
-                "hit_chance": min(100, hit_pct + 4),
-                "mp_cost": 0,
-                "choice_type": off_choice_type,
-                "attack_type": off_atk_type,
-                "action_category": "attack",
-                "weapon_slot": "Off-Hand Weapon",
-                "label_detail": f"Quick secondary attack using {offhand_name}",
-            })
-    else:
-        # Slot-driven stance only: versatile_2h activates strictly when off-hand slots are empty.
-        is_slot_versatile_2h = combat_stance == "versatile_2h"
-        slot_extra: dict = {"weapon_slot": "Off-Hand Weapon"} if is_offhand_only else {}
-        stance_extra: dict = (
-            {"stance": "2H", "label_detail": "Two-handed grip (empty off-hand): +15% dmg & +4% crit"}
-            if is_slot_versatile_2h
-            else {}
-        )
-        grip_suffix = " (2H)" if is_slot_versatile_2h else ""
-
-        if "slash" in attack_types:
-            attacks.append({
-                "label": f"{'⚔️' if is_slot_versatile_2h else '🗡️'} Slash{grip_suffix} with {weapon_name}",
-                "stat": "STR",
-                "requirement": 0,
-                "hit_chance": hit_pct,
-                "mp_cost": 0,
-                "choice_type": "MELEE_SLASHING_PIERCING",
-                "attack_type": "slash",
-                "action_category": "attack",
-                **stance_extra,
-                **slot_extra,
-            })
-        if "thrust" in attack_types:
-            attacks.append({
-                "label": f"{'⚔️' if is_slot_versatile_2h else '🔱'} Thrust{grip_suffix} with {weapon_name}",
-                "stat": "AGI",
-                "requirement": 0,
-                "hit_chance": min(100, hit_pct + 5),
-                "mp_cost": 0,
-                "choice_type": "MELEE_SLASHING_PIERCING",
-                "attack_type": "thrust",
-                "action_category": "attack",
-                **stance_extra,
-                **slot_extra,
-            })
-        if "hack" in attack_types:
-            attacks.append({
-                "label": f"{'⚔️' if is_slot_versatile_2h else '🪓'} Cleave{grip_suffix if is_slot_versatile_2h else ' / Hack'} with {weapon_name}",
-                "stat": "STR",
-                "requirement": 0,
-                "hit_chance": hit_pct,
-                "mp_cost": 0,
-                "choice_type": "MELEE_SLASHING_PIERCING",
-                "attack_type": "hack",
-                "action_category": "attack",
-                **stance_extra,
-                **slot_extra,
-            })
-        if "blunt" in attack_types or "club" in attack_types:
-            attacks.append({
-                "label": f"{'⚔️' if is_slot_versatile_2h else '🔨'} Strike{grip_suffix if is_slot_versatile_2h else ' / Sweep'} with {weapon_name}",
-                "stat": "STR",
-                "requirement": 0,
-                "hit_chance": hit_pct,
-                "mp_cost": 0,
-                "choice_type": "MELEE_BLUNT",
-                "attack_type": "blunt",
-                "action_category": "attack",
-                **stance_extra,
-                **slot_extra,
-            })
-        if "magic_channel" in attack_types:
-            attacks.append({
-                "label": f"🔮 Arcane Burst with {weapon_name}",
-                "stat": "INT",
-                "requirement": 0,
-                "hit_chance": hit_pct,
-                "mp_cost": 0,
-                "choice_type": "MAGIC_SPELL",
-                "attack_type": "magical",
-                "action_category": "attack",
-                **slot_extra,
-            })
-        if "ranged" in attack_types or "firearm" in attack_types:
-            attacks.append({
-                "label": f"🎯 Aimed Shot with {weapon_name}",
-                "stat": "PER",
-                "requirement": 0,
-                "hit_chance": min(100, hit_pct + 5),
-                "mp_cost": 0,
-                "choice_type": "RANGED_ATTACK",
-                "attack_type": "ranged",
-                "action_category": "attack",
-                **slot_extra,
-            })
-            attacks.append({
-                "label": f"⚡ Quick Shot with {weapon_name}",
-                "stat": "AGI",
-                "requirement": 0,
-                "hit_chance": max(10, hit_pct - 10),
-                "mp_cost": 0,
-                "choice_type": "RANGED_ATTACK",
-                "attack_type": "ranged",
-                "action_category": "attack",
-                **slot_extra,
-            })
-
-        if len(attacks) < 2:
-            attacks.append({
-                "label": "💥 Heavy Power Strike",
-                "stat": "STR",
-                "requirement": 0,
-                "hit_chance": max(10, hit_pct - 10),
-                "mp_cost": 0,
-                "choice_type": "MELEE_SLASHING_PIERCING",
-                "attack_type": attack_types[0] if attack_types else "slash",
-                "action_category": "attack",
-                **stance_extra,
-                **slot_extra,
-            })
+    # 1. ATTACKS CATEGORY (strictly physical/weapon/unarmed attacks)
+    attacks = _emit_weapon_attack_cards(
+        weapon_item=weapon_item,
+        weapon_meta=weapon_meta,
+        weapon_name=weapon_name,
+        attack_types=attack_types,
+        offhand_meta=offhand_meta,
+        offhand_name=offhand_name,
+        combat_stance=combat_stance,
+        is_dual_wield=is_dual_wield,
+        is_offhand_only=is_offhand_only,
+        acc_val=acc_val,
+        m_eva=m_eva,
+    )
 
     # Flanking Backstab from Shadows
     from mechanics.stealth import is_actor_combat_vanished
@@ -491,59 +690,23 @@ def generate_categorized_combat_actions(
         or any("Hidden in Shadows" in str(s) for s in char.get("status_effects", []))
     )
     if is_vanished:
-        attacks.insert(0, {
+        attacks.insert(0, _sync_deck_card_fields({
             "label": "🗡️ Flanking Backstab / Critical Snipe",
             "stat": "AGI",
             "requirement": 0,
-            "hit_chance": min(100, hit_pct + 15),
+            "hit_chance": compute_hit_chance(acc_val, m_eva, stance_acc_mod=15),
             "mp_cost": 0,
             "choice_type": "MELEE_SLASHING_PIERCING",
             "attack_type": "pierce",
             "action_category": "attack",
             "stance": "stealth",
-            "label_detail": "Strike from unseen angle: +50% surprise damage, 50% armor pierce, and high critical rate"
-        })
+            "action_priority": ACTION_PRIORITY["standard"],
+            "tactical_tags": ["Stealth", "+50% Dmg", "50% AP", "+15% Hit"],
+            "label_detail": "Strike from unseen angle: +50% surprise damage, 50% armor pierce, and high critical rate",
+        }))
 
     from content.scenario_data import is_anomalous_incursions_scenario
     is_anom_combat = is_anomalous_incursions_scenario(scenario or "")
-    if is_anom_combat:
-        from mechanics.magic.spells.awakened_kits import (
-            get_awakened_basic_strike,
-            normalize_anomalous_attribute,
-        )
-        from mechanics.combat.awakened_resonance import resolve_medium_scaling_stat
-
-        locked_attr = normalize_anomalous_attribute(char.get("attribute") or "physical", fallback="physical")
-        locked_med = str(char.get("ability_medium") or "direct_manifestation").strip().lower()
-        basic_strike = get_awakened_basic_strike(
-            locked_attr,
-            locked_med,
-            equipped_weapon=weapon_meta if weapon_item else None,
-        )
-        basic_stat, _, _ = resolve_medium_scaling_stat(
-            char,
-            locked_med,
-            equipped_weapon=weapon_meta if weapon_item else None,
-        )
-        attacks.insert(
-            0,
-            {
-                "label": f"{basic_strike['emoji']} {basic_strike['name']} (0 MP • +1 Pip)",
-                "stat": basic_stat,
-                "requirement": 0,
-                "hit_chance": hit_pct,
-                "mp_cost": 0,
-                "pip_gain": 1,
-                "stability_shred": 12,
-                "is_awakened_basic": True,
-                "awakened_basic_id": basic_strike["id"],
-                "damage_type": basic_strike["damage_type"],
-                "choice_type": "MELEE_SLASHING_PIERCING",
-                "attack_type": attack_types[0] if attack_types else "slash",
-                "action_category": "attack",
-                "label_detail": f"0 MP Awakened Basic Strike: shreds 12 Stability and generates +1 Resonance Pip ({basic_strike['attack_attribute'].title()})",
-            },
-        )
 
     # 2. MAGIC & SPELLS / AWAKENED ABILITIES CATEGORY
     magic = []
@@ -597,13 +760,14 @@ def generate_categorized_combat_actions(
         target_type = spell.get("target_type", "single")
         acc_mod = spell.get("acc_mod", 0)
 
-        # Determine hit chance based on target archetype
-        if target_type in ("support", "summon"):
-            hit_chance = 100
+        # Determine hit chance via unified combat formula
+        is_auto_spell = target_type in ("support", "summon")
+        if is_auto_spell:
+            hit_chance = compute_hit_chance(macc_val, m_eva, auto_hit=True)
         elif target_type == "chain":
-            hit_chance = min(100, m_hit_pct + abs(acc_mod))  # +10 homing
+            hit_chance = compute_hit_chance(macc_val, m_eva, stance_acc_mod=abs(acc_mod))
         elif target_type == "aoe":
-            hit_chance = max(10, m_hit_pct + acc_mod)        # -5 blast spread
+            hit_chance = compute_hit_chance(macc_val, m_eva, stance_acc_mod=acc_mod)
         else:
             hit_chance = m_hit_pct
 
@@ -630,13 +794,31 @@ def generate_categorized_combat_actions(
             pip_status = "3/3 Pips • READY" if can_afford else f"{dots} {ult_pips}/{pip_cost_val} Pips"
             label = f"{spell.get('emoji', '🌟')} {spell['name']} ({pip_status} • 0 MP)"
         else:
-            mp_cost_val = int(spell.get("mp_cost", 0) or 0)
+            base_mp_cost = int(spell.get("mp_cost", 0) or 0)
+            mp_cost_val = base_mp_cost
+            if base_mp_cost > 0 and p_attrs.get("has_magic_channel"):
+                sp_tier = int(spell.get("tier") or 3)
+                discounts = p_attrs.get("spell_mp_discount_by_tier") or {1: 2, 2: 1, 3: 0}
+                mp_discount = int(discounts.get(sp_tier, 0) or 0)
+                if mp_discount > 0:
+                    mp_cost_val = max(1, base_mp_cost - mp_discount)
             pip_cost_val = 0
             can_afford = int(char.get("mp", 0) or 0) >= mp_cost_val
             emp_suffix = " [+20% Relic Sync]" if spell.get("duplicate_empowered") else ""
-            label = format_spell_choice_label(spell, hit_chance, char.get("mp", 0)) + emp_suffix
+            disp_spell = dict(spell, mp_cost=mp_cost_val) if mp_cost_val != base_mp_cost else spell
+            label = format_spell_choice_label(disp_spell, hit_chance, char.get("mp", 0)) + emp_suffix
 
-        magic.append({
+        sp_tags = [disc.title()]
+        if target_type in ("aoe", "chain", "support", "summon"):
+            sp_tags.append(target_type.upper() if target_type == "aoe" else target_type.title())
+        if is_ult:
+            sp_tags.append("Ultimate")
+        else:
+            sp_tags.append(f"{mp_cost_val} MP")
+        if is_auto_spell:
+            sp_tags.append("AUTO")
+        sp_detail = str(spell.get("description") or f"Cast {spell.get('name', spell_id)}").strip()
+        spell_card: dict[str, Any] = {
             "label": label,
             "stat": stat_type,
             "requirement": 0,
@@ -650,10 +832,15 @@ def generate_categorized_combat_actions(
             "spell_id": spell["id"],
             "choice_type": "MAGIC_SPELL",
             "action_category": "magic",
+            "action_priority": int(spell.get("init_priority", ACTION_PRIORITY["standard"])),
             "is_chain": target_type == "chain",
             "discipline": disc,
-            "label_detail": spell.get("description", ""),
-        })
+            "tactical_tags": sp_tags,
+            "label_detail": sp_detail,
+        }
+        if is_auto_spell:
+            spell_card["auto_hit"] = True
+        magic.append(_sync_deck_card_fields(spell_card))
 
     # 2b. ENTITY CONTRACTS & DEVIL PACTS (0-MP Invocations)
     active_pacts = []
@@ -686,12 +873,13 @@ def generate_categorized_combat_actions(
                 cost_info = compute_pact_cast_costs(char, p_row, patron_cg)
                 p_disc = sp_pact.get("discipline", "attack")
                 p_ttype = sp_pact.get("target_type", "single")
-                if p_ttype in ("support", "summon") or sp_pact.get("unavoidable"):
-                    p_hit = 100
+                p_is_auto = p_ttype in ("support", "summon") or bool(sp_pact.get("unavoidable"))
+                if p_is_auto:
+                    p_hit = compute_hit_chance(macc_val, m_eva, auto_hit=True)
                 elif p_ttype == "chain":
-                    p_hit = min(100, m_hit_pct + 10)
+                    p_hit = compute_hit_chance(macc_val, m_eva, stance_acc_mod=10)
                 elif p_ttype == "aoe":
-                    p_hit = max(15, m_hit_pct - 5)
+                    p_hit = compute_hit_chance(macc_val, m_eva, stance_acc_mod=-5)
                 else:
                     p_hit = m_hit_pct
                 p_stat = str(sp_pact.get("stat") or ("END" if p_disc == "support" else "INT")).upper()
@@ -704,7 +892,13 @@ def generate_categorized_combat_actions(
                     toll_parts.append(f"{cost_info['charges_remaining']}/{cost_info['charges_max']} Charges")
                 overdraw_badge = " • ⚠️ LETHAL OVERDRAW" if cost_info["is_lethal_overdraw"] else ""
                 p_lbl = f"{sp_pact.get('emoji', '🩸')} {sp_pact['name']} ({' • '.join(toll_parts)}{overdraw_badge})"
-                magic.append({
+                pact_tags = ["Pact", "0 MP"]
+                if p_is_auto:
+                    pact_tags.append("AUTO")
+                if cost_info["is_lethal_overdraw"]:
+                    pact_tags.append("Lethal Overdraw")
+                pact_detail = str(sp_pact.get("description") or f"Invoke {sp_pact.get('name', 'Pact')}").strip()
+                pact_card: dict[str, Any] = {
                     "label": p_lbl,
                     "stat": p_stat,
                     "requirement": 0,
@@ -726,13 +920,65 @@ def generate_categorized_combat_actions(
                     "spell_id": sp_pact["id"],
                     "choice_type": "MAGIC_SPELL",
                     "action_category": "magic",
+                    "action_priority": ACTION_PRIORITY["standard"],
                     "is_chain": p_ttype == "chain",
                     "discipline": p_disc,
-                    "label_detail": sp_pact.get("description", ""),
-                })
+                    "tactical_tags": pact_tags,
+                    "label_detail": pact_detail,
+                }
+                if p_is_auto:
+                    pact_card["auto_hit"] = True
+                magic.append(_sync_deck_card_fields(pact_card))
         except Exception:
             pass
 
+    if is_anom_combat:
+        from mechanics.magic.spells.awakened_kits import (
+            get_awakened_basic_strike,
+            normalize_anomalous_attribute,
+        )
+        from mechanics.combat.awakened_resonance import resolve_medium_scaling_stat
+
+        locked_attr = normalize_anomalous_attribute(char.get("attribute") or "physical", fallback="physical")
+        locked_med = str(char.get("ability_medium") or "direct_manifestation").strip().lower()
+        basic_strike = get_awakened_basic_strike(
+            locked_attr,
+            locked_med,
+            equipped_weapon=weapon_meta if weapon_item else None,
+        )
+        basic_stat, _, _ = resolve_medium_scaling_stat(
+            char,
+            locked_med,
+            equipped_weapon=weapon_meta if weapon_item else None,
+        )
+        basic_detail = (
+            f"0 MP Awakened Basic Strike: shreds 12 Stability and generates +1 Resonance Pip "
+            f"({basic_strike['attack_attribute'].title()})"
+        )
+        magic.insert(
+            0,
+            _sync_deck_card_fields({
+                "label": f"{basic_strike['emoji']} {basic_strike['name']} (0 MP • +1 Pip)",
+                "stat": basic_stat,
+                "requirement": 0,
+                "hit_chance": hit_pct,
+                "mp_cost": 0,
+                "pip_cost": 0,
+                "pip_gain": 1,
+                "can_afford": True,
+                "stability_shred": 12,
+                "is_basic_strike": True,
+                "is_awakened_basic": True,
+                "awakened_basic_id": basic_strike["id"],
+                "spell_id": basic_strike["id"],
+                "damage_type": basic_strike["damage_type"],
+                "choice_type": "MAGIC_SPELL",
+                "action_category": "magic",
+                "action_priority": ACTION_PRIORITY["standard"],
+                "tactical_tags": ["0 MP", "+1 Pip", "12 Shred"],
+                "label_detail": basic_detail,
+            }),
+        )
 
     # 3. TACTICS & ENVIRONMENT CATEGORY
     tactics = []
@@ -740,63 +986,146 @@ def generate_categorized_combat_actions(
     m_per = monster_stats.get("PER", 3)
     dc_per = calculate_opposed_dc(p_per, m_per, player_luk)
     pct_per = _dc_to_pct(dc_per)
-    tactics.append({
+    tactics.append(_sync_deck_card_fields({
         "label": "👁️ Scan Weakpoint",
         "stat": "PER",
         "requirement": dc_per,
         "hit_chance": pct_per,
         "mp_cost": 0,
         "choice_type": "WEAKNESS_EXPLOIT",
-        "action_category": "tactics"
-    })
+        "action_category": "tactics",
+        "action_priority": ACTION_PRIORITY["standard"],
+        "tactical_tags": ["Intel", "+15% ACC"],
+        "label_detail": "Analyze target defenses to expose weaknesses, resistances, and gain +15% ACC",
+    }))
 
     p_str = _get_stat_val(char, "STR")
     m_agi = monster_stats.get("AGI", 3)
     dc_env = calculate_opposed_dc(p_str, m_agi, player_luk)
     pct_env = _dc_to_pct(dc_env)
-    tactics.append({
+    tactics.append(_sync_deck_card_fields({
         "label": "🪑 Use Environment Hazard",
         "stat": "STR",
         "requirement": dc_env,
         "hit_chance": pct_env,
         "mp_cost": 0,
         "choice_type": "ENVIRONMENTAL_TRAP",
-        "action_category": "tactics"
-    })
+        "action_category": "tactics",
+        "action_priority": ACTION_PRIORITY["standard"],
+        "tactical_tags": ["Hazard", "Control"],
+        "label_detail": "Exploit nearby terrain or objects to trigger an environmental hazard",
+    }))
 
     p_cha = _get_stat_val(char, "CHA")
     m_cha = monster_stats.get("CHA", 3)
     dc_cha = calculate_opposed_dc(p_cha, m_cha, player_luk)
     pct_cha = _dc_to_pct(dc_cha)
-    tactics.append({
+    tactics.append(_sync_deck_card_fields({
         "label": "🗣️ Intimidate & Taunt",
         "stat": "CHA",
         "requirement": dc_cha,
         "hit_chance": pct_cha,
         "mp_cost": 0,
         "choice_type": "DIPLOMACY_TAUNT",
-        "action_category": "tactics"
-    })
+        "action_category": "tactics",
+        "action_priority": ACTION_PRIORITY["parley"],
+        "tactical_tags": ["Taunt", "Parley", "-ATK"],
+        "label_detail": "Provoke and demoralize the enemy (-15% to -25% ATK) while drawing aggro",
+    }))
 
-    p_end = _get_stat_val(char, "END")
-    m_str = monster_stats.get("STR", 3)
-    dc_end = calculate_opposed_dc(p_end, m_str, player_luk)
-    pct_end = _dc_to_pct(dc_end)
-    tactics.append({
+    g_dt = 6 + int(p_attrs.get("shield_defend_dt_bonus", 0) or 0)
+    g_blk = 30 + int(p_attrs.get("shield_defend_block_bonus", 0) or 0)
+    from localization import get_combat_bridge_label
+    from mechanics.combat.bridges.spatial_bridge import (
+        _resolve_active_actor_cover_bonus,
+        compute_break_free_chance,
+        compute_combat_vanish_odds,
+        is_session_realm_locked_down,
+        resolve_actor_posture_state,
+        resolve_best_room_cover_prop,
+    )
+
+    _cg_lang = str((session or {}).get("narration_language") or (session or {}).get("language") or "en").strip().lower()[:2] or "en"
+    _already_in_cover = False
+    _best_cover_prop = None
+    if isinstance(session, dict):
+        _cg_cov_bonus, _ = _resolve_active_actor_cover_bonus(session, char)
+        _already_in_cover = bool(_cg_cov_bonus > 0)
+        if not _already_in_cover:
+            _best_cover_prop = resolve_best_room_cover_prop(session, user_id=user_id)
+
+    _guard_card: dict[str, Any] = {
         "label": "🛡️ Defensive Guard & Brace",
         "stat": "END",
-        "requirement": dc_end,
-        "hit_chance": pct_end,
+        "requirement": 0,
+        "auto_hit": True,
+        "hit_chance": 100,
         "mp_cost": 0,
         "choice_type": "DEFENSIVE_GUARD",
-        "action_category": "tactics"
-    })
+        "action_category": "tactics",
+        "action_priority": ACTION_PRIORITY["defend"],
+        "tactical_tags": ["AUTO", "+80 Priority", f"+{g_dt} DT", f"+{g_blk}% Block"],
+        "label_detail": f"Brace defensively (+{g_dt} DT, +{g_blk}% Block, +15% MP focus; guaranteed AUTO, +80 priority)",
+    }
+    if _best_cover_prop is not None:
+        _cov_tier_lbl = get_combat_bridge_label(
+            "mod.cover_heavy" if _best_cover_prop["cover_tier"] == "heavy" else "mod.cover_light",
+            _cg_lang,
+        )
+        _guard_card["label"] = f"🛡️ {get_combat_bridge_label('mod.brace_take_cover', _cg_lang, prop=_best_cover_prop['name'])}"
+        _guard_card["cover_prop_name"] = _best_cover_prop["name"]
+        _guard_card["cover_prop_slug"] = _best_cover_prop["slug"]
+        _guard_card["cover_bonus"] = int(_best_cover_prop["cover_bonus"])
+        _guard_card["cover_tier"] = _best_cover_prop["cover_tier"]
+        _guard_card["target_prop_slug"] = _best_cover_prop["slug"]
+        _guard_card["grants_cover"] = True
+        _guard_card["tactical_tags"] = ["AUTO", "+80 Priority", _cov_tier_lbl, f"+{g_dt} DT", f"+{g_blk}% Block"]
+        _guard_card["label_detail"] = (
+            f"Take {_cov_tier_lbl} behind {_best_cover_prop['name']} and brace (+{g_dt} DT, +{g_blk}% Block, +15% MP focus; AUTO, +80 priority)"
+        )
+    tactics.append(_sync_deck_card_fields(_guard_card))
+
+    # Restrained posture locks offensive slots and surfaces Break Free
+    _posture_cg = resolve_actor_posture_state(session if isinstance(session, dict) else None, char)
+    if _posture_cg.get("is_restrained"):
+        for _off_card in attacks:
+            if isinstance(_off_card, dict):
+                _off_card["disabled"] = True
+                _off_card["locked_by_restraint"] = True
+        for _mag_card in magic:
+            if isinstance(_mag_card, dict) and str(_mag_card.get("discipline") or "attack").lower() not in ("heal", "support", "buff", "shield", "cleanse"):
+                _mag_card["disabled"] = True
+                _mag_card["locked_by_restraint"] = True
+        _esc_stat = "STR" if _get_stat_val(char, "STR") >= _get_stat_val(char, "AGI") else "AGI"
+        _esc_dc = calculate_opposed_dc(_get_stat_val(char, _esc_stat), monster_stats.get("STR", 3), player_luk)
+        _esc_pct = compute_break_free_chance(char, monster)
+        tactics.insert(0, _sync_deck_card_fields({
+            "label": f"⛓️ {get_combat_bridge_label('mod.break_free', _cg_lang)}",
+            "stat": _esc_stat,
+            "requirement": _esc_dc,
+            "hit_chance": _esc_pct,
+            "mp_cost": 0,
+            "choice_type": "REPOSITION",
+            "combat_tactical_archetype": "break_free",
+            "sub_intent": "break_free",
+            "is_break_free": True,
+            "action_category": "tactics",
+            "action_priority": ACTION_PRIORITY["quick"],
+            "tactical_tags": ["Break Free", "+20 Priority"],
+            "label_detail": "Break out of restraints to unlock offensive actions and clear the Initiative/EVA penalty",
+        }))
 
     # AGI Tactic: Vanish into Shadows (only if not already vanished)
     if not is_vanished:
         dc_vanish = calculate_opposed_dc(_get_stat_val(char, "AGI"), m_per, player_luk)
-        pct_vanish = _dc_to_pct(dc_vanish)
-        tactics.append({
+        _van_odds_cg = compute_combat_vanish_odds(
+            session if isinstance(session, dict) else None,
+            char,
+            monster,
+            equipped_items=equipped_items,
+        )
+        pct_vanish = int(_van_odds_cg["success_chance"])
+        tactics.append(_sync_deck_card_fields({
             "label": "💨 Vanish into Shadows",
             "stat": "AGI",
             "requirement": dc_vanish,
@@ -804,8 +1133,10 @@ def generate_categorized_combat_actions(
             "mp_cost": 0,
             "choice_type": "STEALTH_VANISH",
             "action_category": "tactics",
-            "label_detail": "Slip into shadows: sheds enemy aggro onto companions and primes Flanking Backstab (+50% dmg)"
-        })
+            "action_priority": ACTION_PRIORITY["vanish"],
+            "tactical_tags": ["Stealth", "+20 Priority", "+50% Next Hit"],
+            "label_detail": "Slip into shadows: sheds enemy aggro onto companions and primes Flanking Backstab (+50% dmg)",
+        }))
 
     _kin_match = None
     if is_anom_combat and active_pacts:
@@ -987,35 +1318,56 @@ def generate_categorized_combat_actions(
     p_agi = _get_stat_val(char, "AGI")
     dc_flee = calculate_opposed_dc(p_agi, m_agi, player_luk)
     pct_flee = _dc_to_pct(dc_flee)
-    flee_action = {
+    flee_action = _sync_deck_card_fields({
         "label": "🏃 Disengage & Flee",
         "stat": "AGI",
         "requirement": dc_flee,
         "hit_chance": pct_flee,
         "mp_cost": 0,
         "choice_type": "EVADE_TACTICAL_FLEE",
-        "action_category": "flee"
-    }
+        "action_category": "flee",
+        "action_priority": ACTION_PRIORITY["flee"],
+        "tactical_tags": ["Flee", "+20 Priority"],
+        "label_detail": "Attempt to disengage from combat and retreat to safety",
+    })
+    if is_session_realm_locked_down(session if isinstance(session, dict) else None):
+        flee_action["lockdown_blocked"] = True
+        flee_action["disabled"] = True
 
-    # Ensure all actions have target_entity, intent, sub_intent, and target_npc
+    # Ensure all actions have target_entity, intent, sub_intent, target_npc, and synced metadata
     for act in attacks:
         if act:
             act.setdefault("intent", "general_action")
             act.setdefault("sub_intent", "combat_attack")
             act.setdefault("target_npc", monster_name)
             act.setdefault("target_entity", monster_name)
+            _sync_deck_card_fields(act)
     for act in magic:
         if act:
             act.setdefault("intent", "general_action")
             act.setdefault("sub_intent", "combat_magic")
             act.setdefault("target_npc", monster_name)
             act.setdefault("target_entity", monster_name)
+            _sync_deck_card_fields(act)
     for act in tactics:
         if act:
             act.setdefault("intent", "general_action")
             act.setdefault("sub_intent", "combat_tactic")
             act.setdefault("target_npc", monster_name)
             act.setdefault("target_entity", monster_name)
+            t_ctype = str(act.get("choice_type") or "").upper()
+            t_prio = (
+                ACTION_PRIORITY["defend"]
+                if t_ctype == "DEFENSIVE_GUARD"
+                else (ACTION_PRIORITY["parley"] if t_ctype == "DIPLOMACY_TAUNT" else ACTION_PRIORITY["standard"])
+            )
+            if act.get("requirement") == 0 and act.get("hit_chance") == 100:
+                act.setdefault("auto_hit", True)
+            _sync_deck_card_fields(
+                act,
+                default_tags=["Containment"] if act.get("incursion_action") else ["Tactic"],
+                default_priority=t_prio,
+            )
     if flee_action:
         flee_action.setdefault("intent", "movement")
         flee_action.setdefault("sub_intent", "combat_flee")
@@ -1029,6 +1381,7 @@ def generate_categorized_combat_actions(
         "flee": flee_action,
         "weapon_name": weapon_name,
         "combat_stance": combat_stance,
+        "equipped_weapon_summary": equipped_weapon_summary,
     }
 
 

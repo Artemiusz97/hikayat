@@ -151,6 +151,8 @@ export const useTheme = () => {
   return ctx;
 };
 
+export const useOptionalTheme = () => useContext(ThemeContext);
+
 /** Convenience hook: register the scenario a view is rendering. */
 export const useScenarioTheme = (source) => {
   const { setScenarioContext } = useTheme();

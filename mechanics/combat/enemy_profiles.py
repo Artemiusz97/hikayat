@@ -125,50 +125,70 @@ def get_enemy_armor_profile(archetype: str) -> dict:
     }
 
 
-def get_enemy_weapon_profile(archetype: str) -> dict:
-    """Returns the default weapon attack types and damage profile for an enemy archetype."""
+# Tier-calibrated symmetric offense bonus offsets: (flat_offset, arch_bonus_mult)
+# Tuned so level-1 enemies land in minion 6-10%, elite 12-18%, and boss 22-32% net vs END=2 (400 HP).
+TIER_OFFENSE_BONUS_TABLE: dict[int, tuple[int, float]] = {
+    1: (0, 0.0),    # minion
+    2: (0, 1.00),   # standard
+    3: (30, 0.25),  # elite
+    4: (56, 0.45),  # miniboss
+    5: (92, 0.50),  # boss
+}
+
+
+def get_enemy_weapon_profile(archetype: str, tier_rank: int = 2) -> dict:
+    """Returns the default weapon attack types and tier-scaled damage profile for an enemy archetype."""
     arch = (archetype or "").strip()
     if arch in ("Caster", "Psionic Alien", "Netrunner Spec-Op", "Cognitohazard Caster"):
-        return {
+        profile = {
             "attack_types": ["ranged"],
             "damage_types": {"magical": 1.0},
             "matk_bonus": 15,
         }
     elif arch in ("Security Drone", "Corporate Operative", "Scrap-Scavenger"):
-        return {
+        profile = {
             "attack_types": ["ranged"],
             "damage_types": {"ballistic": 1.0},
             "atk_bonus": 14,
         }
     elif arch in ("Guardian", "Heavy Mech", "Heavy Borg", "Cursed Construct"):
-        return {
+        profile = {
             "attack_types": ["blunt", "hack"],
             "damage_types": {"physical": 1.0},
             "atk_bonus": 16,
         }
     elif arch in ("Campus Bully", "Hall Monitor"):
-        return {
+        profile = {
             "attack_types": ["blunt"],
             "damage_types": {"physical": 1.0},
             "atk_bonus": 10,
         }
     elif arch in ("Rival Debater", "Gossip Monger"):
-        return {
+        profile = {
             "attack_types": ["blunt"],
             "damage_types": {"physical": 1.0},
             "atk_bonus": 8,
         }
     elif arch in ("Skirmisher", "Stalker", "Chrome Cyberhound", "Feral Beast", "Spatial Stalker"):
-        return {
+        profile = {
             "attack_types": ["slash", "thrust"],
             "damage_types": {"physical": 1.0},
             "atk_bonus": 12,
         }
-    return {
-        "attack_types": ["slash", "blunt"],
-        "damage_types": {"physical": 1.0},
-        "atk_bonus": 10,
-    }
+    else:
+        profile = {
+            "attack_types": ["slash", "blunt"],
+            "damage_types": {"physical": 1.0},
+            "atk_bonus": 10,
+        }
+
+    eff_tier = max(1, min(5, int(tier_rank if tier_rank is not None else 2)))
+    flat_offset, arch_mult = TIER_OFFENSE_BONUS_TABLE[eff_tier]
+    if "atk_bonus" in profile:
+        profile["atk_bonus"] = int(round(flat_offset + profile["atk_bonus"] * arch_mult))
+    if "matk_bonus" in profile:
+        profile["matk_bonus"] = int(round(flat_offset + profile["matk_bonus"] * arch_mult))
+    return profile
 
 
 # ---------------------------------------------------------------------------

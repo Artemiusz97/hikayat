@@ -842,9 +842,9 @@ def apply_player_shower_refresh(
     `exhausted` / `flustered` / `shaken` back to `COMPOSURE_COMPOSED`, clears `is_bloodied`,
     and restores fresh equipped attire.
     """
-    act_low = str(action_text or "").lower()
-    wash_cues = ("shower", "wash up", "rinse off", "freshen up", "wash off", "take a bath", "clean up")
-    if not any(cue in act_low for cue in wash_cues):
+    from .continuity import is_wash_or_bath_action
+
+    if not is_wash_or_bath_action(str(action_text or "")):
         return {"refreshed": False}
 
     probe = f"{node_id} {location_str}".lower()
@@ -860,6 +860,7 @@ def apply_player_shower_refresh(
         "bedroom", "private bath", "jacuzzi", "bathhouse", "onsen", "restroom",
         "bathroom", "washroom", "ensuite_bath", "spa_bath", "hinoki_bath",
         "bath_spring", "mirrored shower", "soaking bath",
+        "clinic", "infirmary", "healer", "hospital", "medical bay",
     )
     in_private_bath = any(k in probe for k in _PRIVATE_BATH_TOKENS)
     if not (in_own_shower or in_private_bath) and session_id and node_id:

@@ -2349,11 +2349,19 @@ def clean_choices_impl(
         from .physical_guard import filter_and_sanitize_physical_choices
 
         _guard_party = [(char, [])] if isinstance(char, dict) else None
+        _guard_dps = None
+        if isinstance(session, dict):
+            _raw_dps = session.get("dialogue_partners")
+            if isinstance(_raw_dps, list) and _raw_dps:
+                _guard_dps = _raw_dps
+            elif session.get("dialogue_partner") and str(session.get("dialogue_partner")).strip().lower() != "none":
+                _guard_dps = [str(session["dialogue_partner"]).strip()]
         finalized = filter_and_sanitize_physical_choices(
             finalized,
             _phys_for_guard,
             party=_guard_party,
             session_id=int(session_id or 0),
+            dialogue_partners=_guard_dps,
         )
     return _strip_inactive_room_choices(finalized)
 

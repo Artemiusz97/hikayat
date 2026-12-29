@@ -6,6 +6,14 @@ import { useSceneImagePoll } from './session/useSceneImagePoll';
 import { useTurnTransport } from './session/useTurnTransport';
 import { useSessionSocket } from './session/useSessionSocket';
 
+const emitActiveSessionChange = (sessionId) => {
+  if (typeof window === 'undefined') return;
+  const validSid = isValidSessionId(sessionId) ? sessionId : null;
+  window.dispatchEvent(
+    new CustomEvent('hikayat:active-session-change', { detail: { sessionId: validSid } })
+  );
+};
+
 const waitWithSignal = (ms, signal) =>
   new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -127,6 +135,7 @@ export const useGameSession = (user, character) => {
     }
     syncTurnRequestRef.current = false;
     activeSessionIdRef.current = null;
+    emitActiveSessionChange(null);
     clearImagePoll();
     closeSocketRef.current?.();
     clearSafetyTimer();
@@ -317,6 +326,8 @@ export const useGameSession = (user, character) => {
           clearImagePoll();
           resetTransientTurnState();
         }
+        activeSessionIdRef.current = isValidSessionId(data.session.id) ? data.session.id : null;
+        emitActiveSessionChange(activeSessionIdRef.current);
         setSession(data.session);
         if (data.session.in_flight_turn) {
           setProcessingState(true);
@@ -332,6 +343,8 @@ export const useGameSession = (user, character) => {
         }
         connectWebSocket(data.session.id);
       } else {
+        activeSessionIdRef.current = null;
+        emitActiveSessionChange(null);
         resetTransientTurnState();
         setSession(null);
       }
@@ -429,11 +442,13 @@ export const useGameSession = (user, character) => {
   ]);
 
   useEffect(() => {
-    if (session?.id && session.id !== 'embarking') {
+    if (session?.id && session.id !== 'embarking' && isValidSessionId(session.id)) {
       activeSessionIdRef.current = session.id;
+      emitActiveSessionChange(session.id);
       connectWebSocket(session.id);
     } else {
       activeSessionIdRef.current = null;
+      emitActiveSessionChange(null);
       clearImagePoll();
       closeSocket();
     }
@@ -559,6 +574,8 @@ export const useGameSession = (user, character) => {
         }
       }
 
+      activeSessionIdRef.current = isValidSessionId(finalData.session.id) ? finalData.session.id : null;
+      emitActiveSessionChange(activeSessionIdRef.current);
       setSession(finalData.session);
       setPartyChatMessages([]);
       connectWebSocket(finalData.session.id);
@@ -673,6 +690,8 @@ export const useGameSession = (user, character) => {
       if (turnGenerationRef.current !== joinGen) {
         return null;
       }
+      activeSessionIdRef.current = isValidSessionId(data.session.id) ? data.session.id : null;
+      emitActiveSessionChange(activeSessionIdRef.current);
       setSession(data.session);
       setPausedOnDashboard(false);
       setPartyChatMessages([]);
@@ -788,6 +807,8 @@ export const useGameSession = (user, character) => {
       clearImagePoll();
       resetTransientTurnState();
       setSessionNotice(null);
+      activeSessionIdRef.current = isValidSessionId(loadedSession.id) ? loadedSession.id : null;
+      emitActiveSessionChange(activeSessionIdRef.current);
       setSession(loadedSession);
     },
     [
@@ -832,6 +853,8 @@ export const useGameSession = (user, character) => {
         return null;
       }
       const activeSess = res?.session || sessionObj;
+      activeSessionIdRef.current = isValidSessionId(activeSess.id) ? activeSess.id : null;
+      emitActiveSessionChange(activeSessionIdRef.current);
       setSession(activeSess);
       if (activeSess?.in_flight_turn) {
         activeTurnIdRef.current = activeSess.in_flight_turn.turn_id || null;
@@ -896,6 +919,7 @@ export const useGameSession = (user, character) => {
         }
         syncTurnRequestRef.current = false;
         activeSessionIdRef.current = null;
+        emitActiveSessionChange(null);
         clearImagePoll();
         closeSocket();
         resetTransientTurnState();
@@ -949,6 +973,7 @@ export const useGameSession = (user, character) => {
       return;
     }
     activeSessionIdRef.current = null;
+    emitActiveSessionChange(null);
     clearImagePoll();
     closeSocket();
     setSession(null);

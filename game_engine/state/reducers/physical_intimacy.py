@@ -1524,6 +1524,7 @@ def _resolve_active_intimacy_turn(
         if has_flow and action_succeeded and (
             _allow_nar_promo
             or is_genital_act
+            or act_class["act_type"] == "foreplay_nongenital"
             or _act_intent_pi in ("intimate_act", "affection_touch", "romantic_confession")
             or _act_cat_pi in ("flirt_chemistry", "lewd_explicit")
             or act_sub_intent in ("kiss", "foreplay", "flirt", "flirt_chemistry", "romantic_warm")
@@ -1587,6 +1588,22 @@ def _resolve_active_intimacy_turn(
                 include_player=expose_p,
                 include_partner=expose_n,
             )
+        elif (
+            is_s3_physical_act
+            and action_succeeded
+            and not in_s1_s2_warmup
+            and not (isinstance(pctx.pre_intimate_dict, dict) and pctx.pre_intimate_dict.get("newly_displaced_by_actor"))
+            and any(k in act_text for k in ("unbutton", "unfasten", "loosen", "undress", "strip", "slip off", "pull off", "take off", "peel off"))
+        ):
+            from mechanics.intimacy.intimate_excitement import apply_s3_garment_loosening
+
+            actors_s3 = pctx.updated_phys.get("actors") if isinstance(pctx.updated_phys.get("actors"), dict) else {}
+            if actors_s3:
+                target_names_s3 = [c.get("name") for c in (partner_contacts or []) if isinstance(c, dict) and c.get("name")] or ([pctx.partner] if pctx.partner else [])
+                for t_nm_s3 in target_names_s3:
+                    t_k_s3 = match_actor_key(t_nm_s3, actors_s3)
+                    if t_k_s3 in actors_s3 and isinstance(actors_s3[t_k_s3], dict) and isinstance(actors_s3[t_k_s3].get("clothing"), dict):
+                        apply_s3_garment_loosening(actors_s3[t_k_s3]["clothing"])
 
         prev_ic_low = str(prev_ic).lower()
         if in_s1_s2_warmup:

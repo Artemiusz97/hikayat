@@ -759,3 +759,70 @@ SOCIAL_OVERHAUL_LABELS = {
     },
 }
 
+COMBAT_CLASSIFIER_KEYWORDS = {
+    "quick": (
+        "快速", "疾刺", "快攻", "突刺", "轻击", "迅捷", "闪击", "刺击", "快斩",
+    ),
+    "defend": (
+        "防御", "格挡", "掩体", "躲", "闪避", "招架", "护住", "蹲下",
+        "架住", "防备", "躲避", "掩护",
+    ),
+    "heavy": (
+        "重击", "劈砍", "猛砸", "猛击", "蓄力", "全力", "横扫", "重劈", "冲锋", "砸下",
+    ),
+    "flee": (
+        "逃跑", "撤退", "逃走", "脱身", "逃离", "溜走", "撤离",
+    ),
+    "parley": (
+        "谈判", "说服", "安抚", "交涉", "投降", "劝说", "停战", "挑衅", "周旋",
+    ),
+    "item": (
+        "使用", "喝下", "饮用", "投掷", "丢出", "涂抹", "绷带", "药水", "药剂", "手雷",
+    ),
+}
+
+COMBAT_BRIDGE_LABELS = {
+    "mod.weather_active": "天气",
+    "mod.wet": "潮湿",
+    "mod.study_fatigue": "学习疲惫",
+    "mod.mental_burnout": "精神倦怠",
+    "mod.refreshed_mind": "神清气爽",
+    "mod.ambush": "伏击先制",
+    "mod.combat_vanished": "隐匿脱战",
+    "mod.hidden": "潜行伏击",
+    "mod.cover": "掩体",
+    "mod.cover_light": "轻型掩体",
+    "mod.cover_heavy": "重型掩体",
+    "mod.prone": "倒地",
+    "mod.restrained": "受缚",
+    "mod.low_light": "弱光环境",
+    "mod.acoustic_alert": "声响警戒",
+    "mod.brace_take_cover": "稳住身形并躲入「{prop}」后掩护",
+    "mod.break_free": "挣脱束缚",
+    "mod.synergy_followup": "信赖协同",
+    "mod.guardian_intercept": "守护拦截",
+    "mod.morale_parley": "士气震慑",
+    "mod.composure_buffer": "战后镇定缓冲",
+    "mod.tactical_intel": "战术情报",
+    "mod.masked_identity": "蒙面身份",
+    "mod.authority_standing": "阵营威望",
+    "impact.camaraderie": "并肩情谊 (+{amount})",
+    "impact.synergy_followup": "信赖同伴协同追击",
+    "impact.guardian_intercept": "挚爱守护致命拦截",
+    "impact.hospital_checkin_dm": "同伴医院探望消息",
+    "impact.composure_buffer": "战后心绪平复缓冲",
+    "impact.garment_wear": "衣物磨损与仪态",
+    "impact.acoustic_alert": "触发声响警戒",
+    "impact.tactical_intel": "案件板战术情报",
+    "impact.witness_rumor": "目击者传开战斗风声",
+    "impact.witness_crime": "目击者举报违法冲突",
+    "impact.peerpulse_buzz": "PeerPulse 战斗热议",
+    "impact.threat_clock_up": "威胁时钟推进 (+1)",
+    "impact.threat_clock_down": "威胁时钟回退 (-1)",
+    "impact.medical_excuse": "已登记校园病假条",
+    "dm.hospital_checkin": "喂——听说你刚才被紧急撤离并送到{location}接受救治了。好好休息，恢复了告诉我一声。",
+    "peerpulse.combat_notable": "{location}一带刚爆发了一场引人注目的冲突，大家还在议论当时的战况。",
+    "peerpulse.combat_extraction": "听说今天有人在战斗中受创，被紧急送往{location}救治——希望人平安无事。",
+}
+
+

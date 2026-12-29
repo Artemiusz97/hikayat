@@ -25,7 +25,7 @@ from localization import SUPPORTED_LOCALES
 def _normalize_locale_code(lang: str | None) -> str:
     raw = str(lang or "en").strip().lower().split("-")[0].split("_")[0]
     return raw if raw in SUPPORTED_LOCALES else "en"
-from mechanics.magic.spells.registry import SPELL_REGISTRY
+from mechanics.magic.spells.registry import register_spell
 from mechanics.world.anomalies.anomaly_engine import normalize_anomaly_element
 from content.scenario_data import (
     has_tag,
@@ -503,13 +503,13 @@ def ensure_pact_spells_registered() -> int:
     for entry in cat.get("bespoke_patrons") or []:
         for t in (1, 2, 3):
             sp = build_pact_spell_def(entry, tier=t)
-            SPELL_REGISTRY[sp["id"]] = sp
+            register_spell(sp)
             count += 1
 
     for _cid, prof in (cat.get("folklore_patrons") or {}).items():
         for t in (1, 2, 3):
             sp = build_pact_spell_def(prof, tier=t)
-            SPELL_REGISTRY[sp["id"]] = sp
+            register_spell(sp)
             count += 1
 
     for cid, entry in _load_folklore_entries_by_id().items():
@@ -519,7 +519,7 @@ def ensure_pact_spells_registered() -> int:
         if synth:
             for t in (1, 2, 3):
                 sp = build_pact_spell_def(synth, tier=t)
-                SPELL_REGISTRY[sp["id"]] = sp
+                register_spell(sp)
                 count += 1
 
     for _tpl_key, tpl in (cat.get("procedural_skill_templates") or {}).items():
@@ -531,7 +531,7 @@ def ensure_pact_spells_registered() -> int:
         }
         for t in (1, 2, 3):
             sp = build_pact_spell_def(dummy_patron, tier=t)
-            SPELL_REGISTRY[sp["id"]] = sp
+            register_spell(sp)
             count += 1
 
     _PACT_SPELLS_REGISTERED = True

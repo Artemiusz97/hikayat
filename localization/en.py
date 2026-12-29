@@ -753,3 +753,77 @@ SOCIAL_OVERHAUL_LABELS = {
     },
 }
 
+COMBAT_CLASSIFIER_KEYWORDS = {
+    "quick": (
+        "quick", "fast", "swift", "jab", "snap", "dart", "feint",
+        "rapid", "flick", "poke", "stab fast", "nimble", "light strike",
+    ),
+    "defend": (
+        "defend", "guard", "brace", "block", "parry", "shield", "duck",
+        "crouch", "take cover", "cover", "behind", "hide", "dodge",
+        "shelter", "hunker",
+    ),
+    "heavy": (
+        "heavy", "overhead", "smash", "slam", "cleave", "wind up", "crush",
+        "charge", "haymaker", "power strike", "full force", "all-out",
+        "brutal", "sweeping", "lunging cleave",
+    ),
+    "flee": (
+        "flee", "run away", "escape", "retreat", "disengage", "bolt",
+        "dash out", "bail out", "withdraw",
+    ),
+    "parley": (
+        "parley", "talk", "reason", "negotiate", "calm", "surrender",
+        "persuade", "truce", "plead", "taunt", "distract", "appease",
+    ),
+    "item": (
+        "use", "drink", "quaff", "throw", "toss", "apply", "coat",
+        "bandages", "bandage", "potion", "elixir", "flask", "grenade",
+    ),
+}
+
+COMBAT_BRIDGE_LABELS = {
+    "mod.weather_active": "Weather",
+    "mod.wet": "Wet",
+    "mod.study_fatigue": "Study Fatigue",
+    "mod.mental_burnout": "Mental Burnout",
+    "mod.refreshed_mind": "Refreshed Mind",
+    "mod.ambush": "Ambush Surprise",
+    "mod.combat_vanished": "Vanished",
+    "mod.hidden": "Hidden Ambush",
+    "mod.cover": "Cover",
+    "mod.cover_light": "Light Cover",
+    "mod.cover_heavy": "Heavy Cover",
+    "mod.prone": "Prone",
+    "mod.restrained": "Restrained",
+    "mod.low_light": "Low Light",
+    "mod.acoustic_alert": "Acoustic Alert",
+    "mod.brace_take_cover": "Brace & Take Cover behind {prop}",
+    "mod.break_free": "Break Free",
+    "mod.synergy_followup": "Trusted Synergy",
+    "mod.guardian_intercept": "Guardian Intercept",
+    "mod.morale_parley": "Morale Leverage",
+    "mod.composure_buffer": "Post-Combat Composure",
+    "mod.tactical_intel": "Tactical Intel",
+    "mod.masked_identity": "Masked Identity",
+    "mod.authority_standing": "Faction Authority",
+    "impact.camaraderie": "Party Camaraderie (+{amount})",
+    "impact.synergy_followup": "Trusted Synergy Follow-up",
+    "impact.guardian_intercept": "Devoted Guardian Intercept",
+    "impact.hospital_checkin_dm": "Companion Hospital Check-In",
+    "impact.composure_buffer": "Post-Combat Composure Buffer",
+    "impact.garment_wear": "Garment Wear & Composure",
+    "impact.acoustic_alert": "Acoustic Alert Raised",
+    "impact.tactical_intel": "Caseboard Tactical Intel",
+    "impact.witness_rumor": "Witnessed Combat Rumor",
+    "impact.witness_crime": "Witnessed Crime Reported",
+    "impact.peerpulse_buzz": "PeerPulse Combat Buzz",
+    "impact.threat_clock_up": "Threat Clock Advanced (+1)",
+    "impact.threat_clock_down": "Threat Clock Reduced (-1)",
+    "impact.medical_excuse": "School Medical Excuse Filed",
+    "dm.hospital_checkin": "Hey — heard you got pulled out after that fight and ended up in triage at {location}. Take it easy and let me know when you're back on your feet.",
+    "peerpulse.combat_notable": "Word around {location}: a major skirmish just wrapped up and people are still talking about how it went down.",
+    "peerpulse.combat_extraction": "Heard someone had to be rushed out to {location} after taking a rough hit today — hope they recover fast.",
+}
+
+

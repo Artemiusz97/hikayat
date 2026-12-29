@@ -474,6 +474,101 @@ def build_zone3_social_directives(
     return "[SOCIAL & VOICE DIRECTIVES]:\n" + "\n".join(lines) + "\n"
 
 
+def _strip_digits_for_combat_prose(raw: Any, fallback: str = "") -> str:
+    """Strip raw numeric stat tokens, alphanumeric digits, `%`, and internal JSON tags for Zone-3 combat prose."""
+    text = str(raw or "").strip()
+    text = re.sub(r"\[(?:ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON)\]", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\d+(?:\.\d+)?%?", "", text)
+    text = text.replace("%", "")
+    text = re.sub(r"\b(?:HP|MP|DC|INIT|DMG|GOLD)\b", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s{2,}", " ", text).strip(" :-,;.")
+    return text or fallback
+
+
+def build_zone3_combat_terminal_directive(
+    report: Mapping[str, Any] | None,
+    *,
+    ongoing_beats: list[str] | None = None,
+) -> str:
+    """Build strictly Zone-3 combat terminal narration directive with zero raw integers.
+
+    Enforces the three-beat prose directive for `defeat_extracted` (collapse at
+    `from_location`, rescue by `rescuer`, waking stabilized in triage at `to_location`).
+    Never alters static Zones `Z0a`, `Z0b`, `Z1`, or `Z2`.
+    """
+    rep = report if isinstance(report, Mapping) else {}
+    outcome = str(rep.get("outcome") or ("ongoing" if ongoing_beats else "")).strip()
+    if not outcome:
+        return ""
+
+    if outcome == "defeat_extracted":
+        ext = rep.get("extraction") if isinstance(rep.get("extraction"), Mapping) else {}
+        from_loc = _strip_digits_for_combat_prose(ext.get("from_location"), "the battlefield")
+        rescuer = _strip_digits_for_combat_prose(ext.get("rescuer"), "the rescue team")
+        to_loc = _strip_digits_for_combat_prose(ext.get("to_location"), "the triage station")
+        return (
+            "[COMBAT TERMINAL DIRECTIVE — EMERGENCY EXTRACTION]:\n"
+            "Narrate the end of this fight across three sequential prose beats, with zero numeric stats, "
+            "health values, costs, time figures, or enemy counterattacks after collapse, and never depict permanent death.\n"
+            f"- First beat: the decisive blow and collapse that ended the fight at {from_loc}.\n"
+            f"- Second beat: the emergency extraction and rescue as {rescuer} pulls the fallen protagonist clear of danger.\n"
+            f"- Third beat: waking battered and stabilized in triage recovery at {to_loc}.\n"
+        )
+
+    if outcome == "victory":
+        return (
+            "[COMBAT TERMINAL DIRECTIVE — VICTORY]:\n"
+            "All hostiles are defeated and out of the fight. Forbid enemy counterattacks or lingering attacks. "
+            "Narrate the decisive finishing sequence and the quiet aftermath with zero numeric stats or damage figures.\n"
+        )
+
+    if outcome == "retreat":
+        ret = rep.get("retreat") if isinstance(rep.get("retreat"), Mapping) else {}
+        from_loc = _strip_digits_for_combat_prose(ret.get("from_location"), "the engagement")
+        to_loc = _strip_digits_for_combat_prose(ret.get("to_location"), "nearby cover")
+        return (
+            "[COMBAT TERMINAL DIRECTIVE — RETREAT]:\n"
+            f"The party broke contact cleanly from {from_loc} and escaped into {to_loc}. "
+            "Forbid follow-up hits from slower foes and describe the urgent withdrawal with zero numeric stats.\n"
+        )
+
+    if outcome == "parley_resolved":
+        return (
+            "[COMBAT TERMINAL DIRECTIVE — PARLEY RESOLVED]:\n"
+            "The standoff de-escalated cleanly. Hostiles lowered their weapons, yielded, or withdrew peacefully. "
+            "Forbid further attacks and narrate the tense truce with zero numeric stats.\n"
+        )
+
+    if outcome == "spar_end":
+        return (
+            "[COMBAT TERMINAL DIRECTIVE — SPARRING HALT]:\n"
+            "The non-lethal sparring bout has ended on a clean halt. Lower weapons with mutual respect and reset "
+            "without lasting injury or numeric stats.\n"
+        )
+
+    if outcome == "sim_end":
+        return (
+            "[COMBAT TERMINAL DIRECTIVE — SIMULATION HALT]:\n"
+            "The simulation halted cleanly. Dematerialize the training grid and restore the party without lasting injury "
+            "or numeric stats.\n"
+        )
+
+    clean_beats = [
+        _strip_digits_for_combat_prose(b)
+        for b in (ongoing_beats or ())
+        if _strip_digits_for_combat_prose(b)
+    ]
+    if not clean_beats:
+        return ""
+    bullet_lines = "\n".join(f"- {beat}" for beat in clean_beats)
+    return (
+        "[COMBAT ACTIVE DIRECTIVE]:\n"
+        "Combat continues; surviving hostiles remain active and dangerous. Narrate these ordered beats "
+        "with zero numeric stats, health values, or damage figures:\n"
+        f"{bullet_lines}\n"
+    )
+
+
 async def assemble_and_call_turn_llm(
     session: dict,
     party: list,
@@ -918,11 +1013,21 @@ async def assemble_and_call_turn_llm(
             _z3_meta,
         )
         eff_z3_social = f"{_z3_social_dir}\n" if _z3_social_dir else ""
+        _pre_cbt_rep = (
+            pre_state.precomputed.get("combat_report")
+            if isinstance(getattr(pre_state, "precomputed", None), Mapping)
+            else None
+        )
+        _z3_combat_term = ""
+        if isinstance(_pre_cbt_rep, Mapping) and str(_pre_cbt_rep.get("outcome") or "") not in ("", "ongoing"):
+            if "[COMBAT TERMINAL DIRECTIVE" not in (directive_note or ""):
+                _z3_combat_term = build_zone3_combat_terminal_directive(_pre_cbt_rep)
+        eff_z3_combat_term = f"{_z3_combat_term}\n" if _z3_combat_term else ""
         return (
             f"{prefix_str}"
             f"{cal_transition_note}"
             f"{eff_seas}"
-            f"ACTIONS:\n{actions_text}\n{simultaneity_note}\n{directive_note}\n{eff_drive_note}{eff_z3_social}\n"
+            f"ACTIONS:\n{actions_text}\n{simultaneity_note}\n{directive_note}\n{eff_z3_combat_term}{eff_drive_note}{eff_z3_social}\n"
             f"{eff_dlg}"
             f"{ambush_req_note}"
             f"{closing_reminder_str}"

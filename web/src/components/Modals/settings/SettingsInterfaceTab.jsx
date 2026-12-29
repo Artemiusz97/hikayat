@@ -25,12 +25,14 @@ import {
   resolveFontSelection,
 } from '../../../utils/fonts';
 import { CollapsibleSection, MotionButton } from '../../Common/MotionPrimitives';
+import { BackdropGrid } from '../../Common/BackdropSwitcher';
 
 const SettingsInterfaceTab = ({
   isOpen,
   settings,
   saving,
   updateSettings,
+  session = null,
 }) => {
   const { t } = useTranslation();
   const {
@@ -227,6 +229,16 @@ const SettingsInterfaceTab = ({
             className={`hk-toggle ${illustratedBackdrops ? 'is-on' : ''}`}
           />
         </div>
+
+        <CollapsibleSection isOpen={illustratedBackdrops}>
+          <div className="pt-2">
+            <BackdropGrid
+              session={session}
+              isMenu={!session}
+              showPatternToggle={false}
+            />
+          </div>
+        </CollapsibleSection>
 
         <div className={`flex items-center justify-between gap-4 pt-1 transition-opacity ${illustratedBackdrops ? '' : 'opacity-50'}`}>
           <div className="min-w-0">

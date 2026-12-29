@@ -723,12 +723,16 @@ async def run_post_turn_phase(
                 for a in (actions or [])
             )
 
+            _vitals_auth = bool(
+                result.get("_combat_vitals_authoritative")
+                or result.get("_combat_vitals_committed")
+            )
             for outcome in result["character_outcomes"]:
                 if isinstance(outcome, dict) and outcome.get("name"):
                     c_name = str(outcome["name"]).strip()
                     if c_name.lower() in party_by_name:
                         char = party_by_name[c_name.lower()]
-                        if is_non_combat_scen or is_social_turn:
+                        if (is_non_combat_scen or is_social_turn) and not _vitals_auth:
                             raw_hp = outcome.get("hp_change", 0)
                             if raw_hp and int(raw_hp) < 0:
                                 log.info("[VitalsGuard] Suppressed non-combat HP damage (%s) for '%s' in non-combat/social scene.", raw_hp, c_name)
@@ -759,8 +763,9 @@ async def run_post_turn_phase(
                                 outcome["gold_change"] = 0
 
                         reconciled = character_data.reconcile_character_outcomes(char, outcome, is_non_combat=(is_non_combat_scen or is_social_turn))
-                        outcome["hp_change"] = reconciled["actual_hp_delta"]
-                        outcome["mp_change"] = reconciled["actual_mp_delta"]
+                        if not _vitals_auth:
+                            outcome["hp_change"] = reconciled["actual_hp_delta"]
+                            outcome["mp_change"] = reconciled["actual_mp_delta"]
                         outcome["gold_change"] = reconciled["actual_gold_delta"]
                         filtered_outcomes.append(outcome)
             result["character_outcomes"] = filtered_outcomes

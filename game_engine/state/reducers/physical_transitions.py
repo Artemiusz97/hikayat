@@ -6,7 +6,7 @@ Does not belong here: excitement meter calculations or climax/refractory handlin
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 import db
 import game_engine
@@ -79,6 +79,9 @@ class _PhysicalReductionContext:
     lead_char: Optional[dict[str, Any]] = None
     defer_in_person_ts: bool = False
     pending_in_person_ts_npcs: list[str] = field(default_factory=list)
+    w_cal_ctx: Any = None
+    nodes_by_id: Optional[Mapping[str, Any]] = None
+    stage_cover_dirty: bool = False
 
 
 def _extract_char_uid(entry, fallback_sess=None):
@@ -210,6 +213,11 @@ def apply_location_and_wardrobe_setup(pctx: _PhysicalReductionContext) -> None:
         except Exception:
             pctx.wardrobe_session["active_incursion"] = None
 
+    _gv = getattr(pctx.ctx, "graph_view", None) or getattr(pctx.ctx, "spatial_graph", None)
+    _gv_nodes = getattr(_gv, "nodes_by_id", None) if _gv is not None else None
+    if isinstance(_gv_nodes, Mapping):
+        pctx.nodes_by_id = _gv_nodes
+
     _phys_loc_changed = bool(
         (pctx.new_loc != pctx.old_loc)
         or (pctx.w_old_nid and pctx.w_new_nid and pctx.w_old_nid != pctx.w_new_nid)
@@ -234,6 +242,8 @@ def apply_location_and_wardrobe_setup(pctx: _PhysicalReductionContext) -> None:
             new_loc=pctx.new_loc,
             old_node_id=pctx.w_old_nid,
             new_node_id=pctx.w_new_nid,
+            nodes_by_id=pctx.nodes_by_id,
+            actions=pctx.actions,
         )
         party_uids = [
             (char["user_id"] if isinstance(char, dict) else char[0]["user_id"])
@@ -375,17 +385,18 @@ def apply_combat_focus_exclusion(pctx: _PhysicalReductionContext) -> None:
             pctx.updated_phys["combat_focus"] = f"Engaged with {active_combat_enemies[0]['name']}"
         elif not pctx.updated_phys.get("combat_focus") or pctx.updated_phys.get("combat_focus") == "none":
             pctx.updated_phys["combat_focus"] = "Active combat engagement"
-        # Entering combat restores removed tactical/outdoor accessories from canonical outfit
-        if not was_in_combat and actors and pctx.party:
-            for entry in pctx.party:
-                ch = entry[0] if isinstance(entry, (tuple, list)) and entry else entry
-                if not isinstance(ch, dict) or not ch.get("name"):
+        # Entering combat restores removed tactical/outdoor accessories from canonical outfit (party + companions/allies)
+        if not was_in_combat and actors:
+            enemy_names_low = {
+                str(en.get("name") or "").strip().lower()
+                for en in (active_combat_enemies or ())
+                if isinstance(en, dict) and en.get("name")
+            }
+            for mk, act_obj in actors.items():
+                if not isinstance(act_obj, dict) or mk.strip().lower() in enemy_names_low:
                     continue
-                mk = match_actor_key(ch["name"], actors)
-                if mk not in actors or not isinstance(actors[mk], dict):
-                    continue
-                cloth_c = actors[mk].get("clothing")
-                canon_c = actors[mk].get("canonical_outfit")
+                cloth_c = act_obj.get("clothing")
+                canon_c = act_obj.get("canonical_outfit")
                 if isinstance(cloth_c, dict) and isinstance(canon_c, dict):
                     for acc_sl in ("gloves", "head", "face", "footwear"):
                         cur_v = str(cloth_c.get(acc_sl) or "").strip().lower()
@@ -394,22 +405,27 @@ def apply_combat_focus_exclusion(pctx: _PhysicalReductionContext) -> None:
                             cloth_c[acc_sl] = can_v
     else:
         pctx.updated_phys["combat_focus"] = "none"
-        # Exiting combat auto-holsters party weapons to Empty hands (keeps non-weapon room props)
-        if was_in_combat and actors and pctx.party:
+        # Exiting combat auto-holsters weapons to Empty hands for party & non-hostile NPCs (keeps portable/room props)
+        if was_in_combat and actors:
+            from mechanics.characters.physical_state import classify_holding_kind
+
             props_now = {str(k).strip().lower() for k in (pctx.updated_phys.get("props") or {}).keys()}
-            for entry in pctx.party:
-                ch = entry[0] if isinstance(entry, (tuple, list)) and entry else entry
-                if not isinstance(ch, dict) or not ch.get("name"):
+            enemy_names_low = {
+                str(en.get("name") or "").strip().lower()
+                for en in (active_combat_enemies or ())
+                if isinstance(en, dict) and en.get("name")
+            }
+            for mk, act_obj in actors.items():
+                if not isinstance(act_obj, dict) or mk.strip().lower() in enemy_names_low:
                     continue
-                mk = match_actor_key(ch["name"], actors)
-                if mk not in actors or not isinstance(actors[mk], dict):
-                    continue
-                stance_c = str(actors[mk].get("stance") or "").lower()
+                stance_c = str(act_obj.get("stance") or "").lower()
                 if stance_c in ("dead", "incapacitated"):
                     continue
-                h_val = str(actors[mk].get("holding") or "").strip()
-                if h_val and h_val.lower() not in props_now and "empty hand" not in h_val.lower():
-                    actors[mk]["holding"] = "Empty hands"
+                h_val = str(act_obj.get("holding") or "").strip()
+                if h_val and "empty hand" not in h_val.lower():
+                    h_kind = classify_holding_kind(h_val, room_props=props_now)
+                    if h_kind == "weapon":
+                        act_obj["holding"] = "Empty hands"
 
 
 def sync_downed_deceased_loot_redress_restraints(pctx: _PhysicalReductionContext) -> None:
@@ -900,6 +916,7 @@ def reconcile_post_turn_choices(pctx: _PhysicalReductionContext) -> None:
                 pctx.updated_phys,
                 party=pctx.party,
                 session_id=pctx.session_id,
+                dialogue_partners=pctx.dps,
             )
             if "choices" in pctx.outcome:
                 pctx.outcome["choices"] = _phys_guarded

@@ -9,30 +9,35 @@ from mechanics.items.envelope import serialize_item
 SHIELD_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     "buckler": {
         "mass": "light", "handedness": "1H", "block_chance": 15,
+        "block_reduction": 0.40, "defend_dt_bonus": 2, "defend_block_bonus": 10, "init_mod": 0,
         "base_dt": 4, "dt_contribution": 4,
         "type_dt": {"slashing": 6, "arrow": 4, "pistol_round": 2},
         "base_eva": 4
     },
     "heater_shield": {
         "mass": "medium", "handedness": "1H", "block_chance": 25,
+        "block_reduction": 0.40, "defend_dt_bonus": 4, "defend_block_bonus": 15, "init_mod": 0,
         "base_dt": 8, "dt_contribution": 8,
         "type_dt": {"slashing": 10, "stabbing": 8, "arrow": 8, "bolt": 6, "pistol_round": 6},
         "base_eva": 0
     },
     "tower_shield": {
         "mass": "heavy", "handedness": "1H", "block_chance": 40,
+        "block_reduction": 0.40, "defend_dt_bonus": 6, "defend_block_bonus": 20, "init_mod": -4,
         "base_dt": 14, "dt_contribution": 14,
         "type_dt": {"physical": 16, "ballistic": 18, "rifle_round": 16, "pistol_round": 18, "high_caliber_round": 8, "scatter_shot": 16, "arrow": 16, "bolt": 14},
         "base_eva": -6
     },
     "riot_shield": {
         "mass": "medium", "handedness": "1H", "block_chance": 30,
+        "block_reduction": 0.40, "defend_dt_bonus": 5, "defend_block_bonus": 15, "init_mod": -2,
         "base_dt": 10, "dt_contribution": 10,
         "type_dt": {"ballistic": 14, "scatter_shot": 16, "blunt": 14, "pistol_round": 14, "slashing": 10},
         "base_eva": -2
     },
     "energy_shield": {
         "mass": "light", "handedness": "1H", "block_chance": 35,
+        "block_reduction": 0.40, "defend_dt_bonus": 4, "defend_block_bonus": 15, "init_mod": 0,
         "base_dt": 6, "dt_contribution": 6,
         "type_dt": {"energy": 18, "energy_cell": 18, "magical": 14, "fire": 12, "shock": 12, "plasma": 14, "earth": 12, "water": 12, "wind": 12},
         "base_eva": 2
@@ -269,7 +274,10 @@ def generate_random_equipment(scenario: str = "fantasy", slot: str = "Shield", t
         stat_mods["base_dt"] = base_dt
     if "base_eva" in base_data and "eva" not in stat_mods:
         stat_mods["eva"] = base_data["base_eva"]
-        
+    init_mod = int(base_data.get("init_mod", 0))
+    if init_mod != 0:
+        stat_mods["init_mod"] = init_mod
+
     metadata = {
         "name": name,
         "tier": item_tier,
@@ -279,6 +287,10 @@ def generate_random_equipment(scenario: str = "fantasy", slot: str = "Shield", t
         "mass": base_data["mass"],
         "handedness": base_data["handedness"],
         "block_chance": block_chance,
+        "block_reduction": float(base_data.get("block_reduction", 0.40 if block_chance > 0 else 0.0)),
+        "defend_dt_bonus": int(base_data.get("defend_dt_bonus", 0)),
+        "defend_block_bonus": int(base_data.get("defend_block_bonus", 0)),
+        "init_mod": init_mod,
         "base_dt": base_dt,
         "dt_contribution": base_dt,
         "base_eva": base_data.get("base_eva", 0),
@@ -311,7 +323,7 @@ def format_equipment_card(metadata: Dict[str, Any]) -> str:
     lines = [
         f"**{name}** (Tier {tier})",
         f"**Slot:** Shield • **Archetype:** {arch}{eva_str}",
-        f"**Block Chance:** {block}% • **Base DT:** {base_dt}",
+        f"**Block Chance:** {block}% (40% Reduction) • **Base DT:** {base_dt}",
         f"**Type DT:** {type_dt_str}"
     ]
     return "\n".join(lines)

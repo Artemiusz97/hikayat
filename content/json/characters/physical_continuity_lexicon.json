@@ -1,0 +1,317 @@
+{
+  "version": 1,
+  "description": "Layer-1 5-locale (en, pl, ms, de, zh) lexicon for deterministic physical, clothing, posture, holding, and hygiene continuity.",
+  "locales": ["en", "pl", "ms", "de", "zh"],
+  "posture_patterns": {
+    "standing": [
+      "stand\\s+(?:back\\s+)?up",
+      "get\\s+(?:back\\s+)?up",
+      "rise\\s+to\\s+(?:your|my|his|her|their)\\s+feet",
+      "get\\s+to\\s+(?:your|my|his|her|their)\\s+feet",
+      "climb\\s+to\\s+(?:your|my|his|her|their)\\s+feet",
+      "push\\s+(?:yourself|myself)\\s+up",
+      "step\\s+upright",
+      "wstań",
+      "wstaję",
+      "wstaje",
+      "wstajesz",
+      "stań\\s+prosto",
+      "berdiri",
+      "bangun",
+      "aufstehen",
+      "steh\\s+auf",
+      "stehe\\s+auf",
+      "stehst\\s+auf",
+      "站起来",
+      "起身",
+      "站起身"
+    ],
+    "crouching": [
+      "crouch(?:\\s+down|\\s+low)?",
+      "duck\\s+(?:behind|down|low)",
+      "drop\\s+into\\s+cover",
+      "take\\s+cover",
+      "hunker\\s+down",
+      "kucnij",
+      "kucam",
+      "kucasz",
+      "schyl\\s+się",
+      "mencangkung",
+      "tunduk",
+      "berlindung",
+      "in\\s+die\\s+hocke",
+      "ducken",
+      "ducke\\s+mich",
+      "duckst\\s+dich",
+      "in\\s+deckung\\s+gehen",
+      "蹲下",
+      "躲到",
+      "寻找掩体"
+    ],
+    "kneeling": [
+      "kneel(?:\\s+down)?",
+      "drop\\s+to\\s+(?:your|my)\\s+knees",
+      "get\\s+on\\s+(?:your|my)\\s+knees",
+      "uklęknij",
+      "klękam",
+      "klękasz",
+      "melutut",
+      "berlutut",
+      "knien",
+      "knie\\s+nieder",
+      "kniest\\s+nieder",
+      "跪下"
+    ],
+    "seated": [
+      "sit\\s+(?:back\\s+)?down",
+      "take\\s+a\\s+seat",
+      "settle\\s+into\\s+the\\s+(?:chair|booth|seat|sofa|couch)",
+      "perch\\s+on",
+      "usiądź",
+      "siadam",
+      "siadasz",
+      "duduk",
+      "hinsetzen",
+      "setz\\s+dich",
+      "setze\\s+mich",
+      "sitzt",
+      "坐下"
+    ],
+    "lying": [
+      "lie\\s+(?:back\\s+)?down",
+      "lay\\s+(?:back\\s+)?down",
+      "stretch\\s+out\\s+on",
+      "połóż\\s+się",
+      "kładę\\s+się",
+      "baring",
+      "berbaring",
+      "hinlegen",
+      "lege\\s+mich\\s+hin",
+      "躺下"
+    ],
+    "leaning": [
+      "lean\\s+against",
+      "opieraj\\s+się",
+      "oprzyj\\s+się",
+      "bersandar",
+      "anlehnen",
+      "lehnst\\s+dich",
+      "靠在"
+    ]
+  },
+  "slot_keywords": {
+    "gloves": [
+      "gloves", "glove", "gauntlets", "gauntlet", "mitts", "mittens",
+      "rękawiczki", "rękawiczek", "rękawiczkach", "rękawice", "rękawic", "rękawicy",
+      "sarung tangan",
+      "handschuhe", "handschuh", "handschuhen",
+      "手套"
+    ],
+    "head": [
+      "helmet", "hat", "cap", "hood", "helm", "beanie", "beret", "circlet", "headgear",
+      "hełm", "kapelusz", "czapka", "czapkę", "kaptur", "beret",
+      "topi keledar", "topi", "songkok", "tudung", "hud",
+      "helm", "hut", "mütze", "kappe", "kapuze",
+      "头盔", "帽子", "兜帽", "帽"
+    ],
+    "face": [
+      "mask", "visor", "goggles", "respirator", "glasses", "spectacles", "blindfold", "eyewear",
+      "maska", "maskę", "wizjer", "gogle", "okulary", "opaska na oczy",
+      "topeng", "pelitup muka", "cermin mata", "gogel",
+      "maske", "visier", "schutzbrille", "brille", "augenbinde",
+      "面具", "口罩", "面罩", "护目镜", "眼镜", "眼罩"
+    ],
+    "footwear": [
+      "boots", "boot", "shoes", "shoe", "sneakers", "heels", "sandals", "socks", "stockings", "slippers",
+      "buty", "butów", "kozaki", "trzewiki", "pantofle", "sandały", "skarpetki", "pończochy",
+      "kasut", "but", "sepatu", "sandal", "stokin",
+      "stiefel", "schuhe", "schuh", "turnschuhe", "absätze", "sandalen", "socken", "strümpfe",
+      "靴子", "鞋子", "长靴", "高跟鞋", "袜子", "鞋"
+    ],
+    "outerwear": [
+      "coat", "jacket", "cloak", "overcoat", "blazer", "hoodie", "cardigan", "robe", "haori", "cape", "sweater", "vest", "armor", "trench",
+      "płaszcz", "kurtka", "kurtkę", "peleryna", "żakiet", "marynarka", "bluza", "sweter", "kamizelka", "szata", "zbroja",
+      "kot", "jaket", "jubah", "baju luar", "kardigan", "rompi",
+      "mantel", "jacke", "umhang", "blazer", "kapuzenpullover", "strickjacke", "robe", "weste", "rüstung",
+      "外套", "大衣", "夹克", "披风", "斗篷", "风衣", "羽织", "西装外套", "毛衣", "背心"
+    ],
+    "top": [
+      "shirt", "blouse", "top", "tunic", "yukata", "kimono", "dress", "sweater", "tee",
+      "koszula", "koszulę", "bluzka", "bluzkę", "tunika", "sukienka", "sukienkę",
+      "baju", "kemeja", "blaus", "gaun", "baju kurung",
+      "hemd", "bluse", "oberteil", "tunika", "kleid",
+      "衬衫", "衬衣", "上衣", "连衣裙", "浴衣", "和服"
+    ],
+    "bottom": [
+      "pants", "trousers", "slacks", "skirt", "shorts", "jeans", "leggings", "bottoms",
+      "spodnie", "spódnica", "spódnicę", "szorty", "dżinsy",
+      "seluar", "skirt", "kain", "seluar pendek",
+      "hose", "rock", "shorts", "jeans", "leggings",
+      "裤子", "长裤", "短裤", "裙子", "短裙", "牛仔裤"
+    ],
+    "under_top": [
+      "bra", "bralette", "bustier", "corset",
+      "stanik", "biustonosz", "gorset",
+      "coli", "bra", "korset",
+      "bh", "büstenhalter", "korsett",
+      "胸罩", "文胸", "内衣"
+    ],
+    "under_bottom": [
+      "panties", "underwear", "briefs", "boxers", "thong",
+      "majtki", "bielizna", "bieliznę", "bokserki", "slipy",
+      "seluar dalam",
+      "höschen", "unterwäsche", "unterhose", "boxershorts",
+      "内裤", "胖次", "底裤"
+    ]
+  },
+  "weapon_nouns": [
+    "pistol", "gun", "revolver", "handgun", "rifle", "shotgun", "firearm", "sidearm",
+    "sword", "blade", "dagger", "knife", "rapier", "katana", "sabre", "saber",
+    "spear", "halberd", "axe", "mace", "hammer", "staff", "wand", "bow", "crossbow", "weapon",
+    "pistolet", "broń", "rewolwer", "karabin", "strzelba", "miecz", "ostrze", "sztylet", "nóż", "katana", "włócznia", "topór", "łuk", "kusza", "różdżka",
+    "pistol", "senapang", "revolver", "senjata", "pedang", "bilah", "belati", "pisau", "keris", "tombak", "kapak", "busur", "tongkat",
+    "pistole", "waffe", "gewehr", "revolver", "schwert", "klinge", "dolch", "messer", "speer", "axt", "hammer", "stab", "bogen", "armbrust",
+    "手枪", "枪", "左轮", "步枪", "霰弹枪", "武器", "剑", "长剑", "短刀", "匕首", "刀", "武士刀", "长矛", "斧头", "法杖", "弓", "弩"
+  ],
+  "portable_prop_nouns": [
+    "umbrella", "parasol", "lantern", "flashlight", "torch", "phone", "smartphone",
+    "pad", "tablet", "notebook", "journal", "diary", "dossier", "folder", "clipboard",
+    "cup", "mug", "teacup", "flask", "bottle", "canteen", "thermos",
+    "bag", "satchel", "briefcase", "backpack", "purse", "tote",
+    "candle", "compass", "keys", "keyring", "map", "book", "scroll", "camera", "radio", "scanner", "pager",
+    "parasolka", "parasol", "latarnia", "latarka", "pochodnia", "telefon", "smartfon",
+    "tablet", "notatnik", "notes", "dziennik", "teczka", "kubek", "filiżanka", "butelka", "manierka",
+    "torba", "plecak", "świeca", "kompas", "klucze", "mapa", "książka", "aparat", "radio",
+    "payung", "lentera", "lampu suluh", "obor", "telefon", "telefon pintar",
+    "tablet", "buku nota", "diari", "fail", "cawan", "mug", "botol", "beg", "beg galas",
+    "lilin", "kompas", "kunci", "peta", "buku", "kamera", "radio",
+    "regenschirm", "sonnenschirm", "laterne", "taschenlampe", "fackel", "handy", "telefon",
+    "tablet", "notizbuch", "tagebuch", "akte", "tasse", "becher", "flasche", "tasche", "rucksack",
+    "kerze", "kompass", "schlüssel", "karte", "buch", "kamera", "funkgerät",
+    "雨伞", "伞", "遮阳伞", "灯笼", "手电筒", "火把", "手机", "平板",
+    "笔记本", "日记", "文件夹", "档案", "杯子", "茶杯", "马克杯", "水壶", "瓶子",
+    "包", "手提包", "公文包", "背包", "蜡烛", "指南针", "钥匙", "地图", "书", "相机", "对讲机"
+  ],
+  "umbrella_nouns": [
+    "umbrella", "parasol", "parasolka", "payung", "regenschirm", "sonnenschirm", "雨伞", "遮阳伞", "伞"
+  ],
+  "verb_groups": {
+    "remove": [
+      "take\\s+off", "remove", "peel\\s+off", "slip\\s+off", "slip\\s+out\\s+of", "pull\\s+off",
+      "kick\\s+off", "work\\s+(?:the|your|my|his|her)?\\s*[\\w\\- ]{0,24}\\s*(?:loose|off)",
+      "shed", "unfasten", "strip\\s+off", "discard", "set\\s+aside", "drop", "lower",
+      "zdejmij", "zdejmuję", "zdejmujesz", "zdejmuje", "ściągnij", "ściągam", "ściągasz", "ściąga", "zrzuć", "odpiąć",
+      "tanggalkan", "menanggalkan", "buka", "membuka", "lucutkan", "lepaskan",
+      "ausziehen", "zieh(?:e|st)?\\s+(?:[\\w ]{0,20}\\s)?aus", "abnehmen", "absetzen", "ablegen", "entfernen",
+      "脱下", "摘下", "脱掉", "褪下", "解下", "脱去", "去掉"
+    ],
+    "don": [
+      "put\\s+(?:back\\s+)?on", "pull\\s+(?:back\\s+)?on", "slip\\s+(?:back\\s+)?on",
+      "put\\s+(?:the|your|my)?\\s*[\\w\\- ]{0,24}\\s*back\\s+on",
+      "slip\\s+(?:the|your|my)?\\s*[\\w\\- ]{0,24}\\s*back\\s+on",
+      "pull\\s+up", "don", "wear", "equip", "fasten\\s+back", "lace\\s+up",
+      "załóż", "zakładam", "zakładasz", "ubierz", "ubieram", "włóż", "założyć",
+      "pakai", "memakai", "sarung", "sarungkan", "kenakan", "pakai\\s+semula",
+      "anziehen", "zieh(?:e|st)?\\s+(?:[\\w ]{0,20}\\s)?an", "aufsetzen", "anlegen", "überziehen",
+      "穿上", "戴上", "重新穿上", "重新戴上", "穿回"
+    ],
+    "stow": [
+      "set\\s+(?:the|your|my)?\\s*[\\w\\- ]{0,30}\\s*(?:aside|down)",
+      "put\\s+(?:the|your|my)?\\s*[\\w\\- ]{0,30}\\s*(?:down|away|aside)",
+      "lay\\s+(?:the|your|my)?\\s*[\\w\\- ]{0,30}\\s*(?:aside|down)",
+      "holster", "sheathe", "stow", "unequip", "lower", "drop",
+      "schowaj", "chowam", "chowasz", "odłóż", "odkładam", "odkładasz", "odkłada", "zabezpiecz",
+      "simpan", "menyimpan", "letakkan", "meletakkan", "sarungkan", "turunkan",
+      "wegstecken", "einstecken", "ablegen", "hinlegen", "beiseite\\s+legen", "wegpacken",
+      "收起", "放下", "插回", "归鞘", "搁下", "放到一旁", "收好"
+    ],
+    "draw": [
+      "draw", "unholster", "unsheathe", "pull\\s+out", "aim", "ready", "brandish", "raise", "level", "cock", "grip",
+      "wyciągnij", "wyciągam", "dobądź", "dobywam", "wyceluj", "celuję", "wymierz",
+      "cabut", "mencabut", "hunus", "menghunus", "acukan", "halakan", "angkat",
+      "ziehen", "zücke", "zücken", "zielen", "ziehe\\s+hervor", "hebe",
+      "拔出", "抽出", "举起", "瞄准", "取出", "握紧"
+    ],
+    "wash_clean": [
+      "shower", "wash\\s+up", "rinse\\s+off", "freshen\\s+up", "wash\\s+off", "take\\s+a\\s+bath",
+      "clean\\s+up", "clean\\s+(?:the\\s+)?blood", "wash\\s+(?:the\\s+)?blood", "towel\\s+off", "dry\\s+off",
+      "prysznic", "umyj\\s+się", "umyć\\s+się", "wykąp\\s+się", "kąpiel", "opłucz", "zmyj\\s+krew", "wytrzyj\\s+się", "odśwież\\s+się",
+      "mandi", "basuh", "cuci", "bersihkan\\s+diri", "bilas", "lap\\s+badan", "cuci\\s+darah", "segar\\s+diri",
+      "duschen", "waschen", "baden", "abwaschen", "reinigen", "abtrocknen", "frisch\\s+machen", "blut\\s+abwaschen",
+      "洗澡", "淋浴", "泡澡", "冲洗", "清洗", "擦洗", "梳洗", "擦干", "洗掉血", "洗漱"
+    ]
+  },
+  "stale_glove_rewrites": [
+    {
+      "locale": "en",
+      "pattern": "\\b(gloved)\\s+(palms?|hands?|fingers?|thumbs?|knuckles?|grip)\\b",
+      "replacement": "bare \\2",
+      "case_preserve_first": true
+    },
+    {
+      "locale": "pl",
+      "pattern": "\\b(odzianą\\s+w\\s+rękawiczkę|odzianej\\s+w\\s+rękawiczkę|w\\s+rękawiczce)\\s+(dłonią|dłoni|ręką|palcem|palcami)\\b",
+      "replacement": "gołą \\2",
+      "case_preserve_first": false
+    },
+    {
+      "locale": "pl",
+      "pattern": "\\b(w\\s+rękawiczkach|w\\s+rękawicach)\\b",
+      "replacement": "gołymi dłońmi",
+      "case_preserve_first": false
+    },
+    {
+      "locale": "ms",
+      "pattern": "\\b(bersarung\\s+tangan|berlapik\\s+sarung\\s+tangan)\\b",
+      "replacement": "tangan kosong",
+      "case_preserve_first": false
+    },
+    {
+      "locale": "de",
+      "pattern": "\\bbehandschuhte[nmr]?\\s+(Handfläche|Handflächen|Hand|Hände|Händen|Finger|Fingern|Griff)\\b",
+      "replacement": "bloße \\1",
+      "case_preserve_first": false
+    },
+    {
+      "locale": "zh",
+      "pattern": "(?:戴着手套的|戴手套的)(手掌|手|手指|掌心)",
+      "replacement": "光着的\\1",
+      "case_preserve_first": false
+    }
+  ],
+  "second_person_subject_markers": [
+    "\\byou(?:r|rs|rself)?\\b",
+    "\\b(?:zdejmujesz|ściągasz|odkładasz|chowasz|wstajesz|siadasz|klękasz|kucasz|wyciągasz|zakładasz)\\b",
+    "\\b(?:anda|kamu|kau|engkau|awak)\\b",
+    "\\b(?:du|dir|dich|dein(?:e|en|em|er|es)?)\\b",
+    "你"
+  ],
+  "partner_pronouns": [
+    "her", "his", "their",
+    "jej", "jego", "ich",
+    "dia", "miliknya", "beliau",
+    "ihr", "ihre", "ihren", "ihrem", "ihrer", "sein", "seine", "seinen", "seinem", "seiner",
+    "她的", "他的", "她", "他"
+  ],
+  "self_pronouns": [
+    "your", "my", "the",
+    "twój", "twoje", "twoją", "twoich", "swój", "swoje", "swoją", "swoich", "mój", "moje",
+    "awak", "kamu", "anda", "kau", "saya",
+    "dein", "deine", "deinen", "deinem", "deiner", "mein", "meine", "meinen",
+    "你的", "我的", "自己"
+  ],
+  "keep_umbrella_indoor_phrases": [
+    "keep holding", "keep the umbrella open", "don't close", "stay holding",
+    "trzymaj parasol", "jangan tutup payung", "schirm behalten", "保持撑伞", "不收伞"
+  ],
+  "wash_venue_tokens": [
+    "bedroom", "private bath", "jacuzzi", "bathhouse", "onsen", "restroom",
+    "bathroom", "washroom", "ensuite_bath", "ensuite bath", "spa_bath", "spa bath", "hinoki_bath", "hinoki bath",
+    "bath_spring", "bath spring", "bath", "mirrored shower", "soaking bath",
+    "clinic", "infirmary", "hospital", "healer", "medical bay",
+    "river", "stream", "spring", "fountain", "well", "sink", "basin"
+  ],
+  "rain_weather_archetypes": [
+    "light_rain", "heavy_rain", "thunderstorm", "blizzard", "monsoon", "acid_rain"
+  ]
+}

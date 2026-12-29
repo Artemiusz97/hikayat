@@ -54,6 +54,8 @@ _SUB_INTENT_SPECS: Dict[str, Tuple[str, str, str]] = {
     "class_regular": ("regular", "attended_regular", "attend_regular"),
     "class_daydream": ("daydream", "attended_daydream", "attend_daydream"),
     "class_excused_pass": ("excused", "excused", "excused"),
+    "class_medical_excuse": ("medical_excuse", "excused", "medical_excuse"),
+    "medical_excuse": ("medical_excuse", "excused", "medical_excuse"),
 }
 _HOMEROOM_ROLES_LOW: Set[str] = {
     str(t.get("role") or "").strip().lower()
@@ -839,7 +841,9 @@ def resolve_attend_class(
             }
 
         early_arrival, bell_start, late_cutoff, session_end = SESSION_WINDOWS[slot]
-        if min_of_day < early_arrival or min_of_day > late_cutoff:
+        is_medical_excuse = effort_key == "medical_excuse"
+        window_end = session_end if is_medical_excuse else late_cutoff
+        if min_of_day < early_arrival or min_of_day > window_end:
             return {
                 "ok": False,
                 "reason": "outside_session_window",
@@ -868,9 +872,13 @@ def resolve_attend_class(
 
         needs_travel = _compute_needs_travel(sid, sess, scenario_key)
         has_crackdown = _has_conduct_crackdown_scar(sid, sess)
-        is_excused = effort_key == "excused"
+        is_excused = effort_key in ("excused", "medical_excuse")
 
-        if is_excused:
+        if is_medical_excuse:
+            is_late = False
+            late_deduction = 0.0
+            points_delta = float(EFFORT_POINTS["medical_excuse"])
+        elif is_excused:
             is_late = False
             late_deduction = 0.0
             points_delta = float(EFFORT_POINTS["excused"])
@@ -888,10 +896,11 @@ def resolve_attend_class(
 
         slot_info = resolve_class_slot(sid, term, day_of_season, slot)
         target_location = str(sess.get("current_location") or "") if is_excused else slot_info["room_name"]
-        new_minute = max(min_of_day, int(session_end))
+        new_minute = cur_min if is_medical_excuse else max(min_of_day, int(session_end))
 
         # Review Focus #2: Advance session clock FIRST, THEN stamp status effects at `new_minute`.
-        db.update_session_time(sid, current_day, new_minute, consec_awake)
+        if not is_medical_excuse:
+            db.update_session_time(sid, current_day, new_minute, consec_awake)
         if not is_excused:
             target_node_id = _resolve_room_node_id(sid, target_location)
             db.update_session(
@@ -1535,10 +1544,139 @@ def detect_and_apply_missed_sessions(
     }
 
 
+def file_medical_excuse_for_extraction(
+    session_id: int,
+    user_id: int,
+    *,
+    current_day: int | None = None,
+    current_minute: int | None = None,
+    turn_number: int = 0,
+    session: Mapping[str, Any] | None = None,
+    persist_db: bool = True,
+) -> dict[str, Any]:
+    """File a pass-exempt neutral (`0.0` pts) medical excuse on school-hours `defeat_extracted`.
+
+    Supports both `high_school_drama` (0 excused pass cap) and `anomalous_high` without
+    consuming `EXCUSED_PASSES_*_TERM`. Performs zero DB writes when `persist_db=False`.
+    """
+    sid = int(session_id or 0)
+    uid = int(user_id or 0)
+    if sid <= 0 or uid <= 0:
+        return {"filed": False, "eligible": False, "reason": "invalid_ids", "points_delta": 0.0}
+
+    sess_meta = dict(session) if isinstance(session, Mapping) else (db.get_session_meta(sid) or {})
+    scenario_key = str(sess_meta.get("scenario") or "").strip().lower()
+    if scenario_key not in ("high_school_drama", "anomalous_high") and not is_anomalous_high_school_scenario(scenario_key):
+        return {"filed": False, "eligible": False, "reason": "not_school_scenario", "points_delta": 0.0}
+    origin_mode = _resolve_origin_mode(sess_meta)
+    if not is_student_academic_session(scenario_key, origin_mode):
+        return {"filed": False, "eligible": False, "reason": "not_student_session", "points_delta": 0.0}
+
+    acad_state = db.get_academic_state(sid)
+    if acad_state is None or int(acad_state.get("is_active", 0) or 0) == 0:
+        return {"filed": False, "eligible": False, "reason": "academic_inactive", "points_delta": 0.0}
+    if int(acad_state.get("permanent_school_break") or 0) == 1:
+        return {"filed": False, "eligible": False, "reason": "permanent_school_break", "points_delta": 0.0}
+
+    cal = _resolve_calendar_context(sid, session=sess_meta, acad_state=acad_state)
+    eff_day = max(1, int(current_day if current_day is not None else cal["current_day"]))
+    cal_date = _resolve_calendar_for_day(eff_day, cal["season_length"], cal["calendar_state"])
+    if not is_regular_school_day(
+        int(cal_date["year"]),
+        str(cal_date["season"]),
+        int(cal_date["day_of_season"]),
+        int(cal_date["season_length"]),
+        scenario_key=scenario_key,
+        permanent_school_break=False,
+    ):
+        return {"filed": False, "eligible": False, "reason": "not_school_day", "points_delta": 0.0}
+
+    eff_min = int(
+        current_minute
+        if current_minute is not None
+        else (sess_meta.get("current_minute") if sess_meta.get("current_minute") is not None else 0)
+    ) % 1440
+    matched_slot: Optional[int] = None
+    for slot in (1, 2):
+        early_arrival, _bell_start, _late_cutoff, session_end = SESSION_WINDOWS[slot]
+        if early_arrival <= eff_min <= session_end:
+            matched_slot = slot
+            break
+    if matched_slot is None:
+        return {"filed": False, "eligible": False, "reason": "outside_school_hours", "points_delta": 0.0}
+
+    actor_key = f"player:{uid}"
+    stu = db.get_academic_student(sid, actor_key)
+    cur_slot_status = _student_slot_status(stu, eff_day, matched_slot)
+    if cur_slot_status == "excused":
+        return {
+            "filed": True,
+            "eligible": True,
+            "already_excused": True,
+            "session_slot": matched_slot,
+            "points_delta": 0.0,
+            "pass_exempt": True,
+        }
+    if cur_slot_status != "pending":
+        return {
+            "filed": False,
+            "eligible": False,
+            "reason": "slot_already_resolved",
+            "slot_status": cur_slot_status,
+            "session_slot": matched_slot,
+            "points_delta": 0.0,
+        }
+
+    if not persist_db:
+        return {
+            "filed": False,
+            "eligible": True,
+            "dry_run": True,
+            "session_slot": matched_slot,
+            "points_delta": float(EFFORT_POINTS["medical_excuse"]),
+            "pass_exempt": True,
+        }
+
+    # Resolve inside UnitOfWork using the pre-extraction school day & minute (without shifting session clock).
+    prev_day_db, prev_min_db, prev_awake_db = db.get_session_time(sid)
+    res_meta: Dict[str, Any]
+    try:
+        db.update_session_time(sid, eff_day, eff_min, prev_awake_db)
+        res_meta = resolve_attend_class(
+            sid,
+            uid,
+            "medical_excuse",
+            matched_slot,
+            int(turn_number),
+            coop_mode="solo",
+        )
+    finally:
+        db.update_session_time(sid, prev_day_db, prev_min_db, prev_awake_db)
+
+    if res_meta.get("ok"):
+        return {
+            "filed": True,
+            "eligible": True,
+            "session_slot": matched_slot,
+            "points_delta": float(EFFORT_POINTS["medical_excuse"]),
+            "pass_exempt": True,
+            "term": int(res_meta.get("term") or cal["term"]),
+            "day": eff_day,
+        }
+    return {
+        "filed": False,
+        "eligible": False,
+        "reason": str(res_meta.get("reason") or "failed"),
+        "session_slot": matched_slot,
+        "points_delta": 0.0,
+    }
+
+
 __all__ = [
     "initialize_academic_session",
     "build_school_class_prompt",
     "build_academics_hud",
     "resolve_attend_class",
     "detect_and_apply_missed_sessions",
+    "file_medical_excuse_for_extraction",
 ]

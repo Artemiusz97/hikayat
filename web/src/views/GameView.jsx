@@ -43,6 +43,7 @@ import PhoneNotificationToast, {
 } from '../components/Phone/PhoneNotificationToast';
 import LanguageSwitcher from '../components/Common/LanguageSwitcher';
 import ThemeSwitcher from '../components/Common/ThemeSwitcher';
+import BackdropSwitcher from '../components/Common/BackdropSwitcher';
 import AcrylicModeSwitcher from '../components/Common/AcrylicModeSwitcher';
 import GuestNudgeBanner from '../components/Common/GuestNudgeBanner';
 import {
@@ -177,6 +178,7 @@ const GameView = ({
 
   const [phoneToasts, setPhoneToasts] = useState([]);
   const [seasonArrivalToast, setSeasonArrivalToast] = useState(null);
+  const [combatPreviewPriority, setCombatPreviewPriority] = useState(0);
   const seasonToastSeenRef = useRef(new Set());
   const lastSeasonToastMetaRef = useRef({ sid: null, turn: -1, day: -1 });
   const seasonToastTimerRef = useRef(null);
@@ -223,6 +225,12 @@ const GameView = ({
       (session?.nearby_enemies || []).some((e) => e && (e.hp ?? 1) > 0) ||
       (session?.monsters || []).some((m) => m && (m.hp ?? 1) > 0)
   );
+
+  useEffect(() => {
+    if (!inCombat) {
+      setCombatPreviewPriority(0);
+    }
+  }, [inCombat, session?.id]);
 
   const ui = useGameViewUiState({
     session,
@@ -1101,9 +1109,12 @@ const GameView = ({
   ];
 
   const menuHeaderSlot = (
-    <div className="flex items-center justify-between gap-1">
-      <ThemeSwitcher compact />
-      <AcrylicModeSwitcher showLabel className="min-w-0 flex-1" />
+    <div className="flex flex-wrap items-center justify-between gap-1">
+      <div className="flex items-center gap-0.5 shrink-0">
+        <ThemeSwitcher compact />
+        <BackdropSwitcher session={session} isMenu={false} />
+        <AcrylicModeSwitcher />
+      </div>
       <LanguageSwitcher settingsHook={settings} />
     </div>
   );
@@ -1262,6 +1273,7 @@ const GameView = ({
         showEnemyHp={(settings.settings?.show_enemy_hp ?? 1) === 1}
         showEnemyIntent={(settings.settings?.show_enemy_intent ?? 1) === 1}
         showPercentages={(settings.settings?.show_percentages ?? 1) === 1}
+        combatPreviewPriority={combatPreviewPriority}
         rollRevealAnimation={rollRevealAnimation}
         entityIndex={proseEntityIndex}
         proseEntityLinks={proseEntityLinks}
@@ -1323,6 +1335,8 @@ const GameView = ({
       prefillActionText={ui.prefillActionText}
       prefillActionPulse={ui.prefillActionPulse}
       onConsumePrefillAction={ui.handleConsumePrefillAction}
+      onPreviewPriority={setCombatPreviewPriority}
+      inventoryItems={inventory?.items || []}
     />
   );
 
@@ -1803,6 +1817,7 @@ const GameView = ({
         phone={phone}
         settings={settings}
         inCombat={inCombat}
+        onPreviewPriority={setCombatPreviewPriority}
         isStealthActive={turnActions.isStealthActive}
         waitingForParty={waitingForParty}
         processingTurn={turnActions.turnBusy}

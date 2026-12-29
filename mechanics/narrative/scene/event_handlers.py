@@ -1,14 +1,21 @@
+from __future__ import annotations
+
 import logging
+from typing import Any, Mapping, Type
+
 import db
 from mechanics.narrative.scene.events import (
     bus,
+    CombatEndedEvent,
+    CombatRoundResolvedEvent,
+    CombatStartedEvent,
     LocationChangedEvent,
     NPCSpawnedEvent,
     NPCStatusChangedEvent,
     ItemGiftedEvent,
     ItemGainedEvent,
     FactionLeadershipChangedEvent,
-    QuestCompletedEvent
+    QuestCompletedEvent,
 )
 
 log = logging.getLogger("hikayat.event_handlers")
@@ -121,11 +128,149 @@ def handle_quest_completed(event: QuestCompletedEvent):
         except Exception as e:
             log.warning(f"Error handling world event completion for quest {event.quest_id}: {e}")
 
+def handle_combat_started(event: CombatStartedEvent) -> None:
+    log.info(
+        "Combat started in session %s turn %s at %s (ambushed=%s, enemies=%s)",
+        event.session_id,
+        event.turn,
+        event.location_node_id,
+        event.ambushed,
+        event.enemy_names,
+    )
+
+
+def handle_combat_round_resolved(event: CombatRoundResolvedEvent) -> None:
+    log.debug(
+        "Combat round %s resolved in session %s turn %s (noise=%s)",
+        event.round_number,
+        event.session_id,
+        event.turn,
+        event.noise_level,
+    )
+
+
+def handle_combat_ended(event: CombatEndedEvent) -> None:
+    """Handle post-combat side effects (B17 witnesses, pocket evidence, quest/bounty hooks).
+
+    Skips all DB reads and mutations whenever `persist_db=False`.
+    """
+    if not getattr(event, "persist_db", True):
+        return
+    sid = int(event.session_id or 0)
+    if sid <= 0:
+        return
+
+    report = event.combat_report if isinstance(event.combat_report, Mapping) else {}
+    defeated_npcs = list(report.get("defeated_npcs") or report.get("defeated_enemies") or ())
+    killed_npcs = list(report.get("killed_npcs") or report.get("killed_enemies") or ())
+    turn_num = int(event.turn or 0)
+    loc_node_id = str(event.location_node_id or "").strip()
+    cur_loc = str(report.get("current_location") or "").strip()
+
+    # 1. B17 Witness Neutralization (skip when apply_outcome already neutralized this turn)
+    if not report.get("b17_already_neutralized") and (defeated_npcs or killed_npcs):
+        try:
+            from mechanics.social.epistemic.epistemic_engine import (
+                neutralize_witnesses_from_combat_or_skill,
+            )
+
+            witness_updates = neutralize_witnesses_from_combat_or_skill(
+                sid,
+                defeated_npcs=defeated_npcs,
+                killed_npcs=killed_npcs,
+                present_witnesses=event.surviving_witnesses or (),
+                turn=turn_num,
+                location_node_id=loc_node_id,
+                mode=str(report.get("mode") or "combat"),
+            )
+            if isinstance(event.combat_report, dict) and witness_updates:
+                event.combat_report["witness_updates"] = witness_updates
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception as e:
+            log.warning("Error neutralizing combat witnesses for session %s: %s", sid, e)
+
+    # 2. Fail-Forward Suspect Pocket Evidence Recovery (A14; skip when reconcile already extracted)
+    if (
+        not report.get("evidence_already_extracted")
+        and (event.outcome == "victory" or report.get("extract_evidence"))
+        and (defeated_npcs or killed_npcs)
+    ):
+        try:
+            import game_engine
+
+            seen_names: set[str] = set()
+            recovered: list[dict[str, Any]] = []
+            for entry in list(defeated_npcs) + list(killed_npcs):
+                ent_name = str(entry.get("name") if isinstance(entry, Mapping) else entry).strip()
+                if not ent_name:
+                    continue
+                low_name = ent_name.lower()
+                if low_name in seen_names:
+                    continue
+                seen_names.add(low_name)
+                ev_res = game_engine.check_and_extract_defeated_suspect_evidence(
+                    sid,
+                    ent_name,
+                    cur_loc=cur_loc,
+                )
+                if ev_res and ev_res.get("title"):
+                    recovered.append(ev_res)
+            if isinstance(event.combat_report, dict) and recovered:
+                event.combat_report["evidence_recovered"] = recovered
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception as e:
+            log.warning("Error extracting pocket evidence for session %s: %s", sid, e)
+
+    # 3. Quest / Bounty Completion Hooks
+    quest_ids: list[str] = []
+    raw_qids = report.get("completed_quest_ids")
+    if isinstance(raw_qids, (list, tuple, set)):
+        quest_ids.extend(str(q).strip() for q in raw_qids if str(q or "").strip())
+    single_qid = str(report.get("quest_id") or "").strip()
+    if single_qid:
+        quest_ids.append(single_qid)
+    seen_qids: set[str] = set()
+    for qid in quest_ids:
+        if qid in seen_qids:
+            continue
+        seen_qids.add(qid)
+        try:
+            from mechanics.world.events import on_quest_or_bounty_completed
+
+            on_quest_or_bounty_completed(
+                sid,
+                qid,
+                turn_number=turn_num if turn_num > 0 else None,
+                quest_type=str(report.get("quest_type") or "bounty"),
+                is_story_quest=bool(report.get("is_story_quest")),
+            )
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception as e:
+            log.warning("Error resolving quest/bounty completion %s for session %s: %s", qid, sid, e)
+
+
+def _subscribe_default_handler(event_type: Type[Any], handler: Any) -> None:
+    """Register a module handler once, replacing stale references on module reload."""
+    existing = bus._handlers.get(event_type, [])
+    bus._handlers[event_type] = [
+        fn
+        for fn in existing
+        if not (getattr(fn, "__module__", None) == __name__ and getattr(fn, "__name__", None) == handler.__name__)
+    ]
+    bus.subscribe(event_type, handler)
+
+
 # Register Handlers
-bus.subscribe(LocationChangedEvent, handle_location_changed)
-bus.subscribe(NPCSpawnedEvent, handle_npc_spawned)
-bus.subscribe(NPCStatusChangedEvent, handle_npc_status_changed)
-bus.subscribe(ItemGiftedEvent, handle_item_gifted)
-bus.subscribe(ItemGainedEvent, handle_item_gained)
-bus.subscribe(FactionLeadershipChangedEvent, handle_faction_leadership_changed)
-bus.subscribe(QuestCompletedEvent, handle_quest_completed)
+_subscribe_default_handler(LocationChangedEvent, handle_location_changed)
+_subscribe_default_handler(NPCSpawnedEvent, handle_npc_spawned)
+_subscribe_default_handler(NPCStatusChangedEvent, handle_npc_status_changed)
+_subscribe_default_handler(ItemGiftedEvent, handle_item_gifted)
+_subscribe_default_handler(ItemGainedEvent, handle_item_gained)
+_subscribe_default_handler(FactionLeadershipChangedEvent, handle_faction_leadership_changed)
+_subscribe_default_handler(QuestCompletedEvent, handle_quest_completed)
+_subscribe_default_handler(CombatStartedEvent, handle_combat_started)
+_subscribe_default_handler(CombatRoundResolvedEvent, handle_combat_round_resolved)
+_subscribe_default_handler(CombatEndedEvent, handle_combat_ended)

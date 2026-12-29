@@ -1021,3 +1021,92 @@ def queue_witness_gossip_post(
     except Exception:
         post["scandal_gate"] = {"spawned_scandal": False}
     return post
+
+
+def build_combat_peerpulse_event(
+    session_id: int,
+    session: Mapping[str, Any],
+    outcome: str,
+    *,
+    enemies: Sequence[Mapping[str, Any]] = (),
+    location: str = "",
+    current_day: int = 1,
+    is_public_brawl: bool = False,
+    language: str = "en",
+    persist_db: bool = True,
+) -> dict[str, Any] | None:
+    """Emit a deterministic, zero-LLM, phone-gated PeerPulse combat buzz post.
+
+    Throttles strictly to `1` combat post per in-game day plus `1` extraction post
+    per in-game day. Strictly skips scenarios without smartphones (e.g. `fantasy`).
+    """
+    from .branding import scenario_has_smartphone
+
+    sess = session if isinstance(session, Mapping) else {}
+    scen_key = str(sess.get("scenario") or "fantasy").strip().lower()
+    if not scenario_has_smartphone(scen_key):
+        return None
+
+    clean_outcome = str(outcome or "").strip().lower()
+    is_extraction = clean_outcome == "defeat_extracted"
+    is_boss = any(
+        isinstance(e, Mapping)
+        and (
+            e.get("is_boss")
+            or e.get("is_climax_boss")
+            or e.get("is_site_locus_boss")
+            or str(e.get("tier") or "").strip().lower() in ("boss", "miniboss")
+            or int(e.get("tier_rank") or 0) >= 4
+        )
+        for e in (enemies or ())
+    )
+    if not (is_extraction or is_boss or is_public_brawl):
+        return None
+
+    day_key = str(max(1, int(current_day or sess.get("current_day") or 1)))
+    bucket_name = "extraction" if is_extraction else "combat"
+    extra_map = _parse_json_mapping(
+        sess.get("extra") if sess.get("extra") is not None else sess.get("extra_json")
+    )
+    throttle_raw = sess.get("peerpulse_combat_throttle")
+    if not isinstance(throttle_raw, Mapping):
+        throttle_raw = extra_map.get("peerpulse_combat_throttle")
+    throttle_map: dict[str, dict[str, int]] = (
+        {str(k): dict(v) for k, v in throttle_raw.items() if isinstance(v, Mapping)}
+        if isinstance(throttle_raw, Mapping)
+        else {}
+    )
+    day_bucket = dict(throttle_map.get(day_key) or {})
+    if int(day_bucket.get(bucket_name) or 0) >= 1:
+        return None
+
+    lang = str(language or sess.get("narration_language") or sess.get("language") or "en").strip().lower()[:2] or "en"
+    loc_short = str(location or sess.get("current_location") or "downtown").split("➔")[-1].strip() or "downtown"
+    label_key = "peerpulse.combat_extraction" if is_extraction else "peerpulse.combat_notable"
+    content = localization.get_combat_bridge_label(label_key, lang, location=loc_short)
+
+    from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
+
+    is_student = bool(resolve_player_age_profile(dict(sess)).get("is_student"))
+    author_name = "Campus Watch" if is_student else "Metro Watch"
+    author_handle = "@campus_watch" if is_student else "@metro_watch"
+    post: dict[str, Any] = {
+        "id": f"combat_{bucket_name}_{int(session_id or 0)}_d{day_key}",
+        "author_name": author_name,
+        "author_handle": author_handle,
+        "content": content,
+        "tag": "combat_extraction" if is_extraction else "combat_notable",
+        "clue_hook": "",
+        "likes": 47 if is_extraction else 39,
+        "time_ago": "Just now",
+        "is_lead": False,
+    }
+
+    if persist_db and int(session_id or 0) > 0:
+        sid = int(session_id)
+        db.save_gossip_feed(sid, [post])
+        day_bucket[bucket_name] = 1
+        throttle_map[day_key] = day_bucket
+        db.update_session(sid, extra={"peerpulse_combat_throttle": throttle_map})
+
+    return post

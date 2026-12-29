@@ -5,6 +5,7 @@ from .attendance import (
     build_academics_hud,
     build_school_class_prompt,
     detect_and_apply_missed_sessions,
+    file_medical_excuse_for_extraction,
     initialize_academic_session,
     resolve_attend_class,
 )
@@ -77,6 +78,7 @@ __all__ = [
     "draw_semester_arcs",
     "expire_and_scar_term_arc",
     "fast_forward_academics",
+    "file_medical_excuse_for_extraction",
     "finalize_missed_exam_day",
     "get_days_until_exam",
     "get_term_exam_day",
