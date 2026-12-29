@@ -631,8 +631,29 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         return {}
 
     scen_cbt = str(session.get("scenario") or "fantasy") if isinstance(session, dict) else "fantasy"
-    enemies = [dict(m) for m in has_hostiles]
-    for m in enemies:
+    from mechanics.enemies.ai import apply_leader_death_morale_cascade
+    from mechanics.enemies.npc_bridge import adapt_hostile_npc_for_combat
+    from mechanics.enemies.taxonomy import hydrate_legacy_enemy
+
+    enemies: List[Dict[str, Any]] = []
+    for raw_m in has_hostiles:
+        m = dict(raw_m) if isinstance(raw_m, Mapping) else {}
+        is_hostile_npc = bool(
+            (m.get("adapt_from_npc") or m.get("npc_id") or m.get("is_npc"))
+            and not m.get("is_promoted_from_npc")
+            and not m.get("combat_loadout")
+            and not m.get("species_id")
+        )
+        if is_hostile_npc:
+            prev_hp = m.get("hp")
+            prev_max_hp = m.get("max_hp")
+            m = adapt_hostile_npc_for_combat(m, scen_cbt)
+            if prev_max_hp is not None:
+                m["max_hp"] = prev_max_hp
+            if prev_hp is not None:
+                m["hp"] = prev_hp
+        elif not m.get("species_id") or not m.get("role_id") or not m.get("combat_loadout"):
+            m = hydrate_legacy_enemy(m, scen_cbt)
         if not m.get("stats") or not isinstance(m.get("stats"), dict):
             role_t = TIER_RANK_TO_ROLE.get(int(m.get("tier_rank", 2) or 2), "standard")
             m["stats"] = build_enemy_stat_sheet(m.get("level") or 1, m.get("archetype") or "Brute", role_tier=role_t)
@@ -640,7 +661,9 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
             m["max_hp"] = 100
         if m.get("hp") is None:
             m["hp"] = m["max_hp"]
-        ensure_combatant_loadout(m, scenario_key=scen_cbt)
+        if not m.get("combat_loadout"):
+            ensure_combatant_loadout(m, scenario_key=scen_cbt)
+        enemies.append(m)
 
     known_npc_names = {
         str(x.get("name") or "").strip().lower()
@@ -738,6 +761,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
     dead_enemy_dicts: List[Dict[str, Any]] = []
     yielded_enemies: List[str] = []
     fled_enemies: List[str] = []
+    fled_enemy_dicts: List[Dict[str, Any]] = []
     surrendered_enemies: List[str] = []
     surrendered_enemy_dicts: List[Dict[str, Any]] = []
     items_consumed_this_turn: List[str] = []
@@ -790,6 +814,12 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
                 dead_enemies.append(m["name"])
                 dead_enemy_dicts.append(dict(m))
                 combat_log.append(f"💀 **{m['name']}** was defeated!")
+                if int(m.get("tier_rank", 1) or 1) >= 3:
+                    cur_rc = round_ctx_ref.get("ctx")
+                    if isinstance(cur_rc, dict):
+                        cur_rc["_leader_fallen"] = True
+                    for _cm in apply_leader_death_morale_cascade(m, [e for e in enemies if e is not m and int(e.get("hp", 0) or 0) > 0]):
+                        combat_log.append(f"😱 {_cm}")
                 if "Volatile" in m.get("affixes", []):
                     burst_dmg = max(10, int(m.get("max_hp", 60) * 0.25))
                     target_player = living_allies[0] if living_allies else None
@@ -952,7 +982,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
             "companion_damage_by_name": companion_damage_by_name, "companion_actions": companion_actions,
             "enemy_damage_by_name": enemy_damage_by_name, "total_enemy_damage": 0, "total_player_damage": 0,
             "attackers_against_player": attackers_against_player, "dead_enemies": dead_enemies, "dead_enemy_dicts": dead_enemy_dicts,
-            "yielded_enemies": yielded_enemies, "fled_enemies": fled_enemies,
+            "yielded_enemies": yielded_enemies, "fled_enemies": fled_enemies, "fled_enemy_dicts": fled_enemy_dicts,
             "surrendered_enemies": surrendered_enemies, "surrendered_enemy_dicts": surrendered_enemy_dicts,
             "fled_battle": False, "items_consumed_this_turn": items_consumed_this_turn,
             "is_non_lethal_active": is_non_lethal_active, "threat_ledger": threat_ledger, "threat_matrix": threat_matrix,
@@ -1819,6 +1849,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         "yielded_enemies": yielded_enemies,
         "yielded_monsters": yielded_enemies,
         "fled_enemies": fled_enemies,
+        "fled_enemy_dicts": fled_enemy_dicts,
         "fled_monsters": fled_enemies,
         "surrendered_enemies": surrendered_enemies,
         "surrendered_enemy_dicts": surrendered_enemy_dicts,

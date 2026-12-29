@@ -29,6 +29,7 @@ from mechanics.enemies.moves import (
     build_boss_telegraph_spec,
     build_enemy_move_kit,
 )
+from mechanics.enemies.npc_bridge import attach_npc_identity
 from mechanics.enemies.stats import (
     build_unified_enemy_stats,
     compute_unified_enemy_vitals,
@@ -418,6 +419,7 @@ def generate_enemy(
         enemy["supreme_skill_spec"] = telegraph_spec
     if phase2_spec is not None:
         enemy["phase2_shift_spec"] = phase2_spec
+    attach_npc_identity(enemy, chassis, rng=picker)
     return enemy
 
 

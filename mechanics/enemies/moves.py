@@ -905,6 +905,8 @@ def build_boss_phase2_shift_spec(
     if role_id in ("caster", "controller"):
         aura_elem = elem if elem in CANONICAL_ELEMENTS else "arcane"
         adj = _ELEMENT_MOVE_ADJECTIVES.get(aura_elem, "Arcane")
+        # Avoid DoT fallback matching on "venom" in status_effects.STATUS_REGISTRY.
+        aura_adj = "Blighted" if aura_elem == "bio" else adj
         return {
             "shift_kind": "elemental_overcharge",
             "trigger_hp_pct": 0.50,
@@ -912,8 +914,8 @@ def build_boss_phase2_shift_spec(
             "element": aura_elem,
             "damage_type": aura_elem,
             "damage_mult_bonus": 0.20,
-            "aura_status": f"{adj} Overcharge [+15% MATK] [3 turns]",
-            "label": f"{sp_label} triggers {adj} Overcharge!",
+            "aura_status": f"{aura_adj} Overcharge [+15% MATK] [3 turns]",
+            "label": f"{sp_label} triggers {aura_adj} Overcharge!",
         }
 
     if role_id in ("vanguard", "marksman"):

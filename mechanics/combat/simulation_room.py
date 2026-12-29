@@ -14,7 +14,9 @@ from typing import Any
 import db
 from localization import get_combat_sim_text
 
-from .enemies import disambiguate_enemy_list, generate_scenario_enemy
+from mechanics.enemies.packs import generate_coordinated_pack, generate_enemy
+
+from .enemies import disambiguate_enemy_list
 from .loadouts import reset_combatant_cooldowns
 
 COMBAT_SIM_REALM_ID = "realm_debug_combat_sim"
@@ -175,23 +177,38 @@ def generate_combat_sim_enemies(
 
     count = random.randint(min_c, max_c)
     enemies: list[dict[str, Any]] = []
-    for _ in range(count):
+    if count >= 2 and tier_spec is None:
+        pack = generate_coordinated_pack(
+            scenario or "fantasy",
+            biome=COMBAT_SIM_ROOM_NAME,
+            party_level=avg_level,
+            party_size=max(1, len(party_dicts)),
+            chapter=max(1, int(chapter or 1)),
+            language=language or "en",
+            current_minute=int(720 if current_minute is None else current_minute),
+        )
+        for e_obj in pack[:max_c]:
+            e_obj["is_combat_sim_enemy"] = True
+            enemies.append(e_obj)
+
+    while len(enemies) < count:
         enemy_level = max(1, avg_level + random.randint(-1, 1))
         eff_tier = tier_spec if tier_spec is not None else random.randint(1, 4)
-        e_obj = generate_scenario_enemy(
+        e_obj = generate_enemy(
             scenario=scenario or "fantasy",
             location=COMBAT_SIM_ROOM_NAME,
+            biome=COMBAT_SIM_ROOM_NAME,
             chapter=max(1, int(chapter or 1)),
             exact_level=enemy_level,
             exact_tier=eff_tier,
             language=language or "en",
+            player_level=avg_level,
             current_minute=int(720 if current_minute is None else current_minute),
-            session_id=session_id,
         )
         e_obj["is_combat_sim_enemy"] = True
         enemies.append(e_obj)
 
-    if count >= 2:
+    if count >= 2 and tier_spec is not None:
         pack_hp_mult = 0.88 if count == 2 else 0.75
         for e_obj in enemies:
             scaled_hp = max(25, int(round(int(e_obj.get("max_hp") or 50) * pack_hp_mult)))

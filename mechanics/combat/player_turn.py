@@ -263,6 +263,40 @@ def _sync_companion_combat_target(
                     entry[fld] = target_npc[fld]
 
 
+def _record_hit_affinity_reveal(
+    target_enemy: Dict[str, Any],
+    *,
+    single_dtype: Optional[str] = None,
+    single_subtype: Optional[str] = None,
+    layered_packets: Optional[list[tuple[str, int, float]]] = None,
+) -> None:
+    """Reveal matched canonical weaknesses/resistances/immunities on `target_enemy` when struck."""
+    if not isinstance(target_enemy, dict):
+        return
+    probes: list[str] = []
+    if layered_packets:
+        for pkt in layered_packets:
+            if pkt and pkt[0]:
+                probes.append(resolve_canonical_element(str(pkt[0])))
+    if single_dtype:
+        probes.append(resolve_canonical_element(str(single_dtype)))
+    if single_subtype:
+        probes.append(str(single_subtype).strip().lower())
+    if not probes:
+        return
+    for src_key, dst_key in (
+        ("weaknesses", "revealed_weaknesses"),
+        ("resistances", "revealed_resistances"),
+        ("immunities", "revealed_immunities"),
+    ):
+        known = {resolve_canonical_element(str(x)) for x in (target_enemy.get(src_key) or ()) if x}
+        known_raw = {str(x).strip().lower() for x in (target_enemy.get(src_key) or ()) if x}
+        matched = [p for p in probes if p in known or p in known_raw]
+        if matched:
+            existing = list(target_enemy.get(dst_key) or ())
+            target_enemy[dst_key] = list(dict.fromkeys([*existing, *matched]))
+
+
 def _compute_layered_weapon_tactical_damage(
     *,
     attacker_attrs: Mapping[str, Any],
@@ -1674,7 +1708,17 @@ def resolve_player_step(
                     else None
                 ),
             )
-            parley_chance = max(15, min(95, 40 + int(morale_roll_info.get("total_bonus", 0) or 0)))
+            if target_enemy.get("npc_capable"):
+                from mechanics.enemies.npc_bridge import compute_npc_capable_parley_check
+
+                opposed = compute_npc_capable_parley_check(
+                    player_attrs,
+                    target_enemy,
+                    float(morale_roll_info.get("total_bonus", 0) or 0),
+                )
+                parley_chance = max(5, min(95, int(opposed["chance"])))
+            else:
+                parley_chance = max(15, min(95, 40 + int(morale_roll_info.get("total_bonus", 0) or 0)))
             p_roll = int(_rng.randint(1, 100))
             if p_roll <= max(5, int(parley_chance * 0.2)):
                 tier = "crit_success"
@@ -2528,6 +2572,10 @@ def resolve_player_step(
                 res_list = target_enemy.get("resistances", [])
                 weak_list = target_enemy.get("weaknesses", [])
                 imm_list = target_enemy.get("immunities", [])
+                # Reveal affinities for ALL genres (not only Anomalous Incursions).
+                target_enemy["revealed_weaknesses"] = list(dict.fromkeys([*(target_enemy.get("revealed_weaknesses") or ()), *weak_list]))
+                target_enemy["revealed_resistances"] = list(dict.fromkeys([*(target_enemy.get("revealed_resistances") or ()), *res_list]))
+                target_enemy["revealed_immunities"] = list(dict.fromkeys([*(target_enemy.get("revealed_immunities") or ()), *imm_list]))
                 r_str = f"Resistances: {', '.join(res_list)}" if res_list else "No resistances"
                 w_str = f"Weaknesses: {', '.join(weak_list)}" if weak_list else "No weaknesses"
                 i_str = f" | Immunities: {', '.join(imm_list)}" if imm_list else ""
@@ -2831,6 +2879,12 @@ def resolve_player_step(
                 if applied_dmg > 0:
                     _record_step_hit(ctx, acting_char_data, target_enemy, applied_dmg, is_weapon_attack=True, pips_already_updated=is_anom_combat)
                     cs_in_dt, cs_in_sub = resolve_weapon_hit_damage_channel(cs_weapon_meta, action.get("attack_type"))
+                    _record_hit_affinity_reveal(
+                        target_enemy,
+                        single_dtype=cs_in_dt,
+                        single_subtype=cs_in_sub,
+                        layered_packets=cs_layered_packets,
+                    )
                     rx_cs = _apply_layered_elemental_reactions(
                         target_enemy=target_enemy,
                         layered_packets=cs_layered_packets,
@@ -3105,6 +3159,12 @@ def resolve_player_step(
                 pre_sub_m = bool(target_enemy.get("is_subdued_ready"))
                 actual_m_dmg = apply_damage_to_enemy(target_enemy, m_dmg)
                 in_dtype_m, in_subtype_m = resolve_weapon_hit_damage_channel(eff_weapon_meta, attack_type)
+                _record_hit_affinity_reveal(
+                    target_enemy,
+                    single_dtype=in_dtype_m,
+                    single_subtype=in_subtype_m,
+                    layered_packets=layered_packets,
+                )
                 rx_m = _apply_layered_elemental_reactions(
                     target_enemy=target_enemy,
                     layered_packets=layered_packets,
@@ -3302,6 +3362,12 @@ def resolve_player_step(
                     actual_fu_dmg = apply_damage_to_enemy(target_enemy, fu_dmg)
                     ctx["total_enemy_damage"] += actual_fu_dmg
                     off_in_dt, off_in_sub = resolve_weapon_hit_damage_channel(off_eff_meta, off_attack_type)
+                    _record_hit_affinity_reveal(
+                        target_enemy,
+                        single_dtype=off_in_dt,
+                        single_subtype=off_in_sub,
+                        layered_packets=off_layered_packets,
+                    )
                     rx_fu = _apply_layered_elemental_reactions(
                         target_enemy=target_enemy,
                         layered_packets=off_layered_packets,

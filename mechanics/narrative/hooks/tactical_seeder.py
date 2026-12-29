@@ -14,14 +14,10 @@ from mechanics.combat.bridges.world_bridge import is_tactical_intel_round_one
 from mechanics.combat.enemies import (
     SCENARIO_ENEMY_TEMPLATES,
     _resolve_enemy_scenario_key,
-    build_enemy_stat_sheet,
-    derive_taxonomy_weaknesses,
     disambiguate_enemy_list,
     ensure_combatant_loadout,
-    get_enemy_armor_profile,
-    get_enemy_weapon_profile,
-    infer_taxonomy_from_archetype,
 )
+from mechanics.enemies.packs import generate_enemy as _generate_unified_enemy
 from mechanics.narrative.hooks.personalizer import strip_stat_and_tag_leaks
 from mechanics.narrative.hooks.schema import HookTacticalResult
 from mechanics.narrative.quests.clues import categorize_clue, get_verified_combat_intel
@@ -231,17 +227,6 @@ def _build_fair_level1_enemies(
         enemy_name = str(spec.get("name") or (tmpl.get("name") if tmpl else hint) or "Hostile Raider").strip()
         arch_name = str(spec.get("archetype") or (tmpl.get("archetype") if tmpl else "Skirmisher")).strip() or "Skirmisher"
 
-        if isinstance(spec.get("category"), list) and spec["category"]:
-            category = [str(c) for c in spec["category"] if str(c).strip()]
-            form = str(spec.get("form") or "corporeal").strip() or "corporeal"
-            essence = str(spec.get("essence") or "mundane").strip() or "mundane"
-        elif tmpl is not None:
-            category = list(tmpl.get("category") or ["humanoid"])
-            form = str(tmpl.get("form") or "corporeal")
-            essence = str(tmpl.get("essence") or "mundane")
-        else:
-            category, form, essence = infer_taxonomy_from_archetype(arch_name, scenario_lower)
-
         raw_tier = str(spec.get("role_tier") or spec.get("tier") or "").strip().lower()
         if raw_tier in _ALLOWED_STARTING_TIERS:
             role_tier = raw_tier
@@ -253,47 +238,53 @@ def _build_fair_level1_enemies(
             role_tier = "standard"
             tier_rank = 2
 
+        enemy_dict = _generate_unified_enemy(
+            scenario_lower,
+            location="",
+            biome="",
+            chapter=1,
+            exact_level=1,
+            exact_tier=tier_rank,
+            custom_name=enemy_name,
+            custom_archetype=arch_name,
+            language="en",
+            player_level=1,
+        )
         base_hp = _TIER_BASE_HP[tier_rank]
         max_hp = max(25, int(round(base_hp * (0.85 if pack_count >= 2 else 1.0))))
-        stat_sheet = build_enemy_stat_sheet(level=1, archetype_name=arch_name, role_tier=role_tier)
-        base_res, base_weak, base_imm = derive_taxonomy_weaknesses(category, form, essence)
+        enemy_dict["tier"] = role_tier
+        enemy_dict["tier_rank"] = tier_rank
+        enemy_dict["hp"] = max_hp
+        enemy_dict["max_hp"] = max_hp
+        enemy_dict["mp"] = min(int(enemy_dict.get("max_mp", _TIER_BASE_MP) or 0), _TIER_BASE_MP)
+        enemy_dict["max_mp"] = enemy_dict["mp"]
+        enemy_dict["source"] = "starting_hook"
+
+        if isinstance(spec.get("category"), list) and spec["category"]:
+            cats = [str(c) for c in spec["category"] if str(c).strip()]
+            enemy_dict["category"] = cats
+            enemy_dict["categories"] = list(cats)
+        if spec.get("form"):
+            enemy_dict["form"] = str(spec["form"]).strip()
+        if spec.get("essence"):
+            enemy_dict["essence"] = str(spec["essence"]).strip()
 
         extra_weak = [str(w) for w in (spec.get("weaknesses") or ()) if str(w).strip()]
         extra_res = [str(r) for r in (spec.get("resistances") or ()) if str(r).strip()]
         extra_imm = [str(i) for i in (spec.get("immunities") or ()) if str(i).strip()]
-
-        enemy_dict: dict[str, Any] = {
-            "name": enemy_name,
-            "base_name": enemy_name,
-            "level": 1,
-            "tier": role_tier,
-            "tier_rank": tier_rank,
-            "archetype": arch_name,
-            "category": category,
-            "form": form,
-            "essence": essence,
-            "affixes": [],
-            "intent": None,
-            "intent_code": None,
-            "weapon_profile": get_enemy_weapon_profile(arch_name, tier_rank=tier_rank),
-            "armor_profile": get_enemy_armor_profile(arch_name),
-            "hp": max_hp,
-            "max_hp": max_hp,
-            "mp": _TIER_BASE_MP,
-            "max_mp": _TIER_BASE_MP,
-            "stats": stat_sheet,
-            "status_effects": [],
-            "resistances": list(dict.fromkeys([*base_res, *extra_res])),
-            "weaknesses": list(dict.fromkeys([*base_weak, *extra_weak])),
-            "immunities": list(dict.fromkeys([*base_imm, *extra_imm])),
-            "source": "starting_hook",
-        }
+        if extra_res:
+            enemy_dict["resistances"] = list(dict.fromkeys([*(enemy_dict.get("resistances") or ()), *extra_res]))
+        if extra_weak:
+            enemy_dict["weaknesses"] = list(dict.fromkeys([*(enemy_dict.get("weaknesses") or ()), *extra_weak]))
+        if extra_imm:
+            enemy_dict["immunities"] = list(dict.fromkeys([*(enemy_dict.get("immunities") or ()), *extra_imm]))
         if spec.get("faction"):
             enemy_dict["faction"] = str(spec["faction"]).strip()
         if spec.get("faction_id"):
             enemy_dict["faction_id"] = str(spec["faction_id"]).strip()
 
-        ensure_combatant_loadout(enemy_dict, scenario_key=scenario_lower)
+        if not enemy_dict.get("combat_loadout"):
+            ensure_combatant_loadout(enemy_dict, scenario_key=scenario_lower)
         built.append(enemy_dict)
 
     return disambiguate_enemy_list(built)[:_MAX_HOOK_ENEMIES]

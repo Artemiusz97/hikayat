@@ -572,18 +572,81 @@ def _extract_actor_stat(actor_stats: Dict[str, Any], upper_key: str, lower_key: 
 STEALTH_ENV_SWING_CAP = 20
 
 
+def _has_chassis_stealth_metadata(entity: Mapping[str, Any]) -> bool:
+    return any(
+        isinstance(entity.get(k), Mapping) and entity.get(k)
+        for k in ("nature", "cognition", "physiology", "appearance_profile")
+    ) or bool(entity.get("lineage_id") or entity.get("locomotion") or entity.get("species_id"))
+
+
+def _apply_chassis_per_mod(
+    base_per: int,
+    entity: Mapping[str, Any],
+    *,
+    current_minute: int = 720,
+    is_dim_light: bool = False,
+) -> int:
+    if not _has_chassis_stealth_metadata(entity):
+        return max(1, int(base_per))
+    from mechanics.enemies.taxonomy import compute_chassis_stealth_modifiers
+
+    mods = compute_chassis_stealth_modifiers(
+        entity,
+        current_minute=current_minute,
+        is_dim_light=is_dim_light,
+    )
+    return max(1, int(base_per) + int(mods.get("per_mod") or 0))
+
+
+def is_distraction_blocked_by_chassis(
+    targets: Optional[Sequence[Mapping[str, Any]]],
+    *,
+    is_social_bluff: bool = False,
+    current_minute: int = 720,
+    is_dim_light: bool = False,
+) -> bool:
+    """Return True when a verbal/social distraction is blocked by `mindless` chassis cognition.
+
+    Physical noise distractions (`is_social_bluff=False`) are never blocked by sapience immunity.
+    """
+    if not is_social_bluff or not targets:
+        return False
+    from mechanics.enemies.taxonomy import compute_chassis_stealth_modifiers
+
+    any_checked = False
+    for tgt in targets:
+        if not isinstance(tgt, Mapping):
+            continue
+        any_checked = True
+        mods = compute_chassis_stealth_modifiers(
+            tgt,
+            current_minute=current_minute,
+            is_dim_light=is_dim_light,
+        )
+        if not mods.get("immune_to_social_distraction"):
+            return False
+    return any_checked
+
+
 def _extract_intrinsic_per_from_entity(
     entity: Mapping[str, Any],
     *,
     world_seed: int = 0,
     scenario: str = "fantasy",
+    current_minute: int = 720,
+    is_dim_light: bool = False,
 ) -> int:
-    """Resolve an NPC/sentry's explicit or procedural intrinsic `PER` (`1-10`)."""
+    """Resolve an NPC/sentry's explicit or procedural intrinsic `PER` (`1-10`) plus chassis modifiers."""
     t_stats = entity.get("stats") if isinstance(entity.get("stats"), Mapping) else entity
     for k in ("PER", "per", "per_"):
         if k in t_stats and t_stats[k] is not None:
             try:
-                return max(1, int(t_stats[k]))
+                return _apply_chassis_per_mod(
+                    max(1, int(t_stats[k])),
+                    entity,
+                    current_minute=current_minute,
+                    is_dim_light=is_dim_light,
+                )
             except (TypeError, ValueError):
                 pass
 
@@ -653,7 +716,12 @@ def _extract_intrinsic_per_from_entity(
         override_level=override_level,
         long_lived_race_tokens=LONG_LIVED_RACE_TOKENS,
     )
-    return max(1, int((prof.get("stats") or {}).get("PER", 3) or 3))
+    return _apply_chassis_per_mod(
+        max(1, int((prof.get("stats") or {}).get("PER", 3) or 3)),
+        entity,
+        current_minute=current_minute,
+        is_dim_light=is_dim_light,
+    )
 
 
 def _has_substantive_per_metadata(entity: Mapping[str, Any]) -> bool:
@@ -702,13 +770,26 @@ def resolve_highest_npc_per(
     target_entity: Optional[Mapping[str, Any]] = None,
     session: Optional[Mapping[str, Any]] = None,
     default_per: int = 3,
+    current_minute: Optional[int] = None,
+    is_dim_light: bool = False,
 ) -> int:
     """Resolve the highest intrinsic `PER` among present NPCs, enemies, or `target_entity`."""
     world_seed = int(session.get("world_seed") or session.get("id") or 0) if isinstance(session, Mapping) else 0
     scenario = str(session.get("scenario") or "fantasy") if isinstance(session, Mapping) else "fantasy"
+    if current_minute is None:
+        raw_min = session.get("current_minute") if isinstance(session, Mapping) else None
+        eff_minute = int(720 if raw_min is None else raw_min)
+    else:
+        eff_minute = int(current_minute)
 
     if isinstance(target_entity, Mapping) and _has_substantive_per_metadata(target_entity):
-        return _extract_intrinsic_per_from_entity(target_entity, world_seed=world_seed, scenario=scenario)
+        return _extract_intrinsic_per_from_entity(
+            target_entity,
+            world_seed=world_seed,
+            scenario=scenario,
+            current_minute=eff_minute,
+            is_dim_light=is_dim_light,
+        )
 
     candidates: List[Mapping[str, Any]] = []
     if present_npcs is not None:
@@ -734,15 +815,33 @@ def resolve_highest_npc_per(
                 None,
             )
             if matched is not None:
-                return _extract_intrinsic_per_from_entity(matched, world_seed=world_seed, scenario=scenario)
+                return _extract_intrinsic_per_from_entity(
+                    matched,
+                    world_seed=world_seed,
+                    scenario=scenario,
+                    current_minute=eff_minute,
+                    is_dim_light=is_dim_light,
+                )
 
     if not candidates:
         if isinstance(target_entity, Mapping) and (target_entity.get("name") or target_entity.get("npc_id")):
-            return _extract_intrinsic_per_from_entity(target_entity, world_seed=world_seed, scenario=scenario)
+            return _extract_intrinsic_per_from_entity(
+                target_entity,
+                world_seed=world_seed,
+                scenario=scenario,
+                current_minute=eff_minute,
+                is_dim_light=is_dim_light,
+            )
         return max(1, int(default_per or 3))
 
     return max(
-        _extract_intrinsic_per_from_entity(cand, world_seed=world_seed, scenario=scenario)
+        _extract_intrinsic_per_from_entity(
+            cand,
+            world_seed=world_seed,
+            scenario=scenario,
+            current_minute=eff_minute,
+            is_dim_light=is_dim_light,
+        )
         for cand in candidates
     )
 
@@ -785,6 +884,7 @@ def calculate_opposed_stealth_odds(
             target_entity=target_entity,
             session=session,
             default_per=3,
+            current_minute=current_minute,
         )
 
     armor_noise, gear_stealth_bonus = calculate_armor_noise(equipped_items, weather_modifiers=weather_modifiers)

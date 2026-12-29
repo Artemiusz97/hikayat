@@ -19,9 +19,9 @@ from .enemy_profiles import (
     SCENARIO_ENEMIES,
     SCENARIO_ENEMY_TEMPLATES,
     _resolve_enemy_scenario_key,
-    get_enemy_armor_profile,
-    get_enemy_weapon_profile,
-    get_scaled_enemy_loadout,
+    get_enemy_armor_profile,  # static-check: ignore[unused-import]
+    get_enemy_weapon_profile,  # static-check: ignore[unused-import]
+    get_scaled_enemy_loadout,  # static-check: ignore[unused-import]
     is_anomalous_danger_zone,  # static-check: ignore[unused-import]
     should_allow_random_encounter,  # static-check: ignore[unused-import]
 )
@@ -30,11 +30,27 @@ from .enemy_profiles import (
 # ARCHETYPE_RULES is canonicalized in mechanics.combat.loadouts and re-exported above.
 # SCENARIO_ENEMY_TEMPLATES / GENERIC_ENEMY_KEYWORDS are canonicalized in enemy_profiles.py.
 
-def is_generic_enemy_name(name: str) -> bool:
-    """Detects if an enemy name is a generic troop/monster type rather than a unique proper-named character."""
+def is_generic_enemy_name(name: Any) -> bool:
+    """Detects if an enemy name (or enemy dict) is a generic troop/monster type rather than proper-named."""
+    if isinstance(name, dict):
+        if name.get("is_proper_named") is True:
+            return False
+        if name.get("is_proper_named") is False:
+            return True
+        name = name.get("name") or name.get("base_name") or ""
     if not name or not isinstance(name, str):
         return True
-    
+
+    try:
+        from content.namegen.enemy_names import is_generic_enemy_name_v2
+
+        if is_generic_enemy_name_v2(name):
+            return True
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
+
     clean = re.sub(r'\s+(?:#?\d+|[A-Z])$', '', name.strip()).lower()
     words = clean.split()
 
@@ -77,7 +93,7 @@ def disambiguate_enemy_list(enemies: list) -> list:
         base = get_base_name(raw_name)
         base_lower = base.lower()
 
-        is_generic = is_generic_enemy_name(base)
+        is_generic = is_generic_enemy_name(m if "is_proper_named" in m else base)
 
         if not is_generic:
             if base_lower in seen_unique_names:
@@ -501,6 +517,8 @@ def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_n
                             session_id: Optional[int] = None,
                             active_festival_ids: Optional[Sequence[str]] = None,
                             player_level: Optional[int] = None) -> dict:
+    from mechanics.enemies.packs import generate_enemy as _generate_unified_enemy
+
     scenario_lower = _resolve_enemy_scenario_key(scenario)
     eff_season, eff_weather_arch, eff_fests = _resolve_enemy_seasonal_inputs(
         session_id=session_id,
@@ -508,18 +526,82 @@ def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_n
         weather_archetype=weather_archetype,
         active_festival_ids=active_festival_ids,
     )
-    
+
+    is_anom_scen = scenario_lower == "anomalous_incursions"
+    if is_anom_scen:
+        name_check = str(custom_name or "").strip().lower()
+        arch_check = str(custom_archetype or "").strip()
+        is_explicit_human_op = bool(
+            name_check and any(
+                k in name_check
+                for k in ("cult", "syndicate", "operative", "hunter", "mercenary", "enforcer", "zealot", "smuggler")
+            )
+        ) or (arch_check == "Corporate Operative")
+    else:
+        is_explicit_human_op = False
+
+    if not is_anom_scen or is_explicit_human_op:
+        enemy_dict = _generate_unified_enemy(
+            scenario_lower,
+            location=str(location or ""),
+            biome=str(location or ""),
+            chapter=max(1, int(chapter or 1)),
+            exact_level=exact_level,
+            exact_tier=exact_tier,
+            custom_name=custom_name,
+            custom_archetype=str(custom_archetype or ""),
+            language=language,
+            player_level=player_level,
+            current_minute=current_minute,
+            weather=str(eff_weather_arch or ""),
+            season=str(eff_season or ""),
+        )
+        if custom_primary or custom_forbidden or exact_extra_points is not None:
+            role_tier = TIER_RANK_TO_ROLE.get(int(enemy_dict.get("tier_rank", 2) or 2), "standard")
+            stat_sheet = build_enemy_stat_sheet(
+                int(enemy_dict.get("level", 1) or 1),
+                str(enemy_dict.get("archetype") or "Brute"),
+                custom_primary,
+                custom_forbidden,
+                exact_extra_points=exact_extra_points,
+                role_tier=role_tier,
+            )
+            base_hp, max_mp = compute_role_vitals(
+                int(enemy_dict.get("level", 1) or 1),
+                stat_sheet,
+                role_tier=role_tier,
+                is_mundane=is_mundane_combat_scenario(scenario_lower),
+            )
+            enemy_dict["stats"] = stat_sheet
+            enemy_dict["max_hp"] = max(40, int(round(base_hp)))
+            enemy_dict["hp"] = enemy_dict["max_hp"]
+            enemy_dict["max_mp"] = max_mp
+            enemy_dict["mp"] = max_mp
+        if is_explicit_human_op:
+            from mechanics.world.anomalies.anomaly_engine import ANOMALOUS_ELEMENTS
+
+            elem_pick = random.choice(list(ANOMALOUS_ELEMENTS))
+            enemy_dict["is_human_operative"] = True
+            enemy_dict["physicality"] = "corporeal"
+            enemy_dict["sapience"] = "sapient"
+            enemy_dict["equipped_anomalous_element"] = elem_pick
+            enemy_dict["element"] = elem_pick
+        if not enemy_dict.get("combat_loadout"):
+            ensure_combatant_loadout(enemy_dict, scenario_key=scenario_lower)
+        return enemy_dict
+
+    # Anomalous Incursions supernatural blueprint path (unified base enemy + blueprint overlay).
     template = None
     if custom_name:
         name = custom_name
         arch_name = custom_archetype or "Brute"
-        # Try to find a matching template by name to extract category/form/essence
         for pool in SCENARIO_ENEMY_TEMPLATES.values():
             for t in pool:
                 if t["name"].lower() == name.lower():
                     template = t
                     break
-            if template: break
+            if template:
+                break
     else:
         pool = SCENARIO_ENEMY_TEMPLATES.get(scenario_lower, SCENARIO_ENEMY_TEMPLATES["fantasy"])
         template = _pick_weighted_enemy_template(
@@ -529,15 +611,15 @@ def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_n
             eff_weather_arch=eff_weather_arch,
         )
         name, arch_name = template["name"], template["archetype"]
-        if scenario_lower == "anomalous_incursions":
-            try:
-                from content import namegen
-                anom_tags = [c for c in (template.get("category") or []) if c in ("cognitohazard", "spatial_warp", "bio_aberration", "cursed_relic", "spectral_echo")]
-                cat_tag = anom_tags[0] if anom_tags else "spatial_warp"
-                name = namegen.generate_anomalous_entity_name(category_tag=cat_tag)
-            except Exception:
-                pass
-        
+        try:
+            from content import namegen
+
+            anom_tags = [c for c in (template.get("category") or []) if c in ("cognitohazard", "spatial_warp", "bio_aberration", "cursed_relic", "spectral_echo")]
+            cat_tag = anom_tags[0] if anom_tags else "spatial_warp"
+            name = namegen.generate_anomalous_entity_name(category_tag=cat_tag)
+        except Exception:
+            pass
+
     if custom_archetype:
         arch_name = custom_archetype
 
@@ -548,149 +630,92 @@ def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_n
     else:
         category, form, essence = infer_taxonomy_from_archetype(arch_name, scenario_lower)
 
-    if exact_level is not None:
-        level = max(1, int(exact_level))
-    else:
-        level = max(1, chapter + random.randint(0, 1))
-    
+    level = max(1, int(exact_level)) if exact_level is not None else max(1, chapter + random.randint(0, 1))
     if exact_tier is not None:
         tier_rank = exact_tier
     else:
         roll = random.random()
         if roll < 0.05:
-            tier_rank = 4 # Miniboss
+            tier_rank = 4
         elif roll < 0.20:
-            tier_rank = 3 # Elite
+            tier_rank = 3
         elif roll < 0.60:
-            tier_rank = 2 # Standard
+            tier_rank = 2
         else:
-            tier_rank = 1 # Minion
+            tier_rank = 1
 
-    # Map rank to semantic tier
-    semantic_tiers = {1: "minion", 2: "standard", 3: "elite", 4: "miniboss", 5: "boss"}
-    tier_type = semantic_tiers.get(tier_rank, "standard")
-
-    role_tier = TIER_RANK_TO_ROLE.get(int(tier_rank or 2), "standard")
-    stat_sheet = build_enemy_stat_sheet(level, arch_name, custom_primary, custom_forbidden, exact_extra_points=exact_extra_points, role_tier=role_tier)
-
-    is_mundane_scen = is_mundane_combat_scenario(scenario_lower)
-    base_hp, max_mp = compute_role_vitals(
-        level,
-        stat_sheet,
-        role_tier=role_tier,
-        is_mundane=is_mundane_scen,
+    enemy_dict = _generate_unified_enemy(
+        scenario_lower,
+        location=str(location or ""),
+        biome=str(location or ""),
+        chapter=max(1, int(chapter or 1)),
+        exact_level=level,
+        exact_tier=tier_rank,
+        custom_name=name,
+        custom_archetype=arch_name,
+        language=language,
+        player_level=player_level,
+        current_minute=current_minute,
+        weather=str(eff_weather_arch or ""),
+        season=str(eff_season or ""),
     )
-    variance = random.uniform(0.9, 1.1)
-    max_hp = max(40, int(round(base_hp * variance)))
-    if scenario_lower == "highschool":
-        max_hp = int(max_hp * 1.15)
-
-    weapon_profile = dict(get_enemy_weapon_profile(arch_name, tier_rank=tier_rank))
-    armor_profile = dict(get_enemy_armor_profile(arch_name))
-    scaled_loadout = get_scaled_enemy_loadout(arch_name, level, tier_rank=tier_rank)
-    armor_profile["base_dt"] = int(scaled_loadout["base_dt"])
-    armor_profile["base_magic_dt"] = int(scaled_loadout["base_magic_dt"])
-    if scaled_loadout["atk_bonus"] > 0 or "atk_bonus" in weapon_profile:
-        weapon_profile["atk_bonus"] = int(scaled_loadout["atk_bonus"])
-    if scaled_loadout["matk_bonus"] > 0 or "matk_bonus" in weapon_profile:
-        weapon_profile["matk_bonus"] = int(scaled_loadout["matk_bonus"])
-    if scaled_loadout["armor_penetration"] > 0.0:
-        weapon_profile["armor_penetration"] = max(
-            float(weapon_profile.get("armor_penetration", 0.0) or 0.0),
-            float(scaled_loadout["armor_penetration"]),
+    enemy_dict["category"] = list(category)
+    enemy_dict["categories"] = list(category)
+    enemy_dict["form"] = form
+    enemy_dict["essence"] = essence
+    if custom_primary or custom_forbidden or exact_extra_points is not None:
+        role_tier = TIER_RANK_TO_ROLE.get(int(tier_rank or 2), "standard")
+        enemy_dict["stats"] = build_enemy_stat_sheet(
+            level, arch_name, custom_primary, custom_forbidden, exact_extra_points=exact_extra_points, role_tier=role_tier
         )
+    name_low = str(custom_name or name or "").lower()
+    is_human_op = (
+        any(k in name_low for k in ("cult", "syndicate", "operative", "hunter", "mercenary", "enforcer", "zealot", "smuggler"))
+        or (arch_name in ("Corporate Operative",) and "aberration" not in (category or []))
+    )
+    if is_human_op:
+        from mechanics.world.anomalies.anomaly_engine import ANOMALOUS_ELEMENTS
 
-    base_res, base_weak, base_imm = derive_taxonomy_weaknesses(category, form, essence)
-    
-    affixes = roll_enemy_affixes(tier_rank, category, form, essence, base_weak)
-    
-    for afx in affixes:
-        afx_data = AFFIX_REGISTRY[afx]
-        base_res.extend(afx_data.get("grants_resistances", []))
-        base_weak.extend(afx_data.get("grants_weaknesses", []))
-        # Remove conflicting weaknesses if granted resistance
-        base_weak = [w for w in base_weak if w not in base_res]
+        elem_pick = random.choice(list(ANOMALOUS_ELEMENTS))
+        enemy_dict["is_human_operative"] = True
+        enemy_dict["physicality"] = "corporeal"
+        enemy_dict["sapience"] = "sapient"
+        enemy_dict["equipped_anomalous_element"] = elem_pick
+        enemy_dict["element"] = elem_pick
+    else:
+        try:
+            from mechanics.world.anomalies.anomaly_engine import (
+                generate_anomaly_blueprint,
+                instantiate_enemy_from_blueprint,
+            )
 
-    from localization import translate_affix
-    display_affix = translate_affix(affixes[0], language) if affixes else ""
-    final_name = f"{display_affix} {name}" if display_affix else name
-    initial_intent = roll_enemy_intent(arch_name) if tier_rank >= 3 else None
-    initial_intent_code = get_intent_code(initial_intent) if initial_intent else None
+            pool_names = {str(t.get("name", "")).lower() for t in SCENARIO_ENEMY_TEMPLATES.get("anomalous_incursions", [])}
+            preserve_custom = bool(custom_name and str(custom_name).strip().lower() not in pool_names)
+            bp = generate_anomaly_blueprint(
+                location_str=str(location or ""),
+                current_minute=current_minute,
+                disposition="hostile",
+                tier_rank=tier_rank,
+                scen_key=str(scenario or "anomalous_incursions"),
+                force_procedural=preserve_custom,
+                session_id=session_id,
+                season=eff_season,
+                weather_archetype=eff_weather_arch,
+                active_festival_ids=eff_fests,
+                seed_key=f"wild:{tier_rank}:{enemy_dict['name']}:{random.getrandbits(32)}",
+            )
+            if preserve_custom:
+                bp["name"] = enemy_dict["name"]
+                bp["canonical_name"] = enemy_dict["name"]
+                bp["entity_name"] = enemy_dict["name"]
+                bp["codex_id"] = ""
+                bp["is_canonical_folklore"] = False
+            enemy_dict = instantiate_enemy_from_blueprint(bp, level=level, tier_rank=tier_rank, base_enemy=enemy_dict)
+        except Exception:
+            pass
 
-    enemy_dict = {
-        "name": final_name,
-        "base_name": name,
-        "level": level,
-        "tier": tier_type,
-        "tier_rank": tier_rank,
-        "archetype": arch_name,
-        "category": category,
-        "form": form,
-        "essence": essence,
-        "affixes": affixes,
-        "intent": initial_intent,
-        "intent_code": initial_intent_code,
-        "weapon_profile": weapon_profile,
-        "armor_profile": armor_profile,
-        "hp": max_hp,
-        "max_hp": max_hp,
-        "mp": max_mp,
-        "max_mp": max_mp,
-        "stats": stat_sheet,
-        "status_effects": [],
-        "resistances": list(set(base_res)),
-        "weaknesses": list(set(base_weak)),
-        "immunities": list(set(base_imm)),
-        "threat_gap_tier": _compute_threat_gap_tier(level, player_level),
-    }
-
-    if scenario_lower == "anomalous_incursions":
-        name_low = str(custom_name or name or "").lower()
-        is_human_op = (
-            any(k in name_low for k in ("cult", "syndicate", "operative", "hunter", "mercenary", "enforcer", "zealot", "smuggler"))
-            or (arch_name in ("Corporate Operative",) and "aberration" not in (category or []))
-        )
-        if is_human_op:
-            from mechanics.world.anomalies.anomaly_engine import ANOMALOUS_ELEMENTS
-            elem_pick = random.choice(list(ANOMALOUS_ELEMENTS))
-            enemy_dict["is_human_operative"] = True
-            enemy_dict["physicality"] = "corporeal"
-            enemy_dict["sapience"] = "sapient"
-            enemy_dict["equipped_anomalous_element"] = elem_pick
-            enemy_dict["element"] = elem_pick
-        else:
-            try:
-                from mechanics.world.anomalies.anomaly_engine import (
-                    generate_anomaly_blueprint,
-                    instantiate_enemy_from_blueprint,
-                )
-                pool_names = {str(t.get("name", "")).lower() for t in SCENARIO_ENEMY_TEMPLATES.get("anomalous_incursions", [])}
-                preserve_custom = bool(custom_name and str(custom_name).strip().lower() not in pool_names)
-                bp = generate_anomaly_blueprint(
-                    location_str=str(location or ""),
-                    current_minute=current_minute,
-                    disposition="hostile",
-                    tier_rank=tier_rank,
-                    scen_key=str(scenario or "anomalous_incursions"),
-                    force_procedural=preserve_custom,
-                    session_id=session_id,
-                    season=eff_season,
-                    weather_archetype=eff_weather_arch,
-                    active_festival_ids=eff_fests,
-                    # Unique per-encounter seed: a static seed cloned the same anomaly in every room forever
-                    seed_key=f"wild:{tier_rank}:{final_name}:{random.getrandbits(32)}",
-                )
-                if preserve_custom:
-                    bp["name"] = final_name
-                    bp["canonical_name"] = final_name
-                    bp["entity_name"] = final_name
-                    bp["codex_id"] = ""
-                    bp["is_canonical_folklore"] = False
-                enemy_dict = instantiate_enemy_from_blueprint(bp, level=level, tier_rank=tier_rank, base_enemy=enemy_dict)
-            except Exception:
-                pass
-
-    ensure_combatant_loadout(enemy_dict, scenario_key=scenario_lower)
+    if not enemy_dict.get("combat_loadout"):
+        ensure_combatant_loadout(enemy_dict, scenario_key=scenario_lower)
     return enemy_dict
 
 generate_scenario_monster = generate_scenario_enemy
@@ -753,6 +778,32 @@ def generate_balanced_encounter(
         weather_archetype=weather_archetype,
         active_festival_ids=active_festival_ids,
     )
+    if scenario_lower != "anomalous_incursions" and exact_extra_points is None and count >= 2:
+        from mechanics.enemies.packs import generate_coordinated_pack
+
+        target_lvl = compute_encounter_target_level(
+            party_avg_level,
+            chapter,
+            tier_rank=2,
+            level_modifier=level_modifier,
+        )
+        pack = generate_coordinated_pack(
+            scenario_lower,
+            biome=str(location or ""),
+            party_level=target_lvl,
+            party_size=party_size,
+            chapter=chapter,
+            language=language,
+            current_minute=current_minute,
+            weather=str(eff_weather_enc or ""),
+            season=str(eff_season_enc or ""),
+        )
+        pack = pack[:max(2, count)]
+        for foe in pack:
+            foe["xp_multiplier"] = xp_multiplier
+            foe["threat_gap_tier"] = _compute_threat_gap_tier(int(foe.get("level", target_lvl) or target_lvl), party_avg_level)
+        return disambiguate_enemy_list(pack), xp_multiplier
+
     pool = SCENARIO_ENEMY_TEMPLATES.get(scenario_lower, SCENARIO_ENEMY_TEMPLATES["fantasy"])
     enemies = []
 
