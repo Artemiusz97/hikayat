@@ -1432,6 +1432,7 @@
     "sandbox_overrides": "开发者沙盒覆盖设置",
     "odds_normal": "正常（标准概率）",
     "odds_always_succeed": "总是成功 (100%)",
+    "odds_force_pyrrhic_success": "强制惨胜",
     "odds_always_fail": "总是失败 (0%)",
     "odds_force_crit_success": "强制大成功",
     "odds_force_crit_failure": "强制大失败",
@@ -3433,8 +3434,10 @@
     "chance": "成功率",
     "crit_fail": "大失败",
     "fail": "失败",
+    "pyrrhic_success": "惨胜",
     "success": "成功",
     "crit_success": "大成功",
+    "softened_by_luck": "幸运缓和",
     "stealth_mode": "潜行检定",
     "hit_chance_mode": "命中率",
     "debug_mode": "调试覆盖",
@@ -3448,7 +3451,8 @@
     "source_armor_noise": "护甲噪音",
     "source_companions": "同伴动静",
     "source_etiquette": "礼仪修正",
-    "source_urgency": "紧迫催促"
+    "source_urgency": "紧迫催促",
+    "source_creative_approach": "创意应对"
   },
   "prose_peek": {
     "type_npc": "角色",
@@ -4793,5 +4797,8 @@
       "controller": "控场者",
       "brawler": "格斗手"
     }
+  },
+  "story_feed": {
+    "tier_pyrrhic_success": "惨胜"
   }
 }

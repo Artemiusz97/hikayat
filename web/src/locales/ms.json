@@ -1432,6 +1432,7 @@
     "sandbox_overrides": "Penggantian Kotak Pasir Pembangun",
     "odds_normal": "Normal (Peluang Standard)",
     "odds_always_succeed": "Sentiasa Berjaya (100%)",
+    "odds_force_pyrrhic_success": "Paksa Kejayaan Pyrrhic",
     "odds_always_fail": "Sentiasa Gagal (0%)",
     "odds_force_crit_success": "Paksa Kejayaan Kritikal",
     "odds_force_crit_failure": "Paksa Kegagalan Kritikal",
@@ -3433,8 +3434,10 @@
     "chance": "Peluang Berjaya",
     "crit_fail": "Gagal Kritikal",
     "fail": "Gagal",
+    "pyrrhic_success": "Pyrrhic",
     "success": "Berjaya",
     "crit_success": "Kejayaan Kritikal",
+    "softened_by_luck": "Diringankan Tuah",
     "stealth_mode": "Ujian Senyap",
     "hit_chance_mode": "Peluang Kena",
     "debug_mode": "Pintasan",
@@ -3448,7 +3451,8 @@
     "source_armor_noise": "Bunyi Zirah",
     "source_companions": "Rakan",
     "source_etiquette": "Etiket",
-    "source_urgency": "Keadaan Mendesak"
+    "source_urgency": "Keadaan Mendesak",
+    "source_creative_approach": "Pendekatan Kreatif"
   },
   "prose_peek": {
     "type_npc": "Watak",
@@ -4793,5 +4797,8 @@
       "controller": "Pengawal",
       "brawler": "Petinju Jalanan"
     }
+  },
+  "story_feed": {
+    "tier_pyrrhic_success": "KEJAYAAN PYRRHIC"
   }
 }

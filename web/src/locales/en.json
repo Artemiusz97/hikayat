@@ -1432,6 +1432,7 @@
     "sandbox_overrides": "Developer Sandbox Overrides",
     "odds_normal": "Normal (Standard Odds)",
     "odds_always_succeed": "Always Succeed (100%)",
+    "odds_force_pyrrhic_success": "Force Pyrrhic Success",
     "odds_always_fail": "Always Fail (0%)",
     "odds_force_crit_success": "Force Critical Success",
     "odds_force_crit_failure": "Force Critical Failure",
@@ -3433,8 +3434,10 @@
     "chance": "Success Chance",
     "crit_fail": "Crit Fail",
     "fail": "Fail",
+    "pyrrhic_success": "Pyrrhic",
     "success": "Success",
     "crit_success": "Crit Success",
+    "softened_by_luck": "Softened by Luck",
     "stealth_mode": "Stealth Roll",
     "hit_chance_mode": "Hit Chance",
     "debug_mode": "Override",
@@ -3448,7 +3451,8 @@
     "source_armor_noise": "Armor Noise",
     "source_companions": "Companions",
     "source_etiquette": "Etiquette",
-    "source_urgency": "Urgency"
+    "source_urgency": "Urgency",
+    "source_creative_approach": "Creative Approach"
   },
   "prose_peek": {
     "type_npc": "Character",
@@ -4793,5 +4797,8 @@
       "controller": "Controller",
       "brawler": "Brawler"
     }
+  },
+  "story_feed": {
+    "tier_pyrrhic_success": "PYRRHIC SUCCESS"
   }
 }

@@ -1432,6 +1432,7 @@
     "sandbox_overrides": "Entwickler-Sandbox-Überschreibungen",
     "odds_normal": "Normal (Standard-Wahrscheinlichkeiten)",
     "odds_always_succeed": "Immer Erfolg (100%)",
+    "odds_force_pyrrhic_success": "Pyrrhussieg erzwingen",
     "odds_always_fail": "Immer Fehlschlag (0%)",
     "odds_force_crit_success": "Kritischen Erfolg erzwingen",
     "odds_force_crit_failure": "Kritischen Fehlschlag erzwingen",
@@ -3433,8 +3434,10 @@
     "chance": "Erfolgschance",
     "crit_fail": "Krit. Patzer",
     "fail": "Misserfolg",
+    "pyrrhic_success": "Pyrrhussieg",
     "success": "Erfolg",
     "crit_success": "Krit. Erfolg",
+    "softened_by_luck": "Durch Glück abgemildert",
     "stealth_mode": "Schleichprobe",
     "hit_chance_mode": "Trefferchance",
     "debug_mode": "Überschrieben",
@@ -3448,7 +3451,8 @@
     "source_armor_noise": "Rüstungslärm",
     "source_companions": "Gefährten",
     "source_etiquette": "Etikette",
-    "source_urgency": "Zeitdruck"
+    "source_urgency": "Zeitdruck",
+    "source_creative_approach": "Kreativer Ansatz"
   },
   "prose_peek": {
     "type_npc": "Charakter",
@@ -4793,5 +4797,8 @@
       "controller": "Kontrolleur",
       "brawler": "Raufbold"
     }
+  },
+  "story_feed": {
+    "tier_pyrrhic_success": "PYRRHUSSIEG"
   }
 }

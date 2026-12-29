@@ -1432,6 +1432,7 @@
     "sandbox_overrides": "Nadpisania piaskownicy programisty",
     "odds_normal": "Normalne (Standardowe szanse)",
     "odds_always_succeed": "Zawsze sukces (100%)",
+    "odds_force_pyrrhic_success": "Wymuś pyrrusowy sukces",
     "odds_always_fail": "Zawsze porażka (0%)",
     "odds_force_crit_success": "Wymuś krytyczny sukces",
     "odds_force_crit_failure": "Wymuś krytyczną porażkę",
@@ -3433,8 +3434,10 @@
     "chance": "Szansa sukcesu",
     "crit_fail": "Kryt. porażka",
     "fail": "Porażka",
+    "pyrrhic_success": "Pyrrusowy",
     "success": "Sukces",
     "crit_success": "Kryt. sukces",
+    "softened_by_luck": "Złagodzone przez szczęście",
     "stealth_mode": "Test skradania",
     "hit_chance_mode": "Szansa trafienia",
     "debug_mode": "Nadpisanie",
@@ -3448,7 +3451,8 @@
     "source_armor_noise": "Hałas pancerza",
     "source_companions": "Towarzysze",
     "source_etiquette": "Etykieta",
-    "source_urgency": "Pośpiech"
+    "source_urgency": "Pośpiech",
+    "source_creative_approach": "Kreatywne podejście"
   },
   "prose_peek": {
     "type_npc": "Postać",
@@ -4793,5 +4797,8 @@
       "controller": "Kontroler",
       "brawler": "Awanturnik"
     }
+  },
+  "story_feed": {
+    "tier_pyrrhic_success": "PYRRUSOWY SUKCES"
   }
 }
