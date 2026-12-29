@@ -827,8 +827,8 @@ def _is_protected_capture_target(e_obj: Mapping[str, Any]) -> bool:
     return (int(e_obj.get("hp", 100) or 0) / max(1, int(e_obj.get("max_hp", 100) or 100))) <= sub_pct
 
 
-def _classify_civilian_weapon_channel(weapon_meta: Mapping[str, Any]) -> tuple[bool, bool, str]:
-    """Return `(is_non_mundane, has_elem_portion, primary_channel)` for Civilian Unawakened rules."""
+def _classify_civilian_weapon_channel(weapon_meta: Mapping[str, Any]) -> tuple[bool, bool, str, float]:
+    """Return `(is_non_mundane, has_elem_portion, primary_channel, elem_convert_pct)` for Civilian Unawakened rules."""
     all_types = list(weapon_meta.get("attack_types") or ())
     active_type = all_types[0] if all_types else None
     profiles = weapon_meta.get("attack_profiles") or {}
@@ -853,14 +853,20 @@ def _classify_civilian_weapon_channel(weapon_meta: Mapping[str, Any]) -> tuple[b
         or weapon_meta.get("is_elemental_flask")
     )
     has_elem_portion = primary_is_elem or conv_is_elem
+    if primary_is_elem:
+        eff_conv_pct = 1.0
+    elif conv_is_elem:
+        eff_conv_pct = min(1.0, max(0.0, float(convert_pct)))
+    else:
+        eff_conv_pct = 0.0
     is_non_mundane = (
         primary_is_elem
-        or (conv_is_elem and convert_pct >= 1.0)
+        or (conv_is_elem and eff_conv_pct >= 1.0)
         or explicit_infused
         or anom_elem not in ("", "physical", "ballistic", "none")
     )
     primary_channel = convert_type if conv_is_elem else chosen_dmg_type
-    return is_non_mundane, has_elem_portion, primary_channel
+    return is_non_mundane, has_elem_portion, primary_channel, eff_conv_pct
 
 
 def _extract_equipped_items_list(comp: Mapping[str, Any]) -> Optional[List[Dict[str, Any]]]:
@@ -913,7 +919,7 @@ def resolve_civilian_unawakened_turn(
     weapon_src = comp.get("weapon_profile")
     weapon = dict(weapon_src) if isinstance(weapon_src, Mapping) else resolve_civilian_weapon_profile(role_txt, seed_str=comp_name)
     w_name = str(weapon.get("name") or "Improvised Object")
-    is_non_mundane, has_elem_portion, primary_channel = _classify_civilian_weapon_channel(weapon)
+    is_non_mundane, has_elem_portion, primary_channel, eff_conv_pct = _classify_civilian_weapon_channel(weapon)
     is_incorp = is_incorporeal_combatant(target_m)
 
     if is_incorp and not has_elem_portion:
@@ -1005,8 +1011,19 @@ def resolve_civilian_unawakened_turn(
     dmg = int(tres.get("damage", 0) or 0)
     t_hp = int(target_m.get("hp", 100) or 0)
     is_anom_target = is_supernatural_anomalous_entity(target_m)
+    is_partial_elem_corp = bool(
+        is_anom_target and not is_non_mundane and not is_incorp and 0.0 < eff_conv_pct < 1.0
+    )
+    is_pure_mundane_corp = bool(
+        is_anom_target and not is_non_mundane and not is_incorp and eff_conv_pct <= 0.0
+    )
+    is_incorp_elem_surviving = bool(is_incorp and has_elem_portion)
 
-    if dmg > 0 and is_anom_target and not is_non_mundane:
+    if dmg > 0 and is_partial_elem_corp:
+        # Halve only the mundane share; the converted elemental share deals full damage.
+        civ_dmg_mult = (1.0 - eff_conv_pct) * 0.50 + eff_conv_pct
+        civ_dmg = max(1, int(round(dmg * civ_dmg_mult)))
+    elif dmg > 0 and is_pure_mundane_corp:
         civ_dmg = max(1, int(round(dmg * 0.50)))
     elif dmg > 0:
         civ_dmg = max(1, dmg)
@@ -1021,12 +1038,18 @@ def resolve_civilian_unawakened_turn(
     ret = apply_damage_fn(target_m, civ_dmg)
     actual = int(ret) if isinstance(ret, int) else civ_dmg
 
-    if is_anom_target and not is_non_mundane:
+    if is_pure_mundane_corp:
         combat_log.append(
             f"🔫 **{comp_name}** (*Civilian — {w_name}*) struck **{target_m['name']}**: "
             f"Dealt **{actual} chip damage** *(Unawakened: mundane weapon -50% vs. anomaly)*."
         )
-    elif is_anom_target and is_non_mundane:
+    elif is_partial_elem_corp:
+        combat_log.append(
+            f"🔫 **{comp_name}** (*Civilian — {w_name}*) struck **{target_m['name']}** "
+            f"({primary_channel.title()} partial): Dealt **{actual} chip damage** "
+            f"*(Unawakened: mundane share -50% vs. anomaly)*."
+        )
+    elif is_anom_target and (is_non_mundane or is_incorp_elem_surviving):
         combat_log.append(
             f"✨ **{comp_name}** (*Civilian — {w_name}*) struck **{target_m['name']}** "
             f"({primary_channel.title()} channel): Dealt **{actual} damage**."
