@@ -10,12 +10,14 @@ from db.core.module_proxy import install_submodule_proxy as _install_submodule_p
 
 from . import (
     contact_updates as _contact_updates_mod,
+    enemy_promotion as _enemy_promotion_mod,
     helpers as _helpers_mod,
     milestones_ripples as _milestones_ripples_mod,
     post_turn as _post_turn_mod,
     pre_turn as _pre_turn_mod,
     pre_turn_factions as _pre_turn_factions_mod,
 )
+from .enemy_promotion import promote_enemy_to_npc
 from .helpers import (
     _is_child_npc_for_social,
     _promote_roster_npc_to_contact,
@@ -28,6 +30,7 @@ from .pre_turn import resolve_pre_turn_social_and_disclosures
 _SUBMODULES = (
     _helpers_mod,
     _contact_updates_mod,
+    _enemy_promotion_mod,
     _milestones_ripples_mod,
     _post_turn_mod,
     _pre_turn_factions_mod,
@@ -37,6 +40,7 @@ _SUBMODULE_NAMES = frozenset(
     {
         "helpers",
         "contact_updates",
+        "enemy_promotion",
         "milestones_ripples",
         "post_turn",
         "pre_turn_factions",
@@ -58,4 +62,5 @@ __all__ = [
     "_resolve_social_npc_age_group",
     "_is_child_npc_for_social",
     "_promote_roster_npc_to_contact",
+    "promote_enemy_to_npc",
 ]
