@@ -1,0 +1,580 @@
+[
+  {
+    "species_id": "fantasy_goblin",
+    "display_name": "Goblin",
+    "genre_family": "fantasy",
+    "legacy_template_names": ["Goblin Skirmisher"],
+    "locales": {
+      "en": {"name": "Goblin", "lore": "Wiry, opportunistic tunnel-raiders who overwhelm lone travelers with numbers and dirty tricks."},
+      "pl": {"name": "Goblin", "lore": "Żylasti, podstępni najeźdźcy z tuneli, którzy przytłaczają samotnych wędrowców liczebnością i brudnymi sztuczkami."},
+      "ms": {"name": "Goblin", "lore": "Penyerbu terowong yang kurus dan licik, mengalahkan pengembara dengan bilangan ramai serta helah kotor."},
+      "de": {"name": "Goblin", "lore": "Drahtige, opportunistische Tunnelräuber, die einsame Reisende mit Überzahl und miesen Tricks überfallen."},
+      "zh": {"name": "哥布林", "lore": "瘦小狡诈的地道劫匪，擅长以数量与阴招围剿孤身旅人。"}
+    },
+    "physiology": {"lineage": "goblinoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "small", "locomotion": "bipedal", "essence": "mundane"},
+    "nature": {"temperament": "opportunistic", "activity_window": "nocturnal", "biomes": ["wilderness", "dungeon", "ruins", "forest", "caves"], "seasonal_tags": ["temperate", "nocturnal"], "weather_affinity": ["fog", "overcast"], "social_structure": "warband", "morale_profile": {"band": "cautious", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "broken_speech", "tactical_intellect": "cunning"},
+    "appearance_profile": {
+      "builds": ["hunched and wiry", "lean and sinewy", "compact and scarred"],
+      "surfaces": ["mottled moss-green skin", "soot-smudged olive hide", "ash-gray scarified skin"],
+      "features": ["sharp yellow eyes and notched ears", "crooked grinning fangs", "bandaged talons and soot streaks"],
+      "sensory_tells": ["smells of damp iron and tallow", "nervous teeth-clicking", "low rasping chuckles"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"AGI": 1, "LUK": 1, "STR": -1, "END": -1},
+      "hp_scale": 0.9,
+      "allowed_roles": {"skirmisher": 40, "marksman": 30, "stalker": 15, "caster": 10, "brute": 5},
+      "role_essence_overrides": {"caster": "primal"},
+      "weapon_constraints": {"allowed_archetypes": ["dagger", "shortsword", "cleaver", "spear", "bow", "crossbow", "throwing", "mace"], "caster_archetypes": ["wand", "staff"], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": ["clothes", "leather"], "allow_shield": true},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.25, "families": ["healing", "throwable"]},
+      "canonical_resistances": [],
+      "canonical_weaknesses": ["fire"],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "goblin_ankle_slash", "name": "Ankle-Hobble", "category": "attack", "intent_code": "ambush", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.1, "damage_type": "physical", "attack_subtype": "slash", "status_ailment": "Slowed [2 turns]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "goblinoid"
+  },
+  {
+    "species_id": "fantasy_orc",
+    "display_name": "Orc",
+    "genre_family": "fantasy",
+    "legacy_template_names": ["Orc Marauder"],
+    "locales": {
+      "en": {"name": "Orc", "lore": "Broad-shouldered warband raiders who prize scars, loud steel, and brutal frontline momentum."},
+      "pl": {"name": "Ork", "lore": "Szerokobarcy najeźdźcy wojenni ceniący blizny, ciężką stal i brutalny impet pierwszej linii."},
+      "ms": {"name": "Orc", "lore": "Pahlawan perang berbahu lebar yang menghargai parut, keluli berat, dan serangan barisan hadapan yang ganas."},
+      "de": {"name": "Ork", "lore": "Breitschultrige Kriegsbanden-Räuber, die Narben, schweren Stahl und gnadenlose Wucht verehren."},
+      "zh": {"name": "兽人", "lore": "肩宽体壮的战帮劫掠者，崇尚伤疤、重钢与蛮横的正面冲锋。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "large", "locomotion": "bipedal", "essence": "mundane"},
+    "nature": {"temperament": "aggressive", "activity_window": "any", "biomes": ["wilderness", "mountains", "ruins", "plains"], "seasonal_tags": ["temperate"], "weather_affinity": ["any"], "social_structure": "warband", "morale_profile": {"band": "pack_loyal", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "cunning"},
+    "appearance_profile": {
+      "builds": ["broad-shouldered and towering", "thick-necked and corded with muscle", "heavy-set and battle-scarred"],
+      "surfaces": ["scar-lined slate-green skin", "war-painted olive hide", "ash-dusted bark-brown skin"],
+      "features": ["jagged lower tusks bound with iron", "braided topknot threaded with rings", "knotted knuckles and burn scars"],
+      "sensory_tells": ["deep chesty growls", "heavy stomp of iron-shod boots", "acrid reek of tallow and rusted steel"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"STR": 2, "END": 1, "INT": -1, "CHA": -1},
+      "hp_scale": 1.15,
+      "allowed_roles": {"brute": 45, "vanguard": 25, "skirmisher": 20, "marksman": 10},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["axe", "greatsword", "cleaver", "warhammer", "mace", "spear", "bow"], "caster_archetypes": ["staff"], "max_mass": "heavy"},
+      "armor_constraints": {"allowed_archetypes": ["leather", "chainmail", "lamellar", "plate"], "allow_shield": true},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.25, "families": ["healing", "buff"]},
+      "canonical_resistances": [],
+      "canonical_weaknesses": ["psychic"],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "orc_cleave_roar", "name": "Tusk-Breaker Cleave", "category": "attack", "intent_code": "heavy", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.25, "damage_type": "physical", "attack_subtype": "slash", "status_ailment": "Demoralized [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "orcish"
+  },
+  {
+    "species_id": "fantasy_bandit",
+    "display_name": "Bandit",
+    "genre_family": "fantasy",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Bandit", "lore": "Desperate cutthroats and deserters who levy bloody tolls along isolated trade roads."},
+      "pl": {"name": "Bandyta", "lore": "Zdesperowani rzezimieszki i dezerterzy pobierający krwawe myto na odludnych szlakach handlowych."},
+      "ms": {"name": "Penyamun", "lore": "Penjenayah terdesak dan askar belot yang memeras ugut di jalan perdagangan terpencil."},
+      "de": {"name": "Bandit", "lore": "Verzweifelte Halsabschneider und Deserteure, die an abgelegenen Handelsstraßen blutigen Wegzoll eintreiben."},
+      "zh": {"name": "盗匪", "lore": "在偏远商路上强征血税的亡命徒与逃兵。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "mundane"},
+    "nature": {"temperament": "opportunistic", "activity_window": "any", "biomes": ["road", "forest", "wilderness", "urban"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "gang", "morale_profile": {"band": "cautious", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "disciplined"},
+    "appearance_profile": {
+      "builds": ["lean and weather-beaten", "stocky and broad-hipped", "wiry with watchful posture"],
+      "surfaces": ["sun-baked mud-flecked skin", "weathered freckled complexion", "stubbled road-worn face"],
+      "features": ["faded hood pulled low", "mismatched leather straps and coin pouch", "old rope burn across one wrist"],
+      "sensory_tells": ["whistled lookout signals", "creak of oiled saddle leather", "stale smoke and wet wool"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"AGI": 1, "PER": 1, "INT": -1},
+      "hp_scale": 0.95,
+      "allowed_roles": {"skirmisher": 35, "marksman": 30, "stalker": 15, "brute": 10, "support": 10},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["shortsword", "dagger", "arming_sword", "axe", "bow", "crossbow", "throwing"], "caster_archetypes": ["wand"], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": ["clothes", "leather", "chainmail"], "allow_shield": true},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.25, "families": ["healing", "throwable"]},
+      "canonical_resistances": [],
+      "canonical_weaknesses": [],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "bandit_pocket_sand", "name": "Cinder-Dust Feint", "category": "debuff", "intent_code": "ambush", "mana_cost": 0, "cooldown": 3, "damage_mult": 0.85, "damage_type": "physical", "status_ailment": "Blinded [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "urban_modern"
+  },
+  {
+    "species_id": "fantasy_skeleton",
+    "display_name": "Skeleton",
+    "genre_family": "fantasy",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Skeleton", "lore": "Dry-boned foot soldiers animated by necromantic wards to hold ruined walls forever."},
+      "pl": {"name": "Szkielet", "lore": "Suchokostni piechurzy ożywieni nekromantycznymi pieczęciami, by wiecznie strzec ruin."},
+      "ms": {"name": "Rangka", "lore": "Askar tulang kering yang dibangkitkan oleh sihir nekromansi untuk mengawal runtuhan selama-lamanya."},
+      "de": {"name": "Skelett", "lore": "Ausgetrocknete Knochensoldaten, belebt von nekromantischen Siegeln, um Ruinen auf ewig zu bewachen."},
+      "zh": {"name": "骷髅兵", "lore": "被死灵咒印驱使的枯骨士兵，永世守卫倾颓古墙。"}
+    },
+    "physiology": {"lineage": "undead", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "occult"},
+    "nature": {"temperament": "territorial", "activity_window": "nocturnal", "biomes": ["dungeon", "crypt", "ruins"], "seasonal_tags": ["any"], "weather_affinity": ["fog"], "social_structure": "garrison", "morale_profile": {"band": "mindless", "can_surrender": false}},
+    "cognition": {"sapience": "mindless", "communication": "silent", "tactical_intellect": "feral"},
+    "appearance_profile": {
+      "builds": ["gaunt rattling frame", "tall brittle ribcage", "stooped ossuary soldier"],
+      "surfaces": ["yellowed cracked bone", "ash-charred femurs", "moss-stained ancient ivory"],
+      "features": ["hollow sockets lit by pale sparks", "rusted chain scraps tangled in ribs", "jaw hinged open in silent snarl"],
+      "sensory_tells": ["dry clatter of vertebrae", "chill draft smelling of old dust", "scraping rusted iron"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "never",
+      "stat_bias": {"AGI": 1, "CHA": -2, "INT": -2},
+      "hp_scale": 0.85,
+      "allowed_roles": {"vanguard": 40, "skirmisher": 35, "marksman": 25},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["shortsword", "arming_sword", "spear", "bow", "mace"], "caster_archetypes": ["wand"], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": ["clothes", "chainmail", "plate"], "allow_shield": true},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["ice"],
+      "canonical_weaknesses": ["holy", "fire"],
+      "canonical_immunities": ["bio"],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "skeleton_lock_shield", "name": "Rattling Shield Wall", "category": "defend", "intent_code": "defensive", "mana_cost": 0, "cooldown": 3, "damage_mult": 0.0, "damage_type": "physical", "status_ailment": "Fortified [2 turns]", "target_type": "self"}]
+    },
+    "name_culture": "gothic_undead"
+  },
+  {
+    "species_id": "fantasy_shade_knight",
+    "display_name": "Shade Knight",
+    "genre_family": "fantasy",
+    "legacy_template_names": ["Ward-Bound Shade Knight"],
+    "locales": {
+      "en": {"name": "Shade Knight", "lore": "Hollow-helmed oathbreakers fused to blackened plate and cursed to guard forbidden vaults."},
+      "pl": {"name": "Cienisty Rycerz", "lore": "Wiarołomcy w pustych hełmach wrośnięci w poczerniałą zbroję, przeklęci, by strzec zakazanych krypt."},
+      "ms": {"name": "Kesatria Bayang", "lore": "Pemungkir sumpah berketopong kosong yang sebati dengan perisai hitam dan disumpah mengawal bilik kebal terlarang."},
+      "de": {"name": "Schattenritter", "lore": "Hohlbehelmte Eidbrecher, verschmolzen mit geschwärztem Plattenpanzer und verflucht, verbotene Gewölbe zu hüten."},
+      "zh": {"name": "暗影骑士", "lore": "与焦黑重甲融为一体的空盔誓约背叛者，受诅咒永守禁断秘库。"}
+    },
+    "physiology": {"lineage": "undead", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "large", "locomotion": "bipedal", "essence": "occult"},
+    "nature": {"temperament": "territorial", "activity_window": "any", "biomes": ["dungeon", "crypt", "ruins"], "seasonal_tags": ["any"], "weather_affinity": ["fog", "night"], "social_structure": "solitary", "morale_profile": {"band": "fanatical", "can_surrender": false}},
+    "cognition": {"sapience": "sapient", "communication": "hollow_whisper", "tactical_intellect": "disciplined"},
+    "appearance_profile": {
+      "builds": ["broad armored juggernaut", "tall gaunt sentinel", "imposing hunched plate-wearer"],
+      "surfaces": ["blackened ward-etched iron plate", "pitted frost-rimmed steel", "shadow-seeping gorget seams"],
+      "features": ["visor leaking cold gray mist", "tattered burial tabard", "chains welded to gauntlets"],
+      "sensory_tells": ["metallic echo without breath", "freezing chill in the air", "heavy rhythmic gauntlets"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"STR": 1, "END": 2, "AGI": -1, "CHA": -1},
+      "hp_scale": 1.2,
+      "allowed_roles": {"brute": 40, "vanguard": 45, "caster": 15},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["greatsword", "longsword", "bastard_sword", "polearm", "warhammer", "mace"], "caster_archetypes": ["staff"], "max_mass": "heavy"},
+      "armor_constraints": {"allowed_archetypes": ["plate", "chainmail"], "allow_shield": true},
+      "consumable_policy": {"min_tier": 4, "chance_t2": 0.0, "families": ["buff"]},
+      "canonical_resistances": ["dark", "ice"],
+      "canonical_weaknesses": ["holy", "fire"],
+      "canonical_immunities": ["bio"],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "shade_ward_cleave", "name": "Black-Oath Sweep", "category": "attack", "intent_code": "heavy", "mana_cost": 10, "cooldown": 3, "damage_mult": 1.35, "damage_type": "dark", "status_ailment": "Weakened [2 turns]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "gothic_undead"
+  },
+  {
+    "species_id": "fantasy_dire_wolf",
+    "display_name": "Dire Wolf",
+    "genre_family": "fantasy",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Dire Wolf", "lore": "Horse-sized pack hunters with frost-thick pelts and bone-cracking jaws."},
+      "pl": {"name": "Złowrogi Wilk", "lore": "Ogromni stadni łowcy wielkości konia o grubych futrach i szczękach łamiących kości."},
+      "ms": {"name": "Serigala Gergasi", "lore": "Pemburu berkumpulan sebesar kuda dengan bulu tebal dan rahang pematah tulang."},
+      "de": {"name": "Schattenwolf", "lore": "Pferdegroße Rudeljäger mit dichtem Fell und knochenbrechenden Kiefern."},
+      "zh": {"name": "恐狼", "lore": "体型如马的群猎巨狼，披着厚毛并拥有咬碎骨头的巨颚。"}
+    },
+    "physiology": {"lineage": "canid", "body_plan": "quadruped", "physicality": "corporeal", "size_class": "large", "locomotion": "quadruped", "essence": "mundane"},
+    "nature": {"temperament": "predatory", "activity_window": "nocturnal", "biomes": ["forest", "wilderness", "mountains", "plains"], "seasonal_tags": ["winter", "temperate"], "weather_affinity": ["snow", "fog"], "social_structure": "pack", "morale_profile": {"band": "pack_loyal", "can_surrender": false}},
+    "cognition": {"sapience": "animal", "communication": "growls", "tactical_intellect": "cunning"},
+    "appearance_profile": {
+      "builds": ["broad-chested lupine frame", "long-legged loping stalker", "scarred alpha build"],
+      "surfaces": ["bristling iron-gray pelt", "frost-tipped obsidian fur", "blood-matted winter coat"],
+      "features": ["amber predatory eyes", "notched ears and steaming muzzle", "yellow bone-shearing fangs"],
+      "sensory_tells": ["low vibrating snarl", "heavy steaming breath", "musk of wet pine and iron"]
+    },
+    "combat_chassis": {
+      "gear_mode": "anatomical",
+      "npc_capable_default": "never",
+      "stat_bias": {"STR": 1, "AGI": 1, "PER": 1, "INT": -2},
+      "hp_scale": 1.0,
+      "allowed_roles": {"stalker": 50, "skirmisher": 35, "brute": 15},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": [], "caster_archetypes": [], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": [], "allow_shield": false},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["ice"],
+      "canonical_weaknesses": ["fire"],
+      "canonical_immunities": [],
+      "salvage_drops": [{"name": "Dire Wolf Fang", "item_type": "material", "value_tier": 2, "locales": {"en": "Dire Wolf Fang", "pl": "Kieł Złowrogiego Wilka", "ms": "Taring Serigala Gergasi", "de": "Schattenwolf-Reißzahn", "zh": "恐狼獠牙"}}],
+      "signature_moves": [{"id": "dire_wolf_pounce", "name": "Pack Pounce", "category": "attack", "intent_code": "ambush", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.2, "damage_type": "physical", "attack_subtype": "thrust", "status_ailment": "Bleeding [2 turns]", "target_type": "single_enemy"}]
+    },
+    "anatomical_profile": {
+      "natural_weapons": [{"name": "Rending Fangs", "attack_types": ["thrust", "slash"], "damage_types": {"physical": 1.0}, "range_band": "melee", "crit_bonus": 6, "armor_penetration": 0.1, "on_hit_status": "Bleeding [2 turns]"}],
+      "natural_armor": {"name": "Thick Pelt", "armor_type": "leather", "base_dt": 6, "base_magic_dt": 2, "type_dt": {"ice": 6, "fire": -4, "physical": 1}, "block_chance": 0, "eva_bonus": 4}
+    },
+    "name_culture": "goblinoid"
+  },
+  {
+    "species_id": "fantasy_giant_spider",
+    "display_name": "Giant Spider",
+    "genre_family": "fantasy",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Giant Spider", "lore": "Web-spinning ambush predators that drop silently from cavern vaults and dead pines."},
+      "pl": {"name": "Wielki Pająk", "lore": "Drapieżniki tkające sieci, spadające bezszelestnie ze sklepień jaskiń i martwych sosen."},
+      "ms": {"name": "Labah-labah Gergasi", "lore": "Pemangsa serang hendap penenun sawang yang turun senyap dari siling gua dan pokok mati."},
+      "de": {"name": "Riesenspinne", "lore": "Netzspinnende Lauerjäger, die lautlos von Höhlendecken und toten Kiefern herabfallen."},
+      "zh": {"name": "巨型蜘蛛", "lore": "织网伏击的掠食者，从洞窟穹顶与枯松间无声垂落。"}
+    },
+    "physiology": {"lineage": "beast", "body_plan": "arachnid", "physicality": "corporeal", "size_class": "medium", "locomotion": "multi_legged", "essence": "primal"},
+    "nature": {"temperament": "ambush", "activity_window": "nocturnal", "biomes": ["caves", "forest", "dungeon", "swamp"], "seasonal_tags": ["summer", "temperate"], "weather_affinity": ["fog"], "social_structure": "solitary", "morale_profile": {"band": "mindless", "can_surrender": false}},
+    "cognition": {"sapience": "animal", "communication": "chittering", "tactical_intellect": "feral"},
+    "appearance_profile": {
+      "builds": ["bulging abdomen and spindly legs", "low flattened burrower", "long-limbed canopy hunter"],
+      "surfaces": ["glossy charcoal chitin", "mottled mossy carapace", "bristling russet exoskeleton"],
+      "features": ["cluster of glistening black eyes", "dripping curved chelicerae", "pale silk clinging to joints"],
+      "sensory_tells": ["dry clicking of mandibles", "soft rustle of silk threads", "acrid tang of venom"]
+    },
+    "combat_chassis": {
+      "gear_mode": "anatomical",
+      "npc_capable_default": "never",
+      "stat_bias": {"AGI": 1, "PER": 1, "CHA": -2},
+      "hp_scale": 0.9,
+      "allowed_roles": {"stalker": 60, "controller": 25, "swarmer": 15},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": [], "caster_archetypes": [], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": [], "allow_shield": false},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["bio"],
+      "canonical_weaknesses": ["fire"],
+      "canonical_immunities": [],
+      "salvage_drops": [{"name": "Venom Sac", "item_type": "material", "value_tier": 1, "locales": {"en": "Venom Sac", "pl": "Worek Jadowy", "ms": "Kantung Bisa", "de": "Giftdrüse", "zh": "毒囊"}}],
+      "signature_moves": [{"id": "spider_silk_snare", "name": "Silk-Snare Spray", "category": "debuff", "intent_code": "ambush", "mana_cost": 0, "cooldown": 3, "damage_mult": 0.7, "damage_type": "bio", "status_ailment": "Slowed [2 turns]", "target_type": "single_enemy"}]
+    },
+    "anatomical_profile": {
+      "natural_weapons": [{"name": "Venomous Chelicerae", "attack_types": ["thrust"], "damage_types": {"physical": 0.65, "bio": 0.35}, "range_band": "melee", "crit_bonus": 5, "armor_penetration": 0.12, "on_hit_status": "Poisoned [2 turns]"}],
+      "natural_armor": {"name": "Bristled Chitin", "armor_type": "leather", "base_dt": 5, "base_magic_dt": 3, "type_dt": {"bio": 6, "fire": -6}, "block_chance": 0, "eva_bonus": 6}
+    },
+    "name_culture": "eldritch_anomaly"
+  },
+  {
+    "species_id": "fantasy_gargoyle",
+    "display_name": "Gargoyle",
+    "genre_family": "fantasy",
+    "legacy_template_names": ["Riftbound Gargoyle"],
+    "locales": {
+      "en": {"name": "Gargoyle", "lore": "Stone-winged guardians bound to parapets and rifts until intruders draw close."},
+      "pl": {"name": "Gargulec", "lore": "Kamiennoskrzydli strażnicy przykuci do blanków i szczelin, dopóki intruzi się nie zbliżą."},
+      "ms": {"name": "Gargoyle", "lore": "Penjaga bersayap batu yang terikat pada tembok dan rekahan sehingga penceroboh menghampiri."},
+      "de": {"name": "Gargoyle", "lore": "Steingeflügelte Wächter, an Zinnen und Risse gebunden, bis Eindringlinge sich nähern."},
+      "zh": {"name": "石像鬼", "lore": "栖伏于垛口与裂隙旁的石翼守卫，见入侵者方才苏醒。"}
+    },
+    "physiology": {"lineage": "construct", "body_plan": "winged_humanoid", "physicality": "corporeal", "size_class": "large", "locomotion": "winged", "essence": "arcane"},
+    "nature": {"temperament": "territorial", "activity_window": "nocturnal", "biomes": ["ruins", "cathedral", "mountains", "dungeon"], "seasonal_tags": ["any"], "weather_affinity": ["rain", "storm"], "social_structure": "garrison", "morale_profile": {"band": "fanatical", "can_surrender": false}},
+    "cognition": {"sapience": "instinctual", "communication": "silent", "tactical_intellect": "disciplined"},
+    "appearance_profile": {
+      "builds": ["hulking hunched stone silhouette", "broad-winged crouch", "angular chisel-carved frame"],
+      "surfaces": ["rain-slicked granite", "cracked basalt threaded with arcane dust", "lichen-dusted limestone"],
+      "features": ["folded batlike stone wings", "glowing carved rune-eyes", "snarling rain-spout fangs"],
+      "sensory_tells": ["grinding shift of heavy slate", "sudden rush of stone-feathered wind", "sharp crack of pebbles"]
+    },
+    "combat_chassis": {
+      "gear_mode": "anatomical",
+      "npc_capable_default": "never",
+      "stat_bias": {"END": 2, "STR": 1, "AGI": -1, "CHA": -2},
+      "hp_scale": 1.2,
+      "allowed_roles": {"vanguard": 60, "brute": 25, "stalker": 15},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": [], "caster_archetypes": [], "max_mass": "heavy"},
+      "armor_constraints": {"allowed_archetypes": [], "allow_shield": false},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["physical", "wind"],
+      "canonical_weaknesses": ["electric", "earth"],
+      "canonical_immunities": ["psychic"],
+      "salvage_drops": [{"name": "Rune-Carved Granite Shard", "item_type": "material", "value_tier": 2, "locales": {"en": "Rune-Carved Granite Shard", "pl": "Odłamek Runicznego Granitu", "ms": "Serpihan Granit Berukir Runa", "de": "Runengranitsplitter", "zh": "铭文花岗岩碎片"}}],
+      "signature_moves": [{"id": "gargoyle_diving_slam", "name": "Parapet Dive", "category": "attack", "intent_code": "heavy", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.3, "damage_type": "physical", "attack_subtype": "blunt", "status_ailment": "Staggered [1 turn]", "target_type": "single_enemy"}]
+    },
+    "anatomical_profile": {
+      "natural_weapons": [{"name": "Granite Claws", "attack_types": ["slash", "blunt"], "damage_types": {"physical": 1.0}, "range_band": "melee", "crit_bonus": 4, "armor_penetration": 0.1}],
+      "natural_armor": {"name": "Carved Basalt Hide", "armor_type": "plate", "base_dt": 16, "base_magic_dt": 8, "type_dt": {"physical": 5, "electric": -6, "earth": -4}, "block_chance": 15, "eva_bonus": 2}
+    },
+    "name_culture": "arcane_fae"
+  },
+  {
+    "species_id": "fantasy_arcane_golem",
+    "display_name": "Arcane Golem",
+    "genre_family": "fantasy",
+    "legacy_template_names": ["Arcane Golem"],
+    "locales": {
+      "en": {"name": "Arcane Golem", "lore": "Towering rune-bound sentinels forged to siphon stray mana and crush trespassers."},
+      "pl": {"name": "Arkanyczny Golem", "lore": "Potężni strażnicy złączeni runami, wykuci do pochłaniania many i miażdżenia intruzów."},
+      "ms": {"name": "Golem Arkana", "lore": "Pengawal gergasi bertatah runa yang ditempa untuk menyerap mana dan menghancurkan penceroboh."},
+      "de": {"name": "Arkaner Golem", "lore": "Hochragende runengebundene Wächter, geschmiedet, um Mana aufzusaugen und Eindringlinge zu zermalmen."},
+      "zh": {"name": "奥术魔像", "lore": "由符文驱动的高大守卫，用以吸取魔力并碾碎闯入者。"}
+    },
+    "physiology": {"lineage": "construct", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "huge", "locomotion": "bipedal", "essence": "arcane"},
+    "nature": {"temperament": "territorial", "activity_window": "any", "biomes": ["dungeon", "ruins", "tower"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "solitary", "morale_profile": {"band": "mindless", "can_surrender": false}},
+    "cognition": {"sapience": "mindless", "communication": "silent", "tactical_intellect": "disciplined"},
+    "appearance_profile": {
+      "builds": ["monolithic broad torso", "floating-jointed colossus", "pillar-limbed slab giant"],
+      "surfaces": ["polished obsidian veined with violet runes", "bronze-banded marble blocks", "cracked crystalline armor"],
+      "features": ["whirring core crystal in chest cavity", "flat glyph-carved visor", "over-sized piston gauntlets"],
+      "sensory_tells": ["deep harmonic hum", "ozone snap of discharge runes", "earth-shaking footsteps"]
+    },
+    "combat_chassis": {
+      "gear_mode": "anatomical",
+      "npc_capable_default": "never",
+      "stat_bias": {"STR": 2, "END": 2, "INT": 1, "AGI": -2, "CHA": -2},
+      "hp_scale": 1.25,
+      "allowed_roles": {"caster": 45, "vanguard": 40, "brute": 15},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": [], "caster_archetypes": [], "max_mass": "heavy"},
+      "armor_constraints": {"allowed_archetypes": [], "allow_shield": false},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["arcane", "physical"],
+      "canonical_weaknesses": ["electric", "water"],
+      "canonical_immunities": ["psychic"],
+      "salvage_drops": [{"name": "Arcane Resonator Core", "item_type": "material", "value_tier": 3, "locales": {"en": "Arcane Resonator Core", "pl": "Rdzeń Rezonatora Arkana", "ms": "Teras Resonator Arkana", "de": "Arkaner Resonatorkern", "zh": "奥术共鸣核心"}}],
+      "signature_moves": [{"id": "golem_rune_beam", "name": "Glyph-Core Pulse", "category": "spell", "intent_code": "magic", "mana_cost": 14, "cooldown": 3, "damage_mult": 1.35, "damage_type": "arcane", "status_ailment": "Disrupted [1 turn]", "target_type": "single_enemy"}]
+    },
+    "anatomical_profile": {
+      "natural_weapons": [{"name": "Runed Stone Fist", "attack_types": ["blunt"], "damage_types": {"physical": 0.6, "arcane": 0.4}, "range_band": "melee", "crit_bonus": 2, "armor_penetration": 0.15}],
+      "natural_armor": {"name": "Rune-Laced Monolith", "armor_type": "plate", "base_dt": 18, "base_magic_dt": 14, "type_dt": {"arcane": 8, "physical": 4, "electric": -6}, "block_chance": 10, "eva_bonus": -4}
+    },
+    "name_culture": "arcane_fae"
+  },
+  {
+    "species_id": "fantasy_corrupted_treant",
+    "display_name": "Corrupted Treant",
+    "genre_family": "fantasy",
+    "legacy_template_names": ["Corrupted Treant"],
+    "locales": {
+      "en": {"name": "Corrupted Treant", "lore": "Ancient grove wardens twisted by blight into creaking towers of black sap and thorn."},
+      "pl": {"name": "Skażony Ent", "lore": "Starodawni strażnicy gajów wypaczeni przez zarazę w skrzypiące wieże czarnego soku i cierni."},
+      "ms": {"name": "Treant Tercemar", "lore": "Penjaga rimba purba yang diracuni wabak menjadi menara getah hitam dan duri berderit."},
+      "de": {"name": "Verderbter Baumhirte", "lore": "Uralte Hainwächter, von Fäulnis zu knarrenden Türmen aus schwarzem Harz und Dornen verdreht."},
+      "zh": {"name": "腐化树人", "lore": "被枯疫扭曲的古老林卫，化作渗出黑汁与荆棘的嘎响巨树。"}
+    },
+    "physiology": {"lineage": "plant", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "huge", "locomotion": "bipedal", "essence": "primal"},
+    "nature": {"temperament": "territorial", "activity_window": "any", "biomes": ["forest", "swamp", "wilderness"], "seasonal_tags": ["autumn", "spring"], "weather_affinity": ["rain"], "social_structure": "solitary", "morale_profile": {"band": "fanatical", "can_surrender": false}},
+    "cognition": {"sapience": "instinctual", "communication": "groaning_timber", "tactical_intellect": "feral"},
+    "appearance_profile": {
+      "builds": ["gnarled towering trunk", "sprawling knotted root-body", "hunched hollow oak"],
+      "surfaces": ["split bark oozing black sap", "blighted lichen-covered timber", "ash-gray thorny rind"],
+      "features": ["branches draped in dead moss", "amber rot-glow inside trunk knot", "root tendrils dragging soil"],
+      "sensory_tells": ["deep timber creaks", "cloying scent of wet mulch and rot", "falling dry needles"]
+    },
+    "combat_chassis": {
+      "gear_mode": "anatomical",
+      "npc_capable_default": "never",
+      "stat_bias": {"END": 2, "STR": 2, "AGI": -2, "LUK": -1},
+      "hp_scale": 1.25,
+      "allowed_roles": {"vanguard": 55, "brute": 30, "controller": 15},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": [], "caster_archetypes": [], "max_mass": "heavy"},
+      "armor_constraints": {"allowed_archetypes": [], "allow_shield": false},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["water", "earth"],
+      "canonical_weaknesses": ["fire"],
+      "canonical_immunities": [],
+      "salvage_drops": [{"name": "Blighted Sap Resin", "item_type": "material", "value_tier": 2, "locales": {"en": "Blighted Sap Resin", "pl": "Żywica Skażonego Soku", "ms": "Damar Getah Tercemar", "de": "Verderbtes Baumharz", "zh": "枯疫树胶"}}],
+      "signature_moves": [{"id": "treant_root_snare", "name": "Blight-Root Snare", "category": "debuff", "intent_code": "heavy", "mana_cost": 8, "cooldown": 3, "damage_mult": 1.15, "damage_type": "earth", "status_ailment": "Slowed [2 turns]", "target_type": "single_enemy"}]
+    },
+    "anatomical_profile": {
+      "natural_weapons": [{"name": "Thorned Bough", "attack_types": ["blunt", "slash"], "damage_types": {"physical": 0.8, "earth": 0.2}, "range_band": "reach", "crit_bonus": 0, "armor_penetration": 0.05}],
+      "natural_armor": {"name": "Ironwood Bark", "armor_type": "plate", "base_dt": 15, "base_magic_dt": 9, "type_dt": {"water": 8, "earth": 6, "fire": -10}, "block_chance": 10, "eva_bonus": -6}
+    },
+    "name_culture": "arcane_fae"
+  },
+  {
+    "species_id": "fantasy_void_specter",
+    "display_name": "Void Specter",
+    "genre_family": "fantasy",
+    "legacy_template_names": ["Void Specter"],
+    "locales": {
+      "en": {"name": "Void Specter", "lore": "Shivering remnants torn from forgotten oaths that drink warmth and light from living halls."},
+      "pl": {"name": "Widmo Pustki", "lore": "Drżące szczątki wyrwane z zapomnianych przysiąg, wysysające ciepło i światło."},
+      "ms": {"name": "Hantu Kekosongan", "lore": "Sisa gementar dari sumpah silam yang menyerap kehangatan dan cahaya."},
+      "de": {"name": "Leerengeist", "lore": "Zitternde Überreste vergessener Eide, die Wärme und Licht aus den Hallen der Lebenden trinken."},
+      "zh": {"name": "虚空幽灵", "lore": "自遗忘誓言中撕裂的寒颤残影，吞噬生者厅堂的温度与光亮。"}
+    },
+    "physiology": {"lineage": "spirit", "body_plan": "amorphous_humanoid", "physicality": "non_corporeal", "size_class": "medium", "locomotion": "phasing", "essence": "occult"},
+    "nature": {"temperament": "predatory", "activity_window": "nocturnal", "biomes": ["crypt", "dungeon", "ruins"], "seasonal_tags": ["winter"], "weather_affinity": ["fog"], "social_structure": "solitary", "morale_profile": {"band": "mindless", "can_surrender": false}},
+    "cognition": {"sapience": "instinctual", "communication": "hollow_whisper", "tactical_intellect": "cunning"},
+    "appearance_profile": {
+      "builds": ["tattered drifting silhouette", "elongated hollow shroud", "flickering half-formed bust"],
+      "surfaces": ["translucent ink-black mist", "pale frost-blue veil", "shredded starless smoke"],
+      "features": ["two pinpoints of cold violet light", "trailing ribboned sleeves", "unhinged weeping mask"],
+      "sensory_tells": ["sudden frost on metal", "distant reversed sighing", "candle flames bowing inward"]
+    },
+    "combat_chassis": {
+      "gear_mode": "anatomical",
+      "npc_capable_default": "never",
+      "stat_bias": {"INT": 2, "PER": 1, "STR": -2, "END": -1},
+      "hp_scale": 0.9,
+      "allowed_roles": {"caster": 55, "controller": 30, "stalker": 15},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": [], "caster_archetypes": [], "max_mass": "light"},
+      "armor_constraints": {"allowed_archetypes": [], "allow_shield": false},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["physical", "ballistic", "dark"],
+      "canonical_weaknesses": ["holy", "arcane", "energy"],
+      "canonical_immunities": ["bio"],
+      "salvage_drops": [{"name": "Void-Touched Ectoplasm", "item_type": "material", "value_tier": 2, "locales": {"en": "Void-Touched Ectoplasm", "pl": "Ektoplazma Pustki", "ms": "Ektoplasma Kekosongan", "de": "Leeren-Ektoplasma", "zh": "虚空灵质"}}],
+      "signature_moves": [{"id": "specter_soul_chill", "name": "Hollow Chill", "category": "spell", "intent_code": "magic", "mana_cost": 12, "cooldown": 2, "damage_mult": 1.2, "damage_type": "dark", "status_ailment": "Weakened [2 turns]", "target_type": "single_enemy"}]
+    },
+    "anatomical_profile": {
+      "natural_weapons": [{"name": "Phantom Touch", "attack_types": ["ranged"], "damage_types": {"dark": 0.7, "ice": 0.3}, "range_band": "melee", "crit_bonus": 5, "armor_penetration": 0.25}],
+      "natural_armor": {"name": "Insubstantial Shroud", "armor_type": "magic_robe", "base_dt": 4, "base_magic_dt": 10, "type_dt": {"physical": 8, "holy": -8, "arcane": -4}, "block_chance": 0, "eva_bonus": 10}
+    },
+    "name_culture": "gothic_undead"
+  },
+  {
+    "species_id": "fantasy_slime",
+    "display_name": "Slime",
+    "genre_family": "fantasy",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Slime", "lore": "Translucent gelatinous scavengers that dissolve rusted boots and careless fingers alike."},
+      "pl": {"name": "Szlam", "lore": "Półprzezroczyste galaretowate padlinożercy rozpuszczające zardzewiałe buty i nieostrożne palce."},
+      "ms": {"name": "Slime", "lore": "Pembersih bergelatin lutsinar yang melarutkan but berkarat dan jari yang cuai."},
+      "de": {"name": "Schleim", "lore": "Durchscheinende gallertartige Allesfresser, die verrostete Stiefel ebenso auflösen wie unvorsichtige Finger."},
+      "zh": {"name": "史莱姆", "lore": "半透明的凝胶食腐者，能溶化生锈战靴与大意的手指。"}
+    },
+    "physiology": {"lineage": "aberration", "body_plan": "blob", "physicality": "corporeal", "size_class": "small", "locomotion": "slithering", "essence": "primal"},
+    "nature": {"temperament": "ambush", "activity_window": "any", "biomes": ["caves", "dungeon", "swamp", "forest"], "seasonal_tags": ["any"], "weather_affinity": ["rain"], "social_structure": "solitary", "morale_profile": {"band": "mindless", "can_surrender": false}},
+    "cognition": {"sapience": "mindless", "communication": "silent", "tactical_intellect": "feral"},
+    "appearance_profile": {
+      "builds": ["domed trembling blob", "flat oozing puddle", "swollen quivering sphere"],
+      "surfaces": ["translucent emerald jelly", "cloudy pale-amber ooze", "bubbling slate-blue gel"],
+      "features": ["suspended pebbles and rusted buckles", "slowly rising acidic bubbles", "rippling translucent membrane"],
+      "sensory_tells": ["wet squelching drag", "faint vinegar-like fizz", "cold slick sheen on stone"]
+    },
+    "combat_chassis": {
+      "gear_mode": "anatomical",
+      "npc_capable_default": "never",
+      "stat_bias": {"END": 1, "AGI": -1, "INT": -2, "CHA": -2},
+      "hp_scale": 0.9,
+      "allowed_roles": {"swarmer": 55, "vanguard": 25, "controller": 20},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": [], "caster_archetypes": [], "max_mass": "light"},
+      "armor_constraints": {"allowed_archetypes": [], "allow_shield": false},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["bio", "physical"],
+      "canonical_weaknesses": ["fire", "ice"],
+      "canonical_immunities": [],
+      "salvage_drops": [{"name": "Alchemical Gel", "item_type": "material", "value_tier": 1, "locales": {"en": "Alchemical Gel", "pl": "Żel Alchemiczny", "ms": "Gel Alkimia", "de": "Alchemie-Gel", "zh": "炼金凝胶"}}],
+      "signature_moves": [{"id": "slime_acid_splash", "name": "Acidic Splash", "category": "attack", "intent_code": "swarm", "mana_cost": 0, "cooldown": 2, "damage_mult": 1.0, "damage_type": "bio", "status_ailment": "Poisoned [2 turns]", "target_type": "single_enemy"}]
+    },
+    "anatomical_profile": {
+      "natural_weapons": [{"name": "Dissolving Pseudopod", "attack_types": ["blunt"], "damage_types": {"bio": 1.0}, "range_band": "melee", "crit_bonus": 0, "armor_penetration": 0.15}],
+      "natural_armor": {"name": "Gelatinous Membrane", "armor_type": "unarmored", "base_dt": 4, "base_magic_dt": 4, "type_dt": {"physical": 5, "bio": 8, "fire": -6, "ice": -6}, "block_chance": 0, "eva_bonus": 0}
+    },
+    "name_culture": "eldritch_anomaly"
+  },
+  {
+    "species_id": "fantasy_wyvern",
+    "display_name": "Wyvern",
+    "genre_family": "fantasy",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Wyvern", "lore": "Territorial ridge-drakes armed with leathery wings and venomous barbed tails."},
+      "pl": {"name": "Wiwerna", "lore": "Terytorialne gady graniowe uzbrojone w skórzaste skrzydła i jadowite kolczaste ogony."},
+      "ms": {"name": "Wyvern", "lore": "Naga tebing bersayap kulit yang bersenjatakan ekor berduri berbisa."},
+      "de": {"name": "Wyvern", "lore": "Territoriale Felskämme-Drachen mit ledrigen Schwingen und giftigem Stachelschwanz."},
+      "zh": {"name": "双足飞龙", "lore": "盘踞山脊的暴躁龙兽，生有革翼与带毒倒钩长尾。"}
+    },
+    "physiology": {"lineage": "beast", "body_plan": "draconic", "physicality": "corporeal", "size_class": "huge", "locomotion": "winged", "essence": "primal"},
+    "nature": {"temperament": "predatory", "activity_window": "diurnal", "biomes": ["mountains", "ruins", "wilderness"], "seasonal_tags": ["summer", "temperate"], "weather_affinity": ["wind", "clear"], "social_structure": "solitary", "morale_profile": {"band": "pack_loyal", "can_surrender": false}},
+    "cognition": {"sapience": "animal", "communication": "screech", "tactical_intellect": "cunning"},
+    "appearance_profile": {
+      "builds": ["lithe winged reptile", "broad-chested crag drake", "scarred whip-tailed flyer"],
+      "surfaces": ["overlapping bronze-slate scales", "scar-streaked copper hide", "sooty olive plating"],
+      "features": ["hooked venomous tail stinger", "tattered amber membrane wings", "curved ridge horns"],
+      "sensory_tells": ["deafening leathery wingbeats", "sharp sulfur-and-copper tang", "shrill canyon screech"]
+    },
+    "combat_chassis": {
+      "gear_mode": "anatomical",
+      "npc_capable_default": "never",
+      "stat_bias": {"STR": 2, "AGI": 1, "END": 1, "INT": -1, "CHA": -1},
+      "hp_scale": 1.25,
+      "allowed_roles": {"brute": 40, "stalker": 35, "skirmisher": 25},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": [], "caster_archetypes": [], "max_mass": "heavy"},
+      "armor_constraints": {"allowed_archetypes": [], "allow_shield": false},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["wind", "bio"],
+      "canonical_weaknesses": ["ice", "electric"],
+      "canonical_immunities": [],
+      "salvage_drops": [{"name": "Wyvern Scale Plate", "item_type": "material", "value_tier": 3, "locales": {"en": "Wyvern Scale Plate", "pl": "Łuska Wiwerny", "ms": "Sisik Wyvern", "de": "Wyvern-Schuppe", "zh": "飞龙鳞片"}}],
+      "signature_moves": [{"id": "wyvern_venom_sting", "name": "Barbed Tail Lash", "category": "attack", "intent_code": "heavy", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.3, "damage_type": "bio", "status_ailment": "Poisoned [2 turns]", "target_type": "single_enemy"}]
+    },
+    "anatomical_profile": {
+      "natural_weapons": [{"name": "Tail Stinger & Talons", "attack_types": ["thrust", "slash"], "damage_types": {"physical": 0.7, "bio": 0.3}, "range_band": "reach", "crit_bonus": 6, "armor_penetration": 0.15, "on_hit_status": "Poisoned [2 turns]"}],
+      "natural_armor": {"name": "Overlapping Drake Scales", "armor_type": "plate", "base_dt": 14, "base_magic_dt": 8, "type_dt": {"wind": 6, "bio": 6, "ice": -6}, "block_chance": 0, "eva_bonus": 4}
+    },
+    "name_culture": "orcish"
+  },
+  {
+    "species_id": "fantasy_dark_elf",
+    "display_name": "Dark Elf",
+    "genre_family": "fantasy",
+    "legacy_template_names": ["Dark Elf Assassin"],
+    "locales": {
+      "en": {"name": "Dark Elf", "lore": "Cold-blooded cavern duelists and shadow-mages steeped in poisoncraft and intrigue."},
+      "pl": {"name": "Mroczny Elf", "lore": "Zimnokrwiści szermierze i magowie cienia biegli w truciznach i dworskich intrygach."},
+      "ms": {"name": "Elf Gelap", "lore": "Pendekar gua dan ahli sihir bayang berdarah dingin yang mahir dalam racun dan tipu muslihat."},
+      "de": {"name": "Dunkelelf", "lore": "Kaltblütige Höhlenduellanten und Schattenmagier, geübt in Giftmischerei und Intrigen."},
+      "zh": {"name": "黑暗精灵", "lore": "冷酷的地下决斗者与暗影法师，精通毒术与阴谋。"}
+    },
+    "physiology": {"lineage": "fae", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "arcane"},
+    "nature": {"temperament": "calculating", "activity_window": "nocturnal", "biomes": ["caves", "dungeon", "ruins", "forest"], "seasonal_tags": ["any"], "weather_affinity": ["night", "fog"], "social_structure": "house", "morale_profile": {"band": "disciplined", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "mastermind"},
+    "appearance_profile": {
+      "builds": ["lithe poised frame", "tall narrow-shouldered duelist", "graceful coiled stance"],
+      "surfaces": ["smooth obsidian-gray skin", "pale ash-indigo complexion", "silver-dusted dusk skin"],
+      "features": ["long silver hair tied back", "piercing crimson or violet eyes", "spider-silk dark cloak"],
+      "sensory_tells": ["faint bitter almond scent of venom", "near-silent bootfalls", "clipped icy diction"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"AGI": 2, "PER": 1, "INT": 1, "END": -1},
+      "hp_scale": 0.95,
+      "allowed_roles": {"stalker": 40, "marksman": 25, "caster": 25, "controller": 10},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["dagger", "rapier", "shortsword", "katana", "crossbow", "bow", "throwing"], "caster_archetypes": ["wand", "staff"], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": ["leather", "clothes", "magic_robe"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.35, "families": ["throwable", "buff", "healing"]},
+      "canonical_resistances": ["arcane", "dark"],
+      "canonical_weaknesses": ["holy"],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "dark_elf_venom_feint", "name": "Nightshade Riposte", "category": "attack", "intent_code": "ambush", "mana_cost": 8, "cooldown": 3, "damage_mult": 1.25, "damage_type": "dark", "status_ailment": "Poisoned [2 turns]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "arcane_fae"
+  }
+]

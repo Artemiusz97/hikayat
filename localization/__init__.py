@@ -27,18 +27,32 @@ ALL_AFFIX_TRANSLATIONS: Dict[str, Dict[str, str]] = {
     for lang, mod in LOCALES.items()
 }
 
-# Reverse mapping: any localized affix lowercase -> Canonical English
+# Reverse mapping: any localized affix (lowercase + hyphen/underscore/space variants) -> Canonical English
+def _normalize_affix_key(raw: str) -> str:
+    return " ".join(str(raw or "").strip().lower().replace("_", " ").replace("-", " ").split())
+
+
 CANONICAL_AFFIX_LOOKUP: Dict[str, str] = {}
 for lang, locale_affixes in ALL_AFFIX_TRANSLATIONS.items():
     for en_affix, loc_affix in locale_affixes.items():
-        CANONICAL_AFFIX_LOOKUP[loc_affix.lower()] = en_affix
-        CANONICAL_AFFIX_LOOKUP[en_affix.lower()] = en_affix
+        for variant in (loc_affix.lower(), _normalize_affix_key(loc_affix), en_affix.lower(), _normalize_affix_key(en_affix)):
+            if variant:
+                CANONICAL_AFFIX_LOOKUP[variant] = en_affix
 
 
 def translate_affix(affix: str, language: str = "en") -> str:
-    """Translates a canonical English affix to the target language, or returns original."""
+    """Translates a canonical English affix to the target language with case/hyphen-insensitive fallback."""
+    if not affix:
+        return ""
     lang = (language or "en").lower().strip()
-    return ALL_AFFIX_TRANSLATIONS.get(lang, {}).get(affix, affix)
+    lang_map = ALL_AFFIX_TRANSLATIONS.get(lang, {})
+    if affix in lang_map:
+        return lang_map[affix]
+    canon = canonicalize_affix(affix)
+    if canon in lang_map:
+        return lang_map[canon]
+    en_map = ALL_AFFIX_TRANSLATIONS.get("en", {})
+    return en_map.get(canon, affix)
 
 
 def canonicalize_affix(affix: str) -> str:
@@ -46,7 +60,10 @@ def canonicalize_affix(affix: str) -> str:
     if not affix:
         return ""
     clean = affix.strip().lower()
-    return CANONICAL_AFFIX_LOOKUP.get(clean, affix)
+    if clean in CANONICAL_AFFIX_LOOKUP:
+        return CANONICAL_AFFIX_LOOKUP[clean]
+    norm = _normalize_affix_key(affix)
+    return CANONICAL_AFFIX_LOOKUP.get(norm, affix)
 
 
 # 2. Item Icon Keywords (Aggregated across all supported locales)

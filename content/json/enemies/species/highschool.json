@@ -1,0 +1,442 @@
+[
+  {
+    "species_id": "highschool_rival_debater",
+    "display_name": "Rival Debater",
+    "genre_family": "highschool",
+    "legacy_template_names": ["Rival Campus Debater"],
+    "locales": {
+      "en": {"name": "Rival Debater", "lore": "Sharp-tongued honors students who weaponize citations, blazers, and rolled textbooks."},
+      "pl": {"name": "Rywal z Klubu Debat", "lore": "Bystrzy prymusi uzbrojeni w cytaty, marynarki i zwinięte podręczniki."},
+      "ms": {"name": "Pendebat Pesaing", "lore": "Pelajar cemerlang berlidah tajam yang bersenjatakan hujah dan buku teks bergulung."},
+      "de": {"name": "Rivalisierender Debattierer", "lore": "Scharfzüngige Musterschüler mit Argumenten, Blazern und zusammengerollten Büchern."},
+      "zh": {"name": "辩论社劲敌", "lore": "言辞犀利、手卷厚重课本的优等生对手。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "academic"},
+    "nature": {"temperament": "competitive", "activity_window": "diurnal", "biomes": ["school", "courtyard", "library"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "club", "morale_profile": {"band": "cautious", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "disciplined"},
+    "appearance_profile": {
+      "builds": ["neat upright posture", "slim blazer-clad student"],
+      "surfaces": ["pressed school uniform blazer", "immaculate buttoned collar"],
+      "features": ["wire-rimmed glasses", "thick spiral-bound notebook"],
+      "sensory_tells": ["sharp clearing of throat", "crisp page flip"]
+    },
+    "combat_chassis": {
+      "allow_magic": false,
+      "gear_mode": "armed",
+      "npc_capable_default": "always",
+      "stat_bias": {"INT": 1, "CHA": 1, "STR": -1},
+      "hp_scale": 0.9,
+      "allowed_roles": {"brawler": 60, "support": 25, "skirmisher": 15},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["improvised", "baton"], "caster_archetypes": [], "max_mass": "light"},
+      "armor_constraints": {"allowed_archetypes": ["clothes"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.25, "families": ["food", "drink", "healing"]},
+      "canonical_resistances": [],
+      "canonical_weaknesses": [],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "hs_debater_rebuke", "name": "Point of Order", "category": "debuff", "intent_code": "basic", "mana_cost": 0, "cooldown": 3, "damage_mult": 0.95, "damage_type": "physical", "status_ailment": "Demoralized [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "urban_modern"
+  },
+  {
+    "species_id": "highschool_campus_bully",
+    "display_name": "Campus Bully",
+    "genre_family": "highschool",
+    "legacy_template_names": ["Campus Bully"],
+    "locales": {
+      "en": {"name": "Campus Bully", "lore": "Loudmouth corridor toughs blocking stairwells for lunch money and bragging rights."},
+      "pl": {"name": "Szkolny Łobuz", "lore": "Głośni twardziele blokujący schody dla drobnych na obiad i popisu."},
+      "ms": {"name": "Pembuli Kampus", "lore": "Pelajar keras kepala yang menyekat tangga demi wang saku dan ego."},
+      "de": {"name": "Schulschläger", "lore": "Lautstarke Gänge-Rowdys, die Treppenhäuser blockieren."},
+      "zh": {"name": "校园恶霸", "lore": "堵在楼梯口抢午餐钱、嚣张跋扈的高年级刺头。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "delinquent"},
+    "nature": {"temperament": "aggressive", "activity_window": "diurnal", "biomes": ["school", "rooftop", "courtyard", "alley"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "gang", "morale_profile": {"band": "cautious", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "cunning"},
+    "appearance_profile": {
+      "builds": ["broad slouched tough", "heavy-shouldered upperclassman"],
+      "surfaces": ["rumpled unbuttoned uniform jacket", "scuffed indoor sneakers"],
+      "features": ["bandaid across nose bridge", "wooden practice bat slung over shoulder"],
+      "sensory_tells": ["heavy dragging steps", "smirking scoff"]
+    },
+    "combat_chassis": {
+      "allow_magic": false,
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"STR": 1, "END": 1, "INT": -1},
+      "hp_scale": 1.0,
+      "allowed_roles": {"brawler": 70, "brute": 30},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["bat", "improvised", "fist_weapon"], "caster_archetypes": [], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": ["clothes", "leather"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.25, "families": ["drink", "food", "healing"]},
+      "canonical_resistances": [],
+      "canonical_weaknesses": [],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "hs_bully_shove", "name": "Locker Shove", "category": "attack", "intent_code": "heavy", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.15, "damage_type": "physical", "status_ailment": "Staggered [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "urban_modern"
+  },
+  {
+    "species_id": "highschool_hall_monitor",
+    "display_name": "Hall Monitor",
+    "genre_family": "highschool",
+    "legacy_template_names": ["Hall Monitor Drone"],
+    "locales": {
+      "en": {"name": "Hall Monitor", "lore": "Overzealous disciplinary committee enforcers marching with armbands, whistles, and clipboards."},
+      "pl": {"name": "Dyżurny Korytarza", "lore": "Gorliwi członkowie samorządu z opaskami, gwizdkami i podkładkami."},
+      "ms": {"name": "Pengawas Koridor", "lore": "Pengawas disiplin yang tegas dengan lilitan lengan dan wisel."},
+      "de": {"name": "Fluraufsicht", "lore": "Übereifrige Ordnungsdienst-Schüler mit Armbinde, Pfeife und Klemmbrett."},
+      "zh": {"name": "走廊风纪委员", "lore": "戴臂章、吹哨子、拿文件夹铁面执法的纪检委员。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "bureaucratic"},
+    "nature": {"temperament": "disciplined", "activity_window": "diurnal", "biomes": ["school", "corridor", "courtyard"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "garrison", "morale_profile": {"band": "disciplined", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "disciplined"},
+    "appearance_profile": {
+      "builds": ["rigid straight-backed prefect", "tall neat patrol student"],
+      "surfaces": ["spotless buttoned uniform", "crisp red armband"],
+      "features": ["silver whistle lanyard", "wooden hall-pass baton"],
+      "sensory_tells": ["sharp whistle blast", "rhythmic shoe taps"]
+    },
+    "combat_chassis": {
+      "allow_magic": false,
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"END": 1, "PER": 1},
+      "hp_scale": 1.0,
+      "allowed_roles": {"vanguard": 55, "brawler": 45},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["baton", "improvised"], "caster_archetypes": [], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": ["clothes", "leather"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.25, "families": ["drink", "healing"]},
+      "canonical_resistances": [],
+      "canonical_weaknesses": [],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "hs_monitor_halt", "name": "Detention Whistle", "category": "debuff", "intent_code": "defensive", "mana_cost": 0, "cooldown": 3, "damage_mult": 0.9, "damage_type": "physical", "status_ailment": "Slowed [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "urban_modern"
+  },
+  {
+    "species_id": "highschool_gossip_monger",
+    "display_name": "Gossip Monger",
+    "genre_family": "highschool",
+    "legacy_template_names": ["Gossip Monger"],
+    "locales": {
+      "en": {"name": "Gossip Monger", "lore": "Rumormill instigators who trade embarrassing screenshots faster than anyone can duck."},
+      "pl": {"name": "Plotkarz", "lore": "Siewcy plotek błyskawicznie rozsyłający krępujące wiadomości po szkole."},
+      "ms": {"name": "Penyebar Gosip", "lore": "Pencetus khabar angin yang pantas menyebarkan tangkapan skrin memalukan."},
+      "de": {"name": "Gerüchteküche-Fan", "lore": "Tratschtreiber, die peinliche Screenshots blitzschnell weiterleiten."},
+      "zh": {"name": "八卦传播者", "lore": "比谁都快把尴尬照片发满年级群的流言制造机。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "academic"},
+    "nature": {"temperament": "opportunistic", "activity_window": "diurnal", "biomes": ["school", "courtyard", "cafeteria"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "clique", "morale_profile": {"band": "cautious", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "cunning"},
+    "appearance_profile": {
+      "builds": ["nimble phone-tapping student", "expressive leaning figure"],
+      "surfaces": ["customized cardigan over uniform", "stickered messenger bag"],
+      "features": ["camera-ready smartphone", "knowing raised eyebrow"],
+      "sensory_tells": ["rapid keyboard clicks", "hushed giggling"]
+    },
+    "combat_chassis": {
+      "allow_magic": false,
+      "gear_mode": "armed",
+      "npc_capable_default": "always",
+      "stat_bias": {"CHA": 2, "PER": 1, "STR": -1},
+      "hp_scale": 0.85,
+      "allowed_roles": {"skirmisher": 50, "brawler": 30, "support": 20},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["improvised", "fist_weapon"], "caster_archetypes": [], "max_mass": "light"},
+      "armor_constraints": {"allowed_archetypes": ["clothes"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.25, "families": ["drink", "food"]},
+      "canonical_resistances": [],
+      "canonical_weaknesses": [],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "hs_gossip_flash", "name": "Embarrassing Snap", "category": "debuff", "intent_code": "ambush", "mana_cost": 0, "cooldown": 3, "damage_mult": 0.85, "damage_type": "physical", "status_ailment": "Exposed [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "urban_modern"
+  },
+  {
+    "species_id": "highschool_stern_teacher",
+    "display_name": "Stern Teacher",
+    "genre_family": "highschool",
+    "legacy_template_names": ["Enraged Teacher"],
+    "locales": {
+      "en": {"name": "Stern Teacher", "lore": "Exhausted faculty proctors pushed to the limit by truants, noise, and late homework."},
+      "pl": {"name": "Surowy Nauczyciel", "lore": "Wyczerpani belfrowie doprowadzeni do kresu cierpliwości przez wagarowiczów."},
+      "ms": {"name": "Guru Garang", "lore": "Guru yang letih dan hilang sabar dengan pelajar ponteng serta bising."},
+      "de": {"name": "Strenger Lehrer", "lore": "Erschöpfte Lehrkräfte, von Schwänzern und Lärm ans Limit gebracht."},
+      "zh": {"name": "严厉教师", "lore": "被逃课与吵闹逼到忍耐极限的疲惫教导主任。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "bureaucratic"},
+    "nature": {"temperament": "disciplined", "activity_window": "diurnal", "biomes": ["school", "corridor", "classroom"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "garrison", "morale_profile": {"band": "disciplined", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "disciplined"},
+    "appearance_profile": {
+      "builds": ["tense square-shouldered adult", "tall chalk-dusted instructor"],
+      "surfaces": ["wrinkled charcoal suit", "rolled-up shirt cuffs"],
+      "features": ["thick wooden pointer stick", "stack of red-penned papers"],
+      "sensory_tells": ["sharp chalk-tap cadence", "booming reprimand"]
+    },
+    "combat_chassis": {
+      "allow_magic": false,
+      "gear_mode": "armed",
+      "npc_capable_default": "always",
+      "stat_bias": {"CHA": 1, "INT": 1, "END": 1},
+      "hp_scale": 1.05,
+      "allowed_roles": {"vanguard": 50, "brawler": 50},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["baton", "improvised"], "caster_archetypes": [], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": ["clothes"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.25, "families": ["drink", "healing"]},
+      "canonical_resistances": [],
+      "canonical_weaknesses": [],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "hs_teacher_lecture", "name": "Ruler Crack", "category": "attack", "intent_code": "heavy", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.1, "damage_type": "physical", "status_ailment": "Demoralized [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "urban_modern"
+  },
+  {
+    "species_id": "highschool_rogue_mascot",
+    "display_name": "Rogue Mascot",
+    "genre_family": "highschool",
+    "legacy_template_names": ["Corrupted Mascot"],
+    "locales": {
+      "en": {"name": "Rogue Mascot", "lore": "Overheated pranksters inside padded team costumes swinging foam props wildly."},
+      "pl": {"name": "Szalona Maskotka", "lore": "Rozbrykani dowcipnisie w grubych kostiumach drużyny wymachujący rekwizytami."},
+      "ms": {"name": "Maskot Nakal", "lore": "Pelajar nakal dalam kostum pasukan tebal yang mengayun props merata tempat."},
+      "de": {"name": "Durchgeknalltes Maskottchen", "lore": "Überdrehte Spaßvögel im gepolsterten Teamkostüm."},
+      "zh": {"name": "失控吉祥物", "lore": "套着厚重社团人偶服横冲直撞的捣蛋鬼。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "large", "locomotion": "bipedal", "essence": "athletic"},
+    "nature": {"temperament": "aggressive", "activity_window": "diurnal", "biomes": ["courtyard", "gym", "school"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "club", "morale_profile": {"band": "opportunistic", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "feral"},
+    "appearance_profile": {
+      "builds": ["bulky foam-padded mascot suit", "oversized bobbling head silhouette"],
+      "surfaces": ["bright synthetic plush fur", "sweat-darkened jersey sash"],
+      "features": ["oversized grin mask", "taped foam spirit bat"],
+      "sensory_tells": ["muffled shouting inside foam", "heavy squeaking sneakers"]
+    },
+    "combat_chassis": {
+      "allow_magic": false,
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"END": 2, "STR": 1, "AGI": -1},
+      "hp_scale": 1.15,
+      "allowed_roles": {"brute": 60, "brawler": 40},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["bat", "improvised", "fist_weapon"], "caster_archetypes": [], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": ["leather", "clothes"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.3, "families": ["drink", "food"]},
+      "canonical_resistances": ["physical"],
+      "canonical_weaknesses": [],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "hs_mascot_bump", "name": "Belly-Bounce Charge", "category": "attack", "intent_code": "heavy", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.15, "damage_type": "physical", "status_ailment": "Staggered [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "urban_modern"
+  },
+  {
+    "species_id": "highschool_gym_bruiser",
+    "display_name": "Locker-Room Bruiser",
+    "genre_family": "highschool",
+    "legacy_template_names": ["Possessed Gym Equipment"],
+    "locales": {
+      "en": {"name": "Locker-Room Bruiser", "lore": "Territorial weight-club seniors guarding the benches with medicine balls and jump ropes."},
+      "pl": {"name": "Osiłek z Siłowni", "lore": "Terytorialni licealiści z klubu siłowego broniący ławek piłkami lekarskimi."},
+      "ms": {"name": "Pembuli Bilik Sukan", "lore": "Senior kelab angkat berat yang mengawal gimnasium dengan peralatan sukan."},
+      "de": {"name": "Umkleide-Hüne", "lore": "Territoriale Kraftsport-Schüler mit Medizinbällen und Trainingsstöcken."},
+      "zh": {"name": "体育馆壮汉", "lore": "霸占器材室、挥舞护具与训练棍的健美社高年级生。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "large", "locomotion": "bipedal", "essence": "athletic"},
+    "nature": {"temperament": "territorial", "activity_window": "diurnal", "biomes": ["gym", "courtyard", "school"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "club", "morale_profile": {"band": "pack_loyal", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "feral"},
+    "appearance_profile": {
+      "builds": ["broad muscular varsity frame", "thick-shouldered tracksuit senior"],
+      "surfaces": ["sweat-stained gym jersey", "taped wrist wraps"],
+      "features": ["chalk-dusted hands", "towel draped around neck"],
+      "sensory_tells": ["deep heavy exhale", "rubber mat squeak"]
+    },
+    "combat_chassis": {
+      "allow_magic": false,
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"STR": 2, "END": 1, "INT": -1},
+      "hp_scale": 1.15,
+      "allowed_roles": {"brute": 60, "vanguard": 40},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["bat", "improvised", "fist_weapon"], "caster_archetypes": [], "max_mass": "heavy"},
+      "armor_constraints": {"allowed_archetypes": ["clothes", "leather"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.3, "families": ["drink", "food", "healing"]},
+      "canonical_resistances": [],
+      "canonical_weaknesses": [],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "hs_gym_tackle", "name": "Shoulder Check", "category": "attack", "intent_code": "heavy", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.2, "damage_type": "physical", "status_ailment": "Staggered [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "urban_modern"
+  },
+  {
+    "species_id": "highschool_delinquent_striker",
+    "display_name": "Delinquent Striker",
+    "genre_family": "highschool",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Delinquent Striker", "lore": "Quick-footed alley skippers carrying wooden shinai and athletic tape."},
+      "pl": {"name": "Buntowniczy Zawodnik", "lore": "Zwinni wagarowicze z drewnianymi mieczami shinai i taśmą sportową."},
+      "ms": {"name": "Penyerang Nakal", "lore": "Pelajar ponteng lincah yang membawa shinai kayu dan pita sukan."},
+      "de": {"name": "Schul-Rowdy", "lore": "Flinke Schulschwänzer mit Holz-Shinai und Sporttape."},
+      "zh": {"name": "不良前锋", "lore": "手提木制竹刀、脚步灵活的逃课不良少年。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "delinquent"},
+    "nature": {"temperament": "aggressive", "activity_window": "any", "biomes": ["rooftop", "alley", "school", "courtyard"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "gang", "morale_profile": {"band": "opportunistic", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "cunning"},
+    "appearance_profile": {
+      "builds": ["lean coiled runner", "slouched wiry punk"],
+      "surfaces": ["scuffed unbuttoned school vest", "rolled trousers"],
+      "features": ["wooden shinai wrapped in grip tape", "dyed wind-tousled hair"],
+      "sensory_tells": ["sharp sneaker pivot", "taunting grin"]
+    },
+    "combat_chassis": {
+      "allow_magic": false,
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"AGI": 1, "LUK": 1},
+      "hp_scale": 0.95,
+      "allowed_roles": {"skirmisher": 60, "brawler": 40},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["bat", "baton", "improvised", "fist_weapon"], "caster_archetypes": [], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": ["clothes", "leather"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.25, "families": ["drink", "food"]},
+      "canonical_resistances": [],
+      "canonical_weaknesses": [],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "hs_striker_feint", "name": "Footwork Feint", "category": "attack", "intent_code": "ambush", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.1, "damage_type": "physical", "status_ailment": "Exposed [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "urban_modern"
+  },
+  {
+    "species_id": "highschool_varsity_hothead",
+    "display_name": "Varsity Hothead",
+    "genre_family": "highschool",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Varsity Hothead", "lore": "Competitive team aces with quick tempers and prized letterman jackets."},
+      "pl": {"name": "Narwany Sportowiec", "lore": "Ambitni zawodnicy szkolnej drużyny o gorącej krwi i w kurtkach klubowych."},
+      "ms": {"name": "Bintang Sukan Panas Baran", "lore": "Pemain utama pasukan yang cepat marah dan berjaket varsiti."},
+      "de": {"name": "Hitzkopf des Schulteams", "lore": "Ehrgeizige Team-Asse mit kurzem Geduldsfaden und College-Jacke."},
+      "zh": {"name": "校队刺头", "lore": "脾气火爆、身穿棒球夹克的校队王牌球员。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "athletic"},
+    "nature": {"temperament": "competitive", "activity_window": "diurnal", "biomes": ["courtyard", "gym", "school"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "club", "morale_profile": {"band": "pack_loyal", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "disciplined"},
+    "appearance_profile": {
+      "builds": ["athletic broad-shouldered build", "tall springy jumper"],
+      "surfaces": ["letterman varsity jacket", "bright team headband"],
+      "features": ["wrapped sports bat", "competitive glare"],
+      "sensory_tells": ["sharp clapping hands", "fast breath"]
+    },
+    "combat_chassis": {
+      "allow_magic": false,
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"STR": 1, "AGI": 1},
+      "hp_scale": 1.0,
+      "allowed_roles": {"brawler": 50, "skirmisher": 50},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["bat", "improvised", "fist_weapon"], "caster_archetypes": [], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": ["clothes", "leather"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.3, "families": ["drink", "food"]},
+      "canonical_resistances": [],
+      "canonical_weaknesses": [],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "hs_varsity_swing", "name": "Power Swing", "category": "attack", "intent_code": "heavy", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.2, "damage_type": "physical", "status_ailment": "Staggered [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "urban_modern"
+  },
+  {
+    "species_id": "highschool_club_captain",
+    "display_name": "Rogue Club Captain",
+    "genre_family": "highschool",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Rogue Club Captain", "lore": "Charismatic captains enforcing turf rules around the gym annex and courtyard."},
+      "pl": {"name": "Kapitan Zbuntowanego Klubu", "lore": "Charyzmatyczni kapitanowie pilnujący swoich zasad na dziedzińcu i w hali."},
+      "ms": {"name": "Kapten Kelab Liar", "lore": "Kapten berkarisma yang mempertahankan peraturan kawasan kelab."},
+      "de": {"name": "Abtrünniger Klubkapitän", "lore": "Charismatische Kapitäne, die auf dem Schulhof ihre eigenen Regeln durchsetzen."},
+      "zh": {"name": "失控社团部长", "lore": "在体育馆与中庭强推自己规矩的强势社团首领。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "athletic"},
+    "nature": {"temperament": "disciplined", "activity_window": "diurnal", "biomes": ["school", "gym", "rooftop"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "club", "morale_profile": {"band": "disciplined", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "mastermind"},
+    "appearance_profile": {
+      "builds": ["commanding tall posture", "poised athlete build"],
+      "surfaces": ["draped captain jacket", "fresh wrist bandage"],
+      "features": ["captain armband", "shinai or padded baton"],
+      "sensory_tells": ["calm barking orders", "steady measured stance"]
+    },
+    "combat_chassis": {
+      "allow_magic": false,
+      "gear_mode": "armed",
+      "npc_capable_default": "always",
+      "stat_bias": {"CHA": 1, "STR": 1, "PER": 1},
+      "hp_scale": 1.1,
+      "allowed_roles": {"vanguard": 50, "support": 25, "brawler": 25},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["baton", "bat", "fist_weapon", "improvised"], "caster_archetypes": [], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": ["clothes", "leather"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.35, "families": ["drink", "food", "healing"]},
+      "canonical_resistances": [],
+      "canonical_weaknesses": [],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "hs_captain_rally", "name": "Captain's Call", "category": "defend", "intent_code": "defensive", "mana_cost": 0, "cooldown": 3, "damage_mult": 0.0, "damage_type": "physical", "status_ailment": "Fortified [2 turns]", "target_type": "self"}]
+    },
+    "name_culture": "urban_modern"
+  },
+  {
+    "species_id": "highschool_alley_scrapper",
+    "display_name": "Alley Scrapper",
+    "genre_family": "highschool",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Alley Scrapper", "lore": "Off-campus transfer toughs looking for easy fights behind the convenience store."},
+      "pl": {"name": "Uliczny Zawadiaka", "lore": "Zaczepni uczniowie z innej szkoły szukający bójki za sklepem."},
+      "ms": {"name": "Kaki Gaduh Lorong", "lore": "Pelajar samseng luar sekolah yang mencari gaduh di belakang kedai serbaneka."},
+      "de": {"name": "Gassen-Raufbold", "lore": "Fremde Schulraudis auf der Suche nach Streit hinter dem Kiosk."},
+      "zh": {"name": "校外混混", "lore": "在便利店后巷伺机挑事的转校刺头。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "delinquent"},
+    "nature": {"temperament": "opportunistic", "activity_window": "dusk", "biomes": ["alley", "street", "school"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "gang", "morale_profile": {"band": "cautious", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "cunning"},
+    "appearance_profile": {
+      "builds": ["compact agile frame", "slouched wiry punk"],
+      "surfaces": ["hoodie under school coat", "scuffed canvas sneakers"],
+      "features": ["taped knuckles", "rolled newspaper or improvised bat"],
+      "sensory_tells": ["gum-chewing snap", "low street banter"]
+    },
+    "combat_chassis": {
+      "allow_magic": false,
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"AGI": 1, "STR": 1, "CHA": -1},
+      "hp_scale": 0.95,
+      "allowed_roles": {"skirmisher": 50, "brawler": 50},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["fist_weapon", "improvised", "bat"], "caster_archetypes": [], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": ["clothes", "leather"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.25, "families": ["drink", "food"]},
+      "canonical_resistances": [],
+      "canonical_weaknesses": [],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "hs_scrapper_jab", "name": "Cheap Sucker-Jab", "category": "attack", "intent_code": "ambush", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.15, "damage_type": "physical", "status_ailment": "Exposed [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "urban_modern"
+  }
+]

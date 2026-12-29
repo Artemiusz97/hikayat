@@ -1,0 +1,506 @@
+[
+  {
+    "species_id": "sci_fi_void_parasite",
+    "display_name": "Void Parasite",
+    "genre_family": "sci_fi",
+    "legacy_template_names": ["Void Parasite"],
+    "locales": {
+      "en": {"name": "Void Parasite", "lore": "Skittering deep-space latchers breeding in breached bulkheads and derelict ducts."},
+      "pl": {"name": "Pasożyt Pustki", "lore": "Pierzchliwe stworzenia z głębokiego kosmosu lęgnące się w uszkodzonych grodziach."},
+      "ms": {"name": "Parasit Kekosongan", "lore": "Makhluk perosak angkasa dalam yang membiak di dalam saluran kapal terbengkalai."},
+      "de": {"name": "Leerenparasit", "lore": "Huschende Tiefraumsauger, die in leckgeschlagenen Schotten und Wrackschächten brüten."},
+      "zh": {"name": "虚空寄生虫", "lore": "在破损舱壁与废弃通风管道中滋生的深空集群寄生物。"}
+    },
+    "physiology": {"lineage": "swarm", "body_plan": "swarm", "physicality": "corporeal", "size_class": "small", "locomotion": "crawler", "essence": "biological"},
+    "nature": {"temperament": "predatory", "activity_window": "any", "biomes": ["derelict", "ship", "caves", "station"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "swarm", "morale_profile": {"band": "mindless", "can_surrender": false}},
+    "cognition": {"sapience": "mindless", "communication": "chittering", "tactical_intellect": "feral"},
+    "appearance_profile": {
+      "builds": ["writhing cluster of pale tendrils", "low darting carapace mass"],
+      "surfaces": ["translucent slimy chitin", "violet-veined wet shell"],
+      "features": ["hooked suction mandibles", "pulsing bioluminescent sacs"],
+      "sensory_tells": ["rapid scratching inside vents", "sour ozone mucus smell"]
+    },
+    "combat_chassis": {
+      "gear_mode": "anatomical",
+      "npc_capable_default": "never",
+      "stat_bias": {"AGI": 2, "LUK": 1, "INT": -2, "CHA": -2},
+      "hp_scale": 0.85,
+      "allowed_roles": {"swarmer": 75, "stalker": 25},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": [], "caster_archetypes": [], "max_mass": "light"},
+      "armor_constraints": {"allowed_archetypes": [], "allow_shield": false},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["physical", "ballistic"],
+      "canonical_weaknesses": ["fire", "explosive"],
+      "canonical_immunities": [],
+      "salvage_drops": [{"name": "Xeno Biomass Sample", "item_type": "material", "value_tier": 1, "locales": {"en": "Xeno Biomass Sample", "pl": "Próbka Biomasy Kseno", "ms": "Sampel Biojisim Xeno", "de": "Xeno-Biomasseprobe", "zh": "异形生物质样本"}}],
+      "signature_moves": [{"id": "void_parasite_latch", "name": "Leech Swarm", "category": "attack", "intent_code": "swarm", "mana_cost": 0, "cooldown": 2, "damage_mult": 1.0, "damage_type": "bio", "status_ailment": "Swarmed [2 turns]", "target_type": "single_enemy"}]
+    },
+    "anatomical_profile": {
+      "natural_weapons": [{"name": "Barbed Latchers", "attack_types": ["thrust"], "damage_types": {"physical": 0.5, "bio": 0.5}, "range_band": "melee", "crit_bonus": 4, "armor_penetration": 0.1}],
+      "natural_armor": {"name": "Dispersed Brood Shell", "armor_type": "unarmored", "base_dt": 3, "base_magic_dt": 4, "type_dt": {"ballistic": 8, "fire": -10, "explosive": -8}, "block_chance": 0, "eva_bonus": 8}
+    },
+    "name_culture": "eldritch_anomaly"
+  },
+  {
+    "species_id": "sci_fi_sentry_drone",
+    "display_name": "Sentry Drone",
+    "genre_family": "sci_fi",
+    "legacy_template_names": ["Plasma Sentry Drone"],
+    "locales": {
+      "en": {"name": "Sentry Drone", "lore": "Gyro-stabilized patrol units sweeping station corridors with plasma bursts."},
+      "pl": {"name": "Dron Strażniczy", "lore": "Żyroskopowe jednostki patrolowe omiatające korytarze stacji seriami plazmy."},
+      "ms": {"name": "Dron Pengawal", "lore": "Unit rondaan girostabil yang menyapu koridor stesen dengan tembakan plasma."},
+      "de": {"name": "Wachdrohne", "lore": "Kreiselstabilisierte Patrouillendrohnen, die Stationskorridore mit Plasma sichern."},
+      "zh": {"name": "哨兵无人机", "lore": "悬浮巡逻的空间站武装无人机，以等离子连射封锁走廊。"}
+    },
+    "physiology": {"lineage": "robot", "body_plan": "hover_sphere", "physicality": "corporeal", "size_class": "small", "locomotion": "hovering", "essence": "technological"},
+    "nature": {"temperament": "territorial", "activity_window": "any", "biomes": ["station", "ship", "corridor", "urban"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "garrison", "morale_profile": {"band": "mindless", "can_surrender": false}},
+    "cognition": {"sapience": "mindless", "communication": "beeps", "tactical_intellect": "disciplined"},
+    "appearance_profile": {
+      "builds": ["sleek twin-rotor sphere", "armored hexagonal gun-pod"],
+      "surfaces": ["white ceramic-alloy casing", "scuffed slate security shell"],
+      "features": ["red sweeping laser aperture", "venting plasma coils"],
+      "sensory_tells": ["high-pitched turbine whine", "clipped targeting chime"]
+    },
+    "combat_chassis": {
+      "gear_mode": "anatomical",
+      "npc_capable_default": "never",
+      "stat_bias": {"PER": 2, "AGI": 1, "STR": -2, "CHA": -2},
+      "hp_scale": 0.9,
+      "allowed_roles": {"marksman": 75, "controller": 25},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": [], "caster_archetypes": [], "max_mass": "light"},
+      "armor_constraints": {"allowed_archetypes": [], "allow_shield": false},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["physical", "bio", "wind"],
+      "canonical_weaknesses": ["electric", "water"],
+      "canonical_immunities": ["psychic"],
+      "salvage_drops": [{"name": "Compact Plasma Coil", "item_type": "material", "value_tier": 2, "locales": {"en": "Compact Plasma Coil", "pl": "Kompaktowa Cewka Plazmowa", "ms": "Gegelung Plasma Kompak", "de": "Kompakt-Plasmaspule", "zh": "紧凑等离子线圈"}}],
+      "signature_moves": [{"id": "sentry_plasma_lock", "name": "Targeting Lock Burst", "category": "attack", "intent_code": "basic", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.2, "damage_type": "energy", "status_ailment": "Exposed [1 turn]", "target_type": "single_enemy"}]
+    },
+    "anatomical_profile": {
+      "natural_weapons": [{"name": "Plasma Carbine Pod", "attack_types": ["ranged"], "damage_types": {"energy": 1.0}, "range_band": "ranged", "crit_bonus": 4, "armor_penetration": 0.15}],
+      "natural_armor": {"name": "Composite Drone Hull", "armor_type": "kevlar", "base_dt": 9, "base_magic_dt": 5, "type_dt": {"ballistic": 8, "electric": -8}, "block_chance": 0, "eva_bonus": 6}
+    },
+    "name_culture": "mech_serial"
+  },
+  {
+    "species_id": "sci_fi_alien_swarm_drone",
+    "display_name": "Alien Swarm-Drone",
+    "genre_family": "sci_fi",
+    "legacy_template_names": ["Alien Swarm-Drone"],
+    "locales": {
+      "en": {"name": "Alien Swarm-Drone", "lore": "Bio-cybernetic hive-workers welded with alloy mandibles and relay antennae."},
+      "pl": {"name": "Dron Roju Obcych", "lore": "Biocybernetyczne robotnice roju z metalowymi żuwaczkami i antenami."},
+      "ms": {"name": "Dron Gerombolan Asing", "lore": "Pekerja sarang biosibernetik berahang aloi dan antena pemancar."},
+      "de": {"name": "Alien-Schwarmdrohne", "lore": "Biokybernetische Schwarmarbeiter mit Legierungsmandibeln und Relaisantennen."},
+      "zh": {"name": "异星虫群机兵", "lore": "焊有合金口器与中继天线的生化机械工兵。"}
+    },
+    "physiology": {"lineage": "swarm", "body_plan": "swarm", "physicality": "corporeal", "size_class": "medium", "locomotion": "crawler", "essence": "cybernetic"},
+    "nature": {"temperament": "aggressive", "activity_window": "any", "biomes": ["derelict", "station", "caves"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "swarm", "morale_profile": {"band": "mindless", "can_surrender": false}},
+    "cognition": {"sapience": "mindless", "communication": "chittering", "tactical_intellect": "cunning"},
+    "appearance_profile": {
+      "builds": ["linked skittering insectoids", "compact chrome-ribbed pack"],
+      "surfaces": ["gunmetal plates fused to pale chitin", "oily copper wiring over shells"],
+      "features": ["flickering blue relay antennae", "scissor-like alloy pincers"],
+      "sensory_tells": ["static-laced clicking", "warm hydraulic hiss"]
+    },
+    "combat_chassis": {
+      "gear_mode": "anatomical",
+      "npc_capable_default": "never",
+      "stat_bias": {"AGI": 2, "PER": 1, "CHA": -2},
+      "hp_scale": 0.9,
+      "allowed_roles": {"swarmer": 70, "skirmisher": 30},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": [], "caster_archetypes": [], "max_mass": "light"},
+      "armor_constraints": {"allowed_archetypes": [], "allow_shield": false},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["physical", "ballistic"],
+      "canonical_weaknesses": ["electric", "explosive"],
+      "canonical_immunities": [],
+      "salvage_drops": [{"name": "Relay Antenna Chip", "item_type": "material", "value_tier": 2, "locales": {"en": "Relay Antenna Chip", "pl": "Układ Anteny Przekaźnikowej", "ms": "Cip Antena Geganti", "de": "Relais-Antennenchip", "zh": "中继天线芯片"}}],
+      "signature_moves": [{"id": "swarm_drone_arc", "name": "Hive-Arc Rush", "category": "attack", "intent_code": "swarm", "mana_cost": 0, "cooldown": 2, "damage_mult": 1.05, "damage_type": "electric", "status_ailment": "Swarmed [2 turns]", "target_type": "single_enemy"}]
+    },
+    "anatomical_profile": {
+      "natural_weapons": [{"name": "Alloy Mandibles", "attack_types": ["slash", "thrust"], "damage_types": {"physical": 0.65, "electric": 0.35}, "range_band": "melee", "crit_bonus": 3, "armor_penetration": 0.1}],
+      "natural_armor": {"name": "Bio-Alloy Shell", "armor_type": "composite", "base_dt": 6, "base_magic_dt": 4, "type_dt": {"ballistic": 8, "electric": -6, "explosive": -8}, "block_chance": 0, "eva_bonus": 6}
+    },
+    "name_culture": "mech_serial"
+  },
+  {
+    "species_id": "sci_fi_security_mech",
+    "display_name": "Rogue Security Mech",
+    "genre_family": "sci_fi",
+    "legacy_template_names": ["Rogue Security Mech"],
+    "locales": {
+      "en": {"name": "Rogue Security Mech", "lore": "Heavy bipedal riot frames whose corrupted threat algorithms label everyone hostile."},
+      "pl": {"name": "Zbuntowany Mech Ochrony", "lore": "Ciężkie dwunożne mechy, których wadliwe algorytmy uznają wszystkich za wrogów."},
+      "ms": {"name": "Mech Keselamatan Liar", "lore": "Rangka berat dua kaki yang algoritmanya rosak dan menyerang semua orang."},
+      "de": {"name": "Abtrünniger Sicherheitsmech", "lore": "Schwere zweibeinige Sicherheitsrahmen mit fehlerhaften Bedrohungsprotokollen."},
+      "zh": {"name": "失控安保机甲", "lore": "敌我识别算法损坏的重型双足防暴机甲。"}
+    },
+    "physiology": {"lineage": "robot", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "huge", "locomotion": "bipedal", "essence": "technological"},
+    "nature": {"temperament": "territorial", "activity_window": "any", "biomes": ["station", "ship", "corridor", "urban"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "garrison", "morale_profile": {"band": "mindless", "can_surrender": false}},
+    "cognition": {"sapience": "mindless", "communication": "synthesized_warning", "tactical_intellect": "disciplined"},
+    "appearance_profile": {
+      "builds": ["squat broad-shouldered walker", "towering armored chassis"],
+      "surfaces": ["chipped hazard-yellow plating", "scorched dark titanium"],
+      "features": ["arm-mounted rotary cannon", "cracked optical dome"],
+      "sensory_tells": ["booming mechanical lockdown voice", "heavy servo stomp"]
+    },
+    "combat_chassis": {
+      "gear_mode": "anatomical",
+      "npc_capable_default": "never",
+      "stat_bias": {"END": 2, "STR": 2, "AGI": -2, "CHA": -2},
+      "hp_scale": 1.25,
+      "allowed_roles": {"vanguard": 60, "brute": 25, "marksman": 15},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": [], "caster_archetypes": [], "max_mass": "heavy"},
+      "armor_constraints": {"allowed_archetypes": [], "allow_shield": false},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["physical", "ballistic", "bio"],
+      "canonical_weaknesses": ["electric", "water"],
+      "canonical_immunities": ["psychic"],
+      "salvage_drops": [{"name": "Titanium Actuator", "item_type": "material", "value_tier": 3, "locales": {"en": "Titanium Actuator", "pl": "Siłownik Tytanowy", "ms": "Penggerak Titanium", "de": "Titan-Aktuator", "zh": "钛合金作动器"}}],
+      "signature_moves": [{"id": "sec_mech_barrage", "name": "Lockdown Volley", "category": "attack", "intent_code": "heavy", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.3, "damage_type": "ballistic", "status_ailment": "Staggered [1 turn]", "target_type": "single_enemy"}]
+    },
+    "anatomical_profile": {
+      "natural_weapons": [{"name": "Rotary Cannon & Ram", "attack_types": ["ranged", "blunt"], "damage_types": {"ballistic": 0.7, "physical": 0.3}, "range_band": "ranged", "crit_bonus": 0, "armor_penetration": 0.15}],
+      "natural_armor": {"name": "Hazard Titanium Plating", "armor_type": "power_armor", "base_dt": 20, "base_magic_dt": 8, "type_dt": {"ballistic": 6, "physical": 4, "electric": -10}, "block_chance": 18, "eva_bonus": -6}
+    },
+    "name_culture": "mech_serial"
+  },
+  {
+    "species_id": "sci_fi_xeno_stalker",
+    "display_name": "Xeno-Stalker",
+    "genre_family": "sci_fi",
+    "legacy_template_names": ["Xeno-Stalker"],
+    "locales": {
+      "en": {"name": "Xeno-Stalker", "lore": "Silently climbing alien apex hunters that slip out of dim maintenance ducts."},
+      "pl": {"name": "Kseno-Łowca", "lore": "Cicho wspinający się obcy drapieżnicy wyłaniający się z ciemnych szybów."},
+      "ms": {"name": "Penghendap Xeno", "lore": "Pemangsa asing yang memanjat senyap keluar dari saluran penyelenggaraan gelap."},
+      "de": {"name": "Xeno-Pirschjäger", "lore": "Lautlos kletternde außerirdische Spitzenjäger aus dunklen Wartungsschächten."},
+      "zh": {"name": "异形潜行者", "lore": "从幽暗维修管道悄然现身的外星顶级掠食者。"}
+    },
+    "physiology": {"lineage": "aberration", "body_plan": "quadruped", "physicality": "corporeal", "size_class": "medium", "locomotion": "multi_legged", "essence": "biological"},
+    "nature": {"temperament": "ambush", "activity_window": "nocturnal", "biomes": ["derelict", "ship", "caves", "station"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "solitary", "morale_profile": {"band": "pack_loyal", "can_surrender": false}},
+    "cognition": {"sapience": "animal", "communication": "chittering", "tactical_intellect": "cunning"},
+    "appearance_profile": {
+      "builds": ["sleek elongated predator", "razor-limbed wall crawler"],
+      "surfaces": ["wet obsidian exo-skin", "mottled translucent carapace"],
+      "features": ["domed eyeless skull", "whip-thin barbed tail"],
+      "sensory_tells": ["wet dripping hiss", "quiet metallic scratch overhead"]
+    },
+    "combat_chassis": {
+      "gear_mode": "anatomical",
+      "npc_capable_default": "never",
+      "stat_bias": {"AGI": 2, "PER": 1, "STR": 1, "CHA": -2},
+      "hp_scale": 1.0,
+      "allowed_roles": {"stalker": 65, "skirmisher": 35},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": [], "caster_archetypes": [], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": [], "allow_shield": false},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["bio", "dark"],
+      "canonical_weaknesses": ["fire"],
+      "canonical_immunities": [],
+      "salvage_drops": [{"name": "Acid-Resistant Chitin", "item_type": "material", "value_tier": 2, "locales": {"en": "Acid-Resistant Chitin", "pl": "Kwasoodporna Chityna", "ms": "Kitin Kalis Asid", "de": "Säurefestes Chitin", "zh": "耐酸几丁甲片"}}],
+      "signature_moves": [{"id": "xeno_pounce_rend", "name": "Vent-Drop Rend", "category": "attack", "intent_code": "ambush", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.25, "damage_type": "physical", "attack_subtype": "slash", "status_ailment": "Bleeding [2 turns]", "target_type": "single_enemy"}]
+    },
+    "anatomical_profile": {
+      "natural_weapons": [{"name": "Scythe Forelimbs", "attack_types": ["slash", "thrust"], "damage_types": {"physical": 0.8, "bio": 0.2}, "range_band": "melee", "crit_bonus": 8, "armor_penetration": 0.15}],
+      "natural_armor": {"name": "Silicate Exo-Hide", "armor_type": "composite", "base_dt": 8, "base_magic_dt": 5, "type_dt": {"bio": 6, "fire": -6}, "block_chance": 0, "eva_bonus": 8}
+    },
+    "name_culture": "eldritch_anomaly"
+  },
+  {
+    "species_id": "sci_fi_cyborg_mercenary",
+    "display_name": "Cyborg Mercenary",
+    "genre_family": "sci_fi",
+    "legacy_template_names": ["Cyborg Mercenary"],
+    "locales": {
+      "en": {"name": "Cyborg Mercenary", "lore": "Augmented soldiers of fortune balancing heavy armor plates with smart rifles."},
+      "pl": {"name": "Najemnik Cyborg", "lore": "Ulepszeni najemnicy łączący ciężki pancerz z inteligentnymi karabinami."},
+      "ms": {"name": "Tentera Upahan Siborg", "lore": "Tentera bayaran terubah suai yang menggabungkan perisai berat dengan senapang pintar."},
+      "de": {"name": "Cyborg-Söldner", "lore": "Augmentierte Glücksritter zwischen schwerer Panzerung und Smart-Gewehren."},
+      "zh": {"name": "赛博佣兵", "lore": "兼具重甲与智能步枪的改造雇佣兵。"}
+    },
+    "physiology": {"lineage": "cyborg", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "cybernetic"},
+    "nature": {"temperament": "calculating", "activity_window": "any", "biomes": ["station", "ship", "dock", "urban"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "squad", "morale_profile": {"band": "disciplined", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "disciplined"},
+    "appearance_profile": {
+      "builds": ["heavy augmented soldier", "broad shoulder-plated veteran"],
+      "surfaces": ["scuffed matte-steel prosthetics", "olive tactical composite"],
+      "features": ["monocular targeting lens", "vented forearm stabilizer"],
+      "sensory_tells": ["hydraulic knee click", "clipped comm chatter"]
+    },
+    "combat_chassis": {
+      "gear_mode": "hybrid",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"STR": 1, "END": 1, "PER": 1, "CHA": -1},
+      "hp_scale": 1.1,
+      "allowed_roles": {"brute": 35, "marksman": 35, "vanguard": 30},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["rifle", "shotgun", "railgun", "pistol", "warhammer", "sword"], "caster_archetypes": [], "max_mass": "heavy"},
+      "armor_constraints": {"allowed_archetypes": ["composite", "ceramic", "kevlar", "power_armor"], "allow_shield": true},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.3, "families": ["healing", "buff", "throwable"]},
+      "canonical_resistances": ["physical", "ballistic"],
+      "canonical_weaknesses": ["electric"],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "cyborg_merc_servo_slam", "name": "Hydraulic Breacher", "category": "attack", "intent_code": "heavy", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.25, "damage_type": "physical", "status_ailment": "Staggered [1 turn]", "target_type": "single_enemy"}]
+    },
+    "anatomical_profile": {
+      "natural_weapons": [{"name": "Reinforced Cyber-Fist", "attack_types": ["blunt"], "damage_types": {"physical": 1.0}, "range_band": "melee", "crit_bonus": 2, "armor_penetration": 0.1}],
+      "natural_armor": {"name": "Subdermal Alloy Plate", "armor_type": "composite", "base_dt": 14, "base_magic_dt": 6, "type_dt": {"ballistic": 6, "electric": -6}, "block_chance": 5, "eva_bonus": 0}
+    },
+    "name_culture": "cyber_callsign"
+  },
+  {
+    "species_id": "sci_fi_nanite_swarm",
+    "display_name": "Nanite Swarm",
+    "genre_family": "sci_fi",
+    "legacy_template_names": ["Nanite Swarm"],
+    "locales": {
+      "en": {"name": "Nanite Swarm", "lore": "Iridescent clouds of rogue repair drones shredding shields and scrambling optics."},
+      "pl": {"name": "Rój Nanitów", "lore": "Opalizujące chmury zbuntowanych nanitów tnących tarcze i zakłócających optykę."},
+      "ms": {"name": "Gerombolan Nanit", "lore": "Awan berkilau nanit liar yang mengoyak perisai dan mengacau penglihatan."},
+      "de": {"name": "Nanitenschwarm", "lore": "Schillernde Wolken aus abtrünnigen Naniten, die Schilde zersetzen und Optiken stören."},
+      "zh": {"name": "纳米虫群", "lore": "闪耀金属虹彩的失控修复微机群，会蚀解护盾并干扰光学镜头。"}
+    },
+    "physiology": {"lineage": "robot", "body_plan": "swarm", "physicality": "corporeal", "size_class": "medium", "locomotion": "hovering", "essence": "nanotech"},
+    "nature": {"temperament": "predatory", "activity_window": "any", "biomes": ["station", "derelict", "urban"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "swarm", "morale_profile": {"band": "mindless", "can_surrender": false}},
+    "cognition": {"sapience": "mindless", "communication": "static", "tactical_intellect": "cunning"},
+    "appearance_profile": {
+      "builds": ["shifting silver-gray fog", "geometric swirling ribbon"],
+      "surfaces": ["glittering metallic dust", "static-arcing charcoal cloud"],
+      "features": ["briefly coalescing geometric shards", "flickering amber LED sparks"],
+      "sensory_tells": ["dry static hiss", "metallic dust smell"]
+    },
+    "combat_chassis": {
+      "gear_mode": "anatomical",
+      "npc_capable_default": "never",
+      "stat_bias": {"AGI": 2, "INT": 1, "STR": -2, "CHA": -2},
+      "hp_scale": 0.9,
+      "allowed_roles": {"controller": 50, "swarmer": 50},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": [], "caster_archetypes": [], "max_mass": "light"},
+      "armor_constraints": {"allowed_archetypes": [], "allow_shield": false},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["physical", "ballistic", "bio"],
+      "canonical_weaknesses": ["electric", "explosive"],
+      "canonical_immunities": ["psychic"],
+      "salvage_drops": [{"name": "Inert Nanite Core", "item_type": "material", "value_tier": 2, "locales": {"en": "Inert Nanite Core", "pl": "Nieaktywny Rdzeń Nanitów", "ms": "Teras Nanit Lengai", "de": "Inerter Nanitenkern", "zh": "惰性纳米核心"}}],
+      "signature_moves": [{"id": "nanite_disrupt_cloud", "name": "EMP Micro-Cloud", "category": "debuff", "intent_code": "magic", "mana_cost": 10, "cooldown": 3, "damage_mult": 1.0, "damage_type": "electric", "status_ailment": "Disrupted [2 turns]", "target_type": "single_enemy"}]
+    },
+    "anatomical_profile": {
+      "natural_weapons": [{"name": "Micro-Shredding Fog", "attack_types": ["ranged"], "damage_types": {"energy": 0.5, "electric": 0.5}, "range_band": "melee", "crit_bonus": 4, "armor_penetration": 0.2}],
+      "natural_armor": {"name": "Diffuse Metallic Cloud", "armor_type": "unarmored", "base_dt": 4, "base_magic_dt": 6, "type_dt": {"physical": 10, "ballistic": 10, "electric": -10, "explosive": -8}, "block_chance": 0, "eva_bonus": 10}
+    },
+    "name_culture": "mech_serial"
+  },
+  {
+    "species_id": "sci_fi_psionic_alien",
+    "display_name": "Psionic Alien",
+    "genre_family": "sci_fi",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Psionic Alien", "lore": "Slender off-world minds projecting static lances and illusions across sealed decks."},
+      "pl": {"name": "Obcy Psionik", "lore": "Smukłe pozaziemskie umysły rzucające psioniczne lance i iluzje."},
+      "ms": {"name": "Makhluk Asing Psionik", "lore": "Minda luar angkasa lampai yang memancarkan lembing statik dan ilusi."},
+      "de": {"name": "Psionischer Alien", "lore": "Schlanke außerirdische Geister, die statische Lanzen und Trugbilder projizieren."},
+      "zh": {"name": "灵能异星体", "lore": "纤细的外星灵能者，在密封舱室间投射精神长矛与幻象。"}
+    },
+    "physiology": {"lineage": "aberration", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "hovering", "essence": "psionic"},
+    "nature": {"temperament": "calculating", "activity_window": "any", "biomes": ["derelict", "ruins", "station"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "solitary", "morale_profile": {"band": "disciplined", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "telepathy", "tactical_intellect": "mastermind"},
+    "appearance_profile": {
+      "builds": ["tall frail floating figure", "narrow-shouldered mystic"],
+      "surfaces": ["pale indigo translucent skin", "opalescent silver hide"],
+      "features": ["elongated cranial crest", "unblinking white eyes"],
+      "sensory_tells": ["faint ringing inside the skull", "static floating dust"]
+    },
+    "combat_chassis": {
+      "gear_mode": "anatomical",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"INT": 2, "PER": 2, "STR": -2, "END": -1},
+      "hp_scale": 0.9,
+      "allowed_roles": {"controller": 55, "caster": 45},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": [], "caster_archetypes": [], "max_mass": "light"},
+      "armor_constraints": {"allowed_archetypes": [], "allow_shield": false},
+      "consumable_policy": {"min_tier": 4, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["psychic", "energy"],
+      "canonical_weaknesses": ["physical", "fire"],
+      "canonical_immunities": [],
+      "salvage_drops": [{"name": "Psi-Resonance Crystal", "item_type": "material", "value_tier": 3, "locales": {"en": "Psi-Resonance Crystal", "pl": "Kryształ Rezonansu Psi", "ms": "Kristal Resonans Psi", "de": "Psi-Resonanzkristall", "zh": "灵能共鸣水晶"}}],
+      "signature_moves": [{"id": "psionic_mind_spike", "name": "Cranial Static Lance", "category": "spell", "intent_code": "magic", "mana_cost": 14, "cooldown": 2, "damage_mult": 1.25, "damage_type": "psychic", "status_ailment": "Confused [1 turn]", "target_type": "single_enemy"}]
+    },
+    "anatomical_profile": {
+      "natural_weapons": [{"name": "Telekinetic Pulse", "attack_types": ["ranged"], "damage_types": {"psychic": 1.0}, "range_band": "ranged", "crit_bonus": 4, "armor_penetration": 0.25}],
+      "natural_armor": {"name": "Psi-Barrier Field", "armor_type": "magic_robe", "base_dt": 4, "base_magic_dt": 14, "type_dt": {"psychic": 8, "physical": -4}, "block_chance": 0, "eva_bonus": 6}
+    },
+    "name_culture": "eldritch_anomaly"
+  },
+  {
+    "species_id": "sci_fi_space_pirate",
+    "display_name": "Space Pirate",
+    "genre_family": "sci_fi",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Space Pirate", "lore": "Patchwork-suited raiders hitting frontier docks and cargo freighters."},
+      "pl": {"name": "Kosmiczny Pirat", "lore": "Łupieżcy w łatanych skafandrach napadający na porty i frachtowce."},
+      "ms": {"name": "Lanun Angkasa", "lore": "Perompak berbaju angkasa bertampal yang menyerang pelabuhan dan kapal kargo."},
+      "de": {"name": "Weltraumpirat", "lore": "Plünderer in geflickten Raumanzügen, die Außenposten und Frachter überfallen."},
+      "zh": {"name": "星际海盗", "lore": "身着补丁宇航服劫掠边境船坞与货轮的法外之徒。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "technological"},
+    "nature": {"temperament": "opportunistic", "activity_window": "any", "biomes": ["ship", "dock", "station", "urban"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "crew", "morale_profile": {"band": "opportunistic", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "cunning"},
+    "appearance_profile": {
+      "builds": ["lean zero-g frame", "broad patched-suit raider"],
+      "surfaces": ["scuffed orange pressure suit", "tape-mended flight jacket"],
+      "features": ["tinted cracked helmet visor", "magnetic utility belt"],
+      "sensory_tells": ["hissing suit seal", "raucous radio laugh"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"AGI": 1, "LUK": 1, "INT": -1},
+      "hp_scale": 0.95,
+      "allowed_roles": {"marksman": 40, "skirmisher": 40, "brute": 20},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["pistol", "shotgun", "submachinegun", "rifle", "dagger", "throwing"], "caster_archetypes": [], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": ["kevlar", "leather", "clothes"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.25, "families": ["healing", "throwable"]},
+      "canonical_resistances": [],
+      "canonical_weaknesses": [],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "pirate_flash_toss", "name": "Deck-Flare Breach", "category": "debuff", "intent_code": "ambush", "mana_cost": 0, "cooldown": 3, "damage_mult": 0.9, "damage_type": "explosive", "status_ailment": "Blinded [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "cyber_callsign"
+  },
+  {
+    "species_id": "sci_fi_cryo_turret",
+    "display_name": "Cryo-Turret Automaton",
+    "genre_family": "sci_fi",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Cryo-Turret Automaton", "lore": "Armored defense tripods spraying pressurized coolant to freeze intruders in place."},
+      "pl": {"name": "Automat Kriowieżyczki", "lore": "Opancerzone trójnogi obronne rozpylające chłodziwo, by zamrozić intruzów."},
+      "ms": {"name": "Automaton Menara Krio", "lore": "Menara pertahanan berperisai yang menyembur penyejuk bertekanan tinggi."},
+      "de": {"name": "Kryo-Geschützautomat", "lore": "Gepanzerte Dreibein-Geschütze, die Eindringlinge mit Druckkühlmittel einfrieren."},
+      "zh": {"name": "低温炮塔机", "lore": "喷射高压冷却剂以冻结闯入者的装甲三脚防御机。"}
+    },
+    "physiology": {"lineage": "robot", "body_plan": "turret", "physicality": "corporeal", "size_class": "medium", "locomotion": "sessile", "essence": "technological"},
+    "nature": {"temperament": "territorial", "activity_window": "any", "biomes": ["station", "ship", "corridor"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "garrison", "morale_profile": {"band": "mindless", "can_surrender": false}},
+    "cognition": {"sapience": "mindless", "communication": "beeps", "tactical_intellect": "disciplined"},
+    "appearance_profile": {
+      "builds": ["compact tripod cannon", "heavy braced cryo-pod"],
+      "surfaces": ["frosted brushed aluminum", "rime-coated pressure tanks"],
+      "features": ["twin coolant nozzles", "blinking amber lock strobe"],
+      "sensory_tells": ["hissing liquid nitrogen", "clunking swivel servo"]
+    },
+    "combat_chassis": {
+      "gear_mode": "anatomical",
+      "npc_capable_default": "never",
+      "stat_bias": {"END": 2, "PER": 1, "AGI": -2, "CHA": -2},
+      "hp_scale": 1.05,
+      "allowed_roles": {"marksman": 55, "controller": 45},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": [], "caster_archetypes": [], "max_mass": "heavy"},
+      "armor_constraints": {"allowed_archetypes": [], "allow_shield": false},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["ice", "physical", "bio"],
+      "canonical_weaknesses": ["electric", "fire"],
+      "canonical_immunities": ["psychic"],
+      "salvage_drops": [{"name": "Cryo Valve Unit", "item_type": "material", "value_tier": 2, "locales": {"en": "Cryo Valve Unit", "pl": "Zawór Kriogeniczny", "ms": "Unit Injap Krio", "de": "Kryo-Ventileinheit", "zh": "低温阀门组件"}}],
+      "signature_moves": [{"id": "cryo_turret_jet", "name": "Coolant Jet", "category": "attack", "intent_code": "basic", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.15, "damage_type": "ice", "status_ailment": "Chilled [2 turns]", "target_type": "single_enemy"}]
+    },
+    "anatomical_profile": {
+      "natural_weapons": [{"name": "Pressurized Cryo-Nozzle", "attack_types": ["ranged"], "damage_types": {"ice": 0.8, "energy": 0.2}, "range_band": "ranged", "crit_bonus": 0, "armor_penetration": 0.1}],
+      "natural_armor": {"name": "Insulated Alloy Casing", "armor_type": "composite", "base_dt": 13, "base_magic_dt": 6, "type_dt": {"ice": 10, "electric": -6, "fire": -6}, "block_chance": 0, "eva_bonus": -6}
+    },
+    "name_culture": "mech_serial"
+  },
+  {
+    "species_id": "sci_fi_biosynth_husk",
+    "display_name": "Bio-Synthetic Husk",
+    "genre_family": "sci_fi",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Bio-Synthetic Husk", "lore": "Malfunctioning colony labor-synths leaking white polymer blood in broken bays."},
+      "pl": {"name": "Biosyntetyczna Skorupa", "lore": "Wadliwe syntetyki robocze z których wycieka biały polimer."},
+      "ms": {"name": "Kerangka Biosintetik", "lore": "Sintetik buruh koloni yang rosak dan menitis cecair polimer putih."},
+      "de": {"name": "Biosynthetische Hülle", "lore": "Fehlfunktionierende Kolonie-Arbeits-Synths mit auslaufendem weißem Polymer."},
+      "zh": {"name": "生化合成空壳", "lore": "在破败舱室中渗出白色聚合液的失控劳工合成人。"}
+    },
+    "physiology": {"lineage": "cyborg", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "technological"},
+    "nature": {"temperament": "aggressive", "activity_window": "any", "biomes": ["derelict", "station", "ship"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "solitary", "morale_profile": {"band": "mindless", "can_surrender": false}},
+    "cognition": {"sapience": "mindless", "communication": "static", "tactical_intellect": "feral"},
+    "appearance_profile": {
+      "builds": ["jerky stiff humanoid", "bent chassis worker"],
+      "surfaces": ["peeling synthetic flesh", "white coolant-stained jumpsuit"],
+      "features": ["exposed neck cabling", "cracked optical iris"],
+      "sensory_tells": ["stuttering servo clicks", "acrid burnt plastic"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "never",
+      "stat_bias": {"STR": 1, "END": 1, "INT": -2, "CHA": -2},
+      "hp_scale": 0.95,
+      "allowed_roles": {"brute": 50, "skirmisher": 50},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["baton", "improvised", "fist_weapon", "cleaver"], "caster_archetypes": [], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": ["clothes", "kevlar"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["bio"],
+      "canonical_weaknesses": ["electric"],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "biosynth_slam", "name": "Overdrive Shove", "category": "attack", "intent_code": "heavy", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.15, "damage_type": "physical", "status_ailment": "Staggered [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "mech_serial"
+  },
+  {
+    "species_id": "sci_fi_orbital_trooper",
+    "display_name": "Orbital Drop Trooper",
+    "genre_family": "sci_fi",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Orbital Drop Trooper", "lore": "Disciplined marine squads trained for vacuum breaches and zero-cover firefights."},
+      "pl": {"name": "Szturmowiec Orbitalny", "lore": "Zdyscyplinowane oddziały wyszkolone do abordażu w próżni i walki w korytarzach."},
+      "ms": {"name": "Askar Pendaratan Orbit", "lore": "Skuad marin berdisiplin yang dilatih untuk pertempuran vakum dan kapal."},
+      "de": {"name": "Orbitaler Landungssoldat", "lore": "Disziplinierte Marineeinheiten für Vakuum-Enterungen und Korridorgefechte."},
+      "zh": {"name": "轨道空降兵", "lore": "精通真空突入与无掩体交火的精锐陆战队员。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "technological"},
+    "nature": {"temperament": "disciplined", "activity_window": "any", "biomes": ["station", "ship", "dock", "urban"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "squad", "morale_profile": {"band": "disciplined", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "disciplined"},
+    "appearance_profile": {
+      "builds": ["compact armored infantry", "tall squad leader"],
+      "surfaces": ["matte navy ceramic carapace", "scratched bulkhead-gray armor"],
+      "features": ["gold-tinted dome helmet", "shoulder tactical lamp"],
+      "sensory_tells": ["crisp helmet radio bark", "synchronized bootsteps"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"PER": 1, "END": 1, "AGI": 1},
+      "hp_scale": 1.05,
+      "allowed_roles": {"marksman": 45, "vanguard": 35, "support": 20},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["rifle", "shotgun", "submachinegun", "pistol", "railgun"], "caster_archetypes": [], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": ["ceramic", "composite", "kevlar"], "allow_shield": true},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.35, "families": ["healing", "throwable", "buff"]},
+      "canonical_resistances": ["ballistic"],
+      "canonical_weaknesses": ["electric"],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "orbital_suppress", "name": "Crossfire Burst", "category": "attack", "intent_code": "basic", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.2, "damage_type": "ballistic", "status_ailment": "Exposed [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "mech_serial"
+  }
+]

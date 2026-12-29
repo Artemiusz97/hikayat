@@ -1,0 +1,424 @@
+{
+  "skirmisher": {
+    "role_id": "skirmisher",
+    "display_name": "Skirmisher",
+    "legacy_archetypes": ["Skirmisher"],
+    "primary_stats": ["AGI", "LUK"],
+    "forbidden_stats": ["INT", "CHA"],
+    "preferred_weapon_families": ["dagger", "shortsword", "cleaver", "spear", "throwing", "submachinegun", "pistol", "bat"],
+    "preferred_armor_classes": ["clothes", "leather", "kevlar"],
+    "allow_shield": false,
+    "is_caster": false,
+    "mundane_safe": true,
+    "ai_profile": {
+      "opening_priority": "flank",
+      "target_priority": "low_dt",
+      "preferred_range": "melee",
+      "heal_threshold": 0.35,
+      "retreat_bias": 0.45,
+      "description": "Mobile flanker that harasses lightly armored targets and disengages when morale cracks."
+    },
+    "tactical_skills": [
+      {
+        "id": "role_harrying_feint",
+        "name": "Harrying Feint",
+        "category": "attack",
+        "intent_code": "ambush",
+        "mana_cost": 0,
+        "cooldown": 3,
+        "damage_mult": 1.05,
+        "damage_type": "physical",
+        "target_type": "single_enemy",
+        "status_ailment": "Exposed [1 turn]"
+      }
+    ],
+    "locales": {
+      "en": {"name": "Skirmisher"},
+      "pl": {"name": "Harcownik"},
+      "ms": {"name": "Penyerbu Lincah"},
+      "de": {"name": "Plänkler"},
+      "zh": {"name": "游击兵"}
+    }
+  },
+  "brute": {
+    "role_id": "brute",
+    "display_name": "Brute",
+    "legacy_archetypes": ["Brute", "Rad-Mutant", "Bio-Horror Brute"],
+    "primary_stats": ["STR", "END"],
+    "forbidden_stats": ["INT"],
+    "preferred_weapon_families": ["greatsword", "axe", "warhammer", "mace", "pollaxe", "cleaver", "shotgun", "bat"],
+    "preferred_armor_classes": ["leather", "chainmail", "lamellar", "plate"],
+    "allow_shield": false,
+    "is_caster": false,
+    "mundane_safe": true,
+    "ai_profile": {
+      "opening_priority": "heavy",
+      "target_priority": "highest_str",
+      "preferred_range": "melee",
+      "heal_threshold": 0.3,
+      "retreat_bias": 0.15,
+      "description": "Heavy frontline breaker that targets the sturdiest opponent with poise-shredding blows."
+    },
+    "tactical_skills": [
+      {
+        "id": "role_crushing_windup",
+        "name": "Crushing Windup",
+        "category": "attack",
+        "intent_code": "heavy",
+        "mana_cost": 0,
+        "cooldown": 3,
+        "damage_mult": 1.3,
+        "damage_type": "physical",
+        "target_type": "single_enemy",
+        "status_ailment": "Staggered [1 turn]"
+      }
+    ],
+    "locales": {
+      "en": {"name": "Brute"},
+      "pl": {"name": "Brutal"},
+      "ms": {"name": "Penggempur Kasar"},
+      "de": {"name": "Schläger"},
+      "zh": {"name": "狂徒"}
+    }
+  },
+  "marksman": {
+    "role_id": "marksman",
+    "display_name": "Marksman",
+    "legacy_archetypes": ["Security Drone", "Scrap-Scavenger", "Corporate Operative"],
+    "primary_stats": ["PER", "AGI"],
+    "forbidden_stats": ["CHA"],
+    "preferred_weapon_families": ["bow", "crossbow", "musket", "rifle", "pistol", "revolver", "shotgun", "railgun", "throwing"],
+    "preferred_armor_classes": ["clothes", "leather", "kevlar", "composite"],
+    "allow_shield": false,
+    "is_caster": false,
+    "mundane_safe": true,
+    "ai_profile": {
+      "opening_priority": "ranged_pressure",
+      "target_priority": "exposed",
+      "preferred_range": "ranged",
+      "heal_threshold": 0.35,
+      "retreat_bias": 0.35,
+      "description": "Ranged specialist keeping distance and punishing exposed or unarmored foes."
+    },
+    "tactical_skills": [
+      {
+        "id": "role_suppressive_burst",
+        "name": "Suppressive Burst",
+        "category": "attack",
+        "intent_code": "basic",
+        "mana_cost": 0,
+        "cooldown": 3,
+        "damage_mult": 1.15,
+        "damage_type": "ballistic",
+        "target_type": "single_enemy",
+        "requires_ranged": true,
+        "status_ailment": "Slowed [1 turn]"
+      }
+    ],
+    "locales": {
+      "en": {"name": "Marksman"},
+      "pl": {"name": "Strzelec"},
+      "ms": {"name": "Penembak Tepat"},
+      "de": {"name": "Schütze"},
+      "zh": {"name": "神射手"}
+    }
+  },
+  "vanguard": {
+    "role_id": "vanguard",
+    "display_name": "Vanguard",
+    "legacy_archetypes": ["Guardian", "Heavy Mech", "Heavy Borg", "Cursed Construct"],
+    "primary_stats": ["END", "STR"],
+    "forbidden_stats": ["AGI"],
+    "preferred_weapon_families": ["arming_sword", "longsword", "sword", "mace", "axe", "spear", "polearm", "warhammer", "baton"],
+    "preferred_armor_classes": ["chainmail", "lamellar", "plate", "ceramic", "composite", "power_armor"],
+    "allow_shield": true,
+    "is_caster": false,
+    "mundane_safe": true,
+    "ai_profile": {
+      "opening_priority": "defensive",
+      "target_priority": "highest_threat",
+      "preferred_range": "melee",
+      "heal_threshold": 0.4,
+      "retreat_bias": 0.1,
+      "description": "Armored anchor that braces behind shield or plating to guard frailer packmates."
+    },
+    "tactical_skills": [
+      {
+        "id": "role_shield_bash",
+        "name": "Shield Bash",
+        "category": "attack",
+        "intent_code": "defensive",
+        "mana_cost": 0,
+        "cooldown": 3,
+        "damage_mult": 1.1,
+        "damage_type": "physical",
+        "target_type": "single_enemy",
+        "requires_shield": true,
+        "status_ailment": "Staggered [1 turn]"
+      },
+      {
+        "id": "role_bulwark_brace",
+        "name": "Bulwark Brace",
+        "category": "defend",
+        "intent_code": "defensive",
+        "mana_cost": 0,
+        "cooldown": 3,
+        "damage_mult": 0.0,
+        "damage_type": "physical",
+        "target_type": "self",
+        "status_ailment": "Fortified [2 turns]"
+      }
+    ],
+    "locales": {
+      "en": {"name": "Vanguard"},
+      "pl": {"name": "Awangarda"},
+      "ms": {"name": "Benteng Hadapan"},
+      "de": {"name": "Vorhut"},
+      "zh": {"name": "先锋"}
+    }
+  },
+  "stalker": {
+    "role_id": "stalker",
+    "display_name": "Stalker",
+    "legacy_archetypes": ["Stalker", "Chrome Cyberhound", "Feral Beast", "Spatial Stalker"],
+    "primary_stats": ["PER", "AGI"],
+    "forbidden_stats": ["CHA"],
+    "preferred_weapon_families": ["dagger", "katana", "rapier", "shortsword", "throwing", "pistol"],
+    "preferred_armor_classes": ["clothes", "leather", "kevlar"],
+    "allow_shield": false,
+    "is_caster": false,
+    "mundane_safe": true,
+    "ai_profile": {
+      "opening_priority": "ambush",
+      "target_priority": "wounded",
+      "preferred_range": "melee",
+      "heal_threshold": 0.35,
+      "retreat_bias": 0.3,
+      "description": "Ambush hunter that dives wounded targets with armor-piercing strikes and bleeds."
+    },
+    "tactical_skills": [
+      {
+        "id": "role_hamstring_ambush",
+        "name": "Hamstring Ambush",
+        "category": "attack",
+        "intent_code": "ambush",
+        "mana_cost": 0,
+        "cooldown": 3,
+        "damage_mult": 1.25,
+        "damage_type": "physical",
+        "target_type": "single_enemy",
+        "status_ailment": "Bleeding [2 turns]"
+      }
+    ],
+    "locales": {
+      "en": {"name": "Stalker"},
+      "pl": {"name": "Łowca"},
+      "ms": {"name": "Penghendap"},
+      "de": {"name": "Pirschjäger"},
+      "zh": {"name": "潜行猎手"}
+    }
+  },
+  "caster": {
+    "role_id": "caster",
+    "display_name": "Caster",
+    "legacy_archetypes": ["Caster"],
+    "primary_stats": ["INT", "PER"],
+    "forbidden_stats": ["STR"],
+    "preferred_weapon_families": ["wand", "staff"],
+    "preferred_armor_classes": ["magic_robe", "clothes"],
+    "allow_shield": false,
+    "is_caster": true,
+    "mundane_safe": false,
+    "ai_profile": {
+      "opening_priority": "magic",
+      "target_priority": "weak_element",
+      "preferred_range": "ranged",
+      "heal_threshold": 0.4,
+      "retreat_bias": 0.4,
+      "description": "Spellcaster wielding elemental or occult arts from the backline."
+    },
+    "tactical_skills": [
+      {
+        "id": "role_arcane_bolt",
+        "name": "Arcane Bolt",
+        "category": "spell",
+        "intent_code": "magic",
+        "mana_cost": 12,
+        "cooldown": 1,
+        "damage_mult": 1.2,
+        "damage_type": "arcane",
+        "target_type": "single_enemy"
+      }
+    ],
+    "locales": {
+      "en": {"name": "Caster"},
+      "pl": {"name": "Mag"},
+      "ms": {"name": "Pengamal Sihir"},
+      "de": {"name": "Wirker"},
+      "zh": {"name": "施法者"}
+    }
+  },
+  "support": {
+    "role_id": "support",
+    "display_name": "Support",
+    "legacy_archetypes": ["Caster"],
+    "primary_stats": ["INT", "CHA"],
+    "forbidden_stats": ["STR"],
+    "preferred_weapon_families": ["staff", "wand", "pistol", "baton"],
+    "preferred_armor_classes": ["magic_robe", "clothes", "leather", "kevlar"],
+    "allow_shield": false,
+    "is_caster": true,
+    "mundane_safe": true,
+    "ai_profile": {
+      "opening_priority": "buff_ally",
+      "target_priority": "wounded_ally",
+      "preferred_range": "ranged",
+      "heal_threshold": 0.5,
+      "retreat_bias": 0.4,
+      "description": "Triage specialist that mends injured allies and bolsters pack morale."
+    },
+    "tactical_skills": [
+      {
+        "id": "role_field_mend",
+        "name": "Field Mend",
+        "category": "heal",
+        "intent_code": "defensive",
+        "mana_cost": 10,
+        "cooldown": 3,
+        "damage_mult": 0.0,
+        "damage_type": "holy",
+        "target_type": "single_ally"
+      }
+    ],
+    "locales": {
+      "en": {"name": "Support"},
+      "pl": {"name": "Wsparcie"},
+      "ms": {"name": "Sokongan"},
+      "de": {"name": "Unterstützer"},
+      "zh": {"name": "支援兵"}
+    }
+  },
+  "swarmer": {
+    "role_id": "swarmer",
+    "display_name": "Swarmer",
+    "legacy_archetypes": ["Void Swarm"],
+    "primary_stats": ["AGI", "LUK"],
+    "forbidden_stats": ["CHA", "INT"],
+    "preferred_weapon_families": ["fist_weapon", "improvised"],
+    "preferred_armor_classes": ["clothes"],
+    "allow_shield": false,
+    "is_caster": false,
+    "mundane_safe": true,
+    "ai_profile": {
+      "opening_priority": "swarm",
+      "target_priority": "closest",
+      "preferred_range": "melee",
+      "heal_threshold": 0.25,
+      "retreat_bias": 0.0,
+      "description": "Relentless pack mass that overwhelms accuracy and applies Swarmed pressure."
+    },
+    "tactical_skills": [
+      {
+        "id": "role_chittering_surge",
+        "name": "Chittering Surge",
+        "category": "attack",
+        "intent_code": "swarm",
+        "mana_cost": 0,
+        "cooldown": 2,
+        "damage_mult": 1.0,
+        "damage_type": "physical",
+        "target_type": "single_enemy",
+        "status_ailment": "Swarmed [2 turns]"
+      }
+    ],
+    "locales": {
+      "en": {"name": "Swarmer"},
+      "pl": {"name": "Rój"},
+      "ms": {"name": "Penggerombol"},
+      "de": {"name": "Schwärmer"},
+      "zh": {"name": "蜂群"}
+    }
+  },
+  "controller": {
+    "role_id": "controller",
+    "display_name": "Controller",
+    "legacy_archetypes": ["Netrunner Spec-Op", "Psionic Alien", "Cognitohazard Caster"],
+    "primary_stats": ["INT", "PER"],
+    "forbidden_stats": ["STR"],
+    "preferred_weapon_families": ["wand", "staff", "pistol", "throwing"],
+    "preferred_armor_classes": ["magic_robe", "kevlar", "composite", "clothes"],
+    "allow_shield": false,
+    "is_caster": true,
+    "mundane_safe": false,
+    "ai_profile": {
+      "opening_priority": "debuff",
+      "target_priority": "highest_threat",
+      "preferred_range": "ranged",
+      "heal_threshold": 0.35,
+      "retreat_bias": 0.35,
+      "description": "Disruptor specializing in blinding, exposing, and destabilizing priority targets."
+    },
+    "tactical_skills": [
+      {
+        "id": "role_neural_disrupt",
+        "name": "Disruptive Pulse",
+        "category": "debuff",
+        "intent_code": "magic",
+        "mana_cost": 14,
+        "cooldown": 3,
+        "damage_mult": 0.9,
+        "damage_type": "psychic",
+        "target_type": "single_enemy",
+        "status_ailment": "Disrupted [2 turns]"
+      }
+    ],
+    "locales": {
+      "en": {"name": "Controller"},
+      "pl": {"name": "Kontroler"},
+      "ms": {"name": "Pengendali"},
+      "de": {"name": "Kontrolleur"},
+      "zh": {"name": "控场者"}
+    }
+  },
+  "brawler": {
+    "role_id": "brawler",
+    "display_name": "Brawler",
+    "legacy_archetypes": ["Campus Bully", "Rival Debater", "Hall Monitor", "Gossip Monger"],
+    "primary_stats": ["STR", "END"],
+    "forbidden_stats": ["INT"],
+    "preferred_weapon_families": ["bat", "baton", "improvised", "fist_weapon"],
+    "preferred_armor_classes": ["clothes", "leather"],
+    "allow_shield": false,
+    "is_caster": false,
+    "mundane_safe": true,
+    "ai_profile": {
+      "opening_priority": "basic",
+      "target_priority": "closest",
+      "preferred_range": "melee",
+      "heal_threshold": 0.35,
+      "retreat_bias": 0.5,
+      "description": "Strictly mundane roughhouser fighting with fists, bats, or improvised gear."
+    },
+    "tactical_skills": [
+      {
+        "id": "role_cheap_shot",
+        "name": "Shove & Haymaker",
+        "category": "attack",
+        "intent_code": "heavy",
+        "mana_cost": 0,
+        "cooldown": 3,
+        "damage_mult": 1.15,
+        "damage_type": "physical",
+        "target_type": "single_enemy",
+        "status_ailment": "Staggered [1 turn]"
+      }
+    ],
+    "locales": {
+      "en": {"name": "Brawler"},
+      "pl": {"name": "Awanturnik"},
+      "ms": {"name": "Petinju Jalanan"},
+      "de": {"name": "Raufbold"},
+      "zh": {"name": "斗殴者"}
+    }
+  }
+}

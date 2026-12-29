@@ -131,6 +131,22 @@ ENEMY_AFFIXES = {
     "Grounded": "Uziemiony",
     "Hydro-Shielded": "Hydro-Tarcza",
     "Tempest-Wreathed": "Spowity Burzą",
+    "Frostbitten": "Odmrożony",
+    "Voltaic": "Woltaiczny",
+    "Venom-Gorged": "Przesycony Jadem",
+    "Umbral": "Mroczny",
+    "Sanctified": "Uświęcony",
+    "Mind-Warped": "Skażony Umysłowo",
+    "Cinder-Clad": "Odziany w Żar",
+    "Aether-Bound": "Związany z Eterem",
+    "Berserking": "Szałowy",
+    "Armored-Plated": "Opancerzony",
+    "Regenerating": "Regenerujący",
+    "Thorns-Carapace": "Ciernisty Pancerz",
+    "Siphoning": "Wysysający",
+    "Iron-Willed": "Żelazna Wola",
+    "Chem-Frenzied": "Chemo-Szał",
+    "Tactician": "Taktyk",
 }
 
 REVERSE_ENEMY_AFFIXES = {v.lower(): k for k, v in ENEMY_AFFIXES.items()}

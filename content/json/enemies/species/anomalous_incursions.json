@@ -1,0 +1,392 @@
+[
+  {
+    "species_id": "anom_rift_cult_fanatic",
+    "display_name": "Rift-Cult Fanatic",
+    "genre_family": "anomalous_incursions",
+    "legacy_template_names": ["Rift-Cult Fanatic"],
+    "locales": {
+      "en": {"name": "Rift-Cult Fanatic", "lore": "Masked human zealots conducting reckless breach rituals beneath municipal streets."},
+      "pl": {"name": "Fanatyk Kultu Szczeliny", "lore": "Zamaskowani fanatycy odprawiający rytuały przełamania pod ulicami miasta."},
+      "ms": {"name": "Fanatik Kultus Rekahan", "lore": "Fanatik bertopeng yang menjalankan ritual rekahan di bawah jalan kota."},
+      "de": {"name": "Risskult-Fanatiker", "lore": "Maskierte Eiferer, die unter den Straßen gefährliche Durchbruchrituale vollziehen."},
+      "zh": {"name": "裂隙邪教狂徒", "lore": "在市政街区地下执行危险破界仪式的蒙面人类狂信者。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "occult"},
+    "nature": {"temperament": "zealous", "activity_window": "nocturnal", "biomes": ["urban", "subway", "ruins", "alley"], "seasonal_tags": ["any"], "weather_affinity": ["fog", "rain"], "social_structure": "cult", "morale_profile": {"band": "fanatical", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "cunning"},
+    "appearance_profile": {
+      "builds": ["lean robed zealot", "tense hooded acolyte"],
+      "surfaces": ["rain-dampened dark poncho", "chalk-sigiled wool coat"],
+      "features": ["cracked paper ritual mask", "brass resonance bell"],
+      "sensory_tells": ["static-laced whispered liturgy", "acrid burnt incense"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"INT": 1, "CHA": 1, "END": -1},
+      "hp_scale": 0.95,
+      "allowed_roles": {"caster": 50, "skirmisher": 30, "controller": 20},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["dagger", "pistol", "throwing"], "caster_archetypes": ["wand", "staff"], "max_mass": "light"},
+      "armor_constraints": {"allowed_archetypes": ["clothes", "magic_robe", "leather"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.3, "families": ["throwable", "healing"]},
+      "canonical_resistances": ["dark"],
+      "canonical_weaknesses": ["holy"],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "anom_cult_hex", "name": "Static Sigil Bolt", "category": "spell", "intent_code": "magic", "mana_cost": 12, "cooldown": 2, "damage_mult": 1.2, "damage_type": "arcane", "status_ailment": "Disrupted [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "eldritch_anomaly"
+  },
+  {
+    "species_id": "anom_cult_blood_scribe",
+    "display_name": "Cult Blood-Scribe",
+    "genre_family": "anomalous_incursions",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Cult Blood-Scribe", "lore": "Red-inked cult handlers who patch wounded zealots and inscribe destabilizing seals."},
+      "pl": {"name": "Krwawy Skryba Kultu", "lore": "Kultowi skrybowie leczący rannych fanatyków i kreślący pieczęcie destabilizacji."},
+      "ms": {"name": "Jurutulis Darah Kultus", "lore": "Pengikut berdakwat merah yang merawat fanatik dan menulis meterai."},
+      "de": {"name": "Blutschreiber des Kults", "lore": "Kultisten in roter Tinte, die Verletzte verbinden und Bannsiegel ziehen."},
+      "zh": {"name": "邪教血书师", "lore": "以赤墨绘制扰动封印、并替伤员包扎的邪教文书官。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "occult"},
+    "nature": {"temperament": "calculating", "activity_window": "nocturnal", "biomes": ["urban", "ruins", "subway"], "seasonal_tags": ["any"], "weather_affinity": ["fog"], "social_structure": "cult", "morale_profile": {"band": "disciplined", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "mastermind"},
+    "appearance_profile": {
+      "builds": ["stooped ink-stained scribe", "narrow satchel-bearing handler"],
+      "surfaces": ["dark trench under red sash", "bandaged ink-marked hands"],
+      "features": ["leather scroll tube", "dim wax-sealed talismans"],
+      "sensory_tells": ["rustling parchment", "metallic ink scent"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"INT": 2, "PER": 1, "STR": -1},
+      "hp_scale": 0.9,
+      "allowed_roles": {"support": 60, "controller": 40},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["dagger", "pistol", "throwing"], "caster_archetypes": ["wand", "staff"], "max_mass": "light"},
+      "armor_constraints": {"allowed_archetypes": ["clothes", "magic_robe"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.4, "families": ["healing", "buff", "throwable"]},
+      "canonical_resistances": ["psychic"],
+      "canonical_weaknesses": ["holy"],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "anom_scribe_seal", "name": "Mending Red-Ink Seal", "category": "heal", "intent_code": "defensive", "mana_cost": 10, "cooldown": 3, "damage_mult": 0.0, "damage_type": "arcane", "target_type": "single_ally"}]
+    },
+    "name_culture": "eldritch_anomaly"
+  },
+  {
+    "species_id": "anom_syndicate_relic_enforcer",
+    "display_name": "Syndicate Relic Enforcer",
+    "genre_family": "anomalous_incursions",
+    "legacy_template_names": ["Syndicate Relic Enforcer"],
+    "locales": {
+      "en": {"name": "Syndicate Relic Enforcer", "lore": "Black-market contractors wielding seized anomaly tech and ballistic armor."},
+      "pl": {"name": "Egzekutor Reliktów Syndykatu", "lore": "Najemnicy czarnego rynku używający przejętych reliktów i pancerzy balistycznych."},
+      "ms": {"name": "Penguatkuasa Relik Sindiket", "lore": "Kontraktor pasaran gelap bersenjatakan teknologi anomali rampasan."},
+      "de": {"name": "Syndikat-Reliktvollstrecker", "lore": "Schwarzmarkt-Söldner mit erbeuteter Anomalietechnik und ballistischer Weste."},
+      "zh": {"name": "辛迪加遗物执法者", "lore": "穿戴防弹护甲、挥舞走私异常装备的黑市武装打手。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "technological"},
+    "nature": {"temperament": "calculating", "activity_window": "any", "biomes": ["urban", "warehouse", "dock", "corporate"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "squad", "morale_profile": {"band": "disciplined", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "disciplined"},
+    "appearance_profile": {
+      "builds": ["compact tactical contractor", "broad armored enforcer"],
+      "surfaces": ["matte black ballistic rig", "rain-slick urban parka"],
+      "features": ["lead-lined containment case", "compact amber-lit visor"],
+      "sensory_tells": ["clipped encrypted radio hiss", "click of safety latch"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"PER": 1, "END": 1, "AGI": 1},
+      "hp_scale": 1.05,
+      "allowed_roles": {"marksman": 45, "vanguard": 35, "brute": 20},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["rifle", "shotgun", "pistol", "submachinegun", "baton"], "caster_archetypes": [], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": ["kevlar", "ceramic", "composite"], "allow_shield": true},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.35, "families": ["healing", "throwable", "buff"]},
+      "canonical_resistances": ["ballistic"],
+      "canonical_weaknesses": [],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "anom_enforcer_suppress", "name": "Hume-Locked Burst", "category": "attack", "intent_code": "basic", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.2, "damage_type": "ballistic", "status_ailment": "Exposed [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "cyber_callsign"
+  },
+  {
+    "species_id": "anom_syndicate_netrunner",
+    "display_name": "Syndicate Netrunner",
+    "genre_family": "anomalous_incursions",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Syndicate Netrunner", "lore": "Signal-warfare specialists jamming agency comms and scrambling optical sensors."},
+      "pl": {"name": "Netrunner Syndykatu", "lore": "Specjaliści wojny sygnałowej zakłócający łączność agencji i optykę."},
+      "ms": {"name": "Netrunner Sindiket", "lore": "Pakar peperangan isyarat yang mengacau komunikasi agensi."},
+      "de": {"name": "Syndikat-Netrunner", "lore": "Signalkrieg-Spezialisten, die Behördenfunk und Optiken stören."},
+      "zh": {"name": "辛迪加黑客", "lore": "干扰特勤通讯、瘫痪光学探测器的信号战专员。"}
+    },
+    "physiology": {"lineage": "cyborg", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "technological"},
+    "nature": {"temperament": "calculating", "activity_window": "any", "biomes": ["urban", "corporate", "warehouse", "subway"], "seasonal_tags": ["any"], "weather_affinity": ["rain"], "social_structure": "squad", "morale_profile": {"band": "cautious", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "mastermind"},
+    "appearance_profile": {
+      "builds": ["slim tech-packed operative", "hunched terminal specialist"],
+      "surfaces": ["dark waterproof utility shell", "glowing wrist-deck screen"],
+      "features": ["antenna-mounted headset", "insulated cable harness"],
+      "sensory_tells": ["soft electronic chirp", "flickering static"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"INT": 2, "PER": 1, "STR": -1},
+      "hp_scale": 0.9,
+      "allowed_roles": {"controller": 65, "support": 35},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["pistol", "submachinegun", "throwing"], "caster_archetypes": ["wand"], "max_mass": "light"},
+      "armor_constraints": {"allowed_archetypes": ["kevlar", "clothes"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.35, "families": ["throwable", "buff"]},
+      "canonical_resistances": ["electric"],
+      "canonical_weaknesses": [],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "anom_net_jam", "name": "Signal Jammer Pulse", "category": "debuff", "intent_code": "magic", "mana_cost": 10, "cooldown": 3, "damage_mult": 1.0, "damage_type": "electric", "status_ailment": "Disrupted [2 turns]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "cyber_callsign"
+  },
+  {
+    "species_id": "anom_rogue_exorcist",
+    "display_name": "Rogue Exorcist",
+    "genre_family": "anomalous_incursions",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Rogue Exorcist", "lore": "Expelled shrine adepts selling forbidden talismans and ruthless warding strikes."},
+      "pl": {"name": "Zbuntowany Egzorcysta", "lore": "Wypędzeni adepci sprzedający zakazane talizmany i bezlitosne zaklęcia."},
+      "ms": {"name": "Pengusir Roh Liar", "lore": "Pengamal terbuang yang menjual azimat terlarang dan serangan ritual."},
+      "de": {"name": "Abtrünniger Exorzist", "lore": "Verstoßene Schreinschüler mit verbotenen Talismanen und harten Bannschlägen."},
+      "zh": {"name": "叛逃驱魔师", "lore": "被逐出宗门的术士，兜售禁符并施展凌厉封印术。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "divine"},
+    "nature": {"temperament": "calculating", "activity_window": "nocturnal", "biomes": ["urban", "ruins", "alley", "subway"], "seasonal_tags": ["any"], "weather_affinity": ["fog"], "social_structure": "solitary", "morale_profile": {"band": "disciplined", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "mastermind"},
+    "appearance_profile": {
+      "builds": ["tall coat-draped exorcist", "lean austere mystic"],
+      "surfaces": ["faded temple coat over modern jeans", "ink-stained paper charms"],
+      "features": ["braided wooden bead bracelet", "ritual iron blade or rod"],
+      "sensory_tells": ["faint sandalwood ash", "dry rustle of paper charms"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "always",
+      "stat_bias": {"INT": 1, "PER": 1, "AGI": 1},
+      "hp_scale": 0.95,
+      "allowed_roles": {"caster": 45, "stalker": 30, "support": 25},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["katana", "shortsword", "dagger", "throwing"], "caster_archetypes": ["staff", "wand"], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": ["clothes", "magic_robe", "leather"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.4, "families": ["throwable", "healing", "buff"]},
+      "canonical_resistances": ["holy", "arcane"],
+      "canonical_weaknesses": ["dark"],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "anom_exorcist_seal", "name": "Severing Charm", "category": "spell", "intent_code": "magic", "mana_cost": 12, "cooldown": 2, "damage_mult": 1.2, "damage_type": "holy", "status_ailment": "Exposed [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "urban_modern"
+  },
+  {
+    "species_id": "anom_relic_smuggler",
+    "display_name": "Relic Smuggler",
+    "genre_family": "anomalous_incursions",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Relic Smuggler", "lore": "Cunning couriers hustling cursed objects through docks in lead-lined satchels."},
+      "pl": {"name": "Przemytnik Reliktów", "lore": "Sprytni kurierzy przewożący przeklęte obiekty w ołowianych torbach."},
+      "ms": {"name": "Penyeludup Relik", "lore": "Kurier licik yang membawa objek terkutuk dalam beg berlapis plumbum."},
+      "de": {"name": "Reliktschmuggler", "lore": "Gerissene Kuriere mit verfluchten Objekten in bleigefütterten Taschen."},
+      "zh": {"name": "遗物走私犯", "lore": "用铅衬提包在码头转运诅咒物件的狡猾掮客。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "mundane"},
+    "nature": {"temperament": "opportunistic", "activity_window": "nocturnal", "biomes": ["dock", "warehouse", "alley", "urban"], "seasonal_tags": ["any"], "weather_affinity": ["rain", "fog"], "social_structure": "gang", "morale_profile": {"band": "cautious", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "cunning"},
+    "appearance_profile": {
+      "builds": ["nimble street courier", "sharp-eyed coat wearer"],
+      "surfaces": ["heavy waterproof trench", "scuffed leather satchel"],
+      "features": ["padded containment case", "compact suppressed sidearm"],
+      "sensory_tells": ["nervous glance at exits", "soft metallic case latch"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"AGI": 1, "LUK": 1, "PER": 1},
+      "hp_scale": 0.9,
+      "allowed_roles": {"skirmisher": 45, "marksman": 35, "stalker": 20},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["pistol", "revolver", "dagger", "throwing", "submachinegun"], "caster_archetypes": [], "max_mass": "light"},
+      "armor_constraints": {"allowed_archetypes": ["clothes", "leather", "kevlar"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.35, "families": ["throwable", "healing"]},
+      "canonical_resistances": [],
+      "canonical_weaknesses": [],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "anom_smuggler_flash", "name": "Salt-Flare Decoy", "category": "debuff", "intent_code": "ambush", "mana_cost": 0, "cooldown": 3, "damage_mult": 0.9, "damage_type": "explosive", "status_ailment": "Blinded [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "urban_modern"
+  },
+  {
+    "species_id": "anom_touched_zealot",
+    "display_name": "Touched Zealot",
+    "genre_family": "anomalous_incursions",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Touched Zealot", "lore": "Sleep-deprived humans frayed by prolonged rift exposure into reckless fanatics."},
+      "pl": {"name": "Dotknięty Fanatyk", "lore": "Ludzie wyniszczeni długą ekspozycją na szczelinę, walczący bez strachu."},
+      "ms": {"name": "Fanatik Terusik", "lore": "Manusia yang hilang akal akibat pendedahan rekahan yang melulu."},
+      "de": {"name": "Berührter Eiferer", "lore": "Übermüdete Menschen, vom Riss-Einfluss zu rücksichtslosen Fanatikern zermürbt."},
+      "zh": {"name": "受染狂信徒", "lore": "长期暴露于裂隙低语下、神智亢奋却仍为血肉之躯的狂热分子。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "psionic"},
+    "nature": {"temperament": "zealous", "activity_window": "nocturnal", "biomes": ["subway", "ruins", "alley", "urban"], "seasonal_tags": ["any"], "weather_affinity": ["fog"], "social_structure": "cult", "morale_profile": {"band": "fanatical", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "broken_speech", "tactical_intellect": "feral"},
+    "appearance_profile": {
+      "builds": ["gaunt twitching figure", "lean wide-eyed follower"],
+      "surfaces": ["rain-soaked street hoodie", "bandaged scribbled arms"],
+      "features": ["faded chalk spirals on coat", "bloodshot unblinking stare"],
+      "sensory_tells": ["ragged breathless murmurs", "trembling hands"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"AGI": 1, "STR": 1, "INT": -1},
+      "hp_scale": 0.9,
+      "allowed_roles": {"skirmisher": 60, "brawler": 25, "stalker": 15},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["dagger", "bat", "improvised", "cleaver", "baton"], "caster_archetypes": [], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": ["clothes", "leather"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 3, "chance_t2": 0.2, "families": ["buff"]},
+      "canonical_resistances": ["psychic"],
+      "canonical_weaknesses": [],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "anom_zealot_rush", "name": "Fevered Rush", "category": "attack", "intent_code": "heavy", "mana_cost": 0, "cooldown": 2, "damage_mult": 1.2, "damage_type": "physical", "status_ailment": "Exposed [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "eldritch_anomaly"
+  },
+  {
+    "species_id": "anom_black_ops_contractor",
+    "display_name": "Black-Ops Contractor",
+    "genre_family": "anomalous_incursions",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Black-Ops Contractor", "lore": "Off-book armored squads hired to erase witnesses and lock down incident sites."},
+      "pl": {"name": "Kontraktor Operacji Czarnych", "lore": "Nieoficjalne opancerzone oddziały zacierające ślady incydentów."},
+      "ms": {"name": "Kontraktor Operasi Hitam", "lore": "Skuad berperisai rahsia yang diupah menutup jejak insiden."},
+      "de": {"name": "Black-Ops-Söldner", "lore": "Inoffizielle Panzertrupps zum Abriegeln von Vorfallorten."},
+      "zh": {"name": "黑行动承包兵", "lore": "受雇封锁现场并抹除目击者的无编号重装战术小队。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "technological"},
+    "nature": {"temperament": "disciplined", "activity_window": "any", "biomes": ["urban", "warehouse", "corporate", "subway"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "squad", "morale_profile": {"band": "disciplined", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "mastermind"},
+    "appearance_profile": {
+      "builds": ["broad heavily plated soldier", "compact breaching pointman"],
+      "surfaces": ["sterile matte-black ceramic armor", "unmarked tactical helmet"],
+      "features": ["dual night-vision optics", "heavy ballistic shield"],
+      "sensory_tells": ["silent hand signals", "synchronized boots"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"END": 2, "PER": 1, "STR": 1},
+      "hp_scale": 1.15,
+      "allowed_roles": {"vanguard": 55, "marksman": 45},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["rifle", "shotgun", "submachinegun", "pistol", "baton"], "caster_archetypes": [], "max_mass": "heavy"},
+      "armor_constraints": {"allowed_archetypes": ["ceramic", "composite", "kevlar"], "allow_shield": true},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.4, "families": ["healing", "throwable", "buff"]},
+      "canonical_resistances": ["ballistic"],
+      "canonical_weaknesses": [],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "anom_black_ops_breach", "name": "Sterile Breach", "category": "attack", "intent_code": "heavy", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.25, "damage_type": "ballistic", "status_ailment": "Staggered [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "cyber_callsign"
+  },
+  {
+    "species_id": "anom_veil_mercenary",
+    "display_name": "Veil Mercenary",
+    "genre_family": "anomalous_incursions",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Veil Mercenary", "lore": "Pragmatic guns-for-hire who escort occult buyers through quarantined city wards."},
+      "pl": {"name": "Najemnik Zasłony", "lore": "Pragmatyczni strzelcy eskortujący kupców przez objęte kwarantanną dzielnice."},
+      "ms": {"name": "Upahan Tabir", "lore": "Tentera bayaran pragmatik yang mengiringi pembeli gelap di zon kuarantin."},
+      "de": {"name": "Schleier-Söldner", "lore": "Pragmatische Söldner auf Eskorte durch abgeriegelte Stadtteile."},
+      "zh": {"name": "帷幕佣兵", "lore": "护送黑市买家穿越城市封锁区的务实雇佣枪手。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "mundane"},
+    "nature": {"temperament": "opportunistic", "activity_window": "any", "biomes": ["urban", "alley", "dock", "warehouse"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "squad", "morale_profile": {"band": "cautious", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "disciplined"},
+    "appearance_profile": {
+      "builds": ["lean veteran fighter", "weather-worn marksman"],
+      "surfaces": ["olive chest-rig over hoodie", "scuffed knee pads"],
+      "features": ["sling-mounted carbine", "spare salt-round bandolier"],
+      "sensory_tells": ["steady rifle check", "pragmatic clipped speech"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"PER": 1, "AGI": 1},
+      "hp_scale": 1.0,
+      "allowed_roles": {"marksman": 50, "skirmisher": 35, "stalker": 15},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["rifle", "pistol", "shotgun", "revolver", "dagger"], "caster_archetypes": [], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": ["kevlar", "leather", "clothes"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.3, "families": ["healing", "throwable"]},
+      "canonical_resistances": [],
+      "canonical_weaknesses": [],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "anom_merc_double", "name": "Double-Tap Check", "category": "attack", "intent_code": "basic", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.2, "damage_type": "ballistic", "status_ailment": "Exposed [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "cyber_callsign"
+  },
+  {
+    "species_id": "anom_occult_arsonist",
+    "display_name": "Occult Arsonist",
+    "genre_family": "anomalous_incursions",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Occult Arsonist", "lore": "Purge-obsessed firebugs burning tainted warehouses before containment teams arrive."},
+      "pl": {"name": "Okultystyczny Podpalacz", "lore": "Obsesyjni podpalacze niszczący skażone magazyny przed przybyciem agencji."},
+      "ms": {"name": "Pembakar Ghaib", "lore": "Pembakar taksub yang memusnahkan gudang tercemar sebelum agensi tiba."},
+      "de": {"name": "Okkulter Brandstifter", "lore": "Besessene Feuerteufel, die verseuchte Lagerhäuser niederbrennen."},
+      "zh": {"name": "秘仪纵火者", "lore": "在收容小队赶到前焚毁污染仓库的狂热纵火人。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "alchemical"},
+    "nature": {"temperament": "zealous", "activity_window": "nocturnal", "biomes": ["warehouse", "alley", "urban", "ruins"], "seasonal_tags": ["any"], "weather_affinity": ["rain", "fog"], "social_structure": "cult", "morale_profile": {"band": "opportunistic", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "cunning"},
+    "appearance_profile": {
+      "builds": ["compact strapped-tank figure", "hunched hooded firebug"],
+      "surfaces": ["char-streaked rubberized apron", "sooty heavy gloves"],
+      "features": ["respirator mask", "strapped fuel canister or incendiary bottles"],
+      "sensory_tells": ["sharp reek of kerosene", "click of brass igniter"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"AGI": 1, "INT": 1, "END": -1},
+      "hp_scale": 0.95,
+      "allowed_roles": {"skirmisher": 45, "caster": 35, "brute": 20},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["flamethrower", "throwing", "pistol", "baton"], "caster_archetypes": [], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": ["leather", "kevlar", "clothes"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.4, "families": ["throwable", "healing"]},
+      "canonical_resistances": ["fire"],
+      "canonical_weaknesses": ["water"],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "anom_arson_toss", "name": "Purge Firebomb", "category": "attack", "intent_code": "heavy", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.25, "damage_type": "fire", "status_ailment": "Burned [2 turns]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "wasteland_slang"
+  }
+]

@@ -1,0 +1,490 @@
+[
+  {
+    "species_id": "isekai_demon_vanguard",
+    "display_name": "Demon Lord Vanguard",
+    "genre_family": "isekai_fantasy",
+    "legacy_template_names": ["Demon Lord Vanguard"],
+    "locales": {
+      "en": {"name": "Demon Lord Vanguard", "lore": "Horned shock-knights marching under crimson crests to conquer frontier towns."},
+      "pl": {"name": "Awangarda Władcy Demonów", "lore": "Rogaci rycerze szturmowi maszerujący pod karmazynowymi sztandarami."},
+      "ms": {"name": "Barisan Hadapan Raja Iblis", "lore": "Kesatria bertanduk di bawah panji merah yang menakluk pekan sempadan."},
+      "de": {"name": "Vorhut des Dämonenfürsten", "lore": "Gehörnte Sturmritter unter scharlachroten Wappen."},
+      "zh": {"name": "魔王军先锋", "lore": "顶着赤红徽章进攻边境城镇的角盔突击骑士。"}
+    },
+    "physiology": {"lineage": "demon", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "large", "locomotion": "bipedal", "essence": "arcane"},
+    "nature": {"temperament": "aggressive", "activity_window": "any", "biomes": ["ruins", "dungeon", "mountains", "wilderness"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "army", "morale_profile": {"band": "fanatical", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "disciplined"},
+    "appearance_profile": {
+      "builds": ["towering broad-shouldered knight", "armored horned champion"],
+      "surfaces": ["crimson-enameled dark plate", "ember-veined ash skin"],
+      "features": ["swept obsidian horns", "glowing sigil pauldron"],
+      "sensory_tells": ["heat distortion off steel", "resonant arrogant challenge"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"STR": 2, "END": 1, "INT": 1, "LUK": -1},
+      "hp_scale": 1.2,
+      "allowed_roles": {"brute": 45, "vanguard": 35, "caster": 20},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["greatsword", "longsword", "axe", "polearm", "warhammer"], "caster_archetypes": ["staff"], "max_mass": "heavy"},
+      "armor_constraints": {"allowed_archetypes": ["plate", "chainmail"], "allow_shield": true},
+      "consumable_policy": {"min_tier": 3, "chance_t2": 0.2, "families": ["healing", "buff"]},
+      "canonical_resistances": ["fire", "dark"],
+      "canonical_weaknesses": ["holy", "ice"],
+      "canonical_immunities": ["bio"],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "demon_vanguard_flare", "name": "Hellfire Surge", "category": "attack", "intent_code": "heavy", "mana_cost": 10, "cooldown": 3, "damage_mult": 1.3, "damage_type": "fire", "status_ailment": "Burned [2 turns]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "orcish"
+  },
+  {
+    "species_id": "isekai_goblin_shaman",
+    "display_name": "Goblin Shaman",
+    "genre_family": "isekai_fantasy",
+    "legacy_template_names": ["Goblin Shaman"],
+    "locales": {
+      "en": {"name": "Goblin Shaman", "lore": "Feather-crowned totem casters rallying novice-zone goblin nests with crude firebolts."},
+      "pl": {"name": "Szaman Goblinów", "lore": "Totemiczni magowie w pióropuszach zagrzewający gniazda goblinów ognistymi pociskami."},
+      "ms": {"name": "Bomoh Goblin", "lore": "Pengamal totem berjambul bulu yang mengepalai sarang goblin dengan bebola api kasar."},
+      "de": {"name": "Goblin-Schamane", "lore": "Federgekrönte Totemwirker, die Goblinnester mit rohen Feuerblitzen anführen."},
+      "zh": {"name": "哥布林萨满", "lore": "戴羽冠的图腾施法者，以粗陋火矢鼓舞新手村外的哥布林巢穴。"}
+    },
+    "physiology": {"lineage": "goblinoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "small", "locomotion": "bipedal", "essence": "primal"},
+    "nature": {"temperament": "cunning", "activity_window": "any", "biomes": ["forest", "caves", "wilderness", "plains"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "warband", "morale_profile": {"band": "cautious", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "broken_speech", "tactical_intellect": "cunning"},
+    "appearance_profile": {
+      "builds": ["stooped staff-leaning goblin", "spindly feathered mystic"],
+      "surfaces": ["moss-green skin streaked with white chalk", "ash-painted olive hide"],
+      "features": ["bone-and-feather headdress", "wooden skull rattle"],
+      "sensory_tells": ["crackling dry wood smoke", "chattering totem chant"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"INT": 2, "PER": 1, "STR": -1, "END": -1},
+      "hp_scale": 0.85,
+      "allowed_roles": {"caster": 55, "support": 30, "controller": 15},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["dagger", "throwing"], "caster_archetypes": ["staff", "wand"], "max_mass": "light"},
+      "armor_constraints": {"allowed_archetypes": ["magic_robe", "clothes", "leather"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.25, "families": ["healing", "throwable"]},
+      "canonical_resistances": [],
+      "canonical_weaknesses": ["fire"],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "goblin_shaman_spark", "name": "Cinder Totem Bolt", "category": "spell", "intent_code": "magic", "mana_cost": 10, "cooldown": 2, "damage_mult": 1.2, "damage_type": "fire", "status_ailment": "Burned [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "goblinoid"
+  },
+  {
+    "species_id": "isekai_horned_boar",
+    "display_name": "Horned Crimson Boar",
+    "genre_family": "isekai_fantasy",
+    "legacy_template_names": ["Horned Crimson Boar"],
+    "locales": {
+      "en": {"name": "Horned Crimson Boar", "lore": "Barrel-chested frontier beasts famed as every rookie adventurer's first brutal lesson."},
+      "pl": {"name": "Rogaty Szkarłatny Dzik", "lore": "Beczkowate bestie z pogranicza, znane jako pierwsza brutalna lekcja każdego rekruta."},
+      "ms": {"name": "Babi Hutan Bertanduk Merah", "lore": "Haiwan sempadan berdada besar yang menjadi ujian kasar pertama setiap pengembara baharu."},
+      "de": {"name": "Gehörnter Purpurkeiler", "lore": "Fassbrüstige Grenzlandbestien, berüchtigt als erste harte Lektion jedes Neulings."},
+      "zh": {"name": "角赤野猪", "lore": "胸宽体圆的边境魔兽，向来是新手冒险者惨痛的第一课。"}
+    },
+    "physiology": {"lineage": "beast", "body_plan": "quadruped", "physicality": "corporeal", "size_class": "large", "locomotion": "quadruped", "essence": "mundane"},
+    "nature": {"temperament": "aggressive", "activity_window": "diurnal", "biomes": ["plains", "forest", "wilderness"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "herd", "morale_profile": {"band": "pack_loyal", "can_surrender": false}},
+    "cognition": {"sapience": "animal", "communication": "snorts", "tactical_intellect": "feral"},
+    "appearance_profile": {
+      "builds": ["compact battering-ram torso", "thick-necked bristle charger"],
+      "surfaces": ["coarse crimson-russet bristles", "mud-packed scarred hide"],
+      "features": ["twin curved ivory brow horns", "heavy splayed hooves"],
+      "sensory_tells": ["snorting steam plumes", "rapid hoof-scraping charge"]
+    },
+    "combat_chassis": {
+      "gear_mode": "anatomical",
+      "npc_capable_default": "never",
+      "stat_bias": {"STR": 2, "END": 1, "INT": -2, "CHA": -2},
+      "hp_scale": 1.1,
+      "allowed_roles": {"brute": 60, "skirmisher": 40},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": [], "caster_archetypes": [], "max_mass": "heavy"},
+      "armor_constraints": {"allowed_archetypes": [], "allow_shield": false},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["earth"],
+      "canonical_weaknesses": ["fire"],
+      "canonical_immunities": [],
+      "salvage_drops": [{"name": "Crimson Boar Tusk", "item_type": "material", "value_tier": 1, "locales": {"en": "Crimson Boar Tusk", "pl": "Kieł Szkarłatnego Dzika", "ms": "Gading Babi Merah", "de": "Purpurkeiler-Hauer", "zh": "赤猪獠牙"}}],
+      "signature_moves": [{"id": "boar_gore_charge", "name": "Horned Charge", "category": "attack", "intent_code": "heavy", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.25, "damage_type": "physical", "attack_subtype": "blunt", "status_ailment": "Staggered [1 turn]", "target_type": "single_enemy"}]
+    },
+    "anatomical_profile": {
+      "natural_weapons": [{"name": "Sweeping Gore Horns", "attack_types": ["blunt", "thrust"], "damage_types": {"physical": 1.0}, "range_band": "melee", "crit_bonus": 4, "armor_penetration": 0.08}],
+      "natural_armor": {"name": "Thick Bristled Hide", "armor_type": "leather", "base_dt": 8, "base_magic_dt": 3, "type_dt": {"earth": 4, "fire": -4}, "block_chance": 0, "eva_bonus": 0}
+    },
+    "name_culture": "orcish"
+  },
+  {
+    "species_id": "isekai_dire_slime_king",
+    "display_name": "Dire Slime King",
+    "genre_family": "isekai_fantasy",
+    "legacy_template_names": ["Dire Slime King"],
+    "locales": {
+      "en": {"name": "Dire Slime King", "lore": "Crowned colossi of compressed mana-gel that absorb careless swings and spit acid bursts."},
+      "pl": {"name": "Król Złowrogich Szlamów", "lore": "Ukoronowane kolosy ze sprężonego żelu many, pochłaniające ciosy i plujące kwasem."},
+      "ms": {"name": "Raja Slime Gergasi", "lore": "Gergasi bermahkota daripada gel mana padat yang menyerap serangan dan meludah asid."},
+      "de": {"name": "Schleimkönig", "lore": "Gekrönte Kolosse aus gepresstem Managel, die Hiebe schlucken und Säure spucken."},
+      "zh": {"name": "大史莱姆王", "lore": "戴着残破王冠的巨型魔力凝胶体，能吸收斩击并喷吐酸液。"}
+    },
+    "physiology": {"lineage": "aberration", "body_plan": "blob", "physicality": "corporeal", "size_class": "huge", "locomotion": "slithering", "essence": "arcane"},
+    "nature": {"temperament": "territorial", "activity_window": "any", "biomes": ["plains", "forest", "caves", "dungeon"], "seasonal_tags": ["any"], "weather_affinity": ["rain"], "social_structure": "solitary", "morale_profile": {"band": "fanatical", "can_surrender": false}},
+    "cognition": {"sapience": "instinctual", "communication": "silent", "tactical_intellect": "cunning"},
+    "appearance_profile": {
+      "builds": ["gigantic crowned dome", "towering wobbling gelatin mound"],
+      "surfaces": ["luminous sapphire mana-gel", "emerald translucent wall"],
+      "features": ["half-sunken gilded crown", "floating magic stones inside core"],
+      "sensory_tells": ["deep resonant wobble", "sharp ozone and citrus tang"]
+    },
+    "combat_chassis": {
+      "gear_mode": "anatomical",
+      "npc_capable_default": "never",
+      "stat_bias": {"END": 2, "INT": 1, "AGI": -2},
+      "hp_scale": 1.25,
+      "allowed_roles": {"vanguard": 55, "caster": 25, "swarmer": 20},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": [], "caster_archetypes": [], "max_mass": "heavy"},
+      "armor_constraints": {"allowed_archetypes": [], "allow_shield": false},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["physical", "bio", "water"],
+      "canonical_weaknesses": ["fire", "electric"],
+      "canonical_immunities": [],
+      "salvage_drops": [{"name": "Royal Slime Core", "item_type": "material", "value_tier": 3, "locales": {"en": "Royal Slime Core", "pl": "Królewski Rdzeń Szlamu", "ms": "Teras Slime Diraja", "de": "Königlicher Schleimkern", "zh": "皇家史莱姆核"}}],
+      "signature_moves": [{"id": "slime_king_bounce", "name": "Royal Crush", "category": "attack", "intent_code": "heavy", "mana_cost": 8, "cooldown": 3, "damage_mult": 1.3, "damage_type": "water", "status_ailment": "Soaked [2 turns]", "target_type": "single_enemy"}]
+    },
+    "anatomical_profile": {
+      "natural_weapons": [{"name": "Crushing Gel Wave", "attack_types": ["blunt"], "damage_types": {"physical": 0.5, "bio": 0.5}, "range_band": "melee", "crit_bonus": 0, "armor_penetration": 0.1}],
+      "natural_armor": {"name": "Dense Mana Membrane", "armor_type": "magic_robe", "base_dt": 12, "base_magic_dt": 10, "type_dt": {"physical": 8, "water": 6, "fire": -6, "electric": -6}, "block_chance": 10, "eva_bonus": -4}
+    },
+    "name_culture": "arcane_fae"
+  },
+  {
+    "species_id": "isekai_cursed_marionette",
+    "display_name": "Cursed Marionette",
+    "genre_family": "isekai_fantasy",
+    "legacy_template_names": ["Cursed Marionette"],
+    "locales": {
+      "en": {"name": "Cursed Marionette", "lore": "Porcelain-faced automatons strung with razor threads haunting abandoned manor halls."},
+      "pl": {"name": "Przeklęta Marionetka", "lore": "Porcelanowe automaty zawieszone na niciach jak brzytwy, nawiedzające opuszczone dwory."},
+      "ms": {"name": "Boneka Terkutuk", "lore": "Patung berwajah porselin bertali tajam yang menghantui dewan agam terbiar."},
+      "de": {"name": "Verfluchte Marionette", "lore": "Porzellangesichtige Puppen an messerscharfen Fäden in verlassenen Herrenhäusern."},
+      "zh": {"name": "诅咒人偶", "lore": "悬着剃刀丝线的瓷面机关偶，游荡于荒废庄园。"}
+    },
+    "physiology": {"lineage": "construct", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "occult"},
+    "nature": {"temperament": "ambush", "activity_window": "nocturnal", "biomes": ["ruins", "dungeon", "urban"], "seasonal_tags": ["any"], "weather_affinity": ["fog"], "social_structure": "solitary", "morale_profile": {"band": "mindless", "can_surrender": false}},
+    "cognition": {"sapience": "mindless", "communication": "silent", "tactical_intellect": "cunning"},
+    "appearance_profile": {
+      "builds": ["jerking slender wooden doll", "articulated jointed sentinel"],
+      "surfaces": ["cracked glossy porcelain", "lacquered mahogany limbs"],
+      "features": ["glass eyes frozen wide", "glinting wire threads rising into dark"],
+      "sensory_tells": ["sharp click of wooden joints", "whir of pulled wire"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "never",
+      "stat_bias": {"AGI": 2, "PER": 1, "STR": -1, "CHA": -2},
+      "hp_scale": 0.9,
+      "allowed_roles": {"stalker": 60, "skirmisher": 25, "controller": 15},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["dagger", "rapier", "whip", "throwing"], "caster_archetypes": ["wand"], "max_mass": "light"},
+      "armor_constraints": {"allowed_archetypes": ["clothes"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["physical"],
+      "canonical_weaknesses": ["fire", "electric"],
+      "canonical_immunities": ["psychic"],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "marionette_wire_snap", "name": "Razor-Thread Snare", "category": "attack", "intent_code": "ambush", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.2, "damage_type": "physical", "attack_subtype": "slash", "status_ailment": "Bleeding [2 turns]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "arcane_fae"
+  },
+  {
+    "species_id": "isekai_kobold",
+    "display_name": "Kobold",
+    "genre_family": "isekai_fantasy",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Kobold", "lore": "Pack-minded canine-faced scouts who trap mine shafts and guard goblin-tier warlords."},
+      "pl": {"name": "Kobold", "lore": "Stadni zwiadowcy o psich pyskach zastawiający pułapki w kopalniach."},
+      "ms": {"name": "Kobold", "lore": "Peninjau bermuncung anjing yang memasang perangkap di lombong."},
+      "de": {"name": "Kobold", "lore": "Rudelorientierte Späher mit Hundeschnauze, die Minenschächte verminen."},
+      "zh": {"name": "狗头人", "lore": "群居的犬面斥候，擅长在矿道中布设陷阱。"}
+    },
+    "physiology": {"lineage": "goblinoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "small", "locomotion": "bipedal", "essence": "mundane"},
+    "nature": {"temperament": "opportunistic", "activity_window": "any", "biomes": ["caves", "forest", "wilderness", "plains"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "pack", "morale_profile": {"band": "cautious", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "broken_speech", "tactical_intellect": "cunning"},
+    "appearance_profile": {
+      "builds": ["compact agile frame", "stooped scout build"],
+      "surfaces": ["tawny coarse fur", "slate-brown patchy coat"],
+      "features": ["pointed twitching ears", "improvised leather harness"],
+      "sensory_tells": ["sharp yapping signals", "smell of damp fur and oil"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"AGI": 1, "PER": 1, "STR": -1},
+      "hp_scale": 0.85,
+      "allowed_roles": {"skirmisher": 50, "marksman": 35, "stalker": 15},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["dagger", "shortsword", "spear", "bow", "throwing"], "caster_archetypes": [], "max_mass": "light"},
+      "armor_constraints": {"allowed_archetypes": ["clothes", "leather"], "allow_shield": true},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.2, "families": ["healing", "throwable"]},
+      "canonical_resistances": [],
+      "canonical_weaknesses": ["fire"],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "kobold_pack_yap", "name": "Flank-Bark Strike", "category": "attack", "intent_code": "ambush", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.1, "damage_type": "physical", "status_ailment": "Exposed [1 turn]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "goblinoid"
+  },
+  {
+    "species_id": "isekai_slime",
+    "display_name": "Slime",
+    "genre_family": "isekai_fantasy",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Slime", "lore": "Bouncy translucent blue droplets infesting meadows outside every adventurer guild town."},
+      "pl": {"name": "Szlam", "lore": "Sprężyste niebieskie krople żelu pleniące się na łąkach przy miastach gildii."},
+      "ms": {"name": "Slime", "lore": "Titisan biru kenyal yang memenuhi padang rumput di luar pekan persatuan pengembara."},
+      "de": {"name": "Schleim", "lore": "Hüpfende blaue Geltropfen auf den Wiesen vor jeder Abenteurerstadt."},
+      "zh": {"name": "史莱姆", "lore": "在公会城镇外的草地上蹦跳的半透明蓝色凝胶怪。"}
+    },
+    "physiology": {"lineage": "aberration", "body_plan": "blob", "physicality": "corporeal", "size_class": "small", "locomotion": "slithering", "essence": "arcane"},
+    "nature": {"temperament": "territorial", "activity_window": "diurnal", "biomes": ["plains", "forest", "caves"], "seasonal_tags": ["spring", "summer"], "weather_affinity": ["rain"], "social_structure": "pack", "morale_profile": {"band": "mindless", "can_surrender": false}},
+    "cognition": {"sapience": "mindless", "communication": "silent", "tactical_intellect": "feral"},
+    "appearance_profile": {
+      "builds": ["bouncy translucent sphere", "small rippled dome"],
+      "surfaces": ["bright sky-blue jelly", "clear mint-green gel"],
+      "features": ["faint glowing core speck", "dew-slick surface"],
+      "sensory_tells": ["soft plopping hops", "cool damp aura"]
+    },
+    "combat_chassis": {
+      "gear_mode": "anatomical",
+      "npc_capable_default": "never",
+      "stat_bias": {"LUK": 1, "STR": -1, "INT": -2},
+      "hp_scale": 0.8,
+      "allowed_roles": {"swarmer": 75, "support": 25},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": [], "caster_archetypes": [], "max_mass": "light"},
+      "armor_constraints": {"allowed_archetypes": [], "allow_shield": false},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["water"],
+      "canonical_weaknesses": ["fire", "electric"],
+      "canonical_immunities": [],
+      "salvage_drops": [{"name": "Blue Slime Jelly", "item_type": "material", "value_tier": 1, "locales": {"en": "Blue Slime Jelly", "pl": "Niebieska Galaretka Szlamu", "ms": "Jeli Slime Biru", "de": "Blaues Schleimgelee", "zh": "蓝色史莱姆冻"}}],
+      "signature_moves": [{"id": "isekai_slime_spit", "name": "Water Glop", "category": "attack", "intent_code": "swarm", "mana_cost": 0, "cooldown": 2, "damage_mult": 1.0, "damage_type": "water", "status_ailment": "Soaked [2 turns]", "target_type": "single_enemy"}]
+    },
+    "anatomical_profile": {
+      "natural_weapons": [{"name": "Elastic Slam", "attack_types": ["blunt"], "damage_types": {"water": 0.5, "physical": 0.5}, "range_band": "melee", "crit_bonus": 0, "armor_penetration": 0.0}],
+      "natural_armor": {"name": "Elastic Jelly", "armor_type": "unarmored", "base_dt": 3, "base_magic_dt": 4, "type_dt": {"physical": 4, "fire": -6}, "block_chance": 0, "eva_bonus": 2}
+    },
+    "name_culture": "arcane_fae"
+  },
+  {
+    "species_id": "isekai_dire_wolf",
+    "display_name": "Dire Wolf",
+    "genre_family": "isekai_fantasy",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Dire Wolf", "lore": "Mana-fed frontier wolves hunting in coordinated crescents along trade roads."},
+      "pl": {"name": "Złowrogi Wilk", "lore": "Żywiące się maną wilki pogranicza polujące w skoordynowanych watahach."},
+      "ms": {"name": "Serigala Gergasi", "lore": "Serigala sempadan berkuasa mana yang memburu secara tersusun di sepanjang jalan dagang."},
+      "de": {"name": "Schattenwolf", "lore": "Managenährte Grenzwölfe, die in abgestimmter Formation entlang der Handelsstraßen jagen."},
+      "zh": {"name": "魔狼", "lore": "以魔力为食的边境巨狼，擅长沿商道协同围猎。"}
+    },
+    "physiology": {"lineage": "canid", "body_plan": "quadruped", "physicality": "corporeal", "size_class": "large", "locomotion": "quadruped", "essence": "primal"},
+    "nature": {"temperament": "predatory", "activity_window": "nocturnal", "biomes": ["forest", "plains", "wilderness"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "pack", "morale_profile": {"band": "pack_loyal", "can_surrender": false}},
+    "cognition": {"sapience": "animal", "communication": "growls", "tactical_intellect": "cunning"},
+    "appearance_profile": {
+      "builds": ["sleek muscular wolf", "tall silver-backed alpha"],
+      "surfaces": ["silver-ash thick fur", "charcoal windswept pelt"],
+      "features": ["faint blue mane glint", "curved ivory fangs"],
+      "sensory_tells": ["coordinated howling", "padded rapid trot"]
+    },
+    "combat_chassis": {
+      "gear_mode": "anatomical",
+      "npc_capable_default": "never",
+      "stat_bias": {"AGI": 2, "STR": 1, "INT": -2},
+      "hp_scale": 1.0,
+      "allowed_roles": {"stalker": 60, "skirmisher": 40},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": [], "caster_archetypes": [], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": [], "allow_shield": false},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["wind"],
+      "canonical_weaknesses": ["fire"],
+      "canonical_immunities": [],
+      "salvage_drops": [{"name": "Mana-Touched Wolf Pelt", "item_type": "material", "value_tier": 2, "locales": {"en": "Mana-Touched Wolf Pelt", "pl": "Futro Wilka Many", "ms": "Bulu Serigala Mana", "de": "Manawolf-Fell", "zh": "魔狼毛皮"}}],
+      "signature_moves": [{"id": "isekai_wolf_gale", "name": "Wind-Fang Lunge", "category": "attack", "intent_code": "ambush", "mana_cost": 0, "cooldown": 3, "damage_mult": 1.2, "damage_type": "wind", "status_ailment": "Bleeding [1 turn]", "target_type": "single_enemy"}]
+    },
+    "anatomical_profile": {
+      "natural_weapons": [{"name": "Gale-Keened Fangs", "attack_types": ["thrust", "slash"], "damage_types": {"physical": 0.8, "wind": 0.2}, "range_band": "melee", "crit_bonus": 6, "armor_penetration": 0.1}],
+      "natural_armor": {"name": "Mana-Silver Pelt", "armor_type": "leather", "base_dt": 6, "base_magic_dt": 4, "type_dt": {"wind": 4, "fire": -4}, "block_chance": 0, "eva_bonus": 6}
+    },
+    "name_culture": "goblinoid"
+  },
+  {
+    "species_id": "isekai_skeleton",
+    "display_name": "Skeleton",
+    "genre_family": "isekai_fantasy",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Skeleton", "lore": "Dungeon-floor bone soldiers patrolling labyrinth corridors with rusted blades."},
+      "pl": {"name": "Szkielet", "lore": "Kościani strażnicy lochów patrolujący korytarze labiryntu z zardzewiałymi mieczami."},
+      "ms": {"name": "Rangka", "lore": "Askar tulang kurungan bawah tanah yang meronda koridor labirin dengan pedang berkarat."},
+      "de": {"name": "Skelett", "lore": "Knochensoldaten der Verliese, die mit rostigen Klingen durch Labyrinthgänge patrouillieren."},
+      "zh": {"name": "迷宫骷髅", "lore": "持锈剑巡逻地下城回廊的骸骨杂兵。"}
+    },
+    "physiology": {"lineage": "undead", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "occult"},
+    "nature": {"temperament": "territorial", "activity_window": "any", "biomes": ["dungeon", "crypt", "ruins"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "garrison", "morale_profile": {"band": "mindless", "can_surrender": false}},
+    "cognition": {"sapience": "mindless", "communication": "silent", "tactical_intellect": "feral"},
+    "appearance_profile": {
+      "builds": ["rattling lean frame", "chipped ossuary soldier"],
+      "surfaces": ["pale dungeon bone", "moss-flecked ivory"],
+      "features": ["notched iron roundshield", "dim green ember eye-pinpoints"],
+      "sensory_tells": ["dry clacking strides", "cold vault breeze"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "never",
+      "stat_bias": {"AGI": 1, "INT": -2, "CHA": -2},
+      "hp_scale": 0.85,
+      "allowed_roles": {"vanguard": 45, "skirmisher": 35, "marksman": 20},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["shortsword", "arming_sword", "bow", "spear"], "caster_archetypes": [], "max_mass": "medium"},
+      "armor_constraints": {"allowed_archetypes": ["clothes", "chainmail"], "allow_shield": true},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["ice"],
+      "canonical_weaknesses": ["holy", "fire"],
+      "canonical_immunities": ["bio"],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "isekai_skel_guard", "name": "Rusted Guard", "category": "defend", "intent_code": "defensive", "mana_cost": 0, "cooldown": 3, "damage_mult": 0.0, "damage_type": "physical", "status_ailment": "Fortified [2 turns]", "target_type": "self"}]
+    },
+    "name_culture": "gothic_undead"
+  },
+  {
+    "species_id": "isekai_wyvern",
+    "display_name": "Wyvern",
+    "genre_family": "isekai_fantasy",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Wyvern", "lore": "High-rank mountain drakes prized by guilds for fireproof scales and sky-diving ambushes."},
+      "pl": {"name": "Wiwerna", "lore": "Wysokiej rangi górskie smoki cenione przez gildie za łuski i podniebne ataki."},
+      "ms": {"name": "Wyvern", "lore": "Naga gunung bertaraf tinggi yang dihargai persatuan kerana sisiknya."},
+      "de": {"name": "Wyvern", "lore": "Hochrangige Bergdrachen, gefürchtet für Sturzangriffe und wertvolle Schuppen."},
+      "zh": {"name": "空域飞龙", "lore": "公会悬赏的高阶山岭龙兽，擅长俯冲奇袭。"}
+    },
+    "physiology": {"lineage": "beast", "body_plan": "draconic", "physicality": "corporeal", "size_class": "huge", "locomotion": "winged", "essence": "arcane"},
+    "nature": {"temperament": "predatory", "activity_window": "diurnal", "biomes": ["mountains", "wilderness"], "seasonal_tags": ["any"], "weather_affinity": ["wind"], "social_structure": "solitary", "morale_profile": {"band": "pack_loyal", "can_surrender": false}},
+    "cognition": {"sapience": "animal", "communication": "screech", "tactical_intellect": "cunning"},
+    "appearance_profile": {
+      "builds": ["sleek wide-winged drake", "scarred crimson cliff-rider"],
+      "surfaces": ["crimson-iron scales", "deep azure ridge plating"],
+      "features": ["razor horn crest", "swept leathery wings"],
+      "sensory_tells": ["whistling dive wind", "heated copper scent"]
+    },
+    "combat_chassis": {
+      "gear_mode": "anatomical",
+      "npc_capable_default": "never",
+      "stat_bias": {"STR": 2, "AGI": 1, "END": 1, "INT": -1},
+      "hp_scale": 1.25,
+      "allowed_roles": {"brute": 40, "stalker": 35, "skirmisher": 25},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": [], "caster_archetypes": [], "max_mass": "heavy"},
+      "armor_constraints": {"allowed_archetypes": [], "allow_shield": false},
+      "consumable_policy": {"min_tier": 5, "chance_t2": 0.0, "families": []},
+      "canonical_resistances": ["fire", "wind"],
+      "canonical_weaknesses": ["ice", "electric"],
+      "canonical_immunities": [],
+      "salvage_drops": [{"name": "Guild-Grade Drake Scale", "item_type": "material", "value_tier": 3, "locales": {"en": "Guild-Grade Drake Scale", "pl": "Łuska Smoka Klasy Gildii", "ms": "Sisik Naga Gred Persatuan", "de": "Gilden-Drachenschuppe", "zh": "公会级龙鳞"}}],
+      "signature_moves": [{"id": "isekai_wyvern_breath", "name": "Cinder Gust", "category": "attack", "intent_code": "heavy", "mana_cost": 10, "cooldown": 3, "damage_mult": 1.3, "damage_type": "fire", "status_ailment": "Burned [2 turns]", "target_type": "single_enemy"}]
+    },
+    "anatomical_profile": {
+      "natural_weapons": [{"name": "Drake Claws & Breath", "attack_types": ["slash", "ranged"], "damage_types": {"physical": 0.65, "fire": 0.35}, "range_band": "reach", "crit_bonus": 5, "armor_penetration": 0.12}],
+      "natural_armor": {"name": "Crimson Scale Plate", "armor_type": "plate", "base_dt": 14, "base_magic_dt": 9, "type_dt": {"fire": 8, "ice": -6}, "block_chance": 0, "eva_bonus": 4}
+    },
+    "name_culture": "arcane_fae"
+  },
+  {
+    "species_id": "isekai_dark_knight",
+    "display_name": "Dark Knight",
+    "genre_family": "isekai_fantasy",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Dark Knight", "lore": "Fallen sworn blades wrapped in runed black armor answering the Demon Lord's call."},
+      "pl": {"name": "Mroczny Rycerz", "lore": "Upadli rycerze w runicznej czarnej zbroi służący wezwaniu Władcy Demonów."},
+      "ms": {"name": "Kesatria Gelap", "lore": "Pahlawan tumbang berperisai hitam berukir runa yang menyahut seruan Raja Iblis."},
+      "de": {"name": "Dunkelritter", "lore": "Gefallene Schwertträger in schwarzem Runenpanzer im Dienste des Dämonenfürsten."},
+      "zh": {"name": "暗黑骑士", "lore": "披着符文黑甲、效忠魔王军势的堕落骑士。"}
+    },
+    "physiology": {"lineage": "humanoid", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "occult"},
+    "nature": {"temperament": "zealous", "activity_window": "any", "biomes": ["dungeon", "ruins", "mountains"], "seasonal_tags": ["any"], "weather_affinity": ["any"], "social_structure": "army", "morale_profile": {"band": "disciplined", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "disciplined"},
+    "appearance_profile": {
+      "builds": ["broad armored duelist", "tall ominous lancer"],
+      "surfaces": ["charcoal runed steel", "tattered violet cape"],
+      "features": ["slitted winged visor", "obsidian crest"],
+      "sensory_tells": ["faint dark aura hum", "calm measured steps"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"STR": 1, "END": 1, "INT": 1},
+      "hp_scale": 1.1,
+      "allowed_roles": {"vanguard": 50, "brute": 30, "stalker": 20},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["longsword", "greatsword", "bastard_sword", "polearm"], "caster_archetypes": [], "max_mass": "heavy"},
+      "armor_constraints": {"allowed_archetypes": ["plate", "chainmail"], "allow_shield": true},
+      "consumable_policy": {"min_tier": 2, "chance_t2": 0.25, "families": ["healing", "buff"]},
+      "canonical_resistances": ["dark"],
+      "canonical_weaknesses": ["holy"],
+      "canonical_immunities": [],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "dark_knight_wave", "name": "Shadow-Edge Wave", "category": "attack", "intent_code": "heavy", "mana_cost": 10, "cooldown": 3, "damage_mult": 1.25, "damage_type": "dark", "status_ailment": "Weakened [2 turns]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "gothic_undead"
+  },
+  {
+    "species_id": "isekai_lich_acolyte",
+    "display_name": "Lich Acolyte",
+    "genre_family": "isekai_fantasy",
+    "legacy_template_names": [],
+    "locales": {
+      "en": {"name": "Lich Acolyte", "lore": "Mask-veiled apprentices channeling frost and bone-hexes from the back of dungeon ranks."},
+      "pl": {"name": "Akolita Lisza", "lore": "Zamaskowani uczniowie rzucający zaklęcia mrozu i kościane klątwy z tylnych szeregów."},
+      "ms": {"name": "Pengikut Lich", "lore": "Perantis bertopeng yang menyalurkan sihir fros dan sumpahan tulang dari barisan belakang."},
+      "de": {"name": "Lich-Akolyth", "lore": "Maskierte Lehrlinge, die Frost und Knochenflüche aus der hinteren Reihe wirken."},
+      "zh": {"name": "巫妖学徒", "lore": "蒙面隐于后排、施放冰霜与骸骨诅咒的死灵学徒。"}
+    },
+    "physiology": {"lineage": "undead", "body_plan": "humanoid", "physicality": "corporeal", "size_class": "medium", "locomotion": "bipedal", "essence": "occult"},
+    "nature": {"temperament": "calculating", "activity_window": "any", "biomes": ["dungeon", "crypt", "ruins"], "seasonal_tags": ["any"], "weather_affinity": ["fog"], "social_structure": "army", "morale_profile": {"band": "disciplined", "can_surrender": true}},
+    "cognition": {"sapience": "sapient", "communication": "direct_speech", "tactical_intellect": "mastermind"},
+    "appearance_profile": {
+      "builds": ["tall skeletal robed form", "narrow hunched scholar"],
+      "surfaces": ["tattered midnight-indigo mantle", "frost-rimmed bone mask"],
+      "features": ["hovering runed phylactery charm", "inked parchment sleeves"],
+      "sensory_tells": ["whispered incantations", "chilling drop in temperature"]
+    },
+    "combat_chassis": {
+      "gear_mode": "armed",
+      "npc_capable_default": "elite_plus",
+      "stat_bias": {"INT": 2, "PER": 1, "STR": -2},
+      "hp_scale": 0.9,
+      "allowed_roles": {"caster": 60, "support": 25, "controller": 15},
+      "role_essence_overrides": {},
+      "weapon_constraints": {"allowed_archetypes": ["dagger"], "caster_archetypes": ["staff", "wand"], "max_mass": "light"},
+      "armor_constraints": {"allowed_archetypes": ["magic_robe"], "allow_shield": false},
+      "consumable_policy": {"min_tier": 3, "chance_t2": 0.0, "families": ["healing", "buff"]},
+      "canonical_resistances": ["ice", "dark"],
+      "canonical_weaknesses": ["holy", "fire"],
+      "canonical_immunities": ["bio"],
+      "salvage_drops": [],
+      "signature_moves": [{"id": "lich_acolyte_frost", "name": "Grave-Frost Lance", "category": "spell", "intent_code": "magic", "mana_cost": 14, "cooldown": 2, "damage_mult": 1.25, "damage_type": "ice", "status_ailment": "Chilled [2 turns]", "target_type": "single_enemy"}]
+    },
+    "name_culture": "gothic_undead"
+  }
+]
