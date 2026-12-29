@@ -45,7 +45,7 @@ export const extractTurnOutcomes = (
     entry.tier_label ||
     outcome.tier_label ||
     rawCheck.tier_label ||
-    checkTier ||
+    (checkTier === 'partial_success' ? 'Pyrrhic Success' : checkTier) ||
     null;
   const checkStat = entry.stat || outcome.stat || rawCheck.stat || null;
   const checkChance =
@@ -55,6 +55,29 @@ export const extractTurnOutcomes = (
     rawCheck.success_pct ??
     null;
   const checkRoll = entry.roll ?? outcome.roll ?? rawCheck.roll ?? null;
+  const rawBreakdown =
+    entry.check_breakdown ||
+    outcome.check_breakdown ||
+    rawCheck.breakdown ||
+    {};
+  const softenedByLuck = Boolean(
+    entry.softened_by_luck ??
+      outcome.softened_by_luck ??
+      rawCheck.softened_by_luck ??
+      rawBreakdown.softened_by_luck
+  );
+  const rawPyrrhicPct =
+    entry.pyrrhic_pct ??
+    outcome.pyrrhic_pct ??
+    rawCheck.pyrrhic_pct ??
+    rawBreakdown.pyrrhic_pct ??
+    null;
+  const pyrrhicPct =
+    rawPyrrhicPct !== null &&
+    rawPyrrhicPct !== undefined &&
+    Number.isFinite(Number(rawPyrrhicPct))
+      ? Number(rawPyrrhicPct)
+      : null;
 
   const xpGained = Number(entry.xp_gained || outcome.xp_gained || 0);
   const levelsGained = Array.isArray(entry.levels_gained)
@@ -246,6 +269,8 @@ export const extractTurnOutcomes = (
     checkStat,
     checkChance,
     checkRoll,
+    softenedByLuck,
+    pyrrhicPct,
     xpGained,
     levelsGained,
     hpDelta,

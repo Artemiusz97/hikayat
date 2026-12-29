@@ -702,10 +702,12 @@ body {
   /* Scheme-aware outcome prose ink (preserves dark-theme tones, raises light-theme contrast >= AA). */
   .hk-outcome-crit-success { color: #4ade80; }
   .hk-outcome-success { color: #3ca370; }
+  .hk-outcome-partial-success { color: #f59e0b; }
   .hk-outcome-fail { color: #c86464; }
   .hk-outcome-crit-fail { color: #f87171; }
   [data-scheme='light'] .hk-outcome-crit-success { color: #045238; }
   [data-scheme='light'] .hk-outcome-success { color: #064427; }
+  [data-scheme='light'] .hk-outcome-partial-success { color: #92400e; }
   [data-scheme='light'] .hk-outcome-fail { color: #7a1111; }
   [data-scheme='light'] .hk-outcome-crit-fail { color: #8c1016; }
 
