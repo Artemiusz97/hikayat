@@ -186,14 +186,50 @@ def _maybe_trigger_boss_phase2_shift(enemy: Dict[str, Any], ctx: Dict[str, Any])
         want = max(0, int(spec.get("summon_count", 1) or 1))
         spawn_n = min(slots, want)
         spawned_names: List[str] = []
+        sess_p2 = ctx.get("session") if isinstance(ctx.get("session"), Mapping) else {}
+        acting_p2 = ctx.get("acting_char_data") if isinstance(ctx.get("acting_char_data"), Mapping) else {}
+        lang_p2 = str(
+            ctx.get("language")
+            or sess_p2.get("narration_language")
+            or sess_p2.get("ui_language")
+            or sess_p2.get("language")
+            or acting_p2.get("language")
+            or "en"
+        ).strip() or "en"
+        loc_p2 = str(
+            ctx.get("location")
+            or sess_p2.get("current_location")
+            or sess_p2.get("location")
+            or ""
+        ).strip()
+        biome_p2 = str(
+            ctx.get("biome")
+            or sess_p2.get("current_biome")
+            or sess_p2.get("biome")
+            or loc_p2
+        ).strip()
+        raw_plvl_p2 = ctx.get("player_level") if ctx.get("player_level") is not None else acting_p2.get("level")
+        try:
+            player_lvl_p2 = (
+                int(raw_plvl_p2)
+                if raw_plvl_p2 is not None and not isinstance(raw_plvl_p2, bool) and int(raw_plvl_p2) > 0
+                else max(1, int(enemy.get("level", 1) or 1))
+            )
+        except (TypeError, ValueError):
+            player_lvl_p2 = max(1, int(enemy.get("level", 1) or 1))
+
         for _ in range(spawn_n):
             minion = _generate_phase2_enemy(
                 str(ctx.get("scen_cbt") or "fantasy"),
+                location=loc_p2,
+                biome=biome_p2,
                 chapter=max(1, int(enemy.get("level", 1) or 1)),
                 exact_level=max(1, int(enemy.get("level", 2) or 2) - 1),
                 exact_tier=1,
                 species_id=str(spec.get("summon_species_id") or "") or None,
                 role_id=str(spec.get("summon_role_id") or "skirmisher"),
+                language=lang_p2,
+                player_level=player_lvl_p2,
                 rng=rng if isinstance(rng, random.Random) else None,
             )
             minion["is_phase2_reinforcement"] = True
@@ -628,7 +664,14 @@ def resolve_enemy_step(
                 apply_status_effect(enemy, buff_tag, source="ai_move")
                 combat_log.append(f"🛡️ **{enemy['name']}** used **{mv_name}** (*{buff_tag}*)!")
                 return {"actor": enemy.get("name", "Enemy"), "acted": True, "move_id": mv_id}
-            ai_damage_mult = max(0.5, float(ai_move.get("damage_mult", 1.0) or 1.0))
+            raw_mult = ai_move.get("damage_mult")
+            if raw_mult is None or isinstance(raw_mult, bool) or str(raw_mult).strip() == "":
+                ai_damage_mult = 1.0
+            else:
+                try:
+                    ai_damage_mult = max(0.0, float(raw_mult))
+                except (TypeError, ValueError):
+                    ai_damage_mult = 1.0
             ai_status_ailment = str(ai_move.get("status_ailment") or "")
             ai_is_magic_move = (mv_cat == "spell") or (str(ai_move.get("intent_code") or "") == "magic")
             ai_action_note = f" *(Used **{mv_name}**!)*"
@@ -967,6 +1010,14 @@ def resolve_enemy_step(
         target_is_wet=target_wet_flag,
     )
     e_dmg = e_res["damage"]
+    if ai_damage_mult == 0.0:
+        if e_tier not in ("fail", "failure", "crit_fail") and bool(e_res.get("hit", True)):
+            if ai_status_ailment:
+                try_inflict_status(chosen_target, target_attrs, ai_status_ailment, combat_log, rng=_rng)
+            combat_log.append(f"✨ **{enemy['name']}** targeted **{target_name}**{ai_action_note or '.'}")
+            return {"actor": enemy.get("name", "Enemy"), "acted": True, "hit": True, "damage": 0}
+        combat_log.append(f"💨 **{enemy['name']}** attempted a technique against **{target_name}**, but it missed.{ai_action_note}")
+        return {"actor": enemy.get("name", "Enemy"), "acted": True, "hit": False, "damage": 0}
     if e_dmg > 0 and ai_damage_mult != 1.0:
         e_dmg = max(1, int(round(e_dmg * ai_damage_mult)))
     if e_dmg > 0 and float(enemy.get("_phase2_damage_mult_bonus", 0.0) or 0.0) > 0.0:

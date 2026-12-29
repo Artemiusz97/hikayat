@@ -234,15 +234,25 @@ def rollback_session_bestiary_after_turn(
             raw_hist = _deserialize_json_field(row["stage_history_json"], [])
             if not isinstance(raw_hist, list):
                 raw_hist = []
-            surv = [
-                h
-                for h in raw_hist
-                if isinstance(h, dict) and int(h.get("turn", 0)) <= t_num
-            ]
+
+            def _hist_turn(entry: Any) -> int:
+                try:
+                    return int(entry.get("turn", 0))
+                except (TypeError, ValueError):
+                    return 0
+
+            surv = sorted(
+                (
+                    h
+                    for h in raw_hist
+                    if isinstance(h, dict) and _hist_turn(h) <= t_num
+                ),
+                key=_hist_turn,
+            )
             if turn_updated > t_num or len(surv) != len(raw_hist):
                 if surv:
                     last = surv[-1]
-                    restored_turn = int(last.get("turn", first_turn))
+                    restored_turn = _hist_turn(last) if last.get("turn") is not None else first_turn
                     restored_stage = str(last.get("unlock_stage") or "sighted").strip().lower()
                     restored_sighted = int(last.get("times_sighted") or 1)
                     restored_defeated = int(last.get("times_defeated") or 0)
@@ -283,6 +293,13 @@ def rollback_session_bestiary_after_turn(
                         ),
                     )
                     restored += 1
+                else:
+                    # Corrupted or empty history with no snapshot <= t_num: delete so turn_updated > t_num never lingers.
+                    c.execute(
+                        "DELETE FROM session_bestiary_records WHERE session_id = ? AND species_id = ?",
+                        (int(session_id), sp_id),
+                    )
+                    deleted += 1
         return {"bestiary_deleted": deleted, "bestiary_restored": restored}
 
     if conn is not None:
@@ -490,7 +507,12 @@ def record_bestiary_progress(
                     prev_stage, req_stage, new_defeated, new_pacified, new_tier
                 )
                 raw_hist = _deserialize_json_field(existing_sess["stage_history_json"], [])
-                hist = list(raw_hist) if isinstance(raw_hist, list) else []
+                def _hist_turn_w(entry: Any) -> int:
+                    try:
+                        return int(entry.get("turn", 0))
+                    except (TypeError, ValueError):
+                        return 0
+
                 snap = {
                     "turn": eff_turn,
                     "unlock_stage": new_stage,
@@ -503,11 +525,22 @@ def record_bestiary_progress(
                     "discovered_immunities": new_imm,
                     "discovered_moves": new_moves,
                 }
-                if hist and isinstance(hist[-1], dict) and int(hist[-1].get("turn", -1)) == eff_turn:
-                    hist[-1] = snap
-                else:
+                hist = [h for h in raw_hist if isinstance(h, dict)] if isinstance(raw_hist, list) else []
+                replaced_same_turn = False
+                for _hi, _h_entry in enumerate(hist):
+                    if _hist_turn_w(_h_entry) == eff_turn:
+                        hist[_hi] = snap
+                        replaced_same_turn = True
+                        break
+                if not replaced_same_turn:
                     hist.append(snap)
-                new_first_turn = int(existing_sess["first_turn"] or 0)
+                hist.sort(key=_hist_turn_w)
+                existing_ft = existing_sess["first_turn"]
+                new_first_turn = (
+                    min(int(existing_ft), eff_turn)
+                    if existing_ft is not None
+                    else eff_turn
+                )
                 new_turn_updated = max(int(existing_sess["turn_updated"] or 0), eff_turn)
                 c.execute(
                     """UPDATE session_bestiary_records

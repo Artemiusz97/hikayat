@@ -1257,8 +1257,14 @@ def build_encyclopedia_payload(
             res_out = []
             imm_out = []
 
+        card_codex_id = (
+            f"veiled-{hashlib.sha256(cid.encode('utf-8')).hexdigest()[:10]}"
+            if mask_disguised
+            else cid
+        )
+
         card = {
-            "codex_id": cid,
+            "codex_id": card_codex_id,
             "unlock_stage": stage,
             "debug_revealed": is_debug_revealed,
             "is_discovered": stage != "undiscovered",
@@ -1276,16 +1282,16 @@ def build_encyclopedia_payload(
             "tradition": card_tradition,
             "tradition_label": card_trad_label,
             "uniqueness": entry.get("uniqueness", "species") if show_full else "unknown",
-            "type": entry["type"],
+            "type": "unknown" if mask_disguised else entry["type"],
             "form": card_form,
             "form_label": card_form_label,
             "disposition": entry["disposition"] if show_full else "unknown",
             "temperament": entry.get("non_hostile_temperament", "") if show_full else "unknown",
             "non_hostile_temperament": entry.get("non_hostile_temperament", "") if show_full else "",
-            "min_tier": entry.get("min_tier", 1),
-            "max_tier": entry.get("max_tier", 5),
-            "biomes": list(entry.get("biomes") or []),
-            "times": list(entry.get("times") or []),
+            "min_tier": 0 if mask_disguised else entry.get("min_tier", 1),
+            "max_tier": 0 if mask_disguised else entry.get("max_tier", 5),
+            "biomes": [] if mask_disguised else list(entry.get("biomes") or []),
+            "times": [] if mask_disguised else list(entry.get("times") or []),
             "appearance": card_appearance,
             "sensory_omen": omen,
             "lore_summary": entry["lore_summary"] if show_full else unver_lore_msg,

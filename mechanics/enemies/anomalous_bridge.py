@@ -1152,7 +1152,7 @@ def instantiate_unified_anomaly_enemy(
         "linked_quest_id": linked_quest_id or str(enemy_dict.get("linked_quest_id") or ""),
         "linked_sub_obj_id": linked_sub_obj_id if linked_sub_obj_id is not None else enemy_dict.get("linked_sub_obj_id"),
         "is_story_quest": bool(is_story_quest or enemy_dict.get("is_story_quest")),
-        "intent": telegraph_spec["supreme_skill_label"] if telegraph_spec else f"Manifesting {form_label} ({prim_elem.title()} resonance)",
+        "intent": f"Manifesting {form_label} ({prim_elem.title()} resonance)",
         "intent_code": str(combat_loadout[0]["intent_code"]) if combat_loadout else "basic",
         "status_effects": list(enemy_dict.get("status_effects") or ()),
     })

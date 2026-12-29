@@ -190,6 +190,18 @@ def _sanitize_enemy_hud_view(
             ):
                 e_view["tether_vessel_name"] = str(ts.get("vessel_name") or "")
 
+    # Strip raw anomaly blueprint, taboo/protocol internals, and unrevealed tether_state under Fog-of-War.
+    if not debug_reveal_all:
+        for _secret_key in (
+            "anomaly_blueprint",
+            "taboo",
+            "taboo_rule",
+            "containment_protocol",
+            "exploit_keywords",
+            "tether_state",
+        ):
+            e_view.pop(_secret_key, None)
+
     # Capture visible gear & consumable cues from raw enemy before stripping internal JSON envelopes.
     raw_vg = raw_e.get("visible_gear")
     if isinstance(raw_vg, dict):
@@ -319,6 +331,17 @@ def _sanitize_enemy_hud_view(
         or (isinstance(tel_skill, dict) and tel_skill)
         or e_view.get("supreme_skill_armed")
     )
+    suppressed_dormant_intents: set[str] = set()
+    if not has_armed_boss_tel:
+        sup_name_low = str(raw_e.get("supreme_skill_name") or "").strip().lower()
+        sup_label_low = str(raw_e.get("supreme_skill_label") or "").strip().lower()
+        if sup_name_low:
+            suppressed_dormant_intents.update((sup_name_low, f"charging {sup_name_low}"))
+        if sup_label_low:
+            suppressed_dormant_intents.add(sup_label_low)
+        cur_intent_low = str(e_view.get("intent") or "").strip().lower()
+        if cur_intent_low and cur_intent_low in suppressed_dormant_intents:
+            e_view["intent"] = None
     telegraphed_move_name: str | None = None
     if show_enemy_intent or has_armed_boss_tel:
         candidates = (
@@ -328,9 +351,13 @@ def _sanitize_enemy_hud_view(
             raw_e.get("intent") if show_enemy_intent else raw_e.get("supreme_skill_name"),
         )
         for cand in candidates:
-            if cand and str(cand).strip():
-                telegraphed_move_name = str(cand).strip()
-                break
+            cand_str = str(cand or "").strip()
+            if not cand_str:
+                continue
+            if suppressed_dormant_intents and cand_str.lower() in suppressed_dormant_intents:
+                continue
+            telegraphed_move_name = cand_str
+            break
     e_view["telegraphed_move_name"] = telegraphed_move_name
     e_view["npc_capable"] = bool(raw_e.get("npc_capable"))
     e_view["bestiary_stage"] = (
@@ -2950,9 +2977,13 @@ def _enrich_session_for_client_body(
                         if _se_en.get("hidden_weakness"):
                             _se_en["hidden_weakness_revealed"] = True
                     if _full_r:
+                        _se_en["revealed_resistances"] = _full_r
                         _se_en["discovered_resistances"] = _full_r
+                        _se_en["display_resistances"] = _full_r
                     if _full_i:
+                        _se_en["revealed_immunities"] = _full_i
                         _se_en["discovered_immunities"] = _full_i
+                        _se_en["display_immunities"] = _full_i
                     _se_en["tactical_intel_active"] = True
                     _ti_row["weaknesses"] = _full_w
                     _ti_row["resistances"] = _full_r

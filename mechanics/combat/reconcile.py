@@ -269,6 +269,8 @@ def award_post_combat_auto_loot(
                 or de.get("is_combat_sim_enemy")
                 or de.get("is_sparring_monster")
                 or de.get("sparring")
+                or de.get("requires_non_lethal_subdue")
+                or de.get("non_lethal_ko")
             )
         )
     ]
@@ -391,6 +393,7 @@ def award_post_combat_auto_loot(
         mythic_loot_b = float(luk_bp_mods.get("mythic_loot_weight_bonus", 0.0) or 0.0)
 
         drops: List[Dict[str, Any]] = []
+        salvage_rolled = False
         if idx_lc == 0 and caster_spellbook_drops:
             drops.extend(caster_spellbook_drops)
         if wysiwyg_cons_pool:
@@ -404,6 +407,7 @@ def award_post_combat_auto_loot(
                 pass
         elif wysiwyg_salvage_pool and not wysiwyg_equip_pool:
             drops.append(dict(random.choice(wysiwyg_salvage_pool)))
+            salvage_rolled = True
 
         equip_chance = (
             0.25
@@ -416,7 +420,7 @@ def award_post_combat_auto_loot(
         if random.random() < min(0.85, equip_chance):
             if wysiwyg_equip_pool:
                 drops.append(dict(random.choice(wysiwyg_equip_pool)))
-            elif wysiwyg_salvage_pool:
+            elif wysiwyg_salvage_pool and not salvage_rolled:
                 drops.append(dict(random.choice(wysiwyg_salvage_pool)))
             elif not has_tracked_wysiwyg and eligible_dead:
                 try:
@@ -1654,7 +1658,15 @@ def reconcile_combat_results(
         try:
             import game_engine as _ge_promo
 
-            promo_turn = int(llm_outcome.get("_combat_round") or 0)
+            _promo_turn_raw = session.get("_target_turn")
+            if _promo_turn_raw is None:
+                _promo_turn_raw = session.get("current_turn")
+            if _promo_turn_raw is None:
+                _promo_turn_raw = llm_outcome.get("_combat_round")
+            try:
+                promo_turn = int(_promo_turn_raw or 0)
+            except (TypeError, ValueError):
+                promo_turn = 0
             sess_id_promo = int(session["id"])
             for s_ent in surrendered_enemy_dicts_rec:
                 if not isinstance(s_ent, dict):
@@ -1715,14 +1727,21 @@ def reconcile_combat_results(
             raise
         except Exception as bestiary_exc:
             logger.warning("Post-combat bestiary sync skipped: %s", bestiary_exc)
-    if terminal_outcome not in ("sim_end", "spar_end") and (fled_enemy_dicts_rec or surrendered_enemy_dicts_rec or yielded_enemy_dicts_rec):
+    surviving_singular_candidates = (
+        [e for e in (enemies or ()) if isinstance(e, Mapping) and int(e.get("hp", 1) or 0) > 0]
+        if terminal_outcome in ("retreat", "defeat_extracted")
+        else []
+    )
+    all_singular_candidates = [
+        *list(fled_enemy_dicts_rec),
+        *list(surrendered_enemy_dicts_rec),
+        *list(yielded_enemy_dicts_rec),
+        *surviving_singular_candidates,
+    ]
+    if terminal_outcome not in ("sim_end", "spar_end") and all_singular_candidates:
         _persist_singular_folklore_states(
             session,
-            escaped_or_spared_dicts=[
-                *list(fled_enemy_dicts_rec),
-                *list(surrendered_enemy_dicts_rec),
-                *list(yielded_enemy_dicts_rec),
-            ],
+            escaped_or_spared_dicts=all_singular_candidates,
             dead_enemy_dicts=dead_enemy_dicts_rec,
             persist_db=persist_db,
         )

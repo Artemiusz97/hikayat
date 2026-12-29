@@ -718,7 +718,13 @@ def _project_npc_combat_loadout(
             conv_pct = raw_elem_conv.get("pct")
     if conv_type:
         canon_conv = resolve_canonical_element(str(conv_type))
-        pct_val = float(conv_pct) if conv_pct is not None else 0.30
+        if isinstance(conv_pct, bool) or conv_pct is None or str(conv_pct).strip() == "":
+            pct_val = 0.30
+        else:
+            try:
+                pct_val = float(conv_pct)
+            except (TypeError, ValueError):
+                pct_val = 0.30
         weapon_profile["element"] = canon_conv
         weapon_profile["elem_convert_type"] = canon_conv
         weapon_profile["elem_convert_pct"] = pct_val

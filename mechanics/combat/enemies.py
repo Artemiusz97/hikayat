@@ -528,14 +528,27 @@ def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_n
     )
 
     is_anom_scen = scenario_lower == "anomalous_incursions"
+    _anom_human_op_tokens = (
+        "cult",
+        "syndicate",
+        "operative",
+        "hunter",
+        "mercenary",
+        "enforcer",
+        "zealot",
+        "smuggler",
+        "scribe",
+        "netrunner",
+        "exorcist",
+        "arsonist",
+        "contractor",
+        "fanatic",
+    )
     if is_anom_scen:
         name_check = str(custom_name or "").strip().lower()
         arch_check = str(custom_archetype or "").strip()
         is_explicit_human_op = bool(
-            name_check and any(
-                k in name_check
-                for k in ("cult", "syndicate", "operative", "hunter", "mercenary", "enforcer", "zealot", "smuggler")
-            )
+            name_check and any(k in name_check for k in _anom_human_op_tokens)
         ) or (arch_check == "Corporate Operative")
     else:
         is_explicit_human_op = False
@@ -670,7 +683,7 @@ def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_n
         )
     name_low = str(custom_name or name or "").lower()
     is_human_op = (
-        any(k in name_low for k in ("cult", "syndicate", "operative", "hunter", "mercenary", "enforcer", "zealot", "smuggler"))
+        any(k in name_low for k in _anom_human_op_tokens)
         or (arch_name in ("Corporate Operative",) and "aberration" not in (category or []))
     )
     if is_human_op:
@@ -710,7 +723,14 @@ def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_n
                 bp["entity_name"] = enemy_dict["name"]
                 bp["codex_id"] = ""
                 bp["is_canonical_folklore"] = False
-            enemy_dict = instantiate_enemy_from_blueprint(bp, level=level, tier_rank=tier_rank, base_enemy=enemy_dict)
+            enemy_dict = instantiate_enemy_from_blueprint(
+                bp,
+                level=level,
+                tier_rank=tier_rank,
+                base_enemy=enemy_dict,
+                scenario=scenario_lower,
+                language=language,
+            )
         except Exception:
             pass
 

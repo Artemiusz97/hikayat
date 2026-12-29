@@ -404,7 +404,7 @@ def generate_enemy(
         "nature": dict(chassis["nature"]),
         "physiology": dict(chassis["physiology"]),
         "appearance_cue": appearance_cue,
-        "intent": telegraph_spec["supreme_skill_label"] if telegraph_spec else None,
+        "intent": None,
         "intent_code": opening_intent,
         "threat_gap_tier": _compute_threat_gap_tier(level, player_level),
         "is_unclassified_fallback": fallback_flag,
@@ -601,6 +601,25 @@ def generate_coordinated_pack(
     return pack
 
 
+def _safe_int(val: Any, default: int | None = None) -> int | None:
+    if val is None or isinstance(val, bool):
+        return default
+    if isinstance(val, int):
+        return val
+    if isinstance(val, float):
+        return int(val)
+    raw = str(val).strip()
+    if not raw:
+        return default
+    try:
+        return int(raw)
+    except ValueError:
+        try:
+            return int(float(raw))
+        except (TypeError, ValueError):
+            return default
+
+
 def hydrate_custom_llm_enemy(
     raw_spec: Mapping[str, Any],
     scenario: str = "fantasy",
@@ -614,9 +633,13 @@ def hydrate_custom_llm_enemy(
     cls = classify_custom_enemy_spec(raw_name, raw_arch, scenario)
 
     raw_lvl = raw_spec.get("exact_level") if raw_spec.get("exact_level") is not None else raw_spec.get("level")
-    exact_level = max(1, int(raw_lvl)) if raw_lvl is not None else max(1, int(party_level or 1))
+    parsed_lvl = _safe_int(raw_lvl)
+    parsed_party_lvl = _safe_int(party_level, 1) or 1
+    exact_level = max(1, parsed_lvl) if parsed_lvl is not None else max(1, parsed_party_lvl)
     raw_tier = raw_spec.get("exact_tier") if raw_spec.get("exact_tier") is not None else raw_spec.get("tier_rank")
-    exact_tier = max(1, min(5, int(raw_tier))) if raw_tier is not None else None
+    parsed_tier = _safe_int(raw_tier)
+    exact_tier = max(1, min(5, parsed_tier)) if parsed_tier is not None else None
+    parsed_chapter = max(1, _safe_int(raw_spec.get("chapter"), 1) or 1)
     seed = raw_spec.get("seed")
     picker = random.Random(seed) if seed is not None else random.Random(f"{scenario}:{raw_name}:{raw_arch}:{exact_level}")
 
@@ -624,7 +647,7 @@ def hydrate_custom_llm_enemy(
         scenario,
         location=str(raw_spec.get("location") or ""),
         biome=str(raw_spec.get("biome") or ""),
-        chapter=int(raw_spec.get("chapter") or 1),
+        chapter=parsed_chapter,
         exact_level=exact_level,
         exact_tier=exact_tier,
         species_id=cls["species_id"],

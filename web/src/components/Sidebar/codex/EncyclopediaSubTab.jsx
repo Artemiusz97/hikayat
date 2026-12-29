@@ -141,9 +141,13 @@ const EncyclopediaSubTab = ({
 
       if (!qNorm) return true;
       const isFull = st === 'verified' || st === 'contained' || Boolean(entry.debug_revealed);
+      const disguisedTitle =
+        entry.public_name ||
+        entry.disguise_alias ||
+        (entry.is_disguised ? '' : entry.name);
       const hay = (
         disguised
-          ? [entry.public_name, entry.disguise_alias, entry.sensory_omen]
+          ? [disguisedTitle, entry.disguise_alias, entry.sensory_omen]
           : isFull
             ? [
                 entry.name,
