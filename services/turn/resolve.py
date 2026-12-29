@@ -4153,7 +4153,7 @@ async def retry_narration(
                     new_next_narr = split_nxt
                 else:
                     last_entry["next_narrative"] = ""
-        elif is_prev_fallback and new_next_narr:
+        elif new_next_narr:
             last_entry["outcome_narrative"] = ""
             last_entry["narrative"] = new_next_narr
             last_entry.pop("is_fallback", None)

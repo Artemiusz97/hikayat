@@ -1756,6 +1756,111 @@ def sanitize_internal_tags_and_raw_stats(text: str) -> str:
     return cleaned.strip()
 
 
+_OVERLAP_PUNCT_RE = re.compile(r"[^\w\s]")
+_OVERLAP_SENT_SPLIT_RE = re.compile(r"[.!?\n。！？]+")
+_OVERLAP_PARA_SPLIT_RE = re.compile(r"\n\s*\n")
+
+_OFF_QUOTE_LATIN_VERBS = (
+    "said|says|say|asked|asks|ask|whispered|whispers|whisper|"
+    "replied|replies|reply|muttered|mutters|mutter|shouted|shouts|shout|"
+    "yelled|yells|yell|murmured|murmurs|murmur|answered|answers|answer|"
+    "called|calls|call|snapped|snaps|snap|hissed|hisses|hiss|"
+    "exclaimed|exclaims|exclaim|sighed|sighs|sigh|groaned|groans|groan|"
+    "powiedział|powiedziała|odpowiedział|odpowiedziała|zapytał|zapytała|"
+    "spytał|spytała|szepnął|szepnęła|wyszeptał|wyszeptała|"
+    "mruknął|mruknęła|krzyknął|krzyknęła|zawołał|zawołała|warknął|warknęła|rzekł|rzekła|"
+    "kata|katanya|berkata|tanya|tanyanya|bertanya|bisik|bisiknya|berbisik|"
+    "jawab|jawabnya|menjawab|jerit|jeritnya|menjerit|gumam|gumamnya|bergumam|ujar|ujarnya|"
+    "sagte|sagt|fragte|fragt|flüsterte|flüstert|antwortete|antwortet|"
+    "murmelte|murmelt|rief|ruft|schrie|schreit|zischte|zischt|brummte|brummt|entgegnete|meinte"
+)
+_OFF_QUOTE_CJK_VERBS = "说道|问道|低声说|轻声说|小声说|回道|回答|喊道|叫道|喃喃|叹道|说|问|低声|轻声|小声"
+_OFF_QUOTE_PRE_RE = re.compile(
+    rf"(?:\b(?:{_OFF_QUOTE_LATIN_VERBS})\b(?:\s+(?:him|her|them|me|us|you|mu|jej|go|nya|ihm|ihr))?|(?:{_OFF_QUOTE_CJK_VERBS}))\s*[,:：\-—]?\s*$",
+    re.IGNORECASE,
+)
+_OFF_QUOTE_POST_RE = re.compile(
+    rf"^\s*[,—\-]?\s*(?:(?:\w+\s+){{0,2}}\b(?:{_OFF_QUOTE_LATIN_VERBS})\b|[^\s。，！？\.\,\!\?]{{0,4}}(?:{_OFF_QUOTE_CJK_VERBS}))",
+    re.IGNORECASE,
+)
+_OFF_QUOTE_SPAN_RE = re.compile(r'["“]([^"”\n]+)["”]|「([^」\n]+)」|『([^』\n]+)』')
+_OFF_QUOTE_CJK_CHAR_RE = re.compile(r"[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]")
+_OFF_QUOTE_LATIN_END_PUNCT_RE = re.compile(r"[.!?…,—]\s*$")
+_OFF_QUOTE_EA_END_PUNCT_RE = re.compile(r"[。！？…—，.!?]\s*$")
+
+
+def sanitize_outcome_next_overlap(outcome_narrative: str, next_narrative: str) -> str:
+    """Drop leading next_narrative paragraphs that >=70% repeat outcome_narrative, never emptying a sole paragraph."""
+    if not outcome_narrative or not next_narrative:
+        return next_narrative
+    if not isinstance(outcome_narrative, str) or not isinstance(next_narrative, str):
+        return next_narrative
+
+    def _norm(val: str) -> str:
+        return re.sub(r"\s+", " ", _OVERLAP_PUNCT_RE.sub("", val.lower())).strip()
+
+    out_norm = _norm(outcome_narrative)
+    out_sents = {
+        s for s in (_norm(raw_s) for raw_s in _OVERLAP_SENT_SPLIT_RE.split(outcome_narrative))
+        if len(s) >= 20
+    }
+    if not out_sents and len(out_norm) < 20:
+        return next_narrative
+
+    remaining = [p.strip() for p in _OVERLAP_PARA_SPLIT_RE.split(next_narrative) if p.strip()]
+    if len(remaining) <= 1:
+        return next_narrative
+
+    dropped = 0
+    while len(remaining) > 1:
+        lead = remaining[0]
+        lead_sents = [
+            s for s in (_norm(raw_s) for raw_s in _OVERLAP_SENT_SPLIT_RE.split(lead))
+            if len(s) >= 20
+        ]
+        if not lead_sents:
+            break
+        matches = sum(1 for s in lead_sents if s in out_sents or s in out_norm)
+        overlap = matches / len(lead_sents)
+        if overlap >= 0.70:
+            remaining.pop(0)
+            dropped += 1
+        else:
+            break
+
+    return "\n\n".join(remaining) if dropped else next_narrative
+
+
+def sanitize_dialogue_off_quotes(text: str) -> str:
+    """Conservatively strip surrounding quote marks from spoken dialogue when dialogue_mode == 'off', preserving short titles/signs."""
+    if not text or not isinstance(text, str):
+        return text
+
+    def _replace_quote(match: re.Match[str]) -> str:
+        inner_double, inner_ea1, inner_ea2 = match.group(1), match.group(2), match.group(3)
+        is_east_asian = inner_ea1 is not None or inner_ea2 is not None
+        inner = inner_ea1 if inner_ea1 is not None else (inner_ea2 if inner_ea2 is not None else (inner_double or ""))
+        stripped = inner.strip()
+        if not stripped:
+            return match.group(0)
+
+        before = text[max(0, match.start() - 40):match.start()]
+        after = text[match.end():min(len(text), match.end() + 40)]
+        adjacent_verb = bool(_OFF_QUOTE_PRE_RE.search(before) or _OFF_QUOTE_POST_RE.match(after))
+
+        has_cjk = is_east_asian or bool(_OFF_QUOTE_CJK_CHAR_RE.search(stripped))
+        if has_cjk:
+            char_count = len(re.sub(r"\s+", "", stripped))
+            looks_spoken = (char_count >= 4 and bool(_OFF_QUOTE_EA_END_PUNCT_RE.search(stripped))) or adjacent_verb
+        else:
+            word_count = len(stripped.split())
+            looks_spoken = (word_count >= 4 and bool(_OFF_QUOTE_LATIN_END_PUNCT_RE.search(stripped))) or adjacent_verb
+
+        return inner if looks_spoken else match.group(0)
+
+    return _OFF_QUOTE_SPAN_RE.sub(_replace_quote, text)
+
+
 def sanitize_narrator_prose(
     result: dict,
     session: dict | None = None,
@@ -1907,9 +2012,14 @@ def _sanitize_narrator_prose_impl(
             should_show_numeric_temp(str(sess["scenario"]), realm_id=_temp_realm_id)
         )
 
+    from game_engine.prompts.narration_contract import resolve_style_and_pacing
+    _is_dialogue_off = resolve_style_and_pacing(sess)[2] == "off"
+
     def _clean_field(text: str, is_next: bool) -> str:
         if not text or not isinstance(text, str):
             return text
+        if _is_dialogue_off:
+            text = sanitize_dialogue_off_quotes(text)
         text = sanitize_internal_tags_and_raw_stats(text)
         text = sanitize_anachronistic_temperatures(text, allow_numeric_temp=_allow_numeric_temp)
         text = sanitize_comparative_cliches(text)
@@ -1952,6 +2062,12 @@ def _sanitize_narrator_prose_impl(
 
     if result.get("next_narrative"):
         result["next_narrative"] = _clean_field(result["next_narrative"], is_next=True)
+
+    if result.get("outcome_narrative") and result.get("next_narrative"):
+        result["next_narrative"] = sanitize_outcome_next_overlap(
+            result["outcome_narrative"],
+            result["next_narrative"],
+        )
 
     if result.get("narrative"):
         result["narrative"] = _clean_field(result["narrative"], is_next=True)

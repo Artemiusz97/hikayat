@@ -894,57 +894,39 @@ async def run_post_turn_phase(
 
 
 
+        has_explicit_next = bool(str(result.get("next_narrative") or "").strip())
         outcome_narrative = (
-
             result.get("outcome_narrative")
-
             or result.get("action_outcome")
-
             or result.get("resolution")
-
-            or result.get("story")
-
-            or result.get("scene_text")
-
-            or result.get("description")
-
-            or result.get("narrative")
-
-            or result.get("text")
-
-            or result.get("content")
-
-            or result.get("next_narrative")
-
+            or (
+                ""
+                if has_explicit_next
+                else (
+                    result.get("story")
+                    or result.get("scene_text")
+                    or result.get("description")
+                    or result.get("narrative")
+                    or result.get("text")
+                    or result.get("content")
+                    or ""
+                )
+            )
             or ""
-
         ).strip()
-
-        
 
         next_narrative = (
-
             result.get("next_narrative")
-
             or result.get("narrative")
-
             or result.get("scene_text")
-
             or result.get("story")
-
             or result.get("description")
-
             or result.get("text")
-
             or result.get("content")
-
             or ""
-
         ).strip()
 
-
-
-        if not outcome_narrative:
+        if not outcome_narrative and not next_narrative:
             a_label = actions[0].get("label", "acts") if actions else "acts"
             c_name = party[0][0].get("name", "The party") if party and party[0] else "The party"
             is_second_person = str(c_name).strip().lower() in ("you", "i")
@@ -966,10 +948,8 @@ async def run_post_turn_phase(
             result["is_fallback"] = True
             result["_is_fallback_narrative"] = True
 
-
-
-        if not next_narrative or next_narrative == outcome_narrative:
-            if result.get("_is_fallback_narrative") or not outcome_narrative:
+        if outcome_narrative and (not next_narrative or next_narrative == outcome_narrative):
+            if result.get("_is_fallback_narrative"):
                 curr_loc = session.get("current_location", "the area")
                 lead_npc = next((game_engine._get_npc_name(n) for n in (session.get("current_npcs") or []) if n), None)
                 npc_mention = f" beside {lead_npc}" if lead_npc else ""
@@ -981,10 +961,7 @@ async def run_post_turn_phase(
                     outcome_narrative, next_narrative
                 )
 
-
-
         result["outcome_narrative"] = outcome_narrative
-
         result["next_narrative"] = next_narrative
 
 
