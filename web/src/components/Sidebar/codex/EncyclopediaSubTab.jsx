@@ -2,9 +2,11 @@ import { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Scroll, Shield, Sparkles, Lock, Eye, CheckCircle2, ChevronDown, ChevronRight,
-  Archive, HelpCircle, Compass, AlertTriangle
+  Archive, HelpCircle, Compass, AlertTriangle, Users
 } from 'lucide-react';
 import { formatCleanLocation } from '../../../utils/locationFormat';
+import { resolveElementLabel } from '../../../utils/equipmentLabels';
+import BestiarySubTab from './BestiarySubTab';
 
 const STAGE_STYLES = {
   contained: {
@@ -34,17 +36,65 @@ const formatTag = (val) => {
   return String(val).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 };
 
-const EncyclopediaSubTab = ({ encyclopedia, searchQuery = '' }) => {
+const resolveMoveLabel = (move) => {
+  if (!move) return '';
+  if (typeof move === 'string') return move.trim();
+  return String(move.name || move.label || move.id || '').trim();
+};
+
+const isDisguisedUnverifiedEntry = (entry) => {
+  if (!entry) return false;
+  const stage = entry.unlock_stage || 'undiscovered';
+  const isFullUnlocked = stage === 'verified' || stage === 'contained' || Boolean(entry.debug_revealed);
+  if (isFullUnlocked) return false;
+  return Boolean(
+    entry.is_disguised ||
+    entry.has_disguise ||
+    entry.tradition_key === 'unknown' ||
+    entry.form === 'unknown'
+  );
+};
+
+const EncyclopediaSubTab = ({
+  encyclopedia,
+  searchQuery = '',
+  archiveMode = undefined,
+  onChangeArchiveMode = null,
+  scenario = 'anomalous_incursions',
+  bestiary = null,
+  includeAllGenres = undefined,
+  onToggleIncludeAllGenres = null,
+  onOpenHostileFactions = null,
+}) => {
   const { t } = useTranslation();
-  const [viewMode, setViewMode] = useState('folklore'); // 'folklore' | 'sites' | 'field_log'
+  const [internalArchiveMode, setInternalArchiveMode] = useState(
+    encyclopedia?.archive_mode === 'account' ? 'account' : 'session'
+  );
+  const [viewMode, setViewMode] = useState('folklore'); // 'folklore' | 'sites' | 'field_log' | 'hostile_factions'
   const [traditionFilter, setTraditionFilter] = useState('all');
   const [stageFilter, setStageFilter] = useState('all'); // 'all' | 'discovered' | 'contained' | 'undiscovered'
   const [siteFilter, setSiteFilter] = useState('all'); // 'all' | 'stabilized' | 'uncontained' | 'unvisited'
   const [expandedId, setExpandedId] = useState(null);
 
+  const effArchiveMode = archiveMode !== undefined && archiveMode !== null
+    ? archiveMode
+    : internalArchiveMode;
+
+  const handleArchiveModeChange = (nextMode) => {
+    const normalized = nextMode === 'account' ? 'account' : 'session';
+    if (archiveMode === undefined || archiveMode === null) {
+      setInternalArchiveMode(normalized);
+    }
+    onChangeArchiveMode?.(normalized);
+  };
+
   const codexEntries = useMemo(
-    () => (Array.isArray(encyclopedia?.folklore_codex) ? encyclopedia.folklore_codex : []),
-    [encyclopedia?.folklore_codex]
+    () => (
+      Array.isArray(encyclopedia?.folklore_codex)
+        ? encyclopedia.folklore_codex
+        : (Array.isArray(encyclopedia?.codex_entries) ? encyclopedia.codex_entries : [])
+    ),
+    [encyclopedia?.folklore_codex, encyclopedia?.codex_entries]
   );
   const traditions = Array.isArray(encyclopedia?.traditions) ? encyclopedia.traditions : [];
   const fieldLog = useMemo(
@@ -68,7 +118,7 @@ const EncyclopediaSubTab = ({ encyclopedia, searchQuery = '' }) => {
   const siteMilestones = Array.isArray(siteRegistry?.milestones) ? siteRegistry.milestones : [];
 
   const totalCount = encyclopedia?.total_folklore_count || codexEntries.length || 50;
-  const discoveredCount = encyclopedia?.discovered_count || 0;
+  const discoveredCount = encyclopedia?.discovered_count ?? encyclopedia?.codex_discovered_count ?? 0;
   const verifiedCount = encyclopedia?.verified_count || 0;
   const containedCount = encyclopedia?.contained_count || 0;
   const pctDiscovered = totalCount > 0 ? Math.min(100, Math.round((discoveredCount / totalCount) * 100)) : 0;
@@ -77,8 +127,12 @@ const EncyclopediaSubTab = ({ encyclopedia, searchQuery = '' }) => {
 
   const filteredCodex = useMemo(() => {
     return codexEntries.filter((entry) => {
-      if (traditionFilter !== 'all' && entry.tradition_key !== traditionFilter && entry.tradition !== traditionFilter) {
-        return false;
+      const disguised = isDisguisedUnverifiedEntry(entry);
+      if (traditionFilter !== 'all') {
+        if (disguised) return false;
+        if (entry.tradition_key !== traditionFilter && entry.tradition !== traditionFilter) {
+          return false;
+        }
       }
       const st = entry.unlock_stage || 'undiscovered';
       if (stageFilter === 'discovered' && st === 'undiscovered') return false;
@@ -86,21 +140,28 @@ const EncyclopediaSubTab = ({ encyclopedia, searchQuery = '' }) => {
       if (stageFilter === 'undiscovered' && st !== 'undiscovered') return false;
 
       if (!qNorm) return true;
-      const hay = [
-        entry.name,
-        entry.subtitle,
-        entry.tradition_label,
-        entry.hint,
-        entry.lore_summary,
-        entry.taboo_name,
-        entry.primary_element,
-      ]
+      const isFull = st === 'verified' || st === 'contained' || Boolean(entry.debug_revealed);
+      const hay = (
+        disguised
+          ? [entry.public_name, entry.disguise_alias, entry.sensory_omen]
+          : isFull
+            ? [
+                entry.name,
+                entry.subtitle,
+                entry.tradition_label,
+                entry.hint,
+                entry.lore_summary,
+                entry.taboo_name,
+                resolveElementLabel(t, entry.primary_element, scenario),
+              ]
+            : [entry.name, entry.subtitle, entry.tradition_label, entry.hint, entry.sensory_omen]
+      )
         .filter(Boolean)
         .join(' ')
         .toLowerCase();
       return hay.includes(qNorm);
     });
-  }, [codexEntries, traditionFilter, stageFilter, qNorm]);
+  }, [codexEntries, traditionFilter, stageFilter, qNorm, scenario, t]);
 
   const filteredFieldLog = useMemo(() => {
     if (!qNorm) return fieldLog;
@@ -157,18 +218,61 @@ const EncyclopediaSubTab = ({ encyclopedia, searchQuery = '' }) => {
 
   return (
     <div className="space-y-3">
-      {/* Sub-switcher: Folklore Codex vs Field Log & Vault */}
+      {/* Model 1 dual-layer archive toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5">
+        <div
+          role="group"
+          aria-label={t('bestiary.archive_mode_aria', 'Archive scope')}
+          className="flex flex-wrap gap-1"
+        >
+          <button
+            type="button"
+            aria-pressed={effArchiveMode === 'session'}
+            onClick={() => handleArchiveModeChange('session')}
+            className={`px-2 py-1 rounded text-[10px] font-mono uppercase tracking-wider border transition-colors cursor-pointer leading-snug ${
+              effArchiveMode === 'session'
+                ? 'bg-emerald-950/70 text-emerald-200 border-emerald-500/70 font-bold'
+                : 'bg-black/45 text-gray-400 border-neutral-800 hover:text-gray-200'
+            }`}
+          >
+            {t('bestiary.archive_session', 'This Campaign')}
+          </button>
+          <button
+            type="button"
+            aria-pressed={effArchiveMode === 'account'}
+            onClick={() => handleArchiveModeChange('account')}
+            className={`px-2 py-1 rounded text-[10px] font-mono uppercase tracking-wider border transition-colors cursor-pointer leading-snug ${
+              effArchiveMode === 'account'
+                ? 'bg-amber-950/70 text-amber-200 border-amber-500/70 font-bold'
+                : 'bg-black/45 text-gray-400 border-neutral-800 hover:text-gray-200'
+            }`}
+          >
+            {t('bestiary.archive_account', 'Account Archive')}
+          </button>
+        </div>
+      </div>
+
+      {effArchiveMode === 'account' && (
+        <div className="px-2.5 py-1.5 rounded bg-amber-950/25 border border-amber-700/45 text-[10.5px] text-amber-200/90 leading-snug">
+          {t(
+            'bestiary.account_readonly_hint',
+            'Read-only lifetime archive — combat mastery perks apply only within the active campaign.'
+          )}
+        </div>
+      )}
+
+      {/* Sub-switcher: Folklore Codex vs Field Log & Vault vs Sites vs Hostile Factions */}
       <div className="flex flex-wrap gap-1 pb-2 border-b border-fantasy-border/30">
         <button
           type="button"
           onClick={() => setViewMode('folklore')}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+          className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer leading-snug ${
             viewMode === 'folklore'
               ? 'bg-amber-950/60 text-amber-300 border border-amber-600/50'
               : 'text-gray-400 hover:text-gray-200'
           }`}
         >
-          <Scroll size={12} />
+          <Scroll size={12} className="shrink-0" />
           <span>
             {t('codex.folklore_codex', 'Folklore Codex')} [{discoveredCount}/{totalCount}]
           </span>
@@ -177,13 +281,13 @@ const EncyclopediaSubTab = ({ encyclopedia, searchQuery = '' }) => {
         <button
           type="button"
           onClick={() => setViewMode('field_log')}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+          className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer leading-snug ${
             viewMode === 'field_log'
               ? 'bg-cyan-950/60 text-cyan-300 border border-cyan-600/50'
               : 'text-gray-400 hover:text-gray-200'
           }`}
         >
-          <Archive size={12} />
+          <Archive size={12} className="shrink-0" />
           <span>
             {t('codex.field_log_vault', 'Field Log & Vault')} [{fieldLog.length + vaultLog.length}]
           </span>
@@ -193,21 +297,52 @@ const EncyclopediaSubTab = ({ encyclopedia, searchQuery = '' }) => {
           <button
             type="button"
             onClick={() => setViewMode('sites')}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer ${
+            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer leading-snug ${
               viewMode === 'sites'
                 ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-600/50'
                 : 'text-gray-400 hover:text-gray-200'
             }`}
           >
-            <AlertTriangle size={12} />
+            <AlertTriangle size={12} className="shrink-0" />
             <span>
               {t('codex.quarantine_sites', 'Quarantine Sites')} [{stabCount}/{totalSiteCount}]
             </span>
           </button>
         )}
+
+        {(bestiary || onOpenHostileFactions) && (
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenHostileFactions) {
+                onOpenHostileFactions();
+              } else {
+                setViewMode('hostile_factions');
+              }
+            }}
+            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer leading-snug ${
+              viewMode === 'hostile_factions'
+                ? 'bg-rose-950/60 text-rose-200 border border-rose-600/50'
+                : 'text-gray-400 hover:text-gray-200'
+            }`}
+          >
+            <Users size={12} className="shrink-0" />
+            <span>{t('codex.hostile_factions_view', 'Hostile Factions')}</span>
+          </button>
+        )}
       </div>
 
-      {viewMode === 'sites' ? (
+      {viewMode === 'hostile_factions' && bestiary ? (
+        <BestiarySubTab
+          bestiary={bestiary}
+          archiveMode={effArchiveMode}
+          onChangeArchiveMode={handleArchiveModeChange}
+          includeAllGenres={includeAllGenres}
+          onToggleIncludeAllGenres={onToggleIncludeAllGenres}
+          scenario={scenario}
+          searchQuery={searchQuery}
+        />
+      ) : viewMode === 'sites' ? (
         <div className="space-y-2.5">
           <div className="p-2.5 rounded-lg bg-gradient-to-r from-emerald-950/30 via-black/60 to-amber-950/25 border border-emerald-700/40 space-y-1.5">
             <div className="flex items-center justify-between text-[11px]">
@@ -248,7 +383,7 @@ const EncyclopediaSubTab = ({ encyclopedia, searchQuery = '' }) => {
             )}
           </div>
 
-          <div className="flex gap-1 text-[10px] font-mono">
+          <div className="flex flex-wrap gap-1 text-[10px] font-mono">
             {[
               { id: 'all', label: t('codex.filter_all_sites', 'All Sites') },
               { id: 'stabilized', label: t('codex.filter_stabilized', 'Stabilized') },
@@ -259,7 +394,7 @@ const EncyclopediaSubTab = ({ encyclopedia, searchQuery = '' }) => {
                 key={f.id}
                 type="button"
                 onClick={() => setSiteFilter(f.id)}
-                className={`flex-1 py-0.5 px-1 rounded border transition-colors cursor-pointer truncate ${
+                className={`px-2 py-0.5 rounded border transition-colors cursor-pointer leading-snug ${
                   siteFilter === f.id
                     ? 'bg-emerald-950/60 text-emerald-300 border-emerald-600/60 font-bold'
                     : 'bg-black/40 text-gray-400 border-neutral-800 hover:text-gray-200'
@@ -302,12 +437,16 @@ const EncyclopediaSubTab = ({ encyclopedia, searchQuery = '' }) => {
         </div>
       ) : viewMode === 'folklore' ? (
         <div className="space-y-2.5">
-          {/* Account-Wide Progress Card */}
+          {/* Progress Card */}
           <div className="p-2.5 rounded-lg bg-gradient-to-r from-amber-950/30 via-black/60 to-cyan-950/25 border border-amber-700/40 space-y-1.5">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="font-bold text-amber-200 uppercase tracking-wider flex items-center gap-1.5">
-                <Sparkles size={12} className="text-amber-400" />
-                <span>{t('codex.folklore_archive_progress', 'Global Folklore Archive')}</span>
+            <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
+              <span className="font-bold text-amber-200 uppercase tracking-wider flex items-center gap-1.5 leading-snug">
+                <Sparkles size={12} className="text-amber-400 shrink-0" />
+                <span>
+                  {effArchiveMode === 'account'
+                    ? t('codex.folklore_archive_progress', 'Global Folklore Archive')
+                    : t('codex.campaign_folklore_progress', 'Campaign Folklore Progress')}
+                </span>
               </span>
               <span className="font-mono text-gray-300">
                 <span className="text-amber-300 font-bold">{discoveredCount}</span>/{totalCount} ({pctDiscovered}%)
@@ -356,7 +495,7 @@ const EncyclopediaSubTab = ({ encyclopedia, searchQuery = '' }) => {
           </div>
 
           {/* Unlock Stage Filter */}
-          <div className="flex gap-1 text-[10px] font-mono">
+          <div className="flex flex-wrap gap-1 text-[10px] font-mono">
             {[
               { id: 'all', label: t('quests.filter_all', 'All') },
               { id: 'discovered', label: t('codex.discovered', 'Discovered') },
@@ -367,7 +506,7 @@ const EncyclopediaSubTab = ({ encyclopedia, searchQuery = '' }) => {
                 key={f.id}
                 type="button"
                 onClick={() => setStageFilter(f.id)}
-                className={`flex-1 py-0.5 px-1.5 rounded border transition-colors cursor-pointer ${
+                className={`px-2 py-0.5 rounded border transition-colors cursor-pointer leading-snug ${
                   stageFilter === f.id
                     ? 'bg-cyan-950/60 text-cyan-300 border-cyan-600/60 font-bold'
                     : 'bg-black/40 text-gray-400 border-neutral-800 hover:text-gray-200'
@@ -385,36 +524,67 @@ const EncyclopediaSubTab = ({ encyclopedia, searchQuery = '' }) => {
                 {t('codex.no_folklore_matches', 'No folklore codex entries match the current filter.')}
               </div>
             ) : (
-              filteredCodex.map((entry) => {
+              filteredCodex.map((entry, idx) => {
                 const stage = entry.unlock_stage || 'undiscovered';
                 const style = STAGE_STYLES[stage] || STAGE_STYLES.undiscovered;
                 const StageIcon = style.icon;
-                const isUndiscovered = stage === 'undiscovered';
-                const isFullUnlocked = stage === 'verified' || stage === 'contained';
-                const isExpanded = !isUndiscovered && expandedId === entry.codex_id;
+                const isUndiscovered = stage === 'undiscovered' && !entry.debug_revealed;
+                const isFullUnlocked = stage === 'verified' || stage === 'contained' || Boolean(entry.debug_revealed);
+                const isDisguisedCard = isDisguisedUnverifiedEntry(entry);
+                const entryKey = entry.codex_id || `entry_${idx}`;
+                const isExpanded = !isUndiscovered && expandedId === entryKey;
+                const displayName = isDisguisedCard
+                  ? (
+                      entry.public_name ||
+                      entry.disguise_alias ||
+                      (entry.is_disguised ? t('scene.uncanny_stranger', 'Uncanny Stranger') : entry.name)
+                    )
+                  : entry.name;
+                const combatRoleKey = String(entry.combat_role || '').trim().toLowerCase();
+                const combatRoleLabel = combatRoleKey && combatRoleKey !== 'unknown'
+                  ? t(`bestiary.roles.${combatRoleKey}`, { defaultValue: formatTag(combatRoleKey) })
+                  : '';
+                const relicLabel = String(
+                  entry.weapon_relic_profile?.display_name ||
+                  entry.weapon_relic_profile?.name ||
+                  entry.relic_gear_name ||
+                  ''
+                ).trim();
+                const observedMoves = isFullUnlocked && Array.isArray(entry.observed_moves)
+                  ? entry.observed_moves.map(resolveMoveLabel).filter(Boolean)
+                  : [];
+                const resistances = isFullUnlocked && Array.isArray(entry.resistances)
+                  ? entry.resistances.filter(Boolean)
+                  : [];
+                const immunities = isFullUnlocked && Array.isArray(entry.immunities)
+                  ? entry.immunities.filter(Boolean)
+                  : [];
+                const weaknesses = isFullUnlocked && Array.isArray(entry.weaknesses)
+                  ? entry.weaknesses.filter(Boolean)
+                  : [];
 
                 if (isUndiscovered) {
                   return (
                     <div
-                      key={entry.codex_id}
-                      className={`p-2.5 rounded-lg border ${style.card} flex items-center justify-between gap-2`}
+                      key={entryKey}
+                      className={`p-2.5 rounded-lg border ${style.card} flex flex-wrap items-center justify-between gap-2`}
                     >
                       <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="flex items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
                           <Lock size={11} className="text-gray-500 shrink-0" />
                           <span className="font-mono font-bold text-xs text-gray-400 tracking-widest">???</span>
-                          <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-neutral-900 text-gray-400 border border-neutral-800 truncate">
+                          <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-neutral-900 text-gray-400 border border-neutral-800 leading-snug">
                             {entry.tradition_label}
                           </span>
                         </div>
                         {entry.hint && (
-                          <div className="text-[10.5px] text-gray-500 flex items-center gap-1 truncate">
-                            <Compass size={10} className="shrink-0" />
-                            <span className="truncate">{entry.hint}</span>
+                          <div className="text-[10.5px] text-gray-500 flex items-start gap-1 leading-snug">
+                            <Compass size={10} className="shrink-0 mt-0.5" />
+                            <span>{entry.hint}</span>
                           </div>
                         )}
                       </div>
-                      <span className={`text-[9px] font-mono uppercase px-1.5 py-0.5 rounded border shrink-0 ${style.badge}`}>
+                      <span className={`text-[9px] font-mono uppercase px-1.5 py-0.5 rounded border shrink-0 leading-snug ${style.badge}`}>
                         {t('codex.undiscovered', 'Undiscovered')}
                       </span>
                     </div>
@@ -423,26 +593,32 @@ const EncyclopediaSubTab = ({ encyclopedia, searchQuery = '' }) => {
 
                 return (
                   <div
-                    key={entry.codex_id}
+                    key={entryKey}
                     className={`rounded-lg border transition-all ${style.card}`}
                   >
                     <button
                       type="button"
-                      onClick={() => setExpandedId(isExpanded ? null : entry.codex_id)}
+                      aria-expanded={isExpanded}
+                      onClick={() => setExpandedId(isExpanded ? null : entryKey)}
                       className="w-full p-2.5 text-left flex items-start justify-between gap-2 cursor-pointer"
                     >
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex items-center flex-wrap gap-1.5">
                           <StageIcon size={12} className="text-amber-300 shrink-0" />
-                          <span className="font-rpg font-bold text-xs sm:text-sm text-gray-100">
-                            {entry.name}
+                          <span className="font-rpg font-bold text-xs sm:text-sm text-gray-100 leading-snug">
+                            {displayName}
                           </span>
-                          <span className={`text-[9px] font-mono uppercase px-1.5 py-0.5 rounded border font-bold ${style.badge}`}>
+                          <span className={`text-[9px] font-mono uppercase px-1.5 py-0.5 rounded border font-bold leading-snug ${style.badge}`}>
                             {t(`codex.${stage}`, formatTag(stage))}
                           </span>
-                          {(entry.is_currently_contracted || entry.contracted_ever) && (
+                          {entry.debug_revealed && (
+                            <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-fuchsia-950/75 text-fuchsia-200 border border-fuchsia-500/60 font-bold leading-snug">
+                              {t('codex.debug_revealed_badge', 'DEBUG: Full Profile Revealed')}
+                            </span>
+                          )}
+                          {(entry.is_currently_contracted || entry.contracted_ever) && !isDisguisedCard && (
                             <span
-                              className={`text-[9px] font-mono px-1.5 py-0.5 rounded border font-bold ${
+                              className={`text-[9px] font-mono px-1.5 py-0.5 rounded border font-bold leading-snug ${
                                 entry.is_currently_contracted
                                   ? 'bg-rose-950/85 text-rose-200 border-rose-500/70'
                                   : 'bg-emerald-950/75 text-emerald-200 border-emerald-600/60'
@@ -451,9 +627,9 @@ const EncyclopediaSubTab = ({ encyclopedia, searchQuery = '' }) => {
                               🩸 {entry.is_currently_contracted ? t('contracts.currently_bound', 'Active Pact') : t('contracts.contracted_badge', 'Contracted')}
                             </span>
                           )}
-                          {entry.folklore_recognition_active && (
+                          {entry.folklore_recognition_active && !isDisguisedCard && (
                             <span
-                              className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-purple-950/80 text-purple-200 border border-purple-600/60 font-bold"
+                              className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-purple-950/80 text-purple-200 border border-purple-600/60 font-bold leading-snug"
                               title={t('codex.verification_tooltip', 'Prior verification reduces Stage 1 clue requirement by 1 on future encounters')}
                             >
                               🧠 {t('codex.folklore_recognition', 'Recognition (-1 Clue)')}
@@ -461,41 +637,53 @@ const EncyclopediaSubTab = ({ encyclopedia, searchQuery = '' }) => {
                           )}
                         </div>
 
-                        <div className="text-[11px] text-gray-300/90 flex flex-wrap items-center gap-1.5">
-                          {entry.subtitle && <span className="italic text-amber-200/90">{entry.subtitle}</span>}
-                          <span className="text-gray-500">•</span>
-                          <span className="text-[10px] font-mono text-gray-400">{entry.tradition_label}</span>
-                          {entry.uniqueness === 'singular' && (
-                            <span className="text-[9px] font-mono px-1 rounded bg-rose-950/60 text-rose-300 border border-rose-800/50">
-                              {t('codex.singular_legend', 'Singular Legend')}
-                            </span>
-                          )}
-                        </div>
+                        {!isDisguisedCard && (
+                          <div className="text-[11px] text-gray-300/90 flex flex-wrap items-center gap-1.5">
+                            {entry.subtitle && <span className="italic text-amber-200/90">{entry.subtitle}</span>}
+                            <span className="text-gray-500">•</span>
+                            <span className="text-[10px] font-mono text-gray-400">{entry.tradition_label}</span>
+                            {entry.uniqueness === 'singular' && (
+                              <span className="text-[9px] font-mono px-1 rounded bg-rose-950/60 text-rose-300 border border-rose-800/50 leading-snug">
+                                {t('codex.singular_legend', 'Singular Legend')}
+                              </span>
+                            )}
+                          </div>
+                        )}
 
                         {isFullUnlocked && (
                           <div className="flex flex-wrap gap-1 pt-0.5">
+                            {combatRoleLabel && (
+                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-cyan-950/65 text-cyan-200 border border-cyan-700/55 leading-snug">
+                                {t('codex.combat_role_label', 'Combat Role')}: {combatRoleLabel}
+                              </span>
+                            )}
+                            {relicLabel && (
+                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-purple-950/65 text-purple-200 border border-purple-700/55 leading-snug">
+                                ⚔️ {relicLabel}
+                              </span>
+                            )}
                             {entry.has_disguise && (
-                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-purple-950/60 text-purple-300 border border-purple-800/50">
+                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-purple-950/60 text-purple-300 border border-purple-800/50 leading-snug">
                                 🎭 {t('codex.tag_disguise', 'Disguise')}
                               </span>
                             )}
                             {entry.has_tether && (
-                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-950/60 text-amber-300 border border-amber-800/50">
+                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-950/60 text-amber-300 border border-amber-800/50 leading-snug">
                                 🏺 {t('codex.tag_vessel_tether', 'Vessel Tether')}
                               </span>
                             )}
                             {entry.has_dialogue_trap && (
-                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-rose-950/60 text-rose-300 border border-rose-800/50">
+                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-rose-950/60 text-rose-300 border border-rose-800/50 leading-snug">
                                 ❓ {t('codex.tag_riddle_trap', 'Riddle Trap')}
                               </span>
                             )}
                             {entry.has_omen_paradox && (
-                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-cyan-950/60 text-cyan-300 border border-cyan-800/50">
+                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-cyan-950/60 text-cyan-300 border border-cyan-800/50 leading-snug">
                                 🔊 {t('codex.tag_omen_paradox', 'Omen Paradox')}
                               </span>
                             )}
                             {Array.isArray(entry.appeasement_tags) && entry.appeasement_tags.length > 0 && (
-                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-300 border border-emerald-800/50">
+                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-300 border border-emerald-800/50 leading-snug">
                                 🎁 {t('codex.tag_offerings', 'Offerings')}
                               </span>
                             )}
@@ -510,14 +698,20 @@ const EncyclopediaSubTab = ({ encyclopedia, searchQuery = '' }) => {
 
                     {isExpanded && (
                       <div className="px-3 pb-3 pt-2 border-t border-white/10 space-y-2.5 text-xs bg-black/40 rounded-b-lg">
-                        {/* Appearance & Omen (available from Sighted) */}
-                        {entry.appearance && (
-                          <div>
-                            <div className="text-[10px] font-mono uppercase text-amber-400 font-bold mb-0.5">
-                              {t('codex.manifestation_form', 'Manifestation & Form')} ({formatTag(entry.type)} • {entry.form_label || formatTag(entry.form)})
+                        {/* Appearance & Omen (veiled cover only when disguised & unverified) */}
+                        {isDisguisedCard ? (
+                          <p className="text-gray-300 leading-relaxed text-[11.5px] italic">
+                            {entry.appearance || t('codex.veiled_appearance_fallback', 'A mundane facade masking an unverified silhouette.')}
+                          </p>
+                        ) : (
+                          entry.appearance && (
+                            <div>
+                              <div className="text-[10px] font-mono uppercase text-amber-400 font-bold mb-0.5">
+                                {t('codex.manifestation_form', 'Manifestation & Form')} ({formatTag(entry.type)} • {entry.form_label || formatTag(entry.form)})
+                              </div>
+                              <p className="text-gray-200 leading-relaxed text-[11.5px]">{entry.appearance}</p>
                             </div>
-                            <p className="text-gray-200 leading-relaxed text-[11.5px]">{entry.appearance}</p>
-                          </div>
+                          )
                         )}
 
                         {entry.sensory_omen && (
@@ -533,7 +727,15 @@ const EncyclopediaSubTab = ({ encyclopedia, searchQuery = '' }) => {
                           <div className="p-2 rounded bg-neutral-900/80 border border-neutral-700/60 text-[11px] text-gray-400 flex items-center gap-2">
                             <HelpCircle size={13} className="text-amber-400 shrink-0" />
                             <span>
-                              {t('codex.verify_hint', 'Scan in combat, deduce Stage 1 clues, or contain this entity to verify its full folklore classification, elemental chart, and taboo protocol.')}
+                              {isDisguisedCard
+                                ? t(
+                                    'codex.veiled_sighted_hint',
+                                    'Identity obscured. Scan in combat, verify clues, or contain this anomaly to uncover its true name, origin, and elemental chart.'
+                                  )
+                                : t(
+                                    'codex.verify_hint',
+                                    'Scan in combat, deduce Stage 1 clues, or contain this entity to verify its full folklore classification, elemental chart, and taboo protocol.'
+                                  )}
                             </span>
                           </div>
                         ) : (
@@ -547,32 +749,89 @@ const EncyclopediaSubTab = ({ encyclopedia, searchQuery = '' }) => {
                               </div>
                             )}
 
-                            {/* Classification & Elemental Grid */}
-                            <div className="grid grid-cols-2 gap-1.5 text-[10.5px] font-mono bg-black/50 p-2 rounded border border-neutral-800">
-                              <div>
-                                <span className="text-gray-500">{t('codex.behavior_label', 'Behavior')}: </span>
-                                <span className="text-gray-200">
-                                  {formatTag(entry.disposition)}
-                                  {entry.temperament ? ` (${formatTag(entry.temperament)})` : ''}
+                            {/* Classification & Canonical 5-Locale Elemental Grid */}
+                            <div className="space-y-1.5 text-[10.5px] font-mono bg-black/50 p-2 rounded border border-neutral-800">
+                              <div className="grid grid-cols-2 gap-1.5">
+                                <div>
+                                  <span className="text-gray-500">{t('codex.behavior_label', 'Behavior')}: </span>
+                                  <span className="text-gray-200">
+                                    {formatTag(entry.disposition)}
+                                    {entry.temperament && entry.temperament !== 'unknown' ? ` (${formatTag(entry.temperament)})` : ''}
+                                  </span>
+                                </div>
+                                <div>
+                                  <span className="text-gray-500">{t('codex.mind_body_label', 'Mind / Body')}: </span>
+                                  <span className="text-gray-200">
+                                    {formatTag(entry.sapience)} • {formatTag(entry.physicality)}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-neutral-800/80">
+                                <span className="text-gray-500">{t('codex.element_label', 'Element')}:</span>
+                                <span className="px-1.5 py-0.5 rounded bg-amber-950/60 text-amber-200 border border-amber-700/50 font-bold leading-snug">
+                                  {entry.primary_element && entry.primary_element !== 'unknown'
+                                    ? resolveElementLabel(t, entry.primary_element, scenario)
+                                    : t('common.none', 'None')}
                                 </span>
                               </div>
-                              <div>
-                                <span className="text-gray-500">{t('codex.mind_body_label', 'Mind / Body')}: </span>
-                                <span className="text-gray-200">
-                                  {formatTag(entry.sapience)} • {formatTag(entry.physicality)}
-                                </span>
+                              <div className="flex flex-wrap items-center gap-1">
+                                <span className="text-gray-500">{t('codex.weaknesses_label', 'Weaknesses')}:</span>
+                                {weaknesses.length > 0 ? (
+                                  weaknesses.map((elem) => (
+                                    <span
+                                      key={`fw-${elem}`}
+                                      className="px-1.5 py-0.5 rounded bg-rose-950/65 text-rose-200 border border-rose-700/55 font-bold leading-snug"
+                                    >
+                                      {resolveElementLabel(t, elem, scenario)}
+                                    </span>
+                                  ))
+                                ) : (
+                                  <span className="text-gray-400">{t('common.none', 'None')}</span>
+                                )}
                               </div>
-                              <div>
-                                <span className="text-gray-500">{t('codex.element_label', 'Element')}: </span>
-                                <span className="text-amber-300 font-bold uppercase">{entry.primary_element}</span>
-                              </div>
-                              <div>
-                                <span className="text-gray-500">{t('codex.weaknesses_label', 'Weaknesses')}: </span>
-                                <span className="text-rose-300 font-bold uppercase">
-                                  {(entry.weaknesses || []).join(', ') || t('common.none', 'None')}
-                                </span>
-                              </div>
+                              {resistances.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <span className="text-gray-500">{t('codex.resistances_label', 'Resistances')}:</span>
+                                  {resistances.map((elem) => (
+                                    <span
+                                      key={`fr-${elem}`}
+                                      className="px-1.5 py-0.5 rounded bg-sky-950/65 text-sky-200 border border-sky-700/55 leading-snug"
+                                    >
+                                      {resolveElementLabel(t, elem, scenario)}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                              {immunities.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <span className="text-gray-500">{t('codex.immunities_label', 'Immunities')}:</span>
+                                  {immunities.map((elem) => (
+                                    <span
+                                      key={`fi-${elem}`}
+                                      className="px-1.5 py-0.5 rounded bg-purple-950/65 text-purple-200 border border-purple-700/55 leading-snug"
+                                    >
+                                      {resolveElementLabel(t, elem, scenario)}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
                             </div>
+
+                            {observedMoves.length > 0 && (
+                              <div className="flex flex-wrap items-center gap-1 text-[10px] font-mono">
+                                <span className="text-amber-300 font-bold">
+                                  {t('codex.observed_moves_label', 'Observed Signature Moves')}:
+                                </span>
+                                {observedMoves.map((mv) => (
+                                  <span
+                                    key={mv}
+                                    className="px-1.5 py-0.5 rounded bg-amber-950/55 text-amber-200 border border-amber-700/50 leading-snug"
+                                  >
+                                    {mv}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
 
                             {/* Taboo & Containment Protocol */}
                             {(entry.taboo_name || entry.containment_protocol) && (
@@ -618,7 +877,7 @@ const EncyclopediaSubTab = ({ encyclopedia, searchQuery = '' }) => {
                                 {entry.appeasement_tags.map((tag) => (
                                   <span
                                     key={tag}
-                                    className="px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-200 border border-emerald-700/50"
+                                    className="px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-200 border border-emerald-700/50 leading-snug"
                                   >
                                     {formatTag(tag)}
                                   </span>
@@ -626,9 +885,9 @@ const EncyclopediaSubTab = ({ encyclopedia, searchQuery = '' }) => {
                               </div>
                             )}
 
-                            {entry.relic_gear_name && (
+                            {relicLabel && (
                               <div className="text-[10.5px] font-mono text-purple-200 bg-purple-950/30 px-2 py-1 rounded border border-purple-700/40">
-                                ⚔️ {t('codex.relic_conversion', 'Canonical Relic Conversion')}: <span className="font-bold">{entry.relic_gear_name}</span>
+                                ⚔️ {t('codex.relic_conversion', 'Canonical Relic Conversion')}: <span className="font-bold">{relicLabel}</span>
                               </div>
                             )}
                           </>
@@ -665,9 +924,9 @@ const EncyclopediaSubTab = ({ encyclopedia, searchQuery = '' }) => {
                   key={`${v.incursion_id || v.entity_name || i}-${i}`}
                   className="p-2.5 rounded-lg bg-emerald-950/15 border border-emerald-700/45 space-y-1 text-xs"
                 >
-                  <div className="flex items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-bold text-emerald-200">{v.entity_name || v.name || t('codex.sealed_anomaly', 'Sealed Anomaly')}</span>
-                    <span className="text-[9.5px] font-mono uppercase px-1.5 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-600/50 truncate max-w-[55%]">
+                    <span className="text-[9.5px] font-mono uppercase px-1.5 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-600/50 leading-snug">
                       {formatTag(v.resolution_method || v.resolution_mode || 'Vaulted')}
                     </span>
                   </div>

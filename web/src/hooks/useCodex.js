@@ -27,6 +27,9 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
   const [noticeBoardLabel, setNoticeBoardLabel] = useState('Bounty Board');
   const [playerProfile, setPlayerProfile] = useState(null);
   const [encyclopedia, setEncyclopedia] = useState(null);
+  const [bestiary, setBestiary] = useState(null);
+  const [archiveMode, setArchiveModeState] = useState('session');
+  const [includeAllGenres, setIncludeAllGenresState] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -35,7 +38,11 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
   const isAnomalousScenario = isAnomalousScenarioKey(session?.scenario);
 
   const fetchSeqRef = useRef(0);
+  const bestiarySeqRef = useRef(0);
+  const encSeqRef = useRef(0);
   const abortRef = useRef(null);
+  const archiveModeRef = useRef('session');
+  const includeAllGenresRef = useRef(false);
   const activeSessionIdRef = useRef(sessionId);
   activeSessionIdRef.current = sessionId;
   const loadedSessionIdRef = useRef(null);
@@ -64,6 +71,11 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
     setNoticeBoardLabel('Bounty Board');
     setPlayerProfile(null);
     setEncyclopedia(null);
+    setBestiary(null);
+    archiveModeRef.current = 'session';
+    includeAllGenresRef.current = false;
+    setArchiveModeState('session');
+    setIncludeAllGenresState(false);
     setError(null);
   }, []);
 
@@ -90,17 +102,28 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
       setError(null);
 
       const reqOpts = { signal: controller.signal };
+      const curMode = archiveModeRef.current || 'session';
+      const curAllGenres = Boolean(includeAllGenresRef.current);
       const requests = [
         apiCall(`/api/contacts/${sessionId}?user_id=${user.user_id}`, reqOpts),
         apiCall(`/api/factions/${sessionId}?user_id=${user.user_id}`, reqOpts),
         apiCall(`/api/lorebook/${sessionId}?user_id=${user.user_id}`, reqOpts),
         apiCall(`/api/quests/${sessionId}?user_id=${user.user_id}`, reqOpts),
+        apiCall(
+          `/api/codex/bestiary?session_id=${sessionId}&user_id=${user.user_id}&lang=${encodeURIComponent(activeUiLang)}&archive_mode=${encodeURIComponent(curMode)}&include_all_genres=${curAllGenres ? 'true' : 'false'}`,
+          reqOpts
+        ),
       ];
       if (isAnomalousScenario) {
-        requests.push(apiCall(`/api/codex/encyclopedia?session_id=${sessionId}&user_id=${user.user_id}&lang=${encodeURIComponent(activeUiLang)}`, reqOpts));
+        requests.push(
+          apiCall(
+            `/api/codex/encyclopedia?session_id=${sessionId}&user_id=${user.user_id}&lang=${encodeURIComponent(activeUiLang)}&archive_mode=${encodeURIComponent(curMode)}`,
+            reqOpts
+          )
+        );
       }
 
-      const [contactsRes, factionsRes, lorebookRes, questsRes, encyclopediaRes] = await Promise.allSettled(requests);
+      const [contactsRes, factionsRes, lorebookRes, questsRes, bestiaryRes, encyclopediaRes] = await Promise.allSettled(requests);
       if (fetchSeqRef.current !== seq || controller.signal.aborted) {
         return;
       }
@@ -151,6 +174,9 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
         if (qData.player_profile) {
           setPlayerProfile(qData.player_profile);
         }
+      }
+      if (bestiaryRes && bestiaryRes.status === 'fulfilled') {
+        setBestiary(bestiaryRes.value || null);
       }
       if (encyclopediaRes && encyclopediaRes.status === 'fulfilled') {
         setEncyclopedia(encyclopediaRes.value || null);
@@ -257,16 +283,64 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
     return data;
   };
 
-  const refreshEncyclopediaIfActive = useCallback(async () => {
+  const refreshBestiary = useCallback(async (modeOverride = null, allGenresOverride = null) => {
+    if (!isValidSessionId(sessionId) || !user?.user_id) return null;
+    const reqSid = String(sessionId);
+    const seq = ++bestiarySeqRef.current;
+    const effMode = modeOverride === 'account' || modeOverride === 'session'
+      ? modeOverride
+      : (archiveModeRef.current || 'session');
+    const effAllGenres = typeof allGenresOverride === 'boolean'
+      ? allGenresOverride
+      : Boolean(includeAllGenresRef.current);
+    try {
+      const data = await apiCall(
+        `/api/codex/bestiary?session_id=${sessionId}&user_id=${user.user_id}&lang=${encodeURIComponent(activeUiLang)}&archive_mode=${encodeURIComponent(effMode)}&include_all_genres=${effAllGenres ? 'true' : 'false'}`
+      );
+      if (String(activeSessionIdRef.current ?? '') === reqSid && bestiarySeqRef.current === seq && data) {
+        setBestiary(data);
+      }
+      return data;
+    } catch {
+      return null;
+    }
+  }, [sessionId, user?.user_id, activeUiLang]);
+
+  const refreshEncyclopediaIfActive = useCallback(async (modeOverride = null) => {
     if (!isAnomalousScenario || !isValidSessionId(sessionId) || !user?.user_id) return;
     const reqSid = String(sessionId);
+    const seq = ++encSeqRef.current;
+    const effMode = modeOverride === 'account' || modeOverride === 'session'
+      ? modeOverride
+      : (archiveModeRef.current || 'session');
     try {
-      const encData = await apiCall(`/api/codex/encyclopedia?session_id=${sessionId}&user_id=${user.user_id}&lang=${encodeURIComponent(activeUiLang)}`);
-      if (String(activeSessionIdRef.current ?? '') === reqSid && encData) setEncyclopedia(encData);
+      const encData = await apiCall(
+        `/api/codex/encyclopedia?session_id=${sessionId}&user_id=${user.user_id}&lang=${encodeURIComponent(activeUiLang)}&archive_mode=${encodeURIComponent(effMode)}`
+      );
+      if (String(activeSessionIdRef.current ?? '') === reqSid && encSeqRef.current === seq && encData) {
+        setEncyclopedia(encData);
+      }
     } catch {
       // Non-fatal background refresh
     }
   }, [isAnomalousScenario, sessionId, user?.user_id, activeUiLang]);
+
+  const setArchiveMode = useCallback((nextMode) => {
+    const normalized = nextMode === 'account' ? 'account' : 'session';
+    archiveModeRef.current = normalized;
+    setArchiveModeState(normalized);
+    refreshBestiary(normalized, includeAllGenresRef.current);
+    if (isAnomalousScenario) {
+      refreshEncyclopediaIfActive(normalized);
+    }
+  }, [refreshBestiary, refreshEncyclopediaIfActive, isAnomalousScenario]);
+
+  const setIncludeAllGenres = useCallback((nextAll) => {
+    const flag = Boolean(nextAll);
+    includeAllGenresRef.current = flag;
+    setIncludeAllGenresState(flag);
+    refreshBestiary(archiveModeRef.current, flag);
+  }, [refreshBestiary]);
 
   const deduceClues = async (clueAId, clueBId = null) => {
     if (!isValidSessionId(sessionId) || !clueAId) return null;
@@ -407,6 +481,12 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
     noticeBoardLabel,
     playerProfile,
     encyclopedia,
+    bestiary,
+    archiveMode,
+    setArchiveMode,
+    includeAllGenres,
+    setIncludeAllGenres,
+    refreshBestiary,
     loading,
     error,
     refreshCodex: fetchCodexData,
