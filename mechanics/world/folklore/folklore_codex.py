@@ -751,15 +751,251 @@ _CODEX_TIME_LABELS: Dict[str, Dict[str, str]] = {
     "de": {"night": "Nacht", "day": "Tag", "dusk": "Abenddämmerung", "dawn": "Morgengrauen", "any": "jederzeit"},
 }
 
+_FOLKLORE_STAGE_RANK: Dict[str, int] = {
+    "undiscovered": 0,
+    "sighted": 1,
+    "verified": 2,
+    "contained": 3,
+}
+
+_VEILED_SUBTITLE: Dict[str, str] = {
+    "en": "Unverified Sighting",
+    "ms": "Penampakan Belum Disahkan",
+    "pl": "Niezweryfikowana Obserwacja",
+    "zh": "未核实目击",
+    "de": "Unbestätigte Sichtung",
+}
+_VEILED_FORM_LABEL: Dict[str, str] = {
+    "en": "Unidentified Silhouette",
+    "ms": "Siluet Tidak Dikenali",
+    "pl": "Niezidentyfikowana Sylwetka",
+    "zh": "未识别轮廓",
+    "de": "Unbekannte Silhouette",
+}
+_VEILED_TRADITION_LABEL: Dict[str, str] = {
+    "en": "Unknown Origin",
+    "ms": "Asal Usul Tidak Diketahui",
+    "pl": "Nieznane Pochodzenie",
+    "zh": "来源不明",
+    "de": "Unbekannte Herkunft",
+}
+_VEILED_APPEARANCE: Dict[str, str] = {
+    "en": "A mundane facade masking an unverified silhouette.",
+    "ms": "Rupa biasa yang menyembunyikan siluet yang belum disahkan.",
+    "pl": "Zwykły pozór skrywający niezweryfikowaną sylwetkę.",
+    "zh": "掩盖着未核实轮廓的寻常伪装。",
+    "de": "Eine unauffällige Fassade, die eine unbestätigte Silhouette verbirgt.",
+}
+_VEILED_NAME_FALLBACK: Dict[str, str] = {
+    "en": "Uncanny Presence",
+    "ms": "Kehadiran Ganjil",
+    "pl": "Niesamowita Obecność",
+    "zh": "诡异存在",
+    "de": "Unheimliche Präsenz",
+}
+
+
+def _canonicalize_element(raw: Any) -> str:
+    from mechanics.system.elements import resolve_canonical_element
+
+    return resolve_canonical_element(str(raw) if raw is not None else None)
+
+
+def _canonicalize_element_list(items: Any) -> List[str]:
+    if not isinstance(items, (list, tuple, set)):
+        return []
+    out: List[str] = []
+    seen: Set[str] = set()
+    for item in items:
+        raw_str = str(item or "").strip()
+        if not raw_str:
+            continue
+        canon = _canonicalize_element(raw_str)
+        if canon not in seen:
+            seen.add(canon)
+            out.append(canon)
+    return out
+
+
+def _merge_observed_moves(existing: Any, additions: Any) -> List[str]:
+    out: List[str] = []
+    seen: Set[str] = set()
+    for source in (existing, additions):
+        if not isinstance(source, (list, tuple, set)):
+            continue
+        for item in source:
+            if isinstance(item, dict):
+                label = str(item.get("name") or item.get("id") or "").strip()
+            else:
+                label = str(item or "").strip()
+            key = label.lower()
+            if label and key not in seen:
+                seen.add(key)
+                out.append(label)
+    return out
+
+
+def _get_folklore_canonical_move_and_weapon(cid: str, anom_form: str) -> Tuple[Optional[str], Optional[Dict[str, Any]]]:
+    try:
+        from mechanics.enemies.anomalous_bridge import (
+            _FOLKLORE_SIGNATURE_MOVES,
+            _FOLKLORE_WEAPON_PROFILES,
+            _FORM_SIGNATURE_MOVES,
+        )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return None, None
+    sig = _FOLKLORE_SIGNATURE_MOVES.get(cid) or _FORM_SIGNATURE_MOVES.get(anom_form)
+    sig_name = str(sig.get("name") or "").strip() if isinstance(sig, dict) else ""
+    wp = _FOLKLORE_WEAPON_PROFILES.get(cid)
+    wp_copy = dict(wp) if isinstance(wp, dict) else None
+    return (sig_name or None), wp_copy
+
+
+def _aggregate_session_folklore_unlocks(session_id: int) -> Dict[str, Dict[str, Any]]:
+    """Aggregates strictly current-session `session_anomaly_records` keyed by `codex_id`."""
+    unlocks: Dict[str, Dict[str, Any]] = {}
+    contained_keys_by_cid: Dict[str, Set[str]] = {}
+
+    field_rows = db.get_session_anomaly_records(int(session_id), record_type="field_log") or []
+    for idx, row in enumerate(field_rows):
+        if not isinstance(row, dict):
+            continue
+        cid = str(row.get("codex_id") or "").strip()
+        if not cid:
+            continue
+        stg = str(row.get("stage") or row.get("status") or "sighted").strip().lower()
+        if stg not in ("sighted", "verified", "contained"):
+            stg = "sighted"
+        rec = unlocks.setdefault(
+            cid,
+            {"codex_id": cid, "unlock_stage": "undiscovered", "times_sighted": 0, "times_contained": 0, "observed_moves": []},
+        )
+        if _FOLKLORE_STAGE_RANK[stg] > _FOLKLORE_STAGE_RANK.get(rec["unlock_stage"], 0):
+            rec["unlock_stage"] = stg
+        rec["times_sighted"] += 1
+        rec["observed_moves"] = _merge_observed_moves(rec["observed_moves"], row.get("observed_moves"))
+        if stg == "contained":
+            bp_key = str(row.get("blueprint_id") or f"field_{idx}").strip()
+            contained_keys_by_cid.setdefault(cid, set()).add(bp_key)
+
+    contained_rows = db.get_session_anomaly_records(int(session_id), record_type="contained_log") or []
+    for idx, row in enumerate(contained_rows):
+        if not isinstance(row, dict):
+            continue
+        cid = str(row.get("codex_id") or "").strip()
+        if not cid:
+            continue
+        rec = unlocks.setdefault(
+            cid,
+            {"codex_id": cid, "unlock_stage": "contained", "times_sighted": 0, "times_contained": 0, "observed_moves": []},
+        )
+        rec["unlock_stage"] = "contained"
+        rec["observed_moves"] = _merge_observed_moves(rec["observed_moves"], row.get("observed_moves"))
+        bp_key = str(row.get("blueprint_id") or f"contained_{idx}").strip()
+        contained_keys_by_cid.setdefault(cid, set()).add(bp_key)
+
+    for cid, rec in unlocks.items():
+        c_count = len(contained_keys_by_cid.get(cid) or ())
+        rec["times_contained"] = c_count
+        if c_count > rec["times_sighted"]:
+            rec["times_sighted"] = c_count
+
+    return unlocks
+
+
+def _aggregate_session_contracted_codex_map(session_id: int) -> Dict[str, Dict[str, Any]]:
+    """Aggregates `codex_id -> contract summary` strictly for player pacts signed inside `session_id`."""
+    try:
+        pacts_by_holder = db.get_session_pacts_batch(int(session_id), holder_type="player", active_only=False) or {}
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return {}
+    out: Dict[str, Dict[str, Any]] = {}
+    for pacts in pacts_by_holder.values():
+        for pact in pacts or ():
+            if not isinstance(pact, dict):
+                continue
+            if str(pact.get("holder_type") or "").strip().lower() != "player":
+                continue
+            cid = str(pact.get("codex_id") or "").strip()
+            if not cid:
+                continue
+            tier = int(pact.get("tier") or 1)
+            is_active = str(pact.get("status") or "").strip().lower() == "active"
+            prev = out.get(cid)
+            if prev is None:
+                out[cid] = {
+                    "codex_id": cid,
+                    "patron_id": str(pact.get("patron_id") or ""),
+                    "contracted_ever": True,
+                    "max_pact_tier": tier,
+                    "is_currently_contracted": is_active,
+                }
+            else:
+                prev["max_pact_tier"] = max(int(prev["max_pact_tier"]), tier)
+                prev["is_currently_contracted"] = bool(prev["is_currently_contracted"] or is_active)
+    return out
+
+
+def user_has_folklore_recognition(
+    user_id: Optional[int | Sequence[int]],
+    codex_id: str,
+    *,
+    session_id: Optional[int] = None,
+    conn: Any = None,
+) -> bool:
+    """Checks folklore recognition scoped strictly to `session_id` when provided.
+
+    When `session_id` is passed (`> 0`), checks ONLY current-session `session_anomaly_records`
+    (`field_log` at `verified`/`contained`, or any `contained_log`) with zero carryover from
+    account-wide `user_folklore_codex`. When `session_id` is `None`, delegates to the
+    account-wide `db.user_has_folklore_recognition` lookup for backward compatibility.
+    """
+    cid = str(codex_id or "").strip()
+    if not cid:
+        return False
+
+    if session_id is not None and int(session_id) > 0:
+        sid = int(session_id)
+        for row in (db.get_session_anomaly_records(sid, record_type="contained_log", conn=conn) or ()):
+            if isinstance(row, dict) and str(row.get("codex_id") or "").strip() == cid:
+                return True
+        for row in (db.get_session_anomaly_records(sid, record_type="field_log", conn=conn) or ()):
+            if not isinstance(row, dict):
+                continue
+            if str(row.get("codex_id") or "").strip() != cid:
+                continue
+            stg = str(row.get("stage") or row.get("status") or "").strip().lower()
+            if stg in ("verified", "contained"):
+                return True
+        return False
+
+    if not user_id:
+        return False
+    return bool(db.user_has_folklore_recognition(user_id, cid, session_id=None, conn=conn))
+
 
 def build_encyclopedia_payload(
     session_id: Optional[int] = None,
     user_id: Optional[int] = None,
     lang: Optional[str] = None,
+    *,
+    archive_mode: str = "session",
+    debug_reveal_all: bool = False,
 ) -> Dict[str, Any]:
     """
-    Builds the complete progressive Folklore Encyclopedia & Session Field Log payload
+    Builds the Model 1 progressive Folklore Encyclopedia & Session Field Log payload
     served via Web (`GET /api/codex/encyclopedia`).
+
+    - `archive_mode="session"` (default): aggregates strictly current-session
+      `session_anomaly_records` and current-session contracts (zero account carryover).
+    - `archive_mode="account"`: reads lifetime `user_folklore_codex` and `user_patron_compendium`.
+    - `debug_reveal_all`: strictly trusts the caller-passed operator flag (never reads raw
+      `user_settings["debug_reveal_all_info"]`). Marks non-contained cards `debug_revealed: True`
+      while preserving true `unlock_stage` (never falsifying `"contained"`).
     """
     sess = db.get_session(int(session_id)) if session_id else {}
     sess = sess or {}
@@ -769,31 +1005,45 @@ def build_encyclopedia_payload(
 
     eff_uid = int(user_id or sess.get("host_user_id") or 0)
     settings = db.get_settings(eff_uid) if eff_uid > 0 else {}
-    debug_reveal_all = bool((settings or {}).get("debug_reveal_all_info", 0))
+    eff_mode = "account" if str(archive_mode or "session").strip().lower() == "account" else "session"
+    eff_debug_reveal = bool(debug_reveal_all)
     eff_lang = _normalize_codex_lang(
         lang or (settings or {}).get("ui_language") or sess.get("narration_language") or sess.get("language") or "en"
     )
 
     user_unlocks: Dict[str, Dict[str, Any]] = {}
-    part_uids: list = []
-    if session_id:
-        part_uids = db.get_session_participant_user_ids(int(session_id), extra_user_id=eff_uid)
-        rank_map = {"sighted": 1, "verified": 2, "contained": 3}
-        for u_map in db.get_users_folklore_codex_batch(part_uids).values():
-            for cid, row in u_map.items():
-                prev = user_unlocks.get(cid)
-                if not prev or rank_map.get(str(row.get("unlock_stage")), 0) > rank_map.get(str(prev.get("unlock_stage")), 0):
-                    user_unlocks[cid] = row
-    elif eff_uid > 0:
-        user_unlocks = db.get_user_folklore_codex(eff_uid)
-
     contracted_codex_map: Dict[str, Dict[str, Any]] = {}
-    try:
-        lookup_uids = list(part_uids) if part_uids else ([eff_uid] if eff_uid > 0 else [])
-        if lookup_uids:
-            contracted_codex_map = db.get_users_contracted_codex_map(lookup_uids)
-    except Exception:
-        contracted_codex_map = {}
+    part_uids: list = []
+
+    if eff_mode == "session":
+        if session_id and int(session_id) > 0:
+            user_unlocks = _aggregate_session_folklore_unlocks(int(session_id))
+            contracted_codex_map = _aggregate_session_contracted_codex_map(int(session_id))
+    else:
+        if session_id and int(session_id) > 0:
+            part_uids = db.get_session_participant_user_ids(int(session_id), extra_user_id=eff_uid)
+            for u_map in db.get_users_folklore_codex_batch(part_uids).values():
+                for cid, row in u_map.items():
+                    prev = user_unlocks.get(cid)
+                    if not prev or _FOLKLORE_STAGE_RANK.get(str(row.get("unlock_stage")), 0) > _FOLKLORE_STAGE_RANK.get(
+                        str(prev.get("unlock_stage")), 0
+                    ):
+                        user_unlocks[cid] = dict(row)
+                    elif prev:
+                        prev["times_sighted"] = max(int(prev.get("times_sighted") or 0), int(row.get("times_sighted") or 0))
+                        prev["times_contained"] = max(int(prev.get("times_contained") or 0), int(row.get("times_contained") or 0))
+                        prev["observed_moves"] = _merge_observed_moves(prev.get("observed_moves"), row.get("observed_moves"))
+        elif eff_uid > 0:
+            user_unlocks = db.get_user_folklore_codex(eff_uid)
+
+        try:
+            lookup_uids = list(part_uids) if part_uids else ([eff_uid] if eff_uid > 0 else [])
+            if lookup_uids:
+                contracted_codex_map = db.get_users_contracted_codex_map(lookup_uids)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            contracted_codex_map = {}
 
     pools = load_procedural_pools()
     taboos_by_id = {t["taboo_id"]: t for t in (pools.get("taboo_rules_catalog") or [])}
@@ -821,6 +1071,13 @@ def build_encyclopedia_payload(
         "zh": "[未核实]",
         "de": "[UNBESTÄTIGT]",
     }.get(eff_lang, "[UNVERIFIED]")
+    veiled_subtitle = _VEILED_SUBTITLE.get(eff_lang, _VEILED_SUBTITLE["en"])
+    veiled_form_label = _VEILED_FORM_LABEL.get(eff_lang, _VEILED_FORM_LABEL["en"])
+    veiled_tradition = _VEILED_TRADITION_LABEL.get(eff_lang, _VEILED_TRADITION_LABEL["en"])
+    veiled_appearance = _VEILED_APPEARANCE.get(eff_lang, _VEILED_APPEARANCE["en"])
+    veiled_name_fallback = _VEILED_NAME_FALLBACK.get(eff_lang, _VEILED_NAME_FALLBACK["en"])
+
+    from mechanics.enemies.catalog import map_legacy_archetype_to_role
 
     codex_cards: List[Dict[str, Any]] = []
     discovered_count = 0
@@ -837,11 +1094,12 @@ def build_encyclopedia_payload(
         is_contracted_ever = bool(c_pact_info.get("contracted_ever"))
         is_curr_contracted = bool(c_pact_info.get("is_currently_contracted"))
         max_pact_tier = int(c_pact_info.get("max_pact_tier") or 0)
-        stage = "contained" if debug_reveal_all and not u_row else str((u_row or {}).get("unlock_stage") or "undiscovered")
-        if is_contracted_ever and stage in ("undiscovered", "sighted"):
-            stage = "verified"
-        if debug_reveal_all and stage in ("undiscovered", "sighted"):
-            stage = "verified"
+
+        real_stage = str((u_row or {}).get("unlock_stage") or "undiscovered").strip().lower()
+        if real_stage not in _FOLKLORE_STAGE_RANK:
+            real_stage = "undiscovered"
+        stage = "verified" if (is_contracted_ever and real_stage in ("undiscovered", "sighted")) else real_stage
+        is_debug_revealed = bool(eff_debug_reveal and stage != "contained")
 
         if stage != "undiscovered":
             discovered_count += 1
@@ -850,7 +1108,7 @@ def build_encyclopedia_payload(
         if stage == "contained":
             contained_count += 1
 
-        if stage == "undiscovered":
+        if stage == "undiscovered" and not eff_debug_reveal:
             raw_biomes = list(entry.get("biomes") or ["urban"])
             raw_times = list(entry.get("times") or ["night"])
             if eff_lang == "ms":
@@ -875,7 +1133,11 @@ def build_encyclopedia_payload(
             codex_cards.append({
                 "codex_id": cid,
                 "unlock_stage": "undiscovered",
+                "debug_revealed": False,
                 "is_discovered": False,
+                "is_verified": False,
+                "is_contained": False,
+                "folklore_recognition_active": False,
                 "name": "???",
                 "canonical_name": "???",
                 "subtitle": undisc_subtitle,
@@ -889,6 +1151,7 @@ def build_encyclopedia_payload(
                 "biomes": list(entry.get("biomes") or []),
                 "times": list(entry.get("times") or []),
                 "hint": hint_str,
+                "observed_moves": [],
                 "contracted_ever": False,
                 "is_currently_contracted": False,
                 "max_pact_tier": 0,
@@ -933,15 +1196,69 @@ def build_encyclopedia_payload(
         )
 
         is_ver = stage in ("verified", "contained")
-        t_sighted = int((u_row or {}).get("times_sighted") or 1)
+        show_full = is_ver or eff_debug_reveal
+        disguise_prof = entry.get("disguise_profile") if isinstance(entry.get("disguise_profile"), dict) else {}
+        is_disguised_entry = bool(disguise_prof)
+        mask_disguised = (not show_full) and is_disguised_entry
+
+        t_sighted = int((u_row or {}).get("times_sighted") or (1 if stage != "undiscovered" else 0))
         t_contained = int((u_row or {}).get("times_contained") or (1 if stage == "contained" else 0))
-        omen_rule_str = (entry.get("omen_paradox") or {}).get("rule_summary", "") if is_ver else ""
+        omen_rule_str = (entry.get("omen_paradox") or {}).get("rule_summary", "") if show_full else ""
         relic_prof = entry.get("relic_gear_profile") if isinstance(entry.get("relic_gear_profile"), dict) else {}
         disp_name = entry.get("display_name") or entry["canonical_name"]
+
+        if mask_disguised:
+            cover_alias = str(disguise_prof.get("disguise_alias") or veiled_name_fallback).strip()
+            card_name = cover_alias
+            card_canonical_name = cover_alias
+            card_subtitle = veiled_subtitle
+            card_trad_key = "unknown"
+            card_tradition = veiled_tradition
+            card_trad_label = veiled_tradition
+            card_form = "unknown"
+            card_form_label = veiled_form_label
+            card_appearance = str(disguise_prof.get("cover_desc") or veiled_appearance) if eff_lang == "en" else veiled_appearance
+        else:
+            card_name = disp_name
+            card_canonical_name = entry["canonical_name"]
+            card_subtitle = entry["subtitle"]
+            card_trad_key = t_key_entry
+            card_tradition = entry["tradition"]
+            card_trad_label = loc_trad_label
+            card_form = entry["form"]
+            card_form_label = entry["form_label"]
+            card_appearance = appearance
+
+        if show_full:
+            combat_arch = str((entry.get("combat_profile") or {}).get("archetype") or "Stalker")
+            combat_role = map_legacy_archetype_to_role(combat_arch)
+            sig_move_name, fallback_wp = _get_folklore_canonical_move_and_weapon(cid, str(entry.get("form") or ""))
+            obs_moves = _merge_observed_moves(
+                (u_row or {}).get("observed_moves"),
+                [sig_move_name] if sig_move_name else [],
+            )
+            wp_profile = dict(relic_prof) if relic_prof else (dict(fallback_wp) if fallback_wp else None)
+            relic_name = str(relic_prof.get("display_name") or relic_prof.get("name") or (fallback_wp or {}).get("name") or "")
+            prim_elem_out = _canonicalize_element(entry.get("primary_element"))
+            weak_out = _canonicalize_element_list(entry.get("weaknesses"))
+            res_out = _canonicalize_element_list(entry.get("resistances"))
+            imm_out = _canonicalize_element_list(entry.get("immunities"))
+        else:
+            combat_arch = "???"
+            combat_role = "unknown"
+            obs_moves = []
+            wp_profile = None
+            relic_name = ""
+            prim_elem_out = "unknown"
+            weak_out = []
+            res_out = []
+            imm_out = []
+
         card = {
             "codex_id": cid,
             "unlock_stage": stage,
-            "is_discovered": True,
+            "debug_revealed": is_debug_revealed,
+            "is_discovered": stage != "undiscovered",
             "is_verified": is_ver,
             "is_contained": stage == "contained",
             "folklore_recognition_active": is_ver,
@@ -949,46 +1266,49 @@ def build_encyclopedia_payload(
             "sightings_count": t_sighted,
             "times_contained": t_contained,
             "contained_count": t_contained,
-            "name": disp_name,
-            "canonical_name": entry["canonical_name"],
-            "subtitle": entry["subtitle"],
-            "tradition_key": t_key_entry,
-            "tradition": entry["tradition"],
-            "tradition_label": loc_trad_label,
-            "uniqueness": entry.get("uniqueness", "species"),
+            "name": card_name,
+            "canonical_name": card_canonical_name,
+            "subtitle": card_subtitle,
+            "tradition_key": card_trad_key,
+            "tradition": card_tradition,
+            "tradition_label": card_trad_label,
+            "uniqueness": entry.get("uniqueness", "species") if show_full else "unknown",
             "type": entry["type"],
-            "form": entry["form"],
-            "form_label": entry["form_label"],
-            "disposition": entry["disposition"],
-            "temperament": entry.get("non_hostile_temperament", ""),
-            "non_hostile_temperament": entry.get("non_hostile_temperament", ""),
+            "form": card_form,
+            "form_label": card_form_label,
+            "disposition": entry["disposition"] if show_full else "unknown",
+            "temperament": entry.get("non_hostile_temperament", "") if show_full else "unknown",
+            "non_hostile_temperament": entry.get("non_hostile_temperament", "") if show_full else "",
             "min_tier": entry.get("min_tier", 1),
             "max_tier": entry.get("max_tier", 5),
             "biomes": list(entry.get("biomes") or []),
             "times": list(entry.get("times") or []),
-            "appearance": appearance,
+            "appearance": card_appearance,
             "sensory_omen": omen,
-            "lore_summary": entry["lore_summary"] if is_ver else unver_lore_msg,
-            "physicality": entry["physicality"] if is_ver else "unknown",
-            "sapience": entry["sapience"] if is_ver else "unknown",
-            "primary_element": entry["primary_element"] if is_ver else "unknown",
-            "weaknesses": list(entry.get("weaknesses") or []) if is_ver else [],
-            "resistances": list(entry.get("resistances") or []) if is_ver else [],
-            "immunities": list(entry.get("immunities") or []) if is_ver else [],
-            "combat_archetype": (entry.get("combat_profile") or {}).get("archetype", "Stalker") if is_ver else "???",
-            "taboo_name": base_taboo.get("name", "Folklore Taboo") if is_ver else unver_short,
-            "taboo_rule": t_rule if is_ver else unver_short,
-            "containment_protocol": t_proto if is_ver else unver_short,
-            "appeasement_tags": list(entry.get("appeasement_tags") or []) if is_ver else [],
-            "has_disguise": bool(entry.get("disguise_profile")) if is_ver else False,
-            "disguise_alias": (entry.get("disguise_profile") or {}).get("disguise_alias", "") if is_ver else "",
-            "has_tether": bool(entry.get("tether_profile")) if is_ver else False,
-            "tether_vessel": (entry.get("tether_profile") or {}).get("vessel_name", "") if is_ver else "",
-            "has_dialogue_trap": bool(entry.get("dialogue_trap")) if is_ver else False,
-            "has_omen_paradox": bool(entry.get("omen_paradox")) if is_ver else False,
-            "omen_paradox_summary": omen_rule_str if is_ver else "",
-            "omen_paradox_rule": omen_rule_str if is_ver else "",
-            "relic_gear_name": str(relic_prof.get("display_name") or relic_prof.get("name") or "") if is_ver else "",
+            "lore_summary": entry["lore_summary"] if show_full else unver_lore_msg,
+            "physicality": entry["physicality"] if show_full else "unknown",
+            "sapience": entry["sapience"] if show_full else "unknown",
+            "primary_element": prim_elem_out,
+            "weaknesses": weak_out,
+            "resistances": res_out,
+            "immunities": imm_out,
+            "combat_archetype": combat_arch,
+            "combat_role": combat_role,
+            "observed_moves": obs_moves,
+            "taboo_name": base_taboo.get("name", "Folklore Taboo") if show_full else unver_short,
+            "taboo_rule": t_rule if show_full else unver_short,
+            "containment_protocol": t_proto if show_full else unver_short,
+            "appeasement_tags": list(entry.get("appeasement_tags") or []) if show_full else [],
+            "has_disguise": is_disguised_entry if show_full else False,
+            "disguise_alias": str(disguise_prof.get("disguise_alias") or "") if show_full else "",
+            "has_tether": bool(entry.get("tether_profile")) if show_full else False,
+            "tether_vessel": (entry.get("tether_profile") or {}).get("vessel_name", "") if show_full else "",
+            "has_dialogue_trap": bool(entry.get("dialogue_trap")) if show_full else False,
+            "has_omen_paradox": bool(entry.get("omen_paradox")) if show_full else False,
+            "omen_paradox_summary": omen_rule_str if show_full else "",
+            "omen_paradox_rule": omen_rule_str if show_full else "",
+            "relic_gear_name": relic_name,
+            "weapon_relic_profile": wp_profile,
             "contracted_ever": is_contracted_ever,
             "is_currently_contracted": is_curr_contracted,
             "max_pact_tier": max_pact_tier,
@@ -1011,9 +1331,9 @@ def build_encyclopedia_payload(
         if not isinstance(fl_row, dict):
             continue
         stg = str(fl_row.get("stage") or fl_row.get("status") or "sighted").strip().lower()
-        is_fl_ver = (stg in ("verified", "contained")) or debug_reveal_all
+        is_fl_ver = (stg in ("verified", "contained")) or eff_debug_reveal
         fl_entry = dict(fl_row)
-        if fl_entry.get("is_disguised") and not debug_reveal_all:
+        if fl_entry.get("is_disguised") and not eff_debug_reveal:
             # Disguised sightings must not leak their canonical identity (searchable codex_id / true name / taboo)
             fl_entry = {
                 k: v for k, v in fl_entry.items()
@@ -1023,7 +1343,7 @@ def build_encyclopedia_payload(
                 )
             }
             fl_entry["codex_id"] = ""
-            fl_entry["name"] = str(fl_entry.get("public_name") or fl_entry.get("name") or "Uncanny Presence")
+            fl_entry["name"] = str(fl_entry.get("public_name") or fl_entry.get("name") or veiled_name_fallback)
         elif not is_fl_ver:
             # Sighted / rewound unverified encounters must not leak taboo rules, protocols, or elemental charts
             fl_entry["taboo_rule"] = unver_short
@@ -1041,19 +1361,24 @@ def build_encyclopedia_payload(
             site_registry = build_site_registry_payload(
                 session_id=session_id,
                 lang=eff_lang,
-                debug_reveal_all=debug_reveal_all,
+                debug_reveal_all=eff_debug_reveal,
             )
+        except (NameError, UnboundLocalError, ImportError):
+            raise
         except Exception:
             site_registry = {}
 
     return {
         "scenario": scen_key,
+        "archive_mode": eff_mode,
         "total_folklore_count": len(all_entries),
         "discovered_count": discovered_count,
+        "codex_discovered_count": discovered_count,
         "verified_count": verified_count,
         "contained_count": contained_count,
         "traditions": enriched_traditions,
         "folklore_codex": codex_cards,
+        "codex_entries": codex_cards,
         "field_log": field_log,
         "vault_log": vault_log,
         "vault_requisitions": requisitions,
