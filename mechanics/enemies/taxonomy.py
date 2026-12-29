@@ -21,10 +21,13 @@ from mechanics.enemies.catalog import (
 )
 from mechanics.system.elements import (
     ALL_CANONICAL_DAMAGE_TYPES,
+    resolve_attack_subtype,
     resolve_canonical_element,
 )
 
 _CANONICAL_DAMAGE_SET: frozenset[str] = frozenset(ALL_CANONICAL_DAMAGE_TYPES)
+_MAGICAL_ELEMENTS: frozenset[str] = frozenset({"arcane", "holy", "dark", "psychic"})
+_MAGICAL_ESSENCES: frozenset[str] = frozenset({"arcane", "primal", "occult", "divine", "psionic"})
 
 _INCORPOREAL_VALUES: frozenset[str] = frozenset({
     "non_corporeal",
@@ -162,6 +165,23 @@ def _dedupe_preserve(items: Sequence[str]) -> list[str]:
             seen.add(text)
             out.append(text)
     return out
+
+
+def _extract_categories(source: Mapping[str, Any]) -> list[str]:
+    """Safely extract lowercase taxonomy categories from list/tuple/set or bare-string fields."""
+    for key in ("categories", "category"):
+        raw = source.get(key)
+        if not raw:
+            continue
+        if isinstance(raw, str):
+            token = raw.strip().lower()
+            if token:
+                return [token]
+        elif isinstance(raw, (list, tuple, set, frozenset)):
+            vals = [str(c).strip().lower() for c in raw if str(c or "").strip()]
+            if vals:
+                return vals
+    return []
 
 
 def _canonicalize_elements(items: Sequence[Any] | None) -> set[str]:
@@ -345,11 +365,7 @@ def derive_chassis_status_immunities(chassis: Mapping[str, Any]) -> list[str]:
 
     lineage_id = str(physiology.get("lineage") or chassis.get("lineage_id") or "").strip().lower()
     sapience = str(cognition.get("sapience") or "").strip().lower()
-    categories = {
-        str(c or "").strip().lower()
-        for c in (chassis.get("categories") or chassis.get("category") or ())
-        if c
-    }
+    categories = set(_extract_categories(chassis))
 
     immunities: list[str] = list(chassis.get("status_immunities") or ())
     if lineage_id:
@@ -383,15 +399,17 @@ def resolve_species_chassis(species: Mapping[str, Any]) -> dict[str, Any]:
     lineage = get_lineage(lineage_id)
     resolved_lineage_id = str(lineage.get("lineage_id") or lineage_id).strip().lower()
 
-    # Respect explicit species physicality overrides before applying lineage default_form.
+    # Respect explicit species physicality overrides against incorporeal lineage defaults,
+    # while keeping non-incorporeal lineage forms (e.g., "swarm") intact.
     explicit_phys = str(raw_phys.get("physicality") or species.get("physicality") or "").strip().lower()
     explicit_form = str(raw_phys.get("form") or species.get("form") or "").strip().lower()
+    default_form = str(lineage.get("default_form") or "corporeal").strip().lower()
     if explicit_form:
         candidate_form = explicit_form
-    elif explicit_phys == "corporeal":
+    elif explicit_phys == "corporeal" and default_form in _INCORPOREAL_VALUES:
         candidate_form = "corporeal"
     else:
-        candidate_form = str(lineage.get("default_form") or "corporeal").strip().lower()
+        candidate_form = default_form
 
     candidate_phys = explicit_phys or str(lineage.get("default_physicality") or "corporeal").strip().lower()
     form, physicality = _lock_form_physicality(candidate_form, candidate_phys)
@@ -444,12 +462,8 @@ def resolve_species_chassis(species: Mapping[str, Any]) -> dict[str, Any]:
     combat_chassis["gear_mode"] = gear_mode
 
     categories_list: list[str] = [str(c).strip().lower() for c in (lineage.get("taxonomy_categories") or ()) if c]
-    for extra_key in ("categories", "category"):
-        extra_cats = species.get(extra_key)
-        if isinstance(extra_cats, (list, tuple, set)):
-            categories_list.extend(str(c).strip().lower() for c in extra_cats if c)
-    if isinstance(raw_phys.get("categories"), (list, tuple, set)):
-        categories_list.extend(str(c).strip().lower() for c in raw_phys["categories"] if c)
+    categories_list.extend(_extract_categories(species))
+    categories_list.extend(_extract_categories(raw_phys))
     if form == "incorporeal":
         categories_list.append("incorporeal")
     if form == "swarm":
@@ -546,7 +560,7 @@ def resolve_canonical_affinities(
         species_res = _canonicalize_elements(chassis.get("species_resistances"))
         species_weak = _canonicalize_elements(chassis.get("species_weaknesses"))
         species_imm = _canonicalize_elements(chassis.get("species_immunities"))
-        categories = list(chassis.get("categories") or chassis.get("category") or ())
+        categories = _extract_categories(chassis)
         form = str(chassis.get("form") or "corporeal")
         essence = str(chassis.get("essence") or "mundane")
     else:
@@ -786,14 +800,10 @@ def roll_canonical_affixes(
     cc_raw = chassis.get("combat_chassis")
     cc: Mapping[str, Any] = cc_raw if isinstance(cc_raw, Mapping) else {}
 
-    eff_mundane = bool(is_mundane) or (chassis.get("allow_magic") is False) or (cc.get("allow_magic") is False)
+    no_magic = (chassis.get("allow_magic") is False) or (cc.get("allow_magic") is False)
     essence = str(chassis.get("essence") or physiology.get("essence") or "mundane").strip().lower()
     form = str(chassis.get("form") or physiology.get("form") or "corporeal").strip().lower()
-    categories = {
-        str(c or "").strip().lower()
-        for c in (chassis.get("categories") or chassis.get("category") or ())
-        if c
-    }
+    categories = set(_extract_categories(chassis))
     weaknesses = _canonicalize_elements(chassis.get("weaknesses") or cc.get("canonical_weaknesses"))
 
     affixes = load_enemies_catalog().get("affixes") or {}
@@ -801,9 +811,16 @@ def roll_canonical_affixes(
     for affix_id, meta in affixes.items():
         if not isinstance(meta, Mapping):
             continue
-        if eff_mundane and not bool(meta.get("allow_mundane", False)):
-            continue
+        is_affix_mundane = bool(meta.get("allow_mundane", False))
         allowed_ess = {str(x).strip().lower() for x in (meta.get("allowed_essences") or ()) if x}
+        if is_mundane and not is_affix_mundane:
+            continue
+        if not is_mundane and no_magic and not is_affix_mundane:
+            affix_elem = str(meta.get("element") or "").strip().lower()
+            if affix_elem in _MAGICAL_ELEMENTS:
+                continue
+            if allowed_ess and allowed_ess <= _MAGICAL_ESSENCES:
+                continue
         if allowed_ess and essence not in allowed_ess:
             continue
         allowed_forms = {str(x).strip().lower() for x in (meta.get("allowed_forms") or ()) if x}
@@ -997,9 +1014,24 @@ def classify_custom_enemy_spec(
 
 
 def _canonicalize_affinity_field(raw_list: Any) -> list[str]:
-    if not isinstance(raw_list, (list, tuple, set)):
+    if not isinstance(raw_list, (list, tuple, set, frozenset)):
         return []
-    return sorted(_canonicalize_elements(raw_list))
+    out: set[str] = set()
+    for item in raw_list:
+        token = str(item or "").strip().lower()
+        if not token:
+            continue
+        if token == "kinetic":
+            out.add("physical")
+            continue
+        subtype = resolve_attack_subtype(token)
+        if subtype:
+            out.add(subtype)
+            continue
+        canon = resolve_canonical_element(token)
+        if canon in _CANONICAL_DAMAGE_SET:
+            out.add(canon)
+    return sorted(out)
 
 
 def hydrate_legacy_enemy(
