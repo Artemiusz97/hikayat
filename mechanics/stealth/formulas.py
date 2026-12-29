@@ -1059,6 +1059,7 @@ def resolve_opposed_stealth_check(
     session: Optional[Mapping[str, Any]] = None,
     present_npcs: Optional[Sequence[Mapping[str, Any]]] = None,
     target_entity: Optional[Mapping[str, Any]] = None,
+    allow_pyrrhic: bool = False,
     zero_crit_fail_at_50: bool = False,
     crit_fail_soften_chance: float = 0.0,
 ) -> Tuple[CheckResult, Dict[str, Any]]:
@@ -1089,25 +1090,44 @@ def resolve_opposed_stealth_check(
 
     chance = odds["success_chance"]
     dc = odds["virtual_dc"]
+    eff_mode = "off" if (check_mode == "always_pyrrhic_success" and not allow_pyrrhic) else check_mode
 
-    if check_mode == "always_success":
+    if eff_mode == "always_success":
         result = CheckResult(chance=100, roll=50.0, tier="success", tier_label="Success", succeeded=True, requirement=dc)
         return result, odds
-    if check_mode == "always_fail":
+    if eff_mode == "always_fail":
         result = CheckResult(chance=0, roll=50.0, tier="fail", tier_label="Failure", succeeded=False, requirement=dc)
         return result, odds
-    if check_mode == "always_crit_success":
+    if eff_mode == "always_crit_success":
         result = CheckResult(chance=100, roll=99.0, tier="crit_success", tier_label="Critical Success", succeeded=True, requirement=dc)
         return result, odds
-    if check_mode == "always_crit_fail":
+    if eff_mode == "always_crit_fail":
         result = CheckResult(chance=0, roll=1.0, tier="crit_fail", tier_label="Critical Failure", succeeded=False, requirement=dc)
         return result, odds
+    if eff_mode == "always_pyrrhic_success":
+        result = CheckResult(
+            chance=chance,
+            roll=50.0,
+            tier="partial_success",
+            tier_label="Pyrrhic Success",
+            succeeded=True,
+            requirement=dc,
+            pyrrhic_eligible=True,
+        )
+        return result, odds
 
-    from mechanics.system.skill_check import compute_effective_crit_slivers
+    from mechanics.system.skill_check import (
+        PYRRHIC_MIN_CHANCE,
+        classify_middle_band_roll,
+        compute_effective_crit_slivers,
+    )
 
+    pyrrhic_eligible = bool(allow_pyrrhic and chance >= PYRRHIC_MIN_CHANCE and chance < 100)
     crit_success_pct, crit_fail_pct = compute_effective_crit_slivers(
         chance,
         luck,
+        eff_mode,
+        allow_pyrrhic=allow_pyrrhic,
         zero_crit_fail_at_50=bool(zero_crit_fail_at_50),
     )
 
@@ -1124,20 +1144,47 @@ def resolve_opposed_stealth_check(
                 succeeded=False,
                 requirement=dc,
                 softened_by_luck=True,
+                pyrrhic_eligible=pyrrhic_eligible,
             )
             return result, odds
-        result = CheckResult(chance=chance, roll=roll, tier="crit_fail", tier_label="Critical Failure", succeeded=False, requirement=dc)
+        result = CheckResult(
+            chance=chance,
+            roll=roll,
+            tier="crit_fail",
+            tier_label="Critical Failure",
+            succeeded=False,
+            requirement=dc,
+            pyrrhic_eligible=pyrrhic_eligible,
+        )
         return result, odds
     if roll > 100 - crit_success_pct:
-        result = CheckResult(chance=chance, roll=roll, tier="crit_success", tier_label="Critical Success", succeeded=True, requirement=dc)
+        result = CheckResult(
+            chance=chance,
+            roll=roll,
+            tier="crit_success",
+            tier_label="Critical Success",
+            succeeded=True,
+            requirement=dc,
+            pyrrhic_eligible=pyrrhic_eligible,
+        )
         return result, odds
 
     band = max(0.001, 100 - crit_fail_pct - crit_success_pct)
     rescaled = (roll - crit_fail_pct) / band * 100
 
-    if rescaled <= chance:
-        result = CheckResult(chance=chance, roll=roll, tier="success", tier_label="Success", succeeded=True, requirement=dc)
-    else:
-        result = CheckResult(chance=chance, roll=roll, tier="fail", tier_label="Failure", succeeded=False, requirement=dc)
+    tier, tier_label, succeeded = classify_middle_band_roll(
+        rescaled,
+        chance,
+        allow_pyrrhic=allow_pyrrhic,
+    )
+    result = CheckResult(
+        chance=chance,
+        roll=roll,
+        tier=tier,
+        tier_label=tier_label,
+        succeeded=succeeded,
+        requirement=dc,
+        pyrrhic_eligible=pyrrhic_eligible,
+    )
 
     return result, odds

@@ -909,6 +909,7 @@ def resolve_distraction_action(
         weather_modifiers=weather_mods,
         season=season_key,
         target_statuses=target_statuses,
+        allow_pyrrhic=False,
     )
 
     if check_res.succeeded:
@@ -1372,6 +1373,7 @@ def resolve_stealth_action(
     check_mode: str = "off",
     dc_modifier: int = 0,
     user_id: Optional[int] = None,
+    allow_pyrrhic: bool = True,
 ) -> Dict[str, Any]:
     """
     Executes a covert action within a session, deterministically computing
@@ -1416,6 +1418,13 @@ def resolve_stealth_action(
         is_stealth_action=True,
     )
 
+    is_restricted_zone = is_strict_trespass_or_restricted_stealth_zone(session, action_data)
+    eff_allow_pyrrhic = bool(
+        allow_pyrrhic
+        and not is_restricted_zone
+        and int(st.get("detection_meter", 0) or 0) < 90
+    )
+
     check_res, odds = resolve_opposed_stealth_check(
         actor_stats=actor_stats,
         target_per=target_per,
@@ -1435,6 +1444,7 @@ def resolve_stealth_action(
         weather_modifiers=weather_mods,
         season=season_key,
         target_statuses=target_statuses,
+        allow_pyrrhic=eff_allow_pyrrhic,
         zero_crit_fail_at_50=bool(actor_stats.get("_bp_zero_crit_fail_at_50")),
         crit_fail_soften_chance=float(actor_stats.get("_bp_crit_fail_soften", 0.0) or 0.0),
     )
@@ -1446,7 +1456,7 @@ def resolve_stealth_action(
         action_noise=action_noise,
     )
 
-    if not check_res.succeeded and is_strict_trespass_or_restricted_stealth_zone(session, action_data):
+    if not check_res.succeeded and is_restricted_zone:
         new_meter = 100
         new_stage = ALERT_DETECTED
         record_failed_stealth_lockout(
@@ -1458,7 +1468,7 @@ def resolve_stealth_action(
     st["detection_meter"] = new_meter
     st["alert_level"] = new_stage
     st["noise_level"] = action_noise
-    if check_res.succeeded:
+    if check_res.succeeded and check_res.tier != "partial_success":
         st["alert_event"] = None
     else:
         st["unpatrolled_turns"] = 0
