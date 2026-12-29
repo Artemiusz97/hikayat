@@ -1823,7 +1823,25 @@ def _describe_tracked_entity(entity, *, is_hostile: bool | None = None) -> str:
     if intent:
         if hostile_unified:
             clean_intent = _sanitize_enemy_cue_text(str(intent), taboo_rule=taboo_rule, max_len=120)
-            if clean_intent and clean_intent.lower() != telegraphed_move.lower():
+            suppressed_intents: set[str] = set()
+            if telegraphed_move:
+                tm_low = telegraphed_move.lower()
+                suppressed_intents.update((tm_low, f"charging {tm_low}"))
+            sup_name_clean = _sanitize_enemy_cue_text(
+                str(entity.get("supreme_skill_name") or ""), taboo_rule=taboo_rule, max_len=100
+            )
+            sup_label_clean = _sanitize_enemy_cue_text(
+                str(entity.get("supreme_skill_label") or ""), taboo_rule=taboo_rule, max_len=120
+            )
+            if not entity.get("supreme_skill_armed"):
+                if sup_name_clean:
+                    sn_low = sup_name_clean.lower()
+                    suppressed_intents.update((sn_low, f"charging {sn_low}"))
+                if sup_label_clean:
+                    suppressed_intents.add(sup_label_clean.lower())
+            elif sup_name_clean and telegraphed_move.lower() == sup_name_clean.lower() and sup_label_clean:
+                suppressed_intents.add(sup_label_clean.lower())
+            if clean_intent and clean_intent.lower() not in suppressed_intents:
                 bits.append(f"intent: {clean_intent}")
         else:
             bits.append(f"intent: {intent}")

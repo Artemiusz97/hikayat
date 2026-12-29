@@ -292,15 +292,12 @@ def _build_combat_enemy_prompt_parts(enemy: Any) -> Tuple[str, str, str, str]:
     if isinstance(raw_affixes, str):
         raw_affixes = (raw_affixes,)
     if raw_affixes:
-        try:
-            from mechanics.enemies.catalog import get_affix as _get_enemy_affix
-        except Exception:
-            _get_enemy_affix = None
+        from mechanics.enemies.catalog import get_affix
         for raw_a in raw_affixes:
             tok = str(raw_a or "").strip()
             if not tok:
                 continue
-            aff_entry = _get_enemy_affix(tok) if _get_enemy_affix is not None else None
+            aff_entry = get_affix(tok)
             elem_key = ""
             aff_id_low = tok.lower()
             if isinstance(aff_entry, Mapping):
