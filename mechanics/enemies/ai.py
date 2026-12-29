@@ -547,8 +547,8 @@ def apply_leader_death_morale_cascade(
             apply_status_effect(ally, "Demoralized [1 turn]", source="leader_fallen")
             messages.append(f"{ally_name} is Demoralized [1 turn] after their leader fell!")
         elif band == "pack_loyal":
-            # Separate bracket tokens parse atk_mult=+0.15 and eva_flat=-10 inside status_effects.py.
-            apply_status_effect(ally, "Enraged [+15% ATK] [-10% EVA] [2 turns]", source="leader_fallen")
+            # Separate bracket tokens + [+0% DMG] prevent STATUS_REGISTRY["enraged"] (+30% DMG) from double-stacking with +15% ATK.
+            apply_status_effect(ally, "Enraged [+15% ATK] [-10% EVA] [+0% DMG] [2 turns]", source="leader_fallen")
             messages.append(f"{ally_name} becomes Enraged [+15% ATK, -10% EVA] [2 turns] after their leader fell!")
     return messages
 

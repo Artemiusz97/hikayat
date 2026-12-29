@@ -409,7 +409,7 @@ def generate_enemy(
         "is_unclassified_fallback": fallback_flag,
     }
 
-    if genre_family == "anomalous_incursions" and chassis["lineage_id"] == "humanoid":
+    if genre_family == "anomalous_incursions" and chassis["lineage_id"] in ("humanoid", "cyborg"):
         enemy["is_human_operative"] = True
 
     if telegraph_spec is not None:

@@ -912,7 +912,7 @@ def build_boss_phase2_shift_spec(
             "element": aura_elem,
             "damage_type": aura_elem,
             "damage_mult_bonus": 0.20,
-            "aura_status": f"{adj} Overcharge [+15% MATK] [+15% DMG] [3 turns]",
+            "aura_status": f"{adj} Overcharge [+15% MATK] [3 turns]",
             "label": f"{sp_label} triggers {adj} Overcharge!",
         }
 
@@ -931,7 +931,7 @@ def build_boss_phase2_shift_spec(
         "trigger_hp_pct": 0.50,
         "one_time": True,
         "damage_type": _canon_damage_type(elem, "physical", is_mundane=is_mundane),
-        "status_effect": "Enraged [+15% ATK] [-10% EVA] [3 turns]",
+        "status_effect": "Enraged [+15% ATK] [-10% EVA] [+0% DMG] [3 turns]",
         "label": f"{sp_label} enters an Enraged frenzy!",
     }
 
