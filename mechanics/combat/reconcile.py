@@ -280,10 +280,13 @@ def award_post_combat_auto_loot(
     for de in eligible_dead:
         if not isinstance(de, dict):
             continue
-        if "gear_mode" in de or "equipped_items" in de or "carried_consumables" in de or "salvage_drops" in de:
-            has_tracked_wysiwyg = True
-        if "carried_consumables" in de:
-            has_tracked_consumables = True
+        is_legacy_untracked = bool(de.get("_legacy_hydrated"))
+        if not (is_legacy_untracked and not de.get("equipped_items") and not de.get("salvage_drops") and not de.get("carried_consumables")):
+            if "gear_mode" in de or "equipped_items" in de or "carried_consumables" in de or "salvage_drops" in de:
+                has_tracked_wysiwyg = True
+        if not (is_legacy_untracked and not de.get("carried_consumables")):
+            if "carried_consumables" in de:
+                has_tracked_consumables = True
         cands = extract_enemy_loot_candidates(de)
         wysiwyg_equip_pool.extend(cands["equipment"])
         wysiwyg_cons_pool.extend(cands["consumables"])

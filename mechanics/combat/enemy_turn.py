@@ -14,13 +14,6 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Set
 import db
 from mechanics.combat.damage import apply_damage_to_combatant
 from mechanics.combat.enemies import get_enemy_weapon_profile, get_intent_code
-from mechanics.enemies.ai import (
-    apply_leader_death_morale_cascade,
-    evaluate_morale_profile_rout,
-    select_enemy_action,
-)
-from mechanics.enemies.equipment import build_carried_consumable_cues
-from mechanics.enemies.packs import generate_enemy as _generate_phase2_enemy
 from mechanics.items.equipment import parse_equipment_metadata
 from mechanics.combat.attributes import calculate_combat_attributes
 from mechanics.stealth import is_actor_combat_vanished
@@ -185,6 +178,8 @@ def _maybe_trigger_boss_phase2_shift(enemy: Dict[str, Any], ctx: Dict[str, Any])
     rng = ctx.get("rng")
 
     if shift_kind == "summon_minions":
+        from mechanics.enemies.packs import generate_enemy as _generate_phase2_enemy
+
         max_living = min(5, int(spec.get("max_living_enemies", 5) or 5))
         living_count = sum(1 for e in enemies if isinstance(e, Mapping) and int(e.get("hp", 0) or 0) > 0)
         slots = max(0, max_living - living_count)
@@ -431,6 +426,8 @@ def resolve_enemy_step(
         or isinstance(enemy.get("cognition"), Mapping)
     )
     if has_morale_chassis:
+        from mechanics.enemies.ai import evaluate_morale_profile_rout
+
         rout = evaluate_morale_profile_rout(
             enemy,
             leader_fallen=bool(ctx.get("_leader_fallen")),
@@ -439,21 +436,21 @@ def resolve_enemy_step(
         )
         if rout is not None:
             if rout["action"] == "surrender":
-                surrendered_enemies.append(enemy["name"])
-                surrendered_enemy_dicts.append(dict(enemy))
                 enemy["hp"] = 1
                 enemy["surrendered"] = True
                 enemy["is_subdued"] = True
                 enemy["is_subdued_ready"] = True
+                surrendered_enemies.append(enemy["name"])
+                surrendered_enemy_dicts.append(dict(enemy))
                 combat_log.append(f"🏳️ **{enemy['name']}** threw down their weapons and surrendered as a captive!")
             else:
                 eq_map = enemy.get("equipped_items") if isinstance(enemy.get("equipped_items"), Mapping) else {}
-                main_wpn = eq_map.get("Main Weapon")
+                main_wpn = eq_map.get("weapon") or eq_map.get("Main Weapon")
                 if isinstance(main_wpn, Mapping) and main_wpn.get("name") and not main_wpn.get("is_natural"):
                     enemy["_dropped_weapon"] = dict(main_wpn)
+                enemy["hp"] = 0
                 fled_enemies.append(enemy["name"])
                 ctx.setdefault("fled_enemy_dicts", []).append(dict(enemy))
-                enemy["hp"] = 0
                 combat_log.append(f"🏃💨 **{enemy['name']}**'s morale broke! They dropped their weapon and fled the battlefield!")
             return {"actor": enemy.get("name", "Enemy"), "acted": False, "routed": True}
     elif tier_rank <= 2 and (enemy_arch in _ROUTING_ARCHETYPES or is_demoralized):
@@ -462,16 +459,17 @@ def resolve_enemy_step(
             morale = stats.get("END", 1) + stats.get("CHA", 1)
             if _rng.random() > (morale / 20.0):
                 if capture_mode:
-                    surrendered_enemies.append(enemy["name"])
-                    surrendered_enemy_dicts.append(dict(enemy))
                     enemy["hp"] = 1
+                    enemy["surrendered"] = True
                     enemy["is_subdued"] = True
                     enemy["is_subdued_ready"] = True
+                    surrendered_enemies.append(enemy["name"])
+                    surrendered_enemy_dicts.append(dict(enemy))
                     combat_log.append(f"🏳️ **{enemy['name']}** threw down their weapons and surrendered as a captive!")
                 else:
+                    enemy["hp"] = 0
                     fled_enemies.append(enemy["name"])
                     ctx.setdefault("fled_enemy_dicts", []).append(dict(enemy))
-                    enemy["hp"] = 0
                     combat_log.append(f"🏃💨 **{enemy['name']}**'s morale broke! They dropped their weapon and fled the battlefield!")
                 return {"actor": enemy.get("name", "Enemy"), "acted": False, "routed": True}
 
@@ -569,6 +567,9 @@ def resolve_enemy_step(
         and active_overcast_pre is None
         and (enemy.get("combat_loadout") or enemy.get("carried_consumables"))
     ):
+        from mechanics.enemies.ai import select_enemy_action
+        from mechanics.enemies.equipment import build_carried_consumable_cues
+
         living_packmates = [m for m in enemies if isinstance(m, Mapping) and int(m.get("hp", 0) or 0) > 0]
         ai_decision = select_enemy_action(
             enemy,
@@ -772,7 +773,7 @@ def resolve_enemy_step(
             try_inflict_status(chosen_target, target_attrs, "Swarmed [-10% ACC] [2 turns]", combat_log)
 
     enemy_anom_tag = str(enemy.get("anomalous_npc_tag") or "").strip().lower()
-    hostile_sa_cast_note = ai_action_note
+    hostile_sa_cast_note = ""
     if enemy_anom_tag == "civilian":
         enemy["mp"] = 0
         enemy["max_mp"] = 0
@@ -1091,7 +1092,7 @@ def resolve_enemy_step(
                 attackers_against_player.append(enemy["name"])
             player_damage_by_name[target_name] = player_damage_by_name.get(target_name, 0) + actual_dmg
             ctx["total_player_damage"] += actual_dmg
-            intent_note = hostile_sa_cast_note or supreme_note
+            intent_note = hostile_sa_cast_note or ai_action_note or supreme_note
             if not intent_note:
                 if is_heavy_intent:
                     intent_note = " *(Telegraphed Heavy Strike!)*"
@@ -1165,7 +1166,7 @@ def resolve_enemy_step(
         else:
             companion_damage_by_name[target_name] = companion_damage_by_name.get(target_name, 0) + actual_dmg
             _sync_companion_after_hit(chosen_target, target_name, ctx["current_npcs"], active_party_npcs)
-            h_note = hostile_sa_cast_note or supreme_note
+            h_note = hostile_sa_cast_note or ai_action_note or supreme_note
             if chosen_target.get("is_summon"):
                 combat_log.append(f"💥 **{enemy['name']}** struck summon **{target_name}**: Dealt **{actual_dmg} damage**{h_note}.")
                 if chosen_target["hp"] <= 0:
@@ -1236,8 +1237,10 @@ def resolve_enemy_step(
     elif not supreme_note:
         combat_log.append(f"💨 **{enemy['name']}** attacked **{target_name}**: Attack missed.")
 
+    _is_throwable_e = bool(ai_decision and ai_decision.get("action_kind") == "consumable_throwable")
     _is_melee_or_reach_e = (
         (not is_magic_intent)
+        and (not _is_throwable_e)
         and (not bool(hostile_sa_cast_note))
         and (_e_range_band in ("melee", "reach"))
     )
@@ -1276,7 +1279,10 @@ def resolve_enemy_step(
                 _reg_kill_e = ctx.get("register_kill")
                 if callable(_reg_kill_e):
                     _reg_kill_e(enemy)
-                if int(enemy.get("tier_rank", 1) or 1) >= 3:
+                if int(enemy.get("tier_rank", 1) or 1) >= 3 and not enemy.get("_leader_cascade_applied"):
+                    from mechanics.enemies.ai import apply_leader_death_morale_cascade
+
+                    enemy["_leader_cascade_applied"] = True
                     ctx["_leader_fallen"] = True
                     for _cm in apply_leader_death_morale_cascade(enemy, [m for m in enemies if m is not enemy and int(m.get("hp", 0) or 0) > 0]):
                         combat_log.append(f"😱 {_cm}")

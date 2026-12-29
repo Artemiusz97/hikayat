@@ -2748,6 +2748,15 @@ def resolve_player_step(
                 if target_enemy.get("is_anomalous_manifestation"):
                     target_enemy["contained_via_parley"] = True
                     surrendered_enemy_dicts.append(dict(target_enemy))
+                elif (
+                    target_enemy.get("npc_capable")
+                    and not target_enemy.get("is_combat_sim_enemy")
+                    and not target_enemy.get("is_sparring_monster")
+                    and not target_enemy.get("sparring")
+                    and not target_enemy.get("non_lethal_ko")
+                ):
+                    target_enemy["_promotion_outcome"] = "pacified"
+                    surrendered_enemy_dicts.append(dict(target_enemy))
                 leverage_note = " *(Morale Leverage)*" if strong_morale_leverage else ""
                 combat_log.append(
                     f"🏳️ **{acting_char_name}** broke **{target_enemy['name']}**'s will to fight{leverage_note}! "

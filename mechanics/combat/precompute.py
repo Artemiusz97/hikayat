@@ -814,7 +814,8 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
                 dead_enemies.append(m["name"])
                 dead_enemy_dicts.append(dict(m))
                 combat_log.append(f"💀 **{m['name']}** was defeated!")
-                if int(m.get("tier_rank", 1) or 1) >= 3:
+                if int(m.get("tier_rank", 1) or 1) >= 3 and not m.get("_leader_cascade_applied"):
+                    m["_leader_cascade_applied"] = True
                     cur_rc = round_ctx_ref.get("ctx")
                     if isinstance(cur_rc, dict):
                         cur_rc["_leader_fallen"] = True

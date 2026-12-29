@@ -1117,6 +1117,15 @@ def hydrate_legacy_enemy(
     if "status_immunities" not in hydrated:
         hydrated["status_immunities"] = derive_chassis_status_immunities(hydrated)
 
+    # Track when a pre-overhaul dict lacked loot fields so fallback spoils remain allowed.
+    if (
+        "gear_mode" not in enemy
+        and "equipped_items" not in enemy
+        and "carried_consumables" not in enemy
+        and "salvage_drops" not in enemy
+    ):
+        hydrated["_legacy_hydrated"] = True
+
     # Safe structural defaults without injecting surprise gear.
     hydrated.setdefault("combat_loadout", [])
     hydrated.setdefault("skill_cooldowns", {})
