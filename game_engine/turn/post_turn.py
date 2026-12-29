@@ -119,6 +119,13 @@ async def run_post_turn_phase(
     stage_info = pre_state.stage_info
     _next_prompt_epoch = llm_state._next_prompt_epoch
     beat_inputs = dict(getattr(llm_state, "beat_inputs", None) or {})
+    outcome_inputs = dict(getattr(llm_state, "outcome_inputs", None) or {})
+    _pre_outcome_res = getattr(pre_state, "outcome_resolution", None)
+    _outcome_directive_pt = str(
+        outcome_inputs.get("compact_directive")
+        or (getattr(_pre_outcome_res, "compact_directive", "") if _pre_outcome_res is not None else "")
+        or ""
+    ).strip()
     departing_for_schedule = llm_state.departing_for_schedule
     final_system_prompt_list = llm_state.final_system_prompt_list
     new_partners = llm_state.new_partners
@@ -179,6 +186,12 @@ async def run_post_turn_phase(
         result["_llm_system_prompt_list"] = final_system_prompt_list
         if beat_inputs:
             result["_beat_inputs"] = dict(beat_inputs)
+        if outcome_inputs:
+            result["_outcome_inputs"] = dict(outcome_inputs)
+        if _outcome_directive_pt:
+            result["_outcome_directive"] = _outcome_directive_pt
+        if _pre_outcome_res is not None:
+            result["_outcome_resolution"] = _pre_outcome_res
         result = game_engine.sync_hostile_entities(result, session)
 
         if precomputed is not None:

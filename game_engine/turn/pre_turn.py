@@ -4155,11 +4155,178 @@ def _run_pre_turn_phase_impl(
     # --- DETERMINISTIC PRE-TURN ENGINES (Python-First, 0 Arbiter LLM calls) ---
     from game_engine.state.core import resolve_pre_turn_vitals_and_resources
     from game_engine.state.social import resolve_pre_turn_social_and_disclosures
+    from mechanics.narrative.scene.outcome_resolver import (
+        _classify_action_domain,
+        _extract_action_details,
+        resolve_turn_outcome,
+    )
 
-    def _run_pre_turn_deterministic_engines() -> tuple[dict, dict, dict]:
+    _oc_social_targets: list[str] = []
+    _oc_seen_tgts: set[str] = set()
+    for _oa in (actions or ()):
+        if not isinstance(_oa, dict):
+            continue
+        _o_tier, _o_soft, _o_req, _o_stat, _o_lbl, _o_int = _extract_action_details(_oa)
+        _o_dom = _classify_action_domain(
+            _oa,
+            stat=_o_stat,
+            label=_o_lbl,
+            intent=_o_int,
+            is_combat_capable=not scenario_data.is_non_combat_scenario(scen_key),
+        )
+        if _o_dom == "social":
+            _o_tgt = str(_oa.get("target_npc") or _oa.get("combat_target") or "").strip()
+            if _o_tgt and _o_tgt.lower() not in _oc_seen_tgts:
+                _oc_seen_tgts.add(_o_tgt.lower())
+                _oc_social_targets.append(_o_tgt)
+    if not _oc_social_targets:
+        _fallback_dps_oc = list(new_partners or ()) or (
+            list(session.get("dialogue_partners") or ())
+            if isinstance(session, dict)
+            else []
+        )
+        if not _fallback_dps_oc and isinstance(session, dict) and session.get("dialogue_partner"):
+            _fallback_dps_oc = [str(session["dialogue_partner"])]
+        for _fdp in _fallback_dps_oc[:1]:
+            _fdp_s = str(_fdp or "").strip()
+            if _fdp_s and _fdp_s.lower() not in _oc_seen_tgts:
+                _oc_seen_tgts.add(_fdp_s.lower())
+                _oc_social_targets.append(_fdp_s)
+
+    _oc_lead_char = (
+        party[0][0]
+        if party and isinstance(party[0], (tuple, list)) and party[0] and isinstance(party[0][0], dict)
+        else (party[0] if party and isinstance(party[0], dict) else None)
+    )
+    _oc_max_hp = max(1, int((_oc_lead_char or {}).get("max_hp") or 100))
+    _oc_loc_key = str(
+        stage_info.get("effective_node_id")
+        or effective_location
+        or (session.get("current_node_id") if isinstance(session, dict) else "")
+        or (session.get("current_location") if isinstance(session, dict) else "")
+        or ""
+    ).strip()
+    _oc_turn_num = int(
+        (
+            session.get("_target_turn")
+            or (int(session.get("turn_count") or 0) + 1)
+        )
+        if isinstance(session, dict)
+        else 1
+    )
+    _oc_is_acad_class = bool(
+        isinstance(_academic_scene_result, dict)
+        and _academic_scene_result.get("ok")
+        and _academic_scene_result.get("kind") == "class"
+    )
+    _oc_realm_scale = 1.0
+    if isinstance(session, dict) and session.get("time_scale") is not None:
+        try:
+            _oc_realm_scale = max(0.0, float(session["time_scale"]))
+        except (TypeError, ValueError):
+            _oc_realm_scale = 1.0
+
+    def _run_pre_turn_deterministic_engines() -> tuple[dict, dict, dict, Any, dict[str, Any]]:
+        nonlocal _oc_realm_scale
         with (db.ReadUnitOfWork() if (isinstance(session, dict) and session.get("id")) else nullcontext()):
+            _oc_eff_nid = str(
+                stage_info.get("effective_node_id")
+                or (session.get("current_node_id") if isinstance(session, dict) else "")
+                or ""
+            ).strip()
+            if session_id_val and _oc_eff_nid:
+                try:
+                    from mechanics.world.locations.realms import get_realm_time_scale
+
+                    _node_scale_oc = max(0.0, float(get_realm_time_scale(int(session_id_val), _oc_eff_nid)))
+                    _oc_realm_scale = min(_oc_realm_scale, _node_scale_oc)
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    pass
+
+            _oc_is_time_frozen = bool(
+                _oc_realm_scale <= 0.0
+                or _in_desire_room
+                or _in_combat_sim
+                or _oc_is_acad_class
+                or _acad_skip_clock
+            )
+            _oc_comp_batch: dict[str, Any] = {}
+            if session_id_val and _oc_social_targets and not _in_combat_sim and not _in_desire_room:
+                try:
+                    _oc_comp_batch = db.get_npc_social_composure_batch(int(session_id_val), _oc_social_targets) or {}
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    _oc_comp_batch = {}
+            _oc_has_social_comp = any(isinstance(v, dict) and v for v in _oc_comp_batch.values())
+
+            _oc_tc_eligible = False
+            if session_id_val and not _in_combat_sim and not _in_desire_room:
+                try:
+                    from mechanics.narrative.quests.threat_clock import (
+                        _ensure_clock_dict,
+                        _is_in_climax_combat,
+                        _is_v2_dossier_dict,
+                        is_threat_clock_eligible,
+                    )
+
+                    _oc_sq = getattr(ctx, "story_quest", None) or db.get_minimal_story_quest(int(session_id_val), None)
+                    _oc_qid = str((_oc_sq or {}).get("quest_id") or "").strip()
+                    _oc_dos = db.get_quest_dossier(int(session_id_val), _oc_qid) if _oc_qid else None
+                    if isinstance(_oc_dos, dict):
+                        if _is_v2_dossier_dict(_oc_dos):
+                            from mechanics.narrative.quests.heat_engine import _ensure_heat_dict, is_heat_eligible
+
+                            _oc_c_v2 = _oc_dos.get("climax_spec") or {}
+                            _oc_sg_v2 = _oc_c_v2.get("situation_graph") or {}
+                            _oc_h_v2 = _ensure_heat_dict(dict(_oc_sg_v2), True, default_time_pressure=True)
+                            _oc_lclk_v2 = _oc_c_v2.get("threat_clock") if isinstance(_oc_c_v2.get("threat_clock"), dict) else {}
+                            _oc_eng_v2 = bool(_oc_h_v2.get("engaged") or int(_oc_dos.get("engaged_flag") or 0) != 0)
+                            _oc_pau_v2 = bool(
+                                _oc_h_v2.get("paused")
+                                or _oc_lclk_v2.get("paused_by_breakthrough")
+                                or _is_in_climax_combat(session, _oc_qid, _oc_c_v2)
+                            )
+                            _oc_tc_eligible = bool(is_heat_eligible(session, _oc_sq, _oc_dos) and _oc_eng_v2 and not _oc_pau_v2)
+                        else:
+                            _oc_c_v1 = _oc_dos.get("climax_spec") or {}
+                            _oc_clk_v1 = _ensure_clock_dict(dict(_oc_c_v1), True)
+                            _oc_eng_v1 = int(_oc_dos.get("engaged_flag") or 0) != 0
+                            _oc_pau_v1 = bool(
+                                _oc_clk_v1.get("paused_by_breakthrough")
+                                or _oc_clk_v1.get("paused")
+                                or _is_in_climax_combat(session, _oc_qid, _oc_c_v1)
+                            )
+                            _oc_tc_eligible = bool(
+                                is_threat_clock_eligible(session, _oc_sq, _oc_dos) and _oc_eng_v1 and not _oc_pau_v1
+                            )
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    _oc_tc_eligible = False
+
+            _oc_res = resolve_turn_outcome(
+                actions=actions,
+                prev_friction=session.get("scene_friction") if isinstance(session, dict) else None,
+                location_key=_oc_loc_key,
+                turn_number=_oc_turn_num,
+                max_hp=_oc_max_hp,
+                is_combat_capable=not scenario_data.is_non_combat_scenario(scen_key),
+                is_in_combat=bool(is_in_combat(session) or _in_combat_sim),
+                has_social_composure=_oc_has_social_comp,
+                is_time_frozen=_oc_is_time_frozen,
+                is_retry=bool(is_retry),
+                threat_clock_eligible=_oc_tc_eligible,
+            )
+
             _vitals = resolve_pre_turn_vitals_and_resources(
-                session, party, actions, persist_db=False
+                session,
+                party,
+                actions,
+                persist_db=False,
+                outcome_resolution=_oc_res,
             )
             if isinstance(session, dict):
                 _staged_inv_gift_set = {
@@ -4199,9 +4366,99 @@ def _run_pre_turn_phase_impl(
                     )
             except Exception as _hs_ev_err:
                 log.warning("Failed evaluating High School turn events: %s", _hs_ev_err)
-            return _vitals, _social, _hs_events
+            return _vitals, _social, _hs_events, _oc_res, _oc_comp_batch
 
-    pre_vitals_res, pre_social_res, hs_turn_events = _run_pre_turn_deterministic_engines()
+    pre_vitals_res, pre_social_res, hs_turn_events, outcome_resolution, _oc_comp_batch_res = (
+        _run_pre_turn_deterministic_engines()
+    )
+    if not is_retry and outcome_resolution is not None:
+        _nfs_pre = outcome_resolution.next_friction_state
+        _scene_friction_pre = {
+            "location_key": str(_nfs_pre.location_key or ""),
+            "count": int(_nfs_pre.count or 0),
+            "last_trigger_turn": int(_nfs_pre.last_trigger_turn or 0),
+            "threat_clock_ticked_locations": [str(x) for x in (_nfs_pre.threat_clock_ticked_locations or ())],
+        }
+        if isinstance(session, dict):
+            session["scene_friction"] = _scene_friction_pre
+
+        _oc_time_pen = int(outcome_resolution.time_penalty_minutes or 0)
+        if _oc_time_pen > 0:
+            if isinstance(_staged_time_op, dict) and str(_staged_time_op.get("op") or "") == "advance":
+                _staged_time_op["delta_minutes"] = int(_staged_time_op.get("delta_minutes") or 0) + _oc_time_pen
+                _tot_delta_oc = int(_staged_time_op["delta_minutes"])
+            elif _staged_time_op is None:
+                _tot_delta_oc = _oc_time_pen
+                _staged_time_op = {
+                    "op": "advance",
+                    "delta_minutes": _tot_delta_oc,
+                    "party_uids": party_uids,
+                }
+            else:
+                _tot_delta_oc = 0
+            if _tot_delta_oc > 0 and isinstance(session, dict):
+                session["_staged_time_op"] = _staged_time_op
+                ctx.clock.staged_time_op = _staged_time_op
+                _oc_new_day = prev_day + ((prev_min + _tot_delta_oc) // 1440)
+                _oc_new_min = (prev_min + _tot_delta_oc) % 1440
+                session["current_day"] = _oc_new_day
+                session["current_minute"] = _oc_new_min
+                if isinstance(_pre_turn_time_info, dict):
+                    _oc_old_day = int(_pre_turn_time_info.get("old_day") or prev_day)
+                    _pre_turn_time_info["new_day"] = _oc_new_day
+                    _pre_turn_time_info["new_minute"] = _oc_new_min
+                    _pre_turn_time_info["days_elapsed"] = max(0, _oc_new_day - _oc_old_day)
+                    _pre_turn_time_info["minutes_elapsed"] = int(_pre_turn_time_info.get("minutes_elapsed") or 0) + _oc_time_pen
+                    _pre_turn_time_info["day_rolled_over"] = _oc_new_day > _oc_old_day
+                else:
+                    _pre_turn_time_info = {
+                        "session_id": session_id_val,
+                        "old_day": prev_day,
+                        "new_day": _oc_new_day,
+                        "old_minute": prev_min,
+                        "new_minute": _oc_new_min,
+                        "days_elapsed": _oc_new_day - prev_day,
+                        "minutes_elapsed": _tot_delta_oc,
+                        "day_rolled_over": _oc_new_day > prev_day,
+                        "fatigue_applied": [],
+                    }
+
+        _oc_stealth_delta = int(outcome_resolution.stealth_alert_delta or 0)
+        if (
+            _oc_stealth_delta > 0
+            and isinstance(session, dict)
+            and not any(isinstance(a, dict) and isinstance(a.get("stealth_outcome"), dict) for a in (actions or ()))
+        ):
+            from mechanics.stealth import get_alert_stage, get_session_stealth_state, set_session_stealth_state
+
+            _st_oc = get_session_stealth_state(session)
+            _new_meter_oc = max(0, min(100, int(_st_oc.get("detection_meter") or 0) + _oc_stealth_delta))
+            _st_oc["detection_meter"] = _new_meter_oc
+            _st_oc["alert_level"] = get_alert_stage(_new_meter_oc)
+            _st_oc["alert_event"] = "suspicion_raised"
+            set_session_stealth_state(session, _st_oc)
+
+        _oc_comp_d = int(outcome_resolution.social_composure_delta or 0)
+        _oc_aff_d = int(outcome_resolution.social_affinity_delta or 0)
+        if (_oc_comp_d < 0 or _oc_aff_d < 0) and _oc_social_targets and isinstance(pre_social_res, dict):
+            _staged_oc_comp: dict[str, int] = {}
+            _staged_oc_aff: dict[str, int] = {}
+            for _st_tgt in _oc_social_targets:
+                _canon_tgt = db.canon_social_npc_id(_st_tgt)
+                _has_row_tgt = bool(
+                    (isinstance(_oc_comp_batch_res.get(_canon_tgt), dict) and _oc_comp_batch_res.get(_canon_tgt))
+                    or (isinstance(_oc_comp_batch_res.get(_st_tgt), dict) and _oc_comp_batch_res.get(_st_tgt))
+                )
+                if _has_row_tgt and _oc_comp_d < 0:
+                    _staged_oc_comp[_st_tgt] = _oc_comp_d
+                elif _oc_aff_d < 0:
+                    _staged_oc_aff[_st_tgt] = _oc_aff_d
+            if _staged_oc_comp:
+                pre_social_res["staged_outcome_composure_deltas"] = _staged_oc_comp
+            if _staged_oc_aff:
+                pre_social_res["staged_outcome_affinity_deltas"] = _staged_oc_aff
+            if isinstance(session, dict):
+                session["_pre_turn_social_res"] = pre_social_res
     for p_dir in (pre_vitals_res.get("stage_directives") or pre_vitals_res.get("directives") or []):
         if p_dir and p_dir not in directive_note:
             directive_note += f"\n{p_dir}\n"
@@ -6021,4 +6278,5 @@ def _run_pre_turn_phase_impl(
         quest_beat_flags=_quest_beat_flags_pre,
         enemies_defeated_count=_enemies_defeated_count_pre,
         is_major_milestone=_is_major_milestone_pre,
+        outcome_resolution=outcome_resolution,
     )

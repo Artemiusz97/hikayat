@@ -501,6 +501,191 @@ def _is_v2_dossier_dict(dossier: Optional[dict[str, Any]]) -> bool:
     return schema_ver >= 2 and isinstance(climax.get("situation_graph"), dict)
 
 
+def advance_threat_clock_by_segments(
+    session_id: int,
+    quest_id: str,
+    *,
+    delta: int = 1,
+    reason: str = "scene_friction",
+    turn_number: int = 0,
+    conn: Any = None,
+) -> Dict[str, Any]:
+    """Advance an engaged, eligible, unpaused Story Quest Threat Clock by `delta` segments."""
+    import db
+
+    sid = int(session_id or 0)
+    qid = str(quest_id or "").strip()
+    eff_delta = int(delta or 0)
+    if sid <= 0 or not qid or eff_delta <= 0:
+        return {
+            "ticked": False,
+            "ticks_added": 0,
+            "reason": str(reason or "no_op"),
+            "directives": [],
+            "notes": [],
+        }
+
+    if conn is None:
+        with db.UnitOfWork() as uow_conn:
+            return advance_threat_clock_by_segments(
+                sid,
+                qid,
+                delta=eff_delta,
+                reason=reason,
+                turn_number=turn_number,
+                conn=uow_conn,
+            )
+
+    sess = db.get_session_meta(sid) or {}
+    q = db.get_minimal_story_quest(sid, qid, conn=conn)
+    dossier = db.get_quest_dossier(sid, qid, conn=conn)
+    if not dossier:
+        return {
+            "ticked": False,
+            "ticks_added": 0,
+            "reason": "no_dossier",
+            "directives": [],
+            "notes": [],
+        }
+
+    if _is_v2_dossier_dict(dossier):
+        from mechanics.narrative.quests.heat_engine import (
+            HEAT_MAX_SEGMENTS,
+            _ensure_heat_dict,
+            adjust_quest_heat,
+            is_heat_eligible,
+        )
+
+        if not is_heat_eligible(sess, q, dossier):
+            return {
+                "ticked": False,
+                "ticks_added": 0,
+                "eligible": False,
+                "directives": [],
+                "notes": [],
+            }
+        climax_v2 = dossier.get("climax_spec") or {}
+        sg_v2 = climax_v2.get("situation_graph") or {}
+        heat_v2 = _ensure_heat_dict(dict(sg_v2), True, default_time_pressure=True)
+        legacy_clk_v2 = climax_v2.get("threat_clock") if isinstance(climax_v2.get("threat_clock"), dict) else {}
+        is_engaged_v2 = bool(heat_v2.get("engaged") or int(dossier.get("engaged_flag") or 0) != 0)
+        if not is_engaged_v2:
+            return {
+                "ticked": False,
+                "ticks_added": 0,
+                "unengaged": True,
+                "directives": [],
+                "notes": [],
+            }
+        in_cbt_v2 = _is_in_climax_combat(sess, qid, climax_v2)
+        if heat_v2.get("paused") or legacy_clk_v2.get("paused_by_breakthrough") or in_cbt_v2:
+            return {
+                "ticked": False,
+                "ticks_added": 0,
+                "paused": True,
+                "directives": [],
+                "notes": [],
+            }
+        eff_turn_v2 = int(turn_number if turn_number else db.get_effective_session_turn(sid, sess=sess, conn=conn))
+        res_h = adjust_quest_heat(
+            sid,
+            qid,
+            eff_delta,
+            reason=reason,
+            turn_number=eff_turn_v2,
+            conn=conn,
+        )
+        added_v2 = max(0, int(res_h.get("delta") or 0))
+        return {
+            "ticked": bool(res_h.get("changed") and added_v2 > 0),
+            "ticks_added": added_v2,
+            "old_filled": int(res_h.get("old_filled", res_h.get("filled") or 0)),
+            "filled": int(res_h.get("filled") or 0),
+            "max_segments": int(res_h.get("max_segments") or HEAT_MAX_SEGMENTS),
+            "reason": str(reason or "scene_friction"),
+            "clock": res_h.get("heat"),
+            "directives": list(res_h.get("directives") or []),
+            "notes": list(res_h.get("directives") or []),
+        }
+
+    if not is_threat_clock_eligible(sess, q, dossier):
+        return {
+            "ticked": False,
+            "ticks_added": 0,
+            "eligible": False,
+            "directives": [],
+            "notes": [],
+        }
+
+    if int(dossier.get("engaged_flag") or 0) == 0:
+        return {
+            "ticked": False,
+            "ticks_added": 0,
+            "unengaged": True,
+            "directives": [],
+            "notes": [],
+        }
+
+    prev_climax = copy.deepcopy(dossier.get("climax_spec") or {})
+    climax = copy.deepcopy(prev_climax)
+    clk = _ensure_clock_dict(climax, True)
+    in_combat = _is_in_climax_combat(sess, qid, climax)
+    if clk.get("paused_by_breakthrough") or clk.get("paused") or in_combat:
+        return {
+            "ticked": False,
+            "ticks_added": 0,
+            "paused": True,
+            "clock": clk,
+            "directives": [],
+            "notes": [],
+        }
+
+    old_filled = int(clk["filled"])
+    max_seg = int(clk["max_segments"])
+    new_filled = min(max_seg, old_filled + eff_delta)
+    ticks_added = max(0, new_filled - old_filled)
+    if ticks_added <= 0:
+        return {
+            "ticked": False,
+            "ticks_added": 0,
+            "old_filled": old_filled,
+            "filled": old_filled,
+            "max_segments": max_seg,
+            "reason": str(reason or "scene_friction"),
+            "clock": clk,
+            "directives": [],
+            "notes": [],
+        }
+
+    clk["filled"] = new_filled
+    clk["pushed_back"] = False
+    climax["threat_clock"] = clk
+    eff_turn = int(turn_number if turn_number else db.get_effective_session_turn(sid, sess=sess, conn=conn))
+    cons_res = _apply_threshold_consequences(
+        session_id=sid,
+        dossier=dossier,
+        quest=q,
+        sess=sess,
+        climax=climax,
+        clk=clk,
+        eff_turn=eff_turn,
+        conn=conn,
+        prev_climax=prev_climax,
+    )
+    final_clk = cons_res.get("clock") or clk
+    return {
+        "ticked": True,
+        "ticks_added": ticks_added,
+        "old_filled": old_filled,
+        "filled": int(final_clk.get("filled", new_filled)),
+        "max_segments": max_seg,
+        "reason": str(reason or "scene_friction"),
+        "clock": final_clk,
+        "directives": list(cons_res.get("directives") or []),
+        "notes": list(cons_res.get("notes") or []),
+    }
+
+
 def _tick_threat_clock_v1(
     session_id: int,
     new_day: int,

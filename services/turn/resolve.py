@@ -1204,6 +1204,7 @@ async def _resolve_action_inner(
                 "minor_event_pity_counter": float(sess_obj.get("minor_event_pity_counter") or 0.0),
                 "anomalous_faction_state": copy.deepcopy(sess_obj.get("anomalous_faction_state")),
                 "etiquette_strikes": copy.deepcopy(sess_obj.get("etiquette_strikes") or {}),
+                "scene_friction": copy.deepcopy(sess_obj.get("scene_friction") or {}),
                 "party_factions": {
                     int(c["user_id"]): {
                         "joined_faction_id": c.get("joined_faction_id"),
@@ -1727,6 +1728,7 @@ async def _resolve_action_inner(
             session["focal_point"] = snapshot["pre_turn"].get("focal_point", "")
             session["scene_stage_state"] = copy.deepcopy(snapshot["pre_turn"].get("scene_stage_state") or {})
             session["etiquette_strikes"] = copy.deepcopy(snapshot["pre_turn"].get("etiquette_strikes") or {})
+            session["scene_friction"] = copy.deepcopy(snapshot["pre_turn"].get("scene_friction") or {})
             if snapshot["pre_turn"].get("current_day") is not None:
                 session["current_day"] = int(snapshot["pre_turn"]["current_day"])
             if snapshot["pre_turn"].get("current_minute") is not None:
@@ -1805,6 +1807,9 @@ async def _resolve_action_inner(
         )
         extra_restore["etiquette_strikes"] = copy.deepcopy(
             snapshot["pre_turn"].get("etiquette_strikes") or {}
+        )
+        extra_restore["scene_friction"] = copy.deepcopy(
+            snapshot["pre_turn"].get("scene_friction") or {}
         )
         if pre_turn_daily_incursions_snapshot is not None:
             extra_restore["daily_incursions"] = pre_turn_daily_incursions_snapshot
@@ -2125,6 +2130,88 @@ async def _resolve_action_inner(
 
             if not _is_sim_turn_res and not _is_des_turn_res:
                 _flush_deferred_dossier_discoveries(session_id, actions, target_turn)
+
+            if not _is_sim_turn_res and not _is_des_turn_res and isinstance(outcome, dict) and session_id:
+                _pre_soc_oc = outcome.get("_pre_turn_social") if isinstance(outcome.get("_pre_turn_social"), dict) else {}
+                _oc_comp_map = _pre_soc_oc.get("staged_outcome_composure_deltas") if isinstance(_pre_soc_oc, dict) else None
+                _oc_aff_map = _pre_soc_oc.get("staged_outcome_affinity_deltas") if isinstance(_pre_soc_oc, dict) else None
+                _oc_res_uow = outcome.get("_outcome_resolution")
+                _oc_tier_uow = str(
+                    _oc_res_uow.get("primary_tier")
+                    if isinstance(_oc_res_uow, dict)
+                    else (getattr(_oc_res_uow, "primary_tier", "") or "")
+                ).strip()
+                if isinstance(_oc_comp_map, dict) and _oc_comp_map:
+                    from mechanics.social.conversation.pacing import apply_composure_delta
+
+                    _oc_day_uow = max(1, int((session or {}).get("current_day") or 1))
+                    _raw_min_uow = (session or {}).get("current_minute")
+                    _oc_min_uow = int(480 if _raw_min_uow is None else _raw_min_uow)
+                    _oc_scen_uow = str((session or {}).get("scenario") or "fantasy")
+                    _lead_cid_uow = int(((party[0][0] if isinstance(party[0], (tuple, list)) else party[0]) or {}).get("id") or 0) if party else 0
+                    for _oc_npc, _oc_cd in _oc_comp_map.items():
+                        if not _oc_npc or not int(_oc_cd or 0):
+                            continue
+                        _existing_comp_row = db.get_npc_social_composure(session_id, str(_oc_npc), conn=uow_conn)
+                        if isinstance(_existing_comp_row, dict) and _existing_comp_row:
+                            apply_composure_delta(
+                                session_id,
+                                str(_oc_npc),
+                                delta=int(_oc_cd),
+                                current_day=_oc_day_uow,
+                                current_minute=_oc_min_uow,
+                                scenario=_oc_scen_uow,
+                                outcome_tier=_oc_tier_uow,
+                                turn_updated=int(target_turn),
+                            )
+                        elif db.get_contact(session_id, str(_oc_npc), _lead_cid_uow):
+                            db.upsert_contact(
+                                session_id=session_id,
+                                npc_id=str(_oc_npc).strip().lower().replace(" ", "_"),
+                                name=str(_oc_npc).strip(),
+                                character_id=_lead_cid_uow,
+                                delta_score=-1,
+                            )
+                if isinstance(_oc_aff_map, dict) and _oc_aff_map:
+                    _lead_cid_aff = int(((party[0][0] if isinstance(party[0], (tuple, list)) else party[0]) or {}).get("id") or 0) if party else 0
+                    for _oc_npc_a, _oc_ad in _oc_aff_map.items():
+                        if not _oc_npc_a or not int(_oc_ad or 0):
+                            continue
+                        if db.get_contact(session_id, str(_oc_npc_a), _lead_cid_aff):
+                            db.upsert_contact(
+                                session_id=session_id,
+                                npc_id=str(_oc_npc_a).strip().lower().replace(" ", "_"),
+                                name=str(_oc_npc_a).strip(),
+                                character_id=_lead_cid_aff,
+                                delta_score=int(_oc_ad),
+                            )
+
+                _should_tick_sf_tc = bool(
+                    _oc_res_uow.get("should_tick_threat_clock")
+                    if isinstance(_oc_res_uow, dict)
+                    else getattr(_oc_res_uow, "should_tick_threat_clock", False)
+                ) if _oc_res_uow is not None else False
+                if _should_tick_sf_tc:
+                    from mechanics.narrative.quests.threat_clock import advance_threat_clock_by_segments
+
+                    _sf_sq = db.get_minimal_story_quest(session_id, None, conn=uow_conn)
+                    _sf_qid = str((_sf_sq or {}).get("quest_id") or "").strip()
+                    if _sf_qid:
+                        _sf_tc_res = advance_threat_clock_by_segments(
+                            session_id,
+                            _sf_qid,
+                            delta=1,
+                            reason="scene_friction",
+                            turn_number=int(target_turn),
+                            conn=uow_conn,
+                        )
+                        if isinstance(_sf_tc_res, dict) and _sf_tc_res.get("ticked"):
+                            _prev_tc_tick = outcome.get("threat_clock_tick")
+                            if not isinstance(_prev_tc_tick, dict) or not _prev_tc_tick.get("ticked"):
+                                outcome["threat_clock_tick"] = _sf_tc_res
+                            else:
+                                _merged_tc_dirs = list(_prev_tc_tick.get("directives") or []) + list(_sf_tc_res.get("directives") or [])
+                                outcome["threat_clock_tick"] = {**_sf_tc_res, "directives": _merged_tc_dirs}
 
             # Surface Threat Clock ticks & directives if time/sleep advanced during the turn
             tc_tick = (
@@ -3283,6 +3370,45 @@ async def _resolve_action_inner(
         built_hist = game_engine.push_history(raw_hist_pre, history_entry, limit=dyn_limit)
         _epoch_to_save = outcome.pop("_prompt_epoch", None) if isinstance(outcome, dict) else None
         _beat_inputs_to_save = outcome.pop("_beat_inputs", None) if isinstance(outcome, dict) else None
+        _outcome_directive_to_save = str(outcome.pop("_outcome_directive", "") or "").strip() if isinstance(outcome, dict) else ""
+        _outcome_inputs_to_save = outcome.pop("_outcome_inputs", None) if isinstance(outcome, dict) else None
+        _outcome_res_to_save = outcome.pop("_outcome_resolution", None) if isinstance(outcome, dict) else None
+        _scene_friction_to_save: Optional[Dict[str, Any]] = None
+        if _outcome_res_to_save is not None:
+            _nfs_obj = (
+                _outcome_res_to_save.get("next_friction_state")
+                if isinstance(_outcome_res_to_save, dict)
+                else getattr(_outcome_res_to_save, "next_friction_state", None)
+            )
+            if _nfs_obj is not None:
+                if isinstance(_nfs_obj, dict):
+                    _scene_friction_to_save = {
+                        "location_key": str(_nfs_obj.get("location_key") or ""),
+                        "count": int(_nfs_obj.get("count") or 0),
+                        "last_trigger_turn": int(_nfs_obj.get("last_trigger_turn") or 0),
+                        "threat_clock_ticked_locations": [
+                            str(x) for x in (_nfs_obj.get("threat_clock_ticked_locations") or ())
+                        ],
+                    }
+                else:
+                    _scene_friction_to_save = {
+                        "location_key": str(getattr(_nfs_obj, "location_key", "") or ""),
+                        "count": int(getattr(_nfs_obj, "count", 0) or 0),
+                        "last_trigger_turn": int(getattr(_nfs_obj, "last_trigger_turn", 0) or 0),
+                        "threat_clock_ticked_locations": [
+                            str(x) for x in (getattr(_nfs_obj, "threat_clock_ticked_locations", ()) or ())
+                        ],
+                    }
+        elif isinstance(session, dict) and isinstance(session.get("scene_friction"), dict):
+            _sf_sess_cur = session["scene_friction"]
+            _scene_friction_to_save = {
+                "location_key": str(_sf_sess_cur.get("location_key") or ""),
+                "count": int(_sf_sess_cur.get("count") or 0),
+                "last_trigger_turn": int(_sf_sess_cur.get("last_trigger_turn") or 0),
+                "threat_clock_ticked_locations": [
+                    str(x) for x in (_sf_sess_cur.get("threat_clock_ticked_locations") or ())
+                ],
+            }
         _pending_cal_obs = outcome.pop("_pending_calendar_last_observed", None) if isinstance(outcome, dict) else None
         _pending_toast_raw = outcome.pop("_pending_season_arrival_toast", None) if isinstance(outcome, dict) else None
         _pending_disc_omens = outcome.pop("_pending_discovered_omens", None) if isinstance(outcome, dict) else None
@@ -3302,6 +3428,10 @@ async def _resolve_action_inner(
                 f_sess["latest_combat_report"] = copy.deepcopy(combat_report)
             if isinstance(_epoch_to_save, dict):
                 f_sess["prompt_epoch"] = _epoch_to_save
+            if isinstance(_scene_friction_to_save, dict):
+                f_sess["scene_friction"] = copy.deepcopy(_scene_friction_to_save)
+            if isinstance(session, dict) and isinstance(_scene_friction_to_save, dict):
+                session["scene_friction"] = copy.deepcopy(_scene_friction_to_save)
             if _prewarm_next_ch_to_save is not None:
                 f_sess["_last_prewarmed_chapter"] = _prewarm_next_ch_to_save
 
@@ -3351,6 +3481,9 @@ async def _resolve_action_inner(
             "rumor_pity_counter": float((f_sess or {}).get("rumor_pity_counter") or 0.0),
             "minor_event_pity_counter": float((f_sess or {}).get("minor_event_pity_counter") or 0.0),
             "beat_inputs": dict(_beat_inputs_to_save) if isinstance(_beat_inputs_to_save, dict) else {},
+            "outcome_directive": _outcome_directive_to_save,
+            "outcome_inputs": dict(_outcome_inputs_to_save) if isinstance(_outcome_inputs_to_save, dict) else {},
+            "scene_friction": copy.deepcopy(_scene_friction_to_save) if isinstance(_scene_friction_to_save, dict) else {},
         }
         if outcome.get("_chapter_bridge_directive"):
             snapshot["chapter_bridge_directive"] = outcome["_chapter_bridge_directive"]
@@ -3370,6 +3503,8 @@ async def _resolve_action_inner(
             final_extra["_birthday_gift_turn_rows"] = _bg_rows[-30:]
         if isinstance(_epoch_to_save, dict):
             final_extra["prompt_epoch"] = _epoch_to_save
+        if isinstance(_scene_friction_to_save, dict):
+            final_extra["scene_friction"] = copy.deepcopy(_scene_friction_to_save)
         if combat_report is not None:
             final_extra["latest_combat_report"] = copy.deepcopy(combat_report)
         if _prewarm_next_ch_to_save is not None:

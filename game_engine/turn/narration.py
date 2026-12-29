@@ -1,5 +1,6 @@
 from __future__ import annotations
 import logging
+from types import SimpleNamespace
 from typing import Any
 
 from config import LLM_PASS2_TIMEOUT, LLM_STREAM_TOTAL_DEADLINE
@@ -697,6 +698,24 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         if isinstance(applied_snap.get("beat_inputs"), dict) and applied_snap.get("beat_inputs")
         else None
     )
+    _retry_outcome_inputs = (
+        applied_snap.get("outcome_inputs")
+        if isinstance(applied_snap.get("outcome_inputs"), dict) and applied_snap.get("outcome_inputs")
+        else None
+    )
+    _retry_outcome_stub = (
+        SimpleNamespace(
+            primary_tier=str(_retry_outcome_inputs.get("primary_tier") or "free"),
+            is_pyrrhic=bool(_retry_outcome_inputs.get("is_pyrrhic")),
+            friction_event=str(_retry_outcome_inputs.get("friction_event") or "none"),
+            compact_directive=str(_retry_outcome_inputs.get("compact_directive") or ""),
+        )
+        if _retry_outcome_inputs is not None
+        else None
+    )
+    _retry_outcome_directive = str(applied_snap.get("outcome_directive") or "").strip()
+    if not _retry_outcome_directive and _retry_outcome_stub is not None:
+        _retry_outcome_directive = str(_retry_outcome_stub.compact_directive or "").strip()
     _, _retry_eff_pacing, _retry_eff_dialogue = resolve_style_and_pacing(session)
     if _retry_beat_inputs is not None:
         _r_q_flags = _retry_beat_inputs.get("quest_beat_flags") if isinstance(_retry_beat_inputs.get("quest_beat_flags"), dict) else {}
@@ -722,6 +741,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
             is_combat_exchange=bool(is_combat_retry),
             is_major_milestone=bool(_retry_beat_inputs.get("is_major_milestone")),
             is_retry=True,
+            outcome_resolution=_retry_outcome_stub,
         )
     else:
         _legacy_is_move = any(
@@ -750,12 +770,14 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
             is_combat_exchange=bool(is_combat_retry),
             is_major_milestone=False,
             is_retry=True,
+            outcome_resolution=_retry_outcome_stub,
         )
     closing_tail = game_engine.build_closing_reminder(
         session,
         in_active_intimacy=retry_in_intimate,
         intimate_stage=_retry_int_stage,
         beat_profile=_retry_beat_profile,
+        outcome_directive=_retry_outcome_directive,
     )
 
     def _assemble_retry_user_prompt(

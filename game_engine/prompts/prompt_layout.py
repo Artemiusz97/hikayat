@@ -1111,6 +1111,7 @@ def build_closing_reminder(
     in_active_intimacy: bool = False,
     intimate_stage: str = "",
     beat_profile: TurnBeatProfile | None = None,
+    outcome_directive: str = "",
 ) -> str:
     """Append a low-volatility Z3 tail quota anchor without busting Z0-Z2 KV caches."""
     _ = intimate_stage  # kept for signature compatibility; never emitted into prose
@@ -1119,6 +1120,8 @@ def build_closing_reminder(
         beat_profile=beat_profile,
         in_active_intimacy=in_active_intimacy,
     )
+    clean_outcome_dir = str(outcome_directive or "").strip()
+    outcome_block = f"\n{clean_outcome_dir}" if clean_outcome_dir else ""
     lang = (
         str((session or {}).get("narration_language") or (session or {}).get("language") or "en")
         .lower()
@@ -1143,4 +1146,4 @@ def build_closing_reminder(
                 "\n[POLISH GENDER ANCHOR: Protagonist is MALE — use masculine 2nd-person verb/adjective endings "
                 "(e.g., zrobiłeś, poszedłeś, byłeś gotowy).]"
             )
-    return f"{CLOSING_REMINDER}\n{quota_anchor}{pl_gender_anchor}"
+    return f"{CLOSING_REMINDER}\n{quota_anchor}{outcome_block}{pl_gender_anchor}"

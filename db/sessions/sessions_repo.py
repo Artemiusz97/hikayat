@@ -1272,6 +1272,15 @@ def set_turn_snapshot(
                         if isinstance(pre_t.get("etiquette_strikes"), dict)
                         else {}
                     )
+                    if isinstance(pre_t.get("scene_friction"), dict):
+                        _sf_snap = copy.deepcopy(pre_t["scene_friction"])
+                        if isinstance(_sf_snap.get("threat_clock_ticked_locations"), (tuple, list)):
+                            _sf_snap["threat_clock_ticked_locations"] = [
+                                str(x) for x in _sf_snap["threat_clock_ticked_locations"]
+                            ]
+                        snap_entry["scene_friction"] = _sf_snap
+                    else:
+                        snap_entry["scene_friction"] = {}
                     if pre_t.get("current_day") is not None:
                         snap_entry["current_day"] = int(pre_t["current_day"])
                     if pre_t.get("current_minute") is not None:
@@ -1942,6 +1951,7 @@ def reset_session_for_opening_retry(session_id: int, user_id: int = 0) -> None:
         extra_dict.pop("folklore_roster_pc_bucket", None)
         extra_dict.pop("folklore_free_tokens_granted", None)
         extra_dict.pop("etiquette_strikes", None)
+        extra_dict.pop("scene_friction", None)
         extra_dict.pop("spirit_realm_state", None)
         extra_dict.pop("spirit_crossroads_roster", None)
         extra_dict.pop("leyline_spirit_passage_unlocked", None)
@@ -2653,6 +2663,17 @@ def rollback_session_normalized_state_after_turn(
                     else:
                         cur_extra.pop("etiquette_strikes", None)
                     extra_dirty = True
+                if isinstance(loc_snap, dict) and isinstance(loc_snap.get("scene_friction"), dict):
+                    if loc_snap["scene_friction"]:
+                        _sf_loc_rb = copy.deepcopy(loc_snap["scene_friction"])
+                        if isinstance(_sf_loc_rb.get("threat_clock_ticked_locations"), (tuple, list)):
+                            _sf_loc_rb["threat_clock_ticked_locations"] = [
+                                str(x) for x in _sf_loc_rb["threat_clock_ticked_locations"]
+                            ]
+                        cur_extra["scene_friction"] = _sf_loc_rb
+                    else:
+                        cur_extra.pop("scene_friction", None)
+                    extra_dirty = True
 
                 # Restore pre-turn props_state for all nodes touched in turns > t_num
                 props_restore_map: dict[str, Any] = {}
@@ -2879,6 +2900,18 @@ def rollback_session_normalized_state_after_turn(
                             cur_extra["etiquette_strikes"] = dict(_pre_es)
                         else:
                             cur_extra.pop("etiquette_strikes", None)
+                        extra_dirty = True
+                    if "scene_friction" in pre_t and pre_tc == t_num:
+                        _pre_sf = pre_t.get("scene_friction")
+                        if isinstance(_pre_sf, dict) and _pre_sf:
+                            _sf_pre_rb = copy.deepcopy(_pre_sf)
+                            if isinstance(_sf_pre_rb.get("threat_clock_ticked_locations"), (tuple, list)):
+                                _sf_pre_rb["threat_clock_ticked_locations"] = [
+                                    str(x) for x in _sf_pre_rb["threat_clock_ticked_locations"]
+                                ]
+                            cur_extra["scene_friction"] = _sf_pre_rb
+                        else:
+                            cur_extra.pop("scene_friction", None)
                         extra_dirty = True
                     if (
                         "player_resonance_pips" in pre_t

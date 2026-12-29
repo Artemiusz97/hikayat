@@ -76,6 +76,7 @@ class PreTurnState:
     quest_beat_flags: dict[str, bool] = field(default_factory=dict)
     enemies_defeated_count: int = 0
     is_major_milestone: bool = False
+    outcome_resolution: Any = None
 
     def get(self, key: str, default: Any = None) -> Any:
         """Read a phase-state field by name with fallback default for dict-compatible callers."""
@@ -96,6 +97,7 @@ class PromptAssemblyState:
     shed_sections: list[str] = field(default_factory=list)
     user_prompt: str = ""
     beat_inputs: dict[str, Any] = field(default_factory=dict)
+    outcome_inputs: dict[str, Any] = field(default_factory=dict)
 
     def get(self, key: str, default: Any = None) -> Any:
         """Read an assembly-state field by name with fallback default for dict-compatible callers."""

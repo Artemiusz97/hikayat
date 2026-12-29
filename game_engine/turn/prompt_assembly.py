@@ -1551,6 +1551,33 @@ async def assemble_and_call_turn_llm(
     )
     _, _eff_pacing_pa, _eff_dialogue_pa = resolve_style_and_pacing(session if isinstance(session, dict) else None)
 
+    _outcome_res_pa = getattr(pre_state, "outcome_resolution", None)
+    _outcome_directive_pa = str(
+        _outcome_res_pa.get("compact_directive")
+        if isinstance(_outcome_res_pa, Mapping)
+        else (getattr(_outcome_res_pa, "compact_directive", "") or "")
+    ).strip()
+    outcome_inputs: dict[str, Any] = {}
+    if _outcome_res_pa is not None:
+        outcome_inputs = {
+            "primary_tier": str(
+                _outcome_res_pa.get("primary_tier")
+                if isinstance(_outcome_res_pa, Mapping)
+                else (getattr(_outcome_res_pa, "primary_tier", "free") or "free")
+            ),
+            "is_pyrrhic": bool(
+                _outcome_res_pa.get("is_pyrrhic")
+                if isinstance(_outcome_res_pa, Mapping)
+                else getattr(_outcome_res_pa, "is_pyrrhic", False)
+            ),
+            "friction_event": str(
+                _outcome_res_pa.get("friction_event")
+                if isinstance(_outcome_res_pa, Mapping)
+                else (getattr(_outcome_res_pa, "friction_event", "none") or "none")
+            ),
+            "compact_directive": _outcome_directive_pa,
+        }
+
     beat_inputs: dict[str, Any] = {
         "is_movement": bool(_is_move_pa),
         "scene_mode": _beat_scene_mode,
@@ -1584,12 +1611,14 @@ async def assemble_and_call_turn_llm(
         enemies_defeated_count=_enemies_defeated_count_pa,
         is_combat_exchange=(mode == "combat"),
         is_major_milestone=_is_major_milestone_pa,
+        outcome_resolution=_outcome_res_pa,
     )
     closing_reminder_str = prompt_layout.build_closing_reminder(
         session,
         in_active_intimacy=_cr_in_int,
         intimate_stage=_cr_stage,
         beat_profile=_beat_profile_pa,
+        outcome_directive=_outcome_directive_pa,
     )
 
     def _assemble_user_prompt(prefix_str: str, seasonal_str: str, dlg_str: str) -> str:
@@ -1807,4 +1836,5 @@ async def assemble_and_call_turn_llm(
         shed_sections=shed_sections,
         user_prompt=user_prompt,
         beat_inputs=beat_inputs,
+        outcome_inputs=outcome_inputs,
     )
