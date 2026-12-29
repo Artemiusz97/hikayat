@@ -119,6 +119,8 @@ def _normalize_single_check_tier(check: Any) -> str:
             return "crit_fail"
         if cleaned in ("fail", "failure"):
             return "fail"
+        if cleaned in ("partial_success", "pyrrhic_success", "mixed_success"):
+            return "partial_success"
         if cleaned == "success":
             return "success"
     return ""
@@ -128,7 +130,7 @@ def _extract_primary_check_tier(actions: Sequence[Mapping[str, Any] | str] | Non
     if not actions:
         return ""
     best = ""
-    rank = {"": 0, "success": 1, "fail": 2, "crit_fail": 3, "crit_success": 4}
+    rank = {"": 0, "success": 1, "partial_success": 2, "fail": 3, "crit_fail": 4, "crit_success": 5}
     for act in actions:
         if isinstance(act, str):
             continue
@@ -342,6 +344,7 @@ def classify_turn_beat(
     is_combat_exchange: bool = False,
     is_major_milestone: bool = False,
     is_retry: bool = False,
+    outcome_resolution: Any = None,
 ) -> TurnBeatProfile:
     """Classify a single turn into a deterministic ``TurnBeatProfile``."""
     eff_pacing = _normalize_pacing(pacing)
@@ -371,6 +374,20 @@ def classify_turn_beat(
         is_combat_exchange=is_combat_exchange,
         is_major_milestone=is_major_milestone,
     )
+
+    res_tier = str(_read_attr_or_key(outcome_resolution, "primary_tier", "") or "").strip().lower()
+    is_pyrrhic = primary_tier == "partial_success" or bool(_read_attr_or_key(outcome_resolution, "is_pyrrhic", False)) or res_tier == "partial_success"
+    if is_pyrrhic and not is_desire_setup:
+        if outcome_weight == "light":
+            outcome_weight = "standard"
+        if "partial_success" not in tags:
+            tags.append("partial_success")
+
+    res_friction = str(_read_attr_or_key(outcome_resolution, "friction_event", "") or "").strip().lower()
+    if res_friction == "scene_breach" and not is_desire_setup:
+        story_weight = "heavy"
+        if "scene_breach" not in tags:
+            tags.append("scene_breach")
 
     if is_retry:
         tags.append("retry")
