@@ -10,7 +10,7 @@ import random
 import re
 from typing import Any, Mapping
 
-from mechanics.attributes import compute_role_vitals
+from mechanics.attributes import compute_role_vitals, scale_virtual_loadout
 from mechanics.attributes.checks import (
     compute_difference_chance,
     compute_opposed_social_target,
@@ -22,6 +22,10 @@ from mechanics.enemies.catalog import (
     get_role,
     map_legacy_archetype_to_role,
     resolve_enemy_genre_family,
+)
+from mechanics.enemies.equipment import (
+    _normalize_armor_dts,
+    _normalize_weapon_bonuses,
 )
 from mechanics.enemies.moves import build_enemy_move_kit
 from mechanics.enemies.stats import resolve_role_legacy_archetype, resolve_role_tier
@@ -48,6 +52,31 @@ _INITIAL_SCORE_BY_OUTCOME: dict[str, int] = {
     "recruited": 35,
 }
 _NON_FRIENDLY_MORALE_BANDS: frozenset[str] = frozenset({"mindless", "fanatical"})
+_ANOMALY_TAXONOMY_CATEGORIES: frozenset[str] = frozenset({
+    "anomaly",
+    "cognitohazard",
+    "spatial_warp",
+    "bio_aberration",
+    "cursed_relic",
+    "spectral_echo",
+})
+_FOLKLORE_NON_VAULT_OUTCOMES: frozenset[str] = frozenset({
+    "spared",
+    "pacified",
+    "befriended",
+    "recruited",
+})
+_NON_HUMANOID_BODY_PLANS: frozenset[str] = frozenset({
+    "quadruped",
+    "serpentine",
+    "arachnid",
+    "avian",
+    "swarm",
+    "amorphous",
+    "ooze",
+    "insectoid",
+    "aquatic",
+})
 _TAG_LEAK_RE: re.Pattern[str] = re.compile(r"\[[A-Z_]+_JSON\]", re.IGNORECASE)
 _SLUG_RE: re.Pattern[str] = re.compile(r"[^a-z0-9]+")
 
@@ -407,6 +436,46 @@ def compute_npc_capable_parley_check(
     }
 
 
+def _resolve_promotion_sapience(
+    enemy: Mapping[str, Any],
+    ident: Mapping[str, Any],
+) -> str | None:
+    cognition = enemy.get("cognition") if isinstance(enemy.get("cognition"), Mapping) else {}
+    for raw in (cognition.get("sapience"), enemy.get("sapience"), ident.get("sapience")):
+        if raw is not None and str(raw).strip():
+            return str(raw).strip().lower()
+    return None
+
+
+def _collect_enemy_categories(enemy: Mapping[str, Any]) -> set[str]:
+    cats: set[str] = set()
+    for key in ("category", "categories"):
+        raw = enemy.get(key)
+        if isinstance(raw, str) and raw.strip():
+            cats.add(raw.strip().lower())
+        elif isinstance(raw, (list, tuple, set, frozenset)):
+            for item in raw:
+                text = str(item or "").strip().lower()
+                if text:
+                    cats.add(text)
+    return cats
+
+
+def _has_anomaly_promotion_marker(enemy: Mapping[str, Any]) -> bool:
+    if (
+        enemy.get("incursion_id")
+        or enemy.get("breach_id")
+        or enemy.get("category_tag")
+        or enemy.get("requires_non_lethal_subdue")
+        or enemy.get("is_supernatural_anomaly")
+        or enemy.get("is_anomalous_manifestation")
+        or enemy.get("anomaly_type")
+        or enemy.get("anomaly_blueprint")
+    ):
+        return True
+    return bool(_collect_enemy_categories(enemy) & _ANOMALY_TAXONOMY_CATEGORIES)
+
+
 def build_npc_promotion_payload(
     enemy: Mapping[str, Any],
     *,
@@ -429,9 +498,26 @@ def build_npc_promotion_payload(
         or enemy.get("is_combat_sim_enemy")
         or enemy.get("is_sparring_monster")
         or enemy.get("is_promoted_from_npc")
-        or enemy.get("is_containment_fallback")
     ):
         return None
+
+    sapience = _resolve_promotion_sapience(enemy, ident)
+    if sapience is not None and sapience != "sapient":
+        return None
+
+    has_anomaly_marker = _has_anomaly_promotion_marker(enemy)
+    if has_anomaly_marker:
+        is_eligible_folklore = (
+            bool(enemy.get("is_canonical_folklore"))
+            and sapience == "sapient"
+            and not enemy.get("contained_via_parley")
+            and not enemy.get("requires_non_lethal_subdue")
+            and not enemy.get("incursion_id")
+            and not enemy.get("breach_id")
+            and norm_outcome in _FOLKLORE_NON_VAULT_OUTCOMES
+        )
+        if not is_eligible_folklore:
+            return None
 
     name = _clean_text(enemy.get("name") or enemy.get("display_name"))
     if not name:
@@ -458,7 +544,9 @@ def build_npc_promotion_payload(
     can_be_recruited = bool(ident.get("can_be_recruited", False))
     faction = _clean_text(enemy.get("faction") or enemy.get("clan_or_tag"))
     species_id = _clean_text(enemy.get("species_id"))
-    is_beast = str(enemy.get("body_plan") or "").strip().lower() in ("quadruped", "serpentine", "arachnid", "avian", "swarm")
+    physiology = enemy.get("physiology") if isinstance(enemy.get("physiology"), Mapping) else {}
+    body_plan = str(physiology.get("body_plan") or enemy.get("body_plan") or "").strip().lower()
+    is_beast = body_plan in _NON_HUMANOID_BODY_PLANS
 
     basic_info: dict[str, Any] = {
         "role": role,
@@ -581,6 +669,8 @@ def _derive_tactical_intellect(stats: Mapping[str, int], role_id: str) -> str:
 
 def _project_npc_combat_loadout(
     equipped_items: Mapping[str, Any],
+    *,
+    target: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     raw_main = equipped_items.get("Main Weapon")
     main_w = raw_main if isinstance(raw_main, Mapping) else {}
@@ -611,6 +701,33 @@ def _project_npc_combat_loadout(
         "armor_penetration": float(main_w.get("armor_penetration", 0.0) or 0.0),
         "is_natural": not bool(main_w),
     }
+    if main_w.get("projectile_type"):
+        weapon_profile["projectile_type"] = main_w["projectile_type"]
+
+    raw_elem_conv = main_w.get("elemental_conversion")
+    conv_type = main_w.get("elem_convert_type") or main_w.get("element")
+    conv_pct = main_w.get("elem_convert_pct")
+    if isinstance(raw_elem_conv, Mapping):
+        if not conv_type:
+            conv_type = raw_elem_conv.get("element")
+        if conv_pct is None:
+            conv_pct = raw_elem_conv.get("pct")
+    if conv_type:
+        canon_conv = resolve_canonical_element(str(conv_type))
+        pct_val = float(conv_pct) if conv_pct is not None else 0.30
+        weapon_profile["element"] = canon_conv
+        weapon_profile["elem_convert_type"] = canon_conv
+        weapon_profile["elem_convert_pct"] = pct_val
+        weapon_profile["elemental_conversion"] = {"element": canon_conv, "pct": pct_val}
+
+    if isinstance(target, Mapping):
+        _normalize_weapon_bonuses(
+            weapon_profile,
+            target,
+            raw_multiplier=float(main_w.get("multiplier", 1.0) or 1.0),
+            raw_ap=float(main_w.get("armor_penetration", 0.0) or 0.0),
+        )
+
     armor_profile: dict[str, Any] = {
         "name": _clean_text(armor.get("name")) or "Everyday Attire",
         "armor_type": str(armor.get("armor_type") or "clothes"),
@@ -624,6 +741,14 @@ def _project_npc_combat_loadout(
         "eva_bonus": int(armor.get("base_eva", 0) or 0),
         "is_natural": not bool(armor),
     }
+    if isinstance(target, Mapping):
+        _normalize_armor_dts(
+            armor_profile,
+            target,
+            raw_base_dt=int(armor.get("base_dt", 0) or 0),
+            raw_base_magic_dt=int(armor.get("base_magic_dt", 0) or 0),
+        )
+
     visible_gear: dict[str, str | None] = {
         "weapon": _clean_text(main_w.get("name")) or None,
         "offhand": _clean_text(off_w.get("name") or shield.get("name")) or None,
@@ -667,8 +792,10 @@ def adapt_hostile_npc_for_combat(
     max_mp = 0 if is_mundane else max(0, int(npc.get("max_mp", calc_mp) if npc.get("max_mp") is not None else calc_mp))
     cur_mp = 0 if is_mundane else max(0, min(max_mp, int(npc.get("mp", max_mp) if npc.get("mp") is not None else max_mp)))
 
+    legacy_arch = resolve_role_legacy_archetype(role, is_mundane=is_mundane)
+    target = scale_virtual_loadout(legacy_arch, level, tier_rank)
     raw_eq = npc.get("equipped_items") if isinstance(npc.get("equipped_items"), Mapping) else {}
-    loadout = _project_npc_combat_loadout(raw_eq)
+    loadout = _project_npc_combat_loadout(raw_eq, target=target)
 
     is_supernatural = bool(npc.get("is_supernatural_anomaly") or npc.get("is_anomalous_entity"))
     raw_form = str(npc.get("form") or npc.get("physicality") or "corporeal").strip().lower()

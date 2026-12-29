@@ -177,6 +177,114 @@ def _upsert_contact_row(
         )
 
 
+def _upsert_lorebook_row(
+    conn: Any,
+    session_id: int,
+    payload: Mapping[str, Any],
+) -> None:
+    """Persist verbatim promoted enemy name directly in `lorebook` inside the active UoW.
+
+    Note: `lorebook` has no UNIQUE constraint on `(session_id, entity_type, name)`
+    (see `db/core/schema.py:216-234`), so we do a parameterized SELECT + INSERT/UPDATE
+    instead of `ON CONFLICT` and intentionally bypass `content.namegen` rewriting.
+    """
+    now = time.time()
+    name = str(payload["name"])
+    description = f"{payload['role']} — {payload['motivation']}".strip(" —")
+    disposition = str(payload["disposition"])
+    faction = str(payload["faction"])
+    incoming_traits = [str(t).strip() for t in (payload["personality_traits"] or ()) if str(t).strip()]
+    motivation = str(payload["motivation"])
+    mannerisms = str(payload["mannerism"])
+    gender = str(payload["gender"])
+    race = str(payload["race"])
+    incoming_app = {"outfit_summary": str(payload["outfit_summary"])}
+
+    existing = conn.execute(
+        """SELECT id, status, traits, appearance_json
+           FROM lorebook
+           WHERE session_id = ? AND lower(entity_type) = 'person' AND lower(name) = ?
+           LIMIT 1""",
+        (session_id, name.lower()),
+    ).fetchone()
+
+    if existing:
+        try:
+            old_traits = json.loads(existing["traits"] or "[]")
+            if not isinstance(old_traits, list):
+                old_traits = []
+        except (TypeError, ValueError):
+            old_traits = []
+        merged_traits: list[str] = []
+        seen_t: set[str] = set()
+        for src in (old_traits, incoming_traits):
+            for item in src:
+                text = str(item or "").strip()
+                if text and text.lower() not in seen_t:
+                    seen_t.add(text.lower())
+                    merged_traits.append(text)
+        try:
+            old_app = json.loads(existing["appearance_json"] or "{}")
+            if not isinstance(old_app, dict):
+                old_app = {}
+        except (TypeError, ValueError):
+            old_app = {}
+        merged_app = {**old_app, **incoming_app}
+        final_status = "deceased" if existing["status"] == "deceased" else "active"
+        conn.execute(
+            """UPDATE lorebook
+               SET name = ?,
+                   description = COALESCE(NULLIF(?, ''), description),
+                   disposition = ?,
+                   faction = COALESCE(NULLIF(?, ''), faction),
+                   traits = ?,
+                   motivation = COALESCE(NULLIF(?, ''), motivation),
+                   mannerisms = COALESCE(NULLIF(?, ''), mannerisms),
+                   gender = COALESCE(NULLIF(?, ''), gender),
+                   race = ?,
+                   appearance_json = ?,
+                   status = ?,
+                   updated_at = ?
+               WHERE id = ?""",
+            (
+                name,
+                description,
+                disposition,
+                faction,
+                json.dumps(merged_traits),
+                motivation,
+                mannerisms,
+                gender,
+                race,
+                json.dumps(merged_app),
+                final_status,
+                now,
+                existing["id"],
+            ),
+        )
+    else:
+        conn.execute(
+            """INSERT INTO lorebook
+               (session_id, entity_type, name, description, disposition, faction, traits,
+                motivation, mannerisms, gender, race, appearance_json, status, updated_at)
+               VALUES (?, 'person', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)""",
+            (
+                session_id,
+                name,
+                description,
+                disposition,
+                faction,
+                json.dumps(incoming_traits),
+                motivation,
+                mannerisms,
+                gender,
+                race,
+                json.dumps(incoming_app),
+                now,
+            ),
+        )
+
+
 def _handoff_enemy_to_scene_npcs(
     session: dict[str, Any],
     payload: Mapping[str, Any],
@@ -233,7 +341,8 @@ def promote_enemy_to_npc(
 
     Strictly returns `None` (zero DB writes, zero session mutations) for ineligible outcomes or entities:
     kills, `non_lethal_ko`, Vault `contained_via_parley`, `fled`, Combat Sim, Sparring monsters,
-    adapted NPCs (`is_promoted_from_npc`), containment fallback anomalies, and non-`npc_capable` foes.
+    adapted NPCs (`is_promoted_from_npc`), non-sapient or anomalous/incursion entities (except
+    uncontained non-incursion sapient canonical folklore), and non-`npc_capable` foes.
     """
     payload = build_npc_promotion_payload(enemy, outcome_kind=outcome_kind)
     if payload is None:
@@ -276,21 +385,7 @@ def promote_enemy_to_npc(
             holding,
             is_beast=bool(payload["is_beast"]),
         )
-        db.upsert_lorebook_entity(
-            session_id=session_id,
-            entity_type="person",
-            name=name,
-            description=f"{payload['role']} — {payload['motivation']}".strip(" —"),
-            disposition=disposition,
-            faction=str(payload["faction"]),
-            traits=list(payload["personality_traits"]),
-            motivation=str(payload["motivation"]),
-            mannerisms=str(payload["mannerism"]),
-            race=str(payload["race"]),
-            appearance={"outfit_summary": str(payload["outfit_summary"])},
-            status="active",
-            gender=str(payload["gender"]),
-        )
+        _upsert_lorebook_row(conn, session_id, payload)
 
     _handoff_enemy_to_scene_npcs(session, payload)
     return {
