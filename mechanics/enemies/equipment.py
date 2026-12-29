@@ -17,10 +17,11 @@ from mechanics.enemies.catalog import resolve_enemy_genre_family
 from mechanics.enemies.stats import resolve_role_legacy_archetype
 from mechanics.enemies.taxonomy import compute_size_locomotion_modifiers
 from mechanics.items.consumables.generators import generate_random_consumable
+from mechanics.items.consumables.metadata import parse_consumable_metadata
 from mechanics.items.consumables.synthesizer import synthesize_consumable
 from mechanics.items.synthesizer import synthesize_equipment, synthesize_weapon
 from mechanics.items.synthesizer.matrices import NON_COMBAT_PROP_SPECS, WEAPON_TRAIT_SPECS
-from mechanics.system.elements import resolve_canonical_element
+from mechanics.system.elements import CANONICAL_ELEMENTS, resolve_canonical_element
 
 _MASS_RANK: dict[str, int] = {"light": 1, "medium": 2, "heavy": 3}
 
@@ -170,19 +171,22 @@ def _select_weapon_archetype(
     role: Mapping[str, Any],
     *,
     is_mundane: bool,
+    magic_enabled: bool,
     is_mundane_modern: bool,
     allow_lethal_modern: bool,
     rng: random.Random,
 ) -> str:
     cc = chassis.get("combat_chassis") if isinstance(chassis.get("combat_chassis"), Mapping) else {}
     wc = cc.get("weapon_constraints") if isinstance(cc.get("weapon_constraints"), Mapping) else {}
-    role_is_caster = bool(role.get("is_caster")) and not is_mundane
+    role_is_caster = magic_enabled and (
+        bool(role.get("is_caster")) or bool(role.get("is_caster_when_magic_allowed"))
+    )
 
     allowed_raw = list(wc.get("allowed_archetypes") or ())
     caster_raw = list(wc.get("caster_archetypes") or ())
     role_prefs = [str(w).strip().lower() for w in (role.get("preferred_weapon_families") or ())]
     allowed = [str(w).strip().lower() for w in allowed_raw]
-    caster_allowed = [str(w).strip().lower() for w in caster_raw]
+    caster_allowed = [str(w).strip().lower() for w in caster_raw] if magic_enabled else []
 
     if is_mundane_modern and not allow_lethal_modern:
         base_pool = [a for a in allowed if a in _MUNDANE_MODERN_ALLOWED_WEAPONS]
@@ -195,17 +199,20 @@ def _select_weapon_archetype(
     if role_is_caster and caster_allowed:
         pool = [a for a in caster_allowed if a in role_prefs] or list(caster_allowed)
     if not pool:
-        species_pool = allowed + ([] if is_mundane else caster_allowed)
+        species_pool = allowed + (caster_allowed if magic_enabled else [])
+        if not magic_enabled:
+            species_pool = [a for a in species_pool if a not in ("wand", "staff")]
         if allow_lethal_modern and is_mundane_modern:
             species_pool = species_pool or role_prefs or ["pistol", "dagger", "bat"]
-        pool = [a for a in species_pool if a in role_prefs] or species_pool or role_prefs or ["shortsword"]
+        filtered_prefs = role_prefs if magic_enabled else [a for a in role_prefs if a not in ("wand", "staff")]
+        pool = [a for a in species_pool if a in filtered_prefs] or species_pool or filtered_prefs or ["shortsword"]
 
     size_max_mass = str(compute_size_locomotion_modifiers(chassis).get("max_weapon_mass") or "heavy")
     sp_max_mass = str(wc.get("max_mass") or "heavy").strip().lower()
     eff_max_mass = size_max_mass if _MASS_RANK.get(size_max_mass, 3) < _MASS_RANK.get(sp_max_mass, 3) else sp_max_mass
     mass_filtered = _filter_by_mass(pool, eff_max_mass)
     final_pool = mass_filtered or pool
-    if is_mundane:
+    if not magic_enabled:
         final_pool = [a for a in final_pool if a not in ("wand", "staff")] or ["improvised"]
     return str(rng.choice(final_pool))
 
@@ -239,12 +246,16 @@ def _normalize_weapon_bonuses(
     raw_multiplier: float = 1.0,
     raw_ap: float = 0.0,
 ) -> None:
-    target_atk = int(target.get("atk_bonus", 0) or 0)
-    target_matk = int(target.get("matk_bonus", 0) or 0)
+    target_eff = int(target.get("atk_bonus", 0) or 0) or int(target.get("matk_bonus", 0) or 0)
     target_ap = float(target.get("armor_penetration", 0.0) or 0.0)
     scale = max(_WEAPON_SCALE_MIN, min(_WEAPON_SCALE_MAX, float(raw_multiplier or 1.0)))
-    wp["atk_bonus"] = int(round(target_atk * scale)) if target_atk > 0 else 0
-    wp["matk_bonus"] = int(round(target_matk * scale)) if target_matk > 0 else 0
+    scaled_eff = int(round(target_eff * scale)) if target_eff > 0 else 0
+    if str(wp.get("damage_model") or "melee_mult").strip().lower() == "catalyst":
+        wp["atk_bonus"] = 0
+        wp["matk_bonus"] = scaled_eff
+    else:
+        wp["atk_bonus"] = scaled_eff
+        wp["matk_bonus"] = 0
     wp["armor_penetration"] = round(min(_MAX_ENEMY_AP, max(target_ap, float(raw_ap or 0.0))), 4)
     wp["armor_pen"] = wp["armor_penetration"]
 
@@ -264,13 +275,29 @@ def _normalize_armor_dts(
     ap["base_magic_dt"] = min(mdt_cap, max(target_mdt, int(raw_base_magic_dt or 0)))
 
 
+def _sync_locked_attack_profiles(profiles: Any, locked_elem: str, pct: float) -> None:
+    if not isinstance(profiles, dict):
+        return
+    for mode, prof in profiles.items():
+        if not isinstance(prof, dict):
+            continue
+        mode_low = str(mode).strip().lower()
+        prof_dm = str(prof.get("damage_model") or "").strip().lower()
+        if mode_low == "blunt" and prof_dm == "melee_mult" and pct >= 1.0:
+            prof["damage_type"] = "physical"
+        elif pct >= 1.0:
+            prof["damage_type"] = locked_elem
+        elif str(prof.get("damage_type") or "").strip().lower() not in ("physical", "ballistic", "explosive", "energy"):
+            prof["damage_type"] = locked_elem
+
+
 def _enforce_locked_element(
     wp: dict[str, Any],
     weapon_item: dict[str, Any] | None,
     locked_elem: str,
 ) -> None:
     raw_pct = wp.get("elem_convert_pct") or (weapon_item or {}).get("elem_convert_pct")
-    if weapon_item and weapon_item.get("damage_model") == "catalyst":
+    if wp.get("damage_model") == "catalyst" or (weapon_item and weapon_item.get("damage_model") == "catalyst"):
         pct = 1.0
     elif raw_pct is not None:
         try:
@@ -292,12 +319,15 @@ def _enforce_locked_element(
                 base_phys = str(k)
                 break
     wp["damage_types"] = {locked_elem: 1.0} if pct >= 1.0 else {base_phys: round(1.0 - pct, 2), locked_elem: pct}
+    wp["primary_type"] = locked_elem if pct >= 1.0 else next(iter(wp["damage_types"]), "physical")
+    _sync_locked_attack_profiles(wp.get("attack_profiles"), locked_elem, pct)
 
     if isinstance(weapon_item, dict):
         weapon_item["element"] = locked_elem
         weapon_item["elem_convert_type"] = locked_elem
         weapon_item["elem_convert_pct"] = pct
         weapon_item["damage_types"] = dict(wp["damage_types"])
+        _sync_locked_attack_profiles(weapon_item.get("attack_profiles"), locked_elem, pct)
 
 
 def _project_real_weapon_profile(
@@ -378,8 +408,10 @@ def _project_real_armor_profile(
 
 def _build_natural_weapon_profile(
     chassis: Mapping[str, Any],
+    role: Mapping[str, Any],
     target: Mapping[str, Any],
     *,
+    magic_enabled: bool,
     locked_elem: str | None,
     rng: random.Random,
 ) -> dict[str, Any]:
@@ -394,7 +426,12 @@ def _build_natural_weapon_profile(
         "armor_penetration": 0.0,
     }
     dtypes = dict(chosen.get("damage_types") or {"physical": 1.0})
-    primary_type = next(iter(dtypes.keys()), "physical")
+    primary_type = str(next(iter(dtypes.keys()), "physical"))
+    role_is_caster = magic_enabled and (
+        bool(role.get("is_caster")) or bool(role.get("is_caster_when_magic_allowed"))
+    )
+    is_magic_nat = resolve_canonical_element(primary_type) in CANONICAL_ELEMENTS
+    damage_model = "catalyst" if (role_is_caster and is_magic_nat) else "melee_mult"
     wp: dict[str, Any] = {
         "name": _clean_display_name(chosen.get("name")) or "Natural Strike",
         "archetype": "natural",
@@ -402,8 +439,8 @@ def _build_natural_weapon_profile(
         "attack_types": list(chosen.get("attack_types") or ("blunt",)),
         "attack_profiles": {},
         "damage_types": dtypes,
-        "damage_model": "melee_mult",
-        "primary_type": str(primary_type),
+        "damage_model": damage_model,
+        "primary_type": primary_type,
         "range_band": str(chosen.get("range_band") or "melee"),
         "crit_bonus": int(chosen.get("crit_bonus", 0) or 0),
         "tags": {"natural": True},
@@ -446,6 +483,18 @@ def _build_natural_armor_profile(
         raw_base_magic_dt=int(nat_armor.get("base_magic_dt", 0) or 0),
     )
     return ap
+
+
+def _is_blocked_consumable(cand: Mapping[str, Any]) -> bool:
+    meta = parse_consumable_metadata(cand) or {}
+    arch_id = str(cand.get("archetype_id") or meta.get("archetype_id") or "").strip().lower()
+    if arch_id == "alcohol_spirit":
+        return True
+    if cand.get("requires_nsfw") or meta.get("requires_nsfw"):
+        return True
+    if cand.get("is_alcohol") or meta.get("is_alcohol"):
+        return True
+    return False
 
 
 def _roll_consumables(
@@ -494,7 +543,7 @@ def _roll_consumables(
                 is_child=is_child,
                 rng=rng,
             )
-            if cand.get("requires_nsfw") or cand.get("is_alcohol"):
+            if _is_blocked_consumable(cand):
                 continue
             arch_id = str(cand.get("archetype_id") or "")
             if restrict_safe:
@@ -635,7 +684,13 @@ def synthesize_enemy_loadout(
     genre_family = resolve_enemy_genre_family(scenario)
     is_mundane = is_mundane_combat_scenario(scenario) or is_mundane_combat_scenario(genre_family)
     is_mundane_modern = genre_family in _MUNDANE_MODERN_FAMILIES
-    magic_enabled = is_magic_enabled_scenario(scenario) and not is_mundane
+    cc_root = chassis.get("combat_chassis") if isinstance(chassis.get("combat_chassis"), Mapping) else {}
+    species_allow_magic = cc_root.get("allow_magic", chassis.get("allow_magic"))
+    magic_enabled = (
+        is_magic_enabled_scenario(scenario)
+        and not is_mundane
+        and (species_allow_magic is not False)
+    )
     canon_locked = resolve_canonical_element(locked_element) if (locked_element and not is_mundane) else None
 
     legacy_arch = resolve_role_legacy_archetype(role, is_mundane=is_mundane)
@@ -650,13 +705,21 @@ def synthesize_enemy_loadout(
     ]
 
     if gear_mode == "anatomical":
-        weapon_profile = _build_natural_weapon_profile(chassis, target, locked_elem=canon_locked, rng=picker)
+        weapon_profile = _build_natural_weapon_profile(
+            chassis,
+            role,
+            target,
+            magic_enabled=magic_enabled,
+            locked_elem=canon_locked,
+            rng=picker,
+        )
         armor_profile = _build_natural_armor_profile(chassis, target)
     else:
         weapon_arch = _select_weapon_archetype(
             chassis,
             role,
             is_mundane=is_mundane,
+            magic_enabled=magic_enabled,
             is_mundane_modern=is_mundane_modern,
             allow_lethal_modern=allow_lethal_modern,
             rng=picker,
