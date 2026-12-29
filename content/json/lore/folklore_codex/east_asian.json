@@ -154,14 +154,14 @@
       "night",
       "dusk"
     ],
-    "primary_element": "aether",
+    "primary_element": "psychic",
     "offensive_element": "fire",
     "weaknesses": [
       "electric",
       "water"
     ],
     "resistances": [
-      "aether",
+      "psychic",
       "fire"
     ],
     "immunities": [],
@@ -535,14 +535,14 @@
     "times": [
       "night"
     ],
-    "primary_element": "aether",
-    "offensive_element": "aether",
+    "primary_element": "dark",
+    "offensive_element": "dark",
     "weaknesses": [
       "electric",
       "fire"
     ],
     "resistances": [
-      "aether",
+      "dark",
       "earth",
       "ice"
     ],

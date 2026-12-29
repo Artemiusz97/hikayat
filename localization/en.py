@@ -1,4 +1,5 @@
 # English (en) mechanics dictionary for Hikayat
+from __future__ import annotations
 
 ITEM_ICON_KEYWORDS = {
     # 0. Digital Media Items
@@ -86,12 +87,12 @@ ITEM_ICON_KEYWORDS = {
 }
 
 TWO_HANDED_ARCHETYPES = (
-    "greatsword", "polearm", "warhammer", "staff", "bow", "crossbow",
+    "greatsword", "polearm", "pollaxe", "staff", "bow", "crossbow",
     "rifle", "shotgun", "machinegun", "explosive", "longsword", "halberd", "pike"
 )
 
 TWO_HANDED_KEYWORDS = (
-    "greatsword", "halberd", "pike", "warhammer", "staff", "bow", "crossbow",
+    "greatsword", "halberd", "pike", "pollaxe", "poleaxe", "staff", "bow", "crossbow",
     "rifle", "shotgun", "machine gun", "cannon", "rocket", "two-handed", "2h"
 )
 
@@ -152,6 +153,17 @@ FOLKLORE_SANCTUARY_LABELS = {
 QUEST_UI_LABELS = {
     "quest_travel_to": "Travel to {dest}",
     "quest_wrap_up_and_head_to": "Wrap up with {npc} and head to {dest}",
+    "chapter_bridge_advance_choice": "Follow the emerging lead",
+    "chapter_bridge_advance_with_teaser": "Follow the lead: {teaser}",
+    "chapter_bridge_debrief_choice": "Debrief with {npc} about what just happened",
+    "prologue_horizon_default": "Uncover the quiet disturbance stirring beyond the gate.",
+    "bounty_board_locked_prologue": "Complete the Prologue to unlock the Bounty Board.",
+    "heat_label": "Heat",
+    "heat_tooltip_watchful": "Watchful — rumors and eyes linger a little longer.",
+    "heat_tooltip_tightened": "Tightened — patrols, scrutiny, and social resistance rise.",
+    "heat_tooltip_peak": "Peak — the opposition is poised to strike back.",
+    "turn_in_objective_prefix": "Turn in",
+    "return_to_client": "Return to {client}",
 }
 
 ANOMALOUS_SITE_UI_LABELS = {
@@ -769,8 +781,16 @@ COMBAT_CLASSIFIER_KEYWORDS = {
         "brutal", "sweeping", "lunging cleave",
     ),
     "flee": (
-        "flee", "run away", "escape", "retreat", "disengage", "bolt",
+        "flee", "run away", "escape", "retreat", "disengage", "bolt away", "bolt out",
         "dash out", "bail out", "withdraw",
+    ),
+    "magic": (
+        "cast", "snap cast", "snap-cast", "quick cast", "quick-cast",
+        "overcast", "overcharge", "over-cast", "empower cast",
+        "spell", "cantrip", "incantation", "conjure", "channel",
+        "firebolt", "shadow bolt", "ice shard", "lightning", "arcane",
+        "spark jolt", "water jet", "stone spike", "gale blade", "mind spike",
+        "radiant spark", "venom dart", "mend", "aegis ward", "weaken hex",
     ),
     "parley": (
         "parley", "talk", "reason", "negotiate", "calm", "surrender",
@@ -826,4 +846,805 @@ COMBAT_BRIDGE_LABELS = {
     "peerpulse.combat_extraction": "Heard someone had to be rushed out to {location} after taking a rough hit today — hope they recover fast.",
 }
 
+QUALITY_LABELS_BY_GENRE = {
+    "fantasy": {
+        "gear": {"crude": "Crude", "standard": "Standard", "fine": "Fine-Wrought", "masterwork": "Masterwork"},
+        "clothing": {"crude": "Homespun", "standard": "Standard", "fine": "Tailored", "masterwork": "Royal Couture"},
+    },
+    "modern": {
+        "gear": {"crude": "Surplus", "standard": "Factory-Issue", "fine": "Match-Grade", "masterwork": "Custom-Built"},
+        "clothing": {"crude": "Thrifted", "standard": "Everyday", "fine": "Boutique", "masterwork": "Artisanal"},
+    },
+    "high_school": {
+        "gear": {"crude": "Surplus", "standard": "Factory-Issue", "fine": "Match-Grade", "masterwork": "Custom-Built"},
+        "clothing": {"crude": "Thrifted", "standard": "Everyday", "fine": "Boutique", "masterwork": "Artisanal"},
+        "props": {"crude": "Budget", "standard": "Everyday", "fine": "Premium", "masterwork": "Artisanal"},
+    },
+    "sci_fi": {
+        "gear": {"crude": "Scrap-Built", "standard": "Mil-Spec", "fine": "Calibrated", "masterwork": "Apex Prototype"},
+        "clothing": {"crude": "Street-Grade", "standard": "Standard-Cut", "fine": "Designer-Line", "masterwork": "Signature Couture"},
+    },
+    "steampunk": {
+        "gear": {"crude": "Rough-Cast", "standard": "Workshop-Grade", "fine": "Clockwork-Fitted", "masterwork": "Grand Artificer's"},
+        "clothing": {"crude": "Plain-Weave", "standard": "Haberdashery", "fine": "Bespoke", "masterwork": "Salon Couture"},
+    },
+    "nuclear_post_apocalypse": {
+        "gear": {"crude": "Makeshift", "standard": "Salvaged", "fine": "Reinforced", "masterwork": "Pre-War Mint"},
+        "clothing": {"crude": "Patched", "standard": "Scavenged", "fine": "Mended", "masterwork": "Vault Heirloom"},
+    },
+}
 
+ENCHANTMENT_LABELS_BY_GENRE = {
+    "fantasy": {
+        "none": "Unenchanted",
+        "minor": "Minor Enchantment",
+        "major": "Major Enchantment",
+        "mythic": "Mythic Relic",
+    },
+    "steampunk": {
+        "none": "Uninfused",
+        "minor": "Aether-Touched",
+        "major": "Aether-Infused",
+        "mythic": "Aetheric Masterpiece",
+    },
+    "anomalous": {
+        "none": "Mundane",
+        "minor": "Grade III — Latent",
+        "major": "Grade II — Resonant",
+        "mythic": "Grade I — Sovereign",
+    },
+    "non_magic": {
+        "none": "Mundane",
+        "minor": "Mundane",
+        "major": "Mundane",
+        "mythic": "Mundane",
+    },
+}
+
+WEAPON_ARCHETYPE_LABELS = {
+    "arming_sword": "Arming Sword",
+    "bastard_sword": "Bastard Sword",
+    "pollaxe": "Pollaxe",
+}
+
+EQUIPMENT_UI_LABELS = {
+    "stance_versatile_braced": "Two-Handed Braced Grip",
+    "projectile_base": "Projectile Base",
+    "noise": "Noise",
+    "concealment": "Concealment",
+    "thermal_insulated": "Insulated",
+    "thermal_breathable": "Breathable",
+    "thermal_rainproof": "Rainproof",
+    "thermal_hazard_seal": "Hazard Sealed",
+    "visibility_concealable": "Concealable",
+    "visibility_overt_light": "Overt (Light)",
+    "visibility_overt_heavy": "Overt (Heavy)",
+    "melee_power": "Melee Power",
+    "ranged_power": "Ranged Power",
+    "melee_mult": "Melee Multiplier",
+    "style": "Style",
+    "carry_bonus": "Carry Bonus",
+    "study_focus": "Study Focus",
+    "purified_relic": "Purified Relic",
+    "cursed_relic": "Cursed Relic",
+    "signature_passive": "Signature Passive",
+    "anomalous_passives": "Anomalous Passives",
+    "granted_spell": "Granted Spell",
+    "mod_slots": "Mods {used}/{max}",
+    "installed_mods": "Installed Mods",
+    "grouped_wards": "Grouped Wards",
+    "elemental_resistances": "Elemental Resistances",
+    "wards_passives_title": "Wards, Resistances & Gear Passives",
+    "grouped_wards_label": "Grouped Wards",
+    "elemental_resistances_label": "Elemental Resistances",
+    "regen_label": "Regeneration",
+    "status_resistances_label": "Status Resistances",
+    "active_passives_label": "Active Gear Passives",
+    "cursed_warnings_label": "Cursed Relic Warnings",
+    "no_wards_or_passives": "No active wards, resistances, or gear passives.",
+    "buildcraft_stats_label": "Buildcraft Combat Stats",
+}
+
+WORKSHOP_UI_LABELS = {
+    "tab": "Workshop",
+    "title": "Artisan Workshop",
+    "subtitle": "Refine craftsmanship, attune enchantments, or cleanse curses.",
+    "all_eligible": "All Eligible",
+    "equipped": "Equipped",
+    "backpack": "Backpack",
+    "upgrade_quality": "Upgrade Quality",
+    "upgrade_enchantment": "Upgrade Enchantment",
+    "reattune": "Re-Attune",
+    "reforge_affix": "Reforge Affix",
+    "switch_passive": "Switch Passive",
+    "cleanse_curse": "Cleanse Curse",
+    "rename": "Rename",
+    "theme_fire": "Fire",
+    "theme_ice": "Ice",
+    "theme_shock": "Shock",
+    "theme_poison": "Poison",
+    "theme_holy": "Holy",
+    "theme_dark": "Dark",
+    "theme_earth": "Earth",
+    "theme_water": "Water",
+    "theme_wind": "Wind",
+    "theme_arcane": "Arcane",
+    "theme_defense": "Defense",
+    "theme_agility": "Agility",
+    "theme_electric": "Electric",
+    "theme_bio": "Bio",
+    "theme_aether": "Aether",
+    "theme_physical": "Physical",
+    "before": "Before",
+    "after": "After",
+    "cost": "Cost",
+    "discount": "Discount",
+    "apply": "Apply",
+    "capped": "Venue Cap",
+    "max_reached": "Max Reached",
+    "locked": "Locked",
+    "empty": "No eligible equipment in your inventory.",
+    "no_themes": "No enchantment themes available.",
+    "rename_placeholder": "Enter custom name...",
+    "rename_save": "Save Name",
+    "rename_unlocked_hint": "Custom renaming unlocked at Masterwork (Q4) or Mythic (E3).",
+    "magic_disabled_note": "Magical enhancements are disabled in this scenario.",
+    "confirm_failed": "Workshop upgrade failed.",
+    "success": "Workshop upgrade applied!",
+    "curse_cleansed": "Curse cleansed!",
+    "pact_bound_locked": "Pact-bound items cannot be modified at a workshop.",
+    "quest_locked": "Quest-locked items cannot be modified at a workshop.",
+    "relic_locked": "Canonical Folklore relics lock element and enchantment tier.",
+    "phone_disabled": "Workshops are only available in person at physical venues.",
+    "closed_venue": "Workshop is closed outside operating hours.",
+    "theme_psychic": "Psychic",
+    "install_mod": "Install Mod",
+    "remove_mod": "Remove Mod",
+    "mods_will_be_stripped": "Awakening this item strips installed mods and credits 50% of paid mod cost.",
+    "mod_refund_exceeds_fee": "Mod refund credit exceeds the awakening fee; upgrade cost is capped at 0.",
+    "legacy_affixes_will_reroll": "Legacy enchantment affixes will be rerolled cleanly on re-attunement.",
+    "mods_title": "Mods & Attachments",
+    "mod_slots": "Mods {used}/{max}",
+    "no_mods_installed": "No mods installed.",
+    "no_compatible_mods": "No compatible mods available.",
+    "mod_refund_preview": "Refund: +{amount}",
+    "mod_group_occupied": "Mount group occupied",
+    "conversion_mod_conflict": "Only one elemental conversion mod allowed",
+    "added_affixes": "Added Affixes",
+    "removed_affixes": "Removed Affixes",
+    "signature_passive_preview": "Signature Passive Preview",
+    "mod_installed": "Mod installed!",
+    "mod_removed": "Mod removed!",
+    "choose_affix": "Choose Affix",
+    "choose_passive": "Choose Passive Branch",
+    "replace_affix": "Affix to Replace",
+    "passive_switched": "Signature passive switched!",
+    "affix_reforged": "Affix reforged!",
+    "current_branch": "Current Branch",
+    "branch_a": "Branch A",
+    "branch_b": "Branch B",
+    "coexists_note": "Mods and enchantments coexist on this item (max 1 elemental conversion source).",
+    "legacy_reforge_hint": "Re-attune this legacy item once to migrate its affixes for reforging",
+}
+
+ELEMENT_LABELS = {
+    "physical": "Physical",
+    "ballistic": "Ballistic",
+    "explosive": "Explosive",
+    "energy": "Energy",
+    "fire": "Fire",
+    "water": "Water",
+    "wind": "Wind",
+    "earth": "Earth",
+    "ice": "Ice",
+    "electric": "Electric",
+    "bio": "Bio",
+    "arcane": "Arcane",
+    "holy": "Holy",
+    "dark": "Dark",
+    "psychic": "Psychic",
+    "lightning": "Lightning",
+    "arc_emp": "Arc / EMP",
+    "poison": "Poison",
+    "toxin": "Toxin",
+    "aether": "Aether",
+    "cognito": "Cognito",
+    "neural": "Neural",
+    "frost": "Frost",
+    "cryo": "Cryo",
+}
+
+SCANDAL_STRINGS = {
+    "scandal_kin_exposed": "{witness} just saw {player} and {partner} getting far too close at {location} — everyone is shocked that siblings would cross that line!",
+    "scandal_authority_exposed": "Word is spreading fast: {witness} caught {player} in an improper affair with {partner} at {location}. Leadership is furious.",
+    "scandal_rival_exposed": "Betrayal rumors are exploding after {witness} spotted {player} meeting {partner} in secret at {location} — rival factions are calling it treason!",
+    "scandal_infidelity_exposed": "Huge fallout: {witness} caught {player} sneaking around with {partner} at {location} behind their partner's back!",
+    "hush_secret_label": "Hush {witness} about you and {partner} (Swear to Secrecy)",
+}
+
+GROUPED_WARD_LABELS = {
+    "thermal_ward": "Thermal Ward",
+    "storm_ward": "Storm Ward",
+    "terra_ward": "Terra Ward",
+    "hazard_ward": "Hazard Ward",
+    "astral_ward": "Astral Ward",
+}
+
+AFFIX_LABELS = {
+    "atk_pct": "ATK %",
+    "matk_pct": "MATK %",
+    "acc": "Accuracy",
+    "macc": "Spell Accuracy",
+    "crit": "Crit Chance",
+    "crit_damage": "Crit Damage",
+    "execute_bonus": "Execute Bonus",
+    "bleed_chance": "Bleed Chance",
+    "first_strike_crit": "First-Strike Crit",
+    "spell_crit_bonus": "Spell Crit",
+    "fire_convert": "Fire Conversion",
+    "water_convert": "Water Conversion",
+    "wind_convert": "Wind Conversion",
+    "earth_convert": "Earth Conversion",
+    "ice_convert": "Ice Conversion",
+    "electric_convert": "Electric Conversion",
+    "bio_convert": "Bio Conversion",
+    "arcane_convert": "Arcane Conversion",
+    "holy_convert": "Holy Conversion",
+    "dark_convert": "Dark Conversion",
+    "psychic_convert": "Psychic Conversion",
+    "armor_penetration": "Armor Penetration",
+    "poise_shred": "Poise Shred",
+    "lifesteal": "Lifesteal",
+    "ambush_bonus": "Ambush Bonus",
+    "elemental_amp": "Elemental Amp",
+    "init_mod": "Initiative",
+    "stun_res": "Stun Resist",
+    "knockdown_res": "Knockdown Resist",
+    "hazard_res": "Hazard Resist",
+    "dt_bonus": "Physical DT",
+    "magic_dt": "Magic DT",
+    "eva": "Evasion",
+    "block_chance": "Block Chance",
+    "counter_thorns": "Counter Thorns",
+    "riposte_chance": "Riposte Chance",
+    "guard_bonus": "Guard Bonus",
+    "status_duration": "Status Duration",
+    "thermal_ward": "Thermal Ward",
+    "storm_ward": "Storm Ward",
+    "terra_ward": "Terra Ward",
+    "hazard_ward": "Hazard Ward",
+    "astral_ward": "Astral Ward",
+    "physical_res": "Physical Resist",
+    "omni_res": "Omni Resist",
+    "max_hp": "Max HP",
+    "max_mp": "Max MP",
+    "hp_regen": "HP Regen",
+    "mp_regen": "MP Regen",
+    "mp_on_hit": "MP on Hit",
+    "hp_on_kill": "HP on Kill",
+    "mp_on_kill": "MP on Kill",
+    "stealth": "Stealth",
+    "thermal_comfort": "Thermal Comfort",
+    "cha": "Charisma",
+    "per": "Perception",
+    "carry_bonus": "Carry Capacity",
+}
+
+MOD_LABELS = {
+    "sound_suppressor": "Sound Suppressor",
+    "recoil_compensator": "Recoil Compensator",
+    "rifled_accelerator": "Choke / Rifled Accelerator",
+    "reflex_sight": "Reflex Sight",
+    "precision_scope": "Smart / Precision Scope",
+    "thermal_targeter": "Thermal Targeter",
+    "angled_foregrip": "Angled Foregrip",
+    "stabilizer_bipod": "Stabilizer Bipod / Brace",
+    "underbarrel_shock_mount": "Underbarrel Shock Mount",
+    "match_grade_receiver": "AP / Match-Grade Receiver",
+    "hair_trigger_cycling": "Hair-Trigger Cycling",
+    "arc_capacitor_core": "Arc / Plasma Capacitor Core",
+    "serrated_edge": "Serrated / Micro-Honed Edge",
+    "weighted_tungsten_core": "Weighted Tungsten Core",
+    "monomolecular_arc_edge": "Monomolecular / Arc Edge",
+    "ergonomic_tac_wrap": "Ergonomic Tac-Wrap",
+    "counterweighted_pommel": "Counterweighted Pommel",
+    "matte_stealth_finish": "Matte Stealth Finish",
+    "bio_edge_treat": "Corrosive / Bio-Edge Treat",
+    "ballistic_weave_layer": "Ballistic Weave Layer",
+    "level_iv_ceramic_insert": "Level-IV Ceramic Insert",
+    "anti_puncture_mesh": "Anti-Puncture Mesh",
+    "ablative_energy_plating": "Ablative Energy Plating",
+    "thermal_insulation_lining": "Thermal Insulation Lining",
+    "nbc_bio_hazard_seal": "NBC / Bio-Hazard Seal",
+    "acoustic_dampening_mesh": "Acoustic Dampening Mesh",
+    "faraday_surge_lining": "Faraday Surge Lining",
+    "servo_assist_frame": "Servo-Assist Frame",
+    "biometric_auto_injector": "Biometric Auto-Injector",
+    "active_camo_shroud": "Active Camo Shroud",
+    "tactical_hud_visor": "Tactical HUD Visor",
+    "reinforced_breacher_boss": "Reinforced Breacher Boss",
+    "flash_hider_shroud": "Flash-Hider Shroud",
+    "heavy_muzzle_brake": "Heavy Muzzle Brake",
+    "bureau_telemetry_optic": "Bureau Telemetry Optic",
+    "brass_vernier_sight": "Brass Vernier Sight",
+    "tactical_laser_module": "Tactical Laser Module",
+    "bayonet_lug_rig": "Bayonet Lug Rig",
+    "overpressure_chamber": "Overpressure Chamber",
+    "clockwork_autoloader": "Clockwork Autoloader",
+    "prismatic_focus_lens": "Prismatic Focus Lens",
+    "cryo_heatsink_shroud": "Cryo Heatsink Shroud",
+    "overcharge_flux_coil": "Overcharge Flux Coil",
+    "cryo_phase_cell": "Cryo Phase Cell",
+    "thermal_plasma_core": "Thermal Plasma Core",
+    "magnetic_recoil_gyro": "Magnetic Recoil Gyro",
+    "composite_recurve_limbs": "Composite Recurve Limbs",
+    "heavy_winch_drawstring": "Heavy Winch Drawstring",
+    "string_silencer_whiskers": "String Silencer Whiskers",
+    "tension_cam_pulley": "Tension Cam Pulley",
+    "serrated_broadhead_rig": "Serrated Broadhead Rig",
+    "weighted_balance_flutes": "Weighted Balance Flutes",
+    "clockwork_bolt_feeder": "Clockwork Bolt Feeder",
+    "aether_condenser_ring": "Aether Condenser Ring",
+    "voltaic_amplifier_coil": "Voltaic Amplifier Coil",
+    "chronometer_focus_array": "Chronometer Focus Array",
+    "insulated_brass_grip": "Insulated Brass Grip",
+    "fullered_executioner_edge": "Fullered Executioner Edge",
+    "vibro_oscillator_core": "Vibro-Oscillator Core",
+    "kinetic_siphon_hilt": "Kinetic Siphon Hilt",
+    "blood_grooved_wrap": "Blood-Grooved Grip",
+    "thermite_edge_filament": "Thermite Edge Filament",
+    "hume_etched_ward_polish": "Hume-Etched Ward Polish",
+    "duelist_knuckle_guard": "Duelist Knuckle Guard",
+    "spiked_parry_crossguard": "Spiked Parry Crossguard",
+    "brass_gyro_counterguard": "Brass Gyro Counterguard",
+    "reactive_thorn_studs": "Reactive Thorn Studs",
+    "riveted_boiler_plate": "Riveted Boiler Plate",
+    "hume_baffle_laminate": "Hume-Baffle Laminate",
+    "kinetic_gel_padding": "Kinetic Gel Padding",
+    "aetheric_silk_underweave": "Aetheric Silk Underweave",
+    "coolant_mesh_liner": "Coolant Mesh Liner",
+    "adrenal_kill_stim": "Adrenal Kill-Stim",
+    "aether_capacitor_pack": "Aether Capacitor Pack",
+    "auto_polarizing_visor": "Auto-Polarizing Visor",
+    "rebreather_scrubber_pod": "Rebreather Scrubber Pod",
+    "magnetic_grip_actuators": "Magnetic Grip Actuators",
+    "weighted_knuckle_inserts": "Weighted Knuckle Inserts",
+    "pneumatic_stride_dampeners": "Pneumatic Stride Dampeners",
+    "mag_lock_anchor_soles": "Mag-Lock Anchor Soles",
+    "shock_bulwark_emitter": "Shock Bulwark Emitter",
+}
+
+MOUNT_GROUP_LABELS = {
+    "muzzle": "Muzzle",
+    "optic": "Optic",
+    "underbarrel": "Underbarrel",
+    "internals": "Internals",
+    "emitter": "Emitter",
+    "limbs_string": "Limbs & String",
+    "edge_core": "Edge & Core",
+    "grip": "Grip",
+    "coating": "Coating",
+    "guard_hilt": "Guard & Hilt",
+    "plating": "Plating",
+    "lining": "Lining",
+    "system": "System",
+}
+
+REACTION_LABELS = {
+    "conductive_surge": "Conductive Surge",
+    "flash_freeze": "Flash Freeze",
+    "steam_burst": "Steam Burst",
+    "volatile_ignite": "Volatile Ignite",
+    "shatter": "Shatter",
+}
+
+COMBAT_CAST_MODE_KEYWORDS = {
+    "snap": ("snap cast", "snap-cast", "quick cast", "quick-cast", "quick pulse"),
+    "standard": ("standard cast", "standard tempo"),
+    "overcast": ("overcast", "overcharge", "over-cast", "empower cast", "overdrive"),
+}
+
+ARCANE_ART_LABELS = {
+    "conduit": "Conduit",
+    "bastion": "Bastion",
+    "bane": "Bane",
+    "noetics": "Noetics",
+    "calling": "Calling",
+    "flux": "Flux",
+    "aetherics": "Aetherics",
+    "stabilizer": "Stabilizer",
+    "corrosive": "Corrosive",
+    "mesmerics": "Mesmerics",
+    "automata": "Automata",
+    "chrono_steam": "Chrono-Steam",
+    "overload": "Overload",
+    "firewall": "Firewall",
+    "malware": "Malware",
+    "neural": "Neural",
+    "proxies": "Proxies",
+    "overclock": "Overclock",
+}
+
+METAMAGIC_RUNE_LABELS = {
+    "vampiric": "Vampiric Touch",
+    "sundering": "Sundering",
+    "empowered": "Empowered",
+    "quickened": "Quickened",
+    "twinned": "Twinned",
+    "cleansing": "Cleansing",
+    "lingering": "Lingering",
+    "warded": "Warded",
+    "decoy": "Mirror Phantasm",
+    "catalytic": "Catalytic",
+    "seeking": "Seeking",
+}
+
+CAST_MODE_LABELS = {
+    "snap": "Snap",
+    "standard": "Standard",
+    "overcast": "Overcast",
+    "quick_pulse": "Quick Pulse",
+    "overdrive": "Overdrive",
+    "cast_mode_label": "Cast Mode",
+    "resonance_tempo_label": "Resonance Tempo",
+    "locked_standard": "Locked to Standard",
+}
+
+OOC_MAGIC_MESSAGES = {
+    "not_found": "Spell definition not found.",
+    "not_learned": "You have not learned this spell.",
+    "ultimate_combat_only": "Signature Ultimates require combat resonance and cannot be cast out of combat.",
+    "pact_combat_only": "Entity Pact invocations are restricted to active combat encounters.",
+    "basic_combat_only": "Basic Resonance strikes are combat-only actions.",
+    "mp_full": "Your MP reserves are already at full capacity.",
+    "meditation_cooldown": "Arcane meditation requires recovery before channeling again.",
+    "scan_already_active": "Resonance Scan is already primed and active.",
+    "insufficient_mp": "Not enough MP to cast this spell.",
+    "cast_success": "Cast {spell}.",
+    "cast_blocked": "Unable to cast right now.",
+}
+
+ANOMALOUS_MAGIC_LABELS = {
+    "attr_holy": "Sacred",
+    "attr_dark": "Abyssal",
+    "attr_psychic": "Cognito",
+    "break_holy": "Sanctified Purge",
+    "break_dark": "Abyssal Eclipse",
+    "break_psychic": "Cognito Fracture",
+    "keystone_holy": "Grand Exorcism Seal",
+    "keystone_dark": "Umbral Hunger",
+    "keystone_psychic": "Cognito Collapse",
+    "medium_ordnance_imbued": "Imbued [{turns}t]",
+    "medium_somatic_overdrive": "Overdrive [{turns}t]",
+    "medium_resonance_focus": "Focus [{stacks}/3]",
+    "medium_resonance_scan_active": "Resonance Scan Active",
+    "scan_revealed": "Resonance Scan exposed hidden vulnerabilities: {weaknesses}.",
+    "scan_primed": "Resonance Scan primed for the next anomalous encounter.",
+    "reattune_title": "Legacy Awakening Re-Attunement",
+    "reattune_button": "Re-Attune Awakening",
+    "reattune_confirm": "Confirm Re-Attunement",
+    "reattune_success": "Awakening re-attuned to {attribute}.",
+    "boss_overcast_telegraph": "Telegraphed Overcast",
+    "overcast_interrupted": "Overcast Interrupted!",
+}
+
+CONSUMABLE_VERB_KEYWORDS = {
+    "share": ("share", "split", "offer drink", "offer meal", "toast"),
+    "coat": ("coat", "apply coating", "imbue weapon", "poison blade", "venom blade", "oil blade", "grease blade"),
+    "dose": ("dose", "slip", "spike", "administer"),
+    "throw": ("throw", "toss", "hurl", "lob", "detonate", "pop smoke"),
+    "eat_drink": ("eat", "drink", "sip", "chew", "bite", "snack", "consume", "dine", "feast", "quaff", "chug", "gulp"),
+    "use": ("use", "drink", "swallow", "inject", "pop", "quaff", "chug", "gulp"),
+}
+
+CONSUMABLE_SLOT_LABELS = {
+    "meal": "Meal",
+    "drink": "Drink",
+    "elixir": "Elixir",
+    "coating": "Coating",
+    "narrative": "Aura",
+    "ooc_prep": "OOC Prep",
+    "quick_belt": "Quick-Belt",
+}
+
+CONSUMABLE_SUBROLE_LABELS = {
+    "recovery": "Recovery",
+    "hybrid_recovery": "Hybrid Recovery",
+    "remedy": "Remedy",
+    "offense": "Offense",
+    "defense": "Defense",
+    "mobility": "Mobility",
+    "precision": "Precision",
+    "barrier": "Barrier",
+    "sustain": "Sustain",
+    "ward": "Elemental Ward",
+    "mental_ward": "Mental Ward",
+    "stealth": "Stealth",
+    "coating": "Coating",
+    "weapon_coating": "Weapon Coating",
+    "aoe_damage": "AoE Blast",
+    "single_damage": "Targeted Blast",
+    "aoe_cc": "Disruption",
+    "stealth_escape": "Smoke Escape",
+    "covert": "Covert",
+    "nsfw_narrative": "Intimate",
+    "vitality": "Hearty Meal",
+    "morale": "Comfort Treat",
+    "agility": "Light Dish",
+    "endurance": "Trail Ration",
+    "luxury": "Gourmet Feast",
+    "focus": "Focus Brew",
+    "calm": "Herbal Infusion",
+    "refresh": "Chilled Refreshment",
+    "comfort": "Warm Comfort",
+    "alcohol": "Spirits",
+    "ceremonial": "Ceremonial Elixir",
+}
+
+CONSUMABLE_THERMAL_LABELS = {
+    "warming": "Warming",
+    "cooling": "Cooling",
+    "drying": "Drying",
+}
+
+CONSUMABLE_STATUS_LABELS = {
+    "well_fed": "Well-Fed",
+    "refreshed": "Refreshed",
+    "focused": "Focused",
+    "tipsy": "Tipsy",
+    "drunk": "Drunk",
+    "drowsy": "Drowsy",
+    "loosened": "Loosened",
+    "scent_masked": "Scent-Masked",
+    "pheromone_aura": "Pheromone Aura",
+    "relaxed_and_warm": "Relaxed & Warm",
+    "aroused": "Aroused",
+    "asleep": "Asleep",
+}
+
+CONSUMABLE_FEEDBACK_TEMPLATES = {
+    "combat_ooc_only": "Food and drinks can only be consumed outside combat.",
+    "share_success": "Shared {item} with {target}.",
+    "share_loved": "Shared {item} with {target} — they loved it!",
+    "share_declined": "You enjoyed {item} while {target} politely passed.",
+    "share_cap_reached": "Shared {item} with {target} (you feel refreshed).",
+    "slot_replaced": "Replaced {prev} with {next}.",
+    "covert_dose_success": "Quietly slipped {item} to {target}.",
+    "covert_dose_failed": "{target} caught you trying to slip {item}!",
+    "sobered_up": "Cleared intoxication and steadied your senses.",
+    "study_shield_absorbed": "{drink} shielded you from Study Fatigue.",
+}
+
+CORE_ATTRIBUTE_LABELS = {
+    "core_attributes": "Core Attributes",
+    "group_body": "Body",
+    "group_mind": "Mind",
+    "group_fate": "Fate",
+    "STR": "Strength",
+    "AGI": "Agility",
+    "END": "Endurance",
+    "INT": "Intelligence",
+    "PER": "Perception",
+    "CHA": "Charisma",
+    "LUK": "Luck",
+    "apex_badge": "APEX",
+    "retrain_attributes": "Retrain Attributes",
+    "threat_gap_formidable": "Formidable",
+    "threat_gap_overwhelming": "Overwhelming",
+    "level_up_title": "Level Up!",
+    "apex_eligible": "Tier-11 Apex Available!"
+}
+
+APTITUDE_BUILD_LABELS = {
+    "generalist": "Generalist",
+    "vanguard": "Vanguard",
+    "duelist": "Duelist",
+    "sentinel": "Sentinel",
+    "warlord": "Warlord",
+    "battlemage": "Battlemage",
+    "brawler": "Brawler",
+    "skirmisher": "Skirmisher",
+    "scout": "Scout",
+    "swashbuckler": "Swashbuckler",
+    "spellblade": "Spellblade",
+    "trickster": "Trickster",
+    "warden": "Warden",
+    "anchor": "Anchor",
+    "bastion_scholar": "Bastion Scholar",
+    "survivor": "Survivor",
+    "strategist": "Strategist",
+    "diplomat": "Diplomat",
+    "prodigy": "Prodigy",
+    "envoy": "Envoy",
+    "opportunist": "Opportunist",
+    "charmer": "Charmer",
+    "apex_str": "Titan",
+    "apex_agi": "Phantom",
+    "apex_end": "Unbreakable",
+    "apex_int": "Archmind",
+    "apex_per": "Deadeye",
+    "apex_cha": "Sovereign",
+    "apex_luk": "Fate-Touched"
+}
+
+ATTRIBUTE_ALLOCATION_MESSAGES = {
+    "apex_confirm_required": "Tier-11 Apex ascension requires explicit confirmation.",
+    "apex_level_locked": "Tier-11 Apex ascension requires Level {min_level} or higher.",
+    "apex_insufficient_points": "Tier-11 Apex ascension requires {cost} unspent attribute points.",
+    "apex_already_claimed": "Another attribute has already claimed this character's single Tier-11 Apex capstone.",
+    "in_combat_sim": "Cannot retrain attributes inside the Combat Simulation Room.",
+    "in_desire_room": "Cannot retrain attributes inside the Room of Desires.",
+    "in_combat": "Cannot retrain attributes during active combat.",
+    "not_in_safe_hub": "Attributes can only be retrained at a safe hub (home, clinic, shrine, dojo, counselor, or faction HQ).",
+    "insufficient_gold": "Insufficient gold (requires {gold}G)."
+}
+
+ATTRIBUTE_BREAKPOINT_LABELS = {
+    "str_4": {
+        "title": "Firm Grip",
+        "combat": "+5% stagger shred and +5 carry slots.",
+        "non_combat": "+5 carry slots and +1 Athletics / PE check edge."
+    },
+    "str_7": {
+        "title": "Crushing Force",
+        "combat": "+10% heavy weapon damage and +10% knockdown resist.",
+        "non_combat": "-15% physical fatigue and +1 Bold / Physical Club edge."
+    },
+    "str_10": {
+        "title": "Juggernaut",
+        "combat": "+10% heavy/unarmed armor pen and +15% stagger resist.",
+        "non_combat": "+10 carry slots, effortless labor, and +1 Physical Presence edge."
+    },
+    "str_11": {
+        "title": "Titan",
+        "combat": "+15% heavy/unarmed AP, stagger on crit, and +2 Intimidate/Bold edge.",
+        "non_combat": "Dominates physical contests with +2 Athletics/Bold/Intimidate edge."
+    },
+    "agi_4": {
+        "title": "Quick Step",
+        "combat": "+6 INIT and +4 EVA.",
+        "non_combat": "-4 stealth noise and +1 Nimble Banter / Timing edge."
+    },
+    "agi_7": {
+        "title": "Blur",
+        "combat": "8% offhand follow-up chance and +10 stealth.",
+        "non_combat": "+10 stealth and +1 Quick Escape / Curfew Evasion / Flee edge."
+    },
+    "agi_10": {
+        "title": "Slipstream",
+        "combat": "+12 INIT and +10% first-dodge counter crit.",
+        "non_combat": "-10% banter social energy cost and effortless timing."
+    },
+    "agi_11": {
+        "title": "Phantom",
+        "combat": "+35 Round-1 INIT, +10 EVA, 15% offhand follow-up, +2 Stealth/Flee edge.",
+        "non_combat": "Effortless awkward-scene disengage and +2 Stealth/Curfew/Flee edge."
+    },
+    "end_4": {
+        "title": "Iron Lungs",
+        "combat": "+2 Phys DT and +10% hazard resist.",
+        "non_combat": "-25% study fatigue duration, -6 penalty cap, -25% weather discomfort."
+    },
+    "end_7": {
+        "title": "Second Wind",
+        "combat": "HP regen floor 4 (+1 per END above 6) and -3% study fatigue penalty.",
+        "non_combat": "-50% study fatigue duration, -4 penalty cap, +1 Composure/Pushback edge."
+    },
+    "end_10": {
+        "title": "Bastion",
+        "combat": "+10% stun & knockdown resist and -5% damage taken.",
+        "non_combat": "Immune to study burnout and +15 social energy."
+    },
+    "end_11": {
+        "title": "Unbreakable",
+        "combat": "Once per combat Grit (+6 DT), weather exposure immune, -50% study fatigue.",
+        "non_combat": "Immune to weather & study fatigue, +25 social energy, +2 Composure edge."
+    },
+    "int_4": {
+        "title": "Sharp Focus",
+        "combat": "+1 MP regen and +5% spell & status potency.",
+        "non_combat": "+10% academic study gain."
+    },
+    "int_7": {
+        "title": "Insightful",
+        "combat": "-1 spell MP cost and +1 Clue / Research / Exam edge.",
+        "non_combat": "Study efficiency bonus and +1 Clue / Research / Exam edge."
+    },
+    "int_10": {
+        "title": "Arcane Savant",
+        "combat": "+8% spell crit and +20% elemental reaction burst.",
+        "non_combat": "+20% academic study gain and extra examine insights."
+    },
+    "int_11": {
+        "title": "Archmind",
+        "combat": "-15% spell MP, +15% spell/status potency, +10% magic DR, +2 Academic/Clue edge.",
+        "non_combat": "Auto-spot contradictions, exam mastery, +2 Academic/Debate/Clue edge."
+    },
+    "per_4": {
+        "title": "Keen Eye",
+        "combat": "+4 ACC and +5% crit damage.",
+        "non_combat": "+1 Detail and Examine check edge."
+    },
+    "per_7": {
+        "title": "Analytical Gaze",
+        "combat": "Auto-reveal Dossier Stage 1 & 1 weakness, +5% AP.",
+        "non_combat": "Auto-reveal Dossier Stage 1 and +1 Lie Detect / Call Bluff edge."
+    },
+    "per_10": {
+        "title": "Hawk Sight",
+        "combat": "+10% AP, +10% crit damage, immune to blinded glancing.",
+        "non_combat": "Early mood-shift read and +1 Vibe Read / Read Intent edge."
+    },
+    "per_11": {
+        "title": "Deadeye",
+        "combat": "Auto-scan all weaknesses, +15% crit damage, +10% AP, +2 PER/Lie Detect edge.",
+        "non_combat": "Passive hidden-stature & motive reads, +2 PER/Read Intent/Lie Detect edge."
+    },
+    "cha_4": {
+        "title": "Rallying Voice",
+        "combat": "+5% companion ATK (or +4% solo parley).",
+        "non_combat": "+1 daily hangout affinity and 5% shop discount."
+    },
+    "cha_7": {
+        "title": "Trusted Lead",
+        "combat": "+6 companion ACC, +10% synergy DMG (or +10% solo morale resist).",
+        "non_combat": "-10% social energy drain and +1 Persuade / Charm / Bluff edge."
+    },
+    "cha_10": {
+        "title": "Commanding Presence",
+        "combat": "-1 parley DC and 8% shop discount.",
+        "non_combat": "8% shop discount and -1 Leadership / Clear-the-Air DC."
+    },
+    "cha_11": {
+        "title": "Sovereign",
+        "combat": "+15% companion ATK, +1 synergy cap, max parley, 15% discount, +2 Social edge.",
+        "non_combat": "15% discount, -20% social drain, crowd rapport, +2 Social/Leadership edge."
+    },
+    "luk_4": {
+        "title": "Charmed",
+        "combat": "+4% crit chance and +10% uncommon loot weight.",
+        "non_combat": "+5% rare find bonus."
+    },
+    "luk_7": {
+        "title": "Serendipity",
+        "combat": "Once-per-combat Serendipity save.",
+        "non_combat": "-15% non-combat crit-fail risk and +10% part-time payout."
+    },
+    "luk_10": {
+        "title": "Fortunate",
+        "combat": "+6% crit chance and +20% rare loot weight.",
+        "non_combat": "+15% rare find bonus and awkward-slip recovery."
+    },
+    "luk_11": {
+        "title": "Fate-Touched",
+        "combat": "Once-per-combat miracle, +25% mythic loot weight, +2 LUK/Wildcard edge.",
+        "non_combat": "Zero crit-fail at 50%+ odds, +25% rare find, +2 LUK/Wildcard edge."
+    }
+}
+
+EDGE_HINT_LABELS = {
+    "overwhelming_edge": "Strong edge",
+    "overwhelming_edge_tooltip": "Easy read — strong edge",
+    "clear_edge": "Favorable opening",
+    "clear_edge_tooltip": "Favorable opening",
+    "even_match": "Evenly matched",
+    "even_match_tooltip": "Evenly matched",
+    "uphill": "Composed foe",
+    "uphill_tooltip": "Composed foe — build rapport or leverage",
+    "formidable": "Formidable presence",
+    "formidable_tooltip": "Formidable presence — very tough read",
+}
+
+DOSSIER_STAGE_LABELS = {
+    "stage_0": "Stranger · Unread",
+    "stage_1": "Stage 1 · Read",
+    "stage_2": "Stage 2 · Known",
+    "stature_label": "Bearing / Stature",
+    "debug_unmasked_badge": "DEBUG · Unmasked",
+    "stature_untested": "Untested",
+    "stature_seasoned": "Seasoned",
+    "stature_veteran": "Veteran",
+    "stature_formidable": "Formidable",
+    "stature_legendary": "Legendary",
+    "stature_mythic": "Mythic",
+}

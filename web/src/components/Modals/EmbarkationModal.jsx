@@ -115,6 +115,8 @@ const EmbarkationModal = ({ isOpen, onClose, character, onEmbark, scenarios = []
               setSelectedHookId={state.setSelectedHookId}
               hookArchetypeFilter={state.hookArchetypeFilter}
               setHookArchetypeFilter={state.setHookArchetypeFilter}
+              hookQuickFilter={state.hookQuickFilter}
+              setHookQuickFilter={state.setHookQuickFilter}
               isCustomScenario={state.scenario === 'custom'}
               availableTags={availableTags}
             />
@@ -189,6 +191,8 @@ const EmbarkationModal = ({ isOpen, onClose, character, onEmbark, scenarios = []
             setMode={state.setMode}
             isPublic={state.isPublic}
             setIsPublic={state.setIsPublic}
+            skipPrologue={state.skipPrologue}
+            setSkipPrologue={state.setSkipPrologue}
             shareLink={state.shareLink}
             copied={state.copied}
             copyLink={state.copyLink}

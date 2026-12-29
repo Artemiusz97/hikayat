@@ -68,6 +68,7 @@ function App() {
     refreshCharacter,
     refreshCharacters,
     allocateStatPoint,
+    respecAttributes,
   } = useAuth();
 
   const {
@@ -304,6 +305,7 @@ function App() {
         refreshCharacter={refreshCharacter}
         refreshCharacters={refreshCharacters}
         allocateStatPoint={allocateStatPoint}
+        respecAttributes={respecAttributes}
         session={session}
         setSession={setSession}
         replaceLoadedSession={replaceLoadedSession}

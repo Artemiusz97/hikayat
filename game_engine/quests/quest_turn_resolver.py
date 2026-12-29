@@ -1015,6 +1015,35 @@ def resolve_quest_approach_failure(
         fam_tier = str(dossier.get("family_tier") or "bounty")
         eng = str(dossier.get("engine") or "MYSTERY_CASE")
         venue = str((dossier.get("climax_spec") or {}).get("location") or sess_eff.get("current_location") or "District")
+        from mechanics.narrative.quests.prologue_compiler import is_prologue_quest
+        if is_prologue_quest(q_fresh) or is_prologue_quest(dossier):
+            so_id_int_pro = int(wp_sub_id or 0)
+            adv_res_pro = sync_dossier_main_stage_advance(session_id, qid, stage_idx)
+            is_final_pro = True if (so_id_int_pro != 0 or not ms_list) else bool(int(stage_idx) >= len(ms_list))
+            nxt_wp_pro = db.get_active_waypoint(session_id, qid, so_id_int_pro) if not is_final_pro else None
+            if sub_obj and is_final_pro:
+                sub_obj["completed"] = True
+            db.upsert_quest_dossier(session_id, qid, alert_level=0, turn_number=eff_turn, sync_projection=True)
+            db.reset_quest_strikes(session_id, qid)
+            return {
+                "status": "fail_forward",
+                "failed": False,
+                "stage_advanced": not is_final_pro,
+                "all_stages_complete": is_final_pro,
+                "completed_stage": stage_idx,
+                "next_stage": int(adv_res_pro.get("next_stage_idx") or (stage_idx + 1)),
+                "next_waypoint": dict(nxt_wp_pro) if nxt_wp_pro else None,
+                "alert_level": 0,
+                "max_alert": max_alert,
+                "strikes": 0,
+                "max_strikes": max_alert,
+                "burned_approach": norm_appr,
+                "world_scar": None,
+                "directive": (
+                    f"[PROLOGUE FAIL-FORWARD]: The attempt on '{q_fresh.get('title')}' faltered, "
+                    "creating a tense complication that still pushes the opening thread forward safely."
+                ),
+            }
         scar_spec = (
             ((dossier.get("outcomes_matrix") or {}).get("failure") or {}).get("world_scar")
             or render_world_scar_spec(engine=eng, venue_name=venue)
@@ -1112,6 +1141,27 @@ def resolve_quest_approach_failure(
             "directive": (
                 f"[QUEST COMPLICATION - {strike_res['strikes']}/{strike_res['max_strikes']} STRIKES]: "
                 f"The player failed a check on '{quest.get('title')}'. One more failure will botch the contract."
+            ),
+        }
+
+    from mechanics.narrative.quests.prologue_compiler import is_prologue_quest
+    if is_prologue_quest(quest) or is_prologue_quest(dossier):
+        db.reset_quest_strikes(session_id, qid)
+        db.advance_waypoint(session_id, qid, stage_idx, sub_obj_id)
+        nxt_wp_pro_leg = db.get_active_waypoint(session_id, qid, sub_obj_id)
+        return {
+            "status": "fail_forward",
+            "failed": False,
+            "stage_advanced": nxt_wp_pro_leg is not None,
+            "all_stages_complete": nxt_wp_pro_leg is None,
+            "completed_stage": stage_idx,
+            "next_waypoint": dict(nxt_wp_pro_leg) if nxt_wp_pro_leg else None,
+            "strikes": 0,
+            "max_strikes": strike_res["max_strikes"],
+            "world_scar": None,
+            "directive": (
+                f"[PROLOGUE FAIL-FORWARD]: The attempt on '{quest.get('title')}' hit a snag, "
+                "yet events still carry the opening thread forward safely."
             ),
         }
 
@@ -1673,7 +1723,48 @@ def evaluate_nonlinear_leads_and_climax_gate(
     climax = copy.deepcopy(prev_climax)
     econ = copy.deepcopy(dossier.get("contract_economy") or {})
 
+    from mechanics.narrative.quests.heat_engine import _is_v2_dossier, adjust_quest_heat
+    from mechanics.narrative.quests.situation_evaluator import trigger_organic_sequence_break
+
+    is_v2 = _is_v2_dossier(dossier)
     if rush_climax:
+        if is_v2:
+            sg_v2 = copy.deepcopy(dict(climax.get("situation_graph") or {}))
+            prev_twist_v2 = copy.deepcopy(dict(dossier.get("twist_spec") or {}))
+            twist_v2 = copy.deepcopy(prev_twist_v2)
+            climax_sg_v2 = dict(sg_v2.get("climax") or {})
+            sb_mut, superseded_ids = trigger_organic_sequence_break(
+                sg_v2,
+                climax,
+                climax_node_id=str(climax_sg_v2.get("node_id") or climax.get("node_id") or ""),
+                culprit_npc_id=str(climax_sg_v2.get("culprit_npc_id") or ""),
+                twist_spec=twist_v2,
+                via="rush_climax",
+            )
+            climax["situation_graph"] = sg_v2
+            if climax != prev_climax:
+                db.append_dossier_state_event(session_id, quest_id, eff_turn, "climax_spec", prev_climax, climax)
+            if int(dossier.get("engaged_flag") or 0) == 0:
+                db.append_dossier_state_event(session_id, quest_id, eff_turn, "engaged_flag", 0, 1)
+            upsert_v2_kw: Dict[str, Any] = {
+                "engaged_flag": 1,
+                "climax_spec": climax,
+                "turn_number": eff_turn,
+                "sync_projection": True,
+            }
+            if twist_v2 != prev_twist_v2:
+                upsert_v2_kw["twist_spec"] = twist_v2
+            updated_v2 = db.upsert_quest_dossier(session_id, quest_id, **upsert_v2_kw)
+            return {
+                "success": True,
+                "allowed": True,
+                "rushed": bool(sb_mut),
+                "sequence_broken": True,
+                "bypassed_leads": superseded_ids,
+                "reinforcements_count": len(climax.get("reinforcements") or []),
+                "dossier": updated_v2,
+            }
+
         gate_type = str(climax.get("gate_type") or "open")
         if gate_type == "secret" and not climax.get("is_unlocked"):
             return {
@@ -1766,6 +1857,21 @@ def evaluate_nonlinear_leads_and_climax_gate(
             "bypassed_leads": bypassed_ids,
             "reinforcements_count": len(existing_reinf),
             "dossier": updated,
+        }
+
+    if is_v2 and not succeeded:
+        heat_res = adjust_quest_heat(
+            session_id,
+            quest_id,
+            1,
+            reason="lead_failure",
+            turn_number=eff_turn,
+        )
+        return {
+            "success": False,
+            "check_failed": True,
+            "heat_delta": int(heat_res.get("delta") or 0),
+            "heat_result": heat_res,
         }
 
     target_lead_idx = next(
@@ -2117,6 +2223,32 @@ def resolve_quest_combat_outcome(
         db.append_dossier_state_event(session_id, quest_id, eff_turn, "quest_status", str(q.get("status") or "Active"), "Completed")
         db.append_dossier_state_event(session_id, quest_id, eff_turn, "outcome_tier", str(dossier.get("outcome_tier") or ""), "partial_success")
         db.upsert_quest_dossier(session_id, quest_id, outcome_tier="partial_success")
+        from game_engine.quests.quest_engine.items_comms import (
+            _extract_present_npc_names,
+            record_quest_completion_living_world_ripple,
+            trigger_bounty_complete_debrief_if_eligible,
+        )
+        _cbt_present_p = _extract_present_npc_names(None, sess)
+        _cbt_ripple_turn_p = (
+            int(turn_number) if turn_number is not None else db.get_effective_session_turn(session_id, sess=sess)
+        )
+        _cbt_sum_p = "The target fled the field before a decisive capture."
+        if not q.get("is_story_quest"):
+            trigger_bounty_complete_debrief_if_eligible(
+                session_id,
+                q,
+                session=sess,
+                present_npcs=_cbt_present_p,
+                outcome_summary=_cbt_sum_p,
+            )
+        record_quest_completion_living_world_ripple(
+            session_id,
+            q,
+            turn_number=_cbt_ripple_turn_p,
+            fallout_summary=_cbt_sum_p,
+            present_npcs=_cbt_present_p,
+            scenario_key=str(sess.get("scenario") or "fantasy"),
+        )
         return {
             "handled": True,
             "quest_status": "Completed",
@@ -2194,6 +2326,43 @@ def resolve_quest_combat_outcome(
     complete_remediation_bounty_if_linked(session_id, quest_id, turn_number=eff_turn)
     if not q.get("is_story_quest"):
         evaluate_skipped_threatened_optionals(session_id, quest_id, dossier=saved_cbt_dos, turn_number=eff_turn)
+
+    from game_engine.quests.quest_engine.items_comms import (
+        _extract_present_npc_names,
+        record_quest_completion_living_world_ripple,
+        trigger_bounty_complete_debrief_if_eligible,
+    )
+    _cbt_present = _extract_present_npc_names(None, sess)
+    _cbt_ripple_turn = (
+        int(turn_number) if turn_number is not None else db.get_effective_session_turn(session_id, sess=sess)
+    )
+    _cbt_is_secret = bool(tier == "twist_resolution")
+    _cbt_sum = (
+        "Target spared under cover after yielding."
+        if _cbt_is_secret
+        else (
+            "Target captured alive in the field."
+            if (surrendered_enemies and surrender_choice == "capture_alive")
+            else (str(climax.get("climax_fallout_hook") or "").strip() or "The threat was neutralized in the field.")
+        )
+    )
+    if not q.get("is_story_quest"):
+        trigger_bounty_complete_debrief_if_eligible(
+            session_id,
+            q,
+            session=sess,
+            present_npcs=_cbt_present,
+            outcome_summary=_cbt_sum,
+        )
+    record_quest_completion_living_world_ripple(
+        session_id,
+        q,
+        turn_number=_cbt_ripple_turn,
+        fallout_summary=_cbt_sum,
+        present_npcs=_cbt_present,
+        is_secret_twist=_cbt_is_secret,
+        scenario_key=str(sess.get("scenario") or "fantasy"),
+    )
 
     ch_res = None
     if q.get("is_story_quest"):
@@ -2286,6 +2455,14 @@ def retire_killed_combatants_in_session(
                 nm,
                 "dead",
                 day_changed=max(1, int(current_day or 1)),
+                turn_number=max(1, int(turn_number or 1)),
+            )
+            from mechanics.social.factions.factions_engine import reconcile_faction_officer_binding
+            reconcile_faction_officer_binding(
+                sid,
+                npc_id=nm,
+                event="casualty",
+                current_day=max(1, int(current_day or 1)),
                 turn_number=max(1, int(turn_number or 1)),
             )
         except Exception:
@@ -2419,7 +2596,7 @@ def evaluate_intimate_liaison_turn(
                     salvage_ok = True
             else:
                 st_col = "agi" if norm_appr == "AGI" else "cha"
-                chk = skill_check.resolve_check(stat_name=norm_appr, stat_value=int(char.get(st_col, 5) or 5), requirement=6)
+                chk = skill_check.resolve_check(stat_name=norm_appr, stat_value=int(char.get(st_col, 5) or 5), requirement=4)
                 salvage_ok = bool(chk.succeeded)
 
         if salvage_ok:
@@ -2903,6 +3080,26 @@ def resolve_post_turn_dossier_hooks(
             summary["quest_combat"] = c_res
             if isinstance(c_res, dict) and c_res.get("chapter_transition"):
                 out["chapter_transition"] = c_res["chapter_transition"]
+                ct_banners = (
+                    c_res["chapter_transition"].get("story_feed_banners")
+                    if isinstance(c_res["chapter_transition"], dict)
+                    else None
+                )
+                if ct_banners:
+                    _cur_banners = list(out.get("_story_feed_banners") or [])
+                    _seen_b = {
+                        (str(b.get("kind") or ""), int(b.get("chapter") or 0), str(b.get("title") or ""))
+                        for b in _cur_banners
+                        if isinstance(b, dict)
+                    }
+                    for _b in ct_banners:
+                        if isinstance(_b, dict):
+                            _bk = (str(_b.get("kind") or ""), int(_b.get("chapter") or 0), str(_b.get("title") or ""))
+                            if _bk not in _seen_b:
+                                _seen_b.add(_bk)
+                                _cur_banners.append(dict(_b))
+                    if _cur_banners:
+                        out["_story_feed_banners"] = _cur_banners
             if isinstance(session, dict):
                 session.pop("_active_quest_encounter", None)
             try:

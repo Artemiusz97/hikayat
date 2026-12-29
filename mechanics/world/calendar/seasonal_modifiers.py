@@ -6,6 +6,10 @@ from typing import Any, Dict, Iterable, List, Mapping, Sequence, Tuple
 
 from content import scenario_data
 from content.data_paths import load_seasonal_mechanics_catalog
+from mechanics.system.elements import (
+    map_element_to_anomalous_domain,
+    resolve_canonical_element,
+)
 
 from .constants import (
     DEFAULT_SEASONAL_INTENSITY,
@@ -59,6 +63,13 @@ def _clamp_mult(value: float, lo: float, hi: float) -> float:
     return round(max(lo, min(hi, float(value))), 4)
 
 
+def _normalize_seasonal_element(raw_el: Any) -> str:
+    clean = str(raw_el or "").strip().lower()
+    if not clean:
+        return ""
+    return map_element_to_anomalous_domain(resolve_canonical_element(clean))
+
+
 def _apply_site_ambient_deltas(
     element_damage_mults: Dict[str, float],
     site_ambient_amps: Mapping[str, Any] | None,
@@ -67,7 +78,7 @@ def _apply_site_ambient_deltas(
     if not isinstance(site_ambient_amps, Mapping):
         return
     for raw_el, raw_delta in site_ambient_amps.items():
-        el = str(raw_el or "").strip().lower()
+        el = _normalize_seasonal_element(raw_el)
         if el not in canonical_elements or isinstance(raw_delta, bool):
             continue
         try:
@@ -103,11 +114,12 @@ def resolve_combat_weather_modifiers(
     profile = profiles.get(canon_intensity) or profiles.get("balanced") or {}
     combat_cfg = catalog.get("combat_weather_modifiers") or {}
     canonical_elements = tuple(
-        str(el).strip().lower()
+        _normalize_seasonal_element(el)
         for el in (
             combat_cfg.get("canonical_elements")
             or ("fire", "water", "ice", "electric", "wind", "earth", "bio", "aether")
         )
+        if _normalize_seasonal_element(el)
     )
     domain_rules = combat_cfg.get("site_domain_rules") or {}
     amp_min = float(domain_rules.get("elemental_amp_min") or 0.70)
@@ -179,12 +191,12 @@ def resolve_combat_weather_modifiers(
     shred_dampen = float(profile.get("stability_shred_dampen") or -0.10)
 
     for el, sign in (arch_spec.get("element_signs") or {}).items():
-        el_low = str(el).strip().lower()
+        el_low = _normalize_seasonal_element(el)
         if el_low in element_damage_mults:
             element_damage_mults[el_low] += dmg_delta if int(sign) > 0 else (-dmg_delta if int(sign) < 0 else 0.0)
 
     for el, sign in (arch_spec.get("shred_signs") or {}).items():
-        el_low = str(el).strip().lower()
+        el_low = _normalize_seasonal_element(el)
         if el_low in stability_shred_mults:
             stability_shred_mults[el_low] += shred_boost if int(sign) > 0 else (shred_dampen if int(sign) < 0 else 0.0)
 
@@ -199,11 +211,11 @@ def resolve_combat_weather_modifiers(
         active_convergences.append(fid)
         conv_spec = fest_convs[fid] or {}
         for el, delta in (conv_spec.get("element_deltas") or {}).items():
-            el_low = str(el).strip().lower()
+            el_low = _normalize_seasonal_element(el)
             if el_low in element_damage_mults:
                 element_damage_mults[el_low] += float(delta or 0.0)
         for el, delta in (conv_spec.get("shred_deltas") or {}).items():
-            el_low = str(el).strip().lower()
+            el_low = _normalize_seasonal_element(el)
             if el_low in stability_shred_mults:
                 stability_shred_mults[el_low] += float(delta or 0.0)
 

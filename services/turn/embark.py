@@ -49,6 +49,7 @@ async def start_adventure(
     birthday_origin_season_length: Optional[int] = None,
     schedule_chapter_plan: bool = True,
     is_public: bool = False,
+    skip_prologue: bool = False,
 ) -> Dict[str, Any]:
     """Shared headless new-adventure embarkation pipeline used by HTTP API and playthrough sweeps."""
     canonical_id = await adb(db.resolve_canonical_user_id, user_id)
@@ -146,20 +147,37 @@ async def start_adventure(
         else:
             eff_char_class = existing_char_class or safe_default_class
 
+        from mechanics.characters.rosters.origin_mode import is_child_player_profile
+        from mechanics.characters.rosters.roster_tags import (
+            AGE_GROUP_YOUNG_ADULT,
+            PLAYER_ADULT_AGE_GROUPS,
+            normalize_age_group,
+        )
+        from mechanics.items.equipment.slots import is_undergarment_slots_enabled
+
+        merged_app_for_age = {**char_app, **(dict(appearance) if isinstance(appearance, dict) else {})}
+        coerce_adult_agent_age = bool(
+            is_anom_hs
+            and eff_origin == "adult"
+            and normalize_age_group(merged_app_for_age.get("age_group") or char.get("age_group"))
+            not in PLAYER_ADULT_AGE_GROUPS
+        )
+        if coerce_adult_agent_age:
+            merged_app_for_age["age_group"] = AGE_GROUP_YOUNG_ADULT
+        char_for_age = {**dict(char), "appearance": merged_app_for_age}
+        session_stub = {
+            "scenario": scenario_key,
+            "origin_mode": eff_origin,
+            "player_age_group": (
+                AGE_GROUP_YOUNG_ADULT
+                if coerce_adult_agent_age
+                else (user_settings.get("player_age_group") or merged_app_for_age.get("age_group"))
+            ),
+        }
+        is_child_embark = is_child_player_profile(session_stub, char_for_age)
+        is_nsfw_embark = is_undergarment_slots_enabled(scenario_key, is_child=is_child_embark)
+
         if eff_char_class:
-            from mechanics.characters.rosters.origin_mode import is_child_player_profile
-            from mechanics.items.equipment.slots import is_undergarment_slots_enabled
-
-            merged_app_for_age = {**char_app, **(dict(appearance) if isinstance(appearance, dict) else {})}
-            char_for_age = {**dict(char), "appearance": merged_app_for_age}
-            session_stub = {
-                "scenario": scenario_key,
-                "origin_mode": eff_origin,
-                "player_age_group": user_settings.get("player_age_group") or merged_app_for_age.get("age_group"),
-            }
-            is_child_embark = is_child_player_profile(session_stub, char_for_age)
-            is_nsfw_embark = is_undergarment_slots_enabled(scenario_key, is_child=is_child_embark)
-
             clean_w_name = str(weapon_name or "").strip()
             clean_w_desc = str(weapon_description or "").strip()
             clean_w_arch = str(weapon_archetype_override or "").strip()
@@ -271,6 +289,15 @@ async def start_adventure(
                 await adb(db.update_character_stats, canonical_id, stats)
 
         app_update = dict(appearance or {})
+        if (
+            is_anom_hs
+            and eff_origin == "adult"
+            and normalize_age_group(
+                app_update.get("age_group") or char_app.get("age_group") or char.get("age_group")
+            )
+            not in PLAYER_ADULT_AGE_GROUPS
+        ):
+            app_update["age_group"] = AGE_GROUP_YOUNG_ADULT
         if stature is not None and str(stature).strip().lower() not in ("auto", "__auto__"):
             app_update["stature"] = str(stature).strip()
         if physique is not None and str(physique).strip().lower() not in ("auto", "__auto__"):
@@ -343,9 +370,68 @@ async def start_adventure(
         await adb(db.set_session_active, session_id, [canonical_id])
 
         clean_hook_id = str(starting_hook_id or "").strip()[:80]
-        if clean_hook_id and clean_hook_id.lower() != "random":
+        clean_hook_low = clean_hook_id.lower()
+        is_random_archetype_req = clean_hook_low.startswith("random:")
+        is_explicit_hook_req = bool(clean_hook_id and clean_hook_low != "random" and not is_random_archetype_req)
+        if is_explicit_hook_req:
             await adb(db.update_session, session_id, extra={"selected_starting_hook_id": clean_hook_id})
+        elif is_random_archetype_req:
+            await adb(db.update_session, session_id, extra={"selected_starting_hook_id": clean_hook_low})
 
+        session_row = await adb(db.get_session, session_id)
+        session = dict(session_row)
+        if eff_origin and not session.get("origin_mode"):
+            session["origin_mode"] = eff_origin
+
+        # Step 3: Seed factions and spatial graph before resolving the hook.
+        from mechanics.social.factions.factions_engine import (
+            bind_starter_faction_officers_to_world_roster,
+            ensure_session_factions_seeded,
+        )
+        from mechanics.world.locations.graph_seeder import ensure_session_spatial_graph_seeded
+        await adb(ensure_session_factions_seeded, session_id, scenario_key)
+        await adb(ensure_session_spatial_graph_seeded, session_id, scenario_key, char_name=char.get("name", ""))
+        await adb(bind_starter_faction_officers_to_world_roster, session_id, scenario_key)
+
+        # Step 4: Resolve and lock opening hook ONCE.
+        from mechanics.narrative.hooks import hydrate_opening_hook, resolve_and_lock_opening_hook
+        hook_ctx = await adb(
+            resolve_and_lock_opening_hook,
+            session,
+            scenario_key=scenario_key,
+            char_name=char.get("name", ""),
+            faction_key=chosen_starting_faction or None,
+            hook_id=clean_hook_id if is_explicit_hook_req else (clean_hook_low if is_random_archetype_req else None),
+            is_child=is_child_embark,
+            persist_db=True,
+        )
+
+        # Step 4b: Lock campaign_phase BEFORE Anomalous bootstrap so Day-1 MAND-/Watch SMS defer cleanly during Prologue.
+        eff_skip_prologue = bool(skip_prologue)
+        if not eff_skip_prologue:
+            pro_extra = {
+                "campaign_phase": "prologue",
+                "chapter_bridge": None,
+                "campaign_end_goals_veiled": True,
+            }
+            await adb(db.update_session, session_id, extra=pro_extra)
+            session.update(pro_extra)
+            if not isinstance(session.get("extra"), dict):
+                session["extra"] = {}
+            session["extra"].update(pro_extra)
+        else:
+            skip_extra = {
+                "campaign_phase": "chapter_active",
+                "chapter_bridge": None,
+                "campaign_end_goals_veiled": False,
+                "pending_ch1_threat_clock_delta": None,
+            }
+            await adb(db.update_session, session_id, extra=skip_extra)
+            session.update(skip_extra)
+            if isinstance(session.get("extra"), dict):
+                session["extra"].update(skip_extra)
+
+        # Step 5: Anomalous bootstrap reuses the locked hook_ctx (no double-roll).
         if is_anomalous_scen:
             from mechanics.world.events.anomalous import bootstrap_anomalous_session
             await adb(
@@ -358,20 +444,45 @@ async def start_adventure(
                 char.get("name", ""),
                 eff_origin,
                 eff_student_grade,
-                starting_hook_id=clean_hook_id if (clean_hook_id and clean_hook_id.lower() != "random") else None,
+                starting_hook_id=hook_ctx.get("hook_id") or hook_ctx.get("id") or (clean_hook_id if is_explicit_hook_req else None),
+                hook_ctx=hook_ctx,
             )
+            await adb(bind_starter_faction_officers_to_world_roster, session_id, scenario_key)
 
         char_row = await adb(db.get_character, canonical_id, settings=user_settings)
         inv = await adb(db.get_inventory, canonical_id, char=char_row) if char_row else []
         party = [(dict(char_row), inv)] if char_row else []
         session_row = await adb(db.get_session, session_id)
         session = dict(session_row)
+        if eff_origin and not session.get("origin_mode"):
+            session["origin_mode"] = eff_origin
 
-        from mechanics.social.factions.factions_engine import ensure_session_factions_seeded
-        await adb(ensure_session_factions_seeded, session_id, scenario_key)
+        # Step 6: Seed world population (Turn 0) & forge macro world state.
+        from mechanics.characters.rosters.population_seeder import (
+            ensure_world_population_seeded,
+            is_population_seeding_supported,
+        )
+        if is_population_seeding_supported(scenario_key):
+            await adb(ensure_world_population_seeded, session_id, scenario_key, session=session, turn_number=0)
+        if scenario_data.is_school_scenario(scenario_key) or is_anom_hs:
+            def _seed_eager_staff_room_sync() -> None:
+                if db.get_world_node(session_id, "loc_staff_room"):
+                    from mechanics.world import ensure_venue_staff_seeded
+
+                    ensure_venue_staff_seeded(
+                        session_id,
+                        "loc_staff_room",
+                        scen_key=scenario_key,
+                        current_day=1,
+                        turn_number=0,
+                        session=session,
+                    )
+
+            await adb(_seed_eager_staff_room_sync)
         from mechanics.world.venues.world_forge_seeder import forge_world_state
         await forge_world_state(session, party)
 
+        # Step 7: Seed academics using locked hook starting_minute (not hardcoded 480).
         if cal_anchor is not None:
             def _seed_academic_session_sync() -> None:
                 from mechanics.academics import attendance as _acad_attendance
@@ -388,7 +499,11 @@ async def start_adventure(
                             "name": str(_pc_row.get("name") or "Student"),
                             "char_id": _pc_row.get("id"),
                         })
-                _start_min = int(session.get("current_minute") if session.get("current_minute") is not None else 480)
+                _start_min = (
+                    int(hook_ctx["starting_minute"])
+                    if hook_ctx.get("starting_minute") is not None
+                    else int(session.get("current_minute") if session.get("current_minute") is not None else 480)
+                )
                 with db.UnitOfWork():
                     _init_res = _acad_attendance.initialize_academic_session(
                         session_id,
@@ -423,6 +538,37 @@ async def start_adventure(
 
             await adb(_seed_academic_session_sync)
 
+        # Idempotent re-bind so Special Cast rosters seeded in Steps 5-7 bind canonical npc_ids
+        if is_population_seeding_supported(scenario_key) or cal_anchor is not None:
+            await adb(bind_starter_faction_officers_to_world_roster, session_id, scenario_key)
+
+        # Step 8: Hydrate opening hook deterministically inside one UnitOfWork.
+        hydrated = await adb(
+            hydrate_opening_hook,
+            session,
+            party,
+            hook_ctx,
+            is_child=is_child_embark,
+            persist_db=True,
+        )
+        if is_random_archetype_req:
+            await adb(db.update_session, session_id, extra={"selected_starting_hook_id": clean_hook_low})
+            if not isinstance(session.get("extra"), dict):
+                session["extra"] = {}
+            session["extra"]["selected_starting_hook_id"] = clean_hook_low
+            session["selected_starting_hook_id"] = clean_hook_low
+        elif not is_explicit_hook_req:
+            await adb(db.update_session, session_id, extra={"selected_starting_hook_id": None})
+            session.pop("selected_starting_hook_id", None)
+            if isinstance(session.get("extra"), dict):
+                session["extra"].pop("selected_starting_hook_id", None)
+        if hydrated.prop_results and char_row:
+            inv = await adb(db.get_inventory, canonical_id, char=char_row)
+            party = [(dict(char_row), inv)]
+
+        pending_tc_delta = int(getattr(getattr(hydrated, "tactical", None), "threat_clock_delta_pending", 0) or 0)
+        opening_weather_policy = str(hook_ctx.get("weather_policy") or "live")
+
         async def _run_eager_ch1_plan(sq_qid: str) -> Any:
             try:
                 from mechanics.narrative.quests.chapter_plan import compile_or_apply_eager_quest_plan
@@ -433,9 +579,95 @@ async def start_adventure(
                 log.debug("Ch.1 eager ChapterPlan skipped: %s", _bg_plan_err)
                 return None
 
-        if schedule_chapter_plan:
+        # Step 9 + 9b + 10: Prologue (default) or Chapter 1 Story Quest, threat clock delta, opening scene generation.
+        if not eff_skip_prologue:
+            from game_engine.quests import quest_lifecycle as _ql_mod
+            from mechanics.narrative.quests.prologue_compiler import (
+                compile_prologue_dossier,
+                polish_prologue_beats,
+            )
+
+            # Register default deferred Anomalous Watch hook when no explicit hook is configured.
+            if _ql_mod.get_post_prologue_promotion_hook() is None:
+                _ql_mod.register_post_prologue_promotion_hook(_ql_mod.run_deferred_anomalous_watch_roll)
+
+            # Defer opening hook Threat Clock delta until Prologue -> Chapter 1 promotion.
+            pending_extra = {
+                "campaign_phase": "prologue",
+                "campaign_end_goals_veiled": True,
+                "pending_ch1_threat_clock_delta": pending_tc_delta if pending_tc_delta > 0 else None,
+            }
+            await adb(db.update_session, session_id, extra=pending_extra)
+            session.update(pending_extra)
+            if not isinstance(session.get("extra"), dict):
+                session["extra"] = {}
+            session["extra"].update(pending_extra)
+
+            pro_dossier = await adb(
+                compile_prologue_dossier,
+                session_id,
+                session,
+                hook_ctx,
+                hydrated=hydrated,
+                lang=narration_language,
+                turn_number=0,
+            )
+            pro_qid = str((pro_dossier or {}).get("quest_id") or "")
+
+            if schedule_chapter_plan and pro_qid:
+                from services.task_supervisor import task_supervisor
+
+                with active_turn_timer(None):
+                    polish_task = task_supervisor.spawn(
+                        polish_prologue_beats(
+                            session_id,
+                            pro_qid,
+                            pro_dossier,
+                            hook_ctx,
+                            timeout_seconds=12.0,
+                            max_tokens=700,
+                        ),
+                        name=f"polish_prologue_{session_id}",
+                        drain_on_shutdown=False,
+                    )
+                    prewarm_task = task_supervisor.spawn(
+                        _ql_mod.prewarm_chapter_ahead(
+                            session_id,
+                            current_chapter=0,
+                            target_chapter=1,
+                        ),
+                        name=f"prewarm_ch1_from_prologue_{session_id}",
+                        drain_on_shutdown=False,
+                    )
+                    _ = prewarm_task
+                try:
+                    scene = await game_engine.generate_opening_scene(
+                        session, party, hook_ctx=hook_ctx, hydrated=hydrated
+                    )
+                    try:
+                        await polish_task
+                    except Exception as _pol_err:
+                        log.debug("Prologue beat polish skipped: %s", _pol_err)
+                finally:
+                    if not polish_task.done():
+                        polish_task.cancel()
+                        await asyncio.gather(polish_task, return_exceptions=True)
+            else:
+                scene = await game_engine.generate_opening_scene(
+                    session, party, hook_ctx=hook_ctx, hydrated=hydrated
+                )
+        elif schedule_chapter_plan:
             sq_ch1 = await adb(game_engine.ensure_story_quest_exists, session)
             sq_qid = str((sq_ch1 or {}).get("quest_id") or "")
+            if pending_tc_delta > 0 and sq_ch1:
+                from mechanics.narrative.quests.heat_engine import apply_opening_hook_heat_delta
+                await adb(
+                    apply_opening_hook_heat_delta,
+                    session_id,
+                    pending_tc_delta,
+                    current_day=int(session.get("current_day") or 1),
+                    current_minute=int(session.get("current_minute") or 480),
+                )
             if sq_qid:
                 from services.task_supervisor import task_supervisor
                 with active_turn_timer(None):
@@ -445,7 +677,9 @@ async def start_adventure(
                         drain_on_shutdown=False,
                     )
                 try:
-                    scene = await game_engine.generate_opening_scene(session, party)
+                    scene = await game_engine.generate_opening_scene(
+                        session, party, hook_ctx=hook_ctx, hydrated=hydrated
+                    )
                     eager_plan = await eager_task
                 finally:
                     if not eager_task.done():
@@ -453,20 +687,44 @@ async def start_adventure(
                         await asyncio.gather(eager_task, return_exceptions=True)
                 if eager_plan:
                     try:
-                        from mechanics.narrative.quests.chapter_plan import apply_chapter_plan_to_dossier
-                        await adb(
-                            apply_chapter_plan_to_dossier,
-                            session_id,
-                            sq_qid,
-                            eager_plan,
-                            preserve_non_generic_title=True,
-                        )
+                        if isinstance(eager_plan, dict) and eager_plan.get("_kind") == "situation_phrasing" and isinstance(eager_plan.get("plan"), dict):
+                            from mechanics.narrative.quests.situation_phrasing import persist_situation_phrasing_plan_sync
+                            await adb(
+                                persist_situation_phrasing_plan_sync,
+                                session_id,
+                                sq_qid,
+                                eager_plan["plan"],
+                                preserve_non_generic_title=True,
+                            )
+                        else:
+                            from mechanics.narrative.quests.chapter_plan import apply_chapter_plan_to_dossier
+                            await adb(
+                                apply_chapter_plan_to_dossier,
+                                session_id,
+                                sq_qid,
+                                eager_plan,
+                                preserve_non_generic_title=True,
+                            )
                     except Exception as _apply_plan_err:
                         log.debug("Ch.1 eager ChapterPlan apply skipped: %s", _apply_plan_err)
             else:
-                scene = await game_engine.generate_opening_scene(session, party)
+                scene = await game_engine.generate_opening_scene(
+                    session, party, hook_ctx=hook_ctx, hydrated=hydrated
+                )
         else:
-            scene = await game_engine.generate_opening_scene(session, party)
+            scene = await game_engine.generate_opening_scene(
+                session, party, hook_ctx=hook_ctx, hydrated=hydrated
+            )
+            if pending_tc_delta > 0:
+                from mechanics.narrative.quests.heat_engine import apply_opening_hook_heat_delta
+                await adb(
+                    apply_opening_hook_heat_delta,
+                    session_id,
+                    pending_tc_delta,
+                    current_day=int(session.get("current_day") or 1),
+                    current_minute=int(session.get("current_minute") or 480),
+                )
+        # Step 11: Commit opening scene preserving authoritative enemies, cast, and weather policy.
         committed = await _get_turn_service().commit_opening_scene(
             session_id,
             session,
@@ -474,6 +732,7 @@ async def start_adventure(
             scene,
             char_row=char_row,
             scenario_key=scenario_key,
+            weather_policy=opening_weather_policy,
         )
         scene = committed["scene"]
         if existing_in_slot:
@@ -519,6 +778,7 @@ async def commit_opening_scene(
     *,
     char_row: Optional[Dict[str, Any]] = None,
     scenario_key: Optional[str] = None,
+    weather_policy: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Single source of truth for persisting a Turn-0 opening scene (embark and retry)."""
     if getattr(scene, "model_dump", None):
@@ -534,6 +794,29 @@ async def commit_opening_scene(
     raw_choices, narrative, scene_title, partner_arg, npcs_arg = game_engine.extract_scene_fields(
         scene, session=sess_dict
     )
+    deduped_npcs: List[Any] = []
+    seen_npc_names: set[str] = set()
+    for npc_item in (npcs_arg or []):
+        npc_nm = str(game_engine._get_npc_name(npc_item) or "").strip()
+        npc_key = npc_nm.lower()
+        if npc_key and npc_key in seen_npc_names:
+            continue
+        if npc_key:
+            seen_npc_names.add(npc_key)
+        deduped_npcs.append(npc_item)
+    npcs_arg = deduped_npcs
+
+    is_non_combat = bool(scenario_data.is_non_combat_scenario(eff_scenario))
+    seeded_enemies = list(sess_dict.get("nearby_enemies") or []) if not is_non_combat else []
+    scene_enemies = scene.get("nearby_enemies")
+    if scene_enemies and not is_non_combat:
+        eff_enemies = list(scene_enemies)
+    elif seeded_enemies:
+        eff_enemies = seeded_enemies
+        scene["nearby_enemies"] = eff_enemies
+    else:
+        eff_enemies = []
+
     location = scene.get("location") or sess_dict.get("current_location") or ""
     _open_partners = (
         [partner_arg]
@@ -576,39 +859,47 @@ async def commit_opening_scene(
         raw_choices,
         [],
         location=location,
-        nearby_enemies=scene.get("nearby_enemies", []),
+        nearby_enemies=eff_enemies,
         current_npcs=npcs_arg,
         dialogue_partner=partner_arg,
         current_node_id=init_node_id,
         focal_point=scene.get("focal_point", ""),
     )
 
-    try:
-        from mechanics.system.calendar_context import sync_scene_outdoor_wetness
+    eff_weather_policy = str(
+        weather_policy
+        or scene.get("weather_policy")
+        or sess_dict.get("weather_policy")
+        or (sess_dict.get("extra") if isinstance(sess_dict.get("extra"), dict) else {}).get("weather_policy")
+        or "live"
+    ).strip().lower()
+    if eff_weather_policy != "indoor_sheltered":
+        try:
+            from mechanics.system.calendar_context import sync_scene_outdoor_wetness
 
-        _wet_sess = dict(sess_dict)
-        _wet_sess["current_location"] = location
-        if init_node_id:
-            _wet_sess["current_node_id"] = init_node_id
-        await adb(
-            sync_scene_outdoor_wetness,
-            session_id,
-            _wet_sess,
-            party=party,
-            present_npcs=npcs_arg or [],
-            in_combat=bool(scene.get("nearby_enemies")),
-            persist_db=True,
-        )
-    except (NameError, UnboundLocalError, ImportError):
-        raise
-    except Exception as _emb_wet_err:
-        logger.debug("Turn-0 outdoor wetness sync skipped for session %s: %s", session_id, _emb_wet_err)
+            _wet_sess = dict(sess_dict)
+            _wet_sess["current_location"] = location
+            if init_node_id:
+                _wet_sess["current_node_id"] = init_node_id
+            await adb(
+                sync_scene_outdoor_wetness,
+                session_id,
+                _wet_sess,
+                party=party,
+                present_npcs=npcs_arg or [],
+                in_combat=bool(eff_enemies),
+                persist_db=True,
+            )
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception as _emb_wet_err:
+            logger.debug("Turn-0 outdoor wetness sync skipped for session %s: %s", session_id, _emb_wet_err)
 
     lead_char = char_row if isinstance(char_row, dict) else (party[0][0] if party and isinstance(party[0][0], dict) else {})
     char_id = int(lead_char.get("id") or 0) if isinstance(lead_char, dict) else 0
     enemy_names = {
         game_engine._get_npc_name(e).lower()
-        for e in (scene.get("nearby_enemies") or [])
+        for e in eff_enemies
         if e
     }
     open_party_names: set[str] = set()

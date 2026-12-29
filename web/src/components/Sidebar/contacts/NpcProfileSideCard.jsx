@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { StatusEffectBadge } from '../character/CharacterSheet';
 import { getRelationshipTier } from '../codex/CodexPanel';
+import { getScandalPillMeta } from './scandalBadge';
 import NpcDossierBody, {
   defaultBulletRenderer as renderBulletPoints,
   isRedundantAgentTierGrade,
@@ -72,6 +73,7 @@ const NpcProfileSideCard = ({
   const isInParty = partyNpcNames.has(String(npc.name || '').toLowerCase());
   const anomTag = npc.anomalous_npc_tag || basic.anomalous_npc_tag || null;
   const isSpecialAgent = anomTag === 'special_agent';
+  const isFolkloreLocalTag = anomTag === 'folklore_local';
   const isCivilianTag = anomTag === 'civilian';
   const isDeceased = Boolean(
     npc.deceased ||
@@ -188,6 +190,11 @@ const NpcProfileSideCard = ({
                   ⚡ {t('codex.special_agent', 'Special Agent')}
                 </span>
               )}
+              {isFolkloreLocalTag && (
+                <span className="text-[9px] px-1.5 py-0.5 bg-amber-950/70 text-amber-200 rounded font-semibold uppercase border border-amber-700/50">
+                  ⛩️ {t('codex.spirit_resident_tag', 'Spirit Resident')}
+                </span>
+              )}
               {isCivilianTag && (
                 <span className="text-[9px] px-1.5 py-0.5 bg-slate-900/80 text-slate-300 rounded font-semibold uppercase border border-slate-700/60">
                   {t('codex.civilian', 'Civilian')}
@@ -298,8 +305,24 @@ const NpcProfileSideCard = ({
 
         {/* Relationship Tier + Affinity Meter */}
         <div className="space-y-1">
-          <div className="flex items-center justify-between text-xs">
-            <span className={`font-bold ${tier.color}`}>{tier.label}</span>
+          <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className={`font-bold ${tier.color}`}>{tier.label}</span>
+              {(() => {
+                const scandalPill = getScandalPillMeta(npc.scandal_status, t);
+                if (!scandalPill) return null;
+                return (
+                  <span
+                    title={scandalPill.tooltip}
+                    data-testid="profile-scandal-pill"
+                    data-scandal-state={scandalPill.key}
+                    className={`text-[9.5px] px-1.5 py-0.5 rounded font-semibold uppercase leading-tight whitespace-normal ${scandalPill.className}`}
+                  >
+                    {scandalPill.label}
+                  </span>
+                );
+              })()}
+            </div>
             <span className="font-mono text-[11px] font-semibold text-gray-300 tabular-nums">
               {score > 0 ? `+${score}` : score}
             </span>
@@ -317,7 +340,7 @@ const NpcProfileSideCard = ({
         {/* Summary Identity Chips */}
         {(() => {
           const rawGrade = basic.grade || npc.grade;
-          const showGradeChip = Boolean(rawGrade) && !isRedundantAgentTierGrade(rawGrade, isSpecialAgent);
+          const showGradeChip = Boolean(rawGrade) && !isRedundantAgentTierGrade(rawGrade, isSpecialAgent, isCivilianTag || isFolkloreLocalTag);
           const hasAnyChip = Boolean(
             showGradeChip ||
               ageLabel ||
@@ -388,6 +411,7 @@ const NpcProfileSideCard = ({
           isInParty={isInParty}
           isSpecialAgent={isSpecialAgent}
           isCivilianTag={isCivilianTag}
+          isFolkloreLocalTag={isFolkloreLocalTag}
           isDebugRevealed={isDebugRevealed}
           sourceKind={sourceKind}
           activeTab={activeTab}

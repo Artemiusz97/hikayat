@@ -467,12 +467,18 @@ def _scale_accepted_bid_excitement_deltas(
     excitement_res: dict[str, Any] | None,
     pre_meters: dict[str, int],
     perf_mult: float,
-) -> None:
-    """Scale accepted S3-S5 excitement gains cleanly by 0.85x (fail) or 1.20x (crit) without blocking execution."""
+    *,
+    player_gender: str = "Male",
+    partner_genders: dict[str, str] | None = None,
+) -> bool:
+    """Scale accepted S3-S5 excitement gains cleanly by 0.85x (fail) or 1.20x (crit) and promote newly reached climaxes."""
     if not isinstance(excitement_res, dict) or abs(float(perf_mult) - 1.0) < 1e-6:
-        return
-    exc_block = physical_state.get("excitement") if isinstance(physical_state.get("excitement"), dict) else {}
-    exc_actors = exc_block.get("actors") if isinstance(exc_block.get("actors"), dict) else {}
+        return False
+    exc_block = physical_state.setdefault("excitement", {}) if isinstance(physical_state, dict) else {}
+    exc_actors = exc_block.setdefault("actors", {}) if isinstance(exc_block, dict) else {}
+    climax_st = physical_state.setdefault("climax_state", {"player_climaxed": False, "partner_climaxed": False, "partner_climaxes": {}}) if isinstance(physical_state, dict) else {}
+    partner_climaxes = climax_st.setdefault("partner_climaxes", {}) if isinstance(climax_st, dict) else {}
+    promoted_any = False
 
     def _scaled_delta(raw_d: int) -> int:
         if raw_d <= 0:
@@ -481,6 +487,7 @@ def _scale_accepted_bid_excitement_deltas(
 
     p_name = str(excitement_res.get("player_name") or "").strip()
     raw_pd = int(excitement_res.get("player_delta") or 0)
+    is_fem_pl = "female" in str(player_gender or "").lower() or "woman" in str(player_gender or "").lower()
     if p_name and p_name in exc_actors and isinstance(exc_actors[p_name], dict) and raw_pd > 0:
         pre_pm = int(pre_meters.get(p_name.lower(), int(exc_actors[p_name].get("meter", 0) or 0) - raw_pd) or 0)
         new_pd = _scaled_delta(raw_pd)
@@ -490,8 +497,22 @@ def _scale_accepted_bid_excitement_deltas(
         exc_actors[p_name]["meter"] = new_pm
         excitement_res["player_delta"] = actual_pd
         excitement_res["player_meter"] = new_pm
+        if new_pm >= 100 and not bool(excitement_res.get("player_newly_climaxed")):
+            climax_st["player_climaxed"] = True
+            exc_actors[p_name]["climaxes_count"] = int(exc_actors[p_name].get("climaxes_count", 0) or 0) + 1
+            exc_actors[p_name]["just_climaxed"] = True
+            if is_fem_pl:
+                exc_actors[p_name]["meter"] = 35
+                exc_actors[p_name]["status"] = "💥 Climaxed (Hypersensitive)"
+            else:
+                exc_actors[p_name]["status"] = "💥 Climaxed (Spent)"
+            excitement_res["player_climaxed"] = True
+            excitement_res["player_newly_climaxed"] = True
+            promoted_any = True
 
     primary_partner = str(excitement_res.get("partner_name") or "").strip()
+    newly_list = list(excitement_res.get("newly_climaxed_partners") or [])
+    g_map = partner_genders or {}
     for pm_item in (excitement_res.get("partner_meters") or []):
         if not isinstance(pm_item, dict):
             continue
@@ -512,6 +533,21 @@ def _scale_accepted_bid_excitement_deltas(
         if pn.lower() == primary_partner.lower():
             excitement_res["partner_delta"] = actual_nd
             excitement_res["partner_meter"] = new_nm
+        if new_nm >= 100 and pn not in newly_list:
+            partner_climaxes[pn] = True
+            climax_st["partner_climaxed"] = True
+            pm_item["climaxed"] = True
+            if a_entry is not None:
+                a_entry["climaxes_count"] = int(a_entry.get("climaxes_count", 0) or 0) + 1
+                a_entry["just_climaxed"] = True
+                a_entry["status"] = "💥 Climax Reached!"
+            newly_list.append(pn)
+            excitement_res["partner_climaxed"] = True
+            excitement_res["partner_climaxes"] = dict(partner_climaxes)
+            promoted_any = True
+    if newly_list:
+        excitement_res["newly_climaxed_partners"] = newly_list
+    return promoted_any
 
 
 def _apply_pre_turn_direct_escalate_state(
@@ -536,6 +572,8 @@ def _apply_pre_turn_direct_escalate_state(
         derive_excitement_status_key,
         determine_clothing_exposure_roles,
         extract_blocking_garment_label,
+        resolve_scene_position,
+        sync_actor_postures_from_scene_position,
         transition_intimacy_stage,
     )
     from mechanics.social.drives import STAGE_KEY_MAP, STAGE_ORDER, normalize_stage_code
@@ -566,7 +604,8 @@ def _apply_pre_turn_direct_escalate_state(
 
     actors_dict = physical_state.setdefault("actors", {})
     p_key = (
-        find_player_actor_key(actors_dict, session_id=session_id)
+        find_player_actor_key(actors_dict, party=[(lead_char, [])] if lead_char else None, session_id=session_id)
+        or (match_actor_key(player_name, actors_dict) if player_name in actors_dict or any(str(k).strip().lower() == player_name.lower() for k in actors_dict) else "")
         or canonical_actor_key(player_name)
         or "player"
     )
@@ -578,6 +617,30 @@ def _apply_pre_turn_direct_escalate_state(
         expose_player_lower, expose_partner_lower = (False, True)
     elif tgt == "S5" and not (expose_player_lower or expose_partner_lower):
         expose_player_lower, expose_partner_lower = (True, True)
+
+    want_id_str = str((want or {}).get("want_id") or "").strip().lower()
+    want_lbl_str = str((want or {}).get("want_label") or "").strip().lower()
+    want_hint_text = f"{want_id_str} {want_lbl_str} {sub_hint}".strip()
+    resolved_esc_pos = ""
+    if tgt in ("S4", "S5"):
+        resolved_esc_pos = resolve_scene_position(
+            eff_act_type,
+            want_hint_text,
+            prev_position=str(physical_state.get("scene_position") or ""),
+        )
+        if not resolved_esc_pos:
+            resolved_esc_pos = "missionary" if tgt == "S5" else "reclining_foreplay"
+    elif tgt == "S3":
+        resolved_esc_pos = (
+            "seated_lap"
+            if any(k in want_hint_text for k in ("lap", "straddl", "cowgirl"))
+            else "reclining_foreplay"
+        )
+    elif tgt == "S2":
+        resolved_esc_pos = "embrace_standing"
+    if resolved_esc_pos:
+        physical_state["scene_position"] = resolved_esc_pos
+        flow["scene_position"] = resolved_esc_pos
 
     for ak in (p_key, n_key):
         entry = actors_dict.get(ak)
@@ -610,20 +673,11 @@ def _apply_pre_turn_direct_escalate_state(
             entry["posture"] = "embracing"
         elif tgt == "S3":
             entry["composure"] = "disheveled"
-            entry["posture"] = "straddling" if ak == n_key else "embracing"
             entry["posture_qualifier"] = ""
             apply_s3_garment_loosening(cloth)
         elif tgt in ("S4", "S5"):
             entry["composure"] = "disheveled"
             entry["posture_qualifier"] = ""
-            if tgt == "S4" and sub_hint == "oral_give":
-                entry["posture"] = "kneeling" if ak == p_key else "supine"
-            elif tgt == "S4" and sub_hint == "oral_receive":
-                entry["posture"] = "kneeling" if ak == n_key else "supine"
-            elif tgt == "S4" and sub_hint == "oral_mutual":
-                entry["posture"] = "lying"
-            else:
-                entry["posture"] = "straddling" if ak == n_key else "supine"
             apply_s3_garment_loosening(cloth)
             should_expose_lower = expose_player_lower if ak == p_key else expose_partner_lower
             if should_expose_lower:
@@ -638,7 +692,18 @@ def _apply_pre_turn_direct_escalate_state(
                         cloth[slot] = {**raw_slot, "state": "displaced"}
                     else:
                         cloth[slot] = "Displaced"
-        if session_id:
+
+    if resolved_esc_pos and tgt in ("S2", "S3", "S4", "S5"):
+        sync_actor_postures_from_scene_position(
+            physical_state,
+            resolved_esc_pos,
+            player_key=p_key,
+            partner_key=n_key,
+            contact_surface=str(physical_state.get("contact_surface") or flow.get("contact_surface") or ""),
+        )
+    for ak in (p_key, n_key):
+        entry = actors_dict.get(ak)
+        if session_id and isinstance(entry, dict):
             try:
                 upsert_actor_physical_state(session_id, ak, entry)
             except Exception:
@@ -1640,6 +1705,7 @@ def _resolve_pre_turn_drives_and_initiative(
                 stage=curr_stage,
                 demeanor_id=str(spot_contact.get("_resolved_demeanor_id") or "tender"),
                 dynamic_id=str(spot_contact.get("_resolved_dynamic_id") or "reciprocal"),
+                scene_position=str(phys.get("scene_position") or ""),
             )
             if z3_dir:
                 session["_pre_turn_drive_directive"] = z3_dir
@@ -4292,14 +4358,27 @@ def _run_pre_turn_phase_impl(
             session, party, _actions_for_display, new_partners=new_partners
         )
         if abs(_accepted_bid_perf_mult - 1.0) >= 1e-6 and isinstance(pre_intimate_res, dict):
-            _scale_accepted_bid_excitement_deltas(
+            _lead_g_scale = str(
+                (party[0][0].get("gender") if party and isinstance(party[0], (tuple, list)) and isinstance(party[0][0], dict) else (party[0].get("gender") if party and isinstance(party[0], dict) else "Male"))
+                or "Male"
+            )
+            _promoted_scaled = _scale_accepted_bid_excitement_deltas(
                 session.get("physical_state") if isinstance(session.get("physical_state"), dict) else {},
                 pre_intimate_res.get("excitement_res"),
                 _pre_step_meters,
                 _accepted_bid_perf_mult,
+                player_gender=_lead_g_scale,
             )
             if isinstance(pre_intimate_res.get("excitement_res"), dict):
                 session["_pre_turn_excitement_res"] = pre_intimate_res["excitement_res"]
+                if _promoted_scaled:
+                    from mechanics.intimacy.intimate_excitement import _build_climax_directives
+                    _phys_sc = session.get("physical_state") if isinstance(session.get("physical_state"), dict) else {}
+                    _pl_nm_sc = str(pre_intimate_res["excitement_res"].get("player_name") or "Player")
+                    _existing_pre_dirs = [d for d in (pre_intimate_res.get("directives") or []) if "CLIMAX DIRECTIVE" not in str(d)]
+                    _new_clim_dirs = _build_climax_directives(_pl_nm_sc, pre_intimate_res["excitement_res"], _phys_sc)
+                    _existing_pre_dirs.extend(_new_clim_dirs)
+                    pre_intimate_res["directives"] = _existing_pre_dirs
         if isinstance(pre_intimate_res, dict):
             _post_int_exc = pre_intimate_res.get("excitement_res") if isinstance(pre_intimate_res.get("excitement_res"), dict) else {}
             if _post_int_exc.get("active") and not _in_intimate_for_core:
@@ -4463,6 +4542,16 @@ def _run_pre_turn_phase_impl(
             _q_sp_sid = int(session["id"])
 
             def _eval_quest_encounter_spawner() -> Optional[tuple[list[dict], dict, bool]]:
+                from mechanics.narrative.quests.heat_engine import _is_v2_dossier
+                from mechanics.narrative.quests.situation_evaluator import (
+                    is_confrontational_action,
+                    is_private_or_restricted_climax_node,
+                )
+
+                _v2_nodes_by_id: Optional[dict[str, dict]] = None
+                _v2_confront_act = any(is_confrontational_action(a) for a in _act_dicts)
+                _enc_nid_str = str(_enc_nid or "").strip()
+
                 with db.UnitOfWork():
                     _q_dossiers = db.get_session_quest_dossiers(_q_sp_sid, status_stage="compiled") or []
                     for _qd in _q_dossiers:
@@ -4476,6 +4565,100 @@ def _run_pre_turn_phase_impl(
                         _c_loc = str(_climax.get("location") or "").strip().lower()
                         _c_target = str(_climax.get("target_npc") or "").strip().lower()
                         _talking_to_target = bool(_c_target) and any(_c_target in p or p in _c_target for p in _pre_turn_dialogue_partners)
+                        _is_rush_action = any(
+                            bool(a.get("rush_climax")) and str(a.get("quest_id") or "") == _qid
+                            for a in _act_dicts
+                        )
+                        _is_v2_qd = _is_v2_dossier(_qd)
+                        if _is_v2_qd:
+                            if _v2_nodes_by_id is None:
+                                _v2_nodes_by_id = {
+                                    str(n.get("node_id") or "").strip(): n
+                                    for n in (db.get_session_world_nodes(_q_sp_sid) or [])
+                                    if isinstance(n, dict) and n.get("node_id")
+                                }
+                            _sg_v2 = _climax.get("situation_graph") if isinstance(_climax.get("situation_graph"), dict) else {}
+                            _clx_sg_v2 = _sg_v2.get("climax") if isinstance(_sg_v2.get("climax"), dict) else {}
+                            _c_nid_v2 = str(_clx_sg_v2.get("node_id") or _climax.get("node_id") or "").strip()
+                            _culp_id_v2 = str(_clx_sg_v2.get("culprit_npc_id") or "").strip().lower()
+                            _is_priv_v2 = is_private_or_restricted_climax_node(
+                                _v2_nodes_by_id.get(_c_nid_v2),
+                                node_id=_c_nid_v2,
+                                nodes_by_id=_v2_nodes_by_id,
+                                climax_spec=_climax,
+                            )
+                            _in_c_loc_v2 = bool(_c_loc or _c_nid_v2) and _chk_loc_match(
+                                _enc_loc,
+                                str(_climax.get("location") or ""),
+                                session_id=_q_sp_sid,
+                                current_node_id=_enc_nid_str or None,
+                                target_node_id=_c_nid_v2 or None,
+                            )
+                            _has_explicit_target_v2 = any(
+                                str(a.get("target_npc") or a.get("target_npc_id") or a.get("combat_target") or "").strip()
+                                for a in _act_dicts
+                            )
+                            _act_targets_culp_v2 = bool(
+                                (_talking_to_target and not _has_explicit_target_v2)
+                                or any(
+                                    (_c_target and _c_target in str(a.get("target_npc") or a.get("combat_target") or a.get("label") or "").lower())
+                                    or (_culp_id_v2 and _culp_id_v2 == str(a.get("target_npc_id") or "").strip().lower())
+                                    for a in _act_dicts
+                                )
+                            )
+                            _v2_should_break = bool(
+                                _is_rush_action
+                                or (_in_c_loc_v2 and _is_priv_v2 and not _peaceful_dialogue_action)
+                                or (_v2_confront_act and _act_targets_culp_v2)
+                                or (
+                                    bool(_climax.get("is_unlocked"))
+                                    and _in_c_loc_v2
+                                    and (
+                                        any(
+                                            bool(a.get("is_climax_action"))
+                                            and str(a.get("quest_id") or "") == _qid
+                                            for a in _act_dicts
+                                        )
+                                        or not _climax.get("boss_escalation_only")
+                                    )
+                                )
+                            )
+                            if not _v2_should_break:
+                                continue
+                            if (
+                                not _climax.get("boss_defeated")
+                                and isinstance(_climax.get("boss_sheet"), dict)
+                            ):
+                                if not _climax.get("is_unlocked"):
+                                    try:
+                                        from game_engine.quests.quest_turn_resolver import evaluate_nonlinear_leads_and_climax_gate as _eval_rush
+                                        _eval_rush(_q_sp_sid, _qid, rush_climax=True)
+                                        _qd_rushed = db.get_quest_dossier(_q_sp_sid, _qid)
+                                        if _qd_rushed and isinstance(_qd_rushed.get("climax_spec"), dict):
+                                            _climax = _qd_rushed["climax_spec"]
+                                    except (NameError, UnboundLocalError, ImportError):
+                                        raise
+                                    except Exception as _rush_exc:
+                                        log.warning("v2 organic sequence-break failed for %s: %s", _qid, _rush_exc, exc_info=True)
+                                _boss_unit = dict(_climax["boss_sheet"])
+                                try:
+                                    from mechanics.narrative.scene.dossier_compiler import hydrate_boss_sheet_from_quest_blueprint
+                                    _boss_unit = hydrate_boss_sheet_from_quest_blueprint(_boss_unit, _q_row)
+                                except Exception:
+                                    pass
+                                _boss_unit["linked_quest_id"] = _qid
+                                _reinf_units = []
+                                for _rf in (_climax.get("reinforcements") or []):
+                                    if isinstance(_rf, dict) and int(_rf.get("hp", 1) or 1) > 0:
+                                        _rf_copy = dict(_rf)
+                                        _rf_copy["linked_quest_id"] = _qid
+                                        _reinf_units.append(_rf_copy)
+                                return (
+                                    [_boss_unit] + _reinf_units,
+                                    {"quest_id": _qid, "is_climax_boss": True},
+                                    True,
+                                )
+                            continue
                         _has_incomplete_main = any(
                             isinstance(_ms, dict)
                             and not _ms.get("is_climax_stage")
@@ -4484,10 +4667,6 @@ def _run_pre_turn_phase_impl(
                         )
                         _boss_raw_cur = _climax.get("boss_sheet") if isinstance(_climax.get("boss_sheet"), dict) else {}
                         _already_rushed_climax = bool(_boss_raw_cur.get("rushed_un_nerfed"))
-                        _is_rush_action = any(
-                            bool(a.get("rush_climax")) and str(a.get("quest_id") or "") == _qid
-                            for a in _act_dicts
-                        )
                         if _has_incomplete_main and not _is_rush_action and not _already_rushed_climax:
                             continue
                         _climax_escalated = bool(

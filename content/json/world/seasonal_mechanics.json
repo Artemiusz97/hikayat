@@ -3976,6 +3976,7 @@
           "sweet",
           "chilled"
         ],
+        "thermal_effect": "cooling",
         "purpose_tags": [
           "health",
           "mana"
@@ -4084,6 +4085,7 @@
           "bakery",
           "luxury"
         ],
+        "morale_boost": true,
         "purpose_tags": [
           "health",
           "buff"
@@ -4291,6 +4293,7 @@
           "warm",
           "spiced"
         ],
+        "thermal_effect": "warming",
         "purpose_tags": [
           "health",
           "mana"
@@ -4653,6 +4656,7 @@
         "taste_tags": [
           "sweet"
         ],
+        "morale_boost": true,
         "purpose_tags": [
           "gift",
           "morale"

@@ -7,7 +7,7 @@ import logging
 import sqlite3
 import threading
 import time
-from typing import Any
+from typing import Any, Mapping, Sequence
 from ..core import (UnitOfWork, get_conn, is_in_readonly_uow, uow_cache_get, uow_cache_set, uow_fast_copy)
 from .contacts_enrichment import _enrich_contact_basic_info, _is_empty_info_val, _merge_basic_info_safely
 from .households_factions import _parse_contact_member_row, _parse_household_row, get_factions, get_household_by_id
@@ -85,6 +85,130 @@ def _is_child_contact_record(
     return _is_child_contact_age(
         _resolve_contact_age_group(info, role=role, race=race, scen_key=scen_key)
     )
+
+
+def _has_valid_intrinsic_profile(info: Any) -> bool:
+    return (
+        isinstance(info, dict)
+        and isinstance(info.get("intrinsic_profile"), dict)
+        and isinstance(info["intrinsic_profile"].get("stats"), dict)
+        and bool(info["intrinsic_profile"].get("intrinsic_level"))
+    )
+
+
+def _compute_intrinsic_profile_for_record(
+    npc_id: str,
+    name: str,
+    info: Mapping[str, Any] | None,
+    *,
+    race: str = "",
+    traits: Sequence[str] = (),
+    world_seed: int = 0,
+    scenario: str = "fantasy",
+    top_record: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    from mechanics.attributes import generate_npc_intrinsic_profile
+    import mechanics.characters.rosters.roster_tags as _rt
+
+    binfo = info if isinstance(info, Mapping) else {}
+    rec = top_record if isinstance(top_record, Mapping) else {}
+    eff_nid = str(npc_id or rec.get("npc_id") or name or "npc").strip().lower().replace(" ", "_")
+    role = str(
+        rec.get("role")
+        or rec.get("occupation")
+        or binfo.get("role")
+        or binfo.get("occupation")
+        or ""
+    ).strip()
+    grade = str(rec.get("grade") or binfo.get("grade") or "").strip()
+    faction_rank = int(rec.get("faction_rank") or binfo.get("faction_rank") or 0)
+    agent_tier = int(rec.get("agent_tier") or binfo.get("agent_tier") or 0)
+    eff_race = str(race or rec.get("race") or binfo.get("race") or "human").strip() or "human"
+    srt = str(rec.get("social_role_type") or binfo.get("social_role_type") or "").strip()
+    is_fam = bool(rec.get("is_adult_family") or binfo.get("is_adult_family"))
+    age_group = _rt.normalize_age_group(rec.get("age_group") or binfo.get("age_group")) or _rt.derive_age_group(
+        grade=grade,
+        role=role,
+        social_role_type=srt,
+        scen_key=scenario,
+        is_family=is_fam,
+        agent_tier=agent_tier,
+    )
+    tag_low = str(rec.get("anomalous_npc_tag") or binfo.get("anomalous_npc_tag") or "").strip().lower()
+    is_sa = bool(
+        agent_tier > 0
+        or rec.get("is_special_agent")
+        or binfo.get("is_special_agent")
+        or tag_low == "special_agent"
+    )
+    is_anom_ent = bool(
+        rec.get("is_anomalous_entity")
+        or binfo.get("is_anomalous_entity")
+        or tag_low == "anomaly_entity"
+    )
+    is_folk_loc = bool(
+        rec.get("is_folklore_local")
+        or binfo.get("is_folklore_local")
+        or tag_low == "folklore_local"
+    )
+    entity_type = str(
+        rec.get("entity_type")
+        or binfo.get("entity_type")
+        or ("special_agent" if is_sa else "civilian")
+    ).strip().lower()
+    if entity_type not in ("civilian", "special_agent", "minion", "standard", "elite", "miniboss", "boss"):
+        entity_type = "special_agent" if is_sa else "civilian"
+    raw_override = rec.get("override_level") or binfo.get("override_level")
+    override_level = int(raw_override) if raw_override is not None else None
+    clean_traits = tuple(str(t).strip() for t in (traits or ()) if str(t or "").strip())
+
+    return generate_npc_intrinsic_profile(
+        eff_nid,
+        world_seed=int(world_seed or 0),
+        role=role,
+        grade=grade,
+        faction_rank=faction_rank,
+        agent_tier=agent_tier,
+        age_group=age_group,
+        race=eff_race,
+        traits=clean_traits,
+        is_unique_proprietor=bool(rec.get("is_unique_proprietor") or binfo.get("is_unique_proprietor")),
+        has_hidden_secret=bool(rec.get("has_hidden_secret") or binfo.get("hidden_secret") or binfo.get("has_hidden_secret")),
+        is_hidden_awakened=bool(rec.get("is_hidden_awakened") or binfo.get("hidden_awakened") or binfo.get("is_hidden_awakened")),
+        is_anomalous_entity=is_anom_ent,
+        is_folklore_local=is_folk_loc,
+        entity_type=entity_type,
+        scenario=scenario,
+        override_level=override_level,
+        long_lived_race_tokens=_rt.LONG_LIVED_RACE_TOKENS,
+    )
+
+
+def _ensure_info_intrinsic_profile(
+    info: dict[str, Any],
+    *,
+    npc_id: str,
+    name: str,
+    race: str = "",
+    traits: Sequence[str] = (),
+    world_seed: int = 0,
+    scenario: str = "fantasy",
+    top_record: Mapping[str, Any] | None = None,
+) -> tuple[dict[str, Any], bool]:
+    if _has_valid_intrinsic_profile(info):
+        return dict(info["intrinsic_profile"]), False
+    prof = _compute_intrinsic_profile_for_record(
+        npc_id,
+        name,
+        info,
+        race=race,
+        traits=traits,
+        world_seed=world_seed,
+        scenario=scenario,
+        top_record=top_record,
+    )
+    info["intrinsic_profile"] = prof
+    return prof, True
 
 
 def _apply_child_contact_read_guard(d: dict[str, Any], scen_key: str) -> None:
@@ -714,6 +838,16 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                 if cur_prof.get("had_first_time_with_player"):
                     ret_app["had_first_time_with_player"] = cur_prof["had_first_time_with_player"]
 
+            _w_seed_upd = db.get_session_world_seed(session_id, session=sess) if session_id else 0
+            _ensure_info_intrinsic_profile(
+                cur_info,
+                npc_id=final_npc_id,
+                name=final_name,
+                race=cur_race,
+                traits=clean_traits,
+                world_seed=_w_seed_upd,
+                scenario=scen,
+            )
             _cur_info_json = json.dumps(cur_info)
             _clean_traits_json = json.dumps(clean_traits)
             _clean_prefs_json = json.dumps(clean_prefs)
@@ -954,6 +1088,16 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                           "past_intimate_history", "past_intimate_entries"):
                     app_dict.pop(k, None)
 
+            _w_seed_ins = db.get_session_world_seed(session_id, session=sess) if session_id else 0
+            _ensure_info_intrinsic_profile(
+                info,
+                npc_id=final_npc_id,
+                name=name,
+                race=cur_race,
+                traits=clean_traits,
+                world_seed=_w_seed_ins,
+                scenario=scen,
+            )
             cursor = conn.execute(
                 """INSERT INTO contacts (session_id, character_id, npc_id, name, basic_info_json,
                                           relationship_score, track, unlocked_traits_json, preferences_json, race, gender, appearance_json, intimate_memories_json, rel_history_json, emotional_tone, open_thread, intimate_profile_json, household_role, created_at, updated_at)
@@ -1283,27 +1427,35 @@ def _load_contact_enrichment_bundle(
             return uow_fast_copy(cached)
     scen_key = "fantasy"
     scene_narrative = ""
+    world_seed_val = int(session_id or 0)
     anomalous_roster_by_key: dict[str, dict] = {}
     try:
         hit_cm, cached_cm = uow_cache_get(("session_contact_enrich_meta", int(session_id)), conn=conn)
         extra_raw_val = None
-        if hit_cm and isinstance(cached_cm, tuple) and len(cached_cm) == 3:
+        if hit_cm and isinstance(cached_cm, tuple) and len(cached_cm) == 4:
+            scen_val, narr_val, extra_raw_val, ws_val = cached_cm
+            scen_key = scen_val or "fantasy"
+            scene_narrative = narr_val or ""
+            world_seed_val = int(ws_val if ws_val is not None else (session_id or 0))
+        elif hit_cm and isinstance(cached_cm, tuple) and len(cached_cm) == 3:
             scen_val, narr_val, extra_raw_val = cached_cm
             scen_key = scen_val or "fantasy"
             scene_narrative = narr_val or ""
         else:
             s_row = conn.execute(
-                "SELECT scenario, narrative, extra_json FROM sessions WHERE id=?",
+                "SELECT scenario, narrative, extra_json, world_seed FROM sessions WHERE id=?",
                 (session_id,),
             ).fetchone()
             if s_row:
                 scen_key = s_row["scenario"] or "fantasy"
                 scene_narrative = s_row["narrative"] or ""
                 extra_raw_val = s_row["extra_json"]
+                raw_ws = s_row["world_seed"] if "world_seed" in s_row.keys() else None
+                world_seed_val = int(raw_ws) if raw_ws is not None else int(session_id or 0)
                 if session_id:
                     uow_cache_set(
                         ("session_contact_enrich_meta", int(session_id)),
-                        (scen_key, scene_narrative, extra_raw_val or "{}"),
+                        (scen_key, scene_narrative, extra_raw_val or "{}", world_seed_val),
                         conn=conn,
                     )
         if extra_raw_val:
@@ -1391,6 +1543,7 @@ def _load_contact_enrichment_bundle(
         "factions": factions_cache,
         "faction_names": faction_names_cache,
         "lorebook_by_name": lorebook_by_name,
+        "world_seed": world_seed_val,
         "narrative_loaded": True,
     }
     bundle = (scen_key, scene_narrative, enrichment_ctx)
@@ -1582,12 +1735,22 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
                 scenario=scen_key, narrative_text=scene_narrative,
                 preloaded_enrichment=enrichment_ctx,
             )
-            # Keep get_contacts() read-only; do not persist enriched_info back on read.
-            d["basic_info"] = enriched_info
             try:
                 raw_traits = json.loads(d.get("unlocked_traits_json") or "[]")
             except Exception:
                 raw_traits = []
+            c_ws = int((enrichment_ctx or {}).get("world_seed") or session_id or 0)
+            _ensure_info_intrinsic_profile(
+                enriched_info,
+                npc_id=c_nid or c_name,
+                name=c_name,
+                race=str(d.get("race") or enriched_info.get("race") or ""),
+                traits=raw_traits if isinstance(raw_traits, list) else (),
+                world_seed=c_ws,
+                scenario=scen_key,
+            )
+            # Keep get_contacts() read-only; do not persist enriched_info or cache writes on read.
+            d["basic_info"] = enriched_info
             try:
                 raw_prefs = json.loads(d.get("preferences_json") or "[]")
             except Exception:
@@ -2261,6 +2424,10 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
     except Exception:
         raw_info = {}
 
+    try:
+        raw_traits = json.loads(d.get("unlocked_traits_json") or "[]")
+    except Exception:
+        raw_traits = []
     with get_conn() as conn:
         scen_key, scene_narrative, enrichment_ctx = _load_contact_enrichment_bundle(conn, session_id)
         enriched_info = _enrich_contact_basic_info(
@@ -2268,11 +2435,17 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
             scenario=scen_key, narrative_text=scene_narrative,
             preloaded_enrichment=enrichment_ctx,
         )
+        c_ws = int((enrichment_ctx or {}).get("world_seed") or session_id or 0)
+        _ensure_info_intrinsic_profile(
+            enriched_info,
+            npc_id=str(d.get("npc_id") or d.get("name") or ""),
+            name=str(d.get("name") or ""),
+            race=str(d.get("race") or enriched_info.get("race") or ""),
+            traits=raw_traits if isinstance(raw_traits, list) else (),
+            world_seed=c_ws,
+            scenario=scen_key,
+        )
     d["basic_info"] = enriched_info
-    try:
-        raw_traits = json.loads(d.get("unlocked_traits_json") or "[]")
-    except Exception:
-        raw_traits = []
     try:
         raw_prefs = json.loads(d.get("preferences_json") or "[]")
     except Exception:
@@ -2537,3 +2710,225 @@ def get_session_active_social_ties(session_id: int) -> list[dict[str, Any]]:
             (int(session_id),),
         ).fetchall()
         return [dict(r) for r in rows]
+
+
+def resolve_npc_intrinsic_profile(
+    session_id: int,
+    npc_or_key: str | Mapping[str, Any],
+    *,
+    scenario: str = "",
+    persist: bool = True,
+) -> dict[str, Any]:
+    """Resolve an NPC's intrinsic profile, caching on `contacts` and `world_roster` only.
+
+    For `school_directory` rows (which have no `basic_info_json` column) and inside
+    `ReadUnitOfWork()`, computes the deterministic profile lazily without any SQL writes.
+    """
+    sid = int(session_id or 0)
+    eff_scen = str(scenario or "").strip()
+    if not eff_scen and sid:
+        meta = db.get_session_meta(sid)
+        if isinstance(meta, Mapping) and meta.get("scenario"):
+            eff_scen = str(meta.get("scenario") or "").strip()
+    if not eff_scen:
+        eff_scen = "fantasy"
+
+    world_seed = db.get_session_world_seed(sid) if sid else 0
+
+    def _parse_json_obj(raw: Any) -> dict[str, Any]:
+        if isinstance(raw, dict):
+            return dict(raw)
+        if isinstance(raw, Mapping):
+            return dict(raw)
+        if isinstance(raw, str) and raw.strip():
+            try:
+                parsed = json.loads(raw)
+                return dict(parsed) if isinstance(parsed, dict) else {}
+            except Exception:
+                return {}
+        return {}
+
+    def _parse_json_arr(raw: Any) -> list[str]:
+        if isinstance(raw, (list, tuple)):
+            return [str(x).strip() for x in raw if str(x or "").strip()]
+        if isinstance(raw, str) and raw.strip():
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, list):
+                    return [str(x).strip() for x in parsed if str(x or "").strip()]
+            except Exception:
+                return []
+        return []
+
+    def _cache_on_contacts_and_roster(
+        conn: sqlite3.Connection,
+        clean_id: str,
+        clean_name: str,
+        prof: dict[str, Any],
+    ) -> None:
+        if not persist or not sid or is_in_readonly_uow():
+            return
+        now = time.time()
+        c_rows = conn.execute(
+            "SELECT id, basic_info_json FROM contacts WHERE session_id = ? AND (LOWER(npc_id) = ? OR LOWER(name) = ?)",
+            (sid, clean_id, clean_name),
+        ).fetchall()
+        for cr in c_rows:
+            b_obj = _parse_json_obj(cr["basic_info_json"])
+            if not _has_valid_intrinsic_profile(b_obj):
+                b_obj["intrinsic_profile"] = prof
+                conn.execute(
+                    "UPDATE contacts SET basic_info_json = ?, updated_at = ? WHERE id = ?",
+                    (json.dumps(b_obj), now, cr["id"]),
+                )
+        try:
+            wr_rows = conn.execute(
+                "SELECT id, basic_info_json FROM world_roster WHERE session_id = ? AND (LOWER(npc_id) = ? OR LOWER(name) = ?)",
+                (sid, clean_id, clean_name),
+            ).fetchall()
+            for wr in wr_rows:
+                w_obj = _parse_json_obj(wr["basic_info_json"])
+                if not _has_valid_intrinsic_profile(w_obj):
+                    w_obj["intrinsic_profile"] = prof
+                    conn.execute(
+                        "UPDATE world_roster SET basic_info_json = ?, updated_at = ? WHERE id = ?",
+                        (json.dumps(w_obj), now, wr["id"]),
+                    )
+        except sqlite3.OperationalError:
+            pass
+
+    if isinstance(npc_or_key, Mapping):
+        rec = dict(npc_or_key)
+        raw_basic = _parse_json_obj(rec.get("basic_info") if rec.get("basic_info") is not None else rec.get("basic_info_json"))
+        if _has_valid_intrinsic_profile(raw_basic):
+            return dict(raw_basic["intrinsic_profile"])
+
+        nm = str(rec.get("name") or "").strip()
+        nid = str(rec.get("npc_id") or nm).strip().lower().replace(" ", "_")
+        clean_name = nm.lower() if nm else nid.replace("_", " ")
+        traits_val = _parse_json_arr(rec.get("traits") or rec.get("unlocked_traits") or raw_basic.get("traits"))
+
+        if sid and (nid or clean_name):
+            with get_conn() as conn:
+                c_row = conn.execute(
+                    "SELECT id, basic_info_json FROM contacts WHERE session_id = ? AND (LOWER(npc_id) = ? OR LOWER(name) = ?) ORDER BY id DESC LIMIT 1",
+                    (sid, nid, clean_name),
+                ).fetchone()
+                if c_row:
+                    c_info = _parse_json_obj(c_row["basic_info_json"])
+                    if _has_valid_intrinsic_profile(c_info):
+                        return dict(c_info["intrinsic_profile"])
+                try:
+                    wr_row = conn.execute(
+                        "SELECT id, basic_info_json FROM world_roster WHERE session_id = ? AND (LOWER(npc_id) = ? OR LOWER(name) = ?) ORDER BY id ASC LIMIT 1",
+                        (sid, nid, clean_name),
+                    ).fetchone()
+                except sqlite3.OperationalError:
+                    wr_row = None
+                if wr_row:
+                    w_info = _parse_json_obj(wr_row["basic_info_json"])
+                    if _has_valid_intrinsic_profile(w_info):
+                        return dict(w_info["intrinsic_profile"])
+
+                prof = _compute_intrinsic_profile_for_record(
+                    nid,
+                    nm or nid,
+                    raw_basic,
+                    race=str(rec.get("race") or raw_basic.get("race") or ""),
+                    traits=traits_val,
+                    world_seed=world_seed,
+                    scenario=eff_scen,
+                    top_record=rec,
+                )
+                _cache_on_contacts_and_roster(conn, nid, clean_name, prof)
+                return prof
+
+        return _compute_intrinsic_profile_for_record(
+            nid,
+            nm or nid,
+            raw_basic,
+            race=str(rec.get("race") or raw_basic.get("race") or ""),
+            traits=traits_val,
+            world_seed=world_seed,
+            scenario=eff_scen,
+            top_record=rec,
+        )
+
+    needle = str(npc_or_key or "").strip()
+    clean_id = needle.lower().replace(" ", "_")
+    clean_name = needle.lower()
+
+    if sid and needle:
+        with get_conn() as conn:
+            c_row = conn.execute(
+                "SELECT id, npc_id, name, basic_info_json, unlocked_traits_json, race FROM contacts WHERE session_id = ? AND (LOWER(npc_id) = ? OR LOWER(name) = ?) ORDER BY id DESC LIMIT 1",
+                (sid, clean_id, clean_name),
+            ).fetchone()
+            if c_row:
+                c_info = _parse_json_obj(c_row["basic_info_json"])
+                if _has_valid_intrinsic_profile(c_info):
+                    return dict(c_info["intrinsic_profile"])
+                prof = _compute_intrinsic_profile_for_record(
+                    str(c_row["npc_id"] or clean_id),
+                    str(c_row["name"] or needle),
+                    c_info,
+                    race=str(c_row["race"] or c_info.get("race") or ""),
+                    traits=_parse_json_arr(c_row["unlocked_traits_json"]),
+                    world_seed=world_seed,
+                    scenario=eff_scen,
+                )
+                _cache_on_contacts_and_roster(conn, str(c_row["npc_id"] or clean_id).lower(), str(c_row["name"] or needle).lower(), prof)
+                return prof
+
+            try:
+                wr_row = conn.execute(
+                    "SELECT * FROM world_roster WHERE session_id = ? AND (LOWER(npc_id) = ? OR LOWER(name) = ?) ORDER BY id ASC LIMIT 1",
+                    (sid, clean_id, clean_name),
+                ).fetchone()
+            except sqlite3.OperationalError:
+                wr_row = None
+            if wr_row:
+                wr_dict = dict(wr_row)
+                w_info = _parse_json_obj(wr_dict.get("basic_info_json"))
+                if _has_valid_intrinsic_profile(w_info):
+                    return dict(w_info["intrinsic_profile"])
+                prof = _compute_intrinsic_profile_for_record(
+                    str(wr_dict.get("npc_id") or clean_id),
+                    str(wr_dict.get("name") or needle),
+                    w_info,
+                    race=str(wr_dict.get("race") or w_info.get("race") or ""),
+                    traits=_parse_json_arr(wr_dict.get("traits_json")),
+                    world_seed=world_seed,
+                    scenario=eff_scen,
+                    top_record=wr_dict,
+                )
+                _cache_on_contacts_and_roster(conn, str(wr_dict.get("npc_id") or clean_id).lower(), str(wr_dict.get("name") or needle).lower(), prof)
+                return prof
+
+            try:
+                sd_row = conn.execute(
+                    "SELECT * FROM school_directory WHERE session_id = ? AND (LOWER(npc_id) = ? OR LOWER(name) = ?) ORDER BY id ASC LIMIT 1",
+                    (sid, clean_id, clean_name),
+                ).fetchone()
+            except sqlite3.OperationalError:
+                sd_row = None
+            if sd_row:
+                sd_dict = dict(sd_row)
+                return _compute_intrinsic_profile_for_record(
+                    str(sd_dict.get("npc_id") or clean_id),
+                    str(sd_dict.get("name") or needle),
+                    {},
+                    race=str(sd_dict.get("race") or ""),
+                    traits=(),
+                    world_seed=world_seed,
+                    scenario=eff_scen,
+                    top_record=sd_dict,
+                )
+
+    return _compute_intrinsic_profile_for_record(
+        clean_id,
+        needle or clean_id,
+        {},
+        world_seed=world_seed,
+        scenario=eff_scen,
+    )

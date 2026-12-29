@@ -26,6 +26,8 @@ ALLOWED_ROSTER_ORIGINS: frozenset[str] = frozenset(
         "civic_staff",
         "roaming_citizen",
         "campus_seed",
+        "zone_pool",
+        "faction_officer",
     }
 )
 ALLOWED_ROSTER_TIERS: frozenset[str] = frozenset({"seeded", "acquaintance", "promoted"})

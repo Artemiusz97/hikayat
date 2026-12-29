@@ -12,53 +12,14 @@ import re
 from typing import Dict, Any, List, Mapping, Optional, Set
 
 from mechanics.characters.rosters.roster_tags import (
-    AGE_GROUP_ADULT,
-    AGE_GROUP_TEEN,
-    AGE_GROUP_YOUNG_ADULT,
-    _STUDENT_GRADES,
-    _STUDENT_ROLE_EXCEPTIONS,
-    _is_agent_tier_grade,
     age_group_from_numeric_age,
     derive_age_group,
-    is_adult_age_group,
-    is_anomalous_high_school_contact_eligible,
     is_child_age_group,
     normalize_age_group,
-    to_demographic_tier,
 )
 
 MIN_RELATIONSHIP = -100
 MAX_RELATIONSHIP = 300
-
-NON_PEER_HIGH_SCHOOL_ROLE_PATTERNS = [
-    # Faculty / Administration / Honorifics
-    r"\b(mr|mrs|ms|miss|dr|prof|madame)\.?\s+[a-z]+",
-    r"\b(teacher|professor|instructor|sensei|educator|faculty|tutor)\b",
-    r"\b(principal|vice\s+principal|headmaster|headmistress|dean|curator|trustee|school\s+board|inspector|superintendent|administrator)\b",
-    # School Support & Facility Staff
-    r"\b(nurse|school\s+nurse|counselor|guidance\s+counselor|advisor|librarian)\b",
-    r"\b(janitor|custodian|groundskeeper|caretaker|security\s+guard|security\s+officer|campus\s+guard|school\s+guard|hall\s+monitor)\b",
-    r"\b(lunch\s+lady|cafeteria\s+staff|cafeteria\s+worker|cook|chef)\b",
-    r"\b(coach|athletic\s+director|warden|dorm\s+warden|dorm\s+mother)\b",
-    # Family / Adult Elders
-    r"\b(parent|mother|father|mom|dad|stepmother|stepfather|step-mom|step-dad|guardian|uncle|aunt|grandmother|grandfather|grandparent|elder|adult)\b",
-    # Service / Commercial / Town Workers
-    r"\b(clerk|cashier|store\s+clerk|convenience\s+store\s+clerk|shopkeeper|storekeeper|shop\s+assistant)\b",
-    r"\b(barista|waiter|waitress|bartender|barkeep|vendor|peddler|merchant)\b",
-    r"\b(driver|bus\s+driver|conductor|transit\s+worker|train\s+operator|chauffeur)\b",
-    r"\b(police|police\s+officer|cop|detective|sheriff|officer|landlord|landlady|manager|boss)\b",
-]
-
-PEER_HIGH_SCHOOL_PATTERNS = [
-    r"\b(student|classmate|schoolmate|underclassman|upperclassman|peer|youth\s+peer|roommate|dorm\s+mate)\b",
-    r"\b(freshman|sophomore|junior|senior|1st-year|2nd-year|3rd-year|first-year|second-year|third-year)\b",
-    r"\b(grade\s+9|grade\s+10|grade\s+11|grade\s+12|class\s+\d-[a-z])\b",
-    r"\b(student\s+council|class\s+rep|class\s+representative|club\s+president|club\s+vice\s+president|club\s+member|club\s+leader)\b",
-    r"\b(delinquent|cheerleader|valedictorian|salutatorian|transfer\s+student|exchange\s+student)\b",
-]
-
-_NON_PEER_HIGH_SCHOOL_RE = [re.compile(p, re.IGNORECASE) for p in NON_PEER_HIGH_SCHOOL_ROLE_PATTERNS]
-_PEER_HIGH_SCHOOL_RE = [re.compile(p, re.IGNORECASE) for p in PEER_HIGH_SCHOOL_PATTERNS]
 
 
 def is_contact_eligible(
@@ -79,13 +40,9 @@ def is_contact_eligible(
     Determines whether an NPC is eligible to be registered in the player's Contacts / Directory
     and accumulate relationship affinity.
 
-    In High School / Non-Combat genres:
-    - Fellow students, classmates, student council members, club members, delinquents,
-      athletes, transfer students, and peer rivals (teens) ARE eligible.
-    - Teachers, faculty, principals, convenience store clerks, janitors, and
-      adult authority / service workers are STORY-ONLY figures (stored in Lorebook/narrative,
-      but never registered as Phone contacts or given affinity meters).
-    - Exception: Household parents / guardians ARE permitted for family SMS curfew mechanics.
+    All named sapient NPCs (students, faculty, staff, clerks, family, townspeople, and `child`
+    NPCs as strictly platonic contacts) are eligible across all scenarios. Only anomalous entities
+    and generic/collective role names are excluded.
     """
     raw_entity_dict = name if isinstance(name, dict) else None
     if isinstance(name, dict):
@@ -149,273 +106,6 @@ def is_contact_eligible(
     from content import namegen
     if namegen.is_collective_entity_name(name) or namegen.is_generic_role_name(name):
         return False
-
-    if scenario_data.is_anomalous_high_school_scenario(scenario):
-        from mechanics.characters.rosters.origin_mode import is_student_operative
-        from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag, TAG_SPECIAL_AGENT
-
-        player_age_grp = AGE_GROUP_TEEN
-        if isinstance(raw_entity_dict, dict) and raw_entity_dict.get("player_age_group"):
-            player_age_grp = to_demographic_tier(raw_entity_dict.get("player_age_group"), default=AGE_GROUP_TEEN)
-        elif _sess_loaded or (session_id and not skip_session_lookup):
-            try:
-                if _sess_loaded:
-                    sess_ahs = _loaded_sess or {}
-                else:
-                    import db as _db_ahs
-                    _loaded_sess = _db_ahs.get_session_meta(int(session_id))
-                    _sess_loaded = True
-                    sess_ahs = _loaded_sess or {}
-                player_age_grp = AGE_GROUP_TEEN if is_student_operative(sess_ahs) else AGE_GROUP_ADULT
-            except Exception:
-                player_age_grp = AGE_GROUP_TEEN
-
-        probe_ent = dict(raw_entity_dict) if isinstance(raw_entity_dict, dict) else {
-            "name": name,
-            "role": role,
-            "description": description,
-            "grade": grade,
-            "social_role_type": social_role_type,
-            "age_group": age_group,
-        }
-        if session_id and name and not skip_session_lookup and (not role or not grade):
-            try:
-                import db as _db_ahs2
-                for r_entry in (_db_ahs2.get_school_roster(int(session_id)) or []):
-                    if str(r_entry.get("name", "")).strip().lower() == str(name).strip().lower():
-                        role = role or str(r_entry.get("role") or "")
-                        grade = grade or str(r_entry.get("grade") or "")
-                        age_group = age_group or str(r_entry.get("age_group") or "")
-                        social_role_type = social_role_type or str(r_entry.get("social_role_type") or "")
-                        probe_ent = {**r_entry, **probe_ent, "role": role, "grade": grade}
-                        break
-                if not role and not grade:
-                    wr_ahs = _db_ahs2.get_world_roster_npc(int(session_id), name, include_legacy_rosters=False)
-                    if wr_ahs:
-                        wb = wr_ahs.get("basic_info") or {}
-                        role = role or str(wr_ahs.get("role") or wb.get("role") or "")
-                        grade = grade or str(wb.get("grade") or "")
-                        age_group = age_group or str(wb.get("age_group") or "")
-                        social_role_type = social_role_type or str(wb.get("social_role_type") or "")
-                        probe_ent = {**wr_ahs, **wb, **probe_ent, "role": role, "grade": grade}
-            except Exception:
-                pass
-
-        _ar_pre = None
-        if isinstance(preloaded_session, dict):
-            _raw_ar = preloaded_session.get("anomalous_agent_roster") or (
-                preloaded_session.get("extra", {}).get("anomalous_agent_roster")
-                if isinstance(preloaded_session.get("extra"), dict)
-                else None
-            )
-            if isinstance(_raw_ar, list):
-                _ar_pre = [a for a in _raw_ar if isinstance(a, dict)]
-        npc_is_agent = bool(
-            probe_ent.get("is_special_agent")
-            or (probe_ent.get("basic_info") or {}).get("is_special_agent")
-            or classify_anomalous_npc_tag(
-                probe_ent,
-                session_id=int(session_id or 0),
-                scen_key=scenario,
-                read_only=skip_session_lookup,
-                preloaded_agent_roster=_ar_pre,
-                preloaded_session=preloaded_session,
-            ) == TAG_SPECIAL_AGENT
-        )
-        npc_age_grp = normalize_age_group(age_group)
-        if not npc_age_grp:
-            npc_age_grp = derive_age_group(
-                grade=grade,
-                role=role,
-                social_role_type=social_role_type,
-                scen_key=scenario,
-                is_family=is_adult_family,
-            )
-            g_low_ahs = str(grade or "").lower().strip()
-            is_hs_stu_grade_ahs = (
-                not _is_agent_tier_grade(g_low_ahs)
-                and (
-                    any(k in g_low_ahs for k in _STUDENT_GRADES)
-                    or g_low_ahs in ("youth peer", "student")
-                )
-            )
-            if npc_is_agent and not is_hs_stu_grade_ahs and not probe_ent.get("is_student_agent"):
-                if not is_adult_age_group(npc_age_grp):
-                    npc_age_grp = AGE_GROUP_YOUNG_ADULT
-
-        srt_clean_ahs = str(social_role_type or "").lower().strip()
-        is_fam_ahs = bool(is_adult_family or srt_clean_ahs in ("family_relative", "parent"))
-        from mechanics.characters.rosters.folklore_roster import npc_is_folklore_villager
-        is_folklore_ahs = bool(
-            npc_is_folklore_villager(probe_ent)
-            or srt_clean_ahs in ("folklore_villager", "spirit_crossroads_resident")
-            or bool(probe_ent.get("is_crossroads_npc"))
-        )
-        return is_anomalous_high_school_contact_eligible(
-            player_age_group=player_age_grp,
-            npc_age_group=npc_age_grp,
-            npc_is_special_agent=npc_is_agent,
-            is_household_family=is_fam_ahs,
-            npc_is_folklore_villager=is_folklore_ahs,
-        )
-
-    is_hs = scenario_data.has_tag(scenario, "high_school")
-    
-    if is_hs:
-        # Kinship exception: household family members (is_adult_family=True) are allowed for family SMS/curfew mechanics
-        if is_adult_family:
-            return True
-
-        srt_clean = str(social_role_type or "").lower().strip()
-        if srt_clean in ("faculty_staff", "adult_service", "family_relative", "parent"):
-            return False
-        if srt_clean in ("student_peer", "peer", "contemporary", "classmate"):
-            return True
-
-        # Adult title/honorific fast-path on NPC name (e.g. "Dr. Vance", "Prof. Mori", "Mr. Sato")
-        if name and _NON_PEER_HIGH_SCHOOL_RE[0].search(str(name)):
-            return False
-
-        # Fast-path: Check explicit age_group if present on entity (heal legacy HS campus student 'young_adult' -> 'teen')
-        g_low_hs = str(grade or "").lower().strip()
-        is_legacy_hs_stu_ya = (
-            normalize_age_group(age_group) == AGE_GROUP_YOUNG_ADULT
-            and (
-                (
-                    not _is_agent_tier_grade(g_low_hs)
-                    and (any(k in g_low_hs for k in _STUDENT_GRADES) or g_low_hs in ("youth peer", "student"))
-                )
-                or srt_clean in ("student_peer", "peer", "contemporary", "classmate")
-                or bool(
-                    isinstance(raw_entity_dict, dict)
-                    and (
-                        raw_entity_dict.get("is_student")
-                        or (raw_entity_dict.get("basic_info") or {}).get("is_student")
-                        or (
-                            str(raw_entity_dict.get("origin") or "").lower() == "campus_seed"
-                            and g_low_hs not in ("faculty", "staff", "citizen")
-                            and srt_clean not in ("faculty_staff", "adult_service", "family_relative", "parent")
-                        )
-                    )
-                )
-            )
-        )
-        norm_explicit_age = AGE_GROUP_TEEN if is_legacy_hs_stu_ya else normalize_age_group(age_group)
-        if is_adult_age_group(norm_explicit_age) or is_child_age_group(norm_explicit_age):
-            return False
-        if norm_explicit_age == AGE_GROUP_TEEN:
-            return True
-
-        # Fast-path: In-memory derivation before querying SQLite
-        if grade or social_role_type:
-            derived_age = derive_age_group(grade=grade, role=role, social_role_type=social_role_type, scen_key=scenario, is_family=is_adult_family)
-            if is_adult_age_group(derived_age) or is_child_age_group(derived_age):
-                return False
-            if derived_age == AGE_GROUP_TEEN:
-                return True
-        elif not session_id and role:
-            derived_age = derive_age_group(grade="", role=role, social_role_type=social_role_type, scen_key=scenario, is_family=is_adult_family)
-            if is_adult_age_group(derived_age) or is_child_age_group(derived_age):
-                return False
-            r_low = str(role or "").strip().lower()
-            if any(k in r_low for k in _STUDENT_ROLE_EXCEPTIONS):
-                return True
-
-        # Look up grade/role/social_role_type from session, contacts, or school_directory if empty
-        club = ""
-        is_existing_contact = False
-        if _sess_loaded or (session_id and not skip_session_lookup):
-            try:
-                if _sess_loaded:
-                    sess = _loaded_sess
-                else:
-                    import db
-                    _loaded_sess = db.get_session_meta(session_id)
-                    _sess_loaded = True
-                    sess = _loaded_sess
-                if sess:
-                    for n in (sess.get("current_npcs") or []):
-                        if isinstance(n, dict) and str(n.get("name", "")).strip().lower() == str(name).strip().lower():
-                            role = role or n.get("role", "")
-                            description = description or n.get("description", "")
-                            grade = grade or n.get("grade", "")
-                            club = club or n.get("club", "")
-                            srt = n.get("social_role_type")
-                            if srt:
-                                srt_low = str(srt).lower().strip()
-                                if srt_low in ("faculty_staff", "adult_service"):
-                                    return False
-                                if srt_low in ("student_peer", "peer", "contemporary"):
-                                    return True
-                            break
-                if session_id and not skip_session_lookup:
-                    import db
-                    c = db.get_contact(session_id, name)
-                    if c:
-                        is_existing_contact = True
-                        b_inf = c.get("basic_info", {}) or {}
-                        role = role or b_inf.get("role", "")
-                        description = description or b_inf.get("description", "")
-                        grade = grade or b_inf.get("grade", "")
-                        club = club or b_inf.get("club", "")
-                        srt = b_inf.get("social_role_type")
-                        if srt:
-                            srt_low = str(srt).lower().strip()
-                            if srt_low in ("faculty_staff", "adult_service"):
-                                return False
-                            if srt_low in ("student_peer", "peer", "contemporary"):
-                                return True
-                    if not grade or (not role and not description):
-                        roster = db.get_school_roster(session_id)
-                        for r_entry in (roster or []):
-                            if str(r_entry.get("name", "")).strip().lower() == str(name).strip().lower():
-                                role = role or r_entry.get("role", "")
-                                description = description or r_entry.get("personality_summary", "")
-                                grade = grade or r_entry.get("grade", "")
-                                club = club or r_entry.get("club", "")
-                                break
-                    if not grade or (not role and not social_role_type):
-                        wr_hs = db.get_world_roster_npc(int(session_id), name, include_legacy_rosters=False)
-                        if wr_hs:
-                            wb_hs = wr_hs.get("basic_info") or {}
-                            role = role or str(wr_hs.get("role") or wb_hs.get("role") or "")
-                            description = description or str(wb_hs.get("description") or role)
-                            grade = grade or str(wb_hs.get("grade") or "")
-                            club = club or str(wb_hs.get("club") or "")
-                            age_group = age_group or str(wb_hs.get("age_group") or "")
-                            srt_hs = wb_hs.get("social_role_type")
-                            if srt_hs:
-                                srt_hs_low = str(srt_hs).lower().strip()
-                                if srt_hs_low in ("faculty_staff", "adult_service", "civilian_resident"):
-                                    return False
-                                if srt_hs_low in ("student_peer", "peer", "contemporary"):
-                                    return True
-                    if not role and not description:
-                        lore = db.get_lorebook_entity(session_id, name)
-                        if lore:
-                            description = lore.get("description", "")
-            except Exception:
-                pass
-
-        if not grade and not any(rx.search(f"{role} {description}") for rx in _PEER_HIGH_SCHOOL_RE):
-            if any(rx.search(f"{name} {role}") for rx in _NON_PEER_HIGH_SCHOOL_RE):
-                return False
-
-        if age_group and (is_adult_age_group(age_group) or is_child_age_group(age_group)):
-            if is_child_age_group(age_group):
-                return False
-            g_low_fin = str(grade or "").lower().strip()
-            is_hs_stu_grade_fin = (
-                not _is_agent_tier_grade(g_low_fin)
-                and (any(k in g_low_fin for k in _STUDENT_GRADES) or g_low_fin in ("youth peer", "student"))
-            )
-            if not (normalize_age_group(age_group) == AGE_GROUP_YOUNG_ADULT and is_hs_stu_grade_fin):
-                return False
-
-        derived_age = derive_age_group(grade=grade, role=role, social_role_type=social_role_type, scen_key=scenario, is_family=is_adult_family)
-        if is_adult_age_group(derived_age) or is_child_age_group(derived_age):
-            return False
-        return True
 
     return True
 
@@ -1777,10 +1467,13 @@ def get_discovered_world_codex_persons(
             p_copy = dict(p)
             if is_anom_wcp:
                 try:
-                    from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag
+                    from mechanics.characters.rosters.anomalous_npc_tags import (
+                        classify_anomalous_npc_tag,
+                        format_anomalous_tag_label,
+                    )
                     t_val = classify_anomalous_npc_tag(p_copy, session_id=session_id, scen_key=scenario_key)
                     p_copy["anomalous_npc_tag"] = t_val
-                    p_copy["anomalous_tag_label"] = "Special Agent" if t_val == "special_agent" else "Civilian"
+                    p_copy["anomalous_tag_label"] = format_anomalous_tag_label(t_val)
                     matched_c_wcp = contact_by_name.get(n.lower())
                     if isinstance(matched_c_wcp, dict):
                         cb_wcp = _parse_contact_basic_info(matched_c_wcp)

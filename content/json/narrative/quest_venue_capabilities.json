@@ -1,0 +1,412 @@
+{
+  "schema_version": 1,
+  "fallback_profile": "none",
+  "profile_capabilities": {
+    "agency_armory": {
+      "allowed_fact_types": ["record", "testimony", "access", "physical"],
+      "record_artifacts": ["issue manifest", "ammunition sign-out sheet", "seal inventory"],
+      "physical_artifacts": ["empty brass crate", "numbered weapon tag", "scuffed locker latch"],
+      "supports_after_hours": true
+    },
+    "agency_canteen": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["marked coffee sleeve", "folded napkin note", "abandoned tray"],
+      "supports_after_hours": true
+    },
+    "agency_lobby": {
+      "allowed_fact_types": ["record", "testimony", "access"],
+      "record_artifacts": ["visitor register", "badge sign-in sheet", "courier dispatch log"],
+      "physical_artifacts": ["temporary pass lanyard", "stamped parcel slip", "dropped key fob"],
+      "supports_after_hours": false
+    },
+    "agency_medbay": {
+      "allowed_fact_types": ["record", "testimony", "access", "physical"],
+      "record_artifacts": ["intake chart", "triage log", "supply requisition slip"],
+      "physical_artifacts": ["stained bandage tin", "broken ampoule cap", "discarded glove"],
+      "supports_after_hours": false
+    },
+    "agency_outfitter": {
+      "allowed_fact_types": ["record", "testimony", "access", "physical"],
+      "record_artifacts": ["tailoring order sheet", "kit allocation record", "measurement card"],
+      "physical_artifacts": ["snipped seam tag", "numbered garment bag", "spare lining swatch"],
+      "supports_after_hours": true
+    },
+    "apothecary_curio": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["unlabeled glass phial", "dried herb bundle", "wax-sealed tin"],
+      "supports_after_hours": true
+    },
+    "arcade": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["bent token coin", "prize counter ticket", "unplugged cabinet panel"],
+      "supports_after_hours": true
+    },
+    "bakery": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["flour-dusted twine", "folded pastry box", "back-door bell cord"],
+      "supports_after_hours": true
+    },
+    "bar_nightlife": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["initialed coaster", "abandoned coat check stub", "lipstick-ringed glass"],
+      "supports_after_hours": true
+    },
+    "black_market": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["cut shipping seal", "chalk drop mark", "wrapped parcel crate"],
+      "supports_after_hours": true
+    },
+    "cafe": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["creased coaster note", "forgotten table tag", "stained apron pocket"],
+      "supports_after_hours": true
+    },
+    "clinic_hospital": {
+      "allowed_fact_types": ["record", "testimony", "access", "physical"],
+      "record_artifacts": ["admission register", "shift handover chart", "pharmacy release log"],
+      "physical_artifacts": ["torn wrist band", "sealed sample tray", "chipped medicine bottle"],
+      "supports_after_hours": false
+    },
+    "convenience_konbini": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["crumpled till receipt", "locker pickup slip", "half-emptied bag"],
+      "supports_after_hours": false
+    },
+    "general_shop": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["tied twine bundle", "spare brass key", "scratched counter tray"],
+      "supports_after_hours": true
+    },
+    "gift_shop": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["stamped ribbon box", "unsent gift tag", "cracked display clasp"],
+      "supports_after_hours": true
+    },
+    "guardhouse_precinct": {
+      "allowed_fact_types": ["record", "testimony", "access", "physical"],
+      "record_artifacts": ["duty blotter", "detention register", "patrol dispatch log"],
+      "physical_artifacts": ["tagged evidence pouch", "bent gate bolt", "numbered key ring"],
+      "supports_after_hours": false
+    },
+    "guild_hall": {
+      "allowed_fact_types": ["record", "testimony", "access"],
+      "record_artifacts": ["contract ledger", "charter registry", "commission dispatch sheet"],
+      "physical_artifacts": ["broken wax seal", "posted ribbon notice", "unclaimed signet tag"],
+      "supports_after_hours": true
+    },
+    "none": {
+      "allowed_fact_types": ["physical", "access", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["scorched seam", "fresh boot print", "dropped personal item"],
+      "supports_after_hours": false
+    },
+    "plaza_commons": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["discarded flyer", "chalked bench mark", "lost transit stub"],
+      "supports_after_hours": false
+    },
+    "restaurant": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["folded order slip", "reserved booth card", "dropped cork seal"],
+      "supports_after_hours": true
+    },
+    "school_cafeteria": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["folded lunch wrapper", "dropped meal token", "scribbled tray liner"],
+      "supports_after_hours": true
+    },
+    "school_classroom": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["folded desk note", "chalk-dusted eraser", "forgotten locker slip"],
+      "supports_after_hours": true
+    },
+    "school_custodian_room": {
+      "allowed_fact_types": ["physical", "access", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["master key ring", "oiled padlock hasp", "stained utility rag"],
+      "supports_after_hours": true
+    },
+    "school_infirmary": {
+      "allowed_fact_types": ["record", "testimony", "access", "physical"],
+      "record_artifacts": ["rest-bed sign-in sheet", "supply cabinet log", "excuse slip stub"],
+      "physical_artifacts": ["open gauze pack", "chipped thermometer case", "misplaced hair tie"],
+      "supports_after_hours": true
+    },
+    "school_library": {
+      "allowed_fact_types": ["record", "testimony", "access"],
+      "record_artifacts": ["borrowing register", "archive request slip", "reading room sign-in"],
+      "physical_artifacts": ["ribbon bookmark", "annotated index card", "loose folio sleeve"],
+      "supports_after_hours": true
+    },
+    "school_staff_room": {
+      "allowed_fact_types": ["record", "testimony", "access"],
+      "record_artifacts": ["attendance sheet", "meeting minutes", "office key sign-out"],
+      "physical_artifacts": ["stamped manila folder", "unlabeled desk key", "red-inked memo"],
+      "supports_after_hours": true
+    },
+    "spirit_inn_onsen": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["cedar bath token", "damp folded towel", "painted lantern charm"],
+      "supports_after_hours": true
+    },
+    "spirit_market_stall": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["tied paper charm", "red cord parcel", "stamped wooden tag"],
+      "supports_after_hours": true
+    },
+    "tavern_inn": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["brass room tag", "scratched mug base", "wax-spotted coaster"],
+      "supports_after_hours": true
+    }
+  },
+  "unknown_allowed_fact_types": {
+    "unknown_location": ["testimony", "record", "physical", "secret", "rumor", "access"],
+    "unknown_identity": ["testimony", "record", "physical", "secret", "rumor"],
+    "locked_access": ["access", "record", "testimony", "secret", "bypass", "physical"],
+    "missing_item": ["physical", "bypass", "testimony"],
+    "unknown_weakness": ["record", "testimony", "physical", "secret", "rumor"]
+  },
+  "templates": {
+    "objective_labels": {
+      "en": {
+        "investigate": "Find out what links {target} to {venue}",
+        "acquire": "Recover {item} from {venue}",
+        "infiltrate": "Get past security at {venue}",
+        "neutralize": "Put a stop to {target} at {venue}",
+        "broker": "Reach terms with {target} at {venue}",
+        "defend": "Keep {target} safe at {venue}",
+        "confront": "Confront {target} at {venue}",
+        "rendezvous": "Meet {npc} at {venue}",
+        "turn_in": "Return to {client} at {venue}"
+      },
+      "pl": {
+        "investigate": "Ustal, co łączy {target} z miejscem {venue}",
+        "acquire": "Odzyskaj {item} z miejsca {venue}",
+        "infiltrate": "Przedostań się przez ochronę w {venue}",
+        "neutralize": "Powstrzymaj {target} w {venue}",
+        "broker": "Wynegocjuj warunki z {target} w {venue}",
+        "defend": "Ochroń {target} w {venue}",
+        "confront": "Stań twarzą w twarz z {target} w {venue}",
+        "rendezvous": "Spotkaj się z {npc} w {venue}",
+        "turn_in": "Wróć do {client} w {venue}"
+      },
+      "ms": {
+        "investigate": "Siasat kaitan {target} dengan {venue}",
+        "acquire": "Dapatkan semula {item} dari {venue}",
+        "infiltrate": "Lepasi kawalan di {venue}",
+        "neutralize": "Hentikan {target} di {venue}",
+        "broker": "Capai persetujuan dengan {target} di {venue}",
+        "defend": "Lindungi {target} di {venue}",
+        "confront": "Bersemuka dengan {target} di {venue}",
+        "rendezvous": "Temui {npc} di {venue}",
+        "turn_in": "Kembali kepada {client} di {venue}"
+      },
+      "de": {
+        "investigate": "Finde heraus, was {target} mit {venue} verbindet",
+        "acquire": "Bringe {item} aus {venue} zurück",
+        "infiltrate": "Überwinde die Sicherheit in {venue}",
+        "neutralize": "Halte {target} in {venue} auf",
+        "broker": "Erziele eine Einigung mit {target} in {venue}",
+        "defend": "Schütze {target} in {venue}",
+        "confront": "Stelle {target} in {venue}",
+        "rendezvous": "Triff {npc} in {venue}",
+        "turn_in": "Kehre zu {client} in {venue} zurück"
+      },
+      "zh": {
+        "investigate": "查明{target}与{venue}的关联",
+        "acquire": "从{venue}取回{item}",
+        "infiltrate": "避开{venue}的安保潜入其中",
+        "neutralize": "在{venue}阻止{target}",
+        "broker": "在{venue}与{target}达成协议",
+        "defend": "守住{venue}的{target}",
+        "confront": "在{venue}当面质询{target}",
+        "rendezvous": "在{venue}与{npc}会面",
+        "turn_in": "返回{venue}向{client}复命"
+      }
+    },
+    "lead_labels": {
+      "en": {
+        "testimony": "Ask {npc} at {venue}",
+        "record": "Check {artifact} at {venue}",
+        "physical": "Inspect {artifact} at {venue}",
+        "secret": "Press {npc} about a quiet slip at {venue}",
+        "rumor": "Listen for word at {venue}",
+        "access": "Check locked access at {venue}",
+        "bypass": "Look for a side route past {venue}"
+      },
+      "pl": {
+        "testimony": "Zapytaj {npc} w {venue}",
+        "record": "Sprawdź {artifact} w {venue}",
+        "physical": "Obejrzyj {artifact} w {venue}",
+        "secret": "Przyciśnij {npc} o przemilczany szczegół w {venue}",
+        "rumor": "Nasłuchuj plotek w {venue}",
+        "access": "Sprawdź zamknięte przejście w {venue}",
+        "bypass": "Poszukaj bocznego obejścia przez {venue}"
+      },
+      "ms": {
+        "testimony": "Tanya {npc} di {venue}",
+        "record": "Semak {artifact} di {venue}",
+        "physical": "Periksa {artifact} di {venue}",
+        "secret": "Desak {npc} tentang perkara tersembunyi di {venue}",
+        "rumor": "Dengar khabar angin di {venue}",
+        "access": "Periksa laluan berkunci di {venue}",
+        "bypass": "Cari laluan sisi melepasi {venue}"
+      },
+      "de": {
+        "testimony": "Befrage {npc} in {venue}",
+        "record": "Prüfe {artifact} in {venue}",
+        "physical": "Untersuche {artifact} in {venue}",
+        "secret": "Bedränge {npc} wegen eines Versprechers in {venue}",
+        "rumor": "Höre dich in {venue} nach Gerüchten um",
+        "access": "Prüfe den verschlossenen Zugang in {venue}",
+        "bypass": "Suche nach einem Nebenweg an {venue} vorbei"
+      },
+      "zh": {
+        "testimony": "在{venue}询问{npc}",
+        "record": "在{venue}查阅{artifact}",
+        "physical": "在{venue}勘查{artifact}",
+        "secret": "在{venue}追问{npc}隐瞒的破绽",
+        "rumor": "在{venue}留意风声",
+        "access": "查看{venue}的上锁通道",
+        "bypass": "在{venue}寻找侧道绕行"
+      }
+    },
+    "lead_reveals": {
+      "en": {
+        "testimony": "{npc} points your trail toward {next_venue}",
+        "record": "{artifact} links {target} to {next_venue}",
+        "physical": "{artifact} confirms the trail leads to {next_venue}",
+        "secret": "{npc} lets slip a tie between {target} and {next_venue}",
+        "rumor": "Local talk ties the disturbance to {next_venue}",
+        "access": "The lock notes reveal an entry leading into {next_venue}",
+        "bypass": "A quiet passage skirts the main watch toward {next_venue}"
+      },
+      "pl": {
+        "testimony": "{npc} kieruje trop do {next_venue}",
+        "record": "{artifact} łączy {target} z {next_venue}",
+        "physical": "{artifact} potwierdza, że trop prowadzi do {next_venue}",
+        "secret": "{npc} zdradza powiązanie {target} z {next_venue}",
+        "rumor": "Rozmowy wiążą całe zajście z {next_venue}",
+        "access": "Oznaczenia zamka ujawniają wejście do {next_venue}",
+        "bypass": "Ciche przejście omija główną wartę w stronę {next_venue}"
+      },
+      "ms": {
+        "testimony": "{npc} mengarahkan jejak ke {next_venue}",
+        "record": "{artifact} mengaitkan {target} dengan {next_venue}",
+        "physical": "{artifact} mengesahkan jejak menuju {next_venue}",
+        "secret": "{npc} terlepas cakap tentang kaitan {target} dengan {next_venue}",
+        "rumor": "Bualan setempat mengaitkan kejadian itu dengan {next_venue}",
+        "access": "Nota kunci mendedahkan laluan masuk ke {next_venue}",
+        "bypass": "Lorong sunyi memintas kawalan utama menuju {next_venue}"
+      },
+      "de": {
+        "testimony": "{npc} führt deine Spur nach {next_venue}",
+        "record": "{artifact} verknüpft {target} mit {next_venue}",
+        "physical": "{artifact} bestätigt, dass die Spur nach {next_venue} führt",
+        "secret": "{npc} verrät eine Verbindung zwischen {target} und {next_venue}",
+        "rumor": "Ortsgespräche verbinden den Vorfall mit {next_venue}",
+        "access": "Die Schlossnotiz enthüllt einen Zugang nach {next_venue}",
+        "bypass": "Ein stiller Durchgang umgeht die Hauptwache Richtung {next_venue}"
+      },
+      "zh": {
+        "testimony": "{npc}将线索指向了{next_venue}",
+        "record": "{artifact}将{target}与{next_venue}联系在一起",
+        "physical": "{artifact}证实踪迹通向{next_venue}",
+        "secret": "{npc}说漏了{target}与{next_venue}的暗中关联",
+        "rumor": "周围的议论都将异常指向了{next_venue}",
+        "access": "门锁标记揭示了通往{next_venue}的入口",
+        "bypass": "一条僻静通道绕开正面守卫直通{next_venue}"
+      }
+    },
+    "alternate_labels": {
+      "en": {
+        "bribe": "Pay {npc} for a discreet opening",
+        "stealth_after_hours": "Slip into {venue} after closing",
+        "faction_authority": "Pull rank to clear {venue}",
+        "social_favor": "Call in a favor from {npc}",
+        "slot_secret_leverage": "Press {npc} using their secret",
+        "phone_dm": "Message {npc} directly for details",
+        "commitment_lure": "Arrange to meet {npc} off-site",
+        "black_market": "Buy a substitute lead from a street broker",
+        "item_or_spell": "Use matching gear or a ward to bypass it",
+        "codex_rite": "Complete a recognized folklore rite",
+        "conduit_bypass": "Trace the bypass route straight to {venue}",
+        "rival_deal": "Cut a side deal with a rival contact"
+      },
+      "pl": {
+        "bribe": "Zapłać {npc} za dyskretne ułatwienie",
+        "stealth_after_hours": "Wślizgnij się do {venue} po zamknięciu",
+        "faction_authority": "Użyj pozycji frakcyjnej, by otworzyć drogę w {venue}",
+        "social_favor": "Poproś {npc} o przysługę",
+        "slot_secret_leverage": "Wykorzystaj sekret {npc} jako kartę przetargową",
+        "phone_dm": "Napisz bezpośrednio do {npc}",
+        "commitment_lure": "Umów spotkanie z {npc} poza miejscem pracy",
+        "black_market": "Kup obejście od ulicznego pośrednika",
+        "item_or_spell": "Użyj odpowiedniego sprzętu lub zaklęcia",
+        "codex_rite": "Wykonaj rozpoznany rytuał folkloru",
+        "conduit_bypass": "Prześledź obejście prowadzące wprost do {venue}",
+        "rival_deal": "Dobij cichej umowy z konkurencyjnym kontaktem"
+      },
+      "ms": {
+        "bribe": "Bayar {npc} untuk jalan pintas sulit",
+        "stealth_after_hours": "Menyusup ke {venue} selepas waktu tutup",
+        "faction_authority": "Gunakan kuasa puak untuk melepasi {venue}",
+        "social_favor": "Tuntut budi daripada {npc}",
+        "slot_secret_leverage": "Gunakan rahsia {npc} sebagai tekanan",
+        "phone_dm": "Hantar mesej terus kepada {npc}",
+        "commitment_lure": "Atur pertemuan dengan {npc} di luar kawasan",
+        "black_market": "Beli petunjuk ganti daripada perantara jalanan",
+        "item_or_spell": "Gunakan alatan atau azimat yang sesuai",
+        "codex_rite": "Lakukan upacara cerita rakyat yang dikenal pasti",
+        "conduit_bypass": "Jejaki laluan pintas terus ke {venue}",
+        "rival_deal": "Buat perjanjian sisi dengan kenalan saingan"
+      },
+      "de": {
+        "bribe": "Bezahle {npc} für eine diskrete Lösung",
+        "stealth_after_hours": "Schleiche dich nach Ladenschluss in {venue} ein",
+        "faction_authority": "Nutze deinen Fraktionsrang für freien Zugang in {venue}",
+        "social_favor": "Löse einen Gefallen bei {npc} ein",
+        "slot_secret_leverage": "Setze {npc} mit dem bekannten Geheimnis unter Druck",
+        "phone_dm": "Schreibe {npc} direkt eine Nachricht",
+        "commitment_lure": "Verabrede ein Treffen mit {npc} abseits des Orts",
+        "black_market": "Kaufe einen Ersatzhinweis bei einem Straßenhändler",
+        "item_or_spell": "Nutze passende Ausrüstung oder einen Schutzzauber",
+        "codex_rite": "Vollziehe ein erkanntes Folklore-Ritual",
+        "conduit_bypass": "Folge dem Nebenpfad direkt nach {venue}",
+        "rival_deal": "Schließe ein Nebengeschäft mit einem rivalisierenden Kontakt"
+      },
+      "zh": {
+        "bribe": "付钱请{npc}私下行个方便",
+        "stealth_after_hours": "在{venue}闭门后潜入",
+        "faction_authority": "动用派系权限通行{venue}",
+        "social_favor": "向{npc}讨要一个人情",
+        "slot_secret_leverage": "以{npc}的隐秘把柄施压",
+        "phone_dm": "直接发消息向{npc}打听",
+        "commitment_lure": "另约{npc}在别处碰面",
+        "black_market": "向地下掮客买下替代线索",
+        "item_or_spell": "动用对应道具或术式直接破解",
+        "codex_rite": "依民俗典籍完成对应仪式",
+        "conduit_bypass": "循旁通管线直达{venue}",
+        "rival_deal": "与对立联系人达成私下交易"
+      }
+    }
+  }
+}

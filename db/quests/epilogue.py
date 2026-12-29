@@ -997,6 +997,303 @@ def reconcile_structured_quest_split_brain(
         return get_quest_dossier(session_id, quest_id, conn=uow_c) or fresh_dos
 
 
+def _sync_v2_situation_projection(
+    c: sqlite3.Connection,
+    session_id: int,
+    quest_id: str,
+    eff_dossier: dict[str, Any],
+    climax_spec: dict[str, Any],
+    sg: dict[str, Any],
+    now: float,
+) -> list[dict]:
+    """Project Truth Graph v2 known objectives and Heat (0/6) without leaking hidden state."""
+    q_row = c.execute(
+        "SELECT objective, status, progress FROM quests WHERE session_id=? AND quest_id=?",
+        (session_id, quest_id),
+    ).fetchone()
+    if not q_row:
+        return []
+
+    heat = sg.get("heat") if isinstance(sg.get("heat"), dict) else {}
+    max_alert_val = 6
+    heat_filled = max(0, min(max_alert_val, int(heat.get("filled") or 0)))
+    if int(eff_dossier.get("alert_level") or 0) != heat_filled or int(eff_dossier.get("max_alert") or 0) != max_alert_val:
+        c.execute(
+            "UPDATE quest_dossiers SET alert_level=?, max_alert=?, updated_at=? WHERE session_id=? AND quest_id=?",
+            (heat_filled, max_alert_val, now, session_id, quest_id),
+        )
+
+    climax_sg = sg.get("climax") if isinstance(sg.get("climax"), dict) else {}
+    is_loc_known = bool(climax_sg.get("is_location_known", False))
+    is_culprit_known = bool(climax_sg.get("is_culprit_known", False))
+    climax_node_id = str(climax_sg.get("node_id") or climax_spec.get("node_id") or "").strip()
+    climax_npc_id = str(climax_sg.get("culprit_npc_id") or "").strip()
+    climax_obj_id = str(climax_sg.get("objective_id") or "").strip()
+    sg_status = str(sg.get("status") or "active").strip().lower()
+    climax_done = bool(
+        climax_sg.get("completed")
+        or climax_spec.get("completed")
+        or sg_status == "completed"
+        or str(q_row["status"] or "") == "Completed"
+    )
+
+    node_rows = c.execute(
+        "SELECT node_id, name FROM world_nodes WHERE session_id=?",
+        (session_id,),
+    ).fetchall()
+    node_names = {
+        str(r["node_id"] or "").strip(): str(r["name"] or "").strip()
+        for r in node_rows
+        if r["node_id"]
+    }
+    anchors_by_id = {
+        str(a.get("anchor_id") or ""): a
+        for a in (sg.get("anchors") or [])
+        if isinstance(a, dict) and a.get("anchor_id")
+    }
+    raw_objectives = [o for o in (sg.get("objectives") or []) if isinstance(o, dict)]
+    visible_objectives: list[dict[str, Any]] = []
+    for obj in raw_objectives:
+        obj_stat = str(obj.get("status") or "active").strip().lower()
+        if obj_stat in ("hidden", "locked", "undiscovered", "superseded"):
+            continue
+        visible_objectives.append(obj)
+
+    cb_raw = eff_dossier.get("cast_bindings")
+    cb_map = cb_raw if isinstance(cb_raw, dict) else {}
+    roster_name_by_key: dict[str, str] | None = None
+
+    def _resolve_npc_display(npc_id_val: str) -> str:
+        nonlocal roster_name_by_key
+        tid_raw = str(npc_id_val or "").strip()
+        if not tid_raw:
+            return ""
+        tid_low = tid_raw.lower()
+        if climax_npc_id and tid_raw == climax_npc_id:
+            cand_clx_name = str(climax_spec.get("true_culprit") or climax_spec.get("target_npc") or "").strip()
+            if cand_clx_name:
+                return cand_clx_name
+        for role_v in cb_map.values():
+            if not isinstance(role_v, dict):
+                continue
+            r_nm = str(role_v.get("name") or "").strip()
+            r_id = str(role_v.get("npc_id") or "").strip().lower()
+            if r_nm and (r_id == tid_low or r_nm.lower().replace(" ", "_") == tid_low):
+                return r_nm
+        if roster_name_by_key is None:
+            roster_name_by_key = {}
+            r_rows = c.execute(
+                "SELECT npc_id, name FROM world_roster WHERE session_id=?",
+                (session_id,),
+            ).fetchall()
+            for rr in r_rows:
+                rn_nm = str(rr["name"] or "").strip()
+                if not rn_nm:
+                    continue
+                rn_id = str(rr["npc_id"] or "").strip().lower()
+                if rn_id:
+                    roster_name_by_key[rn_id] = rn_nm
+                roster_name_by_key.setdefault(rn_nm.lower(), rn_nm)
+                roster_name_by_key.setdefault(rn_nm.lower().replace(" ", "_"), rn_nm)
+        return roster_name_by_key.get(tid_low, "")
+
+    projected_sos: list[dict[str, Any]] = []
+    for idx_st, obj in enumerate(visible_objectives, start=1):
+        oid = str(obj.get("obj_id") or obj.get("objective_id") or f"{quest_id}-OBJ-{idx_st}")
+        raw_stat = str(obj.get("status") or "active").strip().lower()
+        if climax_done or raw_stat in ("completed", "done"):
+            so_stat, wp_stat = "completed", "completed"
+        elif raw_stat == "bypassed":
+            so_stat, wp_stat = "bypassed", "bypassed"
+        elif raw_stat == "failed":
+            so_stat, wp_stat = "failed", "locked"
+        else:
+            so_stat, wp_stat = "active", "active"
+
+        is_climax_obj = bool(climax_obj_id and oid == climax_obj_id)
+        obj_nid = str(obj.get("target_node_id") or "").strip()
+        if is_climax_obj and not is_loc_known:
+            obj_nid = ""
+        elif not is_loc_known and climax_node_id and obj_nid == climax_node_id:
+            obj_nid = ""
+
+        obj_npc = ""
+        target_npc_id_val = str(obj.get("target_npc_id") or "").strip()
+        is_hidden_culprit_target = bool(
+            not is_culprit_known and (is_climax_obj or (climax_npc_id and target_npc_id_val == climax_npc_id))
+        )
+        if target_npc_id_val and not is_hidden_culprit_target:
+            obj_npc = _resolve_npc_display(target_npc_id_val)
+
+        need_anchor_nid = not obj_nid and not (is_climax_obj and not is_loc_known)
+        need_anchor_npc = not obj_npc and not (is_climax_obj and not is_culprit_known)
+        if need_anchor_nid or need_anchor_npc:
+            for aid in (obj.get("lead_ids") or []):
+                anc = anchors_by_id.get(str(aid or ""))
+                if not isinstance(anc, dict):
+                    continue
+                if str(anc.get("status") or "open").strip().lower() not in ("open", "active"):
+                    continue
+                if need_anchor_nid and not obj_nid:
+                    cand_nid = str(anc.get("node_id") or "").strip()
+                    if not is_loc_known and climax_node_id and cand_nid == climax_node_id:
+                        cand_nid = ""
+                    if cand_nid:
+                        obj_nid = cand_nid
+                if need_anchor_npc and not obj_npc:
+                    cand_npc_id = str(anc.get("npc_id") or "").strip()
+                    cand_npc_name = str(anc.get("npc_name") or "").strip()
+                    if cand_npc_name and not (not is_culprit_known and climax_npc_id and cand_npc_id == climax_npc_id):
+                        obj_npc = cand_npc_name
+                if (not need_anchor_nid or obj_nid) and (not need_anchor_npc or obj_npc):
+                    break
+        if is_climax_obj and not is_culprit_known:
+            obj_npc = ""
+
+        obj_loc = _normalize_loc_arrow(node_names.get(obj_nid, "")) if obj_nid else ""
+        obj_label = str(obj.get("label") or obj.get("title") or obj.get("text") or q_row["objective"] or "").strip()
+        if not is_loc_known:
+            climax_loc_parts = [
+                p.strip()
+                for p in re.split(
+                    r"\s*(?:➔|->|✖)\s*",
+                    str(climax_spec.get("location") or climax_spec.get("target_location") or ""),
+                )
+                if p.strip()
+            ]
+            for secret_loc_tok in sorted(
+                {
+                    t
+                    for t in (
+                        climax_node_id,
+                        node_names.get(climax_node_id, ""),
+                        *(climax_loc_parts[-1:] if climax_loc_parts else ()),
+                        str(climax_spec.get("location") or ""),
+                    )
+                    if len(str(t or "").strip()) >= 3
+                },
+                key=len,
+                reverse=True,
+            ):
+                is_id_tok = secret_loc_tok == climax_node_id
+                pat = re.compile(
+                    re.escape(secret_loc_tok)
+                    if (is_id_tok or any("\u4e00" <= ch <= "\u9fff" for ch in secret_loc_tok))
+                    else rf"(?<!\w){re.escape(secret_loc_tok)}(?!\w)",
+                    re.IGNORECASE,
+                )
+                obj_label = pat.sub("" if is_id_tok else "an unknown location", obj_label)
+        if not is_culprit_known:
+            for secret_npc_tok in sorted(
+                {
+                    t
+                    for t in (
+                        climax_npc_id,
+                        str(climax_spec.get("true_culprit") or "").strip(),
+                        str(climax_spec.get("target_npc") or "").strip(),
+                    )
+                    if len(str(t or "").strip()) >= 2
+                },
+                key=len,
+                reverse=True,
+            ):
+                is_id_tok = secret_npc_tok == climax_npc_id
+                pat = re.compile(
+                    re.escape(secret_npc_tok)
+                    if (is_id_tok or any("\u4e00" <= ch <= "\u9fff" for ch in secret_npc_tok))
+                    else rf"(?<!\w){re.escape(secret_npc_tok)}(?!\w)",
+                    re.IGNORECASE,
+                )
+                obj_label = pat.sub("" if is_id_tok else "the suspect", obj_label)
+        obj_label = re.sub(r"\s{2,}", " ", obj_label).strip()
+        obj_kind = str(obj.get("kind") or "action").strip().lower()
+        wp_trigger = "talk_to_npc" if obj_npc and obj_kind in ("broker", "rendezvous") else "action"
+
+        existing_wp = c.execute(
+            "SELECT id FROM quest_waypoints WHERE session_id=? AND quest_id=? AND sub_obj_id=0 AND stage_index=?",
+            (session_id, quest_id, idx_st),
+        ).fetchone()
+        if existing_wp:
+            c.execute(
+                """UPDATE quest_waypoints
+                   SET stage_label=?, target_location=?, target_node_id=?, target_npc=?, completion_trigger=?,
+                       status=?, follow_npc_schedule=?, approaches_json='[]', updated_at=?
+                   WHERE id=?""",
+                (
+                    obj_label,
+                    obj_loc,
+                    obj_nid,
+                    obj_npc,
+                    wp_trigger,
+                    wp_stat,
+                    int(bool(obj_npc and not is_climax_obj)),
+                    now,
+                    existing_wp["id"],
+                ),
+            )
+        else:
+            c.execute(
+                """INSERT INTO quest_waypoints
+                   (session_id, quest_id, sub_obj_id, stage_index, stage_label, target_location,
+                    target_node_id, target_npc, completion_trigger, resource_target, resource_collected, status,
+                    follow_npc_schedule, valid_time_phases_json, approaches_json, created_at, updated_at)
+                   VALUES (?, ?, 0, ?, ?, ?, ?, ?, ?, 0, 0, ?, ?, '[]', '[]', ?, ?)""",
+                (
+                    session_id,
+                    quest_id,
+                    idx_st,
+                    obj_label,
+                    obj_loc,
+                    obj_nid,
+                    obj_npc,
+                    wp_trigger,
+                    wp_stat,
+                    int(bool(obj_npc and not is_climax_obj)),
+                    now,
+                    now,
+                ),
+            )
+
+        projected_sos.append(
+            {
+                "id": idx_st,
+                "obj_id": oid,
+                "objective_id": oid,
+                "text": obj_label,
+                "label": obj_label,
+                "is_optional": False,
+                "is_main": True,
+                "role": "main",
+                "is_discovered": True,
+                "status": so_stat,
+                "completed": so_stat == "completed",
+                "bypassed": so_stat == "bypassed",
+                "failed": so_stat == "failed",
+                "target_location": obj_loc,
+                "target_node_id": obj_nid,
+                "target_npc": obj_npc,
+            }
+        )
+
+    c.execute(
+        "DELETE FROM quest_waypoints WHERE session_id=? AND quest_id=? AND (sub_obj_id IS NULL OR sub_obj_id > 0 OR (sub_obj_id=0 AND stage_index > ?))",
+        (session_id, quest_id, len(projected_sos)),
+    )
+
+    done_count = sum(1 for so in projected_sos if so["status"] in ("completed", "bypassed"))
+    new_prog = f"{done_count}/{len(projected_sos)} Objectives" if projected_sos else str(q_row["progress"] or "")
+    c.execute(
+        """UPDATE quests
+           SET sub_objectives_json=?,
+               progress=?,
+               dossier_stage=CASE WHEN dossier_stage IN ('legacy', 'pitch', '') OR dossier_stage IS NULL THEN 'compiled' ELSE dossier_stage END,
+               updated_at=?
+           WHERE session_id=? AND quest_id=?""",
+        (_clean_sub_objectives_for_storage(projected_sos), new_prog, now, session_id, quest_id),
+    )
+    return projected_sos
+
+
 def sync_quest_projection_from_dossier(
     session_id: int,
     quest_id: str,
@@ -1013,6 +1310,21 @@ def sync_quest_projection_from_dossier(
             return []
 
         climax_spec = dict(eff_dossier.get("climax_spec") or {})
+        try:
+            schema_ver = int(climax_spec.get("schema_version") or 1)
+        except (TypeError, ValueError):
+            schema_ver = 1
+        if schema_ver >= 2 and isinstance(climax_spec.get("situation_graph"), dict):
+            return _sync_v2_situation_projection(
+                c,
+                session_id,
+                quest_id,
+                eff_dossier,
+                climax_spec,
+                climax_spec["situation_graph"],
+                now,
+            )
+
         leads_graph = [
             dict(ld) for ld in (eff_dossier.get("leads_graph") or []) if isinstance(ld, dict)
         ]

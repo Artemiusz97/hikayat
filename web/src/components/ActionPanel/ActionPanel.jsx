@@ -24,6 +24,7 @@ import ActionPanelToolbar from './ActionPanelToolbar';
 const ActionPanel = forwardRef(({
   choices,
   session,
+  character = null,
   currentUserId = null,
   selectedCombatTarget,
   onSelectCombatTarget,
@@ -55,6 +56,7 @@ const ActionPanel = forwardRef(({
   onConsumePrefillAction = null,
   onPreviewPriority = null,
   inventoryItems = null,
+  pinnedQuickBeltKeys = [],
 }, ref) => {
   const { t } = useTranslation();
   const {
@@ -65,6 +67,7 @@ const ActionPanel = forwardRef(({
   } = useCustomActionDraft(session?.id);
   const customInputRef = useRef(null);
   const prefillFocusFrameRef = useRef(null);
+  const deckTriggerRef = useRef(null);
   const [combatTab, setCombatTab] = useState('attacks');
   const [activeLens, setActiveLens] = useState('all');
   const [activeSocialCategory, setActiveSocialCategory] = useState('all');
@@ -290,6 +293,9 @@ const ActionPanel = forwardRef(({
           return false;
         }
         if (inCombat) {
+          if (deckTriggerRef.current) {
+            return Boolean(deckTriggerRef.current(visibleIdx));
+          }
           if (combatTab === 'choices') {
             const targetChoice = (choices || [])[visibleIdx];
             if (!targetChoice) return false;
@@ -646,7 +652,7 @@ const ActionPanel = forwardRef(({
           {inCombat ? (
             <CombatDeckGrid
               session={session}
-              character={session?.character || null}
+              character={character || session?.character || null}
               currentUserId={currentUserId}
               livingEnemies={livingEnemies}
               activeTargetObj={activeTargetObj}
@@ -661,6 +667,8 @@ const ActionPanel = forwardRef(({
               deckSpells={deckSpells}
               deckTactics={deckTactics}
               inventoryItems={inventoryItems ?? session?.inventory ?? []}
+              pinnedQuickBeltKeys={pinnedQuickBeltKeys}
+              deckTriggerRef={deckTriggerRef}
               fleeChoice={fleeChoice}
               showPercentages={showPercentages}
               showEnemyHp={showEnemyHp}

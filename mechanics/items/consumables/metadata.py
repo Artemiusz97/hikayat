@@ -1,9 +1,11 @@
 from __future__ import annotations
+import copy
 import json
 import re
 import time
-from typing import Dict, Any, Optional, List
+from typing import Any, Dict, List, Mapping, Optional
 import db
+from mechanics.system.elements import resolve_canonical_element
 
 # -----------------------------------------------------------------------------
 # PROCEDURAL TAXONOMY & EFFECT SCALING
@@ -55,6 +57,35 @@ HYBRID_RESTORE_SPECS: Dict[int, tuple[int, float]] = {
     3: (35, 0.20),
 }
 
+# (hp_floor, hp_pct, mp_floor, mp_pct) keyed by role and tier (1=Supreme, 2=Potent, 3=Minor)
+ROLE_HYBRID_RESTORE_SPECS: Dict[str, Dict[int, tuple[int, float, int, float]]] = {
+    "potion": {
+        1: (150, 0.65, 80, 0.65),
+        2: (75, 0.38, 45, 0.38),
+        3: (35, 0.20, 20, 0.20),
+    },
+    "remedy": {
+        1: (150, 0.65, 80, 0.65),
+        2: (75, 0.38, 45, 0.38),
+        3: (35, 0.20, 20, 0.20),
+    },
+    "elixir": {
+        1: (150, 0.65, 80, 0.65),
+        2: (75, 0.38, 45, 0.38),
+        3: (35, 0.20, 20, 0.20),
+    },
+    "food": {
+        1: (70, 0.28, 35, 0.18),
+        2: (35, 0.16, 18, 0.10),
+        3: (15, 0.08, 8, 0.05),
+    },
+    "drink": {
+        1: (45, 0.18, 75, 0.42),
+        2: (22, 0.10, 38, 0.24),
+        3: (10, 0.05, 18, 0.12),
+    },
+}
+
 _COATING_ELEMENT_ALIASES: Dict[str, str] = {
     "fire": "fire",
     "flame": "fire",
@@ -64,14 +95,18 @@ _COATING_ELEMENT_ALIASES: Dict[str, str] = {
     "ice": "ice",
     "cryo": "ice",
     "cold": "ice",
-    "shock": "shock",
-    "electric": "shock",
-    "lightning": "shock",
-    "volt": "shock",
-    "poison": "poison",
-    "venom": "poison",
-    "acid": "acid",
-    "corrosive": "acid",
+    "shock": "electric",
+    "electric": "electric",
+    "lightning": "electric",
+    "volt": "electric",
+    "arc": "electric",
+    "thunder": "electric",
+    "poison": "bio",
+    "venom": "bio",
+    "acid": "bio",
+    "corrosive": "bio",
+    "bio": "bio",
+    "toxic": "bio",
     "holy": "holy",
     "radiant": "holy",
     "dark": "dark",
@@ -79,18 +114,61 @@ _COATING_ELEMENT_ALIASES: Dict[str, str] = {
     "water": "water",
     "earth": "earth",
     "wind": "wind",
-    "aether": "aether",
+    "aether": "arcane",
+    "arcane": "arcane",
+    "psychic": "psychic",
+    "psionic": "psychic",
+    "mental": "psychic",
+    "mind": "psychic",
+    "cognito": "psychic",
+    "neural": "psychic",
 }
 
 _COATING_NAME_RE = re.compile(
-    r"\b(fire|flame|flames|frost|ice|cryo|shock|electric|lightning|poison|venom|acid|holy|radiant|dark|shadow|water|earth|wind|aether)\s+(?:weapon\s+)?(?:coating|oil|resin|infusion|varnish)\b"
+    r"\b(fire|flame|flames|pyro|frost|ice|cryo|shock|electric|lightning|volt|poison|venom|acid|corrosive|bio|toxic|holy|radiant|dark|shadow|water|earth|wind|aether|arcane|psychic|psionic)\s+(?:weapon\s+)?(?:coating|oil|resin|infusion|varnish)\b"
     r"|\boil\s+of\s+(flames?|fire|frost|ice|lightning|shock|venom|poison|acid)\b",
     re.IGNORECASE,
 )
 
 
-def get_hybrid_restore_spec(tier: int) -> tuple[int, float]:
-    """Return `(flat_floor, pct_of_max)` for a consumable tier (1=Supreme, 2=Potent, 3=Minor)."""
+def _safe_int(value: Any, default: int = 0) -> int:
+    """Safely coerce numeric or string values to int, handling None, '', and malformed inputs."""
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return int(value)
+    if isinstance(value, str):
+        stripped = value.strip()
+        if not stripped:
+            return default
+        try:
+            return int(stripped)
+        except ValueError:
+            try:
+                return int(float(stripped))
+            except (TypeError, ValueError):
+                return default
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _canonicalize_consumable_element(raw_elem: Any) -> Optional[str]:
+    cleaned = str(raw_elem or "").strip().lower()
+    if not cleaned:
+        return None
+    mapped = _COATING_ELEMENT_ALIASES.get(cleaned, cleaned)
+    return resolve_canonical_element(mapped)
+
+
+def get_hybrid_restore_spec(
+    tier: int,
+    *,
+    role: str = "potion",
+    resource: str = "hp",
+) -> tuple[int, float]:
+    """Return `(flat_floor, pct_of_max)` for a consumable tier (1=Supreme, 2=Potent, 3=Minor) and role."""
     try:
         t_val = int(tier)
     except (TypeError, ValueError):
@@ -99,12 +177,23 @@ def get_hybrid_restore_spec(tier: int) -> tuple[int, float]:
         t_val = 1
     elif t_val > 3:
         t_val = 3
-    return HYBRID_RESTORE_SPECS.get(t_val, (35, 0.20))
+    role_key = str(role or "potion").strip().lower()
+    role_table = ROLE_HYBRID_RESTORE_SPECS.get(role_key) or ROLE_HYBRID_RESTORE_SPECS["potion"]
+    hp_floor, hp_pct, mp_floor, mp_pct = role_table.get(t_val, (35, 0.20, 20, 0.20))
+    if str(resource or "hp").strip().lower() == "mp":
+        return (mp_floor, mp_pct)
+    return (hp_floor, hp_pct)
 
 
-def compute_consumable_restore(tier: int, target_max: int) -> int:
-    """Compute hybrid Quick-Belt restore: T3 max(35, 20%), T2 max(75, 38%), T1 max(150, 65%)."""
-    floor_val, pct = get_hybrid_restore_spec(tier)
+def compute_consumable_restore(
+    tier: int,
+    target_max: int,
+    *,
+    role: str = "potion",
+    resource: str = "hp",
+) -> int:
+    """Compute role-aware hybrid restore: e.g. Potion T3 max(35, 20%) HP, Food T3 max(15, 8%) HP."""
+    floor_val, pct = get_hybrid_restore_spec(tier, role=role, resource=resource)
     safe_max = max(0, int(target_max or 0))
     return max(floor_val, int(round(pct * safe_max)))
 
@@ -171,7 +260,7 @@ def resolve_tactical_consumable_profile(item: Dict[str, Any]) -> Dict[str, Any]:
         if m_coat:
             raw_coat_elem = str(m_coat.group(1) or m_coat.group(2) or "").strip().lower()
     if raw_coat_elem:
-        canon_elem = _COATING_ELEMENT_ALIASES.get(raw_coat_elem, raw_coat_elem)
+        canon_elem = _canonicalize_consumable_element(raw_coat_elem) or raw_coat_elem
         rounds_raw = raw_coat.get("rounds", 3) if isinstance(raw_coat, dict) else meta.get("coating_rounds", 3)
         pct_raw = raw_coat.get("convert_pct", 1.0) if isinstance(raw_coat, dict) else meta.get("elem_convert_pct", 1.0)
         try:
@@ -208,7 +297,7 @@ def resolve_tactical_consumable_profile(item: Dict[str, Any]) -> Dict[str, Any]:
     vanish_eva_bonus = 0
     if is_smoke_bomb:
         tactical_kind = "smoke_bomb"
-        vanish_eva_bonus = int(meta.get("vanish_eva_bonus") or 20)
+        vanish_eva_bonus = _safe_int(meta.get("vanish_eva_bonus"), 20) or 20
     elif is_flashbang:
         tactical_kind = "flashbang"
         for req_st in ("Blinded", "Staggered"):
@@ -251,19 +340,331 @@ def serialize_consumable_metadata(meta: Dict[str, Any]) -> str:
     return f"[CONSUMABLE_JSON]{json.dumps(meta, separators=(',', ':'))}"
 
 
-def parse_consumable_metadata(item: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Extracts structured consumable metadata if present."""
+def parse_consumable_metadata(item: Mapping[str, Any] | Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Extracts structured consumable metadata if present without mutating the source item."""
+    if not isinstance(item, Mapping):
+        return None
     effect = item.get("effect") or ""
     if isinstance(effect, str) and effect.startswith("[CONSUMABLE_JSON]"):
         try:
             raw_json = effect[len("[CONSUMABLE_JSON]"):]
-            return json.loads(raw_json)
+            loaded = json.loads(raw_json)
+            if isinstance(loaded, dict):
+                return loaded
         except Exception:
             return None
     # Check direct dictionary properties
-    if "purpose_tags" in item or "effect_tags" in item or "taste_tags" in item:
-        return item
+    if any(k in item for k in ("schema_version", "archetype_id", "consumable_role", "purpose_tags", "effect_tags", "taste_tags")):
+        return dict(item)
     return None
+
+
+_FOOD_MINUTE_DURATIONS: Dict[int, int] = {3: 90, 2: 180, 1: 300}
+_DRINK_MINUTE_DURATIONS: Dict[int, int] = {3: 60, 2: 120, 1: 240}
+_NARRATIVE_MINUTE_DURATIONS: Dict[int, int] = {3: 60, 2: 120, 1: 180}
+
+_COOLING_WORD_RE = re.compile(r"\b(?:iced|chilled|cooling|mint|sorbet|gelato|slush|kakigori)\b", re.IGNORECASE)
+_WARMING_WORD_RE = re.compile(r"\b(?:warm|warming|spicy|hot|ginger|chili|broth|ramen|stew|cocoa|mulled)\b", re.IGNORECASE)
+
+_COVERT_NARRATIVE_MAP: tuple[tuple[str, str], ...] = (
+    ("truth_serum", "truth_serum"),
+    ("truth serum", "truth_serum"),
+    ("sleeping_draught", "sleeping_draught"),
+    ("sleeping draught", "sleeping_draught"),
+    ("sedative", "sleeping_draught"),
+    ("tranquil", "sleeping_draught"),
+    ("chloroform", "sleeping_draught"),
+    ("covert_toxin", "covert_toxin"),
+    ("covert toxin", "covert_toxin"),
+    ("blade_venom", "blade_venom"),
+    ("blade venom", "blade_venom"),
+)
+
+_AURA_NARRATIVE_MAP: tuple[tuple[str, str], ...] = (
+    ("aphrodisiac_elixir", "aphrodisiac_elixir"),
+    ("aphrodisiac", "aphrodisiac_elixir"),
+    ("love potion", "aphrodisiac_elixir"),
+    ("pheromone_perfume", "pheromone_perfume"),
+    ("pheromone", "pheromone_perfume"),
+    ("warming_massage_oil", "warming_massage_oil"),
+    ("massage_oil", "warming_massage_oil"),
+    ("massage oil", "warming_massage_oil"),
+)
+
+
+def _flatten_consumable_tags(raw_tags: Any) -> set[str]:
+    out: set[str] = set()
+    if isinstance(raw_tags, (list, tuple, set)):
+        out.update(str(t).strip().lower() for t in raw_tags if str(t).strip())
+    elif isinstance(raw_tags, Mapping):
+        for val in raw_tags.values():
+            if isinstance(val, (list, tuple, set)):
+                out.update(str(x).strip().lower() for x in val if str(x).strip())
+            elif isinstance(val, str) and val.strip():
+                out.add(val.strip().lower())
+    return out
+
+
+def _infer_thermal_effect(norm: Mapping[str, Any], item_dict: Mapping[str, Any], all_tags: set[str], probe: str) -> Optional[str]:
+    explicit = str(norm.get("thermal_effect") or item_dict.get("thermal_effect") or "").strip().lower()
+    if explicit in ("cooling", "warming", "drying"):
+        return explicit
+    if bool(norm.get("clears_wet") or item_dict.get("clears_wet")) or "clears_wet" in all_tags or "towel" in probe:
+        return "drying"
+    if (
+        all_tags & {"cooling", "chilled", "iced", "kakigori"}
+        or "cooling mint" in probe
+        or bool(_COOLING_WORD_RE.search(probe))
+    ):
+        return "cooling"
+    if (
+        all_tags & {"warming", "warm", "spicy", "hot"}
+        or any(phrase in probe for phrase in ("mulled wine", "hearth cocoa", "onsen milk", "hand-warmer", "hand warmer", "hot soup"))
+        or bool(_WARMING_WORD_RE.search(probe))
+    ):
+        return "warming"
+    return None
+
+
+def normalize_consumable_metadata(
+    meta: Mapping[str, Any] | None,
+    item: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Non-destructive Schema v1 -> v2 self-healer for consumables, Food, Drink, and legacy entries."""
+    norm: dict[str, Any] = copy.deepcopy(dict(meta)) if isinstance(meta, Mapping) else {}
+    item_dict: dict[str, Any] = dict(item) if isinstance(item, Mapping) else {}
+
+    name = str(norm.get("name") or item_dict.get("name") or "").strip()
+    item_type = str(norm.get("item_type") or item_dict.get("item_type") or item_dict.get("type") or "").strip()
+    item_type_low = item_type.lower()
+    raw_eff = str(item_dict.get("effect") or item_dict.get("description") or "").strip()
+    eff_text = "" if raw_eff.startswith("[") else raw_eff
+
+    raw_tier = norm.get("tier") if norm.get("tier") not in (None, "") else item_dict.get("tier")
+    if raw_tier in (None, ""):
+        raw_tier = parse_item_tier(item_dict)
+    tier = max(1, min(3, _safe_int(raw_tier, 3)))
+
+    hp_restore = _safe_int(norm.get("hp_restore"), _safe_int(item_dict.get("hp_restore"), 0))
+    mp_restore = _safe_int(norm.get("mp_restore"), _safe_int(item_dict.get("mp_restore"), 0))
+    damage = _safe_int(norm.get("damage"), _safe_int(item_dict.get("damage"), 0))
+
+    raw_buffs = norm.get("buffs") if isinstance(norm.get("buffs"), Mapping) else item_dict.get("buffs")
+    buffs: dict[str, Any] = copy.deepcopy(dict(raw_buffs)) if isinstance(raw_buffs, Mapping) else {}
+
+    cure_status = [str(c).strip() for c in (norm.get("cure_status") or item_dict.get("cure_status") or ()) if str(c).strip()]
+    purpose_tags = [str(t).strip() for t in (norm.get("purpose_tags") or item_dict.get("purpose_tags") or ()) if str(t).strip()]
+    effect_tags = [str(t).strip() for t in (norm.get("effect_tags") or item_dict.get("effect_tags") or ()) if str(t).strip()]
+    taste_tags = [str(t).strip() for t in (norm.get("taste_tags") or item_dict.get("taste_tags") or ()) if str(t).strip()]
+
+    purpose_low = {t.lower() for t in purpose_tags}
+    effect_low = {t.lower() for t in effect_tags}
+    taste_low = {t.lower() for t in taste_tags}
+    all_tags = purpose_low | effect_low | taste_low | _flatten_consumable_tags(norm.get("tags")) | _flatten_consumable_tags(item_dict.get("tags"))
+
+    tactical_kind = str(norm.get("tactical_kind") or item_dict.get("tactical_kind") or "").strip().lower()
+    narrative_effect = str(norm.get("narrative_effect") or item_dict.get("narrative_effect") or "").strip().lower()
+    probe = f"{name} {eff_text} {narrative_effect}".strip().lower()
+
+    if not narrative_effect:
+        for token, canonical_narr in _COVERT_NARRATIVE_MAP + _AURA_NARRATIVE_MAP:
+            if token in probe:
+                narrative_effect = canonical_narr
+                break
+
+    role = str(norm.get("consumable_role") or "").strip().lower()
+    if not role:
+        if (
+            damage > 0
+            or "throwable" in purpose_low
+            or tactical_kind in ("smoke_bomb", "flashbang")
+            or bool({"explosive_fire", "corrosive_acid", "toxic_cloud", "smoke_bomb", "flashbang"} & effect_low)
+            or item_type_low == "throwable"
+        ):
+            role = "throwable"
+        elif (
+            tactical_kind == "weapon_coating"
+            or norm.get("weapon_coating") is not None
+            or item_dict.get("weapon_coating") is not None
+            or "weapon_coating" in effect_low
+            or bool(norm.get("coating_element") or item_dict.get("coating_element"))
+        ):
+            role = "coating"
+        elif narrative_effect in ("truth_serum", "sleeping_draught", "covert_toxin", "blade_venom") or any(
+            kw in probe for kw in ("truth serum", "sleeping draught", "sedative", "tranquil", "chloroform", "covert toxin", "blade venom")
+        ):
+            role = "covert"
+        elif narrative_effect in ("aphrodisiac_elixir", "pheromone_perfume", "warming_massage_oil") or any(
+            kw in probe for kw in ("aphrodisiac", "love potion", "pheromone", "massage oil")
+        ):
+            role = "narrative"
+        elif item_type_low == "food" or "sustenance" in purpose_low:
+            role = "food"
+        elif item_type_low == "drink" or "hydration" in purpose_low or "beverage" in purpose_low:
+            role = "drink"
+        elif item_type_low == "remedy" or (bool(cure_status) and hp_restore == 0 and mp_restore == 0 and not buffs):
+            role = "remedy"
+        elif item_type_low == "elixir" or (bool(buffs) and hp_restore == 0 and mp_restore == 0):
+            role = "elixir"
+        elif item_type_low == "tactical":
+            role = "tactical"
+        else:
+            role = "potion"
+
+    if "combat_usable" in norm and norm.get("combat_usable") is not None:
+        combat_usable = bool(norm["combat_usable"])
+    elif role in ("food", "drink", "narrative"):
+        combat_usable = False
+    elif role == "covert":
+        combat_usable = bool(
+            narrative_effect == "blade_venom"
+            or tactical_kind in ("weapon_coating", "smoke_bomb", "flashbang")
+            or damage > 0
+            or "throwable" in purpose_low
+        )
+    else:
+        combat_usable = True
+
+    if "buff_slot" in norm:
+        raw_slot = norm.get("buff_slot")
+        buff_slot: Optional[str] = str(raw_slot).strip().lower() if raw_slot else None
+    else:
+        if role == "food":
+            buff_slot = "meal"
+        elif role == "drink":
+            buff_slot = "drink"
+        elif role == "elixir":
+            buff_slot = "elixir"
+        elif role == "coating":
+            buff_slot = "coating"
+        elif role == "narrative":
+            buff_slot = "narrative"
+        elif role == "covert" and (narrative_effect == "blade_venom" or tactical_kind == "weapon_coating"):
+            buff_slot = "coating"
+        elif role == "potion" and buffs:
+            buff_slot = "elixir"
+        else:
+            buff_slot = None
+
+    if "duration_type" in norm and norm.get("duration_type") is not None:
+        duration_type: Optional[str] = str(norm["duration_type"]).strip().lower() or None
+        duration_value = _safe_int(norm.get("duration_value"), 0)
+    else:
+        if role == "food":
+            duration_type = "minutes"
+            duration_value = _FOOD_MINUTE_DURATIONS[tier]
+        elif role == "drink":
+            duration_type = "minutes"
+            duration_value = _DRINK_MINUTE_DURATIONS[tier]
+        elif buff_slot in ("elixir", "coating") or role in ("elixir", "coating"):
+            duration_type = "turns"
+            raw_wc_dur = (
+                norm["weapon_coating"].get("rounds")
+                if isinstance(norm.get("weapon_coating"), Mapping)
+                else None
+            )
+            dur_seed = (
+                norm.get("coating_rounds")
+                if norm.get("coating_rounds") not in (None, "")
+                else (
+                    item_dict.get("coating_rounds")
+                    if item_dict.get("coating_rounds") not in (None, "")
+                    else raw_wc_dur
+                )
+            )
+            duration_value = max(1, _safe_int(dur_seed, 3))
+        elif role == "narrative" and buff_slot == "narrative":
+            duration_type = "minutes"
+            duration_value = _NARRATIVE_MINUTE_DURATIONS[tier]
+        else:
+            duration_type = None
+            duration_value = 0
+
+    if norm.get("element"):
+        norm["element"] = _canonicalize_consumable_element(norm.get("element"))
+    if norm.get("damage_type"):
+        norm["damage_type"] = _canonicalize_consumable_element(norm.get("damage_type"))
+    if norm.get("coating_element"):
+        norm["coating_element"] = _canonicalize_consumable_element(norm.get("coating_element"))
+
+    raw_wc_src = norm.get("weapon_coating") if norm.get("weapon_coating") is not None else item_dict.get("weapon_coating")
+    has_legacy_coating_keys = bool(
+        norm.get("coating_element")
+        or norm.get("coat_element")
+        or item_dict.get("coating_element")
+        or item_dict.get("coat_element")
+        or norm.get("coating_rounds") not in (None, "")
+        or item_dict.get("coating_rounds") not in (None, "")
+        or isinstance(raw_wc_src, Mapping)
+        or (isinstance(raw_wc_src, str) and raw_wc_src.strip())
+    )
+    if isinstance(raw_wc_src, Mapping):
+        wc_copy: dict[str, Any] = copy.deepcopy(dict(raw_wc_src))
+    elif isinstance(raw_wc_src, str) and raw_wc_src.strip():
+        wc_copy = {"element": raw_wc_src.strip()}
+    else:
+        wc_copy = {}
+
+    if role == "coating" or buff_slot == "coating" or tactical_kind == "weapon_coating" or has_legacy_coating_keys:
+        raw_coat_elem = (
+            wc_copy.get("element")
+            or norm.get("element")
+            or norm.get("coating_element")
+            or norm.get("coat_element")
+            or item_dict.get("coating_element")
+            or item_dict.get("coat_element")
+            or norm.get("elem_convert_type")
+            or item_dict.get("elem_convert_type")
+        )
+        canon_coat_elem = _canonicalize_consumable_element(raw_coat_elem) if raw_coat_elem else None
+        if canon_coat_elem:
+            wc_copy["element"] = canon_coat_elem
+            if not norm.get("element"):
+                norm["element"] = canon_coat_elem
+            if norm.get("coating_element"):
+                norm["coating_element"] = canon_coat_elem
+        if "rounds" not in wc_copy or wc_copy.get("rounds") in (None, ""):
+            raw_rounds = (
+                norm.get("coating_rounds")
+                if norm.get("coating_rounds") not in (None, "")
+                else (
+                    item_dict.get("coating_rounds")
+                    if item_dict.get("coating_rounds") not in (None, "")
+                    else (duration_value if duration_type == "turns" and duration_value > 0 else 3)
+                )
+            )
+            wc_copy["rounds"] = max(1, _safe_int(raw_rounds, 3))
+        else:
+            wc_copy["rounds"] = max(1, _safe_int(wc_copy.get("rounds"), 3))
+        if "convert_pct" not in wc_copy or wc_copy.get("convert_pct") in (None, ""):
+            raw_pct = (
+                norm.get("elem_convert_pct")
+                if norm.get("elem_convert_pct") not in (None, "")
+                else item_dict.get("elem_convert_pct")
+            )
+            try:
+                wc_copy["convert_pct"] = max(0.1, min(1.0, float(raw_pct if raw_pct is not None else 1.0)))
+            except (TypeError, ValueError):
+                wc_copy["convert_pct"] = 1.0
+        if wc_copy.get("element") or isinstance(raw_wc_src, Mapping) or has_legacy_coating_keys:
+            norm["weapon_coating"] = wc_copy
+
+    thermal_effect = _infer_thermal_effect(norm, item_dict, all_tags, probe)
+
+    norm["schema_version"] = 2
+    norm["tier"] = tier
+    norm["consumable_role"] = role
+    norm["combat_usable"] = combat_usable
+    norm["buff_slot"] = buff_slot
+    norm["duration_type"] = duration_type
+    norm["duration_value"] = duration_value
+    if narrative_effect and not norm.get("narrative_effect"):
+        norm["narrative_effect"] = narrative_effect
+    if thermal_effect is not None:
+        norm["thermal_effect"] = thermal_effect
+    elif "thermal_effect" not in norm:
+        norm["thermal_effect"] = None
+    return norm
 
 
 def serialize_digital_item_metadata(meta: Dict[str, Any]) -> str:
@@ -568,42 +969,63 @@ def parse_item_effect(item: Dict[str, Any]) -> Dict[str, Any]:
 
     # 1. Check structured consumable metadata
     tactical = resolve_tactical_consumable_profile(item)
-    meta = parse_consumable_metadata(item)
-    if meta:
-        tier = meta.get("tier", 3)
-        hp_val = int(meta.get("hp_restore", 0) or 0)
-        mp_val = int(meta.get("mp_restore", 0) or 0)
-        dmg_val = int(meta.get("damage", 0) or 0)
-        eff_tags_low = {str(t).strip().lower() for t in (meta.get("effect_tags") or ())}
+    raw_meta = parse_consumable_metadata(item)
+    if raw_meta:
+        norm = normalize_consumable_metadata(raw_meta, item)
+        tier = _safe_int(norm.get("tier"), 3)
+        hp_val = _safe_int(norm.get("hp_restore"), 0)
+        mp_val = _safe_int(norm.get("mp_restore"), 0)
+        dmg_val = _safe_int(norm.get("damage"), 0)
+        eff_tags_low = {str(t).strip().lower() for t in (norm.get("effect_tags") or ())}
+        role = str(norm.get("consumable_role") or "potion").strip().lower()
         cat = "utility"
         if (
             dmg_val > 0
-            or "throwable" in meta.get("purpose_tags", [])
+            or role == "throwable"
+            or "throwable" in norm.get("purpose_tags", [])
             or tactical["tactical_kind"] in ("smoke_bomb", "flashbang")
         ):
             cat = "throwable"
-        elif meta.get("buffs") or tactical["tactical_kind"] == "weapon_coating":
+        elif norm.get("buffs") or tactical["tactical_kind"] == "weapon_coating" or role in ("elixir", "coating"):
             cat = "buff"
         elif mp_val > 0 and hp_val == 0:
             cat = "mana"
         elif hp_val > 0 or tactical["cure_status"]:
             cat = "healing"
 
-        buffs_dict = dict(meta.get("buffs") or {})
+        buffs_dict = dict(norm.get("buffs") or {})
         hybrid_restore = bool(
             hp_val > 0 or mp_val > 0 or "healing" in eff_tags_low or "mana_restore" in eff_tags_low
         )
+        is_combat_eligible = bool(norm.get("combat_usable", True))
         qb_eligible = bool(
-            hybrid_restore
-            or dmg_val > 0
-            or buffs_dict
-            or tactical["cure_status"]
-            or tactical["inflict_status"]
-            or tactical["tactical_kind"] is not None
+            is_combat_eligible
+            and (
+                hybrid_restore
+                or dmg_val > 0
+                or buffs_dict
+                or tactical["cure_status"]
+                or tactical["inflict_status"]
+                or tactical["tactical_kind"] is not None
+                or _safe_int(norm.get("temp_hp"), 0) > 0
+                or bool(norm.get("ward_cluster"))
+                or bool(norm.get("status_res"))
+            )
         )
 
         return {
+            "schema_version": 2,
             "tier": tier,
+            "consumable_role": role,
+            "combat_usable": is_combat_eligible,
+            "buff_slot": norm.get("buff_slot"),
+            "duration_type": norm.get("duration_type"),
+            "duration_value": norm.get("duration_value"),
+            "thermal_effect": norm.get("thermal_effect"),
+            "narrative_effect": norm.get("narrative_effect"),
+            "archetype_id": norm.get("archetype_id"),
+            "element": norm.get("element"),
+            "damage_type": norm.get("damage_type"),
             "hp_restore": hp_val,
             "mp_restore": mp_val,
             "damage": dmg_val,
@@ -619,10 +1041,20 @@ def parse_item_effect(item: Dict[str, Any]) -> Dict[str, Any]:
         }
 
     # 2. Minimal default fallback for unknown un-encoded items
+    fb_norm = normalize_consumable_metadata(None, item)
     fb_kind = tactical["tactical_kind"]
     fb_cat = "throwable" if fb_kind in ("smoke_bomb", "flashbang") else ("buff" if fb_kind == "weapon_coating" else "utility")
+    fb_qb = bool(fb_norm.get("combat_usable")) and (fb_kind is not None or bool(tactical["cure_status"]))
     return {
+        "schema_version": 2,
         "tier": parse_item_tier(item),
+        "consumable_role": fb_norm.get("consumable_role"),
+        "combat_usable": bool(fb_norm.get("combat_usable")),
+        "buff_slot": fb_norm.get("buff_slot"),
+        "duration_type": fb_norm.get("duration_type"),
+        "duration_value": fb_norm.get("duration_value"),
+        "thermal_effect": fb_norm.get("thermal_effect"),
+        "narrative_effect": fb_norm.get("narrative_effect"),
         "hp_restore": 0,
         "mp_restore": 0,
         "damage": 0,
@@ -634,7 +1066,7 @@ def parse_item_effect(item: Dict[str, Any]) -> Dict[str, Any]:
         "vanish_eva_bonus": tactical["vanish_eva_bonus"],
         "weapon_coating": tactical["weapon_coating"],
         "hybrid_restore": False,
-        "action_priority": 100 if (fb_kind is not None or tactical["cure_status"]) else 0,
+        "action_priority": 100 if fb_qb else 0,
     }
 
 
@@ -721,7 +1153,137 @@ _NON_CONSUMABLE_TYPES = {
     "spellbook",
 }
 
-_CONSUMABLE_TYPES = {"potion", "consumable", "food", "drink", "remedy", "tonic", "scroll", "elixir"}
+_CONSUMABLE_TYPES = {
+    "potion",
+    "consumable",
+    "food",
+    "drink",
+    "remedy",
+    "tonic",
+    "scroll",
+    "elixir",
+    "throwable",
+    "tactical",
+    "coating",
+    "venom",
+    "oil",
+}
+
+_NON_COMBAT_QUICK_BELT_ROLES = frozenset({"food", "drink", "narrative"})
+_OOC_COVERT_NARRATIVE_EFFECTS = frozenset({
+    "covert_toxin",
+    "sleeping_draught",
+    "truth_serum",
+    "sedative",
+    "aphrodisiac",
+    "aphrodisiac_elixir",
+    "pheromone",
+    "pheromone_perfume",
+    "massage_oil",
+    "warming_massage_oil",
+})
+_COMBAT_QUICK_BELT_ROLES = frozenset({"potion", "remedy", "elixir", "coating", "throwable", "tactical"})
+
+
+_EXPLICIT_CONSUMABLE_NAME_KWS = (
+    "potion",
+    "elixir",
+    "tonic",
+    "draught",
+    "remedy",
+    "aphrodisiac",
+    "sedative",
+    "venom",
+    "coating",
+    "bomb",
+    "grenade",
+    "flashbang",
+)
+
+
+def _is_obviously_non_consumable_item(item_dict: Mapping[str, Any]) -> bool:
+    if bool(item_dict.get("equipped")) or is_key_item(dict(item_dict)) or is_digital_item(dict(item_dict)):
+        return True
+    item_type_low = str(item_dict.get("item_type") or item_dict.get("type") or "").strip().lower()
+    eff_raw = str(item_dict.get("effect") or "").strip()
+    if item_type_low == "spellbook" or eff_raw.startswith("[SPELLBOOK_JSON]"):
+        return True
+    if eff_raw.startswith(("[GEAR_JSON]", "[ITEM_JSON]")) and item_type_low not in _CONSUMABLE_TYPES:
+        return True
+    if item_type_low and item_type_low not in _CONSUMABLE_TYPES:
+        if parse_consumable_metadata(item_dict) is not None:
+            return False
+        if item_type_low in _NON_CONSUMABLE_TYPES and item_type_low != "misc":
+            return True
+        name_low = str(item_dict.get("name") or "").strip().lower()
+        if not any(kw in name_low for kw in _EXPLICIT_CONSUMABLE_NAME_KWS):
+            return True
+    return False
+
+
+def is_combat_quick_belt_consumable(item: Mapping[str, Any]) -> bool:
+    """Option 1 Quick-Belt gate: True only for combat-usable potions, remedies, elixirs, coatings, blade venom, and throwables."""
+    if not isinstance(item, Mapping):
+        return False
+    if _is_obviously_non_consumable_item(item):
+        return False
+    norm = normalize_consumable_metadata(parse_consumable_metadata(item), item)
+    role = str(norm.get("consumable_role") or "").strip().lower()
+    narr_eff = str(norm.get("narrative_effect") or "").strip().lower()
+    if role in _NON_COMBAT_QUICK_BELT_ROLES:
+        return False
+    if narr_eff in _OOC_COVERT_NARRATIVE_EFFECTS:
+        return False
+    if norm.get("combat_usable") is False:
+        return False
+    if role in _COMBAT_QUICK_BELT_ROLES:
+        return True
+    if role == "covert":
+        return bool(
+            narr_eff == "blade_venom"
+            or str(norm.get("tactical_kind") or "").strip().lower() in ("weapon_coating", "smoke_bomb", "flashbang")
+        )
+    return False
+
+
+def can_share_consumable(item: Mapping[str, Any]) -> bool:
+    """Return True when the item is a shareable Food or Drink consumable."""
+    if not isinstance(item, Mapping):
+        return False
+    if _is_obviously_non_consumable_item(item):
+        return False
+    norm = normalize_consumable_metadata(parse_consumable_metadata(item), item)
+    return str(norm.get("consumable_role") or "").strip().lower() in ("food", "drink")
+
+
+def canonicalize_quick_belt_pin_key(item: Mapping[str, Any]) -> str:
+    """Return canonical Quick-Belt pin key: `archetype_id` when present, else normalized `name|item_type`."""
+    if not isinstance(item, Mapping):
+        return ""
+    meta = parse_consumable_metadata(item) or {}
+    arch_id = str(item.get("archetype_id") or meta.get("archetype_id") or "").strip().lower()
+    if arch_id:
+        return arch_id
+    norm_name = " ".join(str(item.get("name") or "").strip().lower().split())
+    norm_type = " ".join(str(item.get("item_type") or item.get("type") or "").strip().lower().split())
+    if not norm_name and not norm_type:
+        return ""
+    return f"{norm_name}|{norm_type}"
+
+
+_BENIGN_INFLICT_STATUSES = frozenset({
+    "scent-masked",
+    "pheromone aura",
+    "relaxed & warm",
+})
+
+_COVERT_NARRATIVE_EFFECTS = frozenset({
+    "truth_serum",
+    "sleeping_draught",
+    "covert_toxin",
+    "blade_venom",
+    "aphrodisiac_elixir",
+})
 
 
 def is_hostile_or_covert_consumable(item: Dict[str, Any]) -> bool:
@@ -733,19 +1295,31 @@ def is_hostile_or_covert_consumable(item: Dict[str, Any]) -> bool:
 
     parsed = parse_item_effect(item)
     meta = parse_consumable_metadata(item) or {}
+    role = str(meta.get("consumable_role") or parsed.get("consumable_role") or "").strip().lower()
+    arch_id = str(meta.get("archetype_id") or parsed.get("archetype_id") or "").strip().lower()
+    narr_eff = str(meta.get("narrative_effect") or parsed.get("narrative_effect") or "").strip().lower()
     purpose_tags = [str(p).lower() for p in (meta.get("purpose_tags") or [])]
     effect_tags = [str(e).lower() for e in (meta.get("effect_tags") or [])]
 
     if int(parsed.get("damage", 0) or 0) > 0:
         return True
-    if parsed.get("inflict_status"):
+    if any(str(s).strip().lower() not in _BENIGN_INFLICT_STATUSES for s in (parsed.get("inflict_status") or ())):
         return True
-    if "throwable" in purpose_tags or "debuff" in purpose_tags:
+    if role == "covert" or narr_eff in _COVERT_NARRATIVE_EFFECTS:
+        return True
+    if "throwable" in purpose_tags or "debuff" in purpose_tags or "covert" in purpose_tags:
         return True
     if any(t in {"explosive_fire", "corrosive_acid", "toxic_cloud", "paralyze", "sleep"} for t in effect_tags):
         return True
 
-    combined = f"{item.get('name', '')} {item.get('effect', '')} {item.get('description', '')}".lower()
+    # Standard elemental weapon coatings (e.g. Venom-Bio Weapon Oil) are benign combat buffs, not covert poisons.
+    if arch_id == "weapon_coating" and not narr_eff:
+        return False
+
+    eff_text = str(meta.get("effect_desc") or "") if meta else str(item.get("effect", ""))
+    combined = f"{item.get('name', '')} {eff_text} {item.get('description', '')}".lower()
+    # Ignore cure/antidote phrases such as "Antidote for Poison" or "Cleanses Poisoned, Corroded, Acid".
+    combined = re.sub(r"\b(?:cure[sd]?|cleans(?:e|es|ed)|antidote\s+for)\s+[^.;\n]+", " ", combined)
     return any(kw in combined for kw in _HOSTILE_COVERT_KEYWORDS)
 
 

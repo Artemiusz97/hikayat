@@ -346,6 +346,11 @@ const PhoneFeedApp = ({
                           ⚡ {t('codex.special_agent', 'Special Agent')}
                         </span>
                       )}
+                      {peerProfile.anomalous_npc_tag === 'folklore_local' && (
+                        <span className="text-[8.5px] px-1 py-0.5 rounded bg-amber-950/70 text-amber-200 border border-amber-700/50 font-semibold uppercase">
+                          ⛩️ {t('codex.spirit_resident_tag', 'Spirit Resident')}
+                        </span>
+                      )}
                       {peerProfile.anomalous_npc_tag === 'civilian' && (
                         <span className="text-[8.5px] px-1 py-0.5 rounded bg-slate-900/80 text-slate-300 border border-slate-700/60 font-semibold uppercase">
                           {t('codex.civilian', 'Civilian')}
@@ -506,6 +511,11 @@ const PhoneFeedApp = ({
                                 {peer.anomalous_npc_tag === 'special_agent' && (
                                   <span className="text-[8.5px] px-1 py-0.5 rounded bg-cyan-950/70 text-cyan-300 border border-cyan-700/50 font-bold uppercase shrink-0">
                                     ⚡ {t('codex.special_agent', 'Special Agent')}
+                                  </span>
+                                )}
+                                {peer.anomalous_npc_tag === 'folklore_local' && (
+                                  <span className="text-[8.5px] px-1 py-0.5 rounded bg-amber-950/70 text-amber-200 border border-amber-700/50 font-semibold uppercase shrink-0">
+                                    ⛩️ {t('codex.spirit_resident_tag', 'Spirit Resident')}
                                   </span>
                                 )}
                                 {peer.anomalous_npc_tag === 'civilian' && (

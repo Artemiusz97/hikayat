@@ -8,6 +8,7 @@ import {
   SEASONAL_BADGE_TONE_CLASSES,
   SLOT_GROUPS,
   canSwapWeaponHands,
+  extractEquipmentDetailBadges,
   getCleanEffect,
   getEffectiveVisibleSlots,
   getSeasonalBadgesList,
@@ -28,6 +29,7 @@ const EquipmentTab = ({
   onSwapHands,
   onExpandModal = null,
   actionInProgress = null,
+  scenario = null,
 }) => {
   const { t } = useTranslation();
 
@@ -48,6 +50,9 @@ const EquipmentTab = ({
   const showSwapHands = canSwapWeaponHands(equipment);
   const selectedEquippedItem = selectedSlot ? equipment?.[selectedSlot] || null : null;
   const selectedBadges = selectedEquippedItem ? getSeasonalBadgesList(selectedEquippedItem) : [];
+  const selectedDetailBadges = selectedEquippedItem
+    ? extractEquipmentDetailBadges(selectedEquippedItem, t, scenario)
+    : [];
   const selectedCleanEffect = selectedEquippedItem ? getCleanEffect(selectedEquippedItem) : '';
   const selectedStatsSummary = selectedEquippedItem?.inspect_data?.stats_summary || '';
 
@@ -144,6 +149,7 @@ const EquipmentTab = ({
                     onSelectSlot={handleToggleSlot}
                     onSelectBlocker={handleSelectBlocker}
                     onUnequip={onUnequip}
+                    scenario={scenario}
                   />
                 ))}
               </div>
@@ -164,6 +170,7 @@ const EquipmentTab = ({
                 onSelectSlot={handleToggleSlot}
                 onSelectBlocker={handleSelectBlocker}
                 onUnequip={onUnequip}
+                scenario={scenario}
               />
             ))}
           </div>
@@ -228,6 +235,24 @@ const EquipmentTab = ({
             </p>
           )}
 
+          {selectedDetailBadges.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {selectedDetailBadges.map((badge) => {
+                const toneCls =
+                  SEASONAL_BADGE_TONE_CLASSES[badge.tone] ||
+                  'bg-slate-900/75 text-slate-200 border-slate-600/60';
+                return (
+                  <span
+                    key={`sel-detail-${selectedSlot}-${badge.key}`}
+                    className={`text-[9.5px] px-1.5 py-0.5 rounded border font-semibold leading-snug ${toneCls}`}
+                  >
+                    {badge.label}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+
           {selectedBadges.length > 0 && (
             <div className="flex flex-wrap gap-1">
               {selectedBadges.map((badge) => {
@@ -260,6 +285,7 @@ const EquipmentTab = ({
           onEquip={onEquip}
           actionInProgress={actionInProgress}
           mode="drawer"
+          scenario={scenario}
         />
       )}
     </div>

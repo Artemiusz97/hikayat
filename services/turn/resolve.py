@@ -8,7 +8,17 @@ import random
 import re
 import tempfile
 import time
-from content.character_data import EQUIPMENT_SLOTS, MAX_LEVEL, XP_PER_LEVEL, XP_REWARDS, xp_multiplier
+from content.character_data import (
+    EQUIPMENT_SLOTS,
+    MAX_LEVEL,
+    XP_REWARDS,
+    derive_hp,
+    derive_mp,
+    xp_multiplier,
+    xp_needed_for_level,
+)
+from content.scenario_data import is_non_combat_scenario
+from mechanics.attributes import APEX_MIN_LEVEL, evaluate_attribute_passives
 import db
 from db import adb
 import game_engine
@@ -31,6 +41,44 @@ from .models import (
     get_active_turn_timer,
     log,
 )
+
+
+def _select_chapter_prewarm_args(
+    session_id: int,
+    cur_ch: int,
+    session: Dict[str, Any],
+    last_pw_ch: Any,
+) -> Optional[Tuple[int, int]]:
+    """Determine `(current_chapter, target_chapter)` for background chapter prewarming."""
+    if cur_ch >= 11:
+        return None
+    _pw_phase = str(session.get("campaign_phase") or "").strip().lower()
+    _pw_bridge = session.get("chapter_bridge") if isinstance(session.get("chapter_bridge"), dict) else {}
+    if _pw_phase == "chapter_aftermath" and _pw_bridge.get("to_chapter"):
+        _tgt_bridge_ch = int(_pw_bridge["to_chapter"])
+        if last_pw_ch != _tgt_bridge_ch:
+            return (cur_ch, _tgt_bridge_ch)
+        return None
+    _target_pw_ch = 1 if _pw_phase == "prologue" else (cur_ch + 1)
+    if last_pw_ch == _target_pw_ch:
+        return None
+    active_sq = db.get_active_story_quest(session_id, resolve_schedule=False)
+    if not active_sq:
+        return None
+    sq_dos = db.get_quest_dossier(session_id, str(active_sq.get("quest_id") or ""))
+    climax_sp = (sq_dos or {}).get("climax_spec") or {}
+    m_stages = climax_sp.get("main_stages") or []
+    stage2_active = any(
+        (int(ms.get("stage_index") or 0) >= 2 and ms.get("status") in ("active", "completed"))
+        for ms in m_stages
+    ) or any(
+        bool(int(so.get("completed_stages") or 0) >= 1 or int(so.get("stage_index") or 1) >= 2)
+        for so in (active_sq.get("sub_objectives") or [])
+        if isinstance(so, dict)
+    )
+    if not stage2_active:
+        return None
+    return (0 if _pw_phase == "prologue" else cur_ch, _target_pw_ch)
 
 
 def _commit_vitals_ledger_if_authoritative(
@@ -629,6 +677,10 @@ def _commit_scene_in_active_uow(
             "round_two",
             "finish_me",
             "guaranteed_consent",
+            "spell_id",
+            "cast_mode",
+            "item_id",
+            "imbue_element",
         )
         scrubbed_raw_choices = []
         for _rc_item in (raw_choices or []):
@@ -1074,6 +1126,7 @@ async def _resolve_action_inner(
                 "leyline_unlocked_turn",
                 "leyline_unlock_reason",
                 "prompt_epoch",
+                "resonance_scan_until_minute",
                 "_just_advanced_quest_ids",
             )
         }
@@ -1160,6 +1213,37 @@ async def _resolve_action_inner(
                     }
                     for c, _ in (party_obj or [])
                     if isinstance(c, dict) and c.get("user_id")
+                },
+                "party_vitals": {
+                    str(int(c["id"])): {
+                        "user_id": int(c["user_id"]),
+                        "hp": int(c.get("hp") or 0),
+                        "mp": int(c.get("mp") or 0),
+                        "temp_hp": int(c.get("temp_hp") or 0),
+                        "max_hp": int(
+                            c.get("_base_max_hp")
+                            if c.get("_base_max_hp") is not None
+                            else (c.get("max_hp") or 0)
+                        ),
+                        "max_mp": int(
+                            c.get("_base_max_mp")
+                            if c.get("_base_max_mp") is not None
+                            else (c.get("max_mp") or 0)
+                        ),
+                        "xp": int(c.get("xp") or 0),
+                        "level": int(c.get("level") or 1),
+                        "pending_stat_points": int(c.get("pending_stat_points") or 0),
+                    }
+                    for c, _ in (party_obj or [])
+                    if isinstance(c, dict) and c.get("id") and c.get("user_id")
+                },
+                "party_skill_progress": {
+                    str(int(c["id"])): {
+                        "user_id": int(c["user_id"]),
+                        "skill_progress": copy.deepcopy(db.get_skill_progress(c)),
+                    }
+                    for c, _ in (party_obj or [])
+                    if isinstance(c, dict) and c.get("id") and c.get("user_id")
                 },
             },
             "applied": {},
@@ -1658,6 +1742,12 @@ async def _resolve_action_inner(
             session.pop("_pre_turn_social_res", None)
             session["dialogue_partner"] = pre_turn_dialogue_partner
             session["dialogue_partners"] = copy.deepcopy(pre_turn_anomaly_extra_snapshot.get("dialogue_partners"))
+            if pre_turn_anomaly_extra_snapshot.get("resonance_scan_until_minute") is None:
+                session.pop("resonance_scan_until_minute", None)
+            else:
+                session["resonance_scan_until_minute"] = copy.deepcopy(
+                    pre_turn_anomaly_extra_snapshot["resonance_scan_until_minute"]
+                )
             session["waiting_outside_companions"] = copy.deepcopy(
                 list(snapshot["pre_turn"].get("waiting_outside_companions") or [])
             )
@@ -1743,6 +1833,37 @@ async def _resolve_action_inner(
                     db.set_session_party_npcs(session_id, snapshot["pre_turn"]["party_npcs"])
                 for _rb_uid, _rb_effs in pre_turn_char_status_effects.items():
                     db.set_status_effects(int(_rb_uid), copy.deepcopy(_rb_effs), session_id=session_id)
+                for _rb_cid_str, _rb_v in (snapshot["pre_turn"].get("party_vitals") or {}).items():
+                    if not isinstance(_rb_v, dict):
+                        continue
+                    _rb_fields: Dict[str, Any] = {
+                        "hp": int(_rb_v["hp"]),
+                        "mp": int(_rb_v["mp"]),
+                        "temp_hp": int(_rb_v["temp_hp"]),
+                        "xp": int(_rb_v["xp"]),
+                        "level": int(_rb_v["level"]),
+                    }
+                    if "max_hp" in _rb_v and _rb_v["max_hp"] is not None:
+                        _rb_fields["max_hp"] = int(_rb_v["max_hp"])
+                    if "max_mp" in _rb_v and _rb_v["max_mp"] is not None:
+                        _rb_fields["max_mp"] = int(_rb_v["max_mp"])
+                    if "pending_stat_points" in _rb_v and _rb_v["pending_stat_points"] is not None:
+                        _rb_fields["pending_stat_points"] = int(_rb_v["pending_stat_points"])
+                    db.update_character_fields(
+                        int(_rb_v["user_id"]),
+                        session_id=session_id,
+                        character_id=int(_rb_cid_str),
+                        **_rb_fields,
+                    )
+                for _rb_cid_str, _rb_sp in (snapshot["pre_turn"].get("party_skill_progress") or {}).items():
+                    if not isinstance(_rb_sp, dict):
+                        continue
+                    db.set_skill_progress(
+                        int(_rb_sp["user_id"]),
+                        copy.deepcopy(_rb_sp.get("skill_progress") or {}),
+                        character_id=int(_rb_cid_str),
+                        session_id=session_id,
+                    )
                 if isinstance(rollback_kwargs.get("calendar_state"), dict):
                     live_meta_rb = db.get_session_meta(session_id) or {}
                     live_cal_rb = live_meta_rb.get("calendar_state") if isinstance(live_meta_rb.get("calendar_state"), dict) else {}
@@ -1764,6 +1885,23 @@ async def _resolve_action_inner(
                     _p_char = _p_entry[0] if isinstance(_p_entry, (tuple, list)) and _p_entry else _p_entry
                     if isinstance(_p_char, dict) and _p_char.get("user_id") and int(_p_char["user_id"]) == int(_rb_uid):
                         _p_char["status_effects"] = copy.deepcopy(_rb_effs)
+            for _rb_cid_str, _rb_v in (snapshot["pre_turn"].get("party_vitals") or {}).items():
+                if not isinstance(_rb_v, dict):
+                    continue
+                for _p_entry in (party or []):
+                    _p_char = _p_entry[0] if isinstance(_p_entry, (tuple, list)) and _p_entry else _p_entry
+                    if isinstance(_p_char, dict) and _p_char.get("id") and int(_p_char["id"]) == int(_rb_cid_str):
+                        for _vk in ("hp", "mp", "temp_hp", "max_hp", "max_mp", "xp", "level", "pending_stat_points"):
+                            if _vk in _rb_v:
+                                _p_char[_vk] = _rb_v[_vk]
+            for _rb_cid_str, _rb_sp in (snapshot["pre_turn"].get("party_skill_progress") or {}).items():
+                if not isinstance(_rb_sp, dict):
+                    continue
+                for _p_entry in (party or []):
+                    _p_char = _p_entry[0] if isinstance(_p_entry, (tuple, list)) and _p_entry else _p_entry
+                    if isinstance(_p_char, dict) and _p_char.get("id") and int(_p_char["id"]) == int(_rb_cid_str):
+                        _sp_copy = copy.deepcopy(_rb_sp.get("skill_progress") or {})
+                        _p_char["skill_progress"] = json.dumps(_sp_copy) if isinstance(_p_char.get("skill_progress"), str) else _sp_copy
         except Exception as _rb_err:
             log.error(
                 "Atomic turn failure rollback failed for session %s: %s",
@@ -2256,32 +2394,18 @@ async def _resolve_action_inner(
         _prewarm_next_ch_to_save: Optional[int] = None
         if isinstance(outcome, dict):
             cur_ch = int(db.get_session_chapter(session_id) or 1)
-            if cur_ch < 11:
-                next_ch = cur_ch + 1
-                last_pw_ch = (
-                    turn_ctx.world_stage.last_prewarmed_chapter
-                    if turn_ctx.world_stage.last_prewarmed_chapter is not None
-                    else session.get("_last_prewarmed_chapter")
-                )
-                if last_pw_ch != next_ch:
-                    active_sq = db.get_active_story_quest(session_id, resolve_schedule=False)
-                    if active_sq:
-                        sq_dos = db.get_quest_dossier(session_id, str(active_sq.get("quest_id") or ""))
-                        climax_sp = (sq_dos or {}).get("climax_spec") or {}
-                        m_stages = climax_sp.get("main_stages") or []
-                        stage2_active = any(
-                            (int(ms.get("stage_index") or 0) >= 2 and ms.get("status") in ("active", "completed"))
-                            for ms in m_stages
-                        ) or any(
-                            bool(int(so.get("completed_stages") or 0) >= 1 or int(so.get("stage_index") or 1) >= 2)
-                            for so in (active_sq.get("sub_objectives") or [])
-                            if isinstance(so, dict)
-                        )
-                        if stage2_active:
-                            session["_last_prewarmed_chapter"] = next_ch
-                            turn_ctx.world_stage.last_prewarmed_chapter = next_ch
-                            _prewarm_next_ch_to_save = next_ch
-                            prewarm_args = (cur_ch, next_ch)
+            last_pw_ch = (
+                turn_ctx.world_stage.last_prewarmed_chapter
+                if turn_ctx.world_stage.last_prewarmed_chapter is not None
+                else session.get("_last_prewarmed_chapter")
+            )
+            selected_pw = _select_chapter_prewarm_args(session_id, cur_ch, session, last_pw_ch)
+            if selected_pw is not None:
+                _pw_target_ch = selected_pw[1]
+                session["_last_prewarmed_chapter"] = _pw_target_ch
+                turn_ctx.world_stage.last_prewarmed_chapter = _pw_target_ch
+                _prewarm_next_ch_to_save = _pw_target_ch
+                prewarm_args = selected_pw
 
         _uc_scen_low = str((session or {}).get("scenario") or "").strip().lower()
         _needs_fresh_uc = (
@@ -2763,18 +2887,57 @@ async def _resolve_action_inner(
                 if _sc_xp > 0:
                     _nc_xp = int(n_char.get("xp") or 0) + _sc_xp
                     _nc_lvl = int(n_char.get("level") or 1)
+                    _nc_old_lvl = _nc_lvl
                     _nc_pend = int(n_char.get("pending_stat_points") or 0)
-                    _nc_need = _nc_lvl * XP_PER_LEVEL
+                    _nc_need = xp_needed_for_level(_nc_lvl)
                     while _nc_xp >= _nc_need and _nc_lvl < MAX_LEVEL:
                         _nc_xp -= _nc_need
                         _nc_lvl += 1
                         _nc_pend += 1
-                        _nc_need = _nc_lvl * XP_PER_LEVEL
+                        _nc_need = xp_needed_for_level(_nc_lvl)
                     if _nc_lvl >= MAX_LEVEL:
                         _nc_xp = 0
                     n_char["xp"] = _nc_xp
                     n_char["level"] = _nc_lvl
                     n_char["pending_stat_points"] = _nc_pend
+                    if _nc_lvl > _nc_old_lvl:
+                        _nc_base_stats = n_char.get("_base_stats") or {}
+                        _nc_end = max(1, int(_nc_base_stats.get("END", n_char.get("end_", 1)) or 1))
+                        _nc_int = max(1, int(_nc_base_stats.get("INT", n_char.get("int_", 1)) or 1))
+                        _nc_old_max_hp = int(
+                            n_char.get("_base_max_hp")
+                            if n_char.get("_base_max_hp") is not None
+                            else (n_char.get("max_hp") or derive_hp(_nc_end, _nc_old_lvl))
+                        )
+                        _nc_new_max_hp = derive_hp(_nc_end, _nc_lvl)
+                        _nc_hp_gain = max(0, _nc_new_max_hp - _nc_old_max_hp)
+                        _nc_pact_lock = float(n_char.get("pact_max_hp_lock_pct") or 0.0)
+                        _nc_eff_cap_hp = (
+                            max(10, int(round(_nc_new_max_hp * (1.0 - max(0.0, min(0.75, _nc_pact_lock))))))
+                            if _nc_pact_lock > 0.0
+                            else _nc_new_max_hp
+                        )
+                        _nc_old_max_mp = int(
+                            n_char.get("_base_max_mp")
+                            if n_char.get("_base_max_mp") is not None
+                            else (n_char.get("max_mp") if n_char.get("max_mp") is not None else derive_mp(_nc_end, _nc_int, _nc_old_lvl))
+                        )
+                        _nc_new_max_mp = derive_mp(_nc_end, _nc_int, _nc_lvl)
+                        _nc_mp_gain = max(0, _nc_new_max_mp - _nc_old_max_mp)
+                        n_char["max_hp"] = _nc_eff_cap_hp
+                        n_char["max_mp"] = _nc_new_max_mp
+                        n_char["hp"] = min(_nc_eff_cap_hp, max(0, int(n_char.get("hp") or 0) + _nc_hp_gain))
+                        n_char["mp"] = max(
+                            0,
+                            min(
+                                _nc_new_max_mp,
+                                int(n_char.get("mp") if n_char.get("mp") is not None else _nc_old_max_mp) + _nc_mp_gain,
+                            ),
+                        )
+                        if "_base_max_hp" in n_char:
+                            n_char["_base_max_hp"] = _nc_new_max_hp
+                        if "_base_max_mp" in n_char:
+                            n_char["_base_max_mp"] = _nc_new_max_mp
         else:
             n_char = db.get_character(user_id, session_id=session_id)
 
@@ -2867,6 +3030,49 @@ async def _resolve_action_inner(
             if n_name and n_name.lower() != "none" and n_name not in witnesses:
                 witnesses.append(n_name)
 
+        level_up_summary: Optional[Dict[str, Any]] = None
+        if lvls_l_gained and isinstance(n_char, dict):
+            _lu_ref = char_row_main if isinstance(char_row_main, dict) else n_char
+            _lu_from = (
+                int(char_row_main.get("level") or max(1, lvls_l_gained[0] - 1))
+                if isinstance(char_row_main, dict)
+                else max(1, lvls_l_gained[0] - 1)
+            )
+            _lu_to = int(n_char.get("level") or lvls_l_gained[-1])
+            _lu_base_stats = _lu_ref.get("_base_stats") or {}
+            _lu_end = max(1, int(_lu_base_stats.get("END", _lu_ref.get("end_", 1)) or 1))
+            _lu_int = max(1, int(_lu_base_stats.get("INT", _lu_ref.get("int_", 1)) or 1))
+            _lu_old_max_hp = int(
+                _lu_ref.get("_base_max_hp")
+                if _lu_ref.get("_base_max_hp") is not None
+                else (_lu_ref.get("max_hp") or derive_hp(_lu_end, _lu_from))
+            )
+            _lu_new_max_hp = derive_hp(_lu_end, _lu_to)
+            _lu_old_max_mp = int(
+                _lu_ref.get("_base_max_mp")
+                if _lu_ref.get("_base_max_mp") is not None
+                else (_lu_ref.get("max_mp") if _lu_ref.get("max_mp") is not None else derive_mp(_lu_end, _lu_int, _lu_from))
+            )
+            _lu_new_max_mp = derive_mp(_lu_end, _lu_int, _lu_to)
+            _lu_is_nc = is_non_combat_scenario(str((f_sess or session or {}).get("scenario") or ""))
+            _lu_before_bps = {
+                str(bp.get("id") or "")
+                for bp in evaluate_attribute_passives(_lu_ref, _lu_ref.get("_base_stats") or _lu_ref, is_non_combat=_lu_is_nc).get("active_breakpoints", [])
+            }
+            _lu_after_all = evaluate_attribute_passives(n_char, n_char.get("_base_stats") or n_char, is_non_combat=_lu_is_nc).get("active_breakpoints", [])
+            _lu_unlocked_bps = [dict(bp) for bp in _lu_after_all if str(bp.get("id") or "") not in _lu_before_bps]
+            level_up_summary = {
+                "from_level": _lu_from,
+                "to_level": _lu_to,
+                "hp_gain": max(0, _lu_new_max_hp - _lu_old_max_hp),
+                "mp_gain": max(0, _lu_new_max_mp - _lu_old_max_mp),
+                "points_gained": max(0, _lu_to - _lu_from),
+                "unlocked_breakpoints": _lu_unlocked_bps,
+                "apex_newly_eligible": bool(_lu_from < APEX_MIN_LEVEL <= _lu_to),
+            }
+            if isinstance(outcome, dict):
+                outcome["level_up_summary"] = level_up_summary
+
         history_entry = {
             "type": "action",
             "turn_number": target_turn,
@@ -2887,6 +3093,7 @@ async def _resolve_action_inner(
             "items_gained": items_gained_local.get(user_id, []),
             "xp_gained": xp_l_gained,
             "levels_gained": lvls_l_gained,
+            **({"level_up_summary": level_up_summary} if level_up_summary is not None else {}),
             "mp_spent": action.get("mp_spent", 0),
             "character_outcomes": outcome.get("character_outcomes") or [],
             "relationship_updates": outcome.get("relationship_updates") or [],
@@ -2897,6 +3104,7 @@ async def _resolve_action_inner(
             "witnessed_by": witnesses,
             "is_fallback": bool(outcome.get("_is_fallback_narrative") or outcome.get("is_fallback")),
             **({"scene_notices": list(outcome["scene_notices"])} if isinstance(outcome.get("scene_notices"), list) and outcome["scene_notices"] else {}),
+            **({"story_feed_banners": list(outcome["_story_feed_banners"])} if isinstance(outcome.get("_story_feed_banners"), list) and outcome["_story_feed_banners"] else {}),
             **({"is_combat_sim": True} if _is_sim_turn_res else {}),
             **({"is_desire_room": True} if _is_des_turn_res else {}),
         }
@@ -3142,6 +3350,8 @@ async def _resolve_action_inner(
             "rumor_pity_counter": float((f_sess or {}).get("rumor_pity_counter") or 0.0),
             "minor_event_pity_counter": float((f_sess or {}).get("minor_event_pity_counter") or 0.0),
         }
+        if outcome.get("_chapter_bridge_directive"):
+            snapshot["chapter_bridge_directive"] = outcome["_chapter_bridge_directive"]
         if isinstance(f_sess, dict):
             f_sess["last_turn_snapshot"] = snapshot
 
@@ -3265,14 +3475,32 @@ async def _resolve_action_inner(
                     _fp_gids = [int(x) for x in (phone_res.get("gossip_row_ids") or ()) if int(x or 0) > 0]
                     _fp_mids = [int(x) for x in (phone_res.get("message_row_ids") or ()) if int(x or 0) > 0]
                     if _fp_gids or _fp_mids:
-                        _prev_fp_rows = (
-                            _merged_sess_extra.get("_festival_phone_turn_rows")
-                            or (_pre_extra_dict.get("_festival_phone_turn_rows") if isinstance(_pre_extra_dict, dict) else None)
-                            or (db_meta_cal.get("_festival_phone_turn_rows") if isinstance(db_meta_cal, dict) else None)
-                            or []
-                        )
-                        _fp_rows = [dict(r) for r in _prev_fp_rows if isinstance(r, dict)]
-                        _fp_rows.append({"turn": int(target_turn), "gossip_ids": _fp_gids, "message_ids": _fp_mids})
+                        _live_meta_fp = db.get_session_meta(session_id) or {}
+                        _fp_rows: List[Dict[str, Any]] = []
+                        _seen_fp_keys: set[Any] = set()
+                        for _fp_src in (
+                            _pre_extra_dict.get("_festival_phone_turn_rows") if isinstance(_pre_extra_dict, dict) else None,
+                            db_meta_cal.get("_festival_phone_turn_rows") if isinstance(db_meta_cal, dict) else None,
+                            _merged_sess_extra.get("_festival_phone_turn_rows"),
+                            _live_meta_fp.get("_festival_phone_turn_rows") if isinstance(_live_meta_fp, dict) else None,
+                            [{"turn": int(target_turn), "gossip_ids": _fp_gids, "message_ids": _fp_mids}],
+                        ):
+                            if not isinstance(_fp_src, (list, tuple)):
+                                continue
+                            for _r in _fp_src:
+                                if not isinstance(_r, dict):
+                                    continue
+                                try:
+                                    _rk_turn = int(_r.get("turn") or 0)
+                                    _rk_g = tuple(int(x) for x in (_r.get("gossip_ids") or ()) if int(x or 0) > 0)
+                                    _rk_m = tuple(int(x) for x in (_r.get("message_ids") or ()) if int(x or 0) > 0)
+                                except (TypeError, ValueError):
+                                    continue
+                                _rk = (_rk_turn, _rk_g, _rk_m)
+                                if _rk in _seen_fp_keys:
+                                    continue
+                                _seen_fp_keys.add(_rk)
+                                _fp_rows.append(dict(_r))
                         final_extra["_festival_phone_turn_rows"] = _fp_rows[-30:]
             except (NameError, UnboundLocalError, ImportError):
                 raise

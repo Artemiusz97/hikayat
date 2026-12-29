@@ -1,15 +1,25 @@
 from __future__ import annotations
 
+import copy
 import json
 import math
+import re
 import zlib
 from contextlib import nullcontext
-from typing import Any, Dict, List, Mapping, Optional, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 import db
 from mechanics.system.skill_check import resolve_check
 
+from .catalog import CONSUMABLE_ARCHETYPES
+from .effects import (
+    apply_slotted_consumable_status,
+    build_consumable_status_instance,
+    compute_abs_minute_day0,
+)
 from .metadata import (
+    can_share_consumable,
     compute_consumable_restore,
+    normalize_consumable_metadata,
     parse_consumable_metadata,
     parse_digital_item_metadata,
     is_digital_item,
@@ -17,6 +27,7 @@ from .metadata import (
     is_key_item,
     is_giftable_item,
     parse_item_effect,
+    serialize_consumable_metadata,
 )
 
 
@@ -25,13 +36,23 @@ def _resolve_effective_caps(
     char: Mapping[str, Any] | None,
     session_id: Optional[int],
 ) -> Tuple[int, int]:
-    """Return `(effective_max_hp, effective_max_mp)` including equipped gear bonuses."""
+    """Return `(effective_max_hp, effective_max_mp)` including equipped gear and active status bonuses."""
+    from content import character_data as cd
     c_dict = dict(char) if isinstance(char, Mapping) else {}
-    base_hp = max(1, int(c_dict.get("max_hp") or c_dict.get("hp") or 100))
-    base_mp = max(0, int(c_dict.get("max_mp") if c_dict.get("max_mp") is not None else 50))
+    c_lvl_cap = max(1, int(c_dict.get("level") or 1))
+    _fb_hp = cd.derive_hp(int(c_dict.get("end_") or 1), c_lvl_cap)
+    _fb_mp = cd.derive_mp(int(c_dict.get("end_") or 1), int(c_dict.get("int_") or 1), c_lvl_cap)
+    base_hp = max(1, int(c_dict.get("max_hp") or c_dict.get("hp") or _fb_hp))
+    base_mp = max(0, int(c_dict.get("max_mp") if c_dict.get("max_mp") is not None else _fb_mp))
     if not user_id or not c_dict:
         return base_hp, base_mp
     try:
+        if "status_effects" not in c_dict or c_dict.get("status_effects") is None:
+            c_dict["status_effects"] = db.get_status_effects(
+                user_id,
+                character_id=c_dict.get("id"),
+                session_id=session_id,
+            ) or []
         eq_map = db.call_with_supported_kwargs(
             db.get_equipment,
             user_id,
@@ -39,7 +60,7 @@ def _resolve_effective_caps(
             session_id=session_id,
         ) or {}
         eq_list = [v for v in eq_map.values() if isinstance(v, dict)]
-        if eq_list:
+        if eq_list or c_dict.get("status_effects"):
             from mechanics.combat.attributes import calculate_combat_attributes
 
             attrs = calculate_combat_attributes(
@@ -58,6 +79,471 @@ def _resolve_effective_caps(
     except Exception:
         pass
     return base_hp, base_mp
+
+
+_TIMED_CONSUMABLE_MIRROR_NAMES: frozenset[str] = frozenset({
+    "drowsy", "asleep", "loosened", "aroused", "relaxed & warm",
+    "well-fed", "refreshed", "focused", "tipsy", "drunk",
+    "pheromone aura", "scent-masked", "poisoned", "weakened",
+})
+
+
+def _clean_status_label_lower(entry: Any) -> str:
+    raw = str(entry.get("name") or "") if isinstance(entry, Mapping) else str(entry or "")
+    return re.sub(r"\s*\[.*?\]", "", raw).strip().lower()
+
+
+def _session_now_abs_minute(session: Mapping[str, Any] | None) -> int:
+    cur_day = max(1, int((session or {}).get("current_day") or 1))
+    cur_min = int((session or {}).get("current_minute") or 480) % 1440
+    return compute_abs_minute_day0(cur_day, cur_min)
+
+
+def _is_in_desire_room_sandbox(session: Mapping[str, Any] | None, session_id: Optional[int] = None) -> bool:
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
+
+    return bool(is_session_in_desire_room(dict(session) if isinstance(session, Mapping) else None, session_id=session_id))
+
+
+def _is_alcohol_status_entry(entry: Any) -> bool:
+    if isinstance(entry, Mapping):
+        meta = entry.get("metadata") if isinstance(entry.get("metadata"), Mapping) else {}
+        if bool(meta.get("is_alcohol")) or str(meta.get("alcohol_stage") or "").strip().lower() in ("tipsy", "drunk"):
+            return True
+    return _clean_status_label_lower(entry) in ("tipsy", "drunk")
+
+
+def _strip_alcohol_statuses(status_effects: Sequence[Any]) -> Tuple[List[Any], bool]:
+    kept: List[Any] = []
+    removed = False
+    for entry in (status_effects or ()):
+        if _is_alcohol_status_entry(entry):
+            removed = True
+            continue
+        kept.append(entry)
+    return kept, removed
+
+
+def _extract_tipsy_cha_lift(status_effects: Sequence[Any]) -> int:
+    for entry in (status_effects or ()):
+        if not isinstance(entry, Mapping) or not _is_alcohol_status_entry(entry):
+            continue
+        meta = entry.get("metadata") if isinstance(entry.get("metadata"), Mapping) else {}
+        mods = meta.get("modifiers") if isinstance(meta.get("modifiers"), Mapping) else {}
+        sp = mods.get("special_deltas") if isinstance(mods.get("special_deltas"), Mapping) else {}
+        cha_v = int(sp.get("CHA") or 0)
+        if cha_v > 0:
+            return cha_v
+        if mods.get("cha_cap") is not None:
+            return int(mods.get("cha_cap") or 0)
+    return 0
+
+
+def _build_status_instance_for_item(
+    item: Mapping[str, Any],
+    existing_statuses: Sequence[Any],
+    now_abs_minute: int,
+    *,
+    source: str = "consumable",
+) -> Tuple[Optional[Dict[str, Any]], bool]:
+    raw_meta = parse_consumable_metadata(item)
+    norm_meta = normalize_consumable_metadata(raw_meta, item)
+    arch_id = str(norm_meta.get("archetype_id") or "").strip().lower()
+    is_alcohol = bool(norm_meta.get("is_alcohol") or arch_id == "alcohol_spirit")
+    is_drunk_escalation = bool(is_alcohol and any(_is_alcohol_status_entry(s) for s in (existing_statuses or ())))
+
+    build_item: Mapping[str, Any] = item
+    if is_alcohol and not isinstance(norm_meta.get("alcohol_stages"), Mapping):
+        enriched_meta = copy.deepcopy(norm_meta)
+        enriched_meta["is_alcohol"] = True
+        enriched_meta["alcohol_stages"] = copy.deepcopy(CONSUMABLE_ARCHETYPES["alcohol_spirit"]["alcohol_stages"])
+        build_item = {**dict(item), "effect": serialize_consumable_metadata(enriched_meta)}
+
+    new_inst = build_consumable_status_instance(
+        build_item,
+        now_abs_minute=now_abs_minute,
+        source=source,
+        is_drunk_escalation=is_drunk_escalation,
+    )
+    if new_inst is not None and is_drunk_escalation:
+        mods = new_inst.setdefault("metadata", {}).setdefault("modifiers", {})
+        cha_cap = int(mods.get("cha_cap") or 0)
+        if cha_cap > 0:
+            prev_cha = _extract_tipsy_cha_lift(existing_statuses)
+            eff_cha = min(prev_cha if prev_cha > 0 else cha_cap, cha_cap)
+            sp = mods.setdefault("special_deltas", {})
+            sp["CHA"] = eff_cha
+    return new_inst, is_drunk_escalation
+
+
+def _is_consumable_mirror_status(entry: Any, now_abs_minute: int) -> bool:
+    if not isinstance(entry, Mapping):
+        return False
+    name_low = _clean_status_label_lower(entry)
+    if not name_low:
+        return False
+    meta = entry.get("metadata") if isinstance(entry.get("metadata"), Mapping) else {}
+    exp = meta.get("expires_at_minute")
+    if exp is not None:
+        try:
+            if int(exp) <= int(now_abs_minute):
+                return False
+        except (TypeError, ValueError):
+            pass
+    if (
+        meta.get("consumable_slot")
+        or meta.get("archetype_id")
+        or exp is not None
+        or name_low in _TIMED_CONSUMABLE_MIRROR_NAMES
+    ):
+        return True
+    return False
+
+
+def sync_npc_consumable_statuses_to_drive_state(
+    session_id: int,
+    npc_name: str,
+    status_effects: Sequence[Any],
+    *,
+    now_abs_minute: int = 0,
+) -> List[Dict[str, Any]]:
+    """Mirror active timed NPC consumable statuses into `npc_social_composure.drive_state_json`."""
+    if not session_id or not str(npc_name or "").strip():
+        return []
+    drive_state = db.get_npc_drive_state(int(session_id), str(npc_name).strip()) or {}
+    mirrored = [
+        copy.deepcopy(dict(s))
+        for s in (status_effects or ())
+        if _is_consumable_mirror_status(s, now_abs_minute)
+    ]
+    drive_state["active_consumable_statuses"] = mirrored
+    db.upsert_npc_drive_state(int(session_id), str(npc_name).strip(), drive_state)
+    return mirrored
+
+
+def hydrate_npc_consumable_statuses(
+    session_id: int,
+    npcs: List[Any],
+    *,
+    now_abs_minute: int = 0,
+) -> List[Any]:
+    """Hydrate unexpired mirrored consumable statuses from `drive_state_json` onto NPC dicts and prune expired ones."""
+    if not session_id or not isinstance(npcs, list):
+        return npcs if isinstance(npcs, list) else []
+    for npc in npcs:
+        if not isinstance(npc, dict):
+            continue
+        npc_name = str(npc.get("name") or "").strip()
+        if not npc_name:
+            continue
+        drive_state = db.get_npc_drive_state(int(session_id), npc_name) or {}
+        stored = [dict(s) for s in (drive_state.get("active_consumable_statuses") or []) if isinstance(s, Mapping)]
+        valid_stored = [s for s in stored if _is_consumable_mirror_status(s, now_abs_minute)]
+        if len(valid_stored) != len(stored):
+            drive_state["active_consumable_statuses"] = valid_stored
+            db.upsert_npc_drive_state(int(session_id), npc_name, drive_state)
+
+        cur_effs: List[Any] = []
+        for entry in (npc.get("status_effects") or []):
+            if isinstance(entry, Mapping):
+                e_meta = entry.get("metadata") if isinstance(entry.get("metadata"), Mapping) else {}
+                e_exp = e_meta.get("expires_at_minute")
+                if e_exp is not None:
+                    try:
+                        if int(e_exp) <= int(now_abs_minute):
+                            continue
+                    except (TypeError, ValueError):
+                        pass
+            cur_effs.append(entry)
+
+        for vs in valid_stored:
+            vs_meta = vs.get("metadata") if isinstance(vs.get("metadata"), Mapping) else {}
+            vs_slot = str(vs_meta.get("consumable_slot") or "").strip().lower()
+            vs_name = _clean_status_label_lower(vs)
+            if vs_slot:
+                cur_effs, _ = apply_slotted_consumable_status(cur_effs, vs)
+            else:
+                cur_effs = [
+                    e for e in cur_effs
+                    if _clean_status_label_lower(e) != vs_name
+                ]
+                cur_effs.append(copy.deepcopy(vs))
+        npc["status_effects"] = cur_effs
+    return npcs
+
+
+def hydrate_session_npc_consumable_statuses(session: Optional[Dict[str, Any]]) -> None:
+    """Hydrate mirrored consumable statuses onto both `current_npcs` and `party_npcs` of a session dict."""
+    if not isinstance(session, dict):
+        return
+    sid = int(session.get("id") or 0)
+    if sid <= 0:
+        return
+    now_abs = _session_now_abs_minute(session)
+    if isinstance(session.get("current_npcs"), list) and session["current_npcs"]:
+        hydrate_npc_consumable_statuses(sid, session["current_npcs"], now_abs_minute=now_abs)
+    if isinstance(session.get("party_npcs"), list) and session["party_npcs"]:
+        hydrate_npc_consumable_statuses(sid, session["party_npcs"], now_abs_minute=now_abs)
+
+
+def _apply_excitement_boost(
+    session_id: Optional[int],
+    session: Optional[Dict[str, Any]],
+    actor_name: str,
+    boost: int,
+    *,
+    aroused_turns: int = 4,
+) -> int:
+    """Lift actor's excitement meter by `boost`, clamped `<= 85` (never forces instant climax)."""
+    if not actor_name or boost <= 0:
+        return 0
+    phys_st: Dict[str, Any] = {}
+    if isinstance(session, dict) and isinstance(session.get("physical_state"), dict):
+        phys_st = copy.deepcopy(session["physical_state"])
+    elif session_id:
+        loaded = db.get_session_physical_state(int(session_id))
+        if isinstance(loaded, dict):
+            phys_st = copy.deepcopy(loaded)
+
+    exc = phys_st.setdefault("excitement", {})
+    actors = exc.setdefault("actors", {})
+    clean_nm = str(actor_name).strip()
+    matched_key = next(
+        (k for k in actors if str(k).strip().lower() == clean_nm.lower()),
+        None,
+    )
+    if matched_key is None:
+        matched_key = clean_nm
+        actors[matched_key] = {
+            "meter": 0,
+            "max": 100,
+            "delta": 0,
+            "status": "Aroused",
+            "aroused_turns": aroused_turns,
+        }
+    entry = actors[matched_key]
+    cur_m = int(entry.get("meter") or 0)
+    new_m = cur_m if cur_m >= 85 else min(85, cur_m + int(boost))
+    entry["meter"] = new_m
+    entry["delta"] = max(0, new_m - cur_m)
+    entry["status"] = "Aroused"
+    entry["aroused_turns"] = max(int(entry.get("aroused_turns") or 0), int(aroused_turns))
+
+    if isinstance(session, dict):
+        session["physical_state"] = phys_st
+    if session_id:
+        db.update_session_physical_state(int(session_id), phys_st)
+    return new_m
+
+
+def _apply_npc_vibe_and_energy_lift(
+    session_id: int,
+    npc_name: str,
+    *,
+    vibe_delta: int = 0,
+    energy_delta: int = 0,
+    share_log_entry: Optional[Dict[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Update `npc_social_composure` vibe, social energy, and optional `shared_consumable_log`."""
+    from mechanics.social.conversation.pacing import VIBE_MAX, VIBE_MIN, _derive_vibe_tier
+
+    existing = db.get_npc_social_composure(session_id, npc_name) or {}
+    max_comp = max(20, int(existing.get("max_composure") or 100))
+    cur_comp = int(existing.get("current_composure") if existing.get("current_composure") is not None else max_comp)
+    new_comp = max(0, min(max_comp, cur_comp + int(energy_delta or 0)))
+
+    prev_vibe = max(VIBE_MIN, min(VIBE_MAX, int(existing.get("vibe_score") or 0)))
+    new_vibe = max(VIBE_MIN, min(VIBE_MAX, prev_vibe + int(vibe_delta or 0)))
+    new_vibe_tier = _derive_vibe_tier(new_vibe)
+
+    drive_state = db.get_npc_drive_state(session_id, npc_name) or {}
+    if share_log_entry is not None:
+        log_list = [e for e in (drive_state.get("shared_consumable_log") or []) if isinstance(e, dict)]
+        log_list.append(share_log_entry)
+        drive_state["shared_consumable_log"] = log_list[-24:]
+
+    return db.upsert_npc_social_composure(
+        session_id,
+        npc_name,
+        current_composure=new_comp,
+        max_composure=max_comp,
+        vibe_score=new_vibe,
+        vibe_tier=new_vibe_tier,
+        drive_state_json=json.dumps(drive_state, default=str),
+    )
+
+
+def _check_consumable_safety_gates(
+    item: Mapping[str, Any],
+    *,
+    session: Optional[Mapping[str, Any]],
+    actor_char: Optional[Mapping[str, Any]],
+    target_npc_or_char: Optional[Mapping[str, Any]] = None,
+    contact: Optional[Mapping[str, Any]] = None,
+    session_id: Optional[int] = None,
+    target_name: str = "",
+    target_is_player: bool = False,
+) -> Tuple[bool, str]:
+    """Enforce NSFW, non-child, and alcohol safety gates before any inventory deduction."""
+    from content.scenario_data import is_nsfw_scenario
+    from mechanics.characters.rosters.origin_mode import is_child_player_profile
+    from mechanics.characters.rosters.roster_tags import is_child_record
+
+    norm = normalize_consumable_metadata(parse_consumable_metadata(item), item)
+    arch_id = str(norm.get("archetype_id") or "").strip().lower()
+    narr_eff = str(norm.get("narrative_effect") or "").strip().lower()
+    scen_key = str((session or {}).get("scenario") or (actor_char or {}).get("scenario") or "fantasy")
+    is_nsfw = bool(is_nsfw_scenario(scen_key))
+
+    pc_is_child = bool(is_child_player_profile(session, actor_char))
+    tgt_is_child = False
+    if target_is_player:
+        if target_npc_or_char:
+            tgt_is_child = bool(is_child_player_profile(session, target_npc_or_char))
+    else:
+        for cand_rec in (target_npc_or_char, contact):
+            if cand_rec and is_child_record(cand_rec, scen_key=scen_key):
+                tgt_is_child = True
+                break
+        if not tgt_is_child:
+            eff_sid_g = int(session_id or (session or {}).get("id") or 0)
+            eff_tname_g = str(
+                target_name
+                or (target_npc_or_char or {}).get("name")
+                or (contact or {}).get("name")
+                or ""
+            ).strip()
+            if eff_sid_g and eff_tname_g:
+                try:
+                    wr_rec = db.get_world_roster_npc(eff_sid_g, eff_tname_g, include_legacy_rosters=True)
+                    if wr_rec and is_child_record(wr_rec, scen_key=scen_key):
+                        tgt_is_child = True
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    pass
+
+    is_nsfw_item = bool(
+        norm.get("requires_nsfw")
+        or arch_id in ("aphrodisiac_elixir", "pheromone_perfume", "warming_massage_oil")
+        or narr_eff in ("aphrodisiac_elixir", "pheromone_perfume", "warming_massage_oil")
+    )
+    if is_nsfw_item and (not is_nsfw or pc_is_child or tgt_is_child):
+        return False, "🚫 This adult narrative item cannot be used in SFW scenarios or with child characters."
+
+    if bool(norm.get("is_alcohol") or arch_id == "alcohol_spirit") and (pc_is_child or tgt_is_child):
+        return False, "🚫 Alcoholic items cannot be used by or shared with child characters."
+
+    if (
+        arch_id in ("covert_toxin", "sleeping_draught", "truth_serum")
+        or narr_eff in ("covert_toxin", "sleeping_draught", "truth_serum")
+    ) and (pc_is_child or tgt_is_child):
+        return False, "🚫 Covert vials cannot be used by or against child characters."
+
+    return True, ""
+
+
+def _resolve_npc_and_contact(
+    session_id: Optional[int],
+    session: Optional[Dict[str, Any]],
+    target_name: str,
+    char_id: int,
+) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]], bool]:
+    """Find target NPC across both `current_npcs` & `party_npcs`, plus contact record."""
+    target_low = str(target_name or "").strip().lower()
+    curr_npcs = list(session.get("current_npcs") or []) if isinstance(session, dict) else []
+    party_npcs = (
+        list(session.get("party_npcs") or [])
+        if isinstance(session, dict) and isinstance(session.get("party_npcs"), list)
+        else (db.get_session_party_npcs(int(session_id)) if session_id else [])
+    )
+
+    in_curr = next(
+        (n for n in curr_npcs if isinstance(n, dict) and str(n.get("name") or "").strip().lower() == target_low),
+        None,
+    )
+    in_party = next(
+        (n for n in party_npcs if isinstance(n, dict) and str(n.get("name") or "").strip().lower() == target_low),
+        None,
+    )
+
+    contact: Optional[Dict[str, Any]] = None
+    if session_id and target_low:
+        slug = target_low.replace(" ", "_")
+        contact = db.get_contact(int(session_id), slug, char_id)
+        if not contact and char_id:
+            contact = db.get_contact(int(session_id), slug, 0)
+        if not contact:
+            for c in db.get_contacts(int(session_id), char_id):
+                if (
+                    str(c.get("name") or "").strip().lower() == target_low
+                    or str(c.get("npc_id") or "").strip().lower() == slug
+                ):
+                    contact = c
+                    break
+
+    return (in_curr or in_party), contact, curr_npcs, party_npcs, (in_party is not None)
+
+
+def _evaluate_consumable_taste_reaction(
+    item: Mapping[str, Any],
+    meta: Mapping[str, Any],
+    target_npc: Optional[Mapping[str, Any]],
+    contact: Optional[Mapping[str, Any]],
+) -> str:
+    """Return `'liked'`, `'disliked'`, or `'neutral'` based on NPC/contact traits and preferences."""
+    taste_tags = [str(t).strip().lower() for t in (meta.get("taste_tags") or ()) if str(t).strip()]
+    traits: List[str] = []
+    preferences: List[str] = []
+    if isinstance(contact, Mapping):
+        traits.extend(str(t).lower() for t in (contact.get("unlocked_traits") or contact.get("traits") or ()))
+        preferences.extend(str(p).lower() for p in (contact.get("preferences") or contact.get("unlocked_preferences") or ()))
+    if isinstance(target_npc, Mapping):
+        traits.extend(str(t).lower() for t in (target_npc.get("traits") or ()))
+        preferences.extend(str(p).lower() for p in (target_npc.get("preferences") or ()))
+
+    item_text = f"{item.get('name', '')} {item.get('description', '')} {item.get('item_type', '')}".lower()
+    for pref in preferences + traits:
+        p_clean = pref.lower()
+        if any(k in p_clean for k in ("dislike", "hate", "refuses", "allergic")):
+            if any(t in p_clean for t in taste_tags):
+                return "disliked"
+            clean_pref = (
+                p_clean.replace("dislikes", "")
+                .replace("dislike", "")
+                .replace("hates", "")
+                .replace("hate", "")
+                .strip()
+            )
+            cand_words = [clean_pref]
+            if clean_pref.endswith("s") and len(clean_pref) > 3:
+                cand_words.append(clean_pref[:-1])
+            cand_words.extend(w for w in clean_pref.split() if len(w) > 2)
+            if any(w in item_text for w in cand_words if w):
+                return "disliked"
+
+    for pref in preferences + traits:
+        p_clean = pref.lower()
+        if any(k in p_clean for k in ("likes", "like", "loves", "love", "favorite", "craves", "fond of", "enjoys")):
+            if any(t in p_clean for t in taste_tags):
+                return "liked"
+            clean_pref = (
+                p_clean.replace("likes", "")
+                .replace("like", "")
+                .replace("loves", "")
+                .replace("love", "")
+                .strip()
+            )
+            if clean_pref and (clean_pref in item_text or str(item.get("name") or "").lower() in clean_pref):
+                return "liked"
+            cand_words = [clean_pref]
+            if clean_pref.endswith("s") and len(clean_pref) > 3:
+                cand_words.append(clean_pref[:-1])
+            cand_words.extend(w for w in clean_pref.split() if len(w) > 2)
+            if any(w in item_text for w in cand_words if w):
+                return "liked"
+
+    return "neutral"
 
 
 def _remove_inventory_item_entry(
@@ -298,6 +784,39 @@ def draw_session_omikuji(
     }
 
 
+def _resolve_throwable_element(
+    item: Dict[str, Any],
+    parsed: Mapping[str, Any],
+    item_name: str,
+) -> str:
+    """Resolve elemental/damage channel for combat throwables from explicit metadata or tags/name."""
+    raw_meta = _extract_raw_item_meta(item)
+    explicit = str(
+        raw_meta.get("damage_type")
+        or raw_meta.get("element")
+        or item.get("damage_type")
+        or item.get("element")
+        or parsed.get("damage_type")
+        or parsed.get("element")
+        or ""
+    ).strip().lower()
+    if explicit:
+        return explicit
+    eff_tags = {str(t).strip().lower() for t in (raw_meta.get("effect_tags") or ())}
+    name_low = str(item_name or "").lower()
+    if "explosive_fire" in eff_tags or any(k in name_low for k in ("firebomb", "molotov", "incendiary", "flame")):
+        return "fire"
+    if "corrosive_acid" in eff_tags or "toxic_cloud" in eff_tags or any(k in name_low for k in ("acid", "poison", "toxic", "venom")):
+        return "bio"
+    if any(k in name_low for k in ("shock", "arc", "emp", "volt", "lightning")):
+        return "electric"
+    if any(k in name_low for k in ("cryo", "frost", "ice", "freeze")):
+        return "ice"
+    if any(k in name_low for k in ("water", "hydro", "splash")):
+        return "water"
+    return ""
+
+
 def _record_npc_gift_possession(
     session_id: Optional[int],
     target_name: str,
@@ -345,8 +864,20 @@ def evaluate_gift_reaction(
     item_name = item.get("name", "Gift")
     tier = parse_item_tier(item)
     char = db.get_character(user_id, session_id=session_id) or {}
-    player_cha = char.get("cha", 10)
-    player_luk = char.get("luk", 10)
+    from mechanics.attributes import evaluate_attribute_passives
+    from mechanics.combat.attributes import compute_effective_special_modifiers
+
+    _gift_eq_map = db.get_equipment(user_id, char=char, session_id=session_id) or {} if char else {}
+    _gift_eq_items = [dict(v) for v in _gift_eq_map.values() if isinstance(v, dict)]
+    _gift_spec = compute_effective_special_modifiers(char, _gift_eq_items)
+    _gift_eff = _gift_spec.get("effective") or {}
+    _gift_base = char.get("_base_stats") if isinstance(char.get("_base_stats"), Mapping) else (_gift_spec.get("base") or {})
+    _gift_passives = evaluate_attribute_passives(_gift_eff, _gift_base, actor_role="player", is_non_combat=True)
+    _gift_edges = _gift_passives.get("check_edges") or {}
+    _gift_nc = _gift_passives.get("non_combat_mods") or {}
+    player_cha = max(1, int(_gift_eff.get("CHA", char.get("cha", 1)) or 1))
+    player_luk = max(1, int(_gift_eff.get("LUK", char.get("luk", 1)) or 1))
+    _gift_cha_edge = max(int(_gift_edges.get("social", 0) or 0), int(_gift_edges.get("charm", 0) or 0))
 
     # Extract structured consumable metadata if present
     meta = parse_consumable_metadata(item)
@@ -461,9 +992,81 @@ def evaluate_gift_reaction(
     turn_idx = int((session or {}).get("turn_count") or len((session or {}).get("history") or []) or 0)
     force_remove = bool(item.get("is_quest_locked") or is_key_item(item))
 
-    # 2. Resolve Disliked Path with Charisma Check
+    # 2. Resolve Disliked Path with Opposed Charisma Recovery Check
     if is_disliked:
-        check = resolve_check(player_cha, 6, player_luk)
+        from mechanics.attributes import compute_opposed_edge_hint, compute_opposed_social_target
+        from mechanics.social.conversation.deck import compute_consumable_social_modifiers
+        from mechanics.social.conversation.social_profile import (
+            compute_vibe_leverage_shift,
+            resolve_npc_intrinsic_profile_safe,
+            resolve_npc_social_profile,
+        )
+
+        tgt_rec: Dict[str, Any] = dict(contact) if isinstance(contact, dict) else {"name": target_name}
+        if session and not contact:
+            for _n_rec in (session.get("current_npcs") or []):
+                if isinstance(_n_rec, dict) and str(_n_rec.get("name") or "").strip().lower() == target_name.lower():
+                    tgt_rec = dict(_n_rec)
+                    break
+        tgt_scen = str((session or {}).get("scenario") or "fantasy")
+        try:
+            intr_prof = db.resolve_npc_intrinsic_profile(
+                int(session_id),
+                tgt_rec,
+                scenario=tgt_scen,
+                persist=False,
+            )
+            if not (isinstance(intr_prof, dict) and isinstance(intr_prof.get("stats"), dict)):
+                intr_prof = resolve_npc_intrinsic_profile_safe(tgt_rec, session=session, scenario=tgt_scen)
+        except Exception:
+            intr_prof = resolve_npc_intrinsic_profile_safe(tgt_rec, session=session, scenario=tgt_scen)
+
+        rel_score_g = int(tgt_rec.get("relationship_score", tgt_rec.get("score", 0)) or 0)
+        rel_track_g = str(tgt_rec.get("track") or tgt_rec.get("relationship_track") or "platonic").strip().lower()
+        is_warm_gift = bool(rel_score_g >= 50 or rel_track_g == "romantic")
+        if rel_score_g >= 100:
+            raw_gift_mod = -2
+        elif rel_score_g >= 50:
+            raw_gift_mod = -1
+        elif rel_score_g < 0:
+            raw_gift_mod = 2
+        elif rel_score_g < 15:
+            raw_gift_mod = 1
+        else:
+            raw_gift_mod = 0
+        if dislike_keyword == "indecency" and not is_warm_gift:
+            raw_gift_mod += 2
+
+        g_cons_mods = compute_consumable_social_modifiers(
+            char.get("status_effects"),
+            tgt_rec.get("status_effects"),
+            "friendly",
+        )
+        g_soc_prof = resolve_npc_social_profile(
+            tgt_rec,
+            session=session,
+            player_status_effects=char.get("status_effects"),
+        )
+        g_vibe_lev = compute_vibe_leverage_shift(g_soc_prof, consumable_dc_mod=int(g_cons_mods["dc_mod"]))
+        raw_gift_mod += int(g_cons_mods["dc_mod"]) + g_vibe_lev
+
+        opp_gift = compute_opposed_social_target(
+            "friendly",
+            intr_prof.get("stats") or {},
+            approach_stat="CHA",
+            raw_social_mod=raw_gift_mod,
+            is_warm_flirt=is_warm_gift,
+        )
+        eff_gift_cha = max(1, int(player_cha) + int(g_cons_mods["consumable_cha_bonus"]) + _gift_cha_edge)
+        gift_req = int(opp_gift["effective_target"])
+        _gift_edge_hint = compute_opposed_edge_hint(eff_gift_cha, gift_req)
+        check = resolve_check(
+            eff_gift_cha,
+            gift_req,
+            player_luk,
+            zero_crit_fail_at_50=bool(_gift_nc.get("zero_crit_fail_at_50_pct_odds")),
+            crit_fail_soften_chance=float(_gift_nc.get("non_combat_crit_fail_soften", 0.0) or 0.0),
+        )
         if not check.succeeded:
             # Failed CHA check -> Relationship penalty
             score_delta = dislike_penalty
@@ -599,6 +1202,758 @@ def evaluate_gift_reaction(
     ), score_delta
 
 
+def _apply_consumable_to_character(
+    *,
+    actor_uid: int,
+    target_uid: int,
+    target_char: Dict[str, Any],
+    item: Dict[str, Any],
+    parsed: Mapping[str, Any],
+    session: Optional[Dict[str, Any]],
+    eff_sid_use: Optional[int],
+    deduct_from_actor: bool = True,
+    actor_char: Optional[Dict[str, Any]] = None,
+) -> Tuple[bool, str, Dict[str, Any]]:
+    """Shared character consumable applicator for self & co-op players (slotted buffs, cap_delta, alcohol, covert/narrative)."""
+    from mechanics.combat.status_effects import (
+        clear_classroom_fatigue_statuses,
+        clear_hostile_statuses,
+        is_weapon_coating_status,
+    )
+
+    norm_meta = normalize_consumable_metadata(parse_consumable_metadata(item), item)
+    arch_id = str(norm_meta.get("archetype_id") or "").strip().lower()
+    narr_eff = str(norm_meta.get("narrative_effect") or "").strip().lower()
+    role = str(norm_meta.get("consumable_role") or "potion").strip().lower()
+    item_tier = max(1, min(3, int(norm_meta.get("tier") or parse_item_tier(item))))
+    item_name = str(item.get("name") or "Item")
+    target_cid = target_char.get("id")
+    now_abs = _session_now_abs_minute(session)
+    feedback: List[str] = []
+
+    raw_tags = list(norm_meta.get("tags") or ()) + list(item.get("tags") or ())
+    tags_set = {str(t).strip().lower() for t in raw_tags if str(t).strip()}
+
+    cur_statuses = list(
+        db.get_status_effects(target_uid, character_id=target_cid, session_id=eff_sid_use) or []
+    )
+    pre_eff_max_hp, pre_eff_max_mp = _resolve_effective_caps(
+        target_uid,
+        {**target_char, "status_effects": cur_statuses},
+        eff_sid_use,
+    )
+
+    # Sobering (`caffeine_brew`, `herbal_tea`, `panacea_elixir` clear both Tipsy & Drunk)
+    if arch_id in ("caffeine_brew", "herbal_tea", "panacea_elixir"):
+        cur_statuses, sobered = _strip_alcohol_statuses(cur_statuses)
+        if sobered:
+            feedback.append("sobered up")
+
+    thermal_eff = str(norm_meta.get("thermal_effect") or "").strip().lower()
+    clears_wet = bool(
+        norm_meta.get("clears_wet")
+        or item.get("clears_wet")
+        or "clears_wet" in tags_set
+        or thermal_eff == "drying"
+    )
+    clears_thermal = bool(
+        clears_wet
+        or norm_meta.get("clears_thermal")
+        or item.get("clears_thermal")
+        or "clears_thermal" in tags_set
+        or thermal_eff in ("warming", "cooling", "drying")
+    )
+
+    cure_list = [str(c).strip() for c in (parsed.get("cure_status") or ()) if str(c).strip()]
+    cure_low = {c.lower() for c in cure_list}
+    if cure_list:
+        temp_ent: Dict[str, Any] = {"status_effects": list(cur_statuses)}
+        if "all" in cure_low:
+            cleared_names = clear_hostile_statuses(temp_ent)
+        else:
+            cleared_names = clear_hostile_statuses(temp_ent, targets=cure_list)
+        cur_statuses = list(temp_ent["status_effects"])
+        if cleared_names:
+            feedback.append(f"cleansed {', '.join(cleared_names)}")
+
+    if clears_thermal:
+        if thermal_eff == "cooling" and not (clears_wet or norm_meta.get("clears_thermal") or item.get("clears_thermal")):
+            thermal_tokens = ("overheated", "heavy_armor_overheat")
+        elif thermal_eff == "warming" and not (clears_wet or norm_meta.get("clears_thermal") or item.get("clears_thermal")):
+            thermal_tokens = ("chilled", "frostbitten", "soaked", "drenched", "wet")
+        else:
+            thermal_tokens = ("soaked", "drenched", "wet", "chilled", "overheated", "frostbitten")
+        cur_statuses = [
+            st for st in cur_statuses
+            if not any(tok in _clean_status_label_lower(st) for tok in thermal_tokens)
+        ]
+
+    is_recovery_food_or_nurse = bool(
+        role in ("food", "drink")
+        or bool(norm_meta.get("study_fatigue_shield"))
+        or bool(norm_meta.get("morale_boost"))
+        or "study fatigue" in cure_low
+        or "mental burnout" in cure_low
+    )
+    if is_recovery_food_or_nurse and target_cid:
+        food_clear = clear_classroom_fatigue_statuses(cur_statuses, reason="food")
+        if food_clear["cleared_tags"]:
+            cur_statuses = list(food_clear["status_effects"])
+            feedback.append(f"cleared {', '.join(food_clear['cleared_tags'])}")
+
+    if clears_wet and eff_sid_use:
+        try:
+            from mechanics.characters.physical_state import canonical_actor_key, find_player_actor_key
+
+            phys_st = db.get_session_physical_state(eff_sid_use)
+            if isinstance(phys_st, dict) and isinstance(phys_st.get("actors"), dict):
+                actors_map = phys_st["actors"]
+                p_key = (
+                    find_player_actor_key(actors_map, party=[target_char], session_id=eff_sid_use)
+                    or canonical_actor_key(str(target_char.get("name") or "Player"))
+                )
+                actor_phys = actors_map.get(p_key)
+                if isinstance(actor_phys, dict) and actor_phys.get("is_wet"):
+                    actor_phys["is_wet"] = 0
+                    db.update_session_physical_state(eff_sid_use, phys_st)
+                    feedback.append("dried off")
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+
+    applied_slot_name = ""
+    new_inst, is_drunk = _build_status_instance_for_item(item, cur_statuses, now_abs)
+    if new_inst is not None:
+        if str(norm_meta.get("buff_slot") or "").strip().lower() == "coating":
+            cur_statuses = [s for s in cur_statuses if not is_weapon_coating_status(s)]
+        if arch_id == "aphrodisiac_elixir" or narr_eff == "aphrodisiac_elixir":
+            dur_t = max(1, int(new_inst.get("remaining_duration") or {3: 4, 2: 6, 1: 8}[item_tier]))
+            new_inst.setdefault("metadata", {})["expires_at_minute"] = now_abs + (dur_t * 15)
+        cur_statuses, _replaced_prev = apply_slotted_consumable_status(cur_statuses, new_inst)
+        applied_slot_name = str(new_inst.get("name") or "")
+        if applied_slot_name:
+            feedback.append(applied_slot_name)
+    elif parsed.get("tactical_kind") == "smoke_bomb":
+        eva_b = int(parsed.get("vanish_eva_bonus") or 20)
+        cur_statuses.append(f"Hidden in Shadows [+{eva_b} EVA] [2 turns]")
+        if isinstance(session, dict):
+            from mechanics.stealth import set_actor_combat_vanished
+
+            set_actor_combat_vanished(session, True, user_id=target_uid, also_set_hidden=True)
+        feedback.append(f"+{eva_b} Vanish")
+    elif parsed.get("tactical_kind") == "weapon_coating" and isinstance(parsed.get("weapon_coating"), dict):
+        wc = parsed["weapon_coating"]
+        c_elem = str(wc.get("element") or "fire").strip().lower()
+        c_rounds = max(1, int(wc.get("rounds") or 3))
+        c_pct = max(0.1, min(1.0, float(wc.get("convert_pct", 1.0) or 1.0)))
+        pct_tag = f" [{int(round(c_pct * 100))}%]" if c_pct < 1.0 else ""
+        cur_statuses = [s for s in cur_statuses if not is_weapon_coating_status(s)]
+        cur_statuses.append(f"{c_elem.title()} Coating{pct_tag} [{c_rounds} turns]")
+        feedback.append(f"{c_elem.title()} weapon coating ({c_rounds} rounds)")
+    elif parsed.get("buffs"):
+        dur = int(parsed.get("duration", 3) or 3)
+        for k, v in parsed["buffs"].items():
+            if k == "atk_pct":
+                lbl = f"+{int(v * 100)}% ATK"
+            elif k == "dr":
+                lbl = f"+{int(v * 100)}% DR"
+            elif k == "dt":
+                lbl = f"+{v} DT"
+            elif k == "eva":
+                lbl = f"+{v}% EVA"
+            else:
+                lbl = f"+{v} {k.upper()}"
+            feedback.append(lbl)
+            cur_statuses.append(f"[{lbl}] [{dur} turns]")
+
+    db.set_status_effects(target_uid, cur_statuses, character_id=target_cid, session_id=eff_sid_use)
+    target_char["status_effects"] = list(cur_statuses)
+
+    post_eff_max_hp, post_eff_max_mp = _resolve_effective_caps(
+        target_uid,
+        {**target_char, "status_effects": cur_statuses},
+        eff_sid_use,
+    )
+    cap_delta_hp = max(0, post_eff_max_hp - pre_eff_max_hp)
+    cap_delta_mp = max(0, post_eff_max_mp - pre_eff_max_mp)
+
+    base_hp_restore = int(norm_meta.get("hp_restore") if norm_meta.get("hp_restore") is not None else parsed.get("hp_restore") or 0)
+    base_mp_restore = int(norm_meta.get("mp_restore") if norm_meta.get("mp_restore") is not None else parsed.get("mp_restore") or 0)
+    restore_scale = float(norm_meta.get("restore_scale") or 1.0) if norm_meta.get("restore_scale") else 1.0
+    hp_restore = (
+        int(round(max(base_hp_restore, compute_consumable_restore(item_tier, post_eff_max_hp, role=role, resource="hp")) * restore_scale))
+        if base_hp_restore > 0
+        else 0
+    )
+    mp_restore = (
+        int(round(max(base_mp_restore, compute_consumable_restore(item_tier, post_eff_max_mp, role=role, resource="mp")) * restore_scale))
+        if base_mp_restore > 0
+        else 0
+    )
+
+    if eff_sid_use and (hp_restore > 0 or mp_restore > 0):
+        try:
+            from mechanics.system.calendar_context import resolve_session_seasonal_mechanics_context
+
+            s_ctx_use = resolve_session_seasonal_mechanics_context(
+                eff_sid_use,
+                session,
+                user_id=target_uid,
+                actor_char=target_char,
+            )
+            cozy_bonus = float((s_ctx_use.get("player_comfort") or {}).get("cozy_indoor_recovery_bonus") or 0.0)
+            if cozy_bonus > 0.0:
+                if hp_restore > 0:
+                    hp_restore = int(math.ceil(hp_restore * (1.0 + cozy_bonus)))
+                if mp_restore > 0:
+                    mp_restore = int(math.ceil(mp_restore * (1.0 + cozy_bonus)))
+                feedback.append("Cozy shelter bonus")
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+
+    temp_hp_gain = 0
+    if norm_meta.get("temp_hp") or arch_id == "aegis_barrier_phial":
+        thp_base = int(norm_meta.get("temp_hp") or 0)
+        thp_pct = float(norm_meta.get("temp_hp_pct") or 0.0)
+        temp_hp_gain = max(thp_base, int(round(post_eff_max_hp * thp_pct)))
+
+    cur_hp_val = int(target_char.get("hp") or 0)
+    cur_mp_val = int(target_char.get("mp") or 0)
+    total_hp_add = cap_delta_hp + hp_restore
+    total_mp_add = cap_delta_mp + mp_restore
+    actual_hp = min(total_hp_add, max(0, post_eff_max_hp - cur_hp_val)) if total_hp_add > 0 else 0
+    actual_mp = min(total_mp_add, max(0, post_eff_max_mp - cur_mp_val)) if total_mp_add > 0 else 0
+
+    safe_cap_hp = max(1, post_eff_max_hp) if cur_hp_val > 0 else post_eff_max_hp
+    db.apply_hp_mp_delta(
+        target_uid,
+        hp_delta=actual_hp,
+        mp_delta=actual_mp,
+        temp_hp_delta=temp_hp_gain,
+        character_id=target_cid,
+        session_id=eff_sid_use,
+        effective_max_hp=safe_cap_hp,
+        effective_max_mp=post_eff_max_mp,
+    )
+
+    if arch_id == "aphrodisiac_elixir" or narr_eff == "aphrodisiac_elixir":
+        exc_boost = int(norm_meta.get("excitement_boost") or {3: 15, 2: 25, 1: 35}[item_tier])
+        _apply_excitement_boost(
+            eff_sid_use,
+            session,
+            str(target_char.get("name") or "Player"),
+            exc_boost,
+            aroused_turns={3: 4, 2: 6, 1: 8}[item_tier],
+        )
+
+    if deduct_from_actor and not _is_in_desire_room_sandbox(session, session_id=eff_sid_use):
+        _remove_inventory_item_entry(actor_uid, item, char=actor_char or target_char)
+
+    if actual_hp > 0:
+        feedback.append(f"+{actual_hp} ❤️")
+    if actual_mp > 0:
+        feedback.append(f"+{actual_mp} 💙")
+    if temp_hp_gain > 0:
+        feedback.append(f"+{temp_hp_gain} 🛡️")
+
+    new_char = (db.get_character_by_id(target_cid) if target_cid else None) or db.get_character(target_uid, session_id=eff_sid_use)
+    return True, ", ".join(feedback), {
+        "actual_hp": actual_hp,
+        "actual_mp": actual_mp,
+        "cap_delta_hp": cap_delta_hp,
+        "cap_delta_mp": cap_delta_mp,
+        "effective_max_hp": safe_cap_hp,
+        "effective_max_mp": post_eff_max_mp,
+        "applied_status": applied_slot_name,
+        "is_drunk": is_drunk,
+        "char": new_char or target_char,
+    }
+
+
+def _apply_consumable_to_npc_record(
+    *,
+    target_npc: Dict[str, Any],
+    eff_npc_name: str,
+    item: Dict[str, Any],
+    parsed: Mapping[str, Any],
+    session: Optional[Dict[str, Any]],
+    eff_sid_use: Optional[int],
+    curr_npcs: List[Dict[str, Any]],
+    party_npcs: List[Dict[str, Any]],
+) -> Tuple[List[str], bool, bool]:
+    """Apply healing, slotted buffs, alcohol, and covert/narrative statuses to an NPC across both current_npcs and party_npcs."""
+    from mechanics.combat.status_effects import clear_hostile_statuses, is_weapon_coating_status
+
+    norm_meta = normalize_consumable_metadata(parse_consumable_metadata(item), item)
+    arch_id = str(norm_meta.get("archetype_id") or "").strip().lower()
+    narr_eff = str(norm_meta.get("narrative_effect") or "").strip().lower()
+    role = str(norm_meta.get("consumable_role") or "potion").strip().lower()
+    item_tier = max(1, min(3, int(norm_meta.get("tier") or parse_item_tier(item))))
+    now_abs = _session_now_abs_minute(session)
+
+    max_hp = int(target_npc.get("max_hp", 40) or 40)
+    curr_hp = int(target_npc.get("hp", max_hp) if target_npc.get("hp") is not None else max_hp)
+    base_hp_req = int(norm_meta.get("hp_restore") if norm_meta.get("hp_restore") is not None else parsed.get("hp_restore") or 0)
+    restore_scale = float(norm_meta.get("restore_scale") or 1.0) if norm_meta.get("restore_scale") else 1.0
+    n_hp_req = (
+        int(round(max(base_hp_req, compute_consumable_restore(item_tier, max_hp, role=role, resource="hp")) * restore_scale))
+        if base_hp_req > 0
+        else 0
+    )
+    actual_hp = min(n_hp_req, max(0, max_hp - curr_hp)) if n_hp_req > 0 else 0
+    new_hp = min(max_hp, curr_hp + actual_hp)
+
+    max_mp = int(target_npc.get("max_mp", 20) or 20)
+    curr_mp = int(target_npc.get("mp", max_mp) if target_npc.get("mp") is not None else max_mp)
+    base_mp_req = int(norm_meta.get("mp_restore") if norm_meta.get("mp_restore") is not None else parsed.get("mp_restore") or 0)
+    n_mp_req = (
+        int(round(max(base_mp_req, compute_consumable_restore(item_tier, max_mp, role=role, resource="mp")) * restore_scale))
+        if base_mp_req > 0
+        else 0
+    )
+    actual_mp = min(n_mp_req, max(0, max_mp - curr_mp)) if n_mp_req > 0 else 0
+    new_mp = min(max_mp, curr_mp + actual_mp)
+
+    status_list = list(target_npc.get("status_effects") or [])
+    if arch_id in ("caffeine_brew", "herbal_tea", "panacea_elixir"):
+        status_list, _ = _strip_alcohol_statuses(status_list)
+
+    cured_any = False
+    cure_list = [str(c).strip() for c in (parsed.get("cure_status") or ()) if str(c).strip()]
+    if cure_list and status_list:
+        temp_npc: Dict[str, Any] = {"status_effects": list(status_list)}
+        if "all" in {c.lower() for c in cure_list}:
+            cleared_npc = clear_hostile_statuses(temp_npc)
+        else:
+            cleared_npc = clear_hostile_statuses(temp_npc, targets=cure_list)
+        status_list = list(temp_npc["status_effects"])
+        cured_any = bool(cleared_npc)
+
+    parts: List[str] = []
+    if actual_hp > 0:
+        parts.append(f"+{actual_hp} ❤️")
+    if actual_mp > 0:
+        parts.append(f"+{actual_mp} 💙")
+    if cured_any:
+        parts.append("ailments cleansed")
+
+    is_hostile_eff = False
+    # Deterministic covert / narrative payoffs
+    if arch_id == "covert_toxin" or narr_eff == "covert_toxin":
+        is_hostile_eff = True
+        p_turns = {3: 3, 2: 4, 1: 5}[item_tier]
+        w_turns = {3: 2, 2: 3, 1: 3}[item_tier]
+        exp_min = now_abs + 60
+        for st_name, st_cat, st_turns, st_pot in (
+            ("Poisoned", "dot", p_turns, 10.0),
+            ("Weakened", "debuff", w_turns, 0.0),
+        ):
+            status_list = [s for s in status_list if _clean_status_label_lower(s) != st_name.lower()]
+            status_list.append({
+                "name": st_name,
+                "category": st_cat,
+                "duration_type": "turns",
+                "remaining_duration": st_turns,
+                "max_duration": st_turns,
+                "duration": st_turns,
+                "intensity_stacks": 1,
+                "potency": st_pot,
+                "source": "covert_toxin",
+                "metadata": {
+                    "archetype_id": "covert_toxin",
+                    "abs_minute_epoch": "day0",
+                    "applied_at_minute": now_abs,
+                    "expires_at_minute": exp_min,
+                },
+            })
+        # Non-lethal OOC floor 1 HP
+        if new_hp < 1 and max_hp >= 1:
+            new_hp = 1
+        parts.append("inflicted Poisoned, Weakened")
+    elif arch_id == "sleeping_draught" or narr_eff == "sleeping_draught":
+        is_hostile_eff = True
+        _boss_tokens = ("boss", "elite", "miniboss", "mini_boss")
+        is_boss_or_elite = bool(
+            target_npc.get("is_boss")
+            or target_npc.get("is_elite")
+            or int(target_npc.get("tier_rank") or 0) >= 3
+            or str(target_npc.get("rank") or "").strip().lower() in _boss_tokens
+            or str(target_npc.get("role") or "").strip().lower() in _boss_tokens
+            or str(target_npc.get("npc_type") or "").strip().lower() in _boss_tokens
+        )
+        if not is_boss_or_elite and isinstance(session, Mapping):
+            eff_low_b = eff_npc_name.strip().lower()
+            for enm in (session.get("nearby_enemies") or ()):
+                if isinstance(enm, Mapping) and str(enm.get("name") or "").strip().lower() == eff_low_b:
+                    if (
+                        enm.get("is_boss")
+                        or enm.get("is_elite")
+                        or int(enm.get("tier_rank") or 0) >= 3
+                        or str(enm.get("rank") or "").strip().lower() in _boss_tokens
+                    ):
+                        is_boss_or_elite = True
+                        break
+        if item_tier == 3 or is_boss_or_elite:
+            st_name = "Drowsy"
+            st_cat = "debuff"
+            dur_m = 60 if item_tier == 3 else (60 if item_tier == 2 else 120)
+            st_mods: Dict[str, Any] = {"acc_flat": -15, "init_flat": -20, "special_deltas": {"PER": -2}}
+        else:
+            st_name = "Asleep"
+            st_cat = "cc"
+            dur_m = 30 if item_tier == 2 else 60
+            st_mods = {}
+        status_list = [s for s in status_list if _clean_status_label_lower(s) not in ("drowsy", "asleep")]
+        status_list.append({
+            "name": st_name,
+            "category": st_cat,
+            "duration_type": "minutes",
+            "remaining_duration": dur_m,
+            "max_duration": dur_m,
+            "duration": dur_m,
+            "intensity_stacks": 1,
+            "potency": 0.0,
+            "source": "sleeping_draught",
+            "metadata": {
+                "archetype_id": "sleeping_draught",
+                "abs_minute_epoch": "day0",
+                "applied_at_minute": now_abs,
+                "expires_at_minute": now_abs + dur_m,
+                "modifiers": st_mods,
+            },
+        })
+        parts.append(f"inflicted {st_name}")
+    elif arch_id == "truth_serum" or narr_eff == "truth_serum":
+        is_hostile_eff = True
+        dur_m = {3: 30, 2: 60, 1: 90}[item_tier]
+        dc_mod = -2 if item_tier == 3 else -3
+        status_list = [s for s in status_list if _clean_status_label_lower(s) != "loosened"]
+        status_list.append({
+            "name": "Loosened",
+            "category": "social",
+            "duration_type": "minutes",
+            "remaining_duration": dur_m,
+            "max_duration": dur_m,
+            "duration": dur_m,
+            "intensity_stacks": 1,
+            "potency": 0.0,
+            "source": "truth_serum",
+            "metadata": {
+                "archetype_id": "truth_serum",
+                "abs_minute_epoch": "day0",
+                "applied_at_minute": now_abs,
+                "expires_at_minute": now_abs + dur_m,
+                "modifiers": {"interrogation_dc_mod": dc_mod},
+            },
+        })
+        parts.append("inflicted Loosened")
+    else:
+        new_inst, _is_drunk = _build_status_instance_for_item(item, status_list, now_abs)
+        if new_inst is not None:
+            if str(norm_meta.get("buff_slot") or "").strip().lower() == "coating":
+                status_list = [s for s in status_list if not is_weapon_coating_status(s)]
+            if arch_id == "aphrodisiac_elixir" or narr_eff == "aphrodisiac_elixir":
+                dur_t = max(1, int(new_inst.get("remaining_duration") or {3: 4, 2: 6, 1: 8}[item_tier]))
+                new_inst.setdefault("metadata", {})["expires_at_minute"] = now_abs + (dur_t * 15)
+            status_list, _ = apply_slotted_consumable_status(status_list, new_inst)
+            parts.append(str(new_inst.get("name") or "buffed"))
+
+            if arch_id == "aphrodisiac_elixir" or narr_eff == "aphrodisiac_elixir":
+                exc_boost = int(norm_meta.get("excitement_boost") or {3: 15, 2: 25, 1: 35}[item_tier])
+                _apply_excitement_boost(
+                    eff_sid_use,
+                    session,
+                    eff_npc_name,
+                    exc_boost,
+                    aroused_turns={3: 4, 2: 6, 1: 8}[item_tier],
+                )
+                if eff_sid_use:
+                    _apply_npc_vibe_and_energy_lift(
+                        int(eff_sid_use),
+                        eff_npc_name,
+                        vibe_delta={3: 10, 2: 15, 1: 20}[item_tier],
+                    )
+            elif arch_id == "warming_massage_oil" or narr_eff == "warming_massage_oil":
+                if eff_sid_use:
+                    _apply_npc_vibe_and_energy_lift(
+                        int(eff_sid_use),
+                        eff_npc_name,
+                        vibe_delta=1 if item_tier == 3 else 2,
+                    )
+        else:
+            if parsed.get("inflict_status"):
+                for inf_s in parsed["inflict_status"]:
+                    if inf_s not in status_list:
+                        status_list.append(inf_s)
+                parts.append(f"inflicted {', '.join(parsed['inflict_status'])}")
+            if parsed.get("buffs"):
+                for k in parsed["buffs"].keys():
+                    tag = f"+{k.upper()}"
+                    if tag not in status_list:
+                        status_list.append(tag)
+
+    # Sync vitals & statuses across all matching entries in both current_npcs and party_npcs
+    eff_low = eff_npc_name.strip().lower()
+    updated_curr = False
+    for n in curr_npcs:
+        if isinstance(n, dict) and str(n.get("name") or "").strip().lower() == eff_low:
+            n["hp"] = new_hp
+            n["mp"] = new_mp
+            n["status_effects"] = copy.deepcopy(status_list)
+            updated_curr = True
+    updated_party = False
+    for pn in party_npcs:
+        if isinstance(pn, dict) and str(pn.get("name") or "").strip().lower() == eff_low:
+            pn["hp"] = new_hp
+            pn["mp"] = new_mp
+            pn["status_effects"] = copy.deepcopy(status_list)
+            updated_party = True
+
+    if eff_sid_use:
+        sync_npc_consumable_statuses_to_drive_state(
+            int(eff_sid_use),
+            eff_npc_name,
+            status_list,
+            now_abs_minute=now_abs,
+        )
+        if updated_curr:
+            db.update_session_npcs(int(eff_sid_use), curr_npcs)
+            if isinstance(session, dict):
+                session["current_npcs"] = curr_npcs
+        if updated_party:
+            db.set_session_party_npcs(int(eff_sid_use), party_npcs)
+            if isinstance(session, dict):
+                session["party_npcs"] = party_npcs
+
+    return parts, (actual_hp > 0 or cured_any), is_hostile_eff
+
+
+def share_consumable_with_target(
+    user_id: int,
+    item: Dict[str, Any],
+    target_type: str,
+    target_name: str,
+    session: Optional[Dict[str, Any]] = None,
+    target_user_id: Optional[int] = None,
+) -> Tuple[bool, str, Dict[str, Any]]:
+    """Share a Food or Drink consumable (1-turn OOC social action) with a companion, NPC, or co-op player."""
+    from mechanics.combat import is_in_combat
+    from mechanics.world.presence.schedule_blocks import get_time_block_key
+
+    eff_sid = int((session or {}).get("id") or 0) or db.get_active_session_id_for_user(user_id)
+    if isinstance(session, dict) and is_in_combat(session):
+        return False, "🚫 Food and drinks can only be shared outside combat.", {"reason": "in_combat"}
+    if not can_share_consumable(item):
+        return False, "🚫 Only food and drinks can be shared.", {"reason": "not_shareable"}
+
+    actor_char = (db.get_character(user_id, session_id=eff_sid) if eff_sid else None) or db.get_character(user_id) or {}
+    actor_name = str(actor_char.get("name") or "You").strip() or "You"
+    item_name = str(item.get("name") or "Meal").strip()
+    norm_meta = normalize_consumable_metadata(parse_consumable_metadata(item), item)
+    tier = max(1, min(3, int(norm_meta.get("tier") or parse_item_tier(item))))
+    slot_label = "DRINK" if str(norm_meta.get("consumable_role") or "").lower() == "drink" else "MEAL"
+    in_desire_room = _is_in_desire_room_sandbox(session, session_id=eff_sid)
+    parsed = parse_item_effect(item)
+
+    ttype_low = str(target_type or "npc").strip().lower()
+    if ttype_low == "player" and target_user_id:
+        tgt_char = (db.get_character(int(target_user_id), session_id=eff_sid) if eff_sid else None) or db.get_character(int(target_user_id))
+        if not tgt_char:
+            return False, f"❌ Player '{target_name}' not found.", {"reason": "target_not_found"}
+        gate_ok, gate_msg = _check_consumable_safety_gates(
+            item,
+            session=session,
+            actor_char=actor_char,
+            target_npc_or_char=tgt_char,
+            target_is_player=True,
+        )
+        if not gate_ok:
+            return False, gate_msg, {"reason": "safety_blocked"}
+
+        ok_a, _m_a, res_a = _apply_consumable_to_character(
+            actor_uid=user_id,
+            target_uid=user_id,
+            target_char=actor_char,
+            item=item,
+            parsed=parsed,
+            session=session,
+            eff_sid_use=eff_sid,
+            deduct_from_actor=True,
+            actor_char=actor_char,
+        )
+        ok_b, _m_b, res_b = _apply_consumable_to_character(
+            actor_uid=user_id,
+            target_uid=int(target_user_id),
+            target_char=tgt_char,
+            item=item,
+            parsed=parsed,
+            session=session,
+            eff_sid_use=eff_sid,
+            deduct_from_actor=False,
+            actor_char=actor_char,
+        )
+        tgt_disp = str(tgt_char.get("name") or target_name)
+        stage_dir = (
+            f"[STAGE DIRECTION — SHARED {slot_label}]: {actor_name} shared {item_name} with {tgt_disp}, "
+            f"and both enjoyed the comforting moment together. Narrate sharing it warmly."
+        )
+        return (ok_a and ok_b), f"🍽️ Shared **{item_name}** with **{tgt_disp}**!", {
+            "taste_reaction": "liked",
+            "social_cap_reached": False,
+            "affinity_delta": 0,
+            "vibe_delta": 0,
+            "social_energy_delta": 0,
+            "player_buff_applied": res_a.get("applied_status") or "",
+            "partner_buff_applied": res_b.get("applied_status") or "",
+            "player_actual_hp": int(res_a.get("actual_hp") or 0),
+            "player_actual_mp": int(res_a.get("actual_mp") or 0),
+            "partner_actual_hp": int(res_b.get("actual_hp") or 0),
+            "partner_actual_mp": int(res_b.get("actual_mp") or 0),
+            "stage_direction": stage_dir,
+            "desire_room_sandbox": in_desire_room,
+        }
+
+    # Companion / NPC share
+    char_id = int(actor_char.get("id") or 0)
+    target_npc, contact, curr_npcs, party_npcs, is_party_comp = _resolve_npc_and_contact(
+        eff_sid, session, target_name, char_id
+    )
+    eff_npc_name = str(
+        (target_npc or {}).get("name")
+        or (contact or {}).get("name")
+        or target_name
+        or "Companion"
+    ).strip()
+    gate_ok, gate_msg = _check_consumable_safety_gates(
+        item,
+        session=session,
+        actor_char=actor_char,
+        target_npc_or_char=target_npc,
+        contact=contact,
+        session_id=eff_sid,
+        target_name=eff_npc_name,
+        target_is_player=False,
+    )
+    if not gate_ok:
+        return False, gate_msg, {"reason": "safety_blocked"}
+
+    taste_reaction = _evaluate_consumable_taste_reaction(item, norm_meta, target_npc, contact)
+
+    cur_day = max(1, int((session or {}).get("current_day") or 1))
+    cur_min = int((session or {}).get("current_minute") or 480) % 1440
+    cur_block = get_time_block_key(cur_min)
+
+    social_cap_reached = False
+    if eff_sid and eff_npc_name:
+        drive_state = db.get_npc_drive_state(int(eff_sid), eff_npc_name) or {}
+        share_log = [e for e in (drive_state.get("shared_consumable_log") or []) if isinstance(e, dict)]
+        same_block = any(
+            int(e.get("day") or 0) == cur_day and str(e.get("block") or "").strip().lower() == cur_block
+            for e in share_log
+        )
+        today_count = sum(1 for e in share_log if int(e.get("day") or 0) == cur_day)
+        social_cap_reached = bool(same_block or today_count >= 2)
+
+    if taste_reaction == "disliked" or social_cap_reached:
+        affinity_delta = 0
+        vibe_delta = 0
+        energy_delta = 0
+    elif taste_reaction == "liked":
+        affinity_delta = {3: 4, 2: 6, 1: 10}[tier]
+        vibe_delta = 15
+        energy_delta = 15
+    else:
+        affinity_delta = {3: 2, 2: 4, 1: 6}[tier]
+        vibe_delta = 10
+        energy_delta = 10
+
+    # Player ALWAYS receives full Meal/Drink buff + restore (deducting once unless in Desire Room)
+    _ok_p, _msg_p, res_p = _apply_consumable_to_character(
+        actor_uid=user_id,
+        target_uid=user_id,
+        target_char=actor_char,
+        item=item,
+        parsed=parsed,
+        session=session,
+        eff_sid_use=eff_sid,
+        deduct_from_actor=True,
+        actor_char=actor_char,
+    )
+
+    # Companion / NPC buff + restore when not disliked
+    if taste_reaction != "disliked" and target_npc is not None:
+        _apply_consumable_to_npc_record(
+            target_npc=target_npc,
+            eff_npc_name=eff_npc_name,
+            item=item,
+            parsed=parsed,
+            session=session,
+            eff_sid_use=eff_sid,
+            curr_npcs=curr_npcs,
+            party_npcs=party_npcs,
+        )
+
+    if eff_sid and eff_npc_name and taste_reaction != "disliked" and not social_cap_reached:
+        db.upsert_contact(
+            int(eff_sid),
+            eff_npc_name.lower().replace(" ", "_"),
+            eff_npc_name,
+            character_id=char_id,
+            delta_score=affinity_delta,
+        )
+        _apply_npc_vibe_and_energy_lift(
+            int(eff_sid),
+            eff_npc_name,
+            vibe_delta=vibe_delta,
+            energy_delta=energy_delta,
+            share_log_entry={"day": cur_day, "block": cur_block},
+        )
+
+    if taste_reaction == "disliked":
+        stage_dir = (
+            f"[STAGE DIRECTION — SHARED {slot_label}]: {actor_name} offered to share {item_name} with {eff_npc_name}, "
+            f"who politely declined a taste while {actor_name} enjoyed it."
+        )
+        msg_out = f"🍽️ You enjoyed **{item_name}** while **{eff_npc_name}** politely passed on a bite."
+    elif social_cap_reached:
+        stage_dir = (
+            f"[STAGE DIRECTION — SHARED {slot_label}]: {actor_name} shared {item_name} with {eff_npc_name} again; "
+            f"{eff_npc_name} kept things easygoing while {actor_name} refreshed themselves."
+        )
+        msg_out = f"🍽️ Shared **{item_name}** with **{eff_npc_name}** (you feel refreshed)."
+    elif taste_reaction == "liked":
+        stage_dir = (
+            f"[STAGE DIRECTION — SHARED {slot_label}]: {actor_name} shared {item_name} with {eff_npc_name}, "
+            f"who visibly lit up at the familiar favorite flavor. Narrate the warm shared moment."
+        )
+        msg_out = f"🍽️ Shared **{item_name}** with **{eff_npc_name}** — they loved it!"
+    else:
+        stage_dir = (
+            f"[STAGE DIRECTION — SHARED {slot_label}]: {actor_name} shared {item_name} with {eff_npc_name}, "
+            f"who gladly joined in and appreciated the gesture. Narrate sharing it together."
+        )
+        msg_out = f"🍽️ Shared **{item_name}** with **{eff_npc_name}**."
+
+    return True, msg_out, {
+        "taste_reaction": taste_reaction,
+        "social_cap_reached": social_cap_reached,
+        "affinity_delta": affinity_delta,
+        "vibe_delta": vibe_delta,
+        "social_energy_delta": energy_delta,
+        "shared_day": cur_day,
+        "shared_block": cur_block,
+        "is_party_companion": is_party_comp,
+        "player_buff_applied": res_p.get("applied_status") or "",
+        "player_actual_hp": int(res_p.get("actual_hp") or 0),
+        "player_actual_mp": int(res_p.get("actual_mp") or 0),
+        "stage_direction": stage_dir,
+        "desire_room_sandbox": in_desire_room,
+    }
+
+
 def apply_item_to_target(
     user_id: int,
     item: Dict[str, Any],
@@ -611,7 +1966,7 @@ def apply_item_to_target(
 ) -> Tuple[bool, str]:
     """
     Executes item usage on a designated target (Self, Companion, Other Player, Monster, NPC, or Ground).
-    Deducts 1 item from user's inventory and updates target vitals/status or triggers gifting.
+    Deducts 1 item from user's inventory (unless inside Desire Room sandbox) and updates target vitals/status or triggers gifting.
     Returns (success_bool, message_string).
     """
     parsed = parse_item_effect(item)
@@ -684,20 +2039,23 @@ def apply_item_to_target(
                         scen_check = c_row.get("scenario", "")
             except Exception:
                 pass
-        try:
-            from content.scenario_data import is_anomalous_incursions_scenario
-            if is_anomalous_incursions_scenario(scen_check):
-                return (
-                    False,
-                    "🚫 **Innate Ability Restriction:** In *Anomalous Incursions*, agents possess a fixed set of 5 innate special abilities and cannot learn new spells from spellbooks or grimoires. Only equipping **Anomalous** gear with an embedded ability can grant additional active skills.",
-                )
-        except Exception:
-            pass
+        from mechanics.magic.spells.arts import resolve_spell_system_mode
+
+        spell_mode = resolve_spell_system_mode(scen_check)
+        if spell_mode == "anomalous":
+            return (
+                False,
+                "🚫 **Innate Ability Restriction:** In *Anomalous Incursions*, agents possess a fixed set of 5 innate special abilities and cannot learn new spells from spellbooks or grimoires. Only equipping **Anomalous** gear with an embedded ability can grant additional active skills.",
+            )
+        if spell_mode == "none":
+            return (
+                False,
+                "🚫 **Spellcasting Unavailable:** Spellbooks, schematics, and arcane abilities cannot be learned in this setting.",
+            )
         if not spell_id:
             return False, "❌ This spellbook appears illegible or damaged."
         from mechanics.magic.spells import get_spell, register_spell
 
-        # If spellbook embeds procedural spell definition, register it immediately
         if "meta" in locals() and isinstance(meta, dict) and "spell_data" in meta:
             register_spell(meta["spell_data"])
 
@@ -725,6 +2083,18 @@ def apply_item_to_target(
         return True, f"✨ **Spell Learned!** You studied **{item_name}** and mastered **{sp_name}** ({tier_str} {disc_str} Magic)!{warning_note}"
 
     eff_sid_use = int((session or {}).get("id") or 0) or None
+    in_desire_room = _is_in_desire_room_sandbox(session, session_id=eff_sid_use)
+
+    if mode == "share":
+        ok_sh, msg_sh, _info_sh = share_consumable_with_target(
+            user_id,
+            item,
+            target_type,
+            target_name,
+            session=session,
+            target_user_id=target_user_id,
+        )
+        return ok_sh, msg_sh
 
     # Reusable drying utility (e.g., Undokai Sports Towel): clears is_wet without consuming the item.
     if mode != "gift" and target_type in ("self", "companion", "player", "npc", "contact"):
@@ -818,6 +2188,16 @@ def apply_item_to_target(
         if not char:
             return False, "❌ Character not found."
 
+        gate_ok, gate_msg = _check_consumable_safety_gates(
+            item,
+            session=session,
+            actor_char=char,
+            target_npc_or_char=char,
+            target_is_player=True,
+        )
+        if not gate_ok:
+            return False, gate_msg
+
         raw_meta_self = _extract_raw_item_meta(item)
         self_tags = {
             str(t).strip().lower()
@@ -838,7 +2218,7 @@ def apply_item_to_target(
                 at_shrine_redraw=at_shrine_use,
                 lang=eff_lang_use,
                 character_id=char.get("id"),
-                consume_item=item,
+                consume_item=None if in_desire_room else item,
                 consume_char=char,
             )
             if not omi_res.get("allowed"):
@@ -940,7 +2320,8 @@ def apply_item_to_target(
                         character_id=char.get("id"),
                         session_id=eff_sid_use,
                     )
-                _remove_inventory_item_entry(user_id, item, char=char)
+                if not in_desire_room:
+                    _remove_inventory_item_entry(user_id, item, char=char)
 
             new_char = (db.get_character_by_id(char["id"]) if char.get("id") else None) or db.get_character(user_id)
             m_title = str(myst_res.get("title") or item_name)
@@ -952,207 +2333,24 @@ def apply_item_to_target(
                 f"❤️ **{new_char['hp']}/{new_char['max_hp']}** | 💙 **{new_char['mp']}/{new_char['max_mp']}**"
             )
 
-        # 1c. Standard Self Consumables + Hybrid Restore + Tactical Hooks + Cozy Indoor Bonus
-        eff_max_hp, eff_max_mp = _resolve_effective_caps(user_id, char, eff_sid_use)
-        item_tier = int(parsed.get("tier") or parse_item_tier(item))
-        base_hp_restore = int(parsed["hp_restore"] or 0)
-        base_mp_restore = int(parsed["mp_restore"] or 0)
-        hp_restore = (
-            max(base_hp_restore, compute_consumable_restore(item_tier, eff_max_hp))
-            if base_hp_restore > 0
-            else 0
+        # 1c. Standard Self Consumables + Slotted Buffs + cap_delta + Two-Stage Alcohol
+        _ok_s, fb_str, res_s = _apply_consumable_to_character(
+            actor_uid=user_id,
+            target_uid=user_id,
+            target_char=char,
+            item=item,
+            parsed=parsed,
+            session=session,
+            eff_sid_use=eff_sid_use,
+            deduct_from_actor=True,
+            actor_char=char,
         )
-        mp_restore = (
-            max(base_mp_restore, compute_consumable_restore(item_tier, eff_max_mp))
-            if base_mp_restore > 0
-            else 0
+        desc = f" ({fb_str})" if fb_str else ""
+        new_char = res_s["char"]
+        return True, (
+            f"✨ You used **{item_name}** on yourself!{desc}\n"
+            f"❤️ **{new_char['hp']}/{res_s['effective_max_hp']}** | 💙 **{new_char['mp']}/{res_s['effective_max_mp']}**"
         )
-        feedback: List[str] = []
-
-        if eff_sid_use and (hp_restore > 0 or mp_restore > 0):
-            try:
-                from mechanics.system.calendar_context import resolve_session_seasonal_mechanics_context
-
-                s_ctx_use = resolve_session_seasonal_mechanics_context(
-                    eff_sid_use,
-                    session,
-                    user_id=user_id,
-                    actor_char=char,
-                )
-                cozy_bonus = float((s_ctx_use.get("player_comfort") or {}).get("cozy_indoor_recovery_bonus") or 0.0)
-                if cozy_bonus > 0.0:
-                    if hp_restore > 0:
-                        hp_restore = int(math.ceil(hp_restore * (1.0 + cozy_bonus)))
-                    if mp_restore > 0:
-                        mp_restore = int(math.ceil(mp_restore * (1.0 + cozy_bonus)))
-                    feedback.append("Cozy shelter bonus")
-            except (NameError, UnboundLocalError, ImportError):
-                raise
-            except Exception:
-                pass
-
-        actual_hp = min(hp_restore, max(0, eff_max_hp - int(char["hp"]))) if hp_restore > 0 else 0
-        actual_mp = min(mp_restore, max(0, eff_max_mp - int(char["mp"]))) if mp_restore > 0 else 0
-
-        db.apply_hp_mp_delta(
-            user_id,
-            hp_delta=actual_hp,
-            mp_delta=actual_mp,
-            character_id=char.get("id"),
-            session_id=eff_sid_use,
-            effective_max_hp=eff_max_hp,
-            effective_max_mp=eff_max_mp,
-        )
-
-        clears_wet = bool(
-            raw_meta_self.get("clears_wet")
-            or item.get("clears_wet")
-            or "clears_wet" in self_tags
-            or any(kw in item_name_low for kw in ("towel", "hand-warmer", "hand warmer", "mulled wine", "onsen milk", "hearth cocoa"))
-        )
-        clears_thermal = bool(
-            clears_wet
-            or raw_meta_self.get("clears_thermal")
-            or item.get("clears_thermal")
-            or "clears_thermal" in self_tags
-            or any(kw in item_name_low for kw in ("kakigori", "cooling mint"))
-        )
-
-        if parsed["cure_status"] or clears_wet or clears_thermal:
-            status_list = db.get_status_effects(user_id, character_id=char.get("id"), session_id=eff_sid_use) or []
-            cure_low = {str(c).strip().lower() for c in (parsed["cure_status"] or ())}
-            cure_all = "all" in cure_low
-            thermal_tokens = ("soaked", "drenched", "wet", "chilled", "overheated", "frostbitten")
-            for st_entry in status_list:
-                st_name = (
-                    str((st_entry.get("metadata") or {}).get("raw_tag") or st_entry.get("name") or "").strip()
-                    if isinstance(st_entry, dict)
-                    else str(st_entry or "").strip()
-                )
-                if not st_name:
-                    continue
-                st_low = st_name.lower()
-                should_remove = (
-                    (parsed["cure_status"] and (cure_all or st_low in cure_low or any(c in st_low for c in cure_low)))
-                    or (clears_thermal and any(tok in st_low for tok in thermal_tokens))
-                )
-                if should_remove:
-                    db.remove_status_effect(user_id, st_name, character_id=char.get("id"), session_id=eff_sid_use)
-
-        item_type_low = str(item.get("item_type") or "").strip().lower()
-        item_cat_low = str(raw_meta_self.get("category") or item.get("category") or "").strip().lower()
-        is_recovery_food_or_nurse = bool(
-            item_type_low in ("food", "drink", "meal", "snack", "beverage")
-            or item_cat_low in ("food", "drinks", "drink", "cafeteria", "vending", "snack", "meal", "nurse", "infirmary")
-            or any(
-                kw in item_name_low
-                for kw in (
-                    "bento", "onigiri", "sandwich", "ramen", "coffee", "latte", "tea",
-                    "juice", "soda", "milk", "cocoa", "energy drink", "croissant",
-                    "bread", "toast", "soup", "snack", "lunch", "painkiller", "nurse",
-                )
-            )
-        )
-        if is_recovery_food_or_nurse and char.get("id"):
-            from mechanics.combat.status_effects import clear_classroom_fatigue_statuses
-            cur_effs_food = db.get_status_effects(user_id, character_id=char.get("id"), session_id=eff_sid_use) or []
-            food_clear = clear_classroom_fatigue_statuses(cur_effs_food, reason="food")
-            if food_clear["cleared_tags"]:
-                db.set_status_effects(
-                    user_id,
-                    food_clear["status_effects"],
-                    character_id=char.get("id"),
-                    session_id=eff_sid_use,
-                )
-                feedback.append(f"cleared {', '.join(food_clear['cleared_tags'])}")
-
-        if clears_wet and eff_sid_use:
-            try:
-                from mechanics.characters.physical_state import canonical_actor_key, find_player_actor_key
-
-                phys_st = db.get_session_physical_state(eff_sid_use)
-                if isinstance(phys_st, dict) and isinstance(phys_st.get("actors"), dict):
-                    actors_map = phys_st["actors"]
-                    p_key = (
-                        find_player_actor_key(actors_map, party=[char], session_id=eff_sid_use)
-                        or canonical_actor_key(str(char.get("name") or "Player"))
-                    )
-                    actor_phys = actors_map.get(p_key)
-                    if isinstance(actor_phys, dict) and actor_phys.get("is_wet"):
-                        actor_phys["is_wet"] = 0
-                        db.update_session_physical_state(eff_sid_use, phys_st)
-                        feedback.append("dried off")
-            except (NameError, UnboundLocalError, ImportError):
-                raise
-            except Exception:
-                pass
-
-        _remove_inventory_item_entry(user_id, item, char=char)
-
-        if actual_hp > 0:
-            feedback.append(f"+{actual_hp} ❤️")
-        if actual_mp > 0:
-            feedback.append(f"+{actual_mp} 💙")
-        if parsed.get("buffs"):
-            dur = int(parsed.get("duration", 3) or 3)
-            for k, v in parsed["buffs"].items():
-                if k == "atk_pct":
-                    lbl = f"+{int(v * 100)}% ATK"
-                elif k == "dr":
-                    lbl = f"+{int(v * 100)}% DR"
-                elif k == "dt":
-                    lbl = f"+{v} DT"
-                elif k == "eva":
-                    lbl = f"+{v}% EVA"
-                else:
-                    lbl = f"+{v} {k.upper()}"
-                feedback.append(lbl)
-                db.add_status_effect(user_id, f"[{lbl}] [{dur} turns]", character_id=char.get("id"), session_id=eff_sid_use)
-        if parsed.get("tactical_kind") == "smoke_bomb":
-            eva_b = int(parsed.get("vanish_eva_bonus") or 20)
-            db.add_status_effect(
-                user_id,
-                f"Hidden in Shadows [+{eva_b} EVA] [2 turns]",
-                character_id=char.get("id"),
-                session_id=eff_sid_use,
-            )
-            if isinstance(session, dict):
-                from mechanics.stealth import set_actor_combat_vanished
-
-                set_actor_combat_vanished(session, True, user_id=user_id, also_set_hidden=True)
-            feedback.append(f"+{eva_b} Vanish")
-        elif parsed.get("tactical_kind") == "weapon_coating" and isinstance(parsed.get("weapon_coating"), dict):
-            wc = parsed["weapon_coating"]
-            c_elem = str(wc.get("element") or "fire").strip().lower()
-            c_rounds = max(1, int(wc.get("rounds") or 3))
-            c_pct = max(0.1, min(1.0, float(wc.get("convert_pct", 1.0) or 1.0)))
-            pct_tag = f" [{int(round(c_pct * 100))}%]" if c_pct < 1.0 else ""
-            existing_effs = db.get_status_effects(user_id, character_id=char.get("id"), session_id=eff_sid_use) or []
-            from mechanics.combat.status_effects import is_weapon_coating_status
-
-            for st_e in existing_effs:
-                if is_weapon_coating_status(st_e):
-                    st_lbl = (
-                        str((st_e.get("metadata") or {}).get("raw_tag") or st_e.get("name") or "").strip()
-                        if isinstance(st_e, dict)
-                        else str(st_e or "").strip()
-                    )
-                    if st_lbl:
-                        db.remove_status_effect(user_id, st_lbl, character_id=char.get("id"), session_id=eff_sid_use)
-            db.add_status_effect(
-                user_id,
-                f"{c_elem.title()} Coating{pct_tag} [{c_rounds} turns]",
-                character_id=char.get("id"),
-                session_id=eff_sid_use,
-            )
-            feedback.append(f"{c_elem.title()} weapon coating ({c_rounds} rounds)")
-
-        if parsed["cure_status"]:
-            feedback.append(f"cleansed {', '.join(parsed['cure_status'])}")
-
-        desc = f" ({', '.join(feedback)})" if feedback else ""
-        new_char = (db.get_character_by_id(char["id"]) if char.get("id") else None) or db.get_character(user_id)
-        return True, f"✨ You used **{item_name}** on yourself!{desc}\n❤️ **{new_char['hp']}/{eff_max_hp}** | 💙 **{new_char['mp']}/{eff_max_mp}**"
 
     # 2. Target: OTHER PLAYER (Multiplayer)
     elif target_type == "player" and target_user_id:
@@ -1161,167 +2359,195 @@ def apply_item_to_target(
         if not target_char:
             return False, f"❌ Player '{target_name}' not found."
 
-        t_max_hp, t_max_mp = _resolve_effective_caps(target_user_id, target_char, eff_sid_use)
-        item_tier = int(parsed.get("tier") or parse_item_tier(item))
-        p_hp_req = max(int(parsed["hp_restore"]), compute_consumable_restore(item_tier, t_max_hp)) if parsed["hp_restore"] > 0 else 0
-        p_mp_req = max(int(parsed["mp_restore"]), compute_consumable_restore(item_tier, t_max_mp)) if parsed["mp_restore"] > 0 else 0
-        actual_hp = min(p_hp_req, max(0, t_max_hp - int(target_char["hp"]))) if p_hp_req > 0 else 0
-        actual_mp = min(p_mp_req, max(0, t_max_mp - int(target_char["mp"]))) if p_mp_req > 0 else 0
-
-        db.apply_hp_mp_delta(
-            target_user_id,
-            hp_delta=actual_hp,
-            mp_delta=actual_mp,
-            character_id=target_char.get("id"),
-            session_id=eff_sid_use,
-            effective_max_hp=t_max_hp,
-            effective_max_mp=t_max_mp,
+        gate_ok, gate_msg = _check_consumable_safety_gates(
+            item,
+            session=session,
+            actor_char=actor_char,
+            target_npc_or_char=target_char,
+            target_is_player=True,
         )
-        if parsed["cure_status"]:
-            cure_low = {str(c).strip().lower() for c in parsed["cure_status"]}
-            if "all" in cure_low:
-                for st_entry in (db.get_status_effects(target_user_id, character_id=target_char.get("id"), session_id=eff_sid_use) or []):
-                    st_name = (
-                        str((st_entry.get("metadata") or {}).get("raw_tag") or st_entry.get("name") or "").strip()
-                        if isinstance(st_entry, dict)
-                        else str(st_entry or "").strip()
-                    )
-                    if st_name:
-                        db.remove_status_effect(target_user_id, st_name, character_id=target_char.get("id"), session_id=eff_sid_use)
-            else:
-                for c in parsed["cure_status"]:
-                    db.remove_status_effect(target_user_id, c, character_id=target_char.get("id"), session_id=eff_sid_use)
+        if not gate_ok:
+            return False, gate_msg
 
-        feedback = []
-        if actual_hp > 0:
-            feedback.append(f"+{actual_hp} ❤️")
-        if actual_mp > 0:
-            feedback.append(f"+{actual_mp} 💙")
-        if parsed.get("buffs"):
-            dur = int(parsed.get("duration", 3) or 3)
-            for k, v in parsed["buffs"].items():
-                if k == "atk_pct":
-                    lbl = f"+{int(v * 100)}% ATK"
-                elif k == "dr":
-                    lbl = f"+{int(v * 100)}% DR"
-                elif k == "dt":
-                    lbl = f"+{v} DT"
-                elif k == "eva":
-                    lbl = f"+{v}% EVA"
-                else:
-                    lbl = f"+{v} {k.upper()}"
-                feedback.append(lbl)
-                db.add_status_effect(target_user_id, f"[{lbl}] [{dur} turns]", character_id=target_char.get("id"), session_id=eff_sid_use)
-        if parsed["cure_status"]:
-            feedback.append(f"cleansed {', '.join(parsed['cure_status'])}")
-
-        _remove_inventory_item_entry(user_id, item, char=actor_char)
-        new_target = (db.get_character_by_id(target_char["id"]) if target_char.get("id") else None) or db.get_character(target_user_id)
-        desc = f" ({', '.join(feedback)})" if feedback else ""
+        _ok_p, fb_str, res_p = _apply_consumable_to_character(
+            actor_uid=user_id,
+            target_uid=int(target_user_id),
+            target_char=target_char,
+            item=item,
+            parsed=parsed,
+            session=session,
+            eff_sid_use=eff_sid_use,
+            deduct_from_actor=True,
+            actor_char=actor_char,
+        )
+        new_target = res_p["char"]
+        desc = f" ({fb_str})" if fb_str else ""
         return True, (
             f"✨ You used **{item_name}** on **{target_char['name']}**!{desc}\n"
-            f"❤️ **{new_target['hp']}/{new_target['max_hp']}** | 💙 **{new_target['mp']}/{new_target['max_mp']}**"
+            f"❤️ **{new_target['hp']}/{res_p['effective_max_hp']}** | 💙 **{new_target['mp']}/{res_p['effective_max_mp']}**"
         )
 
     # 3. Target: COMPANION / NPC
     elif target_type in ("companion", "npc", "contact"):
+        actor_char = (db.get_character(user_id, session_id=eff_sid_use) if eff_sid_use else None) or db.get_character(user_id) or {}
+        char_id = int(actor_char.get("id") or 0)
+        target_npc, contact, curr_npcs, party_npcs, _is_party = _resolve_npc_and_contact(
+            eff_sid_use, session, target_name, char_id
+        )
+        gate_ok, gate_msg = _check_consumable_safety_gates(
+            item,
+            session=session,
+            actor_char=actor_char,
+            target_npc_or_char=target_npc,
+            contact=contact,
+            session_id=eff_sid_use,
+            target_name=target_name,
+            target_is_player=False,
+        )
+        if not gate_ok:
+            return False, gate_msg
+
         if mode == "gift":
             if is_giftable_item(item) or is_key_item(item) or item.get("item_type"):
                 ok, gift_msg, _delta = evaluate_gift_reaction(user_id, item, target_name, session=session, target_user_id=target_user_id)
                 return ok, gift_msg
 
-        npcs = list(session.get("current_npcs") or []) if session else []
-        target_low = str(target_name or "").strip().lower()
-        npc_idx = next((idx for idx, n in enumerate(npcs) if isinstance(n, dict) and n.get("name", "").strip().lower() == target_low), None)
-        target_npc = npcs[npc_idx] if npc_idx is not None else None
-
-        actor_char = (db.get_character(user_id, session_id=eff_sid_use) if eff_sid_use else None) or db.get_character(user_id) or {}
-        _remove_inventory_item_entry(user_id, item, char=actor_char)
+        if not in_desire_room:
+            _remove_inventory_item_entry(user_id, item, char=actor_char)
 
         if target_npc is not None:
-            item_tier = int(parsed.get("tier") or parse_item_tier(item))
-            max_hp = int(target_npc.get("max_hp", 40) or 40)
-            curr_hp = int(target_npc.get("hp", max_hp) if target_npc.get("hp") is not None else max_hp)
-            n_hp_req = max(int(parsed["hp_restore"]), compute_consumable_restore(item_tier, max_hp)) if parsed["hp_restore"] > 0 else 0
-            actual_hp = min(n_hp_req, max(0, max_hp - curr_hp)) if n_hp_req > 0 else 0
-            target_npc["hp"] = min(max_hp, curr_hp + actual_hp)
+            eff_npc_name = str(target_npc.get("name") or target_name).strip()
+            parts, helpful_action, is_hostile_eff = _apply_consumable_to_npc_record(
+                target_npc=target_npc,
+                eff_npc_name=eff_npc_name,
+                item=item,
+                parsed=parsed,
+                session=session,
+                eff_sid_use=eff_sid_use,
+                curr_npcs=curr_npcs,
+                party_npcs=party_npcs,
+            )
+            if eff_sid_use and helpful_action and not is_hostile_eff and not parsed.get("inflict_status"):
+                db.upsert_contact(
+                    int(eff_sid_use),
+                    eff_npc_name.lower().replace(" ", "_"),
+                    eff_npc_name,
+                    character_id=char_id,
+                    delta_score=3,
+                )
 
-            max_mp = int(target_npc.get("max_mp", 20) or 20)
-            curr_mp = int(target_npc.get("mp", max_mp) if target_npc.get("mp") is not None else max_mp)
-            n_mp_req = max(int(parsed["mp_restore"]), compute_consumable_restore(item_tier, max_mp)) if parsed["mp_restore"] > 0 else 0
-            actual_mp = min(n_mp_req, max(0, max_mp - curr_mp)) if n_mp_req > 0 else 0
-            target_npc["mp"] = min(max_mp, curr_mp + actual_mp)
-
-            status_list = list(target_npc.get("status_effects") or [])
-            cured_any = False
-            if parsed["cure_status"] and status_list:
-                before_len = len(status_list)
-                if "all" in [str(c).lower() for c in parsed["cure_status"]]:
-                    status_list = []
-                else:
-                    cure_low = {str(c).lower() for c in parsed["cure_status"]}
-                    status_list = [s for s in status_list if str(s).lower() not in cure_low]
-                cured_any = len(status_list) < before_len
-            if parsed["inflict_status"]:
-                for inf_s in parsed["inflict_status"]:
-                    if inf_s not in status_list:
-                        status_list.append(inf_s)
-            if parsed.get("buffs"):
-                for k in parsed["buffs"].keys():
-                    tag = f"+{k.upper()}"
-                    if tag not in status_list:
-                        status_list.append(tag)
-            target_npc["status_effects"] = status_list
-
-            if session and session.get("id"):
-                db.update_session_npcs(session["id"], npcs)
-                session["current_npcs"] = npcs
-                if (actual_hp > 0 or cured_any) and not parsed["inflict_status"]:
-                    db.upsert_contact(
-                        int(session["id"]),
-                        target_npc.get("name", target_name).lower().replace(" ", "_"),
-                        target_npc.get("name", target_name),
-                        character_id=int(actor_char.get("id", 0) or 0),
-                        delta_score=3,
-                    )
-
-            parts = []
-            if actual_hp > 0:
-                parts.append(f"+{actual_hp} ❤️")
-            if actual_mp > 0:
-                parts.append(f"+{actual_mp} 💙")
-            if cured_any:
-                parts.append("ailments cleansed")
-            if parsed["inflict_status"]:
-                parts.append(f"inflicted {', '.join(parsed['inflict_status'])}")
             desc = f" ({', '.join(parts)})" if parts else ""
-            return True, f"✨ You used **{item_name}** on **{target_npc.get('name', target_name)}**!{desc}"
+            return True, f"✨ You used **{item_name}** on **{eff_npc_name}**!{desc}"
 
         return True, f"✨ You used **{item_name}** on **{target_name}**."
 
     # 4. Target: MONSTER / ENEMY (Combat Throwable or distraction)
     elif target_type in ("monster", "enemy") and session:
+        from mechanics.combat.attributes import calculate_combat_attributes
+        from mechanics.combat.enemies import get_enemy_armor_profile
+        from mechanics.combat.formulas import apply_elemental_reaction_on_hit, hydrate_enemy_dt_attrs, is_combat_target_wet
+        from mechanics.combat.status_effects import apply_status_effect
+        from mechanics.items.consumables.effects import compute_throwable_damage
+
+        actor_char = (
+            ((db.get_character(user_id, session_id=eff_sid_use) if eff_sid_use else None) or db.get_character(user_id) or {})
+            if user_id
+            else {}
+        )
         monsters = session.get("nearby_enemies") or []
         monster = next((m for m in monsters if isinstance(m, dict) and m.get("name", "").lower() == target_name.lower()), None)
-        _remove_inventory_item_entry(user_id, item)
+        if not in_desire_room:
+            _remove_inventory_item_entry(user_id, item, char=actor_char or None)
+
+        eq_map_u = (
+            db.call_with_supported_kwargs(db.get_equipment, user_id, char=actor_char, session_id=eff_sid_use)
+            if user_id and actor_char
+            else {}
+        ) or {}
+        eq_list_u = [v for v in eq_map_u.values() if isinstance(v, dict)]
+        scen_u = str((session or {}).get("scenario") or actor_char.get("scenario") or "fantasy")
+        player_attrs = (
+            calculate_combat_attributes(
+                actor_char,
+                eq_list_u,
+                scenario=scen_u,
+                allow_non_combat=True,
+                session_id=int(eff_sid_use or 0),
+            )
+            if actor_char
+            else {"per": 5, "int": 5}
+        )
+        s_mods_t = session.get("seasonal_combat_modifiers") if isinstance(session.get("seasonal_combat_modifiers"), Mapping) else None
+        foe_attrs: Dict[str, Any] = {}
+        if monster:
+            foe_armor = get_enemy_armor_profile(monster.get("archetype", "Brute"))
+            foe_attrs = calculate_combat_attributes(monster)
+            hydrate_enemy_dt_attrs(foe_attrs, foe_armor)
+            foe_attrs.update({
+                "armor_type": foe_armor.get("armor_type", "medium"),
+                "weaknesses": monster.get("weaknesses", []),
+                "resistances": monster.get("resistances", []),
+                "immunities": monster.get("immunities", []),
+                "physicality": monster.get("physicality", "corporeal"),
+            })
 
         if monster and parsed.get("tactical_kind") == "flashbang":
-            st_list = list(monster.get("status_effects") or [])
-            for req_tag in ("Blinded [2 turns]", "Staggered [1 turn]"):
-                req_key = req_tag.split("[", 1)[0].strip().lower()
-                if not any(req_key in str(s).lower() for s in st_list):
-                    st_list.append(req_tag)
-            monster["status_effects"] = st_list
+            apply_status_effect(monster, "Blinded [2 turns]", source="flashbang", target_attrs=foe_attrs, source_attrs=player_attrs)
+            apply_status_effect(monster, "Staggered [1 turn]", source="flashbang", target_attrs=foe_attrs, source_attrs=player_attrs)
             if parsed["damage"] > 0:
-                monster["hp"] = max(0, monster.get("hp", 30) - parsed["damage"])
+                fb_res = compute_throwable_damage(
+                    item,
+                    player_attrs,
+                    foe_attrs,
+                    is_splash=False,
+                    seasonal_combat_mods=s_mods_t,
+                )
+                fb_dmg = int(fb_res["damage"])
+                if fb_dmg > 0:
+                    monster["hp"] = max(0, int(monster.get("hp", 30) or 0) - fb_dmg)
             db.update_session_enemies(session["id"], monsters)
             return True, f"💥 You threw **{item_name}** at **{monster['name']}**, inflicting **Blinded** and **Staggered**!"
         elif monster and parsed["damage"] > 0:
-            monster["hp"] = max(0, monster.get("hp", 30) - parsed["damage"])
-            if parsed["inflict_status"]:
-                monster["status_effects"] = list(set((monster.get("status_effects") or []) + parsed["inflict_status"]))
+            th_res = compute_throwable_damage(
+                item,
+                player_attrs,
+                foe_attrs,
+                is_splash=False,
+                seasonal_combat_mods=s_mods_t,
+            )
+            base_throw_dmg = int(th_res["damage"])
+            total_dmg = base_throw_dmg
+            monster["hp"] = max(0, int(monster.get("hp", 30) or 0) - base_throw_dmg)
+            throw_elem = str(th_res.get("element") or _resolve_throwable_element(item, parsed, item_name))
+            rx_res: Optional[Dict[str, Any]] = None
+            rx_log: List[str] = []
+            if base_throw_dmg > 0 and throw_elem and int(monster.get("hp", 0) or 0) > 0:
+                raw_wx_wet_t = bool(
+                    session.get("weather_applies_wet")
+                    or (isinstance(s_mods_t, Mapping) and s_mods_t.get("is_active") and s_mods_t.get("weather_applies_wet"))
+                )
+                wx_wet_t = bool(raw_wx_wet_t and is_combat_target_wet(monster, {"session": session}))
+                rx_res = apply_elemental_reaction_on_hit(
+                    monster,
+                    throw_elem,
+                    base_throw_dmg,
+                    target_attrs=foe_attrs,
+                    weather_applies_wet=wx_wet_t,
+                    boss_telegraph_state=session.get("boss_telegraph_state") if isinstance(session.get("boss_telegraph_state"), dict) else None,
+                    combat_log=rx_log,
+                    source="throwable_reaction",
+                    source_attrs=player_attrs,
+                )
+                if rx_res and int(rx_res.get("bonus_damage", 0) or 0) > 0:
+                    bonus_d = int(rx_res["bonus_damage"])
+                    monster["hp"] = max(0, int(monster.get("hp", 0) or 0) - bonus_d)
+                    total_dmg += bonus_d
+            if int(monster.get("hp", 0) or 0) > 0 and parsed["inflict_status"] and not (rx_res and rx_res.get("skip_signature_ailment")):
+                for inf_s in parsed["inflict_status"]:
+                    apply_status_effect(monster, str(inf_s), source="throwable", target_attrs=foe_attrs, source_attrs=player_attrs)
             db.update_session_enemies(session["id"], monsters)
-            return True, f"💥 You threw **{item_name}** at **{monster['name']}** dealing **{parsed['damage']} damage**! (❤️ {monster['hp']}/{monster.get('max_hp', 30)})"
+            rx_suffix = f" {' '.join(rx_log)}" if rx_log else ""
+            return True, f"💥 You threw **{item_name}** at **{monster['name']}** dealing **{total_dmg} damage**!{rx_suffix} (❤️ {monster['hp']}/{monster.get('max_hp', 30)})"
         elif monster and parsed["hp_restore"] > 0:
             monster["hp"] = min(monster.get("max_hp", 30), monster.get("hp", 30) + parsed["hp_restore"])
             db.update_session_enemies(session["id"], monsters)
@@ -1331,6 +2557,7 @@ def apply_item_to_target(
 
     # 5. Generic / Environment / Fallback
     else:
-        _remove_inventory_item_entry(user_id, item)
+        if not in_desire_room:
+            _remove_inventory_item_entry(user_id, item)
         return True, f"🎯 You used **{item_name}** on **{target_name}**!"
 

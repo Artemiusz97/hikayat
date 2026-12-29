@@ -1,9 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Hand, Lock, RefreshCw, Shield, Skull, Users } from 'lucide-react';
 import { apiCall } from '../../api/client';
 import { playSfx, unlockAudio } from '../../utils/audioEngine';
-import { getAllowedUseActions, isUsableConsumable, isHostileConsumable } from '../../utils/consumables';
+import {
+  getAllowedUseActions,
+  isCombatQuickBeltConsumable,
+  isHostileConsumable,
+  sortCombatQuickBeltItems,
+  stripEnvelopeTags,
+} from '../../utils/consumables';
 import { groupInventoryItems, isAnomalousNpc, normalizeActorName } from '../../utils/sceneTargets';
 import { resolveChoiceSocialCategory } from './actionLens';
 import ActionChoiceCard from './ActionChoiceCard';
@@ -21,6 +27,21 @@ import {
   getSocialCategoryMeta,
   isAutoNonLethalScenario,
 } from './choiceHelpers';
+import { resolveElementLabel } from '../../utils/equipmentLabels';
+import {
+  CANONICAL_MAGIC_ELEMENTS,
+  buildMediumLoopBadges,
+  computeCastModeMp,
+  computeCastModePriority,
+  getAllyTargetOptions,
+  isCastModeEligible,
+  isCastModeLockedStandard,
+  resolveArtLabel,
+  resolveRuneDescription,
+  resolveRuneLabel,
+  resolveSpellSystemMode,
+  supportsAllyTargetPicker,
+} from '../../utils/magicLabels';
 
 const RANGE_BAND_LABELS = {
   melee: { key: 'combat.range_melee', fallback: 'Melee' },
@@ -44,8 +65,7 @@ function getItemCleanEffect(item) {
   if (item.clean_effect !== undefined && item.clean_effect !== null) {
     return String(item.clean_effect).trim();
   }
-  const eff = String(item.effect || '').trim();
-  return eff && !eff.startsWith('[') ? eff : '';
+  return stripEnvelopeTags(item.effect || '');
 }
 
 function isGuaranteedCombatAction(item) {
@@ -75,6 +95,8 @@ export default function CombatDeckGrid({
   deckSpells,
   deckTactics,
   inventoryItems = null,
+  pinnedQuickBeltKeys = [],
+  deckTriggerRef = null,
   fleeChoice,
   showPercentages,
   showEnemyHp,
@@ -94,10 +116,58 @@ export default function CombatDeckGrid({
   const [togglingNonLethal, setTogglingNonLethal] = useState(false);
   const [nonLethalError, setNonLethalError] = useState(null);
   const [selectedItemTargetKey, setSelectedItemTargetKey] = useState('self:self');
+  const [spellPinFilter, setSpellPinFilter] = useState('all'); // 'all' | 'pinned'
+  const [castModesBySpell, setCastModesBySpell] = useState({});
+  const [allyTargetsBySpell, setAllyTargetsBySpell] = useState({});
+  const [imbueElementsBySpell, setImbueElementsBySpell] = useState({});
 
+  const spellMode = resolveSpellSystemMode(session);
   const isAnomDeck = Boolean(
-    session?.max_ult_pips || String(session?.scenario || '').toLowerCase().includes('anomalous')
+    spellMode === 'anomalous' ||
+      session?.max_ult_pips ||
+      String(session?.scenario || '').toLowerCase().includes('anomalous')
   );
+  const hideMagicTab = spellMode === 'none';
+
+  useEffect(() => {
+    if (hideMagicTab && combatTab === 'spells' && setCombatTab) {
+      setCombatTab('attacks');
+    }
+  }, [hideMagicTab, combatTab, setCombatTab]);
+
+  const effectiveCombatTab = hideMagicTab && combatTab === 'spells' ? 'attacks' : combatTab;
+
+  const pinnedSpellSet = useMemo(() => {
+    const out = new Set();
+    const pushList = (arr) => {
+      if (!Array.isArray(arr)) return;
+      for (const sid of arr) {
+        const clean = String(sid || '').trim().toLowerCase();
+        if (clean) out.add(clean);
+      }
+    };
+    pushList(character?.pinned_spells);
+    pushList(character?.skill_progress?.pinned_spells);
+    pushList(session?.pinned_spells);
+    pushList(session?.character?.pinned_spells);
+    pushList(session?.character?.skill_progress?.pinned_spells);
+    return out;
+  }, [character, session]);
+
+  const allyTargetOptions = useMemo(
+    () => getAllyTargetOptions(session, character || session?.character, currentUserId, t),
+    [session, character, currentUserId, t]
+  );
+
+  const mediumLoopBadges = useMemo(() => {
+    if (!isAnomDeck) return [];
+    const mlState =
+      character?.medium_loop_state ||
+      session?.medium_loop_state ||
+      session?.character?.medium_loop_state ||
+      null;
+    return buildMediumLoopBadges(mlState, session?.construct_status, t);
+  }, [isAnomDeck, character?.medium_loop_state, session?.medium_loop_state, session?.character?.medium_loop_state, session?.construct_status, t]);
   const rawPips =
     session?.ult_pips ??
     (typeof session?.player_resonance_pips === 'object'
@@ -123,8 +193,9 @@ export default function CombatDeckGrid({
       : Array.isArray(session?.inventory)
         ? session.inventory
         : [];
-    return groupInventoryItems(src.filter((it) => isUsableConsumable(it)));
-  }, [inventoryItems, session?.inventory]);
+    const combatItems = groupInventoryItems(src.filter((it) => isCombatQuickBeltConsumable(it)));
+    return sortCombatQuickBeltItems(combatItems, pinnedQuickBeltKeys);
+  }, [inventoryItems, session?.inventory, pinnedQuickBeltKeys]);
 
   const itemTargets = useMemo(() => {
     const selfTarget = {
@@ -208,9 +279,156 @@ export default function CombatDeckGrid({
       fleeChoice?.disabled
   );
 
-  const emitPreview = (prio) => {
-    onPreviewPriority?.(Number.isFinite(Number(prio)) ? Number(prio) : 0);
-  };
+  const emitPreview = useCallback(
+    (prio) => {
+      onPreviewPriority?.(Number.isFinite(Number(prio)) ? Number(prio) : 0);
+    },
+    [onPreviewPriority]
+  );
+
+  const triggerChoiceCard = useCallback(
+    (choice, idx) => {
+      if (isBusy || !choice) return false;
+      emitPreview(0);
+      unlockAudio();
+      playSfx('choiceClick');
+      onAction({
+        choice_index: idx,
+        direct_choice: choice,
+        combat_target: selectedTargetName,
+      });
+      return true;
+    },
+    [isBusy, emitPreview, onAction, selectedTargetName]
+  );
+
+  const triggerQuickBeltItem = useCallback(
+    (item) => {
+      if (isBusy || !item) return false;
+      emitPreview(0);
+      unlockAudio();
+      playSfx('choiceClick');
+      const tgt = selectedItemTarget || itemTargets[0];
+      const { mode } = getAllowedUseActions({
+        item,
+        targetType: tgt.type,
+        inCombat: true,
+      });
+      const stealthNow = Boolean(
+        isStealthActive || session?.is_stealth || session?.stealth_state?.active
+      );
+      onAction({
+        choice_index: null,
+        action_type: 'quick_belt_item',
+        action_priority: 100,
+        intent: 'use_item',
+        item_id: item.id,
+        target: tgt.name,
+        target_type: tgt.type,
+        target_name: tgt.name,
+        target_npc:
+          tgt.type === 'npc' || tgt.type === 'companion' ? tgt.name : null,
+        target_user_id: tgt.userId ?? null,
+        use_mode: mode,
+        combat_target: tgt.type === 'monster' ? tgt.name : null,
+        is_stealth: stealthNow,
+        stance: stealthNow ? 'stealth' : null,
+        custom_action_text: buildUseStoryText(item, tgt),
+      });
+      return true;
+    },
+    [
+      isBusy,
+      emitPreview,
+      selectedItemTarget,
+      itemTargets,
+      isStealthActive,
+      session?.is_stealth,
+      session?.stealth_state?.active,
+      onAction,
+    ]
+  );
+
+  const resolveDeckItemOptions = useCallback(
+    (item, idx, isSpellTab) => {
+      const cardTitle = String(item.label || item.name || item.text || '').trim();
+      const spellKey = String(item.spell_id || item.id || cardTitle || idx).trim().toLowerCase();
+      const isCastEligible = isSpellTab && isCastModeEligible(item);
+      const isLockedStd = isSpellTab && isCastModeLockedStandard(item);
+      const selectedCastMode =
+        !isCastEligible || isLockedStd ? 'standard' : castModesBySpell[spellKey] || 'standard';
+      const baseMpCost = item.mp_cost || 0;
+      const mpCost = isCastEligible ? computeCastModeMp(baseMpCost, selectedCastMode) : baseMpCost;
+      const baseInit = item.init_priority ?? item.action_priority ?? 0;
+      const effectivePriority = isCastEligible
+        ? computeCastModePriority(baseInit, selectedCastMode)
+        : baseInit;
+      const canAfford =
+        item.can_afford !== false &&
+        (!isCastEligible ||
+          character?.mp === undefined ||
+          Number(character.mp) >= mpCost);
+      const showAllyPicker = isSpellTab && supportsAllyTargetPicker(item);
+      const selectedAllyTarget = showAllyPicker
+        ? (allyTargetsBySpell[spellKey] ?? allyTargetOptions[0]?.value ?? 'self')
+        : null;
+      const showImbuePicker = isSpellTab && spellKey === 'elemental_imbue_t3_st';
+      const selectedImbueElement = showImbuePicker
+        ? (imbueElementsBySpell[spellKey] || item.element || 'fire')
+        : null;
+
+      return {
+        cardTitle,
+        spellKey,
+        isCastEligible,
+        isLockedStd,
+        selectedCastMode,
+        mpCost,
+        baseInit,
+        effectivePriority,
+        canAfford,
+        showAllyPicker,
+        selectedAllyTarget,
+        showImbuePicker,
+        selectedImbueElement,
+      };
+    },
+    [
+      castModesBySpell,
+      character?.mp,
+      allyTargetsBySpell,
+      allyTargetOptions,
+      imbueElementsBySpell,
+    ]
+  );
+
+  const triggerDeckAction = useCallback(
+    (item, opts, isSpellTab) => {
+      if (isBusy || !item || !opts.canAfford) return false;
+      emitPreview(0);
+      unlockAudio();
+      playSfx('choiceClick');
+      if (isSpellTab) {
+        const nextChoice = {
+          ...item,
+          ...(opts.isCastEligible ? { cast_mode: opts.selectedCastMode } : {}),
+          ...(opts.selectedAllyTarget ? { ally_target: opts.selectedAllyTarget } : {}),
+          ...(opts.selectedImbueElement ? { imbue_element: opts.selectedImbueElement } : {}),
+        };
+        onAction({
+          direct_choice: nextChoice,
+          ...(opts.isCastEligible ? { cast_mode: opts.selectedCastMode } : {}),
+          ...(opts.selectedAllyTarget ? { ally_target: opts.selectedAllyTarget } : {}),
+          ...(opts.selectedImbueElement ? { imbue_element: opts.selectedImbueElement } : {}),
+          combat_target: selectedTargetName,
+        });
+      } else {
+        onAction({ direct_choice: item, combat_target: selectedTargetName });
+      }
+      return true;
+    },
+    [isBusy, emitPreview, onAction, selectedTargetName]
+  );
 
   const handleToggleNonLethal = async () => {
     if (togglingNonLethal || isBusy || !session?.id) return;
@@ -256,17 +474,75 @@ export default function CombatDeckGrid({
     setCombatTab(nextId);
   };
 
-  const deckItems =
-    combatTab === 'attacks' ? deckAttacks : combatTab === 'spells' ? deckSpells : deckTactics;
+  const rawSpellsList = useMemo(
+    () => (Array.isArray(deckSpells) ? deckSpells : []),
+    [deckSpells]
+  );
+  const showAllPinnedFilter = effectiveCombatTab === 'spells' && rawSpellsList.length > 8;
+  const filteredSpells = useMemo(() => {
+    if (!showAllPinnedFilter || spellPinFilter !== 'pinned') return rawSpellsList;
+    return rawSpellsList.filter((sp) => {
+      const spKey = String(sp?.spell_id || sp?.id || '').trim().toLowerCase();
+      return Boolean(sp?.is_pinned) || (spKey && pinnedSpellSet.has(spKey));
+    });
+  }, [rawSpellsList, showAllPinnedFilter, spellPinFilter, pinnedSpellSet]);
+
+  const deckItems = useMemo(
+    () =>
+      effectiveCombatTab === 'attacks'
+        ? deckAttacks
+        : effectiveCombatTab === 'spells'
+          ? filteredSpells
+          : deckTactics,
+    [effectiveCombatTab, deckAttacks, filteredSpells, deckTactics]
+  );
+
+  useEffect(() => {
+    if (!deckTriggerRef) return undefined;
+    deckTriggerRef.current = (visibleIdx) => {
+      if (typeof visibleIdx !== 'number' || visibleIdx < 0 || visibleIdx >= 9 || isBusy) {
+        return false;
+      }
+      if (effectiveCombatTab === 'choices') {
+        return triggerChoiceCard((choices || [])[visibleIdx], visibleIdx);
+      }
+      if (effectiveCombatTab === 'items') {
+        return triggerQuickBeltItem(usableItems[visibleIdx]);
+      }
+      const item = (deckItems || [])[visibleIdx];
+      if (!item) return false;
+      const isSpellTab = effectiveCombatTab === 'spells';
+      const opts = resolveDeckItemOptions(item, visibleIdx, isSpellTab);
+      return triggerDeckAction(item, opts, isSpellTab);
+    };
+    return () => {
+      if (deckTriggerRef) deckTriggerRef.current = null;
+    };
+  }, [
+    deckTriggerRef,
+    isBusy,
+    effectiveCombatTab,
+    choices,
+    usableItems,
+    deckItems,
+    triggerChoiceCard,
+    triggerQuickBeltItem,
+    resolveDeckItemOptions,
+    triggerDeckAction,
+  ]);
 
   const tabs = [
     { id: 'attacks', label: `⚔️ ${t('combat.attack', 'Attack')}` },
-    {
-      id: 'spells',
-      label: isAnomDeck
-        ? `🧬 ${t('awakened.abilities_tab', 'Abilities')}${deckSpells.length ? ` (${deckSpells.length})` : ''}`
-        : `🔮 ${t('combat.magic', 'Magic')}${deckSpells.length ? ` (${deckSpells.length})` : ''}`,
-    },
+    ...(!hideMagicTab
+      ? [
+          {
+            id: 'spells',
+            label: isAnomDeck
+              ? `🧬 ${t('awakened.abilities_tab', 'Abilities')}${rawSpellsList.length ? ` (${rawSpellsList.length})` : ''}`
+              : `🔮 ${t('combat.magic', 'Magic')}${rawSpellsList.length ? ` (${rawSpellsList.length})` : ''}`,
+          },
+        ]
+      : []),
     { id: 'tactics', label: `🧠 ${t('combat.tactics', 'Tactics')}` },
     {
       id: 'items',
@@ -331,8 +607,23 @@ export default function CombatDeckGrid({
                 <span className="leading-snug">
                   {isSelected ? '🎯 ' : ''}
                   {eName}
+                  {(showEnemyIntent || showPercentages) ? ` Lv.${enemy.level || 1}` : ''}
                   {showEnemyHp ? ` (${curHp}/${maxHp})` : ''}
                 </span>
+                {enemy.threat_gap_tier && (
+                  <span
+                    data-testid="deck-threat-gap-badge"
+                    className={`text-[9.5px] px-1.5 py-0.5 rounded border font-bold uppercase tracking-wider leading-none ${
+                      enemy.threat_gap_tier === 'overwhelming'
+                        ? 'bg-rose-950/85 border-rose-500/80 text-rose-200'
+                        : 'bg-amber-950/85 border-amber-500/75 text-amber-200'
+                    }`}
+                  >
+                    {enemy.threat_gap_tier === 'overwhelming'
+                      ? t('combat.threat_gap_overwhelming', 'Overwhelming')
+                      : t('combat.threat_gap_formidable', 'Formidable')}
+                  </span>
+                )}
                 {enemy.tether_vessel_name && (
                   <span className="text-[9.5px] px-1 rounded bg-amber-950/80 border border-amber-600/50 text-amber-300">
                     {enemy.tether_sealed
@@ -459,7 +750,7 @@ export default function CombatDeckGrid({
           className="flex flex-wrap items-center gap-1 bg-black/60 p-0.5 rounded-lg border border-fantasy-border"
         >
           {tabs.map((tab, idx, arr) => {
-            const active = combatTab === tab.id;
+            const active = effectiveCombatTab === tab.id;
             return (
               <button
                 key={tab.id}
@@ -505,21 +796,31 @@ export default function CombatDeckGrid({
         </div>
 
         {isAnomDeck && (
-          <span
-            title={t('awakened.ult_pips_label', 'Resonance Pips')}
-            className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-bold border ${
-              ultPips >= 3
-                ? 'bg-purple-950/80 border-purple-400 text-purple-200 animate-pulse'
-                : 'bg-black/70 border-cyan-800/60 text-cyan-300'
-            }`}
-          >
-            {ultPips >= 3 ? `🌟 ${t('awakened.ult_ready', 'ULT READY')} [${pipDots}]` : `[${pipDots}] ${ultPips}/3`}
-          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {mediumLoopBadges.map((badge) => (
+              <span
+                key={badge.key}
+                className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border leading-snug ${badge.className}`}
+              >
+                {badge.label}
+              </span>
+            ))}
+            <span
+              title={t('awakened.ult_pips_label', 'Resonance Pips')}
+              className={`px-2 py-0.5 rounded-full text-[10.5px] font-mono font-bold border ${
+                ultPips >= 3
+                  ? 'bg-purple-950/80 border-purple-400 text-purple-200 animate-pulse'
+                  : 'bg-black/70 border-cyan-800/60 text-cyan-300'
+              }`}
+            >
+              {ultPips >= 3 ? `🌟 ${t('awakened.ult_ready', 'ULT READY')} [${pipDots}]` : `[${pipDots}] ${ultPips}/3`}
+            </span>
+          </div>
         )}
       </div>
 
       {/* Attack Tab Weapon Summary (rendered ONCE above cards) */}
-      {combatTab === 'attacks' && weaponSummary?.name && (
+      {effectiveCombatTab === 'attacks' && weaponSummary?.name && (
         <div
           data-testid="equipped-weapon-summary"
           className="flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-lg bg-black/40 border border-red-900/40 text-[11px] text-amber-200"
@@ -537,8 +838,41 @@ export default function CombatDeckGrid({
         </div>
       )}
 
+      {/* All / Pinned filter pill when > 8 spells */}
+      {showAllPinnedFilter && (
+        <div
+          data-testid="deck-all-pinned-filter"
+          className="flex flex-wrap items-center gap-1.5 px-1"
+        >
+          <button
+            type="button"
+            aria-pressed={spellPinFilter === 'all'}
+            onClick={() => setSpellPinFilter('all')}
+            className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border transition-colors ${
+              spellPinFilter === 'all'
+                ? 'bg-indigo-600/35 border-indigo-400 text-indigo-100'
+                : 'bg-black/45 border-fantasy-border/50 text-gray-300 hover:text-white'
+            }`}
+          >
+            {t('combat.all_pinned_all', 'All')} ({rawSpellsList.length})
+          </button>
+          <button
+            type="button"
+            aria-pressed={spellPinFilter === 'pinned'}
+            onClick={() => setSpellPinFilter('pinned')}
+            className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold border transition-colors ${
+              spellPinFilter === 'pinned'
+                ? 'bg-amber-500/25 border-amber-400 text-amber-100'
+                : 'bg-black/45 border-fantasy-border/50 text-gray-300 hover:text-white'
+            }`}
+          >
+            <span aria-hidden="true">📌</span> <span>{t('combat.all_pinned_pinned', 'Pinned')}</span>
+          </button>
+        </div>
+      )}
+
       {/* Tab Content */}
-      {combatTab === 'choices' ? (
+      {effectiveCombatTab === 'choices' ? (
         <div className="hk-choice-grid max-h-[28dvh] sm:max-h-[32dvh] lg:max-h-[36dvh] overflow-y-auto custom-scrollbar pr-0.5">
           {(choices || []).map((choice, idx) => {
             const pct = choice.success_pct !== undefined ? choice.success_pct : choice.chance;
@@ -611,12 +945,7 @@ export default function CombatDeckGrid({
                 isPending={isPending}
                 disabled={isBusy}
                 dataSocialCategory={socialCategory || undefined}
-                onClick={() => {
-                  emitPreview(0);
-                  unlockAudio();
-                  playSfx('choiceClick');
-                  onAction({ choice_index: idx, direct_choice: choice, combat_target: selectedTargetName });
-                }}
+                onClick={() => triggerChoiceCard(choice, idx)}
                 className={
                   isPending
                     ? 'bg-amber-950/70 border border-amber-400 ring-2 ring-amber-400 shadow-[0_0_15px_rgba(245,158,11,0.35)] !opacity-100'
@@ -628,7 +957,7 @@ export default function CombatDeckGrid({
             );
           })}
         </div>
-      ) : combatTab === 'items' ? (
+      ) : effectiveCombatTab === 'items' ? (
         <div className="space-y-1.5">
           {/* Compact Inline Quick-Belt Target Selector */}
           <div
@@ -709,38 +1038,7 @@ export default function CombatDeckGrid({
                     onMouseLeave={() => emitPreview(0)}
                     onFocus={() => emitPreview(100)}
                     onBlur={() => emitPreview(0)}
-                    onClick={() => {
-                      emitPreview(0);
-                      unlockAudio();
-                      playSfx('choiceClick');
-                      const tgt = selectedItemTarget || itemTargets[0];
-                      const { mode } = getAllowedUseActions({
-                        item,
-                        targetType: tgt.type,
-                        inCombat: true,
-                      });
-                      const stealthNow = Boolean(
-                        isStealthActive || session?.is_stealth || session?.stealth_state?.active
-                      );
-                      onAction({
-                        choice_index: null,
-                        action_type: 'quick_belt_item',
-                        action_priority: 100,
-                        intent: 'use_item',
-                        item_id: item.id,
-                        target: tgt.name,
-                        target_type: tgt.type,
-                        target_name: tgt.name,
-                        target_npc:
-                          tgt.type === 'npc' || tgt.type === 'companion' ? tgt.name : null,
-                        target_user_id: tgt.userId ?? null,
-                        use_mode: mode,
-                        combat_target: tgt.type === 'monster' ? tgt.name : null,
-                        is_stealth: stealthNow,
-                        stance: stealthNow ? 'stealth' : null,
-                        custom_action_text: buildUseStoryText(item, tgt),
-                      });
-                    }}
+                    onClick={() => triggerQuickBeltItem(item)}
                     className="bg-emerald-950/20 border border-emerald-500/35 hover:border-amber-400 hover:bg-emerald-900/30"
                   />
                 );
@@ -752,24 +1050,41 @@ export default function CombatDeckGrid({
         <div className="hk-choice-grid max-h-[28dvh] sm:max-h-[32dvh] lg:max-h-[36dvh] overflow-y-auto custom-scrollbar pr-0.5">
           {deckItems.length === 0 ? (
             <div className="col-span-full text-center py-2 text-xs text-gray-500 italic">
-              {t('combat.deck_empty_tab', {
-                tab: combatTab,
-                defaultValue: `No ${combatTab} available right now.`,
-              })}
+              {effectiveCombatTab === 'spells' && spellPinFilter === 'pinned'
+                ? t('combat.pinned_empty', 'No pinned spells yet. Pin favorites in your Grimoire.')
+                : t('combat.deck_empty_tab', {
+                    tab: effectiveCombatTab,
+                    defaultValue: `No ${effectiveCombatTab} available right now.`,
+                  })}
             </div>
           ) : (
             deckItems.map((item, idx) => {
+              const isSpellTab = effectiveCombatTab === 'spells';
+              const cardSubtitle = String(item.description || item.label_detail || '').trim();
+              const opts = resolveDeckItemOptions(item, idx, isSpellTab);
+              const {
+                cardTitle,
+                spellKey,
+                isCastEligible,
+                isLockedStd,
+                selectedCastMode,
+                mpCost,
+                baseInit,
+                effectivePriority,
+                canAfford,
+                showAllyPicker,
+                selectedAllyTarget,
+                showImbuePicker,
+                selectedImbueElement,
+              } = opts;
+
               const pct = item.hit_chance !== undefined ? item.hit_chance : item.success_pct !== undefined ? item.success_pct : item.chance;
-              const mpCost = item.mp_cost || 0;
-              const canAfford = item.can_afford !== false;
               const itemStat = String(item.stat || 'STR').toUpperCase();
               const isFree = ['NONE', 'FREE', ''].includes(itemStat);
               const itemEmoji = isFree ? '🛡️' : STAT_EMOJI[itemStat] || '⚔️';
               const autoHit = isGuaranteedCombatAction(item);
               const isPending = isChoicePending(item);
               const matchups = getDiscoveredTargetMatchups(activeTargetObj, item);
-              const cardTitle = String(item.label || item.name || item.text || '').trim();
-              const cardSubtitle = String(item.description || item.label_detail || '').trim();
               const tags = Array.isArray(item.tactical_tags) ? item.tactical_tags : [];
 
               let specialRight = null;
@@ -816,9 +1131,9 @@ export default function CombatDeckGrid({
                       ? 'bg-purple-950/60 border border-purple-400 ring-1 ring-purple-400/50 hover:bg-purple-900/50'
                       : 'bg-gray-500/10 border border-red-500/35 hover:border-amber-400 hover:bg-red-500/15';
 
-              return (
+              const cardNode = (
                 <ActionChoiceCard
-                  key={`${cardTitle}-${idx}`}
+                  key={!isSpellTab ? `${cardTitle}-${idx}` : undefined}
                   hotkey={idx < 9 ? idx + 1 : null}
                   icon={
                     item.choice_type === 'DEFENSIVE_GUARD' ? (
@@ -844,18 +1159,236 @@ export default function CombatDeckGrid({
                   specialRight={specialRight}
                   isPending={isPending}
                   disabled={isBusy || !canAfford}
-                  onMouseEnter={() => emitPreview(item.action_priority ?? 0)}
+                  onMouseEnter={() => emitPreview(effectivePriority)}
                   onMouseLeave={() => emitPreview(0)}
-                  onFocus={() => emitPreview(item.action_priority ?? 0)}
+                  onFocus={() => emitPreview(effectivePriority)}
                   onBlur={() => emitPreview(0)}
-                  onClick={() => {
-                    emitPreview(0);
-                    unlockAudio();
-                    playSfx('choiceClick');
-                    onAction({ direct_choice: item, combat_target: selectedTargetName });
-                  }}
+                  onClick={() => triggerDeckAction(item, opts, isSpellTab)}
                   className={cardToneClass}
                 />
+              );
+
+              if (!isSpellTab) {
+                return cardNode;
+              }
+
+              const spellRunes = Array.isArray(item.runes) ? item.runes : [];
+              const artLabel = item.art ? resolveArtLabel(t, item.art, session) : '';
+              const showTempoPill = isCastEligible && !isLockedStd;
+              const hasSpellFooter =
+                Boolean(artLabel) ||
+                spellRunes.length > 0 ||
+                Boolean(item.relic_harmony) ||
+                Boolean(item.resonance_active) ||
+                Boolean(item.weakness_coverage) ||
+                Boolean(item.is_silent) ||
+                showTempoPill ||
+                isLockedStd ||
+                showAllyPicker ||
+                showImbuePicker;
+
+              const modeBtnSpecs = isAnomDeck
+                ? [
+                    {
+                      id: 'snap',
+                      label: t('awakened.resonance_tempo.snap', 'Quick Pulse'),
+                      hint: t('awakened.resonance_tempo.quick_pulse_hint', 'Discreet swift release'),
+                    },
+                    {
+                      id: 'standard',
+                      label: t('awakened.resonance_tempo.standard', 'Standard'),
+                      hint: t('awakened.resonance_tempo.standard_hint', 'Controlled resonance'),
+                    },
+                    {
+                      id: 'overcast',
+                      label: t('awakened.resonance_tempo.overcast', 'Overdrive'),
+                      hint: t(
+                        'awakened.resonance_tempo.overdrive_hint',
+                        'Heavy surge (+35% Stability shred; loud in public)'
+                      ),
+                    },
+                  ]
+                : [
+                    {
+                      id: 'snap',
+                      label: t('combat.cast_modes.snap', 'Snap'),
+                      hint: t('combat.cast_modes.snap_hint', '+20 INIT • 0.75x MP • 0.80x Power'),
+                    },
+                    {
+                      id: 'standard',
+                      label: t('combat.cast_modes.standard', 'Standard'),
+                      hint: t('combat.cast_modes.standard_hint', 'Baseline timing, MP & power'),
+                    },
+                    {
+                      id: 'overcast',
+                      label: t('combat.cast_modes.overcast', 'Overcast'),
+                      hint: t(
+                        'combat.cast_modes.overcast_hint',
+                        '-25 INIT • 1.50x MP • 1.40x Power • +1t Status'
+                      ),
+                    },
+                  ];
+
+              return (
+                <div
+                  key={`${spellKey}-${idx}`}
+                  data-testid={`spell-deck-row-${spellKey}`}
+                  className="flex flex-col gap-1 min-w-0"
+                >
+                  {cardNode}
+                  {hasSpellFooter && (
+                    <div className="flex flex-wrap items-center gap-1.5 px-2 py-1 rounded-lg bg-black/40 border border-fantasy-border/35 text-[10px]">
+                      {artLabel && (
+                        <span className="px-1.5 py-0.5 rounded bg-indigo-950/75 border border-indigo-700/50 text-indigo-200 font-semibold leading-snug">
+                          {artLabel}
+                        </span>
+                      )}
+                      {item.relic_harmony ? (
+                        <span
+                          title={t(
+                            'combat.relic_harmony_hint',
+                            'Matches Awakened Attribute (+12% power, +10% ailment)'
+                          )}
+                          className="px-1.5 py-0.5 rounded bg-violet-950/80 border border-violet-500/60 text-violet-200 font-semibold leading-snug"
+                        >
+                          🌟 {t('combat.relic_harmony', 'Relic Harmony')}
+                        </span>
+                      ) : (
+                        item.resonance_active && (
+                          <span
+                            title={t(
+                              'combat.catalyst_resonance_hint',
+                              'Matches equipped catalyst element (+12% power, +10% ailment)'
+                            )}
+                            className="px-1.5 py-0.5 rounded bg-cyan-950/80 border border-cyan-500/60 text-cyan-200 font-semibold leading-snug"
+                          >
+                            ✨ {t('combat.catalyst_resonance', 'Catalyst Resonance')}
+                          </span>
+                        )
+                      )}
+                      {item.weakness_coverage && (
+                        <span
+                          title={t(
+                            'combat.weakness_coverage_hint',
+                            'Exploits a discovered enemy weakness'
+                          )}
+                          className="px-1.5 py-0.5 rounded bg-amber-950/80 border border-amber-500/60 text-amber-200 font-semibold leading-snug"
+                        >
+                          🎯 {t('combat.weakness_coverage', 'Weakness Coverage')}
+                        </span>
+                      )}
+                      {item.is_silent && (
+                        <span className="px-1.5 py-0.5 rounded bg-slate-900/80 border border-slate-600/60 text-slate-200 font-semibold leading-snug">
+                          🤫 {t('combat.silent_cast', 'Silent')}
+                        </span>
+                      )}
+                      {spellRunes.map((runeId) => (
+                        <span
+                          key={runeId}
+                          title={resolveRuneDescription(t, runeId) || undefined}
+                          className="px-1.5 py-0.5 rounded bg-purple-950/70 border border-purple-700/50 text-purple-200 font-semibold leading-snug"
+                        >
+                          ◈ {resolveRuneLabel(t, runeId)}
+                        </span>
+                      ))}
+
+                      {showTempoPill && (
+                        <div
+                          role="group"
+                          aria-label={
+                            isAnomDeck
+                              ? t('awakened.resonance_tempo.label', 'Resonance Tempo')
+                              : t('combat.cast_modes.label', 'Cast Mode')
+                          }
+                          className="inline-flex flex-wrap items-center gap-0.5 bg-black/55 p-0.5 rounded-md border border-fantasy-border/45"
+                        >
+                          {modeBtnSpecs.map((mSpec) => {
+                            const active = selectedCastMode === mSpec.id;
+                            const nextPrio = computeCastModePriority(baseInit, mSpec.id);
+                            return (
+                              <button
+                                key={mSpec.id}
+                                type="button"
+                                aria-pressed={active}
+                                title={mSpec.hint}
+                                disabled={isBusy}
+                                onClick={() => {
+                                  setCastModesBySpell((prev) => ({ ...prev, [spellKey]: mSpec.id }));
+                                  emitPreview(nextPrio);
+                                }}
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold leading-snug transition-colors ${
+                                  active
+                                    ? mSpec.id === 'snap'
+                                      ? 'bg-emerald-600/40 text-emerald-100 border border-emerald-400/70'
+                                      : mSpec.id === 'overcast'
+                                        ? 'bg-fuchsia-600/40 text-fuchsia-100 border border-fuchsia-400/70'
+                                        : 'bg-indigo-600/40 text-indigo-100 border border-indigo-400/70'
+                                    : 'text-gray-300 hover:text-white border border-transparent'
+                                }`}
+                              >
+                                {mSpec.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {isLockedStd && (
+                        <span className="px-1.5 py-0.5 rounded bg-black/55 border border-fantasy-border/40 text-gray-300 font-semibold leading-snug">
+                          {t('combat.cast_modes.locked_standard', 'Locked to Standard')}
+                        </span>
+                      )}
+
+                      {showAllyPicker && (
+                        <label className="inline-flex flex-wrap items-center gap-1 text-gray-300">
+                          <span className="font-semibold">{t('combat.select_ally', 'Target Ally')}:</span>
+                          <select
+                            aria-label={t('combat.select_ally', 'Target Ally')}
+                            value={selectedAllyTarget}
+                            disabled={isBusy}
+                            onChange={(e) =>
+                              setAllyTargetsBySpell((prev) => ({
+                                ...prev,
+                                [spellKey]: e.target.value,
+                              }))
+                            }
+                            className="bg-black/65 border border-fantasy-border/55 rounded px-1.5 py-0.5 text-[10px] text-gray-100 focus:border-fantasy-accent focus:outline-none"
+                          >
+                            {allyTargetOptions.map((opt) => (
+                              <option key={opt.key} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+
+                      {showImbuePicker && (
+                        <label className="inline-flex flex-wrap items-center gap-1 text-gray-300">
+                          <span className="font-semibold">{t('combat.select_element', 'Imbue Element')}:</span>
+                          <select
+                            aria-label={t('combat.select_element', 'Imbue Element')}
+                            value={selectedImbueElement}
+                            disabled={isBusy}
+                            onChange={(e) =>
+                              setImbueElementsBySpell((prev) => ({
+                                ...prev,
+                                [spellKey]: e.target.value,
+                              }))
+                            }
+                            className="bg-black/65 border border-fantasy-border/55 rounded px-1.5 py-0.5 text-[10px] text-gray-100 focus:border-fantasy-accent focus:outline-none"
+                          >
+                            {CANONICAL_MAGIC_ELEMENTS.map((el) => (
+                              <option key={el} value={el}>
+                                {resolveElementLabel(t, el, session?.scenario)}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                    </div>
+                  )}
+                </div>
               );
             })
           )}

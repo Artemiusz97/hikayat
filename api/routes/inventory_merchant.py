@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from typing import Any
 
@@ -61,6 +62,12 @@ from mechanics.items import (
     classify_consumable_usage_mode,
     is_hostile_or_covert_consumable,
 )
+from mechanics.items.consumables.metadata import (
+    can_share_consumable,
+    canonicalize_quick_belt_pin_key,
+    is_combat_quick_belt_consumable,
+    normalize_consumable_metadata,
+)
 from mechanics.items.envelope import extract_item_envelope
 from mechanics.items.equipment import parse_equipment_metadata
 from mechanics.items.equipment.slots import (
@@ -71,12 +78,22 @@ from mechanics.items.equipment.slots import (
     normalize_slot_alias,
 )
 from mechanics.items.seasonal_badges import (
+    build_enriched_equipment_fields,
     build_vs_equipped_rows,
     can_item_dry_wet,
     extract_seasonal_item_badges,
     format_consumable_shop_badges,
     format_equipment_stat_badges,
     is_passive_pack_item,
+)
+from mechanics.items.workshops import (
+    apply_workshop_action,
+    evaluate_workshop_inventory,
+    resolve_workshop_profile,
+)
+from mechanics.magic.spells import (
+    apply_spellcraft_action,
+    get_spellcraft_preview,
 )
 from mechanics.economy.merchant import MERCHANT_ARCHETYPES
 from ..security import verify_session_participant, verify_user_access
@@ -94,10 +111,13 @@ from ..deps import (
     SwapHandsRequest,
     ItemDropRequest,
     ItemUseRequest,
+    QuickBeltPinRequest,
     MerchantBuyRequest,
     MerchantSellRequest,
     MerchantHaggleRequest,
     MerchantRumorRequest,
+    WorkshopSpellcraftRequest,
+    WorkshopUpgradeRequest,
     distributed_adventure_lock,
     distributed_session_lock,
     ensure_realm_comms_available,
@@ -234,7 +254,8 @@ def _annotate_stock_items(
     """Annotate in-stock merchant items with effective prices, faction pricing, Quick-Belt, and `vs_equipped` badges."""
     annotated: list[dict] = []
     eq_map = equipment if isinstance(equipment, dict) else {}
-    scen_val = str((char or {}).get("scenario") or "fantasy")
+    scen_val = str((char or {}).get("scenario") or shop_ctx.get("scenario") or "fantasy")
+    is_combat_val = bool(scenario_data.is_combat_enabled(scen_val))
     gender_val = str((char or {}).get("gender") or "Male")
     for item in raw_stock or []:
         if not isinstance(item, dict) or not str(item.get("name") or "").strip() or _stock_item_qty(item) <= 0:
@@ -247,11 +268,19 @@ def _annotate_stock_items(
         if shop_ctx.get("pricing_badge"):
             entry["faction_pricing_badge"] = shop_ctx["pricing_badge"]
         env_meta = extract_item_envelope(entry)
+        entry["tier"] = _resolve_item_tier(entry, env_meta)
         entry["seasonal_badges"] = extract_seasonal_item_badges(entry, eq_meta=env_meta)
         itype_low = str(entry.get("item_type") or env_meta.get("item_type") or "").strip().lower()
-        is_consumable_row = itype_low in ("potion", "food", "drink", "consumable") or bool(parse_consumable_metadata(entry))
+        is_consumable_row = (
+            itype_low in ("potion", "food", "drink", "consumable", "throwable", "remedy", "elixir")
+            or bool(parse_consumable_metadata(entry))
+        )
         if is_consumable_row:
-            cons_badges = format_consumable_shop_badges(entry)
+            cons_badges = format_consumable_shop_badges(
+                entry,
+                scenario=scen_val,
+                is_combat_enabled=is_combat_val,
+            )
             if cons_badges:
                 entry["stat_badges"] = cons_badges
         elif itype_low not in ("misc", "gift", "spellbook", "key item", "quest"):
@@ -263,6 +292,7 @@ def _annotate_stock_items(
                 env_meta,
                 is_weapon=is_wp,
                 is_narrative=False,
+                scenario=scen_val,
             )
             if stat_list:
                 entry["stat_badges"] = stat_list
@@ -448,7 +478,26 @@ def _is_spellbook(item: dict) -> bool:
     name_low = str(item.get("name") or "").strip().lower()
     if it_type == "spellbook" or effect.startswith("[SPELLBOOK_JSON]"):
         return True
-    if any(name_low.startswith(p) for p in ("spellbook:", "grimoire:", "tome:", "scroll:", "schematic:", "datapad:", "data shard:", "master plan:", "black-ice drive:", "forbidden grimoire:", "blighted tome:", "foul parchment:")):
+    if any(
+        name_low.startswith(p)
+        for p in (
+            "spellbook:",
+            "grimoire:",
+            "tome:",
+            "scroll:",
+            "schematic:",
+            "aetheric schematic:",
+            "master schematic:",
+            "datapad:",
+            "data shard:",
+            "master plan:",
+            "black-ice drive:",
+            "black-ice datapad:",
+            "forbidden grimoire:",
+            "blighted tome:",
+            "foul parchment:",
+        )
+    ):
         return True
     return False
 
@@ -473,6 +522,52 @@ def _resolve_valid_slots(
         gender=gender,
         is_child=is_child,
     )
+
+
+_RAW_JSON_ENVELOPE_RE = re.compile(
+    r"\[(?:GEAR|ITEM|SPELLBOOK|CONSUMABLE|DIGITAL)_JSON\](.*)$",
+    flags=re.DOTALL,
+)
+
+
+def strip_raw_json_envelopes(raw_text: Any) -> str:
+    """Strip raw `[..._JSON]{...}` envelopes even when preceded by narrative prose."""
+    text = str(raw_text or "").strip()
+    if not text:
+        return ""
+    return _RAW_JSON_ENVELOPE_RE.sub("", text).strip()
+
+
+def _extract_embedded_envelope_meta(item: dict[str, Any]) -> dict[str, Any]:
+    """Extract structured JSON metadata from `item['metadata']` or any embedded `[..._JSON]` suffix."""
+    meta = extract_item_envelope(item)
+    if meta:
+        return meta
+    raw_effect = str(item.get("effect") or "").strip()
+    match = _RAW_JSON_ENVELOPE_RE.search(raw_effect)
+    if match:
+        try:
+            loaded = json.loads(match.group(1))
+            if isinstance(loaded, dict):
+                return loaded
+        except (TypeError, ValueError):
+            pass
+    return {}
+
+
+def _resolve_item_tier(item: dict[str, Any], env_meta: dict[str, Any] | None = None) -> int:
+    """Resolve canonical item tier (1..3) from item fields, embedded metadata, or heuristic."""
+    from mechanics.items import parse_item_tier
+
+    for candidate in (item.get("tier"), (env_meta or {}).get("tier")):
+        if candidate is not None:
+            try:
+                t_val = int(candidate)
+                if t_val in (1, 2, 3):
+                    return t_val
+            except (TypeError, ValueError):
+                pass
+    return int(parse_item_tier(item) or 3)
 
 
 def _enrich_inventory_item(
@@ -502,8 +597,13 @@ def _enrich_inventory_item(
         it["can_unequip"] = False
 
     raw_effect = str(it.get("effect") or "").strip()
-    eq_meta = parse_equipment_metadata(it) if not (key_flag or dig_flag) else {}
+    stripped_prose = strip_raw_json_envelopes(raw_effect)
+    emb_meta = _extract_embedded_envelope_meta(it)
+    meta_source = it if (it.get("metadata") or not emb_meta) else {**it, "metadata": emb_meta}
+    eq_meta = parse_equipment_metadata(meta_source) if not (key_flag or dig_flag) else {}
     cons_meta = parse_consumable_metadata(it)
+    if cons_meta is None and "[CONSUMABLE_JSON]" in raw_effect and emb_meta:
+        cons_meta = emb_meta
     dig_meta = parse_digital_item_metadata(it) if dig_flag else None
 
     eff_scenario = scenario if scenario is not None else ((char or {}).get("scenario") or None)
@@ -524,6 +624,7 @@ def _enrich_inventory_item(
         target_slot = valid_slots[0] if valid_slots else ""
     is_weapon_slot = any(s in ("Main Weapon", "Off-Hand Weapon") for s in valid_slots)
 
+    eff_combat_inv = bool(scenario_data.is_combat_enabled(eff_scenario)) if eff_scenario else True
     clean_effect = raw_effect
     category_label = str(it.get("item_type") or "Item").title()
     stats_badges: list[str] = []
@@ -533,11 +634,11 @@ def _enrich_inventory_item(
 
     if key_flag:
         category_label = "Key Item / Narrative Artifact"
-        clean_effect = raw_effect.replace("Important narrative item:", "").strip() or "Essential story artifact."
+        clean_effect = strip_raw_json_envelopes(raw_effect.replace("Important narrative item:", "")) or "Essential story artifact."
         stats_badges = ["Plot Artifact", "Indestructible"]
     elif dig_flag:
         category_label = "Digital Media"
-        caption = (dig_meta or {}).get("caption") or raw_effect
+        caption = (dig_meta or {}).get("caption") or stripped_prose or str(emb_meta.get("caption") or "")
         contact_name = (dig_meta or {}).get("contact_name") or ""
         clean_effect = f"From {contact_name}: \"{caption}\"" if contact_name else str(caption)
         stats_badges = [str((dig_meta or {}).get("media_type", "photo")).replace("_", " ").title()]
@@ -564,43 +665,55 @@ def _enrich_inventory_item(
                 str(sp.get("damage_type", "arcane")).title(),
             ]
         else:
-            clean_effect = "Ancient arcane tome that teaches a spell when studied."
+            clean_effect = stripped_prose or "Ancient arcane tome that teaches a spell when studied."
             stats_badges = ["Spell Tome"]
-    elif cons_meta or str(it.get("item_type") or "").lower() in ("potion", "food", "drink", "consumable"):
+    elif cons_meta or str(it.get("item_type") or "").lower() in (
+        "potion", "food", "drink", "consumable", "throwable", "remedy", "elixir"
+    ):
         category_label = f"Consumable ({it.get('item_type') or 'Item'})"
-        parsed_eff = parse_item_effect(it)
-        stats_badges.extend(format_consumable_shop_badges(it))
+        stats_badges.extend(
+            format_consumable_shop_badges(
+                it,
+                scenario=eff_scenario,
+                is_combat_enabled=eff_combat_inv,
+            )
+        )
         clean_effect = (
             (cons_meta or {}).get("description")
             or (cons_meta or {}).get("desc")
             or (cons_meta or {}).get("effect_desc")
+            or stripped_prose
             or (", ".join(stats_badges) if stats_badges else "Consumable item.")
         )
     elif valid_slots:
         if item_is_narrative:
             category_label = f"Narrative Gear ({target_slot})"
-            stats_badges.extend(format_equipment_stat_badges(eq_meta, is_weapon=is_weapon_slot, is_narrative=True))
-            desc_from_meta = eq_meta.get("description") or ""
+            stats_badges.extend(format_equipment_stat_badges(eq_meta, is_weapon=is_weapon_slot, is_narrative=True, scenario=eff_scenario))
+            desc_from_meta = stripped_prose or eq_meta.get("description") or ""
             clean_effect = desc_from_meta or "Cosmetic / narrative item for roleplay and social actions."
         else:
             category_label = f"Equipment ({target_slot})"
-            stats_badges.extend(format_equipment_stat_badges(eq_meta, is_weapon=is_weapon_slot, is_narrative=False))
-            desc_from_meta = eq_meta.get("description") or ""
+            stats_badges.extend(format_equipment_stat_badges(eq_meta, is_weapon=is_weapon_slot, is_narrative=False, scenario=eff_scenario))
+            desc_from_meta = stripped_prose or eq_meta.get("description") or ""
             if desc_from_meta:
                 clean_effect = f"{desc_from_meta} ({', '.join(stats_badges)})" if stats_badges else desc_from_meta
             else:
                 clean_effect = ", ".join(stats_badges) if stats_badges else "Standard equipment."
     else:
-        for prefix in ("[GEAR_JSON]", "[ITEM_JSON]", "[SPELLBOOK_JSON]", "[CONSUMABLE_JSON]", "[DIGITAL_JSON]"):
-            if prefix in clean_effect:
-                stripped = re.sub(
-                    r"\[(?:GEAR|ITEM|SPELLBOOK|CONSUMABLE|DIGITAL)_JSON\].*$",
-                    "",
-                    clean_effect,
-                    flags=re.DOTALL,
-                ).strip()
-                clean_effect = stripped or eq_meta.get("description") or it.get("name") or "Item"
-                break
+        clean_effect = (
+            stripped_prose
+            or str(emb_meta.get("description") or emb_meta.get("caption") or "").strip()
+            or str(eq_meta.get("description") or "").strip()
+            or str(it.get("name") or "Item").strip()
+        )
+
+    clean_effect = (
+        strip_raw_json_envelopes(clean_effect)
+        or str(emb_meta.get("description") or emb_meta.get("caption") or "").strip()
+        or str(eq_meta.get("description") or "").strip()
+        or str(it.get("description") or "").strip()
+        or str(it.get("name") or "Item").strip()
+    )
 
     vs_equipped: list[dict] = []
     if target_slot and valid_slots and not item_is_narrative:
@@ -620,7 +733,9 @@ def _enrich_inventory_item(
         canonical_category = "Quest"
     elif dig_flag:
         canonical_category = "Digital"
-    elif sb_flag or cons_meta or raw_type_low in ("potion", "food", "drink", "consumable", "scroll", "spellbook"):
+    elif sb_flag or cons_meta or raw_type_low in (
+        "potion", "food", "drink", "consumable", "throwable", "remedy", "elixir", "scroll", "spellbook"
+    ):
         canonical_category = "Usables"
     elif is_weapon_slot:
         canonical_category = "Weapons"
@@ -655,9 +770,36 @@ def _enrich_inventory_item(
     if pact_locked_flag and "[Pact-Bound]" not in stats_badges:
         stats_badges.insert(0, "[Pact-Bound]")
 
+    enriched_eq_fields = build_enriched_equipment_fields(
+        eq_meta if (valid_slots and not (key_flag or dig_flag or sb_flag or cons_meta)) else {},
+        scenario=eff_scenario,
+    )
+    it.update(enriched_eq_fields)
     it["seasonal_badges"] = seasonal_badges
     it["is_passive_pack"] = passive_pack_flag
     it["can_dry_wet"] = can_dry_flag
+    is_consumable_item = bool(
+        not (key_flag or dig_flag or sb_flag)
+        and (
+            cons_meta
+            or raw_type_low in (
+                "potion", "food", "drink", "consumable", "throwable", "remedy", "elixir", "tactical", "coating"
+            )
+        )
+    )
+    cons_norm = normalize_consumable_metadata(cons_meta, it) if is_consumable_item else {}
+    cons_dur_type = str(cons_norm.get("duration_type") or "").strip().lower()
+    cons_dur_val = int(cons_norm.get("duration_value") or 0)
+    duration_label = (
+        f"{cons_dur_val}m"
+        if (cons_dur_val > 0 and cons_dur_type == "minutes")
+        else (f"{cons_dur_val}t" if (cons_dur_val > 0 and cons_dur_type == "turns") else "")
+    )
+    cons_role = str(cons_norm.get("consumable_role") or "").strip().lower() or None
+    cons_buff_slot = str(cons_norm.get("buff_slot") or "").strip().lower() or None
+    cons_arch_low = str(cons_norm.get("archetype_id") or "").strip().lower()
+    cons_narr_eff = str(cons_norm.get("narrative_effect") or "").strip().lower() or None
+
     it["inspect_data"] = {
         "category": canonical_category,
         "category_label": category_label,
@@ -674,6 +816,25 @@ def _enrich_inventory_item(
         "arcane_compatible": arcane_compatible,
         "target_slot": target_slot,
         "vs_equipped": vs_equipped,
+        "consumable_role": cons_role if is_consumable_item else None,
+        "buff_slot": cons_buff_slot if is_consumable_item else None,
+        "combat_usable": bool(is_combat_quick_belt_consumable(it)) if is_consumable_item else False,
+        "can_share": bool(can_share_consumable(it)) if is_consumable_item else False,
+        "duration_label": duration_label,
+        "thermal_effect": cons_norm.get("thermal_effect") if is_consumable_item else None,
+        "taste_tags": list(cons_norm.get("taste_tags") or ()) if is_consumable_item else [],
+        "non_combat_mode": not eff_combat_inv,
+        "is_alcohol": bool(
+            cons_norm.get("is_alcohol") or cons_arch_low == "alcohol_spirit"
+        ) if is_consumable_item else False,
+        "requires_nsfw": bool(
+            cons_norm.get("requires_nsfw")
+            or cons_arch_low in ("aphrodisiac_elixir", "pheromone_perfume", "warming_massage_oil")
+            or cons_narr_eff in ("aphrodisiac_elixir", "pheromone_perfume", "warming_massage_oil")
+        ) if is_consumable_item else False,
+        "narrative_effect": cons_narr_eff if is_consumable_item else None,
+        "pin_key": canonicalize_quick_belt_pin_key(it) if is_consumable_item else "",
+        **enriched_eq_fields,
     }
     return serializable_action(it)
 
@@ -683,6 +844,7 @@ _COMBAT_STANCE_SUMMARIES: dict[str, str] = {
     "weapon_and_shield": "Main weapon with Shield block & defense",
     "two_handed": "Heavy two-handed grip; off-hand & shield locked",
     "versatile_2h": "+15% DMG, +4% Crit, +2 ACC, -2 EVA",
+    "versatile_braced": "Two-handed braced grip: +10% ACC, +6% Crit",
     "finesse_1h": "+2 EVA with single one-handed weapon",
     "offhand_only": "Off-hand weapon active",
     "shield_only": "Defensive shield block active",
@@ -837,8 +999,7 @@ async def get_inventory(user_id: int, session_id: int | None = None, request: Re
             items = db.get_inventory(user_id, char=char_dict, session_id=active_sid)
             equipment = db.get_equipment(user_id, char=char_dict, session_id=active_sid)
             capacity = db.get_character_inventory_capacity(user_id, char_dict, active_sid)
-            base_capacity = cd.inventory_capacity(char_dict["str_"])
-            property_bonus_slots = max(0, int(capacity) - int(base_capacity))
+            property_bonus_slots = db.get_session_property_slot_bonus(int(active_sid)) if active_sid else 0
             used_slots = db.compute_inventory_used_slots(items)
 
             scenario = str((sess_meta or {}).get("scenario") or char_dict.get("scenario") or "fantasy")
@@ -885,6 +1046,15 @@ async def get_inventory(user_id: int, session_id: int | None = None, request: Re
                 "crit": float(combat_attrs.get("crit_success", 0.0) or 0.0),
                 "block_chance": int(combat_attrs.get("block_chance", 0) or 0),
                 "special_deltas": special_deltas,
+                "main_hand_model": combat_attrs.get("main_hand_model"),
+                "off_hand_model": combat_attrs.get("off_hand_model"),
+                "main_hand_power": int(combat_attrs.get("main_hand_power", 0) or 0),
+                "off_hand_power": int(combat_attrs.get("off_hand_power", 0) or 0),
+                "ranged_atk": (
+                    int(combat_attrs["ranged_atk"])
+                    if combat_attrs.get("ranged_atk") is not None
+                    else None
+                ),
             }
 
             enriched_items = [
@@ -921,6 +1091,7 @@ async def get_inventory(user_id: int, session_id: int | None = None, request: Re
                 "slot_states": slot_states,
                 "combat_stance": combat_stance,
                 "combat_summary": combat_summary,
+                "pinned_quick_belt_keys": db.get_pinned_quick_belt_keys(char_dict),
             }
 
     payload = await adb(_load_inventory_data)
@@ -1228,6 +1399,38 @@ async def drop_item(req: ItemDropRequest, request: Request = None):
         return {"success": True, **comfort_patch}
 
 
+@router.post("/api/inventory/quick-belt/pin")
+async def pin_quick_belt_consumables(req: QuickBeltPinRequest, request: Request = None):
+    """Updates the character's pinned Quick-Belt consumable keys (deduplicated, capped at 4) in skill_progress."""
+    await verify_user_access(request, req.user_id)
+    if req.session_id is not None:
+        await verify_session_participant(request, int(req.session_id), req.user_id)
+    canonical_id = await adb(db.resolve_canonical_user_id, req.user_id)
+
+    def _pin_sync() -> list[str]:
+        with db.UnitOfWork():
+            char = (
+                db.get_character_by_id(int(req.character_id), include_overrides=False)
+                if req.character_id is not None
+                else db.get_character(canonical_id, session_id=req.session_id, include_overrides=False)
+            )
+            if not char or int(char.get("user_id") or 0) != int(canonical_id):
+                raise LookupError("Character not found")
+            return db.set_pinned_quick_belt_keys(
+                canonical_id,
+                list(req.keys or ()),
+                char=char,
+                character_id=int(char["id"]),
+                session_id=req.session_id,
+            )
+
+    try:
+        pinned = await adb(_pin_sync)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return {"success": True, "pinned_quick_belt_keys": pinned}
+
+
 @router.post("/api/inventory/use")
 async def use_item(req: ItemUseRequest, request: Request = None):
     """Uses a consumable item, reads a spellbook, or inspects a key/digital item."""
@@ -1254,12 +1457,37 @@ async def use_item(req: ItemUseRequest, request: Request = None):
                 session = dict(sess_row)
 
         eff_ttype = str(req.target_type or "self").strip().lower()
-        if isinstance(session, dict):
-            from mechanics.combat import is_in_combat as _inv_is_combat
-            if _inv_is_combat(session):
-                raise HTTPException(status_code=400, detail="In combat, using an item consumes a turn.")
+        if isinstance(session, dict) and is_in_combat(session):
+            if not is_combat_quick_belt_consumable(target_item):
+                norm_t = normalize_consumable_metadata(parse_consumable_metadata(target_item), target_item)
+                role_low = str(norm_t.get("consumable_role") or "").strip().lower()
+                itype_low = str(target_item.get("item_type") or "").strip().lower()
+                if role_low in ("food", "drink") or itype_low in ("food", "drink"):
+                    raise HTTPException(status_code=400, detail="Food and drinks can only be consumed outside combat.")
+                raise HTTPException(status_code=400, detail="This item cannot be used in combat.")
+            raise HTTPException(status_code=400, detail="In combat, using an item consumes a turn.")
         if eff_ttype in ("npc", "contact"):
             raise HTTPException(status_code=400, detail="Using an item on an NPC requires a story turn.")
+        if eff_ttype == "companion":
+            if not lock_sid or not isinstance(session, dict):
+                raise HTTPException(status_code=400, detail="Active session required to target a party companion.")
+            party_list = list(session.get("party_npcs") or ())
+            if not party_list:
+                party_list = list(await adb(db.get_session_party_npcs, int(lock_sid)) or ())
+            tname_low = str(req.target_name or "").strip().lower()
+            if not tname_low or not any(
+                isinstance(pn, dict) and str(pn.get("name") or "").strip().lower() == tname_low
+                for pn in party_list
+            ):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Only active party companions can be targeted with Quick Use; NPCs require a story turn.",
+                )
+            if is_hostile_or_covert_consumable(target_item):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Hostile or covert consumables targeting a companion require a story turn.",
+                )
         u_mode = classify_consumable_usage_mode(target_item)
         if u_mode == "narrative":
             raise HTTPException(status_code=400, detail="Narrative consumables must be used during a story turn.")
@@ -1276,7 +1504,8 @@ async def use_item(req: ItemUseRequest, request: Request = None):
             eff_target_uid = target_uid_int
 
         if (
-            target_item.get("item_type") in ("Potion", "Food", "Drink", "Consumable")
+            str(target_item.get("item_type") or "").strip().lower()
+            in ("potion", "food", "drink", "consumable", "throwable", "remedy", "elixir")
             and not parse_consumable_metadata(target_item)
         ):
             scen_key = (session or {}).get("scenario", "fantasy")
@@ -1311,8 +1540,13 @@ async def use_item(req: ItemUseRequest, request: Request = None):
         }
 
 
-def _compute_charisma_discount(char: dict, merchant: dict) -> int:
-    return compute_charisma_discount(char, merchant)
+def _compute_charisma_discount(
+    char: dict,
+    merchant: dict,
+    *,
+    equipped_items: list[dict[str, Any]] | None = None,
+) -> int:
+    return compute_charisma_discount(char, merchant, equipped_items=equipped_items)
 
 
 async def _ensure_merchant_session_member(session_id: int, user_id: int, session: dict) -> None:
@@ -1606,6 +1840,24 @@ async def get_merchant_shop(
             }
             if is_phone_shop:
                 gen_kwargs["store_mode"] = effective_store_mode
+            try:
+                from mechanics.attributes import evaluate_attribute_passives
+                from mechanics.combat.attributes import compute_effective_special_modifiers
+
+                _shop_eq_r = [dict(it) for it in (inv or ()) if isinstance(it, dict) and (it.get("equipped") or it.get("is_equipped"))]
+                _shop_spec_r = compute_effective_special_modifiers(char or {}, _shop_eq_r)
+                _shop_eff_r = _shop_spec_r.get("effective") or {}
+                _shop_base_r = (char or {}).get("_base_stats") if isinstance((char or {}).get("_base_stats"), dict) else (_shop_spec_r.get("base") or {})
+                _shop_rare_b = float(
+                    evaluate_attribute_passives(_shop_eff_r, _shop_base_r, actor_role="player", is_non_combat=True)["non_combat_mods"].get(
+                        "rare_find_bonus", 0.0
+                    ) or 0.0
+                )
+                gen_kwargs["rare_find_bonus"] = _shop_rare_b
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception:
+                pass
             shop_data = await generate_merchant_shop(**gen_kwargs)
         except Exception:
             if is_phone_shop:
@@ -1708,9 +1960,11 @@ async def get_merchant_shop(
             if switched_store or moved_store or was_phone_flag or sig_dirty:
                 await adb(db.save_merchant_state, session_id, merchant)
 
+    _shop_eq_map = await adb(db.get_equipment, user_id, char=char, session_id=session_id) if char else {}
+    _shop_eq_items = [dict(v) for v in (_shop_eq_map or {}).values() if isinstance(v, dict)]
     if is_phone_shop:
         if effective_store_mode == STORE_MODE_SCHOOL_MART:
-            cha_disc = _compute_charisma_discount(char, {"discount_pct": 0})
+            cha_disc = _compute_charisma_discount(char, {"discount_pct": 0}, equipped_items=_shop_eq_items)
             student_discount_pct = SCHOOL_MART_STUDENT_DISCOUNT_PCT
             discount_pct = min(40, student_discount_pct + cha_disc)
         else:
@@ -1718,7 +1972,7 @@ async def get_merchant_shop(
             discount_pct = 0
     else:
         student_discount_pct = 0
-        discount_pct = _compute_charisma_discount(char, merchant)
+        discount_pct = _compute_charisma_discount(char, merchant, equipped_items=_shop_eq_items)
     shop_ctx = await adb(
         get_anomalous_shop_faction_context,
         session,
@@ -1765,14 +2019,20 @@ async def get_merchant_shop(
         else []
     )
     if is_phone_shop:
+        eff_combat_flag = bool(scenario_data.is_combat_enabled(scen_key))
         for st_it in stock:
             if isinstance(st_it, dict):
                 if not st_it.get("category"):
                     st_it["category"] = infer_item_category(st_it, store_mode=effective_store_mode)
                 if not st_it.get("badges"):
-                    st_it["badges"] = compute_phone_item_badges(st_it)
+                    st_it["badges"] = compute_phone_item_badges(
+                        st_it,
+                        scenario=scen_key,
+                        is_combat_enabled=eff_combat_flag,
+                    )
 
     # Compute sellable items from player inventory
+    is_child_shop = is_child_player_profile(session, char)
     inv_items = await adb(db.get_inventory, user_id, char=char, session_id=session_id)
     sellable = []
     for it in inv_items:
@@ -1780,8 +2040,26 @@ async def get_merchant_shop(
         sell_price, reject_reason = compute_item_resale_payout(it_dict, session, char)
         if reject_reason:
             continue
-        it_dict["sell_price"] = sell_price
-        sellable.append(it_dict)
+        enriched_sell = _enrich_inventory_item(
+            it_dict,
+            char,
+            cur_eq_map,
+            scenario=scen_key,
+            is_child=is_child_shop,
+        )
+        emb_sell_meta = _extract_embedded_envelope_meta(it_dict)
+        clean_sell = strip_raw_json_envelopes(enriched_sell.get("clean_effect"))
+        if not clean_sell:
+            clean_sell = (
+                strip_raw_json_envelopes(it_dict.get("effect"))
+                or str(emb_sell_meta.get("description") or emb_sell_meta.get("caption") or "").strip()
+                or str(it_dict.get("description") or "").strip()
+                or str(it_dict.get("name") or "Item").strip()
+            )
+        enriched_sell["clean_effect"] = clean_sell
+        enriched_sell["tier"] = _resolve_item_tier(it_dict, emb_sell_meta)
+        enriched_sell["sell_price"] = sell_price
+        sellable.append(enriched_sell)
 
     available_stores = []
     loc_node_id = str(session.get("current_node_id") or "").strip()
@@ -1931,11 +2209,28 @@ async def get_merchant_shop(
                 eff_fest_disc_mult = cand_val
                 break
 
+    workshop_profile = resolve_workshop_profile(
+        m_type,
+        scen_key,
+        location=loc,
+        is_phone_shop=is_phone_shop,
+        shop_faction_archetype=shop_ctx.get("shop_faction_archetype"),
+        is_faction_quartermaster=bool(is_qm_active),
+        is_monastic_free_shop=bool(shop_ctx.get("is_monastic_free_shop")),
+        is_nsfw=scenario_data.is_nsfw_scenario(scen_key) and not is_child_player_profile(session, char),
+    )
+    if not is_phone_shop and not is_shop_open:
+        workshop_enabled_out = False
+    else:
+        workshop_enabled_out = bool(workshop_profile.get("workshop_enabled"))
+
     return {
         "available": True if is_phone_shop else is_shop_open,
         "shop_closed_reason": "" if is_phone_shop else shop_closed_reason,
         "staff_keeper": "" if is_phone_shop else staff_keeper_name,
         "is_phone_shop": is_phone_shop,
+        "workshop_enabled": workshop_enabled_out,
+        "workshop_capabilities": dict(workshop_profile.get("capabilities") or {}),
         "is_night_market": is_spirit_market_loc,
         "twin_moon_fair_active": bool(fair_active),
         "curio_auction_active": bool(auction_active),
@@ -2038,7 +2333,27 @@ async def merchant_haggle(req: MerchantHaggleRequest, request: Request = None):
         requirement = 4 + attempts * 2
         settings = await adb(db.get_settings, canonical_id)
         check_mode = (settings or {}).get("debug_check_mode", "off")
-        check = resolve_check(int(char.get("cha", 1) or 1), requirement, int(char.get("luk", 1) or 1), check_mode=check_mode)
+        _haggle_eq_map = await adb(db.get_equipment, canonical_id, char=char, session_id=req.session_id) if char else {}
+        _haggle_eq_items = [dict(v) for v in (_haggle_eq_map or {}).values() if isinstance(v, dict)]
+        from mechanics.attributes import evaluate_attribute_passives
+        from mechanics.combat.attributes import compute_effective_special_modifiers
+
+        _haggle_spec = compute_effective_special_modifiers(char, _haggle_eq_items)
+        _haggle_eff = _haggle_spec.get("effective") or {}
+        _haggle_base = char.get("_base_stats") if isinstance(char.get("_base_stats"), dict) else (_haggle_spec.get("base") or {})
+        _haggle_passives = evaluate_attribute_passives(_haggle_eff, _haggle_base, actor_role="player", is_non_combat=True)
+        _barter_edge = int((_haggle_passives.get("check_edges") or {}).get("barter", 0) or 0)
+        _haggle_nc = _haggle_passives.get("non_combat_mods") or {}
+        _haggle_cha = max(1, int(_haggle_eff.get("CHA", char.get("cha", 1)) or 1)) + _barter_edge
+        _haggle_luk = max(1, int(_haggle_eff.get("LUK", char.get("luk", 1)) or 1))
+        check = resolve_check(
+            _haggle_cha,
+            requirement,
+            _haggle_luk,
+            check_mode=check_mode,
+            zero_crit_fail_at_50=bool(_haggle_nc.get("zero_crit_fail_at_50_pct_odds")),
+            crit_fail_soften_chance=float(_haggle_nc.get("non_combat_crit_fail_soften", 0.0) or 0.0),
+        )
 
         merchant["haggle_attempts"] = attempts + 1
         if check.succeeded:
@@ -2059,7 +2374,7 @@ async def merchant_haggle(req: MerchantHaggleRequest, request: Request = None):
             merchant["catalogues"][active_key]["discount_pct"] = merchant.get("discount_pct", 0)
 
         await adb(db.save_merchant_state, req.session_id, merchant)
-        total_discount = _compute_charisma_discount(char, merchant)
+        total_discount = _compute_charisma_discount(char, merchant, equipped_items=_haggle_eq_items)
         haggle_shop_ctx = await adb(
             get_anomalous_shop_faction_context,
             session,
@@ -2450,13 +2765,15 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
                 status_code=403,
                 detail="Sanctuary spirit relics can only be acquired in person within the veiled enclave.",
             )
+        _buy_eq_map = await adb(db.get_equipment, canonical_id, char=char, session_id=req.session_id) if char else {}
+        _buy_eq_items = [dict(v) for v in (_buy_eq_map or {}).values() if isinstance(v, dict)]
         if req.is_phone_shop:
             if buy_store_mode == STORE_MODE_SCHOOL_MART:
-                discount_pct = min(40, SCHOOL_MART_STUDENT_DISCOUNT_PCT + _compute_charisma_discount(char, {"discount_pct": 0}))
+                discount_pct = min(40, SCHOOL_MART_STUDENT_DISCOUNT_PCT + _compute_charisma_discount(char, {"discount_pct": 0}, equipped_items=_buy_eq_items))
             else:
                 discount_pct = 0
         else:
-            discount_pct = _compute_charisma_discount(char, merchant)
+            discount_pct = _compute_charisma_discount(char, merchant, equipped_items=_buy_eq_items)
         shop_ctx = await adb(
             get_anomalous_shop_faction_context,
             session,
@@ -2744,4 +3061,706 @@ async def merchant_sell(req: MerchantSellRequest, request: Request = None):
         eff_canonical,
         "/api/merchant/sell",
         lambda _handle: _execute_merchant_sell_locked(req, canonical_id),
+    )
+
+
+def _check_workshop_room_blocks(session: dict) -> None:
+    from mechanics.combat.simulation_room import is_session_in_combat_sim
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
+
+    if is_session_in_combat_sim(session):
+        from localization import get_combat_sim_text
+
+        _sim_lang = str(session.get("narration_language") or session.get("language") or "en")
+        raise HTTPException(status_code=400, detail=get_combat_sim_text("blocked_commerce", _sim_lang))
+    if is_session_in_desire_room(session):
+        from localization import get_desire_room_text
+
+        _des_lang = str(session.get("narration_language") or session.get("language") or "en")
+        raise HTTPException(status_code=400, detail=get_desire_room_text("blocked_commerce", _des_lang))
+
+
+def _workshop_error_status(message: str) -> int:
+    msg_low = str(message or "").lower()
+    if any(tok in msg_low for tok in ("pact-bound", "quest-locked", "blacklisted", "restricted", "access denied")):
+        return 403
+    return 400
+
+
+def _resolve_workshop_phone_and_type(
+    req_mtype: str | None,
+    merchant: dict[str, Any],
+    loc: str,
+    scen_key: str,
+    *,
+    is_phone_shop_param: bool = False,
+) -> tuple[bool, str]:
+    """Resolve `(is_phone, effective_merchant_type)` identically for GET /workshop and POST /workshop/upgrade."""
+    req_clean = str(req_mtype or "").strip()
+    active_mtype = str(merchant.get("merchant_type") or "").strip()
+    req_is_phone = req_clean.lower() in _PHONE_MERCHANT_TYPES
+    merch_is_phone = bool(merchant.get("is_phone_shop")) or active_mtype.lower() in _PHONE_MERCHANT_TYPES
+
+    if is_phone_shop_param or req_is_phone:
+        return True, req_clean or active_mtype
+
+    if req_clean:
+        if merch_is_phone:
+            loc_stores = get_available_merchant_types_for_location(
+                loc,
+                scen_key=scen_key,
+                include_festival_stall=True,
+            ) or []
+            allowed_loc_types = {
+                str(s.get("type") or "").strip()
+                for s in loc_stores
+                if isinstance(s, dict) and s.get("type")
+            }
+            if req_clean in allowed_loc_types:
+                return False, req_clean
+            return True, req_clean
+        return False, req_clean
+
+    if merch_is_phone:
+        return True, active_mtype
+
+    return False, active_mtype or "general_merchant"
+
+
+@router.get("/api/merchant/{session_id}/workshop")
+async def get_merchant_workshop(
+    session_id: int,
+    user_id: int = Query(...),
+    merchant_type: str | None = Query(None),
+    is_phone_shop: bool = Query(False),
+    preview_theme: str | None = Query(None),
+    preview_item_id: int | None = Query(None),
+    preview_affix_key: str | None = Query(None),
+    spell_action: str | None = Query(None),
+    spell_id: str | None = Query(None),
+    spell_tier: int = Query(3),
+    spell_art: str = Query("any"),
+    spell_element: str = Query("any"),
+    request: Request = None,
+):
+    """Evaluates physical workshop capabilities, venue caps, and upgrade eligibility for player gear."""
+    if int(user_id) <= 0 or int(session_id) <= 0:
+        raise HTTPException(status_code=400, detail="Invalid user_id or session_id.")
+    session, canonical_id = await verify_session_participant(request, session_id, user_id)
+    await verify_user_access(request, user_id)
+    _check_workshop_room_blocks(session)
+
+    char = await _get_session_character(user_id, session_id)
+    if not char:
+        raise HTTPException(status_code=404, detail="Character not found")
+
+    merchant = dict(session.get("merchant") or {})
+    loc = str(session.get("current_location") or "")
+    scen_key = str(session.get("scenario") or "fantasy")
+    is_nsfw_eff = scenario_data.is_nsfw_scenario(scen_key) and not is_child_player_profile(session, char)
+    is_phone, eff_mtype = _resolve_workshop_phone_and_type(
+        merchant_type,
+        merchant,
+        loc,
+        scen_key,
+        is_phone_shop_param=bool(is_phone_shop),
+    )
+
+    if is_phone:
+        prof = resolve_workshop_profile(
+            eff_mtype,
+            scen_key,
+            location=loc,
+            is_phone_shop=True,
+            is_nsfw=is_nsfw_eff,
+        )
+        sc_preview = get_spellcraft_preview(
+            session=session,
+            char=char,
+            merchant_type=eff_mtype,
+            is_master_venue=bool(prof["is_master_venue"]),
+            is_phone_shop=True,
+            tier=spell_tier,
+            art=spell_art,
+            element=spell_element,
+            spell_id=spell_id,
+            action=spell_action,
+        )
+        return {
+            "workshop_enabled": False,
+            "capabilities": dict(prof["capabilities"]),
+            "max_quality": prof["max_quality"],
+            "max_enchantment": prof["max_enchantment"],
+            "magic_enabled": prof["magic_enabled"],
+            "is_anomalous": prof["is_anomalous"],
+            "venue_tier": prof["venue_tier"],
+            "is_master_venue": prof["is_master_venue"],
+            "available_themes": [],
+            "merchant_type": eff_mtype,
+            "gold": char.get("gold", 0),
+            "discount_pct": 0,
+            "items": [],
+            "spellcraft": sc_preview,
+        }
+
+    is_qm, updated_m = await adb(_validate_or_clear_faction_quartermaster, session_id, loc, merchant)
+    merchant.clear()
+    merchant.update(updated_m)
+
+    is_shop_open = True
+    if not is_qm:
+        shop_avail = await adb(
+            evaluate_shop_staff_availability,
+            session_id,
+            location_str=loc,
+            merchant_type=eff_mtype,
+            is_phone_shop=False,
+            scen_key=scen_key,
+            current_day=session.get("current_day"),
+            current_minute=session.get("current_minute"),
+            turn_number=int(session.get("turn_count") or 0),
+            lang=str(session.get("ui_language") or session.get("language") or "en"),
+        )
+        is_shop_open = bool(shop_avail.get("available"))
+
+    def _load_workshop_view() -> dict[str, Any]:
+        with db.ReadUnitOfWork():
+            shop_ctx = get_anomalous_shop_faction_context(session, loc, False, canonical_id)
+            if not shop_ctx.get("allowed", True):
+                raise PermissionError(shop_ctx.get("access_denied_reason") or "Access denied to this faction store.")
+            _attach_shop_pricing_multipliers(shop_ctx, merchant, None, is_phone_shop=False)
+            inv_rows = db.get_inventory(user_id, char=char, session_id=session_id) or []
+            _ws_eq_items = [dict(r) for r in inv_rows if isinstance(r, dict) and (r.get("equipped") or r.get("is_equipped"))]
+            disc_pct = _compute_charisma_discount(char, merchant, equipped_items=_ws_eq_items)
+            prof = resolve_workshop_profile(
+                eff_mtype,
+                scen_key,
+                location=loc,
+                is_phone_shop=False,
+                shop_faction_archetype=shop_ctx.get("shop_faction_archetype"),
+                is_faction_quartermaster=bool(is_qm),
+                is_monastic_free_shop=bool(shop_ctx.get("is_monastic_free_shop")),
+                is_nsfw=is_nsfw_eff,
+            )
+            items_eval = (
+                evaluate_workshop_inventory(
+                    inv_rows,
+                    prof,
+                    scenario=scen_key,
+                    discount_pct=disc_pct,
+                    shop_ctx=shop_ctx,
+                    shrine_free_remaining=int(shop_ctx.get("shrine_free_remaining") or 0),
+                    preview_theme=preview_theme,
+                    preview_item_id=preview_item_id,
+                    preview_affix_key=preview_affix_key,
+                )
+                if is_shop_open
+                else []
+            )
+            inv_by_id = {
+                int(r["id"]): r
+                for r in inv_rows
+                if isinstance(r, dict) and r.get("id") is not None
+            }
+            empty_preview = {
+                "added_affixes": [],
+                "removed_affixes": [],
+                "signature_passive_preview": None,
+                "stat_deltas": {},
+                "warnings": [],
+                "mods_to_strip": [],
+                "mod_refund_credit": 0,
+            }
+            for item_eval in items_eval:
+                raw_row = inv_by_id.get(int(item_eval.get("item_id") or -1))
+                eq_meta = extract_item_envelope(raw_row) if raw_row else {}
+                eq_fields = build_enriched_equipment_fields(eq_meta, scenario=scen_key)
+                for field_k, field_v in eq_fields.items():
+                    if field_k == "mod_slots":
+                        item_eval.setdefault(field_k, field_v)
+                    else:
+                        item_eval[field_k] = field_v
+                act_map = item_eval.get("actions") if isinstance(item_eval.get("actions"), dict) else {}
+                chosen_preview = None
+                for act_k in ("upgrade_enchantment", "upgrade_quality", "cleanse_curse", "reattune", "reforge_affix", "switch_passive", "remove_mod"):
+                    act_entry = act_map.get(act_k)
+                    if isinstance(act_entry, dict) and act_entry.get("available") and isinstance(act_entry.get("upgrade_preview"), dict):
+                        chosen_preview = act_entry["upgrade_preview"]
+                        break
+                item_eval["upgrade_preview"] = chosen_preview if chosen_preview is not None else dict(empty_preview)
+            sess_for_sc = dict(session)
+            sess_for_sc["merchant"] = {
+                **merchant,
+                "shop_faction_archetype": shop_ctx.get("shop_faction_archetype"),
+                "is_faction_quartermaster": bool(is_qm),
+            }
+            sc_preview = get_spellcraft_preview(
+                session=sess_for_sc,
+                char=char,
+                merchant_type=eff_mtype,
+                is_master_venue=bool(prof["is_master_venue"]),
+                is_phone_shop=False,
+                tier=spell_tier,
+                art=spell_art,
+                element=spell_element,
+                spell_id=spell_id,
+                action=spell_action,
+            )
+            if not is_shop_open:
+                sc_preview["available"] = False
+                sc_preview["reason"] = "The workshop counter is closed."
+            return {
+                "workshop_enabled": bool(prof["workshop_enabled"]) and is_shop_open,
+                "capabilities": dict(prof["capabilities"]),
+                "max_quality": prof["max_quality"],
+                "max_enchantment": prof["max_enchantment"],
+                "magic_enabled": prof["magic_enabled"],
+                "is_anomalous": prof["is_anomalous"],
+                "venue_tier": prof["venue_tier"],
+                "is_master_venue": prof["is_master_venue"],
+                "available_themes": list(prof["available_themes"]),
+                "merchant_type": eff_mtype,
+                "gold": char.get("gold", 0),
+                "discount_pct": disc_pct,
+                "items": items_eval,
+                "spellcraft": sc_preview,
+            }
+
+    try:
+        return await adb(_load_workshop_view)
+    except PermissionError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+async def _execute_workshop_upgrade_locked(req: WorkshopUpgradeRequest, canonical_id: int) -> dict:
+    async with distributed_session_lock(req.session_id):
+        session = await adb(db.get_session, req.session_id)
+        if not session:
+            raise HTTPException(status_code=404, detail="Session not found")
+        _check_workshop_room_blocks(session)
+        await _ensure_merchant_session_member(req.session_id, req.user_id, session)
+
+        merchant = dict(session.get("merchant") or {})
+        loc = str(session.get("current_location") or "")
+        scen_key = str(session.get("scenario") or "fantasy")
+        is_phone, resolved_mtype = _resolve_workshop_phone_and_type(
+            req.merchant_type,
+            merchant,
+            loc,
+            scen_key,
+            is_phone_shop_param=False,
+        )
+        if is_phone:
+            raise HTTPException(
+                status_code=400,
+                detail="Workshop upgrades are only available in person at physical staffed venues.",
+            )
+
+        is_qm, updated_m = await adb(_validate_or_clear_faction_quartermaster, req.session_id, loc, merchant)
+        merchant.clear()
+        merchant.update(updated_m)
+
+        if not is_qm:
+            val_mtype = _enforce_active_physical_merchant_type(req.merchant_type, merchant, loc, scen_key)
+            eff_mtype = val_mtype or resolved_mtype
+            shop_avail = await adb(
+                evaluate_shop_staff_availability,
+                req.session_id,
+                location_str=loc,
+                merchant_type=eff_mtype,
+                is_phone_shop=False,
+                scen_key=scen_key,
+                current_day=session.get("current_day"),
+                current_minute=session.get("current_minute"),
+                turn_number=int(session.get("turn_count") or 0),
+                lang=str(session.get("ui_language") or session.get("language") or "en"),
+            )
+            if not shop_avail.get("available"):
+                raise HTTPException(
+                    status_code=400,
+                    detail=shop_avail.get("reason_message") or "The workshop counter is closed.",
+                )
+        else:
+            eff_mtype = resolved_mtype
+
+        def _commit_workshop_upgrade() -> dict[str, Any]:
+            with db.UnitOfWork():
+                char_row = db.get_character(req.user_id, session_id=req.session_id) or db.get_character(req.user_id)
+                if not char_row:
+                    raise LookupError("Character not found")
+                target_cid = int(char_row["id"])
+                inv_rows = db.get_inventory(req.user_id, char=char_row, session_id=req.session_id) or []
+                target_item = next(
+                    (dict(r) for r in inv_rows if int(r.get("id") or 0) == int(req.item_id)),
+                    None,
+                )
+                if not target_item:
+                    raise LookupError("Item not found in inventory")
+
+                shop_ctx = get_anomalous_shop_faction_context(session, loc, False, canonical_id)
+                if not shop_ctx.get("allowed", True):
+                    raise PermissionError(shop_ctx.get("access_denied_reason") or "Access denied to this faction store.")
+                _attach_shop_pricing_multipliers(shop_ctx, merchant, None, is_phone_shop=False)
+                _wsa_eq_items = [dict(r) for r in inv_rows if isinstance(r, dict) and (r.get("equipped") or r.get("is_equipped"))]
+                disc_pct = _compute_charisma_discount(char_row, merchant, equipped_items=_wsa_eq_items)
+                is_child = is_child_player_profile(session, char_row)
+                is_nsfw_eff = scenario_data.is_nsfw_scenario(scen_key) and not is_child
+
+                prof = resolve_workshop_profile(
+                    eff_mtype,
+                    scen_key,
+                    location=loc,
+                    is_phone_shop=False,
+                    shop_faction_archetype=shop_ctx.get("shop_faction_archetype"),
+                    is_faction_quartermaster=bool(is_qm),
+                    is_monastic_free_shop=bool(shop_ctx.get("is_monastic_free_shop")),
+                    is_nsfw=is_nsfw_eff,
+                )
+                if not prof.get("workshop_enabled"):
+                    raise ValueError("Workshops are unavailable at this venue.")
+
+                res = apply_workshop_action(
+                    target_item,
+                    req.action,
+                    prof,
+                    scenario=scen_key,
+                    theme=req.theme,
+                    element=req.element,
+                    mod_id=req.mod_id,
+                    custom_name=req.custom_name,
+                    affix_choice_key=req.affix_choice_key,
+                    replace_affix_key=req.replace_affix_key,
+                    passive_id=req.passive_id,
+                    discount_pct=disc_pct,
+                    shop_ctx=shop_ctx,
+                    shrine_free_remaining=int(shop_ctx.get("shrine_free_remaining") or 0),
+                )
+                actual_paid = max(0, int(res.get("cost") or 0))
+                raw_gold_delta = res.get("gold_delta")
+                gold_delta = int(raw_gold_delta) if raw_gold_delta is not None else -actual_paid
+                cur_gold = int(char_row.get("gold", 0) or 0)
+                if gold_delta < 0 and cur_gold < -gold_delta:
+                    need_amount = -gold_delta
+                    cur_meta = scenario_data.get_scenario_currency(scen_key)
+                    need_fmt = scenario_data.format_scenario_currency(need_amount, scen_key)
+                    have_fmt = scenario_data.format_scenario_currency(cur_gold, scen_key)
+                    raise ValueError(f"Not enough {cur_meta['name'].lower()}! Need {need_fmt}, have {have_fmt}.")
+
+                if gold_delta != 0:
+                    updated_char_bal = db.apply_hp_mp_delta(req.user_id, gold_delta=gold_delta, character_id=target_cid)
+                    if updated_char_bal is None:
+                        raise RuntimeError(f"Failed to apply workshop gold delta ({gold_delta}) for user {req.user_id}")
+                elif req.action == "cleanse_curse" and shop_ctx.get("is_monastic_free_shop"):
+                    from mechanics.social.factions.factions_engine import get_anomalous_faction_state, save_anomalous_faction_state
+
+                    a_state = get_anomalous_faction_state(req.session_id, req.user_id)
+                    new_claims = int(a_state.get("shrine_free_claims_today", a_state.get("shrine_free_claimed_today", 0)) or 0) + 1
+                    a_state["shrine_free_claims_today"] = new_claims
+                    a_state["shrine_free_claimed_today"] = new_claims
+                    save_anomalous_faction_state(req.session_id, a_state, req.user_id)
+
+                updated_row = db.update_inventory_item(
+                    req.user_id,
+                    req.item_id,
+                    name=res["name"],
+                    effect=res["effect"],
+                    char=char_row,
+                    character_id=target_cid,
+                    session_id=req.session_id,
+                )
+                if not updated_row:
+                    raise LookupError("Item not found in inventory")
+
+                db.invalidate_uow_cache()
+                fresh_char = db.get_character(req.user_id, session_id=req.session_id) or char_row
+                fresh_inv = db.get_inventory(req.user_id, char=fresh_char, session_id=req.session_id) or []
+                fresh_eq = db.call_with_supported_kwargs(
+                    db.get_equipment,
+                    req.user_id,
+                    char=fresh_char,
+                    session_id=req.session_id,
+                ) or {}
+                learned_spells_out: list[str] | None = None
+                if scenario_data.is_anomalous_incursions_scenario(scen_key) and bool(updated_row.get("equipped")):
+                    from mechanics.items.anomalous_gear import sync_equipped_anomalous_spells
+
+                    sync_res = sync_equipped_anomalous_spells(
+                        req.user_id,
+                        char=fresh_char,
+                        character_id=int(fresh_char.get("id") or target_cid),
+                        session_id=req.session_id,
+                    )
+                    if isinstance(sync_res, dict) and isinstance(sync_res.get("learned_spells"), list):
+                        learned_spells_out = list(sync_res["learned_spells"])
+                    db.invalidate_uow_cache()
+                    fresh_char = db.get_character(req.user_id, session_id=req.session_id) or fresh_char
+                if learned_spells_out is None:
+                    learned_spells_out = list(
+                        db.get_learned_spells(
+                            req.user_id,
+                            char=fresh_char,
+                            character_id=int(fresh_char.get("id") or target_cid),
+                            session_id=req.session_id,
+                        )
+                        or ()
+                    )
+                eq_list = [v for v in fresh_eq.values() if isinstance(v, dict)]
+                combat_attrs = calculate_combat_attributes(
+                    fresh_char,
+                    eq_list,
+                    scenario=scen_key,
+                    session_id=req.session_id,
+                )
+                enriched_item = _enrich_inventory_item(
+                    dict(updated_row),
+                    fresh_char,
+                    fresh_eq,
+                    scenario=scen_key,
+                    is_child=is_child,
+                )
+                enriched_inv = [
+                    _enrich_inventory_item(dict(it), fresh_char, fresh_eq, scenario=scen_key, is_child=is_child)
+                    for it in fresh_inv
+                ]
+                enriched_eq = {
+                    s_k: (
+                        _enrich_inventory_item(dict(s_v), fresh_char, fresh_eq, scenario=scen_key, is_child=is_child)
+                        if isinstance(s_v, dict)
+                        else s_v
+                    )
+                    for s_k, s_v in fresh_eq.items()
+                }
+                return {
+                    "success": True,
+                    "action": res["action"],
+                    "item": enriched_item,
+                    "price_paid": actual_paid,
+                    "gold_delta": gold_delta,
+                    "refund": int(res.get("refund") or 0),
+                    "gold": fresh_char.get("gold", 0),
+                    "inventory": enriched_inv,
+                    "equipment": enriched_eq,
+                    "learned_spells": learned_spells_out,
+                    "combat_attributes": serializable_action(combat_attrs),
+                    "preview_deltas": res["preview_deltas"],
+                    "upgrade_preview": res.get("upgrade_preview"),
+                }
+
+        try:
+            payload = await adb(_commit_workshop_upgrade)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=_workshop_error_status(str(exc)), detail=str(exc)) from exc
+
+        comfort_patch = await _resolve_live_comfort_patch(req.user_id, req.session_id)
+        return {**payload, **comfort_patch}
+
+
+@router.post("/api/merchant/workshop/upgrade")
+async def merchant_workshop_upgrade(req: WorkshopUpgradeRequest, request: Request = None):
+    """Performs a deterministic physical workshop upgrade, enchant, re-attune, reforge_affix, switch_passive, cleanse, or rename."""
+    if int(req.user_id) <= 0 or int(req.session_id) <= 0:
+        raise HTTPException(status_code=400, detail="Invalid user_id or session_id.")
+    _, canonical_id = await verify_session_participant(request, req.session_id, req.user_id)
+    await verify_user_access(request, req.user_id)
+    eff_canonical = int(db.resolve_canonical_user_id(canonical_id) or canonical_id)
+    return await run_idempotent_mutation(
+        request,
+        eff_canonical,
+        "/api/merchant/workshop/upgrade",
+        lambda _handle: _execute_workshop_upgrade_locked(req, canonical_id),
+    )
+
+
+async def _execute_workshop_spellcraft_locked(req: WorkshopSpellcraftRequest, canonical_id: int) -> dict:
+    async with distributed_session_lock(req.session_id):
+        session = await adb(db.get_session, req.session_id)
+        if not session:
+            raise HTTPException(status_code=404, detail="Session not found")
+        _check_workshop_room_blocks(session)
+        await _ensure_merchant_session_member(req.session_id, req.user_id, session)
+
+        merchant = dict(session.get("merchant") or {})
+        loc = str(session.get("current_location") or "")
+        scen_key = str(session.get("scenario") or "fantasy")
+        is_phone, resolved_mtype = _resolve_workshop_phone_and_type(
+            req.merchant_type,
+            merchant,
+            loc,
+            scen_key,
+            is_phone_shop_param=False,
+        )
+        if is_phone:
+            raise HTTPException(
+                status_code=400,
+                detail="Workshop Spellcraft is only available in person at physical staffed venues.",
+            )
+
+        is_qm, updated_m = await adb(_validate_or_clear_faction_quartermaster, req.session_id, loc, merchant)
+        merchant.clear()
+        merchant.update(updated_m)
+
+        if not is_qm:
+            val_mtype = _enforce_active_physical_merchant_type(req.merchant_type, merchant, loc, scen_key)
+            eff_mtype = val_mtype or resolved_mtype
+            shop_avail = await adb(
+                evaluate_shop_staff_availability,
+                req.session_id,
+                location_str=loc,
+                merchant_type=eff_mtype,
+                is_phone_shop=False,
+                scen_key=scen_key,
+                current_day=session.get("current_day"),
+                current_minute=session.get("current_minute"),
+                turn_number=int(session.get("turn_count") or 0),
+                lang=str(session.get("ui_language") or session.get("language") or "en"),
+            )
+            if not shop_avail.get("available"):
+                raise HTTPException(
+                    status_code=400,
+                    detail=shop_avail.get("reason_message") or "The workshop counter is closed.",
+                )
+        else:
+            eff_mtype = resolved_mtype
+
+        def _commit_spellcraft() -> dict[str, Any]:
+            with db.UnitOfWork():
+                char_row = db.get_character(req.user_id, session_id=req.session_id) or db.get_character(req.user_id)
+                if not char_row:
+                    raise LookupError("Character not found")
+                target_cid = int(char_row["id"])
+                shop_ctx = get_anomalous_shop_faction_context(session, loc, False, canonical_id)
+                if not shop_ctx.get("allowed", True):
+                    raise PermissionError(shop_ctx.get("access_denied_reason") or "Access denied to this faction store.")
+
+                is_child = is_child_player_profile(session, char_row)
+                is_nsfw_eff = scenario_data.is_nsfw_scenario(scen_key) and not is_child
+                prof = resolve_workshop_profile(
+                    eff_mtype,
+                    scen_key,
+                    location=loc,
+                    is_phone_shop=False,
+                    shop_faction_archetype=shop_ctx.get("shop_faction_archetype"),
+                    is_faction_quartermaster=bool(is_qm),
+                    is_monastic_free_shop=bool(shop_ctx.get("is_monastic_free_shop")),
+                    is_nsfw=is_nsfw_eff,
+                )
+                sess_for_sc = dict(session)
+                sess_for_sc["merchant"] = {
+                    **merchant,
+                    "shop_faction_archetype": shop_ctx.get("shop_faction_archetype"),
+                    "is_faction_quartermaster": bool(is_qm),
+                }
+                char_for_sc = dict(char_row)
+
+                res = apply_spellcraft_action(
+                    session=sess_for_sc,
+                    char=char_for_sc,
+                    action=req.action,
+                    merchant_type=eff_mtype,
+                    is_master_venue=bool(prof.get("is_master_venue")),
+                    is_phone_shop=False,
+                    choice_key=req.choice_key,
+                    spell_id=req.spell_id,
+                    slot_index=req.slot_index,
+                    tier=req.tier,
+                    art=req.art,
+                    element=req.element,
+                )
+
+                gold_delta = int(res.get("gold_delta") or 0)
+                if gold_delta != 0:
+                    updated_char_bal = db.apply_hp_mp_delta(req.user_id, gold_delta=gold_delta, character_id=target_cid)
+                    if updated_char_bal is None:
+                        raise RuntimeError(f"Failed to apply spellcraft gold delta ({gold_delta}) for user {req.user_id}")
+
+                if res["action"] == "commission_grimoire" and isinstance(res.get("procedural_spell"), dict):
+                    db.learn_spell(
+                        req.user_id,
+                        str(res["spell_id"]),
+                        spell_data=res["procedural_spell"],
+                        char=char_row,
+                        character_id=target_cid,
+                        session_id=req.session_id,
+                    )
+                    db.update_spell_progress(
+                        req.user_id,
+                        {"spell_commission_count": res["skill_progress"].get("spell_commission_count", 0)},
+                        char=char_row,
+                        character_id=target_cid,
+                        session_id=req.session_id,
+                    )
+                else:
+                    db.update_spell_progress(
+                        req.user_id,
+                        {
+                            "inscribed_spell_runes": res["skill_progress"].get("inscribed_spell_runes", {}),
+                            "spell_reforge_counts": res["skill_progress"].get("spell_reforge_counts", {}),
+                        },
+                        char=char_row,
+                        character_id=target_cid,
+                        session_id=req.session_id,
+                    )
+
+                db.invalidate_uow_cache()
+                fresh_char = db.get_character(req.user_id, session_id=req.session_id) or char_row
+                fresh_progress = db.get_skill_progress(fresh_char)
+                fresh_learned = db.get_learned_spells(req.user_id, char=fresh_char, character_id=target_cid, session_id=req.session_id)
+                sc_preview = get_spellcraft_preview(
+                    session=sess_for_sc,
+                    char=fresh_char,
+                    merchant_type=eff_mtype,
+                    is_master_venue=bool(prof.get("is_master_venue")),
+                    is_phone_shop=False,
+                    tier=3 if req.tier is None else int(req.tier),
+                    art=req.art,
+                    element=req.element,
+                    spell_id=res.get("spell_id") or req.spell_id,
+                    action=res["action"],
+                )
+                return {
+                    "success": True,
+                    "action": res["action"],
+                    "spell_id": res["spell_id"],
+                    "cost": int(res.get("cost") or 0),
+                    "price_paid": int(res.get("cost") or 0),
+                    "gold_delta": gold_delta,
+                    "gold": int(fresh_char.get("gold") or 0),
+                    "runes": list(res.get("runes") or []),
+                    "rune_id": res.get("rune_id"),
+                    "replaced_rune": res.get("replaced_rune"),
+                    "procedural_spell": res.get("procedural_spell"),
+                    "learned_spells": fresh_learned,
+                    "skill_progress": fresh_progress,
+                    "spellcraft": sc_preview,
+                }
+
+        try:
+            return await adb(_commit_spellcraft)
+        except LookupError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=_workshop_error_status(str(exc)), detail=str(exc)) from exc
+
+
+@router.post("/api/merchant/workshop/spellcraft")
+async def merchant_workshop_spellcraft(req: WorkshopSpellcraftRequest, request: Request = None):
+    """Performs deterministic Workshop Spellcraft (inscribe_rune, reforge_rune, or commission_grimoire)."""
+    if int(req.user_id) <= 0 or int(req.session_id) <= 0:
+        raise HTTPException(status_code=400, detail="Invalid user_id or session_id.")
+    _, canonical_id = await verify_session_participant(request, req.session_id, req.user_id)
+    await verify_user_access(request, req.user_id)
+    eff_canonical = int(db.resolve_canonical_user_id(canonical_id) or canonical_id)
+    return await run_idempotent_mutation(
+        request,
+        eff_canonical,
+        "/api/merchant/workshop/spellcraft",
+        lambda _handle: _execute_workshop_spellcraft_locked(req, canonical_id),
     )

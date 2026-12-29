@@ -2,8 +2,8 @@ from __future__ import annotations
 """
 Compositional 3-Axis Awakened Resonance Kit Registry for Anomalous Incursions.
 
-Synthesizes all 9 Attributes x 4 Combat Archetypes x 4 Ability Mediums = 144 deterministic
-5-skill kits ([2 Light + 2 Heavy + 1 Signature Ultimate] = 720 spell entries) directly
+Synthesizes all 12 Attributes x 4 Combat Archetypes x 4 Ability Mediums = 192 deterministic
+5-skill kits ([2 Light + 2 Heavy + 1 Signature Ultimate] = 960 spell entries) directly
 into in-memory SPELL_REGISTRY without bloating SQLite `procedural_spells`.
 """
 
@@ -22,6 +22,9 @@ ANOMALOUS_ATTRIBUTES: Tuple[str, ...] = (
     "bio",
     "physical",
     "aether",
+    "holy",
+    "dark",
+    "psychic",
 )
 
 COMBAT_ARCHETYPES: Tuple[str, ...] = (
@@ -82,6 +85,18 @@ ATTRIBUTE_META: Dict[str, Dict[str, Any]] = {
         "label": "Aether", "emoji": "🌌", "damage_type": "aether",
         "ailment": "Disrupted", "dot_damage": 0, "adj": "Hume-Rift", "noun": "Singularity",
     },
+    "holy": {
+        "label": "Sacred", "emoji": "✨", "damage_type": "holy",
+        "ailment": "Exposed", "dot_damage": 0, "adj": "Consecrated", "noun": "Sanctum",
+    },
+    "dark": {
+        "label": "Abyssal", "emoji": "🌑", "damage_type": "dark",
+        "ailment": "Weakened", "dot_damage": 10, "adj": "Umbral", "noun": "Eclipse",
+    },
+    "psychic": {
+        "label": "Cognito", "emoji": "🧠", "damage_type": "psychic",
+        "ailment": "Confused", "dot_damage": 0, "adj": "Cognito", "noun": "Psion",
+    },
 }
 
 ARCHETYPE_META: Dict[str, Dict[str, str]] = {
@@ -122,11 +137,21 @@ MEDIUM_META: Dict[str, Dict[str, str]] = {
     },
 }
 
+from mechanics.system.elements import (
+    map_element_to_anomalous_domain,
+    resolve_canonical_element,
+)
 from mechanics.world.anomalies.anomaly_engine import normalize_anomaly_element
 
 
 def normalize_anomalous_attribute(attr: Optional[str], fallback: str = "physical") -> str:
-    return normalize_anomaly_element(attr, fallback=fallback)
+    safe_fallback = fallback if fallback in ANOMALOUS_ATTRIBUTES else "physical"
+    if not attr:
+        return safe_fallback
+    domain = map_element_to_anomalous_domain(resolve_canonical_element(attr))
+    if domain in ANOMALOUS_ATTRIBUTES:
+        return domain
+    return normalize_anomaly_element(attr, fallback=safe_fallback)
 
 
 def derive_default_3axis(
@@ -140,9 +165,11 @@ def derive_default_3axis(
     cls_low = f"{char_class} {faction_id}".lower()
 
     if any(k in cls_low for k in ("monastic", "shrine", "exorcist", "miko")):
-        attr_pool = ("aether", "wind", "water", "fire")
+        attr_pool = ("holy", "aether", "wind", "water", "fire")
     elif any(k in cls_low for k in ("cult", "occult", "pact", "whisper")):
-        attr_pool = ("aether", "bio", "fire", "ice")
+        attr_pool = ("dark", "aether", "bio", "fire", "ice")
+    elif any(k in cls_low for k in ("esper", "psychic", "analyst", "cognito", "psion")):
+        attr_pool = ("psychic", "aether", "electric", "ice")
     else:
         attr_pool = ANOMALOUS_ATTRIBUTES
 
@@ -413,7 +440,7 @@ _KIT_INDEX: Dict[Tuple[str, str, str], List[str]] = {}
 
 
 def ensure_awakened_kits_registered() -> None:
-    if len(_KIT_INDEX) == 144:
+    if len(_KIT_INDEX) == 192:
         return
     for attr in ANOMALOUS_ATTRIBUTES:
         for arch in COMBAT_ARCHETYPES:
@@ -501,15 +528,31 @@ def get_awakened_basic_strike(
 
 def get_actor_spell(spell_id: str, skill_progress: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     """
-    Returns a per-actor shallow copy of `spell_id` with `duplicate_empowered` resolved
-    from `skill_progress['empowered_granted_spells']` without mutating shared SPELL_REGISTRY.
+    Returns a per-actor shallow copy of `spell_id` with `duplicate_empowered` and
+    authoritative per-character `inscribed_spell_runes` replacements resolved from
+    `skill_progress` without mutating shared SPELL_REGISTRY.
     """
-    sp = SPELL_REGISTRY.get(spell_id) or get_spell(spell_id)
+    from .catalog import canonicalize_spell_id
+
+    raw_id = str(spell_id or "").strip()
+    if not raw_id:
+        return None
+    canon_id = canonicalize_spell_id(raw_id)
+    sp = SPELL_REGISTRY.get(canon_id) or get_spell(canon_id) or SPELL_REGISTRY.get(raw_id) or get_spell(raw_id)
     if not isinstance(sp, dict):
         return None
-    empowered_set = set((skill_progress or {}).get("empowered_granted_spells") or [])
+    prog = skill_progress if isinstance(skill_progress, dict) else {}
+    empowered_set = set(prog.get("empowered_granted_spells") or [])
     out = dict(sp)
-    out["duplicate_empowered"] = spell_id in empowered_set
+    out["duplicate_empowered"] = (canon_id in empowered_set) or (raw_id in empowered_set)
+    inscribed = prog.get("inscribed_spell_runes")
+    if isinstance(inscribed, dict):
+        for key in (canon_id, raw_id):
+            if key and key in inscribed and isinstance(inscribed.get(key), (list, tuple, set)):
+                rep_runes = [str(r).strip().lower() for r in inscribed[key] if str(r or "").strip()]
+                out["runes"] = list(rep_runes)
+                out["affixes"] = list(rep_runes)
+                break
     return out
 
 

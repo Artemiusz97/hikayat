@@ -68,7 +68,7 @@ def _resolve_player_identity(
     is_child = is_child_player_profile(sess, p_char)
     if not is_child and p_char.get("age") not in (None, "", "None", "Unknown"):
         raw_age = _safe_int(p_char.get("age"), default=99)
-        if 0 < raw_age < 13:
+        if 0 < raw_age < 18:
             is_child = True
     return player_name, is_child
 

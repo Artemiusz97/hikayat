@@ -61,7 +61,7 @@ def get_narrative_requirements(
             "STRICTLY FORBIDDEN: Do NOT use meme slang or breathless high-fantasy optimism."
         ),
         "witty": (
-            "VOICE (Witty): Dry deadpan irony in the narrator's prose, `@@TITLE`, and `@@CHOICES` (Pratchett / BG3 narrator wit). "
+            "VOICE (Witty): Dry deadpan irony in the narrator's prose, `@@TITLE`, and `@@CHOICES` (dry deadpan narrator wit). "
             "Keep NPC spoken quotes grounded in each NPC's own canonical personality. "
             "STRICTLY FORBIDDEN: Do NOT use Gen-Z/internet meme slang or fourth-wall mechanical terms."
         ),
@@ -121,21 +121,39 @@ def get_narrative_requirements(
         f"- {CANON_PERSISTENCE_SHIELD}"
     )
 
-async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
+async def generate_opening_scene(
+    session: dict,
+    party: list,
+    *,
+    hook_ctx: Optional[dict[str, Any]] = None,
+    hydrated: Optional[Any] = None,
+) -> OpeningScene:
 
     scenario = game_engine.get_session_scenario(session)
 
     scen_key = session.get("scenario", "fantasy")
 
-    first_char_name = party[0][0].get("name", "") if party and isinstance(party[0], (tuple, list)) and isinstance(party[0][0], dict) else (party[0].get("name", "") if party and isinstance(party[0], dict) else "")
+    lead_char_dict = (
+        party[0][0]
+        if party and isinstance(party[0], (tuple, list)) and isinstance(party[0][0], dict)
+        else (party[0] if party and isinstance(party[0], dict) else {})
+    )
+    first_char_name = str(lead_char_dict.get("name", "") or "") if isinstance(lead_char_dict, dict) else ""
 
+    from mechanics.characters.rosters.origin_mode import is_child_player_profile
+    from mechanics.narrative.hooks import (
+        build_opening_choice_directive,
+        build_opening_prompt_sections,
+        hydrate_opening_hook,
+        resolve_and_lock_opening_hook,
+    )
+    import game_engine.prompts.prompt_layout as prompt_layout
+    from mechanics.characters.physical_state import build_physical_prompt_block, init_default_physical_state
+    from mechanics.system.time_engine import format_llm_time_context
 
-
-    # Retrieve randomized starting hook and archetype (Hub Launchpad, In Media Res, or Delve Threshold)
-
+    # Retrieve locked starting hook metadata and faction context
     extra_map = session.get("extra") if isinstance(session.get("extra"), dict) else {}
     anom_starting_fac = session.get("anomalous_starting_faction") or session.get("starting_faction") or extra_map.get("anomalous_starting_faction")
-    anom_starting_loc = session.get("anomalous_starting_location") or session.get("current_location")
     selected_hook_id = str(
         session.get("selected_starting_hook_id")
         or extra_map.get("selected_starting_hook_id")
@@ -154,186 +172,170 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
         except Exception:
             anom_starting_fac = "public_agency"
 
-    from content.module_proxy import call_with_supported_kwargs
-    hook_context = call_with_supported_kwargs(
-        scenario_data.get_dynamic_starting_hook,
-        scenario,
-        session_id=session["id"],
-        char_name=first_char_name,
-        faction_key=anom_starting_fac,
-        preferred_location=anom_starting_loc,
-        hook_id=selected_hook_id,
-    )
+    is_child_open = is_child_player_profile(session, lead_char_dict if isinstance(lead_char_dict, dict) else None)
+    eff_hook_ctx: Optional[dict[str, Any]] = dict(hook_ctx) if isinstance(hook_ctx, dict) else None
+    eff_hydrated: Any = hydrated
+    should_persist_open = bool(session.get("id"))
 
-    arch_key = hook_context.get("archetype", "hub_launchpad")
+    def _ensure_hook_context_and_hydration() -> tuple[dict[str, Any], Any]:
+        nonlocal eff_hook_ctx, eff_hydrated
+        sid_val = session.get("id")
+        if eff_hook_ctx is not None:
+            if not eff_hook_ctx.get("hook_text") and eff_hook_ctx.get("hook"):
+                eff_hook_ctx["hook_text"] = eff_hook_ctx["hook"]
+            elif not eff_hook_ctx.get("hook") and eff_hook_ctx.get("hook_text"):
+                eff_hook_ctx["hook"] = eff_hook_ctx["hook_text"]
+            hid_local = str(eff_hook_ctx.get("id") or eff_hook_ctx.get("hook_id") or "").strip()
+            eff_hook_ctx["id"] = hid_local
+            eff_hook_ctx["hook_id"] = hid_local
+            if eff_hydrated is None:
+                eff_hydrated = hydrate_opening_hook(
+                    session,
+                    party,
+                    eff_hook_ctx,
+                    is_child=is_child_open,
+                    persist_db=should_persist_open,
+                )
+            return eff_hook_ctx, eff_hydrated
 
+        existing_marker = extra_map.get("opening_hook_hydration_v1") or session.get("opening_hook_hydration_v1")
+        if not isinstance(existing_marker, dict) and sid_val:
+            try:
+                sess_meta = db.get_session_meta(int(sid_val))
+                if isinstance(sess_meta, dict) and isinstance(sess_meta.get("opening_hook_hydration_v1"), dict):
+                    existing_marker = sess_meta["opening_hook_hydration_v1"]
+            except Exception:
+                existing_marker = None
+
+        if isinstance(existing_marker, dict):
+            marker_hid = str(existing_marker.get("hook_id") or selected_hook_id or "").strip() or None
+            eff_hook_ctx = resolve_and_lock_opening_hook(
+                session,
+                scenario_key=scen_key,
+                char_name=first_char_name,
+                faction_key=anom_starting_fac,
+                hook_id=marker_hid,
+                is_child=is_child_open,
+                persist_db=False,
+            )
+            if eff_hydrated is None:
+                eff_hydrated = hydrate_opening_hook(
+                    session,
+                    party,
+                    eff_hook_ctx,
+                    is_child=is_child_open,
+                    persist_db=should_persist_open,
+                )
+            return eff_hook_ctx, eff_hydrated
+
+        # Standalone legacy caller path: seed prerequisites, lock hook once, then hydrate.
+        with db.UnitOfWork():
+            if sid_val and is_location_engine_enabled(scen_key):
+                try:
+                    from mechanics.world.locations.graph_seeder import ensure_session_spatial_graph_seeded
+                    ensure_session_spatial_graph_seeded(sid_val, scen_key, char_name=first_char_name)
+                    if scenario_data.is_anomalous_incursions_scenario(scen_key) and not db.get_player_properties(sid_val):
+                        db.grant_or_relocate_starter_quarters(sid_val, anom_starting_fac or "public_agency")
+                except Exception as e:
+                    log.warning("Pre-LLM spatial graph seed warning in generate_opening_scene: %s", e)
+
+            if sid_val:
+                try:
+                    from mechanics.characters.rosters.population_seeder import (
+                        ensure_world_population_seeded,
+                        is_population_seeding_supported,
+                    )
+                    if is_population_seeding_supported(scen_key):
+                        ensure_world_population_seeded(int(sid_val), scen_key, session=session, turn_number=0)
+                except Exception as e:
+                    log.warning("World population seed warning in generate_opening_scene: %s", e)
+
+            eff_hook_ctx = resolve_and_lock_opening_hook(
+                session,
+                scenario_key=scen_key,
+                char_name=first_char_name,
+                faction_key=anom_starting_fac,
+                hook_id=selected_hook_id,
+                is_child=is_child_open,
+                persist_db=should_persist_open,
+            )
+            eff_hydrated = hydrate_opening_hook(
+                session,
+                party,
+                eff_hook_ctx,
+                is_child=is_child_open,
+                persist_db=should_persist_open,
+            )
+            if not selected_hook_id and should_persist_open and sid_val:
+                db.update_session(int(sid_val), extra={"selected_starting_hook_id": None})
+                session.pop("selected_starting_hook_id", None)
+                if isinstance(session.get("extra"), dict):
+                    session["extra"].pop("selected_starting_hook_id", None)
+        return eff_hook_ctx, eff_hydrated
+
+    hook_context, eff_hydrated = await adb(_ensure_hook_context_and_hydration)
+
+    arch_key = str(hook_context.get("archetype") or "hub_launchpad")
     arch_title = arch_key.replace("_", " ").title()
-
-    hook_text = hook_context.get("hook_text", "")
-
-    suggested_loc = hook_context.get("suggested_location", "")
-
-
-
-    arch_directive = hook_context.get("directive", "")
-
-
-
-    # Don't pre-create a story quest here -- the opening scene LLM will generate title & objective
-
-    # Only check if one already exists (e.g. session resumed mid-adventure)
+    hook_text = str(hook_context.get("hook_text") or hook_context.get("hook") or "")
+    suggested_loc = str(session.get("current_location") or hook_context.get("suggested_location") or "")
+    arch_directive = str(hook_context.get("directive") or "")
 
     ctx = TurnContext(session.get("id"), session)
     existing_sq = await adb(lambda: ctx.story_quest)
 
-    if existing_sq:
-
-        story_quest_context = (
-
-            f"- **Quest ID:** {existing_sq['quest_id']}\n"
-
-            f"- **Title:** {existing_sq['title']}\n"
-
-            f"- **Objective:** {existing_sq['objective']}\n"
-
-            f"- **Clues Discovered (0/3):**\n• No clues discovered yet."
-
-        )
-
-    else:
-
-        story_quest_context = "No active Story Quest yet. You MUST generate one in the opening scene via the `story_quest` JSON field."
-
-    side_bounties_context = "No active side bounties."
-
-
-
-    scenario_context = (
-
-        f"{game_engine._scenario_block(session)}\n"
-
-        f"OPENING INCITING INCIDENT [{arch_title}]: {hook_text}\n"
-
-        f"ARCHETYPE GM DIRECTIVE: {arch_directive}"
-
-    )
-
-
-
-    import game_engine.prompts.prompt_layout as prompt_layout
-    from mechanics.combat import is_in_combat
-
-    mode = "combat" if is_in_combat(session) else "narrative"
-
-
-
-    from mechanics.characters.physical_state import build_physical_prompt_block, init_default_physical_state
-
-    from mechanics.system.time_engine import format_llm_time_context
-    from mechanics.world.presence.schedules import get_time_block_key
+    # Always keep the narrative opening static core for KV-cache stability (even on active_skirmish).
+    mode = "narrative"
 
     def _prepare_opening_scene_db_bundle(
         init_suggested_loc: str,
     ) -> tuple[int, int, str, str]:
         with db.UnitOfWork():
-            cur_d, cur_m, _ = db.get_session_time(session["id"])
-            sug_loc = init_suggested_loc
+            cur_d, cur_m, _ = db.get_session_time(session["id"]) if session.get("id") else (
+                int(session.get("current_day") or 1),
+                int(session.get("current_minute") if session.get("current_minute") is not None else 480),
+                0,
+            )
+            sug_loc = str(session.get("current_location") or init_suggested_loc or "")
+            locked_nid = str(hook_context.get("location_node_id") or session.get("current_node_id") or "")
 
-            hook_start_min = hook_context.get("starting_minute")
-            if hook_start_min is not None and cur_d == 1 and not session.get("history"):
-                cur_m = int(hook_start_min)
-                session["current_minute"] = cur_m
-                new_slot = get_time_block_key(cur_m)
-                session["time_slot"] = new_slot
+            if session.get("id") and is_location_engine_enabled(scen_key) and locked_nid:
                 try:
-                    db.update_session_time(session["id"], cur_d, cur_m, 0)
-                except Exception:
-                    pass
-
-            # D21: Seed spatial world_nodes and lock starting current_node_id & canonical location BEFORE spawning roles or calling Turn 0 LLM
-            locked_nid = ""
-            if session.get("id") and is_location_engine_enabled(scen_key):
-                try:
-                    from mechanics.world.locations.graph_seeder import ensure_session_spatial_graph_seeded
                     from mechanics.world.locations.pathfinding import format_node_hierarchy
-                    ensure_session_spatial_graph_seeded(session["id"], scen_key, char_name=first_char_name)
-                    if scenario_data.is_anomalous_incursions_scenario(scen_key) and not db.get_player_properties(session["id"]):
-                        db.grant_or_relocate_starter_quarters(session["id"], anom_starting_fac or "public_agency")
-                    is_explicit_hook = bool(hook_context.get("is_explicit_hook"))
-                    pre_node_id = ""
-                    if is_explicit_hook and sug_loc:
-                        pre_node_id = db.resolve_node_id_from_location(session["id"], sug_loc) or ""
-                    if not pre_node_id:
-                        pre_node_id = session.get("current_node_id") or ""
-                    if not pre_node_id and sug_loc:
-                        pre_node_id = db.resolve_node_id_from_location(session["id"], sug_loc) or ""
-                    if not pre_node_id:
-                        all_wn = db.get_session_world_nodes(session["id"]) or []
-                        for wn in all_wn:
-                            if str(wn.get("tier") or "").upper() in ("ROOM", "FACILITY"):
-                                pre_node_id = str(wn["node_id"])
-                                break
-                        if not pre_node_id and all_wn:
-                            pre_node_id = str(all_wn[0]["node_id"])
-                    if pre_node_id:
-                        locked_nid = pre_node_id
-                        canon_loc = format_node_hierarchy(session["id"], pre_node_id) or sug_loc
-                        if canon_loc:
-                            sug_loc = canon_loc
-                            session["current_location"] = canon_loc
-                        session["current_node_id"] = pre_node_id
-                        db.update_session(session["id"], current_node_id=pre_node_id, current_location=session.get("current_location") or sug_loc)
+                    canon_loc = format_node_hierarchy(session["id"], locked_nid) or sug_loc
+                    if canon_loc:
+                        sug_loc = canon_loc
+                        session["current_location"] = canon_loc
+                    session["current_node_id"] = locked_nid
                 except Exception as e:
-                    log.warning("Pre-LLM spatial graph seed warning in generate_opening_scene: %s", e)
+                    log.warning("Opening node hierarchy sync warning: %s", e)
 
-            # Zero-LLM Stage 0 world population seed for Anomalous / High School scenarios
-            if session.get("id"):
-                try:
-                    from mechanics.characters.rosters.population_seeder import ensure_world_population_seeded, is_population_seeding_supported
-                    if is_population_seeding_supported(scen_key):
-                        ensure_world_population_seeded(int(session["id"]), scen_key, session=session, turn_number=0)
-                except Exception as e:
-                    log.warning("World population seed warning in generate_opening_scene: %s", e)
+            # Re-ensure authoritative skirmish enemies remain synced on session before LLM generation.
+            tac_obj = getattr(eff_hydrated, "tactical", None)
+            if (
+                tac_obj is not None
+                and str(getattr(tac_obj, "mode", "") or "").lower() == "active_skirmish"
+                and getattr(tac_obj, "enemies", None)
+                and not session.get("nearby_enemies")
+            ):
+                session["nearby_enemies"] = [dict(en) for en in tac_obj.enemies if isinstance(en, dict)]
 
-            # Modernized starting hook integrations: focal point, scheduled roles, physical state, starting prop, visual cues
-            hf_point = hook_context.get("focal_point", "")
+            hf_point = str(
+                (getattr(tac_obj, "cover_prop", "") if tac_obj is not None else "")
+                or hook_context.get("focal_point")
+                or ""
+            ).strip()
             if hf_point:
                 session["focal_point"] = hf_point
-                try:
-                    db.update_session(session["id"], focal_point=hf_point)
-                except Exception as e:
-                    log.warning("Failed updating focal_point in generate_opening_scene: %s", e)
+                if session.get("id"):
+                    try:
+                        db.update_session(session["id"], focal_point=hf_point)
+                    except Exception as e:
+                        log.warning("Failed updating focal_point in generate_opening_scene: %s", e)
 
-            sched_roles = hook_context.get("scheduled_roles", [])
-            if sched_roles:
-                try:
-                    from game_engine.npcs.stage_manager import _spawn_canonical_role_npc_pre_turn
-                    from mechanics.characters.persona.actor_card import derive_initial_micro_blocking
-                    curr_npcs = list(session.get("current_npcs") or [])
-                    curr_npc_names = {game_engine._get_npc_name(n).lower() for n in curr_npcs if n}
-                    for role_title in sched_roles:
-                        if role_title:
-                            spawned = _spawn_canonical_role_npc_pre_turn(session, role_title, sug_loc or "")
-                            if spawned and spawned.get("name"):
-                                sp_name = spawned["name"]
-                                if sp_name.lower() not in curr_npc_names:
-                                    micro = derive_initial_micro_blocking(
-                                        spawned,
-                                        current_location=sug_loc or "",
-                                        time_slot=session.get("time_slot", "morning"),
-                                        stage_role="room_bystander"
-                                    )
-                                    spawned["spot_and_posture"] = micro.get("spot_and_posture", "")
-                                    spawned["active_prop"] = micro.get("active_prop", "")
-                                    curr_npcs.append(spawned)
-                                    curr_npc_names.add(sp_name.lower())
-                    session["current_npcs"] = curr_npcs
-                    db.update_session(session["id"], current_npcs_json=json.dumps(curr_npcs))
-                except Exception as e:
-                    log.warning("Failed spawning scheduled_roles in generate_opening_scene: %s", e)
-
-            # Pre-stage living district/campus bystanders + crowd_state on Turn 0 for public non-crisis hooks
-            if session.get("id") and arch_key != "in_media_res":
+            # Pre-stage living district/campus bystanders + crowd_state on Turn 0 for public non-crisis hooks.
+            tac_mode_now = str(getattr(tac_obj, "mode", "none") or "none").lower() if tac_obj is not None else "none"
+            if session.get("id") and arch_key != "in_media_res" and tac_mode_now != "active_skirmish":
                 try:
                     from mechanics.characters.rosters.population_seeder import is_population_seeding_supported
                     from mechanics.world.presence.presence_resolver import resolve_node_presence
@@ -365,120 +367,48 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
                 except Exception as e:
                     log.warning("Opening bystander presence staging warning: %s", e)
 
-            init_p = hook_context.get("initial_physical_state") or {}
-            if init_p and session.get("id"):
-                try:
-                    from mechanics.characters.physical_state import upsert_actor_physical_state
-                    for p_entry in party:
-                        p_char = p_entry[0] if isinstance(p_entry, (tuple, list)) else p_entry
-                        if isinstance(p_char, dict) and p_char.get("name"):
-                            upsert_actor_physical_state(session["id"], p_char["name"], init_p)
-                except Exception as e:
-                    log.warning("Failed applying initial_physical_state in generate_opening_scene: %s", e)
-
-            st_prop = hook_context.get("starting_prop")
-            if st_prop and party:
-                lead_uid = None
-                first_elem = party[0]
-                if isinstance(first_elem, (tuple, list)) and len(first_elem) >= 1 and isinstance(first_elem[0], dict):
-                    lead_uid = first_elem[0].get("user_id")
-                elif isinstance(first_elem, (tuple, list)) and len(first_elem) >= 2 and isinstance(first_elem[1], int):
-                    lead_uid = first_elem[1]
-                elif isinstance(first_elem, dict):
-                    lead_uid = first_elem.get("user_id")
-                if lead_uid and isinstance(st_prop, dict) and st_prop.get("name"):
-                    try:
-                        already_granted = str(session.get("opening_starting_prop_name") or "").strip().lower() == str(st_prop["name"]).strip().lower()
-                        if not already_granted:
-                            db.add_item(
-                                user_id=lead_uid,
-                                name=st_prop["name"],
-                                item_type=st_prop.get("item_type", "tool"),
-                                effect=st_prop.get("effect", ""),
-                                force=True
-                            )
-                            session["opening_starting_prop_name"] = st_prop["name"]
-                            if session.get("id"):
-                                db.update_session(session["id"], extra={"opening_starting_prop_name": st_prop["name"]})
-                    except Exception as e:
-                        log.warning("Failed adding starting_prop to inventory in generate_opening_scene: %s", e)
             return cur_d, cur_m, sug_loc, locked_nid
 
     curr_day, curr_min, suggested_loc, locked_opening_node_id = await adb(
         _prepare_opening_scene_db_bundle, suggested_loc
     )
-    hook_focal_point = hook_context.get("focal_point", "")
-    initial_phys = hook_context.get("initial_physical_state") or {}
-
-    visual_cues = hook_context.get("visual_cues", "")
+    tac_result = getattr(eff_hydrated, "tactical", None)
+    hook_focal_point = str(
+        (getattr(tac_result, "cover_prop", "") if tac_result is not None else "")
+        or hook_context.get("focal_point")
+        or session.get("focal_point")
+        or ""
+    )
+    initial_phys = dict(
+        getattr(eff_hydrated, "initial_physical_state", None)
+        or hook_context.get("initial_physical_state")
+        or {}
+    )
+    visual_cues = str(
+        getattr(eff_hydrated, "sanitized_visual_cues", "")
+        or hook_context.get("visual_cues")
+        or ""
+    )
     if visual_cues:
         session["opening_visual_cues"] = visual_cues
+    opening_weather_policy = str(hook_context.get("weather_policy") or "live").strip().lower() or "live"
+    session["weather_policy"] = opening_weather_policy
 
     time_prompt_block = format_llm_time_context(curr_day, curr_min, scen_key, session=session)
 
-    phys_anchor = build_physical_prompt_block(session, party, is_combat=is_in_combat(session), is_nsfw=is_nsfw_scenario(scenario))
+    phys_anchor = build_physical_prompt_block(session, party, is_combat=False, is_nsfw=is_nsfw_scenario(scenario))
 
-
-
-    if arch_key == "hub_launchpad":
-
-        choice_directive = (
-
-            "OPENING CHOICE DIRECTIVE (HUB LAUNCHPAD):\n"
-
-            "- Opening Narrative: Establish the lively hub atmosphere, distinct notable NPCs present, local rumors, and ambient opportunities.\n"
-
-            "- Generate 4 diverse, character-tailored choices:\n"
-
-            "  1. A clear forward action or onward departure heading toward the primary local rumor or regional destination.\n"
-
-            "  2. Direct social engagement (speaking with a notable NPC present about current developments or rumors).\n"
-
-            "  3. Environmental/information gathering (checking contract boards, scanning records, assessing the crowd).\n"
-
-            "  4. A free roleplay/preparation action (stat: 'NONE', requirement: 0) such as checking gear, ordering drinks, or observing quietly."
-
-        )
-
-    elif arch_key == "in_media_res":
-
-        choice_directive = (
-
-            "OPENING CHOICE DIRECTIVE (IN MEDIA RES - HIGH TENSION CRISIS):\n"
-
-            "- Opening Narrative: Plunge directly into the immediate high-stakes crisis with danger unfolding right now.\n"
-
-            "- Generate 4 distinct tactical responses adapted to the character's class/skills:\n"
-
-            "  1. Direct confrontation or decisive offensive counter-measure against the imminent threat.\n"
-
-            "  2. Tactical defensive maneuver, barrier deployment, or safeguarding a vulnerable point/ally.\n"
-
-            "  3. Environmental exploitation, repositioning, or agile flanking/evasion.\n"
-
-            "  4. A rapid assessment or quick survival action tailored to the immediate predicament."
-
-        )
-
-    else:
-
-        choice_directive = (
-
-            "OPENING CHOICE DIRECTIVE (DELVE THRESHOLD - FRONTIER EXPLORATION):\n"
-
-            "- Opening Narrative: Establish the character's arrival at this unique frontier site/ruin threshold, setting the sensory atmosphere and the mystery ahead.\n"
-
-            "- Generate 4 distinct, immersive choices tailored to the environment and the character's specific class/abilities:\n"
-
-            "  1. Direct breach or entry into the threshold tailored to the site's unique features.\n"
-
-            "  2. Specialized environmental investigation or sensory/arcane/mechanical appraisal using character skills.\n"
-
-            "  3. Tactical perimeter scouting, hazard bypass, or stealth pathing around the entryway.\n"
-
-            "  4. A free orientation action (stat: 'NONE', requirement: 0) reviewing maps, steadying equipment, or securing the retreat route."
-
-        )
+    party_dicts = [
+        p[0] if isinstance(p, (tuple, list)) and p and isinstance(p[0], dict) else p
+        for p in (party or ())
+        if isinstance(p, (dict, tuple, list)) and (isinstance(p, dict) or (p and isinstance(p[0], dict)))
+    ]
+    hook_prompt_sections = build_opening_prompt_sections(
+        hook_context, eff_hydrated, session=session, party=party_dicts
+    )
+    choice_directive = build_opening_choice_directive(
+        hook_context, eff_hydrated, session=session, scen_key=scen_key
+    )
 
 
 
@@ -531,6 +461,7 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
         f"{temporal_mandate}"
         f"OPENING INCITING INCIDENT [{arch_title}]: {hook_text}\n"
         f"ARCHETYPE DIRECTIVE: {arch_directive}\n\n"
+        f"{hook_prompt_sections}\n\n"
         f"{vocation_lens_line}"
         f"{focal_line}"
         f"{visual_line}"
@@ -580,7 +511,7 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
 
     if isinstance(result, dict) and is_location_engine_enabled(scen_key):
         s_nar = (result.get("narrative") or result.get("outcome_narrative") or "").strip()
-        if hook_context.get("is_explicit_hook") and locked_opening_node_id and suggested_loc:
+        if (hook_context.get("is_explicit_hook") or hook_context.get("location_node_id")) and locked_opening_node_id and suggested_loc:
             loc_to_reconcile = suggested_loc
         else:
             loc_to_reconcile = result.get("location") or suggested_loc
@@ -606,7 +537,7 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
                 if scenario_data.is_anomalous_incursions_scenario(scen_key) and not db.get_player_properties(session["id"]):
                     db.grant_or_relocate_starter_quarters(session["id"], anom_starting_fac or "public_agency")
                 init_loc = res_deep.get("location") or suggested_loc or ""
-                if hook_context.get("is_explicit_hook") and locked_opening_node_id:
+                if (hook_context.get("is_explicit_hook") or hook_context.get("location_node_id")) and locked_opening_node_id:
                     init_node_id = locked_opening_node_id
                 else:
                     init_node_id = db.resolve_node_id_from_location(session["id"], init_loc) if init_loc else None
@@ -724,6 +655,7 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
             )
         if visual_cues and not res_deep.get("visual_cues"):
             res_deep["visual_cues"] = visual_cues
+        res_deep["weather_policy"] = opening_weather_policy
 
 
 
@@ -976,7 +908,32 @@ async def generate_opening_scene(session: dict, party: list) -> OpeningScene:
 
     if isinstance(res_deep, dict):
 
+        tac_obj_post = getattr(eff_hydrated, "tactical", None)
+        if (
+            tac_obj_post is not None
+            and str(getattr(tac_obj_post, "mode", "") or "").lower() == "active_skirmish"
+            and getattr(tac_obj_post, "enemies", None)
+            and not session.get("nearby_enemies")
+            and not scenario_data.is_non_combat_scenario(scen_key)
+        ):
+            session["nearby_enemies"] = [dict(en) for en in tac_obj_post.enemies if isinstance(en, dict)]
+
         res_deep = game_engine.sync_hostile_entities(res_deep, session)
+
+        if not existing_sq and tac_obj_post is not None:
+            pending_tc_delta = int(getattr(tac_obj_post, "threat_clock_delta_pending", 0) or 0)
+            if pending_tc_delta > 0 and session.get("id"):
+                try:
+                    from mechanics.narrative.quests.threat_clock import apply_opening_hook_threat_clock_delta
+                    await adb(
+                        apply_opening_hook_threat_clock_delta,
+                        int(session["id"]),
+                        pending_tc_delta,
+                        current_day=int(curr_day),
+                        current_minute=int(curr_min),
+                    )
+                except Exception as _tc_err:
+                    log.warning("apply_opening_hook_threat_clock_delta failed in generate_opening_scene: %s", _tc_err)
 
         active_enemies = game_engine.get_active_enemies(session) or game_engine.get_active_enemies(res_deep)
 

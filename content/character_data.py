@@ -47,10 +47,14 @@ STAT_EFFECTS = {
 BASE_STAT_VALUE = 1
 POINT_BUY_POOL = 5
 
-# Hard ceiling on any single stat. Enforced at character creation (point-buy)
-# and at level-up (spending a pending stat point) -- a stat can never be
-# pushed past this value by any means.
+# Hard ceiling on any single normal stat. Enforced at character creation
+# (point-buy) and at level-up (spending a pending stat point). A single
+# character may permanently ascend one stat to APEX_STAT_VALUE (11) at
+# Level >= APEX_MIN_LEVEL for APEX_POINT_COST pending points.
 MAX_STAT_VALUE = 10
+APEX_STAT_VALUE = 11
+APEX_POINT_COST = 2
+APEX_MIN_LEVEL = 15
 
 import re
 import json
@@ -591,8 +595,12 @@ def get_starter_gear_by_class(
 
 
 def get_starting_items(scenario: str = "fantasy", char_class: str = "", starting_faction: str = "") -> list:
-    scen_classes = get_class_templates(scenario)
-    class_info = scen_classes.get(char_class)
+    raw_templates = load_class_templates()
+    key = _resolve_template_scenario_key(scenario, raw_templates)
+    class_info = (raw_templates.get(scenario) or {}).get(char_class) or (raw_templates.get(key) or {}).get(char_class)
+    if not class_info:
+        scen_classes = get_class_templates(scenario)
+        class_info = scen_classes.get(char_class)
     if not class_info:
         try:
             from mechanics.items.anomalous_gear import get_all_anomalous_faction_classes
@@ -600,15 +608,19 @@ def get_starting_items(scenario: str = "fantasy", char_class: str = "", starting
         except Exception:
             pass
     if not class_info:
-        raw_templates = load_class_templates()
-        key = _resolve_template_scenario_key(scenario, raw_templates)
-        class_info = (raw_templates.get(scenario) or {}).get(char_class) or (raw_templates.get(key) or {}).get(char_class)
-    if not class_info:
         all_templates = get_all_class_templates()
         class_info = all_templates.get(char_class)
     if not class_info:
         scen_classes = get_class_templates("fantasy")
         class_info = scen_classes.get(char_class, {})
+
+    raw_items = class_info.get("starting_items", []) if isinstance(class_info, dict) else []
+    items = []
+    for entry in raw_items:
+        if isinstance(entry, (list, tuple)) and len(entry) >= 4:
+            items.append((entry[0], entry[1], entry[2], int(entry[3])))
+    if items:
+        return items
 
     try:
         from content.scenario_data import is_anomalous_incursions_scenario
@@ -618,21 +630,10 @@ def get_starting_items(scenario: str = "fantasy", char_class: str = "", starting
                 infer_anomalous_faction_from_class,
             )
             eff_fac = starting_faction or infer_anomalous_faction_from_class(char_class) or "public_agency"
-            anom_items = list(get_anomalous_faction_starting_items(scenario, eff_fac))
-            raw_items = class_info.get("starting_items", [])
-            for entry in raw_items:
-                if isinstance(entry, (list, tuple)) and len(entry) >= 4 and str(entry[1]).lower() in ("tool", "quest"):
-                    anom_items.append((entry[0], entry[1], entry[2], int(entry[3])))
-            return anom_items
+            return list(get_anomalous_faction_starting_items(scenario, eff_fac))
     except Exception:
         pass
-
-    raw_items = class_info.get("starting_items", [])
-    items = []
-    for entry in raw_items:
-        if isinstance(entry, (list, tuple)) and len(entry) >= 4:
-            items.append((entry[0], entry[1], entry[2], int(entry[3])))
-    return items or CUSTOM_CLASS_STARTING_ITEMS
+    return CUSTOM_CLASS_STARTING_ITEMS
 
 
 
@@ -915,21 +916,29 @@ STARTING_GOLD = 15
 # ------------------------------------------------------------- progression
 MAX_LEVEL = 50
 
-# XP awarded per action outcome tier, before the Intelligence multiplier.
+# XP awarded per action outcome tier.
 # Under Fail-Forward, failure and catastrophe provide meaningful experience
 # as characters learn from friction and adversity.
 XP_REWARDS = {
-    "crit_success": 25,
-    "success": 18,
-    "fail": 10,
-    "crit_fail": 15,
+    "crit_success": 35,
+    "success": 25,
+    "fail": 15,
+    "crit_fail": 20,
 }
-XP_PER_LEVEL = 100          # xp needed to go from level N to N+1 is N * XP_PER_LEVEL
+XP_PER_LEVEL = 100          # legacy compatibility constant; canonical curve is xp_needed_for_level()
+
+
+def xp_needed_for_level(level: int) -> int:
+    """Delegate canonical brisk Level 1-50 XP curve to `mechanics.attributes`."""
+    from mechanics.attributes import xp_needed_for_level as _xp_needed
+
+    return _xp_needed(level)
 
 
 def xp_multiplier(intelligence: int) -> float:
-    """Higher INT means you learn faster from everything you do."""
-    return 1.0 + 0.06 * intelligence
+    """XP gain is uniform across all builds (INT XP tax removed)."""
+    _ = intelligence
+    return 1.0
 
 
 # NOTE: stats may ONLY increase via a pending stat point earned from leveling
@@ -940,14 +949,16 @@ def xp_multiplier(intelligence: int) -> float:
 
 
 # ------------------------------------------------------------- derived stats
-def derive_hp(endurance: int) -> int:
-    return 200 + endurance * 100
+def derive_hp(endurance: int, level: int = 1) -> int:
+    from mechanics.attributes import derive_hp as _derive_hp
+
+    return _derive_hp(endurance, level)
 
 
-def derive_mp(endurance: int, intelligence: int | None = None) -> int:
-    if intelligence is None:
-        return 50 + int(endurance) * 25
-    return 50 + int(intelligence) * 20 + int(endurance) * 5
+def derive_mp(endurance: int, intelligence: int | None = None, level: int = 1) -> int:
+    from mechanics.attributes import derive_mp as _derive_mp
+
+    return _derive_mp(endurance, intelligence, level)
 
 
 calculate_max_hp = derive_hp
@@ -955,11 +966,15 @@ calculate_max_mp = derive_mp
 
 
 def hp_regen(endurance: int) -> int:
-    return max(1, endurance)
+    from mechanics.attributes import derive_regen as _derive_regen
+
+    return _derive_regen(endurance, 1)[0]
 
 
 def mp_regen(endurance: int, intelligence: int = 1) -> int:
-    return max(1, (int(intelligence) // 2) + (int(endurance) // 4))
+    from mechanics.attributes import derive_regen as _derive_regen
+
+    return _derive_regen(endurance, intelligence)[1]
 
 
 def inventory_capacity(strength: int, bonus_slots: int = 0) -> int:
@@ -1065,9 +1080,10 @@ def parse_equipment_metadata(item: dict) -> dict:
 
 def reconcile_character_outcomes(char: dict, outcome: dict, is_non_combat: bool = False, allow_mp_loss: bool = True, allow_gold_loss: bool = True) -> dict:
     """Deterministically validates and bounds HP/MP/Gold deltas and status effects reported by LLM or engine."""
-    max_hp = char.get("max_hp", derive_hp(char.get("end_", 1)))
+    c_lvl = max(1, int(char.get("level") or 1))
+    max_hp = char.get("max_hp", derive_hp(char.get("end_", 1), c_lvl))
     _raw_max_mp = char.get("max_mp")
-    max_mp = _raw_max_mp if _raw_max_mp is not None else derive_mp(char.get("end_") or 1, char.get("int_") or 1)
+    max_mp = _raw_max_mp if _raw_max_mp is not None else derive_mp(char.get("end_") or 1, char.get("int_") or 1, c_lvl)
     
     current_hp = char.get("hp", max_hp)
     current_mp = char.get("mp", max_mp)
@@ -1152,18 +1168,57 @@ ACTIVITY_STATUS_TAGS = frozenset({
 
 _NON_CONDITION_STATUS_TAGS = ATTENDANCE_STATUS_TAGS | ACTIVITY_STATUS_TAGS
 
+_EXEMPT_STATUS_CATEGORIES: frozenset[str] = frozenset({
+    "meal", "drink", "social", "intimate", "weather",
+})
+_EXEMPT_CONSUMABLE_SLOTS: frozenset[str] = frozenset({
+    "meal", "drink", "elixir", "coating", "narrative",
+})
+_EXEMPT_STATUS_NAMES: frozenset[str] = frozenset({
+    "study fatigue", "mental burnout", "refreshed mind",
+    "well-fed", "refreshed", "focused", "tipsy", "drunk",
+    "drowsy", "loosened", "relaxed & warm", "scent-masked", "pheromone aura",
+})
+_COATING_STATUS_RE = re.compile(r"^[a-z]+\s+(?:coating|imbue)$", re.IGNORECASE)
+
+
+def _is_slot_exempt_status(eff: Any) -> bool:
+    """Return True if a status entry is exempt from sanitize_status_effects()'s `max_count` cap."""
+    if isinstance(eff, dict):
+        cat_low = str(eff.get("category") or "").strip().lower()
+        if cat_low in _EXEMPT_STATUS_CATEGORIES:
+            return True
+        if str(eff.get("duration_type") or "").strip().lower() == "minutes":
+            return True
+        meta = eff.get("metadata") if isinstance(eff.get("metadata"), dict) else {}
+        if meta.get("expires_at_minute") is not None:
+            return True
+        if str(meta.get("consumable_slot") or "").strip().lower() in _EXEMPT_CONSUMABLE_SLOTS:
+            return True
+        if bool(meta.get("is_weapon_coating")):
+            return True
+        clean_name = re.sub(r"\s*\[.*?\]", "", str(eff.get("name") or "")).strip().lower()
+        if "aroused" in clean_name or clean_name in _EXEMPT_STATUS_NAMES:
+            return True
+        if _COATING_STATUS_RE.match(clean_name):
+            return True
+        return False
+    if isinstance(eff, str):
+        clean_s = re.sub(r"\s*\[.*?\]", "", eff).strip().lower()
+        if "aroused" in clean_s or clean_s in _EXEMPT_STATUS_NAMES:
+            return True
+        if re.search(r"\[\d+\s*(?:min|m)\]", eff, re.IGNORECASE):
+            return True
+        if _COATING_STATUS_RE.match(clean_s):
+            return True
+    return False
+
+
 def sanitize_status_effects(effects: list, max_words: int = 3, max_count: int = 4) -> list:
-    """Filters out bloated narrative status-effect logs and caps the list length.
+    """Filters out bloated narrative status-effect logs and caps transient status length.
 
-    Supports both legacy string status tags (e.g. 'Bleeding [2 turns]') and structured
-    StatusEffectInstance dicts (e.g. {'name': 'Bleeding', 'remaining_duration': 2, ...}).
-    Valid status effects are short RPG condition tags of 1-3 words. Anything longer is treated
-    as a narrative action log and discarded.
-
-    Args:
-        effects:   Raw list returned by the LLM or combat pipeline.
-        max_words: Maximum number of words allowed in a single status tag (default 3).
-        max_count: Maximum number of active status effects to keep (default 4).
+    Slotted consumable, minute-timed, meal/drink/social/intimate/weather, weapon coating,
+    classroom effort, and Aroused statuses are exempt from `max_count`.
     """
     if not isinstance(effects, list):
         return []
@@ -1177,7 +1232,7 @@ def sanitize_status_effects(effects: list, max_words: int = 3, max_count: int = 
                 continue
             if name.lower() in _NON_CONDITION_STATUS_TAGS:
                 continue
-            base_s = re.sub(r"\s*\[\d+\s*(?:turns?|min)\]", "", name, flags=re.IGNORECASE).strip()
+            base_s = re.sub(r"\s*\[.*?\]", "", name).strip()
             if len([w for w in base_s.split() if w != "/"]) > max_words:
                 continue
             # Deduplicate by name (case-insensitive)
@@ -1200,8 +1255,8 @@ def sanitize_status_effects(effects: list, max_words: int = 3, max_count: int = 
         # Reject non-condition attendance, scene-presence, or activity tags
         if s.lower() in _NON_CONDITION_STATUS_TAGS:
             continue
-        # Reject entries with more than max_words words (ignoring [N turns] or [N min] duration brackets)
-        base_s = re.sub(r"\s*\[\d+\s*(?:turns?|min)\]", "", s, flags=re.IGNORECASE).strip()
+        # Reject entries with more than max_words words (ignoring modifier/duration brackets)
+        base_s = re.sub(r"\s*\[.*?\]", "", s).strip()
         if len([w for w in base_s.split() if w != "/"]) > max_words:
             continue
         # Deduplicate (case-insensitive)
@@ -1211,4 +1266,13 @@ def sanitize_status_effects(effects: list, max_words: int = 3, max_count: int = 
         ):
             continue
         cleaned.append(s)
-    return cleaned[:max_count]
+
+    result: list = []
+    regular_kept = 0
+    for entry in cleaned:
+        if _is_slot_exempt_status(entry):
+            result.append(entry)
+        elif regular_kept < max_count:
+            result.append(entry)
+            regular_kept += 1
+    return result

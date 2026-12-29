@@ -911,6 +911,11 @@ const PhoneDmsApp = ({
                                 ⚡ {t('codex.special_agent', 'Special Agent')}
                               </span>
                             )}
+                            {c.anomalous_npc_tag === 'folklore_local' && (
+                              <span className="text-[8.5px] px-1 py-0.5 rounded bg-amber-950/70 text-amber-200 border border-amber-700/50 font-semibold uppercase shrink-0">
+                                ⛩️ {t('codex.spirit_resident_tag', 'Spirit Resident')}
+                              </span>
+                            )}
                             {c.anomalous_npc_tag === 'civilian' && (
                               <span className="text-[8.5px] px-1 py-0.5 rounded bg-slate-900/80 text-slate-300 border border-slate-700/60 font-semibold uppercase shrink-0">
                                 {t('codex.civilian', 'Civilian')}

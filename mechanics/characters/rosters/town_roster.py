@@ -2,14 +2,19 @@ from __future__ import annotations
 """
 Town Commercial, Civic & Student Part-Time Roster Mechanics for Hikayat High School Scenarios.
 
-Provides:
-1. 24 persistent Town Characters (20 Adult Citizens + 4 Contact-Eligible Out-of-School Youth Peers)
-   spanning Commercial Shopkeepers/Clerks, Civic/Transit/Safety Officers, and Regular Commuters/Neighbors.
-2. Family kinship links connecting 4 Town Citizens directly to Campus Student lineages.
-3. 6 alternating Student Part-Time Shift assignments (Mon/Wed/Fri or Tue/Thu 17:00–21:30 + 1 Weekend day 12:00–17:00),
-   with strict 21:30/22:00 youth curfew handoff and automatic yield for active player appointments or party outings.
-4. On-shift Shop Clerk resolution for `merchant.py` (including 10% "Classmate Hookup" discount at >= 40 affinity).
-5. Idempotent retroactive seeding of `loc_transit_plaza` (`Commuter Station & Civic Plaza`) for existing saves.
+DEPRECATED (Legacy-Save-Only for hardcoded town citizen seeding):
+New campaigns across all 11 scenarios no longer seed `TOWN_CITIZEN_TEMPLATES` via
+`generate_town_roster()`; commercial and civic staff are provisioned dynamically from
+`content/json/world/venue_profiles.json` via `venue_seeder.py`, and ambient patrons come
+from `zone_pool_seeder.py`.
+
+Active runtime helpers retained here:
+1. `STUDENT_PART_TIME_SPECS`, `assign_student_part_time_shifts`, `get_student_part_time_spec`,
+   and `is_student_on_part_time_shift` (part-time shift schedules & curfew/date/in_party handoffs).
+2. `get_active_shop_clerk_for_location` (on-shift clerk lookup including 10% "Classmate Hookup" discount).
+3. `remap_town_node_for_scenario`, `get_town_format_kwargs`, and `ensure_high_school_transit_plaza_seeded`.
+4. Read-only schedule/activity helpers and `TOWN_CITIZEN_TEMPLATES` / `generate_town_roster`
+   strictly for backwards compatibility with pre-cutover saves.
 """
 from typing import Any, Dict, List, Optional
 
@@ -769,7 +774,7 @@ def get_town_format_kwargs(session_id: int, scen_key: str = "high_school_drama")
 
 
 def get_expected_town_roster_count(scen_key: str = "high_school_drama") -> int:
-    """Returns the expected Town character count (30 in SFW; 32 in NSFW)."""
+    """DEPRECATED (Legacy-Save-Only): Returns the historical Town template count (30 in SFW; 32 in NSFW)."""
     from content import scenario_data
     is_nsfw = scenario_data.is_nsfw_scenario(scen_key)
     return sum(1 for tmpl in TOWN_CITIZEN_TEMPLATES if is_nsfw or not tmpl.get("nsfw_only"))
@@ -1089,8 +1094,11 @@ def generate_town_roster(
     player_gender: str = "",
 ) -> List[Dict[str, Any]]:
     """
-    Deterministically generates the Town Commercial, Civic & Youth Peer characters
-    (30 in SFW; 32 in NSFW), weaving 4 family kinship links directly into Campus Student lineages.
+    DEPRECATED (Legacy-Save-Only): Hardcoded Town Commercial, Civic & Youth Peer roster builder.
+
+    New campaigns do not invoke this builder; commercial/civic venues are staffed via
+    `venue_profiles.json` + `venue_seeder.py` and ambient crowds via `zone_pool_seeder.py`.
+    Retained strictly for backwards compatibility with pre-cutover saves and legacy tests.
     """
     from content import scenario_data
     from mechanics.characters.races import normalize_race
@@ -2089,11 +2097,38 @@ def get_active_shop_clerk_for_location(
     if not target_venue:
         return None
 
+    from db.social.roster_adapters import slugify_npc_id
+    from mechanics.characters.rosters.employment_policy import (
+        collect_excluded_special_agent_keys,
+        is_special_agent_npc,
+    )
     from mechanics.characters.rosters.school_roster import ensure_school_directory_exists
+    from mechanics.world.presence.anchor_schedule import _is_inactive_staff
     from mechanics.world.presence.calendar_schedule_ctx import build_calendar_schedule_context, is_winter_season
 
-    roster = list(ensure_school_directory_exists(sess) or [])
+    roster = list(
+        (db.get_school_roster(session_id) if db.is_in_readonly_uow() else ensure_school_directory_exists(sess))
+        or []
+    )
     world_roster_rows = db.get_world_roster(session_id, include_legacy_rosters=False) or []
+    excl_ids, excl_names = collect_excluded_special_agent_keys(session_id, sess)
+    inactive_wr_keys: set[str] = set()
+    for wr_row in world_roster_rows:
+        if not isinstance(wr_row, dict) or not _is_inactive_staff(wr_row):
+            continue
+        wr_id = str(wr_row.get("npc_id") or "").strip().lower()
+        wr_nm = str(wr_row.get("name") or "").strip().lower()
+        if wr_id:
+            inactive_wr_keys.add(wr_id)
+            s_id = slugify_npc_id(wr_id)
+            if s_id:
+                inactive_wr_keys.add(s_id)
+        if wr_nm:
+            inactive_wr_keys.add(wr_nm)
+            s_nm = slugify_npc_id(wr_nm)
+            if s_nm:
+                inactive_wr_keys.add(s_nm)
+
     curr_day, curr_min, _ = db.get_session_time(session_id)
     safe_min = int(curr_min or 480) % 1440
     cal_ctx = build_calendar_schedule_context(
@@ -2110,17 +2145,35 @@ def get_active_shop_clerk_for_location(
     campus_seed_rows = [
         r for r in world_roster_rows
         if str(r.get("origin") or "").strip().lower() == "campus_seed"
-        and str(r.get("staff_status") or "active").strip().lower() == "active"
+        and not _is_inactive_staff(r)
+        and not is_special_agent_npc(r)
     ]
     for entry in roster + campus_seed_rows:
+        e_id = str(entry.get("npc_id") or "").strip().lower()
+        e_slug = slugify_npc_id(e_id or entry.get("name"))
+        e_nm = str(entry.get("name") or "").strip().lower()
+        if (
+            is_special_agent_npc(entry)
+            or e_id in excl_ids
+            or e_slug in excl_ids
+            or slugify_npc_id(e_nm) in excl_ids
+            or e_nm in excl_names
+            or e_id in inactive_wr_keys
+            or e_slug in inactive_wr_keys
+            or e_nm in inactive_wr_keys
+        ):
+            continue
         pt_spec = is_student_on_part_time_shift(entry, curr_day, safe_min, session_id=session_id, calendar_ctx=cal_ctx)
         if pt_spec and remap_town_node_for_scenario(pt_spec["venue_node_id"], scen_key) == target_venue:
             char_id = 0
             if user_id:
                 ch = db.get_character(user_id, session_id=session_id)
                 char_id = int(ch.get("id", 0)) if ch else 0
-            contact = db.get_contact(session_id, entry["name"], character_id=char_id)
-            affinity = int((contact or {}).get("relationship_score") or entry.get("affinity_score") or 0)
+            contact = db.get_contact(session_id, entry.get("npc_id") or entry["name"], character_id=char_id)
+            if not contact:
+                contact = db.get_contact(session_id, entry["name"], character_id=char_id)
+            rel_score = contact.get("relationship_score") if isinstance(contact, dict) else None
+            affinity = int(rel_score) if rel_score is not None else int(entry.get("affinity_score") or 0)
             has_discount = affinity >= 40
             b_info = entry.get("basic_info") if isinstance(entry.get("basic_info"), dict) else {}
             grade_lbl = str(entry.get("grade") or b_info.get("grade") or "Student").strip()

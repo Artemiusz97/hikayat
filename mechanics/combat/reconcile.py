@@ -2,12 +2,15 @@ from __future__ import annotations
 """
 Post-LLM combat reconciliation, defeat routing, loot distribution, and session state cleanup.
 """
+import hashlib
 import logging
 import random
-from typing import Any, Dict, List, Optional
+import re
+from typing import Any, Dict, List, Mapping, Optional
 
 import db
 from content import scenario_data
+from mechanics.attributes import compute_catchup_xp_mult, evaluate_attribute_passives
 from mechanics.system.text_bounds import MAX_CHOICE_LABEL_LEN, truncate_on_word_boundary
 from .formulas import (
     calculate_opposed_dc,
@@ -40,6 +43,191 @@ def _check_feral_hunt(
     if not any(is_feral_spirit_pack_enemy(de) for de in (dead_enemies or [])):
         return ()
     return (mod,)
+
+_CASTER_DROP_ARCHETYPES: frozenset[str] = frozenset({
+    "Caster",
+    "Psionic Alien",
+    "Netrunner Spec-Op",
+    "Cognitohazard Caster",
+})
+
+_CASTER_TITLE_TOKENS: tuple[str, ...] = (
+    "caster", "mage", "wizard", "sorcerer", "warlock", "shaman",
+    "netrunner", "psion", "lich", "archmage", "necromancer",
+    "witch", "hag", "chemist", "technomancer", "cleric", "priest",
+    "druid", "occultist",
+)
+
+_CASTER_TITLE_RE: re.Pattern[str] = re.compile(
+    r"\b(?:" + "|".join(re.escape(t) for t in _CASTER_TITLE_TOKENS) + r")\b"
+)
+
+_ELEM_THEME_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\b(?:pyro|flame\b|fire\b|inferno|ember)"), "fire"),
+    (re.compile(r"\b(?:frost|ice\b|cryo|blizzard|glacier)"), "ice"),
+    (re.compile(r"\b(?:storm|thunder|lightning|volt|shock|netrunner|emp\b)"), "electric"),
+    (re.compile(r"\b(?:venom|plague|poison|acid\b|chemist|hag\b|blight\b)"), "bio"),
+    (re.compile(r"\b(?:shadow|void\b|necromanc|lich\b|blood|dark\b|abyss)"), "dark"),
+    (re.compile(r"\b(?:holy\b|radiant|solar|seraph|cleric\b|priest\b)"), "holy"),
+    (re.compile(r"\b(?:psion|psychic|mind\b|neural|cognito)"), "psychic"),
+    (re.compile(r"\b(?:water\b|tidal|hydro)"), "water"),
+    (re.compile(r"\b(?:wind\b|gale\b|aero)"), "wind"),
+    (re.compile(r"\b(?:earth\b|stone\b|terra)"), "earth"),
+)
+
+_ART_THEME_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\b(?:psion|mind\b|neural|illusion|mirage)"), "noetics"),
+    (re.compile(r"\b(?:necromanc|lich\b|curse\b|hex\b|bane\b|blight\b|hag\b)"), "bane"),
+    (re.compile(r"\b(?:shaman\b|summon|conjurer|druid\b|caller\b)"), "calling"),
+    (re.compile(r"\b(?:cleric\b|priest\b|warden\b|abjurer\b|healer\b|paladin\b)"), "bastion"),
+    (re.compile(r"\b(?:chemist|alchemist|chrono|transmuter|flux\b)"), "flux"),
+)
+
+_AFFIX_TO_ELEMENT: Dict[str, str] = {
+    "Volatile": "fire",
+    "Overclocked": "electric",
+    "Vampiric": "dark",
+    "Corrosive": "bio",
+    "Grounded": "earth",
+    "Hydro-Shielded": "water",
+    "Tempest-Wreathed": "wind",
+    "Phasing": "arcane",
+}
+
+
+def _is_caster_enemy(enemy: Mapping[str, Any]) -> bool:
+    if bool(enemy.get("is_caster")):
+        return True
+    arch = str(enemy.get("archetype") or "").strip()
+    if arch in _CASTER_DROP_ARCHETYPES:
+        return True
+    arch_low = arch.lower()
+    name_low = str(enemy.get("name") or "").lower()
+    if _CASTER_TITLE_RE.search(arch_low) or _CASTER_TITLE_RE.search(name_low):
+        return True
+    if str(enemy.get("intent_code") or "").strip().lower() == "magic" or bool(enemy.get("telegraphed_overcast")):
+        return True
+    if enemy.get("spells") or enemy.get("spell_ids") or enemy.get("spell_art") or enemy.get("art"):
+        return True
+    wp = enemy.get("weapon_profile")
+    if isinstance(wp, Mapping) and (
+        int(wp.get("matk_bonus", 0) or 0) > 0
+        or "magical" in (wp.get("damage_types") or {})
+    ):
+        return True
+    return False
+
+
+def _resolve_caster_theme(enemy: Mapping[str, Any], spell_mode: str) -> tuple[str, str]:
+    from mechanics.magic.spells.arts import canonicalize_art
+    from mechanics.system.elements import resolve_canonical_element
+
+    raw_elem = enemy.get("element") or enemy.get("spell_element") or enemy.get("damage_type")
+    if not raw_elem and isinstance(enemy.get("telegraphed_overcast"), Mapping):
+        raw_elem = enemy["telegraphed_overcast"].get("element")
+    if not raw_elem and isinstance(enemy.get("telegraphed_skill"), Mapping):
+        raw_elem = enemy["telegraphed_skill"].get("element")
+    if not raw_elem and isinstance(enemy.get("weapon_profile"), Mapping):
+        dtypes = enemy["weapon_profile"].get("damage_types")
+        if isinstance(dtypes, Mapping):
+            for k in dtypes:
+                if str(k).lower() not in ("physical", "magical", "ballistic", "slashing", "piercing", "bludgeoning"):
+                    raw_elem = str(k)
+                    break
+    if not raw_elem:
+        for afx in (enemy.get("affixes") or ()):
+            if str(afx) in _AFFIX_TO_ELEMENT:
+                raw_elem = _AFFIX_TO_ELEMENT[str(afx)]
+                break
+
+    name_low = str(enemy.get("name") or "").lower()
+    arch_low = str(enemy.get("archetype") or "").lower()
+    corpus = f"{name_low} {arch_low} {str(enemy.get('essence') or '').lower()}"
+    if not raw_elem:
+        for pat, elem_val in _ELEM_THEME_RULES:
+            if pat.search(corpus):
+                raw_elem = elem_val
+                break
+    if not raw_elem:
+        raw_elem = "electric" if spell_mode == "tech_protocol" else "arcane"
+
+    elem = resolve_canonical_element(str(raw_elem))
+
+    raw_art = enemy.get("art") or enemy.get("spell_art")
+    if not raw_art and isinstance(enemy.get("telegraphed_overcast"), Mapping):
+        raw_art = enemy["telegraphed_overcast"].get("art")
+    if raw_art:
+        art = canonicalize_art(str(raw_art))
+    elif elem == "psychic" or arch_low == "psionic alien":
+        art = "noetics"
+    else:
+        art = "conduit"
+        for pat, art_val in _ART_THEME_RULES:
+            if pat.search(name_low):
+                art = art_val
+                break
+
+    return art, elem
+
+
+def _roll_caster_spellbook_drops(
+    session: Optional[Dict[str, Any]],
+    dead_enemies: List[Any],
+    llm_outcome: Dict[str, Any],
+    scen_key: str,
+) -> List[Dict[str, Any]]:
+    from mechanics.magic.spells.arts import resolve_spell_system_mode
+    from mechanics.magic.spells.procedural import generate_procedural_spellbook_item
+
+    spell_mode = resolve_spell_system_mode(scen_key)
+    if spell_mode not in ("arcane", "tech_protocol"):
+        return []
+
+    fallback_dicts: Dict[str, Dict[str, Any]] = {}
+    for entry in (llm_outcome.get("_dead_enemies") or ()):
+        if isinstance(entry, dict) and entry.get("name"):
+            fallback_dicts[str(entry["name"]).strip().lower()] = entry
+
+    sess_id = int((session or {}).get("id") or 0)
+    turn_count = int((session or {}).get("turn_count") or 0)
+
+    drops: List[Dict[str, Any]] = []
+    for raw_de in dead_enemies:
+        de: Optional[Mapping[str, Any]] = None
+        if isinstance(raw_de, Mapping):
+            de = raw_de
+        elif isinstance(raw_de, str):
+            de = fallback_dicts.get(raw_de.strip().lower())
+        if not isinstance(de, Mapping) or not _is_caster_enemy(de):
+            continue
+
+        tier_rank = int(de.get("tier_rank") or 2)
+        rank_low = str(de.get("rank") or "").strip().lower()
+        is_boss = bool(de.get("is_boss")) or rank_low in ("boss", "miniboss") or tier_rank >= 4
+        is_elite = bool(de.get("is_elite")) or rank_low == "elite" or tier_rank == 3
+        if not (is_boss or is_elite):
+            continue
+
+        seed_str = f"caster_drop:{sess_id}:{turn_count}:{de.get('id') or ''}:{de.get('name') or ''}:{scen_key}"
+        if not is_boss:
+            digest = hashlib.sha256(seed_str.encode("utf-8")).digest()
+            roll = int.from_bytes(digest[:4], "big") / 4294967296.0
+            if roll >= 0.40:
+                continue
+
+        drop_tier = 1 if (bool(de.get("is_boss")) or rank_low == "boss" or tier_rank >= 5) else 2
+        art, elem = _resolve_caster_theme(de, spell_mode)
+        sb_item = generate_procedural_spellbook_item(
+            scenario=scen_key,
+            tier=drop_tier,
+            art=art,
+            element=elem,
+            seed=seed_str,
+        )
+        if isinstance(sb_item, dict) and sb_item.get("item_type") == "Spellbook":
+            drops.append(sb_item)
+    return drops
+
 
 def award_post_combat_auto_loot(
     session: Dict[str, Any],
@@ -127,24 +315,67 @@ def award_post_combat_auto_loot(
         if proj_hp > 0:
             living_chars.append(c_dict)
 
-    for c_dict in living_chars:
+    caster_spellbook_drops = _roll_caster_spellbook_drops(session, dead_enemies, llm_outcome, scen_key)
+
+    for idx_lc, c_dict in enumerate(living_chars):
         p_nm = str(c_dict["name"]).strip()
         p_lvl = max(1, int(c_dict.get("level", 1) or 1))
-        p_luk = int(c_dict.get("luk", c_dict.get("luk_", 5)) or 5)
+        from mechanics.combat.attributes import compute_effective_special_modifiers
+        _loot_uid = c_dict.get("user_id")
+        _pre_eq_map = session.get("_preloaded_equipment_by_uid") if isinstance(session, Mapping) else None
+        _loot_eq: list[Any] = []
+        if _loot_uid and isinstance(_pre_eq_map, Mapping):
+            try:
+                _eq_r = _pre_eq_map.get(int(_loot_uid))
+                if isinstance(_eq_r, Mapping):
+                    _loot_eq = [dict(v) for v in _eq_r.values() if isinstance(v, Mapping)]
+                elif isinstance(_eq_r, (list, tuple)):
+                    _loot_eq = [dict(v) for v in _eq_r if isinstance(v, Mapping)]
+            except (TypeError, ValueError):
+                _loot_eq = []
+        if not _loot_eq and isinstance(c_dict.get("equipped_items"), (list, tuple)):
+            _loot_eq = [dict(v) for v in c_dict["equipped_items"] if isinstance(v, Mapping)]
+        _sc_loot = c_dict.get("_spirit_court_stat_bonuses") if isinstance(c_dict.get("_spirit_court_stat_bonuses"), Mapping) else None
+        _spec_loot = compute_effective_special_modifiers(c_dict, _loot_eq, spirit_court_bonuses=_sc_loot)
+        _eff_loot = _spec_loot.get("effective") or c_dict
+        _base_loot = c_dict.get("_base_stats") if isinstance(c_dict.get("_base_stats"), Mapping) else (_spec_loot.get("base") or c_dict)
+        p_luk = max(1, int(_eff_loot.get("LUK", c_dict.get("luk", c_dict.get("luk_", 1))) or 1))
+        luk_bp_mods = evaluate_attribute_passives(_eff_loot, _base_loot, actor_role="player", is_non_combat=False)["combat_mods"]
+        uncommon_loot_b = float(luk_bp_mods.get("uncommon_loot_weight_bonus", 0.0) or 0.0)
+        rare_loot_b = float(luk_bp_mods.get("rare_loot_weight_bonus", 0.0) or 0.0)
+        mythic_loot_b = float(luk_bp_mods.get("mythic_loot_weight_bonus", 0.0) or 0.0)
 
         drops: List[Dict[str, Any]] = []
+        if idx_lc == 0 and caster_spellbook_drops:
+            drops.extend(caster_spellbook_drops)
         try:
-            cons = generate_random_consumable(scenario=scen_key, party_level=p_lvl)
+            cons = generate_random_consumable(scenario=scen_key, party_level=p_lvl, context="combat")
             if isinstance(cons, dict) and cons.get("name"):
                 drops.append(cons)
         except Exception:
             pass
 
-        equip_chance = 0.25 + max(0, p_luk - 5) * 0.02 + (0.15 if len(dead_enemies) > 1 or max_tier < 3 else 0.0)
-        if random.random() < min(0.75, equip_chance):
+        equip_chance = (
+            0.25
+            + max(0, p_luk - 5) * 0.02
+            + uncommon_loot_b * 0.50
+            + rare_loot_b * 0.50
+            + mythic_loot_b * 0.40
+            + (0.15 if len(dead_enemies) > 1 or max_tier < 3 else 0.0)
+        )
+        if random.random() < min(0.85, equip_chance):
             try:
                 eq_slot = random.choice(("Main Weapon", "Armor", "Accessory 1", "Gloves", "Shoes"))
-                eq_tier = max_tier if random.random() < 0.5 else (1 if p_lvl >= 10 else (2 if p_lvl >= 5 else 3))
+                tier_upgrade_roll = random.random()
+                base_eq_tier = max_tier if tier_upgrade_roll < 0.5 else (1 if p_lvl >= 10 else (2 if p_lvl >= 5 else 3))
+                if mythic_loot_b > 0.0 and random.random() < mythic_loot_b:
+                    eq_tier = 1
+                elif rare_loot_b > 0.0 and random.random() < rare_loot_b:
+                    eq_tier = max(1, min(2, base_eq_tier))
+                elif uncommon_loot_b > 0.0 and random.random() < uncommon_loot_b:
+                    eq_tier = max(1, base_eq_tier - 1)
+                else:
+                    eq_tier = base_eq_tier
                 eq = generate_random_equipment(scenario=scen_key, slot=eq_slot, tier=eq_tier)
                 if isinstance(eq, dict) and eq.get("name"):
                     drops.append(eq)
@@ -397,6 +628,23 @@ def reconcile_combat_results(
     dead_enemy_dicts_rec = precomputed.get("dead_enemy_dicts") or []
     surrendered_enemy_dicts_rec = precomputed.get("surrendered_enemy_dicts") or []
     total_xp_gain = precomputed.get("xp_gain", 0)
+    if total_xp_gain > 0 and not precomputed.get("_catchup_xp_applied"):
+        lead_lvl_xp = 1
+        if party and party[0]:
+            p0_xp = party[0][0] if isinstance(party[0], (tuple, list)) else party[0]
+            if isinstance(p0_xp, dict):
+                lead_lvl_xp = max(1, int(p0_xp.get("level", 1) or 1))
+        elif isinstance(precomputed.get("player_stats"), dict):
+            lead_lvl_xp = max(1, int(precomputed["player_stats"].get("level", 1) or 1))
+        slain_levels = [
+            int(d["level"])
+            for d in list(dead_enemy_dicts_rec) + list(surrendered_enemy_dicts_rec)
+            if isinstance(d, dict) and d.get("level") and not d.get("requires_non_lethal_subdue")
+        ]
+        if slain_levels:
+            avg_catchup = sum(compute_catchup_xp_mult(lead_lvl_xp, fl) for fl in slain_levels) / len(slain_levels)
+            if avg_catchup > 1.0:
+                total_xp_gain = int(round(total_xp_gain * avg_catchup))
     if dead_enemies or dead_enemy_dicts_rec:
         _dead_hook_entries: List[Any] = []
         _seen_dead_hook_low: set[str] = set()
@@ -1045,7 +1293,7 @@ def reconcile_combat_results(
         awarded_items = award_post_combat_auto_loot(
             session,
             party,
-            dead_enemies,
+            dead_enemy_dicts_rec or dead_enemies,
             llm_outcome,
             confiscated=confiscate_anomalous_loot,
             killed_non_hostiles_count=len(killed_non_hostiles),

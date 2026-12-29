@@ -986,6 +986,7 @@ def _classify_turn_partners(
             "anal_give": "anal_give",
             "anal_receive": "anal_receive",
             "anal_mutual": "anal_give",
+            "round_two": "foreplay_nongenital",
             "kiss": "foreplay_nongenital",
             "foreplay": "foreplay_nongenital",
             "flirt": "foreplay_nongenital",
@@ -1032,8 +1033,8 @@ def _classify_turn_partners(
 
                 p_cl = {
                     "act_type": mapped_type,
-                    "player_stimulated": sub_intent in ("intercourse", "oral_receive", "oral_mutual", "manual_receive", "anal_receive"),
-                    "partner_stimulated": (not turn_off_hit) and (sub_intent in ("intercourse", "oral_give", "oral_mutual", "manual_give", "anal_give")),
+                    "player_stimulated": sub_intent in ("intercourse", "oral_receive", "oral_mutual", "manual_receive", "manual_mutual", "anal_receive", "anal_mutual"),
+                    "partner_stimulated": (not turn_off_hit) and (sub_intent in ("intercourse", "oral_give", "oral_mutual", "manual_give", "manual_mutual", "anal_give", "anal_mutual")),
                     "sensitive_spot_matched": spot_matched,
                     "matched_spot": matched_spot,
                     "turn_off_triggered": turn_off_hit,
@@ -1191,6 +1192,7 @@ def _evaluate_partner_turn_modifiers(
                 has_bystanders=eff_has_bystanders,
                 partner_count=eff_partner_count,
                 partner_current_excitement=int(n_d_a.get("meter", 0) or 0),
+                player_char=player_char,
             )
         partner_pref_mods[n_k_a] = pref_res
         for disc_rec in pref_res.get("discoveries") or []:
@@ -1243,6 +1245,7 @@ def _apply_partner_excitement_updates(
     partner_satisfaction_map: Optional[Dict[str, str]] = None,
     satisfaction_discoveries: Optional[List[Dict[str, str]]] = None,
     allow_clumsy_transition: bool = False,
+    allow_clumsy_delta: bool = False,
 ) -> Tuple[List[str], bool]:
     """Updates each partner's excitement delta, meter, multi-climax reset, satisfaction roll, and status label."""
     newly_climaxed_partners: List[str] = []
@@ -1296,7 +1299,7 @@ def _apply_partner_excitement_updates(
                 n_d["aroused_turns"] = max(0, n_d["aroused_turns"] - 1)
             if n_d["turn_off_strikes"] >= 2 or (action_check_margin is not None and action_check_margin <= -5):
                 any_turn_off_terminated = True
-        elif not action_succeeded:
+        elif not action_succeeded and not (allow_clumsy_delta and cl.get("partner_stimulated")):
             n_delta = 0
         elif cl["partner_stimulated"]:
             n_d["idle_turns"] = 0
@@ -1304,13 +1307,20 @@ def _apply_partner_excitement_updates(
             base_n = 14 if refractory_downgraded else (18 if act_type in ("penetrative", "anal_give", "anal_receive", "oral_give", "oral_mutual") else 14)
             n_anat_mult = float(partner_anatomy_mods.get(n_k, {}).get("partner_multiplier", 1.0))
             n_pref_mult = float(pref_mod_n.get("partner_multiplier", 1.0))
-            n_delta = calculate_excitement_delta(
+            if is_female_npc and int(n_d.get("climaxes_count", 0) or 0) >= 1:
+                n_pref_mult *= 1.10
+            raw_n_delta = calculate_excitement_delta(
                 base_n,
                 n_d.get("endurance", 10),
                 sensitive_spot_bonus=cl["sensitive_spot_matched"],
                 event_arousal_multiplier=ev_arousal_mult,
                 anatomy_multiplier=n_anat_mult,
                 preference_multiplier=n_pref_mult,
+            )
+            n_delta = (
+                max(5, int(round(raw_n_delta * 0.5)))
+                if (not action_succeeded and allow_clumsy_delta)
+                else raw_n_delta
             )
         elif act_type == "foreplay_nongenital" and cl.get("sensitive_spot_matched") and (is_targeted_p or not any_named_in_act) and not male_npc_spent and not has_flow:
             cur_m = int(n_d.get("meter", 0) or 0)
@@ -1406,9 +1416,9 @@ def _apply_partner_excitement_updates(
             )
             partner_newly_climaxed = False
             if act_type != "foreplay_nongenital" and not male_npc_spent and not secondary_only:
-                if cl["partner_stimulated"] and (n_d["meter"] >= 100 or (n_d["meter"] >= 80 and explicit_partner_finisher)):
+                if cl["partner_stimulated"] and (n_d["meter"] >= 100 or (n_d["meter"] >= 75 and explicit_partner_finisher)):
                     partner_newly_climaxed = True
-                elif n_delta > 0 and n_d["meter"] >= 100 and not p_already_climaxed:
+                elif n_delta > 0 and n_d["meter"] >= 100 and (not p_already_climaxed or is_female_npc):
                     partner_newly_climaxed = True
 
             if partner_newly_climaxed:
@@ -1507,7 +1517,7 @@ def _resolve_climaxes_and_refractory(
     if male_spent:
         p_data["status"] = "💥 Climaxed (Spent)"
         p_data["just_climaxed"] = False
-    elif (p_data["meter"] >= 100 or (p_data["meter"] >= 80 and explicit_player_finisher)) and player_stimulated and act_type != "foreplay_nongenital":
+    elif (p_data["meter"] >= 100 or (p_data["meter"] >= 75 and explicit_player_finisher)) and player_stimulated and act_type != "foreplay_nongenital":
         player_newly_climaxed = True
         climax_st["player_climaxed"] = True
         p_data["climaxes_count"] = int(p_data.get("climaxes_count", 0) or 0) + 1
@@ -1789,7 +1799,12 @@ def compute_excitement_step(
     if refractory_downgraded:
         act_type = "foreplay_nongenital"
 
-    if not action_succeeded:
+    is_clumsy_act_switch = bool(
+        allow_clumsy_transition
+        and act_type not in ("", "none", "foreplay_nongenital")
+        and act_type != prev_last_act_str
+    )
+    if not action_succeeded and not is_clumsy_act_switch:
         for _cl_sup in partner_classifications.values():
             if not _cl_sup.get("turn_off_triggered"):
                 _cl_sup["player_stimulated"] = False
@@ -1910,7 +1925,7 @@ def compute_excitement_step(
 
     p_delta = 0
     any_turn_off_step = any(cl.get("turn_off_triggered") for cl in partner_classifications.values())
-    if not action_succeeded:
+    if not action_succeeded and not (is_clumsy_act_switch and player_stimulated and not any_turn_off_step):
         p_delta = 0
     elif male_spent:
         p_delta = 0
@@ -1918,12 +1933,17 @@ def compute_excitement_step(
         p_data["idle_turns"] = 0
         p_data["aroused_turns"] = 3
         base_p = 18 if act_type in ("penetrative", "anal_give", "anal_receive", "oral_receive", "oral_mutual") else 14
-        p_delta = calculate_excitement_delta(
+        raw_p_delta = calculate_excitement_delta(
             base_p,
             p_data.get("endurance", 10),
             event_arousal_multiplier=_ev_arousal_mult,
             anatomy_multiplier=p_anatomy_mult,
             preference_multiplier=p_pref_mult,
+        )
+        p_delta = (
+            max(5, int(round(raw_p_delta * 0.5)))
+            if (not action_succeeded and is_clumsy_act_switch)
+            else raw_p_delta
         )
     elif has_flow and is_warmup_beat and not any_turn_off_step:
         p_data["idle_turns"] = 0
@@ -1992,6 +2012,7 @@ def compute_excitement_step(
         partner_satisfaction_map=partner_satisfaction_map,
         satisfaction_discoveries=triggered_intimate_discoveries,
         allow_clumsy_transition=allow_clumsy_transition,
+        allow_clumsy_delta=is_clumsy_act_switch,
     )
 
     # Re-evaluate unsatisfied partners dynamically if premature finish was active

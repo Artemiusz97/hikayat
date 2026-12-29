@@ -417,7 +417,12 @@ def build_zone3_social_directives(
             if h_line:
                 lines.append(h_line)
 
-        if prof is not None and not is_child_npc and not is_child_player and anom_tag not in ("anomaly", "anomaly_entity") and not clear_req and comp_state not in ("cold_shoulder", "walked_away", "focus_on_road"):
+        _z3_phys = (sess.get("_physical_state") or sess.get("physical_state") or {}) if isinstance(sess, Mapping) else {}
+        _z3_flow = _z3_phys.get("intimacy_flow") if isinstance(_z3_phys, Mapping) and isinstance(_z3_phys.get("intimacy_flow"), Mapping) else {}
+        _z3_stage = str(_z3_flow.get("stage") or "").strip().upper()
+        _z3_exc_active = bool((_z3_phys.get("excitement") or {}).get("active")) if isinstance(_z3_phys, Mapping) and isinstance(_z3_phys.get("excitement"), Mapping) else False
+        _in_active_s3_s5 = _z3_stage in ("S3", "S4", "S5") or _z3_exc_active
+        if prof is not None and not _in_active_s3_s5 and not is_child_npc and not is_child_player and anom_tag not in ("anomaly", "anomaly_entity") and not clear_req and comp_state not in ("cold_shoulder", "walked_away", "focus_on_road"):
             v_line = _build_provocative_voice_line(
                 safe_p,
                 prof,
@@ -427,6 +432,43 @@ def build_zone3_social_directives(
             )
             if v_line:
                 lines.append(v_line)
+
+        if not _in_active_s3_s5 and anom_tag not in ("anomaly", "anomaly_entity"):
+            stature_line = _build_npc_stature_cue_line(
+                safe_p,
+                p_name,
+                rec=rec if isinstance(rec, Mapping) else None,
+                session=sess,
+                scen_key=scen_key,
+            )
+            if stature_line:
+                lines.append(stature_line)
+
+    _z3_phys_pl = (sess.get("_physical_state") or sess.get("physical_state") or {}) if isinstance(sess, Mapping) else {}
+    _z3_flow_pl = _z3_phys_pl.get("intimacy_flow") if isinstance(_z3_phys_pl, Mapping) and isinstance(_z3_phys_pl.get("intimacy_flow"), Mapping) else {}
+    _z3_in_intimate = str(_z3_flow_pl.get("stage") or "").strip().upper() in ("S3", "S4", "S5") or (
+        bool((_z3_phys_pl.get("excitement") or {}).get("active"))
+        if isinstance(_z3_phys_pl, Mapping) and isinstance(_z3_phys_pl.get("excitement"), Mapping)
+        else False
+    )
+    if not _z3_in_intimate:
+        _pl_char_z3 = meta.get("acting_char") if isinstance(meta.get("acting_char"), Mapping) else None
+        if _pl_char_z3 is None and isinstance(sess, Mapping):
+            _pl_list_z3 = sess.get("party") or sess.get("players")
+            if isinstance(_pl_list_z3, list) and _pl_list_z3:
+                _p0_z3 = _pl_list_z3[0]
+                _pl_char_z3 = _p0_z3[0] if isinstance(_p0_z3, (list, tuple)) and _p0_z3 and isinstance(_p0_z3[0], Mapping) else (_p0_z3 if isinstance(_p0_z3, Mapping) else None)
+        if _pl_char_z3 is None and isinstance(meta.get("party"), list) and meta["party"]:
+            _pm0 = meta["party"][0]
+            _pl_char_z3 = _pm0[0] if isinstance(_pm0, (list, tuple)) and _pm0 and isinstance(_pm0[0], Mapping) else (_pm0 if isinstance(_pm0, Mapping) else None)
+        if isinstance(_pl_char_z3, Mapping):
+            _apt_z3_line = _build_player_non_combat_aptitude_cue_line(
+                _pl_char_z3,
+                _pl_char_z3.get("equipped_items") or _pl_char_z3.get("inventory"),
+                scen_key,
+            )
+            if _apt_z3_line:
+                lines.append(_apt_z3_line)
 
     brushoffs = list(meta.get("_social_brushoff_npcs") or ())
     if brushoffs:
@@ -474,15 +516,401 @@ def build_zone3_social_directives(
     return "[SOCIAL & VOICE DIRECTIVES]:\n" + "\n".join(lines) + "\n"
 
 
+def _build_player_non_combat_aptitude_cue_line(
+    char: Mapping[str, Any] | None,
+    equipped_items: Any = None,
+    scenario: str = "",
+) -> str:
+    """Emit at most one compact zero-digit Zone-3 qualitative cue for active non-combat flavor flags."""
+    if not isinstance(char, Mapping) or not char:
+        return ""
+    try:
+        from content.scenario_data import is_non_combat_scenario
+        from mechanics.attributes import evaluate_attribute_passives
+        from mechanics.combat.attributes import compute_effective_special_modifiers
+
+        eq_list = [
+            it for it in (equipped_items or ())
+            if isinstance(it, Mapping) and (it.get("equipped") or it.get("is_equipped") or "equipped" not in it)
+        ]
+        spec = compute_effective_special_modifiers(char, eq_list)
+        eff_st = spec.get("effective") or {}
+        base_st = char.get("_base_stats") if isinstance(char.get("_base_stats"), Mapping) else (spec.get("base") or {})
+        nc_mods = evaluate_attribute_passives(
+            eff_st,
+            base_st,
+            actor_role="player",
+            is_non_combat=is_non_combat_scenario(str(scenario or char.get("scenario") or "")),
+        ).get("non_combat_mods") or {}
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return ""
+
+    flag_phrases: list[tuple[str, str]] = [
+        ("physical_challenge_dominance", "commanding physical ease"),
+        ("mundane_labor_effortless", "effortless physical endurance"),
+        ("awkward_scene_disengage", "graceful exits from tense moments"),
+        ("effortless_timing", "effortless timing and poise"),
+        ("auto_spot_contradictions", "quick to spot contradictions"),
+        ("early_mood_shift_read", "attuned to subtle mood shifts"),
+        ("effortless_motive_read", "uncanny read on motives"),
+        ("effortless_crowd_rapport", "natural crowd rapport"),
+        ("awkward_slip_recovery", "smooth recovery from awkward slips"),
+    ]
+    active_phrases = [phrase for key, phrase in flag_phrases if nc_mods.get(key)][:3]
+    if not active_phrases:
+        return ""
+    joined = ", ".join(active_phrases)
+    clean = re.sub(r"\[[A-Z0-9_]*JSON\]", "", joined, flags=re.IGNORECASE)
+    clean = re.sub(r"\d+", "", clean)
+    clean = " ".join(clean.split())
+    if not clean:
+        return ""
+    return f"- Player Aptitudes: {clean}."
+
+
+def _build_npc_stature_cue_line(
+    safe_name: str,
+    raw_name: str,
+    *,
+    rec: Mapping[str, Any] | None = None,
+    session: Mapping[str, Any] | None = None,
+    scen_key: str = "",
+) -> str:
+    """Emit a compact Zone-3 qualitative NPC stature cue with zero digits or JSON tags.
+
+    Respects `hidden_level_masked` cover masking until `secret_revealed` is true.
+    """
+    from mechanics.attributes import build_qualitative_actor_cue
+    from mechanics.social.conversation.social_profile import resolve_npc_intrinsic_profile_safe
+
+    npc_rec: dict[str, Any] = dict(rec) if isinstance(rec, Mapping) else {}
+    if not npc_rec and isinstance(session, Mapping):
+        raw_low = str(raw_name or "").strip().lower()
+        for cand in (session.get("current_npcs") or session.get("npcs_present") or ()):
+            if isinstance(cand, Mapping) and str(cand.get("name") or "").strip().lower() == raw_low:
+                npc_rec = dict(cand)
+                break
+    if not npc_rec.get("name"):
+        npc_rec["name"] = raw_name
+
+    intr_prof = resolve_npc_intrinsic_profile_safe(npc_rec, session=session, scenario=scen_key)
+    binfo = npc_rec.get("basic_info") if isinstance(npc_rec.get("basic_info"), Mapping) else {}
+    secret_rev = bool(npc_rec.get("secret_revealed") or binfo.get("secret_revealed"))
+    use_cover = bool(intr_prof.get("hidden_level_masked") and not secret_rev)
+    shown_stats = (intr_prof.get("cover_stats") if use_cover else None) or intr_prof.get("stats") or {}
+    shown_level = int((intr_prof.get("cover_level") if use_cover else None) or intr_prof.get("intrinsic_level") or 1)
+    role_label = str(npc_rec.get("role") or binfo.get("role") or "").strip()
+    raw_cue = build_qualitative_actor_cue(
+        shown_stats,
+        shown_level,
+        is_player=False,
+        role_label=role_label,
+    )
+    clean_cue = _sanitize_zone3_social_text(raw_cue)
+    clean_cue = re.sub(r"\[[A-Z0-9_]*JSON\]", "", clean_cue, flags=re.IGNORECASE)
+    clean_cue = re.sub(r"\d+", "", clean_cue)
+    clean_cue = " ".join(clean_cue.split())
+    if not clean_cue:
+        return ""
+    return f"- Presence ({safe_name}): {clean_cue}"
+
+
 def _strip_digits_for_combat_prose(raw: Any, fallback: str = "") -> str:
     """Strip raw numeric stat tokens, alphanumeric digits, `%`, and internal JSON tags for Zone-3 combat prose."""
     text = str(raw or "").strip()
-    text = re.sub(r"\[(?:ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON)\]", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\[(?:ITEM_JSON|GEAR_JSON|SPELLBOOK_JSON|CONSUMABLE_JSON)\]", "", text, flags=re.IGNORECASE)
     text = re.sub(r"\d+(?:\.\d+)?%?", "", text)
     text = text.replace("%", "")
     text = re.sub(r"\b(?:HP|MP|DC|INIT|DMG|GOLD)\b", "", text, flags=re.IGNORECASE)
     text = re.sub(r"\s{2,}", " ", text).strip(" :-,;.")
     return text or fallback
+
+
+def _match_action_for_party_char(
+    char: Mapping[str, Any],
+    actions: Sequence[Any] | None,
+    *,
+    single_party: bool,
+) -> Mapping[str, Any] | None:
+    """Find the matching turn action dict for a party character."""
+    if not actions:
+        return None
+    char_uid = char.get("user_id")
+    char_id = char.get("id")
+    char_name = str(char.get("name") or "").strip().lower()
+    for act in actions:
+        if not isinstance(act, Mapping):
+            continue
+        if char_uid is not None and act.get("user_id") is not None:
+            try:
+                if int(act["user_id"]) == int(char_uid):
+                    return act
+            except (TypeError, ValueError):
+                pass
+        if char_id is not None and act.get("character_id") is not None:
+            try:
+                if int(act["character_id"]) == int(char_id):
+                    return act
+            except (TypeError, ValueError):
+                pass
+        act_cname = str(act.get("character_name") or act.get("actor_name") or "").strip().lower()
+        if char_name and act_cname and char_name == act_cname:
+            return act
+    if single_party:
+        for act in actions:
+            if isinstance(act, Mapping):
+                return act
+    return None
+
+
+def build_zone3_magic_and_consumable_cues(
+    session: Mapping[str, Any] | None,
+    party: Sequence[Any] | None,
+    actions: Sequence[Any] | None = None,
+    current_npcs: Sequence[Any] | None = None,
+) -> str:
+    """Build volatile Zone-3 qualitative magic and consumable cues without digits, stats, or JSON tags."""
+    from game_engine.prompts.context import (
+        format_magic_context_cues,
+        format_qualitative_consumable_cues,
+    )
+    from mechanics.magic.spells import canonicalize_spell_id, get_actor_spell, get_spell
+
+    party_entries = list(party or ())
+    if not party_entries and isinstance(session, Mapping) and isinstance(session.get("party"), (list, tuple)):
+        party_entries = list(session["party"])
+
+    cue_lines: list[str] = []
+    seen_lines: set[str] = set()
+    single_party = len(party_entries) == 1
+
+    for idx, entry in enumerate(party_entries):
+        char = entry[0] if isinstance(entry, (tuple, list)) and entry else entry
+        if not isinstance(char, Mapping):
+            continue
+        eq_inv = (
+            entry[1]
+            if isinstance(entry, (tuple, list)) and len(entry) > 1 and isinstance(entry[1], list)
+            else (char.get("inventory") if isinstance(char.get("inventory"), list) else None)
+        )
+        matched_act = _match_action_for_party_char(char, actions, single_party=single_party)
+        active_spell: Mapping[str, Any] | None = None
+        active_cm = "standard"
+        active_imbue: str | None = None
+        if isinstance(matched_act, Mapping):
+            active_cm = str(matched_act.get("cast_mode") or "standard").strip().lower() or "standard"
+            raw_imbue = matched_act.get("imbue_element")
+            active_imbue = str(raw_imbue).strip().lower() if raw_imbue else None
+            raw_sid = str(matched_act.get("spell_id") or "").strip()
+            if raw_sid:
+                canon_sid = canonicalize_spell_id(raw_sid)
+                raw_sp = char.get("skill_progress")
+                sp_prog = raw_sp if isinstance(raw_sp, Mapping) else {}
+                proc_map = session.get("procedural_spells") if isinstance(session, Mapping) and isinstance(session.get("procedural_spells"), Mapping) else {}
+                active_spell = (
+                    get_actor_spell(canon_sid, sp_prog)
+                    or get_spell(canon_sid)
+                    or get_spell(raw_sid)
+                    or (proc_map.get(canon_sid) if isinstance(proc_map.get(canon_sid), Mapping) else None)
+                    or (proc_map.get(raw_sid) if isinstance(proc_map.get(raw_sid), Mapping) else None)
+                    or (matched_act.get("spell") if isinstance(matched_act.get("spell"), Mapping) else None)
+                )
+        magic_cue = format_magic_context_cues(
+            char,
+            session=session,
+            inventory=eq_inv,
+            spell=active_spell,
+            cast_mode=active_cm,
+            imbued_element=active_imbue,
+        )
+        if magic_cue and magic_cue not in seen_lines:
+            seen_lines.add(magic_cue)
+            cue_lines.append(magic_cue)
+
+        cons_cue = format_qualitative_consumable_cues(char, current_npcs if idx == 0 else None)
+        if cons_cue and cons_cue not in seen_lines:
+            seen_lines.add(cons_cue)
+            cue_lines.append(cons_cue)
+
+    if not party_entries and current_npcs:
+        npc_cons_cue = format_qualitative_consumable_cues(None, current_npcs)
+        if npc_cons_cue and npc_cons_cue not in seen_lines:
+            seen_lines.add(npc_cons_cue)
+            cue_lines.append(npc_cons_cue)
+
+    if not cue_lines:
+        return ""
+    return "[ACTIVE MAGIC & CONSUMABLE CUES]:\n" + "\n".join(cue_lines)
+
+
+def _build_combat_victory_quest_payoff_directive(
+    session: dict,
+    combat_report: Mapping[str, Any] | None,
+    *,
+    present_npc_names: Sequence[str] = (),
+    existing_directive_note: str = "",
+    actions: Sequence[Any] | None = None,
+    preloaded_quest_data: Mapping[str, Any] | None = None,
+    allow_db_fallback: bool = True,
+) -> str:
+    """Read-only pre-narration payoff for quest encounters (`resolve_quest_combat_outcome` remains sole DB mutator)."""
+    if not isinstance(session, dict) or not isinstance(combat_report, Mapping):
+        return ""
+    outcome = str(combat_report.get("outcome") or "").strip().lower()
+    if outcome not in ("victory", "parley_resolved"):
+        return ""
+    from mechanics.combat.simulation_room import is_session_in_combat_sim
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
+    from game_engine.quests.story_director import (
+        build_bounty_closure_payoff_directive,
+        build_chapter_wrap_up_payoff_directive,
+        build_quest_beat_payoff_directive,
+        build_quest_closure_payoff_directive,
+        resolve_genre_tone_bucket,
+        resolve_story_director_scene_gate,
+    )
+    from mechanics.narrative.quests.prologue_compiler import is_prologue_quest
+
+    if (
+        is_session_in_combat_sim(session)
+        or is_session_in_desire_room(session)
+        or resolve_story_director_scene_gate(session, actions) == "suppressed"
+    ):
+        return ""
+    for tag in ("[QUEST CLOSURE PAYOFF]", "[CHAPTER WRAP-UP PAYOFF]", "[BOUNTY CLOSURE PAYOFF]"):
+        if tag in (existing_directive_note or ""):
+            return ""
+    q_enc = session.get("_active_quest_encounter")
+    if not isinstance(q_enc, Mapping):
+        return ""
+    sid = int(session.get("id") or 0)
+    qid = str(q_enc.get("quest_id") or "").strip()
+    if not sid or not qid:
+        return ""
+    if isinstance(preloaded_quest_data, Mapping):
+        q = preloaded_quest_data.get("quest")
+        dos = preloaded_quest_data.get("dossier")
+        cur_ch = int(preloaded_quest_data.get("current_chapter") or session.get("current_chapter") or 1)
+    elif allow_db_fallback:
+        q = db.get_quest_by_id(sid, qid)
+        dos = db.get_quest_dossier(sid, qid)
+        cur_ch = int(session.get("current_chapter") or db.get_session_chapter(sid) or 1)
+    else:
+        return ""
+    if not isinstance(q, dict) or str(q.get("status") or "Active") != "Active" or not isinstance(dos, dict):
+        return ""
+
+    is_climax_boss = bool(q_enc.get("is_climax_boss"))
+    lead_id = str(q_enc.get("lead_id") or "").strip()
+    matched_lead: Mapping[str, Any] | None = None
+    if not is_climax_boss:
+        for ld in (dos.get("leads_graph") or ()):
+            if not isinstance(ld, Mapping):
+                continue
+            if not ld.get("encounter_roster"):
+                continue
+            if not lead_id or str(ld.get("lead_id") or "").strip() == lead_id:
+                matched_lead = ld
+                break
+        if matched_lead is None:
+            return ""
+
+    raw_tags = session.get("custom_tags")
+    tags = list(raw_tags) if isinstance(raw_tags, (list, tuple)) else None
+    tone_bucket = resolve_genre_tone_bucket(str(session.get("scenario") or "fantasy"), tags)
+    climax = dos.get("climax_spec") if isinstance(dos.get("climax_spec"), dict) else {}
+    q_title = str(q.get("title") or "Quest")
+    fallout = str(climax.get("climax_fallout_hook") or "").strip()
+    is_story = bool(q.get("is_story_quest") or q.get("quest_type") in ("Story Quest", "Main Quest"))
+    is_pro = is_prologue_quest(dos) or is_prologue_quest(q)
+    turn_in_mode = str(((dos.get("turn_in_rules") or {}) if isinstance(dos.get("turn_in_rules"), Mapping) else {}).get("mode") or "")
+
+    if not is_climax_boss and matched_lead is not None:
+        other_open_leads = any(
+            isinstance(ld, Mapping)
+            and ld is not matched_lead
+            and not ld.get("roster_cleared")
+            and str(ld.get("status") or "").lower() not in ("completed", "bypassed", "failed")
+            for ld in (dos.get("leads_graph") or ())
+        )
+        incomplete_main_stages = any(
+            isinstance(st, Mapping)
+            and not st.get("completed")
+            and str(st.get("status") or "").lower() not in ("completed", "bypassed")
+            for st in (climax.get("main_stages") or ())
+        )
+        is_concluding_bounty = bool(
+            not is_story
+            and not is_pro
+            and turn_in_mode == "in_field"
+            and not other_open_leads
+            and not incomplete_main_stages
+        )
+        if not is_concluding_bounty:
+            if "[QUEST BEAT PAYOFF]" in (existing_directive_note or "") and q_title.lower() in (existing_directive_note or "").lower():
+                return ""
+            stage_label = str(
+                matched_lead.get("title")
+                or matched_lead.get("label")
+                or matched_lead.get("lead_id")
+                or "Encounter Cleared"
+            )
+            reveal_txt = (
+                "The opposition yielded, opening a path forward."
+                if outcome == "parley_resolved"
+                else "The obstructing force fell, opening the way to the next lead."
+            )
+            next_st_lbl = ""
+            for st in (climax.get("main_stages") or ()):
+                if (
+                    isinstance(st, Mapping)
+                    and not st.get("completed")
+                    and str(st.get("status") or "").lower() not in ("completed", "bypassed")
+                ):
+                    next_st_lbl = str(st.get("stage_label") or st.get("label") or "").strip()
+                    break
+            return build_quest_beat_payoff_directive(
+                quest_title=q_title,
+                stage_label=stage_label,
+                reveal=reveal_txt,
+                next_pointer=next_st_lbl,
+                tone_bucket=tone_bucket,
+            )
+
+    if is_climax_boss and (is_story or is_pro):
+        return build_chapter_wrap_up_payoff_directive(
+            chapter=cur_ch,
+            quest_title=q_title,
+            outcome_kind=outcome,
+            fallout_summary=fallout or "The decisive clash breaks the crisis open.",
+            is_prologue=is_pro,
+            tone_bucket=tone_bucket,
+        )
+
+    if not is_story and turn_in_mode == "in_field":
+        client_name = str(q.get("client_npc") or "").strip()
+        present_low = {str(n or "").strip().lower() for n in (present_npc_names or ())}
+        return build_bounty_closure_payoff_directive(
+            quest_title=q_title,
+            client_name=client_name,
+            client_present=bool(client_name and client_name.lower() in present_low),
+            outcome_summary="The opposition yielded peacefully." if outcome == "parley_resolved" else "The opposition was defeated in the field.",
+            tone_bucket=tone_bucket,
+        )
+
+    fate = (
+        "The confrontation ended in a decisive truce."
+        if outcome == "parley_resolved"
+        else "The climax adversary fell decisively."
+    )
+    return build_quest_closure_payoff_directive(
+        quest_title=q_title,
+        fate_summary=fate,
+        fallout_hook=fallout,
+        tone_bucket=tone_bucket,
+    )
 
 
 def build_zone3_combat_terminal_directive(
@@ -977,7 +1405,54 @@ async def assemble_and_call_turn_llm(
         if trimmed_seasonal_cue
         else ""
     )
-    closing_reminder_str = prompt_layout.build_closing_reminder(session)
+    _cr_phys = (session.get("_physical_state") or session.get("physical_state") or {}) if isinstance(session, dict) else {}
+    _cr_flow = _cr_phys.get("intimacy_flow") if isinstance(_cr_phys, dict) and isinstance(_cr_phys.get("intimacy_flow"), dict) else {}
+    _cr_stage = str(_cr_flow.get("stage") or "").strip().upper()
+    _cr_in_int = bool(
+        _cr_stage in ("S3", "S4", "S5")
+        or (isinstance(_cr_phys, dict) and isinstance(_cr_phys.get("excitement"), dict) and _cr_phys["excitement"].get("active"))
+    )
+    closing_reminder_str = prompt_layout.build_closing_reminder(
+        session,
+        in_active_intimacy=_cr_in_int,
+        intimate_stage=_cr_stage,
+    )
+    _pre_cbt_rep_pa = (
+        pre_state.precomputed.get("combat_report")
+        if isinstance(getattr(pre_state, "precomputed", None), Mapping)
+        else None
+    )
+    _preloaded_cbt_quest_payoff: dict[str, Any] | None = None
+    if (
+        isinstance(_pre_cbt_rep_pa, Mapping)
+        and str(_pre_cbt_rep_pa.get("outcome") or "").strip().lower() in ("victory", "parley_resolved")
+        and isinstance(session, dict)
+        and isinstance(session.get("_active_quest_encounter"), Mapping)
+        and "[QUEST CLOSURE PAYOFF]" not in (directive_note or "")
+        and "[CHAPTER WRAP-UP PAYOFF]" not in (directive_note or "")
+        and "[BOUNTY CLOSURE PAYOFF]" not in (directive_note or "")
+    ):
+        from mechanics.combat.simulation_room import is_session_in_combat_sim as _is_cbt_sim_pa
+        from mechanics.intimacy.desire_room import is_session_in_desire_room as _is_desire_pa
+        from game_engine.quests.story_director import resolve_story_director_scene_gate as _sd_gate_pa
+
+        if not (
+            _is_cbt_sim_pa(session)
+            or _is_desire_pa(session)
+            or _sd_gate_pa(session, actions) == "suppressed"
+        ):
+            _q_enc_pa = session["_active_quest_encounter"]
+            _sid_pa = int(session.get("id") or 0)
+            _qid_pa = str(_q_enc_pa.get("quest_id") or "").strip()
+            if _sid_pa and _qid_pa:
+                def _load_cbt_payoff_bundle() -> dict[str, Any]:
+                    with db.ReadUnitOfWork():
+                        _q_pa = db.get_quest_by_id(_sid_pa, _qid_pa)
+                        _dos_pa = db.get_quest_dossier(_sid_pa, _qid_pa)
+                        _ch_pa = int(session.get("current_chapter") or db.get_session_chapter(_sid_pa) or 1)
+                        return {"quest": _q_pa, "dossier": _dos_pa, "current_chapter": _ch_pa}
+
+                _preloaded_cbt_quest_payoff = await adb(_load_cbt_payoff_bundle)
 
     def _assemble_user_prompt(prefix_str: str, seasonal_str: str, dlg_str: str) -> str:
         eff_seas = f"{seasonal_str.rstrip()}\n\n" if str(seasonal_str or "").strip() else ""
@@ -1022,11 +1497,30 @@ async def assemble_and_call_turn_llm(
         if isinstance(_pre_cbt_rep, Mapping) and str(_pre_cbt_rep.get("outcome") or "") not in ("", "ongoing"):
             if "[COMBAT TERMINAL DIRECTIVE" not in (directive_note or ""):
                 _z3_combat_term = build_zone3_combat_terminal_directive(_pre_cbt_rep)
+            _z3_cbt_payoff = _build_combat_victory_quest_payoff_directive(
+                session,
+                _pre_cbt_rep,
+                present_npc_names=present_npc_names,
+                existing_directive_note=directive_note or "",
+                actions=actions,
+                preloaded_quest_data=_preloaded_cbt_quest_payoff,
+                allow_db_fallback=False,
+            )
+            if _z3_cbt_payoff:
+                _z3_combat_term = "\n\n".join(p for p in (_z3_combat_term.strip(), _z3_cbt_payoff.strip()) if p)
         eff_z3_combat_term = f"{_z3_combat_term}\n" if _z3_combat_term else ""
+        _z3_magic_cons = build_zone3_magic_and_consumable_cues(
+            session,
+            party,
+            actions,
+            current_npcs=scene_npcs_for_prompt,
+        )
+        eff_z3_magic_cons = f"{_z3_magic_cons}\n\n" if _z3_magic_cons else ""
         return (
             f"{prefix_str}"
             f"{cal_transition_note}"
             f"{eff_seas}"
+            f"{eff_z3_magic_cons}"
             f"ACTIONS:\n{actions_text}\n{simultaneity_note}\n{directive_note}\n{eff_z3_combat_term}{eff_drive_note}{eff_z3_social}\n"
             f"{eff_dlg}"
             f"{ambush_req_note}"

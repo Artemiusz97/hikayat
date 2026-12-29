@@ -97,6 +97,27 @@ def get_location_archetype(primary_name: str, zone_name: str = "", scen_key: str
     if is_anomalous_incursions_scenario(scen_key):
         z_lower_anom = str(zone_name or "").strip().lower()
         combo_anom = f"{z_lower_anom} {p_lower}"
+        _is_spirit_realm_zone = any(
+            k in z_lower_anom
+            for k in (
+                "spirit", "inari", "myōbu", "myobu", "kayangan", "monsoon sanctum",
+                "ossuary", "myrrh enclave", "dusk confluence", "bleedwood",
+                "cloud-fang", "sunken lotus", "barrowlands", "graveyard moor",
+                "untamed spirit", "mist-drowned", "storm-riven",
+            )
+        )
+        if _is_spirit_realm_zone:
+            if any(k in p_lower for k in ("bazaar", "market", "alley", "arcade", "curio", "apothecary", "pasar malam")):
+                return ("Spirit Market & Craft", "🏮")
+            if any(k in p_lower for k in ("onsen", "tea-pavilion", "tea pavilion", "tea-house", "tea house", "villa", "cottage", "guest")):
+                return ("Spirit Sanctuary & Hearth", "🍵")
+            if any(k in p_lower for k in ("cavern", "grotto", "hollow", "mire", "bog", "fen", "sinkhole")):
+                return ("Natural Grotto & Fen", "💧")
+            if any(k in p_lower for k in ("shrine", "torii", "sanctum", "theater", "archive", "pavilion", "blade-yard", "embalming", "ossuary", "sanctuary", "istana")):
+                return ("Sacred Spirit Enclave", "⛩️")
+            if any(k in p_lower for k in ("barrow", "gallows", "hearse", "crag", "ridge", "ravine", "camp", "outpost", "causeway", "wharf", "bridge")):
+                return ("Spirit Frontier", "🌫️")
+            return ("Veiled Spirit Realm", "⛩️")
         if any(k in p_lower for k in ANOM_RIFT_KEYWORDS):
             return ("Anomaly & Containment Site", "🌀")
         if any(k in combo_anom for k in ANOM_AGENCY_FACILITY_KEYWORDS):
@@ -434,10 +455,27 @@ def _collect_base_merchant_types_for_location(location_str: str, scen_key: str =
         if any(k in target_lower for k in ("omikuji", "talisman stand", "carnival midway", "gift emporium", "duty-free", "campus bookstore", "bookstore", "curio", "campus co-op", "co-op")):
             if not any(s["type"] == "gift_merchant" for s in found):
                 found.append({"type": "gift_merchant", **MERCHANT_ARCHETYPES["gift_merchant"]})
-        if any(k in target_lower for k in ("bakery", "tavern", "inn", "saloon", "canteen", "refectory", "commissary", "mess hall", "food stall", "diner", "espresso", "roastery", "pour-over", "kitchenette", "skyline lounge", "ramen", "izakaya", "cafe", "café", "konbini", "convenience", "fish market", "carnival midway", "night market", "street food", "tea house", "garden terrace", "duty-free", "black bazaar")):
-            found.append({"type": "food_merchant", **MERCHANT_ARCHETYPES["food_merchant"]})
+        if any(k in target_lower for k in ("tavern", "saloon", "izakaya")) or re.search(r"\binn\b", target_lower):
+            if not any(s["type"] == "tavern_merchant" for s in found):
+                found.append({"type": "tavern_merchant", **MERCHANT_ARCHETYPES["tavern_merchant"]})
+        if any(k in target_lower for k in ("downtown diner", "family restaurant", "restaurant", "diner", "ramen", "steakhouse", "bistro")):
+            if not any(s["type"] == "restaurant_merchant" for s in found):
+                found.append({"type": "restaurant_merchant", **MERCHANT_ARCHETYPES["restaurant_merchant"]})
+        if any(k in target_lower for k in ("convenience store", "24-hour convenience", "konbini", "convenience", "mini-mart")):
+            if not any(s["type"] == "convenience_merchant" for s in found):
+                found.append({"type": "convenience_merchant", **MERCHANT_ARCHETYPES["convenience_merchant"]})
+        if any(k in target_lower for k in ("nightclub", "neon pulse", "vip lounge", "lounge bar", "cocktail bar")):
+            if not any(s["type"] == "nightclub_merchant" for s in found):
+                found.append({"type": "nightclub_merchant", **MERCHANT_ARCHETYPES["nightclub_merchant"]})
+        if any(k in target_lower for k in ("night market", "lantern night", "street bazaar", "night bazaar")):
+            if not any(s["type"] == "night_market_merchant" for s in found):
+                found.append({"type": "night_market_merchant", **MERCHANT_ARCHETYPES["night_market_merchant"]})
+        if any(k in target_lower for k in ("bakery", "canteen", "refectory", "commissary", "mess hall", "food stall", "espresso", "roastery", "pour-over", "kitchenette", "skyline lounge", "cafe", "café", "fish market", "carnival midway", "street food", "tea house", "garden terrace", "duty-free", "black bazaar")):
+            if not any(s["type"] == "food_merchant" for s in found):
+                found.append({"type": "food_merchant", **MERCHANT_ARCHETYPES["food_merchant"]})
         if any(k in target_lower for k in ("espresso", "roastery", "pour-over", "kitchenette", "skyline lounge", "cafe", "café", "canteen", "refectory", "commissary", "boba")):
-            found.append({"type": "cafe_merchant", **MERCHANT_ARCHETYPES["cafe_merchant"]})
+            if not any(s["type"] == "cafe_merchant" for s in found):
+                found.append({"type": "cafe_merchant", **MERCHANT_ARCHETYPES["cafe_merchant"]})
         if any(k in target_lower for k in ("black market", "pawn", "crimson masquerade", "black bazaar", "drifter enclave")):
             if not any(s["type"] == "weapon_merchant" for s in found):
                 found.append({"type": "weapon_merchant", **MERCHANT_ARCHETYPES["weapon_merchant"]})

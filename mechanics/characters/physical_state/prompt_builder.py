@@ -377,7 +377,10 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
                 if isinstance(a_val, dict):
                     m_pct = a_val.get("meter", 0)
                     m_st = a_val.get("status", "Warming Up")
-                    meter_parts.append(f"{a_name}: {m_pct}% ({m_st})")
+                    if a_val.get("just_climaxed") and int(m_pct or 0) < 100:
+                        meter_parts.append(f"{a_name}: Climax Reached (Hypersensitive)")
+                    else:
+                        meter_parts.append(f"{a_name}: {m_pct}% ({m_st})")
             if meter_parts:
                 lines.append(f"- Active Intimate Act: {last_act.upper()} | Excitement Meters: {' | '.join(meter_parts)}")
         lines.append(
@@ -392,6 +395,7 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
             "and the characters' current Excitement Meter percentages (only offer climax/finishing choices when a character's meter is high >= 70%, "
             "and allow natural transitions between acts/positions plus 1 natural pause/disengage option). "
             "If your prose loosens, pulls aside, puts back on, or removes any garment or accessory (outerwear, top, bottom, under_top, under_bottom, gloves, footwear, head, face) not already matching its state above, emit an @@META line: cloth: <Actor Name> | <slot>=<worn|disheveled|displaced|removed>. "
+            "If your prose shifts any character's posture or physical position (e.g., kneeling between thighs, lying on back, straddling lap, on hands and knees, leaning over, seated upright), emit an @@META line: pose: <Actor Name> | <concise posture>. "
             "STRICTLY FORBIDDEN: Do NOT offer free exit aftercare choices (`NONE | 0`) until the player character reaches climax (excitement: 100%); once all active partner(s) climax, one skill-checked `CHA` aftercare option may accompany continuation choices. "
             "NEVER splice quest objectives, bounties, clues, documents, or room investigation props into intimate choices, "
             "and NEVER prefix intimate choices with ⭐, 🎯, or ⚡. "
@@ -413,6 +417,19 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
         unsat_target_str = " and ".join(unsat_list) if unsat_list else "the partner"
         p_clim_map = climax_info.get("partner_climaxes") if isinstance(climax_info, dict) else None
         is_multi_partner_climax = isinstance(p_clim_map, dict) and len(p_clim_map) >= 2
+        _exc_act_map_pb = (exc_info.get("actors") if isinstance(exc_info, dict) and isinstance(exc_info.get("actors"), dict) else {}) or {}
+        player_just_climaxed = bool(
+            any(
+                isinstance(av, dict) and av.get("just_climaxed") and str(ak).strip().lower() in human_player_names
+                for ak, av in _exc_act_map_pb.items()
+            )
+        )
+        partner_just_climaxed = bool(
+            any(
+                isinstance(av, dict) and av.get("just_climaxed") and str(ak).strip().lower() not in human_player_names
+                for ak, av in _exc_act_map_pb.items()
+            )
+        )
         if player_peaked and premature_fin:
             if partner_dem:
                 lines.append(
@@ -425,6 +442,16 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
                     f"- POST-CLIMAX UNSATISFIED PARTNER: The player character finished first while {unsat_target_str} has not yet climaxed. "
                     f"In `next_choices`, dynamically offer options to tenderly please {unsat_target_str if unsat_list else 'her'} with hands/mouth or transition into warm aftercare."
                 )
+        elif (player_peaked or player_just_climaxed) and (partner_peaked or partner_just_climaxed):
+            lines.append(
+                "- MUTUAL CLIMAX REACHED: Both the player character and partner(s) have reached climax in this beat; "
+                "depict BOTH climaxes vividly (never omit the player character's release), then allow natural transition into aftercare or hypersensitive continuation if unsatisfied."
+            )
+        elif player_just_climaxed:
+            lines.append(
+                "- PLAYER CLIMAX REACHED (HYPERSENSITIVE): The player character has just reached climax in this beat; "
+                "depict their peak vividly and note lingering hypersensitive warmth as the scene continues naturally."
+            )
         elif partner_peaked and (not player_peaked or "hypersensitive ongoing" in ic_low_str):
             primacy_lead = (
                 "At least one NPC partner reached climax in the previous beat, but the player character has NOT finished yet!"

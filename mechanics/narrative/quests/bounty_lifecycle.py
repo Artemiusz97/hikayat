@@ -400,6 +400,10 @@ def dispatch_anomalous_mandatory_daily_bounty(
     """
     if not scenario_data.is_anomalous_incursions_scenario(scen_key):
         return None
+    if session_id:
+        from mechanics.narrative.quests.prologue_compiler import is_bounty_board_locked_for_prologue
+        if is_bounty_board_locked_for_prologue(db.get_session_meta(session_id) or {}):
+            return None
     arch = str(faction_archetype_key or "").strip().lower()
     if not arch or arch in ("freelancer", "student_freelancer"):
         return None

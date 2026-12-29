@@ -330,6 +330,7 @@ async def _execute_start_adventure_locked(
                 rear_texture=getattr(req, "rear_texture", None),
                 schedule_chapter_plan=True,
                 is_public=eff_is_public,
+                skip_prologue=bool(req.skip_prologue),
             )
         except LookupError as e:
             raise HTTPException(status_code=404, detail=str(e))

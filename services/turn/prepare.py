@@ -13,7 +13,7 @@ from content import scenario_data
 from mechanics.characters.rosters.origin_mode import is_child_player_profile
 from mechanics.world.locations.seeds import get_detailed_node_props
 from models.llm_schemas import _coerce_prop_action, _coerce_target_prop_slug
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 from .models import _get_turn_service, get_active_turn_timer, log, logger
 
 
@@ -55,6 +55,66 @@ def _safe_minute(val: Any, default: int = 480) -> int:
         return int(val)
     except (TypeError, ValueError):
         return default
+
+
+_STAT_CHECK_EDGE_KEYS: Dict[str, frozenset[str]] = {
+    "STR": frozenset({"athletics", "pe", "physical_club", "bold", "physical_presence", "intimidate", "intimidation"}),
+    "AGI": frozenset({"nimble_banter", "timing", "quick_escape", "curfew_evasion", "flee", "stealth", "disengagement"}),
+    "END": frozenset({"composure", "pushback", "anti_coercion"}),
+    "INT": frozenset({"clue", "research", "exam", "academic", "debate", "deduction"}),
+    "PER": frozenset({"PER", "detail", "examine", "lie_detect", "call_bluff", "vibe_read", "read_intent"}),
+    "CHA": frozenset({"persuade", "charm", "bluff", "social", "barter", "leadership", "clear_the_air"}),
+    "LUK": frozenset({"LUK", "wildcard"}),
+}
+
+
+def resolve_choice_check_edge(
+    choice: Mapping[str, Any],
+    stat_key: str,
+    check_edges: Mapping[str, int] | None,
+    *,
+    extra_category: str = "",
+) -> int:
+    """Resolve the active breakpoint/Apex check edge applicable to a choice without double-counting aliases."""
+    if not isinstance(check_edges, Mapping) or not check_edges:
+        return 0
+    allowed = _STAT_CHECK_EDGE_KEYS.get(stat_key, frozenset())
+    if not allowed:
+        return 0
+    tags: set[str] = {stat_key}
+    for fld in (
+        "intent",
+        "sub_intent",
+        "action_category",
+        "category",
+        "social_category",
+        "prop_action",
+        "choice_type",
+    ):
+        raw_v = str(choice.get(fld) or "").strip().lower()
+        if raw_v:
+            tags.add(raw_v)
+    if extra_category:
+        tags.add(str(extra_category).strip().lower())
+    if (
+        str(choice.get("action_category") or "").strip().lower() in ("social", "dialogue")
+        or str(choice.get("category") or "").strip().lower() in ("social", "dialogue")
+        or bool(choice.get("social_category"))
+        or str(choice.get("intent") or "").strip().lower().startswith("social")
+    ):
+        tags.add("social")
+    if choice.get("is_quest_action") or choice.get("quest_id"):
+        tags.add("clue")
+    if (
+        str(choice.get("prop_action") or "").strip().lower() in ("examine", "inspect", "search", "investigate")
+        or str(choice.get("intent") or "").strip().lower() in ("examine", "investigate")
+    ):
+        tags.add("examine")
+        tags.add("detail")
+    if choice.get("is_stealth"):
+        tags.add("stealth")
+    matched = [int(check_edges[k]) for k in tags if k in allowed and k in check_edges]
+    return max(matched) if matched else 0
 
 
 async def _find_first_child_npc_target(
@@ -226,6 +286,355 @@ async def _is_target_npc_child(
     return bool(await _find_first_child_npc_target(session_obj, [dp_name], char_id_val, scen_str))
 
 
+_NON_CONSUMABLE_OOC_TYPES = frozenset({
+    "weapon", "main weapon", "off-hand weapon", "shield", "armor",
+    "head", "headwear", "helmet", "face", "facewear", "eyewear", "mask",
+    "gloves", "handwear", "shoes", "footwear", "clothing",
+    "outer top", "inner top", "top", "bottom", "outerwear",
+    "bra", "underwear", "lingerie", "accessory", "gear", "key item", "spellbook",
+})
+
+
+def _extract_ooc_use_verb_hint(text: str, language: str = "en") -> Optional[str]:
+    """Detect localized `use` consumable verbs across all 5 locales and return candidate item hint."""
+    raw = str(text or "").strip()
+    low = raw.lower()
+    if not low:
+        return None
+    short_lang = str(language or "en").strip().lower().split("-")[0].split("_")[0]
+    mod_order: list[Any] = []
+    if short_lang in localization.LOCALES:
+        mod_order.append(localization.LOCALES[short_lang])
+    for lk, lmod in localization.LOCALES.items():
+        if lk != short_lang:
+            mod_order.append(lmod)
+    phrases: list[str] = []
+    for mod in mod_order:
+        tbl = getattr(mod, "CONSUMABLE_VERB_KEYWORDS", None)
+        if isinstance(tbl, Mapping):
+            for w in (tbl.get("use") or ()):
+                ws = str(w).strip().lower()
+                if ws and ws not in phrases:
+                    phrases.append(ws)
+    for phrase in sorted(phrases, key=len, reverse=True):
+        is_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in phrase)
+        if is_cjk:
+            idx = low.find(phrase)
+            if idx != -1:
+                rest = raw[idx + len(phrase):].strip(" .!?,;:")
+                return re.sub(r"^(?:的|一瓶|一杯|一颗|一个|一块|一些)", "", rest).strip() or raw
+        else:
+            m = re.search(rf"(?<![a-zA-Z0-9\u00C0-\u024F]){re.escape(phrase)}\b\s*(.+)$", raw, re.IGNORECASE)
+            if m:
+                rest = m.group(1).strip(" .!?,;:")
+                rest = re.sub(r"^(?:a|an|the|my|some)\s+", "", rest, flags=re.IGNORECASE).strip()
+                if rest:
+                    return rest
+    return None
+
+
+def _detect_custom_cast_mode(text: str, language: str = "en") -> str:
+    """Detect Snap / Standard / Overcast (including Resonance Tempo) from `localization`."""
+    low = str(text or "").strip().lower()
+    if not low:
+        return "standard"
+    short_lang = str(language or "en").strip().lower().split("-")[0].split("_")[0]
+    mods = [localization.LOCALES[short_lang]] if short_lang in localization.LOCALES else []
+    if localization.LOCALES["en"] not in mods:
+        mods.append(localization.LOCALES["en"])
+    for mode in ("overcast", "snap", "standard"):
+        for mod in mods:
+            tbl = getattr(mod, "COMBAT_CAST_MODE_KEYWORDS", None)
+            if not isinstance(tbl, Mapping):
+                continue
+            for phrase in (tbl.get(mode) or ()):
+                p = str(phrase).strip().lower()
+                if not p:
+                    continue
+                if any("\u4e00" <= ch <= "\u9fff" for ch in p):
+                    if p in low:
+                        return mode
+                elif re.search(rf"(?<![a-zA-Z0-9\u00C0-\u024F]){re.escape(p)}", low):
+                    return mode
+    return "standard"
+
+
+def _match_ooc_owned_spell_sync(
+    *,
+    custom_text: str,
+    spell_hint: str,
+    cast_mode_hint: str,
+    language: str,
+    user_id: int,
+    session_id: int,
+    session: Optional[Dict[str, Any]],
+    char: Dict[str, Any],
+    inventory: Optional[List[Dict[str, Any]]] = None,
+) -> tuple[Optional[str], Optional[Dict[str, Any]], str]:
+    """Strictly match an OOC custom spell command against owned/innate spells (`db.get_learned_spells` / `get_spell`)."""
+    from mechanics.items.equipment import parse_equipment_metadata
+    from mechanics.magic.spells import (
+        build_awakened_kit_ids,
+        canonicalize_spell_id,
+        derive_default_3axis,
+        get_actor_spell,
+        get_spell,
+    )
+
+    skill_prog = db.get_skill_progress(char)
+    char_id = char.get("id")
+    owned_candidates: list[tuple[str, str, Dict[str, Any]]] = []
+    seen_ids: set[str] = set()
+    proc_map = (
+        session.get("procedural_spells")
+        if isinstance(session, dict) and isinstance(session.get("procedural_spells"), Mapping)
+        else {}
+    )
+
+    def _add_owned(raw_sid: Any, explicit_def: Optional[Dict[str, Any]] = None) -> None:
+        sid = str(raw_sid or (explicit_def.get("id") if isinstance(explicit_def, Mapping) else "") or "").strip()
+        if not sid:
+            return
+        canon = canonicalize_spell_id(sid)
+        sp_def = (
+            dict(explicit_def)
+            if isinstance(explicit_def, Mapping)
+            else (
+                get_actor_spell(canon, skill_prog)
+                or get_spell(canon)
+                or get_spell(sid)
+                or (dict(proc_map[canon]) if isinstance(proc_map.get(canon), Mapping) else None)
+                or (dict(proc_map[sid]) if isinstance(proc_map.get(sid), Mapping) else None)
+            )
+        )
+        if not isinstance(sp_def, dict):
+            return
+        resolved_id = str(sp_def.get("id") or canon)
+        if resolved_id in seen_ids:
+            return
+        seen_ids.add(resolved_id)
+        owned_candidates.append((resolved_id, str(sp_def.get("name") or "").strip(), sp_def))
+
+    learned_list = db.get_learned_spells(user_id, char=char, character_id=char_id, session_id=session_id) or []
+    for sid in learned_list:
+        _add_owned(sid)
+
+    for raw_sp_seq in (
+        char.get("spells"),
+        skill_prog.get("innate_spells"),
+        skill_prog.get("equipped_relic_spells"),
+        skill_prog.get("equipped_granted_spells"),
+    ):
+        if isinstance(raw_sp_seq, (list, tuple, set)):
+            for entry in raw_sp_seq:
+                if isinstance(entry, Mapping):
+                    _add_owned(entry.get("id"), dict(entry))
+                else:
+                    _add_owned(entry)
+
+    for eq_it in (inventory or ()):
+        if not isinstance(eq_it, Mapping) or not eq_it.get("equipped"):
+            continue
+        eq_meta = parse_equipment_metadata(dict(eq_it)) or {}
+        g_sp = eq_meta.get("granted_spell")
+        g_id = eq_meta.get("granted_spell_id") or (g_sp.get("id") if isinstance(g_sp, Mapping) else None)
+        if g_id:
+            _add_owned(g_id, dict(g_sp) if isinstance(g_sp, Mapping) else None)
+
+    scen = str((session or {}).get("scenario") or char.get("scenario") or "fantasy")
+    if scenario_data.is_anomalous_incursions_scenario(scen) and (
+        char.get("attribute") or char.get("combat_archetype") or char.get("ability_medium") or skill_prog.get("innate_spells")
+    ):
+        def_a, def_ar, def_m = derive_default_3axis(char_class=str(char.get("char_class") or ""), seed=char.get("name"))
+        for k_sid in build_awakened_kit_ids(
+            char.get("attribute") or def_a,
+            char.get("combat_archetype") or def_ar,
+            char.get("ability_medium") or def_m,
+        ):
+            _add_owned(k_sid)
+
+    if not owned_candidates:
+        return None, None, "standard"
+
+    raw_cm_hint = str(cast_mode_hint or "").strip().lower()
+    eff_cm = raw_cm_hint if raw_cm_hint in ("snap", "standard", "overcast") else _detect_custom_cast_mode(custom_text, language)
+
+    hint_clean = str(spell_hint or "").strip()
+    if hint_clean:
+        hint_low = hint_clean.lower()
+        hint_canon = canonicalize_spell_id(hint_clean).lower()
+        for res_id, sp_name, sp_def in owned_candidates:
+            if hint_low == res_id.lower() or hint_canon == res_id.lower() or (sp_name and hint_low == sp_name.lower()):
+                return res_id, sp_def, eff_cm
+
+    # Only inspect custom_text directly when an explicit cast cue / cast-mode keyword is present
+    low_txt = str(custom_text or "").strip().lower()
+    explicit_cast_phrases: list[str] = [
+        "cast", "snap cast", "snap-cast", "quick cast", "quick-cast", "spell", "cantrip",
+        "incantation", "conjure", "channel", "rzuć czar", "rzucam czar", "zaklęcie",
+        "lontar sihir", "wirke", "zauber", "zaubere", "施法", "法术", "咒语",
+    ]
+    for mod in localization.LOCALES.values():
+        cm_tbl = getattr(mod, "COMBAT_CAST_MODE_KEYWORDS", None)
+        if isinstance(cm_tbl, Mapping):
+            for mode_k in ("snap", "overcast", "standard"):
+                for p in (cm_tbl.get(mode_k) or ()):
+                    ps = str(p).strip().lower()
+                    if ps and ps not in explicit_cast_phrases:
+                        explicit_cast_phrases.append(ps)
+
+    has_cast_cue = any(
+        (p in low_txt) if any("\u4e00" <= ch <= "\u9fff" for ch in p)
+        else bool(re.search(rf"(?<![a-zA-Z0-9\u00C0-\u024F]){re.escape(p)}(?![a-zA-Z0-9\u00C0-\u024F])", low_txt))
+        for p in explicit_cast_phrases
+    )
+    if not has_cast_cue:
+        return None, None, "standard"
+
+    for res_id, sp_name, sp_def in owned_candidates:
+        sp_low = sp_name.lower()
+        if not sp_low:
+            continue
+        if any("\u4e00" <= ch <= "\u9fff" for ch in sp_low):
+            if sp_low in low_txt:
+                return res_id, sp_def, eff_cm
+        elif len(sp_low) >= 3 and re.search(rf"(?<![a-zA-Z0-9\u00C0-\u024F]){re.escape(sp_low)}(?![a-zA-Z0-9\u00C0-\u024F])", low_txt):
+            return res_id, sp_def, eff_cm
+
+    return None, None, "standard"
+
+
+def _text_contains_item_boundary(haystack: str, needle: str) -> bool:
+    """Return True when `needle` appears in `haystack` with Unicode/Latin word boundaries."""
+    hay_low = str(haystack or "").strip().lower()
+    needle_low = str(needle or "").strip().lower()
+    if not hay_low or not needle_low:
+        return False
+    if any("\u4e00" <= ch <= "\u9fff" for ch in needle_low):
+        return needle_low in hay_low
+    return bool(
+        re.search(
+            rf"(?<![a-zA-Z0-9\u00C0-\u024F]){re.escape(needle_low)}(?![a-zA-Z0-9\u00C0-\u024F])",
+            hay_low,
+        )
+    )
+
+
+def _match_consumable_from_inventory(
+    text: str,
+    inventory: Optional[Sequence[Mapping[str, Any]]],
+    *,
+    preferred_name: str = "",
+) -> Optional[Dict[str, Any]]:
+    """Find the best matching inventory item referenced by `preferred_name` or `text`."""
+    if not inventory:
+        return None
+    pref_low = str(preferred_name or "").strip().lower()
+    if pref_low:
+        exact = next(
+            (dict(it) for it in inventory if isinstance(it, Mapping) and str(it.get("name") or "").strip().lower() == pref_low),
+            None,
+        )
+        if exact is not None:
+            return exact
+        bounded_pref: Optional[Dict[str, Any]] = None
+        bounded_pref_len = 0
+        for it in inventory:
+            if not isinstance(it, Mapping):
+                continue
+            nm = str(it.get("name") or "").strip().lower()
+            if nm and _text_contains_item_boundary(pref_low, nm) and len(nm) > bounded_pref_len:
+                bounded_pref = dict(it)
+                bounded_pref_len = len(nm)
+        if bounded_pref is not None:
+            return bounded_pref
+    text_low = str(text or "").strip().lower()
+    if not text_low:
+        return None
+    best: Optional[Dict[str, Any]] = None
+    best_len = 0
+    for it in inventory:
+        if not isinstance(it, Mapping):
+            continue
+        nm = str(it.get("name") or "").strip().lower()
+        if nm and _text_contains_item_boundary(text_low, nm) and len(nm) > best_len:
+            best = dict(it)
+            best_len = len(nm)
+    return best
+
+
+async def _validate_consumable_turn_guards(
+    *,
+    item: Mapping[str, Any],
+    session: Optional[Dict[str, Any]],
+    session_id: int,
+    char: Mapping[str, Any],
+    target_type: str,
+    target_name: str,
+    target_user_id: Optional[int],
+    in_combat: bool,
+    is_gift: bool = False,
+    is_share: bool = False,
+) -> None:
+    """Enforce Option 1 combat guards, OOC covert guards, child-alcohol, and NSFW gates."""
+    from mechanics.items.consumables import (
+        can_share_consumable,
+        is_combat_quick_belt_consumable,
+        normalize_consumable_metadata,
+        parse_consumable_metadata,
+    )
+
+    norm = normalize_consumable_metadata(parse_consumable_metadata(item), item)
+    arch_id = str(norm.get("archetype_id") or "").strip().lower()
+    narr_eff = str(norm.get("narrative_effect") or "").strip().lower()
+    role = str(norm.get("consumable_role") or "").strip().lower()
+
+    if is_share:
+        if in_combat:
+            raise ValueError("Meals and drinks can only be shared outside combat.")
+        if not can_share_consumable(item):
+            raise ValueError("Only food and drinks can be shared.")
+    elif in_combat and not is_gift:
+        if role in ("food", "drink"):
+            raise ValueError("Food and drinks can only be consumed outside combat.")
+        if (
+            arch_id in ("truth_serum", "sleeping_draught", "covert_toxin")
+            or narr_eff in ("truth_serum", "sleeping_draught", "covert_toxin")
+        ):
+            raise ValueError("Covert vials (truth serum, sleeping draught, covert toxin) can only be used outside combat.")
+        if not is_combat_quick_belt_consumable(item):
+            raise ValueError("This item cannot be used in combat.")
+
+    scen_str = str((session or {}).get("scenario") or char.get("scenario") or "fantasy")
+    is_nsfw = bool(scenario_data.is_nsfw_scenario(scen_str))
+    pc_is_child = bool(is_child_player_profile(session, char))
+    tgt_is_child = False
+    ttype_low = str(target_type or "self").strip().lower()
+    if ttype_low == "player" and target_user_id is not None:
+        tgt_char = await adb(db.get_character, int(target_user_id), session_id=session_id)
+        if isinstance(tgt_char, Mapping):
+            tgt_is_child = bool(is_child_player_profile(session, tgt_char))
+    elif ttype_low in ("npc", "contact", "companion") and target_name:
+        tgt_is_child = await _is_target_npc_child(session, target_name, int(char.get("id") or 0), scen_str)
+
+    is_nsfw_item = bool(
+        norm.get("requires_nsfw")
+        or arch_id in ("aphrodisiac_elixir", "pheromone_perfume", "warming_massage_oil")
+        or narr_eff in ("aphrodisiac_elixir", "pheromone_perfume", "warming_massage_oil")
+    )
+    if is_nsfw_item and (not is_nsfw or pc_is_child or tgt_is_child):
+        raise ValueError("Adult narrative consumables cannot be used in SFW scenarios or with child characters.")
+
+    if bool(norm.get("is_alcohol") or arch_id == "alcohol_spirit") and (pc_is_child or tgt_is_child):
+        raise ValueError("Alcoholic consumables cannot be used by or shared with child characters.")
+
+    if (
+        arch_id in ("covert_toxin", "sleeping_draught", "truth_serum")
+        or narr_eff in ("covert_toxin", "sleeping_draught", "truth_serum")
+    ) and (pc_is_child or tgt_is_child):
+        raise ValueError("Covert vials cannot be used by or against child characters.")
+
+
 def _safe_int(val: Any, default: int = 0) -> int:
     """Safely coerces untrusted numeric values to `int` without raising TypeError/OverflowError."""
     if val is None:
@@ -393,6 +802,268 @@ def _coerce_academic_direct_choice(raw_dc: Dict[str, Any], raw_lbl: str = "") ->
             "is_academic_choice": True,
         }
     return None
+
+
+def _sanitize_spell_cast_fields(
+    target_dict: Dict[str, Any],
+    sp_def: Optional[Dict[str, Any]] = None,
+) -> tuple[str, Optional[str], Optional[str]]:
+    """Normalize `cast_mode`, `ally_target`, and `imbue_element` on a spell action dict."""
+    from mechanics.magic.spells import CAST_MODES, canonicalize_spell_id
+    from mechanics.system.elements import CANONICAL_ELEMENTS, resolve_canonical_element
+
+    raw_sid = str(target_dict.get("spell_id") or (sp_def.get("id") if isinstance(sp_def, dict) else "") or "").strip()
+    canon_sid = canonicalize_spell_id(raw_sid) if raw_sid else ""
+    is_locked_std = False
+    if isinstance(sp_def, dict):
+        if str(sp_def.get("cast_mode_locked") or "").strip().lower() == "standard":
+            is_locked_std = True
+        elif bool(sp_def.get("is_basic_strike")) or bool(sp_def.get("is_pact_skill")) or (
+            bool(sp_def.get("is_ultimate")) and int(sp_def.get("pip_cost", 0) or 0) > 0
+        ):
+            is_locked_std = True
+    if canon_sid in ("clarity_t3_st", "mana_tide_t2_st") or canon_sid.startswith(("awk_basic_", "pact_")):
+        is_locked_std = True
+
+    raw_cm = str(target_dict.get("cast_mode") or "standard").strip().lower()
+    eff_cm = "standard" if is_locked_std else (raw_cm if raw_cm in CAST_MODES else "standard")
+    target_dict["cast_mode"] = eff_cm
+
+    raw_at = str(target_dict.get("ally_target") or "").strip()
+    if raw_at:
+        target_dict["ally_target"] = raw_at
+    else:
+        target_dict.pop("ally_target", None)
+
+    raw_ie = str(target_dict.get("imbue_element") or "").strip().lower()
+    canon_ie = resolve_canonical_element(raw_ie) if raw_ie else ""
+    eff_ie = canon_ie if canon_ie in CANONICAL_ELEMENTS else None
+    if eff_ie:
+        target_dict["imbue_element"] = eff_ie
+    else:
+        target_dict.pop("imbue_element", None)
+
+    return eff_cm, (raw_at or None), eff_ie
+
+
+def _strip_unowned_spell_fields(target_dict: Dict[str, Any]) -> None:
+    """Strip unverified spell casting keys cleanly without deducting MP or mutating DB."""
+    for _sp_k in (
+        "spell_id",
+        "cast_mode",
+        "ally_target",
+        "imbue_element",
+        "is_basic_strike",
+        "is_pact_skill",
+        "contract_key",
+        "patron_id",
+        "mp_cost",
+        "choice_type",
+        "action_category",
+        "stat",
+        "hit_chance",
+        "is_silent",
+        "acc_mod",
+        "crit_bonus",
+    ):
+        target_dict.pop(_sp_k, None)
+
+
+def _compute_spell_effective_mp_sync(
+    *,
+    char: Dict[str, Any],
+    inventory: Optional[List[Dict[str, Any]]],
+    scenario: str,
+    session_id: int,
+    sp_def: Dict[str, Any],
+    cast_mode: str,
+    is_basic_strike: bool,
+) -> int:
+    """Compute effective spell MP cost synchronously inside ``await adb(...)``."""
+    from mechanics.combat.attributes import calculate_combat_attributes
+    from mechanics.magic.spells import compute_effective_spell_mp_cost
+
+    p_attrs = calculate_combat_attributes(
+        char,
+        inventory,
+        scenario=scenario,
+        allow_non_combat=True,
+        session_id=session_id,
+    )
+    return compute_effective_spell_mp_cost(
+        sp_def,
+        player_attrs=p_attrs,
+        status_effects=char.get("status_effects"),
+        cast_mode=cast_mode,
+        is_basic_strike=is_basic_strike,
+    )
+
+
+def _verify_and_resolve_owned_spell_sync(
+    *,
+    spell_id: str,
+    user_id: int,
+    session_id: int,
+    session: Optional[Dict[str, Any]],
+    char: Dict[str, Any],
+    inventory: Optional[List[Dict[str, Any]]] = None,
+) -> tuple[bool, Optional[Dict[str, Any]], Dict[str, Any]]:
+    """Verify actor spell ownership (`learned_spells`, equipped relics, Awakened innates, Pacts, Spirit Courts).
+
+    Must run synchronously (via ``await adb(...)`` from async callers) so DB reads remain pool-safe.
+    """
+    from mechanics.items.equipment import parse_equipment_metadata
+    from mechanics.magic.spells import (
+        build_awakened_kit_ids,
+        canonicalize_spell_id,
+        derive_default_3axis,
+        get_actor_spell,
+        get_awakened_basic_strike,
+        get_spell,
+    )
+    from mechanics.magic.spells.spirit_court_perks import is_spirit_court_summon_spell_active
+
+    raw_sid = str(spell_id or "").strip()
+    if not raw_sid:
+        return False, None, {}
+    canon_sid = canonicalize_spell_id(raw_sid)
+    scen = str((session or {}).get("scenario") or char.get("scenario") or "fantasy")
+    is_anom = scenario_data.is_anomalous_incursions_scenario(scen)
+    skill_prog = db.get_skill_progress(char)
+
+    # 1. Active Entity Pact spells
+    if raw_sid.startswith("pact_"):
+        if not session_id or not user_id:
+            return False, None, {}
+        try:
+            from mechanics.magic.pacts import build_pact_spell_def, build_pact_spell_id, get_patron_by_id
+
+            active_pacts = list(char.get("active_pacts") or []) or (
+                db.get_player_active_pacts(int(session_id), int(user_id)) or []
+            )
+            cont_rec = list((session or {}).get("contained_anomalies_log") or []) if isinstance(session, dict) else []
+            for p_row in active_pacts:
+                pat_rec = get_patron_by_id(
+                    str(p_row.get("patron_id") or ""),
+                    scenario_or_key=scen,
+                    contained_records=cont_rec,
+                )
+                if pat_rec and build_pact_spell_id(pat_rec, int(p_row.get("tier") or 1)) == raw_sid:
+                    sp_def = build_pact_spell_def(pat_rec, int(p_row.get("tier") or 1))
+                    return True, sp_def, {
+                        "canonical_spell_id": raw_sid,
+                        "is_pact_skill": True,
+                        "contract_key": p_row.get("contract_key", ""),
+                        "patron_id": pat_rec["patron_id"],
+                    }
+        except Exception:
+            return False, None, {}
+        return False, None, {}
+
+    # 2. Active Spirit Court Sworn Ally summons
+    if raw_sid.startswith("spirit_summon_"):
+        if session_id and is_spirit_court_summon_spell_active(int(session_id), raw_sid):
+            sp_def = get_spell(raw_sid)
+            if isinstance(sp_def, dict):
+                return True, sp_def, {"canonical_spell_id": raw_sid}
+        return False, None, {}
+
+    # 3. Awakened 0-MP Basic Strikes
+    has_anom_kit_fields = bool(
+        char.get("attribute") or char.get("combat_archetype") or char.get("ability_medium") or skill_prog.get("innate_spells")
+    )
+    if raw_sid.startswith("awk_basic_"):
+        if not (is_anom or has_anom_kit_fields):
+            return False, None, {}
+        sp_def = get_actor_spell(raw_sid, skill_prog) or get_spell(raw_sid)
+        if not isinstance(sp_def, dict):
+            def_a, _, def_m = derive_default_3axis(
+                char_class=str(char.get("char_class") or ""),
+                seed=char.get("name"),
+            )
+            p_attr = str(char.get("attribute") or def_a)
+            p_med = str(char.get("ability_medium") or def_m)
+            eq_weapon = next(
+                (
+                    it for it in (inventory or ())
+                    if isinstance(it, dict) and it.get("equipped") and str(it.get("slot") or "").strip() in ("Main Weapon", "Weapon")
+                ),
+                None,
+            )
+            sp_def = get_awakened_basic_strike(p_attr, p_med, equipped_weapon=eq_weapon)
+        if isinstance(sp_def, dict):
+            return True, sp_def, {"canonical_spell_id": str(sp_def.get("id") or raw_sid)}
+        return False, None, {}
+
+    # 4. Learned spells (canonicalized), Equipped Relic granted_spell, or Active Awakened Innates
+    char_id = char.get("id")
+    owned = bool(
+        db.has_learned_spell(user_id, canon_sid, char=char, character_id=char_id, session_id=session_id)
+        or db.has_learned_spell(user_id, raw_sid, char=char, character_id=char_id, session_id=session_id)
+    )
+    if not owned:
+        learned_list = db.get_learned_spells(user_id, char=char, character_id=char_id, session_id=session_id) or []
+        owned = any(canonicalize_spell_id(str(s or "")) == canon_sid for s in learned_list if s)
+
+    relic_defs: dict[str, Dict[str, Any]] = {}
+    if not owned:
+        relic_ids: set[str] = {
+            canonicalize_spell_id(str(s))
+            for s in (skill_prog.get("equipped_relic_spells") or ())
+            if s
+        } | {
+            canonicalize_spell_id(str(s))
+            for s in (skill_prog.get("equipped_granted_spells") or ())
+            if s
+        }
+        for eq_it in (inventory or ()):
+            if not isinstance(eq_it, dict) or not eq_it.get("equipped"):
+                continue
+            eq_meta = parse_equipment_metadata(eq_it) or {}
+            g_sp = eq_meta.get("granted_spell")
+            g_id = eq_meta.get("granted_spell_id") or (g_sp.get("id") if isinstance(g_sp, dict) else None)
+            if g_id:
+                c_gid = canonicalize_spell_id(str(g_id))
+                relic_ids.add(c_gid)
+                if isinstance(g_sp, dict):
+                    relic_defs[c_gid] = g_sp
+        if canon_sid in relic_ids or raw_sid in relic_ids:
+            owned = True
+
+    if not owned:
+        innate_ids: set[str] = {
+            canonicalize_spell_id(str(s))
+            for s in (skill_prog.get("innate_spells") or ())
+            if s
+        }
+        if is_anom and has_anom_kit_fields:
+            def_a, def_ar, def_m = derive_default_3axis(
+                char_class=str(char.get("char_class") or ""),
+                seed=char.get("name"),
+            )
+            kit_ids = build_awakened_kit_ids(
+                char.get("attribute") or def_a,
+                char.get("combat_archetype") or def_ar,
+                char.get("ability_medium") or def_m,
+            )
+            innate_ids.update(canonicalize_spell_id(str(k)) for k in kit_ids)
+        if canon_sid in innate_ids or raw_sid in innate_ids:
+            owned = True
+
+    if not owned:
+        return False, None, {}
+
+    sp_def = (
+        get_actor_spell(canon_sid, skill_prog)
+        or get_spell(canon_sid)
+        or get_actor_spell(raw_sid, skill_prog)
+        or get_spell(raw_sid)
+        or relic_defs.get(canon_sid)
+    )
+    if not isinstance(sp_def, dict):
+        return False, None, {}
+    resolved_id = str(sp_def.get("id") or canon_sid)
+    return True, sp_def, {"canonical_spell_id": resolved_id}
 
 
 async def _reconcile_client_direct_choice(
@@ -579,14 +1250,20 @@ async def _reconcile_client_direct_choice(
                     deck_cards.append(deck["flee"])
                 _dc_intent = str(cleaned.get("intent") or req_intent or "").strip().lower()
                 _dc_ctype = str(cleaned.get("choice_type") or "").strip().upper()
+                from mechanics.magic.spells import canonicalize_spell_id as _canon_sid_deck
+
+                _cleaned_canon_sid = _canon_sid_deck(str(cleaned.get("spell_id") or "").strip()) if cleaned.get("spell_id") else ""
                 for dc_card in deck_cards:
                     dc_lbl = str(dc_card.get("label") or dc_card.get("text") or "").strip()
                     dc_ctype = str(dc_card.get("choice_type") or "").strip().upper()
                     dc_stance = str(dc_card.get("stance") or "").strip().lower()
                     dc_cat = str(dc_card.get("action_category") or "").strip().lower()
+                    _dc_card_sid = _canon_sid_deck(str(dc_card.get("spell_id") or "").strip()) if dc_card.get("spell_id") else ""
+                    if _cleaned_canon_sid and _dc_card_sid != _cleaned_canon_sid:
+                        continue
                     if (
                         (raw_lbl and dc_lbl and raw_lbl == dc_lbl)
-                        or (cleaned.get("spell_id") and dc_card.get("spell_id") == cleaned.get("spell_id"))
+                        or (_cleaned_canon_sid and _dc_card_sid and _dc_card_sid == _cleaned_canon_sid)
                         or (cleaned.get("incursion_action") and dc_card.get("incursion_action") == cleaned.get("incursion_action"))
                         or ((_dc_intent == "stealth_hide" or _dc_ctype == "STEALTH_VANISH") and dc_ctype == "STEALTH_VANISH")
                         or (_dc_intent == "stealth_backstab" and dc_stance == "stealth" and dc_cat == "attack")
@@ -594,55 +1271,77 @@ async def _reconcile_client_direct_choice(
                         matched_card = dict(dc_card)
                         if combat_target and not matched_card.get("combat_target"):
                             matched_card["combat_target"] = combat_target
+                        if matched_card.get("spell_id"):
+                            from mechanics.magic.spells import get_actor_spell, get_spell
+
+                            _m_sid = _canon_sid_deck(str(matched_card["spell_id"]))
+                            matched_card["spell_id"] = _m_sid
+                            for _cf_k in ("cast_mode", "ally_target", "imbue_element"):
+                                if cleaned.get(_cf_k) is not None and _cf_k not in matched_card:
+                                    matched_card[_cf_k] = cleaned[_cf_k]
+                                elif _cf_k == "cast_mode" and cleaned.get("cast_mode"):
+                                    matched_card["cast_mode"] = cleaned["cast_mode"]
+                            _m_sp = get_actor_spell(_m_sid, db.get_skill_progress(char)) or get_spell(_m_sid)
+                            _eff_cm_m, _, _ = _sanitize_spell_cast_fields(matched_card, _m_sp)
+                            if isinstance(_m_sp, dict):
+                                _scen_m = str((session or {}).get("scenario") or char.get("scenario") or "fantasy")
+                                matched_card["mp_cost"] = await adb(
+                                    _compute_spell_effective_mp_sync,
+                                    char=char,
+                                    inventory=inventory,
+                                    scenario=_scen_m,
+                                    session_id=session_id,
+                                    sp_def=_m_sp,
+                                    cast_mode=_eff_cm_m,
+                                    is_basic_strike=bool(matched_card.get("is_basic_strike") or _m_sid.startswith("awk_basic_")),
+                                )
                         return matched_card
         except Exception as _deck_err:
             log.debug("Combat deck reconciliation skipped: %s", _deck_err)
 
-    # 3. Authoritative Spell Registry lookup when `spell_id` is supplied
+    # 3. Authoritative Spell Registry lookup when `spell_id` is supplied (with strict ownership gate)
     spell_id = str(cleaned.get("spell_id") or "").strip()
     if spell_id:
-        if spell_id.startswith("pact_"):
-            if not session_id:
-                cleaned.pop("spell_id", None)
-                sp_def = None
-            else:
-                try:
-                    from mechanics.magic.pacts import build_pact_spell_def, build_pact_spell_id, get_patron_by_id
-                    active_pacts_rec = await adb(db.get_player_active_pacts, int(session_id), int(user_id))
-                    scen_rec = str((session or {}).get("scenario") or "anomalous_incursions")
-                    cont_rec = list((session or {}).get("contained_anomalies_log") or []) if isinstance(session, dict) else []
-                    sp_def = None
-                    for p_row_rec in (active_pacts_rec or []):
-                        pat_rec = get_patron_by_id(str(p_row_rec.get("patron_id") or ""), scenario_or_key=scen_rec, contained_records=cont_rec)
-                        if pat_rec and build_pact_spell_id(pat_rec, int(p_row_rec.get("tier") or 1)) == spell_id:
-                            sp_def = build_pact_spell_def(pat_rec, int(p_row_rec.get("tier") or 1))
-                            cleaned["is_pact_skill"] = True
-                            cleaned["contract_key"] = p_row_rec.get("contract_key", "")
-                            cleaned["patron_id"] = pat_rec["patron_id"]
-                            break
-                except Exception:
-                    sp_def = None
-        else:
-            sp_def = None
-            try:
-                from mechanics.magic.spells.registry import get_spell
-                from mechanics.magic.spells.awakened_kits import get_actor_spell
-                skill_prog = await adb(db.get_skill_progress, char)
-                sp_def = get_actor_spell(spell_id, skill_prog) or get_spell(spell_id)
-            except Exception:
-                sp_def = None
-        if isinstance(sp_def, dict):
+        owned, sp_def, sp_extra = await adb(
+            _verify_and_resolve_owned_spell_sync,
+            spell_id=spell_id,
+            user_id=user_id,
+            session_id=session_id,
+            session=session,
+            char=char,
+            inventory=inventory,
+        )
+        if owned and isinstance(sp_def, dict):
+            resolved_sid = str(sp_extra.get("canonical_spell_id") or sp_def.get("id") or spell_id)
+            cleaned["spell_id"] = resolved_sid
+            if sp_extra.get("is_pact_skill"):
+                cleaned["is_pact_skill"] = True
+                cleaned["contract_key"] = sp_extra.get("contract_key", "")
+                cleaned["patron_id"] = sp_extra.get("patron_id", "")
+            eff_cm, _, _ = _sanitize_spell_cast_fields(cleaned, sp_def)
             sp_stat = str(sp_def.get("stat") or "INT").upper()
             if sp_stat not in db.STAT_COLUMN:
                 sp_stat = "INT"
+            scen_sp = str((session or {}).get("scenario") or char.get("scenario") or "fantasy")
+            is_basic = resolved_sid.startswith("awk_basic_")
             cleaned["stat"] = sp_stat
             cleaned["requirement"] = max(5, int(sp_def.get("requirement", 5) or 5))
-            cleaned["mp_cost"] = int(sp_def.get("mp_cost", 0) or 0)
-            cleaned["is_basic_strike"] = spell_id.startswith("awk_basic_")
+            cleaned["mp_cost"] = await adb(
+                _compute_spell_effective_mp_sync,
+                char=char,
+                inventory=inventory,
+                scenario=scen_sp,
+                session_id=session_id,
+                sp_def=sp_def,
+                cast_mode=eff_cm,
+                is_basic_strike=is_basic,
+            )
+            cleaned["is_basic_strike"] = is_basic
             cleaned["action_category"] = cleaned.get("action_category") or "magic"
-            cleaned["label"] = raw_lbl or str(sp_def.get("name") or spell_id)
+            cleaned["label"] = raw_lbl or str(sp_def.get("name") or resolved_sid)
             return cleaned
-        cleaned.pop("spell_id", None)
+        _strip_unowned_spell_fields(cleaned)
+        raise PermissionError(f"Spell '{spell_id}' is not learned or granted!")
 
     # 3b. Authoritative Realty Property Deed Purchase Reconciliation
     if not active_enemies and session_id and (
@@ -924,13 +1623,18 @@ async def _reconcile_client_direct_choice(
             if matched_seed:
                 s_stat = str(matched_seed.get("stat") or "CHA").upper()
                 cleaned["stat"] = s_stat if s_stat in db.STAT_COLUMN else "CHA"
-                cleaned["requirement"] = max(3, min(12, int(matched_seed.get("dc") or 6)))
+                cleaned["requirement"] = max(1, min(14, int(matched_seed.get("dc") or 6)))
                 cleaned["mp_cost"] = max(0, int(matched_seed.get("mp_cost") or 0))
                 cleaned["topic_id"] = cand_tid
                 cleaned["category"] = str(matched_seed.get("category") or cleaned.get("category") or "")
                 cleaned["target_npc"] = str(matched_seed.get("target_npc") or cleaned.get("target_npc") or "")
                 cleaned["is_covert_ability"] = bool(matched_seed.get("is_covert_ability"))
                 cleaned["is_direct_reply"] = bool(matched_seed.get("is_direct_reply"))
+                if matched_seed.get("edge_hint"):
+                    cleaned["edge_hint"] = str(matched_seed["edge_hint"])
+                for _opp_k in ("npc_defending_stat", "category_offset", "leverage_shift"):
+                    if matched_seed.get(_opp_k) is not None:
+                        cleaned[_opp_k] = int(matched_seed[_opp_k])
                 cleaned["_seed_reconciled"] = True
                 cleaned["label"] = raw_lbl or "Speak"
                 return cleaned
@@ -1077,6 +1781,49 @@ async def _reconcile_client_direct_choice(
                 "label": raw_lbl or f"{eff_sub.replace('_', ' ').title()}",
             })
             return cleaned
+
+    # 3d. Lone-Witness Scandal Hush Utility Choice
+    _raw_topic_id_dc = str(raw_dc.get("topic_id") or cleaned.get("topic_id") or "").strip()
+    if (
+        not active_enemies
+        and (cand_sub_intent == "hush_secret" or _raw_topic_id_dc.startswith("utility:hush_secret:"))
+    ):
+        _sc_partner_k = str(raw_dc.get("scandal_partner_key") or cleaned.get("scandal_partner_key") or "").strip().lower()
+        if not _sc_partner_k and _raw_topic_id_dc.startswith("utility:hush_secret:"):
+            _sc_partner_k = _raw_topic_id_dc.split("utility:hush_secret:", 1)[1].strip().lower()
+        _cand_h_tgt = str(raw_dc.get("target_npc") or cleaned.get("target_npc") or "").strip()
+        _raw_h_stat = str(raw_dc.get("stat") or "CHA").strip().upper()
+        _eff_h_stat = _raw_h_stat if _raw_h_stat in ("CHA", "INT", "STR") else "CHA"
+        _valid_hush = False
+        if session_id and _sc_partner_k:
+            def _check_hush_tie() -> bool:
+                with db.ReadUnitOfWork():
+                    t_rows = db.get_session_active_social_ties(int(session_id)) or []
+                    for tr in t_rows:
+                        td = dict(tr)
+                        if str(td.get("visibility") or "").strip().lower() != "witnessed":
+                            continue
+                        pa = str(td.get("person_a_key") or "").strip().lower()
+                        pb = str(td.get("person_b_key") or "").strip().lower()
+                        if (pa == "player" and pb == _sc_partner_k) or (pb == "player" and pa == _sc_partner_k):
+                            return True
+                    return False
+            _valid_hush = await adb(_check_hush_tie)
+        if _valid_hush:
+            cleaned.update({
+                "stat": _eff_h_stat,
+                "requirement": 7,
+                "mp_cost": 0,
+                "intent": "social",
+                "sub_intent": "hush_secret",
+                "scandal_partner_key": _sc_partner_k,
+                "target_npc": _cand_h_tgt,
+                "action_category": "social",
+                "label": raw_lbl or f"Hush {_cand_h_tgt or 'witness'}",
+            })
+            return cleaned
+        cleaned.pop("sub_intent", None)
+        cleaned.pop("scandal_partner_key", None)
 
     # 6D. Server-side Anomalous Site Puzzle / Harvest Reconciliation
     if (
@@ -1328,6 +2075,11 @@ async def prepare_and_roll_action(
         raise LookupError("Character not found")
     char = dict(_pre_bundle["char"])
 
+    if isinstance(session, dict) and session.get("id"):
+        from mechanics.items.consumables.usage import hydrate_session_npc_consumable_statuses
+
+        await adb(hydrate_session_npc_consumable_statuses, session)
+
     if isinstance(session, dict) and session.get("id") and "_world_events_snapshot" not in session:
         we_snap_val = _pre_bundle.get("world_events_snapshot")
         session["_world_events_snapshot"] = we_snap_val if we_snap_val is not None else {}
@@ -1348,6 +2100,10 @@ async def prepare_and_roll_action(
     req_prop_slug_early = _coerce_target_prop_slug(raw_pick.get("target_prop_slug"))
     req_prop_action_early = _coerce_prop_action(raw_pick.get("prop_action"))
     req_sub_intent_early = str(raw_pick.get("sub_intent") or "").strip().lower()
+    req_spell_id = str(raw_pick.get("spell_id") or "").strip() or None
+    req_cast_mode = str(raw_pick.get("cast_mode") or "").strip().lower() or None
+    req_ally_target = str(raw_pick.get("ally_target") or "").strip() or None
+    req_imbue_element = str(raw_pick.get("imbue_element") or "").strip().lower() or None
     is_item_action = bool(raw_pick.get("is_item_action") or raw_pick.get("stat") == "ITEM")
     is_stealth_req = bool(
         raw_pick.get("is_stealth")
@@ -1387,6 +2143,28 @@ async def prepare_and_roll_action(
             req_prop_action_early = _coerce_prop_action(nested.get("prop_action"))
         if not req_sub_intent_early and nested.get("sub_intent"):
             req_sub_intent_early = str(nested.get("sub_intent") or "").strip().lower()
+        if not req_spell_id and nested.get("spell_id"):
+            req_spell_id = str(nested.get("spell_id") or "").strip() or None
+        if not req_cast_mode and nested.get("cast_mode"):
+            req_cast_mode = str(nested.get("cast_mode") or "").strip().lower() or None
+        if not req_ally_target and nested.get("ally_target"):
+            req_ally_target = str(nested.get("ally_target") or "").strip() or None
+        if not req_imbue_element and nested.get("imbue_element"):
+            req_imbue_element = str(nested.get("imbue_element") or "").strip().lower() or None
+
+    if direct_choice is None and choice_index is None and not custom_text and req_spell_id:
+        direct_choice = {"spell_id": req_spell_id}
+    if isinstance(direct_choice, dict) and direct_choice:
+        _merged_dc = dict(direct_choice)
+        if req_spell_id and not _merged_dc.get("spell_id"):
+            _merged_dc["spell_id"] = req_spell_id
+        if req_cast_mode:
+            _merged_dc["cast_mode"] = req_cast_mode
+        if req_ally_target:
+            _merged_dc["ally_target"] = req_ally_target
+        if req_imbue_element:
+            _merged_dc["imbue_element"] = req_imbue_element
+        direct_choice = _merged_dc
 
     _rejected_custom_prop_meta = False
     _blocked_spoofed_wait = False
@@ -1427,7 +2205,7 @@ async def prepare_and_roll_action(
         if not has_dialogue_exit_choice(choices):
             choices = await adb(ensure_active_dialogue_exit_choice, choices, session=session)
 
-    if (req_intent in ("use_item", "gift_offer") or req_item_id is not None) and not direct_choice and choice_index is None:
+    if (req_intent in ("use_item", "gift_offer", "share_consumable") or req_item_id is not None) and not direct_choice and choice_index is None:
         from mechanics.combat import is_in_combat as _early_is_combat
         from mechanics.items.consumables import (
             classify_consumable_usage_mode,
@@ -1471,7 +2249,47 @@ async def prepare_and_roll_action(
                 eff_target_uid = None
         in_combat_early = bool(isinstance(session, dict) and _early_is_combat(session))
 
-        if req_intent == "gift_offer":
+        await _validate_consumable_turn_guards(
+            item=matched_db_item,
+            session=session,
+            session_id=session_id,
+            char=char,
+            target_type=eff_target_type,
+            target_name=eff_target_name,
+            target_user_id=eff_target_uid,
+            in_combat=in_combat_early,
+            is_gift=(req_intent == "gift_offer"),
+            is_share=(req_intent == "share_consumable"),
+        )
+
+        if req_intent == "share_consumable":
+            if eff_target_type == "self" or not eff_target_name or eff_target_name.lower() in ("self", "yourself", "me"):
+                raise ValueError("Select a companion, NPC, or party member to share this with.")
+            if eff_target_type == "player" and eff_target_uid is not None:
+                if int(eff_target_uid) == int(user_id):
+                    raise ValueError("Select another player or NPC to share this with.")
+                if session_id:
+                    allowed_uids = set(await adb(db.get_session_participant_user_ids, int(session_id)) or [])
+                    if allowed_uids and int(eff_target_uid) not in allowed_uids:
+                        raise ValueError("Selected partner is not in this session.")
+            chosen = {
+                "stat": "NONE",
+                "requirement": 0,
+                "mp_cost": 0,
+                "label": custom_text or f"Share {matched_db_item['name']} with {eff_target_name}",
+                "action_category": "social",
+                "intent": "share_consumable",
+                "sub_intent": "share_consumable",
+                "item_id": matched_db_item.get("id"),
+                "item_name": matched_db_item.get("name", ""),
+                "item": dict(matched_db_item),
+                "target_type": eff_target_type or "npc",
+                "target_npc": eff_target_name,
+                "target_name": eff_target_name,
+                "target_user_id": eff_target_uid,
+                "item_consumed": False,
+            }
+        elif req_intent == "gift_offer":
             if in_combat_early:
                 raise ValueError("Cannot give gifts during combat.")
             if bool(matched_db_item.get("equipped")):
@@ -1519,7 +2337,7 @@ async def prepare_and_roll_action(
             use_dc = 0
             use_sub_intent = "use_item"
             use_is_stealth = is_stealth_req
-            if eff_target_type in ("npc", "contact") and not in_combat_early:
+            if eff_target_type in ("npc", "contact", "companion") and not in_combat_early:
                 hostile_cov = is_hostile_or_covert_consumable(matched_db_item)
                 if hostile_cov:
                     it_low_ts = f"{matched_db_item.get('name', '')} {matched_db_item.get('effect', '')}".lower()
@@ -1528,8 +2346,16 @@ async def prepare_and_roll_action(
                     )
                     if is_aphrodisiac and session_id:
                         npc_contact = await adb(db.get_contact, int(session_id), eff_target_name.lower().replace(" ", "_"), int(char.get("id", 0) or 0))
+                        if not npc_contact:
+                            all_contacts = await adb(db.get_contacts, int(session_id), int(char.get("id", 0) or 0)) or []
+                            eff_low_c = eff_target_name.strip().lower()
+                            npc_contact = next(
+                                (c for c in all_contacts if str(c.get("name") or "").strip().lower() == eff_low_c),
+                                None,
+                            )
                         c_score = int((npc_contact or {}).get("relationship_score") or 0)
-                        if c_score >= 60:
+                        c_track = str((npc_contact or {}).get("relationship_track") or (npc_contact or {}).get("track") or "").strip().lower()
+                        if c_score >= 60 or c_track == "romantic":
                             hostile_cov = False
                 if hostile_cov:
                     if is_stealth_req or (isinstance(session, dict) and _early_is_hidden(session, user_id)):
@@ -1598,6 +2424,35 @@ async def prepare_and_roll_action(
         }
     elif choice_index is not None and isinstance(choices, list) and 0 <= choice_index < len(choices):
         chosen = dict(choices[choice_index])
+        if chosen.get("spell_id"):
+            if req_cast_mode:
+                chosen["cast_mode"] = req_cast_mode
+            if req_ally_target:
+                chosen["ally_target"] = req_ally_target
+            if req_imbue_element:
+                chosen["imbue_element"] = req_imbue_element
+            from mechanics.magic.spells import (
+                canonicalize_spell_id,
+                get_actor_spell,
+                get_spell,
+            )
+
+            _ci_sid = canonicalize_spell_id(str(chosen["spell_id"]))
+            chosen["spell_id"] = _ci_sid
+            _ci_sp = get_actor_spell(_ci_sid, db.get_skill_progress(char)) or get_spell(_ci_sid)
+            _ci_cm, _, _ = _sanitize_spell_cast_fields(chosen, _ci_sp)
+            if isinstance(_ci_sp, dict):
+                _ci_inv = inventory if inventory is not None else (await adb(db.get_inventory, user_id) or [])
+                chosen["mp_cost"] = await adb(
+                    _compute_spell_effective_mp_sync,
+                    char=char,
+                    inventory=_ci_inv,
+                    scenario=str((session or {}).get("scenario") or char.get("scenario") or "fantasy"),
+                    session_id=session_id,
+                    sp_def=_ci_sp,
+                    cast_mode=_ci_cm,
+                    is_basic_strike=bool(chosen.get("is_basic_strike") or _ci_sid.startswith("awk_basic_")),
+                )
     elif isinstance(direct_choice, dict) and direct_choice:
         is_standalone_direct_choice = True
         if raw_pick.get("_untrusted_client_pick"):
@@ -1660,13 +2515,39 @@ async def prepare_and_roll_action(
                 for _sk_k in ("site_action", "site_id", "step_index", "use_ward", "ward_item_name"):
                     chosen.pop(_sk_k, None)
             if chosen.get("spell_id"):
-                try:
-                    from mechanics.magic.spells.registry import get_spell
-                    sp_def = get_spell(str(chosen["spell_id"]))
-                    if isinstance(sp_def, dict) and sp_def.get("mp_cost") is not None:
-                        chosen["mp_cost"] = int(sp_def["mp_cost"])
-                except Exception:
-                    pass
+                _raw_sp_t = str(chosen["spell_id"])
+                _dc_inv = inventory if inventory is not None else (await adb(db.get_inventory, user_id) or [])
+                owned_t, sp_def_t, sp_extra_t = await adb(
+                    _verify_and_resolve_owned_spell_sync,
+                    spell_id=_raw_sp_t,
+                    user_id=user_id,
+                    session_id=session_id,
+                    session=session,
+                    char=char,
+                    inventory=_dc_inv,
+                )
+                if owned_t and isinstance(sp_def_t, dict):
+                    resolved_sid_t = str(sp_extra_t.get("canonical_spell_id") or sp_def_t.get("id") or _raw_sp_t)
+                    chosen["spell_id"] = resolved_sid_t
+                    if sp_extra_t.get("is_pact_skill"):
+                        chosen["is_pact_skill"] = True
+                        chosen["contract_key"] = sp_extra_t.get("contract_key", "")
+                        chosen["patron_id"] = sp_extra_t.get("patron_id", "")
+                    eff_cm_t, _, _ = _sanitize_spell_cast_fields(chosen, sp_def_t)
+                    _scen_t = str((session or {}).get("scenario") or char.get("scenario") or "fantasy")
+                    chosen["mp_cost"] = await adb(
+                        _compute_spell_effective_mp_sync,
+                        char=char,
+                        inventory=_dc_inv,
+                        scenario=_scen_t,
+                        session_id=session_id,
+                        sp_def=sp_def_t,
+                        cast_mode=eff_cm_t,
+                        is_basic_strike=bool(chosen.get("is_basic_strike") or resolved_sid_t.startswith("awk_basic_")),
+                    )
+                else:
+                    _strip_unowned_spell_fields(chosen)
+                    raise PermissionError(f"Spell '{_raw_sp_t}' is not learned or granted!")
             if chosen.get("target_node_id") and session_id:
                 cand_nid = str(chosen["target_node_id"])
                 wn_row = await adb(db.get_world_node, session_id, cand_nid)
@@ -1863,6 +2744,168 @@ async def prepare_and_roll_action(
                 )
             chosen["label"] = custom_text
             chosen["text"] = custom_text
+            from mechanics.combat import is_in_combat as _custom_is_combat
+            from mechanics.narrative.scene.intent import (
+                IntentCategory as _CustomIntentCat,
+                IntentContext as _CustomIntentCtx,
+                classify_action_intent as _custom_cls_intent,
+                classify_consumable_text_intent as _custom_cons_cls,
+            )
+
+            _in_cbt_custom = bool(isinstance(session, dict) and _custom_is_combat(session))
+            _custom_npc_names = [
+                str(n.get("name") or "")
+                for n in (session.get("current_npcs") or [])
+                if isinstance(n, Mapping) and n.get("name")
+            ] if isinstance(session, dict) else []
+            _custom_dps = get_session_dialogue_partners(session) if isinstance(session, dict) else []
+            _custom_ictx = _CustomIntentCtx(
+                dialogue_partner=_custom_dps[0] if _custom_dps else "",
+                dialogue_partners=_custom_dps,
+                present_npcs=_custom_npc_names,
+            )
+            _parsed_cons_intent = _custom_cls_intent(custom_text, context=_custom_ictx)
+            _cons_verb_info = _custom_cons_cls(custom_text, context=_custom_ictx)
+            _is_share_custom = bool(
+                _parsed_cons_intent.category == _CustomIntentCat.SHARE_CONSUMABLE
+                or str(chosen.get("intent") or "").strip().lower() == "share_consumable"
+            )
+            if _is_share_custom:
+                _matched_share_item = _match_consumable_from_inventory(
+                    custom_text,
+                    inventory,
+                    preferred_name=_cons_verb_info.get("item_name") or _parsed_cons_intent.sub_target or str(chosen.get("item_name") or ""),
+                )
+                if _in_cbt_custom:
+                    raise ValueError("Meals and drinks can only be shared outside combat.")
+                if _matched_share_item is not None:
+                    _share_tgt = (
+                        req_target_npc
+                        or _parsed_cons_intent.target_entity
+                        or _cons_verb_info.get("target_entity")
+                        or str(chosen.get("target_npc") or "")
+                        or (_custom_dps[0] if _custom_dps else "")
+                    )
+                    if not _share_tgt:
+                        raise ValueError("Specify a companion, NPC, or party member to share with.")
+                    await _validate_consumable_turn_guards(
+                        item=_matched_share_item,
+                        session=session,
+                        session_id=session_id,
+                        char=char,
+                        target_type="npc",
+                        target_name=_share_tgt,
+                        target_user_id=None,
+                        in_combat=_in_cbt_custom,
+                        is_share=True,
+                    )
+                    chosen.update({
+                        "stat": "NONE",
+                        "requirement": 0,
+                        "mp_cost": 0,
+                        "action_category": "social",
+                        "intent": "share_consumable",
+                        "sub_intent": "share_consumable",
+                        "item_id": _matched_share_item.get("id"),
+                        "item_name": _matched_share_item.get("name", ""),
+                        "item": dict(_matched_share_item),
+                        "target_type": "npc",
+                        "target_npc": _share_tgt,
+                        "target_name": _share_tgt,
+                        "item_consumed": False,
+                    })
+            elif _in_cbt_custom and (
+                _cons_verb_info.get("verb_class") in ("eat_drink", "use", "dose", "coat", "throw")
+                or str(chosen.get("intent") or "").strip().lower() == "use_item"
+                or str(chosen.get("stat") or "").strip().upper() == "ITEM"
+            ):
+                _matched_cbt_item = chosen.get("item") if isinstance(chosen.get("item"), Mapping) else _match_consumable_from_inventory(
+                    custom_text,
+                    inventory,
+                    preferred_name=_cons_verb_info.get("item_name") or str(chosen.get("item_name") or ""),
+                )
+                if _matched_cbt_item is not None:
+                    await _validate_consumable_turn_guards(
+                        item=_matched_cbt_item,
+                        session=session,
+                        session_id=session_id,
+                        char=char,
+                        target_type=str(chosen.get("target_type") or "self"),
+                        target_name=str(chosen.get("target_npc") or chosen.get("target_name") or "self"),
+                        target_user_id=chosen.get("target_user_id"),
+                        in_combat=True,
+                    )
+                    chosen.update({
+                        "stat": "ITEM",
+                        "intent": "use_item",
+                        "action_type": "quick_belt_item",
+                        "item_id": _matched_cbt_item.get("id"),
+                        "item_name": _matched_cbt_item.get("name", ""),
+                        "item": dict(_matched_cbt_item),
+                    })
+            elif not _in_cbt_custom:
+                _ooc_lang = str(
+                    (session or {}).get("narration_language")
+                    or (session or {}).get("language")
+                    or "en"
+                ) if isinstance(session, dict) else "en"
+                _ooc_verb_cls = _cons_verb_info.get("verb_class")
+                _ooc_use_hint = ""
+                if _ooc_verb_cls is None:
+                    _ooc_use_hint = _extract_ooc_use_verb_hint(custom_text, _ooc_lang) or ""
+                    if _ooc_use_hint:
+                        _ooc_verb_cls = "use"
+                if _ooc_verb_cls in ("eat_drink", "use", "coat", "dose"):
+                    _ooc_backpack_inv = [
+                        it for it in (inventory or ())
+                        if isinstance(it, Mapping)
+                        and not it.get("equipped")
+                        and str(it.get("item_type") or "").strip().lower() not in _NON_CONSUMABLE_OOC_TYPES
+                    ]
+                    _ooc_pref = _cons_verb_info.get("item_name") or _ooc_use_hint or str(chosen.get("item_name") or "")
+                    _matched_ooc_item = _match_consumable_from_inventory(
+                        custom_text,
+                        _ooc_backpack_inv,
+                        preferred_name=_ooc_pref,
+                    )
+                    if _matched_ooc_item is not None:
+                        chosen.update({
+                            "item_id": _matched_ooc_item.get("id"),
+                            "item_name": _matched_ooc_item.get("name", ""),
+                            "item": dict(_matched_ooc_item),
+                            "intent": "use_item",
+                        })
+                if not chosen.get("spell_id") and not chosen.get("item_id"):
+                    from mechanics.magic.spells.arts import resolve_spell_system_mode as _prep_spell_mode
+
+                    if _prep_spell_mode(session) != "none":
+                        _ooc_sid, _ooc_sp_def, _ooc_cm = await adb(
+                            _match_ooc_owned_spell_sync,
+                            custom_text=custom_text,
+                            spell_hint=str(classification.get("spell_hint") or ""),
+                            cast_mode_hint=str(classification.get("cast_mode") or ""),
+                            language=_ooc_lang,
+                            user_id=user_id,
+                            session_id=session_id,
+                            session=session,
+                            char=char,
+                            inventory=inventory,
+                        )
+                        if _ooc_sid and isinstance(_ooc_sp_def, dict):
+                            chosen["spell_id"] = _ooc_sid
+                            chosen["cast_mode"] = _ooc_cm
+                            eff_cm_ooc, _, _ = _sanitize_spell_cast_fields(chosen, _ooc_sp_def)
+                            _scen_ooc = str((session or {}).get("scenario") or char.get("scenario") or "fantasy")
+                            chosen["mp_cost"] = await adb(
+                                _compute_spell_effective_mp_sync,
+                                char=char,
+                                inventory=inventory,
+                                scenario=_scen_ooc,
+                                session_id=session_id,
+                                sp_def=_ooc_sp_def,
+                                cast_mode=eff_cm_ooc,
+                                is_basic_strike=bool(chosen.get("is_basic_strike") or _ooc_sid.startswith("awk_basic_")),
+                            )
             if is_custom and session_id:
                 _t_qid = str(classification.get("targets_quest_id") or "").strip()
                 if _t_qid:
@@ -1887,6 +2930,40 @@ async def prepare_and_roll_action(
                                 chosen["approach"] = _q_app
     else:
         raise ValueError("Must provide choice_index, direct_choice, or custom_action_text")
+
+    _chosen_intent_low = str(chosen.get("intent") or "").strip().lower()
+    _chosen_sub_low = str(chosen.get("sub_intent") or "").strip().lower()
+    if (
+        _chosen_intent_low in ("use_item", "share_consumable")
+        or _chosen_sub_low in ("use_item", "share_consumable", "covert_dose", "persuade_consume", "force_consume")
+        or str(chosen.get("stat") or "").strip().upper() == "ITEM"
+    ):
+        _guard_item = chosen.get("item") if isinstance(chosen.get("item"), Mapping) else None
+        if _guard_item is None and (chosen.get("item_id") is not None or chosen.get("item_name")):
+            if inventory is None:
+                inventory = await adb(db.get_inventory, user_id)
+            _g_iid = chosen.get("item_id")
+            if _g_iid is not None:
+                try:
+                    _guard_item = next((dict(it) for it in (inventory or []) if isinstance(it, Mapping) and int(it.get("id") or 0) == int(_g_iid)), None)
+                except (TypeError, ValueError):
+                    _guard_item = None
+            if _guard_item is None and chosen.get("item_name"):
+                _guard_item = _match_consumable_from_inventory("", inventory, preferred_name=str(chosen.get("item_name") or ""))
+        if _guard_item is not None:
+            from mechanics.combat import is_in_combat as _final_is_combat
+
+            await _validate_consumable_turn_guards(
+                item=_guard_item,
+                session=session,
+                session_id=session_id,
+                char=char,
+                target_type=str(chosen.get("target_type") or "self"),
+                target_name=str(chosen.get("target_npc") or chosen.get("target_name") or "self"),
+                target_user_id=chosen.get("target_user_id"),
+                in_combat=bool(isinstance(session, dict) and _final_is_combat(session)),
+                is_share=(_chosen_intent_low == "share_consumable" or _chosen_sub_low == "share_consumable"),
+            )
 
     if (
         not is_custom
@@ -1981,6 +3058,8 @@ async def prepare_and_roll_action(
         if _sim_sub_cand == "desire_room_enter":
             if raw_pick.get("_untrusted_client_pick") and not raw_pick.get("_desire_room_route_authorized"):
                 raise PermissionError("Debug authorization required to enter the Room of Desires.")
+            if is_child_player_profile(session, char):
+                raise PermissionError("Room of Desires is restricted to adult characters.")
             if not (bool((session or {}).get("is_nsfw")) or scenario_data.is_nsfw_scenario(str((session or {}).get("scenario") or "fantasy"))):
                 raise ValueError("Room of Desires is only available in NSFW scenarios.")
             if _sim_in_room_now:
@@ -2610,6 +3689,11 @@ async def prepare_and_roll_action(
     _custom_is_weather_commiseration = False
     _custom_social_meta: Optional[Dict[str, Any]] = None
     _effective_dialogue_privacy = ""
+    _cs_trait_cat_dc = 0
+    _cs_priv_cat_dc = 0
+    _cs_npc_dict_saved: Optional[Dict[str, Any]] = None
+    _cs_profile_saved: Any = None
+    _opp_applied: Optional[Dict[str, Any]] = None
     _non_social_custom_cats = frozenset({
         "attack", "combat", "combat_attack", "combat_spell", "combat_flee", "tactic",
         "movement", "travel", "wait", "rest", "stealth",
@@ -3048,6 +4132,7 @@ async def prepare_and_roll_action(
                     except Exception:
                         pass
 
+    _opp_mood_dc_mod = 0
     if _should_fetch_composure:
         try:
             if _soc_bundle_err is not None:
@@ -3063,6 +4148,7 @@ async def prepare_and_roll_action(
                 str(_comp_ts.get("composure_state") or "composed"),
                 clear_the_air_required=bool(int(_comp_ts.get("clear_the_air_required") or 0) == 1),
             )
+            _opp_mood_dc_mod = int(_mood_dc_mod or 0)
             if is_custom or not chosen.get("_seed_reconciled"):
                 req_val += int(_mood_dc_mod or 0)
                 if (
@@ -3233,6 +4319,7 @@ async def prepare_and_roll_action(
                 is_nsfw=_cs_is_nsfw,
                 allows_flirt=_cs_allows_flirt,
                 current_minute=_safe_minute(session.get("current_minute"), 480) if isinstance(session, dict) else 480,
+                player_status_effects=char.get("status_effects") if isinstance(char, Mapping) else None,
             )
             if not _effective_dialogue_privacy and isinstance(session, dict):
                 _cs_sid = int(session.get("id") or 0)
@@ -3267,6 +4354,8 @@ async def prepare_and_roll_action(
             chosen["_matched_hobbies"] = list(_custom_matched_hobbies)
             chosen["_is_weather_commiseration"] = _custom_is_weather_commiseration
             chosen["_custom_social_meta"] = dict(_custom_social_meta)
+            _cs_npc_dict_saved = dict(_cs_npc_dict)
+            _cs_profile_saved = _cs_profile
             if stat not in ("NONE", "FREE", "ITEM") and _custom_social_category not in ("quest", "exit"):
                 _cs_priv_eval = _eval_dlg_priv_mods(
                     _custom_social_category,
@@ -3281,11 +4370,292 @@ async def prepare_and_roll_action(
         except Exception as _cs_err:
             log.debug("Custom social parity classifier skipped: %s", _cs_err)
 
+    # ── Asymmetric Opposed Social Target (Freeform & Non-Seed LLM Social Actions) ──
+    _opp_exempt = bool(
+        child_romance_blocked
+        or chosen.get("_seed_reconciled")
+        or chosen.get("_opposed_dc_exempt")
+        or _chosen_intent_pre in ("romantic_confession", "party_recruit")
+        or str(chosen.get("intent") or "").strip().lower() in ("romantic_confession", "party_recruit")
+        or chosen.get("is_quest_action")
+        or chosen.get("quest_id")
+        or chosen.get("is_story_quest")
+        or chosen.get("is_climax_action")
+        or chosen.get("ends_dialogue")
+        or stat in ("NONE", "FREE", "ITEM")
+        or req_val <= 0
+        or (isinstance(session, dict) and game_engine.get_active_enemies(session))
+    )
+    _opp_social_cats = frozenset({
+        "dialogue", "social", "social_invite", "affection", "disclosure_inquiry",
+        "flirt", "flirty", "flirt_chemistry", "lewd", "lewd_explicit", "persuade",
+        "debate", "deep", "friendly", "funny", "bold", "intimidate", "bluff",
+        "lie", "dodge", "deceive", "call_bluff", "read_intent", "interrogation",
+        "clear_the_air", "friction_rivalry", "humor_banter", "get_to_know",
+        "callbacks_history", "friendly_situational",
+    })
+    _opp_social_intents = frozenset({
+        "dialogue_init", "dialogue_reply", "flirt", "persuade", "bluff", "intimidate",
+        "disclosure_inquiry", "affection_touch", "social", "social_sandbox",
+    })
+    _opp_is_social_action = bool(
+        not _opp_exempt
+        and act_cat not in _non_social_custom_cats
+        and _chosen_intent_pre not in _non_social_custom_intents
+        and (
+            _is_custom_social_candidate
+            or str(act_cat or "").strip().lower() in _opp_social_cats
+            or str(chosen.get("category") or "").strip().lower() in _opp_social_cats
+            or bool(chosen.get("social_category"))
+            or _chosen_intent_pre in _opp_social_intents
+            or _chosen_intent_pre.startswith("social")
+        )
+    )
+    if _opp_is_social_action:
+        _opp_target_name = str(
+            explicit_target
+            or chosen.get("target_npc")
+            or (target_candidates[0] if target_candidates else "")
+            or _primary_dp_social
+            or ""
+        ).strip()
+        if not _opp_target_name and isinstance(session, dict):
+            _lbl_opp_low = label_text.lower()
+            for _rn_opp in (session.get("current_npcs") or session.get("npcs_present") or []):
+                _rn_opp_nm = str(_rn_opp.get("name") if isinstance(_rn_opp, dict) else _rn_opp or "").strip()
+                if _rn_opp_nm and len(_rn_opp_nm) >= 3 and _rn_opp_nm.lower() in _lbl_opp_low:
+                    _opp_target_name = _rn_opp_nm
+                    break
+        if _opp_target_name:
+            try:
+                from mechanics.attributes import compute_opposed_social_target as _compute_opp_tgt
+                from mechanics.social.conversation.deck import (
+                    compute_consumable_social_modifiers as _compute_opp_cons,
+                )
+                from mechanics.social.conversation.social_profile import (
+                    canonicalize_social_category as _canon_opp_cat,
+                    compute_vibe_leverage_shift as _compute_opp_vibe_lev,
+                    resolve_npc_intrinsic_profile_safe as _resolve_opp_intr_safe,
+                    resolve_npc_social_profile as _resolve_opp_soc_prof,
+                )
+
+                _opp_scen = str((session or {}).get("scenario") or "fantasy") if isinstance(session, dict) else "fantasy"
+                _opp_rec: Dict[str, Any] = {}
+                if isinstance(_cs_npc_dict_saved, dict) and str(_cs_npc_dict_saved.get("name") or "").strip().lower() == _opp_target_name.lower():
+                    _opp_rec.update(_cs_npc_dict_saved)
+                else:
+                    if isinstance(session, dict):
+                        for _rn_o in (session.get("current_npcs") or session.get("npcs_present") or []):
+                            if isinstance(_rn_o, dict) and str(_rn_o.get("name") or "").strip().lower() == _opp_target_name.lower():
+                                _opp_rec.update(_rn_o)
+                                break
+                    _opp_ct = fetched_contacts_by_low.get(_opp_target_name.lower())
+                    if isinstance(_opp_ct, dict):
+                        for _ok, _ov in _opp_ct.items():
+                            if _ok in ("basic_info", "appearance") and isinstance(_ov, dict) and isinstance(_opp_rec.get(_ok), dict):
+                                _m_sub_o = dict(_opp_rec[_ok])
+                                for _sk, _sv in _ov.items():
+                                    if _sv not in (None, "", [], {}) or _sk not in _m_sub_o:
+                                        _m_sub_o[_sk] = _sv
+                                _opp_rec[_ok] = _m_sub_o
+                            elif _ov not in (None, "", [], {}) or _ok not in _opp_rec:
+                                _opp_rec[_ok] = _ov
+                if not _opp_rec.get("name"):
+                    _opp_rec["name"] = _opp_target_name
+
+                _opp_sid = int((session or {}).get("id") or 0) if isinstance(session, dict) else 0
+
+                def _load_opp_intrinsic() -> Dict[str, Any]:
+                    if _opp_sid:
+                        try:
+                            _p_db = db.resolve_npc_intrinsic_profile(
+                                _opp_sid, _opp_rec, scenario=_opp_scen, persist=False
+                            )
+                            if isinstance(_p_db, Mapping) and isinstance(_p_db.get("stats"), Mapping):
+                                return dict(_p_db)
+                        except Exception:
+                            pass
+                    return _resolve_opp_intr_safe(_opp_rec, session=session, scenario=_opp_scen)
+
+                _opp_intr = await adb(_load_opp_intrinsic)
+                _raw_opp_cat = str(
+                    _custom_social_category
+                    or chosen.get("social_category")
+                    or chosen.get("category")
+                    or act_cat
+                    or "friendly"
+                ).strip().lower()
+                _lbl_cat_low = label_text.lower()
+                if re.search(r"\b(?:call\s+bluff|call\s+out|read\s+intent)\b", _lbl_cat_low):
+                    _opp_cat = "call_bluff"
+                elif re.search(r"\b(?:bluff|lie|lies|lied|fib|excuse|deceive)\b", _lbl_cat_low):
+                    _opp_cat = "bluff"
+                elif re.search(r"\b(?:intimidat\w*|threaten\w*)\b", _lbl_cat_low):
+                    _opp_cat = "intimidate"
+                elif re.search(r"\b(?:flirt\w*|charm\w*|seduc\w*)\b", _lbl_cat_low):
+                    _opp_cat = "flirty"
+                elif re.search(r"\b(?:persuad\w*|debate\w*|convince\w*|argue\w*)\b", _lbl_cat_low):
+                    _opp_cat = "persuade"
+                elif _raw_opp_cat in ("dialogue", "social", ""):
+                    _opp_cat = "friendly"
+                elif _raw_opp_cat in ("bluff", "lie", "dodge", "deceive", "call_bluff", "intimidate", "persuade", "interrogation", "clear_the_air", "flirt", "charm"):
+                    _opp_cat = "flirty" if _raw_opp_cat in ("flirt", "charm") else _raw_opp_cat
+                else:
+                    _opp_cat = _canon_opp_cat(_raw_opp_cat)
+
+                _opp_score = _safe_int(_opp_rec.get("relationship_score", _opp_rec.get("score", 0)), 0)
+                _opp_track = str(_opp_rec.get("track") or _opp_rec.get("relationship_track") or "platonic").strip().lower()
+                _opp_is_warm_flirt = bool(_opp_score >= 50 or _opp_track == "romantic")
+
+                _opp_soc_prof = _cs_profile_saved if _cs_profile_saved is not None else _resolve_opp_soc_prof(
+                    _opp_rec,
+                    session=session if isinstance(session, dict) else None,
+                    player_equipped_items=[
+                        i for i in (inventory or ()) if isinstance(i, dict) and bool(i.get("equipped"))
+                    ] if inventory is not None else None,
+                    player_status_effects=char.get("status_effects") if isinstance(char, Mapping) else None,
+                )
+                _opp_openness = str(getattr(_opp_soc_prof, "openness_tier", "moderate") or "moderate").strip().lower()
+                _opp_comfort = str(getattr(_opp_soc_prof, "comfort_stage", "guarded") or "guarded").strip().lower()
+                _opp_is_guarded_prude = bool(_opp_openness == "prude" and _opp_comfort == "guarded")
+                _opp_topic_id = str(
+                    _custom_social_topic_id or chosen.get("social_topic_id") or chosen.get("topic_id") or ""
+                ).strip()
+                _opp_cons = _compute_opp_cons(
+                    char.get("status_effects") if isinstance(char, Mapping) else (),
+                    _opp_rec.get("status_effects"),
+                    _opp_cat,
+                    topic_id=_opp_topic_id,
+                    clear_the_air_required=(_opp_cat == "clear_the_air"),
+                    is_guarded_prude=_opp_is_guarded_prude,
+                )
+                _opp_vibe_lev = 0 if _opp_cat == "clear_the_air" else _compute_opp_vibe_lev(
+                    _opp_soc_prof, consumable_dc_mod=int(_opp_cons["dc_mod"])
+                )
+                _opp_rel_mod = 0
+                if _opp_cat in ("flirty", "lewd"):
+                    if _opp_cat == "flirty":
+                        if _opp_score >= 160:
+                            _opp_rel_mod = -2
+                        elif _opp_score >= 100:
+                            _opp_rel_mod = -1
+                    if _opp_openness == "shameless":
+                        _opp_rel_mod -= 2
+                    elif _opp_openness == "bold":
+                        _opp_rel_mod -= 1
+                    elif _opp_openness == "prude" and _opp_cat == "flirty":
+                        if _opp_comfort == "guarded":
+                            _opp_rel_mod += 2
+                        elif _opp_comfort == "warming_up":
+                            _opp_rel_mod += 1
+                elif _opp_cat == "deep" and _opp_score >= 120:
+                    _opp_rel_mod = -1
+                _opp_veil_mod = 0
+                if _opp_topic_id:
+                    from mechanics.characters.rosters.anomalous_npc_tags import (
+                        TAG_CIVILIAN as _TAG_CIV_OPP,
+                        classify_anomalous_npc_tag as _cls_anom_opp,
+                    )
+                    from mechanics.characters.traits import resolve_topic_id as _res_topic_opp
+
+                    _opp_eff_priv = str(_effective_dialogue_privacy or "public").strip().lower()
+                    if _res_topic_opp(_opp_topic_id) == "anomalies_occult" and _opp_eff_priv == "public":
+                        _opp_room_npcs = (
+                            (session.get("npcs_present") or session.get("current_npcs") or ())
+                            if isinstance(session, dict)
+                            else ()
+                        )
+                        _opp_tgt_low = _opp_target_name.lower()
+                        _opp_has_civ_bystander = any(
+                            isinstance(_rn_v, dict)
+                            and str(_rn_v.get("name") or "").strip().lower() not in ("", _opp_tgt_low)
+                            and _cls_anom_opp(_rn_v, session_id=0, scen_key=_opp_scen, read_only=True) == _TAG_CIV_OPP
+                            for _rn_v in _opp_room_npcs
+                        )
+                        if _opp_has_civ_bystander:
+                            _opp_veil_mod = 2
+                _opp_bp_dc_red = 0
+                try:
+                    from mechanics.attributes import evaluate_attribute_passives as _eval_opp_ap
+                    from mechanics.combat.attributes import compute_effective_special_modifiers as _comp_opp_sm
+
+                    _opp_eq_list = [
+                        i for i in (inventory or ())
+                        if isinstance(i, Mapping) and bool(i.get("equipped") or i.get("is_equipped"))
+                    ]
+                    _opp_sm = _comp_opp_sm(char if isinstance(char, Mapping) else {}, _opp_eq_list)
+                    _opp_eff_st = _opp_sm.get("effective") or {}
+                    _opp_base_st = (
+                        char.get("_base_stats")
+                        if isinstance(char, Mapping) and isinstance(char.get("_base_stats"), Mapping)
+                        else (_opp_sm.get("base") or {})
+                    )
+                    _opp_nc_mods = _eval_opp_ap(
+                        _opp_eff_st,
+                        _opp_base_st,
+                        actor_role="player",
+                        is_non_combat=True,
+                    ).get("non_combat_mods") or {}
+                    if _opp_cat == "clear_the_air":
+                        _opp_cha_no_cons = max(
+                            1,
+                            int(_opp_eff_st.get("CHA", 1) or 1)
+                            - int((_opp_sm.get("status_deltas") or {}).get("CHA", 0) or 0),
+                        )
+                        _opp_cta_nc = _eval_opp_ap(
+                            {**_opp_eff_st, "CHA": _opp_cha_no_cons},
+                            _opp_base_st,
+                            actor_role="player",
+                            is_non_combat=True,
+                        ).get("non_combat_mods") or {}
+                        _opp_bp_dc_red += int(_opp_cta_nc.get("clear_the_air_dc_reduction", 0) or 0)
+                    _lead_blob = f"{_opp_cat} {_opp_topic_id}".lower()
+                    if any(tok in _lead_blob for tok in ("leader", "club", "council", "command")):
+                        _opp_bp_dc_red += int(_opp_nc_mods.get("leadership_dc_reduction", 0) or 0)
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    _opp_bp_dc_red = 0
+                _opp_raw_mod = (
+                    _cs_trait_cat_dc
+                    + _cs_priv_cat_dc
+                    + _opp_rel_mod
+                    + _opp_veil_mod
+                    + _opp_mood_dc_mod
+                    + int(_opp_cons["dc_mod"])
+                    + _opp_vibe_lev
+                    - _opp_bp_dc_red
+                    + (2 if chosen.get("_topic_locked_attempt") else 0)
+                )
+                _opp_applied = _compute_opp_tgt(
+                    _opp_cat,
+                    _opp_intr.get("stats") or {},
+                    approach_stat=stat,
+                    raw_social_mod=_opp_raw_mod,
+                    is_warm_flirt=_opp_is_warm_flirt,
+                )
+                req_val = int(_opp_applied["effective_target"])
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception as _opp_err:
+                log.debug("Opposed social target evaluation skipped: %s", _opp_err)
+
     _domain_stat_bonus = 0
     _combined_dc_mod = 0
     _fog_cordon_active = False
     _shared_fest_dc_ctx: Dict[str, Any] | None = None
-    if isinstance(session, dict) and session.get("id") and stat not in ("NONE", "FREE", "ITEM") and req_val > 0:
+    _is_milestone_dc_exempt = bool(
+        chosen.get("_opposed_dc_exempt")
+        or _chosen_intent_pre in ("romantic_confession", "party_recruit")
+        or str(chosen.get("intent") or "").strip().lower() in ("romantic_confession", "party_recruit")
+    )
+    if (
+        isinstance(session, dict)
+        and session.get("id")
+        and stat not in ("NONE", "FREE", "ITEM")
+        and req_val > 0
+        and not _is_milestone_dc_exempt
+    ):
         try:
             from mechanics.world.events.modifiers import (
                 compute_event_dc_modifier,
@@ -3551,6 +4921,20 @@ async def prepare_and_roll_action(
     # ── Roll Skill Check ─────────────────────────────────────────────────
     stat_col = db.STAT_COLUMN.get(stat, "str_" if not is_custom else "agi_")
     hit_chance = chosen.get("hit_chance")
+    _defer_combat_attack_roll = False
+    _has_active_combat_enemies = bool(
+        isinstance(session, dict)
+        and any(isinstance(e, dict) and int(e.get("hp", 1) or 0) > 0 for e in (session.get("nearby_enemies") or []))
+    )
+    _is_combat_spell_action = bool(
+        _has_active_combat_enemies
+        and not stage2_custom_auto_fail
+        and (
+            bool(chosen.get("spell_id"))
+            or str(act_cat or "").strip().lower() == "magic"
+            or str(chosen.get("choice_type") or "").strip().upper() in ("MAGIC_SPELL", "MAGIC_ATTACK")
+        )
+    )
     _bd_has_check = False
     _bd_stat = stat
     _bd_base_stat = _safe_int(char.get(stat_col, 5), 5)
@@ -3562,6 +4946,7 @@ async def prepare_and_roll_action(
     _bd_is_stealth = False
     _bd_crit_succ = 0.0
     _bd_crit_fail = 0.0
+    _bd_edge_hint: Optional[str] = None
     if stage2_custom_auto_fail:
         res = skill_check.CheckResult(
             chance=0, roll=100.0, tier="fail", tier_label="Failed", succeeded=False, requirement=req_val
@@ -3576,6 +4961,11 @@ async def prepare_and_roll_action(
             chance=100, roll=100.0, tier="success", tier_label="Item Used", succeeded=True, requirement=req_val
         )
         rate = 100
+        _bd_has_check = False
+    elif _is_combat_spell_action:
+        _defer_combat_attack_roll = True
+        rate = int(hit_chance) if hit_chance is not None else 0
+        res = None
         _bd_has_check = False
     elif hit_chance is not None:
         rate = int(hit_chance)
@@ -3633,6 +5023,7 @@ async def prepare_and_roll_action(
         _status_stat_bonus = 0
         _gear_luk_bonus = 0
         _status_luk_bonus = 0
+        _sc_bonuses_chk: Dict[str, Any] = {}
         _chk_equipped_items: List[Dict[str, Any]] = [
             i for i in (inventory or ()) if isinstance(i, dict) and bool(i.get("equipped"))
         ]
@@ -3640,11 +5031,12 @@ async def prepare_and_roll_action(
             try:
                 from mechanics.magic.spells.spirit_court_perks import get_spirit_court_stat_bonuses
                 if preloaded_factions is not None:
-                    _sc_bonuses_chk = get_spirit_court_stat_bonuses(int(session["id"]), preloaded_factions=preloaded_factions)
+                    _sc_bonuses_chk = dict(get_spirit_court_stat_bonuses(int(session["id"]), preloaded_factions=preloaded_factions) or {})
                 else:
-                    _sc_bonuses_chk = await adb(get_spirit_court_stat_bonuses, int(session["id"]))
+                    _sc_bonuses_chk = dict(await adb(get_spirit_court_stat_bonuses, int(session["id"])) or {})
                 _sc_stat_bonus = int(_sc_bonuses_chk.get(stat, 0) or 0)
             except Exception:
+                _sc_bonuses_chk = {}
                 _sc_stat_bonus = 0
             try:
                 from mechanics.system.calendar_context import (
@@ -3737,6 +5129,9 @@ async def prepare_and_roll_action(
             except Exception:
                 _seasonal_stat_bonus = 0
                 _env_cap_adjust = 0
+        from mechanics.attributes import evaluate_attribute_passives, evaluate_choice_odds
+
+        _spec_mods_chk: Dict[str, Any] = {}
         try:
             from mechanics.combat.attributes import compute_effective_special_modifiers
 
@@ -3748,43 +5143,77 @@ async def prepare_and_roll_action(
         except (NameError, UnboundLocalError, ImportError):
             raise
         except Exception:
+            _spec_mods_chk = {}
             _gear_stat_bonus = 0
             _status_stat_bonus = 0
             _gear_luk_bonus = 0
             _status_luk_bonus = 0
-        _raw_luk_base = int(char.get("luk", 3) if char.get("luk") is not None else 3)
-        stat_val = max(
+
+        _base_attr_chk = dict(_spec_mods_chk.get("base") or {})
+        _eff_attr_chk = dict(_spec_mods_chk.get("effective") or {})
+        for _sc_k, _sc_v in (_sc_bonuses_chk or {}).items():
+            _sc_ku = str(_sc_k or "").strip().upper()
+            if _sc_ku in _eff_attr_chk:
+                _eff_attr_chk[_sc_ku] = max(1, int(_eff_attr_chk[_sc_ku]) + int(_sc_v or 0))
+        if stat in _eff_attr_chk:
+            _eff_attr_chk[stat] = max(
+                1,
+                int(_base_attr_chk.get(stat, _safe_int(char.get(stat_col, 5), 5)))
+                + _domain_stat_bonus
+                + _sc_stat_bonus
+                + _seasonal_stat_bonus
+                + _gear_stat_bonus
+                + _status_stat_bonus,
+            )
+
+        _scen_chk_attr = (
+            (session.get("scenario") if isinstance(session, dict) else None)
+            or char.get("scenario")
+            or "fantasy"
+        )
+        _attr_passives_chk = evaluate_attribute_passives(
+            _eff_attr_chk,
+            _base_attr_chk,
+            actor_role="player",
+            is_non_combat=scenario_data.is_non_combat_scenario(_scen_chk_attr),
+        )
+        _check_edges_chk = dict(_attr_passives_chk.get("check_edges") or {})
+        _nc_mods_chk = _attr_passives_chk.get("non_combat_mods") or {}
+        _raw_sf_cap_chk = int(_nc_mods_chk.get("study_fatigue_penalty_cap", -10))
+        _sf_pen_cap_chk: Optional[int] = _raw_sf_cap_chk if _raw_sf_cap_chk > -10 else None
+
+        _edge_src_choice = chosen if isinstance(chosen, dict) else {}
+        _edge_extra_chk = resolve_choice_check_edge(
+            _edge_src_choice,
+            stat,
+            _check_edges_chk,
+            extra_category=str(act_cat or ""),
+        )
+
+        _raw_luk_base = int(char.get("luk", 1) if char.get("luk") is not None else 1)
+        luk_val = max(
             1,
-            int(char.get(stat_col, 5) or 5)
-            + _domain_stat_bonus
-            + _sc_stat_bonus
-            + _seasonal_stat_bonus
-            + _gear_stat_bonus
-            + _status_stat_bonus,
+            int(
+                (_eff_attr_chk or {}).get(
+                    "LUK",
+                    _raw_luk_base + _gear_luk_bonus + _status_luk_bonus,
+                )
+                or 1
+            ),
         )
-        luk_val = max(1, _raw_luk_base + _gear_luk_bonus + _status_luk_bonus)
+        _zero_cf_50_chk = bool(_nc_mods_chk.get("zero_crit_fail_at_50_pct_odds"))
+        _cf_soften_chk = (
+            float(_nc_mods_chk.get("non_combat_crit_fail_soften", 0.0) or 0.0)
+            if not (isinstance(session, dict) and session.get("nearby_enemies"))
+            else 0.0
+        )
         _actor_statuses = char.get("status_effects") or []
-        _status_check_bonus_pct = skill_check.get_status_check_bonus_pct(_actor_statuses, stat)
-        rate = skill_check.success_chance(stat_val, req_val, check_mode=check_mode)
-        if _status_check_bonus_pct and check_mode not in (
-            "always_success",
-            "always_crit_success",
-            "always_fail",
-            "always_crit_fail",
-        ):
-            rate = max(skill_check.MIN_CHANCE, min(skill_check.MAX_CHANCE, rate + _status_check_bonus_pct))
-        res = skill_check.resolve_check(
-            stat_val,
-            req_val,
-            luk_val,
-            check_mode=check_mode,
-            status_bonus_pct=_status_check_bonus_pct,
+        _status_check_bonus_pct = skill_check.get_status_check_bonus_pct(
+            _actor_statuses,
+            stat,
+            equipped_items=_chk_equipped_items,
+            end_study_fatigue_cap=_sf_pen_cap_chk,
         )
-        _bd_has_check = True
-        _bd_stat = stat
-        _bd_base_stat = _safe_int(char.get(stat_col, 5), 5)
-        _bd_effective_stat = int(stat_val)
-        _bd_luck = _safe_int(luk_val, 3)
         if _gear_stat_bonus != 0:
             _bd_bonuses.append({"source": "equipment", "delta": int(_gear_stat_bonus)})
         if _status_stat_bonus != 0:
@@ -3801,11 +5230,49 @@ async def prepare_and_roll_action(
             _bd_bonuses.append({"source": "weather_visibility", "delta": int(_seasonal_ranged_per_delta)})
         if _env_cap_adjust != 0:
             _bd_bonuses.append({"source": "environment_cap", "delta": int(_env_cap_adjust)})
-        _bd_crit_succ, _bd_crit_fail = skill_check.compute_effective_crit_slivers(
-            res.chance, _bd_luck, check_mode=check_mode
-        )
 
-    if _accept_active_bid and not _free_bid:
+        _odds_choice_chk = dict(_edge_src_choice)
+        _odds_choice_chk["stat"] = stat
+        _odds_choice_chk["requirement"] = req_val
+        _odds_choice_chk.pop("hit_chance", None)
+        _odds_res_chk = evaluate_choice_odds(
+            char,
+            _odds_choice_chk,
+            effective_stats=_eff_attr_chk if _eff_attr_chk else None,
+            bonus_entries=_bd_bonuses,
+            status_bonus_pct=0 if check_mode in (
+                "always_success",
+                "always_crit_success",
+                "always_fail",
+                "always_crit_fail",
+            ) else _status_check_bonus_pct,
+            edge_extra=_edge_extra_chk,
+            check_mode=check_mode,
+            luck_override=luk_val,
+            zero_crit_fail_at_50=_zero_cf_50_chk,
+        )
+        stat_val = int(_odds_res_chk["effective_stat"])
+        rate = int(_odds_res_chk["chance"])
+        res = skill_check.resolve_check(
+            stat_val,
+            req_val,
+            luk_val,
+            check_mode=check_mode,
+            status_bonus_pct=_status_check_bonus_pct,
+            zero_crit_fail_at_50=_zero_cf_50_chk,
+            crit_fail_soften_chance=_cf_soften_chk,
+        )
+        _bd_has_check = True
+        _bd_stat = str(_odds_res_chk["stat"])
+        _bd_base_stat = int(_odds_res_chk["base_stat"])
+        _bd_effective_stat = stat_val
+        _bd_luck = _safe_int(luk_val, 3)
+        _bd_bonuses = list(_odds_res_chk["bonuses"])
+        _bd_crit_succ = float(_odds_res_chk["crit_success_pct"])
+        _bd_crit_fail = float(_odds_res_chk["crit_fail_pct"])
+        _bd_edge_hint = _odds_res_chk.get("edge_hint")
+
+    if _accept_active_bid and not _free_bid and res is not None:
         _bid_perf_tier = str(getattr(res, "tier", "success") or "success").strip().lower()
         if _bid_perf_tier in ("fail", "crit_fail"):
             _bid_perf_mult = 0.85
@@ -3846,6 +5313,14 @@ async def prepare_and_roll_action(
         or (classification.get("sub_intent") if is_custom else "")
         or ""
     )
+    act_topic_id = str(chosen.get("topic_id") or raw_pick.get("topic_id") or "").strip()
+    act_scandal_partner_key = str(
+        chosen.get("scandal_partner_key") or raw_pick.get("scandal_partner_key") or ""
+    ).strip().lower()
+    if act_topic_id.startswith("utility:hush_secret:"):
+        act_sub_intent = "hush_secret"
+        if not act_scandal_partner_key:
+            act_scandal_partner_key = act_topic_id.split("utility:hush_secret:", 1)[1].strip().lower()
     act_prop_action = _coerce_prop_action(
         ((raw_pick.get("prop_action") or _nested_pick.get("prop_action")) if _allow_raw_prop else "")
         or chosen.get("prop_action")
@@ -3926,6 +5401,7 @@ async def prepare_and_roll_action(
     resolved_intent = {
         "intent": act_intent,
         "sub_intent": act_sub_intent,
+        "scandal_partner_key": act_scandal_partner_key,
         "target_npc": act_target or "",
         "target_prop_slug": req_target_prop_slug,
         "prop_action": act_prop_action,
@@ -4051,10 +5527,18 @@ async def prepare_and_roll_action(
             toggle_stealth_stance(session, True, user_id=user_id)
             apply_stealth_decay_turn(session, is_waiting_still=True)
         elif effective_stealth:
-            is_loud_magic = bool(
-                (chosen.get("spell_id") or act_cat == "magic")
-                and not any(k in lbl_low for k in ("silent", "shadow", "stealth", "invisib", "muffle", "veil"))
-            )
+            _magic_sp_obj = None
+            _magic_sid = str(chosen.get("spell_id") or "").strip()
+            if _magic_sid:
+                from mechanics.magic.spells import canonicalize_spell_id, get_actor_spell, get_spell
+                _canon_msid = canonicalize_spell_id(_magic_sid)
+                _magic_sp_obj = get_actor_spell(_canon_msid) or get_spell(_canon_msid)
+            if isinstance(_magic_sp_obj, dict):
+                is_loud_magic = not bool(_magic_sp_obj.get("is_silent", False))
+            elif chosen.get("spell_id") or act_cat == "magic":
+                is_loud_magic = not bool(chosen.get("is_silent", False))
+            else:
+                is_loud_magic = False
             if act_intent in ("rest_sleep", "dialogue_init"):
                 break_stealth(session, reason=act_intent, user_id=user_id)
                 effective_stealth = False
@@ -4070,6 +5554,37 @@ async def prepare_and_roll_action(
                     or (stat == "AGI" and not any(w in lbl_low for w in ("flee", "sprint", "dodge", "chase")))
                 )
                 if is_covert_check:
+                    _stealth_target_entity = {"name": act_target} if act_target else None
+                    if act_target and isinstance(session, dict):
+                        _act_tgt_low = str(act_target).strip().lower()
+                        _scene_targets = list(session.get("current_npcs") or ()) + list(
+                            session.get("nearby_enemies") or ()
+                        )
+                        _matched_tgt = next(
+                            (
+                                t
+                                for t in _scene_targets
+                                if isinstance(t, dict)
+                                and str(t.get("name") or "").strip().lower() == _act_tgt_low
+                            ),
+                            None,
+                        )
+                        if _matched_tgt is None and _act_tgt_low:
+                            _matched_tgt = next(
+                                (
+                                    t
+                                    for t in _scene_targets
+                                    if isinstance(t, dict)
+                                    and str(t.get("name") or "").strip()
+                                    and (
+                                        _act_tgt_low in str(t.get("name") or "").strip().lower()
+                                        or str(t.get("name") or "").strip().lower() in _act_tgt_low
+                                    )
+                                ),
+                                None,
+                            )
+                        if _matched_tgt is not None:
+                            _stealth_target_entity = _matched_tgt
                     stealth_outcome = resolve_stealth_action(
                         session=session,
                         actor_char=char,
@@ -4081,7 +5596,7 @@ async def prepare_and_roll_action(
                             "target_prop_slug": req_target_prop_slug,
                             "prop_action": act_prop_action,
                         },
-                        target_entity={"name": act_target} if act_target else None,
+                        target_entity=_stealth_target_entity,
                         party=stealth_party,
                         equipped_items=actor_inventory,
                         current_minute=curr_min_st,
@@ -4129,7 +5644,7 @@ async def prepare_and_roll_action(
 
     # D7: Deduct gold_spent only on succeeded checks OR gamble forfeitures (staged for atomic commit)
     if requested_gold > 0:
-        should_spend_gold = bool(res.succeeded or str(act_sub_intent or "").lower() == "gamble")
+        should_spend_gold = bool((res.succeeded if res is not None else True) or str(act_sub_intent or "").lower() == "gamble")
         actual_gold_spent = min(requested_gold, avail_gold) if should_spend_gold else 0
 
     act_dismisses_npc = str(
@@ -4169,6 +5684,22 @@ async def prepare_and_roll_action(
             "check_mode": str(check_mode or "off"),
             "is_hit_chance": bool(_bd_is_hit_chance),
             "is_stealth": bool(_bd_is_stealth),
+            "edge_hint": _bd_edge_hint,
+            "npc_defending_stat": (
+                int(_opp_applied["npc_defending_stat"])
+                if isinstance(_opp_applied, dict)
+                else (int(chosen["npc_defending_stat"]) if chosen.get("npc_defending_stat") is not None else None)
+            ),
+            "category_offset": (
+                int(_opp_applied["category_offset"])
+                if isinstance(_opp_applied, dict)
+                else (int(chosen["category_offset"]) if chosen.get("category_offset") is not None else None)
+            ),
+            "leverage_shift": (
+                int(_opp_applied["leverage_shift"])
+                if isinstance(_opp_applied, dict)
+                else (int(chosen["leverage_shift"]) if chosen.get("leverage_shift") is not None else None)
+            ),
         }
 
     action = dict(chosen) if not is_custom else {}
@@ -4189,17 +5720,38 @@ async def prepare_and_roll_action(
         "rate": rate,
         "check": res,
         "check_breakdown": check_breakdown,
+        "edge_hint": _bd_edge_hint,
+        "npc_defending_stat": (
+            int(_opp_applied["npc_defending_stat"])
+            if isinstance(_opp_applied, dict)
+            else (int(chosen["npc_defending_stat"]) if chosen.get("npc_defending_stat") is not None else None)
+        ),
+        "category_offset": (
+            int(_opp_applied["category_offset"])
+            if isinstance(_opp_applied, dict)
+            else (int(chosen["category_offset"]) if chosen.get("category_offset") is not None else None)
+        ),
+        "leverage_shift": (
+            int(_opp_applied["leverage_shift"])
+            if isinstance(_opp_applied, dict)
+            else (int(chosen["leverage_shift"]) if chosen.get("leverage_shift") is not None else None)
+        ),
         "label": label_text,
-        "success": res.succeeded,
-        "tier": res.tier,
-        "crit": res.tier in ("crit_success", "crit_fail"),
-        "roll": res.roll,
+        "success": res.succeeded if res is not None else True,
+        "tier": res.tier if res is not None else "pending",
+        "crit": (res.tier in ("crit_success", "crit_fail")) if res is not None else False,
+        "roll": res.roll if res is not None else 0.0,
+        "_defer_combat_attack_roll": bool(_defer_combat_attack_roll),
+        "_check_mode": check_mode,
         "text": label_text,
         "type": action_type,
+        "action_type": chosen.get("action_type") or "",
+        "custom_action_text": custom_text if is_custom and custom_text else (chosen.get("custom_action_text") or ""),
         "choice_type": chosen.get("choice_type") or "",
         "action_category": act_cat,
         "intent": act_intent,
         "sub_intent": act_sub_intent,
+        "scandal_partner_key": act_scandal_partner_key,
         "target_npc": act_target or "",
         "target_prop_slug": _coerce_target_prop_slug(
             req_target_prop_slug
@@ -4214,6 +5766,9 @@ async def prepare_and_roll_action(
         "_stage2_custom_auto_fail": stage2_custom_auto_fail,
         "resolved_intent": resolved_intent,
         "spell_id": chosen.get("spell_id") or "",
+        "cast_mode": chosen.get("cast_mode") or ("standard" if chosen.get("spell_id") else None),
+        "ally_target": chosen.get("ally_target"),
+        "imbue_element": chosen.get("imbue_element"),
         "combat_target": combat_target or chosen.get("combat_target") or (classification.get("combat_target") if is_custom else None),
         "combat_tactical_archetype": chosen.get("combat_tactical_archetype") or (classification.get("combat_tactical_archetype", "") if is_custom else "") or "",
         "target_node_id": chosen.get("target_node_id") or "",

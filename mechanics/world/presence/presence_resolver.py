@@ -19,6 +19,7 @@ from typing import Any, Mapping
 import db
 from content import scenario_data
 from mechanics.narrative.quests.campaign_spine import _PLACEHOLDER_ACTOR_RE
+from mechanics.narrative.quests.heat_engine import build_quest_heat_overlays_for_node
 from mechanics.intimacy.ledger import normalize_gender
 from mechanics.characters.rosters.population_seeder import (
     collect_session_species_coat_counts,
@@ -34,6 +35,7 @@ from mechanics.world.presence.calendar_schedule_ctx import (
 )
 from mechanics.world.calendar import is_scene_sheltered_or_indoor
 from mechanics.world.locations import location_has_merchant_shop
+from mechanics.world.locations.realms import get_node_hierarchy_roles_in_memory
 from mechanics.world.locations.residence_fog import (
     SHARED_ABSTRACT_RESIDENCE_NODE,
     can_materialize_npc_residence,
@@ -74,6 +76,12 @@ from mechanics.world.presence.presence_preload import (
     _preload_presence_context,
     preload_presence_context,
 )
+from mechanics.world.venues import (
+    ensure_zone_citizen_pool_seeded,
+    evaluate_venue_slot_modifiers,
+    resolve_node_slot_blueprint,
+    select_zone_pool_patrons_for_node,
+)
 from mechanics.world.venues.venue_seeder import format_venue_crowd_flavor
 from mechanics.world.venues.venue_templates import (
     ROAMER_EXCLUDE_KEYWORDS,
@@ -84,7 +92,7 @@ from mechanics.world.waypoints.matching import (
     get_waypoint_npc_schedule_info,
     is_hostile_or_lair_waypoint,
 )
-from mechanics.world.presence.world_schedule import is_weekend
+from mechanics.world.presence.world_schedule import get_scenario_wake_minute, is_weekend
 
 _CRISIS_KEYWORDS: tuple[str, ...] = (
     "crisis", "ambush", "emergency", "under siege", "attack", "assault", "rescue",
@@ -93,6 +101,9 @@ _ARRIVED_GRACE_MINUTES = 120
 MAX_TIER5_BYSTANDERS = 6
 _MAX_DYNAMIC_TIER5_BYSTANDERS = 8
 _PAIR_TIE_TYPES: frozenset[str] = frozenset({"dating", "engaged", "married", "affair", "best_friend", "friend"})
+_FIXED_STAFF_ORIGINS: frozenset[str] = frozenset({
+    "venue_seed", "role_slot_fill", "replacement_hire", "civic_staff", "district_merchant",
+})
 _COZY_STORM_SHELTER_KEYWORDS: tuple[str, ...] = (
     "cafe", "café", "tavern", "inn", "diner", "library", "konbini",
     "convenience", "lounge", "arcade", "shopping_arcade", "shopping arcade",
@@ -430,6 +441,8 @@ def _collect_tier3_candidate_waypoints(ctx: _PresenceContext) -> list[dict[str, 
                 continue
             if so.get("target_npc"):
                 so_wp = dict(so)
+                if sq_qid and not so_wp.get("quest_id"):
+                    so_wp["quest_id"] = sq_qid
                 active_nested = so.get("active_waypoint")
                 if isinstance(active_nested, Mapping):
                     for inherit_k in (
@@ -439,6 +452,10 @@ def _collect_tier3_candidate_waypoints(ctx: _PresenceContext) -> list[dict[str, 
                         "completion_trigger",
                         "valid_time_phases",
                         "is_crisis",
+                        "is_climax",
+                        "is_climax_stage",
+                        "obj_id",
+                        "objective_id",
                     ):
                         if inherit_k not in so_wp and active_nested.get(inherit_k) not in (None, ""):
                             so_wp[inherit_k] = active_nested[inherit_k]
@@ -613,7 +630,49 @@ def _hydrate_and_backfill_quest_waypoint_npc(
             ctx.staged_roster_ops.setdefault("quest_seed_backfills", []).append(roster_payload)
 
 
+def _is_v2_situation_dossier(dossier: Mapping[str, Any] | None) -> bool:
+    if not isinstance(dossier, Mapping):
+        return False
+    climax = dossier.get("climax_spec")
+    if not isinstance(climax, Mapping):
+        return False
+    try:
+        schema_ver = int(climax.get("schema_version") or 1)
+    except (TypeError, ValueError):
+        schema_ver = 1
+    return schema_ver >= 2 and isinstance(climax.get("situation_graph"), Mapping)
+
+
+def _is_v2_active_climax_waypoint(
+    wp: Mapping[str, Any],
+    v2_dossier: Mapping[str, Any],
+    wp_aliases: set[str],
+) -> bool:
+    if wp.get("is_climax") or wp.get("is_climax_stage"):
+        return True
+    climax_spec = v2_dossier.get("climax_spec") if isinstance(v2_dossier.get("climax_spec"), Mapping) else {}
+    sg = climax_spec.get("situation_graph") if isinstance(climax_spec.get("situation_graph"), Mapping) else {}
+    climax_sg = sg.get("climax") if isinstance(sg.get("climax"), Mapping) else {}
+    climax_obj_id = str(climax_sg.get("objective_id") or "").strip()
+    wp_obj_id = str(wp.get("objective_id") or wp.get("obj_id") or "").strip()
+    if climax_obj_id and wp_obj_id == climax_obj_id:
+        return True
+    climax_ready = bool(
+        climax_spec.get("is_unlocked")
+        or (climax_sg.get("is_location_known") and climax_sg.get("is_culprit_known"))
+    )
+    climax_npc_id = str(climax_sg.get("culprit_npc_id") or "").strip().lower()
+    if climax_ready and climax_npc_id and climax_npc_id in wp_aliases:
+        return True
+    return False
+
+
 def _resolve_tier3_waypoints(ctx: _PresenceContext) -> None:
+    v2_dossiers_by_qid: dict[str, dict[str, Any]] = {
+        str(d.get("quest_id") or "").strip(): d
+        for d in (ctx.active_quest_dossiers or ())
+        if _is_v2_situation_dossier(d) and str(d.get("quest_id") or "").strip()
+    }
     for wp in _collect_tier3_candidate_waypoints(ctx):
         t_npc = str(wp.get("target_npc") or "").strip()
         if not t_npc:
@@ -656,15 +715,19 @@ def _resolve_tier3_waypoints(ctx: _PresenceContext) -> None:
 
         wp_loc = str(wp.get("target_location") or wp.get("location") or "").strip()
         wp_node = str(wp.get("target_node_id") or "").strip()
+        wp_qid = str(wp.get("quest_id") or "").strip()
+        v2_dos = v2_dossiers_by_qid.get(wp_qid) if wp_qid else None
         is_hostile = is_hostile_or_lair_waypoint(wp)
         wp_blob = f"{wp.get('stage_label', '')} {wp.get('title', '')} {wp.get('objective', '')} {wp.get('notes', '')}".lower()
         is_crisis = bool(wp.get("is_crisis")) or any(k in wp_blob for k in _CRISIS_KEYWORDS)
-        follow_sched = False if is_transient_synthetic else bool(wp.get("follow_npc_schedule"))
+        is_v2_climax = bool(v2_dos is not None and _is_v2_active_climax_waypoint(wp, v2_dos, wp_aliases))
+        is_v2_mundane = bool(v2_dos is not None and not is_hostile and not is_crisis and not is_v2_climax)
+        follow_sched = False if is_transient_synthetic else (True if is_v2_mundane else bool(wp.get("follow_npc_schedule")))
 
-        if is_hostile or is_crisis or not follow_sched:
+        if is_hostile or is_crisis or is_v2_climax or not follow_sched:
             if not location_targets_node(wp_node, wp_loc, ctx.eff_node_id, ctx.eff_loc, ctx.nodes_by_id, ctx.loc_cache):
                 continue
-            if is_crisis:
+            if is_crisis or is_v2_climax:
                 ctx.tier3_crisis_aliases.update(wp_aliases)
             _hydrate_and_backfill_quest_waypoint_npc(
                 ctx, base_stage_rec, t_npc, wp_node, r_row, c_row, cast_meta, syn_meta, is_transient_synthetic
@@ -744,6 +807,66 @@ def _resolve_tier3_waypoints(ctx: _PresenceContext) -> None:
         if r_row is None and c_row is None and not is_transient_synthetic and not (420 <= (int(ctx.safe_min) % 1440) < 1320):
             continue
         if not sched_info.get("is_off_duty"):
+            if is_v2_mundane:
+                merged_wp_npc = merge_npc_records(r_row, c_row)
+                is_closed_world_wp = bool(
+                    r_row is not None and str(r_row.get("origin") or "").strip().lower() != "legacy_adapter"
+                )
+                if is_closed_world_wp:
+                    a_map_wp, (on_shift_wp, _) = ctx.get_anchor_eval(merged_wp_npc, force_anchor=True)
+                    if a_map_wp is not None:
+                        sched_nid_wp = _sched_node_for_now(a_map_wp, ctx)
+                        at_sched_here = bool(
+                            sched_nid_wp
+                            and schedule_matches_node(
+                                sched_nid_wp,
+                                ctx.eff_node_id,
+                                ctx.eff_loc,
+                                ctx.nodes_by_id,
+                                prop_at_node=ctx.prop_at_node,
+                                resident_home_ids=ctx.resident_home_ids,
+                            )
+                        )
+                        if not on_shift_wp and not at_sched_here:
+                            continue
+                else:
+                    # Guard legacy_adapter & contact-only v2 mundane witnesses against matching.py's
+                    # affinity >= 40 night-sleep bypass without modifying matching.py.
+                    from mechanics.world.presence.schedules import is_npc_nocturnal_or_night_shift
+
+                    wake_min_wp = int(get_scenario_wake_minute(ctx.scen_key) or 420)
+                    safe_min_wp = int(ctx.safe_min or 0) % 1440
+                    is_night_wp = safe_min_wp >= 1200 or safe_min_wp < wake_min_wp
+                    v_phases_wp = [str(p).lower() for p in (wp.get("valid_time_phases") or ())]
+                    night_allowed_wp = any(p in ("night", "midnight") for p in v_phases_wp)
+                    if not night_allowed_wp and (r_row is not None or c_row is not None):
+                        night_allowed_wp = bool(
+                            is_npc_nocturnal_or_night_shift(
+                                merged_wp_npc,
+                                scen_key=ctx.scen_key,
+                                current_day=ctx.safe_day,
+                                session_id=None,
+                            )
+                        )
+                    is_ext_fest_wp = False
+                    if (
+                        is_night_wp
+                        and ctx.calendar_ctx is not None
+                        and getattr(ctx.calendar_ctx, "extended_hours_active_now", False)
+                        and (r_row is not None or c_row is not None)
+                    ):
+                        redir_nid_wp, redir_reason_wp, _ = resolve_npc_calendar_redirect(
+                            ctx.calendar_ctx,
+                            merged_wp_npc,
+                            "",
+                            in_mandatory_class=False,
+                            is_stationary_on_shift=False,
+                            active_events=ctx.active_events,
+                        )
+                        if redir_reason_wp == "festival_hub" and redir_nid_wp:
+                            is_ext_fest_wp = True
+                    if is_night_wp and not night_allowed_wp and not is_ext_fest_wp:
+                        continue
             _hydrate_and_backfill_quest_waypoint_npc(
                 ctx, base_stage_rec, t_npc, wp_node, r_row, c_row, cast_meta, syn_meta, is_transient_synthetic
             )
@@ -1063,6 +1186,200 @@ def _detect_legacy_calendar_override_reason(
     return "", False
 
 
+def _roll_patron_target(
+    blueprint: Mapping[str, Any],
+    modifiers: Mapping[str, Any],
+    *,
+    session_id: int,
+    safe_day: int,
+    block_key: str,
+    node_id: str,
+) -> int:
+    if modifiers.get("suppressed"):
+        return 0
+    mult = float(modifiers.get("patron_multiplier", 1.0))
+    if mult <= 0.0:
+        return 0
+    patron_slots = blueprint.get("patron_slots") if isinstance(blueprint.get("patron_slots"), Mapping) else {}
+    by_block = patron_slots.get("by_block") if isinstance(patron_slots.get("by_block"), Mapping) else {}
+    rng_pair = by_block.get(block_key)
+    if isinstance(rng_pair, (list, tuple)) and len(rng_pair) >= 2:
+        try:
+            lo = max(0, int(rng_pair[0]))
+            hi = max(lo, int(rng_pair[1]))
+        except (TypeError, ValueError):
+            return 0
+    elif isinstance(rng_pair, (int, float)):
+        lo = hi = max(0, int(rng_pair))
+    else:
+        return 0
+    if hi <= 0:
+        return 0
+    if lo == hi:
+        base = lo
+    else:
+        span = hi - lo + 1
+        base = lo + (_rotation_hash(session_id, safe_day, block_key, f"patron_target:{node_id}") % span)
+    if base <= 0:
+        return 0
+    bonus = max(0, int(modifiers.get("patron_bonus") or 0))
+    return max(0, int(round(base * mult)) + bonus)
+
+
+def _select_zone_pool_for_ctx(
+    ctx: _PresenceContext,
+    node: Mapping[str, Any],
+    zone_node: Mapping[str, Any],
+    realm_node: Mapping[str, Any] | None,
+    desired_count: int,
+    existing_ids: set[str],
+    *,
+    facility_node_id: str | None = None,
+    blueprint: Mapping[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    if ctx.sid <= 0 or desired_count <= 0:
+        return []
+    staged_zp = (ctx.staged_roster_ops or {}).get("zone_pool_seeds") or []
+    if not ctx.persist_db and staged_zp:
+        if db.is_in_readonly_uow():
+            return []
+        with db.UnitOfWork() as uow_conn:
+            with db.savepoint(uow_conn, "sp_preview_zone_pool", rollback_always=True):
+                for op in staged_zp:
+                    if isinstance(op, Mapping) and op.get("zone_node_id"):
+                        ensure_zone_citizen_pool_seeded(
+                            ctx.sid,
+                            str(op["zone_node_id"]),
+                            scen_key=str(op.get("scen_key") or ctx.scen_key),
+                            turn_number=int(op.get("turn_number") or 0),
+                            allow_hidden=bool(op.get("allow_hidden")),
+                            world_nodes=list(ctx.nodes_by_id.values()) if ctx.nodes_by_id else None,
+                        )
+                return select_zone_pool_patrons_for_node(
+                    ctx.sid,
+                    node,
+                    zone_node=zone_node,
+                    realm_node=realm_node,
+                    scen_key=ctx.scen_key,
+                    day=ctx.safe_day,
+                    block_key=ctx.block_key,
+                    desired_count=desired_count,
+                    existing_ids=existing_ids,
+                    facility_node_id=facility_node_id,
+                    blueprint=blueprint,
+                )
+    return select_zone_pool_patrons_for_node(
+        ctx.sid,
+        node,
+        zone_node=zone_node,
+        realm_node=realm_node,
+        scen_key=ctx.scen_key,
+        day=ctx.safe_day,
+        block_key=ctx.block_key,
+        desired_count=desired_count,
+        existing_ids=existing_ids,
+        facility_node_id=facility_node_id,
+        blueprint=blueprint,
+    )
+
+
+def _group_tier5_units(
+    ctx: _PresenceContext,
+    cands: list[dict[str, Any]],
+) -> list[list[int]]:
+    cands.sort(key=lambda c: c["priority"])
+    by_alias: dict[str, int] = {}
+    for idx, c in enumerate(cands):
+        for ak in c["aliases"] | {c["key"]}:
+            if ak:
+                by_alias[ak] = idx
+
+    paired_idx: set[int] = set()
+    units: list[list[int]] = []
+    for i, c in enumerate(cands):
+        if i in paired_idx:
+            continue
+        partner_j: int | None = None
+        for ak in (c["aliases"] | {c["key"]}):
+            for t in ctx.active_ties_by_person.get(ak, ()):
+                ttype = str(t.get("tie_type") or "").strip().lower()
+                if ttype not in _PAIR_TIE_TYPES:
+                    continue
+                pa = str(t.get("person_a_key") or "").strip().lower()
+                pb = str(t.get("person_b_key") or "").strip().lower()
+                other_k = pb if pa == ak else pa
+                if not other_k or other_k in ctx.tier2_aliases:
+                    continue
+                j = by_alias.get(other_k)
+                if j is not None and j != i and j not in paired_idx:
+                    partner_j = j
+                    break
+            if partner_j is not None:
+                break
+
+        if partner_j is not None:
+            paired_idx.update((i, partner_j))
+            name_i = str(c["npc"].get("name") or "")
+            name_j = str(cands[partner_j]["npc"].get("name") or "")
+            if name_j:
+                c["extra"]["paired_with"] = name_j
+            if name_i:
+                cands[partner_j]["extra"]["paired_with"] = name_i
+            units.append([i, partner_j])
+        else:
+            paired_idx.add(i)
+            units.append([i])
+    return units
+
+
+def _apply_species_diversity_order(
+    cands: list[dict[str, Any]],
+    units: list[list[int]],
+) -> list[list[int]]:
+    from mechanics.characters.races import get_species_family
+
+    def _unit_families(u: list[int]) -> list[str]:
+        fams: list[str] = []
+        for u_idx in u:
+            npc_obj = cands[u_idx]["npc"]
+            fams.append(get_species_family(str(npc_obj.get("race") or (npc_obj.get("basic_info") or {}).get("race") or "")))
+        return fams
+
+    def _is_ambient_unit(u: list[int]) -> bool:
+        return all(int((cands[u_idx].get("priority") or (0,))[0]) >= 3 for u_idx in u)
+
+    def _unit_tier(u: list[int]) -> int:
+        return min(int((cands[u_idx].get("priority") or (0,))[0]) for u_idx in u)
+
+    family_counts: dict[str, int] = {}
+    reordered: list[list[int]] = []
+    pending = list(units)
+    while pending:
+        head = pending.pop(0)
+        head_fams = _unit_families(head)
+        if _is_ambient_unit(head) and any(f != "human" and family_counts.get(f, 0) >= 2 for f in head_fams):
+            head_tier = _unit_tier(head)
+            swap_pos = next(
+                (
+                    p_i for p_i, cand_u in enumerate(pending)
+                    if _is_ambient_unit(cand_u)
+                    and _unit_tier(cand_u) == head_tier
+                    and all(f == "human" or family_counts.get(f, 0) < 2 for f in _unit_families(cand_u))
+                ),
+                None,
+            )
+            if swap_pos is not None:
+                chosen = pending.pop(swap_pos)
+                pending.append(head)
+                head = chosen
+                head_fams = _unit_families(head)
+        reordered.append(head)
+        for f in head_fams:
+            if f != "human":
+                family_counts[f] = family_counts.get(f, 0) + 1
+    return reordered
+
+
 def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
     if not ctx.eff_node_id or ctx.eff_node_id == SHARED_ABSTRACT_RESIDENCE_NODE:
         return
@@ -1112,7 +1429,8 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
             continue
         origin_val = str(r_row.get("origin") or "").strip().lower()
         status_val = str(r_row.get("staff_status") or "active").strip().lower()
-        if origin_val == "legacy_adapter" or status_val != "active":
+        # `zone_pool` citizens are pulled on demand in Priority 3-4 via select_zone_pool_patrons_for_node().
+        if origin_val in ("legacy_adapter", "zone_pool") or status_val != "active":
             continue
         r_bi = r_row.get("basic_info") if isinstance(r_row.get("basic_info"), dict) else {}
         if (
@@ -1256,14 +1574,45 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
             and has_merch_arch
             and (eff_work_match or (origin_val in ("roaming_merchant", "district_merchant") and sched_match))
         )
-        is_met_or_known = bool(r_row.get("met_in_person")) or aff_val != 0 or origin_val in ("venue_seed", "role_slot_fill", "replacement_hire", "quest_seed", "roaming_merchant")
+        is_on_shift_fixed_staff = bool(
+            not ov
+            and on_shift
+            and eff_work_match
+            and (
+                origin_val in _FIXED_STAFF_ORIGINS
+                or bool(r_bi.get("venue_slot_key"))
+                or bool(r_bi.get("faction_scope"))
+                or bool(r_bi.get("is_unique_proprietor") or r_row.get("is_unique_proprietor"))
+            )
+        )
+        is_off_duty_nearby_staff = bool(
+            sched_match
+            and not is_active_merchant
+            and not is_on_shift_fixed_staff
+            and (origin_val in _FIXED_STAFF_ORIGINS or bool(r_bi.get("venue_slot_key")))
+        )
+        is_special_cast = bool(
+            r_bi.get("is_special_agent")
+            or r_bi.get("is_student_agent")
+            or str(r_bi.get("anomalous_npc_tag") or "").strip().lower() in ("special_agent", "student_agent")
+        )
+        is_met_or_known = bool(
+            r_row.get("met_in_person")
+            or aff_val != 0
+            or is_special_cast
+            or origin_val in ("quest_seed", "roaming_merchant")
+        )
         npc_key_str = str(r_row.get("person_key") or r_row.get("npc_id") or merged_npc.get("name") or "").strip().lower()
-        rot_tie = 0 if (is_dropby or is_active_merchant or is_met_or_known) else _rotation_hash(ctx.sid, ctx.safe_day, ctx.block_key, npc_key_str)
+        rot_tie = (
+            0
+            if (is_dropby or is_active_merchant or is_on_shift_fixed_staff or is_met_or_known)
+            else _rotation_hash(ctx.sid, ctx.safe_day, ctx.block_key, npc_key_str)
+        )
         if is_dropby:
             prio_tier = 0
-        elif is_active_merchant:
+        elif is_active_merchant or is_on_shift_fixed_staff:
             prio_tier = 1
-        elif is_met_or_known:
+        elif is_met_or_known or is_off_duty_nearby_staff:
             prio_tier = 2
         elif origin_val in ("civic_staff", "campus_seed", "district_merchant"):
             prio_tier = 3
@@ -1405,7 +1754,10 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
             "key": leg_key,
         })
 
-    # F2: Group active tie pairs atomically before admitting up to venue bystander cap
+    # Pull-First Tier-5 allocation strictly within resolve_venue_bystander_cap():
+    #   Priority 0-1: Drop-bys + active on-shift fixed staff / merchants
+    #   Priority 2:   Known / Special Cast + off-duty nearby staff
+    #   Priority 3-4: Zone-pool regulars (honoring blueprint + modifiers) & remaining ambient roster
     bystander_cap = resolve_venue_bystander_cap(
         ctx.target_node,
         ctx.eff_node_id,
@@ -1413,104 +1765,242 @@ def _resolve_tier5_schedules(ctx: _PresenceContext) -> None:
         ctx.prop_at_node,
         calendar_ctx=ctx.calendar_ctx,
     )
-    candidates.sort(key=lambda c: c["priority"])
-    by_alias: dict[str, int] = {}
-    for idx, c in enumerate(candidates):
-        for ak in c["aliases"] | {c["key"]}:
-            if ak:
-                by_alias[ak] = idx
+    core_candidates = [c for c in candidates if int((c.get("priority") or (4,))[0]) <= 2]
+    ambient_candidates = [c for c in candidates if int((c.get("priority") or (4,))[0]) >= 3]
 
-    paired_idx: set[int] = set()
-    units: list[list[int]] = []
-    for i, c in enumerate(candidates):
-        if i in paired_idx:
-            continue
-        partner_j: int | None = None
-        for ak in (c["aliases"] | {c["key"]}):
-            for t in ctx.active_ties_by_person.get(ak, ()):
-                ttype = str(t.get("tie_type") or "").strip().lower()
-                if ttype not in _PAIR_TIE_TYPES:
-                    continue
-                pa = str(t.get("person_a_key") or "").strip().lower()
-                pb = str(t.get("person_b_key") or "").strip().lower()
-                other_k = pb if pa == ak else pa
-                if not other_k or other_k in ctx.tier2_aliases:
-                    continue
-                j = by_alias.get(other_k)
-                if j is not None and j != i and j not in paired_idx:
-                    partner_j = j
-                    break
-            if partner_j is not None:
-                break
-
-        if partner_j is not None:
-            paired_idx.update((i, partner_j))
-            name_i = str(c["npc"].get("name") or "")
-            name_j = str(candidates[partner_j]["npc"].get("name") or "")
-            if name_j:
-                c["extra"]["paired_with"] = name_j
-            if name_i:
-                candidates[partner_j]["extra"]["paired_with"] = name_i
-            units.append([i, partner_j])
-        else:
-            paired_idx.add(i)
-            units.append([i])
-
-    # Soft species-family diversity tie-breaker for ambient Tier-5 units (priority >= 3) when overflowing
     admitted = 0
     overflow = 0
-    if bystander_cap > 0 and sum(len(u) for u in units) > bystander_cap:
-        from mechanics.characters.races import get_species_family
-
-        def _unit_families(u: list[int]) -> list[str]:
-            fams: list[str] = []
-            for u_idx in u:
-                npc_obj = candidates[u_idx]["npc"]
-                fams.append(get_species_family(str(npc_obj.get("race") or (npc_obj.get("basic_info") or {}).get("race") or "")))
-            return fams
-
-        def _is_ambient_unit(u: list[int]) -> bool:
-            return all(int((candidates[u_idx].get("priority") or (0,))[0]) >= 3 for u_idx in u)
-
-        def _unit_tier(u: list[int]) -> int:
-            return min(int((candidates[u_idx].get("priority") or (0,))[0]) for u_idx in u)
-
-        family_counts: dict[str, int] = {}
-        reordered: list[list[int]] = []
-        pending = list(units)
-        while pending:
-            head = pending.pop(0)
-            head_fams = _unit_families(head)
-            if _is_ambient_unit(head) and any(f != "human" and family_counts.get(f, 0) >= 2 for f in head_fams):
-                head_tier = _unit_tier(head)
-                swap_pos = next(
-                    (
-                        p_i for p_i, cand_u in enumerate(pending)
-                        if _is_ambient_unit(cand_u)
-                        and _unit_tier(cand_u) == head_tier
-                        and all(f == "human" or family_counts.get(f, 0) < 2 for f in _unit_families(cand_u))
-                    ),
-                    None,
-                )
-                if swap_pos is not None:
-                    chosen = pending.pop(swap_pos)
-                    pending.append(head)
-                    head = chosen
-                    head_fams = _unit_families(head)
-            reordered.append(head)
-            for f in head_fams:
-                if f != "human":
-                    family_counts[f] = family_counts.get(f, 0) + 1
-        units = reordered
-
-    for unit in units:
+    core_units = _group_tier5_units(ctx, core_candidates)
+    for unit in core_units:
         if bystander_cap <= 0 or (admitted + len(unit) > bystander_cap):
             overflow += len(unit)
             for idx in unit:
-                ctx.tier5_overflow_candidates.append(dict(candidates[idx]["npc"]))
+                ctx.tier5_overflow_candidates.append(dict(core_candidates[idx]["npc"]))
             continue
         for idx in unit:
-            c = candidates[idx]
+            c = core_candidates[idx]
+            staged = ctx.stage(c["npc"], 5, "schedule", extra=c["extra"])
+            if staged is not None:
+                admitted += 1
+                if c["r_row"] is not None and not c["extra"].get("is_temporary_override"):
+                    _record_discovery_if_needed(ctx, c["r_row"], day_kind, display_loc)
+
+    t_node_state = parse_node_state(ctx.target_node) if isinstance(ctx.target_node, Mapping) else {}
+    is_bare_zone_node = bool(
+        isinstance(ctx.target_node, Mapping)
+        and str(ctx.target_node.get("node_type") or "").strip().upper() == "ZONE"
+        and not t_node_state.get("venue_profile")
+        and not t_node_state.get("npc_slots")
+    )
+    if bystander_cap > 0 and isinstance(ctx.target_node, Mapping) and not is_bare_zone_node:
+        hier_roles = get_node_hierarchy_roles_in_memory(ctx.eff_node_id, ctx.nodes_by_id)
+        zone_node = hier_roles.get("zone")
+        realm_node = hier_roles.get("realm")
+        facility_node = hier_roles.get("facility")
+        parent_node = ctx.nodes_by_id.get(str(ctx.target_node.get("parent_id") or "").strip())
+        blueprint = resolve_node_slot_blueprint(
+            ctx.target_node,
+            scen_key=ctx.scen_key,
+            zone_node=zone_node,
+            realm_node=realm_node,
+            facility_node=facility_node,
+            parent_node=parent_node,
+        )
+        target_node_probe = dict(ctx.target_node)
+        if isinstance(zone_node, Mapping) and zone_node.get("node_id") and not target_node_probe.get("zone_id"):
+            target_node_probe["zone_id"] = str(zone_node["node_id"])
+        if _eff_realm_id and not target_node_probe.get("realm_id"):
+            target_node_probe["realm_id"] = _eff_realm_id
+        is_spirit_realm_node = bool(
+            _eff_realm_id == "realm_veiled_spirit_world"
+            or (ctx.calendar_ctx is not None and getattr(ctx.calendar_ctx, "is_spirit_realm", False))
+        )
+        heat_overlays = (
+            build_quest_heat_overlays_for_node(
+                ctx.active_quest_dossiers,
+                target_node_probe,
+                is_spirit_realm=is_spirit_realm_node,
+            )
+            if ctx.active_quest_dossiers
+            else []
+        )
+        eff_world_scars: list[dict[str, Any]] = [
+            dict(ws) for ws in (ctx.world_scars or ()) if isinstance(ws, Mapping)
+        ]
+        for ws in (ctx.session_dict.get("world_scars") or ()):
+            if isinstance(ws, Mapping) and dict(ws) not in eff_world_scars:
+                eff_world_scars.append(dict(ws))
+        modifiers = evaluate_venue_slot_modifiers(
+            target_node_probe,
+            world_events=ctx.active_events,
+            calendar_ctx=ctx.calendar_ctx,
+            world_scars=eff_world_scars or None,
+            quest_heat_overlays=heat_overlays or None,
+            blueprint=blueprint,
+        )
+        heat_slots = [
+            s
+            for s in (modifiers.get("injected_staff_slots") or ())
+            if isinstance(s, Mapping) and (s.get("injected_by_heat") or s.get("ephemeral"))
+        ]
+        if heat_slots and not modifiers.get("suppressed"):
+            node_slug = slugify_key(ctx.eff_node_id) or "node"
+            for slot_idx, slot_spec in enumerate(heat_slots, start=1):
+                if admitted >= bystander_cap:
+                    overflow += len(heat_slots) - slot_idx + 1
+                    break
+                slot_key = str(slot_spec.get("slot_key") or f"heat_lookout_{slot_idx}").strip()
+                slot_qid = str(slot_spec.get("quest_id") or "").strip()
+                slot_role = str(slot_spec.get("role") or "Opposition Lookout").strip()
+                slot_pub_role = str(slot_spec.get("public_role") or slot_role).strip()
+                slot_occ = str(slot_spec.get("occupation") or "Lookout").strip()
+                slot_scope = str(slot_spec.get("faction_scope") or "opposition").strip()
+                slot_fid = str(slot_spec.get("faction_id") or "").strip()
+                slot_tag = str(slot_spec.get("anomalous_npc_tag") or "civilian").strip()
+                base_name = f"{slot_pub_role} {slot_idx}" if len(heat_slots) > 1 else slot_pub_role
+                eph_name = base_name
+                if slugify_key(eph_name) in ctx.staged_by_key:
+                    eph_name = f"{slot_pub_role} {slot_idx}"
+                eph_id = f"ephemeral_heat:{node_slug}:{slugify_key(slot_qid) or 'q'}:{slugify_key(slot_key)}"
+                eph_rec: dict[str, Any] = {
+                    "npc_id": eph_id,
+                    "name": eph_name,
+                    "role": slot_role,
+                    "occupation": slot_occ,
+                    "public_role": slot_pub_role,
+                    "origin": "heat_overlay",
+                    "faction_scope": slot_scope,
+                    "faction_id": slot_fid,
+                    "anomalous_npc_tag": slot_tag,
+                    "quest_id": slot_qid,
+                    "basic_info": {
+                        "role": slot_role,
+                        "occupation": slot_occ,
+                        "public_role": slot_pub_role,
+                        "venue_slot_key": slot_key,
+                        "faction_scope": slot_scope,
+                        "faction_id": slot_fid,
+                        "anomalous_npc_tag": slot_tag,
+                        "quest_id": slot_qid,
+                        "ephemeral": True,
+                        "visual_hydrated": True,
+                    },
+                }
+                eph_extra: dict[str, Any] = {
+                    "is_ephemeral_heat_actor": True,
+                    "ephemeral": True,
+                    "injected_by_heat": True,
+                    "faction_scope": slot_scope,
+                    "faction_id": slot_fid,
+                    "anomalous_npc_tag": slot_tag,
+                    "quest_id": slot_qid,
+                }
+                staged_heat = ctx.stage(eph_rec, 5, "heat_overlay", extra=eph_extra)
+                if staged_heat is not None:
+                    admitted += 1
+        target_patrons = _roll_patron_target(
+            blueprint,
+            modifiers,
+            session_id=ctx.sid,
+            safe_day=ctx.safe_day,
+            block_key=ctx.block_key,
+            node_id=ctx.eff_node_id,
+        )
+        patron_slots_bp = blueprint.get("patron_slots") if isinstance(blueprint.get("patron_slots"), Mapping) else {}
+        occ_filter = patron_slots_bp.get("occupant_filter") if isinstance(patron_slots_bp.get("occupant_filter"), Mapping) else {}
+        occ_origin = str(occ_filter.get("origin") or "").strip().lower()
+        allow_zone_pool_patrons = (not occ_origin or occ_origin == "zone_pool")
+        if (
+            allow_zone_pool_patrons
+            and isinstance(zone_node, Mapping)
+            and not modifiers.get("suppressed")
+            and float(modifiers.get("patron_multiplier", 1.0)) > 0.0
+            and target_patrons > 0
+        ):
+            exclude_ids: set[str] = set(ctx.casualty_keys) | set(ctx.blocked_sleeping_keys)
+            exclude_ids.update(relocated_away_keys - protected_aliases)
+            for s_key, s_obj in ctx.staged_by_key.items():
+                if s_key:
+                    exclude_ids.add(str(s_key).strip().lower())
+                if isinstance(s_obj, Mapping):
+                    for fld in ("npc_id", "name"):
+                        fv = str(s_obj.get(fld) or "").strip().lower()
+                        if fv:
+                            exclude_ids.add(fv)
+            for ov_c in ctx.tier5_overflow_candidates:
+                for fld in ("npc_id", "name"):
+                    fv = str(ov_c.get(fld) or "").strip().lower()
+                    if fv:
+                        exclude_ids.add(fv)
+
+            zp_candidates = _select_zone_pool_for_ctx(
+                ctx,
+                ctx.target_node,
+                zone_node,
+                realm_node,
+                target_patrons,
+                exclude_ids,
+                facility_node_id=str((facility_node or {}).get("node_id") or "") or None,
+                blueprint=blueprint,
+            )
+            zp_by_pair: dict[str, list[dict[str, Any]]] = {}
+            for zp_row in zp_candidates:
+                zp_bi = zp_row.get("basic_info") if isinstance(zp_row.get("basic_info"), Mapping) else {}
+                pk = str(zp_bi.get("zone_pool_pair_key") or "").strip()
+                if pk:
+                    zp_by_pair.setdefault(pk, []).append(zp_row)
+            zp_pair_partner: dict[str, str] = {}
+            zp_units: list[list[dict[str, Any]]] = []
+            seen_pair_keys: set[str] = set()
+            for zp_row in zp_candidates:
+                zp_bi = zp_row.get("basic_info") if isinstance(zp_row.get("basic_info"), Mapping) else {}
+                pk = str(zp_bi.get("zone_pool_pair_key") or "").strip()
+                if pk and len(zp_by_pair.get(pk) or ()) == 2:
+                    if pk in seen_pair_keys:
+                        continue
+                    seen_pair_keys.add(pk)
+                    pair_rows = zp_by_pair[pk]
+                    id0 = str(pair_rows[0].get("npc_id") or "")
+                    id1 = str(pair_rows[1].get("npc_id") or "")
+                    nm0 = str(pair_rows[0].get("name") or "")
+                    nm1 = str(pair_rows[1].get("name") or "")
+                    if id0 and nm1:
+                        zp_pair_partner[id0] = nm1
+                    if id1 and nm0:
+                        zp_pair_partner[id1] = nm0
+                    zp_units.append(pair_rows)
+                else:
+                    zp_units.append([zp_row])
+
+            for zp_unit in zp_units:
+                if admitted + len(zp_unit) > bystander_cap:
+                    overflow += len(zp_unit)
+                    for ov_zp in zp_unit:
+                        ctx.tier5_overflow_candidates.append(dict(ov_zp))
+                    continue
+                for zp_row in zp_unit:
+                    zp_id = str(zp_row.get("npc_id") or "").strip()
+                    zp_extra: dict[str, Any] = {"is_zone_pool_patron": True}
+                    if zp_id in zp_pair_partner:
+                        zp_extra["paired_with"] = zp_pair_partner[zp_id]
+                    staged_zp = ctx.stage(zp_row, 5, "schedule", extra=zp_extra)
+                    if staged_zp is not None:
+                        admitted += 1
+                    else:
+                        overflow += 1
+                        ctx.tier5_overflow_candidates.append(dict(zp_row))
+
+    amb_units = _group_tier5_units(ctx, ambient_candidates)
+    if bystander_cap > 0 and (admitted + sum(len(u) for u in amb_units)) > bystander_cap:
+        amb_units = _apply_species_diversity_order(ambient_candidates, amb_units)
+    for unit in amb_units:
+        if bystander_cap <= 0 or (admitted + len(unit) > bystander_cap):
+            overflow += len(unit)
+            for idx in unit:
+                ctx.tier5_overflow_candidates.append(dict(ambient_candidates[idx]["npc"]))
+            continue
+        for idx in unit:
+            c = ambient_candidates[idx]
             staged = ctx.stage(c["npc"], 5, "schedule", extra=c["extra"])
             if staged is not None:
                 admitted += 1
@@ -1617,10 +2107,13 @@ def resolve_node_presence(
 
     present_list = [ctx.staged_by_key[k] for k in ctx.staged_order]
     visual_patches: list[dict[str, Any]] = []
+    _LAZY_HYDRATION_ORIGINS = (
+        "district_merchant", "civic_staff", "roaming_citizen", "campus_seed",
+        "roaming_merchant", "seeded", "quest_seed", "zone_pool",
+    )
     needs_hydration = any(
         (
-            str(npc_entry.get("origin") or "").strip().lower()
-            in ("district_merchant", "civic_staff", "roaming_citizen", "campus_seed", "roaming_merchant", "seeded", "quest_seed")
+            str(npc_entry.get("origin") or "").strip().lower() in _LAZY_HYDRATION_ORIGINS
             or (npc_entry.get("basic_info") if isinstance(npc_entry.get("basic_info"), dict) else {}).get("visual_hydrated") is False
         )
         for npc_entry in present_list
@@ -1637,7 +2130,7 @@ def resolve_node_presence(
     for npc_entry in present_list:
         r_origin = str(npc_entry.get("origin") or "").strip().lower()
         r_basic = npc_entry.get("basic_info") if isinstance(npc_entry.get("basic_info"), dict) else {}
-        if r_origin in ("district_merchant", "civic_staff", "roaming_citizen", "campus_seed", "roaming_merchant", "seeded", "quest_seed") or r_basic.get("visual_hydrated") is False:
+        if r_origin in _LAZY_HYDRATION_ORIGINS or r_basic.get("visual_hydrated") is False:
             patch = hydrate_roster_npc_on_scene(
                 npc_entry,
                 ctx.scen_key,

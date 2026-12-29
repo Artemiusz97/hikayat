@@ -15,6 +15,7 @@ from content.scenario_data import (
     is_student_academic_session,
 )
 from mechanics.combat.status_effects import apply_classroom_effort_status
+from mechanics.items.consumables.effects import resolve_drink_academic_modifiers
 from mechanics.system.skill_check import get_status_check_bonus_pct, resolve_check
 from mechanics.world.calendar.birthdays import resolve_player_birthdays_for_date
 from mechanics.world.calendar.calendar_engine import resolve_calendar_date
@@ -501,36 +502,146 @@ def resolve_term_exam(
                 "exam_slot_resolved": False,
             }
 
+        char = db.get_character(uid, session_id=sid)
+        existing_effects = _parse_character_effects(char)
+        eff_status_list = list(status_effects) if status_effects else existing_effects
+        eq_list: List[Dict[str, Any]] = []
+        if char is not None:
+            try:
+                eq_raw = db.get_equipment(uid, char=char, session_id=sid)
+                if isinstance(eq_raw, Mapping):
+                    eq_list = [dict(v) for v in eq_raw.values() if isinstance(v, Mapping)]
+                elif isinstance(eq_raw, (list, tuple)):
+                    eq_list = [dict(v) for v in eq_raw if isinstance(v, Mapping)]
+            except sqlite3.OperationalError:
+                eq_list = []
+
+        from mechanics.attributes import evaluate_attribute_passives
+        from mechanics.combat.attributes import compute_effective_special_modifiers
+
+        char_for_mods: Dict[str, Any] = dict(char) if isinstance(char, Mapping) else {}
+        char_for_mods["status_effects"] = eff_status_list
+        eff_mods = compute_effective_special_modifiers(char_for_mods, eq_list)
+        gear_deltas = eff_mods.get("gear_deltas") or {}
+        status_deltas = eff_mods.get("status_deltas") or {}
+
         stats_map: Mapping[str, Any] = character_stats if isinstance(character_stats, Mapping) else {}
-        int_val = _get_stat_value(stats_map, "INT", 10)
-        per_val = _get_stat_value(stats_map, "PER", int_val)
-        wis_val = _get_stat_value(stats_map, "WIS", per_val)
-        cha_val = _get_stat_value(stats_map, "CHA", 8)
-        luk_val = _get_stat_value(stats_map, "LUK", 5)
+        base_str = _get_stat_value(stats_map, "STR", 5)
+        base_end = _get_stat_value(stats_map, "END", 5)
+        base_agi = _get_stat_value(stats_map, "AGI", 5)
+        base_int = _get_stat_value(stats_map, "INT", 10)
+        base_per = _get_stat_value(stats_map, "PER", base_int)
+        base_wis = _get_stat_value(stats_map, "WIS", base_per)
+        base_cha = _get_stat_value(stats_map, "CHA", 8)
+        base_luk = _get_stat_value(stats_map, "LUK", 5)
+
+        str_val = max(1, base_str + int(gear_deltas.get("STR", 0) or 0) + int(status_deltas.get("STR", 0) or 0))
+        end_val = max(1, base_end + int(gear_deltas.get("END", 0) or 0) + int(status_deltas.get("END", 0) or 0))
+        agi_val = max(1, base_agi + int(gear_deltas.get("AGI", 0) or 0) + int(status_deltas.get("AGI", 0) or 0))
+        int_val = max(
+            1,
+            base_int + int(gear_deltas.get("INT", 0) or 0) + int(status_deltas.get("INT", 0) or 0),
+        )
+        per_val = max(
+            1,
+            base_per + int(gear_deltas.get("PER", 0) or 0) + int(status_deltas.get("PER", 0) or 0),
+        )
+        wis_val = (
+            per_val
+            if ("WIS" not in stats_map and "wis" not in stats_map)
+            else max(1, base_wis)
+        )
+        cha_val = max(
+            1,
+            base_cha + int(gear_deltas.get("CHA", 0) or 0) + int(status_deltas.get("CHA", 0) or 0),
+        )
+        luk_val = max(
+            1,
+            base_luk + int(gear_deltas.get("LUK", 0) or 0) + int(status_deltas.get("LUK", 0) or 0),
+        )
+
+        eff_stats_exam: Dict[str, int] = {
+            "STR": str_val,
+            "PER": per_val,
+            "END": end_val,
+            "CHA": cha_val,
+            "INT": int_val,
+            "AGI": agi_val,
+            "LUK": luk_val,
+        }
+        base_stats_exam: Dict[str, int] = {
+            "STR": base_str,
+            "PER": base_per,
+            "END": base_end,
+            "CHA": base_cha,
+            "INT": base_int,
+            "AGI": base_agi,
+            "LUK": base_luk,
+        }
+        nc_mods_exam = evaluate_attribute_passives(
+            eff_stats_exam,
+            base_stats_exam,
+            actor_role="player",
+            is_non_combat=True,
+        )["non_combat_mods"]
+        sf_pen_cap_exam: Optional[int] = (
+            int(nc_mods_exam["study_fatigue_penalty_cap"])
+            if int(nc_mods_exam.get("study_fatigue_penalty_cap", -10)) > -10
+            else None
+        )
+        sf_dur_mult_exam = float(nc_mods_exam.get("study_fatigue_duration_mult", 1.0))
+        academic_gain_mult_exam = float(nc_mods_exam.get("academic_gain_mult", 1.0))
 
         if norm_approach == "exam_focus":
             primary_stat = int_val
-            status_bonus = get_status_check_bonus_pct(status_effects, "INT")
+            status_bonus = get_status_check_bonus_pct(
+                eff_status_list,
+                "INT",
+                equipped_items=eq_list,
+                end_study_fatigue_cap=sf_pen_cap_exam,
+            )
         elif norm_approach == "exam_steady":
             primary_stat = int(round((int_val + wis_val) / 2.0))
-            status_bonus = get_status_check_bonus_pct(status_effects, "INT")
+            status_bonus = get_status_check_bonus_pct(
+                eff_status_list,
+                "INT",
+                equipped_items=eq_list,
+                end_study_fatigue_cap=sf_pen_cap_exam,
+            )
         else:  # exam_gamble
             primary_stat = int(round((luk_val + cha_val) / 2.0))
             status_bonus = int(
                 round(
                     (
-                        get_status_check_bonus_pct(status_effects, "LUK")
-                        + get_status_check_bonus_pct(status_effects, "CHA")
+                        get_status_check_bonus_pct(
+                            eff_status_list,
+                            "LUK",
+                            equipped_items=eq_list,
+                            end_study_fatigue_cap=sf_pen_cap_exam,
+                        )
+                        + get_status_check_bonus_pct(
+                            eff_status_list,
+                            "CHA",
+                            equipped_items=eq_list,
+                            end_study_fatigue_cap=sf_pen_cap_exam,
+                        )
                     )
                     / 2.0
                 )
             )
 
+        drink_mods = resolve_drink_academic_modifiers(eff_status_list)
+        focus_dc_bonus = (
+            int(drink_mods.get("focus_dc_bonus") or 0)
+            if norm_approach in ("exam_focus", "exam_steady")
+            else 0
+        )
+
         prep_ratio = _compute_prep_ratio(term_bucket, reg_days, float((stu or {}).get("study_points_term") or 0.0))
-        base_dc = 12 if term >= 4 else 10
+        base_dc = 7 if term >= 4 else 5
         prep_dc_shift = _compute_prep_dc_shift(term, prep_ratio)
         scar_dc_penalty = 2 if _has_active_scar(sid, sess, _SCAR_HARSH_PROCTORING) else 0
-        eff_dc = max(4, base_dc + prep_dc_shift + scar_dc_penalty)
+        eff_dc = max(2, base_dc + prep_dc_shift + scar_dc_penalty + focus_dc_bonus)
 
         check_res = resolve_check(
             stat_value=primary_stat,
@@ -539,40 +650,63 @@ def resolve_term_exam(
             status_bonus_pct=status_bonus,
         )
         paper_score = _score_exam_paper(norm_approach, check_res.tier, prep_ratio, status_bonus)
+        if academic_gain_mult_exam != 1.0:
+            paper_score = round(_clamp(paper_score * academic_gain_mult_exam, 0.0, 100.0), 2)
+        if nc_mods_exam.get("exam_mastery"):
+            paper_score = round(_clamp(max(80.0, paper_score * 1.10), 0.0, 100.0), 2)
         xp_gained = _compute_exam_xp(term, check_res.tier)
 
         # Advance session clock BEFORE stamping Study Fatigue so expiry timestamp matches post-exam minute.
         db.update_session_time(sid, current_day, new_minute, consec_awake)
 
-        char = db.get_character(uid, session_id=sid)
-        existing_effects = _parse_character_effects(char)
         status_applied: Optional[Dict[str, Any]] = None
         now_abs_minute = ((max(1, int(current_day)) - 1) * 1440) + (int(new_minute) % 1440)
         if norm_approach == "exam_focus" and char is not None and char.get("id"):
-            status_res = apply_classroom_effort_status(existing_effects, "extra", now_minute=now_abs_minute)
-            applied_tag = status_res.get("applied_tag")
-            db.set_status_effects(
-                uid,
-                status_res["status_effects"],
-                session_id=sid,
-                character_id=int(char["id"]),
-            )
-            if applied_tag:
-                applied_inst = next(
-                    (
-                        item
-                        for item in reversed(status_res["status_effects"])
-                        if isinstance(item, Mapping)
-                        and str(item.get("name") or "").strip().lower() == str(applied_tag).strip().lower()
-                    ),
-                    {},
+            from .attendance import consume_study_fatigue_shield
+
+            shield_res = consume_study_fatigue_shield(existing_effects)
+            if shield_res["absorbed"]:
+                db.set_status_effects(
+                    uid,
+                    shield_res["status_effects"],
+                    session_id=sid,
+                    character_id=int(char["id"]),
                 )
-                inst_meta = _parse_json_dict(applied_inst.get("metadata"))
                 status_applied = {
-                    "name": applied_tag,
-                    "applied_at_minute": inst_meta.get("applied_at_minute", now_abs_minute),
-                    "expires_at_minute": inst_meta.get("expires_at_minute"),
+                    "absorbed_by": shield_res.get("drink_name") or "Drink",
+                    "shield_consumed": True,
                 }
+            else:
+                status_res = apply_classroom_effort_status(
+                    existing_effects,
+                    "extra",
+                    now_minute=now_abs_minute,
+                    duration_mult=sf_dur_mult_exam,
+                    burnout_immune=bool(nc_mods_exam.get("study_fatigue_burnout_immune")),
+                )
+                applied_tag = status_res.get("applied_tag")
+                db.set_status_effects(
+                    uid,
+                    status_res["status_effects"],
+                    session_id=sid,
+                    character_id=int(char["id"]),
+                )
+                if applied_tag:
+                    applied_inst = next(
+                        (
+                            item
+                            for item in reversed(status_res["status_effects"])
+                            if isinstance(item, Mapping)
+                            and str(item.get("name") or "").strip().lower() == str(applied_tag).strip().lower()
+                        ),
+                        {},
+                    )
+                    inst_meta = _parse_json_dict(applied_inst.get("metadata"))
+                    status_applied = {
+                        "name": applied_tag,
+                        "applied_at_minute": inst_meta.get("applied_at_minute", now_abs_minute),
+                        "expires_at_minute": inst_meta.get("expires_at_minute"),
+                    }
 
         levels_gained: List[Any] = []
         if char is not None:
@@ -737,6 +871,7 @@ def resolve_term_exam(
                 "base_dc": base_dc,
                 "prep_dc_shift": prep_dc_shift,
                 "scar_dc_penalty": scar_dc_penalty,
+                "focus_dc_bonus": focus_dc_bonus,
                 "effective_dc": eff_dc,
                 "status_bonus_pct": status_bonus,
                 "xp_gained": xp_gained,
@@ -781,6 +916,7 @@ def resolve_term_exam(
         "base_dc": base_dc,
         "prep_dc_shift": prep_dc_shift,
         "scar_dc_penalty": scar_dc_penalty,
+        "focus_dc_bonus": focus_dc_bonus,
         "effective_dc": eff_dc,
         "status_bonus_pct": status_bonus,
         "check_result": check_dict,

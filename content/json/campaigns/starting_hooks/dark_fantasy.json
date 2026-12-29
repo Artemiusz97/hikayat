@@ -3,26 +3,34 @@
     "id": "dark_fantasy_enclave_hearth",
     "title": "Bleak Enclave Hearth",
     "teaser": "Weary sentinels nurse bitter ale by a smoking hearth before the iron enclave gates shut for the night.",
+    "preview_location": "Smoke-Choked Taproom & Hearth",
     "locales": {
       "pl": {
         "title": "Palenisko Ponurej Enklawy",
-        "teaser": "Zmęczeni wartownicy piją gorzkie piwo przy dymiącym palenisku, zanim żelazne bramy zamkną się na noc."
+        "teaser": "Zmęczeni wartownicy piją gorzkie piwo przy dymiącym palenisku, zanim żelazne bramy zamkną się na noc.",
+        "preview_location": "Zadymiona Izba i Palenisko"
       },
       "ms": {
         "title": "Pendiangan Kubu Suram",
-        "teaser": "Pengawal yang letih menghirup bir pahit di tepi pendiangan berasap sebelum pintu besi kubu ditutup malam ini."
+        "teaser": "Pengawal yang letih menghirup bir pahit di tepi pendiangan berasap sebelum pintu besi kubu ditutup malam ini.",
+        "preview_location": "Dewan Tuak & Pendiangan Berasap"
       },
       "de": {
         "title": "Herd der düsteren Enklave",
-        "teaser": "Erschöpfte Wächter trinken bitteres Ale am rauchigen Herd, bevor sich die Eisentore für die Nacht schließen."
+        "teaser": "Erschöpfte Wächter trinken bitteres Ale am rauchigen Herd, bevor sich die Eisentore für die Nacht schließen.",
+        "preview_location": "Rauchige Schankstube am Herd"
       },
       "zh": {
         "title": "暮色堡垒炉火",
-        "teaser": "疲惫的哨兵在冒烟的壁炉旁啜饮苦麦酒，铁门即将在入夜前彻底封锁。"
+        "teaser": "疲惫的哨兵在冒烟的壁炉旁啜饮苦麦酒，铁门即将在入夜前彻底封锁。",
+        "preview_location": "烟雾弥漫的酒馆炉厅"
       }
     },
     "archetype": "hub_launchpad",
+    "location_node_id": "sub_hound_taproom",
     "starting_minute": 1050,
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
     "hook": "at 05:30 PM within a bleak, fortified enclave where weary sentinels drink watered ale and murmur grim warnings about the encroaching dark",
     "suggested_location": "Gallows Hill Settlement ➔ The Weeping Hound Tavern ➔ Smoke-Choked Taproom & Hearth",
     "directive": "Open Hub Exploration: Tense military haven, scarred veterans, grim bounty ledger, and cautious social choices.",
@@ -30,6 +38,22 @@
     "scheduled_roles": [
       "Scarred Veteran",
       "Bleak Quartermaster"
+    ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "veteran",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Scarred Veteran",
+        "memory_fact": "Shared a grim toast beside the hearth before the iron gate curfew."
+      },
+      {
+        "source": "world_roster",
+        "role_hint": "quartermaster",
+        "stage_role": "room_bystander",
+        "fallback_role": "Bleak Quartermaster",
+        "memory_fact": "Tallied dwindling oil flasks beneath the smoky timber beams."
+      }
     ],
     "initial_physical_state": {
       "posture": "sitting",
@@ -41,7 +65,8 @@
     },
     "starting_prop": {
       "name": "Tarnished Silver Sigil",
-      "item_type": "tool",
+      "item_type": "Key Item",
+      "kind": "key_item",
       "effect": "A blessed silver amulet that burns cold against the skin when undead or cursed blood draw near"
     },
     "visual_cues": "grim twilight seeping through narrow arrow-slits, guttering iron hearth fire, scarred armored sentinels, bleak gothic stone masonry"
@@ -50,33 +75,57 @@
     "id": "dark_fantasy_plague_square",
     "title": "Plague-Shadowed Square",
     "teaser": "Sulfur incense hangs heavy over cobblestones as beaked physicians tend the square beneath iron gallows.",
+    "preview_location": "Cobblestone Gallows Green",
     "locales": {
       "pl": {
         "title": "Plac w Cieniu Zarazy",
-        "teaser": "Siarkowe kadzidło unosi się nad brukiem, gdy lekarze w maskach krzątają się pod żelazną szubienicą."
+        "teaser": "Siarkowe kadzidło unosi się nad brukiem, gdy lekarze w maskach krzątają się pod żelazną szubienicą.",
+        "preview_location": "Brukowy Plac Szubienicy"
       },
       "ms": {
         "title": "Dataran Bayangan Wabak",
-        "teaser": "Asap kemenyan sulfur menyelubungi jalan batu ketika tabib bertopeng paruh merawat di bawah tiang gantung besi."
+        "teaser": "Asap kemenyan sulfur menyelubungi jalan batu ketika tabib bertopeng paruh merawat di bawah tiang gantung besi.",
+        "preview_location": "Dataran Batu Tiang Gantung"
       },
       "de": {
         "title": "Pestplatz unter dem Galgen",
-        "teaser": "Schwefelweihrauch hängt schwer über dem Kopfsteinpflaster, während Schnabelärzte unter eisernen Galgen ihren Dienst tun."
+        "teaser": "Schwefelweihrauch hängt schwer über dem Kopfsteinpflaster, während Schnabelärzte unter eisernen Galgen ihren Dienst tun.",
+        "preview_location": "Kopfsteinplatz am Galgen"
       },
       "zh": {
         "title": "瘟疫阴霾广场",
-        "teaser": "硫磺熏香沉沉笼罩着鹅卵石广场，鸟嘴医师正于铁制绞刑架下穿梭照料伤患。"
+        "teaser": "硫磺熏香沉沉笼罩着鹅卵石广场，鸟嘴医师正于铁制绞刑架下穿梭照料伤患。",
+        "preview_location": "鹅卵石绞架广场"
       }
     },
     "archetype": "hub_launchpad",
+    "location_node_id": "sub_gallows_plaza",
     "starting_minute": 660,
+    "weather_policy": "live",
+    "holding_policy": "scene_prop",
     "hook": "at 11:00 AM in the cobblestone square of a plague-shadowed cathedral town where beaked physicians burn sulfur incense and flagellants chant beneath iron gallows",
     "suggested_location": "Gallows Hill Settlement ➔ Hanging Tree Square ➔ Cobblestone Gallows Green",
     "directive": "Open Hub Exploration: Gothic plague-town atmosphere, sulfur-choked air, desperate townsfolk, ominous bounty posts, and cautious exploration choices.",
-    "focal_point": "Standing on the bloodstained chapel steps watching silent plague doctors in beaked masks distribute tallow rations",
+    "focal_point": "Standing on the worn chapel steps watching silent plague doctors in beaked masks distribute tallow rations",
     "scheduled_roles": [
       "Beaked Plague Doctor",
       "Weeping Penitent"
+    ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "plague doctor",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Beaked Plague Doctor",
+        "memory_fact": "Swung a smoking brass censer past you on the chapel steps."
+      },
+      {
+        "source": "world_roster",
+        "role_hint": "penitent",
+        "stage_role": "room_bystander",
+        "fallback_role": "Weeping Penitent",
+        "memory_fact": "Whispered grim litanies beneath the iron gallows."
+      }
     ],
     "initial_physical_state": {
       "posture": "standing",
@@ -89,34 +138,43 @@
     "starting_prop": {
       "name": "Aromatic Censer of Dried Thyme",
       "item_type": "tool",
+      "kind": "portable_prop",
       "effect": "A small brass burner emitting pungent herbal smoke to mask charnel stench and repel airborne miasma"
     },
-    "visual_cues": "pale sickly midday sun veiled by ash clouds, gallows on cobblestones, black-robed plague doctors, stone chapel gargoyles"
+    "visual_cues": "pale ash-veiled midday sky, gallows on cobblestones, black-robed plague doctors, stone chapel gargoyles"
   },
   {
     "id": "dark_fantasy_trench_ambush",
     "title": "Burning Barricade Ambush",
     "teaser": "Flaming stakes cast jagged shadows across bloodied mud as something horned stalks just beyond the treeline.",
+    "preview_location": "Bone-Totem Palisade Clearing",
     "locales": {
       "pl": {
         "title": "Zasadzka przy Płonącej Barykadzie",
-        "teaser": "Płonące pale rzucają ostre cienie na zbrukane błoto, a rogate sylwetki krążą tuż za linią drzew."
+        "teaser": "Płonące pale rzucają ostre cienie na zbrukane błoto, a rogate sylwetki krążą tuż za linią drzew.",
+        "preview_location": "Polana Palisady z Kości"
       },
       "ms": {
         "title": "Serang Hendap Kubu Terbakar",
-        "teaser": "Pancang berapi membuang bayang tajam di atas lumpur berdarah ketika susuk bertanduk menghendap di pinggir hutan."
+        "teaser": "Pancang berapi membuang bayang tajam di atas lumpur berdarah ketika susuk bertanduk menghendap di pinggir hutan.",
+        "preview_location": "Lapangan Kubu Totem Tulang"
       },
       "de": {
         "title": "Hinterhalt am Flammenwall",
-        "teaser": "Brennende Palisaden werfen zackige Schatten über blutigen Schlamm, während gehörnte Gestalten am Waldrand lauern."
+        "teaser": "Brennende Palisaden werfen zackige Schatten über blutigen Schlamm, während gehörnte Gestalten am Waldrand lauern.",
+        "preview_location": "Knochentotem-Palisadenlichtung"
       },
       "zh": {
         "title": "焚烧壁垒伏击",
-        "teaser": "燃烧的木桩在泥泞血地上投下锯齿状阴影，林线之外正有长角黑影步步逼近。"
+        "teaser": "燃烧的木桩在泥泞血地上投下锯齿状阴影，林线之外正有长角黑影步步逼近。",
+        "preview_location": "骸骨图腾木栅空地"
       }
     },
     "archetype": "in_media_res",
+    "location_node_id": "sub_cannibal_perimeter",
     "starting_minute": 1320,
+    "weather_policy": "live",
+    "holding_policy": "weapon_or_prop",
     "hook": "at 10:00 PM in the muddy aftermath of a brutal ambush surrounded by burning barricades as shadows stalk the treeline",
     "suggested_location": "Withered Ancient Woods ➔ Corrupted Hunter Encampment ➔ Bone-Totem Palisade Clearing",
     "directive": "In Media Res: Visceral blood-soaked crisis, enemy closing in, wounded allies, and desperate survival choices.",
@@ -125,52 +183,135 @@
       "Dying Militia Soldier",
       "Gothic Enforcer"
     ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "militia soldier",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Dying Militia Soldier",
+        "memory_fact": "Dragged himself beside the burning barricade to warn of the stalking horrors.",
+        "emotional_tone": "urgent"
+      }
+    ],
+    "tactical_setup": {
+      "mode": "active_skirmish",
+      "cover_prop": "burning wooden barricade",
+      "cover_tier": "heavy",
+      "non_lethal_default": false,
+      "threat_clock_delta": 1,
+      "round1_intel": {
+        "target_phrase": "Grave Rotter",
+        "title": "Trench Ambush: Grave Rotter",
+        "lead_text": "The Grave Rotter recoils from consecrated flame and staggers quickly when struck hard near the bone stakes."
+      },
+      "enemies": [
+        {
+          "template_hint": "Grave Rotter",
+          "role_tier": "minion"
+        },
+        {
+          "template_hint": "Flayed Penitent",
+          "role_tier": "minion"
+        }
+      ]
+    },
     "initial_physical_state": {
       "posture": "crouching",
       "posture_qualifier": "in the muddy trench",
       "holding": "notched black iron dagger",
       "stance": "Combat Ready",
       "composure": "adrenaline_spiked",
-      "is_wet": 1
+      "is_wet": 0
     },
     "starting_prop": {
-      "name": "Notched Black Iron Dagger",
-      "item_type": "tool",
-      "effect": "A wicked trench blade forged from meteorite iron that leaves necrotic black marks on monstrous flesh"
+      "name": "Consecrated Pitch Flask",
+      "item_type": "consumable",
+      "kind": "quick_belt",
+      "effect": "A wax-sealed flask of blessed tar-oil that ignites and staggers cursed flesh on impact.",
+      "consumable_spec": {
+        "tier": 2,
+        "tactical_kind": "grenade",
+        "purpose_tags": [
+          "throwable"
+        ],
+        "effect_tags": [
+          "burn",
+          "holy"
+        ],
+        "damage": 24,
+        "inflict_status": [
+          "Burning",
+          "Staggered"
+        ],
+        "cure_status": [],
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {}
+      }
     },
-    "visual_cues": "midnight darkness illuminated by burning wooden stakes, thick black mud, heavy fog, silhouetted monstrous shadows in woods"
+    "visual_cues": "midnight darkness illuminated by burning wooden stakes, thick black mud, drifting ash haze, silhouetted monstrous shadows in woods"
   },
   {
     "id": "dark_fantasy_cathedral_belfry",
     "title": "Blood-Moon Belfry Siege",
     "teaser": "A crimson moon illuminates shattered stained glass as winged gargoyle horrors crash into the collapsing belfry.",
+    "preview_location": "Desecrated Nave & High Altar",
     "locales": {
       "pl": {
         "title": "Oblężenie Dzwonnicy pod Krwawym Księżycem",
-        "teaser": "Krwawy księżyc rozświetla rozbite witraże, gdy skrzydlate maszkary wdzierają się do walącej się dzwonnicy."
+        "teaser": "Krwawy księżyc rozświetla rozbite witraże, gdy skrzydlate maszkary wdzierają się do walącej się dzwonnicy.",
+        "preview_location": "Zbezczeszczona Nawa i Ołtarz"
       },
       "ms": {
         "title": "Kepungan Menara Loceng Bulan Merah",
-        "teaser": "Bulan merah darah menyinari kaca berwarna yang pecah apabila raksasa bersayap merempuh menara loceng yang runtuh."
+        "teaser": "Bulan merah darah menyinari kaca berwarna yang pecah apabila raksasa bersayap merempuh menara loceng yang runtuh.",
+        "preview_location": "Ruang Utama & Altar Tercemar"
       },
       "de": {
         "title": "Glockenturm im Blutmond",
-        "teaser": "Ein blutroter Mond erhellt zersplittertes Buntglas, als geflügelte Wasserspeier in den einstürzenden Turm brechen."
+        "teaser": "Ein blutroter Mond erhellt zersplittertes Buntglas, als geflügelte Wasserspeier in den einstürzenden Turm brechen.",
+        "preview_location": "Entweihtes Kirchenschiff & Altar"
       },
       "zh": {
         "title": "血月钟楼围攻",
-        "teaser": "血红满月映照着碎裂的彩窗，长着革翼的石像魔物正撞破半塌的钟楼拱窗。"
+        "teaser": "血红满月映照着碎裂的彩窗，长着革翼的石像魔物正撞破半塌的钟楼拱窗。",
+        "preview_location": "渎神中殿与高祭坛"
       }
     },
     "archetype": "in_media_res",
+    "location_node_id": "loc_cathedral_ruins",
     "starting_minute": 180,
-    "hook": "at 03:00 AM trapped in the belfry of a half-collapsed cathedral as a blood-red moon rises and leathery-winged gargoyle beasts smash through the gothic stained glass",
+    "weather_policy": "live",
+    "holding_policy": "weapon_or_prop",
+    "hook": "at 03:00 AM trapped in the belfry arches above the nave of a half-collapsed cathedral as a blood-red moon rises and leathery-winged gargoyle beasts smash through the gothic stained glass",
     "suggested_location": "Gallows Hill Settlement ➔ Desecrated Cathedral Ruins ➔ Desecrated Nave & High Altar",
     "directive": "In Media Res: Desperate high-altitude gothic siege, howling nocturnal predators, falling stained glass shards, and violent tactical choices.",
     "focal_point": "Bracing against the cracked bronze cathedral bell as leathery wings buffet the narrow belfry arches",
     "scheduled_roles": [
       "Terrified Bell-Ringer"
     ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "bell-ringer",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Terrified Bell-Ringer",
+        "memory_fact": "Clung to the bronze bell rope as stained glass shattered around you.",
+        "emotional_tone": "startled"
+      }
+    ],
+    "tactical_setup": {
+      "mode": "tension_standoff",
+      "cover_prop": "cracked bronze cathedral bell",
+      "cover_tier": "heavy",
+      "non_lethal_default": false,
+      "threat_clock_delta": 0,
+      "round1_intel": {
+        "target_phrase": "gargoyle beast",
+        "title": "Belfry Tell: Gargoyle Hide",
+        "lead_text": "Each winged gargoyle beast recoils from sharp metallic resonance and blessed blood before swooping."
+      }
+    },
     "initial_physical_state": {
       "posture": "standing",
       "posture_qualifier": "behind the cracked bronze bell",
@@ -181,43 +322,86 @@
     },
     "starting_prop": {
       "name": "Vial of Consecrated Blood",
-      "item_type": "tool",
-      "effect": "A stoppered glass vial of blessed martyr blood capable of burning occult abominations like boiling acid"
+      "item_type": "consumable",
+      "kind": "quick_belt",
+      "effect": "A stoppered glass vial of blessed martyr blood capable of searing and blinding occult abominations.",
+      "consumable_spec": {
+        "tier": 2,
+        "tactical_kind": "grenade",
+        "purpose_tags": [
+          "throwable"
+        ],
+        "effect_tags": [
+          "holy",
+          "acid"
+        ],
+        "damage": 22,
+        "inflict_status": [
+          "Blinded",
+          "Burning"
+        ],
+        "cure_status": [],
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {}
+      }
     },
-    "visual_cues": "blood-red moon hanging in stormy sky, cracked colossal bronze bell, lunging gothic gargoyle beast, stone debris falling"
+    "visual_cues": "blood-red moon hanging in ash-dark sky, cracked colossal bronze bell, lunging gothic gargoyle beast, stone debris falling"
   },
   {
     "id": "dark_fantasy_crypt_maw",
     "title": "Desecrated Crypt Threshold",
-    "teaser": "Freezing fog spills across tilted headstones from the yawning stone maw of a violated ossuary.",
+    "teaser": "Freezing mist spills across tilted headstones from the yawning stone maw of a violated ossuary.",
+    "preview_location": "Skull-Lined Stairwell Descent",
     "locales": {
       "pl": {
         "title": "Próg Zbezczeszczonej Krypty",
-        "teaser": "Lodowata mgła sączy się między przekrzywione nagrobki z ziejącej paszczy zbezczeszczonego grobowca."
+        "teaser": "Lodowata mgła sączy się między przekrzywione nagrobki z ziejącej paszczy zbezczeszczonego grobowca.",
+        "preview_location": "Zejście Wyłożone Czaszkami"
       },
       "ms": {
         "title": "Ambang Kripta Tercemar",
-        "teaser": "Kabus sejuk melimpah merentasi batu nisan senget dari pintu batu makam purba yang tercemar."
+        "teaser": "Kabus sejuk melimpah merentasi batu nisan senget dari pintu batu makam purba yang tercemar.",
+        "preview_location": "Tangga Turun Bertatah Tengkorak"
       },
       "de": {
         "title": "Schwelle der geschändeten Gruft",
-        "teaser": "Eisiger Nebel kriecht aus dem klaffenden Schlund einer geschändeten Gruft über schiefe Grabsteine."
+        "teaser": "Eisiger Dunst kriecht aus dem klaffenden Schlund einer geschändeten Gruft über schiefe Grabsteine.",
+        "preview_location": "Schädelgesäumte Grufttreppe"
       },
       "zh": {
         "title": "亵渎地穴入口",
-        "teaser": "刺骨寒雾从破败地穴幽暗的石口涌出，漫过倾斜的墓碑与惊飞的渡鸦。"
+        "teaser": "刺骨寒雾从破败地穴幽暗的石口涌出，漫过倾斜的墓碑与惊飞的渡鸦。",
+        "preview_location": "骸骨阶梯入口"
       }
     },
     "archetype": "delve_threshold",
+    "location_node_id": "sub_ossuary_vestibule",
     "starting_minute": 1140,
-    "hook": "at 07:00 PM before the yawning maw of a desecrated crypt as cold fog spills across mossy gravestones and crows scatter",
+    "weather_policy": "live",
+    "holding_policy": "weapon_or_prop",
+    "hook": "at 07:00 PM before the yawning maw of a desecrated crypt as cold subterranean chill spills across mossy gravestones and crows scatter",
     "suggested_location": "Sunken Bone Catacombs ➔ Grand Ossuary Hall ➔ Skull-Lined Stairwell Descent",
     "directive": "Delve Threshold: Dread expedition threshold, occult ward examination, lighting torches, and steeling resolve.",
-    "focal_point": "Standing before the yawning maw of the mossy crypt as freezing subterranean mist spills across gravestones",
+    "focal_point": "Standing before the yawning maw of the mossy crypt as freezing subterranean chill spills across gravestones",
     "scheduled_roles": [
       "Grave Robber",
       "Tortured Ghost"
     ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "grave robber",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Grave Robber",
+        "memory_fact": "Hesitated beside the broken ossuary wards as crows burst skyward."
+      }
+    ],
+    "codex_seed": {
+      "kind": "veil_rumor",
+      "tradition_hint": "auto_scenario",
+      "clue_summary": "Tomb wardens whisper that cold drafts rise from the ossuary stair only when a seal inside cracks open."
+    },
     "initial_physical_state": {
       "posture": "standing",
       "posture_qualifier": "at the crypt entrance arch",
@@ -229,34 +413,43 @@
     "starting_prop": {
       "name": "Cold Iron Crowbar",
       "item_type": "tool",
+      "kind": "portable_prop",
       "effect": "An iron prybar inscribed with wards that can pry heavy crypt seals without triggering occult curses"
     },
-    "visual_cues": "dusk cold blue fog, cracked tilted gravestones, crows scattering from dead trees, yawning dark stone staircase into crypt"
+    "visual_cues": "dusk cold blue shadow, cracked tilted gravestones, crows scattering from dead trees, yawning dark stone staircase into crypt"
   },
   {
     "id": "dark_fantasy_witch_bog",
     "title": "Witch-Coven Boardwalk",
     "teaser": "Bleached bone markers frame a rotting boardwalk suspended over stagnant black marshwater and flickering wisps.",
+    "preview_location": "Wicker-Effigy Bog Clearing",
     "locales": {
       "pl": {
         "title": "Kładka Wiedźmiego Bagna",
-        "teaser": "Bielone kości wyznaczają drogę po butwiejącej kładce nad stojącym czarnym bagnem i błędnymi ognikami."
+        "teaser": "Bielone kości wyznaczają drogę po butwiejącej kładce nad stojącym czarnym bagnem i błędnymi ognikami.",
+        "preview_location": "Polana Wiklinowych Kukieł"
       },
       "ms": {
         "title": "Pelantar Paya Sihir",
-        "teaser": "Penanda tulang membingkai laluan papan reput di atas paya hitam kaku dan cahaya api hantu."
+        "teaser": "Penanda tulang membingkai laluan papan reput di atas paya hitam kaku dan cahaya api hantu.",
+        "preview_location": "Lapangan Paya Patung Anyaman"
       },
       "de": {
         "title": "Hexensteg im schwarzen Moor",
-        "teaser": "Gebleichte Knochenmale säumen einen morschen Holzsteg über stehendem Moorwasser und tanzenden Irrlichtern."
+        "teaser": "Gebleichte Knochenmale säumen einen morschen Holzsteg über stehendem Moorwasser und tanzenden Irrlichtern.",
+        "preview_location": "Weidengeflecht-Moorlichtung"
       },
       "zh": {
         "title": "女巫黑沼木栈道",
-        "teaser": "惨白骸骨环绕着腐朽木栈道，下方是死寂的黑水沼泽与幽绿鬼火。"
+        "teaser": "惨白骸骨环绕着腐朽木栈道，下方是死寂的黑水沼泽与幽绿鬼火。",
+        "preview_location": "柳枝草人沼泽空地"
       }
     },
     "archetype": "delve_threshold",
+    "location_node_id": "sub_wicker_grove",
     "starting_minute": 1260,
+    "weather_policy": "live",
+    "holding_policy": "weapon_or_prop",
     "hook": "at 09:00 PM on the rotting wooden boardwalk above a stagnant black bog before a circle of bleached ribcage bones marking a witch-coven threshold",
     "suggested_location": "Plague-Blighted Marshes ➔ Witch-Tree Coven Hollow ➔ Wicker-Effigy Bog Clearing",
     "directive": "Delve Threshold: Cursed mire exploration, testing unstable boardwalks, deciphering witch marks, and entering the sunken hollow.",
@@ -264,17 +457,32 @@
     "scheduled_roles": [
       "Bog Hermit"
     ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "bog hermit",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Bog Hermit",
+        "memory_fact": "Warned you not to step off the bone-marked planks after dusk."
+      }
+    ],
+    "codex_seed": {
+      "kind": "veil_rumor",
+      "tradition_hint": "auto_scenario",
+      "clue_summary": "Wicker effigies around the bog turn toward whichever path hides fresh curse iron."
+    },
     "initial_physical_state": {
       "posture": "kneeling",
       "posture_qualifier": "on the damp mossy bog planks",
       "holding": "bone talisman on leather cord",
       "stance": "Neutral",
       "composure": "composed",
-      "is_wet": 1
+      "is_wet": 0
     },
     "starting_prop": {
       "name": "Bone Witch-Talisman",
       "item_type": "tool",
+      "kind": "portable_prop",
       "effect": "A fetish carved from raven bone that pulses when traversing invisible curse boundaries or illusion wards"
     },
     "visual_cues": "moonlit stagnant swamp water, gnarled willow roots, eerie green will-o'-the-wisps, skulls mounted on wooden poles"

@@ -5,6 +5,7 @@ Social graph connections, profile lookup, friend request resolution, and peer di
 import json
 import random
 import re
+import sqlite3
 import db
 from mechanics.system import skill_check
 
@@ -30,6 +31,35 @@ def _parse_contact_binfo(contact: dict | None) -> dict:
         except Exception:
             return {}
     return {}
+
+
+def _collect_unmet_zone_pool_keys(rows: list[dict] | None) -> set[str]:
+    """Collect normalized names, npc_ids, and person keys for unmet `zone_pool` rows."""
+    hidden: set[str] = set()
+    for wr in (rows or []):
+        if not _is_hidden_unmet_zone_pool(wr):
+            continue
+        w_name = str(wr.get("name") or "").strip()
+        w_id = str(wr.get("npc_id") or "").strip().lower()
+        w_pk = str(wr.get("person_key") or "").strip().lower()
+        if w_name:
+            hidden.add(w_name.lower())
+            hidden.add(re.sub(r"[^a-z0-9]+", "_", w_name.lower()).strip("_"))
+        if w_id:
+            hidden.add(w_id)
+        if w_pk:
+            hidden.add(w_pk)
+    return hidden
+
+
+def _is_hidden_unmet_zone_pool(row: dict | None) -> bool:
+    """True for `zone_pool` residents who have not yet been met in person."""
+    if not isinstance(row, dict):
+        return False
+    return (
+        str(row.get("origin") or "").strip().lower() == "zone_pool"
+        and not bool(row.get("met_in_person"))
+    )
 
 
 def _is_blocked_or_deceased_contact(contact: dict | None) -> bool:
@@ -100,11 +130,36 @@ def get_mutual_friends_and_ties(session_id: int, user_id: int, target_dict: dict
             p_key = rg.player_person_key(char.get("id", 0))
             t_key = rg.canonical_person_key(target_dict.get("name", ""))
             graph_mutuals = rg.get_mutual_friends(session_id, p_key, t_key)
-            for gm in graph_mutuals:
-                gm_name = gm.get("name")
-                if gm_name and gm_name not in mutuals:
-                    mutuals.append(gm_name)
-    except Exception:
+            hidden_zone_pool_keys: set[str] = set()
+            skip_graph_mutuals = False
+            if graph_mutuals:
+                try:
+                    wr_rows = db.get_world_roster(session_id, include_legacy_rosters=False) or []
+                    hidden_zone_pool_keys = _collect_unmet_zone_pool_keys(wr_rows)
+                    for wr in wr_rows:
+                        if not _is_hidden_unmet_zone_pool(wr):
+                            continue
+                        w_name = str(wr.get("name") or "").strip()
+                        if w_name:
+                            hidden_zone_pool_keys.add(rg.canonical_person_key(w_name))
+                except (sqlite3.Error, RuntimeError, ValueError, TypeError, LookupError, AttributeError):
+                    # Fail closed so transient DB errors never leak unmet zone_pool NPCs.
+                    skip_graph_mutuals = True
+            if not skip_graph_mutuals:
+                for gm in graph_mutuals:
+                    gm_name = gm.get("name")
+                    gm_pk = str(gm.get("person_key") or "").strip().lower()
+                    gm_nid = str(gm.get("npc_id") or "").strip().lower()
+                    if hidden_zone_pool_keys and (
+                        gm_pk in hidden_zone_pool_keys
+                        or gm_nid in hidden_zone_pool_keys
+                        or (gm_name and str(gm_name).strip().lower() in hidden_zone_pool_keys)
+                        or (gm_name and rg.canonical_person_key(str(gm_name)) in hidden_zone_pool_keys)
+                    ):
+                        continue
+                    if gm_name and gm_name not in mutuals:
+                        mutuals.append(gm_name)
+    except (sqlite3.Error, RuntimeError, ValueError, TypeError, LookupError, AttributeError):
         pass
 
     return {
@@ -123,7 +178,8 @@ def _is_adult_world_row(row: dict, scen_key: str) -> bool:
     from mechanics.characters.rosters.roster_tags import (
         derive_age_group,
         is_adult_age_group,
-        is_youth_age_group,
+        is_child_age_group,
+        is_student_age_group,
         normalize_age_group,
     )
 
@@ -142,12 +198,12 @@ def _is_adult_world_row(row: dict, scen_key: str) -> bool:
         return False
     explicit_age = normalize_age_group(row.get("age_group") or bi.get("age_group"))
     if explicit_age:
-        if is_youth_age_group(explicit_age):
+        if is_student_age_group(explicit_age) or is_child_age_group(explicit_age):
             return False
         if is_adult_age_group(explicit_age) and str(row.get("origin") or "").lower() != "campus_seed":
             return True
     derived_age = derive_age_group(grade=grade_val, role=role_val, social_role_type=srt_val, scen_key=scen_key)
-    if is_youth_age_group(derived_age):
+    if is_student_age_group(derived_age) or is_child_age_group(derived_age):
         # Unknown/neutral adult citizens in anomalous scenarios sometimes lack explicit grade; check role/origin carefully
         if str(row.get("origin") or "").lower() == "campus_seed" or derived_age == "child":
             return False
@@ -179,7 +235,15 @@ def lookup_social_profile(session_id: int, user_id: int, query_name: str) -> dic
 
     target_rec = None
     # 1a. World roster lookup (for adult/city NPCs across scenarios)
-    world_roster = db.get_world_roster(session_id, include_legacy_rosters=False) or []
+    raw_world_roster = db.get_world_roster(session_id, include_legacy_rosters=False) or []
+    hidden_zp_keys = _collect_unmet_zone_pool_keys(raw_world_roster)
+    if hidden_zp_keys and q in hidden_zp_keys:
+        return None
+    world_roster = [
+        wr
+        for wr in raw_world_roster
+        if not _is_hidden_unmet_zone_pool(wr)
+    ]
     for wr in world_roster:
         r_name = str(wr.get("name", "")).lower()
         r_id = str(wr.get("npc_id") or wr.get("person_key") or "").lower()
@@ -340,30 +404,29 @@ def lookup_social_profile(session_id: int, user_id: int, query_name: str) -> dic
     if not target_rec:
         return None
 
+    # Block unmet zone_pool patrons even when matched via current_npcs / history / lorebook fallthroughs.
+    if hidden_zp_keys:
+        rec_name_low = str(target_rec.get("name") or "").strip().lower()
+        rec_name_slug = re.sub(r"[^a-z0-9]+", "_", rec_name_low).strip("_")
+        rec_id_low = str(target_rec.get("npc_id") or "").strip().lower()
+        if rec_name_low in hidden_zp_keys or rec_name_slug in hidden_zp_keys or rec_id_low in hidden_zp_keys:
+            return None
+
     name = target_rec["name"]
     role = target_rec.get("role", "Student")
     desc = target_rec.get("personality_summary", "")
 
-    # Check eligibility (faculty/staff/adult citizens cannot be contacts in high school scenarios)
-    from content import scenario_data
+    # Check eligibility (all named sapient NPCs are eligible as Contacts; anomalies & generic roles stay excluded)
     from mechanics.social.relationships import relationships_engine as relationships
     grade_val = target_rec.get("grade", "")
-    grade_low = str(grade_val).strip().lower()
-    if scenario_data.is_anomalous_high_school_scenario(scen_key):
-        is_eligible = relationships.is_contact_eligible(
-            target_rec,
-            scenario=scen_key,
-            session_id=session_id,
-            grade=grade_val,
-        )
-    elif grade_low in ("faculty", "citizen"):
-        is_eligible = False
-    elif grade_low in ("freshman", "sophomore", "junior", "senior", "youth peer", "grade 9", "grade 10", "grade 11", "grade 12"):
-        is_eligible = True
-    else:
-        is_eligible = relationships.is_contact_eligible(
-            name=name, role=role, description=desc, scenario=scen_key, session_id=session_id
-        )
+    is_eligible = relationships.is_contact_eligible(
+        target_rec,
+        role=role,
+        description=desc,
+        scenario=scen_key,
+        session_id=session_id,
+        grade=grade_val,
+    )
 
     contact_npc_id = str(target_rec.get("npc_id") or name).strip().lower().replace(" ", "_").replace(".", "")
     existing_contact = (
@@ -529,8 +592,22 @@ def resolve_social_friend_request(session: dict, user_id: int, profile: dict) ->
             "message": f"⏳ **Recent Request Pending/Declined:** {name} hasn't responded. You can try sending another request tomorrow."
         }
 
-    # Dynamic Modifier Calculation
-    cha_val = char.get("cha", 10) if char else 10
+    # Dynamic Modifier Calculation (effective CHA/LUK + social check edges)
+    from mechanics.attributes import evaluate_attribute_passives
+    from mechanics.combat.attributes import compute_effective_special_modifiers
+
+    _fr_eq_map = db.get_equipment(user_id, char=char, session_id=session_id) or {} if char else {}
+    _fr_eq_items = [dict(v) for v in _fr_eq_map.values() if isinstance(v, dict)]
+    _fr_spec = compute_effective_special_modifiers(char or {}, _fr_eq_items)
+    _fr_eff = _fr_spec.get("effective") or {}
+    _fr_base = (char or {}).get("_base_stats") if isinstance((char or {}).get("_base_stats"), dict) else (_fr_spec.get("base") or {})
+    _fr_passives = evaluate_attribute_passives(_fr_eff, _fr_base, actor_role="player", is_non_combat=True)
+    _fr_edges = _fr_passives.get("check_edges") or {}
+    _fr_nc = _fr_passives.get("non_combat_mods") or {}
+    cha_val = max(1, int(_fr_eff.get("CHA", (char or {}).get("cha", 1)) or 1)) + max(
+        int(_fr_edges.get("social", 0) or 0),
+        int(_fr_edges.get("charm", 0) or 0),
+    )
     bonus = 0
     mod_reasons = []
 
@@ -552,16 +629,47 @@ def resolve_social_friend_request(session: dict, user_id: int, profile: dict) ->
         bonus -= 2
         mod_reasons.append("-2 (Total Stranger)")
 
-    # Base DC = 11. Effective DC = 11 - bonus
-    effective_dc = max(4, 11 - bonus)
-    luk_val = char.get("luk", 3) if char else 3
-    check_res = skill_check.resolve_check(cha_val, effective_dc, luck=luk_val)
+    # Opposed NPC defending stat baseline (recalibrated from legacy DC 11 -> opposed defending stat, fallback 6)
+    from mechanics.attributes import compute_opposed_edge_hint, compute_opposed_social_target
+
+    opp_stats: dict = {"CHA": 6, "PER": 6}
+    if session_id:
+        try:
+            tgt_rec = profile.get("raw_record") or profile
+            intr_prof = db.resolve_npc_intrinsic_profile(
+                session_id,
+                tgt_rec if isinstance(tgt_rec, dict) else name,
+                scenario=str((session or {}).get("scenario") or "fantasy"),
+                persist=False,
+            )
+            if isinstance(intr_prof, dict) and isinstance(intr_prof.get("stats"), dict) and intr_prof["stats"]:
+                opp_stats = dict(intr_prof["stats"])
+        except Exception:
+            opp_stats = {"CHA": 6, "PER": 6}
+
+    opp_res = compute_opposed_social_target(
+        "friendly",
+        opp_stats,
+        approach_stat="CHA",
+        raw_social_mod=-bonus,
+    )
+    effective_dc = int(opp_res["effective_target"])
+    luk_val = max(1, int(_fr_eff.get("LUK", (char or {}).get("luk", 1)) or 1))
+    check_res = skill_check.resolve_check(
+        cha_val,
+        effective_dc,
+        luck=luk_val,
+        zero_crit_fail_at_50=bool(_fr_nc.get("zero_crit_fail_at_50_pct_odds")),
+        crit_fail_soften_chance=float(_fr_nc.get("non_combat_crit_fail_soften", 0.0) or 0.0),
+    )
     check = {
         "stat": "CHA",
+        "requirement": effective_dc,
         "chance": check_res.chance,
         "tier": check_res.tier,
         "tier_label": check_res.tier_label,
-        "succeeded": check_res.succeeded
+        "succeeded": check_res.succeeded,
+        "edge_hint": compute_opposed_edge_hint(cha_val, effective_dc),
     }
 
     state = db.get_phone_social_state(session_id) or {}
@@ -721,6 +829,7 @@ def discover_suggested_peer(session_id: int, user_id: int) -> dict | None:
         eligible_adults = [
             r for r in wr
             if _is_adult_world_row(r, scen_key)
+            and not _is_hidden_unmet_zone_pool(r)
             and str(r.get("staff_status") or "active").strip().lower() not in ("deceased", "wiped", "removed")
             and str(r.get("npc_id") or "").lower() not in contact_ids
             and str(r.get("name") or "").strip().lower() not in contact_names_low
@@ -766,20 +875,12 @@ def discover_suggested_peer(session_id: int, user_id: int) -> dict | None:
         }
 
     roster = db.get_school_roster(session_id)
-    from content import scenario_data
     from mechanics.social.relationships import relationships_engine as relationships
-    if scenario_data.is_anomalous_high_school_scenario(scen_key):
-        eligible_uncontacted = [
-            r for r in roster
-            if r["npc_id"].lower() not in contact_ids
-            and relationships.is_contact_eligible(r, scenario=scen_key, session_id=session_id)
-        ]
-    else:
-        eligible_uncontacted = [
-            r for r in roster
-            if str(r.get("grade", "")).strip().lower() not in ("faculty", "citizen")
-            and r["npc_id"].lower() not in contact_ids
-        ]
+    eligible_uncontacted = [
+        r for r in roster
+        if r["npc_id"].lower() not in contact_ids
+        and relationships.is_contact_eligible(r, scenario=scen_key, session_id=session_id)
+    ]
 
     chosen = None
     if eligible_uncontacted:
@@ -827,6 +928,11 @@ def get_suggested_peers(session_id: int, user_id: int, limit: int = 12) -> list[
     if char_name:
         seen_names.add(char_name)
 
+    raw_world_roster: list[dict] = []
+    if not is_student:
+        raw_world_roster = db.get_world_roster(session_id, include_legacy_rosters=False) or []
+        seen_names.update(_collect_unmet_zone_pool_keys(raw_world_roster))
+
     suggested_names = []
 
     # 1. Known NPCs in current scene
@@ -873,12 +979,13 @@ def get_suggested_peers(session_id: int, user_id: int, limit: int = 12) -> list[
                 suggested_names.append(r_name)
                 seen_names.add(r_name.lower())
     else:
-        world_roster = db.get_world_roster(session_id, include_legacy_rosters=False) or []
-        for r in world_roster:
+        for r in raw_world_roster:
             if len(suggested_names) >= limit:
                 break
             r_name = str(r.get("name") or "").strip()
             if not r_name or r_name.lower() in seen_names:
+                continue
+            if _is_hidden_unmet_zone_pool(r):
                 continue
             if not _is_adult_world_row(r, scen_key):
                 continue
@@ -1015,6 +1122,7 @@ def evaluate_pre_turn_witness_detection(
 
     fa_intent = str(actions[0].get("intent") or "").strip().lower() if (actions and isinstance(actions[0], dict)) else ""
     fa_sub = str(actions[0].get("sub_intent") or "").strip().lower() if (actions and isinstance(actions[0], dict)) else ""
+    fa_cat = str(actions[0].get("category") or actions[0].get("action_category") or "").strip().lower() if (actions and isinstance(actions[0], dict)) else ""
     is_illicit = (
         any(kw in act_low for kw in ("steal", "pick lock", "pickpocket", "sabotage", "trespass", "break in", "pry open", "sneak into", "plant evidence"))
         or fa_sub in ("lockpick", "pickpocket", "sabotage", "tamper", "steal")
@@ -1037,7 +1145,17 @@ def evaluate_pre_turn_witness_detection(
         r"strip\s+(?:off|naked|down)|fingering|fondle|fondling)\b",
         re.IGNORECASE,
     )
-    is_romantic_or_intimate = bool(_intimate_act_re.search(act_low))
+    is_romantic_or_intimate = bool(
+        _intimate_act_re.search(act_low)
+        or (
+            bool(target_npc)
+            and (
+                fa_intent in ("affection_touch", "romantic_confession", "date_invite", "intimate_act")
+                or fa_sub in ("flirt", "confess", "kiss", "date", "intimate", "lewd", "affection")
+                or any(tok in fa_cat for tok in ("flirt", "lewd", "romance", "intimate", "affection"))
+            )
+        )
+    )
 
     session_id = session.get("id") or 0
     loc_display = str(location_str or session.get("current_location", "")).strip()
@@ -1376,7 +1494,152 @@ def evaluate_pre_turn_witness_detection(
 
     post = None
     uncontained_exists = bool(witness_name)
-    if uncontained_exists and not culprit_unknown:
+    scandal_exposure_info: dict | None = None
+    scandal_reaction_info: dict | None = None
+    scandal_directive = ""
+    if uncontained_exists and not culprit_unknown and is_romantic_or_intimate and session_id and target_npc:
+        try:
+            import mechanics.social.relationships.relationship_graph as rg
+            from mechanics.phone.gossip_feed import queue_scandal_gossip_post
+            from mechanics.social.relationships.scandal import (
+                classify_pair_scandal,
+                evaluate_scandal_exposure,
+                evaluate_witness_scandal_reaction,
+            )
+
+            tgt_canon = rg.canonical_person_key(target_npc)
+            sc_factions = db.get_factions(int(session_id)) or []
+            sc_ties = [dict(r) for r in (db.get_session_active_social_ties(int(session_id)) or [])]
+            sc_kin = rg.get_kinship_relation(int(session_id), "player", tgt_canon)
+            player_char_sc = (
+                db.get_character(int(session["host_user_id"]), session_id=int(session_id))
+                if session.get("host_user_id")
+                else None
+            ) or {"name": player_name, "gender": p_gender}
+            tgt_contact_sc = db.get_contact(int(session_id), tgt_canon) or db.get_contact(int(session_id), target_npc) or {"name": target_npc}
+
+            active_sc_tie = None
+            active_sc_meta: dict = {}
+            for _tr in sc_ties:
+                _pa = str(_tr.get("person_a_key") or "").strip().lower()
+                _pb = str(_tr.get("person_b_key") or "").strip().lower()
+                if not ((_pa == "player" and _pb == tgt_canon) or (_pb == "player" and _pa == tgt_canon)):
+                    continue
+                if str(_tr.get("tie_type") or "").lower() not in ("dating", "engaged", "married", "affair"):
+                    continue
+                _rm = _tr.get("metadata_json")
+                _pm = json.loads(_rm) if isinstance(_rm, str) and _rm.strip() else (_rm if isinstance(_rm, dict) else {})
+                if str(_pm.get("scandal_type") or "").strip():
+                    active_sc_tie = _tr
+                    active_sc_meta = dict(_pm)
+                    break
+
+            sc_class = (
+                {"scandal_type": str(active_sc_meta["scandal_type"])}
+                if active_sc_meta.get("scandal_type")
+                else classify_pair_scandal(
+                    session,
+                    player_char_sc,
+                    tgt_contact_sc,
+                    factions=sc_factions,
+                    social_ties=sc_ties,
+                    kinship_relation=sc_kin,
+                )
+            )
+            if sc_class and sc_class.get("scandal_type"):
+                sc_type = str(sc_class["scandal_type"])
+                active_sc_meta.setdefault("scandal_type", sc_type)
+                cur_vis_sc = str((active_sc_tie or {}).get("visibility") or "secret").strip().lower()
+                curr_day_sc = max(1, int(session.get("current_day") or 1))
+                sess_lang_sc = str(session.get("language") or "en").strip().lower().split("-")[0][:2] or "en"
+
+                spotted_objs: list[dict] = []
+                if candidate_pool:
+                    for _wn in candidate_pool:
+                        if not isinstance(_wn, dict) or not _wn.get("name"):
+                            continue
+                        if bool(_wn.get("in_party")) or str(_wn.get("stage_role") or "").strip().lower() == "party_companion":
+                            continue
+                        spotted_objs.append(_wn)
+                if not spotted_objs:
+                    spotted_objs = [{"name": witness_name}]
+                w_disp_sc = str(spotted_objs[0].get("name") or witness_name).strip()
+                witness_name = w_disp_sc
+
+                exp_res = evaluate_scandal_exposure(
+                    active_sc_meta,
+                    spotted_objs,
+                    venue_privacy="discreet" if is_discreet_spot else "public",
+                    current_day=curr_day_sc,
+                    current_turn=int(curr_turn_val),
+                    current_visibility=cur_vis_sc,
+                )
+                scandal_exposure_info = {
+                    "scandal_type": sc_type,
+                    "visibility": exp_res["visibility"],
+                    "newly_exposed": bool(exp_res["newly_exposed"]),
+                    "newly_witnessed_by": list(exp_res["newly_witnessed_by"]),
+                    "unhushed_witnesses": list(exp_res["unhushed_witnesses"]),
+                }
+                if active_sc_tie is not None:
+                    rg.update_tie_scandal_state(
+                        int(session_id),
+                        "player",
+                        tgt_canon,
+                        visibility=exp_res["visibility"],
+                        metadata=exp_res["metadata"],
+                        turn=int(curr_turn_val),
+                    )
+                scandal_reaction_info = evaluate_witness_scandal_reaction(
+                    spotted_objs[0],
+                    sc_type,
+                    exp_res["visibility"],
+                    is_hot=True,
+                )
+                if exp_res["visibility"] == "witnessed":
+                    # Lone discreet witness: NO public gossip post yet (gives player hush counterplay window)
+                    scandal_directive = (
+                        f"[STAGE DIRECTION — WITNESSED SECRET]: {w_disp_sc} discreetly caught {player_name} "
+                        f"and {target_npc} ({sc_type.replace('_', ' ')}) at {loc_display or 'the scene'}! "
+                        "They have NOT told anyone yet — play the tense, quiet confrontation so the player can try to hush them."
+                    )
+                elif exp_res["visibility"] == "exposed":
+                    post = queue_scandal_gossip_post(
+                        int(session_id),
+                        sc_type,
+                        player_name,
+                        target_npc,
+                        w_disp_sc,
+                        loc_display,
+                        language=sess_lang_sc,
+                    )
+                    if exp_res["newly_exposed"]:
+                        _aff_d = int(scandal_reaction_info.get("affinity_delta") or 0)
+                        if _aff_d != 0:
+                            db.update_relationship_score(int(session_id), w_disp_sc, _aff_d)
+                        _frep_d = int(scandal_reaction_info.get("faction_rep_delta") or 0)
+                        if _frep_d != 0 and sc_factions:
+                            _pc_fid = str(player_char_sc.get("faction_id") or "").strip().lower()
+                            _target_f = next(
+                                (
+                                    fr for fr in sc_factions
+                                    if str(fr.get("id") or fr.get("faction_id") or "").strip().lower() == _pc_fid
+                                    or str(fr.get("name") or "").strip().lower() == _pc_fid
+                                ),
+                                sc_factions[0] if sc_type in ("authority_taboo", "rival_faction_taboo") else None,
+                            )
+                            if isinstance(_target_f, dict) and _target_f.get("name"):
+                                db.upsert_faction(int(session_id), name=str(_target_f["name"]), delta_score=_frep_d)
+                    scandal_directive = (
+                        f"[STAGE DIRECTION — EXPOSED SCANDAL]: {scandal_reaction_info['prompt_cue']} "
+                        f"Word of the {sc_type.replace('_', ' ')} between {player_name} and {target_npc} is now out in the open."
+                    )
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            scandal_exposure_info = None
+
+    if uncontained_exists and not culprit_unknown and scandal_exposure_info is None:
         post = queue_witness_gossip_post(
             session_id=session_id,
             witness_name=witness_name,
@@ -1430,7 +1693,7 @@ def evaluate_pre_turn_witness_detection(
         except Exception:
             pass
 
-    directive = (
+    directive = scandal_directive or (
         f"[STAGE DIRECTION: PUBLIC INDECENCY]: {player_name} is visibly {exposure_type} at {loc_display or 'the scene'}! {witness_name} and nearby bystanders are startled and scandalized."
         if is_public_exposure
         else f"[STAGE DIRECTION — WITNESS REACTION]: {witness_name} spotted the interaction at {loc_display or 'the scene'}! Briefly note their startled glance or reaction."
@@ -1444,6 +1707,8 @@ def evaluate_pre_turn_witness_detection(
         "sightline_origin_node_id": sightline_origin_node_id,
         "affair_confrontation_triggered": affair_confrontation_triggered,
         "eyewitness_memory": eyewitness_memory,
+        "scandal_exposure": scandal_exposure_info,
+        "scandal_reaction": scandal_reaction_info,
         "post": post,
         "directive": directive,
     }

@@ -7,6 +7,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Sequence, Tuple
 
 from content.data_paths import load_seasonal_mechanics_catalog
 from mechanics.items.envelope import ENVELOPE_PREFIXES, extract_item_envelope
+from mechanics.items.mods import resolve_item_mod_bonuses
 
 from .constants import (
     DEFAULT_SEASONAL_INTENSITY,
@@ -294,8 +295,10 @@ def inspect_actor_weather_readiness(
     *,
     active_festival_ids: Sequence[str] | Iterable[str] = (),
     season: str | None = None,
+    weather_archetype: str | None = None,
+    feel_band: str | None = None,
 ) -> Dict[str, Any]:
-    """Detect protective clothing, legacy armor keywords, passive pack utilities, and festival attire."""
+    """Detect protective clothing, thermal_profile traits, heavy armor overheating, passive pack utilities, and festival attire."""
     fests_list = [str(f).strip() for f in (active_festival_ids or ()) if str(f).strip()]
     has_scope_filter = bool((season is not None and str(season).strip()) or fests_list)
     eff_season = str(season or "").strip()
@@ -394,7 +397,10 @@ def inspect_actor_weather_readiness(
         "has_festival_accessory": False,
         "raw_festival_outfit": False,
         "raw_festival_accessory": False,
+        "unsealed_heavy_armor": False,
+        "heavy_armor_overheat": False,
     }
+    has_unsealed_overt_heavy = False
     climate_sealed_matcher = {
         "tags": ["vacuum_sealed", "environmental_seal", "hazmat", "nbc", "power_armor"],
         "keywords": [
@@ -450,15 +456,98 @@ def inspect_actor_weather_readiness(
     for eq_item in equipped_pool:
         if "equipped" in eq_item and not bool(eq_item.get("equipped")):
             continue
+        meta = _parse_item_meta_safe(eq_item)
+        thermal_prof = meta.get("thermal_profile")
+        if not isinstance(thermal_prof, Mapping):
+            thermal_prof = eq_item.get("thermal_profile")
+        social_prof = meta.get("social_profile")
+        if not isinstance(social_prof, Mapping):
+            social_prof = eq_item.get("social_profile")
+
         tags, text_blob = _extract_tags_and_text(eq_item)
         detected_tags.update(tags)
-        name_label = str(eq_item.get("name") or "").strip()
+        name_label = str(eq_item.get("name") or meta.get("name") or "").strip()
+        slot_low_eq = str(eq_item.get("slot") or meta.get("slot") or "").strip().lower()
+        itype_low_eq = str(eq_item.get("item_type") or meta.get("item_type") or "").strip().lower()
+
+        mod_th = resolve_item_mod_bonuses(meta)["thermal"]
+        has_mod_thermal = bool(
+            mod_th["insulation_delta"] or mod_th["breathability_delta"] or mod_th["hazard_seal"]
+        )
+        if isinstance(thermal_prof, Mapping) or has_mod_thermal:
+            insul = (int(thermal_prof.get("insulation", 0) or 0) if isinstance(thermal_prof, Mapping) else 0) + int(
+                mod_th["insulation_delta"]
+            )
+            breath = (int(thermal_prof.get("breathability", 0) or 0) if isinstance(thermal_prof, Mapping) else 0) + int(
+                mod_th["breathability_delta"]
+            )
+            wproof = bool(thermal_prof.get("waterproof", False)) if isinstance(thermal_prof, Mapping) else False
+            hseal = (bool(thermal_prof.get("hazard_seal", False)) if isinstance(thermal_prof, Mapping) else False) or bool(
+                mod_th["hazard_seal"]
+            )
+            if insul >= 1:
+                flags["winter_insulated"] = True
+                detected_tags.add("winter_insulated")
+                if name_label:
+                    active_sources.add(name_label)
+            if wproof:
+                flags["rainproof"] = True
+                detected_tags.add("rainproof")
+                if name_label:
+                    active_sources.add(name_label)
+            if breath >= 1:
+                flags["breathable"] = True
+                detected_tags.add("breathable")
+                if name_label:
+                    active_sources.add(name_label)
+            if hseal:
+                flags["rad_sealed"] = True
+                detected_tags.add("rad_sealed")
+                if slot_low_eq in ("face", "facewear", "eyewear", "mask", "head") or itype_low_eq in (
+                    "face", "facewear", "eyewear", "mask"
+                ):
+                    flags["has_protective_facewear"] = True
+                    detected_tags.add("protective_facewear")
+                if slot_low_eq not in ("face", "facewear", "eyewear", "mask", "shoes", "gloves"):
+                    flags["has_climate_sealed"] = True
+                if name_label:
+                    active_sources.add(name_label)
+            visibility = str(
+                (social_prof or {}).get("visibility")
+                or meta.get("visibility")
+                or eq_item.get("visibility")
+                or ""
+            ).strip().lower()
+            if visibility == "overt_heavy" and breath <= -2 and not hseal:
+                has_unsealed_overt_heavy = True
+        else:
+            for cat_key, flag_key in (
+                ("winter_insulated", "winter_insulated"),
+                ("rainproof", "rainproof"),
+                ("breathable", "breathable"),
+                ("rad_sealed", "rad_sealed"),
+            ):
+                if _matches_category(tags, text_blob, matchers.get(cat_key)):
+                    flags[flag_key] = True
+                    if name_label:
+                        active_sources.add(name_label)
+            if _matches_category(tags, text_blob, climate_sealed_matcher):
+                flags["has_climate_sealed"] = True
+                if name_label:
+                    active_sources.add(name_label)
+
+        facewear_tag_set = set(protective_facewear_matcher["tags"])
+        if (
+            slot_low_eq in ("face", "facewear", "eyewear", "mask", "head")
+            or itype_low_eq in ("face", "facewear", "eyewear", "mask")
+            or bool(tags & facewear_tag_set)
+        ) and _matches_category(tags, text_blob, protective_facewear_matcher):
+            flags["has_protective_facewear"] = True
+            detected_tags.add("protective_facewear")
+            if name_label:
+                active_sources.add(name_label)
 
         for cat_key, flag_key in (
-            ("winter_insulated", "winter_insulated"),
-            ("rainproof", "rainproof"),
-            ("breathable", "breathable"),
-            ("rad_sealed", "rad_sealed"),
             ("umbrella_passive", "has_umbrella"),
             ("parasol_passive", "has_cooling_parasol"),
             ("warmer_passive", "has_hand_warmer"),
@@ -479,22 +568,6 @@ def inspect_actor_weather_readiness(
                     flags[scoped_key] = True
                 if name_label:
                     active_sources.add(name_label)
-        if _matches_category(tags, text_blob, climate_sealed_matcher):
-            flags["has_climate_sealed"] = True
-            if name_label:
-                active_sources.add(name_label)
-        slot_low_eq = str(eq_item.get("slot") or "").strip().lower()
-        itype_low_eq = str(eq_item.get("item_type") or "").strip().lower()
-        facewear_tag_set = set(protective_facewear_matcher["tags"])
-        if (
-            slot_low_eq in ("face", "facewear", "eyewear", "mask", "head")
-            or itype_low_eq in ("face", "facewear", "eyewear", "mask")
-            or bool(tags & facewear_tag_set)
-        ) and _matches_category(tags, text_blob, protective_facewear_matcher):
-            flags["has_protective_facewear"] = True
-            detected_tags.add("protective_facewear")
-            if name_label:
-                active_sources.add(name_label)
 
     # Passive backpack items (do not need to be equipped).
     for pack_item in inv_pool:
@@ -517,6 +590,23 @@ def inspect_actor_weather_readiness(
         flags["breathable"] = True
     if flags["has_hand_warmer"]:
         flags["winter_insulated"] = True
+
+    unsealed_heavy_armor = bool(has_unsealed_overt_heavy and not flags["has_climate_sealed"])
+    arch_low = str(weather_archetype or "").strip().lower()
+    feel_low = str(feel_band or "").strip().lower()
+    season_low = str(season or "").strip().lower()
+    if arch_low == "heatwave" or feel_low in ("hot", "scorching"):
+        is_hot_context = True
+    elif not arch_low and not feel_low and season_low == "summer":
+        is_hot_context = True
+    elif arch_low in ("clear", "partly_cloudy", "breeze") and season_low == "summer" and feel_low in (
+        "", "warm", "hot", "scorching"
+    ):
+        is_hot_context = True
+    else:
+        is_hot_context = False
+    flags["unsealed_heavy_armor"] = unsealed_heavy_armor
+    flags["heavy_armor_overheat"] = bool(unsealed_heavy_armor and is_hot_context)
 
     has_festival_attire = bool(flags["has_festival_outfit"] or flags["has_festival_accessory"])
     has_raw_festival_attire = bool(flags["raw_festival_outfit"] or flags["raw_festival_accessory"])
@@ -553,6 +643,47 @@ def _has_status_keyword(active_status_effects: Sequence[Any], keywords: Tuple[st
     return False
 
 
+def _extract_active_thermal_effects(active_status_effects: Sequence[Any]) -> set[str]:
+    """Extract canonical thermal effects ('warming', 'cooling', 'drying') from active status entries."""
+    from mechanics.combat.status_effects import extract_status_effect_modifiers
+
+    thermals: set[str] = set()
+    for eff in active_status_effects or ():
+        th_eff = extract_status_effect_modifiers(eff).get("thermal_effect")
+        if not th_eff and isinstance(eff, Mapping):
+            meta = eff.get("metadata") if isinstance(eff.get("metadata"), Mapping) else {}
+            mods = meta.get("modifiers") if isinstance(meta.get("modifiers"), Mapping) else {}
+            raw_th = mods.get("thermal_effect") or meta.get("thermal_effect") or eff.get("thermal_effect") or ""
+            th_eff = str(raw_th).strip().lower() or None
+        if not th_eff:
+            if isinstance(eff, Mapping):
+                meta = eff.get("metadata") if isinstance(eff.get("metadata"), Mapping) else {}
+                name_lower = str(eff.get("name") or meta.get("raw_tag") or "").strip().lower()
+                elem_lower = str(meta.get("element") or eff.get("element") or "").strip().lower()
+                is_imbue_or_ward = (
+                    "imbue" in name_lower
+                    or "ward" in name_lower
+                    or bool(meta.get("is_weapon_coating"))
+                    or bool(meta.get("is_ward"))
+                    or bool(eff.get("is_weapon_coating"))
+                    or bool(eff.get("is_ward"))
+                )
+            else:
+                name_lower = str(eff or "").strip().lower()
+                elem_lower = ""
+                is_imbue_or_ward = "imbue" in name_lower or "ward" in name_lower
+            if is_imbue_or_ward:
+                if elem_lower == "fire" or "fire" in name_lower:
+                    th_eff = "warming"
+                elif elem_lower in ("ice", "water") or "ice" in name_lower or "frost" in name_lower or "water" in name_lower:
+                    th_eff = "cooling"
+                elif elem_lower == "wind" or "wind" in name_lower:
+                    th_eff = "drying"
+        if th_eff in ("warming", "cooling", "drying"):
+            thermals.add(th_eff)
+    return thermals
+
+
 def evaluate_actor_thermal_comfort(
     *,
     weather_archetype: str,
@@ -567,6 +698,8 @@ def evaluate_actor_thermal_comfort(
     is_furry: bool = False,
     species: str = "",
     active_festival_ids: Sequence[str] | Iterable[str] = (),
+    weather_discomfort_mult: float = 1.0,
+    weather_exposure_immune: bool = False,
 ) -> Dict[str, Any]:
     """Evaluate thermal comfort, wetness, cozy indoor bonuses, and stat-free sensory cues (always 0 HP drain)."""
     canon_arch = str(weather_archetype or "clear").strip().lower()
@@ -604,8 +737,24 @@ def evaluate_actor_thermal_comfort(
     cozy_recovery_bonus = 0.0
     should_be_wet = False
     comfort_state = "mild"
+    active_thermals = _extract_active_thermal_effects(active_status_effects)
+    has_warming_status = "warming" in active_thermals
+    has_cooling_status = "cooling" in active_thermals
+    has_drying_status = "drying" in active_thermals
     species_prof = _resolve_species_thermal_profile(species, is_furry=is_furry)
     species_cue = ""
+    is_hot_weather = canon_arch == "heatwave" or canon_feel in ("hot", "scorching")
+    armor_overheat = False
+    if not is_temporal_stasis and not is_indoor:
+        has_unsealed_heavy = bool(
+            rd.get("heavy_armor_overheat")
+            or (rd.get("unsealed_heavy_armor") and not rd.get("has_climate_sealed"))
+        )
+        armor_overheat = bool(
+            has_unsealed_heavy
+            and not rd.get("has_climate_sealed")
+            and (is_hot_weather or (bool(rd.get("heavy_armor_overheat")) and canon_feel == "warm"))
+        )
 
     if is_temporal_stasis:
         comfort_state = "sheltered"
@@ -623,7 +772,7 @@ def evaluate_actor_thermal_comfort(
     else:
         rain_arches = ("light_rain", "heavy_rain", "thunderstorm")
         snow_arches = ("light_snow", "heavy_snow", "blizzard")
-        should_be_wet = bool(
+        should_be_wet = False if has_drying_status else bool(
             (canon_arch in rain_arches and not has_rainproof)
             or _has_status_keyword(active_status_effects, ("soaked", "drenched", "wet"))
         )
@@ -671,7 +820,9 @@ def evaluate_actor_thermal_comfort(
             else:
                 comfort_state = "chilled"
         elif canon_arch == "heatwave" or canon_feel in ("hot", "scorching"):
-            if heat_protected:
+            if armor_overheat:
+                comfort_state = "overheated"
+            elif heat_protected:
                 comfort_state = "mild"
             elif species_prof["immune_mild_heat"]:
                 comfort_state = "mild"
@@ -689,8 +840,31 @@ def evaluate_actor_thermal_comfort(
                 species_cue = "Chilly drafts sap warmth quickly across bare scales without insulated layers."
             else:
                 comfort_state = "crisp"
+        elif armor_overheat:
+            comfort_state = "overheated"
         else:
             comfort_state = "mild"
+
+        is_cold_context = bool(
+            comfort_state in ("chilled", "crisp")
+            or canon_arch in snow_arches
+            or canon_feel in ("freezing", "cold", "chilly")
+        )
+        is_heat_context = bool(
+            comfort_state == "overheated"
+            or armor_overheat
+            or is_hot_weather
+        )
+        if has_warming_status:
+            if comfort_state == "chilled":
+                comfort_state = "crisp"
+            elif comfort_state == "exposed" and is_cold_context:
+                comfort_state = "chilled"
+        if has_cooling_status:
+            if comfort_state == "overheated":
+                comfort_state = "mild"
+            elif comfort_state == "exposed" and is_heat_context:
+                comfort_state = "overheated"
 
         if canon_intensity != "cozy":
             pen = int(profile.get("exposure_check_penalty") or -1)
@@ -699,13 +873,42 @@ def evaluate_actor_thermal_comfort(
             elif comfort_state == "soaked":
                 check_modifiers = {"AGI": pen}
             elif comfort_state == "overheated":
-                check_modifiers = {"END": pen}
+                check_modifiers = {"END": pen - 1} if armor_overheat else {"END": pen}
+
+            if has_warming_status and is_cold_context:
+                for stat_k in list(check_modifiers.keys()):
+                    if check_modifiers[stat_k] < 0:
+                        check_modifiers[stat_k] = min(0, check_modifiers[stat_k] + 1)
+                        if check_modifiers[stat_k] == 0:
+                            del check_modifiers[stat_k]
+            if has_cooling_status and is_heat_context:
+                for stat_k in list(check_modifiers.keys()):
+                    if check_modifiers[stat_k] < 0:
+                        check_modifiers[stat_k] = min(0, check_modifiers[stat_k] + 1)
+                        if check_modifiers[stat_k] == 0:
+                            del check_modifiers[stat_k]
 
             extreme_weather = canon_arch in ("blizzard", "thunderstorm", "heavy_rain", "heavy_snow", "heatwave")
             if comfort_state in ("exposed", "chilled", "soaked", "overheated") and (
-                extreme_weather or comfort_state == "exposed"
+                extreme_weather or comfort_state == "exposed" or armor_overheat
             ):
                 travel_fatigue_delta = int(profile.get("travel_fatigue_delta") or 0)
+                if armor_overheat and is_hot_weather:
+                    travel_fatigue_delta = max(travel_fatigue_delta, 1)
+
+            if not hazard_exposed:
+                if weather_exposure_immune:
+                    check_modifiers.clear()
+                    travel_fatigue_delta = 0
+                elif 0.0 < float(weather_discomfort_mult) < 1.0:
+                    w_mult = float(weather_discomfort_mult)
+                    travel_fatigue_delta = int(travel_fatigue_delta * w_mult)
+                    for stat_k, pen_v in list(check_modifiers.items()):
+                        if pen_v < 0:
+                            if abs(pen_v) >= 2:
+                                check_modifiers[stat_k] = int(pen_v * w_mult)
+                            elif pen_v == -1 and comfort_state in ("chilled", "soaked", "overheated") and not extreme_weather:
+                                del check_modifiers[stat_k]
 
     cues: List[str] = []
     base_cue = sanitize_seasonal_prose(str((states_cfg.get(comfort_state) or {}).get("prose_cue") or ""))
@@ -726,9 +929,17 @@ def evaluate_actor_thermal_comfort(
         if clean_sp_cue:
             cues.append(clean_sp_cue)
 
+    if armor_overheat and comfort_state != "mild" and not is_temporal_stasis:
+        overheat_cue = sanitize_seasonal_prose(
+            "Heavy unventilated armor traps stifling heat against your body."
+        )
+        if overheat_cue:
+            cues.append(overheat_cue)
+
     return {
         "comfort_state": comfort_state,
         "should_be_wet": should_be_wet,
+        "heavy_armor_overheat": armor_overheat,
         "check_modifiers": check_modifiers,
         "travel_fatigue_delta": travel_fatigue_delta,
         "hp_drain": 0,
@@ -885,7 +1096,7 @@ def _is_youth_npc_meta(npc_meta: Mapping[str, Any] | None) -> bool:
     if bool(npc_meta.get("is_child") or npc_meta.get("is_youth") or npc_meta.get("is_minor")):
         return True
     age_grp = str(npc_meta.get("age_group") or npc_meta.get("demographic") or "").strip().lower()
-    if age_grp in ("child", "teen", "youth", "minor", "kid"):
+    if age_grp in ("child", "youth", "minor", "kid"):
         return True
     raw_age = npc_meta.get("age")
     if raw_age is not None and not isinstance(raw_age, bool) and str(raw_age).strip() != "":

@@ -8,7 +8,7 @@ Slot 3 Skill -> Slot 2 Tactical -> Slot 1 Tactical Damage / 0-MP Cantrip).
 from __future__ import annotations
 
 import random
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 from mechanics.combat.awakened_resonance import (
     apply_stability_and_break,
@@ -17,21 +17,31 @@ from mechanics.combat.awakened_resonance import (
     update_encounter_pips,
 )
 from mechanics.combat.enemies import get_enemy_armor_profile, get_enemy_weapon_profile
-from mechanics.magic.spells import calculate_spell_damage, get_spell
+from mechanics.magic.spells import CAST_MODES, calculate_spell_damage, get_spell, resolve_dual_element_weapon_layering
 from mechanics.magic.spells.awakened_kits import normalize_anomalous_attribute
-from mechanics.combat.attributes import calculate_combat_attributes
+from mechanics.combat.attributes import calculate_combat_attributes, resolve_party_command_aura
+from mechanics.system.elements import ELEMENT_SIGNATURE_AILMENTS, resolve_canonical_element
 
+from .buildcraft_hooks import (
+    compute_crit_damage_mult,
+    compute_execute_mult,
+    resolve_on_kill_buildcraft_rewards,
+)
 from .formulas import (
+    apply_elemental_reaction_on_hit,
     calculate_tactical_damage,
     compute_crit_chance,
     compute_hit_chance,
     get_elemental_multiplier,
     get_seasonal_weather_damage_mult,
+    hydrate_enemy_dt_attrs,
     is_combat_target_wet,
     resolve_attack_roll,
+    resolve_weapon_hit_damage_channel,
 )
 from .loadouts import compute_companion_vitals, ensure_combatant_loadout, tick_combatant_cooldowns
-from .status_effects import HARD_CC_NAMES, apply_status_effect, get_status_stat_modifiers, normalize_status_effect
+from .player_spells import compute_hybrid_spell_heal
+from .status_effects import HARD_CC_NAMES, apply_status_effect, get_status_stat_modifiers, hydrate_weapon_coating, normalize_status_effect
 from .targeting import apply_boss_cc_stagger_surge, update_threat_on_action
 from .types import get_combatant_stat
 
@@ -132,7 +142,7 @@ def _pick_safe_target(
 
 _MAGICAL_CALC_TYPES = {
     "magical", "energy", "fire", "shock", "electric", "ice",
-    "holy", "dark", "poison", "bio", "acid", "water", "earth", "wind", "aether",
+    "holy", "dark", "poison", "bio", "acid", "water", "earth", "wind", "aether", "psychic",
 }
 
 
@@ -182,10 +192,33 @@ def resolve_extra_player_actions(ctx: Dict[str, Any]) -> None:
         ex_name = ex_char.get("name", acting_char_name)
         ex_uid = extra_act.get("user_id") or ex_char.get("user_id") or acting_user_id
         ex_attrs = (
-            calculate_combat_attributes(ex_char, scenario=scen, allow_non_combat=True)
+            dict(
+                calculate_combat_attributes(
+                    ex_char,
+                    scenario=scen,
+                    allow_non_combat=True,
+                    session_id=session.get("id") if isinstance(session, Mapping) else None,
+                    actor_role="player",
+                )
+            )
             if isinstance(ex_char, dict) and ex_char is not acting_char_data
-            else player_attrs
+            else dict(player_attrs)
         )
+        _ex_aura = resolve_party_command_aura(
+            ctx.get("living_allies") or [],
+            scenario=scen,
+            session=session if isinstance(session, Mapping) else None,
+            exclude_actor_id=id(ex_char),
+            exclude_user_id=ex_uid,
+        )
+        if float(_ex_aura.get("atk_mult_bonus", 0.0) or 0.0) > 0.0:
+            ex_attrs["atk"] = max(1, int(round(ex_attrs.get("atk", 15) * (1.0 + float(_ex_aura["atk_mult_bonus"])))))
+        if float(_ex_aura.get("matk_mult_bonus", 0.0) or 0.0) > 0.0:
+            ex_attrs["matk"] = max(1, int(round(ex_attrs.get("matk", 15) * (1.0 + float(_ex_aura["matk_mult_bonus"])))))
+        if int(_ex_aura.get("acc_bonus", 0) or 0) > 0:
+            ex_attrs["acc"] = int(ex_attrs.get("acc", 66)) + int(_ex_aura["acc_bonus"])
+        if int(_ex_aura.get("macc_bonus", 0) or 0) > 0:
+            ex_attrs["macc"] = int(ex_attrs.get("macc", 66)) + int(_ex_aura["macc_bonus"])
         ex_tier = extra_act.get("tier") or (
             extra_act["check"].tier if "check" in extra_act and hasattr(extra_act["check"], "tier") else "success"
         )
@@ -287,7 +320,7 @@ def _sync_companion_state(
     c_name = str(comp.get("name") or "").strip().lower()
     if not c_name:
         return
-    fields = ("hp", "max_hp", "mp", "max_mp", "stats", "combat_loadout", "skill_cooldowns", "status_effects", "weapon_profile", "armor_profile")
+    fields = ("hp", "max_hp", "mp", "max_mp", "temp_hp", "stats", "combat_loadout", "skill_cooldowns", "status_effects", "weapon_profile", "armor_profile", "weapon_coating")
     targets: List[Dict[str, Any]] = []
     for lst in (active_party_npcs, current_npcs):
         for entry in lst:
@@ -315,6 +348,9 @@ def _apply_companion_status_with_surge(
     boss_telegraph_state: Dict[str, Any],
     combat_log: List[str],
     source: str,
+    source_attrs: Optional[Mapping[str, Any]] = None,
+    target_attrs: Optional[Mapping[str, Any]] = None,
+    rng: Optional[random.Random] = None,
 ) -> None:
     norm_name = normalize_status_effect(status_tag)["name"].strip().lower()
     if (
@@ -329,7 +365,14 @@ def _apply_companion_status_with_surge(
         )
     ):
         return
-    apply_status_effect(target_enemy, status_tag, source=source)
+    apply_status_effect(
+        target_enemy,
+        status_tag,
+        source=source,
+        target_attrs=target_attrs,
+        rng=rng,
+        source_attrs=source_attrs,
+    )
 
 
 def _execute_companion_tactical_attack(
@@ -349,7 +392,29 @@ def _execute_companion_tactical_attack(
     comp_arch = comp.get("archetype", "Companion")
     comp_lvl = int(comp.get("level", 1) or 1)
 
-    comp_attrs = calculate_combat_attributes(comp, scenario=scen_cbt, allow_non_combat=True)
+    _comp_eq_raw = comp.get("equipped_items") if comp.get("equipped_items") is not None else comp.get("equipped")
+    if isinstance(_comp_eq_raw, Mapping):
+        _comp_eq_items: Optional[List[Dict[str, Any]]] = [dict(i) for i in _comp_eq_raw.values() if isinstance(i, Mapping)]
+    elif isinstance(_comp_eq_raw, (list, tuple)):
+        _comp_eq_items = [dict(i) for i in _comp_eq_raw if isinstance(i, Mapping)]
+    else:
+        _comp_eq_items = None
+    comp_attrs = calculate_combat_attributes(comp, _comp_eq_items, scenario=scen_cbt, allow_non_combat=True, actor_role="companion")
+    party_aura = resolve_party_command_aura(ctx.get("living_allies") or [], scenario=scen_cbt, session=ctx.get("session"))
+    if float(party_aura.get("atk_mult_bonus", 0.0) or 0.0) > 0.0:
+        comp_attrs["atk"] = max(1, int(round(comp_attrs.get("atk", 15) * (1.0 + float(party_aura["atk_mult_bonus"])))))
+        comp_attrs["matk"] = max(1, int(round(comp_attrs.get("matk", 15) * (1.0 + float(party_aura["matk_mult_bonus"])))))
+    if int(party_aura.get("acc_bonus", 0) or 0) > 0:
+        comp_attrs["acc"] = int(comp_attrs.get("acc", 66)) + int(party_aura["acc_bonus"])
+        comp_attrs["macc"] = int(comp_attrs.get("macc", 66)) + int(party_aura["macc_bonus"])
+    if comp.get("is_summon") and comp.get("summon_atk_mult") is not None:
+        try:
+            s_atk_m = max(0.1, float(comp.get("summon_atk_mult") or 1.0))
+        except (TypeError, ValueError):
+            s_atk_m = 1.0
+        if s_atk_m != 1.0:
+            comp_attrs["atk"] = max(1, int(round(comp_attrs.get("atk", 15) * s_atk_m)))
+            comp_attrs["matk"] = max(1, int(round(comp_attrs.get("matk", 15) * s_atk_m)))
     c_mods = get_status_stat_modifiers(comp)
     if c_mods.get("damage_dealt_mult", 1.0) != 1.0:
         d_m = float(c_mods["damage_dealt_mult"])
@@ -363,13 +428,27 @@ def _execute_companion_tactical_attack(
     if skill.get("uses_matk") and calc_dtype not in _MAGICAL_CALC_TYPES:
         calc_dtype = "magical"
     base_weapon["damage_types"] = {calc_dtype: 1.0}
+    active_coat = hydrate_weapon_coating(comp)
+    coat_elem_active = (
+        str(active_coat["element"]).strip().lower()
+        if isinstance(active_coat, dict) and int(active_coat.get("rounds", 0) or 0) > 0 and active_coat.get("element")
+        else ""
+    )
+    comp_native_elem = ""
+    if coat_elem_active and not skill.get("spell_id"):
+        if calc_dtype == "physical" and not base_weapon.get("elem_convert_type"):
+            base_weapon["elem_convert_type"] = coat_elem_active
+            base_weapon["elem_convert_pct"] = float(active_coat.get("convert_pct", 1.0) or 1.0)
+        else:
+            comp_native_elem = str(base_weapon.get("elem_convert_type") or calc_dtype).strip().lower()
     if skill.get("armor_penetration") is not None:
         base_weapon["armor_penetration"] = float(skill["armor_penetration"])
     base_weapon["multiplier"] = float(skill.get("damage_mult", 1.0) or 1.0)
 
     t_arch = target_m.get("archetype", "Brute")
     t_armor = dict(target_m.get("armor_profile") or get_enemy_armor_profile(t_arch))
-    t_attrs = calculate_combat_attributes(target_m)
+    t_attrs = calculate_combat_attributes(target_m, actor_role="enemy")
+    hydrate_enemy_dt_attrs(t_attrs, t_armor)
     t_attrs.update({
         "weaknesses": target_m.get("weaknesses", []),
         "resistances": target_m.get("resistances", []),
@@ -378,22 +457,66 @@ def _execute_companion_tactical_attack(
     })
 
     _rng = ctx.get("rng") if ctx.get("rng") is not None else random
+    _is_comp_spell = bool((skill.get("spell_id") or skill.get("uses_matk")) and calc_dtype in _MAGICAL_CALC_TYPES)
     # Single-owner status accuracy routing: keep accuracy_mult (Blinded) and accuracy_bonus separate
-    eff_c_acc = float(comp_attrs.get("acc", 66)) * float(c_mods.get("accuracy_mult", 1.0))
+    eff_c_acc_base = float(comp_attrs.get("macc", comp_attrs.get("acc", 66))) if _is_comp_spell else float(comp_attrs.get("acc", 66))
+    eff_c_acc = eff_c_acc_base * float(c_mods.get("accuracy_mult", 1.0))
     hit_chance = compute_hit_chance(
         eff_c_acc,
         float(t_attrs.get("eva", 11)),
         status_acc_bonus=float(c_mods.get("accuracy_bonus", 0.0)),
     )
-    crit_chance = compute_crit_chance(
-        get_combatant_stat(comp, "LUK", default=3),
+    _comp_crit_key = "spell_crit_chance" if _is_comp_spell else "crit_chance"
+    _comp_luk = get_combatant_stat(comp, "LUK", default=3)
+    _fallback_crit = compute_crit_chance(
+        _comp_luk,
         weapon_crit_bonus=float(base_weapon.get("crit_bonus", 0.0)),
         status_crit_bonus=float(c_mods.get("crit_flat", 0.0)),
     )
+    _bare_luk_crit = compute_crit_chance(
+        _comp_luk,
+        status_crit_bonus=float(c_mods.get("crit_flat", 0.0)),
+    )
+    if _comp_eq_items and _comp_crit_key in comp_attrs:
+        crit_chance = max(5, min(50, int(round(float(comp_attrs[_comp_crit_key])))))
+    elif _comp_crit_key in comp_attrs and int(round(float(comp_attrs[_comp_crit_key]))) != _bare_luk_crit:
+        crit_chance = max(5, min(50, int(round(float(comp_attrs[_comp_crit_key])))))
+    else:
+        crit_chance = _fallback_crit
     roll_res = resolve_attack_roll(hit_chance, crit_chance, rng=_rng)
     tier = roll_res["tier"]
 
     # Resolve linked SPELL_REGISTRY spell if Slot 3 points to one
+    s_mods_a = ctx.get("seasonal_combat_modifiers") or {}
+    wx_wet_a = bool(
+        isinstance(s_mods_a, Mapping)
+        and s_mods_a.get("is_active")
+        and s_mods_a.get("weather_applies_wet")
+        and is_combat_target_wet(target_m, ctx)
+    )
+    rng_a = _rng if isinstance(_rng, random.Random) else None
+    def _handle_comp_kill_rewards(pre_hp_val: int) -> None:
+        if (
+            pre_hp_val > 0
+            and int(target_m.get("hp", 0) or 0) <= 0
+            and not is_non_lethal_active
+            and not target_m.get("sparring")
+            and not target_m.get("is_subdued")
+        ):
+            reg_kill = ctx.get("register_kill")
+            if callable(reg_kill):
+                reg_kill(target_m)
+            c_max_hp = max(1, int(comp_attrs.get("effective_max_hp") or comp.get("max_hp", 100) or 100))
+            c_max_mp = max(0, int(comp_attrs.get("effective_max_mp") if comp_attrs.get("effective_max_mp") is not None else comp.get("max_mp", 50)))
+            rew = resolve_on_kill_buildcraft_rewards(comp, comp_attrs, eff_max_hp=c_max_hp, eff_max_mp=c_max_mp)
+            if rew["hp_restored"] > 0 or rew["mp_restored"] > 0:
+                r_parts = []
+                if rew["hp_restored"] > 0:
+                    r_parts.append(f"+{rew['hp_restored']} HP")
+                if rew["mp_restored"] > 0:
+                    r_parts.append(f"+{rew['mp_restored']} MP")
+                combat_log.append(f"✨ **{comp_name}** recovered **{', '.join(r_parts)}** on defeating **{target_m['name']}**!")
+
     spell_id = skill.get("spell_id")
     if spell_id and calc_dtype in _MAGICAL_CALC_TYPES:
         sp_obj = get_spell(str(spell_id))
@@ -414,18 +537,72 @@ def _execute_companion_tactical_attack(
                 defender_attrs=t_attrs,
                 armor_type_dt=t_armor.get("type_dt", {}),
                 armor_base_dt=t_armor.get("base_dt", 0),
+                armor_base_magic_dt=t_armor.get("base_magic_dt", 0),
+                caster_level=comp_lvl,
             )
             if tier == "crit_success":
-                sp_dmg = int(round(sp_dmg * 1.45))
+                sp_dmg = int(round(sp_dmg * compute_crit_damage_mult(1.45, comp_attrs)))
             t_hp = int(target_m.get("hp", 100) or 0)
-            if is_non_lethal_active or target_m.get("requires_non_lethal_subdue"):
-                sp_dmg = min(max(0, t_hp - 1), sp_dmg)
-            sp_dmg = max(1, sp_dmg) if t_hp > 1 or not (is_non_lethal_active or target_m.get("requires_non_lethal_subdue")) else 0
+            if sp_dmg > 0:
+                exec_m = compute_execute_mult(t_hp, int(target_m.get("max_hp", 100) or 100), comp_attrs)
+                if exec_m > 1.0:
+                    sp_dmg = int(round(sp_dmg * exec_m))
+            if sp_dmg > 0:
+                if is_non_lethal_active or target_m.get("requires_non_lethal_subdue"):
+                    sp_dmg = min(max(0, t_hp - 1), sp_dmg)
+                    if t_hp > 1:
+                        sp_dmg = max(1, sp_dmg)
+                else:
+                    sp_dmg = max(1, sp_dmg)
             actual = apply_damage_to_enemy(target_m, sp_dmg, attacker=comp)
             ctx["total_enemy_damage"] += actual
             combat_log.append(f"✨ **{comp_name}** invoked **{skill['name']}** on **{target_m['name']}**: Dealt **{actual} damage**!")
-            if skill.get("status_ailment") and target_m.get("hp", 0) > 0:
-                _apply_companion_status_with_surge(target_m, str(skill["status_ailment"]), boss_telegraph_state, combat_log, source="ally_spell")
+            rx_sp = (
+                apply_elemental_reaction_on_hit(
+                    target_m,
+                    calc_dtype,
+                    actual,
+                    target_attrs=t_attrs,
+                    weather_applies_wet=wx_wet_a,
+                    boss_telegraph_state=boss_telegraph_state,
+                    combat_log=combat_log,
+                    rng=rng_a,
+                    source="ally_reaction",
+                    apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_m, bd, attacker=comp),
+                    source_attrs=comp_attrs,
+                )
+                if actual > 0
+                else None
+            )
+            if rx_sp and rx_sp.get("bonus_damage_applied"):
+                rx_applied = int(rx_sp.get("applied_bonus_damage", 0) or 0)
+                ctx["total_enemy_damage"] += rx_applied
+                actual += rx_applied
+            if (
+                not (rx_sp and rx_sp.get("skip_signature_ailment"))
+                and skill.get("status_ailment")
+                and target_m.get("hp", 0) > 0
+            ):
+                _apply_companion_status_with_surge(target_m, str(skill["status_ailment"]), boss_telegraph_state, combat_log, source="ally_spell", source_attrs=comp_attrs)
+            if (
+                ctx.get("is_anom_combat")
+                and comp.get("spirit_court")
+                and actual > 0
+                and target_m.get("hp", 0) > 0
+                and int(target_m.get("max_stability", 0) or 0) > 0
+            ):
+                sc_elem = normalize_anomalous_attribute(str(comp.get("element") or calc_dtype or "aether"), fallback="aether")
+                sc_base_sh = max(1, int(round(15 * float(comp.get("summon_shred_mult", 1.0) or 1.0))))
+                sc_w_m = get_seasonal_weather_shred_mult(sc_elem, ctx.get("seasonal_combat_modifiers"), target_is_wet=is_combat_target_wet(target_m, ctx))
+                sc_shred = compute_stability_shred(sc_base_sh, sc_elem, "vanguard", sc_elem, target_m, weather_shred_mult=sc_w_m)
+                sc_br = apply_stability_and_break(target_m, sc_shred, sc_elem, max(10, int(comp_attrs.get("matk", 18) or 18)), combat_log, non_lethal_mode=is_non_lethal_active)
+                if sc_br.get("triggered_break"):
+                    target_m["_breached_this_round"] = True
+                elif sc_br.get("super_break_damage", 0) > 0:
+                    sb_sc = int(sc_br["super_break_damage"])
+                    apply_damage_to_enemy(target_m, sb_sc, attacker=comp)
+                    ctx["total_enemy_damage"] += sb_sc
+            _handle_comp_kill_rewards(t_hp)
             return actual
 
     tres = calculate_tactical_damage(
@@ -440,6 +617,36 @@ def _execute_companion_tactical_attack(
         target_is_wet=is_combat_target_wet(target_m, ctx),
     )
     dmg = int(tres.get("damage", 0) or 0)
+    comp_layered_packets: Optional[List[tuple[str, int, float]]] = None
+    if comp_native_elem and coat_elem_active and tier in ("crit_success", "success"):
+        canon_c_nat = resolve_canonical_element(comp_native_elem)
+        canon_c_coat = resolve_canonical_element(coat_elem_active)
+        if canon_c_nat == canon_c_coat:
+            if dmg > 0:
+                comp_layered_packets = resolve_dual_element_weapon_layering(dmg, comp_native_elem, coat_elem_active)
+                dmg = max(1, int(comp_layered_packets[0][1]))
+        else:
+            coat_w_meta = dict(base_weapon)
+            coat_w_meta["damage_types"] = {canon_c_coat: 1.0}
+            coat_w_meta["elem_convert_type"] = canon_c_coat
+            coat_w_meta["elem_convert_pct"] = 1.0
+            coat_tres = calculate_tactical_damage(
+                attacker_attrs=comp_attrs,
+                defender_attrs=t_attrs,
+                weapon_meta=coat_w_meta,
+                armor_meta=t_armor,
+                tier=tier,
+                attacker_level=comp_lvl,
+                defender_max_hp=int(target_m.get("max_hp", 100) or 100),
+                seasonal_combat_mods=ctx.get("seasonal_combat_modifiers"),
+                target_is_wet=is_combat_target_wet(target_m, ctx),
+            )
+            coat_full_dmg = int(coat_tres.get("damage", 0) or 0)
+            p0_c = resolve_dual_element_weapon_layering(dmg, comp_native_elem, coat_elem_active)[0][1] if dmg > 0 else 0
+            p1_c = resolve_dual_element_weapon_layering(coat_full_dmg, comp_native_elem, coat_elem_active)[1][1] if coat_full_dmg > 0 else 0
+            comp_layered_packets = [(canon_c_nat, p0_c, 1.0), (canon_c_coat, p1_c, 1.0)]
+            dmg = max(0, p0_c + p1_c)
+
     if tier in ("crit_success", "success") and dmg > 0:
         t_hp = int(target_m.get("hp", 100) or 0)
         if is_non_lethal_active or target_m.get("requires_non_lethal_subdue"):
@@ -448,8 +655,102 @@ def _execute_companion_tactical_attack(
         ctx["total_enemy_damage"] += actual
         prefix = "🐾" if comp.get("is_summon") else "🎯"
         combat_log.append(f"{prefix} **{comp_name}** used **{skill['name']}** on **{target_m['name']}**: Dealt **{actual} damage**.")
-        if skill.get("status_ailment") and target_m.get("hp", 0) > 0 and "taunted" not in str(skill["status_ailment"]).lower():
-            _apply_companion_status_with_surge(target_m, str(skill["status_ailment"]), boss_telegraph_state, combat_log, source="ally_skill")
+        in_dtype, in_subtype = resolve_weapon_hit_damage_channel(base_weapon)
+        rx_atk: Optional[Dict[str, Any]] = None
+        if actual > 0:
+            if comp_layered_packets and len(comp_layered_packets) > 1:
+                for pkt_elem, pkt_dmg, _ in comp_layered_packets:
+                    if pkt_dmg <= 0 or target_m.get("hp", 0) <= 0:
+                        continue
+                    pkt_rx = apply_elemental_reaction_on_hit(
+                        target_m,
+                        pkt_elem,
+                        pkt_dmg,
+                        target_attrs=t_attrs,
+                        attack_subtype=in_subtype,
+                        weather_applies_wet=wx_wet_a,
+                        boss_telegraph_state=boss_telegraph_state,
+                        combat_log=combat_log,
+                        rng=rng_a,
+                        source="ally_reaction",
+                        apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_m, bd, attacker=comp),
+                        source_attrs=comp_attrs,
+                    )
+                    if pkt_rx:
+                        if rx_atk is None:
+                            rx_atk = dict(pkt_rx)
+                        else:
+                            rx_atk["skip_signature_ailment"] = bool(rx_atk.get("skip_signature_ailment")) or bool(pkt_rx.get("skip_signature_ailment"))
+                            if pkt_rx.get("bonus_damage_applied"):
+                                rx_atk["bonus_damage_applied"] = True
+                                rx_atk["applied_bonus_damage"] = int(rx_atk.get("applied_bonus_damage", 0) or 0) + int(pkt_rx.get("applied_bonus_damage", 0) or 0)
+            else:
+                rx_atk = apply_elemental_reaction_on_hit(
+                    target_m,
+                    in_dtype,
+                    actual,
+                    target_attrs=t_attrs,
+                    attack_subtype=in_subtype,
+                    weather_applies_wet=wx_wet_a,
+                    boss_telegraph_state=boss_telegraph_state,
+                    combat_log=combat_log,
+                    rng=rng_a,
+                    source="ally_reaction",
+                    apply_bonus_damage=lambda bd: apply_damage_to_enemy(target_m, bd, attacker=comp),
+                    source_attrs=comp_attrs,
+                )
+        if rx_atk and rx_atk.get("bonus_damage_applied"):
+            rx_applied_atk = int(rx_atk.get("applied_bonus_damage", 0) or 0)
+            ctx["total_enemy_damage"] += rx_applied_atk
+            actual += rx_applied_atk
+        if (
+            not (rx_atk and rx_atk.get("skip_signature_ailment"))
+            and skill.get("status_ailment")
+            and target_m.get("hp", 0) > 0
+            and "taunted" not in str(skill["status_ailment"]).lower()
+        ):
+            _apply_companion_status_with_surge(target_m, str(skill["status_ailment"]), boss_telegraph_state, combat_log, source="ally_skill", source_attrs=comp_attrs)
+        if (
+            not (rx_atk and rx_atk.get("skip_signature_ailment"))
+            and coat_elem_active
+            and not skill.get("spell_id")
+            and isinstance(active_coat, dict)
+            and target_m.get("hp", 0) > 0
+        ):
+            coat_proc_ch = float(active_coat.get("proc_chance", 0.0) or 0.0)
+            if coat_proc_ch > 0.0 and _rng.random() < coat_proc_ch:
+                coat_canon_elem = resolve_canonical_element(coat_elem_active)
+                sig_coat_status = ELEMENT_SIGNATURE_AILMENTS.get(coat_canon_elem)
+                if sig_coat_status:
+                    _apply_companion_status_with_surge(
+                        target_m,
+                        f"{sig_coat_status} [2 turns]",
+                        boss_telegraph_state,
+                        combat_log,
+                        source="weapon_coating_proc",
+                        source_attrs=comp_attrs,
+                        target_attrs=t_attrs,
+                        rng=rng_a,
+                    )
+        if (
+            ctx.get("is_anom_combat")
+            and comp.get("spirit_court")
+            and actual > 0
+            and target_m.get("hp", 0) > 0
+            and int(target_m.get("max_stability", 0) or 0) > 0
+        ):
+            sc_elem = normalize_anomalous_attribute(str(comp.get("element") or in_dtype or "aether"), fallback="aether")
+            sc_base_sh = max(1, int(round(15 * float(comp.get("summon_shred_mult", 1.0) or 1.0))))
+            sc_w_m = get_seasonal_weather_shred_mult(sc_elem, ctx.get("seasonal_combat_modifiers"), target_is_wet=is_combat_target_wet(target_m, ctx))
+            sc_shred = compute_stability_shred(sc_base_sh, sc_elem, "vanguard", sc_elem, target_m, weather_shred_mult=sc_w_m)
+            sc_br = apply_stability_and_break(target_m, sc_shred, sc_elem, max(10, int(comp_attrs.get("atk", 15) or 15)), combat_log, non_lethal_mode=is_non_lethal_active)
+            if sc_br.get("triggered_break"):
+                target_m["_breached_this_round"] = True
+            elif sc_br.get("super_break_damage", 0) > 0:
+                sb_sc = int(sc_br["super_break_damage"])
+                apply_damage_to_enemy(target_m, sb_sc, attacker=comp)
+                ctx["total_enemy_damage"] += sb_sc
+        _handle_comp_kill_rewards(t_hp)
         return actual
 
     combat_log.append(f"🎯 **{comp_name}** used **{skill['name']}** on **{target_m['name']}**: Attack deflected by {target_m['name']}.")
@@ -606,23 +907,36 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
     prefers_debuffed_low_dt = bool(trait_profile.get("prefers_debuffed_low_dt"))
     prefers_burst = bool(trait_profile.get("prefers_burst"))
 
-    # Priority 1: Emergency Triage Heal (ally <= 30% HP; Empathetic/Gentle raises to 55% or cleanses debuffs)
+    # Priority 1: Emergency Triage Heal (ally <= 30% HP; Healer/Support auto-Snap < 35% HP; Empathetic raises to 55%)
+    is_healer_role = str(comp_arch or "").strip().lower() in ("healer", "support", "medic", "cleric", "sage")
+    eff_triage_threshold = max(triage_threshold, 0.35) if is_healer_role else triage_threshold
+    emergency_below_35 = [
+        a for a in living_allies
+        if a.get("hp", 0) > 0 and (float(a.get("hp", 100)) / max(1.0, float(a.get("max_hp", 100)))) < 0.35
+    ]
     critically_wounded = [
         a for a in living_allies
-        if a.get("hp", 0) > 0 and (float(a.get("hp", 100)) / max(1.0, float(a.get("max_hp", 100)))) <= triage_threshold
+        if a.get("hp", 0) > 0 and (float(a.get("hp", 100)) / max(1.0, float(a.get("max_hp", 100)))) <= eff_triage_threshold
     ]
     debuffed_allies = (
         [a for a in living_allies if a.get("hp", 0) > 0 and _ally_has_cleanseable_debuff(a)]
         if prefers_triage_cleanse
         else []
     )
+    use_snap_heal = bool(is_healer_role and emergency_below_35)
     heal_skill: Optional[Dict[str, Any]] = None
     if critically_wounded or debuffed_allies:
+        def _heal_mp_cost(s: Mapping[str, Any]) -> int:
+            raw_c = int(s.get("mana_cost", 0) or 0)
+            if use_snap_heal and raw_c > 0:
+                return max(1, int(round(raw_c * float(CAST_MODES["snap"]["mp_mult"]))))
+            return raw_c
+
         def _skill_usable_heal(s: Optional[Dict[str, Any]]) -> bool:
             return bool(
                 s
                 and int(cds.get(s["id"], 0) or 0) <= 0
-                and comp_mp >= int(s.get("mana_cost", 0) or 0)
+                and comp_mp >= _heal_mp_cost(s)
                 and int(s.get("heal_amount", 0) or 0) > 0
             )
 
@@ -630,7 +944,7 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
             return bool(
                 s
                 and int(cds.get(s["id"], 0) or 0) <= 0
-                and comp_mp >= int(s.get("mana_cost", 0) or 0)
+                and comp_mp >= _heal_mp_cost(s)
                 and _skill_can_cleanse(s)
             )
 
@@ -642,8 +956,10 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
             heal_skill = slot3
         elif _skill_usable_heal(slot2):
             heal_skill = slot2
-        elif critically_wounded and (comp_arch in ("Caster", "Support", "Medic", "Cleric", "Sage") or comp_stats.get("INT", 3) >= 5) and comp_mp >= 6:
-            heal_skill = {"id": "emergency_aid", "name": "Restorative Aid", "mana_cost": 6, "cooldown": 0, "heal_amount": comp_lvl * 6 + 15}
+        elif critically_wounded and (is_healer_role or comp_arch == "Caster" or comp_stats.get("INT", 3) >= 5):
+            snap_aid_cost = max(1, int(round(6 * float(CAST_MODES["snap"]["mp_mult"])))) if use_snap_heal else 6
+            if comp_mp >= snap_aid_cost:
+                heal_skill = {"id": "emergency_aid", "name": "Restorative Aid", "mana_cost": 6, "cooldown": 0, "heal_amount": comp_lvl * 6 + 15}
 
     if (critically_wounded or (debuffed_allies and _skill_can_cleanse(heal_skill))) and heal_skill:
         if _skill_can_cleanse(heal_skill) and debuffed_allies:
@@ -652,15 +968,32 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
         else:
             triage_pool = critically_wounded if critically_wounded else debuffed_allies
         heal_target = min(triage_pool, key=lambda a: float(a.get("hp", 100)) / max(1.0, float(a.get("max_hp", 100))))
-        heal_cost = int(heal_skill.get("mana_cost", 0) or 0)
-        heal_amt = int(heal_skill.get("heal_amount") or ((comp_lvl * 6 + 15) if not _skill_can_cleanse(heal_skill) else 0))
-        comp["mp"] = max(0, comp_mp - heal_cost)
-        if int(heal_skill.get("cooldown", 0) or 0) > 0:
-            cds[str(heal_skill["id"])] = int(heal_skill["cooldown"])
+        raw_heal_cost = int(heal_skill.get("mana_cost", 0) or 0)
+        heal_cast_mode = "snap" if use_snap_heal else "standard"
+        heal_cost = (
+            max(1, int(round(raw_heal_cost * float(CAST_MODES["snap"]["mp_mult"]))))
+            if (use_snap_heal and raw_heal_cost > 0)
+            else raw_heal_cost
+        )
         t_name = str(heal_target.get("name") or "Ally")
         t_hp = int(heal_target.get("hp", 100) or 0)
         caps = (ctx.get("effective_caps_by_name") or {}).get(t_name)
         t_max = int(caps[0]) if caps is not None else max(1, int(heal_target.get("max_hp", 100) or 100))
+        comp_heal_attrs = calculate_combat_attributes(comp, scenario=scen_cbt, allow_non_combat=True)
+        h_sp_id = heal_skill.get("spell_id")
+        h_sp_obj = get_spell(str(h_sp_id)) if h_sp_id else None
+        if isinstance(h_sp_obj, Mapping) and ("heal_amount" in h_sp_obj or int(heal_skill.get("heal_amount", 0) or 0) > 0):
+            merged_h_sp = dict(h_sp_obj)
+            if int(heal_skill.get("heal_amount", 0) or 0) > 0:
+                merged_h_sp["heal_amount"] = max(int(merged_h_sp.get("heal_amount", 0) or 0), int(heal_skill["heal_amount"]))
+            heal_amt = compute_hybrid_spell_heal(merged_h_sp, t_max, float(comp_heal_attrs.get("matk", 18) or 18))
+        else:
+            heal_amt = int(heal_skill.get("heal_amount") or ((comp_lvl * 6 + 15) if not _skill_can_cleanse(heal_skill) else 0))
+        if heal_amt > 0 and heal_cast_mode == "snap":
+            heal_amt = max(1, int(round(heal_amt * float(CAST_MODES["snap"]["heal_mult"]))))
+        comp["mp"] = max(0, comp_mp - heal_cost)
+        if int(heal_skill.get("cooldown", 0) or 0) > 0:
+            cds[str(heal_skill["id"])] = int(heal_skill["cooldown"])
         actual_healed = 0
         if heal_amt > 0:
             heal_target["hp"] = min(t_max, t_hp + heal_amt)
@@ -674,16 +1007,17 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
                 if not any(tok in normalize_status_effect(eff)["name"].lower() for tok in _NEGATIVE_CLEANSE_TOKENS)
             ]
             cleansed_note = " and cleansed negative conditions"
-        combat_log.append(f"✨ **{comp_name}** channeled **{heal_skill['name']}** into **{t_name}**: Restored **+{actual_healed} HP**{cleansed_note}!")
+        snap_note = " *(Snap Cast!)*" if heal_cast_mode == "snap" else ""
+        combat_log.append(f"✨ **{comp_name}** channeled **{heal_skill['name']}** into **{t_name}**: Restored **+{actual_healed} HP**{cleansed_note}!{snap_note}")
         if actual_healed > 0:
             all_eids = [str(e.get("id") or e.get("name")) for e in living_enemies if e.get("hp", 0) > 0]
             update_threat_on_action(
                 threat_matrix, str(comp_name), "heal", [], all_eids,
                 effective_healing=actual_healed, sticky_taunts=sticky_taunts,
             )
-        companion_actions.append({"actor": comp_name, "skill_id": str(heal_skill["id"]), "skill_name": str(heal_skill["name"]), "target": t_name, "heal": actual_healed})
+        companion_actions.append({"actor": comp_name, "skill_id": str(heal_skill["id"]), "skill_name": str(heal_skill["name"]), "target": t_name, "heal": actual_healed, "cast_mode": heal_cast_mode})
         _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
-        return {"actor": comp_name, "acted": True, "heal": actual_healed, "cooldowns_ticked": True}
+        return {"actor": comp_name, "acted": True, "heal": actual_healed, "cast_mode": heal_cast_mode, "cooldowns_ticked": True}
 
     target_m = _pick_safe_target(living_enemies, is_non_lethal_active, trait_profile=trait_profile)
 
@@ -760,13 +1094,30 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
         if slot3.get("category") == "support" and not (prefers_burst and not prefers_peel_guard and not prefers_triage_cleanse):
             comp["mp"] = max(0, comp_mp - s3_cost)
             cds[str(slot3["id"])] = int(slot3.get("cooldown", 2) or 2)
+            s3_comp_attrs = calculate_combat_attributes(comp, scenario=scen_cbt, allow_non_combat=True)
             buff_target = next((a for a in living_allies if str(a.get("name") or "").strip().lower() in player_names and a.get("hp", 0) > 0), comp)
             if slot3.get("status_ailment"):
-                apply_status_effect(buff_target, f"{slot3['status_ailment']} [2 turns]", source="ally_support")
+                apply_status_effect(buff_target, f"{slot3['status_ailment']} [2 turns]", source="ally_support", source_attrs=s3_comp_attrs)
+            s3_heal_amt = 0
+            if int(slot3.get("heal_amount", 0) or 0) > 0 or slot3.get("spell_id"):
+                s3_sp = get_spell(str(slot3["spell_id"])) if slot3.get("spell_id") else None
+                if isinstance(s3_sp, Mapping) and ("heal_amount" in s3_sp or int(slot3.get("heal_amount", 0) or 0) > 0):
+                    merged_s3 = dict(s3_sp)
+                    if int(slot3.get("heal_amount", 0) or 0) > 0:
+                        merged_s3["heal_amount"] = max(int(merged_s3.get("heal_amount", 0) or 0), int(slot3["heal_amount"]))
+                    b_name = str(buff_target.get("name") or "Ally")
+                    b_caps = (ctx.get("effective_caps_by_name") or {}).get(b_name)
+                    b_max = int(b_caps[0]) if b_caps is not None else max(1, int(buff_target.get("max_hp", 100) or 100))
+                    s3_heal_amt = compute_hybrid_spell_heal(merged_s3, b_max, float(s3_comp_attrs.get("matk", 18) or 18))
+                    old_bh = int(buff_target.get("hp", 0) or 0)
+                    buff_target["hp"] = min(b_max, old_bh + s3_heal_amt)
+                    gained_bh = max(0, buff_target["hp"] - old_bh)
+                    if b_name in player_heal_by_name:
+                        player_heal_by_name[b_name] += gained_bh
             combat_log.append(f"🛡️ **{comp_name}** cast **{slot3['name']}**, fortifying **{buff_target.get('name', comp_name)}**!")
-            companion_actions.append({"actor": comp_name, "skill_id": str(slot3["id"]), "skill_name": str(slot3["name"]), "target": buff_target.get("name")})
+            companion_actions.append({"actor": comp_name, "skill_id": str(slot3["id"]), "skill_name": str(slot3["name"]), "target": buff_target.get("name"), "heal": s3_heal_amt})
             _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
-            return {"actor": comp_name, "acted": True, "cooldowns_ticked": True}
+            return {"actor": comp_name, "acted": True, "heal": s3_heal_amt, "cooldowns_ticked": True}
         elif slot3.get("category") != "support" and subdue_safe:
             comp["mp"] = max(0, comp_mp - s3_cost)
             cds[str(slot3["id"])] = int(slot3.get("cooldown", 2) or 2)

@@ -85,7 +85,7 @@ def is_adult_special_agent_contact(contact: Mapping[str, Any] | None) -> bool:
     if not is_special:
         return False
 
-    from mechanics.characters.rosters.roster_tags import is_youth_age_group
+    from mechanics.characters.rosters.roster_tags import is_student_age_group
 
     age_grp = str(contact.get("age_group") or b.get("age_group") or "").strip().lower()
     is_student = bool(
@@ -93,7 +93,7 @@ def is_adult_special_agent_contact(contact: Mapping[str, Any] | None) -> bool:
         or b.get("is_student_agent")
         or contact.get("is_student_operative")
         or b.get("is_student_operative")
-        or is_youth_age_group(age_grp)
+        or is_student_age_group(age_grp)
         or str(contact.get("social_role_type") or b.get("social_role_type") or "").strip().lower() == "student_peer"
     )
     return not is_student
@@ -561,7 +561,7 @@ def resolve_agent_residence_blueprint(
     ).strip().lower()
     tier = max(1, min(5, int(npc_dict.get("agent_tier") or b.get("agent_tier") or npc_dict.get("promotion_tier") or 1)))
 
-    from mechanics.characters.rosters.roster_tags import is_youth_age_group
+    from mechanics.characters.rosters.roster_tags import is_student_age_group
 
     age_grp = str(npc_dict.get("age_group") or b.get("age_group") or "").strip().lower()
     is_teen_student = bool(
@@ -569,7 +569,7 @@ def resolve_agent_residence_blueprint(
         or b.get("is_student_agent")
         or npc_dict.get("is_student_operative")
         or b.get("is_student_operative")
-        or is_youth_age_group(age_grp)
+        or is_student_age_group(age_grp)
     )
 
     h_bytes = hashlib.md5(f"{int(session_id or 1)}_{slug_npc}_{fac_id}".encode("utf-8")).hexdigest()

@@ -36,7 +36,7 @@ from mechanics.characters.rosters.roster_tags import (
     age_group_from_numeric_age,
     derive_age_group,
     is_school_scenario,
-    is_youth_age_group,
+    is_student_age_group,
     normalize_age_group,
 )
 
@@ -890,6 +890,15 @@ def generate_relationship_status(
     contact_gender = contact.get("gender") or "female"
     is_char_male = is_male_gender(contact_gender)
     partner_gender = "female" if is_char_male else "male"
+    app_data = contact.get("appearance", {}) if isinstance(contact.get("appearance"), dict) else {}
+    b_info_rel = contact.get("basic_info", {}) if isinstance(contact.get("basic_info"), dict) else {}
+    from mechanics.characters.rosters.roster_tags import resolve_record_age_group
+    from mechanics.social.relationships.partner_demographics import roll_partner_demographic_and_role
+    subject_age_group = resolve_record_age_group(contact, scen_key=scenario) or "young_adult"
+    if subject_age_group == AGE_GROUP_CHILD:
+        return {"status": "Single", "current_partner": None, "secret_partner": None, "ex_partners": []}
+    subj_traits = list(contact.get("unlocked_traits") or contact.get("traits") or b_info_rel.get("traits") or [])
+    subj_dyn = str(app_data.get("intimate_dynamic") or "")
 
     # 1. Collect romantic ex-partners (never FWB / Casual Hookup / Secret Affair) from intimate_memories or generated history
     from mechanics.intimacy.generation import (
@@ -923,7 +932,6 @@ def generate_relationship_status(
                     past_ex_partners.append({"name": p_nm, "role": strip_partner_context_from_role(p_rl)})
 
     # If not in memories, check predetermined past intimate history
-    app_data = contact.get("appearance", {})
     p_intercourse = app_data.get("predetermined_intercourse") or app_data.get("intercourse_experience")
     p_oral = app_data.get("oral_experience") or "inexperienced"
     p_manual = app_data.get("manual_experience") or "inexperienced"
@@ -945,6 +953,9 @@ def generate_relationship_status(
             race=c_race_val,
             gender=contact_gender,
             scenario=scenario,
+            age_group=subject_age_group,
+            traits=subj_traits,
+            intimate_dynamic=subj_dyn,
         )
         if past_data:
             for pd in (past_data.get("partners") or []):
@@ -955,7 +966,10 @@ def generate_relationship_status(
                 p_ctx = str(pd.get("partner_context") or extract_partner_context(p_rl))
                 if p_nm and p_ctx == "ex_partner" and p_nm.lower() not in seen_ex_names:
                     seen_ex_names.add(p_nm.lower())
-                    past_ex_partners.append({"name": p_nm, "role": strip_partner_context_from_role(p_rl)})
+                    ex_entry = {"name": p_nm, "role": strip_partner_context_from_role(p_rl)}
+                    if pd.get("partner_age_group"):
+                        ex_entry["age_group"] = str(pd["partner_age_group"])
+                    past_ex_partners.append(ex_entry)
 
     # Check if contact is an active romantic interest of the player or established as single
     is_romantic_track = str(contact.get("track") or "").strip().lower() == "romantic"
@@ -1016,46 +1030,81 @@ def generate_relationship_status(
         # 2. Current Partner roll (openness-scaled chance, suppressed if player interest or explicitly single)
         has_current_partner = (((abs(hash_val) * 29 + 11) % 100) < curr_partner_rate) and not is_player_interest and not is_explicitly_single
         current_partner = None
+        status = "Single"
         if has_current_partner:
-            c_partner_name = generate_deterministic_full_name(scenario, partner_gender, hash_val * 41 + 13)
-            c_partner_role = namegen.generate_role(scenario, hash_val=hash_val * 47 + 19)
-            current_partner = {
-                "name": c_partner_name,
-                "role": c_partner_role,
-                "relationship_type": "Dating / Partner"
-            }
-        status = "In a Relationship" if current_partner else "Single"
+            rolled_curr = roll_partner_demographic_and_role(
+                subject_age_group,
+                openness=open_str,
+                traits=subj_traits,
+                intimate_dynamic=subj_dyn,
+                partner_context="current_partner",
+                scenario=scenario,
+                hash_val=hash_val * 47 + 19,
+            )
+            if rolled_curr is not None:
+                c_partner_name = generate_deterministic_full_name(scenario, partner_gender, hash_val * 41 + 13)
+                current_partner = {
+                    "name": c_partner_name,
+                    "role": rolled_curr["role"],
+                    "age_group": rolled_curr["age_group"],
+                    "relationship_type": rolled_curr["relationship_label"],
+                    "tie_type": rolled_curr["marital_tie_type"],
+                }
+                status = "Married" if rolled_curr["marital_tie_type"] == "married" else "In a Relationship"
 
     # 3. Secret Affair roll (openness-scaled chance)
     has_secret_affair = ((abs(hash_val) * 31 + 23) % 100) < affair_rate
     secret_partner = None
     if has_secret_affair:
-        s_partner_name = generate_deterministic_full_name(scenario, partner_gender, hash_val * 53 + 7)
-        s_partner_role = namegen.generate_role(scenario, hash_val=hash_val * 61 + 13)
-        secret_partner = {
-            "name": s_partner_name,
-            "role": s_partner_role,
-            "relationship_type": "Secret Affair / Lover"
-        }
+        rolled_sec = roll_partner_demographic_and_role(
+            subject_age_group,
+            openness=open_str,
+            traits=subj_traits,
+            intimate_dynamic=subj_dyn,
+            partner_context="secret_affair",
+            scenario=scenario,
+            hash_val=hash_val * 61 + 13,
+        )
+        if rolled_sec is not None:
+            s_partner_name = generate_deterministic_full_name(scenario, partner_gender, hash_val * 53 + 7)
+            secret_partner = {
+                "name": s_partner_name,
+                "role": rolled_sec["role"],
+                "age_group": rolled_sec["age_group"],
+                "relationship_type": "Secret Affair / Lover",
+            }
 
     # 4. Ex-Partners roll (openness-scaled chance for non-sexual exes, or all romantic exes from past history)
     has_ex = ((abs(hash_val) * 37 + 19) % 100) < ex_partner_rate or bool(past_ex_partners)
     ex_partners = []
     if past_ex_partners:
         for pep in past_ex_partners:
-            ex_partners.append({
+            ex_obj = {
                 "name": pep["name"],
                 "role": pep["role"],
-                "notes": "Past Romantic / Intimate Partner"
-            })
+                "notes": "Past Romantic / Intimate Partner",
+            }
+            if pep.get("age_group"):
+                ex_obj["age_group"] = pep["age_group"]
+            ex_partners.append(ex_obj)
     elif has_ex and not ((p_intercourse and p_intercourse != "virgin") or p_oral != "inexperienced" or p_manual != "inexperienced" or p_anal != "inexperienced"):
-        ex_name = generate_deterministic_full_name(scenario, partner_gender, hash_val * 67 + 31)
-        ex_role = namegen.generate_role(scenario, hash_val=hash_val * 73 + 41)
-        ex_partners.append({
-            "name": ex_name,
-            "role": ex_role,
-            "notes": "Former High School Romance"
-        })
+        rolled_ex = roll_partner_demographic_and_role(
+            subject_age_group,
+            openness=open_str,
+            traits=subj_traits,
+            intimate_dynamic=subj_dyn,
+            partner_context="ex_partner",
+            scenario=scenario,
+            hash_val=hash_val * 73 + 41,
+        )
+        if rolled_ex is not None:
+            ex_name = generate_deterministic_full_name(scenario, partner_gender, hash_val * 67 + 31)
+            ex_partners.append({
+                "name": ex_name,
+                "role": rolled_ex["role"],
+                "age_group": rolled_ex["age_group"],
+                "notes": "Past Romantic Partner",
+            })
 
     return {
         "status": status,
@@ -2264,7 +2313,7 @@ def ensure_contact_relations(
         if _ag_src is None and session_id and is_anomalous_realty_scenario(scenario):
             from mechanics.characters.rosters.agent_roster import find_special_agent_by_name
             _found_ag = find_special_agent_by_name(int(session_id), name, scen_key=scenario)
-            if _found_ag and not _found_ag.get("is_student_agent") and not is_youth_age_group(_found_ag.get("age_group")):
+            if _found_ag and not _found_ag.get("is_student_agent") and not is_student_age_group(_found_ag.get("age_group")):
                 _ag_src = _found_ag
         if _ag_src is not None:
             _solo_agent_res = resolve_agent_residence_blueprint(int(session_id or 0), _ag_src, scen_key=scenario)
@@ -2507,7 +2556,7 @@ def ensure_contact_relations(
                         if _sib_src is None and session_id and is_anomalous_realty_scenario(scenario):
                             from mechanics.characters.rosters.agent_roster import find_special_agent_by_name
                             _found_sib = find_special_agent_by_name(int(session_id), s_name, scen_key=scenario)
-                            if _found_sib and not _found_sib.get("is_student_agent") and not is_youth_age_group(_found_sib.get("age_group")):
+                            if _found_sib and not _found_sib.get("is_student_agent") and not is_student_age_group(_found_sib.get("age_group")):
                                 _sib_src = _found_sib
                         if _sib_src is not None:
                             _sib_solo_res = resolve_agent_residence_blueprint(int(session_id or 0), _sib_src, scen_key=scenario)

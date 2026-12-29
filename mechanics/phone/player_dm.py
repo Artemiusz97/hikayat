@@ -142,6 +142,24 @@ def _dm_thread_has_incognito_member(
     return False
 
 
+def _emit_phone_dm_situation_signal(session_id: int, npc_id: str, text: str) -> None:
+    if not session_id:
+        return
+    try:
+        from mechanics.narrative.quests.situation_evaluator import apply_situation_external_signal
+
+        apply_situation_external_signal(
+            int(session_id),
+            signal_kind="phone_dm",
+            npc_id=str(npc_id or ""),
+            text=str(text or ""),
+        )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception as exc:
+        log.warning("[phone] phone_dm situation signal failed: %s", exc)
+
+
 async def generate_player_chat_message(
     session: dict,
     contact: dict,
@@ -160,7 +178,15 @@ async def generate_player_chat_message(
     is_romantic = str(track).lower() == "romantic"
     scen_key = session.get("scenario", "fantasy")
     is_child_contact = is_child_record(contact, scen_key=scen_key)
-    if is_child_contact:
+    from mechanics.social.relationships import relationship_graph as _pd_rg
+    _c_person_key = _pd_rg.canonical_person_key(npc_id or contact_name)
+    _kin_rel_dm = _pd_rg.get_kinship_relation(session_id, "player", _c_person_key) if session_id else ""
+    _is_parent_blocked_dm = _kin_rel_dm in ("parent_child", "extended")
+    _is_platonic_sibling_dm = (
+        _kin_rel_dm == "sibling"
+        and str(track).lower() != "romantic"
+    )
+    if is_child_contact or _is_parent_blocked_dm or _is_platonic_sibling_dm:
         track = "platonic"
         is_romantic = False
         if is_child_dm_intent_blocked(intent):
@@ -338,6 +364,7 @@ async def generate_player_chat_message(
         )
         user_prompt = f"Generate {char_name}'s opening message to {contact_name}:"
 
+    llm_player_msg: Optional[str] = None
     try:
         _out_dir = build_side_channel_language_directive(
             session,
@@ -381,15 +408,22 @@ async def generate_player_chat_message(
                     contact_name,
                 )
             else:
-                return player_msg
+                llm_player_msg = player_msg
     except Exception as e:
         log.warning(f"[phone] Failed to generate dynamic player chat message: {e}")
+
+    if llm_player_msg:
+        if intent in ("rumor", "intel", "intel_rumor"):
+            await db.adb(_emit_phone_dm_situation_signal, session_id, npc_id, llm_player_msg)
+        return llm_player_msg
 
     # Contextual intelligent fallbacks
     # 0. Formal hierarchy guard: never fall back to casual emoji texts toward/among superiors.
     if _dm_hier_dir and intent not in ("photo_send", "send_photo", "spicy_send", "send_spicy", "nsfw_send"):
         _formal_fb = build_formal_player_dm_fallback(_dm_proto, contact_name, intent=intent, language=_dm_lang)
         if _formal_fb:
+            if intent in ("rumor", "intel", "intel_rumor"):
+                await db.adb(_emit_phone_dm_situation_signal, session_id, npc_id, _formal_fb)
             return _formal_fb
     # 1. Media Send / Ask
     if intent in ("photo_send", "send_photo"):
@@ -405,7 +439,9 @@ async def generate_player_chat_message(
 
     # 2. Rumor / Intel
     elif intent in ("rumor", "intel_rumor", "intel"):
-        return f"Hey {contact_name}, heard any interesting rumors or gossip going around today? 🕵️"
+        msg = f"Hey {contact_name}, heard any interesting rumors or gossip going around today? 🕵️"
+        await db.adb(_emit_phone_dm_situation_signal, session_id, npc_id, msg)
+        return msg
 
     # 3. Meetup / Relocate
     elif intent == "meetup":

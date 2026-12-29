@@ -7,6 +7,7 @@ import sqlite3
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import db
+from mechanics.items.consumables.effects import resolve_drink_academic_modifiers
 from mechanics.system.skill_check import get_status_check_bonus_pct, resolve_check
 from mechanics.world.calendar.calendar_engine import resolve_calendar_date
 
@@ -614,13 +615,35 @@ def recompute_ranks_and_honor_rewards(
                 if not already_paid_today:
                     uid = _extract_player_uid(akey)
                     if uid is not None:
+                        _honor_payout = TOP_RANK_HONOR_GOLD
+                        try:
+                            from mechanics.attributes import evaluate_attribute_passives
+                            from mechanics.combat.attributes import compute_effective_special_modifiers
+
+                            _h_char = db.get_character(uid, session_id=sid) or {}
+                            _h_eq_map = db.get_equipment(uid, char=_h_char, session_id=sid) or {} if _h_char else {}
+                            _h_eq = [v for v in _h_eq_map.values() if isinstance(v, dict)]
+                            _h_spec = compute_effective_special_modifiers(_h_char, _h_eq)
+                            _h_eff = _h_spec.get("effective") or {}
+                            _h_base = _h_char.get("_base_stats") if isinstance(_h_char.get("_base_stats"), Mapping) else (_h_spec.get("base") or {})
+                            _h_pt_b = float(
+                                evaluate_attribute_passives(_h_eff, _h_base, actor_role="player", is_non_combat=True)["non_combat_mods"].get(
+                                    "part_time_payout_mult_bonus", 0.0
+                                ) or 0.0
+                            )
+                            if _h_pt_b > 0.0:
+                                _honor_payout = max(TOP_RANK_HONOR_GOLD, int(round(TOP_RANK_HONOR_GOLD * (1.0 + _h_pt_b))))
+                        except (NameError, UnboundLocalError, ImportError):
+                            raise
+                        except Exception:
+                            _honor_payout = TOP_RANK_HONOR_GOLD
                         updated_char = db.apply_hp_mp_delta(
                             uid,
-                            gold_delta=TOP_RANK_HONOR_GOLD,
+                            gold_delta=_honor_payout,
                             session_id=sid,
                         )
                         if updated_char is not None:
-                            gold_granted += TOP_RANK_HONOR_GOLD
+                            gold_granted += _honor_payout
                             honor_recipients.append(akey)
                             db.append_academic_event(
                                 sid,
@@ -632,7 +655,7 @@ def recompute_ranks_and_honor_rewards(
                                 points_delta=0.0,
                                 is_late=0,
                                 metadata={
-                                    "gold_delta": TOP_RANK_HONOR_GOLD,
+                                    "gold_delta": _honor_payout,
                                     "school_year_number": year,
                                     "rank": rank_pos,
                                     "ranks_snapshot": saved_ranks,
@@ -705,18 +728,88 @@ def resolve_study(
             if stu_day >= day_num and int(stu.get("studied_today") or 0) != 0:
                 return {"ok": False, "reason": "already_studied_today"}
 
-        stats_map = character_stats if isinstance(character_stats, Mapping) else {}
-        raw_int = stats_map.get("INT", stats_map.get("int_", stats_map.get("int", 10)))
-        raw_luk = stats_map.get("LUK", stats_map.get("luk", stats_map.get("luck", 5)))
-        int_val = int(raw_int if raw_int is not None else 10)
-        luk_val = int(raw_luk if raw_luk is not None else 5)
-
         char_study = db.get_character(uid, session_id=sid)
         effects_study = _parse_character_effects(char_study)
-        int_status_bonus = get_status_check_bonus_pct(effects_study, "INT")
+        eq_list_study: List[Dict[str, Any]] = []
+        if char_study is not None:
+            try:
+                eq_raw_study = db.get_equipment(uid, char=char_study, session_id=sid)
+                if isinstance(eq_raw_study, Mapping):
+                    eq_list_study = [dict(v) for v in eq_raw_study.values() if isinstance(v, Mapping)]
+                elif isinstance(eq_raw_study, (list, tuple)):
+                    eq_list_study = [dict(v) for v in eq_raw_study if isinstance(v, Mapping)]
+            except sqlite3.OperationalError:
+                eq_list_study = []
+
+        from mechanics.attributes import evaluate_attribute_passives
+        from mechanics.combat.attributes import compute_effective_special_modifiers
+
+        eff_mods_study = compute_effective_special_modifiers(char_study or {}, eq_list_study)
+        gear_deltas_study = eff_mods_study.get("gear_deltas") or {}
+        status_deltas_study = eff_mods_study.get("status_deltas") or {}
+
+        stats_map = character_stats if isinstance(character_stats, Mapping) else {}
+        raw_str = stats_map.get("STR", stats_map.get("str_", stats_map.get("str", 5)))
+        raw_per = stats_map.get("PER", stats_map.get("per_", stats_map.get("per", 5)))
+        raw_end = stats_map.get("END", stats_map.get("end_", stats_map.get("end", 5)))
+        raw_cha = stats_map.get("CHA", stats_map.get("cha", 5))
+        raw_int = stats_map.get("INT", stats_map.get("int_", stats_map.get("int", 10)))
+        raw_agi = stats_map.get("AGI", stats_map.get("agi", 5))
+        raw_luk = stats_map.get("LUK", stats_map.get("luk", stats_map.get("luck", 5)))
+        int_val = max(
+            1,
+            int(raw_int if raw_int is not None else 10)
+            + int(gear_deltas_study.get("INT", 0) or 0)
+            + int(status_deltas_study.get("INT", 0) or 0),
+        )
+        luk_val = max(
+            1,
+            int(raw_luk if raw_luk is not None else 5)
+            + int(gear_deltas_study.get("LUK", 0) or 0)
+            + int(status_deltas_study.get("LUK", 0) or 0),
+        )
+        eff_stats_study: Dict[str, int] = {
+            "STR": max(1, int(raw_str if raw_str is not None else 5) + int(gear_deltas_study.get("STR", 0) or 0) + int(status_deltas_study.get("STR", 0) or 0)),
+            "PER": max(1, int(raw_per if raw_per is not None else 5) + int(gear_deltas_study.get("PER", 0) or 0) + int(status_deltas_study.get("PER", 0) or 0)),
+            "END": max(1, int(raw_end if raw_end is not None else 5) + int(gear_deltas_study.get("END", 0) or 0) + int(status_deltas_study.get("END", 0) or 0)),
+            "CHA": max(1, int(raw_cha if raw_cha is not None else 5) + int(gear_deltas_study.get("CHA", 0) or 0) + int(status_deltas_study.get("CHA", 0) or 0)),
+            "INT": int_val,
+            "AGI": max(1, int(raw_agi if raw_agi is not None else 5) + int(gear_deltas_study.get("AGI", 0) or 0) + int(status_deltas_study.get("AGI", 0) or 0)),
+            "LUK": luk_val,
+        }
+        base_stats_study: Dict[str, int] = {
+            "STR": max(1, int(raw_str if raw_str is not None else 5)),
+            "PER": max(1, int(raw_per if raw_per is not None else 5)),
+            "END": max(1, int(raw_end if raw_end is not None else 5)),
+            "CHA": max(1, int(raw_cha if raw_cha is not None else 5)),
+            "INT": max(1, int(raw_int if raw_int is not None else 10)),
+            "AGI": max(1, int(raw_agi if raw_agi is not None else 5)),
+            "LUK": max(1, int(raw_luk if raw_luk is not None else 5)),
+        }
+        nc_mods_study = evaluate_attribute_passives(
+            eff_stats_study,
+            base_stats_study,
+            actor_role="player",
+            is_non_combat=True,
+        )["non_combat_mods"]
+        sf_pen_cap_study: Optional[int] = (
+            int(nc_mods_study["study_fatigue_penalty_cap"])
+            if int(nc_mods_study.get("study_fatigue_penalty_cap", -10)) > -10
+            else None
+        )
+        academic_gain_mult_study = float(nc_mods_study.get("academic_gain_mult", 1.0))
+
+        int_status_bonus = get_status_check_bonus_pct(
+            effects_study,
+            "INT",
+            equipped_items=eq_list_study,
+            end_study_fatigue_cap=sf_pen_cap_study,
+        )
+        drink_mods_study = resolve_drink_academic_modifiers(effects_study)
+        study_dc = max(2, 5 + int(drink_mods_study.get("focus_dc_bonus") or 0))
         check_res = resolve_check(
             stat_value=int_val,
-            requirement=10,
+            requirement=study_dc,
             luck=luk_val,
             status_bonus_pct=int_status_bonus,
         )
@@ -727,6 +820,10 @@ def resolve_study(
             study_pts_gained = 3.0
         else:
             study_pts_gained = 2.0
+        if academic_gain_mult_study != 1.0:
+            study_pts_gained = round(study_pts_gained * academic_gain_mult_study, 4)
+        if nc_mods_study.get("study_efficiency_bonus"):
+            study_pts_gained = round(study_pts_gained * 1.15, 4)
 
         year, term, _state_day, reg_days, _season, _scenario_key = _resolve_term_calendar_context(sid, state)
         term_key = str(term)
@@ -784,6 +881,7 @@ def resolve_study(
             "tier_label": check_res.tier_label,
             "succeeded": bool(check_res.succeeded),
             "chance": float(check_res.chance),
+            "requirement": int(check_res.requirement),
         }
         db.append_academic_event(
             sid,

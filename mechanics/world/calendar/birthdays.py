@@ -567,10 +567,17 @@ def build_birthday_treat_item(
     if "[Birthday Treat]" not in name:
         name = f"{name} [Birthday Treat]"
     desc = localization.get_calendar_c2_label(f"treat_{bucket}_desc", language=norm_lang)
+    from mechanics.items.consumables.metadata import (
+        normalize_consumable_metadata,
+        serialize_consumable_metadata,
+    )
+
     meta: Dict[str, Any] = {
         "name": name,
         "item_type": "Food",
         "tier": 2,
+        "schema_version": 2,
+        "consumable_role": "food",
         "purpose_tags": ["health", "utility"],
         "effect_tags": ["healing", "morale_boost"],
         "taste_tags": ["sweet", "comfort"],
@@ -588,7 +595,9 @@ def build_birthday_treat_item(
         "birthday_user_id": max(0, int(user_id or 0)),
         "description": desc,
     }
-    effect_str = f"[CONSUMABLE_JSON]{json.dumps(meta, separators=(',', ':'))}"
+    item_stub = {"name": name, "item_type": "Food", "tier": 2, "description": desc}
+    meta = normalize_consumable_metadata(meta, item_stub)
+    effect_str = serialize_consumable_metadata(meta)
     return {
         "id": f"birthday_treat_{max(1, int(year or 1))}_{max(0, int(user_id or 0))}",
         "name": name,
@@ -783,10 +792,17 @@ def build_birthday_keepsake_gift(
     base_desc = localization.get_calendar_c2_label(f"gift_{bucket}_desc", language=norm_lang)
     clean_giver = str(giver_name or "a friend").strip()
     desc = f"{base_desc} (From {clean_giver})" if clean_giver else base_desc
+    from mechanics.items.consumables.metadata import (
+        normalize_consumable_metadata,
+        serialize_consumable_metadata,
+    )
+
     meta: Dict[str, Any] = {
         "name": item_name,
         "item_type": "Consumable",
         "tier": 2,
+        "schema_version": 2,
+        "consumable_role": "potion",
         "purpose_tags": ["utility", "buff"],
         "effect_tags": ["morale_boost", "mana_restore"],
         "hp_restore": 20,
@@ -800,7 +816,9 @@ def build_birthday_keepsake_gift(
         "birthday_user_id": max(0, int(user_id or 0)),
         "description": desc,
     }
-    effect_str = f"[CONSUMABLE_JSON]{json.dumps(meta, separators=(',', ':'))}"
+    item_stub = {"name": item_name, "item_type": "Consumable", "tier": 2, "description": desc}
+    meta = normalize_consumable_metadata(meta, item_stub)
+    effect_str = serialize_consumable_metadata(meta)
     return {
         "name": item_name,
         "item_type": "Consumable",

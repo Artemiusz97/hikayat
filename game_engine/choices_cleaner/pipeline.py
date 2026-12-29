@@ -176,6 +176,7 @@ _PRESERVED_EXTRA_CHOICE_KEYS = (
     "_tactical_cover_choice",
     "action_lens",
     "sub_intent",
+    "scandal_partner_key",
     "is_combat_sim_choice",
     "is_desire_room_choice",
 )
@@ -215,6 +216,7 @@ def _parse_and_normalize_raw_choices(
     session: dict | None = None,
 ) -> tuple[list[dict], List[str]]:
     """Stage 1: Parse dialogue partners, normalize raw choice entries, and apply appointment embargo."""
+    from mechanics.magic.spells.arts import resolve_spell_system_mode
     from mechanics.narrative.scene.intent import IntentContext, resolve_action_intent
     from mechanics.characters.rosters.anomalous_npc_tags import TAG_CIVILIAN, classify_anomalous_npc_tag
     from mechanics.intimacy.intimate_excitement import is_intimate_action_label
@@ -223,6 +225,8 @@ def _parse_and_normalize_raw_choices(
     from mechanics.world.locations import get_primary_location_name
     from mechanics.world.venues.mobility import get_session_dialogue_partners
     from mechanics.world.waypoints import check_location_matches_waypoint
+
+    _spell_sys_mode_cc = resolve_spell_system_mode(scenario)
 
     partners_list: List[str] = []
     if dialogue_partner:
@@ -516,6 +520,17 @@ def _parse_and_normalize_raw_choices(
             early_target_npc = _strip_wrapping_quotes(
                 c.get("target_npc") or (parsed_early.target_entity if parsed_early else "")
             )
+            if _spell_sys_mode_cc == "none":
+                _act_cat_cc = str(c.get("action_category") or "").strip().lower()
+                _intent_cc = str(early_intent or c.get("intent") or "").strip().lower()
+                _sub_cc = str(early_sub_intent or c.get("sub_intent") or "").strip().lower()
+                if (
+                    c.get("spell_id")
+                    or _act_cat_cc == "magic"
+                    or _intent_cc in ("cast_spell", "magic")
+                    or _sub_cc in ("cast_spell", "magic", "combat_magic")
+                ):
+                    continue
 
             _is_server_stamped = bool(
                 c.get("_server_stamped") or c.get("_python_verified_quest") or c.get("_priority_slot")
@@ -586,7 +601,16 @@ def _parse_and_normalize_raw_choices(
                 if (_is_server_stamped or not session_id)
                 else None,
                 "stage_index": c.get("stage_index") if _verified_quest else None,
-                "contract_type": c.get("contract_type", "") if _verified_quest else "",
+                "contract_type": c.get("contract_type", "")
+                if (
+                    _verified_quest
+                    or (
+                        _is_server_stamped
+                        and str(c.get("contract_type") or "").strip().lower()
+                        in ("chapter_bridge_advance", "chapter_bridge_debrief")
+                    )
+                )
+                else "",
             }
             for _extra_k in _PRESERVED_EXTRA_CHOICE_KEYS:
                 if _extra_k in c and c[_extra_k] is not None:
@@ -2288,6 +2312,7 @@ def clean_choices_impl(
         session_id=session_id,
         char=char,
         raw_choices_empty=raw_choices_empty,
+        session=session,
     )
 
     if (cleaned or intimate_ctx["is_active_intimate"]) and partners_list:

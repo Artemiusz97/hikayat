@@ -25,6 +25,7 @@ _ENGINE_TAG_NAMES = (
     "ITEM_JSON",
     "GEAR_JSON",
     "SPELLBOOK_JSON",
+    "CONSUMABLE_JSON",
     "STATE_JSON",
     "LOOT_JSON",
     "COMBAT_JSON",
@@ -411,6 +412,17 @@ def build_chronicle_payload_from_session(
     clean_nar = sanitize_prose_for_storybook(sess.get("narrative") or "")
     clean_loc = _clean_location_label(sess.get("current_location") or "")
 
+    extra_raw = sess.get("extra")
+    if isinstance(extra_raw, dict):
+        extra_map = extra_raw
+    else:
+        extra_map = _parse_json_list_or_obj(sess.get("extra_json"), {})
+    origin_hook = extra_map.get("origin_hook_meta") if isinstance(extra_map, dict) else None
+    if origin_hook is None:
+        origin_hook = sess.get("origin_hook_meta")
+    if not isinstance(origin_hook, dict):
+        origin_hook = None
+
     return {
         "title": scen_display or clean_title,
         "scenario": scen_key,
@@ -427,6 +439,7 @@ def build_chronicle_payload_from_session(
         "character": clean_char,
         "history": sanitized_history,
         "tapestry": eff_tapestry,
+        "origin_hook": origin_hook,
     }
 
 

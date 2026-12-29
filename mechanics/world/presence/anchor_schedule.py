@@ -1126,6 +1126,47 @@ def _resolve_active_work_node(
     return _maybe_pivot_winter_work_node(raw_wp, eff, shift_key, calendar_ctx)
 
 
+def _resolve_secondary_station_node(
+    eff: Mapping[str, Any],
+    shift_key: str,
+    work_node: str,
+    current_day: int,
+    *,
+    scen_key: str = "",
+    calendar_ctx: Any = None,
+) -> str:
+    """Return secondary teaching station for day-shift weekday class blocks, else ''."""
+    if shift_key != "day" or not work_node:
+        return ""
+    if is_weekend(current_day) or _is_campus_school_break(calendar_ctx):
+        return ""
+    basic = eff.get("basic_info") if isinstance(eff.get("basic_info"), Mapping) else {}
+    sec_node = str(eff.get("secondary_station_node_id") or basic.get("secondary_station_node_id") or "").strip()
+    if not sec_node or sec_node == work_node:
+        return ""
+    sec_sched = str(eff.get("secondary_station_schedule") or basic.get("secondary_station_schedule") or "").strip().lower()
+    if not sec_sched:
+        slot_key = str(basic.get("venue_slot_key") or eff.get("venue_slot_key") or "").strip().lower()
+        role_blob = str(eff.get("role") or basic.get("role") or basic.get("occupation") or "").strip().lower()
+        origin_low = str(eff.get("origin") or basic.get("origin") or "").strip().lower()
+        is_faculty_slot = bool(
+            "teacher" in slot_key
+            or "teacher" in role_blob
+            or "coach" in role_blob
+            or "instructor" in role_blob
+            or "professor" in role_blob
+            or "faculty" in role_blob
+            or (origin_low == "campus_seed" and str(eff.get("grade") or basic.get("grade") or "").strip().lower() == "staff")
+            or (is_high_school_setting(scen_key) and "staff_room" in work_node.lower())
+        )
+        if not is_faculty_slot:
+            return ""
+        sec_sched = "weekday_class_blocks"
+    if sec_sched != "weekday_class_blocks":
+        return ""
+    return sec_node
+
+
 def _is_rest_or_off_day(
     eff: Mapping[str, Any],
     profile: Mapping[str, Any],
@@ -1494,10 +1535,23 @@ def resolve_anchor_schedule_nodes(
         roles = dict(_NOCTURNAL_VENDOR_ROLES)
     else:
         roles = dict(_STATIC_BLOCK_ROLES[shift_key])
+    secondary_node = ""
     if off_day:
         for blk, r in list(roles.items()):
             if r == "work":
                 roles[blk] = "hangout"
+    else:
+        secondary_node = _resolve_secondary_station_node(
+            eff,
+            shift_key,
+            work_node,
+            current_day,
+            scen_key=scen_key,
+            calendar_ctx=calendar_ctx,
+        )
+        if secondary_node:
+            # Morning prep (07:00-07:59) puts faculty at their primary staff room.
+            roles["commute"] = "work"
 
     pt_venue = ""
     if current_minute is not None:
@@ -1506,7 +1560,7 @@ def resolve_anchor_schedule_nodes(
             safe_min, current_day=int(current_day or 1), scen_key=scen_key, calendar_ctx=calendar_ctx
         )
         canon_key = get_time_block_key(safe_min)
-        if not off_day and _in_windows(safe_min, work_windows):
+        if not off_day and (_in_windows(safe_min, work_windows) or (secondary_node and 420 <= safe_min < 480)):
             role_now = "work"
         elif _in_windows(safe_min, hangout_windows) or (
             off_day and not _in_windows(safe_min, sleep_windows)
@@ -1532,7 +1586,13 @@ def resolve_anchor_schedule_nodes(
             blk_work = _resolve_active_work_node(
                 eff, current_day, seed_key, block_key=block, shift_key=shift_key, calendar_ctx=calendar_ctx
             )
-            schedule[block] = blk_work or work_node or fallback_hangout or home_node
+            if secondary_node and (
+                block in ("morning", "class_afternoon")
+                or (block == "afternoon" and current_minute is not None and 780 <= (int(current_minute) % 1440) < 900)
+            ):
+                schedule[block] = secondary_node
+            else:
+                schedule[block] = blk_work or work_node or fallback_hangout or home_node
         elif role_b == "hangout":
             hb_node = ""
             if eff_nodes_map and block in ("morning", "lunch", "class_afternoon", "extracurricular", "afternoon", "evening") and (
@@ -1662,6 +1722,20 @@ def is_npc_on_active_shift(
     if off_day_shift:
         return False, ""
 
+    secondary_node = _resolve_secondary_station_node(
+        eff,
+        shift_key,
+        work_node,
+        current_day,
+        scen_key=scen_key,
+        calendar_ctx=calendar_ctx,
+    )
+    if secondary_node:
+        if 420 <= safe_min < 480:
+            return True, work_node
+        if (480 <= safe_min < 720) or (780 <= safe_min < 900):
+            return True, secondary_node
+
     wake_shift_ped = get_npc_morning_after_wake_shift(
         calendar_ctx, eff, on_rest_day=False, shift_profile=shift_key
     )
@@ -1674,6 +1748,77 @@ def is_npc_on_active_shift(
         return True, work_node
 
     return False, ""
+
+
+def resolve_counter_clerk_handoff(
+    facility_node_id: str,
+    adult_staff: List[Mapping[str, Any]],
+    student_overlays: List[Mapping[str, Any]],
+    *,
+    current_day: int,
+    current_minute: int,
+    scen_key: str = "high_school_drama",
+    session_id: Optional[int] = None,
+    calendar_ctx: Any = None,
+) -> Tuple[Optional[Dict[str, Any]], str]:
+    """Hand off a commercial counter between a student part-time overlay and the adult base clerk.
+
+    Student staffs M/W/F or T/Th 17:00-21:30 and assigned weekend 12:00-17:00 unless
+    past 21:30 curfew, on an off-day, `in_party`/inactive, or committed on a date;
+    otherwise the adult shift clerk covers seamlessly.
+    """
+    from mechanics.characters.rosters.employment_policy import (
+        collect_excluded_special_agent_keys,
+        is_special_agent_npc,
+    )
+    from mechanics.characters.rosters.town_roster import (
+        is_student_on_part_time_shift,
+        remap_town_node_for_scenario,
+    )
+    from db.social.roster_adapters import slugify_npc_id
+
+    target_nid = str(facility_node_id or "").strip()
+    safe_day = max(1, int(current_day or 1))
+    safe_min = int(current_minute if current_minute is not None else 600) % 1440
+    eff_sid = int(session_id or 0)
+    excl_ids, excl_names = collect_excluded_special_agent_keys(eff_sid) if eff_sid > 0 else (set(), set())
+
+    for stu in student_overlays:
+        if not isinstance(stu, Mapping):
+            continue
+        if _is_inactive_staff(stu) or is_special_agent_npc(stu):
+            continue
+        stu_id = str(stu.get("npc_id") or "").strip().lower()
+        stu_slug = slugify_npc_id(stu_id or stu.get("name"))
+        stu_name = str(stu.get("name") or "").strip().lower()
+        if stu_id in excl_ids or stu_slug in excl_ids or slugify_npc_id(stu_name) in excl_ids or stu_name in excl_names:
+            continue
+        stu_basic = stu.get("basic_info") if isinstance(stu.get("basic_info"), Mapping) else {}
+        pt_nid = str(stu.get("part_time_node_id") or stu_basic.get("part_time_node_id") or "").strip()
+        if pt_nid and target_nid and remap_town_node_for_scenario(pt_nid, scen_key) != target_nid:
+            continue
+        pt_spec = is_student_on_part_time_shift(
+            dict(stu),
+            safe_day,
+            safe_min,
+            session_id=eff_sid,
+            calendar_ctx=calendar_ctx,
+        )
+        if not pt_spec:
+            continue
+        spec_nid = remap_town_node_for_scenario(str(pt_spec.get("venue_node_id") or pt_nid), scen_key)
+        if not target_nid or spec_nid == target_nid:
+            return dict(stu), "part_time_staff"
+
+    if adult_staff:
+        chosen = next(
+            (s for s in adult_staff if str(s.get("origin") or "").strip().lower() == "replacement_hire"),
+            adult_staff[0],
+        )
+        reason = "replacement_hired" if str(chosen.get("origin") or "").strip().lower() == "replacement_hire" else "active_staff"
+        return dict(chosen), reason
+
+    return None, ""
 
 
 def resolve_anchor_effective_node(

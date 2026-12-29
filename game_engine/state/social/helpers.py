@@ -243,25 +243,10 @@ def _promote_roster_npc_to_contact(
     )
 
 
-def _resolve_player_social_impression_bonus(
+def _extract_player_inventory_for_social(
     session: dict | None,
     party: list | None,
-    target_npc_name: str = "",
-    *,
-    seasonal_ctx: dict[str, Any] | None = None,
-) -> tuple[int, str]:
-    """
-    Computes additive social/date affinity impression bonus from:
-    1. Player's equipped Tier 2 (+2) or Tier 1 (+4) civilian fashion/accessories (`clothing.py`).
-    2. Active Love Hotel suite ambiance (`Mirrored Velvet Suite` +1, `Rooftop Jacuzzi Suite` +3).
-    3. Active festival attire bonus and outdoor duo umbrella sharing.
-    """
-    from mechanics.characters.physical_state import canonical_actor_key, find_player_actor_key
-    from mechanics.items.clothing import get_equipped_clothing_affinity_bonus
-
-    total_bonus = 0
-    reasons_parts: list[str] = []
-
+) -> list:
     inv: list = []
     if party:
         first_entry = party[0]
@@ -287,6 +272,54 @@ def _resolve_player_social_impression_bonus(
                     inv = db.get_inventory(int(p_char["user_id"])) or []
                 except Exception:
                     inv = []
+    return inv
+
+
+def resolve_player_outfit_social_context(
+    session: dict | None,
+    party: list | None,
+    *,
+    venue_context: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Compute Outfit Cohesion (+5 Energy / +1 Vibe) and Armor Visibility (-5 Energy / -1 Vibe / +8 Intimidate)."""
+    from mechanics.items.clothing import evaluate_outfit_cohesion
+
+    inv = _extract_player_inventory_for_social(session, party)
+    eff_venue: dict[str, Any] = dict(venue_context) if isinstance(venue_context, dict) else {}
+    if not eff_venue and isinstance(session, dict):
+        eff_venue = {
+            "location": session.get("current_location") or "",
+            "node_id": session.get("current_node_id") or "",
+            "scenario": session.get("scenario") or "",
+        }
+    cohesion = evaluate_outfit_cohesion(inv, venue_context=eff_venue or None)
+    if isinstance(session, dict):
+        session["_player_outfit_cohesion"] = dict(cohesion)
+    return cohesion
+
+
+def _resolve_player_social_impression_bonus(
+    session: dict | None,
+    party: list | None,
+    target_npc_name: str = "",
+    *,
+    seasonal_ctx: dict[str, Any] | None = None,
+) -> tuple[int, str]:
+    """
+    Computes additive social/date affinity impression bonus from:
+    1. Player's equipped Tier 2 (+2) or Tier 1 (+4) civilian fashion/accessories (`clothing.py`).
+    2. Active Love Hotel suite ambiance (`Mirrored Velvet Suite` +1, `Rooftop Jacuzzi Suite` +3).
+    3. Active festival attire bonus and outdoor duo umbrella sharing.
+    Outfit Cohesion and overt armor penalties are evaluated separately via `resolve_player_outfit_social_context`
+    so the +4 raw affinity cap remains intact.
+    """
+    from mechanics.characters.physical_state import canonical_actor_key, find_player_actor_key
+    from mechanics.items.clothing import get_equipped_clothing_affinity_bonus
+
+    total_bonus = 0
+    reasons_parts: list[str] = []
+
+    inv = _extract_player_inventory_for_social(session, party)
 
     player_phys: dict[str, Any] | None = None
     if isinstance(session, dict):
@@ -321,6 +354,8 @@ def _resolve_player_social_impression_bonus(
     if outfit_bonus > 0:
         total_bonus += outfit_bonus
         reasons_parts.append(f"Stylish outfit: {outfit_name}")
+
+    resolve_player_outfit_social_context(session, party)
 
     if isinstance(session, dict):
         loc_probe = f"{session.get('current_node_id', '')} {session.get('current_location', '')}".lower()

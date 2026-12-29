@@ -13,7 +13,7 @@ import json
 import logging
 import re
 import sqlite3
-from typing import Any
+from typing import Any, Mapping
 
 import db
 from content import scenario_data
@@ -172,6 +172,34 @@ def _evaluate_bystander_deltas(
         deltas[b_clean] = delta
 
     return deltas
+
+
+def _extract_player_social_non_combat_mods(player_char: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Return non-combat breakpoint mods for social energy, drain, and daily hangout affinity bonuses."""
+    if not isinstance(player_char, Mapping) or not player_char:
+        return {}
+    try:
+        from mechanics.attributes import evaluate_attribute_passives
+        from mechanics.combat.attributes import compute_effective_special_modifiers
+
+        eq_list = [
+            it for it in (player_char.get("equipped_items") or player_char.get("_preloaded_inventory") or ())
+            if isinstance(it, Mapping) and (it.get("equipped") or it.get("is_equipped") or "equipped" not in it)
+        ]
+        spec = compute_effective_special_modifiers(player_char, eq_list)
+        eff_st = spec.get("effective") or {}
+        base_st = (
+            player_char.get("_base_stats")
+            if isinstance(player_char.get("_base_stats"), Mapping)
+            else (spec.get("base") or {})
+        )
+        return dict(
+            evaluate_attribute_passives(eff_st, base_st, actor_role="player", is_non_combat=True).get("non_combat_mods") or {}
+        )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return {}
 
 
 def evaluate_bystander_openness_flavor(
@@ -2571,6 +2599,9 @@ def apply_v50_social_turn_for_npc(
     )
     cur_score_now = int((contact_obj or {}).get("relationship_score", (contact_obj or {}).get("score", 0)) or 0)
 
+    player_char_pre = _extract_player_char(party)
+    player_soc_mods = _extract_player_social_non_combat_mods(player_char_pre)
+    pl_se_bonus = int(player_soc_mods.get("social_energy_bonus", 0) or 0)
     # Read pre-turn composure WITHOUT persisting day/block rollover so is_new_hangout stays intact.
     pre_comp = pacing.sync_and_get_composure(
         session_id,
@@ -2579,6 +2610,7 @@ def apply_v50_social_turn_for_npc(
         current_minute=cur_min,
         scenario=scen,
         max_composure=npc_profile.max_social_energy,
+        social_energy_bonus=pl_se_bonus,
         is_on_date=is_on_date,
         ambient_vibe_lift=ambient_vibe_lift,
         relationship_score=cur_score_now,
@@ -2722,6 +2754,8 @@ def apply_v50_social_turn_for_npc(
         is_steered_reply=is_steered_reply,
         privacy_drain_mult=float(priv_mod["drain_mult"]),
         ambient_weather_mult=ambient_weather_mult,
+        social_drain_mult=float(player_soc_mods.get("social_drain_mult", 1.0) or 1.0),
+        banter_social_energy_mult=float(player_soc_mods.get("banter_social_energy_mult", 1.0) or 1.0),
         is_dm=False,
         is_exempt=is_exempt,
         is_magic_backfire=magic_backfire,
@@ -2734,6 +2768,19 @@ def apply_v50_social_turn_for_npc(
         if adj_delta > 0:
             adj_delta = max(1, round(adj_delta * float(drain_info["affinity_stale_mult"])))
 
+    cha_hangout_bonus_applied = False
+    cha_daily_b = int(player_soc_mods.get("daily_hangout_affinity_bonus", 0) or 0)
+    if contact_eligible and adj_delta > 0 and not is_gift and not is_quest_act and cha_daily_b > 0:
+        try:
+            _drv_raw = pre_comp.get("drive_state_json") or "{}"
+            _drv_obj = json.loads(_drv_raw) if isinstance(_drv_raw, str) else dict(_drv_raw)
+            if not isinstance(_drv_obj, dict):
+                _drv_obj = {}
+        except (TypeError, ValueError):
+            _drv_obj = {}
+        if int(_drv_obj.get("last_cha_hangout_bonus_day") or 0) != int(cur_day):
+            adj_delta += cha_daily_b
+            cha_hangout_bonus_applied = True
     if contact_eligible:
         cur_score = int((contact_obj or {}).get("relationship_score", (contact_obj or {}).get("score", 0)) or 0)
         raw_events = (contact_obj or {}).get("gameplay_intimate_events")
@@ -2974,8 +3021,27 @@ def apply_v50_social_turn_for_npc(
         ambient_vibe_lift=ambient_vibe_lift,
         relationship_score=cur_score_now,
         is_new_hangout=pre_is_new_hangout,
+        social_energy_bonus=pl_se_bonus,
         turn_updated=turn_number,
     )
+    if cha_hangout_bonus_applied and session_id:
+        try:
+            _cd_raw = comp_after.get("drive_state_json") or "{}"
+            _cd_obj = json.loads(_cd_raw) if isinstance(_cd_raw, str) else dict(_cd_raw)
+            if not isinstance(_cd_obj, dict):
+                _cd_obj = {}
+            _cd_obj["last_cha_hangout_bonus_day"] = int(cur_day)
+            db.upsert_npc_social_composure(
+                session_id,
+                npc_name,
+                drive_state_json=json.dumps(_cd_obj),
+                turn_updated=turn_number,
+            )
+            comp_after["drive_state_json"] = json.dumps(_cd_obj)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
 
     # Once-per-day Second Wind on liked gift or successful walk-along (Spec §3.4 #4)
     if (is_gift and adj_delta > 0 and not hit_disliked_gift) or (is_walk_along and succeeded):

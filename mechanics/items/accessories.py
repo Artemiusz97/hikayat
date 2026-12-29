@@ -1,9 +1,6 @@
 from __future__ import annotations
-import copy
 import random
 from typing import Dict, Any, Optional
-
-from mechanics.items.envelope import serialize_item
 
 ACCESSORY_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     # ── Arcane & Combat Jewelry (0 DT, Focus / Evasion / DR) ─────────────────
@@ -360,129 +357,35 @@ def generate_random_equipment(
         from mechanics.items.facewear import generate_random_equipment as _gen_facewear
         return _gen_facewear(scenario=scenario, slot="Face", tier=tier, archetype="monocle")
 
-    scen_key = normalize_accessory_scenario(scenario)
-    
-    try:
-        from content.scenario_data import is_non_combat_scenario
-        is_non_combat = is_non_combat_scenario(scenario) or scen_key == "high_school"
-    except Exception:
-        is_non_combat = scen_key == "high_school"
-
-    from mechanics.items.equipment.tables import (
-        LEGACY_TIER_TO_DUAL_AXIS,
-        derive_legacy_tier,
-        QUALITY_PRICE_MULTIPLIERS,
-        ENCHANTMENT_PREMIUMS,
-        QUALITY_NAMES,
-        ENCHANTMENT_NAMES,
-        QUALITY_STAT_MULTIPLIERS,
-    )
+    from mechanics.items.equipment.tables import LEGACY_TIER_TO_DUAL_AXIS
     from mechanics.items.equipment.metadata import (
-        roll_quality_tier,
+        canonicalize_enchantment_tier,
+        canonicalize_quality_tier,
         roll_enchantment_tier,
+        roll_quality_tier,
     )
+    from mechanics.items.synthesizer import synthesize_accessory, wrap_metadata_as_item
 
     if tier in (1, 2, 3) and (not quality_tier or not enchantment_tier):
-        def_q, def_e = LEGACY_TIER_TO_DUAL_AXIS.get(tier, ("regular", "none"))
-        q_tier = quality_tier or def_q
-        e_tier = enchantment_tier or def_e
+        def_q, def_e = LEGACY_TIER_TO_DUAL_AXIS.get(tier, ("standard", "none"))
+        q_tier = canonicalize_quality_tier(quality_tier or def_q)
+        e_tier = canonicalize_enchantment_tier(enchantment_tier or def_e)
     else:
-        q_tier = quality_tier or roll_quality_tier()
-        e_tier = enchantment_tier or ("none" if is_non_combat else roll_enchantment_tier())
+        q_tier = canonicalize_quality_tier(quality_tier) if quality_tier else roll_quality_tier()
+        e_tier = (
+            canonicalize_enchantment_tier(enchantment_tier)
+            if enchantment_tier
+            else roll_enchantment_tier(scenario=scenario)
+        )
 
-    item_tier = tier if tier in (1, 2, 3) else derive_legacy_tier(q_tier, e_tier)
-        
-    pool_dict = NON_COMBAT_ACCESSORY_ARCHETYPES if is_non_combat else ACCESSORY_ARCHETYPES
-    
-    # Check if any archetypes match the requested slot or if in non-combat allow any
-    chosen_archetype = archetype
-    if not chosen_archetype:
-        if is_non_combat:
-            matching_archs = list(pool_dict.keys())
-        else:
-            matching_archs = [a for a, d in pool_dict.items() if d.get("slot") == slot]
-        chosen_archetype = random.choice(matching_archs) if matching_archs else random.choice(list(pool_dict.keys()))
-        
-    base_data = pool_dict.get(chosen_archetype, pool_dict[list(pool_dict.keys())[0]])
-    actual_slot = slot if slot.startswith("Accessory") else base_data.get("slot", "Accessory 1")
-    
-    tier_mult = 1.0 if item_tier == 3 else (1.20 if item_tier == 2 else 1.45)
-    quality_mult = QUALITY_STAT_MULTIPLIERS.get(q_tier, 1.0)
-    
-    # Non-armor accessories strictly have base_dt = 0 and type_dt = {}
-    base_dt = 0
-    type_dt = {}
-
-    stat_mods: Dict[str, Any] = {}
-    for k, v in base_data.items():
-        if k in ("slot", "tags", "type_dt", "base_dt", "unique_equip"):
-            continue
-        if k.startswith("base_"):
-            raw_key = k.replace("base_", "")
-            # Filter out prohibited SPECIAL stats
-            if raw_key in ("int", "luck", "str", "end", "agi"):
-                continue
-            if raw_key in ("cha", "per"):
-                scaled = max(-1, min(1, int(round(v * tier_mult))))
-            else:
-                scaled = int(round(v * tier_mult * quality_mult))
-            stat_mods[raw_key] = scaled
-        elif not isinstance(v, bool) and isinstance(v, (int, float)):
-            # Filter out prohibited SPECIAL stats
-            if k in ("int", "luck", "str", "end", "agi"):
-                continue
-            if k in ("cha", "per"):
-                scaled = max(-1, min(1, int(round(v * tier_mult))))
-            else:
-                scaled = round(v * tier_mult * quality_mult, 2) if isinstance(v, float) else int(round(v * tier_mult * quality_mult))
-            stat_mods[k] = scaled
-
-    scen_affixes = SCENARIO_ACCESSORY_AFFIXES.get(scen_key, SCENARIO_ACCESSORY_AFFIXES["fantasy"])
-    genre_names = scen_affixes.get("archetype_names", {}).get(chosen_archetype, [chosen_archetype.replace("_", " ").title()])
-    base_name = random.choice(genre_names)
-    
-    prefix_pool = scen_affixes.get(f"prefixes_t{item_tier}", ["Fine"])
-    suffix_pool = scen_affixes.get(f"suffixes_t{item_tier}", ["of Focus"])
-    
-    prefix = random.choice(prefix_pool)
-    if item_tier == 3:
-        name = f"{prefix} {base_name}"
-    else:
-        suffix = random.choice(suffix_pool)
-        name = f"{prefix} {base_name} {suffix}"
-
-    base_price = 35
-    price = int(round(base_price * QUALITY_PRICE_MULTIPLIERS.get(q_tier, 1.0))) + ENCHANTMENT_PREMIUMS.get(e_tier, 0)
-        
-    metadata = {
-        "name": name,
-        "tier": item_tier,
-        "quality_tier": q_tier,
-        "enchantment_tier": e_tier,
-        "quality_name": QUALITY_NAMES.get(q_tier, "Standard"),
-        "enchantment_name": ENCHANTMENT_NAMES.get(e_tier, "Mundane"),
-        "tier_name": f"{QUALITY_NAMES.get(q_tier, 'Standard')} ({ENCHANTMENT_NAMES.get(e_tier, 'Mundane')})" if e_tier != "none" else QUALITY_NAMES.get(q_tier, "Standard"),
-        "slot": actual_slot,
-        "item_type": "Accessory",
-        "archetype": chosen_archetype,
-        "base_dt": base_dt,
-        "type_dt": type_dt,
-        "price": price,
-        "tags": copy.deepcopy(base_data["tags"]),
-        "stat_modifiers": stat_mods
-    }
-    if base_data.get("unique_equip"):
-        metadata["unique_equip"] = True
-    
-    return {
-        "name": name,
-        "item_type": "Accessory",
-        "slot": actual_slot,
-        "effect": serialize_item(metadata),
-        "metadata": metadata,
-        "price": price,
-        "slot_cost": 1
-    }
+    metadata = synthesize_accessory(
+        archetype,
+        scenario=scenario,
+        slot=slot,
+        quality_tier=q_tier,
+        enchantment_tier=e_tier,
+    )
+    return wrap_metadata_as_item(metadata)
 
 def format_equipment_card(metadata: Dict[str, Any]) -> str:
     tier = metadata.get("tier", 3)

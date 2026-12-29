@@ -4,7 +4,6 @@ import { buildInviteLink } from '../../../utils/pendingJoin';
 import { isCoopSession } from '../../../utils/session';
 import { useTranslation } from 'react-i18next';
 import {
-  Users,
   Heart,
   Zap,
   UserCheck,
@@ -421,67 +420,54 @@ const PartyWidget = ({
 
   return (
     <div className="space-y-3 min-w-0">
-      {/* Header */}
-      <div className="flex items-start justify-between flex-wrap gap-2 border-b border-fantasy-border/35 pb-2.5">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2 flex-wrap">
-            <Users size={15} className="text-fantasy-accent shrink-0" />
-            <h3 className="font-rpg font-bold text-xs sm:text-sm text-gray-100 uppercase tracking-wider">
-              {t('party.roster')}
-            </h3>
-            {coop && (
-              <span className="inline-flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded bg-black/50 border border-fantasy-border/50 text-gray-300 font-semibold uppercase">
-                {session.is_public ? <Globe size={9} /> : <Lock size={9} />}
-                <span>
-                  {session.is_public
-                    ? t('coop.visibility_public', 'Public')
-                    : t('coop.visibility_private', 'Invite-Only')}
-                </span>
+      {/* Co-op Visibility & Invite Controls */}
+      {coop && (
+        <div className="space-y-1.5 border-b border-fantasy-border/35 pb-2.5">
+          <div className="flex items-center flex-wrap gap-1.5">
+            <span className="inline-flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded bg-black/50 border border-fantasy-border/50 text-gray-300 font-semibold uppercase">
+              {session.is_public ? <Globe size={9} /> : <Lock size={9} />}
+              <span>
+                {session.is_public
+                  ? t('coop.visibility_public', 'Public')
+                  : t('coop.visibility_private', 'Invite-Only')}
+              </span>
+            </span>
+            {inviteCode && (
+              <span className="text-[10px] text-gray-400 font-mono">
+                {t('coop.invite_code', 'Invite')}:{' '}
+                <strong className="text-fantasy-accent select-all">{inviteCode}</strong>
               </span>
             )}
           </div>
-
-          {coop && (
-            <div className="flex items-center flex-wrap gap-1.5 mt-1.5">
-              {inviteCode && (
-                <span className="text-[10px] text-gray-400 font-mono">
-                  {t('coop.invite_code', 'Invite')}:{' '}
-                  <strong className="text-fantasy-accent select-all">{inviteCode}</strong>
-                </span>
-              )}
+          <div className="flex items-center flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={handleCopyShareLink}
+              className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-fantasy-accent/15 hover:bg-fantasy-accent/25 border border-fantasy-accent/40 text-fantasy-accent font-medium transition-colors"
+              title={t('party.copy_invite_tooltip', 'Copy shareable invite link for friends')}
+            >
+              {copiedLink ? <Check size={10} className="text-green-400" /> : <Share2 size={10} />}
+              <span>
+                {copiedLink
+                  ? t('coop.invite_copied', 'Invite Link Copied!')
+                  : t('coop.copy_invite_link', 'Copy Invite Link')}
+              </span>
+            </button>
+            {isHost && onRegenerateInvite && (
               <button
                 type="button"
-                onClick={handleCopyShareLink}
-                className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-fantasy-accent/15 hover:bg-fantasy-accent/25 border border-fantasy-accent/40 text-fantasy-accent font-medium transition-colors"
-                title={t('party.copy_invite_tooltip', 'Copy shareable invite link for friends')}
+                disabled={coopBusy}
+                onClick={() => setConfirmState({ mode: 'regen' })}
+                className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-gray-500/15 hover:bg-gray-500/25 border border-fantasy-border/50 text-gray-300 hover:text-white font-medium transition-colors disabled:opacity-40"
+                title={t('coop.regenerate_invite', 'Regenerate Link')}
               >
-                {copiedLink ? <Check size={10} className="text-green-400" /> : <Share2 size={10} />}
-                <span>
-                  {copiedLink
-                    ? t('coop.invite_copied', 'Invite Link Copied!')
-                    : t('coop.copy_invite_link', 'Copy Invite Link')}
-                </span>
+                <RefreshCw size={10} />
+                <span>{t('coop.regenerate_invite', 'Regenerate')}</span>
               </button>
-              {isHost && onRegenerateInvite && (
-                <button
-                  type="button"
-                  disabled={coopBusy}
-                  onClick={() => setConfirmState({ mode: 'regen' })}
-                  className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-gray-500/15 hover:bg-gray-500/25 border border-fantasy-border/50 text-gray-300 hover:text-white font-medium transition-colors disabled:opacity-40"
-                  title={t('coop.regenerate_invite', 'Regenerate Link')}
-                >
-                  <RefreshCw size={10} />
-                  <span>{t('coop.regenerate_invite', 'Regenerate')}</span>
-                </button>
-              )}
-            </div>
-          )}
+            )}
+          </div>
         </div>
-
-        <span className="text-[11px] font-mono font-bold text-fantasy-accent bg-black/60 px-2 py-0.5 rounded border border-fantasy-border shrink-0">
-          {totalMembers} / {displayCapacity} {t('party.members')}
-        </span>
-      </div>
+      )}
 
       {coopFeedback && (
         <div

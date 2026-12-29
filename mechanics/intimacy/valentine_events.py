@@ -163,17 +163,20 @@ def _is_hostile_or_family_student(
         return True
     if student.get("is_deceased") or student.get("deceased"):
         return True
+    is_already_rom = isinstance(contact, Mapping) and str(contact.get("track") or contact.get("relationship_track") or "").strip().lower() == "romantic"
     if isinstance(contact, Mapping):
         if contact.get("is_deceased") or contact.get("deceased"):
             return True
-        if player_household_id and contact.get("household_id") and int(contact["household_id"]) == int(player_household_id):
-            return True
-        if _contact_score(contact) < 0:
-            return True
         if is_child_record(dict(contact), scen_key=scen_key):
             return True
+        if player_household_id and contact.get("household_id") and int(contact["household_id"]) == int(player_household_id):
+            if not (is_already_rom and rg.is_player_adult_sibling(session_id, rg.canonical_person_key(name), contact=contact, scen_key=scen_key)):
+                return True
+        if _contact_score(contact) < 0:
+            return True
     if str(student.get("sibling_name") or "").strip().lower() == player_name.lower():
-        return True
+        if not (is_already_rom and rg.is_player_adult_sibling(session_id, rg.canonical_person_key(name), contact=contact, scen_key=scen_key)):
+            return True
     if is_child_record(dict(student), scen_key=scen_key):
         return True
 
@@ -181,7 +184,8 @@ def _is_hostile_or_family_student(
     if cand_key == player_key or rg.is_player_person_key(cand_key):
         return True
     if session_id and rg.is_incestuous(session_id, player_key, cand_key):
-        return True
+        if not (is_already_rom and rg.is_player_adult_sibling(session_id, cand_key, contact=contact, scen_key=scen_key)):
+            return True
     return False
 
 

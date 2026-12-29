@@ -4,13 +4,13 @@ Belongs here: biased procedural/LLM stock generation, anomalous/folklore overlay
 """
 from __future__ import annotations
 
-import json
 import random
 from typing import Any, Dict, List, Optional
 
 import db
 from content import namegen, scenario_data
 from llm_client import call_llm_json
+from mechanics.items.naming import deduplicate_shop_names
 from mechanics.system.text_bounds import (
     DISPLAY_DESC_MAX_LEN,
     DISPLAY_TITLE_MAX_LEN,
@@ -21,7 +21,16 @@ from .catalog import (
     FOLKLORE_CATALOG_MERCHANT_TYPES,
     MERCHANT_ARCHETYPES,
     MERCHANT_SHOP_SCHEMA,
+    is_legacy_v1_merchant_stock,
 )
+
+__all__ = [
+    "FACTION_QUARTERMASTER_SCHEMA",
+    "FACTION_QUARTERMASTER_SYSTEM_PROMPT",
+    "generate_faction_quartermaster_shop",
+    "generate_merchant_shop",
+    "is_legacy_v1_merchant_stock",
+]
 from .folklore_stock import (
     _build_folklore_catalog_shop_stock,
     _inject_folklore_permission_tokens_into_shop_stock,
@@ -31,6 +40,55 @@ from .pricing_factions import (
     get_anomalous_shop_faction_context,
 )
 from .rumors_encounters import generate_grounded_merchant_rumors
+
+_SPELLBOOK_NAME_PREFIXES: tuple[str, ...] = (
+    "spellbook:",
+    "grimoire:",
+    "tome:",
+    "scroll:",
+    "schematic:",
+    "aetheric schematic:",
+    "master schematic:",
+    "datapad:",
+    "black-ice datapad:",
+    "data shard:",
+    "master plan:",
+    "black-ice drive:",
+    "forbidden grimoire:",
+    "blighted tome:",
+    "foul parchment:",
+)
+
+
+def _is_disallowed_spellbook_stock(
+    scen_key: str,
+    item_type: str,
+    item_name: str,
+    effect: str = "",
+    metadata: Any = None,
+) -> bool:
+    from mechanics.magic.spells import get_merchant_learnable_spells, resolve_spell_system_mode
+
+    is_sb_like = (
+        item_type.lower() == "spellbook"
+        or str(effect or "").lstrip().startswith("[SPELLBOOK_JSON]")
+        or any(item_name.lower().startswith(p) for p in _SPELLBOOK_NAME_PREFIXES)
+    )
+    if not is_sb_like:
+        return False
+    mode = resolve_spell_system_mode(scen_key)
+    if mode in ("anomalous", "none"):
+        return True
+    meta = metadata if isinstance(metadata, dict) else {}
+    sid = str(meta.get("spell_id") or "").strip()
+    if not sid:
+        return True
+    if sid.startswith(("awk_", "spirit_summon_", "pact_")):
+        return True
+    if sid.startswith("proc_"):
+        return not isinstance(meta.get("spell_data"), dict)
+    eligible_ids = {str(sp.get("id") or "") for sp in get_merchant_learnable_spells(scen_key)}
+    return sid not in eligible_ids
 
 
 def _resolve_shop_calendar_context(
@@ -211,47 +269,84 @@ def _resolve_shop_calendar_context(
 def _generate_biased_equipment(
     scen_key: str,
     slot: str,
-    tier: int,
+    tier: Optional[int],
     priv_bonus: bool,
     shop_ctx: Optional[Dict[str, Any]] = None,
+    *,
+    party_level: int = 1,
+    quality_tier: Optional[str] = None,
+    enchantment_tier: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
-    """Generates equipment with optional faction element (+25% bias) and Faraday/stealth wearable bias."""
-    from mechanics.items import generate_random_equipment, generate_random_facewear
-    from mechanics.items.anomalous_gear import apply_anomalous_incursions_gear_rules, is_anomalous_scenario
+    """Generates equipment with level-paced tiers, optional faction element (+25% bias), and Faraday/stealth bias."""
+    from mechanics.items import generate_random_equipment
+    from mechanics.items.anomalous_gear import apply_anomalous_incursions_gear_rules
     from mechanics.items.envelope import serialize_item
+    from mechanics.items.equipment.metadata import (
+        canonicalize_enchantment_tier,
+        canonicalize_quality_tier,
+        roll_enchantment_tier,
+        roll_quality_tier,
+    )
     from mechanics.items.equipment.slots import normalize_slot_alias
+    from mechanics.items.equipment.tables import LEGACY_TIER_TO_DUAL_AXIS, derive_legacy_tier
+
+    eff_level = max(1, int(party_level or 1))
+    if priv_bonus and eff_level < 4:
+        eff_level = 4
+    if tier in (1, 2, 3) and (not quality_tier or not enchantment_tier):
+        def_q, def_e = LEGACY_TIER_TO_DUAL_AXIS.get(tier, ("standard", "none"))
+        q_tier = canonicalize_quality_tier(quality_tier or def_q)
+        e_tier = canonicalize_enchantment_tier(enchantment_tier or def_e)
+    else:
+        q_tier = canonicalize_quality_tier(quality_tier) if quality_tier else roll_quality_tier(level=eff_level)
+        e_tier = (
+            canonicalize_enchantment_tier(enchantment_tier)
+            if enchantment_tier
+            else roll_enchantment_tier(level=eff_level, scenario=scen_key)
+        )
+    eff_tier = derive_legacy_tier(q_tier, e_tier)
 
     norm_slot = normalize_slot_alias(slot) or slot
     if norm_slot == "Face":
-        eq = generate_random_facewear(scenario=scen_key, tier=tier)
-        if isinstance(eq, dict) and is_anomalous_scenario(scen_key):
-            eq = apply_anomalous_incursions_gear_rules(
-                eq,
-                scenario=scen_key,
-                slot="Face",
-                tier=(eq.get("metadata") or {}).get("tier", tier or 3),
-                private_agency_bonus=priv_bonus,
-            )
+        eq = generate_random_equipment(
+            scenario=scen_key,
+            slot="Face",
+            tier=None,
+            private_agency_bonus=priv_bonus,
+            quality_tier=q_tier,
+            enchantment_tier=e_tier,
+            level=eff_level,
+        )
     elif norm_slot in ("Main Weapon", "Off-Hand Weapon"):
         eq = generate_random_equipment(
             scenario=scen_key,
             slot="Weapon",
-            tier=tier,
+            tier=None,
             private_agency_bonus=priv_bonus,
+            quality_tier=q_tier,
+            enchantment_tier=e_tier,
+            level=eff_level,
         )
         if norm_slot == "Off-Hand Weapon" and isinstance(eq, dict):
             for _ in range(8):
-                if str((eq.get("metadata") or {}).get("handedness") or "").upper() == "1H":
+                handed = str((eq.get("metadata") or {}).get("handedness") or "").upper()
+                mass = str((eq.get("metadata") or {}).get("mass") or "").lower()
+                if handed == "1H" or (handed == "VERSATILE" and mass == "light"):
                     break
                 candidate = generate_random_equipment(
                     scenario=scen_key,
                     slot="Weapon",
-                    tier=tier,
+                    tier=None,
                     private_agency_bonus=priv_bonus,
+                    quality_tier=q_tier,
+                    enchantment_tier=e_tier,
+                    level=eff_level,
                 )
                 if isinstance(candidate, dict):
                     eq = candidate
-            if str((eq.get("metadata") or {}).get("handedness") or "").upper() != "1H":
+            handed = str((eq.get("metadata") or {}).get("handedness") or "").upper()
+            mass = str((eq.get("metadata") or {}).get("mass") or "").lower()
+            if not (handed == "1H" or (handed == "VERSATILE" and mass == "light")):
                 norm_slot = "Main Weapon"
         if isinstance(eq, dict):
             eq["slot"] = norm_slot
@@ -262,20 +357,23 @@ def _generate_biased_equipment(
         eq = generate_random_equipment(
             scenario=scen_key,
             slot=norm_slot,
-            tier=tier,
+            tier=None,
             private_agency_bonus=priv_bonus,
+            quality_tier=q_tier,
+            enchantment_tier=e_tier,
+            level=eff_level,
         )
     if not isinstance(eq, dict):
         return None
     ctx = shop_ctx or {}
     if scenario_data.is_anomalous_incursions_scenario(scen_key):
         el_bias = tuple(ctx.get("faction_element_bias") or ())
-        if el_bias and random.random() < 0.25:
+        if el_bias and e_tier != "none" and random.random() < 0.25:
             apply_anomalous_incursions_gear_rules(
                 eq,
                 scenario=scen_key,
                 slot=norm_slot,
-                tier=tier,
+                tier=eff_tier,
                 private_agency_bonus=priv_bonus,
                 force_anomalous=True,
                 element=random.choice(el_bias),
@@ -299,14 +397,14 @@ def _generate_biased_equipment(
                         "buff_name": "Faraday Counter-Surveillance Weave",
                         "stat_target": "EVA",
                         "bonus_val": 8,
-                        "tier": int(meta.get("tier") or tier or 2),
+                        "tier": int(meta.get("tier") or eff_tier or 2),
                         "label": "Faraday Counter-Surveillance Weave (+8% EVA / +15% Electric Res)",
                     })
                 eq["effect"] = serialize_item(meta)
     eq["price"] = calculate_balanced_price(
         eq.get("item_type", "Item"),
         eq.get("name", ""),
-        tier=eq.get("tier", tier),
+        tier=eq.get("tier", eff_tier),
         scen_key=scen_key,
         metadata=eq.get("metadata"),
     )
@@ -425,13 +523,19 @@ def _apply_anomalous_shop_overlays(
             folklore_pool = None
 
         if folklore_pool:
+            from mechanics.items.consumables.metadata import (
+                normalize_consumable_metadata,
+                parse_consumable_metadata,
+                serialize_consumable_metadata,
+            )
+
             f_items = build_folklore_shop_stock_items(folklore_pool)
             existing_stock_names = {str(s.get("name", "")).lower() for s in stock if isinstance(s, dict)}
             formatted_f_items = []
             for f_spec in f_items:
                 if f_spec["name"].lower() in existing_stock_names:
                     continue
-                formatted_f_items.append({
+                f_entry: Dict[str, Any] = {
                     "name": f_spec["name"],
                     "type": "Consumable",
                     "item_type": "Consumable",
@@ -442,7 +546,15 @@ def _apply_anomalous_shop_overlays(
                     "tier": 3,
                     "effect": f_spec["effect"],
                     "appeasement_tags": list(f_spec.get("appeasement_tags") or []),
-                })
+                }
+                raw_f_meta = parse_consumable_metadata(f_entry) or {}
+                norm_f_meta = normalize_consumable_metadata(raw_f_meta, f_entry)
+                f_entry["metadata"] = norm_f_meta
+                f_entry["schema_version"] = int(norm_f_meta.get("schema_version") or 2)
+                if norm_f_meta.get("consumable_role"):
+                    f_entry["consumable_role"] = norm_f_meta["consumable_role"]
+                f_entry["effect"] = serialize_consumable_metadata(norm_f_meta)
+                formatted_f_items.append(f_entry)
             if shop_arch == "monastic_order" and (is_quartermaster or player_arch == "monastic_order") and formatted_f_items:
                 day_idx = int((session or {}).get("current_day") or (session or {}).get("in_game_day") or 1) % len(formatted_f_items)
                 stock = stock[:2] + [formatted_f_items[day_idx]]
@@ -505,6 +617,421 @@ def _apply_anomalous_shop_overlays(
     return stock
 
 
+def _resolve_active_hs_shop_clerk(
+    session: Dict[str, Any],
+    scen_key: str,
+    party: list,
+    merchant_type: str,
+    lead_uid: Any,
+) -> Optional[Dict[str, Any]]:
+    """Resolve the active HS shop clerk inside a single read UoW, honoring student overlays and inactive status."""
+    from db.social.roster_adapters import slugify_npc_id
+    from mechanics.characters.rosters.employment_policy import (
+        collect_excluded_special_agent_keys,
+        is_special_agent_npc,
+    )
+    from mechanics.characters.rosters.town_roster import (
+        get_active_shop_clerk_for_location,
+        is_student_on_part_time_shift,
+        remap_town_node_for_scenario,
+    )
+    from mechanics.world.presence.anchor_schedule import _is_inactive_staff, is_npc_on_active_shift
+    from mechanics.world.venues.slot_resolver import resolve_node_slot_blueprint
+
+    sid = int(session["id"])
+    with db.ReadUnitOfWork():
+        excl_ids, excl_names = collect_excluded_special_agent_keys(sid, session)
+        clerk = get_active_shop_clerk_for_location(
+            session_id=sid,
+            location_str=str(session.get("current_location") or ""),
+            merchant_type=merchant_type,
+            user_id=lead_uid,
+        )
+        wr_rows = db.get_world_roster(sid, include_legacy_rosters=False) or []
+        curr_day, curr_min, _ = db.get_session_time(sid)
+        safe_day = int(curr_day or 1)
+        safe_min = int(curr_min if curr_min is not None else 480)
+        curr_nid = str(session.get("current_node_id") or "").strip()
+        if not curr_nid and session.get("current_location"):
+            curr_nid = str(
+                db.resolve_node_id_from_location(sid, str(session.get("current_location") or ""), prefer_facility=True)
+                or ""
+            ).strip()
+        slot_archs_by_key: Dict[str, set[str]] = {}
+        if curr_nid:
+            node_obj = db.get_world_node(sid, curr_nid)
+            ancs = list(db.get_node_ancestors(sid, curr_nid) or []) if isinstance(node_obj, dict) else []
+            p_node_obj = dict(ancs[0]) if ancs and isinstance(ancs[0], dict) else None
+            fac_node_obj = next(
+                (dict(a) for a in ancs if isinstance(a, dict) and str(a.get("node_type") or "").upper() == "FACILITY"),
+                None,
+            )
+            z_node_obj = next(
+                (dict(a) for a in ancs if isinstance(a, dict) and str(a.get("node_type") or "").upper() == "ZONE"),
+                None,
+            )
+            r_node_obj = next(
+                (dict(a) for a in ancs if isinstance(a, dict) and str(a.get("node_type") or "").upper() == "REALM"),
+                None,
+            )
+            bp_slots = (
+                (
+                    resolve_node_slot_blueprint(
+                        node_obj,
+                        scen_key=scen_key,
+                        zone_node=z_node_obj,
+                        realm_node=r_node_obj,
+                        facility_node=fac_node_obj,
+                        parent_node=p_node_obj,
+                    ).get("staff_slots")
+                    or ()
+                )
+                if isinstance(node_obj, dict)
+                else ()
+            )
+            for sl in bp_slots:
+                if not isinstance(sl, dict):
+                    continue
+                sk = str(sl.get("slot_key") or "").strip()
+                if sk:
+                    slot_archs_by_key[sk] = {
+                        str(a).strip() for a in (sl.get("merchant_archetypes") or ()) if str(a or "").strip()
+                    }
+            for wr_a in wr_rows:
+                wr_a_bi = wr_a.get("basic_info") if isinstance(wr_a.get("basic_info"), dict) else {}
+                vsk = str(wr_a_bi.get("venue_slot_key") or "").strip()
+                if vsk.startswith(f"{curr_nid}:"):
+                    sk_row = vsk.split(":", 1)[1].strip()
+                    if sk_row and wr_a_bi.get("merchant_archetypes"):
+                        slot_archs_by_key[sk_row] = {
+                            str(a).strip() for a in (wr_a_bi.get("merchant_archetypes") or ()) if str(a or "").strip()
+                        }
+
+        m_type_clean = str(merchant_type or "").strip()
+        if clerk and clerk.get("is_student_part_timer"):
+            clerk_nm_low = str(clerk.get("name") or "").strip().lower()
+            clerk_slug = slugify_npc_id(clerk_nm_low)
+            clerk_wr = next(
+                (r for r in wr_rows if str(r.get("name") or "").strip().lower() == clerk_nm_low),
+                None,
+            )
+            clerk_wr_bi = clerk_wr.get("basic_info") if (isinstance(clerk_wr, dict) and isinstance(clerk_wr.get("basic_info"), dict)) else {}
+            clerk_skey = str(clerk_wr_bi.get("part_time_slot_key") or "").strip()
+            clerk_archs = slot_archs_by_key.get(clerk_skey) or set()
+            if (
+                clerk_nm_low in excl_names
+                or clerk_slug in excl_ids
+                or (isinstance(clerk_wr, dict) and (_is_inactive_staff(clerk_wr) or is_special_agent_npc(clerk_wr)))
+                or (m_type_clean and clerk_archs and m_type_clean not in clerk_archs)
+            ):
+                clerk = None
+
+        if curr_nid:
+            lead_cid = 0
+            if party and isinstance(party[0], (tuple, list)) and isinstance(party[0][0], dict):
+                lead_cid = int(party[0][0].get("id") or 0)
+            elif lead_uid:
+                lead_ch = db.get_character(lead_uid, session_id=sid)
+                lead_cid = int((lead_ch or {}).get("id") or 0)
+
+            for wr_cand in wr_rows:
+                if str(wr_cand.get("origin") or "").strip().lower() != "campus_seed":
+                    continue
+                if _is_inactive_staff(wr_cand) or is_special_agent_npc(wr_cand):
+                    continue
+                cand_id = str(wr_cand.get("npc_id") or "").strip().lower()
+                cand_slug = slugify_npc_id(cand_id or wr_cand.get("name"))
+                cand_nm = str(wr_cand.get("name") or "").strip().lower()
+                if cand_id in excl_ids or cand_slug in excl_ids or slugify_npc_id(cand_nm) in excl_ids or cand_nm in excl_names:
+                    continue
+                wr_bi = wr_cand.get("basic_info") if isinstance(wr_cand.get("basic_info"), dict) else {}
+                ov_nid = str(wr_bi.get("part_time_node_id") or "").strip()
+                ov_skey = str(wr_bi.get("part_time_slot_key") or "").strip()
+                if not (ov_nid and ov_skey):
+                    continue
+                if remap_town_node_for_scenario(ov_nid, scen_key) != curr_nid:
+                    continue
+                ov_archs = slot_archs_by_key.get(ov_skey) or set()
+                if m_type_clean and ov_archs and m_type_clean not in ov_archs:
+                    continue
+                ov_pt = is_student_on_part_time_shift(
+                    wr_cand,
+                    safe_day,
+                    safe_min,
+                    session_id=sid,
+                )
+                if not ov_pt:
+                    continue
+                ov_contact = db.get_contact(sid, wr_cand["npc_id"], character_id=lead_cid)
+                if not ov_contact:
+                    ov_contact = db.get_contact(sid, wr_cand["name"], character_id=lead_cid)
+                rel_score = ov_contact.get("relationship_score") if isinstance(ov_contact, dict) else None
+                ov_aff = int(rel_score) if rel_score is not None else int(wr_cand.get("affinity_score") or 0)
+                ov_disc = ov_aff >= 40
+                ov_grade = str(wr_bi.get("grade") or wr_cand.get("grade") or "Student").strip()
+                clerk = {
+                    "name": wr_cand["name"],
+                    "role": ov_pt["job_title"],
+                    "description": f"{wr_cand['name']} ({ov_grade} classmate working as {ov_pt['job_title']}). {ov_pt['shift_activity']}.",
+                    "is_student_part_timer": True,
+                    "affinity": ov_aff,
+                    "price_multiplier": 0.90 if ov_disc else 1.0,
+                    "pricing_badge": "10% Classmate Hookup" if ov_disc else None,
+                }
+                break
+
+            if clerk is None:
+                m_type_clean = str(merchant_type or "").strip()
+                for wr_adult in wr_rows:
+                    if str(wr_adult.get("origin") or "").strip().lower() not in ("venue_seed", "replacement_hire", "district_merchant"):
+                        continue
+                    if _is_inactive_staff(wr_adult):
+                        continue
+                    adult_wp = remap_town_node_for_scenario(str(wr_adult.get("workplace_node_id") or ""), scen_key)
+                    if adult_wp != curr_nid:
+                        continue
+                    adult_bi = wr_adult.get("basic_info") if isinstance(wr_adult.get("basic_info"), dict) else {}
+                    adult_archs = {str(a).strip() for a in (adult_bi.get("merchant_archetypes") or ()) if str(a or "").strip()}
+                    if m_type_clean and adult_archs and m_type_clean not in adult_archs:
+                        continue
+                    on_sh, _ = is_npc_on_active_shift(
+                        wr_adult,
+                        current_minute=safe_min,
+                        current_day=safe_day,
+                        scen_key=scen_key,
+                        session_id=sid,
+                    )
+                    if on_sh:
+                        clerk = {
+                            "name": wr_adult["name"],
+                            "role": str(wr_adult.get("role") or "Shop Clerk"),
+                            "description": f"{wr_adult['name']} ({wr_adult.get('role') or 'Shop Clerk'})",
+                            "is_student_part_timer": False,
+                            "affinity": int(wr_adult.get("affinity_score") or 0),
+                            "price_multiplier": 1.0,
+                            "pricing_badge": None,
+                        }
+                        break
+        return clerk
+
+
+_CAMPUS_LOCATION_MARKERS: tuple[str, ...] = (
+    "campus",
+    "academy",
+    "high school",
+    "school store",
+    "school grounds",
+    "cafeteria",
+    "canteen",
+    "homeroom",
+    "student union",
+    "co-op",
+)
+
+
+def _is_campus_shop_location(location: str) -> bool:
+    loc_low = str(location or "").strip().lower()
+    if not loc_low or "off-campus" in loc_low:
+        return False
+    return any(tok in loc_low for tok in _CAMPUS_LOCATION_MARKERS)
+
+
+def _build_venue_consumable_stock(
+    merchant_type: str,
+    *,
+    scen_key: str,
+    party_level: int = 1,
+    location: str = "",
+    is_nsfw: bool = False,
+    is_child_player: bool = False,
+    priv_bonus: bool = False,
+    faction_element_bias: tuple[str, ...] = (),
+) -> list[dict[str, Any]]:
+    """Build specialized Schema v2 consumable stock driven by `VENUE_MENU_PROFILES` and safety gates."""
+    from mechanics.items.consumables.catalog import VENUE_MENU_PROFILES
+    from mechanics.items.consumables.metadata import parse_consumable_metadata
+    from mechanics.items.consumables.synthesizer import synthesize_consumable
+    from mechanics.system.elements import resolve_canonical_element
+
+    profile = VENUE_MENU_PROFILES.get(merchant_type)
+    if not profile:
+        return []
+
+    from mechanics.magic.spells import resolve_spell_system_mode
+
+    tags_set = {str(t).strip().lower() for t in scenario_data.get_scenario_tags(scen_key)}
+    is_pure_slice_of_life = "slice_of_life" in tags_set and not (
+        tags_set & {"fantasy", "isekai", "urban_fantasy", "cyberpunk", "space", "steampunk", "post_apocalypse", "horror"}
+    )
+    non_combat = scenario_data.is_non_combat_scenario(scen_key) or not scenario_data.is_combat_enabled(scen_key)
+    non_combat_non_magic = (non_combat or is_pure_slice_of_life) and resolve_spell_system_mode(scen_key) == "none"
+    is_school = scenario_data.is_school_scenario(scen_key)
+    on_campus = _is_campus_shop_location(location)
+    allow_alcohol = bool(profile.get("allow_alcohol", False)) and not is_child_player
+    if profile.get("campus_alcohol_blocked") and on_campus:
+        allow_alcohol = False
+
+    if profile.get("requires_nsfw") and (not is_nsfw or is_child_player):
+        return []
+
+    def _synth(arch_id: str, *, tier: int = 3, element: str | None = None, taste_tags: list[str] | None = None) -> dict[str, Any]:
+        it = synthesize_consumable(
+            arch_id,
+            tier=tier,
+            genre=scen_key,
+            element=element,
+            taste_tags=taste_tags,
+            is_nsfw=bool(is_nsfw and not is_child_player),
+            is_child=bool(is_child_player),
+        )
+        meta = parse_consumable_metadata(it)
+        if meta:
+            it["metadata"] = meta
+        return it
+
+    items: list[dict[str, Any]] = []
+    if merchant_type == "potion_merchant":
+        if non_combat_non_magic:
+            items.extend([
+                _synth("caffeine_brew", tier=2 if priv_bonus else 3),
+                _synth("herbal_tea", tier=2),
+                _synth("warm_comfort", tier=3),
+                _synth("chilled_refresh", tier=3),
+                _synth("sweet_comfort", tier=2 if priv_bonus else 3),
+            ])
+        else:
+            hi_tier = 1 if (priv_bonus or party_level >= 10) else 2
+            items.append(_synth("burst_heal", tier=2 if priv_bonus else 3))
+            items.append(_synth("burst_mana", tier=hi_tier))
+            items.append(_synth(random.choice(("targeted_antidote", "coagulant_salve", "panacea_elixir")), tier=2 if priv_bonus else 3))
+            elixir_pick = random.sample(
+                ("fury_elixir", "arcane_surge_elixir", "ironhide_elixir", "reflex_stim", "precision_tonic", "aegis_barrier_phial", "regeneration_salve", "lucidity_stabilizer", "shadow_veil_draught"),
+                k=2,
+            )
+            items.append(_synth(elixir_pick[0], tier=2))
+            items.append(_synth(elixir_pick[1], tier=hi_tier if random.random() < 0.45 else 3))
+            if not non_combat:
+                items.append(_synth(random.choice(("elemental_ward_tonic", "weapon_coating")), tier=2))
+                throwable_pick = random.choice(("incendiary_bomb", "cryo_flask", "caustic_acid_flask", "arc_emp_grenade", "consecrated_salt_bomb", "concussion_charge", "smoke_bomb", "flashbang"))
+                items.append(_synth(throwable_pick, tier=3))
+                if any(tok in str(scen_key or "").lower() for tok in ("dark", "anomalous", "cyberpunk", "post_apoc", "fantasy")):
+                    items.append(_synth("blade_venom", tier=3))
+                    if not is_child_player and not is_school:
+                        items.append(_synth("sleeping_draught", tier=3))
+    elif merchant_type == "general_merchant":
+        if non_combat_non_magic:
+            items.extend([
+                _synth("herbal_tea", tier=3),
+                _synth("trail_ration", tier=3),
+                _synth(random.choice(("chilled_refresh", "caffeine_brew")), tier=3),
+                _synth("warm_comfort", tier=3),
+            ])
+        else:
+            items.extend([
+                _synth("burst_heal", tier=3),
+                _synth("trail_ration", tier=3),
+                _synth(random.choice(("chilled_refresh", "caffeine_brew")), tier=3),
+            ])
+            if not non_combat:
+                items.append(_synth("smoke_bomb", tier=3))
+    elif merchant_type == "cafe_merchant":
+        items.extend([
+            _synth("caffeine_brew", tier=3),
+            _synth("herbal_tea", tier=2),
+            _synth("chilled_refresh", tier=3),
+            _synth("warm_comfort", tier=3),
+            _synth("sweet_comfort", tier=3, taste_tags=["sweet", "bakery"]),
+        ])
+    elif merchant_type in ("restaurant_merchant", "food_merchant"):
+        items.extend([
+            _synth("hearty_meal", tier=3, taste_tags=["savory", "comfort"]),
+            _synth("spiced_dish", tier=2, taste_tags=["spicy", "savory"]),
+            _synth("fresh_delicate", tier=2),
+            _synth("gourmet_feast", tier=1 if (party_level >= 5 or random.random() < 0.35) else 2),
+            _synth("herbal_tea" if merchant_type == "restaurant_merchant" else "warm_comfort", tier=3),
+        ])
+    elif merchant_type == "tavern_merchant":
+        items.extend([
+            _synth("hearty_meal", tier=3, taste_tags=["savory", "comfort"]),
+            _synth("spiced_dish", tier=2),
+            _synth("warm_comfort", tier=3),
+        ])
+        if allow_alcohol:
+            items.append(_synth("alcohol_spirit", tier=3))
+            if party_level >= 4 or random.random() < 0.45:
+                items.append(_synth("alcohol_spirit", tier=2))
+    elif merchant_type == "nightclub_merchant":
+        if allow_alcohol:
+            items.append(_synth("alcohol_spirit", tier=2))
+            items.append(_synth("alcohol_spirit", tier=1))
+        items.extend([
+            _synth("chilled_refresh", tier=2),
+            _synth("sweet_comfort", tier=2),
+            _synth("fresh_delicate", tier=2),
+        ])
+    elif merchant_type == "convenience_merchant":
+        items.extend([
+            _synth("caffeine_brew", tier=3),
+            _synth("chilled_refresh", tier=3),
+            _synth("sweet_comfort", tier=3),
+            _synth("spiced_dish", tier=3),
+            _synth("hearty_meal", tier=3, taste_tags=["savory"]),
+        ])
+        if allow_alcohol:
+            items.append(_synth("alcohol_spirit", tier=3))
+    elif merchant_type == "night_market_merchant":
+        items.extend([
+            _synth("spiced_dish", tier=3),
+            _synth("sweet_comfort", tier=2),
+            _synth("hearty_meal", tier=3),
+            _synth("chilled_refresh", tier=3),
+        ])
+        if allow_alcohol:
+            items.append(_synth("alcohol_spirit", tier=3))
+    elif merchant_type == "school_merchant":
+        items.extend([
+            _synth("sweet_comfort", tier=3, taste_tags=["sweet", "bakery"]),
+            _synth("caffeine_brew", tier=3),
+            _synth("chilled_refresh", tier=3),
+            _synth("herbal_tea", tier=3),
+        ])
+        if not non_combat and not non_combat_non_magic:
+            items.append(_synth("burst_heal", tier=3))
+    elif merchant_type in ("student_merchant", "club_merchant"):
+        items.extend([
+            _synth("caffeine_brew", tier=3),
+            _synth("smoke_bomb", tier=3),
+        ])
+        if allow_alcohol:
+            items.append(_synth("alcohol_spirit", tier=3))
+        if not non_combat and not is_school and not is_child_player:
+            items.append(_synth("sleeping_draught", tier=3))
+    elif merchant_type == "adult_store_merchant":
+        items.extend([
+            _synth("warming_massage_oil", tier=2),
+            _synth("aphrodisiac_elixir", tier=2),
+            _synth("pheromone_perfume", tier=2),
+        ])
+    elif merchant_type == "anomalous_quartermaster":
+        bias_el: str | None = None
+        for raw_el in faction_element_bias:
+            canon = resolve_canonical_element(raw_el)
+            if canon:
+                bias_el = canon
+                break
+        items.extend([
+            _synth("ironhide_elixir", tier=2),
+            _synth("lucidity_stabilizer", tier=2),
+            _synth("consecrated_salt_bomb", tier=3),
+            _synth("flashbang", tier=3),
+            _synth("smoke_bomb", tier=3),
+            _synth("weapon_coating", tier=2, element=bias_el),
+            _synth("burst_heal", tier=2),
+            _synth("burst_mana", tier=2),
+        ])
+    return items
+
+
 async def generate_merchant_shop(
     party: list,
     merchant_name: str,
@@ -513,6 +1040,7 @@ async def generate_merchant_shop(
     is_phone_shop: bool = False,
     merchant_type: str = "general_merchant",
     store_mode: str | None = None,
+    rare_find_bonus: float = 0.0,
 ) -> dict:
     """Generate shop stock and rumors via LLM or deterministic catalog for a specific merchant archetype."""
     names = ", ".join(char["name"] for char, _ in party)
@@ -586,17 +1114,18 @@ async def generate_merchant_shop(
         from mechanics.world.locations import is_school_scenario
         if (is_school_scenario(scen_key) or scenario_data.has_school_campus_mechanics(scen_key)) and isinstance(session, dict) and session.get("id"):
             try:
-                from mechanics.characters.rosters.town_roster import get_active_shop_clerk_for_location
                 lead_uid = None
                 if party and isinstance(party[0], (tuple, list)) and len(party[0]) > 1:
                     lead_uid = party[0][1]
                 elif isinstance(party[0], dict) if party else False:
                     lead_uid = party[0].get("user_id")
-                active_hs_clerk = get_active_shop_clerk_for_location(
-                    session_id=int(session["id"]),
-                    location_str=str(session.get("current_location") or ""),
-                    merchant_type=merchant_type,
-                    user_id=lead_uid,
+                active_hs_clerk = await db.adb(
+                    _resolve_active_hs_shop_clerk,
+                    session,
+                    scen_key,
+                    party,
+                    merchant_type,
+                    lead_uid,
                 )
                 if active_hs_clerk and (
                     not merchant_name
@@ -604,6 +1133,8 @@ async def generate_merchant_shop(
                 ):
                     merchant_name = active_hs_clerk["name"]
                     merchant_description = active_hs_clerk.get("description") or merchant_description
+            except (NameError, UnboundLocalError, ImportError):
+                raise
             except Exception:
                 active_hs_clerk = None
 
@@ -654,7 +1185,8 @@ async def generate_merchant_shop(
         and effective_store_mode != "school_mart"
     )
     priv_bonus = bool(shop_ctx.get("private_agency_bonus", False))
-    tier_choices = [2, 2, 1, 2] if priv_bonus else [3, 3, 2]
+    _rare_b_clamped = min(0.25, max(0.0, float(rare_find_bonus or 0.0)))
+    party_level = max(1, int(cal_shop_ctx.get("party_level") or 1)) + int(round(_rare_b_clamped * 20))
 
     if _is_llm_mocked:
         result = await call_llm_json(system_prompt, user_prompt, temperature=0.8,
@@ -664,6 +1196,10 @@ async def generate_merchant_shop(
         from mechanics.items import generate_random_equipment as _gen_eq, generate_random_clothing as _gen_clothing
         from mechanics.items.consumables import generate_procedural_potion, generate_procedural_food, generate_procedural_drink
         from mechanics.items.envelope import serialize_item as _serialize_item
+        from mechanics.items.equipment.metadata import (
+            roll_enchantment_tier as _roll_e_tier,
+            roll_quality_tier as _roll_q_tier,
+        )
         procedural_stock = []
         if is_phone_shop or merchant_type == "online_merchant":
             procedural_stock.extend([
@@ -691,50 +1227,75 @@ async def generate_merchant_shop(
                     _c_eq = _generate_biased_equipment(
                         scen_key,
                         _courier_slot,
-                        2,
+                        None,
                         (_courier_slot == "Main Weapon"),
                         shop_ctx,
+                        party_level=max(party_level, 4),
                     )
                     if _c_eq:
                         procedural_stock.append(_c_eq)
                 procedural_stock.append(generate_procedural_potion(tier=2, genre=scen_key))
         elif merchant_type in ("weapon_merchant", "weaponsmith"):
             for s in ("Main Weapon", "Off-Hand Weapon", "Shield", "Main Weapon"):
-                eq = _generate_biased_equipment(scen_key, s, random.choice(tier_choices), priv_bonus, shop_ctx)
+                eq = _generate_biased_equipment(scen_key, s, None, priv_bonus, shop_ctx, party_level=party_level)
                 if eq:
                     procedural_stock.append(eq)
         elif merchant_type in ("armor_merchant", "armorer"):
             extra_armor_slot = random.choice(("Outer Top", "Inner Top", "Gloves", "Shoes"))
             for s in ("Armor", "Head", "Face", extra_armor_slot):
-                eq = _generate_biased_equipment(scen_key, s, random.choice(tier_choices), priv_bonus, shop_ctx)
+                eq = _generate_biased_equipment(scen_key, s, None, priv_bonus, shop_ctx, party_level=party_level)
                 if eq:
                     procedural_stock.append(eq)
         elif merchant_type in ("blacksmith", "quartermaster", "general_merchant"):
             slots = ["Main Weapon", "Off-Hand Weapon", "Armor", "Shield", "Head", "Face", "Outer Top", "Inner Top", "Accessory 1", "Gloves", "Shoes"]
             random.shuffle(slots)
             for s in slots[:4]:
-                eq = _generate_biased_equipment(scen_key, s, random.choice(tier_choices), priv_bonus, shop_ctx)
+                eq = _generate_biased_equipment(scen_key, s, None, priv_bonus, shop_ctx, party_level=party_level)
                 if eq:
                     procedural_stock.append(eq)
-        elif merchant_type == "potion_merchant":
-            p1 = generate_procedural_potion(tier=2 if priv_bonus else 3, genre=scen_key)
-            p2 = generate_procedural_potion(tier=1 if priv_bonus else 2, genre=scen_key)
-            procedural_stock.extend([p1, p2])
-        elif merchant_type in ("food_merchant", "cafe_merchant", "tavern_merchant"):
-            f1 = generate_procedural_food(tier=3, taste_tags=["sweet", "bakery"] if merchant_type == "cafe_merchant" else None, genre=scen_key)
-            d1 = generate_procedural_drink(tier=3, genre=scen_key)
-            procedural_stock.extend([f1, d1])
-        elif merchant_type == "restaurant_merchant":
-            procedural_stock.extend([
-                generate_procedural_food(tier=3, taste_tags=["savory", "comfort"], genre=scen_key),
-                generate_procedural_food(tier=2, taste_tags=["savory", "comfort"], genre=scen_key),
-                generate_procedural_food(tier=1, taste_tags=["savory", "gourmet"], genre=scen_key),
-                generate_procedural_drink(tier=3, genre=scen_key),
-            ])
+            if merchant_type == "general_merchant":
+                procedural_stock.extend(
+                    _build_venue_consumable_stock(
+                        "general_merchant",
+                        scen_key=scen_key,
+                        party_level=party_level,
+                        location=str(session.get("current_location") or ""),
+                        is_nsfw=bool(cal_shop_ctx.get("is_nsfw")),
+                        is_child_player=bool(cal_shop_ctx.get("is_child_player")),
+                        priv_bonus=priv_bonus,
+                    )
+                )
+        elif merchant_type in (
+            "potion_merchant",
+            "food_merchant",
+            "cafe_merchant",
+            "tavern_merchant",
+            "restaurant_merchant",
+        ):
+            procedural_stock.extend(
+                _build_venue_consumable_stock(
+                    merchant_type,
+                    scen_key=scen_key,
+                    party_level=party_level,
+                    location=str(session.get("current_location") or ""),
+                    is_nsfw=bool(cal_shop_ctx.get("is_nsfw")),
+                    is_child_player=bool(cal_shop_ctx.get("is_child_player")),
+                    priv_bonus=priv_bonus,
+                )
+            )
         elif merchant_type == "convenience_merchant":
-            procedural_stock.extend([
-                generate_procedural_food(tier=3, taste_tags=["savory"], genre=scen_key),
-                generate_procedural_drink(tier=3, genre=scen_key),
+            procedural_stock.extend(
+                _build_venue_consumable_stock(
+                    "convenience_merchant",
+                    scen_key=scen_key,
+                    party_level=party_level,
+                    location=str(session.get("current_location") or ""),
+                    is_nsfw=bool(cal_shop_ctx.get("is_nsfw")),
+                    is_child_player=bool(cal_shop_ctx.get("is_child_player")),
+                    priv_bonus=priv_bonus,
+                )
+            )
+            procedural_stock.append(
                 {
                     "name": "Clear Vinyl Umbrella",
                     "item_type": "Item",
@@ -742,41 +1303,43 @@ async def generate_merchant_shop(
                     "price": 15,
                     "quantity": 4,
                     "tier": 3,
-                },
-                {
-                    "name": "Chilled Konbini Bento Box",
-                    "item_type": "Food",
-                    "description": "Balanced convenience store bento ready to warm behind the counter.",
-                    "price": 24,
-                    "quantity": 3,
-                    "tier": 3,
-                },
-            ])
+                }
+            )
         elif merchant_type == "clothes_merchant":
-            for s, t in (("Inner Top", 3), ("Outer Top", 3), ("Bottom", 3), ("Outer Top", 2), ("Bottom", 2)):
-                cl = _gen_clothing(scenario=scen_key, slot=s, tier=t)
+            for s in ("Inner Top", "Outer Top", "Bottom", "Outer Top", "Bottom"):
+                q_c = _roll_q_tier(level=party_level)
+                e_c = _roll_e_tier(level=party_level, scenario=scen_key)
+                cl = _gen_clothing(scenario=scen_key, slot=s, quality_tier=q_c, enchantment_tier=e_c)
                 if cl:
-                    cl["price"] = calculate_balanced_price("Clothing", cl.get("name", ""), tier=t, scen_key=scen_key, metadata=cl.get("metadata"))
+                    cl_tier = int((cl.get("metadata") or {}).get("tier") or 3)
+                    cl["price"] = calculate_balanced_price("Clothing", cl.get("name", ""), tier=cl_tier, scen_key=scen_key, metadata=cl.get("metadata"))
                     cl["quantity"] = 1
                     procedural_stock.append(cl)
         elif merchant_type == "brand_clothes_merchant":
-            for s, t in (("Inner Top", 2), ("Outer Top", 2), ("Bottom", 2), ("Outer Top", 1), ("Bottom", 1)):
-                cl = _gen_clothing(scenario=scen_key, slot=s, tier=t)
+            brand_lvl = max(party_level, 7)
+            for s in ("Inner Top", "Outer Top", "Bottom", "Outer Top", "Bottom"):
+                q_c = _roll_q_tier(level=brand_lvl)
+                e_c = _roll_e_tier(level=brand_lvl, scenario=scen_key)
+                cl = _gen_clothing(scenario=scen_key, slot=s, quality_tier=q_c, enchantment_tier=e_c)
                 if cl:
-                    cl["price"] = calculate_balanced_price("Clothing", cl.get("name", ""), tier=t, scen_key=scen_key, metadata=cl.get("metadata"))
+                    cl_tier = int((cl.get("metadata") or {}).get("tier") or 2)
+                    cl["price"] = calculate_balanced_price("Clothing", cl.get("name", ""), tier=cl_tier, scen_key=scen_key, metadata=cl.get("metadata"))
                     cl["quantity"] = 1
                     procedural_stock.append(cl)
         elif merchant_type == "accessories_merchant":
-            for s, t in (("Accessory 1", 3), ("Face", 2), ("Accessory 1", 2), ("Accessory 1", 1)):
+            for s in ("Accessory 1", "Face", "Accessory 1", "Accessory 1"):
+                q_a = _roll_q_tier(level=party_level)
+                e_a = _roll_e_tier(level=party_level, scenario=scen_key)
                 eq = (
-                    _generate_biased_equipment(scen_key, "Face", t, False, shop_ctx)
+                    _generate_biased_equipment(scen_key, "Face", None, False, shop_ctx, party_level=party_level, quality_tier=q_a, enchantment_tier=e_a)
                     if s == "Face"
-                    else _gen_eq(scenario=scen_key, slot="Accessory 1", tier=t, private_agency_bonus=False)
+                    else _gen_eq(scenario=scen_key, slot="Accessory 1", quality_tier=q_a, enchantment_tier=e_a, level=party_level, private_agency_bonus=False)
                 )
                 if eq:
                     if s == "Accessory 1":
                         eq["item_type"] = "Accessory"
-                    eq["price"] = calculate_balanced_price(eq.get("item_type", "Accessory"), eq.get("name", ""), tier=t, scen_key=scen_key, metadata=eq.get("metadata"))
+                    eq_tier = int((eq.get("metadata") or {}).get("tier") or 3)
+                    eq["price"] = calculate_balanced_price(eq.get("item_type", "Accessory"), eq.get("name", ""), tier=eq_tier, scen_key=scen_key, metadata=eq.get("metadata"))
                     eq["quantity"] = 1
                     procedural_stock.append(eq)
         elif merchant_type == "gift_merchant":
@@ -807,10 +1370,18 @@ async def generate_merchant_shop(
                 },
             ])
         elif merchant_type == "night_market_merchant":
-            procedural_stock.extend([
-                generate_procedural_food(tier=3, taste_tags=["savory"], genre=scen_key),
-                generate_procedural_food(tier=2, taste_tags=["sweet"], genre=scen_key),
-                generate_procedural_drink(tier=3, genre=scen_key),
+            procedural_stock.extend(
+                _build_venue_consumable_stock(
+                    "night_market_merchant",
+                    scen_key=scen_key,
+                    party_level=party_level,
+                    location=str(session.get("current_location") or ""),
+                    is_nsfw=bool(cal_shop_ctx.get("is_nsfw")),
+                    is_child_player=bool(cal_shop_ctx.get("is_child_player")),
+                    priv_bonus=priv_bonus,
+                )
+            )
+            procedural_stock.append(
                 {
                     "name": "Hand-Painted Lantern Hairpin",
                     "item_type": "Accessory",
@@ -818,14 +1389,20 @@ async def generate_merchant_shop(
                     "price": 95,
                     "quantity": 2,
                     "tier": 2,
-                },
-            ])
+                }
+            )
         elif merchant_type == "nightclub_merchant":
-            procedural_stock.extend([
-                generate_procedural_drink(tier=2, genre=scen_key),
-                generate_procedural_drink(tier=1, genre=scen_key),
-                generate_procedural_food(tier=2, taste_tags=["savory"], genre=scen_key),
-            ])
+            procedural_stock.extend(
+                _build_venue_consumable_stock(
+                    "nightclub_merchant",
+                    scen_key=scen_key,
+                    party_level=party_level,
+                    location=str(session.get("current_location") or ""),
+                    is_nsfw=bool(cal_shop_ctx.get("is_nsfw")),
+                    is_child_player=bool(cal_shop_ctx.get("is_child_player")),
+                    priv_bonus=priv_bonus,
+                )
+            )
         elif merchant_type == "adult_store_merchant":
             if undergarments_allowed:
                 from mechanics.items.undergarments import generate_random_undergarment
@@ -929,16 +1506,18 @@ async def generate_merchant_shop(
                         "tier": 2,
                         "requires_nsfw": True,
                     },
-                    {
-                        "name": "Warm Jasmine Massage Oil",
-                        "item_type": "Consumable",
-                        "description": "Aromatic warming body oil bottled in dark amber glass.",
-                        "price": 65,
-                        "quantity": 3,
-                        "tier": 2,
-                        "requires_nsfw": True,
-                    },
                 ])
+                adult_items.extend(
+                    _build_venue_consumable_stock(
+                        "adult_store_merchant",
+                        scen_key=scen_key,
+                        party_level=party_level,
+                        location=str(session.get("current_location") or ""),
+                        is_nsfw=True,
+                        is_child_player=bool(cal_shop_ctx.get("is_child_player")),
+                        priv_bonus=priv_bonus,
+                    )
+                )
                 procedural_stock.extend(adult_items)
         elif merchant_type == "festival_stall":
             procedural_stock.extend([
@@ -969,10 +1548,56 @@ async def generate_merchant_shop(
                     "tier": 3,
                 },
             ])
+            procedural_stock.extend(
+                _build_venue_consumable_stock(
+                    "school_merchant",
+                    scen_key=scen_key,
+                    party_level=party_level,
+                    location=str(session.get("current_location") or ""),
+                    is_nsfw=bool(cal_shop_ctx.get("is_nsfw")),
+                    is_child_player=bool(cal_shop_ctx.get("is_child_player")),
+                    priv_bonus=priv_bonus,
+                )
+            )
+        elif merchant_type in ("student_merchant", "club_merchant"):
+            procedural_stock.extend(
+                _build_venue_consumable_stock(
+                    merchant_type,
+                    scen_key=scen_key,
+                    party_level=party_level,
+                    location=str(session.get("current_location") or ""),
+                    is_nsfw=bool(cal_shop_ctx.get("is_nsfw")),
+                    is_child_player=bool(cal_shop_ctx.get("is_child_player")),
+                    priv_bonus=priv_bonus,
+                )
+            )
+            if merchant_type == "club_merchant":
+                procedural_stock.append(
+                    {
+                        "name": "Custom Embroidered Club Armband",
+                        "item_type": "Accessory",
+                        "slot": "Accessory 1",
+                        "description": "Heavy woven club armband stitched with officer stripes.",
+                        "price": 36,
+                        "quantity": 2,
+                        "tier": 3,
+                    }
+                )
+            else:
+                procedural_stock.append(
+                    {
+                        "name": "Forged Corridor Hall Pass",
+                        "item_type": "Item",
+                        "description": "Uncannily convincing stamped hall pass tucked inside a folded sleeve.",
+                        "price": 32,
+                        "quantity": 2,
+                        "tier": 2,
+                    }
+                )
         else:
             slots = ["Main Weapon", "Accessory 1", "Outer Top", "Inner Top", "Shoes"]
             for s in slots[:3]:
-                eq = _generate_biased_equipment(scen_key, s, random.choice(tier_choices), priv_bonus, shop_ctx)
+                eq = _generate_biased_equipment(scen_key, s, None, priv_bonus, shop_ctx, party_level=party_level)
                 if eq:
                     procedural_stock.append(eq)
         result = {
@@ -1000,9 +1625,12 @@ async def generate_merchant_shop(
             continue
         item_name = truncate_display_text(str(entry["name"]), DISPLAY_TITLE_MAX_LEN)
         item_type = str(entry.get("item_type", "Item"))[:30]
-        if scenario_data.is_anomalous_incursions_scenario(scen_key) and (
-            item_type.lower() == "spellbook"
-            or any(item_name.lower().startswith(p) for p in ("spellbook:", "grimoire:", "tome:", "scroll:"))
+        if _is_disallowed_spellbook_stock(
+            scen_key,
+            item_type,
+            item_name,
+            str(entry.get("effect") or ""),
+            entry.get("metadata"),
         ):
             continue
         entry_meta = entry.get("metadata") if isinstance(entry.get("metadata"), dict) else {}
@@ -1045,99 +1673,92 @@ async def generate_merchant_shop(
             "quantity": quantity,
             "tier": tier,
         }
-        for keep_k in ("effect", "metadata", "slot", "slot_cost", "category", "category_label", "badges", "requires_nsfw", "full_undergarment_set", "full_body"):
+        for keep_k in (
+            "effect", "metadata", "slot", "slot_cost", "category", "category_label",
+            "badges", "requires_nsfw", "full_undergarment_set", "full_body",
+            "schema_version", "archetype_id", "consumable_role", "combat_usable",
+            "buff_slot", "taste_tags", "purpose_tags", "effect_tags",
+            "hp_restore", "mp_restore", "buffs", "cure_status", "inflict_status",
+            "damage", "secondary_trait", "element", "tags",
+        ):
             if entry.get(keep_k) is not None:
                 st_entry[keep_k] = entry[keep_k]
         if is_phone_like:
             cat_key = infer_item_category(st_entry, store_mode=effective_store_mode or "online_general")
             st_entry.setdefault("category", cat_key)
-            st_entry.setdefault("badges", compute_phone_item_badges(st_entry))
+            eff_phone_combat = (
+                False
+                if effective_store_mode == STORE_MODE_SCHOOL_MART
+                else bool(scenario_data.is_combat_enabled(scen_key))
+            )
+            st_entry.setdefault(
+                "badges",
+                compute_phone_item_badges(
+                    st_entry,
+                    scenario=scen_key,
+                    is_combat_enabled=eff_phone_combat,
+                ),
+            )
         stock.append(st_entry)
 
-    # Integrate Procedural Potions for Potion Merchants
-    if merchant_type == "potion_merchant":
-        from mechanics.items import generate_procedural_potion
-        # Add a mix of Tier 3, Tier 2, and potential Tier 1 potion
-        p_t3 = generate_procedural_potion(tier=3, genre=scen_key)
-        p_t2 = generate_procedural_potion(tier=2, genre=scen_key)
-        stock.insert(0, p_t3)
-        stock.insert(1, p_t2)
-        if random.random() < 0.35:
-            p_t1 = generate_procedural_potion(tier=1, genre=scen_key)
-            stock.insert(2, p_t1)
+    # When LLM-mocked, still inject deterministic Schema v2 consumables for specialty venues
+    if _is_llm_mocked and merchant_type in (
+        "potion_merchant",
+        "food_merchant",
+        "cafe_merchant",
+        "tavern_merchant",
+        "restaurant_merchant",
+        "convenience_merchant",
+        "night_market_merchant",
+        "nightclub_merchant",
+    ):
+        for v_item in reversed(
+            _build_venue_consumable_stock(
+                merchant_type,
+                scen_key=scen_key,
+                party_level=party_level,
+                location=str(session.get("current_location") or ""),
+                is_nsfw=bool(cal_shop_ctx.get("is_nsfw")),
+                is_child_player=bool(cal_shop_ctx.get("is_child_player")),
+                priv_bonus=priv_bonus,
+            )[:3]
+        ):
+            stock.insert(0, v_item)
 
-    # Integrate Procedural Foods & Drinks
-    if merchant_type in ("food_merchant", "cafe_merchant", "tavern_merchant"):
-        from mechanics.items import generate_procedural_food, generate_procedural_drink
-        if merchant_type == "cafe_merchant":
-            # Cafes specialize in artisanal drinks and light desserts
-            d_t3 = generate_procedural_drink(tier=3, genre=scen_key)
-            d_t2 = generate_procedural_drink(tier=2, genre=scen_key)
-            f_pastry = generate_procedural_food(tier=3, taste_tags=["sweet", "bakery"], genre=scen_key)
-            stock.insert(0, d_t3)
-            stock.insert(1, d_t2)
-            stock.insert(2, f_pastry)
-            if random.random() < 0.40:
-                d_t1 = generate_procedural_drink(tier=1, genre=scen_key)
-                stock.insert(3, d_t1)
-        elif merchant_type == "tavern_merchant":
-            # Taverns stock both hearty tavern meals and ales/ciders
-            f_meal = generate_procedural_food(tier=3, taste_tags=["savory", "comfort"], genre=scen_key)
-            d_ale = generate_procedural_drink(tier=3, taste_tags=["alcohol"], genre=scen_key)
-            stock.insert(0, f_meal)
-            stock.insert(1, d_ale)
-            if random.random() < 0.40:
-                d_aged = generate_procedural_drink(tier=2, taste_tags=["alcohol"], genre=scen_key)
-                stock.insert(2, d_aged)
-        else:
-            # Food merchants stock hearty solid meals
-            f_t3 = generate_procedural_food(tier=3, genre=scen_key)
-            f_t2 = generate_procedural_food(tier=2, genre=scen_key)
-            stock.insert(0, f_t3)
-            stock.insert(1, f_t2)
-            if random.random() < 0.35:
-                f_t1 = generate_procedural_food(tier=1, genre=scen_key)
-                stock.insert(2, f_t1)
+    # Integrate mode-appropriate Learnable Spellbooks / Schematics / Datapads (Disabled in Anomalous & None modes)
+    from mechanics.magic.spells import (
+        get_merchant_learnable_spells,
+        resolve_spell_system_mode,
+    )
+    from mechanics.magic.spells.procedural import (
+        format_spellbook_item_for_spell,
+        generate_procedural_spell,
+    )
 
-    # Integrate Learnable Spellbooks if spellbook merchant or general magic store (Disabled in Anomalous Incursions)
+    spell_sys_mode = resolve_spell_system_mode(scen_key)
     if (
         scenario_data.is_combat_enabled(scen_key)
-        and not scenario_data.is_anomalous_incursions_scenario(scen_key)
+        and spell_sys_mode in ("arcane", "tech_protocol")
         and (merchant_type in ("spellbook_merchant", "magic_merchant", "general_merchant"))
     ):
-        from mechanics.magic.spells import get_all_spells
-        all_spells = get_all_spells()
-        available_keys = list(all_spells.keys())
-        random.shuffle(available_keys)
+        learnable_spells = list(get_merchant_learnable_spells(scen_key))
+        random.shuffle(learnable_spells)
         count = 4 if merchant_type == "spellbook_merchant" else 2
-        chosen_spell_keys = available_keys[:count]
+        chosen_spells = learnable_spells[:count]
+        proc_tier = random.choice((2, 3))
+        chosen_spells.append(generate_procedural_spell(scenario=scen_key, tier=proc_tier))
 
-        for s_key in chosen_spell_keys:
-            sp = all_spells[s_key]
-            tier = sp.get("tier", 3)
-            tier_prefix = "Grimoire" if tier == 1 else ("Tome" if tier == 2 else "Spellbook")
+        for sp in chosen_spells:
+            tier = int(sp.get("tier", 3) or 3)
             sp_price = 80 if tier == 3 else (300 if tier == 2 else 1200)
-            spell_meta = {
-                "item_type": "Spellbook",
-                "spell_id": sp.get("id", s_key),
-                "spell_name": sp["name"],
-                "discipline": sp.get("discipline", "attack"),
-                "school": sp.get("school", "Evocation"),
-                "tier": tier,
-                "damage_type": sp.get("damage_type", "magical"),
-                "is_spellbook": True,
-                "tags": sp.get("tags", [sp.get("school", "Evocation"), f"Tier {tier}"]),
-            }
-            stock.append({
-                "name": f"{tier_prefix}: {sp['name']}",
-                "item_type": "Spellbook",
-                "description": f"Teaches {sp['name']} ({sp.get('tier_name', 'Basic')} {sp.get('discipline', 'attack').title()} Magic). Consumed on read.",
-                "price": sp_price,
-                "quantity": 1,
-                "tier": tier,
-                "metadata": spell_meta,
-                "effect": f"[SPELLBOOK_JSON]{json.dumps(spell_meta)}"
-            })
+            stock.append(
+                format_spellbook_item_for_spell(
+                    sp,
+                    scenario=scen_key,
+                    price=sp_price,
+                    quantity=1,
+                )
+            )
 
     stock = _apply_anomalous_shop_overlays(
         stock,
@@ -1226,6 +1847,8 @@ async def generate_merchant_shop(
                 intro_text = f"{hookup_note} {intro_text}".strip()
             else:
                 intro_text = f"{intro_text.rstrip()} {hookup_note}".strip()
+
+    stock = deduplicate_shop_names(stock, scen_key)
 
     out_shop = {
         "intro_narrative": intro_text,
@@ -1327,10 +1950,26 @@ async def generate_faction_quartermaster_shop(faction: dict, session: dict) -> d
         result = namegen.resolve_tokens_deep(result, scenario=scen_key)
     else:
         q_stock = []
+        qm_level = max(1, int((session or {}).get("party_level") or (session or {}).get("level") or 4))
         for slot in ["Main Weapon", "Armor", "Accessory 1"]:
-            eq = _generate_biased_equipment(scen_key, slot, 2, priv_bonus_qm, qm_ctx)
+            eq = _generate_biased_equipment(scen_key, slot, None, priv_bonus_qm, qm_ctx, party_level=qm_level)
             if eq:
                 q_stock.append(eq)
+        if scenario_data.is_anomalous_incursions_scenario(scen_key):
+            from mechanics.characters.rosters.origin_mode import is_child_player_profile
+
+            q_stock.extend(
+                _build_venue_consumable_stock(
+                    "anomalous_quartermaster",
+                    scen_key=scen_key,
+                    party_level=qm_level,
+                    location=str((session or {}).get("current_location") or ""),
+                    is_nsfw=bool(scenario_data.is_nsfw_scenario(scen_key)),
+                    is_child_player=is_child_player_profile(session if isinstance(session, dict) else {}),
+                    priv_bonus=priv_bonus_qm,
+                    faction_element_bias=tuple(qm_ctx.get("faction_element_bias") or ()),
+                )
+            )
         if fac_arch == "private_agency_1":
             intro_str = f"The {faction_name} ordnance officer verifies your biometric clearance and unlocks a backlit vault case of smart-linked equipment."
         elif fac_arch == "private_agency_2":
@@ -1352,9 +1991,12 @@ async def generate_faction_quartermaster_shop(faction: dict, session: dict) -> d
             continue
         it_name = truncate_display_text(str(entry["name"]), DISPLAY_TITLE_MAX_LEN)
         it_type = str(entry.get("item_type", "Item"))[:30]
-        if scenario_data.is_anomalous_incursions_scenario(scen_key) and (
-            it_type.lower() == "spellbook"
-            or any(it_name.lower().startswith(p) for p in ("spellbook:", "grimoire:", "tome:", "scroll:"))
+        if _is_disallowed_spellbook_stock(
+            scen_key,
+            it_type,
+            it_name,
+            str(entry.get("effect") or ""),
+            entry.get("metadata"),
         ):
             continue
         try:
@@ -1372,7 +2014,13 @@ async def generate_faction_quartermaster_shop(faction: dict, session: dict) -> d
             "price": price,
             "quantity": 1 if fac_arch == "monastic_order" else quantity,
         }
-        for keep_k in ("effect", "metadata", "slot", "slot_cost", "tier"):
+        for keep_k in (
+            "effect", "metadata", "slot", "slot_cost", "tier",
+            "schema_version", "archetype_id", "consumable_role", "combat_usable",
+            "buff_slot", "taste_tags", "purpose_tags", "effect_tags",
+            "hp_restore", "mp_restore", "buffs", "cure_status", "inflict_status",
+            "damage", "secondary_trait", "element", "tags",
+        ):
             if entry.get(keep_k) is not None:
                 qm_item[keep_k] = entry[keep_k]
         stock.append(qm_item)
@@ -1384,6 +2032,7 @@ async def generate_faction_quartermaster_shop(faction: dict, session: dict) -> d
         session=session if isinstance(session, dict) else None,
         is_quartermaster=True,
     )
+    stock = deduplicate_shop_names(stock, scen_key)
     out_qm = {
         "intro_narrative": truncate_display_text(str(result.get("intro_narrative", f"The {faction_name} quartermaster nods at you.")), DISPLAY_DESC_MAX_LEN),
         "stock": stock,

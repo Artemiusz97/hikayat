@@ -1117,6 +1117,9 @@ def generate_past_intimate_history(
     preferred_ex_partners: Optional[List[Dict[str, Any]]] = None,
     existing_partner_name: str = "",
     existing_partner_role: str = "",
+    age_group: str = "",
+    traits: Optional[List[Any]] = None,
+    intimate_dynamic: str = "",
 ) -> Optional[Dict[str, Any]]:
     """
     Generates a structured past intimate history record with 4-tier scaling across
@@ -1131,6 +1134,11 @@ def generate_past_intimate_history(
 
     if i_state in ("virgin", "unknown", "") and o_state in ("inexperienced", "unknown", "none", "") and m_state in ("inexperienced", "unknown", "none", "") and a_state in ("inexperienced", "unknown", "none", ""):
         return None
+    if str(age_group or "").strip().lower() == "child":
+        return None
+
+    from mechanics.social.relationships.partner_demographics import roll_partner_demographic_and_role
+    eff_subj_age_group = str(age_group or "").strip().lower() or "young_adult"
 
     raw_g = str(gender or "").strip().lower()
     is_char_male = is_male_gender(raw_g)
@@ -1188,9 +1196,23 @@ def generate_past_intimate_history(
             pref_p = preferred_ex_partners[p_idx]
             partner_name = str(pref_p.get("name") or "").strip() or generate_past_partner_name(scenario=scenario, partner_gender=partner_gender, hash_val=p_hash)
             role = strip_partner_context_from_role(str(pref_p.get("role") or "").strip() or generate_past_partner_role(scenario=scenario, hash_val=p_hash))
+            rolled_demo = None
+            partner_age_group = str(pref_p.get("age_group") or "").strip().lower()
         else:
+            rolled_demo = roll_partner_demographic_and_role(
+                eff_subj_age_group,
+                openness=openness,
+                traits=list(traits or ()),
+                intimate_dynamic=intimate_dynamic,
+                partner_context="secret_affair" if (has_affair and p_idx >= 1) else "ex_partner",
+                scenario=scenario,
+                hash_val=p_hash,
+            )
             partner_name = generate_past_partner_name(scenario=scenario, partner_gender=partner_gender, hash_val=p_hash)
-            role = strip_partner_context_from_role(generate_past_partner_role(scenario=scenario, hash_val=p_hash))
+            role = strip_partner_context_from_role(
+                (rolled_demo["role"] if rolled_demo else "") or generate_past_partner_role(scenario=scenario, hash_val=p_hash)
+            )
+            partner_age_group = (rolled_demo["age_group"] if rolled_demo else eff_subj_age_group)
 
         is_this_affair = has_affair and p_idx >= 1
         if is_this_affair:
@@ -1537,12 +1559,15 @@ def generate_past_intimate_history(
 
         for _ev_added in structured_events[partner_ev_start:]:
             _ev_added["narrative_summary"] = entry
+            if partner_age_group:
+                _ev_added["partner_age_group"] = partner_age_group
 
         entries.append(entry)
         partners_data.append({
             "partner_name": partner_name,
             "partner_role": role_label,
             "partner_context": partner_context,
+            "partner_age_group": partner_age_group,
             "count": count,
             "is_affair": is_this_affair
         })

@@ -23,7 +23,7 @@ from .roster_tags import (
     derive_age_group,
     is_adult_age_group,
     is_school_scenario,
-    is_youth_age_group,
+    is_student_age_group,
     normalize_age_group,
 )
 
@@ -166,6 +166,9 @@ _STUDENT_ROLE_EXEMPTION_RE = re.compile(
     r"\b("
     r"student council|class rep|class representative|peer counselor|peer tutor|"
     r"club president|club vice[- ]president|club captain|team captain|varsity captain|"
+    r"varsity\s+(?:swim|track|basketball|soccer|volleyball|tennis|badminton|kendo|martial\s+arts|baseball|football)\s+(?:captain|co[- ]captain|guard|forward|center|lead)|"
+    r"archery\s*(?:&|and)\s*kendo\s+co[- ]captain|"
+    r"drama\s+senior\s+director|occult\s+mystery\s+investigator|"
     r"vice[- ]captain|club officer|robotics|lab monitor|audio tech|newspaper|journalism|"
     r"exchange student|transfer student|part[- ]time"
     r")\b",
@@ -270,7 +273,7 @@ def is_teen_student_civilian(npc: Mapping[str, Any] | None, *, scen_key: str = "
         return False
     basic = _parse_basic(npc)
     age_grp = normalize_age_group(npc.get("age_group") or basic.get("age_group"))
-    if is_youth_age_group(age_grp):
+    if is_student_age_group(age_grp):
         return True
     grade = str(npc.get("grade") or basic.get("grade") or npc.get("standing") or "").strip().lower()
     if grade in _STUDENT_GRADES_LOWER:
@@ -284,8 +287,52 @@ def is_teen_student_civilian(npc: Mapping[str, Any] | None, *, scen_key: str = "
         return False
     if scen_key and is_school_scenario(scen_key):
         role = str(npc.get("role") or basic.get("role") or basic.get("occupation") or "").strip()
-        return is_youth_age_group(derive_age_group(grade=grade, role=role, social_role_type=srt, scen_key=scen_key))
+        return is_student_age_group(derive_age_group(grade=grade, role=role, social_role_type=srt, scen_key=scen_key))
     return False
+
+
+_PROHIBITED_NIGHTLIFE_MODIFIER_RE = re.compile(
+    r"\b(cocktail|wine|whiskey|vodka|sake|beer|liquor|alcohol|pub|hostess|strip|escort|cabaret|erotic|adult|karaoke|nightclub|brothel|casino|speakeasy|tavern)\b",
+    re.IGNORECASE,
+)
+
+
+def collect_excluded_special_agent_keys(
+    session_id: int,
+    session: Mapping[str, Any] | None = None,
+) -> tuple[set[str], set[str]]:
+    """Collect lowercase IDs, slugs, and names of all Special Agents (incl. AHS's 20 Student Special Agents)."""
+    import db
+    from db.social.roster_adapters import slugify_npc_id
+
+    excl_ids: set[str] = set()
+    excl_names: set[str] = set()
+    raw_agents: list[Any] = []
+    if isinstance(session, Mapping):
+        if isinstance(session.get("anomalous_agent_roster"), list):
+            raw_agents.extend(session["anomalous_agent_roster"])
+        extra = session.get("extra")
+        if isinstance(extra, Mapping) and isinstance(extra.get("anomalous_agent_roster"), list):
+            raw_agents.extend(extra["anomalous_agent_roster"])
+    if not raw_agents and int(session_id or 0) > 0:
+        raw_agents.extend(db.get_anomalous_agent_roster(int(session_id)) or [])
+
+    for ag in raw_agents:
+        if not isinstance(ag, Mapping) or not is_special_agent_npc(ag):
+            continue
+        raw_id = str(ag.get("npc_id") or "").strip().lower()
+        if raw_id:
+            excl_ids.add(raw_id)
+            slug_id = slugify_npc_id(raw_id)
+            if slug_id:
+                excl_ids.add(slug_id)
+        raw_name = str(ag.get("name") or "").strip().lower()
+        if raw_name:
+            excl_names.add(raw_name)
+            slug_nm = slugify_npc_id(raw_name)
+            if slug_nm:
+                excl_ids.add(slug_nm)
+    return excl_ids, excl_names
 
 
 def is_prohibited_teen_civilian_workplace(
@@ -305,17 +352,34 @@ def is_prohibited_teen_civilian_workplace(
     probe = f"{venue_name or ''} {faction_name or ''} {nid}".lower()
     if "student council office" in probe:
         return False
-    if any(tok in probe for tok in _PROHIBITED_WORKPLACE_KEYWORDS):
+    probe_safe = (
+        probe
+        if _PROHIBITED_NIGHTLIFE_MODIFIER_RE.search(probe)
+        else re.sub(
+            r"\b(?:tea|coffee|bakery|cafe|café|game)\s+(?:lounge|bar)\b",
+            " ",
+            probe,
+        )
+    )
+    if any(tok in probe_safe for tok in _PROHIBITED_WORKPLACE_KEYWORDS):
         return True
-    if re.search(r"\b(police|fire)\s+station\b", probe) or re.search(r"\bbar\b", probe):
+    if re.search(r"\b(police|fire)\s+station\b", probe_safe) or re.search(r"\bbar\b", probe_safe):
         return True
     return False
 
 
-def is_allowed_teen_part_time_venue(node_id: str = "", venue_name: str = "", role: str = "") -> bool:
-    """True ONLY for everyday student-friendly commercial part-time venues."""
+def is_allowed_teen_part_time_venue(
+    node_id: str = "",
+    venue_name: str = "",
+    role: str = "",
+    *,
+    allow_from_blueprint: bool = False,
+) -> bool:
+    """True for everyday student-friendly commercial part-time venues (or blueprint-approved non-prohibited slots)."""
     if is_prohibited_teen_civilian_workplace(node_id, venue_name):
         return False
+    if allow_from_blueprint:
+        return True
     probe = f"{node_id or ''} {venue_name or ''} {role or ''}".lower()
     if not probe.strip():
         return False

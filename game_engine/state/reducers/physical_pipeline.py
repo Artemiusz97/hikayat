@@ -707,6 +707,11 @@ def _reduce_physical_state_and_memories(
     )
     apply_location_and_wardrobe_setup(pctx)
     merge_and_ground_scene_actors(pctx)
+    _raw_meta_actors = pctx.phys_updates.get("actors") if isinstance(pctx.phys_updates, dict) else None
+    if isinstance(_raw_meta_actors, dict):
+        for _mk, _mv in _raw_meta_actors.items():
+            if isinstance(_mv, dict) and str(_mv.get("posture") or "").strip():
+                pctx.meta_pose_actors.add(str(_mk).strip().lower())
     _meta_cloth_pairs = _apply_guarded_meta_clothing_updates(pctx)
     _apply_player_action_and_prose_continuity(pctx, _meta_cloth_pairs)
     apply_combat_focus_exclusion(pctx)
@@ -736,9 +741,11 @@ def _reduce_physical_state_and_memories(
         nodes_by_id=pctx.nodes_by_id,
     )
 
+    if isinstance(pctx.session, dict):
+        pctx.session["physical_state"] = pctx.updated_phys
+        if "_physical_state" in pctx.session:
+            pctx.session["_physical_state"] = pctx.updated_phys
     if deferred_tail_writes is not None:
-        if isinstance(pctx.session, dict):
-            pctx.session["physical_state"] = pctx.updated_phys
         deferred_tail_writes.append(("physical_state", (pctx.session_id, pctx.updated_phys)))
         if pctx.stage_cover_dirty and pctx.session_id and isinstance(pctx.session, dict):
             _st_copy = pctx.session.get("scene_stage_state")
@@ -766,3 +773,11 @@ def _reduce_physical_state_and_memories(
     from mechanics.intimacy.desire_room import is_session_in_desire_room
     if not is_session_in_combat_sim(pctx.session) and not is_session_in_desire_room(pctx.session):
         _commit_post_physical_commitments_and_memories(pctx)
+        if pctx.session_id and int(pctx.w_new_day or 1) > int(pctx.w_old_day or 1):
+            from mechanics.social.factions.factions_engine import process_faction_succession_on_day_rollover
+            _succ_turn = _resolve_current_turn_1based(pctx.session, pctx.outcome, ctx=pctx.ctx)
+            process_faction_succession_on_day_rollover(
+                int(pctx.session_id),
+                new_day=int(pctx.w_new_day),
+                turn_number=_succ_turn,
+            )

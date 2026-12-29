@@ -533,8 +533,9 @@ def join_or_transfer_anomalous_faction(
         save_anomalous_faction_state(session_id, state, user_id=user_id)
         extra_notes = _cleanup_post_transfer(arch)
         try:
+            from mechanics.narrative.quests.prologue_compiler import is_bounty_board_locked_for_prologue
             cur_day = int(sess.get("current_day", 1) or 1)
-            if sess.get("id"):
+            if sess.get("id") and not is_bounty_board_locked_for_prologue(sess):
                 from mechanics.narrative.quests.bounty import dispatch_anomalous_mandatory_daily_bounty
                 mand_q = dispatch_anomalous_mandatory_daily_bounty(
                     session_id=session_id,

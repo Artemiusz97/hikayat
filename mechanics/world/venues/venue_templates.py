@@ -1,7 +1,9 @@
 """
-Static Venue Staff Role Templates, Role Slot-Fill Compatibility Rules, and Crowd Flavor Tables.
+Fallback Venue Staff Role Templates, Role Slot-Fill Compatibility Rules, and Crowd Flavor Tables.
 
 Pure data module with zero DB calls, zero RNG, and zero side effects.
+Keyword tables (`VENUE_ROLE_TEMPLATES`, `ROLE_SLOT_FILL_SPECS`, `select_venue_template`) are kept
+strictly as fallback helpers consumed by `mechanics/world/venues/slot_resolver.py` for untagged nodes.
 All runtime orchestration and persistence live in `mechanics/world/venues/venue_seeder.py`.
 """
 from __future__ import annotations
@@ -9,6 +11,34 @@ from __future__ import annotations
 import json
 import re
 from typing import Any, Mapping
+
+
+_AMBIGUOUS_WORD_BOUNDARY_KEYWORDS: frozenset[str] = frozenset({
+    "bar", "pub", "inn", "club", "mall", "shop", "store", "gate", "park", "er", "hq",
+})
+
+_WORD_BOUNDARY_PATTERNS: dict[str, re.Pattern[str]] = {
+    kw: re.compile(rf"\b{re.escape(kw)}\b", re.IGNORECASE)
+    for kw in _AMBIGUOUS_WORD_BOUNDARY_KEYWORDS
+}
+
+
+def _has_keyword_match(text: str, keywords: tuple[str, ...]) -> bool:
+    """Match keywords safely, using word boundaries for short/ambiguous tokens (e.g., bar/pub/inn/mall/shop/store/er)."""
+    low = str(text or "").strip().lower()
+    if not low:
+        return False
+    for kw in keywords:
+        tok = str(kw or "").strip().lower()
+        if not tok:
+            continue
+        pat = _WORD_BOUNDARY_PATTERNS.get(tok)
+        if pat is not None:
+            if pat.search(low) is not None:
+                return True
+        elif tok in low:
+            return True
+    return False
 
 
 NON_STAFFABLE_EXACT_IDS: frozenset[str] = frozenset({"zone_residential_abstract"})
@@ -45,10 +75,11 @@ HOSPITALITY_OUTPOST_OVERRIDE_KEYWORDS: tuple[str, ...] = (
 )
 
 STAFFED_VENUE_OVERRIDE_KEYWORDS: tuple[str, ...] = (
-    "shop", "store", "market", "bazaar", "plaza", "mall", "kiosk", "vending",
+    "shop", "bookshop", "pawnshop", "store", "bookstore", "drugstore", "market", "bazaar", "plaza", "mall", "kiosk", "vending",
     "cafe", "café", "bakery", "library", "clinic", "hospital", "infirmary",
     "pharmacy", "guild", "guardhouse", "watchpost", "security desk", "tavern",
     "inn", "bar", "pub", "club", "shrine", "temple", "office", "station",
+    "hq", "headquarters", "precinct", "bureau", "town hall",
     "blacksmith", "smithy", "forge", "apothecary", "restaurant", "diner",
     "konbini", "convenience", "cafeteria",
     "armory", "ordnance", "requisition", "quartermaster", "outfitter",
@@ -409,13 +440,13 @@ _SCENARIO_FLAVOR_ALIASES: dict[str, str] = {
 }
 
 
-def parse_node_state(node: dict[str, Any] | None) -> dict[str, Any]:
+def parse_node_state(node: Mapping[str, Any] | None) -> dict[str, Any]:
     """Decode `node['state_json']` (str or dict) cleanly into a dict."""
-    if not isinstance(node, dict):
+    if not isinstance(node, Mapping):
         return {}
     raw = node.get("state_json")
-    if isinstance(raw, dict):
-        return raw
+    if isinstance(raw, Mapping):
+        return dict(raw)
     if isinstance(raw, str) and raw.strip():
         try:
             parsed = json.loads(raw)
@@ -424,7 +455,7 @@ def parse_node_state(node: dict[str, Any] | None) -> dict[str, Any]:
         except (ValueError, TypeError):
             pass
     alt = node.get("state")
-    return alt if isinstance(alt, dict) else {}
+    return dict(alt) if isinstance(alt, Mapping) else {}
 
 
 def _check_node_kw_flag(location_name: str, node: dict[str, Any] | None, state_keys: tuple[str, ...], keywords: tuple[str, ...]) -> bool:
@@ -433,7 +464,7 @@ def _check_node_kw_flag(location_name: str, node: dict[str, Any] | None, state_k
         return True
     node_name = str((node or {}).get("name") or "").strip().lower()
     combined = f"{node_name} {str(location_name or '').strip().lower()}"
-    return any(kw in combined for kw in keywords)
+    return _has_keyword_match(combined, keywords)
 
 
 def is_kiosk_location(location_name: str, node: dict[str, Any] | None = None) -> bool:
@@ -451,12 +482,11 @@ def is_24h_venue_for_slot_fill(location_name: str, node: dict[str, Any] | None =
     return _check_node_kw_flag(location_name, node, ("is_24h_station",), SLOT_FILL_24H_KEYWORDS)
 
 
-def is_node_staffable(node: dict[str, Any] | None, scen_key: str = "fantasy") -> bool:
+def is_node_staffable(node: Mapping[str, Any] | None, scen_key: str = "fantasy") -> bool:
     """Determine whether a world_nodes row represents a staffable venue rather than wilderness or private housing."""
-    _ = scen_key
-    if not isinstance(node, dict):
+    if not isinstance(node, Mapping):
         return False
-    node_id = str(node.get("node_id") or "").strip().lower()
+    node_id = str(node.get("node_id") or node.get("id") or "").strip().lower()
     name = str(node.get("name") or "").strip().lower()
     category = str(node.get("category") or "").strip().lower()
     node_type = str(node.get("node_type") or "").strip().upper()
@@ -466,6 +496,23 @@ def is_node_staffable(node: dict[str, Any] | None, scen_key: str = "fantasy") ->
         return False
     if bool(state_json.get("is_player_residence") or state_json.get("unstaffed")):
         return False
+
+    raw_profile = state_json.get("venue_profile")
+    profile_key = str(raw_profile).strip().lower() if raw_profile is not None else ""
+    raw_npc_slots = state_json.get("npc_slots")
+    if profile_key == "none":
+        return False
+    if profile_key or (isinstance(raw_npc_slots, Mapping) and bool(raw_npc_slots)):
+        from mechanics.world.venues.slot_resolver import resolve_node_slot_blueprint
+
+        blueprint = resolve_node_slot_blueprint(node, scen_key=scen_key)
+        if blueprint.get("source") == "none":
+            return False
+        if "staff_slots" in blueprint and (
+            profile_key or (isinstance(raw_npc_slots, Mapping) and isinstance(raw_npc_slots.get("staff_slots"), list))
+        ):
+            return bool(blueprint.get("staff_slots"))
+
     if any(kw in name for kw in PRIVATE_RESIDENCE_KEYWORDS):
         return False
     if (
@@ -507,18 +554,20 @@ def is_node_staffable(node: dict[str, Any] | None, scen_key: str = "fantasy") ->
             if spec is not None and spec.get("site_type") != "theme_park_night":
                 return False
 
-    has_hospitality = any(kw in name for kw in HOSPITALITY_OUTPOST_OVERRIDE_KEYWORDS)
-    has_staffed_kw = any(kw in name for kw in STAFFED_VENUE_OVERRIDE_KEYWORDS)
+    has_hospitality = _has_keyword_match(name, HOSPITALITY_OUTPOST_OVERRIDE_KEYWORDS)
+    has_staffed_kw = _has_keyword_match(name, STAFFED_VENUE_OVERRIDE_KEYWORDS)
 
     if any(kw in name for kw in WILDERNESS_DUNGEON_KEYWORDS) and not (has_hospitality or has_staffed_kw):
         return False
     if category in ("wilderness", "residential") and not (has_hospitality or has_staffed_kw):
         return False
-    if any(kw in name for kw in UNSTAFFED_SUBAREA_KEYWORDS) and not has_staffed_kw:
+    if node_type == "ROOM" and _has_keyword_match(name, UNSTAFFED_SUBAREA_KEYWORDS) and not has_staffed_kw:
         return False
     if node_type == "ZONE" and not (has_staffed_kw or category == "commercial"):
         return False
-    return category in ("commercial", "civic", "academic") or has_hospitality or has_staffed_kw or node_type == "FACILITY"
+    if node_type == "FACILITY":
+        return category == "commercial" or has_hospitality or has_staffed_kw
+    return category in ("commercial", "civic", "academic") or has_hospitality or has_staffed_kw
 
 
 def _adapt_archetypes_for_scenario(archetypes: tuple[str, ...], scen_key: str, venue_name: str) -> tuple[str, ...]:
@@ -554,7 +603,7 @@ def select_venue_template(
     force_24h = is_24h_venue_for_seeding(location_name, node=node)
 
     template_key = "general_shop"
-    if any(k in low for k in ("bazaar", "grand market", "central market", "market plaza", "shopping mall", "commercial district", "town square", "trade hub", "marketplace", "plaza", "mall")):
+    if _has_keyword_match(low, ("bazaar", "grand market", "central market", "market plaza", "shopping mall", "commercial district", "town square", "trade hub", "marketplace", "plaza", "mall")):
         template_key = "bazaar_hub_school" if sk in ("high_school_drama", "slice_of_life") else "bazaar_hub"
     elif any(k in low for k in ("konbini", "convenience", "mini-mart", "minimart")):
         template_key = "convenience_konbini"
@@ -579,7 +628,7 @@ def select_venue_template(
         template_key = "library_archive"
     elif any(k in low for k in ("cafe", "café", "coffee", "bakery", "bistro", "diner", "restaurant", "ramen", "tea house", "cafeteria", "canteen", "espresso", "pour-over", "roastery", "kitchenette")):
         template_key = "cafe_restaurant"
-    elif any(k in low for k in ("tavern", "inn", "pub", "alehouse", "nightclub", "lounge", "roadhouse", "taproom")) or " bar" in f" {low}":
+    elif _has_keyword_match(low, ("tavern", "inn", "pub", "alehouse", "nightclub", "lounge", "roadhouse", "taproom", "bar")):
         template_key = "tavern_inn"
     elif any(k in low for k in ("tailor", "clothing", "clothes", "boutique", "fashion", "apparel", "accessories", "gift shop")):
         template_key = "clothing_boutique"
@@ -615,7 +664,9 @@ MULTI_WING_HUB_NODE_IDS: frozenset[str] = frozenset({
     "loc_general_hospital", "loc_theme_park", "loc_eastern_temple",
     "loc_botanical_zoo", "loc_cult_sanctum_hq", "loc_clandestine_syndicate_hq",
     "fac_agency_residence", "fac_temple_residence",
-    "loc_hidden_kitsune_village", "loc_hidden_bunian_village",
+    "loc_hidden_kitsune_village", "loc_hidden_bunian_village", "loc_hidden_ghoul_village",
+    "loc_school_academic", "loc_school_courtyard", "loc_school_athletics",
+    "loc_school_clubs", "loc_student_council_facility", "loc_drama_club_facility",
 })
 
 
@@ -656,7 +707,9 @@ def resolve_slot_fill_role_spec(
     matched_key = ""
     matched_spec: dict[str, Any] | None = None
     for role_key, spec in ROLE_SLOT_FILL_SPECS.items():
-        if req_low == role_key or any(alias in req_low or req_low in alias for alias in spec["aliases"]):
+        if req_low == role_key or any(
+            re.search(rf"\b{re.escape(alias)}\b", req_low) for alias in spec["aliases"]
+        ):
             matched_key = role_key
             matched_spec = spec
             break

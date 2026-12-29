@@ -3,7 +3,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 import asyncio
 from collections import deque
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 import inspect
 import json
@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field, field_validator
 
 import db
 from db import adb
+import game_engine
 from mechanics.system import skill_check
 from mechanics.system.text_bounds import (
     CALENDAR_PIN_TEXT_MAX,
@@ -933,12 +934,16 @@ def enrich_choices_with_odds(
     inv: list | None = None,
 ) -> list:
     """Enriches scene choices with calculated success_pct, chance, odds_breakdown, action_lens, and action icons."""
+    from content.scenario_data import is_non_combat_scenario
     from game_engine import (
         get_choice_quest_icon as _get_choice_quest_icon,
         get_choice_skill_emoji as _get_choice_skill_emoji,
         get_choice_emoji as _get_choice_emoji,
     )
+    from mechanics.attributes import evaluate_attribute_passives, evaluate_choice_odds
+    from mechanics.combat.attributes import compute_effective_special_modifiers
     from mechanics.stealth import compute_choice_stealth_odds
+    from services.turn.prepare import resolve_choice_check_edge
 
     if user_settings is None and user_id:
         user_settings = db.get_settings(user_id)
@@ -951,20 +956,96 @@ def enrich_choices_with_odds(
     if inv is None and char and choices and isinstance(session, dict):
         inv = db.get_inventory(user_id, char=char) or []
 
-    luck_val = 1
+    eff_luck_val = 1
+    equipped_inv: List[Mapping[str, Any]] = []
+    parsed_statuses: List[Any] = []
+    spec_mods: Dict[str, Any] = {}
+    eff_stats_map: Dict[str, int] = {}
+    check_edges: Dict[str, int] = {}
+    sf_pen_cap: Optional[int] = None
+    nc_mods: Dict[str, Any] = {}
+
+    scen = (
+        (session.get("scenario") if isinstance(session, Mapping) else None)
+        or (char.get("scenario") if isinstance(char, Mapping) else None)
+        or "fantasy"
+    )
+    is_nc = is_non_combat_scenario(scen)
+
     if isinstance(char, dict):
-        luck_col = db.STAT_COLUMN.get("LUK", "luk")
-        try:
-            luck_val = int(char.get(luck_col, char.get("luk", 1)) or 1)
-        except (TypeError, ValueError):
-            luck_val = 1
+        equipped_inv = [
+            it
+            for it in (inv or [])
+            if isinstance(it, Mapping)
+            and (
+                bool(it.get("equipped") or it.get("is_equipped"))
+                if ("equipped" in it or "is_equipped" in it)
+                else True
+            )
+        ]
+        sc_bonuses = char.get("spirit_court_stat_bonuses") or (
+            session.get("spirit_court_stat_bonuses") if isinstance(session, Mapping) else None
+        )
+        dom_bonuses = (
+            session.get("domain_stat_bonuses") or session.get("_domain_stat_bonuses")
+            if isinstance(session, Mapping)
+            else None
+        )
+        seasonal_ctx = (
+            session.get("seasonal_mechanics_context")
+            if isinstance(session, Mapping) and isinstance(session.get("seasonal_mechanics_context"), Mapping)
+            else {}
+        )
+        p_comf = seasonal_ctx.get("player_comfort") if isinstance(seasonal_ctx.get("player_comfort"), Mapping) else {}
+        wx_mods = (
+            (session.get("weather_check_modifiers") if isinstance(session, Mapping) else None)
+            or p_comf.get("check_modifiers")
+        )
+        fest_cha = int(
+            (session.get("festival_cha_bonus") if isinstance(session, Mapping) else None)
+            or p_comf.get("festival_cha_bonus")
+            or 0
+        )
+
+        spec_mods = compute_effective_special_modifiers(
+            char,
+            equipped_inv,
+            weather_check_modifiers=wx_mods,
+            festival_cha_bonus=fest_cha,
+            spirit_court_bonuses=sc_bonuses,
+            domain_bonuses=dom_bonuses,
+        )
+        base_stats_map = dict(spec_mods.get("base") or {})
+        eff_stats_map = dict(spec_mods.get("effective") or {})
+        eff_luck_val = max(1, int(eff_stats_map.get("LUK", 1) or 1))
+        attr_passives = evaluate_attribute_passives(
+            eff_stats_map,
+            base_stats_map,
+            actor_role="player",
+            is_non_combat=is_nc,
+        )
+        check_edges = dict(attr_passives.get("check_edges") or {})
+        nc_mods = attr_passives.get("non_combat_mods") or {}
+        raw_sf_cap = int(nc_mods.get("study_fatigue_penalty_cap", -10))
+        sf_pen_cap = raw_sf_cap if raw_sf_cap > -10 else None
+
+        raw_se = char.get("status_effects")
+        if isinstance(raw_se, str):
+            parsed_statuses = _parse_status_effects_list(raw_se)
+            if not parsed_statuses and raw_se.strip() and not raw_se.strip().startswith("["):
+                parsed_statuses = [raw_se.strip()]
+        elif isinstance(raw_se, (list, tuple, set)):
+            parsed_statuses = list(raw_se)
+        elif raw_se:
+            parsed_statuses = [raw_se]
 
     enriched = []
     for c in (choices or []):
         if not isinstance(c, dict):
             continue
         choice_copy = dict(c)
-        stat = str(c.get("stat", "STR") or "STR").upper()
+        stat = str(c.get("stat", "STR") or "STR").strip().upper()
+        stat_key = "LUK" if stat == "LUCK" else stat
         req = c.get("requirement", 5)
         try:
             req_int = int(req) if req is not None else 5
@@ -972,7 +1053,7 @@ def enrich_choices_with_odds(
             req_int = 5
 
         if char:
-            stat_val = char.get(db.STAT_COLUMN.get(stat, "str_"), 1)
+            stat_val = char.get(db.STAT_COLUMN.get(stat_key, "str_"), 1)
             raw_hit = c.get("hit_chance")
             hit_override: int | None = None
             if raw_hit is not None:
@@ -981,17 +1062,14 @@ def enrich_choices_with_odds(
                 except (TypeError, ValueError):
                     hit_override = None
 
-            is_free_choice = stat in ("NONE", "FREE", "ITEM") or (req_int <= 0 and hit_override is None)
+            is_free_choice = stat_key in ("NONE", "FREE", "ITEM") or (req_int <= 0 and hit_override is None)
             if is_free_choice:
                 pct = hit_override if hit_override is not None else 100
                 choice_copy.pop("odds_breakdown", None)
             else:
                 is_hit_chance = hit_override is not None
                 stealth_pct = None
-                if is_hit_chance:
-                    pct = hit_override
-                    is_stealth_odds = False
-                else:
+                if not is_hit_chance:
                     stealth_pct = (
                         compute_choice_stealth_odds(
                             session,
@@ -1003,32 +1081,65 @@ def enrich_choices_with_odds(
                         if isinstance(session, dict) and check_mode in ("off", "", None)
                         else None
                     )
-                    is_stealth_odds = stealth_pct is not None
-                    if is_stealth_odds:
-                        pct = int(stealth_pct)
-                        agi_col = db.STAT_COLUMN.get("AGI", "agi")
-                        stat_val = char.get(agi_col, char.get("agi_", stat_val))
-                    else:
-                        rate = skill_check.success_chance(stat_val, req_int, check_mode=check_mode)
-                        pct = int(round(rate))
-
-                crit_succ_pct, crit_fail_pct = skill_check.compute_effective_crit_slivers(
-                    pct, luck_val, check_mode=check_mode
+                is_stealth_odds = (stealth_pct is not None) and not is_hit_chance
+                eff_key = "AGI" if is_stealth_odds else stat_key
+                edge_extra = (
+                    0
+                    if (is_hit_chance or is_stealth_odds)
+                    else resolve_choice_check_edge(
+                        choice_copy,
+                        eff_key,
+                        check_edges,
+                        extra_category=str(
+                            choice_copy.get("action_category")
+                            or choice_copy.get("social_category")
+                            or ""
+                        ),
+                    )
                 )
-                try:
-                    stat_num = int(stat_val or 0)
-                except (TypeError, ValueError):
-                    stat_num = 0
+                if is_hit_chance or is_stealth_odds or check_mode in (
+                    "always_success",
+                    "always_crit_success",
+                    "always_fail",
+                    "always_crit_fail",
+                ):
+                    bonus_pct = 0
+                else:
+                    bonus_pct = skill_check.get_status_check_bonus_pct(
+                        parsed_statuses,
+                        eff_key,
+                        equipped_items=equipped_inv,
+                        end_study_fatigue_cap=sf_pen_cap,
+                    )
+
+                odds = evaluate_choice_odds(
+                    char,
+                    choice_copy,
+                    effective_stats=eff_stats_map,
+                    bonus_entries=(spec_mods.get("breakdown") or {}).get(eff_key, ()),
+                    status_bonus_pct=bonus_pct,
+                    edge_extra=edge_extra,
+                    stealth_pct=stealth_pct,
+                    check_mode=check_mode,
+                    luck_override=eff_luck_val,
+                    zero_crit_fail_at_50=bool(nc_mods.get("zero_crit_fail_at_50_pct_odds")),
+                )
+                pct = int(odds["chance"])
+                stat_val = int(odds["effective_stat"])
                 choice_copy["odds_breakdown"] = {
-                    "stat": "AGI" if is_stealth_odds else stat,
-                    "stat_value": stat_num,
-                    "requirement": req_int,
+                    "stat": odds["stat"],
+                    "stat_value": stat_val,
+                    "base_stat": int(odds["base_stat"]),
+                    "effective_stat": stat_val,
+                    "requirement": int(odds["requirement"]),
                     "chance": pct,
-                    "crit_success_pct": round(float(crit_succ_pct), 1),
-                    "crit_fail_pct": round(float(crit_fail_pct), 1),
-                    "is_stealth": is_stealth_odds,
-                    "stealth_pct": int(stealth_pct) if is_stealth_odds else None,
-                    "is_hit_chance": is_hit_chance,
+                    "bonuses": list(odds["bonuses"]),
+                    "crit_success_pct": float(odds["crit_success_pct"]),
+                    "crit_fail_pct": float(odds["crit_fail_pct"]),
+                    "is_stealth": bool(odds["is_stealth"]),
+                    "stealth_pct": odds["stealth_pct"],
+                    "is_hit_chance": bool(odds["is_hit_chance"]),
+                    "edge_hint": odds["edge_hint"],
                 }
             choice_copy["success_pct"] = pct
             choice_copy["chance"] = pct
@@ -1151,10 +1262,10 @@ def enrich_session_party_members(
         c_inv = inv_by_cid.get(int(cid), []) if cid is not None else []
         try:
             u_slots = db.compute_inventory_used_slots(c_inv)
-            cap = cd.inventory_capacity(int(c.get("str_", 1) or 1), bonus_slots=prop_bonus)
+            cap = db.get_character_inventory_capacity(uid, char=c, session_id=int(session_id))
         except Exception:
             u_slots = len(c_inv)
-            cap = cd.inventory_capacity(int(c.get("str_", 5) or 5))
+            cap = cd.inventory_capacity(int(c.get("str_", 1) or 1), bonus_slots=prop_bonus)
         members.append(_format_party_member_entry(uid, c, used_slots=u_slots, capacity=cap))
     return members
 
@@ -1326,6 +1437,15 @@ class CharacterSwitchRequest(BaseModel):
 class SpendStatPointRequest(BaseModel):
     user_id: int
     stat: str
+    confirm_apex: bool = False
+    session_id: Optional[int] = None
+    character_id: Optional[int] = None
+
+
+class RespecAttributesRequest(BaseModel):
+    user_id: int
+    session_id: Optional[int] = None
+    character_id: Optional[int] = None
 
 
 class EquipRequest(BaseModel):
@@ -1425,6 +1545,7 @@ class StartAdventureRequest(BaseModel):
     character_id: Optional[int] = None
     async_start: Optional[bool] = False
     is_public: Optional[bool] = None
+    skip_prologue: bool = False
 
     @field_validator(
         "char_class",
@@ -1487,6 +1608,10 @@ class ActionRequest(BaseModel):
     target_name: Optional[str] = None
     target_user_id: Optional[int] = None
     use_mode: Optional[str] = None
+    spell_id: Optional[str] = None
+    cast_mode: Optional[str] = None
+    ally_target: Optional[str] = None
+    imbue_element: Optional[str] = None
     async_ws: Optional[bool] = False
     autosave_periodic: Optional[bool] = True
 
@@ -1554,6 +1679,100 @@ class MerchantRumorRequest(BaseModel):
     user_id: int
     rumor_index: int
     merchant_type: Optional[str] = None
+
+
+class WorkshopUpgradeRequest(BaseModel):
+    session_id: int
+    user_id: int
+    item_id: int
+    action: str  # "upgrade_quality" | "upgrade_enchantment" | "reattune" | "reforge_affix" | "switch_passive" | "cleanse_curse" | "install_mod" | "remove_mod" | "rename"
+    merchant_type: Optional[str] = None
+    theme: Optional[str] = None
+    element: Optional[str] = None
+    mod_id: Optional[str] = None
+    custom_name: Optional[str] = Field(None, max_length=200)
+    affix_choice_key: Optional[str] = None
+    replace_affix_key: Optional[str] = None
+    passive_id: Optional[str] = None
+
+    @field_validator("custom_name", mode="before")
+    @classmethod
+    def normalize_custom_name(cls, v: Any) -> Any:
+        return _normalize_text_for_bounds(v)
+
+
+class WorkshopSpellcraftRequest(BaseModel):
+    session_id: int
+    user_id: int
+    action: str  # "inscribe_rune" | "reforge_rune" | "commission_grimoire"
+    choice_key: str
+    merchant_type: Optional[str] = None
+    spell_id: Optional[str] = None
+    slot_index: Optional[int] = None
+    tier: Optional[int] = None
+    art: str = "any"
+    element: str = "any"
+
+
+class PinSpellsRequest(BaseModel):
+    pinned_spells: list[str] = Field(default_factory=list, max_length=200)
+    session_id: Optional[int] = None
+    character_id: Optional[int] = None
+
+    @field_validator("pinned_spells", mode="before")
+    @classmethod
+    def validate_pinned_spells(cls, v: Any) -> Any:
+        if v is None:
+            return []
+        if not isinstance(v, list):
+            raise ValueError("pinned_spells must be a list of spell IDs.")
+        if len(v) > 200:
+            raise ValueError("pinned_spells cannot exceed 200 entries.")
+        cleaned: list[str] = []
+        for item in v:
+            if not isinstance(item, str):
+                raise ValueError("Each pinned spell ID must be a string.")
+            s = item.strip()
+            if not s:
+                continue
+            if len(s) > 128:
+                raise ValueError("Spell ID exceeds maximum length of 128 characters.")
+            cleaned.append(s)
+        return cleaned
+
+
+class QuickBeltPinRequest(BaseModel):
+    user_id: int
+    keys: list[str] = Field(default_factory=list, max_length=200)
+    session_id: Optional[int] = None
+    character_id: Optional[int] = None
+
+    @field_validator("keys", mode="before")
+    @classmethod
+    def validate_keys(cls, v: Any) -> Any:
+        if v is None:
+            return []
+        if not isinstance(v, list):
+            raise ValueError("keys must be a list of Quick-Belt pin keys.")
+        if len(v) > 200:
+            raise ValueError("keys cannot exceed 200 entries.")
+        cleaned: list[str] = []
+        for item in v:
+            if not isinstance(item, str):
+                raise ValueError("Each Quick-Belt pin key must be a string.")
+            s = item.strip()
+            if not s:
+                continue
+            if len(s) > 128:
+                raise ValueError("Quick-Belt pin key exceeds maximum length of 128 characters.")
+            cleaned.append(s)
+        return cleaned
+
+
+class AwakeningReattuneRequest(BaseModel):
+    attribute: str
+    session_id: Optional[int] = None
+    character_id: Optional[int] = None
 
 
 class PhoneMessageRequest(BaseModel):
@@ -1781,6 +2000,98 @@ class CalendarPinUpdateRequest(BaseModel):
     @classmethod
     def normalize_pin_text(cls, v: Any) -> Any:
         return _normalize_text_for_bounds(v)
+
+
+_VALID_CAMPAIGN_PHASES: frozenset[str] = frozenset({"prologue", "chapter_aftermath", "chapter_active"})
+
+
+def _read_session_bridge_attr(session: Mapping[str, Any] | None, key: str, default: Any = None) -> Any:
+    if not isinstance(session, Mapping):
+        return default
+    if key in session and session.get(key) is not None:
+        return session.get(key)
+    extra = session.get("extra")
+    if isinstance(extra, Mapping) and key in extra and extra.get(key) is not None:
+        return extra.get(key)
+    raw_extra = session.get("extra_json")
+    if isinstance(raw_extra, str) and raw_extra.strip():
+        try:
+            parsed = json.loads(raw_extra)
+            if isinstance(parsed, Mapping) and key in parsed and parsed.get(key) is not None:
+                return parsed.get(key)
+        except (TypeError, ValueError):
+            return default
+    return default
+
+
+def resolve_session_ui_language(
+    session: Mapping[str, Any] | None,
+    user_settings: Mapping[str, Any] | None = None,
+    ui_lang: str | None = None,
+) -> str:
+    """Resolve effective 2-letter UI language from explicit override, user settings, or session."""
+    sess = session if isinstance(session, Mapping) else {}
+    settings = user_settings if isinstance(user_settings, Mapping) else {}
+    raw = (
+        ui_lang
+        or settings.get("ui_language")
+        or settings.get("language")
+        or sess.get("ui_language")
+        or sess.get("narration_language")
+        or sess.get("language")
+        or "en"
+    )
+    return str(raw or "en").strip().lower()[:2] or "en"
+
+
+def project_campaign_bridge_fields(
+    session: Mapping[str, Any] | None,
+    *,
+    scen_key: str = "",
+    lang: str = "en",
+    custom_tags: Optional[List[str]] = None,
+) -> Dict[str, Any]:
+    """Build canonical Prologue, chapter bridge, bounty-lock, and veiled-goal projection fields."""
+    sess = session if isinstance(session, Mapping) else {}
+    raw_phase = str(_read_session_bridge_attr(sess, "campaign_phase", "chapter_active") or "").strip().lower()
+    campaign_phase = raw_phase if raw_phase in _VALID_CAMPAIGN_PHASES else "chapter_active"
+
+    raw_bridge = _read_session_bridge_attr(sess, "chapter_bridge", None)
+    chapter_bridge: Optional[Dict[str, Any]] = dict(raw_bridge) if isinstance(raw_bridge, Mapping) else None
+
+    eff_sess_probe: Dict[str, Any] = {
+        **dict(sess),
+        "campaign_phase": campaign_phase,
+        "chapter_bridge": chapter_bridge,
+    }
+    bounty_locked_reason: Optional[str] = (
+        "prologue" if game_engine.is_bounty_board_locked_for_prologue(eff_sess_probe) else None
+    )
+
+    raw_veiled = _read_session_bridge_attr(sess, "campaign_end_goals_veiled", None)
+    campaign_end_goals_veiled = bool(raw_veiled) or (bounty_locked_reason == "prologue")
+
+    eff_scen = str(scen_key or _read_session_bridge_attr(sess, "scenario", "fantasy") or "fantasy")
+    eff_tags = custom_tags
+    if eff_tags is None:
+        raw_tags = _read_session_bridge_attr(sess, "custom_tags", None)
+        if isinstance(raw_tags, (list, tuple)):
+            eff_tags = [str(t).strip() for t in raw_tags if str(t or "").strip()]
+        elif isinstance(raw_tags, str) and raw_tags.strip():
+            eff_tags = [p.strip() for p in raw_tags.split(",") if p.strip()]
+    prologue_horizon_text = (
+        game_engine.get_prologue_horizon_text(eff_scen, lang=lang, custom_tags=eff_tags)
+        if campaign_end_goals_veiled
+        else ""
+    )
+
+    return {
+        "campaign_phase": campaign_phase,
+        "chapter_bridge": chapter_bridge,
+        "bounty_board_locked_reason": bounty_locked_reason,
+        "campaign_end_goals_veiled": campaign_end_goals_veiled,
+        "prologue_horizon_text": prologue_horizon_text,
+    }
 
 
 

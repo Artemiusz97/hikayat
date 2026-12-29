@@ -21,7 +21,8 @@
                 "Warden's Key-Ring Rack",
                 "Guttering Tallow Brazier"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "guardhouse_precinct"
             },
             {
               "id": "sub_iron_maiden_hall",
@@ -31,7 +32,8 @@
                 "glowing Branding-Iron Coal Pan",
                 "Chained Confession Chair",
                 "Drain-Grooved Flagstones"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_oubliette_pit",
@@ -41,9 +43,11 @@
                 "Hanging Prisoner Gibbet Cages",
                 "Echoing Darkness Drop",
                 "Scratched Tally-Mark Wall"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "guardhouse_precinct"
         },
         {
           "id": "loc_stained_nave",
@@ -58,7 +62,8 @@
                 "Splintered Confessional Box",
                 "Soot-Blackened Tapestries"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_high_pulpit",
@@ -68,7 +73,8 @@
                 "Inverted Reliquary Cross",
                 "Rotting Choir Stalls",
                 "Crimson Rose-Window Shards"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_citadel_crypt",
@@ -78,11 +84,30 @@
                 "Bone-Inlaid Pillar Niches",
                 "Cursed Censer Chains",
                 "Cold Crypt Steps"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "dark_citadel",
+        "species_pool": [
+          "human",
+          "dhampir",
+          "half_elf",
+          "tiefling"
+        ],
+        "pool_size": 10,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "militia": 4,
+          "penitent": 3,
+          "inquisitor_aide": 2,
+          "informant": 1
+        }
+      }
     },
     {
       "id": "zone_blighted_marshes",
@@ -105,7 +130,8 @@
                 "Ribcage Candle Chandeliers",
                 "Rotting Wooden Pews"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_blood_altar",
@@ -115,7 +141,8 @@
                 "Rusted Ceremonial Chalice",
                 "Festering Reliquary Niche",
                 "Swarming Marsh-Flies"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_drowned_catacombs",
@@ -125,9 +152,11 @@
                 "Slick Mossy Stone Steps",
                 "Floating Wax Votives",
                 "Submerged Iron Burial Grate"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_witch_coven",
@@ -142,7 +171,8 @@
                 "Hanging Raven-Bone Fetishes",
                 "Green Will-o'-Wisp Mist"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_coven_hut",
@@ -152,11 +182,28 @@
                 "Shelves of Pickled Organ Jars",
                 "Cursed Poppet Workbench",
                 "Mildewed Fur Pallet"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "dark_marshes",
+        "species_pool": [
+          "human",
+          "dhampir",
+          "hagkin"
+        ],
+        "pool_size": 6,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "heretic": 3,
+          "forager": 2,
+          "pilgrim": 2
+        }
+      }
     },
     {
       "id": "zone_gallows_settlement",
@@ -179,7 +226,8 @@
                 "Creaking Hemp Nooses",
                 "Inquisition Edict Board"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "plaza_commons"
             },
             {
               "id": "sub_plague_dispensary",
@@ -189,9 +237,11 @@
                 "Beaked Leather Mask & Lancet Tray",
                 "Smoking Sulfur Brazier",
                 "Vinegar-Soaked Rag Barrel"
-              ]
+              ],
+              "venue_profile": "clinic_hospital"
             }
-          ]
+          ],
+          "venue_profile": "plaza_commons"
         },
         {
           "id": "loc_grim_tavern",
@@ -206,7 +256,8 @@
                 "Watered-Ale Pewter Counter",
                 "Scarred Mercenary Benches"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "tavern_inn"
             },
             {
               "id": "sub_hound_backroom",
@@ -216,7 +267,8 @@
                 "fence's Tarnished Silver Scale",
                 "Loose Floorboard Stash",
                 "Muttered Rumor Ledger"
-              ]
+              ],
+              "venue_profile": "black_market"
             },
             {
               "id": "sub_hound_garret",
@@ -226,7 +278,8 @@
                 "Fleabitten Straw Mattresses",
                 "shuttered Slit Window",
                 "Sooty Attic Roof Rafters"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_hound_corner_booths",
@@ -240,9 +293,11 @@
                 "High Leather Backrest Bench",
                 "Hanging Iron Tallow Lamp",
                 "Carved Knife-Notch Wall Partition"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "tavern_inn"
         },
         {
           "id": "loc_desecrated_cathedral",
@@ -257,7 +312,8 @@
                 "Ash-Filled Holy Water Font",
                 "Jagged Rose-Window Shards"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "loc_cathedral_ruins",
@@ -267,7 +323,8 @@
                 "Splintered Oak Pews",
                 "Cracked Colossal Bronze Bell",
                 "Guttering Tallow Candle Racks"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_cathedral_crypt",
@@ -277,11 +334,30 @@
                 "Defaced Saint's Sarcophagus",
                 "Charnel Bone Alcoves",
                 "Freezing Subterranean Mist"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "dark_gallows",
+        "species_pool": [
+          "human",
+          "dwarf",
+          "half_elf",
+          "dhampir"
+        ],
+        "pool_size": 12,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "scarred_veteran": 3,
+          "townsfolk": 4,
+          "bounty_hunter": 2,
+          "afflicted": 2
+        }
+      }
     },
     {
       "id": "zone_sunken_catacombs",
@@ -304,7 +380,8 @@
                 "Cold Blue Corpse-Candles",
                 "Worn Limestone Steps"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_lords_tomb",
@@ -314,9 +391,11 @@
                 "Inscribed Lord's Sarcophagus",
                 "Tarnished Crown Reliquary",
                 "Rusted Offerings Brazier"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_embalming_sanctum",
@@ -331,7 +410,8 @@
                 "Collapsed Burial Slabs",
                 "Whispering Draft Grate"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_embalm_vault",
@@ -341,11 +421,28 @@
                 "Stoppered Black-Bile Amphorae",
                 "Silver Bone-Saws & Hooks",
                 "Sealed Canopic Coffer"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "dark_catacombs",
+        "species_pool": [
+          "human",
+          "dhampir",
+          "ghoul"
+        ],
+        "pool_size": 6,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "grave_robber": 3,
+          "cultist": 2,
+          "mourner": 2
+        }
+      }
     },
     {
       "id": "zone_blood_ash_crags",
@@ -369,7 +466,8 @@
                 "Notched Crossbow Parapet",
                 "Red-Ash Drift Piles"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_crag_brazier",
@@ -379,9 +477,11 @@
                 "Rusted Sentinel Armor Stand",
                 "Tattered Blood-Stained Pennant",
                 "Spiral Stone Stairs"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_flayed_monastery",
@@ -396,7 +496,8 @@
                 "Penitent's Briar Wreaths",
                 "Howling Gorge Overlook"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_hermitage_cell",
@@ -406,11 +507,28 @@
                 "Cold Stone Prayer Kneeler",
                 "Illuminated Blood-Ink Vellum",
                 "Straw-Lined Anchorite Cell"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "dark_crags",
+        "species_pool": [
+          "human",
+          "dwarf",
+          "tiefling"
+        ],
+        "pool_size": 6,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "penitent": 3,
+          "sentry": 3,
+          "drifter": 2
+        }
+      }
     },
     {
       "id": "zone_withered_woods",
@@ -433,7 +551,8 @@
                 "Smoldering Grease Pit",
                 "Rusted Bear-Traps"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_butcher_shack",
@@ -443,9 +562,11 @@
                 "Notched Cleaver & Meat Hooks",
                 "Tanned Hide Bundles",
                 "Crude Fur Pile"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_hollow_heart_tree",
@@ -460,7 +581,8 @@
                 "Mossy Hangman's Cairn",
                 "Cursed Iron Nails"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_oak_burrow",
@@ -470,11 +592,28 @@
                 "offering Bowl of Teeth & Coins",
                 "Ancient Pagan Effigy",
                 "Damp Earth Floor"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "dark_woods",
+        "species_pool": [
+          "human",
+          "beastkin",
+          "half_elf"
+        ],
+        "pool_size": 6,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "hunter": 3,
+          "outcast": 3,
+          "drifter": 2
+        }
+      }
     }
   ]
 }

@@ -320,6 +320,100 @@ def _annotate_commission_list(quests: list[dict[str, Any]], village_key: str, co
     return annotated
 
 
+def _compile_spirit_court_commission_dossier(
+    session_id: int,
+    entry: Mapping[str, Any],
+    *,
+    village_key: str,
+    scen_key: str,
+    lang: str,
+    turn_number: int,
+    sess: Mapping[str, Any] | None = None,
+    conn: Any = None,
+) -> dict[str, Any] | None:
+    """Compile a `SPC-*` commission onto a Truth Graph v2 hybrid `climax_spec` envelope."""
+    from mechanics.narrative.quests.quest_engines import (
+        normalize_quest_locale,
+        resolve_quest_engine,
+    )
+    from mechanics.narrative.quests.situation_compiler import compile_truth_graph_v2
+
+    qid = str(entry.get("quest_id") or "").strip()
+    if not qid:
+        return None
+    kv = _parse_notes_kv(str(entry.get("quest_notes") or ""))
+    vk = str(village_key or entry.get("village_key") or kv.get("spirit_court") or "").strip().lower()
+    faction_id = str(
+        entry.get("faction_id") or kv.get("faction") or SPIRIT_COURT_VILLAGE_TO_FACTION.get(vk, "")
+    ).strip()
+    target_realm_id = str(entry.get("target_realm_id") or kv.get("target_realm_id") or "").strip()
+    target_node_id = str(entry.get("target_node_id") or kv.get("target_node_id") or "").strip()
+    hq_node_id = str(kv.get("hq_node_id") or SPIRIT_COURT_HQ_BY_VILLAGE.get(vk, "")).strip()
+    ghoul_track = str(entry.get("ghoul_track") or kv.get("ghoul_track") or "standard").strip().lower()
+    title = str(entry.get("title") or qid).strip()
+    objective = str(entry.get("objective") or title).strip()
+    quest_type = str(entry.get("quest_type") or "Side Quest").strip()
+    client_name = str(entry.get("client_npc") or "").strip()
+    client_loc = str(entry.get("client_location") or "").strip()
+    required_item = str(entry.get("required_item") or "").strip()
+    eff_lang = normalize_quest_locale(lang)
+    eff_engine = str(entry.get("engine") or resolve_quest_engine(quest_type, objective)["engine"]).strip()
+
+    v2_climax = compile_truth_graph_v2(
+        int(session_id),
+        quest_id=qid,
+        engine=eff_engine,
+        family_tier="bounty",
+        title=title,
+        objective=objective,
+        climax_node_id=target_node_id,
+        climax_location=client_loc or target_node_id or title,
+        client_name=client_name,
+        client_node_id="",
+        scen_key=str(scen_key or "anomalous_incursions"),
+        lang=eff_lang,
+        session=sess,
+        required_item=required_item,
+        twist_spec={"faction_id": faction_id} if faction_id else None,
+    )
+    v2_climax["board_source"] = "spirit_court"
+    v2_climax["village_key"] = vk
+    v2_climax["faction_id"] = faction_id
+    v2_climax["ghoul_track"] = ghoul_track
+    v2_climax["target_realm_id"] = target_realm_id
+    v2_climax["target_node_id"] = target_node_id
+    v2_climax["hq_node_id"] = hq_node_id
+    v2_climax["optional_spirit_court"] = True
+    v2_climax["is_mandatory"] = 0
+
+    existing_dos = db.get_quest_dossier(int(session_id), qid, conn=conn) or {}
+    saved = db.upsert_quest_dossier(
+        int(session_id),
+        qid,
+        engine=eff_engine,
+        family_tier="bounty",
+        danger_tier=int(existing_dos.get("danger_tier") or 2),
+        status_stage="compiled",
+        compiled_at_turn=int(turn_number or 0),
+        pitch_stub={
+            "quest_id": qid,
+            "title": title,
+            "engine": eff_engine,
+            "public_pitch": objective,
+            "board_source": "spirit_court",
+            "village_key": vk,
+        },
+        climax_spec=v2_climax,
+        turn_in_rules=dict(existing_dos.get("turn_in_rules") or {"mode": "in_field"}),
+        turn_number=int(turn_number or 0),
+        is_baseline_enrichment=bool(existing_dos),
+        conn=conn,
+    )
+    if saved:
+        db.sync_quest_projection_from_dossier(int(session_id), qid, dossier=saved, conn=conn)
+    return saved
+
+
 def generate_spirit_court_commission_board(
     session_id: int,
     village_key: str,
@@ -330,6 +424,8 @@ def generate_spirit_court_commission_board(
     persist_db: bool = True,
 ) -> list[dict[str, Any]]:
     """Rotates 3 daily optional commissions for a Spirit Court HQ without touching Human Agency quotas."""
+    from mechanics.narrative.quests.quest_engines import resolve_quest_engine
+
     vk = str(village_key or "").strip().lower()
     fid = SPIRIT_COURT_VILLAGE_TO_FACTION.get(vk)
     if not session_id or not fid:
@@ -337,7 +433,9 @@ def generate_spirit_court_commission_board(
 
     sess = db.get_session(int(session_id)) or {}
     day_num = max(1, int(current_day if current_day is not None else (sess.get("current_day") or 1)))
-    is_gore = bool(scenario_data.is_gore_scenario(str(scenario or sess.get("scenario") or "anomalous_incursions")))
+    eff_scen = str(scenario or sess.get("scenario") or "anomalous_incursions")
+    eff_lang = str(sess.get("narration_language") or sess.get("language") or "en")
+    is_gore = bool(scenario_data.is_gore_scenario(eff_scen))
     world_seed = str(sess.get("world_seed") or sess.get("rng_seed") or session_id)
     court_name, court_rep = _resolve_court_display_and_rep(int(session_id), vk)
     if not is_spirit_court_bounty_board_eligible(int(session_id), vk, court_rep):
@@ -383,12 +481,25 @@ def generate_spirit_court_commission_board(
                 conn.execute(f"DELETE FROM quest_dossiers WHERE session_id=? AND quest_id IN ({ph})", [int(session_id)] + stale_qids)
                 conn.execute(f"DELETE FROM quests WHERE session_id=? AND quest_id IN ({ph})", [int(session_id)] + stale_qids)
             for entry in built:
+                eff_engine = resolve_quest_engine(entry["quest_type"], entry["objective"])["engine"]
+                entry["engine"] = eff_engine
                 db.upsert_quest(
                     session_id=int(session_id), quest_id=entry["quest_id"], quest_type=entry["quest_type"],
                     title=entry["title"], objective=entry["objective"], status="Available",
                     reward_xp=entry["reward_xp"], reward_gold=entry["reward_gold"], reward_item=entry["reward_item"],
                     is_story_quest=0, quest_notes=entry["quest_notes"], client_npc=entry["client_npc"],
                     client_location=entry["client_location"], required_item=entry["required_item"],
+                    engine=eff_engine, dossier_stage="compiled",
+                )
+                _compile_spirit_court_commission_dossier(
+                    int(session_id),
+                    entry,
+                    village_key=vk,
+                    scen_key=eff_scen,
+                    lang=eff_lang,
+                    turn_number=eff_turn,
+                    sess=sess,
+                    conn=conn,
                 )
     return _annotate_commission_list(crisis_today + built, vk, court_name)
 
@@ -400,7 +511,7 @@ def record_spirit_court_commission_accepted(
     turn_number: int | None = None,
     conn: Any = None,
 ) -> None:
-    """Stamps `accepted_spirit_commissions[quest_id] = turn` into `spirit_realm_state` for rollback parity."""
+    """Stamps `accepted_spirit_commissions[quest_id] = turn` for rollback parity and ensures Truth Graph v2 dossier."""
     from mechanics.world.locations.spirit_realm.folklore_spirit_courts import (
         _mutate_spirit_realm_state,
         _resolve_turn_num,
@@ -408,15 +519,54 @@ def record_spirit_court_commission_accepted(
     )
     if not session_id or not quest_id:
         return
+    sid = int(session_id)
+    qid = str(quest_id)
     with _uow_ctx(conn) as c:
-        eff_turn = _resolve_turn_num(c, session_id, turn_number)
+        eff_turn = _resolve_turn_num(c, sid, turn_number)
 
         def _stamp_acc(srs: dict[str, Any]) -> None:
             acc = dict(srs.get("accepted_spirit_commissions") or {})
-            acc[str(quest_id)] = eff_turn
+            acc[qid] = eff_turn
             srs["accepted_spirit_commissions"] = acc
 
-        _mutate_spirit_realm_state(c, int(session_id), _stamp_acc)
+        _mutate_spirit_realm_state(c, sid, _stamp_acc)
+
+        existing_dos = db.get_quest_dossier(sid, qid, conn=c)
+        existing_climax = (existing_dos or {}).get("climax_spec") if isinstance(existing_dos, Mapping) else None
+        try:
+            existing_schema_ver = (
+                int(existing_climax.get("schema_version") or 1)
+                if isinstance(existing_climax, Mapping)
+                else 1
+            )
+        except (TypeError, ValueError):
+            existing_schema_ver = 1
+        has_v2 = (
+            isinstance(existing_climax, Mapping)
+            and existing_schema_ver >= 2
+            and isinstance(existing_climax.get("situation_graph"), Mapping)
+        )
+        if not has_v2:
+            q_row = c.execute(
+                "SELECT * FROM quests WHERE session_id = ? AND quest_id = ?",
+                (sid, qid),
+            ).fetchone()
+            if q_row is not None:
+                q_dict = dict(q_row)
+                vk = get_spirit_court_village_key_for_quest(q_dict)
+                sess = db.get_session_meta(sid) or {}
+                eff_scen = str(sess.get("scenario") or "anomalous_incursions")
+                eff_lang = str(sess.get("narration_language") or sess.get("language") or "en")
+                _compile_spirit_court_commission_dossier(
+                    sid,
+                    q_dict,
+                    village_key=vk,
+                    scen_key=eff_scen,
+                    lang=eff_lang,
+                    turn_number=eff_turn,
+                    sess=sess,
+                    conn=c,
+                )
 
 
 def resolve_spirit_court_quest_claim_effects(

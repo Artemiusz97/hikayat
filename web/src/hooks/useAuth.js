@@ -72,6 +72,8 @@ export const useAuth = () => {
   const activeSessionIdRef = useRef(null);
   const userRef = useRef(user);
   userRef.current = user;
+  const characterRef = useRef(character);
+  characterRef.current = character;
 
   const cancelAuthFetches = useCallback(() => {
     charFetchSeqRef.current += 1;
@@ -257,9 +259,16 @@ export const useAuth = () => {
           ...data.character,
           user_id: canonicalId,
           combat_attributes: data.combat_attributes,
+          macc_pct: data.macc_pct,
+          spell_crit_pct: data.spell_crit_pct,
           inventory_capacity: data.inventory_capacity,
           used_inventory_slots: data.used_inventory_slots,
           learned_spells: data.learned_spells,
+          pinned_spells: data.pinned_spells,
+          active_keystones: data.active_keystones,
+          active_consumable_buffs: data.active_consumable_buffs,
+          medium_loop_state: data.medium_loop_state,
+          can_reattune_legacy_aether: data.can_reattune_legacy_aether,
           equipment: data.equipment,
           stat_names: data.stat_names,
           stat_effects: data.stat_effects,
@@ -561,11 +570,40 @@ export const useAuth = () => {
     return () => window.removeEventListener('storage', handleStorage);
   }, [cancelAuthFetches]);
 
-  const allocateStatPoint = async (stat) => {
-    if (!user?.user_id) return null;
+  const allocateStatPoint = async (
+    stat,
+    { confirmApex = false, sessionId = undefined, characterId = undefined } = {}
+  ) => {
+    const curUser = userRef.current;
+    if (!curUser?.user_id) return null;
+    const effSessionId = sessionId !== undefined ? sessionId : activeSessionIdRef.current;
+    const effCharacterId = characterId !== undefined ? characterId : characterRef.current?.id;
     const res = await apiCall('/api/character/allocate', {
       method: 'POST',
-      body: JSON.stringify({ user_id: user.user_id, stat }),
+      body: JSON.stringify({
+        user_id: curUser.user_id,
+        stat,
+        confirm_apex: Boolean(confirmApex),
+        ...(isValidSessionId(effSessionId) ? { session_id: Number(effSessionId) } : {}),
+        ...(effCharacterId ? { character_id: Number(effCharacterId) } : {}),
+      }),
+    });
+    await fetchActiveCharacter();
+    return res;
+  };
+
+  const respecAttributes = async (sessionId = undefined, characterId = undefined) => {
+    const curUser = userRef.current;
+    if (!curUser?.user_id) return null;
+    const effSessionId = sessionId !== undefined ? sessionId : activeSessionIdRef.current;
+    const effCharacterId = characterId !== undefined ? characterId : characterRef.current?.id;
+    const res = await apiCall('/api/character/respec', {
+      method: 'POST',
+      body: JSON.stringify({
+        user_id: curUser.user_id,
+        ...(isValidSessionId(effSessionId) ? { session_id: Number(effSessionId) } : {}),
+        ...(effCharacterId ? { character_id: Number(effCharacterId) } : {}),
+      }),
     });
     await fetchActiveCharacter();
     return res;
@@ -635,6 +673,7 @@ export const useAuth = () => {
     switchCharacter,
     deleteCharacter,
     allocateStatPoint,
+    respecAttributes,
     refreshCharacter,
     refreshCharacters,
   };

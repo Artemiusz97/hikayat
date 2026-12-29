@@ -361,10 +361,50 @@ def _spawn_canonical_role_npc_pre_turn(
             player_gen = db.get_session_player_gender(sess_id) if sess_id else ""
             from content.scenario_data import resolve_scenario_npc_gender
             role_gender_hint = resolve_scenario_npc_gender(scen_key, player_gen, rng=random)
-        npc_name = namegen.generate_person_name(scenario=scen_key, gender=role_gender_hint)
+        demo_policy: dict = {}
+        if sess_id:
+            try:
+                from mechanics.world.locations.realms import get_node_hierarchy_roles_in_memory
+                from mechanics.world.venues.slot_resolver import resolve_zone_demographic_policy
+
+                _sp_nodes = db.get_session_world_nodes(int(sess_id)) or []
+                _sp_nodes_by_id = {
+                    str(n.get("node_id") or "").strip(): n
+                    for n in _sp_nodes
+                    if isinstance(n, dict) and n.get("node_id")
+                }
+                _sp_nid = str(fac_nid or (session.get("current_node_id") if isinstance(session, dict) else "") or "").strip()
+                if _sp_nid and _sp_nid in _sp_nodes_by_id:
+                    _sp_hier = get_node_hierarchy_roles_in_memory(_sp_nid, _sp_nodes_by_id)
+                    demo_policy = resolve_zone_demographic_policy(
+                        _sp_hier.get("zone"),
+                        realm_node=_sp_hier.get("realm"),
+                        scen_key=scen_key,
+                    )
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception:
+                demo_policy = {}
+        _policy_name_pool = str(demo_policy.get("name_pool") or "").strip() or None
+        npc_name = namegen.generate_person_name(
+            scenario=scen_key,
+            gender=role_gender_hint,
+            culture=_policy_name_pool,
+        )
         gender = role_gender_hint or infer_contact_gender({"name": npc_name, "basic_info": {"role": clean_role}}) or "female"
-        from mechanics.characters.races import normalize_race
-        race_val = normalize_race("", scen_key, seed=f"{sess_id or 0}:{npc_name.lower()}") or "human"
+        _policy_species = [
+            str(s).strip()
+            for s in (demo_policy.get("species_pool") or ())
+            if str(s or "").strip()
+        ]
+        if _policy_species:
+            import hashlib
+            _sp_seed = f"{sess_id or 0}:{npc_name.lower()}".encode("utf-8")
+            _sp_idx = int(hashlib.sha256(_sp_seed).hexdigest()[:16], 16) % len(_policy_species)
+            race_val = _policy_species[_sp_idx]
+        else:
+            from mechanics.characters.races import normalize_race
+            race_val = normalize_race("", scen_key, seed=f"{sess_id or 0}:{npc_name.lower()}") or "human"
 
     traits, prefs = split_traits_and_preferences(
         [],

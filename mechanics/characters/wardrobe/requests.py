@@ -9,8 +9,6 @@ from typing import Any, Mapping
 
 from mechanics.characters.rosters.roster_tags import (
     is_child_record,
-    is_youth_age_group,
-    resolve_record_age_group,
 )
 from mechanics.world.presence.world_schedule import is_weekend
 
@@ -192,7 +190,7 @@ def _is_youth_safety_npc(npc: Mapping[str, Any] | None, *, scen_key: str = "") -
         return False
     if is_child_record(npc, scen_key=scen_key):
         return True
-    return bool(is_youth_age_group(resolve_record_age_group(npc, scen_key=scen_key)))
+    return _has_explicit_minor_or_youth_marker(npc)
 
 
 def _has_explicit_minor_or_youth_marker(npc: Mapping[str, Any] | None) -> bool:

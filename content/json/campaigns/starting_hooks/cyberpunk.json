@@ -3,26 +3,34 @@
     "id": "cyberpunk_synthwave_lounge",
     "title": "Neon Synthwave Lounge",
     "teaser": "Violet holograms hum over smoky leather booths where fixers broker discreet night contracts.",
+    "preview_location": "Fixer VIP Mezzanine",
     "locales": {
       "pl": {
         "title": "Podziemny Klub Synthwave",
-        "teaser": "Fioletowe hologramy brzęczą nad zadymionymi lożami, w których fixerzy dobijają nocnych kontraktów."
+        "teaser": "Fioletowe hologramy brzęczą nad zadymionymi lożami, w których fixerzy dobijają nocnych kontraktów.",
+        "preview_location": "Antresola VIP Fixerów"
       },
       "ms": {
         "title": "Ruang Rehat Synthwave Neon",
-        "teaser": "Hologram ungu berdengung di atas ruang duduk kulit berasap tempat perantara menawarkan kontrak malam."
+        "teaser": "Hologram ungu berdengung di atas ruang duduk kulit berasap tempat perantara menawarkan kontrak malam.",
+        "preview_location": "Mezanin VIP Perantara"
       },
       "de": {
         "title": "Untergrund-Synthwave-Lounge",
-        "teaser": "Violette Hologramme summen über rauchigen Kunstlederlogen, in denen Fixer diskrete Nachtaufträge verhandeln."
+        "teaser": "Violette Hologramme summen über rauchigen Kunstlederlogen, in denen Fixer diskrete Nachtaufträge verhandeln.",
+        "preview_location": "VIP-Fixer-Empore"
       },
       "zh": {
         "title": "霓虹合成波酒廊",
-        "teaser": "紫罗兰全息招牌在烟雾缭绕的卡座上方嗡嗡作响，中间人正低声洽谈夜半委托。"
+        "teaser": "紫罗兰全息招牌在烟雾缭绕的卡座上方嗡嗡作响，中间人正低声洽谈夜半委托。",
+        "preview_location": "隔音中间人VIP夹层"
       }
     },
     "archetype": "hub_launchpad",
+    "location_node_id": "sub_club_vip",
     "starting_minute": 1230,
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
     "hook": "at 08:30 PM in a crowded underground synth-wave lounge while waiting to meet a shady corporate fixer beneath flickering holographic signs",
     "suggested_location": "{session_cyber_city} - Downtown ➔ Neon Pulse Nightclub ➔ Soundproof Fixer VIP Mezzanine",
     "directive": "Open Hub Exploration: Establish gritty neon lounge atmosphere, fixer contacts, data-slate feeds, and open choices.",
@@ -31,6 +39,42 @@
       "Corporate Fixer",
       "Synthwave DJ"
     ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "corporate fixer",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Corporate Fixer",
+        "memory_fact": "Flagged your booth beneath the humming violet mezzanine lights."
+      },
+      {
+        "source": "world_roster",
+        "role_hint": "synthwave dj",
+        "stage_role": "room_bystander",
+        "fallback_role": "Synthwave DJ",
+        "memory_fact": "Kept basslines booming overhead while brokers swapped encrypted shards."
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "fixer",
+        "intent": "quest_comms",
+        "template": "Mezzanine booth reserved at {location_leaf}. Keep comms clean. {flashpoint_hint}"
+      },
+      "peer_pulse": {
+        "channel": "night_wire",
+        "template": "Word circulating around {location_leaf}: {rumor_hint}"
+      },
+      "commitment": {
+        "kind": "rendezvous",
+        "title": "Corporate Fixer Briefing",
+        "offset_minutes": 45,
+        "duration_minutes": 45,
+        "location_node_id": "sub_club_vip",
+        "purpose": "Review encrypted dead-drop coordinates with the corporate fixer",
+        "avoid_school_hours": false
+      }
+    },
     "initial_physical_state": {
       "posture": "sitting",
       "posture_qualifier": "in the corner leather booth",
@@ -41,7 +85,8 @@
     },
     "starting_prop": {
       "name": "Encrypted Fixer Datachip",
-      "item_type": "tool",
+      "item_type": "Key Item",
+      "kind": "key_item",
       "effect": "A password-protected shard holding corporate bounty contracts and encrypted dead-drop coordinates"
     },
     "visual_cues": "smoky underground lounge, glowing purple and magenta neon tubing, holographic drinks, synthwave bass, chrome cyberware gleam"
@@ -50,27 +95,39 @@
     "id": "cyberpunk_noodle_stall",
     "title": "Rain-Curtained Noodle Bar",
     "teaser": "Acid drizzle patters against plastic awnings as steam rises from boiling broth and street couriers hurry by.",
+    "preview_location": "Rain-Curtained Street Counter",
     "locales": {
       "pl": {
         "title": "Budka z Makaronem w Deszczu",
-        "teaser": "Kwaśny deszcz bębni o plastikowy daszek, znad gorącego bulionu bucha para, a obok przemykają kurierzy."
+        "teaser": "Kwaśny deszcz bębni o plastikowy daszek, znad gorącego bulionu bucha para, a obok przemykają kurierzy.",
+        "preview_location": "Uliczna Lada pod Daszkiem"
       },
       "ms": {
         "title": "Gerai Mi Berbumbung Hujan",
-        "teaser": "Gerimis asid mengetuk kanopi plastik ketika wap sup panas naik dan penghantar jalanan bergegas lalu."
+        "teaser": "Gerimis asid mengetuk kanopi plastik ketika wap sup panas naik dan penghantar jalanan bergegas lalu.",
+        "preview_location": "Kaunter Jalanan Berbumbung"
       },
       "de": {
         "title": "Nudelstand im Säureregen",
-        "teaser": "Säure-Niesel prasselt auf Plastikplanen, Brühedampf steigt auf und Straßenkuriere huschen durch den Neonschein."
+        "teaser": "Säure-Niesel prasselt auf Plastikplanen, Brühedampf steigt auf und Straßenkuriere huschen durch den Neonschein.",
+        "preview_location": "Straßentheke im Regen"
       },
       "zh": {
         "title": "雨幕街头拉面摊",
-        "teaser": "酸雨敲打着塑料雨棚，热腾腾的高汤白汽与街区信使的身影交错在霓虹倒影中。"
+        "teaser": "酸雨敲打着塑料雨棚，热腾腾的高汤白汽与街区信使的身影交错在霓虹倒影中。",
+        "preview_location": "雨幕街头吧台"
       }
     },
     "archetype": "hub_launchpad",
+    "location_node_id": "sub_noodle_counter",
     "starting_minute": 720,
-    "hook": "at 12:00 PM perched at a crowded street noodle stall under a plastic rain awning as heavy acid drizzle patters against neon billboards and couriers hustle past",
+    "weather_policy": "live",
+    "weather_bias": {
+      "archetype": "light_rain",
+      "period": "afternoon"
+    },
+    "holding_policy": "scene_prop",
+    "hook": "at 12:00 PM perched at a crowded street noodle stall under a plastic rain awning as acid drizzle patters against neon billboards and couriers hustle past",
     "suggested_location": "{session_cyber_city} - Slums & Wards ➔ Street Noodle Bar ➔ Rain-Curtained Street Counter",
     "directive": "Open Hub Exploration: Gritty street-level neon market, boiling broth steam, street gossip, black market tech peddlers, and relaxed social choices.",
     "focal_point": "Perched on a round metal stool steaming broth bowl in hand under the plastic awning",
@@ -78,46 +135,82 @@
       "Street Noodle Vendor",
       "Alley Courier"
     ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "noodle vendor",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Street Noodle Vendor",
+        "memory_fact": "Slid a steaming bowl across the wet counter beneath the plastic awning."
+      },
+      {
+        "source": "world_roster",
+        "role_hint": "alley courier",
+        "stage_role": "room_bystander",
+        "fallback_role": "Alley Courier",
+        "memory_fact": "Shook acid drizzle off a courier satchel beside your stool."
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "courier",
+        "intent": "chat",
+        "template": "Stay under the awning near {location_leaf}—street scanners sweeping the block. {rumor_hint}"
+      },
+      "peer_pulse": {
+        "channel": "ward_buzz",
+        "template": "Lunch rush at {location_leaf} packed tight while acid drizzle hits the avenue. {flashpoint_hint}"
+      }
+    },
     "initial_physical_state": {
       "posture": "sitting",
       "posture_qualifier": "on a round swivel stool at the counter",
       "holding": "steaming porcelain broth bowl",
       "stance": "Relaxed",
       "composure": "composed",
-      "is_wet": 1
+      "is_wet": 0
     },
     "starting_prop": {
       "name": "Universal Neural Jack Adapter",
       "item_type": "tool",
+      "kind": "portable_prop",
       "effect": "A versatile cybernetic connector compatible with legacy street terminals and public data kiosks"
     },
-    "visual_cues": "heavy city rain, neon reflections on wet asphalt, steam rising from boiling broth pots, crowded street umbrella crowd, towering megastructures"
+    "visual_cues": "light city rain, neon reflections on wet asphalt, steam rising from boiling broth pots, crowded street umbrella crowd, towering megastructures"
   },
   {
     "id": "cyberpunk_drone_alley",
     "title": "Corporate Drone Sweep",
-    "teaser": "Searchlights cut across rain-slicked brick as corporate security drones close in on your alley cover.",
+    "teaser": "Searchlights cut across slick brick as corporate security drones close in on your alley cover.",
+    "preview_location": "Steam-Choked Market Laneway",
     "locales": {
       "pl": {
         "title": "Obława Dronów Korporacyjnych",
-        "teaser": "Reflektory ślizgają się po mokrym bruku, gdy korporacyjne drony zacieśniają kordon w zaułku."
+        "teaser": "Reflektory ślizgają się po mokrym bruku, gdy korporacyjne drony zacieśniają kordon w zaułku.",
+        "preview_location": "Zadymiona Uliczka Targowa"
       },
       "ms": {
         "title": "Serbuan Dron Korporat",
-        "teaser": "Lampu sorot menyapu lorong bata basah ketika dron keselamatan korporat mengepung tempat perlindunganmu."
+        "teaser": "Lampu sorot menyapu lorong bata basah ketika dron keselamatan korporat mengepung tempat perlindunganmu.",
+        "preview_location": "Lorong Pasar Berwap"
       },
       "de": {
         "title": "Drohnenjagd in der Gasse",
-        "teaser": "Suchscheinwerfer fegen über regennassen Backstein, während Konzerndrohnen deine Deckung in der Gasse einkreisen."
+        "teaser": "Suchscheinwerfer fegen über feuchten Backstein, während Konzerndrohnen deine Deckung in der Gasse einkreisen.",
+        "preview_location": "Dampfverhangene Marktgasse"
       },
       "zh": {
         "title": "企业无人机巷战追缉",
-        "teaser": "刺目的探照灯扫过雨水浸润的砖墙，企业安保无人机正伴随着警笛封锁暗巷。"
+        "teaser": "刺目的探照灯扫过潮湿砖墙，企业安保无人机正伴随着警笛封锁暗巷。",
+        "preview_location": "蒸汽弥漫的市集暗巷"
       }
     },
     "archetype": "in_media_res",
+    "location_node_id": "sub_alley_passage",
     "starting_minute": 1425,
-    "hook": "at 11:45 PM in a rain-slicked back-alley as corporate security drones sweep overhead with active spotlights and sirens blaring",
+    "weather_policy": "live",
+    "holding_policy": "weapon_or_prop",
+    "hook": "at 11:45 PM in a neon-lit back-alley as corporate security drones sweep overhead with active spotlights and sirens blaring",
     "suggested_location": "{session_cyber_city} - Slums & Wards ➔ Backstreet Neon Alley ➔ Steam-Choked Market Laneway",
     "directive": "In Media Res: Urgent extraction firefight/pursuit, blinding searchlights, and tactical choices (neural breach ICE, suppressing fire, parkour escape, EMP trap).",
     "focal_point": "Pressed flat behind a reinforced titanium dumpster as plasma rounds scorch the brick",
@@ -125,45 +218,113 @@
       "Cornered Smuggler",
       "Street Enforcer"
     ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "smuggler",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Cornered Smuggler",
+        "memory_fact": "Dove behind the titanium dumpster with you as drone spotlights swept the lane.",
+        "emotional_tone": "urgent"
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "fixer",
+        "intent": "alert",
+        "template": "DRONE SWEEP at {location_leaf}! Break lock or punch through before backup lands!"
+      }
+    },
+    "tactical_setup": {
+      "mode": "active_skirmish",
+      "cover_prop": "reinforced titanium dumpster",
+      "cover_tier": "heavy",
+      "non_lethal_default": false,
+      "threat_clock_delta": 1,
+      "round1_intel": {
+        "target_phrase": "Rogue Enforcer Drone",
+        "title": "Optics Vulnerability: Rogue Enforcer Drone",
+        "lead_text": "Exposed stabilization gyros on the Rogue Enforcer Drone short out rapidly under shock or EMP blasts."
+      },
+      "enemies": [
+        {
+          "template_hint": "Rogue Enforcer Drone",
+          "role_tier": "minion"
+        },
+        {
+          "template_hint": "Chrome Cyberhound",
+          "role_tier": "minion"
+        }
+      ]
+    },
     "initial_physical_state": {
       "posture": "crouching",
       "posture_qualifier": "behind the dented metal dumpster",
-      "holding": "drawn smart-pistol",
+      "holding": "drawn sidearm",
       "stance": "Combat Ready",
       "composure": "adrenaline_spiked",
-      "is_wet": 1
+      "is_wet": 0
     },
     "starting_prop": {
       "name": "Overloaded EMP Spark Grenade",
-      "item_type": "tool",
-      "effect": "An improvised electromagnetic pulse grenade capable of blinding security drones and frying optical cyberware"
+      "item_type": "consumable",
+      "kind": "quick_belt",
+      "effect": "An improvised electromagnetic pulse grenade that disrupts optical cyberware and staggers security drones.",
+      "consumable_spec": {
+        "tier": 2,
+        "tactical_kind": "flashbang",
+        "purpose_tags": [
+          "throwable"
+        ],
+        "effect_tags": [
+          "flashbang",
+          "shock"
+        ],
+        "damage": 25,
+        "inflict_status": [
+          "Blinded",
+          "Staggered"
+        ],
+        "cure_status": [],
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {}
+      }
     },
-    "visual_cues": "blinding corporate drone searchlights, rain-slicked alleyway, sparks flying from brick walls, muzzle flashes, dark urban shadows"
+    "visual_cues": "blinding corporate drone searchlights, steam-choked neon alleyway, sparks flying from brick walls, muzzle flashes, dark urban shadows"
   },
   {
     "id": "cyberpunk_maglev_hijack",
     "title": "Mag-Lev Carriage Breach",
     "teaser": "Neon skyline blurs outside the speeding commuter car as rival gang hackers blow the carriage doors.",
+    "preview_location": "Holographic Koi Plaza & Maglev",
     "locales": {
       "pl": {
         "title": "Szturm na Kolej Mag-Lev",
-        "teaser": "Neonowa panorama rozmywa się za oknami pędzącego pociągu, gdy hakerzy gangu wysadzają drzwi wagonu."
+        "teaser": "Neonowa panorama rozmywa się za oknami pędzącego pociągu, gdy hakerzy gangu wysadzają drzwi wagonu.",
+        "preview_location": "Plac Holograficznego Karpia i Mag-Lev"
       },
       "ms": {
         "title": "Pencerobohan Tren Mag-Lev",
-        "teaser": "Garis langit neon mengabur di luar gerabak laju apabila penggodam geng saingan meletupkan pintu tren."
+        "teaser": "Garis langit neon mengabur di luar gerabak laju apabila penggodam geng saingan meletupkan pintu tren.",
+        "preview_location": "Plaza Koi Holografik & Maglev"
       },
       "de": {
         "title": "Überfall im Mag-Lev-Zug",
-        "teaser": "Die Neonskyline verschwimmt vor dem rasenden Pendlerzug, als Gang-Hacker die Waggontüren aufsprengen."
+        "teaser": "Die Neonskyline verschwimmt vor dem rasenden Pendlerzug, als Gang-Hacker die Waggontüren aufsprengen.",
+        "preview_location": "Koi-Hologrammplatz & Maglev"
       },
       "zh": {
         "title": "磁悬浮列车劫持",
-        "teaser": "霓虹天际线在飞驰的车窗外化作流光，敌对帮派黑客正轰开紧闭的车厢安全门。"
+        "teaser": "霓虹天际线在飞驰的车窗外化作流光，敌对帮派黑客正轰开紧闭的车厢安全门。",
+        "preview_location": "全息锦鲤广场与磁悬浮站"
       }
     },
     "archetype": "in_media_res",
+    "location_node_id": "sub_cyber_plaza_court",
     "starting_minute": 1095,
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "weapon_or_prop",
     "hook": "at 06:15 PM inside a speeding elevated mag-lev commuter train as an alarm siren shrieks and rival street gang hackers blow the carriage security doors",
     "suggested_location": "{session_cyber_city} - Downtown ➔ Commercial Plaza Center ➔ Holographic Koi Plaza & Maglev",
     "directive": "In Media Res: High-speed transit carriage crisis, sparking hacked doors, screaming commuters, and decisive combat/counter-intrusion choices.",
@@ -172,6 +333,45 @@
       "Panicked Commuter",
       "Cyber-Guerilla"
     ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "commuter",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Panicked Commuter",
+        "memory_fact": "Clung to the swaying steel handrail when the carriage doors blew inward.",
+        "emotional_tone": "startled"
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "transit_watch",
+        "intent": "alert",
+        "template": "BREACH ON LINE 4 near {location_leaf}! Hold carriage until emergency brakes engage."
+      }
+    },
+    "tactical_setup": {
+      "mode": "active_skirmish",
+      "cover_prop": "reinforced seat bulkhead",
+      "cover_tier": "light",
+      "non_lethal_default": false,
+      "threat_clock_delta": 1,
+      "round1_intel": {
+        "target_phrase": "Netrunner Phantom",
+        "title": "Override Relay: Netrunner Phantom",
+        "lead_text": "The Netrunner Phantom maintains the breached carriage lock via a wrist-linked optic relay."
+      },
+      "enemies": [
+        {
+          "template_hint": "Synth-Thug",
+          "role_tier": "minion"
+        },
+        {
+          "template_hint": "Netrunner Phantom",
+          "role_tier": "minion"
+        }
+      ]
+    },
     "initial_physical_state": {
       "posture": "standing",
       "posture_qualifier": "bracing against the swaying metal hand-rail",
@@ -181,9 +381,30 @@
       "is_wet": 0
     },
     "starting_prop": {
-      "name": "Mag-Lev Emergency Override Key",
-      "item_type": "tool",
-      "effect": "A magnetic bypass key used by transit operators to trigger emergency brakes or open roof hatches"
+      "name": "Breach Flash-Arc Charge",
+      "item_type": "consumable",
+      "kind": "quick_belt",
+      "effect": "A compact transit-security strobe charge that blinds and staggers close-quarters boarders.",
+      "consumable_spec": {
+        "tier": 2,
+        "tactical_kind": "flashbang",
+        "purpose_tags": [
+          "throwable"
+        ],
+        "effect_tags": [
+          "flashbang",
+          "shock"
+        ],
+        "damage": 22,
+        "inflict_status": [
+          "Blinded",
+          "Staggered"
+        ],
+        "cure_status": [],
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {}
+      }
     },
     "visual_cues": "high-speed transit carriage interior, blurred neon skyline rushing past windows, shattered glass, sparks from hacked door console"
   },
@@ -191,26 +412,34 @@
     "id": "cyberpunk_server_vault",
     "title": "Sub-Level Server Vault",
     "teaser": "Green rack LEDs blink down a dark subterranean corridor as your deck probes a sealed corporate blast door.",
+    "preview_location": "Sub-Level Server Vault",
     "locales": {
       "pl": {
         "title": "Podziemna Serwerownia",
-        "teaser": "Zielone diody szaf serwerowych migają w mrocznym korytarzu, gdy twój cyberdek bada zapieczętowane wrota."
+        "teaser": "Zielone diody szaf serwerowych migają w mrocznym korytarzu, gdy twój cyberdek bada zapieczętowane wrota.",
+        "preview_location": "Podziemny Skarbiec Serwerów"
       },
       "ms": {
         "title": "Bilik Pelayan Bawah Tanah",
-        "teaser": "Lampu LED hijau berkelip di koridor gelap bawah tanah ketika peranti dekmu mengimbas pintu kebal korporat."
+        "teaser": "Lampu LED hijau berkelip di koridor gelap bawah tanah ketika peranti dekmu mengimbas pintu kebal korporat.",
+        "preview_location": "Bilik Kebal Pelayan"
       },
       "de": {
         "title": "Unterirdischer Server-Tresor",
-        "teaser": "Grüne Server-LEDs blinken im dunklen Tiefkorridor, während dein Cyberdeck eine versiegelte Konzerntür abtastet."
+        "teaser": "Grüne Server-LEDs blinken im dunklen Tiefkorridor, während dein Cyberdeck eine versiegelte Konzerntür abtastet.",
+        "preview_location": "Tiefebenen-Servertresor"
       },
       "zh": {
         "title": "地下服务器金库",
-        "teaser": "深幽地下廊道里绿灯闪烁，你的接入仓正紧连着一扇封存的企业防爆闸门。"
+        "teaser": "深幽地下廊道里绿灯闪烁，你的接入仓正紧连着一扇封存的企业防爆闸门。",
+        "preview_location": "地下反情报服务器金库"
       }
     },
     "archetype": "delve_threshold",
+    "location_node_id": "sub_corp_server",
     "starting_minute": 180,
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "weapon_or_prop",
     "hook": "at 03:00 AM outside the heavy blast door of a derelict underground sub-level lab as your cyberdeck hooks into an encrypted data terminal",
     "suggested_location": "{session_cyber_city} - City Center ➔ Corporate Monolith Tower ➔ Sub-Level Counter-Intel Server Vault",
     "directive": "Delve Threshold: Deep-net infiltration threshold, power routing, security bypass, and scouting the dark corridor ahead.",
@@ -218,6 +447,22 @@
     "scheduled_roles": [
       "Black-Hat Netrunner"
     ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "netrunner",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Black-Hat Netrunner",
+        "memory_fact": "Ran ice-breaker telemetry alongside your deck outside the sealed blast door."
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "fixer",
+        "intent": "quest_comms",
+        "template": "Vault patrol loop paused at {location_leaf}. Pull logs fast before reboot."
+      }
+    },
     "initial_physical_state": {
       "posture": "kneeling",
       "posture_qualifier": "before the flickering fiber terminal",
@@ -229,55 +474,81 @@
     "starting_prop": {
       "name": "Military-Grade Cyberdeck",
       "item_type": "tool",
+      "kind": "portable_prop",
       "effect": "A reinforced deck loaded with custom ice-breaker routines and system intrusion daemons"
     },
-    "visual_cues": "pitch dark server vault sub-level, blinking green server rack LEDs, holographic ICE intrusion display, cables snaking across flooded floor"
+    "visual_cues": "pitch dark server vault sub-level, blinking green server rack LEDs, holographic ICE intrusion display, cables snaking across damp concrete floor"
   },
   {
     "id": "cyberpunk_sewer_intake",
     "title": "Flooded Conduit Catwalk",
     "teaser": "Dim amber lights flicker above a rusted service catwalk overlooking a hidden black-site intake valve.",
+    "preview_location": "Dormant Assembly Conveyor Hall",
     "locales": {
       "pl": {
         "title": "Zardzewiały Pomost Kanałowy",
-        "teaser": "Przytłumione bursztynowe światło miga nad zardzewiałą kładką i ukrytym zaworem tajnego kompleksu."
+        "teaser": "Przytłumione bursztynowe światło miga nad zardzewiałą kładką i ukrytym zaworem tajnego kompleksu.",
+        "preview_location": "Uśpiona Hala Montażu"
       },
       "ms": {
         "title": "Laluan Paip Kumbahan",
-        "teaser": "Lampu ambar malap berkelip di atas jambatan servis berkarat yang menghadap injap masuk tapak rahsia."
+        "teaser": "Lampu ambar malap berkelip di atas jambatan servis berkarat yang menghadap injap masuk tapak rahsia.",
+        "preview_location": "Dewan Pemasangan Terbiar"
       },
       "de": {
         "title": "Überfluteter Abwasserschacht",
-        "teaser": "Trübe Warnlampen flackern über einem rostigen Laufsteg vor dem verborgenen Einlassventil einer Geheimanlage."
+        "teaser": "Trübe Warnlampen flackern über einem rostigen Laufsteg vor dem verborgenen Einlassventil einer Geheimanlage.",
+        "preview_location": "Stillgelegte Montagehalle"
       },
       "zh": {
         "title": "积水排污检修通道",
-        "teaser": "昏暗琥珀应急灯在锈蚀铁桥上方闪烁，夜视视野正锁定下方隐秘的黑站进水阀。"
+        "teaser": "昏暗琥珀应急灯在锈蚀铁桥上方闪烁，夜视视野正锁定下方隐秘的黑站进水阀。",
+        "preview_location": "停工装配输送大厅"
       }
     },
     "archetype": "delve_threshold",
+    "location_node_id": "sub_foundry_floor",
     "starting_minute": 90,
-    "hook": "at 01:30 AM on the rusted service catwalk overlooking a flooded megabuilding sewer duct as your night-vision optics highlight a hidden black-site intake valve",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "weapon_or_prop",
+    "hook": "at 01:30 AM on the rusted service catwalk overlooking a flooded conveyor conduit beneath a decommissioned assembly plant as your optics highlight a hidden black-site intake valve",
     "suggested_location": "Industrial Zone & Docks ➔ Decommissioned Droid Assembly Plant ➔ Dormant Assembly Conveyor Hall",
     "directive": "Delve Threshold: Grimy under-city exploration, checking toxic runoff meters, prying security grates, and entering secret conduits.",
-    "focal_point": "Prying open the rusted ventilation grate overlooking the corporate server atrium",
+    "focal_point": "Prying open the rusted ventilation grate overlooking the dormant assembly floor",
     "scheduled_roles": [
       "Rooftop Informant",
       "Scrap Diver"
     ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "scrap diver",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Scrap Diver",
+        "memory_fact": "Marked the silent conveyor grate overlooking the intake valve."
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "informant",
+        "intent": "quest_comms",
+        "template": "Intake seal unchecked near {location_leaf}. Watch the coolant floor—it conducts."
+      }
+    },
     "initial_physical_state": {
       "posture": "crouching",
       "posture_qualifier": "on the rusted metal mesh catwalk",
       "holding": "fiber-optic borescope",
       "stance": "Neutral",
       "composure": "composed",
-      "is_wet": 1
+      "is_wet": 0
     },
     "starting_prop": {
       "name": "Fiber-Optic Borescope",
       "item_type": "tool",
+      "kind": "portable_prop",
       "effect": "A flexible camera cable that slips through cracks to transmit live video feeds of rooms before entering"
     },
-    "visual_cues": "dim amber emergency lights, industrial pipes dripping condensation, vast corporate atrium visible below through metal grates"
+    "visual_cues": "dim amber emergency lights, industrial pipes dripping condensation, vast dormant conveyor atrium visible below through metal grates"
   }
 ]

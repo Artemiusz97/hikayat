@@ -95,6 +95,14 @@ def apply_quest_update(session_id: int, quest_update: dict, party_user_ids: list
     if matched_quest and matched_quest.get("is_story_quest"):
         is_sq = 1
 
+    # Pre-Flight Ruling 3: Protect Prologue quests & veiled state from non-authoritative opening/turn overwrites.
+    from mechanics.narrative.quests.prologue_compiler import is_prologue_quest
+    _sess_extra_u = (session or {}).get("extra") if isinstance((session or {}).get("extra"), dict) else {}
+    _sess_phase_u = str((session or {}).get("campaign_phase") or _sess_extra_u.get("campaign_phase") or "").strip().lower()
+    if not quest_update.get("_server_authoritative"):
+        if is_prologue_quest(matched_quest) or (is_sq and _sess_phase_u == "prologue"):
+            return None
+
     # If this looks like a Story Quest update but has no specific title, update the active story quest instead
     if is_sq and not matched_quest:
         active_sq = db.get_active_story_quest(session_id)

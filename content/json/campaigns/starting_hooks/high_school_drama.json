@@ -6,24 +6,28 @@
     "locales": {
       "pl": {
         "title": "07:00 Poranny Budzik",
-        "teaser": "Poranne słońce wpada przez żaluzje przy dźwięku budzika, dając ci godzinę na przygotowanie przed pierwszym dzwonkiem."
+        "teaser": "Poranne słońce wpada przez żaluzje przy dźwięku budzika, dając ci godzinę na przygotowanie przed pierwszym dzwonkiem.",
+        "preview_location": "Twoja Sypialnia"
       },
       "ms": {
         "title": "07:00 Pagi Penggera Bilik",
-        "teaser": "Cahaya matahari pagi menembusi tirai bilik apabila penggera berbunyi, memberi masa bersiap sebelum loceng sekolah."
+        "teaser": "Cahaya matahari pagi menembusi tirai bilik apabila penggera berbunyi, memberi masa bersiap sebelum loceng sekolah.",
+        "preview_location": "Bilik Tidurmu"
       },
       "de": {
         "title": "07:00 Wecker im Schlafzimmer",
-        "teaser": "Morgensonne fällt durch die Jalousien, als dein Wecker klingelt und dir eine Stunde vor dem ersten Schulgong bleibt."
+        "teaser": "Morgensonne fällt durch die Jalousien, als dein Wecker klingelt und dir eine Stunde vor dem ersten Schulgong bleibt.",
+        "preview_location": "Dein Schlafzimmer"
       },
       "zh": {
         "title": "清晨七点卧室闹铃",
-        "teaser": "晨光穿透百叶窗洒进卧室，闹铃刚好响起，距离早八点上课铃还有充裕的准备时间。"
+        "teaser": "晨光穿透百叶窗洒进卧室，闹铃刚好响起，距离早八点上课铃还有充裕的准备时间。",
+        "preview_location": "你的卧室"
       }
     },
     "archetype": "hub_launchpad",
     "starting_minute": 420,
-    "hook": "at 07:00 AM in your sunlit bedroom as your morning alarm chimes, giving you time to get dressed in your uniform, check your smartphone messages, and prepare before heading to {session_school} for the 08:00 AM bell",
+    "hook": "at 07:00 AM in your bedroom as your morning alarm chimes, giving you time to get dressed in your uniform, check your smartphone messages, and prepare before heading to {session_school} for the 08:00 AM bell",
     "suggested_location": "{session_residential} ➔ {session_player_house} ➔ Your Bedroom",
     "directive": "Open Hub Exploration (07:00 AM Morning Prep): Establish crisp early morning atmosphere at home before school begins at 08:00 AM, checking smartphone notifications or family/neighbor interactions, and heading out toward campus.",
     "focal_point": "Sitting on the edge of your bed reviewing morning phone messages",
@@ -40,57 +44,31 @@
     },
     "starting_prop": {
       "name": "Class Schedule & Student ID",
-      "item_type": "tool",
-      "effect": "Your official student identification card granting entry through campus gates and library scanners"
+      "item_type": "Key Item",
+      "effect": "Your official student identification card granting entry through campus gates and library scanners",
+      "kind": "key_item"
     },
-    "visual_cues": "morning sunlight streaming through bedroom window blinds, desk with stationery, school uniform on hanger, quiet morning"
-  },
-  {
-    "id": "hs_sakura_gates",
-    "title": "07:45 AM Autumn Gates",
-    "teaser": "Golden ginkgo and crimson maple leaves drift over streaming students and lively club recruiters outside the main school gates.",
-    "locales": {
-      "pl": {
-        "title": "07:45 Jesienna Brama Szkoły",
-        "teaser": "Złote liście miłorzębu i szkarłatnego klonu opadają na tłum uczniów oraz przedstawicieli klubów rozdających ulotki przed główną bramą szkoły."
-      },
-      "ms": {
-        "title": "07:45 Pagi Gerbang Musim Luruh",
-        "teaser": "Daun ginkgo keemasan dan daun mapel merah gugur di atas pelajar yang berpusu-pusu dan wakil kelab di hadapan pintu utama sekolah."
-      },
-      "de": {
-        "title": "07:45 Herbstliches Schultor",
-        "teaser": "Goldene Ginkgo- und karmesinrote Ahornblätter treiben über ankommende Schüler und eifrige Clubwerber vor dem Haupttor der Akademie."
-      },
-      "zh": {
-        "title": "七点四十五分秋叶校门",
-        "teaser": "金黄银杏叶与绯红枫叶随微风飘落，穿校服的学生川流不息，各社团代表正站在校门前派发招新传单。"
+    "visual_cues": "soft early morning light streaming through bedroom window blinds, desk with stationery, school uniform on hanger, quiet morning",
+    "location_node_id": "sub_player_bedroom",
+    "preview_location": "Your Bedroom",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "household_family",
+        "role_hint": "sibling",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Family Member",
+        "memory_fact": "Checked in from down the hall while you prepared for school."
       }
-    },
-    "archetype": "hub_launchpad",
-    "starting_minute": 465,
-    "hook": "at 07:45 AM walking toward the bustling {session_school} main entrance gates and autumn leaf-lined courtyard as commuting students stream onto campus and club representatives hand out morning flyers before the 08:00 AM bell",
-    "suggested_location": "{session_school} ➔ Main Campus Building ➔ School Main Gates",
-    "directive": "Open Hub Exploration (07:45 AM Campus Arrival): Establish lively morning commute atmosphere at the school entrance before the 08:00 AM first bell, chatting with arriving classmates, club reps pitching memberships, and heading inside.",
-    "focal_point": "Standing beneath the golden ginkgo and crimson maple trees near the main gate",
-    "scheduled_roles": [
-      "Club Representative",
-      "Commuting Classmate"
     ],
-    "initial_physical_state": {
-      "posture": "standing",
-      "posture_qualifier": "under the autumn foliage canopy",
-      "holding": "recruitment flyer stack",
-      "stance": "Relaxed",
-      "composure": "composed",
-      "is_wet": 0
-    },
-    "starting_prop": {
-      "name": "Club Recruitment Pamphlet",
-      "item_type": "misc",
-      "effect": "A colorful leaflet detailing campus club meeting times and faculty advisors"
-    },
-    "visual_cues": "crisp autumn morning sunlight, golden ginkgo and crimson maple leaves drifting, iron school gates, stream of students in uniforms, lively campus entrance"
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "classmate",
+        "intent": "chat",
+        "template": "Morning! Don't forget homeroom starts at 08:00. {arc_hint}"
+      }
+    }
   },
   {
     "id": "hs_homeroom_bell",
@@ -99,19 +77,23 @@
     "locales": {
       "pl": {
         "title": "08:00 Poranny Dzwonek w Klasie",
-        "teaser": "Koledzy z klasy szepczą przy drewnianych ławkach, gdy rozbrzmiewa dzwonek na godzinę wychowawczą."
+        "teaser": "Koledzy z klasy szepczą przy drewnianych ławkach, gdy rozbrzmiewa dzwonek na godzinę wychowawczą.",
+        "preview_location": "Klasa Wychowawcza"
       },
       "ms": {
         "title": "08:00 Pagi Loceng Kelas",
-        "teaser": "Rakan sekelas berbisik di meja kayu apabila loceng pagi berbunyi dan cahaya mentari menyinari papan hitam."
+        "teaser": "Rakan sekelas berbisik di meja kayu apabila loceng pagi berbunyi dan cahaya mentari menyinari papan hitam.",
+        "preview_location": "Bilik Kelas Utama"
       },
       "de": {
         "title": "08:00 Klassenraum-Gong",
-        "teaser": "Mitschüler tuscheln an ihren Holzpulten, als der Morgengong ertönt und Sonnenlicht auf die Tafel fällt."
+        "teaser": "Mitschüler tuscheln an ihren Holzpulten, als der Morgengong ertönt und Sonnenlicht auf die Tafel fällt.",
+        "preview_location": "Klassenraum"
       },
       "zh": {
         "title": "八点整早自习铃声",
-        "teaser": "清晨的预备铃声清脆响起，阳光照在黑板与木课桌上，同班同学正三三两两低声闲聊。"
+        "teaser": "清晨的预备铃声清脆响起，阳光照在黑板与木课桌上，同班同学正三三两两低声闲聊。",
+        "preview_location": "班会教室"
       }
     },
     "archetype": "hub_launchpad",
@@ -135,9 +117,36 @@
     "starting_prop": {
       "name": "Fresh Class Notebook",
       "item_type": "tool",
-      "effect": "A lined notebook with class notes and phone numbers scribbled in the margins"
+      "effect": "A lined notebook with class notes and phone numbers scribbled in the margins",
+      "kind": "portable_prop"
     },
-    "visual_cues": "bright morning classroom sunlight, rows of wooden desks, chalkboard with morning announcements, chatting high school students"
+    "visual_cues": "bright morning classroom interior light, rows of wooden desks, chalkboard with morning announcements, chatting high school students",
+    "location_node_id": "loc_homeroom",
+    "preview_location": "Homeroom Classroom",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "school_roster",
+        "role_hint": "classmate",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Desk Neighbor",
+        "memory_fact": "Leaned across the wooden desk trading quiet homeroom news."
+      },
+      {
+        "source": "school_roster",
+        "role_hint": "homeroom teacher",
+        "stage_role": "room_bystander",
+        "fallback_role": "Homeroom Teacher",
+        "memory_fact": "Stepped up to the podium with the morning attendance ledger."
+      }
+    ],
+    "social_seeds": {
+      "peer_pulse": {
+        "channel": "campus_buzz",
+        "template": "First-period rumors already buzzing across {location_leaf}. {rumor_hint}"
+      }
+    }
   },
   {
     "id": "hs_shoe_locker_standoff",
@@ -146,19 +155,23 @@
     "locales": {
       "pl": {
         "title": "07:45 Awantura przy Szafkach",
-        "teaser": "Piętnaście minut przed lekcjami przy metalowych szafkach na buty wybucha spór między prefektem a zbuntowanym uczniem."
+        "teaser": "Piętnaście minut przed lekcjami przy metalowych szafkach na buty wybucha spór między prefektem a zbuntowanym uczniem.",
+        "preview_location": "Foyer i Szafki na Buty"
       },
       "ms": {
         "title": "07:45 Pagi Kekecohan Loker",
-        "teaser": "Suara bertelagah di ruang loker kasut lima belas minit sebelum kelas apabila pengawas menyekat seorang pelajar."
+        "teaser": "Suara bertelagah di ruang loker kasut lima belas minit sebelum kelas apabila pengawas menyekat seorang pelajar.",
+        "preview_location": "Ruang Masuk & Loker Kasut"
       },
       "de": {
         "title": "07:45 Aufruhr am Schuhschrank",
-        "teaser": "Fünfzehn Minuten vor Unterrichtsbeginn geraten ein Vertrauensschüler und ein aufsässiger Mitschüler im Foyer aneinander."
+        "teaser": "Fünfzehn Minuten vor Unterrichtsbeginn geraten ein Vertrauensschüler und ein aufsässiger Mitschüler im Foyer aneinander.",
+        "preview_location": "Eingangshalle & Schuhschränke"
       },
       "zh": {
         "title": "七点四十五分鞋柜风波",
-        "teaser": "距离上课还有十五分钟，玄关金属鞋柜区突然爆发争执，风纪委员正堵住一名桀骜同学。"
+        "teaser": "距离上课还有十五分钟，玄关金属鞋柜区突然爆发争执，风纪委员正堵住一名桀骜同学。",
+        "preview_location": "玄关与鞋柜区"
       }
     },
     "archetype": "in_media_res",
@@ -182,9 +195,49 @@
     "starting_prop": {
       "name": "Official Student Handbook",
       "item_type": "tool",
-      "effect": "School regulations guidebook useful for quoting campus dress codes and disciplinary rules"
+      "effect": "School regulations guidebook useful for quoting campus dress codes and disciplinary rules",
+      "kind": "portable_prop"
     },
-    "visual_cues": "crowded high school shoe locker entrance foyer, metal cubbies, tense students arguing, morning campus commotion"
+    "visual_cues": "crowded high school shoe locker entrance foyer, metal cubbies, tense students arguing, morning campus commotion",
+    "location_node_id": "loc_entrance_foyer",
+    "preview_location": "Entrance Foyer & Shoe Lockers",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "school_roster",
+        "role_hint": "prefect",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Disciplinary Committee Prefect",
+        "memory_fact": "Glanced sharply your way as voices spiked beside the lockers.",
+        "emotional_tone": "stern"
+      },
+      {
+        "source": "school_roster",
+        "role_hint": "student",
+        "stage_role": "room_bystander",
+        "fallback_role": "Cornered Delinquent",
+        "memory_fact": "Held ground defensively beside the open cubby door."
+      }
+    ],
+    "social_seeds": {
+      "peer_pulse": {
+        "channel": "campus_buzz",
+        "template": "Something tense is flaring up by {location_leaf} before first bell!"
+      }
+    },
+    "tactical_setup": {
+      "mode": "tension_standoff",
+      "cover_prop": "metal shoe lockers",
+      "cover_tier": "light",
+      "non_lethal_default": true,
+      "threat_clock_delta": 0,
+      "round1_intel": {
+        "target_phrase": "disciplinary prefect",
+        "title": "Pre-Bell Inspection Rule",
+        "lead_text": "The disciplinary prefect backs down fastest when cited an exact student handbook clause in front of witnesses."
+      }
+    }
   },
   {
     "id": "hs_science_wing_alarm",
@@ -193,19 +246,23 @@
     "locales": {
       "pl": {
         "title": "08:00 Alarm w Pracowni Chemicznej",
-        "teaser": "Bursztynowe lampy migają na korytarzu trzeciego piętra, gdy nieudany poranny eksperyment uruchamia alarm pożarowy."
+        "teaser": "Bursztynowe lampy migają na korytarzu trzeciego piętra, gdy nieudany poranny eksperyment uruchamia alarm pożarowy.",
+        "preview_location": "Pracownia Chemiczna"
       },
       "ms": {
         "title": "08:00 Pagi Penggera Makmal",
-        "teaser": "Lampu amaran ambar berkelip di koridor tingkat tiga apabila tindak balas kimia pagi mencetuskan penggera."
+        "teaser": "Lampu amaran ambar berkelip di koridor tingkat tiga apabila tindak balas kimia pagi mencetuskan penggera.",
+        "preview_location": "Makmal Sains & Kimia"
       },
       "de": {
         "title": "08:00 Laboralarm im 3. Stock",
-        "teaser": "Gelbe Warnleuchten blitzen im Flur des dritten Stocks auf, als ein morgendliches Experiment den Feueralarm auslöst."
+        "teaser": "Gelbe Warnleuchten blitzen im Flur des dritten Stocks auf, als ein morgendliches Experiment den Feueralarm auslöst.",
+        "preview_location": "Chemie- & Wissenschaftslabor"
       },
       "zh": {
         "title": "八点整科学楼火警",
-        "teaser": "早读铃声刚响，三楼走廊便闪起琥珀色警报灯，一桩意外化学反应触发了火警铃。"
+        "teaser": "早读铃声刚响，三楼走廊便闪起琥珀色警报灯，一桩意外化学反应触发了火警铃。",
+        "preview_location": "化学与科学实验室"
       }
     },
     "archetype": "in_media_res",
@@ -229,56 +286,50 @@
     "starting_prop": {
       "name": "Chemical Safety Goggles",
       "item_type": "tool",
-      "effect": "Impact-resistant goggles that shield eyes from chemical fumes and irritating smoke"
+      "effect": "Impact-resistant goggles that shield eyes from chemical fumes and irritating smoke",
+      "kind": "portable_prop"
     },
-    "visual_cues": "flashing amber emergency strobe lights, haze of harmless colored smoke, black lab benches with beakers, student evacuation"
-  },
-  {
-    "id": "hs_bicycle_shed_clash",
-    "title": "07:30 AM Bicycle Shed Clash",
-    "teaser": "Tangled handlebars and bruised tempers spark a heated argument between rival sports club members at the sheds.",
-    "locales": {
-      "pl": {
-        "title": "07:30 Spór pod Wiatą Rowerową",
-        "teaser": "Splątane kierownice wywołują ostrą kłótnię między rywalami z klubów sportowych przed pierwszym dzwonkiem."
+    "visual_cues": "flashing amber emergency strobe lights, haze of harmless colored smoke, black lab benches with beakers, student evacuation",
+    "location_node_id": "loc_science_lab",
+    "preview_location": "Chemistry & Science Lab",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "school_roster",
+        "role_hint": "teacher",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Chemistry Teacher",
+        "memory_fact": "Waved students clear as colored smoke hissed near the workbench.",
+        "emotional_tone": "urgent"
       },
-      "ms": {
-        "title": "07:30 Pagi Pertelingkahan Basikal",
-        "teaser": "Hendal basikal yang tersangkut mencetuskan pertengkaran panas antara ahli kelab sukan sebelum loceng pagi."
-      },
-      "de": {
-        "title": "07:30 Streit am Fahrradständer",
-        "teaser": "Verhedderte Lenker lösen am frühen Morgen einen hitzigen Streit zwischen rivalisierenden Sportclub-Mitgliedern aus."
-      },
-      "zh": {
-        "title": "七点半单车棚冲突",
-        "teaser": "清晨一场意外碰撞让几辆单车缠成一团，两名体育社对手正为此在车棚旁激烈争执。"
+      {
+        "source": "school_roster",
+        "role_hint": "classmate",
+        "stage_role": "room_bystander",
+        "fallback_role": "Startled Lab Partner",
+        "memory_fact": "Coughed behind a sleeve while grabbing lab notebooks."
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "classmate",
+        "intent": "alert",
+        "template": "Did the alarm in {location_leaf} go off?! Everyone in the hall is freaking out."
       }
     },
-    "archetype": "in_media_res",
-    "starting_minute": 450,
-    "hook": "at 07:30 AM in the school bicycle sheds as an accidental morning collision tangles several handlebars and a heated dispute erupts between sports club rivals before the 08:00 AM bell",
-    "suggested_location": "{session_school} ➔ Main Campus Building ➔ School Main Gates",
-    "directive": "In Media Res (07:30 AM Parking Commotion): Morning argument between rival club athletes over fallen bicycles, gathered student onlookers, and quick social or physical intervention choices.",
-    "focal_point": "Untangling bicycle handlebars beside the metal rack as an argument flares up",
-    "scheduled_roles": [
-      "Campus Security Guard",
-      "Flustered Cyclist"
-    ],
-    "initial_physical_state": {
-      "posture": "crouching",
-      "posture_qualifier": "beside the fallen bicycle rack",
-      "holding": "heavy u-lock and keys",
-      "stance": "Defensive",
-      "composure": "tense",
-      "is_wet": 0
-    },
-    "starting_prop": {
-      "name": "Bicycle U-Lock & Key",
-      "item_type": "tool",
-      "effect": "A hardened steel bicycle lock that can secure gates or serve as an impromptu defensive weight"
-    },
-    "visual_cues": "crisp early morning light, metal bicycle sheds, fallen bicycles on pavement, arguing students, school grounds in background"
+    "tactical_setup": {
+      "mode": "tension_standoff",
+      "cover_prop": "slate lab workbench",
+      "cover_tier": "heavy",
+      "non_lethal_default": true,
+      "threat_clock_delta": 0,
+      "round1_intel": {
+        "target_phrase": "fume hood",
+        "title": "Ventilation Shutoff",
+        "lead_text": "Flipping the wall exhaust switch beneath the fume hood clears harmless smoke quickly and calms the hallway."
+      }
+    }
   },
   {
     "id": "hs_rooftop_note",
@@ -287,19 +338,23 @@
     "locales": {
       "pl": {
         "title": "07:30 Poranek na Dachu Szkoły",
-        "teaser": "Rześki poranny wiatr omiata siatkę na dachu szkoły, gdzie krążą pogłoski o dawnej szkolnej tajemnicy."
+        "teaser": "Rześki poranny wiatr omiata siatkę na dachu szkoły, gdzie krążą pogłoski o dawnej szkolnej tajemnicy.",
+        "preview_location": "Dach Szkoły"
       },
       "ms": {
         "title": "07:30 Pagi Angin Bumbung",
-        "teaser": "Angin pagi segar menyapu pagar dawai bumbung sekolah sebelum kelas ketika khabar misteri lama kampus kedengaran."
+        "teaser": "Angin pagi segar menyapu pagar dawai bumbung sekolah sebelum kelas ketika khabar misteri lama kampus kedengaran.",
+        "preview_location": "Bumbung Sekolah"
       },
       "de": {
         "title": "07:30 Morgenbrise auf dem Dach",
-        "teaser": "Frischer Morgenwind weht über das Schuldach, wo Gerüchte um ein altes Schulgeheimnis die Runde machen."
+        "teaser": "Frischer Morgenwind weht über das Schuldach, wo Gerüchte um ein altes Schulgeheimnis die Runde machen.",
+        "preview_location": "Schuldach"
       },
       "zh": {
         "title": "七点半天台微风",
-        "teaser": "清晨微风拂过寂静的铁丝网天台，一则尘封已久的校园旧闻悄然浮出水面。"
+        "teaser": "清晨微风拂过寂静的铁丝网天台，一则尘封已久的校园旧闻悄然浮出水面。",
+        "preview_location": "教学楼天台"
       }
     },
     "archetype": "delve_threshold",
@@ -321,56 +376,31 @@
     },
     "starting_prop": {
       "name": "Torn Mystery Note",
-      "item_type": "tool",
-      "effect": "A handwritten note found tucked in the rooftop fence referencing a locked old campus room"
+      "item_type": "Key Item",
+      "effect": "A handwritten note found tucked in the rooftop fence referencing a locked old campus room",
+      "kind": "key_item"
     },
-    "visual_cues": "crisp early morning sky, chain link fence on rooftop, panoramic view of town, quiet breeze, rusted water tank"
-  },
-  {
-    "id": "hs_fox_shrine_grove",
-    "title": "07:45 AM Hidden Fox Shrine",
-    "teaser": "Wisteria vines part before an overgrown stone torii tucked behind the athletics field in quiet morning shade.",
-    "locales": {
-      "pl": {
-        "title": "07:45 Ukryta Kapliczka Lisa",
-        "teaser": "Pnącza glicynii rozstępują się przed zarośniętą bramą torii ukrytą w zagajniku za boiskiem szkolnym."
-      },
-      "ms": {
-        "title": "07:45 Pagi Kuil Musang Tersembunyi",
-        "teaser": "Akar wisteria membingkai gerbang torii batu berlumut di balik padang sukan dalam teduhan pagi."
-      },
-      "de": {
-        "title": "07:45 Versteckter Fuchsschrein",
-        "teaser": "Blauregenranken teilen sich vor einem überwucherten Steintorii im ruhigen Wäldchen hinter dem Sportplatz."
-      },
-      "zh": {
-        "title": "七点四十五分林间狐狸神社",
-        "teaser": "清晨树影婆娑，运动场后方隐秘树林里露出一座缠满紫藤萝的古老石制鸟居。"
+    "visual_cues": "crisp early morning sky, chain link fence on rooftop, panoramic view of town, quiet breeze, rusted water tank",
+    "location_node_id": "loc_rooftop",
+    "preview_location": "School Rooftop",
+    "weather_policy": "live",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "school_roster",
+        "role_hint": "upperclassman",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Solitary Upperclassman",
+        "memory_fact": "Glanced over a shoulder by the water tank as you inspected the note."
       }
-    },
-    "archetype": "delve_threshold",
-    "starting_minute": 465,
-    "hook": "at 07:45 AM before the overgrown torii gate of the hidden campus fox shrine tucked in the secluded forest grove behind the athletics field before the 08:00 AM bell",
-    "suggested_location": "{session_school} ➔ {session_athletics_complex} ➔ Athletic Field",
-    "directive": "Delve Threshold (07:45 AM Shaded Grove): Mysterious secluded shrine on campus grounds, rustling bamboo leaves, strange omens, and occult investigation choices.",
-    "focal_point": "Parting the dense wisteria vines before the forgotten stone fox shrine",
-    "scheduled_roles": [
-      "Occult Club Member"
     ],
-    "initial_physical_state": {
-      "posture": "standing",
-      "posture_qualifier": "before the mossy stone fox statue",
-      "holding": "wooden fox charm",
-      "stance": "Neutral",
-      "composure": "composed",
-      "is_wet": 0
-    },
-    "starting_prop": {
-      "name": "Carved Wooden Fox Charm",
-      "item_type": "misc",
-      "effect": "A small wooden shrine amulet said to bring luck in tests of wit and social perception"
-    },
-    "visual_cues": "morning shadows under thick wisteria vines, weathered mossy stone shrine, forgotten garden corner, student courtyard"
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "upperclassman",
+        "intent": "quest_comms",
+        "template": "If you found the paper tucked at {location_leaf}, read the back before first bell."
+      }
+    }
   },
   {
     "id": "hs_old_wing_lock",
@@ -379,19 +409,23 @@
     "locales": {
       "pl": {
         "title": "08:00 Zamknięte Stare Skrzydło",
-        "teaser": "Pyłki kurzu tańczą w zakazanym korytarzu starego budynku, gdy z głównego gmachu dobiega daleki dzwonek."
+        "teaser": "Pyłki kurzu tańczą w zakazanym korytarzu starego budynku, gdy z głównego gmachu dobiega daleki dzwonek.",
+        "preview_location": "Stara Sala Muzyczna"
       },
       "ms": {
         "title": "08:00 Pagi Sayap Lama Terkunci",
-        "teaser": "Debu halus terapung di lorong lama yang tertutup ketika loceng pagi bergema sayup dari bangunan utama."
+        "teaser": "Debu halus terapung di lorong lama yang tertutup ketika loceng pagi bergema sayup dari bangunan utama.",
+        "preview_location": "Bilik Muzik Sayap Lama"
       },
       "de": {
         "title": "08:00 Verschlossener Altbauflügel",
-        "teaser": "Staubkörner tanzen im gesperrten Altbauflur, während aus der Ferne der Morgengong des Hauptgebäudes herüberhallt."
+        "teaser": "Staubkörner tanzen im gesperrten Altbauflur, während aus der Ferne der Morgengong des Hauptgebäudes herüberhallt.",
+        "preview_location": "Alter Musikraum"
       },
       "zh": {
         "title": "八点整封闭旧校舍",
-        "teaser": "尘埃在封存老校舍的昏暗长廊中缓缓飘浮，主楼早自习的铃声正隐约穿透木板窗传来。"
+        "teaser": "尘埃在封存老校舍的昏暗长廊中缓缓飘浮，主楼早自习的铃声正隐约穿透木板窗传来。",
+        "preview_location": "旧东翼音乐室"
       }
     },
     "archetype": "delve_threshold",
@@ -413,9 +447,28 @@
     },
     "starting_prop": {
       "name": "Old Campus Skeleton Key",
-      "item_type": "tool",
-      "effect": "A tarnished brass key that fits several vintage locks in the abandoned building wing"
+      "item_type": "Key Item",
+      "effect": "A tarnished brass key that fits several vintage locks in the abandoned building wing",
+      "kind": "key_item"
     },
-    "visual_cues": "dim dusty wooden hallway, creaking floorboards, locked padlock on vintage wooden doors, morning dust motes in sunbeam"
+    "visual_cues": "dim dusty wooden hallway, creaking floorboards, locked padlock on vintage wooden doors, drifting morning dust motes in pale daylight",
+    "location_node_id": "loc_old_east_music_room",
+    "preview_location": "Old East Wing Music Room",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "role_fallback",
+        "role_hint": "janitor",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "School Janitor",
+        "memory_fact": "Warned you softly about the chained double doors in the old wing."
+      }
+    ],
+    "codex_seed": {
+      "kind": "veil_rumor",
+      "tradition_hint": "auto_scenario",
+      "clue_summary": "Old faculty journals whisper that the east music room piano still drifts out of tune on quiet mornings."
+    }
   }
 ]

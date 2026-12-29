@@ -2,6 +2,7 @@ import {
   ChevronDown,
   ChevronRight,
   Coins,
+  Lock,
   MapPin,
   PlusCircle,
   RefreshCw,
@@ -11,7 +12,6 @@ import { cleanProseLocations, formatCleanLocation, formatFullLocationPath } from
 import { formatScenarioCurrency, getScenarioCurrency } from '../../../utils/currency';
 
 const BountiesTab = ({
-  noticeBoardLabel,
   availableBounties = [],
   expandedBounties = {},
   onToggleBounty,
@@ -19,11 +19,13 @@ const BountiesTab = ({
   onBountyContract,
   bountyScopeFilter = 'all',
   onChangeBountyScopeFilter = null,
+  bountyBoardLockedReason = null,
   isStudentOrigin = false,
   busyAction,
   scenario = 'fantasy',
   t,
 }) => {
+  const isPrologueLocked = bountyBoardLockedReason === 'prologue';
   const currencyMeta = getScenarioCurrency(scenario);
   const currencyLabel = t(`currency.${currencyMeta.key}`, currencyMeta.name);
   const scopePills = [
@@ -36,52 +38,64 @@ const BountiesTab = ({
   ];
   return (
     <div className="space-y-3">
-      {/* Flat Top Header */}
-      <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/[0.08]">
-        <div className="min-w-0">
-          <h4 className="font-bold text-xs text-gray-100">{noticeBoardLabel}</h4>
-          <p className="text-[11px] text-gray-400">
-            {t('quests.side_contracts_desc', {
-              currency: currencyLabel,
-              defaultValue: `Accept local side contracts for extra ${currencyLabel} & XP.`,
-            })}
-          </p>
-        </div>
+      {/* Compact Scope Filter & Refresh Toolbar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-white/[0.08]">
+        {!isPrologueLocked && onChangeBountyScopeFilter ? (
+          <div className="flex flex-wrap items-center gap-1">
+            {scopePills.map((pill) => (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => onChangeBountyScopeFilter(pill.id)}
+                className={`px-2.5 py-1 rounded-full text-[10.5px] font-bold border transition-colors cursor-pointer ${
+                  bountyScopeFilter === pill.id
+                    ? 'bg-fantasy-accent/20 text-fantasy-accent border-fantasy-accent/50'
+                    : 'bg-gray-500/10 text-gray-400 border-white/[0.08] hover:text-gray-200'
+                }`}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <div />
+        )}
         <button
           type="button"
-          disabled={Boolean(busyAction)}
+          disabled={Boolean(busyAction) || isPrologueLocked}
           onClick={() => onGenerateBoard(true)}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-fantasy-accent/20 hover:bg-fantasy-accent/30 text-fantasy-accent border border-fantasy-accent/40 text-[11px] font-bold transition-all shrink-0"
+          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-all shrink-0 ml-auto ${
+            isPrologueLocked
+              ? 'bg-neutral-900/60 text-gray-500 border-neutral-700/60 opacity-60 cursor-not-allowed'
+              : 'bg-fantasy-accent/20 hover:bg-fantasy-accent/30 text-fantasy-accent border-fantasy-accent/40'
+          }`}
         >
           <RefreshCw size={12} className={busyAction === 'generate_board' ? 'animate-spin' : ''} />
           <span>
-            {availableBounties.length === 0
+            {isPrologueLocked || availableBounties.length === 0
               ? t('quests.post_bounties', 'Post Bounties')
               : t('quests.refresh_board', 'Refresh Board')}
           </span>
         </button>
       </div>
 
-      {onChangeBountyScopeFilter && (
-        <div className="flex flex-wrap items-center gap-1">
-          {scopePills.map((pill) => (
-            <button
-              key={pill.id}
-              type="button"
-              onClick={() => onChangeBountyScopeFilter(pill.id)}
-              className={`px-2.5 py-1 rounded-full text-[10.5px] font-bold border transition-colors cursor-pointer ${
-                bountyScopeFilter === pill.id
-                  ? 'bg-fantasy-accent/20 text-fantasy-accent border-fantasy-accent/50'
-                  : 'bg-gray-500/10 text-gray-400 border-white/[0.08] hover:text-gray-200'
-              }`}
-            >
-              {pill.label}
-            </button>
-          ))}
+      {isPrologueLocked ? (
+        <div
+          data-testid="bounty-board-prologue-lock"
+          className="text-center py-8 px-4 text-gray-300 border border-dashed border-amber-500/40 bg-amber-950/15 rounded-xl space-y-2"
+        >
+          <Lock size={24} className="mx-auto text-amber-300/80" aria-hidden="true" />
+          <p className="text-xs font-bold text-amber-200 leading-snug break-words">
+            {t('quests.bounty_unlocks_after_prologue', 'Unlocks after Prologue')}
+          </p>
+          <p className="text-[11px] text-gray-400 leading-snug break-words">
+            {t(
+              'quests.bounty_unlocks_after_prologue_desc',
+              'Complete the Prologue to unlock local bounties and side contracts.'
+            )}
+          </p>
         </div>
-      )}
-
-      {availableBounties.length === 0 ? (
+      ) : availableBounties.length === 0 ? (
         <div className="text-center py-8 px-4 text-gray-400 border border-dashed border-fantasy-border/50 rounded-xl space-y-2">
           <ShieldAlert size={24} className="mx-auto opacity-50 text-amber-400" />
           <p className="text-xs text-gray-300">
@@ -110,55 +124,13 @@ const BountiesTab = ({
                   type="button"
                   onClick={() => onToggleBounty(bId)}
                   aria-expanded={isExpanded}
-                  className="w-full px-3 py-2.5 flex justify-between items-start gap-2 text-left cursor-pointer group"
+                  className="w-full px-3 py-2.5 flex justify-between items-center gap-2 text-left cursor-pointer group"
                   title={isExpanded ? 'Tap to collapse' : 'Tap to view details & accept'}
                 >
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <h5 className="font-bold text-[13px] text-gray-100 leading-snug group-hover:text-amber-300 transition-colors">
-                      {cleanProseLocations(b.title)}
-                    </h5>
-                    {!isExpanded && (
-                      <p className="text-[11px] text-gray-400 truncate">
-                        {b.target_location
-                          ? formatCleanLocation(b.target_location)
-                          : cleanProseLocations(b.objective || b.description)}
-                      </p>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0 mt-0.5">
-                    {isLocked && (
-                      <span
-                        className="text-[9.5px] px-1.5 py-0.5 bg-rose-950/70 text-rose-300 rounded font-bold uppercase border border-rose-700/60"
-                        title={b.anomalous_lock_reason || t('phone.bounties.locked_faction_btn', '🔒 Board Restricted')}
-                      >
-                        🔒
-                      </span>
-                    )}
-                    {b.target_realm_id === 'realm_city_metro' && (
-                      <span className="text-[9.5px] px-1.5 py-0.5 bg-sky-950/70 text-sky-300 rounded font-bold uppercase border border-sky-700/60">
-                        🏙️ {t('spirit_realm.target_human_world', 'Human World')}
-                      </span>
-                    )}
-                    {b.target_realm_id === 'realm_veiled_spirit_world' && (
-                      <span className="text-[9.5px] px-1.5 py-0.5 bg-indigo-950/70 text-indigo-300 rounded font-bold uppercase border border-indigo-700/60">
-                        ⛩️ {t('spirit_realm.target_veiled_realm', 'Veiled Realm')}
-                      </span>
-                    )}
-                    {b.ghoul_track === 'dark_crime' && (
-                      <span className="text-[9.5px] px-1.5 py-0.5 bg-rose-950/70 text-rose-300 rounded font-bold uppercase border border-rose-700/60">
-                        {t('spirit_realm.ghoul_track_dark', 'Dark Track')}
-                      </span>
-                    )}
-                    {b.ghoul_track === 'grey_neutral' && (
-                      <span className="text-[9.5px] px-1.5 py-0.5 bg-slate-900/80 text-slate-300 rounded font-bold uppercase border border-slate-600/60">
-                        {t('spirit_realm.ghoul_track_grey', 'Grey Track')}
-                      </span>
-                    )}
-                    {b.is_crisis_commission && (
-                      <span className="text-[9.5px] px-1.5 py-0.5 bg-red-950/80 text-red-200 rounded font-bold uppercase border border-red-600/70">
-                        ⚡ {t('spirit_realm.urgent_crisis_badge', 'Urgent Surge')}
-                      </span>
-                    )}
+                  <h5 className="min-w-0 flex-1 font-bold text-[13px] text-gray-100 leading-snug group-hover:text-amber-300 transition-colors">
+                    {cleanProseLocations(b.title)}
+                  </h5>
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <span className="text-[9.5px] px-1.5 py-0.5 bg-amber-950/60 text-amber-300 rounded font-bold uppercase border border-amber-800/50">
                       {b.quest_type || 'Contract'}
                     </span>
@@ -170,6 +142,49 @@ const BountiesTab = ({
 
                 {isExpanded && (
                   <div className="px-3 py-2.5 border-t border-white/[0.06] space-y-2.5">
+                    {(isLocked ||
+                      b.target_realm_id === 'realm_city_metro' ||
+                      b.target_realm_id === 'realm_veiled_spirit_world' ||
+                      b.ghoul_track === 'dark_crime' ||
+                      b.ghoul_track === 'grey_neutral' ||
+                      b.is_crisis_commission) && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {isLocked && (
+                          <span
+                            className="text-[9.5px] px-1.5 py-0.5 bg-rose-950/70 text-rose-300 rounded font-bold uppercase border border-rose-700/60"
+                            title={b.anomalous_lock_reason || t('phone.bounties.locked_faction_btn', '🔒 Board Restricted')}
+                          >
+                            🔒
+                          </span>
+                        )}
+                        {b.target_realm_id === 'realm_city_metro' && (
+                          <span className="text-[9.5px] px-1.5 py-0.5 bg-sky-950/70 text-sky-300 rounded font-bold uppercase border border-sky-700/60">
+                            🏙️ {t('spirit_realm.target_human_world', 'Human World')}
+                          </span>
+                        )}
+                        {b.target_realm_id === 'realm_veiled_spirit_world' && (
+                          <span className="text-[9.5px] px-1.5 py-0.5 bg-indigo-950/70 text-indigo-300 rounded font-bold uppercase border border-indigo-700/60">
+                            ⛩️ {t('spirit_realm.target_veiled_realm', 'Veiled Realm')}
+                          </span>
+                        )}
+                        {b.ghoul_track === 'dark_crime' && (
+                          <span className="text-[9.5px] px-1.5 py-0.5 bg-rose-950/70 text-rose-300 rounded font-bold uppercase border border-rose-700/60">
+                            {t('spirit_realm.ghoul_track_dark', 'Dark Track')}
+                          </span>
+                        )}
+                        {b.ghoul_track === 'grey_neutral' && (
+                          <span className="text-[9.5px] px-1.5 py-0.5 bg-slate-900/80 text-slate-300 rounded font-bold uppercase border border-slate-600/60">
+                            {t('spirit_realm.ghoul_track_grey', 'Grey Track')}
+                          </span>
+                        )}
+                        {b.is_crisis_commission && (
+                          <span className="text-[9.5px] px-1.5 py-0.5 bg-red-950/80 text-red-200 rounded font-bold uppercase border border-red-600/70">
+                            ⚡ {t('spirit_realm.urgent_crisis_badge', 'Urgent Surge')}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
                     <p className="text-[12px] text-gray-200 leading-[1.45] hk-quest-prose">
                       {cleanProseLocations(b.objective || b.description)}
                     </p>

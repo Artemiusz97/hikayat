@@ -6,6 +6,7 @@ import sqlite3
 import time
 from typing import Any, Callable, Optional
 from content import character_data as cd
+from mechanics.attributes import resolve_apex_stat
 from mechanics.system.text_bounds import (
     CLASS_DESC_MAX,
     CUSTOM_GENDER_MAX,
@@ -43,8 +44,8 @@ def create_character(user_id: int, name: str, char_class: str = "Adventurer", cl
     race = sanitize_character_name(race or "human", max_len=CUSTOM_RACE_MAX, fallback="human")
     race_description = sanitize_prompt_lore(race_description or "", max_len=RACE_DESC_MAX)
     norm_race = normalize_race(race, scen_key=scenario, seed=name) if race else "human"
-    hp = cd.calculate_max_hp(stats["END"])
-    mp = cd.calculate_max_mp(stats["END"], stats.get("INT", cd.BASE_STAT_VALUE))
+    hp = cd.derive_hp(stats["END"], level=1)
+    mp = cd.derive_mp(stats["END"], stats.get("INT", cd.BASE_STAT_VALUE), level=1)
 
     is_anom = is_anomalous_incursions_scenario(scenario)
     attr_val = str(attribute).strip().lower() if (is_anom and attribute) else None
@@ -276,12 +277,13 @@ def apply_adventure_loadout(
 
         # 1. Starting items / carried items
         if starting_items:
+            raw_envelope_prefixes = ("[ITEM_JSON]", "[GEAR_JSON]", "[SPELLBOOK_JSON]", "[CONSUMABLE_JSON]")
             for raw_entry in starting_items:
                 if isinstance(raw_entry, dict):
                     item_name = sanitize_character_name(str(raw_entry.get("name") or ""), max_len=80, fallback="")
                     item_type = sanitize_character_name(str(raw_entry.get("item_type") or "Potion"), max_len=40, fallback="Potion")
                     raw_eff = str(raw_entry.get("effect") or raw_entry.get("description") or "")
-                    effect = raw_eff if raw_eff.lstrip().startswith(("[ITEM_JSON]", "[GEAR_JSON]", "[SPELLBOOK_JSON]")) else sanitize_prompt_lore(raw_eff, max_len=500)
+                    effect = raw_eff if raw_eff.lstrip().startswith(raw_envelope_prefixes) else sanitize_prompt_lore(raw_eff, max_len=500)
                     try:
                         slot_cost = max(1, min(3, int(raw_entry.get("slot_cost", 1) or 1)))
                     except (TypeError, ValueError):
@@ -290,7 +292,7 @@ def apply_adventure_loadout(
                     item_name = sanitize_character_name(str(raw_entry[0] or ""), max_len=80, fallback="")
                     item_type = sanitize_character_name(str(raw_entry[1] or "Potion"), max_len=40, fallback="Potion")
                     raw_eff = str(raw_entry[2] or "")
-                    effect = raw_eff if raw_eff.lstrip().startswith(("[ITEM_JSON]", "[GEAR_JSON]", "[SPELLBOOK_JSON]")) else sanitize_prompt_lore(raw_eff, max_len=500)
+                    effect = raw_eff if raw_eff.lstrip().startswith(raw_envelope_prefixes) else sanitize_prompt_lore(raw_eff, max_len=500)
                     try:
                         slot_cost = max(1, min(3, int(raw_entry[3] or 1)))
                     except (TypeError, ValueError):
@@ -641,7 +643,11 @@ def _apply_debug_stat_override(
         {s: int(char.get(STAT_COLUMN[s]) or 1) for s in cd.STATS if STAT_COLUMN.get(s)},
     )
     char.setdefault("_base_max_hp", int(char.get("max_hp") or 100))
-    _fallback_max_mp = cd.derive_mp(int(char.get("end_") or 1), int(char.get("int_") or 1))
+    _fallback_max_mp = cd.derive_mp(
+        int(char.get("end_") or 1),
+        int(char.get("int_") or 1),
+        int(char.get("level") or 1),
+    )
     if char.get("max_mp") is None:
         char["max_mp"] = _fallback_max_mp
         if char.get("mp") is None:
@@ -652,10 +658,11 @@ def _apply_debug_stat_override(
         settings = db.get_settings(user_id)
     stat_mode = settings.get("debug_stat_mode", "off")
     if stat_mode == "max":
+        apex_stat = resolve_apex_stat(char.get("_base_stats") or char)
         for s in cd.STATS:
             col = STAT_COLUMN.get(s)
             if col:
-                char[col] = cd.MAX_STAT_VALUE
+                char[col] = cd.APEX_STAT_VALUE if apex_stat == s else cd.MAX_STAT_VALUE
     elif stat_mode == "min":
         for s in cd.STATS:
             col = STAT_COLUMN.get(s)
@@ -1368,9 +1375,12 @@ def apply_hp_mp_delta(
     
     current_temp_hp = char.get("temp_hp", 0)
     current_hp = char.get("hp", 0)
-    cap_max_hp = int(effective_max_hp) if effective_max_hp is not None else int(char.get("max_hp", 100) or 100)
+    _c_lvl_fb = max(1, int(char.get("level") or 1))
+    _raw_char_max_hp = char.get("max_hp")
+    _fallback_max_hp = cd.derive_hp(int(char.get("end_") or 1), _c_lvl_fb)
+    cap_max_hp = int(effective_max_hp) if effective_max_hp is not None else int(_raw_char_max_hp if _raw_char_max_hp is not None else _fallback_max_hp)
     _raw_char_max_mp = char.get("max_mp")
-    _fallback_max_mp = cd.derive_mp(int(char.get("end_") or 1), int(char.get("int_") or 1))
+    _fallback_max_mp = cd.derive_mp(int(char.get("end_") or 1), int(char.get("int_") or 1), _c_lvl_fb)
     cap_max_mp = int(effective_max_mp) if effective_max_mp is not None else int(_raw_char_max_mp if _raw_char_max_mp is not None else _fallback_max_mp)
     
     # Handle damage absorption through Temp HP
@@ -1420,19 +1430,67 @@ def apply_turn_regen(
     session_id: int | None = None,
     character_id: int | None = None,
     char: dict | None = None,
+    effective_max_hp: int | None = None,
+    effective_max_mp: int | None = None,
 ):
-    """Passive HP/MP regen tied to Endurance and Intelligence, applied once per resolved turn."""
+    """Passive HP/MP regen tied to effective Endurance/Intelligence and END 7 / INT 4 breakpoints."""
     if not (isinstance(char, dict) and char.get("id")):
         char = (get_character_by_id(character_id) if character_id else None) or db.get_character(user_id, session_id=session_id)
     if not char or char.get("hp", 0) <= 0:
         return None
+    eff_end = max(1, int(char.get("end_") or 1))
+    eff_int = max(1, int(char.get("int_") or 1))
+    hp_delta = cd.hp_regen(eff_end)
+    mp_delta = cd.mp_regen(eff_end, eff_int)
+    resolved_cap_hp = effective_max_hp
+    resolved_cap_mp = effective_max_mp
+    try:
+        from mechanics.attributes import evaluate_attribute_passives
+        from mechanics.combat.attributes import compute_actor_effective_caps, compute_effective_special_modifiers
+
+        eq_list_rg: list[dict] = []
+        raw_eq_rg = char.get("equipped_items")
+        if isinstance(raw_eq_rg, list):
+            eq_list_rg = [it for it in raw_eq_rg if isinstance(it, dict)]
+        elif user_id:
+            eq_map_rg = db.get_equipment(user_id, char=char, session_id=session_id) or {}
+            eq_list_rg = [v for v in eq_map_rg.values() if isinstance(v, dict)]
+        spec_rg = compute_effective_special_modifiers(char, eq_list_rg)
+        eff_stats_rg = spec_rg.get("effective") or {}
+        base_stats_rg = char.get("_base_stats") if isinstance(char.get("_base_stats"), dict) else (spec_rg.get("base") or {})
+        eff_end = max(1, int(eff_stats_rg.get("END", eff_end) or eff_end))
+        eff_int = max(1, int(eff_stats_rg.get("INT", eff_int) or eff_int))
+        hp_delta = cd.hp_regen(eff_end)
+        mp_delta = cd.mp_regen(eff_end, eff_int)
+        bp_rg = evaluate_attribute_passives(eff_stats_rg, base_stats_rg, actor_role="player", is_non_combat=False)["combat_mods"]
+        hp_delta += int(bp_rg.get("hp_regen_bonus", 0) or 0)
+        if int(bp_rg.get("hp_regen_floor", 0) or 0) > 0:
+            hp_delta = max(hp_delta, int(bp_rg["hp_regen_floor"]))
+        mp_delta += int(bp_rg.get("mp_regen_bonus", 0) or 0)
+        if resolved_cap_hp is None or resolved_cap_mp is None:
+            c_hp, c_mp = compute_actor_effective_caps(
+                char,
+                eq_list_rg,
+                scenario=str(char.get("scenario") or ""),
+                session_id=session_id,
+            )
+            if resolved_cap_hp is None:
+                resolved_cap_hp = c_hp
+            if resolved_cap_mp is None:
+                resolved_cap_mp = c_mp
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
     return db.apply_hp_mp_delta(
         user_id,
-        hp_delta=cd.hp_regen(char["end_"]),
-        mp_delta=cd.mp_regen(int(char.get("end_") or 1), int(char.get("int_") or 1)),
+        hp_delta=hp_delta,
+        mp_delta=mp_delta,
         character_id=char.get("id"),
         session_id=session_id,
         char=char,
+        effective_max_hp=resolved_cap_hp,
+        effective_max_mp=resolved_cap_mp,
     )
 
 def set_status_effects(
@@ -1547,20 +1605,25 @@ def bump_stat(
     *,
     session_id: int | None = None,
     character_id: int | None = None,
+    allow_apex: bool = False,
 ):
     """Increase a stat and recompute any derived values that depend on it
-    (max HP from END, max MP from END + INT, inventory capacity is computed live
-    from STR so nothing to store there). Clamps to cd.MAX_STAT_VALUE -- this is
-    the one function that ever writes a stat column, so enforcing the cap here
-    guarantees no code path can push a stat past it."""
+    (max HP from END + level, max MP from END + INT + level, inventory capacity
+    is computed live from STR so nothing to store there). Clamps to
+    cd.MAX_STAT_VALUE unless `allow_apex=True` (reserved for sanctioned Tier-11
+    ascension via spend_stat_point), and never demotes an existing Apex 11."""
     char = (get_character_by_id(character_id) if character_id else None) or db.get_character(user_id, session_id=session_id)
     if not char:
         return
     target_cid = char["id"]
     col = STAT_COLUMN[stat]
+    char_level = max(1, int(char.get("level") or 1))
     base_stats = char.get("_base_stats") or {}
     base_val = int(base_stats.get(stat, char[col]))
-    new_value = min(cd.MAX_STAT_VALUE, base_val + amount)
+    max_cap = cd.APEX_STAT_VALUE if allow_apex else cd.MAX_STAT_VALUE
+    if amount >= 0 and base_val >= max_cap:
+        return
+    new_value = min(max_cap, base_val + amount)
     if new_value == base_val:
         return
     db.update_character_fields(user_id, session_id=session_id, character_id=target_cid, **{col: new_value})
@@ -1569,13 +1632,13 @@ def bump_stat(
         base_end = new_value if stat == "END" else int(base_stats.get("END", char.get("end_", 1)) or 1)
         base_int = new_value if stat == "INT" else int(base_stats.get("INT", char.get("int_", 1)) or 1)
         old_max_mp = int(char.get("_base_max_mp") if char.get("_base_max_mp") is not None else (char.get("max_mp") or 0))
-        new_max_mp = cd.derive_mp(base_end, base_int)
+        new_max_mp = cd.derive_mp(base_end, base_int, char_level)
         mp_gain = new_max_mp - old_max_mp
         cur_mp = int(char.get("mp") if char.get("mp") is not None else new_max_mp)
         new_mp = max(0, min(new_max_mp, cur_mp + mp_gain))
         if stat == "END":
             old_base_max_hp = int(char.get("_base_max_hp") or char["max_hp"])
-            new_base_max_hp = cd.derive_hp(new_value)
+            new_base_max_hp = cd.derive_hp(new_value, char_level)
             hp_gain = new_base_max_hp - old_base_max_hp
             eff_char = get_character_by_id(target_cid) or db.get_character(user_id, session_id=session_id)
             eff_cap_hp = int(eff_char["max_hp"]) if eff_char else new_base_max_hp
@@ -1603,32 +1666,426 @@ def spend_stat_point(
     *,
     session_id: int | None = None,
     character_id: int | None = None,
+    confirm_apex: bool = False,
 ) -> str:
-    """Spend one pending stat point on `stat`. This -- fed exclusively by
-    level-ups via db.add_xp() -- is the ONLY sanctioned way stat points are
-    earned and spent; there is no other passive/alternative source.
+    """Spend pending stat points on `stat` (1 point up to 10; 2 points for the
+    single permanent player Tier-11 Apex ascension at Level >= APEX_MIN_LEVEL).
     Returns one of:
-      "ok"        -- point spent, stat increased
-      "no_points" -- character has no pending stat points to spend
-      "capped"    -- stat is already at cd.MAX_STAT_VALUE; point NOT spent
-                     (kept pending so the player can choose a different stat)
+      "ok"                       -- point(s) spent, stat increased
+      "no_points"                -- character missing or has no pending stat points
+      "capped"                   -- stat is already at cd.APEX_STAT_VALUE (11)
+      "apex_level_locked"        -- 10 -> 11 requires level >= APEX_MIN_LEVEL
+      "apex_insufficient_points" -- 10 -> 11 requires >= APEX_POINT_COST pending points
+      "apex_confirm_required"    -- 10 -> 11 requires confirm_apex=True
+      "apex_already_claimed"     -- another attribute is already at Tier-11 Apex
+      "not_found"                -- character_id was specified but does not exist for user_id
     """
-    char = (get_character_by_id(character_id) if character_id else None) or db.get_character(user_id, session_id=session_id)
-    if not char or char["pending_stat_points"] <= 0:
-        return "no_points"
-    target_cid = char["id"]
-    col = STAT_COLUMN[stat]
-    base_val = int((char.get("_base_stats") or {}).get(stat, char[col]))
-    if base_val >= cd.MAX_STAT_VALUE:
-        return "capped"
-    bump_stat(user_id, stat, 1, session_id=session_id, character_id=target_cid)
-    db.update_character_fields(
-        user_id,
-        session_id=session_id,
-        character_id=target_cid,
-        pending_stat_points=char["pending_stat_points"] - 1,
+    stat_key = str(stat or "").strip().upper()
+    col = STAT_COLUMN[stat_key]
+
+    with UnitOfWork() as conn:
+        canon_uid = resolve_canonical_user_id(user_id)
+        raw_row = None
+        if character_id is not None:
+            raw_row = conn.execute(
+                "SELECT * FROM characters WHERE id=? AND user_id=?",
+                (int(character_id), canon_uid),
+            ).fetchone()
+            if not raw_row:
+                return "not_found"
+        if not raw_row and session_id is not None:
+            raw_row = conn.execute(
+                """SELECT c.*
+                   FROM characters c
+                   JOIN sessions s ON s.character_id = c.id
+                   WHERE s.id = ? AND c.user_id = ?
+                   LIMIT 1""",
+                (int(session_id), canon_uid),
+            ).fetchone()
+            if not raw_row:
+                raw_row = conn.execute(
+                    """SELECT * FROM characters
+                       WHERE user_id = ? AND active_session_id = ?
+                       ORDER BY is_active DESC, id DESC
+                       LIMIT 1""",
+                    (canon_uid, int(session_id)),
+                ).fetchone()
+        if not raw_row:
+            raw_row = conn.execute(
+                "SELECT * FROM characters WHERE user_id=? ORDER BY is_active DESC, id DESC LIMIT 1",
+                (canon_uid,),
+            ).fetchone()
+        if not raw_row:
+            return "no_points"
+
+        char_raw = dict(raw_row)
+        target_cid = int(char_raw["id"])
+        pending = max(0, int(char_raw.get("pending_stat_points") or 0))
+        level = max(1, int(char_raw.get("level") or 1))
+        raw_stats = {s: max(cd.BASE_STAT_VALUE, int(char_raw.get(STAT_COLUMN[s]) or cd.BASE_STAT_VALUE)) for s in cd.STATS}
+        base_val = raw_stats[stat_key]
+
+        if base_val >= cd.APEX_STAT_VALUE:
+            return "capped"
+
+        is_apex_step = base_val == cd.MAX_STAT_VALUE
+        if is_apex_step:
+            existing_apex = resolve_apex_stat(raw_stats)
+            if existing_apex is not None:
+                return "apex_already_claimed"
+            if level < cd.APEX_MIN_LEVEL:
+                return "apex_level_locked"
+            if pending < cd.APEX_POINT_COST:
+                return "apex_insufficient_points"
+            if not confirm_apex:
+                return "apex_confirm_required"
+            cost = cd.APEX_POINT_COST
+            new_value = cd.APEX_STAT_VALUE
+        else:
+            if pending <= 0:
+                return "no_points"
+            cost = 1
+            new_value = base_val + 1
+
+        set_parts: list[str] = [f"{col} = ?", "pending_stat_points = ?"]
+        params: list[Any] = [new_value, pending - cost]
+
+        if is_apex_step:
+            prog = db.get_skill_progress(char_raw)
+            prog["apex_stat"] = stat_key
+            set_parts.append("skill_progress = ?")
+            params.append(json.dumps(prog))
+
+        if stat_key in ("END", "INT"):
+            base_end = new_value if stat_key == "END" else raw_stats["END"]
+            base_int = new_value if stat_key == "INT" else raw_stats["INT"]
+            old_max_mp = int(char_raw["max_mp"]) if char_raw.get("max_mp") is not None else cd.derive_mp(raw_stats["END"], raw_stats["INT"], level)
+            new_max_mp = cd.derive_mp(base_end, base_int, level)
+            mp_gain = new_max_mp - old_max_mp
+            cur_mp = int(char_raw["mp"]) if char_raw.get("mp") is not None else old_max_mp
+            eff_sid = session_id if session_id is not None else char_raw.get("active_session_id")
+            eq_rows_sp = conn.execute(
+                "SELECT * FROM inventory WHERE (character_id = ? OR (character_id IS NULL AND user_id = ?)) AND equipped = 1",
+                (target_cid, int(char_raw["user_id"])),
+            ).fetchall()
+            eq_dicts_sp = [dict(r) for r in (eq_rows_sp or ())]
+            new_max_hp_for_cap = int(char_raw["max_hp"]) if char_raw.get("max_hp") is not None else cd.derive_hp(raw_stats["END"], level)
+            if stat_key == "END":
+                new_max_hp_for_cap = cd.derive_hp(base_end, level)
+            eff_base_hp_for_cap = new_max_hp_for_cap
+            if eff_sid and stat_key == "END":
+                hp_lock_pct = _compute_character_hp_lock_pct(
+                    conn,
+                    int(eff_sid),
+                    int(char_raw["user_id"]),
+                    target_cid,
+                )
+                if hp_lock_pct > 0.0:
+                    eff_base_hp_for_cap = max(10, int(round(new_max_hp_for_cap * (1.0 - hp_lock_pct))))
+            from mechanics.combat.attributes import compute_actor_effective_caps
+            _upd_char_sp = {
+                **char_raw,
+                "end_": base_end,
+                "int_": base_int,
+                "max_hp": eff_base_hp_for_cap,
+                "max_mp": new_max_mp,
+            }
+            eff_cap_hp_sp, eff_cap_mp_sp = compute_actor_effective_caps(
+                _upd_char_sp,
+                eq_dicts_sp,
+                scenario=str(char_raw.get("scenario") or ""),
+                session_id=int(eff_sid) if eff_sid else None,
+            )
+            new_mp = max(0, min(eff_cap_mp_sp, cur_mp + mp_gain))
+            set_parts.extend(["max_mp = ?", "mp = ?"])
+            params.extend([new_max_mp, new_mp])
+
+            if stat_key == "END":
+                old_max_hp = int(char_raw["max_hp"]) if char_raw.get("max_hp") is not None else cd.derive_hp(raw_stats["END"], level)
+                new_max_hp = new_max_hp_for_cap
+                hp_gain = new_max_hp - old_max_hp
+                cur_hp = int(char_raw.get("hp") or 0)
+                new_hp = min(eff_cap_hp_sp, max(0, cur_hp + hp_gain))
+                set_parts.extend(["max_hp = ?", "hp = ?"])
+                params.extend([new_max_hp, new_hp])
+
+        params.append(target_cid)
+        conn.execute(
+            f"UPDATE characters SET {', '.join(set_parts)} WHERE id = ?",
+            tuple(params),
+        )
+        invalidate_uow_cache()
+        return "ok"
+
+
+def _compute_character_hp_lock_pct(
+    conn: sqlite3.Connection,
+    session_id: int,
+    user_id: int,
+    character_id: int,
+) -> float:
+    """Sum active pact `% Max HP` leases and Soul Scar penalties clamped to `[0.0, 0.75]`."""
+    pacts = db.get_player_active_pacts(session_id, user_id, character_id=character_id, conn=conn)
+    grudges = db.get_session_active_grudges(session_id, holder_id=user_id, conn=conn)
+    scar_count = sum(
+        1 for g in (grudges or [])
+        if isinstance(g, dict) and bool(g.get("soul_scar_active")) and str(g.get("status") or "active") == "active"
     )
-    return "ok"
+    total_lock = 0.10 * scar_count
+    for row in pacts or []:
+        if not isinstance(row, dict) or str(row.get("status") or "active") != "active":
+            continue
+        if row.get("character_id") not in (None, 0, character_id):
+            continue
+        raw_meta = row.get("metadata_json") if "metadata_json" in row else row.get("metadata")
+        if isinstance(raw_meta, str):
+            try:
+                raw_meta = json.loads(raw_meta)
+            except (TypeError, ValueError, json.JSONDecodeError):
+                raw_meta = {}
+        if isinstance(raw_meta, dict):
+            total_lock += float(raw_meta.get("max_hp_lock_pct") or 0.0)
+    return max(0.0, min(0.75, total_lock))
+
+
+def respec_character_attributes(
+    user_id: int,
+    *,
+    session_id: int | None = None,
+    character_id: int | None = None,
+    is_non_combat_scenario: bool = False,
+    allow_free: bool = True,
+) -> dict[str, Any]:
+    """Atomically resets non-Apex Core Attributes down to permanent Entity Pact floors,
+    keeping any allocated Tier-11 Apex stat locked at 11 and refunding remaining career
+    points into `pending_stat_points`. Never deletes inventory items even when over capacity."""
+    from mechanics.combat.simulation_room import is_session_in_combat_sim
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
+
+    def _fail(err: str, *, gold_cost: int = 0, locked_apex: str | None = None, respec_count: int = 0) -> dict[str, Any]:
+        return {
+            "success": False,
+            "error": err,
+            "gold_cost": gold_cost,
+            "time_advance_minutes": 0,
+            "refunded_points": 0,
+            "locked_apex_stat": locked_apex,
+            "is_over_capacity": False,
+            "respec_count": respec_count,
+        }
+
+    with UnitOfWork() as conn:
+        canon_uid = resolve_canonical_user_id(user_id)
+        raw_row = None
+        if character_id is not None:
+            raw_row = conn.execute(
+                "SELECT * FROM characters WHERE id=? AND user_id=?",
+                (int(character_id), canon_uid),
+            ).fetchone()
+            if not raw_row:
+                return _fail("character_not_found")
+        if not raw_row and session_id is not None:
+            raw_row = conn.execute(
+                """SELECT c.*
+                   FROM characters c
+                   JOIN sessions s ON s.character_id = c.id
+                   WHERE s.id = ? AND c.user_id = ?
+                   LIMIT 1""",
+                (int(session_id), canon_uid),
+            ).fetchone()
+            if not raw_row:
+                raw_row = conn.execute(
+                    """SELECT * FROM characters
+                       WHERE user_id = ? AND active_session_id = ?
+                       ORDER BY is_active DESC, id DESC
+                       LIMIT 1""",
+                    (canon_uid, int(session_id)),
+                ).fetchone()
+        if not raw_row:
+            raw_row = conn.execute(
+                "SELECT * FROM characters WHERE user_id=? ORDER BY is_active DESC, id DESC LIMIT 1",
+                (canon_uid,),
+            ).fetchone()
+        if not raw_row:
+            return _fail("character_not_found")
+
+        char_raw = dict(raw_row)
+        cid = int(char_raw["id"])
+        owner_uid = int(char_raw["user_id"])
+        level = max(1, int(char_raw.get("level") or 1))
+        gold = max(0, int(char_raw.get("gold") or 0))
+        prog = db.get_skill_progress(char_raw)
+        respec_count = max(0, int(prog.get("respec_count") or 0))
+        raw_stats = {s: max(cd.BASE_STAT_VALUE, int(char_raw.get(STAT_COLUMN[s]) or cd.BASE_STAT_VALUE)) for s in cd.STATS}
+        locked_apex_stat = resolve_apex_stat(raw_stats)
+
+        eff_sid_raw = session_id if session_id is not None else char_raw.get("active_session_id")
+        eff_sid = int(eff_sid_raw) if eff_sid_raw else None
+        if eff_sid:
+            sess_meta = db.get_session_meta(eff_sid)
+            if isinstance(sess_meta, dict):
+                if is_session_in_combat_sim(sess_meta):
+                    return _fail("in_combat_sim", locked_apex=locked_apex_stat, respec_count=respec_count)
+                if is_session_in_desire_room(sess_meta):
+                    return _fail("in_desire_room", locked_apex=locked_apex_stat, respec_count=respec_count)
+                if sess_meta.get("nearby_enemies"):
+                    return _fail("in_combat", locked_apex=locked_apex_stat, respec_count=respec_count)
+
+        if allow_free and respec_count == 0:
+            gold_cost = 0
+        elif is_non_combat_scenario:
+            gold_cost = min(120, 10 + level * 3)
+        else:
+            gold_cost = min(500, 50 + level * 15)
+
+        if gold < gold_cost:
+            return _fail(
+                "insufficient_gold",
+                gold_cost=gold_cost,
+                locked_apex=locked_apex_stat,
+                respec_count=respec_count,
+            )
+
+        # Compute permanent Entity Pact negative stat lock floors (cannot drop below base 1 - total_perm_delta)
+        char_pacts: list[dict[str, Any]] = []
+        total_perm_pact_delta: dict[str, int] = {}
+        hp_lock_pct = 0.0
+        if eff_sid:
+            active_pacts = db.get_player_active_pacts(eff_sid, owner_uid, character_id=cid, conn=conn)
+            for row in active_pacts or []:
+                if not isinstance(row, dict) or str(row.get("status") or "active") != "active":
+                    continue
+                if row.get("character_id") not in (None, 0, cid):
+                    continue
+                char_pacts.append(row)
+                raw_sl = row.get("stat_locks_json") if "stat_locks_json" in row else row.get("stat_locks")
+                if isinstance(raw_sl, str):
+                    try:
+                        raw_sl = json.loads(raw_sl)
+                    except (TypeError, ValueError, json.JSONDecodeError):
+                        raw_sl = {}
+                if isinstance(raw_sl, dict):
+                    for st, delta in raw_sl.items():
+                        d_int = int(delta or 0)
+                        if d_int < 0:
+                            st_u = str(st).strip().upper()
+                            total_perm_pact_delta[st_u] = total_perm_pact_delta.get(st_u, 0) + d_int
+            hp_lock_pct = _compute_character_hp_lock_pct(conn, eff_sid, owner_uid, cid)
+
+        min_floor: dict[str, int] = {
+            s: max(cd.BASE_STAT_VALUE, cd.BASE_STAT_VALUE - total_perm_pact_delta.get(s, 0))
+            for s in cd.STATS
+        }
+        new_stats: dict[str, int] = {}
+        reserved_above_base = 0
+        for s in cd.STATS:
+            if s == locked_apex_stat:
+                new_stats[s] = cd.APEX_STAT_VALUE
+                reserved_above_base += (cd.MAX_STAT_VALUE - cd.BASE_STAT_VALUE) + cd.APEX_POINT_COST
+            else:
+                new_stats[s] = min_floor[s]
+                reserved_above_base += max(0, new_stats[s] - cd.BASE_STAT_VALUE)
+
+        total_pool = cd.POINT_BUY_POOL + max(0, level - 1)
+        refunded_points = max(0, total_pool - reserved_above_base)
+
+        new_max_hp = cd.derive_hp(new_stats["END"], level)
+        new_max_mp = cd.derive_mp(new_stats["END"], new_stats["INT"], level)
+        eff_cap_hp = (
+            max(10, int(round(new_max_hp * (1.0 - hp_lock_pct))))
+            if hp_lock_pct > 0.0
+            else new_max_hp
+        )
+        old_hp = max(0, int(char_raw.get("hp") or 0))
+        old_mp = max(0, int(char_raw["mp"]) if char_raw.get("mp") is not None else new_max_mp)
+        eq_rows_rs = conn.execute(
+            "SELECT * FROM inventory WHERE (character_id = ? OR (character_id IS NULL AND user_id = ?)) AND equipped = 1",
+            (cid, int(char_raw["user_id"])),
+        ).fetchall()
+        eq_dicts_rs = [dict(r) for r in (eq_rows_rs or ())]
+        from mechanics.combat.attributes import compute_actor_effective_caps
+        _upd_char_rs = {
+            **char_raw,
+            "str_": new_stats["STR"],
+            "per_": new_stats["PER"],
+            "end_": new_stats["END"],
+            "cha": new_stats["CHA"],
+            "int_": new_stats["INT"],
+            "agi": new_stats["AGI"],
+            "luk": new_stats["LUK"],
+            "max_hp": eff_cap_hp,
+            "max_mp": new_max_mp,
+        }
+        eff_rs_hp, eff_rs_mp = compute_actor_effective_caps(
+            _upd_char_rs,
+            eq_dicts_rs,
+            scenario=str(char_raw.get("scenario") or ""),
+            session_id=int(eff_sid) if eff_sid else None,
+        )
+        new_hp = min(eff_rs_hp, old_hp)
+        new_mp = min(eff_rs_mp, old_mp)
+        new_gold = gold - gold_cost
+        new_respec_count = respec_count + 1
+        prog["respec_count"] = new_respec_count
+        if locked_apex_stat:
+            prog["apex_stat"] = locked_apex_stat
+
+        conn.execute(
+            """UPDATE characters
+               SET str_ = ?, per_ = ?, end_ = ?, cha = ?, int_ = ?, agi = ?, luk = ?,
+                   pending_stat_points = ?, max_hp = ?, max_mp = ?, hp = ?, mp = ?,
+                   gold = ?, skill_progress = ?
+               WHERE id = ?""",
+            (
+                new_stats["STR"],
+                new_stats["PER"],
+                new_stats["END"],
+                new_stats["CHA"],
+                new_stats["INT"],
+                new_stats["AGI"],
+                new_stats["LUK"],
+                refunded_points,
+                new_max_hp,
+                new_max_mp,
+                new_hp,
+                new_mp,
+                new_gold,
+                json.dumps(prog),
+                cid,
+            ),
+        )
+        invalidate_uow_cache()
+
+        updated_raw_char = {
+            **char_raw,
+            **{STAT_COLUMN[s]: new_stats[s] for s in cd.STATS},
+            "pending_stat_points": refunded_points,
+            "max_hp": new_max_hp,
+            "max_mp": new_max_mp,
+            "hp": new_hp,
+            "mp": new_mp,
+            "gold": new_gold,
+            "skill_progress": json.dumps(prog),
+        }
+        cap_char = updated_raw_char
+        if char_pacts:
+            from mechanics.magic.pacts.appraisal import apply_active_pact_modifiers
+            cap_char = apply_active_pact_modifiers(updated_raw_char, char_pacts) or updated_raw_char
+        used = db.used_slots(owner_uid, char=updated_raw_char, character_id=cid, session_id=eff_sid)
+        cap = db.get_character_inventory_capacity(owner_uid, char=cap_char, session_id=eff_sid, conn=conn)
+        is_over_capacity = bool(used > cap)
+
+        return {
+            "success": True,
+            "error": None,
+            "gold_cost": gold_cost,
+            "time_advance_minutes": 60,
+            "refunded_points": refunded_points,
+            "locked_apex_stat": locked_apex_stat,
+            "is_over_capacity": is_over_capacity,
+            "respec_count": new_respec_count,
+        }
+
 
 def add_xp(
     user_id: int,
@@ -1638,41 +2095,77 @@ def add_xp(
     character_id: int | None = None,
     char: dict | None = None,
 ):
-    """Adds XP (scaled by INT) and hands out level-up stat points, capped at
-    MAX_LEVEL. Returns the list of new levels reached (empty if none)."""
+    """Adds XP using the canonical brisk Level 1-50 curve (uniform multiplier across builds),
+    hands out level-up stat points, and grows max_hp/max_mp + current hp/mp by the exact
+    level-up delta. Returns the list of new levels reached (empty if none)."""
     if not (isinstance(char, dict) and char.get("id")):
         char = (get_character_by_id(character_id) if character_id else None) or db.get_character(user_id, session_id=session_id)
     if not char:
         return []
-    if char["level"] >= cd.MAX_LEVEL:
+    old_level = max(1, int(char["level"] or 1))
+    if old_level >= cd.MAX_LEVEL:
         return []
 
     scaled = round(amount * cd.xp_multiplier(char["int_"]))
     if scaled <= 0:
         return []
-    xp = char["xp"] + scaled
-    level = char["level"]
-    pending = char["pending_stat_points"]
-    levels_gained = []
+    xp = int(char["xp"] or 0) + scaled
+    level = old_level
+    pending = int(char["pending_stat_points"] or 0)
+    levels_gained: list[int] = []
 
-    needed = level * cd.XP_PER_LEVEL
+    needed = cd.xp_needed_for_level(level)
     while xp >= needed and level < cd.MAX_LEVEL:
         xp -= needed
         level += 1
         pending += 1
         levels_gained.append(level)
-        needed = level * cd.XP_PER_LEVEL
+        needed = cd.xp_needed_for_level(level)
 
     if level >= cd.MAX_LEVEL:
         xp = 0  # no XP grinding needed/shown past the cap
+
+    update_kwargs: dict[str, Any] = {
+        "xp": xp,
+        "level": level,
+        "pending_stat_points": pending,
+    }
+    if levels_gained:
+        base_stats = char.get("_base_stats") or {}
+        base_end = max(1, int(base_stats.get("END", char.get("end_", 1)) or 1))
+        base_int = max(1, int(base_stats.get("INT", char.get("int_", 1)) or 1))
+        old_max_hp = int(
+            char.get("_base_max_hp")
+            if char.get("_base_max_hp") is not None
+            else (char.get("max_hp") or cd.derive_hp(base_end, old_level))
+        )
+        new_max_hp = cd.derive_hp(base_end, level)
+        hp_gain = max(0, new_max_hp - old_max_hp)
+        pact_lock = float(char.get("pact_max_hp_lock_pct") or 0.0)
+        eff_cap_hp = (
+            max(10, int(round(new_max_hp * (1.0 - max(0.0, min(0.75, pact_lock))))))
+            if pact_lock > 0.0
+            else new_max_hp
+        )
+        old_max_mp = int(
+            char.get("_base_max_mp")
+            if char.get("_base_max_mp") is not None
+            else (char.get("max_mp") if char.get("max_mp") is not None else cd.derive_mp(base_end, base_int, old_level))
+        )
+        new_max_mp = cd.derive_mp(base_end, base_int, level)
+        mp_gain = max(0, new_max_mp - old_max_mp)
+        cur_hp = int(char.get("hp") or 0)
+        cur_mp = int(char.get("mp") if char.get("mp") is not None else old_max_mp)
+        update_kwargs["max_hp"] = new_max_hp
+        update_kwargs["max_mp"] = new_max_mp
+        update_kwargs["hp"] = min(eff_cap_hp, max(0, cur_hp + hp_gain))
+        update_kwargs["mp"] = max(0, min(new_max_mp, cur_mp + mp_gain))
 
     db.update_character_fields(
         user_id,
         session_id=session_id,
         character_id=char["id"],
-        xp=xp,
-        level=level,
-        pending_stat_points=pending,
+        **update_kwargs,
     )
     return levels_gained
 
@@ -1696,8 +2189,9 @@ def update_character_stats(
     agi_val = int(stats.get('agi') or stats.get('AGI') or base_stats.get('AGI', char.get('agi', 1)))
     luk_val = int(stats.get('luk') or stats.get('LUK') or base_stats.get('LUK', char.get('luk', 1)))
     
-    max_hp = int(stats.get('max_hp')) if stats.get('max_hp') is not None else cd.calculate_max_hp(end_val)
-    max_mp = int(stats.get('max_mana') or stats.get('max_mp')) if (stats.get('max_mana') is not None or stats.get('max_mp') is not None) else cd.calculate_max_mp(end_val, int_val)
+    c_lvl = max(1, int(char.get("level") or 1))
+    max_hp = int(stats.get('max_hp')) if stats.get('max_hp') is not None else cd.calculate_max_hp(end_val, c_lvl)
+    max_mp = int(stats.get('max_mana') or stats.get('max_mp')) if (stats.get('max_mana') is not None or stats.get('max_mp') is not None) else cd.calculate_max_mp(end_val, int_val, c_lvl)
     current_hp = int(char.get('hp') if char.get('hp') is not None else max_hp)
     current_mp = int(char.get('mp') if char.get('mp') is not None else max_mp)
     hp_val = int(stats.get('hp')) if stats.get('hp') is not None else min(current_hp, max_hp)

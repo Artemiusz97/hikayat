@@ -205,7 +205,9 @@ def process_anomalous_daily_rollover(
 
     acad_state = db.get_academic_state(session_id) if session_id else None
     anomaly_defeated = bool(acad_state and int(acad_state.get("anomaly_defeated") or 0) == 1)
-    suppress_dispatches = bool(anomaly_defeated or is_fast_forward)
+    from mechanics.narrative.quests.prologue_compiler import is_bounty_board_locked_for_prologue
+    prologue_locked = is_bounty_board_locked_for_prologue(sess)
+    suppress_dispatches = bool(anomaly_defeated or is_fast_forward or prologue_locked)
 
     host_uid = (party_uids[0] if party_uids else None) or sess.get("host_user_id")
     state = get_anomalous_faction_state(session_id, user_id=host_uid)
@@ -471,6 +473,7 @@ def bootstrap_anomalous_session(
     origin_mode: str = "",
     student_grade: str = "Sophomore",
     starting_hook_id: Optional[str] = None,
+    hook_ctx: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Shared Day-1 bootstrap for Anomalous Incursions for the Web API:
@@ -509,33 +512,51 @@ def bootstrap_anomalous_session(
     ensure_anomalous_agent_roster(session_id, scenario_key)
     ensure_world_ending_anomaly_blueprint(session_id)
     starter_hook_id = "hook_anom_student_hub" if starting_faction == "student_freelancer" else "hook_anom_agency_hub"
-    eff_hook_id = str(starting_hook_id or "").strip()
-    if not eff_hook_id and session_id:
-        try:
-            sess_meta = db.get_session_meta(session_id) or {}
-            eff_hook_id = str(sess_meta.get("selected_starting_hook_id") or "").strip()
-        except Exception:
-            eff_hook_id = ""
-    if eff_hook_id and eff_hook_id.lower() != "random":
-        try:
-            hook_ctx = db.call_with_supported_kwargs(
-                scenario_data.get_dynamic_starting_hook,
-                scenario_key,
-                session_id=session_id,
-                char_name=char_name,
-                faction_key=starting_faction,
-                hook_id=eff_hook_id,
+    has_pre_resolved_hook_ctx = isinstance(hook_ctx, dict)
+    eff_hook_ctx: Optional[Dict[str, Any]] = hook_ctx if has_pre_resolved_hook_ctx else None
+    if eff_hook_ctx is None:
+        eff_hook_id = str(starting_hook_id or "").strip()
+        if not eff_hook_id and session_id:
+            try:
+                sess_meta = db.get_session_meta(session_id) or {}
+                eff_hook_id = str(sess_meta.get("selected_starting_hook_id") or "").strip()
+            except Exception:
+                eff_hook_id = ""
+        if eff_hook_id and eff_hook_id.lower() != "random":
+            try:
+                cand_ctx = db.call_with_supported_kwargs(
+                    scenario_data.get_dynamic_starting_hook,
+                    scenario_key,
+                    session_id=session_id,
+                    char_name=char_name,
+                    faction_key=starting_faction,
+                    hook_id=eff_hook_id,
+                )
+                if isinstance(cand_ctx, dict):
+                    eff_hook_ctx = cand_ctx
+            except Exception:
+                eff_hook_ctx = None
+    if isinstance(eff_hook_ctx, dict) and (
+        eff_hook_ctx.get("is_explicit_hook")
+        or (has_pre_resolved_hook_ctx and bool(str(eff_hook_ctx.get("location_node_id") or "").strip()))
+    ):
+        resolved_nid = ""
+        explicit_nid = str(eff_hook_ctx.get("location_node_id") or "").strip()
+        if explicit_nid and db.get_world_node(session_id, explicit_nid):
+            resolved_nid = explicit_nid
+        elif eff_hook_ctx.get("suggested_location"):
+            try:
+                resolved_nid = db.resolve_node_id_from_location(session_id, eff_hook_ctx["suggested_location"]) or ""
+            except Exception:
+                resolved_nid = ""
+        if resolved_nid:
+            from mechanics.world.locations.pathfinding import format_node_hierarchy
+            canon_loc = format_node_hierarchy(session_id, resolved_nid) or str(eff_hook_ctx.get("suggested_location") or "")
+            start_loc["node_id"] = resolved_nid
+            start_loc["location_display"] = canon_loc
+            starter_hook_id = str(
+                eff_hook_ctx.get("hook_id") or eff_hook_ctx.get("id") or starting_hook_id or starter_hook_id
             )
-            if isinstance(hook_ctx, dict) and hook_ctx.get("is_explicit_hook") and hook_ctx.get("suggested_location"):
-                resolved_nid = db.resolve_node_id_from_location(session_id, hook_ctx["suggested_location"])
-                if resolved_nid:
-                    from mechanics.world.locations.pathfinding import format_node_hierarchy
-                    canon_loc = format_node_hierarchy(session_id, resolved_nid) or hook_ctx["suggested_location"]
-                    start_loc["node_id"] = resolved_nid
-                    start_loc["location_display"] = canon_loc
-                    starter_hook_id = str(hook_ctx.get("hook_id") or eff_hook_id)
-        except Exception:
-            pass
     db.update_session(
         session_id,
         current_node_id=start_loc["node_id"],
@@ -547,10 +568,14 @@ def bootstrap_anomalous_session(
         },
     )
 
+    from mechanics.narrative.quests.prologue_compiler import is_bounty_board_locked_for_prologue
+    sess_boot = db.get_session_meta(session_id) or {}
+    prologue_locked = is_bounty_board_locked_for_prologue(sess_boot)
+
     fac_state = get_anomalous_faction_state(session_id, user_id=user_id)
     f_arch = str(fac_state.get("faction_archetype_key") or "public_agency")
     mand_q = None
-    if f_arch not in ("freelancer", "student_freelancer"):
+    if not prologue_locked and f_arch not in ("freelancer", "student_freelancer"):
         fac_disp_name = fac_state.get("joined_faction_name", "Agency")
         mand_q = dispatch_anomalous_mandatory_daily_bounty(
             session_id=session_id,
@@ -568,12 +593,14 @@ def bootstrap_anomalous_session(
             except Exception:
                 pass
 
-    inc_res = roll_daily_anomalous_incursions(session_id, 1, scen_key=scenario_key)
-    if inc_res.get("broadcast_sms"):
-        try:
-            db.save_phone_message(session_id, "Metropolitan Anomaly Watch", "npc", inc_res["broadcast_sms"], intent="quest_comms")
-        except Exception:
-            pass
+    inc_res: Dict[str, Any] = {"incursions": []}
+    if not prologue_locked:
+        inc_res = roll_daily_anomalous_incursions(session_id, 1, scen_key=scenario_key)
+        if inc_res.get("broadcast_sms"):
+            try:
+                db.save_phone_message(session_id, "Metropolitan Anomaly Watch", "npc", inc_res["broadcast_sms"], intent="quest_comms")
+            except Exception:
+                pass
 
     return {
         "start_location": start_loc,

@@ -4,11 +4,15 @@ import random
 import re
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+from mechanics.attributes import (
+    compute_encounter_target_level,
+    compute_role_vitals,
+)
 from .loadouts import (
-    ALL_STATS,
     TIER_RANK_TO_ROLE,
     build_combatant_stat_sheet,
     ensure_combatant_loadout,
+    is_mundane_combat_scenario,
 )
 from .enemy_profiles import (
     GENERIC_ENEMY_KEYWORDS,
@@ -17,6 +21,7 @@ from .enemy_profiles import (
     _resolve_enemy_scenario_key,
     get_enemy_armor_profile,
     get_enemy_weapon_profile,
+    get_scaled_enemy_loadout,
     is_anomalous_danger_zone,  # static-check: ignore[unused-import]
     should_allow_random_encounter,  # static-check: ignore[unused-import]
 )
@@ -465,6 +470,26 @@ def _pick_weighted_enemy_template(
     return random.choices(pool, weights=weights, k=1)[0]
 
 
+def _compute_threat_gap_tier(enemy_level: int, player_level: Optional[int]) -> Optional[str]:
+    if player_level is None:
+        return None
+    diff = int(enemy_level or 1) - int(player_level or 1)
+    if diff >= 8:
+        return "overwhelming"
+    if diff >= 4:
+        return "formidable"
+    return None
+
+
+def _is_npc_companion_member(member: Any) -> bool:
+    if not isinstance(member, dict):
+        return False
+    if member.get("_is_party_npc") or member.get("is_summon") or member.get("is_autonomous_construct"):
+        return True
+    e_type = str(member.get("entity_type") or "").strip().lower()
+    return e_type in ("companion", "party_npc", "construct", "summon")
+
+
 def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_name: str = None,
                             custom_archetype: str = None, custom_primary: list = None, custom_forbidden: list = None,
                             exact_tier: int = None, exact_extra_points: int = None,
@@ -474,7 +499,8 @@ def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_n
                             season: Optional[str] = None,
                             weather_archetype: Optional[str] = None,
                             session_id: Optional[int] = None,
-                            active_festival_ids: Optional[Sequence[str]] = None) -> dict:
+                            active_festival_ids: Optional[Sequence[str]] = None,
+                            player_level: Optional[int] = None) -> dict:
     scenario_lower = _resolve_enemy_scenario_key(scenario)
     eff_season, eff_weather_arch, eff_fests = _resolve_enemy_seasonal_inputs(
         session_id=session_id,
@@ -544,25 +570,35 @@ def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_n
     semantic_tiers = {1: "minion", 2: "standard", 3: "elite", 4: "miniboss", 5: "boss"}
     tier_type = semantic_tiers.get(tier_rank, "standard")
 
-    if tier_rank >= 5:
-        max_hp = 260 + (level * 40)
-    elif tier_rank == 4:
-        max_hp = 190 + (level * 30)
-    elif tier_rank == 3:
-        max_hp = 135 + (level * 22)
-    elif tier_rank == 2:
-        max_hp = 70 + (level * 12)
-    else:
-        max_hp = 35 + (level * 7)
-        
-    variance = random.uniform(0.9, 1.1)
-    max_hp = int(max_hp * variance)
-    if scenario_lower == "highschool":
-        max_hp = int(max_hp * 1.15)
-    max_mp = 10 + (level * 3)
-    
     role_tier = TIER_RANK_TO_ROLE.get(int(tier_rank or 2), "standard")
     stat_sheet = build_enemy_stat_sheet(level, arch_name, custom_primary, custom_forbidden, exact_extra_points=exact_extra_points, role_tier=role_tier)
+
+    is_mundane_scen = is_mundane_combat_scenario(scenario_lower)
+    base_hp, max_mp = compute_role_vitals(
+        level,
+        stat_sheet,
+        role_tier=role_tier,
+        is_mundane=is_mundane_scen,
+    )
+    variance = random.uniform(0.9, 1.1)
+    max_hp = max(40, int(round(base_hp * variance)))
+    if scenario_lower == "highschool":
+        max_hp = int(max_hp * 1.15)
+
+    weapon_profile = dict(get_enemy_weapon_profile(arch_name, tier_rank=tier_rank))
+    armor_profile = dict(get_enemy_armor_profile(arch_name))
+    scaled_loadout = get_scaled_enemy_loadout(arch_name, level, tier_rank=tier_rank)
+    armor_profile["base_dt"] = int(scaled_loadout["base_dt"])
+    armor_profile["base_magic_dt"] = int(scaled_loadout["base_magic_dt"])
+    if scaled_loadout["atk_bonus"] > 0 or "atk_bonus" in weapon_profile:
+        weapon_profile["atk_bonus"] = int(scaled_loadout["atk_bonus"])
+    if scaled_loadout["matk_bonus"] > 0 or "matk_bonus" in weapon_profile:
+        weapon_profile["matk_bonus"] = int(scaled_loadout["matk_bonus"])
+    if scaled_loadout["armor_penetration"] > 0.0:
+        weapon_profile["armor_penetration"] = max(
+            float(weapon_profile.get("armor_penetration", 0.0) or 0.0),
+            float(scaled_loadout["armor_penetration"]),
+        )
 
     base_res, base_weak, base_imm = derive_taxonomy_weaknesses(category, form, essence)
     
@@ -594,8 +630,8 @@ def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_n
         "affixes": affixes,
         "intent": initial_intent,
         "intent_code": initial_intent_code,
-        "weapon_profile": get_enemy_weapon_profile(arch_name, tier_rank=tier_rank),
-        "armor_profile": get_enemy_armor_profile(arch_name),
+        "weapon_profile": weapon_profile,
+        "armor_profile": armor_profile,
         "hp": max_hp,
         "max_hp": max_hp,
         "mp": max_mp,
@@ -604,7 +640,8 @@ def generate_scenario_enemy(scenario: str, location: str, chapter: int, custom_n
         "status_effects": [],
         "resistances": list(set(base_res)),
         "weaknesses": list(set(base_weak)),
-        "immunities": list(set(base_imm))
+        "immunities": list(set(base_imm)),
+        "threat_gap_tier": _compute_threat_gap_tier(level, player_level),
     }
 
     if scenario_lower == "anomalous_incursions":
@@ -670,28 +707,29 @@ def generate_balanced_encounter(
     weather_archetype: Optional[str] = None,
     session_id: Optional[int] = None,
     active_festival_ids: Optional[Sequence[str]] = None,
+    exact_extra_points: Optional[int] = None,
 ) -> tuple[list, float]:
     if not party_members:
         party_members = [{"level": 1, "str_": 2, "per_": 2, "end_": 2, "cha": 1, "int_": 2, "agi": 2, "luk": 1}]
 
-    total_party_additional_stats = 0
+    unwrapped_members: List[Dict[str, Any]] = []
     for p in party_members:
-        p_obj = p[0] if isinstance(p, (tuple, list)) else p
+        p_obj = p[0] if isinstance(p, (tuple, list)) and p else p
         if isinstance(p_obj, dict):
-            for s in ALL_STATS:
-                k = f"{s.lower()}_" if s in ("STR", "PER", "END", "INT") else s.lower()
-                val = int(p_obj.get(k, 1))
-                total_party_additional_stats += max(0, val - 1)
+            unwrapped_members.append(p_obj)
+    if not unwrapped_members:
+        unwrapped_members = [{"level": 1, "str_": 2, "per_": 2, "end_": 2, "cha": 1, "int_": 2, "agi": 2, "luk": 1}]
 
-    if total_party_additional_stats <= 0:
-        avg_lvl = max(1, sum(p.get("level", 1) for p in party_members if isinstance(p, dict)) // max(1, len(party_members)))
-        total_party_additional_stats = (5 + (avg_lvl - 1)) * max(1, len(party_members))
+    human_members = [p for p in unwrapped_members if not _is_npc_companion_member(p)]
+    level_basis = human_members if human_members else unwrapped_members
+    party_avg_level = max(
+        1,
+        int(round(sum(max(1, int(p.get("level", 1) or 1)) for p in level_basis) / len(level_basis))),
+    )
 
     level_modifier, xp_multiplier = roll_encounter_difficulty()
-    deviation = max(-4, min(4, random.randint(-2, 2) + level_modifier))
-    target_enemy_stat_budget = max(3, total_party_additional_stats + deviation)
 
-    party_size = len(party_members)
+    party_size = len(unwrapped_members)
     roll = random.random()
     if party_size == 1:
         if roll < 0.35: count = 1
@@ -708,26 +746,6 @@ def generate_balanced_encounter(
         elif roll < 0.60: count = 3
         else: count = 4
 
-    if count == 1:
-        stat_allocations = [target_enemy_stat_budget]
-    elif count == 2:
-        split_1 = max(1, int(target_enemy_stat_budget * random.uniform(0.45, 0.55)))
-        split_2 = max(1, target_enemy_stat_budget - split_1)
-        stat_allocations = [split_1, split_2]
-    elif count == 3:
-        leader_pts = max(1, int(target_enemy_stat_budget * random.uniform(0.38, 0.46)))
-        rem = max(2, target_enemy_stat_budget - leader_pts)
-        m1 = max(1, rem // 2)
-        m2 = max(1, rem - m1)
-        stat_allocations = [leader_pts, m1, m2]
-    else:
-        leader_pts = max(1, int(target_enemy_stat_budget * random.uniform(0.30, 0.40)))
-        rem = max(3, target_enemy_stat_budget - leader_pts)
-        p1 = max(1, rem // 3)
-        p2 = max(1, rem // 3)
-        p3 = max(1, rem - p1 - p2)
-        stat_allocations = [leader_pts, p1, p2, p3]
-
     scenario_lower = _resolve_enemy_scenario_key(scenario)
     eff_season_enc, eff_weather_enc, eff_fests_enc = _resolve_enemy_seasonal_inputs(
         session_id=session_id,
@@ -738,36 +756,37 @@ def generate_balanced_encounter(
     pool = SCENARIO_ENEMY_TEMPLATES.get(scenario_lower, SCENARIO_ENEMY_TEMPLATES["fantasy"])
     enemies = []
 
-    for i, extra_pts in enumerate(stat_allocations):
+    for i in range(count):
         template = _pick_weighted_enemy_template(
             pool,
             scenario_lower=scenario_lower,
             eff_season=eff_season_enc,
             eff_weather_arch=eff_weather_enc,
         )
-        
+
         base_name = template["name"]
         arch_name = template["archetype"]
         category = template["category"]
-        form = template["form"]
-        essence = template["essence"]
-
-        if extra_pts <= 3: enemy_level = 1
-        else: enemy_level = max(1, extra_pts - 3)
 
         if count == 1: tier_rank = 3
         elif count == 2: tier_rank = 2
         elif count >= 3 and i == 0: tier_rank = 3
         else: tier_rank = 1
-        
-        # Override tier rank if high stat allocation pushes it to miniboss
-        if tier_rank == 3 and extra_pts > 15:
+
+        enemy_level = compute_encounter_target_level(
+            party_avg_level,
+            chapter,
+            tier_rank=tier_rank,
+            level_modifier=level_modifier,
+        )
+        if tier_rank == 3 and enemy_level >= 18:
             tier_rank = 4
 
         e_obj = generate_scenario_enemy(
             scenario=scenario_lower, location=location, chapter=chapter,
             custom_name=base_name, custom_archetype=arch_name,
-            exact_tier=tier_rank, exact_extra_points=extra_pts,
+            exact_tier=tier_rank,
+            exact_extra_points=exact_extra_points,
             exact_level=enemy_level,
             language=language,
             current_minute=current_minute,
@@ -775,6 +794,7 @@ def generate_balanced_encounter(
             weather_archetype=eff_weather_enc,
             session_id=session_id,
             active_festival_ids=eff_fests_enc,
+            player_level=party_avg_level,
         )
         if scenario_lower == "anomalous_incursions" and not e_obj.get("anomaly_blueprint") and not e_obj.get("is_human_operative"):
             try:
@@ -799,6 +819,7 @@ def generate_balanced_encounter(
             e_obj["max_hp"] = scaled_hp
             e_obj["hp"] = scaled_hp
         e_obj["xp_multiplier"] = xp_multiplier
+        e_obj["threat_gap_tier"] = _compute_threat_gap_tier(enemy_level, party_avg_level)
         enemies.append(e_obj)
 
     return enemies, xp_multiplier

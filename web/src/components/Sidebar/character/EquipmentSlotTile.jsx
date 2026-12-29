@@ -1,6 +1,12 @@
 import { useTranslation } from 'react-i18next';
-import { Lock, X } from 'lucide-react';
-import { getSlotIcon, getSlotLabel, getSlotTestId } from './equipmentHelpers';
+import { AlertTriangle, Lock, ShieldCheck, Sparkles, X } from 'lucide-react';
+import {
+  extractGearPassivesAndCurse,
+  extractModSlotSummary,
+  getSlotIcon,
+  getSlotLabel,
+  getSlotTestId,
+} from './equipmentHelpers';
 
 const EquipmentSlotTile = ({
   slot,
@@ -11,6 +17,7 @@ const EquipmentSlotTile = ({
   onSelectSlot,
   onSelectBlocker,
   onUnequip,
+  scenario = null,
 }) => {
   const { t } = useTranslation();
   const Icon = getSlotIcon(slot);
@@ -21,6 +28,14 @@ const EquipmentSlotTile = ({
   const status = isOccupied ? 'occupied' : isLocked ? 'locked' : 'empty';
   const isPactLocked = Boolean(equippedItem?.is_pact_locked);
   const blockerLabel = slotState?.locked_by ? getSlotLabel(slotState.locked_by, t) : '';
+  const modSlots = isOccupied ? extractModSlotSummary(equippedItem) : null;
+  const gearPC = isOccupied ? extractGearPassivesAndCurse(equippedItem, t, scenario) : null;
+  const showModPips = Boolean(
+    modSlots && ((modSlots.eligible && modSlots.max > 0) || modSlots.used > 0)
+  );
+  const hasPassives = Boolean(
+    gearPC && (gearPC.signaturePassive || gearPC.anomalousPassives.length > 0)
+  );
 
   const handleTileClick = () => {
     if (isLocked && slotState?.locked_by) {
@@ -69,14 +84,65 @@ const EquipmentSlotTile = ({
           </span>
         </div>
 
-        <div className="min-w-0 w-full">
+        <div className="min-w-0 w-full space-y-1">
           {isOccupied ? (
-            <span
-              className="text-xs font-semibold text-gray-100 leading-snug break-words block"
-              title={equippedItem.name}
-            >
-              {equippedItem.name}
-            </span>
+            <>
+              <span
+                className="text-xs font-semibold text-gray-100 leading-snug break-words block"
+                title={equippedItem.name}
+              >
+                {equippedItem.name}
+              </span>
+              {(showModPips || gearPC?.isPurifiedRelic || gearPC?.isCursed || hasPassives) && (
+                <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                  {showModPips && (
+                    <span className="inline-flex items-center gap-1 text-[9px] font-semibold px-1.5 py-0.5 rounded bg-cyan-950/70 text-cyan-200 border border-cyan-700/55 leading-snug">
+                      <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+                        {Array.from({ length: Math.max(modSlots.max, modSlots.used) }).map((_, idx) => (
+                          <span
+                            key={idx}
+                            className={`w-1.5 h-1.5 rounded-full border ${
+                              idx < modSlots.used
+                                ? 'bg-cyan-300 border-cyan-200'
+                                : 'bg-transparent border-cyan-500/60'
+                            }`}
+                          />
+                        ))}
+                      </span>
+                      <span>
+                        {t('equipment.mod_slots', {
+                          used: modSlots.used,
+                          max: modSlots.max,
+                          defaultValue: `Mods ${modSlots.used}/${modSlots.max}`,
+                        })}
+                      </span>
+                    </span>
+                  )}
+                  {hasPassives && (
+                    <span className="inline-flex items-center gap-0.5 text-[9px] font-semibold px-1.5 py-0.5 rounded bg-violet-950/70 text-violet-200 border border-violet-700/55 leading-snug">
+                      <Sparkles size={9} aria-hidden="true" />
+                      <span>
+                        {gearPC?.signaturePassive
+                          ? t('equipment.signature_passive', 'Signature Passive')
+                          : t('equipment.anomalous_passives', 'Anomalous Passives')}
+                      </span>
+                    </span>
+                  )}
+                  {gearPC?.isPurifiedRelic && (
+                    <span className="inline-flex items-center gap-0.5 text-[9px] font-semibold px-1.5 py-0.5 rounded bg-emerald-950/75 text-emerald-200 border border-emerald-700/55 leading-snug">
+                      <ShieldCheck size={9} aria-hidden="true" />
+                      <span>{t('equipment.purified_relic', 'Purified Relic')}</span>
+                    </span>
+                  )}
+                  {gearPC?.isCursed && (
+                    <span className="inline-flex items-center gap-0.5 text-[9px] font-semibold px-1.5 py-0.5 rounded bg-rose-950/80 text-rose-200 border border-rose-700/60 leading-snug">
+                      <AlertTriangle size={9} aria-hidden="true" />
+                      <span>{t('equipment.cursed_relic', 'Cursed Relic')}</span>
+                    </span>
+                  )}
+                </div>
+              )}
+            </>
           ) : isLocked ? (
             <span className="text-[10.5px] text-amber-300/90 leading-snug break-words block">
               {t('inventory.locked_by', {

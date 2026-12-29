@@ -10,6 +10,8 @@ from typing import Any, Dict, List, Optional, Set
 
 import db
 from content import scenario_data
+from mechanics.attributes import compute_role_vitals, generate_npc_intrinsic_profile
+from mechanics.characters.rosters.roster_tags import LONG_LIVED_RACE_TOKENS
 
 from .loadouts import (
     build_combatant_stat_sheet,
@@ -57,6 +59,7 @@ def cleanup_anomalous_combat_session_state(session: Dict[str, Any]) -> None:
     session.pop("_social_bridge_state", None)
     session.pop("_spatial_bridge_state", None)
     session.pop("_world_bridge_state", None)
+    session.pop("_attribute_apex_state", None)
     session.pop("combat_round", None)
     session["player_resonance_pips"] = {}
     session["combat_threat_ledger"] = {}
@@ -151,6 +154,8 @@ def finalize_post_combat_state(
             pre_npcs = session.get("party_npcs")
             if persist_db and session_id and isinstance(pre_npcs, list):
                 db.set_session_party_npcs(session_id, pre_npcs)
+        elif str(llm_outcome.get("_pre_resolved_terminal_outcome") or "") in ("fled", "defeat_extracted", "victory", "surrendered"):
+            session.pop("_attribute_apex_state", None)
         return
     party_npcs = db.get_session_party_npcs(session_id) if session_id else []
     if not party_npcs and isinstance(session, dict) and isinstance(session.get("party_npcs"), list):
@@ -807,25 +812,74 @@ def finalize_post_combat_state(
         is_anom_lvl = bool(isinstance(session, dict) and scenario_data.is_anomalous_incursions_scenario(scen_lvl))
         p_lvl = party[0][0].get("level", 1)
         updated_npcs = []
+        w_seed_pc = (
+            db.get_session_world_seed(session_id, session=session)
+            if session_id
+            else int((session or {}).get("world_seed") or 0)
+        )
         for c in party_npcs:
-            c_lvl = max(c.get("level", 1), p_lvl)
+            prev_lvl = int(c.get("level", 1) or 1)
+            intrinsic_lvl = int(c.get("intrinsic_level") or prev_lvl or 1)
+            c.setdefault("intrinsic_level", intrinsic_lvl)
+            has_int_stats = isinstance(c.get("intrinsic_stats"), dict) and bool(c.get("intrinsic_stats"))
+            if not has_int_stats and isinstance(c.get("stats"), dict) and c.get("stats") and prev_lvl == intrinsic_lvl:
+                c["intrinsic_stats"] = dict(c["stats"])
+                has_int_stats = True
+            c_lvl = max(intrinsic_lvl, int(p_lvl or 1))
             c["level"] = c_lvl
             if is_anom_lvl and c.get("anomalous_npc_tag") == "special_agent":
-                from mechanics.characters.rosters.anomalous_npc_tags import compute_special_agent_combat_stats
-                scaled_st = compute_special_agent_combat_stats(
-                    agent_tier=int(c.get("agent_tier", 1) or 1),
-                    player_level=c_lvl,
-                    agent_class=str(c.get("agent_class") or ""),
-                    faction_id=str(c.get("faction_id") or ""),
-                    is_party_companion=True,
-                    seed_str=f"{session_id}:{str(c.get('name') or '').lower()}",
-                )
-                c["max_hp"] = scaled_st["max_hp"]
-                c["max_mp"] = scaled_st["max_mp"]
-                c["stats"] = scaled_st["stats"]
+                if c_lvl == intrinsic_lvl and has_int_stats and isinstance(c.get("stats"), dict) and c.get("stats"):
+                    c["stats"] = dict(c["intrinsic_stats"])
+                    sa_hp, sa_mp = compute_role_vitals(c_lvl, c["stats"], role_tier="special_agent")
+                    c["max_hp"] = sa_hp
+                    c["max_mp"] = sa_mp
+                else:
+                    from mechanics.characters.rosters.anomalous_npc_tags import compute_special_agent_combat_stats
+                    override_ip = (
+                        {"intrinsic_level": intrinsic_lvl, "stats": dict(c["intrinsic_stats"])}
+                        if has_int_stats
+                        else None
+                    )
+                    scaled_st = compute_special_agent_combat_stats(
+                        agent_tier=int(c.get("agent_tier", 1) or 1),
+                        player_level=c_lvl,
+                        agent_class=str(c.get("agent_class") or ""),
+                        faction_id=str(c.get("faction_id") or ""),
+                        is_party_companion=True,
+                        seed_str=f"{session_id}:{str(c.get('name') or '').lower()}",
+                        world_seed=w_seed_pc,
+                        npc_id=str(c.get("npc_id") or c.get("name") or "").lower().replace(" ", "_"),
+                        race=str(c.get("race") or "human"),
+                        age_group=str(c.get("age_group") or ""),
+                        traits=tuple(c.get("traits") or ()),
+                        override_intrinsic_profile=override_ip,
+                    )
+                    c["max_hp"] = scaled_st["max_hp"]
+                    c["max_mp"] = scaled_st["max_mp"]
+                    c["stats"] = scaled_st["stats"]
             else:
-                if not isinstance(c.get("stats"), dict) or not c.get("stats"):
-                    c["stats"] = build_combatant_stat_sheet(c_lvl, c.get("archetype", "Companion"), role_tier="companion")
+                has_stats = isinstance(c.get("stats"), dict) and bool(c.get("stats"))
+                if not has_stats or c_lvl > prev_lvl:
+                    if c_lvl == intrinsic_lvl and has_int_stats:
+                        c["stats"] = dict(c["intrinsic_stats"])
+                    elif c.get("npc_id") or c.get("role") or has_int_stats:
+                        c_nid = str(c.get("npc_id") or c.get("name") or "companion").strip().lower().replace(" ", "_")
+                        c_role = str(c.get("role") or c.get("archetype") or "Companion").strip()
+                        scaled_prof = generate_npc_intrinsic_profile(
+                            c_nid,
+                            world_seed=w_seed_pc,
+                            role=c_role,
+                            age_group=str(c.get("age_group") or "young_adult"),
+                            race=str(c.get("race") or "human"),
+                            traits=tuple(c.get("traits") or ()),
+                            entity_type="companion",
+                            scenario=scen_lvl,
+                            override_level=c_lvl,
+                            long_lived_race_tokens=LONG_LIVED_RACE_TOKENS,
+                        )
+                        c["stats"] = dict(scaled_prof["stats"])
+                    else:
+                        c["stats"] = build_combatant_stat_sheet(c_lvl, c.get("archetype", "Companion"), role_tier="companion")
                 is_civ = str(c.get("anomalous_npc_tag") or "").strip().lower() == "civilian"
                 c_max_hp, c_max_mp = compute_companion_vitals(c_lvl, c.get("stats"), is_civilian=is_civ)
                 c["max_hp"] = c_max_hp

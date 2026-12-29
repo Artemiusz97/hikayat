@@ -904,8 +904,20 @@ def _heal_agency_residence_and_entrances(
     for r in wn_rows:
         nid = str(_row_val(r, "node_id", 0, "") or "")
         n_low = nid.lower()
+        ntype = str(_row_val(r, "node_type", 3, "") or "")
+        pid = str(_row_val(r, "parent_id", 1, "") or "")
+        z_id = pid if ntype == "FACILITY" else fac_parent_map.get(pid, "")
         raw_st = _row_val(r, "state_json", 5, "") or ""
-        if "veil_village_key" in str(raw_st) or "kitsune" in n_low or "bunian" in n_low:
+        if (
+            "veil_village_key" in str(raw_st)
+            or z_id.lower().startswith("zone_spirit_")
+            or n_low.startswith((
+                "sub_kitsune_", "sub_bunian_", "sub_ghoul_",
+                "loc_kitsune_", "loc_bunian_", "loc_ghoul_",
+                "sub_peaks_", "sub_mire_", "sub_boneyard_", "sub_wilds_", "sub_crossroads_",
+                "loc_peaks_", "loc_mire_", "loc_boneyard_", "loc_wilds_", "loc_crossroads_",
+            ))
+        ):
             continue
         st_meta: dict[str, Any] = {}
         if raw_st:
@@ -913,9 +925,6 @@ def _heal_agency_residence_and_entrances(
                 st_meta = json.loads(raw_st) if isinstance(raw_st, str) else dict(raw_st)
             except Exception:
                 st_meta = {}
-        ntype = str(_row_val(r, "node_type", 3, "") or "")
-        pid = str(_row_val(r, "parent_id", 1, "") or "")
-        z_id = pid if ntype == "FACILITY" else fac_parent_map.get(pid, "")
         expected_hub = infer_is_transit_hub(
             ntype,
             z_id,

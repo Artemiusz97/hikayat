@@ -13,7 +13,7 @@ import logging
 import re
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Dict, Any, List, Optional, Set
+from typing import Any, Dict, List, Mapping, Optional, Set, Tuple
 
 logger = logging.getLogger("hikayat.mechanics.narrative.scene.intent")
 
@@ -41,6 +41,7 @@ class IntentCategory(str, Enum):
     INTIMATE_ACT = "intimate_act"                  # Kisses, sensual intimacy, oral sex, intercourse
     AFFECTION_TOUCH = "affection_touch"            # Handholding, hugs, cuddles, hair stroking, caresses
     DISCLOSURE_INQUIRY = "disclosure_inquiry"      # Prying into sensitive spots, mannerisms, secrets
+    SHARE_CONSUMABLE = "share_consumable"          # 1-turn sharing a meal or drink with companion/NPC/player
     GIFT_OFFER = "gift_offer"                      # Giving or offering items/gifts to NPCs
     MEDIA_CAPTURE = "media_capture"                # Taking photos, selfies, or recording video on smartphone
     PHONE_COMM = "phone_comm"                      # Remote calls, texts, DMs, feed browsing on phone
@@ -576,6 +577,116 @@ STEALTH_COVERT_RE = re.compile(
     re.I
 )
 
+_ENGLISH_CONSUMABLE_VERB_FALLBACK: Dict[str, Tuple[str, ...]] = {
+    "share": ("share", "split", "offer drink", "offer meal", "toast"),
+    "coat": ("coat", "apply coating", "imbue weapon", "poison blade", "venom blade", "oil blade", "grease blade"),
+    "dose": ("dose", "slip", "spike", "administer"),
+    "throw": ("throw", "toss", "hurl", "lob", "detonate", "pop smoke"),
+    "eat_drink": ("eat", "drink", "sip", "chew", "bite", "snack", "consume", "dine", "feast", "quaff", "chug", "gulp"),
+}
+
+_SHARE_NON_CONSUMABLE_GUARD_RE = re.compile(
+    r"\b(?:share\s+(?:a\s+|your\s+|the\s+|some\s+)?(?:secrets?|feelings?|thoughts?|rumors?|gossip|intel|information|news|story|stories|memories|kiss(?:es)?|bed|room|blanket|glance|look|smile|laugh|contact|phone|number)|"
+    r"split\s+(?:up|the\s+(?:party|group|team|bill|check|loot)|ways)|toast\s+to\s+(?:our|the|your|his|her))\b",
+    re.I,
+)
+_SHARE_TARGET_CLAUSE_RE = re.compile(
+    r"\b(?:with|to)\s+([A-Za-z0-9_\-\s']+?)(?:$|[,.!?;])",
+    re.I,
+)
+
+
+def _load_consumable_verb_keywords_all() -> Dict[str, Tuple[str, ...]]:
+    """Aggregate optional `localization.<lang>.CONSUMABLE_VERB_KEYWORDS` across all locales with English fallback."""
+    from localization import LOCALES
+
+    merged: Dict[str, List[str]] = {
+        cls: list(words) for cls, words in _ENGLISH_CONSUMABLE_VERB_FALLBACK.items()
+    }
+    for _lang, loc_mod in LOCALES.items():
+        ext_verbs = getattr(loc_mod, "CONSUMABLE_VERB_KEYWORDS", _ENGLISH_CONSUMABLE_VERB_FALLBACK)
+        if not isinstance(ext_verbs, Mapping):
+            continue
+        for cls in _ENGLISH_CONSUMABLE_VERB_FALLBACK:
+            ext_words = ext_verbs.get(cls)
+            if isinstance(ext_words, (list, tuple, set)):
+                for raw_w in ext_words:
+                    w = str(raw_w or "").strip().lower()
+                    if w and w not in merged[cls]:
+                        merged[cls].append(w)
+    return {cls: tuple(words) for cls, words in merged.items()}
+
+
+def _phrase_matches_consumable_verb(act_lower: str, phrase: str) -> bool:
+    p = phrase.strip().lower()
+    if not p:
+        return False
+    if any("\u4e00" <= ch <= "\u9fff" for ch in p):
+        return p in act_lower
+    pattern = rf"(?<![a-zA-Z0-9\u00C0-\u024F]){re.escape(p)}(?![a-zA-Z0-9\u00C0-\u024F])"
+    return bool(re.search(pattern, act_lower))
+
+
+def classify_consumable_text_intent(action_text: str, *, context: Optional[IntentContext] = None) -> Dict[str, Any]:
+    """Classify 5-locale free-text consumable verbs (`share`, `coat`, `dose`, `throw`, `eat_drink`)."""
+    raw_text = str(action_text or "").strip()
+    act_lower = raw_text.lower()
+    if not act_lower:
+        return {"verb_class": None, "item_name": "", "target_entity": ""}
+
+    verb_map = _load_consumable_verb_keywords_all()
+    matched_verb: Optional[str] = None
+    for cls in ("share", "coat", "dose", "throw", "eat_drink"):
+        if cls == "share" and _SHARE_NON_CONSUMABLE_GUARD_RE.search(act_lower):
+            continue
+        for phrase in verb_map.get(cls, ()):
+            if _phrase_matches_consumable_verb(act_lower, phrase):
+                matched_verb = cls
+                break
+        if matched_verb is not None:
+            break
+
+    if matched_verb is None:
+        return {"verb_class": None, "item_name": "", "target_entity": ""}
+
+    target_entity = _extract_target_npc(raw_text, context) if context is not None else ""
+    if not target_entity:
+        m_tgt = _SHARE_TARGET_CLAUSE_RE.search(raw_text)
+        if m_tgt:
+            cand_tgt = m_tgt.group(1).strip()
+            if cand_tgt.lower() not in ("me", "us", "you", "her", "him", "them", "everyone", "someone"):
+                target_entity = cand_tgt
+
+    item_cand = _extract_shared_item_name(raw_text, verb_map.get(matched_verb, ()))
+    return {
+        "verb_class": matched_verb,
+        "item_name": item_cand,
+        "target_entity": target_entity,
+    }
+
+
+def _extract_shared_item_name(action_text: str, share_verbs: Tuple[str, ...]) -> str:
+    """Extract candidate food/drink item name from a share phrase."""
+    raw = str(action_text or "").strip()
+    low = raw.lower()
+    for verb in sorted(share_verbs, key=len, reverse=True):
+        v_low = verb.lower().strip()
+        if not v_low:
+            continue
+        if low.startswith(v_low):
+            rest = raw[len(v_low):].strip()
+            rest = re.sub(r"^(?:a|an|the|some|with|to)\s+", "", rest, flags=re.I)
+            rest = re.split(r"\s+(?:with|to)\s+", rest, maxsplit=1, flags=re.I)[0].strip(" .!?")
+            if rest and rest.lower() not in ("it", "this", "that", "her", "him", "them"):
+                return rest
+    m_offer = re.search(r"\b(?:offer|share|split)\s+(?:a\s+|an\s+|the\s+|some\s+)?([A-Za-z0-9_\-\s']+?)(?:\s+(?:with|to)\s+|$)", raw, re.I)
+    if m_offer:
+        cand = m_offer.group(1).strip()
+        if cand.lower() not in ("it", "this", "that", "her", "him", "them"):
+            return cand
+    return ""
+
+
 # --- MERCHANT & COMMERCIAL TRANSACTIONS ---
 MERCHANT_TRADE_RE = re.compile(
     r'\b(?:browse\s+(?:the\s+)?(?:[a-zA-Z0-9_\-\']+\s+){0,2}(?:wares|goods|stock|shop|store|counter|inventory)|'
@@ -733,6 +844,26 @@ def _classify_action_intent_impl(action_text: str, ctx: IntentContext) -> Action
         if DISCLOSURE_MANNERISMS_RE.search(act_lower):
             target = _extract_target_npc(raw_text, ctx)
             return ActionIntent(category=IntentCategory.DISCLOSURE_INQUIRY, target_entity=target, sub_target="mannerisms", raw_text=raw_text)
+
+        # ----------------------------------------------------------------------
+        # Priority 3.15: Share a Meal / Drink (1-turn social consumption)
+        # ----------------------------------------------------------------------
+        if not _SHARE_NON_CONSUMABLE_GUARD_RE.search(act_lower):
+            _cons_cls = classify_consumable_text_intent(raw_text, context=ctx)
+            if _cons_cls["verb_class"] == "share" and (
+                _cons_cls["target_entity"]
+                or any(k in act_lower for k in ("offer drink", "offer meal", "share meal", "share a meal", "share drink", "share a drink", "toast"))
+            ):
+                return ActionIntent(
+                    category=IntentCategory.SHARE_CONSUMABLE,
+                    target_entity=_cons_cls["target_entity"],
+                    sub_target=_cons_cls["item_name"],
+                    raw_text=raw_text,
+                    metadata={
+                        "item_name": _cons_cls["item_name"],
+                        "consumable_verb": "share",
+                    },
+                )
 
         # ----------------------------------------------------------------------
         # Priority 3.2: Gift & Item Offering
@@ -1623,6 +1754,11 @@ def is_affection_action(text: str) -> bool:
 def is_gift_offer_action(text: str) -> bool:
     """Facade for checking item or gift offering intent."""
     return classify_action_intent(text).category == IntentCategory.GIFT_OFFER
+
+
+def is_share_consumable_action(text: str) -> bool:
+    """Facade for checking 1-turn Share a Meal / Drink intent."""
+    return classify_action_intent(text).category == IntentCategory.SHARE_CONSUMABLE
 
 
 def is_social_invite_action(text: str) -> bool:

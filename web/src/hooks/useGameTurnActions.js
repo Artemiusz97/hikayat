@@ -190,12 +190,25 @@ export function useGameTurnActions({
     });
   };
 
-  const handleCastSpell = async (spell) => {
-    if (!spell?.name || turnBusy) return;
+  const handleCastSpell = async (spell, opts = {}) => {
+    const spellId = spell?.id || spell?.spell_id || null;
+    if ((!spell?.name && !spellId) || turnBusy) return;
+    const isLockedStd =
+      String(spell?.cast_mode_locked || '').trim().toLowerCase() === 'standard' ||
+      spellId === 'clarity_t3_st' ||
+      spellId === 'mana_tide_t2_st';
+    const rawCastMode = opts?.cast_mode || opts?.castMode || 'standard';
+    const castMode = isLockedStd ? 'standard' : rawCastMode;
+    const allyTarget = opts?.ally_target ?? opts?.allyTarget ?? null;
+    const imbueElement = opts?.imbue_element ?? opts?.imbueElement ?? null;
     await handleAction({
-      custom_action_text: `Cast ${spell.name}`,
-      stat: 'INT',
-      mp_cost: Number(spell.mp_cost || 0),
+      custom_action_text: `Cast ${spell?.name || spellId}`,
+      stat: spell?.stat || (spell?.discipline === 'support' ? 'END' : 'INT'),
+      mp_cost: Number(spell?.mp_cost || 0),
+      spell_id: spellId,
+      cast_mode: castMode,
+      ally_target: allyTarget || null,
+      imbue_element: imbueElement || null,
     });
   };
 

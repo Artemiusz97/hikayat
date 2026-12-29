@@ -26,6 +26,7 @@ from .blueprints import (
 from .choice_guards import (
     INTIMATE_CHOICE_KEYWORDS,
     INTIMATE_EXIT_KEYWORDS,
+    SCENE_POSITION_POSTURE_MAP,
     UNAMBIGUOUS_INTIMATE_LABEL_KEYWORDS,
     _clean_spot_phrase,
     apply_layered_undress_action,
@@ -41,6 +42,7 @@ from .choice_guards import (
     is_intimate_action_label,
     resolve_contact_surface,
     resolve_scene_position,
+    sync_actor_postures_from_scene_position,
 )
 from .classifier import (
     _actor_has_aroused,
@@ -112,7 +114,7 @@ from .modifiers import (
     evaluate_anatomy_excitement_modifiers,
     evaluate_preference_excitement_modifiers,
 )
-from .pre_turn import resolve_pre_turn_intimacy_and_clothing
+from .pre_turn import _build_climax_directives, resolve_pre_turn_intimacy_and_clothing
 from .refractory_display import (
     check_and_resolve_refractory_clock,
     format_partner_recovery_status_tag,
@@ -185,10 +187,12 @@ __all__ = [
     "PENETRATIVE_EXCLUSIVE_VERBS",
     "PENETRATIVE_KEYWORDS",
     "PHYSICAL_TOUCH_VERBS",
+    "SCENE_POSITION_POSTURE_MAP",
     "SCUNTHORPE_EXCLUSION_PATTERNS",
     "SENSUAL_MAINTENANCE_KEYWORDS",
     "UNAMBIGUOUS_INTIMATE_LABEL_KEYWORDS",
     "_actor_has_aroused",
+    "_build_climax_directives",
     "_clean_anatomy_raw",
     "_clean_spot_phrase",
     "_coerce_app_dict",
@@ -240,6 +244,7 @@ __all__ = [
     "roll_partner_demand",
     "sanitize_scunthorpe_text",
     "scope_text_to_partner",
+    "sync_actor_postures_from_scene_position",
     "target_intimate_slots",
     "transition_intimacy_stage",
 ]

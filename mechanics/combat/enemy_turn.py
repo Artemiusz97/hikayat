@@ -27,16 +27,27 @@ from .bridges.spatial_bridge import (
     resolve_actor_posture_state,
     resolve_attack_range_band,
 )
+from .buildcraft_hooks import (
+    resolve_on_kill_buildcraft_rewards,
+    resolve_reactive_counter_and_riposte,
+)
 from .formulas import (
+    apply_elemental_reaction_on_hit,
     calculate_tactical_damage,
     compute_crit_chance,
     compute_hit_chance,
     is_combat_target_wet,
     resolve_attack_roll,
+    resolve_weapon_hit_damage_channel,
     try_inflict_status,
 )
 from .loadouts import is_mundane_combat_scenario
-from .status_effects import apply_status_effect, get_status_stat_modifiers, normalize_status_effect
+from .status_effects import (
+    apply_status_effect,
+    extract_status_effect_modifiers,
+    get_status_stat_modifiers,
+    normalize_status_effect,
+)
 from .targeting import arm_boss_telegraph, populate_enemy_hud_telemetry, resolve_threat_target
 from .types import get_combatant_stat
 
@@ -80,10 +91,46 @@ def _sync_companion_after_hit(
         if npc.get("name") == target_name:
             npc["hp"] = chosen_target["hp"]
             npc["mp"] = chosen_target.get("mp", npc.get("mp", 0))
+            if "temp_hp" in chosen_target:
+                npc["temp_hp"] = chosen_target["temp_hp"]
     for p_comp in active_party_npcs:
         if p_comp.get("name") == target_name:
             p_comp["hp"] = chosen_target["hp"]
             p_comp["mp"] = chosen_target.get("mp", p_comp.get("mp", 0))
+            if "temp_hp" in chosen_target:
+                p_comp["temp_hp"] = chosen_target["temp_hp"]
+
+
+def _has_mirage_decoy(actor: Mapping[str, Any]) -> bool:
+    for eff in actor.get("status_effects") or ():
+        if eff and "mirage decoy" in normalize_status_effect(eff)["name"].strip().lower():
+            return True
+    return False
+
+
+def _consume_mirage_decoy_turn(actor: Dict[str, Any]) -> None:
+    effects = actor.get("status_effects")
+    if not isinstance(effects, list) or not effects:
+        return
+    updated: List[Any] = []
+    consumed = False
+    for eff in effects:
+        if not consumed and eff and "mirage decoy" in normalize_status_effect(eff)["name"].strip().lower():
+            consumed = True
+            inst = normalize_status_effect(eff)
+            rem = int(inst.get("remaining_duration", 1) or 1) - 1
+            if rem > 0:
+                if isinstance(eff, dict):
+                    copy_eff = dict(eff)
+                    copy_eff["remaining_duration"] = rem
+                    copy_eff["duration"] = rem
+                    updated.append(copy_eff)
+                else:
+                    u = "turn" if rem == 1 else "turns"
+                    updated.append(f"Mirage Decoy [{rem} {u}]")
+            continue
+        updated.append(eff)
+    actor["status_effects"] = updated
 
 
 def _resolve_enemy_target(
@@ -301,10 +348,19 @@ def resolve_enemy_step(
                     combat_log.append(f"🏃💨 **{enemy['name']}**'s morale broke! They dropped their weapon and fled the battlefield!")
                 return {"actor": enemy.get("name", "Enemy"), "acted": False, "routed": True}
 
-    # Normalized Breach & Hard-CC turn suppression (zero dict-repr leak)
-    if is_anom_combat and enemy.get("is_breached") and enemy.get("_breached_this_round"):
-        combat_log.append(f"⚡ **{enemy['name']}** is **ANOMALY BREACHED** and staggered this turn!")
-        return {"actor": enemy.get("name", "Enemy"), "acted": False, "cc_skipped": True}
+    # Normalized Breach, Disrupted-Overcast interrupt & Hard-CC turn suppression (zero dict-repr leak)
+    has_overcast_tel = bool(isinstance(enemy.get("telegraphed_overcast"), Mapping) and enemy.get("telegraphed_overcast"))
+    if is_anom_combat and (enemy.get("is_breached") or enemy.get("_breached_this_round")):
+        overcast_cancelled = False
+        if has_overcast_tel:
+            enemy["telegraphed_overcast"] = None
+            if str(enemy.get("intent_code") or "").strip().lower() == "heavy":
+                enemy["intent_code"] = "magic"
+            overcast_cancelled = True
+            combat_log.append(f"⚡ **{enemy['name']}**'s telegraphed **Overcast** was shattered by **Stability Break**!")
+        else:
+            combat_log.append(f"⚡ **{enemy['name']}** is **ANOMALY BREACHED** and staggered this turn!")
+        return {"actor": enemy.get("name", "Enemy"), "acted": False, "cc_skipped": True, "overcast_interrupted": overcast_cancelled}
 
     active_cc_inst = next(
         (st for st in norm_statuses if any(k in st["name"].lower() for k in _CC_KEYWORDS)),
@@ -312,8 +368,23 @@ def resolve_enemy_step(
     )
     if active_cc_inst:
         cc_label = active_cc_inst["name"].strip().title()
-        combat_log.append(f"💫 **{enemy['name']}** is **{cc_label}** and cannot act this turn!")
-        return {"actor": enemy.get("name", "Enemy"), "acted": False, "cc_skipped": True}
+        overcast_cancelled = False
+        if has_overcast_tel:
+            enemy["telegraphed_overcast"] = None
+            if str(enemy.get("intent_code") or "").strip().lower() == "heavy":
+                enemy["intent_code"] = "magic"
+            overcast_cancelled = True
+            combat_log.append(f"💫 **{enemy['name']}** is **{cc_label}** — their telegraphed **Overcast** was interrupted!")
+        else:
+            combat_log.append(f"💫 **{enemy['name']}** is **{cc_label}** and cannot act this turn!")
+        return {"actor": enemy.get("name", "Enemy"), "acted": False, "cc_skipped": True, "overcast_interrupted": overcast_cancelled}
+
+    if has_overcast_tel and any("disrupted" in st["name"].lower() for st in norm_statuses):
+        enemy["telegraphed_overcast"] = None
+        if str(enemy.get("intent_code") or "").strip().lower() == "heavy":
+            enemy["intent_code"] = "magic"
+        combat_log.append(f"⚡ **{enemy['name']}** is **Disrupted** — their telegraphed **Overcast** fizzled!")
+        return {"actor": enemy.get("name", "Enemy"), "acted": False, "overcast_interrupted": True}
 
     # Two-Turn Hybrid Boss Telegraph: Cadence windup arms & skips Turn-N basic swing
     if id(enemy) not in prior_armed and not enemy.get("telegraphed_skill"):
@@ -357,13 +428,31 @@ def resolve_enemy_step(
 
     state["direct_strike_tokens_used"] = int(state.get("direct_strike_tokens_used", 0) or 0) + 1
     chosen_target = _resolve_enemy_target(eid_cur, enemy_arch, target_pool, threat_matrix, sticky_taunts, current_aggro_targets)
+    if _has_mirage_decoy(chosen_target):
+        orig_decoy_name = chosen_target.get("name", "Hero")
+        _consume_mirage_decoy_turn(chosen_target)
+        redirect_pool = [a for a in target_pool if a is not chosen_target and not _has_mirage_decoy(a)]
+        if redirect_pool:
+            chosen_target = _rng.choice(redirect_pool)
+            combat_log.append(
+                f"🪞 **{enemy['name']}** struck **{orig_decoy_name}**'s **Mirage Decoy** — the attack veered toward **{chosen_target.get('name', 'Ally')}**!"
+            )
+        else:
+            if enemy.get("telegraphed_overcast"):
+                enemy["telegraphed_overcast"] = None
+                if str(enemy.get("intent_code") or "").strip().lower() == "heavy":
+                    enemy["intent_code"] = "magic"
+            combat_log.append(
+                f"🪞 **{orig_decoy_name}**'s **Mirage Decoy** deceived **{enemy['name']}**, causing the strike to miss harmlessly!"
+            )
+            return {"actor": enemy.get("name", "Enemy"), "acted": True, "hit": False, "damage": 0, "decoy_evaded": True}
     target_name = chosen_target.get("name", "Hero")
     target_max_hp = chosen_target.get("max_hp", 100)
 
     enemy_weapon = dict(get_enemy_weapon_profile(enemy_arch))
     if isinstance(enemy.get("weapon_profile"), dict) and enemy["weapon_profile"]:
         enemy_weapon.update(enemy["weapon_profile"])
-    enemy_atk_attrs = calculate_combat_attributes(enemy)
+    enemy_atk_attrs = calculate_combat_attributes(enemy, actor_role="enemy")
     enemy_atk_attrs.update({
         "weaknesses": enemy.get("weaknesses", []),
         "resistances": enemy.get("resistances", []),
@@ -399,17 +488,54 @@ def resolve_enemy_step(
     else:
         t_equipped = {}
     t_equipped_items = [i for i in t_equipped.values() if i] if t_equipped else []
-    target_attrs = calculate_combat_attributes(chosen_target, t_equipped_items, allow_non_combat=True)
+    if not t_equipped_items and isinstance(chosen_target, dict):
+        _raw_ceq = chosen_target.get("equipped_items") if chosen_target.get("equipped_items") is not None else chosen_target.get("equipped")
+        if isinstance(_raw_ceq, Mapping):
+            t_equipped_items = [dict(i) for i in _raw_ceq.values() if isinstance(i, Mapping)]
+        elif isinstance(_raw_ceq, (list, tuple)):
+            t_equipped_items = [dict(i) for i in _raw_ceq if isinstance(i, Mapping)]
+    target_is_player = target_name in player_names
+    alive_non_summon_allies = [
+        a for a in (living_allies or ())
+        if isinstance(a, Mapping)
+        and int(a.get("hp", a.get("max_hp", 1)) or 0) > 0
+        and not a.get("is_summon")
+        and not a.get("is_autonomous_construct")
+    ]
+    target_is_solo = len(alive_non_summon_allies) <= 1
+    target_attrs = calculate_combat_attributes(
+        chosen_target,
+        t_equipped_items,
+        allow_non_combat=True,
+        actor_role="player" if target_is_player else "companion",
+        is_solo=target_is_solo,
+    )
+    apex_state = session.setdefault("_attribute_apex_state", {}) if isinstance(session, dict) else {}
+    if target_is_player and target_is_solo and int(turn_count_cbt or 1) <= 1:
+        t_aura = target_attrs.get("party_command_aura") or {}
+        r1_enemy_atk_mult = float(t_aura.get("solo_round1_enemy_atk_mult", 1.0) or 1.0)
+        if 0.0 < r1_enemy_atk_mult < 1.0:
+            enemy_atk_attrs["atk"] = max(1, int(round(enemy_atk_attrs.get("atk", 10) * r1_enemy_atk_mult)))
+            enemy_atk_attrs["matk"] = max(1, int(round(enemy_atk_attrs.get("matk", 10) * r1_enemy_atk_mult)))
     target_armor = parse_equipment_metadata(t_equipped.get("Armor") or t_equipped.get("Top") or {})
 
-    if "Phasing" in enemy.get("affixes", []):
+    is_phasing = "Phasing" in enemy.get("affixes", [])
+    if is_phasing:
         target_attrs["base_dt"] = max(0, int(target_attrs.get("base_dt", 0) * 0.5))
+        target_attrs["base_magic_dt"] = max(0, int(target_attrs.get("base_magic_dt", 0) * 0.5))
+        raw_tdt = target_attrs.get("type_dt")
+        if isinstance(raw_tdt, dict):
+            target_attrs["type_dt"] = {
+                k: (int(v * 0.5) if isinstance(v, (int, float)) else v)
+                for k, v in raw_tdt.items()
+            }
         target_attrs["block_chance"] = 0
 
+    active_overcast = enemy.get("telegraphed_overcast") if isinstance(enemy.get("telegraphed_overcast"), Mapping) else None
     cur_intent = str(enemy.get("intent") or "").strip()
     cur_intent_code = enemy.get("intent_code") or get_intent_code(cur_intent)
-    is_heavy_intent = cur_intent_code == "heavy"
-    is_magic_intent = (cur_intent_code == "magic") or (not cur_intent_code and enemy_arch in _CASTER_ARCHETYPES and not is_mundane)
+    is_heavy_intent = (cur_intent_code == "heavy") and (active_overcast is None)
+    is_magic_intent = (active_overcast is not None) or (cur_intent_code == "magic") or (not cur_intent_code and enemy_arch in _CASTER_ARCHETYPES and not is_mundane)
     is_ambush_intent = cur_intent_code == "ambush"
     is_defensive_intent = cur_intent_code == "defensive"
     is_swarm_intent = cur_intent_code == "swarm"
@@ -472,13 +598,17 @@ def resolve_enemy_step(
     if is_ambush_intent:
         enemy_weapon["armor_penetration"] = 0.40
 
-    has_guard_status = any(
-        "defensive guard" in normalize_status_effect(s)["name"].lower()
-        for s in (chosen_target.get("status_effects") or [])
-    )
+    has_guard_status = False
+    for s in (chosen_target.get("status_effects") or []):
+        parsed_g = extract_status_effect_modifiers(s)
+        if "defensive guard" in parsed_g["name"].lower():
+            has_guard_status = True
+            break
     if not has_guard_status and t_user_id == acting_user_id and (c_type == "DEFENSIVE_GUARD" or action.get("action_category") == "guard"):
-        g_dt = 6 + int(target_attrs.get("shield_defend_dt_bonus", 0) or 0)
-        g_blk = 30 + int(target_attrs.get("shield_defend_block_bonus", 0) or 0)
+        # Under additive_v2, base_dt is the shared baseline added to type_dt deltas; updating base_dt alone avoids double-counting.
+        g_bonus = max(0, int(target_attrs.get("guard_bonus", 0) or 0))
+        g_dt = 6 + int(target_attrs.get("shield_defend_dt_bonus", 0) or 0) + g_bonus
+        g_blk = 30 + int(target_attrs.get("shield_defend_block_bonus", 0) or 0) + g_bonus
         target_attrs["base_dt"] = target_attrs.get("base_dt", 0) + g_dt
         target_attrs["block_chance"] = min(90, target_attrs.get("block_chance", 0) + g_blk)
 
@@ -524,7 +654,14 @@ def resolve_enemy_step(
     _t_post_eva_e = _t_posture_e["melee_eva_mod"] if _e_range_band == "melee" else _t_posture_e["ranged_eva_mod"]
     _eff_target_eva_e = max(0.0, float(target_attrs.get("eva", 11)) + float(_t_post_eva_e))
 
-    eff_e_acc = float(enemy_atk_attrs.get("acc", 66)) * float(e_mods.get("accuracy_mult", 1.0))
+    if target_is_player and target_is_solo and int(turn_count_cbt or 1) <= 1:
+        t_aura_acc = target_attrs.get("party_command_aura") or {}
+        acc_pen = float(t_aura_acc.get("solo_opening_enemy_acc_penalty", 0.0) or 0.0)
+        if acc_pen > 0.0:
+            stance_acc_mod -= acc_pen * 100.0
+    is_magic_attack_e = bool(is_magic_intent or hostile_sa_cast_note or active_overcast)
+    eff_e_acc_base = float(enemy_atk_attrs.get("macc", enemy_atk_attrs.get("acc", 66))) if is_magic_attack_e else float(enemy_atk_attrs.get("acc", 66))
+    eff_e_acc = eff_e_acc_base * float(e_mods.get("accuracy_mult", 1.0))
     hit_chance = compute_hit_chance(
         eff_e_acc,
         _eff_target_eva_e,
@@ -539,6 +676,27 @@ def resolve_enemy_step(
     )
     roll_res = resolve_attack_roll(hit_chance, crit_chance, rng=_rng)
     e_tier = roll_res["tier"]
+    # LUK 11 Fate-Touched: downgrade incoming enemy crit_success -> normal hit (1/combat)
+    if (
+        e_tier == "crit_success"
+        and target_is_player
+        and target_attrs.get("fate_touched_once_per_combat")
+        and not apex_state.get("fate_touched_used")
+    ):
+        apex_state["fate_touched_used"] = True
+        e_tier = "success"
+        combat_log.append(
+            f"🍀 **Fate-Touched!** **{target_name}** bent fate aside, downgrading **{enemy['name']}**'s critical strike into a normal hit!"
+        )
+    # AGI 10 Slipstream: first dodge/miss grants +10% counter crit chance
+    if (
+        e_tier in ("fail", "failure", "crit_fail")
+        and target_is_player
+        and float(target_attrs.get("first_dodge_counter_crit_pct", 0.0) or 0.0) > 0.0
+        and not apex_state.get("slipstream_dodge_used")
+    ):
+        apex_state["slipstream_dodge_used"] = True
+        apex_state["slipstream_dodge_ready"] = True
 
     t_inv: Any = ()
     t_has_explicit_wet = False
@@ -605,6 +763,21 @@ def resolve_enemy_step(
         enemy["stagger_pct"] = 0
         boss_telegraph_state.pop(eid_cur, None)
 
+    overcast_unleashed = False
+    if active_overcast is not None:
+        ov_name = str(active_overcast.get("skill_name") or "Arcane Overcast")
+        ov_mult = float(active_overcast.get("damage_mult", 1.40) or 1.40)
+        overcast_unleashed = True
+        if e_tier not in ("fail", "failure", "crit_fail"):
+            e_dmg = max(1, int(round(e_dmg * ov_mult)))
+            combat_log.append(f"🔥 **OVERCAST UNLEASHED!** **{enemy['name']}** unleashed **{ov_name}**!")
+        else:
+            combat_log.append(f"💨 **{enemy['name']}** released **{ov_name}**, but **{target_name}** dodged!")
+        enemy["telegraphed_overcast"] = None
+        if str(enemy.get("intent_code") or "").strip().lower() == "heavy":
+            enemy["intent_code"] = "magic"
+        supreme_note = supreme_note or f" *(Overcast: {ov_name}!)*"
+
     if is_heavy_intent and not e_res["blocked"]:
         e_dmg = int(e_dmg * 1.35)
         if target_name in player_names:
@@ -622,9 +795,6 @@ def resolve_enemy_step(
     actual_dmg = 0
     if e_dmg > 0:
         e_dmg = max(1, e_dmg)
-        if enemy_weapon.get("damage_types", {}).get("poison", 0) > 0 or any(w in enemy_arch.lower() for w in ["poison", "toxic", "venom", "spider", "snake"]):
-            try_inflict_status(chosen_target, target_attrs, "Poisoned [2 turns]", combat_log)
-
         actual_dmg = apply_damage_to_combatant(
             target=chosen_target,
             dmg=e_dmg,
@@ -632,7 +802,48 @@ def resolve_enemy_step(
             combat_log=combat_log,
             is_anom_combat=is_anom_combat,
             pre_lethal_hook=pre_lethal_cb,
+            is_crit=(e_tier == "crit_success"),
+            apex_state=apex_state if target_is_player else None,
+            target_attrs=target_attrs,
         )
+        rx_e: Optional[Dict[str, Any]] = None
+        if actual_dmg > 0:
+            e_in_dtype, e_in_subtype = resolve_weapon_hit_damage_channel(enemy_weapon)
+            wx_wet_e = bool(
+                isinstance(seasonal_cmods, Mapping)
+                and seasonal_cmods.get("is_active")
+                and seasonal_cmods.get("weather_applies_wet")
+                and target_wet_flag
+            )
+            rx_e = apply_elemental_reaction_on_hit(
+                chosen_target,
+                e_in_dtype,
+                actual_dmg,
+                target_attrs=target_attrs,
+                attack_subtype=e_in_subtype,
+                weather_applies_wet=wx_wet_e,
+                boss_telegraph_state=None,
+                combat_log=combat_log,
+                rng=_rng if isinstance(_rng, random.Random) else None,
+                source="enemy_reaction",
+                apply_bonus_damage=lambda bd: apply_damage_to_combatant(
+                    target=chosen_target,
+                    dmg=int(bd),
+                    attacker=enemy,
+                    combat_log=combat_log,
+                    is_anom_combat=is_anom_combat,
+                    pre_lethal_hook=pre_lethal_cb,
+                    apex_state=apex_state if target_is_player else None,
+                    target_attrs=target_attrs,
+                ),
+            )
+            if rx_e and rx_e.get("bonus_damage_applied"):
+                actual_dmg += int(rx_e.get("applied_bonus_damage", 0) or 0)
+        if not (rx_e and rx_e.get("skip_signature_ailment")) and (
+            enemy_weapon.get("damage_types", {}).get("poison", 0) > 0
+            or any(w in enemy_arch.lower() for w in ["poison", "toxic", "venom", "spider", "snake"])
+        ):
+            try_inflict_status(chosen_target, target_attrs, "Poisoned [2 turns]", combat_log)
         ctx.setdefault("_step_hits", []).append(
             {
                 "attacker": enemy,
@@ -670,9 +881,25 @@ def resolve_enemy_step(
                     if isinstance(_r_deb, dict) and _rng.random() < float(_r_deb.get("proc_chance", 0.0) or 0.0):
                         _r_ail = str(_r_deb.get("ailment") or "Staggered")
                         if not any(_r_ail.lower() in normalize_status_effect(s)["name"].lower() for s in enemy.get("status_effects", [])):
-                            apply_status_effect(enemy, f"{_r_ail} [2 turns]", source="retaliation_ward")
+                            apply_status_effect(enemy, f"{_r_ail} [2 turns]", source="retaliation_ward", source_attrs=target_attrs)
                             combat_log.append(
                                 f"⚡ **Anomalous Retaliation Ward:** **{target_name}**'s gear inflicted **{_r_ail}** on **{enemy['name']}**!"
+                            )
+
+            if enemy.get("hp", 0) > 0:
+                _sig_wards = (target_attrs.get("signature_passives") or {}).get("retaliation_wards") or []
+                for _rw in _sig_wards:
+                    if not isinstance(_rw, dict):
+                        continue
+                    _rw_chance = float(_rw.get("chance", _rw.get("proc_chance", 0.0)) or 0.0)
+                    if _rw_chance > 0.0 and _rng.random() < _rw_chance:
+                        _rw_status = str(_rw.get("status") or _rw.get("ailment") or "Staggered").strip()
+                        _rw_dur = max(1, int(_rw.get("duration", 1) or 1))
+                        if not any(_rw_status.lower() in normalize_status_effect(s)["name"].lower() for s in enemy.get("status_effects", [])):
+                            _dur_label = "turn" if _rw_dur == 1 else "turns"
+                            apply_status_effect(enemy, f"{_rw_status} [{_rw_dur} {_dur_label}]", source="retaliation_ward", source_attrs=target_attrs)
+                            combat_log.append(
+                                f"⚡ **Retaliation Ward:** **{target_name}**'s mythic gear inflicted **{_rw_status}** on **{enemy['name']}**!"
                             )
 
             has_combat_armor = bool(t_equipped.get("Armor")) or (target_attrs.get("base_dt", 0) > 2)
@@ -784,7 +1011,101 @@ def resolve_enemy_step(
     elif not supreme_note:
         combat_log.append(f"💨 **{enemy['name']}** attacked **{target_name}**: Attack missed.")
 
-    return {"actor": enemy.get("name", "Enemy"), "acted": True, "hit": bool(e_res.get("hit")), "damage": actual_dmg, "tier": e_tier}
+    _is_melee_or_reach_e = (
+        (not is_magic_intent)
+        and (not bool(hostile_sa_cast_note))
+        and (_e_range_band in ("melee", "reach"))
+    )
+    _evaded_e = (not bool(e_res.get("hit"))) or (e_tier in ("fail", "failure", "crit_fail"))
+    _blocked_e = bool(e_res.get("blocked"))
+    _def_alive_e = int(chosen_target.get("hp", 0) or 0) > 0
+    _enemy_non_corp_e = str(enemy.get("physicality") or "").strip().lower() == "non_corporeal"
+    if _is_melee_or_reach_e and _def_alive_e and int(enemy.get("hp", 0) or 0) > 0:
+        _counter_res = resolve_reactive_counter_and_riposte(
+            enemy,
+            target_attrs,
+            actual_dmg=actual_dmg,
+            blocked=_blocked_e,
+            evaded=_evaded_e,
+            defender_alive=_def_alive_e,
+            is_melee_or_reach=True,
+            non_lethal=bool(is_non_lethal_active),
+            is_non_corporeal=_enemy_non_corp_e,
+            rng=_rng if isinstance(_rng, random.Random) else None,
+        )
+        _c_proc = _counter_res.get("proc_type")
+        _c_dmg = int(_counter_res.get("damage", 0) or 0)
+        if _c_proc and _c_dmg > 0:
+            if _c_proc == "riposte":
+                combat_log.append(
+                    f"⚔️ **Riposte!** **{target_name}** countered **{enemy['name']}** for **{_c_dmg} damage**!"
+                )
+            else:
+                combat_log.append(
+                    f"🛡️ **Thorns!** **{target_name}**'s gear reflected **{_c_dmg} damage** back to **{enemy['name']}**!"
+                )
+            ctx["total_enemy_damage"] = int(ctx.get("total_enemy_damage", 0) or 0) + _c_dmg
+            _edbn = ctx.setdefault("enemy_damage_by_name", {})
+            _edbn[enemy["name"]] = int(_edbn.get(enemy["name"], 0) or 0) + _c_dmg
+            if _counter_res.get("lethal"):
+                _reg_kill_e = ctx.get("register_kill")
+                if callable(_reg_kill_e):
+                    _reg_kill_e(enemy)
+                if not enemy.get("sparring") and not is_non_lethal_active and not enemy.get("is_subdued"):
+                    _eff_caps_e = (ctx.get("effective_caps_by_name") or {}).get(target_name)
+                    _def_max_hp = int(_eff_caps_e[0]) if _eff_caps_e is not None else max(1, int(target_attrs.get("effective_max_hp") or target_max_hp or 100))
+                    _def_max_mp = int(_eff_caps_e[1]) if _eff_caps_e is not None else max(0, int(target_attrs.get("effective_max_mp") if target_attrs.get("effective_max_mp") is not None else chosen_target.get("max_mp", 50)))
+                    _k_rew = resolve_on_kill_buildcraft_rewards(
+                        chosen_target,
+                        target_attrs,
+                        eff_max_hp=_def_max_hp,
+                        eff_max_mp=_def_max_mp,
+                    )
+                    if target_name in player_names:
+                        if _k_rew["hp_restored"] > 0:
+                            _ph_map = ctx.setdefault("player_heal_by_name", {})
+                            _ph_map[target_name] = _ph_map.get(target_name, 0) + _k_rew["hp_restored"]
+                        if _k_rew["mp_restored"] > 0:
+                            _pm_map = ctx.setdefault("player_mp_change_by_name", {})
+                            _pm_map[target_name] = _pm_map.get(target_name, 0) + _k_rew["mp_restored"]
+                    else:
+                        _sync_companion_after_hit(chosen_target, target_name, ctx["current_npcs"], active_party_npcs)
+
+    # Selective Tactical AI: Elite/Boss Casters occasionally telegraph Overcast (-25 INIT) for next turn
+    if (
+        not overcast_unleashed
+        and not active_overcast
+        and not enemy.get("telegraphed_skill")
+        and int(enemy.get("hp", 0) or 0) > 0
+        and not is_mundane
+        and enemy_arch in _CASTER_ARCHETYPES
+        and (tier_rank >= 3 or enemy.get("is_boss"))
+        and turn_count_cbt > 0
+        and turn_count_cbt % 2 == 0
+        and int(enemy.get("mp", 0) or 0) >= 10
+        and _rng.random() < 0.45
+    ):
+        enemy["telegraphed_overcast"] = {
+            "skill_name": "Arcane Overcast",
+            "cast_mode": "overcast",
+            "init_priority": -25,
+            "damage_mult": 1.40,
+        }
+        enemy["intent_code"] = "heavy"
+        combat_log.append(
+            f"⚠️ **OVERCAST TELEGRAPH!** **{enemy['name']}** begins channeling a slow **Overcast (-25 INIT)** spell for next round!"
+        )
+
+    out_step: Dict[str, Any] = {
+        "actor": enemy.get("name", "Enemy"),
+        "acted": True,
+        "hit": bool(e_res.get("hit")),
+        "damage": actual_dmg,
+        "tier": e_tier,
+    }
+    if overcast_unleashed:
+        out_step["overcast_unleashed"] = True
+    return out_step
 
 
 def resolve_enemy_combat_phase(ctx: Dict[str, Any]) -> None:

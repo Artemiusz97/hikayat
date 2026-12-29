@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Optional, Sequence
 
 from content.character_data import crit_chances
+from mechanics.attributes.checks import compute_difference_chance
 
 MIN_CHANCE = 0
 MAX_CHANCE = 100
@@ -30,14 +31,7 @@ _VALID_CHECK_STATS = frozenset({"STR", "PER", "END", "CHA", "INT", "AGI", "LUK"}
 
 def success_chance(stat_value: int, requirement: int, check_mode: str = "off") -> int:
     """Return an integer percent chance of success, clamped to [0, 100]."""
-    if check_mode in ("always_success", "always_crit_success"):
-        return MAX_CHANCE
-    if check_mode in ("always_fail", "always_crit_fail"):
-        return MIN_CHANCE
-    if requirement <= 0:
-        return MAX_CHANCE
-    pct = (stat_value / requirement) * 100
-    return int(max(MIN_CHANCE, min(MAX_CHANCE, round(pct))))
+    return compute_difference_chance(stat_value, requirement, check_mode=check_mode)
 
 
 @dataclass
@@ -48,6 +42,7 @@ class CheckResult:
     tier_label: str
     succeeded: bool
     requirement: int = 10 # the DC that was checked against
+    softened_by_luck: bool = False
 
 
 def calculate_hazard_damage(requirement: int, tier: str, max_hp: int) -> int:
@@ -70,7 +65,13 @@ def calculate_hazard_damage(requirement: int, tier: str, max_hp: int) -> int:
     return max(1, int(min(base_dmg, cap)))
 
 
-def compute_effective_crit_slivers(chance: int, luck: int = 3, check_mode: str = "off") -> tuple[float, float]:
+def compute_effective_crit_slivers(
+    chance: int,
+    luck: int = 3,
+    check_mode: str = "off",
+    *,
+    zero_crit_fail_at_50: bool = False,
+) -> tuple[float, float]:
     """Deterministically compute (crit_success_pct, crit_fail_pct) using Luck + threshold rules."""
     if check_mode in ("always_success", "always_fail"):
         return 0.0, 0.0
@@ -84,8 +85,8 @@ def compute_effective_crit_slivers(chance: int, luck: int = 3, check_mode: str =
     crit_success_pct, crit_fail_pct = crit_chances(luck_int)
 
     # Threshold rules for critical failure / success chances:
-    # 1. Success rate >= 90%: Impossible to get critical failure.
-    if chance_int >= 90:
+    # 1. Success rate >= 90% (or >= 50% with LUK 11 Fate-Touched): Impossible to get critical failure.
+    if chance_int >= 90 or (zero_crit_fail_at_50 and chance_int >= 50):
         crit_fail_pct = 0.0
     # 2. Success rate == 100%: High chance for critical success.
     if chance_int == 100:
@@ -101,16 +102,88 @@ def compute_effective_crit_slivers(chance: int, luck: int = 3, check_mode: str =
     return float(crit_success_pct), float(crit_fail_pct)
 
 
-def compute_crit_odds(chance: int, luck: int = 3, check_mode: str = "off") -> tuple[float, float]:
+def compute_crit_odds(
+    chance: int,
+    luck: int = 3,
+    check_mode: str = "off",
+    *,
+    zero_crit_fail_at_50: bool = False,
+) -> tuple[float, float]:
     """Compatibility alias delegating to compute_effective_crit_slivers()."""
-    return compute_effective_crit_slivers(chance, luck, check_mode=check_mode)
+    return compute_effective_crit_slivers(
+        chance,
+        luck,
+        check_mode=check_mode,
+        zero_crit_fail_at_50=zero_crit_fail_at_50,
+    )
 
 
-def get_status_check_bonus_pct(status_effects: Sequence[Any], stat_name: str) -> int:
+def _study_fatigue_penalty_with_gear(equipped_items: Sequence[Any] | None) -> int:
+    """Return softened Study Fatigue penalty (-6 for Q1-Q2, -5 for Q3-Q4) when a study_focus item is equipped."""
+    if not equipped_items:
+        return -10
+    from mechanics.items.envelope import extract_item_envelope
+
+    if isinstance(equipped_items, Mapping):
+        items_iter: Sequence[Any] = (
+            (equipped_items,)
+            if ("slot" in equipped_items or "item_type" in equipped_items)
+            else list(equipped_items.values())
+        )
+    else:
+        items_iter = equipped_items
+
+    best_penalty = -10
+    for item in items_iter:
+        if not isinstance(item, Mapping):
+            continue
+        if ("equipped" in item or "is_equipped" in item) and not (item.get("equipped") or item.get("is_equipped")):
+            continue
+        meta = item.get("metadata")
+        if not isinstance(meta, Mapping) or not meta:
+            meta = extract_item_envelope(item, merge_effect_and_metadata=True) if item.get("effect") else item
+        raw_utags = (meta.get("utility_tags") if isinstance(meta, Mapping) else None) or item.get("utility_tags") or ()
+        if isinstance(raw_utags, str):
+            utags = {raw_utags.strip().lower()}
+        elif isinstance(raw_utags, Sequence) and not isinstance(raw_utags, (bytes, str)):
+            utags = {str(t or "").strip().lower() for t in raw_utags}
+        else:
+            utags = set()
+        if "study_focus" not in utags:
+            continue
+
+        q_raw = str(
+            (meta.get("quality_tier") if isinstance(meta, Mapping) else None)
+            or item.get("quality_tier")
+            or ""
+        ).strip().lower()
+        if not q_raw:
+            raw_tier = (meta.get("tier") if isinstance(meta, Mapping) else None) or item.get("tier")
+            if raw_tier in (1, "1"):
+                q_raw = "masterwork"
+            elif raw_tier in (2, "2"):
+                q_raw = "fine"
+            else:
+                q_raw = "standard"
+
+        softened = -5 if q_raw in ("fine", "masterwork", "high_quality") else -6
+        if softened > best_penalty:
+            best_penalty = softened
+    return min(-1, best_penalty)
+
+
+def get_status_check_bonus_pct(
+    status_effects: Sequence[Any],
+    stat_name: str,
+    *,
+    equipped_items: Sequence[Any] | None = None,
+    end_study_fatigue_cap: int | None = None,
+) -> int:
     """Returns percentage skill-check shift from classroom status effects for ``stat_name``.
 
-    - ``Study Fatigue``: ``-10`` on ``PER`` / ``CHA``
-    - ``Mental Burnout``: ``-15`` on all SPECIAL stats
+    - ``Study Fatigue``: ``-10`` on ``PER`` / ``CHA`` (softened to ``-6`` Q1-Q2 or ``-5`` Q3-Q4
+      with ``study_focus`` gear, taking best-of ``max(gear_pen, end_pen)`` with END 4/7 caps)
+    - ``Mental Burnout``: ``-15`` on all Core Attribute stats
     - ``Refreshed Mind``: ``+10`` on ``CHA`` / ``LUK``
     """
     stat_key = str(stat_name or "").strip().upper()
@@ -138,6 +211,7 @@ def get_status_check_bonus_pct(status_effects: Sequence[Any], stat_name: str) ->
 
     bonus = 0
     seen: set[str] = set()
+    study_fatigue_pen: int | None = None
     for item in entries:
         if isinstance(item, Mapping):
             raw_name = str(item.get("name") or (item.get("metadata") or {}).get("raw_tag") or "").strip()
@@ -150,7 +224,14 @@ def get_status_check_bonus_pct(status_effects: Sequence[Any], stat_name: str) ->
             continue
         seen.add(clean_low)
         if clean_low == "study fatigue" and stat_key in ("PER", "CHA"):
-            bonus -= 10
+            if study_fatigue_pen is None:
+                gear_pen = _study_fatigue_penalty_with_gear(equipped_items)
+                if end_study_fatigue_cap is not None:
+                    end_pen = min(0, int(end_study_fatigue_cap))
+                    study_fatigue_pen = max(gear_pen, end_pen)
+                else:
+                    study_fatigue_pen = gear_pen
+            bonus += study_fatigue_pen
         elif clean_low == "mental burnout":
             bonus -= 15
         elif clean_low == "refreshed mind" and stat_key in ("CHA", "LUK"):
@@ -164,6 +245,9 @@ def resolve_check(
     luck: int = 3,
     check_mode: str = "off",
     status_bonus_pct: int = 0,
+    *,
+    zero_crit_fail_at_50: bool = False,
+    crit_fail_soften_chance: float = 0.0,
     **kwargs: Any,
 ) -> CheckResult:
     if requirement is None:
@@ -182,11 +266,26 @@ def resolve_check(
     bonus_pct = int(status_bonus_pct or 0)
     if bonus_pct:
         chance = max(MIN_CHANCE, min(MAX_CHANCE, chance + bonus_pct))
-    crit_success_pct, crit_fail_pct = compute_effective_crit_slivers(chance, luck)
+    crit_success_pct, crit_fail_pct = compute_effective_crit_slivers(
+        chance,
+        luck,
+        zero_crit_fail_at_50=bool(zero_crit_fail_at_50),
+    )
 
     roll = random.uniform(0, 100)
 
     if roll < crit_fail_pct:
+        soften_ch = max(0.0, min(1.0, float(crit_fail_soften_chance or 0.0)))
+        if soften_ch > 0.0 and random.random() < soften_ch:
+            return CheckResult(
+                chance,
+                roll,
+                "fail",
+                "Failure",
+                False,
+                requirement=requirement,
+                softened_by_luck=True,
+            )
         return CheckResult(chance, roll, "crit_fail", "Critical Failure", False, requirement=requirement)
     if roll > 100 - crit_success_pct:
         return CheckResult(chance, roll, "crit_success", "Critical Success", True, requirement=requirement)

@@ -26,7 +26,8 @@
     "reload_page": "Muat Semula",
     "on": "HIDUP",
     "off": "MATI",
-    "character": "Watak"
+    "character": "Watak",
+    "hp": "HP"
   },
   "nav": {
     "title": "Hikayat",
@@ -69,7 +70,7 @@
     "per_desc": "Ketepatan jarak jauh & mengesan petunjuk rahsia",
     "end_desc": "HP maksimum, sedikit MP & ambang pengurangan kerosakan",
     "cha_desc": "Ujian sosial, diskaun pedagang & kemahiran memujuk",
-    "int_desc": "MP maksimum (utama), kuasa sihir & pendarab perolehan XP",
+    "int_desc": "MP Maksimum (utama), kuasa sihir & ketajaman akal",
     "agi_desc": "Elakan serangan, kelajuan bertindak & inisiatif giliran",
     "luk_desc": "Peluang serangan kritikal & ganjaran barang langka",
     "hp": "Kesihatan",
@@ -84,7 +85,6 @@
     "unspent_points_one": "{{count}} mata belum digunakan!",
     "unspent_points_other": "{{count}} mata belum digunakan!",
     "allocate_below": "Agihkan Di Bawah",
-    "special_attributes": "Atribut S.P.E.C.I.A.L.",
     "slots_label": "Ruang",
     "add": "Tambah",
     "combat_tactical_stats": "Statistik Tempur & Taktikal",
@@ -96,8 +96,59 @@
       "weather_exposure": "Cuaca & Keselesaan",
       "festival_attire": "Busana Perayaan",
       "spirit_court": "Istana Roh",
-      "domain": "Domain"
-    }
+      "domain": "Domain",
+      "attribute_edge": "Kelebihan Atribut"
+    },
+    "core_attributes": "Atribut Teras",
+    "group_body": "Tubuh",
+    "group_mind": "Minda",
+    "group_fate": "Takdir",
+    "apex_badge": "PUNCAK",
+    "aptitude_crest_label": "Bakat",
+    "active_breakpoints": "Ambang Aktif",
+    "no_active_breakpoints": "Capai 4, 7, atau 10 dalam atribut untuk membuka pasif ambang.",
+    "tier_label": "Tahap {{tier}}",
+    "unlocks_breakpoint": "Membuka Ambang Tahap-{{tier}}: {{title}}",
+    "over_capacity_banner": "Muatan Berlebihan: Buang atau simpan barang untuk memulihkan mobiliti.",
+    "delta_hp": "+{{val}} HP",
+    "delta_mp": "+{{val}} MP",
+    "delta_hp_regen": "+{{val}} HP/g",
+    "delta_mp_regen": "+{{val}} MP/g",
+    "delta_check": "+{{val}}% Ujian",
+    "delta_dt": "+{{val}} DT Fizikal",
+    "delta_hazard_res": "+{{val}}% Ketahanan Bahaya",
+    "delta_eva": "+{{val}} Elak",
+    "delta_acc": "+{{val}} Ketepatan",
+    "delta_crit": "+{{val}}% Krit",
+    "delta_crit_dmg": "+{{val}}% Rosak Krit",
+    "delta_spell_potency": "+{{val}}% Kuasa Sihir",
+    "delta_init": "+{{val}} Inisiatif",
+    "delta_carry": "+{{val}} Slot",
+    "delta_academic": "+{{val}}% Kajian",
+    "delta_discount": "+{{val}}% Diskaun Kedai",
+    "apex_modal_title": "Kenaikan Puncak Tahap-11",
+    "apex_modal_subtitle": "{{stat}} → 11 ({{title}})",
+    "apex_cost_label": "Kos: 2 Mata Atribut",
+    "apex_permanent_warning": "Pilihan kekal: Setiap watak hanya boleh memiliki satu atribut Puncak Tahap-11 dan ia kekal dikunci walaupun selepas latihan semula.",
+    "apex_combat_passive": "Pasif Tempur",
+    "apex_world_passive": "Pasif Dunia & Sosial",
+    "apex_confirm_btn": "Naik ke Puncak (-2 mata)",
+    "apex_blocked_level": "Memerlukan Tahap 15+",
+    "apex_blocked_points": "Memerlukan 2 mata atribut belum diagih",
+    "apex_blocked_claimed": "Puncak Tahap-11 telah dipilih pada atribut lain",
+    "retrain_attributes": "Latih Semula Atribut",
+    "respec_modal_title": "Latih Semula Atribut Teras",
+    "respec_free_badge": "Percuma (Kali Pertama)",
+    "respec_gold_cost": "Kos: {{gold}}G",
+    "respec_time_cost": "Masa: +{{minutes}}m",
+    "respec_desc": "Tetapkan semula semua atribut bukan Puncak ke 1 dan pulangkan mata ke simpanan anda.",
+    "respec_apex_locked_note": "Atribut Puncak Tahap-11 anda ({{stat}}) kekal dikunci secara kekal.",
+    "respec_confirm_btn": "Sahkan Latih Semula",
+    "respec_blocked_in_combat": "Tidak boleh melatih semula atribut semasa pertempuran.",
+    "respec_blocked_in_combat_sim": "Tidak boleh melatih semula atribut di dalam Bilik Simulasi Tempur.",
+    "respec_blocked_in_desire_room": "Tidak boleh melatih semula atribut di dalam Bilik Keinginan.",
+    "respec_blocked_not_safe_hub": "Latihan semula hanya tersedia di hab selamat (rumah, klinik, kuil, dojo, atau markas puak).",
+    "respec_blocked_insufficient_gold": "Emas tidak mencukupi (perlukan {{gold}}G)."
   },
   "combat": {
     "attack": "Serang",
@@ -154,7 +205,7 @@
     "scene_quest_available": "Tindakan misi tersedia",
     "meta_time_label": "Kos masa",
     "meta_location_label": "Lokasi",
-    "meta_item_label": "Item",
+    "meta_item_label": "Barangan",
     "meta_bond_label": "Ikatan",
     "report": {
       "victory_badge": "Kemenangan",
@@ -253,7 +304,41 @@
       "threat_clock_up": "Jam Ancaman Meningkat (+1)",
       "threat_clock_down": "Jam Ancaman Berkurang (-1)",
       "medical_excuse": "Pengecualian Perubatan Sekolah Difailkan"
-    }
+    },
+    "reaction": {
+      "conductive_surge": "Lonjakan Konduktif",
+      "flash_freeze": "Beku Kilat",
+      "steam_burst": "Letusan Stim",
+      "volatile_ignite": "Nyalaan Meruap",
+      "shatter": "Berkecai"
+    },
+    "catalyst_resonance": "Resonans Mangkin",
+    "catalyst_resonance_hint": "Sepadan dengan elemen mangkin (+12% kuasa, +10% status)",
+    "relic_harmony": "Harmoni Relik",
+    "relic_harmony_hint": "Sepadan dengan Atribut Kebangkitan (+12% kuasa, +10% status)",
+    "weakness_coverage": "Liputan Kelemahan",
+    "weakness_coverage_hint": "Menyerang kelemahan musuh yang telah ditemui",
+    "boss_overcast_telegraph": "Isyarat Lontaran Lampau",
+    "boss_overcast_hint": "Mengumpul kuasa Lampau ({{skill}}) — balas dengan Pantas atau ganggu melalui Terganggu, Pecah, atau CC Keras!",
+    "overcast_interrupted": "Lontaran Lampau Diganggu!",
+    "select_ally": "Sasarkan Sekutu",
+    "select_element": "Salut Elemen",
+    "all_pinned_all": "Semua",
+    "all_pinned_pinned": "Disemat",
+    "pinned_empty": "Belum ada sihir disemat. Sematkan sihir kegemaran dalam Kitab Sihir.",
+    "silent_cast": "Senyap",
+    "cast_modes": {
+      "label": "Mod Lontaran",
+      "snap": "Pantas",
+      "standard": "Piawai",
+      "overcast": "Lampau",
+      "snap_hint": "+20 INIT • 0.75x MP • 0.80x Kuasa",
+      "standard_hint": "Kelajuan, MP & kuasa asas",
+      "overcast_hint": "-25 INIT • 1.50x MP • 1.40x Kuasa • +1g Status",
+      "locked_standard": "Dikunci ke Piawai"
+    },
+    "threat_gap_formidable": "Gerun",
+    "threat_gap_overwhelming": "Menggerunkan"
   },
   "inventory": {
     "all": "Semua",
@@ -304,6 +389,7 @@
     "stance_weapon_and_shield": "Senjata & Perisai",
     "stance_two_handed": "Dua Tangan",
     "stance_versatile_2h": "Serba Guna 2T",
+    "stance_versatile_braced": "Genggaman Berkembar Dua Tangan",
     "stance_finesse_1h": "Tangkas 1T",
     "stance_offhand_only": "Tangan Kedua Sahaja",
     "stance_shield_only": "Perisai Sahaja",
@@ -357,7 +443,18 @@
       "festival_attire": "Busana Perayaan",
       "festival_gift": "Cenderamata Perayaan",
       "mystery_item": "Misteri"
-    }
+    },
+    "subfilter_all": "Semua Gunaan",
+    "subfilter_potions_tactical": "Posyen & Taktikal",
+    "subfilter_food_drinks": "Makanan & Minuman",
+    "subfilter_spellbooks": "Kitab Sihir",
+    "share_action": "Kongsi",
+    "share_with": "Kongsi dengan {{name}}",
+    "share_tooltip": "Kongsi hidangan atau minuman dalam adegan cerita (1 giliran)",
+    "share_combat_blocked": "Makanan dan minuman hanya boleh dikongsi di luar pertempuran.",
+    "gift_action": "Hadiah",
+    "use_in_story": "Guna dalam Cerita (1 Giliran)",
+    "combat_ooc_blocked_tooltip": "Makanan dan minuman hanya boleh diambil di luar pertempuran; kesan aktif terbawa ke pertempuran."
   },
   "quests": {
     "journal": "Jurnal Misi",
@@ -519,7 +616,24 @@
     "macguffin_in_world_hint": "Anda membawa {{item}} — tentukan nasibnya semasa bermain (simpan, musnahkan, atau jual kepada peniaga/penerima barang curi).",
     "client_fallback": "klien",
     "their_location_fallback": "lokasi mereka",
-    "item_fallback": "item tersebut"
+    "item_fallback": "item tersebut",
+    "prologue_badge": "Prolog",
+    "prologue_tip_title": "Prolog — Babak pembukaan sebelum Bab 1",
+    "prologue_tip_body": "Selesaikan babak pembukaan ini untuk membuka Papan Tugasan, laluan sampingan, dan matlamat kempen penuh.",
+    "chapter_concluded_aftermath": "Bab {{chapter}} Tamat — Rentetan",
+    "prologue_concluded_aftermath": "Prolog Tamat — Rentetan",
+    "aftermath_next_lead": "Petunjuk Baharu",
+    "bounty_unlocks_after_prologue": "Dibuka selepas Prolog",
+    "bounty_unlocks_after_prologue_desc": "Selesaikan Prolog untuk membuka tugasan tempatan dan kontrak sampingan.",
+    "prologue_horizon_fallback": "Bongkar gangguan senyap yang mula muncul di luar gerbang.",
+    "heat_label": "Tekanan",
+    "heat_tooltip_watchful": "Berwaspada — khabar angin dan pandangan mula menumpu.",
+    "heat_tooltip_tightened": "Ketat — rondaan, pengawasan, dan halangan sosial meningkat.",
+    "heat_tooltip_peak": "Kemuncak — pihak lawan bersedia untuk bertindak balas.",
+    "optional_prefix": "Pilihan",
+    "pair_evidence_toggle": "Padankan Bukti",
+    "turn_in_objective_prefix": "Serahkan",
+    "return_to_client": "Kembali kepada {{client}}"
   },
   "quest": {
     "threat_clock": {
@@ -637,6 +751,10 @@
     "unawakened_tag": "Belum Terjaga",
     "civilian_party_note": "Warga biasa tanpa mana atau kebolehan khas. Boleh dijadikan Kenalan, tetapi tidak boleh direkrut ke dalam kumpulan tempur.",
     "civilian_deceased_note": "Terkorban secara kekal semasa retakan anomali kerana tiada perlindungan mana semula jadi.",
+    "spirit_resident_classification": "Klasifikasi Penduduk Roh",
+    "spirit_resident_tag": "Penduduk Roh",
+    "spirit_resident_note": "Penduduk alam roh. Boleh dijadikan Kenalan, tetapi tidak boleh direkrut ke dalam kumpulan tempur.",
+    "employer_label": "Majikan",
     "saved_contact": "Kenalan Disimpan",
     "open_in_contacts": "Buka dalam Kenalan",
     "search_known_characters": "Cari Watak Dikenali...",
@@ -906,6 +1024,28 @@
       "reclining_foreplay": "Berbaring bersama",
       "embrace_standing": "Dakapan berdiri",
       "aftercare_cuddle": "Pelukan selepas intim"
+    },
+    "postures": {
+      "kneeling_between_thighs": "Melutut di celah paha",
+      "lying_on_back": "Berbaring telentang",
+      "lying_head_to_foot": "Berbaring kepala ke kaki",
+      "leaning_close_beside_partner": "Condong rapat di sisi pasangan",
+      "leaning_over_partner": "Condong di atas pasangan",
+      "straddling_lap": "Duduk mengangkang di riba",
+      "kneeling_behind_partner": "Melutut di belakang pasangan",
+      "on_hands_and_knees": "Menonggeng di atas tangan dan lutut",
+      "lying_on_side_behind_partner": "Mengiring di belakang pasangan",
+      "lying_on_side_pressed_back": "Mengiring sambil menyandar rapat",
+      "seated_upright": "Duduk tegak",
+      "reclining_close": "Bersandar rapat",
+      "standing_close": "Berdiri rapat",
+      "resting_in_embrace": "Berehat dalam dakapan",
+      "resting_close_in_embrace": "Berehat rapat dalam dakapan",
+      "kneeling_before_partner": "Melutut di hadapan pasangan",
+      "leaning_over_surface": "Membongkok di atas permukaan",
+      "lying_side_by_side": "Berbaring bersebelahan",
+      "trembling_aftershocks": "Menggeletar selepas kemuncak",
+      "standing": "Berdiri"
     }
   },
   "conditions": {
@@ -933,7 +1073,32 @@
     "cooling_tonic": "Tonik Penyejuk",
     "warmed": "Hangat",
     "cooled": "Sejuk Segar",
-    "seasonal_vigor": "Semangat Bermusim"
+    "seasonal_vigor": "Semangat Bermusim",
+    "well_fed": "Kenyang",
+    "refreshed": "Segar",
+    "tipsy": "Pening Sedikit",
+    "drunk": "Mabuk",
+    "drowsy": "Mengantuk",
+    "loosened": "Mulut Terbuka",
+    "scent_masked": "Bau Terlindung",
+    "pheromone_aura": "Aura Feromon",
+    "relaxed": "Tenang",
+    "warm": "Hangat",
+    "relaxed_and_warm": "Tenang & Hangat",
+    "asleep": "Tertidur",
+    "burned": "Terbakar",
+    "corroded": "Terkakis",
+    "weakened": "Lemah",
+    "shaken": "Gentar",
+    "confused": "Keliru",
+    "disrupted": "Terganggu",
+    "staggered": "Terhuyung",
+    "blinded": "Buta",
+    "chilled": "Sejuk",
+    "shocked": "Terenjat",
+    "study_fatigue": "Keletihan Belajar",
+    "mental_burnout": "Lesu Minda",
+    "refreshed_mind": "Minda Segar"
   },
   "anatomy": {
     "breast_size": "Saiz Payudara",
@@ -1045,7 +1210,30 @@
     "festival_attire_badge": "Busana Perayaan",
     "festival_attire_tooltip": "Pakaian perayaan memberi tanggapan sosial mesra semasa sambutan.",
     "umbrella_shared_badge": "Berkongsi dengan {{name}}",
-    "umbrella_shared_tooltip": "Berkongsi perlindungan cuaca luar bersama {{name}}."
+    "umbrella_shared_tooltip": "Berkongsi perlindungan cuaca luar bersama {{name}}.",
+    "wards_passives_title": "Perisai, Ketahanan & Pasif Peralatan",
+    "grouped_wards_label": "Perisai Kumpulan",
+    "elemental_resistances_label": "Ketahanan Elemen",
+    "regen_label": "Pemulihan",
+    "status_resistances_label": "Ketahanan Status",
+    "active_passives_label": "Pasif Peralatan Aktif",
+    "cursed_warnings_label": "Amaran Relik Disumpah",
+    "no_wards_or_passives": "Tiada perisai, ketahanan atau pasif peralatan aktif.",
+    "buildcraft_stats_label": "Statistik Tempur Binaan",
+    "macc_pct": "KTP Sihir%",
+    "spell_crit_pct": "Krit Sihir%",
+    "pin_spell": "Semat di Atas",
+    "unpin_spell": "Nyahsemat",
+    "pinned_badge": "Disemat",
+    "filter_all_arts": "Semua Seni",
+    "filter_all_elements": "Semua Elemen",
+    "filter_pinned_only": "Disemat Sahaja",
+    "all_spells": "Semua",
+    "pinned_spells": "Disemat",
+    "no_matching_spells": "Tiada sihir sepadan dengan penapis dipilih.",
+    "permanent_mastery_note": "Penguasaan sihir adalah kekal.",
+    "ooc_target_self": "Diri Sendiri",
+    "ooc_cast_btn": "Lontar"
   },
   "settings": {
     "title": "Tetapan Permainan",
@@ -1549,7 +1737,11 @@
     "filter_combat": "Pertempuran",
     "no_outcomes": "Tiada log hasil lepas direkodkan lagi.",
     "loading_outcomes": "Memuatkan log hasil kempen...",
-    "showing_turn_x_of_y": "Giliran #{{current}} / {{total}}"
+    "showing_turn_x_of_y": "Giliran #{{current}} / {{total}}",
+    "banner_prologue_concluded": "Prolog Tamat",
+    "banner_chapter_concluded": "Bab {{chapter}} Tamat",
+    "banner_fallen_world": "Dunia Runtuh — Bab {{chapter}}",
+    "banner_chapter_opened": "Bab {{chapter}} Bermula"
   },
   "auth": {
     "title": "Hikayat",
@@ -1658,6 +1850,16 @@
     "hook_random_title": "Kejutkan Saya (Rawak)",
     "hook_random_desc": "Biarkan takdir memilih adegan pembukaan yang sesuai untuk alam dan puak anda.",
     "hook_empty_filter": "Tiada adegan permulaan sepadan dengan penapis ini. Cuba Semua atau Rawak.",
+    "hook_badge_live_skirmish": "Pertempuran Awal",
+    "hook_badge_standoff": "Bersemuka",
+    "hook_badge_roster_cast": "Watak Utama",
+    "hook_badge_phone_alert": "Isyarat Telefon",
+    "hook_badge_quick_belt": "Tali Pinggang Taktikal",
+    "hook_badge_appointment": "Janji Temu",
+    "hook_badge_mature": "Matang",
+    "hook_filter_skirmish": "Pertempuran Awal",
+    "hook_filter_mature": "Matang",
+    "hook_random_filtered_desc": "Biarkan takdir memilih adegan pembukaan {{filter}} secara rawak untuk alam dan puak anda.",
     "custom_realm_short": "Alam Tersuai",
     "custom_weapon_unset": "Senjata Tersuai",
     "awakened_resonance_title": "Resonans Bangkit",
@@ -1695,7 +1897,9 @@
     "summary_aria": "Ringkasan Permulaan",
     "summary_label": "Ringkasan",
     "embarking_btn": "Memulakan...",
-    "start_adventure_btn": "Mulakan Pengembaraan"
+    "start_adventure_btn": "Mulakan Pengembaraan",
+    "skip_prologue_label": "Langkau Prolog (Mula di Bab 1)",
+    "skip_prologue_hint": "Terus masuk ke Bab 1 dan buka Papan Tugasan serta-merta."
   },
   "theme": {
     "title": "Tema",
@@ -1876,7 +2080,15 @@
     "partner_context_current": "Pasangan Semasa",
     "partner_context_fwb": "Rakan Mesra",
     "partner_context_hookup": "Hubungan Kasual",
-    "partner_context_affair": "Hubungan Rahsia"
+    "partner_context_affair": "Hubungan Rahsia",
+    "scandal_secret": "Rahsia",
+    "scandal_witnessed": "Disaksikan",
+    "scandal_exposed": "Skandal",
+    "scandal_lingering": "Desas-desus",
+    "scandal_tooltip_secret": "Hubungan sensitif ini dirahsiakan daripada pandangan umum.",
+    "scandal_tooltip_witnessed": "Seseorang telah menyaksikan rahsia ini — diamkan mereka sebelum tersebar.",
+    "scandal_tooltip_exposed": "Hubungan ini merupakan skandal awam aktif yang mengundang kecaman hebat.",
+    "scandal_tooltip_lingering": "Kekecohan awam sudah reda, namun desas-desus masih berlegar."
   },
   "phone": {
     "load_older_messages": "Muat mesej lebih lama",
@@ -2152,7 +2364,7 @@
   "awakened": {
     "section_title": "Penalaan Resonans Terbangkit",
     "section_subtitle": "Kunci Atribut semula jadi, Arketip Tempur, dan Medium Kebolehan anda (Kit 5 Kemahiran)",
-    "attribute_label": "Atribut Resonans (9)",
+    "attribute_label": "Atribut Resonans (12)",
     "archetype_label": "Arketip Tempur (4)",
     "medium_label": "Medium Kebolehan (4)",
     "synergy_badge": "Sinergi Medium",
@@ -2182,7 +2394,10 @@
       "electric": "Elektrik (Volt)",
       "bio": "Bio (Spora / Toksin)",
       "physical": "Fizikal (Kinetik)",
-      "aether": "Aether (Lompang / Rekahan)"
+      "aether": "Aether (Lompang / Rekahan)",
+      "holy": "Suci (Sinar)",
+      "dark": "Jurang Kelam (Umbral)",
+      "psychic": "Kognito (Psion)"
     },
     "archetypes": {
       "vanguard": "Vanguard — DPS Utama & Pemusnah Tembusan",
@@ -2195,6 +2410,48 @@
       "ordnance_imbuement": "Penyerapan Senjata (PER / STR / AGI)",
       "somatic_overdrive": "Pecutan Somatik (STR / AGI / END)",
       "autonomous_construct": "Konstruk Autonomi (INT / PER + HP END)"
+    },
+    "resonance_tempo": {
+      "label": "Tempo Resonans",
+      "snap": "Denyut Pantas",
+      "standard": "Piawai",
+      "overcast": "Pacu Lampau",
+      "quick_pulse_hint": "Pelepasan pantas yang senyap",
+      "standard_hint": "Resonans terkawal",
+      "overdrive_hint": "Lonjakan kuat (+35% pemecahan kestabilan; ketara di khalayak)"
+    },
+    "break_payoffs": {
+      "holy": "Penyucian Kudus",
+      "dark": "Gerhana Jurang",
+      "psychic": "Retakan Kognito"
+    },
+    "keystones": {
+      "keystones_label": "Batu Kunci Aktif",
+      "t5_attr_holy_exorcism": "Meterai Pengusiran Agung",
+      "t5_attr_dark_umbral": "Kelaparan Umbral",
+      "t5_attr_psychic_cognito": "Runtuhan Kognito"
+    },
+    "medium_loops": {
+      "ordnance_imbued": "Disalut [{{turns}}g]",
+      "somatic_overdrive": "Pacu Lampau [{{turns}}g]",
+      "resonance_focus": "Fokus [{{stacks}}/3]",
+      "resonance_scan_active": "Imbasan Resonans Aktif",
+      "construct_standby": "Konstruk Sedia"
+    },
+    "resonance_scan": {
+      "action_label": "Imbasan Resonans",
+      "revealed": "Imbasan Resonans mendedahkan kelemahan tersembunyi: {{weaknesses}}.",
+      "primed": "Imbasan Resonans disiapkan untuk pertempuran anomali seterusnya.",
+      "already_active": "Imbasan Resonans sudah tersedia dan aktif."
+    },
+    "reattune": {
+      "title": "Penyelarasan Semula Kebangkitan Lama",
+      "desc": "Penyelarasan sekali sahaja untuk ejen Eter lama: kekalkan Eter atau tukar ke Suci, Jurang Kelam, atau Kognito.",
+      "button": "Selaraskan Semula Kebangkitan",
+      "select_attribute": "Pilih Atribut Kebangkitan",
+      "confirm": "Sahkan Penyelarasan Semula",
+      "success": "Kebangkitan diselaraskan semula kepada {{attribute}}.",
+      "already_used": "Penyelarasan Semula Kebangkitan Lama telah pun digunakan."
     }
   },
   "timeskip": {
@@ -2283,7 +2540,20 @@
     "quick_use": "Guna Pantas (0 Giliran)",
     "use_in_story": "Guna dalam Cerita (1 Giliran)",
     "combat_quick_use_btn": "Guna (+100 INIT)",
-    "combat_priority_note": "Pertempuran aktif: item Tali Pantas bertindak dahulu (+100 INIT) dan menggunakan aksi pusingan anda."
+    "combat_priority_note": "Pertempuran aktif: item Tali Pantas bertindak dahulu (+100 INIT) dan menggunakan aksi pusingan anda.",
+    "pin_item": "Semat ke Tali Pinggang",
+    "unpin_item": "Tanggalkan Sematan",
+    "pin_limit_hint": "Maks 4 item disemat",
+    "pin_limit_reached": "Anda boleh menyemat sehingga 4 item kegemaran.",
+    "cat_pinned": "Disemat",
+    "cat_recovery": "Pemulihan",
+    "cat_remedies": "Penawar",
+    "cat_coatings": "Salutan",
+    "cat_elixirs_wards": "Eliksir & Pelindung",
+    "cat_throwables": "Balingan",
+    "combat_only_ooc_hint": "Hidangan & minuman ialah persediaan luar pertempuran. Kesan makanan dan minuman aktif terbawa ke pertempuran secara automatik.",
+    "share_btn": "Kongsi",
+    "gift_btn": "Hadiah"
   },
   "atlas": {
     "title": "Atlas Dunia & Perjalanan Pantas",
@@ -2482,7 +2752,15 @@
     "reroll_illustration": "Jana semula ilustrasi babak",
     "regenerating": "Menjana Semula...",
     "reroll": "Jana Semula",
-    "close_preview": "Tutup pratonton (Esc)"
+    "close_preview": "Tutup pratonton (Esc)",
+    "level_up_banner_title": "Naik Tahap!",
+    "level_up_range": "Thp.{{from}} → Thp.{{to}}",
+    "level_up_hp_gain": "+{{hp}} HP Maks",
+    "level_up_mp_gain": "+{{mp}} MP Maks",
+    "level_up_points_one": "+{{count}} Mata Atribut",
+    "level_up_points_other": "+{{count}} Mata Atribut",
+    "level_up_breakpoint_unlocked": "Dibuka: {{title}}",
+    "level_up_apex_eligible": "Puncak Tahap-11 Tersedia!"
   },
   "creator": {
     "name_placeholder": "cth. Alistair, Lyra, Kael...",
@@ -2538,7 +2816,7 @@
       "PER": "Persepsi mempengaruhi ketepatan, kemahiran pemerhatian, dan pengesanan objek tersembunyi.",
       "END": "Ketahanan mengawal mata nyawa (HP), sedikit MP, stamina, serta daya tahan terhadap kerosakan/racun.",
       "CHA": "Karisma meningkatkan interaksi sosial, pujukan, dan harga dagangan.",
-      "INT": "Kecerdasan meningkatkan MP maksimum, kebolehan magis, penggodaman, kelajuan pembelajaran, dan mata kemahiran.",
+      "INT": "Kecerdasan meningkatkan MP Maksimum, kuasa sihir, kajian dan ujian analisis.",
       "AGI": "Ketangkasan meningkatkan elakan, penyusupan, inisiatif dalam pertempuran, dan kelajuan pergerakan.",
       "LUK": "Tuah mempengaruhi peluang serangan kritikal, penemuan rampasan jarang, dan pertemuan rawak."
     },
@@ -2553,7 +2831,13 @@
     "birthday_season_label": "Musim Hari Jadi",
     "birthday_day_label": "Hari Bulan Jadi",
     "birthday_unset": "Tidak ditetapkan (Pilihan)",
-    "birthday_day_unset": "Hari"
+    "birthday_day_unset": "Hari",
+    "suggested_spread_btn": "Cadangan Agihan Kelas",
+    "spread_vanguard": "Perintis",
+    "spread_scholar": "Cendekiawan",
+    "spread_trickster": "Licik",
+    "spread_diplomat": "Diplomat",
+    "spread_balanced": "Seimbang"
   },
   "folklore": {
     "kitsune_spirit_merchant": "Apotekari Roh Inari",
@@ -3007,7 +3291,9 @@
     "stealth_roll": "Senyap",
     "success_chance": "Berjaya",
     "crit_success": "Kejayaan Kritikal",
-    "crit_fail": "Kegagalan Kritikal"
+    "crit_fail": "Kegagalan Kritikal",
+    "base_stat": "Asas {{stat}}",
+    "modifiers_header": "Pengubahsuai"
   },
   "zen": {
     "exit_pill": "Keluar Mod Fokus (F)",
@@ -3626,6 +3912,778 @@
       "nuclear_post_apocalypse": "Aurora Runtuhan",
       "anomalous_incursions": "Rekahan Metro",
       "anomalous_high_school": "Sekolah Anomali"
+    }
+  },
+  "equipment": {
+    "projectile_base": "Asas Projektil",
+    "noise": "Bunyi",
+    "concealment": "Penyembunyian",
+    "thermal_insulated": "Berpenebat",
+    "thermal_breathable": "Bernafas",
+    "thermal_rainproof": "Kalis Hujan",
+    "thermal_hazard_seal": "Kedap Bahaya",
+    "visibility_concealable": "Mudah Disembunyikan",
+    "visibility_overt_light": "Ketara (Ringan)",
+    "visibility_overt_heavy": "Ketara (Berat)",
+    "melee_power": "Kuasa Jarak Dekat",
+    "ranged_power": "Kuasa Jarak Jauh",
+    "melee_mult": "Pengganda Jarak Dekat",
+    "style": "Gaya",
+    "carry_bonus": "Bonus Muatan",
+    "study_focus": "Fokus Belajar",
+    "archetypes": {
+      "arming_sword": "Pedang Perisai",
+      "bastard_sword": "Pedang Sebelah-Setengah",
+      "pollaxe": "Kapak Bergalah"
+    },
+    "quality": {
+      "fantasy": {
+        "gear": {
+          "crude": "Kasar",
+          "standard": "Piawai",
+          "fine": "Halus Buatan",
+          "masterwork": "Adikarya"
+        },
+        "clothing": {
+          "crude": "Tenunan Rumah",
+          "standard": "Piawai",
+          "fine": "Tempahan Khas",
+          "masterwork": "Busana Diraja"
+        }
+      },
+      "modern": {
+        "gear": {
+          "crude": "Lebihan Stok",
+          "standard": "Keluaran Kilang",
+          "fine": "Gred Pertandingan",
+          "masterwork": "Binaan Khas"
+        },
+        "clothing": {
+          "crude": "Terpakai",
+          "standard": "Harian",
+          "fine": "Butik",
+          "masterwork": "Pertukangan Halus"
+        }
+      },
+      "high_school": {
+        "gear": {
+          "crude": "Lebihan Stok",
+          "standard": "Keluaran Kilang",
+          "fine": "Gred Pertandingan",
+          "masterwork": "Binaan Khas"
+        },
+        "clothing": {
+          "crude": "Terpakai",
+          "standard": "Harian",
+          "fine": "Butik",
+          "masterwork": "Pertukangan Halus"
+        },
+        "props": {
+          "crude": "Bajet",
+          "standard": "Harian",
+          "fine": "Premium",
+          "masterwork": "Pertukangan Halus"
+        }
+      },
+      "sci_fi": {
+        "gear": {
+          "crude": "Binaan Skrap",
+          "standard": "Spek Tentera",
+          "fine": "Terkalibrasi",
+          "masterwork": "Prototaip Puncak"
+        },
+        "clothing": {
+          "crude": "Gred Jalanan",
+          "standard": "Potongan Piawai",
+          "fine": "Barisan Pereka",
+          "masterwork": "Busana Eksklusif"
+        }
+      },
+      "steampunk": {
+        "gear": {
+          "crude": "Tuangan Kasar",
+          "standard": "Gred Bengkel",
+          "fine": "Pacuan Jam",
+          "masterwork": "Mahaguru Rekacipta"
+        },
+        "clothing": {
+          "crude": "Tenunan Biasa",
+          "standard": "Kedai Jahit",
+          "fine": "Tempahan Khas",
+          "masterwork": "Busana Salon"
+        }
+      },
+      "nuclear_post_apocalypse": {
+        "gear": {
+          "crude": "Bidan Terjun",
+          "standard": "Diselamatkan",
+          "fine": "Diperkukuh",
+          "masterwork": "Sempurna Pra-Perang"
+        },
+        "clothing": {
+          "crude": "Bertampal",
+          "standard": "Dijumpai",
+          "fine": "Dibaiki",
+          "masterwork": "Pusaka Kubu"
+        }
+      }
+    },
+    "enchantment": {
+      "fantasy": {
+        "none": "Tidak Bersihir",
+        "minor": "Sihir Kecil",
+        "major": "Sihir Besar",
+        "mythic": "Relik Mitos"
+      },
+      "steampunk": {
+        "none": "Tidak Terserap",
+        "minor": "Sentuhan Eter",
+        "major": "Serapan Eter",
+        "mythic": "Adikarya Eter"
+      },
+      "anomalous": {
+        "none": "Biasa",
+        "minor": "Gred III — Terpendam",
+        "major": "Gred II — Beresonans",
+        "mythic": "Gred I — Berdaulat"
+      },
+      "non_magic": {
+        "none": "Biasa",
+        "minor": "Biasa",
+        "major": "Biasa",
+        "mythic": "Biasa"
+      }
+    },
+    "purified_relic": "Relik Disucikan",
+    "cursed_relic": "Relik Disumpah",
+    "signature_passive": "Pasif Utama",
+    "anomalous_passives": "Pasif Anomali",
+    "granted_spell": "Sihir Diberikan",
+    "mod_slots": "Mod {{used}}/{{max}}",
+    "installed_mods": "Mod Dipasang",
+    "grouped_wards": "Perisai Kumpulan",
+    "elemental_resistances": "Ketahanan Elemen",
+    "catalyst_resonance": "Resonans Mangkin",
+    "relic_harmony": "Harmoni Relik"
+  },
+  "workshop": {
+    "tab": "Bengkel",
+    "title": "Bengkel Pertukangan",
+    "subtitle": "Tingkatkan mutu pertukangan, selaraskan sihir, atau sucikan sumpahan.",
+    "all_eligible": "Semua Layak",
+    "equipped": "Dipakai",
+    "backpack": "Beg Galas",
+    "upgrade_quality": "Tingkat Kualiti",
+    "upgrade_enchantment": "Tingkat Sihir",
+    "reattune": "Selaras Semula",
+    "reforge_affix": "Tempa Semula Afiks",
+    "switch_passive": "Tukar Pasif",
+    "cleanse_curse": "Sucikan Sumpahan",
+    "rename": "Tukar Nama",
+    "themes": {
+      "fire": "Api",
+      "ice": "Ais",
+      "shock": "Kejutan",
+      "poison": "Racun",
+      "holy": "Suci",
+      "dark": "Gelap",
+      "earth": "Tanah",
+      "water": "Air",
+      "wind": "Angin",
+      "arcane": "Arkan",
+      "defense": "Pertahanan",
+      "agility": "Ketangkasan",
+      "electric": "Elektrik",
+      "bio": "Bio",
+      "aether": "Eter",
+      "physical": "Fizikal",
+      "psychic": "Psikik"
+    },
+    "before": "Sebelum",
+    "after": "Selepas",
+    "cost": "Kos",
+    "discount": "Diskaun",
+    "apply": "Laksanakan",
+    "capped": "Had Lokasi",
+    "max_reached": "Maksimum Dicapai",
+    "locked": "Dikunci",
+    "empty": "Tiada peralatan yang layak dalam inventori anda.",
+    "no_themes": "Tiada tema sihir tersedia.",
+    "rename_placeholder": "Masukkan nama tersuai...",
+    "rename_save": "Simpan Nama",
+    "rename_unlocked_hint": "Penamaan semula dibuka pada Adikarya (Q4) atau Mitos (E3).",
+    "magic_disabled_note": "Peningkatan sihir dinyahdayakan dalam senario ini.",
+    "confirm_failed": "Naik taraf bengkel gagal.",
+    "success": "Naik taraf bengkel berjaya diterapkan!",
+    "curse_cleansed": "Sumpahan telah disucikan!",
+    "pact_bound_locked": "Item terikat pakta tidak boleh diubah suai di bengkel.",
+    "quest_locked": "Item terkunci misi tidak boleh diubah suai di bengkel.",
+    "relic_locked": "Relik cerita rakyat kanonikal mengunci elemen dan tahap sihir.",
+    "phone_disabled": "Bengkel hanya tersedia secara bersemuka di lokasi fizikal.",
+    "closed_venue": "Bengkel ditutup di luar waktu operasi.",
+    "install_mod": "Pasang Mod",
+    "remove_mod": "Tanggalkan Mod",
+    "mods_title": "Mod & Aksesori Taktikal",
+    "mod_slots": "Mod {{used}}/{{max}}",
+    "no_mods_installed": "Tiada mod dipasang.",
+    "no_compatible_mods": "Tiada mod serasi tersedia.",
+    "mod_refund_preview": "Pulangan: +{{amount}}",
+    "mod_group_occupied": "Kumpulan lekapan sudah terisi",
+    "mod_already_installed": "Dipasang",
+    "conversion_mod_conflict": "Hanya satu mod tukaran elemen dibenarkan",
+    "added_affixes": "Afiks Ditambah",
+    "removed_affixes": "Afiks Dibuang",
+    "signature_passive_preview": "Pratonton Pasif Utama",
+    "mod_installed": "Mod dipasang!",
+    "mod_removed": "Mod ditanggalkan!",
+    "choose_affix": "Pilih Afiks",
+    "choose_passive": "Pilih Cabang Pasif",
+    "replace_affix": "Afiks untuk Diganti",
+    "passive_switched": "Pasif utama ditukar!",
+    "affix_reforged": "Afiks ditempa semula!",
+    "current_branch": "Cabang Semasa",
+    "branch_a": "Cabang A",
+    "branch_b": "Cabang B",
+    "coexists_note": "Mod dan sihir wujud bersama pada item ini (maks. 1 sumber tukaran elemen).",
+    "legacy_reforge_hint": "Selaraskan semula item lama ini sekali untuk memindahkan afiksnya bagi penempaan semula",
+    "actions": {
+      "upgrade_quality": "Tingkat Kualiti",
+      "upgrade_enchantment": "Tingkat Sihir",
+      "reattune": "Selaras Semula",
+      "reforge_affix": "Tempa Semula Afiks",
+      "switch_passive": "Tukar Pasif",
+      "cleanse_curse": "Sucikan Sumpahan",
+      "install_mod": "Pasang Mod",
+      "remove_mod": "Tanggalkan Mod",
+      "rename": "Tukar Nama"
+    },
+    "warnings": {
+      "mods_will_be_stripped": "Membangkitkan item ini menanggalkan mod yang dipasang dan mengkreditkan 50% kos mod yang dibayar.",
+      "mod_refund_exceeds_fee": "Kredit pulangan mod melebihi yuran kebangkitan; kos naik taraf dihadkan kepada 0.",
+      "legacy_affixes_will_reroll": "Afiks sihir lama akan dijana semula sepenuhnya semasa penyelarasan semula."
+    },
+    "tab_gear": "Kelengkapan",
+    "tab_spellcraft": "Kraf Sihir",
+    "spellcraft": {
+      "title": "Kraf Sihir Arkanum",
+      "subtitle": "Ukir Runa Metasihir, tempa semula runa sedia ada, atau tempah kitab sihir khas.",
+      "inscribe_rune": "Ukir Runa",
+      "reforge_rune": "Tempa Semula Runa",
+      "commission_grimoire": "Tempah Kitab Sihir",
+      "choose_spell": "Pilih Sihir",
+      "choose_rune_slot": "Slot Runa",
+      "choose_offer": "Pilih 1 daripada 3 Tawaran",
+      "rune_slots": "Runa {{used}}/{{max}}",
+      "runes_capped": "Had runa dicapai",
+      "no_eligible_spells": "Tiada sihir yang layak untuk Kraf Sihir.",
+      "no_runes_to_reforge": "Tiada runa terukir untuk ditempa semula pada sihir ini.",
+      "commission_tier": "Peringkat",
+      "commission_art": "Seni",
+      "commission_element": "Elemen",
+      "any_art": "Mana-mana Seni",
+      "any_element": "Mana-mana Elemen",
+      "tier_3": "Novis (Peringkat 3)",
+      "tier_2": "Mahir (Peringkat 2)",
+      "tier_1": "Agung (Peringkat 1)",
+      "master_venue_required": "Tempahan Peringkat 1 Agung memerlukan bengkel sihir bertaraf Agung.",
+      "disabled_mode": "Kraf Sihir bengkel hanya tersedia dalam tetapan sihir arkanum.",
+      "phone_disabled": "Kraf Sihir tidak tersedia melalui telefon atau kedai dalam talian.",
+      "inscribed_success": "Runa {{rune}} diukir pada {{spell}}!",
+      "reforged_success": "Slot runa ditempa semula kepada {{rune}}!",
+      "commissioned_success": "Menempah dan mempelajari {{spell}}!",
+      "insufficient_gold": "Emas tidak mencukupi."
+    }
+  },
+  "elements": {
+    "physical": "Fizikal",
+    "ballistic": "Balistik",
+    "explosive": "Letupan",
+    "energy": "Tenaga",
+    "fire": "Api",
+    "water": "Air",
+    "wind": "Angin",
+    "earth": "Tanah",
+    "ice": "Ais",
+    "electric": "Elektrik",
+    "bio": "Bio",
+    "arcane": "Arkan",
+    "holy": "Suci",
+    "dark": "Gelap",
+    "psychic": "Psikik",
+    "lightning": "Kilat",
+    "arc_emp": "Arka / EMP",
+    "poison": "Racun",
+    "toxin": "Toksin",
+    "aether": "Eter",
+    "cognito": "Kognito",
+    "neural": "Neural",
+    "frost": "Fros",
+    "cryo": "Krio"
+  },
+  "grouped_wards": {
+    "thermal_ward": "Perisai Termal",
+    "storm_ward": "Perisai Ribut",
+    "terra_ward": "Perisai Tanah",
+    "hazard_ward": "Perisai Bahaya",
+    "astral_ward": "Perisai Astral"
+  },
+  "affixes": {
+    "atk_pct": "Serangan %",
+    "matk_pct": "Ser. Sihir %",
+    "acc": "Ketepatan",
+    "macc": "Ketepatan Sihir",
+    "crit": "Peluang Krit.",
+    "crit_damage": "Kerosakan Krit.",
+    "execute_bonus": "Bonus Penamat",
+    "bleed_chance": "Peluang Berdarah",
+    "first_strike_crit": "Krit Serangan Pertama",
+    "spell_crit_bonus": "Krit Sihir",
+    "fire_convert": "Tukaran Api",
+    "water_convert": "Tukaran Air",
+    "wind_convert": "Tukaran Angin",
+    "earth_convert": "Tukaran Tanah",
+    "ice_convert": "Tukaran Ais",
+    "electric_convert": "Tukaran Elektrik",
+    "bio_convert": "Tukaran Bio",
+    "arcane_convert": "Tukaran Arkan",
+    "holy_convert": "Tukaran Suci",
+    "dark_convert": "Tukaran Gelap",
+    "psychic_convert": "Tukaran Psikik",
+    "armor_penetration": "Tembusan Perisai",
+    "poise_shred": "Hancur Imbangan",
+    "lifesteal": "Sedut Nyawa",
+    "ambush_bonus": "Bonus Serkap",
+    "elemental_amp": "Penguat Elemen",
+    "init_mod": "Inisiatif",
+    "stun_res": "Kebal Pening",
+    "knockdown_res": "Kebal Tumbang",
+    "hazard_res": "Kebal Bahaya",
+    "dt_bonus": "DT Fizikal",
+    "magic_dt": "DT Sihir",
+    "eva": "Elakan",
+    "block_chance": "Peluang Sekat",
+    "counter_thorns": "Balas Duri",
+    "riposte_chance": "Peluang Tangkis Balas",
+    "guard_bonus": "Bonus Pengadang",
+    "status_duration": "Tempoh Status",
+    "thermal_ward": "Perisai Termal",
+    "storm_ward": "Perisai Ribut",
+    "terra_ward": "Perisai Tanah",
+    "hazard_ward": "Perisai Bahaya",
+    "astral_ward": "Perisai Astral",
+    "physical_res": "Kebal Fizikal",
+    "omni_res": "Kebal Menyeluruh",
+    "max_hp": "HP Maks.",
+    "max_mp": "MP Maks.",
+    "hp_regen": "Pulih HP",
+    "mp_regen": "Pulih MP",
+    "mp_on_hit": "MP bila Kena",
+    "hp_on_kill": "HP bila Bunuh",
+    "mp_on_kill": "MP bila Bunuh",
+    "stealth": "Sembunyi",
+    "thermal_comfort": "Keselesaan Termal",
+    "cha": "Karisma",
+    "per": "Persepsi",
+    "carry_bonus": "Kapasiti Muatan"
+  },
+  "mods": {
+    "sound_suppressor": "Peredam Bunyi",
+    "recoil_compensator": "Pemampas Anjalan",
+    "rifled_accelerator": "Pemecut Berpilin / Pencekik",
+    "reflex_sight": "Pejera Refleks",
+    "precision_scope": "Skop Pintar / Jitu",
+    "thermal_targeter": "Penyasar Termal",
+    "angled_foregrip": "Pemegang Depan Bersudut",
+    "stabilizer_bipod": "Dwipod / Penstabil",
+    "underbarrel_shock_mount": "Lekapan Kejutan Bawah Laras",
+    "match_grade_receiver": "Penerima AP / Gred Tanding",
+    "hair_trigger_cycling": "Pemicu Pantas / Kitaran Laju",
+    "arc_capacitor_core": "Teras Kapasitor Arka / Plasma",
+    "serrated_edge": "Mata Bergerigi / Mikro-Asah",
+    "weighted_tungsten_core": "Teras Tungsten Berpemberat",
+    "monomolecular_arc_edge": "Mata Monomolekul / Arka",
+    "ergonomic_tac_wrap": "Balutan Taktikal Ergonomik",
+    "counterweighted_pommel": "Hulu Berimbang",
+    "matte_stealth_finish": "Kemasan Kusam Sembunyi",
+    "bio_edge_treat": "Rawatan Mata Kakisan / Bio",
+    "ballistic_weave_layer": "Lapisan Tenunan Balistik",
+    "level_iv_ceramic_insert": "Sisipan Seramik Tahap-IV",
+    "anti_puncture_mesh": "Jaring Anti-Tusukan",
+    "ablative_energy_plating": "Plat Tenaga Ablatif",
+    "thermal_insulation_lining": "Lapisan Penebat Termal",
+    "nbc_bio_hazard_seal": "Kedap NBC / Bio-Bahaya",
+    "acoustic_dampening_mesh": "Jaring Peredam Akustik",
+    "faraday_surge_lining": "Lapisan Lonjakan Faraday",
+    "servo_assist_frame": "Rangka Bantuan Servo",
+    "biometric_auto_injector": "Auto-Suntik Biometrik",
+    "active_camo_shroud": "Selubung Penyamaran Aktif",
+    "tactical_hud_visor": "Visor HUD Taktikal",
+    "reinforced_breacher_boss": "Bonjol Pemecah Diperkukuh",
+    "flash_hider_shroud": "Selubung Penyembunyi Kilat",
+    "heavy_muzzle_brake": "Brek Muncung Berat",
+    "bureau_telemetry_optic": "Optik Telemetri Biro",
+    "brass_vernier_sight": "Pejera Vernier Loyang",
+    "tactical_laser_module": "Modul Laser Taktikal",
+    "bayonet_lug_rig": "Lekapan Pengunci Bayonet",
+    "overpressure_chamber": "Kebuk Tekanan Lampau",
+    "clockwork_autoloader": "Pemuat Automatik Mekanikal",
+    "prismatic_focus_lens": "Kanta Fokus Prismatik",
+    "cryo_heatsink_shroud": "Selubung Penyerap Haba Krio",
+    "overcharge_flux_coil": "Gegelung Fluks Lebihan Cas",
+    "cryo_phase_cell": "Sel Fasa Krio",
+    "thermal_plasma_core": "Teras Plasma Termal",
+    "magnetic_recoil_gyro": "Giro Anjalan Magnetik",
+    "composite_recurve_limbs": "Lengan Busur Komposit",
+    "heavy_winch_drawstring": "Tali Tarik Win Berat",
+    "string_silencer_whiskers": "Peredam Tali Busur",
+    "tension_cam_pulley": "Takal Sesondol Ketegangan",
+    "serrated_broadhead_rig": "Mata Panah Bergerigi",
+    "weighted_balance_flutes": "Alur Imbangan Berpemberat",
+    "clockwork_bolt_feeder": "Penyalur Bolt Mekanikal",
+    "aether_condenser_ring": "Gelang Pemeluwap Eter",
+    "voltaic_amplifier_coil": "Gegelung Penguat Voltan",
+    "chronometer_focus_array": "Susunan Fokus Kronometer",
+    "insulated_brass_grip": "Pemegang Loyang Berpenebat",
+    "fullered_executioner_edge": "Mata Algojo Beralur",
+    "vibro_oscillator_core": "Teras Penggetar Vibro",
+    "kinetic_siphon_hilt": "Hulu Sifon Kinetik",
+    "blood_grooved_wrap": "Pembalut Alur Darah",
+    "thermite_edge_filament": "Filamen Mata Termit",
+    "hume_etched_ward_polish": "Gilapan Perisai Ukiran Hume",
+    "duelist_knuckle_guard": "Pelindung Buku Jari Penduel",
+    "spiked_parry_crossguard": "Palang Tangkis Berduri",
+    "brass_gyro_counterguard": "Pelindung Balas Giro Loyang",
+    "reactive_thorn_studs": "Paku Duri Reaktif",
+    "riveted_boiler_plate": "Plat Dandang Berivet",
+    "hume_baffle_laminate": "Laminat Penyekat Hume",
+    "kinetic_gel_padding": "Pelapik Gel Kinetik",
+    "aetheric_silk_underweave": "Tenunan Dalam Sutera Eterik",
+    "coolant_mesh_liner": "Lapisan Jaring Penyejuk",
+    "adrenal_kill_stim": "Perangsang Adrenalin Pembunuh",
+    "aether_capacitor_pack": "Pek Kapasitor Eter",
+    "auto_polarizing_visor": "Visor Pengutuban Auto",
+    "rebreather_scrubber_pod": "Pod Penapis Pernafasan",
+    "magnetic_grip_actuators": "Penggerak Cengkaman Magnetik",
+    "weighted_knuckle_inserts": "Sisipan Buku Jari Berpemberat",
+    "pneumatic_stride_dampeners": "Peredam Langkah Pneumatik",
+    "mag_lock_anchor_soles": "Tapak Sauh Kunci-Mag",
+    "shock_bulwark_emitter": "Pemancar Benteng Kejutan"
+  },
+  "mount_groups": {
+    "muzzle": "Muncung",
+    "optic": "Optik",
+    "underbarrel": "Bawah Laras",
+    "internals": "Dalaman",
+    "emitter": "Pemancar",
+    "limbs_string": "Lengan & Tali",
+    "edge_core": "Mata & Teras",
+    "grip": "Pemegang",
+    "coating": "Salutan",
+    "guard_hilt": "Pelindung & Hulu",
+    "plating": "Plat Perisai",
+    "lining": "Lapisan Dalam",
+    "system": "Sistem"
+  },
+  "reactions": {
+    "conductive_surge": "Lonjakan Konduktif",
+    "flash_freeze": "Beku Kilat",
+    "steam_burst": "Letusan Stim",
+    "volatile_ignite": "Nyalaan Meruap",
+    "shatter": "Berkecai"
+  },
+  "arts": {
+    "conduit": "Penyalur",
+    "bastion": "Benteng",
+    "bane": "Sumpahan",
+    "noetics": "Noetik",
+    "calling": "Seruan",
+    "flux": "Fluks",
+    "aetherics": "Eterik",
+    "stabilizer": "Penstabil",
+    "corrosive": "Kakisan",
+    "mesmerics": "Mesmerik",
+    "automata": "Automata",
+    "chrono_steam": "Krono-Stim",
+    "overload": "Beban Lampau",
+    "firewall": "Tembok Api",
+    "malware": "Perisian Hasad",
+    "neural": "Neural",
+    "proxies": "Proksi",
+    "overclock": "Pacu Lampau",
+    "any": "Mana-mana Seni"
+  },
+  "runes": {
+    "vampiric": "Sentuhan Pontianak",
+    "sundering": "Pemecah Perisai",
+    "empowered": "Diperkasakan",
+    "quickened": "Dipercepat",
+    "twinned": "Berganda",
+    "cleansing": "Penyucian",
+    "lingering": "Berpanjangan",
+    "warded": "Berperisai",
+    "decoy": "Bayangan Cermin",
+    "catalytic": "Pemangkin",
+    "seeking": "Penjejak",
+    "descriptions": {
+      "vampiric": "Memulihkan HP pelontar bersamaan 25% daripada kerosakan lontaran ini.",
+      "sundering": "Mengabaikan 35% DEF / MDEF sasaran (dihadkan pada 75% jumlah pemecahan).",
+      "empowered": "+20% kuasa sihir, penyembuhan, perisai, atau hasil seruan.",
+      "quickened": "Mengurangkan kos MP sebanyak 25% (minimum 1 MP jika kos asas > 0).",
+      "twinned": "Melepaskan gema 50% kepada musuh kedua, sekutu cedera, atau sasaran sumpahan kedua.",
+      "cleansing": "Menanggalkan 1 status negatif daripada pelontar atau sekutu yang dirawat/diperisai.",
+      "lingering": "Memanjangkan kesan status, penggalak, perisai, atau seruan sebanyak +1 giliran.",
+      "warded": "Memberikan perisai Ward sementara mengikut peringkat apabila dilontar.",
+      "decoy": "Mengenakan Bayangan Cermin [2g] untuk mengelak atau mengalih serangan masuk.",
+      "catalytic": "Menggandakan reaksi elemen serta peluang mengenakan kesan elemen.",
+      "seeking": "Mengabaikan perlindungan separa dan menambah +10 ketepatan tanpa tersasar kritikal."
+    }
+  },
+  "magic": {
+    "ooc": {
+      "not_found": "Definisi sihir tidak ditemui.",
+      "not_learned": "Anda belum mempelajari sihir ini.",
+      "ultimate_combat_only": "Kemahiran Muktamad memerlukan resonans pertempuran dan tidak boleh dilontar di luar pertarungan.",
+      "pact_combat_only": "Seruan Perjanjian Entiti terhad kepada pertempuran aktif.",
+      "basic_combat_only": "Serangan Resonans Asas hanya boleh digunakan dalam pertempuran.",
+      "mp_full": "Simpanan MP anda sudah berada pada tahap penuh.",
+      "meditation_cooldown": "Meditasi arkanum memerlukan masa pemulihan sebelum disalurkan semula.",
+      "scan_already_active": "Imbasan Resonans sudah tersedia dan aktif.",
+      "insufficient_mp": "MP tidak mencukupi untuk melontar sihir ini.",
+      "cast_success": "Melontar {{spell}}.",
+      "cast_blocked": "Tidak dapat melontar sihir buat masa ini."
+    }
+  },
+  "consumables": {
+    "ooc_only_hint": "Persediaan luar tempur sahaja — kesan hidangan dan minuman aktif terbawa ke pertempuran secara automatik.",
+    "active_buffs_title": "Kesan Bekalan Aktif",
+    "no_active_buffs": "Tiada kesan hidangan, minuman, eliksir atau salutan aktif.",
+    "slot_meal": "Hidangan",
+    "slot_drink": "Minuman",
+    "slot_elixir": "Eliksir",
+    "slot_coating": "Salutan",
+    "slot_aura": "Aura",
+    "remaining_minutes": "{{minutes}}m",
+    "remaining_turns": "{{turns}}g",
+    "badge_ooc_prep": "Luar Tempur",
+    "badge_focus": "Fokus",
+    "badge_morale": "Moral",
+    "badge_warming": "Menghangatkan",
+    "badge_cooling": "Menyejukkan",
+    "badge_drying": "Mengeringkan",
+    "badge_shareable": "Boleh Kongsi",
+    "badge_cleanse": "Penyucian",
+    "badge_study_shield": "Perisai Belajar",
+    "badge_alcohol": "Minuman 18+",
+    "badge_covert": "Sulit",
+    "badge_intimate": "Intim",
+    "replaces_slot_hint": "Menggantikan kesan {{slot}} aktif"
+  },
+  "attr": {
+    "aptitude": {
+      "generalist": "Serba Boleh",
+      "vanguard": "Perintis",
+      "duelist": "Pendekar",
+      "sentinel": "Pengawal",
+      "warlord": "Panglima",
+      "battlemage": "Ahli Sihir Tempur",
+      "brawler": "Petarung",
+      "skirmisher": "Penyerang Ringan",
+      "scout": "Peninjau",
+      "swashbuckler": "Perwira",
+      "spellblade": "Pedang Sihir",
+      "trickster": "Licik",
+      "warden": "Penjaga",
+      "anchor": "Tunjang",
+      "bastion_scholar": "Cendekiawan Kubu",
+      "survivor": "Pemintas Hayat",
+      "strategist": "Ahli Strategi",
+      "diplomat": "Diplomat",
+      "prodigy": "Anak Ajaib",
+      "envoy": "Utusan",
+      "opportunist": "Peluang",
+      "charmer": "Penawan",
+      "apex_str": "Titan",
+      "apex_agi": "Bayangan",
+      "apex_end": "Kebal",
+      "apex_int": "Minda Agung",
+      "apex_per": "Mata Helang",
+      "apex_cha": "Daulat",
+      "apex_luk": "Disentuh Takdir"
+    },
+    "breakpoint": {
+      "str_4": {
+        "title": "Genggaman Kukuh",
+        "combat": "+5% hakisan goyah dan +5 slot muatan.",
+        "non_combat": "+5 slot muatan dan +1 kelebihan ujian Olahraga / PJK."
+      },
+      "str_7": {
+        "title": "Kuasa Menghancur",
+        "combat": "+10% kerosakan senjata berat dan +10% tahan tumbang.",
+        "non_combat": "-15% keletihan fizikal dan +1 kelebihan Berani / Kelab Sukan."
+      },
+      "str_10": {
+        "title": "Gergasi Kebal",
+        "combat": "+10% penembusan perisai berat/tanpa senjata dan +15% tahan goyah.",
+        "non_combat": "+10 slot, kerja berat mudah, dan +1 kelebihan Kehadiran Fizikal."
+      },
+      "str_11": {
+        "title": "Titan",
+        "combat": "+15% penembusan, goyah pada krit, dan +2 Ugut/Berani.",
+        "non_combat": "Menguasai cabaran fizikal dengan +2 Olahraga/Berani/Ugut."
+      },
+      "agi_4": {
+        "title": "Langkah Pantas",
+        "combat": "+6 Inisiatif dan +4 Elak.",
+        "non_combat": "-4 bunyi hendap dan +1 kelebihan Gurauan Tangkas / Masa."
+      },
+      "agi_7": {
+        "title": "Kabur Pantas",
+        "combat": "8% peluang susulan tangan kiri dan +10 hendap.",
+        "non_combat": "+10 hendap dan +1 kelebihan Lolos / Mengelak Perintah Berkurung."
+      },
+      "agi_10": {
+        "title": "Aliran Gelincir",
+        "combat": "+12 Inisiatif dan +10% krit balas elakan pertama.",
+        "non_combat": "-10% kos tenaga sosial gurauan dan ketepatan masa mudah."
+      },
+      "agi_11": {
+        "title": "Bayangan",
+        "combat": "+35 INIT Pusingan-1, +10 Elak, 15% susulan, +2 Hendap/Lari.",
+        "non_combat": "Undur diri daripada situasi janggal dengan mudah (+2 Hendap/Lari)."
+      },
+      "end_4": {
+        "title": "Paru-paru Besi",
+        "combat": "+2 DT Fizikal dan +10% tahan bahaya.",
+        "non_combat": "-25% tempoh letih belajar, had penalti -6, -25% ketidakselesaan cuaca."
+      },
+      "end_7": {
+        "title": "Nafas Kedua",
+        "combat": "Pemulihan HP min 4 (+1 setiap END > 6) dan -3% penalti letih belajar.",
+        "non_combat": "-50% tempoh letih belajar, had -4, +1 kelebihan Ketenangan."
+      },
+      "end_10": {
+        "title": "Kubu Teguh",
+        "combat": "+10% tahan pegun & tumbang serta -5% kerosakan diterima.",
+        "non_combat": "Kebal lesu belajar dan +15 tenaga sosial."
+      },
+      "end_11": {
+        "title": "Kebal",
+        "combat": "Sekali per tempur Cekal (+6 DT), kebal cuaca, -50% letih belajar.",
+        "non_combat": "Kebal cuaca & letih belajar, +25 tenaga sosial, +2 Ketenangan."
+      },
+      "int_4": {
+        "title": "Fokus Tajam",
+        "combat": "+1 pemulihan MP dan +5% kuasa sihir & status.",
+        "non_combat": "+10% perolehan kajian akademik."
+      },
+      "int_7": {
+        "title": "Berwawasan",
+        "combat": "-1 kos MP sihir dan +1 kelebihan Petunjuk / Kajian / Peperiksaan.",
+        "non_combat": "Bonus kecekapan belajar dan +1 kelebihan Petunjuk / Kajian / Peperiksaan."
+      },
+      "int_10": {
+        "title": "Sarjana Sihir",
+        "combat": "+8% krit sihir dan +20% ledakan tindak balas unsur.",
+        "non_combat": "+20% kajian akademik dan wawasan pemeriksaan tambahan."
+      },
+      "int_11": {
+        "title": "Minda Agung",
+        "combat": "-15% MP, +15% kuasa sihir, +10% DR sihir, +2 Akademik/Petunjuk.",
+        "non_combat": "Kesan percanggahan automatik, penguasaan peperiksaan (+2 Akademik/Debat)."
+      },
+      "per_4": {
+        "title": "Mata Tajam",
+        "combat": "+4 Ketepatan dan +5% kerosakan krit.",
+        "non_combat": "+1 kelebihan ujian Perincian dan Pemeriksaan."
+      },
+      "per_7": {
+        "title": "Renungan Analitik",
+        "combat": "Buka automatik Tahap 1 Dossier & 1 kelemahan, +5% AP.",
+        "non_combat": "Buka automatik Tahap 1 Dossier dan +1 kelebihan Kesan Bohong."
+      },
+      "per_10": {
+        "title": "Penglihatan Helang",
+        "combat": "+10% AP, +10% rosak krit, kebal silau tergelincir.",
+        "non_combat": "Baca perubahan emosi awal dan +1 kelebihan Baca Niat."
+      },
+      "per_11": {
+        "title": "Mata Helang",
+        "combat": "Imbas semua kelemahan, +15% rosak krit, +10% AP, +2 PER/Kesan Bohong.",
+        "non_combat": "Bacaan pasif bentuk badan tersembunyi & motif (+2 PER/Baca Niat)."
+      },
+      "cha_4": {
+        "title": "Suara Pembangkit",
+        "combat": "+5% ATK rakan (atau +4% rundingan solo).",
+        "non_combat": "+1 kemesraan keluar harian dan diskaun kedai 5%."
+      },
+      "cha_7": {
+        "title": "Peneraju Dipercayai",
+        "combat": "+6 ACC rakan, +10% kerosakan sinergi (atau +10% tahan moral solo).",
+        "non_combat": "-10% susut tenaga sosial dan +1 kelebihan Pujuk/Pikat/Tipu."
+      },
+      "cha_10": {
+        "title": "Aura Memerintah",
+        "combat": "-1 DC rundingan dan diskaun kedai 8%.",
+        "non_combat": "Diskaun kedai 8% dan -1 DC Kepimpinan / Jernihkan Suasana."
+      },
+      "cha_11": {
+        "title": "Daulat",
+        "combat": "+15% ATK rakan, +1 had sinergi, rundingan maks, diskaun 15%, +2 Sosial.",
+        "non_combat": "Diskaun 15%, -20% susut sosial, mesra khalayak, +2 Sosial/Kepimpinan."
+      },
+      "luk_4": {
+        "title": "Bertuah",
+        "combat": "+4% peluang krit dan +10% berat rampasan luar biasa.",
+        "non_combat": "+5% bonus penemuan jarang."
+      },
+      "luk_7": {
+        "title": "Kebetulan Indah",
+        "combat": "Penyelamat Kebetulan sekali per tempur.",
+        "non_combat": "-15% risiko gagal kritikal luar tempur dan +10% gaji sambilan."
+      },
+      "luk_10": {
+        "title": "Beruntung Besar",
+        "combat": "+6% peluang krit dan +20% berat rampasan jarang.",
+        "non_combat": "+15% penemuan jarang dan pemulihan tersasul janggal."
+      },
+      "luk_11": {
+        "title": "Disentuh Takdir",
+        "combat": "Keajaiban sekali per tempur, +25% rampasan mitos, +2 LUK/Liaran.",
+        "non_combat": "Sifar gagal kritikal pada peluang 50%+, +25% penemuan jarang, +2 LUK."
+      }
+    }
+  },
+  "edge_hint": {
+    "overwhelming_edge": "Kelebihan ketara",
+    "overwhelming_edge_tooltip": "Mudah dibaca — kelebihan ketara",
+    "clear_edge": "Peluang cerah",
+    "clear_edge_tooltip": "Peluang cerah",
+    "even_match": "Seimbang",
+    "even_match_tooltip": "Seimbang",
+    "uphill": "Lawan tenang",
+    "uphill_tooltip": "Lawan tenang — bina keserasian atau pengaruh",
+    "formidable": "Aura menggerunkan",
+    "formidable_tooltip": "Aura menggerunkan — amat sukar dibaca"
+  },
+  "dossier": {
+    "core_attributes_title": "Atribut Teras",
+    "stage_0": "Asing · Belum Dibaca",
+    "stage_1": "Tahap 1 · Dibaca",
+    "stage_2": "Tahap 2 · Dikenali",
+    "level_badge": "Thp. {{level}}",
+    "stature_label": "Pembawaan / Taraf",
+    "stature_cue_fallback": "Sosok tenang dengan pembawaan sukar diduga.",
+    "debug_unmasked_badge": "DEBUG · Terdedah",
+    "stage_0_hint": "Eratkan hubungan, periksa dengan teliti, atau tajamkan persepsi untuk membaca kelebihan utama.",
+    "stage_1_hint": "Kelebihan utama dibaca. Capai Kemesraan 50+, sertai parti, puak sama, atau Imbas Tempur untuk mendedahkan kesemua 7.",
+    "hidden_stature_sensed": "Intuisi mata helang: ketenangan mereka terasa terlalu terlatih — ada sesuatu yang lebih besar di sebalik permukaan.",
+    "stature_bands": {
+      "untested": "Belum Teruji",
+      "seasoned": "Berpengalaman",
+      "veteran": "Veteran",
+      "formidable": "Menggerunkan",
+      "legendary": "Lagenda",
+      "mythic": "Mitos"
     }
   }
 }

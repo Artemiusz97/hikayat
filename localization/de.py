@@ -1,4 +1,5 @@
 # German (de) mechanics dictionary for Hikayat
+from __future__ import annotations
 
 ITEM_ICON_KEYWORDS = {
     # 0. Digital Media Items
@@ -77,11 +78,11 @@ ITEM_ICON_KEYWORDS = {
 }
 
 TWO_HANDED_ARCHETYPES = (
-    "zweihänder", "großschwert", "hellebarde", "lanze", "langbogen", "armbrust", "kriegshammer", "gewehr"
+    "zweihänder", "großschwert", "hellebarde", "lanze", "mordaxt", "pollaxe", "langbogen", "armbrust", "gewehr"
 )
 
 TWO_HANDED_KEYWORDS = (
-    "zweihändig", "zweihänder", "großschwert", "hellebarde", "langbogen", "armbrust", "kriegshammer"
+    "zweihändig", "zweihänder", "großschwert", "hellebarde", "mordaxt", "pollaxe", "langbogen", "armbrust"
 )
 
 ITEM_LEMMAS = {
@@ -167,6 +168,17 @@ FOLKLORE_SANCTUARY_LABELS = {
 QUEST_UI_LABELS = {
     "quest_travel_to": "Begib dich zu {dest}",
     "quest_wrap_up_and_head_to": "Verabschiede dich von {npc} und begib dich zu {dest}",
+    "chapter_bridge_advance_choice": "Der neuen Spur folgen",
+    "chapter_bridge_advance_with_teaser": "Spur folgen: {teaser}",
+    "chapter_bridge_debrief_choice": "Sprich mit {npc} über das gerade Geschehene",
+    "prologue_horizon_default": "Enthülle die stille Unruhe, die sich jenseits des Tors regt.",
+    "bounty_board_locked_prologue": "Schließe den Prolog ab, um das Auftragsbrett freizuschalten.",
+    "heat_label": "Druck",
+    "heat_tooltip_watchful": "Wachsam — Gerüchte und Blicke verweilen etwas länger.",
+    "heat_tooltip_tightened": "Verschärft — Patrouillen, Kontrolle und Widerstand nehmen zu.",
+    "heat_tooltip_peak": "Höchststand — die Gegenseite ist bereit zurückzuschlagen.",
+    "turn_in_objective_prefix": "Abgeben",
+    "return_to_client": "Zu {client} zurückkehren",
 }
 
 ANOMALOUS_SITE_UI_LABELS = {
@@ -783,6 +795,13 @@ COMBAT_CLASSIFIER_KEYWORDS = {
         "fliehen", "fliehe", "flucht", "rückzug", "weglaufen", "laufe weg",
         "entkommen", "zurückziehen", "absetzen",
     ),
+    "magic": (
+        "wirke", "zauber", "zaubere", "spruch", "magie", "feuerblitz",
+        "schattenblitz", "eissplitter", "heilung", "fluch",
+        "schnellzauber", "kurzzauber", "sofortzauber", "blitzzauber",
+        "überladen", "überladung", "überzauber", "verstärkt wirken",
+        "gedankenstich", "strahlenfunken", "giftpfeil",
+    ),
     "parley": (
         "verhandel", "rede", "beruhig", "aufgeb", "überred", "waffenstillstand",
         "spotten", "ablenken", "besänftig",
@@ -837,4 +856,819 @@ COMBAT_BRIDGE_LABELS = {
     "peerpulse.combat_extraction": "Anscheinend musste heute jemand nach einem harten Treffer eilig nach {location} gebracht werden — gute Besserung!",
 }
 
+QUALITY_LABELS_BY_GENRE = {
+    "fantasy": {
+        "gear": {"crude": "Grob", "standard": "Standard", "fine": "Fein geschmiedet", "masterwork": "Meisterwerk"},
+        "clothing": {"crude": "Hausgesponnen", "standard": "Standard", "fine": "Maßgeschneidert", "masterwork": "Königliche Robe"},
+    },
+    "modern": {
+        "gear": {"crude": "Überschussware", "standard": "Werksausgabe", "fine": "Match-Qualität", "masterwork": "Sonderanfertigung"},
+        "clothing": {"crude": "Secondhand", "standard": "Alltag", "fine": "Boutique", "masterwork": "Kunsthandwerk"},
+    },
+    "high_school": {
+        "gear": {"crude": "Überschussware", "standard": "Werksausgabe", "fine": "Match-Qualität", "masterwork": "Sonderanfertigung"},
+        "clothing": {"crude": "Secondhand", "standard": "Alltag", "fine": "Boutique", "masterwork": "Kunsthandwerk"},
+        "props": {"crude": "Günstig", "standard": "Alltag", "fine": "Premium", "masterwork": "Kunsthandwerk"},
+    },
+    "sci_fi": {
+        "gear": {"crude": "Schrottbau", "standard": "Militärstandard", "fine": "Kalibriert", "masterwork": "Apex-Prototyp"},
+        "clothing": {"crude": "Straßenware", "standard": "Standardschnitt", "fine": "Designer-Linie", "masterwork": "Signature Couture"},
+    },
+    "steampunk": {
+        "gear": {"crude": "Rohguss", "standard": "Werkstattware", "fine": "Uhrwerk-präzise", "masterwork": "Großkonstrukteur"},
+        "clothing": {"crude": "Schlichtgewebe", "standard": "Kurzwarenladen", "fine": "Maßgefertigt", "masterwork": "Salon-Couture"},
+    },
+    "nuclear_post_apocalypse": {
+        "gear": {"crude": "Behelfsmäßig", "standard": "Geborgen", "fine": "Verstärkt", "masterwork": "Vorkriegs-Neuzustand"},
+        "clothing": {"crude": "Geflickt", "standard": "Geplündert", "fine": "Ausgebessert", "masterwork": "Bunker-Erbstück"},
+    },
+}
 
+ENCHANTMENT_LABELS_BY_GENRE = {
+    "fantasy": {
+        "none": "Unverzaubert",
+        "minor": "Geringe Verzauberung",
+        "major": "Große Verzauberung",
+        "mythic": "Mythisches Relikt",
+    },
+    "steampunk": {
+        "none": "Uninfundiert",
+        "minor": "Ätherberührt",
+        "major": "Ätherinfundiert",
+        "mythic": "Ätherisches Meisterwerk",
+    },
+    "anomalous": {
+        "none": "Profan",
+        "minor": "Grad III — Latent",
+        "major": "Grad II — Resonant",
+        "mythic": "Grad I — Souverän",
+    },
+    "non_magic": {
+        "none": "Profan",
+        "minor": "Profan",
+        "major": "Profan",
+        "mythic": "Profan",
+    },
+}
+
+WEAPON_ARCHETYPE_LABELS = {
+    "arming_sword": "Einhandschwert",
+    "bastard_sword": "Bastardschwert",
+    "pollaxe": "Mordaxt",
+}
+
+EQUIPMENT_UI_LABELS = {
+    "stance_versatile_braced": "Beidhändiger Stützgriff",
+    "projectile_base": "Projektil-Basis",
+    "noise": "Lärm",
+    "concealment": "Tarnung",
+    "thermal_insulated": "Isoliert",
+    "thermal_breathable": "Atmungsaktiv",
+    "thermal_rainproof": "Regendicht",
+    "thermal_hazard_seal": "Gefahrstoffdicht",
+    "visibility_concealable": "Verdeckt tragbar",
+    "visibility_overt_light": "Offen (Leicht)",
+    "visibility_overt_heavy": "Offen (Schwer)",
+    "melee_power": "Nahkampfkraft",
+    "ranged_power": "Fernkampfkraft",
+    "melee_mult": "Nahkampf-Multiplikator",
+    "style": "Stil",
+    "carry_bonus": "Tragebonus",
+    "study_focus": "Lernfokus",
+    "purified_relic": "Geläutertes Relikt",
+    "cursed_relic": "Verfluchtes Relikt",
+    "signature_passive": "Signatur-Passiv",
+    "anomalous_passives": "Anomale Passive",
+    "granted_spell": "Gewährter Zauber",
+    "mod_slots": "Mods {used}/{max}",
+    "installed_mods": "Eingebaute Mods",
+    "grouped_wards": "Gruppierte Schutzeffekte",
+    "elemental_resistances": "Elementarresistenzen",
+    "wards_passives_title": "Schutz, Resistenzen & Passiva",
+    "grouped_wards_label": "Gruppierte Schutzeffekte",
+    "elemental_resistances_label": "Elementarresistenzen",
+    "regen_label": "Regeneration",
+    "status_resistances_label": "Statusresistenzen",
+    "active_passives_label": "Aktive Ausrüstungspassiva",
+    "cursed_warnings_label": "Warnungen vor verfluchten Relikten",
+    "no_wards_or_passives": "Keine aktiven Schutzzauber, Resistenzen oder Ausrüstungspassiva.",
+    "buildcraft_stats_label": "Buildcraft-Kampfwerte",
+}
+
+WORKSHOP_UI_LABELS = {
+    "tab": "Werkstatt",
+    "title": "Handwerkswerkstatt",
+    "subtitle": "Veredle Handwerkskunst, stimme Verzauberungen ab oder läutere Flüche.",
+    "all_eligible": "Alle Geeigneten",
+    "equipped": "Ausgerüstet",
+    "backpack": "Rucksack",
+    "upgrade_quality": "Qualität verbessern",
+    "upgrade_enchantment": "Verzauberung verbessern",
+    "reattune": "Neu abstimmen",
+    "reforge_affix": "Affix umschmieden",
+    "switch_passive": "Passiv wechseln",
+    "cleanse_curse": "Fluch läutern",
+    "rename": "Umbenennen",
+    "theme_fire": "Feuer",
+    "theme_ice": "Eis",
+    "theme_shock": "Schock",
+    "theme_poison": "Gift",
+    "theme_holy": "Heilig",
+    "theme_dark": "Dunkel",
+    "theme_earth": "Erde",
+    "theme_water": "Wasser",
+    "theme_wind": "Wind",
+    "theme_arcane": "Arkan",
+    "theme_defense": "Verteidigung",
+    "theme_agility": "Gewandtheit",
+    "theme_electric": "Elektrik",
+    "theme_bio": "Bio",
+    "theme_aether": "Äther",
+    "theme_physical": "Physisch",
+    "before": "Vorher",
+    "after": "Nachher",
+    "cost": "Kosten",
+    "discount": "Rabatt",
+    "apply": "Anwenden",
+    "capped": "Standort-Limit",
+    "max_reached": "Maximum erreicht",
+    "locked": "Gesperrt",
+    "empty": "Keine geeignete Ausrüstung im Inventar.",
+    "no_themes": "Keine Verzauberungsthemen verfügbar.",
+    "rename_placeholder": "Eigenen Namen eingeben...",
+    "rename_save": "Namen speichern",
+    "rename_unlocked_hint": "Umbenennen ab Meisterwerk (Q4) oder Mythisch (E3) freigeschaltet.",
+    "magic_disabled_note": "Magische Verstärkungen sind in diesem Szenario deaktiviert.",
+    "confirm_failed": "Werkstatt-Verbesserung fehlgeschlagen.",
+    "success": "Werkstatt-Verbesserung angewendet!",
+    "curse_cleansed": "Fluch geläutert!",
+    "pact_bound_locked": "Paktgebundene Gegenstände können in einer Werkstatt nicht verändert werden.",
+    "quest_locked": "Quest-gebundene Gegenstände können in einer Werkstatt nicht verändert werden.",
+    "relic_locked": "Kanonische Folklore-Relikte sperren Element und Verzauberungsstufe.",
+    "phone_disabled": "Werkstätten sind nur persönlich an physischen Orten verfügbar.",
+    "closed_venue": "Die Werkstatt ist außerhalb der Öffnungszeiten geschlossen.",
+    "theme_psychic": "Psychisch",
+    "install_mod": "Mod einbauen",
+    "remove_mod": "Mod entfernen",
+    "mods_will_be_stripped": "Beim Erwecken werden eingebaute Mods entfernt und 50 % der bezahlten Mod-Kosten angerechnet.",
+    "mod_refund_exceeds_fee": "Die Mod-Gutschrift übersteigt die Gebühr; die Verbesserungskosten werden auf 0 begrenzt.",
+    "legacy_affixes_will_reroll": "Ältere Verzauberungsaffixe werden beim Neuabstimmen sauber neu ausgewürfelt.",
+    "mods_title": "Mods & Aufsätze",
+    "mod_slots": "Mods {used}/{max}",
+    "no_mods_installed": "Keine Mods eingebaut.",
+    "no_compatible_mods": "Keine kompatiblen Mods verfügbar.",
+    "mod_refund_preview": "Erstattung: +{amount}",
+    "mod_group_occupied": "Montagegruppe belegt",
+    "conversion_mod_conflict": "Nur ein Elementarwandlungs-Mod erlaubt",
+    "added_affixes": "Hinzugefügte Affixe",
+    "removed_affixes": "Entfernte Affixe",
+    "signature_passive_preview": "Vorschau Signatur-Passiv",
+    "mod_installed": "Mod eingebaut!",
+    "mod_removed": "Mod entfernt!",
+    "choose_affix": "Affix wählen",
+    "choose_passive": "Passiv-Zweig wählen",
+    "replace_affix": "Zu ersetzendes Affix",
+    "passive_switched": "Signatur-Passiv gewechselt!",
+    "affix_reforged": "Affix umgeschmiedet!",
+    "current_branch": "Aktueller Zweig",
+    "branch_a": "Zweig A",
+    "branch_b": "Zweig B",
+    "coexists_note": "Mods und Verzauberungen koexistieren auf diesem Gegenstand (max. 1 Elementarwandlungsquelle).",
+    "legacy_reforge_hint": "Stimme diesen älteren Gegenstand einmal neu ab, um seine Affixe zum Umschmieden zu migrieren",
+}
+
+ELEMENT_LABELS = {
+    "physical": "Physisch",
+    "ballistic": "Ballistisch",
+    "explosive": "Explosiv",
+    "energy": "Energie",
+    "fire": "Feuer",
+    "water": "Wasser",
+    "wind": "Wind",
+    "earth": "Erde",
+    "ice": "Eis",
+    "electric": "Elektrik",
+    "bio": "Bio",
+    "arcane": "Arkan",
+    "holy": "Heilig",
+    "dark": "Dunkel",
+    "psychic": "Psychisch",
+    "lightning": "Blitz",
+    "arc_emp": "Lichtbogen / EMP",
+    "poison": "Gift",
+    "toxin": "Toxin",
+    "aether": "Äther",
+    "cognito": "Kognito",
+    "neural": "Neural",
+    "frost": "Frost",
+    "cryo": "Kryo",
+}
+
+SCANDAL_STRINGS = {
+    "scandal_kin_exposed": "{witness} hat {player} und {partner} an {location} viel zu vertraut erwischt — alle sind schockiert, dass Geschwister diese Grenze überschreiten!",
+    "scandal_authority_exposed": "Es spricht sich rasend schnell herum: {witness} hat {player} an {location} bei einer ungebührlichen Affäre mit {partner} ertappt. Die Führung ist außer sich.",
+    "scandal_rival_exposed": "Verratsgerüchte kochen hoch, nachdem {witness} {player} an {location} heimlich mit {partner} gesehen hat — rivalisierende Fraktionen sprechen von Verrat!",
+    "scandal_infidelity_exposed": "Großer Skandal: {witness} hat {player} an {location} hinter dem Rücken des eigenen Partners heimlich mit {partner} erwischt!",
+    "hush_secret_label": "{witness} wegen dir und {partner} zum Schweigen bringen (Geheimhaltung schwören)",
+}
+
+GROUPED_WARD_LABELS = {
+    "thermal_ward": "Thermoschutz",
+    "storm_ward": "Sturmschutz",
+    "terra_ward": "Erdschutz",
+    "hazard_ward": "Gefahrenschutz",
+    "astral_ward": "Astralschutz",
+}
+
+AFFIX_LABELS = {
+    "atk_pct": "ANG %",
+    "matk_pct": "MANG %",
+    "acc": "Präzision",
+    "macc": "Zauberpräzision",
+    "crit": "Krit-Chance",
+    "crit_damage": "Krit-Schaden",
+    "execute_bonus": "Hinrichtungsbonus",
+    "bleed_chance": "Blutungschance",
+    "first_strike_crit": "Erstschlag-Krit",
+    "spell_crit_bonus": "Zauber-Krit",
+    "fire_convert": "Feuerwandlung",
+    "water_convert": "Wasserwandlung",
+    "wind_convert": "Windwandlung",
+    "earth_convert": "Erdwandlung",
+    "ice_convert": "Eiswandlung",
+    "electric_convert": "Elektrowandlung",
+    "bio_convert": "Biowandlung",
+    "arcane_convert": "Arkanwandlung",
+    "holy_convert": "Heiligwandlung",
+    "dark_convert": "Dunkelwandlung",
+    "psychic_convert": "Psychowandlung",
+    "armor_penetration": "Rüstungsdurchdringung",
+    "poise_shred": "Haltungsbruch",
+    "lifesteal": "Lebensraub",
+    "ambush_bonus": "Hinterhalt-Bonus",
+    "elemental_amp": "Elementarverstärkung",
+    "init_mod": "Initiative",
+    "stun_res": "Betäubungsresistenz",
+    "knockdown_res": "Niederwurfsresistenz",
+    "hazard_res": "Gefahrenresistenz",
+    "dt_bonus": "Physische SW",
+    "magic_dt": "Magische SW",
+    "eva": "Ausweichen",
+    "block_chance": "Blockchance",
+    "counter_thorns": "Dornen-Konter",
+    "riposte_chance": "Riposte-Chance",
+    "guard_bonus": "Deckungsbonus",
+    "status_duration": "Statuseffekt-Dauer",
+    "thermal_ward": "Thermoschutz",
+    "storm_ward": "Sturmschutz",
+    "terra_ward": "Erdschutz",
+    "hazard_ward": "Gefahrenschutz",
+    "astral_ward": "Astralschutz",
+    "physical_res": "Physische Resistenz",
+    "omni_res": "Allresistenz",
+    "max_hp": "Max. LP",
+    "max_mp": "Max. MP",
+    "hp_regen": "LP-Regeneration",
+    "mp_regen": "MP-Regeneration",
+    "mp_on_hit": "MP bei Treffer",
+    "hp_on_kill": "LP bei Tötung",
+    "mp_on_kill": "MP bei Tötung",
+    "stealth": "Schleichen",
+    "thermal_comfort": "Wärmekomfort",
+    "cha": "Charisma",
+    "per": "Wahrnehmung",
+    "carry_bonus": "Tragekapazität",
+}
+
+MOD_LABELS = {
+    "sound_suppressor": "Schalldämpfer",
+    "recoil_compensator": "Rückstoßkompensator",
+    "rifled_accelerator": "Choke / Drallbeschleuniger",
+    "reflex_sight": "Reflexvisier",
+    "precision_scope": "Smart- / Präzisionszielfernrohr",
+    "thermal_targeter": "Thermozielerfassung",
+    "angled_foregrip": "Angewinkelter Vordergriff",
+    "stabilizer_bipod": "Zweibein / Stabilisatorstütze",
+    "underbarrel_shock_mount": "Unterlauf-Schockmodul",
+    "match_grade_receiver": "AP- / Match-Gehäuse",
+    "hair_trigger_cycling": "Haarabzug / Schnellzyklus",
+    "arc_capacitor_core": "Lichtbogen- / Plasmakondensatorkern",
+    "serrated_edge": "Gezahnte / Mikrogeschliffene Klinge",
+    "weighted_tungsten_core": "Beschwerter Wolframkern",
+    "monomolecular_arc_edge": "Monomolekular- / Lichtbogenklinge",
+    "ergonomic_tac_wrap": "Ergonomisches Taktikband",
+    "counterweighted_pommel": "Ausgewuchteter Knauf",
+    "matte_stealth_finish": "Matte Tarnbeschichtung",
+    "bio_edge_treat": "Ätzende / Bio-Klingenbehandlung",
+    "ballistic_weave_layer": "Ballistische Gewebeschicht",
+    "level_iv_ceramic_insert": "Stufe-IV-Keramikeinlage",
+    "anti_puncture_mesh": "Durchstichschutz-Geflecht",
+    "ablative_energy_plating": "Ablative Energiepanzerung",
+    "thermal_insulation_lining": "Wärmedämmendes Innenfutter",
+    "nbc_bio_hazard_seal": "ABC- / Biogefahrendichtung",
+    "acoustic_dampening_mesh": "Schalldämpfendes Gewebe",
+    "faraday_surge_lining": "Faraday-Schutzfutter",
+    "servo_assist_frame": "Servo-Unterstützungsrahmen",
+    "biometric_auto_injector": "Biometrischer Auto-Injektor",
+    "active_camo_shroud": "Aktiver Tarnschleier",
+    "tactical_hud_visor": "Taktisches HUD-Visier",
+    "reinforced_breacher_boss": "Verstärkter Brecher-Schildbuckel",
+    "flash_hider_shroud": "Mündungsfeuerdämpfer",
+    "heavy_muzzle_brake": "Schwere Mündungsbremse",
+    "bureau_telemetry_optic": "Büro-Telemetrievisier",
+    "brass_vernier_sight": "Messing-Noniusvisier",
+    "tactical_laser_module": "Taktisches Lasermodul",
+    "bayonet_lug_rig": "Bajonetthalterung",
+    "overpressure_chamber": "Überdruckkammer",
+    "clockwork_autoloader": "Uhrwerk-Autolader",
+    "prismatic_focus_lens": "Prismatische Fokuslinse",
+    "cryo_heatsink_shroud": "Kryo-Kühlkörpermantel",
+    "overcharge_flux_coil": "Überladungs-Flussspule",
+    "cryo_phase_cell": "Kryo-Phasenzelle",
+    "thermal_plasma_core": "Thermischer Plasmakern",
+    "magnetic_recoil_gyro": "Magnetischer Rückstoßkreisel",
+    "composite_recurve_limbs": "Komposit-Recurve-Wurfarme",
+    "heavy_winch_drawstring": "Schwere Windensehne",
+    "string_silencer_whiskers": "Sehnendämpfer",
+    "tension_cam_pulley": "Spannungs-Cam-Rolle",
+    "serrated_broadhead_rig": "Gezackter Jagdspitzensatz",
+    "weighted_balance_flutes": "Gewichtete Ausgleichsrillen",
+    "clockwork_bolt_feeder": "Uhrwerk-Bolzenzuführung",
+    "aether_condenser_ring": "Äther-Kondensatorring",
+    "voltaic_amplifier_coil": "Voltaische Verstärkerspule",
+    "chronometer_focus_array": "Chronometer-Fokusmatrix",
+    "insulated_brass_grip": "Isolierter Messinggriff",
+    "fullered_executioner_edge": "Hohlgeschliffene Henkersklinge",
+    "vibro_oscillator_core": "Vibro-Oszillatorkern",
+    "kinetic_siphon_hilt": "Kinetischer Siphon-Griff",
+    "blood_grooved_wrap": "Blutrillen-Griffband",
+    "thermite_edge_filament": "Thermit-Klingenfilament",
+    "hume_etched_ward_polish": "Hume-geätzte Schutzpolitur",
+    "duelist_knuckle_guard": "Duellanten-Knöchelschutz",
+    "spiked_parry_crossguard": "Stachelige Parierstange",
+    "brass_gyro_counterguard": "Messing-Kreiselparierschutz",
+    "reactive_thorn_studs": "Reaktive Dornenbeschläge",
+    "riveted_boiler_plate": "Genietete Kesselplatte",
+    "hume_baffle_laminate": "Hume-Dämmlaminat",
+    "kinetic_gel_padding": "Kinetische Gel-Polsterung",
+    "aetheric_silk_underweave": "Ätherseiden-Untergewebe",
+    "coolant_mesh_liner": "Kühlmittel-Netzfutter",
+    "adrenal_kill_stim": "Adrenalin-Tötungsstim",
+    "aether_capacitor_pack": "Äther-Kondensatorpaket",
+    "auto_polarizing_visor": "Selbstpolarisierendes Visier",
+    "rebreather_scrubber_pod": "Atemfilter-Kartusche",
+    "magnetic_grip_actuators": "Magnetische Greifaktuatoren",
+    "weighted_knuckle_inserts": "Beschwerte Knöcheleinlagen",
+    "pneumatic_stride_dampeners": "Pneumatische Schrittdämpfer",
+    "mag_lock_anchor_soles": "Mag-Lock-Ankersohlen",
+    "shock_bulwark_emitter": "Schock-Bollwerk-Emitter",
+}
+
+MOUNT_GROUP_LABELS = {
+    "muzzle": "Mündung",
+    "optic": "Optik",
+    "underbarrel": "Unterlauf",
+    "internals": "Innenleben",
+    "emitter": "Emitter",
+    "limbs_string": "Wurfarme & Sehne",
+    "edge_core": "Klinge & Kern",
+    "grip": "Griff",
+    "coating": "Beschichtung",
+    "guard_hilt": "Parierstange & Griff",
+    "plating": "Panzerung",
+    "lining": "Innenfutter",
+    "system": "System",
+}
+
+REACTION_LABELS = {
+    "conductive_surge": "Leitender Stromstoß",
+    "flash_freeze": "Schockfrost",
+    "steam_burst": "Dampfstoß",
+    "volatile_ignite": "Flüchtige Entzündung",
+    "shatter": "Zersplittern",
+}
+
+COMBAT_CAST_MODE_KEYWORDS = {
+    "snap": ("schnellzauber", "kurzzauber", "sofortzauber", "blitzzauber", "schnellimpuls"),
+    "standard": ("standardzauber", "standardtempo"),
+    "overcast": ("überladen", "überladung", "überzauber", "verstärkt wirken", "overdrive"),
+}
+
+ARCANE_ART_LABELS = {
+    "conduit": "Leitung",
+    "bastion": "Bastion",
+    "bane": "Fluch",
+    "noetics": "Noetik",
+    "calling": "Beschwörung",
+    "flux": "Flux",
+    "aetherics": "Ätherik",
+    "stabilizer": "Stabilisator",
+    "corrosive": "Korrosion",
+    "mesmerics": "Mesmerik",
+    "automata": "Automata",
+    "chrono_steam": "Chrono-Dampf",
+    "overload": "Überlast",
+    "firewall": "Firewall",
+    "malware": "Malware",
+    "neural": "Neural",
+    "proxies": "Proxies",
+    "overclock": "Übertaktung",
+}
+
+METAMAGIC_RUNE_LABELS = {
+    "vampiric": "Vampirberührung",
+    "sundering": "Rüstungsbruch",
+    "empowered": "Ermächtigt",
+    "quickened": "Beschleunigt",
+    "twinned": "Verdoppelt",
+    "cleansing": "Läuternd",
+    "lingering": "Nachwirkend",
+    "warded": "Geschützt",
+    "decoy": "Spiegelphantom",
+    "catalytic": "Katalytisch",
+    "seeking": "Zielsuchend",
+}
+
+CAST_MODE_LABELS = {
+    "snap": "Schnell",
+    "standard": "Standard",
+    "overcast": "Überladen",
+    "quick_pulse": "Schnellimpuls",
+    "overdrive": "Übersteuerung",
+    "cast_mode_label": "Zaubermodus",
+    "resonance_tempo_label": "Resonanztempo",
+    "locked_standard": "Auf Standard gesperrt",
+}
+
+OOC_MAGIC_MESSAGES = {
+    "not_found": "Zauberdefinition nicht gefunden.",
+    "not_learned": "Du hast diesen Zauber nicht erlernt.",
+    "ultimate_combat_only": "Signatur-Ultimates erfordern Kampfresonanz und können nicht außerhalb des Kampfes gewirkt werden.",
+    "pact_combat_only": "Entitätspakt-Anrufungen sind auf aktive Kampfbegegnungen beschränkt.",
+    "basic_combat_only": "Basis-Resonanzschläge sind reine Kampfaktionen.",
+    "mp_full": "Deine MP-Reserven sind bereits vollständig gefüllt.",
+    "meditation_cooldown": "Arkane Meditation erfordert Erholung vor erneutem Wirken.",
+    "scan_already_active": "Resonanz-Scan ist bereits vorbereitet und aktiv.",
+    "insufficient_mp": "Nicht genug MP, um diesen Zauber zu wirken.",
+    "cast_success": "{spell} gewirkt.",
+    "cast_blocked": "Kann derzeit nicht gewirkt werden.",
+}
+
+ANOMALOUS_MAGIC_LABELS = {
+    "attr_holy": "Geweiht",
+    "attr_dark": "Abgründig",
+    "attr_psychic": "Kognitiv",
+    "break_holy": "Geweihte Läuterung",
+    "break_dark": "Abgrund-Finsternis",
+    "break_psychic": "Kognitiver Bruch",
+    "keystone_holy": "Großes Exorzismus-Siegel",
+    "keystone_dark": "Schattenhunger",
+    "keystone_psychic": "Kognitiver Kollaps",
+    "medium_ordnance_imbued": "Geladen [{turns}R]",
+    "medium_somatic_overdrive": "Übersteuerung [{turns}R]",
+    "medium_resonance_focus": "Fokus [{stacks}/3]",
+    "medium_resonance_scan_active": "Resonanz-Scan Aktiv",
+    "scan_revealed": "Resonanz-Scan enthüllte verborgene Schwächen: {weaknesses}.",
+    "scan_primed": "Resonanz-Scan für die nächste Anomalie-Begegnung vorbereitet.",
+    "reattune_title": "Erweckungs-Neuabstimmung",
+    "reattune_button": "Erweckung neu abstimmen",
+    "reattune_confirm": "Neuabstimmung bestätigen",
+    "reattune_success": "Erweckung neu abgestimmt auf {attribute}.",
+    "boss_overcast_telegraph": "Angekündigte Überladung",
+    "overcast_interrupted": "Überladung unterbrochen!",
+}
+
+CONSUMABLE_VERB_KEYWORDS = {
+    "share": (
+        "teile", "teilen", "anstoßen", "spendiere",
+        "lade auf ein getränk ein", "essen teilen", "trinken teilen",
+    ),
+    "coat": (
+        "bestreiche", "beschichte", "waffe einölen", "klinge vergiften",
+        "klinge einreiben", "auftragen",
+    ),
+    "dose": (
+        "mische heimlich", "untermischen", "verabreiche",
+        "betäube", "kippe ins glas",
+    ),
+    "throw": (
+        "wirf", "werfe", "schleudere", "zünde", "rauchbombe werfen",
+    ),
+    "eat_drink": (
+        "iss", "esse", "essen", "trinke", "trinken", "nippe",
+        "kaue", "beiße", "nasche", "speise", "schlucke", "exen",
+    ),
+    "use": ("benutze", "verwende", "nimm ein", "injiziere", "schlucke"),
+}
+
+CONSUMABLE_SLOT_LABELS = {
+    "meal": "Mahlzeit",
+    "drink": "Getränk",
+    "elixir": "Elixier",
+    "coating": "Beschichtung",
+    "narrative": "Aura",
+    "ooc_prep": "Außerhalb Kampf",
+    "quick_belt": "Schnellgürtel",
+}
+
+CONSUMABLE_SUBROLE_LABELS = {
+    "recovery": "Erholung",
+    "hybrid_recovery": "Kombi-Erholung",
+    "remedy": "Heilmittel",
+    "offense": "Angriff",
+    "defense": "Verteidigung",
+    "mobility": "Beweglichkeit",
+    "precision": "Präzision",
+    "barrier": "Barriere",
+    "sustain": "Regeneration",
+    "ward": "Elementarschutz",
+    "mental_ward": "Geistesschutz",
+    "stealth": "Heimlichkeit",
+    "coating": "Beschichtung",
+    "weapon_coating": "Waffenbeschichtung",
+    "aoe_damage": "Flächenschaden",
+    "single_damage": "Einzelziel",
+    "aoe_cc": "Störung",
+    "stealth_escape": "Rauchflucht",
+    "covert": "Verdeckt",
+    "nsfw_narrative": "Intim",
+    "vitality": "Deftige Mahlzeit",
+    "morale": "Seelentröster",
+    "agility": "Leichte Speise",
+    "endurance": "Reiseproviant",
+    "luxury": "Festmahl",
+    "focus": "Wachmacher",
+    "calm": "Kräuteraufguss",
+    "refresh": "Erfrischung",
+    "comfort": "Wärmendes Getränk",
+    "alcohol": "Spirituosen",
+    "ceremonial": "Zeremonielles Elixier",
+}
+
+CONSUMABLE_THERMAL_LABELS = {
+    "warming": "Wärmend",
+    "cooling": "Kühlend",
+    "drying": "Trocknend",
+}
+
+CONSUMABLE_STATUS_LABELS = {
+    "well_fed": "Gut genährt",
+    "refreshed": "Erfrischt",
+    "focused": "Fokussiert",
+    "tipsy": "Angeheitert",
+    "drunk": "Betrunken",
+    "drowsy": "Schläfrig",
+    "loosened": "Gelöste Zunge",
+    "scent_masked": "Duftmaskiert",
+    "pheromone_aura": "Pheromon-Aura",
+    "relaxed_and_warm": "Entspannt & Warm",
+    "aroused": "Erregt",
+    "asleep": "Schlafend",
+}
+
+CONSUMABLE_FEEDBACK_TEMPLATES = {
+    "combat_ooc_only": "Speisen und Getränke können nur außerhalb des Kampfes konsumiert werden.",
+    "share_success": "{item} mit {target} geteilt.",
+    "share_loved": "{item} mit {target} geteilt — hellauf begeistert!",
+    "share_declined": "Du genießt {item}, während {target} höflich ablehnt.",
+    "share_cap_reached": "{item} mit {target} geteilt (du fühlst dich erfrischt).",
+    "slot_replaced": "{prev} durch {next} ersetzt.",
+    "covert_dose_success": "{item} heimlich in {target}s Getränk gemischt.",
+    "covert_dose_failed": "{target} hat dich beim Verabreichen von {item} erwischt!",
+    "sobered_up": "Ernüchtert und die Sinne wieder geschärft.",
+    "study_shield_absorbed": "{drink} hat dich vor Lernmüdigkeit geschützt.",
+}
+
+CORE_ATTRIBUTE_LABELS = {
+    "core_attributes": "Kernattribute",
+    "group_body": "Körper",
+    "group_mind": "Geist",
+    "group_fate": "Schicksal",
+    "STR": "Stärke",
+    "AGI": "Geschicklichkeit",
+    "END": "Ausdauer",
+    "INT": "Intelligenz",
+    "PER": "Wahrnehmung",
+    "CHA": "Charisma",
+    "LUK": "Glück",
+    "apex_badge": "APEX",
+    "retrain_attributes": "Attribute neu verteilen",
+    "threat_gap_formidable": "Gefürchtet",
+    "threat_gap_overwhelming": "Überwältigend",
+    "level_up_title": "Stufenaufstieg!",
+    "apex_eligible": "Stufe-11-Apex verfügbar!"
+}
+
+APTITUDE_BUILD_LABELS = {
+    "generalist": "Allrounder",
+    "vanguard": "Vorhut",
+    "duelist": "Duellant",
+    "sentinel": "Wächter",
+    "warlord": "Kriegsherr",
+    "battlemage": "Kampfmagier",
+    "brawler": "Raufbold",
+    "skirmisher": "Plänkler",
+    "scout": "Späher",
+    "swashbuckler": "Draufgänger",
+    "spellblade": "Zauberklinge",
+    "trickster": "Trickser",
+    "warden": "Hüter",
+    "anchor": "Fels",
+    "bastion_scholar": "Bastionsgelehrter",
+    "survivor": "Überlebender",
+    "strategist": "Stratege",
+    "diplomat": "Diplomat",
+    "prodigy": "Wunderkind",
+    "envoy": "Gesandter",
+    "opportunist": "Opportunist",
+    "charmer": "Charmeur",
+    "apex_str": "Titan",
+    "apex_agi": "Phantom",
+    "apex_end": "Unbrechbar",
+    "apex_int": "Erzgeist",
+    "apex_per": "Scharfauge",
+    "apex_cha": "Souverän",
+    "apex_luk": "Schicksalsgeweiht"
+}
+
+ATTRIBUTE_ALLOCATION_MESSAGES = {
+    "apex_confirm_required": "Der Stufe-11-Apex-Aufstieg erfordert eine ausdrückliche Bestätigung.",
+    "apex_level_locked": "Der Stufe-11-Apex-Aufstieg erfordert Stufe {min_level} oder höher.",
+    "apex_insufficient_points": "Der Stufe-11-Apex-Aufstieg erfordert {cost} ungenutzte Attributpunkte.",
+    "apex_already_claimed": "Ein anderes Attribut hat bereits den einzigen Stufe-11-Apex dieses Charakters beansprucht.",
+    "in_combat_sim": "Attribute können im Kampfsimulator nicht neu verteilt werden.",
+    "in_desire_room": "Attribute können im Raum der Begierden nicht neu verteilt werden.",
+    "in_combat": "Attribute können im aktiven Kampf nicht neu verteilt werden.",
+    "not_in_safe_hub": "Attribute können nur in einem sicheren Zufluchtsort neu verteilt werden (Zuhause, Klinik, Schrein, Dojo oder Fraktions-HQ).",
+    "insufficient_gold": "Nicht genug Gold (benötigt {gold}G)."
+}
+
+ATTRIBUTE_BREAKPOINT_LABELS = {
+    "str_4": {
+        "title": "Fester Griff",
+        "combat": "+5% Taumelbruch und +5 Trageplätze.",
+        "non_combat": "+5 Trageplätze und +1 Vorteil auf Athletik / Sport."
+    },
+    "str_7": {
+        "title": "Zermalmende Kraft",
+        "combat": "+10% Schaden schwerer Waffen und +10% Niederschlagsresistenz.",
+        "non_combat": "-15% körperliche Erschöpfung und +1 Mutig / Sportklub-Vorteil."
+    },
+    "str_10": {
+        "title": "Koloss",
+        "combat": "+10% Rüstungsdurchdringung (Schwer/Waffenlos) und +15% Taumelresistenz.",
+        "non_combat": "+10 Plätze, mühelose Arbeit und +1 Physische Präsenz-Vorteil."
+    },
+    "str_11": {
+        "title": "Titan",
+        "combat": "+15% Durchdringung, Taumel bei Krit und +2 Einschüchtern/Mutig.",
+        "non_combat": "Dominiert physische Proben mit +2 Athletik/Mutig/Einschüchtern."
+    },
+    "agi_4": {
+        "title": "Flinker Schritt",
+        "combat": "+6 INIT und +4 Ausw.",
+        "non_combat": "-4 Schleichlärm und +1 Flinkes Geplänkel / Timing-Vorteil."
+    },
+    "agi_7": {
+        "title": "Schemen",
+        "combat": "8% Nebenhand-Folgeangriff und +10 Schleichen.",
+        "non_combat": "+10 Schleichen und +1 Flucht / Sperrstunde-Umgehung-Vorteil."
+    },
+    "agi_10": {
+        "title": "Windschatten",
+        "combat": "+12 INIT und +10% Konter-Krit nach erstem Ausweichen.",
+        "non_combat": "-10% Sozialenergie für Geplänkel und müheloses Timing."
+    },
+    "agi_11": {
+        "title": "Phantom",
+        "combat": "+35 Runde-1-INIT, +10 Ausw., 15% Folgeangriff, +2 Schleichen/Flucht.",
+        "non_combat": "Müheloser Rückzug aus peinlichen Szenen (+2 Schleichen/Flucht)."
+    },
+    "end_4": {
+        "title": "Eisenlunge",
+        "combat": "+2 Phys. RS und +10% Gefahrenresistenz.",
+        "non_combat": "-25% Lernmüdigkeit-Dauer, -6 Strafgrenze, -25% Wetterunbehagen."
+    },
+    "end_7": {
+        "title": "Zweiter Atem",
+        "combat": "LP-Regen mind. 4 (+1 je END > 6) und -3% Lernmüdigkeit.",
+        "non_combat": "-50% Lernmüdigkeit-Dauer, -4 Grenze, +1 Fassung/Gegenwehr-Vorteil."
+    },
+    "end_10": {
+        "title": "Bastion",
+        "combat": "+10% Betäubungs-/Niederschlagsres. und -5% erlittener Schaden.",
+        "non_combat": "Immun gegen Lern-Burnout und +15 Sozialenergie."
+    },
+    "end_11": {
+        "title": "Unbrechbar",
+        "combat": "Einmal je Kampf Zähigkeit (+6 RS), Wetterimmunität, -50% Lernmüdigkeit.",
+        "non_combat": "Immun gegen Wetter & Lernmüdigkeit, +25 Sozialenergie, +2 Fassung."
+    },
+    "int_4": {
+        "title": "Scharfer Fokus",
+        "combat": "+1 MP-Regen und +5% Zauber-/Statuseffektstärke.",
+        "non_combat": "+10% akademischer Lernfortschritt."
+    },
+    "int_7": {
+        "title": "Scharfsinnig",
+        "combat": "-1 Zauber-MP und +1 Hinweis-/Forschungs-/Prüfungsvorteil.",
+        "non_combat": "Lerneffizienz-Bonus und +1 Hinweis-/Forschungs-/Prüfungsvorteil."
+    },
+    "int_10": {
+        "title": "Arkaner Gelehrter",
+        "combat": "+8% Zauberkrit und +20% Elementarreaktions-Explosion.",
+        "non_combat": "+20% Lernfortschritt und zusätzliche Untersuchungseinblicke."
+    },
+    "int_11": {
+        "title": "Erzgeist",
+        "combat": "-15% Zauber-MP, +15% Zauberkraft, +10% Magie-DR, +2 Akademik/Hinweis.",
+        "non_combat": "Erkennt Widersprüche automatisch, Prüfungsmeisterschaft (+2 Akademik/Debatte)."
+    },
+    "per_4": {
+        "title": "Adlerauge",
+        "combat": "+4 Treff. und +5% Krit-Schaden.",
+        "non_combat": "+1 Vorteil auf Detail- und Untersuchungsproben."
+    },
+    "per_7": {
+        "title": "Analytischer Blick",
+        "combat": "Enthüllt automatisch Dossier-Stufe 1 & 1 Schwäche, +5% Durchdringung.",
+        "non_combat": "Enthüllt Dossier-Stufe 1 und +1 Lügendetektor / Bluff-Enttarnung-Vorteil."
+    },
+    "per_10": {
+        "title": "Falkenblick",
+        "combat": "+10% Durchdringung, +10% Krit-Schaden, immun gegen Blend-Streifer.",
+        "non_combat": "Frühes Erkennen von Stimmungswechseln und +1 Absicht-Lesen-Vorteil."
+    },
+    "per_11": {
+        "title": "Scharfauge",
+        "combat": "Scannt alle Schwächen, +15% Krit-Schaden, +10% AP, +2 PER/Lügen.",
+        "non_combat": "Passives Erkennen verborgener Statur & Motive (+2 PER/Absicht)."
+    },
+    "cha_4": {
+        "title": "Anfeuernde Stimme",
+        "combat": "+5% Gefährten-ATK (oder +4% Solo-Verhandlung).",
+        "non_combat": "+1 tägliche Ausflug-Sympathie und 5% Ladenrabatt."
+    },
+    "cha_7": {
+        "title": "Vertraute Führung",
+        "combat": "+6 Gefährten-TRE, +10% Synergieschaden (oder +10% Solo-Moralres.).",
+        "non_combat": "-10% Sozialenergieverlust und +1 Überreden/Charme/Bluff-Vorteil."
+    },
+    "cha_10": {
+        "title": "Gebietende Präsenz",
+        "combat": "-1 Verhandlungs-SG und 8% Ladenrabatt.",
+        "non_combat": "8% Ladenrabatt und -1 SG auf Führung / Aussprache."
+    },
+    "cha_11": {
+        "title": "Souverän",
+        "combat": "+15% Gefährten-ATK, +1 Synergielimit, max. Verhandlung, 15% Rabatt, +2 Sozial.",
+        "non_combat": "15% Rabatt, -20% Sozialverlust, Publikumsnähe, +2 Sozial/Führung."
+    },
+    "luk_4": {
+        "title": "Vom Glück geküsst",
+        "combat": "+4% Krit-Chance und +10% ungewöhnliche Beute.",
+        "non_combat": "+5% Bonus auf seltene Funde."
+    },
+    "luk_7": {
+        "title": "Fügung",
+        "combat": "Einmal je Kampf Fügungs-Rettung.",
+        "non_combat": "-15% Krit-Fehlschlag-Risiko außerhalb des Kampfes und +10% Nebenjob-Lohn."
+    },
+    "luk_10": {
+        "title": "Glückspilz",
+        "combat": "+6% Krit-Chance und +20% seltene Beute.",
+        "non_combat": "+15% seltene Funde und Erholung nach peinlichen Patzern."
+    },
+    "luk_11": {
+        "title": "Schicksalsgeweiht",
+        "combat": "Einmal je Kampf Wunder, +25% mythische Beute, +2 LUK/Joker-Vorteil.",
+        "non_combat": "Kein Krit-Fehlschlag ab 50% Chance, +25% seltene Funde, +2 LUK."
+    }
+}
+
+EDGE_HINT_LABELS = {
+    "overwhelming_edge": "Klarer Vorteil",
+    "overwhelming_edge_tooltip": "Leicht zu lesen — klarer Vorteil",
+    "clear_edge": "Günstige Öffnung",
+    "clear_edge_tooltip": "Günstige Öffnung",
+    "even_match": "Ausgeglichen",
+    "even_match_tooltip": "Ausgeglichen",
+    "uphill": "Gefasstes Gegenüber",
+    "uphill_tooltip": "Gefasstes Gegenüber — Sympathie oder Hebel aufbauen",
+    "formidable": "Ehrfurchtgebietende Präsenz",
+    "formidable_tooltip": "Ehrfurchtgebietende Präsenz — sehr schwer einzuschätzen",
+}
+
+DOSSIER_STAGE_LABELS = {
+    "stage_0": "Fremd · Ungelesen",
+    "stage_1": "Stufe 1 · Eingeschätzt",
+    "stage_2": "Stufe 2 · Bekannt",
+    "stature_label": "Auftreten / Format",
+    "debug_unmasked_badge": "DEBUG · Demaskiert",
+    "stature_untested": "Unerprobt",
+    "stature_seasoned": "Erfahren",
+    "stature_veteran": "Veteran",
+    "stature_formidable": "Ehrfurchtgebietend",
+    "stature_legendary": "Legendär",
+    "stature_mythic": "Mythisch",
+}

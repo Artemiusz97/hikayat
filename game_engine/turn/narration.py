@@ -222,6 +222,12 @@ def _build_frozen_state_text(snapshot: dict) -> str:
                 f"Player Climaxed={int_up.get('player_climaxed', False)}, "
                 f"Premature Finish={int_up.get('premature_finish', False)}"
             )
+        _p_just = bool(int_up.get("player_newly_climaxed"))
+        _n_just_list = list(int_up.get("newly_climaxed_partners") or [])
+        if _p_just and _n_just_list:
+            lines.append(
+                f"MUTUAL CLIMAX ANCHOR: Both {int_up.get('player_name', 'Player')} and {', '.join(str(x) for x in _n_just_list)} climaxed together in this beat; vividly depict BOTH climaxes."
+            )
 
     if not lines:
         lines.append("(No significant mechanical changes)")
@@ -651,6 +657,8 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         if stationary_dir
         else ""
     )
+    bridge_dir = str(snapshot.get("chapter_bridge_directive") or "").strip() if isinstance(snapshot, dict) else ""
+    bridge_directive = f"\n\n{bridge_dir}" if bridge_dir else ""
     closing_tail = game_engine.build_closing_reminder(session)
 
     def _assemble_retry_user_prompt(
@@ -673,7 +681,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         )
         return (
             f"Context & Lore:\n{ctx_str}\n\n{frz_blk}"
-            f"Please generate the narration and next choices now based strictly on the frozen mechanics.{departure_directive}{child_block_directive}{anatomy_directive}{stationary_directive}\n\n"
+            f"Please generate the narration and next choices now based strictly on the frozen mechanics.{departure_directive}{child_block_directive}{anatomy_directive}{stationary_directive}{bridge_directive}\n\n"
             f"{closing_tail}"
         )
 

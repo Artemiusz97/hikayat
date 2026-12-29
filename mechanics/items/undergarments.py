@@ -4,11 +4,6 @@ from __future__ import annotations
 import random
 from typing import Any, Dict, Optional
 
-from content.scenario_data import is_nsfw_scenario
-from mechanics.characters.persona.core import is_male_gender
-from mechanics.items.envelope import serialize_item
-from mechanics.items.tags import derive_clothing_tags
-
 BRA_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     "cotton_bra": {
         "slot": "Bra",
@@ -371,97 +366,28 @@ def generate_random_undergarment(
     is_child: bool = False,
 ) -> dict[str, Any] | None:
     """Generates a strictly NSFW-gated undergarment dict (`0 DT`, `{}` combat stats), or `None` if gated out."""
-    if not is_nsfw or is_child or not is_nsfw_scenario(scenario):
-        return None
-    if slot not in ("Bra", "Underwear"):
-        return None
-    is_male = is_male_gender(gender)
-    if slot == "Bra" and is_male:
-        return None
+    from mechanics.items.equipment.tables import LEGACY_TIER_TO_DUAL_AXIS
+    from mechanics.items.equipment.metadata import roll_quality_tier
+    from mechanics.items.synthesizer import synthesize_undergarment, wrap_metadata_as_item
 
-    item_tier = tier if tier in (1, 2, 3) else _roll_tier()
-    scen_key = normalize_undergarment_scenario(scenario)
-    affix_data = SCENARIO_UNDERGARMENT_AFFIXES.get(scen_key, SCENARIO_UNDERGARMENT_AFFIXES["fantasy"])
-
-    is_full_set = False
-    if slot == "Bra":
-        if archetype and archetype in LINGERIE_SET_ARCHETYPES:
-            chosen_arch = archetype
-            base_data = LINGERIE_SET_ARCHETYPES[chosen_arch]
-            is_full_set = True
-        elif archetype and archetype in BRA_ARCHETYPES:
-            chosen_arch = archetype
-            base_data = BRA_ARCHETYPES[chosen_arch]
-            is_full_set = False
-        else:
-            combined_bra_pool: Dict[str, Dict[str, Any]] = {**BRA_ARCHETYPES, **LINGERIE_SET_ARCHETYPES}
-            chosen_arch = random.choice(list(combined_bra_pool.keys()))
-            base_data = combined_bra_pool[chosen_arch]
-            is_full_set = bool(base_data.get("full_undergarment_set"))
-        item_type = "Bra"
+    if tier in (1, 2, 3):
+        q_tier, _ = LEGACY_TIER_TO_DUAL_AXIS.get(tier, ("standard", "none"))
     else:
-        if archetype and archetype in UNDERWEAR_ARCHETYPES:
-            chosen_arch = archetype
-        elif is_male:
-            chosen_arch = random.choice(["cotton_briefs", "boxers"])
-        else:
-            female_pool = [k for k in UNDERWEAR_ARCHETYPES.keys() if k != "boxers"]
-            chosen_arch = random.choice(female_pool)
-        base_data = UNDERWEAR_ARCHETYPES[chosen_arch]
-        item_type = "Underwear"
+        q_tier = roll_quality_tier()
 
-    genre_names = affix_data.get("archetype_names", {}).get(chosen_arch, [chosen_arch.replace("_", " ").title()])
-    base_name = random.choice(genre_names)
-    prefixes = affix_data.get("prefixes", {})
-    suffixes = affix_data.get("suffixes", {})
-    tier_names = {3: "Standard", 2: "Stylish", 1: "Luxury"}
-    tier_name = tier_names.get(item_tier, "Standard")
-
-    if item_tier == 1:
-        pref = random.choice(prefixes.get(1, ["Luxury"]))
-        suff_list = suffixes.get(1, [])
-        name = f"{pref} {base_name} {random.choice(suff_list)}" if suff_list else f"{pref} {base_name}"
-        social_affinity_bonus = 4
-    elif item_tier == 2:
-        pref = random.choice(prefixes.get(2, ["Delicate"]))
-        suff_list = suffixes.get(2, [])
-        name = f"{pref} {base_name} {random.choice(suff_list)}" if suff_list and random.random() < 0.65 else f"{pref} {base_name}"
-        social_affinity_bonus = 2
-    else:
-        pref_list = prefixes.get(3, [])
-        name = f"{random.choice(pref_list)} {base_name}" if pref_list and random.random() < 0.45 else base_name
-        social_affinity_bonus = 0
-
-    social_flags = list(base_data.get("social_flags", []))
-    if is_full_set and "full_undergarment_set" not in social_flags:
-        social_flags.append("full_undergarment_set")
-
-    metadata: Dict[str, Any] = {
-        "name": name,
-        "tier": item_tier,
-        "tier_name": tier_name,
-        "slot": slot,
-        "item_type": item_type,
-        "archetype": chosen_arch,
-        "base_dt": 0,
-        "dt": 0,
-        "type_dt": {},
-        "stat_modifiers": {},
-        "social_modifiers": {},
-        "social_affinity_bonus": social_affinity_bonus,
-        "social_flags": social_flags,
-        "full_undergarment_set": is_full_set,
-        "tags": derive_clothing_tags(style=str(base_data.get("style") or "casual"), social_vibe=social_flags),
-    }
-
-    return {
-        "name": name,
-        "item_type": item_type,
-        "slot": slot,
-        "effect": serialize_item(metadata),
-        "metadata": metadata,
-        "slot_cost": 1,
-    }
+    metadata = synthesize_undergarment(
+        archetype,
+        scenario=scenario,
+        slot=slot,
+        quality_tier=q_tier,
+        enchantment_tier="none",
+        gender=gender,
+        is_nsfw=is_nsfw,
+        is_child=is_child,
+    )
+    if metadata is None:
+        return None
+    return wrap_metadata_as_item(metadata)
 
 
 def format_undergarment_card(metadata: Dict[str, Any]) -> str:

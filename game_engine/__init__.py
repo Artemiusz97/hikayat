@@ -16,6 +16,10 @@ from .npcs import *
 from .npcs import _sanitize_outcome_person_names, _distribute_fallback_locations
 from .quests.quest_engine import *
 from .quests.quest_engine import _is_valid_investigation_note, _is_similar_clue, can_accept_festival_bounty, can_accept_side_bounty, can_accept_rumor_investigation, can_accept_minor_bounty
+from .quests.quest_engine.items_comms import (
+    record_quest_completion_living_world_ripple,
+    trigger_bounty_complete_debrief_if_eligible,
+)
 from .quests.quest_lifecycle import (
     sanitize_dossier_prose,
     compile_campaign_spine_at_turn_zero,
@@ -29,6 +33,9 @@ from .quests.quest_lifecycle import (
     prewarm_chapter_ahead,
     build_universal_epilogue_choices,
     evaluate_skipped_threatened_optionals,
+    record_chapter_bridge_state_event,
+    activate_bridged_chapter,
+    evaluate_chapter_bridge_pre_turn,
     resolve_chapter_transition,
     resolve_epilogue_choice,
     complete_remediation_bounty_if_linked,
@@ -57,8 +64,31 @@ from .quests.quest_agency import (
     evaluate_schedule_curfew_and_coop_precedence,
     redact_quest_for_fog_of_war,
     build_fog_of_war_quest_payload,
+    build_situation_ui_projection,
     build_fog_of_war_quest_prompt_block,
     format_fow_dossier_for_narrator,
+)
+from .quests.situation_judge import (
+    evaluate_custom_quest_action,
+)
+from .quests.story_director import (
+    resolve_genre_tone_bucket,
+    get_prologue_horizon_text,
+    build_gm_story_brief,
+    resolve_story_director_scene_gate,
+    compute_tension_register,
+    build_chapter_story_thread,
+    build_dramatic_tension_dial,
+    build_quest_beat_payoff_directive,
+    build_quest_complication_payoff_directive,
+    build_quest_closure_payoff_directive,
+    build_chapter_wrap_up_payoff_directive,
+    build_bounty_closure_payoff_directive,
+    build_inciting_hook_directive,
+)
+from mechanics.narrative.quests.prologue_compiler import (
+    is_prologue_quest,
+    is_bounty_board_locked_for_prologue,
 )
 from .state import *
 from .turn import *
@@ -101,16 +131,16 @@ from mechanics.characters.rosters.roster_tags import (
     AGE_GROUP_LABELS,
     CANONICAL_AGE_GROUPS,
     PLAYER_ADULT_AGE_GROUPS,
-    YOUTH_AGE_GROUPS,
     ADULT_AGE_GROUPS,
     LONG_LIVED_RACE_TOKENS,
     normalize_age_group,
     resolve_immutable_age_group,
     is_child_age_group,
-    is_youth_age_group,
+    is_student_age_group,
     is_adult_age_group,
     to_demographic_tier,
     is_long_lived_race,
+    is_legacy_underage_numeric,
     age_group_from_numeric_age,
     derive_age_group,
     resolve_record_age_group,

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
+import { getEdgeHintMeta } from './choiceHelpers';
 
 const POPOVER_MARGIN = 8;
 const POPOVER_WIDTH = 228;
@@ -145,12 +146,17 @@ const OddsBreakdownBadge = ({
 
   const statName = String(oddsBreakdown.stat || '').toUpperCase();
   const statValue = oddsBreakdown.stat_value ?? 0;
+  const baseStat = oddsBreakdown.base_stat ?? statValue;
   const requirement = oddsBreakdown.requirement ?? 0;
   const chancePct = oddsBreakdown.chance ?? pct;
   const critSucc = oddsBreakdown.crit_success_pct ?? 0;
   const critFail = oddsBreakdown.crit_fail_pct ?? 0;
   const isStealth = Boolean(oddsBreakdown.is_stealth);
   const isHitChance = Boolean(oddsBreakdown.is_hit_chance);
+  const bonuses = Array.isArray(oddsBreakdown.bonuses)
+    ? oddsBreakdown.bonuses.filter((b) => b && Number(b.delta || 0) !== 0)
+    : [];
+  const edgeHintMeta = getEdgeHintMeta(oddsBreakdown.edge_hint, t);
 
   return (
     <>
@@ -201,6 +207,41 @@ const OddsBreakdownBadge = ({
                 </span>
               )}
             </div>
+
+            {edgeHintMeta && (
+              <div
+                data-testid="odds-edge-hint"
+                className={`mb-1.5 px-2 py-1 rounded-md border text-[10px] font-medium flex items-center gap-1.5 leading-snug ${edgeHintMeta.className}`}
+              >
+                <span aria-hidden="true">{edgeHintMeta.icon}</span>
+                <span>{edgeHintMeta.tooltip}</span>
+              </div>
+            )}
+
+            {bonuses.length > 0 && (
+              <div
+                data-testid="odds-modifier-breakdown"
+                className="space-y-0.5 pb-1.5 mb-1.5 border-b border-fantasy-border/35 font-mono text-[10.5px]"
+              >
+                <div className="flex items-center justify-between text-gray-300">
+                  <span>{t('odds.base_stat', { stat: statName, defaultValue: `Base ${statName}` })}</span>
+                  <span className="font-semibold">{baseStat}</span>
+                </div>
+                {bonuses.map((entry, idx) => {
+                  const deltaNum = Number(entry.delta || 0);
+                  const srcKey = String(entry.source || '').trim();
+                  const srcLabel = t(`stats.modifier_source.${srcKey}`, entry.label || srcKey);
+                  return (
+                    <div key={`${srcKey}-${idx}`} className="flex items-center justify-between text-gray-300">
+                      <span className="text-gray-400">{srcLabel}</span>
+                      <span className={`font-bold ${deltaNum > 0 ? 'text-emerald-300' : 'text-rose-300'}`}>
+                        {deltaNum > 0 ? `+${deltaNum}` : deltaNum}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="space-y-1 font-mono">
               <div className="flex items-center justify-between text-gray-200">

@@ -356,6 +356,7 @@ def sync_and_get_composure(
     current_minute: int = 480,
     scenario: str = "fantasy",
     max_composure: int = DEFAULT_MAX_COMPOSURE,
+    social_energy_bonus: int = 0,
     is_on_date: bool = False,
     ambient_vibe_lift: int = 0,
     relationship_score: int = 0,
@@ -367,6 +368,7 @@ def sync_and_get_composure(
     cur_d = int(current_day or 1)
     cur_m = int(current_minute or 0) % 1440
     cur_block = resolve_schedule_block(cur_m, current_day=cur_d, scenario=scenario)
+    max_composure = max(1, int(max_composure or DEFAULT_MAX_COMPOSURE)) + max(0, int(social_energy_bonus or 0))
     existing = db.get_npc_social_composure(session_id, npc_name)
 
     if not existing:
@@ -439,7 +441,12 @@ def sync_and_get_composure(
         out_new["is_new_hangout"] = True
         return out_new
 
-    max_c = max(1, int(existing.get("max_composure") or max_composure))
+    raw_existing_max = max(1, int(existing.get("max_composure") or max_composure))
+    max_c = (
+        max(raw_existing_max, max_composure)
+        if int(social_energy_bonus or 0) > 0
+        else raw_existing_max
+    )
     cur_c = max(
         0,
         min(
@@ -464,7 +471,7 @@ def sync_and_get_composure(
     eff_last_block = last_block
 
     locked = is_composure_locked_out(existing, cur_d, cur_m)
-    changed = False
+    changed = max_c > raw_existing_max
     is_new_hangout = _has_pending_hangout_vibe(drive_json) and not locked
 
     if cur_d > last_d:
@@ -592,6 +599,8 @@ def compute_social_energy_drain(
     is_steered_reply: bool = False,
     privacy_drain_mult: float = 1.0,
     ambient_weather_mult: float = 1.0,
+    social_drain_mult: float = 1.0,
+    banter_social_energy_mult: float = 1.0,
     is_dm: bool = False,
     is_exempt: bool = False,
     is_magic_backfire: bool = False,
@@ -690,6 +699,9 @@ def compute_social_energy_drain(
         val *= 0.65
 
     val *= max(0.5, float(privacy_drain_mult if privacy_drain_mult is not None else 1.0))
+    val *= max(0.5, min(1.0, float(social_drain_mult if social_drain_mult is not None else 1.0)))
+    if cat in ("funny", "humor", "humor_banter"):
+        val *= max(0.5, min(1.0, float(banter_social_energy_mult if banter_social_energy_mult is not None else 1.0)))
 
     if is_dm:
         dm_mult = max(0.65, min(1.25, float(profile.dm_drain_mult or 1.0)))
@@ -734,13 +746,14 @@ def apply_social_energy_and_vibe_turn(
     ambient_vibe_lift: int = 0,
     relationship_score: int = 0,
     is_new_hangout: bool | None = None,
+    social_energy_bonus: int = 0,
     turn_updated: int = 0,
 ) -> dict[str, Any]:
     """Persist one turn's Social Energy drain, Vibe shift, staleness history, and zero-energy exit state."""
     cur_d = max(1, int(current_day or 1))
     cur_m = int(current_minute or 0) % 1440
     cur_block = resolve_schedule_block(cur_m, current_day=cur_d, scenario=scenario)
-    max_c = max(55, min(165, int(profile.max_social_energy or DEFAULT_MAX_COMPOSURE)))
+    max_c = max(55, min(165, int(profile.max_social_energy or DEFAULT_MAX_COMPOSURE))) + max(0, int(social_energy_bonus or 0))
     existing = db.get_npc_social_composure(session_id, npc_name)
 
     clear_req = bool((existing or {}).get("clear_the_air_required"))

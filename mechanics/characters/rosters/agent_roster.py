@@ -82,8 +82,8 @@ PUBLIC_AGENCY_BLUEPRINTS: List[Dict[str, Any]] = [
         "role": "Chief Psychic Resonance Researcher",
         "agent_class": "Psychic Resonance Investigator",
         "division": "Parapsychology & Telemetry Lab",
-        "hq_room": "Medical & Psychic Cleansing Bay",
-        "hq_node_id": "loc_hq_medical_bay",
+        "hq_room": "Occult Forensics & Entity Research Division",
+        "hq_node_id": "loc_hq_research_division",
         "city_hangout": "University & Parapsychology Campus ➔ Clocktower Archival Library & Rare Stacks ➔ Warded Iron Cage of Pre-Cataclysm Grimoires",
         "hangout_node_id": "sub_uni_forbidden_cage",
         "summary": "Brilliant parapsychologist who monitors citywide frequency spikes through custom neural telemetry headsets.",
@@ -104,8 +104,8 @@ PUBLIC_AGENCY_BLUEPRINTS: List[Dict[str, Any]] = [
         "role": "Senior Heavy Suppression Specialist",
         "agent_class": "Containment Specialist",
         "division": "Heavy Ordnance & Barriers",
-        "hq_room": "Tactical Armory & Ordnance Depot",
-        "hq_node_id": "loc_hq_tactical_armory",
+        "hq_room": "Psychometric Training & Calibration Range",
+        "hq_node_id": "loc_hq_training_range",
         "city_hangout": "Industrial Zone ➔ Heavy Steel Foundry & Mill ➔ Corrugated Iron Loading Bay",
         "hangout_node_id": "sub_foundry_loading",
         "summary": "Carries portable reality-grounding pylons like featherweight tripods and laughs off kinetic shockwaves.",
@@ -126,8 +126,8 @@ PUBLIC_AGENCY_BLUEPRINTS: List[Dict[str, Any]] = [
         "role": "Field Containment Operative",
         "agent_class": "Containment Specialist",
         "division": "Patrol Sector Alpha",
-        "hq_room": "Main Lobby & Security Hub",
-        "hq_node_id": "loc_hq_main_lobby",
+        "hq_room": "Executive & Tactical Dispatch Wing",
+        "hq_node_id": "loc_hq_executive_dispatch",
         "city_hangout": "Suburban Residential District ➔ 24-Hour Corner Convenience Store ➔ Window Eat-In Counter Nook",
         "hangout_node_id": "sub_subkonbini_nook",
         "summary": "Dependable patrol agent who knows every back alley and transit shortcut across the metropolitan grid.",
@@ -137,8 +137,8 @@ PUBLIC_AGENCY_BLUEPRINTS: List[Dict[str, Any]] = [
         "role": "Field Ballistics & Relic Tech",
         "agent_class": "Tactical Breacher",
         "division": "Armory & Field Support",
-        "hq_room": "Field Outfitter & Tailoring Quartermaster",
-        "hq_node_id": "loc_hq_field_outfitter",
+        "hq_room": "Psychometric Training & Calibration Range",
+        "hq_node_id": "loc_hq_training_range",
         "city_hangout": "Downtown ➔ 24-Hour Arcade & Billiards Hall ➔ Rhythm & Fighting Cabinet Aisles",
         "hangout_node_id": "sub_cabinet_aisles",
         "summary": "Customizes cold-iron ammunition and maintains field suppressors while blasting synthwave in the workshop.",
@@ -148,8 +148,8 @@ PUBLIC_AGENCY_BLUEPRINTS: List[Dict[str, Any]] = [
         "role": "Field Telemetry & Recon Agent",
         "agent_class": "Psychic Resonance Investigator",
         "division": "Signal Intelligence",
-        "hq_room": "Bureau Canteen & Espresso Bar",
-        "hq_node_id": "loc_hq_canteen_cafe",
+        "hq_room": "Occult Forensics & Entity Research Division",
+        "hq_node_id": "loc_hq_research_division",
         "city_hangout": "Seaside & Coastal Beach ➔ Boardwalk Pier & Amusement Strip ➔ End-of-Pier Fishing & Viewing Deck",
         "hangout_node_id": "sub_pier_observation",
         "summary": "Sensitive empath who hears anomalous radio whispers hours before instruments register a breach.",
@@ -170,8 +170,8 @@ PUBLIC_AGENCY_BLUEPRINTS: List[Dict[str, Any]] = [
         "role": "Probationary Forensic Aide",
         "agent_class": "Occult Forensics Analyst",
         "division": "Evidence & Vault Intake",
-        "hq_room": "Main Lobby & Security Hub",
-        "hq_node_id": "loc_hq_main_lobby",
+        "hq_room": "Subterranean Containment & Quarantine Sector",
+        "hq_node_id": "loc_hq_containment_sector",
         "city_hangout": "City Center ➔ Sunken Plaza Galleria ➔ Glass Skywalk Dining Terrace",
         "hangout_node_id": "sub_plaza_terrace",
         "summary": "Sharp-eyed rookie who meticulously tags altered objects and double-checks every containment seal.",
@@ -181,8 +181,8 @@ PUBLIC_AGENCY_BLUEPRINTS: List[Dict[str, Any]] = [
         "role": "Probationary Vanguard Scout",
         "agent_class": "Tactical Breacher",
         "division": "Field Intake Squad",
-        "hq_room": "Tactical Armory & Ordnance Depot",
-        "hq_node_id": "loc_hq_tactical_armory",
+        "hq_room": "Operative Dormitories & Rest Quarters",
+        "hq_node_id": "loc_hq_agent_dormitories",
         "city_hangout": "Suburban Residential District ➔ Neighborhood Park ➔ Tree-Lined Park Entrance Path",
         "hangout_node_id": "sub_park_archway",
         "summary": "Former urban parkour runner drafted into the Bureau after outrunning a spatial distortion hound.",
@@ -228,8 +228,8 @@ PRIVATE_AGENCY_1_BLUEPRINTS: List[Dict[str, Any]] = [
         "role": "Senior Skyline Overwatch Marksman",
         "agent_class": "Overwatch Telemetry Specialist",
         "division": "Orbital Overwatch Unit",
-        "hq_room": "Special Ordnance & Requisition Vault",
-        "hq_node_id": "sub_priv1_armory",
+        "hq_room": "Simulated Breach & Ballistics Calibration Deck",
+        "hq_node_id": "sub_priv1_training",
         "city_hangout": "City Center ➔ Sunken Plaza Galleria ➔ Glass Skywalk Dining Terrace",
         "hangout_node_id": "sub_plaza_terrace",
         "summary": "Unflappable high-altitude sharpshooter networked into orbital OptiLink feeds, calculating spatial refraction across three city blocks.",
@@ -239,8 +239,8 @@ PRIVATE_AGENCY_1_BLUEPRINTS: List[Dict[str, Any]] = [
         "role": "Senior Loss-Prevention Breacher",
         "agent_class": "Heavy Loss-Prevention Vanguard",
         "division": "Vault & Asset Security",
-        "hq_room": "Ballistic Tailoring & Exo-Weave Atelier",
-        "hq_node_id": "sub_priv1_outfitter",
+        "hq_room": "Sub-Level Cryogenic Asset Vault",
+        "hq_node_id": "sub_priv1_vault",
         "city_hangout": "Downtown ➔ Neon Shopping Arcade & Mall ➔ Streetwear & Designer Apparel Boutique",
         "hangout_node_id": "sub_fashion_boutique",
         "summary": "Anchors high-risk containment cordons in Meridian exo-weave plate behind a Titan-series alloy shield.",
@@ -250,8 +250,8 @@ PRIVATE_AGENCY_1_BLUEPRINTS: List[Dict[str, Any]] = [
         "role": "Associate Portfolio Operative",
         "agent_class": "Asset Recovery Operator",
         "division": "Client Retainer Intake",
-        "hq_room": "Atrium Concierge & Biometric Turnstiles",
-        "hq_node_id": "sub_priv1_entrance",
+        "hq_room": "Global Contracts & Telemetry Floor",
+        "hq_node_id": "sub_priv1_dispatch",
         "city_hangout": "Downtown ➔ 24-Hour Arcade & Billiards Hall ➔ Upstairs Smoke-Hazy Billiards Lounge",
         "hangout_node_id": "sub_billiards_lounge",
         "summary": "Fast-track lateral hire under ironclad non-disclosure covenants, chasing high-tier containment commissions toward partner equity.",
@@ -275,8 +275,8 @@ PRIVATE_AGENCY_2_BLUEPRINTS: List[Dict[str, Any]] = [
         "role": "Managing Partner & Master Gunsmith",
         "agent_class": "Close-Quarters Entry Specialist",
         "division": "Tactical Entry & Armory",
-        "hq_room": "Vaulted Armory & Gunsmithing Bench",
-        "hq_node_id": "sub_priv2_armory",
+        "hq_room": "Partner Case Room & Dispatch Bullpen",
+        "hq_node_id": "sub_priv2_dispatch",
         "city_hangout": "City Docks & Harbor ➔ Automated Container Pier ➔ Towering Gantry Crane Operator Cab",
         "hangout_node_id": "sub_pier_gantry",
         "summary": "Seasoned entry tactician and master gunsmith who hand-fits match barrels, tritium sights, and cold-iron loads for every specialist on the roster.",
@@ -308,8 +308,8 @@ PRIVATE_AGENCY_2_BLUEPRINTS: List[Dict[str, Any]] = [
         "role": "Licensed Retainer Investigator",
         "agent_class": "Licensed Field Specialist",
         "division": "Private Client Cases",
-        "hq_room": "Timber-Beam Lounge & Pour-Over Kitchenette",
-        "hq_node_id": "sub_priv2_canteen",
+        "hq_room": "Quiet Standby Bunk & Cedar Locker Room",
+        "hq_node_id": "sub_priv2_quarters",
         "city_hangout": "Downtown ➔ Basement Jazz & Cocktail Bar ➔ Main Cocktail Lounge & Quartet Stage",
         "hangout_node_id": "sub_jazz_lounge",
         "summary": "Discreet field investigator in a tailored wool trenchcoat resolving delicate neighborhood and estate anomalies before headlines break.",
@@ -319,8 +319,8 @@ PRIVATE_AGENCY_2_BLUEPRINTS: List[Dict[str, Any]] = [
         "role": "Associate Investigator & Intake Liaison",
         "agent_class": "Private Case Investigator",
         "division": "Client Intake & Recon",
-        "hq_room": "Brick-Front Vestibule & Security Reception",
-        "hq_node_id": "sub_priv2_entrance",
+        "hq_room": "Anomalous Forensics & Ward Calibration Lab",
+        "hq_node_id": "sub_priv2_research",
         "city_hangout": "University & Parapsychology Campus ➔ Clocktower Archival Library & Rare Stacks ➔ Warded Iron Cage of Pre-Cataclysm Grimoires",
         "hangout_node_id": "sub_uni_forbidden_cage",
         "summary": "Sharp university parapsychology graduate managing client intake, silver-halide evidence logs, and preliminary recon sweeps.",
@@ -817,8 +817,8 @@ STUDENT_SPECIAL_AGENT_BLUEPRINTS: List[Dict[str, Any]] = [
         "club": "Athletic Directorate",
         "clique": "Athletes",
         "primary_node_id": "loc_sophomore_class",
-        "secondary_node_id": "loc_hq_main_lobby",
-        "city_hangout": "Public Anomaly Investigation Agency HQ ➔ Main Lobby & Security Hub",
+        "secondary_node_id": "loc_hq_containment_sector",
+        "city_hangout": "Public Anomaly Investigation Agency HQ ➔ Subterranean Containment & Quarantine Sector",
         "summary": "Sophomore sprinter recruited into the Bureau's youth auxiliary after surviving a commuter-train distortion incident.",
     },
     {
@@ -843,7 +843,7 @@ STUDENT_SPECIAL_AGENT_BLUEPRINTS: List[Dict[str, Any]] = [
         "club": "Journalism & Media",
         "clique": "Popular",
         "primary_node_id": "loc_freshman_class",
-        "secondary_node_id": "sub_priv1_entrance",
+        "secondary_node_id": "sub_priv1_research",
         "city_hangout": "{session_school} ➔ Student Commons & Campus Cafeteria ➔ Central Courtyard",
         "summary": "Poised academy sharpshooter under executive non-disclosure covenants who syncs orbital ballistic feeds between afternoon classes.",
     },
@@ -1658,16 +1658,66 @@ def _build_merged_anomalous_high_school_directory(
     scen_key: str,
     agent_roster: List[Dict[str, Any]],
     player_gender: str = "",
+    *,
+    reuse_existing_dir: bool = False,
 ) -> List[Dict[str, Any]]:
     """
-    Merges the Civilian Campus & Town Directory (`generate_campus_directory`) with the 68 Special Agents
-    (48 Adult Special Agents + 20 Student Special Agents) for `anomalous_high_school`.
-    Ensures civilian records carry explicit `age_group` ("adult" vs "teen"), `standing`, and `anomalous_npc_tag="civilian"`.
+    Merges the student-only High School directory (`generate_campus_directory`) with ONLY the
+    20 Student Special Agents for `anomalous_high_school` (never the 48 Adult Special Agents).
+    When `reuse_existing_dir=True` and `school_directory` already holds the full student roster,
+    reuses those rows instead of regenerating a second non-deterministic name set.
     """
-    from mechanics.characters.rosters.school_roster import generate_campus_directory
-    civilians = generate_campus_directory(session_id, scen_key=scen_key, player_gender=player_gender)
+    from mechanics.characters.rosters.school_roster import NSFW_FACTION_TEMPLATES, generate_campus_directory
+
     agent_names_low = {str(a.get("name") or "").strip().lower() for a in agent_roster}
     agent_ids_low = {str(a.get("npc_id") or "").strip().lower() for a in agent_roster}
+    expected_civ_count = 64 + (len(NSFW_FACTION_TEMPLATES) if scenario_data.is_nsfw_scenario(scen_key) else 0)
+    civilians: List[Dict[str, Any]] = []
+    if reuse_existing_dir and session_id:
+        cur_rows = db.get_school_roster(session_id) or []
+        agent_id_role_pairs = {
+            (
+                str(a.get("npc_id") or "").strip().lower(),
+                str(a.get("role") or "").strip().lower(),
+            )
+            for a in agent_roster
+            if isinstance(a, dict)
+        }
+        synthetic_ids_low: set[str] = set()
+        synthetic_names_low: set[str] = set()
+        try:
+            for fac in (db.get_factions(session_id) or []):
+                for member in (fac.get("leadership_roster") or []):
+                    if not isinstance(member, dict) or not member.get("is_synthetic_officer"):
+                        continue
+                    s_nid = str(member.get("npc_id") or "").strip().lower()
+                    s_nm = str(member.get("name") or "").strip().lower()
+                    if s_nid:
+                        synthetic_ids_low.add(s_nid)
+                    if s_nm:
+                        synthetic_names_low.add(s_nm)
+        except Exception:
+            pass
+        existing_regular = [
+            r for r in cur_rows
+            if isinstance(r, dict)
+            and str(r.get("grade") or "") in ("Freshman", "Sophomore", "Junior", "Senior")
+            and not r.get("is_special_agent")
+            and not r.get("is_student_agent")
+            and (
+                str(r.get("npc_id") or "").strip().lower(),
+                str(r.get("role") or "").strip().lower(),
+            ) not in agent_id_role_pairs
+            and str(r.get("npc_id") or "").strip().lower() not in synthetic_ids_low
+            and str(r.get("name") or "").strip().lower() not in synthetic_names_low
+        ]
+        if len(existing_regular) >= 48:
+            # Prefer canonical unhydrated seeded students over any hydrated extras when capping;
+            # any name collision with agent_names_low is renamed cleanly by the loop below.
+            existing_regular.sort(key=lambda r: int(bool(r.get("is_hydrated"))))
+            civilians = existing_regular[:expected_civ_count]
+    if not civilians:
+        civilians = generate_campus_directory(session_id, scen_key=scen_key, player_gender=player_gender)
 
     merged: List[Dict[str, Any]] = []
     for idx, civ in enumerate(civilians):
@@ -1708,7 +1758,8 @@ def _build_merged_anomalous_high_school_directory(
         item["anomalous_npc_tag"] = "civilian"
         merged.append(item)
 
-    merged.extend(agent_roster)
+    student_agents = [a for a in agent_roster if isinstance(a, dict) and a.get("is_student_agent")]
+    merged.extend(student_agents)
     return merged
 
 
@@ -1716,7 +1767,7 @@ def ensure_anomalous_agent_roster(session_id: int | dict | str | None, scen_key:
     """
     Ensures the Special Agents roster is generated and synced into:
     1. `session['extra']['anomalous_agent_roster']` (48 agents in `anomalous_incursions`; 68 in `anomalous_high_school`)
-    2. `school_directory` (48 agents in `anomalous_incursions`; 156+ merged Civilians + Special Agents in `anomalous_high_school`)
+    2. `school_directory` (0 Adult Special Agents; in `anomalous_high_school` merges regular students + 20 Student Special Agents only)
     3. `factions` table (`leadership_roster` and `members` for each of the 8 Fixed Factions)
     4. `lorebook` (`entity_type='person'`) for faction leaders and Special Agents
     """
@@ -1762,16 +1813,30 @@ def ensure_anomalous_agent_roster(session_id: int | dict | str | None, scen_key:
         if is_hybrid_hs:
             try:
                 cur_dir = db.get_school_roster(session_id) or []
-                if len(cur_dir) < 140:
+                student_agent_ids = {
+                    str(ag.get("npc_id") or ag.get("name") or "").strip().lower().replace(" ", "_")
+                    for ag in existing_roster
+                    if isinstance(ag, dict) and ag.get("is_student_agent")
+                }
+                adult_agent_ids = {
+                    str(ag.get("npc_id") or ag.get("name") or "").strip().lower().replace(" ", "_")
+                    for ag in existing_roster
+                    if isinstance(ag, dict) and ag.get("is_special_agent") and not ag.get("is_student_agent")
+                }
+                cur_ids = {
+                    str(row.get("npc_id") or "").strip().lower()
+                    for row in cur_dir
+                    if isinstance(row, dict) and row.get("npc_id")
+                }
+                missing_student_agents = bool(student_agent_ids - cur_ids)
+                has_adult_agents = bool(adult_agent_ids & cur_ids)
+                if has_adult_agents:
+                    db.delete_school_roster_entries(session_id, sorted(adult_agent_ids & cur_ids))
+                if not cur_dir or missing_student_agents:
                     merged_dir = _build_merged_anomalous_high_school_directory(
-                        session_id, scen_key, existing_roster, player_gender=player_gender
+                        session_id, scen_key, existing_roster, player_gender=player_gender, reuse_existing_dir=True
                     )
                     db.save_school_roster(session_id, merged_dir)
-            except Exception:
-                pass
-        elif was_upgraded:
-            try:
-                db.save_school_roster(session_id, existing_roster)
             except Exception:
                 pass
         prune_unmet_preseeded_special_agents(session_id)
@@ -1786,6 +1851,16 @@ def ensure_anomalous_agent_roster(session_id: int | dict | str | None, scen_key:
     from mechanics.social.factions.factions_engine import get_anomalous_faction_state, infer_anomalous_faction_archetype
     fac_state = get_anomalous_faction_state(session_id)
     player_faction_arch = str(fac_state.get("faction_archetype_key") or "public_agency").strip()
+
+    # Re-entrancy guard: get_anomalous_faction_state -> ensure_starter_factions may have already seeded the roster
+    refreshed_sess = db.get_session(session_id) or {}
+    refreshed_roster = refreshed_sess.get("anomalous_agent_roster") or (
+        refreshed_sess.get("extra", {}).get("anomalous_agent_roster")
+        if isinstance(refreshed_sess.get("extra"), dict)
+        else None
+    )
+    if isinstance(refreshed_roster, list) and len(refreshed_roster) == expected_agent_count:
+        return refreshed_roster
 
     factions = db.get_factions(session_id) or []
     roster = generate_anomalous_special_agents_roster(session_id, scen_key=scen_key, factions=factions, player_gender=player_gender)
@@ -1809,17 +1884,29 @@ def ensure_anomalous_agent_roster(session_id: int | dict | str | None, scen_key:
     # 1. Persist in session extra
     db.update_session(session_id, extra={"anomalous_agent_roster": roster})
 
-    # 2. Save in school_directory table for facility-based ambient presence & directory lookup
-    try:
-        if is_hybrid_hs:
+    # 2. Save in school_directory ONLY for hybrid anomalous_high_school (civilians + 20 student agents; 0 adult agents)
+    if is_hybrid_hs:
+        try:
             merged_dir = _build_merged_anomalous_high_school_directory(
-                session_id, scen_key, roster, player_gender=player_gender
+                session_id, scen_key, roster, player_gender=player_gender, reuse_existing_dir=True
             )
+            adult_ids = {
+                str(ag.get("npc_id") or "").strip().lower()
+                for ag in roster
+                if isinstance(ag, dict) and ag.get("is_special_agent") and not ag.get("is_student_agent") and ag.get("npc_id")
+            }
+            if adult_ids:
+                existing_ids = {
+                    str(row.get("npc_id") or "").strip().lower()
+                    for row in (db.get_school_roster(session_id) or [])
+                    if isinstance(row, dict) and row.get("npc_id")
+                }
+                stale_adult_overlap = sorted(adult_ids & existing_ids)
+                if stale_adult_overlap:
+                    db.delete_school_roster_entries(session_id, stale_adult_overlap)
             db.save_school_roster(session_id, merged_dir)
-        else:
-            db.save_school_roster(session_id, roster)
-    except Exception:
-        pass
+        except Exception:
+            pass
 
     # 3. Sync each faction's leadership_roster and members list with its real Special Agents
     player_faction_id = player_faction_arch
@@ -2261,8 +2348,11 @@ def evaluate_anomalous_companion_recruitment(
                     "mp": hydrated["mp"],
                     "max_mp": hydrated["max_mp"],
                     "level": hydrated["level"],
+                    "intrinsic_level": hydrated.get("intrinsic_level", hydrated["level"]),
                     "stats": hydrated["stats"],
+                    "intrinsic_stats": hydrated.get("intrinsic_stats", hydrated["stats"]),
                     "weapon_profile": hydrated["weapon_profile"],
+                    "armor_profile": hydrated.get("armor_profile", {}),
                     "reason": f"Despite Syndicate stigma, {npc_name} agreed to accompany you beyond the veil (Affinity {affinity_score} >= 60, 0G).",
                 }
             return {
@@ -2306,8 +2396,11 @@ def evaluate_anomalous_companion_recruitment(
                     "mp": hydrated["mp"],
                     "max_mp": hydrated["max_mp"],
                     "level": hydrated["level"],
+                    "intrinsic_level": hydrated.get("intrinsic_level", hydrated["level"]),
                     "stats": hydrated["stats"],
+                    "intrinsic_stats": hydrated.get("intrinsic_stats", hydrated["stats"]),
                     "weapon_profile": hydrated["weapon_profile"],
+                    "armor_profile": hydrated.get("armor_profile", {}),
                     "reason": f"Sanctuary resident {npc_name} recognized your communion{' via an active Folklore Pact' if has_folk_pact else ''} and agreed to accompany you (Affinity {affinity_score}/{req_aff}, 0G).",
                 }
             pact_hint = " (eases to 20 with an active Folklore Patron Pact)"
@@ -2338,8 +2431,11 @@ def evaluate_anomalous_companion_recruitment(
                 "mp": hydrated["mp"],
                 "max_mp": hydrated["max_mp"],
                 "level": hydrated["level"],
+                "intrinsic_level": hydrated.get("intrinsic_level", hydrated["level"]),
                 "stats": hydrated["stats"],
+                "intrinsic_stats": hydrated.get("intrinsic_stats", hydrated["stats"]),
                 "weapon_profile": hydrated["weapon_profile"],
+                "armor_profile": hydrated.get("armor_profile", {}),
                 "reason": f"Befriended sanctuary ally {npc_name} agreed to accompany you beyond the veil (0G).",
             }
         return {
@@ -2402,8 +2498,11 @@ def evaluate_anomalous_companion_recruitment(
         "mp": hydrated["mp"],
         "max_mp": hydrated["max_mp"],
         "level": hydrated["level"],
+        "intrinsic_level": hydrated.get("intrinsic_level", hydrated["level"]),
         "stats": hydrated["stats"],
+        "intrinsic_stats": hydrated.get("intrinsic_stats", hydrated["stats"]),
         "weapon_profile": hydrated["weapon_profile"],
+        "armor_profile": hydrated.get("armor_profile", {}),
     }
 
     # Schedule-Aware Companion Gate for Anomalous High School (Weekdays 08:00-15:00)

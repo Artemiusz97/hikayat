@@ -420,6 +420,7 @@ def get_scenario_starter_factions(scenario: str, is_nsfw: bool = False, hash_val
                 "name": corp1,
                 "hierarchy_template": "corpo",
                 "category": "corpo",
+                "hq_node_id": "loc_corp_tower",
                 "hq_location_id": "Corporate Plaza Tower",
                 "notes": "A multi-trillion credit megacorporation controlling military cyberware, drone surveillance, and urban real estate."
             },
@@ -427,6 +428,7 @@ def get_scenario_starter_factions(scenario: str, is_nsfw: bool = False, hash_val
                 "name": corp2,
                 "hierarchy_template": "corpo",
                 "category": "corpo",
+                "hq_node_id": "loc_trauma_clinic_uptown",
                 "hq_location_id": "Biotech Research Complex",
                 "notes": "A premier neuro-engineering and medical biotechnology conglomerate with immense political influence."
             },
@@ -434,6 +436,7 @@ def get_scenario_starter_factions(scenario: str, is_nsfw: bool = False, hash_val
                 "name": syn,
                 "hierarchy_template": "syndicate",
                 "category": "syndicate",
+                "hq_node_id": "loc_nightclub",
                 "hq_location_id": "Subnet Data Haven",
                 "notes": "An underground netrunner syndicate fighting corporate data monopolies and surveillance grids."
             },
@@ -441,6 +444,7 @@ def get_scenario_starter_factions(scenario: str, is_nsfw: bool = False, hash_val
                 "name": gang,
                 "hierarchy_template": "delinquents",
                 "category": "delinquents",
+                "hq_node_id": "loc_neon_alley",
                 "hq_location_id": "Neon Alley Hideout",
                 "notes": "A heavily augmented street gang running the lower district black markets and smuggling corridors."
             }
@@ -456,6 +460,7 @@ def get_scenario_starter_factions(scenario: str, is_nsfw: bool = False, hash_val
                 "name": guild,
                 "hierarchy_template": "guild",
                 "category": "guild",
+                "hq_node_id": "loc_mechanist_vaults",
                 "hq_location_id": "Grand Aether Observatory",
                 "notes": "The premier society of steam mechanists, dirigible captains, and clockwork inventors."
             },
@@ -463,6 +468,7 @@ def get_scenario_starter_factions(scenario: str, is_nsfw: bool = False, hash_val
                 "name": luddite,
                 "hierarchy_template": "delinquents",
                 "category": "delinquents",
+                "hq_node_id": "loc_furnace_complex",
                 "hq_location_id": "Abandoned Boiler Cellar",
                 "notes": "A radical anti-automation movement protesting mechanization and industrial boiler smog."
             },
@@ -470,6 +476,7 @@ def get_scenario_starter_factions(scenario: str, is_nsfw: bool = False, hash_val
                 "name": union,
                 "hierarchy_template": "syndicate",
                 "category": "syndicate",
+                "hq_node_id": "loc_automaton_yard",
                 "hq_location_id": "Foundry Workers Hall",
                 "notes": "An organized labor confederation representing steamfitters, smelters, and locomotive workers."
             }
@@ -485,6 +492,7 @@ def get_scenario_starter_factions(scenario: str, is_nsfw: bool = False, hash_val
                 "name": settle,
                 "hierarchy_template": "settlement",
                 "category": "settlement",
+                "hq_node_id": "loc_scavenger_bazaar",
                 "hq_location_id": "Fortified Water Well Central",
                 "notes": "A fortified survivor bastion organized around clean water, scrap defense, and agriculture."
             },
@@ -492,6 +500,7 @@ def get_scenario_starter_factions(scenario: str, is_nsfw: bool = False, hash_val
                 "name": raider,
                 "hierarchy_template": "delinquents",
                 "category": "delinquents",
+                "hq_node_id": "loc_gladiator_pit",
                 "hq_location_id": "Scrapyard Stronghold",
                 "notes": "A ruthless motorized warband plundering scrap, fuel, and supplies along the wasteland highways."
             },
@@ -499,6 +508,7 @@ def get_scenario_starter_factions(scenario: str, is_nsfw: bool = False, hash_val
                 "name": trader,
                 "hierarchy_template": "guild",
                 "category": "guild",
+                "hq_node_id": "loc_red_rocket_truckstop",
                 "hq_location_id": "Trading Post Crossroads",
                 "notes": "A network of roaming traders bartering ammunition, salvaged pre-war tech, and water rations."
             }
@@ -514,6 +524,7 @@ def get_scenario_starter_factions(scenario: str, is_nsfw: bool = False, hash_val
                 "name": fleet,
                 "hierarchy_template": "corpo",
                 "category": "corpo",
+                "hq_node_id": "loc_station_promenade",
                 "hq_location_id": "Orbital Command Station",
                 "notes": "The central fleet command managing interstellar jumpgates, orbital defense, and system patrols."
             },
@@ -521,6 +532,7 @@ def get_scenario_starter_factions(scenario: str, is_nsfw: bool = False, hash_val
                 "name": miners,
                 "hierarchy_template": "syndicate",
                 "category": "syndicate",
+                "hq_node_id": "loc_asteroid_colony",
                 "hq_location_id": "Asteroid Belt Outpost",
                 "notes": "An independent guild of deep space asteroid miners and planetary prospectors."
             },
@@ -528,12 +540,105 @@ def get_scenario_starter_factions(scenario: str, is_nsfw: bool = False, hash_val
                 "name": pirates,
                 "hierarchy_template": "delinquents",
                 "category": "delinquents",
+                "hq_node_id": "loc_claim_beacon_wreck",
                 "hq_location_id": "Hidden Nebula Base",
                 "notes": "A notorious syndicate of space corsairs and starship raiders targeting unescorted freighters."
             }
         ])
 
-    # 6. Fantasy / Dark Fantasy / Isekai (Default)
+    # 5.5 Slice of Life (contemporary district circles)
+    elif scenario_data.has_tag(scen_key, "slice_of_life") or "slice_of_life" in scen_key.lower():
+        factions.extend([
+            {
+                "name": "Arcade Row Merchants Association",
+                "hierarchy_template": "merchant",
+                "category": "merchant",
+                "hq_node_id": "loc_sol_roastery",
+                "hq_location_id": "Roastery & Artisanal Café",
+                "notes": "Neighborhood café roasters, booksellers, and shopkeepers coordinating street festivals and shared storefront upkeep."
+            },
+            {
+                "name": "Bayfront Creative Co-op",
+                "hierarchy_template": "guild",
+                "category": "guild",
+                "hq_node_id": "loc_sol_cowork_loft",
+                "hq_location_id": "Creative Studio & Co-Working Loft",
+                "notes": "An independent collective of freelance designers, photographers, and indie musicians sharing loft studio space."
+            },
+            {
+                "name": "Harborfront Boxing & Athletics Association",
+                "hierarchy_template": "guild",
+                "category": "guild",
+                "hq_node_id": "loc_sol_boxing_gym",
+                "hq_location_id": "Neighborhood Boxing & Martial Arts Gym",
+                "notes": "A gritty community gym hosting amateur sparring nights, youth mentoring, and district charity bouts."
+            }
+        ])
+
+    # 5.8 Dark Fantasy
+    elif scenario_data.has_tag(scen_key, "dark_fantasy") or scenario_data.has_tag(scen_key, "grimdark"):
+        guild_name = _unique_name("guild", "dark_fantasy")
+        clergy_name = _unique_name("order", "dark_fantasy")
+        inquisition_name = _unique_name("order", "dark_fantasy")
+        factions.extend([
+            {
+                "name": guild_name,
+                "hierarchy_template": "guild",
+                "category": "guild",
+                "hq_node_id": "loc_grim_tavern",
+                "hq_location_id": "The Weeping Hound Tavern",
+                "notes": "A scarred coalition of bounty hunters, grave-robbers, and sellswords trading contracts over watered ale."
+            },
+            {
+                "name": clergy_name,
+                "hierarchy_template": "order",
+                "category": "order",
+                "hq_node_id": "loc_stained_nave",
+                "hq_location_id": "Shattered Stained-Glass Nave",
+                "notes": "An austere order of vigil priests and relic-keepers tending cursed wards beneath broken rose glass."
+            },
+            {
+                "name": inquisition_name,
+                "hierarchy_template": "order",
+                "category": "order",
+                "hq_node_id": "loc_dungeon_keep",
+                "hq_location_id": "Torturer's Dungeon Keep",
+                "notes": "The iron-fisted inquisitorial garrison enforcing curfews, plague edicts, and witch trials from the Black-Iron Citadel."
+            }
+        ])
+
+    # 5.9 Isekai Fantasy
+    elif scenario_data.has_tag(scen_key, "isekai") or scenario_data.has_tag(scen_key, "isekai_fantasy"):
+        arcane = _unique_name("order", "isekai_fantasy")
+        knights = _unique_name("order", "isekai_fantasy")
+        factions.extend([
+            {
+                "name": "Adventurers Guild",
+                "hierarchy_template": "guild",
+                "category": "guild",
+                "hq_node_id": "loc_guild_hall_isekai",
+                "hq_location_id": "Guildmaster's Hall",
+                "notes": "The central hub for mercenary contracts, monster bounties, and dungeon exploration."
+            },
+            {
+                "name": arcane,
+                "hierarchy_template": "order",
+                "category": "order",
+                "hq_node_id": "loc_elven_sanctuary_isekai",
+                "hq_location_id": "High Arcane Spire",
+                "notes": "An ancient circle of leyline mages, spirit scholars, and sanctuary wardens preserving magical equilibrium."
+            },
+            {
+                "name": knights,
+                "hierarchy_template": "order",
+                "category": "order",
+                "hq_node_id": "loc_summoning_chamber",
+                "hq_location_id": "Citadel of the Sunlit Keep",
+                "notes": "A royal chivalric order guarding the summoning cathedral and defending the realm against demonic incursions."
+            }
+        ])
+
+    # 6. Fantasy (Default)
     else:
         arcane = _unique_name("order", scen_key if scen_key in _DATA else "fantasy")
         knights = _unique_name("order", scen_key if scen_key in _DATA else "fantasy")
@@ -541,6 +646,7 @@ def get_scenario_starter_factions(scenario: str, is_nsfw: bool = False, hash_val
             "name": "Adventurers Guild",
             "hierarchy_template": "guild",
             "category": "guild",
+            "hq_node_id": "loc_guild_hall",
             "hq_location_id": "Guildmaster's Hall",
             "notes": "The central hub for mercenary contracts, monster bounties, and dungeon exploration."
         })
@@ -548,6 +654,7 @@ def get_scenario_starter_factions(scenario: str, is_nsfw: bool = False, hash_val
             "name": arcane,
             "hierarchy_template": "order",
             "category": "order",
+            "hq_node_id": "loc_forest_outpost",
             "hq_location_id": "High Arcane Spire",
             "notes": "An ancient order of mages, scholars, and spellcraft researchers maintaining magical equilibrium."
         })
@@ -555,6 +662,7 @@ def get_scenario_starter_factions(scenario: str, is_nsfw: bool = False, hash_val
             "name": knights,
             "hierarchy_template": "order",
             "category": "order",
+            "hq_node_id": "loc_imperial_palace",
             "hq_location_id": "Citadel of the Sunlit Keep",
             "notes": "A righteous chivalric order sworn to protect the realm, defend the weak, and enforce the law."
         })

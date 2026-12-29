@@ -235,6 +235,95 @@ def resolve_tag_keys(raw_input: str | list[str] | None) -> list[str]:
     return resolved if resolved else [DEFAULT_SCENARIO]
 
 
+MAGIC_ENABLED_TAGS: frozenset[str] = frozenset({
+    "fantasy",
+    "isekai",
+    "urban_fantasy",
+    "steampunk",
+})
+
+NON_MAGIC_SCENARIO_KEYS: frozenset[str] = frozenset({
+    "sci_fi",
+    "cyberpunk",
+    "nuclear_post_apocalypse",
+    "high_school_drama",
+    "nsfw_high_school_drama",
+    "furry_high_school_drama",
+    "nsfw_furry_high_school_drama",
+    "slice_of_life",
+})
+
+MAGIC_SCENARIO_KEYS: frozenset[str] = frozenset({
+    "fantasy",
+    "dark_fantasy",
+    "isekai_fantasy",
+    "nsfw_isekai_fantasy",
+    "urban_fantasy",
+    "steampunk",
+    "anomalous_incursions",
+    "nsfw_gore_anomalous_incursions",
+    "furry_anomalous_incursions",
+    "nsfw_furry_gore_anomalous_incursions",
+    "anomalous_high_school",
+    "nsfw_gore_anomalous_high_school",
+    "furry_anomalous_high_school",
+    "nsfw_furry_gore_anomalous_high_school",
+})
+
+
+def is_magic_enabled_scenario(scenario_or_key: dict | str | None) -> bool:
+    """Return True if magical, aetheric, or anomalous enhancements are enabled in this scenario."""
+    if not scenario_or_key:
+        return True
+
+    if isinstance(scenario_or_key, dict):
+        if scenario_or_key.get("is_combinator") or scenario_or_key.get("combinator_genres"):
+            raw_comb_tags = scenario_or_key.get("tags") or scenario_or_key.get("combinator_genres")
+            if raw_comb_tags:
+                resolved_comb = resolve_tag_keys(raw_comb_tags)
+                return any(t in MAGIC_ENABLED_TAGS for t in resolved_comb)
+        dict_key = str(scenario_or_key.get("key") or scenario_or_key.get("scenario") or "").strip().lower()
+        base_key = str(scenario_or_key.get("base_scenario") or "").strip().lower()
+        for cand_key in (dict_key, base_key):
+            if cand_key in NON_MAGIC_SCENARIO_KEYS:
+                return False
+            if cand_key in MAGIC_SCENARIO_KEYS:
+                return True
+        raw_tags = scenario_or_key.get("tags")
+        if raw_tags:
+            resolved_tags = resolve_tag_keys(raw_tags)
+            return any(t in MAGIC_ENABLED_TAGS for t in resolved_tags)
+        if dict_key:
+            return is_magic_enabled_scenario(dict_key)
+        return True
+
+    raw = str(scenario_or_key).strip().lower()
+    if not raw or raw in _NULL_SCENARIO_STRINGS:
+        return True
+    if raw in NON_MAGIC_SCENARIO_KEYS:
+        return False
+    if raw in MAGIC_SCENARIO_KEYS:
+        return True
+
+    aliased = COMMON_SCENARIO_ALIASES.get(raw)
+    if aliased in NON_MAGIC_SCENARIO_KEYS:
+        return False
+    if aliased in MAGIC_SCENARIO_KEYS:
+        return True
+
+    if raw.startswith("custom_combinator_"):
+        resolved_tags = resolve_tag_keys(raw[len("custom_combinator_"):])
+        return any(t in MAGIC_ENABLED_TAGS for t in resolved_tags)
+
+    resolved_key = resolve_scenario_key(raw)
+    if resolved_key in NON_MAGIC_SCENARIO_KEYS:
+        return False
+    if resolved_key in MAGIC_SCENARIO_KEYS:
+        return True
+    tags = get_scenario_tags(resolved_key)
+    return any(t in MAGIC_ENABLED_TAGS for t in tags)
+
+
 def find_matching_preset_scenario(tag_keys: list[str]) -> str | None:
     """If the given set of tag keys exactly matches a preset scenario's tags, return the preset scenario key."""
     scenarios = load_scenarios()
@@ -694,16 +783,47 @@ def _hook_matches_faction(h_entry: Any, norm_fac: str) -> bool:
     return h_fac == norm_fac or norm_fac in h_facs
 
 
+_HOOK_ARCHETYPE_ALIASES: dict[str, str] = {
+    "hub_launchpad": "hub_launchpad",
+    "open_hub": "hub_launchpad",
+    "in_media_res": "in_media_res",
+    "high_stakes": "in_media_res",
+    "delve_threshold": "delve_threshold",
+    "delve": "delve_threshold",
+}
+
+_HOOK_TEMPLATE_TOKEN_RE = re.compile(r"\{[^{}]*\}")
+
+
+def _strip_hook_ui_tokens(text: Any) -> str:
+    """Remove template placeholders and stray braces so UI summaries stay token-free."""
+    raw = str(text or "")
+    if "{" not in raw and "}" not in raw:
+        return raw.strip()
+    cleaned = _HOOK_TEMPLATE_TOKEN_RE.sub("", raw).replace("{", "").replace("}", "")
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
+    return cleaned.strip("➔").strip()
+
+
+def _is_mature_only_hook(entry: Any) -> bool:
+    """Return True when a starting hook entry is marked `mature_only`."""
+    return isinstance(entry, dict) and bool(entry.get("mature_only"))
+
+
 def _localize_starting_hook_summary(
     entry: dict[str, Any],
     *,
     lang: str = "en",
     source_genre: str | None = None,
+    scenario_key: str = "",
 ) -> dict[str, Any]:
-    """Return a spoiler-light, UI-safe localized summary dict for a starting hook."""
+    """Return a spoiler-free, UI-safe localized 10-key summary dict for a starting hook."""
+    from mechanics.narrative.hooks import SPOILER_HOOK_KEYS, extract_hook_feature_badges
+
     code = normalize_locale_code(lang)
     title = str(entry.get("title") or "").strip()
     teaser = str(entry.get("teaser") or "").strip()
+    preview_location = str(entry.get("preview_location") or "").strip()
     if code != "en":
         loc = (entry.get("locales") or {}).get(code)
         if isinstance(loc, dict):
@@ -711,6 +831,12 @@ def _localize_starting_hook_summary(
                 title = str(loc["title"]).strip()
             if loc.get("teaser"):
                 teaser = str(loc["teaser"]).strip()
+            if loc.get("preview_location"):
+                preview_location = str(loc["preview_location"]).strip()
+
+    title = _strip_hook_ui_tokens(title)
+    teaser = _strip_hook_ui_tokens(teaser)
+    preview_location = _strip_hook_ui_tokens(preview_location)
 
     starting_min = entry.get("starting_minute")
     if starting_min is not None:
@@ -719,7 +845,14 @@ def _localize_starting_hook_summary(
         except (TypeError, ValueError):
             starting_min = None
 
-    return {
+    eff_scen_key = str(scenario_key or source_genre or "").strip()
+    feature_badges = extract_hook_feature_badges(
+        entry,
+        scenario_key=eff_scen_key,
+        is_non_combat=is_non_combat_scenario(eff_scen_key) if eff_scen_key else False,
+    )
+
+    summary = {
         "id": str(entry.get("id") or ""),
         "archetype": str(entry.get("archetype") or "hub_launchpad"),
         "title": title,
@@ -728,7 +861,10 @@ def _localize_starting_hook_summary(
         "time_label": _format_hook_time_label(starting_min),
         "faction": entry.get("faction"),
         "source_genre": source_genre,
+        "preview_location": preview_location,
+        "feature_badges": feature_badges,
     }
+    return {k: v for k, v in summary.items() if k not in SPOILER_HOOK_KEYS}
 
 
 def _resolve_hook_scenario_context(
@@ -888,21 +1024,33 @@ def list_starting_hooks(
     tags: list[str] | str | None = None,
     faction_key: str | None = None,
     lang: str = "en",
+    is_child: bool = False,
 ) -> list[dict]:
-    """Return UI-safe, spoiler-light localized starting hook summaries for a scenario or custom tag pool."""
-    _, _, raw_pool = _resolve_hook_scenario_context(scenario, tags=tags)
+    """Return UI-safe, spoiler-free localized starting hook summaries for a scenario or custom tag pool."""
+    _, scen_key, raw_pool = _resolve_hook_scenario_context(scenario, tags=tags)
     norm_fac = _normalize_hook_faction_key(faction_key)
     if norm_fac:
         has_faction_hooks = any(h.get("faction") or h.get("factions") for h, _ in raw_pool)
         if has_faction_hooks:
             raw_pool = [(h, sg) for h, sg in raw_pool if _hook_matches_faction(h, norm_fac)]
-    return [_localize_starting_hook_summary(h, lang=lang, source_genre=sg) for h, sg in raw_pool]
+    if is_child:
+        raw_pool = [(h, sg) for h, sg in raw_pool if not _is_mature_only_hook(h)]
+    return [
+        _localize_starting_hook_summary(
+            h,
+            lang=lang,
+            source_genre=sg,
+            scenario_key=(sg or scen_key) if scen_key == "all" else scen_key,
+        )
+        for h, sg in raw_pool
+    ]
 
 
 def list_faction_starting_hooks(
     scenario: dict | str | None,
     *,
     lang: str = "en",
+    is_child: bool = False,
 ) -> dict[str, list[dict]]:
     """Return per-faction starting hook lists for Anomalous scenarios (all 7 adult factions + student_freelancer for Anomalous High)."""
     if not is_anomalous_incursions_scenario(scenario):
@@ -911,7 +1059,7 @@ def list_faction_starting_hooks(
     if is_anomalous_high_school_scenario(scenario):
         faction_keys.append("student_freelancer")
     return {
-        f_key: list_starting_hooks(scenario, faction_key=f_key, lang=lang)
+        f_key: list_starting_hooks(scenario, faction_key=f_key, lang=lang, is_child=is_child)
         for f_key in faction_keys
     }
 
@@ -923,6 +1071,7 @@ def get_dynamic_starting_hook(
     faction_key: str | None = None,
     preferred_location: str | None = None,
     hook_id: str | None = None,
+    is_child: bool = False,
 ) -> dict:
     """Selects a map-anchored starting hook from active scenario or genre tags, supporting explicit `hook_id` selection.
 
@@ -932,7 +1081,8 @@ def get_dynamic_starting_hook(
     - delve_threshold: Frontier / Ruin Threshold (Expedition / Scouting / Multi-Chamber Delves)
 
     Guarantees that the starting location is anchored directly to a seeded location on the world map.
-    Returns a dict with archetype, hook_text, suggested_location, directive, hook_id, and is_explicit_hook.
+    Returns a dict with archetype, hook_text, suggested_location, directive, hook_id, is_explicit_hook,
+    and full normalized blueprint metadata for downstream hydration.
     """
     scen_dict, scen_key, raw_pool = _resolve_hook_scenario_context(scenario)
     unfiltered_hooks = [h for h, _ in raw_pool]
@@ -947,12 +1097,21 @@ def get_dynamic_starting_hook(
         allowed_for_explicit = unfiltered_hooks
         candidate_hooks = unfiltered_hooks
 
+    if is_child:
+        allowed_for_explicit = [h for h in allowed_for_explicit if not _is_mature_only_hook(h)]
+        candidate_hooks = [h for h in candidate_hooks if not _is_mature_only_hook(h)]
+
     clean_hook_id = str(hook_id or "").strip()
+    clean_hook_low = clean_hook_id.lower()
     is_explicit_hook = False
     chosen_entry = None
     chosen_archetype = None
+    requested_archetype: str | None = None
 
-    if clean_hook_id and clean_hook_id.lower() not in ("random", "none", "null", "undefined"):
+    if clean_hook_low.startswith("random:"):
+        arch_token = clean_hook_low.split(":", 1)[1].strip()
+        requested_archetype = _HOOK_ARCHETYPE_ALIASES.get(arch_token)
+    elif clean_hook_id and clean_hook_low not in ("random", "none", "null", "undefined"):
         for cand in allowed_for_explicit:
             if str(cand.get("id") or "").strip() == clean_hook_id:
                 chosen_entry = cand
@@ -971,6 +1130,10 @@ def get_dynamic_starting_hook(
 
     available_archetypes = [arch for arch, pool in archetype_pools.items() if pool]
 
+    from mechanics.narrative.hooks import (
+        is_hook_node_hidden_or_off_primary_realm,
+        resolve_hook_location_node_tuple,
+    )
     from mechanics.world.locations import get_archetype_starting_location, resolve_session_location_tokens
 
     if not available_archetypes and chosen_entry is None:
@@ -987,6 +1150,18 @@ def get_dynamic_starting_hook(
             "hook_id": "",
             "is_explicit_hook": False,
             "archetype": chosen_archetype,
+            "title": "",
+            "teaser": "",
+            "preview_location": "",
+            "location_node_id": None,
+            "mature_only": False,
+            "weather_policy": "live",
+            "weather_bias": None,
+            "holding_policy": "scene_prop",
+            "cast_slots": [],
+            "social_seeds": None,
+            "tactical_setup": None,
+            "codex_seed": None,
             "hook_text": f"Begin {fallback_hook}.",
             "suggested_location": resolved_location,
             "directive": "Open Hub Exploration: Establish ambient surroundings, present NPCs, and open choices.",
@@ -999,8 +1174,30 @@ def get_dynamic_starting_hook(
         }
 
     if chosen_entry is None:
-        chosen_archetype = random.choice(available_archetypes)
-        chosen_pool = archetype_pools[chosen_archetype]
+        random_pool_source = candidate_hooks
+        if session_id and int(session_id or 0) > 0:
+            visible_hooks = [
+                h
+                for h in candidate_hooks
+                if not is_hook_node_hidden_or_off_primary_realm(int(session_id), h.get("location_node_id"))
+            ]
+            if visible_hooks:
+                random_pool_source = visible_hooks
+        rand_arch_pools: dict[str, list[dict]] = {"hub_launchpad": [], "in_media_res": [], "delve_threshold": []}
+        for h in random_pool_source:
+            arch_r = h.get("archetype", "hub_launchpad")
+            if arch_r in rand_arch_pools:
+                rand_arch_pools[arch_r].append(h)
+            else:
+                rand_arch_pools["hub_launchpad"].append(h)
+        rand_available = [arch_r for arch_r, pool_r in rand_arch_pools.items() if pool_r]
+        if requested_archetype and rand_arch_pools.get(requested_archetype):
+            chosen_archetype = requested_archetype
+        elif rand_available:
+            chosen_archetype = random.choice(rand_available)
+        else:
+            chosen_archetype = random.choice(available_archetypes)
+        chosen_pool = rand_arch_pools.get(chosen_archetype) or archetype_pools[chosen_archetype]
         if preferred_location and chosen_pool:
             norm_pref = str(preferred_location).strip().lower()
             for cand in chosen_pool:
@@ -1011,20 +1208,28 @@ def get_dynamic_starting_hook(
                     break
         if not chosen_entry:
             chosen_entry = random.choice(chosen_pool)
-    
-    # Resolve guaranteed-valid map location from session's seeded map
-    loc_hint = chosen_entry.get("suggested_location", "") or chosen_entry.get("location_hint", "")
-    if loc_hint:
-        loc_hint = resolve_session_location_tokens(session_id=session_id, template=loc_hint, scenario_key=scen_key, char_name=char_name)
-    z, p, s = get_archetype_starting_location(
-        session_id=session_id,
-        scenario_key=scen_key,
-        archetype=chosen_archetype,
-        char_name=char_name,
-        preferred_hint=loc_hint or preferred_location
-    )
-    resolved_location = f"{z} ➔ {p} ➔ {s}"
-    
+
+    # Prefer exact seeded `location_node_id` before falling back to fuzzy location hints
+    explicit_node_id = str(chosen_entry.get("location_node_id") or "").strip() or None
+    loc_tuple = None
+    if session_id and explicit_node_id:
+        loc_tuple = resolve_hook_location_node_tuple(session_id, explicit_node_id)
+
+    if loc_tuple is not None:
+        z, p, s, resolved_location = loc_tuple
+    else:
+        loc_hint = chosen_entry.get("suggested_location", "") or chosen_entry.get("location_hint", "")
+        if loc_hint:
+            loc_hint = resolve_session_location_tokens(session_id=session_id, template=loc_hint, scenario_key=scen_key, char_name=char_name)
+        z, p, s = get_archetype_starting_location(
+            session_id=session_id,
+            scenario_key=scen_key,
+            archetype=chosen_archetype,
+            char_name=char_name,
+            preferred_hint=loc_hint or preferred_location
+        )
+        resolved_location = f"{z} ➔ {p} ➔ {s}"
+
     hook_str = chosen_entry.get("hook", "")
     hook_str = hook_str.replace("{starting_zone}", z).replace("{starting_primary}", p).replace("{starting_sub}", s).replace("{starting_location}", resolved_location)
     hook_str = resolve_session_location_tokens(session_id=session_id, template=hook_str, scenario_key=scen_key, char_name=char_name)
@@ -1033,7 +1238,7 @@ def get_dynamic_starting_hook(
         hook_text = f"Begin {hook_str}."
     else:
         hook_text = hook_str
-        
+
     directive = chosen_entry.get("directive", "")
     if not directive:
         if chosen_archetype == "hub_launchpad":
@@ -1060,17 +1265,23 @@ def get_dynamic_starting_hook(
     scheduled_roles = chosen_entry.get("scheduled_roles", [])
     if isinstance(scheduled_roles, str):
         scheduled_roles = [scheduled_roles]
-    elif not isinstance(scheduled_roles, list):
+    elif isinstance(scheduled_roles, list):
+        scheduled_roles = copy.deepcopy(scheduled_roles)
+    else:
         scheduled_roles = []
 
     initial_physical_state = chosen_entry.get("initial_physical_state") or {}
     if not isinstance(initial_physical_state, dict):
         initial_physical_state = {}
+    else:
+        initial_physical_state = copy.deepcopy(initial_physical_state)
 
     starting_prop = chosen_entry.get("starting_prop")
     if isinstance(starting_prop, str):
         starting_prop = {"name": starting_prop, "item_type": "tool", "effect": ""}
-    elif not isinstance(starting_prop, dict):
+    elif isinstance(starting_prop, dict):
+        starting_prop = copy.deepcopy(starting_prop)
+    else:
         starting_prop = None
 
     visual_cues = chosen_entry.get("visual_cues", "")
@@ -1078,20 +1289,39 @@ def get_dynamic_starting_hook(
         visual_cues = visual_cues.replace("{starting_zone}", z).replace("{starting_primary}", p).replace("{starting_sub}", s).replace("{starting_location}", resolved_location)
         visual_cues = resolve_session_location_tokens(session_id=session_id, template=visual_cues, scenario_key=scen_key, char_name=char_name)
 
-    return {
+    weather_policy = str(chosen_entry.get("weather_policy") or "").strip().lower() or "live"
+    default_holding = "scene_prop" if chosen_archetype == "hub_launchpad" else "weapon_or_prop"
+    holding_policy = str(chosen_entry.get("holding_policy") or "").strip().lower() or default_holding
+
+    result = {
         "hook_id": str(chosen_entry.get("id") or ""),
         "is_explicit_hook": is_explicit_hook,
         "archetype": chosen_archetype,
+        "title": str(chosen_entry.get("title") or "").strip(),
+        "teaser": str(chosen_entry.get("teaser") or "").strip(),
+        "preview_location": _strip_hook_ui_tokens(chosen_entry.get("preview_location") or ""),
+        "location_node_id": explicit_node_id,
+        "mature_only": bool(chosen_entry.get("mature_only")),
+        "weather_policy": weather_policy,
+        "weather_bias": copy.deepcopy(chosen_entry.get("weather_bias")) if isinstance(chosen_entry.get("weather_bias"), dict) else None,
+        "holding_policy": holding_policy,
+        "cast_slots": copy.deepcopy(chosen_entry.get("cast_slots")) if isinstance(chosen_entry.get("cast_slots"), list) else [],
+        "social_seeds": copy.deepcopy(chosen_entry.get("social_seeds")) if isinstance(chosen_entry.get("social_seeds"), dict) else None,
+        "tactical_setup": copy.deepcopy(chosen_entry.get("tactical_setup")) if isinstance(chosen_entry.get("tactical_setup"), dict) else None,
+        "codex_seed": copy.deepcopy(chosen_entry.get("codex_seed")) if isinstance(chosen_entry.get("codex_seed"), dict) else None,
         "hook_text": hook_text,
         "suggested_location": resolved_location,
         "directive": directive,
         "starting_minute": starting_min,
         "focal_point": focal_point_str,
-        "scheduled_roles": list(scheduled_roles),
-        "initial_physical_state": dict(initial_physical_state),
-        "starting_prop": dict(starting_prop) if isinstance(starting_prop, dict) else starting_prop,
+        "scheduled_roles": scheduled_roles,
+        "initial_physical_state": initial_physical_state,
+        "starting_prop": starting_prop,
         "visual_cues": visual_cues,
     }
+    if chosen_entry.get("faction"):
+        result["faction"] = str(chosen_entry["faction"]).strip()
+    return result
 
 
 def get_dynamic_starting_environment(scenario: dict | str | None, session_id: int = 0, char_name: str = "") -> str:

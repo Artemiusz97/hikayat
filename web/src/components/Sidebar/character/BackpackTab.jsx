@@ -7,6 +7,8 @@ import {
   Camera,
   Check,
   FlaskConical,
+  Gift,
+  HeartHandshake,
   Package,
   Shield,
   Skull,
@@ -21,9 +23,11 @@ import {
 } from 'lucide-react';
 import {
   getAllowedUseActions,
+  getConsumableSubCategory,
   isHostileConsumable,
   isUsableConsumable,
 } from '../../../utils/consumables';
+import { isMagicEnabledScenario } from '../../../utils/equipmentLabels';
 import { groupInventoryItems, isAnomalousNpc, normalizeActorName } from '../../../utils/sceneTargets';
 import {
   SEASONAL_BADGE_TONE_CLASSES,
@@ -35,6 +39,16 @@ import {
   getStatDeltaRows,
   resolveSmartEquipPlan,
 } from './equipmentHelpers';
+
+const STACKABLE_DISPLAY_TYPES = new Set([
+  'potion',
+  'food',
+  'drink',
+  'consumable',
+  'throwable',
+  'remedy',
+  'elixir',
+]);
 
 const BackpackTab = ({
   items = [],
@@ -48,6 +62,7 @@ const BackpackTab = ({
   session = null,
   inCombat = false,
   currentUserId = null,
+  magicEnabled = undefined,
   onAction = null,
   actionInProgress = null,
   inspectedItemId = null,
@@ -55,14 +70,22 @@ const BackpackTab = ({
   onEquip,
   onUse,
   onStoryUse,
+  onShare,
+  onGift,
   onDrop,
 }) => {
   const { t } = useTranslation();
   const [filterCat, setFilterCat] = useState('All');
+  const [usableSubFilter, setUsableSubFilter] = useState('all');
   const [confirmDropId, setConfirmDropId] = useState(null);
   const [targetPickerItemId, setTargetPickerItemId] = useState(null);
   const [slotPickerItemId, setSlotPickerItemId] = useState(null);
   const [selectedPickerTarget, setSelectedPickerTarget] = useState(null);
+
+  const effectiveMagicEnabled =
+    typeof magicEnabled === 'boolean'
+      ? magicEnabled
+      : isMagicEnabledScenario(session?.scenario);
 
   const undergarmentsEnabled =
     visibleSlots.includes('Bra') || visibleSlots.includes('Underwear');
@@ -95,6 +118,24 @@ const BackpackTab = ({
     Quest: t('quests.story_quest', 'Story Quest'),
     Misc: t('inventory.misc', 'Misc'),
   };
+
+  const usableSubFilters = useMemo(
+    () => [
+      { id: 'all', label: t('inventory.subfilter_all', 'All Usables') },
+      {
+        id: 'potions_tactical',
+        label: t('inventory.subfilter_potions_tactical', 'Potions & Tactical'),
+      },
+      { id: 'food_drinks', label: t('inventory.subfilter_food_drinks', 'Food & Drinks') },
+      ...(effectiveMagicEnabled
+        ? [{ id: 'spellbooks', label: t('inventory.subfilter_spellbooks', 'Spellbooks') }]
+        : []),
+    ],
+    [effectiveMagicEnabled, t]
+  );
+
+  const activeUsableSubFilter =
+    !effectiveMagicEnabled && usableSubFilter === 'spellbooks' ? 'all' : usableSubFilter;
 
   const partyCompanions = (session?.party_npcs || [])
     .filter((n) => !isAnomalousNpc(n))
@@ -143,19 +184,63 @@ const BackpackTab = ({
   const groupedItems = useMemo(() => groupInventoryItems(backpackItems), [backpackItems]);
   const filteredItems = useMemo(() => {
     if (filterCat === 'All') return groupedItems;
+    if (filterCat === 'Usables') {
+      const usables = groupedItems.filter(
+        (it) => getItemCategory(it) === 'Usables' || isUsableConsumable(it)
+      );
+      if (activeUsableSubFilter === 'all') return usables;
+      return usables.filter((it) => getConsumableSubCategory(it) === activeUsableSubFilter);
+    }
     return groupedItems.filter((it) => getItemCategory(it) === filterCat);
-  }, [groupedItems, filterCat]);
+  }, [groupedItems, filterCat, activeUsableSubFilter]);
 
   const encumbrancePct = Math.min(100, Math.round((usedSlots / Math.max(1, capacity)) * 100));
   const isNearFull = encumbrancePct >= 80;
   const isFull = encumbrancePct >= 100;
+
+  const dispatchShareAction = (item, target) => {
+    if (onShare) {
+      onShare(item, target.type, target.name, target.userId);
+      return;
+    }
+    onAction?.({
+      choice_index: null,
+      intent: 'share_consumable',
+      item_id: item.id,
+      target_type: target.type,
+      target_name: target.name,
+      target_npc: target.type === 'npc' || target.type === 'companion' ? target.name : null,
+      target_user_id: target.userId ?? null,
+      custom_action_text: `Share ${item.name} with ${target.name}.`,
+    });
+  };
+
+  const dispatchGiftAction = (item, target) => {
+    if (onGift) {
+      onGift(item, target.type, target.name, target.userId);
+      return;
+    }
+    onAction?.({
+      choice_index: null,
+      intent: 'gift_offer',
+      item_id: item.id,
+      target_type: target.type,
+      target_name: target.name,
+      target_npc: target.type === 'npc' || target.type === 'companion' ? target.name : null,
+      target_user_id: target.userId ?? null,
+      custom_action_text:
+        target.type === 'player'
+          ? `Give ${item.name} to ${target.name}.`
+          : `Offer and give ${item.name} to ${target.name}.`,
+    });
+  };
 
   return (
     <div className="space-y-2 min-w-0">
       {/* Encumbrance Bar */}
       <div className="bg-black/40 p-2 rounded-md border border-fantasy-border/40">
         <div className="flex justify-between items-center text-xs mb-1">
-          <span className="text-gray-400 font-medium flex items-center gap-1 text-[11px]">
+          <span className="text-gray-400 font-medium flex items-center gap-1 text-[11px] leading-snug">
             <Package size={12} className={isFull ? 'text-red-400' : 'text-fantasy-accent'} />
             <span>{t('inventory.capacity')}</span>
           </span>
@@ -195,6 +280,29 @@ const BackpackTab = ({
           </button>
         ))}
       </div>
+
+      {/* Usables Sub-Filter Pills */}
+      {filterCat === 'Usables' && (
+        <div
+          data-testid="usables-subfilter-pills"
+          className="flex flex-wrap gap-1 pt-0.5"
+        >
+          {usableSubFilters.map((sub) => (
+            <button
+              key={sub.id}
+              type="button"
+              onClick={() => setUsableSubFilter(sub.id)}
+              className={`px-2 py-0.5 rounded text-[10px] font-semibold leading-snug transition-colors ${
+                activeUsableSubFilter === sub.id
+                  ? 'bg-emerald-950/70 text-emerald-200 border border-emerald-500/50'
+                  : 'bg-black/30 text-gray-400 hover:text-gray-200 border border-fantasy-border/25'
+              }`}
+            >
+              {sub.label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Items List */}
       <div className="divide-y divide-fantasy-border/30">
@@ -268,7 +376,7 @@ const BackpackTab = ({
                         </span>
                       )}
                       {item.count > 1 &&
-                        ['potion', 'food', 'drink', 'consumable'].includes(
+                        STACKABLE_DISPLAY_TYPES.has(
                           (item.item_type || item.type || '').toLowerCase()
                         ) &&
                         (item.slot_cost ?? 1) > 0 && (
@@ -284,13 +392,13 @@ const BackpackTab = ({
                           </span>
                         )}
                       {isKeyItem && (
-                        <span className="text-[9px] px-1.5 py-0.5 bg-amber-950/80 text-amber-300 rounded border border-amber-700/60 font-bold flex items-center gap-0.5">
+                        <span className="text-[9px] px-1.5 py-0.5 bg-amber-950/80 text-amber-300 rounded border border-amber-700/60 font-bold flex items-center gap-0.5 leading-snug">
                           🔒 {t('inventory.key_item')}
                         </span>
                       )}
                       {isPactLocked && (
                         <span
-                          className="text-[9px] px-1.5 py-0.5 bg-rose-950/85 text-rose-200 rounded border border-rose-600/60 font-bold flex items-center gap-0.5"
+                          className="text-[9px] px-1.5 py-0.5 bg-rose-950/85 text-rose-200 rounded border border-rose-600/60 font-bold flex items-center gap-0.5 leading-snug"
                           title={t(
                             'contracts.pact_bound_locked',
                             'Bound to an active Entity Contract — sever the covenant to remove.'
@@ -300,7 +408,7 @@ const BackpackTab = ({
                         </span>
                       )}
                       {item.slot_cost === 0 && (
-                        <span className="text-[9px] px-1 py-0.5 bg-cyan-950 text-cyan-300 rounded border border-cyan-800">
+                        <span className="text-[9px] px-1 py-0.5 bg-cyan-950 text-cyan-300 rounded border border-cyan-800 leading-snug">
                           0-Slot
                         </span>
                       )}
@@ -348,7 +456,7 @@ const BackpackTab = ({
                   </div>
 
                   {/* Item Actions */}
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1 shrink-0">
                     <button
                       type="button"
                       onClick={() => onToggleInspect?.(isInspected ? null : item.id)}
@@ -468,11 +576,16 @@ const BackpackTab = ({
                 {/* Multi-Slot Equip Picker Pills */}
                 {showSlotPicker && (
                   <div className="pt-2 border-t border-fantasy-border/50 flex flex-wrap gap-1.5 items-center bg-black/40 p-2 rounded">
-                    <span className="text-[10px] uppercase tracking-wider text-gray-400 font-bold mr-1">
+                    <span className="text-[10px] uppercase tracking-wider text-gray-400 font-bold mr-1 leading-snug">
                       {t('inventory.equip_slot')}
                     </span>
                     {plan.options.map((slotName) => {
-                      const optDisplaced = getDisplacedPreview(slotName, item, equipment, slotStates);
+                      const optDisplaced = getDisplacedPreview(
+                        slotName,
+                        item,
+                        equipment,
+                        slotStates
+                      );
                       const hasConflict =
                         optDisplaced.length > 0 || slotStates?.[slotName]?.status === 'locked';
                       const occupantName = optDisplaced
@@ -505,7 +618,7 @@ const BackpackTab = ({
                 {isInspected && (
                   <div className="pt-2 border-t border-fantasy-border/50 bg-black/60 p-2.5 rounded space-y-2 text-[11px]">
                     <div className="flex flex-wrap items-center justify-between gap-1 text-gray-300">
-                      <span className="font-bold text-cyan-300 uppercase text-[10px] tracking-wider">
+                      <span className="font-bold text-cyan-300 uppercase text-[10px] tracking-wider leading-snug">
                         🔍 {t('inventory.item_inspector')} — {item.item_type || category}
                       </span>
                       {inspectData.slot && (
@@ -553,12 +666,13 @@ const BackpackTab = ({
 
                     {statDeltaRows.length > 0 && (
                       <div className="space-y-1 pt-1">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block leading-snug">
                           🔄 {t('inventory.vs_equipped')}
                         </span>
                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-1">
                           {statDeltaRows.map(({ key: statName, num, display }) => {
-                            const isCategorical = num === null || num === undefined || Number.isNaN(num);
+                            const isCategorical =
+                              num === null || num === undefined || Number.isNaN(num);
                             const isUp = !isCategorical && num > 0;
                             return (
                               <div
@@ -637,18 +751,19 @@ const BackpackTab = ({
                         pickerTargets.find((tgt) => tgt.key === selectedPickerTarget.key)) ||
                       pickerTargets[0];
 
-                    const { canQuickUse, canTurnUse } = getAllowedUseActions({
-                      item,
-                      targetType: activeTarget.type,
-                      inCombat,
-                    });
+                    const { canQuickUse, canTurnUse, canShare, canGift, combatBlocked } =
+                      getAllowedUseActions({
+                        item,
+                        targetType: activeTarget.type,
+                        inCombat,
+                      });
                     const showHostileWarn =
                       isHostileConsumable(item) && activeTarget.type === 'npc';
 
                     return (
                       <div className="pt-2 border-t border-fantasy-border/50 space-y-2 bg-black/40 p-2 rounded">
                         <div className="flex flex-wrap gap-1 items-center">
-                          <span className="text-[10px] uppercase tracking-wider text-gray-400 font-bold mr-1">
+                          <span className="text-[10px] uppercase tracking-wider text-gray-400 font-bold mr-1 leading-snug">
                             {t('inventory.target')}
                           </span>
                           {pickerTargets.map((tgt) => {
@@ -660,7 +775,7 @@ const BackpackTab = ({
                                 onClick={() =>
                                   setSelectedPickerTarget({ itemId: item.id, key: tgt.key })
                                 }
-                                className={`flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-semibold transition-colors ${
+                                className={`flex items-center gap-1 px-2 py-0.5 rounded border text-[10px] font-semibold leading-snug transition-colors ${
                                   isSelected
                                     ? 'bg-fantasy-accent/25 border-fantasy-accent text-fantasy-accent'
                                     : tgt.type === 'monster'
@@ -686,10 +801,22 @@ const BackpackTab = ({
                         {showHostileWarn && (
                           <div className="rounded px-2 py-1 bg-amber-500/15 border border-amber-400/35 text-[10px] text-amber-200 flex items-center gap-1">
                             <AlertTriangle size={11} className="shrink-0 text-amber-300" />
-                            <span>
+                            <span className="leading-snug">
                               {t(
                                 'quickbelt.hostile_warning',
                                 'Covert/hostile item: triggers an AGI/CHA check on NPCs; failure damages affinity & spikes detection.'
+                              )}
+                            </span>
+                          </div>
+                        )}
+
+                        {combatBlocked && (
+                          <div className="rounded px-2 py-1 bg-amber-500/15 border border-amber-400/35 text-[10px] text-amber-200 flex items-center gap-1">
+                            <AlertTriangle size={11} className="shrink-0 text-amber-300" />
+                            <span className="leading-snug">
+                              {t(
+                                'inventory.combat_ooc_blocked_tooltip',
+                                'Food and drinks can only be consumed outside combat; active meal/drink buffs carry into combat.'
                               )}
                             </span>
                           </div>
@@ -710,17 +837,63 @@ const BackpackTab = ({
                                   activeTarget.userId
                                 );
                               }}
-                              className="flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-900/60 hover:bg-emerald-800 border border-emerald-500/50 text-emerald-200 text-[10px] font-bold disabled:opacity-40"
+                              className="flex items-center gap-1 px-2.5 py-1 rounded bg-emerald-900/60 hover:bg-emerald-800 border border-emerald-500/50 text-emerald-200 text-[10px] font-bold leading-snug disabled:opacity-40"
                             >
                               <Zap size={10} />
                               <span>{t('quickbelt.quick_use', 'Quick Use (0 Turns)')}</span>
                             </button>
                           )}
-                          {canTurnUse && onAction && (
+
+                          {canShare && (onShare || onAction) && (
                             <button
                               type="button"
                               disabled={isBusy}
                               onClick={() => {
+                                setTargetPickerItemId(null);
+                                setSelectedPickerTarget(null);
+                                dispatchShareAction(item, activeTarget);
+                              }}
+                              title={t(
+                                'inventory.share_tooltip',
+                                'Share a meal or drink in a 1-turn story scene'
+                              )}
+                              className="flex items-center gap-1 px-2.5 py-1 rounded bg-cyan-900/60 hover:bg-cyan-800 border border-cyan-500/50 text-cyan-200 text-[10px] font-bold leading-snug disabled:opacity-40"
+                            >
+                              <HeartHandshake size={10} />
+                              <span>{t('inventory.share_action', 'Share')}</span>
+                            </button>
+                          )}
+
+                          {canGift && (onGift || onAction) && (
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => {
+                                setTargetPickerItemId(null);
+                                setSelectedPickerTarget(null);
+                                dispatchGiftAction(item, activeTarget);
+                              }}
+                              className="flex items-center gap-1 px-2.5 py-1 rounded bg-amber-900/60 hover:bg-amber-800 border border-amber-500/50 text-amber-200 text-[10px] font-bold leading-snug disabled:opacity-40"
+                            >
+                              <Gift size={10} />
+                              <span>{t('inventory.gift_action', 'Gift')}</span>
+                            </button>
+                          )}
+
+                          {(combatBlocked || (canTurnUse && onAction)) && (
+                            <button
+                              type="button"
+                              disabled={isBusy || combatBlocked || !onAction}
+                              title={
+                                combatBlocked
+                                  ? t(
+                                      'inventory.combat_ooc_blocked_tooltip',
+                                      'Food and drinks can only be consumed outside combat; active meal/drink buffs carry into combat.'
+                                    )
+                                  : undefined
+                              }
+                              onClick={() => {
+                                if (combatBlocked) return;
                                 setTargetPickerItemId(null);
                                 setSelectedPickerTarget(null);
                                 onStoryUse?.(
@@ -730,10 +903,10 @@ const BackpackTab = ({
                                   activeTarget.userId
                                 );
                               }}
-                              className="flex items-center gap-1 px-2.5 py-1 rounded bg-fantasy-accent/20 hover:bg-fantasy-accent/35 border border-fantasy-accent/55 text-fantasy-accent text-[10px] font-bold disabled:opacity-40"
+                              className="flex items-center gap-1 px-2.5 py-1 rounded bg-fantasy-accent/20 hover:bg-fantasy-accent/35 border border-fantasy-accent/55 text-fantasy-accent text-[10px] font-bold leading-snug disabled:opacity-40 disabled:cursor-not-allowed"
                             >
                               <FlaskConical size={10} />
-                              <span>{t('quickbelt.use_in_story', 'Use in Story (1 Turn)')}</span>
+                              <span>{t('inventory.use_in_story', 'Use in Story (1 Turn)')}</span>
                             </button>
                           )}
                         </div>

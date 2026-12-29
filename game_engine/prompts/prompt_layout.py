@@ -53,13 +53,17 @@ TURN NARRATION RULES:
   * Name any NPC directly approached, addressed, inspected, or spoken with; keep background crowds unnamed atmosphere. Name accompanied traveling partners explicitly on arrival and prevent bystanders from crowding them out.
 - **Undergarment, Age & Disclosure Accuracy:**
   * Match beastfolk dyed hair vs. natural coat/fur/scale coloration, and respect canonical undergarment states (if Commando/Bra-less, never invent phantom panties/bras; never describe unrevealed hidden traits before disclosure or undressing).
-  * Apparent `age_group` (`child|teen|young_adult|adult|middle_aged|elder`, defaulting to `young_adult` outside school; apparent physical stage for long-lived/immortal races) is immutable; `child` characters MUST remain strictly platonic with zero sexualized traits or romance.
+  * Apparent `age_group` (`child|teen|young_adult|adult|middle_aged|elder`, defaulting to `young_adult` outside school; apparent physical stage for long-lived/immortal races) is immutable. Every non-`child` tier (including `teen`) is canonically 18+ of legal age; `child` characters MUST remain strictly platonic with zero sexualized traits or romance.
   * Answer romantic-history, suitor, and virginity inquiries truthfully from profile (zero fabricated exes for virgins) and align romantic banter with the protagonist's canon gender. When a personal or intimate profile check (`sensitive_spots`, `turn_ons`, `fetishes`, `intimate_demeanor`, `intimate_dynamic`) succeeds, voice concrete details rather than vague placeholders.
 - **Forward Temporal Momentum & Anti-Cliché Craft:**
   * `@@OUTCOME` executes ONLY the NEW player action right now—never recap or re-quote `RECENT HISTORY`. `@@NEXT` moves into immediate aftermath and tension without repeating `@@OUTCOME`.
   * Give characters distinct voices and concrete anecdotes. BANNED: protagonist sycophancy ("You're different from the others", "It's... refreshing", "mask slipping" in casual talk) and artificial stutters ("I-I...", "w-what...") unless canonically stuttering.
 - **Caseboard Confrontations:** When speaking with a suspect linked to a verified deduction in `INVESTIGATION EVIDENCE CASEBOARD`, offer a prominent `[REVEAL EVIDENCE]` or `[CONFRONT]` choice in `@@CHOICES`.
-- **Social Hierarchy & Reverse Superior Protocol:** Honor `[ROOM HIERARCHY & PROTOCOL]` and `[DIALOGUE HIERARCHY DIRECTIVE]` in spoken quotes (domain/culture titles and formal T-V pronouns `Sie`/`Pan`/`Pani`/`Tuanku`/`Patik`/`您`) while keeping the active narrator prose style. For `reverse_superior`, apply honorific titles strictly inside spoken NPC quotes while narrator prose preserves `PROTAGONIST TITLE EXCLUSIVITY` using `"you"`."""
+- **Social Hierarchy & Reverse Superior Protocol:** Honor `[ROOM HIERARCHY & PROTOCOL]` and `[DIALOGUE HIERARCHY DIRECTIVE]` in spoken quotes (domain/culture titles and formal T-V pronouns `Sie`/`Pan`/`Pani`/`Tuanku`/`Patik`/`您`) while keeping the active narrator prose style. For `reverse_superior`, apply honorific titles strictly inside spoken NPC quotes while narrator prose preserves `PROTAGONIST TITLE EXCLUSIVITY` using `"you"`.
+- **Story Payoffs:**
+  * `@@OUTCOME`: dramatize `[QUEST BEAT PAYOFF]`/`[QUEST CLOSURE PAYOFF]` shifts.
+  * `@@NEXT`: advance `[CHAPTER STORY THREAD]`/`[DRAMATIC TENSION DIAL]`.
+  * Ignore `[GM STORY BRIEF]` in intimacy, Desire Room, or Combat Sim."""
 
 COMBAT_TURN_MODE_RULES = """You are the Game Master in COMBAT ENCOUNTER state.
 Active hostile enemies are locked in battle with the party!
@@ -221,7 +225,7 @@ def _style_voice_directive_for_lang(
                     "- STYLE OVERRIDE (WITTY SMS): Write natural Polish mobile texting (casual 'ty' form) with dry deadpan irony (no internet meme slang)."
                 )
             return (
-                "- STYLE OVERRIDE (WITTY — SUCHA SATYRA): Write narrator prose and choices with dry, ironic Pratchett-style Polish wit and direct literal wording (no coy euphemisms, no meme slang); keep NPC quotes in-persona."
+                "- STYLE OVERRIDE (WITTY — SUCHA SATYRA): Write narrator prose and choices with dry, ironic Polish deadpan wit and direct literal wording (no coy euphemisms, no meme slang); keep NPC quotes in-persona."
             )
         if is_sms:
             return "- Use natural, everyday Polish mobile texting / social timeline phrasing (casual 'ty' form, natural colloquialisms, zero stiff bookish prose)."
@@ -491,8 +495,8 @@ def build_scenario_genre_zone_rules(session: dict, kind: Kind = "turn") -> str:
 
     if scenario_data.is_high_school_scenario(scen) or not scenario_data.is_combat_enabled(scen):
         rules.append(
-            "SOCIAL & PEER ELIGIBILITY: Romantic routes, contact affinity, and phone directory entries are strictly reserved for "
-            "peers/contemporaries (classmates, club peers, equals). Faculty, parents, and store clerks are story-only figures."
+            "SOCIAL CONTACT FREEDOM: Any named sapient character (students, faculty, staff, clerks, family, townspeople) "
+            "may become a Contact and build affinity. Non-`child` characters are canonically 18+; `child` characters remain strictly platonic."
         )
     if scenario_data.is_nsfw_scenario(scen):
         rules.append(
@@ -541,14 +545,53 @@ def build_world_canon_zone(
     *,
     prompt_profile: str | None = None,
 ) -> str:
-    """Z1b: slow-changing world facts. Same bytes turn after turn until the lorebook or profile changes."""
+    """Z1b: slow-changing world facts + chapter-stable GM story brief (never reads intimacy/scene volatility)."""
+    import db
     import game_engine
+    from game_engine.quests.story_director import build_gm_story_brief
     from mechanics.system.memory.budget import resolve_session_prompt_profile
 
     eff_profile = resolve_session_prompt_profile(session, explicit_profile=prompt_profile)
     limit = WORLD_CANON_COMPACT_MAX_CHARS if eff_profile == "compact" else WORLD_CANON_MAX_CHARS
-    text = game_engine._world_canon_text(session["id"], world=world)
-    return f"{WORLD_CANON_HEADER}\n{_cap(text, limit)}" if text.strip() else ""
+    sid = int(session.get("id") or 0) if isinstance(session, dict) else 0
+    text = game_engine._world_canon_text(sid, world=world) if sid else ""
+
+    spine: dict[str, Any] | None = None
+    active_dossier: dict[str, Any] | None = None
+    brief_sess: dict[str, Any] = dict(session) if isinstance(session, dict) else {}
+    if sid > 0:
+        spine = db.get_campaign_spine(sid)
+        active_sq = db.get_active_story_quest(sid, resolve_schedule=False)
+        if isinstance(active_sq, dict):
+            raw_dos = active_sq.get("dossier")
+            if isinstance(raw_dos, dict):
+                active_dossier = raw_dos
+            elif active_sq.get("quest_id"):
+                active_dossier = db.get_quest_dossier(sid, str(active_sq["quest_id"]))
+        if "current_chapter" not in brief_sess or brief_sess.get("current_chapter") is None:
+            brief_sess["current_chapter"] = db.get_session_chapter(sid)
+        if "campaign_end_goals" not in brief_sess:
+            raw_extra = brief_sess.get("extra") if isinstance(brief_sess.get("extra"), dict) else {}
+            if not raw_extra and isinstance(brief_sess.get("extra_json"), str) and brief_sess["extra_json"].strip():
+                import json
+                try:
+                    parsed_ex = json.loads(brief_sess["extra_json"])
+                    if isinstance(parsed_ex, dict):
+                        raw_extra = parsed_ex
+                except (TypeError, ValueError):
+                    raw_extra = {}
+            phase_val = str(brief_sess.get("campaign_phase") or raw_extra.get("campaign_phase") or "").strip().lower()
+            veiled_val = bool(brief_sess.get("campaign_end_goals_veiled") or raw_extra.get("campaign_end_goals_veiled"))
+            if veiled_val or phase_val == "prologue":
+                brief_sess["campaign_end_goals"] = db.get_session_campaign_goals(sid)
+
+    brief = build_gm_story_brief(brief_sess, spine=spine, active_dossier=active_dossier)
+    if text.strip() and brief:
+        canon_limit = max(200, limit - len(brief) - 2)
+        return f"{WORLD_CANON_HEADER}\n{_cap(text, canon_limit)}\n\n{brief}"
+    if text.strip():
+        return f"{WORLD_CANON_HEADER}\n{_cap(text, limit)}"
+    return brief
 
 def assemble_system_prompt(*zones: str) -> str:
     return SEP.join(z for z in zones if z)
@@ -585,8 +628,93 @@ def _format_epoch_party_vitals(party: list | None) -> str:
     return "\n".join(lines)
 
 
+def _extract_item_buildcraft_digest(val: Any) -> str:
+    """Return a short deterministic digest of an equipped item's buildcraft metadata."""
+    if not isinstance(val, dict):
+        return ""
+    try:
+        from mechanics.items.equipment.metadata import parse_equipment_metadata
+
+        meta = parse_equipment_metadata(val) or {}
+    except Exception:
+        meta = {}
+    nested_meta = val.get("metadata") if isinstance(val.get("metadata"), dict) else {}
+
+    def _pick(key: str, default: Any = None) -> Any:
+        for src in (val, nested_meta, meta):
+            if isinstance(src, dict) and src.get(key) not in (None, "", [], {}):
+                return src.get(key)
+        return default
+
+    q_tier = str(_pick("quality_tier", "standard") or "standard").strip().lower()
+    e_tier = str(_pick("enchantment_tier", "none") or "none").strip().lower()
+
+    raw_affixes = _pick("affixes", ()) or ()
+    affix_ids = sorted(
+        str(
+            (a.get("id") or a.get("affix_id") or a.get("key") or a.get("name"))
+            if isinstance(a, dict)
+            else a
+        ).strip().lower()
+        for a in raw_affixes
+        if a
+    )
+
+    comps = _pick("components", {}) or {}
+    raw_mods = comps.get("mods") if isinstance(comps, dict) else ()
+    mod_ids = sorted(
+        str(
+            (m.get("mod_id") or m.get("id") or m.get("key") or m.get("name"))
+            if isinstance(m, dict)
+            else m
+        ).strip().lower()
+        for m in (raw_mods or ())
+        if m
+    )
+
+    raw_sig = _pick("signature_passive")
+    if isinstance(raw_sig, dict):
+        sig_id = str(
+            raw_sig.get("id")
+            or raw_sig.get("key")
+            or raw_sig.get("passive_id")
+            or raw_sig.get("name")
+            or sorted((str(k), str(v)) for k, v in raw_sig.items())
+        ).strip().lower()
+    else:
+        sig_id = str(raw_sig or "").strip().lower()
+
+    raw_payload = f"q={q_tier}|e={e_tier}|a={','.join(affix_ids)}|m={','.join(mod_ids)}|s={sig_id}"
+    return hashlib.sha1(raw_payload.encode("utf-8")).hexdigest()[:10]
+
+
+def _extract_inscribed_runes_digest(char: dict[str, Any]) -> str:
+    """Return a short deterministic digest of inscribed spell runes in `skill_progress`."""
+    raw_sp = char.get("skill_progress")
+    if isinstance(raw_sp, str) and raw_sp.strip().startswith("{"):
+        try:
+            import json as _sp_json
+
+            raw_sp = _sp_json.loads(raw_sp)
+        except (ValueError, TypeError):
+            raw_sp = {}
+    if not isinstance(raw_sp, dict):
+        return ""
+    inscribed = raw_sp.get("inscribed_spell_runes")
+    if not isinstance(inscribed, dict) or not inscribed:
+        return ""
+    norm_entries = [
+        f"{str(sid).strip().lower()}:{','.join(sorted(str(r).strip().lower() for r in (runes or ()) if r))}"
+        for sid, runes in sorted(inscribed.items(), key=lambda kv: str(kv[0]))
+        if isinstance(runes, (list, tuple, set))
+    ]
+    if not norm_entries:
+        return ""
+    return hashlib.sha1("|".join(norm_entries).encode("utf-8")).hexdigest()[:10]
+
+
 def _party_build_signature(party: list | None) -> str:
-    """Compact signature of level, stats, all 18 canonical equipment slots, and known spells for Z2 invalidation."""
+    """Compact signature of level, stats, all 18 canonical equipment slots (plus buildcraft metadata), and known/inscribed spells for Z2 invalidation."""
     from content.character_data import EQUIPMENT_SLOTS
 
     slot_rank = {slot: idx for idx, slot in enumerate(EQUIPMENT_SLOTS)}
@@ -622,6 +750,9 @@ def _party_build_signature(party: list | None) -> str:
                 val = eq_map[slot_k]
                 if isinstance(val, dict):
                     item_tok = f"{val.get('id') or ''}:{val.get('name') or ''}".strip(":")
+                    bc_dig = _extract_item_buildcraft_digest(val)
+                    if bc_dig:
+                        item_tok = f"{item_tok}@{bc_dig}"
                 else:
                     item_tok = str(val)
                 eq_tokens.append(f"{slot_k}:{item_tok}")
@@ -636,11 +767,12 @@ def _party_build_signature(party: list | None) -> str:
                 if sp
             )
         )
+        runes_dig = _extract_inscribed_runes_digest(char)
         fac_id = str(char.get("joined_faction_id") or "")
         fac_rank = str(char.get("faction_rank") or 0)
         fac_title = str(char.get("faction_title") or "")
         c_class = str(char.get("char_class") or "")
-        parts.append(f"{char.get('name')}:{lvl}:{stats}:{eq_sig}:{sp_names}:{fac_id}:{fac_rank}:{fac_title}:{c_class}")
+        parts.append(f"{char.get('name')}:{lvl}:{stats}:{eq_sig}:{sp_names}:{runes_dig}:{fac_id}:{fac_rank}:{fac_title}:{c_class}")
     return "|".join(parts)
 
 
@@ -948,7 +1080,12 @@ CLOSING_REMINDER = (
 )
 
 
-def build_closing_reminder(session: dict | None = None) -> str:
+def build_closing_reminder(
+    session: dict | None = None,
+    *,
+    in_active_intimacy: bool = False,
+    intimate_stage: str = "",
+) -> str:
     """Append a low-volatility-free Z3 tail micro-quota anchor without busting Z0-Z2 KV caches."""
     from game_engine.prompts.system_prompts import resolve_style_and_pacing
     eff_style, eff_pacing, eff_dialogue = resolve_style_and_pacing(session)
@@ -967,6 +1104,11 @@ def build_closing_reminder(session: dict | None = None) -> str:
     }
     quota_hint = quota_map.get(eff_pacing, quota_map["balanced"])
     dlg_hint = dlg_map.get(eff_dialogue, dlg_map["adaptive"])
+    intimate_tail = ""
+    if in_active_intimacy and eff_dialogue != "off":
+        intimate_tail = (
+            "\n[ACTIVE INTIMACY SENSORY CUE: Favor breath, tactile sensation, and sparse broken fragments over full conversational sentences.]"
+        )
     lang = (
         str((session or {}).get("narration_language") or (session or {}).get("language") or "en")
         .lower()
@@ -995,5 +1137,5 @@ def build_closing_reminder(session: dict | None = None) -> str:
         f"{CLOSING_REMINDER}\n"
         f"[ACTIVE NARRATION QUOTA: style={eff_style} | pacing={eff_pacing} ({quota_hint}) | "
         f"dialogue={eff_dialogue} ({dlg_hint}) — keep @@META, 3-tier location paths, "
-        f"new_entities.description, and quest clues in clean grounded canon.]{pl_gender_anchor}"
+        f"new_entities.description, and quest clues in clean grounded canon.]{intimate_tail}{pl_gender_anchor}"
     )

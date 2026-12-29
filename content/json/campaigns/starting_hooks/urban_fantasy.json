@@ -3,26 +3,34 @@
     "id": "uf_agency_dispatch",
     "title": "Tactical Dispatch Hall",
     "teaser": "Incident monitors flicker across maps of metropolitan sectors as field operatives verify overnight containment logs.",
+    "preview_location": "Executive & Tactical Dispatch Wing",
     "locales": {
       "pl": {
         "title": "Sala Dyspozytorska Agencji",
-        "teaser": "Monitory incydentów migają nad mapami sektorów miasta, gdy agenci sprawdzają nocne raporty zabezpieczeń."
+        "teaser": "Monitory incydentów migają nad mapami sektorów miasta, gdy agenci sprawdzają nocne raporty zabezpieczeń.",
+        "preview_location": "Skrzydło Dyspozytorskie i Dowodzenia"
       },
       "ms": {
         "title": "Dewan Penghantaran Taktikal",
-        "teaser": "Monitor insiden berkelip memaparkan peta sektor bandar ketika ejen lapangan menyemak laporan pembendungan semalam."
+        "teaser": "Monitor insiden berkelip memaparkan peta sektor bandar ketika ejen lapangan menyemak laporan pembendungan semalam.",
+        "preview_location": "Sayap Eksekutif & Penghantaran Taktikal"
       },
       "de": {
         "title": "Taktische Einsatzzentrale",
-        "teaser": "Einsatzmonitore flackern über Stadtsektorkarten, während Einsatzkräfte nächtliche Eindämmungsberichte prüfen."
+        "teaser": "Einsatzmonitore flackern über Stadtsektorkarten, während Einsatzkräfte nächtliche Eindämmungsberichte prüfen.",
+        "preview_location": "Führungs- & Leitstellentrakt"
       },
       "zh": {
         "title": "战术调度大厅",
-        "teaser": "大幅都市区块态势屏冷光闪烁，清晨的咖啡与臭氧味中，外勤特工正核对昨夜收容简报。"
+        "teaser": "大幅都市区块态势屏冷光闪烁，清晨的咖啡与臭氧味中，外勤特工正核对昨夜收容简报。",
+        "preview_location": "行政与战术调度翼区"
       }
     },
     "archetype": "hub_launchpad",
+    "location_node_id": "loc_hq_executive_dispatch",
     "starting_minute": 510,
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
     "hook": "at 08:30 AM in the tactical dispatch hall of {session_agency_hq} as incident monitors flicker with active metropolitan anomaly reports and field operatives check their gear",
     "suggested_location": "City Center ➔ {session_agency_hq} ➔ Executive & Tactical Dispatch Wing",
     "directive": "Open Hub Exploration: Tactical operations atmosphere, terminal monitors reporting citywide manifestations, requisition staff, and open investigation choices.",
@@ -31,6 +39,33 @@
       "Dispatch Operator",
       "Senior Field Agent"
     ],
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "dispatch operator",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Dispatch Operator",
+        "memory_fact": "Flagged overnight distortion pings on the illuminated sector board."
+      },
+      {
+        "source": "agent_roster",
+        "role_hint": "senior field agent",
+        "stage_role": "room_bystander",
+        "fallback_role": "Senior Field Agent",
+        "memory_fact": "Verified radio frequencies beside the dispatch console."
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "dispatch",
+        "intent": "quest_comms",
+        "template": "Morning shift brief active at {location_leaf}. {flashpoint_hint}"
+      },
+      "peer_pulse": {
+        "channel": "field_watch",
+        "template": "Fresh anomaly tickets circulating around {location_leaf}. {rumor_hint}"
+      }
+    },
     "initial_physical_state": {
       "posture": "standing",
       "posture_qualifier": "before the tactical situational board",
@@ -41,7 +76,8 @@
     },
     "starting_prop": {
       "name": "Encrypted Agency Terminal",
-      "item_type": "tool",
+      "item_type": "Key Item",
+      "kind": "key_item",
       "effect": "A ruggedized government handheld terminal linking to dispatch records, incident manifests, and secure frequencies"
     },
     "visual_cues": "flickering terminal banks, cool fluorescent strip lighting, muffled tactical radio traffic, maps of metropolitan sectors, sharp smell of coffee and ozone"
@@ -50,26 +86,34 @@
     "id": "uf_containment_exam_bay",
     "title": "Specimen Research Bay",
     "teaser": "Electromagnetic stabilizers hum behind heavy lead-lined glass where researchers study a pulsing anomalous relic.",
+    "preview_location": "Occult Forensics & Research Division",
     "locales": {
       "pl": {
         "title": "Laboratorium Badań Anomalii",
-        "teaser": "Stabilizatory elektromagnetyczne brzęczą za grubym ołowianym szkłem, gdzie badacze obserwują pulsujący artefakt."
+        "teaser": "Stabilizatory elektromagnetyczne brzęczą za grubym ołowianym szkłem, gdzie badacze obserwują pulsujący artefakt.",
+        "preview_location": "Dział Kryminalistyki Okultystycznej"
       },
       "ms": {
         "title": "Makmal Pemeriksaan Spesimen",
-        "teaser": "Penstabil elektromagnet berdengung di sebalik kaca berlapis plumbum ketika penyelidik meneliti artifak anomali."
+        "teaser": "Penstabil elektromagnet berdengung di sebalik kaca berlapis plumbum ketika penyelidik meneliti artifak anomali.",
+        "preview_location": "Bahagian Forensik & Penyelidikan"
       },
       "de": {
         "title": "Anomalie-Forschungstrakt",
-        "teaser": "Elektromagnetische Stabilisatoren summen hinter bleiverstärktem Glas, während Forscher ein pulsierendes Artefakt untersuchen."
+        "teaser": "Elektromagnetische Stabilisatoren summen hinter bleiverstärktem Glas, während Forscher ein pulsierendes Artefakt untersuchen.",
+        "preview_location": "Okkulte Forensik & Forschung"
       },
       "zh": {
         "title": "异常样本检视舱",
-        "teaser": "厚重铅玻璃后方电磁稳压器低鸣，研究团队正隔窗观察一枚持续脉动的收容奇物。"
+        "teaser": "厚重铅玻璃后方电磁稳压器低鸣，研究团队正隔窗观察一枚持续脉动的收容奇物。",
+        "preview_location": "神秘法医与实体研究处"
       }
     },
     "archetype": "hub_launchpad",
+    "location_node_id": "loc_hq_research_division",
     "starting_minute": 840,
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
     "hook": "at 02:00 PM inside the subterranean containment examination bay of {session_agency_hq} as research staff observe a newly secured anomalous artifact pulsing behind reinforced ward glass",
     "suggested_location": "City Center ➔ {session_agency_hq} ➔ Occult Forensics & Entity Research Division",
     "directive": "Open Hub Exploration: Laboratory containment environment, analyzing anomalous properties, consulting research scientists, and selecting requisitioned equipment.",
@@ -78,6 +122,29 @@
       "Lead Researcher",
       "Containment Specialist"
     ],
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "researcher",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Lead Researcher",
+        "memory_fact": "Invited you closer to the observation console as the relic pulsed behind ward glass."
+      },
+      {
+        "source": "agent_roster",
+        "role_hint": "containment specialist",
+        "stage_role": "room_bystander",
+        "fallback_role": "Containment Specialist",
+        "memory_fact": "Logged harmonic drift spikes along the stabilizer bank."
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "research",
+        "intent": "quest_comms",
+        "template": "Artifact resonance shifted inside {location_leaf}. Lab requests field cross-check."
+      }
+    },
     "initial_physical_state": {
       "posture": "leaning",
       "posture_qualifier": "against the observation console",
@@ -88,7 +155,8 @@
     },
     "starting_prop": {
       "name": "Anomalous Specimen Dossier",
-      "item_type": "tool",
+      "item_type": "Key Item",
+      "kind": "key_item",
       "effect": "A classified binder containing documented containment protocols, behavioral tendencies, and known hazards"
     },
     "visual_cues": "heavy lead-lined glass, humming electromagnetic stabilizers, sterile white tile flooring, faint ultraviolet radiation glow, clipboards and sensor readouts"
@@ -97,26 +165,34 @@
     "id": "uf_subway_distortion",
     "title": "Cordoned Subway Distortion",
     "teaser": "Overhead fluorescents bend and flicker above stalled tracks as containment klaxons echo across the tiled platform.",
+    "preview_location": "Lower Subway Platform",
     "locales": {
       "pl": {
         "title": "Zaburzenie na Stacji Metra",
-        "teaser": "Świetlówki nad opuszczonymi torami wyginają się i migoczą, gdy po kafelkowym peronie niosą się syreny."
+        "teaser": "Świetlówki nad opuszczonymi torami wyginają się i migoczą, gdy po kafelkowym peronie niosą się syreny.",
+        "preview_location": "Dolny Peron Metra"
       },
       "ms": {
         "title": "Herotan Stesen Bawah Tanah",
-        "teaser": "Lampu pendarfluor melengkung dan berkelip di atas landasan terhenti ketika siren kecemasan bergema di platform."
+        "teaser": "Lampu pendarfluor melengkung dan berkelip di atas landasan terhenti ketika siren kecemasan bergema di platform.",
+        "preview_location": "Platform Bawah Tanah"
       },
       "de": {
         "title": "Raumverzerrung am U-Bahnsteig",
-        "teaser": "Neonröhren flackern und verzerren sich über stillstehenden Gleisen, während Containment-Sirenen über den Bahnsteig hallen."
+        "teaser": "Neonröhren flackern und verzerren sich über stillstehenden Gleisen, während Containment-Sirenen über den Bahnsteig hallen.",
+        "preview_location": "Unterer U-Bahnsteig"
       },
       "zh": {
         "title": "封锁地铁站空间扭曲",
-        "teaser": "停运列车轨道上方日光灯诡异弯折闪烁，瓷砖站台上回荡着刺耳的异常收容警笛。"
+        "teaser": "停运列车轨道上方日光灯诡异弯折闪烁，瓷砖站台上回荡着刺耳的异常收容警笛。",
+        "preview_location": "地下地铁站台"
       }
     },
     "archetype": "in_media_res",
+    "location_node_id": "sub_transit_platform",
     "starting_minute": 1395,
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "weapon_or_prop",
     "hook": "at 11:15 PM on the tiled platform of a cordoned transit hub as a sudden spatial distortion flickers across the tracks, warping overhead fluorescent tubes and setting off emergency containment klaxons",
     "suggested_location": "City Center ➔ Central Transit Terminal ➔ Lower Subway Platform",
     "directive": "High-Tension Crisis: Uncontained spatial manifestation in progress, emergency civil barriers deployed, flickering reality tears, and immediate tactical containment decisions.",
@@ -125,6 +201,40 @@
       "Perimeter Enforcer",
       "Field Operative"
     ],
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "field operative",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Field Operative",
+        "memory_fact": "Ducked beside the steel column as fluorescent light bent across the tracks.",
+        "emotional_tone": "focused"
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "dispatch",
+        "intent": "alert",
+        "template": "SPATIAL WARP ACTIVE at {location_leaf}! Anchor tracks before commuters break cordon."
+      }
+    },
+    "tactical_setup": {
+      "mode": "tension_standoff",
+      "cover_prop": "reinforced steel column",
+      "cover_tier": "heavy",
+      "non_lethal_default": false,
+      "threat_clock_delta": 0,
+      "round1_intel": {
+        "target_phrase": "warped rail seam",
+        "title": "Distortion Tell: Warped Rail Seam",
+        "lead_text": "Salt-and-magnesium flares collapse the flickering warped rail seam fastest when dropped near the tracks."
+      }
+    },
+    "codex_seed": {
+      "kind": "veil_rumor",
+      "tradition_hint": "auto_scenario",
+      "clue_summary": "Late-night transit crews report overhead bulbs bending along the tracks whenever static drowns the PA."
+    },
     "initial_physical_state": {
       "posture": "crouching",
       "posture_qualifier": "behind a reinforced steel column",
@@ -135,35 +245,67 @@
     },
     "starting_prop": {
       "name": "Resonance Stabilization Flare",
-      "item_type": "tool",
-      "effect": "A magnesium-and-salt emergency flare that anchors reality and suppresses minor spatial warps for several minutes"
+      "item_type": "consumable",
+      "kind": "quick_belt",
+      "effect": "A magnesium-and-salt emergency flare that anchors reality, blinds anomalies, and cleanses static.",
+      "consumable_spec": {
+        "tier": 2,
+        "tactical_kind": "flashbang",
+        "purpose_tags": [
+          "throwable",
+          "cure"
+        ],
+        "effect_tags": [
+          "flashbang",
+          "cleanse_all"
+        ],
+        "damage": 20,
+        "inflict_status": [
+          "Blinded",
+          "Staggered"
+        ],
+        "cure_status": [
+          "all"
+        ],
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {}
+      }
     },
     "visual_cues": "strobe lights from hazard barriers, bending light along train tracks, humming electromagnetic static, distant mechanical warning klaxons"
   },
   {
     "id": "uf_galleria_fountain",
     "title": "Galleria Fountain Breach",
-    "teaser": "Violet smoke coils out of a shattered marble fountain inside a sunlit shopping atrium as civilians scatter.",
+    "teaser": "Violet smoke coils out of a shattered marble fountain inside a bright shopping atrium as civilians scatter.",
+    "preview_location": "Shattered Fountain Atrium",
     "locales": {
       "pl": {
         "title": "Wyłom w Pasażu Handlowym",
-        "teaser": "Fioletowy dym wije się ze strzaskanej marmurowej fontanny w słonecznym atrium, skąd uciekają przechodnie."
+        "teaser": "Fioletowy dym wije się ze strzaskanej marmurowej fontanny w jasnym atrium, skąd uciekają przechodnie.",
+        "preview_location": "Atrium Zniszczonej Fontanny"
       },
       "ms": {
         "title": "Pencerobohan Air Pancut Galeria",
-        "teaser": "Asap ungu melingkari air pancut marmar yang pecah di atrium beli-belah yang cerah ketika orang ramai melarikan diri."
+        "teaser": "Asap ungu melingkari air pancut marmar yang pecah di atrium beli-belah ketika orang ramai melarikan diri.",
+        "preview_location": "Atrium Air Pancut Pecah"
       },
       "de": {
         "title": "Durchbruch in der Einkaufspassage",
-        "teaser": "Violetter Rauch kräuselt sich aus einem zerborstenen Marmorbrunnen im sonnigen Atrium, während Passanten fliehen."
+        "teaser": "Violetter Rauch kräuselt sich aus einem zerborstenen Marmorbrunnen im hellen Atrium, während Passanten fliehen.",
+        "preview_location": "Zerborstenes Brunnen-Atrium"
       },
       "zh": {
         "title": "商业广场中庭爆发",
-        "teaser": "阳光洒满的玻璃穹顶商场中庭里，大理石喷泉轰然炸裂并涌出紫雾，人群四散奔逃。"
+        "teaser": "玻璃穹顶商场中庭里，大理石喷泉轰然炸裂并涌出紫雾，人群四散奔逃。",
+        "preview_location": "碎裂喷泉中庭"
       }
     },
     "archetype": "in_media_res",
+    "location_node_id": "sub_plaza_fountain",
     "starting_minute": 945,
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "weapon_or_prop",
     "hook": "at 03:45 PM in the glass-domed plaza of a downtown commercial galleria as an anomalous manifestation shatters the decorative fountain, sending shoppers fleeing toward emergency exits as civil hazard sirens begin to echo",
     "suggested_location": "City Center ➔ Sunken Plaza Galleria ➔ Shattered Fountain Atrium",
     "directive": "High-Tension Crisis: Sudden public daytime incursion, coordinating civilian evacuation, containing anomalous spread, and engaging the hostile entity before peripheral damage spreads.",
@@ -172,6 +314,46 @@
       "Civil Defense Warden",
       "Panicked Citizen"
     ],
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "warden",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Civil Defense Warden",
+        "memory_fact": "Waved shoppers away from the shattered marble fountain as violet smoke boiled up.",
+        "emotional_tone": "urgent"
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "dispatch",
+        "intent": "alert",
+        "template": "PUBLIC BREACH at {location_leaf}! Clear atrium escalators and contain the hostile."
+      }
+    },
+    "tactical_setup": {
+      "mode": "active_skirmish",
+      "cover_prop": "escalator steel parapet",
+      "cover_tier": "heavy",
+      "non_lethal_default": false,
+      "threat_clock_delta": 1,
+      "round1_intel": {
+        "target_phrase": "Non-Euclidean Stalker",
+        "title": "Breach Alert: Non-Euclidean Stalker",
+        "lead_text": "The Non-Euclidean Stalker hesitates briefly when ward-flash light breaks its folded silhouette above the marble basin."
+      },
+      "enemies": [
+        {
+          "template_hint": "Non-Euclidean Stalker",
+          "role_tier": "standard"
+        }
+      ]
+    },
+    "codex_seed": {
+      "kind": "veil_rumor",
+      "tradition_hint": "auto_scenario",
+      "clue_summary": "Eyewitness clips show violet smoke coiling directly out of the dry marble fountain before sirens sounded."
+    },
     "initial_physical_state": {
       "posture": "standing",
       "posture_qualifier": "at the head of the descending escalators",
@@ -182,43 +364,93 @@
     },
     "starting_prop": {
       "name": "Emergency Ward Talisman",
-      "item_type": "tool",
-      "effect": "A fast-deploying paper talisman that creates a brief kinetic deflection barrier against anomalous attacks"
+      "item_type": "consumable",
+      "kind": "quick_belt",
+      "effect": "A fast-deploying ward talisman that discharges blinding shock light to stagger anomalous entities.",
+      "consumable_spec": {
+        "tier": 2,
+        "tactical_kind": "flashbang",
+        "purpose_tags": [
+          "throwable"
+        ],
+        "effect_tags": [
+          "flashbang",
+          "shock"
+        ],
+        "damage": 24,
+        "inflict_status": [
+          "Blinded",
+          "Staggered"
+        ],
+        "cure_status": [],
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {}
+      }
     },
-    "visual_cues": "shattered fountain marble, water raining through sunlight, echoing evacuation broadcasts, running shoppers, unnatural violet smoke coiling from the crater"
+    "visual_cues": "shattered fountain marble, spraying water mist, echoing evacuation broadcasts, running shoppers, unnatural violet smoke coiling from the crater"
   },
   {
     "id": "uf_tenement_cordon",
     "title": "Condemned Tenement Cordon",
     "teaser": "Yellow hazard tape flutters in cold dusk wind outside a dark apartment block where unnatural shadows stretch upward.",
+    "preview_location": "Entrance Vestibule",
     "locales": {
       "pl": {
         "title": "Kordon wokół Kamienicy",
-        "teaser": "Żółta taśma ostrzegawcza łopocze na chłodnym wietrze przed blokiem, na którego oknach rozciągają się dziwne cienie."
+        "teaser": "Żółta taśma ostrzegawcza łopocze na chłodnym wietrze przed blokiem, na którego oknach rozciągają się dziwne cienie.",
+        "preview_location": "Przedsionek Kamienicy"
       },
       "ms": {
         "title": "Sekatan Pangsapuri Terbiar",
-        "teaser": "Pita amaran kuning berkibar ditiup angin senja di hadapan blok pangsapuri gelap dengan bayang-bayang ganjil."
+        "teaser": "Pita amaran kuning berkibar ditiup angin senja di hadapan blok pangsapuri gelap dengan bayang-bayang ganjil.",
+        "preview_location": "Ruang Masuk Pangsapuri"
       },
       "de": {
         "title": "Abgesperrter Wohnblock",
-        "teaser": "Gelbes Absperrband flattert im kalten Abendwind vor einem dunklen Wohnhaus, an dessen Fenstern verzerrte Schatten kriechen."
+        "teaser": "Gelbes Absperrband flattert im kalten Abendwind vor einem dunklen Wohnhaus, an dessen Fenstern verzerrte Schatten kriechen.",
+        "preview_location": "Eingangsvorraum"
       },
       "zh": {
         "title": "黄线封锁老旧公寓",
-        "teaser": "寒风吹动着警戒黄带，整栋断电公寓楼窗格后方正浮现违背常理的紫光与拉长黑影。"
+        "teaser": "寒风吹动着警戒黄带，整栋断电公寓楼窗格后方正浮现违背常理的紫光与拉长黑影。",
+        "preview_location": "公寓入口门厅"
       }
     },
     "archetype": "delve_threshold",
+    "location_node_id": "sub_residential_vestibule",
     "starting_minute": 1080,
+    "weather_policy": "live",
+    "holding_policy": "weapon_or_prop",
     "hook": "at 06:00 PM outside an evacuated multi-story tenement complex wrapped in yellow hazard tape, where distorted shadows stretch upward across the windows and ambient temperatures plummet",
     "suggested_location": "The Lower Wards & Tenements ➔ Tenement Block 4 & Room 404 Anomaly ➔ Entrance Vestibule",
-    "directive": "Delve Threshold: Approaching an altered interior structure, checking perimeter containment wards, verifying scanner readouts, and breaching Room 101.",
+    "directive": "Delve Threshold: Approaching an altered interior structure, checking perimeter containment wards, verifying scanner readouts, and breaching the upper corridor.",
     "focal_point": "Standing before the cracked glass entry door cutting through peeling hazard seals with an anomaly scanner",
     "scheduled_roles": [
       "Quarantine Specialist",
       "Perimeter Guard"
     ],
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "quarantine specialist",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Quarantine Specialist",
+        "memory_fact": "Checked temperature drops on a handheld readout beside the taped vestibule."
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "dispatch",
+        "intent": "quest_comms",
+        "template": "Cordon holds outside {location_leaf}. Log readings inside Room 404 before cutting seals."
+      }
+    },
+    "codex_seed": {
+      "kind": "veil_rumor",
+      "tradition_hint": "auto_scenario",
+      "clue_summary": "Evacuated tenants heard footsteps climbing behind unlit windows long after power was shut off."
+    },
     "initial_physical_state": {
       "posture": "standing",
       "posture_qualifier": "before the taped entrance vestibule",
@@ -230,6 +462,7 @@
     "starting_prop": {
       "name": "Sub-Harmonic Anomaly Scanner",
       "item_type": "tool",
+      "kind": "portable_prop",
       "effect": "A handheld sensor measuring electromagnetic frequency spikes, spatial warping, and residual esoteric energy"
     },
     "visual_cues": "dusk twilight falling over empty sidewalks, yellow barrier tape fluttering in cold wind, dark unlit windows with faint unnatural purple luminescence"
@@ -238,26 +471,34 @@
     "id": "uf_coldwar_bunker",
     "title": "Subterranean Defense Bulkhead",
     "teaser": "Deep electromagnetic static drowns out surface comms before a rusted cold-war blast door beneath the city.",
+    "preview_location": "Hydraulic Air-Lock Door",
     "locales": {
       "pl": {
         "title": "Podziemny Schron z Zimnej Wojny",
-        "teaser": "Głębokie zakłócenia tłumią łączność z powierzchnią przed zardzewiałą śluzą starego schronu pod miastem."
+        "teaser": "Głębokie zakłócenia tłumią łączność z powierzchnią przed zardzewiałą śluzą starego schronu pod miastem.",
+        "preview_location": "Hydrauliczna Śluza Powietrzna"
       },
       "ms": {
         "title": "Pintu Kubu Pertahanan Bawah Tanah",
-        "teaser": "Statik elektromagnet yang kuat memutuskan komunikasi sebelum pintu kebal berkarat di bawah bandar."
+        "teaser": "Statik elektromagnet yang kuat memutuskan komunikasi sebelum pintu kebal berkarat di bawah bandar.",
+        "preview_location": "Pintu Kedap Udara Hidraulik"
       },
       "de": {
         "title": "Verrostetes Schutzbunker-Schott",
-        "teaser": "Starke elektromagnetische Störungen übertönen den Funk vor einem rostigen Luftschutzschott tief unter der Stadt."
+        "teaser": "Starke elektromagnetische Störungen übertönen den Funk vor einem rostigen Luftschutzschott tief unter der Stadt.",
+        "preview_location": "Hydraulische Luftschleusentür"
       },
       "zh": {
         "title": "地下防空掩体锈门",
-        "teaser": "深夜地底深处强电磁静默吞没了一切地面通讯，生锈的绿色液压防爆门后传来沉闷脉动。"
+        "teaser": "深夜地底深处强电磁静默吞没了一切地面通讯，生锈的绿色液压防爆门后传来沉闷脉动。",
+        "preview_location": "液压气闸防爆门"
       }
     },
     "archetype": "delve_threshold",
+    "location_node_id": "sub_bunker_bulkhead",
     "starting_minute": 90,
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "weapon_or_prop",
     "hook": "at 01:30 AM before the rusted hydraulic bulkhead of an abandoned subterranean civil defense shelter beneath the city, where deep electromagnetic static drowns out all surface communication",
     "suggested_location": "Industrial Zone ➔ Subterranean Cold-War Bunker ➔ Hydraulic Air-Lock Door",
     "directive": "Delve Threshold: Descending beneath city street level into an unmapped anomalous zone, priming tactical flashlights, checking air filters, and breaking the rusted pressure seal.",
@@ -265,6 +506,27 @@
     "scheduled_roles": [
       "Field Investigator Partner"
     ],
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "investigator",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Field Investigator Partner",
+        "memory_fact": "Tuned past dead-frequency static right outside the rusted hydraulic bulkhead."
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "dispatch",
+        "intent": "quest_comms",
+        "template": "Surface signal fading below {location_leaf}. Last ping noted rhythmic pulsing behind the air-lock."
+      }
+    },
+    "codex_seed": {
+      "kind": "veil_rumor",
+      "tradition_hint": "auto_scenario",
+      "clue_summary": "Declassified logs hint a forgotten numbers-station broadcast still echoes behind the cold-war bulkhead."
+    },
     "initial_physical_state": {
       "posture": "kneeling",
       "posture_qualifier": "before the hydraulic blast valve",
@@ -276,6 +538,7 @@
     "starting_prop": {
       "name": "Spectral Frequency Earpiece",
       "item_type": "tool",
+      "kind": "portable_prop",
       "effect": "A comms earpiece that registers anomalous acoustic vibrations and whispers imperceptible to normal ears"
     },
     "visual_cues": "flickering yellow emergency bulb, condensation running down rusted green steel plates, deep underground chill, heavy rhythmic pulsing vibrations behind the bulkhead"

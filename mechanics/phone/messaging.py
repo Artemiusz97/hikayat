@@ -261,7 +261,15 @@ async def generate_contact_dm_reply(
     scen_key = session.get("scenario", "fantasy")
     is_child_contact = is_child_record(contact, scen_key=scen_key)
     is_child_restricted = bool(is_child_contact or is_child_player_profile(session, player_char))
-    if is_child_restricted:
+    from mechanics.social.relationships import relationship_graph as _msg_rg
+    _msg_p_key = _msg_rg.canonical_person_key(npc_id or contact_name)
+    _msg_kin_rel = _msg_rg.get_kinship_relation(session_id, "player", _msg_p_key) if session_id else ""
+    _msg_parent_blocked = _msg_kin_rel in ("parent_child", "extended")
+    _msg_platonic_sib = (
+        _msg_kin_rel == "sibling"
+        and str(track).lower() != "romantic"
+    )
+    if is_child_restricted or _msg_parent_blocked or _msg_platonic_sib:
         track = "platonic"
         is_romantic = False
         if is_child_dm_intent_blocked(intent):
@@ -433,6 +441,21 @@ async def generate_contact_dm_reply(
         allows_flirt=(not is_child_restricted),
         current_minute=current_minute,
     )
+    from mechanics.attributes import evaluate_attribute_passives
+    from mechanics.combat.attributes import compute_effective_special_modifiers
+
+    _dm_p_eq = [
+        dict(v) for v in (
+            (await db.adb(db.get_equipment, int(player_char["user_id"]), char=player_char, session_id=session_id) or {})
+            if player_char.get("user_id")
+            else {}
+        ).values()
+        if isinstance(v, dict)
+    ]
+    _dm_p_spec = compute_effective_special_modifiers(player_char, _dm_p_eq)
+    _dm_p_eff = _dm_p_spec.get("effective") or {}
+    _dm_p_base = player_char.get("_base_stats") if isinstance(player_char.get("_base_stats"), dict) else (_dm_p_spec.get("base") or {})
+    _dm_p_nc = evaluate_attribute_passives(_dm_p_eff, _dm_p_base, actor_role="player", is_non_combat=True).get("non_combat_mods") or {}
     dm_pre_comp = await db.adb(
         lambda: _soc_pacing.sync_and_get_composure(
             session_id,
@@ -441,6 +464,7 @@ async def generate_contact_dm_reply(
             current_minute=current_minute,
             scenario=scen_key,
             max_composure=dm_npc_profile.max_social_energy,
+            social_energy_bonus=int(_dm_p_nc.get("social_energy_bonus", 0) or 0),
             relationship_score=score,
             persist_db=False,
         )
@@ -629,10 +653,29 @@ async def generate_contact_dm_reply(
             is_child_contact=is_child_restricted,
         )
 
-    # Determine stat to check
-    cha_val = player_char.get("cha", 5)
-    per_val = player_char.get("per_", player_char.get("per", 5))
-    int_val = player_char.get("int_", player_char.get("int", 5))
+    # Determine stat to check using effective attributes (gear + status effects + breakpoints)
+    from mechanics.attributes import evaluate_attribute_passives
+    from mechanics.combat.attributes import compute_effective_special_modifiers
+
+    _dm_eq_items: list[dict] = []
+    if player_char.get("user_id"):
+        try:
+            _dm_eq_map = await db.adb(db.get_equipment, int(player_char["user_id"]), char=player_char, session_id=session_id) or {}
+            _dm_eq_items = [dict(v) for v in _dm_eq_map.values() if isinstance(v, dict)]
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            _dm_eq_items = []
+    _dm_spec = compute_effective_special_modifiers(player_char, _dm_eq_items)
+    _dm_eff = _dm_spec.get("effective") or {}
+    _dm_base = player_char.get("_base_stats") if isinstance(player_char.get("_base_stats"), dict) else (_dm_spec.get("base") or {})
+    _dm_passives = evaluate_attribute_passives(_dm_eff, _dm_base, actor_role="player", is_non_combat=True)
+    _dm_edges = _dm_passives.get("check_edges") or {}
+    _dm_nc_mods = _dm_passives.get("non_combat_mods") or {}
+    cha_val = max(1, int(_dm_eff.get("CHA", player_char.get("cha", 1)) or 1))
+    per_val = max(1, int(_dm_eff.get("PER", player_char.get("per_", player_char.get("per", 1))) or 1))
+    int_val = max(1, int(_dm_eff.get("INT", player_char.get("int_", player_char.get("int", 1))) or 1))
+    dm_luk_val = max(1, int(_dm_eff.get("LUK", player_char.get("luk", 1)) or 1))
 
     if intent in ("intel_rumor", "intel", "rumor"):
         best_val = max(cha_val, per_val, int_val)
@@ -773,7 +816,15 @@ async def generate_contact_dm_reply(
                 first_to = [x.strip() for x in dm_to_raw.split(",") if x.strip()][0]
                 dm_triggered_discoveries.append({"fact_category": "turn_off", "fact_key": f"turn_off:{first_to.lower()}", "fact_value": first_to})
 
-    req = get_dm_requirement(
+    from mechanics.attributes import compute_opposed_edge_hint, compute_opposed_social_target
+    from mechanics.social.conversation.deck import compute_consumable_social_modifiers
+    from mechanics.social.conversation.social_profile import (
+        compute_vibe_leverage_shift,
+        resolve_npc_intrinsic_profile_safe,
+        resolve_npc_social_profile,
+    )
+
+    legacy_dm_req = get_dm_requirement(
         score,
         intent,
         track=track,
@@ -786,9 +837,79 @@ async def generate_contact_dm_reply(
         shared_intimate_count=dm_shared_cnt,
         is_hostile=dm_is_hostile,
     ) + dm_pref_dc_mod
+    if intent == "flirt":
+        dm_opp_cat = "flirty"
+        dm_is_warm_flirt = bool(score >= 50 or str(track or "").strip().lower() == "romantic")
+        dm_baseline = 5 if dm_is_warm_flirt else 7
+    elif intent in ("nsfw_photo", "nsfw_video", "spicy_ask", "ask_spicy", "spicy_send", "send_spicy", "nsfw_send"):
+        dm_opp_cat = "lewd"
+        dm_is_warm_flirt = bool(score >= 50 or str(track or "").strip().lower() == "romantic")
+        dm_baseline = 8
+    elif intent in ("intel_rumor", "intel", "rumor", "photo", "video", "photo_ask"):
+        dm_opp_cat = "deep"
+        dm_is_warm_flirt = False
+        dm_baseline = 6
+    elif intent == "meetup":
+        dm_opp_cat = "friendly"
+        dm_is_warm_flirt = False
+        dm_baseline = 7
+    else:
+        dm_opp_cat = "friendly"
+        dm_is_warm_flirt = False
+        dm_baseline = 5
+
+    def _load_dm_intrinsic() -> dict:
+        if session_id:
+            try:
+                p = db.resolve_npc_intrinsic_profile(session_id, contact, scenario=scen_key, persist=False)
+                if isinstance(p, dict) and isinstance(p.get("stats"), dict):
+                    return p
+            except Exception:
+                pass
+        return resolve_npc_intrinsic_profile_safe(contact, session=session, scenario=scen_key)
+
+    dm_intr_prof = await db.adb(_load_dm_intrinsic)
+    dm_cons_mods = compute_consumable_social_modifiers(
+        player_char.get("status_effects"),
+        contact.get("status_effects"),
+        dm_opp_cat,
+        is_guarded_prude=bool(is_prude and dm_comfort["stage"] == "guarded"),
+    )
+    dm_soc_prof = resolve_npc_social_profile(
+        contact,
+        session=session,
+        is_nsfw=bool(scenario_data.is_nsfw_scenario(scen_key)),
+        allows_flirt=not is_child_restricted,
+        player_status_effects=player_char.get("status_effects"),
+    )
+    dm_vibe_lev = compute_vibe_leverage_shift(dm_soc_prof, consumable_dc_mod=int(dm_cons_mods["dc_mod"]))
+    dm_raw_social_mod = (legacy_dm_req - dm_baseline) + int(dm_cons_mods["dc_mod"]) + dm_vibe_lev
+    dm_opp = compute_opposed_social_target(
+        dm_opp_cat,
+        dm_intr_prof.get("stats") or {},
+        approach_stat=stat_name,
+        raw_social_mod=dm_raw_social_mod,
+        is_warm_flirt=dm_is_warm_flirt,
+    )
+    req = int(dm_opp["effective_target"])
+    if stat_name == "CHA":
+        _dm_edge = max(int(_dm_edges.get("social", 0) or 0), int(_dm_edges.get("charm", 0) or 0))
+        stat_val = max(1, int(stat_val) + int(dm_cons_mods["consumable_cha_bonus"]) + _dm_edge)
+    elif stat_name == "PER":
+        stat_val = max(1, int(stat_val) + max(int(_dm_edges.get("PER", 0) or 0), int(_dm_edges.get("detail", 0) or 0)))
+    elif stat_name == "INT":
+        stat_val = max(1, int(stat_val) + max(int(_dm_edges.get("clue", 0) or 0), int(_dm_edges.get("deduction", 0) or 0)))
     user_settings = await db.adb(db.get_settings, player_char.get("user_id", 0))
     check_mode = user_settings.get("debug_check_mode", "off") if user_settings else "off"
-    check_result = resolve_check(stat_val, req, luck=player_char.get("luk", 3), check_mode=check_mode)
+    check_result = resolve_check(
+        stat_val,
+        req,
+        luck=dm_luk_val,
+        check_mode=check_mode,
+        zero_crit_fail_at_50=bool(_dm_nc_mods.get("zero_crit_fail_at_50_pct_odds")),
+        crit_fail_soften_chance=float(_dm_nc_mods.get("non_combat_crit_fail_soften", 0.0) or 0.0),
+    )
+    dm_edge_hint = compute_opposed_edge_hint(stat_val, req)
     if is_autonomy_ping_reply:
         check_result = CheckResult(
             chance=100,
@@ -797,6 +918,7 @@ async def generate_contact_dm_reply(
             tier_label="Success",
             succeeded=True,
         )
+        dm_edge_hint = "overwhelming_edge"
 
     # Strict prude barrier on NSFW media requests: requires Comfort warming_up+ AND 70+ affinity (auditor score>=60 safe)
     if is_prude and intent in ("nsfw_photo", "nsfw_video", "spicy_ask", "ask_spicy") and (
@@ -809,6 +931,7 @@ async def generate_contact_dm_reply(
             tier_label="Failure",
             succeeded=False
         )
+        dm_edge_hint = "formidable"
 
     # Fetch recent message history and in-game time cleanly off the event loop
     def _load_msg_history_and_time():
@@ -1964,6 +2087,8 @@ async def generate_contact_dm_reply(
             category=dm_social_cat,
             profile=dm_npc_profile,
             vibe_tier=dm_pre_vibe_tier,
+            social_drain_mult=float(_dm_p_nc.get("social_drain_mult", 1.0) or 1.0),
+            banter_social_energy_mult=float(_dm_p_nc.get("banter_social_energy_mult", 1.0) or 1.0),
             is_dm=True,
             is_exempt=dm_is_exempt_drain,
             is_free_hostile=bool(dm_cls.get("is_hostile_or_pushy")),
@@ -2235,6 +2360,11 @@ async def generate_contact_dm_reply(
             is_over_limit=False
         )
 
+    if intent_category == "rumor" and check_result.succeeded and reply_text:
+        from .player_dm import _emit_phone_dm_situation_signal
+
+        await db.adb(_emit_phone_dm_situation_signal, session_id, npc_id, reply_text)
+
     updated_limits = await db.adb(db.get_phone_daily_limits, session_id, npc_id, current_day)
 
     media_dropped = None
@@ -2271,10 +2401,12 @@ async def generate_contact_dm_reply(
         "clear_the_air_required": dm_clear_air_after,
         "check_result": {
             "stat": stat_name,
+            "requirement": req,
             "chance": check_result.chance,
             "tier": check_result.tier,
             "tier_label": check_result.tier_label,
-            "succeeded": check_result.succeeded
+            "succeeded": check_result.succeeded,
+            "edge_hint": dm_edge_hint,
         }
     }
 

@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  Smartphone, Users, Heart, Search, MessageCircle, MapPin, Lock,
+  Users, Heart, Search, MessageCircle, MapPin, Lock,
   ChevronDown, ChevronRight, User, UserPlus, UserMinus, ShieldAlert
 } from 'lucide-react';
 import { apiCall } from '../../../api/client';
@@ -24,6 +24,7 @@ import {
   findLinkedPersonInRoster,
   unwrapDebugProfile,
 } from '../../../utils/npcProfile';
+import { getScandalPillMeta } from './scandalBadge';
 
 export { renderBulletPoints };
 
@@ -187,20 +188,8 @@ const ContactsPanel = ({
 
   return (
     <div className="space-y-3 min-h-full flex-1 flex flex-col min-w-0">
-      {/* Header & Search */}
-      <div className="space-y-2 border-b border-fantasy-border/35 pb-2.5">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <Smartphone size={16} className="text-fantasy-accent shrink-0" />
-            <h3 className="font-rpg font-bold text-xs sm:text-sm text-gray-100 uppercase tracking-wider">
-              {t('contacts.title', 'Contacts')}
-            </h3>
-          </div>
-          <span className="text-[10px] font-mono text-gray-400 shrink-0">
-            {t('contacts.count', { count: filteredContacts.length, defaultValue: `${filteredContacts.length} Saved` })}
-          </span>
-        </div>
-
+      {/* Search */}
+      <div className="border-b border-fantasy-border/35 pb-2.5">
         <div className="relative">
           <Search size={12} className="absolute left-2.5 top-2 text-gray-500" />
           <input
@@ -259,6 +248,7 @@ const ContactsPanel = ({
             const basic = npc.basic_info || {};
             const anomTag = npc.anomalous_npc_tag || basic.anomalous_npc_tag || null;
             const isSpecialAgent = anomTag === 'special_agent';
+            const isFolkloreLocalTag = anomTag === 'folklore_local';
             const isCivilianTag = anomTag === 'civilian';
             const isDeceased = Boolean(
               npc.deceased ||
@@ -317,6 +307,11 @@ const ContactsPanel = ({
                             ⚡ {t('codex.special_agent', 'Special Agent')}
                           </span>
                         )}
+                        {isFolkloreLocalTag && (
+                          <span className="text-[9px] px-1.5 py-0.5 bg-amber-950/70 text-amber-200 rounded font-semibold uppercase border border-amber-700/50">
+                            ⛩️ {t('codex.spirit_resident_tag', 'Spirit Resident')}
+                          </span>
+                        )}
                         {isCivilianTag && (
                           <span className="text-[9px] px-1.5 py-0.5 bg-slate-900/80 text-slate-300 rounded font-semibold uppercase border border-slate-700/60">
                             {t('codex.civilian', 'Civilian')}
@@ -337,6 +332,20 @@ const ContactsPanel = ({
                             {t('codex.romantic', 'Romantic')}
                           </span>
                         )}
+                        {(() => {
+                          const scandalPill = getScandalPillMeta(npc.scandal_status, t);
+                          if (!scandalPill) return null;
+                          return (
+                            <span
+                              title={scandalPill.tooltip}
+                              data-testid="contact-scandal-pill"
+                              data-scandal-state={scandalPill.key}
+                              className={`text-[9px] px-1.5 py-0.5 rounded font-semibold uppercase leading-tight whitespace-normal ${scandalPill.className}`}
+                            >
+                              {scandalPill.label}
+                            </span>
+                          );
+                        })()}
                         {npc.clothing_status && (
                           <span className="text-[8.5px] font-mono px-1 py-0.5 rounded bg-black/60 text-gray-300 border border-neutral-700/60 leading-tight">
                             {npc.clothing_status}
@@ -390,7 +399,7 @@ const ContactsPanel = ({
                 {/* Summary Badges + Actions */}
                 <div className="pt-1.5 space-y-1.5 text-[11px]">
                   <div className="flex flex-wrap items-center gap-1">
-                    {(basic.grade || npc.grade) && !isRedundantAgentTierGrade(basic.grade || npc.grade, isSpecialAgent) && (
+                    {(basic.grade || npc.grade) && !isRedundantAgentTierGrade(basic.grade || npc.grade, isSpecialAgent, isCivilianTag || isFolkloreLocalTag) && (
                       <span className="px-1.5 py-0.5 rounded bg-purple-950/40 text-purple-300 border border-purple-800/40 text-[10.5px]">
                         {formatTitle(basic.grade || npc.grade)}
                       </span>
@@ -518,6 +527,7 @@ const ContactsPanel = ({
                     isInParty={isInParty}
                     isSpecialAgent={isSpecialAgent}
                     isCivilianTag={isCivilianTag}
+                    isFolkloreLocalTag={isFolkloreLocalTag}
                     isDebugRevealed={isDebugRevealed}
                     sourceKind="contact"
                     activeTab={contactTab}

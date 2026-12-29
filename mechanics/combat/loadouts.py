@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
+from content.scenario_data import is_anomalous_incursions_scenario
+from mechanics.attributes import MAX_STAT_VALUE, compute_role_vitals
 from mechanics.magic.spells import get_spell
 from .types import CombatAction
 
@@ -44,6 +46,7 @@ ARCHETYPE_RULES: Dict[str, Dict[str, List[str]]] = {
     "Caster": {"primary": ["INT", "PER"], "forbidden": ["STR"]},
     "Stalker": {"primary": ["PER", "AGI"], "forbidden": ["CHA"]},
     "Guardian": {"primary": ["END", "STR"], "forbidden": ["AGI"]},
+    "Duelist": {"primary": ["AGI", "PER"], "forbidden": ["INT"]},
     "Void Swarm": {"primary": ["AGI", "LUK"], "forbidden": ["CHA", "INT"]},
     "Security Drone": {"primary": ["PER", "AGI"], "forbidden": ["CHA"]},
     "Heavy Mech": {"primary": ["END", "STR"], "forbidden": ["LUK"]},
@@ -70,6 +73,8 @@ ARCHETYPE_RULES: Dict[str, Dict[str, List[str]]] = {
 def is_mundane_combat_scenario(scenario_key: str) -> bool:
     """Returns True for mundane/post-apocalyptic scenarios with no supernatural magic."""
     norm = str(scenario_key or "").strip().lower().replace("-", "_").replace(" ", "_")
+    if "anomal" in norm or is_anomalous_incursions_scenario(norm):
+        return False
     if norm in MUNDANE_COMBAT_SCENARIOS:
         return True
     return any(tok in norm for tok in ("highschool", "high_school", "slice_of_life", "postapoc", "post_apocalypse"))
@@ -107,23 +112,29 @@ def build_combatant_stat_sheet(
     if exact_extra_points is not None:
         budget = max(0, int(exact_extra_points))
     else:
-        budget = max(1, int(round((4 + (lvl - 1) * 2.5) * tier_mult)))
+        budget = max(1, int(round((5 + (lvl - 1) * 0.75) * tier_mult)))
 
     if budget <= 0:
         return stats
 
     primary_pool = [s for s in primary_upper if s in allowed] or list(allowed)
     non_primary = [s for s in allowed if s not in primary_pool]
-    secondary_pool: List[str] = []
+    ranked_non_primary: List[str] = []
     if "END" in non_primary:
-        secondary_pool.append("END")
+        ranked_non_primary.append("END")
     for s in ("AGI", "PER", "INT", "STR", "LUK", "CHA"):
-        if s in non_primary and s not in secondary_pool:
-            secondary_pool.append(s)
-    if not secondary_pool:
-        secondary_pool = list(allowed)
+        if s in non_primary and s not in ranked_non_primary:
+            ranked_non_primary.append(s)
 
-    remaining_pool = [s for s in non_primary if s not in secondary_pool] or non_primary or list(allowed)
+    if len(ranked_non_primary) >= 3:
+        secondary_pool = ranked_non_primary[:2]
+        remaining_pool = ranked_non_primary[2:]
+    elif ranked_non_primary:
+        secondary_pool = list(ranked_non_primary)
+        remaining_pool = []
+    else:
+        secondary_pool = list(allowed)
+        remaining_pool = []
 
     p_pts = int(round(budget * 0.55))
     s_pts = int(round(budget * 0.30))
@@ -131,14 +142,30 @@ def build_combatant_stat_sheet(
         s_pts = max(0, budget - p_pts)
     r_pts = max(0, budget - p_pts - s_pts)
 
-    for idx in range(p_pts):
-        stats[primary_pool[idx % len(primary_pool)]] += 1
-    for idx in range(s_pts):
-        stats[secondary_pool[idx % len(secondary_pool)]] += 1
-    for idx in range(r_pts):
-        stats[remaining_pool[idx % len(remaining_pool)]] += 1
+    def _allocate_capped(pool: List[str], points: int) -> None:
+        if not pool or points <= 0:
+            return
+        pool_len = len(pool)
+        cursor = 0
+        rem = points
+        while rem > 0:
+            progressed = False
+            for offset in range(pool_len):
+                key = pool[(cursor + offset) % pool_len]
+                if stats[key] < MAX_STAT_VALUE:
+                    stats[key] += 1
+                    cursor = (cursor + offset + 1) % pool_len
+                    rem -= 1
+                    progressed = True
+                    break
+            if not progressed:
+                break
 
-    return stats
+    _allocate_capped(primary_pool, p_pts)
+    _allocate_capped(secondary_pool, s_pts)
+    _allocate_capped(remaining_pool, r_pts)
+
+    return {s: max(1, min(MAX_STAT_VALUE, int(v))) for s, v in stats.items()}
 
 
 def compute_companion_vitals(
@@ -147,13 +174,12 @@ def compute_companion_vitals(
     is_civilian: bool = False,
 ) -> Tuple[int, int]:
     """Computes unified survivable (max_hp, max_mp) for allied party companions."""
-    lvl = max(1, int(level or 1))
-    st = stats if isinstance(stats, dict) else {}
-    end_val = int(st.get("END", st.get("end", 3)) or 3)
-    int_val = int(st.get("INT", st.get("int", 3)) or 3)
-    max_hp = 40 + lvl * 8 + end_val * 4
-    max_mp = 0 if is_civilian else (15 + lvl * 4 + int_val * 2)
-    return int(max_hp), int(max_mp)
+    return compute_role_vitals(
+        level,
+        stats,
+        role_tier="companion",
+        is_civilian=is_civilian,
+    )
 
 
 def _normalize_loadout_role(archetype: str, role: str = "") -> str:
@@ -184,7 +210,7 @@ def _select_magic_slot3_skill(role: str, level: int, scenario_key: str) -> Comba
             "damage_type": "magical", "status_ailment": "Fortified",
         }
     elif role == "brute":
-        candidate_ids = ["conjure_greatsword_t2_st", "war_cry_t3_st"] if level >= 3 else ["war_cry_t3_st"]
+        candidate_ids = ["blade_tempest_t2_aoe", "war_cry_t3_st"] if level >= 3 else ["war_cry_t3_st"]
         fallback = {
             "id": "war_cry_t3_st", "name": "War Cry", "discipline": "support",
             "damage_type": "physical", "status_ailment": "Empowered",

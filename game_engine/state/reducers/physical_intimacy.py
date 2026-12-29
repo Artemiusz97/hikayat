@@ -32,6 +32,8 @@ from mechanics.intimacy.intimate_excitement import (
     is_in_refractory_cooldown,
     is_partner_romantically_receptive,
     reconcile_flow_on_redress_or_move,
+    resolve_scene_position,
+    sync_actor_postures_from_scene_position,
     transition_intimacy_stage,
 )
 from mechanics.social.drives.constants import STAGE_KEY_MAP, STAGE_ORDER
@@ -1395,6 +1397,126 @@ def _apply_non_genital_contact_fallback(
                 break
 
 
+_QUOTED_SPEECH_RE = re.compile(r'["“”][^"“”]{0,400}["“”]')
+
+
+def reconcile_post_narration_intimate_shifts(
+    pctx: _PhysicalReductionContext,
+    narrative_text: str,
+    partner_contacts: list[dict[str, Any]],
+    *,
+    meta_pose_actors: set[str],
+) -> bool:
+    """Reconcile proactive partner-initiated act, position, posture, and clothing shifts narrated in prose."""
+    if not narrative_text or not str(narrative_text).strip():
+        return False
+    flow_d = pctx.updated_phys.get("intimacy_flow") if isinstance(pctx.updated_phys.get("intimacy_flow"), dict) else None
+    cur_stage = normalize_stage_code(flow_d.get("stage"), default="S0") if flow_d else "S0"
+    cur_ic = str(pctx.updated_phys.get("intimate_contact") or "").lower()
+    if cur_stage not in ("S2", "S3", "S4", "S5") and not is_erotic_intimate_contact(cur_ic) and not any(
+        k in cur_ic for k in ("kiss", "foreplay", "cuddle", "embrace")
+    ):
+        return False
+    stripped_prose = _QUOTED_SPEECH_RE.sub(" ", str(narrative_text))
+    if not stripped_prose.strip():
+        return False
+
+    exc_d = pctx.updated_phys.setdefault("excitement", {})
+    prev_last_act = str(exc_d.get("last_act") or "").strip().lower()
+    partner_list = partner_contacts or ([{"name": pctx.partner}] if pctx.partner else [])
+    if not partner_list:
+        return False
+
+    best_act = ""
+    best_partner = ""
+    for pc_item in partner_list:
+        if not isinstance(pc_item, dict):
+            continue
+        pn = str(pc_item.get("name") or pctx.partner or "").strip()
+        if not pn:
+            continue
+        cls_nar = classify_intimate_act(
+            action_str="",
+            intimate_contact_str=cur_ic if is_erotic_intimate_contact(cur_ic) else f"Kissing with {pn}",
+            player_name=pctx.player_name,
+            partner_name=pn,
+            partner_contact=pc_item,
+            narrative_str=stripped_prose,
+            allow_narrative_promotion=True,
+        )
+        cand_act = str(cls_nar.get("act_type") or "").strip().lower()
+        if cand_act not in ("", "none", "foreplay_nongenital"):
+            best_act = cand_act
+            best_partner = pn
+            break
+
+    if not best_act or best_act == prev_last_act:
+        return False
+
+    from mechanics.intimacy.intimate_excitement import determine_clothing_exposure_roles
+
+    exc_d["last_act"] = best_act
+    exc_d["active"] = True
+    exc_d["bar_visible"] = True
+    target_stage = "S5" if best_act in ("penetrative", "anal_give", "anal_receive") else "S4"
+    if flow_d is not None and STAGE_ORDER.get(target_stage, 0) > STAGE_ORDER.get(cur_stage, 0):
+        flow_d = transition_intimacy_stage(flow_d, target_stage, reason="custom_action")
+        pctx.updated_phys["intimacy_flow"] = flow_d
+        exc_d["stage"] = flow_d["stage"]
+        exc_d["stage_key"] = flow_d["stage_key"]
+    elif flow_d is not None:
+        exc_d["stage"] = cur_stage
+        exc_d["stage_key"] = STAGE_KEY_MAP.get(cur_stage, "foreplay")
+
+    act_label = "intercourse" if best_act == "penetrative" else best_act.replace("_", " ")
+    target_label = (" and ".join(c.get("name", "") for c in partner_contacts if c.get("name"))) if len(partner_contacts) >= 2 else (best_partner or pctx.partner or "partner")
+    if "partner reached climax" in cur_ic:
+        pctx.updated_phys["intimate_contact"] = f"Intimate encounter with {target_label} ({act_label} - partner reached climax, ongoing for player)"
+    else:
+        pctx.updated_phys["intimate_contact"] = f"Intimate encounter with {target_label} ({act_label})"
+
+    new_pos = resolve_scene_position(
+        best_act,
+        stripped_prose,
+        prev_position=str(pctx.updated_phys.get("scene_position") or ""),
+    )
+    if new_pos:
+        pctx.updated_phys["scene_position"] = new_pos
+        if isinstance(pctx.updated_phys.get("intimacy_flow"), dict):
+            pctx.updated_phys["intimacy_flow"]["scene_position"] = new_pos
+        actors = pctx.updated_phys.get("actors") if isinstance(pctx.updated_phys.get("actors"), dict) else {}
+        if actors:
+            p_key = find_player_actor_key(actors, party=pctx.party, session_id=pctx.session_id) or match_actor_key(pctx.player_name, actors)
+            n_key = match_actor_key(best_partner or pctx.partner, actors)
+            sync_actor_postures_from_scene_position(
+                pctx.updated_phys,
+                new_pos,
+                player_key=p_key,
+                partner_key=n_key,
+                contact_surface=str(pctx.updated_phys.get("contact_surface") or (flow_d or {}).get("contact_surface") or ""),
+                respect_meta_actors=meta_pose_actors,
+            )
+
+    expose_p, expose_n = determine_clothing_exposure_roles(best_act)
+    if not (expose_p or expose_n):
+        expose_p, expose_n = (True, True)
+    _enforce_intimacy_garment_barriers(
+        pctx,
+        partner_contacts,
+        f"{act_label} {stripped_prose}".strip(),
+        include_player=expose_p,
+        include_partner=expose_n,
+    )
+    if isinstance(pctx.outcome.get("intimate_update"), dict):
+        pctx.outcome["intimate_update"]["act_type"] = best_act
+        pctx.outcome["intimate_update"]["active"] = True
+        pctx.outcome["intimate_update"]["bar_visible"] = True
+        if isinstance(pctx.updated_phys.get("intimacy_flow"), dict):
+            pctx.outcome["intimate_update"]["stage"] = pctx.updated_phys["intimacy_flow"]["stage"]
+            pctx.outcome["intimate_update"]["stage_key"] = pctx.updated_phys["intimacy_flow"]["stage_key"]
+    return True
+
+
 def _resolve_active_intimacy_turn(
     pctx: _PhysicalReductionContext,
     p_char: Any,
@@ -1628,7 +1750,6 @@ def _resolve_active_intimacy_turn(
                 pctx.updated_phys["intimate_contact"] = f"Intimate encounter with {target_label} ({act_label} - partner reached climax, ongoing for player)"
             else:
                 pctx.updated_phys["intimate_contact"] = f"Intimate encounter with {target_label} ({act_label})"
-            from mechanics.intimacy.intimate_excitement import resolve_scene_position
             _new_sp_pi = resolve_scene_position(
                 act_class["act_type"],
                 act_text,
@@ -1727,6 +1848,12 @@ def _resolve_active_intimacy_turn(
                     pctx.updated_phys["excitement"]["last_act"] = "none"
 
         _sync_excitement_arousal_statuses(pctx, sess_dict, excitement_res, partner_contacts, partner_contact, is_female_player, is_genital_act)
+        reconcile_post_narration_intimate_shifts(
+            pctx,
+            narrative_text,
+            partner_contacts,
+            meta_pose_actors=pctx.meta_pose_actors,
+        )
         _apply_climax_primacy_and_postures(
             pctx, sess_dict, act_class, excitement_res, phys_up_dict, partner_contacts, partner_contact,
             player_dict, is_female_player, target_p, prev_ic, was_erotic, is_erotic, is_genital_act,

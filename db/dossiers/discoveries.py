@@ -70,13 +70,128 @@ def _merge_dedup_state_event(
     return out
 
 
+def _rebase_situation_graph_snapshot(snap_sg: Any, new_sg: Any) -> Any:
+    """Rebase untouched Truth Graph v2 phrasing while preserving all progress and Heat state."""
+    if not isinstance(snap_sg, dict) or not isinstance(new_sg, dict):
+        return snap_sg
+    out = copy.deepcopy(snap_sg)
+
+    sg_status = str(out.get("status") or "active").strip().lower()
+    climax_out = out.get("climax") if isinstance(out.get("climax"), dict) else {}
+    if sg_status == "active" and not out.get("touched") and not climax_out.get("completed"):
+        for top_key in ("goal_summary", "phrasing_source"):
+            if new_sg.get(top_key):
+                out[top_key] = copy.deepcopy(new_sg[top_key])
+
+    # Objectives: update phrasing only for untouched, unprogressed objectives
+    new_objs: dict[str, dict[str, Any]] = {}
+    for idx, raw_obj in enumerate(new_sg.get("objectives") or []):
+        if isinstance(raw_obj, dict):
+            oid = str(raw_obj.get("obj_id") or raw_obj.get("objective_id") or idx)
+            new_objs[oid] = raw_obj
+    snap_objs = out.get("objectives")
+    if isinstance(snap_objs, list):
+        for idx, obj in enumerate(snap_objs):
+            if not isinstance(obj, dict):
+                continue
+            oid = str(obj.get("obj_id") or obj.get("objective_id") or idx)
+            src_obj = new_objs.get(oid)
+            if not src_obj:
+                continue
+            obj_stat = str(obj.get("status") or "active").strip().lower()
+            is_progressed = bool(
+                obj.get("touched")
+                or obj.get("completed")
+                or obj.get("bypassed")
+                or obj.get("failed")
+                or obj.get("superseded_by")
+                or obj_stat not in ("open", "active", "hidden", "")
+            )
+            if is_progressed:
+                continue
+            for field in ("label", "title", "text"):
+                if field in src_obj and src_obj[field] is not None:
+                    obj[field] = copy.deepcopy(src_obj[field])
+
+    # Anchors: update phrasing only for untouched, open, unlinked anchors
+    new_ancs: dict[str, dict[str, Any]] = {}
+    for idx, raw_anc in enumerate(new_sg.get("anchors") or []):
+        if isinstance(raw_anc, dict):
+            aid = str(raw_anc.get("anchor_id") or idx)
+            new_ancs[aid] = raw_anc
+    snap_ancs = out.get("anchors")
+    if isinstance(snap_ancs, list):
+        for idx, anc in enumerate(snap_ancs):
+            if not isinstance(anc, dict):
+                continue
+            aid = str(anc.get("anchor_id") or idx)
+            src_anc = new_ancs.get(aid)
+            if not src_anc:
+                continue
+            anc_stat = str(anc.get("status") or "open").strip().lower()
+            is_progressed = bool(
+                anc.get("touched")
+                or anc.get("clue_id") is not None
+                or anc_stat not in ("open", "active", "")
+            )
+            if is_progressed:
+                continue
+            for field in ("label", "reveal_fact"):
+                if field in src_anc and src_anc[field] is not None:
+                    anc[field] = copy.deepcopy(src_anc[field])
+
+    # Alternates: update phrasing only for untouched, undiscovered, unprogressed alternates
+    new_alts: dict[str, dict[str, Any]] = {}
+    for idx, raw_alt in enumerate(new_sg.get("alternates") or []):
+        if isinstance(raw_alt, dict):
+            alt_id = str(raw_alt.get("alt_id") or idx)
+            new_alts[alt_id] = raw_alt
+    snap_alts = out.get("alternates")
+    if isinstance(snap_alts, list):
+        for idx, alt in enumerate(snap_alts):
+            if not isinstance(alt, dict):
+                continue
+            alt_id = str(alt.get("alt_id") or idx)
+            src_alt = new_alts.get(alt_id)
+            if not src_alt:
+                continue
+            alt_stat = str(alt.get("status") or "active").strip().lower()
+            is_progressed = bool(
+                alt.get("touched")
+                or alt.get("is_discovered")
+                or alt.get("completed")
+                or alt_stat not in ("active", "open", "")
+            )
+            if is_progressed:
+                continue
+            if "label" in src_alt and src_alt["label"] is not None:
+                alt["label"] = copy.deepcopy(src_alt["label"])
+
+    # unknowns (resolved/resolved_by), climax state, and heat are intentionally preserved verbatim
+    return out
+
+
 def _rebase_climax_snapshot(snap: Any, new_climax: Any) -> Any:
     if not isinstance(snap, dict) or not isinstance(new_climax, dict):
         return snap
     out = copy.deepcopy(snap)
-    for top_key in ("main_objective_text", "title", "objective", "masked_climax_teaser"):
+    for top_key in (
+        "main_objective_text",
+        "title",
+        "objective",
+        "masked_climax_teaser",
+        "chapter_dramatic_question",
+        "climax_fallout_hook",
+        "label",
+        "chapter_plan_applied",
+    ):
         if new_climax.get(top_key):
             out[top_key] = new_climax[top_key]
+    if isinstance(out.get("situation_graph"), dict) and isinstance(new_climax.get("situation_graph"), dict):
+        out["situation_graph"] = _rebase_situation_graph_snapshot(
+            out["situation_graph"],
+            new_climax["situation_graph"],
+        )
     if isinstance(new_climax.get("earned_clearance_locations"), list):
         existing_cl = [str(x) for x in (out.get("earned_clearance_locations") or []) if x]
         for loc_c in new_climax["earned_clearance_locations"]:
@@ -461,6 +576,7 @@ def upsert_quest_dossier(
             from ..quests import sync_quest_projection_from_dossier
 
             sync_quest_projection_from_dossier(session_id, str(qid), dossier=saved, conn=c)
+            saved = get_quest_dossier(session_id, str(qid), conn=c) or saved
         return saved
 
     if conn is not None:
@@ -546,6 +662,28 @@ def rollback_quest_dossiers_after_turn(
         spines_rolled = 0
 
         d_rows = c.execute("SELECT * FROM quest_dossiers WHERE session_id = ?", (session_id,)).fetchall()
+        s_row = c.execute("SELECT * FROM campaign_spines WHERE session_id = ?", (session_id,)).fetchone()
+        s_events_all = list((_enrich_spine_dict(s_row) or {}).get("state_events") or []) if s_row else []
+        has_future_prologue_promotion = any(
+            str(ev.get("kind") or "") == "chapter_bridge"
+            and int(ev.get("turn", 0)) > t_num
+            and isinstance(ev.get("prev"), dict)
+            and bool((ev["prev"].get("chapter_bridge") or {}).get("is_from_prologue"))
+            and str((ev.get("next") or {}).get("campaign_phase") or "") == "chapter_active"
+            for ev in s_events_all
+            if isinstance(ev, dict)
+        )
+        has_prologue_dossier = False
+        for _pr in d_rows:
+            _pd = _enrich_dossier_dict(_pr)
+            if not _pd:
+                continue
+            _pfam = str(_pd.get("family_tier") or "").lower()
+            _pqid = str(_pd.get("quest_id") or "").upper()
+            _pclx = _pd.get("climax_spec") or {}
+            if _pfam == "prologue" or _pqid.startswith("SQ-PRO-") or bool(_pclx.get("is_prologue")):
+                has_prologue_dossier = True
+                break
         for dr in d_rows:
             d = _enrich_dossier_dict(dr)
             if not d:
@@ -561,7 +699,26 @@ def rollback_quest_dossiers_after_turn(
                 or pitch_cur.get("chapter")
                 or 1
             )
-            is_ch1_story = fam == "story" and chap_num <= 1
+            is_pro_dossier = (
+                fam == "prologue"
+                or bool(climax_cur.get("is_prologue"))
+                or str(qid).upper().startswith("SQ-PRO-")
+            )
+            is_post_prologue_ch1 = (
+                not is_pro_dossier
+                and fam == "story"
+                and chap_num <= 1
+                and compiled_turn > 0
+                and (
+                    has_prologue_dossier
+                    or bool(climax_cur.get("prologue_thread"))
+                    or has_future_prologue_promotion
+                )
+            )
+            is_ch1_story = (
+                (fam == "story" and chap_num <= 1 and not is_post_prologue_ch1)
+                or (is_pro_dossier and t_num >= 0)
+            )
             spawned_turn = int(pitch_cur.get("spawned_at_turn") or 0)
             is_new_pitch = spawned_turn > t_num and not is_ch1_story
 
@@ -723,7 +880,6 @@ def rollback_quest_dossiers_after_turn(
                     sync_quest_projection_from_dossier(session_id, qid, conn=c, is_rollback=True)
                     dossiers_rolled += 1
 
-        s_row = c.execute("SELECT * FROM campaign_spines WHERE session_id = ?", (session_id,)).fetchone()
         if s_row:
             s = _enrich_spine_dict(s_row) or {}
             nemeses = list(s.get("nemeses") or [])
@@ -741,6 +897,7 @@ def rollback_quest_dossiers_after_turn(
                 ending_axes = dict(s.get("ending_axes") or {})
                 chronicle_tapestry = dict(s.get("chronicle_tapestry") or {})
                 mastermind_profile = dict(s.get("mastermind_profile") or {})
+                bridge_restore_state: Optional[dict[str, Any]] = None
                 for ev in reversed(future_s_events):
                     k = str(ev.get("kind") or "")
                     prev_val = ev.get("prev")
@@ -760,6 +917,8 @@ def rollback_quest_dossiers_after_turn(
                         mastermind_profile = dict(prev_val)
                     elif k == "nemeses" and isinstance(prev_val, list):
                         surviving_nemeses = list(prev_val)
+                    elif k == "chapter_bridge" and isinstance(prev_val, dict):
+                        bridge_restore_state = dict(prev_val)
 
                 c.execute(
                     """UPDATE campaign_spines
@@ -781,6 +940,42 @@ def rollback_quest_dossiers_after_turn(
                         session_id,
                     ),
                 )
+                if bridge_restore_state is not None:
+                    ex_row = c.execute(
+                        "SELECT extra_json FROM sessions WHERE id = ?",
+                        (session_id,),
+                    ).fetchone()
+                    extra_obj: dict[str, Any] = {}
+                    if ex_row and ex_row["extra_json"]:
+                        try:
+                            parsed_ex = json.loads(ex_row["extra_json"])
+                            if isinstance(parsed_ex, dict):
+                                extra_obj = parsed_ex
+                        except Exception:
+                            extra_obj = {}
+                    for b_key in (
+                        "campaign_phase",
+                        "chapter_bridge",
+                        "campaign_end_goals_veiled",
+                        "pending_ch1_threat_clock_delta",
+                    ):
+                        if b_key in bridge_restore_state:
+                            if bridge_restore_state[b_key] is None:
+                                extra_obj.pop(b_key, None)
+                            else:
+                                extra_obj[b_key] = bridge_restore_state[b_key]
+                    raw_lt_turn = extra_obj.get("_last_transition_turn")
+                    if raw_lt_turn is not None:
+                        try:
+                            if int(raw_lt_turn) > t_num:
+                                extra_obj.pop("_last_transition_quest_id", None)
+                                extra_obj.pop("_last_transition_turn", None)
+                        except (TypeError, ValueError):
+                            pass
+                    c.execute(
+                        "UPDATE sessions SET extra_json = ?, updated_at = ? WHERE id = ?",
+                        (json.dumps(extra_obj, default=str), now, session_id),
+                    )
                 spines_rolled += 1
 
         return {"dossiers_rolled_back": dossiers_rolled, "spines_rolled_back": spines_rolled}

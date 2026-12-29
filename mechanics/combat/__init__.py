@@ -31,6 +31,7 @@ from .status_effects import (
     STATUS_REGISTRY,
     apply_status_effect,
     clear_combat_statuses,
+    clear_hostile_statuses,
     compute_hybrid_dot_potency,
     extract_status_effect_modifiers,
     get_status_stat_modifiers,

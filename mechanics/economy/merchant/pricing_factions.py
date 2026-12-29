@@ -5,7 +5,7 @@ Belongs here: dual-axis balanced pricing, charisma/haggle/faction discounts, res
 from __future__ import annotations
 
 import json
-from typing import Any, Dict, Mapping, Optional, Tuple
+from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 import db
 from content import scenario_data
@@ -36,6 +36,56 @@ def stamp_discounted_purchase_metadata(
                         meta_obj["purchase_price_paid"] = paid_int
                     if public_requisition_item:
                         meta_obj["public_requisition_item"] = True
+                    comps = meta_obj.get("components")
+                    mods_list = comps.get("mods") if isinstance(comps, dict) else None
+                    if isinstance(mods_list, list) and mods_list:
+                        if shrine_sacred_grant or paid_int == 0:
+                            for m_rec in mods_list:
+                                if isinstance(m_rec, dict):
+                                    m_rec["installed_cost"] = 0
+                        else:
+                            from mechanics.items.mods import resolve_item_mod_bonuses
+
+                            mod_b = resolve_item_mod_bonuses(meta_obj)
+                            mod_base_total = int(mod_b.get("total_base_cost", 0) or 0)
+                            unmodded_meta = {
+                                k: v for k, v in meta_obj.items() if k != "components"
+                            }
+                            unmodded_val = calculate_balanced_price(
+                                str(meta_obj.get("item_type") or "Item"),
+                                str(meta_obj.get("name") or "Item"),
+                                tier=int(meta_obj.get("tier") or 3),
+                                scen_key=str(meta_obj.get("scenario") or "fantasy"),
+                                metadata=unmodded_meta,
+                            )
+                            total_val = unmodded_val + mod_base_total
+                            if total_val > 0 and mod_base_total > 0:
+                                mod_paid_pool = min(
+                                    paid_int,
+                                    int(round(paid_int * (mod_base_total / total_val))),
+                                )
+                                per_mod_bases: list[int] = []
+                                from mechanics.items.mods import MOD_CATALOG
+
+                                for m_rec in mods_list:
+                                    if isinstance(m_rec, dict):
+                                        mid = str(m_rec.get("mod_id") or "")
+                                        cat_m = MOD_CATALOG.get(mid)
+                                        t_m = int(m_rec.get("tier") or (cat_m["tier"] if cat_m else 1) or 1)
+                                        per_mod_bases.append(
+                                            int(cat_m["base_cost"]) if cat_m else {1: 110, 2: 200, 3: 420}.get(t_m, 100)
+                                        )
+                                    else:
+                                        per_mod_bases.append(0)
+                                allocated = 0
+                                valid_indices = [idx for idx, m_rec in enumerate(mods_list) if isinstance(m_rec, dict)]
+                                for pos, idx in enumerate(valid_indices):
+                                    if pos == len(valid_indices) - 1:
+                                        share = max(0, mod_paid_pool - allocated)
+                                    else:
+                                        share = max(0, int(round(mod_paid_pool * (per_mod_bases[idx] / mod_base_total))))
+                                        allocated += share
+                                    mods_list[idx]["installed_cost"] = share
                     return f"{prefix}{json.dumps(meta_obj)}"
             except Exception:
                 pass
@@ -442,12 +492,28 @@ def compute_anomalous_resale_price(item_dict: dict, default_sell_price: int) -> 
     return default_sell_price
 
 
-def compute_charisma_discount(char: Optional[Dict[str, Any]], merchant: Optional[Dict[str, Any]]) -> int:
-    """Computes total buy/sell charisma + haggle discount percentage (capped at 40%)."""
-    cha = int(char.get("cha", 1) or 1) if isinstance(char, dict) else 1
+def compute_charisma_discount(
+    char: Optional[Dict[str, Any]],
+    merchant: Optional[Dict[str, Any]],
+    *,
+    equipped_items: Optional[Sequence[Any]] = None,
+) -> int:
+    """Computes total buy/sell effective-CHA, CHA 4/10/Sovereign breakpoint, and haggle discount (capped at 40%)."""
+    from mechanics.attributes import evaluate_attribute_passives
+    from mechanics.combat.attributes import compute_effective_special_modifiers
+
+    cha = 1
+    bp_disc = 0
+    if isinstance(char, Mapping):
+        spec_mods = compute_effective_special_modifiers(char, equipped_items)
+        eff_stats = spec_mods.get("effective") or {}
+        base_stats = char.get("_base_stats") if isinstance(char.get("_base_stats"), Mapping) else (spec_mods.get("base") or {})
+        cha = max(1, int(eff_stats.get("CHA", char.get("cha", char.get("CHA", 1))) or 1))
+        bp_passives = evaluate_attribute_passives(eff_stats, base_stats, actor_role="player", is_non_combat=True)
+        bp_disc = int((bp_passives.get("non_combat_mods") or {}).get("store_discount_pct", 0) or 0)
     cha_bonus = max(0, (cha - 2) * 3)
     haggle_disc = int((merchant or {}).get("discount_pct", 0) or 0) if isinstance(merchant, dict) else 0
-    return min(40, cha_bonus + haggle_disc)
+    return min(40, cha_bonus + bp_disc + haggle_disc)
 
 
 def compute_item_resale_payout(
@@ -546,6 +612,10 @@ def calculate_balanced_price(
         ENCHANTMENT_PREMIUMS,
         LEGACY_TIER_TO_DUAL_AXIS,
     )
+    from mechanics.items.equipment.metadata import (
+        canonicalize_enchantment_tier,
+        canonicalize_quality_tier,
+    )
     from mechanics.items import parse_item_tier
 
     t = tier or parse_item_tier({"name": item_name, "item_type": item_type})
@@ -563,18 +633,90 @@ def calculate_balanced_price(
         e_tier = e_tier or metadata.get("enchantment_tier")
 
     if not q_tier or not e_tier:
-        def_q, def_e = LEGACY_TIER_TO_DUAL_AXIS.get(t, ("regular", "none"))
+        def_q, def_e = LEGACY_TIER_TO_DUAL_AXIS.get(t, ("standard", "none"))
         q_tier = q_tier or def_q
         e_tier = e_tier or def_e
 
-    q_tier = str(q_tier).lower()
-    e_tier = str(e_tier).lower()
+    q_tier = canonicalize_quality_tier(q_tier)
+    e_tier = canonicalize_enchantment_tier(e_tier)
 
     item_type_lower = (item_type or "").lower().strip()
+    meta_dict = metadata if isinstance(metadata, Mapping) else {}
+    consumable_role = str(meta_dict.get("consumable_role") or "").strip().lower()
+    is_consumable_cat = (
+        item_type_lower
+        in (
+            "potion",
+            "food",
+            "drink",
+            "consumable",
+            "remedy",
+            "elixir",
+            "coating",
+            "throwable",
+            "tactical",
+        )
+        or bool(consumable_role)
+    ) and not meta_dict.get("slot")
 
-    if item_type_lower in ("potion", "food", "consumable"):
-        base_p = 15
-    elif item_type_lower in (
+    if is_consumable_cat:
+        clean_t = max(1, min(3, int(t or 3)))
+        eff_role = consumable_role
+        if not eff_role:
+            if item_type_lower in ("food", "drink", "throwable", "coating", "remedy", "elixir", "tactical"):
+                eff_role = item_type_lower
+            elif int(meta_dict.get("damage") or 0) > 0 or str(meta_dict.get("tactical_kind") or "").lower() in ("smoke_bomb", "flashbang"):
+                eff_role = "throwable"
+            elif meta_dict.get("weapon_coating") or str(meta_dict.get("tactical_kind") or "").lower() == "weapon_coating":
+                eff_role = "coating"
+            else:
+                eff_role = "potion"
+
+        if eff_role in ("food", "drink"):
+            consumable_price = {3: 16, 2: 75, 1: 200}[clean_t]
+        else:
+            consumable_price = {3: 32, 2: 90, 1: 250}[clean_t]
+
+        covert_nsfw_effects = {
+            "blade_venom",
+            "covert_toxin",
+            "sleeping_draught",
+            "truth_serum",
+            "aphrodisiac_elixir",
+            "pheromone_perfume",
+            "warming_massage_oil",
+        }
+        name_low = str(item_name or "").lower()
+        narr_eff = str(meta_dict.get("narrative_effect") or "").strip().lower()
+        arch_id = str(meta_dict.get("archetype_id") or "").strip().lower()
+        is_covert_or_nsfw = (
+            eff_role in ("covert", "narrative")
+            or bool(meta_dict.get("requires_nsfw"))
+            or narr_eff in covert_nsfw_effects
+            or arch_id in covert_nsfw_effects
+            or any(
+                kw in name_low
+                for kw in (
+                    "aphrodisiac",
+                    "pheromone",
+                    "massage oil",
+                    "truth serum",
+                    "sleeping draught",
+                    "covert toxin",
+                    "blade venom",
+                )
+            )
+        )
+        if is_covert_or_nsfw:
+            consumable_price = int(round(consumable_price * 1.4))
+        if clean_t in (1, 2) and meta_dict.get("secondary_trait"):
+            consumable_price = int(round(consumable_price * 1.15))
+        return max(1, int(consumable_price))
+
+    if item_type_lower != "spellbook" and not scenario_data.is_magic_enabled_scenario(scen_key):
+        e_tier = "none"
+
+    if item_type_lower in (
         "weapon",
         "main weapon",
         "off-hand weapon",
@@ -607,10 +749,15 @@ def calculate_balanced_price(
     else:
         base_p = 18
 
-    # Compound scale: base price scaled by quality multiplier + flat enchantment premium
+    # Compound scale: base price scaled by quality multiplier + flat enchantment premium + installed mod tier value
     q_mult = QUALITY_PRICE_MULTIPLIERS.get(q_tier, 1.0)
     e_prem = ENCHANTMENT_PREMIUMS.get(e_tier, 0)
-    final_price = int(round(base_p * q_mult)) + e_prem
+    mod_value = 0
+    if isinstance(metadata, Mapping):
+        from mechanics.items.mods import resolve_item_mod_bonuses
+
+        mod_value = int(resolve_item_mod_bonuses(metadata).get("total_base_cost", 0) or 0)
+    final_price = int(round(base_p * q_mult)) + e_prem + mod_value
     return max(1, final_price)
 
 

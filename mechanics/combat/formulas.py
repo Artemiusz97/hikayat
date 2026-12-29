@@ -5,6 +5,21 @@ Combat formulas, DC calculation, damage modifiers, and status effect logic.
 from typing import Any, Mapping, Optional, Union
 import random
 
+from mechanics.items.mods import resolve_item_mod_bonuses
+from .buildcraft_hooks import compute_crit_damage_mult, compute_execute_mult
+from mechanics.system.elements import (
+    DAMAGE_TYPE_ALIASES,
+    TYPE_AFFINITIES,
+    get_damage_type_aliases,
+    is_elemental_or_metaphysical,
+    is_elemental_type,
+    map_element_to_anomalous_domain,
+    matches_damage_type,
+    resolve_attack_subtype,
+    resolve_canonical_element,
+    resolve_elemental_status_reaction,
+)
+
 def calculate_opposed_dc(player_stat_val: int, enemy_stat_val: int, player_luk: int = 5) -> int:
     """Calculates dynamic DC requirement (2-12) based on Player Stat vs Enemy Stat."""
     luk_bonus = max(0, (player_luk - 5) // 2)
@@ -86,137 +101,6 @@ def resolve_attack_roll(
         "crit_chance": eff_crit,
     }
 
-TYPE_AFFINITIES: dict[str, dict[str, float]] = {
-    "slash": {
-        "plate": 0.70, "chainmail": 0.70, "ceramic": 0.75, "composite": 0.75,
-        "magic_robe": 1.30, "unarmored": 1.30, "clothes": 1.30, "leather": 1.00, "kevlar": 1.00
-    },
-    "thrust": {
-        "chainmail": 1.30, "leather": 1.15, "plate": 0.80, "composite": 0.80,
-        "magic_robe": 1.20, "unarmored": 1.20, "clothes": 1.20, "ceramic": 0.85
-    },
-    "hack": {
-        "plate": 1.20, "chainmail": 1.30, "leather": 1.10, "composite": 1.10,
-        "magic_robe": 1.15, "unarmored": 1.20, "clothes": 1.20
-    },
-    "blunt": {
-        "plate": 1.20, "chainmail": 1.30, "ceramic": 1.25, "composite": 1.15,
-        "magic_robe": 1.00, "unarmored": 1.10, "clothes": 1.10, "leather": 1.10
-    },
-    "ranged": {
-        "kevlar": 0.70, "plate": 0.75, "composite": 0.70,
-        "magic_robe": 1.30, "unarmored": 1.30, "clothes": 1.30, "chainmail": 0.80, "leather": 0.90
-    },
-    "explosive": {
-        "power_armor": 0.80, "composite": 0.75, "unarmored": 1.40,
-        "magic_robe": 1.40, "clothes": 1.40, "leather": 1.25
-    },
-    "magical": {
-        "magic_robe": 0.60, "leather": 1.00, "chainmail": 1.00, "plate": 1.10, "unarmored": 1.20
-    },
-    "shock": {
-        "plate": 1.40, "chainmail": 1.30, "magic_robe": 0.60, "power_armor": 1.30, "unarmored": 1.10
-    },
-    "lightning": {
-        "plate": 1.40, "chainmail": 1.30, "magic_robe": 0.60, "power_armor": 1.30, "unarmored": 1.10
-    },
-    "fire": {
-        "leather": 1.25, "magic_robe": 0.60, "unarmored": 1.30, "clothes": 1.30, "plate": 0.90
-    },
-    "ice": {
-        "leather": 0.85, "magic_robe": 0.65, "plate": 1.20, "unarmored": 1.20
-    },
-    "water": {
-        "magic_robe": 0.70, "plate": 1.10, "unarmored": 1.10
-    },
-    "earth": {
-        "magic_robe": 1.10, "plate": 0.80, "chainmail": 0.90, "unarmored": 1.20
-    },
-    "wind": {
-        "magic_robe": 0.70, "plate": 0.80, "leather": 1.10, "unarmored": 1.20
-    },
-    "poison": {
-        "plate": 0.70, "power_armor": 0.50, "unarmored": 1.40, "clothes": 1.40, "magic_robe": 1.00
-    },
-    "holy": {
-        "magic_robe": 0.60, "unarmored": 1.10, "plate": 0.90
-    },
-    "dark": {
-        "magic_robe": 0.60, "plate": 1.20, "unarmored": 1.20
-    },
-    "energy": {
-        "power_armor": 0.80, "composite": 0.80, "magic_robe": 0.70, "ceramic": 0.80
-    },
-    "electric": {
-        "plate": 1.40, "chainmail": 1.30, "magic_robe": 0.60, "power_armor": 1.30, "unarmored": 1.10
-    },
-    "bio": {
-        "plate": 0.70, "power_armor": 0.50, "unarmored": 1.40, "clothes": 1.40, "magic_robe": 1.00
-    },
-    "aether": {
-        "magic_robe": 0.85, "plate": 1.15, "power_armor": 1.15, "unarmored": 1.15
-    }
-}
-
-DAMAGE_TYPE_ALIASES: dict[str, set[str]] = {
-    "slash": {"slash", "slashing", "hack"},
-    "slashing": {"slash", "slashing", "hack"},
-    "hack": {"slash", "slashing", "hack"},
-    "thrust": {"thrust", "pierce", "piercing", "stabbing"},
-    "pierce": {"thrust", "pierce", "piercing", "stabbing"},
-    "piercing": {"thrust", "pierce", "piercing", "stabbing"},
-    "stabbing": {"thrust", "pierce", "piercing", "stabbing"},
-    "blunt": {"blunt", "strike", "crush", "crushing", "slam", "bludgeoning"},
-    "bludgeoning": {"blunt", "strike", "crush", "crushing", "slam", "bludgeoning"},
-    "ranged": {"ranged", "ballistic", "shot", "bullet", "arrow"},
-    "ballistic": {"ranged", "ballistic", "shot", "bullet", "arrow"},
-    "fire": {"fire", "flame", "burn", "heat"},
-    "ice": {"ice", "cold", "frost", "chill"},
-    "cold": {"ice", "cold", "frost", "chill"},
-    "frost": {"ice", "cold", "frost", "chill"},
-    "shock": {"shock", "lightning", "electric", "electricity"},
-    "lightning": {"shock", "lightning", "electric", "electricity"},
-    "electric": {"shock", "lightning", "electric", "electricity"},
-    "bio": {"bio", "poison", "toxic", "venom", "acid", "corrosive"},
-    "poison": {"bio", "poison", "toxic", "venom", "acid", "corrosive"},
-    "acid": {"bio", "poison", "toxic", "venom", "acid", "corrosive"},
-    "aether": {"aether", "hume", "rift"},
-    "holy": {"holy", "radiant", "divine", "sacred"},
-    "dark": {"dark", "shadow", "necrotic", "void", "evil"},
-    "energy": {"energy", "plasma", "laser"},
-    "water": {"water", "aqua", "hydro", "tidal", "ocean", "torrent", "rain"},
-    "aqua": {"water", "aqua", "hydro", "tidal", "ocean", "torrent", "rain"},
-    "earth": {"earth", "stone", "rock", "terra", "geomantic", "boulder", "ground"},
-    "stone": {"earth", "stone", "rock", "terra", "geomantic", "boulder", "ground"},
-    "terra": {"earth", "stone", "rock", "terra", "geomantic", "boulder", "ground"},
-    "wind": {"wind", "air", "gale", "tempest", "aero", "zephyr", "cyclone", "breeze"},
-    "air": {"wind", "air", "gale", "tempest", "aero", "zephyr", "cyclone", "breeze"},
-    "gale": {"wind", "air", "gale", "tempest", "aero", "zephyr", "cyclone", "breeze"},
-    "physical": {"physical"},
-    "magical": {"magical", "arcane", "sorcery"}
-}
-
-def get_damage_type_aliases(dmg_type: str) -> set[str]:
-    """Returns a set of canonical and equivalent damage/attack type names."""
-    if not dmg_type:
-        return set()
-    dt = str(dmg_type).strip().lower()
-    return DAMAGE_TYPE_ALIASES.get(dt, {dt})
-
-def matches_damage_type(tag_list: list, *incoming_types: str) -> bool:
-    """Checks if any incoming damage/attack type matches any tag in tag_list, accounting for aliases."""
-    if not tag_list:
-        return False
-    target_tags = {str(t).strip().lower() for t in tag_list if t}
-    for inc in incoming_types:
-        if not inc:
-            continue
-        aliases = get_damage_type_aliases(inc)
-        if target_tags & aliases:
-            return True
-    return False
-
-
 def get_attack_type_multiplier(attack_types: list[str], armor_meta: dict) -> float:
     """Calculates tactical matchup multiplier for physical attack types (slash, thrust, blunt, ranged) vs armor."""
     armor_type = armor_meta.get("armor_type", "medium").lower()
@@ -226,18 +110,6 @@ def get_attack_type_multiplier(attack_types: list[str], armor_meta: dict) -> flo
         if atk_key in TYPE_AFFINITIES and armor_type in TYPE_AFFINITIES[atk_key]:
             mults.append(TYPE_AFFINITIES[atk_key][armor_type])
     return (sum(mults) / len(mults)) if mults else 1.0
-
-
-_SEASONAL_CANONICAL_ELEMENTS: dict[str, str] = {
-    "fire": "fire", "flame": "fire", "burn": "fire", "heat": "fire",
-    "water": "water", "aqua": "water", "hydro": "water", "tidal": "water", "ocean": "water", "torrent": "water", "rain": "water",
-    "ice": "ice", "cold": "ice", "frost": "ice", "chill": "ice",
-    "electric": "electric", "electricity": "electric", "shock": "electric", "lightning": "electric",
-    "wind": "wind", "air": "wind", "gale": "wind", "tempest": "wind", "aero": "wind", "zephyr": "wind", "cyclone": "wind", "breeze": "wind",
-    "earth": "earth", "stone": "earth", "rock": "earth", "terra": "earth", "geomantic": "earth", "boulder": "earth", "ground": "earth",
-    "bio": "bio", "poison": "bio", "toxic": "bio", "venom": "bio", "acid": "bio", "corrosive": "bio",
-    "aether": "aether", "hume": "aether", "rift": "aether",
-}
 
 
 def is_combat_target_wet(target_obj: Optional[Mapping[str, Any]], ctx: Optional[Mapping[str, Any]]) -> bool:
@@ -301,7 +173,7 @@ def get_seasonal_weather_damage_mult(
     raw_dt = str(damage_type or "").strip().lower()
     if not raw_dt:
         return 1.0
-    canon_el = _SEASONAL_CANONICAL_ELEMENTS.get(raw_dt, raw_dt)
+    canon_el = map_element_to_anomalous_domain(raw_dt)
     dmg_mults = seasonal_combat_mods.get("element_damage_mults")
     mult = 1.0
     if isinstance(dmg_mults, Mapping):
@@ -335,7 +207,7 @@ def get_elemental_multiplier(
     armor_type = armor_meta.get("armor_type", "medium").lower() if armor_meta else "medium"
     mults = []
     for dmg_t in damage_types:
-        dmg_key = dmg_t.lower()
+        dmg_key = resolve_attack_subtype(dmg_t) or resolve_canonical_element(dmg_t)
         base_m = TYPE_AFFINITIES.get(dmg_key, {}).get(armor_type, 1.0)
         mults.append(base_m)
     return (sum(mults) / len(mults)) if mults else 1.0
@@ -360,20 +232,375 @@ def _resolve_base_weapon_ap(weapon_meta: Mapping[str, Any]) -> float:
     return 0.0
 
 
+def _resolve_weapon_mod_ap(mod_bonuses: Mapping[str, Any]) -> float:
+    """Resolve positive armor penetration bonus ratio from installed weapon mods."""
+    stat_deltas = mod_bonuses.get("stat_deltas") if isinstance(mod_bonuses, Mapping) else None
+    if not isinstance(stat_deltas, Mapping):
+        return 0.0
+    try:
+        raw_ap = float(stat_deltas.get("armor_penetration", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        return 0.0
+    ratio = (raw_ap / 100.0) if abs(raw_ap) > 1.0 else raw_ap
+    return max(0.0, ratio)
+
+
+def _resolve_weapon_elem_convert(
+    weapon_meta: Mapping[str, Any],
+    chosen_dmg_type: str,
+    *,
+    mod_bonuses: Optional[Mapping[str, Any]] = None,
+) -> tuple[str, float]:
+    """Resolve `(convert_type, convert_pct)` honoring coating/explicit overrides before mods and anomalous fallback."""
+    convert_pct = float(weapon_meta.get("elem_convert_pct", 0.0) or 0.0)
+    convert_type = str(weapon_meta.get("elem_convert_type") or "").strip().lower()
+    if convert_pct <= 0.0 or not convert_type:
+        stat_mods = weapon_meta.get("stat_modifiers")
+        if isinstance(stat_mods, Mapping):
+            for sm_k, sm_v in stat_mods.items():
+                if str(sm_k).endswith("_convert") and float(sm_v or 0.0) > 0.0:
+                    convert_type = str(sm_k).split("_", 1)[0].strip().lower()
+                    convert_pct = float(sm_v)
+                    break
+    if convert_pct <= 0.0 or not convert_type:
+        resolved_mods = mod_bonuses if isinstance(mod_bonuses, Mapping) else resolve_item_mod_bonuses(weapon_meta)
+        mod_ec = resolved_mods.get("elem_convert") if isinstance(resolved_mods, Mapping) else None
+        if isinstance(mod_ec, Mapping):
+            for ec_k, ec_v in mod_ec.items():
+                val = float(ec_v or 0.0)
+                if ec_k and val > 0.0:
+                    convert_type = str(ec_k).strip().lower()
+                    convert_pct = val
+                    break
+    anom_w_elem = str(weapon_meta.get("anomalous_element") or "").strip().lower()
+    if (
+        anom_w_elem
+        and anom_w_elem not in ("physical", "ballistic", "none")
+        and convert_pct <= 0.0
+        and not is_elemental_type(chosen_dmg_type)
+    ):
+        convert_type = anom_w_elem
+        convert_pct = 0.65
+    return convert_type, convert_pct
+
+
+_REACTION_CONSUME_ALIASES: dict[str, frozenset[str]] = {
+    "soaked": frozenset({"soaked", "drenched", "wet"}),
+    "burned": frozenset({"burn", "burned", "ignite", "ignited"}),
+    "poisoned": frozenset({"poison", "poisoned", "venom"}),
+    "frozen": frozenset({"frozen", "deep freeze"}),
+    "chilled": frozenset({"chilled", "cryo chill", "marrow frost"}),
+}
+_REACTION_LABELS: dict[str, str] = {
+    "conductive_surge": "Conductive Surge",
+    "flash_freeze": "Flash Freeze",
+    "steam_burst": "Steam Burst",
+    "volatile_ignite": "Volatile Ignite",
+    "shatter": "Shatter",
+}
+
+
+def _clean_reaction_status_name(entry: Any) -> tuple[str, str]:
+    """Return `(cleaned_lower_name, source_lower)` for a status entry."""
+    if isinstance(entry, Mapping):
+        raw_name = str(entry.get("name") or (entry.get("metadata") or {}).get("raw_tag") or "").strip()
+        src = str(entry.get("source") or "").strip().lower()
+    else:
+        raw_name = str(entry or "").strip()
+        src = ""
+    if not raw_name:
+        return "", src
+    bracket_idx = raw_name.find("[")
+    base = raw_name[:bracket_idx] if bracket_idx >= 0 else raw_name
+    clean = " ".join(base.strip().lower().replace("_", " ").split())
+    return clean, src
+
+
+def _consume_reaction_status(
+    target: dict[str, Any],
+    status_name: str,
+    *,
+    preserve_if_weather: bool = False,
+) -> bool:
+    """Consume a qualifying reaction status (1 stack for Poisoned; never removes source='weather' Soaked)."""
+    effects = target.get("status_effects")
+    if not isinstance(effects, list) or not effects:
+        return False
+    target_key = str(status_name or "").strip().lower()
+    aliases = _REACTION_CONSUME_ALIASES.get(target_key, frozenset({target_key}))
+    decrement_one_stack = target_key == "poisoned"
+
+    kept: list[Any] = []
+    consumed_any = False
+    for entry in effects:
+        clean_name, src = _clean_reaction_status_name(entry)
+        if clean_name in aliases:
+            if preserve_if_weather and target_key == "soaked" and src == "weather":
+                kept.append(entry)
+                continue
+            if decrement_one_stack and not consumed_any:
+                if isinstance(entry, dict) and int(entry.get("intensity_stacks", 1) or 1) > 1:
+                    entry["intensity_stacks"] = int(entry["intensity_stacks"]) - 1
+                    kept.append(entry)
+                consumed_any = True
+                continue
+            if decrement_one_stack and consumed_any:
+                kept.append(entry)
+                continue
+            consumed_any = True
+            continue
+        kept.append(entry)
+
+    if consumed_any:
+        target["status_effects"] = kept
+    return consumed_any
+
+
+def resolve_weapon_hit_damage_channel(
+    weapon_meta: Mapping[str, Any],
+    attack_type: Optional[str] = None,
+) -> tuple[str, Optional[str]]:
+    """Return `(incoming_damage_type, attack_subtype)` for elemental reaction evaluation on weapon hits."""
+    all_types = list(weapon_meta.get("attack_types") or ())
+    active_type = (
+        attack_type
+        if (attack_type and (not all_types or attack_type in all_types))
+        else (all_types[0] if all_types else attack_type)
+    )
+    attack_subtype = resolve_attack_subtype(active_type)
+
+    profiles = weapon_meta.get("attack_profiles") or {}
+    profile = profiles.get(active_type) if isinstance(profiles, Mapping) and active_type else None
+    if isinstance(profile, Mapping) and profile.get("damage_type"):
+        chosen_dmg_type = str(profile["damage_type"]).strip().lower()
+    else:
+        dmg_types = weapon_meta.get("damage_types")
+        if isinstance(dmg_types, Mapping) and dmg_types:
+            chosen_dmg_type = str(next(iter(dmg_types.keys()))).strip().lower()
+        else:
+            chosen_dmg_type = "physical"
+
+    convert_type, convert_pct = _resolve_weapon_elem_convert(weapon_meta, chosen_dmg_type)
+
+    incoming_type = convert_type if (convert_pct > 0.0 and convert_type) else chosen_dmg_type
+    if not attack_subtype:
+        attack_subtype = resolve_attack_subtype(chosen_dmg_type)
+    return incoming_type, attack_subtype
+
+
+def apply_elemental_reaction_on_hit(
+    target: dict[str, Any],
+    incoming_damage_type: str,
+    hit_damage: int,
+    *,
+    target_attrs: Optional[Mapping[str, Any]] = None,
+    attack_subtype: Optional[str] = None,
+    weather_applies_wet: bool = False,
+    boss_telegraph_state: Optional[dict[str, Any]] = None,
+    combat_log: Optional[list[str]] = None,
+    rng: Optional[random.Random] = None,
+    source: str = "elemental_reaction",
+    apply_bonus_damage: Optional[Any] = None,
+    source_attrs: Optional[Mapping[str, Any]] = None,
+) -> Optional[dict[str, Any]]:
+    """Resolve and apply at most one elemental status reaction when a hit lands.
+
+    Consumes qualifying non-weather status primers (always preserving weather wetness and
+    `source="weather"` Soaked even if a `source="spell"` Soaked entry is also present),
+    routes Hard-CC reaction statuses through `apply_boss_cc_stagger_surge` on telegraphing
+    bosses, and returns bonus damage / stability shred / `skip_signature_ailment=True` so
+    callers apply damage via their centralized damage & mercy-clamp helpers.
+    """
+    if not isinstance(target, dict) or int(hit_damage or 0) <= 0:
+        return None
+    if "hp" in target and target.get("hp") is not None and int(target.get("hp") or 0) <= 0:
+        return None
+    active_statuses = target.get("status_effects") or ()
+    reaction = resolve_elemental_status_reaction(
+        active_statuses,
+        incoming_damage_type,
+        int(hit_damage),
+        attack_subtype=attack_subtype,
+        weather_applies_wet=bool(weather_applies_wet),
+    )
+    if not reaction:
+        return None
+
+    from .status_effects import HARD_CC_NAMES, apply_status_effect, normalize_status_effect
+    from .targeting import apply_boss_cc_stagger_surge
+
+    preserve_weather = bool(reaction.get("preserve_if_weather"))
+    status_to_consume = reaction.get("consume_status") or ("Soaked" if preserve_weather else None)
+    consumed_status: Optional[str] = None
+    if status_to_consume:
+        if _consume_reaction_status(target, str(status_to_consume), preserve_if_weather=preserve_weather):
+            consumed_status = str(status_to_consume)
+
+    bonus_dmg = int(reaction.get("bonus_damage", 0) or 0)
+    if bonus_dmg > 0 and isinstance(source_attrs, Mapping):
+        rx_burst_mult = 1.0 + max(0.0, float(source_attrs.get("reaction_burst_bonus_pct", 0.0) or 0.0))
+        if rx_burst_mult > 1.0:
+            bonus_dmg = max(1, int(round(bonus_dmg * rx_burst_mult)))
+    applied_bonus_damage = 0
+    bonus_damage_applied = False
+    if apply_bonus_damage is not None and bonus_dmg > 0:
+        applied_bonus_damage = int(apply_bonus_damage(bonus_dmg) or 0)
+        bonus_damage_applied = applied_bonus_damage > 0
+
+    apply_status = reaction.get("apply_status")
+    applied_status = False
+    boss_surge_intercepted = False
+    if apply_status:
+        norm_name = normalize_status_effect(str(apply_status))["name"].strip().lower()
+        if (
+            boss_telegraph_state is not None
+            and target.get("telegraphed_skill")
+            and norm_name in HARD_CC_NAMES
+            and norm_name != "staggered"
+            and apply_boss_cc_stagger_surge(
+                target,
+                str(apply_status),
+                boss_telegraph_state,
+                combat_log=combat_log,
+            )
+        ):
+            boss_surge_intercepted = True
+        else:
+            applied_status = bool(
+                apply_status_effect(
+                    target,
+                    str(apply_status),
+                    source=source,
+                    target_attrs=dict(target_attrs or {}),
+                    combat_log=combat_log,
+                    rng=rng,
+                    source_attrs=source_attrs,
+                )
+            )
+
+    if combat_log is not None:
+        r_id = str(reaction.get("reaction_id") or "")
+        r_label = _REACTION_LABELS.get(r_id, r_id.replace("_", " ").title())
+        t_name = str(target.get("name") or "Target")
+        notes: list[str] = []
+        if applied_bonus_damage > 0:
+            notes.append(f"+{applied_bonus_damage} burst damage")
+        if apply_status and applied_status:
+            notes.append(f"applied {str(apply_status).split('[', 1)[0].strip()}")
+        elif boss_surge_intercepted:
+            notes.append("triggered Stagger Surge")
+        if consumed_status:
+            notes.append(f"consumed {consumed_status}")
+        note_str = f" ({', '.join(notes)})" if notes else ""
+        combat_log.append(f"✨ **{r_label}!** Reacted on **{t_name}**{note_str}!")
+
+    return {
+        **reaction,
+        "bonus_damage": bonus_dmg,
+        "consume_status": consumed_status,
+        "consumed_status": consumed_status,
+        "applied_status": applied_status,
+        "applied_bonus_damage": applied_bonus_damage,
+        "bonus_damage_applied": bonus_damage_applied,
+        "boss_surge_intercepted": boss_surge_intercepted,
+        "skip_signature_ailment": True,
+    }
+
+
 def try_inflict_status(
     target: dict,
     target_attrs: dict,
     status_str: Union[str, dict],
     combat_log: Optional[list] = None,
     rng: Optional[random.Random] = None,
+    *,
+    status_res: Optional[Mapping[str, Any]] = None,
+    source: str = "",
+    source_attrs: Optional[Mapping[str, Any]] = None,
 ) -> bool:
     """Inflicts a status effect on the target, checking for defensive gear tag immunities
-    (e.g. Hazmat / gas_mask repelling toxic, corrosive, acid, poison, or radiation hazards).
+    and status resistances (stun_res, knockdown_res, hazard_res capped at 80% from nested
+    `status_res` dicts or top-level defender keys).
     Supports both legacy strings and structured StatusEffectInstance dicts with stacking rules.
     Returns True if applied, False if repelled.
     """
     from .status_effects import apply_status_effect
-    return apply_status_effect(target, status_str, target_attrs=target_attrs, combat_log=combat_log, rng=rng)
+    return apply_status_effect(
+        target,
+        status_str,
+        source=source,
+        target_attrs=target_attrs,
+        combat_log=combat_log,
+        rng=rng,
+        status_res=status_res,
+        source_attrs=source_attrs,
+    )
+
+
+def _lookup_type_dt_delta(
+    type_dt_map: Mapping[str, Any],
+    damage_type: str,
+    active_proj: Optional[str] = None,
+) -> int:
+    """Resolve signed/additive type_dt delta without leaking unrelated ballistic aliases."""
+    if not type_dt_map:
+        return 0
+    if active_proj and active_proj in type_dt_map:
+        return int(type_dt_map.get(active_proj) or 0)
+    dt_low = str(damage_type or "").strip().lower()
+    if dt_low in type_dt_map:
+        return int(type_dt_map.get(dt_low) or 0)
+    canon = resolve_canonical_element(dt_low)
+    if is_elemental_or_metaphysical(dt_low):
+        if canon in type_dt_map:
+            return int(type_dt_map.get(canon) or 0)
+        for alias in sorted(get_damage_type_aliases(dt_low)):
+            if alias in type_dt_map:
+                return int(type_dt_map.get(alias) or 0)
+        return 0
+    if dt_low in ("energy", "energy_cell") or canon == "energy":
+        if "energy" in type_dt_map:
+            return int(type_dt_map.get("energy") or 0)
+        if "energy_cell" in type_dt_map:
+            return int(type_dt_map.get("energy_cell") or 0)
+        return 0
+    if resolve_attack_subtype(dt_low) is not None:
+        for alias in sorted(get_damage_type_aliases(dt_low)):
+            if alias in type_dt_map:
+                return int(type_dt_map.get(alias) or 0)
+        if "physical" in type_dt_map:
+            return int(type_dt_map.get("physical") or 0)
+        return 0
+    if canon in ("ballistic", "explosive") and canon in type_dt_map:
+        return int(type_dt_map.get(canon) or 0)
+    return 0
+
+
+def _lookup_gear_dr(gear_dr: Mapping[str, Any], damage_type: str) -> float:
+    """Resolve gear DR ratio for a damage channel with canonical alias resolution."""
+    if not gear_dr:
+        return 0.0
+    dt_low = str(damage_type or "").strip().lower()
+    if dt_low in gear_dr:
+        return float(gear_dr.get(dt_low) or 0.0)
+    canon = resolve_canonical_element(dt_low)
+    if canon in gear_dr:
+        return float(gear_dr.get(canon) or 0.0)
+    if canon in ("ballistic", "explosive", "physical") and "physical" in gear_dr:
+        return float(gear_dr.get("physical") or 0.0)
+    return 0.0
+
+
+def hydrate_enemy_dt_attrs(
+    enemy_attrs: dict[str, Any],
+    enemy_armor: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Hydrate enemy defender_attrs with armor-profile DT/magic DT before calculate_tactical_damage."""
+    enemy_attrs["base_dt"] = int(enemy_armor.get("base_dt", 0) or 0)
+    enemy_attrs["base_magic_dt"] = int(enemy_armor.get("base_magic_dt", 0) or 0)
+    raw_type_dt = enemy_armor.get("type_dt")
+    enemy_attrs["type_dt"] = dict(raw_type_dt) if isinstance(raw_type_dt, Mapping) else {}
+    return enemy_attrs
 
 
 def calculate_tactical_damage(
@@ -389,6 +616,7 @@ def calculate_tactical_damage(
     stance: Optional[str] = None,
     seasonal_combat_mods: Optional[Mapping[str, Any]] = None,
     target_is_wet: bool = False,
+    target_hp: Optional[int] = None,
 ) -> dict:
     """
     Unified 4-Phase Combat Resolution:
@@ -442,17 +670,14 @@ def calculate_tactical_damage(
 
     # Tag Synergy: Brawler / Unarmed (+25% strike damage with fist/wraps/unarmed)
     w_arch = str(weapon_meta.get("archetype", "")).lower()
-    is_unarmed_weapon = w_arch in ("unarmed", "fists", "cloth_wraps", "brass_knuckles", "fist") or "unarmed" in attacker_tags
+    is_unarmed_weapon = w_arch in ("unarmed", "fists", "cloth_wraps", "brass_knuckles", "fist", "fist_weapon") or "unarmed" in attacker_tags
     has_brawler = "brawler" in attacker_tags
     brawler_synergy_active = False
     if is_unarmed_weapon and has_brawler:
         profile_mult *= 1.25
         brawler_synergy_active = True
 
-    is_magical = chosen_dmg_type in (
-        "magical", "energy", "fire", "shock", "electric", "ice",
-        "holy", "dark", "poison", "bio", "acid", "water", "earth", "wind", "aether",
-    )
+    is_magical = is_elemental_type(chosen_dmg_type)
     phys_mult = get_attack_type_multiplier([active_type], armor_meta)
     elem_mult = get_elemental_multiplier({chosen_dmg_type: 1.0}, armor_meta, defender_attrs)
 
@@ -460,20 +685,14 @@ def calculate_tactical_damage(
     target_resistances = defender_attrs.get("resistances", [])
     target_weaknesses = defender_attrs.get("weaknesses", [])
 
-    # Check for elemental conversion or Anomalous elemental weapon channel early
-    convert_pct = float(weapon_meta.get("elem_convert_pct", 0.0))
-    convert_type = weapon_meta.get("elem_convert_type")
-    if convert_pct <= 0:
-        stat_mods = weapon_meta.get("stat_modifiers", {})
-        for sm_k, sm_v in stat_mods.items():
-            if sm_k.endswith("_convert") and float(sm_v) > 0:
-                convert_type = sm_k.split("_")[0]
-                convert_pct = float(sm_v)
-                break
-    anom_w_elem = str(weapon_meta.get("anomalous_element") or "").strip().lower()
-    if anom_w_elem and anom_w_elem not in ("physical", "ballistic", "none") and convert_pct <= 0 and not is_magical:
-        convert_type = anom_w_elem
-        convert_pct = 0.65
+    # Check for elemental conversion or Anomalous elemental weapon channel early (coatings override mods)
+    weapon_mod_bonuses = resolve_item_mod_bonuses(weapon_meta)
+    weapon_mod_ap = _resolve_weapon_mod_ap(weapon_mod_bonuses)
+    convert_type, convert_pct = _resolve_weapon_elem_convert(
+        weapon_meta,
+        chosen_dmg_type,
+        mod_bonuses=weapon_mod_bonuses,
+    )
 
     is_non_corporeal = (
         str(defender_attrs.get("physicality") or "").strip().lower() == "non_corporeal"
@@ -535,49 +754,66 @@ def calculate_tactical_damage(
             phys_mult *= w_mult
 
     # Projectile type resolution
-    proj_type = weapon_meta.get("projectile_type") if active_type == "ranged" else None
+    all_attack_types_low = [str(t or "").strip().lower() for t in (all_attack_types or ())]
+    proj_type = (
+        weapon_meta.get("projectile_type")
+        if (active_type == "ranged" or (active_type is None and "ranged" in all_attack_types_low))
+        else None
+    )
 
-    # FNV Damage Threshold Resolution (from armor + gear DT aggregation)
-    base_dt = armor_meta.get("base_dt", 0)
-    type_dt_map = armor_meta.get("type_dt", {})
+    # FNV Damage Threshold Resolution (from aggregated defender_attrs; fallback to armor_meta only for legacy callers)
+    base_dt = int(defender_attrs["base_dt"]) if "base_dt" in defender_attrs else int(armor_meta.get("base_dt", 0) or 0)
+    base_magic_dt = (
+        int(defender_attrs["base_magic_dt"])
+        if "base_magic_dt" in defender_attrs
+        else int(armor_meta.get("base_magic_dt", 0) or 0)
+    )
+    type_dt_map = (
+        defender_attrs["type_dt"]
+        if "type_dt" in defender_attrs and isinstance(defender_attrs["type_dt"], dict)
+        else (armor_meta.get("type_dt") or {})
+    )
 
     # Pull innate DT and DR values from defender attributes
     innate_phys_dt = defender_attrs.get("innate_phys_dt", 0)
     innate_magic_dt = defender_attrs.get("innate_magic_dt", 0)
     innate_magic_dr = defender_attrs.get("innate_magic_dr", 0.0)
+    magic_dr_bonus = float(defender_attrs.get("magic_dr_bonus", 0.0) or 0.0)
+    dr_cap = float(defender_attrs.get("max_dr_cap", 0.85) or 0.85)
     gear_dr: dict = defender_attrs.get("gear_dr", {})
 
-    def _apply_dt(raw: float, damage_type: str, active_proj: Optional[str] = None) -> tuple[float, bool]:
+    def _apply_dt(
+        raw: float,
+        damage_type: str,
+        active_proj: Optional[str] = None,
+        dt_scale: float = 1.0,
+    ) -> tuple[float, bool]:
         """
-        Unified FNV DR → DT → Floor pipeline with Armor Penetration.
+        Unified additive_v2 FNV DR -> DT -> Floor pipeline with Armor Penetration.
+        Physical/ballistic/explosive/energy resolve against base_dt + delta + innate_phys_dt;
+        all 11 Primal/Refined/Metaphysical elements resolve against base_magic_dt + delta + innate_magic_dt.
         Armor Penetration is strictly capped at 75% maximum (0.75).
         """
-        # Step 1: Resolve total DR for this damage channel
-        is_elem = damage_type in (
-            "magical", "fire", "shock", "electric", "ice", "poison", "bio",
-            "holy", "dark", "energy", "acid", "water", "earth", "wind", "aether",
-        )
+        # Step 1: Resolve total DR for this damage channel (Archmind magic_dr_bonus stacks atop innate_magic_dr cap)
+        is_elem = is_elemental_or_metaphysical(damage_type)
+        ch_gear_dr = _lookup_gear_dr(gear_dr, damage_type)
         if is_elem:
-            ch_gear_dr = gear_dr.get(damage_type, 0.0)
-            total_dr = max(-0.25, min(0.85, ch_gear_dr + innate_magic_dr))
+            total_dr = max(-0.50, min(dr_cap, ch_gear_dr + innate_magic_dr + magic_dr_bonus))
         else:
-            ch_gear_dr = gear_dr.get(damage_type, gear_dr.get("physical", 0.0))
-            total_dr = max(-0.25, min(0.85, ch_gear_dr))
+            total_dr = max(-0.50, min(dr_cap, ch_gear_dr))
         damage_after_dr = raw * (1.0 - total_dr)
 
-        # Step 2: Resolve effective DT (gear armor + innate SPECIAL)
-        if active_proj and active_proj in type_dt_map:
-            gear_dt = type_dt_map[active_proj]
-        else:
-            gear_dt = type_dt_map.get(damage_type, base_dt)
-
+        # Step 2: Resolve effective DT (additive baseline + delta + innate SPECIAL, clamped >= 0)
+        delta_dt = _lookup_type_dt_delta(type_dt_map, damage_type, active_proj=active_proj)
         if is_elem:
-            effective_dt = gear_dt + innate_magic_dt
+            gear_dt = max(0, base_magic_dt + delta_dt)
+            effective_dt = (gear_dt + innate_magic_dt) * dt_scale
         else:
-            effective_dt = gear_dt + innate_phys_dt
+            gear_dt = max(0, base_dt + delta_dt)
+            effective_dt = (gear_dt + innate_phys_dt) * dt_scale
 
         # Armor Penetration resolution (strictly capped at 75% max = 0.75)
-        raw_ap = _resolve_base_weapon_ap(weapon_meta)
+        raw_ap = _resolve_base_weapon_ap(weapon_meta) + weapon_mod_ap
         if not is_enemy_attacker:
             raw_ap += float(attacker_attrs.get("style_ap_bonus", 0.0) or 0.0)
         ap_ratio = min(0.75, max(0.0, raw_ap))
@@ -619,19 +855,20 @@ def calculate_tactical_damage(
     adjusted_stat = float(strike_stat) * (profile_mult / base_w_mult)
 
     if convert_pct > 0 and convert_type:
-        phys_portion = max(0.0, 1.0 - convert_pct)
+        eff_convert_pct = min(1.0, max(0.0, convert_pct))
+        phys_portion = max(0.0, 1.0 - eff_convert_pct)
         if is_non_corporeal and not is_magical or phys_portion <= 0.0 or phys_portion_immune:
             net_phys, is_glancing_p = 0.0, True
         else:
             raw_phys = max(1.0, adjusted_stat * phys_portion * phys_mult)
-            net_phys, is_glancing_p = _apply_dt(raw_phys, chosen_dmg_type, active_proj=proj_type)
+            net_phys, is_glancing_p = _apply_dt(raw_phys, chosen_dmg_type, active_proj=proj_type, dt_scale=phys_portion)
 
         if elem_portion_immune:
             net_elem, is_glancing_e = 0.0, True
         else:
             elem_mult_conv = _resolve_converted_elem_mult(str(convert_type))
-            raw_elem = max(1.0, adjusted_stat * convert_pct * elem_mult_conv)
-            net_elem, is_glancing_e = _apply_dt(raw_elem, convert_type)
+            raw_elem = max(1.0, adjusted_stat * eff_convert_pct * elem_mult_conv)
+            net_elem, is_glancing_e = _apply_dt(raw_elem, convert_type, dt_scale=eff_convert_pct)
 
         net_after_dt = net_phys + net_elem
         is_glancing = is_glancing_p and is_glancing_e
@@ -658,13 +895,17 @@ def calculate_tactical_damage(
         is_combat_vanished = bool(attacker_attrs.get("combat_vanished") or stance == "stealth")
         is_ambush = bool(attacker_attrs.get("is_ambush") or (has_stealth and turn_one) or is_combat_vanished)
         is_backstab = bool(is_combat_vanished or attacker_attrs.get("is_backstab"))
+        ambush_affix = min(0.50, max(0.0, float(attacker_attrs.get("ambush_bonus", 0.0) or 0.0)))
         if is_ambush or is_backstab:
-            base_dmg *= 1.50
+            base_dmg *= 1.50 * (1.0 + ambush_affix)
+        elif turn_one and ambush_affix > 0.0:
+            base_dmg *= (1.0 + ambush_affix)
 
     effective_matchup = elem_mult if is_magical else phys_mult
 
     if tier == "crit_success":
-        tier_mult = random.uniform(1.35, 1.60)
+        base_crit_mult = random.uniform(1.35, 1.60)
+        tier_mult = compute_crit_damage_mult(base_crit_mult, attacker_attrs) if not is_enemy_attacker else base_crit_mult
     elif tier == "success":
         tier_mult = random.uniform(0.90, 1.10)
     elif tier in ("fail", "failure"):
@@ -682,6 +923,14 @@ def calculate_tactical_damage(
             block_red = max(0.0, min(0.75, float(defender_attrs.get("block_reduction", 0.40) or 0.40)))
             final_dmg *= (1.0 - block_red)  # Shield absorbs 40% of damage
 
+    if not is_enemy_attacker and tier in ("success", "crit_success"):
+        eff_def_hp = target_hp if target_hp is not None else defender_attrs.get("hp")
+        eff_def_max = defender_max_hp if defender_max_hp else defender_attrs.get("max_hp", 0)
+        if eff_def_hp is not None and eff_def_max:
+            exec_mult = compute_execute_mult(int(eff_def_hp), int(eff_def_max), attacker_attrs)
+            if exec_mult > 1.0:
+                final_dmg *= exec_mult
+
     final_damage_int = max(1 if tier in ("success", "crit_success") else 0, int(round(final_dmg)))
 
     if is_immune:
@@ -695,7 +944,7 @@ def calculate_tactical_damage(
         if random.random() < 0.25:
             stagger_inflicted = True
 
-    raw_ap = _resolve_base_weapon_ap(weapon_meta)
+    raw_ap = _resolve_base_weapon_ap(weapon_meta) + weapon_mod_ap
     if not is_enemy_attacker:
         raw_ap += float(attacker_attrs.get("style_ap_bonus", 0.0) or 0.0)
     if (is_ambush or is_backstab) and not is_enemy_attacker:
@@ -754,5 +1003,28 @@ def tick_status_timers(
         is_wet=is_wet,
         weather_archetype=weather_archetype,
     )
+
+
+__all__ = [
+    "DAMAGE_TYPE_ALIASES",
+    "TYPE_AFFINITIES",
+    "apply_elemental_reaction_on_hit",
+    "calculate_opposed_dc",
+    "calculate_tactical_damage",
+    "calculate_turn_damage",
+    "compute_crit_chance",
+    "compute_hit_chance",
+    "get_attack_type_multiplier",
+    "get_damage_type_aliases",
+    "get_elemental_multiplier",
+    "get_seasonal_weather_damage_mult",
+    "hydrate_enemy_dt_attrs",
+    "is_combat_target_wet",
+    "matches_damage_type",
+    "resolve_attack_roll",
+    "resolve_weapon_hit_damage_channel",
+    "tick_status_timers",
+    "try_inflict_status",
+]
 
 

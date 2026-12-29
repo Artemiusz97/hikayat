@@ -6,12 +6,23 @@ Does not belong here: LLM prompt formatting (`factions_leadership.py`) or agent 
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from content import scenario_data
-from .factions_access import is_school_club_faction
-from .factions_catalog import ANOMALOUS_OUTLAW_ARCHETYPES, get_hierarchy
+from db.social.roster_adapters import slugify_npc_id
+from .factions_access import infer_anomalous_faction_archetype, is_school_club_faction
+from .factions_catalog import (
+    ANOMALOUS_OUTLAW_ARCHETYPES,
+    get_hierarchy,
+    is_spirit_court_faction,
+)
 from .factions_leadership import (
+    _derive_role_key,
+    _is_anomalous_adult_faction,
     _random_npc_name,
+    _resolve_faction_hq_node_id,
+    _unique_slug_id,
+    _uow_ctx,
     generate_procedural_leadership_roster,
 )
 
@@ -45,18 +56,20 @@ def _match_school_roster_to_faction(
     fac_lower = faction_name.lower()
     excl_low = {str(x).strip().lower() for x in (exclude_names or set()) if x}
 
-    # Exclude Faculty from student clubs, councils, and gangs unless explicitly a faculty faction
+    # Exclude Faculty and town citizens from student clubs, councils, and gangs unless explicitly a faculty faction
     is_faculty_faction = any(k in fac_lower for k in ("faculty", "staff", "teacher", "administration", "board"))
+    non_student_grades = ("faculty", "citizen", "youth peer", "staff", "adult", "civilian")
     pool = [
         c for c in school_roster
         if (str(c.get("grade", "")).strip().lower() == "faculty") == is_faculty_faction
         and str(c.get("grade", "")).strip().lower() not in ("citizen", "youth peer")
+        and (is_faculty_faction or str(c.get("grade", "")).strip().lower() not in non_student_grades)
         and str(c.get("name", "")).strip().lower() not in excl_low
     ]
-    if not pool and not excl_low:
+    if not pool and not excl_low and not is_faculty_faction:
         pool = [
             c for c in school_roster
-            if str(c.get("grade", "")).strip().lower() not in ("faculty", "citizen", "youth peer")
+            if str(c.get("grade", "")).strip().lower() not in non_student_grades
         ]
 
     is_nsfw_club_faction = (
@@ -119,11 +132,15 @@ def _match_school_roster_to_faction(
                 fac_str = str(c.get("primary_facility", "")).lower()
                 club_str = str(c.get("club", "")).lower()
                 comb_turf = f"{fac_str} {club_str} {r_low}"
-                if clique in ("Rebels", "Slackers") or re.search(r"\b(delinquent|rebel|slacker)\b", r_low):
+                if clique in ("Rebels", "Slackers") or "delinquent" in club_str or re.search(r"\b(delinquent|rebel|slacker)\b", r_low):
                     if (is_boiler_turf and ("boiler" in comb_turf or "abandoned" in comb_turf)) or (
                         is_shed_turf and ("behind gym" in comb_turf or "shed" in comb_turf)
                     ):
                         turf_primary.append(c)
+                    elif (is_boiler_turf and ("behind gym" in comb_turf or "shed" in comb_turf)) or (
+                        is_shed_turf and ("boiler" in comb_turf or "abandoned" in comb_turf)
+                    ):
+                        continue
                     else:
                         general_rebel_primary.append(c)
                 elif "brawler" in fac_str or "rooftop" in fac_str:
@@ -189,7 +206,9 @@ def _match_school_roster_to_faction(
                 "rank": tier["rank"],
                 "title": tier["title"],
                 "name": char["name"],
+                "npc_id": str(char.get("npc_id") or slugify_npc_id(char["name"])),
                 "race": char.get("race", ""),
+                "gender": char.get("gender", ""),
                 "is_player": False,
                 "is_vacant": False
             })
@@ -201,9 +220,11 @@ def _match_school_roster_to_faction(
                 "rank": tier["rank"],
                 "title": tier["title"],
                 "name": gen_name,
+                "npc_id": slugify_npc_id(gen_name),
                 "race": "",
                 "is_player": False,
-                "is_vacant": False
+                "is_vacant": False,
+                "is_synthetic_officer": True,
             })
     roster.sort(key=lambda x: x["rank"], reverse=True)
     return roster
@@ -378,6 +399,7 @@ def sync_faction_rosters_with_contacts(session_id: int) -> list[dict]:
             contact_names_low = {c["name"].strip().lower() for c in contact_by_rank.values() if c.get("name")}
             assigned_names_low = set()
             carry_over_name = None
+            carry_over_npc_id = ""
 
             for r_entry in roster:
                 if r_entry.get("is_player"):
@@ -387,15 +409,20 @@ def sync_faction_rosters_with_contacts(session_id: int) -> list[dict]:
 
                 r_rank = r_entry.get("rank", 1)
                 old_name = str(r_entry.get("name") or "").strip()
+                old_npc_id = str(r_entry.get("npc_id") or "").strip()
                 old_low = old_name.lower()
 
                 if r_rank in contact_by_rank:
-                    new_name = contact_by_rank[r_rank]["name"].strip()
+                    matched_c_row = contact_by_rank[r_rank]
+                    new_name = matched_c_row["name"].strip()
+                    new_npc_id = str(matched_c_row.get("npc_id") or slugify_npc_id(new_name)).strip()
                     new_low = new_name.lower()
                     if old_name and old_low != new_low and old_low not in contact_names_low and old_low not in assigned_names_low and carry_over_name is None:
                         carry_over_name = old_name
-                    if old_name != new_name:
+                        carry_over_npc_id = old_npc_id
+                    if old_name != new_name or old_npc_id != new_npc_id:
                         r_entry["name"] = new_name
+                        r_entry["npc_id"] = new_npc_id
                         r_entry["is_vacant"] = False
                         roster_modified = True
                         changed_member_names.add(new_low)
@@ -403,13 +430,16 @@ def sync_faction_rosters_with_contacts(session_id: int) -> list[dict]:
                 else:
                     if carry_over_name and carry_over_name.lower() not in assigned_names_low and carry_over_name.lower() not in contact_names_low:
                         next_carry = old_name if (old_name and old_low not in assigned_names_low and old_low not in contact_names_low) else None
-                        if r_entry.get("name") != carry_over_name:
+                        next_carry_id = old_npc_id if next_carry else ""
+                        if r_entry.get("name") != carry_over_name or str(r_entry.get("npc_id") or "") != carry_over_npc_id:
                             r_entry["name"] = carry_over_name
+                            r_entry["npc_id"] = carry_over_npc_id or slugify_npc_id(carry_over_name)
                             r_entry["is_vacant"] = False
                             roster_modified = True
                             changed_member_names.add(carry_over_name.lower())
                         assigned_names_low.add(carry_over_name.lower())
                         carry_over_name = next_carry
+                        carry_over_npc_id = next_carry_id
                     else:
                         if old_low:
                             assigned_names_low.add(old_low)
@@ -486,8 +516,14 @@ def sync_faction_rosters_with_contacts(session_id: int) -> list[dict]:
                 except Exception:
                     pass
 
-            # Bidirectional sync to school_directory ONLY for school club/student factions
-            if is_school and is_school_club_faction(f) and m_low not in dir_by_name:
+            # Bidirectional sync to school_directory ONLY for non-synthetic school club/student faction officers
+            # (never dump unmet synthetic filler officers into the student-only directory).
+            if (
+                is_school
+                and is_school_club_faction(f)
+                and not r_entry.get("is_synthetic_officer")
+                and m_low not in dir_by_name
+            ):
                 b_info = (matched_c.get("basic_info") or {}) if matched_c else {}
                 c_grade = str(b_info.get("grade") or ("Senior" if r_entry.get("rank", 1) >= 3 else "Junior")).strip()
                 c_role_str = str(b_info.get("role") or r_title).strip()
@@ -913,6 +949,21 @@ def ensure_starter_factions(session_id: int, scenario_key: str = "fantasy") -> l
 
         if not roster:
             roster = generate_procedural_leadership_roster(template, scen_key)
+            if school_roster and arch_key:
+                # Never let throwaway anomalous placeholder officers collide with real student names
+                # (which triggers heal_invalid_teen_civilian_employment to purge the student).
+                taken_student_names = {
+                    str(s.get("name") or "").strip() for s in school_roster if s.get("name")
+                }
+                taken_student_low = {nm.lower() for nm in taken_student_names}
+                for r in roster:
+                    rn = str(r.get("name") or "").strip()
+                    if rn and rn.lower() in taken_student_low:
+                        new_nm = _random_npc_name(taken_student_names, scen_key)
+                        taken_student_names.add(new_nm)
+                        taken_student_low.add(new_nm.lower())
+                        r["name"] = new_nm
+                        r["npc_id"] = slugify_npc_id(new_nm)
             from mechanics.characters.races import normalize_race
             for r in roster:
                 if not r.get("race") and r.get("name"):
@@ -991,8 +1042,384 @@ def ensure_starter_factions(session_id: int, scenario_key: str = "fantasy") -> l
             ensure_anomalous_agent_roster(session_id, scen_key)
         except Exception:
             pass
+        backfill_missing_faction_npc_ids(session_id, scen_key=scen_key)
 
     return sync_faction_rosters_with_contacts(session_id)
+
+
+def _load_faction_binding_pools(session_id: int) -> dict[str, Any]:
+    """Load world_roster, contacts, agent_roster, folklore_roster, and school_directory once."""
+    import db
+
+    sess = db.get_session(session_id) or {}
+    extra = sess.get("extra") if isinstance(sess.get("extra"), dict) else {}
+    wr_rows = db.get_world_roster(session_id, include_legacy_rosters=False) or []
+    contacts_rows = db.get_contacts(session_id, resolve_relations=False, ensure_scene=False) or []
+    agent_roster = db.get_anomalous_agent_roster(session_id) or []
+    school_roster = db.get_school_roster(session_id) or []
+    raw_folklore = sess.get("folklore_villager_roster") or extra.get("folklore_villager_roster") or []
+    folklore_roster = [r for r in raw_folklore if isinstance(r, dict)] if isinstance(raw_folklore, list) else []
+
+    by_name: dict[str, dict[str, Any]] = {}
+    by_id: dict[str, dict[str, Any]] = {}
+    agent_by_faction_role: dict[tuple[str, str], dict[str, Any]] = {}
+    agent_by_faction_rank: dict[tuple[str, int], list[dict[str, Any]]] = {}
+
+    def _register(row: dict[str, Any], source_tag: str) -> None:
+        if not isinstance(row, dict):
+            return
+        nm = str(row.get("name") or "").strip()
+        nid = str(row.get("npc_id") or "").strip()
+        if not nid:
+            return
+        wrapped = {"npc_id": nid, "name": nm, "row": row, "source": source_tag}
+        by_id.setdefault(nid.lower(), wrapped)
+        if nm:
+            by_name.setdefault(nm.lower(), wrapped)
+
+    # Precedence: canonical Special Cast rosters -> world_roster -> contacts
+    for ag in agent_roster:
+        if not isinstance(ag, dict):
+            continue
+        _register(ag, "agent_roster")
+        ag_fac = str(ag.get("faction_archetype_key") or ag.get("faction_id") or "").strip().lower()
+        ag_role = _derive_role_key(ag.get("role") or "")
+        ag_tier = int(ag.get("agent_tier") or ag.get("rank") or 0)
+        if ag_fac and ag_role:
+            agent_by_faction_role.setdefault((ag_fac, ag_role), ag)
+        if ag_fac and ag_tier > 0:
+            agent_by_faction_rank.setdefault((ag_fac, ag_tier), []).append(ag)
+
+    for fk in folklore_roster:
+        _register(fk, "folklore_roster")
+    for sr in school_roster:
+        _register(sr, "school_directory")
+    for wr in wr_rows:
+        _register(wr, "world_roster")
+    for c_row in contacts_rows:
+        _register(c_row, "contacts")
+
+    return {
+        "session": sess,
+        "wr_rows": wr_rows,
+        "wr_by_id": {str(r.get("npc_id") or "").strip().lower(): r for r in wr_rows if r.get("npc_id")},
+        "contacts_rows": contacts_rows,
+        "agent_roster": agent_roster,
+        "folklore_roster": folklore_roster,
+        "school_roster": school_roster,
+        "by_name": by_name,
+        "by_id": by_id,
+        "agent_by_faction_role": agent_by_faction_role,
+        "agent_by_faction_rank": agent_by_faction_rank,
+    }
+
+
+def backfill_missing_faction_npc_ids(session_id: int, scen_key: str = "") -> int:
+    """Backfill missing `npc_id` (and `role_key`/`is_student_agent` on Special Agents) in
+    `factions.leadership_roster_json` by matching name then faction-scoped role against existing
+    `agent_roster` / `folklore_roster` / `school_directory` / `world_roster` / `contacts` rows.
+    Never mints duplicate officers.
+    """
+    import db
+
+    sid = int(session_id or 0)
+    if sid <= 0 or db.is_in_readonly_uow():
+        return 0
+
+    backfilled = 0
+    with _uow_ctx():
+        factions = db.get_factions(sid) or []
+        if not factions:
+            return 0
+        pools = _load_faction_binding_pools(sid)
+        eff_scen = str(scen_key or (pools.get("session") or {}).get("scenario") or "").strip()
+        by_name = pools["by_name"]
+        by_id = pools["by_id"]
+        wr_rows = pools["wr_rows"]
+        contacts_rows = pools["contacts_rows"]
+        agent_roster = pools["agent_roster"]
+        folklore_roster = pools["folklore_roster"]
+        school_roster = pools["school_roster"]
+        agent_by_faction_role = pools["agent_by_faction_role"]
+        agent_by_faction_rank = pools["agent_by_faction_rank"]
+
+        for fac in factions:
+            fid = str(fac.get("faction_id") or "")
+            f_arch = infer_anomalous_faction_archetype(fac)
+            is_anom_adult = _is_anomalous_adult_faction(fac, scen_key=eff_scen)
+            is_spirit = is_spirit_court_faction(fac)
+            roster = [dict(e) for e in (fac.get("leadership_roster") or [])]
+            if not roster:
+                continue
+
+            claimed_ids: set[str] = {
+                str(e.get("npc_id") or "").strip().lower()
+                for e in roster
+                if e.get("npc_id")
+            }
+            changed = False
+
+            for entry in roster:
+                if entry.get("is_player") or entry.get("is_vacant"):
+                    continue
+                cur_nid = str(entry.get("npc_id") or "").strip()
+                cur_name = str(entry.get("name") or "").strip()
+                entry_rank = int(entry.get("rank") or 0)
+                entry_rk = _derive_role_key(entry.get("role_key") or entry.get("title") or "")
+
+                if cur_nid:
+                    # Enrich missing metadata from canonical agent_roster without overwriting npc_id
+                    matched_existing = by_id.get(cur_nid.lower())
+                    if matched_existing and matched_existing["source"] == "agent_roster":
+                        ag_row = matched_existing["row"]
+                        if "is_student_agent" not in entry:
+                            entry["is_student_agent"] = bool(ag_row.get("is_student_agent"))
+                            changed = True
+                        if not entry.get("role_key") and ag_row.get("role"):
+                            entry["role_key"] = _derive_role_key(ag_row["role"])
+                            changed = True
+                    continue
+
+                matched_nid = ""
+                matched_row: dict[str, Any] | None = None
+                matched_source = ""
+
+                # 1. Exact case-insensitive name match against existing pools
+                if cur_name and cur_name.lower() in by_name:
+                    hit = by_name[cur_name.lower()]
+                    cand_nid = str(hit["npc_id"])
+                    if cand_nid.lower() not in claimed_ids:
+                        matched_nid = cand_nid
+                        matched_row = hit["row"]
+                        matched_source = hit["source"]
+
+                # 2. Fallback role match within faction scope (handles legacy alias drift)
+                if not matched_nid and entry_rk:
+                    if is_anom_adult and f_arch:
+                        ag_hit = agent_by_faction_role.get((f_arch, entry_rk))
+                        if ag_hit and str(ag_hit.get("npc_id") or "").lower() not in claimed_ids:
+                            matched_nid = str(ag_hit["npc_id"])
+                            matched_row = ag_hit
+                            matched_source = "agent_roster"
+                        elif not matched_nid and entry_rank > 0:
+                            for ag_cand in agent_by_faction_rank.get((f_arch, entry_rank), []):
+                                c_nid = str(ag_cand.get("npc_id") or "")
+                                if c_nid and c_nid.lower() not in claimed_ids:
+                                    matched_nid = c_nid
+                                    matched_row = ag_cand
+                                    matched_source = "agent_roster"
+                                    break
+                    if not matched_nid:
+                        for pool_rows, src_tag in ((wr_rows, "world_roster"), (contacts_rows, "contacts"), (school_roster, "school_directory")):
+                            for prow in pool_rows:
+                                p_nid = str(prow.get("npc_id") or "").strip()
+                                if not p_nid or p_nid.lower() in claimed_ids:
+                                    continue
+                                p_bi = prow.get("basic_info") if isinstance(prow.get("basic_info"), dict) else {}
+                                p_fac = str(p_bi.get("faction_id") or p_bi.get("club") or prow.get("club") or "").strip().lower()
+                                if p_fac and p_fac not in (fid.lower(), str(fac.get("name") or "").lower(), f_arch):
+                                    continue
+                                p_rk = _derive_role_key(p_bi.get("role_key") or prow.get("role") or p_bi.get("role") or "")
+                                if p_rk and p_rk == entry_rk:
+                                    matched_nid = p_nid
+                                    matched_row = prow
+                                    matched_source = src_tag
+                                    break
+                            if matched_nid:
+                                break
+
+                if matched_nid:
+                    entry["npc_id"] = matched_nid
+                    claimed_ids.add(matched_nid.lower())
+                    if matched_source == "agent_roster" and matched_row is not None:
+                        entry["is_student_agent"] = bool(matched_row.get("is_student_agent"))
+                        if not entry.get("role_key") and matched_row.get("role"):
+                            entry["role_key"] = _derive_role_key(matched_row["role"])
+                    elif not entry.get("role_key") and entry_rk:
+                        entry["role_key"] = entry_rk
+                    changed = True
+                    backfilled += 1
+                    continue
+
+                # 3. Ruling 4: never synthesize throwaway npc_ids for closed Special Cast factions
+                #    whose cast roster hasn't been seeded yet.
+                if (is_anom_adult and not agent_roster) or (is_spirit and not folklore_roster):
+                    continue
+
+                if cur_name:
+                    new_nid = _unique_slug_id(cur_name, claimed_ids)
+                    entry["npc_id"] = new_nid
+                    if not entry.get("role_key") and entry_rk:
+                        entry["role_key"] = entry_rk
+                    changed = True
+                    backfilled += 1
+
+            if changed:
+                db.update_faction_leadership_roster(sid, fid, roster)
+
+    return backfilled
+
+
+def bind_starter_faction_officers_to_world_roster(session_id: int, scen_key: str) -> int:
+    """Idempotently bind every non-vacant, non-player faction officer to `world_roster`.
+
+    Skips closed Special Cast factions (Anomalous Adult Agencies, Spirit Courts, School Clubs)
+    whose cast roster has not been seeded yet so calling once after Step 3
+    (`ensure_session_spatial_graph_seeded`) and again after Step 5/7 binds real Special Cast
+    `npc_id`s without minting throwaway procedural officers.
+    """
+    import db
+
+    sid = int(session_id or 0)
+    if sid <= 0 or db.is_in_readonly_uow():
+        return 0
+
+    eff_scen = str(scen_key or "fantasy")
+    bound_count = 0
+    with _uow_ctx():
+        backfill_missing_faction_npc_ids(sid, scen_key=eff_scen)
+        factions = db.get_factions(sid) or []
+        if not factions:
+            return 0
+        pools = _load_faction_binding_pools(sid)
+        wr_by_id = pools["wr_by_id"]
+        by_id = pools["by_id"]
+        by_name = pools["by_name"]
+        agent_roster = pools["agent_roster"]
+        folklore_roster = pools["folklore_roster"]
+        school_roster = pools["school_roster"]
+
+        is_anom_scen = scenario_data.is_anomalous_incursions_scenario(eff_scen)
+        is_campus_scen = (
+            scenario_data.is_school_scenario(eff_scen)
+            or scenario_data.has_school_campus_mechanics(eff_scen)
+        )
+        for fac in factions:
+            fid = str(fac.get("faction_id") or "")
+            fname = str(fac.get("name") or "")
+            is_anom_adult = is_anom_scen and _is_anomalous_adult_faction(fac, scen_key=eff_scen)
+            is_spirit = is_spirit_court_faction(fac)
+            is_club = is_campus_scen and (not is_anom_adult and not is_spirit) and is_school_club_faction(fac)
+
+            if is_anom_adult and not agent_roster:
+                continue
+            if is_spirit and not folklore_roster and not any(
+                (str(e.get("name") or "").strip().lower() in by_name)
+                or (str(e.get("npc_id") or "").strip().lower() in by_id)
+                for e in (fac.get("leadership_roster") or [])
+                if isinstance(e, dict)
+            ):
+                continue
+            if is_club and not school_roster:
+                continue
+
+            hq_node_id = _resolve_faction_hq_node_id(sid, fac)
+            roster = [dict(e) for e in (fac.get("leadership_roster") or [])]
+            roster_dirty = False
+            claimed_ids: set[str] = {
+                str(e.get("npc_id") or "").strip().lower() for e in roster if e.get("npc_id")
+            }
+
+            for entry in roster:
+                if entry.get("is_player") or entry.get("is_vacant"):
+                    continue
+                e_name = str(entry.get("name") or "").strip()
+                if not e_name:
+                    continue
+                e_nid = str(entry.get("npc_id") or "").strip()
+                if not e_nid:
+                    if is_anom_adult or is_spirit:
+                        continue
+                    e_nid = _unique_slug_id(e_name, claimed_ids)
+                    entry["npc_id"] = e_nid
+                    roster_dirty = True
+
+                cast_hit = by_id.get(e_nid.lower()) or by_name.get(e_name.lower())
+                cast_row = cast_hit["row"] if cast_hit else {}
+                cast_source = cast_hit["source"] if cast_hit else ""
+                existing_wr = wr_by_id.get(e_nid.lower())
+                if existing_wr is None and cast_source == "world_roster":
+                    existing_wr = cast_row
+
+                is_student_ag = bool(entry.get("is_student_agent") or cast_row.get("is_student_agent"))
+                role_label = str(cast_row.get("role") or entry.get("title") or "Faction Officer").strip()
+                role_key = str(entry.get("role_key") or _derive_role_key(role_label))
+                if role_key and not entry.get("role_key"):
+                    entry["role_key"] = role_key
+                    roster_dirty = True
+                if cast_source == "agent_roster" and "is_student_agent" not in entry:
+                    entry["is_student_agent"] = is_student_ag
+                    roster_dirty = True
+
+                workplace = str(
+                    (existing_wr or {}).get("workplace_node_id")
+                    or cast_row.get("workplace_node_id")
+                    or cast_row.get("primary_node_id")
+                    or hq_node_id
+                    or ""
+                ).strip()
+                home_nid = str(
+                    (existing_wr or {}).get("home_node_id")
+                    or cast_row.get("home_node_id")
+                    or cast_row.get("residence_node_id")
+                    or ""
+                ).strip()
+                hangout_nid = str(
+                    (existing_wr or {}).get("hangout_node_id")
+                    or cast_row.get("hangout_node_id")
+                    or cast_row.get("secondary_node_id")
+                    or ""
+                ).strip()
+
+                grade_low = str(cast_row.get("grade") or "").strip().lower()
+                shift_prof = "student" if (is_student_ag or grade_low in ("freshman", "sophomore", "junior", "senior", "student")) else "day"
+                if existing_wr and existing_wr.get("shift_profile"):
+                    shift_prof = str(existing_wr["shift_profile"])
+
+                basic_info: dict[str, Any] = {
+                    "faction_id": fid,
+                    "faction_name": fname,
+                    "faction_rank": int(entry.get("rank") or 1),
+                    "faction_title": str(entry.get("title") or ""),
+                    "hq_node_id": hq_node_id,
+                    "role_key": role_key,
+                    "is_student_agent": is_student_ag,
+                }
+                if cast_source == "agent_roster":
+                    basic_info["is_special_agent"] = True
+                    basic_info["anomalous_npc_tag"] = "special_agent"
+                elif cast_source == "folklore_roster":
+                    basic_info["is_folklore_villager"] = True
+                    basic_info["anomalous_npc_tag"] = "folklore_villager"
+                elif is_club and cast_row.get("club"):
+                    basic_info["club"] = str(cast_row["club"])
+                    basic_info["grade"] = str(cast_row.get("grade") or "")
+
+                payload: dict[str, Any] = {
+                    "npc_id": e_nid,
+                    "name": e_name,
+                    "gender": str(entry.get("gender") or cast_row.get("gender") or (existing_wr or {}).get("gender") or ""),
+                    "race": str(entry.get("race") or cast_row.get("race") or (existing_wr or {}).get("race") or "human") or "human",
+                    "role": role_label,
+                    "origin": str((existing_wr or {}).get("origin") or "faction_officer"),
+                    "shift_profile": shift_prof,
+                    "workplace_node_id": workplace,
+                    "home_node_id": home_nid,
+                    "hangout_node_id": hangout_nid,
+                    "basic_info": basic_info,
+                }
+                if isinstance(cast_row.get("appearance"), dict) and cast_row["appearance"]:
+                    payload["appearance"] = cast_row["appearance"]
+
+                upserted = db.upsert_world_roster_npc(sid, payload, turn_number=0)
+                if upserted:
+                    wr_by_id[e_nid.lower()] = upserted
+                    bound_count += 1
+
+            if roster_dirty:
+                db.update_faction_leadership_roster(sid, fid, roster)
+
+    return bound_count
 
 
 ensure_session_factions_seeded = ensure_starter_factions

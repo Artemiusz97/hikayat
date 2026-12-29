@@ -389,6 +389,9 @@ class NpcSocialProfile:
     discovered_facts: dict[str, set[str]] = field(default_factory=dict)
     has_public_thrill: bool = False
     faction_tags: tuple[str, ...] = ()
+    outfit_energy_delta: int = 0
+    outfit_vibe_delta: int = 0
+    status_vibe_delta: int = 0
 
 
 def _safe_int(val: Any, default: int = 0) -> int:
@@ -648,6 +651,9 @@ def resolve_npc_social_profile(
     is_private_meetup: bool = False,
     current_minute: int = 480,
     is_hurried: bool = False,
+    player_equipped_items: Sequence[Mapping[str, Any]] | None = None,
+    venue_context: Mapping[str, Any] | None = None,
+    player_status_effects: Sequence[Any] | None = None,
 ) -> NpcSocialProfile:
     """Build a pure, deterministic `NpcSocialProfile` from an NPC/contact dict and context."""
     from mechanics.characters.rosters.anomalous_npc_tags import classify_anomalous_npc_tag
@@ -704,6 +710,81 @@ def resolve_npc_social_profile(
         energy_total -= 15
     if is_hurried:
         energy_total -= 15
+
+    outfit_energy_delta = 0
+    outfit_vibe_delta = 0
+    status_vibe_delta = 0
+    cohesion_res: Mapping[str, Any] | None = None
+    if player_equipped_items is not None:
+        from mechanics.items.clothing import evaluate_outfit_cohesion
+
+        eff_venue = dict(venue_context) if isinstance(venue_context, Mapping) else {}
+        if not eff_venue and isinstance(session, Mapping):
+            eff_venue = {
+                "location": session.get("current_location") or "",
+                "node_id": session.get("current_node_id") or "",
+            }
+        cohesion_res = evaluate_outfit_cohesion(player_equipped_items, venue_context=eff_venue or None)
+    elif isinstance(session, Mapping) and isinstance(session.get("_player_outfit_cohesion"), Mapping):
+        cohesion_res = session.get("_player_outfit_cohesion")
+
+    if isinstance(cohesion_res, Mapping):
+        outfit_energy_delta = _safe_int(cohesion_res.get("social_energy_delta"), 0)
+        outfit_vibe_delta = _safe_int(cohesion_res.get("vibe_delta"), 0)
+        energy_total += outfit_energy_delta
+
+    if player_equipped_items is not None:
+        from mechanics.items.equipment.metadata import parse_equipment_metadata
+        from mechanics.items.mods import resolve_item_mod_bonuses
+
+        mod_social_delta = 0
+        for eq_it in player_equipped_items:
+            if not isinstance(eq_it, Mapping):
+                continue
+            if ("equipped" in eq_it or "is_equipped" in eq_it) and not (
+                eq_it.get("equipped") or eq_it.get("is_equipped")
+            ):
+                continue
+            eq_meta = parse_equipment_metadata(dict(eq_it))
+            mod_social_delta += _safe_int(resolve_item_mod_bonuses(eq_meta)["social"]["impression_bonus"], 0)
+        outfit_vibe_delta += mod_social_delta
+
+    eff_player_statuses: Any = player_status_effects
+    if eff_player_statuses is None and isinstance(session, Mapping):
+        if session.get("player_status_effects") is not None:
+            eff_player_statuses = session.get("player_status_effects")
+        elif isinstance(session.get("character"), Mapping) and session["character"].get("status_effects") is not None:
+            eff_player_statuses = session["character"].get("status_effects")
+        elif isinstance(session.get("player_character"), Mapping) and session["player_character"].get("status_effects") is not None:
+            eff_player_statuses = session["player_character"].get("status_effects")
+    if isinstance(eff_player_statuses, str):
+        s_raw = eff_player_statuses.strip()
+        if s_raw.startswith("["):
+            try:
+                parsed_se = json.loads(s_raw)
+                eff_player_statuses = parsed_se if isinstance(parsed_se, list) else []
+            except (TypeError, ValueError):
+                eff_player_statuses = []
+        elif s_raw:
+            eff_player_statuses = [s_raw]
+        else:
+            eff_player_statuses = []
+    if isinstance(eff_player_statuses, Sequence) and not isinstance(eff_player_statuses, (str, bytes)):
+        from mechanics.combat.status_effects import extract_status_effect_modifiers
+
+        vibe_sum = 0
+        for p_eff in eff_player_statuses:
+            vibe_sum += _safe_int(extract_status_effect_modifiers(p_eff).get("vibe_bonus"), 0)
+        if vibe_sum >= 10:
+            status_vibe_delta = 2
+        elif vibe_sum >= 1:
+            status_vibe_delta = 1
+        elif vibe_sum <= -10:
+            status_vibe_delta = -2
+        elif vibe_sum < 0:
+            status_vibe_delta = -1
+        outfit_vibe_delta += status_vibe_delta
+
     max_social_energy = max(55, min(165, energy_total))
 
     # DM drain multiplier & per-category trait modifiers (Spec §3.2, §5.2, §7.2)
@@ -867,6 +948,9 @@ def resolve_npc_social_profile(
         discovered_facts=_normalize_discoveries(discoveries),
         has_public_thrill=_detect_public_thrill(app),
         faction_tags=_extract_faction_tags(ent, basic),
+        outfit_energy_delta=outfit_energy_delta,
+        outfit_vibe_delta=outfit_vibe_delta,
+        status_vibe_delta=status_vibe_delta,
     )
 
 
@@ -970,6 +1054,8 @@ def evaluate_dialogue_privacy_modifiers(
                 dc_mod = -2
                 drain_mult = 0.70
 
+    vibe_delta += _safe_int(getattr(profile, "outfit_vibe_delta", 0), 0)
+
     return {
         "dc_mod": dc_mod,
         "drain_mult": drain_mult,
@@ -979,14 +1065,71 @@ def evaluate_dialogue_privacy_modifiers(
     }
 
 
+_HOBBY_RESONANCE_ALIASES: dict[str, tuple[str, ...]] = {
+    "sports": ("sports", "athletics_sparring", "sports_training"),
+    "music": ("music", "music_performance", "art_music"),
+    "art": ("art", "sketching_art", "art_music"),
+    "photography": ("photography", "sketching_art", "stargazing_outdoors", "street_exploration", "art_music"),
+}
+
+
+def _collect_hobby_resonance_tokens(
+    player_char: Mapping[str, Any],
+    equipped_items: Sequence[Mapping[str, Any]] | None,
+) -> set[str]:
+    from mechanics.items.envelope import extract_item_envelope
+
+    if equipped_items is not None:
+        pool: Sequence[Any] = equipped_items
+    else:
+        raw_eq = (
+            player_char.get("equipped_items")
+            or player_char.get("equipment")
+            or player_char.get("inventory")
+            or ()
+        )
+        if isinstance(raw_eq, Mapping):
+            pool = list(raw_eq.values())
+        elif isinstance(raw_eq, Sequence) and not isinstance(raw_eq, (str, bytes)):
+            pool = raw_eq
+        else:
+            pool = ()
+
+    tokens: set[str] = set()
+    for item in pool:
+        if not isinstance(item, Mapping):
+            continue
+        if ("equipped" in item or "is_equipped" in item) and not (item.get("equipped") or item.get("is_equipped")):
+            continue
+        meta = item.get("metadata")
+        if not isinstance(meta, Mapping) or not meta:
+            meta = extract_item_envelope(item, merge_effect_and_metadata=True) if item.get("effect") else item
+        raw_tags = (meta.get("utility_tags") if isinstance(meta, Mapping) else None) or item.get("utility_tags") or ()
+        if isinstance(raw_tags, str):
+            tag_iter: Sequence[Any] = [raw_tags]
+        elif isinstance(raw_tags, Iterable) and not isinstance(raw_tags, (bytes, Mapping)):
+            tag_iter = list(raw_tags)
+        else:
+            tag_iter = ()
+        for tag in tag_iter:
+            t_low = str(tag or "").strip().lower()
+            if t_low.startswith("hobby_resonance:"):
+                hid = t_low.split(":", 1)[1].strip()
+                if hid:
+                    tokens.add(hid)
+                    tokens.update(_HOBBY_RESONANCE_ALIASES.get(hid, ()))
+    return tokens
+
+
 def evaluate_player_common_ground(
     player_char: Mapping[str, Any] | None,
     profile: NpcSocialProfile,
     *,
     topic_id: str = "",
     hobby_id: str = "",
+    equipped_items: Sequence[Mapping[str, Any]] | None = None,
 ) -> bool:
-    """Return True if player shares a mapped SPECIAL stat >= 7 or faction/club with the NPC."""
+    """Return True if player shares a mapped SPECIAL stat >= 7, faction/club, or equipped hobby_resonance with the NPC."""
     if not isinstance(player_char, Mapping):
         return False
 
@@ -1001,6 +1144,26 @@ def evaluate_player_common_ground(
         HOBBY_CATALOG,
         resolve_topic_id,
     )
+
+    resonance_tokens = _collect_hobby_resonance_tokens(player_char, equipped_items)
+    if resonance_tokens:
+        for t_tok in list(resonance_tokens):
+            h_entry = HOBBY_CATALOG.get(t_tok)
+            if h_entry and h_entry.get("related_topic"):
+                resonance_tokens.add(str(h_entry["related_topic"]).strip().lower())
+        h_low = str(hobby_id or "").strip().lower()
+        t_raw_low = str(topic_id or "").strip().lower()
+        t_canon_low = str(resolve_topic_id(topic_id) or "").strip().lower() if topic_id else ""
+        if h_low and h_low in resonance_tokens:
+            return True
+        if t_canon_low and t_canon_low in resonance_tokens:
+            return True
+        if t_raw_low and t_raw_low in resonance_tokens:
+            return True
+        if (not h_low and (not t_raw_low or t_raw_low.endswith(":custom_chat"))):
+            npc_interests = {str(x).strip().lower() for x in (*profile.hobbies, *profile.liked_topics) if x}
+            if resonance_tokens & npc_interests:
+                return True
 
     mapped_stats: set[str] = set()
     if hobby_id:
@@ -1135,6 +1298,199 @@ def classify_custom_social_action(
     }
 
 
+def compute_vibe_leverage_shift(
+    profile: Any,
+    *,
+    consumable_dc_mod: int = 0,
+) -> int:
+    """Convert outfit and status `vibe_bonus` into a negative-is-better DC leverage shift without double-counting."""
+    if profile is None:
+        return 0
+    total_vibe = _safe_int(getattr(profile, "outfit_vibe_delta", 0), 0)
+    stat_vibe = _safe_int(getattr(profile, "status_vibe_delta", 0), 0)
+    pure_outfit_vibe = max(-2, min(2, total_vibe - stat_vibe))
+    cons_mod = _safe_int(consumable_dc_mod, 0)
+    extra_status_vibe = 0
+    if stat_vibe > 0:
+        already_counted = max(0, -cons_mod)
+        extra_status_vibe = max(0, stat_vibe - already_counted)
+    elif stat_vibe < 0:
+        already_counted = max(0, cons_mod)
+        extra_status_vibe = min(0, stat_vibe + already_counted)
+    return max(-4, min(4, -pure_outfit_vibe - extra_status_vibe))
+
+
+def resolve_npc_intrinsic_profile_safe(
+    npc_or_contact: Mapping[str, Any] | str | None,
+    *,
+    session: Mapping[str, Any] | None = None,
+    scenario: str = "",
+    world_seed: int | None = None,
+) -> dict[str, Any]:
+    """Pure Layer-2 resolver for an NPC's intrinsic level/stats profile from dict, contact row, or name."""
+    from mechanics.attributes import (
+        BASE_STAT_VALUE,
+        CORE_ATTRIBUTES,
+        MAX_STAT_VALUE,
+        STAT_COLUMN_MAP,
+        generate_npc_intrinsic_profile,
+    )
+    import mechanics.characters.rosters.roster_tags as _rt
+
+    def _is_valid_prof(cand: Any) -> bool:
+        return (
+            isinstance(cand, Mapping)
+            and isinstance(cand.get("stats"), Mapping)
+            and bool(cand.get("intrinsic_level"))
+        )
+
+    eff_scen = str(
+        scenario
+        or (session.get("scenario") if isinstance(session, Mapping) else "")
+        or "fantasy"
+    ).strip() or "fantasy"
+    eff_seed = _safe_int(
+        world_seed
+        if world_seed is not None
+        else (session.get("world_seed") if isinstance(session, Mapping) else 0),
+        0,
+    )
+
+    if isinstance(npc_or_contact, Mapping):
+        rec = dict(npc_or_contact)
+        binfo = _parse_json_mapping(
+            rec.get("basic_info") if rec.get("basic_info") is not None else rec.get("basic_info_json")
+        )
+        for cand in (binfo.get("intrinsic_profile"), rec.get("intrinsic_profile")):
+            if _is_valid_prof(cand):
+                out_prof = dict(cand)
+                out_prof["stats"] = dict(cand["stats"])
+                if isinstance(cand.get("cover_stats"), Mapping):
+                    out_prof["cover_stats"] = dict(cand["cover_stats"])
+                return out_prof
+
+        raw_stats = rec.get("stats")
+        raw_lvl = rec.get("intrinsic_level") or rec.get("level")
+        if isinstance(raw_stats, Mapping) and raw_lvl is not None:
+            norm_stats: dict[str, int] = {}
+            found_any = False
+            for st in CORE_ATTRIBUTES:
+                col = STAT_COLUMN_MAP.get(st, st.lower())
+                val = None
+                for k in (st, st.lower(), col):
+                    if raw_stats.get(k) is not None:
+                        val = raw_stats.get(k)
+                        found_any = True
+                        break
+                norm_stats[st] = max(BASE_STAT_VALUE, min(MAX_STAT_VALUE, _safe_int(val, BASE_STAT_VALUE)))
+            if found_any:
+                lvl_int = max(1, _safe_int(raw_lvl, 1))
+                ranked = sorted(CORE_ATTRIBUTES, key=lambda s: (-norm_stats[s], CORE_ATTRIBUTES.index(s)))
+                return {
+                    "version": 1,
+                    "intrinsic_level": lvl_int,
+                    "stats": norm_stats,
+                    "role_tier": str(rec.get("role_tier") or "civilian"),
+                    "is_prodigy": bool(rec.get("is_prodigy")),
+                    "stature_band": str(rec.get("stature_band") or ""),
+                    "top_two_stats": ranked[:2],
+                    "hidden_level_masked": bool(rec.get("hidden_level_masked")),
+                    "cover_level": lvl_int,
+                    "cover_stature_band": str(rec.get("cover_stature_band") or rec.get("stature_band") or ""),
+                    "cover_stats": dict(norm_stats),
+                }
+
+        nm = str(rec.get("name") or rec.get("npc_name") or binfo.get("name") or "").strip()
+        nid = str(rec.get("npc_id") or nm or "npc").strip().lower().replace(" ", "_")
+        role = str(
+            rec.get("role")
+            or rec.get("occupation")
+            or binfo.get("role")
+            or binfo.get("occupation")
+            or ""
+        ).strip()
+        grade = str(rec.get("grade") or binfo.get("grade") or "").strip()
+        faction_rank = _safe_int(rec.get("faction_rank") or binfo.get("faction_rank"), 0)
+        agent_tier = _safe_int(rec.get("agent_tier") or binfo.get("agent_tier"), 0)
+        eff_race = str(rec.get("race") or binfo.get("race") or "human").strip() or "human"
+        srt = str(rec.get("social_role_type") or binfo.get("social_role_type") or "").strip()
+        is_fam = bool(rec.get("is_adult_family") or binfo.get("is_adult_family"))
+        age_group = _rt.normalize_age_group(rec.get("age_group") or binfo.get("age_group")) or _rt.derive_age_group(
+            grade=grade,
+            role=role,
+            social_role_type=srt,
+            scen_key=eff_scen,
+            is_family=is_fam,
+            agent_tier=agent_tier,
+        )
+        tag_low = str(rec.get("anomalous_npc_tag") or binfo.get("anomalous_npc_tag") or "").strip().lower()
+        is_sa = bool(
+            agent_tier > 0
+            or rec.get("is_special_agent")
+            or binfo.get("is_special_agent")
+            or tag_low == "special_agent"
+        )
+        is_anom_ent = bool(
+            rec.get("is_anomalous_entity")
+            or binfo.get("is_anomalous_entity")
+            or tag_low == "anomaly_entity"
+        )
+        is_folk_loc = bool(
+            rec.get("is_folklore_local")
+            or binfo.get("is_folklore_local")
+            or tag_low == "folklore_local"
+        )
+        entity_type = str(
+            rec.get("entity_type")
+            or binfo.get("entity_type")
+            or ("special_agent" if is_sa else "civilian")
+        ).strip().lower()
+        if entity_type not in ("civilian", "special_agent", "minion", "standard", "elite", "miniboss", "boss"):
+            entity_type = "special_agent" if is_sa else "civilian"
+        raw_override = rec.get("override_level") or binfo.get("override_level")
+        override_level = _safe_int(raw_override, 1) if raw_override is not None else None
+        raw_traits = rec.get("traits") or rec.get("unlocked_traits") or binfo.get("traits") or ()
+        if isinstance(raw_traits, str):
+            try:
+                parsed_t = json.loads(raw_traits) if raw_traits.strip().startswith("[") else [raw_traits]
+                traits_tuple = tuple(str(t).strip() for t in parsed_t if str(t or "").strip())
+            except (TypeError, ValueError):
+                traits_tuple = ()
+        elif isinstance(raw_traits, Sequence) and not isinstance(raw_traits, (str, bytes)):
+            traits_tuple = tuple(str(t).strip() for t in raw_traits if str(t or "").strip())
+        else:
+            traits_tuple = ()
+        return generate_npc_intrinsic_profile(
+            nid,
+            world_seed=eff_seed,
+            role=role,
+            grade=grade,
+            faction_rank=faction_rank,
+            agent_tier=agent_tier,
+            age_group=age_group,
+            race=eff_race,
+            traits=traits_tuple,
+            is_unique_proprietor=bool(rec.get("is_unique_proprietor") or binfo.get("is_unique_proprietor")),
+            has_hidden_secret=bool(rec.get("has_hidden_secret") or binfo.get("hidden_secret") or binfo.get("has_hidden_secret")),
+            is_hidden_awakened=bool(rec.get("is_hidden_awakened") or binfo.get("hidden_awakened") or binfo.get("is_hidden_awakened")),
+            is_anomalous_entity=is_anom_ent,
+            is_folklore_local=is_folk_loc,
+            entity_type=entity_type,
+            scenario=eff_scen,
+            override_level=override_level,
+            long_lived_race_tokens=_rt.LONG_LIVED_RACE_TOKENS,
+        )
+
+    needle = str(npc_or_contact or "npc").strip()
+    nid_str = needle.lower().replace(" ", "_") or "npc"
+    return generate_npc_intrinsic_profile(
+        nid_str,
+        world_seed=eff_seed,
+        scenario=eff_scen,
+        long_lived_race_tokens=_rt.LONG_LIVED_RACE_TOKENS,
+    )
+
+
 def is_scenario_nsfw_safe(scenario_or_key: dict[str, Any] | str | None) -> bool:
     """Thin Layer-1 wrapper delegating strictly to `content.scenario_data.is_nsfw_scenario`."""
     return is_nsfw_scenario(scenario_or_key)
@@ -1147,9 +1503,11 @@ __all__ = [
     "SOCIAL_CATEGORIES",
     "canonicalize_social_category",
     "classify_custom_social_action",
+    "compute_vibe_leverage_shift",
     "evaluate_dialogue_privacy_modifiers",
     "evaluate_player_common_ground",
     "is_scenario_nsfw_safe",
     "resolve_effective_dialogue_privacy",
+    "resolve_npc_intrinsic_profile_safe",
     "resolve_npc_social_profile",
 ]

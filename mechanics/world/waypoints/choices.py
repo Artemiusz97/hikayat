@@ -7,8 +7,229 @@ import json
 from typing import Optional, Any
 
 import db
+from mechanics.narrative.quests.heat_engine import _is_v2_dossier
 from mechanics.system.text_bounds import MAX_CHOICE_LABEL_LEN, truncate_on_word_boundary
 from .matching import check_location_matches_waypoint, get_story_quest_climax_location
+
+_V2_LEADING_BADGE_RE = re.compile(r"^(?:[⭐🎯⚡💌🔹🌙⏳🤝🗣️⚖️📦🕵️🎒🔥💰\s]+|\[[^\]\r\n]{1,40}\]\s*)+")
+_V2_META_CHIP_RE = re.compile(
+    r"\s*(?:\[(?:Option-B|DC\s*\d+|ALT|Main|Side|Quest|Story Quest|Bounty|Optional[^\]\r\n]*)\]"
+    r"|\((?:STR|PER|END|CHA|INT|AGI|LUK|ITEM|NONE|FREE|Auto-Success|[+-]\s*\d+\s*DC|DC\s*\d+)\))\s*",
+    re.IGNORECASE,
+)
+_OPTION_B_QRA_MAP: dict[str, str] = {
+    "side_switch": "turn_in_side_switch",
+    "blackmail_client": "turn_in_blackmail",
+    "keep": "turn_in_keep",
+    "fence": "turn_in_fence",
+    "destroy": "turn_in_destroy",
+}
+
+
+def _is_v2_climax_ready_for_promotion(
+    session_id: int,
+    dossier: Optional[dict[str, Any]],
+) -> bool:
+    """Guard v2 climax promotion: refuse unknown location or public venue with unknown culprit."""
+    if not _is_v2_dossier(dossier):
+        return True
+    climax_spec = (dossier or {}).get("climax_spec") or {}
+    sg = climax_spec.get("situation_graph") or {}
+    climax_sg = sg.get("climax") if isinstance(sg.get("climax"), dict) else {}
+    if not bool(climax_sg.get("is_location_known", False)):
+        return False
+    if bool(climax_sg.get("is_culprit_known", False)):
+        return True
+    from mechanics.narrative.quests.situation_evaluator import is_private_or_restricted_climax_node
+
+    nodes_by_id = (
+        {
+            str(n.get("node_id") or "").strip(): n
+            for n in (db.get_session_world_nodes(session_id) or [])
+            if isinstance(n, dict) and n.get("node_id")
+        }
+        if session_id
+        else {}
+    )
+    climax_nid = str(climax_sg.get("node_id") or climax_spec.get("node_id") or "").strip()
+    return bool(
+        is_private_or_restricted_climax_node(
+            nodes_by_id.get(climax_nid),
+            node_id=climax_nid,
+            nodes_by_id=nodes_by_id,
+            climax_spec=climax_spec,
+        )
+    )
+
+
+def _strip_v2_choice_meta_chips(label: str) -> str:
+    """Strip stat badges, DC tags, and meta chips from player-facing v2 quest choice labels."""
+    cleaned = _V2_LEADING_BADGE_RE.sub("", str(label or "").strip())
+    cleaned = _V2_META_CHIP_RE.sub(" ", cleaned)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
+    return cleaned or str(label or "").strip()
+
+
+def _collect_in_context_v2_alternates(
+    session_id: int,
+    active_dossiers: dict[str, dict[str, Any]],
+    current_location: str,
+    session_row: Optional[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Surface discovered Option-B alternates ONLY when immediately in-context (zero stat/meta chips)."""
+    if not session_id or not active_dossiers:
+        return []
+    from mechanics.narrative.quests.situation_evaluator import (
+        _TERMINAL_STATUSES,
+        _alias_set,
+        _index_npc_rows,
+        _npc_in_scene,
+    )
+    from mechanics.world.venues.mobility import get_session_dialogue_partners
+
+    sess = session_row if isinstance(session_row, dict) else (db.get_session_meta(session_id) or {})
+    present_npcs = list(sess.get("current_npcs") or sess.get("present_npcs") or [])
+    dialogue_partners = list(get_session_dialogue_partners(sess) or [])
+    curr_nid = str(
+        sess.get("current_node_id")
+        or (db.resolve_node_id_from_location(session_id, current_location) if current_location else "")
+        or ""
+    ).strip()
+
+    roster_rows = db.get_world_roster(session_id, include_legacy_rosters=True) or []
+    contacts_rows = db.get_contacts(session_id, ensure_scene=False) or []
+    roster_by_key = _index_npc_rows([*roster_rows, *contacts_rows])
+    nodes_by_id = {
+        str(n.get("node_id") or "").strip(): n
+        for n in (db.get_session_world_nodes(session_id) or [])
+        if isinstance(n, dict) and n.get("node_id")
+    }
+
+    surfaced: list[dict[str, Any]] = []
+    for qid, dos in active_dossiers.items():
+        if not _is_v2_dossier(dos):
+            continue
+        climax = dos.get("climax_spec") if isinstance(dos.get("climax_spec"), dict) else {}
+        sg = climax.get("situation_graph") if isinstance(climax.get("situation_graph"), dict) else {}
+        if str(sg.get("status") or "active").strip().lower() in _TERMINAL_STATUSES:
+            continue
+        is_story = str(dos.get("family_tier") or "").strip().lower() in ("story", "main_story") or str(qid).startswith("SQ-")
+
+        for alt in (sg.get("alternates") or []):
+            if not isinstance(alt, dict) or not alt.get("is_discovered"):
+                continue
+            if str(alt.get("status") or "active").strip().lower() not in ("active", "open"):
+                continue
+            t_npc_id = str(alt.get("target_npc_id") or "").strip()
+            t_nid = str(alt.get("target_node_id") or "").strip()
+
+            in_context = False
+            alt_npc_disp = ""
+            if t_npc_id:
+                t_aliases = _alias_set(t_npc_id)
+                if t_npc_id.lower() in roster_by_key:
+                    row = roster_by_key[t_npc_id.lower()]
+                    alt_npc_disp = str(row.get("name") or "")
+                    t_aliases.update(_alias_set(row))
+                for key in list(t_aliases):
+                    row = roster_by_key.get(key)
+                    if row:
+                        t_aliases.update(_alias_set(row))
+                        if not alt_npc_disp and row.get("name"):
+                            alt_npc_disp = str(row["name"])
+                in_context = _npc_in_scene(t_aliases, present_npcs, dialogue_partners)
+            elif t_nid:
+                t_node_name = str((nodes_by_id.get(t_nid) or {}).get("name") or "")
+                in_context = bool(
+                    (curr_nid and curr_nid == t_nid)
+                    or (
+                        current_location
+                        and t_node_name
+                        and check_location_matches_waypoint(
+                            current_location,
+                            t_node_name,
+                            session_id=session_id,
+                            current_node_id=curr_nid or None,
+                            target_node_id=t_nid,
+                        )
+                    )
+                )
+            if not in_context:
+                continue
+
+            clean_lbl = _strip_v2_choice_meta_chips(str(alt.get("label") or ""))
+            if not clean_lbl:
+                continue
+            method = str(alt.get("method") or "alternate").strip().lower()
+            choice: dict[str, Any] = {
+                "label": truncate_on_word_boundary(clean_lbl, MAX_CHOICE_LABEL_LEN),
+                "stat": "NONE",
+                "requirement": 0,
+                "mp_cost": 0,
+                "intent": "quest_action",
+                "sub_intent": "",
+                "target_npc": alt_npc_disp or t_npc_id,
+                "target_node_id": t_nid,
+                "is_fallback": False,
+                "quest_id": qid,
+                "sub_obj_id": None,
+                "stage_index": 1,
+                "is_quest_action": True,
+                "is_story_quest": is_story,
+                "is_alternate": True,
+                "is_premature_climax": False,
+                "rush_climax": False,
+                "alt_id": str(alt.get("alt_id") or ""),
+                "contract_type": "alternate",
+                "approach": method,
+                "gold_cost": max(0, int(alt.get("cost_currency") or 0)),
+                "_server_stamped": True,
+                "_python_verified_quest": True,
+            }
+            if method in _OPTION_B_QRA_MAP:
+                choice["quest_resolution_action"] = _OPTION_B_QRA_MAP[method]
+            surfaced.append(choice)
+    return surfaced
+
+
+def _cap_v2_quest_choices(quest_choices: list[dict], v2_qids: set[str]) -> list[dict]:
+    """Strip meta chips on v2 choices and cap stamped v2 choices to <= 2 concise options."""
+    if not v2_qids or not quest_choices:
+        return quest_choices
+    legacy_choices: list[dict] = []
+    v2_choices: list[dict] = []
+    for qc in quest_choices:
+        if isinstance(qc, dict) and str(qc.get("quest_id") or "") in v2_qids:
+            clean = dict(qc)
+            clean["label"] = truncate_on_word_boundary(
+                _strip_v2_choice_meta_chips(str(clean.get("label") or "")),
+                MAX_CHOICE_LABEL_LEN,
+            )
+            clean["is_premature_climax"] = False
+            clean["rush_climax"] = False
+            v2_choices.append(clean)
+        else:
+            legacy_choices.append(qc)
+    if not v2_choices:
+        return legacy_choices
+
+    alt_seen = False
+    lead_seen = False
+    ranked: list[tuple[int, int, dict]] = []
+    for idx, vc in enumerate(v2_choices):
+        if vc.get("is_climax_action"):
+            prio = 0
+        elif vc.get("is_alternate") and not alt_seen:
+            prio = 1
+            alt_seen = True
+        elif not vc.get("is_alternate") and not lead_seen:
+            prio = 2
+            lead_seen = True
+        else:
+            prio = 3
+        ranked.append((prio, idx, vc))
+    ranked.sort(key=lambda item: (item[0], item[1]))
+    return legacy_choices + [item[2] for item in ranked[:2]]
 
 
 def has_caseboard_breakthrough_for_waypoint(
@@ -228,6 +449,13 @@ def generate_quest_action_choices(
         return []
 
     quest_choices = []
+    _v2_qids: set[str] = set()
+    _dossier_cache: dict[str, Any] = {}
+    if isinstance(dossier, dict) and dossier.get("quest_id"):
+        _dqid = str(dossier["quest_id"])
+        _dossier_cache[_dqid] = dossier
+        if _is_v2_dossier(dossier):
+            _v2_qids.add(_dqid)
 
     # 1. Check if Story Quest is in Climax Ready state (or premature showdown)
     story_quest, climax_loc = get_story_quest_climax_location(session_id, allow_premature=True)
@@ -241,6 +469,11 @@ def generate_quest_action_choices(
             or (db.get_quest_dossier(session_id, sq_qid) if sq_qid else None)
             or {}
         )
+        if sq_qid and _sq_dos:
+            _dossier_cache.setdefault(sq_qid, _sq_dos)
+        _is_v2_sq = _is_v2_dossier(_sq_dos)
+        if _is_v2_sq and sq_qid:
+            _v2_qids.add(sq_qid)
         _sq_cs = (_sq_dos.get("climax_spec") or {}) if isinstance(_sq_dos, dict) else {}
         _main_stages = _sq_cs.get("main_stages") or []
         _has_incomplete_ms = any(
@@ -250,18 +483,25 @@ def generate_quest_action_choices(
             for ms in _main_stages
         )
         is_premature = (
-            _has_incomplete_ms
-            if _main_stages
-            else bool(sub_objs and not db.is_quest_main_objectives_complete(sub_objs))
+            False
+            if _is_v2_sq
+            else (
+                _has_incomplete_ms
+                if _main_stages
+                else bool(sub_objs and not db.is_quest_main_objectives_complete(sub_objs))
+            )
         )
         stat = "CHA" if "high_school" in scen_key or "modern" in scen_key else ("INT" if "sci" in scen_key else "STR")
         req = 6
         if char and isinstance(char.get("stats"), dict):
             c_stat = int(char["stats"].get(stat, 5))
             req = max(4, min(10, c_stat))
-        req = max(2, min(14, req - int(_sq_cs.get("aid_dc_reduction") or 0) + int(_sq_cs.get("alert_dc_bonus") or 0)))
-        if is_premature:
-            req += 4  # Phase 5 A11: +4 DC penalty for premature confrontation
+        if _is_v2_sq:
+            req = max(2, min(14, req - int(_sq_cs.get("aid_dc_reduction") or 0)))
+        else:
+            req = max(2, min(14, req - int(_sq_cs.get("aid_dc_reduction") or 0) + int(_sq_cs.get("alert_dc_bonus") or 0)))
+            if is_premature:
+                req += 4  # Phase 5 A11: +4 DC penalty for premature confrontation (legacy v1 only)
 
         if is_premature:
             if _sess_cache is None and session_id:
@@ -289,47 +529,67 @@ def generate_quest_action_choices(
                 or "uncover leads" in bc_verb.lower()
             )
             if not has_leak:
-                climax_label = bc_verb if bc_verb.endswith(")") else f"{bc_verb} ({stat})"
+                climax_label = bc_verb if (_is_v2_sq or bc_verb.endswith(")")) else f"{bc_verb} ({stat})"
             elif "high_school" in scen_key or "modern" in scen_key:
-                climax_label = f"Present your resolution plan for '{sq_title}' and coordinate the student body ({stat})"
+                climax_label = f"Present your resolution plan for '{sq_title}' and coordinate the student body" + ("" if _is_v2_sq else f" ({stat})")
             elif "cyberpunk" in scen_key or "scifi" in scen_key:
-                climax_label = f"Execute the final operation and secure '{sq_title}' ({stat})"
+                climax_label = f"Execute the final operation and secure '{sq_title}'" + ("" if _is_v2_sq else f" ({stat})")
             elif "postapoc" in scen_key:
-                climax_label = f"Rally the survivors and overcome the crisis of '{sq_title}' ({stat})"
+                climax_label = f"Rally the survivors and overcome the crisis of '{sq_title}'" + ("" if _is_v2_sq else f" ({stat})")
             elif "nsfw" in scen_key:
-                climax_label = f"Take the decisive initiative and resolve '{sq_title}' ({stat})"
+                climax_label = f"Take the decisive initiative and resolve '{sq_title}'" + ("" if _is_v2_sq else f" ({stat})")
             else:
-                climax_label = f"Confront the threat and bring '{sq_title}' to a decisive resolution ({stat})"
+                climax_label = f"Confront the threat and bring '{sq_title}' to a decisive resolution" + ("" if _is_v2_sq else f" ({stat})")
 
-        quest_choices.append({
-            "label": climax_label,
-            "stat": stat,
-            "requirement": req,
-            "mp_cost": 0,
-            "intent": "general_action",
-            "sub_intent": "",
-            "target_npc": "",
-            "is_fallback": False,
-            "quest_id": sq_qid,
-            "sub_obj_id": None,
-            "stage_index": 99,
-            "is_quest_action": True,
-            "is_story_quest": True,
-            "is_climax_action": True,
-            "is_premature_climax": is_premature,
-            "rush_climax": is_premature,
-            "_server_stamped": True,
-            "_python_verified_quest": True,
-            "contract_type": "climax"
-        })
+        if (not _is_v2_sq) or _is_v2_climax_ready_for_promotion(session_id, _sq_dos):
+            quest_choices.append({
+                "label": _strip_v2_choice_meta_chips(climax_label) if _is_v2_sq else climax_label,
+                "stat": stat,
+                "requirement": req,
+                "mp_cost": 0,
+                "intent": "general_action",
+                "sub_intent": "",
+                "target_npc": "",
+                "is_fallback": False,
+                "quest_id": sq_qid,
+                "sub_obj_id": None,
+                "stage_index": 99,
+                "is_quest_action": True,
+                "is_story_quest": True,
+                "is_climax_action": True,
+                "is_premature_climax": False if _is_v2_sq else is_premature,
+                "rush_climax": False if _is_v2_sq else is_premature,
+                "_server_stamped": True,
+                "_python_verified_quest": True,
+                "contract_type": "climax"
+            })
 
     active_wps = db.get_all_session_active_waypoints(session_id)
-    if not active_wps and not quest_choices:
+    if session_id:
+        _active_qids = {
+            str(q.get("quest_id") or "")
+            for q in (db.get_session_quests(session_id, status="Active") or [])
+            if isinstance(q, dict) and q.get("quest_id")
+        }
+        for _dos_row in (db.get_session_quest_dossiers(session_id, status_stage="compiled") or []):
+            _dq = str((_dos_row or {}).get("quest_id") or "")
+            if _dq and _dq in _active_qids and _is_v2_dossier(_dos_row):
+                _dossier_cache[_dq] = _dos_row
+                _v2_qids.add(_dq)
+    _in_context_v2_alts = (
+        _collect_in_context_v2_alternates(
+            session_id,
+            {qid: _dossier_cache[qid] for qid in _v2_qids if qid in _dossier_cache},
+            current_location,
+            _sess_cache,
+        )
+        if _v2_qids
+        else []
+    )
+    if not active_wps and not quest_choices and not _in_context_v2_alts:
         return []
+    quest_choices.extend(_in_context_v2_alts)
 
-    _dossier_cache: dict[str, Any] = {}
-    if isinstance(dossier, dict) and dossier.get("quest_id"):
-        _dossier_cache[str(dossier["quest_id"])] = dossier
     _wps_cache: dict[tuple, list] = {}
     _char_cache: dict[Any, Any] = {}
     _time_cache = (
@@ -587,8 +847,10 @@ def generate_quest_action_choices(
                 stat = "INT" if "high_school" in scen_key or "modern" in scen_key else "AGI"
 
         req = 0 if stat == "ITEM" else 3
+        _wp_is_v2 = _is_v2_dossier(_wp_dos)
         _main_dc_adj = (
-            -int(_wp_cs.get("aid_dc_reduction") or 0) + int(_wp_cs.get("alert_dc_bonus") or 0)
+            -int(_wp_cs.get("aid_dc_reduction") or 0)
+            + (0 if _wp_is_v2 else int(_wp_cs.get("alert_dc_bonus") or 0))
             if (_wp_cs and not _wp_opt_lead)
             else 0
         )
@@ -896,7 +1158,7 @@ def generate_quest_action_choices(
             if int(qc.get("wait_minutes") or 0) > 0 and not qc.get("skip_minutes"):
                 qc["skip_minutes"] = int(qc["wait_minutes"])
 
-    return quest_choices
+    return _cap_v2_quest_choices(quest_choices, _v2_qids)
 
 
 def _extract_word_stems(words: set[str] | list[str]) -> set[str]:
@@ -1550,8 +1812,23 @@ def tag_and_enrich_quest_choices(
         if climax_ready_at_loc
         else get_story_quest_climax_location(session_id, allow_premature=True)
     )
+    _rush_sq_dos = None
+    _rush_sq_is_v2 = False
+    if rush_story_quest and rush_story_quest.get("quest_id"):
+        _rush_sq_dos = rush_story_quest.get("dossier") or db.get_quest_dossier(session_id, str(rush_story_quest["quest_id"]))
+        _rush_sq_is_v2 = _is_v2_dossier(_rush_sq_dos)
+    if (
+        _rush_sq_is_v2
+        and not climax_ready_at_loc
+        and rush_climax_loc
+        and check_location_matches_waypoint(current_location, rush_climax_loc, session_id=session_id)
+        and _is_v2_climax_ready_for_promotion(session_id, _rush_sq_dos)
+    ):
+        story_quest, climax_loc = rush_story_quest, rush_climax_loc
+        climax_ready_at_loc = True
     premature_rush_at_loc = bool(
-        not climax_ready_at_loc
+        not _rush_sq_is_v2
+        and not climax_ready_at_loc
         and rush_story_quest
         and rush_climax_loc
         and check_location_matches_waypoint(current_location, rush_climax_loc, session_id=session_id)
@@ -1767,6 +2044,9 @@ def tag_and_enrich_quest_choices(
                 c["is_quest_action"] = True
                 c["_python_verified_quest"] = True
                 c["_server_stamped"] = True
+                if _rush_sq_is_v2:
+                    c["is_premature_climax"] = False
+                    c["rush_climax"] = False
                 raw_label = str(c.get("label", ""))
                 clean_lbl = re.sub(
                     r"^(?:[⭐🎯⚡💌🔹🌙⏳🤝\s]+|\s*\[(?:Main|Side|Optional[^\]\r\n]*|Story Quest(?:\s*\|[^\]\r\n]+)?|Bounty(?:\s*\|[^\]\r\n]+)?|Story Climax(?:\s*-\s*Premature Showdown)?|Quest|[^\]]+)\]\s*)+",
@@ -1775,7 +2055,7 @@ def tag_and_enrich_quest_choices(
                     flags=re.IGNORECASE,
                 ).strip()
                 if clean_lbl:
-                    c["label"] = clean_lbl
+                    c["label"] = _strip_v2_choice_meta_chips(clean_lbl) if _rush_sq_is_v2 else clean_lbl
     elif premature_rush_at_loc and rush_story_quest:
         rush_sq_id = str(rush_story_quest.get("quest_id") or "")
         for c in result_choices:

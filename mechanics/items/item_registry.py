@@ -98,95 +98,96 @@ def generate_random_equipment(
     gender="Female",
     is_nsfw: bool = True,
     is_child: bool = False,
+    quality_tier=None,
+    enchantment_tier=None,
+    level: int = 1,
 ):
-    import random as _rand
+    from mechanics.items.equipment.metadata import (
+        canonicalize_enchantment_tier,
+        canonicalize_quality_tier,
+        roll_enchantment_tier,
+        roll_quality_tier,
+    )
+    from mechanics.items.equipment.tables import LEGACY_TIER_TO_DUAL_AXIS, derive_legacy_tier
+    from mechanics.items.synthesizer import synthesize_equipment, wrap_metadata_as_item
 
     is_anom = is_anomalous_scenario(scenario)
     slot_str = str(slot or "Weapon")
-    slot_lower = slot_str.strip().lower()
-
-    if slot_lower in ("bra", "underwear", "lingerie"):
-        target_ug = "Bra" if slot_lower == "bra" else "Underwear"
-        item = _gen_undergarment(
-            scenario=scenario,
-            slot=target_ug,
-            tier=tier,
-            archetype=archetype,
-            gender=gender,
-            is_nsfw=is_nsfw,
-            is_child=is_child,
-        )
-        if item is None:
-            return None
-    elif is_clothing_slot(slot_str):
-        target_cloth = slot_str if slot_str in ("Outer Top", "Inner Top", "Bottom", "Top") else "Inner Top"
-        item = _gen_clothing(scenario, target_cloth, tier, archetype=archetype, gender=gender, is_nsfw=bool(is_nsfw))
-    elif slot_lower in ("weapon", "main weapon", "main_weapon"):
-        w_slot = "Main Weapon" if slot_lower in ("main weapon", "main_weapon") else "Weapon"
-        return _gen_weapon(
-            scenario,
-            w_slot,
-            tier,
-            archetype=archetype,
-            name=name,
-            private_agency_bonus=private_agency_bonus,
-            force_anomalous=force_anomalous,
-            force_granted_spell=force_granted_spell,
-        )
-    elif slot_lower in ("off-hand weapon", "off_hand_weapon", "off-hand", "offhand"):
-        one_hand_archs = [k for k, v in WEAPON_ARCHETYPES.items() if v.get("handedness") == "1H"]
-        oh_arch = archetype if archetype in one_hand_archs else (_rand.choice(one_hand_archs) if one_hand_archs else "dagger")
-        return _gen_weapon(
-            scenario,
-            "Off-Hand Weapon",
-            tier,
-            archetype=oh_arch,
-            name=name,
-            private_agency_bonus=private_agency_bonus,
-            force_anomalous=force_anomalous,
-            force_granted_spell=force_granted_spell,
-        )
-    elif slot_lower in ("face", "facewear", "eyewear", "mask", "goggles"):
-        item = _gen_facewear(scenario=scenario, slot="Face", tier=tier, archetype=archetype)
-    elif slot_lower in ("head", "headwear", "helmet"):
-        item = _gen_headwear(scenario, "Head", tier, archetype=archetype)
-    elif slot_lower in ("gloves", "glove", "hands", "gauntlets"):
-        item = _gen_gloves(scenario, "Gloves", tier, archetype=archetype)
-    elif slot_lower in ("shoes", "boots", "feet", "footwear"):
-        item = _gen_shoes(scenario, "Shoes", tier, archetype=archetype)
-    elif slot_lower in ("armor", "body", "chest"):
-        if not can_equip_armor_in_scenario(scenario) and not is_anom:
-            item = _gen_clothing(scenario, "Outer Top", tier, gender=gender, is_nsfw=bool(is_nsfw))
-        else:
-            non_clothes_archs = [a for a in ARMOR_ARCHETYPES if a != "clothes"]
-            eff_arch = archetype if (archetype and archetype != "clothes") else _rand.choice(non_clothes_archs)
-            item = _gen_armor(scenario, "Armor", tier, archetype=eff_arch)
-    elif slot_lower == "shield":
-        item = _gen_shield(scenario, "Shield", tier, archetype=archetype)
-    elif slot_lower.startswith("accessory") or slot_lower in ("ring", "amulet", "necklace", "trinket"):
-        item = _gen_acc(scenario, slot_str if slot_str.startswith("Accessory") else "Accessory 1", tier)
+    if tier in (1, 2, 3) and (not quality_tier or not enchantment_tier):
+        def_q, def_e = LEGACY_TIER_TO_DUAL_AXIS.get(tier, ("standard", "none"))
+        q_tier = canonicalize_quality_tier(quality_tier or def_q)
+        e_tier = canonicalize_enchantment_tier(enchantment_tier or def_e)
     else:
-        return _gen_weapon(
-            scenario,
-            "Main Weapon",
-            tier,
-            archetype=archetype,
-            name=name,
-            private_agency_bonus=private_agency_bonus,
-            force_anomalous=force_anomalous,
-            force_granted_spell=force_granted_spell,
+        q_tier = canonicalize_quality_tier(quality_tier) if quality_tier else roll_quality_tier(level=level)
+        e_tier = (
+            canonicalize_enchantment_tier(enchantment_tier)
+            if enchantment_tier
+            else roll_enchantment_tier(level=level, scenario=scenario)
         )
 
-    if is_anom and isinstance(item, dict):
+    if is_anom and force_anomalous is False:
+        e_tier = "none"
+    elif is_anom and force_anomalous is True and e_tier == "none":
+        e_tier = "mythic" if tier == 1 else ("major" if tier == 2 else "minor")
+
+    metadata = synthesize_equipment(
+        slot_str,
+        scenario=scenario,
+        quality_tier=q_tier,
+        enchantment_tier=e_tier,
+        level=level,
+        archetype=archetype,
+        name=name,
+        gender=gender,
+        is_nsfw=is_nsfw,
+        is_child=is_child,
+    )
+    if metadata is None:
+        return None
+    item = wrap_metadata_as_item(metadata)
+    if is_anom and (force_anomalous is not None or force_granted_spell is not None or private_agency_bonus):
+        saved_v2 = {
+            k: metadata[k]
+            for k in (
+                "schema_version", "components", "stealth_profile", "thermal_profile",
+                "social_profile", "utility_tags", "quality_tier", "enchantment_tier",
+                "custom_name_locked",
+            )
+            if k in metadata
+        }
+        item_tier = tier if tier in (1, 2, 3) else derive_legacy_tier(q_tier, e_tier)
         item = apply_anomalous_incursions_gear_rules(
             item,
             scenario=scenario,
             slot=item.get("slot") or slot_str,
-            tier=item.get("metadata", {}).get("tier", tier or 3),
+            tier=item_tier,
             private_agency_bonus=private_agency_bonus,
             force_anomalous=force_anomalous,
             force_granted_spell=force_granted_spell,
         )
+        item["metadata"].update(saved_v2)
+        item_type_low = str(item["metadata"].get("item_type") or item.get("item_type") or "").strip().lower()
+        slot_low = str(item["metadata"].get("slot") or item.get("slot") or "").strip().lower()
+        traits_map = item["metadata"].get("traits") if isinstance(item["metadata"].get("traits"), dict) else {}
+        arch_low = str(item["metadata"].get("archetype") or item.get("archetype") or "").strip().lower()
+        is_bag_item = (
+            str(traits_map.get("family") or "").strip().lower() == "bag"
+            or arch_low in NON_COMBAT_SHIELD_ARCHETYPES
+        )
+        if (
+            is_bag_item
+            or item_type_low in ("clothing", "accessory", "bra", "underwear", "lingerie")
+            or slot_low in ("outer top", "inner top", "top", "bottom", "bra", "underwear", "lingerie")
+            or slot_low.startswith("accessory")
+        ):
+            item["metadata"]["base_dt"] = 0
+            item["metadata"]["dt"] = 0
+            if "dt_contribution" in item["metadata"]:
+                item["metadata"]["dt_contribution"] = 0
+            item["metadata"]["type_dt"] = {}
+            if is_bag_item:
+                item["metadata"]["block_chance"] = 0
+        item["effect"] = serialize_item(item["metadata"])
     return item
 
 

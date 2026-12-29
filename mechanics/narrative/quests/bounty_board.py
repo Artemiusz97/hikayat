@@ -15,6 +15,10 @@ from mechanics.system.text_bounds import (
     DISPLAY_TITLE_MAX_LEN,
     truncate_display_text,
 )
+from mechanics.world.venues.zone_pool_seeder import (
+    ensure_zone_citizen_pool_seeded,
+    resolve_zone_id_for_location,
+)
 from .bounty_catalog import (
     ANOMALOUS_FACTION_BOARD_ARCHETYPE_WEIGHTS,
     BOUNTY_BOARD_SCHEMA,
@@ -35,6 +39,31 @@ from .bounty_scoping import (
     cleanup_stale_adult_school_bounties,
     is_school_bounty_quest,
 )
+
+
+def lazy_seed_bounty_target_zone(
+    session_id: int,
+    target_location: str,
+    scen_key: str,
+    *,
+    turn_number: int = 0,
+) -> list[dict]:
+    """Lazily seed a non-hidden zone targeted by a bounty; never bypasses hidden enclave fog-of-war."""
+    sid = int(session_id or 0)
+    raw_loc = str(target_location or "").strip()
+    if sid <= 0 or not raw_loc or db.is_in_readonly_uow():
+        return []
+    all_nodes = [n for n in (db.get_session_world_nodes(sid) or []) if isinstance(n, dict)]
+    zone_id = resolve_zone_id_for_location(raw_loc, all_nodes)
+    if not zone_id:
+        return []
+    return ensure_zone_citizen_pool_seeded(
+        sid,
+        zone_id,
+        scen_key=str(scen_key or "fantasy"),
+        turn_number=turn_number,
+        allow_hidden=False,
+    )
 
 
 async def generate_bounty_board(
@@ -409,6 +438,11 @@ async def generate_bounty_board(
 
             from mechanics.narrative.quests.blueprints import get_blueprint_for_archetype, infer_required_item_and_count_from_text, roll_quest_deadline
             blueprint_id = get_blueprint_for_archetype(q_type, obj_text)
+            lazy_seed_bounty_target_zone(
+                session_id,
+                str(b.get("client_location") or loc or ""),
+                str(scen_key or "fantasy"),
+            )
             client_npc, client_loc = resolve_or_seed_bounty_client(session_id, session, b, loc, index=idx)
             if client_loc:
                 from mechanics.world.locations import parse_tiered_location

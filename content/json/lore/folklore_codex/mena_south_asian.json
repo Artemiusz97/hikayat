@@ -149,14 +149,14 @@
     "times": [
       "night"
     ],
-    "primary_element": "aether",
-    "offensive_element": "aether",
+    "primary_element": "dark",
+    "offensive_element": "dark",
     "weaknesses": [
       "electric",
       "fire"
     ],
     "resistances": [
-      "aether",
+      "dark",
       "bio"
     ],
     "immunities": [],

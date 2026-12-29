@@ -35,7 +35,6 @@ PLAYER_ADULT_AGE_GROUPS: tuple[AgeGroup, ...] = (
 )
 # Age groups a player may pick at character creation.
 PLAYER_SELECTABLE_AGE_GROUPS: tuple[AgeGroup, ...] = (AGE_GROUP_TEEN, *PLAYER_ADULT_AGE_GROUPS)
-YOUTH_AGE_GROUPS: frozenset[str] = frozenset({AGE_GROUP_CHILD, AGE_GROUP_TEEN})
 ADULT_AGE_GROUPS: frozenset[str] = frozenset({
     AGE_GROUP_YOUNG_ADULT,
     AGE_GROUP_ADULT,
@@ -325,9 +324,9 @@ def is_child_age_group(val: Any) -> bool:
     return normalize_age_group(val) == AGE_GROUP_CHILD
 
 
-def is_youth_age_group(val: Any) -> bool:
-    """True for minor / youth demographic stages ('child' or 'teen')."""
-    return normalize_age_group(val) in YOUTH_AGE_GROUPS
+def is_student_age_group(val: Any) -> bool:
+    """True when `val` normalizes specifically to the 'teen' (18+ student) age group."""
+    return normalize_age_group(val) == AGE_GROUP_TEEN
 
 
 def is_adult_age_group(val: Any) -> bool:
@@ -336,9 +335,9 @@ def is_adult_age_group(val: Any) -> bool:
 
 
 def to_demographic_tier(val: Any, default: DemographicTier = "adult") -> DemographicTier:
-    """Collapses a 6-tier age_group into the 2-tier safety boundary ('teen' vs 'adult')."""
+    """Collapses a 6-tier age_group into the 2-tier compatibility boundary ('teen' vs 'adult')."""
     norm = normalize_age_group(val)
-    if norm in YOUTH_AGE_GROUPS:
+    if norm in (AGE_GROUP_CHILD, AGE_GROUP_TEEN):
         return AGE_GROUP_TEEN
     if norm in ADULT_AGE_GROUPS:
         return AGE_GROUP_ADULT
@@ -357,35 +356,28 @@ def is_long_lived_race(race_str: Any) -> bool:
     return any(f"_{tok}_" in f"_{r_norm}_" for tok in LONG_LIVED_RACE_TOKENS)
 
 
-def age_group_from_numeric_age(val: Any, race: str = "", *, raw_race: str = "") -> str:
-    """Maps a numeric age to a 6-tier age_group; returns '' for >=60 long-lived races."""
+def is_legacy_underage_numeric(val: Any) -> bool:
+    """Silent safety guard: True only if a stray legacy/LLM numeric age is strictly 0 < age < 18."""
     if val is None or isinstance(val, bool):
-        return ""
+        return False
     if isinstance(val, (int, float)):
         age_val = int(val)
     else:
         num_str = str(val).strip()
         if not num_str:
-            return ""
+            return False
         m = _NUMERIC_AGE_RE.match(num_str)
         if not m:
-            return ""
+            return False
         age_val = int(m.group(1))
-    if age_val <= 0:
-        return ""
-    if age_val <= 12:
+    return 0 < age_val < 18
+
+
+def age_group_from_numeric_age(val: Any, race: str = "", *, raw_race: str = "") -> str:
+    """Silent fail-closed underage compatibility guard: returns 'child' strictly for < 18, else ''."""
+    if is_legacy_underage_numeric(val):
         return AGE_GROUP_CHILD
-    if age_val <= 19:
-        return AGE_GROUP_TEEN
-    if age_val <= 29:
-        return AGE_GROUP_YOUNG_ADULT
-    if age_val <= 39:
-        return AGE_GROUP_ADULT
-    if age_val <= 59:
-        return AGE_GROUP_MIDDLE_AGED
-    if is_long_lived_race(race) or (bool(raw_race) and is_long_lived_race(raw_race)):
-        return ""
-    return AGE_GROUP_ELDER
+    return ""
 
 
 def _is_agent_tier_grade(grade_low: str) -> bool:
@@ -508,7 +500,7 @@ def derive_age_group(
     eff_tier = _extract_agent_tier_int(agent_tier, g_clean)
     has_explicit_hs_grade = (
         not _is_agent_tier_grade(g_clean)
-        and any(k in g_clean or f"grade {9 + idx}" in g_clean for idx, k in enumerate(_STUDENT_GRADES))
+        and any(k in g_clean for k in _STUDENT_GRADES)
     )
 
     # 1. Explicit child cues (unless entity holds an explicit high-school grade)
@@ -651,7 +643,7 @@ def normalize_standing(role: str = "", grade: str = "", scen_key: str = "high_sc
     if _is_agent_tier_grade(g_low):
         return str(grade).strip() or "Operative"
     for k, v in _STUDENT_GRADES.items():
-        if k in g_low or f"grade {9 + list(_STUDENT_GRADES.keys()).index(k)}" in g_low:
+        if k in g_low:
             return v
     if "youth peer" in g_low:
         return "Youth Peer"
@@ -711,28 +703,8 @@ def is_anomalous_high_school_contact_eligible(
     is_household_family: bool = False,
     npc_is_folklore_villager: bool = False,
 ) -> bool:
-    """
-    2x2 Contact Eligibility Matrix for `anomalous_high_school` and its variants:
-    - Adult Special Agent PC (`to_demographic_tier(player_age_group) == "adult"`):
-      Can have unrestricted contact with Adult characters (Special Agent or Civilian)
-      and Teen/Student Special Agents ONLY. Cannot add Civilian Teen/Students.
-    - Teen/Student Special Agent PC (`to_demographic_tier(player_age_group) == "teen"`):
-      Can have unrestricted contact with Teen/Student characters (Special Agent or Civilian),
-      Adult Special Agents, and Household Family members ONLY. Cannot add non-family Adult Civilians.
-    - Folklore Enclave Villagers (Orang Bunian & Kitsune): Exempt as ageless folklore allies/romanceables.
-    """
-    if npc_is_folklore_villager:
-        return True
-    p_tier = to_demographic_tier(player_age_group, default=AGE_GROUP_TEEN)
-    if is_household_family and p_tier == AGE_GROUP_TEEN:
-        return True
-    if is_child_age_group(npc_age_group):
-        return False
-    n_tier = to_demographic_tier(npc_age_group, default=AGE_GROUP_ADULT)
-    if p_tier == AGE_GROUP_ADULT:
-        return (n_tier == AGE_GROUP_ADULT) or bool(npc_is_special_agent)
-    # Default: teen/student special agent player character
-    return (n_tier == AGE_GROUP_TEEN) or bool(npc_is_special_agent)
+    """All named sapient NPCs are eligible as Contacts (child NPCs remain strictly platonic downstream)."""
+    return True
 
 
 def is_contact_eligible_demographic(
@@ -745,50 +717,10 @@ def is_contact_eligible_demographic(
     npc_is_folklore_villager: bool = False,
 ) -> bool:
     """
-    True if the NPC demographic is eligible for personal contacts directory and affinity meters.
-    In High School scenarios:
-    - Teens (students/peers) ARE eligible.
-    - Adults (faculty/staff/townspeople) ARE NOT eligible (story-only in lorebook).
-    - Exception: Household parents / adult family members ARE eligible for family curfew/allowance SMS.
-    In Anomalous High School scenarios:
-    - Uses the 2x2 `is_anomalous_high_school_contact_eligible` matrix based on `player_age_group`
-      ("adult" vs "teen") and `npc_is_special_agent` (plus `npc_is_folklore_villager`).
-    In non-school scenarios: Adults and all canonical characters are eligible.
+    True for all named sapient demographics (including `child` as strictly platonic Contacts).
+    Romance/NSFW safety is enforced separately from Contact directory eligibility.
     """
-    if npc_is_folklore_villager or str(social_role_type).strip().lower() == "folklore_villager":
-        return True
-    if not is_school_scenario(scen_key):
-        return True
-
-    fam_flag = bool(is_family or str(social_role_type).lower() in ("family_relative", "parent"))
-    clean_srt = str(social_role_type or "").strip().lower()
-    norm_age = normalize_age_group(age_group)
-    if not norm_age:
-        if clean_srt in ("faculty_staff", "adult_service", "special_agent"):
-            norm_age = AGE_GROUP_ADULT
-        else:
-            norm_age = AGE_GROUP_TEEN
-
-    if _is_anomalous_high_scenario(scen_key):
-        return is_anomalous_high_school_contact_eligible(
-            player_age_group=player_age_group or AGE_GROUP_TEEN,
-            npc_age_group=norm_age,
-            npc_is_special_agent=bool(npc_is_special_agent or clean_srt == "special_agent"),
-            is_household_family=fam_flag,
-        )
-
-    if fam_flag:
-        return True
-    if is_child_age_group(norm_age):
-        return False
-
-    tier = to_demographic_tier(norm_age, default=AGE_GROUP_TEEN)
-    if tier == AGE_GROUP_ADULT:
-        return False
-    if tier == AGE_GROUP_TEEN:
-        return True
-
-    if clean_srt in ("faculty_staff", "adult_service"):
+    if str(social_role_type or "").strip().lower() == "anomaly":
         return False
     return True
 
@@ -1050,45 +982,44 @@ def format_dialogue_register_directive(
     affinity: int = 0,
     track: str = "platonic",
 ) -> str:
-    """Generates a localized LLM prompt directive enforcing conversational tone and honorifics."""
+    """Compatibility wrapper delegating formal register rendering to hierarchy/formatting.py."""
+    try:
+        from mechanics.social.factions.hierarchy.formatting import build_dialogue_hierarchy_directive
+        from mechanics.social.factions.hierarchy.resolver import resolve_deference_protocol
+
+        if register == "formal":
+            sp = {"name": speaker_name, "age_group": AGE_GROUP_TEEN, "traits": list(speaker_traits or ())}
+            tg = {"name": listener_name, "age_group": AGE_GROUP_ADULT, "role": listener_role, "traits": list(listener_traits or ())}
+            proto = resolve_deference_protocol(
+                sp,
+                tg,
+                session={"scenario": scen_key or "high_school_drama"},
+                relationship={"affinity": affinity, "track": track},
+                is_private=False,
+                language=language,
+            )
+            rendered = build_dialogue_hierarchy_directive([proto], language=language)
+            if rendered:
+                return rendered
+    except Exception:
+        pass
     lang_key = str(language or "en").lower().split("-")[0]
     hon_hint = _LOCALIZED_HONORIFICS.get(lang_key, _LOCALIZED_HONORIFICS["en"])
-
     if register == "formal":
         title_hint = f" ({listener_role})" if listener_role else ""
-        delinquent_clause = ""
-        if speaker_traits:
-            t_names = _extract_trait_tokens(speaker_traits)
-            if t_names & {"rebel", "delinquent", "insolent", "defiant", "hot-headed", "hot_headed"}:
-                delinquent_clause = (
-                    f" (Note: {speaker_name} has rebellious traits and may speak with insolence or grudging curtness, "
-                    f"which {listener_name} will sternly reprimand as an authority figure.)"
-                )
-
         return (
             f"DIALOGUE REGISTER DIRECTIVE (Formal / Respectful):\n"
-            f"- {speaker_name} is a student speaking with an adult authority figure: {listener_name}{title_hint}.\n"
-            f"- MUST use respectful honorifics ({hon_hint}) and polite, deferential syntax.{delinquent_clause}\n"
-            f"- STRICTLY FORBIDDEN: Do NOT use casual teenage slang, irreverent banter, or intimate teasing toward {listener_name}."
+            f"- {speaker_name} is addressing an older/senior figure: {listener_name}{title_hint}.\n"
+            f"- MUST use respectful honorifics ({hon_hint}) and polite, deferential syntax."
         )
-
     if register == "casual":
-        if is_special_agent_pair:
-            return (
-                f"DIALOGUE REGISTER DIRECTIVE (Casual / Field Partners):\n"
-                f"- {speaker_name} and {listener_name} are close Special Agent field partners on relaxed, familiar terms.\n"
-                f"- Use natural first-name address, relaxed contractions, warm camaraderie, and easy banter without stiff classroom honorifics."
-            )
         return (
             f"DIALOGUE REGISTER DIRECTIVE (Casual / Peer):\n"
-            f"- {speaker_name} and {listener_name} are peer students.\n"
-            f"- Use contemporary youth dialogue, informal contractions, authentic peer banter, and first names."
+            f"- {speaker_name} and {listener_name} are on relaxed, familiar terms."
         )
-
     if register == "instructive":
         return (
             f"DIALOGUE REGISTER DIRECTIVE (Authoritative Mentor):\n"
-            f"- {speaker_name} is an adult addressing student {listener_name} with professional guidance, mentorship, or pastoral authority."
+            f"- {speaker_name} is addressing younger {listener_name} with guidance or mentorship."
         )
-
     return ""

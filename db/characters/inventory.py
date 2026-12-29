@@ -4,11 +4,124 @@ import json
 import logging
 import math
 import time
-from typing import Any
+from typing import Any, Mapping
 from content import character_data as cd
 from ..core import UnitOfWork, get_conn, is_in_readonly_uow, uow_cache_get, uow_cache_set, uow_fast_copy
 
 log = logging.getLogger(__name__)
+
+def _canonicalize_spell_id_list(raw_ids: Any) -> list[str]:
+    from mechanics.magic.spells.catalog import canonicalize_spell_id
+
+    if isinstance(raw_ids, str):
+        try:
+            raw_ids = json.loads(raw_ids) if raw_ids.strip() else []
+        except Exception:
+            return []
+    if not isinstance(raw_ids, (list, tuple, set)):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw_ids:
+        canon = canonicalize_spell_id(str(item or "").strip())
+        if canon and canon not in seen:
+            seen.add(canon)
+            out.append(canon)
+    return out
+
+
+def _sanitize_spell_progress_map(raw_progress: Any) -> dict[str, Any]:
+    from mechanics.magic.spells.catalog import canonicalize_spell_id
+
+    if isinstance(raw_progress, str):
+        try:
+            raw_progress = json.loads(raw_progress) if raw_progress.strip() else {}
+        except Exception:
+            raw_progress = {}
+    progress = dict(raw_progress) if isinstance(raw_progress, Mapping) else {}
+
+    if isinstance(progress.get("inscribed_spell_runes"), Mapping):
+        clean_inscribed: dict[str, list[str]] = {}
+        for raw_k, raw_v in progress["inscribed_spell_runes"].items():
+            ck = canonicalize_spell_id(str(raw_k or "").strip())
+            if not ck or not isinstance(raw_v, (list, tuple, set)):
+                continue
+            dedup_runes: list[str] = []
+            seen_r: set[str] = set()
+            for r in raw_v:
+                r_low = str(r or "").strip().lower()
+                if r_low and r_low not in seen_r:
+                    seen_r.add(r_low)
+                    dedup_runes.append(r_low)
+            clean_inscribed[ck] = dedup_runes
+        progress["inscribed_spell_runes"] = clean_inscribed
+
+    if isinstance(progress.get("spell_reforge_counts"), Mapping):
+        clean_counts: dict[str, int] = {}
+        for raw_k, raw_v in progress["spell_reforge_counts"].items():
+            ck = canonicalize_spell_id(str(raw_k or "").strip())
+            if not ck:
+                continue
+            try:
+                clean_counts[ck] = clean_counts.get(ck, 0) + max(0, int(raw_v or 0))
+            except (TypeError, ValueError):
+                clean_counts[ck] = clean_counts.get(ck, 0)
+        progress["spell_reforge_counts"] = clean_counts
+
+    for list_key in ("pinned_spells", "equipped_granted_spells", "empowered_granted_spells", "innate_spells"):
+        if list_key in progress and isinstance(progress.get(list_key), (list, tuple, set)):
+            progress[list_key] = _canonicalize_spell_id_list(progress[list_key])
+
+    if "pinned_quick_belt_keys" in progress:
+        progress["pinned_quick_belt_keys"] = _sanitize_quick_belt_pin_keys(progress.get("pinned_quick_belt_keys"))
+
+    return progress
+
+
+_MAX_QUICK_BELT_PINS = 4
+
+
+def _normalize_quick_belt_pin_token(raw_key: Any) -> str:
+    text = str(raw_key or "").strip().lower()
+    if not text:
+        return ""
+    if "|" in text:
+        return "|".join(" ".join(part.strip().split()) for part in text.split("|"))
+    return " ".join(text.split())
+
+
+def _sanitize_quick_belt_pin_keys(raw_keys: Any) -> list[str]:
+    if isinstance(raw_keys, str):
+        try:
+            raw_keys = json.loads(raw_keys) if raw_keys.strip() else []
+        except Exception:
+            return []
+    if not isinstance(raw_keys, (list, tuple, set)):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for entry in raw_keys:
+        norm = _normalize_quick_belt_pin_token(entry)
+        if not norm or norm in seen:
+            continue
+        seen.add(norm)
+        out.append(norm)
+        if len(out) >= _MAX_QUICK_BELT_PINS:
+            break
+    return out
+
+
+def get_pinned_quick_belt_keys(char: Mapping[str, Any] | None) -> list[str]:
+    """Return up to 4 deduplicated Quick-Belt pin keys from ``char['skill_progress']``."""
+    if not isinstance(char, Mapping):
+        return []
+    raw_prog = char.get("skill_progress")
+    if isinstance(raw_prog, Mapping):
+        progress = dict(raw_prog)
+    else:
+        progress = get_skill_progress(dict(char))
+    return _sanitize_quick_belt_pin_keys(progress.get("pinned_quick_belt_keys"))
+
 
 def get_learned_spells(
     user_id: int,
@@ -27,12 +140,7 @@ def get_learned_spells(
     if not char:
         return []
     raw = char.get("learned_spells", "[]")
-    if isinstance(raw, list):
-        return raw
-    try:
-        return json.loads(raw)
-    except Exception:
-        return []
+    return _canonicalize_spell_id_list(raw)
 
 def learn_spell(
     user_id: int,
@@ -43,6 +151,11 @@ def learn_spell(
     character_id: int | None = None,
     session_id: int | None = None,
 ) -> bool:
+    from mechanics.magic.spells.catalog import canonicalize_spell_id
+
+    canon_id = canonicalize_spell_id(str(spell_id or "").strip())
+    if not canon_id:
+        return False
     with UnitOfWork() as conn:
         char = _resolve_target_char(
             user_id,
@@ -54,11 +167,16 @@ def learn_spell(
         if not char:
             return False
         if spell_data and isinstance(spell_data, dict):
-            save_procedural_spell(spell_data)
+            sp_copy = dict(spell_data)
+            if sp_copy.get("id"):
+                sp_copy["id"] = canonicalize_spell_id(str(sp_copy["id"]).strip()) or canon_id
+            else:
+                sp_copy["id"] = canon_id
+            save_procedural_spell(sp_copy)
         spells = get_learned_spells(user_id, char=char)
-        if spell_id in spells:
+        if canon_id in spells:
             return False
-        spells.append(spell_id)
+        spells.append(canon_id)
         conn.execute("UPDATE characters SET learned_spells=? WHERE id=?", (json.dumps(spells), char["id"]))
     return True
 
@@ -115,10 +233,11 @@ def set_learned_spells(
         )
     if not char:
         return False
-    sp_json = json.dumps(spells)
+    canon_spells = _canonicalize_spell_id_list(spells)
+    sp_json = json.dumps(canon_spells)
     cur_raw = char.get("learned_spells")
     if isinstance(cur_raw, list):
-        if cur_raw == spells:
+        if cur_raw == canon_spells:
             return True
     elif cur_raw == sp_json:
         return True
@@ -137,8 +256,13 @@ def has_learned_spell(
     character_id: int | None = None,
     session_id: int | None = None,
 ) -> bool:
+    from mechanics.magic.spells.catalog import canonicalize_spell_id
+
+    canon_id = canonicalize_spell_id(str(spell_id or "").strip())
+    if not canon_id:
+        return False
     spells = get_learned_spells(user_id, char=char, character_id=character_id, session_id=session_id)
-    return spell_id in spells
+    return canon_id in spells
 
 def get_skill_progress(char: dict) -> dict:
     try:
@@ -162,7 +286,83 @@ def set_skill_progress(
         skill_progress=json.dumps(progress),
     )
 
-STACKABLE_CONSUMABLE_TYPES = {"potion", "food", "drink", "consumable"}
+
+def update_spell_progress(
+    user_id: int,
+    patch: Mapping[str, Any],
+    *,
+    char: dict | None = None,
+    character_id: int | None = None,
+    session_id: int | None = None,
+) -> dict[str, Any]:
+    """Atomically merges ``patch`` into ``characters.skill_progress`` with canonicalized spell IDs."""
+    with UnitOfWork():
+        target_char = _resolve_target_char(
+            user_id,
+            char=char,
+            character_id=character_id,
+            session_id=session_id,
+            include_overrides=False,
+        )
+        if not target_char:
+            return {}
+        progress = get_skill_progress(target_char)
+        for key, val in (patch or {}).items():
+            progress[str(key)] = val
+        sanitized = _sanitize_spell_progress_map(progress)
+        set_skill_progress(
+            user_id,
+            sanitized,
+            char=target_char,
+            character_id=int(target_char["id"]),
+            session_id=session_id,
+        )
+        return sanitized
+
+
+def set_pinned_spells(
+    user_id: int,
+    pinned_ids: list[str] | tuple[str, ...] | set[str],
+    *,
+    char: dict | None = None,
+    character_id: int | None = None,
+    session_id: int | None = None,
+) -> list[str]:
+    """Canonicalizes, deduplicates, and persists ``skill_progress['pinned_spells']``."""
+    clean_pinned = _canonicalize_spell_id_list(list(pinned_ids or ()))
+    with UnitOfWork():
+        updated = update_spell_progress(
+            user_id,
+            {"pinned_spells": clean_pinned},
+            char=char,
+            character_id=character_id,
+            session_id=session_id,
+        )
+    return list(updated.get("pinned_spells") or [])
+
+
+def set_pinned_quick_belt_keys(
+    user_id: int,
+    keys: list[str] | tuple[str, ...] | set[str],
+    *,
+    char: dict | None = None,
+    character_id: int | None = None,
+    session_id: int | None = None,
+) -> list[str]:
+    """Deduplicates, caps at 4, and persists ``skill_progress['pinned_quick_belt_keys']``."""
+    clean_keys = _sanitize_quick_belt_pin_keys(list(keys or ()))
+    with UnitOfWork():
+        updated = update_spell_progress(
+            user_id,
+            {"pinned_quick_belt_keys": clean_keys},
+            char=char,
+            character_id=character_id,
+            session_id=session_id,
+        )
+    return list(updated.get("pinned_quick_belt_keys") or [])
+
+
+STACKABLE_CONSUMABLE_TYPES = {"potion", "food", "drink", "consumable", "throwable", "remedy", "elixir", "tactical", "coating"}
 
 
 def compute_inventory_used_slots(items: list[dict]) -> int:
@@ -207,7 +407,7 @@ def can_add_item(
         char = _resolve_target_char(user_id, character_id=character_id, session_id=session_id)
     if not char:
         return True
-    cap = db.get_character_inventory_capacity(user_id, char=char)
+    cap = db.get_character_inventory_capacity(user_id, char=char, session_id=session_id)
     existing = get_inventory(user_id, char=char, session_id=session_id)
     raw_cost = int(slot_cost) if slot_cost is not None else 1
     if raw_cost <= 0:
@@ -1675,6 +1875,90 @@ def update_inventory_item_effect(item_id: int, effect: str, user_id: int | None 
                 (str(effect or ""), int(item_id)),
             )
     return cur.rowcount > 0
+
+
+def update_inventory_item(
+    user_id: int,
+    item_id: int,
+    *,
+    name: str | None = None,
+    effect: str | None = None,
+    slot: str | None = None,
+    char: dict | None = None,
+    character_id: int | None = None,
+    session_id: int | None = None,
+) -> dict | None:
+    """Updates an owned inventory row in place inside UnitOfWork and syncs equipped state if equipped == 1."""
+    if not item_id:
+        return None
+    with UnitOfWork():
+        target_char = (
+            char
+            if (isinstance(char, dict) and char.get("id"))
+            else _resolve_target_char(
+                user_id,
+                char=char,
+                character_id=character_id,
+                session_id=session_id,
+                include_overrides=False,
+            )
+        )
+        if not target_char:
+            return None
+        target_cid = int(target_char["id"])
+
+        with get_conn() as conn:
+            prev_row = conn.execute(
+                "SELECT * FROM inventory WHERE id=? AND (character_id=? OR (character_id IS NULL AND user_id=?))",
+                (int(item_id), target_cid, int(user_id)),
+            ).fetchone()
+            if not prev_row:
+                return None
+
+            updates: list[str] = []
+            params: list[Any] = []
+            if name is not None:
+                updates.append("name=?")
+                params.append(str(name))
+            if effect is not None:
+                updates.append("effect=?")
+                params.append(str(effect))
+            if slot is not None:
+                updates.append("slot=?")
+                params.append(str(slot))
+
+            if updates:
+                params.extend([int(item_id), target_cid, int(user_id)])
+                conn.execute(
+                    f"UPDATE inventory SET {', '.join(updates)} "
+                    "WHERE id=? AND (character_id=? OR (character_id IS NULL AND user_id=?))",
+                    tuple(params),
+                )
+
+            updated_row = conn.execute(
+                "SELECT * FROM inventory WHERE id=? AND (character_id=? OR (character_id IS NULL AND user_id=?))",
+                (int(item_id), target_cid, int(user_id)),
+            ).fetchone()
+
+        if not updated_row:
+            return None
+        updated_dict = dict(updated_row)
+
+        if bool(prev_row["equipped"]) or bool(updated_dict.get("equipped")):
+            db.invalidate_uow_cache()
+            prev_slot = str(prev_row["slot"]) if prev_row["slot"] else None
+            new_slot = str(updated_dict.get("slot")) if updated_dict.get("slot") else None
+            extra_slots = {new_slot} if new_slot and new_slot != prev_slot else None
+            _sync_post_equipment_mutation(
+                user_id,
+                changed_slot=prev_slot or new_slot,
+                extra_changed_slots=extra_slots,
+                char=target_char,
+                character_id=target_cid,
+                session_id=session_id,
+                raise_on_error=True,
+            )
+        return updated_dict
 
 
 

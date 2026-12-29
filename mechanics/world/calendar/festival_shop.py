@@ -7,7 +7,10 @@ from typing import Any, Dict, Iterable, List, Mapping, Sequence
 
 from content import scenario_data
 from content.data_paths import load_seasonal_mechanics_catalog
-from mechanics.items.consumables.metadata import serialize_consumable_metadata
+from mechanics.items.consumables.metadata import (
+    normalize_consumable_metadata,
+    serialize_consumable_metadata,
+)
 from mechanics.items.envelope import serialize_item
 
 from .constants import normalize_season_key, parse_calendar_state
@@ -76,6 +79,8 @@ def _serialize_shop_entry(
     party_level: int,
     discount_mult: float,
     lang: str,
+    scenario_key: str = "",
+    is_combat_enabled: bool = True,
 ) -> Dict[str, Any]:
     lvl = max(1, int(party_level or 1))
     kind = "essential" if is_essential else str(spec.get("kind") or "gear")
@@ -128,6 +133,14 @@ def _serialize_shop_entry(
             meta["mystery_kind"] = mystery_kind
         if spec.get("social_affinity_bonus"):
             meta["social_affinity_bonus"] = int(spec["social_affinity_bonus"])
+        if spec.get("thermal_effect"):
+            meta["thermal_effect"] = str(spec["thermal_effect"]).strip().lower()
+        if spec.get("morale_boost") or "morale_boost" in (meta.get("effect_tags") or ()):
+            meta["morale_boost"] = True
+        meta = normalize_consumable_metadata(
+            meta,
+            {"name": name, "item_type": item_type, "tier": tier, "tags": tags},
+        )
         effect_str = serialize_consumable_metadata(meta)
     else:
         stat_mods = {
@@ -219,7 +232,11 @@ def _serialize_shop_entry(
         "effect": effect_str,
     }
     if kind in ("consumable", "mystery"):
-        shop_badges = format_consumable_shop_badges(entry)
+        shop_badges = format_consumable_shop_badges(
+            entry,
+            scenario=scenario_key or None,
+            is_combat_enabled=is_combat_enabled,
+        )
     else:
         is_wp = item_type.lower() in ("weapon", "main weapon", "off-hand weapon") or slot in ("Weapon", "Main Weapon", "Off-Hand Weapon")
         shop_badges = format_equipment_stat_badges(meta, is_weapon=is_wp, is_narrative=False)
@@ -332,6 +349,8 @@ def build_seasonal_and_festival_shop_items(
             party_level=lvl,
             discount_mult=discount_mult,
             lang=lang_code,
+            scenario_key=scenario_key,
+            is_combat_enabled=eff_combat,
         )
         if built["id"] not in seen_ids:
             seen_ids.add(built["id"])
@@ -360,6 +379,8 @@ def build_seasonal_and_festival_shop_items(
             party_level=lvl,
             discount_mult=discount_mult,
             lang=lang_code,
+            scenario_key=scenario_key,
+            is_combat_enabled=eff_combat,
         )
         if not matched_active and matched_eve:
             built["festival_eve_prep"] = True

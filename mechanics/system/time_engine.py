@@ -1260,21 +1260,8 @@ def apply_sleep_rest(
             char = db.get_character(uid, session_id=session_id)
             if not char:
                 continue
-            
-            # 1. Restore HP/MP according to recovery_ratio
-            max_hp = char.get("max_hp", 100)
-            max_mp = char.get("max_mp", 50)
-            curr_hp = char.get("hp", max_hp)
-            curr_mp = char.get("mp", max_mp)
-            new_hp = min(max_hp, int(curr_hp + max_hp * eff_recovery_ratio)) if eff_recovery_ratio < 1.0 else max_hp
-            new_mp = min(max_mp, int(curr_mp + max_mp * eff_recovery_ratio)) if eff_recovery_ratio < 1.0 else max_mp
-            db.update_character_fields(uid, session_id=session_id, character_id=char.get("id"), hp=new_hp, mp=new_mp)
 
-            # 2. Increment days adventured only when an external day rolls over or normal overnight sleep
-            if day_rolled_over or is_normal_overnight:
-                db.increment_days_adventured(uid, delta=1, session_id=session_id, character_id=char.get("id"))
-
-            # 3. Clear fatigue, knockout/triage recovery, and intimate status effects (D17)
+            # 1. Clear fatigue, knockout/triage recovery, and intimate status effects FIRST (D17)
             raw_status = char.get("status_effects") or "[]"
             status_list = []
             if isinstance(raw_status, str):
@@ -1342,6 +1329,32 @@ def apply_sleep_rest(
                 or eff_cozy_bonus > 0
             ):
                 db.set_status_effects(uid, filtered_status, session_id=session_id, character_id=char.get("id"))
+
+            # 2. Compute effective HP/MP caps from post-sleep statuses + equipped gear and restore vitals
+            from mechanics.combat.attributes import compute_actor_effective_caps
+
+            eq_map = db.call_with_supported_kwargs(
+                db.get_equipment,
+                uid,
+                char=char,
+                session_id=session_id,
+            ) or {}
+            eq_list = [v for v in eq_map.values() if isinstance(v, dict)]
+            eff_max_hp, eff_max_mp = compute_actor_effective_caps(
+                {**char, "status_effects": filtered_status},
+                eq_list,
+                scenario=eff_scen,
+                session_id=session_id,
+            )
+            curr_hp = char.get("hp", eff_max_hp)
+            curr_mp = char.get("mp", eff_max_mp)
+            new_hp = min(eff_max_hp, int(curr_hp + eff_max_hp * eff_recovery_ratio)) if eff_recovery_ratio < 1.0 else eff_max_hp
+            new_mp = min(eff_max_mp, int(curr_mp + eff_max_mp * eff_recovery_ratio)) if eff_recovery_ratio < 1.0 else eff_max_mp
+            db.update_character_fields(uid, session_id=session_id, character_id=char.get("id"), hp=new_hp, mp=new_mp)
+
+            # 3. Increment days adventured only when an external day rolls over or normal overnight sleep
+            if day_rolled_over or is_normal_overnight:
+                db.increment_days_adventured(uid, delta=1, session_id=session_id, character_id=char.get("id"))
 
         except Exception as e:
             log.error("Failed to apply sleep rest to user %s: %s", uid, e, exc_info=True)
@@ -1564,20 +1577,8 @@ def apply_nap_rest(
             char = db.get_character(uid, session_id=session_id)
             if not char:
                 continue
-            max_hp = char.get("max_hp", 100)
-            max_mp = char.get("max_mp", 50)
-            curr_hp = char.get("hp", max_hp)
-            curr_mp = char.get("mp", max_mp)
-            add_hp = int(max_hp * eff_ratio)
-            add_mp = int(max_mp * eff_ratio)
-            db.update_character_fields(
-                uid,
-                session_id=session_id,
-                character_id=char.get("id"),
-                hp=min(max_hp, curr_hp + add_hp),
-                mp=min(max_mp, curr_mp + add_mp),
-            )
 
+            from mechanics.combat.attributes import compute_actor_effective_caps
             from mechanics.combat.status_effects import (
                 clear_classroom_fatigue_statuses,
                 expire_timed_status_effects,
@@ -1620,6 +1621,32 @@ def apply_nap_rest(
 
             if nap_changed:
                 db.set_status_effects(uid, status_list, session_id=session_id, character_id=char.get("id"))
+
+            nap_scen = str((session or {}).get("scenario") or char.get("scenario") or "fantasy")
+            eq_map = db.call_with_supported_kwargs(
+                db.get_equipment,
+                uid,
+                char=char,
+                session_id=session_id,
+            ) or {}
+            eq_list = [v for v in eq_map.values() if isinstance(v, dict)]
+            eff_max_hp, eff_max_mp = compute_actor_effective_caps(
+                {**char, "status_effects": status_list},
+                eq_list,
+                scenario=nap_scen,
+                session_id=session_id,
+            )
+            curr_hp = char.get("hp", eff_max_hp)
+            curr_mp = char.get("mp", eff_max_mp)
+            add_hp = int(eff_max_hp * eff_ratio)
+            add_mp = int(eff_max_mp * eff_ratio)
+            db.update_character_fields(
+                uid,
+                session_id=session_id,
+                character_id=char.get("id"),
+                hp=min(eff_max_hp, curr_hp + add_hp),
+                mp=min(eff_max_mp, curr_mp + add_mp),
+            )
         except Exception as e:
             log.warning("Failed to apply nap rest: %s", e)
 

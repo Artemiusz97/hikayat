@@ -10,19 +10,23 @@
       "locales": {
         "pl": {
           "title": "07:55 Poranny Alert w Klasie",
-          "teaser": "Koledzy plotkują przed pierwszym dzwonkiem, gdy twój telefon dyskretnie wibruje od cichego alertu obserwacji anomalii."
+          "teaser": "Koledzy plotkują przed pierwszym dzwonkiem, gdy twój telefon dyskretnie wibruje od cichego alertu obserwacji anomalii.",
+          "preview_location": "Klasa Wychowawcza"
         },
         "ms": {
           "title": "07:55 Pagi Amaran Kelas",
-          "teaser": "Rakan sekelas berbual sebelum loceng pertama sementara telefonmu bergetar perlahan dengan amaran pantauan anomali."
+          "teaser": "Rakan sekelas berbual sebelum loceng pertama sementara telefonmu bergetar perlahan dengan amaran pantauan anomali.",
+          "preview_location": "Bilik Kelas Utama"
         },
         "de": {
           "title": "07:55 Anomalie-Hinweis im Klassenzimmer",
-          "teaser": "Mitschüler plaudern vor dem ersten Gong, während dein Handy diskret mit einer lokalen Anomaliewarnung vibriert."
+          "teaser": "Mitschüler plaudern vor dem ersten Gong, während dein Handy diskret mit einer lokalen Anomaliewarnung vibriert.",
+          "preview_location": "Klassenraum"
         },
         "zh": {
           "title": "七点五十五分教室潜伏警报",
-          "teaser": "早读铃响前教室里同学嬉笑闲聊，你桌下的手机却悄然震动，弹出只有你能看懂的异常监测警报。"
+          "teaser": "早读铃响前教室里同学嬉笑闲聊，你桌下的手机却悄然震动，弹出只有你能看懂的异常监测警报。",
+          "preview_location": "班会教室"
         }
       },
       "archetype": "hub_launchpad",
@@ -46,10 +50,42 @@
       },
       "starting_prop": {
         "name": "Public Agency Freelance Permit",
-        "item_type": "tool",
-        "effect": "A laminated student freelance permit tucked inside your school ID holder, valid for Public Agency contract work after school hours"
+        "item_type": "Key Item",
+        "effect": "A laminated student freelance permit tucked inside your school ID holder, valid for Public Agency contract work after school hours",
+        "kind": "key_item"
       },
-      "visual_cues": "sunlit homeroom, rows of desks, chalkboard with today's timetable, students in uniform chatting, golden ginkgo and crimson maple trees outside the window"
+      "visual_cues": "bright morning homeroom, rows of desks, chalkboard with today's timetable, students in uniform chatting, golden ginkgo and crimson maple trees outside the window",
+      "location_node_id": "sub_homeroom",
+      "preview_location": "Homeroom Classroom",
+      "weather_policy": "indoor_sheltered",
+      "holding_policy": "scene_prop",
+      "cast_slots": [
+        {
+          "source": "school_roster",
+          "role_hint": "class representative",
+          "stage_role": "dialogue_partner",
+          "fallback_role": "Class Representative",
+          "memory_fact": "Traded quiet morning gossip before notice hit your phone."
+        },
+        {
+          "source": "school_roster",
+          "role_hint": "homeroom teacher",
+          "stage_role": "room_bystander",
+          "fallback_role": "Homeroom Teacher",
+          "memory_fact": "Walked in carrying morning attendance folders."
+        }
+      ],
+      "social_seeds": {
+        "phone_sms": {
+          "sender_role": "anomaly_watch",
+          "intent": "quest_comms",
+          "template": "Quiet Watch Alert near {location_leaf}: faint harmonic reading logged before homeroom. {omen_hint}"
+        },
+        "peer_pulse": {
+          "channel": "campus_buzz",
+          "template": "Students near {location_leaf} swearing the hallway clock lagged a second this morning. {arc_hint}"
+        }
+      }
     },
     {
       "id": "hook_anom_student_res",
@@ -58,19 +94,23 @@
       "locales": {
         "pl": {
           "title": "Mgła na Lustrze w Przerwie",
-          "teaser": "Świetlówki na korytarzu migoczą w porze lunchu, gdy lustro w łazience na czwartym piętrze zaczyna parować od środka."
+          "teaser": "Świetlówki na korytarzu migoczą w porze lunchu, gdy lustro w łazience na czwartym piętrze zaczyna parować od środka.",
+          "preview_location": "Spocznik Wschodniego Korytarza"
         },
         "ms": {
           "title": "Kabus Cermin Waktu Rehat",
-          "teaser": "Lampu koridor berkelip pada waktu rehat apabila cermin tandas tingkat empat mula berkabus dari dalam."
+          "teaser": "Lampu koridor berkelip pada waktu rehat apabila cermin tandas tingkat empat mula berkabus dari dalam.",
+          "preview_location": "Pelantar Koridor Timur"
         },
         "de": {
           "title": "Pausen-Nebel am Spiegel",
-          "teaser": "Flurlampen flackern in der Mittagspause, als ein Waschraumspiegel im vierten Stock von innen beschlägt."
+          "teaser": "Flurlampen flackern in der Mittagspause, als ein Waschraumspiegel im vierten Stock von innen beschlägt.",
+          "preview_location": "Flurabsatz Ost"
         },
         "zh": {
           "title": "午休四楼镜面异变",
-          "teaser": "午休铃声喧闹，四楼东侧走廊灯光却骤然频闪，洗手间镜面正从镜内往外渗出冰冷白雾。"
+          "teaser": "午休铃声喧闹，四楼东侧走廊灯光却骤然频闪，洗手间镜面正从镜内往外渗出冰冷白雾。",
+          "preview_location": "东侧四楼走廊拐角"
         }
       },
       "archetype": "in_media_res",
@@ -91,8 +131,75 @@
         "composure": "tense",
         "is_wet": 0
       },
-      "starting_prop": null,
-      "visual_cues": "flickering fluorescent corridor lights, fogged mirror visible through a half-open door, distant cafeteria noise"
+      "starting_prop": {
+        "name": "Consecrated Chalk-Salt Packet",
+        "item_type": "consumable",
+        "kind": "quick_belt",
+        "effect": "A pocket-sized paper fold of blessed salt and chalk dust for dispersing mirror fog and cleansing minor psychic static.",
+        "consumable_spec": {
+          "tier": 2,
+          "tactical_kind": "flashbang",
+          "purpose_tags": [
+            "throwable",
+            "cure"
+          ],
+          "effect_tags": [
+            "flashbang",
+            "cleanse_all"
+          ],
+          "damage": 20,
+          "inflict_status": [
+            "Blinded",
+            "Staggered"
+          ],
+          "cure_status": [
+            "all"
+          ],
+          "hp_restore": 0,
+          "mp_restore": 0,
+          "buffs": {},
+          "qty": 1
+        }
+      },
+      "visual_cues": "flickering fluorescent corridor lights, fogged mirror visible through a half-open door, distant cafeteria noise",
+      "location_node_id": "sub_4th_floor_landing",
+      "preview_location": "East Corridor Landing",
+      "weather_policy": "indoor_sheltered",
+      "holding_policy": "scene_prop",
+      "cast_slots": [
+        {
+          "source": "school_roster",
+          "role_hint": "hall monitor",
+          "stage_role": "dialogue_partner",
+          "fallback_role": "Hall Monitor",
+          "memory_fact": "Stopped dead beside the flickering lights as the washroom door rattled.",
+          "emotional_tone": "startled"
+        }
+      ],
+      "social_seeds": {
+        "phone_sms": {
+          "sender_role": "anomaly_watch",
+          "intent": "alert",
+          "template": "Proximity ping at {location_leaf}! Contain quietly—do not pull classmates inside."
+        }
+      },
+      "tactical_setup": {
+        "mode": "tension_standoff",
+        "cover_prop": "stairwell landing railing",
+        "cover_tier": "light",
+        "non_lethal_default": true,
+        "threat_clock_delta": 0,
+        "round1_intel": {
+          "target_phrase": "fogged washroom mirror",
+          "title": "Lunch-Break Mirror Tell",
+          "lead_text": "Frost condenses first along the upper latch of the fogged washroom mirror, marking the tether to break quietly."
+        }
+      },
+      "codex_seed": {
+        "kind": "veil_rumor",
+        "tradition_hint": "auto_scenario",
+        "clue_summary": "Upper-floor rumor holds that staring past the fogged washroom mirror at lunch reveals an extra doorway."
+      }
     },
     {
       "id": "hook_anom_student_delve",
@@ -101,19 +208,23 @@
       "locales": {
         "pl": {
           "title": "Popołudniowe Stare Skrzydło",
-          "teaser": "Popołudniowe słońce pada na zamknięte drzwi starego skrzydła, skąd dochodzi tykanie dawno zatrzymanego zegara."
+          "teaser": "Popołudniowe słońce pada na zamknięte drzwi starego skrzydła, skąd dochodzi tykanie dawno zatrzymanego zegara.",
+          "preview_location": "Drzwi Starego Skrzydła"
         },
         "ms": {
           "title": "Sayap Warisan Selepas Sekolah",
-          "teaser": "Cahaya petang menyinari pintu berkunci sayap lama di mana kontrak bebas melaporkan bunyi detikan menara jam."
+          "teaser": "Cahaya petang menyinari pintu berkunci sayap lama di mana kontrak bebas melaporkan bunyi detikan menara jam.",
+          "preview_location": "Pintu Sayap Warisan"
         },
         "de": {
           "title": "Nach Schulschluss am Altbauflügel",
-          "teaser": "Nachmittagssonne fällt auf verriegelte Altbautüren, hinter denen eine stillgelegte Turmuhr plötzlich wieder tickt."
+          "teaser": "Nachmittagssonne fällt auf verriegelte Altbautüren, hinter denen eine stillgelegte Turmuhr plötzlich wieder tickt.",
+          "preview_location": "Türen des Altbauflügels"
         },
         "zh": {
           "title": "放学后尘封旧校舍钟楼",
-          "teaser": "放学铃声散去，夕阳照在铁链锁住的旧校舍木门上，手机外包单正提示停摆数十年的钟楼传来滴答声。"
+          "teaser": "放学铃声散去，夕阳照在铁链锁住的旧校舍木门上，手机外包单正提示停摆数十年的钟楼传来滴答声。",
+          "preview_location": "旧校舍铁链双开门"
         }
       },
       "archetype": "delve_threshold",
@@ -134,8 +245,145 @@
         "composure": "focused",
         "is_wet": 0
       },
-      "starting_prop": null,
-      "visual_cues": "late-afternoon sun across overgrown brickwork, chained double doors, silent clock tower overhead"
+      "starting_prop": {
+        "name": "Heritage Wing Freelance Dispatch Tag",
+        "effect": "A student-clearance freelance dispatch pass stamped for after-school inspection of the locked clock tower wing",
+        "kind": "key_item",
+        "item_type": "Key Item"
+      },
+      "visual_cues": "late-afternoon light across overgrown brickwork, chained double doors, silent clock tower overhead",
+      "location_node_id": "sub_old_wing_doors",
+      "preview_location": "Heritage Wing Double Doors",
+      "weather_policy": "live",
+      "holding_policy": "scene_prop",
+      "cast_slots": [
+        {
+          "source": "role_fallback",
+          "role_hint": "groundskeeper",
+          "stage_role": "dialogue_partner",
+          "fallback_role": "Groundskeeper",
+          "memory_fact": "Paused near the rusted padlock eyeing the silent clock tower overhead."
+        }
+      ],
+      "social_seeds": {
+        "phone_sms": {
+          "sender_role": "dispatch",
+          "intent": "quest_comms",
+          "template": "Contract live at {location_leaf}: log ticking audio outside the padlock before deciding on entry."
+        },
+        "commitment": {
+          "kind": "rendezvous",
+          "title": "Heritage Wing Check-In",
+          "offset_minutes": 25,
+          "duration_minutes": 60,
+          "location_node_id": "sub_old_wing_doors",
+          "purpose": "Verify the ticking clock-tower disturbance after classes end",
+          "avoid_school_hours": true
+        }
+      },
+      "codex_seed": {
+        "kind": "veil_rumor",
+        "tradition_hint": "auto_scenario",
+        "clue_summary": "Old maintenance notes say the stopped clock tower still ticks whenever a contract alert chimes nearby."
+      }
+    },
+    {
+      "id": "hook_anom_student_club_anomaly",
+      "title": "After-School Club × Veil Tip",
+      "teaser": "A clubroom corkboard note vanishes between classes—leaving only a glowing thumbtack and a discreet freelance ping on your phone.",
+      "preview_location": "Student Union Corridor",
+      "locales": {
+        "pl": {
+          "title": "Klub Szkolny i Ślad Zasłony",
+          "teaser": "Notatka z tablicy klubu znika między lekcjami, zostawiając tylko ciepłą pinezkę i cichy alert w telefonie.",
+          "preview_location": "Korytarz Samorządu Uczniowskiego"
+        },
+        "ms": {
+          "title": "Kelab Kampus & Petunjuk Tabir",
+          "teaser": "Nota papan kenyataan kelab hilang antara waktu kelas—hanya meninggalkan paku tekan hangat dan amaran telefon.",
+          "preview_location": "Koridor Kesatuan Pelajar"
+        },
+        "de": {
+          "title": "Schulclub & Schleier-Hinweis",
+          "teaser": "Eine Notiz verschwindet zwischen den Stunden vom Clubbrett und hinterlässt nur eine warme Reißzwecke sowie einen stillen Hinweis.",
+          "preview_location": "Flur des Schülerverbands"
+        },
+        "zh": {
+          "title": "放学社团与帷幕密报",
+          "teaser": "课间社团公告板上的便条凭空消失，只留下一枚微烫的图钉与手机弹出的低调外包提示。",
+          "preview_location": "学生会与社团走廊"
+        }
+      },
+      "archetype": "hub_launchpad",
+      "faction": "student_freelancer",
+      "location_node_id": "sub_club_corridor",
+      "starting_minute": 965,
+      "weather_policy": "indoor_sheltered",
+      "holding_policy": "scene_prop",
+      "hook": "at 04:05 PM along the Student Union Corridor & Bulletin Board at {session_school} after the final bell as club members trade rumors over a missing clubroom flyer and your phone buzzes with a matching low-level Veil ping",
+      "suggested_location": "{session_school} ➔ General Student Clubroom Wing ➔ Student Union Corridor & Bulletin Board",
+      "directive": "Open Hub Exploration (Campus Club × Veil Mystery): Balance ordinary after-school club life with subtle anomalous clues on the bulletin board and optional after-hours scouting.",
+      "focal_point": "Standing before the clubroom corkboard eyeing the scorched thumbtack outline",
+      "scheduled_roles": [
+        "Club President",
+        "Curious Classmate"
+      ],
+      "cast_slots": [
+        {
+          "source": "school_roster",
+          "role_hint": "club president",
+          "stage_role": "dialogue_partner",
+          "fallback_role": "Club President",
+          "memory_fact": "Pointed out the missing flyer outline right as your phone buzzed silently."
+        },
+        {
+          "source": "school_roster",
+          "role_hint": "classmate",
+          "stage_role": "room_bystander",
+          "fallback_role": "Curious Classmate",
+          "memory_fact": "Compared club sign-up sheets near the corridor notice display."
+        }
+      ],
+      "initial_physical_state": {
+        "posture": "standing",
+        "posture_qualifier": "before the corridor corkboard",
+        "holding": "smartphone displaying a quiet Veil ping",
+        "stance": "Neutral",
+        "composure": "composed",
+        "is_wet": 0
+      },
+      "starting_prop": {
+        "name": "Veil-Marked Club Ledger",
+        "effect": "A spiral club sign-in ledger bearing one faintly warm ink line that matches your student Anomaly Watch ping",
+        "kind": "key_item",
+        "item_type": "Key Item"
+      },
+      "social_seeds": {
+        "phone_sms": {
+          "sender_role": "anomaly_watch",
+          "intent": "quest_comms",
+          "template": "Low harmonic spike logged at {location_leaf}. Keep civilians out of it. {arc_hint}"
+        },
+        "peer_pulse": {
+          "channel": "campus_buzz",
+          "template": "Did someone swap the posters at {location_leaf} again? Club folks are talking. {rumor_hint}"
+        },
+        "commitment": {
+          "kind": "rendezvous",
+          "title": "Clubroom Veil Debrief",
+          "offset_minutes": 30,
+          "duration_minutes": 50,
+          "location_node_id": "sub_club_corridor",
+          "purpose": "Compare the club sign-in ledger against the missing flyer outline",
+          "avoid_school_hours": true
+        }
+      },
+      "codex_seed": {
+        "kind": "veil_rumor",
+        "tradition_hint": "auto_scenario",
+        "clue_summary": "A missing clubroom flyer left behind a faint warm outline and static buzz along the corkboard frame."
+      },
+      "visual_cues": "after-school student union corridor, cork bulletin board covered in flyers, warm hallway interior light, lockers and clubroom doors, curious uniformed students"
     }
   ]
 }

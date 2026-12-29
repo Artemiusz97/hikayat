@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-"""Deterministic Band 1 (Quest/Rumor) & Band 2 (Sims-Style Social) Fallback Synthesizers & Pronoun Sanitizers."""
+"""Deterministic Band 1 (Quest/Rumor) & Band 2 (Dynamic Social) Fallback Synthesizers & Pronoun Sanitizers."""
 
 import re
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
@@ -989,7 +989,7 @@ def generate_band2_social_choices(
     party: Optional[List[Any]] = None,
     ledgers_getter: Optional[Callable[[Optional[Dict[str, Any]]], Dict[str, Dict[str, Any]]]] = None,
 ) -> List[Dict[str, Any]]:
-    """Generates dynamic 7-SPECIAL, fixed DC 3-12 Sims-style social choices for Band 2."""
+    """Generates dynamic 7-SPECIAL, fixed DC 3-12 social choices for Band 2."""
     sess = session if isinstance(session, dict) else {}
     partner = str(profile.get("name") or "them").strip()
     recent = _recent_action_labels_lower(sess, actions=actions, partner_name=partner, ledgers_getter=ledgers_getter)

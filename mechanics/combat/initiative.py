@@ -169,6 +169,8 @@ def get_action_priority(
                     pass
 
     if side == "enemy" and isinstance(combatant, Mapping):
+        if isinstance(combatant.get("telegraphed_overcast"), Mapping) and combatant.get("telegraphed_overcast"):
+            return int(combatant["telegraphed_overcast"].get("init_priority", ACTION_PRIORITY["heavy"]) or ACTION_PRIORITY["heavy"])
         if str(combatant.get("intent_code") or "").strip().lower() == "heavy":
             return ACTION_PRIORITY["heavy"]
 

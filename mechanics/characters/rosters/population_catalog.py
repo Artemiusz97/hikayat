@@ -1,12 +1,14 @@
 """
-Static NPC Population Catalogs for Expanded Living Worlds.
+DEPRECATED (Legacy-Save-Only): Static NPC Population Catalogs.
 
-Pure Layer-1 data module (zero DB calls, zero RNG, zero side effects) defining
-pre-seeded District Merchants, Civic/Institutional Staff, Roaming Street Vendors,
-multi-stop Roaming Pedestrians/Civilians, expanded HS/AHS Campus & Town casts,
-Hidden-in-Plain-Sight Secrets, Cohabiting Pairs, and Combinatorial Trait Pools.
+New campaigns across all 11 scenarios no longer seed pedestrian, merchant, or civic
+rows from this module; dynamic population is driven by `content/json/world/venue_profiles.json`,
+`content/json/world/slot_secrets.json`, `slot_resolver.py`, `venue_seeder.py`, and
+`zone_pool_seeder.py`.
 
-Every location ID in this file corresponds strictly to nodes seeded in
+Pure Layer-1 data module (zero DB calls, zero RNG, zero side effects) retained strictly
+for read-only compatibility with pre-cutover saves and historical reference data.
+Every location ID in this file corresponds to nodes seeded in
 `content/json/locations/seeds/` and campus leaves registered in `npc_schedule.py`.
 """
 from __future__ import annotations

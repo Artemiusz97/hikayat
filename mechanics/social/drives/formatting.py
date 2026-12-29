@@ -51,33 +51,56 @@ def format_visible_drive_label(drive_state: Mapping[str, Any] | str | None) -> s
     return _VISIBLE_DRIVE_FALLBACK_LABELS.get(raw, "")
 
 
+_SCENE_POSITION_PROSE_MAP: dict[str, str] = {
+    "oral_give_kneeling": "kneeling between their thighs",
+    "oral_receive_kneeling": "kneeling before you",
+    "oral_give_seated": "leaning back while receiving oral attention",
+    "oral_mutual_69": "head-to-toe together",
+    "manual_give_side": "close side-by-side",
+    "cowgirl_riding": "straddling your lap",
+    "seated_lap": "seated face-to-face on your lap",
+    "missionary": "face-to-face with you above them",
+    "from_behind_kneeling": "kneeling behind them",
+    "from_behind_bent_over": "leaning over the surface from behind",
+    "standing_from_behind": "standing closely behind them",
+    "embrace_standing": "standing in a close embrace",
+    "standing_close": "pressed close together standing",
+    "side_by_side": "lying side by side",
+    "reclining_foreplay": "reclining close together",
+    "aftercare_cuddle": "resting together in close aftercare",
+}
+
+
 def format_stage_direction_z3(
     npc_name: str,
     *,
     stage_target: str,
     mode: str,
     want_label: str = "",
+    scene_position: str = "",
 ) -> str:
     """Format a plain-prose [STAGE DIRECTION] cue when pre-turn initiative physically shifts scene closeness."""
     if mode != "direct_escalate":
         return ""
     safe_name = _sanitize_z3_fragment(npc_name) or "They"
     safe_want = _sanitize_z3_fragment(want_label)
+    pos_phrase = _SCENE_POSITION_PROSE_MAP.get(str(scene_position or "").strip().lower(), "")
+    pos_note = f" Reposition step-by-step into {pos_phrase} and emit an updated pose line." if pos_phrase else ""
     stage_key = str(stage_target or "").strip().upper()
     if stage_key == "S5":
         beat = (
             f"{safe_name} has already moved directly into active intercourse with mutual consent; "
-            "narrate that physical transition as happening right now while honoring player consent on the next turn."
+            f"narrate that physical transition as happening right now while honoring player consent on the next turn.{pos_note}"
         )
     elif stage_key in ("S3", "S4"):
         beat = (
             f"{safe_name} has already taken physical initiative—closing distance, loosening layers, and guiding contact directly; "
-            "narrate the physical shift clearly in the present moment."
+            f"narrate the physical shift clearly in the present moment.{pos_note}"
         )
     else:
         beat = (
             f"{safe_name} closes the distance first with unmistakable romantic warmth and physical touch; "
-            "depict the shift directly in the present scene."
+            f"depict the shift directly in the present scene.{pos_note}"
         )
     if safe_want:
         beat = f"{beat} Concrete focus: {safe_want}."
@@ -91,6 +114,7 @@ def format_drive_and_initiative_z3_directive(
     stage: str,
     demeanor_id: str,
     dynamic_id: str,
+    scene_position: str = "",
 ) -> str:
     """Format strictly Zone-3 natural prose framing using Demeanor voice, physical beat, and concrete want."""
     res = dict(initiative_res) if isinstance(initiative_res, Mapping) else {}
@@ -113,6 +137,12 @@ def format_drive_and_initiative_z3_directive(
 
     target_loc = _sanitize_z3_fragment(res.get("target_location") or "")
     s0_key = str(res.get("s0_drive") or "").strip().lower()
+    pos_phrase = _SCENE_POSITION_PROSE_MAP.get(str(scene_position or "").strip().lower(), "")
+    stay_pos_note = (
+        f" Keep {npc_name} grounded in the current position ({pos_phrase}) unless a coordinated transition is narrated."
+        if (pos_phrase and mode != "direct_escalate")
+        else ""
+    )
 
     if mode == "direct_escalate":
         action_line = (
@@ -150,12 +180,12 @@ def format_drive_and_initiative_z3_directive(
     elif bid_type == "finish_me":
         action_line = (
             f"{npc_name} stays breathless and eager for their own release, guiding your hands, lips, or attention "
-            f"while {stance_phrase} with {voice_phrase}."
+            f"while {stance_phrase} with {voice_phrase}.{stay_pos_note}"
         )
     elif bid_type == "round_two":
         action_line = (
             f"Still flushed from closeness, {npc_name} pulls back against you and hints at going again, "
-            f"voiced with {voice_phrase}."
+            f"voiced with {voice_phrase}.{stay_pos_note}"
         )
     elif bid_type == "social_s0":
         natural_s0 = _S0_NATURAL_INTENT.get(s0_key, _S0_NATURAL_INTENT["companionship"])
@@ -163,10 +193,10 @@ def format_drive_and_initiative_z3_directive(
     elif mode == "bid":
         action_line = (
             f"{npc_name} makes an unmistakable romantic or intimate invitation—{stance_phrase}, "
-            f"expressed through {voice_phrase}."
+            f"expressed through {voice_phrase}.{stay_pos_note}"
         )
     else:
-        action_line = f"{npc_name} reacts closely in the moment with {voice_phrase}."
+        action_line = f"{npc_name} reacts closely in the moment with {voice_phrase}.{stay_pos_note}"
 
     lines: list[str] = [f"[NPC DRIVE & INITIATIVE DIRECTIVE]: {action_line}"]
 
@@ -182,6 +212,7 @@ def format_drive_and_initiative_z3_directive(
             stage_target=str(res.get("stage_target") or stage),
             mode=mode,
             want_label=want_label,
+            scene_position=scene_position,
         )
         if stage_dir:
             lines.append(stage_dir)

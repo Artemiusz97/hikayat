@@ -339,6 +339,7 @@ CREATE TABLE IF NOT EXISTS social_persons (
     display_name        TEXT NOT NULL,
     gender              TEXT DEFAULT '',
     role                TEXT DEFAULT '',
+    age_group           TEXT DEFAULT '',
     origin              TEXT DEFAULT 'procedural',
     contact_npc_id      TEXT DEFAULT NULL,
     created_at          REAL,

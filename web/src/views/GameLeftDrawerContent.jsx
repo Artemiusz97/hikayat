@@ -39,6 +39,7 @@ const GameLeftDrawerContent = ({
   kickPartyMember = null,
   leaveCoopSession = null,
   allocateStatPoint,
+  respecAttributes = null,
   refreshCharacter,
   handleAction,
   handleFastTravel,
@@ -232,6 +233,7 @@ const GameLeftDrawerContent = ({
             scenario={session?.scenario || character?.scenario}
             playerProfile={session?.player_profile || null}
             onAllocateStat={allocateStatPoint}
+            onRespecAttributes={respecAttributes}
             onCastSpell={handleCastSpell}
             onRefreshCharacter={refreshCharacter}
             processingTurn={processingTurn}
@@ -288,12 +290,22 @@ const GameLeftDrawerContent = ({
       {/* Borderless Utility Content Pane */}
       <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden">
         <div className="px-4 py-2.5 border-b border-fantasy-border/25 flex items-center justify-between gap-2 shrink-0">
-          <span className="text-xs font-semibold uppercase tracking-wider text-fantasy-accent truncate">
-            {activeTabMeta.label}
-          </span>
+          <div className="flex items-center flex-wrap gap-2 min-w-0">
+            <span className="text-xs font-semibold uppercase tracking-wider leading-snug text-fantasy-accent">
+              {activeTabMeta?.label}
+            </span>
+            {activeTabMeta?.headerBadge && (
+              <span
+                data-testid="drawer-header-badge"
+                className="text-[10.5px] font-mono font-semibold text-gray-300 bg-black/45 px-2 py-0.5 rounded-full border border-fantasy-border/50 leading-snug"
+              >
+                {activeTabMeta.headerBadge}
+              </span>
+            )}
+          </div>
           <MotionButton
             onClick={() => setHudField('leftPanel', null)}
-            className="hk-icon-btn h-7 min-w-7"
+            className="hk-icon-btn h-7 min-w-7 shrink-0"
             aria-label={t('common.close', 'Close')}
             title={t('common.close', 'Close')}
           >

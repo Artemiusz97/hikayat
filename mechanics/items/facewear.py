@@ -1,11 +1,9 @@
 """Facewear equipment catalog: eyewear, visors, goggles, respirators, and masks across 7 genres."""
 from __future__ import annotations
 
-import copy
 import random
 from typing import Any, Dict, Optional
 
-from mechanics.items.envelope import serialize_item
 from mechanics.items.tags import derive_armor_tags
 
 FACEWEAR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
@@ -88,7 +86,7 @@ FACEWEAR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "base_dt": 1,
         "type_dt": {"energy": 4, "energy_cell": 4},
         "base_acc": 4,
-        "stat_modifiers": {"acc": 4, "per": 1, "crit_bonus": 3, "blind_immune": 1},
+        "stat_modifiers": {"acc": 4, "per": 1, "crit": 3, "blind_immune": 1},
         "protection_types": ["energy", "physical"],
         "special_traits": ["precision", "optics", "hud", "targeting"],
     },
@@ -108,7 +106,7 @@ FACEWEAR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "armor_type": "light",
         "base_dt": 1,
         "type_dt": {"energy": 3, "shock": 3},
-        "stat_modifiers": {"per": 1, "acc": 4, "crit_bonus": 2},
+        "stat_modifiers": {"per": 1, "acc": 4, "crit": 2},
         "protection_types": ["energy", "physical"],
         "special_traits": ["optics", "hud", "targeting", "cyberware"],
     },
@@ -337,86 +335,24 @@ def generate_random_equipment(
     archetype: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Generates a procedurally themed Facewear item for the canonical 'Face' slot."""
-    item_tier = tier if tier in (1, 2, 3) else roll_tier()
-    scen_key = normalize_facewear_scenario(scenario)
+    from mechanics.items.equipment.tables import LEGACY_TIER_TO_DUAL_AXIS
+    from mechanics.items.equipment.metadata import roll_enchantment_tier, roll_quality_tier
+    from mechanics.items.synthesizer import synthesize_wearable, wrap_metadata_as_item
 
-    try:
-        from content.scenario_data import is_non_combat_scenario
-        is_non_combat = is_non_combat_scenario(scenario) or scen_key == "high_school"
-    except ValueError:
-        is_non_combat = scen_key == "high_school"
-
-    pool_dict = NON_COMBAT_FACEWEAR_ARCHETYPES if is_non_combat else FACEWEAR_ARCHETYPES
-
-    if archetype and archetype in pool_dict:
-        arch = archetype
-    elif archetype and archetype in FACEWEAR_ARCHETYPES and not is_non_combat:
-        arch = archetype
+    if tier in (1, 2, 3):
+        q_tier, e_tier = LEGACY_TIER_TO_DUAL_AXIS.get(tier, ("standard", "none"))
     else:
-        arch = random.choice(list(pool_dict.keys()))
+        q_tier = roll_quality_tier()
+        e_tier = roll_enchantment_tier(scenario=scenario)
 
-    base_data = FACEWEAR_ARCHETYPES[arch]
-    tier_mult = 1.0 if item_tier == 3 else (1.20 if item_tier == 2 else 1.45)
-
-    base_dt = int(round(base_data["base_dt"] * tier_mult)) if base_data["base_dt"] > 0 else 0
-    type_dt = (
-        {k: int(round(v * tier_mult)) for k, v in base_data.get("type_dt", {}).items()}
-        if base_dt > 0
-        else {}
+    metadata = synthesize_wearable(
+        "Face",
+        archetype,
+        scenario=scenario,
+        quality_tier=q_tier,
+        enchantment_tier=e_tier,
     )
-
-    stat_mods: Dict[str, Any] = {}
-    for k, v in base_data.get("stat_modifiers", {}).items():
-        if k in ("int", "luck", "luk", "str", "end", "agi"):
-            continue
-        if isinstance(v, float):
-            stat_mods[k] = round(v * tier_mult, 2)
-        elif isinstance(v, int):
-            scaled = int(round(v * tier_mult))
-            if k in ("cha", "per"):
-                scaled = max(-1, min(1, scaled))
-            stat_mods[k] = scaled
-        else:
-            stat_mods[k] = v
-
-    if base_dt > 0:
-        stat_mods["base_dt"] = base_dt
-
-    scen_affixes = SCENARIO_FACEWEAR_AFFIXES.get(scen_key, SCENARIO_FACEWEAR_AFFIXES["fantasy"])
-    genre_names = scen_affixes.get("archetype_names", {}).get(arch, [arch.replace("_", " ").title()])
-    base_name = random.choice(genre_names)
-
-    prefix_pool = scen_affixes.get(f"prefixes_t{item_tier}", ["Fine"])
-    suffix_pool = scen_affixes.get(f"suffixes_t{item_tier}", ["of Clarity"])
-    prefix = random.choice(prefix_pool)
-    if item_tier == 3:
-        name = f"{prefix} {base_name}"
-    else:
-        name = f"{prefix} {base_name} {random.choice(suffix_pool)}"
-
-    metadata: Dict[str, Any] = {
-        "name": name,
-        "tier": item_tier,
-        "slot": "Face",
-        "item_type": "Facewear",
-        "archetype": arch,
-        "mass": base_data.get("mass", "light"),
-        "handedness": base_data.get("handedness", "Versatile"),
-        "armor_type": base_data.get("armor_type", "unarmored"),
-        "base_dt": base_dt,
-        "type_dt": type_dt,
-        "tags": copy.deepcopy(base_data["tags"]),
-        "stat_modifiers": stat_mods,
-    }
-
-    return {
-        "name": name,
-        "item_type": "Facewear",
-        "slot": "Face",
-        "effect": serialize_item(metadata),
-        "metadata": metadata,
-        "slot_cost": 1,
-    }
+    return wrap_metadata_as_item(metadata)
 
 
 def format_equipment_card(metadata: Dict[str, Any]) -> str:

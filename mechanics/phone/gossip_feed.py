@@ -775,18 +775,35 @@ async def scour_feed_for_rumor(session: dict, user_id: int) -> dict:
             "message": "📵 **No new feeds or trending whispers available right now.**\nCheck back in a few turns once new discussions trend!"
         }
 
-    per_val = char.get("per_", 10) if char else 10
-    int_val = char.get("int_", 10) if char else 10
+    from mechanics.attributes import evaluate_attribute_passives
+    from mechanics.combat.attributes import compute_effective_special_modifiers
+
+    _gf_eq_map = await db.adb(db.get_equipment, user_id, char=char, session_id=session_id) if char else {}
+    _gf_eq_items = [dict(v) for v in (_gf_eq_map or {}).values() if isinstance(v, dict)]
+    _gf_spec = compute_effective_special_modifiers(char or {}, _gf_eq_items)
+    _gf_eff = _gf_spec.get("effective") or {}
+    _gf_base = (char or {}).get("_base_stats") if isinstance((char or {}).get("_base_stats"), dict) else (_gf_spec.get("base") or {})
+    _gf_passives = evaluate_attribute_passives(_gf_eff, _gf_base, actor_role="player", is_non_combat=True)
+    _gf_edges = _gf_passives.get("check_edges") or {}
+    _gf_nc = _gf_passives.get("non_combat_mods") or {}
+    per_val = max(1, int(_gf_eff.get("PER", (char or {}).get("per_", 1)) or 1))
+    int_val = max(1, int(_gf_eff.get("INT", (char or {}).get("int_", 1)) or 1))
     if per_val >= int_val:
         stat_name = "PER"
-        stat_val = per_val
+        stat_val = per_val + max(int(_gf_edges.get("PER", 0) or 0), int(_gf_edges.get("detail", 0) or 0))
     else:
         stat_name = "INT"
-        stat_val = int_val
+        stat_val = int_val + max(int(_gf_edges.get("clue", 0) or 0), int(_gf_edges.get("research", 0) or 0))
 
-    dc = 14  # High DC to simulate unreliability/noise of internet forum digging
-    luk_val = char.get("luk", 3) if char else 3
-    check_res = skill_check.resolve_check(stat_val, dc, luck=luk_val)
+    dc = 7  # Recalibrated DC on 1-10 scale to simulate unreliability/noise of internet forum digging
+    luk_val = max(1, int(_gf_eff.get("LUK", (char or {}).get("luk", 1)) or 1))
+    check_res = skill_check.resolve_check(
+        stat_val,
+        dc,
+        luck=luk_val,
+        zero_crit_fail_at_50=bool(_gf_nc.get("zero_crit_fail_at_50_pct_odds")),
+        crit_fail_soften_chance=float(_gf_nc.get("non_combat_crit_fail_soften", 0.0) or 0.0),
+    )
     check = {
         "stat": stat_name,
         "chance": check_res.chance,
@@ -850,14 +867,33 @@ async def scour_feed_for_rumor(session: dict, user_id: int) -> dict:
         }
 
         def _persist_rumor_lead():
-            with db.UnitOfWork():
+            with db.UnitOfWork() as uow_conn:
                 log_gossip_clue_to_quest(session_id, clue_text)
                 current_feed = db.get_gossip_feed(session_id, limit=20) or []
                 upd_feed = [lead_post] + [p for p in current_feed if p.get("content") != clue_text][:19]
                 db.save_gossip_feed(session_id, upd_feed)
-                return upd_feed
+                sig_hits = []
+                rm_map = discovered_rm if isinstance(discovered_rm, Mapping) else {}
+                rumor_node_id = str(rm_map.get("node_id") or rm_map.get("location_node_id") or "").strip()
+                rumor_npc_id = str(rm_map.get("npc_id") or rm_map.get("linked_npc") or "").strip()
+                try:
+                    from mechanics.narrative.quests.situation_evaluator import apply_situation_external_signal
 
-        updated_feed = await db.adb(_persist_rumor_lead)
+                    sig_hits = apply_situation_external_signal(
+                        session_id,
+                        signal_kind="peerpulse_rumor",
+                        npc_id=rumor_npc_id,
+                        node_id=rumor_node_id,
+                        text=clue_text,
+                        conn=uow_conn,
+                    )
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    sig_hits = []
+                return upd_feed, sig_hits
+
+        updated_feed, situation_signals = await db.adb(_persist_rumor_lead)
 
         out_res = {
             "success": True,
@@ -870,6 +906,8 @@ async def scour_feed_for_rumor(session: dict, user_id: int) -> dict:
             "discovered_rumor": discovered_rm,
             "gossip_feed": updated_feed,
         }
+        if situation_signals:
+            out_res["situation_signals"] = situation_signals
         if world_pulse_payload is not None:
             out_res["world_pulse"] = world_pulse_payload
         return out_res
@@ -1020,6 +1058,62 @@ def queue_witness_gossip_post(
         )
     except Exception:
         post["scandal_gate"] = {"spawned_scandal": False}
+    return post
+
+
+_SCANDAL_GOSSIP_META: dict[str, tuple[str, str]] = {
+    "kin_taboo": ("scandal_kin_exposed", "#TabooScandal"),
+    "authority_taboo": ("scandal_authority_exposed", "#AuthorityScandal"),
+    "rival_faction_taboo": ("scandal_rival_exposed", "#RivalScandal"),
+    "infidelity_taboo": ("scandal_infidelity_exposed", "#SecretAffair"),
+}
+
+
+def queue_scandal_gossip_post(
+    session_id: int,
+    scandal_type: str,
+    player_name: str,
+    partner_name: str,
+    witness_name: str,
+    location_display: str,
+    *,
+    language: str = "en",
+) -> dict:
+    """Queue a localized social-feed scandal post for an exposed taboo pairing.
+
+    Inserts only the new row via `db.save_gossip_feed(session_id, [post])` so
+    existing feed entries are not duplicated and turn rollback cleanly prunes it.
+    """
+    from content import namegen
+
+    sc_key = str(scandal_type or "").strip().lower()
+    str_key, tag = _SCANDAL_GOSSIP_META.get(sc_key, ("scandal_infidelity_exposed", "#SecretAffair"))
+    loc_short = str(location_display or "town").split("➔")[-1].strip() or "town"
+    w_disp = str(witness_name or "Anonymous Bystander").strip() or "Anonymous Bystander"
+    witness_given = namegen.get_given_name(w_disp) or w_disp
+    handle_slug = "".join(c for c in witness_given.lower() if c.isalnum()) or "watch"
+    lang = str(language or "en").strip().lower().split("-")[0][:2] or "en"
+    content = localization.get_scandal_string(
+        str_key,
+        language=lang,
+        witness=w_disp,
+        player=str(player_name or "Someone").strip() or "Someone",
+        partner=str(partner_name or "someone").strip() or "someone",
+        location=loc_short,
+    )
+    post = {
+        "id": f"scandal_{sc_key}_{int(time.time())}_{random.randint(100, 999)}",
+        "author_name": w_disp,
+        "author_handle": f"@{handle_slug}_spotted",
+        "content": content,
+        "tag": tag,
+        "clue_hook": "",
+        "likes": random.randint(25, 95),
+        "time_ago": "Just now",
+        "is_lead": False,
+        "scandal_type": sc_key,
+    }
+    db.save_gossip_feed(session_id, [post])
     return post
 
 

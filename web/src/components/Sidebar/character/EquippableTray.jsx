@@ -1,9 +1,18 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowLeftRight, Shield, Sparkles, Sword } from 'lucide-react';
+import { AlertTriangle, ArrowLeftRight, Shield, ShieldCheck, Sparkles, Sword } from 'lucide-react';
 import { groupInventoryItems } from '../../../utils/sceneTargets';
 import {
+  formatModDeltaSummary,
+  formatSignaturePassiveSummary,
+  resolveModLabel,
+  resolveMountGroupLabel,
+} from '../../../utils/equipmentLabels';
+import {
   SEASONAL_BADGE_TONE_CLASSES,
+  extractEquipmentDetailBadges,
+  extractGearPassivesAndCurse,
+  extractModSlotSummary,
   getCleanEffect,
   getDisplacedPreview,
   getItemCategory,
@@ -38,6 +47,7 @@ const EquippableTray = ({
   onEquip,
   actionInProgress = null,
   mode = 'drawer',
+  scenario = null,
 }) => {
   const { t } = useTranslation();
   const [filterCat, setFilterCat] = useState('All');
@@ -148,6 +158,12 @@ const EquippableTray = ({
             const statsSummary = item.inspect_data?.stats_summary;
             const seasonalBadges = getSeasonalBadgesList(item);
             const statDeltaRows = getStatDeltaRows(item, selectedSlot, equipment);
+            const modSlots = extractModSlotSummary(item);
+            const showModPips = (modSlots.eligible && modSlots.max > 0) || modSlots.used > 0;
+            const gearPC = extractGearPassivesAndCurse(item, t, scenario);
+            const detailBadges = isInspected
+              ? extractEquipmentDetailBadges(item, t, scenario)
+              : [];
 
             const isDirectSwap =
               plan.mode === 'direct' &&
@@ -211,6 +227,73 @@ const EquippableTray = ({
                       <p className="text-[11px] text-gray-400 leading-snug break-words">
                         {statsSummary || cleanEffect}
                       </p>
+                    )}
+
+                    {(showModPips || gearPC.isPurifiedRelic) && (
+                      <div className="flex flex-wrap items-center gap-1">
+                        {showModPips && (
+                          <span className="inline-flex items-center gap-1 text-[9.5px] px-1.5 py-0.5 rounded bg-cyan-950/70 text-cyan-200 border border-cyan-700/55 font-semibold leading-snug">
+                            <span className="inline-flex items-center gap-0.5" aria-hidden="true">
+                              {Array.from({ length: Math.max(modSlots.max, modSlots.used) }).map(
+                                (_, idx) => (
+                                  <span
+                                    key={idx}
+                                    className={`w-1.5 h-1.5 rounded-full border ${
+                                      idx < modSlots.used
+                                        ? 'bg-cyan-300 border-cyan-200'
+                                        : 'bg-transparent border-cyan-500/60'
+                                    }`}
+                                  />
+                                )
+                              )}
+                            </span>
+                            <span>
+                              {t('equipment.mod_slots', {
+                                used: modSlots.used,
+                                max: modSlots.max,
+                                defaultValue: `Mods ${modSlots.used}/${modSlots.max}`,
+                              })}
+                            </span>
+                          </span>
+                        )}
+                        {gearPC.isPurifiedRelic && (
+                          <span className="inline-flex items-center gap-1 text-[9.5px] px-1.5 py-0.5 rounded bg-emerald-950/75 text-emerald-200 border border-emerald-700/55 font-semibold leading-snug">
+                            <ShieldCheck size={10} aria-hidden="true" />
+                            <span>{t('equipment.purified_relic', 'Purified Relic')}</span>
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {modSlots.installed.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {modSlots.installed.map((mod) => {
+                          const modDeltas = formatModDeltaSummary(mod.deltas, t, scenario);
+                          return (
+                            <span
+                              key={`tray-mod-${item.id}-${mod.mod_id}`}
+                              className="inline-flex flex-wrap items-center gap-1 text-[9.5px] px-1.5 py-0.5 rounded bg-slate-900/75 border border-cyan-800/55 text-cyan-100 leading-snug"
+                            >
+                              <span className="font-semibold">{resolveModLabel(t, mod)}</span>
+                              {mod.mount_group && (
+                                <span className="text-cyan-300/90">
+                                  ({resolveMountGroupLabel(t, mod.mount_group)})
+                                </span>
+                              )}
+                              {modDeltas.length > 0 && (
+                                <span className="text-gray-300">{modDeltas.join(', ')}</span>
+                              )}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {gearPC.isCursed && gearPC.cursedDrawback && (
+                      <div className="flex items-start gap-1.5 text-[10px] text-rose-200 bg-rose-950/55 border border-rose-700/60 rounded px-2 py-1 leading-snug">
+                        <AlertTriangle size={11} className="shrink-0 mt-0.5" aria-hidden="true" />
+                        <span className="break-words">{gearPC.cursedDrawback.label}</span>
+                      </div>
                     )}
 
                     {seasonalBadges.length > 0 && (
@@ -355,6 +438,69 @@ const EquippableTray = ({
                       <p className="text-gray-500 italic">
                         {t('inventory.no_stat_mods', 'No additional stat modifiers recorded.')}
                       </p>
+                    )}
+
+                    {detailBadges.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {detailBadges.map((badge) => {
+                          const toneCls =
+                            SEASONAL_BADGE_TONE_CLASSES[badge.tone] ||
+                            'bg-slate-900/75 text-slate-200 border-slate-600/60';
+                          return (
+                            <span
+                              key={`tray-det-${item.id}-${badge.key}`}
+                              className={`text-[9.5px] px-1.5 py-0.5 rounded border font-semibold leading-snug ${toneCls}`}
+                            >
+                              {badge.label}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {(gearPC.signaturePassive ||
+                      gearPC.anomalousPassives.length > 0 ||
+                      gearPC.grantedSpell?.name) && (
+                      <div className="space-y-1 pt-1">
+                        {gearPC.signaturePassive && (
+                          <div className="rounded border border-violet-700/50 bg-violet-950/35 px-2 py-1 space-y-0.5">
+                            <span className="text-[9.5px] font-bold uppercase tracking-wider text-violet-300 block leading-snug">
+                              {t('equipment.signature_passive', 'Signature Passive')}:{' '}
+                              {gearPC.signaturePassive.name}
+                            </span>
+                            {formatSignaturePassiveSummary(gearPC.signaturePassive, t, scenario) && (
+                              <span className="text-[10px] text-violet-100 leading-snug block break-words">
+                                {formatSignaturePassiveSummary(gearPC.signaturePassive, t, scenario)}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {gearPC.anomalousPassives.length > 0 && (
+                          <div className="rounded border border-purple-700/50 bg-purple-950/35 px-2 py-1 space-y-0.5">
+                            <span className="text-[9.5px] font-bold uppercase tracking-wider text-purple-300 block leading-snug">
+                              {t('equipment.anomalous_passives', 'Anomalous Passives')}
+                            </span>
+                            <div className="flex flex-wrap gap-1">
+                              {gearPC.anomalousPassives.map((pEntry, idx) => (
+                                <span
+                                  key={`tray-ap-${item.id}-${idx}`}
+                                  className="text-[10px] text-purple-100 bg-purple-950/60 border border-purple-700/50 rounded px-1.5 py-0.5 leading-snug"
+                                >
+                                  {pEntry.label}
+                                </span>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        {gearPC.grantedSpell?.name && (
+                          <div className="rounded border border-sky-700/50 bg-sky-950/35 px-2 py-1 text-[10px] text-sky-200 leading-snug">
+                            <span className="font-bold">
+                              {t('equipment.granted_spell', 'Granted Spell')}:
+                            </span>{' '}
+                            {gearPC.grantedSpell.name}
+                          </div>
+                        )}
+                      </div>
                     )}
 
                     {statDeltaRows.length > 0 && (

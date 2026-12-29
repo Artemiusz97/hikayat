@@ -21,7 +21,8 @@
                 "Receptionist Appraisal Counter",
                 "Crystal Status-Check Orb"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "guild_hall"
             },
             {
               "id": "sub_isekai_guild_tavern",
@@ -31,7 +32,8 @@
                 "Rowdy Party Banquet Tables",
                 "Bounty Celebration Bell",
                 "hearthside Bench"
-              ]
+              ],
+              "venue_profile": "tavern_inn"
             },
             {
               "id": "sub_isekai_guild_office",
@@ -42,9 +44,11 @@
                 "Plush Leather Guest Sofas",
                 "Sealed Demon-Lord Dossiers"
               ],
-              "access_tier": "restricted"
+              "access_tier": "restricted",
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "guild_hall"
         },
         {
           "id": "loc_summoning_chamber",
@@ -59,7 +63,8 @@
                 "Stained-Glass Hero Tapestries",
                 "Polished Sunstone Floor"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_summon_circle",
@@ -69,9 +74,11 @@
                 "High Priestess Blessing Dais",
                 "Mana-Crystal Pillar Array",
                 "Velvet Royal Presentation Cushion"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_market_district_isekai",
@@ -86,7 +93,8 @@
                 "Goddess Statue Fountain",
                 "Item-Bag Merchant Tent"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "plaza_commons"
             },
             {
               "id": "sub_isekai_forge",
@@ -96,7 +104,8 @@
                 "Enchanted Broadsword Racks",
                 "Mithril Mail Mannequins",
                 "Whetstone & Oil Bench"
-              ]
+              ],
+              "venue_profile": "general_shop"
             },
             {
               "id": "sub_isekai_alchemy",
@@ -106,11 +115,31 @@
                 "Appraisal Magnifying Loupe",
                 "Skill-Scroll Cases",
                 "Cauldron Infuser"
-              ]
+              ],
+              "venue_profile": "apothecary_curio"
             }
-          ]
+          ],
+          "venue_profile": "plaza_commons"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "isekai_capital",
+        "species_pool": [
+          "human",
+          "elf",
+          "dwarf",
+          "beastkin",
+          "halfling"
+        ],
+        "pool_size": 14,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "adventurer": 4,
+          "townsfolk": 3,
+          "rookie_party": 3,
+          "merchant_traveler": 2
+        }
+      }
     },
     {
       "id": "zone_woodlands_forest_isekai",
@@ -132,7 +161,8 @@
                 "Bouncing Blue-Slime Tall Grass",
                 "Novice Herb Patch"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_isekai_sawmill",
@@ -142,9 +172,11 @@
                 "Timber Cutting Bench",
                 "Lumberjack Rest Bunk",
                 "Wood-Splitting Block"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_hunters_trail_isekai",
@@ -159,7 +191,8 @@
                 "Horned-Rabbit Pelt Rack",
                 "Springwater Barrel"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_isekai_watchtower",
@@ -169,11 +202,29 @@
                 "Forest Canopy Spyglass",
                 "Goblin-Raid Warning Bell",
                 "Quiver Stash"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "isekai_woodlands",
+        "species_pool": [
+          "human",
+          "elf",
+          "beastkin",
+          "slimekin"
+        ],
+        "pool_size": 8,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "adventurer": 3,
+          "woodsman": 3,
+          "scout": 2
+        }
+      }
     },
     {
       "id": "zone_ancient_woods_isekai",
@@ -195,7 +246,8 @@
                 "Elven Sentinel Walkway",
                 "Star-Blossom Vines"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_isekai_moonwell",
@@ -205,7 +257,8 @@
                 "Ancient Pact Stele",
                 "Crystalline Harp Alcove",
                 "Moonlit Moss Cushion"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_isekai_elder_hall",
@@ -215,7 +268,8 @@
                 "Tea-Leaf & Nectar Low Table",
                 "Scrolls of Ancient Summonings",
                 "Silver-Inlaid Harp Stand"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_isekai_elder_balcony",
@@ -229,9 +283,11 @@
                 "Woven Vine Loveseat",
                 "Canopy Leaf Shade",
                 "Breeze-Chimed Crystal Pendants"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_gnarled_archway_isekai",
@@ -246,7 +302,8 @@
                 "Glowing Mana-Mushrooms",
                 "Fey Boundary Stones"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_isekai_root_bridge",
@@ -256,11 +313,29 @@
                 "Misty Waterfall Gorge View",
                 "Fluttering Mana Butterflies",
                 "Vine Railing"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "isekai_ancient_woods",
+        "species_pool": [
+          "elf",
+          "feykin",
+          "beastkin",
+          "human"
+        ],
+        "pool_size": 8,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "ranger": 4,
+          "druid": 3,
+          "pilgrim": 2
+        }
+      }
     },
     {
       "id": "zone_central_plains_isekai",
@@ -283,7 +358,8 @@
                 "Merchant Wagon Hitch",
                 "Quest Request Noticepost"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "plaza_commons"
             },
             {
               "id": "sub_isekai_inn",
@@ -293,9 +369,11 @@
                 "Cozy Down-Quilt Guest Rooms",
                 "crackling Stone Hearth",
                 "Fresh Milk & Bread Table"
-              ]
+              ],
+              "venue_profile": "tavern_inn"
             }
-          ]
+          ],
+          "venue_profile": "plaza_commons"
         },
         {
           "id": "loc_windmill_homestead_isekai",
@@ -310,7 +388,8 @@
                 "Golden Wheat Sheaf Carts",
                 "Barn Loft Ladder"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_isekai_mill_interior",
@@ -320,11 +399,29 @@
                 "Revolving Millstone",
                 "Stacked Flour Sacks",
                 "Miller's Ledger Desk"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "isekai_plains",
+        "species_pool": [
+          "human",
+          "halfling",
+          "beastkin"
+        ],
+        "pool_size": 12,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "farmer": 4,
+          "townsfolk": 3,
+          "adventurer": 2,
+          "merchant_traveler": 2
+        }
+      }
     },
     {
       "id": "zone_mountain_range_isekai",
@@ -348,7 +445,8 @@
                 "Ore-Cart Rail Switch",
                 "Glowing Lava Sconces"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "guardhouse_precinct"
             },
             {
               "id": "sub_isekai_magma_forge",
@@ -358,9 +456,11 @@
                 "Legendary Rune-Anvil",
                 "Quenching Dragon-Oil Vat",
                 "Masterwork Blade Wall"
-              ]
+              ],
+              "venue_profile": "general_shop"
             }
-          ]
+          ],
+          "venue_profile": "guardhouse_precinct"
         },
         {
           "id": "loc_wyvern_eyrie_isekai",
@@ -375,7 +475,8 @@
                 "Alpine Edelweiss Ledge",
                 "Tattered Expedition Tent"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_isekai_wyvern_nest",
@@ -385,11 +486,28 @@
                 "Warm Scaled Egg Clutch",
                 "Glinting Hoarded Trinkets",
                 "Updraft Wind Thermal"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "isekai_mountains",
+        "species_pool": [
+          "dwarf",
+          "human",
+          "dragonborn"
+        ],
+        "pool_size": 8,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "miner": 4,
+          "smith": 2,
+          "scout": 2
+        }
+      }
     },
     {
       "id": "zone_desert_dunes_isekai",
@@ -413,7 +531,8 @@
                 "Spiced Fruit & Sherbet Stand",
                 "Brocade Fabric Display"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "plaza_commons"
             },
             {
               "id": "sub_isekai_spring_pool",
@@ -423,7 +542,8 @@
                 "Tiled Lounge Cushions",
                 "Cold Brass Pitcher Tray",
                 "Blooming Night-Lotus"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_isekai_oasis_booths",
@@ -436,9 +556,11 @@
                 "Jeweled Silk Floor Cushions",
                 "Embroidered Velvet Privacy Curtain",
                 "Hanging Damascene Lantern"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "plaza_commons"
         },
         {
           "id": "loc_sand_colossus_ruins_isekai",
@@ -453,7 +575,8 @@
                 "Explorer's Sun-Canopy",
                 "Ancient Golem Husk"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_isekai_ruin_vault",
@@ -463,11 +586,29 @@
                 "Ancient Teleportation Slate",
                 "Gilded Treasure Sarcophagus",
                 "Glowing Glyph Walls"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "isekai_desert",
+        "species_pool": [
+          "human",
+          "beastkin",
+          "elf",
+          "tiefling"
+        ],
+        "pool_size": 8,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "caravanner": 4,
+          "adventurer": 2,
+          "nomad": 2
+        }
+      }
     },
     {
       "id": "zone_cursed_shadowlands_isekai",
@@ -490,7 +631,8 @@
                 "Gargoyle Sentry Perch",
                 "Scorched Siege Engines"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_demon_warp_hall",
@@ -500,9 +642,11 @@
                 "Blood-Crystal Conduit Pillars",
                 "Demon General's War-Map Dais",
                 "Chained Cursed Weapon Rack"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_fallen_hero_shrine",
@@ -517,7 +661,8 @@
                 "Purified Spring Basin",
                 "Weathered Pilgrim Bench"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_saint_sanctuary",
@@ -527,11 +672,29 @@
                 "Safe-Rest Straw Cots",
                 "Inscribed Prayer Pew",
                 "Blessed Silver Brazier"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "isekai_shadowlands",
+        "species_pool": [
+          "demonkin",
+          "tiefling",
+          "dhampir",
+          "human"
+        ],
+        "pool_size": 6,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "scout": 3,
+          "sentinel": 2,
+          "pilgrim": 2
+        }
+      }
     },
     {
       "id": "zone_ancient_dungeon_isekai",
@@ -554,7 +717,8 @@
                 "Healing Spring Fountain",
                 "Floor-Progress Stele"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_safe_camp",
@@ -564,7 +728,8 @@
                 "Monster-Drop Cooking Pot",
                 "Whetstone & Repair Bench",
                 "Charcoal Map Sketching Slate"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_safe_respite_alcove",
@@ -577,9 +742,11 @@
                 "Shielding Canvas Privacy Partition",
                 "Glow-Stone Reading Lantern",
                 "Stashed Potion Satchel"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_labyrinth_boss_isekai",
@@ -594,7 +761,8 @@
                 "Glowing Mana-Moss Torches",
                 "Cracked Stone Pillars"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_labyrinth_arena",
@@ -604,11 +772,29 @@
                 "Respawn Crystal Core",
                 "Ornate Golden Boss Chest",
                 "Mithril Pillar Cover"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "isekai_dungeon",
+        "species_pool": [
+          "human",
+          "elf",
+          "dwarf",
+          "beastkin"
+        ],
+        "pool_size": 8,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "adventurer": 5,
+          "rookie_party": 3,
+          "scavenger": 2
+        }
+      }
     }
   ]
 }

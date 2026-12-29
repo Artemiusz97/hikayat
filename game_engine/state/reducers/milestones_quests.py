@@ -423,6 +423,50 @@ def _evaluate_npc_milestones(
     return new_mem, current_intercourse, current_oral, current_manual, track, is_intimate_act, delta_boost
 
 
+def _emit_quest_completion_side_effects(
+    session_id: int,
+    session: dict | None,
+    outcome: dict | None,
+    quest_id: str,
+    *,
+    summary: str = "",
+) -> None:
+    """Idempotently emit remote bounty debrief comms and living-world ripples inside `apply_outcome`."""
+    if not session_id or not quest_id:
+        return
+    from game_engine.quests.quest_engine.items_comms import (
+        _extract_present_npc_names,
+        record_quest_completion_living_world_ripple,
+        trigger_bounty_complete_debrief_if_eligible,
+    )
+
+    q_row = db.get_quest_by_id(session_id, str(quest_id))
+    if not isinstance(q_row, dict):
+        return
+    raw_present = (
+        (outcome.get("npcs_present") or outcome.get("current_npcs") or None)
+        if isinstance(outcome, dict)
+        else None
+    )
+    present_names = _extract_present_npc_names(raw_present, session)
+    eff_sum = str(summary or q_row.get("resolution_summary") or q_row.get("objective") or "").strip()
+    trigger_bounty_complete_debrief_if_eligible(
+        session_id,
+        q_row,
+        session=session,
+        present_npcs=present_names,
+        outcome_summary=eff_sum,
+    )
+    record_quest_completion_living_world_ripple(
+        session_id,
+        q_row,
+        turn_number=db.get_effective_session_turn(session_id, sess=session),
+        fallout_summary=eff_sum,
+        present_npcs=present_names,
+        scenario_key=(session or {}).get("scenario") or None,
+    )
+
+
 def _reduce_quests_and_waypoints(
     session_id: int,
     session: dict,
@@ -440,16 +484,32 @@ def _reduce_quests_and_waypoints(
     pre_q = resolve_pre_turn_quest_res(ctx, session, outcome)
     if isinstance(pre_q, dict) and pre_q.get("_needs_db_commit") and session_id:
         _saved_loc = session.get("current_location")
+        _had_in_combat = "is_in_combat" in session
+        _saved_in_combat = session.get("is_in_combat")
+        _outcome_in_combat = bool(
+            outcome.get("_combat_log")
+            or outcome.get("_enemy_attack_notice")
+            or game_engine.get_active_enemies(outcome)
+        )
         if pre_q.get("_effective_location"):
             session["current_location"] = pre_q["_effective_location"]
         if pre_q.get("_pre_chapter") is not None:
             session["chapter"] = pre_q["_pre_chapter"]
-        pre_q = game_engine.resolve_pre_turn_quests_and_clues(
-            session,
-            party=pre_q.get("_party_snapshot") or [c for c in (db.get_character(u, session_id=session_id) for u in (party_uids or []) if u) if c],
-            actions=actions,
-            persist_db=True,
-        )
+        if _outcome_in_combat:
+            session["is_in_combat"] = True
+        try:
+            pre_q = game_engine.resolve_pre_turn_quests_and_clues(
+                session,
+                party=pre_q.get("_party_snapshot") or [c for c in (db.get_character(u, session_id=session_id) for u in (party_uids or []) if u) if c],
+                actions=actions,
+                persist_db=True,
+            )
+        finally:
+            if _outcome_in_combat:
+                if _had_in_combat:
+                    session["is_in_combat"] = _saved_in_combat
+                else:
+                    session.pop("is_in_combat", None)
         if ctx is not None:
             ctx.world_stage.pre_turn_quest_res = pre_q
         if isinstance(outcome, dict):
@@ -457,6 +517,39 @@ def _reduce_quests_and_waypoints(
         if _saved_loc and not outcome.get("location"):
             session["current_location"] = _saved_loc
     if pre_q and isinstance(pre_q, dict):
+        if pre_q.get("story_feed_banners") and isinstance(outcome, dict):
+            _cur_banners = list(outcome.get("_story_feed_banners") or [])
+            _seen_b = {
+                (str(b.get("kind") or ""), int(b.get("chapter") or 0), str(b.get("title") or ""))
+                for b in _cur_banners
+                if isinstance(b, dict)
+            }
+            for _b in pre_q["story_feed_banners"]:
+                if isinstance(_b, dict):
+                    _bk = (str(_b.get("kind") or ""), int(_b.get("chapter") or 0), str(_b.get("title") or ""))
+                    if _bk not in _seen_b:
+                        _seen_b.add(_bk)
+                        _cur_banners.append(dict(_b))
+            if _cur_banners:
+                outcome["_story_feed_banners"] = _cur_banners
+        if pre_q.get("chapter_bridge_res") and isinstance(outcome, dict):
+            outcome["_chapter_bridge_res"] = pre_q["chapter_bridge_res"]
+        if isinstance(outcome, dict):
+            _bridge_dirs = [
+                str(_d).strip()
+                for _d in (pre_q.get("directives") or [])
+                if _d and any(
+                    _tag in str(_d)
+                    for _tag in (
+                        "[CHAPTER WRAP-UP PAYOFF]",
+                        "[NEXT CHAPTER BUILD-UP & INCITING HOOK]",
+                        "[CHAPTER DEBRIEF WITH ",
+                        "[CHAPTER AFTERMATH INTERLUDE]",
+                    )
+                )
+            ]
+            if _bridge_dirs:
+                outcome["_chapter_bridge_directive"] = "\n\n".join(_bridge_dirs)
         for rn in pre_q.get("reward_notices", []):
             if rn not in quest_reward_notices:
                 quest_reward_notices.append(rn)
@@ -497,6 +590,8 @@ def _reduce_quests_and_waypoints(
         notice = game_engine.apply_quest_update(session_id, qu, party_user_ids=party_uids, outcome=outcome, actions=actions)
         if notice:
             if notice.get("claimed"):
+                if qid:
+                    notice.setdefault("quest_id", str(qid))
                 quest_reward_notices.append(notice)
             if notice.get("newly_completed_sub_quests"):
                 completed_sub_quests.extend(notice["newly_completed_sub_quests"])
@@ -532,10 +627,21 @@ def _reduce_quests_and_waypoints(
             }
             notice = game_engine.apply_quest_update(session_id, synth_update, party_user_ids=party_uids, outcome=outcome, actions=actions)
             if notice and notice.get("claimed"):
+                if active_sq.get("quest_id"):
+                    notice.setdefault("quest_id", str(active_sq["quest_id"]))
                 quest_reward_notices.append(notice)
   
     if quest_reward_notices:
         outcome["_quest_reward_notices"] = quest_reward_notices
+        if session_id:
+            for _rn_fx in quest_reward_notices:
+                if isinstance(_rn_fx, dict) and _rn_fx.get("claimed") and _rn_fx.get("quest_id"):
+                    _emit_quest_completion_side_effects(
+                        session_id,
+                        session,
+                        outcome,
+                        str(_rn_fx["quest_id"]),
+                    )
     if completed_sub_quests:
         outcome["_completed_sub_quests"] = completed_sub_quests
     is_combat = bool(outcome and (outcome.get("_combat_log") or outcome.get("_enemy_attack_notice") or game_engine.get_active_enemies(outcome)))
@@ -652,6 +758,7 @@ def _reduce_deterministic_waypoints(
                     if "_quest_reward_notices" not in outcome:
                         outcome["_quest_reward_notices"] = []
                     outcome["_quest_reward_notices"].append(bounty_reward)
+                    _emit_quest_completion_side_effects(session_id, session, outcome, qid)
         elif not q.get("is_story_quest"):
             # Self-healing: if an active bounty has already completed all waypoints but was not yet claimed
             wps = db.get_quest_waypoints(session_id, qid, None)
@@ -664,6 +771,7 @@ def _reduce_deterministic_waypoints(
                     if "_quest_reward_notices" not in outcome:
                         outcome["_quest_reward_notices"] = []
                     outcome["_quest_reward_notices"].append(bounty_reward)
+                    _emit_quest_completion_side_effects(session_id, session, outcome, qid)
         
         # Check sub-objectives (allow any order, but max 1 completion per turn)
         if not any(k[0] == qid and k[1] is not None for k in advanced_this_turn):
@@ -773,6 +881,18 @@ def _reduce_deterministic_waypoints(
             or str(a.get("incursion_action") or "") in ("converse", "study_pattern")
             for a in actions if isinstance(a, dict)
         )
+        from mechanics.narrative.quests.prologue_compiler import is_prologue_quest
+
+        def _is_imr_prologue_beat1(q_obj: dict, wp_obj: dict) -> bool:
+            if int(wp_obj.get("stage_index") or 0) != 1:
+                return False
+            qid_chk = str(q_obj.get("quest_id") or "")
+            if not is_prologue_quest(q_obj):
+                return False
+            dos_chk = db.get_quest_dossier(session_id, qid_chk) if session_id and qid_chk else None
+            arch_chk = str(((dos_chk or {}).get("climax_spec") or {}).get("archetype") or "").strip().lower()
+            return arch_chk == "in_media_res"
+
         if not is_travel_only_act and not (is_movement_act and not is_quest_act) and not is_anomaly_inquiry_act:
             for q in active_quests:
                 qid = q["quest_id"]
@@ -788,7 +908,7 @@ def _reduce_deterministic_waypoints(
                             if not target_npc or not any(target_npc in dp or dp in target_npc for dp in active_dp_names):
                                 active_wp = None
                         if active_wp:
-                            is_combat_wp = any(k in label_lower for k in ("defeat", "battle", "kill", "fight", "slay", "destroy", "overcome"))
+                            is_combat_wp = any(k in label_lower for k in ("defeat", "battle", "kill", "fight", "slay", "destroy", "overcome")) or _is_imr_prologue_beat1(q, active_wp)
                             if not is_combat or (is_combat_wp and outcome.get("_combat_resolved")):
                                 n = try_complete_on_skill_check(
                                     session_id, qid, None, current_location, True, check_tier,
@@ -812,6 +932,7 @@ def _reduce_deterministic_waypoints(
                                             if "_quest_reward_notices" not in outcome:
                                                 outcome["_quest_reward_notices"] = []
                                             outcome["_quest_reward_notices"].append(bounty_reward)
+                                            _emit_quest_completion_side_effects(session_id, session, outcome, qid)
                 
                 # Check sub-objectives (allow any order, but max 1 completion per turn)
                 if not any(k[0] == qid and k[1] is not None for k in advanced_this_turn):
@@ -829,13 +950,14 @@ def _reduce_deterministic_waypoints(
                                         if not target_npc or not any(target_npc in dp or dp in target_npc for dp in active_dp_names):
                                             continue
                                     label_lower = (active_wp.get("stage_label") or "").lower()
-                                    is_combat_wp = any(k in label_lower for k in ("defeat", "battle", "kill", "fight", "slay", "destroy", "overcome"))
+                                    is_imr_pro_b1 = _is_imr_prologue_beat1(q, active_wp)
+                                    is_combat_wp = any(k in label_lower for k in ("defeat", "battle", "kill", "fight", "slay", "destroy", "overcome")) or is_imr_pro_b1
                                     so_text_lower = (so.get("text") or "").lower()
                                     requires_combat_or_delve = any(kw in so_text_lower for kw in ("survive", "defeat", "slay", "kill", "recover", "retrieve", "escape", "delve", "combat", "fight", "confront", "infiltrate"))
       
                                     if has_active_hostiles and requires_combat_or_delve:
                                         continue
-                                    if turn_count <= 1 and any(kw in so_text_lower for kw in ("survive", "recover the", "retrieve the", "slay the", "defeat the", "delve through")):
+                                    if turn_count <= 1 and not is_imr_pro_b1 and any(kw in so_text_lower for kw in ("survive", "recover the", "retrieve the", "slay the", "defeat the", "delve through")):
                                         continue
       
                                     if not is_combat or (is_combat_wp and outcome.get("_combat_resolved")):

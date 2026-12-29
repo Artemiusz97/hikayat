@@ -13,6 +13,19 @@ import {
   Swords,
 } from 'lucide-react';
 
+import {
+  GROUPED_WARD_CLUSTERS,
+  INT_PCT_STAT_KEYS,
+  RATIO_PCT_STAT_KEYS,
+  formatStatKeyHumanLabel,
+  isMagicEnabledScenario,
+  resolveCanonicalElement,
+  resolveElementLabel,
+  resolveEnchantmentLabel,
+  resolveGroupedWardLabel,
+  resolveQualityLabel,
+} from '../../../utils/equipmentLabels';
+
 export const CANONICAL_EQUIPMENT_SLOTS = [
   'Main Weapon',
   'Off-Hand Weapon',
@@ -513,7 +526,7 @@ function mergeNormalizedStatModifiers(meta) {
   return merged;
 }
 
-function parseRawStatDeltas(rawStatDeltas) {
+export function parseRawStatDeltas(rawStatDeltas) {
   if (!rawStatDeltas) return [];
   if (Array.isArray(rawStatDeltas)) {
     return rawStatDeltas
@@ -694,14 +707,17 @@ export function getStatDeltaRows(item, selectedSlot = null, equipment = {}) {
     new Set([...Object.keys(curMods), ...Object.keys(newMods)])
   ).sort();
   for (const k of allKeys) {
+    const kLow = String(k || '').trim().toLowerCase();
+    if (kLow.endsWith('_convert')) continue;
     const cVal = Number(curMods[k] || 0) || 0;
     const nVal = Number(newMods[k] || 0) || 0;
     if (cVal === 0 && nVal === 0) continue;
     const dVal = Math.round((nVal - cVal) * 100) / 100;
     if (dVal !== 0) {
       const fmt = (v) => (v > 0 ? `+${v}` : `${v}`);
+      const displayKey = /^[a-z]{1,4}$/.test(kLow) ? k.toUpperCase() : formatStatKeyHumanLabel(kLow);
       rows.push({
-        key: k.toUpperCase(),
+        key: displayKey,
         num: dVal,
         display: `${fmt(cVal)} → ${fmt(nVal)}`,
       });
@@ -911,4 +927,580 @@ export function canSwapWeaponHands(equipment = {}) {
   if (!main) return true;
   const mainHand = getWeaponHandedness(main);
   return mainHand !== '2H' && mainHand !== 'Versatile';
+}
+
+const WARD_BADGE_TONES = {
+  thermal_ward: 'cyan',
+  storm_ward: 'amber',
+  terra_ward: 'emerald',
+  hazard_ward: 'emerald',
+  astral_ward: 'violet',
+};
+
+const QUALITY_MOD_SLOTS = {
+  crude: 1,
+  worn: 1,
+  q1: 1,
+  standard: 1,
+  regular: 1,
+  q2: 1,
+  fine: 2,
+  high_quality: 2,
+  fine_wrought: 2,
+  q3: 2,
+  masterwork: 3,
+  q4: 3,
+};
+
+function mergeItemSources(item) {
+  if (!item || typeof item !== 'object') return {};
+  const parsed = parseItemEffectJson(item.effect) || {};
+  const inspectData =
+    item.inspect_data && typeof item.inspect_data === 'object' && !Array.isArray(item.inspect_data)
+      ? item.inspect_data
+      : {};
+  const innerMeta =
+    item.metadata && typeof item.metadata === 'object' && !Array.isArray(item.metadata)
+      ? item.metadata
+      : {};
+  return { ...parsed, ...inspectData, ...innerMeta, ...item };
+}
+
+function safeTranslate(t, key, fallback, options = {}) {
+  if (typeof t !== 'function') return fallback;
+  const out = t(key, { ...options, defaultValue: fallback });
+  return !out || out === key ? fallback : out;
+}
+
+export function formatGroupedWardBadge(wardKey, value, t = null) {
+  const norm = String(wardKey || '').trim().toLowerCase();
+  const num = Number(value);
+  if (!norm || !Number.isFinite(num) || num === 0) return null;
+  const rounded = Math.round(num);
+  const sign = rounded > 0 ? `+${rounded}` : `${rounded}`;
+  const labelText = resolveGroupedWardLabel(t, norm);
+  return {
+    key: `ward_${norm}`,
+    wardKey: norm,
+    value: rounded,
+    label: `${sign}% ${labelText}`,
+    tone: WARD_BADGE_TONES[norm] || 'cyan',
+  };
+}
+
+export function extractModSlotSummary(item) {
+  if (!item || typeof item !== 'object') {
+    return { used: 0, max: 0, eligible: false, installed: [] };
+  }
+  const meta = mergeItemSources(item);
+  const rawSlots =
+    (item.mod_slots && typeof item.mod_slots === 'object' ? item.mod_slots : null) ||
+    (item.inspect_data?.mod_slots && typeof item.inspect_data.mod_slots === 'object'
+      ? item.inspect_data.mod_slots
+      : null) ||
+    (item.metadata?.mod_slots && typeof item.metadata.mod_slots === 'object'
+      ? item.metadata.mod_slots
+      : null);
+  const rawComponents =
+    (meta.components && typeof meta.components === 'object' ? meta.components : null) || {};
+  const rawInstalled = Array.isArray(rawSlots?.installed)
+    ? rawSlots.installed
+    : Array.isArray(rawComponents.mods)
+      ? rawComponents.mods
+      : [];
+
+  const installed = rawInstalled
+    .filter((rec) => rec && typeof rec === 'object')
+    .map((rec) => {
+      const installedCost = Math.max(0, Number(rec.installed_cost || 0) || 0);
+      const refund =
+        rec.refund_on_remove !== undefined && rec.refund_on_remove !== null
+          ? Math.max(0, Number(rec.refund_on_remove) || 0)
+          : Math.round(installedCost * 0.5);
+      return {
+        ...rec,
+        mod_id: String(rec.mod_id || ''),
+        mount_group: String(rec.mount_group || ''),
+        name_key: String(rec.name_key || (rec.mod_id ? `mods.${rec.mod_id}` : '')),
+        tier: Number(rec.tier || 1),
+        installed_cost: installedCost,
+        refund_on_remove: refund,
+        deltas: rec.deltas && typeof rec.deltas === 'object' ? rec.deltas : {},
+      };
+    });
+
+  const eligible = Boolean(rawSlots?.eligible);
+  const qKey = String(meta.quality_tier || 'standard')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  const capByQ = QUALITY_MOD_SLOTS[qKey] || 1;
+  const maxRaw = Number(rawSlots?.max);
+  const max = Number.isFinite(maxRaw) && maxRaw >= 0
+    ? Math.max(maxRaw, installed.length)
+    : eligible
+      ? Math.max(capByQ, installed.length)
+      : installed.length;
+
+  return {
+    used: installed.length,
+    max,
+    eligible,
+    installed,
+  };
+}
+
+export function extractGearPassivesAndCurse(item, t = null, _scenario = null) {
+  if (!item || typeof item !== 'object') {
+    return {
+      signaturePassive: null,
+      anomalousPassives: [],
+      grantedSpell: null,
+      cursedDrawback: null,
+      isCursed: false,
+      isPurifiedRelic: false,
+    };
+  }
+  const meta = mergeItemSources(item);
+  const pickObject = (key) => {
+    for (const src of [item, item.inspect_data, item.metadata, meta]) {
+      if (src && typeof src === 'object' && src[key] && typeof src[key] === 'object' && !Array.isArray(src[key])) {
+        return src[key];
+      }
+    }
+    return null;
+  };
+  const pickArray = (key) => {
+    for (const src of [item, item.inspect_data, item.metadata, meta]) {
+      if (src && typeof src === 'object' && Array.isArray(src[key]) && src[key].length > 0) {
+        return src[key];
+      }
+    }
+    return [];
+  };
+
+  const signaturePassive = pickObject('signature_passive');
+  const anomalousPassives = pickArray('anomalous_passives').filter(
+    (entry) => entry && typeof entry === 'object'
+  );
+  const grantedSpell = pickObject('granted_spell');
+  const cursedDrawback = pickObject('cursed_drawback');
+  const isCursed = Boolean(
+    item.is_cursed ||
+      item.is_cursed_relic ||
+      meta.is_cursed ||
+      meta.is_cursed_relic ||
+      cursedDrawback
+  );
+  const isPurifiedRelic = Boolean(
+    item.is_purified_relic || meta.is_purified_relic || item.inspect_data?.is_purified_relic
+  );
+
+  const normalizedCurse = cursedDrawback
+    ? {
+        ...cursedDrawback,
+        label:
+          String(cursedDrawback.label || '').trim() ||
+          safeTranslate(t, 'equipment.cursed_relic', 'Cursed Relic'),
+      }
+    : isCursed
+      ? { label: safeTranslate(t, 'equipment.cursed_relic', 'Cursed Relic') }
+      : null;
+
+  return {
+    signaturePassive,
+    anomalousPassives,
+    grantedSpell,
+    cursedDrawback: normalizedCurse,
+    isCursed,
+    isPurifiedRelic,
+  };
+}
+
+export function extractEquipmentDetailBadges(item, t, scenario = null) {
+  if (!item || typeof item !== 'object') return [];
+  const parsed = parseItemEffectJson(item.effect) || {};
+  const innerMeta =
+    item.metadata && typeof item.metadata === 'object' && !Array.isArray(item.metadata)
+      ? item.metadata
+      : {};
+  const meta = mergeItemSources(item);
+  const traits =
+    (item.traits && typeof item.traits === 'object' ? item.traits : null) ||
+    (innerMeta.traits && typeof innerMeta.traits === 'object' ? innerMeta.traits : null) ||
+    (parsed.traits && typeof parsed.traits === 'object' ? parsed.traits : {});
+  const badges = [];
+  const seen = new Set();
+  const push = (key, label, tone) => {
+    if (!label || seen.has(key)) return;
+    seen.add(key);
+    badges.push({ key, label, tone });
+  };
+
+  if (meta.quality_tier || meta.quality_name) {
+    push('quality', resolveQualityLabel(t, meta, scenario), 'amber');
+  }
+
+  const magicEnabled = isMagicEnabledScenario(scenario);
+  if (magicEnabled && (meta.enchantment_tier || meta.enchantment_name)) {
+    push('enchantment', resolveEnchantmentLabel(t, meta, scenario), 'violet');
+  }
+
+  const damageModel = String(meta.damage_model || traits.damage_model || '').trim().toLowerCase();
+  const projDmg = meta.projectile_damage ?? parsed.projectile_damage;
+  const multVal = meta.multiplier ?? parsed.multiplier;
+  if (damageModel === 'projectile_flat' || (damageModel === 'draw_hybrid' && projDmg != null)) {
+    if (projDmg != null) {
+      push(
+        'projectile_base',
+        `${t ? t('equipment.projectile_base', 'Projectile Base') : 'Projectile Base'}: ${projDmg}`,
+        'cyan'
+      );
+    }
+  } else if (
+    damageModel === 'melee_mult' &&
+    multVal != null &&
+    Number.isFinite(Number(multVal))
+  ) {
+    push(
+      'melee_mult',
+      `${t ? t('equipment.melee_mult', 'Melee Multiplier') : 'Melee Multiplier'}: ${Number(multVal).toFixed(2)}x`,
+      'cyan'
+    );
+  }
+
+  const emittedConvertCanonical = new Set();
+  const convPct = Number(meta.elem_convert_pct || 0);
+  const convType = String(meta.elem_convert_type || '').trim().toLowerCase();
+  if (Number.isFinite(convPct) && convPct > 0 && convType) {
+    const pct = Math.abs(convPct) <= 1 ? Math.round(convPct * 100) : Math.round(convPct);
+    const canonConv = resolveCanonicalElement(convType);
+    emittedConvertCanonical.add(canonConv);
+    push(
+      `convert_${canonConv}`,
+      `${pct}% ${resolveElementLabel(t, convType, scenario)}`,
+      'amber'
+    );
+  }
+
+  const modSlots = extractModSlotSummary(item);
+  const rawMods = {
+    ...(parsed.stat_modifiers && typeof parsed.stat_modifiers === 'object' ? parsed.stat_modifiers : {}),
+    ...(innerMeta.stat_modifiers && typeof innerMeta.stat_modifiers === 'object' ? innerMeta.stat_modifiers : {}),
+    ...(item.inspect_data?.stat_modifiers && typeof item.inspect_data.stat_modifiers === 'object'
+      ? item.inspect_data.stat_modifiers
+      : {}),
+    ...(item.stat_modifiers && typeof item.stat_modifiers === 'object' ? item.stat_modifiers : {}),
+  };
+  let modInit = 0;
+  let modMagicDt = 0;
+  let modCrit = 0;
+  let modBlock = 0;
+  let modMpRegen = 0;
+  for (const modRec of modSlots.installed) {
+    const md = modRec.deltas || {};
+    modInit += Number(md.init_mod || 0) || 0;
+    modMagicDt += Number(md.magic_dt || 0) || 0;
+    modCrit += Number(md.crit || 0) || 0;
+    modBlock += Number(md.block_chance || 0) || 0;
+    modMpRegen += Number(md.mp_regen || 0) || 0;
+  }
+
+  const baseCrit = Number(meta.crit_bonus ?? rawMods.crit_bonus ?? 0) || 0;
+  const totalCrit = Math.round((baseCrit + (Number(rawMods.crit || 0) || 0) + modCrit) * 10) / 10;
+  if (totalCrit !== 0) {
+    push('crit_bonus', `${totalCrit > 0 ? `+${totalCrit}` : totalCrit}% Crit`, 'amber');
+  }
+
+  const rawInitMod =
+    rawMods.init_mod !== undefined && rawMods.init_mod !== null
+      ? Number(rawMods.init_mod)
+      : rawMods.init !== undefined && rawMods.init !== null
+        ? Number(rawMods.init)
+        : rawMods.initiative !== undefined && rawMods.initiative !== null
+          ? Number(rawMods.initiative)
+          : meta.init_mod !== undefined && meta.init_mod !== null
+            ? Number(meta.init_mod)
+            : 0;
+  const totalInit = Math.round((Number.isFinite(rawInitMod) ? rawInitMod : 0) + modInit);
+  if (totalInit !== 0) {
+    push('init_mod', `${totalInit > 0 ? `+${totalInit}` : totalInit} INIT`, 'sky');
+  }
+
+  const isV2Dt = String(meta.dt_model || '').trim().toLowerCase() === 'additive_v2';
+  const hasExplicitMagicDt =
+    meta.base_magic_dt !== undefined && meta.base_magic_dt !== null
+      ? true
+      : meta.magic_dt !== undefined && meta.magic_dt !== null
+        ? true
+        : meta.type_dt?.magical !== undefined && meta.type_dt?.magical !== null;
+  const baseMagicDt = Number(meta.base_magic_dt ?? meta.magic_dt ?? meta.type_dt?.magical ?? 0) || 0;
+  const rawMagicDtMod = Number(rawMods.magic_dt || 0) || 0;
+  const totalMagicDt = Math.round(
+    (isV2Dt || !hasExplicitMagicDt ? baseMagicDt + rawMagicDtMod : baseMagicDt) + modMagicDt
+  );
+  if (totalMagicDt !== 0) {
+    push('magic_dt', `${totalMagicDt > 0 ? `+${totalMagicDt}` : totalMagicDt} Magic DT`, 'cyan');
+  }
+
+  const baseBlock = Number(meta.block_chance ?? rawMods.block_chance ?? rawMods.block ?? 0) || 0;
+  const totalBlock = Math.round((baseBlock + modBlock) * 10) / 10;
+  if (totalBlock !== 0) {
+    push('block_chance', `${totalBlock > 0 ? `+${totalBlock}` : totalBlock}% Block`, 'cyan');
+  }
+
+  const baseMpRegen = Number(rawMods.mp_regen ?? meta.mp_regen ?? 0) || 0;
+  const totalMpRegen = Math.round(baseMpRegen + modMpRegen);
+  if (totalMpRegen !== 0) {
+    push('mp_regen', `${totalMpRegen > 0 ? `+${totalMpRegen}` : totalMpRegen} MP Regen`, 'sky');
+  }
+
+  const statMods = mergeNormalizedStatModifiers(meta);
+  const rawGroupedWards =
+    (item.grouped_wards && typeof item.grouped_wards === 'object' ? item.grouped_wards : null) ||
+    (item.inspect_data?.grouped_wards && typeof item.inspect_data.grouped_wards === 'object'
+      ? item.inspect_data.grouped_wards
+      : null) ||
+    (meta.grouped_wards && typeof meta.grouped_wards === 'object' ? meta.grouped_wards : null) ||
+    {};
+
+  for (const modRec of modSlots.installed) {
+    const md = modRec.deltas || {};
+    for (const [mdKey, mdVal] of Object.entries(md)) {
+      const low = String(mdKey || '').trim().toLowerCase();
+      if (!low.endsWith('_convert')) continue;
+      const rawEl = low.slice(0, -'_convert'.length);
+      const canonEl = resolveCanonicalElement(rawEl);
+      const num = Number(mdVal);
+      if (emittedConvertCanonical.has(canonEl) || !Number.isFinite(num) || num <= 0) continue;
+      emittedConvertCanonical.add(canonEl);
+      const pct = Math.abs(num) <= 1 ? Math.round(num * 100) : Math.round(num);
+      push(`convert_${canonEl}`, `${pct}% ${resolveElementLabel(t, rawEl, scenario)}`, 'amber');
+    }
+  }
+
+  const rawElement = String(meta.element || '').trim().toLowerCase();
+  if (rawElement) {
+    const canonEl = resolveCanonicalElement(rawElement);
+    if (!emittedConvertCanonical.has(canonEl)) {
+      push('element', resolveElementLabel(t, rawElement, scenario), 'sky');
+    }
+  }
+
+  const emittedWardKeys = new Set();
+  for (const wardKey of Object.keys(GROUPED_WARD_CLUSTERS)) {
+    const hasExplicitWard = Object.prototype.hasOwnProperty.call(rawGroupedWards, wardKey);
+    const wardVal = hasExplicitWard ? rawGroupedWards[wardKey] : statMods[wardKey];
+    const wardBadge = formatGroupedWardBadge(wardKey, wardVal, t);
+    if (wardBadge) {
+      emittedWardKeys.add(wardKey);
+      push(wardBadge.key, wardBadge.label, wardBadge.tone);
+    }
+  }
+
+  for (const [mk, mv] of Object.entries(statMods)) {
+    const mkLow = String(mk || '').trim().toLowerCase();
+    if (!mv || EQUIPMENT_SKIP_MOD_KEYS.has(mkLow) || emittedWardKeys.has(mkLow)) continue;
+    if (mkLow.endsWith('_convert')) {
+      const rawEl = mkLow.slice(0, -'_convert'.length);
+      const canonEl = resolveCanonicalElement(rawEl);
+      if (emittedConvertCanonical.has(canonEl)) continue;
+      const num = Number(mv);
+      if (!Number.isFinite(num) || num === 0) continue;
+      emittedConvertCanonical.add(canonEl);
+      const pct = Math.abs(num) <= 1 ? Math.round(num * 100) : Math.round(num);
+      push(`convert_${canonEl}`, `${pct}% ${resolveElementLabel(t, rawEl, scenario)}`, 'amber');
+      continue;
+    }
+    if (mkLow === 'elemental_amp' && mv && typeof mv === 'object') {
+      for (const [ampEl, ampVal] of Object.entries(mv)) {
+        const num = Number(ampVal);
+        if (!Number.isFinite(num) || num === 0) continue;
+        const pct = Math.abs(num) <= 1 ? Math.round(num * 100) : Math.round(num);
+        push(
+          `elem_amp_${resolveCanonicalElement(ampEl)}`,
+          `${pct > 0 ? `+${pct}` : pct}% ${resolveElementLabel(t, ampEl, scenario)} Amp`,
+          'violet'
+        );
+      }
+      continue;
+    }
+    const num = Number(mv);
+    if (!Number.isFinite(num) || num === 0) continue;
+    const label = formatStatKeyHumanLabel(mkLow, t, scenario);
+    if (mkLow === 'blind_immune' || mkLow === 'gas_immune') {
+      push(`stat_${mkLow}`, label, 'cyan');
+    } else if (mkLow === 'status_duration') {
+      push(`stat_${mkLow}`, `${num > 0 ? `+${Math.round(num)}` : Math.round(num)}t ${label}`, 'cyan');
+    } else if (RATIO_PCT_STAT_KEYS.has(mkLow)) {
+      const pct = Math.abs(num) <= 1 ? Math.round(num * 100) : Math.round(num);
+      push(`stat_${mkLow}`, `${pct > 0 ? `+${pct}` : pct}% ${label}`, 'cyan');
+    } else if (INT_PCT_STAT_KEYS.has(mkLow) || mkLow.endsWith('_res') || mkLow.endsWith('_ward')) {
+      const rounded = Math.round(num);
+      push(`stat_${mkLow}`, `${rounded > 0 ? `+${rounded}` : rounded}% ${label}`, 'teal');
+    } else {
+      push(`stat_${mkLow}`, `${num > 0 ? `+${num}` : num} ${label}`, 'slate');
+    }
+  }
+
+  if ((modSlots.eligible && modSlots.max > 0) || modSlots.used > 0) {
+    push(
+      'mod_slots',
+      safeTranslate(
+        t,
+        'equipment.mod_slots',
+        `Mods ${modSlots.used}/${modSlots.max}`,
+        { used: modSlots.used, max: modSlots.max }
+      ),
+      'cyan'
+    );
+  }
+
+  const gearPC = extractGearPassivesAndCurse(item, t, scenario);
+  if (gearPC.grantedSpell?.name) {
+    const spPrefix = safeTranslate(t, 'equipment.granted_spell', 'Granted Spell');
+    push('granted_spell', `${spPrefix}: ${gearPC.grantedSpell.name}`, 'sky');
+  }
+  if (gearPC.signaturePassive) {
+    const sigName = String(gearPC.signaturePassive.name || '').trim();
+    if (sigName) {
+      const sigPrefix = safeTranslate(t, 'equipment.signature_passive', 'Signature Passive');
+      push('signature_passive', `${sigPrefix}: ${sigName}`, 'violet');
+    }
+  }
+  gearPC.anomalousPassives.forEach((pEntry, idx) => {
+    const pLabel = String(pEntry?.label || '').trim();
+    if (pLabel) {
+      push(`anomalous_passive_${idx}`, pLabel, 'purple');
+    }
+  });
+  if (gearPC.isPurifiedRelic) {
+    push('purified_relic', safeTranslate(t, 'equipment.purified_relic', 'Purified Relic'), 'emerald');
+  }
+  if (gearPC.isCursed && gearPC.cursedDrawback) {
+    push('cursed_drawback', gearPC.cursedDrawback.label, 'rose');
+  }
+
+  const stealth =
+    (meta.stealth_profile && typeof meta.stealth_profile === 'object'
+      ? meta.stealth_profile
+      : null) ||
+    (parsed.stealth_profile && typeof parsed.stealth_profile === 'object'
+      ? parsed.stealth_profile
+      : null);
+  if (stealth) {
+    if (stealth.noise !== undefined && stealth.noise !== null) {
+      push(
+        'noise',
+        `${t ? t('equipment.noise', 'Noise') : 'Noise'}: ${stealth.noise}`,
+        'slate'
+      );
+    }
+    if (stealth.concealment !== undefined && stealth.concealment !== null && Number(stealth.concealment) !== 0) {
+      const cVal = Number(stealth.concealment);
+      push(
+        'concealment',
+        `${t ? t('equipment.concealment', 'Concealment') : 'Concealment'}: ${cVal > 0 ? `+${cVal}` : cVal}`,
+        cVal > 0 ? 'emerald' : 'amber'
+      );
+    }
+  }
+
+  const thermal =
+    (meta.thermal_profile && typeof meta.thermal_profile === 'object'
+      ? meta.thermal_profile
+      : null) ||
+    (parsed.thermal_profile && typeof parsed.thermal_profile === 'object'
+      ? parsed.thermal_profile
+      : null);
+  if (thermal) {
+    if (Number(thermal.insulation || 0) >= 1) {
+      push(
+        'thermal_insulated',
+        t ? t('equipment.thermal_insulated', 'Insulated') : 'Insulated',
+        'cyan'
+      );
+    }
+    if (Number(thermal.breathability || 0) >= 1) {
+      push(
+        'thermal_breathable',
+        t ? t('equipment.thermal_breathable', 'Breathable') : 'Breathable',
+        'emerald'
+      );
+    }
+    if (thermal.waterproof) {
+      push(
+        'thermal_rainproof',
+        t ? t('equipment.thermal_rainproof', 'Rainproof') : 'Rainproof',
+        'sky'
+      );
+    }
+    if (thermal.hazard_seal) {
+      push(
+        'thermal_hazard_seal',
+        t ? t('equipment.thermal_hazard_seal', 'Hazard Sealed') : 'Hazard Sealed',
+        'amber'
+      );
+    }
+  }
+
+  const social =
+    (meta.social_profile && typeof meta.social_profile === 'object'
+      ? meta.social_profile
+      : null) ||
+    (parsed.social_profile && typeof parsed.social_profile === 'object'
+      ? parsed.social_profile
+      : null);
+  if (social) {
+    const vis = String(social.visibility || '').trim().toLowerCase();
+    if (vis === 'concealable' || vis === 'overt_light' || vis === 'overt_heavy') {
+      const visFallback =
+        vis === 'concealable'
+          ? 'Concealable'
+          : vis === 'overt_light'
+            ? 'Overt (Light)'
+            : 'Overt (Heavy)';
+      push(
+        'visibility',
+        t ? t(`equipment.visibility_${vis}`, visFallback) : visFallback,
+        vis === 'overt_heavy' ? 'rose' : 'slate'
+      );
+    }
+    const styleVal = String(social.style || social.cut_style || '').trim();
+    if (styleVal) {
+      const prettyStyle = styleVal
+        .replace(/_/g, ' ')
+        .replace(/\b\w/g, (ch) => ch.toUpperCase());
+      push(
+        'style',
+        `${t ? t('equipment.style', 'Style') : 'Style'}: ${prettyStyle}`,
+        'pink'
+      );
+    }
+  }
+
+  const uTags = Array.isArray(meta.utility_tags)
+    ? meta.utility_tags
+    : Array.isArray(parsed.utility_tags)
+      ? parsed.utility_tags
+      : [];
+  for (const rawTag of uTags) {
+    const tagStr = String(rawTag || '').trim();
+    if (tagStr === 'study_focus') {
+      push(
+        'study_focus',
+        t ? t('equipment.study_focus', 'Study Focus') : 'Study Focus',
+        'sky'
+      );
+    } else if (tagStr.startsWith('carry_bonus:')) {
+      const bonus = tagStr.slice('carry_bonus:'.length);
+      push(
+        'carry_bonus',
+        `${t ? t('equipment.carry_bonus', 'Carry Bonus') : 'Carry Bonus'}: +${bonus}`,
+        'emerald'
+      );
+    }
+  }
+
+  return badges;
 }

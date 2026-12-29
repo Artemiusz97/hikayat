@@ -1,0 +1,280 @@
+{
+  "include": [
+    "anomalous_incursions"
+  ],
+  "hooks": [
+    {
+      "id": "nsfw_anom_velvet_champagne",
+      "title": "Velvet Mirage Champagne Suite",
+      "teaser": "Soundproof velvet drapes seal out the club bass as amber bottle-glow lingers between you and an off-duty operative.",
+      "preview_location": "Private Champagne Suite",
+      "locales": {
+        "pl": {
+          "title": "Apartament Szampański Velvet Mirage",
+          "teaser": "Dźwiękoszczelne aksamitne kotary tłumią klubowy bas, gdy ciepłe światło rozświetla kameralny wieczór.",
+          "preview_location": "Prywatny Apartament Szampański"
+        },
+        "ms": {
+          "title": "Suite Champagne Velvet Mirage",
+          "teaser": "Tirai baldu kalis bunyi meredam dentuman kelab ketika cahaya ambar menemani perbualan peribadi selepas tugas.",
+          "preview_location": "Suite Champagne Peribadi"
+        },
+        "de": {
+          "title": "Champagner-Suite im Velvet Mirage",
+          "teaser": "Schalldichte Samtvorhänge schlucken den Clubbass, während warmes Licht den diskreten Abend rahmt.",
+          "preview_location": "Private Champagner-Suite"
+        },
+        "zh": {
+          "title": "绯绒幻景私人香槟套间",
+          "teaser": "厚重隔音天鹅绒帘隔绝了楼下低音，暖琥珀灯影下，卸下武装的同伴正与你举杯对坐。",
+          "preview_location": "私密隔音香槟套间"
+        }
+      },
+      "archetype": "hub_launchpad",
+      "mature_only": true,
+      "factions": [
+        "public_agency",
+        "private_agency_1",
+        "private_agency_2",
+        "monastic_order",
+        "cult_faction",
+        "clandestine_faction",
+        "freelancer"
+      ],
+      "location_node_id": "sub_velvet_champagne_room",
+      "starting_minute": 1320,
+      "weather_policy": "indoor_sheltered",
+      "holding_policy": "scene_prop",
+      "hook": "at 10:00 PM inside the soundproof private champagne suite of Velvet Mirage after hours as soft violet light reflects off crystal glassware and an off-duty colleague settles close across the plush booth",
+      "suggested_location": "Downtown ➔ Velvet Mirage Afterdark Club & Boutique ➔ Private Soundproofed Champagne Suite",
+      "directive": "Slow-Burn Romantic Launchpad (S0-S1): Discreet upscale afterdark privacy, unhurried chemistry, and adult social choices (linger over drinks, tease playfully, swap confidential gossip, or step deeper into the evening).",
+      "focal_point": "Sinking into the curved velvet sofa beside chilled crystal glasses under muted violet lamps",
+      "scheduled_roles": [
+        "Off-Duty Operative"
+      ],
+      "cast_slots": [
+        {
+          "source": "agent_roster",
+          "role_hint": "operative",
+          "stage_role": "dialogue_partner",
+          "fallback_role": "Off-Duty Operative",
+          "memory_fact": "Closed the soundproof velvet suite door behind both of you with a quiet smile.",
+          "emotional_tone": "warm"
+        }
+      ],
+      "social_seeds": {
+        "phone_sms": {
+          "sender_role": "partner",
+          "intent": "chat",
+          "target_slot_index": 0,
+          "template": "Suite is ours tonight at {location_leaf}. No shop talk unless you insist."
+        },
+        "initial_chemistry": {
+          "target_slot_index": 0,
+          "stage_floor": "S0",
+          "stage_cap": "S1",
+          "affinity_delta": 14,
+          "vibe_tag": "warm_tension",
+          "drive_kind": "flirt_closeness"
+        }
+      },
+      "initial_physical_state": {
+        "posture": "sitting",
+        "posture_qualifier": "on the curved velvet sofa",
+        "holding": "crystal champagne flute",
+        "stance": "Relaxed",
+        "composure": "composed",
+        "is_wet": 0
+      },
+      "starting_prop": {
+        "name": "Black-Lacquer VIP Suite Pass",
+        "item_type": "Key Item",
+        "kind": "key_item",
+        "effect": "An embossed private-club card allowing quiet after-hours entry to Velvet Mirage's soundproof suites"
+      },
+      "visual_cues": "upscale soundproof velvet champagne suite, muted violet and amber lighting, chilled crystal flutes, plush leather banquette, intimate evening atmosphere"
+    },
+    {
+      "id": "nsfw_anom_penthouse_afterhours",
+      "title": "Sky-High Penthouse Quarters",
+      "teaser": "Midnight city lights sprawl far below floor-to-ceiling glass while a quiet partner pours nightcaps in the private suite.",
+      "preview_location": "Executive Penthouse Suite",
+      "locales": {
+        "pl": {
+          "title": "Apartament w Chmurach po Godzinach",
+          "teaser": "Nocne światła miasta migoczą daleko za szklaną ścianą, gdy towarzysz nalewa drinki w prywatnym apartamencie.",
+          "preview_location": "Apartament Penthouse"
+        },
+        "ms": {
+          "title": "Suite Penthouse Tengah Malam",
+          "teaser": "Lampu kota terbentang di bawah dinding kaca tinggi sementara rakan menuang minuman malam di suite peribadi.",
+          "preview_location": "Suite Utama Penthouse"
+        },
+        "de": {
+          "title": "Penthouse-Suite über den Lichtern",
+          "teaser": "Mitternachtslichter glitzern tief unter Panoramaglas, während dein Partner in der privaten Suite Drinks einschenkt.",
+          "preview_location": "Executive-Penthouse-Suite"
+        },
+        "zh": {
+          "title": "云端顶层私密套房",
+          "teaser": "整面落地窗外城市灯火铺展至天际，静谧的顶层套房里，卸下防备的同伴正缓缓斟满夜酒。",
+          "preview_location": "行政顶层主套房"
+        }
+      },
+      "archetype": "hub_launchpad",
+      "mature_only": true,
+      "factions": [
+        "public_agency",
+        "private_agency_1",
+        "private_agency_2",
+        "monastic_order",
+        "cult_faction",
+        "clandestine_faction",
+        "freelancer"
+      ],
+      "location_node_id": "sub_sky_penthouse_suite",
+      "starting_minute": 1350,
+      "weather_policy": "indoor_sheltered",
+      "holding_policy": "scene_prop",
+      "hook": "at 10:30 PM inside the hushed executive penthouse master suite high above the glowing skyline as a trusted colleague leaves work dossiers aside and steps closer to the window bar",
+      "suggested_location": "Sovereign Hills & Sky-Estates ➔ Highland Sky-High Penthouse Lounge ➔ Executive Penthouse Master Suite",
+      "directive": "Slow-Burn Romantic Launchpad (S0-S1): High-rise quiet privacy, skyline reflections, low-lit warmth, and respectful slow-burn choices to flirt, unwind, or explore closer trust.",
+      "focal_point": "Standing by the panoramic floor-to-ceiling window above glittering midnight traffic",
+      "scheduled_roles": [
+        "Trusted Partner"
+      ],
+      "cast_slots": [
+        {
+          "source": "agent_roster",
+          "role_hint": "field agent",
+          "stage_role": "dialogue_partner",
+          "fallback_role": "Trusted Partner",
+          "memory_fact": "Left the briefing tablet face-down on the marble counter to unwind by the skyline.",
+          "emotional_tone": "warm"
+        }
+      ],
+      "social_seeds": {
+        "phone_sms": {
+          "sender_role": "partner",
+          "intent": "chat",
+          "target_slot_index": 0,
+          "template": "Keycard cleared for {location_leaf}. Come up when you're off shift."
+        },
+        "initial_chemistry": {
+          "target_slot_index": 0,
+          "stage_floor": "S0",
+          "stage_cap": "S1",
+          "affinity_delta": 14,
+          "vibe_tag": "warm_tension",
+          "drive_kind": "flirt_closeness"
+        }
+      },
+      "initial_physical_state": {
+        "posture": "standing",
+        "posture_qualifier": "by the panoramic glass window",
+        "holding": "lowball glass of amber spirit",
+        "stance": "Relaxed",
+        "composure": "composed",
+        "is_wet": 0
+      },
+      "starting_prop": {
+        "name": "Penthouse Guest Keycard",
+        "item_type": "Key Item",
+        "kind": "key_item",
+        "effect": "A brushed-gold elevator pass keyed exclusively to the executive penthouse floor"
+      },
+      "visual_cues": "luxury high-rise penthouse suite at night, sweeping city skyline through floor-to-ceiling windows, dim warm floor lamps, marble bar counter, quiet intimate atmosphere"
+    },
+    {
+      "id": "nsfw_anom_solarium_reprieve",
+      "title": "Rooftop Solarium Reprieve",
+      "teaser": "Evening air moves through glass greenery above the quiet hospital wing where a specialist finally catches their breath beside you.",
+      "preview_location": "Rooftop Rehabilitation Solarium",
+      "locales": {
+        "pl": {
+          "title": "Wytchnienie w Ogrodzie na Dachu",
+          "teaser": "Wieczorne powietrze muska zieleń szklanego tarasu nad cichym skrzydłem szpitala, gdzie odpoczywa znajomy specjalista.",
+          "preview_location": "Słoneczny Ogród na Dachu"
+        },
+        "ms": {
+          "title": "Rehat Solarium Bumbung",
+          "teaser": "Angin malam berhembus di antara tumbuhan kaca di atas wad tenang tempat seorang pakar berehat di sisimu.",
+          "preview_location": "Solarium Pemulihan Bumbung"
+        },
+        "de": {
+          "title": "Ruhe im Dach-Solarium",
+          "teaser": "Abendluft streicht durch das Grün der ruhigen Dachterrasse, auf der ein Kollege endlich neben dir durchatmet.",
+          "preview_location": "Dach-Solarium der Klinik"
+        },
+        "zh": {
+          "title": "屋顶花房晚间小憩",
+          "teaser": "晚风穿过安静医院顶层的玻璃花房，刚结束轮值的专员坐在藤椅旁与你低声闲聊。",
+          "preview_location": "屋顶康复玻璃花房"
+        }
+      },
+      "archetype": "hub_launchpad",
+      "mature_only": true,
+      "factions": [
+        "public_agency",
+        "private_agency_1",
+        "private_agency_2",
+        "monastic_order",
+        "cult_faction",
+        "clandestine_faction",
+        "freelancer"
+      ],
+      "location_node_id": "sub_hosp_rooftop_solarium",
+      "starting_minute": 1120,
+      "weather_policy": "live",
+      "holding_policy": "scene_prop",
+      "hook": "at 06:40 PM inside the breezy rooftop solarium overlooking the quiet city center as warm potted lanterns glow among glass-framed ferns and a specialist rests close beside you off shift",
+      "suggested_location": "City Center ➔ General Hospital & Medical Center ➔ Inpatient Recovery Wards ➔ Breezy Rooftop Rehabilitation Solarium",
+      "directive": "Slow-Burn Romantic Launchpad (S0-S1): Calm rooftop sanctuary after tense field duty, tender warmth, and low-pressure choices to open up, share a quiet moment, or plan dinner together.",
+      "focal_point": "Resting on the wicker garden sofa amid glowing ferns and warm twilight glass",
+      "scheduled_roles": [
+        "Recovery Specialist"
+      ],
+      "cast_slots": [
+        {
+          "source": "agent_roster",
+          "role_hint": "specialist",
+          "stage_role": "dialogue_partner",
+          "fallback_role": "Recovery Specialist",
+          "memory_fact": "Brought two warm cups up to the rooftop solarium once the ward finally quieted down.",
+          "emotional_tone": "warm"
+        }
+      ],
+      "social_seeds": {
+        "phone_sms": {
+          "sender_role": "specialist",
+          "intent": "chat",
+          "target_slot_index": 0,
+          "template": "Took a breather up at {location_leaf}. Quietest corner in the whole city."
+        },
+        "initial_chemistry": {
+          "target_slot_index": 0,
+          "stage_floor": "S0",
+          "stage_cap": "S1",
+          "affinity_delta": 12,
+          "vibe_tag": "warm",
+          "drive_kind": "flirt_closeness"
+        }
+      },
+      "initial_physical_state": {
+        "posture": "sitting",
+        "posture_qualifier": "on the cushioned wicker sofa",
+        "holding": "warm paper teacup",
+        "stance": "Relaxed",
+        "composure": "composed",
+        "is_wet": 0
+      },
+      "starting_prop": {
+        "name": "Tin of Herbal Chamomile Tea",
+        "item_type": "misc",
+        "kind": "portable_prop",
+        "effect": "A brushed metal tin of soothing mountain chamomile shared between night-shift operatives"
+      },
+      "visual_cues": "secluded glass rooftop solarium at dusk, hanging ferns and potted greenery, warm string lanterns, wicker garden sofa, calm skyline backdrop"
+    }
+  ]
+}

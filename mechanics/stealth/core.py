@@ -10,7 +10,7 @@ truth directives for LLM narration.
 from contextlib import nullcontext
 from collections.abc import Mapping
 import re
-from typing import Dict, Any, Optional, List, Tuple
+from typing import Dict, Any, Optional, List, Sequence, Tuple
 
 import db
 
@@ -25,6 +25,8 @@ from mechanics.stealth.alert_tracker import (
     get_alert_badge_data,
 )
 from mechanics.stealth.formulas import (
+    _extract_intrinsic_per_from_entity,
+    _has_substantive_per_metadata,
     filter_equipped_stealth_items,
     calculate_opposed_stealth_odds,
     resolve_opposed_stealth_check,
@@ -887,6 +889,7 @@ def resolve_distraction_action(
         }
 
     target_per = resolve_scene_target_per(session)
+    target_statuses = _resolve_scene_target_statuses(session)
     actor_stats = actor_char.get("stats") or actor_char
     luck = int(actor_stats.get("LUK", actor_stats.get("luk", 3)) or 3)
     weather_mods, season_key = _resolve_session_stealth_weather(session, user_id=eff_uid, actor_char=actor_char)
@@ -905,6 +908,7 @@ def resolve_distraction_action(
         dc_modifier=2,
         weather_modifiers=weather_mods,
         season=season_key,
+        target_statuses=target_statuses,
     )
 
     if check_res.succeeded:
@@ -950,55 +954,56 @@ def resolve_scene_target_per(
 ) -> int:
     """
     Deterministically resolves the opposing sentry/NPC Perception stat from target_entity,
-    nearby_enemies, current_npcs, or restricted node security tier.
+    nearby_enemies, current_npcs (using procedural intrinsic PER), or restricted node security tier.
     """
-    if isinstance(target_entity, dict):
-        t_stats = target_entity.get("stats") if isinstance(target_entity.get("stats"), dict) else target_entity
-        for k in ("PER", "per", "per_"):
-            if k in t_stats and t_stats[k] is not None:
-                try:
-                    return max(1, int(t_stats[k]))
-                except (TypeError, ValueError):
-                    pass
+    w_seed = int(session.get("world_seed") or session.get("id") or 0) if isinstance(session, Mapping) else 0
+    scen_val = str(session.get("scenario") or "fantasy") if isinstance(session, Mapping) else "fantasy"
+
+    if isinstance(target_entity, dict) and _has_substantive_per_metadata(target_entity):
+        return _extract_intrinsic_per_from_entity(target_entity, world_seed=w_seed, scenario=scen_val)
 
     if not isinstance(session, dict):
+        if isinstance(target_entity, dict) and (target_entity.get("name") or target_entity.get("npc_id")):
+            return _extract_intrinsic_per_from_entity(target_entity, world_seed=w_seed, scenario=scen_val)
         return 3
 
-    t_low = str(target_name or (target_entity.get("name") if isinstance(target_entity, dict) else "") or "").strip().lower()
+    t_low = str(
+        target_name
+        or (target_entity.get("name") if isinstance(target_entity, dict) else "")
+        or (target_entity.get("npc_id") if isinstance(target_entity, dict) else "")
+        or ""
+    ).strip().lower()
+
+    def _matches_target_name(cand: Mapping[str, Any]) -> bool:
+        c_name = str(cand.get("name") or "").strip().lower()
+        c_id = str(cand.get("npc_id") or "").strip().lower()
+        return bool(
+            (c_name and (t_low in c_name or c_name in t_low))
+            or (c_id and c_id == t_low)
+        )
 
     enemies = [e for e in (session.get("nearby_enemies") or session.get("monsters") or []) if isinstance(e, dict) and int(e.get("hp", 1) or 0) > 0]
+    npcs = [n for n in (session.get("current_npcs") or []) if isinstance(n, dict)]
+
     if t_low:
-        matched_e = next((e for e in enemies if t_low in str(e.get("name") or "").lower() or str(e.get("name") or "").lower() in t_low), None)
+        matched_e = next((e for e in enemies if _matches_target_name(e)), None)
         if matched_e:
-            e_stats = matched_e.get("stats") if isinstance(matched_e.get("stats"), dict) else matched_e
-            return max(1, int(e_stats.get("PER", e_stats.get("per", e_stats.get("per_", 4))) or 4))
+            return _extract_intrinsic_per_from_entity(matched_e, world_seed=w_seed, scenario=scen_val)
+        matched_n = next((n for n in npcs if _matches_target_name(n)), None)
+        if matched_n:
+            return _extract_intrinsic_per_from_entity(matched_n, world_seed=w_seed, scenario=scen_val)
 
     if enemies:
-        best_per = 3
-        for e in enemies:
-            e_stats = e.get("stats") if isinstance(e.get("stats"), dict) else e
-            val = int(e_stats.get("PER", e_stats.get("per", e_stats.get("per_", 3))) or 3)
-            if val > best_per:
-                best_per = val
-        return best_per
+        return max(
+            _extract_intrinsic_per_from_entity(e, world_seed=w_seed, scenario=scen_val)
+            for e in enemies
+        )
 
-    npcs = [n for n in (session.get("current_npcs") or []) if isinstance(n, dict)]
-    if t_low:
-        matched_n = next((n for n in npcs if t_low in str(n.get("name") or "").lower() or str(n.get("name") or "").lower() in t_low), None)
-        if matched_n:
-            n_stats = matched_n.get("stats") if isinstance(matched_n.get("stats"), dict) else matched_n
-            for k in ("PER", "per", "per_"):
-                if k in n_stats and n_stats[k] is not None:
-                    return max(1, int(n_stats[k]))
-            role_txt = str(matched_n.get("role") or matched_n.get("occupation") or "").lower()
-            if any(w in role_txt for w in ("guard", "sentry", "captain", "warden", "detective", "security", "officer", "assassin", "scout", "ranger", "teacher", "prefect")):
-                return 5
-            return 3
-
-    for n in npcs:
-        role_txt = str(n.get("role") or n.get("occupation") or "").lower()
-        if any(w in role_txt for w in ("guard", "sentry", "captain", "warden", "security", "officer", "watchman", "patrol", "prefect", "hall monitor")):
-            return 5
+    if npcs:
+        return max(
+            _extract_intrinsic_per_from_entity(n, world_seed=w_seed, scenario=scen_val)
+            for n in npcs
+        )
 
     loc_low = str(session.get("current_location") or "").lower()
     w_node = session.get("current_world_node") if isinstance(session.get("current_world_node"), dict) else {}
@@ -1151,6 +1156,72 @@ def _resolve_preview_stealth_dc_modifier(session: Optional[Dict[str, Any]]) -> i
     return max(0, min(4, total))
 
 
+def _extract_active_weapon_meta(
+    equipped_items: Optional[List[Dict[str, Any]]] = None,
+) -> Optional[Dict[str, Any]]:
+    """Return parsed metadata dict for the equipped Main Weapon, or None."""
+    active_items = filter_equipped_stealth_items(
+        list(equipped_items.values()) if isinstance(equipped_items, Mapping) else equipped_items
+    )
+    if not active_items:
+        return None
+    from mechanics.stealth.formulas import _extract_item_stealth_meta
+
+    for item in active_items:
+        meta = _extract_item_stealth_meta(item)
+        slot_raw = str(item.get("slot") or meta.get("slot") or "").strip().lower()
+        if slot_raw in ("main weapon", "main_weapon", "mainhand", "main hand"):
+            return meta or dict(item)
+    return None
+
+
+def _resolve_scene_target_statuses(
+    session: Optional[Dict[str, Any]],
+    target_entity: Optional[Dict[str, Any]] = None,
+    target_name: str = "",
+) -> Any:
+    """Resolve live status_effects for the opposing sentry/NPC from target_entity or scene rosters."""
+    if isinstance(target_entity, Mapping) and target_entity.get("status_effects"):
+        return target_entity.get("status_effects")
+    if not isinstance(session, Mapping):
+        return None
+    t_low = str(
+        target_name
+        or (target_entity.get("name") if isinstance(target_entity, Mapping) else "")
+        or ""
+    ).strip().lower()
+    if not t_low:
+        return None
+
+    candidates: List[Mapping[str, Any]] = []
+    for raw_e in (session.get("nearby_enemies") or session.get("monsters") or ()):
+        if isinstance(raw_e, Mapping) and int(raw_e.get("hp", 1) or 0) > 0:
+            candidates.append(raw_e)
+    for raw_n in (session.get("current_npcs") or ()):
+        if isinstance(raw_n, Mapping):
+            candidates.append(raw_n)
+
+    exact = next(
+        (c for c in candidates if str(c.get("name") or "").strip().lower() == t_low),
+        None,
+    )
+    if exact is not None:
+        return exact.get("status_effects")
+    partial = next(
+        (
+            c
+            for c in candidates
+            if str(c.get("name") or "").strip()
+            and (
+                t_low in str(c.get("name") or "").strip().lower()
+                or str(c.get("name") or "").strip().lower() in t_low
+            )
+        ),
+        None,
+    )
+    return partial.get("status_effects") if partial is not None else None
+
+
 def compute_choice_stealth_odds(
     session: Optional[Dict[str, Any]],
     actor_char: Optional[Dict[str, Any]],
@@ -1193,13 +1264,28 @@ def compute_choice_stealth_odds(
         return None
 
     st = get_session_stealth_state(session)
-    target_per = resolve_scene_target_per(session, target_name=str(choice.get("target_npc") or choice.get("target_entity") or ""))
+    raw_tgt_ent = choice.get("target_entity")
+    tgt_ent_dict = dict(raw_tgt_ent) if isinstance(raw_tgt_ent, Mapping) else None
+    target_name = str(
+        choice.get("target_npc")
+        or (tgt_ent_dict.get("name") if tgt_ent_dict else raw_tgt_ent)
+        or ""
+    )
+    target_per = resolve_scene_target_per(session, target_entity=tgt_ent_dict, target_name=target_name)
+    target_statuses = _resolve_scene_target_statuses(session, target_entity=tgt_ent_dict, target_name=target_name)
     curr_min = session.get("current_minute") if isinstance(session, dict) else None
     env = resolve_scene_environment_context(session)
     weather_mods, season_key = _resolve_session_stealth_weather(session, user_id=eff_uid, actor_char=actor_char)
     status_effects = actor_char.get("status_effects") or []
     is_invisible = any("invisib" in str(eff).lower() or "optical_camo" in str(eff).lower() for eff in status_effects)
-    action_noise = calculate_action_noise(choice.get("action_type", ""), lbl_low, weather_modifiers=weather_mods)
+    wpn_meta = _extract_active_weapon_meta(equipped_items)
+    action_noise = calculate_action_noise(
+        choice.get("action_type", ""),
+        lbl_low,
+        weather_modifiers=weather_mods,
+        weapon_meta=wpn_meta,
+        actor_statuses=status_effects,
+    )
     cover_bonus = resolve_actor_cover_bonus(
         session,
         user_id=eff_uid,
@@ -1209,8 +1295,9 @@ def compute_choice_stealth_odds(
     )
     preview_dc_mod = _resolve_preview_stealth_dc_modifier(session)
 
+    eff_stealth_stats = _build_effective_stealth_actor_stats(actor_char, equipped_items, session)
     odds = calculate_opposed_stealth_odds(
-        actor_stats=actor_char.get("stats") or actor_char,
+        actor_stats=eff_stealth_stats,
         target_per=target_per,
         equipped_items=filter_equipped_stealth_items(equipped_items),
         current_minute=curr_min,
@@ -1225,8 +1312,52 @@ def compute_choice_stealth_odds(
         dc_modifier=preview_dc_mod,
         weather_modifiers=weather_mods,
         season=season_key,
+        target_statuses=target_statuses,
     )
     return int(odds["success_chance"])
+
+
+def _build_effective_stealth_actor_stats(
+    actor_char: Mapping[str, Any],
+    equipped_items: Optional[Sequence[Dict[str, Any]]],
+    session: Optional[Mapping[str, Any]],
+) -> Dict[str, Any]:
+    """Compute effective AGI/LUK plus AGI 4/7/11 stealth breakpoint modifiers for preview and roll parity."""
+    from content.scenario_data import is_non_combat_scenario
+    from mechanics.attributes import evaluate_attribute_passives
+    from mechanics.combat.attributes import compute_effective_special_modifiers
+
+    eq_filt = filter_equipped_stealth_items(equipped_items)
+    spec = compute_effective_special_modifiers(actor_char, eq_filt)
+    eff_map = dict(spec.get("effective") or {})
+    base_map = (
+        dict(actor_char["_base_stats"])
+        if isinstance(actor_char.get("_base_stats"), Mapping)
+        else dict(spec.get("base") or {})
+    )
+    scen_s = str((session or {}).get("scenario") or actor_char.get("scenario") or "fantasy")
+    is_nc = is_non_combat_scenario(scen_s)
+    passives = evaluate_attribute_passives(eff_map, base_map, actor_role="player", is_non_combat=is_nc)
+    nc_mods = passives.get("non_combat_mods") or {}
+    c_mods = passives.get("combat_mods") or {}
+    edges = passives.get("check_edges") or {}
+    st_bonus = int((nc_mods if is_nc else c_mods).get("stealth_bonus", 0) or 0)
+    st_noise_delta = int(nc_mods.get("stealth_noise_delta", 0) or 0)
+    st_edge = int(edges.get("stealth", 0) or 0)
+
+    out = dict(actor_char.get("stats") or actor_char)
+    if actor_char.get("status_effects") is not None and "status_effects" not in out:
+        out["status_effects"] = actor_char.get("status_effects")
+    out["AGI"] = max(1, int(eff_map.get("AGI", out.get("AGI", out.get("agi", 1))) or 1))
+    out["agi"] = out["AGI"]
+    out["LUK"] = max(1, int(eff_map.get("LUK", out.get("LUK", out.get("luk", 1))) or 1))
+    out["luk"] = out["LUK"]
+    out["_bp_stealth_bonus"] = st_bonus
+    out["_bp_stealth_noise_delta"] = st_noise_delta
+    out["_bp_stealth_edge"] = st_edge
+    out["_bp_zero_crit_fail_at_50"] = bool(nc_mods.get("zero_crit_fail_at_50_pct_odds"))
+    out["_bp_crit_fail_soften"] = float(nc_mods.get("non_combat_crit_fail_soften", 0.0) or 0.0)
+    return out
 
 
 def resolve_stealth_action(
@@ -1249,7 +1380,7 @@ def resolve_stealth_action(
     """
     st = get_session_stealth_state(session)
     eff_uid = user_id if user_id is not None else actor_char.get("user_id")
-    actor_stats = actor_char.get("stats") or actor_char
+    actor_stats = _build_effective_stealth_actor_stats(actor_char, equipped_items, session)
 
     target_name = str(
         action_data.get("target_npc")
@@ -1258,18 +1389,22 @@ def resolve_stealth_action(
         or ""
     )
     target_per = resolve_scene_target_per(session, target_entity=target_entity, target_name=target_name)
+    target_statuses = _resolve_scene_target_statuses(session, target_entity=target_entity, target_name=target_name)
     eff_env = resolve_scene_environment_context(session, explicit_env=environment)
     weather_mods, season_key = _resolve_session_stealth_weather(session, user_id=eff_uid, actor_char=actor_char)
+
+    status_effects = actor_char.get("status_effects") or []
+    is_invisible = any("invisib" in str(eff).lower() or "optical_camo" in str(eff).lower() for eff in status_effects)
+    wpn_meta = _extract_active_weapon_meta(equipped_items)
 
     action_label = str(action_data.get("label") or action_data.get("custom_action_text") or "")
     action_noise = calculate_action_noise(
         action_data.get("action_type", ""),
         action_label,
         weather_modifiers=weather_mods,
+        weapon_meta=wpn_meta,
+        actor_statuses=status_effects,
     )
-
-    status_effects = actor_char.get("status_effects") or []
-    is_invisible = any("invisib" in str(eff).lower() or "optical_camo" in str(eff).lower() for eff in status_effects)
 
     current_stage = st.get("alert_level", ALERT_UNAWARE)
     luck = int(actor_stats.get("LUK", actor_stats.get("luk", 3)) or 3)
@@ -1299,6 +1434,9 @@ def resolve_stealth_action(
         cover_bonus=cover_bonus,
         weather_modifiers=weather_mods,
         season=season_key,
+        target_statuses=target_statuses,
+        zero_crit_fail_at_50=bool(actor_stats.get("_bp_zero_crit_fail_at_50")),
+        crit_fail_soften_chance=float(actor_stats.get("_bp_crit_fail_soften", 0.0) or 0.0),
     )
 
     new_meter, new_stage = accumulate_detection(

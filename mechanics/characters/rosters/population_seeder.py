@@ -1,22 +1,25 @@
 """
-3-Stage Procedural World Population Seeder & Stage-1 Hydration Engine.
+Procedural World Population Seeder & Stage-1 Hydration Engine.
 
 Implements:
-- Stage 0 (`ensure_world_population_seeded`): Zero-LLM single-transaction bulk seed
-  of skinny `world_roster` skeletons (~240 Anomalous Incursions, ~180 High School
-  Drama, ~310 Anomalous High School total world casts) plus pre-wired `social_ties`
-  for siblings/spouses/roommates/coworkers and `shared_residence_group` keys.
-  Idempotent and safe for mid-campaign backfill on existing saves.
+- Stage 0 (`ensure_world_population_seeded`): Zero-LLM venue-slot cutover seeder for
+  new campaigns across `anomalous_incursions`, `anomalous_high_school`, and
+  `high_school_drama`, eagerly populating non-hidden `agency_*` support wings and
+  `school_staff_room` faculty/admin slots via `ensure_venue_staff_seeded()` without
+  inserting legacy `population_catalog.py` / `town_roster.py` rows.
 - Stage 1 (`hydrate_roster_npc_on_scene`): Lazy zero-LLM procedural generation of
   full appearance, traits, likes/dislikes, quirks, and drives the first time a
   `seeded` NPC shares a scene with the player.
+
+Legacy hardcoded `population_catalog.py` helpers remain importable strictly for
+read-only inspection and backwards compatibility with pre-cutover saves.
 """
 from __future__ import annotations
 
 import hashlib
 import random
 import sqlite3
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 
 import db
 from db.social.roster_adapters import parse_json_dict, slugify_npc_id
@@ -37,8 +40,12 @@ from mechanics.characters.rosters.population_catalog import (
     ROLE_DRIVE_POOLS,
     ROLE_QUIRK_POOLS,
 )
-from mechanics.characters.races import normalize_race
-from mechanics.characters.rosters.roster_tags import derive_age_group, normalize_age_group
+from mechanics.attributes import generate_npc_intrinsic_profile
+from mechanics.characters.rosters.roster_tags import (
+    LONG_LIVED_RACE_TOKENS,
+    derive_age_group,
+    normalize_age_group,
+)
 from mechanics.characters.rosters.town_roster import remap_town_node_for_scenario
 
 _AHS_CAMPUS_LEAF_REMAP: dict[str, str] = {
@@ -333,6 +340,7 @@ def _build_skeleton_payload(
     secrets_map: dict[str, dict[str, Any]],
     res_group: str,
     cohabitant_home_nodes: dict[str, str],
+    world_seed: int | None = None,
 ) -> dict[str, Any]:
     slot_id = str(tmpl["slot_id"])
     origin = str(tmpl.get("origin") or "roaming_citizen")
@@ -420,6 +428,22 @@ def _build_skeleton_payload(
         basic_info["secret_faction"] = str(secret_spec.get("secret_faction") or "")
         basic_info["hidden_secret_revealed"] = False
 
+    if world_seed is not None:
+        basic_info["intrinsic_profile"] = generate_npc_intrinsic_profile(
+            slugify_npc_id(full_name),
+            world_seed=int(world_seed),
+            role=eff_role,
+            grade=grade,
+            age_group=age_group,
+            race=race,
+            is_unique_proprietor=bool(tmpl.get("is_unique_proprietor")),
+            has_hidden_secret=bool(basic_info.get("hidden_secret")),
+            is_hidden_awakened=bool(basic_info.get("hidden_awakened")),
+            entity_type="civilian",
+            scenario=scen_key,
+            long_lived_race_tokens=LONG_LIVED_RACE_TOKENS,
+        )
+
     return {
         "npc_id": slugify_npc_id(full_name),
         "name": full_name,
@@ -484,6 +508,168 @@ def _wire_population_social_ties(
     return ties_written
 
 
+def _is_anomalous_cutover_scenario(scen_key: str) -> bool:
+    """True for pure `anomalous_incursions` (cut over to venue slots + lazy zone pools)."""
+    clean = str(scen_key or "").strip().lower()
+    return bool(
+        clean
+        and scenario_data.is_anomalous_incursions_scenario(clean)
+        and not scenario_data.is_anomalous_high_school_scenario(clean)
+    )
+
+
+def _load_venue_roster_index(
+    conn: sqlite3.Connection | None,
+    session_id: int,
+    venue_origins: frozenset[str],
+) -> tuple[set[str], dict[str, set[str]]]:
+    """Single upfront query returning `(staffed_node_ids, existing_ids_by_node)`."""
+    staffed_node_ids: set[str] = set()
+    existing_ids_by_node: dict[str, set[str]] = {}
+    if conn is None:
+        return staffed_node_ids, existing_ids_by_node
+    try:
+        rows = conn.execute(
+            "SELECT workplace_node_id, npc_id, origin FROM world_roster WHERE session_id = ? AND workplace_node_id != ''",
+            (session_id,),
+        ).fetchall()
+    except sqlite3.OperationalError:
+        return staffed_node_ids, existing_ids_by_node
+    for row in rows:
+        wp_id = str(row["workplace_node_id"] or "").strip()
+        if not wp_id:
+            continue
+        nid_low = str(row["npc_id"] or "").strip().lower()
+        if nid_low:
+            existing_ids_by_node.setdefault(wp_id, set()).add(nid_low)
+        origin = str(row["origin"] or "").strip().lower()
+        if origin in venue_origins and origin != "faction_officer":
+            staffed_node_ids.add(wp_id)
+    return staffed_node_ids, existing_ids_by_node
+
+
+def _seed_eager_venue_slots(
+    session_id: int,
+    scen_key: str,
+    *,
+    session: Mapping[str, Any] | None = None,
+    turn_number: int = 0,
+    conn: sqlite3.Connection | None = None,
+    world_nodes: Sequence[Mapping[str, Any]] | None = None,
+) -> tuple[int, bool]:
+    """Eagerly seed non-hidden `agency_*`, `school_staff_room`, and `seed_mode == "eager"` venue slots at Turn 0.
+
+    Returns `(seeded_total, all_already_seeded)` and short-circuits in O(1) SQL queries
+    when every eager support-wing / staff-room node already holds non-faction venue staff.
+    """
+    if db.is_in_readonly_uow():
+        return 0, False
+    nodes = list(world_nodes) if world_nodes is not None else (db.get_session_world_nodes(session_id) or [])
+    if not nodes:
+        return 0, False
+
+    from mechanics.world.venues.slot_resolver import (
+        resolve_node_slot_blueprint,
+        resolve_zone_demographic_policy,
+    )
+    from mechanics.world.venues.venue_seeder import (
+        _EXISTING_VENUE_ORIGINS,
+        ensure_venue_staff_seeded,
+    )
+    from mechanics.world.venues.venue_templates import parse_node_state
+
+    staffed_node_ids, existing_ids_by_node = _load_venue_roster_index(conn, session_id, _EXISTING_VENUE_ORIGINS)
+
+    nodes_by_id = {
+        str(n.get("node_id") or "").strip(): n
+        for n in nodes
+        if isinstance(n, Mapping) and str(n.get("node_id") or "").strip()
+    }
+
+    def _find_zone_and_realm(node: Mapping[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+        z_node: dict[str, Any] | None = None
+        r_node: dict[str, Any] | None = None
+        seen_p: set[str] = set()
+        pid = str(node.get("parent_id") or "").strip()
+        while pid and pid not in seen_p:
+            seen_p.add(pid)
+            parent = nodes_by_id.get(pid)
+            if not isinstance(parent, Mapping):
+                break
+            ptype = str(parent.get("node_type") or "").strip().upper()
+            if ptype == "ZONE" and z_node is None:
+                z_node = dict(parent)
+            elif ptype == "REALM" and r_node is None:
+                r_node = dict(parent)
+                break
+            pid = str(parent.get("parent_id") or "").strip()
+        return z_node, r_node
+
+    saw_eager_node = False
+    missing_eager_ids: list[str] = []
+    for node in nodes:
+        if not isinstance(node, Mapping):
+            continue
+        nid = str(node.get("node_id") or "").strip()
+        if not nid:
+            continue
+        state = parse_node_state(node)
+        profile_key = str(state.get("venue_profile") or "").strip().lower()
+        if not profile_key or profile_key == "none":
+            continue
+        if bool(state.get("is_hidden")) and state.get("discovered") is not True:
+            continue
+
+        is_known_eager_profile = profile_key.startswith("agency_") or profile_key == "school_staff_room"
+        if nid in staffed_node_ids:
+            if is_known_eager_profile:
+                saw_eager_node = True
+            continue
+
+        z_node, r_node = _find_zone_and_realm(node)
+        if r_node is not None and str(r_node.get("node_id") or "").strip().lower() == "realm_veiled_spirit_world":
+            continue
+        demo_policy = resolve_zone_demographic_policy(z_node, realm_node=r_node, scen_key=scen_key)
+        if demo_policy.get("is_hidden_enclave") or not demo_policy.get("npc_spillover", True):
+            continue
+
+        if is_known_eager_profile:
+            is_eager = True
+        else:
+            blueprint = resolve_node_slot_blueprint(node, scen_key=scen_key, zone_node=z_node, realm_node=r_node)
+            staff_slots = blueprint.get("staff_slots") or ()
+            is_eager = any(
+                isinstance(s, Mapping) and str(s.get("seed_mode") or "").strip().lower() == "eager"
+                for s in staff_slots
+            )
+        if not is_eager:
+            continue
+
+        saw_eager_node = True
+        missing_eager_ids.append(nid)
+
+    if saw_eager_node and not missing_eager_ids:
+        return 0, True
+
+    seeded_total = 0
+    for nid in missing_eager_ids:
+        existing_ids = existing_ids_by_node.get(nid, set())
+        rows = ensure_venue_staff_seeded(
+            session_id,
+            nid,
+            scen_key=scen_key,
+            current_day=1,
+            turn_number=int(turn_number or 0),
+            session=session,
+        )
+        seeded_total += sum(
+            1
+            for r in (rows or ())
+            if isinstance(r, Mapping) and str(r.get("npc_id") or "").strip().lower() not in existing_ids
+        )
+    return seeded_total, False
+
+
 def ensure_world_population_seeded(
     session_id: int,
     scen_key: str = "",
@@ -491,6 +677,7 @@ def ensure_world_population_seeded(
     session: Mapping[str, Any] | None = None,
     turn_number: int = 0,
     conn: sqlite3.Connection | None = None,
+    world_nodes: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """
     Stage-0 deterministic bulk seeder (Turn 0 or mid-campaign backfill).
@@ -512,93 +699,19 @@ def ensure_world_population_seeded(
         if not is_population_seeding_supported(eff_scen):
             return {"seeded": 0, "ties": 0, "skipped": True}
 
-        templates, secrets_map, tie_specs = _select_catalog_and_ties(eff_scen)
-        if not templates:
-            return {"seeded": 0, "ties": 0, "skipped": True}
-
-        seen_ids, seen_names, slot_to_info = _collect_existing_collision_sets(c, sid)
-        missing_templates = [t for t in templates if t["slot_id"] not in slot_to_info]
-        if not missing_templates:
-            return {"seeded": 0, "ties": 0, "already_seeded": True}
-
-        w_seed = db.get_session_world_seed(sid, session=session)
-        rng = random.Random(f"world_pop:{w_seed}:{eff_scen}")
-        player_gender = _resolve_player_gender(c, session, sid)
-        family_groups, res_groups = _build_family_metadata(tie_specs)
-        cohabitant_home_nodes: dict[str, str] = {}
-        family_surnames: dict[str, str] = {}
-        family_races: dict[str, str] = {}
-
-        from mechanics.characters.races import build_stratified_furry_species_bag
-        from content.scenario_data import has_tag as _scen_has_tag
-        _is_furry_pop = _scen_has_tag(eff_scen, "furry") or ("furry" in eff_scen.lower())
-        _district_bags: dict[str, list[str]] = {}
-        if _is_furry_pop:
-            _by_dist: dict[str, int] = {}
-            for _t in missing_templates:
-                _dk = str(_t.get("district_id") or _t.get("workplace_node_id") or "default")
-                _by_dist[_dk] = _by_dist.get(_dk, 0) + 1
-            for _dk, _cnt in _by_dist.items():
-                _district_bags[_dk] = build_stratified_furry_species_bag(
-                    _cnt, random.Random(f"world_pop_species:{w_seed}:{eff_scen}:{_dk}")
-                )
-
-        # Pre-seed known family surnames when backfilling partial saves
-        for s_id, fam_grp in family_groups.items():
-            if s_id in slot_to_info and fam_grp not in family_surnames:
-                _, raw_sur = namegen.extract_first_and_last_name(slot_to_info[s_id]["name"])
-                if raw_sur:
-                    family_surnames[fam_grp] = namegen.normalize_base_surname(raw_sur)
-
-        payloads: list[dict[str, Any]] = []
-        newly_added_slots: set[str] = set()
-        for tmpl in missing_templates:
-            slot_id = str(tmpl["slot_id"])
-            fam_grp = family_groups.get(slot_id, "")
-            shared_sur = family_surnames.get(fam_grp, "") if fam_grp else ""
-
-            full_name, gender = _generate_unique_identity(
-                slot_id=slot_id,
-                scen_key=eff_scen,
-                gender_hint=str(tmpl.get("gender_hint") or ""),
-                culture_hint=str(tmpl.get("culture_hint") or ""),
-                player_gender=player_gender,
-                rng=rng,
-                seen_ids=seen_ids,
-                seen_names=seen_names,
-                shared_surname=shared_sur,
-            )
-            if fam_grp and fam_grp not in family_surnames:
-                _, raw_sur = namegen.extract_first_and_last_name(full_name)
-                if raw_sur:
-                    family_surnames[fam_grp] = namegen.normalize_base_surname(raw_sur)
-
-            _dk = str(tmpl.get("district_id") or tmpl.get("workplace_node_id") or "default")
-            if fam_grp and fam_grp in family_races:
-                race = family_races[fam_grp]
-            elif _is_furry_pop and _district_bags.get(_dk):
-                race = _district_bags[_dk].pop(0)
-            else:
-                race = normalize_race("", eff_scen, seed=f"{w_seed}:{slot_id}:{full_name}")
-            if fam_grp and fam_grp not in family_races:
-                family_races[fam_grp] = race
-            skeleton = _build_skeleton_payload(
-                tmpl,
-                scen_key=eff_scen,
-                full_name=full_name,
-                gender=gender,
-                race=race,
-                secrets_map=secrets_map,
-                res_group=res_groups.get(slot_id, ""),
-                cohabitant_home_nodes=cohabitant_home_nodes,
-            )
-            payloads.append(skeleton)
-            slot_to_info[slot_id] = {"name": full_name, "npc_id": skeleton["npc_id"]}
-            newly_added_slots.add(slot_id)
-
-        inserted = db.bulk_upsert_world_roster(sid, payloads, turn_number=int(turn_number or 0), conn=c)
-        ties_written = _wire_population_social_ties(c, sid, tie_specs, slot_to_info, newly_added_slots)
-        return {"seeded": len(inserted), "ties": ties_written, "skipped": False}
+        # All supported new campaigns cut over to dynamic venue slots + lazy zone pools;
+        # never insert hardcoded population_catalog.py / town_roster.py pedestrian/merchant/civic rows.
+        eager_count, already_seeded = _seed_eager_venue_slots(
+            sid,
+            eff_scen,
+            session=session,
+            turn_number=int(turn_number or 0),
+            conn=c,
+            world_nodes=world_nodes,
+        )
+        if already_seeded:
+            return {"seeded": 0, "ties": 0, "already_seeded": True, "mode": "venue_slots"}
+        return {"seeded": eager_count, "ties": 0, "skipped": False, "mode": "venue_slots"}
 
     if conn is not None:
         return _run(conn)
@@ -702,6 +815,103 @@ def collect_session_species_coat_counts(
     return counts
 
 
+def build_npc_intrinsic_profile(
+    npc: Mapping[str, Any],
+    *,
+    world_seed: int = 0,
+    scenario: str = "fantasy",
+) -> dict[str, Any]:
+    """Compute a deterministic intrinsic profile from any roster, contact, or directory record."""
+    raw_basic = npc.get("basic_info")
+    basic: Mapping[str, Any] = (
+        raw_basic
+        if isinstance(raw_basic, Mapping)
+        else parse_json_dict(npc.get("basic_info_json"))
+    )
+    existing_ip = basic.get("intrinsic_profile")
+    if (
+        isinstance(existing_ip, Mapping)
+        and isinstance(existing_ip.get("stats"), Mapping)
+        and existing_ip.get("intrinsic_level")
+    ):
+        return dict(existing_ip)
+
+    name = str(npc.get("name") or "").strip()
+    npc_id = str(npc.get("npc_id") or slugify_npc_id(name) or "npc").strip().lower()
+    role = str(
+        npc.get("role")
+        or npc.get("occupation")
+        or basic.get("role")
+        or basic.get("occupation")
+        or ""
+    ).strip()
+    grade = str(npc.get("grade") or basic.get("grade") or "").strip()
+    faction_rank = int(npc.get("faction_rank") or basic.get("faction_rank") or 0)
+    agent_tier = int(npc.get("agent_tier") or basic.get("agent_tier") or 0)
+    race = str(npc.get("race") or basic.get("race") or "human").strip() or "human"
+    social_role_type = str(npc.get("social_role_type") or basic.get("social_role_type") or "").strip()
+    is_family = bool(npc.get("is_adult_family") or basic.get("is_adult_family"))
+    age_group = normalize_age_group(npc.get("age_group") or basic.get("age_group")) or derive_age_group(
+        grade=grade,
+        role=role,
+        social_role_type=social_role_type,
+        scen_key=scenario,
+        is_family=is_family,
+        agent_tier=agent_tier,
+    )
+    raw_traits = npc.get("traits") or npc.get("unlocked_traits") or basic.get("traits") or ()
+    traits = tuple(str(t).strip() for t in raw_traits if str(t or "").strip()) if isinstance(raw_traits, Sequence) and not isinstance(raw_traits, (str, bytes)) else ()
+
+    tag_low = str(npc.get("anomalous_npc_tag") or basic.get("anomalous_npc_tag") or "").strip().lower()
+    is_sa = bool(
+        agent_tier > 0
+        or npc.get("is_special_agent")
+        or basic.get("is_special_agent")
+        or tag_low == "special_agent"
+    )
+    is_anom_ent = bool(
+        npc.get("is_anomalous_entity")
+        or basic.get("is_anomalous_entity")
+        or tag_low == "anomaly_entity"
+    )
+    is_folk_loc = bool(
+        npc.get("is_folklore_local")
+        or basic.get("is_folklore_local")
+        or tag_low == "folklore_local"
+    )
+    entity_type = str(
+        npc.get("entity_type")
+        or basic.get("entity_type")
+        or ("special_agent" if is_sa else "civilian")
+    ).strip().lower()
+    if entity_type not in ("civilian", "special_agent", "minion", "standard", "elite", "miniboss", "boss"):
+        entity_type = "special_agent" if is_sa else "civilian"
+
+    raw_override = npc.get("override_level") or basic.get("override_level")
+    override_level = int(raw_override) if raw_override is not None else None
+
+    return generate_npc_intrinsic_profile(
+        npc_id,
+        world_seed=int(world_seed or 0),
+        role=role,
+        grade=grade,
+        faction_rank=faction_rank,
+        agent_tier=agent_tier,
+        age_group=age_group,
+        race=race,
+        traits=traits,
+        is_unique_proprietor=bool(npc.get("is_unique_proprietor") or basic.get("is_unique_proprietor")),
+        has_hidden_secret=bool(npc.get("has_hidden_secret") or basic.get("hidden_secret") or basic.get("has_hidden_secret")),
+        is_hidden_awakened=bool(npc.get("is_hidden_awakened") or basic.get("hidden_awakened") or basic.get("is_hidden_awakened")),
+        is_anomalous_entity=is_anom_ent,
+        is_folklore_local=is_folk_loc,
+        entity_type=entity_type,
+        scenario=scenario,
+        override_level=override_level,
+        long_lived_race_tokens=LONG_LIVED_RACE_TOKENS,
+    )
+
+
 def hydrate_roster_npc_on_scene(
     npc: Mapping[str, Any],
     scen_key: str,
@@ -772,6 +982,15 @@ def hydrate_roster_npc_on_scene(
         "quirk": quirk,
         "drive": drive,
     }
+    existing_ip = basic.get("intrinsic_profile")
+    if not (isinstance(existing_ip, Mapping) and isinstance(existing_ip.get("stats"), Mapping) and existing_ip.get("intrinsic_level")):
+        sid_val = int(npc.get("session_id") or 0)
+        w_seed = db.get_session_world_seed(sid_val) if sid_val else 0
+        basic_updates["intrinsic_profile"] = build_npc_intrinsic_profile(
+            {**dict(npc), "traits": traits},
+            world_seed=w_seed,
+            scenario=scen_key,
+        )
     return {
         "npc_id": npc_id,
         "name": name,

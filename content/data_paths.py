@@ -40,14 +40,18 @@ DYNAMIC_REALM_TEMPLATES_PATH: Path = LOCATIONS_DIR / "dynamic_realm_templates.js
 
 # Narrative
 QUEST_ENGINES_PATH: Path = NARRATIVE_DIR / "quest_engines.json"
+QUEST_VENUE_CAPABILITIES_PATH: Path = NARRATIVE_DIR / "quest_venue_capabilities.json"
 CAMPAIGN_STORYLETS_PATH: Path = NARRATIVE_DIR / "campaign_storylets.json"
 WORLD_EVENTS_PATH: Path = NARRATIVE_DIR / "world_events.json"
 HIGH_SCHOOL_SEMESTER_ARCS_PATH: Path = NARRATIVE_DIR / "high_school_semester_arcs.json"
+PROLOGUE_PROFILES_PATH: Path = NARRATIVE_DIR / "prologue_profiles.json"
 
 # World
 CALENDAR_WEATHER_PATH: Path = WORLD_DIR / "calendar_weather.json"
 FESTIVALS_PATH: Path = WORLD_DIR / "festivals.json"
 SEASONAL_MECHANICS_PATH: Path = WORLD_DIR / "seasonal_mechanics.json"
+VENUE_PROFILES_PATH: Path = WORLD_DIR / "venue_profiles.json"
+SLOT_SECRETS_PATH: Path = WORLD_DIR / "slot_secrets.json"
 
 # Lore
 FOLKLORE_CODEX_DIR: Path = LORE_DIR / "folklore_codex"
@@ -76,13 +80,17 @@ ALL_CATALOG_PATHS: Dict[str, Path] = {
     "anomalous_sites": ANOMALOUS_SITES_DIR,
     "dynamic_realm_templates": DYNAMIC_REALM_TEMPLATES_PATH,
     "quest_engines": QUEST_ENGINES_PATH,
+    "quest_venue_capabilities": QUEST_VENUE_CAPABILITIES_PATH,
     "campaign_storylets": CAMPAIGN_STORYLETS_PATH,
     "world_events": WORLD_EVENTS_PATH,
     "high_school_semester_arcs": HIGH_SCHOOL_SEMESTER_ARCS_PATH,
+    "prologue_profiles": PROLOGUE_PROFILES_PATH,
     "calendar_weather": CALENDAR_WEATHER_PATH,
     "physical_continuity_lexicon": PHYSICAL_CONTINUITY_LEXICON_PATH,
     "festivals": FESTIVALS_PATH,
     "seasonal_mechanics": SEASONAL_MECHANICS_PATH,
+    "venue_profiles": VENUE_PROFILES_PATH,
+    "slot_secrets": SLOT_SECRETS_PATH,
     "folklore_codex": FOLKLORE_CODEX_DIR,
     "entity_patrons": ENTITY_PATRONS_PATH,
     "anomaly_procedural_pools": ANOMALY_PROCEDURAL_POOLS_PATH,
@@ -814,6 +822,54 @@ def load_high_school_semester_arcs_catalog() -> Dict[str, Any]:
 
 
 @functools.lru_cache(maxsize=1)
+def load_prologue_profiles_catalog() -> Dict[str, Any]:
+    """Load and cache the static 5-locale Prologue profile catalog."""
+    return _read_json_file(PROLOGUE_PROFILES_PATH)
+
+
+@functools.lru_cache(maxsize=1)
+def _read_quest_venue_capabilities_catalog_cached() -> Dict[str, Any]:
+    """Internal cached reader for `content/json/narrative/quest_venue_capabilities.json`."""
+    parsed = _read_json_file(QUEST_VENUE_CAPABILITIES_PATH)
+    if not isinstance(parsed, dict):
+        raise ValueError(f"Expected dict in {QUEST_VENUE_CAPABILITIES_PATH}")
+    return parsed
+
+
+def load_quest_venue_capabilities_catalog() -> Dict[str, Any]:
+    """Load and return a deep copy of the venue-clue capability matrix and 5-locale templates."""
+    return copy.deepcopy(_read_quest_venue_capabilities_catalog_cached())
+
+
+@functools.lru_cache(maxsize=1)
+def _read_venue_profiles_catalog_cached() -> Dict[str, Any]:
+    """Internal cached reader for `content/json/world/venue_profiles.json`."""
+    parsed = _read_json_file(VENUE_PROFILES_PATH)
+    if not isinstance(parsed, dict):
+        raise ValueError(f"Expected dict in {VENUE_PROFILES_PATH}")
+    return parsed
+
+
+def load_venue_profiles_catalog() -> Dict[str, Any]:
+    """Load and return a deep copy of the venue profiles and roaming vendors catalog."""
+    return copy.deepcopy(_read_venue_profiles_catalog_cached())
+
+
+@functools.lru_cache(maxsize=1)
+def _read_slot_secrets_catalog_cached() -> Dict[str, Any]:
+    """Internal cached reader for `content/json/world/slot_secrets.json`."""
+    parsed = _read_json_file(SLOT_SECRETS_PATH)
+    if not isinstance(parsed, dict):
+        raise ValueError(f"Expected dict in {SLOT_SECRETS_PATH}")
+    return parsed
+
+
+def load_slot_secrets_catalog() -> Dict[str, Any]:
+    """Load and return a deep copy of the slot secrets overlay catalog."""
+    return copy.deepcopy(_read_slot_secrets_catalog_cached())
+
+
+@functools.lru_cache(maxsize=1)
 def load_starting_hooks_catalog() -> Dict[str, List[Dict[str, Any]]]:
     """Load and cache the assembled starting hooks catalog from `content/json/campaigns/starting_hooks/`."""
     if not STARTING_HOOKS_DIR.is_dir():
@@ -928,6 +984,10 @@ def clear_catalog_caches() -> None:
     load_festivals_catalog.cache_clear()
     load_seasonal_mechanics_catalog.cache_clear()
     load_high_school_semester_arcs_catalog.cache_clear()
+    load_prologue_profiles_catalog.cache_clear()
+    _read_quest_venue_capabilities_catalog_cached.cache_clear()
+    _read_venue_profiles_catalog_cached.cache_clear()
+    _read_slot_secrets_catalog_cached.cache_clear()
     load_starting_hooks_catalog.cache_clear()
     for hook in list(_CATALOG_CLEAR_HOOKS):
         try:
@@ -957,6 +1017,7 @@ __all__ = [
     "FOLKLORE_VILLAGES_PATH",
     "GENRES_PATH",
     "HIGH_SCHOOL_SEMESTER_ARCS_PATH",
+    "PROLOGUE_PROFILES_PATH",
     "JSON_DIR",
     "LOCATIONS_DIR",
     "LOCATIONS_SEED_DIR",
@@ -965,11 +1026,14 @@ __all__ = [
     "PHYSICAL_CONTINUITY_LEXICON_PATH",
     "NARRATIVE_DIR",
     "QUEST_ENGINES_PATH",
+    "QUEST_VENUE_CAPABILITIES_PATH",
     "REPO_ROOT",
     "SCENARIOS_PATH",
     "SEASONAL_MECHANICS_PATH",
+    "SLOT_SECRETS_PATH",
     "STARTING_HOOKS_DIR",
     "STARTING_WEAPONS_PATH",
+    "VENUE_PROFILES_PATH",
     "WORLD_DIR",
     "WORLD_EVENTS_PATH",
     "catalog_path",
@@ -981,8 +1045,12 @@ __all__ = [
     "load_festivals_catalog",
     "load_folklore_codex_catalog",
     "load_high_school_semester_arcs_catalog",
+    "load_prologue_profiles_catalog",
     "load_locations_seed_catalog",
+    "load_quest_venue_capabilities_catalog",
     "load_seasonal_mechanics_catalog",
+    "load_slot_secrets_catalog",
     "load_starting_hooks_catalog",
+    "load_venue_profiles_catalog",
     "register_catalog_cache_clear_hook",
 ]

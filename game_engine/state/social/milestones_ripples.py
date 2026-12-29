@@ -6,6 +6,7 @@ Does not belong here: pre-turn commitments/factions or SQLite schema definitions
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 import db
 import game_engine
@@ -21,6 +22,176 @@ from .helpers import (
 )
 
 log = logging.getLogger(__name__)
+
+AFFINITY_XP_TIERS: tuple[int, ...] = (50, 100, 150, 200)
+AFFINITY_TIER_XP_AMOUNT: int = 120
+DOSSIER_STAGE_XP: dict[int, int] = {1: 40, 2: 65}
+
+
+def _parse_basic_info_dict(raw: Any) -> dict[str, Any]:
+    if isinstance(raw, dict):
+        return dict(raw)
+    if isinstance(raw, str) and raw.strip():
+        import json
+
+        try:
+            parsed = json.loads(raw)
+            return dict(parsed) if isinstance(parsed, dict) else {}
+        except (TypeError, ValueError):
+            return {}
+    return {}
+
+
+def _extract_effective_per(player_char: dict[str, Any] | None) -> int:
+    if not isinstance(player_char, dict):
+        return 1
+    stats_m = player_char.get("stats") if isinstance(player_char.get("stats"), dict) else {}
+    for src in (player_char, stats_m):
+        for key in ("per_", "PER", "per"):
+            val = src.get(key)
+            if val is not None:
+                try:
+                    return max(1, int(val))
+                except (TypeError, ValueError):
+                    pass
+    return 1
+
+
+def evaluate_social_milestone_xp(
+    session_id: int,
+    contact: dict[str, Any] | None,
+    *,
+    player_char: dict[str, Any] | None = None,
+    session: dict[str, Any] | None = None,
+    first_char_id: int = 0,
+    per_examined: bool = False,
+    combat_scanned: bool = False,
+    is_in_party: bool = False,
+    same_faction: bool = False,
+) -> dict[str, Any]:
+    """Award one-time idempotent Affinity-tier (+120 XP) and Dossier Stage 1/2 (+40/+65 XP) milestones."""
+    from mechanics.attributes import resolve_npc_dossier_visibility
+
+    empty = {
+        "affinity_xp": 0,
+        "dossier_xp": 0,
+        "total_xp": 0,
+        "new_affinity_tiers": [],
+        "new_dossier_stages": [],
+        "dossier_attr_stage": 0,
+        "levels_gained": [],
+    }
+    if not session_id or not isinstance(contact, dict):
+        return empty
+
+    npc_id = str(contact.get("npc_id") or contact.get("name") or "").strip()
+    npc_name = str(contact.get("name") or npc_id).strip()
+    if not npc_id:
+        return empty
+
+    binfo = _parse_basic_info_dict(
+        contact.get("basic_info") if contact.get("basic_info") is not None else contact.get("basic_info_json")
+    )
+    score = int(contact.get("relationship_score") or 0)
+
+    awarded_tiers: set[int] = set()
+    for raw_t in (binfo.get("affinity_xp_tiers_awarded") or ()):
+        try:
+            awarded_tiers.add(int(raw_t))
+        except (TypeError, ValueError):
+            pass
+    new_tiers = [t for t in AFFINITY_XP_TIERS if score >= t and t not in awarded_tiers]
+    affinity_xp = len(new_tiers) * AFFINITY_TIER_XP_AMOUNT
+
+    eff_char_id = int(
+        (player_char.get("id") if isinstance(player_char, dict) else 0)
+        or first_char_id
+        or 0
+    )
+    resolved_char = player_char if isinstance(player_char, dict) else (
+        db.get_character_by_id(eff_char_id) if eff_char_id else None
+    )
+    player_per = _extract_effective_per(resolved_char)
+    eff_scen = str((session or {}).get("scenario") or "fantasy")
+
+    prev_stage = 0
+    try:
+        prev_stage = max(0, min(2, int(binfo.get("dossier_attr_stage") or 0)))
+    except (TypeError, ValueError):
+        prev_stage = 0
+    awarded_stages: set[int] = set()
+    for raw_s in (binfo.get("dossier_xp_stages_awarded") or ()):
+        try:
+            awarded_stages.add(int(raw_s))
+        except (TypeError, ValueError):
+            pass
+
+    intr_prof = db.resolve_npc_intrinsic_profile(
+        int(session_id), contact, scenario=eff_scen, persist=False
+    )
+    # Never pass debug_reveal=True into XP evaluation so debug flags cannot farm XP.
+    vis = resolve_npc_dossier_visibility(
+        intr_prof,
+        affinity=score,
+        dossier_stage=prev_stage,
+        is_in_party=bool(is_in_party),
+        same_faction=bool(same_faction),
+        player_per=player_per,
+        per_examined=bool(per_examined),
+        combat_scanned=bool(combat_scanned),
+        debug_reveal=False,
+    )
+    new_stage = max(prev_stage, int(vis.get("stage") or 0))
+    new_stages = [s for s in (1, 2) if new_stage >= s and s not in awarded_stages]
+    dossier_xp = sum(DOSSIER_STAGE_XP[s] for s in new_stages)
+    total_xp = affinity_xp + dossier_xp
+
+    levels_gained: list[int] = []
+    if new_tiers or new_stages or new_stage > prev_stage:
+        updated_tiers = sorted(awarded_tiers | set(new_tiers))
+        updated_stages = sorted(awarded_stages | set(new_stages))
+        patch_info: dict[str, Any] = {}
+        if updated_tiers:
+            patch_info["affinity_xp_tiers_awarded"] = updated_tiers
+        if new_stage > 0:
+            patch_info["dossier_attr_stage"] = int(new_stage)
+        if updated_stages:
+            patch_info["dossier_xp_stages_awarded"] = updated_stages
+        persisted = True
+        if patch_info:
+            persisted = db.upsert_contact(
+                session_id=int(session_id),
+                character_id=eff_char_id,
+                npc_id=npc_id,
+                name=npc_name,
+                basic_info=patch_info,
+            )
+        user_id = int(
+            (resolved_char.get("user_id") if isinstance(resolved_char, dict) else 0)
+            or (session.get("host_user_id") if isinstance(session, dict) else 0)
+            or 0
+        )
+        if total_xp > 0 and user_id and bool(persisted):
+            # Do not pass a potentially stale `char` snapshot so multiple NPCs in one turn accumulate cleanly.
+            levels_gained = list(
+                db.add_xp(
+                    user_id,
+                    total_xp,
+                    session_id=int(session_id),
+                    character_id=eff_char_id or None,
+                )
+                or []
+            )
+
+    return {
+        "affinity_xp": int(affinity_xp),
+        "dossier_xp": int(dossier_xp),
+        "total_xp": int(total_xp),
+        "new_affinity_tiers": new_tiers,
+        "new_dossier_stages": new_stages,
+        "dossier_attr_stage": int(new_stage),
+        "levels_gained": levels_gained,
+    }
 
 
 def extract_player_social_intents(ctx: _SocialPostTurnContext) -> None:
@@ -602,28 +773,85 @@ def apply_npc_milestones_persistence_and_ripples(
     if not is_child_target and not _in_des_ripples and session_id and track == "romantic" and existing_track != "romantic":
         try:
             import mechanics.social.relationships.relationship_graph as rg
+            from mechanics.social.relationships.scandal import classify_pair_scandal as _classify_pair_sc
             u_dict = upserted if isinstance(upserted, dict) else {}
             c_npc_id = str(u_dict.get("npc_id") or (contact or {}).get("npc_id") or npc_name)
             c_key = rg.canonical_person_key(c_npc_id)
-            cur_player_p = rg.get_current_partner(session_id, "player")
-            player_has_other_partner = bool(cur_player_p and cur_player_p.get("person_key") != c_key)
-            if not player_has_other_partner:
-                rg.end_tie(session_id, "player", c_key, rg.TIETYPE_AFFAIR, turn=turn_num, reason="promoted_to_dating", materialize=False)
-            rg.form_tie(
-                session_id,
-                "player",
-                c_key,
-                rg.TIETYPE_DATING,
-                closeness=80,
-                turn=turn_num,
-                origin="gameplay",
-                supersede=not player_has_other_partner,
-            )
-            rg.materialize_and_save_relations(session_id, c_npc_id)
+            _kin_rel = rg.get_kinship_relation(session_id, "player", c_key)
+            _is_player_init = bool(ctx.is_player_romantic_action or ctx.is_player_intimate_action or ctx.is_player_confession_action or ctx.is_player_intercourse_action or ctx.is_player_oral_action)
+            if _kin_rel == "sibling" and not _is_player_init:
+                db.update_contact_track(session_id, c_npc_id, existing_track or "platonic", character_id=first_char_id)
+            else:
+                _sc_factions = db.get_factions(session_id) or []
+                _sc_ties = [dict(r) for r in (db.get_session_active_social_ties(session_id) or [])]
+                _lead_pc = {"name": first_char_name}
+                if isinstance(session, dict) and session.get("host_user_id"):
+                    _lead_pc = db.get_character(int(session["host_user_id"]), session_id=session_id) or _lead_pc
+                _sc_info = _classify_pair_sc(
+                    session,
+                    _lead_pc,
+                    u_dict or contact or {"name": npc_name},
+                    factions=_sc_factions,
+                    social_ties=_sc_ties,
+                    kinship_relation=_kin_rel,
+                )
+                cur_player_p = rg.get_current_partner(session_id, "player")
+                player_has_other_partner = bool(cur_player_p and cur_player_p.get("person_key") != c_key)
+                if not player_has_other_partner:
+                    rg.end_tie(session_id, "player", c_key, rg.TIETYPE_AFFAIR, turn=turn_num, reason="promoted_to_dating", materialize=False)
+                _tie_kwargs: dict = {
+                    "closeness": 80,
+                    "turn": turn_num,
+                    "origin": "gameplay",
+                    "supersede": not player_has_other_partner,
+                    "allow_player_sibling_taboo": bool(_kin_rel == "sibling" and _is_player_init),
+                }
+                if _sc_info and _sc_info.get("scandal_type"):
+                    _tie_kwargs["visibility"] = "secret"
+                    _tie_kwargs["metadata"] = {
+                        "scandal_type": str(_sc_info["scandal_type"]),
+                        "witnessed_by": [],
+                        "hushed_by": [],
+                    }
+                rg.form_tie(
+                    session_id,
+                    "player",
+                    c_key,
+                    rg.TIETYPE_DATING,
+                    **_tie_kwargs,
+                )
+                rg.materialize_and_save_relations(session_id, c_npc_id)
         except Exception as _tie_err:
             log.warning("Failed to form romantic tie for %s: %s", npc_name, _tie_err)
 
     updated_contact = db.get_contact(session_id, npc_name, first_char_id)
+    if updated_contact and session_id:
+        _p0_ms = ctx.party[0][0] if (ctx.party and isinstance(ctx.party[0], (tuple, list)) and ctx.party[0] and isinstance(ctx.party[0][0], dict)) else (ctx.party[0] if (ctx.party and isinstance(ctx.party[0], dict)) else None)
+        _npc_low_ms = npc_name.lower().strip()
+        _per_examined_ms = any(
+            is_check_success(a.get("check"), default_if_none=False)
+            and (
+                str(a.get("prop_action") or "").strip().lower() in ("examine", "inspect", "investigate")
+                or str(a.get("intent") or "").strip().lower() in ("examine", "investigate")
+                or str(a.get("stat") or "").strip().upper() == "PER"
+            )
+            and (
+                _npc_low_ms in str(a.get("label") or "").lower()
+                or _npc_low_ms == str(a.get("target_npc") or "").strip().lower()
+            )
+            for a in (actions or ())
+            if isinstance(a, dict)
+        )
+        evaluate_social_milestone_xp(
+            session_id,
+            updated_contact,
+            player_char=_p0_ms,
+            session=session,
+            first_char_id=first_char_id,
+            per_examined=_per_examined_ms,
+            is_in_party=(n_low in party_names),
+        )
+        updated_contact = db.get_contact(session_id, npc_name, first_char_id)
     # Breakup handling: If affinity plunges into negative territory (< 0), demote romantic track to platonic
     if updated_contact and str(updated_contact.get("track", "")).lower() == "romantic" and updated_contact.get("relationship_score", 0) < 0:
         db.update_contact_track(session_id, npc_name, "platonic", character_id=first_char_id)
@@ -883,18 +1111,49 @@ def scan_active_contacts_for_milestones(ctx: _SocialPostTurnContext) -> None:
                     if session_id and track == "romantic" and orig_track != "romantic":
                         try:
                             import mechanics.social.relationships.relationship_graph as rg
+                            from mechanics.social.relationships.scandal import classify_pair_scandal as _classify_pair_sc2
                             c_npc_id = str((upserted_scan or {}).get("npc_id") or c.get("npc_id") or c_name)
-                            rg.form_tie(
-                                session_id,
-                                "player",
-                                rg.canonical_person_key(c_npc_id),
-                                rg.TIETYPE_DATING,
-                                closeness=80,
-                                turn=turn_num_scan,
-                                origin="gameplay",
-                                supersede=False,
-                            )
-                            rg.materialize_and_save_relations(session_id, c_npc_id)
+                            c_key_sc = rg.canonical_person_key(c_npc_id)
+                            _kin_rel2 = rg.get_kinship_relation(session_id, "player", c_key_sc)
+                            _is_p_init2 = bool(is_player_romantic_action or is_player_intimate_action or is_player_confession_action or is_player_intercourse_action or is_player_oral_action)
+                            if _kin_rel2 == "sibling" and not _is_p_init2:
+                                db.update_contact_track(session_id, c_npc_id, orig_track or "platonic", character_id=first_char_id)
+                            else:
+                                _sc_fac2 = db.get_factions(session_id) or []
+                                _sc_ties2 = [dict(r) for r in (db.get_session_active_social_ties(session_id) or [])]
+                                _lead_pc2 = {"name": first_char_name}
+                                if isinstance(session, dict) and session.get("host_user_id"):
+                                    _lead_pc2 = db.get_character(int(session["host_user_id"]), session_id=session_id) or _lead_pc2
+                                _sc_info2 = _classify_pair_sc2(
+                                    session,
+                                    _lead_pc2,
+                                    (upserted_scan or c),
+                                    factions=_sc_fac2,
+                                    social_ties=_sc_ties2,
+                                    kinship_relation=_kin_rel2,
+                                )
+                                _tie_kw2: dict = {
+                                    "closeness": 80,
+                                    "turn": turn_num_scan,
+                                    "origin": "gameplay",
+                                    "supersede": False,
+                                    "allow_player_sibling_taboo": bool(_kin_rel2 == "sibling" and _is_p_init2),
+                                }
+                                if _sc_info2 and _sc_info2.get("scandal_type"):
+                                    _tie_kw2["visibility"] = "secret"
+                                    _tie_kw2["metadata"] = {
+                                        "scandal_type": str(_sc_info2["scandal_type"]),
+                                        "witnessed_by": [],
+                                        "hushed_by": [],
+                                    }
+                                rg.form_tie(
+                                    session_id,
+                                    "player",
+                                    c_key_sc,
+                                    rg.TIETYPE_DATING,
+                                    **_tie_kw2,
+                                )
+                                rg.materialize_and_save_relations(session_id, c_npc_id)
                         except Exception:
                             pass
 

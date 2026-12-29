@@ -129,6 +129,8 @@ CLASSIFY_SCHEMA = """{
   "targets_quest_id": "string (exact quest_id from Local Open Quest Beats if player action attempts that beat in any language, else empty)",
   "targets_sub_obj_id": "integer sub_obj_id from Local Open Quest Beats or null",
   "quest_approach": "STR|PER|END|CHA|INT|AGI|LUK|ITEM or empty",
+  "spell_hint": "string (exact spell name if player casts a known spell, else empty)",
+  "cast_mode": "snap|standard|overcast or empty",
   "is_memory_recall": false,
   "recall_query": "string (if is_memory_recall is true, output the core subject/entity the player is trying to remember, otherwise empty)",
   "reasoning": "string, one sentence"

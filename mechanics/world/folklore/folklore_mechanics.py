@@ -102,26 +102,47 @@ for _it in FOLKLORE_WARD_OFFERING_CATALOG:
 
 def build_folklore_shop_stock_items(pool_key: str = "shrine") -> List[Dict[str, Any]]:
     """Returns serialized merchant stock entries for `shrine`, `urban_market`, or `quartermaster` shops."""
+    from mechanics.items.consumables.metadata import (
+        normalize_consumable_metadata,
+        serialize_consumable_metadata,
+    )
+
     out: List[Dict[str, Any]] = []
     for spec in FOLKLORE_WARD_OFFERING_CATALOG:
         if pool_key not in (spec.get("shop_pools") or []):
             continue
         tags = [spec["appeasement_tag"]] + list(spec.get("secondary_tags") or [])
-        effect_payload = {
-            "desc": spec["desc"],
+        item_stub = {
+            "name": spec["name"],
+            "item_type": spec.get("item_type") or "Consumable",
+            "tier": 3,
             "description": spec["desc"],
-            "effect_desc": spec["desc"],
-            "folklore_ward": True,
-            "appeasement_tags": tags,
-            "hp_restore": 15,
-            "mp_restore": 15,
         }
+        effect_payload = normalize_consumable_metadata(
+            {
+                "name": spec["name"],
+                "item_type": spec.get("item_type") or "Consumable",
+                "tier": 3,
+                "desc": spec["desc"],
+                "description": spec["desc"],
+                "effect_desc": spec["desc"],
+                "folklore_ward": True,
+                "appeasement_tags": tags,
+                "hp_restore": 15,
+                "mp_restore": 15,
+            },
+            item_stub,
+        )
         out.append({
             "name": spec["name"],
             "type": "Consumable",
             "item_type": "Consumable",
             "price": int(spec["price"]),
-            "effect": f"[CONSUMABLE_JSON]{json.dumps(effect_payload, ensure_ascii=False)}",
+            "tier": 3,
+            "schema_version": int(effect_payload.get("schema_version") or 2),
+            "consumable_role": effect_payload.get("consumable_role"),
+            "metadata": effect_payload,
+            "effect": serialize_consumable_metadata(effect_payload),
             "desc": spec["desc"],
             "appeasement_tags": tags,
         })

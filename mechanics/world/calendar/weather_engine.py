@@ -916,14 +916,40 @@ def generate_day_weather_periods(
     return _compute_day_weather_periods(sid, safe_year, season_key, safe_dos, slen, scen_str, realm_str)
 
 
-def _extract_valid_override(state: Mapping[str, Any]) -> Optional[str]:
+def _extract_valid_override(
+    state: Mapping[str, Any],
+    *,
+    current_day: int | None = None,
+    current_period: str | None = None,
+) -> Optional[str]:
     raw = state.get("weather_override")
     if isinstance(raw, str):
         cand = raw.strip().lower()
         return cand if cand in WEATHER_ARCHETYPES else None
     if isinstance(raw, Mapping):
-        cand = str(raw.get("archetype") or "").strip().lower()
-        return cand if cand in WEATHER_ARCHETYPES else None
+        cand = str(raw.get("archetype") or raw.get("type") or "").strip().lower()
+        if cand not in WEATHER_ARCHETYPES:
+            return None
+        exp_day_raw = raw.get("expires_day")
+        if current_day is not None and exp_day_raw is not None:
+            try:
+                cur_day_val = int(current_day)
+                exp_day_val = int(exp_day_raw)
+            except (TypeError, ValueError):
+                cur_day_val = None
+                exp_day_val = None
+            if cur_day_val is not None and exp_day_val is not None:
+                exp_period_raw = str(raw.get("expires_period") or "").strip().lower()
+                cur_period_raw = str(current_period or "").strip().lower()
+                if exp_period_raw in WEATHER_PERIODS and cur_period_raw in WEATHER_PERIODS:
+                    if (cur_day_val, WEATHER_PERIODS.index(cur_period_raw)) > (
+                        exp_day_val,
+                        WEATHER_PERIODS.index(exp_period_raw),
+                    ):
+                        return None
+                elif cur_day_val > exp_day_val:
+                    return None
+        return cand
     return None
 
 
@@ -1074,7 +1100,11 @@ def resolve_current_weather(
     state = parse_calendar_state(calendar_state)
     cal_date = resolve_calendar_date(current_day, season_length=slen, calendar_state=state)
     current_period = get_weather_period_for_minute(current_minute)
-    override_arch = _extract_valid_override(state)
+    override_arch = _extract_valid_override(
+        state,
+        current_day=current_day,
+        current_period=current_period,
+    )
 
     mortal_profile = resolve_overlay_profile(scenario_key, realm_id="")
     mortal_periods_natural = generate_day_weather_periods(

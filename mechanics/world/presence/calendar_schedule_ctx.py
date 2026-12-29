@@ -245,6 +245,7 @@ def build_calendar_schedule_context(
         session_id=sid,
         is_adult_ahs_override=False,
         nodes_by_id=eff_nodes,
+        active_events=active_events,
     )
     is_stasis = bool(campus_ovr.get("is_temporal_stasis")) or _detect_session_stasis(sess_obj)
 

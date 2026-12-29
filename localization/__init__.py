@@ -680,6 +680,26 @@ def get_academic_string(key: str, language: str = "en", **kwargs: Any) -> str:
     return text
 
 
+def get_scandal_string(key: str, language: str = "en", **kwargs: Any) -> str:
+    """Return a localized social scandal / taboo string with English fallback."""
+    norm = str(key or "").strip()
+    if not norm:
+        return ""
+    lang_code = (language or "en").lower().strip().split("-")[0][:2]
+    mod = LOCALES.get(lang_code, en)
+    strings = getattr(mod, "SCANDAL_STRINGS", {}) or {}
+    tmpl = strings.get(norm)
+    if tmpl is None or not str(tmpl).strip():
+        tmpl = (getattr(en, "SCANDAL_STRINGS", {}) or {}).get(norm, norm)
+    text = str(tmpl)
+    if kwargs:
+        try:
+            text = text.format(**kwargs)
+        except (KeyError, ValueError, IndexError):
+            pass
+    return text
+
+
 def get_school_banner_string(key: str, language: str = "en", **kwargs: Any) -> str:
     """Return a localized School Class Banner UI string with English fallback."""
     norm = str(key or "").strip()
@@ -718,6 +738,83 @@ def get_combat_bridge_label(key: str, language: str = "en", **kwargs: Any) -> st
         except (KeyError, ValueError, IndexError):
             pass
     return text
+
+
+def get_equipment_quality_label(
+    quality_tier: str,
+    *,
+    genre_family: str = "fantasy",
+    item_category: str = "gear",
+    language: str = "en",
+) -> str:
+    """Return a localized 4x4 quality label by genre family and item category with English fallback."""
+    q = str(quality_tier or "standard").strip().lower()
+    fam = str(genre_family or "fantasy").strip().lower()
+    cat = str(item_category or "gear").strip().lower()
+    lang_code = (language or "en").lower().strip().split("-")[0][:2]
+    for mod in (LOCALES.get(lang_code, en), en):
+        table = getattr(mod, "QUALITY_LABELS_BY_GENRE", {}) or {}
+        fam_map = table.get(fam) or table.get("fantasy") or {}
+        eff_cat = cat if cat in fam_map else ("clothing" if cat == "props" else "gear")
+        val = (fam_map.get(eff_cat) or fam_map.get("gear") or {}).get(q)
+        if val:
+            return str(val)
+    return q.replace("_", " ").title()
+
+
+def get_equipment_enchantment_label(
+    enchantment_tier: str,
+    *,
+    ench_family: str = "fantasy",
+    language: str = "en",
+) -> str:
+    """Return a localized 4x4 enchantment label by genre family with English fallback."""
+    e = str(enchantment_tier or "none").strip().lower()
+    fam = str(ench_family or "fantasy").strip().lower()
+    lang_code = (language or "en").lower().strip().split("-")[0][:2]
+    for mod in (LOCALES.get(lang_code, en), en):
+        table = getattr(mod, "ENCHANTMENT_LABELS_BY_GENRE", {}) or {}
+        fam_map = table.get(fam) or table.get("fantasy") or {}
+        val = fam_map.get(e)
+        if val:
+            return str(val)
+    return e.replace("_", " ").title()
+
+
+def get_weapon_archetype_label(archetype: str, language: str = "en") -> str:
+    """Return a localized weapon archetype label with English fallback."""
+    arch = str(archetype or "").strip().lower()
+    if not arch:
+        return ""
+    lang_code = (language or "en").lower().strip().split("-")[0][:2]
+    mod = LOCALES.get(lang_code, en)
+    labels = getattr(mod, "WEAPON_ARCHETYPE_LABELS", {}) or {}
+    val = labels.get(arch) or (getattr(en, "WEAPON_ARCHETYPE_LABELS", {}) or {}).get(arch)
+    return str(val) if val else arch.replace("_", " ").title()
+
+
+def get_equipment_ui_label(key: str, language: str = "en") -> str:
+    """Return a localized equipment UI/profile label with English fallback."""
+    norm = str(key or "").strip().lower()
+    if not norm:
+        return ""
+    lang_code = (language or "en").lower().strip().split("-")[0][:2]
+    mod = LOCALES.get(lang_code, en)
+    labels = getattr(mod, "EQUIPMENT_UI_LABELS", {}) or {}
+    val = labels.get(norm) or (getattr(en, "EQUIPMENT_UI_LABELS", {}) or {}).get(norm)
+    return str(val) if val else norm.replace("_", " ").title()
+
+
+def get_workshop_ui_label(key: str, language: str = "en") -> str:
+    """Return a localized workshop UI/status label with English fallback."""
+    norm = str(key or "").strip().lower()
+    if not norm:
+        return ""
+    lang_code = (language or "en").lower().strip().split("-")[0][:2]
+    mod = LOCALES.get(lang_code, en)
+    labels = getattr(mod, "WORKSHOP_UI_LABELS", {}) or {}
+    val = labels.get(norm) or (getattr(en, "WORKSHOP_UI_LABELS", {}) or {}).get(norm)
+    return str(val) if val else norm.replace("_", " ").title()
 
 
 __all__ = [
@@ -777,6 +874,11 @@ __all__ = [
     "get_academic_string",
     "get_school_banner_string",
     "get_combat_bridge_label",
+    "get_equipment_quality_label",
+    "get_equipment_enchantment_label",
+    "get_weapon_archetype_label",
+    "get_equipment_ui_label",
+    "get_workshop_ui_label",
     "en",
     "pl",
     "ms",

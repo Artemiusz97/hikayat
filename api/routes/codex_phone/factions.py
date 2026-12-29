@@ -370,10 +370,25 @@ async def _execute_faction_hq_action(session_id: int, req: FactionHQActionReques
                 **payload,
             }
         roster = faction.get("leadership_roster") or []
-        if roster:
-            cleaned_roster = remove_player_from_roster(roster, char["name"], template, scen_key)
-            await adb(db.update_faction_leadership_roster, session_id, faction["faction_id"], cleaned_roster)
-        await adb(db.set_character_faction_membership, char_id, "", 0, "")
+        cur_day = int(session.get("current_day") or 1)
+        cur_turn = max(1, int(session.get("turn_count") or 1))
+
+        def _leave_tx() -> None:
+            with db.UnitOfWork():
+                if roster:
+                    remove_player_from_roster(
+                        roster,
+                        char["name"],
+                        template,
+                        scen_key,
+                        session_id=session_id,
+                        faction_id=faction["faction_id"],
+                        current_day=cur_day,
+                        turn_number=cur_turn,
+                    )
+                db.set_character_faction_membership(char_id, "", 0, "")
+
+        await adb(_leave_tx)
         payload = await adb(_enrich_factions_list, session_id, req.user_id)
         return {
             "success": True,
@@ -521,9 +536,25 @@ async def _execute_faction_hq_action(session_id: int, req: FactionHQActionReques
         incumbent_name = get_incumbent_at_rank(roster, target_rank)
 
         if not incumbent_name:
-            new_roster = promote_player_in_roster(roster, char["name"], target_rank, template)
-            await adb(db.update_faction_leadership_roster, session_id, faction["faction_id"], new_roster)
-            await adb(db.set_character_faction_membership, char_id, faction["faction_id"], target_rank, new_title)
+            cur_day = int(session.get("current_day") or 1)
+            cur_turn = max(1, int(session.get("turn_count") or 1))
+
+            def _promote_tx() -> None:
+                with db.UnitOfWork():
+                    promote_player_in_roster(
+                        roster,
+                        char["name"],
+                        target_rank,
+                        template,
+                        session_id=session_id,
+                        faction_id=faction["faction_id"],
+                        current_day=cur_day,
+                        turn_number=cur_turn,
+                        scen_key=scen_key,
+                    )
+                    db.set_character_faction_membership(char_id, faction["faction_id"], target_rank, new_title)
+
+            await adb(_promote_tx)
             payload = await adb(_enrich_factions_list, session_id, req.user_id)
             return serializable_action(
                 {

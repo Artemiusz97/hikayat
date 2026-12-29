@@ -6,19 +6,23 @@
     "locales": {
       "pl": {
         "title": "Odprawa w Holu Biura",
-        "teaser": "Bursztynowe monitory migają w wysokiej szklanej rotundzie, gdy uzbrojone zespoły przechodzą przez bramki biometryczne."
+        "teaser": "Bursztynowe monitory migają w wysokiej szklanej rotundzie, gdy uzbrojone zespoły przechodzą przez bramki biometryczne.",
+        "preview_location": "Główny Hol i Ochrona Biura"
       },
       "ms": {
         "title": "Taklimat Lobi Biro",
-        "teaser": "Papan insiden ambar berkelip di rotunda kaca tinggi ketika pasukan pembendungan melepasi pintu biometrik."
+        "teaser": "Papan insiden ambar berkelip di rotunda kaca tinggi ketika pasukan pembendungan melepasi pintu biometrik.",
+        "preview_location": "Lobi Utama & Hab Keselamatan"
       },
       "de": {
         "title": "Briefing in der Behördenhalle",
-        "teaser": "Bernsteinfarbene Einsatzmonitore blinken in einer hohen Glasrotunde, während bewaffnete Teams die Schleusen passieren."
+        "teaser": "Bernsteinfarbene Einsatzmonitore blinken in einer hohen Glasrotunde, während bewaffnete Teams die Schleusen passieren.",
+        "preview_location": "Haupthalle & Sicherheitszentrum"
       },
       "zh": {
         "title": "收容局大厅晨间简报",
-        "teaser": "挑高玻璃中庭内琥珀色城市异常态势屏频频闪烁，全副武装的应对小组正通过生物闸机。"
+        "teaser": "挑高玻璃中庭内琥珀色城市异常态势屏频频闪烁，全副武装的应对小组正通过生物闸机。",
+        "preview_location": "收容局主大厅与安保枢纽"
       }
     },
     "archetype": "hub_launchpad",
@@ -42,10 +46,135 @@
     },
     "starting_prop": {
       "name": "Encrypted Bureau Terminal",
-      "item_type": "tool",
-      "effect": "A ruggedized government handheld terminal linking to dispatch records, incident manifests, and secure frequencies"
+      "item_type": "Key Item",
+      "effect": "A ruggedized government handheld terminal linking to dispatch records, incident manifests, and secure frequencies",
+      "kind": "key_item"
     },
-    "visual_cues": "towering glass-and-steel lobby atrium, biometric security gates, wall-mounted metropolitan crisis monitors, armed bureau officers in tactical suits"
+    "visual_cues": "towering glass-and-steel lobby atrium, biometric security gates, wall-mounted metropolitan crisis monitors, armed bureau officers in tactical suits",
+    "location_node_id": "loc_hq_main_lobby",
+    "preview_location": "HQ Main Lobby & Security Hub",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "dispatch operator",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Dispatch Operator",
+        "memory_fact": "Shared the morning anomaly watch log with you at the turnstile.",
+        "faction_match": "same_as_player"
+      },
+      {
+        "source": "agent_roster",
+        "role_hint": "senior field agent",
+        "stage_role": "room_bystander",
+        "fallback_role": "Senior Field Agent",
+        "memory_fact": "Checked tactical comms near the biometric security gate.",
+        "faction_match": "same_as_player"
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "dispatch",
+        "intent": "quest_comms",
+        "template": "Morning watch live at {location_leaf}. {flashpoint_hint}"
+      },
+      "peer_pulse": {
+        "channel": "bureau_dispatch",
+        "template": "Amber incident tickers updating near {location_leaf}. {rumor_hint}"
+      }
+    },
+    "prologue_spec": {
+      "title": "Morning Rotunda Clearance",
+      "locales": {
+        "en": {
+          "title": "Morning Rotunda Clearance"
+        },
+        "pl": {
+          "title": "Poranna Odprawa w Rotundzie"
+        },
+        "ms": {
+          "title": "Pelepasan Pagi Rotunda"
+        },
+        "de": {
+          "title": "Morgenfreigabe in der Rotunde"
+        },
+        "zh": {
+          "title": "中庭晨间准入简报"
+        }
+      },
+      "beats": [
+        {
+          "label": "Review the amber breach log with {contact} at {venue}",
+          "locales": {
+            "en": {
+              "label": "Review the amber breach log with {contact} at {venue}"
+            },
+            "pl": {
+              "label": "Przejrzyj bursztynowy rejestr naruszeń z {contact} w {venue}"
+            },
+            "ms": {
+              "label": "Semak log amaran ambar bersama {contact} di {venue}"
+            },
+            "de": {
+              "label": "Prüfe das Einsatzprotokoll mit {contact} in {venue}"
+            },
+            "zh": {
+              "label": "在{venue}与{contact}核对异常态势记录"
+            }
+          },
+          "node_id": "loc_hq_main_lobby",
+          "npc_slot": 0,
+          "trigger": "talk_to_npc"
+        },
+        {
+          "label": "Compare sensor traces with {contact} inside {venue}",
+          "locales": {
+            "en": {
+              "label": "Compare sensor traces with {contact} inside {venue}"
+            },
+            "pl": {
+              "label": "Porównaj odczyty czujników z {contact} w {venue}"
+            },
+            "ms": {
+              "label": "Bandingkan jejak pengesan bersama {contact} di {venue}"
+            },
+            "de": {
+              "label": "Vergleiche die Sensorspuren mit {contact} in {venue}"
+            },
+            "zh": {
+              "label": "在{venue}与{contact}比对异常传感读数"
+            }
+          },
+          "node_id": "loc_hq_research_division",
+          "npc_slot": 1,
+          "trigger": "action"
+        },
+        {
+          "label": "Verify the dispatch clearance packet at {venue}",
+          "locales": {
+            "en": {
+              "label": "Verify the dispatch clearance packet at {venue}"
+            },
+            "pl": {
+              "label": "Zatwierdź pakiet dyspozycyjny w {venue}"
+            },
+            "ms": {
+              "label": "Sahkan paket pelepasan operasi di {venue}"
+            },
+            "de": {
+              "label": "Bestätige die Einsatzfreigabe in {venue}"
+            },
+            "zh": {
+              "label": "在{venue}核准外勤调度许可单"
+            }
+          },
+          "node_id": "loc_hq_executive_dispatch",
+          "npc_slot": 0,
+          "trigger": "action"
+        }
+      ]
+    }
   },
   {
     "id": "anom_public_lobby_lockdown",
@@ -54,19 +183,23 @@
     "locales": {
       "pl": {
         "title": "Alarm w Sektorze 4",
-        "teaser": "Szkarłatne stroboskopy i wyjące syreny zamykają halę bezpieczeństwa, gdy opadają tytanowe grodzie."
+        "teaser": "Szkarłatne stroboskopy i wyjące syreny zamykają halę bezpieczeństwa, gdy opadają tytanowe grodzie.",
+        "preview_location": "Główny Hol i Ochrona Biura"
       },
       "ms": {
         "title": "Sekatan Sektor 4",
-        "teaser": "Lampu merah dan siren memekik mengunci balai keselamatan apabila pengatup letupan titanium menutup laluan."
+        "teaser": "Lampu merah dan siren memekik mengunci balai keselamatan apabila pengatup letupan titanium menutup laluan.",
+        "preview_location": "Lobi Utama & Hab Keselamatan"
       },
       "de": {
         "title": "Abriegelung in Sektor 4",
-        "teaser": "Rote Warnblinker und heulende Sirenen versiegeln die Sicherheitshalle, als schwere Titanschotts herabfahren."
+        "teaser": "Rote Warnblinker und heulende Sirenen versiegeln die Sicherheitshalle, als schwere Titanschotts herabfahren.",
+        "preview_location": "Haupthalle & Sicherheitszentrum"
       },
       "zh": {
         "title": "四区收容突破警报",
-        "teaser": "刺耳警笛与红光瞬间淹没大厅，下层收容突破触发全馆封锁，钛合金防爆闸正轰然降落。"
+        "teaser": "刺耳警笛与红光瞬间淹没大厅，下层收容突破触发全馆封锁，钛合金防爆闸正轰然降落。",
+        "preview_location": "收容局主大厅封锁线"
       }
     },
     "archetype": "in_media_res",
@@ -90,10 +223,80 @@
     },
     "starting_prop": {
       "name": "Resonance Stabilization Flare",
-      "item_type": "tool",
-      "effect": "A magnesium-and-salt emergency flare that anchors reality and suppresses minor spatial warps for several minutes"
+      "item_type": "consumable",
+      "kind": "quick_belt",
+      "effect": "A magnesium-and-salt emergency flare that disrupts spatial warps, blinding and staggering manifested hostiles.",
+      "consumable_spec": {
+        "tier": 2,
+        "tactical_kind": "flashbang",
+        "purpose_tags": [
+          "throwable"
+        ],
+        "effect_tags": [
+          "flashbang",
+          "shock"
+        ],
+        "damage": 24,
+        "inflict_status": [
+          "Blinded",
+          "Staggered"
+        ],
+        "cure_status": [],
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "qty": 1
+      }
     },
-    "visual_cues": "strobe lights flashing crimson, blaring containment sirens, descending titanium blast shutters, nervous tactical sentries aiming down sealed corridor gates"
+    "visual_cues": "strobe lights flashing crimson, blaring containment sirens, descending titanium blast shutters, nervous tactical sentries aiming down sealed corridor gates",
+    "location_node_id": "loc_hq_main_lobby",
+    "preview_location": "HQ Main Lobby & Security Hub",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "weapon_or_prop",
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "enforcer",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Perimeter Enforcer",
+        "memory_fact": "Took cover beside the ballistic reception counter as sirens wailed.",
+        "faction_match": "same_as_player",
+        "emotional_tone": "focused"
+      },
+      {
+        "source": "agent_roster",
+        "role_hint": "watch officer",
+        "stage_role": "room_bystander",
+        "fallback_role": "Duty Watch Officer",
+        "memory_fact": "Called lockdown sector coordinates over the concourse PA.",
+        "faction_match": "same_as_player"
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "dispatch",
+        "intent": "alert",
+        "template": "LOCKDOWN ACTIVE at {location_leaf}. Hold perimeter until shutters seal!"
+      }
+    },
+    "tactical_setup": {
+      "mode": "active_skirmish",
+      "cover_prop": "reinforced reception counter",
+      "cover_tier": "heavy",
+      "non_lethal_default": false,
+      "threat_clock_delta": 1,
+      "round1_intel": {
+        "target_phrase": "Non-Euclidean Stalker",
+        "title": "Breach Alert: Non-Euclidean Stalker",
+        "lead_text": "Security telemetry tracks a Non-Euclidean Stalker folding corners near the descending titanium blast shutters."
+      },
+      "enemies": [
+        {
+          "template_hint": "Non-Euclidean Stalker",
+          "role_tier": "standard"
+        }
+      ]
+    }
   },
   {
     "id": "anom_public_containment_airlock",
@@ -102,19 +305,23 @@
     "locales": {
       "pl": {
         "title": "Śluza Sekcji Kwarantanny",
-        "teaser": "Pola tłumiące brzęczą przy stalowych wrotach skarbca, gdy technicy szykują zespół do zejścia pod kwarantanną."
+        "teaser": "Pola tłumiące brzęczą przy stalowych wrotach skarbca, gdy technicy szykują zespół do zejścia pod kwarantanną.",
+        "preview_location": "Sekcja Kwarantanny"
       },
       "ms": {
         "title": "Pintu Udara Kurungan Bawah Tanah",
-        "teaser": "Penstabil psikik berdengung di sebelah pintu kebal keluli berat ketika pasukan bersiap memasuki koridor kuarantin."
+        "teaser": "Penstabil psikik berdengung di sebelah pintu kebal keluli berat ketika pasukan bersiap memasuki koridor kuarantin.",
+        "preview_location": "Sektor Kurungan Bawah Tanah"
       },
       "de": {
         "title": "Schleuse zum Quarantäne-Trakt",
-        "teaser": "Dämpfungsfelder summen an schweren Stahltoren, während Techniker einen Trupp für abgeriegelte Tiefkorridore vorbereiten."
+        "teaser": "Dämpfungsfelder summen an schweren Stahltoren, während Techniker einen Trupp für abgeriegelte Tiefkorridore vorbereiten.",
+        "preview_location": "Quarantäne- & Tiefsektor"
       },
       "zh": {
         "title": "地下隔离区气闸",
-        "teaser": "重型钢制气闸门旁灵能抑制场低鸣，技术员正校准护符，准备护送小队进入隔离区走廊。"
+        "teaser": "重型钢制气闸门旁灵能抑制场低鸣，技术员正校准护符，准备护送小队进入隔离区走廊。",
+        "preview_location": "地下收容与隔离区"
       }
     },
     "archetype": "delve_threshold",
@@ -138,10 +345,45 @@
     },
     "starting_prop": {
       "name": "Metropolitan Breach Passkey",
-      "item_type": "tool",
-      "effect": "An encrypted authorization keycard granting entry into Tier-2 sealed containment areas"
+      "item_type": "Key Item",
+      "effect": "An encrypted authorization keycard granting entry into Tier-2 sealed containment areas",
+      "kind": "key_item"
     },
-    "visual_cues": "heavy steel vault doors, warning hazard stripes, hiss of chemical misting vents, ultraviolet sterilization lamps overhead"
+    "visual_cues": "heavy steel vault doors, warning hazard stripes, hiss of chemical misting vents, ultraviolet sterilization lamps overhead",
+    "location_node_id": "loc_hq_containment_sector",
+    "preview_location": "Containment & Quarantine Sector",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "containment engineer",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Containment Engineer",
+        "memory_fact": "Verified pressure seals alongside you at the decontamination airlock.",
+        "faction_match": "same_as_player"
+      },
+      {
+        "source": "agent_roster",
+        "role_hint": "hazmat specialist",
+        "stage_role": "room_bystander",
+        "fallback_role": "Hazmat Specialist",
+        "memory_fact": "Calibrated the ultraviolet sterilization lamps overhead.",
+        "faction_match": "same_as_player"
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "dispatch",
+        "intent": "quest_comms",
+        "template": "Tier-2 airlock window open at {location_leaf}. Confirm ward calibration before entry."
+      }
+    },
+    "codex_seed": {
+      "kind": "veil_rumor",
+      "tradition_hint": "auto_scenario",
+      "clue_summary": "Containment logs note harmonic clicks echoing inside the lower vault corridors every hour."
+    }
   },
   {
     "id": "anom_priv1_conglomerate_atrium",
@@ -150,19 +392,23 @@
     "locales": {
       "pl": {
         "title": "Atrium Wieżowca Korporacji",
-        "teaser": "Wyceny incydentów przewijają się po czarnych granitowych ścianach, gdy agenci przeglądają intratne kontrakty."
+        "teaser": "Wyceny incydentów przewijają się po czarnych granitowych ścianach, gdy agenci przeglądają intratne kontrakty.",
+        "preview_location": "Atrium Wieżowca"
       },
       "ms": {
         "title": "Atrium Menara Granit",
-        "teaser": "Penilaian pencerobohan terpapar di dinding granit hitam ketika ejen korporat menyemak kontrak berbayar tinggi."
+        "teaser": "Penilaian pencerobohan terpapar di dinding granit hitam ketika ejen korporat menyemak kontrak berbayar tinggi.",
+        "preview_location": "Atrium Menara Korporat"
       },
       "de": {
         "title": "Atrium des Konzernturms",
-        "teaser": "Aktuelle Einsatzbewertungen laufen über schwarze Granitwände, während Konzernagenten lukrative Aufträge prüfen."
+        "teaser": "Aktuelle Einsatzbewertungen laufen über schwarze Granitwände, während Konzernagenten lukrative Aufträge prüfen.",
+        "preview_location": "Konzern-Turmatrium"
       },
       "zh": {
         "title": "黑曜石财团大厦中庭",
-        "teaser": "黑色花岗岩幕墙上滚动着高额异常收容报价，身穿高精战术装的财团特工正查阅委托。"
+        "teaser": "黑色花岗岩幕墙上滚动着高额异常收容报价，身穿高精战术装的财团特工正查阅委托。",
+        "preview_location": "财团大厦中庭前台"
       }
     },
     "archetype": "hub_launchpad",
@@ -186,10 +432,135 @@
     },
     "starting_prop": {
       "name": "Encrypted Retainer & NDA Dossier",
-      "item_type": "tool",
-      "effect": "An encrypted conglomerate service dossier detailing commission terms and Special Ordnance Vault clearance"
+      "item_type": "Key Item",
+      "effect": "An encrypted conglomerate service dossier detailing commission terms and Special Ordnance Vault clearance",
+      "kind": "key_item"
     },
-    "visual_cues": "polished black granite waterwall, panoramic downtown skyline glass, biometric turnstiles, backlit display cases of serialized VX-4 smart carbines"
+    "visual_cues": "polished black granite waterwall, panoramic downtown skyline glass, biometric turnstiles, backlit display cases of serialized VX-4 smart carbines",
+    "location_node_id": "sub_priv1_entrance",
+    "preview_location": "Tower Atrium Concierge",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "liaison",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Portfolio Operations Liaison",
+        "memory_fact": "Walked you through live breach valuations beside the granite wall.",
+        "faction_match": "same_as_player"
+      },
+      {
+        "source": "agent_roster",
+        "role_hint": "ordnance officer",
+        "stage_role": "room_bystander",
+        "fallback_role": "Special Ordnance Officer",
+        "memory_fact": "Checked serialized requisition lockers along the concierge wing.",
+        "faction_match": "same_as_player"
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "liaison",
+        "intent": "quest_comms",
+        "template": "Retainer desk cleared at {location_leaf}. {flashpoint_hint}"
+      },
+      "peer_pulse": {
+        "channel": "corp_telemetry",
+        "template": "Premium containment retainers posting live at {location_leaf}. {rumor_hint}"
+      }
+    },
+    "prologue_spec": {
+      "title": "Atrium Retainer Audit",
+      "locales": {
+        "en": {
+          "title": "Atrium Retainer Audit"
+        },
+        "pl": {
+          "title": "Audyt Kontraktu w Atrium"
+        },
+        "ms": {
+          "title": "Audit Kontrak Atrium"
+        },
+        "de": {
+          "title": "Mandatsprüfung im Atrium"
+        },
+        "zh": {
+          "title": "中庭委托核验简报"
+        }
+      },
+      "beats": [
+        {
+          "label": "Confirm the live breach valuation with {contact} at {venue}",
+          "locales": {
+            "en": {
+              "label": "Confirm the live breach valuation with {contact} at {venue}"
+            },
+            "pl": {
+              "label": "Potwierdź bieżącą wycenę incydentu z {contact} w {venue}"
+            },
+            "ms": {
+              "label": "Sahkan penilaian pencerobohan semasa bersama {contact} di {venue}"
+            },
+            "de": {
+              "label": "Bestätige die Einsatzbewertung mit {contact} in {venue}"
+            },
+            "zh": {
+              "label": "在{venue}与{contact}确认实时异常报价"
+            }
+          },
+          "node_id": "sub_priv1_entrance",
+          "npc_slot": 0,
+          "trigger": "talk_to_npc"
+        },
+        {
+          "label": "Check the irregular client ticker with {contact} at {venue}",
+          "locales": {
+            "en": {
+              "label": "Check the irregular client ticker with {contact} at {venue}"
+            },
+            "pl": {
+              "label": "Sprawdź nieregularny zapis klienta z {contact} w {venue}"
+            },
+            "ms": {
+              "label": "Semak suapan pelanggan ganjil bersama {contact} di {venue}"
+            },
+            "de": {
+              "label": "Prüfe den auffälligen Klientenfeed mit {contact} in {venue}"
+            },
+            "zh": {
+              "label": "在{venue}与{contact}核查客户异常遥测"
+            }
+          },
+          "node_id": "sub_priv1_dispatch",
+          "npc_slot": 1,
+          "trigger": "action"
+        },
+        {
+          "label": "Sign off on the baseline sample at {venue}",
+          "locales": {
+            "en": {
+              "label": "Sign off on the baseline sample at {venue}"
+            },
+            "pl": {
+              "label": "Zatwierdź próbkę bazową w {venue}"
+            },
+            "ms": {
+              "label": "Sahkan sampel asas di {venue}"
+            },
+            "de": {
+              "label": "Gib die Vergleichsprobe in {venue} frei"
+            },
+            "zh": {
+              "label": "在{venue}签收基准样本封签"
+            }
+          },
+          "node_id": "sub_priv1_research",
+          "npc_slot": 0,
+          "trigger": "action"
+        }
+      ]
+    }
   },
   {
     "id": "anom_priv1_cleanroom_breach",
@@ -198,19 +569,23 @@
     "locales": {
       "pl": {
         "title": "Wyłom w Wieży Korporacyjnej",
-        "teaser": "Pęknięte szkło laboratorium sypie się nad recepcją, uruchamiając wieżyczki sufitowe i nawiewy kriogeniczne."
+        "teaser": "Pęknięte szkło laboratorium sypie się nad recepcją, uruchamiając wieżyczki sufitowe i nawiewy kriogeniczne.",
+        "preview_location": "Atrium Wieżowca"
       },
       "ms": {
         "title": "Pencerobohan Bilik Bersih Menara",
-        "teaser": "Kaca makmal atas pecah di ruang lobi lalu mengaktifkan turet siling dan kabus penyejuk kecemasan."
+        "teaser": "Kaca makmal atas pecah di ruang lobi lalu mengaktifkan turet siling dan kabus penyejuk kecemasan.",
+        "preview_location": "Atrium Menara Korporat"
       },
       "de": {
         "title": "Bruch im Konzern-Reinraum",
-        "teaser": "Sicherheitsglas birst über der Rezeption, als Deckengeschütze hochfahren und Kryo-Nebel in die Halle strömt."
+        "teaser": "Sicherheitsglas birst über der Rezeption, als Deckengeschütze hochfahren und Kryo-Nebel in die Halle strömt.",
+        "preview_location": "Konzern-Turmatrium"
       },
       "zh": {
         "title": "财团大厦洁净室失守",
-        "teaser": "高层空间裂隙击碎洁净室封门，低温压制白雾倾泻而下，天花板自动哨戒炮台已激活。"
+        "teaser": "高层空间裂隙击碎洁净室封门，低温压制白雾倾泻而下，天花板自动哨戒炮台已激活。",
+        "preview_location": "财团大厦中庭封锁区"
       }
     },
     "archetype": "in_media_res",
@@ -234,10 +609,74 @@
     },
     "starting_prop": {
       "name": "Solstice Spatial Anchor Flare",
-      "item_type": "tool",
-      "effect": "A cleanroom-engineered cryo-magnesium flare that stabilizes local Euclidean space against minor rifts"
+      "item_type": "consumable",
+      "kind": "quick_belt",
+      "effect": "A cleanroom-engineered cryo-magnesium flare that stabilizes local space, blinding and staggering intruders.",
+      "consumable_spec": {
+        "tier": 2,
+        "tactical_kind": "flashbang",
+        "purpose_tags": [
+          "throwable"
+        ],
+        "effect_tags": [
+          "flashbang",
+          "shock"
+        ],
+        "damage": 24,
+        "inflict_status": [
+          "Blinded",
+          "Staggered"
+        ],
+        "cure_status": [],
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "qty": 1
+      }
     },
-    "visual_cues": "strobing amber lockdown strips, hissing cryo-suppression mist, fractured safety glass on polished granite, quiet servo sweep of ceiling turrets"
+    "visual_cues": "strobing amber lockdown strips, hissing cryo-suppression mist, fractured safety glass on polished granite, quiet servo sweep of ceiling turrets",
+    "location_node_id": "sub_priv1_entrance",
+    "preview_location": "Tower Atrium Concierge",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "weapon_or_prop",
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "containment detail",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Executive Containment Detail",
+        "memory_fact": "Held the granite concierge barrier with you as cryo mist poured downward.",
+        "faction_match": "same_as_player",
+        "emotional_tone": "focused"
+      },
+      {
+        "source": "agent_roster",
+        "role_hint": "cleanroom specialist",
+        "stage_role": "room_bystander",
+        "fallback_role": "Cleanroom Sciences Specialist",
+        "memory_fact": "Monitored turret lock telemetry past the shattered safety glass.",
+        "faction_match": "same_as_player"
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "security",
+        "intent": "alert",
+        "template": "Upper cleanroom seal failed above {location_leaf}. Hold position under overwatch."
+      }
+    },
+    "tactical_setup": {
+      "mode": "tension_standoff",
+      "cover_prop": "granite concierge desk",
+      "cover_tier": "heavy",
+      "non_lethal_default": false,
+      "threat_clock_delta": 1,
+      "round1_intel": {
+        "target_phrase": "cryo-suppression vent",
+        "title": "Cleanroom Containment Override",
+        "lead_text": "Manual override near the granite desk diverts cryo-suppression mist to seal the upper fracture without locking out your squad."
+      }
+    }
   },
   {
     "id": "anom_priv2_partner_suite",
@@ -246,19 +685,23 @@
     "locales": {
       "pl": {
         "title": "Biuro Niezależnej Agencji",
-        "teaser": "Poranne słońce ogrzewa dębowe biurka i świeżą kawę obok mierników Hume’a oraz akt prywatnych klientów."
+        "teaser": "Poranne słońce ogrzewa dębowe biurka i świeżą kawę obok mierników Hume’a oraz akt prywatnych klientów.",
+        "preview_location": "Recepcja Partnerów"
       },
       "ms": {
         "title": "Pejabat Firma Rakan Kongsi",
-        "teaser": "Cahaya pagi menyinari meja kayu walnut dan kopi panas di sebelah meter Hume serta fail kes pelanggan persendirian."
+        "teaser": "Cahaya pagi menyinari meja kayu walnut dan kopi panas di sebelah meter Hume serta fail kes pelanggan persendirian.",
+        "preview_location": "Ruang Sambut Firma Rakan Kongsi"
       },
       "de": {
         "title": "Büro der Partnerkanzlei",
-        "teaser": "Morgenlicht wärmt Walnusspulte und frischen Kaffee neben Hume-Messgeräten und vertraulichen Klientenakten."
+        "teaser": "Morgenlicht wärmt Walnusspulte und frischen Kaffee neben Hume-Messgeräten und vertraulichen Klientenakten.",
+        "preview_location": "Empfang der Partnerkanzlei"
       },
       "zh": {
         "title": "砖墙合伙人事务所",
-        "teaser": "晨光洒在胡桃木前台与手冲咖啡旁，精密休谟仪与磁吸案件板上排满了私家委托卷宗。"
+        "teaser": "晨光洒在胡桃木前台与手冲咖啡旁，精密休谟仪与磁吸案件板上排满了私家委托卷宗。",
+        "preview_location": "砖墙事务所前台"
       }
     },
     "archetype": "hub_launchpad",
@@ -282,10 +725,131 @@
     },
     "starting_prop": {
       "name": "Engraved Brass Suite Keycard",
-      "item_type": "tool",
-      "effect": "A serialized brass-and-leather partner credential unlocking the firm's vaulted armory and forensics lab"
+      "item_type": "Key Item",
+      "effect": "A serialized brass-and-leather partner credential unlocking the firm's vaulted armory and forensics lab",
+      "kind": "key_item"
     },
-    "visual_cues": "exposed red-brick walls, etched brass suite plaque, warm banker's lamps over oak partner desks, faint scent of Hoppe's gun oil and roasted coffee beans"
+    "visual_cues": "exposed red-brick walls, etched brass suite plaque, warm banker's lamps over oak partner desks, faint scent of Hoppe's gun oil and roasted coffee beans",
+    "location_node_id": "sub_priv2_entrance",
+    "preview_location": "Brick-Front Vestibule & Reception",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "partner",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Managing Case Partner",
+        "memory_fact": "Poured fresh coffee and reviewed vetted private client retainers with you.",
+        "faction_match": "same_as_player"
+      },
+      {
+        "source": "agent_roster",
+        "role_hint": "gunsmith",
+        "stage_role": "room_bystander",
+        "fallback_role": "Master Gunsmith",
+        "memory_fact": "Adjusted brass Hume calibrations along the reception bench.",
+        "faction_match": "same_as_player"
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "partner",
+        "intent": "quest_comms",
+        "template": "Morning dossier on the walnut board at {location_leaf}. {rumor_hint}"
+      }
+    },
+    "prologue_spec": {
+      "title": "Morning Ledger Briefing",
+      "locales": {
+        "en": {
+          "title": "Morning Ledger Briefing"
+        },
+        "pl": {
+          "title": "Poranny Przegląd Akt"
+        },
+        "ms": {
+          "title": "Taklimat Lejar Pagi"
+        },
+        "de": {
+          "title": "Morgendliche Aktenlage"
+        },
+        "zh": {
+          "title": "晨间卷宗核对简报"
+        }
+      },
+      "beats": [
+        {
+          "label": "Go over the vetted client dossier with {contact} at {venue}",
+          "locales": {
+            "en": {
+              "label": "Go over the vetted client dossier with {contact} at {venue}"
+            },
+            "pl": {
+              "label": "Przejrzyj akta klienta z {contact} w {venue}"
+            },
+            "ms": {
+              "label": "Teliti fail pelanggan bersama {contact} di {venue}"
+            },
+            "de": {
+              "label": "Gehe die Klientenakte mit {contact} in {venue} durch"
+            },
+            "zh": {
+              "label": "在{venue}与{contact}过目私家委托卷宗"
+            }
+          },
+          "node_id": "sub_priv2_entrance",
+          "npc_slot": 0,
+          "trigger": "talk_to_npc"
+        },
+        {
+          "label": "Check the pinned retainer trail with {contact} in {venue}",
+          "locales": {
+            "en": {
+              "label": "Check the pinned retainer trail with {contact} in {venue}"
+            },
+            "pl": {
+              "label": "Sprawdź przypięty trop sprawy z {contact} w {venue}"
+            },
+            "ms": {
+              "label": "Periksa petunjuk kes di papan bersama {contact} di {venue}"
+            },
+            "de": {
+              "label": "Prüfe die angeheftete Fallspur mit {contact} in {venue}"
+            },
+            "zh": {
+              "label": "在{venue}与{contact}核查案件板线索"
+            }
+          },
+          "node_id": "sub_priv2_dispatch",
+          "npc_slot": 1,
+          "trigger": "action"
+        },
+        {
+          "label": "Verify the warded residue reading at {venue}",
+          "locales": {
+            "en": {
+              "label": "Verify the warded residue reading at {venue}"
+            },
+            "pl": {
+              "label": "Zweryfikuj odczyt zabezpieczonego śladu w {venue}"
+            },
+            "ms": {
+              "label": "Sahkan bacaan sisa terkurung di {venue}"
+            },
+            "de": {
+              "label": "Bestätige die Messung der Reliktspur in {venue}"
+            },
+            "zh": {
+              "label": "在{venue}确认遗物残留校准读数"
+            }
+          },
+          "node_id": "sub_priv2_research",
+          "npc_slot": 0,
+          "trigger": "action"
+        }
+      ]
+    }
   },
   {
     "id": "anom_priv2_cellar_relic",
@@ -294,19 +858,23 @@
     "locales": {
       "pl": {
         "title": "Przebicie Reliktu w Piwnicy",
-        "teaser": "Fioletowe wyładowania pną się po schodach z piwnicy, gdy niestabilny relikt rozrywa żelazną skrzynię."
+        "teaser": "Fioletowe wyładowania pną się po schodach z piwnicy, gdy niestabilny relikt rozrywa żelazną skrzynię.",
+        "preview_location": "Recepcja Partnerów"
       },
       "ms": {
         "title": "Lonjakan Relik Bilik Bawah",
-        "teaser": "Statik ungu memancar dari tangga bilik bawah tanah apabila relik berbahaya memecahkan peti besi sejuk."
+        "teaser": "Statik ungu memancar dari tangga bilik bawah tanah apabila relik berbahaya memecahkan peti besi sejuk.",
+        "preview_location": "Ruang Sambut Firma Rakan Kongsi"
       },
       "de": {
         "title": "Reliktausbruch im Kellergewölbe",
-        "teaser": "Violette Entladungen zucken die Treppe herauf, als ein volatiles Relikt seine Kalteisentruhe im Keller sprengt."
+        "teaser": "Violette Entladungen zucken die Treppe herauf, als ein volatiles Relikt seine Kalteisentruhe im Keller sprengt.",
+        "preview_location": "Empfang der Partnerkanzlei"
       },
       "zh": {
         "title": "地下室奇物暴走",
-        "teaser": "地下铅衬证物库传来冷铁箱崩裂声，紫色静电正顺着木梯狂涌而上，跳闸断电一触即发。"
+        "teaser": "地下铅衬证物库传来冷铁箱崩裂声，紫色静电正顺着木梯狂涌而上，跳闸断电一触即发。",
+        "preview_location": "砖墙事务所危机大厅"
       }
     },
     "archetype": "in_media_res",
@@ -330,10 +898,72 @@
     },
     "starting_prop": {
       "name": "Warded Iron Containment Flare",
-      "item_type": "tool",
-      "effect": "A gunsmith-packed magnesium and cold-iron flare calibrated to ground localized spatial static"
+      "item_type": "consumable",
+      "kind": "quick_belt",
+      "effect": "A gunsmith-packed iron-salt flare that throws shielding smoke and grounds localized spatial static.",
+      "consumable_spec": {
+        "tier": 2,
+        "tactical_kind": "smoke_bomb",
+        "purpose_tags": [
+          "throwable"
+        ],
+        "effect_tags": [
+          "smoke_bomb"
+        ],
+        "damage": 0,
+        "inflict_status": [
+          "Blinded"
+        ],
+        "cure_status": [],
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "qty": 1
+      }
     },
-    "visual_cues": "amber emergency sconces against exposed brick, sharp ozone tang, humming copper grounding busbars, rain streaking the etched brass street window"
+    "visual_cues": "amber emergency sconces against exposed brick, sharp ozone tang, humming copper grounding busbars, dark streetlamp glow on etched brass street window",
+    "location_node_id": "sub_priv2_entrance",
+    "preview_location": "Brick-Front Vestibule & Reception",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "weapon_or_prop",
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "ward specialist",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "On-Call Ward Specialist",
+        "memory_fact": "Crouched beside the walnut desk with you as ozone static crept up the stairs.",
+        "faction_match": "same_as_player",
+        "emotional_tone": "focused"
+      },
+      {
+        "source": "agent_roster",
+        "role_hint": "field partner",
+        "stage_role": "room_bystander",
+        "fallback_role": "Senior Field Partner",
+        "memory_fact": "Guarded the brass street vestibule to keep bystanders out.",
+        "faction_match": "same_as_player"
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "partner",
+        "intent": "alert",
+        "template": "Sub-cellar relay tripped under {location_leaf}. Ground it before it hits the street!"
+      }
+    },
+    "tactical_setup": {
+      "mode": "tension_standoff",
+      "cover_prop": "walnut reception desk",
+      "cover_tier": "heavy",
+      "non_lethal_default": false,
+      "threat_clock_delta": 1,
+      "round1_intel": {
+        "target_phrase": "copper grounding breaker",
+        "title": "Sub-Cellar Grounding Fault",
+        "lead_text": "Throwing the copper grounding breaker on the brick stairwell cuts violet static feedback from the cracked cold-iron chest."
+      }
+    }
   },
   {
     "id": "anom_monastic_courtyard",
@@ -342,19 +972,23 @@
     "locales": {
       "pl": {
         "title": "Dziedziniec Świątyni Górskiej",
-        "teaser": "Świątynne dzwony biją w chłodnej górskiej mgle, gdy mnisi przygotowują kadzidła cedrowe i ochronne talizmany."
+        "teaser": "Świątynne dzwony biją w chłodnej górskiej mgle, gdy mnisi przygotowują kadzidła cedrowe i ochronne talizmany.",
+        "preview_location": "Główny Pawilon i Dziedziniec"
       },
       "ms": {
         "title": "Halaman Kemenyan Kuil",
-        "teaser": "Loceng kuil bergema dalam kabus gunung yang sejuk ketika para sami menyediakan setanggi dan tangkal pelindung."
+        "teaser": "Loceng kuil bergema dalam kabus gunung yang sejuk ketika para sami menyediakan setanggi dan tangkal pelindung.",
+        "preview_location": "Dewan Utama & Halaman Kuil"
       },
       "de": {
         "title": "Weihrauchhof des Bergtempels",
-        "teaser": "Tempelglocken läuten durch kühlen Bergnebel, während Mönche Zedernweihrauch und Schutzamulette vorbereiten."
+        "teaser": "Tempelglocken läuten durch kühlen Bergnebel, während Mönche Zedernweihrauch und Schutzamulette vorbereiten.",
+        "preview_location": "Haupthalle & Weihrauchhof"
       },
       "zh": {
         "title": "古刹晨钟香炉庭院",
-        "teaser": "山岚清冷，东方古刹晨钟悠扬，僧侣们正于铜香炉旁备好净盐与驱邪灵符。"
+        "teaser": "山岚清冷，东方古刹晨钟悠扬，僧侣们正于铜香炉旁备好净盐与驱邪灵符。",
+        "preview_location": "古刹正殿与香炉庭院"
       }
     },
     "archetype": "hub_launchpad",
@@ -379,9 +1013,61 @@
     "starting_prop": {
       "name": "Consecrated Purging Salt",
       "item_type": "consumable",
-      "effect": "Blessed mountain salt capable of dispelling ethereal corruption and reinforcing physical wards"
+      "kind": "quick_belt",
+      "effect": "Blessed mountain salt packed in folded paper that dispels ethereal corruption, blinds hostile shades, and cleanses affliction.",
+      "consumable_spec": {
+        "tier": 2,
+        "tactical_kind": "flashbang",
+        "purpose_tags": [
+          "throwable",
+          "cure"
+        ],
+        "effect_tags": [
+          "flashbang",
+          "cleanse_all"
+        ],
+        "damage": 22,
+        "inflict_status": [
+          "Blinded",
+          "Staggered"
+        ],
+        "cure_status": [
+          "all"
+        ],
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "qty": 1
+      }
     },
-    "visual_cues": "ancient moss-covered stone lanterns, drifting sandalwood incense smoke, weeping pine needles heavy with dew, weathered vermilion temple pillars"
+    "visual_cues": "ancient moss-covered stone lanterns, drifting sandalwood incense smoke, weeping pine needles heavy with dew, weathered vermilion temple pillars",
+    "location_node_id": "loc_et_main_sanctuary",
+    "preview_location": "Main Worship Hall & Courtyard",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "exorcist monk",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Senior Exorcist Monk",
+        "memory_fact": "Shared morning cedar incense and warding notes beside the bronze burner.",
+        "faction_match": "same_as_player"
+      },
+      {
+        "source": "agent_roster",
+        "role_hint": "acolyte",
+        "stage_role": "room_bystander",
+        "fallback_role": "Temple Acolyte",
+        "memory_fact": "Bound fresh paper talismans under the vermilion eaves.",
+        "faction_match": "same_as_player"
+      }
+    ],
+    "codex_seed": {
+      "kind": "veil_rumor",
+      "tradition_hint": "auto_scenario",
+      "clue_summary": "Temple elders note unusually sharp morning chill settling around the mountain trail after dusk."
+    }
   },
   {
     "id": "anom_monastic_altar_chill",
@@ -390,19 +1076,23 @@
     "locales": {
       "pl": {
         "title": "Nocny Najazd na Ołtarz",
-        "teaser": "Mosiężne dzwonki ochronne dzwonią same z siebie, a święte latarnie gasną pod naporem nadnaturalnego chłodu."
+        "teaser": "Mosiężne dzwonki ochronne dzwonią same z siebie, a święte latarnie gasną pod naporem nadnaturalnego chłodu.",
+        "preview_location": "Główny Ołtarz Świątyni"
       },
       "ms": {
         "title": "Serangan Tengah Malam di Altar",
-        "teaser": "Loceng pelindung tembaga berdering sendiri dengan kuat apabila lentera suci padam dilanda tekanan roh jahat."
+        "teaser": "Loceng pelindung tembaga berdering sendiri dengan kuat apabila lentera suci padam dilanda tekanan roh jahat.",
+        "preview_location": "Altar Utama Kuil"
       },
       "de": {
         "title": "Mitternachtsvorstoß am Altar",
-        "teaser": "Messingglocken läuten von Geisterhand, als heilige Laternen vor einer Welle übernatürlicher Kälte verlöschen."
+        "teaser": "Messingglocken läuten von Geisterhand, als heilige Laternen vor einer Welle übernatürlicher Kälte verlöschen.",
+        "preview_location": "Hauptaltar des Tempels"
       },
       "zh": {
         "title": "午夜神坛灵压突袭",
-        "teaser": "大殿铜铃无风狂震，祈福灯笼接连熄灭，刺骨灵压正顺着榻榻米悄然逼近主神坛。"
+        "teaser": "大殿铜铃无风狂震，祈福灯笼接连熄灭，刺骨灵压正顺着榻榻米悄然逼近主神坛。",
+        "preview_location": "古刹主神坛大殿"
       }
     },
     "archetype": "in_media_res",
@@ -427,9 +1117,69 @@
     "starting_prop": {
       "name": "Consecrated Purging Salt",
       "item_type": "consumable",
-      "effect": "Blessed mountain salt capable of dispelling ethereal corruption and reinforcing physical wards"
+      "kind": "quick_belt",
+      "effect": "Blessed mountain salt packed in folded paper that dispels ethereal corruption, blinds hostile shades, and cleanses affliction.",
+      "consumable_spec": {
+        "tier": 2,
+        "tactical_kind": "flashbang",
+        "purpose_tags": [
+          "throwable",
+          "cure"
+        ],
+        "effect_tags": [
+          "flashbang",
+          "cleanse_all"
+        ],
+        "damage": 22,
+        "inflict_status": [
+          "Blinded",
+          "Staggered"
+        ],
+        "cure_status": [
+          "all"
+        ],
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "qty": 1
+      }
     },
-    "visual_cues": "pitch-black temple hall, single flickering candle before golden shrine deity, frost creeping across tatami mats, echoing spectral whispers"
+    "visual_cues": "pitch-black temple hall, single flickering candle before golden shrine deity, frost creeping across tatami mats, echoing spectral whispers",
+    "location_node_id": "loc_et_main_sanctuary",
+    "preview_location": "Main Worship Hall & Altar",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "weapon_or_prop",
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "guardian",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Temple Guardian",
+        "memory_fact": "Held the inner altar threshold with you as warding bells rang furiously.",
+        "faction_match": "same_as_player",
+        "emotional_tone": "focused"
+      },
+      {
+        "source": "agent_roster",
+        "role_hint": "shrine maiden",
+        "stage_role": "room_bystander",
+        "fallback_role": "Shrine Maiden",
+        "memory_fact": "Shielded the last steady candle flame near the inner screen.",
+        "faction_match": "same_as_player"
+      }
+    ],
+    "tactical_setup": {
+      "mode": "tension_standoff",
+      "cover_prop": "golden shrine altar",
+      "cover_tier": "heavy",
+      "non_lethal_default": false,
+      "threat_clock_delta": 1,
+      "round1_intel": {
+        "target_phrase": "purification lantern",
+        "title": "Altar Candle Ward",
+        "lead_text": "Relighting the fallen purification lantern pushes creeping spiritual frost back off the tatami floor."
+      }
+    }
   },
   {
     "id": "anom_monastic_weeping_statues",
@@ -438,19 +1188,23 @@
     "locales": {
       "pl": {
         "title": "Kordon Posągów Płaczących",
-        "teaser": "Starsi mnisi rozciągają święte liny na spowitej mgłą ścieżce pełnej mszystych kamiennych posągów."
+        "teaser": "Starsi mnisi rozciągają święte liny na spowitej mgłą ścieżce pełnej mszystych kamiennych posągów.",
+        "preview_location": "Sala Płaczących Posągów"
       },
       "ms": {
         "title": "Sekatan Patung Menangis",
-        "teaser": "Sami tua mengikat tali suci merentasi laluan kuil berkabus yang dipenuhi patung batu berlumut."
+        "teaser": "Sami tua mengikat tali suci merentasi laluan kuil berkabus yang dipenuhi patung batu berlumut.",
+        "preview_location": "Dewan Patung Menangis"
       },
       "de": {
         "title": "Bannkreis der Weinenden Statuen",
-        "teaser": "Ältere Mönche spannen heilige Schnüre über einen nebelverhangenen Pfad voller moosiger Steinstatuen."
+        "teaser": "Ältere Mönche spannen heilige Schnüre über einen nebelverhangenen Pfad voller moosiger Steinstatuen.",
+        "preview_location": "Halle der Weinenden Statuen"
       },
       "zh": {
         "title": "泣像祠堂注连绳",
-        "teaser": "浓雾山林深处，高僧正沿苔藓石像小径拉起神圣注连绳，封锁异变古祠入口。"
+        "teaser": "浓雾山林深处，高僧正沿苔藓石像小径拉起神圣注连绳，封锁异变古祠入口。",
+        "preview_location": "泣像古祠封锁口"
       }
     },
     "archetype": "delve_threshold",
@@ -475,9 +1229,37 @@
     "starting_prop": {
       "name": "Paper Warding Charms",
       "item_type": "tool",
-      "effect": "Inscribed talismans that temporarily suppress minor spiritual aberrations when affixed to doorways"
+      "effect": "Inscribed talismans that temporarily suppress minor spiritual aberrations when affixed to doorways",
+      "kind": "portable_prop"
     },
-    "visual_cues": "moss-covered stone jizo statues, thick mountain fog, white paper zigzag streamers fluttering on sacred rope, damp soil smell"
+    "visual_cues": "moss-covered stone jizo statues, thick mountain fog, white paper zigzag streamers fluttering on sacred rope, damp soil smell",
+    "location_node_id": "loc_et_weeping_statues",
+    "preview_location": "Hall of Weeping Statues",
+    "weather_policy": "live",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "shrine warden",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Shrine Warden",
+        "memory_fact": "Tied the braided shimenawa boundary cord beside you at the mossy trailhead.",
+        "faction_match": "same_as_player"
+      },
+      {
+        "source": "agent_roster",
+        "role_hint": "diviner",
+        "stage_role": "room_bystander",
+        "fallback_role": "Ritual Diviner",
+        "memory_fact": "Read shifting omens among the weathered stone statues.",
+        "faction_match": "same_as_player"
+      }
+    ],
+    "codex_seed": {
+      "kind": "veil_rumor",
+      "tradition_hint": "auto_scenario",
+      "clue_summary": "Witnesses report weeping moisture appearing from dry stone statues even on clear mountain mornings."
+    }
   },
   {
     "id": "anom_freelancer_morning_scanner",
@@ -486,19 +1268,23 @@
     "locales": {
       "pl": {
         "title": "Poranny Skaner w Kawalerce",
-        "teaser": "Poranne słońce pada na stół, kawa paruje, a przerobiony skaner policyjny trzeszczy od zgłoszeń z miasta."
+        "teaser": "Poranne słońce pada na stół, kawa paruje, a przerobiony skaner policyjny trzeszczy od zgłoszeń z miasta.",
+        "preview_location": "Wynajmowana Kawalerka"
       },
       "ms": {
         "title": "Pengimbas Pagi Apartmen",
-        "teaser": "Cahaya pagi menyinari meja studio ketika kopi panas berasap di sebelah pengimbas radio yang sibuk dengan laporan."
+        "teaser": "Cahaya pagi menyinari meja studio ketika kopi panas berasap di sebelah pengimbas radio yang sibuk dengan laporan.",
+        "preview_location": "Unit Studio Sewa"
       },
       "de": {
         "title": "Frühschicht am Polizeifunk",
-        "teaser": "Morgensonne fällt auf deinen Studiotisch, Kaffee dampft neben dem modifizierten Scanner voller Einsatzmeldungen."
+        "teaser": "Morgensonne fällt auf deinen Studiotisch, Kaffee dampft neben dem modifizierten Scanner voller Einsatzmeldungen.",
+        "preview_location": "Gemietetes Studio"
       },
       "zh": {
         "title": "公寓晨间警用监听",
-        "teaser": "清晨阳光透过百叶窗洒在租住公寓木桌上，改装监听电台正伴随着咖啡香不断播报城区异动。"
+        "teaser": "清晨阳光透过百叶窗洒在租住公寓木桌上，改装监听电台正伴随着咖啡香不断播报城区异动。",
+        "preview_location": "租住公寓单间"
       }
     },
     "archetype": "hub_launchpad",
@@ -523,9 +1309,132 @@
     "starting_prop": {
       "name": "Modified Police Scanner",
       "item_type": "tool",
-      "effect": "A handheld civilian radio modified to intercept civil defense emergency frequencies and private agency dispatch chatter"
+      "effect": "A handheld civilian radio modified to intercept civil defense emergency frequencies and private agency dispatch chatter",
+      "kind": "portable_prop"
     },
-    "visual_cues": "morning sunlight filtering through venetian blinds, half-empty coffee mug, maps of city districts spread across wooden table, soft crackle of radio scanner"
+    "visual_cues": "crisp morning light filtering through venetian blinds, half-empty coffee mug, maps of city districts spread across wooden table, soft crackle of radio scanner",
+    "location_node_id": "sub_walkup_studio",
+    "preview_location": "Rented Studio Unit",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "role_fallback",
+        "role_hint": "neighbor",
+        "stage_role": "room_bystander",
+        "fallback_role": "Helpful Neighbor",
+        "memory_fact": "Dropped by the landing earlier asking about the buzzing hallway lights."
+      },
+      {
+        "source": "agent_roster",
+        "role_hint": "informant",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Informant Contact",
+        "memory_fact": "Passed along civil-band dispatch tips over the morning line."
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "informant",
+        "intent": "quest_comms",
+        "template": "Scanner just lit up near {location_leaf}. Coffee first or move now? {flashpoint_hint}"
+      },
+      "peer_pulse": {
+        "channel": "city_watch",
+        "template": "Residents reporting radio static and flickered streetlights downtown. {rumor_hint}"
+      }
+    },
+    "prologue_spec": {
+      "title": "Civil Band Static",
+      "locales": {
+        "en": {
+          "title": "Civil Band Static"
+        },
+        "pl": {
+          "title": "Szum na Paśmie Miejskim"
+        },
+        "ms": {
+          "title": "Statik Frekuensi Awam"
+        },
+        "de": {
+          "title": "Störsignal im Stadtfunk"
+        },
+        "zh": {
+          "title": "民用频段晨间杂音"
+        }
+      },
+      "beats": [
+        {
+          "label": "Check the crackling morning tip with {contact} at {venue}",
+          "locales": {
+            "en": {
+              "label": "Check the crackling morning tip with {contact} at {venue}"
+            },
+            "pl": {
+              "label": "Sprawdź poranny sygnał na skanerze z {contact} w {venue}"
+            },
+            "ms": {
+              "label": "Semak petunjuk radio pagi bersama {contact} di {venue}"
+            },
+            "de": {
+              "label": "Prüfe den knisternden Funkhinweis mit {contact} in {venue}"
+            },
+            "zh": {
+              "label": "在{venue}与{contact}核对监听电台线报"
+            }
+          },
+          "node_id": "sub_walkup_studio",
+          "npc_slot": 1,
+          "trigger": "talk_to_npc"
+        },
+        {
+          "label": "Look into the humming stairwell lights with {contact} at {venue}",
+          "locales": {
+            "en": {
+              "label": "Look into the humming stairwell lights with {contact} at {venue}"
+            },
+            "pl": {
+              "label": "Sprawdź brzęczące światła na klatce z {contact} w {venue}"
+            },
+            "ms": {
+              "label": "Periksa lampu koridor berdengung bersama {contact} di {venue}"
+            },
+            "de": {
+              "label": "Untersuche die summenden Flurlampen mit {contact} in {venue}"
+            },
+            "zh": {
+              "label": "在{venue}与{contact}查看嗡鸣闪烁的楼道灯"
+            }
+          },
+          "node_id": "sub_walkup_stairwell",
+          "npc_slot": 0,
+          "trigger": "action"
+        },
+        {
+          "label": "Pin down the interference trace at {venue}",
+          "locales": {
+            "en": {
+              "label": "Pin down the interference trace at {venue}"
+            },
+            "pl": {
+              "label": "Ustal źródło zakłóceń w {venue}"
+            },
+            "ms": {
+              "label": "Kesan punca gangguan di {venue}"
+            },
+            "de": {
+              "label": "Bestimme die Störquelle in {venue}"
+            },
+            "zh": {
+              "label": "在{venue}锁定干扰信号的源头"
+            }
+          },
+          "node_id": "sub_walkup_stairwell",
+          "npc_slot": 1,
+          "trigger": "action"
+        }
+      ]
+    }
   },
   {
     "id": "anom_freelancer_midnight_alert",
@@ -534,19 +1443,23 @@
     "locales": {
       "pl": {
         "title": "Alarm Miejski o 02:30",
-        "teaser": "Twój telefon wyje miejskim alarmem o przełamaniu, a za ciemnym oknem mieszkania błyska fioletowe światło."
+        "teaser": "Twój telefon wyje miejskim alarmem o przełamaniu, a za ciemnym oknem mieszkania błyska fioletowe światło.",
+        "preview_location": "Wynajmowana Kawalerka"
       },
       "ms": {
         "title": "Amaran Kecemasan 02:30 Pagi",
-        "teaser": "Telefon pintar berdering dengan amaran kecemasan bandar ketika cahaya ungu berkelip di luar tingkap gelap."
+        "teaser": "Telefon pintar berdering dengan amaran kecemasan bandar ketika cahaya ungu berkelip di luar tingkap gelap.",
+        "preview_location": "Unit Studio Sewa"
       },
       "de": {
         "title": "Notfallalarm um 02:30 Uhr",
-        "teaser": "Dein Smartphone schrillt mit einer Stadtwarnung auf, während violettes Licht vor deinem dunklen Fenster flackert."
+        "teaser": "Dein Smartphone schrillt mit einer Stadtwarnung auf, während violettes Licht vor deinem dunklen Fenster flackert.",
+        "preview_location": "Gemietetes Studio"
       },
       "zh": {
         "title": "凌晨两点半都市警报",
-        "teaser": "刺耳的城市异常紧急广播在黑暗公寓里骤响，窗外夜空正闪动着诡异的紫光与静电雪花。"
+        "teaser": "刺耳的城市异常紧急广播在黑暗公寓里骤响，窗外夜空正闪动着诡异的紫光与静电雪花。",
+        "preview_location": "租住公寓单间"
       }
     },
     "archetype": "in_media_res",
@@ -570,9 +1483,43 @@
     "starting_prop": {
       "name": "Heavy Aluminum Flashlight",
       "item_type": "tool",
-      "effect": "A durable tactical flashlight with a high-lumen beam and sturdy casing suitable for self-defense"
+      "effect": "A durable tactical flashlight with a high-lumen beam and sturdy casing suitable for self-defense",
+      "kind": "portable_prop"
     },
-    "visual_cues": "dark suburban street visible through window, strobing violet light in the sky, crackling television static, distant sirens echoing through the neighborhood"
+    "visual_cues": "dark suburban street visible through window, strobing violet light in the sky, crackling television static, distant sirens echoing through the neighborhood",
+    "location_node_id": "sub_walkup_studio",
+    "preview_location": "Rented Studio Unit",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "weapon_or_prop",
+    "cast_slots": [
+      {
+        "source": "role_fallback",
+        "role_hint": "alarmed neighbor",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Alarmed Neighbor",
+        "memory_fact": "Rapped urgently on your apartment wall as the emergency siren screamed.",
+        "emotional_tone": "alarmed"
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "civil_alert",
+        "intent": "alert",
+        "template": "CIVIL BREACH ADVISORY near {location_leaf}. Stay clear of shattered glass and violet interference."
+      }
+    },
+    "tactical_setup": {
+      "mode": "tension_standoff",
+      "cover_prop": "heavy wooden table",
+      "cover_tier": "light",
+      "non_lethal_default": true,
+      "threat_clock_delta": 0,
+      "round1_intel": {
+        "target_phrase": "violet static",
+        "title": "Apartment Signal Spike",
+        "lead_text": "Cutting breaker power silences the rattling television static and stops the violet static from bleeding into the unit."
+      }
+    }
   },
   {
     "id": "anom_cult_sanctum_vigil",
@@ -581,19 +1528,23 @@
     "locales": {
       "pl": {
         "title": "Czuwanie przy Pieczęci Sanktuarium",
-        "teaser": "Krwawe stele bazaltowe żarzą się w podziemnych katakumbach, gdzie akolici w kapturach szepczą o zmierzchu."
+        "teaser": "Krwawe stele bazaltowe żarzą się w podziemnych katakumbach, gdzie akolici w kapturach szepczą o zmierzchu.",
+        "preview_location": "Wejście z Pieczęcią"
       },
       "ms": {
         "title": "Kawalan Gerbang Kultus",
-        "teaser": "Batu basalt bermeterai darah bercahaya malap di katakomba bawah tanah ketika pengikut berjubah bertukar bisikan senja."
+        "teaser": "Batu basalt bermeterai darah bercahaya malap di katakomba bawah tanah ketika pengikut berjubah bertukar bisikan senja.",
+        "preview_location": "Ambang Meterai Kultus"
       },
       "de": {
         "title": "Wache am versiegelten Sanktum",
-        "teaser": "Blutversiegelte Basaltstelen glimmen in den Katakomben der Unterstadt, während vermummte Akolythen Flüstern tauschen."
+        "teaser": "Blutversiegelte Basaltstelen glimmen in den Katakomben der Unterstadt, während vermummte Akolythen Flüstern tauschen.",
+        "preview_location": "Versiegeltes Sanktumstor"
       },
       "zh": {
         "title": "隐秘圣所血印守望",
-        "teaser": "地下墓穴深处血印玄武岩碑微光幽幽，戴兜帽的教团行者正于封魔门槛前低声交接密报。"
+        "teaser": "地下墓穴深处血印玄武岩碑微光幽幽，戴兜帽的教团行者正于封魔门槛前低声交接密报。",
+        "preview_location": "血印封魔门槛"
       }
     },
     "archetype": "hub_launchpad",
@@ -617,10 +1568,38 @@
     },
     "starting_prop": {
       "name": "Covenant Blood-Salt Phial",
-      "item_type": "tool",
-      "effect": "A stoppered obsidian phial of consecrated black salt used to trace threshold wards and silence minor spatial whispers"
+      "item_type": "Key Item",
+      "effect": "A stoppered obsidian phial of consecrated black salt used to trace threshold wards and silence minor spatial whispers",
+      "kind": "key_item"
     },
-    "visual_cues": "deep subterranean catacomb archways, glowing crimson runes on basalt steles, flickering occult braziers, hooded robes in swirling incense smoke"
+    "visual_cues": "deep subterranean catacomb archways, glowing crimson runes on basalt steles, flickering occult braziers, hooded robes in swirling incense smoke",
+    "location_node_id": "sub_cult_entrance",
+    "preview_location": "Ward-Sealed Threshold Entrance",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "acolyte",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Veiled Acolyte",
+        "memory_fact": "Traded ciphered covenant notes beside the glowing basalt stele.",
+        "faction_match": "same_as_player"
+      },
+      {
+        "source": "agent_roster",
+        "role_hint": "gatekeeper",
+        "stage_role": "room_bystander",
+        "fallback_role": "Sanctum Gatekeeper",
+        "memory_fact": "Held watch beside the heavy spy-slit door.",
+        "faction_match": "same_as_player"
+      }
+    ],
+    "codex_seed": {
+      "kind": "veil_rumor",
+      "tradition_hint": "auto_scenario",
+      "clue_summary": "Covenant ledgers record faint resonant hums traveling up the catacomb basalt before every tremor."
+    }
   },
   {
     "id": "anom_cult_ward_breach",
@@ -629,19 +1608,23 @@
     "locales": {
       "pl": {
         "title": "Przełamanie Progu Sanktuarium",
-        "teaser": "Szkarłatne runy wyją na łuku katakumb o północy, gdy wrodzy łamacze pieczęci rozbijają zewnętrzną barierę."
+        "teaser": "Szkarłatne runy wyją na łuku katakumb o północy, gdy wrodzy łamacze pieczęci rozbijają zewnętrzną barierę.",
+        "preview_location": "Wejście z Pieczęcią"
       },
       "ms": {
         "title": "Pencerobohan Ambang Kultus",
-        "teaser": "Rune merah menyala terang di gerbang katakomba tengah malam apabila penceroboh memecahkan meterai luar."
+        "teaser": "Rune merah menyala terang di gerbang katakomba tengah malam apabila penceroboh memecahkan meterai luar.",
+        "preview_location": "Ambang Meterai Kultus"
       },
       "de": {
         "title": "Durchbruch am Sanktums-Tor",
-        "teaser": "Karmesinrote Bannrunen kreischen um Mitternacht am Katakombenbogen, als feindliche Siegelbrecher die äußere Schwelle sprengen."
+        "teaser": "Karmesinrote Bannrunen kreischen um Mitternacht am Katakombenbogen, als feindliche Siegelbrecher die äußere Schwelle sprengen.",
+        "preview_location": "Versiegeltes Sanktumstor"
       },
       "zh": {
         "title": "圣所门槛午夜强袭",
-        "teaser": "午夜地下拱门上的赤红血印警纹骤然尖啸，敌对破印者正强行轰击隐秘圣所外层结界。"
+        "teaser": "午夜地下拱门上的赤红血印警纹骤然尖啸，敌对破印者正强行轰击隐秘圣所外层结界。",
+        "preview_location": "血印封魔门槛防线"
       }
     },
     "archetype": "in_media_res",
@@ -665,10 +1648,70 @@
     },
     "starting_prop": {
       "name": "Crimson Ward-Anchor Sigil",
-      "item_type": "tool",
-      "effect": "An etched iron talisman that stabilizes torn covenant barriers and disrupts hostile breaching wards"
+      "item_type": "consumable",
+      "kind": "quick_belt",
+      "effect": "An etched iron-and-soot talisman that pops in a shrouding ash cloud, concealing movement across torn threshold wards.",
+      "consumable_spec": {
+        "tier": 2,
+        "tactical_kind": "smoke_bomb",
+        "purpose_tags": [
+          "throwable"
+        ],
+        "effect_tags": [
+          "smoke_bomb"
+        ],
+        "damage": 0,
+        "inflict_status": [
+          "Blinded"
+        ],
+        "cure_status": [],
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "qty": 1
+      }
     },
-    "visual_cues": "midnight catacombs bathed in strobing crimson rune light, shattered basalt dust, smoking occult braziers, hostile silhouettes past the spy-slit"
+    "visual_cues": "midnight catacombs bathed in strobing crimson rune light, shattered basalt dust, smoking occult braziers, hostile silhouettes past the spy-slit",
+    "location_node_id": "sub_cult_entrance",
+    "preview_location": "Ward-Sealed Threshold Entrance",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "weapon_or_prop",
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "sentinel",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Sanctum Sentinel",
+        "memory_fact": "Held the cracked basalt pillar beside you as alarm runes flared crimson.",
+        "faction_match": "same_as_player",
+        "emotional_tone": "urgent"
+      },
+      {
+        "source": "role_fallback",
+        "role_hint": "ward breaker",
+        "stage_role": "room_bystander",
+        "fallback_role": "Rival Ward-Breaker",
+        "memory_fact": "Shouted taunts through the drifting incense smoke."
+      }
+    ],
+    "tactical_setup": {
+      "mode": "active_skirmish",
+      "cover_prop": "cracked basalt stele",
+      "cover_tier": "heavy",
+      "non_lethal_default": false,
+      "threat_clock_delta": 1,
+      "round1_intel": {
+        "target_phrase": "Rift-Cult Fanatic",
+        "title": "Threshold Breach: Rift-Cult Fanatic",
+        "lead_text": "Alarm sigils isolate a rogue Rift-Cult Fanatic channeling unstable glyphs just past the broken outer seal."
+      },
+      "enemies": [
+        {
+          "template_hint": "Rift-Cult Fanatic",
+          "role_tier": "standard"
+        }
+      ]
+    }
   },
   {
     "id": "anom_cult_descent_rites",
@@ -677,19 +1720,23 @@
     "locales": {
       "pl": {
         "title": "Zejście do Otchłani Katakumb",
-        "teaser": "Koksowniki z czarną solą syczą przed zapieczętowanym łukiem, gdzie wtajemniczeni szykują się do zejścia w szczelinę."
+        "teaser": "Koksowniki z czarną solą syczą przed zapieczętowanym łukiem, gdzie wtajemniczeni szykują się do zejścia w szczelinę.",
+        "preview_location": "Wejście z Pieczęcią"
       },
       "ms": {
         "title": "Penurunan Katakomba Jurang",
-        "teaser": "Pedupaan garam hitam mendesis di hadapan gerbang bermeterai ketika ahli menyiapkan kunci ritual ke lorong rekahan."
+        "teaser": "Pedupaan garam hitam mendesis di hadapan gerbang bermeterai ketika ahli menyiapkan kunci ritual ke lorong rekahan.",
+        "preview_location": "Ambang Meterai Kultus"
       },
       "de": {
         "title": "Abstieg in die Abgrundkatakomben",
-        "teaser": "Schwarzsalz-Kohlenbecken zischen vor dem versiegelten Torbogen, während Initiaten den Abstieg in den Riss vorbereiten."
+        "teaser": "Schwarzsalz-Kohlenbecken zischen vor dem versiegelten Torbogen, während Initiaten den Abstieg in den Riss vorbereiten.",
+        "preview_location": "Versiegeltes Sanktumstor"
       },
       "zh": {
         "title": "深渊地穴启封仪式",
-        "teaser": "黑盐铜盆在封魔玄武岩门前嘶嘶作响，教徒们正核对秘钥，准备深入未探明的裂隙地廊。"
+        "teaser": "黑盐铜盆在封魔玄武岩门前嘶嘶作响，教徒们正核对秘钥，准备深入未探明的裂隙地廊。",
+        "preview_location": "血印封魔门槛深廊"
       }
     },
     "archetype": "delve_threshold",
@@ -714,9 +1761,37 @@
     "starting_prop": {
       "name": "Hollowed Bone Resonance Lamp",
       "item_type": "tool",
-      "effect": "A veiled sanctuary lantern whose pale flame shifts hue near spatial tears and dormant abyssal entities"
+      "effect": "A veiled sanctuary lantern whose pale flame shifts hue near spatial tears and dormant abyssal entities",
+      "kind": "portable_prop"
     },
-    "visual_cues": "cold subterranean mist curling around carved basalt pillars, pale ghostly lantern glow, dark descending archway, faint violet rift shimmer"
+    "visual_cues": "cold subterranean mist curling around carved basalt pillars, pale ghostly lantern glow, dark descending archway, faint violet rift shimmer",
+    "location_node_id": "sub_cult_entrance",
+    "preview_location": "Ward-Sealed Threshold Entrance",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "diviner",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Rift Diviner",
+        "memory_fact": "Traced black-salt threshold sigils beside you before the unsealed descent.",
+        "faction_match": "same_as_player"
+      },
+      {
+        "source": "agent_roster",
+        "role_hint": "torchbearer",
+        "stage_role": "room_bystander",
+        "fallback_role": "Covenant Torchbearer",
+        "memory_fact": "Raised a veiled sanctuary lantern over the descending stone steps.",
+        "faction_match": "same_as_player"
+      }
+    ],
+    "codex_seed": {
+      "kind": "veil_rumor",
+      "tradition_hint": "auto_scenario",
+      "clue_summary": "The fracture corridor beneath the sanctum shifts flame colors whenever unspoken taboos are broken."
+    }
   },
   {
     "id": "anom_clandestine_vault_intake",
@@ -725,19 +1800,23 @@
     "locales": {
       "pl": {
         "title": "Bramka Giełdy Cieni",
-        "teaser": "Za atrapą windy towarowej w dzielnicy przemysłowej zamaskowani brokerzy sprawdzają szyfrowane przepustki przy śluzie."
+        "teaser": "Za atrapą windy towarowej w dzielnicy przemysłowej zamaskowani brokerzy sprawdzają szyfrowane przepustki przy śluzie.",
+        "preview_location": "Śluza Giełdy Cieni"
       },
       "ms": {
         "title": "Pintu Masuk Bursa Bayangan",
-        "teaser": "Di sebalik lif kargo umpan di zon perindustrian, broker bertopeng mengesahkan pas sulit di pintu kebal biometrik."
+        "teaser": "Di sebalik lif kargo umpan di zon perindustrian, broker bertopeng mengesahkan pas sulit di pintu kebal biometrik.",
+        "preview_location": "Pintu Kebal Biometrik"
       },
       "de": {
         "title": "Einlass der Schattenbörse",
-        "teaser": "Hinter einem getarnten Lastenaufzug im Industrieviertel prüfen maskierte Makler verschlüsselte Pässe an der Tresorschleuse."
+        "teaser": "Hinter einem getarnten Lastenaufzug im Industrieviertel prüfen maskierte Makler verschlüsselte Pässe an der Tresorschleuse.",
+        "preview_location": "Biometrische Tresorschleuse"
       },
       "zh": {
         "title": "暗影交易所密闸报到",
-        "teaser": "工业区伪装货梯后方，戴面具的地下经纪人正于生物金库气闸前核验加密凭证。"
+        "teaser": "工业区伪装货梯后方，戴面具的地下经纪人正于生物金库气闸前核验加密凭证。",
+        "preview_location": "暗影交易所生物气闸"
       }
     },
     "archetype": "hub_launchpad",
@@ -761,10 +1840,44 @@
     },
     "starting_prop": {
       "name": "Encrypted Syndicate Bearer Key",
-      "item_type": "tool",
-      "effect": "An untraceable hardware key granting biometric passage through Shadow Exchange cargo locks and auction pens"
+      "item_type": "Key Item",
+      "effect": "An untraceable hardware key granting biometric passage through Shadow Exchange cargo locks and auction pens",
+      "kind": "key_item"
     },
-    "visual_cues": "industrial concrete shaft behind decoy freight doors, armored steel vault bulkhead, cool green retinal scanner beam, masked operatives with hard cases"
+    "visual_cues": "industrial concrete shaft behind decoy freight doors, armored steel vault bulkhead, cool green retinal scanner beam, masked operatives with hard cases",
+    "location_node_id": "sub_synd_entrance",
+    "preview_location": "Biometric Vault Door Entrance",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "broker",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Syndicate Gate Broker",
+        "memory_fact": "Cleared your encrypted black-ledger pass at the retinal airlock.",
+        "faction_match": "same_as_player"
+      },
+      {
+        "source": "agent_roster",
+        "role_hint": "courier",
+        "stage_role": "room_bystander",
+        "fallback_role": "Armored Courier",
+        "memory_fact": "Rolled sealed specimen hard cases past the decoy freight doors.",
+        "faction_match": "same_as_player"
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "broker",
+        "intent": "quest_comms",
+        "template": "Airlock code rotates hourly at {location_leaf}. {flashpoint_hint}"
+      },
+      "peer_pulse": {
+        "channel": "shadow_wire",
+        "template": "Quiet bids moving through {location_leaf} after shift change. {rumor_hint}"
+      }
+    }
   },
   {
     "id": "anom_clandestine_crate_ambush",
@@ -773,19 +1886,23 @@
     "locales": {
       "pl": {
         "title": "Awaria Kontrabandy przy Śluzie",
-        "teaser": "Przechwycona skrzynia z reliktem pęka przy wejściu do skarbca, zamykając opancerzone grodzie w całym korytarzu."
+        "teaser": "Przechwycona skrzynia z reliktem pęka przy wejściu do skarbca, zamykając opancerzone grodzie w całym korytarzu.",
+        "preview_location": "Śluza Giełdy Cieni"
       },
       "ms": {
         "title": "Sekatan Kontraband Pintu Kebal",
-        "teaser": "Peti relik seludupan meretakkan meterai Faraday di pintu kebal lalu menjatuhkan penutup perisai sepanjang dewan."
+        "teaser": "Peti relik seludupan meretakkan meterai Faraday di pintu kebal lalu menjatuhkan penutup perisai sepanjang dewan.",
+        "preview_location": "Pintu Kebal Biometrik"
       },
       "de": {
         "title": "Schmuggelware-Abriegelung",
-        "teaser": "Eine beschlagnahmte Reliktkiste sprengt ihr Faraday-Siegel an der Tresortür und lässt Panzerschotts herabkrachen."
+        "teaser": "Eine beschlagnahmte Reliktkiste sprengt ihr Faraday-Siegel an der Tresortür und lässt Panzerschotts herabkrachen.",
+        "preview_location": "Biometrische Tresorschleuse"
       },
       "zh": {
         "title": "走私奇物气闸失控",
-        "teaser": "运抵金库入口的走私奇物箱突然崩裂法拉第封层，装甲防爆闸门瞬间落下封死退路。"
+        "teaser": "运抵金库入口的走私奇物箱突然崩裂法拉第封层，装甲防爆闸门瞬间落下封死退路。",
+        "preview_location": "暗影交易所防爆闸口"
       }
     },
     "archetype": "in_media_res",
@@ -808,11 +1925,80 @@
       "is_wet": 0
     },
     "starting_prop": {
-      "name": "Portable Faraday Suppressor Clamp",
-      "item_type": "tool",
-      "effect": "A heavy magnetic grounding clamp engineered to choke out erratic anomalous discharges on contraband crates"
+      "name": "Portable Faraday Flash Clamp",
+      "item_type": "consumable",
+      "kind": "quick_belt",
+      "effect": "A magnetic surge clamp that vents a dazzling EMP arc, blinding and staggering augmented enforcers.",
+      "consumable_spec": {
+        "tier": 2,
+        "tactical_kind": "flashbang",
+        "purpose_tags": [
+          "throwable"
+        ],
+        "effect_tags": [
+          "flashbang",
+          "shock"
+        ],
+        "damage": 25,
+        "inflict_status": [
+          "Blinded",
+          "Staggered"
+        ],
+        "cure_status": [],
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {},
+        "qty": 1
+      }
     },
-    "visual_cues": "descending armored blast shutters, amber lockdown strobes, blue Faraday arcs snapping from a split steel crate, industrial freight shaft"
+    "visual_cues": "descending armored blast shutters, amber lockdown strobes, blue Faraday arcs snapping from a split steel crate, industrial freight shaft",
+    "location_node_id": "sub_synd_entrance",
+    "preview_location": "Biometric Vault Door Entrance",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "weapon_or_prop",
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "quartermaster",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Syndicate Quartermaster",
+        "memory_fact": "Ducked behind the armored freight pallet beside you as Faraday sparks snapped.",
+        "faction_match": "same_as_player",
+        "emotional_tone": "urgent"
+      },
+      {
+        "source": "role_fallback",
+        "role_hint": "smuggler",
+        "stage_role": "room_bystander",
+        "fallback_role": "Panic-Stricken Smuggler",
+        "memory_fact": "Scrambled away from the fractured steel relic crate."
+      }
+    ],
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "broker",
+        "intent": "alert",
+        "template": "Containment failure inside {location_leaf}! Lock down the crate before turrets sweep clean."
+      }
+    },
+    "tactical_setup": {
+      "mode": "active_skirmish",
+      "cover_prop": "armored freight pallet",
+      "cover_tier": "heavy",
+      "non_lethal_default": false,
+      "threat_clock_delta": 1,
+      "round1_intel": {
+        "target_phrase": "Syndicate Relic Enforcer",
+        "title": "Airlock Hostile: Syndicate Relic Enforcer",
+        "lead_text": "Manifest scans warn a Syndicate Relic Enforcer relies on optic-linked shielding vulnerable to sudden flash discharges."
+      },
+      "enemies": [
+        {
+          "template_hint": "Syndicate Relic Enforcer",
+          "role_tier": "standard"
+        }
+      ]
+    }
   },
   {
     "id": "anom_clandestine_ledger_infiltration",
@@ -821,19 +2007,23 @@
     "locales": {
       "pl": {
         "title": "Wejście do Skarbca Czarnych Ksiąg",
-        "teaser": "Skanery siatkówki brzęczą w środku nocy, gdy specjaliści syndykatu otwierają śluzę prowadzącą do głębokich skrytek."
+        "teaser": "Skanery siatkówki brzęczą w środku nocy, gdy specjaliści syndykatu otwierają śluzę prowadzącą do głębokich skrytek.",
+        "preview_location": "Śluza Giełdy Cieni"
       },
       "ms": {
         "title": "Laluan Bilik Kebal Lejar Gelap",
-        "teaser": "Pengimbas retina berdengung di tengah malam ketika pakar sindiket membuka kunci biometrik ke aras simpanan gelap."
+        "teaser": "Pengimbas retina berdengung di tengah malam ketika pakar sindiket membuka kunci biometrik ke aras simpanan gelap.",
+        "preview_location": "Pintu Kebal Biometrik"
       },
       "de": {
         "title": "Zugang zum Schwarzbuch-Tresor",
-        "teaser": "Netzhautscanner summen mitten in der Nacht, als Syndikat-Spezialisten die Schleuse zu tiefen Schwarzmarktebenen öffnen."
+        "teaser": "Netzhautscanner summen mitten in der Nacht, als Syndikat-Spezialisten die Schleuse zu tiefen Schwarzmarktebenen öffnen.",
+        "preview_location": "Biometrische Tresorschleuse"
       },
       "zh": {
         "title": "黑账本深层金库潜入",
-        "teaser": "深夜工业区寂静无声，视网膜气闸低鸣开启，辛迪加专员正整备装备准备潜入深层密库。"
+        "teaser": "深夜工业区寂静无声，视网膜气闸低鸣开启，辛迪加专员正整备装备准备潜入深层密库。",
+        "preview_location": "暗影交易所深库门前"
       }
     },
     "archetype": "delve_threshold",
@@ -858,8 +2048,493 @@
     "starting_prop": {
       "name": "RF Counter-Surveillance Sweeper",
       "item_type": "tool",
-      "effect": "A pocket-sized broad-spectrum jammer and detector that spots hidden bureau tracking beacons and spatial distortion"
+      "effect": "A pocket-sized broad-spectrum jammer and detector that spots hidden bureau tracking beacons and spatial distortion",
+      "kind": "portable_prop"
     },
-    "visual_cues": "dead-of-night industrial dock shadows, soft cyan glow of biometric lock pad, heavy reinforced vault hinges, cold concrete floor"
+    "visual_cues": "dead-of-night industrial dock shadows, soft cyan glow of biometric lock pad, heavy reinforced vault hinges, cold concrete floor",
+    "location_node_id": "sub_synd_entrance",
+    "preview_location": "Biometric Vault Door Entrance",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "appraiser",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Vault Appraiser",
+        "memory_fact": "Compared RF sweeps with you beside the heavy vault hinges.",
+        "faction_match": "same_as_player"
+      },
+      {
+        "source": "agent_roster",
+        "role_hint": "tech",
+        "stage_role": "room_bystander",
+        "fallback_role": "Counter-Surveillance Tech",
+        "memory_fact": "Tuned signal dampeners against hidden tracking beacons.",
+        "faction_match": "same_as_player"
+      }
+    ],
+    "codex_seed": {
+      "kind": "veil_rumor",
+      "tradition_hint": "auto_scenario",
+      "clue_summary": "Appraisers whisper that one uncatalogued lockbox inside the lower tier hums against cold iron."
+    }
+  },
+  {
+    "id": "anom_priv1_cryo_vault_delve",
+    "title": "Cryogenic Asset Vault",
+    "teaser": "Frosted glass bulkheads hiss beneath the conglomerate tower as containment teams prepare to unseal a cold-storage breach tier.",
+    "preview_location": "Sub-Level Cryogenic Asset Vault",
+    "locales": {
+      "pl": {
+        "title": "Kriogeniczny Skarbiec Aktywów",
+        "teaser": "Oszronione grodzie syczą pod wieżowcem korporacji, gdy zespoły szykują się do otwarcia zapieczętowanego poziomu.",
+        "preview_location": "Podziemny Skarbiec Kriogeniczny"
+      },
+      "ms": {
+        "title": "Bilik Kebal Kriogenik",
+        "teaser": "Dinding kaca berfros mendesis di bawah menara korporat ketika pasukan bersedia membuka aras simpanan sejuk.",
+        "preview_location": "Bilik Kebal Aset Kriogenik"
+      },
+      "de": {
+        "title": "Kryo-Tresor im Untergeschoss",
+        "teaser": "Vereiste Panzerschotts zischen tief unter dem Konzernturm, während Teams die Öffnung eines versiegelten Kühltrakts vorbereiten.",
+        "preview_location": "Kryogener Asset-Tresor"
+      },
+      "zh": {
+        "title": "低温奇物封存金库",
+        "teaser": "财团大厦地下深处结霜玻璃隔门嘶嘶泄压，应对小队正整备装备准备开启冷库封层。",
+        "preview_location": "地下低温资产金库"
+      }
+    },
+    "archetype": "delve_threshold",
+    "faction": "private_agency_1",
+    "location_node_id": "sub_priv1_vault",
+    "starting_minute": 600,
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "hook": "at 10:00 AM before the frosted steel bulkhead of the Sub-Level Cryogenic Asset Vault beneath {session_private_hq_1} as thermal diagnostics spike and extraction specialists prep cold-iron restraints for an unscheduled vault inspection",
+    "suggested_location": "{starting_zone} ➔ {session_private_hq_1} ➔ Sub-Level Cryogenic Asset Vault",
+    "directive": "Delve Threshold (Corporate Vault): High-precision containment prep, checking thermal seals and corporate liability waivers before breaching the cryogenic sub-level.",
+    "focal_point": "Checking pressure readouts beside the frosted cryogenic vault seal",
+    "scheduled_roles": [
+      "Vault Diagnostic Lead",
+      "Cryo Recovery Specialist"
+    ],
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "diagnostic lead",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Vault Diagnostic Lead",
+        "memory_fact": "Reviewed spiking thermal telemetry beside you at the frosted vault bulkhead.",
+        "faction_match": "same_as_player"
+      },
+      {
+        "source": "agent_roster",
+        "role_hint": "recovery specialist",
+        "stage_role": "room_bystander",
+        "fallback_role": "Cryo Recovery Specialist",
+        "memory_fact": "Loaded cold-iron restraint cases onto the stainless cart.",
+        "faction_match": "same_as_player"
+      }
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "before the frosted vault bulkhead",
+      "holding": "cryo diagnostic slate",
+      "stance": "Neutral",
+      "composure": "focused",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Cryo-Vault Override Chip",
+      "effect": "A serialized conglomerate authorization chip unlocking Sub-Level Cryogenic Asset Vault staging bays",
+      "kind": "key_item",
+      "item_type": "Key Item"
+    },
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "dispatch",
+        "intent": "quest_comms",
+        "template": "Thermal spike confirmed at {location_leaf}. Clear the staging airlock on your mark."
+      }
+    },
+    "codex_seed": {
+      "kind": "veil_rumor",
+      "tradition_hint": "auto_scenario",
+      "clue_summary": "Cold-storage manifests omit one sealed cylinder brought up from an offshore recovery."
+    },
+    "visual_cues": "sleek underground cryogenic vault corridor, frosted steel bulkhead doors, pale cyan diagnostic strips, wisps of chilled vapor on concrete"
+  },
+  {
+    "id": "anom_priv2_evidence_vault_delve",
+    "title": "Lead-Lined Evidence Vault",
+    "teaser": "Copper grounding bars hum beneath the brick townhouse as senior partners unlock the cellar vault for an off-books relic audit.",
+    "preview_location": "Sub-Cellar Evidence Vault",
+    "locales": {
+      "pl": {
+        "title": "Ołowiany Skarbiec Dowodów",
+        "teaser": "Miedziane szyny uziemiające brzęczą pod kamienicą, gdy partnerzy otwierają piwniczny skarbiec na poufny audyt reliktów.",
+        "preview_location": "Podziemny Skarbiec Dowodów"
+      },
+      "ms": {
+        "title": "Bilik Kebal Bukti Plumbum",
+        "teaser": "Bar pembumian tembaga berdengung di bawah bangunan bata ketika rakan kongsi membuka bilik bukti untuk audit relik.",
+        "preview_location": "Bilik Kebal Bukti Bawah Tanah"
+      },
+      "de": {
+        "title": "Blei-Beweistresor im Keller",
+        "teaser": "Kupferschienen summen unter dem Backsteinhaus, als Partner den Kellertresor für eine vertrauliche Reliktprüfung öffnen.",
+        "preview_location": "Blei-Beweistresor"
+      },
+      "zh": {
+        "title": "铅衬地下证物密库",
+        "teaser": "红砖事务所地下铜排低鸣，资深合伙人正启封铅衬铁门准备清点一件未入档奇物。",
+        "preview_location": "铅衬地下证物库"
+      }
+    },
+    "archetype": "delve_threshold",
+    "faction": "private_agency_2",
+    "location_node_id": "sub_priv2_vault",
+    "starting_minute": 630,
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "hook": "at 10:30 AM before the heavy riveted door of the Lead-Lined Sub-Cellar Evidence Vault beneath {session_private_hq_2} as copper grounding busbars hum and partners prepare an off-books audit of an unstable client relic",
+    "suggested_location": "{starting_zone} ➔ {session_private_hq_2} ➔ Lead-Lined Sub-Cellar Evidence Vault",
+    "directive": "Delve Threshold (Boutique Evidence Vault): Careful forensic preparation, consulting Hume meter logs, checking cold-iron crates, and choosing how to inspect the uncatalogued case file.",
+    "focal_point": "Checking the wax seal on the lead-lined vault register beneath warm caged cellar bulbs",
+    "scheduled_roles": [
+      "Forensic Archivist",
+      "Senior Field Partner"
+    ],
+    "cast_slots": [
+      {
+        "source": "agent_roster",
+        "role_hint": "archivist",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Forensic Archivist",
+        "memory_fact": "Checked cold-iron lock logs alongside you at the riveted vault door.",
+        "faction_match": "same_as_player"
+      },
+      {
+        "source": "agent_roster",
+        "role_hint": "field partner",
+        "stage_role": "room_bystander",
+        "fallback_role": "Senior Field Partner",
+        "memory_fact": "Calibrated the brass Hume meter before cracking the outer latch.",
+        "faction_match": "same_as_player"
+      }
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "before the riveted lead-lined door",
+      "holding": "brass Hume meter",
+      "stance": "Neutral",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Evidence Vault Chain-of-Custody Key",
+      "effect": "A brass-and-iron audit key granting access to sealed sub-cellar evidence crates and partner archive tags",
+      "kind": "key_item",
+      "item_type": "Key Item"
+    },
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "partner",
+        "intent": "quest_comms",
+        "template": "Audit window live in {location_leaf}. Log every reading before opening Crate 09."
+      }
+    },
+    "codex_seed": {
+      "kind": "veil_rumor",
+      "tradition_hint": "auto_scenario",
+      "clue_summary": "Older partner ledgers link Crate 09 to quiet footsteps recorded behind locked brick cellars."
+    },
+    "visual_cues": "riveted lead-lined cellar vault door, warm caged tungsten bulbs, brick basement arches, copper grounding bars, brass ledger desk"
+  },
+  {
+    "id": "anom_freelancer_cinema_delve",
+    "title": "Quarantined Cinema 4",
+    "teaser": "Yellow hazard tape flutters across a dead ticket lobby while an uncredited projection hum leaks through the darkened auditorium doors.",
+    "preview_location": "Tape-Sealed Ticket Lobby",
+    "locales": {
+      "pl": {
+        "title": "Zapieczętowane Kino 4",
+        "teaser": "Żółta taśma ostrzegawcza wisi nad pustą kasą, podczas gdy z ciemnej sali dobiega ciche buczenie projektora.",
+        "preview_location": "Zapieczętowana Kasa Kina"
+      },
+      "ms": {
+        "title": "Pawagam 4 Berkait Kuarantin",
+        "teaser": "Pita amaran kuning merentangi lobi tiket kosong sementara bunyi projektor berdengung dari dewan gelap.",
+        "preview_location": "Lobi Tiket Berpita"
+      },
+      "de": {
+        "title": "Gesperrtes Kino 4",
+        "teaser": "Gelbes Absperrband hängt vor der leeren Kasse, während ein dumpfes Projektorbrummen aus dem dunklen Saal dringt.",
+        "preview_location": "Abgesperrte Kinokasse"
+      },
+      "zh": {
+        "title": "四号隔离影院售票厅",
+        "teaser": "黄色警戒带封住空荡的售票大堂，黑暗放映厅深处却仍隐约传来老式放映机转动的低鸣。",
+        "preview_location": "警戒带封锁售票厅"
+      }
+    },
+    "archetype": "delve_threshold",
+    "faction": "freelancer",
+    "location_node_id": "sub_cinema_box_office",
+    "starting_minute": 1110,
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "hook": "at 06:30 PM inside the Tape-Sealed Ticket Lobby of the quarantined Cinema 4 downtown as dust coats faded movie posters and a rhythmic projector hum vibrates behind the dark auditorium doors",
+    "suggested_location": "Downtown ➔ Grand Central Quarantined Static Cinema 4 ➔ Tape-Sealed Ticket Lobby",
+    "directive": "Delve Threshold (Freelancer Investigation): Independent scouting atmosphere, checking signal static, gathering torn ticket stubs, and preparing before stepping into Auditorium 4.",
+    "focal_point": "Standing beneath the cracked marquee ticket booth listening to the projector hum",
+    "scheduled_roles": [
+      "Night Watchman",
+      "Curious Tipster"
+    ],
+    "cast_slots": [
+      {
+        "source": "role_fallback",
+        "role_hint": "night watchman",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Night Watchman",
+        "memory_fact": "Warned you off the velvet rope before slipping you the lobby side-code."
+      },
+      {
+        "source": "agent_roster",
+        "role_hint": "tipster",
+        "stage_role": "room_bystander",
+        "fallback_role": "Curious Tipster",
+        "memory_fact": "Snapped quiet phone checks from near the darkened concession counter."
+      }
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "behind the yellow quarantine tape",
+      "holding": "handheld RF detector",
+      "stance": "Neutral",
+      "composure": "focused",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Punched Cinema 4 Pass Stub",
+      "item_type": "tool",
+      "effect": "A yellowed vintage ticket stub marked with handwritten timecodes referencing the sealed projection booth",
+      "kind": "portable_prop"
+    },
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "informant",
+        "intent": "quest_comms",
+        "template": "You inside {location_leaf}? Watch the reels—audio loops every four minutes."
+      },
+      "peer_pulse": {
+        "channel": "city_watch",
+        "template": "Urban explorers swearing a dead marquee near {location_leaf} flickered back on tonight."
+      }
+    },
+    "codex_seed": {
+      "kind": "veil_rumor",
+      "tradition_hint": "auto_scenario",
+      "clue_summary": "Torn stubs outside Cinema 4 all carry the same stamped showtime regardless of the date."
+    },
+    "visual_cues": "abandoned art-deco movie theater ticket lobby, yellow caution tape, dusty glass booth, faded retro film posters, dim amber emergency sconces"
+  },
+  {
+    "id": "anom_spirit_villa_veranda",
+    "title": "Thousand-Torii Twilight Approach",
+    "teaser": "Vermilion shrine arches climb into drifting cedar mist as fox-fire glints along the mortal edge of the Veil.",
+    "preview_location": "Thousand-Torii Fox Shrine Approach",
+    "locales": {
+      "pl": {
+        "title": "Zmierzch na Ścieżce Tysiąca Torii",
+        "teaser": "Cynoberowe bramy torii pną się w cedrową mgłę, gdy lisie ogniki migoczą na śmiertelnej granicy Zasłony.",
+        "preview_location": "Podejście Tysiąca Bram Torii"
+      },
+      "ms": {
+        "title": "Laluan Seribu Torii Senja",
+        "teaser": "Gerbang torii merah mendaki kabus cedar apabila api musang berkelip di pinggir Tabir dunia fana.",
+        "preview_location": "Laluan Kuil Musang Seribu Torii"
+      },
+      "de": {
+        "title": "Dämmerungspfad der Tausend Torii",
+        "teaser": "Zinnoberrote Torii-Bögen führen in treibenden Zedernnebel, wo Fuchsfreuer am diesseitigen Rand des Schleiers flackern.",
+        "preview_location": "Tausend-Torii-Fuchsschrein-Pfad"
+      },
+      "zh": {
+        "title": "千本鸟居暮雾参道",
+        "teaser": "朱红鸟居沿雪松暮雾蜿蜒而上，狐火微光在现世帷幕边缘若隐若现。",
+        "preview_location": "千本鸟居狐神参道"
+      }
+    },
+    "archetype": "delve_threshold",
+    "factions": [
+      "public_agency",
+      "private_agency_1",
+      "private_agency_2",
+      "monastic_order",
+      "cult_faction",
+      "clandestine_faction",
+      "freelancer"
+    ],
+    "location_node_id": "loc_et_fox_torii_tunnel",
+    "starting_minute": 1140,
+    "weather_policy": "live",
+    "holding_policy": "scene_prop",
+    "hook": "at 07:00 PM along the mortal-side Thousand-Torii Fox Shrine Approach in the Sacred Mountain Sanctuary as cool cedar wind drifts between vermilion arches, mossy fox statues gleam in the dusk, and a faint mirage shimmers at the threshold of the Veil",
+    "suggested_location": "Sacred Mountain Sanctuary & Onsen Quarter ➔ Thousand-Torii Fox Shrine Approach ➔ Thousand-Torii Fox Shrine Approach",
+    "directive": "Delve Threshold (Mortal Veil Approach): Ground the scene on the mortal side of the outer torii corridor approaching the Veil — quiet shrine etiquette, eerie distant suzu chimes, investigative choices around the stone altar, and clear freedom to investigate, talk to shrine caretakers, or turn back to the sanctuary.",
+    "focal_point": "Standing beneath the outer vermilion torii arch facing the mist-shrouded cedar ascent",
+    "scheduled_roles": [
+      "Shrine Caretaker",
+      "Lantern Keeper"
+    ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "shrine attendant",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Shrine Caretaker",
+        "memory_fact": "Met you near the outer torii steps and cautioned against ringing stray bells after dusk."
+      },
+      {
+        "source": "world_roster",
+        "role_hint": "caretaker",
+        "stage_role": "room_bystander",
+        "fallback_role": "Lantern Keeper",
+        "memory_fact": "Was trimming paper lantern wicks along the mortal sanctuary stairs."
+      }
+    ],
+    "initial_physical_state": {
+      "posture": "standing",
+      "posture_qualifier": "beneath the outer vermilion torii arch",
+      "holding": "folded shrine advisory slip",
+      "stance": "Cautious",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Weathered Shrine Approach Pass",
+      "effect": "A cedar-stamped visitor pass issued by the outer mountain sanctuary noting evening access guidelines near the fox-statue path",
+      "kind": "key_item",
+      "item_type": "Key Item"
+    },
+    "social_seeds": {
+      "commitment": {
+        "kind": "rendezvous",
+        "title": "Outer Torii Dusk Check-In",
+        "offset_minutes": 60,
+        "duration_minutes": 60,
+        "location_node_id": "loc_et_fox_torii_tunnel",
+        "purpose": "Compare dusk harmonic readings with the outer sanctuary caretaker before the fog thickens",
+        "avoid_school_hours": false
+      }
+    },
+    "codex_seed": {
+      "kind": "veil_rumor",
+      "tradition_hint": "auto_scenario",
+      "clue_summary": "Locals warn that travelers on the Thousand-Torii path who hear a brass suzu chime without wind should stay on the mortal stone steps until they know the etiquette."
+    },
+    "visual_cues": "outer vermilion torii tunnel climbing mossy cedar hillside at dusk, weathered stone fox guardian statues, stone offering altar, drifting mountain mist, subtle distant foxfire shimmer"
+  },
+  {
+    "id": "anom_curio_afterdark_hub",
+    "title": "Licensed Curio Showroom",
+    "teaser": "Brass chimes murmur over glass cases of warded trinkets while city brokers slip in for discreet after-hours appraisals.",
+    "preview_location": "Antique Showroom & Talisman Counter",
+    "locales": {
+      "pl": {
+        "title": "Salon Antyków i Talizmanów",
+        "teaser": "Mosiężne dzwonki brzmią nad gablotami pełnymi amuletów, gdy brokerzy wpadają po dyskretne wyceny.",
+        "preview_location": "Salon Antyków i Talizmanów"
+      },
+      "ms": {
+        "title": "Ruang Pameran Antik & Azimat",
+        "teaser": "Loceng tembaga berbunyi lembut di atas kabinet tangkal ketika broker datang untuk penilaian sulit.",
+        "preview_location": "Pameran Antik & Kaunter Azimat"
+      },
+      "de": {
+        "title": "Kabinett für lizenzierte Relikte",
+        "teaser": "Messingglocken erklingen über Vitrinen voller Schutzamulette, während Makler zu diskreten Schätzungen erscheinen.",
+        "preview_location": "Antik-Showroom & Talisman-Theke"
+      },
+      "zh": {
+        "title": "奇物古玩与护符典当铺",
+        "teaser": "黄铜风铃在护符展柜上方轻响，各路行家正陆续登门进行隐秘的夜间估价与交易。",
+        "preview_location": "古玩展厅与护符柜台"
+      }
+    },
+    "archetype": "hub_launchpad",
+    "factions": [
+      "public_agency",
+      "private_agency_1",
+      "private_agency_2",
+      "monastic_order",
+      "cult_faction",
+      "clandestine_faction",
+      "freelancer"
+    ],
+    "location_node_id": "sub_curio_shopfront",
+    "starting_minute": 1080,
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "hook": "at 06:00 PM inside the warmly lit Antique Showroom & Talisman Counter downtown as brass chimes whisper over glass reliquary cases and brokers from rival quarters trade discreet Veil rumors",
+    "suggested_location": "Federal City Center ➔ Grand Metro Sanctuary Antiquities & Licensed Wards ➔ Antique Showroom & Talisman Counter",
+    "directive": "Open Hub Exploration (Occult Curio & Afterdark Social Hub): Neutral licensed antique shopfront bridging mortal and hidden circles, rumor brokering, appraisal trade, and open movement toward afterdark venues or field leads.",
+    "focal_point": "Leaning beside the velvet-lined talisman counter inspecting sealed brass curios",
+    "scheduled_roles": [
+      "Curio Appraiser",
+      "Off-Duty Broker"
+    ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "appraiser",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Curio Appraiser",
+        "memory_fact": "Polished a brass talisman case while sharing quiet city rumors with you."
+      },
+      {
+        "source": "agent_roster",
+        "role_hint": "broker",
+        "stage_role": "room_bystander",
+        "fallback_role": "Off-Duty Broker",
+        "memory_fact": "Browsed the glass shelves pretending to inspect antique pocket watches."
+      }
+    ],
+    "initial_physical_state": {
+      "posture": "leaning",
+      "posture_qualifier": "against the glass talisman counter",
+      "holding": "brass magnifying loupe",
+      "stance": "Relaxed",
+      "composure": "composed",
+      "is_wet": 0
+    },
+    "starting_prop": {
+      "name": "Licensed Curio Appraisal Token",
+      "item_type": "tool",
+      "effect": "A stamped brass counter chip granting quiet after-hours appraisal access at licensed sanctuary curio shops",
+      "kind": "portable_prop"
+    },
+    "social_seeds": {
+      "phone_sms": {
+        "sender_role": "appraiser",
+        "intent": "quest_comms",
+        "template": "Backroom cases open at {location_leaf} tonight. Swing by if you're tracking rumors. {rumor_hint}"
+      },
+      "peer_pulse": {
+        "channel": "afterdark_buzz",
+        "template": "Quiet collectors gathering near {location_leaf} right after dusk."
+      }
+    },
+    "codex_seed": {
+      "kind": "veil_rumor",
+      "tradition_hint": "auto_scenario",
+      "clue_summary": "Appraisers whisper that licensed brass mirrors sold this quarter sometimes fog before a rift opens nearby."
+    },
+    "visual_cues": "warmly lit occult antique shop interior, velvet-lined glass display cases, brass curios and talismans, dark walnut counters, cozy evening showroom glow"
   }
 ]

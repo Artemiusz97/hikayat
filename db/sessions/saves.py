@@ -2,6 +2,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Callable, Mapping, Optional
 import db
+import hashlib
 import json
 import logging
 import math
@@ -28,6 +29,516 @@ _MAX_IMPORT_FACTION_RANK = 100
 
 _SAVE_SLOT_NAME_RE = re.compile(r"^[\w\s\-]+$", re.UNICODE)
 _PORTABLE_IMAGE_URL_RE = re.compile(r"^/images/[A-Za-z0-9._-]+$")
+
+
+_PROC_ID_RE = re.compile(r"^proc_[A-Za-z0-9_]{1,96}$")
+_VALID_PROC_DISCIPLINES = frozenset({"attack", "support", "curse", "summon"})
+_VALID_PROC_TARGET_TYPES = frozenset({"single", "aoe", "chain", "support", "summon"})
+_VALID_PROC_INIT_PRIORITIES = frozenset({-25, 0, 20})
+
+
+def _extract_proc_ids_from_spell_state(
+    char_state: Mapping[str, Any],
+    inv_rows: list[dict[str, Any]] | tuple[dict[str, Any], ...],
+) -> tuple[set[str], dict[str, dict[str, Any]]]:
+    """Collect all ``proc_*`` spell IDs and inline definitions referenced by character state & inventory."""
+    proc_ids: set[str] = set()
+    inline_defs: dict[str, dict[str, Any]] = {}
+
+    raw_learned = char_state.get("learned_spells", "[]")
+    if isinstance(raw_learned, str):
+        try:
+            learned_list = json.loads(raw_learned) if raw_learned.strip() else []
+        except (json.JSONDecodeError, TypeError, ValueError):
+            learned_list = []
+    elif isinstance(raw_learned, (list, tuple, set)):
+        learned_list = list(raw_learned)
+    else:
+        learned_list = []
+    for sid in learned_list:
+        s_str = str(sid or "").strip()
+        if s_str.startswith("proc_"):
+            proc_ids.add(s_str)
+
+    raw_prog = char_state.get("skill_progress", "{}")
+    if isinstance(raw_prog, str):
+        try:
+            prog_obj = json.loads(raw_prog) if raw_prog.strip() else {}
+        except (json.JSONDecodeError, TypeError, ValueError):
+            prog_obj = {}
+    elif isinstance(raw_prog, Mapping):
+        prog_obj = dict(raw_prog)
+    else:
+        prog_obj = {}
+
+    for map_key in ("inscribed_spell_runes", "spell_reforge_counts"):
+        sub_map = prog_obj.get(map_key)
+        if isinstance(sub_map, Mapping):
+            for k in sub_map.keys():
+                k_str = str(k or "").strip()
+                if k_str.startswith("proc_"):
+                    proc_ids.add(k_str)
+
+    for list_key in ("pinned_spells", "equipped_granted_spells", "empowered_granted_spells", "innate_spells"):
+        sub_list = prog_obj.get(list_key)
+        if isinstance(sub_list, (list, tuple, set)):
+            for k in sub_list:
+                k_str = str(k or "").strip()
+                if k_str.startswith("proc_"):
+                    proc_ids.add(k_str)
+
+    for row in inv_rows or ():
+        if not isinstance(row, Mapping):
+            continue
+        eff = str(row.get("effect") or "").strip()
+        if eff.startswith("[SPELLBOOK_JSON]"):
+            try:
+                sb_meta = json.loads(eff[len("[SPELLBOOK_JSON]"):].strip())
+            except (json.JSONDecodeError, TypeError, ValueError):
+                sb_meta = None
+            if isinstance(sb_meta, dict):
+                sb_id = str(sb_meta.get("spell_id") or "").strip()
+                if sb_id.startswith("proc_"):
+                    proc_ids.add(sb_id)
+                sb_data = sb_meta.get("spell_data")
+                if isinstance(sb_data, dict):
+                    sd_id = str(sb_data.get("id") or sb_id).strip()
+                    if sd_id.startswith("proc_"):
+                        proc_ids.add(sd_id)
+                        inline_defs[sd_id] = dict(sb_data, id=sd_id)
+        elif eff.startswith("[GEAR_JSON]"):
+            try:
+                g_meta = json.loads(eff[len("[GEAR_JSON]"):].strip())
+            except (json.JSONDecodeError, TypeError, ValueError):
+                g_meta = None
+            if isinstance(g_meta, dict):
+                gid = str(g_meta.get("granted_spell_id") or "").strip()
+                if gid.startswith("proc_"):
+                    proc_ids.add(gid)
+                gsp = g_meta.get("granted_spell")
+                if isinstance(gsp, dict):
+                    gsp_id = str(gsp.get("id") or gid).strip()
+                    if gsp_id.startswith("proc_"):
+                        proc_ids.add(gsp_id)
+                        inline_defs[gsp_id] = dict(gsp, id=gsp_id)
+
+    return proc_ids, inline_defs
+
+
+def _sanitize_imported_procedural_spell(raw_id: Any, raw_def: Any) -> dict[str, Any] | None:
+    """Validate and clamp an untrusted procedural spell definition for safe import/load."""
+    if not isinstance(raw_def, Mapping):
+        return None
+    from mechanics.magic.spells.arts import canonicalize_art
+    from mechanics.magic.spells.catalog import METAMAGIC_RUNES, RUNE_BUDGET_BY_TIER, canonicalize_spell_id
+    from mechanics.system.elements import resolve_canonical_element
+
+    cand_id = canonicalize_spell_id(str(raw_def.get("id") or raw_id or "").strip())
+    if not cand_id or not _PROC_ID_RE.match(cand_id):
+        return None
+
+    tier = _clamp_loaded_int(raw_def.get("tier"), min_val=1, max_val=3, fallback=3)
+    art = canonicalize_art(raw_def.get("art") or raw_def.get("school"))
+
+    raw_disc = str(raw_def.get("discipline") or "attack").strip().lower()
+    if raw_disc == "damage":
+        raw_disc = "attack"
+    elif raw_disc == "buff":
+        raw_disc = "support"
+    discipline = raw_disc if raw_disc in _VALID_PROC_DISCIPLINES else "attack"
+
+    raw_tt = str(raw_def.get("target_type") or "").strip().lower()
+    if raw_tt not in _VALID_PROC_TARGET_TYPES:
+        target_type = "support" if discipline == "support" else ("summon" if discipline == "summon" else "single")
+    else:
+        target_type = raw_tt
+
+    default_mp = {3: 6, 2: 14, 1: 26}[tier]
+    mp_cost = _clamp_loaded_int(raw_def.get("mp_cost"), min_val=0, max_val=200, fallback=default_mp)
+
+    raw_pow = raw_def.get("power_mult", 1.0)
+    if isinstance(raw_pow, bool):
+        power_mult = 1.0
+    else:
+        try:
+            power_mult = float(raw_pow if raw_pow is not None else 1.0)
+            if not math.isfinite(power_mult):
+                power_mult = 1.0
+        except (TypeError, ValueError):
+            power_mult = 1.0
+    power_mult = round(max(0.25, min(5.0, power_mult)), 3)
+
+    rune_cap = int(RUNE_BUDGET_BY_TIER.get(tier, 1) or 1)
+    raw_runes = raw_def.get("runes") if isinstance(raw_def.get("runes"), (list, tuple, set)) else raw_def.get("affixes")
+    clean_runes: list[str] = []
+    seen_runes: set[str] = set()
+    if isinstance(raw_runes, (list, tuple, set)):
+        for r in raw_runes:
+            r_low = str(r or "").strip().lower()
+            if r_low in METAMAGIC_RUNES and r_low not in seen_runes:
+                seen_runes.add(r_low)
+                clean_runes.append(r_low)
+                if len(clean_runes) >= rune_cap:
+                    break
+
+    raw_dmg = str(raw_def.get("damage_type") or raw_def.get("canonical_element") or raw_def.get("source_element") or "arcane").strip().lower()
+    canon_elem = resolve_canonical_element(raw_def.get("canonical_element") or raw_def.get("source_element") or raw_dmg)
+    src_elem = str(raw_def.get("source_element") or canon_elem).strip().lower() or canon_elem
+
+    raw_init = raw_def.get("init_priority")
+    try:
+        init_val = int(raw_init) if raw_init is not None and not isinstance(raw_init, bool) else None
+    except (TypeError, ValueError):
+        init_val = None
+    if init_val not in _VALID_PROC_INIT_PRIORITIES:
+        init_val = -25 if ((target_type == "aoe" and discipline != "support") or (tier == 1 and discipline in ("attack", "summon"))) else 0
+
+    name_clean = str(raw_def.get("name") or "Imported Arcane Spell").strip()[:80] or "Imported Arcane Spell"
+    desc_clean = str(raw_def.get("description") or "").strip()[:400]
+
+    sanitized: dict[str, Any] = {
+        "id": cand_id,
+        "name": name_clean,
+        "emoji": str(raw_def.get("emoji") or "🔮")[:8],
+        "art": art,
+        "school": str(raw_def.get("school") or art).strip()[:40],
+        "discipline": discipline,
+        "damage_type": raw_dmg[:40] or "arcane",
+        "source_element": src_elem[:40],
+        "canonical_element": canon_elem[:40],
+        "target_type": target_type,
+        "tier": tier,
+        "tier_name": {3: "Basic", 2: "Advanced", 1: "Master"}[tier],
+        "mp_cost": mp_cost,
+        "power_mult": power_mult,
+        "init_priority": init_val,
+        "runes": list(clean_runes),
+        "affixes": list(clean_runes),
+        "quickened_baked": bool(raw_def.get("quickened_baked", False)),
+        "empowered_baked": bool(raw_def.get("empowered_baked", False)),
+        "is_silent": bool(raw_def.get("is_silent", False)),
+        "aoe_party": bool(raw_def.get("aoe_party", False)),
+        "auto_hit": bool(raw_def.get("auto_hit", discipline in ("support", "summon"))),
+        "description": desc_clean,
+    }
+    if raw_def.get("shape"):
+        sanitized["shape"] = str(raw_def["shape"]).strip()[:40]
+    if raw_def.get("is_equipment_granted"):
+        sanitized["is_equipment_granted"] = True
+    if raw_def.get("heal_amount") is not None:
+        sanitized["heal_amount"] = _clamp_loaded_int(raw_def.get("heal_amount"), min_val=0, max_val=500, fallback=0)
+    if raw_def.get("temp_hp") is not None:
+        sanitized["temp_hp"] = _clamp_loaded_int(raw_def.get("temp_hp"), min_val=0, max_val=500, fallback=0)
+    if raw_def.get("dot_damage") is not None:
+        sanitized["dot_damage"] = _clamp_loaded_int(raw_def.get("dot_damage"), min_val=0, max_val=200, fallback=0)
+    if raw_def.get("duration") is not None:
+        sanitized["duration"] = _clamp_loaded_int(raw_def.get("duration"), min_val=1, max_val=10, fallback=2)
+    if raw_def.get("summon_duration") is not None:
+        sanitized["summon_duration"] = _clamp_loaded_int(raw_def.get("summon_duration"), min_val=1, max_val=10, fallback=3)
+    if raw_def.get("summon_count") is not None:
+        sanitized["summon_count"] = _clamp_loaded_int(raw_def.get("summon_count"), min_val=1, max_val=5, fallback=1)
+    if raw_def.get("summon_template"):
+        sanitized["summon_template"] = str(raw_def["summon_template"]).strip()[:60]
+    if raw_def.get("summon_archetype"):
+        sanitized["summon_archetype"] = str(raw_def["summon_archetype"]).strip()[:40]
+    if raw_def.get("status_ailment"):
+        sanitized["status_ailment"] = str(raw_def["status_ailment"]).strip()[:60]
+    if raw_def.get("stat_target"):
+        sanitized["stat_target"] = str(raw_def["stat_target"]).strip()[:20]
+    for pct_k in ("buff_pct", "debuff_pct"):
+        if raw_def.get(pct_k) is not None and not isinstance(raw_def.get(pct_k), bool):
+            try:
+                pv = float(raw_def[pct_k])
+                if math.isfinite(pv):
+                    sanitized[pct_k] = round(max(0.0, min(0.75, pv)), 3)
+            except (TypeError, ValueError):
+                pass
+    if isinstance(raw_def.get("tags"), list):
+        sanitized["tags"] = [str(t)[:60] for t in raw_def["tags"][:10] if t is not None]
+    return sanitized
+
+
+def _procedural_spells_semantically_equal(a: Mapping[str, Any], b: Mapping[str, Any]) -> bool:
+    """Compare two sanitized procedural spell definitions ignoring timestamps."""
+    keys = (
+        "name", "art", "discipline", "damage_type", "target_type", "tier",
+        "mp_cost", "power_mult", "runes", "heal_amount", "temp_hp",
+        "dot_damage", "summon_template", "buff_pct", "debuff_pct",
+    )
+    return all(a.get(k) == b.get(k) for k in keys)
+
+
+def _sanitize_and_remap_char_spell_state(
+    char_state: dict[str, Any],
+    *,
+    reid_map: Mapping[str, str] | None = None,
+    proc_map: Mapping[str, Mapping[str, Any]] | None = None,
+) -> None:
+    """Canonicalize legacy spell IDs, clamp runes, and apply local proc_* re-IDs on ``char_state``."""
+    from mechanics.magic.spells.catalog import METAMAGIC_RUNES, RUNE_BUDGET_BY_TIER, canonicalize_spell_id
+    from mechanics.magic.spells.registry import get_spell
+
+    rmap = reid_map or {}
+    pmap = proc_map or {}
+
+    def _remap_sid(raw_sid: Any) -> str:
+        s = str(raw_sid or "").strip()
+        if not s:
+            return ""
+        canon = canonicalize_spell_id(s)
+        return rmap.get(canon) or rmap.get(s) or canon
+
+    def _resolve_tier_for_sid(sid: str) -> int:
+        sp = pmap.get(sid) or get_spell(sid)
+        if isinstance(sp, Mapping):
+            return _clamp_loaded_int(sp.get("tier"), min_val=1, max_val=3, fallback=3)
+        return 3
+
+    raw_learned = char_state.get("learned_spells", "[]")
+    was_learned_str = isinstance(raw_learned, str)
+    if was_learned_str:
+        try:
+            learned_list = json.loads(raw_learned) if raw_learned.strip() else []
+        except (json.JSONDecodeError, TypeError, ValueError):
+            learned_list = []
+    elif isinstance(raw_learned, (list, tuple, set)):
+        learned_list = list(raw_learned)
+    else:
+        learned_list = []
+
+    clean_learned: list[str] = []
+    seen_learned: set[str] = set()
+    for raw_sid in learned_list:
+        mapped = _remap_sid(raw_sid)
+        if mapped and mapped not in seen_learned:
+            seen_learned.add(mapped)
+            clean_learned.append(mapped)
+    char_state["learned_spells"] = json.dumps(clean_learned) if was_learned_str else clean_learned
+
+    raw_prog = char_state.get("skill_progress", "{}")
+    was_prog_str = isinstance(raw_prog, str)
+    if was_prog_str:
+        try:
+            prog = json.loads(raw_prog) if raw_prog.strip() else {}
+        except (json.JSONDecodeError, TypeError, ValueError):
+            prog = {}
+    elif isinstance(raw_prog, Mapping):
+        prog = dict(raw_prog)
+    else:
+        prog = {}
+
+    if isinstance(prog.get("inscribed_spell_runes"), Mapping):
+        clean_inscribed: dict[str, list[str]] = {}
+        for rk, rv in prog["inscribed_spell_runes"].items():
+            mapped_k = _remap_sid(rk)
+            if not mapped_k or not isinstance(rv, (list, tuple, set)):
+                continue
+            rcap = int(RUNE_BUDGET_BY_TIER.get(_resolve_tier_for_sid(mapped_k), 1) or 1)
+            dedup_r: list[str] = []
+            seen_r: set[str] = set()
+            for r in rv:
+                r_low = str(r or "").strip().lower()
+                if r_low in METAMAGIC_RUNES and r_low not in seen_r:
+                    seen_r.add(r_low)
+                    dedup_r.append(r_low)
+                    if len(dedup_r) >= rcap:
+                        break
+            clean_inscribed[mapped_k] = dedup_r
+        prog["inscribed_spell_runes"] = clean_inscribed
+
+    if isinstance(prog.get("spell_reforge_counts"), Mapping):
+        clean_counts: dict[str, int] = {}
+        for rk, rv in prog["spell_reforge_counts"].items():
+            mapped_k = _remap_sid(rk)
+            if not mapped_k:
+                continue
+            clean_counts[mapped_k] = clean_counts.get(mapped_k, 0) + _clamp_loaded_int(rv, min_val=0, max_val=100000, fallback=0)
+        prog["spell_reforge_counts"] = clean_counts
+
+    for list_key in ("pinned_spells", "equipped_granted_spells", "empowered_granted_spells", "innate_spells"):
+        if isinstance(prog.get(list_key), (list, tuple, set)):
+            dedup_l: list[str] = []
+            seen_l: set[str] = set()
+            for item in prog[list_key]:
+                mapped_i = _remap_sid(item)
+                if mapped_i and mapped_i not in seen_l:
+                    seen_l.add(mapped_i)
+                    dedup_l.append(mapped_i)
+            prog[list_key] = dedup_l
+
+    char_state["skill_progress"] = json.dumps(prog) if was_prog_str else prog
+
+
+def _apply_proc_reid_to_inventory(
+    inv_rows: list[dict[str, Any]],
+    *,
+    reid_map: Mapping[str, str],
+    proc_map: Mapping[str, Mapping[str, Any]],
+) -> None:
+    """Update ``[SPELLBOOK_JSON]`` and ``[GEAR_JSON]`` procedural spell IDs/defs in-place."""
+    if not inv_rows:
+        return
+    for item in inv_rows:
+        if not isinstance(item, dict):
+            continue
+        eff = str(item.get("effect") or "").strip()
+        if eff.startswith("[SPELLBOOK_JSON]"):
+            try:
+                sb_meta = json.loads(eff[len("[SPELLBOOK_JSON]"):].strip())
+            except (json.JSONDecodeError, TypeError, ValueError):
+                continue
+            if not isinstance(sb_meta, dict):
+                continue
+            changed = False
+            sb_id = str(sb_meta.get("spell_id") or "").strip()
+            if sb_id and sb_id in reid_map:
+                sb_meta["spell_id"] = reid_map[sb_id]
+                changed = True
+            if isinstance(sb_meta.get("spell_data"), dict):
+                sd_id = str(sb_meta["spell_data"].get("id") or sb_id).strip()
+                new_sd_id = reid_map.get(sd_id, sd_id)
+                if new_sd_id in proc_map:
+                    sb_meta["spell_data"] = dict(proc_map[new_sd_id])
+                    if sb_id == sd_id:
+                        sb_meta["spell_id"] = new_sd_id
+                    changed = True
+                elif sd_id in reid_map:
+                    sb_meta["spell_data"]["id"] = reid_map[sd_id]
+                    changed = True
+            if changed:
+                item["effect"] = "[SPELLBOOK_JSON]" + json.dumps(sb_meta, separators=(",", ":"))
+        elif eff.startswith("[GEAR_JSON]"):
+            try:
+                g_meta = json.loads(eff[len("[GEAR_JSON]"):].strip())
+            except (json.JSONDecodeError, TypeError, ValueError):
+                continue
+            if not isinstance(g_meta, dict):
+                continue
+            changed = False
+            gid = str(g_meta.get("granted_spell_id") or "").strip()
+            if gid and gid in reid_map:
+                g_meta["granted_spell_id"] = reid_map[gid]
+                changed = True
+            if isinstance(g_meta.get("granted_spell"), dict):
+                gsp_id = str(g_meta["granted_spell"].get("id") or gid).strip()
+                new_gsp_id = reid_map.get(gsp_id, gsp_id)
+                if new_gsp_id in proc_map:
+                    g_meta["granted_spell"] = dict(proc_map[new_gsp_id])
+                    if gid == gsp_id:
+                        g_meta["granted_spell_id"] = new_gsp_id
+                    changed = True
+                elif gsp_id in reid_map:
+                    g_meta["granted_spell"]["id"] = reid_map[gsp_id]
+                    changed = True
+            if changed:
+                item["effect"] = "[GEAR_JSON]" + json.dumps(g_meta, separators=(",", ":"))
+
+
+def _materialize_imported_procedural_spells(
+    conn: sqlite3.Connection,
+    raw_proc_map: Any,
+    inv_rows: list[dict[str, Any]],
+) -> tuple[dict[str, str], dict[str, dict[str, Any]]]:
+    """Validate/clamp imported ``proc_*`` spells and insert collision-safely without overwriting globals."""
+    from mechanics.magic.spells.catalog import canonicalize_spell_id
+
+    combined_raw: dict[str, Any] = {}
+    if isinstance(raw_proc_map, Mapping):
+        for k, v in raw_proc_map.items():
+            combined_raw[str(k)] = v
+
+    for row in inv_rows or ():
+        if not isinstance(row, Mapping):
+            continue
+        eff = str(row.get("effect") or "").strip()
+        if eff.startswith("[SPELLBOOK_JSON]"):
+            try:
+                sb_meta = json.loads(eff[len("[SPELLBOOK_JSON]"):].strip())
+                if isinstance(sb_meta, dict) and isinstance(sb_meta.get("spell_data"), dict):
+                    sd = sb_meta["spell_data"]
+                    sd_id = str(sd.get("id") or sb_meta.get("spell_id") or "").strip()
+                    if sd_id.startswith("proc_") and sd_id not in combined_raw:
+                        combined_raw[sd_id] = sd
+            except (json.JSONDecodeError, TypeError, ValueError):
+                pass
+        elif eff.startswith("[GEAR_JSON]"):
+            try:
+                g_meta = json.loads(eff[len("[GEAR_JSON]"):].strip())
+                if isinstance(g_meta, dict) and isinstance(g_meta.get("granted_spell"), dict):
+                    gsp = g_meta["granted_spell"]
+                    gsp_id = str(gsp.get("id") or g_meta.get("granted_spell_id") or "").strip()
+                    if gsp_id.startswith("proc_") and gsp_id not in combined_raw:
+                        combined_raw[gsp_id] = gsp
+            except (json.JSONDecodeError, TypeError, ValueError):
+                pass
+
+    reid_map: dict[str, str] = {}
+    resolved_procs: dict[str, dict[str, Any]] = {}
+    now = time.time()
+
+    for raw_key, raw_def in combined_raw.items():
+        sanitized = _sanitize_imported_procedural_spell(raw_key, raw_def)
+        if not sanitized:
+            continue
+        orig_id = str(sanitized["id"])
+        raw_key_canon = canonicalize_spell_id(str(raw_key or "").strip())
+
+        ex_row = conn.execute(
+            "SELECT spell_data FROM procedural_spells WHERE id = ?",
+            (orig_id,),
+        ).fetchone()
+        if ex_row and ex_row["spell_data"]:
+            try:
+                ex_raw = json.loads(ex_row["spell_data"])
+            except (json.JSONDecodeError, TypeError, ValueError):
+                ex_raw = None
+            ex_norm = _sanitize_imported_procedural_spell(orig_id, ex_raw) if isinstance(ex_raw, Mapping) else None
+            if ex_norm is not None and _procedural_spells_semantically_equal(ex_norm, sanitized):
+                resolved_procs[orig_id] = sanitized
+                continue
+
+            # Collision with a different global definition -> local re-ID, NEVER overwrite existing row
+            digest = hashlib.sha256(json.dumps(sanitized, sort_keys=True).encode("utf-8")).hexdigest()[:8]
+            base_reid = f"{orig_id[:70]}_imp_{digest}"
+            cand_reid = base_reid
+            suffix_n = 2
+            reused_existing = False
+            while True:
+                cand_row = conn.execute(
+                    "SELECT spell_data FROM procedural_spells WHERE id = ?",
+                    (cand_reid,),
+                ).fetchone()
+                if not cand_row:
+                    break
+                if cand_row["spell_data"]:
+                    try:
+                        cand_raw = json.loads(cand_row["spell_data"])
+                    except (json.JSONDecodeError, TypeError, ValueError):
+                        cand_raw = None
+                    cand_norm = _sanitize_imported_procedural_spell(cand_reid, cand_raw) if isinstance(cand_raw, Mapping) else None
+                    if cand_norm is not None and _procedural_spells_semantically_equal(cand_norm, sanitized):
+                        reused_existing = True
+                        break
+                cand_reid = f"{base_reid[:80]}_{suffix_n}"
+                suffix_n += 1
+            reid_def = dict(sanitized, id=cand_reid)
+            if not reused_existing:
+                conn.execute(
+                    "INSERT OR IGNORE INTO procedural_spells (id, spell_data, created_at) VALUES (?, ?, ?)",
+                    (cand_reid, json.dumps(reid_def), now),
+                )
+            reid_map[orig_id] = cand_reid
+            if raw_key_canon and raw_key_canon != orig_id:
+                reid_map[raw_key_canon] = cand_reid
+            resolved_procs[cand_reid] = reid_def
+        else:
+            conn.execute(
+                "INSERT OR IGNORE INTO procedural_spells (id, spell_data, created_at) VALUES (?, ?, ?)",
+                (orig_id, json.dumps(sanitized), now),
+            )
+            resolved_procs[orig_id] = sanitized
+
+    return reid_map, resolved_procs
 
 
 def _bounded_int(
@@ -1091,6 +1602,7 @@ def _build_session_snapshot_in_conn(
         "max_hp": char.get("max_hp"),
         "mp": char["mp"],
         "max_mp": char.get("max_mp"),
+        "temp_hp": int(char.get("temp_hp") or 0),
         "gold": char["gold"],
         "status_effects": char.get("status_effects", "[]"),
         "days_adventured": char.get("days_adventured", 1),
@@ -1133,12 +1645,37 @@ def _build_session_snapshot_in_conn(
     except (json.JSONDecodeError, TypeError, ValueError):
         pass
 
+    # Collect referenced procedural spells across learned_spells, skill_progress, [SPELLBOOK_JSON], and [GEAR_JSON]
+    proc_ids, inline_proc_defs = _extract_proc_ids_from_spell_state(char_state, cleaned_inv)
+    proc_spells_export: dict[str, dict[str, Any]] = {}
+    if proc_ids:
+        from mechanics.magic.spells.registry import get_spell
+        for pid in sorted(proc_ids):
+            sp_obj: dict[str, Any] | None = None
+            p_row = conn.execute("SELECT spell_data FROM procedural_spells WHERE id = ?", (pid,)).fetchone()
+            if p_row and p_row["spell_data"]:
+                try:
+                    parsed_p = json.loads(p_row["spell_data"])
+                    if isinstance(parsed_p, dict):
+                        sp_obj = parsed_p
+                except (json.JSONDecodeError, TypeError, ValueError):
+                    sp_obj = None
+            if sp_obj is None and pid in inline_proc_defs:
+                sp_obj = dict(inline_proc_defs[pid])
+            if sp_obj is None:
+                mem_sp = get_spell(pid)
+                if isinstance(mem_sp, dict):
+                    sp_obj = dict(mem_sp)
+            if isinstance(sp_obj, dict):
+                proc_spells_export[pid] = json.loads(json.dumps(sp_obj, default=_json_dataclass_default))
+
     snapshot = {
         "version": 1,
         "session": sess_dict,
         "child_tables": child_data,
         "character_state": char_state,
         "inventory": cleaned_inv,
+        "procedural_spells": proc_spells_export,
     }
     return snapshot, sess_dict
 
@@ -1767,6 +2304,24 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
                     pass
             prepared_inv.append(item_dict)
 
+        # Materialize & clamp procedural_spells collision-safely before writing inventory & characters
+        proc_reid_map, materialized_procs = _materialize_imported_procedural_spells(
+            conn,
+            snapshot.get("procedural_spells"),
+            prepared_inv,
+        )
+        _apply_proc_reid_to_inventory(
+            prepared_inv,
+            reid_map=proc_reid_map,
+            proc_map=materialized_procs,
+        )
+        char_state = dict(char_state)
+        _sanitize_and_remap_char_spell_state(
+            char_state,
+            reid_map=proc_reid_map,
+            proc_map=materialized_procs,
+        )
+
         restored_scen = str(sess_data.get("scenario") or char.get("scenario") or "fantasy")
         restored_gender = str(char.get("gender") or "")
         sess_for_child = dict(sess_data)
@@ -1826,6 +2381,18 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
         # Restore character vitals, 3-axis resonance, spell progress, and link active_session_id
         raw_status = char_state.get("status_effects", "[]")
         status_effects_val = json.dumps(raw_status) if isinstance(raw_status, (list, dict)) else str(raw_status or "[]")
+        if isinstance(raw_status, list):
+            parsed_status_effects = list(raw_status)
+        elif isinstance(raw_status, dict):
+            parsed_status_effects = [raw_status]
+        else:
+            try:
+                _parsed_se = json.loads(status_effects_val)
+                parsed_status_effects = (
+                    _parsed_se if isinstance(_parsed_se, list) else ([_parsed_se] if _parsed_se else [])
+                )
+            except (json.JSONDecodeError, TypeError, ValueError):
+                parsed_status_effects = []
         restored_attr = char_state.get("attribute")
         restored_arch = char_state.get("combat_archetype")
         restored_med = char_state.get("ability_medium")
@@ -1835,8 +2402,50 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
         spells_val = json.dumps(raw_spells) if isinstance(raw_spells, (list, dict)) else str(raw_spells or "[]")
         max_hp_cap = _clamp_loaded_int(char.get("max_hp"), min_val=1, max_val=_MAX_IMPORT_VITAL, fallback=100)
         max_mp_cap = _clamp_loaded_int(char.get("max_mp"), min_val=0, max_val=_MAX_IMPORT_VITAL, fallback=0)
-        safe_hp = _clamp_loaded_int(char_state.get("hp"), min_val=0, max_val=max_hp_cap, fallback=max_hp_cap)
-        safe_mp = _clamp_loaded_int(char_state.get("mp"), min_val=0, max_val=max_mp_cap, fallback=max_mp_cap)
+        equipped_rows = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM inventory WHERE character_id = ? AND equipped = 1",
+                (char_id,),
+            ).fetchall()
+        ]
+        from mechanics.combat.attributes import compute_actor_effective_caps
+        char_for_caps = {
+            **dict(char),
+            "max_hp": max_hp_cap,
+            "max_mp": max_mp_cap,
+            "status_effects": parsed_status_effects,
+            "attribute": restored_attr,
+            "combat_archetype": restored_arch,
+            "ability_medium": restored_med,
+            "skill_progress": prog_val,
+            "learned_spells": spells_val,
+            "scenario": restored_scen,
+        }
+        eff_hp_cap, eff_mp_cap = compute_actor_effective_caps(
+            char_for_caps,
+            equipped_rows,
+            scenario=str(restored_scen or ""),
+            session_id=new_session_id,
+        )
+        safe_hp = _clamp_loaded_int(
+            char_state.get("hp"),
+            min_val=0,
+            max_val=max(max_hp_cap, eff_hp_cap),
+            fallback=max_hp_cap,
+        )
+        safe_mp = _clamp_loaded_int(
+            char_state.get("mp"),
+            min_val=0,
+            max_val=max(max_mp_cap, eff_mp_cap),
+            fallback=max_mp_cap,
+        )
+        safe_temp_hp = _clamp_loaded_int(
+            char_state.get("temp_hp"),
+            min_val=0,
+            max_val=_MAX_IMPORT_VITAL,
+            fallback=0,
+        )
         safe_gold = _clamp_loaded_int(
             char_state.get("gold"),
             min_val=0,
@@ -1847,7 +2456,7 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
         safe_rank = _clamp_loaded_int(char_state.get("faction_rank"), min_val=0, max_val=_MAX_IMPORT_FACTION_RANK, fallback=0)
         conn.execute(
             """UPDATE characters
-               SET hp = ?, mp = ?, gold = ?, status_effects = ?, days_adventured = ?,
+               SET hp = ?, mp = ?, temp_hp = ?, gold = ?, status_effects = ?, days_adventured = ?,
                    attribute = ?, combat_archetype = ?, ability_medium = ?,
                    skill_progress = ?, learned_spells = ?, active_session_id = ?,
                    joined_faction_id = ?, faction_rank = ?, faction_title = ?
@@ -1855,6 +2464,7 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
             (
                 safe_hp,
                 safe_mp,
+                safe_temp_hp,
                 safe_gold,
                 status_effects_val,
                 safe_days,
@@ -2793,6 +3403,25 @@ def _scrub_snapshot_for_export(snapshot: dict[str, Any]) -> dict[str, Any]:
             item["user_id"] = None
             item["character_id"] = None
 
+    raw_procs = clean_snap.get("procedural_spells")
+    if isinstance(raw_procs, dict):
+        clean_procs: dict[str, Any] = {}
+        for pk, pv in raw_procs.items():
+            san_p = _sanitize_imported_procedural_spell(pk, pv)
+            if san_p:
+                clean_procs[san_p["id"]] = san_p
+        clean_snap["procedural_spells"] = clean_procs
+    else:
+        cstate_e = clean_snap.get("character_state") if isinstance(clean_snap.get("character_state"), dict) else {}
+        inv_e = inv if isinstance(inv, list) else []
+        _, inline_defs_e = _extract_proc_ids_from_spell_state(cstate_e, inv_e)
+        clean_procs = {}
+        for pk, pv in inline_defs_e.items():
+            san_p = _sanitize_imported_procedural_spell(pk, pv)
+            if san_p:
+                clean_procs[san_p["id"]] = san_p
+        clean_snap["procedural_spells"] = clean_procs
+
     return clean_snap
 
 
@@ -2832,6 +3461,24 @@ def export_adventure_save_bundle(user_id: int, slot_name: str | None = None) -> 
             saved_at_val = time.time()
 
         scrubbed_snapshot = _scrub_snapshot_for_export(raw_snapshot)
+        if clean_slot is not None:
+            # Backfill any missing procedural_spells from live procedural_spells table for older saved slots
+            cstate_chk = scrubbed_snapshot.get("character_state") if isinstance(scrubbed_snapshot.get("character_state"), dict) else {}
+            inv_chk = scrubbed_snapshot.get("inventory") if isinstance(scrubbed_snapshot.get("inventory"), list) else []
+            needed_pids, _ = _extract_proc_ids_from_spell_state(cstate_chk, inv_chk)
+            exp_procs = scrubbed_snapshot.setdefault("procedural_spells", {})
+            if isinstance(exp_procs, dict):
+                for pid in sorted(needed_pids):
+                    if pid not in exp_procs:
+                        p_row = conn.execute("SELECT spell_data FROM procedural_spells WHERE id = ?", (pid,)).fetchone()
+                        if p_row and p_row["spell_data"]:
+                            try:
+                                parsed_p = json.loads(p_row["spell_data"])
+                                san_p = _sanitize_imported_procedural_spell(pid, parsed_p)
+                                if san_p:
+                                    exp_procs[san_p["id"]] = san_p
+                            except (json.JSONDecodeError, TypeError, ValueError):
+                                pass
         sess_meta = scrubbed_snapshot.get("session") if isinstance(scrubbed_snapshot.get("session"), dict) else {}
         cstate = scrubbed_snapshot.get("character_state") if isinstance(scrubbed_snapshot.get("character_state"), dict) else {}
 
@@ -2982,6 +3629,10 @@ def import_adventure_save_bundle(
     if not isinstance(raw_inv, list) or any(not isinstance(item, dict) for item in raw_inv):
         raise ValueError("Invalid save bundle: inventory must be a list of item objects.")
 
+    raw_procs_in = raw_snapshot.get("procedural_spells")
+    if raw_procs_in is not None and not isinstance(raw_procs_in, dict):
+        raise ValueError("Invalid save bundle: procedural_spells must be a mapping.")
+
     # Reject any unsafe image URLs inside session, history, or child tables
     _validate_or_sanitize_image_url(raw_session.get("scene_image_url"), strict_reject=True)
     raw_hist = raw_session.get("history_json")
@@ -3046,6 +3697,22 @@ def import_adventure_save_bundle(
     sess_copy["calendar_state_json"] = _sanitize_calendar_state_json(raw_cal_import)
     _scrub_session_extra_origin_ids(sess_copy, mark_imported=True)
 
+    # Validate & clamp procedural_spells, character_state spells/runes, and inline inventory spell metadata
+    raw_snap_procs = snapshot_copy.get("procedural_spells")
+    sanitized_snap_procs: dict[str, dict[str, Any]] = {}
+    if isinstance(raw_snap_procs, dict):
+        for pk, pv in raw_snap_procs.items():
+            san_p = _sanitize_imported_procedural_spell(pk, pv)
+            if san_p:
+                sanitized_snap_procs[san_p["id"]] = san_p
+    snapshot_copy["procedural_spells"] = sanitized_snap_procs
+    snap_cstate = snapshot_copy.setdefault("character_state", {})
+    if isinstance(snap_cstate, dict):
+        _sanitize_and_remap_char_spell_state(snap_cstate, proc_map=sanitized_snap_procs)
+    snap_inv = snapshot_copy.get("inventory")
+    if isinstance(snap_inv, list):
+        _apply_proc_reid_to_inventory(snap_inv, reid_map={}, proc_map=sanitized_snap_procs)
+
     from content import character_data as cd
 
     validated_stats: dict[str, int] = {}
@@ -3081,7 +3748,7 @@ def import_adventure_save_bundle(
                     raw_val,
                     field_name=f"character_profile.stats.{stat_key}",
                     min_val=cd.BASE_STAT_VALUE,
-                    max_val=cd.MAX_STAT_VALUE,
+                    max_val=cd.APEX_STAT_VALUE,
                 )
             validated_stats[stat_key] = val
 
@@ -3106,6 +3773,15 @@ def import_adventure_save_bundle(
             max_val=cd.MAX_LEVEL,
             default=1,
         )
+        apex_stats = [sk for sk, sv in validated_stats.items() if sv == cd.APEX_STAT_VALUE]
+        if len(apex_stats) > 1:
+            raise ValueError(
+                f"Invalid save bundle: at most one Tier-11 Apex attribute is allowed (got {', '.join(apex_stats)})."
+            )
+        if apex_stats and c_level < cd.APEX_MIN_LEVEL:
+            raise ValueError(
+                f"Invalid save bundle: Tier-11 Apex attribute {apex_stats[0]} requires level >= {cd.APEX_MIN_LEVEL} (got level {c_level})."
+            )
         c_xp = _bounded_int(
             raw_profile.get("xp"),
             field_name="character_profile.xp",
@@ -3169,13 +3845,13 @@ def import_adventure_save_bundle(
                 ability_medium=raw_profile.get("ability_medium"),
             )
             new_cid = int(created_char["id"])
-            max_hp_bound = int(created_char.get("max_hp") or 100)
-            max_mp_bound = int(created_char.get("max_mp") or 50)
+            max_hp_bound = cd.derive_hp(validated_stats["END"], c_level)
+            max_mp_bound = cd.derive_mp(validated_stats["END"], validated_stats["INT"], c_level)
             c_hp = max(1, min(max_hp_bound, raw_char_hp if raw_char_hp is not None else max_hp_bound))
             c_mp = max(0, min(max_mp_bound, raw_char_mp if raw_char_mp is not None else max_mp_bound))
             conn.execute(
-                "UPDATE characters SET level = ?, xp = ?, hp = ?, mp = ?, days_adventured = ? WHERE id = ?",
-                (c_level, c_xp, c_hp, c_mp, c_days, new_cid),
+                "UPDATE characters SET level = ?, xp = ?, max_hp = ?, max_mp = ?, hp = ?, mp = ?, days_adventured = ? WHERE id = ?",
+                (c_level, c_xp, max_hp_bound, max_mp_bound, c_hp, c_mp, c_days, new_cid),
             )
             target_char = db.get_character_by_id(new_cid) or created_char
 

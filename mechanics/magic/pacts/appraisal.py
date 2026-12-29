@@ -81,7 +81,8 @@ def get_unmodified_base_max_hp(char: Dict[str, Any]) -> int:
         except (TypeError, ValueError):
             pass
     try:
-        return int(char.get("max_hp") or cd.calculate_max_hp(get_unmodified_base_stat(char, "END")))
+        c_lvl = max(1, int(char.get("level") or 1))
+        return int(char.get("max_hp") or cd.calculate_max_hp(get_unmodified_base_stat(char, "END"), c_lvl))
     except (TypeError, ValueError):
         return 100
 
@@ -312,7 +313,8 @@ def apply_active_pact_modifiers(
         base_val = out["_base_stats"].get(st_code, out["_base_stats"].get(col, out.get(col, cd.BASE_STAT_VALUE)))
         delta = stat_deltas.get(col, 0)
         if delta != 0:
-            out[col] = max(cd.BASE_STAT_VALUE, min(cd.MAX_STAT_VALUE, int(base_val) + delta))
+            stat_cap = cd.APEX_STAT_VALUE if int(base_val) >= cd.APEX_STAT_VALUE else cd.MAX_STAT_VALUE
+            out[col] = max(cd.BASE_STAT_VALUE, min(stat_cap, int(base_val) + delta))
 
     capped_lock = max(0.0, min(0.75, total_hp_lock_pct))
     if capped_lock > 0.0:
@@ -414,10 +416,11 @@ def build_pact_bound_gear_spec(
     archetype = str(gear_cfg.get("archetype") or ("gauntlet" if slot == "Gloves" else "shortsword"))
 
     tier_offset = max(0, int(tier) - min_tier)
-    q_tier = "masterwork" if tier >= 3 or lvl >= 7 else "high_quality"
-    e_tier = "tier_1" if tier >= 3 else "tier_2"
+    q_tier = "masterwork" if tier >= 3 or lvl >= 7 else "fine"
+    e_tier = "mythic" if tier >= 3 else "major"
 
     metadata: Dict[str, Any] = {
+        "schema_version": 2,
         "name": name,
         "slot": slot,
         "item_type": item_type,

@@ -25,9 +25,12 @@ import {
 } from '../../../utils/locationFormat';
 import { LazyMount } from '../../Common/MotionPrimitives';
 import {
-  FogOfWarDossierSection,
+  HIDDEN_STATUSES,
+  HeatMeterPips,
   LegacySubObjectives,
-  StructuredObjectives,
+  SituationObjectives,
+  extractQuestHeat,
+  hasSituationOrStructured,
 } from './QuestObjectivesSection';
 import BountiesTab from './BountiesTab';
 import CaseboardTab from './CaseboardTab';
@@ -63,6 +66,11 @@ const QuestLogPanel = ({
     campaignSpine = null,
     campaignEndGoals = [],
     chapterDigest = [],
+    campaignPhase = 'chapter_active',
+    chapterBridge = null,
+    bountyBoardLockedReason = null,
+    campaignEndGoalsVeiled = false,
+    prologueHorizonText = '',
     loading,
     generateBounties,
     bountyAction,
@@ -81,6 +89,7 @@ const QuestLogPanel = ({
   const [feedback, setFeedback] = useState(null);
   const [isStoryExpanded, setIsStoryExpanded] = useState(true);
   const [isAcademicExpanded, setIsAcademicExpanded] = useState(true);
+  const [showPrologueTip, setShowPrologueTip] = useState(false);
   const [expandedSideQuests, setExpandedSideQuests] = useState({});
   const [expandedBounties, setExpandedBounties] = useState({});
   const [tapestryModalOpen, setTapestryModalOpen] = useState(false);
@@ -95,6 +104,7 @@ const QuestLogPanel = ({
     setClueAId('');
     setClueBId('');
     setBountyScopeFilter('all');
+    setShowPrologueTip(false);
     setFeedback(null);
   }, [session?.id]);
 
@@ -148,30 +158,83 @@ const QuestLogPanel = ({
 
   const academicsHud = session?.academics_hud && session.academics_hud.is_active ? session.academics_hud : null;
   const academicSubObjectives = academicMainQuest?.sub_objectives || academicMainQuest?.stages || [];
-  const completedAcademicSubs = academicSubObjectives.filter((so) => so.completed || so.done).length;
 
   const archivedQuests = (quests || []).filter((q) =>
     ['Completed', 'Failed', 'Abandoned'].includes(q.status)
   );
 
-  // Sub-objectives / stages for active story quest
-  const storyMainObjective =
-    activeStoryQuest?.main_objective || activeStoryQuest?.fow_dossier?.main_objective || null;
-  const storyOptionalObjectives = (
-    activeStoryQuest?.optional_objectives ||
-    activeStoryQuest?.fow_dossier?.optional_objectives ||
-    []
-  ).filter((o) => o && o.is_discovered !== false);
-  const hasStructuredStory = Boolean(
-    (activeStoryQuest?.has_structured_objectives ||
-      activeStoryQuest?.fow_dossier?.has_structured_objectives) &&
-      storyMainObjective
+  // Active story quest presentation state
+  const isPrologueActive =
+    campaignPhase === 'prologue' || Boolean(activeStoryQuest?.is_prologue);
+  const isAftermathActive = campaignPhase === 'chapter_aftermath';
+  const displayedStoryQuest =
+    isPrologueActive && activeStoryQuest
+      ? {
+          ...activeStoryQuest,
+          optional_objectives: [],
+          situation: activeStoryQuest.situation
+            ? {
+                ...activeStoryQuest.situation,
+                objectives: (activeStoryQuest.situation.objectives || []).map((obj) => ({
+                  ...obj,
+                  alternates: [],
+                })),
+                heat: { enabled: false, filled: 0, max_segments: 6 },
+              }
+            : activeStoryQuest.situation,
+          fow_dossier: activeStoryQuest.fow_dossier
+            ? {
+                ...activeStoryQuest.fow_dossier,
+                alert_level: 0,
+                optional_objectives: [],
+                leads: Array.isArray(activeStoryQuest.fow_dossier.leads)
+                  ? activeStoryQuest.fow_dossier.leads.filter((ld) => !ld?.is_optional)
+                  : activeStoryQuest.fow_dossier.leads,
+                threat_clock: null,
+              }
+            : activeStoryQuest.fow_dossier,
+        }
+      : activeStoryQuest;
+
+  const hasStructuredStory = hasSituationOrStructured(displayedStoryQuest);
+  const storyHeat = extractQuestHeat(displayedStoryQuest);
+  const hasStoryRewards = Boolean(
+    activeStoryQuest?.reward_xp || activeStoryQuest?.reward_gold
   );
-  const completedStoryOptionals = storyOptionalObjectives.filter(
-    (o) => o.completed || o.status === 'completed'
-  ).length;
+  const climaxLoc = activeStoryQuest?.climax_ready
+    ? String(activeStoryQuest.climax_location || activeStoryQuest.target_location || '').trim()
+    : '';
+  const hasSituationLeadForClimax = Boolean(
+    climaxLoc &&
+      Array.isArray(displayedStoryQuest?.situation?.objectives) &&
+      displayedStoryQuest.situation.objectives.some((obj) => {
+        if (!obj || obj.is_discovered === false) return false;
+        const objStat = String(obj.status || 'active').trim().toLowerCase();
+        if (['completed', 'done', 'failed', 'bypassed', 'locked', 'hidden'].includes(objStat)) {
+          return false;
+        }
+        const cleanClimax = formatCleanLocation(climaxLoc).toLowerCase();
+        return (Array.isArray(obj.leads) ? obj.leads : []).some((ld) => {
+          if (!ld || ld.is_discovered === false) return false;
+          const ldStat = String(ld.status || 'open').trim().toLowerCase();
+          if (
+            ['claimed', 'completed', 'burned', 'cold', 'closed', 'hidden', 'locked', 'undiscovered'].includes(
+              ldStat
+            )
+          ) {
+            return false;
+          }
+          const ldLoc = String(ld.location || '').trim();
+          const ldDisplay = String(ld.location_display || '').trim();
+          return Boolean(
+            (ldLoc && ldLoc.toLowerCase() === climaxLoc.toLowerCase()) ||
+              (ldLoc && cleanClimax && formatCleanLocation(ldLoc).toLowerCase() === cleanClimax) ||
+              (ldDisplay && cleanClimax && ldDisplay.toLowerCase() === cleanClimax)
+          );
+        });
+      })
+  );
   const subObjectives = activeStoryQuest?.sub_objectives || activeStoryQuest?.stages || [];
-  const completedSubs = subObjectives.filter((so) => so.completed || so.done).length;
 
   // Extract unique linked suspects from clues + compiled QuestDossier suspect pools
   const suspectPoolFromDossiers = [
@@ -312,7 +375,10 @@ const QuestLogPanel = ({
       icon: ShieldAlert,
       label: t('quests.tab_bounties', 'Bounties'),
       fullLabel: t('quests.bounties', 'Side Bounties'),
-      badge: availableBounties.length > 0 ? availableBounties.length : null,
+      badge:
+        bountyBoardLockedReason !== 'prologue' && availableBounties.length > 0
+          ? availableBounties.length
+          : null,
       badgeTone: 'bg-amber-500/25 text-amber-200',
     },
     {
@@ -372,59 +438,45 @@ const QuestLogPanel = ({
         />
       </LazyMount>
 
-      {/* Header & Single-Row 5-Tab Bar */}
-      <div className="space-y-2">
-        <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <Compass size={16} className="text-fantasy-accent shrink-0" />
-            <h3 className="font-rpg font-bold text-xs sm:text-sm text-gray-100 uppercase tracking-wider truncate">
-              {t('quests.journal', 'Quest Journal')}
-            </h3>
-          </div>
-          <span className="text-[10.5px] font-mono font-bold text-fantasy-accent bg-black/50 px-2 py-0.5 rounded-full border border-fantasy-border/70 shrink-0">
-            {(activeStoryQuest ? 1 : 0) + (academicMainQuest ? 1 : 0) + sideQuests.length} {t('quests.active', 'Active')}
-          </span>
-        </div>
-
-        <div
-          role="tablist"
-          aria-label={t('quests.journal', 'Quest Journal')}
-          className="hk-quest-tabs"
-        >
-          {questTabs.map((tab, idx) => {
-            const Icon = tab.icon;
-            const isSelected = subTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                ref={(el) => {
-                  tabRefs.current[tab.id] = el;
-                }}
-                type="button"
-                role="tab"
-                id={`quest-tab-${tab.id}`}
-                aria-selected={isSelected}
-                tabIndex={isSelected ? 0 : -1}
-                onClick={() => selectQuestTab(tab.id, false)}
-                onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                title={tab.fullLabel}
-                className="hk-quest-tab"
-              >
-                <span className="relative inline-flex items-center justify-center">
-                  <Icon size={14} className="shrink-0" />
-                  {tab.badge && (
-                    <span
-                      className={`absolute -top-1.5 -right-2.5 min-w-[0.95rem] h-[0.95rem] px-1 rounded-full text-[9px] font-mono font-bold leading-[0.95rem] text-center ${tab.badgeTone}`}
-                    >
-                      {tab.badge}
-                    </span>
-                  )}
-                </span>
-                <span className="block max-w-full truncate">{tab.label}</span>
-              </button>
-            );
-          })}
-        </div>
+      {/* Single-Row 5-Tab Bar */}
+      <div
+        role="tablist"
+        aria-label={t('quests.journal', 'Quest Journal')}
+        className="hk-quest-tabs"
+      >
+        {questTabs.map((tab, idx) => {
+          const Icon = tab.icon;
+          const isSelected = subTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              ref={(el) => {
+                tabRefs.current[tab.id] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`quest-tab-${tab.id}`}
+              aria-selected={isSelected}
+              tabIndex={isSelected ? 0 : -1}
+              onClick={() => selectQuestTab(tab.id, false)}
+              onKeyDown={(e) => handleTabKeyDown(e, idx)}
+              title={tab.fullLabel}
+              className="hk-quest-tab"
+            >
+              <span className="relative inline-flex items-center justify-center">
+                <Icon size={14} className="shrink-0" />
+                {tab.badge && (
+                  <span
+                    className={`absolute -top-1.5 -right-2.5 min-w-[0.95rem] h-[0.95rem] px-1 rounded-full text-[9px] font-mono font-bold leading-[0.95rem] text-center ${tab.badgeTone}`}
+                  >
+                    {tab.badge}
+                  </span>
+                )}
+              </span>
+              <span className="block max-w-full text-center break-words leading-tight">{tab.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Feedback Banner */}
@@ -464,6 +516,38 @@ const QuestLogPanel = ({
           {/* TAB 1: ACTIVE STORY & CONTRACTS */}
           {subTab === 'story' && (
             <>
+              {isAftermathActive && (
+                <div
+                  data-testid="chapter-aftermath-card"
+                  className="rounded-xl border border-amber-400/45 bg-amber-950/25 px-3 py-2.5 space-y-1.5"
+                >
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <Award size={14} className="text-amber-300 shrink-0" aria-hidden="true" />
+                    <h4 className="font-rpg font-bold text-[13px] leading-snug text-amber-200 break-words">
+                      {chapterBridge?.is_from_prologue
+                        ? t('quests.prologue_concluded_aftermath', 'Prologue Concluded — Aftermath')
+                        : t('quests.chapter_concluded_aftermath', {
+                            chapter: chapterBridge?.from_chapter || currentChapter || 1,
+                            defaultValue: `Chapter ${chapterBridge?.from_chapter || currentChapter || 1} Concluded — Aftermath`,
+                          })}
+                    </h4>
+                  </div>
+                  {chapterBridge?.fallout_summary && (
+                    <p className="text-[12px] text-gray-100/90 leading-relaxed break-words hk-quest-prose">
+                      {cleanProseLocations(chapterBridge.fallout_summary)}
+                    </p>
+                  )}
+                  {chapterBridge?.inciting_teaser && (
+                    <p className="text-[11.5px] text-amber-200/90 leading-snug break-words hk-quest-prose">
+                      <span className="font-semibold uppercase tracking-wider text-[10px] text-amber-300 mr-1">
+                        {t('quests.aftermath_next_lead', 'Emerging Lead')}:
+                      </span>
+                      {cleanProseLocations(chapterBridge.inciting_teaser)}
+                    </p>
+                  )}
+                </div>
+              )}
+
               {activeStoryQuest ? (
                 <div className="bg-gray-500/5 border border-fantasy-accent/35 rounded-xl overflow-hidden">
                   <button
@@ -478,13 +562,22 @@ const QuestLogPanel = ({
                         <span className="text-[10px] px-1.5 py-0.5 bg-fantasy-accent/20 text-fantasy-accent font-bold uppercase rounded border border-fantasy-accent/35 tracking-wider">
                           {t('quests.main_story_badge', 'Main Story')}
                         </span>
-                        {(activeStoryQuest.chapter || currentChapter) && (
-                          <span className="text-[10.5px] text-gray-300 font-mono">
-                            {t('quests.chapter_n', {
-                              chapter: activeStoryQuest.chapter || currentChapter,
-                              defaultValue: `Chapter ${activeStoryQuest.chapter || currentChapter}`,
-                            })}
+                        {isPrologueActive ? (
+                          <span
+                            data-testid="prologue-badge"
+                            className="text-[10px] px-1.5 py-0.5 bg-amber-950/70 text-amber-200 font-bold uppercase rounded border border-amber-500/45 tracking-wider leading-snug"
+                          >
+                            {t('quests.prologue_badge', 'Prologue')}
                           </span>
+                        ) : (
+                          (activeStoryQuest.chapter || currentChapter) && (
+                            <span className="text-[10.5px] text-gray-300 font-mono">
+                              {t('quests.chapter_n', {
+                                chapter: activeStoryQuest.chapter || currentChapter,
+                                defaultValue: `Chapter ${activeStoryQuest.chapter || currentChapter}`,
+                              })}
+                            </span>
+                          )
                         )}
                         {activeStoryQuest.climax_ready && (
                           <span className="text-[10px] px-1.5 py-0.5 bg-rose-950/80 text-rose-300 font-bold uppercase rounded border border-rose-600/60 animate-pulse">
@@ -496,28 +589,6 @@ const QuestLogPanel = ({
                             ⚡ {t('quests.peak_chapter', 'Peak Set-Piece')}
                           </span>
                         )}
-                        {hasStructuredStory ? (
-                          <>
-                            <span className="text-[10px] font-mono text-fantasy-accent bg-black/50 px-1.5 py-0.5 rounded border border-fantasy-border/50">
-                              ★{' '}
-                              {storyMainObjective.completed
-                                ? `✓ ${storyMainObjective.total_stages || 2}/${storyMainObjective.total_stages || 2}`
-                                : `${t('quests.stage_label_short', 'Stage')} ${storyMainObjective.current_stage || 1}/${storyMainObjective.total_stages || 2}`}
-                            </span>
-                            {storyOptionalObjectives.length > 0 && (
-                              <span className="text-[10px] font-mono text-cyan-300 bg-black/50 px-1.5 py-0.5 rounded border border-cyan-800/45">
-                                {completedStoryOptionals}/{storyOptionalObjectives.length}{' '}
-                                {t('quests.optional_short', 'Optional')}
-                              </span>
-                            )}
-                          </>
-                        ) : (
-                          subObjectives.length > 0 && (
-                            <span className="text-[10px] font-mono text-fantasy-accent bg-black/50 px-1.5 py-0.5 rounded border border-fantasy-border/50">
-                              {completedSubs}/{subObjectives.length} {t('quests.completed_label', 'Completed')}
-                            </span>
-                          )
-                        )}
                       </div>
                       <h4 className="font-rpg font-bold text-[14px] leading-snug text-gray-50 group-hover:text-fantasy-accent transition-colors">
                         {cleanProseLocations(activeStoryQuest.title || 'The Unfolding Journey')}
@@ -528,6 +599,39 @@ const QuestLogPanel = ({
                       {isStoryExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
                     </span>
                   </button>
+
+                  {isPrologueActive && (
+                    <div className="border-t border-amber-400/25 bg-amber-950/20">
+                      <button
+                        type="button"
+                        data-testid="prologue-tip-toggle"
+                        aria-expanded={showPrologueTip}
+                        onClick={() => setShowPrologueTip((prev) => !prev)}
+                        className="w-full px-3 py-1.5 flex items-center justify-between gap-2 text-left text-[11px] text-amber-200/95 hover:text-amber-100 cursor-pointer"
+                      >
+                        <span className="flex items-center gap-1.5 min-w-0 leading-snug break-words">
+                          <Sparkles size={12} className="text-amber-300 shrink-0" aria-hidden="true" />
+                          <span>{t('quests.prologue_tip_title', 'Prologue — Opening beat before Chapter 1')}</span>
+                        </span>
+                        {showPrologueTip ? (
+                          <ChevronDown size={13} className="shrink-0 text-amber-300" aria-hidden="true" />
+                        ) : (
+                          <ChevronRight size={13} className="shrink-0 text-amber-300" aria-hidden="true" />
+                        )}
+                      </button>
+                      {showPrologueTip && (
+                        <p
+                          data-testid="prologue-tip-body"
+                          className="px-3 pb-2 text-[11px] text-amber-100/85 leading-snug break-words hk-quest-prose"
+                        >
+                          {t(
+                            'quests.prologue_tip_body',
+                            'Complete this opening beat to unlock the Bounty Board, side routes, and full campaign goals.'
+                          )}
+                        </p>
+                      )}
+                    </div>
+                  )}
 
                   {!isStoryExpanded && (
                     <button
@@ -554,8 +658,7 @@ const QuestLogPanel = ({
                         </p>
                       )}
 
-                      {activeStoryQuest.climax_ready &&
-                        (activeStoryQuest.climax_location || activeStoryQuest.target_location) && (
+                      {activeStoryQuest.climax_ready && climaxLoc && !hasSituationLeadForClimax && (
                           <div className="border-t border-white/[0.07] border-l-2 border-l-rose-500 bg-rose-950/30 px-3 py-2 flex items-start justify-between gap-2 text-[12px] text-rose-100">
                             <div className="flex items-start gap-1.5 min-w-0 flex-1">
                               <MapPin size={13} className="shrink-0 text-rose-400 mt-0.5" />
@@ -564,22 +667,14 @@ const QuestLogPanel = ({
                                   {t('quests.final_showdown_location', '⚡ Final Showdown Location:')}
                                 </span>{' '}
                                 <strong className="break-words">
-                                  {formatCleanLocation(
-                                    activeStoryQuest.climax_location || activeStoryQuest.target_location
-                                  )}
+                                  {formatCleanLocation(climaxLoc)}
                                 </strong>
                               </div>
                             </div>
-                            {onOpenWorldMap &&
-                              (activeStoryQuest.climax_location || activeStoryQuest.target_location) !==
-                                'Hidden Lair' && (
+                            {onOpenWorldMap && climaxLoc !== 'Hidden Lair' && (
                                 <button
                                   type="button"
-                                  onClick={() =>
-                                    onOpenWorldMap(
-                                      activeStoryQuest.climax_location || activeStoryQuest.target_location
-                                    )
-                                  }
+                                  onClick={() => onOpenWorldMap(climaxLoc)}
                                   className="px-2 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 border border-rose-500/50 text-[10.5px] font-bold shrink-0 transition-colors"
                                 >
                                   {t('quests.locate_btn', 'Map')}
@@ -617,86 +712,58 @@ const QuestLogPanel = ({
                           </div>
                         )}
 
-                      {Boolean(
-                        (activeStoryQuest.required_count ||
-                          activeStoryQuest.required_item_count ||
-                          activeStoryQuest.clues_required) > 0
-                      ) && (
-                        <div className="px-3 py-2 border-t border-white/[0.07] space-y-1">
-                          <div className="flex justify-between text-[10.5px] font-mono text-gray-400">
-                            <span>{t('quests.progress', 'Progress')}</span>
-                            <span className="text-fantasy-accent font-bold">
-                              {activeStoryQuest.current_count ?? activeStoryQuest.current_item_count ?? 0} /{' '}
-                              {activeStoryQuest.required_count ||
-                                activeStoryQuest.required_item_count ||
-                                activeStoryQuest.clues_required}
-                            </span>
-                          </div>
-                          <div className="h-1.5 w-full bg-black/70 rounded-full overflow-hidden border border-fantasy-border/40">
-                            <div
-                              className="h-full bg-fantasy-accent transition-all duration-300"
-                              style={{
-                                width: `${Math.min(
-                                  100,
-                                  ((activeStoryQuest.current_count ??
-                                    activeStoryQuest.current_item_count ??
-                                    0) /
-                                    (activeStoryQuest.required_count ||
-                                      activeStoryQuest.required_item_count ||
-                                      activeStoryQuest.clues_required)) *
-                                    100
-                                )}%`,
-                              }}
-                            />
-                          </div>
-                        </div>
-                      )}
-
                       {hasStructuredStory ? (
-                        <StructuredObjectives
-                          questObj={activeStoryQuest}
+                        <SituationObjectives
+                          questObj={displayedStoryQuest}
                           onOpenWorldMap={onOpenWorldMap}
-                          scenario={effScenario}
                           t={t}
-                          showStageBadge={false}
+                          showHeat={false}
                         />
                       ) : (
-                        <LegacySubObjectives
-                          subObjectives={subObjectives}
-                          onOpenWorldMap={onOpenWorldMap}
-                          t={t}
-                        />
+                        <>
+                          <LegacySubObjectives
+                            subObjectives={subObjectives}
+                            onOpenWorldMap={onOpenWorldMap}
+                            t={t}
+                          />
+                          <SituationObjectives
+                            questObj={displayedStoryQuest}
+                            onOpenWorldMap={onOpenWorldMap}
+                            t={t}
+                            showHeat={false}
+                            includeObjectiveFallback={false}
+                          />
+                        </>
                       )}
 
-                      <FogOfWarDossierSection
-                        questObj={activeStoryQuest}
-                        scenario={effScenario}
-                        t={t}
-                      />
-
-                      {(activeStoryQuest.reward_xp ||
-                        activeStoryQuest.reward_gold ||
-                        activeStoryQuest.reward_item) && (
-                        <div className="px-3 py-2 border-t border-white/[0.07] bg-black/20 flex items-center gap-3 text-[11px] font-mono text-gray-300 flex-wrap">
-                          <span className="text-[10px] uppercase font-bold text-gray-400 tracking-wider">
-                            {t('quests.rewards', 'Rewards:')}
-                          </span>
-                          {activeStoryQuest.reward_gold && (
-                            <span className="flex items-center gap-1 text-amber-300 tabular-nums">
-                              <Coins size={12} className="text-amber-400" />+{formatScenarioCurrency(activeStoryQuest.reward_gold, effScenario)}
-                            </span>
-                          )}
-                          {activeStoryQuest.reward_xp && (
-                            <span className="flex items-center gap-1 text-purple-300">
-                              <Sparkles size={12} className="text-purple-400" />+{activeStoryQuest.reward_xp} XP
-                            </span>
-                          )}
+                      {(hasStoryRewards || (storyHeat.enabled && storyHeat.filled > 0)) && (
+                        <div className="px-3 py-2 border-t border-white/[0.07] bg-black/20 flex items-center justify-between gap-2 text-[11px] font-mono text-gray-300 flex-wrap">
+                          <div className="flex items-center gap-3 flex-wrap">
+                            {hasStoryRewards && (
+                              <>
+                                <span className="text-[10px] uppercase font-bold text-gray-400 tracking-wider">
+                                  {t('quests.rewards', 'Rewards:')}
+                                </span>
+                                {activeStoryQuest.reward_gold && (
+                                  <span className="flex items-center gap-1 text-amber-300 tabular-nums">
+                                    <Coins size={12} className="text-amber-400" />+{formatScenarioCurrency(activeStoryQuest.reward_gold, effScenario)}
+                                  </span>
+                                )}
+                                {activeStoryQuest.reward_xp && (
+                                  <span className="flex items-center gap-1 text-purple-300">
+                                    <Sparkles size={12} className="text-purple-400" />+{activeStoryQuest.reward_xp} XP
+                                  </span>
+                                )}
+                              </>
+                            )}
+                          </div>
+                          <HeatMeterPips heat={storyHeat} t={t} />
                         </div>
                       )}
                     </div>
                   )}
                 </div>
-              ) : !academicMainQuest ? (
+              ) : !academicMainQuest && !isAftermathActive ? (
                 <div className="p-4 bg-black/25 rounded-xl border border-dashed border-fantasy-border text-center text-gray-400 text-xs italic">
                   {t('quests.no_quests', 'No active quests recorded.')}
                 </div>
@@ -731,12 +798,6 @@ const QuestLogPanel = ({
                             {academicsHud.player_rank && academicsHud.total_students
                               ? ` · #${academicsHud.player_rank}/${academicsHud.total_students}`
                               : ''}
-                          </span>
-                        )}
-                        {academicSubObjectives.length > 0 && (
-                          <span className="text-[10px] font-mono text-cyan-200 bg-black/50 px-1.5 py-0.5 rounded border border-cyan-700/50">
-                            {completedAcademicSubs}/{academicSubObjectives.length}{' '}
-                            {t('quests.completed_label', 'Completed')}
                           </span>
                         )}
                       </div>
@@ -804,10 +865,8 @@ const QuestLogPanel = ({
                       const qId = q.quest_id || `side-${idx}`;
                       const isExpanded = expandedSideQuests[qId] ?? false;
                       const qStages = q.stages || q.sub_objectives || [];
-                      const qStructured = Boolean(
-                        (q.has_structured_objectives || q.fow_dossier?.has_structured_objectives) &&
-                          (q.main_objective || q.fow_dossier?.main_objective)
-                      );
+                      const qStructured = hasSituationOrStructured(q);
+                      const qHeat = extractQuestHeat(q);
 
                       return (
                         <div
@@ -818,32 +877,20 @@ const QuestLogPanel = ({
                             type="button"
                             onClick={() => toggleSideQuest(qId)}
                             aria-expanded={isExpanded}
-                            className="w-full px-3 py-2.5 flex justify-between items-start gap-2 text-left cursor-pointer group"
+                            className="w-full px-3 py-2 flex justify-between items-center gap-2 text-left cursor-pointer group"
                             title={
                               isExpanded ? t('quests.collapse', 'Collapse ▴') : t('quests.expand', 'Expand ▾')
                             }
                           >
-                            <div className="min-w-0 flex-1 space-y-1">
-                              <h5 className="font-semibold text-[13px] leading-snug text-gray-100 flex items-center gap-1.5 flex-wrap group-hover:text-fantasy-accent transition-colors">
-                                <span>{cleanProseLocations(q.title)}</span>
-                                {q.climax_ready && (
-                                  <span className="text-[9.5px] px-1.5 py-0.5 bg-rose-950/80 text-rose-300 rounded font-bold uppercase border border-rose-600/60">
-                                    🔥 {t('quests.climax_ready', 'Climax Ready!')}
-                                  </span>
-                                )}
-                              </h5>
-                              {!isExpanded && (
-                                <p className="text-[11px] text-gray-400 truncate">
-                                  {cleanProseLocations(q.stage_label) ||
-                                    (q.target_location
-                                      ? formatCleanLocation(q.target_location)
-                                      : cleanProseLocations(
-                                          q.objective || q.description || t('quests.expand', 'Expand ▾')
-                                        ))}
-                                </p>
+                            <h5 className="font-semibold text-[13px] leading-snug text-gray-100 flex items-center gap-1.5 flex-wrap min-w-0 flex-1 group-hover:text-fantasy-accent transition-colors">
+                              <span>{cleanProseLocations(q.title)}</span>
+                              {q.climax_ready && (
+                                <span className="text-[9.5px] px-1.5 py-0.5 bg-rose-950/80 text-rose-300 rounded font-bold uppercase border border-rose-600/60">
+                                  🔥 {t('quests.climax_ready', 'Climax Ready!')}
+                                </span>
                               )}
-                            </div>
-                            <div className="flex items-center gap-1 shrink-0 mt-0.5">
+                            </h5>
+                            <div className="flex items-center gap-1 shrink-0">
                               <span className="text-[9.5px] px-1.5 py-0.5 bg-amber-950/60 text-amber-300 rounded font-bold uppercase border border-amber-800/45">
                                 {q.quest_type || t('quests.bounty_fallback', 'Bounty')}
                               </span>
@@ -855,7 +902,7 @@ const QuestLogPanel = ({
 
                           {isExpanded && (
                             <div className="border-t border-white/[0.06]">
-                              {(q.objective || q.description) && (
+                              {!qStructured && (q.objective || q.description) && (
                                 <p className="px-3 py-2.5 text-[12px] text-gray-200 leading-[1.45] hk-quest-prose">
                                   {cleanProseLocations(q.objective || q.description)}
                                 </p>
@@ -903,93 +950,90 @@ const QuestLogPanel = ({
                                   </div>
                                 )}
 
-                              {Boolean(
-                                (q.required_count || q.required_item_count || q.clues_required) > 0
-                              ) && (
-                                <div className="px-3 py-2 border-t border-white/[0.06] flex items-center justify-between text-[11px] font-mono text-gray-300">
-                                  <span>{t('quests.checklist_progress', 'Checklist Progress')}</span>
-                                  <span className="text-fantasy-accent font-bold">
-                                    {q.current_count ?? q.current_item_count ?? 0} /{' '}
-                                    {q.required_count || q.required_item_count || q.clues_required}
-                                  </span>
-                                </div>
-                              )}
-
                               {qStructured ? (
-                                <StructuredObjectives
+                                <SituationObjectives
                                   questObj={q}
                                   onOpenWorldMap={onOpenWorldMap}
-                                  scenario={effScenario}
                                   t={t}
-                                  showStageBadge={true}
+                                  showHeat={false}
                                 />
                               ) : (
-                                qStages.length > 0 && (
-                                  <div className="px-3 py-2 border-t border-white/[0.06] space-y-1.5">
-                                    {qStages.map((st, sIdx) => {
-                                      const done = Boolean(
-                                        st.completed || st.done || st.status === 'completed'
-                                      );
-                                      const isActive = st.status === 'active';
-                                      const stLoc = typeof st === 'object' ? st.target_location : '';
-                                      const stNpc = typeof st === 'object' ? st.target_npc : '';
-                                      return (
-                                        <div key={sIdx} className="flex items-start gap-1.5 text-[11.5px]">
-                                          {done ? (
-                                            <CheckCircle2
-                                              size={12}
-                                              className="text-emerald-400 shrink-0 mt-0.5"
-                                            />
-                                          ) : (
-                                            <Circle
-                                              size={12}
-                                              className={`${
-                                                isActive ? 'text-amber-400' : 'text-gray-500'
-                                              } shrink-0 mt-0.5`}
-                                            />
-                                          )}
-                                          <div className="min-w-0 flex-1">
-                                            <span
-                                              className={
-                                                done
-                                                  ? 'text-gray-500 line-through hk-quest-prose'
-                                                  : isActive
-                                                    ? 'text-amber-200 font-semibold hk-quest-prose'
-                                                    : 'text-gray-300 hk-quest-prose'
-                                              }
-                                            >
-                                              {cleanProseLocations(
-                                                typeof st === 'string'
-                                                  ? st
-                                                  : st.text || st.stage_label || st.label || st.title
+                                <>
+                                  {qStages.length > 0 && (
+                                    <div className="px-3 py-2 border-t border-white/[0.06] space-y-1.5">
+                                      {qStages
+                                        .filter((st) => {
+                                          if (!st) return false;
+                                          if (typeof st === 'string') return true;
+                                          if (st.is_discovered === false) return false;
+                                          return !HIDDEN_STATUSES.has(String(st.status || '').trim().toLowerCase());
+                                        })
+                                        .map((st, sIdx) => {
+                                          const done = Boolean(
+                                            st.completed || st.done || st.status === 'completed'
+                                          );
+                                          const isActive = st.status === 'active';
+                                          const stLoc = typeof st === 'object' ? st.target_location : '';
+                                          const stNpc = typeof st === 'object' ? st.target_npc : '';
+                                          return (
+                                            <div key={sIdx} className="flex items-start gap-1.5 text-[11.5px]">
+                                              {done ? (
+                                                <CheckCircle2
+                                                  size={12}
+                                                  className="text-emerald-400 shrink-0 mt-0.5"
+                                                />
+                                              ) : (
+                                                <Circle
+                                                  size={12}
+                                                  className={`${
+                                                    isActive ? 'text-amber-400' : 'text-gray-500'
+                                                  } shrink-0 mt-0.5`}
+                                                />
                                               )}
-                                            </span>
-                                            {stLoc && !done && (
-                                              <span
-                                                className={`block text-[10.5px] break-words ${
-                                                  isActive ? 'text-amber-300/90' : 'text-gray-400'
-                                                }`}
-                                              >
-                                                {formatCleanLocation(stLoc)}
-                                                {stNpc ? ` · ${stNpc}` : ''}
-                                              </span>
-                                            )}
-                                          </div>
-                                        </div>
-                                      );
-                                    })}
-                                  </div>
-                                )
+                                              <div className="min-w-0 flex-1">
+                                                <span
+                                                  className={
+                                                    done
+                                                      ? 'text-gray-500 line-through hk-quest-prose'
+                                                      : isActive
+                                                        ? 'text-amber-200 font-semibold hk-quest-prose'
+                                                        : 'text-gray-300 hk-quest-prose'
+                                                  }
+                                                >
+                                                  {cleanProseLocations(
+                                                    typeof st === 'string'
+                                                      ? st
+                                                      : st.text || st.stage_label || st.label || st.title
+                                                  )}
+                                                </span>
+                                                {stLoc && !done && (
+                                                  <span
+                                                    className={`block text-[10.5px] break-words ${
+                                                      isActive ? 'text-amber-300/90' : 'text-gray-400'
+                                                    }`}
+                                                  >
+                                                    {formatCleanLocation(stLoc)}
+                                                    {stNpc ? ` · ${stNpc}` : ''}
+                                                  </span>
+                                                )}
+                                              </div>
+                                            </div>
+                                          );
+                                        })}
+                                    </div>
+                                  )}
+                                  <SituationObjectives
+                                    questObj={q}
+                                    onOpenWorldMap={onOpenWorldMap}
+                                    t={t}
+                                    showHeat={false}
+                                    includeObjectiveFallback={false}
+                                  />
+                                </>
                               )}
 
-                              <FogOfWarDossierSection
-                                questObj={q}
-                                scenario={effScenario}
-                                t={t}
-                              />
-
-                              <div className="px-3 py-2 border-t border-white/[0.06] bg-black/20 flex items-center justify-between gap-2">
-                                <div className="flex items-center gap-2.5 text-[11px] font-mono tabular-nums text-gray-400">
+                              <div className="px-3 py-2 border-t border-white/[0.06] bg-black/20 flex items-center justify-between gap-2 flex-wrap">
+                                <div className="flex items-center gap-2.5 text-[11px] font-mono tabular-nums text-gray-400 flex-wrap">
                                   {q.reward_gold ? (
                                     <span className="text-amber-300">
                                       +{formatScenarioCurrency(q.reward_gold, effScenario)}
@@ -998,6 +1042,7 @@ const QuestLogPanel = ({
                                   {q.reward_xp ? (
                                     <span className="text-purple-300">+{q.reward_xp} XP</span>
                                   ) : null}
+                                  <HeatMeterPips heat={qHeat} t={t} />
                                 </div>
                                 {q.quest_id && (
                                   <button
@@ -1050,6 +1095,7 @@ const QuestLogPanel = ({
               onBountyContract={handleBountyContract}
               bountyScopeFilter={bountyScopeFilter}
               onChangeBountyScopeFilter={setBountyScopeFilter}
+              bountyBoardLockedReason={bountyBoardLockedReason}
               isStudentOrigin={isStudentOrigin}
               busyAction={busyAction}
               scenario={effScenario}
@@ -1081,6 +1127,9 @@ const QuestLogPanel = ({
               maxChapters={maxChapters}
               campaignSpine={campaignSpine}
               campaignEndGoals={campaignEndGoals}
+              campaignPhase={campaignPhase}
+              campaignEndGoalsVeiled={campaignEndGoalsVeiled}
+              prologueHorizonText={prologueHorizonText}
               chapterDigest={chapterDigest}
               busyAction={busyAction}
               onOpenTapestry={() => setTapestryModalOpen(true)}

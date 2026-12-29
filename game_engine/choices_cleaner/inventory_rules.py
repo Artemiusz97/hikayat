@@ -60,6 +60,7 @@ EXEMPT_OFFERING_WORDS = frozenset(
         "study notes",
         "class notes",
         "story",
+        "stories",
         "alibi",
         "theory",
         "reasoning",
@@ -71,6 +72,7 @@ EXEMPT_OFFERING_WORDS = frozenset(
         "laugh",
         "joke",
         "secret",
+        "secrets",
         "rumor",
         "explanation",
         "complaint",
@@ -158,36 +160,92 @@ EXEMPT_OFFERING_WORDS = frozenset(
     }
 )
 
-_QTY_PREFIX_PATTERN = r"(?:half|some|a\s+bite|a\s+piece|a\s+portion|part|one)"
-_TOK_PATTERN = r"(?!(?:half|some|your|a\s+bite|a\s+piece|a|an|the)\b)[A-Za-z0-9_\-\']+"
+def _build_offer_verb_pattern() -> str:
+    """Build a 5-locale alternation of gift/offer/share verbs from `localization`."""
+    import localization
+
+    verbs: set[str] = {
+        "offer", "give", "share", "hand", "pass", "slide", "split", "bribe",
+        "podziel", "podziel się", "podaj", "daj",
+        "kongsi", "beri", "hulur",
+        "teile", "gib", "reich",
+        "分享", "递", "给",
+    }
+    for mod in localization.LOCALES.values():
+        tbl = getattr(mod, "CONSUMABLE_VERB_KEYWORDS", None)
+        if isinstance(tbl, dict):
+            for phrase in (tbl.get("share") or ()):
+                ps = str(phrase).strip().lower()
+                if ps:
+                    verbs.add(ps)
+    latin_parts: list[str] = []
+    cjk_parts: list[str] = []
+    for v in sorted(verbs, key=len, reverse=True):
+        if any("\u4e00" <= ch <= "\u9fff" for ch in v):
+            cjk_parts.append(re.escape(v))
+        else:
+            latin_parts.append(rf"\b{re.escape(v)}\b")
+    all_parts = latin_parts + cjk_parts
+    return "(?:" + "|".join(all_parts) + ")"
+
+
+_OFFER_VERB_ALT = _build_offer_verb_pattern()
+_QTY_PREFIX_PATTERN = r"(?:half|some|a\s+bite|a\s+piece|a\s+portion|part|one|połowę|trochę|kawałek|część|hälfte|etwas|stück|separuh|sedikit|一半|一些|一点)"
+_DET_ARTICLES = (
+    r"(?:your|a|an|the|some|swój|swoją|swoje|twój|twoją|twoje|"
+    r"dein|deine|deinen|ein|eine|einen|der|die|das|etwas|"
+    r"kamu|awak|sebuah|sebiji|secawan|你的|一杯|一瓶|一块|一些)"
+)
+_PREP_STOPWORDS = r"(?:to|with|for|while|as|in|and|across|before|during|on|about|into|around|past|over|under|through|toward|towards|z|ze|dla|do|na|dengan|kepada|untuk|mit|für|zu|an|给|与|和)"
+_NON_TARGET_WORDS = (
+    r"half|some|your|a\s+bite|a\s+piece|a|an|the|swój|swoją|swoje|"
+    r"dein|deine|deinen|ein|eine|einen|der|die|das|secawan|sebiji|sebuah|etwas|"
+    r"with|within|to|for|into|onto|past|through|across|around|about|over|under|behind|beside|between|"
+    r"from|at|on|in|by|of|up|down|out|away|back|off|tonight|today|tomorrow|now|later|soon|here|there|"
+    r"quietly|silently|slowly|quickly|softly|gently|carefully|secretly|discreetly|stealthily|lightly|calmly|"
+    r"stories|story|secrets|secret|words|thoughts"
+)
+_TOK_PATTERN = rf"(?!(?:{_NON_TARGET_WORDS})\b)(?:[^\W_]|['\-])+"
+_ITEM_SPAN_PATTERN = r"(?:[^\W_]|[ '\-])+"
 
 _OFFER_PAT1 = re.compile(
-    rf"\b(?:offer|give|share|hand|pass|slide|split|bribe)\b\s+(?P<target>{_TOK_PATTERN}(?:\s+{_TOK_PATTERN})?)\s+(?:{_QTY_PREFIX_PATTERN}\s+(?:of\s+)?your|your|a|an|the|some)\s+(?P<rest>[A-Za-z0-9_\-\' ]+)",
-    re.I,
+    rf"{_OFFER_VERB_ALT}\s+(?P<target>{_TOK_PATTERN}(?:\s+{_TOK_PATTERN})?)\s+(?:{_QTY_PREFIX_PATTERN}\s+(?:of\s+)?your|{_DET_ARTICLES})\s+(?P<rest>{_ITEM_SPAN_PATTERN})",
+    re.I | re.UNICODE,
+)
+_OFFER_PAT1_BARE = re.compile(
+    rf"{_OFFER_VERB_ALT}\s+(?P<target>(?!(?:it|this|that|me|us|you|them)\b){_TOK_PATTERN})\s+(?P<rest>(?!(?:{_NON_TARGET_WORDS})\b){_ITEM_SPAN_PATTERN})",
+    re.I | re.UNICODE,
 )
 _OFFER_PAT2 = re.compile(
-    rf"\b(?:offer|give|share|hand|pass|slide|split|bribe)\b\s+(?:{_QTY_PREFIX_PATTERN}\s+(?:of\s+)?your|your|a|an|the|some\s+(?:of\s+)?)?\s*(?P<item>[A-Za-z0-9_\-\' ]+?)\s+(?:to|with)\s+(?P<target>{_TOK_PATTERN}(?:\s+{_TOK_PATTERN})?)",
-    re.I,
+    rf"{_OFFER_VERB_ALT}\s+(?:{_QTY_PREFIX_PATTERN}\s+(?:of\s+)?your|{_DET_ARTICLES}\s+(?:of\s+)?)?\s*(?P<item>{_ITEM_SPAN_PATTERN}?)\s+(?:(?:to|with|z|ze|dengan|kepada|mit|für)\s+|给|与)\s*(?P<target>{_TOK_PATTERN}(?:\s+{_TOK_PATTERN})?)",
+    re.I | re.UNICODE,
 )
 _OFFER_PAT3 = re.compile(
-    rf"\b(?:offer|give|share|hand|pass|slide|split|bribe)\b\s+(?:{_QTY_PREFIX_PATTERN}\s+(?:of\s+)?your|your)\s+(?P<rest>[A-Za-z0-9_\-\' ]+)",
-    re.I,
+    rf"{_OFFER_VERB_ALT}\s+(?:{_QTY_PREFIX_PATTERN}\s+(?:of\s+)?your|your|swój|swoją|swoje|dein|deine|deinen|你的)\s*(?P<rest>{_ITEM_SPAN_PATTERN})",
+    re.I | re.UNICODE,
+)
+_OFFER_PAT_CJK = re.compile(
+    r"(?:把\s*(?P<cjk_item>[^\s，。！？；：]+?)\s*(?:递给|交给|分享给|送给|给)\s*(?P<cjk_target>[^\s，。！？；：]+)"
+    r"|(?:与|跟|和)\s*(?P<cjk_target2>[A-Za-z0-9_\-]+|[\u4e00-\u9fff]{1,6})\s*(?:分享|分吃|分喝)\s*(?P<cjk_item2>[^\s，。！？；：]+))",
+    re.UNICODE,
 )
 
 
 def _extract_offered_item_and_target(label: str) -> tuple[str | None, str | None]:
-    """Extracts the intended recipient and offered item candidate from a choice label."""
+    """Extracts the intended recipient and offered item candidate from a choice label across 5 locales."""
     if not label:
         return None, None
+    m_cjk = _OFFER_PAT_CJK.search(label)
+    if m_cjk:
+        c_item = (m_cjk.group("cjk_item") or m_cjk.group("cjk_item2") or "").strip().lower()
+        c_tgt = (m_cjk.group("cjk_target") or m_cjk.group("cjk_target2") or "").strip()
+        if c_item:
+            return (c_tgt or None), c_item
     m1 = _OFFER_PAT1.search(label)
     if m1:
         rest = m1.group("rest")
         item = (
-            re.split(
-                r"\b(?:to|with|for|while|as|in|and|across|before|during|on|about)\b",
-                rest,
-                flags=re.I,
-            )[0]
+            re.split(rf"\b{_PREP_STOPWORDS}\b", rest, flags=re.I | re.UNICODE)[0]
             .strip()
             .lower()
         )
@@ -196,11 +254,7 @@ def _extract_offered_item_and_target(label: str) -> tuple[str | None, str | None
     if m2:
         raw_item = m2.group("item")
         item = (
-            re.split(
-                r"\b(?:to|with|for|while|as|in|and|across|before|during|on|about)\b",
-                raw_item,
-                flags=re.I,
-            )[0]
+            re.split(rf"\b{_PREP_STOPWORDS}\b", raw_item, flags=re.I | re.UNICODE)[0]
             .strip()
             .lower()
         )
@@ -209,15 +263,20 @@ def _extract_offered_item_and_target(label: str) -> tuple[str | None, str | None
     if m3:
         rest = m3.group("rest")
         item = (
-            re.split(
-                r"\b(?:to|with|for|while|as|in|and|across|before|during|on|about)\b",
-                rest,
-                flags=re.I,
-            )[0]
+            re.split(rf"\b{_PREP_STOPWORDS}\b", rest, flags=re.I | re.UNICODE)[0]
             .strip()
             .lower()
         )
         return None, item if item else None
+    m1_bare = _OFFER_PAT1_BARE.search(label)
+    if m1_bare:
+        rest = m1_bare.group("rest")
+        item = (
+            re.split(rf"\b{_PREP_STOPWORDS}\b", rest, flags=re.I | re.UNICODE)[0]
+            .strip()
+            .lower()
+        )
+        return m1_bare.group("target"), item if item else None
     return None, None
 
 
@@ -228,7 +287,7 @@ def _is_exempt_offering(offered_item: str) -> bool:
     item_norm = offered_item.lower().strip()
     if item_norm in EXEMPT_OFFERING_WORDS:
         return True
-    tokens = [re.sub(r"[^a-z]", "", t) for t in item_norm.split()]
+    tokens = [re.sub(r"[^\w]", "", t, flags=re.UNICODE) for t in item_norm.split()]
     tokens = [t for t in tokens if t]
     if tokens and any(t in EXEMPT_OFFERING_WORDS for t in tokens):
         return True
@@ -275,8 +334,9 @@ def _is_item_in_inventory(item: str, player_inv: set[str]) -> bool:
     item_norm = item.lower().strip()
     item_tokens = [
         t
-        for t in re.findall(r"[a-z0-9]+", item_norm)
-        if len(t) > 2 and t not in ("the", "your", "half", "some", "spare", "piece", "bite")
+        for t in re.findall(r"[^\W_]+", item_norm, re.UNICODE)
+        if (len(t) > 2 or any("\u4e00" <= ch <= "\u9fff" for ch in t))
+        and t not in ("the", "your", "half", "some", "spare", "piece", "bite", "swój", "swoją", "dein", "deinen")
     ]
     for inv in player_inv:
         inv_norm = inv.lower().strip()

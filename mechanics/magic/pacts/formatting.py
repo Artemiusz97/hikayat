@@ -14,7 +14,7 @@ from .catalog import apply_patron_variant_and_locale, get_patron_by_id, is_entit
 
 def _clean_tag_leak_tokens(text: str) -> str:
     cleaned = str(text or "")
-    for token in ("[Pact-Bound]", "[GEAR_JSON]", "[ITEM_JSON]", "[SPELLBOOK_JSON]"):
+    for token in ("[Pact-Bound]", "[GEAR_JSON]", "[ITEM_JSON]", "[SPELLBOOK_JSON]", "[CONSUMABLE_JSON]"):
         cleaned = cleaned.replace(token, "").strip()
     return " ".join(cleaned.split())
 

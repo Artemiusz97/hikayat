@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 import db
 from content import namegen
@@ -590,7 +591,19 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
 
         _outer_scen_k = session.get("scenario", "fantasy") if session else "fantasy"
         is_nsfw = is_nsfw_scenario(_outer_scen_k)
-        _outer_phys = (db.get_session_physical_state(session.get("id", 0)) if session and session.get("id") else None) or (session.get("physical_state", {}) if session else {})
+        def _live_phys(sess_obj: dict[str, Any] | None) -> dict[str, Any]:
+            if isinstance(sess_obj, dict):
+                in_mem = sess_obj.get("_physical_state") or sess_obj.get("physical_state")
+                if isinstance(in_mem, dict) and in_mem:
+                    return in_mem
+                sid_l = sess_obj.get("id", 0)
+                if sid_l:
+                    db_p = db.get_session_physical_state(sid_l)
+                    if isinstance(db_p, dict):
+                        return db_p
+            return {}
+
+        _outer_phys = _live_phys(session)
         _outer_ic = str(_outer_phys.get("intimate_contact", "")).lower() if isinstance(_outer_phys, dict) else ""
         from mechanics.characters.physical_state import (
             is_erotic_intimate_contact as _is_erotic_ic_outer,
@@ -999,7 +1012,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
 
             contacts = ctx.contacts
 
-            curr_phys = (db.get_session_physical_state(session.get("id", 0)) if session.get("id") else None) or session.get("physical_state", {})
+            curr_phys = _live_phys(session)
             from mechanics.characters.physical_state import is_erotic_intimate_contact, match_actor_key
             from mechanics.intimacy.intimate_excitement import is_in_refractory_cooldown, infer_last_act_from_state
 
@@ -1044,7 +1057,15 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                     actors_exc = excitement_data.get("actors", {}) if isinstance(excitement_data, dict) else {}
                     partner_climaxes_map = climax_info.get("partner_climaxes", {}) if isinstance(climax_info, dict) else {}
                     partner_peaked = climax_info.get("partner_climaxed", False) or "partner reached climax" in curr_ic or "partner peaked" in curr_ic
-                    player_peaked = climax_info.get("player_climaxed", False) and "hypersensitive ongoing" not in curr_ic
+                    _pre_turn_exc_dlg = session.get("_pre_turn_excitement_res") if isinstance(session, dict) and isinstance(session.get("_pre_turn_excitement_res"), dict) else {}
+                    _lead_nm_probe = str((party[0][0].get("name") if party and isinstance(party[0], (tuple, list)) and isinstance(party[0][0], dict) else (party[0].get("name") if party and isinstance(party[0], dict) else "")) or "").strip()
+                    _pl_exc_probe_k = match_actor_key(_lead_nm_probe, actors_exc) if (_lead_nm_probe and actors_exc) else ""
+                    _pl_just_clim_dlg = bool((actors_exc.get(_pl_exc_probe_k) or {}).get("just_climaxed")) if _pl_exc_probe_k else False
+                    player_peaked = (
+                        bool(climax_info.get("player_climaxed", False))
+                        or _pl_just_clim_dlg
+                        or bool(_pre_turn_exc_dlg.get("player_newly_climaxed"))
+                    ) and "hypersensitive ongoing" not in curr_ic
                     premature_finish = excitement_data.get("premature_finish", False) or "player reached climax spent, partner unsatisfied" in curr_ic
                     curr_act = infer_last_act_from_state(curr_phys, action_str=_dlg_act_text)
                     is_penetrative_act = curr_act in ("penetrative", "anal_give", "anal_receive")
@@ -1250,7 +1271,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
             except Exception:
                 _dynamic_ledger_section = ""
 
-        _dlg_phys_early = (db.get_session_physical_state(session.get("id", 0)) if session.get("id") else None) or session.get("physical_state", {})
+        _dlg_phys_early = _live_phys(session)
         _dlg_ic_early = str(_dlg_phys_early.get("intimate_contact", "")).lower() if _dlg_phys_early else ""
         from mechanics.characters.physical_state import is_erotic_intimate_contact as _is_erotic_ic_early
         _in_active_erotic_dlg = bool(_in_active_erotic_dlg or (is_nsfw and not _is_disengaging_dlg and _is_erotic_ic_early(_dlg_ic_early)))
@@ -1459,7 +1480,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
             )
 
         else:
-            _dlg_phys = (db.get_session_physical_state(session.get("id", 0)) if session.get("id") else None) or session.get("physical_state", {})
+            _dlg_phys = _live_phys(session)
             _dlg_ic = str(_dlg_phys.get("intimate_contact", "")).lower() if _dlg_phys else ""
             from mechanics.characters.physical_state import is_erotic_intimate_contact as _is_erotic_ic
             _in_active_erotic_dlg = bool(_in_active_erotic_dlg or (is_nsfw and not _is_disengaging_dlg and _is_erotic_ic(_dlg_ic)))
@@ -1471,6 +1492,35 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                 else f"ACTIVE 1-ON-1 OR GROUP DIALOGUE MODE: SOCIAL HANGOUT & INTERACTION (Talking to: {partner_str}):\n"
             )
             if _in_active_erotic_dlg:
+                from mechanics.intimacy import build_intimate_vocal_and_sensory_directive
+                _dlg_flow_st = (
+                    _dlg_phys.get("intimacy_flow")
+                    if isinstance(_dlg_phys, dict) and isinstance(_dlg_phys.get("intimacy_flow"), dict)
+                    else {}
+                )
+                _dlg_stage_code = str(_dlg_flow_st.get("stage") or "S4").strip().upper()
+                _dlg_partner_objs: list[Any] = []
+                _contacts_for_vt = ctx.contacts or []
+                for _pn_vt in (new_partners or []):
+                    _pn_vt_low = str(_pn_vt or "").strip().lower()
+                    _m_vt = next(
+                        (c for c in _contacts_for_vt if isinstance(c, dict) and str(c.get("name") or "").strip().lower() == _pn_vt_low),
+                        None,
+                    )
+                    if not _m_vt:
+                        _m_vt = next(
+                            (n for n in (session.get("current_npcs") or []) if isinstance(n, dict) and str(n.get("name") or "").strip().lower() == _pn_vt_low),
+                            {"name": _pn_vt},
+                        )
+                    _dlg_partner_objs.append(_m_vt)
+                _pre_exc_vt = session.get("_pre_turn_excitement_res") if isinstance(session, dict) and isinstance(session.get("_pre_turn_excitement_res"), dict) else {}
+                _is_clim_beat_vt = bool(_pre_exc_vt.get("player_newly_climaxed") or _pre_exc_vt.get("newly_climaxed_partners"))
+                _active_conv_directive = build_intimate_vocal_and_sensory_directive(
+                    _dlg_stage_code,
+                    _dlg_partner_objs,
+                    dialogue_mode=_eff_dlg_mode,
+                    is_climax_beat=_is_clim_beat_vt,
+                )
                 _dlg_tone_block = ""
                 _erotic_choices_guard = (
                     "- ACTIVE INTIMATE SCENE (`@@CHOICES`): Generate 4 intimate choices grounded in the current act, postures, sensitive spots, "
@@ -1478,17 +1528,20 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                     "partner climax never ends the encounter until the player climaxes or withdraws, and never splice quests, clues, or premature aftercare.\n"
                 )
             elif _in_desire_dlg:
+                _active_conv_directive = _two_way_conv_directive
                 _dlg_tone_block = (
                     "- ROOM OF DESIRES ROMANTIC/INTIMATE FOCUS: Keep interaction romantic, sensual, tender, or intimate; "
                     "offer 5–6 romantic/intimate `@@CHOICES` and SKIP mundane casual banter, errands, recruitment, or contact exchange.\n"
                 )
                 _erotic_choices_guard = ""
             elif _is_formal_audience:
+                _active_conv_directive = _two_way_conv_directive
                 _dlg_tone_block = (
                     "- FORMAL REGISTER: Maintain dignified posture and strict deference protocol (no casual buddy banter or debate-club interrogation).\n"
                 )
                 _erotic_choices_guard = ""
             else:
+                _active_conv_directive = _two_way_conv_directive
                 _dlg_tone_block = (
                     "- SOCIAL HANGOUT FRAMING: Keep tone natural and authentic (no scheming/debate-club interrogations; frame `INT` as wit/insight, "
                     "`PER` as attentive empathy, `CHA` as warmth/humor). No bare greetings or room-exit choices in `@@CHOICES`.\n"
@@ -1504,7 +1557,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
 
             dialogue_prompt_block = (
                 f"{_dlg_mode_header}"
-                f"{_two_way_conv_directive}"
+                f"{_active_conv_directive}"
                 f"{_dlg_tone_block}"
                 f"{contact_info_block}"
                 f"{recent_phone_section}"
@@ -1621,131 +1674,44 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
         if _hier_dir:
             dialogue_prompt_block += f"\n{_hier_dir}\n"
 
-    if new_partners:
-        from mechanics.characters.rosters.origin_mode import resolve_player_age_profile as _dlg_resolve_pl_age
-        from mechanics.characters.rosters.roster_tags import (
-            _extract_agent_tier_int as _dlg_extract_tier,
-            _is_anomalous_high_scenario as _dlg_is_ahs,
-            derive_age_group as _dlg_derive_age,
-            format_dialogue_register_directive as _dlg_fmt_reg,
-            get_dialogue_register as _dlg_get_reg,
-            is_school_scenario as _dlg_is_school,
-            normalize_age_group as _dlg_norm_age,
-        )
-
-        if _dlg_is_school(scen_key):
-            try:
-                _pl_age_group = str(_dlg_resolve_pl_age(session, lead_char).get("age_group") or "")
-                _pl_traits = (
-                    (lead_char.get("traits") or lead_char.get("personality_traits") or [])
-                    if isinstance(lead_char, dict)
-                    else []
+    if session.get("id") and (new_partners or session.get("current_npcs")):
+        try:
+            from mechanics.social.relationships.scandal import build_scandal_prompt_block as _build_scandal_blk
+            _sc_rows = db.get_session_active_social_ties(int(session["id"])) or []
+            _active_scandals: list[dict] = []
+            for _sr in _sc_rows:
+                _sd = dict(_sr)
+                _spa = str(_sd.get("person_a_key") or "").strip().lower()
+                _spb = str(_sd.get("person_b_key") or "").strip().lower()
+                if "player" not in (_spa, _spb):
+                    continue
+                _sm_raw = _sd.get("metadata_json")
+                _sm = json.loads(_sm_raw) if isinstance(_sm_raw, str) and _sm_raw.strip() else (_sm_raw if isinstance(_sm_raw, dict) else {})
+                if not str(_sm.get("scandal_type") or "").strip():
+                    continue
+                _p_key_sc = _spb if _spa == "player" else _spa
+                _active_scandals.append({
+                    "partner_key": _p_key_sc,
+                    "partner_name": _p_key_sc.replace("_", " ").title(),
+                    "visibility": str(_sd.get("visibility") or "secret").strip().lower(),
+                    "metadata": _sm,
+                })
+            if _active_scandals:
+                _sc_present = list(new_partners or []) + [
+                    n for n in (session.get("pre_turn_stage_npcs") or session.get("current_npcs") or [])
+                    if isinstance(n, dict) and n.get("name")
+                ]
+                _sc_blk = _build_scandal_blk(
+                    _sc_present,
+                    _active_scandals,
+                    current_day=int(session.get("current_day") or 1),
                 )
-                _is_ahs = _dlg_is_ahs(scen_key)
-                _reg_targets = list(partner_register_contexts)
-                if not _reg_targets:
-                    _sess_curr_npcs = session.get("current_npcs") or [] if isinstance(session, dict) else []
-                    _reg_targets = [
-                        {
-                            "partner_name": _dp_x,
-                            "merged": next(
-                                (
-                                    dict(n)
-                                    for n in _sess_curr_npcs
-                                    if isinstance(n, dict) and str(n.get("name") or "").strip().lower() == str(_dp_x or "").strip().lower()
-                                ),
-                                {"name": _dp_x},
-                            ),
-                            "contact": {},
-                            "protocol": None,
-                        }
-                        for _dp_x in new_partners
-                        if _dp_x
-                    ]
-                _reg_dirs_seen: set[str] = set()
-                for _rc in _reg_targets:
-                    try:
-                        _p_name = str(_rc.get("partner_name") or "").strip()
-                        if not _p_name:
-                            continue
-                        _proto_r = _rc.get("protocol")
-                        _proto_mode = str(getattr(_proto_r, "mode", "") or "")
-                        if _proto_mode in ("hostile_none", "incognito_suppressed"):
-                            continue
-                        _m_ent = _rc.get("merged") if isinstance(_rc.get("merged"), dict) else {}
-                        _c_ent = _rc.get("contact") if isinstance(_rc.get("contact"), dict) else {}
-                        _m_bi = _m_ent.get("basic_info") if isinstance(_m_ent.get("basic_info"), dict) else {}
-                        _c_bi = _c_ent.get("basic_info") if isinstance(_c_ent.get("basic_info"), dict) else {}
-
-                        _npc_role = str(_m_ent.get("role") or _m_bi.get("role") or _c_bi.get("role") or "").strip()
-                        _npc_grade = str(_m_ent.get("grade") or _m_bi.get("grade") or _c_bi.get("grade") or "").strip()
-                        _npc_age = (
-                            _dlg_norm_age(_m_ent.get("age_group") or _m_bi.get("age_group") or _c_bi.get("age_group"))
-                            or _dlg_derive_age(
-                                grade=_npc_grade,
-                                role=_npc_role,
-                                social_role_type=str(_m_ent.get("social_role_type") or _m_bi.get("social_role_type") or _c_bi.get("social_role_type") or ""),
-                                scen_key=scen_key,
-                                is_family=bool(_m_ent.get("is_adult_family") or _c_ent.get("household_role") in ("father", "mother", "guardian")),
-                            )
-                        )
-                        _npc_traits = _c_ent.get("unlocked_traits") or _m_ent.get("traits") or _m_ent.get("unlocked_traits") or []
-                        _raw_aff = _c_ent.get("relationship_score") if _c_ent.get("relationship_score") is not None else _m_ent.get("relationship_score")
-                        try:
-                            _npc_aff = int(float(_raw_aff)) if _raw_aff not in (None, "") else 0
-                        except (TypeError, ValueError):
-                            _npc_aff = 0
-                        _npc_track = str(_c_ent.get("track") or _m_ent.get("track") or "platonic").strip().lower()
-                        _npc_tier_val = _m_ent.get("agent_tier") or _m_bi.get("agent_tier") or _c_bi.get("agent_tier")
-                        _npc_is_agent = bool(
-                            _m_ent.get("is_special_agent")
-                            or _m_bi.get("is_special_agent")
-                            or _c_bi.get("is_special_agent")
-                            or _m_ent.get("anomalous_npc_tag") == "special_agent"
-                            or _m_bi.get("anomalous_npc_tag") == "special_agent"
-                            or _c_bi.get("anomalous_npc_tag") == "special_agent"
-                            or str(_m_ent.get("social_role_type") or _m_bi.get("social_role_type") or _c_bi.get("social_role_type") or "").strip().lower() == "special_agent"
-                            or _dlg_extract_tier(_npc_tier_val, _npc_grade.lower()) > 0
-                        )
-                        _is_sa_pair = bool(_is_ahs and _npc_is_agent)
-                        _reg = _dlg_get_reg(
-                            _pl_age_group,
-                            _npc_age,
-                            scen_key=scen_key,
-                            is_special_agent_pair=_is_sa_pair,
-                            affinity=_npc_aff,
-                            track=_npc_track,
-                            speaker_traits=_pl_traits,
-                            listener_traits=_npc_traits,
-                        )
-                        if _proto_mode in ("relaxed_private", "family_exempt") and _reg in ("formal", "instructive"):
-                            continue
-                        if bool(getattr(_proto_r, "suppress_casual_banter", False)) and _reg == "casual" and not _is_sa_pair:
-                            continue
-                        _reg_dir = _dlg_fmt_reg(
-                            speaker_name=pl_name,
-                            listener_name=_p_name,
-                            register=_reg,
-                            listener_role=_npc_role,
-                            language=session_lang,
-                            speaker_traits=_pl_traits,
-                            listener_traits=_npc_traits,
-                            scen_key=scen_key,
-                            is_special_agent_pair=_is_sa_pair,
-                            affinity=_npc_aff,
-                            track=_npc_track,
-                        )
-                        if _reg_dir and _reg_dir not in _reg_dirs_seen:
-                            _reg_dirs_seen.add(_reg_dir)
-                            dialogue_prompt_block += f"\n{_reg_dir}\n"
-                    except (NameError, UnboundLocalError, ImportError):
-                        raise
-                    except Exception:
-                        continue
-            except (NameError, UnboundLocalError, ImportError):
-                raise
-            except Exception:
-                pass
+                if _sc_blk:
+                    dialogue_prompt_block += f"\n{_sc_blk}\n"
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
 
     return dialogue_prompt_block
 

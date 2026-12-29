@@ -1,4 +1,5 @@
 # Chinese Mandarin (zh) mechanics dictionary for Hikayat
+from __future__ import annotations
 
 ITEM_ICON_KEYWORDS = {
     # 0. Digital Media Items
@@ -76,11 +77,11 @@ ITEM_ICON_KEYWORDS = {
 }
 
 TWO_HANDED_ARCHETYPES = (
-    "双手剑", "巨剑", "大剑", "战戟", "长矛", "双手战锤", "长弓", "十字弩", "重火枪"
+    "双手剑", "巨剑", "大剑", "战戟", "长矛", "长柄斧", "pollaxe", "长弓", "十字弩", "重火枪"
 )
 
 TWO_HANDED_KEYWORDS = (
-    "双手", "巨剑", "大剑", "双手剑", "战戟", "长弓", "弩", "重锤"
+    "双手", "巨剑", "大剑", "双手剑", "战戟", "长柄斧", "pollaxe", "长弓", "弩"
 )
 
 ITEM_LEMMAS = {
@@ -161,6 +162,17 @@ FOLKLORE_SANCTUARY_LABELS = {
 QUEST_UI_LABELS = {
     "quest_travel_to": "前往{dest}",
     "quest_wrap_up_and_head_to": "结束与{npc}的交谈，前往{dest}",
+    "chapter_bridge_advance_choice": "追查浮现的新线索",
+    "chapter_bridge_advance_with_teaser": "追查线索：{teaser}",
+    "chapter_bridge_debrief_choice": "与{npc}复盘刚才发生的事",
+    "prologue_horizon_default": "揭开城门之外悄然涌动的异样波澜。",
+    "bounty_board_locked_prologue": "完成序章即可解锁悬赏板。",
+    "heat_label": "热度",
+    "heat_tooltip_watchful": "戒备 — 流言与目光开始停留更久。",
+    "heat_tooltip_tightened": "收紧 — 巡逻、盘查与社交阻力上升。",
+    "heat_tooltip_peak": "顶峰 — 对手已准备反击。",
+    "turn_in_objective_prefix": "交付",
+    "return_to_client": "返回{client}处",
 }
 
 ANOMALOUS_SITE_UI_LABELS = {
@@ -773,6 +785,12 @@ COMBAT_CLASSIFIER_KEYWORDS = {
     "flee": (
         "逃跑", "撤退", "逃走", "脱身", "逃离", "溜走", "撤离",
     ),
+    "magic": (
+        "施法", "法术", "咒语", "火矢", "火球", "暗影箭",
+        "冰锥", "闪电", "治疗", "诅咒", "召唤",
+        "瞬发", "速发", "快施", "过载", "超载", "强效施法",
+        "心灵尖刺", "圣光火花", "毒液飞镖",
+    ),
     "parley": (
         "谈判", "说服", "安抚", "交涉", "投降", "劝说", "停战", "挑衅", "周旋",
     ),
@@ -825,4 +843,805 @@ COMBAT_BRIDGE_LABELS = {
     "peerpulse.combat_extraction": "听说今天有人在战斗中受创，被紧急送往{location}救治——希望人平安无事。",
 }
 
+QUALITY_LABELS_BY_GENRE = {
+    "fantasy": {
+        "gear": {"crude": "粗糙", "standard": "标准", "fine": "精工", "masterwork": "杰作"},
+        "clothing": {"crude": "土纺", "standard": "标准", "fine": "精裁", "masterwork": "皇家定制"},
+    },
+    "modern": {
+        "gear": {"crude": "军余品", "standard": "制式出厂", "fine": "竞赛级", "masterwork": "定制款"},
+        "clothing": {"crude": "二手淘货", "standard": "日常", "fine": "精品店", "masterwork": "匠心手作"},
+    },
+    "high_school": {
+        "gear": {"crude": "军余品", "standard": "制式出厂", "fine": "竞赛级", "masterwork": "定制款"},
+        "clothing": {"crude": "二手淘货", "standard": "日常", "fine": "精品店", "masterwork": "匠心手作"},
+        "props": {"crude": "经济款", "standard": "日常", "fine": "优选", "masterwork": "匠心手作"},
+    },
+    "sci_fi": {
+        "gear": {"crude": "废料拼装", "standard": "军规制式", "fine": "精密校准", "masterwork": "巅峰原型"},
+        "clothing": {"crude": "街头级", "standard": "标准剪裁", "fine": "设计师款", "masterwork": "旗舰高定"},
+    },
+    "steampunk": {
+        "gear": {"crude": "粗铸", "standard": "工坊级", "fine": "发条精调", "masterwork": "大巧匠级"},
+        "clothing": {"crude": "素织", "standard": "裁缝铺", "fine": "专属量裁", "masterwork": "沙龙高定"},
+    },
+    "nuclear_post_apocalypse": {
+        "gear": {"crude": "拼凑", "standard": "拾荒回收", "fine": "加固", "masterwork": "战前全新"},
+        "clothing": {"crude": "补丁", "standard": "搜刮", "fine": "修补完好", "masterwork": "避难所珍藏"},
+    },
+}
 
+ENCHANTMENT_LABELS_BY_GENRE = {
+    "fantasy": {
+        "none": "未附魔",
+        "minor": "初级附魔",
+        "major": "高级附魔",
+        "mythic": "神话圣物",
+    },
+    "steampunk": {
+        "none": "未注能",
+        "minor": "以太微触",
+        "major": "以太灌注",
+        "mythic": "以太杰作",
+    },
+    "anomalous": {
+        "none": "凡俗",
+        "minor": "III级 — 潜伏",
+        "major": "II级 — 共鸣",
+        "mythic": "I级 — 至高",
+    },
+    "non_magic": {
+        "none": "凡俗",
+        "minor": "凡俗",
+        "major": "凡俗",
+        "mythic": "凡俗",
+    },
+}
+
+WEAPON_ARCHETYPE_LABELS = {
+    "arming_sword": "武装剑",
+    "bastard_sword": "手半剑",
+    "pollaxe": "长柄斧",
+}
+
+EQUIPMENT_UI_LABELS = {
+    "stance_versatile_braced": "双手稳固握持",
+    "projectile_base": "弹药基础伤害",
+    "noise": "噪音",
+    "concealment": "隐蔽度",
+    "thermal_insulated": "保暖",
+    "thermal_breathable": "透气",
+    "thermal_rainproof": "防雨",
+    "thermal_hazard_seal": "防化密封",
+    "visibility_concealable": "可隐藏",
+    "visibility_overt_light": "外显（轻型）",
+    "visibility_overt_heavy": "外显（重型）",
+    "melee_power": "近战威力",
+    "ranged_power": "远程威力",
+    "melee_mult": "近战倍率",
+    "style": "风格",
+    "carry_bonus": "负重加成",
+    "study_focus": "学习专注",
+    "purified_relic": "净化圣物",
+    "cursed_relic": "诅咒圣物",
+    "signature_passive": "专属被动",
+    "anomalous_passives": "异常被动",
+    "granted_spell": "附赠法术",
+    "mod_slots": "改装 {used}/{max}",
+    "installed_mods": "已安装改装件",
+    "grouped_wards": "复合防护",
+    "elemental_resistances": "元素抗性",
+    "wards_passives_title": "防护、抗性与装备被动",
+    "grouped_wards_label": "复合防护",
+    "elemental_resistances_label": "元素抗性",
+    "regen_label": "回复效果",
+    "status_resistances_label": "状态抗性",
+    "active_passives_label": "生效装备被动",
+    "cursed_warnings_label": "诅咒圣物警示",
+    "no_wards_or_passives": "暂无生效的防护、抗性或装备被动。",
+    "buildcraft_stats_label": "构筑战斗属性",
+}
+
+WORKSHOP_UI_LABELS = {
+    "tab": "工坊",
+    "title": "匠心工坊",
+    "subtitle": "精进工艺、调谐附魔或净化诅咒。",
+    "all_eligible": "全部可用",
+    "equipped": "已装备",
+    "backpack": "背包",
+    "upgrade_quality": "提升品质",
+    "upgrade_enchantment": "提升附魔",
+    "reattune": "重新调谐",
+    "reforge_affix": "重铸词条",
+    "switch_passive": "切换被动",
+    "cleanse_curse": "净化诅咒",
+    "rename": "重命名",
+    "theme_fire": "火",
+    "theme_ice": "冰",
+    "theme_shock": "雷电",
+    "theme_poison": "剧毒",
+    "theme_holy": "神圣",
+    "theme_dark": "暗影",
+    "theme_earth": "大地",
+    "theme_water": "水",
+    "theme_wind": "风",
+    "theme_arcane": "奥术",
+    "theme_defense": "防御",
+    "theme_agility": "敏捷",
+    "theme_electric": "电",
+    "theme_bio": "生化",
+    "theme_aether": "以太",
+    "theme_physical": "物理",
+    "before": "升级前",
+    "after": "升级后",
+    "cost": "费用",
+    "discount": "折扣",
+    "apply": "应用",
+    "capped": "场所上限",
+    "max_reached": "已达上限",
+    "locked": "已锁定",
+    "empty": "背包中没有符合条件的装备。",
+    "no_themes": "暂无可用附魔主题。",
+    "rename_placeholder": "输入自定义名称...",
+    "rename_save": "保存名称",
+    "rename_unlocked_hint": "达到杰作 (Q4) 或神话 (E3) 后可自定义重命名。",
+    "magic_disabled_note": "本剧本已禁用魔法强化。",
+    "confirm_failed": "工坊强化失败。",
+    "success": "工坊强化已应用！",
+    "curse_cleansed": "诅咒已净化！",
+    "pact_bound_locked": "契约绑定物品无法在工坊改造。",
+    "quest_locked": "任务锁定物品无法在工坊改造。",
+    "relic_locked": "民俗典籍圣物已锁定属性与附魔阶位。",
+    "phone_disabled": "工坊仅限在实体店铺当面使用。",
+    "closed_venue": "工坊在营业时间外已打烊。",
+    "theme_psychic": "灵能",
+    "install_mod": "安装改装件",
+    "remove_mod": "拆卸改装件",
+    "mods_will_be_stripped": "觉醒该装备将卸下已安装的改装件，并折抵已付改装费用的 50%。",
+    "mod_refund_exceeds_fee": "改装件退还额度超过觉醒费用，本次升级费用封底为 0。",
+    "legacy_affixes_will_reroll": "重新调谐时，旧版附魔词条将被干净地重新随机生成。",
+    "mods_title": "改装件与配件",
+    "mod_slots": "改装 {used}/{max}",
+    "no_mods_installed": "未安装改装件。",
+    "no_compatible_mods": "暂无兼容改装件。",
+    "mod_refund_preview": "退还：+{amount}",
+    "mod_group_occupied": "安装位组已占用",
+    "conversion_mod_conflict": "每件武器仅限安装一个元素转化改装件",
+    "added_affixes": "新增词条",
+    "removed_affixes": "移除词条",
+    "signature_passive_preview": "专属被动预览",
+    "mod_installed": "改装件已安装！",
+    "mod_removed": "改装件已拆卸！",
+    "choose_affix": "选择词条",
+    "choose_passive": "选择被动分支",
+    "replace_affix": "要替换的词条",
+    "passive_switched": "专属被动已切换！",
+    "affix_reforged": "词条已重铸！",
+    "current_branch": "当前分支",
+    "branch_a": "分支 A",
+    "branch_b": "分支 B",
+    "coexists_note": "此装备可同时搭载改装件与附魔（最多1个元素转化来源）。",
+    "legacy_reforge_hint": "请先重新调谐此旧版装备一次，以迁移词条后再进行重铸",
+}
+
+ELEMENT_LABELS = {
+    "physical": "物理",
+    "ballistic": "弹道",
+    "explosive": "爆炸",
+    "energy": "能量",
+    "fire": "火",
+    "water": "水",
+    "wind": "风",
+    "earth": "大地",
+    "ice": "冰",
+    "electric": "电",
+    "bio": "生化",
+    "arcane": "奥术",
+    "holy": "神圣",
+    "dark": "暗影",
+    "psychic": "灵能",
+    "lightning": "闪电",
+    "arc_emp": "电弧 / 电磁脉冲",
+    "poison": "剧毒",
+    "toxin": "毒素",
+    "aether": "以太",
+    "cognito": "认知",
+    "neural": "神经",
+    "frost": "寒霜",
+    "cryo": "低温",
+}
+
+SCANDAL_STRINGS = {
+    "scandal_kin_exposed": "{witness}刚在{location}撞见{player}和{partner}举止过分亲密——所有人都不敢相信兄妹/姐弟之间竟越过了这条界线！",
+    "scandal_authority_exposed": "消息迅速传开：{witness}在{location}撞见{player}与{partner}有不正当关系，高层对此震怒。",
+    "scandal_rival_exposed": "背叛传闻瞬间引爆：{witness}发现{player}在{location}私会{partner}，敌对派系已斥之为通敌！",
+    "scandal_infidelity_exposed": "重大丑闻：{witness}在{location}当场撞见{player}背着伴侣与{partner}幽会！",
+    "hush_secret_label": "让{witness}对您和{partner}的事保密（起誓守秘）",
+}
+
+GROUPED_WARD_LABELS = {
+    "thermal_ward": "热能防护",
+    "storm_ward": "风暴防护",
+    "terra_ward": "大地防护",
+    "hazard_ward": "危害防护",
+    "astral_ward": "星界防护",
+}
+
+AFFIX_LABELS = {
+    "atk_pct": "攻击%",
+    "matk_pct": "魔攻%",
+    "acc": "命中",
+    "macc": "法术命中",
+    "crit": "暴击率",
+    "crit_damage": "暴击伤害",
+    "execute_bonus": "处决加成",
+    "bleed_chance": "流血几率",
+    "first_strike_crit": "先手暴击",
+    "spell_crit_bonus": "法术暴击",
+    "fire_convert": "火焰转化",
+    "water_convert": "水系转化",
+    "wind_convert": "风系转化",
+    "earth_convert": "大地转化",
+    "ice_convert": "冰系转化",
+    "electric_convert": "雷电转化",
+    "bio_convert": "生化转化",
+    "arcane_convert": "奥术转化",
+    "holy_convert": "神圣转化",
+    "dark_convert": "暗影转化",
+    "psychic_convert": "灵能转化",
+    "armor_penetration": "护甲穿透",
+    "poise_shred": "韧性削减",
+    "lifesteal": "生命偷取",
+    "ambush_bonus": "伏击加成",
+    "elemental_amp": "元素增幅",
+    "init_mod": "先攻",
+    "stun_res": "眩晕抗性",
+    "knockdown_res": "击倒抗性",
+    "hazard_res": "危害抗性",
+    "dt_bonus": "物理减伤",
+    "magic_dt": "魔法减伤",
+    "eva": "闪避",
+    "block_chance": "格挡率",
+    "counter_thorns": "反伤荆棘",
+    "riposte_chance": "反击几率",
+    "guard_bonus": "格挡防御加成",
+    "status_duration": "状态持续时间",
+    "thermal_ward": "热能防护",
+    "storm_ward": "风暴防护",
+    "terra_ward": "大地防护",
+    "hazard_ward": "危害防护",
+    "astral_ward": "星界防护",
+    "physical_res": "物理抗性",
+    "omni_res": "全属性抗性",
+    "max_hp": "生命上限",
+    "max_mp": "法力上限",
+    "hp_regen": "生命回复",
+    "mp_regen": "法力回复",
+    "mp_on_hit": "命中回蓝",
+    "hp_on_kill": "击杀回血",
+    "mp_on_kill": "击杀回蓝",
+    "stealth": "潜行",
+    "thermal_comfort": "体温舒适",
+    "cha": "魅力",
+    "per": "感知",
+    "carry_bonus": "负重加成",
+}
+
+MOD_LABELS = {
+    "sound_suppressor": "消音器",
+    "recoil_compensator": "后坐力补偿器",
+    "rifled_accelerator": "收束器 / 线膛加速器",
+    "reflex_sight": "反射式瞄具",
+    "precision_scope": "智能 / 精密瞄准镜",
+    "thermal_targeter": "热成像瞄准器",
+    "angled_foregrip": "斜角前握把",
+    "stabilizer_bipod": "稳定两脚架 / 支架",
+    "underbarrel_shock_mount": "下挂电击组件",
+    "match_grade_receiver": "穿甲 / 竞赛级机匣",
+    "hair_trigger_cycling": "灵敏扳机 / 高速复进",
+    "arc_capacitor_core": "电弧 / 等离子电容核心",
+    "serrated_edge": "锯齿 / 微磨锋刃",
+    "weighted_tungsten_core": "加重钨钢核心",
+    "monomolecular_arc_edge": "单分子 / 电弧刃口",
+    "ergonomic_tac_wrap": "人体工学战术缠带",
+    "counterweighted_pommel": "配重剑首",
+    "matte_stealth_finish": "哑光隐蔽涂层",
+    "bio_edge_treat": "腐蚀 / 生化刃面处理",
+    "ballistic_weave_layer": "防弹编织层",
+    "level_iv_ceramic_insert": "IV级陶瓷插板",
+    "anti_puncture_mesh": "防穿刺网层",
+    "ablative_energy_plating": "烧蚀能量护板",
+    "thermal_insulation_lining": "保温隔热内衬",
+    "nbc_bio_hazard_seal": "三防 / 生化密封层",
+    "acoustic_dampening_mesh": "声学降噪网",
+    "faraday_surge_lining": "法拉第防涌内衬",
+    "servo_assist_frame": "伺服助力框架",
+    "biometric_auto_injector": "生物自动注射器",
+    "active_camo_shroud": "主动光学迷彩罩",
+    "tactical_hud_visor": "战术HUD面罩",
+    "reinforced_breacher_boss": "强化破门盾突",
+    "flash_hider_shroud": "消焰护罩",
+    "heavy_muzzle_brake": "重型炮口制退器",
+    "bureau_telemetry_optic": "调查局遥测瞄具",
+    "brass_vernier_sight": "黄铜游标瞄具",
+    "tactical_laser_module": "战术激光模块",
+    "bayonet_lug_rig": "刺刀座组件",
+    "overpressure_chamber": "超压膛室",
+    "clockwork_autoloader": "发条自动装填机",
+    "prismatic_focus_lens": "棱镜聚焦透镜",
+    "cryo_heatsink_shroud": "低温散热护罩",
+    "overcharge_flux_coil": "过载磁通线圈",
+    "cryo_phase_cell": "低温相变电池",
+    "thermal_plasma_core": "热能等离子核心",
+    "magnetic_recoil_gyro": "磁力后坐陀螺仪",
+    "composite_recurve_limbs": "复合反曲弓臂",
+    "heavy_winch_drawstring": "重型绞盘弓弦",
+    "string_silencer_whiskers": "弓弦消音毛球",
+    "tension_cam_pulley": "张力偏心滑轮",
+    "serrated_broadhead_rig": "锯齿宽头箭簇组件",
+    "weighted_balance_flutes": "配重平衡凹槽",
+    "clockwork_bolt_feeder": "发条弩箭供弹器",
+    "aether_condenser_ring": "以太凝缩环",
+    "voltaic_amplifier_coil": "伏打增幅线圈",
+    "chronometer_focus_array": "精密计时聚焦阵列",
+    "insulated_brass_grip": "绝缘黄铜握把",
+    "fullered_executioner_edge": "血槽处决锋刃",
+    "vibro_oscillator_core": "高频振动核心",
+    "kinetic_siphon_hilt": "动能虹吸剑柄",
+    "blood_grooved_wrap": "血槽防滑缠带",
+    "thermite_edge_filament": "铝热刃口灯丝",
+    "hume_etched_ward_polish": "休谟蚀刻防护抛光",
+    "duelist_knuckle_guard": "决斗者指节护弓",
+    "spiked_parry_crossguard": "带刺格挡十字护手",
+    "brass_gyro_counterguard": "黄铜陀螺反击护手",
+    "reactive_thorn_studs": "反应式荆棘铆钉",
+    "riveted_boiler_plate": "铆接锅炉装甲板",
+    "hume_baffle_laminate": "休谟阻隔层压板",
+    "kinetic_gel_padding": "动能凝胶衬垫",
+    "aetheric_silk_underweave": "以太丝绸内衬",
+    "coolant_mesh_liner": "冷却网眼内衬",
+    "adrenal_kill_stim": "肾上腺素猎杀刺激剂",
+    "aether_capacitor_pack": "以太电容背包",
+    "auto_polarizing_visor": "自动偏光面罩",
+    "rebreather_scrubber_pod": "循环呼吸净化舱",
+    "magnetic_grip_actuators": "磁力握持作动器",
+    "weighted_knuckle_inserts": "配重指节嵌件",
+    "pneumatic_stride_dampeners": "气动步态减震器",
+    "mag_lock_anchor_soles": "磁锁锚定鞋底",
+    "shock_bulwark_emitter": "冲击壁垒发射器",
+}
+
+MOUNT_GROUP_LABELS = {
+    "muzzle": "枪口",
+    "optic": "瞄具",
+    "underbarrel": "下挂",
+    "internals": "机匣内构",
+    "emitter": "发射器",
+    "limbs_string": "弓臂与弓弦",
+    "edge_core": "刃口与核心",
+    "grip": "握把",
+    "coating": "涂层",
+    "guard_hilt": "护手与剑柄",
+    "plating": "护板",
+    "lining": "内衬",
+    "system": "系统",
+}
+
+REACTION_LABELS = {
+    "conductive_surge": "导电激涌",
+    "flash_freeze": "瞬冻",
+    "steam_burst": "蒸汽爆发",
+    "volatile_ignite": "挥发燃爆",
+    "shatter": "碎裂",
+}
+
+COMBAT_CAST_MODE_KEYWORDS = {
+    "snap": ("瞬发", "速发", "快施", "速脉冲"),
+    "standard": ("标准施法", "标准节奏"),
+    "overcast": ("过载", "超载", "强效施法", "超频"),
+}
+
+ARCANE_ART_LABELS = {
+    "conduit": "导流",
+    "bastion": "壁垒",
+    "bane": "灾厄",
+    "noetics": "灵能",
+    "calling": "唤灵",
+    "flux": "流变",
+    "aetherics": "以太力学",
+    "stabilizer": "稳压器",
+    "corrosive": "蚀刻术",
+    "mesmerics": "催眠术",
+    "automata": "机关术",
+    "chrono_steam": "时计蒸汽",
+    "overload": "过载协议",
+    "firewall": "防火墙",
+    "malware": "恶意程序",
+    "neural": "神经入侵",
+    "proxies": "代理集群",
+    "overclock": "超频协议",
+}
+
+METAMAGIC_RUNE_LABELS = {
+    "vampiric": "吸血之触",
+    "sundering": "破甲",
+    "empowered": "强效",
+    "quickened": "迅捷",
+    "twinned": "孪生",
+    "cleansing": "净化",
+    "lingering": "延绵",
+    "warded": "护盾",
+    "decoy": "镜像幻影",
+    "catalytic": "催化",
+    "seeking": "寻踪",
+}
+
+CAST_MODE_LABELS = {
+    "snap": "瞬发",
+    "standard": "标准",
+    "overcast": "过载",
+    "quick_pulse": "速脉冲",
+    "overdrive": "超频共振",
+    "cast_mode_label": "施法模式",
+    "resonance_tempo_label": "共振节奏",
+    "locked_standard": "锁定为标准模式",
+}
+
+OOC_MAGIC_MESSAGES = {
+    "not_found": "未找到法术定义。",
+    "not_learned": "你尚未习得该法术。",
+    "ultimate_combat_only": "招牌终结技需要战斗共振，无法在非战斗状态下施放。",
+    "pact_combat_only": "实体契约召唤仅限于战斗遭遇中使用。",
+    "basic_combat_only": "基础共振打击仅限战斗中使用。",
+    "mp_full": "你的法力储备已达上限。",
+    "meditation_cooldown": "奥术冥想需要一段恢复时间后才能再次引导。",
+    "scan_already_active": "共振扫描已处于预备激活状态。",
+    "insufficient_mp": "法力不足，无法施放该法术。",
+    "cast_success": "施放了 {spell}。",
+    "cast_blocked": "当前无法施放。",
+}
+
+ANOMALOUS_MAGIC_LABELS = {
+    "attr_holy": "圣洁",
+    "attr_dark": "深渊",
+    "attr_psychic": "认知",
+    "break_holy": "圣化净除",
+    "break_dark": "深渊蚀日",
+    "break_psychic": "认知裂解",
+    "keystone_holy": "大驱魔封印",
+    "keystone_dark": "暗影饥渴",
+    "keystone_psychic": "认知崩塌",
+    "medium_ordnance_imbued": "附魔 [{turns}回合]",
+    "medium_somatic_overdrive": "超频体态 [{turns}回合]",
+    "medium_resonance_focus": "聚能 [{stacks}/3]",
+    "medium_resonance_scan_active": "共振扫描激活",
+    "scan_revealed": "共振扫描暴露了隐藏弱点：{weaknesses}。",
+    "scan_primed": "共振扫描已预备，将在下次异常遭遇中生效。",
+    "reattune_title": "旧版觉醒重调谐",
+    "reattune_button": "重调谐觉醒属性",
+    "reattune_confirm": "确认重调谐",
+    "reattune_success": "觉醒属性已重调谐为 {attribute}。",
+    "boss_overcast_telegraph": "过载施法蓄力中",
+    "overcast_interrupted": "过载施法被打断！",
+}
+
+CONSUMABLE_VERB_KEYWORDS = {
+    "share": ("分享", "共享", "分着吃", "分着喝", "请喝", "请吃", "敬酒", "干杯", "分一份"),
+    "coat": ("涂抹", "淬毒", "涂油", "涂层", "附涂", "给武器涂"),
+    "dose": ("下药", "掺入", "偷偷加入", "迷晕", "暗中下药", "投药"),
+    "throw": ("投掷", "扔出", "抛掷", "引爆", "丢出", "扔烟雾弹"),
+    "eat_drink": ("吃", "喝", "啜饮", "咀嚼", "咬一口", "品尝", "进食", "畅饮", "吞服", "干掉"),
+    "use": ("使用", "服用", "饮下", "注射", "吞服"),
+}
+
+CONSUMABLE_SLOT_LABELS = {
+    "meal": "餐食",
+    "drink": "饮品",
+    "elixir": "灵药",
+    "coating": "涂层",
+    "narrative": "氛围",
+    "ooc_prep": "非战斗准备",
+    "quick_belt": "快捷腰带",
+}
+
+CONSUMABLE_SUBROLE_LABELS = {
+    "recovery": "恢复",
+    "hybrid_recovery": "双重恢复",
+    "remedy": "解毒剂",
+    "offense": "进攻",
+    "defense": "防御",
+    "mobility": "机动",
+    "precision": "精准",
+    "barrier": "护盾",
+    "sustain": "持续恢复",
+    "ward": "元素抗性",
+    "mental_ward": "精神抗性",
+    "stealth": "潜行",
+    "coating": "涂层",
+    "weapon_coating": "武器涂层",
+    "aoe_damage": "范围爆破",
+    "single_damage": "单体打击",
+    "aoe_cc": "干扰控制",
+    "stealth_escape": "烟雾脱身",
+    "covert": "隐蔽",
+    "nsfw_narrative": "亲密",
+    "vitality": "丰盛餐点",
+    "morale": "舒心甜点",
+    "agility": "精致轻食",
+    "endurance": "干粮补给",
+    "luxury": "珍馐盛宴",
+    "focus": "提神饮品",
+    "calm": "草药茶饮",
+    "refresh": "冰爽饮品",
+    "comfort": "暖心热饮",
+    "alcohol": "酒类",
+    "ceremonial": "仪式灵饮",
+}
+
+CONSUMABLE_THERMAL_LABELS = {
+    "warming": "暖身",
+    "cooling": "清凉",
+    "drying": "干爽",
+}
+
+CONSUMABLE_STATUS_LABELS = {
+    "well_fed": "饱足",
+    "refreshed": "神清气爽",
+    "focused": "专注",
+    "tipsy": "微醺",
+    "drunk": "醉酒",
+    "drowsy": "昏沉",
+    "loosened": "吐露心声",
+    "scent_masked": "气味掩蔽",
+    "pheromone_aura": "费洛蒙光环",
+    "relaxed_and_warm": "舒缓暖意",
+    "aroused": "情动",
+    "asleep": "沉睡",
+}
+
+CONSUMABLE_FEEDBACK_TEMPLATES = {
+    "combat_ooc_only": "食物与饮品只能在战斗外享用。",
+    "share_success": "与{target}分享了{item}。",
+    "share_loved": "与{target}分享了{item}——对方非常喜欢！",
+    "share_declined": "你享用了{item}，而{target}礼貌地谢绝了。",
+    "share_cap_reached": "与{target}分享了{item}（你感到精神焕发）。",
+    "slot_replaced": "已用{next}替换{prev}。",
+    "covert_dose_success": "悄无声息地将{item}掺给了{target}。",
+    "covert_dose_failed": "{target}发现你试图偷下{item}！",
+    "sobered_up": "驱散了醉意，恢复了清醒。",
+    "study_shield_absorbed": "{drink}为你抵挡了学习疲劳。",
+}
+
+CORE_ATTRIBUTE_LABELS = {
+    "core_attributes": "核心属性",
+    "group_body": "体魄",
+    "group_mind": "心智",
+    "group_fate": "命数",
+    "STR": "力量",
+    "AGI": "敏捷",
+    "END": "体质",
+    "INT": "智力",
+    "PER": "感知",
+    "CHA": "魅力",
+    "LUK": "幸运",
+    "apex_badge": "巅峰",
+    "retrain_attributes": "重修属性",
+    "threat_gap_formidable": "强敌",
+    "threat_gap_overwhelming": "压倒性",
+    "level_up_title": "等级提升！",
+    "apex_eligible": "11阶巅峰已解锁！"
+}
+
+APTITUDE_BUILD_LABELS = {
+    "generalist": "全能者",
+    "vanguard": "先锋",
+    "duelist": "决斗家",
+    "sentinel": "哨兵",
+    "warlord": "战帅",
+    "battlemage": "战法师",
+    "brawler": "斗士",
+    "skirmisher": "散兵",
+    "scout": "斥候",
+    "swashbuckler": "侠客",
+    "spellblade": "魔剑士",
+    "trickster": "诡诈师",
+    "warden": "守望者",
+    "anchor": "砥柱",
+    "bastion_scholar": "壁垒学者",
+    "survivor": "幸存者",
+    "strategist": "谋略家",
+    "diplomat": "外交官",
+    "prodigy": "奇才",
+    "envoy": "使节",
+    "opportunist": "投机者",
+    "charmer": "魅力大师",
+    "apex_str": "泰坦",
+    "apex_agi": "幻影",
+    "apex_end": "不屈之躯",
+    "apex_int": "至高智脑",
+    "apex_per": "鹰眼死神",
+    "apex_cha": "统御君主",
+    "apex_luk": "天命眷顾"
+}
+
+ATTRIBUTE_ALLOCATION_MESSAGES = {
+    "apex_confirm_required": "11阶巅峰飞升需要明确确认。",
+    "apex_level_locked": "11阶巅峰飞升需要达到 {min_level} 级或更高。",
+    "apex_insufficient_points": "11阶巅峰飞升需要 {cost} 点未分配属性点。",
+    "apex_already_claimed": "该角色唯一的 11 阶巅峰名额已被其他属性占用。",
+    "in_combat_sim": "战斗模拟室中无法重修属性。",
+    "in_desire_room": "欲望之室中无法重修属性。",
+    "in_combat": "战斗中无法重修属性。",
+    "not_in_safe_hub": "仅可在安全据点（住所、诊所、神社、道场、辅导室或阵营总部）重修属性。",
+    "insufficient_gold": "金币不足（需要 {gold}G）。"
+}
+
+ATTRIBUTE_BREAKPOINT_LABELS = {
+    "str_4": {
+        "title": "稳固握持",
+        "combat": "+5% 失衡削减与 +5 负重格。",
+        "non_combat": "+5 负重格及 +1 运动/体育检定优势。"
+    },
+    "str_7": {
+        "title": "粉碎之力",
+        "combat": "+10% 重型武器伤害与 +10% 击倒抗性。",
+        "non_combat": "-15% 体力疲劳及 +1 大胆/运动社检定优势。"
+    },
+    "str_10": {
+        "title": "主宰之躯",
+        "combat": "+10% 重武器/徒手破甲与 +15% 失衡抗性。",
+        "non_combat": "+10 负重格、体力劳作毫不费力及 +1 体魄威慑优势。"
+    },
+    "str_11": {
+        "title": "泰坦",
+        "combat": "+15% 破甲、暴击必致失衡，+2 威吓与大胆检定优势。",
+        "non_combat": "主宰体能对抗，+2 运动/大胆/威吓检定优势。"
+    },
+    "agi_4": {
+        "title": "疾步",
+        "combat": "+6 先攻与 +4 闪避。",
+        "non_combat": "-4 潜行噪音及 +1 灵巧接话/时机检定优势。"
+    },
+    "agi_7": {
+        "title": "残影",
+        "combat": "8% 副手追击几率与 +10 潜行。",
+        "non_combat": "+10 潜行及 +1 脱身/规避宵禁/逃跑检定优势。"
+    },
+    "agi_10": {
+        "title": "滑流",
+        "combat": "+12 先攻与 +10% 首次闪避反击暴击。",
+        "non_combat": "闲聊社交精力消耗 -10% 且精准把握时机。"
+    },
+    "agi_11": {
+        "title": "幻影",
+        "combat": "首回合 +35 先攻、+10 闪避、15% 副手追击及 +2 潜行/逃跑优势。",
+        "non_combat": "轻松抽身尴尬场面及 +2 潜行/宵禁/脱身优势。"
+    },
+    "end_4": {
+        "title": "铁肺",
+        "combat": "+2 物理减伤与 +10% 险境抗性。",
+        "non_combat": "学习疲劳时长 -25%、惩罚上限 -6、天气不适 -25%。"
+    },
+    "end_7": {
+        "title": "回气重振",
+        "combat": "生命恢复保底 4（体质>6 每点 +1），学习疲劳减益 -3%。",
+        "non_combat": "学习疲劳时长 -50%、惩罚上限 -4 及 +1 镇定/回绝优势。"
+    },
+    "end_10": {
+        "title": "壁垒",
+        "combat": "+10% 眩晕与击倒抗性，所受伤害 -5%。",
+        "non_combat": "免疫学习倦怠且社交精力 +15。"
+    },
+    "end_11": {
+        "title": "不屈之躯",
+        "combat": "每场战斗一次坚毅（+6 减伤），免疫恶劣天气，学习疲劳 -50%。",
+        "non_combat": "免疫天气与学习疲劳，社交精力 +25，+2 镇定/抗胁迫优势。"
+    },
+    "int_4": {
+        "title": "锐意专注",
+        "combat": "+1 魔力恢复与 +5% 法术及状态效力。",
+        "non_combat": "学业学习收益 +10%。"
+    },
+    "int_7": {
+        "title": "洞悉明察",
+        "combat": "法术魔力消耗 -1，+1 线索/研究/考试检定优势。",
+        "non_combat": "学习效率加成及 +1 线索/研究/考试检定优势。"
+    },
+    "int_10": {
+        "title": "奥术宗师",
+        "combat": "+8% 法术暴击与 +20% 元素反应爆发。",
+        "non_combat": "学业学习收益 +20% 且调查获得额外洞察。"
+    },
+    "int_11": {
+        "title": "至高智脑",
+        "combat": "法术消耗 -15%、法术与状态效力 +15%、魔法减伤 +10%，+2 学术/线索优势。",
+        "non_combat": "自动识破矛盾、考试精通及 +2 学术/辩论/线索优势。"
+    },
+    "per_4": {
+        "title": "锐眼",
+        "combat": "+4 命中与 +5% 暴击伤害。",
+        "non_combat": "+1 细节观察与调查检定优势。"
+    },
+    "per_7": {
+        "title": "解析目光",
+        "combat": "自动揭示档案一阶信息与 1 项弱点，+5% 破甲。",
+        "non_combat": "自动揭示档案一阶信息及 +1 识破谎言/拆穿虚张声势优势。"
+    },
+    "per_10": {
+        "title": "鹰视",
+        "combat": "+10% 破甲、+10% 暴击伤害，免疫致盲擦伤。",
+        "non_combat": "提前察觉情绪转变及 +1 气氛/意图识读优势。"
+    },
+    "per_11": {
+        "title": "鹰眼死神",
+        "combat": "自动扫描全部弱点、+15% 暴击伤害、+10% 破甲，+2 感知/识谎优势。",
+        "non_combat": "被动识破隐藏体型与真实动机，+2 感知/读心/识谎优势。"
+    },
+    "cha_4": {
+        "title": "振奋之声",
+        "combat": "同伴攻击 +5%（独行时交涉 +4%）。",
+        "non_combat": "每日同行好感 +1 及商店 5% 折扣。"
+    },
+    "cha_7": {
+        "title": "信赖领袖",
+        "combat": "同伴命中 +6、协同伤害 +10%（独行时士气抗性 +10%）。",
+        "non_combat": "社交精力消耗 -10% 及 +1 说服/魅惑/欺瞒优势。"
+    },
+    "cha_10": {
+        "title": "威严气场",
+        "combat": "交涉难度 -1 及商店 8% 折扣。",
+        "non_combat": "商店 8% 折扣及领导/冰释前嫌检定难度 -1。"
+    },
+    "cha_11": {
+        "title": "统御君主",
+        "combat": "同伴攻击 +15%、协同上限 +1、最高交涉阶位、15% 折扣及 +2 社交优势。",
+        "non_combat": "15% 折扣、社交消耗 -20%、人群亲和及 +2 社交/领导优势。"
+    },
+    "luk_4": {
+        "title": "吉星高照",
+        "combat": "+4% 暴击率与 +10% 精良战利品权重。",
+        "non_combat": "稀有发现加成 +5%。"
+    },
+    "luk_7": {
+        "title": "鸿运齐天",
+        "combat": "每场战斗一次奇缘救急。",
+        "non_combat": "非战斗大失败风险 -15%，兼职薪酬 +10%。"
+    },
+    "luk_10": {
+        "title": "福星高照",
+        "combat": "+6% 暴击率与 +20% 稀有战利品权重。",
+        "non_combat": "稀有发现加成 +15% 并化解尴尬失误。"
+    },
+    "luk_11": {
+        "title": "天命眷顾",
+        "combat": "每场战斗一次天命奇迹，+25% 神话战利品权重，+2 幸运/万用牌优势。",
+        "non_combat": "50% 及以上胜率零大失败，稀有发现 +25%，+2 幸运/万用牌优势。"
+    }
+}
+
+EDGE_HINT_LABELS = {
+    "overwhelming_edge": "明显优势",
+    "overwhelming_edge_tooltip": "易于看穿 — 明显优势",
+    "clear_edge": "有利开局",
+    "clear_edge_tooltip": "有利开局",
+    "even_match": "势均力敌",
+    "even_match_tooltip": "势均力敌",
+    "uphill": "沉着对手",
+    "uphill_tooltip": "沉着对手 — 建立好感或寻找筹码",
+    "formidable": "深不可测",
+    "formidable_tooltip": "深不可测 — 极难看穿",
+}
+
+DOSSIER_STAGE_LABELS = {
+    "stage_0": "陌生人 · 未识破",
+    "stage_1": "阶段 1 · 初窥",
+    "stage_2": "阶段 2 · 知根知底",
+    "stature_label": "气度 / 威望",
+    "debug_unmasked_badge": "调试 · 已揭晓",
+    "stature_untested": "初出茅庐",
+    "stature_seasoned": "历练老道",
+    "stature_veteran": "身经百战",
+    "stature_formidable": "威势逼人",
+    "stature_legendary": "传奇人物",
+    "stature_mythic": "神话存在",
+}

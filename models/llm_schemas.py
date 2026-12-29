@@ -1344,6 +1344,8 @@ class ActionClassification(DictAccessibleModel):
     triggers_loot_roll: bool = Field(default=False)
     is_memory_recall: bool = Field(default=False)
     recall_query: Optional[str] = None
+    spell_hint: Optional[str] = Field(default="")
+    cast_mode: Optional[str] = Field(default="")
     reasoning: Optional[str] = None
 
     @field_validator("stat", mode="before")
@@ -1382,13 +1384,21 @@ class ActionClassification(DictAccessibleModel):
             return ""
         return s if s in _VALID_SUB_INTENTS else ""
 
-    @field_validator("target_npc", "target_node_id", "target_location", "spawns_npc_role", "quest_id", "targets_quest_id", "quest_approach", "incursion_action", mode="before")
+    @field_validator("target_npc", "target_node_id", "target_location", "spawns_npc_role", "quest_id", "targets_quest_id", "quest_approach", "incursion_action", "spell_hint", mode="before")
     @classmethod
     def coerce_str_empty(cls, v: Any) -> str:
         if v is None:
             return ""
         s = str(v).strip()
         return "" if s.lower() in ("none", "null", "undefined", "n/a") else s
+
+    @field_validator("cast_mode", mode="before")
+    @classmethod
+    def coerce_cast_mode(cls, v: Any) -> str:
+        if v is None:
+            return ""
+        s = str(v).strip().lower()
+        return s if s in ("snap", "standard", "overcast") else ""
 
     @field_validator("target_prop_slug", mode="before")
     @classmethod
@@ -2202,6 +2212,8 @@ class ChapterPlan(DictAccessibleModel):
     objective: str = ""
     climax_location: str = ""
     masked_climax_teaser: str = ""
+    chapter_dramatic_question: str = ""
+    climax_fallout_hook: str = ""
     stages: List[ChapterPlanStage] = Field(default_factory=list)
     optional_hooks: List[str] = Field(default_factory=list)
     optional_specs: List[ChapterPlanOptionalSpec] = Field(default_factory=list)
@@ -2222,7 +2234,7 @@ class ChapterPlan(DictAccessibleModel):
             return d
         return {}
 
-    @field_validator("title", "objective", "climax_location", "masked_climax_teaser", mode="before")
+    @field_validator("title", "objective", "climax_location", "masked_climax_teaser", "chapter_dramatic_question", "climax_fallout_hook", mode="before")
     @classmethod
     def coerce_plan_str(cls, v: Any) -> str:
         if v is None or isinstance(v, (dict, list)):
@@ -2289,3 +2301,178 @@ class OptionalSpecsEnvelope(DictAccessibleModel):
         if not isinstance(v, list):
             return []
         return [item for item in v if isinstance(item, (dict, str, BaseModel))][:4]
+
+
+_VALID_CUSTOM_JUDGE_KINDS = frozenset({
+    "none",
+    "tactical_solve",
+    "strategic_bypass",
+    "discover_alternate",
+    "reveal_lead",
+})
+
+
+class CustomQuestResolutionJudge(DictAccessibleModel):
+    """Bounded utility-LLM verdict for creative freeform actions on Truth Graph v2 quests."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    plausible: bool = False
+    resolution_kind: Literal[
+        "none",
+        "tactical_solve",
+        "strategic_bypass",
+        "discover_alternate",
+        "reveal_lead",
+    ] = "none"
+    resolved_objective_id: str = ""
+    discovered_alternate_id: str = ""
+    revealed_lead_summary: str = ""
+    reasoning: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def coerce_judge_envelope(cls, data: Any) -> Any:
+        if isinstance(data, cls):
+            return data
+        if isinstance(data, dict):
+            return dict(data)
+        return {}
+
+    @field_validator("plausible", mode="before")
+    @classmethod
+    def coerce_plausible(cls, v: Any) -> bool:
+        return _coerce_bool_value(v)
+
+    @field_validator("resolution_kind", mode="before")
+    @classmethod
+    def coerce_resolution_kind(cls, v: Any) -> str:
+        if v is None or isinstance(v, (bool, int, float, list, dict)):
+            return "none"
+        s = _strip_wrapping_quotes(str(v).replace("\x00", "")).strip().lower().replace("-", "_").replace(" ", "_")
+        return s if s in _VALID_CUSTOM_JUDGE_KINDS else "none"
+
+    @field_validator("resolved_objective_id", "discovered_alternate_id", mode="before")
+    @classmethod
+    def coerce_judge_id(cls, v: Any) -> str:
+        if v is None or isinstance(v, (bool, list, dict)):
+            return ""
+        s = _strip_wrapping_quotes(str(v).replace("\x00", "")).strip()
+        if not s or s.lower() in ("none", "null", "undefined", "n/a"):
+            return ""
+        return s[:120]
+
+    @field_validator("revealed_lead_summary", mode="before")
+    @classmethod
+    def coerce_lead_summary(cls, v: Any) -> str:
+        if v is None or isinstance(v, (bool, list, dict)):
+            return ""
+        s = str(v).replace("\x00", "").strip()
+        if not s or s.lower() in ("none", "null", "undefined", "n/a"):
+            return ""
+        return s[:300]
+
+    @field_validator("reasoning", mode="before")
+    @classmethod
+    def coerce_reasoning(cls, v: Any) -> str:
+        if v is None or isinstance(v, (bool, list, dict)):
+            return ""
+        s = str(v).replace("\x00", "").strip()
+        if not s or s.lower() in ("none", "null", "undefined", "n/a"):
+            return ""
+        return s[:400]
+
+
+class SituationPhrasingPlan(DictAccessibleModel):
+    """Lightweight grounded phrasing overlay for untouched Truth Graph v2 quest elements."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    title: str = ""
+    goal_summary: str = ""
+    objectives: Dict[str, str] = Field(default_factory=dict)
+    anchors: Dict[str, Dict[str, str]] = Field(default_factory=dict)
+    alternates: Dict[str, str] = Field(default_factory=dict)
+    dramatic_question: str = ""
+    fallout_hook: str = ""
+
+    @model_validator(mode="before")
+    @classmethod
+    def coerce_phrasing_envelope(cls, data: Any) -> Any:
+        if isinstance(data, cls):
+            return data
+        if not isinstance(data, dict):
+            return {}
+        d = dict(data)
+        if not d.get("goal_summary"):
+            d["goal_summary"] = d.get("goal") or d.get("objective") or d.get("summary") or ""
+        if not d.get("dramatic_question"):
+            d["dramatic_question"] = d.get("chapter_dramatic_question") or ""
+        if not d.get("fallout_hook"):
+            d["fallout_hook"] = d.get("climax_fallout_hook") or ""
+        return d
+
+    @field_validator("title", "goal_summary", "dramatic_question", "fallout_hook", mode="before")
+    @classmethod
+    def coerce_phrasing_str(cls, v: Any) -> str:
+        if v is None or isinstance(v, (bool, list, dict, int, float)):
+            return ""
+        s = str(v).replace("\x00", "").strip()
+        if not s or s.lower() in ("none", "null", "undefined", "n/a"):
+            return ""
+        return s[:400]
+
+    @field_validator("objectives", "alternates", mode="before")
+    @classmethod
+    def coerce_phrasing_str_map(cls, v: Any) -> Dict[str, str]:
+        if not isinstance(v, dict):
+            return {}
+        out: Dict[str, str] = {}
+        for raw_k, raw_val in v.items():
+            key = str(raw_k or "").replace("\x00", "").strip()
+            if not key:
+                continue
+            text = ""
+            if isinstance(raw_val, str):
+                text = raw_val
+            elif isinstance(raw_val, dict):
+                cand = raw_val.get("label") or raw_val.get("text") or ""
+                if isinstance(cand, str):
+                    text = cand
+            text = text.replace("\x00", "").strip()
+            if not text or text.lower() in ("none", "null", "undefined", "n/a"):
+                continue
+            out[key[:120]] = text[:300]
+        return out
+
+    @field_validator("anchors", mode="before")
+    @classmethod
+    def coerce_phrasing_anchor_map(cls, v: Any) -> Dict[str, Dict[str, str]]:
+        if not isinstance(v, dict):
+            return {}
+        out: Dict[str, Dict[str, str]] = {}
+        for raw_k, raw_val in v.items():
+            key = str(raw_k or "").replace("\x00", "").strip()
+            if not key:
+                continue
+            cleaned: Dict[str, str] = {}
+            if isinstance(raw_val, str):
+                txt = raw_val.replace("\x00", "").strip()
+                if txt and txt.lower() not in ("none", "null", "undefined", "n/a"):
+                    cleaned["label"] = txt[:300]
+            elif isinstance(raw_val, dict):
+                raw_lbl = raw_val.get("label")
+                if isinstance(raw_lbl, str):
+                    lbl = raw_lbl.replace("\x00", "").strip()
+                    if lbl and lbl.lower() not in ("none", "null", "undefined", "n/a"):
+                        cleaned["label"] = lbl[:300]
+                raw_rev = raw_val.get("reveal_fact")
+                if not isinstance(raw_rev, str) or not raw_rev.strip():
+                    raw_rev = raw_val.get("reveal")
+                if isinstance(raw_rev, str):
+                    rev = raw_rev.replace("\x00", "").strip()
+                    if rev and rev.lower() not in ("none", "null", "undefined", "n/a"):
+                        cleaned["reveal_fact"] = rev[:360]
+            if cleaned:
+                out[key[:120]] = cleaned
+        return out

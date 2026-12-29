@@ -4,6 +4,7 @@ Location matching, arrival triggers, and skill check completion logic.
 """
 import json
 import re
+from collections.abc import Mapping
 from typing import Optional, Any
 
 import db
@@ -1424,6 +1425,8 @@ def does_action_target_waypoint(
     current_location: str, action_text: str = "", narrative: str = "", sub_obj_text: str = "",
     is_quest_action: bool = False, action_quest_id: str = "", action_sub_obj_id: Optional[int] = None,
     action_intent: str = "", action_contract_type: str = "",
+    action_sub_intent: str = "", is_nsfw_action: bool = False,
+    session: Optional[Mapping[str, Any]] = None,
 ) -> Optional[dict]:
     """
     Checks if the player is at the active waypoint's location (or NPC present)
@@ -1531,49 +1534,163 @@ def does_action_target_waypoint(
     target_loc = resolve_effective_waypoint_location(session_id, waypoint)
     static_target_loc = waypoint.get("static_target_location") or waypoint.get("target_location", "")
     target_npc = waypoint.get("target_npc", "")
-    session = db.get_session_meta(session_id)
-    curr_node = session.get("current_node_id") if session else None
+    caller_session = session
+    session_meta = db.get_session_meta(session_id)
+    curr_node = session_meta.get("current_node_id") if session_meta else None
 
-    if not target_node and target_loc:
-        try:
-            target_node = db.resolve_node_id_from_location(session_id, target_loc)
-        except Exception:
-            target_node = None
+    pro_dos: Optional[dict] = None
+    is_pro_quest = False
+    _act_sub_int = str(action_sub_intent or "").strip().lower()
+    _is_intimate_pro_act = False
+    if session_id and quest_id and (str(quest_id).strip().upper().startswith("SQ-PRO-") or sub_obj_id in (None, 0)):
+        from mechanics.narrative.quests.prologue_compiler import is_prologue_quest
+        pro_dos = db.get_quest_dossier(session_id, quest_id)
+        is_pro_quest = is_prologue_quest(pro_dos) or is_prologue_quest({"quest_id": quest_id})
 
-    matched = False
-    if curr_node and target_node:
-        matched = (
-            curr_node == target_node
-            or db.is_descendant_of(session_id, curr_node, target_node)
-            or db.is_descendant_of(session_id, target_node, curr_node)
+    _TRANSIENT_PROLOGUE_OVERLAY_KEYS = frozenset({
+        "_in_active_erotic_dlg",
+        "physical_state",
+        "player_physical_state",
+        "current_location",
+    })
+    pro_sess_full: Optional[dict] = None
+    if is_pro_quest:
+        from mechanics.narrative.quests.prologue_compiler import (
+            _INTIMATE_SUB_INTENTS,
+            is_prologue_beat_deferred,
         )
-    if not matched and target_loc:
-        matched = check_location_matches_waypoint(current_location, target_loc)
-    if not matched and static_target_loc:
-        matched = check_location_matches_waypoint(current_location, static_target_loc)
-    if not matched and target_npc and can_waypoint_match_via_npc_presence(target_npc, waypoint=waypoint) and is_waypoint_npc_present_in_scene(session_id, target_npc):
-        matched = True
-    elif not matched and is_rumor_inq_act:
+        pro_sess_full = dict(db.get_session(session_id) or session_meta or {})
+        if isinstance(caller_session, Mapping):
+            if caller_session.get("_in_active_erotic_dlg"):
+                pro_sess_full["_in_active_erotic_dlg"] = True
+            for _k, _v in caller_session.items():
+                if _v is None:
+                    continue
+                if _k in _TRANSIENT_PROLOGUE_OVERLAY_KEYS or _k not in pro_sess_full:
+                    pro_sess_full[_k] = _v
+        _is_intimate_pro_act = (
+            bool(is_nsfw_action)
+            or _act_int in ("intimate_act", "debug_desire_room")
+            or _act_sub_int in _INTIMATE_SUB_INTENTS
+        )
+        if is_prologue_beat_deferred(
+            pro_dos,
+            int(waypoint.get("stage_index") or 1),
+            pro_sess_full,
+            action_intent=_act_int,
+            action_sub_intent=_act_sub_int,
+            is_nsfw_action=bool(is_nsfw_action),
+        ):
+            return None
+        if _is_intimate_pro_act and not is_quest_action:
+            return None
+
+    def _matches_wp_loc_or_npc(wp_obj: dict) -> bool:
+        t_node = wp_obj.get("target_node_id")
+        t_loc = resolve_effective_waypoint_location(session_id, wp_obj)
+        st_loc = wp_obj.get("static_target_location") or wp_obj.get("target_location", "")
+        t_npc = wp_obj.get("target_npc", "")
+        if not t_node and t_loc:
+            try:
+                t_node = db.resolve_node_id_from_location(session_id, t_loc)
+            except Exception:
+                t_node = None
+        hit = False
+        if curr_node and t_node:
+            hit = (
+                curr_node == t_node
+                or db.is_descendant_of(session_id, curr_node, t_node)
+                or db.is_descendant_of(session_id, t_node, curr_node)
+            )
+            if not hit and is_pro_quest:
+                # Distinct sibling rooms within the same HQ/building must not collapse onto each other in Prologue.
+                if t_npc and can_waypoint_match_via_npc_presence(t_npc, waypoint=wp_obj) and is_waypoint_npc_present_in_scene(session_id, t_npc):
+                    return True
+                return False
+        if not hit and t_loc:
+            hit = check_location_matches_waypoint(current_location, t_loc)
+        if not hit and st_loc:
+            hit = check_location_matches_waypoint(current_location, st_loc)
+        if not hit and t_npc and can_waypoint_match_via_npc_presence(t_npc, waypoint=wp_obj) and is_waypoint_npc_present_in_scene(session_id, t_npc):
+            hit = True
+        return hit
+
+    matched = _matches_wp_loc_or_npc(waypoint)
+    if not matched and is_rumor_inq_act:
         matched = True
     elif not matched and not curr_node and not target_loc and not target_npc:
         matched = True
 
-    if not matched:
+    if matched:
+        # 1. If this action was an explicit quest-bound action:
+        if is_quest_action:
+            if action_quest_id and str(action_quest_id) != str(quest_id):
+                return None
+            if action_sub_obj_id is not None and sub_obj_id is not None and int(action_sub_obj_id) != int(sub_obj_id):
+                return None
+            return waypoint
+
+        # 2. For un-tagged / custom / LLM actions:
+        stage_label = waypoint.get("stage_label", "")
+        target_npc = waypoint.get("target_npc", "")
+        if check_action_matches_waypoint(action_text, narrative, stage_label, sub_obj_text, target_npc):
+            return waypoint
+
+        # 3. Generous freeform matching for active Prologue beats when physically at the target room/NPC.
+        if is_pro_quest and str(action_text or "").strip() and not _is_intimate_pro_act:
+            if action_quest_id and str(action_quest_id) != str(quest_id):
+                return None
+            return waypoint
+
         return None
 
-    # 1. If this action was an explicit quest-bound action:
-    if is_quest_action:
+    # 4. Prologue sequence-breaking: engaging a locked later beat directly auto-clears skipped earlier beat(s).
+    if is_pro_quest and sub_obj_id in (None, 0) and (is_quest_action or (str(action_text or "").strip() and not _is_intimate_pro_act)):
         if action_quest_id and str(action_quest_id) != str(quest_id):
             return None
-        if action_sub_obj_id is not None and sub_obj_id is not None and int(action_sub_obj_id) != int(sub_obj_id):
-            return None
-        return waypoint
-
-    # 2. For un-tagged / custom / LLM actions:
-    stage_label = waypoint.get("stage_label", "")
-    target_npc = waypoint.get("target_npc", "")
-    if check_action_matches_waypoint(action_text, narrative, stage_label, sub_obj_text, target_npc):
-        return waypoint
+        from mechanics.narrative.quests.prologue_compiler import is_prologue_beat_deferred
+        all_wps = db.get_quest_waypoints(session_id, quest_id, sub_obj_id) or []
+        active_idx = int(waypoint.get("stage_index") or 1)
+        candidates: list[tuple[int, int, dict]] = []
+        for cand_wp in all_wps:
+            if str(cand_wp.get("status") or "").lower() != "locked":
+                continue
+            cand_idx = int(cand_wp.get("stage_index") or 0)
+            if cand_idx <= active_idx:
+                continue
+            if is_prologue_beat_deferred(
+                pro_dos,
+                cand_idx,
+                pro_sess_full,
+                action_intent=_act_int,
+                action_sub_intent=_act_sub_int,
+                is_nsfw_action=bool(is_nsfw_action),
+            ):
+                continue
+            if not _matches_wp_loc_or_npc(cand_wp):
+                continue
+            kw_hit = check_action_matches_waypoint(
+                action_text,
+                narrative,
+                str(cand_wp.get("stage_label") or ""),
+                sub_obj_text,
+                str(cand_wp.get("target_npc") or ""),
+            )
+            candidates.append((0 if kw_hit else 1, cand_idx, cand_wp))
+        if candidates:
+            candidates.sort(key=lambda item: (item[0], item[1]))
+            picked_wp = dict(candidates[0][2])
+            picked_idx = int(picked_wp.get("stage_index") or 0)
+            skipped_wps = [
+                w for w in all_wps
+                if active_idx <= int(w.get("stage_index") or 0) < picked_idx
+                and str(w.get("status") or "").lower() in ("active", "locked")
+            ]
+            skipped_wps.sort(key=lambda w: int(w.get("stage_index") or 0))
+            picked_wp["_sequence_break"] = True
+            picked_wp["_skipped_stage_indices"] = [int(w.get("stage_index") or 0) for w in skipped_wps]
+            picked_wp["_skipped_stage_labels"] = [str(w.get("stage_label") or "") for w in skipped_wps]
+            return picked_wp
 
     return None
 
@@ -1584,6 +1701,8 @@ def try_complete_on_skill_check(
     action_text: str = "", narrative: str = "", sub_obj_text: str = "",
     is_quest_action: bool = False, action_quest_id: str = "", action_sub_obj_id: Optional[int] = None,
     action_intent: str = "", action_contract_type: str = "",
+    action_sub_intent: str = "", is_nsfw_action: bool = False,
+    session: Optional[Mapping[str, Any]] = None,
 ) -> Optional[dict]:
     """Called when a choice resolves. Advances 'skill_check' trigger stages on success at target."""
     waypoint = does_action_target_waypoint(
@@ -1599,6 +1718,9 @@ def try_complete_on_skill_check(
         action_sub_obj_id=action_sub_obj_id,
         action_intent=action_intent,
         action_contract_type=action_contract_type,
+        action_sub_intent=action_sub_intent,
+        is_nsfw_action=is_nsfw_action,
+        session=session,
     )
     if not waypoint:
         return None
@@ -1706,6 +1828,45 @@ def get_story_quest_climax_location(session_id: int, allow_premature: bool = Fal
         cs_dos = dossier.get("climax_spec") or {}
         climax_loc_dos = str(cs_dos.get("location") or "").strip()
         if str(dossier.get("status_stage") or "") == "compiled" and climax_loc_dos:
+            sg_dos = cs_dos.get("situation_graph")
+            is_v2_dos = int(cs_dos.get("schema_version") or 1) >= 2 and isinstance(sg_dos, dict)
+            if is_v2_dos:
+                climax_sg = sg_dos.get("climax") if isinstance(sg_dos.get("climax"), dict) else {}
+                if climax_sg.get("sequence_broken") or (
+                    climax_sg.get("is_location_known") and climax_sg.get("is_culprit_known")
+                ):
+                    return story_quest, climax_loc_dos
+                if allow_premature:
+                    sess_v2 = db.get_session_meta(session_id, include_world_node=True) or {}
+                    cur_loc_v2 = str(sess_v2.get("current_location") or "")
+                    cur_nid_v2 = str(sess_v2.get("current_node_id") or "")
+                    climax_nid_v2 = str(climax_sg.get("node_id") or cs_dos.get("node_id") or "").strip()
+                    in_climax_v2 = bool(
+                        (cur_nid_v2 and climax_nid_v2 and cur_nid_v2 == climax_nid_v2)
+                        or check_location_matches_waypoint(
+                            cur_loc_v2,
+                            climax_loc_dos,
+                            session_id=session_id,
+                            current_node_id=cur_nid_v2 or None,
+                            target_node_id=climax_nid_v2 or None,
+                        )
+                    )
+                    if in_climax_v2:
+                        from mechanics.narrative.quests.situation_evaluator import is_private_or_restricted_climax_node
+
+                        nodes_by_id_v2 = {
+                            str(n.get("node_id") or "").strip(): n
+                            for n in (db.get_session_world_nodes(session_id) or [])
+                            if isinstance(n, dict) and n.get("node_id")
+                        }
+                        if is_private_or_restricted_climax_node(
+                            nodes_by_id_v2.get(climax_nid_v2),
+                            node_id=climax_nid_v2,
+                            nodes_by_id=nodes_by_id_v2,
+                            climax_spec=cs_dos,
+                        ):
+                            return story_quest, climax_loc_dos
+                    return None, None
             gate_mode = str(cs_dos.get("gate_type") or cs_dos.get("gate_mode") or "open").lower()
             is_unlocked = bool(cs_dos.get("is_unlocked"))
             if allow_premature and gate_mode == "secret" and not is_unlocked and not (sub_objs and db.is_quest_main_objectives_complete(sub_objs)):

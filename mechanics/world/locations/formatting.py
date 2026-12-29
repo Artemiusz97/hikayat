@@ -2917,13 +2917,28 @@ def get_zone_summary_tree(
 
                     flat_sub_details: list[dict] = []
                     room_feature_icons: set[str] = set()
+                    has_explicit_room_transit = False
                     known_npcs_by_room: list[dict[str, Any]] = []
                     seen_room_npc_lows: set[str] = set()
 
                     def _flatten_room_tree(nodes: list[dict]) -> None:
+                        nonlocal has_explicit_room_transit
                         for nd in nodes:
                             flat_sub_details.append({k: v for k, v in nd.items() if k != "children"})
-                            room_feature_icons.update(nd.get("feature_icons") or ())
+                            for ic in (nd.get("feature_icons") or ()):
+                                if ic != "transit":
+                                    room_feature_icons.add(ic)
+                            nd_id = str(nd.get("node_id") or "").strip()
+                            nd_meta = (eval_ctx["state_by_id"].get(nd_id) or {}) if nd_id else {}
+                            if (
+                                bool(nd_meta.get("is_transit_hub"))
+                                or bool(nd_meta.get("portals"))
+                                or (
+                                    nd_id in ("sub_kitsune_inner_plaza", "sub_bunian_inner_plaza", "sub_ghoul_inner_plaza")
+                                    and bool(nd.get("is_transit_hub"))
+                                )
+                            ):
+                                has_explicit_room_transit = True
                             direct_names: list[str] = []
                             for kn in (nd.get("known_npcs_here") or []):
                                 kn_nm = str(kn.get("name") or "").strip() if isinstance(kn, Mapping) else str(kn or "").strip()
@@ -2965,7 +2980,7 @@ def get_zone_summary_tree(
                         fac_feature_icons.add("board")
                     if location_has_merchant_shop(p_nm, scen_key=scen_key) or fac_meta_obj.get("has_merchant_shop"):
                         fac_feature_icons.add("shop")
-                    if bool((fac_node_obj or {}).get("is_transit_hub") or fac_meta_obj.get("is_transit_hub")):
+                    if bool((fac_node_obj or {}).get("is_transit_hub") or fac_meta_obj.get("is_transit_hub") or has_explicit_room_transit):
                         fac_feature_icons.add("transit")
                     if bool((preloaded_p_house and p_nm == preloaded_p_house) or (pnid and pnid in owned_prop_ids)):
                         fac_feature_icons.add("home")

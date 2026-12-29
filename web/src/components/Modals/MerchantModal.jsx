@@ -1,10 +1,105 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { X, ShoppingBag, Tag, MessageCircle, Package, Handshake, Ear, CheckCircle2, Sparkles } from 'lucide-react';
+import { X, ShoppingBag, Tag, MessageCircle, Package, Handshake, Ear, CheckCircle2, Sparkles, Hammer } from 'lucide-react';
 import { apiCall, createIdempotencyKey } from '../../api/client';
 import CurrencyBadge from '../Common/CurrencyBadge';
 import { formatScenarioCurrency } from '../../utils/currency';
+import { stripEnvelopeTags } from '../../utils/consumables';
+import { parseRawStatDeltas } from '../Sidebar/character/equipmentHelpers';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
+import WorkshopPanel from './WorkshopPanel';
+
+const NON_COMBAT_SHOP_SCENARIOS = new Set([
+  'high_school_drama',
+  'high_school',
+  'highschool',
+  'highschool_drama',
+  'high_school_romance',
+  'slice_of_life',
+]);
+
+const SHOP_BADGE_KEY_MAP = {
+  'ooc prep': 'consumables.badge_ooc_prep',
+  focus: 'consumables.badge_focus',
+  morale: 'consumables.badge_morale',
+  warming: 'consumables.badge_warming',
+  cooling: 'consumables.badge_cooling',
+  drying: 'consumables.badge_drying',
+  shareable: 'consumables.badge_shareable',
+  cleanse: 'consumables.badge_cleanse',
+  'study shield': 'consumables.badge_study_shield',
+  '18+ drink': 'consumables.badge_alcohol',
+  covert: 'consumables.badge_covert',
+  intimate: 'consumables.badge_intimate',
+};
+
+const isNonCombatShopContext = (scenarioKey, explicitFlag) => {
+  const norm = String(scenarioKey || '').trim().toLowerCase().replace(/[-\s]+/g, '_');
+  if (norm.includes('anomalous')) return false;
+  if (explicitFlag === true) return true;
+  return NON_COMBAT_SHOP_SCENARIOS.has(norm) || norm.includes('slice_of_life');
+};
+
+const getShopBadgeToneClass = (rawLabel) => {
+  const low = String(rawLabel || '').trim().toLowerCase();
+  if (low === 'warming') {
+    return 'bg-orange-950/60 text-orange-200 border-orange-600/45';
+  }
+  if (low === 'cooling' || low === 'drying') {
+    return 'bg-sky-950/60 text-sky-200 border-sky-600/45';
+  }
+  if (low === 'focus' || low === 'morale' || low === 'shareable' || low === 'study shield') {
+    return 'bg-emerald-950/55 text-emerald-200 border-emerald-700/50';
+  }
+  if (low.startsWith('duration:') || low.startsWith('taste:') || low === 'ooc prep') {
+    return 'bg-gray-800/70 text-gray-200 border-fantasy-border/50';
+  }
+  return 'bg-cyan-950/60 text-cyan-200 border-cyan-700/45 font-mono';
+};
+
+const normalizeShopDisplayBadges = (item, { isNonCombat, skipLabels = new Set(), t }) => {
+  const meta = item?.metadata && typeof item.metadata === 'object' ? item.metadata : {};
+  const role = String(item?.consumable_role || meta?.consumable_role || '').trim().toLowerCase();
+  const typeLow = String(item?.item_type || '').trim().toLowerCase();
+  const isItemNonCombat =
+    isNonCombat ||
+    item?.combat_usable === false ||
+    meta?.combat_usable === false ||
+    role === 'food' ||
+    role === 'drink' ||
+    typeLow === 'food' ||
+    typeLow === 'drink';
+
+  const rawList = [
+    ...(Array.isArray(item?.stat_badges) ? item.stat_badges : []),
+    ...(Array.isArray(item?.badges) ? item.badges : []),
+  ];
+  const seen = new Set();
+  const out = [];
+  for (const raw of rawList) {
+    const clean = String(raw || '').trim();
+    if (!clean) continue;
+    const low = clean.toLowerCase();
+    if (skipLabels.has(low)) continue;
+    if (isNonCombat && (/^(?:hp|mp):\s*max\(/i.test(clean) || /^(?:aoe\s*)?dmg/i.test(clean) || /^\d+\s*dmg$/i.test(clean))) {
+      continue;
+    }
+    if (isItemNonCombat && /^\+100\s*init$/i.test(clean)) {
+      continue;
+    }
+    const mappedKey = SHOP_BADGE_KEY_MAP[low];
+    const displayLabel = mappedKey ? t(mappedKey, clean) : clean;
+    const dedupeKey = displayLabel.toLowerCase();
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    out.push({
+      raw: clean,
+      label: displayLabel,
+      toneClass: getShopBadgeToneClass(clean),
+    });
+  }
+  return out;
+};
 
 const isSeasonalPinnedItem = (item) => {
   if (!item || typeof item !== 'object') return false;
@@ -24,7 +119,7 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
   const { t } = useTranslation();
   const [shop, setShop] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState('buy'); // 'buy' | 'sell' | 'rumors'
+  const [activeTab, setActiveTab] = useState('buy'); // 'buy' | 'sell' | 'rumors' | 'workshop'
   const [selectedStoreType, setSelectedStoreType] = useState(null);
   const [busyKey, setBusyKey] = useState(null);
   const [feedback, setFeedback] = useState(null);
@@ -35,6 +130,10 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
   selectedStoreTypeRef.current = selectedStoreType;
 
   const scenarioKey = session?.scenario || shop?.scenario || 'fantasy';
+  const isNonCombatShop = isNonCombatShopContext(
+    scenarioKey,
+    Boolean(shop?.is_non_combat || session?.is_non_combat)
+  );
   const seasonalRefreshKey = `${session?.current_day ?? ''}:${session?.calendar?.day_of_season ?? ''}:${session?.calendar?.season ?? ''}:${(
     Array.isArray(session?.calendar?.active_festivals) ? session.calendar.active_festivals : []
   )
@@ -118,6 +217,14 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
     setFeedback(null);
     await loadShop(storeType);
   };
+
+  const workshopTabVisible = Boolean(shop?.workshop_enabled) && !shop?.is_phone_shop;
+
+  useEffect(() => {
+    if (activeTab === 'workshop' && !workshopTabVisible) {
+      setActiveTab('buy');
+    }
+  }, [activeTab, workshopTabVisible]);
 
   const handleBuy = async (itemName) => {
     if (busyKey || !session?.id || !user?.user_id) return;
@@ -340,6 +447,11 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
     const basePrice = item.base_price ?? item.price ?? price;
     const canAfford = (shop?.gold ?? 0) >= price;
     const isBuying = busyKey === `buy:${item.name}`;
+    const cleanDescription =
+      item.clean_effect || stripEnvelopeTags(item.description || item.effect || '');
+    const statDeltaRows = parseRawStatDeltas(
+      item.vs_equipped || item.inspect_data?.vs_equipped
+    );
 
     return (
       <div
@@ -349,6 +461,11 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
         <div className="min-w-0 flex-1">
           <div className="flex items-center flex-wrap gap-1.5">
             <span className="font-semibold text-sm text-gray-100 leading-snug">{item.name}</span>
+            {item.tier && (
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-indigo-950/70 text-indigo-300 border border-indigo-700/50 font-mono shrink-0">
+                T{item.tier}
+              </span>
+            )}
             <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-gray-500/15 text-gray-300 border border-fantasy-border/40 font-mono">
               {item.item_type || 'Item'}
             </span>
@@ -371,15 +488,61 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
               <span className="text-[10px] font-mono text-amber-400">x{item.quantity}</span>
             )}
           </div>
-          {item.description && (
-            <p className="text-xs text-gray-400 mt-1 leading-snug">{item.description}</p>
+          {cleanDescription && (
+            <p className="text-xs text-gray-400 mt-1 leading-snug">{cleanDescription}</p>
+          )}
+          {statDeltaRows.length > 0 && (
+            <div className="space-y-1 mt-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block leading-snug">
+                🔄 {t('inventory.vs_equipped', 'vs Equipped Comparison')}
+              </span>
+              <div className="flex flex-wrap gap-1">
+                {statDeltaRows.map(({ key: statName, num, display }) => {
+                  const isCategorical =
+                    num === null || num === undefined || Number.isNaN(num);
+                  const isUp = !isCategorical && num > 0;
+                  return (
+                    <span
+                      key={statName}
+                      className={`px-2 py-0.5 rounded border font-mono text-[10px] inline-flex items-center gap-1 leading-snug ${
+                        isCategorical
+                          ? 'bg-slate-900/60 border-slate-600/50 text-slate-200'
+                          : isUp
+                            ? 'bg-emerald-950/50 border-emerald-700/50 text-emerald-300'
+                            : 'bg-red-950/50 border-red-800/50 text-red-300'
+                      }`}
+                      title={display || undefined}
+                    >
+                      <span className="uppercase">{statName}</span>
+                      <span className="font-bold shrink-0">
+                        {isCategorical
+                          ? display || '—'
+                          : isUp
+                            ? `🔺 +${num}`
+                            : `🔻 ${num}`}
+                      </span>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
           )}
           {(() => {
             const extraSeasonal = (Array.isArray(item.seasonal_badges) ? item.seasonal_badges : []).filter(
               (b) => b && b.key && b.key !== 'festival_limited' && b.key !== 'spirit_bazaar'
             );
-            const statBadges = Array.isArray(item.stat_badges) ? item.stat_badges.filter(Boolean) : [];
-            if (extraSeasonal.length === 0 && statBadges.length === 0) return null;
+            const skipLabels = new Set(
+              extraSeasonal.map((b) => String(b.label || b.key).trim().toLowerCase())
+            );
+            if (isFestivalLimited) skipLabels.add('festival limited');
+            if (hasSeasonalTag) skipLabels.add('seasonal');
+            if (isSpiritBazaar) skipLabels.add('spirit bazaar');
+            const displayBadges = normalizeShopDisplayBadges(item, {
+              isNonCombat: isNonCombatShop,
+              skipLabels,
+              t,
+            });
+            if (extraSeasonal.length === 0 && displayBadges.length === 0) return null;
             return (
               <div className="flex flex-wrap gap-1 mt-1.5">
                 {extraSeasonal.map((b) => (
@@ -390,12 +553,12 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
                     {t(`inventory.seasonal_badge.${b.key}`, b.label || b.key)}
                   </span>
                 ))}
-                {statBadges.map((stLabel, sIdx) => (
+                {displayBadges.map((bObj, sIdx) => (
                   <span
                     key={`${keyPrefix}-${item.name}-st-${sIdx}`}
-                    className="text-[10px] px-1.5 py-0.5 rounded bg-cyan-950/60 text-cyan-200 border border-cyan-700/45 font-mono leading-snug"
+                    className={`text-[10px] px-1.5 py-0.5 rounded border leading-snug ${bObj.toneClass}`}
                   >
-                    {stLabel}
+                    {bObj.label}
                   </span>
                 ))}
               </div>
@@ -435,7 +598,10 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
               <ShoppingBag size={18} />
             </div>
             <div className="min-w-0">
-              <h3 className="font-rpg font-bold text-base text-fantasy-accent truncate">
+              <h3
+                className="font-rpg font-bold text-base text-fantasy-accent truncate"
+                title={shop?.merchant_name || t('merchant.title_fallback', 'Merchant Emporium')}
+              >
                 {shop?.merchant_name || t('merchant.title_fallback', 'Merchant Emporium')}
               </h3>
               <p className="text-xs text-gray-400 line-clamp-1">
@@ -506,26 +672,33 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
             {[
               { id: 'buy', label: `${t('merchant.buy_wares', 'Buy Wares')} (${shop?.stock?.length || 0})` },
               { id: 'sell', label: `${t('merchant.sell_pack', 'Sell Pack')} (${shop?.sellable_items?.length || 0})` },
-              { id: 'rumors', label: `${t('merchant.rumors', 'Rumors')} (${shop?.rumors?.length || 0})` }
-            ].map(tab => (
-              <MotionButton
-                key={tab.id}
-                onClick={() => {
-                  setActiveTab(tab.id);
-                  if (tab.id === 'sell' && sellTabStaleRef.current) {
-                    sellTabStaleRef.current = false;
-                    loadShop(shop?.merchant_type || selectedStoreType);
-                  }
-                }}
-                className={`px-3 py-1 rounded-lg text-xs font-semibold uppercase tracking-wider transition-colors ${
-                  activeTab === tab.id
-                    ? 'bg-fantasy-accent/20 text-fantasy-accent border border-fantasy-accent/40'
-                    : 'text-gray-400 hover:text-gray-200 hover:bg-gray-500/10'
-                }`}
-              >
-                {tab.label}
-              </MotionButton>
-            ))}
+              { id: 'rumors', label: `${t('merchant.rumors', 'Rumors')} (${shop?.rumors?.length || 0})` },
+              ...(workshopTabVisible
+                ? [{ id: 'workshop', label: t('workshop.tab', 'Workshop'), icon: Hammer }]
+                : []),
+            ].map(tab => {
+              const TabIcon = tab.icon || null;
+              return (
+                <MotionButton
+                  key={tab.id}
+                  onClick={() => {
+                    setActiveTab(tab.id);
+                    if (tab.id === 'sell' && sellTabStaleRef.current) {
+                      sellTabStaleRef.current = false;
+                      loadShop(shop?.merchant_type || selectedStoreType);
+                    }
+                  }}
+                  className={`px-3 py-1 rounded-lg text-xs font-semibold uppercase tracking-wider leading-snug inline-flex items-center gap-1 transition-colors ${
+                    activeTab === tab.id
+                      ? 'bg-fantasy-accent/20 text-fantasy-accent border border-fantasy-accent/40'
+                      : 'text-gray-400 hover:text-gray-200 hover:bg-gray-500/10'
+                  }`}
+                >
+                  {TabIcon && <TabIcon size={12} aria-hidden="true" />}
+                  <span>{tab.label}</span>
+                </MotionButton>
+              );
+            })}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -630,6 +803,8 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
               <div className="divide-y divide-fantasy-border/30">
                 {(shop?.sellable_items || []).map(item => {
                   const isSelling = busyKey === `sell:${item.id}`;
+                  const sellDesc =
+                    item.clean_effect || stripEnvelopeTags(item.description || item.effect || '');
                   return (
                     <div
                       key={item.id}
@@ -637,13 +812,13 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center flex-wrap gap-2">
-                          <span className="font-semibold text-sm text-gray-200 truncate">{item.name}</span>
+                          <span className="font-semibold text-sm text-gray-200 leading-snug">{item.name}</span>
                           <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-gray-500/15 text-gray-300 border border-fantasy-border/40 font-mono">
                             {item.item_type || 'Item'}
                           </span>
                         </div>
-                        {item.effect && !item.effect.startsWith('[') && (
-                          <p className="text-xs text-gray-400 mt-1 truncate">{item.effect}</p>
+                        {sellDesc && (
+                          <p className="text-xs text-gray-400 mt-1 leading-snug">{sellDesc}</p>
                         )}
                       </div>
 
@@ -666,6 +841,27 @@ const MerchantModal = ({ isOpen, onClose, session, user, onTransactionComplete, 
                 })}
               </div>
             )
+          ) : activeTab === 'workshop' && workshopTabVisible ? (
+            <WorkshopPanel
+              session={session}
+              user={user}
+              merchantType={shop?.merchant_type || selectedStoreType || ''}
+              scenarioKey={scenarioKey}
+              gold={shop?.gold ?? 0}
+              onSessionPatch={onSessionPatch}
+              onWorkshopComplete={(res) => {
+                setShop((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        gold: res?.gold ?? prev.gold,
+                      }
+                    : prev
+                );
+                sellTabStaleRef.current = true;
+                if (onTransactionComplete) onTransactionComplete();
+              }}
+            />
           ) : (
             (shop?.rumors || []).length === 0 ? (
               <p className="text-center py-10 text-xs text-gray-400 italic">{t('merchant.no_rumors', 'The merchant has no rumors to share right now.')}</p>

@@ -388,6 +388,20 @@ def ensure_story_quest_exists(session: dict) -> dict | None:
     If an existing Story Quest is a generic placeholder with 0 sub-objectives,
     or if no Story Quest exists at all, heals/creates it using the contextual
     generator to guarantee 3 progressive sub-quests and waypoints are always present."""
+    if isinstance(session, dict):
+        _extra = session.get("extra") if isinstance(session.get("extra"), dict) else {}
+        if not _extra and isinstance(session.get("extra_json"), str) and session["extra_json"].strip():
+            import json as _json_sq
+            try:
+                _parsed_sq = _json_sq.loads(session["extra_json"])
+                if isinstance(_parsed_sq, dict):
+                    _extra = _parsed_sq
+            except (TypeError, ValueError):
+                _extra = {}
+        _phase = str(session.get("campaign_phase") or _extra.get("campaign_phase") or "").strip().lower()
+        _hs_idle = bool(session.get("semester_arc_idle") or _extra.get("semester_arc_idle"))
+        if _phase == "chapter_aftermath" or _hs_idle:
+            return None
     session_id = session["id"]
     with db.ReadUnitOfWork():
         cur_ch = db.get_session_chapter(session_id) or 1

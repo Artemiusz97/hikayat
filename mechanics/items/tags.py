@@ -5,7 +5,11 @@ import copy
 HANDEDNESS = ["1H", "2H", "Versatile"]
 MASS = ["light", "medium", "heavy"]
 ATTACK_TYPES = ["slashing", "stabbing", "bludgeoning", "cleaving", "ranged", "channeling", "aoe"]
-DAMAGE_TYPES = ["physical", "fire", "shock", "ice", "poison", "holy", "dark", "ballistic", "energy", "explosive", "acid", "magical", "earth", "water", "wind"]
+DAMAGE_TYPES = [
+    "physical", "fire", "shock", "electric", "ice", "poison", "bio",
+    "holy", "dark", "ballistic", "energy", "explosive", "acid",
+    "magical", "arcane", "psychic", "earth", "water", "wind",
+]
 ARMOR_CLASSES = ["unarmored", "light", "medium", "heavy", "power_armor"]
 CLOTHING_STYLES = [
     "casual", "formal", "academic_uniform", "athletic", "cozy", "traditional",

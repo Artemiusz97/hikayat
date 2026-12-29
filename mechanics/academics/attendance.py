@@ -1,6 +1,7 @@
 """Pure Layer-2 academic session initialization, contextual prompts, class attendance, and missed-window sweep."""
 from __future__ import annotations
 
+import copy
 import json
 import sqlite3
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Set, Tuple
@@ -12,6 +13,8 @@ from content.scenario_data import (
 )
 from mechanics.characters.rosters import school_roster
 from mechanics.combat.status_effects import apply_classroom_effort_status
+from mechanics.items.consumables.effects import resolve_drink_academic_modifiers
+from mechanics.system.skill_check import get_status_check_bonus_pct
 from mechanics.world.calendar.calendar_engine import resolve_calendar_date
 from mechanics.world.presence.world_schedule import is_campus_node_or_location
 
@@ -408,6 +411,44 @@ def _parse_character_effects(char: Optional[Mapping[str, Any]]) -> List[Any]:
     return []
 
 
+def consume_study_fatigue_shield(status_effects: Sequence[Any]) -> Dict[str, Any]:
+    """Absorb 1 Study Fatigue when an active drink provides `study_fatigue_shield`, flipping it False."""
+    drink_mods = resolve_drink_academic_modifiers(status_effects)
+    if not drink_mods.get("has_study_fatigue_shield"):
+        return {"absorbed": False, "drink_name": None, "status_effects": list(status_effects)}
+
+    updated: List[Any] = []
+    consumed = False
+    drink_name = drink_mods.get("drink_name")
+    for entry in status_effects:
+        if not consumed and isinstance(entry, Mapping):
+            meta = entry.get("metadata") if isinstance(entry.get("metadata"), Mapping) else {}
+            mods = meta.get("modifiers") if isinstance(meta.get("modifiers"), Mapping) else {}
+            if bool(mods.get("study_fatigue_shield")):
+                cloned = copy.deepcopy(dict(entry))
+                cloned_meta = dict(cloned.get("metadata") or {})
+                cloned_mods = dict(cloned_meta.get("modifiers") or {})
+                cloned_mods["study_fatigue_shield"] = False
+                cloned_meta["modifiers"] = cloned_mods
+                cloned["metadata"] = cloned_meta
+                if drink_name is None:
+                    drink_name = str(
+                        cloned_meta.get("drink_name")
+                        or cloned_meta.get("item_name")
+                        or cloned.get("name")
+                        or "Drink"
+                    ).strip()
+                updated.append(cloned)
+                consumed = True
+                continue
+        updated.append(entry)
+    return {
+        "absorbed": consumed,
+        "drink_name": drink_name,
+        "status_effects": updated,
+    }
+
+
 def initialize_academic_session(
     session_id: int,
     scenario_key: str,
@@ -445,6 +486,33 @@ def initialize_academic_session(
         party_entries.append(entry)
 
     homeroom_classmates = _ensure_homeroom_classmates(sid, scenario_key)
+
+    if not db.is_in_readonly_uow():
+        try:
+            existing_staff = db.get_world_roster(
+                sid, workplace_node_id="loc_staff_room", include_legacy_rosters=False
+            )
+            has_roster_faculty = any(
+                str(r.get("staff_status") or "active").strip().lower() == "active"
+                and str(r.get("origin") or "").strip().lower() != "school_directory"
+                for r in existing_staff
+            )
+            has_legacy_faculty = any(
+                str(r.get("grade") or "").strip().lower() == "faculty"
+                for r in db.get_school_roster(sid)
+            )
+            if not has_roster_faculty and not has_legacy_faculty and db.get_world_node(sid, "loc_staff_room"):
+                from mechanics.world import ensure_venue_staff_seeded
+
+                ensure_venue_staff_seeded(
+                    sid,
+                    "loc_staff_room",
+                    scen_key=scenario_key,
+                    current_day=1,
+                    turn_number=int(turn_number),
+                )
+        except sqlite3.OperationalError:
+            pass
 
     if is_anomalous_high_school_scenario(scenario_key):
         sess_meta = db.get_session_meta(sid) or {}
@@ -919,49 +987,104 @@ def resolve_attend_class(
         mp_delta = 0
         now_abs_minute = ((max(1, int(current_day)) - 1) * 1440) + (int(new_minute) % 1440)
         if not is_excused and effort_key in ("extra", "daydream"):
-            status_res = apply_classroom_effort_status(existing_effects, effort_key, now_minute=now_abs_minute)
-            applied_tag = status_res.get("applied_tag")
-            hp_mp_restore_pct = float(status_res.get("hp_mp_restore_pct") or 0.0)
-            if char is not None and char.get("id"):
-                db.set_status_effects(
-                    uid,
-                    status_res["status_effects"],
-                    session_id=sid,
-                    character_id=int(char["id"]),
-                )
-                if hp_mp_restore_pct > 0.0:
-                    hp_delta = int(round(int(char.get("max_hp") or 0) * hp_mp_restore_pct))
-                    mp_delta = int(round(int(char.get("max_mp") or 0) * hp_mp_restore_pct))
-                    if hp_delta or mp_delta:
-                        db.apply_hp_mp_delta(
-                            uid,
-                            hp_delta=hp_delta,
-                            mp_delta=mp_delta,
-                            session_id=sid,
-                            character_id=int(char["id"]),
-                            char=char,
-                        )
-            if applied_tag:
-                applied_inst = next(
-                    (
-                        item
-                        for item in reversed(status_res["status_effects"])
-                        if isinstance(item, Mapping)
-                        and str(item.get("name") or "").strip().lower() == str(applied_tag).strip().lower()
-                    ),
-                    {},
-                )
-                inst_meta = _parse_json_dict(applied_inst.get("metadata"))
+            shield_res = (
+                consume_study_fatigue_shield(existing_effects)
+                if effort_key == "extra"
+                else {"absorbed": False, "drink_name": None, "status_effects": existing_effects}
+            )
+            if shield_res["absorbed"]:
+                if char is not None and char.get("id"):
+                    db.set_status_effects(
+                        uid,
+                        shield_res["status_effects"],
+                        session_id=sid,
+                        character_id=int(char["id"]),
+                    )
                 status_applied = {
-                    "name": applied_tag,
-                    "applied_at_minute": inst_meta.get("applied_at_minute", now_abs_minute),
-                    "expires_at_minute": inst_meta.get("expires_at_minute"),
-                    "duration_type": applied_inst.get("duration_type"),
-                    "remaining_duration": applied_inst.get("remaining_duration"),
-                    "hp_mp_restore_pct": hp_mp_restore_pct,
-                    "cleared_fatigued": bool(status_res.get("cleared_fatigued")),
-                    "instance": dict(applied_inst) if isinstance(applied_inst, Mapping) else {},
+                    "absorbed_by": shield_res.get("drink_name") or "Drink",
+                    "shield_consumed": True,
                 }
+            else:
+                from mechanics.attributes import evaluate_attribute_passives
+                from mechanics.combat.attributes import compute_effective_special_modifiers
+
+                _att_eq_items: List[Dict[str, Any]] = []
+                if char is not None:
+                    try:
+                        _att_eq_map = db.get_equipment(uid, char=char, session_id=sid) or {}
+                        _att_eq_items = [v for v in _att_eq_map.values() if isinstance(v, dict)]
+                    except sqlite3.OperationalError:
+                        _att_eq_items = []
+                _att_spec = compute_effective_special_modifiers(char or {}, _att_eq_items)
+                _att_eff = _att_spec.get("effective") or {}
+                _att_base = (char or {}).get("_base_stats") if isinstance((char or {}).get("_base_stats"), Mapping) else (_att_spec.get("base") or {})
+                _att_nc = evaluate_attribute_passives(_att_eff, _att_base, actor_role="player", is_non_combat=True)["non_combat_mods"]
+                _att_sf_dur_mult = float(_att_nc.get("study_fatigue_duration_mult", 1.0))
+                _att_burnout_immune = bool(_att_nc.get("study_fatigue_burnout_immune"))
+                _att_sf_cap_raw = int(_att_nc.get("study_fatigue_penalty_cap", -10))
+                _att_sf_cap: Optional[int] = _att_sf_cap_raw if _att_sf_cap_raw > -10 else None
+                status_res = apply_classroom_effort_status(
+                    existing_effects,
+                    effort_key,
+                    now_minute=now_abs_minute,
+                    duration_mult=_att_sf_dur_mult,
+                    burnout_immune=_att_burnout_immune,
+                )
+                applied_tag = status_res.get("applied_tag")
+                hp_mp_restore_pct = float(status_res.get("hp_mp_restore_pct") or 0.0)
+                if char is not None and char.get("id"):
+                    db.set_status_effects(
+                        uid,
+                        status_res["status_effects"],
+                        session_id=sid,
+                        character_id=int(char["id"]),
+                    )
+                    if hp_mp_restore_pct > 0.0:
+                        hp_delta = int(round(int(char.get("max_hp") or 0) * hp_mp_restore_pct))
+                        mp_delta = int(round(int(char.get("max_mp") or 0) * hp_mp_restore_pct))
+                        if hp_delta or mp_delta:
+                            db.apply_hp_mp_delta(
+                                uid,
+                                hp_delta=hp_delta,
+                                mp_delta=mp_delta,
+                                session_id=sid,
+                                character_id=int(char["id"]),
+                                char=char,
+                            )
+                if applied_tag:
+                    applied_inst = next(
+                        (
+                            item
+                            for item in reversed(status_res["status_effects"])
+                            if isinstance(item, Mapping)
+                            and str(item.get("name") or "").strip().lower() == str(applied_tag).strip().lower()
+                        ),
+                        {},
+                    )
+                    inst_meta = _parse_json_dict(applied_inst.get("metadata"))
+                    eq_items_study: List[Dict[str, Any]] = list(_att_eq_items)
+                    eff_fatigue_pct = (
+                        get_status_check_bonus_pct(
+                            status_res["status_effects"],
+                            "PER",
+                            equipped_items=eq_items_study,
+                            end_study_fatigue_cap=_att_sf_cap,
+                        )
+                        if str(applied_tag).strip().lower() == "study fatigue"
+                        else 0
+                    )
+                    status_applied = {
+                        "name": applied_tag,
+                        "applied_at_minute": inst_meta.get("applied_at_minute", now_abs_minute),
+                        "expires_at_minute": inst_meta.get("expires_at_minute"),
+                        "duration_type": applied_inst.get("duration_type"),
+                        "remaining_duration": applied_inst.get("remaining_duration"),
+                        "hp_mp_restore_pct": hp_mp_restore_pct,
+                        "cleared_fatigued": bool(status_res.get("cleared_fatigued")),
+                        "study_focus_active": bool(eff_fatigue_pct > -10 and str(applied_tag).strip().lower() == "study fatigue"),
+                        "effective_study_fatigue_pct": eff_fatigue_pct,
+                        "instance": dict(applied_inst) if isinstance(applied_inst, Mapping) else {},
+                    }
 
         xp_gained = int(ACADEMIC_XP.get(effort_key, 0))
         levels_gained: List[Any] = []
@@ -1112,8 +1235,9 @@ def resolve_attend_class(
                 "xp_gained": xp_gained,
                 "prev_minute": cur_min,
                 "new_minute": new_minute,
-                "status_applied_tag": status_applied["name"] if status_applied else None,
-                "expires_at_minute": status_applied["expires_at_minute"] if status_applied else None,
+                "status_applied_tag": status_applied.get("name") if status_applied else None,
+                "expires_at_minute": status_applied.get("expires_at_minute") if status_applied else None,
+                "shield_absorbed_by": status_applied.get("absorbed_by") if status_applied else None,
                 "excused_passes_left": excused_passes_left,
                 "coop_mode": coop_low,
                 "waived_partners": waived_partners,

@@ -1,15 +1,15 @@
 from __future__ import annotations
 """
-Campus Directory, Town Roster & Student Part-Time Shift Mechanics for Hikayat.
+Campus Student Directory & Student Part-Time Shift Mechanics for Hikayat.
 
-Generates and manages a persistent 88-character High School & Town directory:
-1. Faculty & Campus Staff (16 characters): Subject teachers, coach, nurse, librarian, principal, vice-principal, counselor, chef, custodian.
-2. Homeroom Peers (16 characters): Immediate classmates across high school cliques.
-3. Upperclassmen & Underclassmen (32 characters: 16 Seniors/Juniors + 16 Sophomores/Freshmen) across clubs.
-4. Town Commercial, Civic & Youth Peers (24 characters via `town_roster.py`): Shopkeepers, clerks, police, bus driver, commuters, and 4 contact-eligible out-of-school Youth Peers.
-5. Family & Sibling Web: 8 campus sibling lineages + 4 cross-town family kinship ties.
+Generates and manages a persistent student-only High School directory:
+1. Homeroom Peers (16 characters): Immediate classmates across high school cliques.
+2. Upperclassmen (24 characters: 12 Seniors `4-A` + 12 Juniors `3-B`) across clubs.
+3. Underclassmen (24 characters: 12 Sophomores `2-A` + 12 Freshmen `1-A`) across clubs.
+4. Optional NSFW Secret Society (5 dedicated Salon students layered on top for `nsfw_*` -> 69).
+5. Family & Sibling Web: 8 campus sibling lineages spanning all 5 classes.
 6. Student Part-Time Shifts: 6 campus students work alternating after-school & weekend shifts behind town counters.
-7. Just-In-Time Facility Queries & Progressive Hydration: Supplies schedule-aware local residents without prompt bloat.
+7. Faculty/Staff live in `world_roster` (`loc_staff_room` venue slots); `FACULTY_TEMPLATES` is kept read-only for legacy fallback.
 """
 import hashlib
 import random
@@ -212,13 +212,21 @@ UPPERCLASSMEN_TEMPLATES = [
     {"role": "Robotics Senior Lead", "grade": "Senior", "club": "Science & Robotics Club", "facility": "{school_name} ➔ Chemistry & Science Lab ➔ Lab Workbenches", "summary": "Brilliant mechanical builder preparing an automated prototype for nationals."},
     {"role": "Drama Senior Director", "grade": "Senior", "club": "Arts & Drama Society", "facility": "Campus Auditorium & Drama Theater ➔ Main Auditorium Stage & Orchestra Pit", "summary": "Demanding director with an eye for stage lighting and theatrical blocking."},
     {"role": "Botanical Club President", "grade": "Senior", "club": "Gardening & Botany Club", "facility": "{commons_name} ➔ Botanical Glasshouse ➔ Tropical Atrium Walk", "summary": "Serene senior horticulturist who cross-breeds rare orchids and brews calming mint infusions for stressed clubmates."},
+    {"role": "Orchestra Concertmaster", "grade": "Senior", "club": "Arts & Music Wing", "facility": "{arts_name} ➔ Old East Wing Music Room ➔ Upright Piano Alcove", "summary": "Poised senior violinist who leads chamber rehearsals with exacting intonation and quiet perfectionism."},
+    {"role": "Esports Team Captain", "grade": "Senior", "club": "Esports & Gaming Club", "facility": "{arts_name} ➔ Esports & Gaming Clubroom", "summary": "Sharp-minded tactical shot-caller who drills competitive brackets and maintains the clubroom's custom rigs."},
+    {"role": "Senior Behind-Gym Delinquent Boss", "grade": "Senior", "club": "Gym Shed Delinquents", "facility": "{athletics_name} ➔ Behind Gym Storage Sheds", "summary": "Wry senior brawler who holds turf behind the gym storage sheds and settles rivalries with knuckles and blunt honor."},
     {"role": "Debate Team Captain", "grade": "Junior", "club": "Debate Society", "facility": "{school_name} ➔ School Library ➔ Study Tables", "summary": "Fast-talking rhetorician who can dismantle any argument in seconds."},
     {"role": "Cross-Country Runner", "grade": "Junior", "club": "Track & Field Club", "facility": "{athletics_name} ➔ Athletic Field ➔ Running Track", "summary": "Endurance runner known for pacing miles around the campus perimeter."},
     {"role": "Occult Mystery Investigator", "grade": "Junior", "club": "Occult & Mystery Club", "facility": "{arts_name} ➔ Old Storage Room 3-B", "summary": "Deeply fascinated by the academy's founding lore and ghost rumors."},
     {"role": "Boiler-Room Delinquent Lead", "grade": "Junior", "club": "Abandoned Wing Delinquents", "facility": "{abandoned_name} ➔ Abandoned Wing Boiler-Room Den", "summary": "Territorial street brawler who claims the rusted old-wing boiler den and trades contraband hardware."},
     {"role": "Varsity Basketball Guard", "grade": "Junior", "club": "Varsity Basketball Team", "facility": "{athletics_name} ➔ Main Gymnasium & Varsity Court", "summary": "Flashy playmaker with quick reflexes and an easygoing swagger."},
     {"role": "Student Hallway Monitor", "grade": "Junior", "club": "Student Council", "facility": "{school_name} ➔ School Hallways ➔ Outside the Classroom Door", "summary": "Diligent hall monitor who checks hall passes with earnest dedication."},
-    {"role": "Archery & Kendo Co-Captain", "grade": "Junior", "club": "Martial Arts & Kendo Club", "facility": "{athletics_name} ➔ Martial Arts Dojo ➔ Polished Hardwood Sparring Floor", "summary": "Composed traditionalist with posture like a drawn bowstring and an unshakeable sense of fair play."}
+    {"role": "Archery & Kendo Co-Captain", "grade": "Junior", "club": "Martial Arts & Kendo Club", "facility": "{athletics_name} ➔ Martial Arts Dojo ➔ Polished Hardwood Sparring Floor", "summary": "Composed traditionalist with posture like a drawn bowstring and an unshakeable sense of fair play."},
+    {"role": "Journalism Photo Editor", "grade": "Junior", "club": "Journalism & Media", "facility": "{arts_name} ➔ Campus Media & Broadcasting Room ➔ PA Announcement Console", "summary": "Quick-eyed junior photographer who carries a battered rangefinder everywhere and catches candid campus scoops."},
+    {"role": "Fine Arts Studio Mentor", "grade": "Junior", "club": "Fine Arts Guild", "facility": "{arts_name} ➔ Fine Arts Studio ➔ Easel & Canvas Circle", "summary": "Patient junior oil painter who guides underclassmen through figure studies and curates hallway gallery exhibits."},
+    {"role": "Esports Strategy Tactician", "grade": "Junior", "club": "Esports & Gaming Club", "facility": "{arts_name} ➔ Esports & Gaming Clubroom", "summary": "Frame-data obsessive tactician who logs replay spreadsheets and trains junior squads before regional qualifiers."},
+    {"role": "Backstage Lighting & Prop Coordinator", "grade": "Junior", "club": "Arts & Drama Society", "facility": "Campus Auditorium & Drama Theater ➔ Costume Wardrobe & Prop Quartermaster", "summary": "Headset-wearing backstage organizer who runs lighting cues, prop inventories, and opening-night timing without flinching."},
+    {"role": "Culinary Club Vice-Lead", "grade": "Junior", "club": "Culinary & Baking Circle", "facility": "{commons_name} ➔ Campus Dining Hall & Cafeteria ➔ Corner Booths", "summary": "Resourceful junior cook who organizes after-school bake sales and remembers every classmate's sweet tooth."}
 ]
 
 UNDERCLASSMEN_TEMPLATES = [
@@ -230,6 +238,10 @@ UNDERCLASSMEN_TEMPLATES = [
     {"role": "Courtyard Gossip Informant", "grade": "Sophomore", "club": "None", "facility": "{commons_name} ➔ Central Courtyard ➔ Vending Machines Area", "summary": "Social butterfly who knows who is crushing on whom across all four grades."},
     {"role": "Sophomore Swim Relay Ace", "grade": "Sophomore", "club": "Swim & Dive Team", "facility": "{athletics_name} ➔ Swimming Pool Facility ➔ Starting Blocks", "summary": "Chlorine-scented sprint swimmer chasing the school's butterfly stroke record before junior year."},
     {"role": "Sophomore Occult Zine Writer", "grade": "Sophomore", "club": "Occult & Mystery Club", "facility": "{arts_name} ➔ Old Storage Room 3-B", "summary": "Publishes photocopied supernatural zines cataloging eerie footsteps and urban legends around town."},
+    {"role": "Journalism Broadcast Producer", "grade": "Sophomore", "club": "Journalism & Media", "facility": "{arts_name} ➔ Campus Media & Broadcasting Room ➔ PA Announcement Console", "summary": "Energetic sophomore producer who cues lunchtime playlists and keeps the campus PA script running on time."},
+    {"role": "Gym Shed Lookout", "grade": "Sophomore", "club": "Gym Shed Delinquents", "facility": "{athletics_name} ➔ Behind Gym Storage Sheds", "summary": "Restless sophomore truant who whistles warnings from the gym shed corners whenever hall monitors approach."},
+    {"role": "Debate Research Aide", "grade": "Sophomore", "club": "Debate Society", "facility": "{school_name} ➔ School Library ➔ Study Tables", "summary": "Methodical sophomore debater who indexes policy briefs and quietly slips counterarguments to upperclassmen mid-round."},
+    {"role": "Botanical Glasshouse Steward", "grade": "Sophomore", "club": "Gardening & Botany Club", "facility": "{commons_name} ➔ Botanical Glasshouse ➔ Potting & Seed Bench", "summary": "Gentle sophomore caretaker who monitors humidity gauges and rescues wilting corridor planters."},
     {"role": "Abandoned Wing Truant Delinquent", "grade": "Freshman", "club": "Abandoned Wing Delinquents", "facility": "{abandoned_name} ➔ Abandoned Wing Boiler-Room Den", "summary": "Defiant freshman brawler loyal to the abandoned-wing gang and fiercest rival of the gym-shed crew."},
     {"role": "Freshman Transfer Student", "grade": "Freshman", "club": "None", "facility": "{school_name} ➔ Entrance Foyer & Shoe Lockers ➔ Shoe Lockers", "summary": "Still learning their way around the campus and locker bays."},
     {"role": "Band Clarinetist", "grade": "Freshman", "club": "Arts & Music Wing", "facility": "{arts_name} ➔ Old East Wing Music Room ➔ Velvet Lounge Couch", "summary": "Diligent musician practicing scales during morning homeroom."},
@@ -237,7 +249,11 @@ UNDERCLASSMEN_TEMPLATES = [
     {"role": "Freshman Cub Reporter", "grade": "Freshman", "club": "Journalism & Media", "facility": "{commons_name} ➔ Central Courtyard ➔ Old Cherry Tree", "summary": "Eagerly notebook-in-hand, interviewing students about campus life."},
     {"role": "Library Page Assistant", "grade": "Freshman", "club": "Library Archives", "facility": "{school_name} ➔ School Library ➔ Book Aisles", "summary": "Shelves returned books and knows the quietest study spots in the library."},
     {"role": "Freshman Fine Arts Prodigy", "grade": "Freshman", "club": "Fine Arts Guild", "facility": "{arts_name} ➔ Fine Arts Studio ➔ Easel & Canvas Circle", "summary": "Quietly intense oil painter with cobalt-blue smudges on their sleeves and startling visual memory."},
-    {"role": "Freshman Tennis & Badminton Rookie", "grade": "Freshman", "club": "Varsity Basketball & Court Club", "facility": "{athletics_name} ➔ Main Gymnasium & Varsity Court", "summary": "Cheerful racket-sport rookie with blister-taped palms who volunteers to gather stray shuttlecocks after practice."}
+    {"role": "Freshman Tennis & Badminton Rookie", "grade": "Freshman", "club": "Varsity Basketball & Court Club", "facility": "{athletics_name} ➔ Main Gymnasium & Varsity Court", "summary": "Cheerful racket-sport rookie with blister-taped palms who volunteers to gather stray shuttlecocks after practice."},
+    {"role": "Freshman Student Council Page", "grade": "Freshman", "club": "Student Council", "facility": "Student Council Office ➔ Executive Council Chamber", "summary": "Earnest first-year runner who delivers club budget notices and keeps bulletin-board pins neatly sorted."},
+    {"role": "Freshman Occult Chronicler", "grade": "Freshman", "club": "Occult & Mystery Club", "facility": "{arts_name} ➔ Old Storage Room 3-B", "summary": "Wide-eyed first-year folklore buff cataloging old yearbook anomalies and odd stairwell acoustics."},
+    {"role": "Freshman Stagehand Apprentice", "grade": "Freshman", "club": "Arts & Drama Society", "facility": "Campus Auditorium & Drama Theater ➔ Costume Wardrobe & Prop Quartermaster", "summary": "Handy first-year crew member who coils audio cables and patches painted theater flats after classes."},
+    {"role": "Freshman Track & Field Rookie", "grade": "Freshman", "club": "Track & Field Club", "facility": "{athletics_name} ➔ Athletic Field ➔ Running Track", "summary": "Determined first-year distance runner chasing the club's qualifying lap times before autumn meets."}
 ]
 
 NSFW_FACTION_TEMPLATES = [
@@ -493,14 +509,14 @@ def _resolve_sibling_relation(m1_grade: str, m1_gender: str, m2_grade: str) -> s
 
 def generate_campus_directory(session_id: int, scen_key: str = "high_school_drama", player_gender: str = "") -> List[Dict[str, Any]]:
     """
-    Generates a full 88-character persistent High School & Town directory:
-    - 16 Faculty & Campus Staff
-    - 16 Homeroom Classmates
-    - 16 Upperclassmen (Seniors & Juniors)
-    - 16 Underclassmen (Sophomores & Freshmen)
-    - 24 Townspeople (20 Adult Commercial/Civic/Commuter Citizens + 4 Contact-Eligible Youth Peers)
-    - 8 Campus Sibling connections across grades + 4 Cross-Town Family Kinship ties
+    Generates a persistent student-only High School directory (`64` SFW, `69` NSFW):
+    - 16 Homeroom Classmates (Junior homeroom seats)
+    - 24 Upperclassmen (12 Seniors `4-A` + 12 Juniors `3-B`)
+    - 24 Underclassmen (12 Sophomores `2-A` + 12 Freshmen `1-A`)
+    - +5 NSFW Secret Society Salon students layered on top in `nsfw_*` scenarios
+    - 8 Campus Sibling connections spanning all 5 classes
     - 6 Student Part-Time Shift assignments behind town commercial counters
+    Faculty/staff are seeded into `world_roster` (`loc_staff_room`), never `school_directory`.
     """
     from mechanics.world.locations import (
         get_session_school_name,
@@ -512,7 +528,6 @@ def generate_campus_directory(session_id: int, scen_key: str = "high_school_dram
     )
     from mechanics.characters.rosters.town_roster import (
         assign_student_part_time_shifts,
-        generate_town_roster,
         get_town_format_kwargs,
     )
     school_name = get_session_school_name(session_id, scen_key) or "Main Academy Campus"
@@ -572,67 +587,7 @@ def generate_campus_directory(session_id: int, scen_key: str = "high_school_dram
         for s_name in sibling_surnames
     }
 
-    # 1. Faculty & Staff (16)
-    for idx, f_tmpl in enumerate(FACULTY_TEMPLATES):
-        g = ("female" if (idx % 3 != 2) else "male") if skew_female else f_tmpl["gender"]
-        f_role = f_tmpl["role"]
-        if "Chemistry" in f_role:
-            title_prefix = "Dr."
-        elif "Coach" in f_role:
-            title_prefix = "Coach"
-        elif "Nurse" in f_role:
-            title_prefix = "Nurse"
-        elif "Vice-Principal" in f_role or "Dean" in f_role:
-            title_prefix = "Dean"
-        elif "Principal" in f_role:
-            title_prefix = "Principal"
-        elif "Chef" in f_role:
-            title_prefix = "Chef"
-        elif "Foreign" in f_role:
-            title_prefix = "Madame"
-        else:
-            title_prefix = "Mr." if g == "male" else "Ms."
-        fac_cult = "french" if "Madame" in title_prefix else None
-
-        full_name = ""
-        for attempt in range(25):
-            cand = namegen.generate_person_name(scen_key, gender=g, culture=fac_cult, seed=seed_val + idx * 7 + attempt * 101)
-            full_cand = f"{title_prefix} {cand}".strip()
-            if full_cand.lower() not in used_names:
-                full_name = full_cand
-                used_names.add(full_name.lower())
-                break
-        if not full_name:
-            full_name = f"{title_prefix} Faculty {idx + 1}"
-            used_names.add(full_name.lower())
-
-        formal_title = namegen.format_formal_title(title_prefix, full_name)
-
-        twists = FACULTY_TWISTS.get(f_tmpl["role"], ["Methodical and observant in the classroom."])
-        twist = twists[(seed_val + idx * 5) % len(twists)]
-        personality = f"{f_tmpl['personality_summary']} Contradiction: {twist}"
-
-        fac_race = normalize_race("", scen_key, seed=f"{session_id}:faculty:{full_name.lower()}")
-
-        directory.append({
-            "session_id": session_id,
-            "npc_id": full_name.lower().replace(" ", "_").replace(".", ""),
-            "name": full_name,
-            "formal_title": formal_title,
-            "gender": g,
-            "race": fac_race,
-            "role": f_tmpl["role"],
-            "grade": f_tmpl["grade"],
-            "club": f_tmpl["club"],
-            "clique": f_tmpl["clique"],
-            "primary_facility": f_tmpl["primary_facility"].format(**fmt_kwargs),
-            "secondary_facility": f_tmpl.get("secondary_facility", "").format(**fmt_kwargs),
-            "sibling_name": "",
-            "personality_summary": personality,
-            "is_hydrated": 0
-        })
-
-    # 2. Homeroom Classmates (16)
+    # 1. Homeroom Classmates (16)
     homeroom_fac = f"{school_name} ➔ {classroom_name} ➔ Student Desks Cluster"
     secondary_courtyard = f"{commons_name} ➔ Central Courtyard ➔ Courtyard Fountain"
     for idx, h_tmpl in enumerate(HOMEROOM_TEMPLATES):
@@ -692,13 +647,14 @@ def generate_campus_directory(session_id: int, scen_key: str = "high_school_dram
             "is_hydrated": 0
         })
 
-    # 3. Upperclassmen (16)
+    # 2. Upperclassmen (24: 12 Seniors 4-A + 12 Juniors 3-B)
+    upper_sibling_lineage = {0: 4, 1: 5, 12: 6, 13: 7}
     for idx, u_tmpl in enumerate(UPPERCLASSMEN_TEMPLATES):
         is_female = ((idx + 1) % 3 != 2) if skew_female else ((idx + 1) % 2 == 1)
         g = "female" if is_female else "male"
 
-        if idx < 4:
-            last = sibling_surnames[idx + 4]  # lineages 4..7
+        if idx in upper_sibling_lineage:
+            last = sibling_surnames[upper_sibling_lineage[idx]]
             fam_pat = None if last.lower() in namegen._INDONESIAN_NON_PATRONYMIC_SURNAMES else (sum(ord(ch) for ch in f"{session_id}:{last.lower()}") % 2 == 0)
             full_name = ""
             for attempt in range(25):
@@ -749,14 +705,15 @@ def generate_campus_directory(session_id: int, scen_key: str = "high_school_dram
             "is_hydrated": 0
         })
 
-    # 4. Underclassmen (16)
+    # 3. Underclassmen (24: 12 Sophomores 2-A + 12 Freshmen 1-A)
+    under_sibling_lineage = {0: 0, 1: 1, 2: 4, 3: 6, 12: 2, 13: 3, 14: 5, 15: 7}
     for idx, un_tmpl in enumerate(UNDERCLASSMEN_TEMPLATES):
         is_female = (idx % 3 != 2) if skew_female else (idx % 2 == 0)
         g = "female" if is_female else "male"
 
-        # Link first 8 freshmen/sophomores as younger siblings to family lineages 0..7
-        if idx < 8:
-            last = sibling_surnames[idx]
+        # Link 4 sophomores and 4 freshmen as siblings to family lineages 0..7 across all 5 classes
+        if idx in under_sibling_lineage:
+            last = sibling_surnames[under_sibling_lineage[idx]]
             fam_pat = None if last.lower() in namegen._INDONESIAN_NON_PATRONYMIC_SURNAMES else (sum(ord(ch) for ch in f"{session_id}:{last.lower()}") % 2 == 0)
             full_name = ""
             for attempt in range(25):
@@ -807,17 +764,18 @@ def generate_campus_directory(session_id: int, scen_key: str = "high_school_dram
             "is_hydrated": 0
         })
 
-    # 5. Link 8 Designated Campus Sibling Pairs
-    # Offsets: Faculty=16 (0..15), Homeroom=16 (16..31), Upperclassmen=16 (32..47), Underclassmen=16 (48..63)
+    # 4. Link 8 Designated Campus Sibling Pairs across all 5 classes
+    # Offsets: Homeroom=16 (0..15), Upperclassmen=24 (16..27 Senior, 28..39 Junior 3-B),
+    #          Underclassmen=24 (40..51 Sophomore 2-A, 52..63 Freshman 1-A)
     sibling_pairs = [
-        (16, 48, sibling_surnames[0]),  # Homeroom 0 <-> Underclassman 0
-        (17, 49, sibling_surnames[1]),  # Homeroom 1 <-> Underclassman 1
-        (18, 50, sibling_surnames[2]),  # Homeroom 2 <-> Underclassman 2
-        (19, 51, sibling_surnames[3]),  # Homeroom 3 <-> Underclassman 3
-        (32, 52, sibling_surnames[4]),  # Upperclassman 0 <-> Underclassman 4
-        (33, 53, sibling_surnames[5]),  # Upperclassman 1 <-> Underclassman 5
-        (34, 54, sibling_surnames[6]),  # Upperclassman 2 <-> Underclassman 6
-        (35, 55, sibling_surnames[7]),  # Upperclassman 3 <-> Underclassman 7
+        (0, 40, sibling_surnames[0]),   # Homeroom 0 <-> Sophomore 0
+        (1, 41, sibling_surnames[1]),   # Homeroom 1 <-> Sophomore 1
+        (2, 52, sibling_surnames[2]),   # Homeroom 2 <-> Freshman 0
+        (3, 53, sibling_surnames[3]),   # Homeroom 3 <-> Freshman 1
+        (16, 42, sibling_surnames[4]),  # Senior 0 <-> Sophomore 2
+        (17, 54, sibling_surnames[5]),  # Senior 1 <-> Freshman 2
+        (28, 43, sibling_surnames[6]),  # Junior 3-B 0 <-> Sophomore 3
+        (29, 55, sibling_surnames[7]),  # Junior 3-B 1 <-> Freshman 3
     ]
     for m1_idx, m2_idx, s_name in sibling_pairs:
         if m1_idx < len(directory) and m2_idx < len(directory):
@@ -877,30 +835,18 @@ def generate_campus_directory(session_id: int, scen_key: str = "high_school_dram
                 "is_hydrated": 0,
             })
 
-    # 6. Assign 6 Alternating Student Part-Time Shifts & Append Town Characters
+    # 5. Assign 6 Alternating Student Part-Time Shifts (town citizens live in world_roster venue slots)
     town_fmt = get_town_format_kwargs(session_id, scen_key)
     assign_student_part_time_shifts(directory, town_fmt, scen_key=scen_key)
-    town_entries = generate_town_roster(
-        session_id=session_id,
-        scen_key=scen_key,
-        used_names=used_names,
-        sibling_surnames=sibling_surnames,
-        family_races=family_races,
-        campus_directory=directory,
-        fmt_kwargs=town_fmt,
-        player_gender=player_gender,
-    )
-    directory.extend(town_entries)
 
     return directory
 
 
 def ensure_school_directory_exists(session: int | dict | str | None, player_gender: str = "") -> list[dict]:
     """
-    Ensures that the full Campus & Town directory is seeded for a high school session
-    (94 characters in SFW; 101 in NSFW), non-destructively backfilling older 50- or 88-character
-    save files with new Campus staff/students, student part-time shifts, Town proprietors,
-    and the `loc_city_square` spatial hub.
+    Ensures that the student-only High School directory is seeded for a high school session
+    (`64` students in SFW; `69` in NSFW), leaving legacy pre-existing rows intact and never
+    seeding faculty or `town_roster.py` into `school_directory` for new campaigns.
     """
     if not session:
         return []
@@ -928,7 +874,6 @@ def ensure_school_directory_exists(session: int | dict | str | None, player_gend
     from mechanics.characters.rosters.town_roster import (
         assign_student_part_time_shifts,
         ensure_high_school_transit_plaza_seeded,
-        get_expected_town_roster_count,
         get_town_format_kwargs,
     )
     from content import scenario_data
@@ -943,7 +888,7 @@ def ensure_school_directory_exists(session: int | dict | str | None, player_gend
     ensure_high_school_transit_plaza_seeded(sess_id, scen_key)
 
     expected_campus = 64 + (len(NSFW_FACTION_TEMPLATES) if scenario_data.is_nsfw_scenario(scen_key) else 0)
-    expected_total = expected_campus + get_expected_town_roster_count(scen_key)
+    expected_total = expected_campus
 
     existing = db.get_school_roster(sess_id)
     if not existing or len(existing) < 30:

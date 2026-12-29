@@ -36,6 +36,7 @@ from .presence.npc_schedule import (
     get_detailed_npc_time_phase,
 )
 from .venues.venue_seeder import (
+    assign_or_resolve_student_part_time_overlay,
     ensure_venue_staff_seeded,
     ensure_roaming_merchants_seeded,
     slot_fill_custom_action_role,
@@ -43,6 +44,9 @@ from .venues.venue_seeder import (
     heal_stale_civic_hq_staff,
     resolve_scene_merchant_ui_state,
     format_venue_crowd_flavor,
+)
+from .venues.zone_pool_seeder import (
+    ensure_zone_citizen_pool_seeded,
 )
 from .presence.presence_resolver import (
     resolve_node_presence,
@@ -82,6 +86,7 @@ __all__ = [
     "is_schedule_transition_imminent",
     "get_time_block_key",
     "get_detailed_npc_time_phase",
+    "assign_or_resolve_student_part_time_overlay",
     "ensure_venue_staff_seeded",
     "ensure_roaming_merchants_seeded",
     "slot_fill_custom_action_role",
@@ -89,6 +94,7 @@ __all__ = [
     "heal_stale_civic_hq_staff",
     "resolve_scene_merchant_ui_state",
     "format_venue_crowd_flavor",
+    "ensure_zone_citizen_pool_seeded",
     "resolve_node_presence",
     "check_doorbell_etiquette",
     "build_known_routine_payload",

@@ -3,26 +3,34 @@
     "id": "steampunk_airship_salon",
     "title": "Cloudline Airship Salon",
     "teaser": "Polished brass balustrades gleam above the cloud deck while inventors unveil bold clockwork marvels over tea.",
+    "preview_location": "Grand Passenger Salon & Dining Hall",
     "locales": {
       "pl": {
         "title": "Salon Sterowca nad Chmurami",
-        "teaser": "Polerowane mosiężne balustrady lśnią nad warstwą chmur, a wynalazcy przy herbacie prezentują śmiałe mechanizmy."
+        "teaser": "Polerowane mosiężne balustrady lśnią nad warstwą chmur, a wynalazcy przy herbacie prezentują śmiałe mechanizmy.",
+        "preview_location": "Wielki Salon Pasażerski"
       },
       "ms": {
         "title": "Salun Kapal Udara Diraja",
-        "teaser": "Susur tangan tembaga berkilau di atas lapisan awan sementara pencipta mempamerkan ciptaan mekanikal di ruang teh."
+        "teaser": "Susur tangan tembaga berkilau di atas lapisan awan sementara pencipta mempamerkan ciptaan mekanikal di ruang teh.",
+        "preview_location": "Salun Penumpang & Dewan Makan"
       },
       "de": {
         "title": "Luftschiff-Salon über den Wolken",
-        "teaser": "Polierte Messinggeländer glänzen über der Wolkendecke, während Erfinder beim Tee kühne Uhrwerke vorführen."
+        "teaser": "Polierte Messinggeländer glänzen über der Wolkendecke, während Erfinder beim Tee kühne Uhrwerke vorführen.",
+        "preview_location": "Großer Passagiersalon"
       },
       "zh": {
         "title": "云端飞艇沙龙",
-        "teaser": "抛光黄铜栏杆在云海之上泛着柔光，身穿铜饰礼服的发明家们正边品茶边展示争议发条装置。"
+        "teaser": "抛光黄铜栏杆在云海之上泛着柔光，身穿铜饰礼服的发明家们正边品茶边展示争议发条装置。",
+        "preview_location": "头等乘客沙龙与餐厅"
       }
     },
     "archetype": "hub_launchpad",
+    "location_node_id": "loc_passenger_salon",
     "starting_minute": 510,
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
     "hook": "at 08:30 AM in an aristocratic Victorian passenger airship lounge as brass-suited inventors demonstrate controversial clockwork contraptions",
     "suggested_location": "{session_airship} ➔ Grand Passenger Promenade & Staterooms ➔ Grand Passenger Salon & Dining Hall",
     "directive": "Open Hub Exploration: Opulent airship salon, eccentric inventors, social factions, notice ledger, and open choices.",
@@ -30,6 +38,22 @@
     "scheduled_roles": [
       "Aristocratic Investor",
       "Clockwork Automaton"
+    ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "investor",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Aristocratic Investor",
+        "memory_fact": "Raised a porcelain teacup while eyeing the humming brass prototype."
+      },
+      {
+        "source": "world_roster",
+        "role_hint": "automaton",
+        "stage_role": "room_bystander",
+        "fallback_role": "Clockwork Automaton",
+        "memory_fact": "Glided between salon tables bearing silver trays with mechanical precision."
+      }
     ],
     "initial_physical_state": {
       "posture": "standing",
@@ -42,41 +66,66 @@
     "starting_prop": {
       "name": "Brass Pocket Chronometer",
       "item_type": "tool",
+      "kind": "portable_prop",
       "effect": "A precision spring-wound clockwork chronometer that measures barometric altitude and pressure shifts"
     },
-    "visual_cues": "opulent Victorian salon, polished brass fittings, sunlight breaking across fluffy clouds through bay windows, whirring clockwork tea-servants"
+    "visual_cues": "opulent Victorian salon, polished brass fittings, bright morning light breaking across fluffy clouds through bay windows, whirring clockwork tea-servants"
   },
   {
     "id": "steampunk_railway_rotunda",
     "title": "Imperial Railway Concourse",
-    "teaser": "Morning sunbeams pierce billowing locomotive steam beneath soaring iron arches and a colossal timetable clock.",
+    "teaser": "Morning light pierces billowing locomotive steam beneath soaring iron arches and a colossal timetable clock.",
+    "preview_location": "Brass Ticket Rotunda & Concourse",
     "locales": {
       "pl": {
         "title": "Hala Cesarskiego Dworca",
-        "teaser": "Poranne promienie przebijają kłęby pary pod żelaznymi łukami i gigantycznym zegarem rozkładu jazdy."
+        "teaser": "Poranne światło przebija kłęby pary pod żelaznymi łukami i gigantycznym zegarem rozkładu jazdy.",
+        "preview_location": "Mosiężna Rotunda Biletowa"
       },
       "ms": {
         "title": "Balai Kereta Api Diraja",
-        "teaser": "Sinar matahari pagi menembusi kepulan wap lokomotif di bawah gerbang besi tinggi dan jam jadual gergasi."
+        "teaser": "Cahaya pagi menembusi kepulan wap lokomotif di bawah gerbang besi tinggi dan jam jadual gergasi.",
+        "preview_location": "Rotunda Tiket Tembaga"
       },
       "de": {
         "title": "Kaiserliche Bahnhofshalle",
-        "teaser": "Morgenlicht durchdringt weiße Dampfschwaden unter gewaltigen Eisenbögen und einer monumentalen Bahnhofsuhr."
+        "teaser": "Morgenlicht durchdringt weiße Dampfschwaden unter gewaltigen Eisenbögen und einer monumentalen Bahnhofsuhr.",
+        "preview_location": "Messing-Fahrkartenrotunde"
       },
       "zh": {
         "title": "帝国蒸汽车站大厅",
-        "teaser": "晨光穿透翻滚的白色蒸汽洒在铁骨穹顶与巨型机械时刻表下，蒸汽列车的鸣笛此起彼伏。"
+        "teaser": "晨光穿透翻滚的白色蒸汽洒在铁骨穹顶与巨型机械时刻表下，蒸汽列车的鸣笛此起彼伏。",
+        "preview_location": "黄铜售票圆厅"
       }
     },
     "archetype": "hub_launchpad",
+    "location_node_id": "sub_aero_concourse",
     "starting_minute": 600,
-    "hook": "at 10:00 AM on the cavernous grand concourse of the Imperial Railway Station as soaring iron arches catch morning sunbeams through billowing steam plumes",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "hook": "at 10:00 AM on the cavernous grand concourse of the Imperial Aerodrome Terminal as soaring iron arches catch morning light through billowing steam plumes",
     "suggested_location": "Grand Clockwork Aerodrome & City Center ➔ Airship Docking Terminal ➔ Brass Ticket Rotunda & Concourse",
-    "directive": "Open Hub Exploration: Bustling locomotive terminal, newsboys shouting headlines, guild dispatch boards, ticket counters, and lively travel choices.",
-    "focal_point": "Standing under the massive stained-glass timetable clock as steam trains hiss into the terminal",
+    "directive": "Open Hub Exploration: Bustling locomotive and airship terminal, newsboys shouting headlines, guild dispatch boards, ticket counters, and lively travel choices.",
+    "focal_point": "Standing under the massive stained-glass timetable clock as steam engines hiss into the terminal",
     "scheduled_roles": [
       "Station Master",
       "Automaton Porter"
+    ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "station master",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Station Master",
+        "memory_fact": "Checked departure chimes beneath the towering brass timetable clock."
+      },
+      {
+        "source": "world_roster",
+        "role_hint": "porter",
+        "stage_role": "room_bystander",
+        "fallback_role": "Automaton Porter",
+        "memory_fact": "Loaded riveted trunks past the brass ticket turnstiles."
+      }
     ],
     "initial_physical_state": {
       "posture": "standing",
@@ -88,35 +137,44 @@
     },
     "starting_prop": {
       "name": "First-Class Locomotive Ticket",
-      "item_type": "misc",
-      "effect": "A gold-embossed transit voucher granting priority boarding on trans-continental steam rail lines"
+      "item_type": "Key Item",
+      "kind": "key_item",
+      "effect": "A gold-embossed transit voucher granting priority boarding on trans-continental steam lines"
     },
-    "visual_cues": "vast arched iron railway station, billowing white steam plumes, golden morning sunlight beams, crowds in top hats and brass goggles"
+    "visual_cues": "vast arched iron railway station, billowing white steam plumes, golden morning indoor shafts, crowds in top hats and brass goggles"
   },
   {
     "id": "steampunk_boiler_rupture",
     "title": "Overpressured Engine Bay",
     "teaser": "A screaming steam valve ruptures across the shaking iron catwalk as pressure needles slam into the red.",
+    "preview_location": "Engine & Boiler Room",
     "locales": {
       "pl": {
         "title": "Awaria w Kotłowni Parowej",
-        "teaser": "Pęknięty zawór wysokiego ciśnienia wyje nad drżącym pomostem, a wskazówki manometrów wpadają na czerwone pole."
+        "teaser": "Pęknięty zawór wysokiego ciśnienia wyje nad drżącym pomostem, a wskazówki manometrów wpadają na czerwone pole.",
+        "preview_location": "Maszynownia i Kotłownia"
       },
       "ms": {
         "title": "Kebocoran Bilik Enjin Wap",
-        "teaser": "Injap stim bertekanan tinggi meletup di sepanjang laluan besi yang bergegar ketika tolok tekanan melonjak merah."
+        "teaser": "Injap stim bertekanan tinggi meletup di sepanjang laluan besi yang bergegar ketika tolok tekanan melonjak merah.",
+        "preview_location": "Bilik Enjin & Dandang"
       },
       "de": {
         "title": "Kesselbruch im Maschinenraum",
-        "teaser": "Ein kreischendes Dampfventil berstet über dem bebenden Eisensteg, während die Druckanzeigen tief ins Rote schnellen."
+        "teaser": "Ein kreischendes Dampfventil berstet über dem bebenden Eisensteg, während die Druckanzeigen tief ins Rote schnellen.",
+        "preview_location": "Maschinen- & Kesselraum"
       },
       "zh": {
         "title": "高压锅炉失控",
-        "teaser": "尖啸的蒸汽阀在震颤的铁桥旁爆裂，失控齿轮飞旋，所有压力表指针已逼近红区。"
+        "teaser": "尖啸的蒸汽阀在震颤的铁桥旁爆裂，失控齿轮飞旋，所有压力表指针已逼近红区。",
+        "preview_location": "主引擎与锅炉舱"
       }
     },
     "archetype": "in_media_res",
+    "location_node_id": "loc_airship_engine_room",
     "starting_minute": 1065,
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "weapon_or_prop",
     "hook": "at 05:45 PM inside a roaring clockwork engine bay as a high-pressure steam valve ruptures and loose gears spin out of control",
     "suggested_location": "{session_airship} ➔ Lower Engineering & Cargo Hold ➔ Engine & Boiler Room",
     "directive": "In Media Res: High-pressure industrial emergency, scalding steam, and urgent tactical choices (wrench pressure valve, vent steam chamber, emergency brake, rescue mechanic).",
@@ -125,6 +183,28 @@
       "Lead Stoker",
       "Chief Machinist"
     ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "chief machinist",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Chief Machinist",
+        "memory_fact": "Pointed straight at the screaming brass release valve over the roar of steam.",
+        "emotional_tone": "urgent"
+      }
+    ],
+    "tactical_setup": {
+      "mode": "tension_standoff",
+      "cover_prop": "iron pressure bulkhead",
+      "cover_tier": "heavy",
+      "non_lethal_default": false,
+      "threat_clock_delta": 0,
+      "round1_intel": {
+        "target_phrase": "bypass manifold wheel",
+        "title": "Pressure Check: Bypass Wheel",
+        "lead_text": "Spinning the crimson bypass manifold wheel vents scalding pressure away from the cracked boiler drum."
+      }
+    },
     "initial_physical_state": {
       "posture": "standing",
       "posture_qualifier": "bracing against the shaking iron catwalk",
@@ -136,6 +216,7 @@
     "starting_prop": {
       "name": "Heavy Brass Spanner",
       "item_type": "tool",
+      "kind": "portable_prop",
       "effect": "A heavy machinist wrench designed to torque high-pressure steam fittings or bludgeon rogue automata"
     },
     "visual_cues": "blinding white steam jet, red pressure gauge dials trembling at limit, glowing coal firebox, roaring mechanical boilers"
@@ -144,26 +225,34 @@
     "id": "steampunk_skypirate_boarding",
     "title": "Sky-Pirate Boarding",
     "teaser": "Iron grapples smash into mahogany deck railings against a copper sunset as masked raiders swing across the wind.",
+    "preview_location": "Panoramic Observation Deck",
     "locales": {
       "pl": {
         "title": "Abordaż Powietrznych Piratów",
-        "teaser": "Żelazne haki wbijają się w mahoniową relingę na tle miedzianego zachodu, gdy zamaskowani piraci wskakują na pokład."
+        "teaser": "Żelazne haki wbijają się w mahoniową relingę na tle miedzianego zachodu, gdy zamaskowani piraci wskakują na pokład.",
+        "preview_location": "Panoramiczny Pokład Widokowy"
       },
       "ms": {
         "title": "Serangan Lanun Langit",
-        "teaser": "Cangkuk besi menghentam pagar kayu mahogani berlatarkan senja tembaga apabila lanun bertopeng berayun naik ke dek."
+        "teaser": "Cangkuk besi menghentam pagar kayu mahogani berlatarkan senja tembaga apabila lanun bertopeng berayun naik ke dek.",
+        "preview_location": "Dek Tinjauan Panoramik"
       },
       "de": {
         "title": "Enterangriff der Luftpiraten",
-        "teaser": "Enterhaken krachen vor kupfernem Abendrot in die Mahagonireling, als maskierte Himmelspiraten an Bord schwingen."
+        "teaser": "Enterhaken krachen vor kupfernem Abendrot in die Mahagonireling, als maskierte Himmelspiraten an Bord schwingen.",
+        "preview_location": "Panorama-Aussichtsdeck"
       },
       "zh": {
         "title": "空贼登舰突袭",
-        "teaser": "铁爪抓钩砸进桃花心木甲板护栏，蒙面空贼正乘着狂风从晚霞天际荡绳杀来。"
+        "teaser": "铁爪抓钩砸进桃花心木甲板护栏，蒙面空贼正乘着狂风从晚霞天际荡绳杀来。",
+        "preview_location": "全景舰首观景甲板"
       }
     },
     "archetype": "in_media_res",
+    "location_node_id": "loc_observation_deck",
     "starting_minute": 1170,
+    "weather_policy": "live",
+    "holding_policy": "weapon_or_prop",
     "hook": "at 07:30 PM on the open observation deck of an airship as grappling hooks crash into the mahogany railings and masked sky-pirates swing aboard amid screaming wind",
     "suggested_location": "{session_airship} ➔ Upper Command & Observation Deck ➔ Panoramic Observation Deck",
     "directive": "In Media Res: High-altitude aerial boarding battle, gusting clouds, grappling cables, and urgent combat/counter-boarding choices.",
@@ -172,6 +261,38 @@
       "Airship Helmsman",
       "Sky-Pirate Raider"
     ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "helmsman",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Airship Helmsman",
+        "memory_fact": "Held the brass wheel steady while boarding grapples tore into the railings.",
+        "emotional_tone": "urgent"
+      }
+    ],
+    "tactical_setup": {
+      "mode": "active_skirmish",
+      "cover_prop": "coiled mooring locker",
+      "cover_tier": "heavy",
+      "non_lethal_default": false,
+      "threat_clock_delta": 1,
+      "round1_intel": {
+        "target_phrase": "Brass Gutter-Sniper",
+        "title": "Sightline Read: Brass Gutter-Sniper",
+        "lead_text": "Thick brass goggles blind the Brass Gutter-Sniper for crucial seconds after a bright magnesium flash."
+      },
+      "enemies": [
+        {
+          "template_hint": "Brass Gutter-Sniper",
+          "role_tier": "minion"
+        },
+        {
+          "template_hint": "Pneumatic Smasher",
+          "role_tier": "minion"
+        }
+      ]
+    },
     "initial_physical_state": {
       "posture": "crouching",
       "posture_qualifier": "behind the rope locker",
@@ -181,42 +302,80 @@
       "is_wet": 0
     },
     "starting_prop": {
-      "name": "Spring-Loaded Grapple Launcher",
-      "item_type": "tool",
-      "effect": "A compact wrist-mounted canister capable of firing fifty feet of wire rope to snag airship rigging"
+      "name": "Aether-Magnesium Flash Bomb",
+      "item_type": "consumable",
+      "kind": "quick_belt",
+      "effect": "A brass clockwork canister that bursts in blinding magnesium smoke to stagger airship boarders.",
+      "consumable_spec": {
+        "tier": 2,
+        "tactical_kind": "flashbang",
+        "purpose_tags": [
+          "throwable"
+        ],
+        "effect_tags": [
+          "flashbang",
+          "smoke"
+        ],
+        "damage": 22,
+        "inflict_status": [
+          "Blinded",
+          "Staggered"
+        ],
+        "cure_status": [],
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {}
+      }
     },
     "visual_cues": "sunset sky stained with copper and violet, wind howling through rigging, swinging iron grappling hooks, sparks from cutlass clashes"
   },
   {
     "id": "steampunk_clockwork_foundry",
-    "title": "Fogbound Clockwork Foundry",
+    "title": "Smogbound Clockwork Foundry",
     "teaser": "Lantern amber pierces thick coal smog before a dormant soot-caked foundry stirring with creaking sentinels.",
+    "preview_location": "Steam-Gantry Chassis Hall",
     "locales": {
       "pl": {
-        "title": "Spowita Mgłą Odlewnia Zegarów",
-        "teaser": "Bursztynowe światło latarni tnie gęsty smog przed uśpioną odlewnią, w której budzą się parowi wartownicy."
+        "title": "Spowita Smogiem Odlewnia Zegarów",
+        "teaser": "Bursztynowe światło latarni tnie gęsty smog przed uśpioną odlewnią, w której budzą się parowi wartownicy.",
+        "preview_location": "Hala Suwnic i Podwozi"
       },
       "ms": {
-        "title": "Kilang Jam Berkabut",
-        "teaser": "Cahaya lentera ambar menembusi kabut arang di hadapan kilang lama yang mula berkeriut dengan pengawal stim."
+        "title": "Kilang Jam Berkabut Asap",
+        "teaser": "Cahaya lentera ambar menembusi kabut arang di hadapan kilang lama yang mula berkeriut dengan pengawal stim.",
+        "preview_location": "Dewan Rangka Gantri Wap"
       },
       "de": {
-        "title": "Nebelverhangene Uhrwerkgießerei",
-        "teaser": "Bernsteinfarbenes Laternenlicht schneidet durch dichten Kohlendunst vor einer rußigen Gießerei voller erwachender Automaten."
+        "title": "Rauchverhangene Uhrwerkgießerei",
+        "teaser": "Bernsteinfarbenes Laternenlicht schneidet durch dichten Kohlendunst vor einer rußigen Gießerei voller erwachender Automaten.",
+        "preview_location": "Dampfkran-Fahrgestellhalle"
       },
       "zh": {
-        "title": "迷雾发条铸造厂",
-        "teaser": "提灯琥珀微光刺破浓重煤烟，前方沉睡的巨型齿轮墙后传来蒸汽哨兵苏醒的嘎吱声。"
+        "title": "煤烟发条铸造厂",
+        "teaser": "提灯琥珀微光刺破浓重煤烟，前方沉睡的巨型齿轮墙后传来蒸汽哨兵苏醒的嘎吱声。",
+        "preview_location": "蒸汽龙门车架大厅"
       }
     },
     "archetype": "delve_threshold",
+    "location_node_id": "sub_assembly_gantry",
     "starting_minute": 1320,
-    "hook": "at 10:00 PM at the foggy threshold of an abandoned clockwork foundry as automated steam sentinels creak back to life",
+    "weather_policy": "live",
+    "holding_policy": "weapon_or_prop",
+    "hook": "at 10:00 PM at the smog-draped threshold of an abandoned clockwork foundry as automated steam sentinels creak back to life",
     "suggested_location": "Underbelly Boiler Foundries ➔ Guild Clockwork Assembly Works ➔ Steam-Gantry Chassis Hall",
     "directive": "Delve Threshold: Victorian industrial ruin exploration, clockwork puzzle deciphering, oiling mechanisms, and gear preparation.",
     "focal_point": "Holding a brass gas lantern before the colossal dormant gear-wall",
     "scheduled_roles": [
       "Foundry Night Watchman"
+    ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "watchman",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Foundry Night Watchman",
+        "memory_fact": "Held up a gas lantern toward the stirring brass chassis hall."
+      }
     ],
     "initial_physical_state": {
       "posture": "standing",
@@ -229,7 +388,8 @@
     "starting_prop": {
       "name": "Brass Carbine Gas Lantern",
       "item_type": "tool",
-      "effect": "A shielded pressurized gas lamp that casts focused warm light through dense industrial fog and smoke"
+      "kind": "portable_prop",
+      "effect": "A shielded pressurized gas lamp that casts focused warm light through dense industrial smoke"
     },
     "visual_cues": "dense coal smog, shadowy industrial ironwork, massive dormant cogs covered in soot, warm amber lantern glow"
   },
@@ -237,32 +397,49 @@
     "id": "steampunk_waterworks_pump",
     "title": "Subterranean Waterworks Siphon",
     "teaser": "Dawn canal mist curls around colossal brass pistons and algae-slick stairs leading into the flooded pumps.",
+    "preview_location": "Locked Sluice-Gate Contraband Vault",
     "locales": {
       "pl": {
         "title": "Podziemna Przepompownia Kanałów",
-        "teaser": "Poranna mgła kanałowa wije się wokół ogromnych mosiężnych tłoków i krętych schodów w głąb zalanych pomp."
+        "teaser": "Poranna mgła kanałowa wije się wokół ogromnych mosiężnych tłoków i krętych schodów w głąb zalanych pomp.",
+        "preview_location": "Zamknięta Śluza Kontrabandy"
       },
       "ms": {
         "title": "Pam Air Bawah Tanah",
-        "teaser": "Kabus terusan subuh melingkari omboh tembaga gergasi dan tangga besi berputar menuju ruang pam banjir."
+        "teaser": "Kabus terusan subuh melingkari omboh tembaga gergasi dan tangga besi berputar menuju ruang pam banjir.",
+        "preview_location": "Bilik Kebal Pintu Air Terkunci"
       },
       "de": {
         "title": "Unterirdisches Pumpwerk",
-        "teaser": "Frühmorgendlicher Kanalnebel umspielt riesige Messingkolben und feuchte Wendeltreppen hinab ins geflutete Pumpwerk."
+        "teaser": "Frühmorgendlicher Kanaldunst umspielt riesige Messingkolben und feuchte Wendeltreppen hinab ins geflutete Pumpwerk.",
+        "preview_location": "Verschlossenes Schleusen-Gewölbe"
       },
       "zh": {
         "title": "地下运河水泵站",
-        "teaser": "清晨的幽绿运河雾气萦绕着巨型黄铜活塞与湿滑铁闸，螺旋铁梯通向深处泵房。"
+        "teaser": "清晨的幽绿运河水汽萦绕着巨型黄铜活塞与湿滑铁闸，螺旋铁梯通向深处泵房。",
+        "preview_location": "封锁水闸暗库"
       }
     },
     "archetype": "delve_threshold",
+    "location_node_id": "sub_siphon_stash",
     "starting_minute": 360,
-    "hook": "at 06:00 AM at the intake basin of a massive subterranean waterworks pump as green canal mist swirls around ancient brass pistons and iron sluices",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "weapon_or_prop",
+    "hook": "at 06:00 AM at the intake basin of a massive subterranean waterworks pump as pale canal vapor swirls around ancient brass pistons and iron sluices",
     "suggested_location": "Subterranean Canals & Alleys ➔ Hidden Waterway Pier ➔ Locked Sluice-Gate Contraband Vault",
     "directive": "Delve Threshold: Subterranean aqueduct investigation, inspecting pressure meters, checking chemical neutralizers, and descending into the siphon.",
     "focal_point": "Peering down the spiral iron stairwell into the flooded pump machinery",
     "scheduled_roles": [
       "Alchemical Canal Inspector"
+    ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "canal inspector",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Alchemical Canal Inspector",
+        "memory_fact": "Dipped litmus strips beside the locked brass sluice-gate vault."
+      }
     ],
     "initial_physical_state": {
       "posture": "standing",
@@ -270,13 +447,14 @@
       "holding": "glass phial of neutralizing salts",
       "stance": "Neutral",
       "composure": "composed",
-      "is_wet": 1
+      "is_wet": 0
     },
     "starting_prop": {
       "name": "Glass Phial of Neutralizing Salts",
       "item_type": "tool",
+      "kind": "portable_prop",
       "effect": "An alchemical compound that neutralizes toxic industrial runoff and clears murky waterways"
     },
-    "visual_cues": "early morning river fog, green algae on damp masonry, massive iron siphon pipes dripping into dark swirling canal waters"
+    "visual_cues": "dim early morning vapor inside vaulted canal chamber, green algae on damp masonry, massive iron siphon pipes dripping into dark swirling water"
   }
 ]

@@ -173,14 +173,14 @@
       "night",
       "dusk"
     ],
-    "primary_element": "aether",
+    "primary_element": "psychic",
     "offensive_element": null,
     "weaknesses": [
       "electric",
       "fire"
     ],
     "resistances": [
-      "aether",
+      "psychic",
       "ice"
     ],
     "immunities": [
@@ -1181,14 +1181,14 @@
       "night",
       "any"
     ],
-    "primary_element": "aether",
-    "offensive_element": "aether",
+    "primary_element": "dark",
+    "offensive_element": "dark",
     "weaknesses": [
       "electric",
       "fire"
     ],
     "resistances": [
-      "aether",
+      "dark",
       "water"
     ],
     "immunities": [
@@ -1324,14 +1324,14 @@
       "night",
       "any"
     ],
-    "primary_element": "aether",
-    "offensive_element": "aether",
+    "primary_element": "psychic",
+    "offensive_element": "psychic",
     "weaknesses": [
       "electric",
       "earth"
     ],
     "resistances": [
-      "aether",
+      "psychic",
       "fire"
     ],
     "immunities": [],
@@ -1368,7 +1368,7 @@
     ],
     "relic_gear_profile": {
       "slot": "Shield",
-      "element": "aether",
+      "element": "psychic",
       "display_name": "Ungaikyō Parallax Mirror"
     },
     "locales": {

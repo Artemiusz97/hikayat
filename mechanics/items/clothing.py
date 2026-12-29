@@ -1,10 +1,11 @@
 from __future__ import annotations
+from collections import Counter
 import random
 from types import MappingProxyType
-from typing import Dict, Any, Mapping, Optional
+from typing import Any, Dict, Mapping, Optional, Sequence
 
-from mechanics.items.tags import derive_clothing_tags, is_narrative_item
-from mechanics.items.envelope import extract_item_envelope, serialize_item
+from mechanics.items.tags import is_narrative_item
+from mechanics.items.envelope import extract_item_envelope
 
 # -----------------------------------------------------------------------------
 # CIVILIAN CLOTHING ARCHETYPES
@@ -168,6 +169,11 @@ CLOTHING_OUTER_TOPS: Dict[str, Dict[str, Any]] = {
         "social_modifiers": {"eva": 1, "water_res": 6},
         "social_flags": ["waterproof", "practical", "outerwear"]
     },
+    "winter_coat": {
+        "style": "outerwear",
+        "social_modifiers": {"cha": 1, "ice_res": 6},
+        "social_flags": ["warm", "insulated", "weatherproof", "outerwear"]
+    },
 }
 
 CLOTHING_TOPS: Mapping[str, Dict[str, Any]] = MappingProxyType({
@@ -323,6 +329,7 @@ SCENARIO_CLOTHING_AFFIXES: Dict[str, Dict[str, Any]] = {
             "trenchcoat": ["Ranger's Oilskin Trenchcoat", "Wayfarer's Long Coat", "Storm-Ward Greatcoat"],
             "cloak": ["Hooded Traveler's Cloak", "Emerald Forest Cloak", "Woolen Warden's Cloak"],
             "raincoat": ["Waxed Canvas Raincoat", "Oilskin Storm Slicker", "Repellent Travel Coat"],
+            "winter_coat": ["Fur-Trimmed Wool Coat", "Heavy Hearth Greatcoat", "Quilted Winter Mantle"],
             # Bottoms
             "trousers": ["Traveler's Breeches", "Linen Hose", "Leather-Trimmed Trousers"],
             "skirt": ["Layered Wool Skirt", "Embroidered Peasant Skirt", "Maiden's Long Skirt"],
@@ -378,6 +385,7 @@ SCENARIO_CLOTHING_AFFIXES: Dict[str, Dict[str, Any]] = {
             "trenchcoat": ["Detective's Belted Trenchcoat", "Smog-Resistant Overcoat", "Brass-Buttoned Trench"],
             "cloak": ["Victorian Opera Cloak", "Waxed Smog-Proof Cloak", "Coal-Fog Traveling Cloak"],
             "raincoat": ["Vulcanized Mackintosh Raincoat", "Oiled Canvas Slicker", "Waterproof Dock Coat"],
+            "winter_coat": ["Heavy Tweed Winter Coat", "Fur-Collared Aeronaut Coat", "Double-Breasted Wool Overcoat"],
             # Bottoms
             "trousers": ["Pinstripe Trousers", "Pleated Slacks", "Woolen Trousers"],
             "skirt": ["Bustle Skirt", "Pleated Tweed Skirt", "A-Line Long Skirt"],
@@ -433,6 +441,7 @@ SCENARIO_CLOTHING_AFFIXES: Dict[str, Dict[str, Any]] = {
             "trenchcoat": ["Neo-Noir Tech Trenchcoat", "Rain-Slick Cyber Trench", "Reflective Seam Longcoat"],
             "cloak": ["Stealth-Fiber Street Cloak", "Holo-Edge Nomad Cloak", "Draped Techwear Mantle"],
             "raincoat": ["Translucent Vinyl Raincoat", "Neon-Sealed Acid Slicker", "Waterproof Shell Coat"],
+            "winter_coat": ["Insulated Thermal Parka", "Padded Tech-Down Coat", "Heated Street Overcoat"],
             # Bottoms
             "trousers": ["Cargo Joggers", "Tech-Wear Trousers", "Tactical Chinos"],
             "skirt": ["Pleated Cyber-Skirt", "Holo-Fringe Skirt", "Neoprene Mini-Skirt"],
@@ -488,6 +497,7 @@ SCENARIO_CLOTHING_AFFIXES: Dict[str, Dict[str, Any]] = {
             "trenchcoat": ["Off-World Expedition Trench", "Station Officer Longcoat", "Weather-Sealed Trenchcoat"],
             "cloak": ["Solar-Reflective Travel Cloak", "Thermal Void-Weave Cloak", "Consular Shoulder Cloak"],
             "raincoat": ["Hydro-Repel Colony Raincoat", "Synthetic Storm Slicker", "Atmospheric Shell Coat"],
+            "winter_coat": ["Cryo-Thermal Field Parka", "Insulated Expedition Coat", "Zero-G Fleece Overcoat"],
             # Bottoms
             "trousers": ["Duty Uniform Trousers", "Fleet Creased Slacks", "Orbital Chinos"],
             "skirt": ["Federation Pleated Skirt", "Diplomatic A-Line Skirt", "Zero-G Magnetized Skirt"],
@@ -543,6 +553,7 @@ SCENARIO_CLOTHING_AFFIXES: Dict[str, Dict[str, Any]] = {
             "trenchcoat": ["Dust-Worn Drifter Trenchcoat", "Scavenger Canvas Trench", "Lead-Hemmed Longcoat"],
             "cloak": ["Tattered Ash-Storm Cloak", "Wasteland Burlap Cloak", "Patchwork Nomad Cloak"],
             "raincoat": ["Taped Plastic Raincoat", "Acid-Rain Rubber Slicker", "Salvaged Poncho Coat"],
+            "winter_coat": ["Quilted Shelter Parka", "Patched Fur Winter Coat", "Heavy Insulated Overcoat"],
             # Bottoms
             "trousers": ["Scavenged Dungarees", "Patched Canvas Trousers", "Ash-Stained Slacks"],
             "skirt": ["Tattered Rag Skirt", "Frayed Burlap Skirt", "Scrap-Hem Skirt"],
@@ -598,6 +609,7 @@ SCENARIO_CLOTHING_AFFIXES: Dict[str, Dict[str, Any]] = {
             "trenchcoat": ["Inquisitor's Black Trenchcoat", "Rain-Darkened Mourning Coat", "Hex-Lined Longcoat"],
             "cloak": ["Tattered Raven Cloak", "Graveyard Hooded Cloak", "Shadow-Spun Mantle"],
             "raincoat": ["Tarred Oilskin Raincoat", "Black Pitch Storm Coat", "Blight-Shedding Slicker"],
+            "winter_coat": ["Heavy Mourning Greatcoat", "Wolfskin Winter Overcoat", "Black-Wool Storm Coat"],
             # Bottoms
             "trousers": ["Scavenged Dungarees", "Patched Canvas Trousers", "Ash-Stained Slacks"],
             "skirt": ["Tattered Rag Skirt", "Frayed Peasant Skirt", "Scrap-Hem Skirt"],
@@ -657,6 +669,7 @@ SCENARIO_CLOTHING_AFFIXES: Dict[str, Dict[str, Any]] = {
             "trenchcoat": ["Campus Belted Trenchcoat", "Classic Tan School Trench", "Commuter Overcoat"],
             "cloak": ["Rainy-Day Poncho Cloak", "Drama Club Hooded Cloak", "Winter Wool Capelet"],
             "raincoat": ["Clear Vinyl School Raincoat", "Yellow Campus Slicker", "Waterproof Commuter Coat"],
+            "winter_coat": ["Heavy Wool Winter Coat", "Padded Campus Down Parka", "Duffle Winter Overcoat"],
             # Bottoms (Whitelisted School & Athletic Garments)
             "trousers": ["Pleated School Trousers", "School Uniform Trousers", "Navy Uniform Pants"],
             "skirt": ["Pleated Plaid Skirt", "A-Line School Uniform Skirt", "Classic Navy Pleated Skirt", "School Sailor Skirt"],
@@ -897,202 +910,42 @@ def generate_random_clothing(
     is_faculty: bool = False,
     is_nsfw: bool = False,
 ) -> Dict[str, Any]:
-    from mechanics.items.equipment.tables import (
-        LEGACY_TIER_TO_DUAL_AXIS,
-        derive_legacy_tier,
-        QUALITY_AFFINITY_BONUS,
-        QUALITY_NAMES,
-        ENCHANTMENT_NAMES,
-    )
+    from mechanics.items.equipment.tables import LEGACY_TIER_TO_DUAL_AXIS
     from mechanics.items.equipment.metadata import (
-        roll_quality_tier,
+        canonicalize_enchantment_tier,
+        canonicalize_quality_tier,
         roll_enchantment_tier,
+        roll_quality_tier,
     )
-
-    scen_key = normalize_clothing_scenario(scenario)
-    affix_data = SCENARIO_CLOTHING_AFFIXES.get(scen_key, SCENARIO_CLOTHING_AFFIXES["fantasy"])
-    is_male = str(gender or "").strip().lower() == "male"
-    is_female = str(gender or "").strip().lower() == "female"
-    has_tail = is_tailed_race(race)
+    from mechanics.items.synthesizer import synthesize_clothing, wrap_metadata_as_item
 
     if tier in (1, 2, 3) and (not quality_tier or not enchantment_tier):
-        def_q, def_e = LEGACY_TIER_TO_DUAL_AXIS.get(tier, ("regular", "none"))
-        q_tier = quality_tier or def_q
-        e_tier = enchantment_tier or def_e
+        def_q, def_e = LEGACY_TIER_TO_DUAL_AXIS.get(tier, ("standard", "none"))
+        q_tier = canonicalize_quality_tier(quality_tier or def_q)
+        e_tier = canonicalize_enchantment_tier(enchantment_tier or def_e)
     else:
-        q_tier = quality_tier or roll_quality_tier()
-        e_tier = enchantment_tier or ("none" if scen_key == "high_school" else roll_enchantment_tier())
+        q_tier = canonicalize_quality_tier(quality_tier) if quality_tier else roll_quality_tier()
+        e_tier = (
+            canonicalize_enchantment_tier(enchantment_tier)
+            if enchantment_tier
+            else roll_enchantment_tier(scenario=scenario)
+        )
 
-    item_tier = tier if tier in (1, 2, 3) else derive_legacy_tier(q_tier, e_tier)
-
-    chosen_archetype = archetype
-    if slot == "Outer Top":
-        if chosen_archetype not in CLOTHING_OUTER_TOPS or (scen_key != "high_school" and chosen_archetype in SCHOOL_EXCLUSIVE_ARCHETYPES):
-            if scen_key == "high_school":
-                if is_faculty:
-                    chosen_archetype = random.choice(["blazer", "school_vest", "cardigan"])
-                else:
-                    chosen_archetype = random.choice([
-                        "blazer", "cardigan", "school_vest", "jacket", "hoodie", "duster_coat", "trenchcoat", "raincoat"
-                    ])
-            else:
-                chosen_archetype = random.choice(NON_SCHOOL_CLOTHING_OUTER_TOPS)
-        base_data = CLOTHING_OUTER_TOPS[chosen_archetype]
-    elif slot == "Inner Top":
-        if chosen_archetype not in CLOTHING_INNER_TOPS or (scen_key != "high_school" and chosen_archetype in SCHOOL_EXCLUSIVE_ARCHETYPES):
-            if scen_key == "high_school":
-                if is_faculty:
-                    chosen_archetype = random.choice(["blouse", "casual_shirt", "sweater"])
-                elif (is_nsfw or allow_revealing) and random.random() < 0.40 and not is_male:
-                    chosen_archetype = random.choice(["cropped_uniform_top", "unbuttoned_blouse"])
-                else:
-                    chosen_archetype = random.choice([
-                        "school_uniform_top", "casual_shirt", "blouse", "sweater", "undershirt"
-                    ])
-            else:
-                pool = [k for k in NON_SCHOOL_CLOTHING_INNER_TOPS if not (is_male and k == "dress")]
-                chosen_archetype = random.choice(pool)
-        elif is_male and chosen_archetype == "dress":
-            chosen_archetype = "tunic"
-        base_data = CLOTHING_INNER_TOPS[chosen_archetype]
-    elif slot == "Top":
-        if chosen_archetype not in CLOTHING_TOPS or (scen_key != "high_school" and chosen_archetype in SCHOOL_EXCLUSIVE_ARCHETYPES):
-            if scen_key == "high_school":
-                if is_faculty:
-                    chosen_archetype = random.choice(["blazer", "school_vest", "cardigan"]) if is_male else random.choice(["blazer", "blouse", "cardigan"])
-                elif (is_nsfw or allow_revealing) and random.random() < 0.40 and not is_male:
-                    chosen_archetype = random.choice(["cropped_uniform_top", "unbuttoned_blouse"])
-                else:
-                    chosen_archetype = random.choice([
-                        "school_uniform_top", "blazer", "sweater", "waistcoat", "blouse", "cardigan", "school_vest"
-                    ])
-            else:
-                pool = [k for k in NON_SCHOOL_CLOTHING_TOPS if not (is_male and k == "dress")]
-                chosen_archetype = random.choice(pool)
-        base_data = CLOTHING_TOPS[chosen_archetype]
-    else:
-        if chosen_archetype not in CLOTHING_BOTTOMS or (scen_key != "high_school" and chosen_archetype in SCHOOL_EXCLUSIVE_ARCHETYPES):
-            if scen_key == "high_school":
-                if is_faculty:
-                    chosen_archetype = random.choice(["trousers", "slacks"]) if is_male else random.choice(["slacks", "skirt"])
-                elif (is_nsfw or allow_revealing) and random.random() < 0.40 and is_female:
-                    chosen_archetype = "micro_pleated_skirt"
-                elif is_female:
-                    chosen_archetype = random.choice(["skirt", "slacks", "trousers"])
-                else:
-                    chosen_archetype = random.choice(["trousers", "slacks"])
-            else:
-                chosen_archetype = random.choice(NON_SCHOOL_CLOTHING_BOTTOMS)
-                if is_male and chosen_archetype in ("skirt", "micro_pleated_skirt"):
-                    chosen_archetype = random.choice(["trousers", "slacks"])
-        elif is_male and chosen_archetype in ("skirt", "micro_pleated_skirt"):
-            chosen_archetype = "trousers"
-        base_data = CLOTHING_BOTTOMS[chosen_archetype]
-
-    # Resolve genre-specific base garment name
-    genre_names = affix_data.get("archetype_names", {}).get(chosen_archetype)
-    if genre_names:
-        base_name = random.choice(genre_names)
-    else:
-        base_name = chosen_archetype.replace('_', ' ').title()
-
-    # Calculate modifiers: standard regular clothes give at most +1 to SPECIAL stats (strictly CHA or PER).
-    # NON-ARMOR WEARABLES DO NOT GRANT DT (base_dt: 0, type_dt: {}).
-    mods = dict(base_data["social_modifiers"])
-    tier_name = TIER_NAMES.get(item_tier, "Standard")
-    prefixes = affix_data.get("prefixes", {})
-    suffixes = affix_data.get("suffixes", {})
-
-    if item_tier == 2:
-        mods["eva"] = mods.get("eva", 0) + 1
-        if "cha" in mods and mods["cha"] > 0:
-            mods["cha"] = 1
-        if "per" in mods and mods["per"] > 0:
-            mods["per"] = 1
-        p_list = prefixes.get(2, ["Tailored"])
-        pref = random.choice(p_list)
-        s_list = suffixes.get(2, [])
-        if s_list and random.random() < 0.60:
-            name = f"{pref} {base_name} {random.choice(s_list)}"
-        else:
-            name = f"{pref} {base_name}"
-    elif item_tier == 1:
-        mods["eva"] = mods.get("eva", 0) + 2
-        if "cha" in mods and mods["cha"] > 0:
-            mods["cha"] = 1
-        if "per" in mods and mods["per"] > 0:
-            mods["per"] = 1
-        p_list = prefixes.get(1, ["Masterwork"])
-        pref = random.choice(p_list)
-        s_list = suffixes.get(1, [])
-        if s_list and random.random() < 0.75:
-            name = f"{pref} {base_name} {random.choice(s_list)}"
-        else:
-            name = f"{pref} {base_name}"
-    else:
-        if "cha" in mods and mods["cha"] > 1:
-            mods["cha"] = 1
-        if "per" in mods and mods["per"] > 1:
-            mods["per"] = 1
-        if random.random() < 0.40 and 3 in prefixes and prefixes[3]:
-            pref = random.choice(prefixes[3])
-            name = f"{pref} {base_name}"
-        else:
-            name = base_name
-
-    # Gender adjustments
-    if is_male and "skirt" in name.lower():
-        name = name.replace("Skirt", "Trousers").replace("skirt", "trousers")
-
-    # Race adjustments: accommodate tails for bottom items
-    social_flags = list(base_data["social_flags"])
-    if slot == "Bottom":
-        if has_tail:
-            if "tail" not in name.lower():
-                name = f"Tail-Slotted {name}"
-            if "tail_slotted" not in social_flags:
-                social_flags.append("tail_slotted")
-        else:
-            if "tail-slotted" in name.lower():
-                name = name.replace("Tail-Slotted ", "").replace("tail-slotted ", "").replace("Tail-slotted ", "")
-
-    social_affinity_bonus = QUALITY_AFFINITY_BONUS.get(q_tier, 0)
-    if item_tier == 1 and social_affinity_bonus < 4:
-        social_affinity_bonus = 4
-    elif item_tier == 2 and social_affinity_bonus < 2:
-        social_affinity_bonus = 2
-
-    metadata = {
-        "name": name,
-        "tier": item_tier,
-        "quality_tier": q_tier,
-        "enchantment_tier": e_tier,
-        "quality_name": QUALITY_NAMES.get(q_tier, "Standard"),
-        "enchantment_name": ENCHANTMENT_NAMES.get(e_tier, "Mundane"),
-        "tier_name": tier_name,
-        "slot": slot,
-        "item_type": "Clothing",
-        "archetype": chosen_archetype,
-        "base_dt": 0,
-        "dt": 0,
-        "type_dt": {},
-        "social_modifiers": mods,
-        "stat_modifiers": dict(mods),
-        "social_affinity_bonus": social_affinity_bonus,
-        "social_flags": social_flags,
-        "tags": derive_clothing_tags(style=base_data["style"], social_vibe=social_flags)
-    }
-    if base_data.get("full_body") is True:
-        metadata["full_body"] = True
-
-    return {
-        "name": name,
-        "item_type": "Clothing",
-        "slot": slot,
-        "effect": serialize_item(metadata),
-        "metadata": metadata,
-        "slot_cost": 1
-    }
+    metadata = synthesize_clothing(
+        slot,
+        archetype,
+        scenario=scenario,
+        quality_tier=q_tier,
+        enchantment_tier=e_tier,
+        gender=gender,
+        race=race,
+        allow_revealing=allow_revealing,
+        is_faculty=is_faculty,
+        is_nsfw=is_nsfw,
+    )
+    # Preserve caller's exact slot name (e.g. legacy "Top" if passed directly)
+    metadata["slot"] = slot
+    return wrap_metadata_as_item(metadata)
 
 def _extract_garment_layer_state(garments: Mapping[str, Any], key: str) -> tuple[bool, str]:
     """Return `(present, normalized_state)` for a garment layer key inside a physical_state map."""
@@ -1301,3 +1154,239 @@ def format_clothing_card(metadata: Dict[str, Any]) -> str:
         lines.append(f"**Social Impression:** +{aff_bonus} Affinity")
     lines.append(f"**Vibe:** {social_flags}")
     return "\n".join(lines)
+
+
+_COHESION_CLOTHING_SLOTS: frozenset[str] = frozenset({
+    "inner top", "outer top", "top", "bottom", "shoes",
+})
+_ARMOR_VISIBILITY_SLOTS: frozenset[str] = frozenset({
+    "armor", "shield", "head", "face", "gloves", "shoes",
+})
+_CLOTHING_SAFE_SLOTS: frozenset[str] = frozenset({
+    "inner top", "outer top", "top", "bottom", "bra", "underwear", "lingerie",
+})
+_CLOTHING_SAFE_TYPES: frozenset[str] = frozenset({
+    "clothing", "top", "inner top", "outer top", "bottom", "bra", "underwear", "lingerie",
+})
+_OVERT_HEAVY_ARCHETYPES: frozenset[str] = frozenset({
+    "chainmail", "lamellar", "ceramic", "plate", "composite", "power_armor",
+    "heater_shield", "tower_shield", "riot_shield",
+    "full_greathelm", "gas_mask", "heavy_gauntlets", "heavy_greaves",
+})
+_OVERT_LIGHT_ARCHETYPES: frozenset[str] = frozenset({
+    "leather", "buckler", "energy_shield", "open_helm",
+    "respirator_half_mask", "tech_visor", "cyber_optics", "tactical_eyewear",
+    "combat_boots", "hazard_boots",
+})
+_CONCEALABLE_ARMOR_ARCHETYPES: frozenset[str] = frozenset({
+    "kevlar", "magic_robe", "clothes",
+})
+_NON_CIVILIAN_VENUE_TOKENS: tuple[str, ...] = (
+    "combat", "dungeon", "wilderness", "battlefield", "arena", "raid",
+    "ruins", "wasteland", "sewer", "rift", "incursion_zone", "anomaly_zone",
+    "forest", "cave", "caverns", "swamp",
+)
+_CIVILIAN_VENUE_TOKENS: tuple[str, ...] = (
+    "cafe", "café", "coffee", "restaurant", "diner", "bakery",
+    "school", "campus", "academy", "classroom", "homeroom", "library",
+    "hall", "office", "salon", "boutique", "shop", "store", "mall",
+    "plaza", "lounge", "bar", "club", "tavern", "inn", "hotel",
+    "formal", "gala", "ball", "court", "palace", "temple", "shrine",
+    "church", "clinic", "hospital", "apartment", "dorm", "house",
+    "home", "bedroom", "park", "street", "downtown", "suburb", "civilian",
+)
+
+
+def _extract_item_meta_for_cohesion(item: Mapping[str, Any]) -> dict[str, Any]:
+    raw_meta = item.get("metadata")
+    if isinstance(raw_meta, Mapping) and raw_meta:
+        meta = dict(raw_meta)
+    elif item.get("effect"):
+        try:
+            meta = extract_item_envelope(item, merge_effect_and_metadata=True)
+        except (TypeError, ValueError):
+            meta = dict(item)
+    else:
+        meta = dict(item)
+    return meta
+
+
+def _resolve_item_armor_visibility(
+    item: Mapping[str, Any],
+    meta: Mapping[str, Any],
+    slot_low: str,
+    item_type: str,
+    arch: str,
+) -> str:
+    # Review Focus #4: clothing / school uniform slots are never classified as overt_heavy armor
+    if slot_low in _CLOTHING_SAFE_SLOTS or item_type in _CLOTHING_SAFE_TYPES:
+        return "concealable"
+
+    social_prof = meta.get("social_profile")
+    if not isinstance(social_prof, Mapping):
+        social_prof = item.get("social_profile")
+    raw_vis = str(
+        (social_prof.get("visibility") if isinstance(social_prof, Mapping) else None)
+        or meta.get("visibility")
+        or item.get("visibility")
+        or ""
+    ).strip().lower()
+    if raw_vis in ("concealable", "overt_light", "overt_heavy"):
+        return raw_vis
+
+    if slot_low not in _ARMOR_VISIBILITY_SLOTS and item_type not in ("armor", "shield", "headwear", "head", "facewear", "face", "gloves", "shoes"):
+        return "concealable"
+
+    armor_type = str(meta.get("armor_type") or item.get("armor_type") or "").strip().lower()
+    traits = meta.get("traits") if isinstance(meta.get("traits"), Mapping) else {}
+    concealable_flag = traits.get("concealable")
+
+    if arch in _CONCEALABLE_ARMOR_ARCHETYPES or armor_type == "unarmored" or concealable_flag is True:
+        return "concealable"
+    if arch in _OVERT_HEAVY_ARCHETYPES or armor_type == "heavy":
+        return "overt_heavy"
+    if slot_low == "armor" or item_type == "armor":
+        if arch in _OVERT_LIGHT_ARCHETYPES or armor_type == "light":
+            return "overt_light"
+        if armor_type == "medium" or int(meta.get("base_dt") or 0) >= 8:
+            return "overt_heavy"
+        return "overt_light" if int(meta.get("base_dt") or 0) > 0 else "concealable"
+    if arch in _OVERT_LIGHT_ARCHETYPES or int(meta.get("base_dt") or 0) > 0:
+        return "overt_light"
+    return "concealable"
+
+
+def _resolve_item_cut_style(
+    item: Mapping[str, Any],
+    meta: Mapping[str, Any],
+    arch: str,
+) -> str:
+    social_prof = meta.get("social_profile")
+    if not isinstance(social_prof, Mapping):
+        social_prof = item.get("social_profile")
+    traits = meta.get("traits") if isinstance(meta.get("traits"), Mapping) else {}
+    tags = meta.get("tags") if isinstance(meta.get("tags"), Mapping) else {}
+    raw_style = (
+        (social_prof.get("cut_style") if isinstance(social_prof, Mapping) else None)
+        or (social_prof.get("style") if isinstance(social_prof, Mapping) else None)
+        or meta.get("cut_style")
+        or meta.get("style")
+        or item.get("cut_style")
+        or item.get("style")
+        or traits.get("style")
+        or tags.get("style")
+        or ""
+    )
+    style = str(raw_style).strip().lower()
+    if not style and arch:
+        if arch in CLOTHING_TOPS:
+            style = str(CLOTHING_TOPS[arch].get("style") or "").strip().lower()
+        elif arch in CLOTHING_BOTTOMS:
+            style = str(CLOTHING_BOTTOMS[arch].get("style") or "").strip().lower()
+    return style
+
+
+def _is_civilian_social_venue(venue_context: Mapping[str, Any] | None) -> bool:
+    if not isinstance(venue_context, Mapping) or not venue_context:
+        return True
+    if venue_context.get("in_combat") is True or venue_context.get("is_civilian") is False:
+        return False
+    if venue_context.get("is_civilian") is True or venue_context.get("is_formal") is True:
+        return True
+    probe = " ".join(
+        str(venue_context.get(k) or "")
+        for k in (
+            "venue_type",
+            "venue_archetype",
+            "venue",
+            "venue_name",
+            "location",
+            "node_id",
+            "category",
+        )
+    ).strip().lower()
+    priv = str(venue_context.get("social_privacy") or venue_context.get("privacy_tier") or "").strip().lower()
+    if any(tok in probe for tok in _CIVILIAN_VENUE_TOKENS):
+        return True
+    if any(tok in probe for tok in _NON_CIVILIAN_VENUE_TOKENS):
+        return False
+    if priv in ("public", "discreet", "private"):
+        return True
+    return True
+
+
+def evaluate_outfit_cohesion(
+    equipped_items: Sequence[Mapping[str, Any]],
+    venue_context: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Evaluate visible outfit style cohesion and armor social visibility (Spec §6.3)."""
+    if isinstance(equipped_items, Mapping):
+        if "slot" in equipped_items or "item_type" in equipped_items:
+            items_iter: Sequence[Mapping[str, Any]] = (equipped_items,)
+        else:
+            items_iter = [v for v in equipped_items.values() if isinstance(v, Mapping)]
+    else:
+        items_iter = equipped_items or ()
+
+    has_overt_heavy = False
+    has_overt_light = False
+    visible_styles_by_slot: dict[str, str] = {}
+
+    for idx, item in enumerate(items_iter):
+        if not isinstance(item, Mapping):
+            continue
+        if ("equipped" in item or "is_equipped" in item) and not (item.get("equipped") or item.get("is_equipped")):
+            continue
+
+        meta = _extract_item_meta_for_cohesion(item)
+        slot_raw = str(item.get("slot") or meta.get("slot") or "").strip()
+        slot_low = slot_raw.lower()
+        item_type = str(item.get("item_type") or meta.get("item_type") or "").strip().lower()
+        arch = str(item.get("archetype") or meta.get("archetype") or "").strip().lower()
+
+        vis = _resolve_item_armor_visibility(item, meta, slot_low, item_type, arch)
+        if vis == "overt_heavy":
+            has_overt_heavy = True
+        elif vis == "overt_light":
+            has_overt_light = True
+
+        is_visible_clothing = (
+            slot_low in _COHESION_CLOTHING_SLOTS
+            or item_type in ("clothing", "top", "inner top", "outer top", "bottom")
+            or (slot_low == "armor" and vis == "overt_light")
+        )
+        if is_visible_clothing and vis != "overt_heavy":
+            style = _resolve_item_cut_style(item, meta, arch)
+            if style and style not in ("none", "unknown"):
+                canon_slot = "inner top" if slot_low == "top" else (slot_low or f"slot_{idx}")
+                visible_styles_by_slot[canon_slot] = style
+
+    if has_overt_heavy:
+        civilian_venue = _is_civilian_social_venue(venue_context)
+        return {
+            "cohesive": False,
+            "dominant_style": None,
+            "social_energy_delta": -5 if civilian_venue else 0,
+            "vibe_delta": -1 if civilian_venue else 0,
+            "armor_visibility": "overt_heavy",
+            "intimidate_bonus": 8,
+        }
+
+    style_counts = Counter(visible_styles_by_slot.values())
+    cohesive = False
+    dominant_style: str | None = None
+    if style_counts:
+        top_style, top_count = style_counts.most_common(1)[0]
+        if top_count >= 2:
+            cohesive = True
+            dominant_style = top_style
+
+    armor_visibility = "overt_light" if has_overt_light else "concealable"
+    return {
+        "cohesive": cohesive,
+        "dominant_style": dominant_style,
+        "social_energy_delta": 5 if cohesive else 0,
+        "vibe_delta": 1 if cohesive else 0,
+        "armor_visibility": armor_visibility,
+        "intimidate_bonus": 0,
+    }

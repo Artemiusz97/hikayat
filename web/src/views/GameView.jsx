@@ -106,6 +106,7 @@ const GameView = ({
   refreshCharacter,
   refreshCharacters = null,
   allocateStatPoint,
+  respecAttributes = null,
   session,
   setSession,
   replaceLoadedSession = null,
@@ -209,6 +210,28 @@ const GameView = ({
       });
     },
     [setSession]
+  );
+
+  const handleRespecAttributes = useCallback(
+    async (sessionId = session?.id ?? null, characterId = character?.id ?? null) => {
+      if (!respecAttributes) return null;
+      const res = await respecAttributes(sessionId, characterId);
+      if (res?.session_time && setSession) {
+        const expectedSid = activeSessionIdRef.current;
+        setSession((prev) => {
+          if (!prev || (expectedSid != null && prev.id !== expectedSid)) return prev;
+          return {
+            ...prev,
+            current_day: res.session_time.current_day ?? prev.current_day,
+            current_minute: res.session_time.current_minute ?? prev.current_minute,
+            consecutive_days_awake: res.session_time.consecutive_days_awake ?? prev.consecutive_days_awake,
+            formatted_time: res.session_time.formatted_time ?? prev.formatted_time,
+          };
+        });
+      }
+      return res;
+    },
+    [respecAttributes, session?.id, character?.id, setSession]
   );
 
   const inventory = useInventory(user, session?.id ?? null, {
@@ -426,24 +449,68 @@ const GameView = ({
     await refreshCharacter?.();
   }, [refreshCharacters, refreshCharacter]);
 
+  const activeQuestList = codex.quests || [];
+  const hasAcademicMainQuest = Boolean(
+    activeQuestList.find(
+      (q) =>
+        (q?.quest_type || '').toLowerCase() === 'academic main quest' &&
+        q?.status === 'Active'
+    )
+  );
+  const activeSideQuestCount = activeQuestList.filter((q) => {
+    if (!q || q.status !== 'Active') return false;
+    const qType = (q.quest_type || '').toLowerCase();
+    const isStory =
+      Boolean(q.is_story_quest) ||
+      qType === 'story' ||
+      qType === 'story quest' ||
+      Boolean(
+        codex.activeStoryQuest &&
+          q.quest_id === codex.activeStoryQuest.quest_id
+      );
+    const isAcademicMain = qType === 'academic main quest';
+    return !isStory && !isAcademicMain;
+  }).length;
   const activeQuestCount =
     (codex.activeStoryQuest ? 1 : 0) +
-    (codex.quests || []).filter(
-      (q) =>
-        q &&
-        !(
-          q.is_story_quest ||
-          q.quest_type === 'Story Quest' ||
-          q.quest_type === 'Main Quest'
-        ) &&
-        q.status === 'Active'
-    ).length;
-  const contactsCount =
-    (codex.contacts || []).filter((c) => !c.is_dispatch_channel).length ||
-    null;
+    (hasAcademicMainQuest ? 1 : 0) +
+    activeSideQuestCount;
+  const personalContactsCount = (codex.contacts || []).filter(
+    (c) => !c.is_dispatch_channel
+  ).length;
+  const contactsCount = personalContactsCount || null;
+  const knownCharacterCount = (() => {
+    const list = (codex.contacts || []).filter(
+      (c) => !c.is_dispatch_channel && c.is_discovered !== false
+    );
+    const seen = new Set(
+      list.map((c) => (c.name || '').toLowerCase().trim()).filter(Boolean)
+    );
+    let count = list.length;
+    for (const p of codex.lorebook?.entities || []) {
+      if (p?.entity_type !== 'person') continue;
+      const pName = (p.name || '').toLowerCase().trim();
+      const hasMet =
+        p.is_discovered !== false &&
+        Boolean(
+          p.is_discovered ||
+            p.relationship_score ||
+            p.affinity ||
+            p.last_in_person_ts
+        );
+      if (pName && !seen.has(pName) && hasMet) {
+        seen.add(pName);
+        count += 1;
+      }
+    }
+    return count;
+  })();
   const knownWorldCount =
     (codex.lorebook?.entities || []).filter((e) => e.is_discovered !== false)
       .length || null;
+  const partyMembersCount =
+    (session?.party_members?.length || 0) + (session?.party_npcs?.length || 0);
+  const partyCapacity = Math.max(4, Number(session?.capacity || 4));
 
   const isAnomalous = isAnomalousScenarioKey(session?.scenario);
   const hasAcademics = Boolean(session?.academics_hud?.is_active);
@@ -480,6 +547,7 @@ const GameView = ({
           ? unreadChatCount
           : (session.party_members?.length || 1) +
             (session.party_npcs?.length || 0),
+      headerBadge: `${partyMembersCount} / ${partyCapacity} ${t('party.members', 'Members')}`,
       alert: unreadChatCount > 0,
     },
     {
@@ -493,18 +561,27 @@ const GameView = ({
       label: t('nav.quests'),
       icon: BookOpen,
       badge: activeQuestCount || null,
+      headerBadge: `${activeQuestCount} ${t('quests.active', 'Active')}`,
     },
     {
       id: 'contacts',
       label: t('nav.contacts', 'Contacts'),
       icon: BookUser,
       badge: contactsCount,
+      headerBadge: t('contacts.count', {
+        count: personalContactsCount,
+        defaultValue: `${personalContactsCount} Saved`,
+      }),
     },
     {
       id: 'codex',
       label: t('nav.codex'),
       icon: BookOpen,
       badge: knownWorldCount,
+      headerBadge: t('codex.npcs_count', {
+        count: knownCharacterCount,
+        defaultValue: `${knownCharacterCount} NPCs`,
+      }),
     },
     ...(isAnomalous
       ? [
@@ -1164,6 +1241,7 @@ const GameView = ({
     kickPartyMember,
     leaveCoopSession,
     allocateStatPoint,
+    respecAttributes: handleRespecAttributes,
     refreshCharacter,
     handleAction: turnActions.handleAction,
     handleFastTravel: turnActions.handleFastTravel,
@@ -1296,6 +1374,7 @@ const GameView = ({
       ref={actionPanelRef}
       choices={session.choices || []}
       session={session}
+      character={character}
       currentUserId={user?.user_id}
       selectedCombatTarget={turnActions.selectedCombatTarget}
       onSelectCombatTarget={turnActions.setSelectedCombatTarget}
@@ -1337,6 +1416,7 @@ const GameView = ({
       onConsumePrefillAction={ui.handleConsumePrefillAction}
       onPreviewPriority={setCombatPreviewPriority}
       inventoryItems={inventory?.items || []}
+      pinnedQuickBeltKeys={inventory?.pinnedQuickBeltKeys || []}
     />
   );
 

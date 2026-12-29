@@ -1,0 +1,3898 @@
+{
+  "profiles": {
+    "none": {
+      "staff_slots": [],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            0,
+            0
+          ],
+          "lunch": [
+            0,
+            0
+          ],
+          "afternoon": [
+            0,
+            0
+          ],
+          "evening": [
+            0,
+            0
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {}
+      },
+      "allowed_custom_roles": []
+    },
+    "cafe": {
+      "staff_slots": [
+        {
+          "slot_key": "head_barista",
+          "role": "Head Barista",
+          "occupation": "Barista",
+          "public_role": "Head Barista",
+          "shift_profile": "day",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "cafe_merchant",
+            "food_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "evening_barista",
+          "role": "Evening Barista",
+          "occupation": "Barista",
+          "public_role": "Evening Barista",
+          "shift_profile": "evening",
+          "turnover_policy": "commercial",
+          "age_policy": "teen_part_time_ok",
+          "allow_student_part_time": true,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "cafe_merchant",
+            "restaurant_merchant"
+          ],
+          "closes_at_22": true,
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            2,
+            3
+          ],
+          "lunch": [
+            3,
+            5
+          ],
+          "afternoon": [
+            2,
+            4
+          ],
+          "evening": [
+            2,
+            3
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {
+          "commuter": 3,
+          "student": 2,
+          "remote_worker": 3,
+          "local": 2
+        },
+        "weather_storm_bonus": 2
+      },
+      "allowed_custom_roles": [
+        "barista",
+        "server",
+        "waitress",
+        "manager",
+        "cashier"
+      ]
+    },
+    "convenience_konbini": {
+      "staff_slots": [
+        {
+          "slot_key": "day_cashier",
+          "role": "Day Cashier",
+          "occupation": "Cashier",
+          "public_role": "Convenience Cashier",
+          "shift_profile": "day",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "convenience_merchant",
+            "food_merchant"
+          ],
+          "is_24h_station": true,
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "evening_clerk",
+          "role": "Evening Konbini Clerk",
+          "occupation": "Clerk",
+          "public_role": "Evening Konbini Clerk",
+          "shift_profile": "evening",
+          "turnover_policy": "commercial",
+          "age_policy": "teen_part_time_ok",
+          "allow_student_part_time": true,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "convenience_merchant",
+            "food_merchant"
+          ],
+          "is_24h_station": true,
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "night_cashier",
+          "role": "Night Owl Cashier",
+          "occupation": "Cashier",
+          "public_role": "Night Owl Cashier",
+          "shift_profile": "night",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "convenience_merchant",
+            "food_merchant"
+          ],
+          "is_24h_station": true,
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            2,
+            4
+          ],
+          "lunch": [
+            2,
+            4
+          ],
+          "afternoon": [
+            2,
+            3
+          ],
+          "evening": [
+            2,
+            4
+          ],
+          "night": [
+            1,
+            2
+          ]
+        },
+        "archetype_weights": {
+          "commuter": 4,
+          "student": 3,
+          "night_worker": 2,
+          "local": 3
+        }
+      },
+      "allowed_custom_roles": [
+        "cashier",
+        "clerk",
+        "manager"
+      ]
+    },
+    "bakery": {
+      "staff_slots": [
+        {
+          "slot_key": "head_baker",
+          "role": "Head Baker",
+          "occupation": "Baker",
+          "public_role": "Head Baker",
+          "shift_profile": "day",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "cafe_merchant",
+            "food_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "evening_counter",
+          "role": "Bakery Counter Clerk",
+          "occupation": "Clerk",
+          "public_role": "Bakery Counter Clerk",
+          "shift_profile": "evening",
+          "turnover_policy": "commercial",
+          "age_policy": "teen_part_time_ok",
+          "allow_student_part_time": true,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "cafe_merchant",
+            "food_merchant"
+          ],
+          "closes_at_20": true,
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            3,
+            4
+          ],
+          "lunch": [
+            2,
+            4
+          ],
+          "afternoon": [
+            2,
+            3
+          ],
+          "evening": [
+            1,
+            2
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {
+          "commuter": 3,
+          "homemaker": 3,
+          "student": 2,
+          "local": 2
+        }
+      },
+      "allowed_custom_roles": [
+        "cashier",
+        "clerk",
+        "server",
+        "manager"
+      ]
+    },
+    "arcade": {
+      "staff_slots": [
+        {
+          "slot_key": "day_attendant",
+          "role": "Arcade Floor Attendant",
+          "occupation": "Attendant",
+          "public_role": "Arcade Floor Attendant",
+          "shift_profile": "day",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "gift_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "evening_prize_clerk",
+          "role": "Prize Counter Clerk",
+          "occupation": "Clerk",
+          "public_role": "Prize Counter Clerk",
+          "shift_profile": "evening",
+          "turnover_policy": "commercial",
+          "age_policy": "teen_part_time_ok",
+          "allow_student_part_time": true,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "gift_merchant"
+          ],
+          "closes_at_22": true,
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            2,
+            3
+          ],
+          "afternoon": [
+            3,
+            5
+          ],
+          "evening": [
+            3,
+            5
+          ],
+          "night": [
+            1,
+            2
+          ]
+        },
+        "archetype_weights": {
+          "student": 4,
+          "gamer": 4,
+          "local": 2
+        }
+      },
+      "allowed_custom_roles": [
+        "clerk",
+        "cashier",
+        "manager",
+        "attendant"
+      ]
+    },
+    "gift_shop": {
+      "staff_slots": [
+        {
+          "slot_key": "shopkeeper",
+          "role": "Curio & Gift Proprietor",
+          "occupation": "Shopkeeper",
+          "public_role": "Gift Shopkeeper",
+          "shift_profile": "day",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "gift_merchant",
+            "accessories_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "evening_wrapper",
+          "role": "Gift Counter Clerk",
+          "occupation": "Clerk",
+          "public_role": "Gift Counter Clerk",
+          "shift_profile": "evening",
+          "turnover_policy": "commercial",
+          "age_policy": "teen_part_time_ok",
+          "allow_student_part_time": true,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "gift_merchant"
+          ],
+          "closes_at_20": true,
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            2,
+            3
+          ],
+          "afternoon": [
+            2,
+            4
+          ],
+          "evening": [
+            1,
+            3
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {
+          "tourist": 3,
+          "student": 2,
+          "local": 3
+        }
+      },
+      "allowed_custom_roles": [
+        "clerk",
+        "cashier",
+        "shopkeeper",
+        "manager"
+      ]
+    },
+    "restaurant": {
+      "staff_slots": [
+        {
+          "slot_key": "head_chef",
+          "role": "Head Chef",
+          "occupation": "Chef",
+          "public_role": "Head Chef",
+          "shift_profile": "day",
+          "turnover_policy": "unique",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "is_unique_proprietor": true,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "restaurant_merchant",
+            "food_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "evening_server",
+          "role": "Dining Hall Server",
+          "occupation": "Server",
+          "public_role": "Dining Hall Server",
+          "shift_profile": "evening",
+          "turnover_policy": "commercial",
+          "age_policy": "teen_part_time_ok",
+          "allow_student_part_time": true,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "restaurant_merchant",
+            "food_merchant"
+          ],
+          "closes_at_22": true,
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            3,
+            5
+          ],
+          "afternoon": [
+            1,
+            3
+          ],
+          "evening": [
+            3,
+            5
+          ],
+          "night": [
+            1,
+            2
+          ]
+        },
+        "archetype_weights": {
+          "commuter": 3,
+          "local": 4,
+          "couple": 2,
+          "student": 1
+        },
+        "weather_storm_bonus": 2
+      },
+      "allowed_custom_roles": [
+        "server",
+        "waitress",
+        "chef",
+        "manager",
+        "cashier"
+      ]
+    },
+    "bar_nightlife": {
+      "staff_slots": [
+        {
+          "slot_key": "bartender",
+          "role": "Head Bartender",
+          "occupation": "Bartender",
+          "public_role": "Head Bartender",
+          "shift_profile": "evening",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "nightclub_merchant",
+            "food_merchant"
+          ],
+          "nsfw_venue": false,
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "night_mixologist",
+          "role": "Late-Night Mixologist",
+          "occupation": "Bartender",
+          "public_role": "Late-Night Mixologist",
+          "shift_profile": "night",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "nightclub_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "bouncer",
+          "role": "Door Steward",
+          "occupation": "Guard",
+          "public_role": "Door Steward",
+          "shift_profile": "night",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            0,
+            0
+          ],
+          "lunch": [
+            0,
+            1
+          ],
+          "afternoon": [
+            1,
+            2
+          ],
+          "evening": [
+            3,
+            5
+          ],
+          "night": [
+            3,
+            6
+          ]
+        },
+        "archetype_weights": {
+          "night_owl": 4,
+          "local": 3,
+          "entertainer": 2
+        }
+      },
+      "allowed_custom_roles": [
+        "bartender",
+        "server",
+        "guard",
+        "manager"
+      ]
+    },
+    "tavern_inn": {
+      "staff_slots": [
+        {
+          "slot_key": "innkeeper",
+          "role": "Innkeeper",
+          "occupation": "Innkeeper",
+          "public_role": "Innkeeper",
+          "shift_profile": "day",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "food_merchant",
+            "general_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "bartender",
+          "role": "Tavern Bartender",
+          "occupation": "Bartender",
+          "public_role": "Tavern Bartender",
+          "shift_profile": "evening",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "food_merchant",
+            "nightclub_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "night_steward",
+          "role": "Night Hearth Steward",
+          "occupation": "Server",
+          "public_role": "Night Hearth Steward",
+          "shift_profile": "night",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "food_merchant"
+          ],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            2,
+            4
+          ],
+          "afternoon": [
+            2,
+            3
+          ],
+          "evening": [
+            3,
+            6
+          ],
+          "night": [
+            2,
+            4
+          ]
+        },
+        "archetype_weights": {
+          "traveler": 3,
+          "local": 4,
+          "mercenary": 2
+        },
+        "weather_storm_bonus": 2
+      },
+      "allowed_custom_roles": [
+        "bartender",
+        "server",
+        "receptionist",
+        "guard"
+      ]
+    },
+    "general_shop": {
+      "staff_slots": [
+        {
+          "slot_key": "shopkeeper",
+          "role": "Shopkeeper",
+          "occupation": "Shopkeeper",
+          "public_role": "Shopkeeper",
+          "shift_profile": "day",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "general_merchant",
+            "food_merchant",
+            "potion_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "evening_clerk",
+          "role": "Evening Shop Clerk",
+          "occupation": "Clerk",
+          "public_role": "Evening Shop Clerk",
+          "shift_profile": "evening",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "general_merchant",
+            "food_merchant"
+          ],
+          "closes_at_22": true,
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            3
+          ],
+          "lunch": [
+            2,
+            4
+          ],
+          "afternoon": [
+            2,
+            4
+          ],
+          "evening": [
+            1,
+            3
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {
+          "local": 4,
+          "traveler": 2,
+          "craftsman": 2
+        }
+      },
+      "allowed_custom_roles": [
+        "cashier",
+        "clerk",
+        "manager"
+      ]
+    },
+    "apothecary_curio": {
+      "staff_slots": [
+        {
+          "slot_key": "proprietor",
+          "role": "Apothecary & Curio Proprietor",
+          "occupation": "Apothecary",
+          "public_role": "Curio Proprietor",
+          "shift_profile": "day",
+          "turnover_policy": "unique",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "is_unique_proprietor": true,
+          "anomalous_npc_tag": "civilian",
+          "folklore_pool": "urban_market",
+          "merchant_archetypes": [
+            "potion_merchant",
+            "accessories_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "evening_clerk",
+          "role": "Curio Archive Clerk",
+          "occupation": "Clerk",
+          "public_role": "Curio Archive Clerk",
+          "shift_profile": "evening",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "folklore_pool": "urban_market",
+          "merchant_archetypes": [
+            "gift_merchant",
+            "potion_merchant"
+          ],
+          "closes_at_22": true,
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            1,
+            3
+          ],
+          "afternoon": [
+            2,
+            3
+          ],
+          "evening": [
+            1,
+            2
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {
+          "scholar": 3,
+          "local": 3,
+          "collector": 2
+        }
+      },
+      "allowed_custom_roles": [
+        "apothecary",
+        "clerk",
+        "cashier"
+      ]
+    },
+    "black_market": {
+      "staff_slots": [
+        {
+          "slot_key": "arms_broker",
+          "role": "Backstreet Arms Broker",
+          "occupation": "Broker",
+          "public_role": "Arms Broker",
+          "shift_profile": "night",
+          "turnover_policy": "unique",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "is_unique_proprietor": true,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "weapon_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "surplus_outfitter",
+          "role": "Surplus Gear Outfitter",
+          "occupation": "Outfitter",
+          "public_role": "Surplus Gear Outfitter",
+          "shift_profile": "evening",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "armor_merchant",
+            "general_merchant"
+          ],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            0,
+            1
+          ],
+          "lunch": [
+            1,
+            2
+          ],
+          "afternoon": [
+            1,
+            2
+          ],
+          "evening": [
+            2,
+            4
+          ],
+          "night": [
+            3,
+            5
+          ]
+        },
+        "archetype_weights": {
+          "smuggler": 4,
+          "mercenary": 3,
+          "scavenger": 2
+        }
+      },
+      "allowed_custom_roles": [
+        "cashier",
+        "guard",
+        "blacksmith"
+      ]
+    },
+    "clinic_hospital": {
+      "staff_slots": [
+        {
+          "slot_key": "attending_physician",
+          "role": "Attending Physician",
+          "occupation": "Physician",
+          "public_role": "Attending Physician",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "potion_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "intake_nurse",
+          "role": "Evening Intake Nurse",
+          "occupation": "Nurse",
+          "public_role": "Evening Intake Nurse",
+          "shift_profile": "evening",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "potion_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "night_medic",
+          "role": "Night Triage Medic",
+          "occupation": "Medic",
+          "public_role": "Night Triage Medic",
+          "shift_profile": "night",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [],
+          "is_24h_station": true,
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            2,
+            3
+          ],
+          "lunch": [
+            2,
+            3
+          ],
+          "afternoon": [
+            2,
+            4
+          ],
+          "evening": [
+            1,
+            3
+          ],
+          "night": [
+            1,
+            2
+          ]
+        },
+        "archetype_weights": {
+          "patient": 4,
+          "local": 3,
+          "worker": 2
+        }
+      },
+      "allowed_custom_roles": [
+        "nurse",
+        "receptionist",
+        "apothecary"
+      ]
+    },
+    "guardhouse_precinct": {
+      "staff_slots": [
+        {
+          "slot_key": "watch_captain",
+          "role": "Watch Officer",
+          "occupation": "Guard",
+          "public_role": "Watch Officer",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "bind_faction_rank": {
+            "faction": "@hq_faction",
+            "rank": 3
+          },
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "night_watch",
+          "role": "Night Duty Watchman",
+          "occupation": "Guard",
+          "public_role": "Night Duty Watchman",
+          "shift_profile": "night",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "is_24h_station": true,
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            1,
+            2
+          ],
+          "afternoon": [
+            1,
+            2
+          ],
+          "evening": [
+            1,
+            2
+          ],
+          "night": [
+            0,
+            1
+          ]
+        },
+        "archetype_weights": {
+          "local": 3,
+          "courier": 2
+        }
+      },
+      "allowed_custom_roles": [
+        "guard",
+        "receptionist"
+      ]
+    },
+    "guild_hall": {
+      "staff_slots": [
+        {
+          "slot_key": "guildmaster",
+          "role": "Guildmaster",
+          "occupation": "Guildmaster",
+          "public_role": "Guildmaster",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "bind_faction_rank": {
+            "faction": "@hq_faction",
+            "rank": 4
+          },
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "receptionist",
+          "role": "Guild Desk Receptionist",
+          "occupation": "Receptionist",
+          "public_role": "Guild Desk Receptionist",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "quartermaster",
+          "role": "Guild Quartermaster",
+          "occupation": "Quartermaster",
+          "public_role": "Guild Quartermaster",
+          "shift_profile": "evening",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "bind_faction_rank": {
+            "faction": "@hq_faction",
+            "rank": 3
+          },
+          "merchant_archetypes": [
+            "weapon_merchant",
+            "armor_merchant",
+            "general_merchant"
+          ],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            2,
+            4
+          ],
+          "lunch": [
+            2,
+            4
+          ],
+          "afternoon": [
+            2,
+            4
+          ],
+          "evening": [
+            2,
+            3
+          ],
+          "night": [
+            0,
+            1
+          ]
+        },
+        "archetype_weights": {
+          "adventurer": 4,
+          "courier": 2,
+          "local": 2
+        }
+      },
+      "allowed_custom_roles": [
+        "receptionist",
+        "guard",
+        "blacksmith"
+      ]
+    },
+    "agency_lobby": {
+      "staff_slots": [
+        {
+          "slot_key": "receptionist_day",
+          "role": "Front Desk Receptionist",
+          "occupation": "Receptionist",
+          "public_role": "Front Desk Receptionist",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "faction_scope": "@hq_faction",
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "receptionist_eve",
+          "role": "Evening Intake Clerk",
+          "occupation": "Receptionist",
+          "public_role": "Evening Intake Clerk",
+          "shift_profile": "evening",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "faction_scope": "@hq_faction",
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "lobby_security",
+          "role": "Lobby Security Officer",
+          "occupation": "Guard",
+          "public_role": "Lobby Security Officer",
+          "shift_profile": "night",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "faction_scope": "@hq_faction",
+          "is_24h_station": true,
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            2,
+            3
+          ],
+          "lunch": [
+            2,
+            3
+          ],
+          "afternoon": [
+            2,
+            3
+          ],
+          "evening": [
+            1,
+            2
+          ],
+          "night": [
+            0,
+            1
+          ]
+        },
+        "archetype_weights": {
+          "visitor": 3,
+          "courier": 2,
+          "operative": 2
+        }
+      },
+      "allowed_custom_roles": [
+        "receptionist",
+        "guard",
+        "clerk"
+      ]
+    },
+    "agency_canteen": {
+      "staff_slots": [
+        {
+          "slot_key": "canteen_barista_day",
+          "role": "Bureau Canteen Barista",
+          "occupation": "Barista",
+          "public_role": "Bureau Canteen Barista",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "faction_scope": "@hq_faction",
+          "merchant_archetypes": [
+            "cafe_merchant",
+            "food_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "canteen_barista_eve",
+          "role": "Evening Canteen Server",
+          "occupation": "Server",
+          "public_role": "Evening Canteen Server",
+          "shift_profile": "evening",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "faction_scope": "@hq_faction",
+          "merchant_archetypes": [
+            "cafe_merchant",
+            "food_merchant"
+          ],
+          "closes_at_22": true,
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            2,
+            3
+          ],
+          "lunch": [
+            3,
+            5
+          ],
+          "afternoon": [
+            2,
+            3
+          ],
+          "evening": [
+            1,
+            3
+          ],
+          "night": [
+            0,
+            1
+          ]
+        },
+        "archetype_weights": {
+          "staff": 3,
+          "operative": 3
+        }
+      },
+      "allowed_custom_roles": [
+        "barista",
+        "server",
+        "cashier"
+      ]
+    },
+    "agency_medbay": {
+      "staff_slots": [
+        {
+          "slot_key": "intake_nurse_day",
+          "role": "Medical Intake Nurse",
+          "occupation": "Nurse",
+          "public_role": "Medical Intake Nurse",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "faction_scope": "@hq_faction",
+          "merchant_archetypes": [
+            "potion_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "intake_nurse_night",
+          "role": "Night Medbay Nurse",
+          "occupation": "Nurse",
+          "public_role": "Night Medbay Nurse",
+          "shift_profile": "night",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "faction_scope": "@hq_faction",
+          "is_24h_station": true,
+          "merchant_archetypes": [
+            "potion_merchant"
+          ],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            1,
+            2
+          ],
+          "afternoon": [
+            1,
+            2
+          ],
+          "evening": [
+            1,
+            2
+          ],
+          "night": [
+            0,
+            1
+          ]
+        },
+        "archetype_weights": {
+          "operative": 3,
+          "staff": 2
+        }
+      },
+      "allowed_custom_roles": [
+        "nurse",
+        "receptionist"
+      ]
+    },
+    "agency_armory": {
+      "staff_slots": [
+        {
+          "slot_key": "armory_quartermaster",
+          "role": "Armory Quartermaster Clerk",
+          "occupation": "Quartermaster",
+          "public_role": "Armory Quartermaster Clerk",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "faction_scope": "@hq_faction",
+          "merchant_archetypes": [
+            "weapon_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "armory_clerk_eve",
+          "role": "Evening Armory Clerk",
+          "occupation": "Clerk",
+          "public_role": "Evening Armory Clerk",
+          "shift_profile": "evening",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "faction_scope": "@hq_faction",
+          "merchant_archetypes": [
+            "weapon_merchant"
+          ],
+          "closes_at_22": true,
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            1,
+            2
+          ],
+          "afternoon": [
+            1,
+            2
+          ],
+          "evening": [
+            1,
+            2
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {
+          "operative": 4
+        }
+      },
+      "allowed_custom_roles": [
+        "clerk",
+        "cashier"
+      ]
+    },
+    "agency_outfitter": {
+      "staff_slots": [
+        {
+          "slot_key": "tailoring_outfitter",
+          "role": "Field Tailoring Outfitter",
+          "occupation": "Outfitter",
+          "public_role": "Field Tailoring Outfitter",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "faction_scope": "@hq_faction",
+          "merchant_archetypes": [
+            "armor_merchant",
+            "clothes_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "outfitter_clerk_eve",
+          "role": "Evening Outfitter Clerk",
+          "occupation": "Clerk",
+          "public_role": "Evening Outfitter Clerk",
+          "shift_profile": "evening",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "faction_scope": "@hq_faction",
+          "merchant_archetypes": [
+            "armor_merchant",
+            "clothes_merchant"
+          ],
+          "closes_at_22": true,
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            1,
+            2
+          ],
+          "afternoon": [
+            1,
+            2
+          ],
+          "evening": [
+            1,
+            2
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {
+          "operative": 4
+        }
+      },
+      "allowed_custom_roles": [
+        "clerk",
+        "cashier"
+      ]
+    },
+    "school_staff_room": {
+      "staff_slots": [
+        {
+          "slot_key": "teacher_math",
+          "role": "Mathematics Teacher",
+          "occupation": "Teacher",
+          "public_role": "Mathematics Teacher",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "secondary_station_node_id": "sub_homeroom",
+          "secondary_station_schedule": "weekday_class_blocks",
+          "merchant_archetypes": [],
+          "seed_mode": "eager"
+        },
+        {
+          "slot_key": "teacher_chemistry",
+          "role": "Chemistry Teacher",
+          "occupation": "Teacher",
+          "public_role": "Chemistry Teacher",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "secondary_station_node_id": "loc_science_lab",
+          "secondary_station_schedule": "weekday_class_blocks",
+          "merchant_archetypes": [],
+          "seed_mode": "eager"
+        },
+        {
+          "slot_key": "teacher_history",
+          "role": "History & Civics Teacher",
+          "occupation": "Teacher",
+          "public_role": "History & Civics Teacher",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "secondary_station_node_id": "loc_senior_class",
+          "secondary_station_schedule": "weekday_class_blocks",
+          "merchant_archetypes": [],
+          "seed_mode": "eager"
+        },
+        {
+          "slot_key": "teacher_literature",
+          "role": "English Literature Teacher",
+          "occupation": "Teacher",
+          "public_role": "English Literature Teacher",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "secondary_station_node_id": "sub_school_library",
+          "secondary_station_schedule": "weekday_class_blocks",
+          "merchant_archetypes": [],
+          "seed_mode": "eager"
+        },
+        {
+          "slot_key": "teacher_biology",
+          "role": "Biology & Ecology Teacher",
+          "occupation": "Teacher",
+          "public_role": "Biology & Ecology Teacher",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "secondary_station_node_id": "loc_science_lab",
+          "secondary_station_schedule": "weekday_class_blocks",
+          "merchant_archetypes": [],
+          "seed_mode": "eager"
+        },
+        {
+          "slot_key": "teacher_compsci",
+          "role": "Computer Science & Robotics Teacher",
+          "occupation": "Teacher",
+          "public_role": "Computer Science & Robotics Teacher",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "secondary_station_node_id": "loc_science_lab",
+          "secondary_station_schedule": "weekday_class_blocks",
+          "merchant_archetypes": [],
+          "seed_mode": "eager"
+        },
+        {
+          "slot_key": "teacher_arts",
+          "role": "Arts & Music Teacher",
+          "occupation": "Teacher",
+          "public_role": "Arts & Music Teacher",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "secondary_station_node_id": "loc_old_east_music_room",
+          "secondary_station_schedule": "weekday_class_blocks",
+          "merchant_archetypes": [],
+          "seed_mode": "eager"
+        },
+        {
+          "slot_key": "teacher_athletics",
+          "role": "Head Varsity Athletics Coach",
+          "occupation": "Coach",
+          "public_role": "Head Varsity Athletics Coach",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "secondary_station_node_id": "loc_gymnasium",
+          "secondary_station_schedule": "weekday_class_blocks",
+          "merchant_archetypes": [],
+          "seed_mode": "eager"
+        },
+        {
+          "slot_key": "teacher_language",
+          "role": "Foreign Language Teacher",
+          "occupation": "Teacher",
+          "public_role": "Foreign Language Teacher",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "secondary_station_node_id": "sub_homeroom",
+          "secondary_station_schedule": "weekday_class_blocks",
+          "merchant_archetypes": [],
+          "seed_mode": "eager"
+        },
+        {
+          "slot_key": "principal",
+          "role": "School Principal",
+          "occupation": "Principal",
+          "public_role": "School Principal",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [],
+          "seed_mode": "eager"
+        },
+        {
+          "slot_key": "vice_principal",
+          "role": "Vice-Principal & Disciplinary Dean",
+          "occupation": "Dean",
+          "public_role": "Vice-Principal & Disciplinary Dean",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [],
+          "seed_mode": "eager"
+        },
+        {
+          "slot_key": "guidance_counselor",
+          "role": "Guidance & Career Counselor",
+          "occupation": "Counselor",
+          "public_role": "Guidance & Career Counselor",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [],
+          "seed_mode": "eager"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            0,
+            0
+          ],
+          "lunch": [
+            0,
+            0
+          ],
+          "afternoon": [
+            0,
+            0
+          ],
+          "evening": [
+            0,
+            0
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {}
+      },
+      "allowed_custom_roles": []
+    },
+    "school_classroom": {
+      "staff_slots": [],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            4,
+            6
+          ],
+          "lunch": [
+            1,
+            3
+          ],
+          "afternoon": [
+            4,
+            6
+          ],
+          "evening": [
+            0,
+            1
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {
+          "student": 10
+        },
+        "occupant_filter": {
+          "origin": "campus_seed",
+          "match_classroom": true
+        }
+      },
+      "allowed_custom_roles": []
+    },
+    "school_library": {
+      "staff_slots": [
+        {
+          "slot_key": "head_librarian",
+          "role": "Head Librarian",
+          "occupation": "Librarian",
+          "public_role": "Head Librarian",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            2,
+            4
+          ],
+          "afternoon": [
+            3,
+            5
+          ],
+          "evening": [
+            0,
+            1
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {
+          "student": 10
+        },
+        "occupant_filter": {
+          "origin": "campus_seed"
+        }
+      },
+      "allowed_custom_roles": [
+        "archivist"
+      ]
+    },
+    "school_cafeteria": {
+      "staff_slots": [
+        {
+          "slot_key": "cafeteria_chef",
+          "role": "Cafeteria Head Chef",
+          "occupation": "Chef",
+          "public_role": "Cafeteria Head Chef",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "food_merchant",
+            "school_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "cafeteria_staff",
+          "role": "Cafeteria Lunch Counter Staff",
+          "occupation": "Server",
+          "public_role": "Cafeteria Counter Staff",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "food_merchant"
+          ],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            5,
+            8
+          ],
+          "afternoon": [
+            1,
+            3
+          ],
+          "evening": [
+            0,
+            0
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {
+          "student": 10
+        },
+        "occupant_filter": {
+          "origin": "campus_seed"
+        }
+      },
+      "allowed_custom_roles": [
+        "waitress",
+        "cashier"
+      ]
+    },
+    "school_infirmary": {
+      "staff_slots": [
+        {
+          "slot_key": "school_nurse",
+          "role": "School Nurse",
+          "occupation": "Nurse",
+          "public_role": "School Nurse",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "potion_merchant"
+          ],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            0,
+            1
+          ],
+          "lunch": [
+            1,
+            2
+          ],
+          "afternoon": [
+            0,
+            1
+          ],
+          "evening": [
+            0,
+            0
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {
+          "student": 8
+        },
+        "occupant_filter": {
+          "origin": "campus_seed"
+        }
+      },
+      "allowed_custom_roles": [
+        "nurse"
+      ]
+    },
+    "school_custodian_room": {
+      "staff_slots": [
+        {
+          "slot_key": "head_custodian",
+          "role": "Head School Custodian",
+          "occupation": "Custodian",
+          "public_role": "Head School Custodian",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "evening_custodian",
+          "role": "Evening Wing Custodian",
+          "occupation": "Custodian",
+          "public_role": "Evening Wing Custodian",
+          "shift_profile": "evening",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "closes_at_20": true,
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            0,
+            0
+          ],
+          "lunch": [
+            0,
+            0
+          ],
+          "afternoon": [
+            0,
+            0
+          ],
+          "evening": [
+            0,
+            0
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {}
+      },
+      "allowed_custom_roles": []
+    },
+    "spirit_market_stall": {
+      "staff_slots": [
+        {
+          "slot_key": "stallkeeper_day",
+          "role": "Spirit Market Stallkeeper",
+          "occupation": "Merchant",
+          "public_role": "Spirit Market Stallkeeper",
+          "shift_profile": "day",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "folklore_local",
+          "folklore_pool": "shrine",
+          "merchant_archetypes": [
+            "kitsune_spirit_merchant",
+            "potion_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "night_stallkeeper",
+          "role": "Lantern-Hour Charm Peddler",
+          "occupation": "Vendor",
+          "public_role": "Lantern-Hour Charm Peddler",
+          "shift_profile": "evening",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "folklore_local",
+          "folklore_pool": "shrine",
+          "merchant_archetypes": [
+            "night_market_merchant",
+            "gift_merchant"
+          ],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            2,
+            3
+          ],
+          "afternoon": [
+            2,
+            3
+          ],
+          "evening": [
+            3,
+            5
+          ],
+          "night": [
+            2,
+            4
+          ]
+        },
+        "archetype_weights": {
+          "spirit_resident": 5,
+          "artisan": 3,
+          "pilgrim": 2
+        }
+      },
+      "allowed_custom_roles": [
+        "cashier",
+        "apothecary"
+      ]
+    },
+    "spirit_inn_onsen": {
+      "staff_slots": [
+        {
+          "slot_key": "onsen_steward",
+          "role": "Sanctuary Inn Steward",
+          "occupation": "Innkeeper",
+          "public_role": "Sanctuary Inn Steward",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "folklore_local",
+          "folklore_pool": "shrine",
+          "merchant_archetypes": [
+            "food_merchant",
+            "potion_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "evening_attendant",
+          "role": "Evening Bathhouse Attendant",
+          "occupation": "Server",
+          "public_role": "Evening Bathhouse Attendant",
+          "shift_profile": "evening",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "folklore_local",
+          "folklore_pool": "shrine",
+          "merchant_archetypes": [
+            "food_merchant"
+          ],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            1,
+            3
+          ],
+          "afternoon": [
+            2,
+            3
+          ],
+          "evening": [
+            2,
+            4
+          ],
+          "night": [
+            1,
+            3
+          ]
+        },
+        "archetype_weights": {
+          "spirit_resident": 6,
+          "traveler": 2
+        },
+        "weather_storm_bonus": 2
+      },
+      "allowed_custom_roles": [
+        "receptionist",
+        "server",
+        "bartender"
+      ]
+    },
+    "plaza_commons": {
+      "staff_slots": [
+        {
+          "slot_key": "plaza_kiosk",
+          "role": "Plaza Kiosk Attendant",
+          "occupation": "Barista",
+          "public_role": "Plaza Kiosk Attendant",
+          "shift_profile": "day",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "cafe_merchant",
+            "convenience_merchant"
+          ],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            3,
+            5
+          ],
+          "lunch": [
+            3,
+            5
+          ],
+          "afternoon": [
+            3,
+            5
+          ],
+          "evening": [
+            2,
+            4
+          ],
+          "night": [
+            0,
+            1
+          ]
+        },
+        "archetype_weights": {
+          "commuter": 4,
+          "local": 4,
+          "student": 2
+        }
+      },
+      "allowed_custom_roles": [
+        "barista",
+        "cashier",
+        "guard"
+      ]
+    },
+    "park_recreation": {
+      "staff_slots": [],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            2,
+            4
+          ],
+          "lunch": [
+            2,
+            4
+          ],
+          "afternoon": [
+            3,
+            5
+          ],
+          "evening": [
+            2,
+            3
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {
+          "local": 4,
+          "student": 2,
+          "commuter": 2,
+          "jogger": 2
+        }
+      },
+      "allowed_custom_roles": []
+    },
+    "school_grounds": {
+      "staff_slots": [],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            3,
+            5
+          ],
+          "lunch": [
+            4,
+            6
+          ],
+          "afternoon": [
+            3,
+            5
+          ],
+          "evening": [
+            0,
+            1
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {
+          "student": 10
+        },
+        "occupant_filter": {
+          "origin": "campus_seed"
+        }
+      },
+      "allowed_custom_roles": []
+    },
+    "fashion_boutique": {
+      "staff_slots": [
+        {
+          "slot_key": "shopkeeper",
+          "role": "Head Clothier",
+          "occupation": "Tailor",
+          "public_role": "Head Clothier",
+          "shift_profile": "day",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "clothes_merchant",
+            "brand_clothes_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "evening_stylist",
+          "role": "Evening Boutique Stylist",
+          "occupation": "Stylist",
+          "public_role": "Evening Boutique Stylist",
+          "shift_profile": "evening",
+          "turnover_policy": "commercial",
+          "age_policy": "teen_part_time_ok",
+          "allow_student_part_time": true,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "clothes_merchant",
+            "accessories_merchant"
+          ],
+          "closes_at_22": true,
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            2,
+            3
+          ],
+          "afternoon": [
+            2,
+            4
+          ],
+          "evening": [
+            1,
+            3
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {
+          "local": 3,
+          "student": 3,
+          "tourist": 2
+        }
+      },
+      "allowed_custom_roles": [
+        "clerk",
+        "cashier",
+        "shopkeeper",
+        "manager"
+      ]
+    },
+    "shrine_sanctuary": {
+      "staff_slots": [
+        {
+          "slot_key": "shrine_keeper",
+          "role": "Shrine Keeper",
+          "occupation": "Priest",
+          "public_role": "Shrine Keeper",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "folklore_pool": "shrine",
+          "merchant_archetypes": [
+            "potion_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "shrine_acolyte",
+          "role": "Shrine Acolyte",
+          "occupation": "Acolyte",
+          "public_role": "Shrine Acolyte",
+          "shift_profile": "evening",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "folklore_pool": "shrine",
+          "merchant_archetypes": [
+            "gift_merchant"
+          ],
+          "closes_at_20": true,
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            2,
+            3
+          ],
+          "afternoon": [
+            2,
+            3
+          ],
+          "evening": [
+            1,
+            2
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {
+          "pilgrim": 4,
+          "local": 3,
+          "tourist": 2
+        }
+      },
+      "allowed_custom_roles": [
+        "archivist"
+      ]
+    },
+    "onsen_teahouse": {
+      "staff_slots": [
+        {
+          "slot_key": "teahouse_host",
+          "role": "Teahouse & Onsen Host",
+          "occupation": "Server",
+          "public_role": "Teahouse & Onsen Host",
+          "shift_profile": "day",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "cafe_merchant",
+            "food_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "evening_attendant",
+          "role": "Evening Onsen Attendant",
+          "occupation": "Attendant",
+          "public_role": "Evening Onsen Attendant",
+          "shift_profile": "evening",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "cafe_merchant",
+            "food_merchant"
+          ],
+          "closes_at_22": true,
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            2,
+            3
+          ],
+          "afternoon": [
+            2,
+            4
+          ],
+          "evening": [
+            2,
+            4
+          ],
+          "night": [
+            0,
+            1
+          ]
+        },
+        "archetype_weights": {
+          "tourist": 4,
+          "local": 3,
+          "pilgrim": 2
+        },
+        "weather_storm_bonus": 2
+      },
+      "allowed_custom_roles": [
+        "server",
+        "receptionist"
+      ]
+    },
+    "museum_archive": {
+      "staff_slots": [
+        {
+          "slot_key": "head_curator",
+          "role": "Head Archivist & Curator",
+          "occupation": "Archivist",
+          "public_role": "Head Archivist & Curator",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "evening_librarian",
+          "role": "Evening Reference Archivist",
+          "occupation": "Librarian",
+          "public_role": "Evening Reference Archivist",
+          "shift_profile": "evening",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "closes_at_20": true,
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            2,
+            3
+          ],
+          "afternoon": [
+            2,
+            4
+          ],
+          "evening": [
+            1,
+            2
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {
+          "scholar": 4,
+          "student": 3,
+          "tourist": 3
+        }
+      },
+      "allowed_custom_roles": [
+        "archivist",
+        "receptionist"
+      ]
+    },
+    "civic_municipal": {
+      "staff_slots": [
+        {
+          "slot_key": "records_clerk",
+          "role": "Municipal Records Clerk",
+          "occupation": "Clerk",
+          "public_role": "Municipal Records Clerk",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "building_security",
+          "role": "Civic Security Officer",
+          "occupation": "Guard",
+          "public_role": "Civic Security Officer",
+          "shift_profile": "evening",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "is_24h_station": true,
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            2,
+            3
+          ],
+          "lunch": [
+            2,
+            4
+          ],
+          "afternoon": [
+            2,
+            3
+          ],
+          "evening": [
+            0,
+            1
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {
+          "local": 4,
+          "commuter": 3,
+          "courier": 2
+        }
+      },
+      "allowed_custom_roles": [
+        "clerk",
+        "receptionist",
+        "guard"
+      ]
+    },
+    "industrial_site": {
+      "staff_slots": [
+        {
+          "slot_key": "shift_foreman",
+          "role": "Industrial Shift Foreman",
+          "occupation": "Foreman",
+          "public_role": "Industrial Shift Foreman",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "night_watchman",
+          "role": "Night Perimeter Watchman",
+          "occupation": "Guard",
+          "public_role": "Night Perimeter Watchman",
+          "shift_profile": "night",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "is_24h_station": true,
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            1,
+            2
+          ],
+          "afternoon": [
+            1,
+            2
+          ],
+          "evening": [
+            1,
+            2
+          ],
+          "night": [
+            0,
+            1
+          ]
+        },
+        "archetype_weights": {
+          "worker": 5,
+          "courier": 2
+        }
+      },
+      "allowed_custom_roles": [
+        "guard"
+      ]
+    },
+    "theme_park_midway": {
+      "staff_slots": [
+        {
+          "slot_key": "ride_attendant",
+          "role": "Attraction & Midway Attendant",
+          "occupation": "Attendant",
+          "public_role": "Attraction & Midway Attendant",
+          "shift_profile": "day",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "food_merchant",
+            "gift_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "midway_vendor",
+          "role": "Evening Carnival Vendor",
+          "occupation": "Vendor",
+          "public_role": "Evening Carnival Vendor",
+          "shift_profile": "evening",
+          "turnover_policy": "commercial",
+          "age_policy": "teen_part_time_ok",
+          "allow_student_part_time": true,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "food_merchant",
+            "gift_merchant"
+          ],
+          "closes_at_22": true,
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            2,
+            4
+          ],
+          "lunch": [
+            3,
+            5
+          ],
+          "afternoon": [
+            3,
+            5
+          ],
+          "evening": [
+            2,
+            4
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {
+          "tourist": 4,
+          "student": 3,
+          "couple": 3
+        }
+      },
+      "allowed_custom_roles": [
+        "clerk",
+        "cashier",
+        "attendant"
+      ]
+    },
+    "martial_dojo": {
+      "staff_slots": [
+        {
+          "slot_key": "dojo_instructor",
+          "role": "Senior Martial Instructor",
+          "occupation": "Instructor",
+          "public_role": "Senior Martial Instructor",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "sparring_steward",
+          "role": "Evening Dojo Steward",
+          "occupation": "Steward",
+          "public_role": "Evening Dojo Steward",
+          "shift_profile": "evening",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "closes_at_22": true,
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            1,
+            2
+          ],
+          "afternoon": [
+            2,
+            3
+          ],
+          "evening": [
+            2,
+            4
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {
+          "local": 4,
+          "student": 3,
+          "athlete": 3
+        }
+      },
+      "allowed_custom_roles": [
+        "guard"
+      ]
+    },
+    "upscale_lounge": {
+      "staff_slots": [
+        {
+          "slot_key": "concierge",
+          "role": "Executive Lounge Concierge",
+          "occupation": "Receptionist",
+          "public_role": "Executive Lounge Concierge",
+          "shift_profile": "day",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "lounge_bartender",
+          "role": "Sommelier & Cocktail Steward",
+          "occupation": "Bartender",
+          "public_role": "Sommelier & Cocktail Steward",
+          "shift_profile": "evening",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "nightclub_merchant",
+            "food_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "night_steward",
+          "role": "Late-Night VIP Steward",
+          "occupation": "Server",
+          "public_role": "Late-Night VIP Steward",
+          "shift_profile": "night",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "nightclub_merchant"
+          ],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            0,
+            1
+          ],
+          "lunch": [
+            1,
+            2
+          ],
+          "afternoon": [
+            1,
+            3
+          ],
+          "evening": [
+            3,
+            5
+          ],
+          "night": [
+            2,
+            4
+          ]
+        },
+        "archetype_weights": {
+          "executive": 4,
+          "traveler": 3,
+          "local": 2
+        },
+        "weather_storm_bonus": 1
+      },
+      "allowed_custom_roles": [
+        "bartender",
+        "receptionist",
+        "server",
+        "guard"
+      ]
+    },
+    "university_academic": {
+      "staff_slots": [
+        {
+          "slot_key": "faculty_lecturer",
+          "role": "University Lecturer",
+          "occupation": "Professor",
+          "public_role": "University Lecturer",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "lab_assistant",
+          "role": "Graduate Research Assistant",
+          "occupation": "Researcher",
+          "public_role": "Graduate Research Assistant",
+          "shift_profile": "evening",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "closes_at_22": true,
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            2,
+            4
+          ],
+          "lunch": [
+            3,
+            5
+          ],
+          "afternoon": [
+            3,
+            5
+          ],
+          "evening": [
+            1,
+            3
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {
+          "student": 6,
+          "scholar": 4
+        }
+      },
+      "allowed_custom_roles": [
+        "archivist",
+        "receptionist"
+      ]
+    },
+    "laundromat": {
+      "staff_slots": [
+        {
+          "slot_key": "evening_clerk",
+          "role": "Laundromat Attendant",
+          "occupation": "Clerk",
+          "public_role": "Laundromat Attendant",
+          "shift_profile": "evening",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "is_24h_station": true,
+          "merchant_archetypes": [
+            "convenience_merchant"
+          ],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            1,
+            2
+          ],
+          "afternoon": [
+            1,
+            2
+          ],
+          "evening": [
+            2,
+            3
+          ],
+          "night": [
+            0,
+            1
+          ]
+        },
+        "archetype_weights": {
+          "local": 5,
+          "student": 2,
+          "night_worker": 2
+        },
+        "weather_storm_bonus": 1
+      },
+      "allowed_custom_roles": [
+        "clerk",
+        "cashier"
+      ]
+    },
+    "parlor_teahouse": {
+      "staff_slots": [
+        {
+          "slot_key": "parlor_host",
+          "role": "Parlor Host & Tea Master",
+          "occupation": "Host",
+          "public_role": "Parlor Host & Tea Master",
+          "shift_profile": "evening",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "cafe_merchant",
+            "food_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "night_steward",
+          "role": "Late-Night Tile Steward",
+          "occupation": "Server",
+          "public_role": "Late-Night Tile Steward",
+          "shift_profile": "night",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "food_merchant"
+          ],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            0,
+            1
+          ],
+          "lunch": [
+            1,
+            2
+          ],
+          "afternoon": [
+            1,
+            3
+          ],
+          "evening": [
+            2,
+            4
+          ],
+          "night": [
+            2,
+            4
+          ]
+        },
+        "archetype_weights": {
+          "local": 4,
+          "night_owl": 3,
+          "informant": 2
+        }
+      },
+      "allowed_custom_roles": [
+        "server",
+        "bartender"
+      ]
+    },
+    "hospital_ward": {
+      "staff_slots": [
+        {
+          "slot_key": "ward_nurse_day",
+          "role": "Inpatient Ward Nurse",
+          "occupation": "Nurse",
+          "public_role": "Inpatient Ward Nurse",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "ward_nurse_night",
+          "role": "Night Ward Nurse",
+          "occupation": "Nurse",
+          "public_role": "Night Ward Nurse",
+          "shift_profile": "night",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "is_24h_station": true,
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            1,
+            3
+          ],
+          "afternoon": [
+            1,
+            3
+          ],
+          "evening": [
+            1,
+            2
+          ],
+          "night": [
+            0,
+            1
+          ]
+        },
+        "archetype_weights": {
+          "patient": 5,
+          "visitor": 3
+        }
+      },
+      "allowed_custom_roles": [
+        "nurse",
+        "receptionist"
+      ]
+    },
+    "ranger_outpost": {
+      "staff_slots": [
+        {
+          "slot_key": "outpost_quartermaster",
+          "role": "Outpost Quartermaster",
+          "occupation": "Quartermaster",
+          "public_role": "Outpost Quartermaster",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [
+            "ranger_station_outfitter",
+            "general_merchant",
+            "food_merchant"
+          ],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "evening_outfitter",
+          "role": "Evening Trail Outfitter",
+          "occupation": "Quartermaster",
+          "public_role": "Evening Trail Outfitter",
+          "shift_profile": "evening",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "closes_at_20": true,
+          "merchant_archetypes": [
+            "ranger_station_outfitter",
+            "general_merchant"
+          ],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            1,
+            2
+          ],
+          "afternoon": [
+            1,
+            2
+          ],
+          "evening": [
+            0,
+            1
+          ],
+          "night": [
+            0,
+            0
+          ]
+        },
+        "archetype_weights": {
+          "hiker": 4,
+          "naturalist": 3,
+          "local": 2
+        }
+      },
+      "allowed_custom_roles": [
+        "guard",
+        "clerk"
+      ]
+    },
+    "spirit_commons": {
+      "staff_slots": [],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            2,
+            3
+          ],
+          "afternoon": [
+            2,
+            3
+          ],
+          "evening": [
+            3,
+            5
+          ],
+          "night": [
+            2,
+            4
+          ]
+        },
+        "archetype_weights": {
+          "spirit_resident": 6,
+          "artisan": 2,
+          "pilgrim": 2
+        }
+      },
+      "allowed_custom_roles": []
+    },
+    "spirit_craft_hall": {
+      "staff_slots": [
+        {
+          "slot_key": "enclave_artisan",
+          "role": "Enclave Craft & Archive Keeper",
+          "occupation": "Artisan",
+          "public_role": "Enclave Craft & Archive Keeper",
+          "shift_profile": "day",
+          "turnover_policy": "institutional",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "folklore_local",
+          "folklore_pool": "shrine",
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "evening_steward",
+          "role": "Evening Hall Steward",
+          "occupation": "Steward",
+          "public_role": "Evening Hall Steward",
+          "shift_profile": "evening",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "folklore_local",
+          "folklore_pool": "shrine",
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            1,
+            2
+          ],
+          "lunch": [
+            1,
+            3
+          ],
+          "afternoon": [
+            2,
+            3
+          ],
+          "evening": [
+            2,
+            4
+          ],
+          "night": [
+            1,
+            2
+          ]
+        },
+        "archetype_weights": {
+          "spirit_resident": 6,
+          "artisan": 3
+        }
+      },
+      "allowed_custom_roles": [
+        "archivist"
+      ]
+    },
+    "underground_pit": {
+      "staff_slots": [
+        {
+          "slot_key": "pit_bookie",
+          "role": "Underground Pit Bookie",
+          "occupation": "Bookie",
+          "public_role": "Pit Bookie",
+          "shift_profile": "evening",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        },
+        {
+          "slot_key": "ring_bouncer",
+          "role": "Fight Pit Bouncer",
+          "occupation": "Guard",
+          "public_role": "Ring Bouncer",
+          "shift_profile": "night",
+          "turnover_policy": "commercial",
+          "age_policy": "adult_only",
+          "allow_student_part_time": false,
+          "anomalous_npc_tag": "civilian",
+          "merchant_archetypes": [],
+          "seed_mode": "lazy"
+        }
+      ],
+      "patron_slots": {
+        "by_block": {
+          "morning": [
+            0,
+            0
+          ],
+          "lunch": [
+            0,
+            0
+          ],
+          "afternoon": [
+            1,
+            2
+          ],
+          "evening": [
+            3,
+            5
+          ],
+          "night": [
+            3,
+            6
+          ]
+        },
+        "archetype_weights": {
+          "local": 3,
+          "night_owl": 4,
+          "fighter": 3
+        }
+      },
+      "allowed_custom_roles": [
+        "bouncer",
+        "bookie",
+        "guard"
+      ]
+    }
+  },
+  "scenario_overrides": {
+    "fantasy": {
+      "tavern_inn": {
+        "patron_archetype_weights": {
+          "adventurer": 4,
+          "merchant_traveler": 2,
+          "townsfolk": 3,
+          "bard": 1
+        }
+      },
+      "general_shop": {
+        "patron_archetype_weights": {
+          "townsfolk": 4,
+          "adventurer": 3,
+          "artisan": 2
+        }
+      },
+      "guild_hall": {
+        "patron_archetype_weights": {
+          "adventurer": 5,
+          "sellsword": 3,
+          "courier": 2
+        }
+      },
+      "plaza_commons": {
+        "staff_slots": [
+          {
+            "slot_key": "plaza_kiosk",
+            "role": "Market Square Provisions Hawker",
+            "occupation": "Merchant",
+            "public_role": "Provisions Hawker",
+            "merchant_archetypes": [
+              "food_merchant",
+              "general_merchant"
+            ]
+          }
+        ],
+        "patron_archetype_weights": {
+          "townsfolk": 5,
+          "merchant_traveler": 3,
+          "pilgrim": 2
+        }
+      }
+    },
+    "dark_fantasy": {
+      "tavern_inn": {
+        "patron_archetype_weights": {
+          "scarred_veteran": 4,
+          "bounty_hunter": 3,
+          "drifter": 3
+        }
+      },
+      "clinic_hospital": {
+        "staff_slots": [
+          {
+            "slot_key": "attending_physician",
+            "role": "Plague Apothecary Physician",
+            "occupation": "Physician",
+            "public_role": "Plague Physician"
+          }
+        ],
+        "patron_archetype_weights": {
+          "afflicted": 4,
+          "penitent": 3,
+          "militia": 2
+        }
+      },
+      "guardhouse_precinct": {
+        "patron_archetype_weights": {
+          "militia": 4,
+          "inquisitor_aide": 2,
+          "informant": 2
+        }
+      }
+    },
+    "isekai_fantasy": {
+      "tavern_inn": {
+        "patron_archetype_weights": {
+          "adventurer": 5,
+          "merchant_traveler": 2,
+          "townsfolk": 2,
+          "rookie_party": 3
+        }
+      },
+      "guild_hall": {
+        "patron_archetype_weights": {
+          "adventurer": 6,
+          "rookie_party": 3,
+          "scout": 2
+        }
+      }
+    },
+    "cyberpunk": {
+      "bar_nightlife": {
+        "staff_slots": [
+          {
+            "slot_key": "bartender",
+            "role": "Synth-Lounge Mixologist",
+            "occupation": "Mixologist",
+            "public_role": "Synth-Lounge Mixologist"
+          }
+        ],
+        "patron_archetype_weights": {
+          "edgerunner": 4,
+          "netrunner": 3,
+          "corp_off_duty": 2
+        }
+      },
+      "clinic_hospital": {
+        "staff_slots": [
+          {
+            "slot_key": "attending_physician",
+            "role": "Street Ripperdoc",
+            "occupation": "Medic",
+            "public_role": "Ripperdoc"
+          }
+        ],
+        "patron_archetype_weights": {
+          "chrome_patient": 4,
+          "fixer_courier": 2,
+          "local": 2
+        }
+      },
+      "black_market": {
+        "patron_archetype_weights": {
+          "netrunner": 4,
+          "fixer_courier": 3,
+          "chrome_broker": 3
+        }
+      },
+      "convenience_konbini": {
+        "patron_archetype_weights": {
+          "shift_worker": 4,
+          "street_courier": 3,
+          "local": 3
+        }
+      }
+    },
+    "sci_fi": {
+      "bar_nightlife": {
+        "patron_archetype_weights": {
+          "spacer": 4,
+          "freight_pilot": 3,
+          "station_tech": 3
+        }
+      },
+      "clinic_hospital": {
+        "staff_slots": [
+          {
+            "slot_key": "attending_physician",
+            "role": "Bay Chief Med-Officer",
+            "occupation": "Physician",
+            "public_role": "Chief Med-Officer"
+          }
+        ],
+        "patron_archetype_weights": {
+          "crew": 4,
+          "colonist": 3,
+          "spacer": 2
+        }
+      },
+      "guild_hall": {
+        "staff_slots": [
+          {
+            "slot_key": "guildmaster",
+            "role": "Port Contract Director",
+            "occupation": "Director",
+            "public_role": "Port Contract Director"
+          }
+        ],
+        "patron_archetype_weights": {
+          "freight_pilot": 4,
+          "surveyor": 3,
+          "mercenary": 2
+        }
+      }
+    },
+    "steampunk": {
+      "cafe": {
+        "staff_slots": [
+          {
+            "slot_key": "head_barista",
+            "role": "Brass-Kettle Tea & Coffee Brewer",
+            "occupation": "Barista",
+            "public_role": "Tea & Coffee Brewer"
+          }
+        ],
+        "patron_archetype_weights": {
+          "tinker": 3,
+          "clerk": 3,
+          "airship_crew": 2
+        }
+      },
+      "tavern_inn": {
+        "patron_archetype_weights": {
+          "airship_crew": 4,
+          "foundry_worker": 3,
+          "gentleman_traveler": 2
+        }
+      },
+      "apothecary_curio": {
+        "patron_archetype_weights": {
+          "alchemist": 4,
+          "clockmaker": 3,
+          "collector": 2
+        }
+      }
+    },
+    "nuclear_post_apocalypse": {
+      "tavern_inn": {
+        "staff_slots": [
+          {
+            "slot_key": "innkeeper",
+            "role": "Bunker Ration Keeper",
+            "occupation": "Innkeeper",
+            "public_role": "Ration Keeper"
+          }
+        ],
+        "patron_archetype_weights": {
+          "scavenger": 4,
+          "caravanner": 3,
+          "militia": 3
+        }
+      },
+      "clinic_hospital": {
+        "staff_slots": [
+          {
+            "slot_key": "attending_physician",
+            "role": "Rad-Clinic Sawbones",
+            "occupation": "Medic",
+            "public_role": "Rad-Clinic Medic"
+          }
+        ],
+        "patron_archetype_weights": {
+          "wastelander": 4,
+          "scavenger": 3,
+          "settler": 3
+        }
+      },
+      "general_shop": {
+        "patron_archetype_weights": {
+          "scavenger": 5,
+          "settler": 3,
+          "caravanner": 2
+        }
+      }
+    },
+    "slice_of_life": {
+      "cafe": {
+        "patron_archetype_weights": {
+          "remote_worker": 4,
+          "commuter": 3,
+          "local": 3
+        }
+      },
+      "bar_nightlife": {
+        "patron_archetype_weights": {
+          "office_worker": 4,
+          "musician": 2,
+          "local": 4
+        }
+      }
+    },
+    "anomalous_incursions": {
+      "plaza_commons": {
+        "patron_archetype_weights": {
+          "commuter": 4,
+          "bureau_courier": 2,
+          "local": 4
+        }
+      }
+    },
+    "high_school_drama": {
+      "cafe": {
+        "patron_archetype_weights": {
+          "student": 5,
+          "local": 3,
+          "commuter": 2
+        }
+      },
+      "shrine_sanctuary": {
+        "staff_slots": [
+          {
+            "slot_key": "shrine_keeper",
+            "merchant_archetypes": [
+              "gift_merchant"
+            ]
+          }
+        ]
+      }
+    },
+    "anomalous_high_school": {
+      "cafe": {
+        "patron_archetype_weights": {
+          "student": 5,
+          "local": 3,
+          "commuter": 2
+        }
+      }
+    }
+  },
+  "roaming_vendors": [
+    {
+      "vendor_key": "anom_espresso_trike",
+      "scenario_tags": [
+        "anomalous_incursions",
+        "anomalous_high_school",
+        "slice_of_life"
+      ],
+      "role": "Pour-Over Espresso Trike Barista",
+      "occupation": "Barista",
+      "shift_profile": "street_vendor",
+      "merchant_archetypes": [
+        "cafe_merchant"
+      ],
+      "stop_profile_tags": [
+        "plaza_commons",
+        "cafe",
+        "commercial_hub",
+        "university_quad"
+      ],
+      "nocturnal": false,
+      "is_contraband_peddler": false,
+      "folklore_pool": "",
+      "anomalous_npc_tag": "civilian"
+    },
+    {
+      "vendor_key": "anom_harbor_skewers",
+      "scenario_tags": [
+        "anomalous_incursions",
+        "anomalous_high_school",
+        "slice_of_life"
+      ],
+      "role": "Harbor Takoyaki & Skewer Cart Cook",
+      "occupation": "Street Cook",
+      "shift_profile": "street_vendor",
+      "merchant_archetypes": [
+        "food_merchant",
+        "night_market_merchant"
+      ],
+      "stop_profile_tags": [
+        "pier",
+        "harbor",
+        "night_market",
+        "restaurant"
+      ],
+      "nocturnal": false,
+      "is_contraband_peddler": false,
+      "folklore_pool": "",
+      "anomalous_npc_tag": "civilian"
+    },
+    {
+      "vendor_key": "anom_commuter_bento",
+      "scenario_tags": [
+        "anomalous_incursions",
+        "anomalous_high_school",
+        "slice_of_life"
+      ],
+      "role": "Commuter Plaza Bento Van Vendor",
+      "occupation": "Vendor",
+      "shift_profile": "street_vendor",
+      "merchant_archetypes": [
+        "convenience_merchant",
+        "food_merchant"
+      ],
+      "stop_profile_tags": [
+        "plaza_commons",
+        "convenience_konbini",
+        "transit_hub",
+        "park"
+      ],
+      "nocturnal": false,
+      "is_contraband_peddler": false,
+      "folklore_pool": "",
+      "anomalous_npc_tag": "civilian"
+    },
+    {
+      "vendor_key": "anom_botanical_charms",
+      "scenario_tags": [
+        "anomalous_incursions",
+        "anomalous_high_school",
+        "slice_of_life"
+      ],
+      "role": "Flower & Lucky Charm Pushcart Seller",
+      "occupation": "Vendor",
+      "shift_profile": "street_vendor",
+      "merchant_archetypes": [
+        "gift_merchant",
+        "accessories_merchant"
+      ],
+      "stop_profile_tags": [
+        "gift_shop",
+        "plaza_commons",
+        "park",
+        "sanctuary_street"
+      ],
+      "nocturnal": false,
+      "is_contraband_peddler": false,
+      "folklore_pool": "",
+      "anomalous_npc_tag": "civilian"
+    },
+    {
+      "vendor_key": "anom_night_talisman_peddler",
+      "scenario_tags": [
+        "anomalous_incursions",
+        "anomalous_high_school"
+      ],
+      "role": "Midnight Cinnabar & Ward Peddler",
+      "occupation": "Peddler",
+      "shift_profile": "street_vendor",
+      "merchant_archetypes": [
+        "magic_merchant",
+        "apothecary_curio"
+      ],
+      "stop_profile_tags": [
+        "night_market",
+        "black_market",
+        "apothecary_curio",
+        "sanctuary_street"
+      ],
+      "nocturnal": true,
+      "is_contraband_peddler": true,
+      "folklore_pool": "shrine",
+      "culture_hint": "east_asian",
+      "anomalous_npc_tag": "civilian"
+    },
+    {
+      "vendor_key": "anom_dead_drop_tinker",
+      "scenario_tags": [
+        "anomalous_incursions",
+        "anomalous_high_school"
+      ],
+      "role": "Backstreet Dead-Drop & Talisman Tinker",
+      "occupation": "Tinker",
+      "shift_profile": "street_vendor",
+      "merchant_archetypes": [
+        "potion_merchant",
+        "black_market"
+      ],
+      "stop_profile_tags": [
+        "black_market",
+        "bar_nightlife",
+        "industrial_yard",
+        "undercity"
+      ],
+      "nocturnal": true,
+      "is_contraband_peddler": true,
+      "folklore_pool": "urban_market",
+      "anomalous_npc_tag": "civilian"
+    },
+    {
+      "vendor_key": "fantasy_traveling_tinker",
+      "scenario_tags": [
+        "fantasy",
+        "isekai_fantasy",
+        "dark_fantasy"
+      ],
+      "role": "Traveling Brass-Pot & Ration Tinker",
+      "occupation": "Peddler",
+      "shift_profile": "roaming_merchant",
+      "merchant_archetypes": [
+        "general_merchant",
+        "food_merchant"
+      ],
+      "stop_profile_tags": [
+        "plaza_commons",
+        "tavern_inn",
+        "general_shop",
+        "commercial_hub"
+      ],
+      "nocturnal": false,
+      "is_contraband_peddler": false,
+      "folklore_pool": "",
+      "anomalous_npc_tag": "civilian"
+    },
+    {
+      "vendor_key": "fantasy_herb_peddler",
+      "scenario_tags": [
+        "fantasy",
+        "isekai_fantasy",
+        "dark_fantasy"
+      ],
+      "role": "Wandering Hedge-Herb & Tonic Peddler",
+      "occupation": "Herbalist",
+      "shift_profile": "roaming_merchant",
+      "merchant_archetypes": [
+        "potion_merchant",
+        "apothecary_curio"
+      ],
+      "stop_profile_tags": [
+        "apothecary_curio",
+        "plaza_commons",
+        "clinic_hospital",
+        "guild_hall"
+      ],
+      "nocturnal": false,
+      "is_contraband_peddler": false,
+      "folklore_pool": "",
+      "anomalous_npc_tag": "civilian"
+    },
+    {
+      "vendor_key": "cyber_synth_noodle_cart",
+      "scenario_tags": [
+        "cyberpunk",
+        "sci_fi"
+      ],
+      "role": "Neon Hover-Cart Synth-Noodle Hawker",
+      "occupation": "Street Cook",
+      "shift_profile": "street_vendor",
+      "merchant_archetypes": [
+        "food_merchant",
+        "convenience_merchant"
+      ],
+      "stop_profile_tags": [
+        "plaza_commons",
+        "bar_nightlife",
+        "convenience_konbini",
+        "commercial_hub"
+      ],
+      "nocturnal": false,
+      "is_contraband_peddler": false,
+      "folklore_pool": "",
+      "anomalous_npc_tag": "civilian"
+    },
+    {
+      "vendor_key": "cyber_black_chip_courier",
+      "scenario_tags": [
+        "cyberpunk",
+        "sci_fi"
+      ],
+      "role": "Midnight Chrome & Stim-Chip Courier",
+      "occupation": "Broker",
+      "shift_profile": "street_vendor",
+      "merchant_archetypes": [
+        "black_market",
+        "potion_merchant"
+      ],
+      "stop_profile_tags": [
+        "black_market",
+        "bar_nightlife",
+        "clinic_hospital"
+      ],
+      "nocturnal": true,
+      "is_contraband_peddler": true,
+      "folklore_pool": "",
+      "anomalous_npc_tag": "civilian"
+    },
+    {
+      "vendor_key": "steam_clockwork_tea_barrow",
+      "scenario_tags": [
+        "steampunk"
+      ],
+      "role": "Steam-Kettle Tea & Meat-Pie Barrow Hawker",
+      "occupation": "Vendor",
+      "shift_profile": "roaming_merchant",
+      "merchant_archetypes": [
+        "cafe_merchant",
+        "food_merchant"
+      ],
+      "stop_profile_tags": [
+        "plaza_commons",
+        "cafe",
+        "tavern_inn",
+        "commercial_hub"
+      ],
+      "nocturnal": false,
+      "is_contraband_peddler": false,
+      "folklore_pool": "",
+      "anomalous_npc_tag": "civilian"
+    },
+    {
+      "vendor_key": "wasteland_scrap_caravanner",
+      "scenario_tags": [
+        "nuclear_post_apocalypse"
+      ],
+      "role": "Wandering Brahmin-Pack Scrap & Meds Peddler",
+      "occupation": "Caravanner",
+      "shift_profile": "roaming_merchant",
+      "merchant_archetypes": [
+        "general_merchant",
+        "potion_merchant"
+      ],
+      "stop_profile_tags": [
+        "general_shop",
+        "tavern_inn",
+        "plaza_commons",
+        "guardhouse_precinct"
+      ],
+      "nocturnal": false,
+      "is_contraband_peddler": false,
+      "folklore_pool": "",
+      "anomalous_npc_tag": "civilian"
+    }
+  ]
+}

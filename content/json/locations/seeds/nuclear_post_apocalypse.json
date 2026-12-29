@@ -21,7 +21,8 @@
                 "Pneumatic Decon Sensor Array",
                 "Rotating Amber Klaxon"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "guardhouse_precinct"
             },
             {
               "id": "sub_vault_decon",
@@ -31,9 +32,11 @@
                 "Armored Glass Guard Booth",
                 "Lead-Lined Hazmat Suit Rack",
                 "Riot Shotgun Locker"
-              ]
+              ],
+              "venue_profile": "guardhouse_precinct"
             }
-          ]
+          ],
+          "venue_profile": "guardhouse_precinct"
         },
         {
           "id": "sector_vault_command",
@@ -48,7 +51,8 @@
                 "Vault Duty Roster Board",
                 "Fluorescent Planter Tubs"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "plaza_commons"
             },
             {
               "id": "loc_overseer_office",
@@ -59,7 +63,8 @@
                 "Reinforced Armory Lockbox",
                 "Pneumatic Directive Tube"
               ],
-              "access_tier": "restricted"
+              "access_tier": "restricted",
+              "venue_profile": "none"
             },
             {
               "id": "sub_vault_clinic",
@@ -69,9 +74,11 @@
                 "Rad-Away & Stimpak Cabinet",
                 "UV Hydroponic Tray Racks",
                 "Microscope & Blood Analyzer"
-              ]
+              ],
+              "venue_profile": "clinic_hospital"
             }
-          ]
+          ],
+          "venue_profile": "plaza_commons"
         },
         {
           "id": "sector_vault_habitation",
@@ -86,7 +93,8 @@
                 "Cracked Vanity Mirror",
                 "Wall Intercom Speaker"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_vault_reactor",
@@ -96,11 +104,28 @@
                 "Water-Purification Chip Mainframe",
                 "Hissing Steam-Valve Catwalk",
                 "Pipe-Wrench Pegboard"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "postapoc_vault",
+        "species_pool": [
+          "human",
+          "synth"
+        ],
+        "pool_size": 12,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "vault_dweller": 4,
+          "technician": 3,
+          "security": 2,
+          "medic": 2
+        }
+      }
     },
     {
       "id": "zone_scavenger_market",
@@ -123,7 +148,8 @@
                 "Bottle-Cap Exchange Scale",
                 "Bounty Wanted Plywood"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "plaza_commons"
             },
             {
               "id": "sub_barter_row",
@@ -133,9 +159,11 @@
                 "Gunsmith Reloading Workbench",
                 "Crates of Ammo & Scrap Brass",
                 "Brahmin-Hide Canopy"
-              ]
+              ],
+              "venue_profile": "general_shop"
             }
-          ]
+          ],
+          "venue_profile": "general_shop"
         },
         {
           "id": "loc_saloon",
@@ -150,7 +178,8 @@
                 "Mutant-Jerky Skewer Grill",
                 "Vacuum-Tube Radio Jukebox"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "tavern_inn"
             },
             {
               "id": "sub_saloon_poker",
@@ -160,7 +189,8 @@
                 "Bullet-Scored Poker Dice Cup",
                 "Home-Brew Moonshine Still",
                 "Rusted Floor Safe"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_saloon_bunks",
@@ -170,7 +200,8 @@
                 "Padlocked Gear Footlockers",
                 "Corrugated Tin Roof Window",
                 "Kerosene Heater"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_saloon_corner_booths",
@@ -184,11 +215,29 @@
                 "Burlap Sack Privacy Curtain",
                 "Welded Sheet-Metal Table",
                 "Flickering Kerosene Lantern"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "tavern_inn"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "postapoc_scraptown",
+        "species_pool": [
+          "human",
+          "ghoul_mutant",
+          "cyborg"
+        ],
+        "pool_size": 12,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "scavenger": 4,
+          "caravanner": 3,
+          "settler": 3,
+          "militia": 2
+        }
+      }
     },
     {
       "id": "zone_irradiated_crater",
@@ -212,7 +261,8 @@
                 "Lead-Lined Field Bunker",
                 "Acid-Green Fog Vent"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_warhead_pit",
@@ -222,9 +272,11 @@
                 "Unexploded Pre-War Warhead Casing",
                 "Twisted Rebar Skeletons",
                 "Collapsed Hazmat Tent"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_buried_missile_silo",
@@ -239,7 +291,8 @@
                 "Faded Military Stencil Wall",
                 "Dead Radiation Dosimeter"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_silo_control",
@@ -249,11 +302,27 @@
                 "Cracked Defcon World Map",
                 "Flickering Backup Battery Bank",
                 "Skeletal Officer's Chair"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "postapoc_crater",
+        "species_pool": [
+          "ghoul_mutant",
+          "human"
+        ],
+        "pool_size": 6,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "scavenger": 4,
+          "prospector": 2,
+          "stalker": 2
+        }
+      }
     },
     {
       "id": "zone_highway_badlands",
@@ -276,7 +345,8 @@
                 "Barrel-Fire Watch Drum",
                 "Rainwater Tarp Collector"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_sniper_billboard",
@@ -286,9 +356,11 @@
                 "Sandbagged Rifleman's Nest",
                 "Pulley Rope Basket",
                 "Binocular Highway View"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_red_rocket_truckstop",
@@ -303,7 +375,8 @@
                 "Spiked Tow-Truck Wreck",
                 "Scrap-Tire Perimeter"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_truckstop_garage",
@@ -313,11 +386,27 @@
                 "Welding Torch & Parts Bench",
                 "Checkered-Tile Diner Counter",
                 "Locked Cash-Register Safe"
-              ]
+              ],
+              "venue_profile": "general_shop"
             }
-          ]
+          ],
+          "venue_profile": "general_shop"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "postapoc_badlands",
+        "species_pool": [
+          "human",
+          "ghoul_mutant"
+        ],
+        "pool_size": 8,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "caravanner": 3,
+          "scavenger": 3,
+          "drifter": 2
+        }
+      }
     },
     {
       "id": "zone_megacity_ruins",
@@ -340,7 +429,8 @@
                 "Glowing Mushroom Planters",
                 "Scavenger Campfire Barrel"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_derailed_tracks",
@@ -350,9 +440,11 @@
                 "makeshift Railcar Sleeping Berths",
                 "Flooded Third-Rail Track",
                 "Pried Railcar Bulkhead"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_leaning_skyscraper",
@@ -367,7 +459,8 @@
                 "Elevator Shaft Climbing Rope",
                 "Sandbagged Scavenger Blind"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_tower_exec_floor",
@@ -377,11 +470,27 @@
                 "Intact Pre-War Wall Safe",
                 "Open Shattered Curtain-Wall",
                 "Salvaged Radio Repeater"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "postapoc_ruins",
+        "species_pool": [
+          "human",
+          "ghoul_mutant"
+        ],
+        "pool_size": 8,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "scavenger": 4,
+          "relic_hunter": 2,
+          "nomad": 2
+        }
+      }
     },
     {
       "id": "zone_raider_fortress",
@@ -404,7 +513,8 @@
                 "Betting Cage & Gong",
                 "Flaming Oil-Drum Torches"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_combat_arena",
@@ -414,9 +524,11 @@
                 "Overboss Scrap-Car Throne",
                 "Winch-Pulley Steel Winch Mount",
                 "Hanging loudspeakers"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_raider_chop_shop",
@@ -431,7 +543,8 @@
                 "Welding Sparks & Fuel Drums",
                 "Harpoon Turret Mount"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_overboss_stash",
@@ -442,11 +555,27 @@
                 "Jury-Rigged Chem Stills",
                 "Stained Velvet Couch"
               ],
-              "access_tier": "restricted"
+              "access_tier": "restricted",
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "postapoc_raiders",
+        "species_pool": [
+          "human",
+          "mutant"
+        ],
+        "pool_size": 8,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "raider": 5,
+          "pit_brawler": 2,
+          "mechanic": 2
+        }
+      }
     },
     {
       "id": "zone_toxic_swamp",
@@ -470,7 +599,8 @@
                 "Bubbling Sludge Sump",
                 "flare-Stack Pipe"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_siphon_deck",
@@ -480,9 +610,11 @@
                 "Corroded Control Shack",
                 "Distilled Fuel Drum Stash",
                 "Zipline Escape Cable"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_mire_boat_shanty",
@@ -497,7 +629,8 @@
                 "Drying Mutant-Catfish Nets",
                 "Tin-Can Perimeter Chimes"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_tug_wheelhouse",
@@ -507,11 +640,27 @@
                 "Dry Hammock & Salvage Bunk",
                 "Moonshine & Antitoxin Shelf",
                 "Wood-Burning Galley Stove"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "postapoc_swamp",
+        "species_pool": [
+          "ghoul_mutant",
+          "human"
+        ],
+        "pool_size": 6,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "trapper": 3,
+          "scavenger": 3,
+          "hermit": 2
+        }
+      }
     }
   ]
 }

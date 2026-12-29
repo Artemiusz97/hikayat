@@ -21,7 +21,8 @@
                 "Brass Flight Schedule Drum",
                 "Pneumatic Mail Chute"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "plaza_commons"
             },
             {
               "id": "sub_aero_mast",
@@ -31,9 +32,11 @@
                 "Telescoping Boarding Gangway",
                 "Hydrogen & Aether Hose Winches",
                 "Wind-Sock Signal Lamp"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "plaza_commons"
         },
         {
           "id": "loc_alchemist_guild",
@@ -48,7 +51,8 @@
                 "Apothecary Scale Monument",
                 "Sweet-Fuming Brass Censers"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "apothecary_curio"
             },
             {
               "id": "sub_alch_lab",
@@ -58,7 +62,8 @@
                 "Bunsen & Phlogiston Burners",
                 "Lead-Glass Reagent Cabinets",
                 "Slate Formula Chalkboard"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_alch_archive",
@@ -68,9 +73,11 @@
                 "Locked Forbidden-Folio Cage",
                 "Brass Reading Magnifier Desk",
                 "Ticking Orrery Globe"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "apothecary_curio"
         },
         {
           "id": "loc_mechanist_vaults",
@@ -85,7 +92,8 @@
                 "Brass Dial Switchboard",
                 "Perforated Punch-Card Racks"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "guild_hall"
             },
             {
               "id": "sub_mech_blueprints",
@@ -96,11 +104,29 @@
                 "Aether-Battery Test Rig",
                 "Draftsman's Caliper Bench"
               ],
-              "access_tier": "restricted"
+              "access_tier": "restricted",
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "guild_hall"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "steam_clocktower",
+        "species_pool": [
+          "human",
+          "automaton",
+          "clockwork_kin"
+        ],
+        "pool_size": 14,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "clerk": 4,
+          "tinker": 3,
+          "airship_crew": 3,
+          "local": 2
+        }
+      }
     },
     {
       "id": "zone_airship_cruiser",
@@ -123,7 +149,8 @@
                 "Cartographer's Navigation Desk",
                 "Armored Forward Windscreen"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "loc_observation_deck",
@@ -133,7 +160,8 @@
                 "Velvet Lounge Armchairs",
                 "Brass Cloud-Spyglass",
                 "Crystal Decanter Table"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "loc_bow_lookout",
@@ -143,9 +171,11 @@
                 "Windscreen Crow's Nest",
                 "Brass Speaking Tube",
                 "Cloud-Anchor Winch"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "deck_airship_promenade",
@@ -160,7 +190,8 @@
                 "Self-Playing Clockwork Piano",
                 "Slanted Promenade Windows"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "restaurant"
             },
             {
               "id": "loc_airship_quarters",
@@ -170,7 +201,8 @@
                 "Officer's Velvet Divan & Salon",
                 "Locked Sextant & Logbook Desk",
                 "Porcelain Washstand"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_airship_crew_mess",
@@ -180,9 +212,11 @@
                 "Swinging Crew Hammocks & Bunks",
                 "Spiral Iron Deck Companionway",
                 "Copper Galley Tea Urn"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "deck_airship_engineering",
@@ -197,7 +231,8 @@
                 "Strapped Aether-Cask Crates",
                 "Padlocked Rifle & Sabre Rack"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "loc_airship_engine_room",
@@ -207,7 +242,8 @@
                 "Pressure Relief Station",
                 "Riveted Brass Catwalk",
                 "Roaring Aether-Coal Firebox"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_airship_gangway",
@@ -217,11 +253,27 @@
                 "Mooring Cable Winch",
                 "Ventral Hatch Lever",
                 "Storm-Lantern Rack"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "steam_zeppelin",
+        "species_pool": [
+          "human",
+          "automaton"
+        ],
+        "pool_size": 10,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "airship_crew": 4,
+          "gentleman_traveler": 3,
+          "officer": 2
+        }
+      }
     },
     {
       "id": "zone_upper_promenade",
@@ -243,7 +295,8 @@
                 "Brandy & Cigar Humidor Trolley",
                 "Roaring Marble Hearth"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "bar_nightlife"
             },
             {
               "id": "sub_club_exhibit",
@@ -253,7 +306,8 @@
                 "Glass-Domed Patent Models",
                 "High-Back Leather Chesterfield Sofa",
                 "Stuffed Aether-Beast Head"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_club_reading_alcove",
@@ -267,9 +321,11 @@
                 "Brass Goose-Neck Reading Lamp",
                 "Carved Mahogany Sideboard",
                 "Gilded Society Member Register"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "bar_nightlife"
         },
         {
           "id": "loc_grand_conservatory_steam",
@@ -284,7 +340,8 @@
                 "Ornate Wrought-Iron Stanchion",
                 "Cobblestone Pathway Borders"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_steam_tea_terrace",
@@ -294,7 +351,8 @@
                 "Ironwork Balustrade & Planters",
                 "Polished Silver Samovar Service",
                 "Three-Tier Pastry Trolley"
-              ]
+              ],
+              "venue_profile": "cafe"
             },
             {
               "id": "sub_steam_overlook_balcony",
@@ -308,11 +366,27 @@
                 "Marble Bistro Table",
                 "Velvet-Padded Wicker Armchairs",
                 "Ornate Brass Opera Glasses"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "cafe"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "steam_promenade",
+        "species_pool": [
+          "human",
+          "automaton"
+        ],
+        "pool_size": 10,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "patron": 4,
+          "inventor": 3,
+          "local": 2
+        }
+      }
     },
     {
       "id": "zone_boiler_foundries",
@@ -335,7 +409,8 @@
                 "Overhead Ingot Pouring Ladles",
                 "Stoker's Iron Shovel & Tongs"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_valve_basin",
@@ -345,9 +420,11 @@
                 "Labyrinth of Hissing Pressure Valves",
                 "Riveted Iron Grating Bridge",
                 "Foreman's Whistle Lever"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_automaton_yard",
@@ -362,7 +439,8 @@
                 "Bins of Brass Gears & Mainsprings",
                 "Arc-Welder Bench"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_strikers_canteen",
@@ -372,11 +450,27 @@
                 "Steaming Mutton-Pie Counter",
                 "Union Strike Pamphlet Stash",
                 "Coal-Belly Stove"
-              ]
+              ],
+              "venue_profile": "tavern_inn"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "steam_foundries",
+        "species_pool": [
+          "human",
+          "automaton"
+        ],
+        "pool_size": 12,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "foundry_worker": 5,
+          "stoker": 3,
+          "union_clerk": 2
+        }
+      }
     },
     {
       "id": "zone_subterranean_canals",
@@ -398,7 +492,8 @@
                 "Moored Coal-Barge Cleats",
                 "Fog-Shrouded Lantern"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_siphon_stash",
@@ -408,9 +503,11 @@
                 "Crates of Unstamped Aether Vials",
                 "Smuggler's Ledger Table",
                 "Hidden Escape Grate"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_undertown_gin_palace",
@@ -425,7 +522,8 @@
                 "Player-Piano & Sawdust Floor",
                 "Spill-Stained Mahogany Bar"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "tavern_inn"
             },
             {
               "id": "sub_gin_pit",
@@ -435,7 +533,8 @@
                 "Tinkerers' Fighting-Automata Table",
                 "Bookmaker's Brass Cashbox",
                 "Padlocked Iron Floor Safe"
-              ]
+              ],
+              "venue_profile": "none"
             },
             {
               "id": "sub_gin_corner_booths",
@@ -449,11 +548,27 @@
                 "Tarnished Brass Call-Bell",
                 "Flickering Paraffin Lantern",
                 "Slotted Dice Tumbler"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "tavern_inn"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "steam_canals",
+        "species_pool": [
+          "human",
+          "automaton"
+        ],
+        "pool_size": 10,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "smuggler": 4,
+          "bargeman": 3,
+          "night_owl": 2
+        }
+      }
     },
     {
       "id": "zone_rust_outskirts",
@@ -476,7 +591,8 @@
                 "Pitted Cogwheel Mountain",
                 "Scavenger's Oxygen Acetylene Torch"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_titan_hull",
@@ -486,9 +602,11 @@
                 "Jury-Rigged Aether Stove",
                 "Salvager Hammocks & Cots",
                 "Tinker's Blueprint Table"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_outskirts_rail_depot",
@@ -503,7 +621,8 @@
                 "Water-Tower Spout",
                 "Signalman's Lever Box"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_roundhouse_shed",
@@ -513,11 +632,27 @@
                 "Half-Stripped Iron Steam Engine",
                 "Smuggler's Coal-Bunker Cache",
                 "Oil-Rag Workbench"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "steam_outskirts",
+        "species_pool": [
+          "human",
+          "automaton"
+        ],
+        "pool_size": 8,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "scavenger": 4,
+          "tinker": 3,
+          "railman": 2
+        }
+      }
     },
     {
       "id": "zone_smog_moors",
@@ -540,7 +675,8 @@
                 "Pit-Head Frame Derrick",
                 "Sooty Brick Chimney Stubs"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_mine_shaft",
@@ -550,9 +686,11 @@
                 "Canary Cage & Davy Safety Lamps",
                 "Glowing Raw Aether-Seam",
                 "Flooded Cross-Cut Tunnel"
-              ]
+              ],
+              "venue_profile": "none"
             }
-          ]
+          ],
+          "venue_profile": "none"
         },
         {
           "id": "loc_moor_waystation",
@@ -567,7 +705,8 @@
                 "Iron-Shod Hitching Posts",
                 "Peat-Smoke Chimney"
               ],
-              "is_entrance": 1
+              "is_entrance": 1,
+              "venue_profile": "none"
             },
             {
               "id": "sub_waystation_parlor",
@@ -577,11 +716,27 @@
                 "Hot Spiced Cider Kettle",
                 "Quilted Traveler Beds Upstairs",
                 "Mounted Moor-Hound Skull"
-              ]
+              ],
+              "venue_profile": "tavern_inn"
             }
-          ]
+          ],
+          "venue_profile": "tavern_inn"
         }
-      ]
+      ],
+      "demographic_policy": {
+        "pool_key": "steam_moors",
+        "species_pool": [
+          "human",
+          "automaton"
+        ],
+        "pool_size": 6,
+        "pair_tie_ratio": 0.18,
+        "archetype_weights": {
+          "collier": 3,
+          "coachman": 2,
+          "traveler": 2
+        }
+      }
     }
   ]
 }

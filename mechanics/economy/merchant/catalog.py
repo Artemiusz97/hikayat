@@ -4,6 +4,7 @@ Belongs here: archetype definitions, Lantern-Tide helpers, store keys, and catal
 """
 from __future__ import annotations
 
+import json
 from typing import Any, Dict, Optional
 
 import localization
@@ -80,11 +81,19 @@ MERCHANT_ARCHETYPES: dict[str, dict] = {
         "tier_focus": [3, 2, 1],
     },
     "food_merchant": {
-        "title": "Bakery & Tavern Provisions",
+        "title": "Bakery & Provisions",
         "emoji": "🍞",
         "intro_template": "The aroma of freshly baked bread, roasted meats, and hearty stews warms the room.",
         "instruction": "Exclusively generate 3-tier food items: Snacks/Rations (T3), Hearty Meals/Roasts/Bentos (T2), and Gourmet Banquets/Ambrosia (T1).",
         "allowed_types": ["Food", "Consumable"],
+        "tier_focus": [3, 2, 2, 1],
+    },
+    "tavern_merchant": {
+        "title": "Tavern, Inn & Izakaya Taproom",
+        "emoji": "🍺",
+        "intro_template": "Warm hearth-fire and clinking tankards greet you. Pull up a stool for hot tavern fare, spiced stews, and house brews.",
+        "instruction": "Exclusively generate hearty tavern meals, spiced pub dishes, warm comfort drinks, and 18+ tavern ales, ciders, and spirits.",
+        "allowed_types": ["Food", "Drink", "Consumable"],
         "tier_focus": [3, 2, 2, 1],
     },
     "general_merchant": {
@@ -402,6 +411,50 @@ def get_store_key(
     return f"{location or 'local'}:{merchant_type}:{name}"
 
 
+_CONSUMABLE_STOCK_TYPES: frozenset[str] = frozenset({
+    "consumable",
+    "potion",
+    "food",
+    "drink",
+    "remedy",
+    "elixir",
+    "coating",
+    "throwable",
+    "tactical",
+})
+
+
+def is_legacy_v1_merchant_stock(stock: list[dict] | None) -> bool:
+    """Return True if any consumable entry in a cached physical shop stock lacks `schema_version: 2`."""
+    if not stock or not isinstance(stock, list):
+        return False
+    for entry in stock:
+        if not isinstance(entry, dict) or not entry.get("name"):
+            continue
+        itype_low = str(entry.get("item_type") or entry.get("type") or "").strip().lower()
+        meta = entry.get("metadata") if isinstance(entry.get("metadata"), dict) else {}
+        if itype_low not in _CONSUMABLE_STOCK_TYPES and not meta.get("consumable_role") and not entry.get("consumable_role"):
+            continue
+        sv = entry.get("schema_version")
+        if sv is None:
+            sv = meta.get("schema_version")
+        if sv is None:
+            eff = str(entry.get("effect") or "")
+            if eff.startswith("[CONSUMABLE_JSON]"):
+                try:
+                    loaded = json.loads(eff[len("[CONSUMABLE_JSON]"):])
+                    if isinstance(loaded, dict):
+                        sv = loaded.get("schema_version")
+                except Exception:
+                    sv = None
+        try:
+            if int(sv or 0) < 2:
+                return True
+        except (TypeError, ValueError):
+            return True
+    return False
+
+
 def should_restock_merchant(
     catalogue: dict | None,
     current_day: int,
@@ -410,10 +463,14 @@ def should_restock_merchant(
     festival_shop_sig: str = "",
 ) -> bool:
     """Determine if a merchant's inventory should be restocked/regenerated.
-    Restocks on missing/empty stock, signature mismatch (festival/season change or cache bust),
+    Restocks on missing/empty stock, legacy v1 consumable stock lacking schema_version=2,
+    signature mismatch (festival/season change or cache bust),
     new in-game day (`current_day > restock_day`), 24h elapsed, or clock rollback.
     """
     if not catalogue or "stock" not in catalogue or not catalogue.get("stock"):
+        return True
+
+    if is_legacy_v1_merchant_stock(catalogue.get("stock")):
         return True
 
     if festival_shop_sig and str(catalogue.get("festival_shop_sig") or "") != str(festival_shop_sig):

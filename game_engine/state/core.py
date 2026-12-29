@@ -1,5 +1,5 @@
 from __future__ import annotations
-from typing import Any, Optional
+from typing import Any, Mapping, Optional, Sequence
 from game_engine.prompts.turn_context import (
     TurnExecutionContext,
     resolve_target_turn,
@@ -10,8 +10,167 @@ import re
 import random
 import logging
 import game_engine
+import localization
 
 log = logging.getLogger(__name__)
+
+
+def _match_ooc_consumable_by_localized_label(lbl: str, actor_inv: Sequence[Mapping[str, Any]]) -> Optional[dict[str, Any]]:
+    """Match an OOC consumable from `actor_inv` using 5-locale `CONSUMABLE_VERB_KEYWORDS`."""
+    raw_lbl = str(lbl or "").strip()
+    if not raw_lbl or not actor_inv:
+        return None
+    verb_phrases: list[str] = []
+    for mod in localization.LOCALES.values():
+        tbl = getattr(mod, "CONSUMABLE_VERB_KEYWORDS", None)
+        if not isinstance(tbl, Mapping):
+            continue
+        for cls in ("use", "eat_drink", "coat", "throw", "dose"):
+            for w in (tbl.get(cls) or ()):
+                ws = str(w).strip().lower()
+                if ws and ws not in verb_phrases:
+                    verb_phrases.append(ws)
+    low_lbl = raw_lbl.lower()
+    cand_name = ""
+    for phrase in sorted(verb_phrases, key=len, reverse=True):
+        is_cjk = any("\u4e00" <= ch <= "\u9fff" for ch in phrase)
+        if is_cjk:
+            idx = low_lbl.find(phrase)
+            if idx != -1:
+                rest = raw_lbl[idx + len(phrase):].strip(" .!?,;:")
+                cand_name = re.sub(r"^(?:的|一瓶|一杯|一颗|一个|一块|一些)", "", rest).strip()
+                break
+        else:
+            m = re.match(rf"^(?:{re.escape(phrase)})\b\s+(.+?)(?:\s+(?:on|at|with|into|na|z|do|dengan|pada|ke|mit|auf)\b|$)", raw_lbl, re.IGNORECASE)
+            if m:
+                cand_name = re.sub(r"^(?:a|an|the|my|some)\s+", "", m.group(1).strip(), flags=re.IGNORECASE).strip()
+                break
+    if not cand_name:
+        cand_name = raw_lbl
+    cand_clean = cand_name.lower().strip()
+    for inv_it in actor_inv:
+        if not isinstance(inv_it, Mapping):
+            continue
+        inv_n = str(inv_it.get("name", "")).strip().lower()
+        if inv_n and cand_clean and (cand_clean in inv_n or inv_n in cand_clean):
+            return dict(inv_it) if not isinstance(inv_it, dict) else inv_it
+    # Longest inventory item name contained in label (covers e.g. 'Coat blade with <Item>')
+    best_it: Optional[dict[str, Any]] = None
+    best_len = 0
+    for inv_it in actor_inv:
+        if not isinstance(inv_it, Mapping):
+            continue
+        inv_n = str(inv_it.get("name", "")).strip().lower()
+        if not inv_n:
+            continue
+        is_cjk_item = any("\u4e00" <= ch <= "\u9fff" for ch in inv_n)
+        if is_cjk_item:
+            if inv_n in low_lbl and len(inv_n) > best_len:
+                best_it = dict(inv_it) if not isinstance(inv_it, dict) else inv_it
+                best_len = len(inv_n)
+        elif len(inv_n) >= 3 and re.search(rf"(?<![a-zA-Z0-9\u00C0-\u024F]){re.escape(inv_n)}(?![a-zA-Z0-9\u00C0-\u024F])", low_lbl):
+            if len(inv_n) > best_len:
+                best_it = dict(inv_it) if not isinstance(inv_it, dict) else inv_it
+                best_len = len(inv_n)
+    return best_it
+
+
+def _apply_ooc_companion_updates_to_session(
+    session: Any,
+    companion_updates: Sequence[Mapping[str, Any]],
+    *,
+    session_id: int = 0,
+    persist_db: bool = False,
+) -> bool:
+    """Apply staged OOC spell updates (HP, temp_hp ceiling, statuses/cleanses, weapon_coating) onto session['party_npcs']."""
+    if not companion_updates:
+        return False
+    if not isinstance(session, dict):
+        if persist_db and session_id:
+            session = {"id": session_id, "party_npcs": db.get_session_party_npcs(session_id) or []}
+        else:
+            return False
+    party_npcs = session.get("party_npcs")
+    if not isinstance(party_npcs, list):
+        if persist_db and session_id:
+            party_npcs = db.get_session_party_npcs(session_id) or []
+            session["party_npcs"] = party_npcs
+        else:
+            return False
+    mutated = False
+    for t_upd in companion_updates:
+        if not isinstance(t_upd, Mapping):
+            continue
+        upd_id = t_upd.get("id")
+        upd_name = str(t_upd.get("name") or "").strip().lower()
+        target_comp = None
+        for comp in party_npcs:
+            if not isinstance(comp, dict):
+                continue
+            if upd_id is not None and comp.get("id") is not None and str(comp.get("id")).strip() == str(upd_id).strip():
+                target_comp = comp
+                break
+            c_name = str(comp.get("name") or "").strip().lower()
+            if upd_name and c_name == upd_name:
+                target_comp = comp
+                break
+        if target_comp is None:
+            continue
+
+        hp_healed = int(t_upd.get("hp_healed") or 0)
+        if t_upd.get("hp") is not None and (hp_healed > 0 or target_comp.get("hp") is not None):
+            new_hp = int(t_upd["hp"])
+            if target_comp.get("hp") != new_hp:
+                target_comp["hp"] = new_hp
+                mutated = True
+
+        t_thp = int(t_upd.get("temp_hp") or 0)
+        if t_thp > 0:
+            old_thp = int(target_comp.get("temp_hp") or 0)
+            new_thp = max(old_thp, t_thp)
+            if new_thp != old_thp or target_comp.get("temp_hp") != new_thp:
+                target_comp["temp_hp"] = new_thp
+                mutated = True
+
+        if "status_effects" in t_upd and isinstance(t_upd.get("status_effects"), list):
+            new_sts = list(t_upd["status_effects"])
+            was_str = isinstance(target_comp.get("status_effects"), str)
+            if new_sts or "status_effects" in target_comp or t_upd.get("cleansed"):
+                target_comp["status_effects"] = json.dumps(new_sts) if was_str else new_sts
+                mutated = True
+        elif t_upd.get("cleansed"):
+            cleansed_low = {str(c).strip().lower() for c in (t_upd.get("cleansed") or ()) if c}
+            if cleansed_low:
+                from mechanics.combat.status_effects import normalize_status_effect
+                raw_st = target_comp.get("status_effects")
+                was_str = isinstance(raw_st, str)
+                cur_list: list[Any] = []
+                if was_str:
+                    try:
+                        parsed = json.loads(raw_st)
+                        cur_list = parsed if isinstance(parsed, list) else []
+                    except Exception:
+                        cur_list = []
+                elif isinstance(raw_st, list):
+                    cur_list = list(raw_st)
+                kept = [
+                    e for e in cur_list
+                    if normalize_status_effect(e)["name"].strip().lower() not in cleansed_low
+                ]
+                if len(kept) != len(cur_list):
+                    target_comp["status_effects"] = json.dumps(kept) if was_str else kept
+                    mutated = True
+
+        if isinstance(t_upd.get("weapon_coating"), Mapping):
+            target_comp["weapon_coating"] = dict(t_upd["weapon_coating"])
+            mutated = True
+        if t_upd.get("catalyst_imbue_element"):
+            target_comp["catalyst_imbue_element"] = str(t_upd["catalyst_imbue_element"])
+            mutated = True
+
+    if mutated and persist_db and session_id:
+        db.update_session(int(session_id), party_npcs=party_npcs)
+    return mutated
 
 def extract_scene_fields(
     data: dict,
@@ -189,8 +348,29 @@ def resolve_pre_turn_vitals_and_resources(
                 "authorized_hazard_dmg": 0,
                 "consumable_hp_gain": 0,
                 "consumable_mp_gain": 0,
+                "temp_hp_delta": 0,
             }
         return a_uid, actor_states[a_uid]
+
+    def _actor_effective_caps(c_uid: int, c_dict: Mapping[str, Any]) -> tuple[int, int]:
+        from mechanics.combat.attributes import compute_actor_effective_caps
+
+        c_inv = inv_by_uid.get(c_uid) or ()
+        c_eq = [it for it in c_inv if isinstance(it, Mapping) and it.get("equipped")]
+        if not c_eq and c_uid > 0 and session_id:
+            c_eq_map = db.call_with_supported_kwargs(
+                db.get_equipment,
+                c_uid,
+                char=c_dict,
+                session_id=session_id,
+            ) or {}
+            c_eq = [v for v in c_eq_map.values() if isinstance(v, Mapping)]
+        return compute_actor_effective_caps(
+            c_dict,
+            c_eq,
+            scenario=scen_key,
+            session_id=session_id or None,
+        )
 
     actor_states: dict[int, dict] = {}
     _ensure_actor_state(party_chars[0])
@@ -205,13 +385,36 @@ def resolve_pre_turn_vitals_and_resources(
     staged_item_transfers: list[dict] = []
     staged_npc_gifts: list[dict] = []
     staged_npc_item_uses: list[dict] = []
+    staged_self_item_uses: list[dict] = []
+    staged_share_consumables: list[dict] = []
     staged_hostile_item_failures: list[dict] = []
     staged_physical_state_dirty = False
+    authorized_temp_hp_by_user: dict[int, int] = {}
+    authorized_ooc_hp_by_user: dict[int, int] = {}
+    staged_ooc_skill_progress: dict[int, dict] = {}
+    staged_ooc_status_effects: dict[int, list] = {}
+    staged_ooc_cleansed_by_user: dict[int, list[str]] = {}
+    staged_ooc_companion_updates: list[dict] = []
+    staged_resonance_scan_until_minute: int | None = None
+    staged_nearby_enemies: list[dict] | None = None
+    staged_current_npcs: list[dict] | None = None
+    staged_extra_anomaly_lists: dict[str, list[dict]] = {}
     stage_directives: list[str] = []
 
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
     from mechanics.intimacy.intimate_excitement import is_intimate_action_label
+    from mechanics.items.consumables.usage import hydrate_session_npc_consumable_statuses
     from mechanics.narrative.scene.intent import classify_action_intent, IntentCategory, IntentContext
     from mechanics.phone import scenario_has_smartphone
+
+    in_desire_room_pre = bool(
+        is_session_in_desire_room(
+            session if isinstance(session, dict) else None,
+            session_id=int(session_id or 0) or None,
+        )
+    )
+    if isinstance(session, dict) and session_id:
+        hydrate_session_npc_consumable_statuses(session)
 
     for act in actions:
         if not isinstance(act, dict):
@@ -260,10 +463,209 @@ def resolve_pre_turn_vitals_and_resources(
             or is_intimate_action_label(lbl)
         )
 
-        # 0. Staged MP Cost (D3)
-        act_mp_spent = int(act.get("mp_spent") or 0)
-        if act_mp_spent > 0 and not act.get("_mp_already_deducted"):
-            a_st["mp_delta"] -= act_mp_spent
+        # 0. Out-of-Combat Spell Resolution & Staged MP Cost (D3)
+        ooc_spell_id = str(act.get("spell_id") or "").strip()
+        if ooc_spell_id and not act.get("_ooc_spell_resolved"):
+            from mechanics.magic.spells import (
+                canonicalize_spell_id,
+                get_actor_spell,
+                get_spell,
+                resolve_ooc_spell_cast,
+            )
+
+            canon_ooc_sid = canonicalize_spell_id(ooc_spell_id)
+            sp_prog_ooc = db.get_skill_progress(acting_char) if isinstance(acting_char, dict) else {}
+            sp_def_ooc = (
+                get_actor_spell(canon_ooc_sid, sp_prog_ooc)
+                or get_spell(canon_ooc_sid)
+                or get_spell(ooc_spell_id)
+            )
+            if sp_def_ooc is None and isinstance(session, dict) and isinstance(session.get("procedural_spells"), dict):
+                sp_def_ooc = session["procedural_spells"].get(canon_ooc_sid) or session["procedural_spells"].get(ooc_spell_id)
+
+            if isinstance(sp_def_ooc, dict):
+                char_copy_ooc = dict(acting_char)
+                char_copy_ooc["inventory"] = [
+                    it for it in actor_inv if isinstance(it, Mapping) and it.get("equipped")
+                ]
+                if "skill_progress" not in char_copy_ooc or char_copy_ooc.get("skill_progress") is None:
+                    char_copy_ooc["skill_progress"] = dict(sp_prog_ooc)
+                party_comps_ooc: list[dict] = [dict(pc) for pc in party_chars if pc is not acting_char]
+                if isinstance(session, dict) and isinstance(session.get("party_npcs"), list):
+                    for comp in session["party_npcs"]:
+                        if isinstance(comp, dict):
+                            party_comps_ooc.append(dict(comp))
+                sess_arg_ooc = session if (persist_db or not isinstance(session, dict)) else dict(session)
+                if isinstance(sess_arg_ooc, dict) and isinstance(session, dict) and not persist_db:
+                    for _anom_k in ("nearby_enemies", "current_npcs", "scene_anomalies", "anomalies", "active_anomalies"):
+                        if isinstance(session.get(_anom_k), list):
+                            sess_arg_ooc[_anom_k] = [dict(e) if isinstance(e, dict) else e for e in session[_anom_k]]
+
+                ooc_res = resolve_ooc_spell_cast(
+                    session=sess_arg_ooc,
+                    char=char_copy_ooc,
+                    spell_def=sp_def_ooc,
+                    cast_mode=str(act.get("cast_mode") or "standard"),
+                    ally_target=act.get("ally_target"),
+                    imbue_element=act.get("imbue_element"),
+                    party_companions=party_comps_ooc,
+                )
+                act["_ooc_spell_resolved"] = True
+                act["_ooc_spell_result"] = ooc_res
+                if ooc_res.get("stage_direction"):
+                    stage_directives.append(str(ooc_res["stage_direction"]))
+
+                if not ooc_res.get("ok"):
+                    act["mp_spent"] = 0
+                    act["_ooc_spell_blocked"] = True
+                else:
+                    ooc_mp_spent = int(ooc_res.get("mp_spent") or 0)
+                    ooc_mp_gained = int(ooc_res.get("mp_gained") or 0)
+                    act["mp_spent"] = ooc_mp_spent
+                    if not act.get("_mp_already_deducted"):
+                        a_st["mp_delta"] -= ooc_mp_spent
+                    a_st["mp_delta"] += ooc_mp_gained
+                    if ooc_mp_gained > 0:
+                        a_st["consumable_mp_gain"] += ooc_mp_gained
+
+                    persisted_actor_mp = False
+                    for t_upd in (ooc_res.get("target_updates") or []):
+                        if not isinstance(t_upd, dict):
+                            continue
+                        if t_upd.get("is_player") or t_upd.get("user_id") in char_by_uid:
+                            tgt_c = acting_char if t_upd.get("is_player") else char_by_uid.get(int(t_upd["user_id"]))
+                            if isinstance(tgt_c, dict):
+                                t_uid, t_st = _ensure_actor_state(tgt_c)
+                                h_gain = int(t_upd.get("hp_healed") or 0)
+                                if h_gain > 0:
+                                    t_st["hp_delta"] += h_gain
+                                    t_st["consumable_hp_gain"] += h_gain
+                                    authorized_ooc_hp_by_user[t_uid] = max(authorized_ooc_hp_by_user.get(t_uid, 0), h_gain)
+                                t_thp = int(t_upd.get("temp_hp") or 0)
+                                if t_thp > 0:
+                                    authorized_temp_hp_by_user[t_uid] = max(authorized_temp_hp_by_user.get(t_uid, 0), t_thp)
+                                    t_st["temp_hp_delta"] = max(int(t_st.get("temp_hp_delta") or 0), t_thp)
+                                if persist_db:
+                                    _t_eff_hp, _t_eff_mp = _actor_effective_caps(t_uid, tgt_c)
+                                    net_mp_d = (ooc_mp_gained - ooc_mp_spent) if t_uid == actor_uid else 0
+                                    if t_uid == actor_uid:
+                                        persisted_actor_mp = True
+                                    db.apply_hp_mp_delta(
+                                        t_uid,
+                                        hp_delta=h_gain,
+                                        mp_delta=net_mp_d,
+                                        temp_hp_delta=t_thp,
+                                        character_id=tgt_c.get("id"),
+                                        session_id=session_id or None,
+                                        effective_max_hp=_t_eff_hp,
+                                        effective_max_mp=_t_eff_mp,
+                                    )
+                                    if h_gain > 0:
+                                        tgt_c["hp"] = min(_t_eff_hp, int(tgt_c.get("hp") or 0) + h_gain)
+                                    if t_thp > 0:
+                                        tgt_c["temp_hp"] = max(int(tgt_c.get("temp_hp") or 0), t_thp)
+                                    if net_mp_d != 0:
+                                        tgt_c["mp"] = max(0, min(_t_eff_mp, int(tgt_c.get("mp") or 0) + net_mp_d))
+                        else:
+                            staged_ooc_companion_updates.append(t_upd)
+
+                    net_actor_mp = ooc_mp_gained - ooc_mp_spent
+                    if persist_db and not persisted_actor_mp and net_actor_mp != 0:
+                        _, _a_eff_mp = _actor_effective_caps(actor_uid, acting_char)
+                        db.apply_hp_mp_delta(
+                            actor_uid,
+                            mp_delta=net_actor_mp,
+                            character_id=acting_char.get("id"),
+                            session_id=session_id or None,
+                            effective_max_mp=_a_eff_mp,
+                        )
+                        acting_char["mp"] = max(0, min(_a_eff_mp, int(acting_char.get("mp") or 0) + net_actor_mp))
+                    if persist_db:
+                        act["_mp_already_deducted"] = True
+
+                    new_prog_ooc = ooc_res.get("skill_progress")
+                    if isinstance(new_prog_ooc, dict):
+                        staged_ooc_skill_progress[actor_uid] = new_prog_ooc
+                        if persist_db:
+                            db.set_skill_progress(
+                                actor_uid,
+                                new_prog_ooc,
+                                char=acting_char,
+                                character_id=acting_char.get("id"),
+                                session_id=session_id or None,
+                            )
+                    if ooc_res.get("resonance_scan_until_minute") is not None:
+                        staged_resonance_scan_until_minute = int(ooc_res["resonance_scan_until_minute"])
+                        if persist_db and isinstance(session, dict):
+                            session["resonance_scan_until_minute"] = staged_resonance_scan_until_minute
+                            if session_id:
+                                db.update_session(session_id, extra={"resonance_scan_until_minute": staged_resonance_scan_until_minute})
+                    if ooc_res.get("scan_mode") == "immediate_reveal" and isinstance(sess_arg_ooc, dict):
+                        _anom_db_upd: dict[str, Any] = {}
+                        if isinstance(sess_arg_ooc.get("nearby_enemies"), list) and sess_arg_ooc["nearby_enemies"]:
+                            staged_nearby_enemies = [dict(e) if isinstance(e, dict) else e for e in sess_arg_ooc["nearby_enemies"]]
+                            _anom_db_upd["nearby_enemies"] = staged_nearby_enemies
+                            if persist_db and isinstance(session, dict):
+                                session["nearby_enemies"] = staged_nearby_enemies
+                        if isinstance(sess_arg_ooc.get("current_npcs"), list) and any(
+                            isinstance(n, dict) and (n.get("is_anomaly") or n.get("is_hostile") or n.get("revealed_weaknesses") or n.get("hidden_weakness_revealed"))
+                            for n in sess_arg_ooc["current_npcs"]
+                        ):
+                            staged_current_npcs = [dict(n) if isinstance(n, dict) else n for n in sess_arg_ooc["current_npcs"]]
+                            _anom_db_upd["current_npcs"] = staged_current_npcs
+                            if persist_db and isinstance(session, dict):
+                                session["current_npcs"] = staged_current_npcs
+                        for _ek_a in ("scene_anomalies", "anomalies", "active_anomalies"):
+                            if isinstance(sess_arg_ooc.get(_ek_a), list) and sess_arg_ooc[_ek_a]:
+                                _copied_a = [dict(e) if isinstance(e, dict) else e for e in sess_arg_ooc[_ek_a]]
+                                staged_extra_anomaly_lists[_ek_a] = _copied_a
+                                _anom_db_upd.setdefault("extra", {})[_ek_a] = _copied_a
+                                if persist_db and isinstance(session, dict):
+                                    session[_ek_a] = _copied_a
+                        ooc_res["_staged_anomaly_updates"] = dict(_anom_db_upd)
+                        if persist_db and session_id and _anom_db_upd:
+                            db.update_session(session_id, **_anom_db_upd)
+                    cleansed_map_ooc = ooc_res.get("cleansed_by_target") or {}
+                    if isinstance(cleansed_map_ooc, dict) and cleansed_map_ooc.get(char_name):
+                        staged_ooc_cleansed_by_user[actor_uid] = [
+                            str(c).strip().lower() for c in cleansed_map_ooc[char_name] if c
+                        ]
+                    raw_new_st_ooc = ooc_res.get("actor_status_effects")
+                    if raw_new_st_ooc is None:
+                        raw_new_st_ooc = char_copy_ooc.get("status_effects")
+                    if raw_new_st_ooc != acting_char.get("status_effects") or ooc_res.get("imbue_element"):
+                        if isinstance(raw_new_st_ooc, str):
+                            try:
+                                parsed_new_st = json.loads(raw_new_st_ooc)
+                                list_new_st = parsed_new_st if isinstance(parsed_new_st, list) else []
+                            except Exception:
+                                list_new_st = []
+                        elif isinstance(raw_new_st_ooc, list):
+                            list_new_st = list(raw_new_st_ooc)
+                        else:
+                            list_new_st = []
+                        staged_ooc_status_effects[actor_uid] = list_new_st
+                        if persist_db:
+                            db.set_status_effects(actor_uid, list_new_st, session_id=session_id or None, character_id=acting_char.get("id"))
+                            acting_char["status_effects"] = json.dumps(list_new_st) if isinstance(acting_char.get("status_effects"), str) else list(list_new_st)
+                            if ooc_res.get("imbue_element") and isinstance(char_copy_ooc.get("weapon_coating"), dict):
+                                acting_char["weapon_coating"] = dict(char_copy_ooc["weapon_coating"])
+                    if persist_db and ooc_res.get("target_updates"):
+                        comp_upds = [
+                            u for u in ooc_res["target_updates"]
+                            if isinstance(u, dict) and not (u.get("is_player") or u.get("user_id") in char_by_uid)
+                        ]
+                        if comp_upds:
+                            _apply_ooc_companion_updates_to_session(
+                                session,
+                                comp_upds,
+                                session_id=session_id,
+                                persist_db=True,
+                            )
+        else:
+            act_mp_spent = int(act.get("mp_spent") or 0)
+            if act_mp_spent > 0 and not act.get("_mp_already_deducted"):
+                a_st["mp_delta"] -= act_mp_spent
 
         # 1. Gold Spending & Gamble Wager Rule (D7, D3)
         raw_gold_spent = int(act.get("gold_spent") or 0)
@@ -317,7 +719,7 @@ def resolve_pre_turn_vitals_and_resources(
             else:
                 try:
                     from mechanics.items.consumables.generators import generate_random_consumable
-                    rolled_item = generate_random_consumable(scenario=scen_key, party_level=char_level)
+                    rolled_item = generate_random_consumable(scenario=scen_key, party_level=char_level, context="explore")
                     item_str = rolled_item.get("formatted_string") or rolled_item.get("name")
                     item_display = rolled_item.get("name") or "Supply Cache"
                     if item_str:
@@ -384,7 +786,7 @@ def resolve_pre_turn_vitals_and_resources(
             elif any(kw in lbl_low for kw in ("forage ", "harvest ")) and not a_st["items_gained"]:
                 try:
                     from mechanics.items.consumables.generators import generate_random_consumable
-                    rolled_item = generate_random_consumable(scenario=scen_key, party_level=char_level)
+                    rolled_item = generate_random_consumable(scenario=scen_key, party_level=char_level, context="explore")
                     item_display = rolled_item.get("name") or "Foraged Supplies"
                     if item_display:
                         a_st["items_gained"].append(item_display)
@@ -524,9 +926,11 @@ def resolve_pre_turn_vitals_and_resources(
                 f"Narrate the physical scrape or strain."
             )
 
-        # 5. Deterministic Consumable Usage (D3 Atomic Staging when persist_db=False)
+        # 5. Deterministic Consumable Usage & Share Flow (D3 Atomic Staging when persist_db=False)
+        is_share_act = bool(intent == "share_consumable" or sub_intent_act == "share_consumable")
         is_consumable_act = (
-            intent not in ("gift_offer",)
+            not is_share_act
+            and intent not in ("gift_offer",)
             and sub_intent_act not in ("gift_offer",)
             and (
                 stat == "ITEM"
@@ -535,7 +939,134 @@ def resolve_pre_turn_vitals_and_resources(
                 or any(kw in lbl_low for kw in ("drink potion", "use potion", "consume potion", "take potion", "drink mana", "use healing", "drink elixir"))
             )
         )
-        if is_consumable_act and actor_inv:
+        if is_share_act and actor_inv:
+            from mechanics.items.consumables import can_share_consumable
+            from mechanics.items.consumables.usage import share_consumable_with_target
+
+            matched_share = None
+            req_sh_iid = act.get("item_id") or ((act.get("item") or {}).get("id") if isinstance(act.get("item"), dict) else None)
+            if req_sh_iid is not None:
+                try:
+                    sh_iid = int(req_sh_iid)
+                    matched_share = next((inv_it for inv_it in actor_inv if isinstance(inv_it, dict) and int(inv_it.get("id") or 0) == sh_iid), None)
+                except (TypeError, ValueError):
+                    matched_share = None
+            if matched_share is None:
+                sh_cand = str((act.get("item") or {}).get("name") or act.get("item_name") or "").strip().lower()
+                if sh_cand:
+                    matched_share = next(
+                        (inv_it for inv_it in actor_inv if isinstance(inv_it, dict) and (sh_cand in str(inv_it.get("name") or "").lower() or str(inv_it.get("name") or "").lower() in sh_cand)),
+                        None,
+                    )
+            if matched_share and can_share_consumable(matched_share):
+                sh_ttype = str(act.get("target_type") or "").strip().lower() or (
+                    "player" if act.get("target_user_id") else "npc"
+                )
+                sh_tname = str(
+                    act.get("target_name")
+                    or act.get("target_npc")
+                    or (session.get("dialogue_partner") if isinstance(session, dict) else "")
+                    or "Companion"
+                ).strip()
+                sh_tuid = act.get("target_user_id")
+                sh_id = matched_share.get("id")
+                if persist_db:
+                    pre_sh_hp = int(acting_char.get("hp", 0) or 0)
+                    pre_sh_mp = int(acting_char.get("mp", 0) or 0)
+                    ok_sh, _msg_sh, sh_info = share_consumable_with_target(
+                        actor_uid,
+                        matched_share,
+                        sh_ttype,
+                        sh_tname,
+                        session=session,
+                        target_user_id=int(sh_tuid) if sh_tuid is not None else None,
+                    )
+                    p_hp_applied = max(0, int((sh_info or {}).get("player_actual_hp") or 0))
+                    p_mp_applied = max(0, int((sh_info or {}).get("player_actual_mp") or 0))
+                    if ok_sh:
+                        if not in_desire_room_pre:
+                            try:
+                                actor_inv.remove(matched_share)
+                            except ValueError:
+                                pass
+                            a_st["items_lost"].append(matched_share["name"])
+                            all_items_lost.append(matched_share["name"])
+                        fresh_sh_actor = (
+                            db.get_character_by_id(acting_char["id"])
+                            if acting_char.get("id")
+                            else db.get_character(actor_uid, session_id=session_id or None)
+                        )
+                        if isinstance(fresh_sh_actor, dict):
+                            p_hp_applied = max(p_hp_applied, int(fresh_sh_actor.get("hp", pre_sh_hp) or 0) - pre_sh_hp)
+                            p_mp_applied = max(p_mp_applied, int(fresh_sh_actor.get("mp", pre_sh_mp) or 0) - pre_sh_mp)
+                            for _fk in ("hp", "mp", "temp_hp", "status_effects"):
+                                if _fk in fresh_sh_actor:
+                                    acting_char[_fk] = fresh_sh_actor[_fk]
+                        a_st["consumable_hp_gain"] += p_hp_applied
+                        a_st["consumable_mp_gain"] += p_mp_applied
+                        if sh_ttype == "player" and sh_tuid is not None:
+                            _coop_c = next(
+                                (pc for pc in party_chars if pc.get("user_id") is not None and int(pc["user_id"]) == int(sh_tuid)),
+                                None,
+                            )
+                            if isinstance(_coop_c, dict):
+                                _, _coop_st = _ensure_actor_state(_coop_c)
+                                _coop_pre_hp = int(_coop_c.get("hp", 0) or 0)
+                                _coop_pre_mp = int(_coop_c.get("mp", 0) or 0)
+                                _fresh_coop = (
+                                    db.get_character_by_id(_coop_c["id"])
+                                    if _coop_c.get("id")
+                                    else db.get_character(int(sh_tuid), session_id=session_id or None)
+                                )
+                                _coop_hp_ap = max(0, int((sh_info or {}).get("partner_actual_hp") or 0))
+                                _coop_mp_ap = max(0, int((sh_info or {}).get("partner_actual_mp") or 0))
+                                if isinstance(_fresh_coop, dict):
+                                    _coop_hp_ap = max(_coop_hp_ap, int(_fresh_coop.get("hp", _coop_pre_hp) or 0) - _coop_pre_hp)
+                                    _coop_mp_ap = max(_coop_mp_ap, int(_fresh_coop.get("mp", _coop_pre_mp) or 0) - _coop_pre_mp)
+                                    for _fk in ("hp", "mp", "temp_hp", "status_effects"):
+                                        if _fk in _fresh_coop:
+                                            _coop_c[_fk] = _fresh_coop[_fk]
+                                _coop_st["consumable_hp_gain"] += _coop_hp_ap
+                                _coop_st["consumable_mp_gain"] += _coop_mp_ap
+                        consumed_items.append({
+                            "user_id": actor_uid,
+                            "actor_user_id": actor_uid,
+                            "item_id": sh_id,
+                            "item_name": matched_share["name"],
+                            "hp_restore": p_hp_applied,
+                            "mp_restore": p_mp_applied,
+                            "_persisted_in_db": True,
+                        })
+                        if sh_info.get("stage_direction"):
+                            stage_directives.append(str(sh_info["stage_direction"]))
+                else:
+                    if not in_desire_room_pre:
+                        try:
+                            actor_inv.remove(matched_share)
+                        except ValueError:
+                            pass
+                        a_st["items_lost"].append(matched_share["name"])
+                        all_items_lost.append(matched_share["name"])
+                    consumed_items.append({
+                        "user_id": actor_uid,
+                        "actor_user_id": actor_uid,
+                        "item_id": sh_id,
+                        "item_name": matched_share["name"],
+                        "hp_restore": 0,
+                        "mp_restore": 0,
+                        "_persisted_in_db": True,
+                    })
+                    staged_share_consumables.append({
+                        "user_id": actor_uid,
+                        "item": dict(matched_share),
+                        "target_type": sh_ttype,
+                        "target_name": sh_tname,
+                        "target_user_id": int(sh_tuid) if sh_tuid is not None else None,
+                    })
+                    stage_directives.append(
+                        f"[STAGE DIRECTION — SHARED CONSUMABLE]: {char_name} offered to share {matched_share['name']} with {sh_tname}. Narrate the moment naturally according to {sh_tname}'s disposition and preferences."
+                    )
+        elif is_consumable_act and actor_inv:
             matched_item = None
             req_use_iid = act.get("item_id") or ((act.get("item") or {}).get("id") if isinstance(act.get("item"), dict) else None)
             if req_use_iid is not None:
@@ -550,13 +1081,9 @@ def resolve_pre_turn_vitals_and_resources(
                 or ""
             )
             if matched_item is None and not cand_name:
-                m_use = re.search(r"^(?:Use|Drink|Consume|Eat)\s+(.+?)(?:\s+on|\s+at|$)", lbl, re.IGNORECASE)
-                if m_use:
-                    cand_name = m_use.group(1).strip()
-                else:
-                    cand_name = lbl.strip()
+                matched_item = _match_ooc_consumable_by_localized_label(lbl, actor_inv)
 
-            if matched_item is None:
+            if matched_item is None and cand_name:
                 cand_clean = cand_name.lower().strip()
                 for inv_it in actor_inv:
                     inv_n = str(inv_it.get("name", "")).strip().lower()
@@ -569,6 +1096,8 @@ def resolve_pre_turn_vitals_and_resources(
                     apply_item_to_target,
                     classify_consumable_usage_mode,
                     is_hostile_or_covert_consumable,
+                    normalize_consumable_metadata,
+                    parse_consumable_metadata,
                     parse_item_effect,
                 )
                 use_ttype = str(act.get("target_type") or "").strip().lower()
@@ -576,23 +1105,28 @@ def resolve_pre_turn_vitals_and_resources(
                 if not use_ttype:
                     use_ttype = "player" if (act.get("target_user_id") or (use_tname and use_tname.lower() in char_by_name)) else "self"
 
+                norm_item_meta = normalize_consumable_metadata(parse_consumable_metadata(matched_item), matched_item)
+                arch_id_act = str(norm_item_meta.get("archetype_id") or "").strip().lower()
+                narr_eff_act = str(norm_item_meta.get("narrative_effect") or "").strip().lower()
+
                 if use_ttype in ("npc", "contact", "companion"):
                     eff_npc_name = use_tname or str(session.get("dialogue_partner") if isinstance(session, dict) else "") or "NPC"
                     is_hostile_use = (
                         sub_intent_act in ("covert_dose", "persuade_consume", "force_consume")
-                        or (use_ttype != "companion" and is_hostile_or_covert_consumable(matched_item))
+                        or is_hostile_or_covert_consumable(matched_item)
                     )
                     it_id = matched_item.get("id")
-                    try:
-                        actor_inv.remove(matched_item)
-                    except ValueError:
-                        pass
-                    a_st["items_lost"].append(matched_item["name"])
-                    all_items_lost.append(matched_item["name"])
+                    if not in_desire_room_pre:
+                        try:
+                            actor_inv.remove(matched_item)
+                        except ValueError:
+                            pass
+                        a_st["items_lost"].append(matched_item["name"])
+                        all_items_lost.append(matched_item["name"])
 
                     if is_hostile_use and not succeeded:
                         persisted_fail_rem = False
-                        if persist_db:
+                        if persist_db and not in_desire_room_pre:
                             if it_id:
                                 persisted_fail_rem = bool(db.remove_item(actor_uid, int(it_id)))
                             else:
@@ -602,6 +1136,11 @@ def resolve_pre_turn_vitals_and_resources(
                                     db.update_relationship_score(session_id, eff_npc_name, delta_score=-15)
                                 except Exception:
                                     pass
+                        elif persist_db and in_desire_room_pre and session_id and eff_npc_name:
+                            try:
+                                db.update_relationship_score(session_id, eff_npc_name, delta_score=-15)
+                            except Exception:
+                                pass
                         consumed_items.append({
                             "user_id": actor_uid,
                             "actor_user_id": actor_uid,
@@ -609,9 +1148,9 @@ def resolve_pre_turn_vitals_and_resources(
                             "item_name": matched_item["name"],
                             "hp_restore": 0,
                             "mp_restore": 0,
-                            "_persisted_in_db": persisted_fail_rem,
+                            "_persisted_in_db": persisted_fail_rem or in_desire_room_pre,
                         })
-                        if not persist_db:
+                        if not persist_db and not in_desire_room_pre:
                             staged_consumable_removals.append({
                                 "user_id": actor_uid,
                                 "item_id": it_id,
@@ -626,7 +1165,7 @@ def resolve_pre_turn_vitals_and_resources(
                             "_persisted_in_db": bool(persist_db),
                         })
                         stage_directives.append(
-                            f"[STAGE DIRECTION — COVERT/HOSTILE ITEM FAILED]: {eff_npc_name} caught or resisted {char_name}'s attempt to use '{matched_item['name']}'! (-15 Affinity, suspicion spiked). The item was wasted. Narrate {eff_npc_name} reacting sharply."
+                            f"[STAGE DIRECTION — COVERT/HOSTILE ITEM FAILED]: {eff_npc_name} caught or resisted {char_name}'s attempt to use '{matched_item['name']}'. The item was wasted. Narrate {eff_npc_name} reacting sharply."
                         )
                     else:
                         persisted_npc_use = False
@@ -647,7 +1186,7 @@ def resolve_pre_turn_vitals_and_resources(
                             "item_name": matched_item["name"],
                             "hp_restore": 0,
                             "mp_restore": 0,
-                            "_persisted_in_db": persisted_npc_use,
+                            "_persisted_in_db": persisted_npc_use or in_desire_room_pre,
                         })
                         if not persist_db:
                             staged_npc_item_uses.append({
@@ -657,7 +1196,23 @@ def resolve_pre_turn_vitals_and_resources(
                                 "target_name": eff_npc_name,
                                 "_persisted_in_db": False,
                             })
-                        if is_hostile_use:
+                        if arch_id_act == "aphrodisiac_elixir" or narr_eff_act == "aphrodisiac_elixir":
+                            stage_directives.append(
+                                f"[STAGE DIRECTION — ITEM EFFECT APPLIED]: {matched_item['name']} took effect on {eff_npc_name}, leaving them flushed and visibly aroused. Narrate {eff_npc_name}'s sensory reaction."
+                            )
+                        elif arch_id_act == "sleeping_draught" or narr_eff_act == "sleeping_draught":
+                            stage_directives.append(
+                                f"[STAGE DIRECTION — ITEM EFFECT APPLIED]: {matched_item['name']} took effect on {eff_npc_name}, leaving them heavy-lidded and drowsy. Narrate {eff_npc_name}'s sluggish response."
+                            )
+                        elif arch_id_act == "truth_serum" or narr_eff_act == "truth_serum":
+                            stage_directives.append(
+                                f"[STAGE DIRECTION — ITEM EFFECT APPLIED]: {matched_item['name']} took effect on {eff_npc_name}, leaving them unusually candid and relaxed. Narrate {eff_npc_name} opening up."
+                            )
+                        elif arch_id_act == "covert_toxin" or narr_eff_act == "covert_toxin":
+                            stage_directives.append(
+                                f"[STAGE DIRECTION — ITEM EFFECT APPLIED]: {matched_item['name']} took effect on {eff_npc_name}, leaving them pale and visibly weakened. Narrate the subtle onset."
+                            )
+                        elif is_hostile_use:
                             stage_directives.append(
                                 f"[STAGE DIRECTION — ITEM EFFECT APPLIED]: {char_name} succeeded in administering '{matched_item['name']}' to {eff_npc_name}. Narrate the item taking effect cleanly."
                             )
@@ -685,35 +1240,23 @@ def resolve_pre_turn_vitals_and_resources(
 
                     _, recip_st = _ensure_actor_state(target_char)
                     recip_hp = int(target_char.get("hp", 0) or 0) + recip_st["consumable_hp_gain"]
-                    recip_max_hp = max(1, int(target_char.get("max_hp", 100) or 100))
                     recip_mp = int(target_char.get("mp", 0) or 0) + recip_st["consumable_mp_gain"]
-                    recip_max_mp = max(1, int(target_char.get("max_mp", 50) or 50))
+                    recip_max_hp, recip_max_mp = _actor_effective_caps(recip_uid, target_char)
 
                     parsed_eff = parse_item_effect(matched_item) if isinstance(matched_item, dict) else {}
                     hp_rest = int(parsed_eff.get("hp_restore", 0) or 0)
                     mp_rest = int(parsed_eff.get("mp_restore", 0) or 0)
-
-                    raw_eff = str(matched_item.get("effect", "") or "")
-                    if hp_rest == 0:
-                        m_hp = re.search(r'(?:heal|restor(?:e|es)|\+)\s*(\d+)\s*hp', raw_eff, re.I)
-                        if m_hp:
-                            hp_rest = int(m_hp.group(1))
-                    if mp_rest == 0:
-                        m_mp = re.search(r'(?:restor(?:e|es)|\+)\s*(\d+)\s*mp', raw_eff, re.I)
-                        if m_mp:
-                            mp_rest = int(m_mp.group(1))
-
                     u_mode = classify_consumable_usage_mode(matched_item)
-                    if hp_rest == 0 and mp_rest == 0 and u_mode != "narrative":
-                        it_low = matched_item.get("name", "").lower()
-                        if any(k in it_low for k in ("health", "healing", "heal", "salve")):
-                            hp_rest = 35
-                        elif any(k in it_low for k in ("mana", "magic", "ether")):
-                            mp_rest = 20
 
                     is_hp_full = recip_hp >= recip_max_hp
                     is_mp_full = recip_mp >= recip_max_mp
-                    has_extra_mech = bool(parsed_eff.get("cure_status") or parsed_eff.get("buffs"))
+                    has_extra_mech = bool(
+                        parsed_eff.get("cure_status")
+                        or parsed_eff.get("buffs")
+                        or parsed_eff.get("buff_slot")
+                        or parsed_eff.get("tactical_kind")
+                        or norm_item_meta.get("thermal_effect")
+                    )
 
                     wasted = False
                     if u_mode == "mechanical" and not has_extra_mech:
@@ -730,48 +1273,63 @@ def resolve_pre_turn_vitals_and_resources(
                         )
                     else:
                         it_id = matched_item.get("id")
-                        try:
-                            actor_inv.remove(matched_item)
-                        except ValueError:
-                            pass
-                        a_st["items_lost"].append(matched_item["name"])
-                        all_items_lost.append(matched_item["name"])
+                        if not in_desire_room_pre:
+                            try:
+                                actor_inv.remove(matched_item)
+                            except ValueError:
+                                pass
+                            a_st["items_lost"].append(matched_item["name"])
+                            all_items_lost.append(matched_item["name"])
                         consumed_items.append({
                             "user_id": recip_uid,
                             "actor_user_id": actor_uid,
                             "item_id": it_id,
                             "item_name": matched_item["name"],
-                            "hp_restore": hp_rest,
-                            "mp_restore": mp_rest,
-                            "_persisted_in_db": bool(persist_db),
+                            "hp_restore": 0,
+                            "mp_restore": 0,
+                            "_persisted_in_db": True,
                         })
-                        recip_st["hp_delta"] += hp_rest
-                        recip_st["mp_delta"] += mp_rest
-                        recip_st["consumable_hp_gain"] += hp_rest
-                        recip_st["consumable_mp_gain"] += mp_rest
-                        if parsed_eff.get("cure_status"):
-                            for cs in parsed_eff["cure_status"]:
-                                if cs not in recip_st["status_effects"]:
-                                    recip_st["status_effects"].append(cs)
+                        eff_self_ttype = "player" if recip_uid != actor_uid else "self"
+                        eff_self_tname = str(target_char.get("name") or "self") if recip_uid != actor_uid else "self"
                         if persist_db:
-                            if it_id:
-                                db.remove_item(actor_uid, it_id)
-                            else:
-                                db.remove_item_by_name(actor_uid, matched_item["name"])
-                            if hp_rest > 0 or mp_rest > 0:
-                                db.apply_hp_mp_delta(recip_uid, hp_delta=hp_rest, mp_delta=mp_rest)
-                            if parsed_eff.get("cure_status"):
-                                for cs in parsed_eff["cure_status"]:
-                                    db.remove_status_effect(recip_uid, cs)
+                            pre_use_hp = int(target_char.get("hp", 0) or 0)
+                            pre_use_mp = int(target_char.get("mp", 0) or 0)
+                            apply_item_to_target(
+                                actor_uid,
+                                matched_item,
+                                eff_self_ttype,
+                                eff_self_tname,
+                                session=session,
+                                target_user_id=recip_uid if recip_uid != actor_uid else None,
+                                mode="use",
+                            )
+                            fresh_t = (
+                                db.get_character_by_id(target_char["id"])
+                                if target_char.get("id")
+                                else db.get_character(recip_uid, session_id=session_id or None)
+                            )
+                            if isinstance(fresh_t, dict):
+                                ap_use_hp = max(0, int(fresh_t.get("hp", pre_use_hp) or 0) - pre_use_hp)
+                                ap_use_mp = max(0, int(fresh_t.get("mp", pre_use_mp) or 0) - pre_use_mp)
+                                recip_st["consumable_hp_gain"] += ap_use_hp
+                                recip_st["consumable_mp_gain"] += ap_use_mp
+                                if consumed_items and int(consumed_items[-1].get("user_id") or 0) == int(recip_uid):
+                                    consumed_items[-1]["hp_restore"] = ap_use_hp
+                                    consumed_items[-1]["mp_restore"] = ap_use_mp
+                                for _fk in ("hp", "mp", "temp_hp", "status_effects"):
+                                    if _fk in fresh_t:
+                                        target_char[_fk] = fresh_t[_fk]
                         else:
-                            staged_consumable_removals.append({
+                            staged_self_item_uses.append({
                                 "user_id": actor_uid,
-                                "item_id": it_id,
-                                "item_name": matched_item["name"],
+                                "target_user_id": recip_uid,
+                                "item": dict(matched_item),
+                                "target_type": eff_self_ttype,
+                                "target_name": eff_self_tname,
                             })
                         t_disp = f" on {target_char.get('name', 'teammate')}" if recip_uid != actor_uid else ""
                         stage_directives.append(
-                            f"[STAGE DIRECTION — ITEM CONSUMED]: {char_name} used '{matched_item['name']}'{t_disp} (+{hp_rest} HP, +{mp_rest} MP). Narrate using this item."
+                            f"[STAGE DIRECTION — ITEM CONSUMED]: {char_name} used '{matched_item['name']}'{t_disp}, feeling its effects take hold. Narrate using this item."
                         )
 
         # 6. Deterministic Pickpocketing & Theft (D3, D17)
@@ -851,6 +1409,7 @@ def resolve_pre_turn_vitals_and_resources(
             st["hp_delta"] != 0
             or st["mp_delta"] != 0
             or st["gold_delta"] != 0
+            or int(st.get("temp_hp_delta") or 0) != 0
             or st["items_gained"]
             or st["items_lost"]
             or st["status_effects"]
@@ -859,6 +1418,7 @@ def resolve_pre_turn_vitals_and_resources(
                 "name": st["name"],
                 "hp_change": st["hp_delta"],
                 "mp_change": st["mp_delta"],
+                "temp_hp_change": int(st.get("temp_hp_delta") or 0),
                 "gold_change": st["gold_delta"],
                 "items_gained": list(st["items_gained"]),
                 "items_lost": list(st["items_lost"]),
@@ -877,11 +1437,23 @@ def resolve_pre_turn_vitals_and_resources(
         "staged_item_transfers": staged_item_transfers,
         "staged_npc_gifts": staged_npc_gifts,
         "staged_npc_item_uses": staged_npc_item_uses,
+        "staged_self_item_uses": staged_self_item_uses,
+        "staged_share_consumables": staged_share_consumables,
         "staged_hostile_item_failures": staged_hostile_item_failures,
         "staged_physical_state": (session.get("physical_state") if staged_physical_state_dirty and isinstance(session, dict) else None),
         "authorized_gold_spend_by_user": authorized_gold_spend_by_user,
         "authorized_gold_gain_by_user": authorized_gold_gain_by_user,
         "authorized_hazard_dmg_by_user": authorized_hazard_dmg_by_user,
+        "authorized_temp_hp_by_user": authorized_temp_hp_by_user,
+        "authorized_ooc_hp_by_user": authorized_ooc_hp_by_user,
+        "staged_ooc_skill_progress": staged_ooc_skill_progress,
+        "staged_ooc_status_effects": staged_ooc_status_effects,
+        "staged_ooc_cleansed_by_user": staged_ooc_cleansed_by_user,
+        "staged_ooc_companion_updates": staged_ooc_companion_updates,
+        "staged_resonance_scan_until_minute": staged_resonance_scan_until_minute,
+        "staged_nearby_enemies": staged_nearby_enemies,
+        "staged_current_npcs": staged_current_npcs,
+        "staged_extra_anomaly_lists": staged_extra_anomaly_lists,
         "consumable_hp_by_user": consumable_hp_by_user,
         "consumable_mp_by_user": consumable_mp_by_user,
         "_persisted_pre_turn": bool(persist_db),
@@ -1492,7 +2064,12 @@ def apply_outcome(
             try:
                 with db.savepoint(uow_conn, "sp_apply_roster_ops"):
                     _r_ops = outcome["_staged_roster_ops"]
-                    from mechanics.world import ensure_roaming_merchants_seeded, ensure_venue_staff_seeded, slot_fill_custom_action_role
+                    from mechanics.world import (
+                        ensure_roaming_merchants_seeded,
+                        ensure_venue_staff_seeded,
+                        ensure_zone_citizen_pool_seeded,
+                        slot_fill_custom_action_role,
+                    )
                     from mechanics.world.venues.venue_templates import is_node_staffable
                     from mechanics.characters.rosters.population_seeder import ensure_world_population_seeded
 
@@ -1525,6 +2102,16 @@ def apply_outcome(
                             session_id,
                             scen_key=str(_rm.get("scen_key") or "fantasy"),
                             turn_number=int(_rm.get("turn_number") or 1),
+                        )
+                    for _zp in (_r_ops.get("zone_pool_seeds") or []):
+                        if not isinstance(_zp, dict) or not _zp.get("zone_node_id"):
+                            continue
+                        ensure_zone_citizen_pool_seeded(
+                            session_id,
+                            str(_zp["zone_node_id"]),
+                            scen_key=str(_zp.get("scen_key") or "fantasy"),
+                            turn_number=int(_zp.get("turn_number") or 0),
+                            allow_hidden=bool(_zp.get("allow_hidden")),
                         )
 
                     for _sf in (_r_ops.get("role_slot_fills") or []):
@@ -1614,8 +2201,333 @@ def apply_outcome(
         scen_key = session.get("scenario", "fantasy") if session else "fantasy"
 
         is_combat = bool(outcome and (outcome.get("_combat_log") or outcome.get("_enemy_attack_notice") or game_engine.get_active_enemies(outcome)))
+        if (
+            not is_combat
+            and not _is_sim_exit_turn
+            and not _is_des_exit_turn
+            and isinstance(outcome, dict)
+            and actions
+            and any(isinstance(a, dict) and a.get("spell_id") for a in actions)
+        ):
+            if not isinstance(outcome.get("_pre_turn_vitals"), dict):
+                has_unresolved = any(
+                    isinstance(a, dict) and a.get("spell_id") and not a.get("_ooc_spell_resolved")
+                    for a in actions
+                )
+                if has_unresolved:
+                    outcome["_pre_turn_vitals"] = resolve_pre_turn_vitals_and_resources(
+                        session or {},
+                        party,
+                        actions,
+                        persist_db=False,
+                    )
+                else:
+                    synth_thp: dict[int, int] = {}
+                    synth_hp: dict[int, int] = {}
+                    synth_mp: dict[int, int] = {}
+                    synth_prog: dict[int, dict] = {}
+                    synth_status: dict[int, list] = {}
+                    synth_cleansed: dict[int, list[str]] = {}
+                    synth_companion_updates: list[dict] = []
+                    synth_scan: int | None = None
+                    synth_enemies: list[dict] | None = None
+                    synth_npcs: list[dict] | None = None
+                    synth_extra_anoms: dict[str, list[dict]] = {}
+                    party_uid_set = {
+                        int(c["user_id"])
+                        for c, _ in party
+                        if isinstance(c, dict) and c.get("user_id") is not None
+                    }
+                    for a in actions:
+                        ooc_r = a.get("_ooc_spell_result") if isinstance(a, dict) else None
+                        if not isinstance(ooc_r, dict) or not ooc_r.get("ok"):
+                            continue
+                        a_uid_o = int(a.get("user_id") or ((a.get("char") or {}).get("user_id") if isinstance(a.get("char"), dict) else 0) or (party[0][0]["user_id"] if party else 0))
+                        if int(ooc_r.get("mp_gained") or 0) > 0:
+                            synth_mp[a_uid_o] = synth_mp.get(a_uid_o, 0) + int(ooc_r["mp_gained"])
+                        if isinstance(ooc_r.get("skill_progress"), dict):
+                            synth_prog[a_uid_o] = dict(ooc_r["skill_progress"])
+                        if isinstance(ooc_r.get("actor_status_effects"), list):
+                            synth_status[a_uid_o] = list(ooc_r["actor_status_effects"])
+                        _a_nm_o = str(((a.get("char") or {}).get("name") if isinstance(a.get("char"), dict) else "") or (party[0][0].get("name") if party else "") or "")
+                        _cl_map_o = ooc_r.get("cleansed_by_target") or {}
+                        if isinstance(_cl_map_o, dict) and _a_nm_o and _cl_map_o.get(_a_nm_o):
+                            synth_cleansed[a_uid_o] = [str(c).strip().lower() for c in _cl_map_o[_a_nm_o] if c]
+                        if ooc_r.get("resonance_scan_until_minute") is not None:
+                            synth_scan = int(ooc_r["resonance_scan_until_minute"])
+                        if ooc_r.get("scan_mode") == "immediate_reveal":
+                            _sa_u = ooc_r.get("_staged_anomaly_updates") if isinstance(ooc_r.get("_staged_anomaly_updates"), dict) else {}
+                            if isinstance(_sa_u.get("nearby_enemies"), list):
+                                synth_enemies = [dict(e) if isinstance(e, dict) else e for e in _sa_u["nearby_enemies"]]
+                            if isinstance(_sa_u.get("current_npcs"), list):
+                                synth_npcs = [dict(n) if isinstance(n, dict) else n for n in _sa_u["current_npcs"]]
+                            if isinstance(_sa_u.get("extra"), dict):
+                                for _sek, _sev in _sa_u["extra"].items():
+                                    if isinstance(_sev, list):
+                                        synth_extra_anoms[_sek] = [dict(e) if isinstance(e, dict) else e for e in _sev]
+                        for tu in (ooc_r.get("target_updates") or []):
+                            if not isinstance(tu, dict):
+                                continue
+                            if tu.get("is_player") or (tu.get("user_id") is not None and int(tu["user_id"]) in party_uid_set):
+                                tu_uid = int(tu.get("user_id") or a_uid_o)
+                                if int(tu.get("temp_hp") or 0) > 0:
+                                    synth_thp[tu_uid] = max(synth_thp.get(tu_uid, 0), int(tu["temp_hp"]))
+                                if int(tu.get("hp_healed") or 0) > 0:
+                                    synth_hp[tu_uid] = synth_hp.get(tu_uid, 0) + int(tu["hp_healed"])
+                            else:
+                                synth_companion_updates.append(tu)
+                    outcome["_pre_turn_vitals"] = {
+                        "_persisted_pre_turn": False,
+                        "authorized_temp_hp_by_user": synth_thp,
+                        "authorized_ooc_hp_by_user": synth_hp,
+                        "consumable_mp_by_user": synth_mp,
+                        "staged_ooc_skill_progress": synth_prog,
+                        "staged_ooc_status_effects": synth_status,
+                        "staged_ooc_cleansed_by_user": synth_cleansed,
+                        "staged_ooc_companion_updates": synth_companion_updates,
+                        "staged_resonance_scan_until_minute": synth_scan,
+                        "staged_nearby_enemies": synth_enemies,
+                        "staged_current_npcs": synth_npcs,
+                        "staged_extra_anomaly_lists": synth_extra_anoms,
+                    }
+
+        _pv_ooc = outcome.get("_pre_turn_vitals") if isinstance(outcome, dict) else None
+        if isinstance(_pv_ooc, dict) and not _pv_ooc.get("_persisted_pre_turn"):
+            if _pv_ooc.get("staged_ooc_companion_updates"):
+                if _apply_ooc_companion_updates_to_session(
+                    session,
+                    _pv_ooc["staged_ooc_companion_updates"],
+                    session_id=session_id,
+                    persist_db=False,
+                ):
+                    if isinstance(outcome.get("party_npcs"), list) and isinstance(session, dict) and isinstance(session.get("party_npcs"), list):
+                        outcome["party_npcs"] = session["party_npcs"]
+            for _sp_uid, _sp_prog in (_pv_ooc.get("staged_ooc_skill_progress") or {}).items():
+                if _sp_uid and isinstance(_sp_prog, dict):
+                    _matched_pc = next((c for c, _ in party if isinstance(c, dict) and int(c.get("user_id") or 0) == int(_sp_uid)), None)
+                    db.set_skill_progress(
+                        int(_sp_uid),
+                        _sp_prog,
+                        char=_matched_pc,
+                        character_id=_matched_pc.get("id") if isinstance(_matched_pc, dict) else None,
+                        session_id=session_id or None,
+                    )
+                    if isinstance(_matched_pc, dict):
+                        _matched_pc["skill_progress"] = json.dumps(_sp_prog) if isinstance(_matched_pc.get("skill_progress"), str) else dict(_sp_prog)
+            if _pv_ooc.get("staged_resonance_scan_until_minute") is not None:
+                _scan_val = int(_pv_ooc["staged_resonance_scan_until_minute"])
+                _deferred_apply_extra["resonance_scan_until_minute"] = _scan_val
+                if isinstance(session, dict):
+                    session["resonance_scan_until_minute"] = _scan_val
+            if isinstance(_pv_ooc.get("staged_nearby_enemies"), list):
+                _rev_enemies = [dict(e) if isinstance(e, dict) else e for e in _pv_ooc["staged_nearby_enemies"]]
+                outcome["nearby_enemies"] = _rev_enemies
+                if isinstance(session, dict):
+                    session["nearby_enemies"] = _rev_enemies
+            if isinstance(_pv_ooc.get("staged_current_npcs"), list):
+                _rev_npcs = [dict(n) if isinstance(n, dict) else n for n in _pv_ooc["staged_current_npcs"]]
+                _deferred_apply_cols["current_npcs"] = _rev_npcs
+                outcome["npcs_present"] = _rev_npcs
+                if isinstance(session, dict):
+                    session["current_npcs"] = _rev_npcs
+            for _ex_ak, _ex_av in (_pv_ooc.get("staged_extra_anomaly_lists") or {}).items():
+                if _ex_ak and isinstance(_ex_av, list):
+                    _copied_ex_av = [dict(e) if isinstance(e, dict) else e for e in _ex_av]
+                    _deferred_apply_extra[_ex_ak] = _copied_ex_av
+                    if isinstance(session, dict):
+                        session[_ex_ak] = _copied_ex_av
+
         first_char_id = party[0][0]["id"] if party else 0
         first_char_name = party[0][0].get("name", "Player") if party else "Player"
+        _staged_cons_hp_by_uid: dict[int, int] = {}
+        _staged_cons_mp_by_uid: dict[int, int] = {}
+        if isinstance(_pv_ooc, dict) and (
+            _pv_ooc.get("staged_self_item_uses") or _pv_ooc.get("staged_share_consumables")
+        ):
+            from mechanics.items.consumables.usage import (
+                apply_item_to_target as _apply_item_staged,
+                share_consumable_with_target as _share_item_staged,
+            )
+
+            _has_unpersisted_ooc_spell = bool(
+                not _pv_ooc.get("_persisted_pre_turn")
+                and any(
+                    (_pv_ooc.get(k) or {})
+                    for k in (
+                        "authorized_temp_hp_by_user",
+                        "authorized_ooc_hp_by_user",
+                        "consumable_mp_by_user",
+                        "staged_ooc_skill_progress",
+                        "staged_ooc_status_effects",
+                    )
+                )
+            )
+            _pre_staged_hp_mp: dict[int, tuple[int, int]] = {}
+            for _p_c, _p_inv in party:
+                if isinstance(_p_c, dict) and _p_c.get("user_id") is not None:
+                    _pu_k = int(_p_c["user_id"])
+                    _pre_staged_hp_mp[_pu_k] = (int(_p_c.get("hp", 0) or 0), int(_p_c.get("mp", 0) or 0))
+
+            _touched_uids: set[int] = set()
+            for _su in (_pv_ooc.get("staged_self_item_uses") or []):
+                if not isinstance(_su, dict):
+                    continue
+                _su_uid = int(_su.get("user_id") or 0)
+                _su_tuid = _su.get("target_user_id")
+                _su_item = _su.get("item") if isinstance(_su.get("item"), dict) else {}
+                if _su_uid and _su_item:
+                    _apply_item_staged(
+                        _su_uid,
+                        _su_item,
+                        str(_su.get("target_type") or "self"),
+                        str(_su.get("target_name") or "self"),
+                        session=session,
+                        target_user_id=int(_su_tuid) if _su_tuid is not None else None,
+                        mode="use",
+                    )
+                    _touched_uids.add(_su_uid)
+                    if _su_tuid is not None:
+                        _touched_uids.add(int(_su_tuid))
+            for _sh in (_pv_ooc.get("staged_share_consumables") or []):
+                if not isinstance(_sh, dict):
+                    continue
+                _sh_uid = int(_sh.get("user_id") or 0)
+                _sh_tuid = _sh.get("target_user_id")
+                _sh_item = _sh.get("item") if isinstance(_sh.get("item"), dict) else {}
+                if _sh_uid and _sh_item:
+                    _share_item_staged(
+                        _sh_uid,
+                        _sh_item,
+                        str(_sh.get("target_type") or "npc"),
+                        str(_sh.get("target_name") or "Companion"),
+                        session=session,
+                        target_user_id=int(_sh_tuid) if _sh_tuid is not None else None,
+                    )
+                    _touched_uids.add(_sh_uid)
+                    if _sh_tuid is not None:
+                        _touched_uids.add(int(_sh_tuid))
+            if _touched_uids:
+                for _p_c, _p_inv in party:
+                    if isinstance(_p_c, dict) and _p_c.get("user_id") is not None and int(_p_c["user_id"]) in _touched_uids:
+                        _pu_k = int(_p_c["user_id"])
+                        _pre_h, _pre_m = _pre_staged_hp_mp.get(
+                            _pu_k,
+                            (int(_p_c.get("hp", 0) or 0), int(_p_c.get("mp", 0) or 0)),
+                        )
+                        _fresh_pc = (
+                            db.get_character_by_id(_p_c["id"])
+                            if _p_c.get("id")
+                            else db.get_character(_pu_k, session_id=session_id)
+                        )
+                        if isinstance(_fresh_pc, dict):
+                            _dh = max(0, int(_fresh_pc.get("hp", _pre_h) or 0) - _pre_h)
+                            _dm = max(0, int(_fresh_pc.get("mp", _pre_m) or 0) - _pre_m)
+                            if _dh > 0:
+                                _staged_cons_hp_by_uid[_pu_k] = _staged_cons_hp_by_uid.get(_pu_k, 0) + _dh
+                            if _dm > 0:
+                                _staged_cons_mp_by_uid[_pu_k] = _staged_cons_mp_by_uid.get(_pu_k, 0) + _dm
+                            for _fk in ("hp", "mp", "temp_hp", "status_effects"):
+                                if _fk in _fresh_pc:
+                                    _p_c[_fk] = _fresh_pc[_fk]
+                            if (
+                                isinstance(_pv_ooc.get("staged_ooc_status_effects"), dict)
+                                and isinstance(_pv_ooc["staged_ooc_status_effects"].get(_pu_k), list)
+                            ):
+                                _raw_fresh_st = _fresh_pc.get("status_effects")
+                                if isinstance(_raw_fresh_st, str):
+                                    try:
+                                        _parsed_fresh_st = json.loads(_raw_fresh_st)
+                                    except Exception:
+                                        _parsed_fresh_st = [_raw_fresh_st] if _raw_fresh_st else []
+                                elif isinstance(_raw_fresh_st, list):
+                                    _parsed_fresh_st = list(_raw_fresh_st)
+                                else:
+                                    _parsed_fresh_st = []
+
+                                if _parsed_fresh_st:
+                                    from mechanics.items.consumables.effects import apply_slotted_consumable_status as _merge_slotted_ooc
+
+                                    _st_list_ooc = list(_pv_ooc["staged_ooc_status_effects"][_pu_k])
+                                    _seen_ooc_names = {
+                                        (str(s.get("name") if isinstance(s, dict) else s) or "").strip().lower()
+                                        for s in _st_list_ooc
+                                    }
+                                    for _fs_item in _parsed_fresh_st:
+                                        _fs_meta = _fs_item.get("metadata") if isinstance(_fs_item, dict) else None
+                                        if isinstance(_fs_item, dict) and isinstance(_fs_meta, dict) and _fs_meta.get("consumable_slot"):
+                                            _st_list_ooc, _ = _merge_slotted_ooc(_st_list_ooc, _fs_item)
+                                            _seen_ooc_names = {
+                                                (str(s.get("name") if isinstance(s, dict) else s) or "").strip().lower()
+                                                for s in _st_list_ooc
+                                            }
+                                        else:
+                                            _fs_nm = (str(_fs_item.get("name") if isinstance(_fs_item, dict) else _fs_item) or "").strip().lower()
+                                            if _fs_nm and _fs_nm not in _seen_ooc_names:
+                                                _st_list_ooc.append(_fs_item)
+                                                _seen_ooc_names.add(_fs_nm)
+                                    _pv_ooc["staged_ooc_status_effects"][_pu_k] = _st_list_ooc
+                _pv_ooc["staged_self_item_uses"] = []
+                _pv_ooc["staged_share_consumables"] = []
+
+                _hp_rec = _pv_ooc.setdefault("consumable_hp_by_user", {})
+                for _cu_id, _cu_dh in _staged_cons_hp_by_uid.items():
+                    _hp_rec[_cu_id] = int(_hp_rec.get(_cu_id, 0) or 0) + int(_cu_dh)
+                if not _has_unpersisted_ooc_spell:
+                    _mp_rec = _pv_ooc.setdefault("consumable_mp_by_user", {})
+                    for _cu_id, _cu_dm in _staged_cons_mp_by_uid.items():
+                        _mp_rec[_cu_id] = int(_mp_rec.get(_cu_id, 0) or 0) + int(_cu_dm)
+                    _pv_ooc["_persisted_pre_turn"] = True
+
+        if (
+            not is_combat
+            and isinstance(outcome, dict)
+            and isinstance(outcome.get("character_outcomes"), list)
+            and isinstance(_pv_ooc, dict)
+        ):
+            _persisted_hp_to_strip: dict[int, int] = (
+                {}
+                if _pv_ooc.get("_persisted_pre_turn")
+                else dict(_staged_cons_hp_by_uid)
+            )
+            _persisted_mp_to_strip: dict[int, int] = dict(_staged_cons_mp_by_uid)
+            if _pv_ooc.get("_persisted_pre_turn"):
+                for _mu_id, _mu_val in (_pv_ooc.get("consumable_mp_by_user") or {}).items():
+                    try:
+                        _mu_i = int(_mu_id)
+                        _mv_i = max(0, int(_mu_val or 0))
+                    except (TypeError, ValueError):
+                        continue
+                    if _mv_i > 0:
+                        _persisted_mp_to_strip[_mu_i] = max(_persisted_mp_to_strip.get(_mu_i, 0), _mv_i)
+            if _persisted_hp_to_strip or _persisted_mp_to_strip:
+                _uid_by_char_name: dict[str, int] = {
+                    str(_pc.get("name") or "").strip().lower(): int(_pc["user_id"])
+                    for _pc, _ in party
+                    if isinstance(_pc, dict) and _pc.get("name") and _pc.get("user_id") is not None
+                }
+                for _co_e in outcome["character_outcomes"]:
+                    if not isinstance(_co_e, dict):
+                        continue
+                    _co_uid = _uid_by_char_name.get(str(_co_e.get("name") or "").strip().lower())
+                    if _co_uid is None:
+                        continue
+                    _strip_h = int(_persisted_hp_to_strip.get(_co_uid, 0) or 0)
+                    if _strip_h > 0:
+                        try:
+                            _raw_coh = int(_co_e.get("hp_change") or 0)
+                        except (TypeError, ValueError):
+                            _raw_coh = 0
+                        if _raw_coh > 0:
+                            _co_e["hp_change"] = max(0, _raw_coh - _strip_h)
+                    _strip_m = int(_persisted_mp_to_strip.get(_co_uid, 0) or 0)
+                    if _strip_m > 0:
+                        try:
+                            _raw_com = int(_co_e.get("mp_change") or 0)
+                        except (TypeError, ValueError):
+                            _raw_com = 0
+                        if _raw_com > 0:
+                            _co_e["mp_change"] = max(0, _raw_com - _strip_m)
+
         if not _is_sim_exit_turn and not _is_des_exit_turn:
             _reduce_vitals_and_inventory(session_id, session, party, outcome, mp_already_spent, scen_key, is_combat, items_gained_by_user, actions=actions, deferred_regen_targets=_deferred_regen_targets, deferred_tail_writes=deferred_tail_writes)
         if not _in_sim_turn and not _in_des_turn and isinstance(outcome, dict) and isinstance(outcome.get("_site_items_gained"), dict):
@@ -1758,12 +2670,22 @@ def apply_outcome(
                 _reduce_media_capture(session_id, session, party, outcome, actions, scen_key, items_gained_by_user)
                 _reduce_entities_and_gifts(session_id, session, outcome, party, actions, is_combat, scen_key, deferred_regen_targets=_deferred_regen_targets)
             if not _is_des_exit_turn:
+                _social_actions = [
+                    _sa for _sa in (actions or ())
+                    if not (
+                        isinstance(_sa, dict)
+                        and (
+                            str(_sa.get("intent") or "").strip().lower() == "share_consumable"
+                            or str(_sa.get("sub_intent") or "").strip().lower() in ("share_consumable", "covert_dose", "force_consume")
+                        )
+                    )
+                ]
                 _reduce_social_and_milestones(
                     session_id,
                     session,
                     party,
                     outcome,
-                    actions,
+                    _social_actions,
                     scen_key,
                     items_gained_by_user,
                     first_char_id,
@@ -1954,6 +2876,15 @@ def apply_outcome(
                             ctx.invalidate("spatial_graph")
                 except Exception as _sr_e:
                     log.warning("Failed recording turn scene residue: %s", _sr_e)
+        if isinstance(session, dict) and session_id:
+            try:
+                from mechanics.items.consumables.usage import hydrate_session_npc_consumable_statuses
+
+                hydrate_session_npc_consumable_statuses(session)
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception as _hyd_post_err:
+                log.debug("Post-outcome NPC consumable status hydration skipped: %s", _hyd_post_err)
         # ── Nearby Enemies & Player Resonance Pips Persistence ──
         _combined_sess_upd: dict[str, Any] = {}
         if isinstance(outcome, dict) and session_id:

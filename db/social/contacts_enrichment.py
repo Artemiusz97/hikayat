@@ -16,20 +16,34 @@ def _is_empty_info_val(val) -> bool:
         return len(val) == 0
     return False
 
+_VENUE_LOCKED_ROLE_KEYS: tuple[str, str] = ("role", "public_role")
+
+
 def _merge_basic_info_safely(existing_info: dict | None, incoming_info: dict | None) -> dict:
     """Non-destructively merges incoming basic_info into existing_info without allowing
     empty strings or placeholder values ('', 'None', 'Unknown') to overwrite populated fields.
     Preserves valid canonical age_group once set (sole exception: HS student young_adult -> teen heal).
+    Locks role and public_role when existing_info carries a populated venue_slot_key.
     """
     merged = {}
     if isinstance(existing_info, dict):
         for k, v in existing_info.items():
             if not _is_empty_info_val(v):
                 merged[k] = v.strip() if isinstance(v, str) else v
+    has_venue_slot_lock = (
+        isinstance(existing_info, dict)
+        and not _is_empty_info_val(existing_info.get("venue_slot_key"))
+    )
+    has_locked_role_val = has_venue_slot_lock and any(
+        not _is_empty_info_val(merged.get(rk)) for rk in _VENUE_LOCKED_ROLE_KEYS
+    )
     if isinstance(incoming_info, dict):
         for k, v in incoming_info.items():
-            if not _is_empty_info_val(v):
-                merged[k] = v.strip() if isinstance(v, str) else v
+            if _is_empty_info_val(v):
+                continue
+            if has_locked_role_val and k in _VENUE_LOCKED_ROLE_KEYS:
+                continue
+            merged[k] = v.strip() if isinstance(v, str) else v
     has_age_key = (
         (isinstance(existing_info, dict) and "age_group" in existing_info)
         or (isinstance(incoming_info, dict) and "age_group" in incoming_info)
@@ -297,6 +311,7 @@ def _enrich_contact_basic_info(
     factions, lorebook, and session narrative text.
     """
     info = _merge_basic_info_safely({}, basic_info)
+    locked_slot = not _is_empty_info_val(info.get("venue_slot_key"))
     name_clean = (name or "").strip()
     if not session_id or not name_clean:
         return info
@@ -354,7 +369,7 @@ def _enrich_contact_basic_info(
                 if len(cand_rows) == 1:
                     sd_row = cand_rows[0]
         if sd_row:
-            if _is_empty_info_val(info.get("role")) and not _is_empty_info_val(sd_row["role"]):
+            if not locked_slot and _is_empty_info_val(info.get("role")) and not _is_empty_info_val(sd_row["role"]):
                 info["role"] = sd_row["role"].strip()
             if _is_empty_info_val(info.get("grade")) and not _is_empty_info_val(sd_row["grade"]):
                 info["grade"] = sd_row["grade"].strip()
@@ -407,7 +422,7 @@ def _enrich_contact_basic_info(
             if not _is_empty_info_val(ar_gender):
                 info["gender"] = ar_gender.strip().lower()
                 info["_canonical_gender"] = ar_gender.strip().lower()
-            if _is_empty_info_val(info.get("role")) and not _is_empty_info_val(ar_cls):
+            if not locked_slot and _is_empty_info_val(info.get("role")) and not _is_empty_info_val(ar_cls):
                 info["role"] = ar_cls.strip()
             if _is_empty_info_val(info.get("faction")) and not _is_empty_info_val(ar_fac):
                 info["faction"] = ar_fac.strip()
@@ -450,7 +465,7 @@ def _enrich_contact_basic_info(
                         info["club"] = fac_name
                     if m_title and _is_empty_info_val(info.get("club_role")):
                         info["club_role"] = m_title
-                    if m_title and _is_empty_info_val(info.get("role")):
+                    if not locked_slot and m_title and _is_empty_info_val(info.get("role")):
                         if fac_name and fac_name.lower() not in m_title.lower():
                             info["role"] = f"{fac_name} {m_title}".strip()
                         else:
@@ -526,6 +541,9 @@ def _enrich_contact_basic_info(
         scenario=scenario
     )
     if inferred:
+        if locked_slot:
+            for rk in _VENUE_LOCKED_ROLE_KEYS:
+                inferred.pop(rk, None)
         info = _merge_basic_info_safely(inferred, info)
 
     # 4b. Extract race from character text and narrative if still missing
@@ -541,13 +559,14 @@ def _enrich_contact_basic_info(
 
     # 4c. Tight Role & Faction coupling:
     # If affiliated, ensure a role (e.g. club_role or Member). If unaffiliated, role is None.
-    has_faction = not _is_empty_info_val(info.get("faction")) or not _is_empty_info_val(info.get("club"))
-    if has_faction:
-        if _is_empty_info_val(info.get("role")) or str(info.get("role")).strip().lower() in ("none", "unaffiliated", "unknown"):
-            info["role"] = info.get("club_role") or "Member"
-    else:
-        if str(info.get("role", "")).strip().lower() in ("none", "unaffiliated", "member", ""):
-            info["role"] = "None"
+    if not locked_slot:
+        has_faction = not _is_empty_info_val(info.get("faction")) or not _is_empty_info_val(info.get("club"))
+        if has_faction:
+            if _is_empty_info_val(info.get("role")) or str(info.get("role")).strip().lower() in ("none", "unaffiliated", "unknown"):
+                info["role"] = info.get("club_role") or "Member"
+        else:
+            if str(info.get("role", "")).strip().lower() in ("none", "unaffiliated", "member", ""):
+                info["role"] = "None"
 
     # 4d. Student Character Grade and Club Hydration (High School / Academy Scenarios):
     is_school = "school" in (scenario or "").lower() or "academy" in (scenario or "").lower()
@@ -642,7 +661,8 @@ def _enrich_contact_basic_info(
                         chosen_role = "Club Member"
 
                     info["club_role"] = chosen_role
-                    info["role"] = chosen_role
+                    if not locked_slot:
+                        info["role"] = chosen_role
     else:
         # Other genres (Fantasy, Sci-Fi, Cyberpunk, etc.):
         # Ensure standing matches the faction's established hierarchy if affiliated

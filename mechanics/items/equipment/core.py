@@ -3,16 +3,11 @@ from __future__ import annotations
 Procedural equipment generation, card formatting, spellbook generation, and item enrichment.
 """
 import json
-import random
 import re
 from typing import Dict, Any, Optional
 
 from .tables import *
 from .metadata import *
-from mechanics.items.weapons import WEAPON_ARCHETYPES
-from mechanics.items.armors import ARMOR_ARCHETYPES
-from mechanics.items.shields import SHIELD_ARCHETYPES
-from mechanics.items.accessories import ACCESSORY_ARCHETYPES
 from mechanics.items.envelope import serialize_item
 
 def generate_random_equipment(
@@ -24,459 +19,100 @@ def generate_random_equipment(
     force_granted_spell: Optional[bool] = None,
     quality_tier: Optional[str] = None,
     enchantment_tier: Optional[str] = None,
+    level: int = 1,
+    archetype: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """
-    Generates a procedurally generated item with balanced stats, tags,
-    attack/protection types, and scenario-themed naming.
-    For non-combat scenarios (e.g. High School / Slice of Life), generates
-    purely cosmetic items with 0 combat stats.
-    """
-    from content.scenario_data import is_non_combat_scenario
+    """Generate a Schema v2 procedural equipment item via `synthesizer.synthesize_equipment`."""
     from mechanics.items.anomalous_gear import (
-        is_anomalous_scenario,
-        choose_anomalous_weapon_archetype,
         apply_anomalous_incursions_gear_rules,
-    )
-    from mechanics.items.equipment.tables import (
-        LEGACY_TIER_TO_DUAL_AXIS,
-        derive_legacy_tier,
-        QUALITY_STAT_MULTIPLIERS,
-        QUALITY_NAMES,
-        ENCHANTMENT_NAMES,
+        is_anomalous_scenario,
     )
     from mechanics.items.equipment.metadata import (
-        roll_quality_tier,
+        canonicalize_enchantment_tier,
+        canonicalize_quality_tier,
         roll_enchantment_tier,
+        roll_quality_tier,
     )
+    from mechanics.items.equipment.tables import LEGACY_TIER_TO_DUAL_AXIS, derive_legacy_tier
+    from mechanics.items.synthesizer import synthesize_equipment, wrap_metadata_as_item
 
     is_anom_scen = is_anomalous_scenario(scenario)
-    is_non_combat = is_non_combat_scenario(scenario) and not is_anom_scen
-
-    if tier in (1, 2, 3) and (not quality_tier or not enchantment_tier):
-        def_q, def_e = LEGACY_TIER_TO_DUAL_AXIS.get(tier, ("regular", "none"))
-        q_tier = quality_tier or def_q
-        e_tier = enchantment_tier or def_e
-    else:
-        q_tier = quality_tier or roll_quality_tier()
-        e_tier = enchantment_tier or roll_enchantment_tier()
-
-    item_tier = tier if tier in (1, 2, 3) else derive_legacy_tier(q_tier, e_tier)
-    quality_mult = QUALITY_STAT_MULTIPLIERS.get(q_tier, 1.00)
     out_slot = "Main Weapon" if slot == "Weapon" else ("Inner Top" if slot == "Top" else slot)
 
-    if out_slot == "Face":
-        from mechanics.items.facewear import generate_random_equipment as _gen_facewear
-        face_item = _gen_facewear(scenario=scenario, slot="Face", tier=item_tier)
-        if is_anom_scen:
-            face_item = apply_anomalous_incursions_gear_rules(
-                face_item,
-                scenario=scenario,
-                slot="Face",
-                tier=item_tier,
-                private_agency_bonus=private_agency_bonus,
-                force_anomalous=force_anomalous,
-                force_granted_spell=False,
-            )
-        return face_item
-
-    if out_slot in ("Bra", "Underwear"):
-        from mechanics.items.undergarments import generate_random_undergarment
-        ug_item = generate_random_undergarment(
-            scenario=scenario,
-            slot=out_slot,
-            tier=item_tier,
-            is_nsfw=True,
-            is_child=False,
-        )
-        if ug_item is None:
-            raise ValueError(f"Undergarment slot '{out_slot}' is not enabled for scenario '{scenario}'.")
-        return ug_item
-
-    if out_slot in ("Outer Top", "Inner Top"):
-        from mechanics.items.clothing import generate_random_clothing
-        cloth_item = generate_random_clothing(
-            scenario=scenario,
-            slot=out_slot,
-            tier=item_tier,
-            quality_tier=quality_tier,
-            enchantment_tier=enchantment_tier,
-        )
-        if is_anom_scen:
-            cloth_item = apply_anomalous_incursions_gear_rules(
-                cloth_item,
-                scenario=scenario,
-                slot=out_slot,
-                tier=item_tier,
-                private_agency_bonus=private_agency_bonus,
-                force_anomalous=force_anomalous,
-                force_granted_spell=False,
-            )
-        return cloth_item
-
-    if is_non_combat:
-        if out_slot == "Main Weapon":
-            arch_key = random.choice(list(NON_COMBAT_WEAPON_ARCHETYPES.keys()))
-            base_data = NON_COMBAT_WEAPON_ARCHETYPES[arch_key]
-            item_type = "Weapon"
-        elif out_slot == "Shield":
-            arch_key = random.choice(list(NON_COMBAT_SHIELD_ARCHETYPES.keys()))
-            base_data = NON_COMBAT_SHIELD_ARCHETYPES[arch_key]
-            item_type = "Shield"
-        elif out_slot in ("Inner Top", "Outer Top", "Bottom", "Gloves", "Shoes"):
-            arch_key = random.choice(list(NON_COMBAT_ARMOR_ARCHETYPES.keys()))
-            base_data = NON_COMBAT_ARMOR_ARCHETYPES[arch_key]
-            item_type = "Clothing" if out_slot in ("Inner Top", "Outer Top", "Bottom") else "Armor"
-        else:
-            arch_key = random.choice(list(NON_COMBAT_ACCESSORY_ARCHETYPES.keys()))
-            base_data = NON_COMBAT_ACCESSORY_ARCHETYPES[arch_key]
-            item_type = "Accessory"
-
-        scen_lower = scenario.lower() if scenario else "high_school"
-        if scen_lower in SCENARIO_AFFIXES:
-            affixes = SCENARIO_AFFIXES[scen_lower]
-        elif "high_school" in scen_lower:
-            affixes = SCENARIO_AFFIXES["high_school"]
-        elif "slice_of_life" in scen_lower:
-            affixes = SCENARIO_AFFIXES["slice_of_life"]
-        else:
-            affixes = SCENARIO_AFFIXES["non_combat"]
-
-        base_name = base_data.get("name", arch_key.replace("_", " ").title())
-        if item_tier == 3:
-            prefix = random.choice(affixes["prefixes_t3"])
-            name = f"{prefix} {base_name}"
-        elif item_tier == 2:
-            prefix = random.choice(affixes["prefixes_t2"])
-            suffix = random.choice(affixes["suffixes_t2"])
-            name = f"{prefix} {base_name} {suffix}"
-        else:
-            prefix = random.choice(affixes["prefixes_t1"])
-            suffix = random.choice(affixes["suffixes_t1"])
-            name = f"{prefix} {base_name} {suffix}"
-
-        metadata: Dict[str, Any] = {
-            "name": name,
-            "tier": item_tier,
-            "quality_tier": q_tier,
-            "enchantment_tier": e_tier,
-            "quality_name": QUALITY_NAMES.get(q_tier, "Standard"),
-            "enchantment_name": ENCHANTMENT_NAMES.get(e_tier, "Mundane"),
-            "tier_name": TIER_NAMES[item_tier],
-            "slot": out_slot,
-            "item_type": item_type,
-            "archetype": arch_key,
-            "stat_modifiers": {},
-            "is_cosmetic": True,
-            "is_narrative": True,
-            "tags": ["narrative", "Cosmetic", "Non-Combat"]
-        }
-        if item_type == "Armor":
-            metadata["armor_type"] = base_data.get("armor_type", "clothing")
-            metadata["protection_types"] = list(base_data.get("protection_types", ["style"]))
-        elif item_type == "Weapon":
-            metadata["mass"] = base_data.get("mass", "light")
-            metadata["handedness"] = base_data.get("handedness", "1H")
-            metadata["attack_types"] = list(base_data.get("attack_types", ["utility"]))
-        elif item_type == "Shield":
-            metadata["mass"] = base_data.get("mass", "light")
-            metadata["handedness"] = "1H"
-            metadata["block_chance"] = 0
-
-        return {
-            "name": name,
-            "item_type": item_type,
-            "slot": out_slot,
-            "effect": build_equipment_effect_str(metadata),
-            "metadata": metadata,
-            "slot_cost": 1
-        }
-
-    scen_key = normalize_equipment_scenario(scenario)
-    scen_affixes = SCENARIO_AFFIXES.get(scen_key, SCENARIO_AFFIXES["fantasy"])
-
-    if out_slot in ("Main Weapon", "Off-Hand Weapon"):
-        archetype = choose_anomalous_weapon_archetype() if is_anom_scen else random.choice(list(WEAPON_ARCHETYPES.keys()))
-        base_data = WEAPON_ARCHETYPES[archetype]
-        item_type = "Weapon"
-    elif out_slot == "Shield":
-        archetype = random.choice(list(SHIELD_ARCHETYPES.keys()))
-        base_data = SHIELD_ARCHETYPES[archetype]
-        item_type = "Shield"
-    elif out_slot in ("Armor", "Bottom", "Gloves", "Shoes"):
-        combat_armor_pool = [k for k in ARMOR_ARCHETYPES.keys() if k != "clothes"]
-        archetype = random.choice(combat_armor_pool)
-        base_data = ARMOR_ARCHETYPES[archetype]
-        item_type = "Armor"
-    else:  # Accessories
-        archetype = random.choice(list(ACCESSORY_ARCHETYPES.keys()))
-        base_data = ACCESSORY_ARCHETYPES[archetype]
-        item_type = "Accessory"
-
-    # Tier stat scaling multipliers
-    tier_mult = 1.0 if item_tier == 3 else (1.4 if item_tier == 2 else 2.0)
-    stat_mods: Dict[str, Any] = {}
-
-    # 1. Inherent Base Archetype Stats (Main attributes scaled by tier and quality)
-    for k, v in base_data.items():
-        if k.startswith("base_"):
-            stat_name = k.replace("base_", "")
-            val = int(round(v * tier_mult * quality_mult))
-            if stat_name in ("cha", "per", "str", "end", "agi", "int", "luck", "luk"):
-                val = max(-1, min(1, val))
-            if val != 0:
-                stat_mods[stat_name] = val
-
-    # Slot-specific baseline utility buffs
-    if slot == "Shoes":
-        stat_mods["eva"] = stat_mods.get("eva", 0) + (4 * (4 - item_tier))
-    elif slot == "Gloves":
-        stat_mods["acc"] = stat_mods.get("acc", 0) + (4 * (4 - item_tier))
-        stat_mods["macc"] = stat_mods.get("macc", 0) + (4 * (4 - item_tier))
-
-    # 2. Roll Dynamic Random Bonus Attributes (governed by enchantment_tier)
-    if e_tier == "tier_1":
-        num_random_attrs = random.randint(3, 5)
-        range_tier = 1
-    elif e_tier == "tier_2":
-        num_random_attrs = random.randint(2, 3)
-        range_tier = 2
-    elif e_tier == "tier_3":
-        num_random_attrs = 1
-        range_tier = 3
+    if tier in (1, 2, 3) and (not quality_tier or not enchantment_tier):
+        def_q, def_e = LEGACY_TIER_TO_DUAL_AXIS.get(tier, ("standard", "none"))
+        q_tier = canonicalize_quality_tier(quality_tier or def_q)
+        e_tier = canonicalize_enchantment_tier(enchantment_tier or def_e)
     else:
-        num_random_attrs = 0
-        range_tier = 3
-    
-    # Filter candidate affixes based on equipment type
-    candidate_affix_keys = list(RANDOM_AFFIX_POOL.keys())
-    if item_type == "Weapon":
-        # Weight towards offensive and elemental attack affixes
-        candidates = [k for k in candidate_affix_keys if RANDOM_AFFIX_POOL[k]["type"] in ("offensive", "vitals")]
-    elif item_type == "Armor":
-        # Weight towards defensive, resistance, and vitals affixes
-        candidates = [k for k in candidate_affix_keys if RANDOM_AFFIX_POOL[k]["type"] in ("defensive", "resistance", "vitals") and k != "block_chance"]
-    elif item_type == "Shield":
-        candidates = [k for k in candidate_affix_keys if RANDOM_AFFIX_POOL[k]["type"] in ("defensive", "resistance", "vitals")]
-    else:  # Accessory
-        candidates = [k for k in candidate_affix_keys if k not in ("block_chance", "dt_bonus")]
+        q_tier = canonicalize_quality_tier(quality_tier) if quality_tier else roll_quality_tier(level=level)
+        e_tier = (
+            canonicalize_enchantment_tier(enchantment_tier)
+            if enchantment_tier
+            else roll_enchantment_tier(level=level, scenario=scenario)
+        )
 
-    # Exclude omni_res on Tier 3 / Minor
-    if range_tier == 3 and "omni_res" in candidates:
-        candidates.remove("omni_res")
+    if is_anom_scen and force_anomalous is False:
+        e_tier = "none"
+    elif is_anom_scen and force_anomalous is True and e_tier == "none":
+        e_tier = "mythic" if tier == 1 else ("major" if tier == 2 else "minor")
 
-    selected_affix_keys = random.sample(candidates, min(num_random_attrs, len(candidates))) if num_random_attrs > 0 else []
-    rolled_themes = []
+    metadata = synthesize_equipment(
+        out_slot,
+        scenario=scenario,
+        quality_tier=q_tier,
+        enchantment_tier=e_tier,
+        level=level,
+        archetype=archetype,
+        is_nsfw=True,
+        is_child=False,
+    )
+    if metadata is None:
+        raise ValueError(f"Slot '{out_slot}' is not enabled for scenario '{scenario}'.")
 
-    for a_key in selected_affix_keys:
-        a_def = RANDOM_AFFIX_POOL[a_key]
-        range_key = f"t{range_tier}_range"
-        min_v, max_v = a_def.get(range_key, (1, 5))
-        if max_v > 0:
-            rolled_val = random.randint(min_v, max_v)
-            if a_key in ("atk_pct", "matk_pct"):
-                stat_mods[a_key] = round(stat_mods.get(a_key, 0.0) + (rolled_val / 100.0), 2)
-            elif a_key.endswith("_convert"):
-                stat_mods[a_key] = round(rolled_val / 100.0, 2)
-            else:
-                stat_mods[a_key] = stat_mods.get(a_key, 0) + rolled_val
-            rolled_themes.extend(a_def.get("themes", []))
-
-    # Add masterwork percentage scaling modifiers for Tier 2 and Tier 1 items
-    if item_tier == 2:
-        stat_mods["atk_pct"] = round(stat_mods.get("atk_pct", 0.0) + 0.08, 2)
-        stat_mods["matk_pct"] = round(stat_mods.get("matk_pct", 0.0) + 0.08, 2)
-        stat_mods["def_pct"] = round(stat_mods.get("def_pct", 0.0) + 0.08, 2)
-    elif item_tier == 1:
-        stat_mods["atk_pct"] = round(stat_mods.get("atk_pct", 0.0) + 0.15, 2)
-        stat_mods["matk_pct"] = round(stat_mods.get("matk_pct", 0.0) + 0.15, 2)
-        stat_mods["def_pct"] = round(stat_mods.get("def_pct", 0.0) + 0.15, 2)
-        stat_mods["crit"] = stat_mods.get("crit", 0) + 8
-
-    # 3. Attribute-Linked Procedural Naming Engine
-    for s_key in ("cha", "per", "str", "end", "agi", "int", "luck", "luk"):
-        if s_key in stat_mods and stat_mods[s_key] > 1:
-            stat_mods[s_key] = 1
-
-    dominant_theme = random.choice(rolled_themes) if rolled_themes else "arcane"
-    theme_dict = THEME_VOCABULARY.get(dominant_theme, THEME_VOCABULARY["arcane"])
-
-    genre_names = scen_affixes.get("archetype_names", {}).get(archetype)
-    if genre_names:
-        base_name = random.choice(genre_names)
-    else:
-        base_name = archetype.replace("_", " ").title()
-    prefix_pool = theme_dict.get(f"prefixes_t{item_tier}") or scen_affixes.get(f"prefixes_t{item_tier}") or ["Fine"]
-    suffix_pool = theme_dict.get(f"suffixes_t{item_tier}") or scen_affixes.get(f"suffixes_t{item_tier}") or ["of Power"]
-
-    if item_tier == 3:
-        prefix = random.choice(prefix_pool)
-        name = f"{prefix} {base_name}"
-    elif item_tier == 2:
-        prefix = random.choice(prefix_pool)
-        suffix = random.choice(suffix_pool)
-        name = f"{prefix} {base_name} {suffix}"
-    else:  # Tier 1 Legendary
-        prefix = random.choice(prefix_pool)
-        suffix = random.choice(suffix_pool)
-        name = f"{prefix} {base_name} {suffix}"
-
-    metadata = {
-        "name": name,
-        "tier": item_tier,
-        "quality_tier": q_tier,
-        "enchantment_tier": e_tier,
-        "quality_name": QUALITY_NAMES.get(q_tier, "Standard"),
-        "enchantment_name": ENCHANTMENT_NAMES.get(e_tier, "Mundane"),
-        "tier_name": TIER_NAMES[item_tier],
-        "slot": out_slot,
-        "item_type": item_type,
-        "archetype": archetype,
-        "stat_modifiers": stat_mods,
-        "tags": []
-    }
-
-    if item_type == "Weapon":
-        metadata["mass"] = base_data.get("mass", "medium")
-        metadata["handedness"] = base_data.get("handedness", "1H")
-        metadata["multiplier"] = round(base_data.get("multiplier", 1.0) * quality_mult, 2)
-        metadata["crit_bonus"] = base_data.get("crit_bonus", 0)
-        metadata["attack_types"] = list(base_data.get("attack_types", ["slash"]))
-        metadata["attack_profiles"] = dict(base_data.get("attack_profiles", {}))
-        if "projectile_type" in base_data:
-            metadata["projectile_type"] = base_data["projectile_type"]
-            metadata["tags"].append(base_data["projectile_type"])
-        dmg = dict(base_data.get("default_damage", {"physical": 1.0}))
-        
-        # Check for rolled elemental conversion
-        has_conv = False
-        for a_key, conv_pct in stat_mods.items():
-            if a_key.endswith("_convert"):
-                elem = a_key.split("_")[0]
-                metadata["elem_convert_type"] = elem
-                metadata["elem_convert_pct"] = conv_pct
-                dmg = {"physical": round(max(0.0, 1.0 - conv_pct), 2), elem: conv_pct}
-                metadata["tags"].append(f"elem_{elem}")
-                has_conv = True
-                break
-        if not has_conv:
-            if item_tier <= 2 and scen_key == "fantasy":
-                metadata["elem_convert_type"] = "fire"
-                metadata["elem_convert_pct"] = 0.30
-                dmg = {"physical": 0.70, "fire": 0.30}
-                metadata["tags"].append("elem_fire")
-            elif item_tier <= 2 and scen_key in ("scifi", "cyberpunk"):
-                metadata["elem_convert_type"] = "energy"
-                metadata["elem_convert_pct"] = 0.50
-                dmg = {"energy": 0.50, "plasma": 0.50}
-                metadata["tags"].append("elem_energy")
-        metadata["damage_types"] = dmg
-        if metadata["handedness"] == "2H":
-            metadata["tags"].append("Two-Handed")
-        elif metadata["handedness"] == "Versatile":
-            metadata["tags"].append("Versatile")
-    elif item_type == "Shield":
-        tier_mult = 1.0 if item_tier == 3 else (1.20 if item_tier == 2 else 1.45)
-        base_dt = int(round(base_data.get("base_dt", base_data.get("dt_contribution", 6)) * tier_mult * quality_mult))
-        type_dt = {k: int(round(v * tier_mult)) for k, v in base_data.get("type_dt", {}).items()}
-        # Tier bonus
-        if item_tier == 2:
-            base_dt += 2
-        elif item_tier == 1:
-            base_dt += 4
-        if "dt_bonus" in stat_mods:
-            base_dt += stat_mods["dt_bonus"]
-
-        metadata["mass"] = base_data.get("mass", "medium")
-        metadata["handedness"] = base_data.get("handedness", "1H")
-        metadata["base_dt"] = base_dt
-        metadata["dt_contribution"] = base_dt
-        metadata["type_dt"] = type_dt
-        metadata["block_chance"] = base_data.get("block_chance", 20) + (5 if item_tier == 2 else (10 if item_tier == 1 else 0)) + stat_mods.get("block_chance", 0)
-        metadata["tags"].append("Shield")
-    elif item_type == "Armor":
-        tier_mult = 1.0 if item_tier == 3 else (1.20 if item_tier == 2 else 1.45)
-        base_dt = int(round(base_data.get("base_dt", 0) * tier_mult * quality_mult))
-        type_dt = {k: int(round(v * tier_mult)) for k, v in base_data.get("type_dt", {}).items()}
-        # Tier bonus for Armors
-        if item_tier == 2:
-            base_dt += 2
-        elif item_tier == 1:
-            base_dt += 5
-            stat_mods["omni_res"] = stat_mods.get("omni_res", 0) + 8
-
-        if "dt_bonus" in stat_mods:
-            base_dt += stat_mods["dt_bonus"]
-        if "magic_dt" in stat_mods:
-            type_dt["magical"] = type_dt.get("magical", base_dt) + stat_mods["magic_dt"]
-
-        if "ballistic_weave" in stat_mods:
-            type_dt["pistol_round"] = type_dt.get("pistol_round", base_dt) + stat_mods["ballistic_weave"]
-            type_dt["scatter_shot"] = type_dt.get("scatter_shot", base_dt) + stat_mods["ballistic_weave"]
-        if "ceramic_insert" in stat_mods:
-            type_dt["rifle_round"] = type_dt.get("rifle_round", base_dt) + stat_mods["ceramic_insert"]
-            type_dt["high_caliber_round"] = type_dt.get("high_caliber_round", base_dt) + stat_mods["ceramic_insert"]
-        if "anti_puncture" in stat_mods:
-            type_dt["arrow"] = type_dt.get("arrow", base_dt) + stat_mods["anti_puncture"]
-            type_dt["bolt"] = type_dt.get("bolt", base_dt) + stat_mods["anti_puncture"]
-        if "ablative_coating" in stat_mods:
-            type_dt["energy_cell"] = type_dt.get("energy_cell", base_dt) + stat_mods["ablative_coating"]
-            type_dt["energy"] = type_dt.get("energy", base_dt) + stat_mods["ablative_coating"]
-
-        metadata["armor_type"] = base_data.get("armor_type", "light")
-        metadata["coverage"] = base_data.get("coverage", "standard")
-        if base_data.get("sealed_helmet") is not None:
-            metadata["sealed_helmet"] = bool(base_data["sealed_helmet"])
-        metadata["base_dt"] = base_dt
-        metadata["type_dt"] = type_dt
-        prots = list(base_data.get("protection_types", ["physical"]))
-        # Dynamically append rolled elemental protection tags
-        if "fire_res" in stat_mods and "fire" not in prots:
-            prots.append("fire")
-        if "shock_res" in stat_mods and "shock" not in prots:
-            prots.append("shock")
-        if "ice_res" in stat_mods and "ice" not in prots:
-            prots.append("ice")
-        if "poison_res" in stat_mods and "poison" not in prots:
-            prots.append("poison")
-        if "holy_res" in stat_mods and "holy" not in prots:
-            prots.append("holy")
-        if "dark_res" in stat_mods and "dark" not in prots:
-            prots.append("dark")
-        if "earth_res" in stat_mods and "earth" not in prots:
-            prots.append("earth")
-        if "water_res" in stat_mods and "water" not in prots:
-            prots.append("water")
-        if "wind_res" in stat_mods and "wind" not in prots:
-            prots.append("wind")
-        if "omni_res" in stat_mods and "all elements" not in prots:
-            prots.append("all elements")
-        metadata["protection_types"] = prots
-        metadata["tags"].append(f"{metadata['armor_type'].title()} Armor")
-    elif item_type == "Accessory":
-        metadata["mass"] = "light"
-        metadata["base_dt"] = 0
-        metadata["dt_contribution"] = 0
-        metadata["type_dt"] = {}
-        metadata["tags"].append("Accessory")
-
-    res_item = {
-        "name": name,
-        "item_type": item_type,
-        "slot": out_slot,
-        "effect": build_equipment_effect_str(metadata),
-        "metadata": metadata,
-        "slot_cost": 1
-    }
-    if is_anom_scen:
+    res_item = wrap_metadata_as_item(metadata, use_gear_prefix=True)
+    if is_anom_scen and (force_anomalous is not None or force_granted_spell is not None or private_agency_bonus):
+        saved_v2 = {
+            k: metadata[k]
+            for k in (
+                "schema_version", "components", "stealth_profile", "thermal_profile",
+                "social_profile", "utility_tags", "quality_tier", "enchantment_tier",
+                "custom_name_locked",
+            )
+            if k in metadata
+        }
+        item_tier = tier if tier in (1, 2, 3) else derive_legacy_tier(q_tier, e_tier)
         res_item = apply_anomalous_incursions_gear_rules(
             res_item,
             scenario=scenario,
-            slot=out_slot,
+            slot=metadata.get("slot") or out_slot,
             tier=item_tier,
             private_agency_bonus=private_agency_bonus,
             force_anomalous=force_anomalous,
             force_granted_spell=force_granted_spell,
         )
+        res_item["metadata"].update(saved_v2)
+        item_type_low = str(res_item["metadata"].get("item_type") or res_item.get("item_type") or "").strip().lower()
+        slot_low = str(res_item["metadata"].get("slot") or res_item.get("slot") or "").strip().lower()
+        traits_map = res_item["metadata"].get("traits") if isinstance(res_item["metadata"].get("traits"), dict) else {}
+        arch_low = str(res_item["metadata"].get("archetype") or res_item.get("archetype") or "").strip().lower()
+        is_bag_item = (
+            str(traits_map.get("family") or "").strip().lower() == "bag"
+            or arch_low in NON_COMBAT_SHIELD_ARCHETYPES
+        )
+        if (
+            is_bag_item
+            or item_type_low in ("clothing", "accessory", "bra", "underwear", "lingerie")
+            or slot_low in ("outer top", "inner top", "top", "bottom", "bra", "underwear", "lingerie")
+            or slot_low.startswith("accessory")
+        ):
+            res_item["metadata"]["base_dt"] = 0
+            res_item["metadata"]["dt"] = 0
+            if "dt_contribution" in res_item["metadata"]:
+                res_item["metadata"]["dt_contribution"] = 0
+            res_item["metadata"]["type_dt"] = {}
+            if is_bag_item:
+                res_item["metadata"]["block_chance"] = 0
+        res_item["effect"] = build_equipment_effect_str(res_item["metadata"])
     return res_item
 
 

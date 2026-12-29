@@ -5,124 +5,142 @@ and Anomalous Incursions conditional danger-zone encounter rules.
 """
 from __future__ import annotations
 
-from typing import Tuple
+from typing import Any, Tuple
+
+from mechanics.attributes import scale_virtual_loadout
 
 
 def get_enemy_armor_profile(archetype: str) -> dict:
-    """Returns the default armor class, protection types, base DT, and type DT traits for an enemy archetype."""
+    """Returns the default armor class, protection types, additive_v2 base DT/magic DT, and signed type DT deltas."""
     arch = (archetype or "").strip()
     if arch in ("Guardian", "Heavy Mech", "Heavy Borg", "Cursed Construct"):
         return {
+            "dt_model": "additive_v2",
             "armor_type": "heavy",
             "protection_types": ["physical", "ballistic"],
             "base_dt": 20,
+            "base_magic_dt": 8,
             "type_dt": {
-                "physical": 24, "slashing": 26, "stabbing": 18, "blunt": 14,
-                "ballistic": 24, "rifle_round": 16, "pistol_round": 22, "high_caliber_round": 10,
-                "arrow": 20, "bolt": 16, "magical": 8, "shock": 0, "fire": 6, "ice": 10,
-                "earth": 12, "water": 8, "wind": 10,
+                "physical": 4, "slashing": 6, "stabbing": -2, "blunt": -6,
+                "ballistic": 4, "rifle_round": -4, "pistol_round": 2, "high_caliber_round": -10,
+                "bolt": -4, "electric": -8, "fire": -2, "ice": 2,
+                "earth": 4, "wind": 2,
             },
-            "def_bonus": 18,
-            "mdef_bonus": 8,
             "block_chance": 20,
         }
     elif arch in ("Brute", "Rad-Mutant", "Bio-Horror Brute"):
         return {
+            "dt_model": "additive_v2",
             "armor_type": "medium",
             "protection_types": ["physical"],
             "base_dt": 12,
+            "base_magic_dt": 4,
             "type_dt": {
-                "physical": 14, "slashing": 16, "stabbing": 10, "blunt": 8,
-                "arrow": 12, "bolt": 8, "pistol_round": 6, "rifle_round": 4,
-                "magical": 6, "fire": 4, "shock": 0, "ice": 6, "poison": 4,
-                "earth": 6, "water": 4, "wind": 4,
+                "physical": 2, "slashing": 4, "stabbing": -2, "blunt": -4,
+                "bolt": -4, "pistol_round": -6, "rifle_round": -8,
+                "arcane": 2, "electric": -4, "ice": 2, "earth": 2,
             },
-            "def_bonus": 12,
-            "mdef_bonus": 4,
             "block_chance": 0,
         }
     elif arch in ("Campus Bully", "Hall Monitor"):
         return {
+            "dt_model": "additive_v2",
             "armor_type": "light",
             "protection_types": ["physical"],
             "base_dt": 7,
+            "base_magic_dt": 4,
             "type_dt": {
-                "physical": 8, "blunt": 7, "slashing": 8, "stabbing": 7,
-                "magical": 4,
+                "physical": 1, "slashing": 1,
             },
-            "def_bonus": 8,
-            "mdef_bonus": 5,
             "block_chance": 10 if arch == "Hall Monitor" else 0,
         }
     elif arch in ("Rival Debater", "Gossip Monger"):
         return {
+            "dt_model": "additive_v2",
             "armor_type": "light",
             "protection_types": ["physical"],
             "base_dt": 4,
+            "base_magic_dt": 6,
             "type_dt": {
-                "physical": 5, "blunt": 5, "magical": 6,
+                "physical": 1, "blunt": 1,
             },
-            "def_bonus": 5,
-            "mdef_bonus": 8,
             "block_chance": 0,
         }
     elif arch in ("Caster", "Psionic Alien", "Netrunner Spec-Op", "Cognitohazard Caster"):
         return {
+            "dt_model": "additive_v2",
             "armor_type": "magic_robe",
             "protection_types": ["magical"],
             "base_dt": 2,
+            "base_magic_dt": 12,
             "type_dt": {
-                "magical": 16, "holy": 14, "dark": 14, "fire": 12, "shock": 12, "ice": 12,
-                "poison": 10, "energy": 14, "energy_cell": 14, "physical": 1,
-                "earth": 12, "water": 12, "wind": 12,
+                "arcane": 4, "holy": 2, "dark": 2, "bio": -2,
+                "energy": 12, "energy_cell": 12, "physical": -1,
             },
-            "def_bonus": 4,
-            "mdef_bonus": 24,
             "block_chance": 0,
         }
     elif arch in ("Security Drone", "Corporate Operative"):
         return {
+            "dt_model": "additive_v2",
             "armor_type": "kevlar",
             "protection_types": ["ballistic", "physical"],
             "base_dt": 10,
+            "base_magic_dt": 2,
             "type_dt": {
-                "ballistic": 22, "pistol_round": 24, "scatter_shot": 20, "slashing": 12,
-                "rifle_round": 8, "arrow": 6, "fire": 2, "magical": 2, "shock": 4, "ice": 2,
-                "earth": 3, "water": 2, "wind": 2,
+                "ballistic": 12, "pistol_round": 14, "scatter_shot": 10, "slashing": 2,
+                "rifle_round": -2, "arrow": -4, "electric": 2, "earth": 1,
             },
-            "def_bonus": 14,
-            "mdef_bonus": 8,
             "block_chance": 0,
         }
     elif arch in ("Skirmisher", "Stalker", "Chrome Cyberhound", "Feral Beast", "Void Swarm", "Spatial Stalker"):
         return {
+            "dt_model": "additive_v2",
             "armor_type": "light",
             "protection_types": ["physical"],
             "base_dt": 6,
+            "base_magic_dt": 2,
             "type_dt": {
-                "slashing": 8, "stabbing": 6, "ballistic": 4,
-                "arrow": 8, "pistol_round": 4, "rifle_round": 2,
-                "magical": 3, "fire": 2, "shock": 2, "ice": 3,
-                "earth": 3, "water": 2, "wind": 3,
+                "slashing": 2, "ballistic": -2, "arrow": 2, "pistol_round": -2, "rifle_round": -4,
+                "arcane": 1, "ice": 1, "earth": 1, "wind": 1,
             },
-            "def_bonus": 6,
-            "mdef_bonus": 6,
             "eva_bonus": 8,
             "block_chance": 0,
         }
     return {
+        "dt_model": "additive_v2",
         "armor_type": "medium",
         "protection_types": ["physical"],
         "base_dt": 8,
+        "base_magic_dt": 4,
         "type_dt": {
-            "physical": 10, "slashing": 10, "stabbing": 8,
-            "arrow": 8, "pistol_round": 4, "magical": 4,
-            "earth": 4, "water": 4, "wind": 4,
+            "physical": 2, "slashing": 2, "pistol_round": -4,
         },
-        "def_bonus": 8,
-        "mdef_bonus": 6,
         "block_chance": 0,
     }
+
+
+def get_scaled_enemy_loadout(
+    archetype: str,
+    level: int,
+    tier_rank: int = 2,
+    *,
+    is_civilian: bool = False,
+    is_special_agent: bool = False,
+) -> dict[str, Any]:
+    """Bridge enemy archetype base profiles onto `mechanics.attributes.scale_virtual_loadout`."""
+    armor_base = get_enemy_armor_profile(archetype)
+    base_profile: dict[str, Any] = {
+        "base_dt": armor_base.get("base_dt", 0),
+        "base_magic_dt": armor_base.get("base_magic_dt", 0),
+    }
+    return scale_virtual_loadout(
+        archetype,
+        level,
+        tier_rank=tier_rank,
+        base_profile=base_profile,
+        is_civilian=is_civilian,
+        is_special_agent=is_special_agent,
+    )
 
 
 # Tier-calibrated symmetric offense bonus offsets: (flat_offset, arch_bonus_mult)
@@ -139,17 +157,36 @@ TIER_OFFENSE_BONUS_TABLE: dict[int, tuple[int, float]] = {
 def get_enemy_weapon_profile(archetype: str, tier_rank: int = 2) -> dict:
     """Returns the default weapon attack types and tier-scaled damage profile for an enemy archetype."""
     arch = (archetype or "").strip()
+    eff_tier = max(1, min(5, int(tier_rank if tier_rank is not None else 2)))
     if arch in ("Caster", "Psionic Alien", "Netrunner Spec-Op", "Cognitohazard Caster"):
         profile = {
             "attack_types": ["ranged"],
             "damage_types": {"magical": 1.0},
             "matk_bonus": 15,
         }
-    elif arch in ("Security Drone", "Corporate Operative", "Scrap-Scavenger"):
+    elif arch in ("Security Drone", "Corporate Operative"):
+        if arch == "Security Drone":
+            proj = "rifle_round"
+        else:
+            proj = "rifle_round" if eff_tier >= 3 else "pistol_round"
         profile = {
             "attack_types": ["ranged"],
             "damage_types": {"ballistic": 1.0},
+            "projectile_type": proj,
             "atk_bonus": 14,
+        }
+    elif arch == "Scrap-Scavenger":
+        profile = {
+            "attack_types": ["ranged"],
+            "damage_types": {"ballistic": 1.0},
+            "projectile_type": "scatter_shot" if eff_tier >= 3 else "pistol_round",
+            "atk_bonus": 12,
+        }
+    elif arch in ("Brute", "Rad-Mutant", "Bio-Horror Brute"):
+        profile = {
+            "attack_types": ["slash", "blunt"],
+            "damage_types": {"physical": 1.0},
+            "atk_bonus": 12,
         }
     elif arch in ("Guardian", "Heavy Mech", "Heavy Borg", "Cursed Construct"):
         profile = {

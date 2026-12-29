@@ -3,33 +3,57 @@
     "id": "postapoc_scrap_trading_post",
     "title": "Scrap-Town Trading Post",
     "teaser": "Scavengers haggle over clean water and salvage beneath corrugated steel walls under a harsh wasteland morning.",
+    "preview_location": "Oil-Drum Taproom & Grill",
     "locales": {
       "pl": {
         "title": "Plac Handlowy ze Złomu",
-        "teaser": "Zbieracze targują się o czystą wodę i części w forcie z pordzewiałych kontenerów w palącym porannym słońcu."
+        "teaser": "Zbieracze targują się o czystą wodę i części w forcie z pordzewiałych kontenerów o palącym poranku.",
+        "preview_location": "Bar i Grill z Beczek po Oleju"
       },
       "ms": {
         "title": "Pos Dagangan Bandar Skrap",
-        "teaser": "Pengumpul skrap tawar-menawar air bersih dan barangan di kubu kontena berkarat di bawah mentari gurun yang terik."
+        "teaser": "Pengumpul skrap tawar-menawar air bersih dan barangan di kubu kontena berkarat pada pagi gurun yang terik.",
+        "preview_location": "Kedai Tong Minyak & Panggang"
       },
       "de": {
         "title": "Schrottplatz-Handelsposten",
-        "teaser": "Plünderer feilschen zwischen rostigen Schiffscontainern unter greller Ödlandsonne um sauberes Wasser und Schrott."
+        "teaser": "Plünderer feilschen zwischen rostigen Schiffscontainern im grellen Ödlandmorgen um sauberes Wasser und Schrott.",
+        "preview_location": "Ölfass-Schankraum & Grill"
       },
       "zh": {
         "title": "废铁镇集装箱集市",
-        "teaser": "炽烈的废土晨光下，生锈集装箱围成的交易哨所里满是拿零件换净水的拾荒者。"
+        "teaser": "炽烈的废土晨光下，生锈集装箱围成的交易哨所里满是拿零件换净水的拾荒者。",
+        "preview_location": "油桶酒馆与烤肉摊"
       }
     },
     "archetype": "hub_launchpad",
+    "location_node_id": "sub_saloon_bar",
     "starting_minute": 600,
+    "weather_policy": "live",
+    "holding_policy": "scene_prop",
     "hook": "at 10:00 AM in a fortified wasteland trading post built from rusted shipping containers as scavengers barter scrap and clean water",
     "suggested_location": "Scrap-Town Settlement ➔ Rusty Canteen Saloon ➔ Oil-Drum Taproom & Grill",
     "directive": "Open Hub Exploration: Rugged wasteland haven, mercenary barter posts, salvage bounty board, and cautious survivor interactions.",
-    "focal_point": "Leaning against the sheet-metal counter sipping filtered rain-water from a tin can",
+    "focal_point": "Leaning against the sheet-metal counter sipping filtered water from a tin can",
     "scheduled_roles": [
       "Scrap Trader",
       "Caravan Mercenary"
+    ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "scrap trader",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Scrap Trader",
+        "memory_fact": "Slid a tin cup of filtered water down the dented counter."
+      },
+      {
+        "source": "world_roster",
+        "role_hint": "caravan mercenary",
+        "stage_role": "room_bystander",
+        "fallback_role": "Caravan Mercenary",
+        "memory_fact": "Counted pre-war caps while watching the container gate."
+      }
     ],
     "initial_physical_state": {
       "posture": "leaning",
@@ -42,41 +66,66 @@
     "starting_prop": {
       "name": "Pouch of Pre-War Bottlecaps",
       "item_type": "misc",
+      "kind": "portable_prop",
       "effect": "A pouch of stamped metal caps serving as universally recognized barter currency across the wastes"
     },
-    "visual_cues": "harsh morning wasteland sunlight, corrugated rusted metal shipping containers, scavengers bartering scrap, dusty horizon"
+    "visual_cues": "harsh morning wasteland glare, corrugated rusted metal shipping containers, scavengers bartering scrap, dusty horizon"
   },
   {
     "id": "postapoc_oasis_greenhouse",
     "title": "Oasis Hydroponic Dome",
     "teaser": "Moisture evaporators hum inside a cracked glass dome where survivors tend rare green crops above the red desert.",
+    "preview_location": "Vault Medbay & Hydroponics Lab",
     "locales": {
       "pl": {
         "title": "Szklarnia Oazy Pustkowia",
-        "teaser": "Parowniki słoneczne szumią pod popękaną szklaną kopułą, gdzie ocalali pielęgnują zielone plony ponad czerwoną pustynią."
+        "teaser": "Parowniki szumią pod popękaną szklaną kopułą, gdzie ocalali pielęgnują zielone plony ponad czerwoną pustynią.",
+        "preview_location": "Ambulatorium i Hydroponika Krypty"
       },
       "ms": {
         "title": "Kubah Hijau Oasis",
-        "teaser": "Penyejat suria berdengung di dalam kubah kaca retak tempat penakut menuai tanaman hijau bersih di tengah gurun."
+        "teaser": "Penyejat berdengung di dalam kubah kaca retak tempat penakut menuai tanaman hijau bersih di tengah gurun.",
+        "preview_location": "Klinik & Makmal Hidroponik"
       },
       "de": {
         "title": "Gewächshaus der Oase",
-        "teaser": "Solare Verdampfer summen unter einer rissigen Glaskuppel, in der Überlebende grüne Pflanzen über der roten Wüste hegen."
+        "teaser": "Verdampfer summen unter einer rissigen Glaskuppel, in der Überlebende grüne Pflanzen über der roten Wüste hegen.",
+        "preview_location": "Krankenstation & Hydroponik"
       },
       "zh": {
         "title": "绿洲水培温室穹顶",
-        "teaser": "裂纹玻璃穹顶下太阳能蒸发器嗡嗡运转，幸存者正照料着红沙荒漠中罕见的青翠作物。"
+        "teaser": "裂纹玻璃穹顶下蒸发器嗡嗡运转，幸存者正照料着红沙荒漠中罕见的青翠作物。",
+        "preview_location": "避难所医务与水培室"
       }
     },
     "archetype": "hub_launchpad",
+    "location_node_id": "sub_vault_clinic",
     "starting_minute": 960,
-    "hook": "at 04:00 PM inside the domed greenhouse of a survivor oasis settlement as solar moisture evaporators hum and farmers harvest clean hydroponic greens",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "scene_prop",
+    "hook": "at 04:00 PM inside the domed greenhouse and medbay of a survivor vault sanctuary as moisture evaporators hum and farmers harvest clean hydroponic greens",
     "suggested_location": "Underground Vault Shelter ➔ Atrium & Overseer Command Sector ➔ Vault Medbay & Hydroponics Lab",
-    "directive": "Open Hub Exploration: Rare verdant wasteland sanctuary, thriving solar agriculture, community barter ledgers, and hopeful survivor choices.",
+    "directive": "Open Hub Exploration: Rare verdant wasteland sanctuary, thriving agriculture, community barter ledgers, and hopeful survivor choices.",
     "focal_point": "Resting beside the bubbling water-purification tanks admiring clean tomato plants",
     "scheduled_roles": [
       "Oasis Botanist",
       "Settlement Guard"
+    ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "botanist",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Oasis Botanist",
+        "memory_fact": "Checked pH strips beside the hydroponic tomato trays with you."
+      },
+      {
+        "source": "world_roster",
+        "role_hint": "settlement guard",
+        "stage_role": "room_bystander",
+        "fallback_role": "Settlement Guard",
+        "memory_fact": "Kept watch along the cracked glass hatchway overlooking the dunes."
+      }
     ],
     "initial_physical_state": {
       "posture": "sitting",
@@ -89,34 +138,43 @@
     "starting_prop": {
       "name": "Purified Water Canteen",
       "item_type": "tool",
+      "kind": "portable_prop",
       "effect": "A military canteen filled with pure, radiation-free drinking water essential for desert travel"
     },
-    "visual_cues": "cracked greenhouse glass, lush green hydroponic plants in contrast with red desert outside, metal pipes, warm late afternoon sun"
+    "visual_cues": "cracked greenhouse glass, lush green hydroponic plants in contrast with red desert outside, metal pipes, warm late afternoon glow"
   },
   {
     "id": "postapoc_crater_buggy",
     "title": "Crater Buggy Ambush",
     "teaser": "Black smoke curls from an overturned armored buggy as spiked raider engines roar across the salt flat.",
+    "preview_location": "Vitrified Glass Rim Overlook",
     "locales": {
       "pl": {
         "title": "Zasadzka w Kraterze",
-        "teaser": "Czarny dym snuje się znad przewróconego buggy, a z solniska niesie się ryk silników łupieżców."
+        "teaser": "Czarny dym snuje się znad przewróconego buggy, a z solniska niesie się ryk silników łupieżców.",
+        "preview_location": "Szklana Krawędź Krateru"
       },
       "ms": {
         "title": "Serang Hendap Kawah Gurun",
-        "teaser": "Asap hitam berkepul dari kereta berperisai yang terbalik ketika deruman enjin perompak menghampiri."
+        "teaser": "Asap hitam berkepul dari kereta berperisai yang terbalik ketika deruman enjin perompak menghampiri.",
+        "preview_location": "Tinjauan Birai Kaca Kawah"
       },
       "de": {
         "title": "Überfall im Krater",
-        "teaser": "Schwarzer Rauch steigt von einem umgekippten Buggy auf, während aufgespießte Plündererwagen über die Salzebene dröhnen."
+        "teaser": "Schwarzer Rauch steigt von einem umgekippten Buggy auf, während aufgespießte Plündererwagen über die Salzebene dröhnen.",
+        "preview_location": "Verglaster Kraterrand-Ausblick"
       },
       "zh": {
         "title": "弹坑翻车伏击",
-        "teaser": "冒烟的装甲越野车翻倒在盐碱弹坑边，远处带刺掠夺者战车的轰鸣正疾驰逼近。"
+        "teaser": "冒烟的装甲越野车翻倒在盐碱弹坑边，远处带刺掠夺者战车的轰鸣正疾驰逼近。",
+        "preview_location": "琉璃弹坑边缘瞭望点"
       }
     },
     "archetype": "in_media_res",
+    "location_node_id": "sub_crater_overlook",
     "starting_minute": 780,
+    "weather_policy": "live",
+    "holding_policy": "weapon_or_prop",
     "hook": "at 01:00 PM beside an overturned armored buggy in a dusty crater as raider buggy engines roar in the distance",
     "suggested_location": "Irradiated Crater Basin ➔ Ground Zero Crater Rim ➔ Vitrified Glass Rim Overlook",
     "directive": "In Media Res: High-octane wasteland skirmish, approaching raiders, limited ammo, and urgent tactical defense/evasion choices.",
@@ -125,6 +183,38 @@
       "Wounded Convoy Scout",
       "Raider Scavenger"
     ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "convoy scout",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Wounded Convoy Scout",
+        "memory_fact": "Pulled you down behind the smoking roll-cage as raiders crested the glass rim.",
+        "emotional_tone": "urgent"
+      }
+    ],
+    "tactical_setup": {
+      "mode": "active_skirmish",
+      "cover_prop": "smoking steel roll-cage",
+      "cover_tier": "heavy",
+      "non_lethal_default": false,
+      "threat_clock_delta": 1,
+      "round1_intel": {
+        "target_phrase": "Wasteland Raider",
+        "title": "Convoy Readout: Wasteland Raider",
+        "lead_text": "The Wasteland Raider wears scratched weld-goggles that blind easily against bright flare charges."
+      },
+      "enemies": [
+        {
+          "template_hint": "Wasteland Raider",
+          "role_tier": "minion"
+        },
+        {
+          "template_hint": "Feral Wastelander",
+          "role_tier": "minion"
+        }
+      ]
+    },
     "initial_physical_state": {
       "posture": "crouching",
       "posture_qualifier": "behind the smoking steel roll-cage",
@@ -134,43 +224,94 @@
       "is_wet": 0
     },
     "starting_prop": {
-      "name": "High-Visibility Flare Gun",
-      "item_type": "tool",
-      "effect": "A single-shot rescue flare that can signal distant convoys or blind night-vision raiders"
+      "name": "High-Visibility Flare Charge",
+      "item_type": "consumable",
+      "kind": "quick_belt",
+      "effect": "A blistering signal flare cartridge rigged to blind and scorch advancing raiders at close range.",
+      "consumable_spec": {
+        "tier": 2,
+        "tactical_kind": "flashbang",
+        "purpose_tags": [
+          "throwable"
+        ],
+        "effect_tags": [
+          "flashbang",
+          "burn"
+        ],
+        "damage": 24,
+        "inflict_status": [
+          "Blinded",
+          "Burning"
+        ],
+        "cure_status": [],
+        "hp_restore": 0,
+        "mp_restore": 0,
+        "buffs": {}
+      }
     },
     "visual_cues": "blinding midday desert glare, dust devils, smoking dune buggy wreckage, distant spiked vehicles charging, heat shimmer"
   },
   {
     "id": "postapoc_radstorm_overpass",
-    "title": "Rad-Storm Overpass",
+    "title": "Rad-Dust Overpass",
     "teaser": "Green static lightning splits howling orange dust clouds as you shelter beneath a fractured highway span.",
+    "preview_location": "Barricaded On-Ramp & Bus Shelter",
     "locales": {
       "pl": {
-        "title": "Burza Radiacyjna pod Wiaduktem",
-        "teaser": "Zielone wyładowania rozrywają wyjącą pomarańczową burzę pyłową, gdy szukasz osłony pod popękanym wiaduktem."
+        "title": "Pył Radiacyjny pod Wiaduktem",
+        "teaser": "Zielone wyładowania rozrywają wyjącą pomarańczową chmurę pyłu, gdy szukasz osłony pod popękanym wiaduktem.",
+        "preview_location": "Zabarykadowany Zjazd i Wiata"
       },
       "ms": {
-        "title": "Ribut Radiasi Bawah Jejantas",
-        "teaser": "Kilat statik hijau membelah awan debu jingga yang menderu ketika anda berlindung di bawah jejantas retak."
+        "title": "Debu Radiasi Bawah Jejantas",
+        "teaser": "Kilat statik hijau membelah awan debu jingga yang menderu ketika anda berlindung di bawah jejantas retak.",
+        "preview_location": "Susur Masuk & Perhentian Bas"
       },
       "de": {
-        "title": "Strahlensturm unter der Brücke",
-        "teaser": "Grüne Blitze zucken durch heulende orange Staubwolken, während du unter einer geborstenen Autobahnbrücke Schutz suchst."
+        "title": "Strahlenstaub unter der Brücke",
+        "teaser": "Grüne Blitze zucken durch heulende orange Staubwolken, während du unter einer geborstenen Autobahnbrücke Schutz suchst.",
+        "preview_location": "Verbarrikadierte Rampe & Wartehäuschen"
       },
       "zh": {
         "title": "辐射尘暴高架桥",
-        "teaser": "狂啸的橙色尘暴中劈落幽绿静电闪电，断裂的混凝土高架桥下正成为唯一掩体。"
+        "teaser": "狂啸的橙色尘雾中劈落幽绿静电闪电，断裂的混凝土高架桥下正成为唯一掩体。",
+        "preview_location": "封锁匝道与公交亭掩体"
       }
     },
     "archetype": "in_media_res",
+    "location_node_id": "sub_overpass_ramp",
     "starting_minute": 900,
-    "hook": "at 03:00 PM sheltering beneath a fractured highway overpass as a howling radiation dust storm rolls in and green static lightning arcs across the ruins",
+    "weather_policy": "live",
+    "holding_policy": "weapon_or_prop",
+    "hook": "at 03:00 PM sheltering beneath a fractured highway overpass as a howling radioactive dust squall rolls in and green static lightning arcs across the ruins",
     "suggested_location": "Highway Badlands & Scrapyards ➔ Highway Overpass Outpost ➔ Barricaded On-Ramp & Bus Shelter",
     "directive": "In Media Res: Environmental wasteland crisis, stinging radioactive winds, falling concrete rebar, and urgent shelter/filtration choices.",
     "focal_point": "Shivering beneath a collapsed concrete highway slab as radioactive green lightning splits the orange dust clouds",
     "scheduled_roles": [
       "Stranded Nomad"
     ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "nomad",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Stranded Nomad",
+        "memory_fact": "Shared filter tape beneath the cracked highway span while static crackled overhead.",
+        "emotional_tone": "tense"
+      }
+    ],
+    "tactical_setup": {
+      "mode": "tension_standoff",
+      "cover_prop": "cracked concrete pillar",
+      "cover_tier": "heavy",
+      "non_lethal_default": false,
+      "threat_clock_delta": 0,
+      "round1_intel": {
+        "target_phrase": "unstable concrete span",
+        "title": "Overpass Hazard: Concrete Span",
+        "lead_text": "Loose rebar along the unstable concrete span marks safe shelter angles from falling grit and static arcs."
+      }
+    },
     "initial_physical_state": {
       "posture": "crouching",
       "posture_qualifier": "against the cracked concrete pillar",
@@ -182,40 +323,58 @@
     "starting_prop": {
       "name": "Full-Face Respirator Mask",
       "item_type": "tool",
+      "kind": "portable_prop",
       "effect": "A rubber gas mask with a fresh particulate filter protecting lungs from radioactive dust and spores"
     },
-    "visual_cues": "howling orange sandstorm, eerie green radioactive lightning, concrete rebar rubble, amber respirator lenses glowing"
+    "visual_cues": "howling orange dust squall, eerie green radioactive lightning, concrete rebar rubble, amber respirator lenses glowing"
   },
   {
     "id": "postapoc_vault_cog_door",
     "title": "Sealed Bunker Cog-Door",
     "teaser": "A Geiger counter clicks steadily against peeling yellow hazard stripes before a massive sealed pre-war vault.",
+    "preview_location": "Heavy Gear Blast Airlock",
     "locales": {
       "pl": {
         "title": "Zapieczętowane Wrota Bunkra",
-        "teaser": "Licznik Geigera miarowo trzaska przed masywnymi przedwojennymi wrotami z wyblakłym znakiem ostrzegawczym."
+        "teaser": "Licznik Geigera miarowo trzaska przed masywnymi przedwojennymi wrotami z wyblakłym znakiem ostrzegawczym.",
+        "preview_location": "Ciężka Śluza Zębata"
       },
       "ms": {
         "title": "Pintu Gear Kubu Terkunci",
-        "teaser": "Pengesan Geiger berdetik perlahan di hadapan pintu gear besar bunker sebelum perang yang masih terkatup."
+        "teaser": "Pengesan Geiger berdetik perlahan di hadapan pintu gear besar bunker sebelum perang yang masih terkatup.",
+        "preview_location": "Pintu Udara Gear Berat"
       },
       "de": {
         "title": "Versiegeltes Bunker-Zahnradtor",
-        "teaser": "Ein Geigerzähler tickt stetig vor abblätternden Warnstreifen an einer massiven, versiegelten Vorkriegs-Schleuse."
+        "teaser": "Ein Geigerzähler tickt stetig vor abblätternden Warnstreifen an einer massiven, versiegelten Vorkriegs-Schleuse.",
+        "preview_location": "Schwere Zahnrad-Druckschleuse"
       },
       "zh": {
         "title": "尘封战前地堡齿轮门",
-        "teaser": "暮色笼罩荒原，盖革计数器在斑驳的黄色警示条纹与巨大的战前齿轮防爆门前轻声作响。"
+        "teaser": "暮色笼罩荒原，盖革计数器在斑驳的黄色警示条纹与巨大的战前齿轮防爆门前轻声作响。",
+        "preview_location": "重型齿轮防爆气闸"
       }
     },
     "archetype": "delve_threshold",
+    "location_node_id": "loc_vault_airlock",
     "starting_minute": 1110,
+    "weather_policy": "live",
+    "holding_policy": "weapon_or_prop",
     "hook": "at 06:30 PM before the cracked blast doors of a sealed pre-war bunker as your Geiger counter clicks softly against the iron seal",
     "suggested_location": "Underground Vault Shelter ➔ Blast Door & Security Sector ➔ Heavy Gear Blast Airlock",
     "directive": "Delve Threshold: Bunker expedition threshold, checking radiation levels, battery power, prying rusted doors, and entering Chamber 1.",
     "focal_point": "Kneeling before the massive round cog-door prying at the manual emergency release wheel",
     "scheduled_roles": [
       "Vault Dweller Scout"
+    ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "vault scout",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Vault Dweller Scout",
+        "memory_fact": "Logged rad ticks beside you before the massive yellow cog-door."
+      }
     ],
     "initial_physical_state": {
       "posture": "kneeling",
@@ -228,44 +387,62 @@
     "starting_prop": {
       "name": "Handheld Geiger Counter",
       "item_type": "tool",
+      "kind": "portable_prop",
       "effect": "An analog radiation detector whose clicking frequency indicates ambient rads per hour"
     },
     "visual_cues": "dusk desert outside fading into deep shadow, massive yellow cog blast door, ticking Geiger counter dial, peeling hazard stripes"
   },
   {
     "id": "postapoc_superstore_bay",
-    "title": "Overgrown Superstore Bay",
-    "teaser": "A narrow beam cuts through pitch-dark commercial aisles past a warped steel roller-shutter at dawn.",
+    "title": "Collapsed Transit Concourse",
+    "teaser": "A narrow beam cuts through pitch-dark commercial tunnels past warped steel turnstiles at dawn.",
+    "preview_location": "Shattered Turnstile Concourse",
     "locales": {
       "pl": {
-        "title": "Zawalony Hipermarket",
-        "teaser": "Wąski snop latarki przecina mroczne alejki dawnego sklepu za wygiętą stalową roletą o świcie."
+        "title": "Zawalona Hala Metra",
+        "teaser": "Wąski snop latarki przecina mroczne tunele dawnego dworca za wygiętymi stalowymi bramkami o świcie.",
+        "preview_location": "Zniszczony Pasaż Bramek"
       },
       "ms": {
-        "title": "Ruang Bawah Pasaraya Lama",
-        "teaser": "Pancaran lampu suluh membelah lorong gelap pasar raya sebelum perang melalui pintu bidai besi yang bengkok."
+        "title": "Ruang Bawah Stesen Runtuh",
+        "teaser": "Pancaran lampu suluh membelah lorong gelap stesen lama melalui pagar besi yang bengkok pada waktu subuh.",
+        "preview_location": "Dewan Pintu Putar Pecah"
       },
       "de": {
-        "title": "Verschüttetes Kaufhaus-Depot",
-        "teaser": "Ein schmaler Lichtkegel schneidet im Morgengrauen durch stockfinstere Kaufhausgänge hinter einem verbogenen Rolltor."
+        "title": "Eingestürzte U-Bahn-Passage",
+        "teaser": "Ein schmaler Lichtkegel schneidet im Morgengrauen durch stockfinstere Gänge hinter verbogenen Drehkreuzen.",
+        "preview_location": "Zerstörte Drehkreuz-Halle"
       },
       "zh": {
-        "title": "战前超级商场地下卸货口",
-        "teaser": "黎明微光止步于变形铁卷帘门外，手电筒光束正刺入漆黑荒废的战前商超货道。"
+        "title": "坍塌地铁闸机大厅",
+        "teaser": "黎明微光止步于变形铁闸外，手电筒光束正刺入漆黑荒废的战前地下通勤长廊。",
+        "preview_location": "碎裂闸机大厅"
       }
     },
     "archetype": "delve_threshold",
+    "location_node_id": "sub_turnstile_concourse",
     "starting_minute": 360,
-    "hook": "at 06:00 AM outside the shattered subterranean delivery bay of an overgrown pre-war commercial superstore as your flashlight beam cuts through thick darkness",
+    "weather_policy": "indoor_sheltered",
+    "holding_policy": "weapon_or_prop",
+    "hook": "at 06:00 AM outside the shattered turnstile concourse of a collapsed pre-war subway terminal as your flashlight beam cuts through thick darkness",
     "suggested_location": "Ruined Megacity Ruins ➔ Collapsed Subway Terminal ➔ Shattered Turnstile Concourse",
-    "directive": "Delve Threshold: Ruined shopping complex exploration, checking structural integrity, testing darkness with flares, and looting intact aisles.",
-    "focal_point": "Shining your flashlight through the breached security roller-shutter into the dark aisles",
+    "directive": "Delve Threshold: Ruined transit complex exploration, checking structural integrity, testing darkness with flares, and scavenging intact corridors.",
+    "focal_point": "Shining your flashlight through the warped turnstile barrier into the dark concourse",
     "scheduled_roles": [
       "Scavenger Partner"
     ],
+    "cast_slots": [
+      {
+        "source": "world_roster",
+        "role_hint": "scavenger",
+        "stage_role": "dialogue_partner",
+        "fallback_role": "Scavenger Partner",
+        "memory_fact": "Checked the warped steel turnstiles beside your flashlight beam."
+      }
+    ],
     "initial_physical_state": {
       "posture": "standing",
-      "posture_qualifier": "at the warped metal roller-shutter",
+      "posture_qualifier": "at the warped metal turnstile",
       "holding": "hand-crank dynamo flashlight",
       "stance": "Neutral",
       "composure": "composed",
@@ -274,8 +451,9 @@
     "starting_prop": {
       "name": "Heavy Steel Prybar",
       "item_type": "tool",
+      "kind": "portable_prop",
       "effect": "A tempered steel crowbar indispensable for forcing jammed doors, crates, and security grates"
     },
-    "visual_cues": "pitch black interior, narrow white beam of flashlight illuminating abandoned shopping aisles, water dripping from rusted ceiling pipes"
+    "visual_cues": "pitch black interior, narrow white beam of flashlight illuminating shattered turnstiles, water dripping from rusted ceiling pipes"
   }
 ]

@@ -16,6 +16,13 @@ from mechanics.intimacy.logic import (
 )
 
 from .choice_guards import _clean_spot_phrase
+from .constants import (
+    MANUAL_GIVE_INDICATORS,
+    MANUAL_RECEIVE_INDICATORS,
+    ORAL_GIVE_INDICATORS,
+    ORAL_RECEIVE_INDICATORS,
+    matches_boundary,
+)
 
 
 def _extract_discovered_list(disc: Dict[str, Any], key: str) -> List[str]:
@@ -99,15 +106,33 @@ def _stamp_intimate_choice(
             "shift positions", "rising passion", "drive toward your own release",
         )):
             c["sub_intent"] = "intercourse"
-        elif any(w in lbl_low for w in ("oral", "tongue", "lick", "suck", "mouth")):
-            if act_nm == "oral_receive" or "mouth around" in lbl_low or "pleasures you with" in lbl_low:
+        elif any(w in lbl_low for w in ("oral", "tongue", "lick", "suck", "mouth", "taste her", "taste him", "eat her out", "eat him out")):
+            has_oral_give = matches_boundary(lbl_low, ORAL_GIVE_INDICATORS) or any(
+                p in lbl_low for p in ("your lips and tongue", "your tongue", "your mouth", "taste her", "taste him", "taste them", "between her thighs", "between his thighs")
+            )
+            has_oral_recv = matches_boundary(lbl_low, ORAL_RECEIVE_INDICATORS) or any(
+                p in lbl_low for p in ("mouth around", "pleasures you with", "her mouth", "his mouth", "go down on you", "take you in")
+            )
+            if has_oral_give and has_oral_recv:
+                c["sub_intent"] = "oral_mutual"
+            elif has_oral_give and not has_oral_recv:
+                c["sub_intent"] = "oral_give"
+            elif has_oral_recv and not has_oral_give:
+                c["sub_intent"] = "oral_receive"
+            elif act_nm == "oral_receive":
                 c["sub_intent"] = "oral_receive"
             elif act_nm == "oral_mutual":
                 c["sub_intent"] = "oral_mutual"
             else:
                 c["sub_intent"] = "oral_give"
         elif any(w in lbl_low for w in ("finger", "hand")):
-            if act_nm == "manual_receive" or "strokes you" in lbl_low:
+            has_man_give = matches_boundary(lbl_low, MANUAL_GIVE_INDICATORS)
+            has_man_recv = matches_boundary(lbl_low, MANUAL_RECEIVE_INDICATORS) or "strokes you" in lbl_low
+            if has_man_give and not has_man_recv:
+                c["sub_intent"] = "manual_give"
+            elif has_man_recv and not has_man_give:
+                c["sub_intent"] = "manual_receive"
+            elif act_nm == "manual_receive":
                 c["sub_intent"] = "manual_receive"
             else:
                 c["sub_intent"] = "manual_give"

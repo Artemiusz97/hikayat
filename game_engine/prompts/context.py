@@ -1,6 +1,7 @@
 from __future__ import annotations
 import json
-from typing import Any
+import re
+from typing import Any, Mapping, Sequence
 import db
 from content import scenario_data
 import game_engine
@@ -127,6 +128,956 @@ def _sanitize_z2_inline(raw: Any, max_len: int = 120) -> str:
     return cleaned
 
 
+_ZERO_LEAK_CUE_RE = r"\d|%|_(?:JSON)|\b(?:DC|HP|MP)\b"
+_ELEMENT_SENSORY_CUES: dict[str, tuple[str, str]] = {
+    "fire": ("fire-infused", "scorches on strike"),
+    "water": ("tide-infused", "drenches on strike"),
+    "wind": ("gale-infused", "gusts on strike"),
+    "earth": ("stone-infused", "jolts on strike"),
+    "ice": ("frost-infused", "chills on strike"),
+    "electric": ("arc-charged", "crackles on strike"),
+    "bio": ("toxin-laced", "stings with venom"),
+    "arcane": ("aether-infused", "hums with energy"),
+    "holy": ("radiant-blessed", "shines brightly"),
+    "dark": ("shadow-laced", "drinks the light"),
+    "psychic": ("mind-attuned", "whispers faintly"),
+    "energy": ("plasma-charged", "glows with heat"),
+}
+_MOD_SENSORY_CUES: dict[str, str] = {
+    "sound_suppressor": "suppressed",
+    "recoil_compensator": "muzzle-compensated",
+    "rifled_accelerator": "barrel-extended",
+    "flash_hider_shroud": "flash-shrouded",
+    "heavy_muzzle_brake": "heavy muzzle-braked",
+    "reflex_sight": "optic-mounted",
+    "precision_scope": "optic-mounted",
+    "thermal_targeter": "thermal-optic mounted",
+    "bureau_telemetry_optic": "telemetry-optic mounted",
+    "brass_vernier_sight": "vernier-sighted",
+    "angled_foregrip": "foregrip-braced",
+    "stabilizer_bipod": "bipod-braced",
+    "underbarrel_shock_mount": "shock-mounted",
+    "tactical_laser_module": "laser-sighted",
+    "bayonet_lug_rig": "bayonet-lugged",
+    "match_grade_receiver": "match-tuned",
+    "hair_trigger_cycling": "hair-trigger",
+    "arc_capacitor_core": "arc-charged",
+    "overpressure_chamber": "overpressure-chambered",
+    "clockwork_autoloader": "clockwork-fed",
+    "prismatic_focus_lens": "prism-focused",
+    "cryo_heatsink_shroud": "cryo-shrouded",
+    "overcharge_flux_coil": "flux-overcharged",
+    "cryo_phase_cell": "cryo-phased",
+    "thermal_plasma_core": "plasma-cored",
+    "magnetic_recoil_gyro": "gyro-stabilized",
+    "composite_recurve_limbs": "recurve-limbed",
+    "heavy_winch_drawstring": "winch-drawn",
+    "string_silencer_whiskers": "string-muffled",
+    "tension_cam_pulley": "cam-pulleyed",
+    "serrated_broadhead_rig": "serrated broadhead",
+    "weighted_balance_flutes": "balance-fluted",
+    "clockwork_bolt_feeder": "clockwork bolt-fed",
+    "aether_condenser_ring": "aether-ringed",
+    "voltaic_amplifier_coil": "voltaic-coiled",
+    "chronometer_focus_array": "chronometer-focused",
+    "insulated_brass_grip": "brass-insulated grip",
+    "serrated_edge": "serrated edge",
+    "weighted_tungsten_core": "heavy-weighted",
+    "monomolecular_arc_edge": "razor-honed",
+    "fullered_executioner_edge": "fullered executioner edge",
+    "vibro_oscillator_core": "vibro-oscillating",
+    "ergonomic_tac_wrap": "grip-wrapped",
+    "counterweighted_pommel": "balanced pommel",
+    "kinetic_siphon_hilt": "siphon-hilted",
+    "blood_grooved_wrap": "blood-grooved grip",
+    "matte_stealth_finish": "matte-coated",
+    "bio_edge_treat": "venom-coated",
+    "thermite_edge_filament": "thermite-filamented",
+    "hume_etched_ward_polish": "ward-polished",
+    "duelist_knuckle_guard": "knuckle-guarded",
+    "spiked_parry_crossguard": "spiked crossguard",
+    "brass_gyro_counterguard": "gyro-counterguarded",
+    "ballistic_weave_layer": "weave-lined",
+    "level_iv_ceramic_insert": "plate-reinforced",
+    "anti_puncture_mesh": "puncture-shielded",
+    "ablative_energy_plating": "ablative-plated",
+    "reactive_thorn_studs": "thorn-studded",
+    "riveted_boiler_plate": "boiler-plated",
+    "hume_baffle_laminate": "hume-baffled",
+    "thermal_insulation_lining": "insulated",
+    "nbc_bio_hazard_seal": "hazard-sealed",
+    "acoustic_dampening_mesh": "muffled lining",
+    "faraday_surge_lining": "surge-shielded",
+    "kinetic_gel_padding": "gel-padded",
+    "aetheric_silk_underweave": "aether-silk lined",
+    "coolant_mesh_liner": "coolant-lined",
+    "servo_assist_frame": "servo-assisted",
+    "biometric_auto_injector": "auto-med fitted",
+    "active_camo_shroud": "camo-shrouded",
+    "adrenal_kill_stim": "stim-injected",
+    "aether_capacitor_pack": "aether-capacitor packed",
+    "tactical_hud_visor": "visor-linked",
+    "auto_polarizing_visor": "auto-polarized",
+    "rebreather_scrubber_pod": "rebreather-fitted",
+    "magnetic_grip_actuators": "mag-grip actuated",
+    "weighted_knuckle_inserts": "weighted-knuckled",
+    "pneumatic_stride_dampeners": "cushioned stride",
+    "mag_lock_anchor_soles": "mag-anchored soles",
+    "reinforced_breacher_boss": "reinforced boss",
+    "shock_bulwark_emitter": "shock-bulwark fitted",
+}
+_MOUNT_GROUP_SENSORY_CUES: dict[str, str] = {
+    "optic": "optic-mounted",
+    "muzzle": "muzzle-fitted",
+    "underbarrel": "underbarrel-braced",
+    "internals": "custom-tuned",
+    "emitter": "emitter-fitted",
+    "limbs_string": "custom-strung",
+    "edge_core": "honed edge",
+    "grip": "grip-wrapped",
+    "coating": "treated finish",
+    "guard_hilt": "custom-guarded",
+    "plating": "plate-reinforced",
+    "lining": "lined interior",
+    "system": "powered mount",
+}
+_WARD_SENSORY_CUES: dict[str, str] = {
+    "thermal_ward": "thermal-warded",
+    "storm_ward": "storm-warded",
+    "terra_ward": "earthen-warded",
+    "hazard_ward": "hazard-warded",
+    "astral_ward": "astral-warded",
+}
+
+
+def _sanitize_sensory_cue(raw: Any, max_len: int = 36) -> str:
+    """Return a clean strictly zero-number, zero-stat, zero-tag qualitative cue or empty string."""
+    import re as _re
+
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    text = _re.sub(r"\[[A-Z_]+JSON\].*$", "", text, flags=_re.IGNORECASE | _re.DOTALL)
+    text = _re.sub(r"[,;()\[\]]+", " ", text)
+    text = _re.sub(r"\s+", " ", text).strip().lower()
+    if not text or _re.search(_ZERO_LEAK_CUE_RE, text, flags=_re.IGNORECASE):
+        return ""
+    if len(text) > max_len:
+        text = text[:max_len].rstrip()
+    return text
+
+
+def _format_equipped_item_sensory_cues(item: dict[str, Any], *, is_narrative: bool = False) -> list[str]:
+    """Extract at most 2 concise zero-number sensory cues for a notable equipped item."""
+    if is_narrative or not isinstance(item, dict):
+        return []
+    from mechanics.items.envelope import extract_item_envelope
+    from mechanics.items.mods import resolve_item_mod_bonuses
+    from mechanics.system.elements import resolve_canonical_element
+
+    meta = extract_item_envelope(item)
+    if not meta:
+        return []
+
+    cues: list[str] = []
+
+    def _add(raw_cue: Any) -> None:
+        if len(cues) >= 2:
+            return
+        cleaned = _sanitize_sensory_cue(raw_cue)
+        if cleaned and cleaned not in cues:
+            cues.append(cleaned)
+
+    is_cursed = bool(meta.get("is_cursed_relic") or meta.get("cursed_drawback") or meta.get("anomalous_curse"))
+    is_purified = bool(meta.get("is_purified_relic"))
+    if is_cursed:
+        _add("cursed volatile aura")
+    elif is_purified:
+        _add("purified resonant ward")
+
+    mod_b = resolve_item_mod_bonuses(meta)
+    installed_mods = mod_b["mods"]
+    if installed_mods:
+        if mod_b["stealth"]["suppressed"]:
+            _add("suppressed")
+        for rec in installed_mods:
+            if len(cues) >= 2:
+                break
+            m_id = str(rec.get("mod_id") or "").strip().lower()
+            m_grp = str(rec.get("mount_group") or "").strip().lower()
+            cue = _MOD_SENSORY_CUES.get(m_id) or _MOUNT_GROUP_SENSORY_CUES.get(m_grp)
+            if cue:
+                _add(cue)
+
+    has_sig = isinstance(meta.get("signature_passive"), dict)
+    is_high_tier = str(meta.get("enchantment_tier") or "").strip().lower() in ("minor", "major", "mythic")
+    conv_pct = float(meta.get("elem_convert_pct") or 0.0)
+    raw_elem = ""
+    if conv_pct > 0 and meta.get("elem_convert_type"):
+        raw_elem = str(meta.get("elem_convert_type"))
+    elif mod_b["elem_convert"]:
+        raw_elem = next(iter(mod_b["elem_convert"].keys()), "")
+    elif not (is_cursed or is_purified) and (meta.get("is_anomalous") or is_high_tier) and meta.get("element"):
+        raw_elem = str(meta.get("element"))
+
+    if raw_elem and not (is_cursed or is_purified):
+        canon_el = resolve_canonical_element(raw_elem)
+        el_pair = _ELEMENT_SENSORY_CUES.get(canon_el)
+        if el_pair:
+            _add(el_pair[0])
+            is_wp = str(meta.get("item_type") or "").strip().lower() == "weapon" or "weapon" in str(item.get("slot") or "").strip().lower()
+            if is_wp and (has_sig or str(meta.get("enchantment_tier") or "").strip().lower() == "mythic"):
+                _add(el_pair[1])
+
+    if not (is_cursed or is_purified) and len(cues) < 2:
+        stat_mods = meta.get("stat_modifiers") if isinstance(meta.get("stat_modifiers"), dict) else {}
+        for ward_key, ward_cue in _WARD_SENSORY_CUES.items():
+            if stat_mods.get(ward_key) or mod_b["stat_deltas"].get(ward_key):
+                _add(ward_cue)
+        if meta.get("anomalous_passives"):
+            _add("anomalous aura")
+        elif has_sig:
+            _add("resonant aura")
+        elif isinstance(meta.get("granted_spell"), dict) and meta["granted_spell"].get("name"):
+            _add("spell-bearing")
+
+    return cues[:2]
+
+
+_MAGIC_ELEMENT_THEMES: dict[str, str] = {
+    "fire": "fire-infused flame",
+    "water": "water-tided surge",
+    "ice": "frost-edged chill",
+    "electric": "electric arc charge",
+    "earth": "earthen tectonic weight",
+    "wind": "gale-swept wind",
+    "bio": "bio-toxic venom",
+    "arcane": "arcane aether",
+    "aether": "hume-rift aether",
+    "holy": "Sacred radiant light",
+    "dark": "Abyssal umbral shadow",
+    "psychic": "Cognito psychic resonance",
+    "physical": "kinetic force",
+    "energy": "plasma energy",
+}
+
+_RUNE_QUALITATIVE_MOODS: dict[str, str] = {
+    "vampiric": "life-draining",
+    "sundering": "armor-piercing",
+    "empowered": "amplified potency",
+    "quickened": "streamlined flow",
+    "twinned": "twin-echoing",
+    "cleansing": "purifying",
+    "lingering": "lingering aura",
+    "warded": "barrier-weaving",
+    "decoy": "mirage-veiled",
+    "catalytic": "volatile reactive",
+    "seeking": "unerring guidance",
+}
+
+_ART_FALLBACK_LABELS: dict[str, str] = {
+    "arts.conduit": "Conduit",
+    "arts.bastion": "Bastion",
+    "arts.bane": "Bane",
+    "arts.noetics": "Noetics",
+    "arts.calling": "Calling",
+    "arts.flux": "Flux",
+    "arts.aetherics": "Aetherics",
+    "arts.stabilizer": "Stabilizer",
+    "arts.corrosive": "Corrosive",
+    "arts.mesmerics": "Mesmerics",
+    "arts.automata": "Automata",
+    "arts.chrono_steam": "Chrono-Steam",
+    "arts.overload": "Overload",
+    "arts.firewall": "Firewall",
+    "arts.malware": "Malware",
+    "arts.neural": "Neural",
+    "arts.proxies": "Proxies",
+    "arts.overclock": "Overclock",
+}
+
+_MAGIC_LEAK_STRIP_RE = re.compile(
+    r"\[[A-Z_]*JSON\].*$|\b(?:DC|HP|MP)\b|\d+(?:\.\d+)?\s*[×x%]|[×x]\s*\d+(?:\.\d+)?|\d+|%",
+    re.IGNORECASE | re.DOTALL,
+)
+
+
+def _sanitize_magic_cue_text(raw: Any, max_len: int = 96) -> str:
+    """Strip digits, percentages, stat/DC tokens, multipliers, and internal JSON tags."""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    text = re.sub(r"\[[A-Z_]*JSON\][^\n]*", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\b(?:DC|HP|MP)\b", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\d+(?:\.\d+)?\s*[×x%]?|[×x]\s*\d+(?:\.\d+)?|%|×", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"[\[\]{}()]+", " ", text)
+    text = re.sub(r"\s+", " ", text).strip(" ,;:-")
+    if not text or _MAGIC_LEAK_STRIP_RE.search(text):
+        return ""
+    if len(text) > max_len:
+        text = text[:max_len].rstrip()
+    return text
+
+
+def _parse_char_skill_progress(char: Mapping[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(char, Mapping):
+        return {}
+    raw = char.get("skill_progress")
+    if isinstance(raw, Mapping):
+        return dict(raw)
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                return parsed
+        except (TypeError, ValueError, json.JSONDecodeError):
+            pass
+    return {}
+
+
+def _extract_session_extra(session: Mapping[str, Any] | None) -> Mapping[str, Any]:
+    if not isinstance(session, Mapping):
+        return {}
+    extra = session.get("extra")
+    if isinstance(extra, Mapping):
+        return extra
+    raw_extra = session.get("extra_json")
+    if isinstance(raw_extra, str) and raw_extra.strip():
+        try:
+            parsed = json.loads(raw_extra)
+            if isinstance(parsed, Mapping):
+                return parsed
+        except (TypeError, ValueError, json.JSONDecodeError):
+            pass
+    return {}
+
+
+def _is_resonance_scan_active(
+    char: Mapping[str, Any] | None,
+    progress: Mapping[str, Any],
+    session: Mapping[str, Any] | None,
+) -> bool:
+    extra_map = _extract_session_extra(session)
+    candidates = (
+        progress.get("resonance_scan_until_minute"),
+        char.get("resonance_scan_until_minute") if isinstance(char, Mapping) else None,
+        session.get("resonance_scan_until_minute") if isinstance(session, Mapping) else None,
+        extra_map.get("resonance_scan_until_minute"),
+    )
+    cur_day = max(1, int((session or {}).get("current_day") or 1))
+    raw_min = (session or {}).get("current_minute")
+    cur_min = int(480 if raw_min is None else raw_min)
+    now_abs = (cur_day * 1440) + cur_min
+    for raw_until in candidates:
+        if raw_until is None:
+            continue
+        try:
+            until_val = int(raw_until)
+        except (TypeError, ValueError):
+            continue
+        if until_val <= 0:
+            continue
+        if until_val >= 1440:
+            if until_val > now_abs:
+                return True
+        elif cur_day <= 1 and until_val > cur_min:
+            return True
+    return False
+
+
+def _extract_coating_element_from_text(label: str) -> str:
+    clean = re.sub(r"\s*\[.*?\]", "", str(label or "")).strip()
+    low = clean.lower()
+    if "weapon coating:" in low or "imbued:" in low:
+        return clean.split(":", 1)[1].strip()
+    m = re.match(r"^([A-Za-z_ -]+?)\s+(?:coating|imbue)\b", clean, flags=re.IGNORECASE)
+    if m:
+        return m.group(1).strip()
+    return ""
+
+
+def _resolve_imbue_element_from_actor(
+    char: Mapping[str, Any],
+    progress: Mapping[str, Any],
+    statuses: Sequence[str],
+    raw_status_objs: Sequence[Any],
+) -> str:
+    imbue_elem = str(char.get("catalyst_imbue_element") or "").strip()
+    if imbue_elem:
+        return imbue_elem
+
+    wc = char.get("weapon_coating")
+    if isinstance(wc, Mapping) and wc.get("element"):
+        rounds_raw = wc.get("rounds")
+        rounds_ok = True
+        if rounds_raw is not None:
+            try:
+                rounds_ok = int(rounds_raw) > 0
+            except (TypeError, ValueError):
+                rounds_ok = False
+        if rounds_ok:
+            return str(wc.get("element") or "").strip()
+
+    for st_obj in raw_status_objs:
+        if not isinstance(st_obj, Mapping):
+            continue
+        st_name = str(st_obj.get("name") or "").strip()
+        st_meta = st_obj.get("metadata") if isinstance(st_obj.get("metadata"), Mapping) else {}
+        is_coating = bool(
+            st_obj.get("is_weapon_coating")
+            or st_meta.get("is_weapon_coating")
+            or "imbue" in st_name.lower()
+            or "coating" in st_name.lower()
+        )
+        if not is_coating:
+            continue
+        el = str(st_obj.get("element") or st_meta.get("element") or "").strip()
+        if not el and st_name:
+            el = _extract_coating_element_from_text(st_name)
+        if el:
+            return el
+
+    for lbl in statuses:
+        el = _extract_coating_element_from_text(lbl)
+        if el:
+            return el
+
+    try:
+        ord_turns = int(progress.get("ordnance_imbue_turns") or char.get("ordnance_imbue_turns") or 0)
+    except (TypeError, ValueError):
+        ord_turns = 0
+    if ord_turns > 0 and char.get("attribute"):
+        return str(char.get("attribute") or "").strip()
+    return ""
+
+
+def _resolve_resonance_focus_level(
+    char: Mapping[str, Any],
+    progress: Mapping[str, Any],
+    session: Mapping[str, Any] | None,
+) -> int:
+    for raw_val in (char.get("resonance_focus"), progress.get("resonance_focus")):
+        if raw_val is None:
+            continue
+        try:
+            val = int(raw_val)
+            if val > 0:
+                return val
+        except (TypeError, ValueError):
+            continue
+
+    raw_sess_focus = session.get("_resonance_focus") if isinstance(session, Mapping) else None
+    if isinstance(raw_sess_focus, Mapping) and raw_sess_focus:
+        uid = char.get("user_id")
+        cname = str(char.get("name") or "").strip()
+        lookup_keys: list[Any] = []
+        if uid is not None:
+            lookup_keys.extend([str(uid), uid])
+        if cname:
+            lookup_keys.extend([cname, cname.lower()])
+        for k in lookup_keys:
+            if k in raw_sess_focus and raw_sess_focus[k] is not None:
+                try:
+                    return int(raw_sess_focus[k])
+                except (TypeError, ValueError):
+                    pass
+        if cname:
+            cname_low = cname.lower()
+            for k, v in raw_sess_focus.items():
+                if str(k).strip().lower() == cname_low and v is not None:
+                    try:
+                        return int(v)
+                    except (TypeError, ValueError):
+                        pass
+        if not uid and not cname and len(raw_sess_focus) == 1:
+            only_val = next(iter(raw_sess_focus.values()))
+            try:
+                return int(only_val or 0)
+            except (TypeError, ValueError):
+                return 0
+        return 0
+
+    if raw_sess_focus is not None:
+        try:
+            return int(raw_sess_focus)
+        except (TypeError, ValueError):
+            return 0
+    return 0
+
+
+def _resolve_equipped_catalyst_elements(
+    char: Mapping[str, Any] | None,
+    inventory: Sequence[Any] | None,
+    *,
+    spell_mode: str,
+) -> set[str]:
+    if spell_mode in ("tech_protocol", "none"):
+        return set()
+    from mechanics.items.envelope import extract_item_envelope
+    from mechanics.system.elements import resolve_canonical_element
+
+    items: list[Any] = list(inventory) if inventory else []
+    if not items and isinstance(char, Mapping) and char.get("user_id"):
+        try:
+            eq_map = db.get_equipment(char.get("user_id", 0), char=dict(char))
+            if isinstance(eq_map, Mapping):
+                items = list(eq_map.values())
+        except Exception:
+            items = []
+
+    elems: set[str] = set()
+    for item in items:
+        if not isinstance(item, Mapping):
+            continue
+        if inventory and not item.get("equipped"):
+            continue
+        meta = extract_item_envelope(dict(item)) or item
+        model = str(meta.get("model") or item.get("model") or "").strip().lower()
+        arch = str(meta.get("archetype") or "").strip().lower()
+        if model != "catalyst" and arch not in ("staff", "wand", "grimoire", "tome", "focus", "orb", "rod", "scepter", "catalyst"):
+            continue
+        raw_el = meta.get("element") or meta.get("elem_convert_type") or item.get("element")
+        if raw_el:
+            canon = resolve_canonical_element(str(raw_el))
+            if canon:
+                elems.add(canon)
+    return elems
+
+
+def _resolve_active_magic_mood_cues(
+    char: Mapping[str, Any] | None,
+    *,
+    session: Mapping[str, Any] | None = None,
+) -> list[str]:
+    """Collect strictly zero-number qualitative cues for active imbues, focus, scans, and wards."""
+    if not isinstance(char, Mapping):
+        return []
+    from mechanics.system.elements import resolve_canonical_element
+
+    cues: list[str] = []
+    progress = _parse_char_skill_progress(char)
+    statuses = _coerce_status_labels(char.get("status_effects"))
+    raw_status_objs = char.get("status_effects") if isinstance(char.get("status_effects"), (list, tuple)) else ()
+
+    # 1. Active weapon / catalyst imbue
+    imbue_elem = _resolve_imbue_element_from_actor(char, progress, statuses, raw_status_objs)
+    if imbue_elem:
+        clean_imb = _sanitize_magic_cue_text(imbue_elem, max_len=24)
+        canon_imb = resolve_canonical_element(clean_imb) if clean_imb else ""
+        theme_imb = _MAGIC_ELEMENT_THEMES.get(canon_imb, clean_imb.lower())
+        if theme_imb:
+            cues.append(f"weapon and focus imbued with {theme_imb}")
+
+    # 2. Direct Manifestation Resonance Focus (zero numbers)
+    focus_val = _resolve_resonance_focus_level(char, progress, session)
+    if focus_val >= 3:
+        cues.append("peaked resonant focus")
+    elif focus_val == 2:
+        cues.append("keen resonant focus")
+    elif focus_val == 1:
+        cues.append("building resonant focus")
+
+    # 3. Somatic Overdrive stance
+    try:
+        som_turns = int(progress.get("somatic_buff_turns") or 0)
+    except (TypeError, ValueError):
+        som_turns = 0
+    if som_turns > 0 or any("somatic overdrive" in s.lower() for s in statuses):
+        cues.append("somatic overdrive stance active")
+
+    # 4. Resonance Scan primed
+    if _is_resonance_scan_active(char, progress, session):
+        cues.append("heightened anomalous resonance scan active")
+
+    # 5. Active protective ward / mirage decoy mood
+    try:
+        temp_hp_val = int(char.get("temp_hp") or 0)
+    except (TypeError, ValueError):
+        temp_hp_val = 0
+    has_ward = temp_hp_val > 0 or any(
+        any(tok in s.lower() for tok in ("aegis ward", "hume ward", "warded", "diamond shell", "bastion", "barrier"))
+        for s in statuses
+    )
+    if has_ward:
+        cues.append("shimmering protective ward barrier active")
+    if any("mirage decoy" in s.lower() for s in statuses):
+        cues.append("mirage decoy shimmer active")
+
+    return [_sanitize_magic_cue_text(c) for c in cues if _sanitize_magic_cue_text(c)]
+
+
+def format_magic_context_cues(
+    char: Mapping[str, Any] | None,
+    *,
+    session: Mapping[str, Any] | None = None,
+    spell: Mapping[str, Any] | None = None,
+    cast_mode: str = "standard",
+    inventory: Sequence[Any] | None = None,
+    imbued_element: str | None = None,
+) -> str:
+    """Format strictly qualitative, zero-number Narrator cues for magic/Awakened context.
+
+    Returns a single prompt-ready string describing Art/genre skin, element theme,
+    Cast Mode / Resonance Tempo, silent vs audible delivery, qualitative runes,
+    and active imbue/focus/scan/ward mood without digits, ``%``, ``DC``,
+    multipliers, or ``[*_JSON]`` tags.
+    """
+    import localization
+    from mechanics.magic.spells.arts import (
+        canonicalize_art,
+        get_art_display_key,
+        resolve_spell_system_mode,
+    )
+    from mechanics.magic.spells.awakened_kits import (
+        ATTRIBUTE_META,
+        normalize_anomalous_attribute,
+    )
+    from mechanics.system.elements import resolve_canonical_element
+
+    eff_scen = (
+        session.get("scenario")
+        if isinstance(session, Mapping) and session.get("scenario") is not None
+        else (char.get("scenario") if isinstance(char, Mapping) else None)
+    ) or "fantasy"
+    spell_mode = resolve_spell_system_mode(eff_scen)
+    if spell_mode == "none":
+        return ""
+
+    parts: list[str] = []
+    progress = _parse_char_skill_progress(char)
+
+    if isinstance(spell, Mapping) and spell:
+        art_id = canonicalize_art(spell.get("art") or spell.get("school"))
+        art_key = get_art_display_key(art_id, eff_scen)
+        art_labels = getattr(localization.LOCALES["en"], "ARCANE_ART_LABELS", {})
+        art_short = art_key.split(".", 1)[1] if "." in art_key else art_key
+        art_label = art_labels.get(art_short) or _ART_FALLBACK_LABELS.get(art_key) or art_short.replace("_", " ").title()
+
+        raw_elem = str(
+            imbued_element
+            or spell.get("canonical_element")
+            or spell.get("element")
+            or spell.get("damage_type")
+            or "arcane"
+        ).strip().lower()
+        canon_elem = resolve_canonical_element(raw_elem) or raw_elem
+        if spell_mode == "anomalous":
+            anom_attr = normalize_anomalous_attribute(canon_elem, fallback="")
+            if anom_attr and anom_attr in ATTRIBUTE_META:
+                elem_theme = f"{ATTRIBUTE_META[anom_attr]['label']} ({_MAGIC_ELEMENT_THEMES.get(anom_attr, anom_attr)})"
+            else:
+                elem_theme = _MAGIC_ELEMENT_THEMES.get(canon_elem, canon_elem)
+        else:
+            elem_theme = _MAGIC_ELEMENT_THEMES.get(canon_elem, canon_elem)
+
+        mode_norm = str(cast_mode or "standard").strip().lower()
+        if mode_norm not in ("snap", "standard", "overcast"):
+            mode_norm = "standard"
+
+        if spell_mode == "anomalous":
+            tempo_desc = {
+                "snap": "Quick Pulse tempo (swift, discreet release)",
+                "standard": "Standard tempo (controlled resonance)",
+                "overcast": "Overdrive tempo (loud, surging manifestation)",
+            }[mode_norm]
+        elif spell_mode == "tech_protocol":
+            tempo_desc = {
+                "snap": "Snap execution (rapid low-latency burst)",
+                "standard": "Standard execution (steady protocol cadence)",
+                "overcast": "Overcast surge (high-load prolonged broadcast)",
+            }[mode_norm]
+        else:
+            tempo_desc = {
+                "snap": "Snap cast (rapid, clipped incantation)",
+                "standard": "Standard cast (measured incantation)",
+                "overcast": "Overcast (heavy, prolonged surge)",
+            }[mode_norm]
+
+        is_silent = bool(spell.get("is_silent", False))
+        if spell_mode == "anomalous" and mode_norm == "overcast":
+            is_silent = False
+        if spell_mode == "tech_protocol":
+            acoustics_desc = "silent covert signal" if is_silent else "visible telemetry spike"
+        else:
+            acoustics_desc = "silent, discreet channeling" if is_silent else "audible, overt discharge"
+
+        parts.append(f"Art: {art_label}")
+        parts.append(f"Element: {elem_theme}")
+        parts.append(f"Cadence: {tempo_desc}")
+        parts.append(f"Delivery: {acoustics_desc}")
+
+        # Catalyst resonance (arcane/steampunk only)
+        cat_elems = _resolve_equipped_catalyst_elements(char, inventory, spell_mode=spell_mode)
+        if cat_elems and canon_elem in cat_elems:
+            parts.append("catalyst-resonant harmony")
+
+        # Runes (qualitative only)
+        raw_sid = str(spell.get("id") or "").strip()
+        inscribed_map = progress.get("inscribed_spell_runes") if isinstance(progress.get("inscribed_spell_runes"), Mapping) else {}
+        rune_ids: Sequence[Any] = (
+            inscribed_map.get(raw_sid)
+            if raw_sid and isinstance(inscribed_map.get(raw_sid), (list, tuple, set))
+            else (spell.get("runes") or spell.get("affixes") or ())
+        )
+        rune_moods = [
+            _RUNE_QUALITATIVE_MOODS[str(r).strip().lower()]
+            for r in rune_ids
+            if str(r).strip().lower() in _RUNE_QUALITATIVE_MOODS
+        ]
+        if rune_moods:
+            parts.append(f"Runes: {', '.join(dict.fromkeys(rune_moods))}")
+
+    mood_cues = _resolve_active_magic_mood_cues(char, session=session)
+    parts.extend(mood_cues)
+
+    clean_parts = [_sanitize_magic_cue_text(p) for p in parts]
+    clean_parts = [p for p in clean_parts if p]
+    if not clean_parts:
+        return ""
+    return f"[Magic Context: {'; '.join(clean_parts)}]"
+
+
+_CONSUMABLE_CUE_LEAK_RE = re.compile(
+    r"\[[A-Z_]*JSON\].*$|\b(?:DC|HP|MP)\b|\d+|%|×",
+    re.IGNORECASE | re.DOTALL,
+)
+
+_COATING_SENSORY_PHRASES: dict[str, str] = {
+    "fire": "weapon glistening with volatile flame coating",
+    "water": "weapon slick with tidal oil coating",
+    "wind": "weapon humming with gale-infused coating",
+    "earth": "weapon weighted with stone-tempered coating",
+    "ice": "weapon rimed with volatile frost coating",
+    "electric": "weapon crackling with charged arc coating",
+    "bio": "blade slick with venomous bio-toxin coating",
+    "arcane": "weapon shimmering with arcane oil coating",
+    "holy": "weapon gleaming with consecrated sacred coating",
+    "dark": "weapon veiled in shadow-laced coating",
+    "psychic": "weapon humming with mind-attuned coating",
+}
+
+_ELIXIR_SENSORY_PHRASES: dict[str, str] = {
+    "fury_elixir": "muscles taut with surging physical vigor",
+    "arcane_surge_elixir": "pulse humming with heightened arcane potency",
+    "ironhide_elixir": "skin braced with hardened resilience",
+    "reflex_stim": "nerves coiled for hair-trigger reflexes",
+    "precision_tonic": "gaze razor-sharp and steady",
+    "aegis_barrier_phial": "sheathed in a faint protective barrier",
+    "regeneration_salve": "vitality steadily mending beneath the surface",
+    "elemental_ward_tonic": "guarded by a subtle elemental ward",
+    "lucidity_stabilizer": "mind anchored in calm, unshakeable lucidity",
+    "shadow_veil_draught": "veiled by faint scent-masking herbs that muffle movement",
+}
+
+_MEAL_SENSORY_PHRASES: dict[str, str] = {
+    "hearty_meal": "well-fed and energized from a hearty meal",
+    "spiced_dish": "well-fed and energized by a spiced meal",
+    "sweet_comfort": "comforted and uplifted by a sweet treat",
+    "fresh_delicate": "light-footed and satisfied from a delicate meal",
+    "trail_ration": "sustained and steady from hearty provisions",
+    "gourmet_feast": "well-fed and buoyant from a lavish feast",
+}
+
+_DRINK_SENSORY_PHRASES: dict[str, str] = {
+    "caffeine_brew": "alert, sharp, and caffeinated",
+    "herbal_tea": "calm and centered from warm herbal tea",
+    "chilled_refresh": "cool, brisk, and refreshed",
+    "warm_comfort": "comforted and steady from a warm drink",
+    "ceremonial_elixir": "serenely focused and spirit-attuned",
+}
+
+_THERMAL_SENSORY_PHRASES: dict[str, str] = {
+    "warming": "warmed from within against the chill",
+    "cooling": "refreshed and cooled against the heat",
+    "drying": "dry and comfortable",
+}
+
+
+def _sanitize_consumable_cue_text(raw: Any, max_len: int = 120) -> str:
+    """Strip digits, percentages, stat/DC tokens, multipliers, and internal JSON tags."""
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    text = re.sub(r"\[[A-Z_]*JSON\][^\n]*", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\b(?:DC|HP|MP)\b", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\d+(?:\.\d+)?\s*[×x%]?|[×x]\s*\d+(?:\.\d+)?|%|×", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"[\[\]{}()]+", " ", text)
+    text = re.sub(r"\s+", " ", text).strip(" ,;:-")
+    if not text or _CONSUMABLE_CUE_LEAK_RE.search(text):
+        return ""
+    if len(text) > max_len:
+        text = text[:max_len].rstrip()
+    return text
+
+
+def _coerce_raw_status_entries(raw_status: Any) -> list[Any]:
+    if isinstance(raw_status, str):
+        stripped = raw_status.strip()
+        if not stripped:
+            return []
+        try:
+            parsed = json.loads(stripped)
+            raw_status = parsed
+        except Exception:
+            raw_status = [stripped]
+    if isinstance(raw_status, dict):
+        return [raw_status]
+    if isinstance(raw_status, (list, tuple, set)):
+        return [e for e in raw_status if e]
+    return []
+
+
+def _extract_actor_consumable_cues(
+    raw_statuses: Any,
+    *,
+    is_npc: bool = False,
+) -> list[str]:
+    from mechanics.combat.status_effects import extract_status_effect_modifiers
+    from mechanics.system.elements import resolve_canonical_element
+
+    entries = _coerce_raw_status_entries(raw_statuses)
+    if not entries:
+        return []
+
+    cues: list[str] = []
+
+    def _add(phrase: str) -> None:
+        cleaned = _sanitize_consumable_cue_text(phrase)
+        if cleaned and cleaned not in cues:
+            cues.append(cleaned)
+
+    for entry in entries:
+        meta: Mapping[str, Any] = {}
+        mods: Mapping[str, Any] = {}
+        raw_name = ""
+        if isinstance(entry, Mapping):
+            meta = entry.get("metadata") if isinstance(entry.get("metadata"), Mapping) else {}
+            mods = meta.get("modifiers") if isinstance(meta.get("modifiers"), Mapping) else {}
+            raw_name = str(entry.get("name") or meta.get("raw_tag") or "").strip()
+        else:
+            raw_name = str(entry or "").strip()
+
+        clean_name = re.sub(r"\s*\[.*?\]", "", raw_name).strip().lower()
+        arch_id = str(meta.get("archetype_id") or "").strip().lower()
+        slot = str(meta.get("consumable_slot") or "").strip().lower()
+        folded = extract_status_effect_modifiers(entry)
+        thermal = str(
+            mods.get("thermal_effect")
+            or meta.get("thermal_effect")
+            or folded.get("thermal_effect")
+            or ""
+        ).strip().lower()
+
+        is_coating = bool(
+            slot == "coating"
+            or (isinstance(entry, Mapping) and (entry.get("is_weapon_coating") or meta.get("is_weapon_coating")))
+            or "coating" in clean_name
+            or arch_id in ("weapon_coating", "blade_venom")
+        )
+        if is_coating:
+            raw_elem = ""
+            if isinstance(entry, Mapping):
+                raw_elem = str(entry.get("element") or meta.get("element") or "").strip()
+            if not raw_elem:
+                raw_elem = _extract_coating_element_from_text(raw_name)
+            canon_elem = resolve_canonical_element(raw_elem) if raw_elem else ""
+            if arch_id == "blade_venom" or "venom" in str(meta.get("item_name") or "").lower():
+                _add(_COATING_SENSORY_PHRASES["bio"])
+            elif canon_elem in _COATING_SENSORY_PHRASES:
+                _add(_COATING_SENSORY_PHRASES[canon_elem])
+            else:
+                _add("weapon glistening with a volatile elemental coating")
+            continue
+
+        if clean_name == "well-fed" or slot == "meal":
+            if is_npc:
+                _add("well-fed and content")
+            else:
+                _add(_MEAL_SENSORY_PHRASES.get(arch_id, _MEAL_SENSORY_PHRASES["hearty_meal"]))
+        elif clean_name == "focused":
+            if is_npc:
+                _add("alert and focused")
+            else:
+                _add(_DRINK_SENSORY_PHRASES.get(arch_id, _DRINK_SENSORY_PHRASES["caffeine_brew"]))
+        elif clean_name == "refreshed":
+            if is_npc:
+                _add("refreshed and at ease")
+            else:
+                _add(_DRINK_SENSORY_PHRASES.get(arch_id, "refreshed and clear-headed"))
+        elif clean_name == "tipsy":
+            _add("pleasantly tipsy with loosened restraint and warm cheeks")
+        elif clean_name == "drunk":
+            _add("heavily intoxicated, slurring slightly and unsteady on their feet")
+        elif clean_name == "scent-masked" or arch_id == "shadow_veil_draught":
+            _add("veiled by faint scent-masking herbs that muffle movement")
+        elif clean_name == "pheromone aura" or arch_id == "pheromone_perfume":
+            _add("wrapped in subtle alluring warmth and lingering fragrance")
+        elif clean_name == "relaxed & warm" or arch_id == "warming_massage_oil":
+            _add("relaxed, supple, and warmed by soothing oil")
+        elif clean_name == "aroused" or arch_id == "aphrodisiac_elixir":
+            _add("flushed and visibly aroused")
+        elif clean_name == "drowsy":
+            _add("drowsy and heavy-lidded")
+        elif clean_name == "asleep":
+            _add("fast asleep and unresponsive")
+        elif clean_name == "loosened" or arch_id == "truth_serum":
+            _add("unusually candid and relaxed in conversation")
+        elif arch_id in _ELIXIR_SENSORY_PHRASES:
+            _add(_ELIXIR_SENSORY_PHRASES[arch_id])
+        elif is_npc and arch_id == "covert_toxin":
+            if clean_name == "poisoned":
+                _add("pale and visibly unwell")
+            elif clean_name == "weakened":
+                _add("visibly fatigued and unsteady")
+
+        if thermal in _THERMAL_SENSORY_PHRASES and not is_npc:
+            if not (thermal == "warming" and clean_name in ("relaxed & warm", "refreshed") and arch_id in ("herbal_tea", "warming_massage_oil")):
+                _add(_THERMAL_SENSORY_PHRASES[thermal])
+
+    return cues
+
+
+def format_qualitative_consumable_cues(
+    char: Mapping[str, Any] | None,
+    present_npcs: Sequence[Any] | None = None,
+) -> str:
+    """Format strictly qualitative, zero-number Narrator sensory cues for active consumable buffs and NPC states.
+
+    Emits zero digits, percentages, DC/HP/MP tokens, or ``[*_JSON]`` tags.
+    """
+    sections: list[str] = []
+
+    if isinstance(char, Mapping):
+        pc_cues = _extract_actor_consumable_cues(char.get("status_effects"), is_npc=False)
+        if pc_cues:
+            char_label = _sanitize_consumable_cue_text(char.get("name") or "", max_len=48)
+            prefix = f"Protagonist ({char_label})" if char_label else "Protagonist"
+            sections.append(f"{prefix}: {', '.join(pc_cues)}")
+
+    if present_npcs:
+        seen_npcs: set[str] = set()
+        for npc in present_npcs:
+            if not isinstance(npc, Mapping):
+                continue
+            npc_name = _sanitize_consumable_cue_text(npc.get("name") or "", max_len=48)
+            if not npc_name:
+                continue
+            low_n = npc_name.lower()
+            if low_n in seen_npcs:
+                continue
+            npc_cues = _extract_actor_consumable_cues(npc.get("status_effects"), is_npc=True)
+            if npc_cues:
+                seen_npcs.add(low_n)
+                sections.append(f"{npc_name}: {', '.join(npc_cues)}")
+
+    if not sections:
+        return ""
+    joined = _sanitize_consumable_cue_text("; ".join(sections), max_len=600)
+    if not joined:
+        return ""
+    return f"[Consumable Sensory Cues: {joined}]"
+
+
 def _character_sheet_text(
     char: dict,
     inventory: list | None = None,
@@ -185,10 +1136,13 @@ def _character_sheet_text(
     for slot, item in ordered_equipment:
         if _is_hidden_undergarment(slot, item):
             continue
-        n_tag = " [Narrative Item]" if is_narrative_item(item) else ""
+        is_narr = is_narrative_item(item)
+        n_tag = " [Narrative Item]" if is_narr else ""
         safe_slot = _sanitize_z2_inline(slot, max_len=30) or "Slot"
         safe_item_name = _sanitize_z2_inline(item.get("name"), max_len=80) or "Item"
-        equip_items.append(f"{safe_slot}: {safe_item_name}{n_tag}")
+        sensory_cues = _format_equipped_item_sensory_cues(item, is_narrative=is_narr)
+        cue_suffix = f" ({', '.join(sensory_cues)})" if sensory_cues else ""
+        equip_items.append(f"{safe_slot}: {safe_item_name}{n_tag}{cue_suffix}")
     equipped_text = "; ".join(equip_items) or "nothing"
     carried = [
         _sanitize_z2_inline(i.get("name"), max_len=80)
@@ -415,9 +1369,31 @@ def _character_sheet_text(
     if anatomy_line:
         lines.append(anatomy_line)
     if char.get("attribute") and char.get("combat_archetype") and char.get("ability_medium"):
-        attr_lbl = str(char["attribute"]).replace("_", " ").title()
-        arch_lbl = str(char["combat_archetype"]).replace("_", " ").title()
-        med_lbl = str(char["ability_medium"]).replace("_", " ").title()
+        from mechanics.magic.spells.awakened_kits import (
+            ARCHETYPE_META,
+            ATTRIBUTE_META,
+            MEDIUM_META,
+            normalize_anomalous_attribute,
+        )
+        raw_attr = str(char["attribute"]).strip().lower()
+        norm_attr = normalize_anomalous_attribute(raw_attr, fallback="")
+        raw_arch = str(char["combat_archetype"]).strip().lower()
+        raw_med = str(char["ability_medium"]).strip().lower()
+        attr_lbl = (
+            ATTRIBUTE_META[norm_attr]["label"]
+            if norm_attr in ATTRIBUTE_META
+            else raw_attr.replace("_", " ").title()
+        )
+        arch_lbl = (
+            ARCHETYPE_META[raw_arch]["label"]
+            if raw_arch in ARCHETYPE_META
+            else raw_arch.replace("_", " ").title()
+        )
+        med_lbl = (
+            MEDIUM_META[raw_med]["label"]
+            if raw_med in MEDIUM_META
+            else raw_med.replace("_", " ").title()
+        )
         lines.append(f"[Awakened Resonance: {attr_lbl} | {arch_lbl} | {med_lbl}]")
     if char.get("active_pacts"):
         try:
@@ -430,19 +1406,65 @@ def _character_sheet_text(
                 lines.append(pact_tell_line)
         except Exception:
             pass
-    lines.append(
-        f"STR {str_val} | PER {char.get('per_', 5)} | END {char.get('end_', 5)} | CHA {char.get('cha', 5)} | "
-        f"INT {char.get('int_', 5)} | AGI {char.get('agi', 5)} | LUK {char.get('luk', 5)}"
+    if not static_only:
+        magic_ctx_line = format_magic_context_cues(char, session=eff_session_ctx, inventory=inventory_list)
+        if magic_ctx_line:
+            lines.append(magic_ctx_line)
+        cons_cue_line = format_qualitative_consumable_cues(char, None)
+        if cons_cue_line:
+            lines.append(cons_cue_line)
+    from mechanics.attributes import (
+        CORE_ATTRIBUTES,
+        STAT_COLUMN_MAP,
+        build_qualitative_actor_cue,
+        resolve_apex_stat,
     )
+
+    base_attr_vals = {
+        stat_k: max(1, int(char.get(STAT_COLUMN_MAP[stat_k], 5) or 5))
+        for stat_k in CORE_ATTRIBUTES
+    }
+    apex_stat_val = resolve_apex_stat(base_attr_vals)
+    aptitude_cue = build_qualitative_actor_cue(
+        base_attr_vals,
+        int(char.get("level") or 1),
+        apex_stat=apex_stat_val,
+        is_player=True,
+    )
+    aptitude_cue = re.sub(r"\d+", "", aptitude_cue).strip()
+    lines.append(f"Aptitude Profile: {aptitude_cue}")
     if static_only:
         lines.append(
             f"Equipped Loadout (see Live Physical State in Z3 for currently holstered or removed items): {equipped_text}"
         )
     else:
+        _inv_cap_val = inventory_capacity(str_val)
+        try:
+            from content.scenario_data import is_non_combat_scenario
+            from mechanics.attributes import evaluate_attribute_passives
+            from mechanics.combat.attributes import compute_effective_special_modifiers
+
+            _eq_for_cap = [it for it in inventory_list if isinstance(it, dict) and (it.get("equipped") or it.get("is_equipped"))]
+            _uid_cap = char.get("user_id")
+            _sid_cap = eff_session_ctx.get("id") if isinstance(eff_session_ctx, dict) else char.get("active_session_id")
+            if _uid_cap:
+                import db as _db_cap
+                _inv_cap_val = _db_cap.get_character_inventory_capacity(int(_uid_cap), char=char, session_id=int(_sid_cap) if _sid_cap else None)
+            else:
+                _sm_cap = compute_effective_special_modifiers(char, _eq_for_cap)
+                _eff_str_cap = max(1, int(str_val) + int((_sm_cap.get("gear_deltas") or {}).get("STR", 0) or 0))
+                _is_nc_cap = is_non_combat_scenario(str(char.get("scenario") or ""))
+                _ap_cap = evaluate_attribute_passives({"STR": _eff_str_cap}, {"STR": max(1, int(str_val))}, actor_role="player", is_non_combat=_is_nc_cap)
+                _bp_carry = int((_ap_cap["non_combat_mods" if _is_nc_cap else "combat_mods"]).get("carry_slots_bonus", 0) or 0)
+                _inv_cap_val = inventory_capacity(_eff_str_cap, bonus_slots=_bp_carry)
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            _inv_cap_val = inventory_capacity(str_val)
         lines.extend([
             f"{hp_line} | MP: {char.get('mp', 30)}/{char.get('max_mp', 30)} | Gold: {char.get('gold', 50)}",
             f"Status effects: {status_str}",
-            f"Inventory capacity: {len(inventory_list)}/{inventory_capacity(str_val)} slots",
+            f"Inventory capacity: {len(inventory_list)}/{_inv_cap_val} slots",
             f"Equipped: {equipped_text}",
             f"Carried: {', '.join(carried) or 'nothing'}",
         ])

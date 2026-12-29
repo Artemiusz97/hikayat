@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 import db
 from db import adb
 import game_engine
+import localization
 from mechanics.narrative.quests.bounty import (
     classify_bounty_scope,
     extract_apex_quest_metadata,
@@ -29,12 +30,26 @@ from ...deps import (
     SuspectAccusationRequest,
     distributed_session_lock,
     ensure_realm_comms_available,
+    project_campaign_bridge_fields,
+    resolve_session_ui_language,
     serializable_action,
 )
 from ...security import check_llm_rate_limit, is_debug_operator, verify_session_participant
 from .common import _verify_missing_session_codex_auth
 
 router = APIRouter()
+
+
+async def _ensure_bounty_board_unlocked(session: dict, eff_uid: Optional[int]) -> None:
+    """Raise HTTP 400 with localized guidance while the Bounty Board is locked by the Prologue."""
+    if not game_engine.is_bounty_board_locked_for_prologue(session):
+        return
+    lock_settings = (await adb(db.get_settings, eff_uid) or {}) if eff_uid else {}
+    lock_lang = resolve_session_ui_language(session, user_settings=lock_settings)
+    raise HTTPException(
+        status_code=400,
+        detail=localization.get_quest_ui_label("bounty_board_locked_prologue", language=lock_lang),
+    )
 
 
 def _build_quests_payload(
@@ -149,7 +164,13 @@ def _build_quests_payload(
         _saved_anom_bp = q.get("anomaly_blueprint")
         _saved_anom_bp_json = q.get("anomaly_blueprint_json")
         _saved_dos = q.get("dossier")
-        _redacted = game_engine.redact_quest_for_fog_of_war(session_id, q, reveal_all=reveal_all)
+        _ui_lang = resolve_session_ui_language(session, user_settings=settings)
+        _redacted = game_engine.redact_quest_for_fog_of_war(
+            session_id,
+            q,
+            reveal_all=reveal_all,
+            lang=_ui_lang,
+        )
         q.clear()
         q.update(_redacted)
         q["fow_dossier"] = q.get("fow") or game_engine.build_fog_of_war_quest_payload(
@@ -157,7 +178,25 @@ def _build_quests_payload(
             q,
             dossier=_saved_dos,
             reveal_all=reveal_all,
+            lang=_ui_lang,
         )
+        _sit_proj = (q.get("fow_dossier") or {}).get("situation")
+        if (
+            _sit_proj is None
+            and isinstance(_saved_dos, dict)
+            and str(_saved_dos.get("status_stage") or "").strip().lower() != "pitch"
+        ):
+            _sit_proj = game_engine.build_situation_ui_projection(
+                session_id,
+                q,
+                _saved_dos,
+                reveal_all=reveal_all,
+                lang=_ui_lang,
+            )
+        if _sit_proj is not None:
+            q["situation"] = _sit_proj
+        else:
+            q.pop("situation", None)
         if reveal_all:
             if _saved_dos is not None:
                 q["dossier"] = _saved_dos
@@ -277,7 +316,11 @@ def _build_quests_payload(
         q["is_spirit_court_commission"] = bool(_is_sc_q)
         q["spirit_court_village"] = get_spirit_court_village_key_for_quest(scope_probe) if _is_sc_q else ""
         q["target_realm_id"] = str(q.get("target_realm_id") or _sc_kv.get("target_realm_id") or "")
-        q["target_node_id"] = str(q.get("target_node_id") or _sc_kv.get("target_node_id") or "")
+        _sit_clx = ((q.get("situation") or {}).get("climax") or {}) if isinstance(q.get("situation"), dict) else {}
+        if not reveal_all and _sit_clx and _sit_clx.get("is_location_known") is False:
+            q["target_node_id"] = ""
+        else:
+            q["target_node_id"] = str(q.get("target_node_id") or _sc_kv.get("target_node_id") or "")
         _gh_tr = str(q.get("ghoul_track") or _sc_kv.get("ghoul_track") or "")
         q["ghoul_track"] = _gh_tr if _gh_tr in ("dark_crime", "grey_neutral") else ""
         q["is_crisis_commission"] = bool(
@@ -374,19 +417,33 @@ def _build_quests_payload(
 
     for q in quests:
         _clean_quest_dict(q)
-    active_sq = db.get_active_story_quest(session_id)
-    if active_sq:
-        active_sq = dict(active_sq)
+    raw_active_sq = db.get_active_story_quest(session_id)
+    active_sq = None
+    if raw_active_sq:
+        active_sq = dict(raw_active_sq)
+        _active_sq_is_pro = bool(game_engine.is_prologue_quest(active_sq))
+        if not _active_sq_is_pro and active_sq.get("quest_id"):
+            _pro_dos = db.get_quest_dossier(session_id, str(active_sq["quest_id"]))
+            _active_sq_is_pro = bool(game_engine.is_prologue_quest(_pro_dos))
         _clean_quest_dict(active_sq)
+        active_sq["is_prologue"] = _active_sq_is_pro
     if active_sq and active_sq.get("climax_ready"):
         try:
             sq_dos = db.get_quest_dossier(session_id, active_sq.get("quest_id", ""))
             climax_spec_sq = (sq_dos or {}).get("climax_spec") or {}
-            is_climax_unlocked = bool(
-                reveal_all
-                or (str(climax_spec_sq.get("gate_type") or climax_spec_sq.get("gate_mode") or "").lower() == "open")
-                or climax_spec_sq.get("is_unlocked")
-            )
+            try:
+                sq_schema_ver = int(climax_spec_sq.get("schema_version") or 1)
+            except (TypeError, ValueError):
+                sq_schema_ver = 1
+            if sq_schema_ver >= 2 and isinstance(climax_spec_sq.get("situation_graph"), dict):
+                sq_climax_sg = climax_spec_sq["situation_graph"].get("climax") or {}
+                is_climax_unlocked = bool(reveal_all or sq_climax_sg.get("is_location_known", False))
+            else:
+                is_climax_unlocked = bool(
+                    reveal_all
+                    or (str(climax_spec_sq.get("gate_type") or climax_spec_sq.get("gate_mode") or "").lower() == "open")
+                    or climax_spec_sq.get("is_unlocked")
+                )
             _, climax_loc = get_story_quest_climax_location(session_id)
             if climax_loc and is_climax_unlocked:
                 clean_climax = dedupe_location_stutter(
@@ -451,7 +508,16 @@ def _build_quests_payload(
     if not is_student_qp and any(tok in str(nb_label or "").lower() for tok in ("campus", "school")):
         nb_label = "Field Contract Board"
     current_chapter = db.get_session_chapter(session_id) or 1
-    campaign_end_goals = session.get("campaign_end_goals") or db.get_session_campaign_goals(session_id) or []
+    _bridge_lang = resolve_session_ui_language(session, user_settings=settings)
+    _bridge_fields = project_campaign_bridge_fields(
+        session,
+        scen_key=str(scen_key or "fantasy"),
+        lang=_bridge_lang,
+    )
+    if _bridge_fields["campaign_end_goals_veiled"]:
+        campaign_end_goals = []
+    else:
+        campaign_end_goals = session.get("campaign_end_goals") or db.get_session_campaign_goals(session_id) or []
     chapter_digest = db.get_chapter_digest(session_id) or []
 
     spine = db.get_campaign_spine(session_id)
@@ -533,6 +599,7 @@ def _build_quests_payload(
         "chapter_digest": chapter_digest,
         "campaign_spine": campaign_spine_summary,
         "debug_reveal_all": reveal_all,
+        **_bridge_fields,
     }
 
 
@@ -557,6 +624,7 @@ async def generate_session_bounties(session_id: int, req: BountyGenerateRequest,
     """Generates or refreshes the Bounty Board contracts for the session."""
     session, verified_uid = await verify_session_participant(request, session_id, req.user_id)
     eff_uid = req.user_id if req.user_id is not None else verified_uid
+    await _ensure_bounty_board_unlocked(session, eff_uid)
     check_llm_rate_limit(
         request,
         verified_uid or req.user_id or (session or {}).get("host_user_id") or 0,
@@ -574,6 +642,7 @@ async def generate_session_bounties(session_id: int, req: BountyGenerateRequest,
     scoped_club_faction = None
     async with distributed_session_lock(session_id):
         fresh_sess = await adb(db.get_session, session_id) or session
+        await _ensure_bounty_board_unlocked(fresh_sess, eff_uid)
         scen_gen = str(fresh_sess.get("scenario") or "fantasy")
         cur_loc_gen = str(fresh_sess.get("current_location") or "")
         cur_nid_gen = str(fresh_sess.get("current_node_id") or "").strip()
@@ -652,6 +721,9 @@ async def bounty_contract_action(session_id: int, req: BountyActionRequest, requ
     """Accepts an available bounty (compiling Stage-2 QuestDossier + optional CHA advance) or abandons/forfeits an active bounty."""
     session, verified_uid = await verify_session_participant(request, session_id, req.user_id)
     eff_uid = req.user_id if req.user_id is not None else verified_uid
+    action = (req.action or "accept").strip().lower()
+    if action == "accept":
+        await _ensure_bounty_board_unlocked(session, eff_uid)
     scen_key = str(session.get("scenario") or "fantasy")
     if not await adb(
         location_has_bounty_board,
@@ -664,7 +736,6 @@ async def bounty_contract_action(session_id: int, req: BountyActionRequest, requ
     quest = await adb(db.get_quest_by_id, session_id, req.quest_id)
     if not quest:
         raise HTTPException(status_code=404, detail="Bounty contract not found")
-    action = (req.action or "accept").strip().lower()
 
     from content import scenario_data
 
