@@ -35,11 +35,14 @@ def _build_quest_and_bounty_directives(session: dict, ctx, include_fow: bool = T
     from game_engine.quests.story_director import (
         build_chapter_story_thread,
         build_dramatic_tension_dial,
+        compute_tension_register,
         resolve_story_director_scene_gate,
     )
 
     actions_for_gate = getattr(ctx, "actions", None) if ctx is not None else None
     if resolve_story_director_scene_gate(session, actions_for_gate) == "suppressed":
+        if isinstance(session, dict):
+            session["_pre_turn_tension_register"] = ""
         return "", ""
 
     cur_chapter = db.get_session_chapter(session["id"])
@@ -247,6 +250,15 @@ def _build_quest_and_bounty_directives(session: dict, ctx, include_fow: bool = T
         gate=sd_gate,
         actions=actions_for_gate,
     )
+    if isinstance(session, dict):
+        if sd_gate == "suppressed":
+            session["_pre_turn_tension_register"] = ""
+        else:
+            session["_pre_turn_tension_register"] = compute_tension_register(
+                session,
+                active_dossier=active_dossier,
+                pre_turn_quest_res=pre_turn_quest_res,
+            )
     extra_director_parts = [p for p in (aftermath_block, story_thread_block, tension_dial_block) if p]
     if extra_director_parts:
         story_quest_context = "\n\n".join([story_quest_context, *extra_director_parts]).strip()
@@ -448,7 +460,7 @@ def _build_player_actions_text(actions: list, session: dict | None = None) -> st
 
                 f"    - Luck ({luk_val}): Directly controls item quality and rare bonus finds (e.g. pristine condition gear, rare materials, bonus coin pouches, magical/tech accessories).\n"
 
-                f"    - Depict the scavenged discoveries vividly in `@@OUTCOME` (loot items and currency are granted server-side; never output JSON fields or internal tags)."
+                f"    - Depict the scavenged discoveries clearly in the active narrative style in `@@OUTCOME` (loot items and currency are granted server-side; never output JSON fields or internal tags)."
 
             )
 

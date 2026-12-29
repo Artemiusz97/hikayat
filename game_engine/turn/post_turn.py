@@ -118,6 +118,7 @@ async def run_post_turn_phase(
     session_id_val = pre_state.session_id_val
     stage_info = pre_state.stage_info
     _next_prompt_epoch = llm_state._next_prompt_epoch
+    beat_inputs = dict(getattr(llm_state, "beat_inputs", None) or {})
     departing_for_schedule = llm_state.departing_for_schedule
     final_system_prompt_list = llm_state.final_system_prompt_list
     new_partners = llm_state.new_partners
@@ -176,6 +177,8 @@ async def run_post_turn_phase(
                                 _co_item[_sub_lk] = []
 
         result["_llm_system_prompt_list"] = final_system_prompt_list
+        if beat_inputs:
+            result["_beat_inputs"] = dict(beat_inputs)
         result = game_engine.sync_hostile_entities(result, session)
 
         if precomputed is not None:

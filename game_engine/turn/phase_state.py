@@ -71,6 +71,11 @@ class PreTurnState:
     seasonal_mechanics_ctx: dict[str, Any] = field(default_factory=dict)
     active_realm_id: str = ""
     academic_scene_result: Any = None
+    tension_register: str = ""
+    is_desire_setup: bool = False
+    quest_beat_flags: dict[str, bool] = field(default_factory=dict)
+    enemies_defeated_count: int = 0
+    is_major_milestone: bool = False
 
     def get(self, key: str, default: Any = None) -> Any:
         """Read a phase-state field by name with fallback default for dict-compatible callers."""
@@ -90,6 +95,7 @@ class PromptAssemblyState:
     schedule_transition_choice: Any = None
     shed_sections: list[str] = field(default_factory=list)
     user_prompt: str = ""
+    beat_inputs: dict[str, Any] = field(default_factory=dict)
 
     def get(self, key: str, default: Any = None) -> Any:
         """Read an assembly-state field by name with fallback default for dict-compatible callers."""

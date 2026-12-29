@@ -3841,7 +3841,8 @@ def _run_pre_turn_phase_impl(
                         _pre_turn_incursion_directive = (
                             f"[ANOMALOUS CONTAINMENT OUTCOME DIRECTIVE]:\n"
                             f"- {_clean_inc_msg}\n"
-                            f"- Narrate this containment/engagement outcome vividly in `outcome_narrative` and `next_narrative`.\n"
+                            f"- In `@@OUTCOME`, narrate the immediate containment/engagement action and result cleanly in the active narrative style.\n"
+                            f"- In `@@NEXT`, narrate the entity's and surrounding world's fallout from this result.\n"
                             f"- Do NOT echo raw DC integers, roll totals, or HP percentages in narrative prose."
                         )
                 if inc_res.get("combat_started") or inc_res.get("subdued") or inc_res.get("resolved"):
@@ -4033,17 +4034,16 @@ def _run_pre_turn_phase_impl(
             node_id=_t_nid,
         )
         directive_note += (
-            f"\n[MANDATORY ROOM OF DESIRES REVEAL DIRECTIVE]: The dreamlike haze clears and the room resolves cleanly "
-            f"into **{_t_name}**: {_t_spec.get('atmosphere', '')} Highlight sensory details of the room props ({_t_props}). "
-            f"As the lighting settles, the player notices alluring blurred silhouettes or indistinct figure(s) very close "
-            f"beside them waiting for their desire to take shape. Do NOT reveal explicit species features or full dialogue yet. "
-            f"Keep `@@NEXT` concise — 1 to 2 brief atmospheric sentences focusing strictly on the immediate choice ahead; "
-            f"do NOT re-explain or expand details already covered in `@@OUTCOME`.\n"
+            f"\n[MANDATORY ROOM OF DESIRES REVEAL DIRECTIVE]: In `@@OUTCOME`, the dreamlike haze clears as the player's "
+            f"selection takes hold. In `@@NEXT`, the room resolves into **{_t_name}** ({_t_spec.get('atmosphere', '')}; "
+            f"props: {_t_props}) in the active narrative style, with alluring blurred silhouettes or indistinct figure(s) "
+            f"close beside them awaiting the next choice. Do NOT reveal explicit species features or full dialogue yet, "
+            f"and do NOT re-explain details already covered in `@@OUTCOME`.\n"
         )
     elif _des_sub_intent == "desire_room_summon_contact":
         directive_note += (
-            "\n[MANDATORY ROOM OF DESIRES CONTACT PICKER DIRECTIVE]: The protagonist summons up memories of familiar faces "
-            "beyond the haze, waiting to choose who appears before them. Keep `@@NEXT` concise (1-2 atmospheric sentences).\n"
+            "\n[MANDATORY ROOM OF DESIRES CONTACT PICKER DIRECTIVE]: In `@@OUTCOME`, the protagonist reaches into memory "
+            "for familiar faces; in `@@NEXT`, the haze stirs just beyond reach, awaiting their choice of who appears.\n"
         )
     elif _des_count_pick and _des_phase == "choose_japanese_species":
         directive_note += (
@@ -4053,8 +4053,7 @@ def _run_pre_turn_phase_impl(
             "HARD CONSTRAINTS (NO PREMATURE APPEARANCE SPOILERS): The partner species has NOT been chosen yet — STRICTLY FORBID "
             "naming cat vs. fox, half-beast vs. full beastfolk, facial features, eye/hair/fur/skin color, outfits/yukatas, "
             "body proportions, names, or spoken dialogue. "
-            "Keep `@@NEXT` concise — 1 to 2 brief atmospheric sentences focusing strictly on the immediate choice ahead; "
-            "do NOT re-explain or expand details already covered in `@@OUTCOME`.\n"
+            "Keep `@@NEXT` focused strictly on the immediate choice ahead without re-explaining details covered in `@@OUTCOME`.\n"
         )
     elif _des_spawn_turn:
         _sp_theme_now = str((_des_room_state or {}).get("theme") or "normal").strip().lower()
@@ -4077,17 +4076,16 @@ def _run_pre_turn_phase_impl(
             else ""
         )
         _sel_brevity_note = (
-            " Keep `@@NEXT` concise — 1 to 2 brief atmospheric sentences focusing strictly on the immediate moment ahead; "
-            "do NOT re-explain or expand details already covered in `@@OUTCOME`."
+            " Focus `@@NEXT` on the immediate moment ahead without re-explaining details already covered in `@@OUTCOME`."
             if (_des_count_pick or _des_jp_pick)
             else ""
         )
         directive_note += (
             f"\n[MANDATORY ROOM OF DESIRES PARTNER MATERIALIZATION DIRECTIVE ({_sp_theme_now.upper()})]: The hazy silhouettes "
-            f"resolve clearly beside the bed: {_sp_summary}.{_group_note} Vividly describe their appearance, body language, "
-            f"specific outfit state, and any demon horns/bat-wings/tail/fangs or animal ears/tail/fur, greeting the protagonist "
-            f"with unmistakable, breathless romantic fondness. SKIP stiff introductions or casual small talk — generate 5–6 "
-            f"strictly romantic, sensual, or intimate `@@CHOICES`.{_sel_brevity_note}\n"
+            f"resolve clearly beside the bed: {_sp_summary}.{_group_note} Describe their appearance in the active narrative style, "
+            f"including body language, specific outfit state, and any demon horns/bat-wings/tail/fangs or animal ears/tail/fur, "
+            f"greeting the protagonist with unmistakable, breathless romantic fondness. SKIP stiff introductions or casual small talk — "
+            f"generate 5–6 strictly romantic, sensual, or intimate `@@CHOICES`.{_sel_brevity_note}\n"
         )
     elif _des_jump_kind == "high_heat":
         directive_note += (
@@ -4766,15 +4764,15 @@ def _run_pre_turn_phase_impl(
                 if _is_climax_enc:
                     directive_note += (
                         f"\n[MANDATORY QUEST ENCOUNTER DIRECTIVE]: Predetermined quest adversaries ({_names}) confront the party! "
-                        f"You MUST dramatically narrate their reveal and hostile confrontation in `@@OUTCOME` and `@@NEXT`, "
-                        f"and explicitly describe how {party_names_str}{npc_react_clause} react to the encounter. "
+                        f"In `@@OUTCOME`, narrate the immediate reveal/trigger as {party_names_str} encounter(s) {_names}; "
+                        f"in `@@NEXT`, stage the hostile confrontation and explicitly describe how {party_names_str}{npc_react_clause} react. "
                         f"DO NOT resolve the battle this turn; set the stage for combat!\n"
                     )
                 else:
                     directive_note += (
                         f"\n[MANDATORY QUEST ENCOUNTER DIRECTIVE]: Hostile guards/adversaries ({_names}) confront the party! "
-                        f"You MUST dramatically narrate their confrontation in `@@OUTCOME` and `@@NEXT`, "
-                        f"and explicitly describe how {party_names_str}{npc_react_clause} react to the encounter. "
+                        f"In `@@OUTCOME`, narrate the immediate trigger/discovery bringing {_names} face-to-face with {party_names_str}; "
+                        f"in `@@NEXT`, stage the hostile confrontation and explicitly describe how {party_names_str}{npc_react_clause} react. "
                         f"DO NOT resolve the battle this turn; set the stage for combat!\n"
                     )
         except (NameError, UnboundLocalError, ImportError):
@@ -4854,8 +4852,8 @@ def _run_pre_turn_phase_impl(
             )
             directive_note += (
                 f"\n[MANDATORY AMBUSH DIRECTIVE]: Enemies ({names}) have suddenly ambushed the party! "
-                f"You MUST narrate their sudden appearance and attack in `@@OUTCOME` and `@@NEXT`, "
-                f"and explicitly describe how {party_names_str}{npc_react_clause} react to the encounter "
+                f"In `@@OUTCOME`, narrate the protagonist's action interrupted by the sudden strike/appearance of {names}; "
+                f"in `@@NEXT`, stage the ambush threat and explicitly describe how {party_names_str}{npc_react_clause} react "
                 f"(drawing weapons, shouting warnings, taking defensive stances). "
                 f"DO NOT resolve the fight this turn; just spring the trap!\n"
             )
@@ -5128,7 +5126,7 @@ def _run_pre_turn_phase_impl(
 
                                     f"- This is a PRIVATE meeting/rendezvous between the player and {npc_name}. Uninvited peers or classmates from prior locations (such as homeroom or hallways) are NOT present and must NOT be mentioned in this scene.\n"
 
-                                    f"- You MUST narrate {npc_name}'s greeting and presence in `@@OUTCOME` and `@@NEXT`.\n"
+                                    f"- In `@@OUTCOME`, narrate arriving at the rendezvous spot; in `@@NEXT`, narrate {npc_name}'s presence and greeting.\n"
 
                                     f"- You MUST depict {npc_name} physically present in the scene and generate direct conversational choices with {npc_name} in `@@CHOICES` (emit `cast: engage | {npc_name} | meetup` in `@@META` if initiating dialogue).\n"
 
@@ -5863,6 +5861,96 @@ def _run_pre_turn_phase_impl(
         except Exception:
             pass
 
+    _tension_register_pre = (
+        str(session.get("_pre_turn_tension_register") or "")
+        if isinstance(session, dict)
+        else ""
+    )
+    _is_desire_setup_pre = bool(
+        _des_is_enter
+        or _des_theme_pick
+        or _des_sub_intent == "desire_room_summon_contact"
+        or (_des_count_pick and _des_phase == "choose_japanese_species")
+    ) and not bool(_des_spawn_turn)
+    _q_dirs_joined_pre = (
+        "\n".join(str(d) for d in (pre_quest_res.get("directives") or ()) if d)
+        if isinstance(pre_quest_res, dict)
+        else ""
+    )
+    _all_q_dir_txt_pre = f"{directive_note}\n{_q_dirs_joined_pre}"
+    _quest_beat_flags_pre = {
+        "has_payoff": bool("[QUEST BEAT PAYOFF]" in _all_q_dir_txt_pre),
+        "has_closure": bool(
+            "[QUEST CLOSURE PAYOFF]" in _all_q_dir_txt_pre
+            or "[CHAPTER WRAP-UP PAYOFF]" in _all_q_dir_txt_pre
+            or "[BOUNTY CLOSURE PAYOFF]" in _all_q_dir_txt_pre
+            or (isinstance(pre_quest_res, dict) and bool(pre_quest_res.get("completed_quests")))
+        ),
+        "has_complication": bool("[QUEST COMPLICATION PAYOFF]" in _all_q_dir_txt_pre),
+    }
+    _dead_pre_set: set[str] = set()
+    if isinstance(precomputed, dict):
+        for _de_pre in (precomputed.get("dead_enemies") or ()):
+            _dn_pre = str(_de_pre.get("name") if isinstance(_de_pre, dict) else (_de_pre or "")).strip().lower()
+            if _dn_pre:
+                _dead_pre_set.add(_dn_pre)
+        _cbt_rep_pre = precomputed.get("combat_report")
+        if isinstance(_cbt_rep_pre, dict):
+            for _ce_pre in (_cbt_rep_pre.get("enemies") or ()):
+                if isinstance(_ce_pre, dict) and str(_ce_pre.get("status") or "").strip().lower() == "defeated":
+                    _dn_pre = str(_ce_pre.get("name") or "").strip().lower()
+                    if _dn_pre:
+                        _dead_pre_set.add(_dn_pre)
+    _enemies_defeated_count_pre = len(_dead_pre_set)
+
+    from mechanics.narrative.quests.prologue_compiler import is_prologue_quest as _is_pro_q_pre
+
+    _camp_phase_pre = ""
+    if isinstance(session, dict):
+        _camp_phase_pre = str(
+            session.get("campaign_phase")
+            or ((session.get("extra") or {}).get("campaign_phase") if isinstance(session.get("extra"), dict) else "")
+            or ""
+        ).strip().lower()
+    _story_q_pre = getattr(ctx, "story_quest", None) if ctx is not None else None
+    _is_prologue_ctx = bool(_camp_phase_pre == "prologue" or _is_pro_q_pre(_story_q_pre))
+    _has_prologue_beat = bool(
+        _is_prologue_ctx
+        and (
+            _quest_beat_flags_pre["has_payoff"]
+            or _quest_beat_flags_pre["has_closure"]
+            or (
+                isinstance(pre_quest_res, dict)
+                and (pre_quest_res.get("staged_advances") or pre_quest_res.get("completed_sub_quests"))
+            )
+        )
+    )
+    _is_chapter_climax_pre = bool(
+        (isinstance(pre_quest_res, dict) and pre_quest_res.get("chapter_climax"))
+        or (
+            isinstance(session, dict)
+            and isinstance(session.get("_active_quest_encounter"), dict)
+            and session["_active_quest_encounter"].get("is_climax_boss")
+        )
+        or any(
+            isinstance(_act_m, dict) and (_act_m.get("is_climax_action") or _act_m.get("rush_climax"))
+            for _act_m in (actions or ())
+        )
+        or "[CHAPTER WRAP-UP PAYOFF]" in _all_q_dir_txt_pre
+        or "[MANDATORY CHAPTER CLIMAX RESOLUTION]" in _all_q_dir_txt_pre
+        or "[MANDATORY PYRRHIC CLIMAX RESOLUTION]" in _all_q_dir_txt_pre
+    )
+    _is_campaign_ending_pre = bool(
+        (isinstance(session, dict) and session.get("epilogue_ready"))
+        or _camp_phase_pre == "epilogue"
+        or "[MANDATORY CAMPAIGN EPILOGUE RESOLUTION]" in _all_q_dir_txt_pre
+    )
+    _is_major_milestone_pre = bool(
+        not _in_desire_room
+        and not _in_combat_sim
+        and (_has_prologue_beat or _is_chapter_climax_pre or _is_campaign_ending_pre)
+    )
+
     return PreTurnState(
         _anom_domain_res=_anom_domain_res,
         _in_aftercare_for_core=_in_aftercare_for_core,
@@ -5926,4 +6014,9 @@ def _run_pre_turn_phase_impl(
         seasonal_mechanics_ctx=dict(_sc_pre) if isinstance(_sc_pre, dict) else {},
         active_realm_id=str(_curr_realm_cal or ""),
         academic_scene_result=_academic_scene_result,
+        tension_register=_tension_register_pre,
+        is_desire_setup=_is_desire_setup_pre,
+        quest_beat_flags=_quest_beat_flags_pre,
+        enemies_defeated_count=_enemies_defeated_count_pre,
+        is_major_milestone=_is_major_milestone_pre,
     )

@@ -3282,6 +3282,7 @@ async def _resolve_action_inner(
         dyn_limit = 6 if has_dialogue else 4
         built_hist = game_engine.push_history(raw_hist_pre, history_entry, limit=dyn_limit)
         _epoch_to_save = outcome.pop("_prompt_epoch", None) if isinstance(outcome, dict) else None
+        _beat_inputs_to_save = outcome.pop("_beat_inputs", None) if isinstance(outcome, dict) else None
         _pending_cal_obs = outcome.pop("_pending_calendar_last_observed", None) if isinstance(outcome, dict) else None
         _pending_toast_raw = outcome.pop("_pending_season_arrival_toast", None) if isinstance(outcome, dict) else None
         _pending_disc_omens = outcome.pop("_pending_discovered_omens", None) if isinstance(outcome, dict) else None
@@ -3349,6 +3350,7 @@ async def _resolve_action_inner(
             "event_pity_counter": float((f_sess or {}).get("event_pity_counter") or 0.0),
             "rumor_pity_counter": float((f_sess or {}).get("rumor_pity_counter") or 0.0),
             "minor_event_pity_counter": float((f_sess or {}).get("minor_event_pity_counter") or 0.0),
+            "beat_inputs": dict(_beat_inputs_to_save) if isinstance(_beat_inputs_to_save, dict) else {},
         }
         if outcome.get("_chapter_bridge_directive"):
             snapshot["chapter_bridge_directive"] = outcome["_chapter_bridge_directive"]
