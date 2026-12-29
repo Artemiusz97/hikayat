@@ -115,6 +115,205 @@ def _clean_tag(tag: str) -> str:
     return t.lower()
 
 
+_ENEMY_JSON_TAG_RE = re.compile(r"\[[A-Z0-9_]*_JSON\](?:\s*\{[^}]*\})?", re.IGNORECASE)
+_ENEMY_STAT_TOKEN_RE = re.compile(
+    r"\b(?:ATK|MATK|DT|MDT|M\.?DT|AP|DC|DMG|DEF|EVA|ACC|CRIT|HP|MP)\s*(?:[:=+\-]\s*)?-?\d+(?:\.\d+)?%?(?:\s*/\s*\d+)?"
+    r"|\b-?\d+(?:\.\d+)?\s*(?:ATK|MATK|DT|MDT|M\.?DT|AP|DC|HP|MP)\b"
+    r"|[+-]?\d+(?:\.\d+)?%",
+    re.IGNORECASE,
+)
+
+_COMBAT_ENEMY_STRUCTURED_KEYS = frozenset({
+    "physiology",
+    "body_plan",
+    "gear_mode",
+    "appearance_cue",
+    "visible_gear",
+    "affixes",
+    "localized_affixes",
+    "species_id",
+    "lineage_id",
+    "npc_identity",
+})
+
+_CONSTRUCT_BODY_PLANS = frozenset({"hover_sphere", "turret", "geometric"})
+_CONSTRUCT_LINEAGES = frozenset({"robot", "construct"})
+_HUMANOID_BODY_PLANS = frozenset({"humanoid", "winged_humanoid", "amorphous_humanoid"})
+
+_BODY_PLAN_EXTRA_TAGS = {
+    "winged_humanoid": "wings",
+    "amorphous_humanoid": "amorphous",
+    "quadruped": "quadruped, beast",
+    "arachnid": "spider, arachnid",
+    "draconic": "dragon",
+    "swarm": "swarm, multiple creatures",
+    "blob": "slime",
+    "hulking_mass": "giant creature",
+}
+
+_AFFIX_ELEMENT_AURA_TAGS = {
+    "fire": "fire aura, glowing embers, flames",
+    "ice": "frost aura, ice crystals, freezing mist",
+    "electric": "lightning aura, electric sparks, crackling electricity",
+    "bio": "toxic aura, green poison mist, glowing acid",
+    "dark": "dark aura, shadow wisps, purple shadows",
+    "holy": "golden aura, holy light, glowing sigils",
+    "arcane": "arcane aura, glowing magic runes, violet energy",
+    "psychic": "psychic aura, glowing distortion, static shimmer",
+    "water": "water aura, swirling mist, cooling vapor",
+    "wind": "wind aura, swirling gale, floating debris",
+    "earth": "earth aura, mineralized armor, stone fragments",
+    "explosive": "volatile sparks, smoke, glowing embers",
+}
+
+_SPECIAL_AFFIX_AURA_TAGS = {
+    "berserking": "berserk aura, red eyes",
+    "armored-plated": "heavy armor plates, reinforced plating",
+    "thorns-carapace": "spiked armor, jagged spines",
+    "chem-frenzied": "combat stim glow, frantic expression",
+    "regenerating": "faint healing glow",
+    "phasing": "afterimage, translucent flicker",
+    "vampiric": "crimson aura, dark mist",
+}
+
+
+def _sanitize_enemy_prompt_text(raw: Any, *, taboo_rule: str = "", strip_stats: bool = True) -> str:
+    """Strip internal JSON tags, taboo phrases, and (optionally) numeric stat/percent tokens."""
+    if not isinstance(raw, str):
+        return ""
+    text = raw.strip()
+    if not text:
+        return ""
+    if taboo_rule and len(taboo_rule) >= 4:
+        text = re.sub(re.escape(taboo_rule), "", text, flags=re.IGNORECASE)
+    text = _ENEMY_JSON_TAG_RE.sub("", text)
+    if strip_stats:
+        text = _ENEMY_STAT_TOKEN_RE.sub("", text)
+    text = re.sub(r"\s*,\s*,+", ", ", text)
+    text = re.sub(r"\s+", " ", text).strip(" ,;:-—.")
+    return text
+
+
+def _build_combat_enemy_prompt_parts(enemy: Any) -> Tuple[str, str, str, str]:
+    """Return `(subject_tags, visual_tags, gear_tags, aura_tags)` from a 5-pillar enemy dict."""
+    if not isinstance(enemy, Mapping):
+        raw_name = _clean_tag(_sanitize_enemy_prompt_text(str(enemy), strip_stats=False))
+        return "1monster, combat scene, battle stance", f"{raw_name}, glowing eyes, aggressive expression, action pose", "", ""
+
+    taboo_raw = enemy.get("taboo_rule")
+    if not taboo_raw and isinstance(enemy.get("taboo"), Mapping):
+        taboo_raw = enemy["taboo"].get("taboo_rule")
+    taboo_rule = str(taboo_raw or "").strip()
+
+    is_structured = any(k in enemy for k in _COMBAT_ENEMY_STRUCTURED_KEYS)
+    phys = enemy.get("physiology") if isinstance(enemy.get("physiology"), Mapping) else {}
+    body_plan = str(phys.get("body_plan") or enemy.get("body_plan") or "").strip().lower()
+    lineage = str(phys.get("lineage") or enemy.get("lineage_id") or "").strip().lower()
+    gear_mode = str(enemy.get("gear_mode") or "").strip().lower()
+    npc_id = enemy.get("npc_identity") if isinstance(enemy.get("npc_identity"), Mapping) else {}
+    gender_raw = str(npc_id.get("gender") or enemy.get("gender") or "").strip().lower()
+
+    raw_cats = enemy.get("categories") or enemy.get("category") or ()
+    if isinstance(raw_cats, str):
+        categories = {raw_cats.strip().lower()} if raw_cats.strip() else set()
+    elif isinstance(raw_cats, (list, tuple, set, frozenset)):
+        categories = {str(c).strip().lower() for c in raw_cats if str(c).strip()}
+    else:
+        categories = set()
+
+    e_name_clean = _sanitize_enemy_prompt_text(str(enemy.get("name") or "Enemy"), taboo_rule=taboo_rule, strip_stats=False)
+    species_label_clean = _sanitize_enemy_prompt_text(str(enemy.get("species_label") or ""), taboo_rule=taboo_rule)
+    e_species = _clean_tag(
+        species_label_clean
+        or e_name_clean.replace("Warrior", "").replace("Scout", "").replace("Leader", "")
+    )
+    name_probe = f"{e_name_clean} {enemy.get('species_id') or ''} {species_label_clean}".lower()
+
+    # 1. Chassis-accurate subject tags (constructs checked before humanoid for humanoid robots/automatons).
+    if (
+        body_plan in _CONSTRUCT_BODY_PLANS
+        or lineage in _CONSTRUCT_LINEAGES
+        or bool(categories & {"robot", "construct", "mech", "drone"})
+    ):
+        if body_plan == "hover_sphere" or "drone" in name_probe:
+            subject_base = "drone, robot"
+        elif body_plan == "turret" or "mech" in name_probe or lineage == "construct":
+            subject_base = "mecha, robot"
+        else:
+            subject_base = "robot, mecha"
+        subject_tags = f"{subject_base}, combat scene, battle stance"
+    elif body_plan in _HUMANOID_BODY_PLANS:
+        if gender_raw in ("female", "f", "woman", "girl"):
+            subj = "1girl"
+        elif gender_raw in ("male", "m", "man", "boy"):
+            subj = "1boy"
+        else:
+            subj = "1person"
+        extra_bp = _BODY_PLAN_EXTRA_TAGS.get(body_plan, "")
+        subject_tags = _join_tags(subj, extra_bp, "combat scene, battle stance")
+    elif body_plan or lineage or categories:
+        extra_bp = _BODY_PLAN_EXTRA_TAGS.get(body_plan, "")
+        subject_tags = _join_tags("1monster, creature", extra_bp, "combat scene, battle stance")
+    else:
+        subject_tags = "1monster, combat scene, battle stance"
+
+    # 2. Qualitative appearance traits (fallback glowing eyes only for legacy minimal dicts).
+    app_cue_raw = _sanitize_enemy_prompt_text(enemy.get("appearance_cue"), taboo_rule=taboo_rule)
+    cue_tokens = [
+        _clean_tag(tok)
+        for tok in re.split(r"[,;\u2014]+", app_cue_raw)
+        if _clean_tag(tok)
+    ]
+    if cue_tokens:
+        visual_tags = _join_tags(e_species, *cue_tokens, "aggressive expression, action pose")
+    elif not is_structured:
+        visual_tags = _join_tags(e_species, "glowing eyes, aggressive expression, action pose")
+    else:
+        visual_tags = _join_tags(e_species, "aggressive expression, action pose")
+
+    # 3. Visible gear tags strictly for armed/hybrid foes (omit weapon tags on anatomical beasts).
+    gear_parts: List[str] = []
+    if gear_mode in ("armed", "hybrid"):
+        vg = enemy.get("visible_gear") if isinstance(enemy.get("visible_gear"), Mapping) else {}
+        weapon_t = _clean_tag(_sanitize_enemy_prompt_text(vg.get("weapon"), taboo_rule=taboo_rule))
+        offhand_t = _clean_tag(_sanitize_enemy_prompt_text(vg.get("offhand"), taboo_rule=taboo_rule))
+        armor_t = _clean_tag(_sanitize_enemy_prompt_text(vg.get("armor"), taboo_rule=taboo_rule))
+        if weapon_t:
+            gear_parts.append(f"holding {weapon_t}")
+        if offhand_t:
+            gear_parts.append(f"holding {offhand_t}")
+        if armor_t:
+            gear_parts.append(f"wearing {armor_t}")
+    gear_tags = _join_tags(*gear_parts)
+
+    # 4. Elemental and special affix aura tags.
+    aura_parts: List[str] = []
+    raw_affixes = enemy.get("affixes") or enemy.get("localized_affixes") or ()
+    if isinstance(raw_affixes, str):
+        raw_affixes = (raw_affixes,)
+    if raw_affixes:
+        try:
+            from mechanics.enemies.catalog import get_affix as _get_enemy_affix
+        except Exception:
+            _get_enemy_affix = None
+        for raw_a in raw_affixes:
+            tok = str(raw_a or "").strip()
+            if not tok:
+                continue
+            aff_entry = _get_enemy_affix(tok) if _get_enemy_affix is not None else None
+            elem_key = ""
+            aff_id_low = tok.lower()
+            if isinstance(aff_entry, Mapping):
+                elem_key = str(aff_entry.get("element") or "").strip().lower()
+                aff_id_low = str(aff_entry.get("affix_id") or tok).strip().lower()
+            if elem_key and elem_key in _AFFIX_ELEMENT_AURA_TAGS:
+                aura_parts.append(_AFFIX_ELEMENT_AURA_TAGS[elem_key])
+            if aff_id_low in _SPECIAL_AFFIX_AURA_TAGS:
+                aura_parts.append(_SPECIAL_AFFIX_AURA_TAGS[aff_id_low])
+    aura_tags = _join_tags(*aura_parts)
+    return subject_tags, visual_tags, gear_tags, aura_tags
+
+
 def _join_tags(*parts: Any) -> str:
     """Joins non-empty tag strings with comma separators without duplicates."""
     clean_parts: List[str] = []
@@ -1969,11 +2168,10 @@ def compose_turn_image_prompt(
     check = action.get("check")
     check_tier = getattr(check, "tier", None) or (check.get("tier") if isinstance(check, dict) else None) or action.get("tier", "")
 
-    # Combat Check (Monster / Enemy Confrontation)
+    # Combat Check (5-pillar chassis-accurate confrontation)
     if nearby_enemies:
         enemy = nearby_enemies[0]
-        e_name = enemy.get("name", "Enemy") if isinstance(enemy, dict) else str(enemy)
-        e_species = _clean_tag(e_name.replace("Warrior", "").replace("Scout", "").replace("Leader", ""))
+        subject_tags, visual_tags, gear_tags, aura_tags = _build_combat_enemy_prompt_parts(enemy)
         combat_camera = "dynamic combat angle, medium shot, action camera, dramatic depth of field, key visual"
         pact_cast_tags_str = ""
         if isinstance(action, dict) and (action.get("is_pact_skill") or str(action.get("spell_id") or "").startswith("pact_")):
@@ -1994,9 +2192,10 @@ def compose_turn_image_prompt(
         combat_prompt = _join_tags(
             BASE_QUALITY_TOKENS,
             style_tags,
-            "1monster, combat scene, battle stance",
-            f"{e_species}, glowing eyes, aggressive expression, snarling",
-            "wielding weapon, action pose",
+            subject_tags,
+            visual_tags,
+            gear_tags,
+            aura_tags,
             pact_cast_tags_str,
             combat_camera,
             environment_tags
