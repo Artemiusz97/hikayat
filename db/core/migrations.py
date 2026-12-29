@@ -1296,6 +1296,53 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
+SCHEMA_MIGRATIONS.append(
+    (
+        82,
+        "add_bestiary_codex_tables_v82",
+        [
+            """CREATE TABLE IF NOT EXISTS session_bestiary_records (
+                session_id                  INTEGER NOT NULL,
+                species_id                  TEXT NOT NULL,
+                genre_family                TEXT NOT NULL DEFAULT 'fantasy',
+                unlock_stage                TEXT NOT NULL DEFAULT 'sighted',
+                times_sighted               INTEGER NOT NULL DEFAULT 1,
+                times_defeated              INTEGER NOT NULL DEFAULT 0,
+                times_pacified              INTEGER NOT NULL DEFAULT 0,
+                highest_tier_seen           INTEGER NOT NULL DEFAULT 1,
+                first_turn                  INTEGER NOT NULL DEFAULT 0,
+                turn_updated                INTEGER NOT NULL DEFAULT 0,
+                discovered_weaknesses_json  TEXT NOT NULL DEFAULT '[]',
+                discovered_resistances_json TEXT NOT NULL DEFAULT '[]',
+                discovered_immunities_json  TEXT NOT NULL DEFAULT '[]',
+                discovered_moves_json       TEXT NOT NULL DEFAULT '[]',
+                stage_history_json          TEXT NOT NULL DEFAULT '[]',
+                PRIMARY KEY (session_id, species_id)
+            )""",
+            """CREATE TABLE IF NOT EXISTS user_bestiary_codex (
+                user_id                     INTEGER NOT NULL,
+                species_id                  TEXT NOT NULL,
+                genre_family                TEXT NOT NULL DEFAULT 'fantasy',
+                unlock_stage                TEXT NOT NULL DEFAULT 'sighted',
+                times_sighted               INTEGER NOT NULL DEFAULT 1,
+                times_defeated              INTEGER NOT NULL DEFAULT 0,
+                times_pacified              INTEGER NOT NULL DEFAULT 0,
+                highest_tier_seen           INTEGER NOT NULL DEFAULT 1,
+                discovered_weaknesses_json  TEXT NOT NULL DEFAULT '[]',
+                discovered_resistances_json TEXT NOT NULL DEFAULT '[]',
+                discovered_immunities_json  TEXT NOT NULL DEFAULT '[]',
+                discovered_moves_json       TEXT NOT NULL DEFAULT '[]',
+                first_discovered_at         REAL NOT NULL DEFAULT 0,
+                updated_at                  REAL NOT NULL DEFAULT 0,
+                first_session_id            INTEGER DEFAULT NULL,
+                first_turn                  INTEGER DEFAULT NULL,
+                PRIMARY KEY (user_id, species_id)
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_user_bestiary_codex_uid ON user_bestiary_codex(user_id)",
+        ],
+    )
+)
+
 CURRENT_SCHEMA_VERSION: int = SCHEMA_MIGRATIONS[-1][0]
 
 

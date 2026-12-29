@@ -1884,6 +1884,7 @@ def reset_session_for_opening_retry(session_id: int, user_id: int = 0) -> None:
         extra_dict.pop("anomaly_field_log", None)
         extra_dict.pop("retired_folklore_ids", None)
         extra_dict.pop("folklore_cooldowns", None)
+        extra_dict.pop("singular_folklore_states", None)
         extra_dict.pop("contained_anomalies_log", None)
         extra_dict.pop("anomalous_vault_log", None)
         extra_dict.pop("anomalous_vault_requisitions", None)
@@ -2056,11 +2057,17 @@ def rollback_session_normalized_state_after_turn(
             "festival_dms_deleted": 0,
             "birthday_gifts_deleted": 0,
             "academic_events_deleted": 0,
+            "bestiary_deleted": 0,
+            "bestiary_restored": 0,
         }
     import mechanics.social.relationships.relationship_graph as rg
     from mechanics.intimacy.ledger import delete_intimate_events_after_turn
     from ..world.world_events import rollback_world_events_after_turn
-    from ..dossiers import rollback_quest_dossiers_after_turn, rollback_session_anomaly_logs_after_turn
+    from ..dossiers import (
+        rollback_quest_dossiers_after_turn,
+        rollback_session_anomaly_logs_after_turn,
+        rollback_session_bestiary_after_turn,
+    )
     from .memory import MAX_ROLLING_DIGEST_BULLETS, rebuild_session_digests_fts
     from ..social import rollback_actor_physical_state_after_turn
     from ..social.social_pacing import rollback_social_pacing_state_after_turn
@@ -2082,6 +2089,7 @@ def rollback_session_normalized_state_after_turn(
         we_res = rollback_world_events_after_turn(session_id, t_num, conn=conn)
         dos_res = rollback_quest_dossiers_after_turn(session_id, t_num, conn=conn)
         rollback_session_anomaly_logs_after_turn(session_id, t_num, conn=conn)
+        bestiary_rb = rollback_session_bestiary_after_turn(session_id, t_num, conn=conn)
         ties_cnt = rg.rollback_ties_after_turn(session_id, t_num, conn=conn)
         phys_res = rollback_actor_physical_state_after_turn(session_id, t_num, conn=conn)
         soc_pacing_res = rollback_social_pacing_state_after_turn(session_id, t_num, conn=conn)
@@ -2971,6 +2979,8 @@ def rollback_session_normalized_state_after_turn(
         "festival_dms_deleted": festival_dms_deleted,
         "birthday_gifts_deleted": birthday_gifts_deleted,
         "academic_events_deleted": simple_counts.get("academic_events_deleted", 0),
+        "bestiary_deleted": bestiary_rb.get("bestiary_deleted", 0),
+        "bestiary_restored": bestiary_rb.get("bestiary_restored", 0),
     }
 
 

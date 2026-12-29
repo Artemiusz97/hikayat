@@ -62,6 +62,7 @@ GLOBAL_TABLES: frozenset[str] = frozenset({
     "procedural_spells",
     "adventure_saves",
     "user_folklore_codex",
+    "user_bestiary_codex",
     "user_patron_compendium",
     "schema_migrations",
 })
@@ -281,6 +282,12 @@ SESSION_TABLE_REGISTRY: tuple[SessionTableSpec, ...] = (
         name="session_anomaly_records",
         rollback_mode="handler",
         rollback_handler="db.dossiers.rollback_session_anomaly_logs_after_turn",
+    ),
+    SessionTableSpec(
+        name="session_bestiary_records",
+        include_in_save_slot=True,
+        rollback_mode="handler",
+        rollback_handler="db.dossiers.bestiary.rollback_session_bestiary_after_turn",
     ),
     SessionTableSpec(
         name="player_properties",

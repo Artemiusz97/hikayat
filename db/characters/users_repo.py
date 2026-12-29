@@ -503,6 +503,7 @@ def delete_user_account(user_id: int) -> dict[str, Any]:
         conn.execute("DELETE FROM characters WHERE user_id = ?", (uid,))
         conn.execute("DELETE FROM user_settings WHERE user_id = ?", (uid,))
         conn.execute("DELETE FROM user_folklore_codex WHERE user_id = ?", (uid,))
+        conn.execute("DELETE FROM user_bestiary_codex WHERE user_id = ?", (uid,))
         conn.execute("DELETE FROM user_patron_compendium WHERE user_id = ?", (uid,))
         cur = conn.execute("DELETE FROM users WHERE id = ?", (uid,))
         deleted = cur.rowcount > 0
@@ -533,6 +534,7 @@ def prune_abandoned_guests(max_age_days: int = 7) -> int:
                  AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.host_user_id = u.id)
                  AND NOT EXISTS (SELECT 1 FROM inventory i WHERE i.user_id = u.id)
                  AND NOT EXISTS (SELECT 1 FROM user_folklore_codex fc WHERE fc.user_id = u.id)
+                 AND NOT EXISTS (SELECT 1 FROM user_bestiary_codex bc WHERE bc.user_id = u.id)
                  AND NOT EXISTS (SELECT 1 FROM user_patron_compendium pc WHERE pc.user_id = u.id)""",
             (cutoff, cutoff),
         ).fetchall()
