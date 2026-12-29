@@ -379,8 +379,22 @@ def _build_player_actions_text(actions: list, session: dict | None = None) -> st
         tier = getattr(check_obj, "tier", None) if check_obj else (check_obj.get("tier") if isinstance(check_obj, dict) else "success")
         chance = getattr(check_obj, "chance", 100) if check_obj else (check_obj.get("chance", 100) if isinstance(check_obj, dict) else 100)
 
+        c_name_act = (a.get("char") or {}).get("name") if isinstance(a.get("char"), dict) and (a.get("char") or {}).get("name") else "the protagonist"
+
         if stat in ("NONE", "FREE") or check_obj is None or (chance == 100 and tier == "success"):
             tier_directive = "Free Action / Standard Choice (Clean execution, no roll check needed)"
+
+        elif tier == "partial_success":
+            if _is_social_or_non_combat_action(a, session):
+                tier_directive = (
+                    "Pyrrhic Success (FAIL FORWARD: The character achieves the immediate goal, but at a real social, time, or composure cost — never block progress). "
+                    "Follow any [OUTCOME & FRICTION] directive qualitatively in `@@OUTCOME` without inflicting physical injury or writing numeric digits or stat tags."
+                )
+            else:
+                tier_directive = (
+                    "Pyrrhic Success (FAIL FORWARD: The character achieves the immediate goal at a tangible cost such as a minor scrape, mana strain, suspicion rise, or time delay — never block progress). "
+                    "Follow any [OUTCOME & FRICTION] directive qualitatively in `@@OUTCOME` (server deducts any unified hazard or strain cost automatically; never write numeric digits or stat tags)."
+                )
 
         elif tier == "crit_fail":
 
@@ -391,19 +405,10 @@ def _build_player_actions_text(actions: list, session: dict | None = None) -> st
                     f"Express failure through sharp conversational awkwardness, NPC suspicion or walking away, clue complications, or social friction in `@@OUTCOME` (affinity/reputation changes are resolved server-side; never output JSON fields)."
                 )
             else:
-                from mechanics.system.skill_check import calculate_hazard_damage
-
-                req = getattr(a["check"], "requirement", 10)
-
-                hazard_dmg = calculate_hazard_damage(req, tier, a["char"].get("max_hp", 100))
-
                 tier_directive = (
-
-                    f"Critical Failure (FAIL FORWARD: Catastrophic disaster, major trap trigger, or sudden ambush that flips scene stakes). "
-
-                    f"[MANDATORY HAZARD MATH]: If a physical trap or hazard hits {a['char']['name']}, it MUST deal exactly {hazard_dmg} damage! "
-                    f"(Server applies this HP loss automatically; depict the physical impact qualitatively in `@@OUTCOME` without writing numeric digits in prose.)"
-
+                    "Critical Failure (FAIL FORWARD: Catastrophic disaster, major trap trigger, or sudden ambush that flips scene stakes). "
+                    f"[HAZARD CONSEQUENCE]: If a physical hazard or mishap strikes {c_name_act}, the server deducts the severe trauma automatically; "
+                    "depict the physical impact qualitatively in `@@OUTCOME` without writing numeric digits or stat tags."
                 )
 
         elif tier == "fail":
@@ -415,19 +420,10 @@ def _build_player_actions_text(actions: list, session: dict | None = None) -> st
                     f"Express failure through conversational awkwardness, defensive NPC reactions, clue ambiguity, or social friction in `@@OUTCOME` (affinity deltas are resolved server-side; never output JSON fields)."
                 )
             else:
-                from mechanics.system.skill_check import calculate_hazard_damage
-
-                req = getattr(a["check"], "requirement", 10)
-
-                hazard_dmg = calculate_hazard_damage(req, tier, a["char"].get("max_hp", 100))
-
                 tier_directive = (
-
-                    f"Failure (FAIL FORWARD: Suffer a complication, escalation, or success-at-a-cost; keep momentum moving!). "
-
-                    f"[MANDATORY HAZARD MATH]: If a physical trap or hazard hits {a['char']['name']}, it MUST deal exactly {hazard_dmg} damage! "
-                    f"(Server applies this HP loss automatically; depict the physical impact qualitatively in `@@OUTCOME` without writing numeric digits in prose.)"
-
+                    "Failure (FAIL FORWARD: Suffer a complication, escalation, or success-at-a-cost; keep momentum moving!). "
+                    f"[HAZARD CONSEQUENCE]: If a physical hazard or mishap strikes {c_name_act}, the server deducts the sharp injury automatically; "
+                    "depict the physical impact qualitatively in `@@OUTCOME` without writing numeric digits or stat tags."
                 )
 
         elif tier == "crit_success":
