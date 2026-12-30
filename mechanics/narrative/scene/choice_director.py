@@ -465,6 +465,20 @@ def _select_synergy_items(
     return [name for _, _, name in ranked[:eff_max]]
 
 
+def _has_nonzero_damage(raw: Any) -> bool:
+    if raw is None or isinstance(raw, bool):
+        return False
+    if isinstance(raw, (int, float)):
+        return float(raw) > 0.0
+    if isinstance(raw, str):
+        cleaned = raw.strip().lower()
+        if cleaned in ("", "0", "0.0", "none", "null", "false"):
+            return False
+        parsed = _safe_float(cleaned, None)
+        return (parsed > 0.0) if parsed is not None else True
+    return False
+
+
 def _select_utility_spell(spells: Sequence[Any] | None) -> str:
     if not spells:
         return ""
@@ -484,9 +498,9 @@ def _select_utility_spell(spells: Sequence[Any] | None) -> str:
             tags = _collect_string_tags(spell)
             explicit_utility = bool(spell.get("is_utility") or spell.get("non_combat"))
             explicit_combat = bool(spell.get("is_combat") or spell.get("combat_only"))
-            dmg_val = _safe_float(spell.get("damage"), 0.0) or 0.0
-            base_dmg_val = _safe_float(spell.get("base_damage"), 0.0) or 0.0
-            has_damage = (dmg_val > 0.0) or (base_dmg_val > 0.0)
+            has_damage = _has_nonzero_damage(spell.get("damage")) or _has_nonzero_damage(
+                spell.get("base_damage")
+            )
         else:
             continue
 
@@ -875,6 +889,11 @@ def should_surface_dialogue_utility(
         return True
 
     # 4. Contextual thresholds for server-stamped utilities.
+    if flags["convince_stay"] and not in_stage_1:
+        return False
+    if flags["walk_along"] and not (is_warm_wrapup or is_private_meetup):
+        return False
+
     safe_score = _safe_int(score, 0)
     safe_vibe = _safe_int(vibe_score, 0)
     safe_turns = _safe_int(dialogue_turns_with_partner, 0)

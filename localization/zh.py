@@ -152,7 +152,6 @@ DIALOGUE_EXIT_PHRASES = (
 
 DIALOGUE_INIT_PREFIXES = (
     "与同伴交谈：",
-    "与",
     "上前交谈", "走近交谈", "打招呼", "询问", "走近并交谈", "商讨", "拜访", "搭话"
 )
 
