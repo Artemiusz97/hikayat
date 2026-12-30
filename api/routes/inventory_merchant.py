@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import uuid
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
+
+log = logging.getLogger(__name__)
 
 _PHONE_MERCHANT_TYPES = frozenset({"online_general", "online_delivery", "school_mart"})
 _PHONE_NODE_ID = "__phone__"
@@ -2376,11 +2379,96 @@ def _enforce_spatial_for_mutation(
             detail=localization.get_merchant_ui_label("closed_mutating_rejected", ui_lang),
         )
     if not vendor.is_open:
+        if str(vendor.closed_reason or "").strip().lower() in (
+            "faction_access_denied",
+            "faction_restricted",
+            "faction_blacklist",
+            "blacklisted",
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail=vendor.closed_message or "Access denied to this faction store.",
+            )
         raise HTTPException(
             status_code=400,
             detail=vendor.closed_message or localization.get_merchant_ui_label("closed_mutating_rejected", ui_lang),
         )
     return vendor
+
+
+def _vendor_scoped_session(
+    session: dict[str, Any],
+    vendor: VendorDescriptor | None,
+    *,
+    is_phone_shop: bool = False,
+) -> dict[str, Any]:
+    """Return a shallow session copy whose `merchant` strictly matches `vendor` (prevents stale QM bleed)."""
+    scoped = dict(session)
+    m = dict(session.get("merchant") or {})
+    if is_phone_shop:
+        m["is_phone_shop"] = True
+        m["is_faction_quartermaster"] = False
+        m.pop("quartermaster_faction_arch", None)
+    elif vendor is not None and vendor.vendor_kind == "quartermaster":
+        m["is_phone_shop"] = False
+        m["is_faction_quartermaster"] = True
+        if vendor.faction_archetype:
+            m["quartermaster_faction_arch"] = vendor.faction_archetype
+        else:
+            m.pop("quartermaster_faction_arch", None)
+        m["active_vendor_key"] = vendor.vendor_key
+        m["active_store_key"] = vendor.vendor_key
+    else:
+        m["is_phone_shop"] = False
+        m["is_faction_quartermaster"] = False
+        m.pop("quartermaster_faction_arch", None)
+        if vendor is not None:
+            m["active_vendor_key"] = vendor.vendor_key
+            m["active_store_key"] = vendor.vendor_key
+        else:
+            m.pop("active_vendor_key", None)
+            m.pop("active_store_key", None)
+    scoped["merchant"] = m
+    return scoped
+
+
+def _effective_haggle_state(shop_row: dict[str, Any] | None, cur_day: int) -> tuple[int, int, bool]:
+    """Return `(attempts, discount_pct, locked_today)` scoped strictly to `pricing_meta['haggle_day']` (fallback `restock_day`)."""
+    if shop_row is None:
+        return 0, 0, False
+    pmeta = shop_row.get("pricing_meta") if isinstance(shop_row.get("pricing_meta"), dict) else {}
+    h_day_raw = pmeta.get("haggle_day")
+    if h_day_raw is not None:
+        try:
+            h_day = int(h_day_raw)
+        except (TypeError, ValueError):
+            h_day = 0
+    else:
+        h_day = int(shop_row.get("restock_day") or 0)
+    if h_day != int(cur_day):
+        return 0, 0, False
+    return (
+        int(shop_row.get("haggle_attempts") or 0),
+        int(shop_row.get("haggle_discount_pct") or 0),
+        bool(shop_row.get("haggle_locked_today")),
+    )
+
+
+def _active_day_buyback(shop_row: dict[str, Any] | None, cur_day: int) -> list[dict[str, Any]]:
+    """Keep only Buyback entries sold on `cur_day` (survives stale `restock_day < cur_day` GET restocks)."""
+    if shop_row is None:
+        return []
+    out: list[dict[str, Any]] = []
+    for entry in (shop_row.get("buyback") or ()):
+        if not isinstance(entry, dict):
+            continue
+        try:
+            sold_day = int(entry.get("sold_day") or 0)
+        except (TypeError, ValueError):
+            sold_day = 0
+        if sold_day == int(cur_day):
+            out.append(dict(entry))
+    return out
 
 
 @router.get("/api/merchant/{session_id}")
@@ -2475,7 +2563,8 @@ async def get_merchant_shop(
         loc=loc,
         node=current_node,
     )
-    pre_shop_ctx = await adb(get_anomalous_shop_faction_context, session, loc, is_phone_shop, user_id)
+    scoped_session = _vendor_scoped_session(session, vendor, is_phone_shop=is_phone_shop)
+    pre_shop_ctx = await adb(get_anomalous_shop_faction_context, scoped_session, loc, is_phone_shop, user_id)
     if not pre_shop_ctx.get("allowed", True):
         raise HTTPException(status_code=403, detail=pre_shop_ctx.get("access_denied_reason") or "Access denied to this faction store.")
 
@@ -2562,7 +2651,7 @@ async def get_merchant_shop(
                 "party": party,
                 "merchant_name": restock_name,
                 "merchant_description": str(arch_meta.get("intro_template") or ""),
-                "session": session,
+                "session": scoped_session,
                 "is_phone_shop": is_phone_shop,
                 "merchant_type": m_type,
                 "commerce_tier": vendor.commerce_tier if vendor is not None else None,
@@ -2601,7 +2690,16 @@ async def get_merchant_shop(
                 )
             else:
                 shop_data = await generate_merchant_shop(**gen_kwargs)
-        except Exception:
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception as exc:
+            log.warning(
+                "Shop generation fallback triggered (session=%s, node=%s, vendor=%s): %s",
+                session_id,
+                storage_node_id,
+                active_vendor_key,
+                exc,
+            )
             shop_data = {
                 "intro_narrative": str(arch_meta.get("intro_template") or "Browse wares and trade gear."),
                 "stock": [
@@ -2613,8 +2711,8 @@ async def get_merchant_shop(
             }
 
         prev_meta = dict((shop_row or {}).get("pricing_meta") or {})
-        prev_day = int((shop_row or {}).get("restock_day") or 0)
-        is_new_day = prev_day < cur_day
+        eff_hag_att, eff_hag_disc, eff_hag_lock = _effective_haggle_state(shop_row, cur_day)
+        eff_bb_today = _active_day_buyback(shop_row, cur_day)
         pricing_meta_new = {
             **prev_meta,
             "intro_narrative": str(shop_data.get("intro_narrative") or ""),
@@ -2633,10 +2731,10 @@ async def get_merchant_shop(
             "restock_minute": cur_min,
             "festival_shop_sig": fest_shop_sig,
             "stock": new_stock,
-            "buyback": [] if is_new_day else list((shop_row or {}).get("buyback") or []),
-            "haggle_attempts": 0 if is_new_day else int((shop_row or {}).get("haggle_attempts") or 0),
-            "haggle_discount_pct": 0 if is_new_day else int((shop_row or {}).get("haggle_discount_pct") or 0),
-            "haggle_locked_today": False if is_new_day else bool((shop_row or {}).get("haggle_locked_today")),
+            "buyback": eff_bb_today,
+            "haggle_attempts": eff_hag_att,
+            "haggle_discount_pct": eff_hag_disc,
+            "haggle_locked_today": eff_hag_lock,
             "patronage_points": int((shop_row or {}).get("patronage_points") or 0),
             "pricing_meta": pricing_meta_new,
         }
@@ -2657,7 +2755,15 @@ async def get_merchant_shop(
                 return saved
 
         shop_row = await adb(_persist_restock)
-    elif not is_phone_shop and vendor is not None and not merchant_blob.get("active_vendor_key"):
+    elif (
+        not is_phone_shop
+        and vendor is not None
+        and (
+            not merchant_blob.get("active_vendor_key")
+            or str(merchant_blob.get("active_vendor_key") or "") != vendor.vendor_key
+            or bool(merchant_blob.get("is_faction_quartermaster")) != (vendor.vendor_kind == "quartermaster")
+        )
+    ):
         await adb(
             _sync_thin_merchant_mirror_sync,
             session_id,
@@ -2677,9 +2783,10 @@ async def get_merchant_shop(
     )
     eq_items = [dict(v) for v in (cur_eq_map or {}).values() if isinstance(v, dict)]
     cha_disc = compute_charisma_discount(char, {"discount_pct": 0}, equipped_items=eq_items)
-    haggle_attempts = 0 if (is_phone_shop or not caps["can_haggle"]) else int((shop_row or {}).get("haggle_attempts") or 0)
-    haggle_locked = False if (is_phone_shop or not caps["can_haggle"]) else bool((shop_row or {}).get("haggle_locked_today"))
-    haggle_disc = 0 if (is_phone_shop or not caps["can_haggle"]) else int((shop_row or {}).get("haggle_discount_pct") or 0)
+    eff_hag_att, eff_hag_disc, eff_hag_lock = _effective_haggle_state(shop_row, cur_day)
+    haggle_attempts = 0 if (is_phone_shop or not caps["can_haggle"]) else eff_hag_att
+    haggle_locked = False if (is_phone_shop or not caps["can_haggle"]) else eff_hag_lock
+    haggle_disc = 0 if (is_phone_shop or not caps["can_haggle"]) else eff_hag_disc
     loyalty_disc = int(patronage_state["buy_discount_pct"]) if caps["has_patronage"] else 0
     pat_sell_bonus = int(patronage_state["sell_bonus_pct"]) if caps["has_patronage"] else 0
     if is_phone_shop:
@@ -2764,7 +2871,7 @@ async def get_merchant_shop(
             it_dict = dict(it)
             sell_price, reject_reason, resale_meta = compute_item_resale_payout(
                 it_dict,
-                session,
+                scoped_session,
                 char,
                 vendor_archetypes=vendor_mtypes,
                 patronage_sell_bonus_pct=pat_sell_bonus,
@@ -2806,7 +2913,7 @@ async def get_merchant_shop(
             sellable.append(enriched_sell)
 
     buyback_items = (
-        _filter_buyback_for_player((shop_row or {}).get("buyback") or [], user_id, char_id)
+        _filter_buyback_for_player(_active_day_buyback(shop_row, cur_day), user_id, char_id)
         if (is_shop_open and not is_phone_shop and caps["can_buyback"])
         else []
     )
@@ -2991,6 +3098,8 @@ async def merchant_haggle(req: MerchantHaggleRequest, request: Request = None):
         char_id = int(char["id"])
         merchant_blob = dict(session.get("merchant") or {})
 
+        scoped_session = _vendor_scoped_session(session, vendor, is_phone_shop=False)
+
         def _load_haggle_inputs():
             row = _load_or_import_shop_row_sync(
                 req.session_id,
@@ -3008,17 +3117,14 @@ async def merchant_haggle(req: MerchantHaggleRequest, request: Request = None):
                 eq_map = db.call_with_supported_kwargs(db.get_equipment, canonical_id, char=char, session_id=req.session_id) or {}
                 learned = {str(s).strip() for s in (db.get_learned_spells(req.user_id, char=char, character_id=char_id, session_id=req.session_id) or ()) if str(s or "").strip()}
                 bestiary = list((db.get_session_bestiary_records(req.session_id) or {}).values())
-                shop_ctx = get_anomalous_shop_faction_context(session, spatial["loc"], False, canonical_id)
+                shop_ctx = get_anomalous_shop_faction_context(scoped_session, spatial["loc"], False, canonical_id)
             return row, clerk_aff, contacts, disc_map, eq_map, learned, bestiary, shop_ctx
 
         shop_row, clerk_aff, contacts, disc_map, eq_map, learned_spells, bestiary_records, pre_shop_ctx = await adb(_load_haggle_inputs)
         if not pre_shop_ctx.get("allowed", True):
             raise HTTPException(status_code=403, detail=pre_shop_ctx.get("access_denied_reason") or "Access denied to this faction store.")
 
-        same_day = bool(shop_row is not None and int(shop_row.get("restock_day") or 0) >= cur_day)
-        cur_attempts = int(shop_row.get("haggle_attempts") or 0) if same_day else 0
-        cur_disc = int(shop_row.get("haggle_discount_pct") or 0) if same_day else 0
-        cur_locked = bool(shop_row.get("haggle_locked_today")) if same_day else False
+        cur_attempts, cur_disc, cur_locked = _effective_haggle_state(shop_row, cur_day)
         eq_items = [dict(v) for v in (eq_map or {}).values() if isinstance(v, dict)]
         check_mode = (settings or {}).get("debug_check_mode", "off")
 
@@ -3041,7 +3147,7 @@ async def merchant_haggle(req: MerchantHaggleRequest, request: Request = None):
         def _commit_haggle() -> dict[str, Any]:
             with db.UnitOfWork():
                 new_pts = old_pts
-                new_meta = dict(old_meta)
+                new_meta = {**old_meta, "haggle_day": cur_day}
                 if caps["has_patronage"] and int(h_res["patronage_delta"] or 0) != 0:
                     new_pts, new_meta, _ = award_patronage_points(
                         old_pts,
@@ -3052,7 +3158,7 @@ async def merchant_haggle(req: MerchantHaggleRequest, request: Request = None):
                 new_pat_state = compute_patronage_state(new_pts, clerk_affinity=(clerk_aff if caps["has_clerk_synergy"] else 0))
                 new_meta = _maybe_record_milestone_memory_sync(
                     req.session_id,
-                    session,
+                    scoped_session,
                     vendor,
                     new_meta,
                     is_phone_shop=False,
@@ -3228,6 +3334,8 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
         )
         cur_fest_sig = str((cal_sig_ctx or {}).get("festival_shop_sig") or "")
 
+        scoped_session = _vendor_scoped_session(session, vendor, is_phone_shop=is_phone)
+
         def _load_buy_bundle():
             row = _load_or_import_shop_row_sync(
                 req.session_id,
@@ -3247,7 +3355,7 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
                 eq_map = db.call_with_supported_kwargs(db.get_equipment, canonical_id, char=char, session_id=req.session_id) or {}
                 learned = {str(s).strip() for s in (db.get_learned_spells(req.user_id, char=char, character_id=char_id, session_id=req.session_id) or ()) if str(s or "").strip()}
                 bestiary = list((db.get_session_bestiary_records(req.session_id) or {}).values())
-                shop_ctx = get_anomalous_shop_faction_context(session, loc, is_phone, canonical_id)
+                shop_ctx = get_anomalous_shop_faction_context(scoped_session, loc, is_phone, canonical_id)
             return row, clerk_aff, contacts, disc_map, eq_map, learned, bestiary, shop_ctx
 
         shop_row, clerk_aff, contacts, disc_map, eq_map, learned_spells, bestiary_records, pre_shop_ctx = await adb(_load_buy_bundle)
@@ -3255,6 +3363,13 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
             raise HTTPException(status_code=403, detail=pre_shop_ctx.get("access_denied_reason") or "Access denied to this faction store.")
         if pre_shop_ctx.get("shrine_daily_exhausted"):
             raise HTTPException(status_code=400, detail="Daily Sacred Shrine provisions (3/3) have been claimed today. Stock refreshes tomorrow morning.")
+        if pre_shop_ctx.get("is_monastic_free_shop"):
+            shrine_rem = int(pre_shop_ctx.get("shrine_free_remaining") or 0)
+            if qty > 1 or qty > shrine_rem:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Sacred Shrine provisions are limited to 1 per item and cannot exceed remaining daily grants ({shrine_rem} left today).",
+                )
 
         if shop_row is not None and int(shop_row.get("restock_day") or 0) <= 0:
             raise HTTPException(status_code=409, detail="Shop inventory was refreshed. Please reload the shop before purchasing.")
@@ -3385,7 +3500,8 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
 
         eq_items = [dict(v) for v in (eq_map or {}).values() if isinstance(v, dict)]
         cha_disc = compute_charisma_discount(char, {"discount_pct": 0}, equipped_items=eq_items)
-        haggle_disc = 0 if (is_phone or not caps["can_haggle"]) else int((shop_row or {}).get("haggle_discount_pct") or 0)
+        _buy_hag_att, buy_hag_disc, _buy_hag_lock = _effective_haggle_state(shop_row, cur_day)
+        haggle_disc = 0 if (is_phone or not caps["can_haggle"]) else buy_hag_disc
         loyalty_disc = int(pat_state["buy_discount_pct"]) if caps["has_patronage"] else 0
         shop_ctx = _attach_unbaked_spirit_and_pricing_ctx(
             req.session_id,
@@ -3558,7 +3674,7 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
 
         updated_char = await _get_session_character(req.user_id, req.session_id)
         eff_char = updated_char or char
-        post_shop_ctx = await adb(get_anomalous_shop_faction_context, session, loc, is_phone, req.user_id)
+        post_shop_ctx = await adb(get_anomalous_shop_faction_context, scoped_session, loc, is_phone, req.user_id)
         new_meta = dict(updated_shop.get("pricing_meta") or {})
         post_shop_ctx = _attach_unbaked_spirit_and_pricing_ctx(
             req.session_id, post_shop_ctx, new_meta, vendor=vendor, is_phone_shop=is_phone, store_mode=buy_store_mode
@@ -3700,6 +3816,8 @@ async def _execute_merchant_sell_locked(req: MerchantSellRequest, canonical_id: 
         char_id = int(char["id"])
         merchant_blob = dict(session.get("merchant") or {})
 
+        scoped_session = _vendor_scoped_session(session, vendor, is_phone_shop=False)
+
         def _load_sell_ctx():
             row = _load_or_import_shop_row_sync(
                 req.session_id, storage_node_id, vendor.vendor_key, merchant_blob, current_turn=int(session.get("turn_count") or 0)
@@ -3711,7 +3829,7 @@ async def _execute_merchant_sell_locked(req: MerchantSellRequest, canonical_id: 
             clerk_aff, _c, _d = _resolve_clerk_affinity_and_social_sync(req.session_id, char_id, vendor)
             with db.ReadUnitOfWork():
                 items = list(db.get_inventory(req.user_id, char=char, session_id=req.session_id) or ())
-                shop_ctx = get_anomalous_shop_faction_context(session, spatial["loc"], False, canonical_id)
+                shop_ctx = get_anomalous_shop_faction_context(scoped_session, spatial["loc"], False, canonical_id)
             return row, clerk_aff, items, shop_ctx
 
         shop_row, clerk_aff, items, shop_ctx = await adb(_load_sell_ctx)
@@ -3729,7 +3847,7 @@ async def _execute_merchant_sell_locked(req: MerchantSellRequest, canonical_id: 
 
         sell_price, reject_reason, resale_meta = compute_item_resale_payout(
             target_item,
-            session,
+            scoped_session,
             char,
             vendor_archetypes=vendor.merchant_types,
             patronage_sell_bonus_pct=pat_sell_bonus,
@@ -3740,8 +3858,7 @@ async def _execute_merchant_sell_locked(req: MerchantSellRequest, canonical_id: 
         if reject_reason:
             raise HTTPException(status_code=400, detail=reject_reason)
 
-        same_day = bool(shop_row is not None and int(shop_row.get("restock_day") or 0) >= cur_day)
-        existing_bb = list((shop_row or {}).get("buyback") or []) if same_day else []
+        existing_bb = _active_day_buyback(shop_row, cur_day)
         bb_entry = _make_buyback_entry(
             target_item,
             user_id=req.user_id,
@@ -3871,6 +3988,8 @@ async def _execute_merchant_sell_bulk_locked(req: MerchantSellBulkRequest, canon
         char_id = int(char["id"])
         merchant_blob = dict(session.get("merchant") or {})
 
+        scoped_session = _vendor_scoped_session(session, vendor, is_phone_shop=False)
+
         def _load_bulk_ctx():
             row = _load_or_import_shop_row_sync(
                 req.session_id, storage_node_id, vendor.vendor_key, merchant_blob, current_turn=int(session.get("turn_count") or 0)
@@ -3882,7 +4001,7 @@ async def _execute_merchant_sell_bulk_locked(req: MerchantSellBulkRequest, canon
             clerk_aff, _c, _d = _resolve_clerk_affinity_and_social_sync(req.session_id, char_id, vendor)
             with db.ReadUnitOfWork():
                 items = list(db.get_inventory(req.user_id, char=char, session_id=req.session_id) or ())
-                shop_ctx = get_anomalous_shop_faction_context(session, spatial["loc"], False, canonical_id)
+                shop_ctx = get_anomalous_shop_faction_context(scoped_session, spatial["loc"], False, canonical_id)
             return row, clerk_aff, items, shop_ctx
 
         shop_row, clerk_aff, items, shop_ctx = await adb(_load_bulk_ctx)
@@ -3904,7 +4023,7 @@ async def _execute_merchant_sell_bulk_locked(req: MerchantSellBulkRequest, canon
                 raise HTTPException(status_code=404, detail=f"Item {iid} not found in inventory")
             sell_price, reject_reason, resale_meta = compute_item_resale_payout(
                 it_obj,
-                session,
+                scoped_session,
                 char,
                 vendor_archetypes=vendor.merchant_types,
                 patronage_sell_bonus_pct=pat_sell_bonus,
@@ -3929,8 +4048,7 @@ async def _execute_merchant_sell_bulk_locked(req: MerchantSellBulkRequest, canon
             )
 
         total_gold = sum(p for _, p in payouts)
-        same_day = bool(shop_row is not None and int(shop_row.get("restock_day") or 0) >= cur_day)
-        existing_bb = list((shop_row or {}).get("buyback") or []) if same_day else []
+        existing_bb = _active_day_buyback(shop_row, cur_day)
         pruned_bb = prune_buyback_entries([*existing_bb, *bb_new], cap_per_character=BUYBACK_CAP_PER_CHARACTER)
 
         def _commit_sell_bulk():
@@ -4047,16 +4165,22 @@ async def _execute_merchant_buyback_locked(req: MerchantBuybackRequest, canonica
         char_id = int(char["id"])
         merchant_blob = dict(session.get("merchant") or {})
 
+        scoped_session = _vendor_scoped_session(session, vendor, is_phone_shop=False)
+
         def _load_bb():
             row = _load_or_import_shop_row_sync(
                 req.session_id, storage_node_id, vendor.vendor_key, merchant_blob, current_turn=int(session.get("turn_count") or 0)
             )
             clerk_aff, _c, _d = _resolve_clerk_affinity_and_social_sync(req.session_id, char_id, vendor)
-            return row, clerk_aff
+            with db.ReadUnitOfWork():
+                shop_ctx = get_anomalous_shop_faction_context(scoped_session, spatial["loc"], False, canonical_id)
+            return row, clerk_aff, shop_ctx
 
-        shop_row, clerk_aff = await adb(_load_bb)
-        same_day = bool(shop_row is not None and int(shop_row.get("restock_day") or 0) >= cur_day)
-        all_bb = [dict(e) for e in ((shop_row or {}).get("buyback") or []) if isinstance(e, dict)] if same_day else []
+        shop_row, clerk_aff, shop_ctx = await adb(_load_bb)
+        if not shop_ctx.get("allowed", True):
+            raise HTTPException(status_code=403, detail=shop_ctx.get("access_denied_reason") or "Access denied to this faction store.")
+
+        all_bb = _active_day_buyback(shop_row, cur_day)
         target_idx = next((idx for idx, e in enumerate(all_bb) if str(e.get("buyback_id") or "") == str(req.buyback_id or "").strip()), None)
         if target_idx is None:
             raise HTTPException(status_code=404, detail="Buyback item not found.")
@@ -4243,6 +4367,9 @@ async def get_merchant_workshop(
     caps = _vendor_caps(vendor, loc=loc, node=spatial["current_node"])
     merchant_blob = dict(session.get("merchant") or {})
 
+    scoped_session = _vendor_scoped_session(session, vendor, is_phone_shop=False)
+    cur_day = int(spatial["cur_day"])
+
     def _load_workshop_view() -> dict[str, Any]:
         shop_row = (
             _load_or_import_shop_row_sync(
@@ -4251,9 +4378,13 @@ async def get_merchant_workshop(
             if vendor is not None
             else None
         )
+        if shop_row is not None and vendor is not None:
+            shop_row = _check_casualty_replacement_sync(
+                session_id, storage_node_id, vendor.vendor_key, shop_row, spatial.get("clerk_row"), bool(caps["has_patronage"])
+            )
         clerk_aff, _c, _d = _resolve_clerk_affinity_and_social_sync(session_id, int(char["id"]), vendor)
         with db.ReadUnitOfWork():
-            shop_ctx = get_anomalous_shop_faction_context(session, loc, False, canonical_id)
+            shop_ctx = get_anomalous_shop_faction_context(scoped_session, loc, False, canonical_id)
             if not shop_ctx.get("allowed", True):
                 raise PermissionError(shop_ctx.get("access_denied_reason") or "Access denied to this faction store.")
             p_meta = dict((shop_row or {}).get("pricing_meta") or {})
@@ -4263,7 +4394,8 @@ async def get_merchant_workshop(
             inv_rows = db.get_inventory(user_id, char=char, session_id=session_id) or []
             eq_items = [dict(r) for r in inv_rows if isinstance(r, dict) and (r.get("equipped") or r.get("is_equipped"))]
             cha_disc = compute_charisma_discount(char, {"discount_pct": 0}, equipped_items=eq_items)
-            h_disc = int((shop_row or {}).get("haggle_discount_pct") or 0) if caps["can_haggle"] else 0
+            _ws_hag_att, ws_hag_disc, _ws_hag_lock = _effective_haggle_state(shop_row, cur_day)
+            h_disc = ws_hag_disc if caps["can_haggle"] else 0
             pat_st = compute_patronage_state(
                 int((shop_row or {}).get("patronage_points") or 0) if caps["has_patronage"] else 0,
                 clerk_affinity=(clerk_aff if caps["has_clerk_synergy"] else 0),
@@ -4419,6 +4551,9 @@ async def _execute_workshop_upgrade_locked(req: WorkshopUpgradeRequest, canonica
             raise HTTPException(status_code=400, detail="Workshops are unavailable at this venue.")
         merchant_blob = dict(session.get("merchant") or {})
 
+        scoped_session = _vendor_scoped_session(session, vendor, is_phone_shop=False)
+        cur_day = int(spatial["cur_day"])
+
         def _commit_workshop_upgrade() -> dict[str, Any]:
             with db.UnitOfWork():
                 char_row = db.get_character(req.user_id, session_id=req.session_id) or db.get_character(req.user_id)
@@ -4436,7 +4571,12 @@ async def _execute_workshop_upgrade_locked(req: WorkshopUpgradeRequest, canonica
                 shop_row = _load_or_import_shop_row_sync(
                     req.session_id, storage_node_id, vendor.vendor_key, merchant_blob, current_turn=int(session.get("turn_count") or 0)
                 )
-                shop_ctx = get_anomalous_shop_faction_context(session, loc, False, canonical_id)
+                if shop_row is not None:
+                    shop_row = _check_casualty_replacement_sync(
+                        req.session_id, storage_node_id, vendor.vendor_key, shop_row, spatial.get("clerk_row"), bool(caps["has_patronage"])
+                    )
+                clerk_aff, _c, _d = _resolve_clerk_affinity_and_social_sync(req.session_id, target_cid, vendor)
+                shop_ctx = get_anomalous_shop_faction_context(scoped_session, loc, False, canonical_id)
                 if not shop_ctx.get("allowed", True):
                     raise PermissionError(shop_ctx.get("access_denied_reason") or "Access denied to this faction store.")
                 p_meta = dict((shop_row or {}).get("pricing_meta") or {})
@@ -4445,10 +4585,11 @@ async def _execute_workshop_upgrade_locked(req: WorkshopUpgradeRequest, canonica
                 )
                 eq_items = [dict(r) for r in inv_rows if isinstance(r, dict) and (r.get("equipped") or r.get("is_equipped"))]
                 cha_disc = compute_charisma_discount(char_row, {"discount_pct": 0}, equipped_items=eq_items)
-                h_disc = int((shop_row or {}).get("haggle_discount_pct") or 0) if caps["can_haggle"] else 0
+                _wsa_hag_att, wsa_hag_disc, _wsa_hag_lock = _effective_haggle_state(shop_row, cur_day)
+                h_disc = wsa_hag_disc if caps["can_haggle"] else 0
                 pat_st = compute_patronage_state(
                     int((shop_row or {}).get("patronage_points") or 0) if caps["has_patronage"] else 0,
-                    clerk_affinity=0,
+                    clerk_affinity=(clerk_aff if caps["has_clerk_synergy"] else 0),
                 )
                 disc_pct = min(40, cha_disc + h_disc + (int(pat_st["buy_discount_pct"]) if caps["has_patronage"] else 0))
                 is_child = is_child_player_profile(session, char_row)
@@ -4659,13 +4800,15 @@ async def _execute_workshop_spellcraft_locked(req: WorkshopSpellcraftRequest, ca
             raise HTTPException(status_code=400, detail="Workshops are unavailable at this venue.")
         merchant_blob = dict(session.get("merchant") or {})
 
+        scoped_session = _vendor_scoped_session(session, vendor, is_phone_shop=False)
+
         def _commit_spellcraft() -> dict[str, Any]:
             with db.UnitOfWork():
                 char_row = db.get_character(req.user_id, session_id=req.session_id) or db.get_character(req.user_id)
                 if not char_row:
                     raise LookupError("Character not found")
                 target_cid = int(char_row["id"])
-                shop_ctx = get_anomalous_shop_faction_context(session, loc, False, canonical_id)
+                shop_ctx = get_anomalous_shop_faction_context(scoped_session, loc, False, canonical_id)
                 if not shop_ctx.get("allowed", True):
                     raise PermissionError(shop_ctx.get("access_denied_reason") or "Access denied to this faction store.")
 
