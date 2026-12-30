@@ -999,12 +999,14 @@ def _is_pre_exit_utility_choice(c: Dict[str, Any]) -> bool:
 
 def _utility_sort_rank(c: Dict[str, Any]) -> int:
     """Orders Band 3 Pre-Exit Utilities: Recruit (0) -> Quiet Spot/Walk (1) -> Contact Info (2) -> Convince Stay (3)."""
-    intent = str(c.get("intent") or "").lower()
-    if intent == "party_recruit":
+    intent = str(c.get("intent") or "").strip().lower()
+    sub_intent = str(c.get("sub_intent") or "").strip().lower()
+    dep_action = str(c.get("departure_action") or "").strip().lower()
+    if intent == "party_recruit" or sub_intent == "party_recruit":
         return 0
-    if c.get("_convince_stay") or c.get("departure_action") == "convince_stay":
+    if c.get("_convince_stay") or dep_action == "convince_stay":
         return 3
-    if intent == "phone_contact_exchange":
+    if intent == "phone_contact_exchange" or sub_intent == "phone_contact_exchange":
         return 2
     return 1
 

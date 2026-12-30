@@ -92,11 +92,17 @@ def canonical_person_key(name: str, disambiguator: str = "") -> str:
     """Produces a clean canonical text key from a name."""
     if not disambiguator and is_player_person_key(name):
         return "player"
-    clean = re.sub(r"[^a-z0-9]+", "_", (name or "").lower().strip()).strip("_")
+    raw_low = (name or "").lower().strip()
+    clean = re.sub(r"[^a-z0-9]+", "_", raw_low).strip("_")
+    if not clean:
+        clean = re.sub(r"[^\w]+", "_", raw_low, flags=re.UNICODE).strip("_")
     if disambiguator:
-        d_clean = re.sub(r"[^a-z0-9]+", "_", str(disambiguator).lower().strip()).strip("_")
+        d_low = str(disambiguator).lower().strip()
+        d_clean = re.sub(r"[^a-z0-9]+", "_", d_low).strip("_")
+        if not d_clean:
+            d_clean = re.sub(r"[^\w]+", "_", d_low, flags=re.UNICODE).strip("_")
         if d_clean:
-            clean = f"{clean}_{d_clean}"
+            clean = f"{clean}_{d_clean}" if clean else d_clean
     return clean or "unknown_person"
 
 

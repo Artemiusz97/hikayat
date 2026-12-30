@@ -1211,6 +1211,16 @@ async def _resolve_action_inner(
                 "anomalous_faction_state": copy.deepcopy(sess_obj.get("anomalous_faction_state")),
                 "etiquette_strikes": copy.deepcopy(sess_obj.get("etiquette_strikes") or {}),
                 "scene_friction": copy.deepcopy(sess_obj.get("scene_friction") or {}),
+                "dialogue_partners": copy.deepcopy(
+                    list(
+                        sess_obj.get("dialogue_partners")
+                        or (
+                            [pt_dlg_partner]
+                            if isinstance(pt_dlg_partner, str) and pt_dlg_partner.strip()
+                            else []
+                        )
+                    )
+                ),
                 "party_factions": {
                     int(c["user_id"]): {
                         "joined_faction_id": c.get("joined_faction_id"),
@@ -4475,13 +4485,42 @@ async def retry_narration(
         if raw_retry_choices and hasattr(game_engine, "build_hybrid_turn_choices"):
             try:
                 retry_party = [(dict(n_char), [])] if isinstance(n_char, dict) and n_char else None
+                retry_hybrid_kwargs: Dict[str, Any] = {
+                    "session": fresh_s,
+                    "party": retry_party,
+                    "result": merged,
+                }
+                if _callable_accepts_kwarg(game_engine.build_hybrid_turn_choices, "actions"):
+                    retry_hybrid_kwargs["actions"] = snapshot.get("actions")
+                if _callable_accepts_kwarg(game_engine.build_hybrid_turn_choices, "pre_turn_dialogue_partners"):
+                    retry_hybrid_kwargs["pre_turn_dialogue_partners"] = (
+                        snapshot.get("pre_turn") or {}
+                    ).get("dialogue_partners")
                 rebuilt_choices = await adb(
                     game_engine.build_hybrid_turn_choices,
                     raw_retry_choices,
-                    session=fresh_s,
-                    party=retry_party,
-                    result=merged,
+                    **retry_hybrid_kwargs,
                 )
+                if rebuilt_choices:
+                    try:
+                        from mechanics.stealth import inject_covert_exploration_choices as _inject_stealth_retry
+                        _r_dps = merged.get("dialogue_partners")
+                        if not isinstance(_r_dps, list):
+                            _r_dp_single = merged.get("dialogue_partner")
+                            _r_dps = (
+                                [_r_dp_single]
+                                if isinstance(_r_dp_single, str) and _r_dp_single.strip()
+                                else []
+                            )
+                        _sess_for_stealth_retry = dict(fresh_s) if isinstance(fresh_s, dict) else {}
+                        _sess_for_stealth_retry["dialogue_partners"] = list(_r_dps)
+                        _sess_for_stealth_retry["dialogue_partner"] = _r_dps[0] if _r_dps else None
+                        rebuilt_choices = _inject_stealth_retry(rebuilt_choices, _sess_for_stealth_retry)
+                    except Exception as _st_r_err:
+                        log.warning(
+                            "inject_covert_exploration_choices during retry_narration failed (non-fatal): %s",
+                            _st_r_err,
+                        )
                 rebuilt_choices = _strip_inactive_retry_choices(list(rebuilt_choices or []))
                 if rebuilt_choices:
                     merged["next_choices"] = rebuilt_choices
