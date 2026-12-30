@@ -18,6 +18,7 @@ from . import (
     rumors_encounters as _mod_rumors_encounters,
     shelves as _mod_shelves,
     shop_generator as _mod_shop_generator,
+    social_hints as _mod_social_hints,
     spatial as _mod_spatial,
     stock_builder as _mod_stock_builder,
 )
@@ -108,6 +109,11 @@ from .spatial import (
     resolve_node_vendors,
     resolve_venue_commerce_tier,
 )
+from .social_hints import (
+    attach_bestiary_prep_hints,
+    attach_social_hints,
+    compose_clerk_greeting,
+)
 
 _SUBMODULES = (
     _mod_catalog,
@@ -118,6 +124,7 @@ _SUBMODULES = (
     _mod_rumors_encounters,
     _mod_shelves,
     _mod_shop_generator,
+    _mod_social_hints,
     _mod_spatial,
     _mod_stock_builder,
 )
@@ -131,6 +138,7 @@ _SUBMODULE_NAMES = frozenset(
         "rumors_encounters",
         "shelves",
         "shop_generator",
+        "social_hints",
         "spatial",
         "stock_builder",
     }
@@ -173,11 +181,14 @@ __all__ = [
     "annotate_shop_stock",
     "apply_casualty_replacement_patronage_decay",
     "apply_merchant_encounter_result",
+    "attach_bestiary_prep_hints",
+    "attach_social_hints",
     "award_patronage_points",
     "build_festival_stall_store_entry",
     "build_venue_shelf_stock",
     "calculate_balanced_price",
     "call_llm_json",
+    "compose_clerk_greeting",
     "compute_anomalous_resale_price",
     "compute_charisma_discount",
     "compute_combined_shop_multiplier",

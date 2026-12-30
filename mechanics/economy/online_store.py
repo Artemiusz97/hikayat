@@ -8,8 +8,9 @@ without LLM latency, gated by scenario tags (combat, magic, NSFW) and
 player store mode (`online_general` vs `school_mart`).
 """
 
+import random
 import re
-from typing import Any, Mapping, Sequence
+from typing import AbstractSet, Any, Mapping, Sequence
 
 from content import scenario_data
 from mechanics.items.consumables.metadata import (
@@ -636,9 +637,9 @@ def _build_general_theme_pools(
     else:
         meds_pool = [
             _wrap_synth_phone_item("burst_heal", category="meds", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, quantity=4),
+            _wrap_synth_phone_item("burst_mana", category="meds", tier=2, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, quantity=3),
             _wrap_synth_phone_item("burst_heal", category="meds", tier=2, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, quantity=3),
             _wrap_synth_phone_item("panacea_elixir", category="meds", tier=2, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, quantity=3),
-            _wrap_synth_phone_item("burst_mana", category="meds", tier=2, genre=skin_genre, scen_key=scen_key, is_combat_enabled=eff_combat, quantity=3),
         ]
 
     if theme == "fantasy":
@@ -688,8 +689,8 @@ def _build_general_theme_pools(
             _make_equipment_entry(f"{prefix_f} Mag-Grip Street Boots", category="clothing", item_type="Clothing", slot="Shoes", description="All-weather boots with high-traction soles.", tier=2, price=74, quantity=2, stat_modifiers={"eva": 3}, social_flags=["cool"], style="casual"),
         ]
         accessories_pool = [
-            _make_equipment_entry(f"{prefix_f} Smart Diagnostic Wristband", category="accessories", item_type="Accessory", slot="Accessory 1", description="Low-profile biometric watch syncing courier telemetry.", tier=2, price=78, quantity=2, stat_modifiers={"per": 1, "eva": 2}),
             _make_equipment_entry(f"{prefix_f} Anti-Glare Optic Specs", category="accessories", item_type="Facewear", slot="Face", description="Polarized frames improving clarity in harsh neon.", tier=3, price=38, quantity=3, stat_modifiers={"per": 1}, archetype="reading_glasses"),
+            _make_equipment_entry(f"{prefix_f} Smart Diagnostic Wristband", category="accessories", item_type="Accessory", slot="Accessory 1", description="Low-profile biometric watch syncing courier telemetry.", tier=2, price=78, quantity=2, stat_modifiers={"per": 1, "eva": 2}),
             _make_equipment_entry(f"{prefix_f} Insulated Multi-Tool Clip", category="accessories", item_type="Accessory", slot="Accessory 2", description="Precision pocket clip prized by couriers and engineers.", tier=2, price=68, quantity=2, stat_modifiers={"int": 1, "eva": 1}),
             _make_equipment_entry(f"{prefix_f} Weatherproof Courier Sling", category="accessories", item_type="Accessory", slot="Accessory 2", description="Compact cross-body pouch keeping med-patches handy.", tier=3, price=34, quantity=3, stat_modifiers={"eva": 2}),
         ]
@@ -722,8 +723,8 @@ def _build_general_theme_pools(
             _make_equipment_entry("All-Weather Leather Chelsea Boots", category="clothing", item_type="Clothing", slot="Shoes", description="Clean waterproof boots pairing comfort with polish.", tier=2, price=78, quantity=2, stat_modifiers={"eva": 3}, social_flags=["cool"], style="formal"),
         ]
         accessories_pool = [
-            _make_equipment_entry("Portable Fast-Charger Power Bank", category="accessories", item_type="Accessory", slot="Accessory 1", description="High-capacity slim battery pack keeping comms devices topped up.", tier=2, price=45, quantity=3, stat_modifiers={"per": 1, "eva": 1}),
             _make_equipment_entry("Polarized Anti-Glare Eyeglasses", category="accessories", item_type="Facewear", slot="Face", description="Lightweight titanium frames sharpening detail vision.", tier=2, price=68, quantity=2, stat_modifiers={"per": 1, "cha": 1}, archetype="reading_glasses"),
+            _make_equipment_entry("Portable Fast-Charger Power Bank", category="accessories", item_type="Accessory", slot="Accessory 1", description="High-capacity slim battery pack keeping comms devices topped up.", tier=2, price=45, quantity=3, stat_modifiers={"per": 1, "eva": 1}),
             _make_equipment_entry("Insulated Matte Steel Tumbler", category="accessories", item_type="Accessory", slot="Accessory 2", description="Keeps coffee piping hot through late briefings.", tier=3, price=32, quantity=4, stat_modifiers={"cha": 1}),
             _make_equipment_entry("Chronograph Steel Wristwatch", category="accessories", item_type="Accessory", slot="Accessory 2", description="Waterproof quartz timepiece prized for clean punctuation.", tier=2, price=84, quantity=2, stat_modifiers={"cha": 1, "per": 1}, social_affinity_bonus=1),
         ]
@@ -911,6 +912,263 @@ def _build_general_theme_pools(
     return pools
 
 
+def _resolve_online_commerce_tier(player_level: int) -> tuple[str, int, int]:
+    """Map player level to online commercial breadth (`local` 16-20, `town` 22-28, `master` 28-36)."""
+    lvl = max(1, int(player_level or 1))
+    if lvl <= 3:
+        return "local", 16, 20
+    if lvl <= 7:
+        return "town", 22, 28
+    return "master", 28, 36
+
+
+def _is_in_person_exclusive(item: Mapping[str, Any]) -> bool:
+    """Return True if an item is strictly restricted to physical in-person venues."""
+    if not isinstance(item, Mapping):
+        return True
+    meta = item.get("metadata") if isinstance(item.get("metadata"), Mapping) else {}
+    if item.get("shelf") == "back_room" or item.get("back_room_min_rank") is not None:
+        return True
+    for flag in (
+        "in_person_only",
+        "is_permission_token",
+        "is_vault_requisition",
+        "is_birthday_treat",
+        "shrine_sacred_grant",
+        "is_monastic_free_shop",
+    ):
+        if item.get(flag) or meta.get(flag):
+            return True
+    from mechanics.world.locations.spirit_realm.folklore_veil import (
+        is_folklore_permission_token_name,
+    )
+
+    if is_folklore_permission_token_name(str(item.get("name") or "")):
+        return True
+    return False
+
+
+def _bucket_shelf_item_for_online(
+    item: Mapping[str, Any],
+    *,
+    has_combat: bool,
+    has_arcane: bool,
+    eff_nsfw: bool,
+    is_child_player: bool,
+    is_non_combat_non_magic: bool,
+) -> str | None:
+    """Map a shelves.py item into an eligible online_general category tab or None if excluded."""
+    if _is_in_person_exclusive(item):
+        return None
+    meta = item.get("metadata") if isinstance(item.get("metadata"), Mapping) else {}
+    itype_low = str(item.get("item_type") or meta.get("item_type") or "").strip().lower()
+    slot_low = str(item.get("slot") or meta.get("slot") or "").strip().lower()
+    c_meta = parse_consumable_metadata(dict(item)) or {}
+    c_role = str(item.get("consumable_role") or c_meta.get("consumable_role") or "").strip().lower()
+    arch_id = str(item.get("archetype_id") or c_meta.get("archetype_id") or "").strip().lower()
+
+    if itype_low in ("bra", "bralette", "underwear", "panties", "briefs", "lingerie", "novelty") or slot_low in ("bra", "underwear", "lingerie") or item.get("requires_nsfw") or meta.get("requires_nsfw"):
+        return "adult" if (eff_nsfw and not is_child_player) else None
+    if itype_low == "spellbook":
+        return "arcane" if has_arcane else None
+    if itype_low in ("weapon", "main weapon", "off-hand weapon") or slot_low in ("weapon", "main weapon", "off-hand weapon"):
+        if not has_combat or slot_low == "off-hand weapon" or itype_low == "off-hand weapon":
+            return None
+        return "weapons"
+    if itype_low == "shield" or slot_low == "shield":
+        if int(meta.get("carry_bonus") or 0) > 0:
+            return "accessories"
+        return "armor" if has_combat else None
+    if itype_low == "armor" or slot_low == "armor":
+        return "armor" if has_combat else None
+    if itype_low == "gift":
+        return "gifts"
+    if itype_low in ("food", "snack"):
+        return "food"
+    if itype_low == "drink":
+        return "drinks"
+    if itype_low in ("potion", "remedy", "elixir", "coating", "throwable", "tactical") or c_role in ("recovery", "elixir", "coating", "throwable"):
+        if is_non_combat_non_magic:
+            return None
+        return "meds"
+    if arch_id in ("caffeine_brew", "herbal_tea", "chilled_refresh", "warm_comfort", "alcohol_spirit", "ceremonial_elixir"):
+        return "drinks"
+    if arch_id in ("hearty_meal", "spiced_dish", "sweet_comfort", "fresh_delicate", "trail_ration", "gourmet_feast"):
+        return "food"
+    if itype_low in ("face", "facewear", "eyewear", "mask", "accessory") or slot_low in ("face", "accessory 1", "accessory 2", "accessory 3"):
+        return "accessories"
+    if itype_low in ("clothing", "top", "outer top", "inner top", "bottom", "gloves", "shoes", "head", "headwear", "outerwear") or slot_low in ("outer top", "inner top", "bottom", "shoes", "gloves", "head"):
+        return "clothing"
+    return "accessories"
+
+
+def _enrich_online_general_pools_from_shelves(
+    pools: dict[str, list[dict[str, Any]]],
+    *,
+    scen_key: str,
+    commerce_tier: str,
+    eff_level: int,
+    eff_day: int,
+    fest_shop_sig: str,
+    eff_nsfw: bool,
+    is_child_player: bool,
+    has_combat: bool,
+    has_arcane: bool,
+    learned_spell_ids: AbstractSet[str],
+) -> None:
+    """Supplement theme signature pools with level-paced shelves.py stock across commercial categories."""
+    from mechanics.items.mods import _resolve_mod_genre_tags
+    from mechanics.magic.spells import resolve_spell_system_mode
+    from .merchant.shelves import _make_carry_bag, build_venue_shelf_stock
+
+    is_non_combat_non_magic = (not scenario_data.is_combat_enabled(scen_key) or not has_combat) and resolve_spell_system_mode(scen_key) == "none"
+    arch_groups: list[tuple[str, ...]] = [
+        ("food_merchant", "cafe_merchant"),
+        ("potion_merchant",),
+        ("gift_merchant",),
+        ("clothes_merchant",),
+        ("accessories_merchant",),
+    ]
+    if has_combat:
+        arch_groups.extend([("weapon_merchant",), ("armor_merchant",)])
+    if has_arcane:
+        arch_groups.append(("spellbook_merchant",))
+    if eff_nsfw and not is_child_player:
+        arch_groups.append(("adult_store_merchant",))
+
+    seen_names: set[str] = {
+        str(it.get("name") or "").strip().lower()
+        for items in pools.values()
+        for it in items
+        if isinstance(it, Mapping) and it.get("name")
+    }
+    rng_bag = random.Random(f"online_bag:{scen_key}:{eff_day}:{eff_level}")
+    bag_item = _make_carry_bag(scen_key, "masterwork" if commerce_tier == "master" else ("fine" if commerce_tier == "town" else "standard"), eff_level, rng_bag)
+    if isinstance(bag_item, dict) and bag_item.get("name"):
+        bn_low = str(bag_item["name"]).strip().lower()
+        if bn_low not in seen_names:
+            seen_names.add(bn_low)
+            pools.setdefault("accessories", []).append(bag_item)
+
+    for idx, mtypes in enumerate(arch_groups):
+        shelf_items, _ = build_venue_shelf_stock(
+            session_id=0,
+            node_id=f"__phone__:{idx}",
+            vendor_key=STORE_MODE_ONLINE_GENERAL,
+            merchant_types=mtypes,
+            commerce_tier=commerce_tier,
+            scen_key=scen_key,
+            player_level=eff_level,
+            restock_day=eff_day,
+            festival_shop_sig=fest_shop_sig,
+            allow_nsfw=bool(eff_nsfw and not is_child_player),
+            is_child=bool(is_child_player),
+            learned_spell_ids=learned_spell_ids,
+            has_back_room=False,
+        )
+        for raw_it in shelf_items:
+            if not isinstance(raw_it, dict) or not raw_it.get("name"):
+                continue
+            bucket = _bucket_shelf_item_for_online(
+                raw_it,
+                has_combat=has_combat,
+                has_arcane=has_arcane,
+                eff_nsfw=eff_nsfw,
+                is_child_player=is_child_player,
+                is_non_combat_non_magic=is_non_combat_non_magic,
+            )
+            if not bucket:
+                continue
+            it_copy = dict(raw_it)
+            if commerce_tier == "local":
+                it_copy["tier"] = 2 if int(it_copy.get("tier") or 3) <= 2 else 3
+            nm_low = str(it_copy["name"]).strip().lower()
+            if nm_low in seen_names:
+                continue
+            seen_names.add(nm_low)
+            # Keep pre-modded showcases near the front of their category at town/master breadth
+            if it_copy.get("is_premodded_showcase") and _resolve_mod_genre_tags(scen_key):
+                pools.setdefault(bucket, []).insert(0, it_copy)
+            else:
+                pools.setdefault(bucket, []).append(it_copy)
+
+
+def _select_balanced_online_stock(
+    pools: Mapping[str, list[dict[str, Any]]],
+    *,
+    categories: Sequence[dict[str, str]],
+    target_total: int,
+    max_total: int,
+    scen_key: str,
+    eff_phone_combat: bool,
+) -> list[dict[str, Any]]:
+    """Select pinned seasonal items plus round-robin commercial items up to target_total."""
+    selected: list[dict[str, Any]] = []
+    seen_names: set[str] = set()
+    seen_ids: set[str] = set()
+
+    def _try_add(raw_it: Mapping[str, Any], cat_key: str, cat_label: str) -> bool:
+        if _is_in_person_exclusive(raw_it):
+            return False
+        it_copy = dict(raw_it)
+        it_copy["category"] = cat_key
+        it_copy["category_label"] = cat_label
+        if not it_copy.get("badges"):
+            it_copy["badges"] = compute_phone_item_badges(
+                it_copy,
+                scenario=scen_key,
+                is_combat_enabled=eff_phone_combat,
+            )
+        low_n = str(it_copy.get("name") or "").strip().lower()
+        low_id = str(it_copy.get("id") or "").strip().lower()
+        if not low_n or low_n in seen_names or (low_id and low_id in seen_ids):
+            return False
+        seen_names.add(low_n)
+        if low_id:
+            seen_ids.add(low_id)
+        selected.append(it_copy)
+        return True
+
+    cat_map = {c["key"]: c["label"] for c in categories if c["key"] != "all"}
+    # 1. Pin seasonal / festival items first (never exceeding max_total)
+    for s_it in pools.get("seasonal", ()):
+        if len(selected) >= max_total:
+            break
+        _try_add(s_it, "seasonal", cat_map.get("seasonal", "Seasonal / Festival"))
+
+    # 2. Build per-category queues for round-robin selection
+    queues: list[tuple[str, str, list[dict[str, Any]]]] = []
+    for c in categories:
+        ck = c["key"]
+        if ck in ("all", "seasonal"):
+            continue
+        items = list(pools.get(ck, ()))
+        if items:
+            queues.append((ck, c["label"], items))
+
+    # Guarantee at least 1 item per non-empty category (2 for adult and meds when present)
+    for ck, clabel, q_items in queues:
+        min_take = 2 if ck in ("adult", "meds") and len(q_items) >= 2 else 1
+        taken = 0
+        while q_items and taken < min_take and len(selected) < max_total:
+            if _try_add(q_items.pop(0), ck, clabel):
+                taken += 1
+
+    # Round-robin across remaining category items up to target_total
+    progressed = True
+    while len(selected) < target_total and progressed:
+        progressed = False
+        for ck, clabel, q_items in queues:
+            if len(selected) >= target_total:
+                break
+            while q_items:
+                if _try_add(q_items.pop(0), ck, clabel):
+                    progressed = True
+                    break
+
+    return selected
+
+
 def build_phone_store_catalog(
     scen_key: str,
     *,
@@ -928,17 +1186,29 @@ def build_phone_store_catalog(
     season_length: int | None = None,
     calendar_state: Any = None,
     is_child_player: bool = False,
+    learned_spell_ids: AbstractSet[str] = frozenset(),
 ) -> dict[str, Any]:
     """Build deterministic categorized online store stock (`online_general` or `school_mart`)."""
     del currency  # Reserved for future scaling hooks
+    from mechanics.economy.merchant.shelves import _make_carry_bag
+    from mechanics.economy.merchant.stock_builder import annotate_shop_stock
+
     nsfw_on = scenario_data.is_nsfw_scenario(scen_key) if is_nsfw is None else bool(is_nsfw)
     furry_on = bool(scenario_data.has_tag(scen_key, "furry")) if is_furry is None else bool(is_furry)
     mode = STORE_MODE_SCHOOL_MART if store_mode == STORE_MODE_SCHOOL_MART else STORE_MODE_ONLINE_GENERAL
     eff_nsfw = False if (mode == STORE_MODE_SCHOOL_MART or bool(is_child_player)) else nsfw_on
+    eff_level = max(1, int(player_level or 1))
+    eff_day = max(1, int(day or 1))
+    commerce_tier, min_items, max_items = _resolve_online_commerce_tier(eff_level)
     categories = get_eligible_phone_store_categories(scen_key, store_mode=mode, is_nsfw=eff_nsfw)
 
     if mode == STORE_MODE_SCHOOL_MART:
-        pools = _build_school_mart_pools(day=int(day or 1), scen_key=scen_key)
+        pools = _build_school_mart_pools(day=eff_day, scen_key=scen_key)
+        bag_rng = random.Random(f"school_mart_bag:{scen_key}:{eff_day}")
+        sm_bag = _make_carry_bag("high_school_drama", "standard", 2, bag_rng)
+        if isinstance(sm_bag, dict) and sm_bag.get("name"):
+            sm_bag["tier"] = 2 if int(sm_bag.get("tier") or 3) <= 2 else 3
+            pools.setdefault("apparel", []).append(sm_bag)
         intro = "Welcome to SchoolMart! Verified student discounts (-20%) applied across snacks, study supplies, and campus essentials."
         merchant_type = "school_mart"
     else:
@@ -946,7 +1216,7 @@ def build_phone_store_catalog(
         pools = _build_general_theme_pools(
             theme,
             scen_key,
-            day=int(day or 1),
+            day=eff_day,
             has_combat=_has_combat_gear_tab(scen_key),
             has_arcane=is_magic_combat_scenario(scen_key),
             is_nsfw=eff_nsfw,
@@ -962,7 +1232,6 @@ def build_phone_store_catalog(
         resolve_calendar_date,
     )
 
-    eff_day = max(1, int(day or 1))
     eff_slen = normalize_season_length(season_length)
     eff_cal_st = parse_calendar_state(calendar_state)
     eff_season = str(
@@ -975,7 +1244,7 @@ def build_phone_store_catalog(
         active_festival_ids=eff_fests,
         eve_festival_ids=eff_eve_fests,
         scenario_key=scen_key,
-        party_level=max(1, int(player_level or 1)),
+        party_level=eff_level,
         store_kind=mode,
         is_combat_enabled=bool(scenario_data.is_combat_enabled(scen_key)),
         is_nsfw=eff_nsfw,
@@ -991,6 +1260,8 @@ def build_phone_store_catalog(
     mapped_seasonal: list[dict[str, Any]] = []
     for s_it in seasonal_items:
         s_copy = dict(s_it)
+        if _is_in_person_exclusive(s_copy):
+            continue
         if not eff_nsfw and (
             s_copy.get("requires_nsfw")
             or str(s_copy.get("slot") or "").strip().lower() in ("bra", "underwear", "lingerie")
@@ -1006,47 +1277,145 @@ def build_phone_store_catalog(
     base_sig = str(seasonal_bundle.get("signature") or "")
     fest_shop_sig = f"{base_sig}|bust:{shop_cache_bust_token}" if shop_cache_bust_token else base_sig
 
-    stock: list[dict[str, Any]] = []
-    seen_names: set[str] = set()
-    seen_ids: set[str] = set()
     eff_phone_combat = (
         False
         if (mode == STORE_MODE_SCHOOL_MART or not _has_combat_gear_tab(scen_key))
         else bool(scenario_data.is_combat_enabled(scen_key))
     )
-    for cat_entry in categories:
-        cat_key = cat_entry["key"]
-        if cat_key == "all":
-            continue
-        for item in pools.get(cat_key, []):
-            item_copy = dict(item)
-            item_copy["tier"] = 2 if int(item_copy.get("tier") or 3) <= 2 else 3
-            item_copy["category"] = cat_key
-            item_copy["category_label"] = cat_entry["label"]
-            if not item_copy.get("badges"):
-                item_copy["badges"] = compute_phone_item_badges(
-                    item_copy,
-                    scenario=scen_key,
-                    is_combat_enabled=eff_phone_combat,
-                )
-            low_n = str(item_copy.get("name") or "").strip().lower()
-            low_id = str(item_copy.get("id") or "").strip().lower()
-            if (low_id and low_id in seen_ids) or not low_n or low_n in seen_names:
-                continue
-            seen_names.add(low_n)
-            if low_id:
-                seen_ids.add(low_id)
-            stock.append(item_copy)
 
-    # Guarantee test/UX signature items never collide with non-empty stock
+    if mode == STORE_MODE_ONLINE_GENERAL:
+        _enrich_online_general_pools_from_shelves(
+            pools,
+            scen_key=scen_key,
+            commerce_tier=commerce_tier,
+            eff_level=eff_level,
+            eff_day=eff_day,
+            fest_shop_sig=fest_shop_sig,
+            eff_nsfw=eff_nsfw,
+            is_child_player=bool(is_child_player),
+            has_combat=_has_combat_gear_tab(scen_key),
+            has_arcane=is_magic_combat_scenario(scen_key),
+            learned_spell_ids=learned_spell_ids,
+        )
+        rng_pick = random.Random(f"online_total:{scen_key}:{eff_day}:{eff_level}")
+        target_total = rng_pick.randint(min_items, max_items)
+        raw_stock = _select_balanced_online_stock(
+            pools,
+            categories=categories,
+            target_total=target_total,
+            max_total=max_items,
+            scen_key=scen_key,
+            eff_phone_combat=eff_phone_combat,
+        )
+        shop_ctx: dict[str, Any] = {
+            "store_mode": STORE_MODE_ONLINE_GENERAL,
+            "is_phone_shop": True,
+            "delivery_markup_mult": 1.20,
+            "festival_discount_multiplier": disc_mult,
+        }
+        annotated = annotate_shop_stock(
+            raw_stock,
+            char=None,
+            equipped_items=[],
+            shop_ctx=shop_ctx,
+            discount_pct=0,
+            loyalty_disc_pct=0,
+            haggle_disc_pct=0,
+            patronage_rank=0,
+            cha_disc_pct=0,
+            learned_spell_ids=learned_spell_ids,
+            is_phone_shop=True,
+            store_mode=STORE_MODE_ONLINE_GENERAL,
+            scen_key=scen_key,
+            session_id=0,
+            node_id="__phone__",
+            vendor_key=STORE_MODE_ONLINE_GENERAL,
+            restock_day=eff_day,
+        )
+        delivery_markup_pct = 20
+        student_discount_pct = 0
+        discount_pct = 0
+    else:
+        raw_stock = []
+        seen_names: set[str] = set()
+        seen_ids: set[str] = set()
+        for cat_entry in categories:
+            cat_key = cat_entry["key"]
+            if cat_key == "all":
+                continue
+            for item in pools.get(cat_key, []):
+                if _is_in_person_exclusive(item):
+                    continue
+                item_copy = dict(item)
+                item_copy["tier"] = 2 if int(item_copy.get("tier") or 3) <= 2 else 3
+                item_copy["category"] = cat_key
+                item_copy["category_label"] = cat_entry["label"]
+                if not item_copy.get("badges"):
+                    item_copy["badges"] = compute_phone_item_badges(
+                        item_copy,
+                        scenario=scen_key,
+                        is_combat_enabled=eff_phone_combat,
+                    )
+                low_n = str(item_copy.get("name") or "").strip().lower()
+                low_id = str(item_copy.get("id") or "").strip().lower()
+                if (low_id and low_id in seen_ids) or not low_n or low_n in seen_names:
+                    continue
+                seen_names.add(low_n)
+                if low_id:
+                    seen_ids.add(low_id)
+                raw_stock.append(item_copy)
+
+        shop_ctx = {
+            "store_mode": STORE_MODE_SCHOOL_MART,
+            "is_phone_shop": True,
+            "student_discount_applied": True,
+            "student_discount_pct": SCHOOL_MART_STUDENT_DISCOUNT_PCT,
+        }
+        annotated = annotate_shop_stock(
+            raw_stock,
+            char=None,
+            equipped_items=[],
+            shop_ctx=shop_ctx,
+            discount_pct=SCHOOL_MART_STUDENT_DISCOUNT_PCT,
+            loyalty_disc_pct=0,
+            haggle_disc_pct=0,
+            patronage_rank=0,
+            cha_disc_pct=None,
+            learned_spell_ids=learned_spell_ids,
+            is_phone_shop=True,
+            store_mode=STORE_MODE_SCHOOL_MART,
+            scen_key=scen_key,
+            session_id=0,
+            node_id="__phone__",
+            vendor_key=STORE_MODE_SCHOOL_MART,
+            restock_day=eff_day,
+        )
+        delivery_markup_pct = 0
+        student_discount_pct = SCHOOL_MART_STUDENT_DISCOUNT_PCT
+        discount_pct = SCHOOL_MART_STUDENT_DISCOUNT_PCT
+
+    for st_it in annotated:
+        if commerce_tier == "local" or mode == STORE_MODE_SCHOOL_MART:
+            st_it["tier"] = 2 if int(st_it.get("tier") or 3) <= 2 else 3
+        if not st_it.get("badges"):
+            st_it["badges"] = compute_phone_item_badges(
+                st_it,
+                scenario=scen_key,
+                is_combat_enabled=eff_phone_combat,
+            )
+
     _ = re  # Keep module pattern consistent
     return {
         "intro_narrative": intro,
-        "stock": stock,
+        "stock": annotated,
         "rumors": [],
         "merchant_type": merchant_type,
         "store_mode": mode,
         "categories": categories,
+        "commerce_tier": commerce_tier,
+        "delivery_markup_pct": delivery_markup_pct,
+        "student_discount_pct": student_discount_pct,
+        "discount_pct": discount_pct,
         "in_person_only": False,
         "shop_faction_archetype": None,
         "is_cult_discounted_shop": False,
@@ -1054,5 +1423,8 @@ def build_phone_store_catalog(
         "festival_discount_multiplier": disc_mult,
         "is_festival_discounted_shop": disc_mult < 1.0,
         "unbaked_pricing": True,
-        "pinned_seasonal_items": [dict(x) for x in stock if x.get("festival_limited") or x.get("seasonal_tag")],
+        "pinned_seasonal_items": [dict(x) for x in annotated if x.get("festival_limited") or x.get("seasonal_tag")],
     }
+
+
+generate_online_store_catalog = build_phone_store_catalog

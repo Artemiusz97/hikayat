@@ -851,6 +851,26 @@ def get_workshop_ui_label(key: str, language: str = "en") -> str:
     return str(val) if val else norm.replace("_", " ").title()
 
 
+def get_merchant_ui_label(key: str, language: str = "en", **kwargs: Any) -> str:
+    """Return a localized Merchant v2 UI/greeting/hint string across all 5 languages."""
+    norm = str(key or "").strip()
+    if not norm:
+        return ""
+    lang_code = (language or "en").lower().strip().split("-")[0][:2]
+    mod = LOCALES.get(lang_code, en)
+    labels = getattr(mod, "MERCHANT_V2_TEXT", {}) or {}
+    tmpl = labels.get(norm)
+    if tmpl is None or not str(tmpl).strip():
+        tmpl = (getattr(en, "MERCHANT_V2_TEXT", {}) or {}).get(norm, norm)
+    text = str(tmpl)
+    if kwargs:
+        try:
+            text = text.format(**kwargs)
+        except (KeyError, ValueError, IndexError):
+            pass
+    return text
+
+
 __all__ = [
     "SUPPORTED_LOCALES",
     "LOCALES",
@@ -914,6 +934,7 @@ __all__ = [
     "get_weapon_archetype_label",
     "get_equipment_ui_label",
     "get_workshop_ui_label",
+    "get_merchant_ui_label",
     "en",
     "pl",
     "ms",
