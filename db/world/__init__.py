@@ -9,8 +9,19 @@ from . import world_constants as _mod_world_constants
 from .world_constants import _LEGACY_NODE_ID_ALIASES
 from . import (
     properties as _mod_properties,
+    shops_repo as _mod_shops_repo,
     world_events as _mod_world_events,
     world_repo as _mod_world_repo,
+)
+from .shops_repo import (
+    delete_session_shops_for_node,
+    get_session_shop,
+    import_legacy_merchant_json_if_needed,
+    invalidate_session_shop_stocks,
+    list_session_shops,
+    rollback_session_shops_after_turn,
+    snapshot_session_shops_for_turn,
+    upsert_session_shop,
 )
 from .properties import (
     _set_facility_unlock_state,
@@ -93,8 +104,8 @@ from .world_repo import (
     upsert_world_node_tx,
 )
 
-_SUBMODULES = (_mod_world_constants, _mod_world_repo, _mod_world_events, _mod_properties)
-_SUBMODULE_NAMES = frozenset({"world_constants", "world_repo", "world_events", "properties"})
+_SUBMODULES = (_mod_world_constants, _mod_world_repo, _mod_world_events, _mod_properties, _mod_shops_repo)
+_SUBMODULE_NAMES = frozenset({"world_constants", "world_repo", "world_events", "properties", "shops_repo"})
 
 _install_submodule_proxy(__name__, _SUBMODULES, _SUBMODULE_NAMES, cls_name="_WorldPackageModule")
 
@@ -111,6 +122,7 @@ __all__ = [
     "create_world_event",
     "defer_world_event_expiry",
     "delete_realm_nodes_and_edges",
+    "delete_session_shops_for_node",
     "delete_world_edges_by_node_type",
     "discover_world_event",
     "find_contacts_by_identity_candidates",
@@ -132,6 +144,7 @@ __all__ = [
     "get_session_property_slot_bonus",
     "get_session_scenario_tx",
     "get_session_schema_epoch",
+    "get_session_shop",
     "get_session_world_edges",
     "get_session_world_nodes",
     "get_session_world_nodes_tx",
@@ -146,10 +159,13 @@ __all__ = [
     "get_world_node_tx",
     "grant_or_relocate_starter_quarters",
     "grant_property_spare_key",
+    "import_legacy_merchant_json_if_needed",
     "infer_edge_propagation_defaults",
     "infer_session_turn",
+    "invalidate_session_shop_stocks",
     "is_descendant_of",
     "is_node_or_parent_transit_hub",
+    "list_session_shops",
     "mark_world_event_cold",
     "normalize_edge_propagation",
     "reparent_orphan_zones_to_realm",
@@ -159,6 +175,7 @@ __all__ = [
     "revoke_property_spare_key",
     "rollback_dynamic_room_nodes_after_turn",
     "rollback_player_properties_after_turn",
+    "rollback_session_shops_after_turn",
     "rollback_world_events_after_turn",
     "save_merchant_state",
     "save_session_location",
@@ -166,12 +183,14 @@ __all__ = [
     "save_world_node",
     "set_primary_property",
     "set_session_schema_epoch",
+    "snapshot_session_shops_for_turn",
     "unlock_realm_edges_by_types",
     "update_session_world_pity_state",
     "update_world_node_prop_delta",
     "update_world_node_state",
     "update_world_node_state_json",
     "upsert_lorebook_entity",
+    "upsert_session_shop",
     "upsert_world_edge_tx",
     "upsert_world_node_tx",
 ]

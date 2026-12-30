@@ -679,6 +679,7 @@ async def save_debug_settings(user_id: int, req: DebugUpdateRequest, request: Re
                             merchant = {}
                     else:
                         merchant = {}
+                    db.invalidate_session_shop_stocks(debug_sid, clear_buyback=True, reset_haggle=True)
                     merchant["festival_shop_sig"] = ""
                     merchant["restock_day"] = 0
                     merchant.pop("last_restock_day", None)

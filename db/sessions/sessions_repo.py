@@ -2113,6 +2113,9 @@ def rollback_session_normalized_state_after_turn(
             "academic_events_deleted": 0,
             "bestiary_deleted": 0,
             "bestiary_restored": 0,
+            "shops_restored": 0,
+            "shops_deleted": 0,
+            "shop_snapshots_deleted": 0,
         }
     import mechanics.social.relationships.relationship_graph as rg
     from mechanics.intimacy.ledger import delete_intimate_events_after_turn
@@ -2126,6 +2129,7 @@ def rollback_session_normalized_state_after_turn(
     from ..social import rollback_actor_physical_state_after_turn
     from ..social.social_pacing import rollback_social_pacing_state_after_turn
     from ..world.properties import rollback_player_properties_after_turn, grant_or_relocate_starter_quarters
+    from ..world.shops_repo import rollback_session_shops_after_turn
     from ..characters.contracts import rollback_entity_contracts_after_turn
     from ..social.roster import rollback_world_roster_after_turn
     from ..social.epistemic import rollback_epistemic_state_after_turn
@@ -2148,6 +2152,7 @@ def rollback_session_normalized_state_after_turn(
         phys_res = rollback_actor_physical_state_after_turn(session_id, t_num, conn=conn)
         soc_pacing_res = rollback_social_pacing_state_after_turn(session_id, t_num, conn=conn)
         prop_res = rollback_player_properties_after_turn(session_id, t_num, conn=conn)
+        shop_rb = rollback_session_shops_after_turn(conn, session_id, t_num)
         pact_res = rollback_entity_contracts_after_turn(session_id, t_num, conn=conn)
         roster_res = rollback_world_roster_after_turn(session_id, t_num, conn=conn)
         ep_res = rollback_epistemic_state_after_turn(session_id, t_num, conn=conn)
@@ -3058,6 +3063,9 @@ def rollback_session_normalized_state_after_turn(
         "academic_events_deleted": simple_counts.get("academic_events_deleted", 0),
         "bestiary_deleted": bestiary_rb.get("bestiary_deleted", 0),
         "bestiary_restored": bestiary_rb.get("bestiary_restored", 0),
+        "shops_restored": shop_rb.get("shops_restored", 0),
+        "shops_deleted": shop_rb.get("shops_deleted", 0),
+        "shop_snapshots_deleted": shop_rb.get("shop_snapshots_deleted", 0),
     }
 
 

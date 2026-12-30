@@ -1220,12 +1220,16 @@ def apply_sleep_rest(
     # Restock all merchant catalogues upon sleeping / morning wake-up (when world advances a day/normal night)
     if day_rolled_over or is_normal_overnight:
         try:
-            if session and "merchant" in session:
-                merchant = session["merchant"]
-                if isinstance(merchant, dict):
-                    merchant["catalogues"] = {}
-                    merchant["stock"] = []
-                    db.save_merchant_state(session_id, merchant)
+            db.invalidate_session_shop_stocks(session_id, clear_buyback=True, reset_haggle=True)
+            merchant = session.get("merchant") if isinstance(session, dict) else None
+            if not isinstance(merchant, dict):
+                merchant = {}
+            merchant["catalogues"] = {}
+            merchant["stock"] = []
+            merchant["shop_refresh_nonce"] = int(merchant.get("shop_refresh_nonce") or 0) + 1
+            if isinstance(session, dict):
+                session["merchant"] = merchant
+            db.save_merchant_state(session_id, merchant)
         except Exception as e:
             log.error("Failed to clear merchant catalogues on sleep for session %s: %s", session_id, e)
 

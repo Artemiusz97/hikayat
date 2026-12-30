@@ -1352,6 +1352,43 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
+SCHEMA_MIGRATIONS.append(
+    (
+        84,
+        "add_session_shops_tables_v84",
+        [
+            """CREATE TABLE IF NOT EXISTS session_shops (
+                session_id              INTEGER NOT NULL,
+                node_id                 TEXT NOT NULL,
+                vendor_key              TEXT NOT NULL,
+                merchant_types_json     TEXT NOT NULL DEFAULT '[]',
+                commerce_tier           TEXT NOT NULL DEFAULT 'local',
+                created_turn            INTEGER NOT NULL DEFAULT 0,
+                restock_day             INTEGER NOT NULL DEFAULT 0,
+                restock_minute          INTEGER NOT NULL DEFAULT 0,
+                festival_shop_sig       TEXT NOT NULL DEFAULT '',
+                stock_json              TEXT NOT NULL DEFAULT '[]',
+                buyback_json            TEXT NOT NULL DEFAULT '[]',
+                haggle_attempts         INTEGER NOT NULL DEFAULT 0,
+                haggle_discount_pct     INTEGER NOT NULL DEFAULT 0,
+                haggle_locked_today     INTEGER NOT NULL DEFAULT 0,
+                patronage_points        INTEGER NOT NULL DEFAULT 0,
+                pricing_meta_json       TEXT NOT NULL DEFAULT '{}',
+                updated_at              REAL NOT NULL DEFAULT 0,
+                PRIMARY KEY (session_id, node_id, vendor_key)
+            )""",
+            """CREATE TABLE IF NOT EXISTS session_shop_turn_snapshots (
+                session_id              INTEGER NOT NULL,
+                turn_number             INTEGER NOT NULL,
+                shops_json              TEXT NOT NULL DEFAULT '[]',
+                PRIMARY KEY (session_id, turn_number)
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_session_shops_session ON session_shops(session_id)",
+            "CREATE INDEX IF NOT EXISTS idx_session_shops_node ON session_shops(session_id, node_id)",
+        ],
+    )
+)
+
 CURRENT_SCHEMA_VERSION: int = SCHEMA_MIGRATIONS[-1][0]
 
 

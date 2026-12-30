@@ -408,6 +408,28 @@ SESSION_TABLE_REGISTRY: tuple[SessionTableSpec, ...] = (
         rollback_turn_col="turn_number",
         rollback_result_key="academic_events_deleted",
     ),
+    SessionTableSpec(
+        name="session_shops",
+        purge_order=25,
+        load_tier=25,
+        include_in_save_slot=True,
+        char_id_policy="none",
+        rollback_mode="handler",
+        rollback_handler="db.world.shops_repo.rollback_session_shops_after_turn",
+    ),
+    SessionTableSpec(
+        name="session_shop_turn_snapshots",
+        purge_order=20,
+        load_tier=30,
+        include_in_save_slot=True,
+        char_id_policy="none",
+        save_row_limit_by_turn=3,
+        save_order_col="turn_number",
+        snapshot_table_turn_col="turn_number",
+        snapshot_keep_last=10,
+        rollback_mode="handler",
+        rollback_handler="db.world.shops_repo.rollback_session_shops_after_turn",
+    ),
 )
 
 

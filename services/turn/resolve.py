@@ -1303,6 +1303,7 @@ async def _resolve_action_inner(
             db.save_contract_turn_snapshot(session_id, pt_count_val)
             db.snapshot_session_physical_state_for_turn(session_id, pt_count_val)
             db.snapshot_session_social_state_for_turn(session_id, pt_count_val)
+            db.snapshot_session_shops_for_turn(session_id, pt_count_val)
         except Exception as _ps_pre_err:
             log.warning("Pre-turn physical/social snapshot failed (non-fatal): %s", _ps_pre_err)
         if isinstance(snap_obj.get("pre_turn"), dict) and not snap_obj["pre_turn"].get("active_realm_id"):
@@ -1549,6 +1550,7 @@ async def _resolve_action_inner(
                         _soc_kw["preloaded_daily"] = _pre_soc_d
                         _soc_kw["preloaded_topics"] = _pre_soc_t
                     db.snapshot_session_social_state_for_turn(session_id, pt_count_local, **_soc_kw)
+                    db.snapshot_session_shops_for_turn(session_id, pt_count_local, conn=uow_conn)
                 except Exception as _ps_pre_err:
                     log.warning("Pre-turn physical/social snapshot failed (non-fatal): %s", _ps_pre_err)
                 if isinstance(snap_obj_local.get("pre_turn"), dict) and session_id:
@@ -2853,6 +2855,7 @@ async def _resolve_action_inner(
                 _sps_kwargs["preloaded_room_meta_json"] = _ps_room_meta_json
             db.snapshot_session_physical_state_for_turn(session_id, target_turn, **_sps_kwargs)
             db.snapshot_session_social_state_for_turn(session_id, target_turn)
+            db.snapshot_session_shops_for_turn(session_id, target_turn)
             _scs_kwargs: Dict[str, Any] = {"overwrite": True}
             if _callable_accepts_kwarg(db.save_contract_turn_snapshot, "preloaded_contracts"):
                 _scs_kwargs["preloaded_contracts"] = _pre_contracts
