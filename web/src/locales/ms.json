@@ -2803,6 +2803,7 @@
     "on_shift": "Bertugas",
     "talk_to_clerk": "Bual dengan {{name}}",
     "talk_to_clerk_aria": "Bercakap terus dengan {{name}}",
+    "talk_to_clerk_prompt": "Berbual dengan {{name}}",
     "closed_mode_title": "Sedang Tutup",
     "closed_mode_hours": "Waktu: {{hours}}",
     "closed_mode_disabled_hint": "Urus niaga tidak tersedia semasa kaunter ini ditutup.",

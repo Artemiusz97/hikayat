@@ -2803,6 +2803,7 @@
     "on_shift": "On Shift",
     "talk_to_clerk": "Talk to {{name}}",
     "talk_to_clerk_aria": "Speak directly with {{name}}",
+    "talk_to_clerk_prompt": "Talk to {{name}}",
     "closed_mode_title": "Currently Closed",
     "closed_mode_hours": "Hours: {{hours}}",
     "closed_mode_disabled_hint": "Trading is unavailable while this counter is closed.",

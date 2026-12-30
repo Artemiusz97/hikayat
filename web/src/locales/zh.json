@@ -2803,6 +2803,7 @@
     "on_shift": "当班中",
     "talk_to_clerk": "与{{name}}交谈",
     "talk_to_clerk_aria": "直接与{{name}}对话",
+    "talk_to_clerk_prompt": "与{{name}}交谈",
     "closed_mode_title": "当前已打烊",
     "closed_mode_hours": "营业时间：{{hours}}",
     "closed_mode_disabled_hint": "柜台打烊期间无法进行交易。",

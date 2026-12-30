@@ -2803,6 +2803,7 @@
     "on_shift": "Im Dienst",
     "talk_to_clerk": "Mit {{name}} reden",
     "talk_to_clerk_aria": "Direkt mit {{name}} sprechen",
+    "talk_to_clerk_prompt": "Mit {{name}} sprechen",
     "closed_mode_title": "Derzeit geschlossen",
     "closed_mode_hours": "Öffnungszeiten: {{hours}}",
     "closed_mode_disabled_hint": "Während dieser Schalter geschlossen ist, ist kein Handel möglich.",

@@ -309,23 +309,24 @@ export default function ChoiceList({
         )}
 
         {!merchantAvailable && merchantClosedVisible && (
-          <div
-            role="status"
-            aria-disabled="true"
+          <button
+            type="button"
+            onClick={onOpenMerchant}
+            disabled={isBusy || !onOpenMerchant}
             title={merchantClosedMessage || t('actions.shop_closed_default')}
-            className="flex items-center justify-between gap-1.5 md:gap-2.5 px-2.5 md:px-3 py-1 md:py-1.5 rounded-md md:rounded-lg text-left bg-zinc-950/60 border border-zinc-700/50 opacity-75 cursor-not-allowed select-none"
+            className="group flex items-center justify-between gap-1.5 md:gap-2.5 px-2.5 md:px-3 py-1 md:py-1.5 rounded-md md:rounded-lg text-left bg-zinc-950/60 border border-zinc-700/50 hover:border-zinc-500/70 hover:bg-zinc-900/70 transition-all cursor-pointer disabled:opacity-50"
           >
             <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-zinc-800/80 border border-zinc-600/50 text-[9.5px] md:text-[0.765rem] font-mono font-bold uppercase tracking-wider text-zinc-300 shrink-0">
               <span className="text-xs leading-none">🔒</span>
               <span>{t('actions.shop_closed_badge')}</span>
             </span>
-            <span className="flex-1 min-w-0 text-xs sm:text-[0.875rem] md:text-sm font-medium text-zinc-400 leading-snug break-words">
+            <span className="flex-1 min-w-0 text-xs sm:text-[0.875rem] md:text-sm font-medium text-zinc-300 group-hover:text-zinc-100 leading-snug break-words">
               {merchantClosedMessage || t('actions.shop_closed_default')}
             </span>
-            <span className="px-1.5 py-0.5 rounded bg-zinc-900/90 border border-zinc-700/60 font-mono font-semibold text-zinc-400 uppercase text-[9.5px] md:text-[0.765rem] shrink-0">
+            <span className="px-1.5 py-0.5 rounded bg-zinc-900/90 border border-zinc-700/60 font-mono font-semibold text-zinc-300 uppercase text-[9.5px] md:text-[0.765rem] shrink-0">
               {t('actions.closed_tag')}
             </span>
-          </div>
+          </button>
         )}
       </div>
     </div>

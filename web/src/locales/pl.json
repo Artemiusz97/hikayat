@@ -2803,6 +2803,7 @@
     "on_shift": "Na zmianie",
     "talk_to_clerk": "Porozmawiaj: {{name}}",
     "talk_to_clerk_aria": "Porozmawiaj bezpośrednio z {{name}}",
+    "talk_to_clerk_prompt": "Porozmawiaj z {{name}}",
     "closed_mode_title": "Obecnie zamknięte",
     "closed_mode_hours": "Godziny: {{hours}}",
     "closed_mode_disabled_hint": "Handel jest niedostępny, gdy stoisko jest zamknięte.",

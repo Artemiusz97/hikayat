@@ -180,6 +180,21 @@ const GameViewModals = ({
           user={user}
           onRefreshCodex={codex.refreshCodex}
           onSessionPatch={onSessionPatch}
+          onTalkToClerk={(clerkName) => {
+            setMerchantModalOpen(false);
+            handlePrefillAction?.(
+              t('merchant.talk_to_clerk_prompt', {
+                name: clerkName,
+                defaultValue: `Talk to ${clerkName}`,
+              })
+            );
+          }}
+          onQuickEquip={(itemId, slot) =>
+            Promise.resolve(inventory?.equipItem?.(itemId, slot)).catch(() => null)
+          }
+          onQuickBeltPin={(pinKey) =>
+            Promise.resolve(inventory?.toggleQuickBeltPin?.(pinKey)).catch(() => null)
+          }
           onTransactionComplete={() => {
             refreshCharacter();
             inventory.refreshInventory();
