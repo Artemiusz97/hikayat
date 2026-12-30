@@ -999,6 +999,64 @@ def build_zone3_combat_terminal_directive(
     )
 
 
+_EXCLUDED_RECENT_ACTION_INTENTS: frozenset[str] = frozenset({
+    "movement",
+    "dialogue_exit",
+    "redress",
+    "pickup_item",
+})
+
+
+def _collect_recent_room_actions(
+    actions: Sequence[Any] | None,
+    session: Mapping[str, Any] | None,
+    scene_loc: str,
+) -> list[str]:
+    """Collect non-free, non-excluded recent actions for the current room."""
+    recent_room_actions: list[str] = []
+    for act in (actions or ()):
+        if not isinstance(act, Mapping):
+            continue
+        act_intent = str(act.get("intent") or "").strip().lower()
+        act_sub_intent = str(act.get("sub_intent") or "").strip().lower()
+        if act_intent in _EXCLUDED_RECENT_ACTION_INTENTS or act_sub_intent in _EXCLUDED_RECENT_ACTION_INTENTS:
+            continue
+        a_stat = str(act.get("stat") or "").strip().upper()
+        if a_stat == "FREE":
+            continue
+        if a_stat in ("NONE", "") and not str(act.get("tier") or act.get("check") or "").strip():
+            continue
+        a_lbl = str(act.get("label") or act.get("action") or act.get("text") or "").strip()
+        if a_lbl:
+            recent_room_actions.append(a_lbl)
+
+    hist_list = session.get("history") if isinstance(session, Mapping) and isinstance(session.get("history"), list) else []
+    if hist_list:
+        last_h = hist_list[-1]
+        if isinstance(last_h, Mapping):
+            h_loc = str(last_h.get("location") or "").strip().lower()
+            s_loc = str(scene_loc or "").strip().lower()
+            h_intent = str(last_h.get("intent") or "").strip().lower()
+            h_sub_intent = str(last_h.get("sub_intent") or "").strip().lower()
+            if (
+                h_loc
+                and s_loc
+                and h_loc == s_loc
+                and h_intent not in _EXCLUDED_RECENT_ACTION_INTENTS
+                and h_sub_intent not in _EXCLUDED_RECENT_ACTION_INTENTS
+            ):
+                h_stat = str(last_h.get("stat") or "").strip().upper()
+                h_tier = str(last_h.get("tier") or "").strip().lower()
+                if h_stat != "FREE" and (
+                    h_stat not in ("NONE", "")
+                    or h_tier not in ("", "free", "action")
+                ):
+                    h_lbl = str(last_h.get("label") or last_h.get("action") or last_h.get("text") or "").strip()
+                    if h_lbl:
+                        recent_room_actions.append(h_lbl)
+    return recent_room_actions
+
+
 async def assemble_and_call_turn_llm(
     session: dict,
     party: list,
@@ -1613,33 +1671,7 @@ async def assemble_and_call_turn_llm(
         is_major_milestone=_is_major_milestone_pa,
         outcome_resolution=_outcome_res_pa,
     )
-    _recent_room_actions: list[str] = []
-    for _act_cf in (actions or ()):
-        if not isinstance(_act_cf, Mapping):
-            continue
-        _a_stat_cf = str(_act_cf.get("stat") or "").strip().upper()
-        if _a_stat_cf == "FREE":
-            continue
-        if _a_stat_cf in ("NONE", "") and not str(_act_cf.get("tier") or _act_cf.get("check") or "").strip():
-            continue
-        _a_lbl_cf = str(_act_cf.get("label") or _act_cf.get("action") or _act_cf.get("text") or "").strip()
-        if _a_lbl_cf:
-            _recent_room_actions.append(_a_lbl_cf)
-    _hist_cf = session.get("history") if isinstance(session, Mapping) and isinstance(session.get("history"), list) else []
-    if _hist_cf:
-        _last_h_cf = _hist_cf[-1]
-        if isinstance(_last_h_cf, Mapping):
-            _h_loc_cf = str(_last_h_cf.get("location") or "").strip().lower()
-            _s_loc_cf = str(scene_loc or "").strip().lower()
-            if _h_loc_cf and _s_loc_cf and _h_loc_cf == _s_loc_cf:
-                _h_stat_cf = str(_last_h_cf.get("stat") or "").strip().upper()
-                if _h_stat_cf != "FREE" and (
-                    _h_stat_cf not in ("NONE", "")
-                    or str(_last_h_cf.get("tier") or "").strip().lower() not in ("", "free")
-                ):
-                    _h_lbl_cf = str(_last_h_cf.get("label") or _last_h_cf.get("action") or _last_h_cf.get("text") or "").strip()
-                    if _h_lbl_cf:
-                        _recent_room_actions.append(_h_lbl_cf)
+    _recent_room_actions = _collect_recent_room_actions(actions, session, str(scene_loc or ""))
 
     _lead_char_cf: Mapping[str, Any] | None = None
     _lead_inv_cf: list[Any] | None = None
