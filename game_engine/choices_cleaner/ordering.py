@@ -258,6 +258,7 @@ def _scale_open_exploration_choices(
             or ch.get("bounty_id")
             or ch.get("_realm_portal")
             or ch.get("_stealth_injected")
+            or ch.get("_tactical_cover_choice")
             or intent_low in ("anomalous_incursion_action", "anomalous_site_action")
             or ch.get("site_action")
             or ch.get("site_id")

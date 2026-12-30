@@ -683,6 +683,9 @@ def _commit_scene_in_active_uow(
             "cast_mode",
             "item_id",
             "imbue_element",
+            "_demoted_repeat",
+            "_anomalous_approved_recruit",
+            "_secret_privacy_context",
         )
         scrubbed_raw_choices = []
         for _rc_item in (raw_choices or []):

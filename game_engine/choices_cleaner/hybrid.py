@@ -1142,6 +1142,9 @@ def _build_hybrid_turn_choices_impl(
             def _is_anti_repeat_eligible(ch: dict) -> bool:
                 if not isinstance(ch, dict):
                     return False
+                _ch_intent = str(ch.get("intent") or "").strip().lower()
+                _ch_sub = str(ch.get("sub_intent") or "").strip().lower()
+                _ch_lbl = str(ch.get("label") or "").strip().lower()
                 if (
                     ch.get("_access_barrier")
                     or ch.get("_priority_slot")
@@ -1158,6 +1161,11 @@ def _build_hybrid_turn_choices_impl(
                     or ch.get("is_bounty")
                     or ch.get("quest_id")
                     or ch.get("bounty_id")
+                    or _ch_intent in ("anomalous_incursion_action", "anomalous_site_action")
+                    or ch.get("site_action")
+                    or ch.get("site_id")
+                    or _ch_sub in ("redress", "pickup_item")
+                    or "observe your surroundings" in _ch_lbl
                     or ch.get("ends_dialogue")
                     or ch.get("_pinned_dialogue_exit")
                     or str(ch.get("stat") or "").strip().upper() == "FREE"
