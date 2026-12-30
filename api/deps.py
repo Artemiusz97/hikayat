@@ -1654,6 +1654,9 @@ class MerchantBuyRequest(BaseModel):
     session_id: int
     user_id: int
     item_name: str
+    vendor_key: Optional[str] = None
+    item_uid: Optional[str] = None
+    quantity: int = Field(1, ge=1, le=20)
     is_phone_shop: Optional[bool] = False
     merchant_type: Optional[str] = None
     store_mode: Optional[str] = None
@@ -1663,13 +1666,31 @@ class MerchantSellRequest(BaseModel):
     session_id: int
     user_id: int
     item_id: int
+    vendor_key: Optional[str] = None
     is_phone_shop: Optional[bool] = False
+    merchant_type: Optional[str] = None
+
+
+class MerchantSellBulkRequest(BaseModel):
+    session_id: int
+    user_id: int
+    item_ids: list[int] = Field(..., min_length=1, max_length=50)
+    vendor_key: Optional[str] = None
+    merchant_type: Optional[str] = None
+
+
+class MerchantBuybackRequest(BaseModel):
+    session_id: int
+    user_id: int
+    buyback_id: str
+    vendor_key: Optional[str] = None
     merchant_type: Optional[str] = None
 
 
 class MerchantHaggleRequest(BaseModel):
     session_id: int
     user_id: int
+    vendor_key: Optional[str] = None
     is_phone_shop: Optional[bool] = False
     merchant_type: Optional[str] = None
 
@@ -1686,6 +1707,7 @@ class WorkshopUpgradeRequest(BaseModel):
     user_id: int
     item_id: int
     action: str  # "upgrade_quality" | "upgrade_enchantment" | "reattune" | "reforge_affix" | "switch_passive" | "cleanse_curse" | "install_mod" | "remove_mod" | "rename"
+    vendor_key: Optional[str] = None
     merchant_type: Optional[str] = None
     theme: Optional[str] = None
     element: Optional[str] = None
@@ -1706,6 +1728,7 @@ class WorkshopSpellcraftRequest(BaseModel):
     user_id: int
     action: str  # "inscribe_rune" | "reforge_rune" | "commission_grimoire"
     choice_key: str
+    vendor_key: Optional[str] = None
     merchant_type: Optional[str] = None
     spell_id: Optional[str] = None
     slot_index: Optional[int] = None
