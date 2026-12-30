@@ -161,6 +161,7 @@ DIALOGUE_INIT_PREFIXES = (
 )
 
 SPEAK_WITH_COMPANION_TEMPLATE = "Sprich mit Gefährte: {name}"
+SPEAK_WITH_NPC_TEMPLATE = "Sprich mit {name}"
 
 MOVEMENT_PREFIXES = (
     "gehe zu ", "gehe nach ", "gehe durch ", "schreite durch ", "reise nach ", "reise zu ",

@@ -158,11 +158,13 @@ DIALOGUE_EXIT_PHRASES = (
 
 DIALOGUE_INIT_PREFIXES = (
     "porozmawiaj z towarzyszem: ",
+    "porozmawiaj z: ",
     "porozmawiaj z ", "porozmawiaj ze ", "pogadaj z ", "pogadaj ze ", "odezwij się do ",
     "przywitaj się z ", "podejdź do ", "zagadaj do ", "skonsultuj się z "
 )
 
 SPEAK_WITH_COMPANION_TEMPLATE = "Porozmawiaj z towarzyszem: {name}"
+SPEAK_WITH_NPC_TEMPLATE = "Porozmawiaj z: {name}"
 
 MOVEMENT_PREFIXES = (
     "udaj się do ", "idź do ", "podróżuj do ", "kieruj się do ", "wejdź do ",

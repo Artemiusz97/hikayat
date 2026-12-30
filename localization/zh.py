@@ -152,10 +152,12 @@ DIALOGUE_EXIT_PHRASES = (
 
 DIALOGUE_INIT_PREFIXES = (
     "与同伴交谈：",
+    "与",
     "上前交谈", "走近交谈", "打招呼", "询问", "走近并交谈", "商讨", "拜访", "搭话"
 )
 
 SPEAK_WITH_COMPANION_TEMPLATE = "与同伴交谈：{name}"
+SPEAK_WITH_NPC_TEMPLATE = "与{name}交谈"
 
 MOVEMENT_PREFIXES = (
     "前往", "去往", "走进", "进入", "动身前往", "返回", "穿过", "深入", "下到"

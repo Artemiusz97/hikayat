@@ -140,6 +140,7 @@ DIALOGUE_INIT_PREFIXES = (
 )
 
 SPEAK_WITH_COMPANION_TEMPLATE = "Speak with companion: {name}"
+SPEAK_WITH_NPC_TEMPLATE = "Speak with {name}"
 
 MOVEMENT_PREFIXES = (
     "travel to ", "travel toward ", "travel towards ", "travel through ", "travel into ",

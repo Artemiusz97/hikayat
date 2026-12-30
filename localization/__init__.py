@@ -473,6 +473,23 @@ def format_speak_with_companion_label(name: str, language: str = "en") -> str:
     return str(tmpl).replace("{name}", clean_name)
 
 
+def format_speak_with_npc_label(name: str, role: str = "", language: str = "en") -> str:
+    """Format the localized 'Speak with <name>' (optional ' (<role>)') bystander action choice label."""
+    clean_name = str(name or "").strip()
+    if not clean_name:
+        return ""
+    clean_role = str(role or "").strip()
+    lang = (language or "en").lower().strip()[:2]
+    mod = LOCALES.get(lang, en)
+    tmpl = getattr(mod, "SPEAK_WITH_NPC_TEMPLATE", None) or getattr(
+        en, "SPEAK_WITH_NPC_TEMPLATE", "Speak with {name}"
+    )
+    base = str(tmpl).replace("{name}", clean_name)
+    if clean_role and len(clean_name) + len(clean_role) < 32:
+        return f"{base} ({clean_role})"
+    return base
+
+
 def format_contact_exchange_label(name: str, mode: str = "phone", language: str = "en") -> str:
     """Format an explicit contact-addition choice label across phone, correspondence, and spirit relay modes."""
     clean_name = str(name or "").strip()
@@ -849,6 +866,7 @@ __all__ = [
     "ALL_DIALOGUE_EXIT_PHRASES",
     "ALL_DIALOGUE_INIT_PREFIXES",
     "format_speak_with_companion_label",
+    "format_speak_with_npc_label",
     "format_contact_exchange_label",
     "get_contact_exchange_keywords",
     "ALL_MOVEMENT_PREFIXES",

@@ -163,6 +163,7 @@ DIALOGUE_INIT_PREFIXES = (
 )
 
 SPEAK_WITH_COMPANION_TEMPLATE = "Bercakap dengan rakan: {name}"
+SPEAK_WITH_NPC_TEMPLATE = "Bercakap dengan {name}"
 
 MOVEMENT_PREFIXES = (
     "pergi ke ", "menuju ke ", "berjalan ke ", "masuk ke ", "melangkah ke ",
