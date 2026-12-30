@@ -88,8 +88,16 @@ const MerchantHeader = ({
     clerk?.can_talk && clerk?.name && !inCombat && !shop?.in_combat && !isClosedMode
   );
 
+  const caps = shop?.capabilities && typeof shop.capabilities === 'object' ? shop.capabilities : null;
+  const vendorKind = String(shop?.vendor_kind || '').trim().toLowerCase();
   const patronage = shop?.patronage && typeof shop.patronage === 'object' ? shop.patronage : null;
-  const showPatronage = Boolean(patronage && !shop?.is_phone_shop);
+  const showPatronage = Boolean(
+    patronage &&
+      !shop?.is_phone_shop &&
+      (caps
+        ? caps.has_patronage
+        : vendorKind === 'primary' || vendorKind === 'stall' || vendorKind === 'roamer')
+  );
   const rankLabel = patronage
     ? getLocalizedRankLabel(patronage.rank_label, patronage.rank, t)
     : '';
@@ -116,7 +124,13 @@ const MerchantHeader = ({
   const haggleLocked = Boolean(shop?.haggle_locked_today);
   const haggleLeft =
     shop?.haggle_attempts_left ?? Math.max(0, 3 - (shop?.haggle_attempts || 0));
-  const showHaggle = Boolean(!isClosedMode && !shop?.is_phone_shop);
+  const showHaggle = Boolean(
+    !isClosedMode &&
+      !shop?.is_phone_shop &&
+      (caps
+        ? caps.can_haggle
+        : !['festival', 'quartermaster', 'kiosk', 'monastic'].includes(vendorKind))
+  );
 
   const rawFestMult = Number(shop?.festival_discount_multiplier);
   const festivalDiscountPct =

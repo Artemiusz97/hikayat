@@ -1,4 +1,5 @@
 export const BUYBACK_CAP_DISPLAY = 15;
+export const BULK_SELL_MAX_ITEMS = 50;
 
 const NON_COMBAT_SHOP_SCENARIOS = new Set([
   'high_school_drama',
@@ -332,16 +333,20 @@ export const groupNearbyShops = (nearbyShops, t) => {
     if (!entry || typeof entry !== 'object') continue;
     const isBuilding = String(entry.scope || '').toLowerCase() === 'building';
     const rawGroup = String(entry.group_label || entry.parent_name || '').trim();
+    const cleanFacilityName = String(
+      entry.parent_name || rawGroup.replace(/^Inside\s+/i, '') || 'Building'
+    ).trim();
+    const cleanZoneName = String(
+      entry.parent_name || rawGroup.replace(/^In\s+/i, '') || 'District'
+    ).trim();
     const label = isBuilding
-      ? rawGroup.startsWith('Inside ')
-        ? rawGroup
-        : t('merchant.nearby_inside_facility', {
-            name: entry.parent_name || rawGroup || 'Building',
-            defaultValue: `Inside ${entry.parent_name || rawGroup || 'Building'}`,
-          })
+      ? t('merchant.nearby_inside_facility', {
+          name: cleanFacilityName,
+          defaultValue: `Inside ${cleanFacilityName}`,
+        })
       : t('merchant.nearby_in_zone', {
-          name: rawGroup || entry.parent_name || 'District',
-          defaultValue: `In ${rawGroup || entry.parent_name || 'District'}`,
+          name: cleanZoneName,
+          defaultValue: `In ${cleanZoneName}`,
         });
     const targetMap = isBuilding ? buildingMap : districtMap;
     if (!targetMap.has(label)) targetMap.set(label, []);

@@ -5,6 +5,7 @@ import { MotionButton } from '../../Common/MotionPrimitives';
 import { formatScenarioCurrency } from '../../../utils/currency';
 import { stripEnvelopeTags } from '../../../utils/consumables';
 import {
+  BULK_SELL_MAX_ITEMS,
   BUYBACK_CAP_DISPLAY,
   getQualityBadgeLabel,
   isLowerTierSellItem,
@@ -40,13 +41,15 @@ const MerchantSellTab = ({
     [items, selectedSet]
   );
   const hasAnySelected = selectedIds.length > 0;
+  const atBulkLimit = selectedIds.length >= BULK_SELL_MAX_ITEMS;
+  const overBulkLimit = selectedIds.length > BULK_SELL_MAX_ITEMS;
   const showBuybackWarning = selectedIds.length > BUYBACK_CAP_DISPLAY;
   const isBulkBusy = busyKey === 'sell-bulk';
 
   const toggleItem = (itemId) => {
     if (selectedSet.has(itemId)) {
       onSetSelectedIds(selectedIds.filter((id) => id !== itemId));
-    } else {
+    } else if (selectedIds.length < BULK_SELL_MAX_ITEMS) {
       onSetSelectedIds([...selectedIds, itemId]);
     }
   };
@@ -69,7 +72,9 @@ const MerchantSellTab = ({
         <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            onClick={() => onSetSelectedIds(eligibleItems.map((it) => it.id))}
+            onClick={() =>
+              onSetSelectedIds(eligibleItems.slice(0, BULK_SELL_MAX_ITEMS).map((it) => it.id))
+            }
             className="px-2.5 py-1 rounded-lg bg-gray-500/10 hover:bg-gray-500/20 border border-fantasy-border/45 text-xs font-semibold text-gray-200 leading-snug cursor-pointer"
           >
             {t('merchant.select_all', 'Select All')}
@@ -87,7 +92,10 @@ const MerchantSellTab = ({
             data-testid="sell-preset-specialist"
             onClick={() =>
               onSetSelectedIds(
-                eligibleItems.filter((it) => Boolean(it.is_specialist)).map((it) => it.id)
+                eligibleItems
+                  .filter((it) => Boolean(it.is_specialist))
+                  .slice(0, BULK_SELL_MAX_ITEMS)
+                  .map((it) => it.id)
               )
             }
             className="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/45 text-xs font-semibold text-emerald-200 leading-snug cursor-pointer"
@@ -98,7 +106,12 @@ const MerchantSellTab = ({
             type="button"
             data-testid="sell-preset-lower-tier"
             onClick={() =>
-              onSetSelectedIds(eligibleItems.filter(isLowerTierSellItem).map((it) => it.id))
+              onSetSelectedIds(
+                eligibleItems
+                  .filter(isLowerTierSellItem)
+                  .slice(0, BULK_SELL_MAX_ITEMS)
+                  .map((it) => it.id)
+              )
             }
             className="px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/45 text-xs font-semibold text-amber-200 leading-snug cursor-pointer"
           >
@@ -108,7 +121,7 @@ const MerchantSellTab = ({
 
         <MotionButton
           data-testid="sell-bulk-btn"
-          disabled={!hasAnySelected || Boolean(busyKey)}
+          disabled={!hasAnySelected || overBulkLimit || Boolean(busyKey)}
           onClick={() => onSellBulk(selectedIds)}
           className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 border border-emerald-500/50 text-xs font-bold font-mono tabular-nums disabled:opacity-40 leading-snug cursor-pointer"
         >
@@ -123,6 +136,18 @@ const MerchantSellTab = ({
               : t('merchant.sell_selected_short', 'Sell Selected')}
         </MotionButton>
       </div>
+
+      {eligibleItems.length > BULK_SELL_MAX_ITEMS && atBulkLimit && (
+        <div
+          data-testid="bulk-sell-max-notice"
+          className="rounded-xl border border-sky-500/45 bg-sky-500/10 px-3 py-1.5 text-xs text-sky-100 leading-snug"
+        >
+          {t('merchant.bulk_sell_max_limit', {
+            max: BULK_SELL_MAX_ITEMS,
+            defaultValue: `Bulk sell is capped at ${BULK_SELL_MAX_ITEMS} items per transaction.`,
+          })}
+        </div>
+      )}
 
       {showBuybackWarning && (
         <div
@@ -177,7 +202,7 @@ const MerchantSellTab = ({
                 <input
                   type="checkbox"
                   checked={isChecked}
-                  disabled={isCursedBlocked || Boolean(busyKey)}
+                  disabled={isCursedBlocked || Boolean(busyKey) || (!isChecked && atBulkLimit)}
                   aria-label={t('merchant.select_item_aria', {
                     name: item.name,
                     defaultValue: `Select ${item.name}`,

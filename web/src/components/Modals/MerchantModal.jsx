@@ -42,6 +42,7 @@ const MerchantModal = ({
   const [feedback, setFeedback] = useState(null);
 
   const loadSeqRef = useRef(0);
+  const contextSeqRef = useRef(0);
   const loadAbortRef = useRef(null);
   const sellTabStaleRef = useRef(false);
   const selectedVendorKeyRef = useRef(selectedVendorKey);
@@ -72,6 +73,7 @@ const MerchantModal = ({
     setSortBy('featured');
     setBuyQtyMap({});
     setSelectedSellIds([]);
+    setBusyKey(null);
     setFeedback(null);
     setActiveTab('buy');
     sellTabStaleRef.current = false;
@@ -121,6 +123,7 @@ const MerchantModal = ({
   useEffect(() => {
     loadAbortRef.current?.abort();
     loadSeqRef.current += 1;
+    contextSeqRef.current += 1;
     resetLocalViewState();
     setShop(null);
   }, [session?.id, session?.current_node_id, session?.current_location, resetLocalViewState]);
@@ -133,6 +136,8 @@ const MerchantModal = ({
     } else {
       loadAbortRef.current?.abort();
       loadSeqRef.current += 1;
+      contextSeqRef.current += 1;
+      setBusyKey(null);
     }
     return () => {
       loadAbortRef.current?.abort();
@@ -183,12 +188,14 @@ const MerchantModal = ({
 
   const handleSwitchVendor = async (vendor) => {
     if (!vendor) return;
+    contextSeqRef.current += 1;
     setSelectedVendorKey(vendor.vendor_key || '');
     setSelectedStoreType(vendor.primary_merchant_type || '');
     setSelectedCategory('all');
     setSearchQuery('');
     setBuyQtyMap({});
     setSelectedSellIds([]);
+    setBusyKey(null);
     setFeedback(null);
     await loadShop({
       vendorKey: vendor.vendor_key || '',
@@ -198,6 +205,7 @@ const MerchantModal = ({
 
   const handleBuy = async (item, qty = 1) => {
     if (busyKey || !session?.id || !user?.user_id || !item || isClosedMode) return;
+    const ctxSeq = contextSeqRef.current;
     const itemName = item.name;
     setBusyKey(`buy:${item.item_uid || itemName}`);
     setFeedback(null);
@@ -214,6 +222,7 @@ const MerchantModal = ({
           ...buildVendorPayload(),
         }),
       });
+      if (ctxSeq !== contextSeqRef.current) return;
       const formattedPaid = formatScenarioCurrency(res.price_paid, scenarioKey);
       const msg =
         Number(res.quantity || qty) > 1
@@ -268,28 +277,34 @@ const MerchantModal = ({
           vendorKey: shop?.vendor_key || selectedVendorKey,
           merchantType: shop?.merchant_type || selectedStoreType,
         });
+        if (ctxSeq !== contextSeqRef.current) return;
         sellTabStaleRef.current = false;
       }
       onTransactionComplete?.();
     } catch (err) {
+      if (ctxSeq !== contextSeqRef.current) return;
       if (err?.status === 409) {
         await loadShop({
           vendorKey: selectedVendorKeyRef.current || '',
           merchantType: selectedStoreTypeRef.current || '',
           clearOnError: true,
         });
+        if (ctxSeq !== contextSeqRef.current) return;
       }
       setFeedback({
         type: 'error',
         text: err.message || t('merchant.purchase_failed', 'Purchase failed'),
       });
     } finally {
-      setBusyKey(null);
+      if (ctxSeq === contextSeqRef.current) {
+        setBusyKey(null);
+      }
     }
   };
 
   const handleSellSingle = async (item) => {
     if (busyKey || !session?.id || !user?.user_id || isClosedMode) return;
+    const ctxSeq = contextSeqRef.current;
     setBusyKey(`sell:${item.id}`);
     setFeedback(null);
     try {
@@ -303,6 +318,7 @@ const MerchantModal = ({
           ...buildVendorPayload(),
         }),
       });
+      if (ctxSeq !== contextSeqRef.current) return;
       const formattedEarned = formatScenarioCurrency(res.gold_earned, scenarioKey);
       setFeedback({
         type: 'success',
@@ -329,17 +345,21 @@ const MerchantModal = ({
       }
       onTransactionComplete?.();
     } catch (err) {
+      if (ctxSeq !== contextSeqRef.current) return;
       setFeedback({
         type: 'error',
         text: err.message || t('merchant.sale_failed', 'Sale failed'),
       });
     } finally {
-      setBusyKey(null);
+      if (ctxSeq === contextSeqRef.current) {
+        setBusyKey(null);
+      }
     }
   };
 
   const handleSellBulk = async (itemIds) => {
     if (busyKey || !session?.id || !user?.user_id || !itemIds?.length || isClosedMode) return;
+    const ctxSeq = contextSeqRef.current;
     setBusyKey('sell-bulk');
     setFeedback(null);
     try {
@@ -353,6 +373,7 @@ const MerchantModal = ({
           ...buildVendorPayload(),
         }),
       });
+      if (ctxSeq !== contextSeqRef.current) return;
       const idSet = new Set(itemIds);
       const formattedEarned = formatScenarioCurrency(res.gold_earned, scenarioKey);
       setFeedback({
@@ -380,17 +401,21 @@ const MerchantModal = ({
       }
       onTransactionComplete?.();
     } catch (err) {
+      if (ctxSeq !== contextSeqRef.current) return;
       setFeedback({
         type: 'error',
         text: err.message || t('merchant.bulk_sale_failed', 'Bulk sale failed'),
       });
     } finally {
-      setBusyKey(null);
+      if (ctxSeq === contextSeqRef.current) {
+        setBusyKey(null);
+      }
     }
   };
 
   const handleBuyback = async (entry) => {
     if (busyKey || !session?.id || !user?.user_id || !entry?.buyback_id || isClosedMode) return;
+    const ctxSeq = contextSeqRef.current;
     setBusyKey(`buyback:${entry.buyback_id}`);
     setFeedback(null);
     try {
@@ -404,6 +429,7 @@ const MerchantModal = ({
           ...buildVendorPayload(),
         }),
       });
+      if (ctxSeq !== contextSeqRef.current) return;
       const formattedPaid = formatScenarioCurrency(res.price_paid, scenarioKey);
       setFeedback({
         type: 'success',
@@ -426,17 +452,21 @@ const MerchantModal = ({
       sellTabStaleRef.current = true;
       onTransactionComplete?.();
     } catch (err) {
+      if (ctxSeq !== contextSeqRef.current) return;
       setFeedback({
         type: 'error',
         text: err.message || t('merchant.buyback_failed', 'Buyback failed'),
       });
     } finally {
-      setBusyKey(null);
+      if (ctxSeq === contextSeqRef.current) {
+        setBusyKey(null);
+      }
     }
   };
 
   const handleHaggle = async () => {
     if (busyKey || !session?.id || !user?.user_id || isClosedMode) return;
+    const ctxSeq = contextSeqRef.current;
     setBusyKey('haggle');
     setFeedback(null);
     try {
@@ -448,6 +478,7 @@ const MerchantModal = ({
           ...buildVendorPayload(),
         }),
       });
+      if (ctxSeq !== contextSeqRef.current) return;
       setFeedback({
         type: res.haggle_succeeded ? 'success' : 'error',
         text:
@@ -474,13 +505,19 @@ const MerchantModal = ({
             }
           : prev
       );
+      if (res.success || res.patronage !== undefined || res.haggle_discount_pct !== undefined) {
+        sellTabStaleRef.current = true;
+      }
     } catch (err) {
+      if (ctxSeq !== contextSeqRef.current) return;
       setFeedback({
         type: 'error',
         text: err.message || t('merchant.haggle_attempt_failed', 'Haggle attempt failed'),
       });
     } finally {
-      setBusyKey(null);
+      if (ctxSeq === contextSeqRef.current) {
+        setBusyKey(null);
+      }
     }
   };
 

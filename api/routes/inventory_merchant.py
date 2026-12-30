@@ -3017,6 +3017,7 @@ async def get_merchant_shop(
         "is_phone_shop": is_phone_shop,
         "workshop_enabled": workshop_enabled_out,
         "workshop_capabilities": dict(workshop_profile.get("capabilities") or {}),
+        "capabilities": dict(caps),
         "is_night_market": is_spirit_market,
         "twin_moon_fair_active": "evt_spirit_twin_moon_fair" in active_evt_keys,
         "curio_auction_active": "evt_spirit_midnight_curio_auction" in active_evt_keys,

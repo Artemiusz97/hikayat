@@ -2898,7 +2898,8 @@
     "nearby_open_count": "{{count}} otw.",
     "twin_moon_fair_badge": "Jarmark Bliźniaczych Księżyców (-15%)",
     "drifting_lanterns_badge": "Przypływ Płynących Lampionów",
-    "curio_auction_badge": "Aukcja osobliwości trwa"
+    "curio_auction_badge": "Aukcja osobliwości trwa",
+    "bulk_sell_max_limit": "Sprzedaż zbiorcza jest ograniczona do {{max}} przedmiotów na transakcję."
   },
   "feed": {
     "resolving": "Rozstrzyganie",

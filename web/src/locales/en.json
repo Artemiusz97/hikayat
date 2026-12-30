@@ -2898,7 +2898,8 @@
     "nearby_open_count": "{{count}} open",
     "twin_moon_fair_badge": "Twin-Moon Fair (-15%)",
     "drifting_lanterns_badge": "Drifting Lanterns Tide",
-    "curio_auction_badge": "Curio Auction Active"
+    "curio_auction_badge": "Curio Auction Active",
+    "bulk_sell_max_limit": "Bulk sell is capped at {{max}} items per transaction."
   },
   "feed": {
     "resolving": "Resolving",

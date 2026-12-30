@@ -2898,7 +2898,8 @@
     "nearby_open_count": "{{count}} buka",
     "twin_moon_fair_badge": "Pesta Bulan Kembar (-15%)",
     "drifting_lanterns_badge": "Arus Tanglung Hanyut",
-    "curio_auction_badge": "Lelongan Antik Aktif"
+    "curio_auction_badge": "Lelongan Antik Aktif",
+    "bulk_sell_max_limit": "Jualan pukal dihadkan kepada {{max}} item setiap transaksi."
   },
   "feed": {
     "resolving": "Menyelesaikan",

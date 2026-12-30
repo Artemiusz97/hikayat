@@ -2898,7 +2898,8 @@
     "nearby_open_count": "{{count}} 家营业",
     "twin_moon_fair_badge": "双月集市（-15%）",
     "drifting_lanterns_badge": "流灯潮",
-    "curio_auction_badge": "古玩拍卖进行中"
+    "curio_auction_badge": "古玩拍卖进行中",
+    "bulk_sell_max_limit": "单次批量出售最多选择 {{max}} 件物品。"
   },
   "feed": {
     "resolving": "结算中",

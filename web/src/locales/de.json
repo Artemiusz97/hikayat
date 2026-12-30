@@ -2898,7 +2898,8 @@
     "nearby_open_count": "{{count}} offen",
     "twin_moon_fair_badge": "Zwillingsmond-Markt (-15%)",
     "drifting_lanterns_badge": "Laternenflut",
-    "curio_auction_badge": "Kuriositäten-Auktion aktiv"
+    "curio_auction_badge": "Kuriositäten-Auktion aktiv",
+    "bulk_sell_max_limit": "Der Sammelverkauf ist auf {{max}} Gegenstände pro Transaktion begrenzt."
   },
   "feed": {
     "resolving": "Auflösung",
