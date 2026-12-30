@@ -667,9 +667,13 @@ def import_legacy_merchant_json_if_needed(
             if vkey == "online_general" and isinstance(merchant_blob.get("phone_stock"), list) and merchant_blob.get("phone_stock"):
                 matched_key = "phone_stock"
                 cat_entry = {"stock": list(merchant_blob["phone_stock"])}
+                if "restock_day" in merchant_blob:
+                    cat_entry["restock_day"] = merchant_blob["restock_day"]
             elif vkey == "school_mart" and isinstance(merchant_blob.get("school_mart_stock"), list) and merchant_blob.get("school_mart_stock"):
                 matched_key = "school_mart_stock"
                 cat_entry = {"stock": list(merchant_blob["school_mart_stock"])}
+                if "restock_day" in merchant_blob:
+                    cat_entry["restock_day"] = merchant_blob["restock_day"]
 
         if cat_entry is None:
             active_sk = str(merchant_blob.get("active_store_key") or "").strip()
@@ -687,6 +691,14 @@ def import_legacy_merchant_json_if_needed(
 
         if cat_entry is None:
             return None
+
+        raw_stock = _parse_json_list(cat_entry.get("stock"))
+        if "restock_day" in cat_entry and cat_entry.get("restock_day") is not None:
+            imported_restock_day = max(0, int(cat_entry.get("restock_day") or 0))
+        elif raw_stock and "restock_day" not in merchant_blob:
+            imported_restock_day = 1
+        else:
+            imported_restock_day = 0
 
         haggle_disc = max(
             0, int(cat_entry.get("haggle_discount_pct", cat_entry.get("discount_pct", 0)) or 0)
@@ -715,10 +727,10 @@ def import_legacy_merchant_json_if_needed(
                 "merchant_types": _parse_json_list(cat_entry.get("merchant_types")),
                 "commerce_tier": str(cat_entry.get("commerce_tier") or "local"),
                 "created_turn": max(0, int(current_turn or 0)),
-                "restock_day": max(0, int(cat_entry.get("restock_day") or 0)),
+                "restock_day": imported_restock_day,
                 "restock_minute": int(cat_entry.get("restock_minute") or 0),
                 "festival_shop_sig": str(cat_entry.get("festival_shop_sig") or ""),
-                "stock": _parse_json_list(cat_entry.get("stock")),
+                "stock": raw_stock,
                 "buyback": _parse_json_list(cat_entry.get("buyback")),
                 "haggle_attempts": max(0, int(cat_entry.get("haggle_attempts") or 0)),
                 "haggle_discount_pct": haggle_disc,

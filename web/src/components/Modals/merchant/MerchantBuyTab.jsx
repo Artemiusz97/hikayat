@@ -37,11 +37,13 @@ const CATEGORY_ORDER = [
   'weapons',
   'armor',
   'apparel',
+  'accessories',
   'bags',
   'consumables',
   'gifts',
   'spellbooks',
   'seasonal',
+  'adult',
   'misc',
 ];
 

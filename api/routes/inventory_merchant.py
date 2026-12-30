@@ -4,7 +4,7 @@ import json
 import logging
 import re
 import uuid
-from typing import Any
+from typing import Any, Mapping
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
@@ -14,6 +14,42 @@ _PHONE_MERCHANT_TYPES = frozenset({"online_general", "online_delivery", "school_
 _PHONE_NODE_ID = "__phone__"
 _ROAMER_NODE_ID = "__roamer__"
 
+
+def _is_in_person_only_phone_request(
+    req_merchant_type: str | None,
+    merchant_blob: Mapping[str, Any] | None,
+    *,
+    item_name: str = "",
+) -> bool:
+    """Return True when a remote phone-shop request targets an in-person-only stall or stock."""
+    req_mt = str(req_merchant_type or "").strip()
+    if req_mt and (
+        bool((MERCHANT_ARCHETYPES.get(req_mt, {}) or {}).get("in_person_only"))
+        or req_mt in FOLKLORE_CATALOG_MERCHANT_TYPES
+    ):
+        return True
+    blob = merchant_blob if isinstance(merchant_blob, Mapping) else {}
+    if (
+        bool(blob.get("in_person_only"))
+        and req_mt
+        and req_mt not in ("online_merchant", "online_general", "school_mart")
+    ):
+        if req_mt == str(blob.get("merchant_type") or "").strip():
+            return True
+        target_low = str(item_name or "").strip().lower()
+        if target_low:
+            in_phys = any(
+                isinstance(s, Mapping) and str(s.get("name") or "").strip().lower() == target_low
+                for s in (blob.get("stock") or ())
+            )
+            in_phone = any(
+                isinstance(s, Mapping) and str(s.get("name") or "").strip().lower() == target_low
+                for s in (blob.get("phone_stock") or ())
+            )
+            if in_phys and not in_phone:
+                return True
+    return False
+
 import db
 from db import adb
 import localization
@@ -22,6 +58,7 @@ from content import scenario_data
 from mechanics.combat import is_in_combat
 from mechanics.economy.merchant import (
     BUYBACK_CAP_PER_CHARACTER,
+    FOLKLORE_CATALOG_MERCHANT_TYPES,
     MERCHANT_ARCHETYPES,
     SPIRIT_COURT_MERCHANT_HOME_COURT,
     VendorDescriptor,
@@ -1780,7 +1817,6 @@ def _load_or_import_shop_row_sync(
         )
         if (
             row is not None
-            and not is_phone_shop
             and int(row.get("restock_day") or 0) <= 0
             and row.get("stock")
             and "restock_day" not in (merchant_blob or {})
@@ -2518,7 +2554,7 @@ async def get_merchant_shop(
         if is_school_mart_requested(store_mode) and not is_student:
             raise HTTPException(status_code=403, detail="SchoolMart student store is only available to student characters.")
         effective_store_mode = normalize_phone_store_mode(store_mode, is_student=is_student)
-        if merchant_type and (MERCHANT_ARCHETYPES.get(merchant_type) or {}).get("in_person_only"):
+        if _is_in_person_only_phone_request(merchant_type, merchant_blob):
             raise HTTPException(
                 status_code=403,
                 detail="Sanctuary spirit merchants trade strictly in person and never accept remote Smartphone E-Shop orders.",
@@ -3294,7 +3330,7 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
                 raise HTTPException(status_code=403, detail="SchoolMart student store is only available to student characters.")
             if bool(session.get("in_combat") or is_in_combat(session)):
                 raise HTTPException(status_code=400, detail="Courier delivery is unavailable while in active combat.")
-            if (MERCHANT_ARCHETYPES.get(str(req.merchant_type or ""), {}) or {}).get("in_person_only"):
+            if _is_in_person_only_phone_request(req.merchant_type, merchant_blob, item_name=req.item_name):
                 raise HTTPException(
                     status_code=403,
                     detail="Sanctuary spirit merchants trade strictly in person and never accept remote Smartphone E-Shop orders.",
@@ -3372,12 +3408,6 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
                     detail=f"Sacred Shrine provisions are limited to 1 per item and cannot exceed remaining daily grants ({shrine_rem} left today).",
                 )
 
-        if shop_row is not None and int(shop_row.get("restock_day") or 0) <= 0:
-            raise HTTPException(status_code=409, detail="Shop inventory was refreshed. Please reload the shop before purchasing.")
-        saved_sig = str((shop_row or {}).get("festival_shop_sig") or "")
-        if saved_sig and cur_fest_sig and saved_sig != cur_fest_sig:
-            raise HTTPException(status_code=409, detail="Seasonal shop inventory has expired. Please reload the shop before purchasing.")
-
         pricing_meta = dict((shop_row or {}).get("pricing_meta") or {})
         stock = [dict(s) for s in ((shop_row or {}).get("stock") or ()) if isinstance(s, dict)]
         target_name_low = req.item_name.strip().lower()
@@ -3437,9 +3467,15 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
                     bday_treat_award_key = award_k
                     bday_treat_year = t_yr
                     bday_treat_day = t_day
-            if not is_virtual_birthday_treat:
+
+        if not is_virtual_birthday_treat:
+            if shop_row is not None and int(shop_row.get("restock_day") or 0) <= 0:
+                raise HTTPException(status_code=409, detail="Shop inventory was refreshed. Please reload the shop before purchasing.")
+            saved_sig = str((shop_row or {}).get("festival_shop_sig") or "")
+            if saved_sig and cur_fest_sig and saved_sig != cur_fest_sig:
+                raise HTTPException(status_code=409, detail="Seasonal shop inventory has expired. Please reload the shop before purchasing.")
+            if target_idx is None:
                 raise HTTPException(status_code=404, detail=f"Item '{req.item_name}' is not in stock")
-        else:
             stock_item = dict(stock[target_idx])
 
         if not is_virtual_birthday_treat:
@@ -3655,7 +3691,11 @@ async def _execute_merchant_buy_locked(req: MerchantBuyRequest, canonical_id: in
                     {
                         "merchant_types": list(vendor.merchant_types) if vendor is not None else [active_vendor_key],
                         "commerce_tier": str((shop_row or {}).get("commerce_tier") or (vendor.commerce_tier if vendor is not None else "local")),
-                        "restock_day": int((shop_row or {}).get("restock_day") or cur_day),
+                        "restock_day": (
+                            int((shop_row or {}).get("restock_day") or 0)
+                            if is_virtual_birthday_treat
+                            else int((shop_row or {}).get("restock_day") or cur_day)
+                        ),
                         "stock": stock,
                         "patronage_points": new_pts,
                         "pricing_meta": new_meta,
@@ -3901,7 +3941,7 @@ async def _execute_merchant_sell_locked(req: MerchantSellRequest, canonical_id: 
                     {
                         "merchant_types": list(vendor.merchant_types),
                         "commerce_tier": vendor.commerce_tier,
-                        "restock_day": int((shop_row or {}).get("restock_day") or cur_day),
+                        "restock_day": int((shop_row or {}).get("restock_day") or 0),
                         "buyback": pruned_bb,
                         "patronage_points": new_pts,
                         "pricing_meta": new_meta,
@@ -4083,7 +4123,7 @@ async def _execute_merchant_sell_bulk_locked(req: MerchantSellBulkRequest, canon
                     {
                         "merchant_types": list(vendor.merchant_types),
                         "commerce_tier": vendor.commerce_tier,
-                        "restock_day": int((shop_row or {}).get("restock_day") or cur_day),
+                        "restock_day": int((shop_row or {}).get("restock_day") or 0),
                         "buyback": pruned_bb,
                         "patronage_points": new_pts,
                         "pricing_meta": new_meta,

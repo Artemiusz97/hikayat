@@ -225,6 +225,7 @@ export const getItemCategoryKey = (item) => {
   if (raw) {
     if (raw === 'clothing') return 'apparel';
     if (raw === 'food' || raw === 'drinks' || raw === 'meds') return 'consumables';
+    if (raw === 'arcane') return 'spellbooks';
     return raw;
   }
   if (isSeasonalPinnedItem(item)) return 'seasonal';

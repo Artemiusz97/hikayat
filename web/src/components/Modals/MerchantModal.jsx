@@ -736,6 +736,7 @@ const MerchantModal = ({
           <WorkshopPanel
             session={session}
             user={user}
+            vendorKey={shop?.vendor_key || selectedVendorKey || ''}
             merchantType={shop?.merchant_type || selectedStoreType || ''}
             scenarioKey={scenarioKey}
             gold={shop?.gold ?? 0}
