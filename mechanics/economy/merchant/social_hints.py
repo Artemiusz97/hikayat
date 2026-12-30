@@ -122,29 +122,36 @@ def _safe_str_list(raw: Any) -> list[str]:
     return []
 
 
+def _has_false_met_flag(mapping: Mapping[str, Any]) -> bool:
+    for key in ("is_met", "met"):
+        if key in mapping and mapping[key] is not None:
+            val = mapping[key]
+            if isinstance(val, str):
+                if val.strip().lower() in ("0", "false", "no", ""):
+                    return True
+            elif val in (False, 0):
+                return True
+    return False
+
+
+def _has_true_hidden_flag(mapping: Mapping[str, Any]) -> bool:
+    for key in ("is_unmet", "is_hidden", "hidden", "is_hidden_village", "undiscovered"):
+        val = mapping.get(key)
+        if isinstance(val, str):
+            if val.strip().lower() in ("1", "true", "yes"):
+                return True
+        elif bool(val):
+            return True
+    return False
+
+
 def _is_contact_met(contact: Mapping[str, Any]) -> bool:
     if not isinstance(contact, Mapping):
         return False
-    if (
-        contact.get("is_met") is False
-        or contact.get("met") is False
-        or contact.get("is_unmet") is True
-        or contact.get("is_hidden") is True
-        or contact.get("hidden") is True
-        or contact.get("is_hidden_village") is True
-        or contact.get("undiscovered") is True
-    ):
+    if _has_false_met_flag(contact) or _has_true_hidden_flag(contact):
         return False
     basic = _safe_dict(contact.get("basic_info") or contact.get("basic_info_json"))
-    if (
-        basic.get("is_met") is False
-        or basic.get("met") is False
-        or basic.get("is_unmet") is True
-        or basic.get("is_hidden") is True
-        or basic.get("hidden") is True
-        or basic.get("is_hidden_village") is True
-        or basic.get("undiscovered") is True
-    ):
+    if basic and (_has_false_met_flag(basic) or _has_true_hidden_flag(basic)):
         return False
     return True
 
@@ -240,7 +247,10 @@ def _matches_pending_outfit_request(
     target_bucket, _slot_cat = classify_wearable_gift_target(item, item_name)
     if not target_bucket:
         return False
-    if _has_explicit_minor_or_youth_marker(contact) and is_spicy_wearable_gift(item, item_name, target_bucket):
+    if (
+        _has_explicit_minor_or_youth_marker(contact)
+        or _has_explicit_minor_or_youth_marker(basic)
+    ) and is_spicy_wearable_gift(item, item_name, target_bucket):
         return False
 
     req_preset = str(req.get("requested_preset") or "").strip().lower()

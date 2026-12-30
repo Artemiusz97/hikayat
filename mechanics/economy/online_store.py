@@ -616,8 +616,9 @@ def _build_general_theme_pools(
         _wrap_synth_phone_item("warm_comfort", category="drinks", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=pool_combat, taste_tags=["warm", "sweet"], quantity=4),
     ]
     if not is_child_player:
-        drinks_pool.append(
-            _wrap_synth_phone_item("alcohol_spirit", category="drinks", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=pool_combat, is_child=False, quantity=4)
+        drinks_pool.insert(
+            0,
+            _wrap_synth_phone_item("alcohol_spirit", category="drinks", tier=3, genre=skin_genre, scen_key=scen_key, is_combat_enabled=pool_combat, is_child=False, quantity=4),
         )
 
     if is_non_combat_non_magic:
@@ -743,7 +744,7 @@ def _build_general_theme_pools(
 
     pools: dict[str, list[dict[str, Any]]] = {
         "food": _rotate_pick(food_pool, day=day, count=4, pinned_first=1 if theme == "modern" else 0),
-        "drinks": _rotate_pick(drinks_pool, day=day, count=5 if not is_child_player else 4, pinned_first=1 if theme == "modern" else 0),
+        "drinks": _rotate_pick(drinks_pool, day=day, count=5 if not is_child_player else 4, pinned_first=1 if not is_child_player else (1 if theme == "modern" else 0)),
         "meds": _rotate_pick(meds_pool, day=day, count=4),
         "gifts": _rotate_pick(gifts_pool, day=day, count=4),
         "clothing": _rotate_pick(clothing_pool, day=day, count=4),
@@ -841,20 +842,6 @@ def _build_general_theme_pools(
                 requires_nsfw=True,
                 extra_tags=["lingerie"],
             ),
-            _make_equipment_entry(
-                "Satin Ribbon Wrist Restraints",
-                category="adult",
-                item_type="Accessory",
-                slot="Accessory 2",
-                description="Plush satin-lined cuffs shipped in an unmarked matte parcel.",
-                tier=2,
-                price=110,
-                quantity=2,
-                stat_modifiers={"cha": 1},
-                social_affinity_bonus=2,
-                social_flags=["intimate"],
-                requires_nsfw=True,
-            ),
             _wrap_synth_phone_item(
                 "warming_massage_oil",
                 category="adult",
@@ -889,6 +876,20 @@ def _build_general_theme_pools(
                 quantity=3,
             ),
             _make_equipment_entry(
+                "Satin Ribbon Wrist Restraints",
+                category="adult",
+                item_type="Accessory",
+                slot="Accessory 2",
+                description="Plush satin-lined cuffs shipped in an unmarked matte parcel.",
+                tier=2,
+                price=110,
+                quantity=2,
+                stat_modifiers={"cha": 1},
+                social_affinity_bonus=2,
+                social_flags=["intimate"],
+                requires_nsfw=True,
+            ),
+            _make_equipment_entry(
                 "Silk Halter Babydoll & Garter Set",
                 category="adult",
                 item_type="Bra",
@@ -907,7 +908,7 @@ def _build_general_theme_pools(
                 extra_tags=["lingerie", "full_undergarment_set"],
             ),
         ]
-        pools["adult"] = _rotate_pick(adult_pool, day=day, count=len(adult_pool))
+        pools["adult"] = _rotate_pick(adult_pool, day=day, count=len(adult_pool), pinned_first=5)
 
     return pools
 
@@ -1130,13 +1131,7 @@ def _select_balanced_online_stock(
         return True
 
     cat_map = {c["key"]: c["label"] for c in categories if c["key"] != "all"}
-    # 1. Pin seasonal / festival items first (never exceeding max_total)
-    for s_it in pools.get("seasonal", ()):
-        if len(selected) >= max_total:
-            break
-        _try_add(s_it, "seasonal", cat_map.get("seasonal", "Seasonal / Festival"))
-
-    # 2. Build per-category queues for round-robin selection
+    # 1. Build per-category queues first so we know minimum category reservation
     queues: list[tuple[str, str, list[dict[str, Any]]]] = []
     for c in categories:
         ck = c["key"]
@@ -1146,9 +1141,28 @@ def _select_balanced_online_stock(
         if items:
             queues.append((ck, c["label"], items))
 
-    # Guarantee at least 1 item per non-empty category (2 for adult and meds when present)
+    def _cat_min_take(ck: str, q_len: int) -> int:
+        if ck == "adult":
+            return min(5, q_len)
+        if ck == "meds" and q_len >= 2:
+            return 2
+        return 1
+
+    min_non_seasonal = sum(_cat_min_take(ck, len(q_items)) for ck, _, q_items in queues)
+
+    # 2. Pin festival-limited and seasonal items without crowding out required category minimums
+    raw_seasonal = list(pools.get("seasonal", ()))
+    fest_limited = [s for s in raw_seasonal if s.get("festival_limited")]
+    seasonal_other = [s for s in raw_seasonal if not s.get("festival_limited")]
+    seasonal_cap = max(len(fest_limited), max_total - min_non_seasonal)
+    for s_it in (fest_limited + seasonal_other)[:seasonal_cap]:
+        if len(selected) >= max_total:
+            break
+        _try_add(s_it, "seasonal", cat_map.get("seasonal", "Seasonal / Festival"))
+
+    # 3. Guarantee minimum picks per non-empty category (adult gets Bra/Underwear + 3 vials)
     for ck, clabel, q_items in queues:
-        min_take = 2 if ck in ("adult", "meds") and len(q_items) >= 2 else 1
+        min_take = _cat_min_take(ck, len(q_items))
         taken = 0
         while q_items and taken < min_take and len(selected) < max_total:
             if _try_add(q_items.pop(0), ck, clabel):
