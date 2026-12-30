@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { Clock, Lock, MapPin } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Clock, HelpCircle, Lock, MapPin } from 'lucide-react';
+import AnchoredPopover from '../../Common/AnchoredPopover';
 
 const BLOCK_ORDER = [
   { key: 'morning', fallback: 'Morning', icon: '🌅' },
@@ -45,6 +46,8 @@ const isResidentialFogValue = (val) => {
 
 const KnownRoutineCard = ({ npc, t }) => {
   const [dayTab, setDayTab] = useState('weekday');
+  const [helpOpen, setHelpOpen] = useState(false);
+  const helpBtnRef = useRef(null);
   const routine = npc?.known_routine;
   const legacyText = npc?.known_schedule || npc?.schedule_summary;
 
@@ -56,15 +59,15 @@ const KnownRoutineCard = ({ npc, t }) => {
     const legacyStr = String(legacyText || '');
     const isLegacyMasked = npc?.schedule_revealed === false || legacyStr.includes('???');
     return (
-      <div className="pt-2.5 border-t border-fantasy-border/30 text-xs text-gray-300 leading-relaxed">
-        <span className="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1.5 mb-1">
+      <section className="hk-flat-section text-xs text-gray-200 leading-relaxed">
+        <span className="text-xs font-semibold text-gray-100 uppercase tracking-wider flex items-center gap-1.5 mb-1">
           <Clock size={12} className="text-fantasy-accent" />
           {t('social.schedule_header', 'Schedule & Routine')}
         </span>
-        <span className={isLegacyMasked ? 'font-mono text-gray-500 italic' : 'text-gray-200'}>
+        <span className={isLegacyMasked ? 'font-mono text-gray-400 italic' : 'text-gray-200'}>
           {legacyText}
         </span>
-      </div>
+      </section>
     );
   }
 
@@ -81,18 +84,43 @@ const KnownRoutineCard = ({ npc, t }) => {
     routine?.is_birthday_today && routine?.current_day_override?.reason !== 'birthday'
   );
   const birthdayBadgeText = routine?.birthday_label || t('social.routine_birthday_badge', 'Birthday Today');
+  const unlockHelpText = !fullUnlocked
+    ? t(
+        'social.routine_unlock_hint',
+        'Full weekly routine unlocks at Affinity 40+ or by observing or asking about their schedule.'
+      )
+    : !resUnlocked
+      ? t(
+          'social.residence_fog_hint',
+          'Private residence unlocks at Friend standing (100+) or when invited home.'
+        )
+      : '';
 
   return (
-    <div className="pt-2.5 border-t border-fantasy-border/30 text-xs text-gray-300 space-y-2">
+    <section className="hk-flat-section text-xs text-gray-200 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="text-xs font-bold text-gray-400 uppercase tracking-wider flex items-center gap-1.5">
-          <Clock size={12} className="text-fantasy-accent" />
-          {t('social.schedule_header', 'Schedule & Routine')}
-        </span>
+        <div className="flex items-center gap-1">
+          <span className="text-xs font-semibold text-gray-100 uppercase tracking-wider flex items-center gap-1.5">
+            <Clock size={12} className="text-fantasy-accent" />
+            {t('social.schedule_header', 'Schedule & Routine')}
+          </span>
+          {unlockHelpText && (
+            <button
+              ref={helpBtnRef}
+              type="button"
+              onClick={() => setHelpOpen((prev) => !prev)}
+              aria-expanded={helpOpen}
+              aria-label={t('social.routine_help_aria', 'Schedule unlock rules')}
+              className="hk-icon-btn h-7 min-w-7"
+            >
+              <HelpCircle size={14} className="text-gray-400" aria-hidden="true" />
+            </button>
+          )}
+        </div>
         <div
           role="tablist"
           aria-label={t('social.schedule_header', 'Schedule & Routine')}
-          className="inline-flex rounded border border-fantasy-border/60 bg-black/60 p-0.5 text-[10px] font-semibold"
+          className="inline-flex rounded border border-fantasy-border/60 bg-black/50 p-0.5 text-[11px] font-semibold"
         >
           <button
             type="button"
@@ -105,7 +133,7 @@ const KnownRoutineCard = ({ npc, t }) => {
             className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
               dayTab === 'weekday'
                 ? 'bg-fantasy-accent/20 text-fantasy-accent border border-fantasy-accent/40'
-                : 'text-gray-400 hover:text-gray-200 border border-transparent'
+                : 'text-gray-300 hover:text-gray-100 border border-transparent'
             }`}
           >
             {t('social.routine_weekday', 'Weekday')}
@@ -121,13 +149,25 @@ const KnownRoutineCard = ({ npc, t }) => {
             className={`px-2 py-0.5 rounded transition-colors cursor-pointer ${
               dayTab === 'weekend'
                 ? 'bg-fantasy-accent/20 text-fantasy-accent border border-fantasy-accent/40'
-                : 'text-gray-400 hover:text-gray-200 border border-transparent'
+                : 'text-gray-300 hover:text-gray-100 border border-transparent'
             }`}
           >
             {t('social.routine_weekend', 'Weekend')}
           </button>
         </div>
       </div>
+
+      {unlockHelpText && (
+        <AnchoredPopover
+          anchorRef={helpBtnRef}
+          open={helpOpen}
+          onClose={() => setHelpOpen(false)}
+          width={280}
+          label={t('social.routine_help_aria', 'Schedule unlock rules')}
+        >
+          <p className="p-3 text-xs text-gray-200 leading-relaxed">{unlockHelpText}</p>
+        </AnchoredPopover>
+      )}
 
       {(showOverrideBanner || showBirthdayChip) && (
         <div className="space-y-1">
@@ -137,7 +177,7 @@ const KnownRoutineCard = ({ npc, t }) => {
               <span className="font-semibold shrink-0">{t('social.routine_override_today', "Today's Override")}:</span>
               <span className="leading-snug break-words min-w-0">{routine.current_day_override.label}</span>
               {routine.current_day_override.slot_tag && (
-                <span className="ml-auto px-1.5 py-0.5 rounded bg-amber-900/50 border border-amber-500/40 text-[9px] uppercase font-mono shrink-0">
+                <span className="ml-auto px-1.5 py-0.5 rounded bg-amber-900/50 border border-amber-500/40 text-[11px] uppercase font-mono shrink-0">
                   {t(`social.routine_slot_tags.${routine.current_day_override.slot_tag}`, routine.current_day_override.slot_tag)}
                 </span>
               )}
@@ -152,7 +192,7 @@ const KnownRoutineCard = ({ npc, t }) => {
         </div>
       )}
 
-      <div className="space-y-1">
+      <div className="space-y-0.5">
         {BLOCK_ORDER.map(({ key, fallback, icon }) => {
           const rawVal = slotsMap[key] || maskedPlaceholder;
           const masked = isMaskedSlotValue(rawVal, maskedPlaceholder);
@@ -162,29 +202,29 @@ const KnownRoutineCard = ({ npc, t }) => {
           return (
             <div
               key={key}
-              className="flex flex-wrap items-center justify-between gap-2 px-2 py-1 rounded bg-black/35 border border-fantasy-border/25"
+              className="hk-flat-row items-start text-xs"
             >
-              <span className="text-[11px] text-gray-400 font-medium flex flex-wrap items-center gap-1 min-w-0">
+              <span className="w-24 shrink-0 text-gray-300 font-medium flex flex-wrap items-center gap-1 min-w-0 leading-snug">
                 <span aria-hidden="true">{icon}</span>
                 <span>{t(`social.routine_blocks.${key}`, fallback)}</span>
                 {slotTag && (
-                  <span className="px-1 py-0.5 rounded bg-fantasy-900/70 border border-fantasy-border/40 text-[9px] uppercase font-mono text-amber-300/90">
+                  <span className="px-1 py-0.5 rounded border border-fantasy-border/40 text-[11px] uppercase font-mono text-amber-300">
                     {t(`social.routine_slot_tags.${slotTag}`, slotTag)}
                   </span>
                 )}
               </span>
               {masked ? (
-                <span className="font-mono text-[11px] text-gray-500 italic text-right leading-snug break-words">
+                <span className="min-w-0 flex-1 font-mono text-xs text-gray-400 italic leading-snug break-words">
                   {maskedPlaceholder}
                 </span>
               ) : resFog ? (
-                <span className="inline-flex items-center gap-1 text-[11px] text-amber-300/80 italic text-right leading-snug break-words min-w-0">
-                  <Lock size={10} className="shrink-0" />
+                <span className="min-w-0 flex-1 inline-flex items-center gap-1 text-xs text-amber-200 italic leading-snug break-words">
+                  <Lock size={11} className="shrink-0" />
                   <span>{rawVal}</span>
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1 text-[11px] text-gray-200 text-right leading-snug break-words min-w-0">
-                  <MapPin size={10} className="text-emerald-400/80 shrink-0" />
+                <span className="min-w-0 flex-1 inline-flex items-center gap-1 text-xs text-gray-200 leading-snug break-words">
+                  <MapPin size={11} className="text-emerald-300 shrink-0" />
                   <span>{rawVal}</span>
                 </span>
               )}
@@ -192,26 +232,7 @@ const KnownRoutineCard = ({ npc, t }) => {
           );
         })}
       </div>
-
-      {!fullUnlocked ? (
-        <p className="text-[10px] text-gray-500 italic leading-snug">
-          {t(
-            'social.routine_unlock_hint',
-            'Full weekly routine unlocks at Affinity 40+ or by observing or asking about their schedule.'
-          )}
-        </p>
-      ) : !resUnlocked ? (
-        <p className="text-[10px] text-amber-300/70 italic leading-snug flex items-center gap-1">
-          <Lock size={10} className="shrink-0" />
-          <span>
-            {t(
-              'social.residence_fog_hint',
-              'Private residence unlocks at Friend standing (100+) or when invited home.'
-            )}
-          </span>
-        </p>
-      ) : null}
-    </div>
+    </section>
   );
 };
 

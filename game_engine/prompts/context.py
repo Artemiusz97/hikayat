@@ -1723,7 +1723,7 @@ def _resolve_enemy_telegraphed_move(entity: Mapping[str, Any], *, taboo_rule: st
     return _sanitize_enemy_cue_text(cand, taboo_rule=taboo_rule, max_len=100)
 
 
-def _describe_tracked_entity(entity, *, is_hostile: bool | None = None) -> str:
+def _describe_tracked_entity(entity, *, is_hostile: bool | None = None, omit_volatile_vitals: bool = False) -> str:
     """Turns one npcs_present/nearby_enemies entry into a short plain-text
     description for the KNOWN WORLD prompt section."""
     if not isinstance(entity, dict):
@@ -1759,13 +1759,14 @@ def _describe_tracked_entity(entity, *, is_hostile: bool | None = None) -> str:
             bits.append("Non-binary, they/them")
     if entity.get("level") is not None:
         bits.append(f"Lvl {entity['level']}")
-    if entity.get("hp") is not None and entity.get("max_hp") is not None:
-        hp_str = f"HP {entity['hp']}/{entity['max_hp']}"
-        if entity.get("temp_hp"):
-            hp_str += f" (+{entity['temp_hp']} Temp)"
-        bits.append(hp_str)
-    if entity.get("mp") is not None and entity.get("max_mp") is not None:
-        bits.append(f"MP {entity['mp']}/{entity['max_mp']}")
+    if not (omit_volatile_vitals and not hostile_unified):
+        if entity.get("hp") is not None and entity.get("max_hp") is not None:
+            hp_str = f"HP {entity['hp']}/{entity['max_hp']}"
+            if entity.get("temp_hp"):
+                hp_str += f" (+{entity['temp_hp']} Temp)"
+            bits.append(hp_str)
+        if entity.get("mp") is not None and entity.get("max_mp") is not None:
+            bits.append(f"MP {entity['mp']}/{entity['max_mp']}")
     tier = entity.get("tier")
     tier_rank = entity.get("tier_rank")
     if tier_rank == 5 or str(tier).lower() == "boss":
@@ -1775,11 +1776,12 @@ def _describe_tracked_entity(entity, *, is_hostile: bool | None = None) -> str:
     elif tier_rank == 3 or str(tier).lower() == "elite":
         bits.append("Elite")
 
-    status = entity.get("status_effects") or []
-    if status:
-        clean_status = _coerce_status_labels(status)
-        if clean_status:
-            bits.append("status: " + ", ".join(clean_status))
+    if not (omit_volatile_vitals and not hostile_unified):
+        status = entity.get("status_effects") or []
+        if status:
+            clean_status = _coerce_status_labels(status)
+            if clean_status:
+                bits.append("status: " + ", ".join(clean_status))
 
     basic_e = entity.get("basic_info") if isinstance(entity.get("basic_info"), dict) else {}
     race_e = str(entity.get("race") or basic_e.get("race") or "").strip()
@@ -2374,7 +2376,8 @@ def _world_canon_text(session_id: int, world: dict | None = None,
 def _scene_context_text(session_id: int, current_location: str,
                         current_npcs: list = None, max_items: int = 4, history_text: str = "",
                         world: dict | None = None, session: dict | None = None,
-                        *, ensure_locations_seeded: bool = True) -> str:
+                        *, ensure_locations_seeded: bool = True,
+                        static_only: bool = False) -> str:
     """Per-turn, scene-relevant slice of KNOWN WORLD (volatile Z2 prompt zone).
 
     Everything that depends on where the party is, who is present, recent
@@ -2893,7 +2896,7 @@ def _scene_context_text(session_id: int, current_location: str,
                     c_d = contacts_by_name.get(e_name, {})
                     sd_d = school_dir.get(e_name, {})
                     e_copy["gender"] = c_d.get("gender") or sd_d.get("gender") or ""
-                described_npcs.append(game_engine._describe_tracked_entity(e_copy, is_hostile=False))
+                described_npcs.append(game_engine._describe_tracked_entity(e_copy, is_hostile=False, omit_volatile_vitals=static_only))
             else:
                 described_npcs.append(str(e))
         lines.append("NPCs currently present: " + "; ".join(described_npcs))
@@ -3051,9 +3054,9 @@ def _scene_context_text(session_id: int, current_location: str,
         player_title = ""
         # Pull first party member's character data from session
         try:
-            member_ids = session.get("turn_order", []) if session else []
-            if member_ids:
-                char = db.get_character(member_ids[0], session_id=session.get("id"))
+            owner_uid = session.get("host_user_id") if session else None
+            if owner_uid:
+                char = db.get_character(owner_uid, session_id=session.get("id"))
                 if char:
                     _loaded_lead_char = char
                     player_faction_id = char.get("joined_faction_id", "") or ""

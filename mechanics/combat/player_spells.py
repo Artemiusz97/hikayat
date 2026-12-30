@@ -398,6 +398,14 @@ def _record_spell_hit_affinity_reveal(target_enemy: Dict[str, Any], dmg_type: An
             # Preserve canonical element probe when present.
             reveal_tok = canon_dt if canon_dt in matched else matched[0]
             target_enemy[dst_key] = list(dict.fromkeys([*existing, reveal_tok]))
+    raw_hid_w = str(target_enemy.get("hidden_weakness") or "").strip()
+    if raw_hid_w and raw_hid_w != "?":
+        hid_canon = resolve_canonical_element(raw_hid_w)
+        if hid_canon in probes or raw_hid_w.lower() in probes:
+            existing_w = list(target_enemy.get("revealed_weaknesses") or ())
+            rev_hid = hid_canon if hid_canon in probes else raw_hid_w.lower()
+            target_enemy["revealed_weaknesses"] = list(dict.fromkeys([*existing_w, rev_hid]))
+            target_enemy["hidden_weakness_revealed"] = True
 
 
 def _is_raw_spell_weakness_hit(

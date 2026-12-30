@@ -6,7 +6,7 @@ Handles:
 1. 4-tier check outcome adjustments (`CHA` -1 non-crit fail cushion, covert magic detection backfire).
 2. Non-cruel `friction_rivalry` respect payoffs with Proud/Rebellious/Delinquent NPCs + `rival` tie formation.
 3. Connected bystander reactions (romantic partner jealousy on bold flirts; kin/best-friend defensiveness on cruel insults).
-4. Fog-of-War `"???"` Dossier fact selection, Gift preference auto-unmasking, and co-op earshot fan-out.
+4. Fog-of-War `"???"` Dossier fact selection and Gift preference auto-unmasking.
 """
 
 import json

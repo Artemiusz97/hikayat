@@ -834,15 +834,16 @@ def _enrich_contact_record(
         secret_revealed=eff_secret_revealed,
         player_has_hidden_stature_flag=eff_hidden_stature_flag,
     )
+    _hidden_bi_keys = frozenset({"intrinsic_profile", "combat_stats", "equipped_items", "max_hp", "max_mp"})
     if isinstance(res.get("basic_info"), dict):
         res["basic_info"] = {
-            k: v for k, v in res["basic_info"].items() if k != "intrinsic_profile"
+            k: v for k, v in res["basic_info"].items() if k not in _hidden_bi_keys
         }
     dbg_prof = res.get("debug_profile")
     if isinstance(dbg_prof, dict) and isinstance(dbg_prof.get("basic_info"), dict):
         dbg_prof_copy = dict(dbg_prof)
         dbg_prof_copy["basic_info"] = {
-            k: v for k, v in dbg_prof["basic_info"].items() if k != "intrinsic_profile"
+            k: v for k, v in dbg_prof["basic_info"].items() if k not in _hidden_bi_keys
         }
         res["debug_profile"] = dbg_prof_copy
     res.pop("intrinsic_profile", None)

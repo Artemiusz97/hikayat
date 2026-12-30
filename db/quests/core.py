@@ -301,7 +301,7 @@ def _preload_waypoint_schedule_ctx(session_id: int) -> dict[str, Any]:
         )
     else:
         sched_time = get_session_time(session_id)
-    contacts_list = get_contacts(session_id, ensure_scene=False) or []
+    contacts_list = get_contacts(session_id, resolve_relations=False, ensure_scene=False) or []
     contacts_cache: dict[str, dict] = {}
     for c in contacts_list:
         if not isinstance(c, dict):
@@ -337,19 +337,25 @@ def _preload_waypoint_schedule_ctx(session_id: int) -> dict[str, Any]:
     )
     primary_property = get_primary_property(session_id)
     person_ties: list[Any] | None = None
-    try:
-        with get_conn() as c_ties:
-            t_rows = c_ties.execute(
-                """SELECT * FROM social_ties
-                   WHERE session_id = ? AND status = 'active'
-                     AND (LOWER(person_a_key) = 'player' OR LOWER(person_b_key) = 'player'
-                          OR LOWER(person_a_key) LIKE 'player:%' OR LOWER(person_b_key) LIKE 'player:%')
-                   ORDER BY updated_at DESC""",
-                (session_id,),
-            ).fetchall()
-        person_ties = [dict(tr) for tr in t_rows]
-    except Exception:
-        person_ties = None
+    _pt_key = ("player_active_social_ties", int(session_id))
+    _hit_pt, _cached_pt = uow_cache_get(_pt_key)
+    if _hit_pt:
+        person_ties = uow_fast_copy(_cached_pt)
+    else:
+        try:
+            with get_conn() as c_ties:
+                t_rows = c_ties.execute(
+                    """SELECT * FROM social_ties
+                       WHERE session_id = ? AND status = 'active'
+                         AND (LOWER(person_a_key) = 'player' OR LOWER(person_b_key) = 'player'
+                              OR LOWER(person_a_key) LIKE 'player:%' OR LOWER(person_b_key) LIKE 'player:%')
+                       ORDER BY updated_at DESC""",
+                    (session_id,),
+                ).fetchall()
+            person_ties = [dict(tr) for tr in t_rows]
+            uow_cache_set(_pt_key, person_ties, copy_value=True)
+        except Exception:
+            person_ties = None
     ctx = {
         "session": sched_sess,
         "session_time": sched_time,

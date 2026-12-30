@@ -32,12 +32,6 @@ const GameLeftDrawerContent = ({
   inCombat,
   isStreaming,
   processingTurn,
-  onlineUserIds,
-  partyChatMessages,
-  sendPartyChat,
-  regenerateInviteCode = null,
-  kickPartyMember = null,
-  leaveCoopSession = null,
   allocateStatPoint,
   respecAttributes = null,
   refreshCharacter,
@@ -149,14 +143,7 @@ const GameLeftDrawerContent = ({
           <PartyWidget
             session={session}
             currentUserId={user?.user_id}
-            characterName={character?.name || user?.display_name}
-            onlineUserIds={onlineUserIds}
-            partyChatMessages={partyChatMessages}
-            onSendPartyChat={sendPartyChat}
             onSessionUpdated={handleSessionLoaded}
-            onRegenerateInvite={regenerateInviteCode}
-            onKickMember={kickPartyMember}
-            onLeaveCoop={leaveCoopSession}
           />
         );
       case 'contacts':

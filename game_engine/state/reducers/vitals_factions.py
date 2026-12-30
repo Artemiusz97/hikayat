@@ -433,7 +433,8 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
                   from mechanics.attributes import evaluate_attribute_passives
                   from mechanics.combat.attributes import compute_effective_special_modifiers
 
-                  _pt_eq = [dict(i) for i in (inv or ()) if isinstance(i, dict) and (i.get("equipped") or i.get("is_equipped"))]
+                  _pt_inv = name_to_inv.get(str(char.get("name") or "").lower())
+                  _pt_eq = [dict(i) for i in (_pt_inv or ()) if isinstance(i, dict) and (i.get("equipped") or i.get("is_equipped"))]
                   _pt_spec = compute_effective_special_modifiers(char, _pt_eq)
                   _pt_eff = _pt_spec.get("effective") or {}
                   _pt_base = char.get("_base_stats") if isinstance(char.get("_base_stats"), dict) else (_pt_spec.get("base") or {})
@@ -510,13 +511,31 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
                               cur_hp_val = int(raw_cur_hp) if raw_cur_hp is not None else None
                           except (TypeError, ValueError):
                               cur_hp_val = None
+                          _vf_hz_max_hp = int(char.get("max_hp", 100) or 100)
+                          _vf_hz_res_pct = 0.0
+                          try:
+                              from mechanics.combat.attributes import (
+                                  calculate_combat_attributes as _calc_vf_hz_attrs,
+                                  compute_actor_effective_caps as _comp_vf_hz_caps,
+                              )
+
+                              _vf_hz_inv = name_to_inv.get(str(char.get("name") or "").lower()) or ()
+                              _vf_hz_eq = [it for it in _vf_hz_inv if isinstance(it, dict) and it.get("equipped")]
+                              _vf_hz_max_hp, _ = _comp_vf_hz_caps(char, _vf_hz_eq, scenario=scen_key, session_id=session_id or None)
+                              _vf_hz_attrs = _calc_vf_hz_attrs(char, _vf_hz_eq, scenario=scen_key, allow_non_combat=True, session_id=session_id or None)
+                              _vf_hz_res_pct = max(0.0, min(0.75, float(_vf_hz_attrs.get("hazard_res", 0) or 0) / 100.0))
+                          except (NameError, UnboundLocalError, ImportError):
+                              raise
+                          except Exception:
+                              pass
                           auth_hazard_dmg -= compute_hazard_damage(
                               req_val,
                               tier_str,
-                              int(char.get("max_hp", 100) or 100),
+                              _vf_hz_max_hp,
                               current_hp=cur_hp_val,
                               is_combat_capable=True,
                               is_social_or_non_physical=is_soc,
+                              hazard_res_pct=_vf_hz_res_pct,
                           )
               if hp_delta < 0:
                   hp_delta = auth_hazard_dmg if auth_hazard_dmg < 0 else 0

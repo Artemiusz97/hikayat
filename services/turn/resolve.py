@@ -157,190 +157,6 @@ def _commit_vitals_ledger_if_authoritative(
     return True
 
 
-def _resolve_sync_academic_picks_batch(
-    session_id: int,
-    fallback_user_id: int,
-    session: Dict[str, Any],
-    party: list,
-    actions: List[Any],
-    target_turn: int,
-) -> Optional[Dict[str, Any]]:
-    """Evaluate all co-op `sync` academic picks against the pre-jump clock, then jump the shared clock once."""
-    acad_acts = [
-        a for a in (actions or ())
-        if isinstance(a, dict)
-        and (
-            str(a.get("intent") or "").strip().lower() in ("attend_class", "take_term_exam")
-            or str(a.get("sub_intent") or "").strip().lower() == "academic_study"
-        )
-        and not isinstance(a.get("_academic_resolved"), dict)
-    ]
-    if not acad_acts:
-        return None
-
-    from mechanics.academics import attendance as _acad_att_sync
-    from mechanics.academics import exams as _acad_ex_sync
-    from mechanics.academics import grading as _acad_grad_sync
-
-    pre_day, pre_min, pre_awake = db.get_session_time(session_id)
-    acted_actor_keys = {
-        f"player:{int(a.get('user_id') or (a.get('char') or {}).get('user_id') or fallback_user_id)}"
-        for a in acad_acts
-    }
-    max_abs_min = pre_day * 1440 + pre_min
-    any_jumped = False
-    class_loc: Optional[str] = None
-    class_node_id: Optional[str] = None
-
-    with db.UnitOfWork():
-        for act in acad_acts:
-            uid = int(act.get("user_id") or (act.get("char") or {}).get("user_id") or fallback_user_id)
-            intent_low = str(act.get("intent") or "").strip().lower()
-            sub_low = str(act.get("sub_intent") or "").strip().lower()
-            # Reset shared clock to pre-jump snapshot before evaluating each sync pick
-            if intent_low == "attend_class":
-                db.update_session_time(session_id, pre_day, pre_min, pre_awake)
-                raw_slot = act.get("session_slot")
-                slot_val = int(raw_slot) if str(raw_slot or "").isdigit() and int(raw_slot) in (1, 2) else 0
-                if slot_val not in (1, 2):
-                    prompt_info = _acad_att_sync.build_school_class_prompt(session, uid, pre_min, in_combat=False)
-                    if isinstance(prompt_info, dict) and prompt_info.get("session_slot") in (1, 2):
-                        slot_val = int(prompt_info["session_slot"])
-                    else:
-                        slot_val = 1 if 420 <= (pre_min % 1440) <= 510 else 2
-                res = _acad_att_sync.resolve_attend_class(
-                    session_id,
-                    uid,
-                    sub_low or "class_regular",
-                    slot_val,
-                    target_turn,
-                    coop_mode="sync",
-                    acted_actor_keys=acted_actor_keys,
-                )
-                if isinstance(res, dict):
-                    res["_pre_jump_day"] = pre_day
-                    res["_pre_jump_minute"] = pre_min
-                    if res.get("ok"):
-                        res["kind"] = "class"
-                        res["_clock_already_jumped"] = True
-                        any_jumped = True
-                        cand_abs = int(res.get("day") or pre_day) * 1440 + int(
-                            res["new_minute"] if res.get("new_minute") is not None else pre_min
-                        )
-                        if cand_abs > max_abs_min:
-                            max_abs_min = cand_abs
-                        if res.get("effort") != "excused" and res.get("target_location"):
-                            class_loc = str(res["target_location"])
-                            fresh_m = db.get_session_meta(session_id) or {}
-                            class_node_id = str(fresh_m.get("current_node_id") or "") or None
-                act["_academic_resolved"] = res
-            elif intent_low == "take_term_exam":
-                db.update_session_time(session_id, pre_day, pre_min, pre_awake)
-                raw_slot = act.get("session_slot")
-                slot_val = int(raw_slot) if str(raw_slot or "").isdigit() and int(raw_slot) in (1, 2) else 0
-                if slot_val not in (1, 2):
-                    prompt_info = _acad_att_sync.build_school_class_prompt(session, uid, pre_min, in_combat=False)
-                    if isinstance(prompt_info, dict) and prompt_info.get("session_slot") in (1, 2):
-                        slot_val = int(prompt_info["session_slot"])
-                    else:
-                        slot_val = 1 if (pre_min % 1440) <= 600 else 2
-                char_row_ex = db.get_character(uid, session_id=session_id) or {}
-                stats_map_ex = {
-                    "STR": char_row_ex.get("str_", char_row_ex.get("str", 5)),
-                    "PER": char_row_ex.get("per_", char_row_ex.get("per", 5)),
-                    "END": char_row_ex.get("end_", char_row_ex.get("end", 5)),
-                    "CHA": char_row_ex.get("cha", 5),
-                    "INT": char_row_ex.get("int_", char_row_ex.get("int", 5)),
-                    "AGI": char_row_ex.get("agi", 5),
-                    "LUK": char_row_ex.get("luk", 5),
-                }
-                raw_fx = char_row_ex.get("status_effects")
-                if isinstance(raw_fx, str) and raw_fx.strip():
-                    try:
-                        parsed_fx = json.loads(raw_fx)
-                        fx_list = parsed_fx if isinstance(parsed_fx, list) else [raw_fx]
-                    except (TypeError, ValueError, json.JSONDecodeError):
-                        fx_list = [raw_fx]
-                elif isinstance(raw_fx, list):
-                    fx_list = list(raw_fx)
-                else:
-                    fx_list = []
-                res_ex = _acad_ex_sync.resolve_term_exam(
-                    session_id,
-                    uid,
-                    slot_val,
-                    sub_low or "exam_steady",
-                    target_turn,
-                    character_stats=stats_map_ex,
-                    status_effects=fx_list,
-                )
-                if isinstance(res_ex, dict):
-                    res_ex["_pre_jump_day"] = pre_day
-                    res_ex["_pre_jump_minute"] = pre_min
-                    if res_ex.get("ok"):
-                        res_ex["kind"] = "exam"
-                        res_ex["exam_slot_resolved"] = True
-                        res_ex["_clock_already_jumped"] = True
-                        any_jumped = True
-                        cand_abs = int(res_ex.get("day") or pre_day) * 1440 + int(
-                            res_ex["new_minute"] if res_ex.get("new_minute") is not None else pre_min
-                        )
-                        if cand_abs > max_abs_min:
-                            max_abs_min = cand_abs
-                act["_academic_resolved"] = res_ex
-            elif sub_low == "academic_study":
-                char_row = db.get_character(uid, session_id=session_id) or {}
-                stats_map = {
-                    "STR": char_row.get("str_", char_row.get("str", 5)),
-                    "PER": char_row.get("per_", char_row.get("per", 5)),
-                    "END": char_row.get("end_", char_row.get("end", 5)),
-                    "CHA": char_row.get("cha", 5),
-                    "INT": char_row.get("int_", char_row.get("int", 5)),
-                    "AGI": char_row.get("agi", 5),
-                    "LUK": char_row.get("luk", 5),
-                }
-                res_s = _acad_grad_sync.resolve_study(
-                    session_id,
-                    uid,
-                    f"player:{uid}",
-                    stats_map,
-                    str(session.get("current_location") or ""),
-                    pre_day,
-                    pre_min,
-                    target_turn,
-                )
-                if isinstance(res_s, dict):
-                    res_s["_pre_jump_day"] = pre_day
-                    res_s["_pre_jump_minute"] = pre_min
-                    if res_s.get("ok"):
-                        res_s["kind"] = "study"
-                        # Defer clock jump to pre_turn._staged_time_op -> apply_outcome.advance_time
-                        # so downstream commitments/fatigue/world-pulse hooks run cleanly.
-                        res_s["_clock_already_jumped"] = False
-                act["_academic_resolved"] = res_s
-
-        final_day, final_min = divmod(max_abs_min, 1440)
-        if any_jumped:
-            db.update_session_time(session_id, final_day, final_min, pre_awake)
-            for act in acad_acts:
-                _ar = act.get("_academic_resolved")
-                if isinstance(_ar, dict) and _ar.get("ok"):
-                    _ar["_sync_final_day"] = final_day
-                    _ar["_sync_final_minute"] = final_min
-                    if _ar.get("kind") == "study":
-                        # Shared clock already jumped past study end (attend_class won max_abs_min).
-                        _ar["_clock_already_jumped"] = True
-        if class_loc:
-            db.update_session(session_id, current_location=class_loc, current_node_id=class_node_id)
-    return {
-        "any_jumped": any_jumped,
-        "day": final_day,
-        "minute": final_min,
-        "location": class_loc,
-        "node_id": class_node_id,
-    }
-
-
 def _resolve_action_serialized_targets(act: dict) -> tuple[Any, Any, Any]:
     """Return `(target_name, target_npc, combat_target)` while stripping location strings on movement actions."""
     intent_low = str(act.get("intent") or "").strip().lower()
@@ -724,11 +540,6 @@ def _commit_scene_in_active_uow(
         in_combat=_in_cbt_fin,
     )
 
-    if is_retry or mode == "sync":
-        db.clear_pending_picks(session_id)
-    elif mode in ("turn", "multi"):
-        db.advance_turn(session_id)
-
     _save_scene_kwargs: Dict[str, Any] = {
         "location": _outcome_dict.get("location") if _outcome_dict is not None else None,
         "nearby_enemies": _outcome_dict.get("nearby_enemies") if _outcome_dict is not None else None,
@@ -883,27 +694,26 @@ async def _resolve_action_with_crash_capture(
                             autosave_periodic=autosave_periodic,
                         )
                     except BaseException as exc:
-                        if not (isinstance(exc, ValueError) and str(exc) == "waiting_for_party"):
-                            try:
-                                crash_capture.write_crash_bundle(
-                                    bundle_root=bundle_dir_env,
-                                    scenario=scenario_val,
-                                    session_id=session_id,
-                                    user_id=user_id,
-                                    turn_number=turn_num,
-                                    seed=None,
-                                    stage="resolve_action",
-                                    mode=mode,
-                                    action=action_copy,
-                                    actions=actions_copy,
-                                    rng_state_json=rng_state_json,
-                                    llm_tape=tape,
-                                    strict_hits=list(hits),
-                                    exc=exc,
-                                    pre_turn_db_source=pre_db_path,
-                                )
-                            except Exception as write_err:
-                                log.warning("Failed writing crash bundle: %s", write_err)
+                        try:
+                            crash_capture.write_crash_bundle(
+                                bundle_root=bundle_dir_env,
+                                scenario=scenario_val,
+                                session_id=session_id,
+                                user_id=user_id,
+                                turn_number=turn_num,
+                                seed=None,
+                                stage="resolve_action",
+                                mode=mode,
+                                action=action_copy,
+                                actions=actions_copy,
+                                rng_state_json=rng_state_json,
+                                llm_tape=tape,
+                                strict_hits=list(hits),
+                                exc=exc,
+                                pre_turn_db_source=pre_db_path,
+                            )
+                        except Exception as write_err:
+                            log.warning("Failed writing crash bundle: %s", write_err)
                         raise
                     if hits:
                         try:
@@ -940,27 +750,26 @@ async def _resolve_action_with_crash_capture(
                         autosave_periodic=autosave_periodic,
                     )
                 except BaseException as exc:
-                    if not (isinstance(exc, ValueError) and str(exc) == "waiting_for_party"):
-                        try:
-                            crash_capture.write_crash_bundle(
-                                bundle_root=bundle_dir_env,
-                                scenario=scenario_val,
-                                session_id=session_id,
-                                user_id=user_id,
-                                turn_number=turn_num,
-                                seed=None,
-                                stage="resolve_action",
-                                mode=mode,
-                                action=action_copy,
-                                actions=actions_copy,
-                                rng_state_json=rng_state_json,
-                                llm_tape=tape,
-                                strict_hits=[],
-                                exc=exc,
-                                pre_turn_db_source=pre_db_path,
-                            )
-                        except Exception as write_err:
-                            log.warning("Failed writing crash bundle: %s", write_err)
+                    try:
+                        crash_capture.write_crash_bundle(
+                            bundle_root=bundle_dir_env,
+                            scenario=scenario_val,
+                            session_id=session_id,
+                            user_id=user_id,
+                            turn_number=turn_num,
+                            seed=None,
+                            stage="resolve_action",
+                            mode=mode,
+                            action=action_copy,
+                            actions=actions_copy,
+                            rng_state_json=rng_state_json,
+                            llm_tape=tape,
+                            strict_hits=[],
+                            exc=exc,
+                            pre_turn_db_source=pre_db_path,
+                        )
+                    except Exception as write_err:
+                        log.warning("Failed writing crash bundle: %s", write_err)
                     raise
     finally:
         if os.path.exists(pre_db_path):
@@ -1057,6 +866,8 @@ async def _resolve_action_inner(
             "vessel_realm_id": a.get("vessel_realm_id") or "",
             "portal_edge_type": a.get("portal_edge_type") or "",
             "spell_id": a.get("spell_id"),
+            "cast_mode": a.get("cast_mode"),
+            "imbue_element": a.get("imbue_element"),
             "is_pact_skill": bool(a.get("is_pact_skill", False)),
             "is_lethal_overdraw": bool(a.get("is_lethal_overdraw", False)),
             "_pact_cast_meta": dict(a["_pact_cast_meta"]) if isinstance(a.get("_pact_cast_meta"), dict) else None,
@@ -1133,6 +944,7 @@ async def _resolve_action_inner(
                 "leyline_unlock_reason",
                 "prompt_epoch",
                 "resonance_scan_until_minute",
+                "_bestiary_first_sightings",
                 "_just_advanced_quest_ids",
             )
         }
@@ -1347,395 +1159,294 @@ async def _resolve_action_inner(
     _owns_phase_timer = _outer_phase_timer is None
     _phase_timer = _outer_phase_timer or TurnPhaseTimer(session_id=session_id, turn_id=turn_id)
     _hook_db_commit_ms = 0.0
-    sync_picks_rollback_json: Optional[str] = None
     _pre_resolved_state: Any = None
     _pre_resolved_ctx: Any = None
     _pre_turn_err: Optional[BaseException] = None
 
-    if mode != "sync":
-        def _preload_and_setup_pre_turn_sync():
-            _t_pt_preload = time.perf_counter()
-            _pt_mech_ms = 0.0
-            with db.UnitOfWork() as uow_conn:
-                sess_local, party_local = db.preload_turn_party_bundle(session_id)
-                if not sess_local:
-                    raise ValueError(f"Session {session_id} not found")
-                act_local = action
-                if actions is not None:
-                    acts_local = [_rehydrate_action_dict(a) for a in list(actions)]
-                    if acts_local and not act_local:
-                        act_local = acts_local[0]
-                    mp_local = {
-                        (a.get("user_id") or (a.get("char") or {}).get("user_id", user_id)): a.get("mp_spent", 0)
-                        for a in acts_local
-                        if isinstance(a, dict) and a.get("_mp_already_deducted")
-                    }
-                else:
-                    acts_local = [_rehydrate_action_dict(act_local)]
-                    mp_local = (
-                        {user_id: act_local.get("mp_spent", 0)}
-                        if isinstance(act_local, dict) and act_local.get("_mp_already_deducted")
-                        else {}
-                    )
-                prev_st_rb_local = None
-                for a in acts_local:
-                    if isinstance(a, dict) and isinstance(a.get("_prev_stealth_state"), dict) and prev_st_rb_local is None:
-                        prev_st_rb_local = a.get("_prev_stealth_state")
-                    if isinstance(a, dict) and isinstance(a.get("stealth_state"), dict):
-                        sess_local["stealth_state"] = copy.deepcopy(a["stealth_state"])
-                meta_local = _build_pre_turn_snapshot_bundle(
-                    sess_local, party_local, acts_local, turn_id, prev_st_rb_local
+    def _preload_and_setup_pre_turn_sync():
+        _t_pt_preload = time.perf_counter()
+        _pt_mech_ms = 0.0
+        with db.UnitOfWork() as uow_conn:
+            sess_local, party_local = db.preload_turn_party_bundle(session_id)
+            if not sess_local:
+                raise ValueError(f"Session {session_id} not found")
+            act_local = action
+            if actions is not None:
+                acts_local = [_rehydrate_action_dict(a) for a in list(actions)]
+                if acts_local and not act_local:
+                    act_local = acts_local[0]
+                mp_local = {
+                    (a.get("user_id") or (a.get("char") or {}).get("user_id", user_id)): a.get("mp_spent", 0)
+                    for a in acts_local
+                    if isinstance(a, dict) and a.get("_mp_already_deducted")
+                }
+            else:
+                acts_local = [_rehydrate_action_dict(act_local)]
+                mp_local = (
+                    {user_id: act_local.get("mp_spent", 0)}
+                    if isinstance(act_local, dict) and act_local.get("_mp_already_deducted")
+                    else {}
                 )
-                pre_nb_snap_local = copy.deepcopy(list(sess_local.get("nearby_enemies") or []))
-                pre_had_tl_local = isinstance(sess_local, dict) and "combat_threat_ledger" in sess_local
-                pre_had_bt_local = isinstance(sess_local, dict) and "combat_boss_telegraph" in sess_local
+            prev_st_rb_local = None
+            for a in acts_local:
+                if isinstance(a, dict) and isinstance(a.get("_prev_stealth_state"), dict) and prev_st_rb_local is None:
+                    prev_st_rb_local = a.get("_prev_stealth_state")
+                if isinstance(a, dict) and isinstance(a.get("stealth_state"), dict):
+                    sess_local["stealth_state"] = copy.deepcopy(a["stealth_state"])
+            meta_local = _build_pre_turn_snapshot_bundle(
+                sess_local, party_local, acts_local, turn_id, prev_st_rb_local
+            )
+            pre_nb_snap_local = copy.deepcopy(list(sess_local.get("nearby_enemies") or []))
+            pre_had_tl_local = isinstance(sess_local, dict) and "combat_threat_ledger" in sess_local
+            pre_had_bt_local = isinstance(sess_local, dict) and "combat_boss_telegraph" in sess_local
 
-                snap_obj_local = meta_local["snapshot"]
-                pt_count_local = meta_local["pre_turn_count_val"]
-                _pre_turn_nid_local = str(sess_local.get("current_node_id") or "").strip()
-                _pre_realm_id_local = _resolve_session_realm_id_safe(session_id, sess_local)
-                if isinstance(snap_obj_local.get("pre_turn"), dict) and not snap_obj_local["pre_turn"].get("active_realm_id"):
-                    snap_obj_local["pre_turn"]["active_realm_id"] = _pre_realm_id_local
-                pre_nids: set[str] = set()
-                if sess_local.get("current_node_id"):
-                    pre_nids.add(str(sess_local["current_node_id"]).strip())
-                for _pa_snap in (acts_local or []):
-                    if isinstance(_pa_snap, dict) and _pa_snap.get("target_node_id"):
-                        pre_nids.add(str(_pa_snap["target_node_id"]).strip())
-                if pre_nids:
-                    snap_obj_local["pre_turn"]["node_props_state"] = {
-                        _snid: db.get_world_node_props_state(session_id, _snid)
-                        for _snid in pre_nids
-                        if _snid
-                    }
-                we_local: dict[str, Any] = {}
-                try:
-                    we_local = db.get_world_events_snapshot(session_id) or {}
-                except Exception:
-                    we_local = {}
+            snap_obj_local = meta_local["snapshot"]
+            pt_count_local = meta_local["pre_turn_count_val"]
+            _pre_turn_nid_local = str(sess_local.get("current_node_id") or "").strip()
+            _pre_realm_id_local = _resolve_session_realm_id_safe(session_id, sess_local)
+            if isinstance(snap_obj_local.get("pre_turn"), dict) and not snap_obj_local["pre_turn"].get("active_realm_id"):
+                snap_obj_local["pre_turn"]["active_realm_id"] = _pre_realm_id_local
+            pre_nids: set[str] = set()
+            if sess_local.get("current_node_id"):
+                pre_nids.add(str(sess_local["current_node_id"]).strip())
+            for _pa_snap in (acts_local or []):
+                if isinstance(_pa_snap, dict) and _pa_snap.get("target_node_id"):
+                    pre_nids.add(str(_pa_snap["target_node_id"]).strip())
+            if pre_nids:
+                snap_obj_local["pre_turn"]["node_props_state"] = {
+                    _snid: db.get_world_node_props_state(session_id, _snid)
+                    for _snid in pre_nids
+                    if _snid
+                }
+            we_local: dict[str, Any] = {}
+            try:
+                we_local = db.get_world_events_snapshot(session_id) or {}
+            except Exception:
+                we_local = {}
 
-                from db.characters.contracts import _load_raw_session_contracts, _load_raw_session_grudges
-                from mechanics.characters.physical_state.garments_db import (
-                    _load_raw_actor_garments,
-                    _load_raw_actor_physical_states,
-                )
+            from db.characters.contracts import _load_raw_session_contracts, _load_raw_session_grudges
+            from mechanics.characters.physical_state.garments_db import (
+                _load_raw_actor_garments,
+                _load_raw_actor_physical_states,
+            )
 
-                _pre_c = _load_raw_session_contracts(session_id, conn=uow_conn)
-                _pre_g = _load_raw_session_grudges(session_id, conn=uow_conn)
-                _pre_ps = _load_raw_actor_physical_states(session_id, conn=uow_conn)
-                _pre_pg = _load_raw_actor_garments(session_id, conn=uow_conn)
-                _, _pre_ps_room_json = db.uow_cache_get(
-                    ("session_physical_state_json", int(session_id)), conn=uow_conn
-                )
-                from db.social.social_pacing import _load_raw_social_snapshot_rows
-                _pre_soc_c: Any = None
-                _pre_soc_d: Any = None
-                _pre_soc_t: Any = None
+            _pre_c = _load_raw_session_contracts(session_id, conn=uow_conn)
+            _pre_g = _load_raw_session_grudges(session_id, conn=uow_conn)
+            _pre_ps = _load_raw_actor_physical_states(session_id, conn=uow_conn)
+            _pre_pg = _load_raw_actor_garments(session_id, conn=uow_conn)
+            _, _pre_ps_room_json = db.uow_cache_get(
+                ("session_physical_state_json", int(session_id)), conn=uow_conn
+            )
+            from db.social.social_pacing import _load_raw_social_snapshot_rows
+            _pre_soc_c: Any = None
+            _pre_soc_d: Any = None
+            _pre_soc_t: Any = None
+            _social_snap_preloaded = False
+            try:
+                _pre_soc_c, _pre_soc_d, _pre_soc_t = _load_raw_social_snapshot_rows(session_id, conn=uow_conn)
+                _social_snap_preloaded = True
+            except Exception:
                 _social_snap_preloaded = False
+
+            sess_local["_target_turn"] = meta_local["target_turn"]
+            sess_local["_just_advanced_quest_ids"] = []
+            sess_local["_world_events_snapshot"] = dict(we_local)
+            sess_local.pop("_cached_factions", None)
+            sess_local.pop("_room_hierarchy_cache", None)
+            turn_ctx_local = game_engine.TurnExecutionContext(
+                session_id, sess_local, party=party_local, actions=acts_local
+            )
+            turn_ctx_local.clock.target_turn = meta_local["target_turn"]
+            turn_ctx_local.world_stage.world_events_snapshot = dict(we_local)
+            turn_ctx_local.world_stage.just_advanced_quest_ids = []
+
+            import game_engine.turn.core as _gt_core
+
+            _has_prop_buy = any(
+                isinstance(_pa, dict) and str(_pa.get("intent") or "").strip().lower() == "property_purchase"
+                for _pa in acts_local
+            )
+            _can_merge_pre_turn = (
+                not _has_prop_buy
+                and _callable_accepts_kwarg(game_engine.resolve_turn, "pre_state")
+                and getattr(_gt_core.run_pre_turn_phase, "__module__", "") == "game_engine.turn.pre_turn"
+            )
+
+            pre_state_local: Any = None
+            pre_turn_err_local: Optional[BaseException] = None
+            if _can_merge_pre_turn:
+                from game_engine.turn.pre_turn import _run_pre_turn_phase_impl
+                pre_eq_by_uid: dict[int, dict[str, Any]] = {}
+                for _pe_entry in (party_local or ()):
+                    if isinstance(_pe_entry, (tuple, list)) and len(_pe_entry) >= 2:
+                        _pe_char, _pe_inv = _pe_entry[0], _pe_entry[1]
+                        if (
+                            isinstance(_pe_char, dict)
+                            and _pe_char.get("user_id") is not None
+                            and isinstance(_pe_inv, list)
+                        ):
+                            from mechanics.combat.attributes import build_equipment_by_slot as _build_eq_by_slot
+                            _equipped_list = [
+                                dict(_it)
+                                for _it in _pe_inv
+                                if isinstance(_it, dict) and _it.get("equipped") and _it.get("slot")
+                            ]
+                            _by_slot = _build_eq_by_slot(_equipped_list)
+                            pre_eq_by_uid[int(_pe_char["user_id"])] = {
+                                _slot: _by_slot.get(_slot) for _slot in EQUIPMENT_SLOTS
+                            }
+                _prev_preloaded_eq_local = sess_local.get("_preloaded_equipment_by_uid")
+                if pre_eq_by_uid:
+                    sess_local["_preloaded_equipment_by_uid"] = pre_eq_by_uid
+                _t_pt_mech = time.perf_counter()
                 try:
-                    _pre_soc_c, _pre_soc_d, _pre_soc_t = _load_raw_social_snapshot_rows(session_id, conn=uow_conn)
-                    _social_snap_preloaded = True
+                    with db.savepoint(uow_conn, "sp_merged_pre_turn"):
+                        pre_state_local = _run_pre_turn_phase_impl(
+                            sess_local,
+                            party_local,
+                            acts_local,
+                            is_retry=False,
+                            ctx=turn_ctx_local,
+                        )
+                except BaseException as _pt_exc:
+                    if not isinstance(_pt_exc, Exception):
+                        raise
+                    pre_turn_err_local = _pt_exc
+                    sess_local.pop("_ctx", None)
+                finally:
+                    if _prev_preloaded_eq_local is not None:
+                        sess_local["_preloaded_equipment_by_uid"] = _prev_preloaded_eq_local
+                    else:
+                        sess_local.pop("_preloaded_equipment_by_uid", None)
+                    _pt_mech_ms += (time.perf_counter() - _t_pt_mech) * 1000.0
+
+            _pre_state_realm_local = (
+                str(getattr(pre_state_local, "active_realm_id", "") or "").strip()
+                if pre_state_local is not None
+                else ""
+            )
+            _post_pre_realm_id_local = (
+                _pre_state_realm_local
+                or (
+                    _pre_realm_id_local
+                    if str(sess_local.get("current_node_id") or "").strip() == _pre_turn_nid_local
+                    else _resolve_session_realm_id_safe(session_id, sess_local)
+                )
+            )
+            if _post_pre_realm_id_local and not sess_local.get("active_realm_id"):
+                sess_local["active_realm_id"] = _post_pre_realm_id_local
+
+            try:
+                _sct_kw: Dict[str, Any] = {}
+                if _callable_accepts_kwarg(db.save_contract_turn_snapshot, "preloaded_contracts"):
+                    _sct_kw["preloaded_contracts"] = _pre_c
+                    _sct_kw["preloaded_grudges"] = _pre_g
+                db.save_contract_turn_snapshot(session_id, pt_count_local, **_sct_kw)
+
+                _spt_kw: Dict[str, Any] = {}
+                if _callable_accepts_kwarg(db.snapshot_session_physical_state_for_turn, "preloaded_states"):
+                    _spt_kw["preloaded_states"] = _pre_ps
+                    _spt_kw["preloaded_garments"] = _pre_pg
+                if isinstance(_pre_ps_room_json, str) and _callable_accepts_kwarg(
+                    db.snapshot_session_physical_state_for_turn, "preloaded_room_meta_json"
+                ):
+                    _spt_kw["preloaded_room_meta_json"] = _pre_ps_room_json
+                db.snapshot_session_physical_state_for_turn(session_id, pt_count_local, **_spt_kw)
+                _soc_kw: Dict[str, Any] = {"conn": uow_conn}
+                if _social_snap_preloaded and _callable_accepts_kwarg(
+                    db.snapshot_session_social_state_for_turn, "preloaded_composure"
+                ):
+                    _soc_kw["preloaded_composure"] = _pre_soc_c
+                    _soc_kw["preloaded_daily"] = _pre_soc_d
+                    _soc_kw["preloaded_topics"] = _pre_soc_t
+                db.snapshot_session_social_state_for_turn(session_id, pt_count_local, **_soc_kw)
+                db.snapshot_session_shops_for_turn(session_id, pt_count_local, conn=uow_conn)
+            except Exception as _ps_pre_err:
+                log.warning("Pre-turn physical/social snapshot failed (non-fatal): %s", _ps_pre_err)
+            if isinstance(snap_obj_local.get("pre_turn"), dict) and session_id:
+                try:
+                    from mechanics.phone import scenario_has_smartphone as _snap_has_phone_l
+                    if _snap_has_phone_l(str(sess_local.get("scenario") or "")):
+                        _snap_day_l = max(1, int(sess_local.get("current_day") or 1))
+                        _pm_row_l = uow_conn.execute(
+                            "SELECT COALESCE(MAX(id), 0) AS max_id FROM phone_messages WHERE session_id = ?",
+                            (int(session_id),),
+                        ).fetchone()
+                        snap_obj_local["pre_turn"]["pre_phone_msg_max_id"] = (
+                            int(_pm_row_l["max_id"] or 0) if _pm_row_l else 0
+                        )
+                        _pg_row_l = uow_conn.execute(
+                            "SELECT COALESCE(MAX(id), 0) AS max_id FROM phone_gossip_feed WHERE session_id = ?",
+                            (int(session_id),),
+                        ).fetchone()
+                        snap_obj_local["pre_turn"]["pre_phone_gossip_max_id"] = (
+                            int(_pg_row_l["max_id"] or 0) if _pg_row_l else 0
+                        )
+                        _pd_rows_l = uow_conn.execute(
+                            """SELECT npc_id, current_day, intent, attempt_count, success_count,
+                                      over_limit_count, last_outcome, metadata_json, updated_at
+                               FROM phone_daily_interactions
+                               WHERE session_id = ? AND current_day = ?""",
+                            (int(session_id), _snap_day_l),
+                        ).fetchall()
+                        snap_obj_local["pre_turn"]["pre_phone_daily_rows"] = [dict(r) for r in (_pd_rows_l or [])]
+                    else:
+                        snap_obj_local["pre_turn"]["pre_phone_msg_max_id"] = 0
+                        snap_obj_local["pre_turn"]["pre_phone_gossip_max_id"] = 0
+                        snap_obj_local["pre_turn"]["pre_phone_daily_rows"] = []
                 except Exception:
-                    _social_snap_preloaded = False
+                    pass
+            db.set_turn_snapshot(session_id, snap_obj_local)
 
-                sess_local["_target_turn"] = meta_local["target_turn"]
-                sess_local["_just_advanced_quest_ids"] = []
-                sess_local["_world_events_snapshot"] = dict(we_local)
-                sess_local.pop("_cached_factions", None)
-                sess_local.pop("_room_hierarchy_cache", None)
-                turn_ctx_local = game_engine.TurnExecutionContext(
-                    session_id, sess_local, party=party_local, actions=acts_local
-                )
-                turn_ctx_local.clock.target_turn = meta_local["target_turn"]
-                turn_ctx_local.world_stage.world_events_snapshot = dict(we_local)
-                turn_ctx_local.world_stage.just_advanced_quest_ids = []
-
-                import game_engine.turn.core as _gt_core
-
-                _has_prop_buy = any(
-                    isinstance(_pa, dict) and str(_pa.get("intent") or "").strip().lower() == "property_purchase"
-                    for _pa in acts_local
-                )
-                _can_merge_pre_turn = (
-                    not _has_prop_buy
-                    and _callable_accepts_kwarg(game_engine.resolve_turn, "pre_state")
-                    and getattr(_gt_core.run_pre_turn_phase, "__module__", "") == "game_engine.turn.pre_turn"
-                )
-
-                pre_state_local: Any = None
-                pre_turn_err_local: Optional[BaseException] = None
-                if _can_merge_pre_turn:
-                    from game_engine.turn.pre_turn import _run_pre_turn_phase_impl
-                    pre_eq_by_uid: dict[int, dict[str, Any]] = {}
-                    for _pe_entry in (party_local or ()):
-                        if isinstance(_pe_entry, (tuple, list)) and len(_pe_entry) >= 2:
-                            _pe_char, _pe_inv = _pe_entry[0], _pe_entry[1]
-                            if (
-                                isinstance(_pe_char, dict)
-                                and _pe_char.get("user_id") is not None
-                                and isinstance(_pe_inv, list)
-                            ):
-                                from mechanics.combat.attributes import build_equipment_by_slot as _build_eq_by_slot
-                                _equipped_list = [
-                                    dict(_it)
-                                    for _it in _pe_inv
-                                    if isinstance(_it, dict) and _it.get("equipped") and _it.get("slot")
-                                ]
-                                _by_slot = _build_eq_by_slot(_equipped_list)
-                                pre_eq_by_uid[int(_pe_char["user_id"])] = {
-                                    _slot: _by_slot.get(_slot) for _slot in EQUIPMENT_SLOTS
-                                }
-                    _prev_preloaded_eq_local = sess_local.get("_preloaded_equipment_by_uid")
-                    if pre_eq_by_uid:
-                        sess_local["_preloaded_equipment_by_uid"] = pre_eq_by_uid
-                    _t_pt_mech = time.perf_counter()
-                    try:
-                        with db.savepoint(uow_conn, "sp_merged_pre_turn"):
-                            pre_state_local = _run_pre_turn_phase_impl(
-                                sess_local,
-                                party_local,
-                                acts_local,
-                                is_retry=False,
-                                ctx=turn_ctx_local,
-                            )
-                    except BaseException as _pt_exc:
-                        if not isinstance(_pt_exc, Exception):
-                            raise
-                        pre_turn_err_local = _pt_exc
-                        sess_local.pop("_ctx", None)
-                    finally:
-                        if _prev_preloaded_eq_local is not None:
-                            sess_local["_preloaded_equipment_by_uid"] = _prev_preloaded_eq_local
-                        else:
-                            sess_local.pop("_preloaded_equipment_by_uid", None)
-                        _pt_mech_ms += (time.perf_counter() - _t_pt_mech) * 1000.0
-
-                _pre_state_realm_local = (
-                    str(getattr(pre_state_local, "active_realm_id", "") or "").strip()
-                    if pre_state_local is not None
-                    else ""
-                )
-                _post_pre_realm_id_local = (
-                    _pre_state_realm_local
-                    or (
-                        _pre_realm_id_local
-                        if str(sess_local.get("current_node_id") or "").strip() == _pre_turn_nid_local
-                        else _resolve_session_realm_id_safe(session_id, sess_local)
-                    )
-                )
-                if _post_pre_realm_id_local and not sess_local.get("active_realm_id"):
-                    sess_local["active_realm_id"] = _post_pre_realm_id_local
-
-                try:
-                    _sct_kw: Dict[str, Any] = {}
-                    if _callable_accepts_kwarg(db.save_contract_turn_snapshot, "preloaded_contracts"):
-                        _sct_kw["preloaded_contracts"] = _pre_c
-                        _sct_kw["preloaded_grudges"] = _pre_g
-                    db.save_contract_turn_snapshot(session_id, pt_count_local, **_sct_kw)
-
-                    _spt_kw: Dict[str, Any] = {}
-                    if _callable_accepts_kwarg(db.snapshot_session_physical_state_for_turn, "preloaded_states"):
-                        _spt_kw["preloaded_states"] = _pre_ps
-                        _spt_kw["preloaded_garments"] = _pre_pg
-                    if isinstance(_pre_ps_room_json, str) and _callable_accepts_kwarg(
-                        db.snapshot_session_physical_state_for_turn, "preloaded_room_meta_json"
-                    ):
-                        _spt_kw["preloaded_room_meta_json"] = _pre_ps_room_json
-                    db.snapshot_session_physical_state_for_turn(session_id, pt_count_local, **_spt_kw)
-                    _soc_kw: Dict[str, Any] = {"conn": uow_conn}
-                    if _social_snap_preloaded and _callable_accepts_kwarg(
-                        db.snapshot_session_social_state_for_turn, "preloaded_composure"
-                    ):
-                        _soc_kw["preloaded_composure"] = _pre_soc_c
-                        _soc_kw["preloaded_daily"] = _pre_soc_d
-                        _soc_kw["preloaded_topics"] = _pre_soc_t
-                    db.snapshot_session_social_state_for_turn(session_id, pt_count_local, **_soc_kw)
-                    db.snapshot_session_shops_for_turn(session_id, pt_count_local, conn=uow_conn)
-                except Exception as _ps_pre_err:
-                    log.warning("Pre-turn physical/social snapshot failed (non-fatal): %s", _ps_pre_err)
-                if isinstance(snap_obj_local.get("pre_turn"), dict) and session_id:
-                    try:
-                        from mechanics.phone import scenario_has_smartphone as _snap_has_phone_l
-                        if _snap_has_phone_l(str(sess_local.get("scenario") or "")):
-                            _snap_day_l = max(1, int(sess_local.get("current_day") or 1))
-                            _pm_row_l = uow_conn.execute(
-                                "SELECT COALESCE(MAX(id), 0) AS max_id FROM phone_messages WHERE session_id = ?",
-                                (int(session_id),),
-                            ).fetchone()
-                            snap_obj_local["pre_turn"]["pre_phone_msg_max_id"] = (
-                                int(_pm_row_l["max_id"] or 0) if _pm_row_l else 0
-                            )
-                            _pg_row_l = uow_conn.execute(
-                                "SELECT COALESCE(MAX(id), 0) AS max_id FROM phone_gossip_feed WHERE session_id = ?",
-                                (int(session_id),),
-                            ).fetchone()
-                            snap_obj_local["pre_turn"]["pre_phone_gossip_max_id"] = (
-                                int(_pg_row_l["max_id"] or 0) if _pg_row_l else 0
-                            )
-                            _pd_rows_l = uow_conn.execute(
-                                """SELECT npc_id, current_day, intent, attempt_count, success_count,
-                                          over_limit_count, last_outcome, metadata_json, updated_at
-                                   FROM phone_daily_interactions
-                                   WHERE session_id = ? AND current_day = ?""",
-                                (int(session_id), _snap_day_l),
-                            ).fetchall()
-                            snap_obj_local["pre_turn"]["pre_phone_daily_rows"] = [dict(r) for r in (_pd_rows_l or [])]
-                        else:
-                            snap_obj_local["pre_turn"]["pre_phone_msg_max_id"] = 0
-                            snap_obj_local["pre_turn"]["pre_phone_gossip_max_id"] = 0
-                            snap_obj_local["pre_turn"]["pre_phone_daily_rows"] = []
-                    except Exception:
-                        pass
-                db.set_turn_snapshot(session_id, snap_obj_local)
-
-                _total_pt_sync_ms = (time.perf_counter() - _t_pt_preload) * 1000.0
-                return (
-                    sess_local,
-                    party_local,
-                    acts_local,
-                    act_local,
-                    mp_local,
-                    prev_st_rb_local,
-                    meta_local,
-                    we_local,
-                    turn_ctx_local,
-                    pre_state_local,
-                    pre_turn_err_local,
-                    pre_nb_snap_local,
-                    pre_had_tl_local,
-                    pre_had_bt_local,
-                    max(0.0, _total_pt_sync_ms - _pt_mech_ms),
-                    _pt_mech_ms,
-                )
-
-        (
-            session,
-            party,
-            actions,
-            action,
-            mp_already_spent,
-            prev_st_rollback,
-            _pre_meta,
-            we_snap,
-            _pre_resolved_ctx,
-            _pre_resolved_state,
-            _pre_turn_err,
-            pre_turn_nearby_enemies_snapshot,
-            pre_turn_had_threat_ledger,
-            pre_turn_had_boss_telegraph,
-            _pt_preload_ms,
-            _pt_mech_ms_val,
-        ) = await adb(_preload_and_setup_pre_turn_sync)
-        _phase_timer.add_ms("preload_ms", _pt_preload_ms)
-        _phase_timer.add_ms("mechanics_ms", _pt_mech_ms_val)
-        pre_turn_count_val = _pre_meta["pre_turn_count_val"]
-        pre_turn_history_snapshot = _pre_meta["pre_turn_history_snapshot"]
-        target_turn = _pre_meta["target_turn"]
-        pre_turn_daily_incursions_snapshot = _pre_meta["pre_turn_daily_incursions_snapshot"]
-        pre_turn_anomaly_extra_snapshot = _pre_meta["pre_turn_anomaly_extra_snapshot"]
-        pre_turn_dialogue_partner = _pre_meta["pre_turn_dialogue_partner"]
-        pre_turn_char_status_effects = _pre_meta["pre_turn_char_status_effects"]
-        snapshot = _pre_meta["snapshot"]
-        turn_ctx = _pre_resolved_ctx
-    else:
-        session, party = await adb(db.preload_turn_party_bundle, session_id)
-        if not session:
-            raise ValueError(f"Session {session_id} not found")
-
-        if actions is not None:
-            actions = [_rehydrate_action_dict(a) for a in list(actions)]
-            if actions and not action:
-                action = actions[0]
-            mp_already_spent = {
-                (a.get("user_id") or (a.get("char") or {}).get("user_id", user_id)): a.get("mp_spent", 0)
-                for a in actions
-                if isinstance(a, dict) and a.get("_mp_already_deducted")
-            }
-            sync_picks_rollback_json = json.dumps(session.get("pending_picks") or {}, default=_json_pick_default)
-            await adb(db.update_session, session_id, pending_picks_json="{}")
-        elif len(party) > 1:
-            picks = session.get("pending_picks", {})
-            picks[str(user_id)] = action
-            serialized_picks = json.dumps(picks, default=_json_pick_default)
-            await adb(db.update_session, session_id, pending_picks_json=serialized_picks)
-
-            if len(picks) < len(party):
-                raise ValueError("waiting_for_party")
-
-            # Everyone locked in
-            sync_picks_rollback_json = serialized_picks
-            actions = [_rehydrate_action_dict(a) for a in picks.values()]
-            mp_already_spent = {
-                (a.get("user_id") or (a.get("char") or {}).get("user_id", user_id)): a.get("mp_spent", 0)
-                for a in actions
-                if a.get("_mp_already_deducted")
-            }
-            await adb(db.update_session, session_id, pending_picks_json="{}")
-        else:
-            actions = [_rehydrate_action_dict(action)]
-            mp_already_spent = (
-                {user_id: action.get("mp_spent", 0)}
-                if action.get("_mp_already_deducted")
-                else {}
+            _total_pt_sync_ms = (time.perf_counter() - _t_pt_preload) * 1000.0
+            return (
+                sess_local,
+                party_local,
+                acts_local,
+                act_local,
+                mp_local,
+                prev_st_rb_local,
+                meta_local,
+                we_local,
+                turn_ctx_local,
+                pre_state_local,
+                pre_turn_err_local,
+                pre_nb_snap_local,
+                pre_had_tl_local,
+                pre_had_bt_local,
+                max(0.0, _total_pt_sync_ms - _pt_mech_ms),
+                _pt_mech_ms,
             )
 
-        prev_st_rollback = None
-        for a in actions:
-            if isinstance(a, dict) and isinstance(a.get("_prev_stealth_state"), dict) and prev_st_rollback is None:
-                prev_st_rollback = a.get("_prev_stealth_state")
-            if isinstance(a, dict) and isinstance(a.get("stealth_state"), dict):
-                session["stealth_state"] = copy.deepcopy(a["stealth_state"])
-
-        _pre_meta = _build_pre_turn_snapshot_bundle(session, party, actions, turn_id, prev_st_rollback)
-        pre_turn_count_val = _pre_meta["pre_turn_count_val"]
-        pre_turn_history_snapshot = _pre_meta["pre_turn_history_snapshot"]
-        target_turn = _pre_meta["target_turn"]
-        pre_turn_daily_incursions_snapshot = _pre_meta["pre_turn_daily_incursions_snapshot"]
-        pre_turn_anomaly_extra_snapshot = _pre_meta["pre_turn_anomaly_extra_snapshot"]
-        pre_turn_dialogue_partner = _pre_meta["pre_turn_dialogue_partner"]
-        pre_turn_char_status_effects = _pre_meta["pre_turn_char_status_effects"]
-        snapshot = _pre_meta["snapshot"]
-
-        def _pre_turn_setup_bundle() -> dict[str, Any]:
-            with db.UnitOfWork():
-                return _run_pre_turn_setup_ops(session, actions, snapshot, pre_turn_count_val)
-
-        with _phase_timer.measure("preload_ms"):
-            we_snap = await adb(_pre_turn_setup_bundle)
-        if isinstance(session, dict):
-            session["_target_turn"] = target_turn
-            session["_just_advanced_quest_ids"] = []
-            session["_world_events_snapshot"] = dict(we_snap or {})
-            # Per-turn hierarchy caches are rebuilt by context.py; never let a previous turn's copy leak in.
-            session.pop("_cached_factions", None)
-            session.pop("_room_hierarchy_cache", None)
-        turn_ctx = game_engine.TurnExecutionContext(session_id, session, party=party, actions=actions)
-        turn_ctx.clock.target_turn = target_turn
-        turn_ctx.world_stage.world_events_snapshot = dict(we_snap or {})
-        turn_ctx.world_stage.just_advanced_quest_ids = []
-
-        pre_turn_nearby_enemies_snapshot = copy.deepcopy(list(session.get("nearby_enemies") or []))
-        pre_turn_had_threat_ledger = isinstance(session, dict) and "combat_threat_ledger" in session
-        pre_turn_had_boss_telegraph = isinstance(session, dict) and "combat_boss_telegraph" in session
-
-        _eff_sess_mode = str(session.get("mode") or "").strip().lower() if isinstance(session, dict) else ""
-        if _eff_sess_mode == "sync" and (len(party) > 1 or len(actions) > 1):
-            _sync_acad_res = await adb(
-                _resolve_sync_academic_picks_batch,
-                session_id,
-                user_id,
-                session,
-                party,
-                actions,
-                target_turn,
-            )
-            if isinstance(_sync_acad_res, dict) and _sync_acad_res.get("any_jumped") and isinstance(session, dict):
-                session["current_day"] = int(_sync_acad_res["day"])
-                session["current_minute"] = int(_sync_acad_res["minute"])
-                if _sync_acad_res.get("location"):
-                    session["current_location"] = str(_sync_acad_res["location"])
-                if _sync_acad_res.get("node_id"):
-                    session["current_node_id"] = str(_sync_acad_res["node_id"])
+    (
+        session,
+        party,
+        actions,
+        action,
+        mp_already_spent,
+        prev_st_rollback,
+        _pre_meta,
+        we_snap,
+        _pre_resolved_ctx,
+        _pre_resolved_state,
+        _pre_turn_err,
+        pre_turn_nearby_enemies_snapshot,
+        pre_turn_had_threat_ledger,
+        pre_turn_had_boss_telegraph,
+        _pt_preload_ms,
+        _pt_mech_ms_val,
+    ) = await adb(_preload_and_setup_pre_turn_sync)
+    _phase_timer.add_ms("preload_ms", _pt_preload_ms)
+    _phase_timer.add_ms("mechanics_ms", _pt_mech_ms_val)
+    pre_turn_count_val = _pre_meta["pre_turn_count_val"]
+    pre_turn_history_snapshot = _pre_meta["pre_turn_history_snapshot"]
+    target_turn = _pre_meta["target_turn"]
+    pre_turn_daily_incursions_snapshot = _pre_meta["pre_turn_daily_incursions_snapshot"]
+    pre_turn_anomaly_extra_snapshot = _pre_meta["pre_turn_anomaly_extra_snapshot"]
+    pre_turn_dialogue_partner = _pre_meta["pre_turn_dialogue_partner"]
+    pre_turn_char_status_effects = _pre_meta["pre_turn_char_status_effects"]
+    snapshot = _pre_meta["snapshot"]
+    turn_ctx = _pre_resolved_ctx
 
     async def _rollback_turn_failure(err: BaseException) -> None:
         if isinstance(session, dict):
@@ -1812,8 +1523,6 @@ async def _resolve_action_inner(
             rollback_kwargs["party_npcs"] = snapshot["pre_turn"]["party_npcs"]
         if prev_st_rollback is not None:
             rollback_kwargs["stealth_state"] = prev_st_rollback
-        if sync_picks_rollback_json is not None:
-            rollback_kwargs["pending_picks_json"] = sync_picks_rollback_json
         extra_restore: Dict[str, Any] = dict(pre_turn_anomaly_extra_snapshot)
         extra_restore["player_resonance_pips"] = copy.deepcopy(snapshot["pre_turn"]["player_resonance_pips"])
         extra_restore["telemetry_calibrations_used"] = copy.deepcopy(snapshot["pre_turn"]["telemetry_calibrations_used"])
@@ -3920,7 +3629,7 @@ async def _resolve_action_inner(
         await _get_turn_service()._await_uninterruptible(_rollback_turn_failure(post_err), reraise_cancel=False)
         raise
 
-    def _finalize_memory_sync(final_hist: list, final_outcome: dict) -> None:
+    def _finalize_memory_sync(final_hist: list, final_outcome: dict) -> bool:
         from mechanics.combat.simulation_room import COMBAT_SIM_INTENT, is_session_in_combat_sim
         from mechanics.intimacy.desire_room import DESIRE_ROOM_INTENT, is_session_in_desire_room
         if is_session_in_combat_sim(session) or any(
@@ -3930,7 +3639,7 @@ async def _resolve_action_inner(
             isinstance(_ma, dict) and str(_ma.get("intent") or "").strip().lower() == DESIRE_ROOM_INTENT
             for _ma in (actions or [])
         ):
-            return
+            return False
         try:
             from mechanics.system.memory.digest import is_arc_boundary_event
             _arc_boundary = is_arc_boundary_event(
@@ -3948,7 +3657,7 @@ async def _resolve_action_inner(
                 for qu in ((final_outcome or {}).get("quest_updates") or outcome.get("quest_updates") or [])
                 if isinstance(qu, dict) and (qu.get("quest_id") or qu.get("title"))
             ]
-            db.finalize_turn_memory(
+            mem_res = db.finalize_turn_memory(
                 session_id,
                 target_turn,
                 final_hist,
@@ -3957,8 +3666,10 @@ async def _resolve_action_inner(
                 _active_qids,
                 _arc_boundary,
             )
+            return bool(isinstance(mem_res, dict) and (mem_res.get("digested") or mem_res.get("compacted")))
         except Exception as _mem_err:
             log.warning("Post-turn finalize_turn_memory failed for session %s: %s", session_id, _mem_err)
+            return False
 
     async def _run_finalize_memory_after_prose(final_hist: list, final_outcome: dict) -> None:
         await adb(_finalize_memory_sync, final_hist, final_outcome)
@@ -3977,7 +3688,6 @@ async def _resolve_action_inner(
         else:
             log.info(f"Auto-recovery triggered for session {session_id} due to empty prose.")
             retry_committed = False
-            turn_advanced = False
             try:
                 recovered_response = await _get_turn_service().retry_narration(
                     session_id,
@@ -3986,12 +3696,6 @@ async def _resolve_action_inner(
                     autosave_periodic=bool(autosave_periodic),
                 )
                 retry_committed = True
-                if mode in ("turn", "multi"):
-                    await _get_turn_service()._await_uninterruptible(
-                        adb(db.advance_turn, session_id),
-                        reraise_cancel=False,
-                    )
-                    turn_advanced = True
                 recovered_hist = list((recovered_response.session or {}).get("history") or new_hist)
                 await _run_finalize_memory_after_prose(recovered_hist, recovered_response.outcome)
                 refreshed_sess = await adb(db.get_session, session_id)
@@ -4023,11 +3727,6 @@ async def _resolve_action_inner(
                             mode=mode,
                             is_retry=False,
                         ),
-                        reraise_cancel=False,
-                    )
-                elif mode in ("turn", "multi") and not turn_advanced:
-                    await _get_turn_service()._await_uninterruptible(
-                        adb(db.advance_turn, session_id),
                         reraise_cancel=False,
                     )
                 raise
@@ -4250,7 +3949,8 @@ async def _resolve_action_inner(
 
     def _finalize_memory_and_load_final_session_sync() -> Optional[Dict[str, Any]]:
         nonlocal _final_post_realm_id
-        _finalize_memory_sync(new_hist, outcome)
+        mem_changed = _finalize_memory_sync(new_hist, outcome)
+        quarters_changed = False
         try:
             scen_hint = str((fresh_session or {}).get("scenario") or "")
             if not scen_hint:
@@ -4259,8 +3959,27 @@ async def _resolve_action_inner(
             if is_anomalous_realty_scenario(scen_hint):
                 if not any(p.get("is_starter") for p in db.get_player_properties(session_id)):
                     db.grant_or_relocate_starter_quarters(session_id)
+                    quarters_changed = True
         except Exception:
             pass
+        if not mem_changed and not quarters_changed and isinstance(fresh_session, dict):
+            s_row = fresh_session
+            _need_realty = is_anomalous_realty_scenario(str(s_row.get("scenario") or ""))
+            _has_realm_fast = bool(
+                s_row.get("active_realm_id")
+                or (isinstance(outcome, dict) and outcome.get("active_realm_id"))
+            )
+            if _need_realty or not _has_realm_fast:
+                with db.ReadUnitOfWork():
+                    if _need_realty:
+                        try:
+                            s_row["realty"] = build_realty_payload(session_id, user_id, persist_db=False)
+                        except Exception:
+                            pass
+                    _final_post_realm_id = _resolve_session_realm_id_safe(session_id, s_row, outcome)
+            else:
+                _final_post_realm_id = _resolve_session_realm_id_safe(session_id, s_row, outcome)
+            return s_row
         with db.ReadUnitOfWork():
             s_row = db.get_session(session_id)
             if not isinstance(s_row, dict):
@@ -4487,7 +4206,18 @@ async def retry_narration(
         merged["choices"] = list(raw_retry_choices)
         if raw_retry_choices and hasattr(game_engine, "build_hybrid_turn_choices"):
             try:
-                retry_party = [(dict(n_char), [])] if isinstance(n_char, dict) and n_char else None
+                retry_inv: list = []
+                _retry_uid = (
+                    (n_char.get("user_id") if isinstance(n_char, dict) else None)
+                    or fresh_s.get("user_id")
+                    or fresh_s.get("host_user_id")
+                )
+                if _retry_uid:
+                    try:
+                        retry_inv = await adb(db.get_inventory, int(_retry_uid)) or []
+                    except Exception:
+                        retry_inv = []
+                retry_party = [(dict(n_char), retry_inv)] if isinstance(n_char, dict) and n_char else None
                 retry_hybrid_kwargs: Dict[str, Any] = {
                     "session": fresh_s,
                     "party": retry_party,

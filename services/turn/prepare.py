@@ -2058,27 +2058,58 @@ async def prepare_and_roll_action(
 
     _caller_supplied_session = session is not None
     _t_bundle_start = time.perf_counter()
-    _pre_bundle = await adb(
-        db.preload_prepare_action_bundle,
-        session_id,
-        user_id,
-        session=session,
-        char=char,
-    )
+
+    def _preload_prepare_bundle_and_hydrate() -> Dict[str, Any]:
+        with db.ReadUnitOfWork():
+            bundle = db.preload_prepare_action_bundle(
+                session_id,
+                user_id,
+                session=session,
+                char=char,
+            )
+            eff_s = bundle.get("session")
+            if isinstance(eff_s, dict) and eff_s.get("id"):
+                from mechanics.items.consumables.usage import hydrate_session_npc_consumable_statuses
+
+                if _caller_supplied_session:
+                    eff_s = dict(eff_s)
+                    bundle["session"] = eff_s
+                hydrate_session_npc_consumable_statuses(eff_s)
+                eff_c = bundle.get("char")
+                try:
+                    from mechanics.system.calendar_context import (
+                        resolve_session_festival_context as _resolve_festival_ctx_pre,
+                    )
+
+                    _strip_f_pre = bool(
+                        eff_s.get("_has_child_romance_block")
+                        or (isinstance(eff_c, dict) and is_child_player_profile(eff_s, eff_c))
+                    )
+                    bundle["festival_dc_ctx"] = _resolve_festival_ctx_pre(
+                        int(eff_s["id"]),
+                        eff_s,
+                        nodes=bundle.get("world_nodes"),
+                        strip_nsfw=_strip_f_pre,
+                        include_birthdays=False,
+                    )
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    bundle["festival_dc_ctx"] = None
+            return bundle
+
+    _pre_bundle = await adb(_preload_prepare_bundle_and_hydrate)
     _prep_preload_ms += (time.perf_counter() - _t_bundle_start) * 1000.0
     if session is None:
         if not _pre_bundle.get("session"):
             raise ValueError(f"Session {session_id} not found")
         session = dict(_pre_bundle["session"])
+    elif isinstance(_pre_bundle.get("session"), dict):
+        session = dict(_pre_bundle["session"])
 
     if not _pre_bundle.get("char"):
         raise LookupError("Character not found")
     char = dict(_pre_bundle["char"])
-
-    if isinstance(session, dict) and session.get("id"):
-        from mechanics.items.consumables.usage import hydrate_session_npc_consumable_statuses
-
-        await adb(hydrate_session_npc_consumable_statuses, session)
 
     if isinstance(session, dict) and session.get("id") and "_world_events_snapshot" not in session:
         we_snap_val = _pre_bundle.get("world_events_snapshot")
@@ -3777,6 +3808,7 @@ async def prepare_and_roll_action(
     _cs_discoveries_bundle: List[Dict[str, Any]] = []
     _cs_npc_allows_flirt_bundle: Optional[bool] = None
     _cs_comp_state_bundle = ""
+    _opp_intr_bundle: Dict[str, Dict[str, Any]] = {}
     _soc_bundle_err: Optional[Exception] = None
 
     if _should_fetch_contacts or _should_fetch_composure:
@@ -3795,6 +3827,7 @@ async def prepare_and_roll_action(
             List[Dict[str, Any]],
             Optional[bool],
             str,
+            Dict[str, Dict[str, Any]],
             Optional[Exception],
         ]:
             c_map: Dict[str, Any] = {}
@@ -3805,6 +3838,7 @@ async def prepare_and_roll_action(
             disc_res: List[Dict[str, Any]] = []
             flirt_ok: Optional[bool] = None
             cs_comp_st = ""
+            opp_intr_map: Dict[str, Dict[str, Any]] = {}
             soc_err: Optional[Exception] = None
             unenriched_targets: list[tuple[str, str, str]] = []
             with db.ReadUnitOfWork():
@@ -3923,7 +3957,24 @@ async def prepare_and_roll_action(
                             raise
                         except Exception:
                             flirt_ok = False
-            return c_map, p_map, comp_res, t_res, eff_priv, disc_res, flirt_ok, cs_comp_st, soc_err
+            if _should_fetch_contacts:
+                for _oi_name in target_candidates:
+                    if not _oi_name:
+                        continue
+                    _oi_low = str(_oi_name).strip().lower()
+                    _oi_rec = c_map.get(_oi_low)
+                    if isinstance(_oi_rec, Mapping) and _oi_rec:
+                        try:
+                            _p_pre = db.resolve_npc_intrinsic_profile(
+                                _soc_sid, _oi_rec, scenario=_soc_scen, persist=False
+                            )
+                            if isinstance(_p_pre, Mapping) and isinstance(_p_pre.get("stats"), Mapping):
+                                opp_intr_map[_oi_low] = dict(_p_pre)
+                        except (NameError, UnboundLocalError, ImportError):
+                            raise
+                        except Exception:
+                            pass
+            return c_map, p_map, comp_res, t_res, eff_priv, disc_res, flirt_ok, cs_comp_st, opp_intr_map, soc_err
 
         (
             fetched_contacts_by_low,
@@ -3934,6 +3985,7 @@ async def prepare_and_roll_action(
             _cs_discoveries_bundle,
             _cs_npc_allows_flirt_bundle,
             _cs_comp_state_bundle,
+            _opp_intr_bundle,
             _soc_bundle_err,
         ) = await adb(_load_social_target_bundle)
 
@@ -4480,19 +4532,23 @@ async def prepare_and_roll_action(
 
                 _opp_sid = int((session or {}).get("id") or 0) if isinstance(session, dict) else 0
 
-                def _load_opp_intrinsic() -> Dict[str, Any]:
-                    if _opp_sid:
-                        try:
-                            _p_db = db.resolve_npc_intrinsic_profile(
-                                _opp_sid, _opp_rec, scenario=_opp_scen, persist=False
-                            )
-                            if isinstance(_p_db, Mapping) and isinstance(_p_db.get("stats"), Mapping):
-                                return dict(_p_db)
-                        except Exception:
-                            pass
-                    return _resolve_opp_intr_safe(_opp_rec, session=session, scenario=_opp_scen)
+                _opp_pre_intr = _opp_intr_bundle.get(_opp_target_name.lower())
+                if isinstance(_opp_pre_intr, dict) and isinstance(_opp_pre_intr.get("stats"), Mapping):
+                    _opp_intr = _opp_pre_intr
+                else:
+                    def _load_opp_intrinsic() -> Dict[str, Any]:
+                        if _opp_sid:
+                            try:
+                                _p_db = db.resolve_npc_intrinsic_profile(
+                                    _opp_sid, _opp_rec, scenario=_opp_scen, persist=False
+                                )
+                                if isinstance(_p_db, Mapping) and isinstance(_p_db.get("stats"), Mapping):
+                                    return dict(_p_db)
+                            except Exception:
+                                pass
+                        return _resolve_opp_intr_safe(_opp_rec, session=session, scenario=_opp_scen)
 
-                _opp_intr = await adb(_load_opp_intrinsic)
+                    _opp_intr = await adb(_load_opp_intrinsic)
                 _raw_opp_cat = str(
                     _custom_social_category
                     or chosen.get("social_category")
@@ -4687,24 +4743,28 @@ async def prepare_and_roll_action(
             )
             _fest_dc_mod = 0
             try:
-                from mechanics.system.calendar_context import resolve_session_festival_context
+                _pre_fest_ctx = _pre_bundle.get("festival_dc_ctx")
+                if isinstance(_pre_fest_ctx, dict) and _pre_fest_ctx:
+                    _shared_fest_dc_ctx = _pre_fest_ctx
+                else:
+                    from mechanics.system.calendar_context import resolve_session_festival_context
 
-                def _load_fest_dc_ctx() -> Dict[str, Any]:
-                    with db.ReadUnitOfWork():
-                        _strip_fest_nsfw = bool(
-                            session.get("_has_child_romance_block")
-                            or child_romance_blocked
-                            or is_child_player_profile(session, char)
-                        )
-                        return resolve_session_festival_context(
-                            int(session["id"]),
-                            session,
-                            nodes=preloaded_world_nodes,
-                            strip_nsfw=_strip_fest_nsfw,
-                            include_birthdays=False,
-                        )
+                    def _load_fest_dc_ctx() -> Dict[str, Any]:
+                        with db.ReadUnitOfWork():
+                            _strip_fest_nsfw = bool(
+                                session.get("_has_child_romance_block")
+                                or child_romance_blocked
+                                or is_child_player_profile(session, char)
+                            )
+                            return resolve_session_festival_context(
+                                int(session["id"]),
+                                session,
+                                nodes=preloaded_world_nodes,
+                                strip_nsfw=_strip_fest_nsfw,
+                                include_birthdays=False,
+                            )
 
-                _shared_fest_dc_ctx = await adb(_load_fest_dc_ctx)
+                    _shared_fest_dc_ctx = await adb(_load_fest_dc_ctx)
                 if not _shared_fest_dc_ctx["is_temporal_stasis"]:
                     _dc_map = (_shared_fest_dc_ctx["festival_bundle"] or {}).get("dc_modifiers") or {}
                     if isinstance(_dc_map, dict):
@@ -5586,19 +5646,7 @@ async def prepare_and_roll_action(
                 if isinstance(comp, dict):
                     stealth_party.append((comp, []))
         actor_inventory: list | None = None
-        _t_order_sp = session.get("turn_order")
-        _is_solo_stealth_party = False
-        if (
-            str(session.get("mode") or "").strip().lower() == "solo"
-            and preloaded_inventory is not None
-            and isinstance(_t_order_sp, list)
-            and len(_t_order_sp) == 1
-        ):
-            try:
-                _is_solo_stealth_party = int(_t_order_sp[0]) == int(user_id)
-            except (TypeError, ValueError):
-                _is_solo_stealth_party = False
-        if _is_solo_stealth_party and preloaded_inventory is not None:
+        if preloaded_inventory is not None:
             actor_inventory = list(preloaded_inventory)
         elif session.get("id"):
             try:

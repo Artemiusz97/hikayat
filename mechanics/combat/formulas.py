@@ -854,7 +854,22 @@ def calculate_tactical_damage(
         return mult
 
     # Symmetric ATK/MATK vs DT/DR resolution (independent of defender max_hp)
-    strike_stat = matk if is_magical else atk
+    _prof_dm = str(
+        (profile.get("damage_model") if isinstance(profile, Mapping) else "")
+        or weapon_meta.get("damage_model")
+        or ((weapon_meta.get("traits") or {}).get("damage_model") if isinstance(weapon_meta.get("traits"), Mapping) else "")
+        or ""
+    ).strip().lower()
+    _uses_matk = (
+        active_type == "magic_channel"
+        or _prof_dm == "catalyst"
+        or (
+            is_magical
+            and active_type != "blunt"
+            and _prof_dm not in ("melee_mult", "draw_hybrid", "projectile_flat")
+        )
+    )
+    strike_stat = matk if _uses_matk else atk
     base_w_mult = max(0.1, float(weapon_meta.get("multiplier", 1.0)))
     adjusted_stat = float(strike_stat) * (profile_mult / base_w_mult)
 

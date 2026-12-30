@@ -55,7 +55,7 @@ export const formatFocalPointLabel = (raw) => {
 /**
  * Resolves a player's normalized micro-spatial anchor record from
  * `session.player_anchors`, preserving explicit empty `focal_point` after
- * stepping out and isolating co-op teammates from each other's anchors.
+ * stepping out.
  */
 export const resolvePlayerRoomAnchor = (session, currentUserId = null) => {
   const anchors =
@@ -74,13 +74,6 @@ export const resolvePlayerRoomAnchor = (session, currentUserId = null) => {
     ? cleanCharName.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
     : '';
   const charKey = charSlug ? `char_${charSlug}` : '';
-  const isCoop =
-    (Array.isArray(session?.turn_order) && session.turn_order.length > 1) ||
-    keys.length > 1 ||
-    (hasUserId &&
-      session?.host_user_id !== null &&
-      session?.host_user_id !== undefined &&
-      String(session.host_user_id) !== uidStr);
 
   let rec = null;
   for (const k of strongKeys) {
@@ -107,7 +100,7 @@ export const resolvePlayerRoomAnchor = (session, currentUserId = null) => {
       }
     }
   }
-  // Only fall back to the host anchor when no specific player was requested (co-op isolation)
+  // Only fall back to the host anchor when no specific player was requested
   if (
     !rec &&
     strongKeys.length === 0 &&
@@ -124,8 +117,7 @@ export const resolvePlayerRoomAnchor = (session, currentUserId = null) => {
     const isForeignKey =
       strongKeys.length > 0 &&
       ((onlyKey.startsWith('user_') && !strongKeys.includes(onlyKey)) ||
-        (onlyKey.startsWith('char_') && onlyKey !== charKey) ||
-        (onlyKey === 'player' && isCoop));
+        (onlyKey.startsWith('char_') && onlyKey !== charKey));
     if (!isForeignKey && anchors[onlyKey] && typeof anchors[onlyKey] === 'object') {
       rec = anchors[onlyKey];
     }

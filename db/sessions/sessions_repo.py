@@ -6,7 +6,6 @@ from typing import Callable, Optional, Any, Mapping
 import db
 import json
 import logging
-import re
 import secrets
 import time
 
@@ -27,40 +26,9 @@ from .settings import (
     normalize_narrative_pacing,
 )
 
-_INVITE_CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 
-
-def generate_invite_code(length: int = 8) -> str:
-    """Generate an unambiguous uppercase alphanumeric invite code (excluding 0/O/1/I/L)."""
-    n = max(4, int(length or 8))
-    return "".join(secrets.choice(_INVITE_CODE_ALPHABET) for _ in range(n))
-
-
-def _pick_unique_invite_code(conn: sqlite3.Connection, *, exclude_code: str = "") -> str:
-    excl = str(exclude_code or "").strip().upper()
-    for _ in range(32):
-        cand = generate_invite_code()
-        if cand == excl:
-            continue
-        exists = conn.execute(
-            "SELECT 1 FROM sessions WHERE invite_code = ? AND status IN ('waiting', 'active') LIMIT 1",
-            (cand,),
-        ).fetchone()
-        if exists is None:
-            return cand
-    return generate_invite_code(10)
-
-
-def generate_unique_invite_code(conn: Optional[sqlite3.Connection] = None, *, exclude_code: str = "") -> str:
-    """Generate a unique co-op invite code not currently in use by any active/waiting session."""
-    if conn is not None:
-        return _pick_unique_invite_code(conn, exclude_code=exclude_code)
-    with get_conn() as active_conn:
-        return _pick_unique_invite_code(active_conn, exclude_code=exclude_code)
-
-
-def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
-                    dialogue_mode: str, image_gen_enabled: int | bool = 0,
+def create_session(host_user_id: int, mode: str = "solo", capacity: int = 1, verbosity: str = "normal",
+                    dialogue_mode: str = "natural", image_gen_enabled: int | bool = 0,
                     scenario: str = "fantasy",
                     show_percentages: int = 1, language: str = "en",
                     narration_language: str = None,
@@ -70,12 +38,12 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
                     show_enemy_hp: int = 1,
                     show_enemy_intent: int = 1,
                     show_social_meter: int = 0,
-                    is_public: int | bool = 0,
-                    invite_code: Optional[str] = None,
                     season_length: int = 21,
                     seasonal_mechanics_intensity: Optional[str] = None,
                     calendar_anchor: Optional[dict] = None,
                     world_seed: Optional[int] = None) -> int:
+    # Legacy positional/keyword `mode` and `capacity` arguments are accepted and ignored (solo-only).
+    del mode, capacity
     from mechanics.world.calendar import (
         DEFAULT_SEASONAL_INTENSITY,
         normalize_season_length,
@@ -92,7 +60,6 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
             raise ValueError(f"Invalid campaign slot (must be 1–{MAX_ACTIVE_SESSION_SLOTS}).") from exc
         if not (1 <= eff_slot <= MAX_ACTIVE_SESSION_SLOTS):
             raise ValueError(f"Invalid campaign slot (must be 1–{MAX_ACTIVE_SESSION_SLOTS}).")
-    status = "active" if capacity <= 1 else "waiting"
     eff_narr_lang = narration_language or language or "en"
     if narrative_pacing is not None and str(narrative_pacing).strip() != "":
         eff_pacing = normalize_narrative_pacing(narrative_pacing)
@@ -121,15 +88,7 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
         except (TypeError, ValueError):
             parsed_img = 0
         eff_img_gen = parsed_img if parsed_img in (0, 1, 2) else (1 if parsed_img else 0)
-    is_coop = int(capacity or 1) > 1 or str(mode or "solo").strip().lower() != "solo"
-    eff_public = 1 if (is_public and is_coop) else 0
     with get_conn() as conn:
-        if invite_code is not None:
-            eff_invite = re.sub(r"[\s-]+", "", str(invite_code).strip()).upper()
-        elif is_coop:
-            eff_invite = _pick_unique_invite_code(conn)
-        else:
-            eff_invite = ""
         eff_season_length = normalize_season_length(season_length)
         cal_state: dict[str, Any] = {}
         if seasonal_mechanics_intensity is not None:
@@ -161,26 +120,24 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
         eff_cal_state_json = json.dumps(cal_state) if cal_state else "{}"
         eff_world_seed = int(world_seed) if world_seed is not None else (secrets.randbits(63) or 1)
         cur = conn.execute(
-            """INSERT INTO sessions (mode, capacity, status, turn_order, current_turn_index,
-                                      choices_json, history_json, pending_picks_json,
+            """INSERT INTO sessions (status,
+                                      choices_json, history_json,
                                       current_location, nearby_enemies_json, current_npcs_json,
                                       verbosity, narrative_pacing, dialogue_mode, image_gen_enabled,
                                       scenario, host_user_id, created_at, updated_at,
                                       show_percentages, show_enemy_hp, show_enemy_intent, show_social_meter,
                                       language, narration_language, character_id, slot, schema_epoch,
-                                      invite_code, is_public, season_length, calendar_state_json, world_seed)
-               VALUES (?,?,?,?,0,'[]','[]','{}','','[]','[]',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (mode, capacity, status, json.dumps([host_user_id]), eff_verbosity, eff_pacing,
+                                      season_length, calendar_state_json, world_seed)
+               VALUES ('active','[]','[]','','[]','[]',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (eff_verbosity, eff_pacing,
              eff_dialogue, eff_img_gen,
              scenario, host_user_id, time.time(), time.time(),
              1 if show_percentages else 0, 1 if show_enemy_hp else 0, 1 if show_enemy_intent else 0,
              1 if show_social_meter else 0,
              language or eff_narr_lang, eff_narr_lang, character_id, eff_slot, schema_epoch,
-             eff_invite, eff_public, eff_season_length, eff_cal_state_json, eff_world_seed),
+             eff_season_length, eff_cal_state_json, eff_world_seed),
         )
         session_id = cur.lastrowid
-        conn.execute("INSERT INTO session_members (session_id, user_id, joined_at) VALUES (?,?,?)",
-                      (session_id, host_user_id, time.time()))
         if character_id:
             conn.execute("UPDATE characters SET active_session_id=? WHERE id=?",
                           (session_id, character_id))
@@ -189,40 +146,13 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
                           (session_id, host_user_id))
     return session_id
 
-def join_session(session_id: int, user_id: int) -> dict:
-    session = db.get_session(session_id)
-    if not session:
-        raise ValueError("That session no longer exists.")
-    if session["status"] != "waiting":
-        raise ValueError("That game is no longer accepting players.")
-    members = get_session_members(session_id)
-    if user_id in members:
-        raise ValueError("You're already in this game.")
-    if len(members) >= session["capacity"]:
-        raise ValueError("That game is already full.")
-
-    turn_order = list(session["turn_order"])
-    turn_order.append(user_id)
-    new_status = "active" if len(turn_order) >= session["capacity"] else "waiting"
-
-    with get_conn() as conn:
-        conn.execute("INSERT INTO session_members (session_id, user_id, joined_at) VALUES (?,?,?)",
-                      (session_id, user_id, time.time()))
-        conn.execute("UPDATE sessions SET turn_order=?, status=?, updated_at=? WHERE id=?",
-                      (json.dumps(turn_order), new_status, time.time(), session_id))
-        conn.execute("UPDATE characters SET active_session_id=? WHERE user_id=? AND is_active=1",
-                      (session_id, user_id))
-    return db.get_session(session_id)
-
 def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_state: bool = True) -> dict:
     """Hydrates a raw SQLite `sessions` row into the canonical dictionary shape."""
     from mechanics.world.calendar import normalize_season_length
     d = dict(row)
     sid = int(d["id"])
-    d["turn_order"] = json.loads(d["turn_order"] or "[]")
     d["choices"] = json.loads(d.pop("choices_json") or "[]")
     d["history"] = json.loads(d.pop("history_json") or "[]")
-    d["pending_picks"] = json.loads(d.pop("pending_picks_json") or "{}")
     enemies_raw = d.pop("nearby_enemies_json", None) or "[]"
     d["nearby_enemies"] = json.loads(enemies_raw if isinstance(enemies_raw, str) else json.dumps(enemies_raw))
     d["current_npcs"] = json.loads(d.pop("current_npcs_json") or "[]")
@@ -263,8 +193,6 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
     d.setdefault("show_enemy_hp", 1)
     d.setdefault("show_enemy_intent", 1)
     d.setdefault("show_social_meter", 0)
-    d["invite_code"] = str(d.get("invite_code") or "")
-    d["is_public"] = int(d.get("is_public") or 0)
     d["season_length"] = normalize_season_length(d.get("season_length"))
     try:
         _cal_parsed = json.loads(d.pop("calendar_state_json", None) or "{}")
@@ -392,7 +320,7 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
     meta_snap = {
         k: d[k]
         for k in (
-            "id", "mode", "capacity", "status", "turn_order", "current_turn_index",
+            "id", "status",
             "scene_title", "current_location", "current_node_id", "focal_point",
             "current_day", "current_minute", "consecutive_days_awake",
             "current_chapter", "campaign_end_goals_json",
@@ -403,7 +331,7 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
             "created_at", "updated_at",
             "faction_reinforcements_used", "show_percentages", "show_enemy_hp", "show_enemy_intent", "show_social_meter",
             "language", "narration_language", "scene_image_url", "character_id", "slot", "schema_epoch",
-            "turn_count", "last_digested_turn", "invite_code", "is_public",
+            "turn_count", "last_digested_turn",
             "season_length", "calendar_state", "world_seed",
         )
         if k in d
@@ -428,15 +356,23 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
 
 
 def get_session(session_id: int):
+    sid = int(session_id) if session_id is not None else 0
+    if sid:
+        hit, cached = uow_cache_get(("session_full", sid))
+        if hit:
+            return uow_fast_copy(cached) if cached is not None else None
     with get_conn() as conn:
         row = conn.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
         if not row:
             return None
-        return _hydrate_session_row(row, conn)
+        hydrated = _hydrate_session_row(row, conn)
+        if sid:
+            uow_cache_set(("session_full", sid), hydrated, conn=conn, copy_value=True)
+        return hydrated
 
 
 _SESSION_META_COLUMNS = (
-    "id, mode, capacity, status, turn_order, current_turn_index, "
+    "id, status, "
     "scene_title, current_location, current_node_id, focal_point, "
     "current_day, current_minute, consecutive_days_awake, "
     "current_chapter, campaign_end_goals_json, "
@@ -448,7 +384,7 @@ _SESSION_META_COLUMNS = (
     "created_at, updated_at, extra_json, "
     "faction_reinforcements_used, show_percentages, show_enemy_hp, show_enemy_intent, show_social_meter, "
     "language, narration_language, scene_image_url, character_id, slot, schema_epoch, "
-    "turn_count, last_digested_turn, invite_code, is_public, season_length, calendar_state_json, world_seed, "
+    "turn_count, last_digested_turn, season_length, calendar_state_json, world_seed, "
     "merchant_json, party_recruit_cooldowns_json, confession_cooldowns_json, "
     "event_pity_counter, rumor_pity_counter, minor_event_pity_counter, "
     "player_scandal_cooldown_until_day, recent_witness_catches_json, npc_gossip_shared_today_json"
@@ -468,7 +404,6 @@ def _hydrate_session_meta_row(row: Any, conn: sqlite3.Connection, *, include_wor
     from mechanics.world.calendar import normalize_season_length
     d = dict(row)
     sid = int(d["id"])
-    d["turn_order"] = _parse_json_list_fast(d.get("turn_order"))
     d["nearby_enemies"] = _parse_json_list_fast(d.pop("nearby_enemies_json", None))
     d["current_npcs"] = _parse_json_list_fast(d.pop("current_npcs_json", None))
     d["party_npcs"] = _parse_json_list_fast(d.pop("party_npcs_json", None))
@@ -487,8 +422,6 @@ def _hydrate_session_meta_row(row: Any, conn: sqlite3.Connection, *, include_wor
     d.setdefault("show_enemy_hp", 1)
     d.setdefault("show_enemy_intent", 1)
     d.setdefault("show_social_meter", 0)
-    d["invite_code"] = str(d.get("invite_code") or "")
-    d["is_public"] = int(d.get("is_public") or 0)
     d["season_length"] = normalize_season_length(d.get("season_length"))
     try:
         _cal_parsed_meta = json.loads(d.pop("calendar_state_json", None) or "{}")
@@ -657,40 +590,36 @@ def get_session_world_seed(session_id: int, *, session: Optional[Mapping[str, An
     return val
 
 
-def get_session_members(session_id: int) -> list:
+def get_session_owner_id(session_id: int) -> Optional[int]:
+    """Return the owning `host_user_id` for a solo session (UoW-cached)."""
     if not session_id:
-        return []
+        return None
     sid = int(session_id)
-    hit, cached = uow_cache_get(("session_members", sid))
+    hit, cached = uow_cache_get(("session_owner", sid))
     if hit:
-        return list(cached)
+        return cached
     with get_conn() as conn:
-        rows = conn.execute("SELECT user_id FROM session_members WHERE session_id=?",
-                             (session_id,)).fetchall()
-        out = [r["user_id"] for r in rows]
-        uow_cache_set(("session_members", sid), list(out), conn=conn)
+        row = conn.execute(
+            "SELECT host_user_id FROM sessions WHERE id=? LIMIT 1",
+            (sid,),
+        ).fetchone()
+        out = int(row["host_user_id"]) if row and row["host_user_id"] is not None else None
+        uow_cache_set(("session_owner", sid), out, conn=conn)
         return out
 
-def add_session_member(session_id: int, user_id: int):
-    with get_conn() as conn:
-        conn.execute("INSERT OR IGNORE INTO session_members (session_id, user_id, joined_at) VALUES (?,?,?)",
-                     (session_id, user_id, time.time()))
 
-def set_session_active(session_id: int, turn_order: list = None):
-    kwargs = {"status": "active"}
-    if turn_order is not None:
-        kwargs["turn_order"] = json.dumps(turn_order, default=str) if isinstance(turn_order, list) else str(turn_order)
-    update_session(session_id, **kwargs)
+def set_session_active(session_id: int):
+    update_session(session_id, status="active")
 
 
 def get_character_sessions(character_id: int) -> list[dict]:
-    """Returns all active/waiting sessions belonging to a character, ordered by slot (1..MAX_ACTIVE_SESSION_SLOTS)."""
+    """Returns all active sessions belonging to a character, ordered by slot (1..MAX_ACTIVE_SESSION_SLOTS)."""
     if not character_id:
         return []
     with get_conn() as conn:
         rows = conn.execute(
             """SELECT * FROM sessions 
-               WHERE character_id = ? AND status IN ('active', 'waiting')
+               WHERE character_id = ? AND status = 'active'
                ORDER BY slot ASC, id DESC""",
             (character_id,)
         ).fetchall()
@@ -709,7 +638,7 @@ def get_character_session_in_slot(character_id: int, slot: int) -> dict | None:
     with get_conn() as conn:
         row = conn.execute(
             """SELECT * FROM sessions 
-               WHERE character_id = ? AND slot = ? AND status IN ('active', 'waiting')
+               WHERE character_id = ? AND slot = ? AND status = 'active'
                ORDER BY id DESC LIMIT 1""",
             (character_id, slot_num)
         ).fetchone()
@@ -722,7 +651,7 @@ def get_active_session_id_for_user(user_id: int):
     session_id = char.get("active_session_id")
     if session_id:
         session = db.get_session(session_id)
-        if session and session.get("status") in ("active", "waiting"):
+        if session and session.get("status") == "active":
             return session_id
         # Session is finished or missing -- clear stale reference on active character
         if not is_in_readonly_uow():
@@ -880,7 +809,7 @@ def save_session_scene(session_id: int, scene_title: str, narrative: str, choice
 def update_session(session_id: int, **kwargs):
     """Dynamically updates one or more fields on a session record in the database.
 
-    Accepts direct column names (e.g. pending_picks_json, history_json, narrative)
+    Accepts direct column names (e.g. history_json, narrative)
     or friendly aliases (e.g. choices, history, current_npcs, nearby_enemies, location, extra).
     """
     if not kwargs:
@@ -1537,11 +1466,9 @@ def add_session_party_npc(
     npc_dict: dict,
     conn: Optional[sqlite3.Connection] = None,
 ) -> bool:
-    """Adds an NPC to party_npcs if total party size (humans + companions) is under MAX_PARTY_SIZE."""
+    """Adds an NPC to party_npcs if total party size (hero + companions) is under MAX_PARTY_SIZE."""
     party = get_session_party_npcs(session_id, conn=conn)
-    sess = db.get_session(session_id)
-    human_count = len(sess.get("turn_order", [])) if sess else 1
-    if human_count + len(party) >= MAX_PARTY_SIZE:
+    if 1 + len(party) >= MAX_PARTY_SIZE:
         return False
     name_clean = str(npc_dict.get("name", "")).strip().lower()
     if any(str(p.get("name", "")).strip().lower() == name_clean for p in party):
@@ -1637,19 +1564,6 @@ def clear_temporary_companions(session_id: int):
     if not session_id or not get_temporary_companions(session_id):
         return
     set_temporary_companions(session_id, [])
-
-def advance_turn(session_id: int):
-    session = db.get_session(session_id)
-    if not session or len(session["turn_order"]) <= 1:
-        return
-    next_index = (session["current_turn_index"] + 1) % len(session["turn_order"])
-    with get_conn() as conn:
-        conn.execute("UPDATE sessions SET current_turn_index=? WHERE id=?", (next_index, session_id))
-
-def current_turn_user_id(session: dict):
-    if not session["turn_order"]:
-        return None
-    return session["turn_order"][session["current_turn_index"] % len(session["turn_order"])]
 
 def reset_character_for_new_adventure(
     user_id: int,
@@ -1761,10 +1675,9 @@ def reset_character_for_new_adventure(
 
 def finish_session(session_id: int):
     with UnitOfWork() as conn:
-        # Collect all members before we clear their active_session_id
-        members = get_session_members(session_id)
         sess = get_session(session_id)
         sess_scenario = sess.get("scenario") if sess else None
+        owner_uid = get_session_owner_id(session_id)
         bound_rows = conn.execute(
             "SELECT id, user_id FROM characters WHERE active_session_id=?",
             (session_id,),
@@ -1777,12 +1690,11 @@ def finish_session(session_id: int):
         conn.execute("UPDATE sessions SET status='finished', updated_at=? WHERE id=?",
                       (time.time(), session_id))
         conn.execute("UPDATE characters SET active_session_id=NULL WHERE active_session_id=?", (session_id,))
-        # Reset each member's transient state so it doesn't bleed into the next adventure
-        for uid in members:
+        if owner_uid:
             reset_character_for_new_adventure(
-                uid,
+                owner_uid,
                 new_scenario=sess_scenario,
-                character_id=bound_cid_by_uid.get(int(uid)),
+                character_id=bound_cid_by_uid.get(int(owner_uid)),
                 session_id=session_id,
             )
 
@@ -1806,16 +1718,14 @@ def prune_orphaned_and_finished_sessions(dry_run: bool = False, include_finished
         if include_finished:
             conditions.append("s.status = 'finished'")
 
-        # Sessions where none of the session_members exist in characters table
+        # Orphaned sessions where owner character no longer exists
         conditions.append("""
-            NOT EXISTS (
-                SELECT 1 FROM session_members sm
-                JOIN characters c ON sm.user_id = c.user_id
-                WHERE sm.session_id = s.id
-            )
+            (s.character_id IS NOT NULL AND NOT EXISTS (
+                SELECT 1 FROM characters c WHERE c.id = s.character_id
+            ))
         """)
 
-        # Sessions where capacity=1 or solo, but host_user has no character
+        # Sessions where host_user has no character
         conditions.append("""
             s.host_user_id IS NOT NULL AND NOT EXISTS (
                 SELECT 1 FROM characters c WHERE c.user_id = s.host_user_id
@@ -1887,19 +1797,6 @@ def prune_orphaned_and_finished_sessions(dry_run: bool = False, include_finished
         return counts
 
 
-def set_pending_pick(session_id: int, user_id: int, pick: dict):
-    session = db.get_session(session_id)
-    picks = dict(session["pending_picks"])
-    picks[str(user_id)] = pick
-    with get_conn() as conn:
-        conn.execute("UPDATE sessions SET pending_picks_json=? WHERE id=?",
-                      (json.dumps(picks, default=_json_dataclass_default), session_id))
-
-def clear_pending_picks(session_id: int):
-    with get_conn() as conn:
-        conn.execute("UPDATE sessions SET pending_picks_json='{}' WHERE id=?", (session_id,))
-
-
 def reset_session_for_opening_retry(session_id: int, user_id: int = 0) -> None:
     """Purges Turn 0 child rows and any previously granted opening starting_prop before regenerating Turn 0."""
     if not session_id:
@@ -1923,6 +1820,8 @@ def reset_session_for_opening_retry(session_id: int, user_id: int = 0) -> None:
         extra_dict.pop("opening_hook_hydration_v1", None)
         extra_dict.pop("origin_hook_meta", None)
         extra_dict.pop("threat_clock_delta_pending", None)
+        extra_dict.pop("pending_ch1_threat_clock_delta", None)
+        extra_dict.pop("_bestiary_first_sightings", None)
         extra_dict.pop("non_lethal_default", None)
         sel_hook = str(extra_dict.get("selected_starting_hook_id") or "").strip()
         if not sel_hook or sel_hook.lower() == "random":
@@ -2258,8 +2157,8 @@ def rollback_session_normalized_state_after_turn(
                  AND linked_quest_id != ''
                  AND linked_quest_id NOT IN (SELECT quest_id FROM quests WHERE session_id = ?)
                  AND (
-                     character_id IN (SELECT id FROM characters WHERE active_session_id = ? OR user_id IN (SELECT user_id FROM session_members WHERE session_id = ?))
-                     OR user_id IN (SELECT user_id FROM session_members WHERE session_id = ?)
+                     character_id IN (SELECT id FROM characters WHERE active_session_id = ? OR user_id = (SELECT host_user_id FROM sessions WHERE id = ?))
+                     OR user_id = (SELECT host_user_id FROM sessions WHERE id = ?)
                  )""",
             (session_id, session_id, session_id, session_id),
         )
@@ -2273,8 +2172,8 @@ def rollback_session_normalized_state_after_turn(
                      OR linked_quest_id IN (SELECT quest_id FROM quests WHERE session_id = ? AND dossier_stage = 'pitch')
                  )
                  AND (
-                     character_id IN (SELECT id FROM characters WHERE active_session_id = ? OR user_id IN (SELECT user_id FROM session_members WHERE session_id = ?))
-                     OR user_id IN (SELECT user_id FROM session_members WHERE session_id = ?)
+                     character_id IN (SELECT id FROM characters WHERE active_session_id = ? OR user_id = (SELECT host_user_id FROM sessions WHERE id = ?))
+                     OR user_id = (SELECT host_user_id FROM sessions WHERE id = ?)
                  )""",
             (session_id, session_id, session_id, session_id, session_id),
         )
@@ -2522,21 +2421,15 @@ def rollback_session_normalized_state_after_turn(
                                  OR (
                                    c.is_active = 1
                                    AND (c.active_session_id IS NULL OR c.active_session_id = s.id)
-                                   AND (
-                                     c.user_id = s.host_user_id
-                                     OR c.user_id IN (SELECT user_id FROM session_members WHERE session_id = ?)
-                                   )
+                                   AND c.user_id = s.host_user_id
                                  )
                             )
                             OR (
                               character_id IS NULL
-                              AND (
-                                user_id = (SELECT host_user_id FROM sessions WHERE id = ?)
-                                OR user_id IN (SELECT user_id FROM session_members WHERE session_id = ?)
-                              )
+                              AND user_id = (SELECT host_user_id FROM sessions WHERE id = ?)
                             )
                           )""",
-                    [*rb_item_ids, session_id, session_id, session_id, session_id],
+                    [*rb_item_ids, session_id, session_id],
                 )
                 birthday_gifts_deleted += int(cur_bi.rowcount or 0)
             if len(kept_bg_rows) != len(raw_bg_rows):
@@ -3092,43 +2985,20 @@ def get_session_characters(session_id: int | dict, *, include_overrides: bool = 
     with get_conn() as conn:
         rows = conn.execute(
             """SELECT c.*
-               FROM session_members sm
-               JOIN characters c ON c.id = (
-                   SELECT c2.id
-                   FROM characters c2
-                   LEFT JOIN sessions s ON s.id = ?
-                   WHERE c2.user_id = sm.user_id
-                   ORDER BY
-                       CASE
-                           WHEN s.character_id = c2.id THEN 0
-                           WHEN c2.active_session_id = ? THEN 1
-                           WHEN c2.is_active = 1 THEN 2
-                           ELSE 3
-                       END ASC,
-                       c2.id DESC
-                   LIMIT 1
-               )
-               WHERE sm.session_id = ?
-               ORDER BY sm.joined_at ASC, c.id ASC""",
-            (session_id, session_id, session_id),
+               FROM characters c
+               JOIN sessions s ON (s.character_id = c.id OR c.active_session_id = s.id OR (s.host_user_id = c.user_id AND c.is_active = 1))
+               WHERE s.id = ?
+               ORDER BY
+                   CASE
+                       WHEN s.character_id = c.id THEN 0
+                       WHEN c.active_session_id = s.id THEN 1
+                       ELSE 2
+                   END ASC,
+                   c.is_active DESC,
+                   c.id DESC
+               LIMIT 1""",
+            (session_id,),
         ).fetchall()
-        if not rows:
-            rows = conn.execute(
-                """SELECT c.*
-                   FROM characters c
-                   JOIN sessions s ON (s.character_id = c.id OR c.active_session_id = s.id OR (s.host_user_id = c.user_id AND c.is_active = 1))
-                   WHERE s.id = ?
-                   ORDER BY
-                       CASE
-                           WHEN s.character_id = c.id THEN 0
-                           WHEN c.active_session_id = s.id THEN 1
-                           ELSE 2
-                       END ASC,
-                       c.is_active DESC,
-                       c.id DESC
-                   LIMIT 1""",
-                (session_id,),
-            ).fetchall()
         if not include_overrides:
             seen_raw_ids: set[int] = set()
             raw_out: list[dict] = []
@@ -3187,253 +3057,6 @@ def get_session_characters(session_id: int | dict, *, include_overrides: bool = 
                     uow_cache_set(("character", u_int, None, None), snap_d)
     uow_cache_set(cache_key, out, copy_value=True)
     return out
-
-
-def list_open_lobbies_with_members(limit: int = 20) -> list[dict[str, Any]]:
-    """Return open public multiplayer lobbies with batched member counts and host names."""
-    lim = max(1, int(limit or 20))
-    with get_conn() as conn:
-        rows = conn.execute(
-            """SELECT id, mode, capacity, host_user_id, scenario, scene_title,
-                      current_location, status, created_at, invite_code, is_public
-               FROM sessions
-               WHERE status IN ('waiting', 'active')
-                 AND (mode IN ('turn', 'sync', 'multi') OR capacity > 1)
-                 AND COALESCE(is_public, 0) = 1
-               ORDER BY updated_at DESC LIMIT ?""",
-            (lim,),
-        ).fetchall()
-        if not rows:
-            return []
-        sids = [int(r["id"]) for r in rows]
-        host_uids = list(dict.fromkeys(int(r["host_user_id"]) for r in rows if r["host_user_id"] is not None))
-        member_counts: dict[int, int] = {}
-        for mr in conn.execute(
-            "SELECT session_id, COUNT(*) AS cnt FROM session_members WHERE session_id IN (SELECT value FROM json_each(?)) GROUP BY session_id",
-            (json.dumps(sids),),
-        ).fetchall():
-            member_counts[int(mr["session_id"])] = int(mr["cnt"] or 0)
-        host_names: dict[int, str] = {}
-        if host_uids:
-            for hr in conn.execute(
-                """SELECT user_id, name FROM characters
-                   WHERE user_id IN (SELECT value FROM json_each(?))
-                   ORDER BY is_active DESC, id DESC""",
-                (json.dumps(host_uids),),
-            ).fetchall():
-                u = int(hr["user_id"])
-                if u not in host_names and hr["name"]:
-                    host_names[u] = str(hr["name"])
-        lobbies: list[dict[str, Any]] = []
-        for r in rows:
-            sid = int(r["id"])
-            h_uid = int(r["host_user_id"]) if r["host_user_id"] is not None else 0
-            lobbies.append({
-                "id": sid,
-                "mode": r["mode"],
-                "capacity": r["capacity"],
-                "member_count": member_counts.get(sid, 0),
-                "host_user_id": r["host_user_id"],
-                "host_name": host_names.get(h_uid) or f"User {r['host_user_id']}",
-                "scenario": r["scenario"],
-                "scene_title": r["scene_title"] or "",
-                "current_location": r["current_location"] or "",
-                "status": r["status"],
-                "invite_code": str(r["invite_code"] or ""),
-                "is_public": bool(r["is_public"]),
-            })
-        return lobbies
-
-
-def get_session_by_invite_code(invite_code: str) -> Optional[dict[str, Any]]:
-    """Look up an active/waiting multiplayer session by normalized invite code."""
-    code = re.sub(r"[\s-]+", "", str(invite_code or "").strip()).upper()
-    if not code:
-        return None
-    with get_conn() as conn:
-        row = conn.execute(
-            """SELECT * FROM sessions
-               WHERE invite_code = ? AND status IN ('waiting', 'active')
-               ORDER BY updated_at DESC LIMIT 1""",
-            (code,),
-        ).fetchone()
-        if row is None:
-            return None
-        return _hydrate_session_row(row, conn)
-
-
-def regenerate_session_invite_code(session_id: int) -> Optional[str]:
-    """Rotate the invite code for an open session inside one UnitOfWork."""
-    sid = int(session_id)
-    with UnitOfWork() as conn:
-        row = conn.execute(
-            "SELECT status, invite_code FROM sessions WHERE id = ? LIMIT 1",
-            (sid,),
-        ).fetchone()
-        if row is None or str(row["status"] or "") not in ("waiting", "active"):
-            return None
-        new_code = _pick_unique_invite_code(conn, exclude_code=str(row["invite_code"] or ""))
-        conn.execute(
-            "UPDATE sessions SET invite_code = ?, updated_at = ? WHERE id = ?",
-            (new_code, time.time(), sid),
-        )
-        return new_code
-
-
-def leave_or_kick_multiplayer_session(
-    session_id: int,
-    target_user_id: int,
-) -> tuple[dict[str, Any] | None, str | None]:
-    """Remove a player from a session, rotating turn_order/host or finishing if empty."""
-    sid = int(session_id)
-    target = int(target_user_id)
-    now = time.time()
-    with UnitOfWork() as conn:
-        s_row = conn.execute("SELECT * FROM sessions WHERE id = ? LIMIT 1", (sid,)).fetchone()
-        if s_row is None:
-            return None, "not_found"
-        member_rows = conn.execute(
-            """SELECT user_id FROM session_members
-               WHERE session_id = ?
-               ORDER BY COALESCE(joined_at, 0) ASC, user_id ASC""",
-            (sid,),
-        ).fetchall()
-        cur_members = [int(r["user_id"]) for r in member_rows if r["user_id"] is not None]
-        try:
-            old_to = [int(u) for u in json.loads(s_row["turn_order"] or "[]") if u is not None]
-        except (ValueError, TypeError):
-            old_to = []
-        prev_host = int(s_row["host_user_id"]) if s_row["host_user_id"] is not None else None
-        participants = set(cur_members) | set(old_to)
-        if prev_host is not None:
-            participants.add(prev_host)
-        if target not in participants:
-            return None, "not_member"
-
-        conn.execute(
-            "DELETE FROM session_members WHERE session_id = ? AND user_id = ?",
-            (sid, target),
-        )
-        conn.execute(
-            "UPDATE characters SET active_session_id = NULL WHERE user_id = ? AND active_session_id = ?",
-            (target, sid),
-        )
-
-        remaining: list[int] = [m for m in cur_members if m != target]
-        for u in old_to:
-            if u != target and u not in remaining:
-                remaining.append(u)
-
-        if not remaining:
-            conn.execute(
-                """UPDATE sessions
-                   SET status = 'finished', turn_order = '[]', current_turn_index = 0,
-                       pending_picks_json = '{}', updated_at = ?
-                   WHERE id = ?""",
-                (now, sid),
-            )
-            return {
-                "session": None,
-                "session_id": sid,
-                "removed_user_id": target,
-                "previous_host_user_id": prev_host,
-                "new_host_user_id": None,
-                "host_transferred": False,
-                "remaining_members": [],
-                "session_finished": True,
-            }, None
-
-        old_idx = int(s_row["current_turn_index"] or 0)
-        removed_before = sum(1 for idx, u in enumerate(old_to) if u == target and idx < old_idx)
-        new_to = [u for u in old_to if u != target]
-        if not new_to:
-            new_to = [remaining[0]]
-            new_idx = 0
-        else:
-            new_idx = max(0, old_idx - removed_before) % len(new_to)
-
-        try:
-            picks = json.loads(s_row["pending_picks_json"] or "{}")
-            if not isinstance(picks, dict):
-                picks = {}
-        except (ValueError, TypeError):
-            picks = {}
-        picks.pop(str(target), None)
-
-        host_transferred = False
-        new_host = prev_host
-        new_char_id = s_row["character_id"]
-        if prev_host is None or prev_host == target:
-            new_host = remaining[0]
-            host_transferred = prev_host is not None and new_host != prev_host
-            nh_char = conn.execute(
-                """SELECT id FROM characters
-                   WHERE user_id = ?
-                   ORDER BY CASE WHEN active_session_id = ? THEN 0 WHEN is_active = 1 THEN 1 ELSE 2 END, id DESC
-                   LIMIT 1""",
-                (new_host, sid),
-            ).fetchone()
-            new_char_id = int(nh_char["id"]) if nh_char is not None else None
-
-        conn.execute(
-            """UPDATE sessions
-               SET host_user_id = ?, character_id = ?, turn_order = ?,
-                   current_turn_index = ?, pending_picks_json = ?, updated_at = ?
-               WHERE id = ?""",
-            (
-                new_host,
-                new_char_id,
-                json.dumps(new_to),
-                new_idx,
-                json.dumps(picks),
-                now,
-                sid,
-            ),
-        )
-        return {
-            "session": get_session(sid),
-            "session_id": sid,
-            "removed_user_id": target,
-            "previous_host_user_id": prev_host,
-            "new_host_user_id": new_host,
-            "host_transferred": host_transferred,
-            "remaining_members": remaining,
-            "session_finished": False,
-        }, None
-
-
-def join_multiplayer_session(
-    session_id: int,
-    user_id: int,
-    char_id: int,
-) -> tuple[dict[str, Any] | None, str | None]:
-    """Atomically join an active/waiting multiplayer session inside one UnitOfWork."""
-    with UnitOfWork() as conn:
-        s_cur = get_session(session_id)
-        if not s_cur or s_cur.get("status") not in ("waiting", "active"):
-            return None, "not_found"
-        cur_members = list(get_session_members(session_id) or [])
-        turn_order = [int(u) for u in (s_cur.get("turn_order") or []) if u is not None]
-        participants = {int(u) for u in cur_members} | set(turn_order)
-        if s_cur.get("host_user_id") is not None:
-            participants.add(int(s_cur["host_user_id"]))
-        cap = max(1, int(s_cur.get("capacity") or 1))
-        if int(user_id) not in participants and len(participants) >= cap:
-            return None, "full"
-        add_session_member(session_id, int(user_id))
-        if int(user_id) not in turn_order:
-            turn_order.append(int(user_id))
-        new_status = (
-            "active"
-            if s_cur.get("status") == "active" or len(turn_order) >= cap
-            else "waiting"
-        )
-        conn.execute(
-            "UPDATE sessions SET turn_order=?, status=?, updated_at=? WHERE id=?",
-            (json.dumps(turn_order), new_status, time.time(), int(session_id)),
-        )
-        db.set_character_active_session(int(char_id), int(session_id))
-        return get_session(session_id), None
 
 
 def finalize_overwritten_slot_session(

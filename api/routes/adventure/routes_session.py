@@ -10,7 +10,6 @@ import game_engine
 from typing import Optional
 from fastapi import (
     APIRouter,
-    Body,
     HTTPException,
     Request,
 )
@@ -62,15 +61,12 @@ from services.storybook_export import (
 )
 from services.turn_service import TurnService
 from ...security import (
-    check_auth_rate_limit,
     check_llm_rate_limit,
     extract_actor_token,
     extract_verified_token_claims,
     is_debug_operator,
-    is_local_or_tailscale_origin,
     is_strict_auth_context,
     resolve_actor_debug_reveal_all,
-    verify_optional_strict_actor,
     verify_session_participant,
     verify_user_access,
 )
@@ -78,11 +74,7 @@ from ...deps import (
     CalendarPinCreateRequest,
     CalendarPinUpdateRequest,
     EndAdventureRequest,
-    JoinAdventureRequest,
-    KickMemberRequest,
-    LeaveSessionRequest,
     LoadSlotRequest,
-    RegenerateInviteRequest,
     ResumeSessionRequest,
     SaveSlotRequest,
     StartAdventureRequest,
@@ -91,7 +83,6 @@ from ...deps import (
     logger,
     manager,
     run_idempotent_mutation,
-    strip_personal_calendar_from_session,
 )
 from .in_flight import (
     _IN_FLIGHT_START_TASKS,
@@ -126,24 +117,6 @@ async def get_session_image(session_id: int, request: Request = None):
         "scene_title": sess.get("scene_title", ""),
     }
 
-
-
-@router.get("/api/adventure/lobbies")
-async def list_open_lobbies(request: Request = None):
-    """Lists open public multiplayer adventure sessions available to join."""
-    await verify_optional_strict_actor(request)
-    raw_lobbies = await adb(db.list_open_lobbies_with_members, 20)
-    lobbies = []
-    for row in raw_lobbies:
-        disp = get_scenario_display_name(row["scenario"])
-        lobbies.append({
-            **row,
-            "scenario_display_name": disp,
-            "scene_title": row.get("scene_title") or disp,
-            "invite_code": str(row.get("invite_code") or ""),
-            "is_public": bool(row.get("is_public")),
-        })
-    return {"lobbies": lobbies}
 
 
 @router.get("/api/adventure/character-sessions/{character_id}")
@@ -284,15 +257,12 @@ async def _execute_start_adventure_locked(
         for _l_sid in lock_sids:
             _cancel_unstarted_in_flight_entry_locked(_l_sid)
         from api.routes.auth_characters import rebuild_verified_client_starter_loadout
-        eff_is_public = bool(req.is_public) if req.is_public is not None else False
         try:
             start_result = await TurnService.start_adventure(
                 req.user_id,
                 character_id=req.character_id,
                 scenario=req.scenario,
                 tags=req.tags,
-                mode=req.mode,
-                capacity=req.capacity,
                 slot=req.slot,
                 char_class=req.char_class,
                 class_description=req.class_description,
@@ -329,7 +299,6 @@ async def _execute_start_adventure_locked(
                 rear_size=getattr(req, "rear_size", None),
                 rear_texture=getattr(req, "rear_texture", None),
                 schedule_chapter_plan=True,
-                is_public=eff_is_public,
                 skip_prologue=bool(req.skip_prologue),
             )
         except LookupError as e:
@@ -351,28 +320,9 @@ async def _execute_start_adventure_locked(
             req.user_id,
             **({"debug_reveal_all": True} if debug_reveal_all else {}),
         )
-        is_mp_start = (
-            int((raw_start_session or {}).get("capacity") or 1) > 1
-            or str((raw_start_session or {}).get("mode") or "solo").strip().lower() != "solo"
-        )
-        if is_mp_start:
-            ws_start_session = (
-                await adb(
-                    enrich_session_for_client,
-                    raw_start_session,
-                    req.user_id,
-                    read_only=True,
-                    include_personal_calendar=False,
-                )
-                if debug_reveal_all
-                else strip_personal_calendar_from_session(updated_session)
-            )
-        else:
-            ws_start_session = updated_session
-
         await manager.broadcast(session_id, {
             "type": "NEW_SCENE",
-            "session": ws_start_session,
+            "session": updated_session,
             "sync_timestamp": time.time()
         })
 
@@ -394,7 +344,7 @@ async def _execute_start_adventure_locked(
 
 @router.post("/api/adventure/start")
 async def start_adventure(req: StartAdventureRequest, request: Request = None):
-    """Starts a new adventure session (Solo or Multiplayer) and generates the opening scene."""
+    """Starts a new adventure session and generates the opening scene."""
     await verify_user_access(request, req.user_id)
     canonical_id = await adb(db.resolve_canonical_user_id, req.user_id)
     if req.slot is None:
@@ -557,172 +507,6 @@ async def get_start_adventure_status(user_id: int, start_id: str, request: Reque
         "start_id": start_id,
         "error": job.get("error") or "Failed to embark on adventure.",
         "status_code": int(job.get("status_code") or 500),
-    }
-
-
-@router.post("/api/adventure/join")
-async def join_adventure(req: JoinAdventureRequest, request: Request = None):
-    """Joins an existing multiplayer adventure session by invite code (or session ID on localhost/Tailscale)."""
-    check_auth_rate_limit(request, bucket="adventure_join", limit=15, window_seconds=60.0)
-    eff_uid = await verify_user_access(request, req.user_id)
-    canonical_id = await adb(db.resolve_canonical_user_id, eff_uid)
-    raw_code = str(req.invite_code or req.join_code or "").strip()
-    if not raw_code:
-        raise HTTPException(status_code=400, detail="Invite code is required.")
-
-    matched_by_code = await adb(db.get_session_by_invite_code, raw_code)
-    if matched_by_code is not None:
-        session_id = int(matched_by_code["id"])
-    elif raw_code.isdigit():
-        if not is_local_or_tailscale_origin(request):
-            raise HTTPException(
-                status_code=403,
-                detail="Numeric session ID join is restricted to localhost or Tailscale. Please use an invite code.",
-            )
-        session_id = int(raw_code)
-    else:
-        raise HTTPException(status_code=404, detail="Active adventure session not found with that invite code.")
-
-    async with distributed_adventure_lock(canonical_id, session_id):
-        session_row = await adb(db.get_session, session_id)
-        if not session_row or session_row.get("status") not in ("waiting", "active"):
-            raise HTTPException(status_code=404, detail="Active adventure session not found with that invite code.")
-
-        mode = str(session_row.get("mode") or "solo").strip().lower()
-        capacity = int(session_row.get("capacity") or 1)
-        if mode == "solo" or capacity <= 1:
-            raise HTTPException(status_code=403, detail="Cannot join a private solo adventure session.")
-
-        char = await adb(db.get_character, canonical_id)
-        if not char:
-            raise HTTPException(status_code=404, detail="Character not found. Create a character first.")
-
-        session_fresh, join_err = await adb(db.join_multiplayer_session, session_id, canonical_id, char["id"])
-        if join_err == "not_found":
-            raise HTTPException(status_code=404, detail="Active adventure session not found with that invite code.")
-        if join_err == "full":
-            raise HTTPException(status_code=400, detail="This adventure session is already full.")
-        is_dbg_reveal = await resolve_actor_debug_reveal_all(request, canonical_id)
-        session = await adb(
-            enrich_session_for_client,
-            dict(session_fresh),
-            canonical_id,
-            **({"debug_reveal_all": True} if is_dbg_reveal else {}),
-        )
-
-    await manager.broadcast_presence(session_id)
-    return {"success": True, "session": session}
-
-
-@router.post("/api/adventure/{session_id}/invite/regenerate")
-async def regenerate_invite_code(
-    session_id: int,
-    req: Optional[RegenerateInviteRequest] = Body(default=None),
-    request: Request = None,
-):
-    """Rotate the invite code for an active/waiting co-op session (host-only)."""
-    session_row, eff_uid = await verify_session_participant(
-        request,
-        session_id,
-        req.user_id if req is not None else None,
-    )
-    canonical_id = await adb(db.resolve_canonical_user_id, eff_uid)
-    host_uid = int(session_row.get("host_user_id") or 0)
-    if host_uid not in (int(eff_uid), int(canonical_id)):
-        raise HTTPException(status_code=403, detail="Only the session host can regenerate the invite code.")
-    mode = str(session_row.get("mode") or "solo").strip().lower()
-    capacity = int(session_row.get("capacity") or 1)
-    if mode == "solo" or capacity <= 1:
-        raise HTTPException(status_code=400, detail="Solo sessions do not support invite codes.")
-
-    async with distributed_adventure_lock(canonical_id, session_id):
-        new_code = await adb(db.regenerate_session_invite_code, session_id)
-    if not new_code:
-        raise HTTPException(status_code=404, detail="Active adventure session not found.")
-    return {"success": True, "session_id": int(session_id), "invite_code": new_code}
-
-
-@router.post("/api/adventure/{session_id}/kick")
-async def kick_session_member(
-    session_id: int,
-    req: KickMemberRequest,
-    request: Request = None,
-):
-    """Remove a target participant from a co-op session and disconnect their WebSocket (host-only)."""
-    session_row, eff_uid = await verify_session_participant(request, session_id, req.user_id)
-    canonical_id = await adb(db.resolve_canonical_user_id, eff_uid)
-    host_uid = int(session_row.get("host_user_id") or 0)
-    if host_uid not in (int(eff_uid), int(canonical_id)):
-        raise HTTPException(status_code=403, detail="Only the session host can remove party members.")
-    target_uid = int(req.target_user_id)
-    if target_uid in (int(eff_uid), int(canonical_id)):
-        raise HTTPException(status_code=400, detail="Cannot kick yourself. Use leave session instead.")
-
-    new_invite_code: Optional[str] = None
-    async with distributed_adventure_lock(canonical_id, session_id):
-        result, err = await adb(db.leave_or_kick_multiplayer_session, session_id, target_uid)
-        if err not in ("not_found", "not_member") and result is not None and not result.get("session_finished"):
-            new_invite_code = await adb(db.regenerate_session_invite_code, session_id)
-    if err in ("not_found", "not_member") or result is None:
-        raise HTTPException(status_code=404, detail="Target member not found in this session.")
-
-    await manager.disconnect_user(
-        session_id,
-        target_uid,
-        event_type="KICKED",
-        reason="You have been removed from this session by the host.",
-        close_code=4003,
-    )
-    if not result.get("session_finished"):
-        await manager.broadcast_presence(session_id)
-    return {
-        "success": True,
-        "session_id": int(session_id),
-        "removed_user_id": result["removed_user_id"],
-        "remaining_members": result["remaining_members"],
-        "new_host_user_id": result["new_host_user_id"],
-        "host_transferred": result["host_transferred"],
-        "session_finished": result["session_finished"],
-        "invite_code": new_invite_code,
-    }
-
-
-@router.post("/api/adventure/{session_id}/leave")
-async def leave_session(
-    session_id: int,
-    req: Optional[LeaveSessionRequest] = Body(default=None),
-    request: Request = None,
-):
-    """Leave an adventure session, transferring host role if needed or finishing if empty."""
-    _, eff_uid = await verify_session_participant(
-        request,
-        session_id,
-        req.user_id if req is not None else None,
-    )
-    canonical_id = await adb(db.resolve_canonical_user_id, eff_uid)
-
-    async with distributed_adventure_lock(canonical_id, session_id):
-        result, err = await adb(db.leave_or_kick_multiplayer_session, session_id, canonical_id)
-    if err in ("not_found", "not_member") or result is None:
-        raise HTTPException(status_code=404, detail="Active session membership not found.")
-
-    await manager.disconnect_user(
-        session_id,
-        canonical_id,
-        event_type="LEFT_SESSION",
-        reason="You left the adventure session.",
-        close_code=1000,
-    )
-    if not result.get("session_finished"):
-        await manager.broadcast_presence(session_id)
-    return {
-        "success": True,
-        "session_id": int(session_id),
-        "removed_user_id": result["removed_user_id"],
-        "remaining_members": result["remaining_members"],
-        "new_host_user_id": result["new_host_user_id"],
-        "host_transferred": result["host_transferred"],
-        "session_finished": result["session_finished"],
     }
 
 
@@ -970,27 +754,9 @@ async def load_slot(req: LoadSlotRequest, request: Request = None):
             req.user_id,
             **({"debug_reveal_all": True} if is_dbg_reveal else {}),
         )
-        is_mp_load = (
-            int((raw_loaded or {}).get("capacity") or 1) > 1
-            or str((raw_loaded or {}).get("mode") or "solo").strip().lower() != "solo"
-        )
-        if is_mp_load:
-            ws_loaded_session = (
-                await adb(
-                    enrich_session_for_client,
-                    dict(raw_loaded),
-                    req.user_id,
-                    read_only=True,
-                    include_personal_calendar=False,
-                )
-                if is_dbg_reveal
-                else strip_personal_calendar_from_session(updated_session)
-            )
-        else:
-            ws_loaded_session = updated_session
         await manager.broadcast(session_id, {
             "type": "NEW_SCENE",
-            "session": ws_loaded_session,
+            "session": updated_session,
             "sync_timestamp": time.time()
         })
 
@@ -1173,11 +939,7 @@ async def get_session_calendar(
                 if isinstance(it, dict) and (it.get("equipped") or it.get("is_equipped"))
             ]
             phys_cal = db.get_session_physical_state(session_id) or {}
-            host_uid_cal = int(sess.get("host_user_id") or 0)
-            cap_cal = int(sess.get("capacity") or 1)
-            is_mp_cal = cap_cal > 1 or str(sess.get("mode") or "solo").strip().lower() != "solo"
-            is_guest_mp_cal = is_mp_cal and host_uid_cal > 0 and int(eff_uid or 0) != host_uid_cal
-            if is_guest_mp_cal or sess.get("seasonal_mechanics_intensity"):
+            if sess.get("seasonal_mechanics_intensity"):
                 sess_cal_s3 = sess
             else:
                 intens_cal = (

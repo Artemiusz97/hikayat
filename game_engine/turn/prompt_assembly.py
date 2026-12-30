@@ -1356,7 +1356,17 @@ async def assemble_and_call_turn_llm(
 
     zone_0 = prompt_layout.build_static_core(mode, "turn")
     zone_1 = prompt_layout.build_session_zone(session)
-    zone_1b = prompt_layout.build_world_canon_zone(session, world=world_bundle, prompt_profile=budget.prompt_profile)
+    _pa_ctx_z1b = pre_state.ctx
+    _pa_cache_z1b = getattr(_pa_ctx_z1b, "_cache", None) if _pa_ctx_z1b is not None else None
+    _z1b_kwargs: dict[str, Any] = {"prompt_profile": budget.prompt_profile}
+    if isinstance(_pa_cache_z1b, dict):
+        if "campaign_spine" in _pa_cache_z1b:
+            _z1b_kwargs["preloaded_spine"] = _pa_cache_z1b["campaign_spine"]
+            _z1b_kwargs["spine_preloaded"] = True
+        if "story_quest" in _pa_cache_z1b:
+            _z1b_kwargs["preloaded_story_quest"] = _pa_cache_z1b["story_quest"]
+            _z1b_kwargs["story_quest_preloaded"] = True
+    zone_1b = prompt_layout.build_world_canon_zone(session, world=world_bundle, **_z1b_kwargs)
     _we_nsfw = False if _has_child_romance_block else uses_nsfw_model(session.get("scenario"))
     _we_lang = str(session.get("narration_language") or session.get("language") or "en")
     from mechanics.world.events.formatting import format_macro_events_for_z2, format_rumors_for_z3
@@ -1452,6 +1462,7 @@ async def assemble_and_call_turn_llm(
         weather_epoch_key=weather_epoch_key,
         prompt_profile=budget.prompt_profile,
         macro_events_sig=_macro_events_sig,
+        present_npcs=scene_npcs_for_prompt,
     )
 
     cal_transition_note = (
@@ -1836,6 +1847,7 @@ async def assemble_and_call_turn_llm(
                     prompt_profile=budget.prompt_profile,
                     macro_events_sig=_macro_events_sig,
                     omit_epoch_log=("history" in shed_sections),
+                    present_npcs=scene_npcs_for_prompt,
                 )
                 user_prompt = _assemble_user_prompt(
                     user_prompt_prefix, shed_out["seasonal"], shed_out["dialogue"]

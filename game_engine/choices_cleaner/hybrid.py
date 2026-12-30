@@ -68,6 +68,7 @@ def _build_active_combat_override(
             d.setdefault("sub_intent", "combat_attack")
             d.setdefault("combat_target", enemy_target_name)
             d["_server_stamped"] = True
+            d["_combat_deck_card"] = True
             code_choices.append(d)
     for m in cat.get("magic", []):
         if isinstance(m, dict):
@@ -75,6 +76,7 @@ def _build_active_combat_override(
             d.setdefault("sub_intent", "combat_magic")
             d.setdefault("combat_target", enemy_target_name)
             d["_server_stamped"] = True
+            d["_combat_deck_card"] = True
             code_choices.append(d)
     for t in cat.get("tactics", []):
         if isinstance(t, dict):
@@ -82,12 +84,14 @@ def _build_active_combat_override(
             d.setdefault("sub_intent", "combat_tactic")
             d.setdefault("combat_target", enemy_target_name)
             d["_server_stamped"] = True
+            d["_combat_deck_card"] = True
             code_choices.append(d)
     if isinstance(cat.get("flee"), dict):
         f_d = dict(cat["flee"])
         f_d.setdefault("sub_intent", "combat_flee")
         f_d.setdefault("combat_target", enemy_target_name)
         f_d["_server_stamped"] = True
+        f_d["_combat_deck_card"] = True
         code_choices.append(f_d)
     if not code_choices:
         return None

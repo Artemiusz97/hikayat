@@ -1178,21 +1178,26 @@ const CodexCharactersTab = ({
               </div>
             )}
 
-            <OperativeCombatDossierCard
-              npc={npc}
-              isSpecialAgent={isSpecialAgent}
-              isCivilianTag={isCivilianTag}
-              isFolkloreLocalTag={isFolkloreLocalTag}
-              isInParty={isInParty}
-              isDeceased={isDeceased}
-              isDebugRevealed={isDebugRevealed}
-              scenario={session?.scenario}
-              t={t}
-            />
+            {(!isDebugRevealed || debugDossierTab === 'persona') && (
+              <>
+                <OperativeCombatDossierCard
+                  npc={npc}
+                  isSpecialAgent={isSpecialAgent}
+                  isCivilianTag={isCivilianTag}
+                  isFolkloreLocalTag={isFolkloreLocalTag}
+                  isInParty={isInParty}
+                  isDeceased={isDeceased}
+                  isDebugRevealed={isDebugRevealed}
+                  scenario={session?.scenario}
+                  embeddedInPersona={isDebugRevealed}
+                  t={t}
+                />
 
-            <KnownWardrobeCard npc={npc} showDebug={isDebugRevealed} t={t} />
+                <KnownWardrobeCard npc={npc} showDebug={isDebugRevealed} t={t} />
 
-            <KnownRoutineCard npc={npc} t={t} />
+                <KnownRoutineCard npc={npc} t={t} />
+              </>
+            )}
           </div>
         )}
       </div>

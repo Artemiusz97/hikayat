@@ -250,7 +250,7 @@ def toggle_stealth_stance(
     user_id: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
-    Toggles the persistent covert stance ON or OFF (scoped per user_id in co-op).
+    Toggles the persistent covert stance ON or OFF (scoped per user_id).
     Clears stale alert causes so normal turns are never poisoned.
     """
     st = get_session_stealth_state(session)
@@ -285,8 +285,7 @@ def break_stealth(
 ) -> Dict[str, Any]:
     """
     Breaks cover immediately.
-    - When user_id is provided and break_all is False, only that player's cover breaks,
-      preserving covert positioning for hidden co-op teammates.
+    - When user_id is provided and break_all is False, only that actor's cover breaks.
     - Voluntary disengagements (dialogue_init, rest_sleep) do not set hostile sentry alert_event.
     """
     st = get_session_stealth_state(session)

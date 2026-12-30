@@ -382,10 +382,7 @@ def _get_player_inventory_items(char: dict = None, session_id: int = None) -> se
         uid = char.get("user_id")
     if not uid and session_id:
         try:
-            s = db.get_session(session_id)
-            t_order = s.get("turn_order", []) if s else []
-            if t_order:
-                uid = t_order[0]
+            uid = db.get_session_owner_id(session_id)
         except Exception:
             pass
     if uid:
@@ -820,8 +817,12 @@ def is_exempt_free_action(choice: dict, in_dialogue_mode: bool = False, context=
             or choice.get("_pinned_dialogue_exit")
             or choice.get("is_combat_sim_choice")
             or choice.get("is_desire_room_choice")
+            or choice.get("_combat_deck_card")
         )
-        and str(choice.get("stat") or "NONE").upper() in ("NONE", "FREE", "")
+        and (
+            bool(choice.get("_combat_deck_card"))
+            or str(choice.get("stat") or "NONE").upper() in ("NONE", "FREE", "")
+        )
         and int(choice.get("requirement") or 0) <= 0
         and not choice.get("is_quest_action")
     ):

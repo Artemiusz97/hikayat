@@ -813,15 +813,14 @@ def get_character_inventory_capacity(
             sess_row = c.execute(
                 """SELECT s.id
                    FROM sessions s
-                   LEFT JOIN session_members sm ON sm.session_id = s.id
-                   WHERE s.status IN ('active', 'waiting')
-                     AND (s.character_id = ? OR sm.user_id = ? OR s.host_user_id = ?)
+                   WHERE s.status = 'active'
+                     AND (s.character_id = ? OR s.host_user_id = ?)
                    ORDER BY
                        CASE WHEN s.character_id = ? THEN 0 ELSE 1 END ASC,
                        s.updated_at DESC,
                        s.id DESC
                    LIMIT 1""",
-                (char_id or -1, int(user_id), int(user_id), char_id or -1),
+                (char_id or -1, int(user_id), char_id or -1),
             ).fetchone()
             if sess_row:
                 sid = int(sess_row["id"])
@@ -846,12 +845,16 @@ def get_character_inventory_capacity(
                 ).fetchall()
             eq_dicts = [dict(r) if not isinstance(r, dict) else r for r in (eq_rows or ())]
             bag_bonus, non_bag_bonus = _extract_equipped_carry_bonuses(eq_dicts)
-            if eq_dicts:
+            if eq_dicts or char.get("status_effects"):
                 from mechanics.combat.attributes import compute_effective_special_modifiers
 
                 spec_mods = compute_effective_special_modifiers(char, eq_dicts)
-                gear_str_delta = int(((spec_mods or {}).get("gear_deltas") or {}).get("STR", 0) or 0)
-                effective_str = max(1, strength + gear_str_delta)
+                eff_str_val = ((spec_mods or {}).get("effective") or {}).get("STR")
+                if eff_str_val is not None:
+                    effective_str = max(1, int(eff_str_val))
+                else:
+                    gear_str_delta = int(((spec_mods or {}).get("gear_deltas") or {}).get("STR", 0) or 0)
+                    effective_str = max(1, strength + gear_str_delta)
         except sqlite3.OperationalError:
             bag_bonus = 0
             non_bag_bonus = 0

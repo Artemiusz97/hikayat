@@ -36,6 +36,7 @@ from .migrations_backfills import (
     _migrate_world_edges_propagation_v65,
     _migrate_web_only_v4_cleanup_v66,
     _migrate_drop_result_display_v67,
+    _migrate_drop_multiplayer_coop_v85,
     _migrate_upgrade_legacy_arrival_triggers_v70,
     _migrate_equipment_slots_v71,
     _migrate_dynamic_social_overhaul_v50,
@@ -1389,6 +1390,14 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
+SCHEMA_MIGRATIONS.append(
+    (
+        85,
+        "drop_multiplayer_coop_v85",
+        [],
+    )
+)
+
 CURRENT_SCHEMA_VERSION: int = SCHEMA_MIGRATIONS[-1][0]
 
 
@@ -1564,6 +1573,8 @@ def run_schema_migrations(conn: sqlite3.Connection) -> list[int]:
             _migrate_drop_result_display_v67(conn)
         if version == 70:
             _migrate_upgrade_legacy_arrival_triggers_v70(conn)
+        if version == 85:
+            _migrate_drop_multiplayer_coop_v85(conn)
         conn.execute(
             "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
             (version, name, time.time()),

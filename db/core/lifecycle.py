@@ -129,41 +129,27 @@ def preload_turn_party_bundle(
         session = db_mod.get_session(session_id)
         if not session:
             return None, []
-        members = list(db_mod.get_session_members(session_id) or [])
-        if not members:
-            return session, []
-        party_chars = list(db_mod.get_session_characters(session_id) or [])
         _host_uid = int(session.get("host_user_id") or 0)
         if _host_uid > 0 and not session.get("seasonal_mechanics_intensity"):
             _u_cfg = db_mod.get_settings(_host_uid)
             if isinstance(_u_cfg, dict) and _u_cfg.get("seasonal_mechanics_intensity"):
                 session["seasonal_mechanics_intensity"] = _u_cfg["seasonal_mechanics_intensity"]
-        char_by_uid: Dict[int, Dict[str, Any]] = {}
-        for pc in party_chars:
-            if isinstance(pc, dict) and pc.get("user_id") is not None:
-                char_by_uid[int(pc["user_id"])] = dict(pc)
-        for uid in members:
-            if int(uid) not in char_by_uid:
-                mc = db_mod.get_character(uid)
-                if mc:
-                    char_by_uid[int(uid)] = dict(mc)
-        inv_by_cid = (
-            db_mod.get_inventories_for_characters(list(char_by_uid.values()))
-            if char_by_uid
-            else {}
-        )
-        party: List[Tuple[Dict[str, Any], List[Dict[str, Any]]]] = []
-        for uid in members:
-            c_dict = char_by_uid.get(int(uid))
-            if not c_dict:
-                continue
-            cid = c_dict.get("id")
-            if cid is not None and int(cid) in inv_by_cid:
-                inv = inv_by_cid[int(cid)]
-            else:
-                inv = db_mod.get_inventory(uid, char=c_dict)
-            party.append((c_dict, list(inv or [])))
-        return session, party
+        party_chars = list(db_mod.get_session_characters(session_id) or [])
+        owner_char: Optional[Dict[str, Any]] = dict(party_chars[0]) if party_chars and isinstance(party_chars[0], dict) else None
+        if owner_char is None and _host_uid > 0:
+            mc = db_mod.get_character(_host_uid, session_id=session_id)
+            if isinstance(mc, dict):
+                owner_char = dict(mc)
+        if not owner_char:
+            return session, []
+        inv_by_cid = db_mod.get_inventories_for_characters([owner_char])
+        cid = owner_char.get("id")
+        if cid is not None and int(cid) in inv_by_cid:
+            inv = inv_by_cid[int(cid)]
+        else:
+            inv_uid = int(owner_char.get("user_id") or _host_uid or 0)
+            inv = db_mod.get_inventory(inv_uid, char=owner_char)
+        return session, [(owner_char, list(inv or []))]
 
 def nullify_orphaned_implicated_contacts(conn: sqlite3.Connection, session_id: int | None = None) -> int:
     """Safely nulls out any dangling soft FK references from world_events.implicated_contact_id."""

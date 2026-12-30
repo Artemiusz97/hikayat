@@ -279,9 +279,17 @@ def _first_present(sources: tuple[dict[str, Any], ...], key: str) -> Any:
     return None
 
 
-def _update_roster_columns(conn: sqlite3.Connection, row_id: int, cols: dict[str, Any]) -> sqlite3.Row | None:
+def _update_roster_columns(
+    conn: sqlite3.Connection,
+    row_id: int,
+    cols: dict[str, Any],
+    *,
+    return_row: bool = True,
+) -> sqlite3.Row | None:
     set_sql = ", ".join(f"{col} = ?" for col in cols)
     conn.execute(f"UPDATE world_roster SET {set_sql} WHERE id = ?", (*cols.values(), row_id))
+    if not return_row:
+        return None
     return conn.execute("SELECT * FROM world_roster WHERE id = ?", (row_id,)).fetchone()
 
 
@@ -419,6 +427,9 @@ def upsert_world_roster_npc(
 
         cols = _build_roster_upsert_columns(npc_data, existing, final_name, t_num)
         if existing_row is not None:
+            ex_keys = set(existing_row.keys())
+            if all(k in ex_keys and existing_row[k] == v for k, v in cols.items()):
+                return existing
             row_out = _update_roster_columns(
                 c, int(existing_row["id"]),
                 {**cols, "turn_snapshots_json": json.dumps(existing.get("turn_snapshots") or {}), "turn_updated": t_num, "updated_at": now},
@@ -529,15 +540,12 @@ def hydrate_world_roster_visuals(
 
     def _run(c: sqlite3.Connection) -> int:
         _ensure_world_roster_table(c)
-        all_rows = c.execute(
-            "SELECT * FROM world_roster WHERE session_id = ? ORDER BY id ASC",
-            (sid,),
-        ).fetchall()
+        all_rows = _load_raw_world_roster(sid, conn=c)
         if not all_rows:
             return 0
-        by_nid: dict[str, sqlite3.Row] = {}
-        by_name: dict[str, sqlite3.Row] = {}
-        by_slug: dict[str, sqlite3.Row] = {}
+        by_nid: dict[str, dict[str, Any]] = {}
+        by_name: dict[str, dict[str, Any]] = {}
+        by_slug: dict[str, dict[str, Any]] = {}
         for r in all_rows:
             nid_low = str(r["npc_id"] or "").strip().lower()
             nm_raw = str(r["name"] or "").strip()
@@ -550,6 +558,7 @@ def hydrate_world_roster_visuals(
             if nm_slug and nm_slug not in by_slug:
                 by_slug[nm_slug] = r
 
+        lore_person_ids: dict[str, int] | None = None
         updated = 0
         for item in updates:
             if not isinstance(item, dict):
@@ -562,7 +571,7 @@ def hydrate_world_roster_visuals(
             row = by_nid.get(raw_needle) or (by_nid.get(slug_needle) if slug_needle else None) or by_name.get(raw_needle) or (by_slug.get(slug_needle) if slug_needle else None)
             if row is None:
                 continue
-            existing = _hydrate_roster_row(row)
+            existing = row
             in_app = item.get("appearance") if isinstance(item.get("appearance"), dict) else {}
             in_traits = item.get("traits") if isinstance(item.get("traits"), list) else []
             in_basic = item.get("basic_info_updates") if isinstance(item.get("basic_info_updates"), dict) else {}
@@ -581,25 +590,51 @@ def hydrate_world_roster_visuals(
             )
             merged_basic["visual_hydrated"] = True
 
+            new_app_json = json.dumps(merged_app)
+            new_traits_json = json.dumps(merged_traits)
+            new_basic_json = json.dumps(merged_basic)
+            if (
+                new_app_json == str(row["appearance_json"] or "{}")
+                and new_traits_json == str(row["traits_json"] or "[]")
+                and new_basic_json == str(row["basic_info_json"] or "{}")
+            ):
+                continue
+
             c.execute(
                 """UPDATE world_roster
                    SET appearance_json = ?, traits_json = ?, basic_info_json = ?, updated_at = ?
                    WHERE id = ?""",
                 (
-                    json.dumps(merged_app),
-                    json.dumps(merged_traits),
-                    json.dumps(merged_basic),
+                    new_app_json,
+                    new_traits_json,
+                    new_basic_json,
                     now,
                     int(row["id"]),
                 ),
             )
             # Mirror hydrated visuals onto any already-existing lorebook person row (never insert unmet NPCs)
             try:
-                _ex_lore = c.execute(
-                    "SELECT id FROM lorebook WHERE session_id = ? AND entity_type = 'person' AND lower(name) = lower(?) LIMIT 1",
-                    (sid, str(row["name"] or "")),
-                ).fetchone()
-                if _ex_lore is not None:
+                if lore_person_ids is None:
+                    hit_lb, cached_lb = uow_cache_get(("raw_lorebook", sid), conn=c)
+                    if hit_lb and isinstance(cached_lb, list):
+                        lore_person_ids = {}
+                        for lb_row in cached_lb:
+                            if str(lb_row.get("entity_type") or "") == "person":
+                                lb_nm = str(lb_row.get("name") or "").lower()
+                                if lb_nm and lb_nm not in lore_person_ids:
+                                    lore_person_ids[lb_nm] = int(lb_row["id"])
+                    else:
+                        lb_rows = c.execute(
+                            "SELECT id, lower(name) AS lname FROM lorebook WHERE session_id = ? AND entity_type = 'person'",
+                            (sid,),
+                        ).fetchall()
+                        lore_person_ids = {}
+                        for lb_row in lb_rows:
+                            lb_nm = str(lb_row["lname"] or "")
+                            if lb_nm and lb_nm not in lore_person_ids:
+                                lore_person_ids[lb_nm] = int(lb_row["id"])
+                lore_id = lore_person_ids.get(str(row["name"] or "").lower())
+                if lore_id is not None:
                     c.execute(
                         """UPDATE lorebook
                            SET appearance_json = ?,
@@ -615,7 +650,7 @@ def hydrate_world_roster_visuals(
                             str(row["race"] or ""),
                             str(row["race"] or ""),
                             now,
-                            int(_ex_lore["id"]),
+                            lore_id,
                         ),
                     )
             except sqlite3.OperationalError:
@@ -839,15 +874,28 @@ def record_world_roster_interaction(
         ):
             return cur
 
-        updated = _update_roster_columns(
+        slots_json = json.dumps(slots)
+        snaps_json = json.dumps(snaps)
+        _update_roster_columns(
             c, int(cur["id"]),
             {
                 "tier_status": new_tier, "affinity_score": new_aff,
-                "met_in_person": new_met, "first_met_turn": new_first_met, "discovered_slots_json": json.dumps(slots),
-                "turn_snapshots_json": json.dumps(snaps), "turn_updated": t_num, "updated_at": now,
+                "met_in_person": new_met, "first_met_turn": new_first_met, "discovered_slots_json": slots_json,
+                "turn_snapshots_json": snaps_json, "turn_updated": t_num, "updated_at": now,
             },
+            return_row=False,
         )
-        return _hydrate_roster_row(updated) if updated is not None else None
+        cur["tier_status"] = new_tier
+        cur["affinity_score"] = new_aff
+        cur["met_in_person"] = bool(new_met)
+        cur["first_met_turn"] = int(new_first_met) if new_first_met is not None else None
+        cur["discovered_slots"] = slots
+        cur["discovered_slots_json"] = slots_json
+        cur["turn_snapshots"] = snaps
+        cur["turn_snapshots_json"] = snaps_json
+        cur["turn_updated"] = t_num
+        cur["updated_at"] = now
+        return cur
 
     with _conn_ctx(conn) as c:
         return _run(c)
@@ -869,7 +917,11 @@ def record_discovered_schedule_slot(
             return False
         cur, snaps = loaded
         slots = _merge_discovered_slots(cur.get("discovered_slots") or {}, {dk: {bk: loc}})
-        _update_roster_columns(c, int(cur["id"]), {"discovered_slots_json": json.dumps(slots), "turn_snapshots_json": json.dumps(snaps), "turn_updated": t_num, "updated_at": now})
+        _update_roster_columns(
+            c, int(cur["id"]),
+            {"discovered_slots_json": json.dumps(slots), "turn_snapshots_json": json.dumps(snaps), "turn_updated": t_num, "updated_at": now},
+            return_row=False,
+        )
 
         def _apply_slot(c_info: dict[str, Any]) -> None:
             prev = c_info.get("discovered_slots")
@@ -936,7 +988,11 @@ def mark_world_roster_staff_status(
         if loaded is None:
             return False
         cur, snaps = loaded
-        _update_roster_columns(c, int(cur["id"]), {"staff_status": st, "staff_status_day": int(day_changed), "turn_snapshots_json": json.dumps(snaps), "turn_updated": t_num, "updated_at": now})
+        _update_roster_columns(
+            c, int(cur["id"]),
+            {"staff_status": st, "staff_status_day": int(day_changed), "turn_snapshots_json": json.dumps(snaps), "turn_updated": t_num, "updated_at": now},
+            return_row=False,
+        )
         return True
 
     with _conn_ctx(conn) as c:
@@ -976,6 +1032,7 @@ def clear_roster_npc_merchant_archetypes(
             c,
             int(row["id"]),
             {"role": role_val, "basic_info_json": json.dumps(basic_info), "updated_at": now},
+            return_row=False,
         )
         return True
 
@@ -1057,7 +1114,7 @@ def heal_world_roster_npc_employment(
                 if ck in _ALLOWED_HEAL_ROSTER_COLS:
                     col_updates[ck] = str(cv or "").strip()
 
-        _update_roster_columns(c, int(row["id"]), col_updates)
+        _update_roster_columns(c, int(row["id"]), col_updates, return_row=False)
 
         def _sync_contact(c_info: dict[str, Any]) -> None:
             orig_c = dict(c_info)
@@ -1198,6 +1255,7 @@ def promote_world_roster_to_contact(
                 "turn_updated": t_num,
                 "updated_at": now,
             },
+            return_row=False,
         )
         _set_school_hydrated(conn, sid, cur["npc_id"].lower(), cur["name"].lower(), 1)
         return contact_res
@@ -1262,6 +1320,7 @@ def _restore_snapshot_row(conn: sqlite3.Connection, cur: dict[str, Any], snap: d
             "discovered_slots_json": json.dumps(rest_slots), "basic_info_json": json.dumps(rest_basic),
             "turn_snapshots_json": json.dumps(snaps), "turn_updated": min(int(cur.get("turn_updated") or 0), t_num), "updated_at": now,
         },
+        return_row=False,
     )
     return {
         "discovered_slots": rest_slots,
@@ -1361,7 +1420,7 @@ def apply_world_roster_autonomy_mutations(
             }
             if mut.get("origin"):
                 cols_update["origin"] = _pick_allowed(mut.get("origin"), cur.get("origin"), ALLOWED_ROSTER_ORIGINS, "venue_seed")
-            _update_roster_columns(c, int(cur["id"]), cols_update)
+            _update_roster_columns(c, int(cur["id"]), cols_update, return_row=False)
             updated += 1
 
             def _sync_contact(c_info: dict[str, Any]) -> None:
@@ -1412,7 +1471,7 @@ def rollback_world_roster_after_turn(
                 roster_restored += 1
                 restored_sync_by_key[cur["npc_id"].lower()] = restored_sync_by_key[cur["name"].lower()] = sync_payload
             else:
-                _update_roster_columns(c, int(cur["id"]), {"turn_snapshots_json": json.dumps(snaps), "updated_at": now})
+                _update_roster_columns(c, int(cur["id"]), {"turn_snapshots_json": json.dumps(snaps), "updated_at": now}, return_row=False)
 
         try:
             c_rows = c.execute("SELECT id, npc_id, name, basic_info_json FROM contacts WHERE session_id = ?", (sid,)).fetchall()

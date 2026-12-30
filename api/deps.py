@@ -8,7 +8,7 @@ from dataclasses import dataclass
 import inspect
 import json
 import logging
-from typing import Any, AsyncGenerator, Dict, Iterable, List, Optional, Tuple
+from typing import Any, AsyncGenerator, Dict, Iterable, List, Optional
 from fastapi import HTTPException, Request, WebSocket
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
@@ -36,7 +36,6 @@ from mechanics.system.concurrency import (
     distributed_session_lock as _core_distributed_session_lock,
     distributed_user_lock as _core_distributed_user_lock,
 )
-from content import character_data as cd
 from services.crash_capture import to_json_safe as _crash_to_json_safe
 from services.idempotency import (
     IdempotencyKeyTuple,
@@ -119,8 +118,7 @@ _CRITICAL_WS_FRAME_TYPES = frozenset({
     "NEW_SCENE",
     "STREAM_ERROR",
     "TURN_CANCELLED",
-    "KICKED",
-    "PRESENCE_UPDATE",
+    "ACCOUNT_DELETED",
 })
 
 _TERMINAL_OR_BOUNDARY_WS_TYPES = frozenset({
@@ -329,21 +327,6 @@ class ConnectionManager:
                     ]
                     q.clear()
                     q.extend(retained)
-                # 3. If still full, supersede older PRESENCE_UPDATE snapshots.
-                if len(q) >= self.queue_maxsize:
-                    latest_presence_idx = None
-                    if msg_type != "PRESENCE_UPDATE":
-                        for idx, item in enumerate(q):
-                            if isinstance(item, dict) and item.get("type") == "PRESENCE_UPDATE":
-                                latest_presence_idx = idx
-                    retained = [
-                        item
-                        for idx, item in enumerate(q)
-                        if not (isinstance(item, dict) and item.get("type") == "PRESENCE_UPDATE")
-                        or idx == latest_presence_idx
-                    ]
-                    q.clear()
-                    q.extend(retained)
             if len(q) >= self.queue_maxsize:
                 return False
 
@@ -367,7 +350,6 @@ class ConnectionManager:
         self.active_connections[clean_sid].append(entry)
         self._ensure_entry_runtime(clean_sid, entry)
         logger.info(f"User {user_id} connected to WebSocket session {clean_sid}")
-        await self.broadcast_presence(clean_sid)
 
     def disconnect(self, session_id: int, websocket: WebSocket):
         clean_sid = self._normalize_session_id(session_id)
@@ -410,9 +392,9 @@ class ConnectionManager:
         session_id: int,
         user_id: int,
         *,
-        event_type: str = "KICKED",
-        reason: str = "Removed from session by host.",
-        close_code: int = 4003,
+        event_type: str = "ACCOUNT_DELETED",
+        reason: str = "Session closed.",
+        close_code: int = 1000,
     ) -> int:
         """Send a terminal frame to all sockets owned by `user_id` in `session_id` and close them."""
         clean_sid = self._normalize_session_id(session_id)
@@ -472,72 +454,12 @@ class ConnectionManager:
                     pass
         return len(removed)
 
-    async def broadcast_presence(self, session_id: int):
-        clean_sid = self._normalize_session_id(session_id)
-        if not self._get_session_entries(clean_sid):
-            return
-        def _load_presence_bundle() -> tuple[list, dict[int, dict]]:
-            with db.ReadUnitOfWork():
-                sess_members = list(db.get_session_members(clean_sid) or [])
-                sess_chars = {
-                    int(c["user_id"]): dict(c)
-                    for c in (db.get_session_characters(clean_sid) or [])
-                    if isinstance(c, dict) and c.get("user_id") is not None
-                }
-                for uid in sess_members:
-                    u_int = int(uid)
-                    if u_int not in sess_chars:
-                        ch = db.get_character(u_int)
-                        if isinstance(ch, dict):
-                            sess_chars[u_int] = dict(ch)
-                return sess_members, sess_chars
-
-        members, chars_by_uid = await adb(_load_presence_bundle)
-        conns = list(self._get_session_entries(clean_sid))
-        if not conns:
-            return
-        connected_uids = [c["user_id"] for c in conns]
-
-        member_profiles = []
-        for uid in members:
-            c = chars_by_uid.get(int(uid))
-            member_profiles.append({
-                "user_id": uid,
-                "name": c["name"] if c else f"User {uid}",
-                "level": c["level"] if c else 1,
-                "online": uid in connected_uids
-            })
-
-        payload = {
-            "type": "PRESENCE_UPDATE",
-            "session_id": clean_sid,
-            "members": member_profiles
-        }
-        await self.broadcast(clean_sid, payload)
-
     async def broadcast(self, session_id: int, message: dict):
         clean_sid = self._normalize_session_id(session_id)
         conns = list(self._get_session_entries(clean_sid))
         if not conns:
             return
         safe_message = _to_json_safe(message)
-        if isinstance(safe_message, dict) and isinstance(safe_message.get("session"), dict):
-            sess_m = safe_message["session"]
-            distinct_uids = {
-                int(c.get("user_id") or 0)
-                for c in conns
-                if not c.get("closed") and int(c.get("user_id") or 0) > 0
-            }
-            is_mp_bcast = (
-                int(sess_m.get("capacity") or 1) > 1
-                or str(sess_m.get("mode") or "solo").strip().lower() != "solo"
-                or len(distinct_uids) > 1
-            )
-            if is_mp_bcast:
-                safe_message = {
-                    **safe_message,
-                    "session": strip_personal_calendar_from_session(sess_m),
-                }
         stalled: List[Dict[str, Any]] = []
         for entry in conns:
             if entry.get("closed"):
@@ -595,24 +517,6 @@ def require_active_session(session: Optional[Dict[str, Any]]) -> None:
     """Raise HTTP 400 if the adventure session is missing or no longer active."""
     if not session or str(session.get("status") or "active").strip().lower() != "active":
         raise HTTPException(status_code=400, detail="This adventure session is no longer active.")
-
-
-def strip_personal_calendar_from_session(session_obj: Any) -> Any:
-    """Return a shallow-copied session dict with user-private calendar pin/claim fields stripped for co-op broadcasts."""
-    if not isinstance(session_obj, dict):
-        return session_obj
-    cal_obj = session_obj.get("calendar")
-    if not isinstance(cal_obj, dict):
-        return session_obj
-    return {
-        **session_obj,
-        "calendar": {
-            **cal_obj,
-            "today_pins": [],
-            "upcoming_7d_pins": [],
-            "player_birthday_claimed_this_year": False,
-        },
-    }
 
 
 def serializable_action(action: dict) -> dict:
@@ -940,7 +844,11 @@ def enrich_choices_with_odds(
         get_choice_skill_emoji as _get_choice_skill_emoji,
         get_choice_emoji as _get_choice_emoji,
     )
-    from mechanics.attributes import evaluate_attribute_passives, evaluate_choice_odds
+    from mechanics.attributes import (
+        evaluate_attribute_passives,
+        evaluate_choice_odds,
+        is_choice_pyrrhic_eligible,
+    )
     from mechanics.combat.attributes import compute_effective_special_modifiers
     from mechanics.stealth import compute_choice_stealth_odds
     from services.turn.prepare import resolve_choice_check_edge
@@ -1102,6 +1010,7 @@ def enrich_choices_with_odds(
                     "always_crit_success",
                     "always_fail",
                     "always_crit_fail",
+                    "always_pyrrhic_success",
                 ):
                     bonus_pct = 0
                 else:
@@ -1112,6 +1021,14 @@ def enrich_choices_with_odds(
                         end_study_fatigue_cap=sf_pen_cap,
                     )
 
+                in_combat_odds = bool(
+                    isinstance(session, dict) and session.get("nearby_enemies")
+                )
+                allow_pyrrhic_odds = is_choice_pyrrhic_eligible(
+                    choice_copy,
+                    in_combat=in_combat_odds,
+                    is_hit_chance=is_hit_chance,
+                )
                 odds = evaluate_choice_odds(
                     char,
                     choice_copy,
@@ -1123,6 +1040,7 @@ def enrich_choices_with_odds(
                     check_mode=check_mode,
                     luck_override=eff_luck_val,
                     zero_crit_fail_at_50=bool(nc_mods.get("zero_crit_fail_at_50_pct_odds")),
+                    allow_pyrrhic=allow_pyrrhic_odds,
                 )
                 pct = int(odds["chance"])
                 stat_val = int(odds["effective_stat"])
@@ -1136,6 +1054,7 @@ def enrich_choices_with_odds(
                     "bonuses": list(odds["bonuses"]),
                     "crit_success_pct": float(odds["crit_success_pct"]),
                     "crit_fail_pct": float(odds["crit_fail_pct"]),
+                    "pyrrhic_pct": float(odds["pyrrhic_pct"]),
                     "is_stealth": bool(odds["is_stealth"]),
                     "stealth_pct": odds["stealth_pct"],
                     "is_hit_chance": bool(odds["is_hit_chance"]),
@@ -1170,104 +1089,6 @@ def _parse_status_effects_list(raw_val: Any) -> List[Any]:
         except (TypeError, ValueError):
             return []
     return list(raw_val) if isinstance(raw_val, (tuple, set)) else []
-
-
-def _batch_load_party_characters(
-    missing_uids: List[int],
-    *,
-    session_id: Optional[int] = None,
-) -> Dict[int, Dict[str, Any]]:
-    return db.batch_load_party_characters(missing_uids, session_id=session_id)
-
-
-def _format_party_member_entry(
-    uid: Any,
-    char_data: Dict[str, Any],
-    *,
-    used_slots: Optional[int] = None,
-    capacity: Optional[int] = None,
-) -> Dict[str, Any]:
-    raw_eff_val = _parse_status_effects_list(char_data.get("status_effects"))
-    eff_cap = int(capacity) if capacity is not None else int(cd.inventory_capacity(int(char_data.get("str_", 5) or 5)))
-    eff_used = int(used_slots) if used_slots is not None else 0
-    from mechanics.world.calendar import extract_character_birthday
-
-    bday_meta = extract_character_birthday(char_data)
-    return {
-        "user_id": uid,
-        "character_id": char_data.get("id"),
-        "name": char_data.get("name"),
-        "char_class": char_data.get("char_class"),
-        "level": char_data.get("level", 1),
-        "hp": char_data.get("hp", 0),
-        "max_hp": char_data.get("max_hp", 0),
-        "mp": char_data.get("mp", 0),
-        "max_mp": char_data.get("max_mp", 0),
-        "gold": char_data.get("gold", 0),
-        "used_slots": eff_used,
-        "capacity": eff_cap,
-        "stats": {
-            "str": char_data.get("str_", 1),
-            "per": char_data.get("per_", 1),
-            "end": char_data.get("end_", 1),
-            "cha": char_data.get("cha", 1),
-            "int": char_data.get("int_", 1),
-            "agi": char_data.get("agi", 1),
-            "luk": char_data.get("luk", 1),
-        },
-        "status_effects": cd.sanitize_status_effects(raw_eff_val),
-        "gender": char_data.get("gender"),
-        "scenario": char_data.get("scenario"),
-        "birthday": bday_meta,
-    }
-
-
-def enrich_session_party_members(
-    session_dict: Dict[str, Any],
-    *,
-    preloaded_chars: Optional[Dict[int, Dict[str, Any]]] = None,
-) -> List[Dict[str, Any]]:
-    """Fetches real-time vitals, capacity, and status effects for all human characters in the party."""
-    session_id = session_dict.get("id")
-    if not session_id:
-        return []
-    uids = db.get_session_members(session_id) or (
-        [session_dict["host_user_id"]] if session_dict.get("host_user_id") else []
-    )
-    chars_by_uid: Dict[int, Dict[str, Any]] = {
-        int(k): v for k, v in (preloaded_chars or {}).items() if k is not None and isinstance(v, dict)
-    }
-    missing_uids = [int(u) for u in uids if u is not None and int(u) not in chars_by_uid]
-    if len(missing_uids) > 1:
-        chars_by_uid.update(_batch_load_party_characters(missing_uids, session_id=session_id))
-
-    resolved_chars: List[Tuple[Any, Dict[str, Any]]] = []
-    for uid in uids:
-        u_int = int(uid)
-        c = chars_by_uid[u_int] if u_int in chars_by_uid else db.get_character(uid, session_id=session_id)
-        if c:
-            resolved_chars.append((uid, c))
-
-    inv_by_cid: Dict[int, List[Dict[str, Any]]] = {}
-    if resolved_chars:
-        try:
-            inv_by_cid = db.get_inventories_for_characters([c for _, c in resolved_chars]) or {}
-        except Exception:
-            inv_by_cid = {}
-
-    prop_bonus = db.get_session_property_slot_bonus(int(session_id))
-    members: List[Dict[str, Any]] = []
-    for uid, c in resolved_chars:
-        cid = c.get("id")
-        c_inv = inv_by_cid.get(int(cid), []) if cid is not None else []
-        try:
-            u_slots = db.compute_inventory_used_slots(c_inv)
-            cap = db.get_character_inventory_capacity(uid, char=c, session_id=int(session_id))
-        except Exception:
-            u_slots = len(c_inv)
-            cap = cd.inventory_capacity(int(c.get("str_", 1) or 1), bonus_slots=prop_bonus)
-        members.append(_format_party_member_entry(uid, c, used_slots=u_slots, capacity=cap))
-    return members
 
 
 # -----------------------------------------------------------------------------
@@ -1481,33 +1302,11 @@ class ItemUseRequest(BaseModel):
     session_id: Optional[int] = None
 
 
-class JoinAdventureRequest(BaseModel):
-    user_id: int
-    join_code: Optional[str] = None
-    invite_code: Optional[str] = None
-
-
-class RegenerateInviteRequest(BaseModel):
-    user_id: Optional[int] = None
-
-
-class KickMemberRequest(BaseModel):
-    user_id: Optional[int] = None
-    target_user_id: int
-
-
-class LeaveSessionRequest(BaseModel):
-    user_id: Optional[int] = None
-
-
 class StartAdventureRequest(BaseModel):
     model_config = {"populate_by_name": True}
 
     user_id: int
-    mode: str = "solo"
     scenario: str = "fantasy"
-    capacity: int = 1
-    party_user_ids: Optional[List[int]] = []
     tags: Optional[List[str]] = []
     char_class: Optional[str] = Field(None, max_length=DISPLAY_TITLE_MAX_LEN)
     class_description: Optional[str] = Field(None, max_length=CLASS_DESC_MAX)
@@ -1544,7 +1343,6 @@ class StartAdventureRequest(BaseModel):
     slot: Optional[int] = 1
     character_id: Optional[int] = None
     async_start: Optional[bool] = False
-    is_public: Optional[bool] = None
     skip_prologue: bool = False
 
     @field_validator(

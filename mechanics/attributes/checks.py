@@ -161,6 +161,61 @@ def compute_opposed_social_target(
     }
 
 
+_BINARY_SPECIALIZED_INTENTS = frozenset({
+    "pickpocket",
+    "gamble",
+    "anomalous_site_action",
+    "party_recruit",
+    "hush_secret",
+})
+_COMBAT_BINARY_INTENTS = frozenset({
+    "combat_attack",
+    "combat_magic",
+    "combat_tactic",
+    "combat_flee",
+    "combat_spell",
+    "attack",
+})
+_HARD_INTIMACY_SUBS = frozenset({
+    "confess_feelings",
+    "propose_romance",
+    "ask_consent",
+    "force_consume",
+    "covert_dose",
+    "confession",
+})
+
+
+def is_choice_pyrrhic_eligible(
+    choice: Mapping[str, Any],
+    *,
+    in_combat: bool = False,
+    is_hit_chance: bool = False,
+) -> bool:
+    """Return True when a UI/preview choice is structurally eligible for a Pyrrhic band."""
+    if in_combat or is_hit_chance or not isinstance(choice, Mapping):
+        return False
+    stat_key = str(choice.get("stat") or "").strip().upper()
+    if stat_key in ("", "NONE", "FREE", "ITEM"):
+        return False
+    if choice.get("site_action") or choice.get("is_combat_spell"):
+        return False
+    if choice.get("spell_id") and str(choice.get("action_category") or "").strip().lower() in ("magic", "spell", "combat"):
+        return False
+    intent = str(choice.get("intent") or "").strip().lower()
+    sub_intent = str(choice.get("sub_intent") or "").strip().lower()
+    act_cat = str(choice.get("action_category") or "").strip().lower()
+    if intent in _BINARY_SPECIALIZED_INTENTS or sub_intent in _BINARY_SPECIALIZED_INTENTS or act_cat in _BINARY_SPECIALIZED_INTENTS:
+        return False
+    if intent in _COMBAT_BINARY_INTENTS or sub_intent in _COMBAT_BINARY_INTENTS or act_cat in _COMBAT_BINARY_INTENTS:
+        return False
+    if sub_intent in _HARD_INTIMACY_SUBS or intent in ("romantic_confession", "intimate_act") or act_cat in ("romantic_confession", "intimate_act"):
+        return False
+    if choice.get("_accept_active_bid") or choice.get("accept_active_bid"):
+        return False
+    return True
+
+
 def evaluate_choice_odds(
     char: Mapping[str, Any],
     choice: Mapping[str, Any],

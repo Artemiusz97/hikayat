@@ -17,7 +17,6 @@ CLASS_DESC_MAX: Final[int] = 2000
 RACE_DESC_MAX: Final[int] = 2000
 PLAYER_ACTION_MAX: Final[int] = 1000
 PLAYER_DM_MAX: Final[int] = 1000
-PARTY_CHAT_MAX: Final[int] = 500
 
 # Roster/party constants
 MAX_CHARACTERS_PER_USER: Final[int] = 6
@@ -77,7 +76,6 @@ __all__ = [
     "MAX_CHOICE_LABEL_LEN",
     "MAX_PARTY_SIZE",
     "MAX_TEMP_COMPANIONS",
-    "PARTY_CHAT_MAX",
     "PLAYER_ACTION_MAX",
     "PLAYER_DM_MAX",
     "RACE_DESC_MAX",

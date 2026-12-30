@@ -587,7 +587,7 @@ def classify_scene_npcs(
 
     actions = actions or []
 
-    known_contacts = db.get_contacts(session["id"]) if session.get("id") else []
+    known_contacts = db.get_contacts(session["id"], resolve_relations=False, ensure_scene=False) if session.get("id") else []
 
     companion_contact_names = set()
 

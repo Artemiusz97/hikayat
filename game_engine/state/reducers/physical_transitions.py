@@ -96,9 +96,9 @@ def _extract_char_uid(entry, fallback_sess=None):
     if isinstance(entry, (tuple, list)) and len(entry) > 1 and isinstance(entry[1], int):
         return entry[1]
     if fallback_sess and isinstance(fallback_sess, dict):
-        t_order = fallback_sess.get("turn_order")
-        if t_order and isinstance(t_order, list) and t_order[0]:
-            return t_order[0]
+        host_uid = fallback_sess.get("host_user_id")
+        if host_uid:
+            return host_uid
     return None
 
 
@@ -750,7 +750,7 @@ def reconcile_post_turn_choices(pctx: _PhysicalReductionContext) -> None:
                     _contacts_pool = []
                     if pctx.session_id:
                         try:
-                            _contacts_pool = db.get_contacts(pctx.session_id) or []
+                            _contacts_pool = db.get_contacts(pctx.session_id, resolve_relations=False) or []
                         except Exception:
                             _contacts_pool = []
                     if len(_ac_partners_list) >= 2:

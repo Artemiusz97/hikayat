@@ -166,8 +166,6 @@
     "critical_failure": "Kegagalan Kritikal",
     "free_action": "Tindakan Percuma",
     "resolved": "Diselesaikan",
-    "waiting_party": "Menunggu ahli kumpulan...",
-    "locked_in": "Terkunci",
     "submitting": "Menyelesaikan giliran...",
     "charging_skill": "MENGEJUT",
     "stagger_label": "Goyahan",
@@ -957,7 +955,8 @@
     "immunities_label": "Kekebalan",
     "veiled_appearance_fallback": "Rupa biasa yang menyembunyikan siluet yang belum disahkan.",
     "veiled_sighted_hint": "Identiti terselindung. Imbas dalam pertempuran, sahkan petunjuk, atau kurung anomali ini untuk mendedahkan nama sebenar, asal usul dan carta elemennya.",
-    "hostile_factions_view": "Puak Bermusuhan"
+    "hostile_factions_view": "Puak Bermusuhan",
+    "classification_rules_aria": "Butiran klasifikasi"
   },
   "scene": {
     "title": "Babak & Dunia",
@@ -1557,14 +1556,9 @@
     "chronicles_console": "Hikayat Hidup · RPG Interaktif",
     "guest": "Tetamu",
     "start_adventure": "Mulakan Pengembaraan",
-    "join_lobby": "Sertai Lobi Bersama",
     "create_character": "Wira Baharu",
     "continue_adventure": "Sambung Pengembaraan",
     "active_sessions": "Pengembaraan Aktif",
-    "lobbies": "Lobi Awam",
-    "no_lobbies": "Tiada bilik aktif",
-    "join": "Sertai",
-    "invite_code_placeholder": "Kod Jemputan...",
     "characters": "Watak Anda",
     "adventures": "Pengembaraan",
     "select_hero": "Watak Aktif",
@@ -1592,7 +1586,6 @@
     "welcome_title": "Mulakan kronik anda",
     "confirm_end_session": "Adakah anda pasti mahu menamatkan sesi ini? Kemajuan disimpan sehingga giliran terakhir anda.",
     "adventures_and_saves": "Pengembaraan & Simpanan",
-    "multiplayer": "Berbilang Pemain",
     "no_active_character": "Tiada watak dipilih",
     "slots_full_hint": "Semua 6 slot aktif — buka Pengembaraan & Simpanan untuk sambung atau kosongkan slot.",
     "confirm_end_session_title": "Tamatkan Sesi Pengembaraan?",
@@ -1702,17 +1695,13 @@
     "phone_sending_dm": "Sedang menghantar mesej telefon..."
   },
   "party": {
-    "roster": "Senarai Kumpulan",
-    "members": "Ahli",
-    "share_link": "Kongsi Pautan",
-    "copied_link": "Pautan Disalin!",
-    "empty_slot": "Ruang Rakan Kosong",
-    "chat": "Sembang Kumpulan",
-    "chat_placeholder_empty": "Selaraskan taktik atau berbual dengan kumpulan dalam masa nyata...",
-    "message_placeholder": "Mesej kumpulan...",
-    "copy_invite_tooltip": "Salin pautan perkongsian dan kod jemputan untuk rakan",
-    "send_chat_tooltip": "Hantar Sembang Pasukan",
-    "chat_too_long": "Mesej tidak boleh melebihi {{max}} aksara."
+    "companions": "Rakan Seiring",
+    "no_companions": "Mengembara bersendirian. Rekrut sekutu yang anda temui sepanjang perjalanan.",
+    "companion_default": "Rakan Seiring",
+    "allied_companion": "Rakan Sekutu",
+    "npc_badge": "Sekutu",
+    "dismiss": "Lepaskan",
+    "dismiss_tooltip": "Lepaskan Rakan Seiring"
   },
   "saves": {
     "title": "Titik Semak Hikayat",
@@ -1809,7 +1798,7 @@
     "username_label": "Nama Pengguna",
     "username_placeholder": "Masukkan nama pengguna...",
     "display_name_label": "Nama Paparan (Pilihan)",
-    "display_name_optional_placeholder": "Nama yang dilihat oleh rakan pasukan...",
+    "display_name_optional_placeholder": "Nama paparan anda...",
     "password_label": "Kata Laluan",
     "password_placeholder": "Masukkan kata laluan...",
     "new_password_placeholder": "Minimum 4 aksara...",
@@ -1819,7 +1808,6 @@
     "create_account_btn": "Cipta Akaun",
     "guest_name_placeholder": "Nama pengembara anda (pilihan)...",
     "guest_hint": "Terus bermain — anda boleh menaik taraf profil tetamu kepada akaun penuh bila-bila masa di Tetapan.",
-    "pending_invite_notice": "Jemputan koperasi ({{code}}) sedia — log masuk atau teruskan sebagai tetamu untuk menyertai.",
     "show_password": "Tunjuk kata laluan",
     "hide_password": "Sembunyi kata laluan",
     "register_failed": "Tidak dapat mencipta akaun. Sila semak butiran anda.",
@@ -1874,27 +1862,11 @@
     "class_and_loadout": "Kelas & Profesion",
     "starting_weapon": "Senjata Permulaan",
     "free_stats": "Statistik",
-    "select_adventure_mode": "Pilih Mod Pengembaraan",
-    "invite_friends": "Jemput Rakan (Pautan Rentas Peranti)",
-    "invite_friends_desc": "Kongsi pautan awam ini supaya sesiapa sahaja boleh menyertai pengembaraan anda!",
     "next_step": "Langkah Seterusnya",
     "switch_to_class_rec": "Tukar ke Syor {{className}}",
-    "mode_solo": "Pengembaraan Solo",
-    "mode_solo_desc": "Bermain bersendirian, luar atau dalam talian.",
-    "mode_turn": "Berbilang Pemain (Bergilir)",
-    "mode_turn_desc": "Ambil giliran bersama rakan-rakan.",
-    "mode_sync": "Berbilang Pemain (Serentak)",
-    "mode_sync_desc": "Aksi masa nyata yang huru-hara.",
-    "visibility_title": "Keterlihatan Sesi",
-    "visibility_private": "Jemputan Sahaja",
-    "visibility_private_desc": "Hanya pemain yang mempunyai pautan atau kod jemputan boleh menyertai.",
-    "visibility_public": "Lobi Awam",
-    "visibility_public_desc": "Disenaraikan dalam pelayar berbilang pemain awam untuk pelayan ini.",
-    "invite_ready_hint": "Pautan jemputan unik akan dijana sebaik sahaja pengembaraan anda bermula.",
     "step_nav_aria": "Langkah permulaan",
     "step_1_pill": "1. Alam & Permulaan",
-    "step_2_pill": "2. Binaan & Kelengkapan",
-    "step_3_pill": "3. Mod & Mula",
+    "step_2_pill": "2. Binaan & Mula",
     "starting_hook_title": "Adegan Permulaan",
     "hook_filter_all": "Semua",
     "hook_filter_hub": "Hab Terbuka",
@@ -2553,7 +2525,6 @@
     "confirm_sleep": "Tidur · {{duration}}",
     "confirm": "Sahkan",
     "cancel": "Batal",
-    "multiplayer_note": "Sesi pasukan · Meminta langkau masa berkumpulan.",
     "warning": "Amaran:",
     "temporal_stasis_banner": "Stasis Masa — masa dunia luar terhenti semasa anda berehat.",
     "time_scale_note": "Skala masa alam {{scale}}× — jam dunia mara ke {{time}}.",
@@ -2588,7 +2559,6 @@
     "companion_tag": "Rakan",
     "group_party": "Ahli Pasukan",
     "group_npcs": "NPC Hadir",
-    "backpack_full": "Beg galas {{name}} penuh ({{used}}/{{cap}} slot). Pemindahan disekat.",
     "confirm_quest_item": "Ini adalah Item Kunci/Misi. Sahkan anda mahu menyerahkannya.",
     "no_recipients": "Tiada sekutu atau NPC berdekatan tersedia",
     "no_items": "Tiada item untuk dihadiahkan dalam beg galas anda"
@@ -3214,7 +3184,17 @@
     "seasonal_tastes_header": "Cita Rasa Bermusim",
     "energy_prefix": "Tenaga",
     "vibe_prefix": "Suasana",
-    "borrowed_turns_remaining": "Baki {{count}} giliran"
+    "borrowed_turns_remaining": "Baki {{count}} giliran",
+    "wardrobe_worn": "Dipakai",
+    "wardrobe_kits": {
+      "sport": "Sukan",
+      "swim": "Renang",
+      "bath": "Mandi",
+      "dojo": "Dojo",
+      "tactical": "Taktikal",
+      "secret_faction": "Pakaian Faksi"
+    },
+    "routine_help_aria": "Peraturan buka jadual"
   },
   "contracts": {
     "nav_label": "Perjanjian",
@@ -3394,7 +3374,7 @@
     "upgrading": "Menaik taraf...",
     "upgrade_success": "Akaun berjaya dinaik taraf! Semua watak dan simpanan anda kekal terpelihara.",
     "display_name_title": "Nama Paparan",
-    "display_name_desc": "Dipaparkan kepada pemain lain dalam pasukan koperasi dan lobi awam.",
+    "display_name_desc": "Dipaparkan pada profil dan kronik yang dieksport.",
     "display_name_saved": "Nama paparan dikemas kini.",
     "password_title": "Tukar Kata Laluan",
     "password_desc": "Menukar kata laluan akan menyegarkan token pelayar ini dan melog keluar sesi lama.",
@@ -3424,38 +3404,8 @@
     "cta": "Simpan Kemajuan",
     "cta_full": "Simpan Kemajuan / Cipta Akaun"
   },
-  "coop": {
-    "invite_code": "Jemputan",
-    "copy_invite_link": "Salin Pautan Jemputan",
-    "invite_copied": "Pautan Disalin!",
-    "regenerate_invite": "Jana Semula",
-    "regenerate_confirm_title": "Jana Semula Pautan Jemputan?",
-    "regenerate_confirm_msg": "Ini mencipta kod jemputan baharu dan menghentikan pautan lama bagi pemain baharu.",
-    "regenerate_success": "Pautan jemputan baharu dijana.",
-    "visibility_public": "Awam",
-    "visibility_private": "Jemputan Sahaja",
-    "host_badge": "Hos",
-    "kick": "Keluarkan",
-    "kick_confirm_title": "Keluarkan Ahli Pasukan?",
-    "kick_confirm_msg": "Keluarkan {{name}} daripada sesi koperasi ini?",
-    "kicked_notice": "Anda telah dikeluarkan daripada sesi koperasi oleh hos.",
-    "leave_coop": "Tinggalkan Pasukan",
-    "leave_confirm_title": "Tinggalkan Pasukan Koperasi?",
-    "leave_confirm_msg": "Tinggalkan sesi koperasi ini dan kembali ke papan pemuka?",
-    "leave_host_confirm_msg": "Tinggalkan sesi koperasi ini? Peranan hos akan berpindah secara automatik kepada ahli pasukan lain.",
-    "left_notice": "Anda telah meninggalkan pengembaraan koperasi.",
-    "pending_join_banner": "Jemputan koperasi ({{code}}) sedia — cipta watak untuk menyertai secara automatik.",
-    "pending_join_joining": "Menyertai pengembaraan koperasi ({{code}})...",
-    "pending_join_create_cta": "Cipta Watak",
-    "join_error_full": "Sesi pengembaraan ini sudah penuh.",
-    "join_error_invalid": "Pautan atau kod jemputan ini tidak sah atau sudah tamat.",
-    "join_error_forbidden": "Tidak dapat menyertai sesi pengembaraan ini.",
-    "join_error_generic": "Gagal menyertai pengembaraan.",
-    "action_failed": "Tidak dapat melengkapkan tindakan pasukan."
-  },
   "tab_notify": {
-    "turn_ready": "✦ Giliran Sedia — Hikayat",
-    "your_turn": "✦ Giliran Anda! — Hikayat"
+    "turn_ready": "✦ Giliran Sedia — Hikayat"
   },
   "lens": {
     "bar_label": "Penapis Tindakan",
@@ -3632,7 +3582,7 @@
   "notifications": {
     "section_title": "Makluman Latar Belakang & Cache Luar Talian",
     "enable_label": "Pemberitahuan Tab Latar Belakang",
-    "enable_desc": "Papar makluman desktop hanya apabila tab lain aktif dan giliran atau DM anda tiba.",
+    "enable_desc": "Papar makluman desktop hanya apabila tab lain aktif dan babak anda selesai atau DM tiba.",
     "previews_label": "Papar pratonton pemberitahuan",
     "previews_desc": "Apabila dimatikan (disyorkan untuk privasi), makluman menggunakan teks generik bebas spoiler.",
     "perm_granted": "Dibenarkan",
@@ -3640,10 +3590,7 @@
     "perm_default": "Tanya",
     "perm_unsupported": "Tidak Disokong",
     "turn_ready_generic": "Babak anda telah sedia",
-    "your_turn_generic": "Giliran anda dalam ko-op",
-    "coop_update_generic": "Aktiviti baharu dalam kronik ko-op anda",
-    "new_dm_generic": "Mesej baharu dalam kronik anda",
-    "party_chat_generic": "Mesej sembang parti baharu"
+    "new_dm_generic": "Mesej baharu dalam kronik anda"
   },
   "offline": {
     "banner_text": "Luar Talian — Pelayan tidak dapat dicapai",
@@ -4867,7 +4814,8 @@
       "formidable": "Menggerunkan",
       "legendary": "Lagenda",
       "mythic": "Mitos"
-    }
+    },
+    "unlock_info_aria": "Peraturan dedah atribut"
   },
   "bestiary": {
     "tab_bestiary": "Bestiari",

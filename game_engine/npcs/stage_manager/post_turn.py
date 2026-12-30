@@ -137,7 +137,7 @@ def apply_llm_actor_pose_micro_updates(
         anc_slug = "" if is_eph else str(anchor_info.get("anchor_prop_slug") or "")
         return fp_label, anc_slug, dict(anchor_info.get("prop_info") or {})
 
-    # Identify player names, co-op user IDs, and per-player actions without leaking across co-op teammates
+    # Identify player names, user IDs, and actions
     action_by_char_low: dict[str, dict] = {}
     action_by_uid: dict[str, dict] = {}
     for act_it in (actions or []):
@@ -588,20 +588,20 @@ def resolve_post_turn_stage_delta(
 
     # Collect player character names to prevent players being treated as staged NPCs
     player_names = set()
-    if session and session.get("turn_order"):
-        for uid in session["turn_order"]:
-            try:
-                with db.get_conn() as conn:
-                    c_rows = conn.execute("SELECT name FROM characters WHERE user_id = ?", (uid,)).fetchall()
-                    for cr in c_rows:
-                        if cr["name"]:
-                            pn = str(cr["name"]).strip().lower()
-                            player_names.add(pn)
-                            p_given = namegen.get_given_name(cr["name"]).strip().lower()
-                            if len(p_given) >= 3 and p_given not in namegen.NAME_PARTICLES_AND_HONORIFICS:
-                                player_names.add(p_given)
-            except Exception:
-                pass
+    _owner_uid = session.get("host_user_id") if session else None
+    if _owner_uid:
+        try:
+            with db.get_conn() as conn:
+                c_rows = conn.execute("SELECT name FROM characters WHERE user_id = ?", (_owner_uid,)).fetchall()
+                for cr in c_rows:
+                    if cr["name"]:
+                        pn = str(cr["name"]).strip().lower()
+                        player_names.add(pn)
+                        p_given = namegen.get_given_name(cr["name"]).strip().lower()
+                        if len(p_given) >= 3 and p_given not in namegen.NAME_PARTICLES_AND_HONORIFICS:
+                            player_names.add(p_given)
+        except Exception:
+            pass
 
     from game_engine.npcs.presence import is_mentioned_only_in_absence_or_memory
     from mechanics.world.venues.mobility import (
@@ -662,7 +662,7 @@ def resolve_post_turn_stage_delta(
     # 3. Inspect newcomers in raw_npcs_present
     if contacts is None and session and session.get("id"):
         try:
-            contacts = safe_get_contacts(session["id"], ensure_scene=False)
+            contacts = safe_get_contacts(session["id"], ensure_scene=False, resolve_relations=False)
         except Exception:
             contacts = []
     contacts = contacts or []

@@ -1954,6 +1954,66 @@ def migrate_recursive_room_trees_v77(
 _migrate_recursive_room_trees_v77 = migrate_recursive_room_trees_v77
 
 
+def _migrate_drop_multiplayer_coop_v85(conn: sqlite3.Connection) -> dict[str, int]:
+    """Idempotently drop retired co-op `session_members` table, indexes, and 7 `sessions` co-op columns."""
+    from .connection import is_in_uow
+
+    if is_in_uow():
+        raise RuntimeError("Cannot run _migrate_drop_multiplayer_coop_v85 inside a UnitOfWork.")
+    stats = {"tables_dropped": 0, "columns_dropped": 0, "sessions_normalized": 0}
+
+    has_session_members = (
+        conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_members' LIMIT 1"
+        ).fetchone()
+        is not None
+    )
+    if has_session_members:
+        cur_bf = conn.execute(
+            """UPDATE sessions
+               SET host_user_id = (
+                   SELECT sm.user_id FROM session_members sm
+                   WHERE sm.session_id = sessions.id
+                   ORDER BY COALESCE(sm.joined_at, 0) ASC, sm.user_id ASC
+                   LIMIT 1
+               )
+               WHERE host_user_id IS NULL
+                 AND EXISTS (
+                     SELECT 1 FROM session_members sm WHERE sm.session_id = sessions.id
+                 )"""
+        )
+        stats["sessions_normalized"] += int(cur_bf.rowcount or 0)
+
+    cur_wait = conn.execute(
+        "UPDATE sessions SET status = 'active' WHERE LOWER(COALESCE(status, '')) = 'waiting'"
+    )
+    stats["sessions_normalized"] += int(cur_wait.rowcount or 0)
+
+    conn.execute("DROP INDEX IF EXISTS idx_sessions_invite_code")
+    conn.execute("DROP INDEX IF EXISTS idx_session_members_user")
+    if has_session_members:
+        conn.execute("DROP TABLE IF EXISTS session_members")
+        stats["tables_dropped"] += 1
+
+    s_cols = {
+        str(_row_val(r, "name", 1, ""))
+        for r in conn.execute("PRAGMA table_info(sessions)").fetchall()
+    }
+    for col in (
+        "mode",
+        "capacity",
+        "turn_order",
+        "current_turn_index",
+        "pending_picks_json",
+        "invite_code",
+        "is_public",
+    ):
+        if col in s_cols:
+            conn.execute(f"ALTER TABLE sessions DROP COLUMN {col}")
+            stats["columns_dropped"] += 1
+    return stats
+
+
 _V78_TARGET_SCENARIOS: frozenset[str] = frozenset({
     "anomalous_incursions",
     "urban_anomalies",

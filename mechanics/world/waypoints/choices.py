@@ -97,7 +97,7 @@ def _collect_in_context_v2_alternates(
     ).strip()
 
     roster_rows = db.get_world_roster(session_id, include_legacy_rosters=True) or []
-    contacts_rows = db.get_contacts(session_id, ensure_scene=False) or []
+    contacts_rows = db.get_contacts(session_id, resolve_relations=False, ensure_scene=False) or []
     roster_by_key = _index_npc_rows([*roster_rows, *contacts_rows])
     nodes_by_id = {
         str(n.get("node_id") or "").strip(): n
@@ -282,7 +282,7 @@ def get_active_companion_for_waypoint(session_id: int | dict, wp: dict) -> dict 
         target_npc_low = str((wp or {}).get("target_npc") or "").strip().lower()
         contacts_by_name = {}
         try:
-            for c in (db.get_contacts(sid) or []):
+            for c in (db.get_contacts(sid, resolve_relations=False, ensure_scene=False) or []):
                 if isinstance(c, dict) and c.get("name"):
                     contacts_by_name[str(c["name"]).strip().lower()] = c
         except Exception:
@@ -712,7 +712,7 @@ def generate_quest_action_choices(
                 if _sess_cache is None:
                     _sess_cache = db.get_session(session_id) if not isinstance(session_id, dict) else session_id
                 sess_obj = _sess_cache
-                h_uid = (sess_obj.get("turn_order") or [sess_obj.get("host_user_id")])[0] if sess_obj else None
+                h_uid = sess_obj.get("host_user_id") if sess_obj else None
                 if h_uid:
                     if h_uid not in _char_cache:
                         _char_cache[h_uid] = db.get_character(h_uid)
@@ -2442,7 +2442,7 @@ def tag_and_enrich_quest_choices(
         known_contacts_map = {}
         if hasattr(db, "get_contacts") and session_id:
             try:
-                for c in (db.get_contacts(session_id) or []):
+                for c in (db.get_contacts(session_id, resolve_relations=False, ensure_scene=False) or []):
                     c_nm = str(c.get("name") or "").strip()
                     if not c_nm:
                         continue

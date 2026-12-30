@@ -370,7 +370,7 @@ def resolve_session_festival_context(
     player_hh_id: Optional[int] = None
     active_birthdays: List[Dict[str, Any]] = []
     if include_birthdays and not stasis and (contacts is not None or sid):
-        eff_contacts = list(contacts) if contacts is not None else (db.get_contacts(sid, ensure_scene=False) or [])
+        eff_contacts = list(contacts) if contacts is not None else (db.get_contacts(sid, resolve_relations=False, ensure_scene=False) or [])
         player_hh_id = resolve_player_household_id(sid, contacts=eff_contacts, session=sess)
         active_birthdays = resolve_birthdays_for_date(
             sid,
@@ -500,7 +500,7 @@ def claim_calendar_gift_bonus_for_session(
     sid_int = int(session_id or 0)
     uow_cm = db.UnitOfWork() if (persist_db and sid_int) else nullcontext()
     with uow_cm:
-        eff_contacts = list(contacts) if contacts is not None else (db.get_contacts(sid_int, ensure_scene=False) or [] if sid_int else [])
+        eff_contacts = list(contacts) if contacts is not None else (db.get_contacts(sid_int, resolve_relations=False, ensure_scene=False) or [] if sid_int else [])
         ctx = resolve_session_festival_context(
             sid_int,
             session,

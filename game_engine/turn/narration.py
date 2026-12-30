@@ -139,7 +139,7 @@ def _describe_affinity_tier(score: Any) -> str:
     return "devoted"
 
 
-def _build_frozen_state_text(snapshot: dict) -> str:
+def _build_frozen_state_text(snapshot: dict, *, session: dict | None = None) -> str:
     lines = []
     applied = snapshot.get("applied", {})
     
@@ -169,7 +169,19 @@ def _build_frozen_state_text(snapshot: dict) -> str:
         
     enemies = applied.get("nearby_enemies", [])
     if enemies:
-        lines.append(f"Enemies present in the scene: {[e.get('name', '') if isinstance(e, dict) else e for e in enemies]}")
+        enemy_descs: list[str] = []
+        for e in enemies:
+            if isinstance(e, dict):
+                try:
+                    desc = game_engine._describe_tracked_entity(e, is_hostile=True)
+                except Exception:
+                    desc = str(e.get("name") or "Enemy")
+                if desc:
+                    enemy_descs.append(desc)
+            elif e:
+                enemy_descs.append(str(e))
+        if enemy_descs:
+            lines.append("Enemies present in the scene:\n  * " + "\n  * ".join(enemy_descs))
         
     # Loot / XP
     loot = applied.get("items_gained", {})
@@ -337,7 +349,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         mode_override=retry_scene_mode,
     )
 
-    def _build_retry_db_context() -> tuple[str, str, str, str, str, str, str, str]:
+    def _build_retry_db_context() -> tuple[str, str, str, str, str, str, str, str, list]:
         with db.UnitOfWork():
             h_str = game_engine._history_text(
                 effective_history,
@@ -345,16 +357,18 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
                 budget=retry_budget,
                 session=session,
             )
+            _kw_loc = str(applied_snap.get("location") or session.get("current_location") or "")
+            _kw_npcs = present_npcs if present_npcs else (session.get("current_npcs") or [])
             kw_str = game_engine._known_world_text(
                 session_id,
-                session.get("current_location", ""),
-                current_npcs=session.get("current_npcs", []),
+                _kw_loc,
+                current_npcs=_kw_npcs,
                 session=session,
             )
             kw_str = retry_budget.trim(kw_str, "lore")
             all_contacts_map = {
                 str(c.get("name") or "").strip().lower(): c
-                for c in (db.get_contacts(session_id, ensure_scene=False) or [])
+                for c in (db.get_contacts(session_id, resolve_relations=False, ensure_scene=False) or [])
                 if isinstance(c, dict) and c.get("name")
             }
             c_lines = []
@@ -362,7 +376,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
                 n_name = n.get("name") if isinstance(n, dict) else str(n)
                 if not n_name:
                     continue
-                contact = all_contacts_map.get(n_name.strip().lower()) or db.get_contact(session_id, n_name)
+                contact = all_contacts_map.get(n_name.strip().lower()) or db.get_contact(session_id, n_name, resolve_relations=False)
                 if contact:
                     c_details = [
                         f"Track: {contact.get('track', 'platonic')}",
@@ -424,13 +438,13 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
                 except Exception:
                     lead_char_obj = None
             resolved_gender = ""
+            inv: list = []
             if isinstance(lead_char_obj, dict):
                 resolved_gender = str(lead_char_obj.get("gender") or "")
-                inv = []
                 inv_uid = eff_uid or lead_char_obj.get("user_id")
                 if inv_uid:
                     try:
-                        inv = db.get_inventory(int(inv_uid))
+                        inv = db.get_inventory(int(inv_uid)) or []
                     except Exception:
                         inv = []
                 ch_sheet_str = f"\n\nPROTAGONIST CHARACTER SHEET:\n{game_engine._character_sheet_text(lead_char_obj, inv, session=session, static_only=True)}"
@@ -583,15 +597,15 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
             except Exception:
                 retry_seasonal_cue = ""
 
-            return h_str, kw_str, c_block, p_block_str, ch_sheet_str, resolved_gender, time_weather_str, retry_seasonal_cue
+            return h_str, kw_str, c_block, p_block_str, ch_sheet_str, resolved_gender, time_weather_str, retry_seasonal_cue, inv
 
-    history_str, known_world_str, contact_block, phys_block_str, char_sheet_str, resolved_lead_gender, time_weather_block, retry_seasonal_cue = await db.adb(_build_retry_db_context)
+    history_str, known_world_str, contact_block, phys_block_str, char_sheet_str, resolved_lead_gender, time_weather_block, retry_seasonal_cue, hydrated_retry_inv = await db.adb(_build_retry_db_context)
 
     digest_part, history_part, commitments_part = prompt_layout.split_history_and_digest(history_str)
     trimmed_history_str = "\n\n".join(p for p in (digest_part, history_part, commitments_part) if p)
 
     # 3. Build frozen state text + D13 frozen deterministic stage plan
-    frozen_state_text = _build_frozen_state_text(snapshot)
+    frozen_state_text = _build_frozen_state_text(snapshot, session=session)
     from game_engine.npcs.cast_planner import CastPlan, render_stage_plan
     partner_lows = {str(p).strip().lower() for p in frozen_partners if p}
     frozen_bystanders = [
@@ -782,6 +796,26 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         choice_focus_directive=_retry_choice_focus_directive,
     )
 
+    _retry_magic_cons_cue = ""
+    try:
+        from game_engine.turn.prompt_assembly import build_zone3_magic_and_consumable_cues
+
+        _retry_party_cues = (
+            [(lead_char_obj, hydrated_retry_inv)]
+            if isinstance(lead_char_obj, dict)
+            else []
+        )
+        _retry_magic_cons_cue = build_zone3_magic_and_consumable_cues(
+            session,
+            _retry_party_cues,
+            actions=actions,
+            current_npcs=present_npcs,
+        )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        _retry_magic_cons_cue = ""
+
     def _assemble_retry_user_prompt(
         kw_s: str,
         c_s: str,
@@ -794,6 +828,8 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
             cal_blk += f"[SEASONAL / WEATHER TRANSITION]: {retry_cal_cue}\n\n"
         if str(seas_note_s or "").strip():
             cal_blk += f"{seas_note_s.rstrip()}\n\n"
+        if _retry_magic_cons_cue:
+            cal_blk += f"{_retry_magic_cons_cue}\n\n"
         frz_blk = (
             f"## FROZEN STATE (Authoritative Facts)\n"
             f"{cal_blk}"
@@ -909,7 +945,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
     session_for_echo = dict(session)
     session_for_echo["history"] = effective_history
     applied = snapshot.get("applied", {})
-    party_for_retry = [(lead_char_dict, [])] if isinstance(lead_char_dict, dict) and lead_char_dict else []
+    party_for_retry = [(lead_char_dict, hydrated_retry_inv)] if isinstance(lead_char_dict, dict) and lead_char_dict else []
 
     game_engine.sanitize_narrator_prose(
         out,

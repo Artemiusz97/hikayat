@@ -135,7 +135,7 @@ const NpcProfileSideCard = ({
   const raceLabel = formatRace(basic.race || npc.race, t);
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+    <div className="flex-initial min-h-0 max-h-full flex flex-col overflow-hidden">
       {/* Header */}
       <div className="px-3.5 py-2.5 border-b border-fantasy-border/25 flex items-start justify-between gap-2 shrink-0">
         <div className="flex items-start gap-2 min-w-0 flex-1">
@@ -169,6 +169,7 @@ const NpcProfileSideCard = ({
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5 flex-wrap">
               <h2
+                title={npc.name}
                 className={`font-bold text-sm leading-tight truncate ${
                   isDeceased ? 'line-through text-gray-400' : 'text-gray-100'
                 }`}
@@ -176,38 +177,38 @@ const NpcProfileSideCard = ({
                 {npc.name}
               </h2>
               {sourceKind === 'scene' && (
-                <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-700/50 font-semibold">
+                <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-700/50 font-semibold">
                   {t('scene.scene_only_npc_badge', 'Just Met')}
                 </span>
               )}
               {isBlocked && (
-                <span className="text-[9px] px-1.5 py-0.5 bg-red-950/80 text-red-300 rounded font-bold uppercase border border-red-700/60">
+                <span className="text-[11px] px-1.5 py-0.5 bg-red-950/80 text-red-300 rounded font-bold uppercase border border-red-700/60">
                   🚫 {t('contacts.blocked_badge', 'Blocked')}
                 </span>
               )}
               {isSpecialAgent && (
-                <span className="text-[9px] px-1.5 py-0.5 bg-cyan-950/70 text-cyan-300 rounded font-bold uppercase border border-cyan-700/50">
+                <span className="text-[11px] px-1.5 py-0.5 bg-cyan-950/70 text-cyan-300 rounded font-bold uppercase border border-cyan-700/50">
                   ⚡ {t('codex.special_agent', 'Special Agent')}
                 </span>
               )}
               {isFolkloreLocalTag && (
-                <span className="text-[9px] px-1.5 py-0.5 bg-amber-950/70 text-amber-200 rounded font-semibold uppercase border border-amber-700/50">
+                <span className="text-[11px] px-1.5 py-0.5 bg-amber-950/70 text-amber-200 rounded font-semibold uppercase border border-amber-700/50">
                   ⛩️ {t('codex.spirit_resident_tag', 'Spirit Resident')}
                 </span>
               )}
               {isCivilianTag && (
-                <span className="text-[9px] px-1.5 py-0.5 bg-slate-900/80 text-slate-300 rounded font-semibold uppercase border border-slate-700/60">
+                <span className="text-[11px] px-1.5 py-0.5 bg-slate-900/80 text-slate-300 rounded font-semibold uppercase border border-slate-700/60">
                   {t('codex.civilian', 'Civilian')}
                 </span>
               )}
               {isTalking && (
-                <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-200 font-bold">
+                <span className="text-[11px] font-mono uppercase px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-200 font-bold">
                   {t('scene.talking', 'Talking')}
                 </span>
               )}
               {npc.dialogue_mood?.mood_key && (
                 <span
-                  className={`text-[9px] font-mono px-1.5 py-0.5 rounded font-semibold ${
+                  className={`text-[11px] font-mono px-1.5 py-0.5 rounded font-semibold ${
                     npc.dialogue_mood.mood_key === 'Engaged'
                       ? 'bg-emerald-500/20 text-emerald-300'
                       : npc.dialogue_mood.mood_key === 'Guarded'
@@ -224,38 +225,38 @@ const NpcProfileSideCard = ({
                 </span>
               )}
               {isDeceased && (
-                <span className="text-[9px] px-1.5 py-0.5 bg-rose-950/80 text-rose-300 rounded font-bold uppercase border border-rose-700/60">
+                <span className="text-[11px] px-1.5 py-0.5 bg-rose-950/80 text-rose-300 rounded font-bold uppercase border border-rose-700/60">
                   💀 {t('codex.deceased', 'Deceased')}
                 </span>
               )}
               {isInParty && (
-                <span className="text-[9px] px-1.5 py-0.5 bg-purple-950/60 text-purple-300 rounded font-bold uppercase border border-purple-800/40">
+                <span className="text-[11px] px-1.5 py-0.5 bg-purple-950/60 text-purple-300 rounded font-bold uppercase border border-purple-800/40">
                   {t('codex.in_party', 'In Party')}
                 </span>
               )}
               {isRomantic && (
-                <span className="text-[9px] px-1 py-0.5 bg-pink-950/60 text-pink-300 rounded font-bold uppercase border border-pink-800/40">
+                <span className="text-[11px] px-1 py-0.5 bg-pink-950/60 text-pink-300 rounded font-bold uppercase border border-pink-800/40">
                   {t('codex.romantic', 'Romantic')}
                 </span>
               )}
               {npc.clothing_status && (
-                <span className="text-[8.5px] font-mono px-1 py-0.5 rounded bg-black/60 text-gray-300 border border-neutral-700/60 leading-tight">
+                <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-black/60 text-gray-200 border border-neutral-700/60 leading-tight">
                   {npc.clothing_status}
                 </span>
               )}
             </div>
 
             {(roleSubtitle || npc.workplace_label || npc.current_activity) && (
-              <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11px] text-gray-400">
-                {roleSubtitle && <span className="truncate">{roleSubtitle}</span>}
+              <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-xs text-gray-300 leading-snug">
+                {roleSubtitle && <span>{roleSubtitle}</span>}
                 {npc.workplace_label && (
-                  <span className="inline-flex items-center gap-1 text-emerald-300/85 truncate">
-                    <Briefcase size={10} className="shrink-0" />
+                  <span className="inline-flex items-center gap-1 text-emerald-300">
+                    <Briefcase size={11} className="shrink-0" />
                     <span>{npc.workplace_label}</span>
                   </span>
                 )}
                 {npc.current_activity && (
-                  <span className="hk-chip text-[9.5px] bg-amber-500/15 text-amber-200">
+                  <span className="hk-chip text-[11px] bg-amber-500/15 text-amber-200">
                     🎯 {npc.current_activity}
                   </span>
                 )}
@@ -292,7 +293,7 @@ const NpcProfileSideCard = ({
       {/* Scrollable Profile Body */}
       <div
         ref={scrollRef}
-        className="flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] custom-scrollbar p-3.5 space-y-2.5"
+        className="flex-initial min-h-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] custom-scrollbar p-3.5 space-y-2.5"
       >
         {/* Active Status Effects */}
         {activeStatusEffects.length > 0 && (
@@ -316,7 +317,7 @@ const NpcProfileSideCard = ({
                     title={scandalPill.tooltip}
                     data-testid="profile-scandal-pill"
                     data-scandal-state={scandalPill.key}
-                    className={`text-[9.5px] px-1.5 py-0.5 rounded font-semibold uppercase leading-tight whitespace-normal ${scandalPill.className}`}
+                    className={`text-[11px] px-1.5 py-0.5 rounded font-semibold uppercase leading-tight whitespace-normal ${scandalPill.className}`}
                   >
                     {scandalPill.label}
                   </span>
@@ -356,43 +357,43 @@ const NpcProfileSideCard = ({
           return (
             <div className="flex flex-wrap items-center gap-1 text-[11px]">
               {showGradeChip && (
-                <span className="px-1.5 py-0.5 rounded bg-purple-950/40 text-purple-300 border border-purple-800/40 text-[10.5px]">
+                <span className="px-1.5 py-0.5 rounded bg-purple-950/40 text-purple-200 border border-purple-800/40 text-[11px]">
                   {formatTitle(rawGrade)}
                 </span>
               )}
               {ageLabel && (
-                <span className="px-1.5 py-0.5 rounded bg-amber-950/40 text-amber-300 border border-amber-800/40 text-[10.5px]">
+                <span className="px-1.5 py-0.5 rounded bg-amber-950/40 text-amber-200 border border-amber-800/40 text-[11px]">
                   {ageLabel}
                 </span>
               )}
               {club && (
-                <span className="px-1.5 py-0.5 rounded bg-cyan-950/40 text-cyan-300 border border-cyan-800/40 text-[10.5px]">
+                <span className="px-1.5 py-0.5 rounded bg-cyan-950/40 text-cyan-200 border border-cyan-800/40 text-[11px]">
                   Club: {formatTitle(club)}
                 </span>
               )}
               {faction && (
-                <span className="px-1.5 py-0.5 rounded bg-slate-900/60 text-slate-300 border border-slate-700/50 text-[10.5px]">
+                <span className="px-1.5 py-0.5 rounded bg-slate-900/60 text-slate-200 border border-slate-700/50 text-[11px]">
                   Faction: {formatTitle(faction)}
                 </span>
               )}
               {raceLabel && (
-                <span className="px-1.5 py-0.5 rounded bg-black/60 text-gray-300 border border-fantasy-border/40 text-[10.5px]">
+                <span className="px-1.5 py-0.5 rounded bg-black/60 text-gray-200 border border-fantasy-border/40 text-[11px]">
                   {raceLabel}
                 </span>
               )}
               {genderInfo && (
-                <span className="px-1.5 py-0.5 rounded bg-black/60 text-gray-300 border border-fantasy-border/40 text-[10.5px]">
+                <span className="px-1.5 py-0.5 rounded bg-black/60 text-gray-200 border border-fantasy-border/40 text-[11px]">
                   {genderInfo.symbol ? `${genderInfo.symbol} ` : ''}
                   {genderInfo.label}
                 </span>
               )}
               {(basic.age || npc.age) && (
-                <span className="px-1.5 py-0.5 rounded bg-black/60 text-gray-300 border border-fantasy-border/40 text-[10.5px]">
+                <span className="px-1.5 py-0.5 rounded bg-black/60 text-gray-200 border border-fantasy-border/40 text-[11px]">
                   Age {basic.age || npc.age}
                 </span>
               )}
               {isDebugRevealed && (
-                <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-950/80 text-purple-300 border border-purple-700/60 font-mono">
+                <span className="text-[11px] px-1.5 py-0.5 rounded bg-purple-950/80 text-purple-200 border border-purple-700/60 font-mono">
                   {t('codex.debug_revealed_badge', 'DEBUG: Full Profile Revealed')}
                 </span>
               )}
@@ -417,6 +418,7 @@ const NpcProfileSideCard = ({
           activeTab={activeTab}
           onTabChange={setActiveTab}
           topSlot={null}
+          headerRole={roleSubtitle}
           renderBulletPoints={renderBulletPoints}
           findLinkedPerson={findLinkedPerson}
           onJumpToPerson={handleJumpToPerson}

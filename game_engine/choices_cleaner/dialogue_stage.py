@@ -205,7 +205,7 @@ def _hydrate_intimate_scene_state(
                             player_clothing = v_pa.get("clothing") if isinstance(v_pa.get("clothing"), dict) else None
                             player_canon_outfit = v_pa.get("canonical_outfit") if isinstance(v_pa.get("canonical_outfit"), dict) else None
 
-                    contacts_list = db.get_contacts(session_id) or []
+                    contacts_list = db.get_contacts(session_id, resolve_relations=False, ensure_scene=False) or []
                     for c_rec in contacts_list:
                         if _is_dialogue_partner(str(c_rec.get("name", "")), [primary_partner]):
                             c_appr = c_rec.get("appearance") or {}
@@ -1180,8 +1180,7 @@ def _filter_and_enrich_dialogue_choices(
                 ]
 
         party_npcs = db.get_session_party_npcs(session_id)
-        human_count = len(sess.get("turn_order", [])) if sess else 1
-        if human_count + len(party_npcs) < 4:
+        if 1 + len(party_npcs) < 4:
             enemy_list = (
                 game_engine.get_active_enemies(sess)
                 if hasattr(game_engine, "get_active_enemies")
@@ -1322,10 +1321,9 @@ def _filter_and_enrich_dialogue_choices(
         )
         if not char_id and session_id:
             try:
-                s_row = db.get_session(session_id)
-                turn_ord = s_row.get("turn_order", []) if s_row else []
-                if turn_ord:
-                    c_active = db.get_active_character(turn_ord[0])
+                owner_uid = db.get_session_owner_id(session_id)
+                if owner_uid:
+                    c_active = db.get_active_character(owner_uid)
                     if c_active:
                         char_id = c_active.get("id")
             except Exception:

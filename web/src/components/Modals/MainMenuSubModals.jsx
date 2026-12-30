@@ -3,11 +3,8 @@ import {
   Check,
   Clock,
   Compass,
-  Globe,
-  LogIn,
   Play,
   Plus,
-  RefreshCw,
   Trash2,
   Users,
   X,
@@ -483,134 +480,6 @@ export const CharactersSubModal = ({
           </MotionButton>
         </div>
       )}
-    </AcrylicModal>
-  );
-};
-
-export const MultiplayerSubModal = ({
-  isOpen,
-  onClose,
-  lobbies = [],
-  loadingLobbies = false,
-  joinCode,
-  setJoinCode,
-  onRefreshLobbies,
-  onJoinSession,
-}) => {
-  const { t } = useTranslation();
-
-  return (
-    <AcrylicModal
-      isOpen={isOpen}
-      onClose={onClose}
-      label={t('dashboard.multiplayer', 'Multiplayer')}
-      maxWidthClass="max-w-lg"
-    >
-      <div className="px-5 py-4 border-b border-fantasy-border/35 flex items-center justify-between gap-3 shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <Globe size={18} className="text-fantasy-accent shrink-0" />
-          <h2 className="hk-display font-bold text-base sm:text-lg text-gray-50 truncate">
-            {t('dashboard.multiplayer', 'Multiplayer')}
-          </h2>
-        </div>
-        <div className="flex items-center gap-1 shrink-0">
-          <MotionButton
-            onClick={onRefreshLobbies}
-            className="hk-icon-btn"
-            title={t('common.refresh', 'Refresh')}
-            aria-label={t('common.refresh', 'Refresh')}
-          >
-            <RefreshCw
-              size={15}
-              className={loadingLobbies ? 'animate-spin' : ''}
-            />
-          </MotionButton>
-          <MotionButton
-            onClick={onClose}
-            className="hk-icon-btn"
-            aria-label={t('common.close', 'Close')}
-            title={t('common.close', 'Close')}
-          >
-            <X size={18} />
-          </MotionButton>
-        </div>
-      </div>
-
-      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar px-5 py-3">
-        <section className="hk-flat-section !pt-1">
-          <form
-            className="flex flex-wrap sm:flex-nowrap gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (joinCode.trim()) {
-                onClose();
-                onJoinSession(joinCode.trim());
-              }
-            }}
-          >
-            <input
-              type="text"
-              placeholder={t('dashboard.invite_code_placeholder', 'Invite Code...')}
-              aria-label={t('dashboard.invite_code_placeholder', 'Invite Code...')}
-              value={joinCode}
-              onChange={(e) => setJoinCode(e.target.value)}
-              className="hk-input h-10 flex-1 min-w-0"
-            />
-            <MotionButton
-              type="submit"
-              disabled={!joinCode.trim()}
-              className="hk-btn hk-btn-primary h-10 px-4 shrink-0"
-            >
-              <LogIn size={15} />
-              <span>{t('dashboard.join', 'Join')}</span>
-            </MotionButton>
-          </form>
-        </section>
-
-        <section className="hk-flat-section">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">
-            {t('dashboard.lobbies', 'Public Lobbies')}
-          </h3>
-
-          {lobbies.length === 0 ? (
-            <p className="py-8 text-center text-xs text-gray-400">
-              {t('dashboard.no_lobbies', 'No active lobbies')}
-            </p>
-          ) : (
-            <ul className="divide-y divide-fantasy-border/25">
-              {lobbies.map((lobby) => (
-                <li
-                  key={lobby.id}
-                  className="hk-flat-row justify-between min-w-0"
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="text-sm font-medium text-gray-100 truncate">
-                      {lobby.scene_title}
-                    </div>
-                    <div className="text-xs text-gray-400 truncate flex items-center gap-2">
-                      <span className="truncate">{lobby.host_name}</span>
-                      {lobby.capacity > 1 && (
-                        <span className="hk-chip text-[10px] tabular-nums shrink-0">
-                          {lobby.member_count ?? 1}/{lobby.capacity}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                  <MotionButton
-                    onClick={() => {
-                      onClose();
-                      onJoinSession(lobby.invite_code || lobby.id);
-                    }}
-                    className="hk-btn hk-btn-ghost h-8 px-3 text-xs shrink-0"
-                  >
-                    {t('dashboard.join', 'Join')}
-                  </MotionButton>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      </div>
     </AcrylicModal>
   );
 };

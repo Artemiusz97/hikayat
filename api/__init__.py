@@ -9,7 +9,6 @@ from .deps import (
     manager,
     serializable_action,
     enrich_choices_with_odds,
-    enrich_session_party_members,
 )
 
 _serializable_action = serializable_action
@@ -31,7 +30,6 @@ __all__ = [
     "manager",
     "_serializable_action",
     "enrich_choices_with_odds",
-    "enrich_session_party_members",
     "auth_characters_router",
     "inventory_merchant_router",
     "adventure_router",

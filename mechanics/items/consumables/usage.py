@@ -1214,7 +1214,7 @@ def _apply_consumable_to_character(
     deduct_from_actor: bool = True,
     actor_char: Optional[Dict[str, Any]] = None,
 ) -> Tuple[bool, str, Dict[str, Any]]:
-    """Shared character consumable applicator for self & co-op players (slotted buffs, cap_delta, alcohol, covert/narrative)."""
+    """Character consumable applicator (slotted buffs, cap_delta, alcohol, covert/narrative)."""
     from mechanics.combat.status_effects import (
         clear_classroom_fatigue_statuses,
         clear_hostile_statuses,
@@ -1739,7 +1739,7 @@ def share_consumable_with_target(
     session: Optional[Dict[str, Any]] = None,
     target_user_id: Optional[int] = None,
 ) -> Tuple[bool, str, Dict[str, Any]]:
-    """Share a Food or Drink consumable (1-turn OOC social action) with a companion, NPC, or co-op player."""
+    """Share a Food or Drink consumable (1-turn OOC social action) with a companion or NPC."""
     from mechanics.combat import is_in_combat
     from mechanics.world.presence.schedule_blocks import get_time_block_key
 
@@ -2183,7 +2183,11 @@ def apply_item_to_target(
             return True, f"🧴 **{item_name}** is ready — **{display_tgt}** is already dry (keepsake remains in pack)."
 
     # 1. Target: SELF
-    if target_type == "self" or target_name.lower() in ("yourself", "self", "me"):
+    if (
+        target_type == "self"
+        or target_name.lower() in ("yourself", "self", "me")
+        or (target_type == "player" and (target_user_id is None or int(target_user_id) == int(user_id)))
+    ):
         char = (db.get_character(user_id, session_id=eff_sid_use) if eff_sid_use else None) or db.get_character(user_id)
         if not char:
             return False, "❌ Character not found."
@@ -2352,40 +2356,9 @@ def apply_item_to_target(
             f"❤️ **{new_char['hp']}/{res_s['effective_max_hp']}** | 💙 **{new_char['mp']}/{res_s['effective_max_mp']}**"
         )
 
-    # 2. Target: OTHER PLAYER (Multiplayer)
-    elif target_type == "player" and target_user_id:
-        actor_char = (db.get_character(user_id, session_id=eff_sid_use) if eff_sid_use else None) or db.get_character(user_id)
-        target_char = (db.get_character(target_user_id, session_id=eff_sid_use) if eff_sid_use else None) or db.get_character(target_user_id)
-        if not target_char:
-            return False, f"❌ Player '{target_name}' not found."
-
-        gate_ok, gate_msg = _check_consumable_safety_gates(
-            item,
-            session=session,
-            actor_char=actor_char,
-            target_npc_or_char=target_char,
-            target_is_player=True,
-        )
-        if not gate_ok:
-            return False, gate_msg
-
-        _ok_p, fb_str, res_p = _apply_consumable_to_character(
-            actor_uid=user_id,
-            target_uid=int(target_user_id),
-            target_char=target_char,
-            item=item,
-            parsed=parsed,
-            session=session,
-            eff_sid_use=eff_sid_use,
-            deduct_from_actor=True,
-            actor_char=actor_char,
-        )
-        new_target = res_p["char"]
-        desc = f" ({fb_str})" if fb_str else ""
-        return True, (
-            f"✨ You used **{item_name}** on **{target_char['name']}**!{desc}\n"
-            f"❤️ **{new_target['hp']}/{res_p['effective_max_hp']}** | 💙 **{new_target['mp']}/{res_p['effective_max_mp']}**"
-        )
+    # 2. Target: OTHER PLAYER (rejected in solo sessions)
+    elif target_type == "player" and target_user_id is not None and int(target_user_id) != int(user_id):
+        return False, "❌ Target player is not in your session."
 
     # 3. Target: COMPANION / NPC
     elif target_type in ("companion", "npc", "contact"):

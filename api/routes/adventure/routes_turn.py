@@ -30,7 +30,6 @@ from ...deps import (
     manager,
     run_idempotent_mutation,
     serializable_action,
-    strip_personal_calendar_from_session,
 )
 from .in_flight import (
     _IN_FLIGHT_TURN_TASKS,
@@ -52,12 +51,6 @@ from .enrichment import (
 )
 
 router = APIRouter()
-
-
-def _is_multiplayer_session(sess: dict[str, Any] | None) -> bool:
-    if not isinstance(sess, dict):
-        return False
-    return int(sess.get("capacity") or 1) > 1 or str(sess.get("mode") or "solo").strip().lower() != "solo"
 
 
 async def _execute_action_locked(
@@ -209,7 +202,6 @@ async def _execute_action_locked_impl(
     if session.get("non_lethal_mode"):
         action["is_non_lethal"] = True
 
-    mode = session["mode"]
     is_started_fn = lambda: False
     flush_buffer = None
     safe_action = serializable_action(action)
@@ -226,9 +218,8 @@ async def _execute_action_locked_impl(
                 req.session_id,
                 eff_uid,
                 safe_action,
-                mode,
                 in_flight_entry=in_flight_entry,
-                eager_start=(mode != "sync"),
+                eager_start=True,
             )
 
         heartbeat_stop = asyncio.Event()
@@ -250,7 +241,7 @@ async def _execute_action_locked_impl(
         )
 
         try:
-            resolve_kwargs: dict[str, Any] = {"mode": mode, "stream_callback": stream_callback}
+            resolve_kwargs: dict[str, Any] = {"mode": "solo", "stream_callback": stream_callback}
             if getattr(req, "autosave_periodic", None) is not None and callable(
                 getattr(TurnService.resolve_action, "__call__", None)
             ):
@@ -279,24 +270,10 @@ async def _execute_action_locked_impl(
                     outcome=turn_response.outcome,
                     lead_char=dict(char) if char else None,
                     history=list((turn_response.session or {}).get("history", [])),
-                    mode=mode,
+                    mode="solo",
                     is_retry=False,
                 )
     except ValueError as e:
-        if str(e) == "waiting_for_party":
-            party = await adb(db.get_session_members, req.session_id)
-            fresh_wait_sess = await adb(db.get_session, req.session_id) or session
-            picks = fresh_wait_sess.get("pending_picks") or {}
-            locked_cnt = len(picks)
-            await manager.broadcast(req.session_id, {
-                "type": "PICK_LOCKED",
-                "user_id": eff_uid,
-                "character_name": char["name"],
-                "locked_picks": locked_cnt,
-                "total": len(party),
-                "waiting_count": max(0, len(party) - locked_cnt),
-            })
-            return {"status": "waiting_for_party", "locked_picks": locked_cnt, "total": len(party)}
         if broadcast_error or is_started_fn():
             _record_last_turn_error(req.session_id, str(e), turn_id=_turn_id)
             err_sess = await _load_error_session_snapshot(req.session_id, eff_uid)
@@ -370,30 +347,11 @@ async def _execute_action_locked_impl(
     if arrival_toast and isinstance(fresh_session, dict) and isinstance(fresh_session.get("calendar"), dict):
         fresh_session["calendar"] = {**fresh_session["calendar"], "arrival_toast": dict(arrival_toast)}
 
-    ws_session = fresh_session
-    if isinstance(raw_fresh_session, dict) and _is_multiplayer_session(raw_fresh_session):
-        if debug_reveal_all:
-            ws_session = await adb(
-                enrich_session_for_client,
-                dict(raw_fresh_session),
-                eff_uid,
-                read_only=True,
-                pre_agent_roster=pre_roster,
-                pre_healed=True,
-                include_personal_calendar=False,
-            )
-            if isinstance(ws_session, dict):
-                ws_session["in_flight_turn"] = None
-                if arrival_toast and isinstance(ws_session.get("calendar"), dict):
-                    ws_session["calendar"] = {**ws_session["calendar"], "arrival_toast": dict(arrival_toast)}
-        else:
-            ws_session = strip_personal_calendar_from_session(ws_session)
-
     msg_type = "STREAM_END" if is_started_fn() else "NEW_SCENE"
     with phase_timer.measure("ws_broadcast_ms"):
         await manager.broadcast(req.session_id, {
             "type": msg_type,
-            "session": ws_session,
+            "session": fresh_session,
             "last_action": safe_action,
             "xp_gained": turn_response.xp_gained,
             "levels_gained": turn_response.levels_gained,
@@ -539,10 +497,9 @@ async def execute_action(req: ActionRequest, request: Request = None):
                 eff_actor_uid,
                 **({"debug_reveal_all": True} if is_dbg_reveal else {}),
             )
-            _ws_rst = strip_personal_calendar_from_session(_enriched_rst) if _is_multiplayer_session(_rst_sess) else _enriched_rst
             await manager.broadcast(
                 req.session_id,
-                {"type": "NEW_SCENE", "session": serializable_action(_ws_rst)},
+                {"type": "NEW_SCENE", "session": serializable_action(_enriched_rst)},
             )
             return {
                 "status": "resolved",
@@ -633,10 +590,9 @@ async def execute_action(req: ActionRequest, request: Request = None):
                 eff_actor_uid,
                 **({"debug_reveal_all": True} if is_dbg_reveal else {}),
             )
-            _ws_des = strip_personal_calendar_from_session(_enriched_des) if _is_multiplayer_session(_des_sess) else _enriched_des
             await manager.broadcast(
                 req.session_id,
-                {"type": "NEW_SCENE", "session": serializable_action(_ws_des)},
+                {"type": "NEW_SCENE", "session": serializable_action(_enriched_des)},
             )
             return {
                 "status": "resolved",
@@ -718,19 +674,6 @@ async def execute_action(req: ActionRequest, request: Request = None):
                 raise HTTPException(status_code=400, detail="No action specified")
             if req.choice_index is not None and raw_choices and not (0 <= int(req.choice_index) < len(raw_choices)):
                 raise HTTPException(status_code=400, detail="Invalid choice index")
-
-            if session.get("mode") == "sync":
-                members = await adb(db.get_session_members, req.session_id) or []
-                picks = session.get("pending_picks") or {}
-                combined_keys = {str(k) for k in picks.keys()} | {str(eff_uid)}
-                if len(members) > 1 and len(combined_keys) < len(members):
-                    return await _execute_action_locked(
-                        req,
-                        request,
-                        broadcast_error=False,
-                        pre_locked=True,
-                        **({"debug_reveal_all": True} if is_dbg_reveal else {}),
-                    )
 
             turn_id = f"turn_{req.session_id}_{int(time.time() * 1000)}"
             preview_label = (req.custom_action_text or "").strip()
@@ -843,19 +786,7 @@ async def toggle_adventure_stealth(req: ToggleStealthRequest, request: Request =
             req.user_id,
             **({"debug_reveal_all": True} if is_dbg_reveal else {}),
         )
-        if _is_multiplayer_session(raw_fresh):
-            if is_dbg_reveal:
-                ws_fresh = await adb(
-                    enrich_session_for_client,
-                    dict(raw_fresh),
-                    req.user_id,
-                    read_only=True,
-                    include_personal_calendar=False,
-                )
-            else:
-                ws_fresh = strip_personal_calendar_from_session(fresh)
-        else:
-            ws_fresh = fresh
+        ws_fresh = fresh
 
         projected_st = project_stealth_state_for_user(session, req.user_id)
         badge_data = get_alert_badge_data(
@@ -905,19 +836,7 @@ async def toggle_adventure_non_lethal(req: ToggleNonLethalRequest, request: Requ
             req.user_id,
             **({"debug_reveal_all": True} if is_dbg_reveal else {}),
         )
-        if _is_multiplayer_session(raw_fresh):
-            if is_dbg_reveal:
-                ws_fresh = await adb(
-                    enrich_session_for_client,
-                    dict(raw_fresh),
-                    req.user_id,
-                    read_only=True,
-                    include_personal_calendar=False,
-                )
-            else:
-                ws_fresh = strip_personal_calendar_from_session(fresh)
-        else:
-            ws_fresh = fresh
+        ws_fresh = fresh
 
         await manager.broadcast(req.session_id, {
             "type": "SESSION_UPDATED",
@@ -977,7 +896,6 @@ async def _execute_retry_narration_locked(
                     req.session_id,
                     int(eff_uid or 0),
                     retry_action,
-                    str(session.get("mode") or "solo"),
                     in_flight_entry=in_flight_entry,
                     eager_start=False,
                 )
@@ -1024,7 +942,7 @@ async def _execute_retry_narration_locked(
                     outcome=turn_response.outcome,
                     lead_char=dict(actor_char) if actor_char else None,
                     history=list((turn_response.session or {}).get("history", [])),
-                    mode=session.get("mode"),
+                    mode="solo",
                     is_retry=True,
                 )
         except Exception as e:
@@ -1071,25 +989,10 @@ async def _execute_retry_narration_locked(
         if isinstance(enriched_session, dict):
             enriched_session["in_flight_turn"] = None
 
-        ws_session = enriched_session
-        if _is_multiplayer_session(updated_session):
-            if debug_reveal_all:
-                ws_session = await adb(
-                    enrich_session_for_client,
-                    updated_session,
-                    eff_uid,
-                    read_only=True,
-                    include_personal_calendar=False,
-                )
-                if isinstance(ws_session, dict):
-                    ws_session["in_flight_turn"] = None
-            else:
-                ws_session = strip_personal_calendar_from_session(ws_session)
-
         msg_type = "STREAM_END" if is_started_fn() else "NEW_SCENE"
         await manager.broadcast(req.session_id, {
             "type": msg_type,
-            "session": ws_session,
+            "session": enriched_session,
             "sync_timestamp": time.time(),
             **({"turn_id": _turn_id} if _turn_id else {}),
         })
@@ -1440,24 +1343,9 @@ async def _execute_opening_retry_locked(
         if isinstance(enriched_session, dict):
             enriched_session["in_flight_turn"] = None
 
-        ws_session = enriched_session
-        if _is_multiplayer_session(updated_session):
-            if debug_reveal_all:
-                ws_session = await adb(
-                    enrich_session_for_client,
-                    updated_session,
-                    eff_uid,
-                    read_only=True,
-                    include_personal_calendar=False,
-                )
-                if isinstance(ws_session, dict):
-                    ws_session["in_flight_turn"] = None
-            else:
-                ws_session = strip_personal_calendar_from_session(ws_session)
-
         await manager.broadcast(req.session_id, {
             "type": "NEW_SCENE",
-            "session": ws_session,
+            "session": enriched_session,
             "sync_timestamp": time.time(),
             **({"turn_id": _turn_id} if _turn_id else {}),
         })
@@ -1618,25 +1506,10 @@ async def cancel_in_flight_turn(req: CancelTurnRequest, request: Request = None)
         post_turn_count = int((fresh_session or {}).get("turn_count") or 0)
         already_committed = bool(had_active and fresh_session and post_turn_count > pre_turn_count)
 
-    ws_session = enriched_session
-    if fresh_session and _is_multiplayer_session(fresh_session):
-        if is_dbg_reveal:
-            ws_session = await adb(
-                enrich_session_for_client,
-                fresh_session,
-                eff_uid,
-                read_only=True,
-                include_personal_calendar=False,
-            )
-            if isinstance(ws_session, dict):
-                ws_session["in_flight_turn"] = None
-        else:
-            ws_session = strip_personal_calendar_from_session(ws_session)
-
     if already_committed:
         await manager.broadcast(req.session_id, {
             "type": "NEW_SCENE",
-            "session": ws_session,
+            "session": enriched_session,
             "sync_timestamp": time.time(),
             **({"turn_id": cancelled_turn_id} if cancelled_turn_id else {}),
         })
@@ -1650,7 +1523,7 @@ async def cancel_in_flight_turn(req: CancelTurnRequest, request: Request = None)
     await manager.broadcast(req.session_id, {
         "type": "TURN_CANCELLED",
         "session_id": req.session_id,
-        "session": ws_session,
+        "session": enriched_session,
         "sync_timestamp": time.time(),
         **({"turn_id": cancelled_turn_id} if cancelled_turn_id else {}),
     })

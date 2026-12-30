@@ -1,4 +1,4 @@
-"""Single-prefix starting prop builder and co-op grant helper for Living Starting Hooks."""
+"""Single-prefix starting prop builder for Living Starting Hooks."""
 from __future__ import annotations
 
 import copy
@@ -277,7 +277,7 @@ def grant_hook_starting_prop(
     *,
     scen_key: str = "",
 ) -> list[HookPropResult]:
-    """Grant a hook's starting prop using single-prefix envelopes and co-op rules.
+    """Grant a hook's starting prop using single-prefix envelopes.
 
     - `quick_belt`: `[CONSUMABLE_JSON]` (`item_type="consumable"`) to all valid party members.
     - `key_item`: `[ITEM_JSON]` (`item_type="Key Item"`) host-only (`party[0]`).

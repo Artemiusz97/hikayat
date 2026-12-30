@@ -357,6 +357,8 @@ def _project_real_weapon_profile(
     }
     if weapon_item.get("projectile_type"):
         wp["projectile_type"] = weapon_item["projectile_type"]
+    if weapon_item.get("projectile_damage") is not None:
+        wp["projectile_damage"] = int(weapon_item["projectile_damage"])
 
     conv_type = weapon_item.get("elem_convert_type") or weapon_item.get("element")
     conv_pct = weapon_item.get("elem_convert_pct")
@@ -371,10 +373,30 @@ def _project_real_weapon_profile(
     if locked_elem:
         _enforce_locked_element(wp, weapon_item, locked_elem)
 
+    raw_mult = float(weapon_item.get("multiplier", 1.0) or 1.0)
+    if wp["damage_model"] in ("draw_hybrid", "projectile_flat") and abs(raw_mult - 1.0) < 1e-6:
+        _q_tier_mult_map = {
+            "crude": 0.85,
+            "standard": 1.0,
+            "fine": 1.15,
+            "masterwork": 1.30,
+            "relic": 1.30,
+        }
+        q_scale = _q_tier_mult_map.get(str(weapon_item.get("quality_tier") or "standard").strip().lower(), 1.0)
+        raw_mult = q_scale
+        if isinstance(wp.get("attack_profiles"), dict):
+            for _prof in wp["attack_profiles"].values():
+                if (
+                    isinstance(_prof, dict)
+                    and str(_prof.get("damage_model") or wp["damage_model"]).strip().lower() in ("draw_hybrid", "projectile_flat")
+                    and abs(float(_prof.get("multiplier", 1.0) or 1.0) - 1.0) < 1e-6
+                ):
+                    _prof["multiplier"] = q_scale
+
     _normalize_weapon_bonuses(
         wp,
         target,
-        raw_multiplier=float(weapon_item.get("multiplier", 1.0) or 1.0),
+        raw_multiplier=raw_mult,
         raw_ap=float(weapon_item.get("armor_penetration", 0.0) or 0.0),
     )
     return wp
@@ -656,12 +678,32 @@ def extract_enemy_loot_candidates(dead_enemy: Mapping[str, Any]) -> dict[str, li
         consumables.append(copy.deepcopy(dict(item)))
 
     salvage: list[dict[str, Any]] = []
+    salv_genre = resolve_enemy_genre_family(str(dead_enemy.get("scenario") or dead_enemy.get("genre_family") or "fantasy"))
     for item in dead_enemy.get("salvage_drops") or ():
         if not isinstance(item, Mapping) or item.get("_consumed"):
             continue
-        if not str(item.get("name") or "").strip():
+        item_name = str(item.get("name") or "").strip()
+        if not item_name:
             continue
-        salvage.append(copy.deepcopy(dict(item)))
+        item_copy = copy.deepcopy(dict(item))
+        if (
+            str(item_copy.get("item_type") or "").strip().lower() == "consumable"
+            and not str(item_copy.get("effect") or "").strip()
+            and not str(item_copy.get("description") or "").strip()
+        ):
+            val_tier = int(item_copy.get("value_tier") or 1)
+            cons_tier = max(1, min(3, 4 - val_tier))
+            synth = synthesize_consumable(
+                "trail_ration",
+                tier=cons_tier,
+                genre=salv_genre,
+                name_override=item_name,
+                allow_secondary_roll=False,
+            )
+            item_copy["effect"] = synth.get("effect") or ""
+            item_copy["description"] = synth.get("description") or ""
+            item_copy.setdefault("slot_cost", 1)
+        salvage.append(item_copy)
 
     return {"equipment": equipment, "consumables": consumables, "salvage": salvage}
 
@@ -808,17 +850,29 @@ def synthesize_enemy_loadout(
                 archetype=armor_arch,
                 enchantment_theme=canon_locked,
                 rng=picker,
-            ) or {
-                "name": "Padded Jacket",
-                "item_type": "Armor",
-                "slot": "Armor",
-                "armor_type": "light",
-                "protection_types": ["physical"],
-                "dt_model": "additive_v2",
-                "base_dt": 2,
-                "base_magic_dt": 0,
-                "type_dt": {},
-            }
+            )
+            if armor_item is None:
+                from mechanics.items.equipment.metadata import build_equipment_effect_str
+
+                armor_meta_fb: dict[str, Any] = {
+                    "schema_version": 2,
+                    "name": "Padded Jacket",
+                    "item_type": "Armor",
+                    "slot": "Armor",
+                    "armor_type": "light",
+                    "protection_types": ["physical"],
+                    "dt_model": "additive_v2",
+                    "base_dt": 2,
+                    "base_magic_dt": 0,
+                    "type_dt": {},
+                    "quality_tier": q_tier,
+                    "enchantment_tier": "none",
+                }
+                armor_item = {
+                    **armor_meta_fb,
+                    "slot_cost": 1,
+                    "effect": build_equipment_effect_str(armor_meta_fb),
+                }
             equipped_items["armor"] = armor_item
             armor_profile = _project_real_armor_profile(armor_item, shield_item, target)
 

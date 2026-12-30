@@ -166,8 +166,6 @@
     "critical_failure": "Kritischer Fehlschlag",
     "free_action": "Freie Aktion",
     "resolved": "Abgeschlossen",
-    "waiting_party": "Warte auf Gruppenmitglieder...",
-    "locked_in": "Eingeloggt",
     "submitting": "Runde wird berechnet...",
     "charging_skill": "LÄDT AUF",
     "stagger_label": "Taumel",
@@ -957,7 +955,8 @@
     "immunities_label": "Immunitäten",
     "veiled_appearance_fallback": "Eine unauffällige Fassade, die eine unbestätigte Silhouette verbirgt.",
     "veiled_sighted_hint": "Identität verschleiert. Scanne im Kampf, bestätige Hinweise oder sichere diese Anomalie, um ihren wahren Namen, ihre Herkunft und ihre Elemente aufzudecken.",
-    "hostile_factions_view": "Feindliche Fraktionen"
+    "hostile_factions_view": "Feindliche Fraktionen",
+    "classification_rules_aria": "Klassifizierungsdetails"
   },
   "scene": {
     "title": "Szene & Welt",
@@ -1557,14 +1556,9 @@
     "chronicles_console": "Lebendige Chroniken · Interaktives RPG",
     "guest": "Gast",
     "start_adventure": "Ins Abenteuer aufbrechen",
-    "join_lobby": "Gemeinsamer Lobby beitreten",
     "create_character": "Neuer Charakter",
     "continue_adventure": "Abenteuer fortsetzen",
     "active_sessions": "Aktive Abenteuer",
-    "lobbies": "Öffentliche Lobbys",
-    "no_lobbies": "Keine aktiven Lobbys",
-    "join": "Beitreten",
-    "invite_code_placeholder": "Einladungscode...",
     "characters": "Deine Charaktere",
     "adventures": "Abenteuer",
     "select_hero": "Aktiver Charakter",
@@ -1592,7 +1586,6 @@
     "welcome_title": "Beginne deine Chronik",
     "confirm_end_session": "Möchtest du diese Sitzung wirklich beenden? Dein Fortschritt ist bis zum letzten Zug gespeichert.",
     "adventures_and_saves": "Abenteuer & Speicherstände",
-    "multiplayer": "Mehrspieler",
     "no_active_character": "Kein Charakter ausgewählt",
     "slots_full_hint": "Alle 6 Plätze sind belegt — öffne Abenteuer & Speicherstände, um fortzufahren oder einen Platz freizugeben.",
     "confirm_end_session_title": "Abenteuersitzung beenden?",
@@ -1702,17 +1695,13 @@
     "phone_sending_dm": "Telefonnachricht wird gesendet..."
   },
   "party": {
-    "roster": "Gruppenübersicht",
-    "members": "Mitglieder",
-    "share_link": "Link teilen",
-    "copied_link": "Link kopiert!",
-    "empty_slot": "Leerer Gefährtenplatz",
-    "chat": "Gruppenchat",
-    "chat_placeholder_empty": "Taktiken abstimmen oder in Echtzeit mit deiner Gruppe sprechen...",
-    "message_placeholder": "Nachricht an Gruppe...",
-    "copy_invite_tooltip": "Freigabelink und Einladungscode für Freunde kopieren",
-    "send_chat_tooltip": "Gruppenchat senden",
-    "chat_too_long": "Die Nachricht darf {{max}} Zeichen nicht überschreiten."
+    "companions": "Begleiter",
+    "no_companions": "Du reist allein. Rekrutiere Verbündete, die du auf deiner Reise triffst.",
+    "companion_default": "Begleiter",
+    "allied_companion": "Verbündeter Begleiter",
+    "npc_badge": "Verbündeter",
+    "dismiss": "Entlassen",
+    "dismiss_tooltip": "Begleiter entlassen"
   },
   "saves": {
     "title": "Chronik-Speicherpunkte",
@@ -1809,7 +1798,7 @@
     "username_label": "Benutzername",
     "username_placeholder": "Benutzernamen eingeben...",
     "display_name_label": "Anzeigename (Optional)",
-    "display_name_optional_placeholder": "So sehen dich andere Gruppenmitglieder...",
+    "display_name_optional_placeholder": "Dein Anzeigename...",
     "password_label": "Passwort",
     "password_placeholder": "Passwort eingeben...",
     "new_password_placeholder": "Mindestens 4 Zeichen...",
@@ -1819,7 +1808,6 @@
     "create_account_btn": "Konto erstellen",
     "guest_name_placeholder": "Dein Abenteurername (optional)...",
     "guest_hint": "Direkt loslegen — du kannst dein Gastprofil jederzeit in den Einstellungen zu einem vollwertigen Konto aufwerten.",
-    "pending_invite_notice": "Koop-Einladung ({{code}}) vorgemerkt — melde dich an oder fahre als Gast fort, um beizutreten.",
     "show_password": "Passwort anzeigen",
     "hide_password": "Passwort verbergen",
     "register_failed": "Konto konnte nicht erstellt werden. Bitte überprüfe deine Eingaben.",
@@ -1874,27 +1862,11 @@
     "class_and_loadout": "Klasse & Profession",
     "starting_weapon": "Startwaffe",
     "free_stats": "Attribute",
-    "select_adventure_mode": "Abenteuermodus wählen",
-    "invite_friends": "Freunde einladen (Geräteübergreifender Link)",
-    "invite_friends_desc": "Teile diesen öffentlichen Link, damit jeder deinem Abenteuer beitreten kann!",
     "next_step": "Nächster Schritt",
     "switch_to_class_rec": "Zu {{className}}-Empfehlung wechseln",
-    "mode_solo": "Solo-Abenteuer",
-    "mode_solo_desc": "Spiele allein, offline oder online.",
-    "mode_turn": "Mehrspieler (Rundenbasiert)",
-    "mode_turn_desc": "Spiele abwechselnd mit Freunden.",
-    "mode_sync": "Mehrspieler (Echtzeit)",
-    "mode_sync_desc": "Chaotische Aktionen gleichzeitig.",
-    "visibility_title": "Sichtbarkeit der Sitzung",
-    "visibility_private": "Nur auf Einladung",
-    "visibility_private_desc": "Nur Spieler mit deinem Einladungslink oder Code können beitreten.",
-    "visibility_public": "Öffentliche Lobby",
-    "visibility_public_desc": "Im öffentlichen Mehrspieler-Browser für alle auf diesem Server sichtbar.",
-    "invite_ready_hint": "Ein eigener Einladungslink wird erstellt, sobald dein Abenteuer beginnt.",
     "step_nav_aria": "Aufbruchsschritte",
     "step_1_pill": "1. Welt & Einstieg",
-    "step_2_pill": "2. Build & Ausrüstung",
-    "step_3_pill": "3. Modus & Start",
+    "step_2_pill": "2. Build & Start",
     "starting_hook_title": "Einstiegsszene",
     "hook_filter_all": "Alle",
     "hook_filter_hub": "Offener Hub",
@@ -2553,7 +2525,6 @@
     "confirm_sleep": "Schlafen · {{duration}}",
     "confirm": "Bestätigen",
     "cancel": "Abbrechen",
-    "multiplayer_note": "Gruppensitzung · Beantragt einen Gruppenzeitsprung.",
     "warning": "Warnung:",
     "temporal_stasis_banner": "Zeitstasis — die Zeit außerhalb steht still, während du ruhst.",
     "time_scale_note": "Reichs-Zeitskala {{scale}}× — äußere Uhr rückt vor auf {{time}}.",
@@ -2588,7 +2559,6 @@
     "companion_tag": "Gefährte",
     "group_party": "Gruppenmitglieder",
     "group_npcs": "Anwesende NPCs",
-    "backpack_full": "Der Rucksack von {{name}} ist voll ({{used}}/{{cap}} Plätze). Übergabe blockiert.",
     "confirm_quest_item": "Dies ist ein Schlüssel-/Questgegenstand. Übergabe bestätigen.",
     "no_recipients": "Keine Verbündeten oder NSCs in der Nähe verfügbar",
     "no_items": "Keine verschenkbaren Gegenstände im Rucksack"
@@ -3214,7 +3184,17 @@
     "seasonal_tastes_header": "Saisonale Vorlieben",
     "energy_prefix": "Energie",
     "vibe_prefix": "Stimmung",
-    "borrowed_turns_remaining": "Noch {{count}} Züge"
+    "borrowed_turns_remaining": "Noch {{count}} Züge",
+    "wardrobe_worn": "Getragen",
+    "wardrobe_kits": {
+      "sport": "Sport",
+      "swim": "Badekleidung",
+      "bath": "Bad",
+      "dojo": "Dojo",
+      "tactical": "Taktisch",
+      "secret_faction": "Fraktionskleidung"
+    },
+    "routine_help_aria": "Freischaltregeln für Tagesablauf"
   },
   "contracts": {
     "nav_label": "Pakte",
@@ -3394,7 +3374,7 @@
     "upgrading": "Wird aufgewertet...",
     "upgrade_success": "Konto aufgewertet! Alle deine Charaktere und Speicherstände bleiben erhalten.",
     "display_name_title": "Anzeigename",
-    "display_name_desc": "Wird anderen Spielern in Koop-Gruppen und öffentlichen Lobbys angezeigt.",
+    "display_name_desc": "Wird in deinem Profil und exportierten Chroniken angezeigt.",
     "display_name_saved": "Anzeigename aktualisiert.",
     "password_title": "Passwort ändern",
     "password_desc": "Beim Ändern des Passworts wird das Token dieses Browsers erneuert und ältere Sitzungen werden abgemeldet.",
@@ -3424,38 +3404,8 @@
     "cta": "Fortschritt sichern",
     "cta_full": "Fortschritt sichern / Konto erstellen"
   },
-  "coop": {
-    "invite_code": "Einladung",
-    "copy_invite_link": "Einladungslink kopieren",
-    "invite_copied": "Einladungslink kopiert!",
-    "regenerate_invite": "Neu generieren",
-    "regenerate_confirm_title": "Einladungslink neu generieren?",
-    "regenerate_confirm_msg": "Dies erzeugt einen neuen Einladungscode und macht alte Links für neue Spieler ungültig.",
-    "regenerate_success": "Neuer Einladungslink erstellt.",
-    "visibility_public": "Öffentlich",
-    "visibility_private": "Nur auf Einladung",
-    "host_badge": "Host",
-    "kick": "Entfernen",
-    "kick_confirm_title": "Gruppenmitglied entfernen?",
-    "kick_confirm_msg": "{{name}} aus der Koop-Sitzung entfernen?",
-    "kicked_notice": "Du wurdest vom Host aus der Koop-Sitzung entfernt.",
-    "leave_coop": "Koop-Gruppe verlassen",
-    "leave_confirm_title": "Koop-Gruppe verlassen?",
-    "leave_confirm_msg": "Diese Koop-Gruppe verlassen und zum Dashboard zurückkehren?",
-    "leave_host_confirm_msg": "Diese Koop-Sitzung verlassen? Die Host-Rolle geht automatisch an ein anderes Mitglied über.",
-    "left_notice": "Du hast das Koop-Abenteuer verlassen.",
-    "pending_join_banner": "Koop-Einladung ({{code}}) bereit — erstelle einen Charakter, um automatisch beizutreten.",
-    "pending_join_joining": "Trete Koop-Abenteuer ({{code}}) bei...",
-    "pending_join_create_cta": "Charakter erstellen",
-    "join_error_full": "Diese Abenteuersitzung ist bereits voll.",
-    "join_error_invalid": "Dieser Einladungslink oder Code ist ungültig oder nicht mehr aktiv.",
-    "join_error_forbidden": "Beitritt zu dieser Abenteuersitzung nicht möglich.",
-    "join_error_generic": "Konnte dem Abenteuer nicht beitreten.",
-    "action_failed": "Gruppenaktion konnte nicht ausgeführt werden."
-  },
   "tab_notify": {
-    "turn_ready": "✦ Zug bereit — Hikayat",
-    "your_turn": "✦ Du bist dran! — Hikayat"
+    "turn_ready": "✦ Zug bereit — Hikayat"
   },
   "lens": {
     "bar_label": "Aktionsfilter",
@@ -3632,7 +3582,7 @@
   "notifications": {
     "section_title": "Hintergrund-Hinweise & Offline-Cache",
     "enable_label": "Benachrichtigungen im Hintergrund-Tab",
-    "enable_desc": "Zeigt nur dann eine Desktop-Meldung, wenn ein anderer Tab aktiv ist und dein Zug oder eine DM eintrifft.",
+    "enable_desc": "Zeigt nur dann eine Desktop-Meldung, wenn ein anderer Tab aktiv ist und deine Szene fertig ist oder eine DM eintrifft.",
     "previews_label": "Benachrichtigungsvorschau anzeigen",
     "previews_desc": "Wenn deaktiviert (für Datenschutz empfohlen), enthalten Meldungen nur spoilerfreie Standardtexte.",
     "perm_granted": "Erlaubt",
@@ -3640,10 +3590,7 @@
     "perm_default": "Fragen",
     "perm_unsupported": "Nicht unterstützt",
     "turn_ready_generic": "Deine Szene ist bereit",
-    "your_turn_generic": "Du bist im Koop am Zug",
-    "coop_update_generic": "Neue Aktivität in deiner Koop-Chronik",
-    "new_dm_generic": "Neue Nachricht in deiner Chronik",
-    "party_chat_generic": "Neue Gruppenchat-Nachricht"
+    "new_dm_generic": "Neue Nachricht in deiner Chronik"
   },
   "offline": {
     "banner_text": "Offline — Server nicht erreichbar",
@@ -4867,7 +4814,8 @@
       "formidable": "Ehrfurchtgebietend",
       "legendary": "Legendär",
       "mythic": "Mythisch"
-    }
+    },
+    "unlock_info_aria": "Regeln zur Attributaufdeckung"
   },
   "bestiary": {
     "tab_bestiary": "Bestiarium",

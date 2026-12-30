@@ -1926,17 +1926,18 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
 
         # Restore session with fresh ID, timestamp, and active status
         now = time.time()
-        to = sess_dict.get("turn_order")
-        if isinstance(to, str):
-            try:
-                to = json.loads(to)
-            except (json.JSONDecodeError, TypeError, ValueError):
-                to = [user_id]
-        if not to or user_id not in to:
-            to = [user_id]
-
         sess_data = dict(sess_dict)
         sess_data.pop("id", None)
+        for _legacy_col in (
+            "mode",
+            "capacity",
+            "turn_order",
+            "current_turn_index",
+            "pending_picks_json",
+            "invite_code",
+            "is_public",
+        ):
+            sess_data.pop(_legacy_col, None)
         old_session_id = sess_dict.get("id")
         if sess_data.get("world_seed") is None and old_session_id is not None:
             try:
@@ -1947,8 +1948,6 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
                 pass
         sess_data["character_id"] = char_id
         sess_data.setdefault("schema_epoch", 1)
-        sess_data.setdefault("mode", "solo")
-        sess_data.setdefault("capacity", 1)
         if "turn_count" not in sess_data or sess_data.get("turn_count") is None:
             raw_hist = sess_data.get("history_json") or "[]"
             try:
@@ -1964,7 +1963,6 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
         sess_data["status"] = "active"
         sess_data["created_at"] = now
         sess_data["updated_at"] = now
-        sess_data["turn_order"] = json.dumps(to)
 
         # Sanitize mid-combat ephemeral constructs and summons on load
         try:
@@ -2021,6 +2019,21 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
                 cand_val = popped_val if isinstance(popped_val, list) and popped_val else sess_dict.get(anom_key)
                 if isinstance(cand_val, list) and cand_val:
                     legacy_anom_patch[anom_key] = cand_val
+        raw_fs_map = ex_obj.get("_bestiary_first_sightings")
+        if isinstance(raw_fs_map, dict) and raw_fs_map:
+            old_host_uid = sess_dict.get("host_user_id")
+            remapped_fs: dict[str, Any] = {}
+            for fs_k, fs_v in raw_fs_map.items():
+                key_str = str(fs_k or "")
+                if ":" in key_str:
+                    prefix_uid, sp_suffix = key_str.split(":", 1)
+                    if is_imported_bundle or (old_host_uid is not None and prefix_uid == str(old_host_uid)):
+                        remapped_fs[f"{user_id}:{sp_suffix}"] = fs_v
+                    else:
+                        remapped_fs[key_str] = fs_v
+                else:
+                    remapped_fs[key_str] = fs_v
+            ex_obj["_bestiary_first_sightings"] = remapped_fs
         sess_data["extra_json"] = ex_obj
 
         legacy_phys_patch: dict | None = None
@@ -2063,17 +2076,8 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
             old_user_id=sess_dict.get("host_user_id"),
             new_user_id=user_id,
             is_imported=is_imported_bundle,
-            is_solo=(
-                int(sess_data.get("capacity") or 1) <= 1
-                and str(sess_data.get("mode") or "solo").strip().lower() == "solo"
-            ),
+            is_solo=True,
         )
-        sess_data["is_public"] = 0
-        is_coop_save = (
-            int(sess_data.get("capacity") or 1) > 1
-            or str(sess_data.get("mode") or "solo").strip().lower() != "solo"
-        )
-        sess_data["invite_code"] = db.generate_unique_invite_code(conn) if is_coop_save else ""
         raw_load_verb = sess_data.get("verbosity")
         sess_data["narrative_pacing"] = normalize_narrative_pacing(
             sess_data.get("narrative_pacing"), verbosity=raw_load_verb
@@ -2092,12 +2096,6 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
         col_str = ",".join(cols)
         cur = conn.execute(f"INSERT INTO sessions ({col_str}) VALUES ({placeholders})", list(sess_data.values()))
         new_session_id = cur.lastrowid
-
-        # Register session_members
-        conn.execute(
-            "INSERT OR IGNORE INTO session_members (session_id, user_id, joined_at) VALUES (?, ?, ?)",
-            (new_session_id, user_id, now)
-        )
 
         # Restore session child tables in declarative registry load_tier order
         load_specs = get_load_specs()
@@ -2406,7 +2404,23 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
         restored_arch = char_state.get("combat_archetype")
         restored_med = char_state.get("ability_medium")
         raw_prog = char_state["skill_progress"] if "skill_progress" in char_state else char.get("skill_progress", "{}")
-        prog_val = json.dumps(raw_prog) if isinstance(raw_prog, (list, dict)) else str(raw_prog or "{}")
+        live_raw_prog = char.get("skill_progress", "{}")
+        try:
+            loaded_prog_dict = json.loads(raw_prog) if isinstance(raw_prog, str) and raw_prog.strip() else (dict(raw_prog) if isinstance(raw_prog, dict) else {})
+        except (json.JSONDecodeError, TypeError, ValueError):
+            loaded_prog_dict = {}
+        try:
+            live_prog_dict = json.loads(live_raw_prog) if isinstance(live_raw_prog, str) and live_raw_prog.strip() else (dict(live_raw_prog) if isinstance(live_raw_prog, dict) else {})
+        except (json.JSONDecodeError, TypeError, ValueError):
+            live_prog_dict = {}
+        if isinstance(loaded_prog_dict, dict) and isinstance(live_prog_dict, dict):
+            live_respec = int(live_prog_dict.get("respec_count") or 0)
+            loaded_respec = int(loaded_prog_dict.get("respec_count") or 0)
+            if live_respec > loaded_respec:
+                loaded_prog_dict["respec_count"] = live_respec
+            prog_val = json.dumps(loaded_prog_dict)
+        else:
+            prog_val = json.dumps(raw_prog) if isinstance(raw_prog, (list, dict)) else str(raw_prog or "{}")
         raw_spells = char_state["learned_spells"] if "learned_spells" in char_state else char.get("learned_spells", "[]")
         spells_val = json.dumps(raw_spells) if isinstance(raw_spells, (list, dict)) else str(raw_spells or "[]")
         max_hp_cap = _clamp_loaded_int(char.get("max_hp"), min_val=1, max_val=_MAX_IMPORT_VITAL, fallback=100)
@@ -3356,9 +3370,16 @@ def _scrub_snapshot_for_export(snapshot: dict[str, Any]) -> dict[str, Any]:
         sess["host_user_id"] = None
         if "user_id" in sess:
             sess["user_id"] = None
-        sess["turn_order"] = "[]"
-        sess["invite_code"] = ""
-        sess["is_public"] = 0
+        for _legacy_col in (
+            "mode",
+            "capacity",
+            "turn_order",
+            "current_turn_index",
+            "pending_picks_json",
+            "invite_code",
+            "is_public",
+        ):
+            sess.pop(_legacy_col, None)
         sess["season_length"] = normalize_season_length(sess.get("season_length"))
         raw_cal_export = (
             sess.get("calendar_state_json")
@@ -3693,9 +3714,16 @@ def import_adventure_save_bundle(
     orig_import_uid = sess_copy.get("host_user_id")
     orig_import_cid = sess_copy.get("character_id")
     sess_copy["host_user_id"] = int(user_id)
-    sess_copy["turn_order"] = json.dumps([int(user_id)])
-    sess_copy["invite_code"] = ""
-    sess_copy["is_public"] = 0
+    for _legacy_col in (
+        "mode",
+        "capacity",
+        "turn_order",
+        "current_turn_index",
+        "pending_picks_json",
+        "invite_code",
+        "is_public",
+    ):
+        sess_copy.pop(_legacy_col, None)
     sess_copy["season_length"] = normalize_season_length(sess_copy.get("season_length"))
     raw_cal_import = (
         sess_copy.get("calendar_state_json")
@@ -3873,10 +3901,7 @@ def import_adventure_save_bundle(
             old_user_id=orig_import_uid,
             new_user_id=user_id,
             is_imported=True,
-            is_solo=(
-                int(sess_copy.get("capacity") or 1) <= 1
-                and str(sess_copy.get("mode") or "solo").strip().lower() == "solo"
-            ),
+            is_solo=True,
         )
         total_manual = conn.execute(
             "SELECT COUNT(*) as cnt FROM adventure_saves WHERE character_id = ? AND LOWER(slot_name) NOT LIKE 'autosave:%'",

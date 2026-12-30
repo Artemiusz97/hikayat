@@ -1260,10 +1260,11 @@ def resolve_quest_optional_objective(
 
     sess = db.get_session(session_id) or {}
     eff_turn = int(turn_number if turn_number is not None else db.infer_session_turn(sess))
+    _qtr_owner = db.get_session_owner_id(session_id)
     uids = list(
         party_user_ids
         or ([int(user_id)] if user_id else [])
-        or (db.get_session_members(session_id) or [])
+        or ([_qtr_owner] if _qtr_owner else [])
     )
     prev_leads = [copy.deepcopy(l) for l in (dossier.get("leads_graph") or [])]
     leads = [copy.deepcopy(l) for l in prev_leads]
@@ -2075,7 +2076,8 @@ def resolve_quest_combat_outcome(
 
     sess = db.get_session(session_id) or {}
     eff_turn = int(turn_number if turn_number is not None else db.infer_session_turn(sess))
-    uids = list(party_user_ids or db.get_session_members(session_id) or [])
+    _cbt_owner = db.get_session_owner_id(session_id)
+    uids = list(party_user_ids or ([_cbt_owner] if _cbt_owner else []))
     climax = dict(dossier.get("climax_spec") or {})
     leads = [dict(l) for l in (dossier.get("leads_graph") or [])]
 
@@ -2590,7 +2592,8 @@ def evaluate_intimate_liaison_turn(
     int_spec = dict(climax.get("intimacy_spec") or {})
     target_npc = str(int_spec.get("target_npc") or (dossier.get("cast_bindings") or {}).get("target", {}).get("name") or "")
     venue = str(climax.get("location") or sess.get("current_location") or "Private Quarters")
-    uids = [int(user_id)] if user_id else (db.get_session_members(session_id) or [])
+    _int_owner = db.get_session_owner_id(session_id)
+    uids = [int(user_id)] if user_id else ([_int_owner] if _int_owner else [])
 
     if forced_non_consent:
         apply_quest_failure_consequences(session_id, q, uids, reason="non_consensual_violation", session=sess)

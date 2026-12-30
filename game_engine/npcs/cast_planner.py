@@ -219,7 +219,7 @@ def plan_pre_turn(
     7. Idle turn timeouts (3-turn non-involving rule)
     """
     history = session.get("history") or []
-    current_turn_index = len(history) if history else int(session.get("current_turn_index") or 0)
+    current_turn_index = len(history) if history else int(session.get("turn_count") or 0)
     cast_state = get_cast_state(session)
     disengaged_at_turn = cast_state.setdefault("disengaged_at_turn", {})
     idle_turns = cast_state.setdefault("idle_turns", {})
@@ -1159,7 +1159,7 @@ def apply_cast_events(
         return plan, []
 
     history = session.get("history") or []
-    current_turn_index = len(history) if history else int(session.get("current_turn_index") or 0)
+    current_turn_index = len(history) if history else int(session.get("turn_count") or 0)
     cast_state = get_cast_state(session)
     disengaged_at_turn = cast_state.get("disengaged_at_turn", {})
 

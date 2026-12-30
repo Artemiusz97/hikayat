@@ -25,7 +25,7 @@ def infer_session_turn(session: Optional[dict[str, Any]]) -> int:
                 return max(1, len(parsed) + 1)
         except (TypeError, ValueError, json.JSONDecodeError):
             pass
-    return max(1, int(session.get("current_turn_index") or 0) + 1)
+    return 1
 
 
 def _deserialize_world_event_row(row_dict: dict[str, Any]) -> dict[str, Any]:
@@ -612,19 +612,13 @@ def resolve_world_event(
                 ).fetchone()
                 if q_row and q_row["status"] == "Active":
                     active_linked_qid = linked_qid
-                    m_rows = conn.execute(
-                        "SELECT user_id FROM session_members WHERE session_id = ? ORDER BY joined_at ASC",
+                    s_row = conn.execute(
+                        "SELECT host_user_id FROM sessions WHERE id = ?",
                         (session_id,),
-                    ).fetchall()
-                    party_uids = [int(r["user_id"]) for r in m_rows if r["user_id"]]
-                    if not party_uids:
-                        s_row = conn.execute(
-                            "SELECT host_user_id FROM sessions WHERE id = ?",
-                            (session_id,),
-                        ).fetchone()
-                        if s_row and s_row["host_user_id"]:
-                            party_uids = [int(s_row["host_user_id"])]
-                    if not party_uids:
+                    ).fetchone()
+                    if s_row and s_row["host_user_id"]:
+                        party_uids = [int(s_row["host_user_id"])]
+                    else:
                         c_rows = conn.execute("SELECT user_id FROM characters ORDER BY user_id ASC LIMIT 1").fetchall()
                         party_uids = [int(r["user_id"]) for r in c_rows if r["user_id"]] or [1]
 

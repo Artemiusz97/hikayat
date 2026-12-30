@@ -88,7 +88,7 @@ def resolve_pre_turn_factions_and_etiquette(
 
             # 2. Deterministic Faction Discovery & Milestone Endorsements from Contact Interactions
             for npc_name, aff_delta in affinity_deltas.items():
-                c_row = db.get_contact(session_id, npc_name, first_char_id) or db.get_contact(session_id, npc_name.lower().replace(" ", "_"))
+                c_row = db.get_contact(session_id, npc_name, first_char_id, resolve_relations=False) or db.get_contact(session_id, npc_name.lower().replace(" ", "_"), resolve_relations=False)
                 if not c_row:
                     continue
                 b_info = c_row.get("basic_info") or {}
@@ -200,7 +200,7 @@ def resolve_pre_turn_factions_and_etiquette(
                 _etq_cache["factions"] = list(session.get("_cached_factions") or (db.get_factions(session_id) or []))
                 _etq_cache["lore"] = list((db.get_lorebook(session_id) or {}).get("person") or [])
                 _c_map: Dict[str, Dict[str, Any]] = {}
-                for _c_r in (db.get_contacts(session_id, character_id=first_char_id) or []):
+                for _c_r in (db.get_contacts(session_id, character_id=first_char_id, resolve_relations=False, ensure_scene=False) or []):
                     if isinstance(_c_r, dict):
                         for _ck in (_c_r.get("name"), _c_r.get("npc_id")):
                             if _ck:

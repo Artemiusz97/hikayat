@@ -560,6 +560,314 @@ def get_actor_garments(session_id: int, actor_key: str, conn: Optional[sqlite3.C
     return matched
 
 
+def _exec_batch_actor_upserts(c: sqlite3.Connection, actor_rows: list[tuple[Any, ...]]) -> None:
+    if not actor_rows:
+        return
+    for idx in range(0, len(actor_rows), 30):
+        chunk = actor_rows[idx : idx + 30]
+        placeholders = ", ".join("(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" for _ in chunk)
+        flat_params = [v for row_t in chunk for v in row_t]
+        c.execute(
+            f"""
+            INSERT INTO actor_physical_states (
+                session_id, actor_name, canonical_key, actor_type, posture, posture_qualifier,
+                relative_target, relative_relation, holding, stance, tether_type, tether_partner,
+                composure, is_wet, is_bloodied, climax_count, in_refractory, canonical_outfit_json,
+                active_outfit_preset, wardrobe_meta_json, created_at, updated_at
+            ) VALUES {placeholders}
+            ON CONFLICT(session_id, canonical_key) DO UPDATE SET
+                actor_name=excluded.actor_name,
+                actor_type=excluded.actor_type,
+                posture=excluded.posture,
+                posture_qualifier=excluded.posture_qualifier,
+                relative_target=excluded.relative_target,
+                relative_relation=excluded.relative_relation,
+                holding=excluded.holding,
+                stance=excluded.stance,
+                tether_type=excluded.tether_type,
+                tether_partner=excluded.tether_partner,
+                composure=excluded.composure,
+                is_wet=excluded.is_wet,
+                is_bloodied=excluded.is_bloodied,
+                climax_count=excluded.climax_count,
+                in_refractory=excluded.in_refractory,
+                canonical_outfit_json=excluded.canonical_outfit_json,
+                active_outfit_preset=excluded.active_outfit_preset,
+                wardrobe_meta_json=excluded.wardrobe_meta_json,
+                updated_at=excluded.updated_at
+            """,
+            flat_params,
+        )
+
+
+def _exec_batch_garment_upserts(c: sqlite3.Connection, garment_rows: list[tuple[Any, ...]]) -> None:
+    if not garment_rows:
+        return
+    for idx in range(0, len(garment_rows), 100):
+        chunk = garment_rows[idx : idx + 100]
+        placeholders = ", ".join("(?, ?, ?, ?, ?, ?, ?)" for _ in chunk)
+        flat_params = [v for row_t in chunk for v in row_t]
+        c.execute(
+            f"""
+            INSERT INTO actor_garments (
+                session_id, actor_key, slot, state, item_name, layer_depth, updated_at
+            ) VALUES {placeholders}
+            ON CONFLICT(session_id, actor_key, slot) DO UPDATE SET
+                state=excluded.state,
+                item_name=excluded.item_name,
+                layer_depth=excluded.layer_depth,
+                updated_at=excluded.updated_at
+            """,
+            flat_params,
+        )
+
+
+def _prepare_actor_physical_state_writes(
+    c: sqlite3.Connection,
+    session_id: int,
+    actor_name: str,
+    state_data: Dict[str, Any],
+    garments: Optional[Dict[str, Any]] = None,
+    *,
+    now: float,
+    preloaded_existing_row: Optional[Dict[str, Any]] = None,
+    preloaded_existing_garments: Optional[Dict[str, Dict[str, Any]]] = None,
+    existing_loaded: bool = False,
+    skip_if_unchanged: bool = False,
+) -> tuple[Optional[tuple[Any, ...]], list[tuple[Any, ...]]]:
+    """Computes pending `(actor_row_or_None, garment_rows)` for normalized physical state upsert."""
+    state_data = state_data if isinstance(state_data, dict) else {}
+    c_key = canonical_actor_key(actor_name)
+    if existing_loaded:
+        ex = dict(preloaded_existing_row) if isinstance(preloaded_existing_row, dict) else {}
+    else:
+        existing_row = c.execute(
+            "SELECT * FROM actor_physical_states WHERE session_id=? AND canonical_key=?",
+            (session_id, c_key),
+        ).fetchone()
+        ex = dict(existing_row) if existing_row else {}
+
+    actor_type = state_data.get("actor_type") or ex.get("actor_type")
+    if not actor_type:
+        if c_key == "player":
+            actor_type = "player"
+        else:
+            import db as _db_phys
+            p_names_key = ("session_player_char_names", int(session_id))
+            hit_pn, cached_pn = _db_phys.uow_cache_get(p_names_key, conn=c)
+            if hit_pn and isinstance(cached_pn, (frozenset, set)):
+                p_names = cached_pn
+            else:
+                p_rows = c.execute(
+                    """SELECT LOWER(ch.name) FROM characters ch
+                       JOIN sessions s ON (s.character_id = ch.id OR ch.active_session_id = s.id OR s.host_user_id = ch.user_id)
+                       WHERE s.id = ?""",
+                    (session_id,),
+                ).fetchall()
+                p_names = frozenset(str(r[0] or "").strip() for r in p_rows if r and r[0])
+                _db_phys.uow_cache_set(p_names_key, p_names, conn=c)
+            actor_type = "player" if str(actor_name).strip().lower() in p_names else "npc"
+
+    posture = state_data["posture"] if "posture" in state_data and state_data["posture"] is not None else ex.get("posture", "standing")
+    posture_qualifier = (
+        state_data["posture_qualifier"]
+        if "posture_qualifier" in state_data and state_data["posture_qualifier"] is not None
+        else ex.get("posture_qualifier", "")
+    )
+    if "relative_target" in state_data or "relative_position" in state_data:
+        relative_target = state_data.get("relative_target") or state_data.get("relative_position") or ""
+    else:
+        relative_target = ex.get("relative_target", "")
+    relative_relation = (
+        state_data["relative_relation"]
+        if "relative_relation" in state_data and state_data["relative_relation"] is not None
+        else ex.get("relative_relation", "")
+    )
+    holding = state_data["holding"] if "holding" in state_data and state_data["holding"] is not None else ex.get("holding", "Empty hands")
+    stance = state_data["stance"] if "stance" in state_data and state_data["stance"] is not None else ex.get("stance", "Neutral")
+
+    if "tether_type" in state_data or "tether" in state_data:
+        raw_tether = str(state_data.get("tether") or state_data.get("tether_partner") or "")
+        tether_type = state_data.get("tether_type") or (
+            "restrained" if any(k in raw_tether.lower() for k in ("restrain", "bound", "tied", "shackled", "handcuffed", "pinned down")) else "none"
+        )
+    else:
+        tether_type = ex.get("tether_type", "none")
+
+    if "tether" in state_data and state_data.get("tether"):
+        tether_partner = str(state_data["tether"])
+    elif "tether_partner" in state_data:
+        tether_partner = str(state_data.get("tether_partner") or "")
+    elif "tether" in state_data:
+        tether_partner = ""
+    else:
+        tether_partner = ex.get("tether_partner", "")
+
+    if "composure" in state_data and state_data["composure"] is not None:
+        composure = state_data["composure"]
+    elif isinstance(state_data.get("status_effects"), list):
+        inferred_comp = None
+        for se in state_data["status_effects"]:
+            se_low = str(se or "").strip().lower()
+            for vc in VALID_COMPOSURE_STATES:
+                if vc != COMPOSURE_COMPOSED and vc in se_low:
+                    inferred_comp = vc
+                    break
+            if inferred_comp:
+                break
+        composure = inferred_comp or ex.get("composure", COMPOSURE_COMPOSED)
+    else:
+        composure = ex.get("composure", COMPOSURE_COMPOSED)
+    is_wet = (1 if state_data.get("is_wet") else 0) if "is_wet" in state_data else int(ex.get("is_wet") or 0)
+    is_bloodied = (1 if state_data.get("is_bloodied") else 0) if "is_bloodied" in state_data else int(ex.get("is_bloodied") or 0)
+    climax_count = int(state_data.get("climax_count") or 0) if "climax_count" in state_data else int(ex.get("climax_count") or 0)
+    in_refractory = (1 if state_data.get("in_refractory") else 0) if "in_refractory" in state_data else int(ex.get("in_refractory") or 0)
+
+    outfit_raw = state_data.get("canonical_outfit_json") or state_data.get("canonical_outfit")
+    if outfit_raw:
+        canonical_outfit_json = json.dumps(outfit_raw) if isinstance(outfit_raw, dict) else str(outfit_raw)
+    else:
+        canonical_outfit_json = ex.get("canonical_outfit_json") or "{}"
+
+    active_outfit_preset = (
+        str(state_data["active_outfit_preset"])
+        if "active_outfit_preset" in state_data and state_data["active_outfit_preset"] is not None
+        else str(ex.get("active_outfit_preset") or "")
+    )
+    wmeta_raw = state_data.get("wardrobe_meta_json") or state_data.get("wardrobe_meta")
+    if wmeta_raw is not None:
+        wardrobe_meta_json = json.dumps(wmeta_raw) if isinstance(wmeta_raw, dict) else str(wmeta_raw)
+    else:
+        wardrobe_meta_json = ex.get("wardrobe_meta_json") or "{}"
+
+    if existing_loaded:
+        existing_garments_map = (
+            {str(k): dict(v) for k, v in preloaded_existing_garments.items()}
+            if isinstance(preloaded_existing_garments, dict)
+            else {}
+        )
+    else:
+        existing_garments_rows = c.execute(
+            "SELECT slot, state, item_name, layer_depth FROM actor_garments WHERE session_id=? AND actor_key=?",
+            (session_id, c_key),
+        ).fetchall()
+        existing_garments_map = {str(r["slot"]): dict(r) for r in existing_garments_rows}
+
+    resolved_garment_rows: list[tuple[str, str, str, int]] = []
+    if garments is not None and isinstance(garments, dict):
+        for raw_slot, g_info in garments.items():
+            slot = _canonical_clothing_slot(raw_slot)
+            prev_g = existing_garments_map.get(slot) or {}
+            if isinstance(g_info, dict):
+                st = normalize_garment_state(str(g_info.get("state", STATE_WORN)))
+                item_name = str(g_info["item_name"]) if "item_name" in g_info and g_info["item_name"] is not None else str(prev_g.get("item_name") or "")
+                layer_depth = int(g_info.get("layer_depth", prev_g.get("layer_depth", SLOT_LAYER_DEPTHS.get(slot, 2))))
+            else:
+                raw_str = str(g_info or "")
+                st = normalize_garment_state(raw_str)
+                if st == STATE_NONE and raw_str.strip().lower().startswith("none ("):
+                    item_name = raw_str.strip()
+                else:
+                    m = re.search(r"\((.*?)\)", raw_str)
+                    item_name = m.group(1).strip() if m else ""
+                if not item_name:
+                    clean_low = raw_str.lower().strip()
+                    for token in ("removed", "stripped", "off", "disheveled", "unbuttoned", "displaced", "pulled aside", "pulled down", "unhooked"):
+                        if clean_low.endswith(token) and len(clean_low) > len(token):
+                            cand_nm = raw_str[:len(raw_str) - len(token)].strip(" -:/()")
+                            if cand_nm.lower() not in VALID_GARMENT_STATES:
+                                item_name = cand_nm
+                            break
+                        elif clean_low.startswith(token) and len(clean_low) > len(token):
+                            cand_nm = raw_str[len(token):].strip(" -:/()")
+                            if cand_nm.lower() not in VALID_GARMENT_STATES:
+                                item_name = cand_nm
+                            break
+                if not item_name and st == STATE_WORN and raw_str.lower().strip() not in (STATE_WORN, "clothed", "on"):
+                    item_name = raw_str.strip()
+                if not item_name and st != STATE_NONE and prev_g.get("item_name"):
+                    item_name = str(prev_g["item_name"])
+                layer_depth = int(prev_g.get("layer_depth", SLOT_LAYER_DEPTHS.get(slot, 2)))
+            resolved_garment_rows.append((slot, st, item_name, layer_depth))
+
+    # Auto-snapshot initial canonical outfit if none exists yet and worn named garments are provided
+    if canonical_outfit_json in ("", "{}") and resolved_garment_rows:
+        snap_outfit = {}
+        for slot, st, item_name, _ in resolved_garment_rows:
+            if st == STATE_NONE:
+                snap_outfit[slot] = STATE_NONE
+            elif item_name and item_name.lower() not in ("clothed", "worn"):
+                snap_outfit[slot] = item_name
+        if snap_outfit:
+            canonical_outfit_json = json.dumps(snap_outfit)
+
+    actor_unchanged = bool(
+        skip_if_unchanged
+        and ex
+        and (
+            ex.get("actor_name"),
+            ex.get("actor_type"),
+            ex.get("posture"),
+            ex.get("posture_qualifier"),
+            ex.get("relative_target"),
+            ex.get("relative_relation"),
+            ex.get("holding"),
+            ex.get("stance"),
+            ex.get("tether_type"),
+            ex.get("tether_partner"),
+            ex.get("composure"),
+            int(ex.get("is_wet") or 0),
+            int(ex.get("is_bloodied") or 0),
+            int(ex.get("climax_count") or 0),
+            int(ex.get("in_refractory") or 0),
+            ex.get("canonical_outfit_json"),
+            ex.get("active_outfit_preset"),
+            ex.get("wardrobe_meta_json"),
+        ) == (
+            actor_name,
+            actor_type,
+            posture,
+            posture_qualifier,
+            relative_target,
+            relative_relation,
+            holding,
+            stance,
+            tether_type,
+            tether_partner,
+            composure,
+            is_wet,
+            is_bloodied,
+            climax_count,
+            in_refractory,
+            canonical_outfit_json,
+            active_outfit_preset,
+            wardrobe_meta_json,
+        )
+    )
+    actor_row: Optional[tuple[Any, ...]] = None
+    if not actor_unchanged:
+        actor_row = (
+            session_id, actor_name, c_key, actor_type, posture, posture_qualifier,
+            relative_target, relative_relation, holding, stance, tether_type, tether_partner,
+            composure, is_wet, is_bloodied, climax_count, in_refractory, canonical_outfit_json,
+            active_outfit_preset, wardrobe_meta_json, now, now,
+        )
+
+    garment_params: list[tuple[Any, ...]] = []
+    for slot, st, item_name, layer_depth in resolved_garment_rows:
+        if skip_if_unchanged:
+            prev_g = existing_garments_map.get(slot)
+            if (
+                prev_g is not None
+                and str(prev_g.get("state") or "") == str(st or "")
+                and str(prev_g.get("item_name") or "") == str(item_name or "")
+                and int(prev_g.get("layer_depth") or 0) == int(layer_depth)
+            ):
+                continue
+        garment_params.append((session_id, c_key, slot, st, item_name, layer_depth, now))
+    return actor_row, garment_params
+
+
 def upsert_actor_physical_state(
     session_id: int,
     actor_name: str,
@@ -575,269 +883,24 @@ def upsert_actor_physical_state(
     """Upserts normalized actor physical state and garment layers while preserving omitted fields."""
     if not session_id or not actor_name:
         return
-    state_data = state_data if isinstance(state_data, dict) else {}
-    c_key = canonical_actor_key(actor_name)
     now = time.time()
-
     with _get_connection(conn) as c:
-        if existing_loaded:
-            ex = dict(preloaded_existing_row) if isinstance(preloaded_existing_row, dict) else {}
-        else:
-            existing_row = c.execute(
-                "SELECT * FROM actor_physical_states WHERE session_id=? AND canonical_key=?",
-                (session_id, c_key),
-            ).fetchone()
-            ex = dict(existing_row) if existing_row else {}
-
-        actor_type = state_data.get("actor_type") or ex.get("actor_type")
-        if not actor_type:
-            if c_key == "player":
-                actor_type = "player"
-            else:
-                p_row = c.execute(
-                    """SELECT 1 FROM characters ch
-                       JOIN sessions s ON (s.character_id = ch.id OR ch.active_session_id = s.id OR s.host_user_id = ch.user_id)
-                       WHERE s.id = ? AND LOWER(ch.name) = LOWER(?) LIMIT 1""",
-                    (session_id, str(actor_name).strip()),
-                ).fetchone()
-                actor_type = "player" if p_row else "npc"
-
-        posture = state_data["posture"] if "posture" in state_data and state_data["posture"] is not None else ex.get("posture", "standing")
-        posture_qualifier = (
-            state_data["posture_qualifier"]
-            if "posture_qualifier" in state_data and state_data["posture_qualifier"] is not None
-            else ex.get("posture_qualifier", "")
+        actor_row, garment_rows = _prepare_actor_physical_state_writes(
+            c,
+            session_id,
+            actor_name,
+            state_data,
+            garments=garments,
+            now=now,
+            preloaded_existing_row=preloaded_existing_row,
+            preloaded_existing_garments=preloaded_existing_garments,
+            existing_loaded=existing_loaded,
+            skip_if_unchanged=skip_if_unchanged,
         )
-        if "relative_target" in state_data or "relative_position" in state_data:
-            relative_target = state_data.get("relative_target") or state_data.get("relative_position") or ""
-        else:
-            relative_target = ex.get("relative_target", "")
-        relative_relation = (
-            state_data["relative_relation"]
-            if "relative_relation" in state_data and state_data["relative_relation"] is not None
-            else ex.get("relative_relation", "")
-        )
-        holding = state_data["holding"] if "holding" in state_data and state_data["holding"] is not None else ex.get("holding", "Empty hands")
-        stance = state_data["stance"] if "stance" in state_data and state_data["stance"] is not None else ex.get("stance", "Neutral")
-
-        if "tether_type" in state_data or "tether" in state_data:
-            raw_tether = str(state_data.get("tether") or state_data.get("tether_partner") or "")
-            tether_type = state_data.get("tether_type") or (
-                "restrained" if any(k in raw_tether.lower() for k in ("restrain", "bound", "tied", "shackled", "handcuffed", "pinned down")) else "none"
-            )
-        else:
-            tether_type = ex.get("tether_type", "none")
-
-        if "tether" in state_data and state_data.get("tether"):
-            tether_partner = str(state_data["tether"])
-        elif "tether_partner" in state_data:
-            tether_partner = str(state_data.get("tether_partner") or "")
-        elif "tether" in state_data:
-            tether_partner = ""
-        else:
-            tether_partner = ex.get("tether_partner", "")
-
-        if "composure" in state_data and state_data["composure"] is not None:
-            composure = state_data["composure"]
-        elif isinstance(state_data.get("status_effects"), list):
-            inferred_comp = None
-            for se in state_data["status_effects"]:
-                se_low = str(se or "").strip().lower()
-                for vc in VALID_COMPOSURE_STATES:
-                    if vc != COMPOSURE_COMPOSED and vc in se_low:
-                        inferred_comp = vc
-                        break
-                if inferred_comp:
-                    break
-            composure = inferred_comp or ex.get("composure", COMPOSURE_COMPOSED)
-        else:
-            composure = ex.get("composure", COMPOSURE_COMPOSED)
-        is_wet = (1 if state_data.get("is_wet") else 0) if "is_wet" in state_data else int(ex.get("is_wet") or 0)
-        is_bloodied = (1 if state_data.get("is_bloodied") else 0) if "is_bloodied" in state_data else int(ex.get("is_bloodied") or 0)
-        climax_count = int(state_data.get("climax_count") or 0) if "climax_count" in state_data else int(ex.get("climax_count") or 0)
-        in_refractory = (1 if state_data.get("in_refractory") else 0) if "in_refractory" in state_data else int(ex.get("in_refractory") or 0)
-
-        outfit_raw = state_data.get("canonical_outfit_json") or state_data.get("canonical_outfit")
-        if outfit_raw:
-            canonical_outfit_json = json.dumps(outfit_raw) if isinstance(outfit_raw, dict) else str(outfit_raw)
-        else:
-            canonical_outfit_json = ex.get("canonical_outfit_json") or "{}"
-
-        active_outfit_preset = (
-            str(state_data["active_outfit_preset"])
-            if "active_outfit_preset" in state_data and state_data["active_outfit_preset"] is not None
-            else str(ex.get("active_outfit_preset") or "")
-        )
-        wmeta_raw = state_data.get("wardrobe_meta_json") or state_data.get("wardrobe_meta")
-        if wmeta_raw is not None:
-            wardrobe_meta_json = json.dumps(wmeta_raw) if isinstance(wmeta_raw, dict) else str(wmeta_raw)
-        else:
-            wardrobe_meta_json = ex.get("wardrobe_meta_json") or "{}"
-
-        if existing_loaded:
-            existing_garments_map = (
-                {str(k): dict(v) for k, v in preloaded_existing_garments.items()}
-                if isinstance(preloaded_existing_garments, dict)
-                else {}
-            )
-        else:
-            existing_garments_rows = c.execute(
-                "SELECT slot, state, item_name, layer_depth FROM actor_garments WHERE session_id=? AND actor_key=?",
-                (session_id, c_key),
-            ).fetchall()
-            existing_garments_map = {str(r["slot"]): dict(r) for r in existing_garments_rows}
-
-        resolved_garment_rows: list[tuple[str, str, str, int]] = []
-        if garments is not None and isinstance(garments, dict):
-            for raw_slot, g_info in garments.items():
-                slot = _canonical_clothing_slot(raw_slot)
-                prev_g = existing_garments_map.get(slot) or {}
-                if isinstance(g_info, dict):
-                    st = normalize_garment_state(str(g_info.get("state", STATE_WORN)))
-                    item_name = str(g_info["item_name"]) if "item_name" in g_info and g_info["item_name"] is not None else str(prev_g.get("item_name") or "")
-                    layer_depth = int(g_info.get("layer_depth", prev_g.get("layer_depth", SLOT_LAYER_DEPTHS.get(slot, 2))))
-                else:
-                    raw_str = str(g_info or "")
-                    st = normalize_garment_state(raw_str)
-                    if st == STATE_NONE and raw_str.strip().lower().startswith("none ("):
-                        item_name = raw_str.strip()
-                    else:
-                        m = re.search(r"\((.*?)\)", raw_str)
-                        item_name = m.group(1).strip() if m else ""
-                    if not item_name:
-                        clean_low = raw_str.lower().strip()
-                        for token in ("removed", "stripped", "off", "disheveled", "unbuttoned", "displaced", "pulled aside", "pulled down", "unhooked"):
-                            if clean_low.endswith(token) and len(clean_low) > len(token):
-                                cand_nm = raw_str[:len(raw_str) - len(token)].strip(" -:/()")
-                                if cand_nm.lower() not in VALID_GARMENT_STATES:
-                                    item_name = cand_nm
-                                break
-                            elif clean_low.startswith(token) and len(clean_low) > len(token):
-                                cand_nm = raw_str[len(token):].strip(" -:/()")
-                                if cand_nm.lower() not in VALID_GARMENT_STATES:
-                                    item_name = cand_nm
-                                break
-                    if not item_name and st == STATE_WORN and raw_str.lower().strip() not in (STATE_WORN, "clothed", "on"):
-                        item_name = raw_str.strip()
-                    if not item_name and st != STATE_NONE and prev_g.get("item_name"):
-                        item_name = str(prev_g["item_name"])
-                    layer_depth = int(prev_g.get("layer_depth", SLOT_LAYER_DEPTHS.get(slot, 2)))
-                resolved_garment_rows.append((slot, st, item_name, layer_depth))
-
-        # Auto-snapshot initial canonical outfit if none exists yet and worn named garments are provided
-        if canonical_outfit_json in ("", "{}") and resolved_garment_rows:
-            snap_outfit = {}
-            for slot, st, item_name, _ in resolved_garment_rows:
-                if st == STATE_NONE:
-                    snap_outfit[slot] = STATE_NONE
-                elif item_name and item_name.lower() not in ("clothed", "worn"):
-                    snap_outfit[slot] = item_name
-            if snap_outfit:
-                canonical_outfit_json = json.dumps(snap_outfit)
-
-        actor_unchanged = bool(
-            skip_if_unchanged
-            and ex
-            and (
-                ex.get("actor_name"),
-                ex.get("actor_type"),
-                ex.get("posture"),
-                ex.get("posture_qualifier"),
-                ex.get("relative_target"),
-                ex.get("relative_relation"),
-                ex.get("holding"),
-                ex.get("stance"),
-                ex.get("tether_type"),
-                ex.get("tether_partner"),
-                ex.get("composure"),
-                int(ex.get("is_wet") or 0),
-                int(ex.get("is_bloodied") or 0),
-                int(ex.get("climax_count") or 0),
-                int(ex.get("in_refractory") or 0),
-                ex.get("canonical_outfit_json"),
-                ex.get("active_outfit_preset"),
-                ex.get("wardrobe_meta_json"),
-            ) == (
-                actor_name,
-                actor_type,
-                posture,
-                posture_qualifier,
-                relative_target,
-                relative_relation,
-                holding,
-                stance,
-                tether_type,
-                tether_partner,
-                composure,
-                is_wet,
-                is_bloodied,
-                climax_count,
-                in_refractory,
-                canonical_outfit_json,
-                active_outfit_preset,
-                wardrobe_meta_json,
-            )
-        )
-        if not actor_unchanged:
-            c.execute("""
-                INSERT INTO actor_physical_states (
-                    session_id, actor_name, canonical_key, actor_type, posture, posture_qualifier,
-                    relative_target, relative_relation, holding, stance, tether_type, tether_partner,
-                    composure, is_wet, is_bloodied, climax_count, in_refractory, canonical_outfit_json,
-                    active_outfit_preset, wardrobe_meta_json, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(session_id, canonical_key) DO UPDATE SET
-                    actor_name=excluded.actor_name,
-                    actor_type=excluded.actor_type,
-                    posture=excluded.posture,
-                    posture_qualifier=excluded.posture_qualifier,
-                    relative_target=excluded.relative_target,
-                    relative_relation=excluded.relative_relation,
-                    holding=excluded.holding,
-                    stance=excluded.stance,
-                    tether_type=excluded.tether_type,
-                    tether_partner=excluded.tether_partner,
-                    composure=excluded.composure,
-                    is_wet=excluded.is_wet,
-                    is_bloodied=excluded.is_bloodied,
-                    climax_count=excluded.climax_count,
-                    in_refractory=excluded.in_refractory,
-                    canonical_outfit_json=excluded.canonical_outfit_json,
-                    active_outfit_preset=excluded.active_outfit_preset,
-                    wardrobe_meta_json=excluded.wardrobe_meta_json,
-                    updated_at=excluded.updated_at
-            """, (
-                session_id, actor_name, c_key, actor_type, posture, posture_qualifier,
-                relative_target, relative_relation, holding, stance, tether_type, tether_partner,
-                composure, is_wet, is_bloodied, climax_count, in_refractory, canonical_outfit_json,
-                active_outfit_preset, wardrobe_meta_json, now, now
-            ))
-
-        garment_params = []
-        for slot, st, item_name, layer_depth in resolved_garment_rows:
-            if skip_if_unchanged:
-                prev_g = existing_garments_map.get(slot)
-                if (
-                    prev_g is not None
-                    and str(prev_g.get("state") or "") == str(st or "")
-                    and str(prev_g.get("item_name") or "") == str(item_name or "")
-                    and int(prev_g.get("layer_depth") or 0) == int(layer_depth)
-                ):
-                    continue
-            garment_params.append((session_id, c_key, slot, st, item_name, layer_depth, now))
-        if garment_params:
-            placeholders = ", ".join("(?, ?, ?, ?, ?, ?, ?)" for _ in garment_params)
-            flat_params = [v for row_t in garment_params for v in row_t]
-            c.execute(f"""
-                INSERT INTO actor_garments (
-                    session_id, actor_key, slot, state, item_name, layer_depth, updated_at
-                ) VALUES {placeholders}
-                ON CONFLICT(session_id, actor_key, slot) DO UPDATE SET
-                    state=excluded.state,
-                    item_name=excluded.item_name,
-                    layer_depth=excluded.layer_depth,
-                    updated_at=excluded.updated_at
-            """, flat_params)
+        if actor_row is not None:
+            _exec_batch_actor_upserts(c, [actor_row])
+        if garment_rows:
+            _exec_batch_garment_upserts(c, garment_rows)
 
 
 def sync_state_dict_to_db(
@@ -883,6 +946,9 @@ def sync_state_dict_to_db(
             }
 
         current_keys = []
+        now = time.time()
+        actor_rows_batch: list[tuple[Any, ...]] = []
+        garment_rows_batch: list[tuple[Any, ...]] = []
         for actor_name, a_data in actors.items():
             if isinstance(a_data, dict):
                 norm_a = dict(a_data)
@@ -893,18 +959,27 @@ def sync_state_dict_to_db(
                     norm_a["relative_target"] = ""
                 garments = norm_a.get("clothing") if "clothing" in norm_a else None
                 ck = canonical_actor_key(actor_name)
-                upsert_actor_physical_state(
+                a_row, g_rows = _prepare_actor_physical_state_writes(
+                    c,
                     session_id,
                     actor_name,
                     norm_a,
                     garments=garments,
-                    conn=c,
+                    now=now,
                     preloaded_existing_row=existing_actors.get(ck),
                     preloaded_existing_garments=existing_garments_by_actor.get(ck),
                     existing_loaded=True,
                     skip_if_unchanged=True,
                 )
+                if a_row is not None:
+                    actor_rows_batch.append(a_row)
+                if g_rows:
+                    garment_rows_batch.extend(g_rows)
                 current_keys.append(ck)
+        if actor_rows_batch:
+            _exec_batch_actor_upserts(c, actor_rows_batch)
+        if garment_rows_batch:
+            _exec_batch_garment_upserts(c, garment_rows_batch)
         if current_keys:
             current_key_set = set(current_keys)
             stale_actor_keys = set(existing_actors.keys()) - current_key_set

@@ -135,32 +135,6 @@ const QuickBeltPopover = ({
     const partyTargets = [];
     const seenPartyNpc = new Set();
 
-    const rawPartyMembers = Array.isArray(session?.party_members) ? session.party_members : [];
-    rawPartyMembers.forEach((member) => {
-      if (!member) return;
-      if (
-        currentUserId !== null &&
-        currentUserId !== undefined &&
-        String(member.user_id) === String(currentUserId)
-      ) {
-        return;
-      }
-      const mName = String(
-        member.name || member.char_name || member.username || `Adventurer ${member.user_id}`
-      ).trim();
-      partyTargets.push({
-        key: `player:${member.user_id}`,
-        type: 'player',
-        name: mName,
-        label: mName,
-        userId: member.user_id,
-        hp: member.hp,
-        maxHp: member.max_hp,
-        mp: member.mp,
-        maxMp: member.max_mp,
-      });
-    });
-
     const rawPartyNpcs = Array.isArray(session?.party_npcs) ? session.party_npcs : [];
     rawPartyNpcs.forEach((entry) => {
       if (isAnomalousNpc(entry)) return;
@@ -245,7 +219,6 @@ const QuickBeltPopover = ({
     character?.mp,
     character?.max_mp,
     currentUserId,
-    session?.party_members,
     session?.party_npcs,
     session?.current_npcs,
     session?.combat_state?.enemies,
@@ -435,11 +408,7 @@ const QuickBeltPopover = ({
 
   const handleShareClick = (item) => {
     if (busyItemId || processing || inCombat || !onAction) return;
-    if (
-      selectedTarget.type !== 'npc' &&
-      selectedTarget.type !== 'companion' &&
-      selectedTarget.type !== 'player'
-    ) {
+    if (selectedTarget.type !== 'npc' && selectedTarget.type !== 'companion') {
       return;
     }
     handleClose();
@@ -460,11 +429,7 @@ const QuickBeltPopover = ({
 
   const handleGiftClick = (item) => {
     if (busyItemId || processing || inCombat || !onAction) return;
-    if (
-      selectedTarget.type !== 'npc' &&
-      selectedTarget.type !== 'companion' &&
-      selectedTarget.type !== 'player'
-    ) {
+    if (selectedTarget.type !== 'npc' && selectedTarget.type !== 'companion') {
       return;
     }
     handleClose();
@@ -479,10 +444,7 @@ const QuickBeltPopover = ({
           ? selectedTarget.name
           : null,
       target_user_id: selectedTarget.userId ?? null,
-      custom_action_text:
-        selectedTarget.type === 'player'
-          ? `Give ${item.name} to ${selectedTarget.label || selectedTarget.name}.`
-          : `Offer and give ${item.name} to ${selectedTarget.label || selectedTarget.name}.`,
+      custom_action_text: `Offer and give ${item.name} to ${selectedTarget.label || selectedTarget.name}.`,
     });
   };
 
@@ -598,7 +560,7 @@ const QuickBeltPopover = ({
         {/* Self */}
         <div className="flex flex-wrap gap-1.5">{renderTargetChip(targetGroups.selfTarget)}</div>
 
-        {/* Party Members (Co-op Players + Companions) */}
+        {/* Party Companions */}
         {targetGroups.partyTargets.length > 0 && (
           <div className="space-y-1">
             <div className="text-[10px] font-semibold uppercase tracking-wider text-cyan-300/90 flex items-center gap-1">

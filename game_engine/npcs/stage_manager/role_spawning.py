@@ -264,7 +264,7 @@ def _spawn_canonical_role_npc_pre_turn(
 
             fac_chars = db.get_school_characters_by_facility(sess_id, effective_location, limit=10) if hasattr(db, "get_school_characters_by_facility") else []
             roster_chars = db.get_school_roster(sess_id) if hasattr(db, "get_school_roster") else []
-            all_contacts = safe_get_contacts(sess_id, ensure_scene=False)
+            all_contacts = safe_get_contacts(sess_id, ensure_scene=False, resolve_relations=False)
             eff_low = str(effective_location or "").lower()
             local_contacts = [
                 c for c in all_contacts

@@ -847,8 +847,6 @@ def resolve_attend_class(
     sub_intent: str,
     session_slot: int,
     turn_number: int,
-    coop_mode: str = "solo",
-    acted_actor_keys: set[str] | None = None,
 ) -> dict:
     """Resolve a 1-turn class attendance or AHS excused pass, jumping the clock before stamping status effects."""
     sid = int(session_id or 0)
@@ -1152,52 +1150,6 @@ def resolve_attend_class(
 
         updated_stu = db.upsert_academic_student(sid, actor_key, **stu_upsert_kwargs)
 
-        waived_partners: List[str] = []
-        coop_low = str(coop_mode or "solo").strip().lower()
-        if coop_low in ("turn", "multi") and new_minute > late_cutoff:
-            acted = set(acted_actor_keys or ()) | {actor_key}
-            for partner in db.list_academic_students(sid, conn=conn):
-                p_key = str(partner.get("actor_key") or "").strip()
-                if not p_key or p_key in acted:
-                    continue
-                if _student_slot_status(partner, current_day, slot) != "pending":
-                    continue
-                p_kwargs: Dict[str, Any] = {
-                    "today_day": current_day,
-                    "updated_turn": int(turn_number),
-                    "conn": conn,
-                }
-                if int(partner.get("today_day") or 1) < current_day:
-                    p_kwargs["session1_status"] = "pending"
-                    p_kwargs["session2_status"] = "pending"
-                    p_kwargs["extra_effort_today"] = 0
-                    p_kwargs["studied_today"] = 0
-                if slot == 1:
-                    p_kwargs["session1_status"] = "waived"
-                else:
-                    p_kwargs["session2_status"] = "waived"
-                updated_partner = db.upsert_academic_student(sid, p_key, **p_kwargs)
-                waived_partners.append(p_key)
-                db.append_academic_event(
-                    sid,
-                    p_key,
-                    term,
-                    current_day,
-                    slot,
-                    "auto_waived",
-                    points_delta=0.0,
-                    is_late=0,
-                    metadata={
-                        "reason": "coop_turn_clock_jump",
-                        "triggered_by": actor_key,
-                        "coop_mode": coop_low,
-                        "school_year_number": year,
-                        "student_snapshot": updated_partner,
-                    },
-                    turn_number=int(turn_number),
-                    conn=conn,
-                )
-
         updated_state = db.upsert_academic_state(
             sid,
             school_year_number=year,
@@ -1239,8 +1191,6 @@ def resolve_attend_class(
                 "expires_at_minute": status_applied.get("expires_at_minute") if status_applied else None,
                 "shield_absorbed_by": status_applied.get("absorbed_by") if status_applied else None,
                 "excused_passes_left": excused_passes_left,
-                "coop_mode": coop_low,
-                "waived_partners": waived_partners,
                 "school_year_number": year,
                 "student_snapshot": updated_stu,
                 "state_snapshot": updated_state,
@@ -1281,7 +1231,6 @@ def resolve_attend_class(
         "seated_party_npcs": seated_party_npcs,
         "parked_party_npcs": parked_party_npcs,
         "excused_passes_left": excused_passes_left,
-        "waived_partners": waived_partners,
         "term_score": term_eval,
         "ranks": rank_res["ranks"],
         "student": updated_stu,
@@ -1772,7 +1721,6 @@ def file_medical_excuse_for_extraction(
             "medical_excuse",
             matched_slot,
             int(turn_number),
-            coop_mode="solo",
         )
     finally:
         db.update_session_time(sid, prev_day_db, prev_min_db, prev_awake_db)

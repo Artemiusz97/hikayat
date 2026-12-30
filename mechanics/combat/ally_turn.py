@@ -148,7 +148,7 @@ _MAGICAL_CALC_TYPES = {
 
 
 def resolve_extra_player_actions(ctx: Dict[str, Any]) -> None:
-    """Executes synchronized secondary player actions (co-op turns or batch actions)."""
+    """Executes secondary batch player actions when present."""
     actions = ctx["actions"]
     if not isinstance(actions, list) or len(actions) <= 1:
         return

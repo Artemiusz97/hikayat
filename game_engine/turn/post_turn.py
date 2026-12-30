@@ -1237,7 +1237,7 @@ async def run_post_turn_phase(
                             window_appts.append(r)
 
                 if window_appts:
-                    contacts_now = safe_get_contacts(session["id"], ensure_scene=False)
+                    contacts_now = safe_get_contacts(session["id"], ensure_scene=False, resolve_relations=False)
                     for kc in contacts_now:
                         k_nm = str(kc.get("name") or "").strip()
                         k_id = str(kc.get("npc_id") or "").strip()

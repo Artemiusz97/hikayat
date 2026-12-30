@@ -8,7 +8,7 @@ import sqlite3
 import threading
 import time
 from typing import Any, Mapping, Sequence
-from ..core import (UnitOfWork, get_conn, is_in_readonly_uow, uow_cache_get, uow_cache_set, uow_fast_copy)
+from ..core import (UnitOfWork, get_conn, is_in_readonly_uow, is_in_rollback_savepoint, uow_cache_get, uow_cache_set, uow_fast_copy)
 from .contacts_enrichment import _enrich_contact_basic_info, _is_empty_info_val, _merge_basic_info_safely
 from .households_factions import _parse_contact_member_row, _parse_household_row, get_factions, get_household_by_id
 
@@ -1257,7 +1257,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
 
 def ensure_scene_npcs_in_contacts(session_id: int, character_id: int = 0):
     """Ensure all non-hostile present scene NPCs are registered as contacts in this session."""
-    if is_in_readonly_uow():
+    if is_in_readonly_uow() or is_in_rollback_savepoint():
         return
     ensuring_set = _get_ensuring_scene_set()
     if session_id in ensuring_set:
@@ -1369,8 +1369,9 @@ def ensure_scene_npcs_in_contacts(session_id: int, character_id: int = 0):
             c = db.get_character_by_id(character_id) or db.get_character(character_id)
             if c and c.get("name"):
                 party_char_names.add(str(c["name"]).strip().lower())
-        for uid in (sess.get("turn_order") or []):
-            tc = db.get_character(uid)
+        host_uid = sess.get("host_user_id")
+        if host_uid:
+            tc = db.get_character(host_uid)
             if tc and tc.get("name"):
                 party_char_names.add(str(tc["name"]).strip().lower())
 
@@ -1574,6 +1575,13 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
             hit_rel, cached_rel = uow_cache_get(("contacts", int(session_id or 0), int(character_id or 0), True))
             if hit_rel:
                 return uow_fast_copy(cached_rel)
+            hit_rb, cached_rb = uow_cache_get(("contacts", int(session_id or 0), int(character_id or 0), "rb"))
+            if hit_rb:
+                return uow_fast_copy(cached_rb)
+        elif is_in_rollback_savepoint():
+            hit_rb, cached_rb = uow_cache_get(("contacts", int(session_id or 0), int(character_id or 0), "rb"))
+            if hit_rb:
+                return uow_fast_copy(cached_rb)
         if character_id:
             hit_comp, _ = uow_cache_get(("contacts_complete_list", int(session_id), 0))
             if hit_comp:
@@ -1581,6 +1589,21 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
                 if hit_all_rel:
                     filtered = [
                         c for c in cached_all_rel
+                        if int(c.get("character_id") or 0) in (0, int(character_id))
+                    ]
+                    return uow_fast_copy(filtered)
+            if not resolve_relations:
+                hit_all_f, cached_all_f = uow_cache_get(("contacts", int(session_id), 0, False))
+                if hit_all_f:
+                    filtered = [
+                        c for c in cached_all_f
+                        if int(c.get("character_id") or 0) in (0, int(character_id))
+                    ]
+                    return uow_fast_copy(filtered)
+                hit_all_rb, cached_all_rb = uow_cache_get(("contacts", int(session_id), 0, "rb"))
+                if hit_all_rb:
+                    filtered = [
+                        c for c in cached_all_rb
                         if int(c.get("character_id") or 0) in (0, int(character_id))
                     ]
                     return uow_fast_copy(filtered)
@@ -1946,6 +1969,7 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
 
             contacts.append(d)
 
+    _skipped_rel_ensure = False
     if resolve_relations:
         members_by_hh: dict[int, list[dict]] | None = None
         if not character_id and rows:
@@ -2012,28 +2036,32 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
                     d["relations"]["family"] = _hh_family_pres
                     _apply_contact_household_residence(session_id, d, hh, scen_key)
                     d["household_id"] = hh["id"]
-            if (not d.get("relations") or not d["relations"].get("family") or not d["relations"].get("romance")) and not is_in_readonly_uow():
-                resolving_set = _get_resolving_contacts_set()
-                resolving_set.add(session_id)
-                try:
-                    import mechanics.characters.genealogy as genealogy
-                    ensured_rels = genealogy.ensure_contact_relations(d, session_id=session_id, scenario=scen_key)
-                    if isinstance(ensured_rels, dict):
-                        if _hh_family_pres is not None:
-                            ensured_rels["family"] = _hh_family_pres
-                        d["relations"] = ensured_rels
-                    if session_id and d.get("id") and not is_in_readonly_uow():
-                        try:
-                            with get_conn() as conn:
-                                conn.execute("UPDATE contacts SET relations_json = ? WHERE id = ?", (json.dumps(d["relations"]), d["id"]))
-                        except sqlite3.Error as exc:
-                            log.debug("Relations cache write skipped in get_contacts: %s", exc)
-                finally:
-                    resolving_set.discard(session_id)
+            if not d.get("relations") or not d["relations"].get("family") or not d["relations"].get("romance"):
+                if not is_in_readonly_uow() and not is_in_rollback_savepoint():
+                    resolving_set = _get_resolving_contacts_set()
+                    resolving_set.add(session_id)
+                    try:
+                        import mechanics.characters.genealogy as genealogy
+                        ensured_rels = genealogy.ensure_contact_relations(d, session_id=session_id, scenario=scen_key)
+                        if isinstance(ensured_rels, dict):
+                            if _hh_family_pres is not None:
+                                ensured_rels["family"] = _hh_family_pres
+                            d["relations"] = ensured_rels
+                        if session_id and d.get("id") and not is_in_readonly_uow() and not is_in_rollback_savepoint():
+                            try:
+                                with get_conn() as conn:
+                                    conn.execute("UPDATE contacts SET relations_json = ? WHERE id = ?", (json.dumps(d["relations"]), d["id"]))
+                            except sqlite3.Error as exc:
+                                log.debug("Relations cache write skipped in get_contacts: %s", exc)
+                    finally:
+                        resolving_set.discard(session_id)
+                elif is_in_rollback_savepoint():
+                    _skipped_rel_ensure = True
 
     if session_id:
         snap_contacts = uow_fast_copy(contacts)
-        uow_cache_set(cache_key, snap_contacts)
+        final_cache_key = ("contacts", int(session_id or 0), int(character_id or 0), "rb") if _skipped_rel_ensure else cache_key
+        uow_cache_set(final_cache_key, snap_contacts)
         if resolve_relations:
             by_key: dict[str, dict] = {}
             for c_item in snap_contacts:
@@ -2321,7 +2349,13 @@ def _contact_matches_like_fallback(
     return False
 
 
-def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | None:
+def get_contact(
+    session_id: int,
+    npc_id: str,
+    character_id: int = 0,
+    *,
+    resolve_relations: bool = True,
+) -> dict | None:
     # If caller passed (session_id, character_id: int, npc_id: str) in reverse order
     if isinstance(npc_id, int) and isinstance(character_id, str):
         npc_id, character_id = character_id, npc_id
@@ -2331,17 +2365,39 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
     clean_name = str(npc_id or "").strip().lower()
     character_id = int(character_id or 0)
     cache_key = ("contact", int(session_id or 0), clean_id, character_id)
+    store_cache_key = cache_key if resolve_relations else ("contact_slim", int(session_id or 0), clean_id, character_id)
     if session_id and clean_id:
         hit, cached = uow_cache_get(cache_key)
         if hit:
             return uow_fast_copy(cached)
+        if not resolve_relations:
+            hit_s, cached_s = uow_cache_get(store_cache_key)
+            if hit_s:
+                return uow_fast_copy(cached_s)
+            hit_all_f, cached_all_f = uow_cache_get(("contacts", int(session_id), 0, False))
+            if hit_all_f and isinstance(cached_all_f, list):
+                best_match: dict | None = None
+                best_id = -1
+                for c_item in cached_all_f:
+                    c_cid = int(c_item.get("character_id") or 0)
+                    if character_id and c_cid not in (0, character_id):
+                        continue
+                    if str(c_item.get("npc_id") or "") == clean_id or str(c_item.get("name") or "").lower() == clean_name:
+                        c_id_val = int(c_item.get("id") or 0)
+                        if best_match is None or c_id_val > best_id:
+                            best_match = c_item
+                            best_id = c_id_val
+                if best_match is not None:
+                    return uow_fast_copy(best_match)
         hit_bk, bk_map = uow_cache_get(("contacts_by_key", int(session_id), character_id))
         if hit_bk and isinstance(bk_map, dict):
             c_match = bk_map.get(clean_id) or bk_map.get(clean_name)
             if c_match is not None and (
-                c_match.get("household_id")
+                not resolve_relations
+                or c_match.get("household_id")
                 or (c_match.get("relations") or {}).get("family")
                 or is_in_readonly_uow()
+                or is_in_rollback_savepoint()
             ):
                 return uow_fast_copy(c_match)
         if character_id:
@@ -2352,9 +2408,11 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
                     c_match0 is not None
                     and int(c_match0.get("character_id") or 0) in (0, character_id)
                     and (
-                        c_match0.get("household_id")
+                        not resolve_relations
+                        or c_match0.get("household_id")
                         or (c_match0.get("relations") or {}).get("family")
                         or is_in_readonly_uow()
+                        or is_in_rollback_savepoint()
                     )
                 ):
                     return uow_fast_copy(c_match0)
@@ -2383,40 +2441,80 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
                         break
             if can_short_circuit:
                 if matched_cl is None:
-                    uow_cache_set(cache_key, None)
+                    uow_cache_set(store_cache_key, None)
                     return None
                 if (
-                    matched_cl.get("household_id")
+                    not resolve_relations
+                    or matched_cl.get("household_id")
                     or (matched_cl.get("relations") or {}).get("family")
                     or is_in_readonly_uow()
+                    or is_in_rollback_savepoint()
                 ):
                     return uow_fast_copy(matched_cl)
-    with get_conn() as conn:
-        _esc_cid = _escape_sql_like(clean_id)
-        _esc_cname = _escape_sql_like(clean_name)
-        if character_id:
-            r = conn.execute(
-                "SELECT * FROM contacts WHERE session_id=? AND (character_id=? OR character_id=0) AND (npc_id=? OR lower(name)=?) ORDER BY id DESC",
-                (session_id, character_id, clean_id, clean_name)).fetchone()
-            if not r:
+    r = None
+    _resolved_from_raw_cache = False
+    if session_id and clean_id:
+        hit_rc, raw_rows = uow_cache_get(("raw_session_contacts", int(session_id)))
+        if not hit_rc:
+            with get_conn() as conn:
+                fetched_rc = conn.execute(
+                    "SELECT * FROM contacts WHERE session_id = ? ORDER BY id DESC",
+                    (int(session_id),),
+                ).fetchall()
+                raw_rows = [dict(rr) for rr in fetched_rc]
+                uow_cache_set(("raw_session_contacts", int(session_id)), raw_rows, conn=conn)
+        if isinstance(raw_rows, list):
+            can_short_circuit = True
+            matched_raw: dict | None = None
+            for rr in raw_rows:
+                rr_cid = int(rr.get("character_id") or 0)
+                if character_id and rr_cid not in (0, character_id):
+                    continue
+                if str(rr.get("npc_id") or "") == clean_id or str(rr.get("name") or "").lower() == clean_name:
+                    matched_raw = rr
+                    break
+            if matched_raw is None:
+                for rr in raw_rows:
+                    m_res = _contact_matches_like_fallback(rr, clean_id, clean_name, character_id)
+                    if m_res is None:
+                        can_short_circuit = False
+                        break
+                    if m_res:
+                        matched_raw = rr
+                        break
+            if can_short_circuit:
+                if matched_raw is None:
+                    uow_cache_set(store_cache_key, None)
+                    return None
+                r = matched_raw
+                _resolved_from_raw_cache = True
+    if not _resolved_from_raw_cache:
+        with get_conn() as conn:
+            _esc_cid = _escape_sql_like(clean_id)
+            _esc_cname = _escape_sql_like(clean_name)
+            if character_id:
                 r = conn.execute(
-                    """SELECT * FROM contacts WHERE session_id=? AND (character_id=? OR character_id=0)
-                       AND (npc_id LIKE ? ESCAPE '\\' OR lower(name) LIKE ? ESCAPE '\\' OR ? LIKE (lower(name) || ' %'))
-                       ORDER BY id DESC LIMIT 1""",
-                    (session_id, character_id, f"{_esc_cid}\\_%", f"{_esc_cname} %", clean_name)).fetchone()
-        else:
-            r = conn.execute(
-                "SELECT * FROM contacts WHERE session_id=? AND (npc_id=? OR lower(name)=?) ORDER BY id DESC",
-                (session_id, clean_id, clean_name)).fetchone()
-            if not r:
+                    "SELECT * FROM contacts WHERE session_id=? AND (character_id=? OR character_id=0) AND (npc_id=? OR lower(name)=?) ORDER BY id DESC",
+                    (session_id, character_id, clean_id, clean_name)).fetchone()
+                if not r:
+                    r = conn.execute(
+                        """SELECT * FROM contacts WHERE session_id=? AND (character_id=? OR character_id=0)
+                           AND (npc_id LIKE ? ESCAPE '\\' OR lower(name) LIKE ? ESCAPE '\\' OR ? LIKE (lower(name) || ' %'))
+                           ORDER BY id DESC LIMIT 1""",
+                        (session_id, character_id, f"{_esc_cid}\\_%", f"{_esc_cname} %", clean_name)).fetchone()
+            else:
                 r = conn.execute(
-                    """SELECT * FROM contacts WHERE session_id=?
-                       AND (npc_id LIKE ? ESCAPE '\\' OR lower(name) LIKE ? ESCAPE '\\' OR ? LIKE (lower(name) || ' %'))
-                       ORDER BY id DESC LIMIT 1""",
-                    (session_id, f"{_esc_cid}\\_%", f"{_esc_cname} %", clean_name)).fetchone()
+                    "SELECT * FROM contacts WHERE session_id=? AND (npc_id=? OR lower(name)=?) ORDER BY id DESC",
+                    (session_id, clean_id, clean_name)).fetchone()
+                if not r:
+                    r = conn.execute(
+                        """SELECT * FROM contacts WHERE session_id=?
+                           AND (npc_id LIKE ? ESCAPE '\\' OR lower(name) LIKE ? ESCAPE '\\' OR ? LIKE (lower(name) || ' %'))
+                           ORDER BY id DESC LIMIT 1""",
+                        (session_id, f"{_esc_cid}\\_%", f"{_esc_cname} %", clean_name)).fetchone()
     if not r:
         if session_id and clean_id:
-            uow_cache_set(cache_key, None)
+            uow_cache_set(store_cache_key, None)
         return None
     d = dict(r)
     try:
@@ -2634,27 +2732,33 @@ def get_contact(session_id: int, npc_id: str, character_id: int = 0) -> dict | N
     except Exception:
         d["relations"] = {}
 
-    if d.get("household_id"):
-        import mechanics.characters.genealogy as genealogy
-        hh = get_household_by_id(d["household_id"])
-        if hh:
-            hydrated_hh = genealogy._hydrate_household_entity(hh, d, scen_key)
-            d["relations"]["family"] = genealogy.build_family_tree_from_household(
-                hydrated_hh,
-                d.get("name", ""),
-                scenario=scen_key,
-                member_role=d.get("household_role"),
-            )
-            _apply_contact_household_residence(session_id, d, hh, scen_key)
-            d["household_id"] = hh["id"]
-    elif (not d.get("relations") or not d["relations"].get("family")) and not is_in_readonly_uow():
-        import mechanics.characters.genealogy as genealogy
-        d["relations"] = genealogy.ensure_contact_relations(d, session_id=session_id, scenario=scen_key)
+    _skipped_single_rel_ensure = False
+    if resolve_relations:
+        if d.get("household_id"):
+            import mechanics.characters.genealogy as genealogy
+            hh = get_household_by_id(d["household_id"])
+            if hh:
+                hydrated_hh = genealogy._hydrate_household_entity(hh, d, scen_key)
+                d["relations"]["family"] = genealogy.build_family_tree_from_household(
+                    hydrated_hh,
+                    d.get("name", ""),
+                    scenario=scen_key,
+                    member_role=d.get("household_role"),
+                )
+                _apply_contact_household_residence(session_id, d, hh, scen_key)
+                d["household_id"] = hh["id"]
+        elif not d.get("relations") or not d["relations"].get("family"):
+            if not is_in_readonly_uow() and not is_in_rollback_savepoint():
+                import mechanics.characters.genealogy as genealogy
+                d["relations"] = genealogy.ensure_contact_relations(d, session_id=session_id, scenario=scen_key)
+            elif is_in_rollback_savepoint():
+                _skipped_single_rel_ensure = True
 
     d["status_effects"] = (d.get("basic_info") or {}).get("status_effects") or []
     _apply_child_contact_read_guard(d, scen_key)
     if session_id and clean_id:
-        uow_cache_set(cache_key, d, copy_value=True)
+        final_store_key = ("contact_slim", int(session_id or 0), clean_id, character_id) if _skipped_single_rel_ensure else store_cache_key
+        uow_cache_set(final_store_key, d, copy_value=True)
     return d
 
 def update_relationship_score(session_id: int, npc_id: str, delta_score: int, character_id: int = 0) -> dict | None:
@@ -2704,12 +2808,19 @@ def get_session_active_social_ties(session_id: int) -> list[dict[str, Any]]:
     """Fetch active social_ties rows for a session ordered newest-updated first."""
     if not session_id:
         return []
+    sid = int(session_id)
+    cache_key = ("session_active_social_ties", sid)
+    hit, cached = uow_cache_get(cache_key)
+    if hit:
+        return uow_fast_copy(cached)
     with get_conn() as conn:
         rows = conn.execute(
             "SELECT * FROM social_ties WHERE session_id = ? AND status = 'active' ORDER BY updated_at DESC",
-            (int(session_id),),
+            (sid,),
         ).fetchall()
-        return [dict(r) for r in rows]
+        res = [dict(r) for r in rows]
+    uow_cache_set(cache_key, res, copy_value=True)
+    return res
 
 
 def resolve_npc_intrinsic_profile(
@@ -2766,7 +2877,7 @@ def resolve_npc_intrinsic_profile(
         clean_name: str,
         prof: dict[str, Any],
     ) -> None:
-        if not persist or not sid or is_in_readonly_uow():
+        if not persist or not sid or is_in_readonly_uow() or is_in_rollback_savepoint():
             return
         now = time.time()
         c_rows = conn.execute(
