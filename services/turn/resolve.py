@@ -3447,6 +3447,7 @@ async def _resolve_action_inner(
         _epoch_to_save = outcome.pop("_prompt_epoch", None) if isinstance(outcome, dict) else None
         _beat_inputs_to_save = outcome.pop("_beat_inputs", None) if isinstance(outcome, dict) else None
         _outcome_directive_to_save = str(outcome.pop("_outcome_directive", "") or "").strip() if isinstance(outcome, dict) else ""
+        _choice_focus_directive_to_save = str(outcome.pop("_choice_focus_directive", "") or "").strip() if isinstance(outcome, dict) else ""
         _outcome_inputs_to_save = outcome.pop("_outcome_inputs", None) if isinstance(outcome, dict) else None
         _outcome_res_to_save = outcome.pop("_outcome_resolution", None) if isinstance(outcome, dict) else None
         _is_retry_turn_sf = bool(
@@ -3568,6 +3569,7 @@ async def _resolve_action_inner(
             "minor_event_pity_counter": float((f_sess or {}).get("minor_event_pity_counter") or 0.0),
             "beat_inputs": dict(_beat_inputs_to_save) if isinstance(_beat_inputs_to_save, dict) else {},
             "outcome_directive": _outcome_directive_to_save,
+            "choice_focus_directive": _choice_focus_directive_to_save,
             "outcome_inputs": dict(_outcome_inputs_to_save) if isinstance(_outcome_inputs_to_save, dict) else {},
             "scene_friction": (
                 copy.deepcopy(_scene_friction_to_save)

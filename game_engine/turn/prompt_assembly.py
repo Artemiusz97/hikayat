@@ -13,7 +13,7 @@ from config import LLM_PASS2_TIMEOUT, LLM_STREAM_TOTAL_DEADLINE
 from game_engine.core import uses_nsfw_model
 from game_engine.prompts.narration_contract import resolve_style_and_pacing
 from mechanics.combat import is_in_combat
-from mechanics.narrative import classify_turn_beat
+from mechanics.narrative import build_choice_focus_directive, classify_turn_beat
 from .generation import log
 from .phase_state import PreTurnState, PromptAssemblyState
 from models.llm_schemas import DeterministicCombatNarration, DeterministicTurnNarration
@@ -1613,12 +1613,83 @@ async def assemble_and_call_turn_llm(
         is_major_milestone=_is_major_milestone_pa,
         outcome_resolution=_outcome_res_pa,
     )
+    _recent_room_actions: list[str] = []
+    for _act_cf in (actions or ()):
+        if not isinstance(_act_cf, Mapping):
+            continue
+        _a_stat_cf = str(_act_cf.get("stat") or "").strip().upper()
+        if _a_stat_cf == "FREE":
+            continue
+        if _a_stat_cf in ("NONE", "") and not str(_act_cf.get("tier") or _act_cf.get("check") or "").strip():
+            continue
+        _a_lbl_cf = str(_act_cf.get("label") or _act_cf.get("action") or _act_cf.get("text") or "").strip()
+        if _a_lbl_cf:
+            _recent_room_actions.append(_a_lbl_cf)
+    _hist_cf = session.get("history") if isinstance(session, Mapping) and isinstance(session.get("history"), list) else []
+    if _hist_cf:
+        _last_h_cf = _hist_cf[-1]
+        if isinstance(_last_h_cf, Mapping):
+            _h_loc_cf = str(_last_h_cf.get("location") or "").strip().lower()
+            _s_loc_cf = str(scene_loc or "").strip().lower()
+            if _h_loc_cf and _s_loc_cf and _h_loc_cf == _s_loc_cf:
+                _h_stat_cf = str(_last_h_cf.get("stat") or "").strip().upper()
+                if _h_stat_cf != "FREE" and (
+                    _h_stat_cf not in ("NONE", "")
+                    or str(_last_h_cf.get("tier") or "").strip().lower() not in ("", "free")
+                ):
+                    _h_lbl_cf = str(_last_h_cf.get("label") or _last_h_cf.get("action") or _last_h_cf.get("text") or "").strip()
+                    if _h_lbl_cf:
+                        _recent_room_actions.append(_h_lbl_cf)
+
+    _lead_char_cf: Mapping[str, Any] | None = None
+    _lead_inv_cf: list[Any] | None = None
+    if party:
+        _p0_cf = party[0]
+        if isinstance(_p0_cf, (tuple, list)) and _p0_cf:
+            if isinstance(_p0_cf[0], Mapping):
+                _lead_char_cf = _p0_cf[0]
+            if len(_p0_cf) > 1 and isinstance(_p0_cf[1], (list, tuple)):
+                _lead_inv_cf = list(_p0_cf[1])
+        elif isinstance(_p0_cf, Mapping):
+            _lead_char_cf = _p0_cf
+    if _lead_inv_cf is None and _lead_char_cf is not None and isinstance(_lead_char_cf.get("inventory"), (list, tuple)):
+        _lead_inv_cf = list(_lead_char_cf["inventory"])
+    _lead_spells_cf: list[Any] = []
+    if _lead_char_cf is not None:
+        _raw_sp_cf = _lead_char_cf.get("spells") or _lead_char_cf.get("learned_spells")
+        if isinstance(_raw_sp_cf, (list, tuple)):
+            _lead_spells_cf.extend(_raw_sp_cf)
+    if not _lead_spells_cf and isinstance(session, Mapping):
+        _raw_sess_sp_cf = session.get("spells")
+        if isinstance(_raw_sess_sp_cf, (list, tuple)):
+            _lead_spells_cf.extend(_raw_sess_sp_cf)
+
+    from content.scenario_data import is_non_combat_scenario as _is_non_combat_cf
+
+    _scen_key_cf = str((session.get("scenario") if isinstance(session, Mapping) else "") or "").strip()
+    _is_non_combat_flag_cf = bool(_scen_key_cf and _is_non_combat_cf(_scen_key_cf))
+    _choice_focus_profile_pa = build_choice_focus_directive(
+        outcome_resolution=_outcome_res_pa,
+        recent_actions=_recent_room_actions,
+        char=_lead_char_cf,
+        inventory=_lead_inv_cf,
+        spells=_lead_spells_cf or None,
+        is_non_combat=_is_non_combat_flag_cf,
+        scene_mode=_beat_scene_mode,
+        pacing=_eff_pacing_pa,
+        in_active_intimacy=bool(_cr_in_int or _in_intimate_for_core),
+        in_combat=(mode == "combat" or bool(ambush_triggered)),
+        is_desire_setup=bool(_is_desire_setup_pa),
+    )
+    _choice_focus_directive_pa = _choice_focus_profile_pa.compact_directive
+
     closing_reminder_str = prompt_layout.build_closing_reminder(
         session,
         in_active_intimacy=_cr_in_int,
         intimate_stage=_cr_stage,
         beat_profile=_beat_profile_pa,
         outcome_directive=_outcome_directive_pa,
+        choice_focus_directive=_choice_focus_directive_pa,
     )
 
     def _assemble_user_prompt(prefix_str: str, seasonal_str: str, dlg_str: str) -> str:
@@ -1837,4 +1908,5 @@ async def assemble_and_call_turn_llm(
         user_prompt=user_prompt,
         beat_inputs=beat_inputs,
         outcome_inputs=outcome_inputs,
+        choice_focus_directive=_choice_focus_directive_pa,
     )

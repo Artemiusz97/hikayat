@@ -38,17 +38,17 @@ TURN_OUTPUT_RULES = """TURN OUTPUT REQUIREMENTS:
 - NO PHANTOM COMBAT WHEN NEARBY_ENEMIES IS EMPTY: When `nearby_enemies` is empty (`None`), do NOT narrate active combat or lunging monsters unless `[ANOMALOUS CONTAINMENT OUTCOME DIRECTIVE]` or `[STAGE DIRECTION]` explicitly starts combat this turn."""
 
 NARRATIVE_CHOICE_CRAFT_RULES = """CHOICE CRAFT RULES (`@@CHOICES`):
-- Ground 2–5 distinct choices strictly in the immediate room, present NPCs, and current scene state; NEVER copy Sub-Quest or Campaign End Goal titles.
+- Ground 4–5 distinct choices in open exploration (focused reactive choices in active dialogue) strictly in the immediate room, present NPCs, and current scene state; NEVER copy Sub-Quest or Campaign End Goal titles.
 - ANTI-DIRECTORY RULE: NEVER output bare `'Speak with [NPC]'` lists—every choice must state a concrete stance, inquiry, proposal, or action.
 - ACTIVE DIALOGUE: Keep options strictly in-conversation (`CHA`/`INT`/`PER`/`STR`/`END` checks for quests/investigation or social rapport/humor; steer back to active bounties); always include 1 exit (`NONE | 0 | ends_dialogue=true | ...`) and no unrelated room exploration.
-- OPEN EXPLORATION: Outside dialogue, offer NPC engagement, quest/prop actions, sensory inspection (`NONE | 0`), or onward travel (never emit dialogue exits; pivot onward once a room obstacle is solved).
-- ITEM & SEEDS: Use `ITEM | 0 | ...` when carried inventory solves an obstacle and `NONE | 0` for free travel/observation; copy exact `topic_id=<id>` and `category=<cat>` from `[PRE-TURN SOCIAL SEEDS]`, and NEVER put raw stat names, DC integers, or spoilers in labels."""
+- OPEN EXPLORATION: Outside dialogue, offer NPC engagement, quest/prop actions, sensory inspection (`NONE | 0`), or onward travel (never emit dialogue exits; pivot angles on failure/cost or once a room obstacle is solved).
+- BUILD, ITEM & SEEDS: Let one option nod naturally to the protagonist's build/utility gear when fitting; use `ITEM | 0 | ...` when carried inventory solves an obstacle and `NONE | 0` for free travel/observation; copy exact `topic_id=<id>` and `category=<cat>` from `[PRE-TURN SOCIAL SEEDS]`, and NEVER put raw stat names, DC integers, or spoilers in labels."""
 
 OPENING_ENTITY_RULES = """OPENING SCENE SETUP RULES:
 - `new_entities`: Declare every newly introduced named person, place, or faction with canonical name, race, species, gender, appearance, 2-3 traits, motivation, and mannerisms.
 - `campaign_end_goals`: Author 3 scenario-relevant long-term victory conditions (`G1`, `G2`, `G3`).
 - `npcs_present`: Include only characters physically present in the immediate opening room.
-- `choices`: Propose 3-5 concrete, distinct opening actions grounded strictly in the immediate room, present NPCs, and starting hook. Obey the ANTI-DIRECTORY rule (never bare 'Speak with [NPC]' lists) and NEVER copy Sub-Quest or Campaign End Goal titles as choices."""
+- `choices`: Propose 4-5 concrete, distinct opening actions grounded strictly in the immediate room, present NPCs, and starting hook. Obey the ANTI-DIRECTORY rule (never bare 'Speak with [NPC]' lists) and NEVER copy Sub-Quest or Campaign End Goal titles as choices."""
 
 _TURN_DIALOGUE_PLACEMENT_CLAUSE = (
     "Keep `@@OUTCOME` to at most a brief faithful PC spoken line/intent + instant reaction; "
@@ -1112,6 +1112,7 @@ def build_closing_reminder(
     intimate_stage: str = "",
     beat_profile: TurnBeatProfile | None = None,
     outcome_directive: str = "",
+    choice_focus_directive: str = "",
 ) -> str:
     """Append a low-volatility Z3 tail quota anchor without busting Z0-Z2 KV caches."""
     _ = intimate_stage  # kept for signature compatibility; never emitted into prose
@@ -1122,6 +1123,8 @@ def build_closing_reminder(
     )
     clean_outcome_dir = str(outcome_directive or "").strip()
     outcome_block = f"\n{clean_outcome_dir}" if clean_outcome_dir else ""
+    clean_choice_focus = str(choice_focus_directive or "").strip()
+    choice_focus_block = f"\n{clean_choice_focus}" if clean_choice_focus else ""
     lang = (
         str((session or {}).get("narration_language") or (session or {}).get("language") or "en")
         .lower()
@@ -1146,4 +1149,4 @@ def build_closing_reminder(
                 "\n[POLISH GENDER ANCHOR: Protagonist is MALE — use masculine 2nd-person verb/adjective endings "
                 "(e.g., zrobiłeś, poszedłeś, byłeś gotowy).]"
             )
-    return f"{CLOSING_REMINDER}\n{quota_anchor}{outcome_block}{pl_gender_anchor}"
+    return f"{CLOSING_REMINDER}\n{quota_anchor}{outcome_block}{choice_focus_block}{pl_gender_anchor}"

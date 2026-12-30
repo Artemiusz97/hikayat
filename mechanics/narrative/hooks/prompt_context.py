@@ -2,12 +2,26 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+import re
 from typing import Any
 
-from content.scenario_data import is_student_academic_session
+from content.scenario_data import is_non_combat_scenario, is_student_academic_session
 from mechanics.narrative.hooks.personalizer import strip_stat_and_tag_leaks
 from mechanics.narrative.hooks.schema import HydratedOpeningHook
+from mechanics.narrative.scene.choice_director import extract_soft_build_synergy
 from mechanics.phone.branding import scenario_has_smartphone
+
+_OPENING_PACING_ALIASES: dict[str, str] = {
+    "balanced": "adaptive",
+    "default": "adaptive",
+    "standard": "adaptive",
+    "direct": "concise",
+}
+_OPENING_PACING_CUES: dict[str, str] = {
+    "concise": "Keep choice labels brisk, scannable, and punchy—short concrete actions.",
+    "adaptive": "Keep choice labels clear, evocative, and easy to scan—distinct concrete actions.",
+    "novelistic": "Let choice labels carry vivid sensory tone and distinct voice while staying decisive and scannable.",
+}
 
 _BUILD_ANGLE_CUES: dict[str, str] = {
     "melee": "Favor close-quarters positioning, leverage, and physical presence.",
@@ -219,6 +233,10 @@ def build_opening_choice_directive(
     *,
     session: Mapping[str, Any],
     scen_key: str,
+    pacing: str = "adaptive",
+    char: Mapping[str, Any] | None = None,
+    inventory: Sequence[Any] | None = None,
+    spells: Sequence[Any] | None = None,
 ) -> str:
     """Build a system-aware directive guiding opening player choices without leaking stats or tags."""
     sess_map = session if isinstance(session, Mapping) else {}
@@ -228,10 +246,35 @@ def build_opening_choice_directive(
     tactical = hydrated.tactical
     tac_mode = str(tactical.mode or "none").strip().lower() if tactical else "none"
     social = hydrated.social_summary if isinstance(hydrated.social_summary, Mapping) else {}
+    raw_pacing = str(pacing or "adaptive").strip().lower()
+    eff_pacing = _OPENING_PACING_ALIASES.get(raw_pacing, raw_pacing)
+    if eff_pacing not in _OPENING_PACING_CUES:
+        eff_pacing = "adaptive"
+
+    is_non_combat = False
+    if safe_scen:
+        try:
+            is_non_combat = bool(is_non_combat_scenario(safe_scen))
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            is_non_combat = False
 
     directives: list[str] = [
-        f"Tailor opening choices to a {angle_key} lead ({_BUILD_ANGLE_CUES.get(angle_key, _BUILD_ANGLE_CUES['social'])})."
+        f"Tailor opening choices to a {angle_key} lead ({_BUILD_ANGLE_CUES.get(angle_key, _BUILD_ANGLE_CUES['social'])}).",
+        "Offer four to five distinct strategic approaches grounded in the immediate scene (such as a bold move, a careful observation, a social exchange, a tactical maneuver, or a disengage angle).",
+        "Obey the anti-directory rule: never emit bare 'Speak with' listings—every option must state a concrete stance, inquiry, proposal, or action.",
+        _OPENING_PACING_CUES[eff_pacing],
     ]
+
+    synergy_hint = extract_soft_build_synergy(
+        char,
+        inventory,
+        spells=spells,
+        is_non_combat=is_non_combat,
+    )
+    if synergy_hint:
+        directives.append(f"Let one fitting option naturally reflect the lead's edge ({synergy_hint}).")
 
     if tac_mode == "tension_standoff":
         cover = strip_stat_and_tag_leaks(str(tactical.cover_prop or "nearby cover"))
@@ -282,7 +325,13 @@ def build_opening_choice_directive(
             directives.append("Keep an option tied to checking the class timetable or upcoming school schedule.")
 
     directives.append("Keep every choice grounded in the current scene with zero numeric stat, difficulty, or tag leaks.")
-    return strip_stat_and_tag_leaks(" ".join(directives))
+    cleaned = strip_stat_and_tag_leaks(" ".join(directives))
+    cleaned = re.sub(r"\d+", "", cleaned)
+    cleaned = cleaned.replace("%", "")
+    cleaned = re.sub(r"(?:HP|MP|DC)", "", cleaned)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip()
+    cleaned = re.sub(r"\s+([.,;:])", r"\1", cleaned)
+    return cleaned
 
 
 __all__ = [

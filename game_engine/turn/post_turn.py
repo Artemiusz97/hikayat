@@ -178,6 +178,7 @@ async def run_post_turn_phase(
         or (getattr(_pre_outcome_res, "compact_directive", "") if _pre_outcome_res is not None else "")
         or ""
     ).strip()
+    _choice_focus_directive_pt = str(getattr(llm_state, "choice_focus_directive", "") or "").strip()
     departing_for_schedule = llm_state.departing_for_schedule
     final_system_prompt_list = llm_state.final_system_prompt_list
     new_partners = llm_state.new_partners
@@ -242,6 +243,8 @@ async def run_post_turn_phase(
             result["_outcome_inputs"] = dict(outcome_inputs)
         if _outcome_directive_pt:
             result["_outcome_directive"] = _outcome_directive_pt
+        if _choice_focus_directive_pt:
+            result["_choice_focus_directive"] = _choice_focus_directive_pt
         if _pre_outcome_res is not None:
             result["_outcome_resolution"] = _pre_outcome_res
         result = game_engine.sync_hostile_entities(result, session)

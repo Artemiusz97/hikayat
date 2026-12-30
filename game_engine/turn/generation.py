@@ -21,6 +21,7 @@ import game_engine
 from db import adb
 from game_engine.prompts.narration_contract import (
     get_narrative_requirements as _contract_get_narrative_requirements,
+    resolve_style_and_pacing,
 )
 from game_engine.prompts.turn_context import TurnContext
 from models.llm_schemas import ActionClassification, OpeningScene
@@ -325,8 +326,38 @@ async def generate_opening_scene(
     hook_prompt_sections = build_opening_prompt_sections(
         hook_context, eff_hydrated, session=session, party=party_dicts
     )
+    _, _open_pacing, _ = resolve_style_and_pacing(session if isinstance(session, dict) else None)
+    _open_lead_char: Optional[dict[str, Any]] = None
+    _open_lead_inv: Optional[list[Any]] = None
+    if party:
+        _op0 = party[0]
+        if isinstance(_op0, (tuple, list)) and _op0:
+            if isinstance(_op0[0], dict):
+                _open_lead_char = _op0[0]
+            if len(_op0) > 1 and isinstance(_op0[1], (list, tuple)):
+                _open_lead_inv = list(_op0[1])
+        elif isinstance(_op0, dict):
+            _open_lead_char = _op0
+    if _open_lead_inv is None and isinstance(_open_lead_char, dict) and isinstance(_open_lead_char.get("inventory"), (list, tuple)):
+        _open_lead_inv = list(_open_lead_char["inventory"])
+    _open_lead_spells: list[Any] = []
+    if isinstance(_open_lead_char, dict):
+        _raw_osp = _open_lead_char.get("spells") or _open_lead_char.get("learned_spells")
+        if isinstance(_raw_osp, (list, tuple)):
+            _open_lead_spells.extend(_raw_osp)
+    if not _open_lead_spells and isinstance(session, dict):
+        _raw_ssp = session.get("spells")
+        if isinstance(_raw_ssp, (list, tuple)):
+            _open_lead_spells.extend(_raw_ssp)
     choice_directive = build_opening_choice_directive(
-        hook_context, eff_hydrated, session=session, scen_key=scen_key
+        hook_context,
+        eff_hydrated,
+        session=session,
+        scen_key=scen_key,
+        pacing=_open_pacing,
+        char=_open_lead_char,
+        inventory=_open_lead_inv,
+        spells=_open_lead_spells or None,
     )
 
 

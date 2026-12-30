@@ -716,6 +716,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
     _retry_outcome_directive = str(applied_snap.get("outcome_directive") or "").strip()
     if not _retry_outcome_directive and _retry_outcome_stub is not None:
         _retry_outcome_directive = str(_retry_outcome_stub.compact_directive or "").strip()
+    _retry_choice_focus_directive = str(applied_snap.get("choice_focus_directive") or "").strip()
     _, _retry_eff_pacing, _retry_eff_dialogue = resolve_style_and_pacing(session)
     if _retry_beat_inputs is not None:
         _r_q_flags = _retry_beat_inputs.get("quest_beat_flags") if isinstance(_retry_beat_inputs.get("quest_beat_flags"), dict) else {}
@@ -778,6 +779,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         intimate_stage=_retry_int_stage,
         beat_profile=_retry_beat_profile,
         outcome_directive=_retry_outcome_directive,
+        choice_focus_directive=_retry_choice_focus_directive,
     )
 
     def _assemble_retry_user_prompt(
