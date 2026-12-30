@@ -1,11 +1,11 @@
 ---
 name: hikayat-turn-and-social-engine
-description: "Use this skill whenever modifying, extending, or debugging Hikayat's deterministic turn pipeline (TurnService, Phases 1-5), action/intent classification, CastPlanner & NPC presence, LLM schema validation, or the Five Normalized Models (Household/Genealogy, Intimacy Ledger, Social/Relationship Graph, Commitments & Schedules, Actor Physical State & Garment Layers)."
+description: "Use this skill whenever modifying, extending, or debugging Hikayat's deterministic turn pipeline (TurnService, Phases 1-5), action/intent classification, CastPlanner & NPC presence, LLM schema validation, Core Attributes/vitals, combat/enemies/bestiary engines, Truth Graph v2/scene directors, or the Five Normalized Models (Household/Genealogy, Intimacy Ledger, Social/Relationship Graph, Commitments & Schedules, Actor Physical State & Garment Layers)."
 ---
 
 # Hikayat Turn Pipeline & Normalized Social Engine
 
-Use this runbook when working on `services/turn_service.py`, `game_engine/`, `models/llm_schemas.py`, `mechanics/characters/`, `mechanics/social/`, `mechanics/intimacy/`, `mechanics/academics/`, `mechanics/phone/`, `mechanics/system/`, or `mechanics/stealth/` (for persistence schemas, migrations, saves, or rollbacks under `db/`, use `hikayat-db-lifecycle-checklist`).
+Use this runbook when working on `services/turn_service.py`, `game_engine/`, `models/llm_schemas.py`, `mechanics/attributes/`, `mechanics/combat/`, `mechanics/enemies/`, `mechanics/narrative/`, `mechanics/characters/`, `mechanics/social/`, `mechanics/intimacy/`, `mechanics/academics/`, `mechanics/phone/`, `mechanics/system/`, or `mechanics/stealth/` (for persistence schemas, migrations, saves, or rollbacks under `db/`, use `hikayat-db-lifecycle-checklist`). See `references/v5_systems_and_directors.md` for detailed v5.0+ subsystem and director contracts.
 
 ---
 
@@ -31,12 +31,13 @@ Use this runbook when working on `services/turn_service.py`, `game_engine/`, `mo
      - Pre-turn disclosures and witness checks (`resolve_pre_turn_social_and_disclosures`, `evaluate_pre_turn_witness_detection`).
      - Post-turn reductions in `game_engine/state/social/` and `game_engine/state/reducers/` (`_reduce_social_and_milestones`, `_evaluate_npc_milestones`).
    - **Phase 3 — Vitals, Economy, Combat & Inventory**:
-     - State reducers in `game_engine/state/reducers/` + `mechanics/combat/` (`core.py`, `formulas.py`, `enemies.py`) + `mechanics/economy/merchant/`.
+     - State reducers in `game_engine/state/reducers/` + `mechanics/combat/` (`vitals_ledger.py`, `round_engine.py`, `bridge.py`, `buildcraft_hooks.py`, `formulas.py`) + `mechanics/enemies/` + `mechanics/economy/merchant/`.
      - Emits domain events on `mechanics/narrative/scene/events.py` (`bus`: `LocationChangedEvent`, `NPCSpawnedEvent`, `ItemGainedEvent`, `QuestCompletedEvent`, etc.).
    - **Phase 4 — Spatial Movement & Access Gating**:
      - Dijkstra/BFS graph routing and gate validation in `mechanics/world/locations/` (`movement.py`, `pathfinding.py`, `access_gate.py`, `hierarchy.py`).
      - Stealth state updates (`UNAWARE`, `SUSPICIOUS`, `SEARCHING`, `DETECTED`) in `mechanics/stealth/`.
-   - **Phase 5 — Bounded Narration & Post-Sanitizers**:
+   - **Phase 5 — Bounded Narration, Directors & Post-Sanitizers**:
+     - Pure Layer-2 scene directors (`mechanics/narrative/scene/beat_director.py`, `outcome_resolver.py`, `choice_director.py`) and unified narration contract (`game_engine/prompts/narration_contract.py`) drive `Z1`/`Z3` directives and retry parity.
      - Dual-model routing in `llm_client/` (`LLM_MODEL` for prose, `LLM_UTILITY_MODEL` for background tasks, `NSFW_LLM_*` isolation for mature scenarios, 3,500-token reasoning headroom).
      - Post-generation passes: `ensure_enemy_encounter_narrative` (`game_engine/turn/encounter_narrative.py`), `pronoun_resolver.py`, `sanitize_comparative_cliches`, and `choices_cleaner/`.
 
@@ -63,7 +64,7 @@ Any new or altered session-scoped table must be wired into save/load remapping, 
 
 ---
 
-## 3. Major v4.6–v4.7 Deterministic Subsystems
+## 3. Major Deterministic Subsystems (v4.6–v5.0+)
 
 1. **Social System Overhaul (v4.7.0)**:
    - `mechanics/social/conversation/social_profile.py`: Unified `NpcSocialProfile`, `9` `SOCIAL_CATEGORIES`, 3-tier dialogue privacy matrix, and custom social action classifier.
@@ -78,6 +79,14 @@ Any new or altered session-scoped table must be wired into save/load remapping, 
 3. **High School Academics & Semester Arcs (v4.6.0)**:
    - `mechanics/academics/` (`calendar_terms.py`, `timetable.py`, `grading.py`, `attendance.py`, `exams.py`, `semester_arcs.py`, `rollback.py`): 1-turn classes, 17-student leaderboard, 2-paper skippable Term Exams, NG+ rollover, and `WorldScar` campus overrides.
    - Backed by 4 normalized academic tables (`db/sessions/academics.py`), 8-plot semester arcs (`content/json/narrative/high_school_semester_arcs.json`), and seasonal 12-chapter `CampaignSpine` (`mechanics/narrative/quests/campaign_spine.py`).
+4. **Core Attributes, Breakpoints & Opposed Checks (`mechanics/attributes/`, v5.0.0)**:
+   - `Body`/`Mind`/`Fate` attributes, 21 `4/7/10` breakpoints + 7 player-only Tier-11 Apex capstones (`apex.py`), unified `derive_hp`/`derive_mp`/`compute_role_vitals` (`vitals.py`), difference-curve checks (`checks.py`), intrinsic NPC profiles (`npc_profiles.py`), and 3-stage Fog-of-War dossiers (`PER 11` `hidden_stature_sensed`).
+5. **Combat Overhaul, Living World Bridges & Unified Enemy Engine (`mechanics/combat/`, `mechanics/enemies/`, v4.8.2–v5.0+)**:
+   - Single-commit `VitalsLedger` (`vitals_ledger.py`), dynamic-initiative `round_engine.py`, `CombatBridge` + 3 Living World bridge packs (`social_bridge.py`, `spatial_bridge.py`, `world_bridge.py`), `buildcraft_hooks.py`, unified enemy engine (`catalog.py`, `ai.py`, `packs.py`, `bestiary.py`, `npc_bridge.py`), bidirectional `npc_capable` atomic promotion (`game_engine/state/social/enemy_promotion.py`), and dual-layer Model 1 Bestiary (`db/dossiers/bestiary.py`).
+6. **Truth Graph Quests v2, Venue-Slot Population & Living Hooks (v5.0.0)**:
+   - Venue-Slot Situation Compiler (`situation_compiler.py`, `situation_evaluator.py`), Unified Heat `0/6` (`heat_engine.py`), Dynamic Prologue (`prologue_compiler.py`), GM Story Director (`game_engine/quests/story_director.py`), venue-slot zone pools (`mechanics/world/venues/`), and Living Starting Hooks Composer (`mechanics/narrative/hooks/`).
+7. **Pure Layer-2 Scene Directors (`mechanics/narrative/scene/`, v5.0+ `v83`)**:
+   - `beat_director.py` (`TurnBeatProfile`), `outcome_resolver.py` (opt-in Pyrrhic band, unified hazard math, 3-strike `SceneFrictionState`), and `choice_director.py` (zero-digit `[CHOICE FOCUS]`, anti-repeat, Band 2/3 gating). See `references/v5_systems_and_directors.md`.
 
 ---
 
@@ -93,7 +102,11 @@ python scripts/run_tests.py impact
 - **Splitting rollback transactions**: Splitting `_rollback_turn_failure` (`services/turn/resolve.py`) across separate `db.UnitOfWork()` closures or calling helpers that open independent connections / commit mid-rollback leaves partial state behind on failure.
 - **Skipping rollback parity for social/academic state**: Updating `npc_social_composure` (`drive_state_json` / social energy) or the 4 academic tables without keeping `mechanics/academics/rollback.py` and `db/core/registry.py` rollback handlers atomic leaves stale state after turn cancel/retry.
 - **Bypassing child-PC / child-NPC NSFW gates**: Always enforce child safety across social categories, intimacy drives, Desire Room, and Phone DM paths (`mechanics/social/conversation/social_profile.py`, `mechanics/phone/player_dm.py`).
-- **Mutating DB state inside read projections**: Never perform silent repair writes inside pure read endpoints such as `GET /api/adventure/active-session/{user_id}`; keep projections read-only.
+- **Mutating DB state inside read projections or `ReadUnitOfWork`**: Never perform silent repair writes inside pure read endpoints such as `GET /api/adventure/active-session/{user_id}` or inside `db.ReadUnitOfWork()`; keep read envelopes strictly read-only.
+- **Mutating HP/MP outside `VitalsLedger`**: Always route combat vital deltas through `mechanics/combat/vitals_ledger.py` rather than mutating actor dicts in place.
+- **Allowing Pyrrhic checks on empty-enemy combat intents**: `outcome_resolver.py` gates Pyrrhic (`partial_success`) strictly — never emit Pyrrhic outcomes for combat intents when `nearby_enemies` is empty.
+- **Missing rollback parity for `SceneFrictionState` or `db/dossiers/bestiary.py`**: Ensure scene-friction counters, threat-clock ticks, and dual-layer bestiary session records roll back atomically on turn cancel/retry.
+- **Leaking Model 1 Fog-of-War data**: Never expose unrevealed enemy stats, folklore slugs/elements, or intrinsic NPC profile tiers before in-session discovery/analysis.
 - **Coercing stripped `approach` to `""`**: Preserving `None` (not `""`) when stripping non-combat `approach` in `services/turn/prepare.py` is required for downstream narrative routing.
 - **Omitting the `db.get_equipment()` fallback**: When callers pass an empty `inventory=[]` with a valid `user_id` to `game_engine/prompts/context.py` (`_character_sheet_text`), still hydrate equipment via `db.get_equipment()`.
 - **Resurrecting departed NPCs from prose**: Always trust `CastPlan` (`present_npcs`, `dialogue_partners`, `departing_npcs`); never re-add departed characters by scraping quoted dialogue.

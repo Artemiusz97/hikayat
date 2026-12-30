@@ -817,13 +817,8 @@ async def _resolve_live_comfort_patch(user_id: int, session_id: int | None) -> d
             sess_view = dict(sess_row)
             char_row = db.get_character(int(user_id), session_id=sid_int) or db.get_character(int(user_id))
             u_cfg = db.get_user_settings(int(user_id)) or {}
-            if not sess_view.get("seasonal_mechanics_intensity"):
-                host_uid = int(sess_view.get("host_user_id") or 0)
-                cap = int(sess_view.get("capacity") or 1)
-                is_mp = cap > 1 or str(sess_view.get("mode") or "solo").strip().lower() != "solo"
-                if not (is_mp and host_uid > 0 and int(user_id) != host_uid):
-                    if u_cfg.get("seasonal_mechanics_intensity"):
-                        sess_view["seasonal_mechanics_intensity"] = u_cfg["seasonal_mechanics_intensity"]
+            if not sess_view.get("seasonal_mechanics_intensity") and u_cfg.get("seasonal_mechanics_intensity"):
+                sess_view["seasonal_mechanics_intensity"] = u_cfg["seasonal_mechanics_intensity"]
             inv_rows = db.get_inventory(int(user_id), char=char_row, session_id=sid_int) or []
             eq_rows = [it for it in inv_rows if isinstance(it, dict) and bool(it.get("equipped"))]
             phys_st = db.get_session_physical_state(sid_int) or {}

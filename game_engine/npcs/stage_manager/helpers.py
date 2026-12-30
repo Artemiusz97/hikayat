@@ -98,7 +98,7 @@ class _PreTurnStageContext:
                 self.cached_stage_contacts = self.ctx.contacts
             elif self.sess_id and hasattr(db, "get_contacts"):
                 try:
-                    self.cached_stage_contacts = safe_get_contacts(self.sess_id, ensure_scene=False)
+                    self.cached_stage_contacts = safe_get_contacts(self.sess_id, ensure_scene=False, resolve_relations=False)
                 except Exception:
                     self.cached_stage_contacts = []
             else:

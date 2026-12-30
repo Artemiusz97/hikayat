@@ -37,7 +37,6 @@ from mechanics.social.drives import (
 )
 from ...deps import (
     enrich_choices_with_odds,
-    enrich_session_party_members,
     logger,
     manager,
     project_campaign_bridge_fields,
@@ -536,8 +535,6 @@ def _enrich_session_for_client_body(
 
     session = dict(session)
     session.pop("prompt_epoch", None)
-    session["invite_code"] = str(session.get("invite_code") or "")
-    session["is_public"] = bool(session.get("is_public"))
     uid = user_id or session.get("host_user_id") or 0
 
     from mechanics.combat import is_in_combat
@@ -602,10 +599,6 @@ def _enrich_session_for_client_body(
         char=char,
         user_settings=user_settings,
         inv=char_inv,
-    )
-    session["party_members"] = enrich_session_party_members(
-        session,
-        preloaded_chars={int(uid): char} if (uid and char) else None,
     )
 
     from mechanics.stealth import project_stealth_state_for_user, get_alert_badge_data
@@ -1067,16 +1060,6 @@ def _enrich_session_for_client_body(
             elif char:
                 session["character"] = dict(char)
                 session["character"]["clothing_status"] = p_cloth_badge
-
-        if isinstance(session.get("party_members"), list):
-            for pm in session["party_members"]:
-                if isinstance(pm, dict) and pm.get("name"):
-                    m_pm_key = match_actor_key(str(pm["name"]), phys_actors)
-                    pm_act_data = phys_actors.get(m_pm_key) or {}
-                    pm["clothing_status"] = compute_clothing_summary_badge(
-                        pm_act_data.get("clothing"),
-                        gender=pm.get("gender", "Male"),
-                    )
 
         # 2. Present NPCs & Party Companions clothing status & status effects
         raw_npcs = session.get("current_npcs") or []
@@ -2656,11 +2639,7 @@ def _enrich_session_for_client_body(
             for it in (char_inv or ())
             if isinstance(it, dict) and (it.get("equipped") or it.get("is_equipped"))
         ]
-        _host_uid_s3 = int(session.get("host_user_id") or 0)
-        _cap_s3 = int(session.get("capacity") or 1)
-        _is_mp_s3 = _cap_s3 > 1 or str(session.get("mode") or "solo").strip().lower() != "solo"
-        _is_guest_mp = _is_mp_s3 and _host_uid_s3 > 0 and int(uid or 0) != _host_uid_s3
-        if _is_guest_mp or session.get("seasonal_mechanics_intensity"):
+        if session.get("seasonal_mechanics_intensity"):
             _sess_for_s3 = session
         else:
             _intens_hint = (
@@ -2926,14 +2905,6 @@ def _enrich_session_for_client_body(
             c_view = dict(char)
             c_view.setdefault("side", "player")
             party_combatants_en.append(c_view)
-        for pm_en in (session.get("party_members") or ()):
-            if not isinstance(pm_en, dict):
-                continue
-            if isinstance(char, dict) and pm_en.get("user_id") is not None and pm_en.get("user_id") == char.get("user_id"):
-                continue
-            pm_view = dict(pm_en)
-            pm_view.setdefault("side", "player")
-            party_combatants_en.append(pm_view)
         for p_npc_en in (session.get("party_npcs") or ()):
             if isinstance(p_npc_en, dict) and int(p_npc_en.get("hp", 1) or 0) > 0:
                 npc_view = dict(p_npc_en)

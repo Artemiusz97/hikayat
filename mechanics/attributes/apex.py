@@ -95,7 +95,11 @@ BREAKPOINT_SPECS: dict[str, dict[int, dict[str, Any]]] = {
             "STR",
             10,
             "Juggernaut",
-            combat_effects={"heavy_unarmed_ap_bonus": 0.10, "stagger_res_pct": 0.15},
+            combat_effects={
+                "heavy_unarmed_ap_bonus": 0.10,
+                "stagger_res_pct": 0.15,
+                "carry_slots_bonus": 10,
+            },
             non_combat_effects={
                 "carry_slots_bonus": 10,
                 "mundane_labor_effortless": True,
@@ -657,7 +661,6 @@ def _apply_combat_spec(
         "eva",
         "acc",
         "stealth_bonus",
-        "carry_slots_bonus",
         "spell_mp_flat_reduction",
         "mp_regen_bonus",
         "grit_dt_bonus",
@@ -702,6 +705,10 @@ def _apply_combat_spec(
         combat_mods["study_fatigue_duration_mult"] = min(
             combat_mods["study_fatigue_duration_mult"],
             float(eff["study_fatigue_duration_mult"]),
+        )
+    if "carry_slots_bonus" in eff:
+        combat_mods["carry_slots_bonus"] = max(
+            combat_mods["carry_slots_bonus"], int(eff["carry_slots_bonus"])
         )
     if "store_discount_pct" in eff:
         combat_mods["store_discount_pct"] = max(combat_mods["store_discount_pct"], int(eff["store_discount_pct"]))

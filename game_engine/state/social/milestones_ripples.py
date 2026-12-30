@@ -961,7 +961,7 @@ def scan_active_contacts_for_milestones(ctx: _SocialPostTurnContext) -> None:
     combined_check_text = ctx.combined_check_text
     # Automated Deterministic Milestone Scanner for active session contacts (strictly scoped to target NPC)
     if overall_check_success and (is_player_romantic_action or is_player_intimate_action or is_player_intercourse_action or is_player_oral_action):
-        session_contacts = db.get_contacts(session_id, first_char_id)
+        session_contacts = db.get_contacts(session_id, first_char_id, resolve_relations=False, ensure_scene=False)
         contact_peer_names = [sc.get("name", "") for sc in session_contacts if sc.get("name")]
         given_counts: dict[str, int] = {}
         for sc_nm in contact_peer_names:

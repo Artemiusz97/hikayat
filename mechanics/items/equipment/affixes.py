@@ -457,11 +457,11 @@ def apply_affix_stat_deltas(
             meta["element"] = elem
             if damage_model == "catalyst" or base_dmg_key == elem:
                 meta["damage_types"] = {elem: 1.0}
+                for prof in (meta.get("attack_profiles") or {}).values():
+                    if isinstance(prof, dict) and prof.get("damage_model") != "melee_mult":
+                        prof["damage_type"] = elem
             else:
                 meta["damage_types"] = {base_dmg_key: round(1.0 - conv_pct, 2), elem: conv_pct}
-            for prof in (meta.get("attack_profiles") or {}).values():
-                if isinstance(prof, dict) and prof.get("damage_model") != "melee_mult":
-                    prof["damage_type"] = elem
         elif k == "elemental_amp" and isinstance(val, Mapping):
             existing_amp = stat_mods.get("elemental_amp")
             amp_dict = copy.deepcopy(dict(existing_amp)) if isinstance(existing_amp, Mapping) else {}

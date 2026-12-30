@@ -358,6 +358,17 @@ def attach_npc_identity(
         )
     )
 
+    if isinstance(enemy.get("stats"), Mapping) and enemy["stats"]:
+        aligned_stats = dict(intrinsic_profile.get("stats") or {})
+        for _sk in CORE_ATTRIBUTES:
+            _sv = enemy["stats"].get(_sk, enemy["stats"].get(_sk.lower()))
+            if _sv is not None:
+                try:
+                    aligned_stats[_sk] = max(BASE_STAT_VALUE, min(MAX_STAT_VALUE, int(_sv)))
+                except (TypeError, ValueError):
+                    pass
+        intrinsic_profile["stats"] = aligned_stats
+
     can_be_befriended = bool(
         existing["can_be_befriended"]
         if "can_be_befriended" in existing
@@ -544,6 +555,17 @@ def build_npc_promotion_payload(
         if isinstance(ident.get("intrinsic_profile"), Mapping)
         else {}
     )
+    if isinstance(enemy.get("stats"), Mapping) and enemy["stats"]:
+        aligned_stats = dict(intrinsic_profile.get("stats") or {})
+        for _sk in CORE_ATTRIBUTES:
+            _sv = enemy["stats"].get(_sk, enemy["stats"].get(_sk.lower()))
+            if _sv is not None:
+                try:
+                    aligned_stats[_sk] = max(BASE_STAT_VALUE, min(MAX_STAT_VALUE, int(_sv)))
+                except (TypeError, ValueError):
+                    pass
+        intrinsic_profile["stats"] = aligned_stats
+
     can_be_befriended = bool(ident.get("can_be_befriended", True))
     can_be_recruited = bool(ident.get("can_be_recruited", False))
     faction = _clean_text(enemy.get("faction") or enemy.get("clan_or_tag"))
@@ -552,6 +574,20 @@ def build_npc_promotion_payload(
     body_plan = str(physiology.get("body_plan") or enemy.get("body_plan") or "").strip().lower()
     is_beast = body_plan in _NON_HUMANOID_BODY_PLANS
 
+    combat_stats = (
+        {
+            sk: max(BASE_STAT_VALUE, min(MAX_STAT_VALUE, int(enemy["stats"].get(sk, enemy["stats"].get(sk.lower(), 3)))))
+            for sk in CORE_ATTRIBUTES
+            if enemy["stats"].get(sk, enemy["stats"].get(sk.lower())) is not None
+        }
+        if isinstance(enemy.get("stats"), Mapping) and enemy["stats"]
+        else None
+    )
+    saved_equipped = (
+        copy.deepcopy(dict(enemy["equipped_items"]))
+        if isinstance(enemy.get("equipped_items"), Mapping) and enemy["equipped_items"]
+        else None
+    )
     basic_info: dict[str, Any] = {
         "role": role,
         "race": race,
@@ -569,6 +605,16 @@ def build_npc_promotion_payload(
         "species_id": species_id,
         "faction": faction,
     }
+    if combat_stats:
+        basic_info["combat_stats"] = combat_stats
+    if saved_equipped:
+        basic_info["equipped_items"] = saved_equipped
+    if enemy.get("level") is not None:
+        basic_info["level"] = max(1, int(enemy["level"] or 1))
+    if enemy.get("max_hp") is not None:
+        basic_info["max_hp"] = max(1, int(enemy["max_hp"] or 1))
+    if enemy.get("max_mp") is not None:
+        basic_info["max_mp"] = max(0, int(enemy["max_mp"] or 0))
 
     scene_npc: dict[str, Any] = {
         "name": name,
@@ -627,6 +673,8 @@ def _extract_npc_stats(npc: Mapping[str, Any]) -> dict[str, int]:
     sources: list[Mapping[str, Any]] = []
     if isinstance(npc.get("stats"), Mapping):
         sources.append(npc["stats"])
+    if isinstance(basic_info.get("combat_stats"), Mapping):
+        sources.append(basic_info["combat_stats"])
     if isinstance(intrinsic.get("stats"), Mapping):
         sources.append(intrinsic["stats"])
     sources.append(npc)
@@ -789,7 +837,7 @@ def adapt_hostile_npc_for_combat(
     role_id = map_legacy_archetype_to_role(role_text)
     role = get_role(role_id) or {"role_id": role_id, "display_name": role_text, "ai_profile": {}}
 
-    raw_lvl = npc.get("level") if npc.get("level") is not None else intrinsic.get("intrinsic_level")
+    raw_lvl = npc.get("level") if npc.get("level") is not None else (basic_info.get("level") if basic_info.get("level") is not None else intrinsic.get("intrinsic_level"))
     level = max(1, int(raw_lvl or 1))
     tier_rank = 4 if level >= 24 else (3 if level >= 12 else 2)
     role_tier = resolve_role_tier(tier_rank)
@@ -797,14 +845,24 @@ def adapt_hostile_npc_for_combat(
     tactical_intellect = _derive_tactical_intellect(stats, role_id)
 
     calc_hp, calc_mp = compute_role_vitals(level, stats, role_tier=role_tier, is_mundane=is_mundane)
-    max_hp = max(1, int(npc.get("max_hp") or calc_hp))
+    raw_max_hp = npc.get("max_hp") if npc.get("max_hp") is not None else basic_info.get("max_hp")
+    max_hp = max(1, int(raw_max_hp or calc_hp))
     cur_hp = max(0, min(max_hp, int(npc.get("hp", max_hp) if npc.get("hp") is not None else max_hp)))
-    max_mp = 0 if is_mundane else max(0, int(npc.get("max_mp", calc_mp) if npc.get("max_mp") is not None else calc_mp))
+    raw_max_mp = npc.get("max_mp") if npc.get("max_mp") is not None else basic_info.get("max_mp")
+    max_mp = 0 if is_mundane else max(0, int(calc_mp if raw_max_mp is None else raw_max_mp))
     cur_mp = 0 if is_mundane else max(0, min(max_mp, int(npc.get("mp", max_mp) if npc.get("mp") is not None else max_mp)))
 
     legacy_arch = resolve_role_legacy_archetype(role, is_mundane=is_mundane)
     target = scale_virtual_loadout(legacy_arch, level, tier_rank)
-    raw_eq = npc.get("equipped_items") if isinstance(npc.get("equipped_items"), Mapping) else {}
+    raw_eq = (
+        npc.get("equipped_items")
+        if isinstance(npc.get("equipped_items"), Mapping) and npc.get("equipped_items")
+        else (
+            basic_info.get("equipped_items")
+            if isinstance(basic_info.get("equipped_items"), Mapping)
+            else {}
+        )
+    )
     loadout = _project_npc_combat_loadout(raw_eq, target=target)
 
     is_supernatural = bool(npc.get("is_supernatural_anomaly") or npc.get("is_anomalous_entity"))

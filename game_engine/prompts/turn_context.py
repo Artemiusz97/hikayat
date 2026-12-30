@@ -690,6 +690,7 @@ class TurnExecutionContext:
                 all_quests = db.get_session_quests(self.session_id, preloaded_sched_ctx=shared_sched_ctx)
                 self._cache["all_quests"] = all_quests
                 self._cache["story_quest"] = _derive_story_quest(all_quests)
+                self._cache["campaign_spine"] = db.get_campaign_spine(self.session_id)
                 active_appts = db.get_active_rendezvous_appointments(self.session_id)
                 self._cache["pending_appointments"] = [
                     a for a in active_appts

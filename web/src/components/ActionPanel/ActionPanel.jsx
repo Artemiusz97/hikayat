@@ -42,8 +42,6 @@ const ActionPanel = forwardRef(({
   processing,
   pendingAction,
   isStreaming,
-  waitingForParty,
-  partyStatus,
   actionError,
   clearActionError,
   onReloadSession = null,
@@ -194,7 +192,7 @@ const ActionPanel = forwardRef(({
 
   const handleCustomSubmit = (e) => {
     e.preventDefault();
-    if (customAction.trim() && !isBusy && !waitingForParty) {
+    if (customAction.trim() && !isBusy) {
       const text = customAction.trim();
       unlockAudio();
       playSfx('choiceClick');
@@ -286,7 +284,6 @@ const ActionPanel = forwardRef(({
           visibleIdx < 0 ||
           visibleIdx >= 9 ||
           isBusy ||
-          waitingForParty ||
           isGameOver ||
           isCollapsed
         ) {
@@ -335,7 +332,7 @@ const ActionPanel = forwardRef(({
         return true;
       },
       focusCustomAction: () => {
-        if (isBusy || waitingForParty || isGameOver) return;
+        if (isBusy || isGameOver) return;
         setIsCustomCollapsed(false);
         if (!isCustomCollapsed && customInputRef.current) {
           customInputRef.current.focus();
@@ -350,7 +347,6 @@ const ActionPanel = forwardRef(({
     }),
     [
       isBusy,
-      waitingForParty,
       isGameOver,
       isCollapsed,
       inCombat,
@@ -365,20 +361,6 @@ const ActionPanel = forwardRef(({
       isCustomCollapsed,
     ]
   );
-
-  if (waitingForParty) {
-    return (
-      <AcrylicPanel variant="panel" origin="bottom" className="shrink-0 w-full min-w-0 px-4 py-3 flex items-center justify-center gap-3 z-20">
-        <Lock className="text-fantasy-accent animate-pulse shrink-0" size={20} />
-        <div className="flex items-center gap-2 min-w-0 flex-wrap justify-center">
-          <h3 className="font-rpg text-base text-gray-200">{t('combat.waiting_party')}</h3>
-          <span className="hk-chip font-mono">
-            {partyStatus?.lockedCount} / {partyStatus?.total} {t('combat.locked_in')}
-          </span>
-        </div>
-      </AcrylicPanel>
-    );
-  }
 
   const totalChoiceCount = (choices?.length || 0) + (!inCombat && merchantAvailable && onOpenMerchant ? 1 : 0);
 

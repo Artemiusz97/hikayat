@@ -966,18 +966,12 @@ def has_player_nsfw_salon_membership_or_standing(
         return True
 
     joined_fids: set[str] = set()
-    uid = sess.get("host_user_id")
+    uid = sess.get("host_user_id") or db.get_session_owner_id(session_id)
     if uid:
         char = db.get_character(int(uid))
         jf = str((char or {}).get("joined_faction_id") or "").strip().lower()
         if jf:
             joined_fids.add(jf)
-    else:
-        for mid in (db.get_session_members(session_id) or []):
-            char = db.get_character(int(mid))
-            jf = str((char or {}).get("joined_faction_id") or "").strip().lower()
-            if jf:
-                joined_fids.add(jf)
     anom_state = sess.get("anomalous_faction_state") if isinstance(sess.get("anomalous_faction_state"), dict) else {}
     joined_club = str(anom_state.get("joined_club_name") or "").strip().lower().replace(" ", "_")
     if joined_club:

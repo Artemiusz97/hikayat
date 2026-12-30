@@ -1,4 +1,4 @@
-import { lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BookOpen, WifiOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -15,7 +15,6 @@ import { EASE_OUT, LazyMount, MotionButton } from './components/Common/MotionPri
 import { useScenarioTheme, useTheme } from './theme/ThemeProvider';
 import { useUiPreferences } from './theme/UiPreferencesProvider';
 import { resolveWeatherParticleKind } from './utils/calendarFormat';
-import { capturePendingJoinFromUrl, clearPendingJoinCode } from './utils/pendingJoin';
 import {
   clearOfflineChroniclesForUser,
   setShareModeOfflineDisabled,
@@ -80,18 +79,9 @@ function App() {
     processingTurn,
     pendingAction,
     cancellingTurn,
-    waitingForParty,
-    partyStatus,
     lastSyncTimestamp,
     wsStatus,
-    partyChatMessages,
-    onlineUserIds,
-    sendPartyChat,
     startSession,
-    joinSession,
-    regenerateInviteCode,
-    kickPartyMember,
-    leaveCoopSession,
     submitAction,
     cancelTurn,
     exitToDashboard,
@@ -104,15 +94,9 @@ function App() {
     rerollingImage,
     actionError,
     clearActionError,
-    sessionNotice,
-    clearSessionNotice,
     refreshSession,
   } = useGameSession(user, character);
 
-  const [pendingJoinCode, setPendingJoinCode] = useState(() => capturePendingJoinFromUrl());
-  const [joiningPendingInvite, setJoiningPendingInvite] = useState(false);
-  const [joinError, setJoinError] = useState(null);
-  const joinAttemptedCodeRef = useRef(null);
   const isMountedRef = useRef(true);
 
   useEffect(() => {
@@ -142,74 +126,6 @@ function App() {
       clearOfflineChroniclesForUser(user.user_id).catch(() => {});
     }
   }, [isShareMode, user?.user_id]);
-
-  const clearPendingJoin = useCallback(() => {
-    clearPendingJoinCode();
-    joinAttemptedCodeRef.current = null;
-    setPendingJoinCode(null);
-  }, []);
-
-  const clearJoinError = useCallback(() => {
-    setJoinError(null);
-  }, []);
-
-  // Reset attempt tracker on logout so re-signing with a different account can still consume the queued link
-  useEffect(() => {
-    if (!user) {
-      joinAttemptedCodeRef.current = null;
-    }
-  }, [user]);
-
-  // Carry ?join=<code> seamlessly across Auth and Character Creation until a character is ready
-  useEffect(() => {
-    if (!pendingJoinCode) {
-      joinAttemptedCodeRef.current = null;
-      return;
-    }
-    if (!user || authLoading || sessionLoading || !characterLoaded || !character) {
-      return;
-    }
-    if (
-      session?.invite_code &&
-      String(session.invite_code).trim().toUpperCase() === String(pendingJoinCode).trim().toUpperCase()
-    ) {
-      clearPendingJoinCode();
-      joinAttemptedCodeRef.current = null;
-      setPendingJoinCode(null);
-      return;
-    }
-    if (joinAttemptedCodeRef.current === pendingJoinCode) {
-      return;
-    }
-    joinAttemptedCodeRef.current = pendingJoinCode;
-    setJoiningPendingInvite(true);
-    setJoinError(null);
-
-    Promise.resolve(joinSession(pendingJoinCode))
-      .catch((err) => {
-        if (!isMountedRef.current) return;
-        setJoinError({
-          status: Number(err?.status || 0),
-          message: err?.message || '',
-        });
-      })
-      .finally(() => {
-        clearPendingJoinCode();
-        if (isMountedRef.current) {
-          setPendingJoinCode(null);
-          setJoiningPendingInvite(false);
-        }
-      });
-  }, [
-    pendingJoinCode,
-    user,
-    authLoading,
-    sessionLoading,
-    characterLoaded,
-    character,
-    session?.invite_code,
-    joinSession,
-  ]);
 
   const authActions = useMemo(
     () => ({
@@ -244,7 +160,6 @@ function App() {
         loginAccount={loginAccount}
         registerAccount={registerAccount}
         loginGuest={loginGuest}
-        pendingJoinCode={pendingJoinCode}
       />
     );
   } else if (sessionLoading && !session && !pausedOnDashboard) {
@@ -264,7 +179,6 @@ function App() {
         switchCharacter={switchCharacter}
         deleteCharacter={deleteCharacter}
         startSession={startSession}
-        joinSession={joinSession}
         activeSession={session}
         onResumeSession={resumeSession}
         onResumeSlot={resumeSessionSlot}
@@ -273,13 +187,6 @@ function App() {
         refreshCharacter={refreshCharacter}
         actionError={actionError}
         clearActionError={clearActionError}
-        pendingJoinCode={pendingJoinCode}
-        clearPendingJoin={clearPendingJoin}
-        joiningPendingInvite={joiningPendingInvite}
-        joinError={joinError}
-        clearJoinError={clearJoinError}
-        sessionNotice={sessionNotice}
-        clearSessionNotice={clearSessionNotice}
         isShareMode={isShareMode}
         isOnline={isOnline}
         onOpenOfflineReader={() => setOfflineReaderOpen(true)}
@@ -315,14 +222,6 @@ function App() {
         processingTurn={processingTurn}
         pendingAction={pendingAction}
         cancellingTurn={cancellingTurn}
-        waitingForParty={waitingForParty}
-        partyStatus={partyStatus}
-        partyChatMessages={partyChatMessages}
-        onlineUserIds={onlineUserIds}
-        sendPartyChat={sendPartyChat}
-        regenerateInviteCode={regenerateInviteCode}
-        kickPartyMember={kickPartyMember}
-        leaveCoopSession={leaveCoopSession}
         submitAction={submitAction}
         cancelTurn={cancelTurn}
         exitToDashboard={exitToDashboard}

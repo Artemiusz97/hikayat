@@ -648,23 +648,12 @@ def resolve_session_seasonal_mechanics_context(
             matched_eff = match_actor_key(eff_name, phys_map)
             if matched_eff in phys_map:
                 p_key = matched_eff
-        is_coop_multi = int(sess.get("capacity") or 1) > 1 or len(party or ()) > 1
         if not p_key:
-            if not is_coop_multi or not eff_name:
-                p_key = find_player_actor_key(
-                    phys_map,
-                    party=[eff_char] if eff_char else list(party or ()),
-                    session_id=sid if not is_coop_multi else 0,
-                )
-            else:
-                host_uid = int(sess.get("host_user_id") or 0)
-                eff_char_uid = int(user_id or (eff_char or {}).get("user_id") or 0)
-                if host_uid and eff_char_uid == host_uid:
-                    for generic_k in ("player", "you", "user"):
-                        matched_gen = match_actor_key(generic_k, phys_map)
-                        if matched_gen in phys_map:
-                            p_key = matched_gen
-                            break
+            p_key = find_player_actor_key(
+                phys_map,
+                party=[eff_char] if eff_char else list(party or ()),
+                session_id=sid,
+            )
     player_phys = dict(phys_actors.get(p_key) or {}) if p_key and isinstance(phys_actors.get(p_key), Mapping) else {}
     player_readiness = inspect_actor_weather_readiness(
         eff_eq,
@@ -1340,12 +1329,11 @@ def build_session_travel_weather_context(
                 matched_eff = match_actor_key(eff_name, phys_map)
                 if matched_eff in phys_map:
                     p_key = matched_eff
-            is_coop_multi = int(sess.get("capacity") or 1) > 1 or len(party or ()) > 1
-            if not p_key and (not is_coop_multi or not eff_name):
+            if not p_key:
                 p_key = find_player_actor_key(
                     phys_map,
                     party=[eff_char] if eff_char else list(party or ()),
-                    session_id=sid if not is_coop_multi else 0,
+                    session_id=sid,
                 )
         player_phys = dict(phys_actors.get(p_key) or {}) if p_key and isinstance(phys_actors.get(p_key), Mapping) else {}
         player_readiness = inspect_actor_weather_readiness(

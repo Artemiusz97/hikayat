@@ -438,7 +438,7 @@ def resolve_player_birthdays_for_year(
     characters: Sequence[Mapping[str, Any]] | None,
     season_length: int = DEFAULT_SEASON_LENGTH,
 ) -> Dict[str, List[Dict[str, Any]]]:
-    """Return active session player birthdays indexed by `f'{season}:{day_of_season}'` (Co-op aware)."""
+    """Return active session player birthdays indexed by `f'{season}:{day_of_season}'`."""
     tgt_slen = normalize_season_length(season_length)
     by_day: Dict[str, List[Dict[str, Any]]] = {}
     seen_users: set[tuple[int, int]] = set()

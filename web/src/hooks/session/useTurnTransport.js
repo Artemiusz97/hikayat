@@ -9,8 +9,6 @@ import { isAutoSceneImageGen } from './useSceneImagePoll';
  *   session: import('../../api/types').SessionState | null,
  *   user: import('../../api/types').AuthUser | null,
  *   setSession: (updater: any) => void,
- *   setWaitingForParty: (waiting: boolean) => void,
- *   setPartyStatus: (status: any) => void,
  *   setLastSyncTimestamp: (ts: number) => void,
  *   setActionError: (err: string | null) => void,
  *   pollForSceneImage: (sessionId: number | string, maxAttempts?: number) => void,
@@ -22,8 +20,6 @@ export const useTurnTransport = ({
   session,
   user,
   setSession,
-  setWaitingForParty,
-  setPartyStatus,
   setLastSyncTimestamp,
   setActionError,
   pollForSceneImage,
@@ -323,23 +319,14 @@ export const useTurnTransport = ({
       optimisticAction: actionData,
       canAsyncWs,
       onSyncSuccess: (data) => {
-        if (data.status === 'waiting_for_party') {
-          setWaitingForParty(true);
-          setPartyStatus({
-            lockedCount: data.locked_picks,
-            total: data.total,
-          });
-        } else {
-          setSession(prev => ({
-            ...data.session,
-            scene_image_url: data.session?.scene_image_url || prev?.scene_image_url || null,
-          }));
-          setWaitingForParty(false);
-          clearStream();
-          setLastSyncTimestamp(Date.now());
-          if (isAutoSceneImageGen(data.session) && !data.session?.scene_image_url) {
-            pollForSceneImage(data.session.id);
-          }
+        setSession(prev => ({
+          ...data.session,
+          scene_image_url: data.session?.scene_image_url || prev?.scene_image_url || null,
+        }));
+        clearStream();
+        setLastSyncTimestamp(Date.now());
+        if (isAutoSceneImageGen(data.session) && !data.session?.scene_image_url) {
+          pollForSceneImage(data.session.id);
         }
       },
       onHttpError: async (e, { reqGen, markAsyncAccepted }) => {
@@ -361,7 +348,6 @@ export const useTurnTransport = ({
               ...recoveryData.session,
               scene_image_url: recoveryData.session?.scene_image_url || prev?.scene_image_url || null,
             }));
-            setWaitingForParty(false);
             if (inFlight) {
               markAsyncAccepted();
               activeTurnIdRef.current = inFlight.turn_id || null;
@@ -460,7 +446,6 @@ export const useTurnTransport = ({
         clearStream();
         setProcessingState(false);
         setPendingAction(null);
-        setWaitingForParty(false);
         setActionError(null);
         if (res?.session) {
           setSession(prev => ({
@@ -495,7 +480,6 @@ export const useTurnTransport = ({
     setProcessingState,
     setCancellingState,
     setIsThinking,
-    setWaitingForParty,
     setActionError,
     setSession,
     setLastSyncTimestamp,

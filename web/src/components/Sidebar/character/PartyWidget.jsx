@@ -1,32 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import { copyToClipboard } from '../../../utils/clipboard';
-import { buildInviteLink } from '../../../utils/pendingJoin';
-import { isAnomalousScenarioKey, isCoopSession } from '../../../utils/session';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  Heart,
-  Zap,
-  UserCheck,
-  Shield,
-  Sparkles,
-  UserMinus,
-  UserX,
-  Crown,
-  Lock,
-  Globe,
-  RefreshCw,
-  DoorOpen,
-  MessageSquare,
-  Send,
-  Share2,
-  Check,
-  X,
-} from 'lucide-react';
+import { Heart, Shield, Sparkles, UserCheck, UserMinus, Zap } from 'lucide-react';
 import { apiCall } from '../../../api/client';
+import { isAnomalousScenarioKey } from '../../../utils/session';
 import { StatusEffectBadge } from './CharacterSheet';
-import ConfirmDialog from '../../Common/ConfirmDialog';
-import CharLimitHint from '../../Common/CharLimitHint';
-import { INPUT_BOUNDS } from '../../../constants/inputBounds';
 
 const MiniBar = ({ label, current, max, color, icon: Icon }) => {
   const safeCurrent = Math.max(0, current || 0);
@@ -34,51 +11,33 @@ const MiniBar = ({ label, current, max, color, icon: Icon }) => {
   const pct = Math.min(100, Math.round((safeCurrent / safeMax) * 100));
 
   return (
-    <div className="flex items-center gap-1.5 text-[10px]">
-      <div className="flex items-center gap-0.5 text-gray-400 font-bold min-w-[2.5rem] shrink-0">
-        <Icon size={10} className={color.text} />
+    <div className="flex items-center gap-1.5 text-[11px]">
+      <div className="flex items-center gap-0.5 text-gray-300 font-semibold min-w-[2.5rem] shrink-0">
+        <Icon size={11} className={color.text} aria-hidden="true" />
         <span>{label}</span>
       </div>
-      <div className="flex-1 h-1.5 bg-black/80 rounded-full overflow-hidden border border-fantasy-border/40">
+      <div className="flex-1 h-1.5 bg-black/70 rounded-full overflow-hidden border border-fantasy-border/40">
         <div
           className={`h-full ${color.bg} transition-all duration-300`}
           style={{ width: `${pct}%` }}
         />
       </div>
-      <span className="font-mono text-[9px] text-gray-400 min-w-[3.75rem] shrink-0 text-right font-medium tabular-nums">
+      <span className="font-mono text-[11px] text-gray-300 min-w-[3.75rem] shrink-0 text-right tabular-nums">
         {safeCurrent}/{safeMax}
       </span>
     </div>
   );
 };
 
-const PartyMemberCard = ({
-  member,
-  isNpc = false,
-  isSelf = false,
-  isHost = false,
-  canKick = false,
-  isOnline = true,
-  onDismiss,
-  dismissing,
-  onKick,
-  kicking = false,
-  isAnomalousScenario = false,
-}) => {
+const CompanionCard = ({ member, onDismiss, dismissing, isAnomalousScenario = false }) => {
   const { t } = useTranslation();
-  const name = member.name || (isNpc ? 'Companion' : 'Player');
-  const role = member.char_class || member.role || (isNpc ? 'Allied Companion' : 'Adventurer');
+  const name = member.name || t('party.companion_default', 'Companion');
+  const role = member.char_class || member.role || t('party.allied_companion', 'Allied Companion');
   const level = member.level || 1;
   const memberAnomTag = member.anomalous_npc_tag || member.basic_info?.anomalous_npc_tag || null;
-  const isSpecialAgent = Boolean(
-    isNpc && (memberAnomTag === 'special_agent' || member.is_special_agent)
-  );
-  const isFolkloreLocal = Boolean(
-    isNpc && (memberAnomTag === 'folklore_local' || member.is_folklore_local)
-  );
-  const isCivilian = Boolean(
-    isNpc && !isSpecialAgent && !isFolkloreLocal && memberAnomTag === 'civilian'
-  );
+  const isSpecialAgent = Boolean(memberAnomTag === 'special_agent' || member.is_special_agent);
+  const isFolkloreLocal = Boolean(memberAnomTag === 'folklore_local' || member.is_folklore_local);
+  const isCivilian = Boolean(!isSpecialAgent && !isFolkloreLocal && memberAnomTag === 'civilian');
   const showUnawakenedPenalty = Boolean(isAnomalousScenario && isCivilian);
   const agentTier = member.agent_tier || null;
   const hp = member.hp !== undefined ? member.hp : member.max_hp || 20;
@@ -104,154 +63,99 @@ const PartyMemberCard = ({
       const str = typeof s === 'string' ? s.trim() : (s?.name || '').trim();
       return str && !['[]', '{}', '""', "''", 'none', 'null'].includes(str.toLowerCase());
     });
-  } else {
-    statusList = [];
   }
 
   return (
-    <div
-      className={`p-2.5 rounded-lg border transition-all ${
-        isSelf
-          ? 'bg-fantasy-accent/5 border-fantasy-accent/40 shadow-sm'
-          : 'bg-black/40 border-fantasy-border/60 hover:border-fantasy-border'
-      }`}
-    >
-      {/* Member Header */}
-      <div className="flex items-center justify-between gap-2 mb-1.5">
+    <div className="hk-flat-section space-y-2">
+      <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <div className="relative shrink-0">
-            <div
-              className={`w-6 h-6 rounded-full flex items-center justify-center border text-xs font-bold ${
-                isNpc
-                  ? 'bg-purple-950/40 border-purple-700/50 text-purple-300'
-                  : isSelf
-                    ? 'bg-fantasy-accent/20 border-fantasy-accent text-fantasy-accent'
-                    : 'bg-blue-950/40 border-blue-700/50 text-blue-300'
-              }`}
-            >
-              {isNpc ? <Sparkles size={11} /> : <UserCheck size={11} />}
-            </div>
-            {!isNpc && (
-              <span
-                title={isOnline ? 'Online' : 'Offline'}
-                className={`absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full border border-black ${
-                  isOnline ? 'bg-emerald-400' : 'bg-gray-600'
-                }`}
-              />
-            )}
+          <div className="w-7 h-7 rounded-full flex items-center justify-center shrink-0 border bg-indigo-950/60 border-indigo-700/50 text-indigo-200">
+            <Sparkles size={13} aria-hidden="true" />
           </div>
           <div className="min-w-0">
-            <div className="flex items-center flex-wrap gap-1.5">
-              <span title={name} className="font-semibold text-xs text-gray-200 truncate">{name}</span>
-              {isSelf && (
-                <span className="text-[9px] px-1 py-0.5 bg-fantasy-accent/20 text-fantasy-accent rounded font-bold uppercase">
-                  You
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-semibold text-xs text-gray-100 leading-snug">{name}</span>
+              <span className="hk-chip text-[11px] bg-indigo-950/60 text-indigo-200">
+                {t('party.npc_badge', 'Ally')}
+              </span>
+              {isSpecialAgent && (
+                <span className="hk-chip text-[11px] bg-cyan-950/70 text-cyan-200">
+                  {agentTier
+                    ? t('contacts.special_agent_tier_badge', {
+                        tier: agentTier,
+                        defaultValue: `Agent · ${agentTier}`,
+                      })
+                    : t('contacts.special_agent_badge', 'Special Agent')}
                 </span>
               )}
-              {!isNpc && isHost && (
-                <span className="inline-flex items-center gap-0.5 text-[9px] px-1.5 py-0.5 bg-amber-500/20 text-amber-300 rounded font-bold uppercase border border-amber-500/40">
-                  <Crown size={9} />
-                  {t('coop.host_badge', 'Host')}
+              {isFolkloreLocal && (
+                <span className="hk-chip text-[11px] bg-purple-950/70 text-purple-200">
+                  {t('contacts.folklore_local_badge', 'Folklore Native')}
                 </span>
               )}
-              {isNpc &&
-                (isSpecialAgent ? (
-                  <span className="text-[9px] px-1.5 py-0.5 bg-cyan-950/70 text-cyan-300 rounded font-bold uppercase border border-cyan-700/50">
-                    ⚡ {t('codex.special_agent', 'Special Agent')}
-                  </span>
-                ) : (
-                  <span className="text-[9px] px-1 py-0.5 bg-purple-950/60 text-purple-300 rounded font-bold uppercase border border-purple-800/40">
-                    NPC
-                  </span>
-                ))}
-              {isNpc && (member.combat_archetype || member.archetype) && (
-                <span className="text-[9px] px-1.5 py-0.5 bg-indigo-950/70 text-indigo-200 rounded font-bold uppercase border border-indigo-700/50">
-                  {member.combat_archetype || member.archetype}
-                </span>
-              )}
-              {member.clothing_status && (
-                <span className="text-[8.5px] font-mono px-1 py-0.5 rounded bg-black/60 text-gray-300 border border-neutral-700/60 leading-tight">
-                  {member.clothing_status}
+              {showUnawakenedPenalty && (
+                <span
+                  data-testid="civilian-unawakened-penalty-badge"
+                  className="hk-chip text-[11px] bg-amber-950/70 text-amber-200"
+                >
+                  {t(
+                    'codex.unawakened_penalty_badge',
+                    'Unawakened (Mundane vs. Anomaly: -50% DMG · Cannot harm Incorporeal)'
+                  )}
                 </span>
               )}
             </div>
-            <span className="text-[10px] text-gray-400 font-medium block">
-              {agentTier ? `Tier ${agentTier} • ` : ''}Lv.{level} {role}
-            </span>
+            <div className="text-xs text-gray-300 leading-snug flex flex-wrap items-center gap-1">
+              <span>{role}</span>
+              <span>·</span>
+              <span className="font-mono text-[11px] tabular-nums">Lv {level}</span>
+            </div>
           </div>
         </div>
 
-        {isNpc && onDismiss && (
+        {onDismiss && (
           <button
             type="button"
             disabled={dismissing}
             onClick={() => onDismiss(name)}
-            title={`Dismiss ${name} from party`}
-            className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-red-950/40 hover:bg-red-900/50 text-red-300 border border-red-800/50 transition-colors shrink-0"
+            className="hk-btn hk-btn-ghost px-2 py-1 text-[11px] text-rose-200 hover:text-rose-100 shrink-0 disabled:opacity-40"
+            title={t('party.dismiss_tooltip', 'Dismiss Companion')}
+            aria-label={`${t('party.dismiss', 'Dismiss')} ${name}`}
           >
-            <UserMinus size={10} />
-            <span>{dismissing ? '...' : 'Dismiss'}</span>
-          </button>
-        )}
-
-        {!isNpc && canKick && onKick && (
-          <button
-            type="button"
-            disabled={kicking}
-            onClick={() => onKick(member)}
-            title={`${t('coop.kick', 'Kick')} ${name}`}
-            aria-label={`${t('coop.kick', 'Kick')} ${name}`}
-            className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-red-950/40 hover:bg-red-900/50 text-red-300 border border-red-800/50 transition-colors shrink-0 disabled:opacity-40"
-          >
-            <UserX size={10} />
-            <span>{kicking ? '...' : t('coop.kick', 'Kick')}</span>
+            <UserMinus size={12} aria-hidden="true" />
+            <span>{t('party.dismiss', 'Dismiss')}</span>
           </button>
         )}
       </div>
 
-      {/* Mini HP & MP Bars */}
-      <div className="space-y-1 bg-black/50 p-1.5 rounded border border-fantasy-border/30">
+      <div className="space-y-1">
         <MiniBar
           label="HP"
           current={hp}
           max={maxHp}
           icon={Heart}
-          color={{ text: 'text-health', bg: 'bg-health' }}
+          color={{ text: 'text-rose-300', bg: 'bg-rose-500' }}
         />
         <MiniBar
           label="MP"
           current={mp}
           max={maxMp}
           icon={Zap}
-          color={{ text: 'text-mana', bg: 'bg-mana' }}
+          color={{ text: 'text-sky-300', bg: 'bg-sky-500' }}
         />
       </div>
 
-      {/* Status Badges */}
-      {showUnawakenedPenalty && (
-        <div
-          data-testid="civilian-unawakened-penalty-badge"
-          className="mt-1.5 px-2 py-1 rounded border border-amber-600/55 bg-amber-950/45 text-amber-200 text-[10px] font-semibold leading-snug break-words"
-        >
-          {t(
-            'codex.unawakened_penalty_badge',
-            'Unawakened (Mundane vs. Anomaly: -50% DMG · Cannot harm Incorporeal)'
-          )}
-        </div>
-      )}
-
-      {statusList && statusList.length > 0 && (
-        <div className="flex flex-wrap gap-1 mt-1.5">
-          {statusList.map((eff, i) => (
-            <StatusEffectBadge key={i} effect={eff} />
+      {statusList.length > 0 && (
+        <div className="flex flex-wrap gap-1 pt-0.5">
+          {statusList.map((eff, idx) => (
+            <StatusEffectBadge key={`${eff?.name || eff}-${idx}`} effect={eff} />
           ))}
         </div>
       )}
 
-      {/* Companion 3-Slot Archetype Kit & Cooldowns */}
-      {isNpc && Array.isArray(member.combat_loadout) && member.combat_loadout.length > 0 && (
-        <div className="mt-1.5 pt-1 border-t border-fantasy-border/20">
-          <div className="text-[9px] uppercase tracking-wider text-gray-400 font-semibold mb-1">
+      {Array.isArray(member.combat_loadout) && member.combat_loadout.length > 0 && (
+        <div className="pt-1.5 border-t border-fantasy-border/25">
+          <div className="text-[11px] uppercase tracking-wider text-gray-300 font-semibold mb-1">
             {t('combat.companion_kit', 'Combat Kit')}
           </div>
           <div className="flex flex-wrap gap-1">
@@ -267,9 +171,9 @@ const PartyMemberCard = ({
               return (
                 <span
                   key={`${skObj.id || skName}-${idx}`}
-                  className={`text-[9px] px-1.5 py-0.5 rounded border font-mono ${
+                  className={`text-[11px] px-1.5 py-0.5 rounded border font-mono ${
                     cdVal > 0
-                      ? 'bg-neutral-900/80 text-gray-400 border-neutral-700/70'
+                      ? 'bg-neutral-900/70 text-gray-300 border-neutral-700/70'
                       : 'bg-indigo-950/60 text-indigo-200 border-indigo-700/50'
                   }`}
                 >
@@ -285,113 +189,14 @@ const PartyMemberCard = ({
   );
 };
 
-const PartyWidget = ({
-  session,
-  currentUserId,
-  characterName,
-  onlineUserIds = [],
-  partyChatMessages = [],
-  onSendPartyChat,
-  onSessionUpdated,
-  onRegenerateInvite = null,
-  onKickMember = null,
-  onLeaveCoop = null,
-}) => {
+const PartyWidget = ({ session, currentUserId, onSessionUpdated }) => {
   const { t } = useTranslation();
   const [dismissingNpc, setDismissingNpc] = useState(null);
-  const [chatText, setChatText] = useState('');
-  const [chatError, setChatError] = useState('');
-  const [copiedLink, setCopiedLink] = useState(false);
-  const [confirmState, setConfirmState] = useState(null); // { mode: 'regen' | 'kick' | 'leave', member? }
-  const [coopBusy, setCoopBusy] = useState(false);
-  const [coopFeedback, setCoopFeedback] = useState(null);
-  const copyTimerRef = useRef(null);
-
-  useEffect(
-    () => () => {
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-    },
-    []
-  );
-
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.addEventListener !== 'function') return undefined;
-    const handlePartyChatError = (event) => {
-      const msg =
-        event?.detail?.message ||
-        t('party.chat_too_long', {
-          max: INPUT_BOUNDS.PARTY_CHAT_MAX,
-          defaultValue: `Message cannot exceed ${INPUT_BOUNDS.PARTY_CHAT_MAX} characters.`,
-        });
-      setChatError(msg);
-    };
-    window.addEventListener('hikayat:party-chat-error', handlePartyChatError);
-    return () => window.removeEventListener('hikayat:party-chat-error', handlePartyChatError);
-  }, [t]);
 
   if (!session) return null;
 
-  const partyMembers = session.party_members || [];
-  const partyNpcs = session.party_npcs || [];
-  const totalMembers = partyMembers.length + partyNpcs.length;
-  const coop = isCoopSession(session);
+  const partyNpcs = Array.isArray(session.party_npcs) ? session.party_npcs : [];
   const isAnomalousScenario = isAnomalousScenarioKey(session?.scenario);
-  const hostUserId = session.host_user_id;
-  const isHost =
-    currentUserId != null &&
-    hostUserId != null &&
-    String(hostUserId) === String(currentUserId);
-  const inviteCode = String(session.invite_code || '').trim();
-  const displayCapacity = Math.max(4, Number(session.capacity || 4));
-
-  const handleCopyShareLink = async () => {
-    try {
-      let shareOrigin = typeof window !== 'undefined' ? window.location.origin : '';
-      try {
-        const res = await apiCall('/api/server/public-url');
-        if (res?.public_url) {
-          shareOrigin = res.public_url;
-        }
-      } catch {
-        // fallback to current browser origin
-      }
-      const inviteUrl = buildInviteLink(inviteCode || session.id, shareOrigin);
-      if (await copyToClipboard(inviteUrl)) {
-        setCopiedLink(true);
-        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = setTimeout(() => setCopiedLink(false), 2500);
-      }
-    } catch (e) {
-      console.error('Failed to copy invite link:', e);
-    }
-  };
-
-  const handleConfirmAction = async () => {
-    if (!confirmState || coopBusy) return;
-    setCoopBusy(true);
-    setCoopFeedback(null);
-    try {
-      if (confirmState.mode === 'regen' && onRegenerateInvite) {
-        await onRegenerateInvite();
-        setCoopFeedback({
-          type: 'success',
-          text: t('coop.regenerate_success', 'Invite link regenerated.'),
-        });
-      } else if (confirmState.mode === 'kick' && onKickMember && confirmState.member) {
-        await onKickMember(confirmState.member.user_id);
-      } else if (confirmState.mode === 'leave' && onLeaveCoop) {
-        await onLeaveCoop();
-      }
-      setConfirmState(null);
-    } catch (err) {
-      setCoopFeedback({
-        type: 'error',
-        text: err?.message || t('coop.action_failed', 'Could not complete party action.'),
-      });
-    } finally {
-      setCoopBusy(false);
-    }
-  };
 
   const handleDismissNpc = async (npcName) => {
     if (!session?.id || !currentUserId) return;
@@ -414,285 +219,45 @@ const PartyWidget = ({
         });
       }
     } catch {
-      // ignore
+      // ignore dismiss errors silently
     } finally {
       setDismissingNpc(null);
     }
   };
 
-  const handleSendChat = (e) => {
-    e.preventDefault();
-    const normalized = String(chatText || '').replace(/\r\n?/g, '\n').trim();
-    if (!normalized || !onSendPartyChat) return;
-    if (normalized.length > INPUT_BOUNDS.PARTY_CHAT_MAX) {
-      setChatError(
-        t('party.chat_too_long', {
-          max: INPUT_BOUNDS.PARTY_CHAT_MAX,
-          defaultValue: `Message cannot exceed ${INPUT_BOUNDS.PARTY_CHAT_MAX} characters.`,
-        })
-      );
-      return;
-    }
-    const result = onSendPartyChat(chatText, characterName);
-    if (result !== false) {
-      setChatText('');
-      setChatError('');
-    }
-  };
+  if (partyNpcs.length === 0) {
+    return (
+      <div className="hk-flat-section py-6 text-center space-y-2">
+        <div className="mx-auto w-9 h-9 rounded-full bg-fantasy-accent/10 border border-fantasy-accent/25 flex items-center justify-center text-fantasy-accent">
+          <Shield size={16} aria-hidden="true" />
+        </div>
+        <p className="text-xs text-gray-300 leading-relaxed">
+          {t('party.no_companions', 'Traveling solo. Recruit allies you meet along your journey.')}
+        </p>
+      </div>
+    );
+  }
 
   return (
-    <div className="space-y-3 min-w-0">
-      {/* Co-op Visibility & Invite Controls */}
-      {coop && (
-        <div className="space-y-1.5 border-b border-fantasy-border/35 pb-2.5">
-          <div className="flex items-center flex-wrap gap-1.5">
-            <span className="inline-flex items-center gap-1 text-[9px] px-1.5 py-0.5 rounded bg-black/50 border border-fantasy-border/50 text-gray-300 font-semibold uppercase">
-              {session.is_public ? <Globe size={9} /> : <Lock size={9} />}
-              <span>
-                {session.is_public
-                  ? t('coop.visibility_public', 'Public')
-                  : t('coop.visibility_private', 'Invite-Only')}
-              </span>
-            </span>
-            {inviteCode && (
-              <span className="text-[10px] text-gray-400 font-mono">
-                {t('coop.invite_code', 'Invite')}:{' '}
-                <strong className="text-fantasy-accent select-all">{inviteCode}</strong>
-              </span>
-            )}
-          </div>
-          <div className="flex items-center flex-wrap gap-1.5">
-            <button
-              type="button"
-              onClick={handleCopyShareLink}
-              className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-fantasy-accent/15 hover:bg-fantasy-accent/25 border border-fantasy-accent/40 text-fantasy-accent font-medium transition-colors"
-              title={t('party.copy_invite_tooltip', 'Copy shareable invite link for friends')}
-            >
-              {copiedLink ? <Check size={10} className="text-green-400" /> : <Share2 size={10} />}
-              <span>
-                {copiedLink
-                  ? t('coop.invite_copied', 'Invite Link Copied!')
-                  : t('coop.copy_invite_link', 'Copy Invite Link')}
-              </span>
-            </button>
-            {isHost && onRegenerateInvite && (
-              <button
-                type="button"
-                disabled={coopBusy}
-                onClick={() => setConfirmState({ mode: 'regen' })}
-                className="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded bg-gray-500/15 hover:bg-gray-500/25 border border-fantasy-border/50 text-gray-300 hover:text-white font-medium transition-colors disabled:opacity-40"
-                title={t('coop.regenerate_invite', 'Regenerate Link')}
-              >
-                <RefreshCw size={10} />
-                <span>{t('coop.regenerate_invite', 'Regenerate')}</span>
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {coopFeedback && (
-        <div
-          role={coopFeedback.type === 'error' ? 'alert' : 'status'}
-          className={`px-2.5 py-1.5 rounded-lg border text-[11px] flex items-center justify-between gap-2 ${
-            coopFeedback.type === 'error'
-              ? 'bg-red-500/15 border-red-500/40 text-red-200'
-              : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
-          }`}
-        >
-          <span>{coopFeedback.text}</span>
-          <button
-            type="button"
-            onClick={() => setCoopFeedback(null)}
-            aria-label={t('common.close', 'Close')}
-            className="text-gray-400 hover:text-white"
-          >
-            <X size={12} />
-          </button>
-        </div>
-      )}
-
-      {/* Members List */}
+    <div className="space-y-2.5 min-w-0">
+      <div className="flex items-center justify-between text-xs text-gray-300 px-0.5">
+        <span className="inline-flex items-center gap-1.5 font-semibold uppercase tracking-wider">
+          <UserCheck size={13} className="text-fantasy-accent" aria-hidden="true" />
+          <span>{t('party.companions', 'Companions')}</span>
+        </span>
+        <span className="font-mono text-[11px] tabular-nums">{partyNpcs.length} / 2</span>
+      </div>
       <div className="space-y-2">
-        {/* Human Players */}
-        {partyMembers.map((member) => {
-          const isSelf =
-            currentUserId != null && String(member.user_id) === String(currentUserId);
-          const isMemberHost =
-            hostUserId != null && String(member.user_id) === String(hostUserId);
-          const isOnline =
-            isSelf ||
-            onlineUserIds.length === 0 ||
-            onlineUserIds.some((id) => String(id) === String(member.user_id));
-          return (
-            <PartyMemberCard
-              key={`human-${member.user_id}`}
-              member={member}
-              isSelf={isSelf}
-              isHost={isMemberHost}
-              canKick={coop && isHost && !isSelf && Boolean(onKickMember)}
-              onKick={(targetMember) =>
-                setConfirmState({ mode: 'kick', member: targetMember })
-              }
-              kicking={
-                coopBusy &&
-                confirmState?.mode === 'kick' &&
-                String(confirmState?.member?.user_id) === String(member.user_id)
-              }
-              isOnline={isOnline}
-            />
-          );
-        })}
-
-        {/* Companion NPCs */}
         {partyNpcs.map((npc, idx) => (
-          <PartyMemberCard
+          <CompanionCard
             key={`npc-${npc.id || npc.name || idx}`}
             member={npc}
-            isNpc={true}
             isAnomalousScenario={isAnomalousScenario}
             onDismiss={handleDismissNpc}
             dismissing={dismissingNpc === npc.name}
           />
         ))}
-
-        {/* Empty companion slots */}
-        {totalMembers < displayCapacity &&
-          Array.from({ length: displayCapacity - totalMembers }).map((_, i) => (
-            <div
-              key={`empty-${i}`}
-              className="p-3 rounded-lg border border-dashed border-fantasy-border/40 bg-black/20 text-center text-gray-600"
-            >
-              <span className="text-[11px] italic flex items-center justify-center gap-1">
-                <Shield size={12} className="opacity-40" />
-                {t('party.empty_slot')}
-              </span>
-            </div>
-          ))}
       </div>
-
-      {coop && onLeaveCoop && (
-        <div className="pt-1">
-          <button
-            type="button"
-            disabled={coopBusy}
-            onClick={() => setConfirmState({ mode: 'leave' })}
-            className="w-full py-1.5 px-3 rounded-lg bg-red-950/35 hover:bg-red-900/45 border border-red-800/50 text-red-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-40"
-          >
-            <DoorOpen size={13} />
-            <span>{t('coop.leave_coop', 'Leave Co-op Party')}</span>
-          </button>
-        </div>
-      )}
-
-      {/* Real-Time WebSocket Party Chat */}
-      <div className="pt-3 border-t border-fantasy-border/60 space-y-2">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] uppercase tracking-wider font-bold text-fantasy-accent flex items-center gap-1.5">
-            <MessageSquare size={13} />
-            <span>{t('party.chat')}</span>
-          </span>
-          <span className="text-[10px] text-emerald-400 font-mono flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-            Live WS
-          </span>
-        </div>
-
-        <div className="bg-black/50 border border-fantasy-border/60 rounded p-2.5 h-36 overflow-y-auto custom-scrollbar space-y-1.5">
-          {partyChatMessages.length === 0 ? (
-            <p className="text-[11px] text-gray-500 italic text-center py-10">
-              {t('party.chat_placeholder_empty')}
-            </p>
-          ) : (
-            partyChatMessages.map((msg) => {
-              const isMine =
-                currentUserId != null && String(msg.user_id) === String(currentUserId);
-              return (
-                <div key={msg.id} className="text-xs leading-snug">
-                  <span
-                    className={`font-bold ${isMine ? 'text-fantasy-accent' : 'text-blue-300'}`}
-                  >
-                    {msg.sender}:
-                  </span>{' '}
-                  <span className="text-gray-200 break-words">{msg.message}</span>
-                </div>
-              );
-            })
-          )}
-        </div>
-
-        <form onSubmit={handleSendChat} className="flex gap-1.5">
-          <input
-            type="text"
-            placeholder={t('party.message_placeholder')}
-            value={chatText}
-            onChange={(e) => {
-              setChatText(e.target.value);
-              if (chatError) setChatError('');
-            }}
-            maxLength={INPUT_BOUNDS.PARTY_CHAT_MAX}
-            className="flex-1 bg-fantasy-dark border border-fantasy-border px-2.5 py-1.5 rounded text-xs text-gray-100 focus:outline-none focus:border-fantasy-accent"
-          />
-          <button
-            type="submit"
-            disabled={!chatText.trim()}
-            className="px-2.5 py-1.5 rounded bg-fantasy-accent/20 hover:bg-fantasy-accent/30 text-fantasy-accent border border-fantasy-accent/50 disabled:opacity-40 transition-colors flex items-center justify-center"
-            title={t('party.send_chat_tooltip', 'Send Party Chat')}
-          >
-            <Send size={13} />
-          </button>
-        </form>
-        <CharLimitHint
-          length={(chatText || '').length}
-          max={INPUT_BOUNDS.PARTY_CHAT_MAX}
-          className="block text-right mt-0.5"
-        />
-        {chatError && (
-          <p role="alert" className="text-[11px] text-rose-300 mt-1 break-words">
-            {chatError}
-          </p>
-        )}
-      </div>
-
-      <ConfirmDialog
-        isOpen={Boolean(confirmState)}
-        onClose={() => setConfirmState(null)}
-        onConfirm={handleConfirmAction}
-        busy={coopBusy}
-        tone={confirmState?.mode === 'regen' ? 'accent' : 'danger'}
-        title={
-          confirmState?.mode === 'regen'
-            ? t('coop.regenerate_confirm_title', 'Regenerate Invite Link?')
-            : confirmState?.mode === 'kick'
-              ? t('coop.kick_confirm_title', 'Remove Party Member?')
-              : t('coop.leave_confirm_title', 'Leave Co-op Party?')
-        }
-        message={
-          confirmState?.mode === 'regen'
-            ? t(
-                'coop.regenerate_confirm_msg',
-                'This creates a new invite code and stops old invite links from working for new players.'
-              )
-            : confirmState?.mode === 'kick'
-              ? t('coop.kick_confirm_msg', {
-                  name: confirmState?.member?.name || 'this player',
-                  defaultValue: `Remove ${confirmState?.member?.name || 'this player'} from the co-op session?`,
-                })
-              : isHost && partyMembers.length > 1
-                ? t(
-                    'coop.leave_host_confirm_msg',
-                    'Leave this co-op session? Host privileges will automatically pass to another party member.'
-                  )
-                : t('coop.leave_confirm_msg', 'Leave this co-op party and return to the dashboard?')
-        }
-        confirmLabel={
-          confirmState?.mode === 'regen'
-            ? t('coop.regenerate_invite', 'Regenerate')
-            : confirmState?.mode === 'kick'
-              ? t('coop.kick', 'Kick')
-              : t('coop.leave_coop', 'Leave Co-op')
-        }
-      />
     </div>
   );
 };

@@ -68,6 +68,12 @@
       "physical_artifacts": ["creased coaster note", "forgotten table tag", "stained apron pocket"],
       "supports_after_hours": true
     },
+    "civic_municipal": {
+      "allowed_fact_types": ["record", "testimony", "access", "physical"],
+      "record_artifacts": ["municipal registry", "permit ledger", "council docket"],
+      "physical_artifacts": ["stamped seal wax", "filed zoning slip", "numbered brass tag"],
+      "supports_after_hours": true
+    },
     "clinic_hospital": {
       "allowed_fact_types": ["record", "testimony", "access", "physical"],
       "record_artifacts": ["admission register", "shift handover chart", "pharmacy release log"],
@@ -79,6 +85,12 @@
       "record_artifacts": [],
       "physical_artifacts": ["crumpled till receipt", "locker pickup slip", "half-emptied bag"],
       "supports_after_hours": false
+    },
+    "fashion_boutique": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["tailor's chalk tag", "monogrammed garment slip", "velvet ribbon spool"],
+      "supports_after_hours": true
     },
     "general_shop": {
       "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
@@ -104,17 +116,71 @@
       "physical_artifacts": ["broken wax seal", "posted ribbon notice", "unclaimed signet tag"],
       "supports_after_hours": true
     },
+    "hospital_ward": {
+      "allowed_fact_types": ["record", "testimony", "access", "physical"],
+      "record_artifacts": ["ward admission chart", "nurse shift log", "prescription ledger"],
+      "physical_artifacts": ["torn wristband", "sealed vial cap", "clipped chart tab"],
+      "supports_after_hours": false
+    },
+    "industrial_site": {
+      "allowed_fact_types": ["physical", "access", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["sheared bolt head", "grease-stained shipping tag", "dented valve key"],
+      "supports_after_hours": true
+    },
+    "laundromat": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["claim ticket stub", "lost brass button", "folded detergent packet"],
+      "supports_after_hours": false
+    },
+    "martial_dojo": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["frayed training sash", "wooden tally plaque", "taped sparring grip"],
+      "supports_after_hours": true
+    },
+    "museum_archive": {
+      "allowed_fact_types": ["record", "testimony", "access", "physical"],
+      "record_artifacts": ["exhibit accession ledger", "curator catalog", "archive sign-out sheet"],
+      "physical_artifacts": ["cotton handling glove", "numbered plinth tag", "broken display seal"],
+      "supports_after_hours": true
+    },
     "none": {
       "allowed_fact_types": ["physical", "access", "bypass"],
       "record_artifacts": [],
       "physical_artifacts": ["scorched seam", "fresh boot print", "dropped personal item"],
       "supports_after_hours": false
     },
+    "onsen_teahouse": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["bamboo bath token", "folded tea cloth", "stamped sandal tag"],
+      "supports_after_hours": true
+    },
+    "park_recreation": {
+      "allowed_fact_types": ["physical", "access", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["muddy boot print", "discarded transit pass", "scratched bench plaque"],
+      "supports_after_hours": false
+    },
+    "parlor_teahouse": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["calligraphed menu card", "lacquer tea coaster", "dropped silk tassel"],
+      "supports_after_hours": true
+    },
     "plaza_commons": {
       "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
       "record_artifacts": [],
       "physical_artifacts": ["discarded flyer", "chalked bench mark", "lost transit stub"],
       "supports_after_hours": false
+    },
+    "ranger_outpost": {
+      "allowed_fact_types": ["record", "testimony", "access", "physical"],
+      "record_artifacts": ["patrol logbook", "trail permit register", "beacon dispatch sheet"],
+      "physical_artifacts": ["waxed map tube", "bent signal flare cap", "notched trail marker"],
+      "supports_after_hours": true
     },
     "restaurant": {
       "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
@@ -140,6 +206,12 @@
       "physical_artifacts": ["master key ring", "oiled padlock hasp", "stained utility rag"],
       "supports_after_hours": true
     },
+    "school_grounds": {
+      "allowed_fact_types": ["physical", "access", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["chalked courtyard mark", "dropped club badge", "scuffed locker key"],
+      "supports_after_hours": true
+    },
     "school_infirmary": {
       "allowed_fact_types": ["record", "testimony", "access", "physical"],
       "record_artifacts": ["rest-bed sign-in sheet", "supply cabinet log", "excuse slip stub"],
@@ -158,6 +230,24 @@
       "physical_artifacts": ["stamped manila folder", "unlabeled desk key", "red-inked memo"],
       "supports_after_hours": true
     },
+    "shrine_sanctuary": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["wooden ema plaque", "tied paper fortune", "ash-smudged offering slip"],
+      "supports_after_hours": false
+    },
+    "spirit_commons": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["carved talisman token", "lantern oil vial", "braided charm cord"],
+      "supports_after_hours": false
+    },
+    "spirit_craft_hall": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["stamped artisan seal", "lacquered wood shaving", "wrapped pigment packet"],
+      "supports_after_hours": true
+    },
     "spirit_inn_onsen": {
       "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
       "record_artifacts": [],
@@ -174,6 +264,30 @@
       "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
       "record_artifacts": [],
       "physical_artifacts": ["brass room tag", "scratched mug base", "wax-spotted coaster"],
+      "supports_after_hours": true
+    },
+    "theme_park_midway": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["punched ride ticket", "dropped prize token", "creased carnival flyer"],
+      "supports_after_hours": true
+    },
+    "underground_pit": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["chalked fight tally", "stained hand wrap", "bent betting chit"],
+      "supports_after_hours": true
+    },
+    "university_academic": {
+      "allowed_fact_types": ["record", "testimony", "access", "physical"],
+      "record_artifacts": ["faculty roster", "lab booking ledger", "thesis archive index"],
+      "physical_artifacts": ["annotated lecture slip", "broken brass caliper", "stamped library card"],
+      "supports_after_hours": true
+    },
+    "upscale_lounge": {
+      "allowed_fact_types": ["testimony", "rumor", "secret", "bypass"],
+      "record_artifacts": [],
+      "physical_artifacts": ["embossed coat check", "monogrammed matchbook", "crystal drink stir"],
       "supports_after_hours": true
     }
   },

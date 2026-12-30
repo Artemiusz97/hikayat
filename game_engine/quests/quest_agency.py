@@ -333,7 +333,8 @@ def _resolve_v2_caseboard_pair(
         )
         if synth_id:
             db.verify_session_clue(int(synth_id), session_id=session_id)
-        for uid in (db.get_session_members(session_id) or ([int(user_id)] if user_id else [])):
+        _caseboard_owner = db.get_session_owner_id(session_id)
+        for uid in ([_caseboard_owner] if _caseboard_owner else ([int(user_id)] if user_id else [])):
             try:
                 db.add_xp(int(uid), 50, session_id=session_id)
             except (NameError, UnboundLocalError, ImportError):
@@ -660,7 +661,8 @@ def resolve_caseboard_deduction(
                     conclusion,
                     chapter=cur_ch,
                 )
-                for uid in (db.get_session_members(session_id) or ([int(user_id)] if user_id else [])):
+                _ded_owner = db.get_session_owner_id(session_id)
+                for uid in ([_ded_owner] if _ded_owner else ([int(user_id)] if user_id else [])):
                     try:
                         db.add_xp(int(uid), 50, session_id=session_id)
                     except Exception:
@@ -695,7 +697,8 @@ def resolve_caseboard_deduction(
         detail_text,
         chapter=cur_ch,
     )
-    for uid in (db.get_session_members(session_id) or ([int(user_id)] if user_id else [])):
+    _ded_owner2 = db.get_session_owner_id(session_id)
+    for uid in ([_ded_owner2] if _ded_owner2 else ([int(user_id)] if user_id else [])):
         try:
             db.add_xp(int(uid), 50, session_id=session_id)
         except Exception:
@@ -1272,7 +1275,8 @@ def resolve_suspect_accusation(
 
         if new_alert >= max_alert:
             is_story = bool(q.get("is_story_quest"))
-            uids = [int(user_id)] if user_id else (db.get_session_members(session_id) or [])
+            _acc_owner = db.get_session_owner_id(session_id)
+            uids = [int(user_id)] if user_id else ([_acc_owner] if _acc_owner else [])
             if not is_story:
                 fail_res = apply_quest_failure_consequences(
                     session_id, q, uids, reason="alert_peaked_wrong_accusations", session=sess
@@ -1339,7 +1343,8 @@ def resolve_suspect_accusation(
             "message": f"{accused_clean} angrily denies the private accusation (-5 Rapport, +1 Alert).",
         }
 
-    uids = [int(user_id)] if user_id else (db.get_session_members(session_id) or [])
+    _acc_owner2 = db.get_session_owner_id(session_id)
+    uids = [int(user_id)] if user_id else ([_acc_owner2] if _acc_owner2 else [])
     fail_res = apply_quest_failure_consequences(session_id, q, uids, reason="false_public_accusation", session=sess)
     venue = str(climax.get("location") or sess.get("current_location") or "Tribunal")
     scar_ev = spawn_quest_world_scar(
@@ -1585,7 +1590,8 @@ def resolve_quest_turn_in_or_betrayal(
 
     sess = db.get_session(session_id) or {}
     eff_turn = int(turn_number if turn_number is not None else db.infer_session_turn(sess))
-    uids = list(party_user_ids or db.get_session_members(session_id) or [int(user_id)])
+    _ti_owner = db.get_session_owner_id(session_id)
+    uids = list(party_user_ids or ([_ti_owner] if _ti_owner else []) or [int(user_id)])
     prev_item = dict(dossier.get("tangible_item") or {})
     prev_twist = dict(dossier.get("twist_spec") or {})
     prev_status = str(q.get("status") or "Active")
@@ -2004,12 +2010,11 @@ def evaluate_schedule_curfew_and_coop_precedence(
     actions: List[Dict[str, Any]],
 ) -> Dict[str, Any]:
     """
-    Live NPC Schedules, Curfew Stealth Pivot, Phone Meetup Luring & Co-op Conflict Precedence (Decision 18):
+    Live NPC Schedules, Curfew Stealth Pivot & Phone Meetup Luring:
     - Detects `curfew_active` / `is_trespassing` via `access_gate` to unlock after-hours stealth (`HEIST_BREACH`).
     - Detects active `commitments` Phone meetup luring for quest targets.
-    - Resolves simultaneous Co-op conflicts: destructive/attack actions break simultaneous dialogue negotiations
-      unless an ally explicitly intervenes and wins a `CHA`/`AGI` check.
     """
+    del actions
     sess = session or db.get_session(session_id) or {}
     cur_node = str(sess.get("current_node_id") or sess.get("current_location") or "")
     cur_day = int(sess.get("current_day", 1) or 1)
@@ -2031,46 +2036,10 @@ def evaluate_schedule_curfew_and_coop_precedence(
         except Exception:
             pass
 
-    negotiation_broken = False
-    ally_intervened = False
-    if len(actions or []) > 1:
-        destructive_acts = [
-            a for a in actions
-            if isinstance(a, dict)
-            and (
-                str(a.get("intent") or "").lower() in ("combat", "attack", "hostile")
-                or any(w in str(a.get("label") or "").lower() for w in ("attack", "strike", "shoot", "stab", "smash", "detonate", "ambush"))
-            )
-        ]
-        social_acts = [
-            a for a in actions
-            if isinstance(a, dict)
-            and (
-                str(a.get("stat") or "").upper() == "CHA"
-                or str(a.get("intent") or "").lower() in ("dialogue", "persuade", "negotiate")
-            )
-        ]
-        if destructive_acts and social_acts:
-            intervention_acts = [
-                a for a in actions
-                if isinstance(a, dict)
-                and any(w in str(a.get("label") or "").lower() for w in ("intervene", "restrain", "hold back", "defuse", "stop"))
-                and (
-                    (hasattr(a.get("check"), "succeeded") and a["check"].succeeded)
-                    or (isinstance(a.get("check"), dict) and a["check"].get("succeeded"))
-                )
-            ]
-            if intervention_acts:
-                ally_intervened = True
-            else:
-                negotiation_broken = True
-
     return {
         "curfew_stealth_open": curfew_stealth_open,
         "access_info": access_info,
         "lured_meetup_npcs": lured_npcs,
-        "coop_negotiation_broken": negotiation_broken,
-        "coop_ally_intervened": ally_intervened,
     }
 
 
@@ -2578,6 +2547,96 @@ def redact_quest_for_fog_of_war(
     raw_subs = list(q_out.get("sub_objectives") or [])
     filtered_subs: List[Dict[str, Any]] = []
     climax_unlocked = bool((fow.get("climax") or {}).get("is_unlocked", True))
+    climax_loc_cmp = str(((dos or {}).get("climax_spec") or {}).get("location") or "").strip().lower()
+    total_main_st = len((fow.get("main_objective") or {}).get("stages") or [])
+    secret_culprit_cmp = str(((dos or {}).get("climax_spec") or {}).get("true_culprit") or "").strip().lower()
+    hidden_sub_ids: set[int] = set()
+    for _s in raw_subs:
+        if (
+            isinstance(_s, dict)
+            and not reveal_all
+            and bool(_s.get("is_optional"))
+            and not bool(_s.get("is_discovered", True))
+        ):
+            _sid_raw = _s.get("id")
+            if _sid_raw is not None:
+                try:
+                    hidden_sub_ids.add(int(_sid_raw))
+                except (TypeError, ValueError):
+                    pass
+
+    def _wp_in_hidden_sub(w: Dict[str, Any]) -> bool:
+        if not hidden_sub_ids:
+            return False
+        raw_id = w.get("sub_obj_id")
+        if raw_id is None:
+            return False
+        try:
+            return int(raw_id) in hidden_sub_ids
+        except (TypeError, ValueError):
+            return False
+
+    def _redact_waypoint(w: Dict[str, Any]) -> Dict[str, Any]:
+        w_c = dict(w)
+        is_locked_secret_wp = bool(
+            not climax_unlocked
+            and not reveal_all
+            and total_main_st > 0
+            and int(w_c.get("sub_obj_id", -1) if w_c.get("sub_obj_id") is not None else -1) == 0
+            and int(w_c.get("stage_index") or 0) >= total_main_st
+        )
+        leaks_climax_loc = bool(
+            not climax_unlocked
+            and not reveal_all
+            and climax_loc_cmp
+            and any(
+                str(w_c.get(k) or "").strip().lower() == climax_loc_cmp
+                for k in ("target_location", "static_target_location", "effective_location", "live_scheduled_location")
+            )
+        )
+        leaks_v2_loc = bool(
+            v2_scrub_active
+            and not v2_loc_known
+            and (
+                (v2_secret_nid and str(w_c.get("target_node_id") or "").strip() == v2_secret_nid)
+                or _has_v2_secret(str(w_c.get("target_node_id") or ""), [])
+                or any(
+                    _has_v2_secret(str(w_c.get(k) or ""), v2_loc_nms)
+                    for k in ("target_location", "static_target_location", "effective_location", "live_scheduled_location")
+                )
+            )
+        )
+        if is_locked_secret_wp:
+            w_c["stage_label"] = masked_teaser_red
+            if "text" in w_c:
+                w_c["text"] = masked_teaser_red
+        else:
+            if w_c.get("stage_label"):
+                w_c["stage_label"] = _clean_prose(str(w_c["stage_label"]))
+            if w_c.get("text"):
+                w_c["text"] = _clean_prose(str(w_c["text"]))
+        if is_locked_secret_wp or leaks_climax_loc or leaks_v2_loc:
+            w_c["target_location"] = "Hidden Lair"
+            w_c["static_target_location"] = "Hidden Lair"
+            w_c["effective_location"] = "Hidden Lair"
+            w_c.pop("live_scheduled_location", None)
+            if leaks_v2_loc:
+                w_c["target_node_id"] = ""
+            w_c["target_npc"] = ""
+        elif v2_scrub_active and not v2_culp_known and (
+            (v2_secret_npc_id and str(w_c.get("target_npc") or "").strip() == v2_secret_npc_id)
+            or _has_v2_secret(str(w_c.get("target_npc") or ""), v2_culp_nms)
+        ):
+            w_c["target_npc"] = ""
+        if (
+            not climax_unlocked
+            and not reveal_all
+            and secret_culprit_cmp
+            and str(w_c.get("target_npc") or "").strip().lower() == secret_culprit_cmp
+        ):
+            w_c["target_npc"] = ""
+        return w_c
+
     lang_red = str(sess_red.get("narration_language") or sess_red.get("language") or "en").strip().lower() or "en"
     masked_teaser_red = get_masked_climax_teaser(
         str((dos or {}).get("engine") or q_out.get("engine") or "MYSTERY_CASE"),
@@ -2639,17 +2698,52 @@ def redact_quest_for_fog_of_war(
                     st_c["text"] = st_c["stage_label"]
                 clean_st.append(st_c)
             so_clean["stages"] = clean_st
+        if isinstance(so_clean.get("active_waypoint"), dict):
+            so_clean["active_waypoint"] = _redact_waypoint(so_clean["active_waypoint"])
         so_clean.pop("waypoints", None)
         filtered_subs.append(so_clean)
 
     q_out["sub_objectives"] = filtered_subs
+    _stages_replaced = False
     if fow.get("has_structured_objectives"):
         q_out["has_structured_objectives"] = True
         q_out["main_objective"] = fow.get("main_objective")
         q_out["optional_objectives"] = fow.get("optional_objectives") or []
         if fow.get("main_objective") and (fow["main_objective"].get("stages") or []):
             q_out["stages"] = fow["main_objective"]["stages"]
-    elif q_out.get("stages"):
+            _stages_replaced = True
+    else:
+        if isinstance(q_out.get("main_objective"), dict):
+            clean_main = next(
+                (s for s in filtered_subs if isinstance(s, dict) and not bool(s.get("is_optional"))),
+                None,
+            )
+            if clean_main is not None:
+                q_out["main_objective"] = dict(clean_main)
+            else:
+                mo_clean = dict(q_out["main_objective"])
+                for mk in ("title", "text", "label", "stage_label", "stakes_hint"):
+                    if mo_clean.get(mk):
+                        mo_clean[mk] = _clean_prose(str(mo_clean[mk]))
+                if isinstance(mo_clean.get("active_waypoint"), dict):
+                    mo_clean["active_waypoint"] = _redact_waypoint(mo_clean["active_waypoint"])
+                if isinstance(mo_clean.get("stages"), list):
+                    mo_clean["stages"] = [
+                        {
+                            **dict(st),
+                            "stage_label": _clean_prose(str(st.get("stage_label") or st.get("text") or "")),
+                            "text": _clean_prose(str(st.get("text") or st.get("stage_label") or "")),
+                        }
+                        for st in mo_clean["stages"]
+                        if isinstance(st, dict)
+                    ]
+                mo_clean.pop("waypoints", None)
+                q_out["main_objective"] = mo_clean
+        if isinstance(q_out.get("optional_objectives"), list):
+            q_out["optional_objectives"] = [
+                dict(s) for s in filtered_subs if isinstance(s, dict) and bool(s.get("is_optional"))
+            ]
+    if not _stages_replaced and q_out.get("stages"):
         q_out["stages"] = [
             {
                 **dict(st),
@@ -2685,71 +2779,29 @@ def redact_quest_for_fog_of_war(
             if str(q_out.get("live_scheduled_location") or "").strip().lower() == climax_loc_raw.lower():
                 q_out.pop("live_scheduled_location", None)
 
+    if isinstance(q_out.get("active_waypoints"), list):
+        q_out["active_waypoints"] = [
+            _redact_waypoint(w)
+            for w in q_out["active_waypoints"]
+            if isinstance(w, dict) and not _wp_in_hidden_sub(w)
+        ]
+
+    if isinstance(q_out.get("active_waypoint"), dict):
+        if _wp_in_hidden_sub(q_out["active_waypoint"]):
+            q_out["active_waypoint"] = (
+                q_out["active_waypoints"][0]
+                if isinstance(q_out.get("active_waypoints"), list) and q_out["active_waypoints"]
+                else None
+            )
+        else:
+            q_out["active_waypoint"] = _redact_waypoint(q_out["active_waypoint"])
+
     if q_out.get("waypoints"):
-        climax_loc_cmp = str(((dos or {}).get("climax_spec") or {}).get("location") or "").strip().lower()
-        total_main_st = len((fow.get("main_objective") or {}).get("stages") or [])
-        cleaned_wps: List[Dict[str, Any]] = []
-        for w in q_out["waypoints"]:
-            if not isinstance(w, dict):
-                continue
-            if not reveal_all and any(
-                isinstance(s, dict)
-                and int(s.get("id", -99)) == int(w.get("sub_obj_id", -98) if w.get("sub_obj_id") is not None else -98)
-                and not bool(s.get("is_discovered", True))
-                for s in raw_subs
-            ):
-                continue
-            w_c = dict(w)
-            is_locked_secret_wp = bool(
-                not climax_unlocked
-                and not reveal_all
-                and total_main_st > 0
-                and int(w_c.get("sub_obj_id", -1) if w_c.get("sub_obj_id") is not None else -1) == 0
-                and int(w_c.get("stage_index") or 0) >= total_main_st
-            )
-            leaks_climax_loc = bool(
-                not climax_unlocked
-                and not reveal_all
-                and climax_loc_cmp
-                and any(
-                    str(w_c.get(k) or "").strip().lower() == climax_loc_cmp
-                    for k in ("target_location", "static_target_location", "effective_location", "live_scheduled_location")
-                )
-            )
-            leaks_v2_loc = bool(
-                v2_scrub_active
-                and not v2_loc_known
-                and (
-                    (v2_secret_nid and str(w_c.get("target_node_id") or "").strip() == v2_secret_nid)
-                    or _has_v2_secret(str(w_c.get("target_node_id") or ""), [])
-                    or any(
-                        _has_v2_secret(str(w_c.get(k) or ""), v2_loc_nms)
-                        for k in ("target_location", "static_target_location", "effective_location", "live_scheduled_location")
-                    )
-                )
-            )
-            if is_locked_secret_wp or leaks_climax_loc or leaks_v2_loc:
-                if is_locked_secret_wp:
-                    w_c["stage_label"] = masked_teaser_red
-                elif v2_scrub_active and w_c.get("stage_label"):
-                    w_c["stage_label"] = _clean_prose(str(w_c["stage_label"]))
-                w_c["target_location"] = "Hidden Lair"
-                w_c["static_target_location"] = "Hidden Lair"
-                w_c["effective_location"] = "Hidden Lair"
-                w_c.pop("live_scheduled_location", None)
-                if leaks_v2_loc:
-                    w_c["target_node_id"] = ""
-                w_c["target_npc"] = ""
-            elif v2_scrub_active:
-                if w_c.get("stage_label"):
-                    w_c["stage_label"] = _clean_prose(str(w_c["stage_label"]))
-                if not v2_culp_known and (
-                    (v2_secret_npc_id and str(w_c.get("target_npc") or "").strip() == v2_secret_npc_id)
-                    or _has_v2_secret(str(w_c.get("target_npc") or ""), v2_culp_nms)
-                ):
-                    w_c["target_npc"] = ""
-            cleaned_wps.append(w_c)
-        q_out["waypoints"] = cleaned_wps
+        q_out["waypoints"] = [
+            _redact_waypoint(w)
+            for w in q_out["waypoints"]
+            if isinstance(w, dict) and not _wp_in_hidden_sub(w)
+        ]
     return q_out
 
 

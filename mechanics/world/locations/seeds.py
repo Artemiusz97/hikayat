@@ -1474,17 +1474,12 @@ def get_session_player_house_name(session_id: int = 0, char_name: str = "", scen
     clean_name = str(char_name or "").strip()
     if not clean_name and session_id:
         try:
-            members = db.get_session_members(session_id)
-            if members:
-                char = db.get_character(members[0], include_overrides=False)
+            sess = db.get_session_meta(session_id)
+            owner_uid = (sess or {}).get("host_user_id") or db.get_session_owner_id(session_id)
+            if owner_uid:
+                char = db.get_character(owner_uid, include_overrides=False)
                 if char and char.get("name"):
                     clean_name = char["name"].strip()
-            if not clean_name:
-                sess = db.get_session_meta(session_id)
-                if sess and sess.get("host_user_id"):
-                    char = db.get_character(sess["host_user_id"], include_overrides=False)
-                    if char and char.get("name"):
-                        clean_name = char["name"].strip()
         except Exception:
             pass
 
@@ -1691,17 +1686,12 @@ def get_session_player_desk_name(session_id: int = 0, char_name: str = "") -> st
     clean_name = str(char_name or "").strip()
     if not clean_name and session_id:
         try:
-            members = db.get_session_members(session_id)
-            if members:
-                char = db.get_character(members[0], include_overrides=False)
+            sess = db.get_session_meta(session_id)
+            owner_uid = (sess or {}).get("host_user_id") or db.get_session_owner_id(session_id)
+            if owner_uid:
+                char = db.get_character(owner_uid, include_overrides=False)
                 if char and char.get("name"):
                     clean_name = char["name"].strip()
-            if not clean_name:
-                sess = db.get_session_meta(session_id)
-                if sess and sess.get("host_user_id"):
-                    char = db.get_character(sess["host_user_id"], include_overrides=False)
-                    if char and char.get("name"):
-                        clean_name = char["name"].strip()
         except Exception:
             pass
 
@@ -3467,13 +3457,8 @@ def get_player_anchor_record(
     if clean_char_name:
         cand_keys.append(f"char_{re.sub(r'[^a-z0-9]+', '_', clean_char_name.lower()).strip('_')}")
 
-    turn_order = session.get("turn_order")
-    is_coop = (isinstance(turn_order, (list, tuple, set)) and len(turn_order) > 1) or len(p_anchors) > 1
-    char_isolated = bool(clean_char_name) and is_coop and not strong_keys
-
-    if not strong_keys and not char_isolated:
-        # Only fall back to the session's own/host actor when the caller did not name a specific player,
-        # so co-op players never inherit another player's anchor or cover state.
+    if not strong_keys:
+        # Fall back to the session's owning actor when the caller did not specify a user_id.
         for sess_uid in (session.get("user_id"), session.get("host_user_id")):
             if sess_uid is None:
                 continue
@@ -3481,7 +3466,7 @@ def get_player_anchor_record(
                 cand_keys.append(f"user_{int(sess_uid)}")
             except (TypeError, ValueError):
                 pass
-    if not (strong_keys or char_isolated) or not p_anchors:
+    if not strong_keys or not p_anchors:
         cand_keys.append("player")
 
     rec: Optional[dict] = None
@@ -3495,43 +3480,12 @@ def get_player_anchor_record(
             if isinstance(a_val, dict) and str(a_val.get("char_name") or "").strip().lower() == char_low:
                 rec = a_val
                 break
-        if rec is None and char_isolated and p_anchors:
-            if str(session.get("character_name") or "").strip().lower() == char_low:
-                for sess_uid in (session.get("user_id"), session.get("host_user_id")):
-                    if sess_uid is None:
-                        continue
-                    try:
-                        cand_rec = p_anchors.get(f"user_{int(sess_uid)}")
-                    except (TypeError, ValueError):
-                        cand_rec = None
-                    if isinstance(cand_rec, dict):
-                        rec = cand_rec
-                        break
-            if rec is None and hasattr(db, "get_character"):
-                sess_id_raw = session.get("id")
-                sess_id = int(sess_id_raw) if str(sess_id_raw or "").strip().isdigit() else None
-                for ak, a_val in p_anchors.items():
-                    if not isinstance(a_val, dict) or not str(ak).startswith("user_"):
-                        continue
-                    try:
-                        cand_uid = int(str(ak)[5:])
-                        c_row = (
-                            db.get_character(cand_uid, session_id=sess_id)
-                            if sess_id is not None
-                            else db.get_character(cand_uid)
-                        )
-                    except Exception:
-                        c_row = None
-                    if isinstance(c_row, dict) and str(c_row.get("name") or "").strip().lower() == char_low:
-                        rec = a_val
-                        break
     if rec is None and len(p_anchors) == 1:
         only_key, only_val = next(iter(p_anchors.items()))
         only_k_str = str(only_key)
-        is_foreign_key = (bool(strong_keys) or char_isolated) and (
+        is_foreign_key = bool(strong_keys) and (
             (only_k_str.startswith("user_") and only_k_str not in strong_keys)
             or (only_k_str.startswith("char_") and only_k_str not in cand_keys)
-            or (only_k_str == "player" and is_coop)
         )
         if isinstance(only_val, dict) and not is_foreign_key:
             rec = only_val
@@ -3553,7 +3507,7 @@ def get_player_anchor_record(
             "anchor_prop_slug": str(rec.get("anchor_prop_slug") or ""),
             "cover_active": bool(rec.get("cover_active", False)),
         }
-    if (strong_keys or char_isolated) and p_anchors:
+    if strong_keys and p_anchors:
         return {"focal_point": "", "anchor_prop_slug": "", "cover_active": False}
     return {
         "focal_point": humanize_focal_point(

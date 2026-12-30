@@ -378,9 +378,9 @@ def _find_contact_and_lore(
     p_low = p_clean.lower()
     p_slug = p_low.replace(" ", "_")
     try:
-        contact = db.get_contact(session_id, p_clean, char_id) or db.get_contact(session_id, p_slug, char_id)
+        contact = db.get_contact(session_id, p_clean, char_id, resolve_relations=False) or db.get_contact(session_id, p_slug, char_id, resolve_relations=False)
         if not contact:
-            for c_row in (db.get_contacts(session_id, char_id) or db.get_contacts(session_id) or []):
+            for c_row in (db.get_contacts(session_id, char_id, resolve_relations=False, ensure_scene=False) or db.get_contacts(session_id, resolve_relations=False, ensure_scene=False) or []):
                 if str(c_row.get("name") or "").strip().lower() == p_low or str(c_row.get("npc_id") or "").strip().lower() in (p_low, p_slug):
                     contact = c_row
                     break

@@ -331,7 +331,7 @@ const SettingsOthersTab = ({
               {t('notifications.enable_label', 'Background Tab Notifications')}
             </span>
             <span className="text-[11px] text-gray-400">
-              {t('notifications.enable_desc', 'Show a desktop alert only when another tab is focused and your turn or DM arrives.')}
+              {t('notifications.enable_desc', 'Show a desktop alert only when another tab is focused and your scene finishes or a DM arrives.')}
             </span>
           </div>
           <button

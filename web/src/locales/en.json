@@ -166,8 +166,6 @@
     "critical_failure": "Critical Failure",
     "free_action": "Free Action",
     "resolved": "Resolved",
-    "waiting_party": "Waiting for party members...",
-    "locked_in": "Locked In",
     "submitting": "Resolving turn...",
     "charging_skill": "CHARGING",
     "stagger_label": "Stagger",
@@ -957,7 +955,8 @@
     "immunities_label": "Immunities",
     "veiled_appearance_fallback": "A mundane facade masking an unverified silhouette.",
     "veiled_sighted_hint": "Identity obscured. Scan in combat, verify clues, or contain this anomaly to uncover its true name, origin, and elemental chart.",
-    "hostile_factions_view": "Hostile Factions"
+    "hostile_factions_view": "Hostile Factions",
+    "classification_rules_aria": "Classification details"
   },
   "scene": {
     "title": "Scene & World",
@@ -1557,14 +1556,9 @@
     "chronicles_console": "Living Chronicles · Interactive RPG",
     "guest": "Guest",
     "start_adventure": "Embark on Adventure",
-    "join_lobby": "Join Shared Lobby",
     "create_character": "New Character",
     "continue_adventure": "Resume Adventure",
     "active_sessions": "Active Adventures",
-    "lobbies": "Public Lobbies",
-    "no_lobbies": "No active lobbies",
-    "join": "Join",
-    "invite_code_placeholder": "Invite Code...",
     "characters": "Your Characters",
     "adventures": "Adventures",
     "select_hero": "Active Character",
@@ -1592,7 +1586,6 @@
     "welcome_title": "Begin your chronicle",
     "confirm_end_session": "Are you sure you want to end this session? Progress is saved up to your latest turn.",
     "adventures_and_saves": "Adventures & Saves",
-    "multiplayer": "Multiplayer",
     "no_active_character": "No character selected",
     "slots_full_hint": "All 6 slots are active — open Adventures & Saves to resume or free a slot.",
     "confirm_end_session_title": "End Adventure Session?",
@@ -1702,17 +1695,13 @@
     "phone_sending_dm": "Sending phone message..."
   },
   "party": {
-    "roster": "Party Roster",
-    "members": "Members",
-    "share_link": "Share Link",
-    "copied_link": "Copied Link!",
-    "empty_slot": "Empty Companion Slot",
-    "chat": "Party Chat",
-    "chat_placeholder_empty": "Coordinate tactics or chat with your party in real time...",
-    "message_placeholder": "Message party...",
-    "copy_invite_tooltip": "Copy shareable link and invite code for friends",
-    "send_chat_tooltip": "Send Party Chat",
-    "chat_too_long": "Message cannot exceed {{max}} characters."
+    "companions": "Companions",
+    "no_companions": "Traveling solo. Recruit allies you meet along your journey.",
+    "companion_default": "Companion",
+    "allied_companion": "Allied Companion",
+    "npc_badge": "Ally",
+    "dismiss": "Dismiss",
+    "dismiss_tooltip": "Dismiss Companion"
   },
   "saves": {
     "title": "Chronicle Checkpoints",
@@ -1809,7 +1798,7 @@
     "username_label": "Username",
     "username_placeholder": "Enter username...",
     "display_name_label": "Display Name (Optional)",
-    "display_name_optional_placeholder": "How party members see you...",
+    "display_name_optional_placeholder": "Your display name...",
     "password_label": "Password",
     "password_placeholder": "Enter password...",
     "new_password_placeholder": "Minimum 4 characters...",
@@ -1819,7 +1808,6 @@
     "create_account_btn": "Create Account",
     "guest_name_placeholder": "Your adventurer name (optional)...",
     "guest_hint": "Jump straight in — you can upgrade your guest profile into a full account anytime in Settings.",
-    "pending_invite_notice": "Co-op invite ({{code}}) queued — sign in or continue as guest to join.",
     "show_password": "Show password",
     "hide_password": "Hide password",
     "register_failed": "Could not create account. Please check your details.",
@@ -1874,27 +1862,11 @@
     "class_and_loadout": "Class & Profession",
     "starting_weapon": "Starting Weapon",
     "free_stats": "Stats",
-    "select_adventure_mode": "Select Adventure Mode",
-    "invite_friends": "Invite Friends (Cross-Device Link)",
-    "invite_friends_desc": "Share this public link so anyone can join your adventure!",
     "next_step": "Next Step",
     "switch_to_class_rec": "Switch to {{className}} Rec",
-    "mode_solo": "Solo Adventure",
-    "mode_solo_desc": "Play alone, offline or online.",
-    "mode_turn": "Multiplayer (Turn-Based)",
-    "mode_turn_desc": "Take turns with friends.",
-    "mode_sync": "Multiplayer (Sync)",
-    "mode_sync_desc": "Real-time chaotic actions.",
-    "visibility_title": "Session Visibility",
-    "visibility_private": "Invite-Only",
-    "visibility_private_desc": "Only players with your shareable invite link or code can join.",
-    "visibility_public": "Public Lobby",
-    "visibility_public_desc": "Listed in the public multiplayer browser for anyone on this server.",
-    "invite_ready_hint": "A unique shareable invite link will be created as soon as your adventure begins.",
     "step_nav_aria": "Embarkation steps",
     "step_1_pill": "1. Realm & Hook",
-    "step_2_pill": "2. Build & Loadout",
-    "step_3_pill": "3. Mode & Launch",
+    "step_2_pill": "2. Build & Launch",
     "starting_hook_title": "Starting Hook",
     "hook_filter_all": "All",
     "hook_filter_hub": "Open Hub",
@@ -2553,7 +2525,6 @@
     "confirm_sleep": "Sleep · {{duration}}",
     "confirm": "Confirm",
     "cancel": "Cancel",
-    "multiplayer_note": "Party session · Requests a group time skip.",
     "warning": "Warning:",
     "temporal_stasis_banner": "Temporal Stasis — mortal time outside stands still while you rest.",
     "time_scale_note": "Realm time scale {{scale}}× — mortal clock advances to {{time}}.",
@@ -2588,7 +2559,6 @@
     "companion_tag": "Companion",
     "group_party": "Party Members",
     "group_npcs": "Present NPCs",
-    "backpack_full": "{{name}}'s backpack is full ({{used}}/{{cap}} slots). Transfer blocked.",
     "confirm_quest_item": "This is a Key/Quest Item. Confirm you want to hand it over.",
     "no_recipients": "No nearby allies or NPCs available",
     "no_items": "No giftable items in your backpack"
@@ -3214,7 +3184,17 @@
     "seasonal_tastes_header": "Seasonal Tastes",
     "energy_prefix": "Energy",
     "vibe_prefix": "Vibe",
-    "borrowed_turns_remaining": "{{count}} turns left"
+    "borrowed_turns_remaining": "{{count}} turns left",
+    "wardrobe_worn": "Worn",
+    "wardrobe_kits": {
+      "sport": "Sport",
+      "swim": "Swim",
+      "bath": "Bath",
+      "dojo": "Dojo",
+      "tactical": "Tactical",
+      "secret_faction": "Faction Gear"
+    },
+    "routine_help_aria": "Schedule unlock rules"
   },
   "contracts": {
     "nav_label": "Contracts",
@@ -3394,7 +3374,7 @@
     "upgrading": "Upgrading...",
     "upgrade_success": "Account upgraded! All your characters and saves are preserved.",
     "display_name_title": "Display Name",
-    "display_name_desc": "Shown to other players in co-op parties and public lobbies.",
+    "display_name_desc": "Shown on your profile and exported chronicles.",
     "display_name_saved": "Display name updated.",
     "password_title": "Change Password",
     "password_desc": "Updating your password refreshes this browser token and signs out older sessions.",
@@ -3424,38 +3404,8 @@
     "cta": "Save Progress",
     "cta_full": "Save Progress / Create Account"
   },
-  "coop": {
-    "invite_code": "Invite",
-    "copy_invite_link": "Copy Invite Link",
-    "invite_copied": "Invite Link Copied!",
-    "regenerate_invite": "Regenerate",
-    "regenerate_confirm_title": "Regenerate Invite Link?",
-    "regenerate_confirm_msg": "This creates a new invite code and stops old invite links from working for new players.",
-    "regenerate_success": "Invite link regenerated.",
-    "visibility_public": "Public",
-    "visibility_private": "Invite-Only",
-    "host_badge": "Host",
-    "kick": "Kick",
-    "kick_confirm_title": "Remove Party Member?",
-    "kick_confirm_msg": "Remove {{name}} from the co-op session?",
-    "kicked_notice": "You were removed from the co-op session by the host.",
-    "leave_coop": "Leave Co-op Party",
-    "leave_confirm_title": "Leave Co-op Party?",
-    "leave_confirm_msg": "Leave this co-op party and return to the dashboard?",
-    "leave_host_confirm_msg": "Leave this co-op session? Host privileges will automatically pass to another party member.",
-    "left_notice": "You left the co-op adventure.",
-    "pending_join_banner": "Co-op invite ({{code}}) ready — create a character to join automatically.",
-    "pending_join_joining": "Joining co-op adventure ({{code}})...",
-    "pending_join_create_cta": "Create Character",
-    "join_error_full": "This adventure session is already full.",
-    "join_error_invalid": "This invite link or code is invalid or no longer active.",
-    "join_error_forbidden": "Cannot join this adventure session.",
-    "join_error_generic": "Could not join adventure.",
-    "action_failed": "Could not complete party action."
-  },
   "tab_notify": {
-    "turn_ready": "✦ Turn Ready — Hikayat",
-    "your_turn": "✦ Your Turn! — Hikayat"
+    "turn_ready": "✦ Turn Ready — Hikayat"
   },
   "lens": {
     "bar_label": "Action Filters",
@@ -3632,7 +3582,7 @@
   "notifications": {
     "section_title": "Background Alerts & Offline Cache",
     "enable_label": "Background Tab Notifications",
-    "enable_desc": "Show a desktop alert only when another tab is focused and your turn or DM arrives.",
+    "enable_desc": "Show a desktop alert only when another tab is focused and your scene finishes or a DM arrives.",
     "previews_label": "Show notification previews",
     "previews_desc": "When off (recommended for privacy), alerts use spoiler-free generic text.",
     "perm_granted": "Allowed",
@@ -3640,10 +3590,7 @@
     "perm_default": "Prompt",
     "perm_unsupported": "Unsupported",
     "turn_ready_generic": "Your scene is ready",
-    "your_turn_generic": "Your turn in co-op",
-    "coop_update_generic": "New activity in your co-op chronicle",
-    "new_dm_generic": "New message in your chronicle",
-    "party_chat_generic": "New party chat message"
+    "new_dm_generic": "New message in your chronicle"
   },
   "offline": {
     "banner_text": "Offline — Server unreachable",
@@ -4867,7 +4814,8 @@
       "formidable": "Formidable",
       "legendary": "Legendary",
       "mythic": "Mythic"
-    }
+    },
+    "unlock_info_aria": "Attribute reveal rules"
   },
   "bestiary": {
     "tab_bestiary": "Bestiary",

@@ -101,16 +101,11 @@ CREATE TABLE IF NOT EXISTS server_meta (
 
 CREATE TABLE IF NOT EXISTS sessions (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,
-    mode                TEXT NOT NULL,            -- 'solo' | 'turn' | 'sync'
-    capacity            INTEGER NOT NULL,
-    status              TEXT NOT NULL DEFAULT 'waiting',  -- waiting | active | finished
-    turn_order          TEXT DEFAULT '[]',        -- JSON list of user_ids
-    current_turn_index  INTEGER DEFAULT 0,
+    status              TEXT NOT NULL DEFAULT 'active',   -- active | finished
     scene_title         TEXT,
     narrative           TEXT,
     choices_json        TEXT DEFAULT '[]',
     history_json        TEXT DEFAULT '[]',
-    pending_picks_json  TEXT DEFAULT '{}',        -- sync mode only: user_id -> pick
     current_location    TEXT DEFAULT '',
     current_node_id     TEXT DEFAULT '',
     focal_point         TEXT DEFAULT '',
@@ -161,13 +156,10 @@ CREATE TABLE IF NOT EXISTS sessions (
     combat_boss_telegraph_json TEXT NOT NULL DEFAULT '{}',
     turn_count INTEGER NOT NULL DEFAULT 0,
     last_digested_turn INTEGER NOT NULL DEFAULT 0,
-    invite_code         TEXT DEFAULT '',
-    is_public           INTEGER DEFAULT 0,
     season_length       INTEGER DEFAULT 21,
     calendar_state_json TEXT DEFAULT '{}',
     world_seed          INTEGER DEFAULT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_sessions_invite_code ON sessions(invite_code);
 
 CREATE TABLE IF NOT EXISTS world_events (
     id                          INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -204,13 +196,6 @@ CREATE TABLE IF NOT EXISTS world_events (
     created_at                  REAL NOT NULL,
     updated_at                  REAL NOT NULL,
     UNIQUE(session_id, event_key)
-);
-
-CREATE TABLE IF NOT EXISTS session_members (
-    session_id  INTEGER NOT NULL,
-    user_id     INTEGER NOT NULL,
-    joined_at   REAL,
-    PRIMARY KEY (session_id, user_id)
 );
 
 CREATE TABLE IF NOT EXISTS lorebook (
@@ -666,7 +651,6 @@ CREATE TABLE IF NOT EXISTS session_digests (
 
 CREATE INDEX IF NOT EXISTS idx_lorebook_session ON lorebook(session_id);
 CREATE INDEX IF NOT EXISTS idx_characters_user_active ON characters(user_id, is_active);
-CREATE INDEX IF NOT EXISTS idx_session_members_user ON session_members(user_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_char_slot ON sessions(character_id, slot, status);
 CREATE INDEX IF NOT EXISTS idx_contacts_session ON contacts(session_id, npc_id);
 CREATE INDEX IF NOT EXISTS idx_contacts_char ON contacts(character_id);

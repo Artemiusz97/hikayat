@@ -351,38 +351,17 @@ def get_session_participant_user_ids(
     extra_user_id: Optional[int] = None,
     conn: Optional[sqlite3.Connection] = None,
 ) -> list[int]:
-    """Returns deduplicated positive integer user_ids for the session host and active party members."""
+    """Returns deduplicated positive integer user_ids for the solo session owner."""
     def _run(c: sqlite3.Connection) -> list[int]:
         uids: list[int] = []
         if extra_user_id and int(extra_user_id) > 0:
             uids.append(int(extra_user_id))
         if session_id:
-            s_row = c.execute("SELECT host_user_id, turn_order FROM sessions WHERE id = ?", (session_id,)).fetchone()
+            s_row = c.execute("SELECT host_user_id FROM sessions WHERE id = ?", (session_id,)).fetchone()
             if s_row and s_row["host_user_id"] and int(s_row["host_user_id"]) > 0:
                 h_uid = int(s_row["host_user_id"])
                 if h_uid not in uids:
                     uids.append(h_uid)
-            # Co-op party members registered only via turn_order also receive account-wide codex credit
-            raw_to = s_row["turn_order"] if s_row else None
-            try:
-                to_list = json.loads(raw_to) if isinstance(raw_to, str) and raw_to.strip() else (raw_to or [])
-            except (TypeError, ValueError):
-                to_list = []
-            for t_uid in (to_list if isinstance(to_list, list) else []):
-                try:
-                    t_int = int(t_uid)
-                except (TypeError, ValueError):
-                    continue
-                if t_int > 0 and t_int not in uids:
-                    uids.append(t_int)
-            try:
-                m_rows = c.execute("SELECT user_id FROM session_members WHERE session_id = ?", (session_id,)).fetchall()
-                for mr in m_rows:
-                    m_uid = int(mr["user_id"] or 0)
-                    if m_uid > 0 and m_uid not in uids:
-                        uids.append(m_uid)
-            except sqlite3.Error as exc:
-                _log.debug("session_members lookup skipped for session %s: %s", session_id, exc)
         return uids
 
     if conn is not None:

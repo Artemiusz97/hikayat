@@ -210,6 +210,7 @@ def compute_hazard_damage(
     current_hp: int | None = None,
     is_combat_capable: bool = True,
     is_social_or_non_physical: bool = False,
+    hazard_res_pct: float = 0.0,
 ) -> int:
     """Compute deterministic non-combat hazard HP loss with Pyrrhic non-lethal floor."""
     if not is_combat_capable or is_social_or_non_physical:
@@ -224,6 +225,10 @@ def compute_hazard_damage(
     dc_mult = max(0.85, min(1.25, 0.75 + 0.04 * eff_req))
     low, high = _HAZARD_BOUNDS[norm_tier]
     dmg = max(low, min(high, round(eff_max_hp * base_pct * dc_mult)))
+    if dmg > 0:
+        eff_res = max(0.0, min(0.75, float(hazard_res_pct or 0.0)))
+        if eff_res > 0.0:
+            dmg = max(1, int(round(dmg * (1.0 - eff_res))))
 
     if norm_tier == "partial_success" and current_hp is not None:
         dmg = min(dmg, max(0, _safe_int(current_hp, 0) - 1))
@@ -372,14 +377,17 @@ def _compute_action_hazard_dmg(
     tier: str,
     default_max_hp: int,
     is_combat_capable: bool,
+    effective_max_hp: int | None = None,
+    hazard_res_pct: float = 0.0,
 ) -> int:
     char = _read_attr_or_key(act, "char", None)
-    act_max_hp = default_max_hp
+    act_max_hp = effective_max_hp if effective_max_hp is not None else default_max_hp
     act_cur_hp: int | None = None
     if char is not None:
-        raw_max = _read_attr_or_key(char, "max_hp", None)
-        if raw_max is not None:
-            act_max_hp = _safe_int(raw_max, default_max_hp)
+        if effective_max_hp is None:
+            raw_max = _read_attr_or_key(char, "max_hp", None)
+            if raw_max is not None:
+                act_max_hp = _safe_int(raw_max, default_max_hp)
         raw_cur = _read_attr_or_key(char, "hp", None)
         if raw_cur is None:
             raw_cur = _read_attr_or_key(char, "current_hp", None)
@@ -392,6 +400,7 @@ def _compute_action_hazard_dmg(
         current_hp=act_cur_hp,
         is_combat_capable=is_combat_capable,
         is_social_or_non_physical=False,
+        hazard_res_pct=hazard_res_pct,
     )
 
 
@@ -534,8 +543,10 @@ def resolve_turn_outcome(
     is_time_frozen: bool = False,
     is_retry: bool = False,
     threat_clock_eligible: bool = False,
+    effective_max_hp_by_user: Mapping[int, int] | None = None,
+    hazard_res_by_user: Mapping[int, float] | None = None,
 ) -> OutcomeResolution:
-    """Resolve non-combat outcome costs, co-op deduplication, and scene friction."""
+    """Resolve non-combat outcome costs and scene friction."""
     prev_state = normalize_scene_friction_state(prev_friction, location_key=location_key)
 
     primary_tier = "free"
@@ -623,12 +634,24 @@ def resolve_turn_outcome(
                 dominant_domain = act_domain
 
             if act_domain == "physical_hazard":
+                eff_cap_u = (
+                    effective_max_hp_by_user.get(uid)
+                    if (uid is not None and isinstance(effective_max_hp_by_user, Mapping))
+                    else None
+                )
+                hz_res_u = (
+                    float(hazard_res_by_user.get(uid, 0.0) or 0.0)
+                    if (uid is not None and isinstance(hazard_res_by_user, Mapping))
+                    else 0.0
+                )
                 dmg = _compute_action_hazard_dmg(
                     act,
                     req=req,
                     tier=tier,
                     default_max_hp=max_hp,
                     is_combat_capable=is_combat_capable,
+                    effective_max_hp=eff_cap_u,
+                    hazard_res_pct=hz_res_u,
                 )
                 if dmg > 0:
                     if uid is not None:

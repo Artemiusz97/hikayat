@@ -1,7 +1,5 @@
 import { useState, useCallback, useRef } from 'react';
 import { apiCall } from '../../api/client';
-import { INPUT_BOUNDS } from '../../constants/inputBounds';
-import i18n from '../../i18n';
 import { isAutoSceneImageGen } from './useSceneImagePoll';
 
 /**
@@ -30,13 +28,8 @@ import { isAutoSceneImageGen } from './useSceneImagePoll';
  *   streamingStore?: import('../../api/types').StreamingStore | null,
  *   setActionError: (err: string | null) => void,
  *   setSession: (updater: any) => void,
- *   setWaitingForParty: (waiting: boolean) => void,
- *   setPartyStatus: (status: any) => void,
  *   setLastSyncTimestamp: (ts: number) => void,
- *   onKicked?: ((reason: string | null, sessionId: number | string) => void) | null,
- *   onLeftSession?: ((reason: string | null, sessionId: number | string) => void) | null,
  *   onAccountDeleted?: (() => void) | null,
- *   onPresenceMembersChanged?: ((members: Array<Record<string, any>>) => void) | null,
  * }} params
  */
 export const useSessionSocket = ({
@@ -64,35 +57,21 @@ export const useSessionSocket = ({
   streamingStore = null,
   setActionError,
   setSession,
-  setWaitingForParty,
-  setPartyStatus,
   setLastSyncTimestamp,
-  onKicked = null,
-  onLeftSession = null,
   onAccountDeleted = null,
-  onPresenceMembersChanged = null,
 }) => {
   const [wsStatus, setWsStatus] = useState('idle');
-  const [partyChatMessages, setPartyChatMessages] = useState([]);
-  const [onlineUserIds, setOnlineUserIds] = useState([]);
 
   const reconnectTimeoutRef = useRef(null);
   const hasConnectedOnceRef = useRef(false);
   const streamingStoreRef = useRef(streamingStore);
   streamingStoreRef.current = streamingStore;
-  const onKickedRef = useRef(onKicked);
-  onKickedRef.current = onKicked;
-  const onLeftSessionRef = useRef(onLeftSession);
-  onLeftSessionRef.current = onLeftSession;
   const onAccountDeletedRef = useRef(onAccountDeleted);
   onAccountDeletedRef.current = onAccountDeleted;
-  const onPresenceMembersChangedRef = useRef(onPresenceMembersChanged);
-  onPresenceMembersChangedRef.current = onPresenceMembersChanged;
 
   const closeSocket = useCallback(() => {
     hasConnectedOnceRef.current = false;
     setWsStatus('idle');
-    setOnlineUserIds([]);
     if (reconnectTimeoutRef.current) {
       clearTimeout(reconnectTimeoutRef.current);
       reconnectTimeoutRef.current = null;
@@ -236,7 +215,6 @@ export const useSessionSocket = ({
       clearStreamAll();
       setActionError(null);
       setSession(payload.session);
-      setWaitingForParty(false);
       setProcessingState(false);
       setPendingAction(null);
       setLastSyncTimestamp(payload.sync_timestamp || Date.now());
@@ -306,7 +284,6 @@ export const useSessionSocket = ({
       if (data.type === 'STREAM_THINKING') {
         if (cancellingTurnRef?.current || isStaleTurnEvent(data?.turn_id)) return;
         setProcessingState(true);
-        setWaitingForParty(false);
         setStreamThinking(true);
         if (data.action) {
           setPendingAction(prev => prev || data.action);
@@ -315,7 +292,6 @@ export const useSessionSocket = ({
       } else if (data.type === 'STREAM_START') {
         if (cancellingTurnRef?.current || isStaleTurnEvent(data?.turn_id)) return;
         setProcessingState(true);
-        setWaitingForParty(false);
         startStreamState(data.action || null);
       } else if (data.type === 'STREAM_CHUNK') {
         if (cancellingTurnRef?.current || isStaleTurnEvent(data?.turn_id)) return;
@@ -355,7 +331,6 @@ export const useSessionSocket = ({
         activeTurnIdRef.current = null;
         setCancellingTurn(false);
         clearStreamAll();
-        setWaitingForParty(false);
         setProcessingState(false);
         setPendingAction(null);
         setActionError(null);
@@ -381,20 +356,6 @@ export const useSessionSocket = ({
         } else if (data.non_lethal_mode !== undefined) {
           setSession(prev => (prev ? { ...prev, non_lethal_mode: data.non_lethal_mode } : prev));
         }
-      } else if (data.type === 'PICK_LOCKED') {
-        const nextWaiting = data.waiting_count;
-        setPartyStatus({
-          lockedCount: data.locked_picks || 0,
-          total: data.total || 0,
-          waitingCount: nextWaiting,
-        });
-        if (nextWaiting === 0 || (data.total && (data.locked_picks || 0) >= data.total)) {
-          setWaitingForParty(false);
-          setProcessingState(true);
-        } else if (data.user_id != null && String(data.user_id) === String(userId)) {
-          setWaitingForParty(true);
-          setProcessingState(false);
-        }
       } else if (data.type === 'SCENE_IMAGE') {
         clearImagePoll();
         setSession(prev => {
@@ -419,47 +380,6 @@ export const useSessionSocket = ({
         } catch {
           // ignore CustomEvent errors in non-browser environments
         }
-      } else if (data.type === 'CHAT_MESSAGE') {
-        setPartyChatMessages(prev => [
-          ...prev.slice(-49),
-          {
-            id: `${Date.now()}-${Math.random()}`,
-            user_id: data.user_id,
-            sender: data.sender || 'Party Member',
-            message: data.message || '',
-            timestamp: Date.now(),
-          },
-        ]);
-      } else if (data.type === 'KICKED') {
-        clearInterval(interval);
-        if (ws._pingInterval === interval) ws._pingInterval = null;
-        ws._intentionalClose = true;
-        if (socketRef.current === ws) socketRef.current = null;
-        if (reconnectTimeoutRef.current) {
-          clearTimeout(reconnectTimeoutRef.current);
-          reconnectTimeoutRef.current = null;
-        }
-        setWsStatus('idle');
-        try {
-          ws.close();
-        } catch {}
-        onKickedRef.current?.(data.reason || null, data.session_id ?? sessionId);
-        return;
-      } else if (data.type === 'LEFT_SESSION') {
-        clearInterval(interval);
-        if (ws._pingInterval === interval) ws._pingInterval = null;
-        ws._intentionalClose = true;
-        if (socketRef.current === ws) socketRef.current = null;
-        if (reconnectTimeoutRef.current) {
-          clearTimeout(reconnectTimeoutRef.current);
-          reconnectTimeoutRef.current = null;
-        }
-        setWsStatus('idle');
-        try {
-          ws.close();
-        } catch {}
-        onLeftSessionRef.current?.(data.reason || null, data.session_id ?? sessionId);
-        return;
       } else if (data.type === 'ACCOUNT_DELETED') {
         clearInterval(interval);
         if (ws._pingInterval === interval) ws._pingInterval = null;
@@ -479,13 +399,6 @@ export const useSessionSocket = ({
           window.dispatchEvent(new CustomEvent('hikayat:auth-expired'));
         }
         return;
-      } else if (data.type === 'PRESENCE_UPDATE') {
-        const members = Array.isArray(data.members) ? data.members : [];
-        const online = members
-          .filter(m => m && m.online)
-          .map(m => m.user_id);
-        setOnlineUserIds(online);
-        onPresenceMembersChangedRef.current?.(members);
       } else if (data.type === 'WORLD_PULSE_SYNC') {
         setSession(prev => (prev ? { ...prev, world_pulse: data.world_pulse } : prev));
         setLastSyncTimestamp(data.sync_timestamp || Date.now());
@@ -533,21 +446,7 @@ export const useSessionSocket = ({
           };
         });
       } else if (data.type === 'ERROR') {
-        if (data.code === 'MESSAGE_TOO_LONG') {
-          const maxLen = Number(data.max_length) || INPUT_BOUNDS.PARTY_CHAT_MAX;
-          const errMsg = i18n.t('party.chat_too_long', {
-            max: maxLen,
-            defaultValue: `Message cannot exceed ${maxLen} characters.`,
-          });
-          setActionError?.(errMsg);
-          if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-            window.dispatchEvent(
-              new CustomEvent('hikayat:party-chat-error', {
-                detail: { code: data.code, maxLength: maxLen, message: errMsg },
-              })
-            );
-          }
-        } else if (data.error || data.message) {
+        if (data.error || data.message) {
           setActionError?.(String(data.error || data.message));
         }
       }
@@ -575,15 +474,11 @@ export const useSessionSocket = ({
       if (
         ws._intentionalClose ||
         event?.code === 1008 ||
-        event?.code === 4003 ||
         !activeSessionIdRef.current ||
         String(activeSessionIdRef.current) !== String(sessionId)
       ) {
         if (!ws._intentionalClose) {
           setWsStatus('idle');
-          if (event?.code === 4003) {
-            onKickedRef.current?.(event?.reason || null, sessionId);
-          }
         }
         return;
       }
@@ -625,59 +520,12 @@ export const useSessionSocket = ({
     setStreamingState,
     setActionError,
     setSession,
-    setWaitingForParty,
-    setPartyStatus,
     setLastSyncTimestamp,
   ]);
 
-  const sendPartyChat = useCallback((messageText, senderName) => {
-    const clean = String(messageText || '').replace(/\r\n?/g, '\n').trim();
-    if (!clean) return false;
-    if (clean.length > INPUT_BOUNDS.PARTY_CHAT_MAX) {
-      const errMsg = i18n.t('party.chat_too_long', {
-        max: INPUT_BOUNDS.PARTY_CHAT_MAX,
-        defaultValue: `Message cannot exceed ${INPUT_BOUNDS.PARTY_CHAT_MAX} characters.`,
-      });
-      setActionError?.(errMsg);
-      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
-        window.dispatchEvent(
-          new CustomEvent('hikayat:party-chat-error', {
-            detail: { code: 'MESSAGE_TOO_LONG', maxLength: INPUT_BOUNDS.PARTY_CHAT_MAX, message: errMsg },
-          })
-        );
-      }
-      return false;
-    }
-    if (socketRef.current && socketRef.current.readyState === WebSocket.OPEN) {
-      socketRef.current.send(
-        JSON.stringify({
-          type: 'CHAT',
-          sender: senderName || user?.display_name || 'Adventurer',
-          message: clean,
-        })
-      );
-    } else {
-      setPartyChatMessages(prev => [
-        ...prev.slice(-49),
-        {
-          id: `${Date.now()}-${Math.random()}`,
-          user_id: user?.user_id,
-          sender: senderName || user?.display_name || 'Adventurer',
-          message: clean,
-          timestamp: Date.now(),
-        },
-      ]);
-    }
-    return true;
-  }, [user?.user_id, user?.display_name, socketRef, setActionError]);
-
   return {
     wsStatus,
-    partyChatMessages,
-    setPartyChatMessages,
-    onlineUserIds,
     closeSocket,
     connectWebSocket,
-    sendPartyChat,
   };
 };

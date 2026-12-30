@@ -149,23 +149,7 @@ const BackpackTab = ({
     .map((e) => normalizeActorName(e))
     .filter(Boolean);
 
-  const partyPlayers = useMemo(() => {
-    const raw = Array.isArray(session?.party_members) ? session.party_members : [];
-    return raw
-      .filter(
-        (m) =>
-          m &&
-          !(
-            currentUserId !== null &&
-            currentUserId !== undefined &&
-            String(m.user_id) === String(currentUserId)
-          )
-      )
-      .map((m) => ({
-        userId: m.user_id,
-        name: String(m.name || m.char_name || m.username || `Adventurer ${m.user_id}`).trim(),
-      }));
-  }, [session?.party_members, currentUserId]);
+  const partyPlayers = [];
 
   const mergedEnemies = useMemo(() => {
     const activeCombat =
@@ -228,10 +212,7 @@ const BackpackTab = ({
       target_name: target.name,
       target_npc: target.type === 'npc' || target.type === 'companion' ? target.name : null,
       target_user_id: target.userId ?? null,
-      custom_action_text:
-        target.type === 'player'
-          ? `Give ${item.name} to ${target.name}.`
-          : `Offer and give ${item.name} to ${target.name}.`,
+      custom_action_text: `Offer and give ${item.name} to ${target.name}.`,
     });
   };
 

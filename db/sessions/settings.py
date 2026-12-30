@@ -184,12 +184,12 @@ def _maybe_resize_session_season(
     if "season_length" not in existing_cols:
         return {}
     sess_row = conn.execute(
-        "SELECT current_day, season_length, calendar_state_json, capacity, host_user_id FROM sessions WHERE id=?",
+        "SELECT current_day, season_length, calendar_state_json, host_user_id FROM sessions WHERE id=?",
         (session_id,),
     ).fetchone()
     if not sess_row or (
-        int(sess_row["capacity"] or 1) > 1
-        and int(sess_row["host_user_id"] or 0) != int(user_id)
+        sess_row["host_user_id"] is not None
+        and int(sess_row["host_user_id"]) != int(user_id)
     ):
         return {}
     if only_if_unset and sess_row["season_length"] is not None:
@@ -224,12 +224,12 @@ def _maybe_sync_session_seasonal_intensity(
     if "calendar_state_json" not in existing_cols:
         return {}
     sess_row = conn.execute(
-        "SELECT calendar_state_json, capacity, host_user_id FROM sessions WHERE id=?",
+        "SELECT calendar_state_json, host_user_id FROM sessions WHERE id=?",
         (session_id,),
     ).fetchone()
     if not sess_row or (
-        int(sess_row["capacity"] or 1) > 1
-        and int(sess_row["host_user_id"] or 0) != int(user_id)
+        sess_row["host_user_id"] is not None
+        and int(sess_row["host_user_id"]) != int(user_id)
     ):
         return {}
     raw_cal = (
@@ -368,7 +368,7 @@ def update_settings(user_id: int, **fields):
                 if valid_fields:
                     s_cols = ", ".join(f"{k}=?" for k in valid_fields)
                     conn.execute(
-                        f"UPDATE sessions SET {s_cols} WHERE id=? AND (capacity <= 1 OR host_user_id=?)",
+                        f"UPDATE sessions SET {s_cols} WHERE id=? AND (host_user_id IS NULL OR host_user_id=?)",
                         (*valid_fields.values(), session_id, user_id),
                     )
 
@@ -421,7 +421,7 @@ def sync_user_settings_to_session(user_id: int, session_id: int) -> None:
             return
         s_cols = ", ".join(f"{k}=?" for k in payload)
         conn.execute(
-            f"UPDATE sessions SET {s_cols} WHERE id=? AND (capacity <= 1 OR host_user_id=?)",
+            f"UPDATE sessions SET {s_cols} WHERE id=? AND (host_user_id IS NULL OR host_user_id=?)",
             (*payload.values(), session_id, user_id),
         )
 

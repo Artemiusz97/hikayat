@@ -223,7 +223,7 @@ def _extract_gifted_wardrobe(char_or_npc: dict, session_id: int = 0) -> Dict[str
     gw = basic.get("gifted_wardrobe")
     if not gw and session_id and char_or_npc.get("name"):
         try:
-            contact = db.get_contact(session_id, char_or_npc["name"])
+            contact = db.get_contact(session_id, char_or_npc["name"], resolve_relations=False)
             if contact and isinstance(contact.get("basic_info"), dict):
                 gw = contact["basic_info"].get("gifted_wardrobe")
         except Exception:
@@ -237,7 +237,7 @@ def _infer_initial_undergarments_state(char_or_npc: dict, scen_key: str = "fanta
     app = char_or_npc.get("appearance") or {}
     if not app and session_id and char_or_npc.get("name"):
         try:
-            contact = db.get_contact(session_id, char_or_npc["name"])
+            contact = db.get_contact(session_id, char_or_npc["name"], resolve_relations=False)
             if contact and contact.get("appearance"):
                 app = contact["appearance"]
         except Exception:

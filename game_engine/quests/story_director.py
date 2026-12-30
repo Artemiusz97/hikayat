@@ -283,14 +283,16 @@ def _redact_terms(text: str, forbidden_terms: Sequence[str], replacement: str = 
 
 def _extract_v2_firewall_buckets(
     active_dossier: Mapping[str, Any] | None,
+    *,
+    chapter_stable: bool = False,
 ) -> tuple[bool, bool, bool, list[str], list[str], list[str]]:
     """Return `(secret_active, loc_hidden, culprit_hidden, id_tokens, loc_terms, culprit_terms)` for v2 dossiers."""
     dos = active_dossier if isinstance(active_dossier, Mapping) else {}
     climax = dos.get("climax_spec") if isinstance(dos.get("climax_spec"), Mapping) else {}
     sg = climax.get("situation_graph") if isinstance(climax.get("situation_graph"), Mapping) else {}
     climax_sg = sg.get("climax") if isinstance(sg.get("climax"), Mapping) else {}
-    loc_hidden = not bool(climax_sg.get("is_location_known", False))
-    culprit_hidden = not bool(climax_sg.get("is_culprit_known", False))
+    loc_hidden = True if chapter_stable else (not bool(climax_sg.get("is_location_known", False)))
+    culprit_hidden = True if chapter_stable else (not bool(climax_sg.get("is_culprit_known", False)))
 
     id_tokens: list[str] = []
     loc_terms: list[str] = []
@@ -317,7 +319,7 @@ def _extract_v2_firewall_buckets(
         for k in ("location_name", "node_label", "location"):
             _add_loc(climax_sg.get(k))
         for unk in (sg.get("unknowns") or ()):
-            if isinstance(unk, Mapping) and not unk.get("resolved") and str(unk.get("kind") or "") in ("unknown_location", "locked_access"):
+            if isinstance(unk, Mapping) and (chapter_stable or not unk.get("resolved")) and str(unk.get("kind") or "") in ("unknown_location", "locked_access"):
                 tv = unk.get("truth_value") if isinstance(unk.get("truth_value"), Mapping) else {}
                 _add(id_tokens, tv.get("node_id"), min_len=3)
                 _add_loc(tv.get("location_display"))
@@ -338,10 +340,11 @@ def _extract_v2_firewall_buckets(
         if isinstance(cb.get("target"), Mapping):
             _add(culprit_terms, cb["target"].get("name"), min_len=2)
         for unk in (sg.get("unknowns") or ()):
-            if isinstance(unk, Mapping) and not unk.get("resolved") and str(unk.get("kind") or "") == "unknown_identity":
+            if isinstance(unk, Mapping) and (chapter_stable or not unk.get("resolved")) and str(unk.get("kind") or "") == "unknown_identity":
                 tv = unk.get("truth_value") if isinstance(unk.get("truth_value"), Mapping) else {}
                 _add(id_tokens, tv.get("npc_id"), min_len=3)
-                _add(culprit_terms, tv.get("npc_name"), min_len=2)
+                _add_loc_noop = tv.get("npc_name")
+                _add(culprit_terms, _add_loc_noop, min_len=2)
 
     id_tokens.sort(key=len, reverse=True)
     loc_terms.sort(key=len, reverse=True)
@@ -583,7 +586,10 @@ def build_gm_story_brief(
     v2_loc_terms: list[str] = []
     v2_culp_terms: list[str] = []
     if is_v2:
-        secret_active, v2_loc_hidden, v2_culp_hidden, v2_id_tokens, v2_loc_terms, v2_culp_terms = _extract_v2_firewall_buckets(active_dossier)
+        # Keep Z1b chapter-invariant for KV-cache prefix stability: live revealed facts stay in Z3.
+        secret_active, v2_loc_hidden, v2_culp_hidden, v2_id_tokens, v2_loc_terms, v2_culp_terms = _extract_v2_firewall_buckets(
+            active_dossier, chapter_stable=True
+        )
         _, all_fw_terms = _extract_secret_firewall_terms(sess, spine, active_dossier)
         # Merge mastermind/non-v2 terms into culprit redactions without duplicating location/id tokens.
         existing_low = {t.lower() for t in (*v2_id_tokens, *v2_loc_terms, *v2_culp_terms)}
@@ -626,7 +632,7 @@ def build_gm_story_brief(
             premise_parts = [p for p in (crisis_title, crisis_omen) if p]
             lines.append(f"Arc Premise: {_clamp_words(' — '.join(premise_parts), 34)}")
         mastermind = _get_mastermind_profile(spine)
-        mm_role = _clean(mastermind.get("role") or mastermind.get("archetype") or "")
+        mm_role = _clean(mastermind.get("role") or mastermind.get("archetype") or "").replace("_", " ")
         if mm_role:
             lines.append(f"Shadow Behind Events: {mm_role} working beneath the surface.")
 

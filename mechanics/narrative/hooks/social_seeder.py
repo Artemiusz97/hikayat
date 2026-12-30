@@ -526,16 +526,10 @@ def _seed_initial_chemistry(
 
 
 def _resolve_session_user_ids(session_id: int, session: Mapping[str, Any]) -> list[int]:
-    uids: list[int] = []
-    for raw_uid in (db.get_session_members(session_id) or []):
-        uid = _coerce_positive_int(raw_uid)
-        if uid is not None and uid not in uids:
-            uids.append(uid)
-    if not uids:
-        host_uid = _coerce_positive_int(session.get("host_user_id"))
-        if host_uid is not None:
-            uids.append(host_uid)
-    return uids
+    owner_uid = _coerce_positive_int(session.get("host_user_id"))
+    if owner_uid is None:
+        owner_uid = _coerce_positive_int(db.get_session_owner_id(session_id))
+    return [owner_uid] if owner_uid is not None else []
 
 
 def _seed_codex_or_rumor(

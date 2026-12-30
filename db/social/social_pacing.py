@@ -946,12 +946,9 @@ def record_contact_dossier_discoveries(
 
         prim_cid = int(primary_character_id) if primary_character_id is not None else cids[0]
         inserted = 0
+        insert_rows: list[tuple[Any, ...]] = []
         for cid in cids:
-            eff_source = (
-                "earshot_coop"
-                if (discovery_source == "dialogue" and len(cids) > 1 and cid != prim_cid)
-                else str(discovery_source or "dialogue")
-            )
+            eff_source = str(discovery_source or "dialogue")
             for item in disc_list:
                 f_cat = str(item.get("fact_category") or "").strip().lower()
                 f_val = str(item.get("fact_value") or "").strip()
@@ -967,14 +964,21 @@ def record_contact_dossier_discoveries(
                              AND fact_category = 'openness' AND fact_key != ?""",
                         (sid, cid, nid, f_key),
                     )
-                cur = c.execute(
-                    """INSERT OR IGNORE INTO contact_dossier_discoveries (
-                           session_id, character_id, npc_id, fact_category, fact_key,
-                           fact_value, discovered_turn, discovery_source, created_at
-                       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    (sid, cid, nid, f_cat, f_key, f_val, int(discovered_turn or 0), eff_source, now),
+                insert_rows.append(
+                    (sid, cid, nid, f_cat, f_key, f_val, int(discovered_turn or 0), eff_source, now)
                 )
-                inserted += int(cur.rowcount or 0)
+        for idx in range(0, len(insert_rows), 50):
+            chunk = insert_rows[idx : idx + 50]
+            placeholders = ", ".join("(?, ?, ?, ?, ?, ?, ?, ?, ?)" for _ in chunk)
+            flat_params = [v for row_t in chunk for v in row_t]
+            cur = c.execute(
+                f"""INSERT OR IGNORE INTO contact_dossier_discoveries (
+                       session_id, character_id, npc_id, fact_category, fact_key,
+                       fact_value, discovered_turn, discovery_source, created_at
+                   ) VALUES {placeholders}""",
+                flat_params,
+            )
+            inserted += int(cur.rowcount or 0)
         return inserted
 
     if conn is not None:
@@ -1454,13 +1458,17 @@ def upsert_wardrobe_preset_discoveries_batch(
 
     def _run(c: sqlite3.Connection) -> int:
         _ensure_social_v50_tables(c)
-        c.executemany(
-            """INSERT OR IGNORE INTO contact_dossier_discoveries (
-                session_id, character_id, npc_id, fact_category, fact_key,
-                fact_value, discovered_turn, discovery_source, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            rows,
-        )
+        for idx in range(0, len(rows), 50):
+            chunk = rows[idx : idx + 50]
+            placeholders = ", ".join("(?, ?, ?, ?, ?, ?, ?, ?, ?)" for _ in chunk)
+            flat_params = [v for row_t in chunk for v in row_t]
+            c.execute(
+                f"""INSERT OR IGNORE INTO contact_dossier_discoveries (
+                    session_id, character_id, npc_id, fact_category, fact_key,
+                    fact_value, discovered_turn, discovery_source, created_at
+                ) VALUES {placeholders}""",
+                flat_params,
+            )
         return len(rows)
 
     if conn is not None:

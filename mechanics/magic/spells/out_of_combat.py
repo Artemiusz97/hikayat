@@ -552,6 +552,7 @@ def resolve_ooc_spell_cast(
                 if hidden:
                     foe["hidden_weakness"] = None
                     foe["hidden_weakness_revealed"] = True
+                foe["_bestiary_analyzed"] = True
                 for w in merged:
                     if w and str(w) not in revealed_all:
                         revealed_all.append(str(w))

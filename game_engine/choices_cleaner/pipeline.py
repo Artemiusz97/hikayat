@@ -204,6 +204,27 @@ _SERVER_STAMPED_EXTRA_CHOICE_KEYS = (
     "_demoted_repeat",
     "_anomalous_approved_recruit",
     "_secret_privacy_context",
+    "cast_mode",
+    "imbue_element",
+    "item_id",
+    "tactical_tags",
+    "disabled",
+    "locked_by_restraint",
+    "auto_hit",
+    "action_priority",
+    "can_afford",
+    "is_ultimate",
+    "pip_cost",
+    "cast_mode_locked",
+    "weakness_coverage",
+    "relic_harmony",
+    "resonance_active",
+    "grants_cover",
+    "cover_bonus",
+    "cover_tier",
+    "is_break_free",
+    "is_taboo_exploit",
+    "_combat_deck_card",
 )
 
 
@@ -1214,7 +1235,7 @@ def _prune_absent_completed_and_unowned(
             str(dp or "").strip().lower() for dp in (partners_list or []) if str(dp or "").strip()
         }
         try:
-            all_session_contacts = db.get_contacts(session_id)
+            all_session_contacts = db.get_contacts(session_id, resolve_relations=False, ensure_scene=False)
         except Exception:
             all_session_contacts = []
         all_choice_peer_names = list(present_full_names) + [
@@ -1737,6 +1758,7 @@ def _finalize_post_enrichment_filters(
     is_non_combat: bool,
     intimate_ctx: dict,
     session: dict | None = None,
+    is_combat_deck_batch: bool = False,
 ) -> list[dict]:
     """Sleep gating, quest waypoint tagging, universal intent stamping, replenishment, and stealth pruning."""
     from mechanics.narrative.scene.choice_generator import (
@@ -1776,7 +1798,7 @@ def _finalize_post_enrichment_filters(
     ]
 
     # 8. Nighttime / Bedtime Sleep Action Gating & Auto-Injection
-    if session_id and not partners_list:
+    if session_id and not partners_list and not is_combat_deck_batch:
         try:
             _, curr_min, _ = db.get_session_time(session_id)
             sleep_ctx = get_location_sleep_context(location, scenario=scenario, session_id=session_id)
@@ -1813,7 +1835,7 @@ def _finalize_post_enrichment_filters(
             pass
 
     # 8.5. Dynamic Quest Waypoint Metadata Tagging
-    if session_id and location and cleaned and not is_active_intimate:
+    if session_id and location and cleaned and not is_active_intimate and not is_combat_deck_batch:
         try:
             tagged = tag_and_enrich_quest_choices(
                 cleaned,
@@ -1949,7 +1971,7 @@ def _finalize_post_enrichment_filters(
     needs_replenishment = (
         (len(substantive_now) < min(3, target_sub_cap)) if in_dlg else (len(cleaned) < 4)
     )
-    if needs_replenishment:
+    if needs_replenishment and not is_combat_deck_batch:
         existing_labels = {str(c.get("label", "")).strip().lower() for c in cleaned}
         if partners_list:
             primary_partner = partners_list[0]
@@ -2074,127 +2096,128 @@ def _finalize_post_enrichment_filters(
             pass
 
     # Prune unwarranted stealth choices and locked-out failed stealth choices
-    sess_st_check = (
-        dict(session)
-        if isinstance(session, dict)
-        else (
-            db.get_session(session_id)
-            if session_id
-            else {"scenario": scenario, "current_location": location}
+    if not is_combat_deck_batch:
+        sess_st_check = (
+            dict(session)
+            if isinstance(session, dict)
+            else (
+                db.get_session(session_id)
+                if session_id
+                else {"scenario": scenario, "current_location": location}
+            )
         )
-    )
-    if isinstance(sess_st_check, dict):
-        sess_st_check = dict(sess_st_check)
-        if location:
-            sess_st_check["current_location"] = location
-        if scenario:
-            sess_st_check["scenario"] = scenario
-    st_warranted_ctx = False
-    try:
-        st_warranted_ctx = bool(is_stealth_context_warranted(sess_st_check))
-        st_warranted = st_warranted_ctx or bool(any_actor_hidden(sess_st_check))
-        filtered_st: list[dict] = []
-        for c in cleaned:
-            if not isinstance(c, dict):
-                continue
-            c_lbl = str(c.get("label") or "")
-            c_lbl_low = c_lbl.lower()
-            if is_stealth_choice_locked_out(sess_st_check, label=c_lbl):
-                continue
-            _stage_st_chk = sess_st_check.get("scene_stage_state") if isinstance(sess_st_check, dict) and isinstance(sess_st_check.get("scene_stage_state"), dict) else {}
-            _has_active_barrier = bool(
-                isinstance(_stage_st_chk.get("active_threshold_barrier"), dict)
-                and (_stage_st_chk["active_threshold_barrier"].get("barrier_node_id") or _stage_st_chk["active_threshold_barrier"].get("label"))
-            )
-            is_barrier_c = bool(
-                c.get("_priority_slot")
-                or c.get("_stealth_injected")
-                or c.get("is_phase2_choice")
-                or _has_active_barrier
-                or "outside the locked entrance" in str(location or "").lower()
-            )
-            if not st_warranted and not is_barrier_c:
-                if c.get("is_quest_action"):
-                    if any(
-                        tag in c_lbl_low
-                        for tag in (
-                            "[stealth & infiltration]",
-                            "[diversion & stealth]",
-                            "[careful bypass]",
-                        )
-                    ):
-                        new_lbl = re.sub(
-                            r"\[(stealth & infiltration|diversion & stealth|careful bypass)\]",
-                            "[Methodical Survey]",
-                            c_lbl,
-                            flags=re.IGNORECASE,
-                        )
-                        new_lbl = re.sub(
-                            r"\bslip past the sentries and\b",
-                            "carefully inspect the area to",
-                            new_lbl,
-                            flags=re.IGNORECASE,
-                        )
-                        new_lbl = re.sub(
-                            r"\busing stealth and careful footing\b",
-                            "with careful observation",
-                            new_lbl,
-                            flags=re.IGNORECASE,
-                        )
-                        c["label"] = new_lbl
-                        c["stat"] = "PER"
-                        c["approach"] = "direct"
-                        c["is_stealth"] = False
-                        c.pop("stance", None)
-                else:
-                    is_unwarranted_stealth_c = bool(
-                        str(c.get("intent") or "").lower() in ("stealth_covert", "stealth")
-                        or str(c.get("action_category") or "").lower() == "stealth"
-                        or bool(c.get("is_stealth"))
-                        or c.get("stance") == "stealth"
-                        or any(
-                            kw in c_lbl_low
-                            for kw in (
-                                "shadow step",
-                                "[stealth",
+        if isinstance(sess_st_check, dict):
+            sess_st_check = dict(sess_st_check)
+            if location:
+                sess_st_check["current_location"] = location
+            if scenario:
+                sess_st_check["scenario"] = scenario
+        st_warranted_ctx = False
+        try:
+            st_warranted_ctx = bool(is_stealth_context_warranted(sess_st_check))
+            st_warranted = st_warranted_ctx or bool(any_actor_hidden(sess_st_check))
+            filtered_st: list[dict] = []
+            for c in cleaned:
+                if not isinstance(c, dict):
+                    continue
+                c_lbl = str(c.get("label") or "")
+                c_lbl_low = c_lbl.lower()
+                if is_stealth_choice_locked_out(sess_st_check, label=c_lbl):
+                    continue
+                _stage_st_chk = sess_st_check.get("scene_stage_state") if isinstance(sess_st_check, dict) and isinstance(sess_st_check.get("scene_stage_state"), dict) else {}
+                _has_active_barrier = bool(
+                    isinstance(_stage_st_chk.get("active_threshold_barrier"), dict)
+                    and (_stage_st_chk["active_threshold_barrier"].get("barrier_node_id") or _stage_st_chk["active_threshold_barrier"].get("label"))
+                )
+                is_barrier_c = bool(
+                    c.get("_priority_slot")
+                    or c.get("_stealth_injected")
+                    or c.get("is_phase2_choice")
+                    or _has_active_barrier
+                    or "outside the locked entrance" in str(location or "").lower()
+                )
+                if not st_warranted and not is_barrier_c:
+                    if c.get("is_quest_action"):
+                        if any(
+                            tag in c_lbl_low
+                            for tag in (
+                                "[stealth & infiltration]",
                                 "[diversion & stealth]",
-                                "sneak past",
-                                "sneak into",
-                                "sneak through",
-                                "creep past",
-                                "creep through",
-                                "infiltrate ",
-                                "pickpocket ",
-                                "silent takedown",
-                                "lockpick ",
-                                "pick the lock",
-                                "slip past the sentr",
-                                "slip past the guard",
+                                "[careful bypass]",
+                            )
+                        ):
+                            new_lbl = re.sub(
+                                r"\[(stealth & infiltration|diversion & stealth|careful bypass)\]",
+                                "[Methodical Survey]",
+                                c_lbl,
+                                flags=re.IGNORECASE,
+                            )
+                            new_lbl = re.sub(
+                                r"\bslip past the sentries and\b",
+                                "carefully inspect the area to",
+                                new_lbl,
+                                flags=re.IGNORECASE,
+                            )
+                            new_lbl = re.sub(
+                                r"\busing stealth and careful footing\b",
+                                "with careful observation",
+                                new_lbl,
+                                flags=re.IGNORECASE,
+                            )
+                            c["label"] = new_lbl
+                            c["stat"] = "PER"
+                            c["approach"] = "direct"
+                            c["is_stealth"] = False
+                            c.pop("stance", None)
+                    else:
+                        is_unwarranted_stealth_c = bool(
+                            str(c.get("intent") or "").lower() in ("stealth_covert", "stealth")
+                            or str(c.get("action_category") or "").lower() == "stealth"
+                            or bool(c.get("is_stealth"))
+                            or c.get("stance") == "stealth"
+                            or any(
+                                kw in c_lbl_low
+                                for kw in (
+                                    "shadow step",
+                                    "[stealth",
+                                    "[diversion & stealth]",
+                                    "sneak past",
+                                    "sneak into",
+                                    "sneak through",
+                                    "creep past",
+                                    "creep through",
+                                    "infiltrate ",
+                                    "pickpocket ",
+                                    "silent takedown",
+                                    "lockpick ",
+                                    "pick the lock",
+                                    "slip past the sentr",
+                                    "slip past the guard",
+                                )
                             )
                         )
-                    )
-                    if is_unwarranted_stealth_c:
-                        continue
-            filtered_st.append(c)
-        if filtered_st or not cleaned:
-            cleaned = filtered_st
-    except Exception:
-        pass
+                        if is_unwarranted_stealth_c:
+                            continue
+                filtered_st.append(c)
+            if filtered_st or not cleaned:
+                cleaned = filtered_st
+        except Exception:
+            pass
 
-    try:
-        cleaned = _inject_context_gated_tactical_cover_choice(
-            cleaned,
-            sess_st_check=sess_st_check,
-            scenario=scenario,
-            location=location,
-            char=char,
-            session_id=session_id,
-            intimate_ctx=intimate_ctx,
-            is_stealth_warranted=st_warranted_ctx,
-            in_dialogue=bool(partners_list),
-        )
-    except Exception:
-        pass
+        try:
+            cleaned = _inject_context_gated_tactical_cover_choice(
+                cleaned,
+                sess_st_check=sess_st_check,
+                scenario=scenario,
+                location=location,
+                char=char,
+                session_id=session_id,
+                intimate_ctx=intimate_ctx,
+                is_stealth_warranted=st_warranted_ctx,
+                in_dialogue=bool(partners_list),
+            )
+        except Exception:
+            pass
 
     return cleaned
 
@@ -2313,6 +2336,9 @@ def clean_choices_impl(
         session=session,
     )
 
+    _is_combat_deck_batch = bool(cleaned) and all(
+        isinstance(c, dict) and c.get("_combat_deck_card") for c in cleaned
+    )
     if (cleaned or intimate_ctx["is_active_intimate"]) and partners_list:
         cleaned = _filter_and_enrich_dialogue_choices(
             cleaned,
@@ -2327,7 +2353,7 @@ def clean_choices_impl(
             is_non_combat=is_non_combat,
             raw_choices_empty=raw_choices_empty,
         )
-    else:
+    elif not _is_combat_deck_batch:
         cleaned = _normalize_and_inject_open_hub_choices(
             cleaned,
             scenario=scenario,
@@ -2363,6 +2389,7 @@ def clean_choices_impl(
         is_non_combat=is_non_combat,
         intimate_ctx=intimate_ctx,
         session=session,
+        is_combat_deck_batch=_is_combat_deck_batch,
     )
     _phys_for_guard = (
         (intimate_ctx.get("phys_st") if isinstance(intimate_ctx, dict) else None)

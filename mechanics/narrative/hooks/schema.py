@@ -65,7 +65,7 @@ class HookCastBinding:
 
 @dataclass
 class HookPropResult:
-    """Outcome of granting a hook starting prop to a player or co-op member."""
+    """Outcome of granting a hook starting prop to a player."""
 
     name: str = ""
     kind: str = "portable_prop"

@@ -329,7 +329,7 @@ def build_actor_registry(
     contacts_map = {}
     if session_id:
         try:
-            for c in db.get_contacts(session_id) or []:
+            for c in db.get_contacts(session_id, resolve_relations=False, ensure_scene=False) or []:
                 c_name = str(c.get("name") or "").strip()
                 if c_name:
                     contacts_map[c_name.lower()] = c
@@ -504,7 +504,7 @@ def tag_narrative_pronouns(
     seen_actor_lows = {a["name"].lower() for a in actors if a.get("name")}
     if sid_for_off:
         try:
-            for c_off in db.get_contacts(sid_for_off) or []:
+            for c_off in db.get_contacts(sid_for_off, resolve_relations=False, ensure_scene=False) or []:
                 c_off_nm = str(c_off.get("name") or "").strip()
                 if not c_off_nm or c_off_nm.lower() in seen_actor_lows:
                     continue

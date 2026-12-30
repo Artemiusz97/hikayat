@@ -546,7 +546,7 @@ def restore_equipped_outfit(
         )
         if has_unhandled_conscious:
             try:
-                db.get_contacts(session_id, ensure_scene=False)
+                db.get_contacts(session_id, resolve_relations=False, ensure_scene=False)
             except Exception:
                 pass
     for a_key, a_data in actors.items():
@@ -565,7 +565,7 @@ def restore_equipped_outfit(
                     row_act = get_actor_physical_state(session_id, a_key)
                     if row_act and row_act.get("canonical_outfit"):
                         canon_outfit = dict(row_act["canonical_outfit"])
-                npc_contact = db.get_contact(session_id, a_key)
+                npc_contact = db.get_contact(session_id, a_key, resolve_relations=False)
             except Exception:
                 pass
         u_top_def, u_bot_def = _infer_initial_undergarments_state(

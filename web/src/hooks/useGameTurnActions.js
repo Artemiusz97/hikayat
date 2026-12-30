@@ -10,13 +10,11 @@ export function useGameTurnActions({
   user,
   t,
   processingTurn,
-  waitingForParty,
   isStreaming,
   isPhoneBlocking,
   submitAction,
   retryGeneration,
   endSession,
-  leaveCoopSession,
   sidebarRefreshRef,
 }) {
   const [selectedCombatTarget, setSelectedCombatTarget] = useState(null);
@@ -33,10 +31,8 @@ export function useGameTurnActions({
   const [retryingBusy, setRetryingBusy] = useState(false);
   const [endSessionConfirmOpen, setEndSessionConfirmOpen] = useState(false);
   const [endingSessionBusy, setEndingSessionBusy] = useState(false);
-  const [leaveCoopConfirmOpen, setLeaveCoopConfirmOpen] = useState(false);
-  const [leavingCoopBusy, setLeavingCoopBusy] = useState(false);
 
-  const turnBusy = Boolean(processingTurn || waitingForParty || isStreaming);
+  const turnBusy = Boolean(processingTurn || isStreaming);
 
   useEffect(() => {
     const enemies = (
@@ -246,7 +242,7 @@ export function useGameTurnActions({
   }, [retryGeneration]);
 
   const handleRequestRetry = useCallback(() => {
-    if (!retryGeneration || waitingForParty || processingTurn || isStreaming || isPhoneBlocking || retryingBusy) {
+    if (!retryGeneration || processingTurn || isStreaming || isPhoneBlocking || retryingBusy) {
       return;
     }
     if (session?.is_fallback_generation || session?.is_truncated_generation) {
@@ -256,7 +252,6 @@ export function useGameTurnActions({
     setRetryConfirmOpen(true);
   }, [
     retryGeneration,
-    waitingForParty,
     processingTurn,
     isStreaming,
     isPhoneBlocking,
@@ -288,17 +283,6 @@ export function useGameTurnActions({
     }
   };
 
-  const handleConfirmLeaveCoop = async () => {
-    if (!leaveCoopSession || leavingCoopBusy) return;
-    setLeavingCoopBusy(true);
-    try {
-      await leaveCoopSession();
-      setLeaveCoopConfirmOpen(false);
-    } finally {
-      setLeavingCoopBusy(false);
-    }
-  };
-
   return {
     turnBusy,
     selectedCombatTarget,
@@ -312,9 +296,6 @@ export function useGameTurnActions({
     endSessionConfirmOpen,
     setEndSessionConfirmOpen,
     endingSessionBusy,
-    leaveCoopConfirmOpen,
-    setLeaveCoopConfirmOpen,
-    leavingCoopBusy,
     handleToggleStealth,
     handleAction,
     handleFastTravel,
@@ -325,6 +306,5 @@ export function useGameTurnActions({
     handleRequestRetry,
     handleConfirmRetry,
     handleConfirmEndSession,
-    handleConfirmLeaveCoop,
   };
 }

@@ -166,8 +166,6 @@
     "critical_failure": "大失败",
     "free_action": "自由动作",
     "resolved": "已结算",
-    "waiting_party": "等待队友行动...",
-    "locked_in": "已就绪",
     "submitting": "结算回合中...",
     "charging_skill": "蓄力中",
     "stagger_label": "失衡度",
@@ -957,7 +955,8 @@
     "immunities_label": "免疫",
     "veiled_appearance_fallback": "掩盖着未核实轮廓的寻常伪装。",
     "veiled_sighted_hint": "身份尚不明朗。在战斗中扫描、核实线索或收容此异常体，以揭露其真名、来源与元素属性。",
-    "hostile_factions_view": "敌对势力"
+    "hostile_factions_view": "敌对势力",
+    "classification_rules_aria": "分类说明"
   },
   "scene": {
     "title": "场景与世界",
@@ -1557,14 +1556,9 @@
     "chronicles_console": "鲜活编年史 · 互动角色扮演",
     "guest": "访客",
     "start_adventure": "开启冒险",
-    "join_lobby": "加入共享大厅",
     "create_character": "新建角色",
     "continue_adventure": "继续冒险",
     "active_sessions": "进行中的冒险",
-    "lobbies": "公共大厅",
-    "no_lobbies": "暂无进行中的大厅",
-    "join": "加入",
-    "invite_code_placeholder": "输入邀请码...",
     "characters": "你的角色",
     "adventures": "冒险",
     "select_hero": "当前角色",
@@ -1592,7 +1586,6 @@
     "welcome_title": "开启你的编年史",
     "confirm_end_session": "确定要结束当前会话吗？进度已保存至最新回合。",
     "adventures_and_saves": "冒险与存档",
-    "multiplayer": "多人联机",
     "no_active_character": "未选择角色",
     "slots_full_hint": "全部 6 个栏位已满 — 打开冒险与存档以继续或结束某个冒险。",
     "confirm_end_session_title": "结束冒险会话？",
@@ -1702,17 +1695,13 @@
     "phone_sending_dm": "正在发送手机消息..."
   },
   "party": {
-    "roster": "队伍名册",
-    "members": "成员",
-    "share_link": "分享链接",
-    "copied_link": "已复制链接！",
-    "empty_slot": "空同伴槽位",
-    "chat": "队伍聊天",
-    "chat_placeholder_empty": "实时协同战术或与队友交流...",
-    "message_placeholder": "给队伍发送消息...",
-    "copy_invite_tooltip": "复制分享链接与邀请码发送给好友",
-    "send_chat_tooltip": "发送队伍聊天",
-    "chat_too_long": "消息长度不能超过 {{max}} 个字符。"
+    "companions": "同行伙伴",
+    "no_companions": "独自同行中。可在旅途中招募遇到的盟友。",
+    "companion_default": "伙伴",
+    "allied_companion": "同行盟友",
+    "npc_badge": "盟友",
+    "dismiss": "遣散",
+    "dismiss_tooltip": "遣散伙伴"
   },
   "saves": {
     "title": "编年史存档点",
@@ -1809,7 +1798,7 @@
     "username_label": "用户名",
     "username_placeholder": "输入用户名...",
     "display_name_label": "显示昵称（可选）",
-    "display_name_optional_placeholder": "队友在队伍中看到的名字...",
+    "display_name_optional_placeholder": "你的显示名称...",
     "password_label": "密码",
     "password_placeholder": "输入密码...",
     "new_password_placeholder": "至少 4 个字符...",
@@ -1819,7 +1808,6 @@
     "create_account_btn": "创建账号",
     "guest_name_placeholder": "冒险者名称（可选）...",
     "guest_hint": "立即开始游玩——你随时可以在设置中将访客身份升级为正式账号。",
-    "pending_invite_notice": "已队列多人联机邀请（{{code}}）——登录或以访客身份继续即可自动加入。",
     "show_password": "显示密码",
     "hide_password": "隐藏密码",
     "register_failed": "无法创建账号，请检查填写的信息。",
@@ -1874,27 +1862,11 @@
     "class_and_loadout": "职业与专长",
     "starting_weapon": "初始武器",
     "free_stats": "属性",
-    "select_adventure_mode": "选择冒险模式",
-    "invite_friends": "邀请好友（跨设备链接）",
-    "invite_friends_desc": "分享此公开链接，让任何人都能加入你的冒险！",
     "next_step": "下一步",
     "switch_to_class_rec": "切换为 {{className}} 推荐加点",
-    "mode_solo": "单人冒险",
-    "mode_solo_desc": "独自踏上旅程，支持离线或在线游玩。",
-    "mode_turn": "多人联机（回合制）",
-    "mode_turn_desc": "与好友轮流行动推进剧情。",
-    "mode_sync": "多人联机（实时同步）",
-    "mode_sync_desc": "全员同时出手的混沌即时协奏。",
-    "visibility_title": "房间可见性",
-    "visibility_private": "仅限邀请",
-    "visibility_private_desc": "只有拥有可分享邀请链接或邀请码的玩家才能加入。",
-    "visibility_public": "公开大厅",
-    "visibility_public_desc": "展示在服务器公开联机列表中，所有玩家均可浏览加入。",
-    "invite_ready_hint": "开启冒险后将立即生成专属的可分享邀请链接。",
     "step_nav_aria": "启程步骤",
     "step_1_pill": "1. 界域与开局",
-    "step_2_pill": "2. 构筑与装备",
-    "step_3_pill": "3. 模式与启程",
+    "step_2_pill": "2. 构建与启程",
     "starting_hook_title": "开局引子",
     "hook_filter_all": "全部",
     "hook_filter_hub": "开放据点",
@@ -2553,7 +2525,6 @@
     "confirm_sleep": "睡眠 · {{duration}}",
     "confirm": "确认",
     "cancel": "取消",
-    "multiplayer_note": "多人队伍 · 将发起队伍时间快进请求。",
     "warning": "提示：",
     "temporal_stasis_banner": "时间凝滞 — 休整期间外界凡俗时间静止不动。",
     "time_scale_note": "界域时间倍率 {{scale}}× — 凡俗时钟将推进至 {{time}}。",
@@ -2588,7 +2559,6 @@
     "companion_tag": "同伴",
     "group_party": "队伍成员",
     "group_npcs": "在场NPC",
-    "backpack_full": "{{name}} 的背包已满（{{used}}/{{cap}} 格），无法转交。",
     "confirm_quest_item": "这是关键/任务物品，请确认你想要交出它。",
     "no_recipients": "附近没有可赠予的同伴或角色",
     "no_items": "背包里没有可赠送的物品"
@@ -3214,7 +3184,17 @@
     "seasonal_tastes_header": "季节偏好",
     "energy_prefix": "精力",
     "vibe_prefix": "氛围",
-    "borrowed_turns_remaining": "剩余 {{count}} 回合"
+    "borrowed_turns_remaining": "剩余 {{count}} 回合",
+    "wardrobe_worn": "当前穿着",
+    "wardrobe_kits": {
+      "sport": "运动服",
+      "swim": "泳装",
+      "bath": "浴巾",
+      "dojo": "道服",
+      "tactical": "战术装",
+      "secret_faction": "派系装束"
+    },
+    "routine_help_aria": "日程解锁规则"
   },
   "contracts": {
     "nav_label": "契约",
@@ -3394,7 +3374,7 @@
     "upgrading": "升级中...",
     "upgrade_success": "账号已升级！你的所有角色与存档均已完整保留。",
     "display_name_title": "显示昵称",
-    "display_name_desc": "在联机队伍与公开大厅中向其他玩家展示的名称。",
+    "display_name_desc": "显示在你的个人资料及导出的编年史中。",
     "display_name_saved": "显示昵称已更新。",
     "password_title": "修改密码",
     "password_desc": "修改密码将刷新当前浏览器的令牌，并使旧会话失效。",
@@ -3424,38 +3404,8 @@
     "cta": "保存进度",
     "cta_full": "保存进度 / 创建账号"
   },
-  "coop": {
-    "invite_code": "邀请码",
-    "copy_invite_link": "复制邀请链接",
-    "invite_copied": "邀请链接已复制！",
-    "regenerate_invite": "重置链接",
-    "regenerate_confirm_title": "重新生成邀请链接？",
-    "regenerate_confirm_msg": "此操作将生成新邀请码，旧链接将无法再用于新玩家加入。",
-    "regenerate_success": "已生成新的邀请链接。",
-    "visibility_public": "公开",
-    "visibility_private": "仅限邀请",
-    "host_badge": "房主",
-    "kick": "踢出",
-    "kick_confirm_title": "移除队员？",
-    "kick_confirm_msg": "确定将 {{name}} 移出本次联机冒险吗？",
-    "kicked_notice": "你已被房主移出联机冒险会话。",
-    "leave_coop": "退出联机队伍",
-    "leave_confirm_title": "退出联机队伍？",
-    "leave_confirm_msg": "确定退出当前联机队伍并返回主面板吗？",
-    "leave_host_confirm_msg": "确定退出当前联机冒险吗？房主权限将自动移交给另一位队员。",
-    "left_notice": "你已退出联机冒险。",
-    "pending_join_banner": "联机邀请（{{code}}）已就绪——创建角色后将自动加入。",
-    "pending_join_joining": "正在加入联机冒险（{{code}}）...",
-    "pending_join_create_cta": "创建角色",
-    "join_error_full": "该冒险队伍人数已满。",
-    "join_error_invalid": "该邀请链接或邀请码无效或已失效。",
-    "join_error_forbidden": "无法加入该冒险会话。",
-    "join_error_generic": "加入冒险失败。",
-    "action_failed": "无法完成队伍操作。"
-  },
   "tab_notify": {
-    "turn_ready": "✦ 回合已就绪 — Hikayat",
-    "your_turn": "✦ 轮到你了！ — Hikayat"
+    "turn_ready": "✦ 回合已就绪 — Hikayat"
   },
   "lens": {
     "bar_label": "行动筛选",
@@ -3632,7 +3582,7 @@
   "notifications": {
     "section_title": "后台标签页提醒与离线缓存",
     "enable_label": "后台标签页桌面通知",
-    "enable_desc": "仅当浏览器处于其他标签页且轮到你行动或收到私信时发送系统通知。",
+    "enable_desc": "仅当浏览器处于其他标签页且当前场景生成完成或收到私信时发送系统通知。",
     "previews_label": "在通知中显示内容预览",
     "previews_desc": "关闭时（隐私默认）仅发送无剧透的通用提示文本。",
     "perm_granted": "已允许",
@@ -3640,10 +3590,7 @@
     "perm_default": "待询问",
     "perm_unsupported": "不支持",
     "turn_ready_generic": "你的场景已准备就绪",
-    "your_turn_generic": "联机模式已轮到你的回合",
-    "coop_update_generic": "联机编年史有新动态",
-    "new_dm_generic": "你的编年史收到新消息",
-    "party_chat_generic": "收到新的队伍聊天消息"
+    "new_dm_generic": "你的编年史收到新消息"
   },
   "offline": {
     "banner_text": "离线状态 — 无法连接服务器",
@@ -4867,7 +4814,8 @@
       "formidable": "威势逼人",
       "legendary": "传奇人物",
       "mythic": "神话存在"
-    }
+    },
+    "unlock_info_aria": "属性揭示规则"
   },
   "bestiary": {
     "tab_bestiary": "怪物图鉴",

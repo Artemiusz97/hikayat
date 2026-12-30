@@ -564,6 +564,10 @@ def build_world_canon_zone(
     world: dict | None = None,
     *,
     prompt_profile: str | None = None,
+    preloaded_spine: dict[str, Any] | None = None,
+    preloaded_story_quest: dict[str, Any] | None = None,
+    spine_preloaded: bool = False,
+    story_quest_preloaded: bool = False,
 ) -> str:
     """Z1b: slow-changing world facts + chapter-stable GM story brief (never reads intimacy/scene volatility)."""
     import db
@@ -580,8 +584,8 @@ def build_world_canon_zone(
     active_dossier: dict[str, Any] | None = None
     brief_sess: dict[str, Any] = dict(session) if isinstance(session, dict) else {}
     if sid > 0:
-        spine = db.get_campaign_spine(sid)
-        active_sq = db.get_active_story_quest(sid, resolve_schedule=False)
+        spine = preloaded_spine if spine_preloaded else db.get_campaign_spine(sid)
+        active_sq = preloaded_story_quest if story_quest_preloaded else db.get_active_story_quest(sid, resolve_schedule=False)
         if isinstance(active_sq, dict):
             raw_dos = active_sq.get("dossier")
             if isinstance(raw_dos, dict):
@@ -813,6 +817,39 @@ def _extract_arrived_npc_profiles(fresh_zone_2: str, arrived_npcs: list[str]) ->
     return _cap("\n".join(matched), 600)
 
 
+def _format_live_scene_npc_statuses(present_npcs: list | None) -> str:
+    """Render volatile HP/MP/status lines for present NPCs inside Z3."""
+    if not present_npcs:
+        return ""
+    lines: list[str] = []
+    for npc in present_npcs:
+        if not isinstance(npc, dict):
+            continue
+        nm = str(npc.get("name") or "").strip()
+        if not nm:
+            continue
+        bits: list[str] = []
+        if npc.get("hp") is not None and npc.get("max_hp") is not None:
+            hp_s = f"HP {npc['hp']}/{npc['max_hp']}"
+            if npc.get("temp_hp"):
+                hp_s += f" (+{npc['temp_hp']} Temp)"
+            bits.append(hp_s)
+        if npc.get("mp") is not None and npc.get("max_mp") is not None:
+            bits.append(f"MP {npc['mp']}/{npc['max_mp']}")
+        raw_st = npc.get("status_effects") or ()
+        if isinstance(raw_st, (list, tuple)):
+            st_lbls = [
+                str(s.get("name") if isinstance(s, dict) else s).strip()
+                for s in raw_st
+                if s and str(s.get("name") if isinstance(s, dict) else s).strip()
+            ]
+            if st_lbls:
+                bits.append("Status: " + ", ".join(st_lbls))
+        if bits:
+            lines.append(f"- {nm}: {', '.join(bits)}")
+    return "\n".join(lines)
+
+
 def resolve_prompt_epoch(
     *,
     session: dict | None,
@@ -835,6 +872,7 @@ def resolve_prompt_epoch(
     prompt_profile: str | None = None,
     macro_events_sig: str = "",
     omit_epoch_log: bool = False,
+    present_npcs: list | None = None,
 ) -> tuple[str, str, dict | None]:
     """
     Hybrid Rolling Epoch KV Cache manager (6-turn horizon with anti-ghosting reset).
@@ -845,9 +883,12 @@ def resolve_prompt_epoch(
     updates, newly arrived NPCs) into `Z3` user_prompt on both Turn 1 and Turns 2–6.
     """
     vitals_txt = _format_epoch_party_vitals(party)
+    live_npc_statuses_txt = _format_live_scene_npc_statuses(present_npcs)
     live_t1_parts: list[str] = []
     if vitals_txt:
         live_t1_parts.append(f"Live Party Vitals:\n{vitals_txt}")
+    if live_npc_statuses_txt:
+        live_t1_parts.append(f"Live Scene NPC Statuses:\n{live_npc_statuses_txt}")
     if (enemies_str or "").strip():
         live_t1_parts.append(f"Live Nearby Enemies:\n{str(enemies_str).strip()}")
     if (phys_prompt_block or "").strip():
@@ -999,6 +1040,8 @@ def resolve_prompt_epoch(
     delta_parts: list[str] = ["[CURRENT TURN STATE DELTA — OVERRIDES SYSTEM BASELINE]:"]
     if vitals_txt:
         delta_parts.append(f"Live Party Vitals:\n{vitals_txt}")
+    if live_npc_statuses_txt:
+        delta_parts.append(f"Live Scene NPC Statuses:\n{live_npc_statuses_txt}")
     if (enemies_str or "").strip():
         delta_parts.append(f"Live Nearby Enemies (overrides baseline):\n{str(enemies_str).strip()}")
     if str(time_prompt_block or "").strip():

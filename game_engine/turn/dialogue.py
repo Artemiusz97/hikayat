@@ -264,7 +264,7 @@ def _compute_dialogue_intent(session: dict, actions: list) -> tuple[list[str], b
             if session.get("id") and departure_dest_loc:
                 try:
                     roster = db.get_school_roster(session["id"]) or []
-                    contacts = safe_get_contacts(session["id"], ensure_scene=False)
+                    contacts = safe_get_contacts(session["id"], ensure_scene=False, resolve_relations=False)
                     w_roster = db.get_world_roster(session["id"], include_legacy_rosters=False) or []
                     cand_names: list[str] = []
                     seen_cands: set[str] = set()
@@ -591,7 +591,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
 
         party_npcs = ctx.party_npcs if session.get("id") else []
 
-        human_count = len(session.get("turn_order", [])) if session else 1
+        human_count = 1
 
         _outer_scen_k = session.get("scenario", "fantasy") if session else "fantasy"
         is_nsfw = is_nsfw_scenario(_outer_scen_k)
@@ -717,7 +717,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                     preloaded_session=session,
                 ):
                     continue
-                existing_c = db.get_contact(session["id"], partner) if session.get("id") else None
+                existing_c = db.get_contact(session["id"], partner, resolve_relations=False) if session.get("id") else None
                 if can_player_dm_contact(existing_c, party_names_lower, scenario=_scen_name, preloaded_session=session):
                     continue
                 cd = db.get_contact_request_cooldown(session["id"], partner) if session.get("id") else 0

@@ -61,7 +61,7 @@ def _init_physical_reduction_context(
     if pctx.party and isinstance(pctx.party, list) and pctx.party[0]:
         pctx.first_char_id = _extract_char_uid(pctx.party[0], pctx.session) or 0
     if not pctx.first_char_id and pctx.session:
-        pctx.first_char_id = (pctx.session.get("turn_order") or [0])[0]
+        pctx.first_char_id = int(pctx.session.get("host_user_id") or 0)
     _lead_char_obj = (pctx.party[0][0] if isinstance(pctx.party[0], (tuple, list)) else pctx.party[0]) if (pctx.party and isinstance(pctx.party, list) and pctx.party[0]) else {}
     pctx.lead_char_pk = int(
         (_lead_char_obj.get("id") if isinstance(_lead_char_obj, dict) else 0)

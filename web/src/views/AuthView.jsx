@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowRight, Eye, EyeOff, KeyRound, Loader2, LogIn, Sparkles, UserPlus, Users } from 'lucide-react';
+import { ArrowRight, Eye, EyeOff, KeyRound, Loader2, LogIn, Sparkles, UserPlus } from 'lucide-react';
 import { apiCall } from '../api/client';
 import LanguageSwitcher from '../components/Common/LanguageSwitcher';
 import ThemeSwitcher from '../components/Common/ThemeSwitcher';
@@ -13,7 +13,6 @@ const AuthView = ({
   loginAccount,
   registerAccount,
   loginGuest,
-  pendingJoinCode = null,
 }) => {
   const { t } = useTranslation();
   const [mode, setMode] = useState('login'); // 'login' | 'register' | 'guest'
@@ -151,21 +150,6 @@ const AuthView = ({
             {t('auth.tagline', 'Living Chronicles · Interactive RPG')}
           </p>
         </AcrylicPanel>
-
-        {pendingJoinCode && (
-          <div
-            role="status"
-            className="w-full hk-acrylic-pill px-3.5 py-2.5 border-fantasy-accent/50 bg-fantasy-accent/15 text-xs text-fantasy-accent flex items-center gap-2"
-          >
-            <Users size={15} className="shrink-0" />
-            <span className="min-w-0 break-words">
-              {t('auth.pending_invite_notice', {
-                code: pendingJoinCode,
-                defaultValue: `Co-op invite (${pendingJoinCode}) queued — sign in or continue as guest to join.`,
-              })}
-            </span>
-          </div>
-        )}
 
         <AcrylicPanel
           variant="panel"

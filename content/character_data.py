@@ -28,11 +28,11 @@ STAT_EFFECTS = {
            "and the success rate of Strength-based actions.",
     "PER": "Ranged weapon accuracy, chance to notice hidden details, and the "
            "success rate of Perception-based actions.",
-    "END": "Total HP (base 200, +100/pt) and HP regen (+1/pt), minor Mana (+5/pt) and Mana regen (+1/4 pts), and the "
+    "END": "Total HP (base 200, +45/pt, +14/level), minor Mana (+5/pt), stamina/hazard resilience, and the "
            "success rate of Endurance-based actions.",
     "CHA": "Enemy morale in combat, success at talking your way out of "
            "trouble, and the success rate of Charisma-based actions.",
-    "INT": "Total Mana (base 50, +20/pt) and Mana regen (+1/2 pts), XP gained per action, magic proficiency, "
+    "INT": "Total Mana (base 45, +18/pt, +4/level), spell & status potency, magic proficiency, "
            "overall effectiveness against enemies, and the success rate of Intelligence-based actions.",
     "AGI": "How often enemies miss you, your attack rate/initiative, and the "
            "success rate of Agility-based actions.",

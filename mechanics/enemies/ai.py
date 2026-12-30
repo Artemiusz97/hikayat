@@ -487,6 +487,8 @@ def evaluate_morale_profile_rout(
     rng: random.Random | None = None,
 ) -> dict[str, Any] | None:
     """Evaluate whether an enemy routs (`flee` or `surrender`) under its `morale_profile`."""
+    if enemy.get("requires_non_lethal_subdue") or enemy.get("sparring"):
+        return None
     picker = rng if rng is not None else random.Random()
     band, can_surrender = _extract_morale_profile(enemy)
     if band in _NO_ROUT_BANDS:

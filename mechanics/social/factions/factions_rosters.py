@@ -252,7 +252,7 @@ def sync_faction_rosters_with_contacts(session_id: int) -> list[dict]:
     from content import scenario_data as _sd_sync
     is_school = is_school_scenario(scen_key) or _sd_sync.is_anomalous_high_school_scenario(scen_key)
 
-    contacts = db.get_contacts(session_id) or []
+    contacts = db.get_contacts(session_id, resolve_relations=False) or []
     school_roster = db.get_school_roster(session_id) if is_school else []
     dir_by_name = {str(r.get("name", "")).strip().lower(): r for r in (school_roster or []) if r.get("name")}
 

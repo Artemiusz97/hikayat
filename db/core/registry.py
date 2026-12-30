@@ -208,12 +208,6 @@ SESSION_TABLE_REGISTRY: tuple[SessionTableSpec, ...] = (
         rollback_result_key="turn_outcomes_deleted",
     ),
     SessionTableSpec(
-        name="session_members",
-        preserve_on_opening_retry=True,
-        include_in_save_slot=False,
-        rollback_mode="static_world",
-    ),
-    SessionTableSpec(
         name="households",
         purge_order=80,
         load_tier=10,

@@ -300,6 +300,50 @@ def rollback_session_bestiary_after_turn(
                         (int(session_id), sp_id),
                     )
                     deleted += 1
+
+        # Rewind `_bestiary_first_sightings` metadata in sessions.extra_json atomically.
+        s_row = c.execute(
+            "SELECT extra_json FROM sessions WHERE id = ?",
+            (int(session_id),),
+        ).fetchone()
+        if s_row and s_row["extra_json"]:
+            extra = _deserialize_json_field(s_row["extra_json"], {})
+            if isinstance(extra, dict) and isinstance(extra.get("_bestiary_first_sightings"), dict):
+                fs_map = dict(extra["_bestiary_first_sightings"])
+                changed_fs = False
+                for fs_k in list(fs_map.keys()):
+                    entry = fs_map.get(fs_k)
+                    if not isinstance(entry, dict):
+                        fs_map.pop(fs_k, None)
+                        changed_fs = True
+                        continue
+                    try:
+                        f_turn = int(entry.get("first_turn") or 0)
+                    except (TypeError, ValueError):
+                        f_turn = 0
+                    if f_turn > t_num:
+                        fs_map.pop(fs_k, None)
+                        changed_fs = True
+                        continue
+                    if entry.get("mastered_turn") is not None:
+                        try:
+                            m_turn = int(entry["mastered_turn"])
+                        except (TypeError, ValueError):
+                            m_turn = t_num + 1
+                        if m_turn > t_num:
+                            new_entry = dict(entry)
+                            new_entry.pop("mastered_turn", None)
+                            fs_map[fs_k] = new_entry
+                            changed_fs = True
+                if changed_fs:
+                    if fs_map:
+                        extra["_bestiary_first_sightings"] = fs_map
+                    else:
+                        extra.pop("_bestiary_first_sightings", None)
+                    c.execute(
+                        "UPDATE sessions SET extra_json = ?, updated_at = ? WHERE id = ?",
+                        (json.dumps(extra), time.time(), int(session_id)),
+                    )
         return {"bestiary_deleted": deleted, "bestiary_restored": restored}
 
     if conn is not None:

@@ -240,12 +240,16 @@ def _collect_party_char_ids(session_id: int, sess: dict[str, Any], conn: Any = N
 
     if conn is not None:
         m_rows = conn.execute(
-            """SELECT c.id FROM session_members sm
-               JOIN characters c ON c.user_id = sm.user_id
-               WHERE sm.session_id = ?
-                 AND (c.active_session_id = ? OR c.is_active = 1)
-               ORDER BY CASE WHEN c.active_session_id = ? THEN 0 ELSE 1 END, c.id DESC""",
-            (int(session_id), int(session_id), int(session_id)),
+            """SELECT c.id FROM sessions s
+               JOIN characters c ON (
+                   s.character_id = c.id
+                   OR c.active_session_id = s.id
+                   OR (s.host_user_id = c.user_id AND c.is_active = 1)
+               )
+               WHERE s.id = ?
+               ORDER BY CASE WHEN s.character_id = c.id THEN 0 WHEN c.active_session_id = s.id THEN 1 ELSE 2 END, c.id DESC
+               LIMIT 1""",
+            (int(session_id),),
         ).fetchall()
         for r in m_rows:
             cid = int(r["id"] or 0)

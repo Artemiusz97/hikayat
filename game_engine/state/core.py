@@ -293,7 +293,7 @@ def resolve_pre_turn_vitals_and_resources(
       2. Rolls procedural loot from mechanics/items/ when ActionCommand.triggers_loot_roll succeeds.
       3. Applies bounded non-combat hazard HP loss (5% on fail, 10% on crit_fail) on failed physical checks
          in combat-capable scenarios.
-      4. Supports multiplayer co-op per-actor resolution (D15) and atomic post-narration DB staging (D3)
+      4. Supports per-actor resolution and atomic post-narration DB staging (D3)
          when persist_db=False.
     """
     from content import scenario_data
@@ -413,11 +413,16 @@ def resolve_pre_turn_vitals_and_resources(
     staged_ooc_status_effects: dict[int, list] = {}
     staged_ooc_cleansed_by_user: dict[int, list[str]] = {}
     staged_ooc_companion_updates: list[dict] = []
+    staged_ooc_bestiary_scans: list[dict] = []
     staged_resonance_scan_until_minute: int | None = None
     staged_nearby_enemies: list[dict] | None = None
     staged_current_npcs: list[dict] | None = None
     staged_extra_anomaly_lists: dict[str, list[dict]] = {}
     stage_directives: list[str] = []
+    _consumed_pre_hazard_uids: set[int] = set()
+    _oc_hz_by_user = getattr(outcome_resolution, "hazard_damage_by_user", None)
+    if not isinstance(_oc_hz_by_user, Mapping) and isinstance(outcome_resolution, Mapping):
+        _oc_hz_by_user = outcome_resolution.get("hazard_damage_by_user")
 
     from mechanics.intimacy.desire_room import is_session_in_desire_room
     from mechanics.intimacy.intimate_excitement import is_intimate_action_label
@@ -439,7 +444,7 @@ def resolve_pre_turn_vitals_and_resources(
         if not isinstance(act, dict):
             continue
 
-        # Resolve acting character for multiplayer co-op parity (D15)
+        # Resolve acting character
         acting_char = _resolve_action_actor(act)
 
         actor_uid, a_st = _ensure_actor_state(acting_char)
@@ -632,6 +637,47 @@ def resolve_pre_turn_vitals_and_resources(
                         ooc_res["_staged_anomaly_updates"] = dict(_anom_db_upd)
                         if persist_db and session_id and _anom_db_upd:
                             db.update_session(session_id, **_anom_db_upd)
+                        if session_id and actor_uid > 0:
+                            from mechanics.combat.reconcile import _is_bestiary_eligible_enemy
+                            from mechanics.enemies.catalog import resolve_enemy_genre_family
+
+                            _scan_genre = resolve_enemy_genre_family(scen_key)
+                            _scan_turn = int(
+                                (session.get("_target_turn") if isinstance(session, dict) else None)
+                                or (session.get("turn_count") if isinstance(session, dict) else None)
+                                or 0
+                            )
+                            _scan_seen_sp: set[str] = set()
+                            for _scanned_foe in (ooc_res.get("revealed_enemies") or ()):
+                                if not _is_bestiary_eligible_enemy(_scanned_foe, genre_family=_scan_genre):
+                                    continue
+                                _sc_sp_id = str(_scanned_foe.get("species_id") or "").strip()
+                                if not _sc_sp_id or _sc_sp_id in _scan_seen_sp:
+                                    continue
+                                _scan_seen_sp.add(_sc_sp_id)
+                                _sc_payload = {
+                                    "session_id": int(session_id),
+                                    "user_ids": [int(pc.get("user_id")) for pc in party_chars if isinstance(pc, dict) and pc.get("user_id")],
+                                    "species_id": _sc_sp_id,
+                                    "genre_family": _scan_genre,
+                                    "tier_rank": max(1, int(_scanned_foe.get("tier_rank") or 1)),
+                                    "discovered_weaknesses": tuple(_scanned_foe.get("revealed_weaknesses") or ()),
+                                    "turn_number": _scan_turn,
+                                }
+                                if persist_db:
+                                    db.record_bestiary_progress(
+                                        _sc_payload["session_id"],
+                                        _sc_payload["user_ids"],
+                                        _sc_payload["species_id"],
+                                        genre_family=_sc_payload["genre_family"],
+                                        stage="analyzed",
+                                        tier_rank=_sc_payload["tier_rank"],
+                                        discovered_weaknesses=_sc_payload["discovered_weaknesses"],
+                                        turn_number=_sc_payload["turn_number"],
+                                        increment_sighted=False,
+                                    )
+                                else:
+                                    staged_ooc_bestiary_scans.append(_sc_payload)
                     cleansed_map_ooc = ooc_res.get("cleansed_by_target") or {}
                     if isinstance(cleansed_map_ooc, dict) and cleansed_map_ooc.get(char_name):
                         staged_ooc_cleansed_by_user[actor_uid] = [
@@ -948,14 +994,38 @@ def resolve_pre_turn_vitals_and_resources(
                 cur_hp_val = int(raw_cur_hp) if raw_cur_hp is not None else None
             except (TypeError, ValueError):
                 cur_hp_val = None
-            dmg = compute_hazard_damage(
-                req_val,
-                tier_norm,
-                max_hp,
-                current_hp=cur_hp_val,
-                is_combat_capable=not is_non_combat_scen,
-                is_social_or_non_physical=is_social_act,
-            )
+            if (
+                isinstance(_oc_hz_by_user, Mapping)
+                and actor_uid in _oc_hz_by_user
+                and int(_oc_hz_by_user.get(actor_uid) or 0) > 0
+            ):
+                if actor_uid in _consumed_pre_hazard_uids:
+                    dmg = 0
+                else:
+                    dmg = int(_oc_hz_by_user[actor_uid])
+                    _consumed_pre_hazard_uids.add(actor_uid)
+            else:
+                _hz_eff_hp, _ = _actor_effective_caps(actor_uid, acting_char)
+                _hz_res_pct = 0.0
+                try:
+                    from mechanics.combat.attributes import calculate_combat_attributes as _calc_hz_attrs
+
+                    _hz_eq = [it for it in (actor_inv or ()) if isinstance(it, Mapping) and it.get("equipped")]
+                    _hz_attrs = _calc_hz_attrs(acting_char, _hz_eq, scenario=scen_key, allow_non_combat=True, session_id=session_id or None)
+                    _hz_res_pct = max(0.0, min(0.75, float(_hz_attrs.get("hazard_res", 0) or 0) / 100.0))
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    _hz_res_pct = 0.0
+                dmg = compute_hazard_damage(
+                    req_val,
+                    tier_norm,
+                    _hz_eff_hp,
+                    current_hp=cur_hp_val,
+                    is_combat_capable=not is_non_combat_scen,
+                    is_social_or_non_physical=is_social_act,
+                    hazard_res_pct=_hz_res_pct,
+                )
             if dmg > 0:
                 a_st["hp_delta"] -= dmg
                 a_st["authorized_hazard_dmg"] -= dmg
@@ -1048,30 +1118,6 @@ def resolve_pre_turn_vitals_and_resources(
                                     acting_char[_fk] = fresh_sh_actor[_fk]
                         a_st["consumable_hp_gain"] += p_hp_applied
                         a_st["consumable_mp_gain"] += p_mp_applied
-                        if sh_ttype == "player" and sh_tuid is not None:
-                            _coop_c = next(
-                                (pc for pc in party_chars if pc.get("user_id") is not None and int(pc["user_id"]) == int(sh_tuid)),
-                                None,
-                            )
-                            if isinstance(_coop_c, dict):
-                                _, _coop_st = _ensure_actor_state(_coop_c)
-                                _coop_pre_hp = int(_coop_c.get("hp", 0) or 0)
-                                _coop_pre_mp = int(_coop_c.get("mp", 0) or 0)
-                                _fresh_coop = (
-                                    db.get_character_by_id(_coop_c["id"])
-                                    if _coop_c.get("id")
-                                    else db.get_character(int(sh_tuid), session_id=session_id or None)
-                                )
-                                _coop_hp_ap = max(0, int((sh_info or {}).get("partner_actual_hp") or 0))
-                                _coop_mp_ap = max(0, int((sh_info or {}).get("partner_actual_mp") or 0))
-                                if isinstance(_fresh_coop, dict):
-                                    _coop_hp_ap = max(_coop_hp_ap, int(_fresh_coop.get("hp", _coop_pre_hp) or 0) - _coop_pre_hp)
-                                    _coop_mp_ap = max(_coop_mp_ap, int(_fresh_coop.get("mp", _coop_pre_mp) or 0) - _coop_pre_mp)
-                                    for _fk in ("hp", "mp", "temp_hp", "status_effects"):
-                                        if _fk in _fresh_coop:
-                                            _coop_c[_fk] = _fresh_coop[_fk]
-                                _coop_st["consumable_hp_gain"] += _coop_hp_ap
-                                _coop_st["consumable_mp_gain"] += _coop_mp_ap
                         consumed_items.append({
                             "user_id": actor_uid,
                             "actor_user_id": actor_uid,
@@ -1371,9 +1417,8 @@ def resolve_pre_turn_vitals_and_resources(
                                 "target_type": eff_self_ttype,
                                 "target_name": eff_self_tname,
                             })
-                        t_disp = f" on {target_char.get('name', 'teammate')}" if recip_uid != actor_uid else ""
                         stage_directives.append(
-                            f"[STAGE DIRECTION — ITEM CONSUMED]: {char_name} used '{matched_item['name']}'{t_disp}, feeling its effects take hold. Narrate using this item."
+                            f"[STAGE DIRECTION — ITEM CONSUMED]: {char_name} used '{matched_item['name']}', feeling its effects take hold. Narrate using this item."
                         )
 
         # 6. Deterministic Pickpocketing & Theft (D3, D17)
@@ -1539,6 +1584,7 @@ def resolve_pre_turn_vitals_and_resources(
         "staged_ooc_status_effects": staged_ooc_status_effects,
         "staged_ooc_cleansed_by_user": staged_ooc_cleansed_by_user,
         "staged_ooc_companion_updates": staged_ooc_companion_updates,
+        "staged_ooc_bestiary_scans": staged_ooc_bestiary_scans,
         "staged_resonance_scan_until_minute": staged_resonance_scan_until_minute,
         "staged_nearby_enemies": staged_nearby_enemies,
         "staged_current_npcs": staged_current_npcs,
@@ -2403,6 +2449,21 @@ def apply_outcome(
                     )
                     if isinstance(_matched_pc, dict):
                         _matched_pc["skill_progress"] = json.dumps(_sp_prog) if isinstance(_matched_pc.get("skill_progress"), str) else dict(_sp_prog)
+            if _pv_ooc.get("staged_ooc_bestiary_scans"):
+                for _bs_scan in _pv_ooc["staged_ooc_bestiary_scans"]:
+                    if isinstance(_bs_scan, dict) and _bs_scan.get("species_id"):
+                        db.record_bestiary_progress(
+                            int(_bs_scan.get("session_id") or session_id),
+                            _bs_scan.get("user_ids") or party_uids,
+                            str(_bs_scan["species_id"]),
+                            genre_family=str(_bs_scan.get("genre_family") or "fantasy"),
+                            stage="analyzed",
+                            tier_rank=max(1, int(_bs_scan.get("tier_rank") or 1)),
+                            discovered_weaknesses=tuple(_bs_scan.get("discovered_weaknesses") or ()),
+                            turn_number=_bs_scan.get("turn_number"),
+                            increment_sighted=False,
+                            conn=uow_conn,
+                        )
             if _pv_ooc.get("staged_resonance_scan_until_minute") is not None:
                 _scan_val = int(_pv_ooc["staged_resonance_scan_until_minute"])
                 _deferred_apply_extra["resonance_scan_until_minute"] = _scan_val

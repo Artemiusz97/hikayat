@@ -90,30 +90,7 @@ def _check_party_cohesion_and_privacy_nudge(
     sctx: _PreTurnStageContext,
     mstate: _MoveResolutionState,
 ) -> None:
-    """Apply multiplayer local-first deferral and privacy-nudge deflection checks."""
-    from mechanics.world.locations.movement import is_movement_action
-
-    if len(sctx.actions) > 1:
-        move_reqs = 0
-        local_reqs = 0
-        for a_chk in sctx.actions:
-            a_lbl_chk = a_chk.get("label", "") if isinstance(a_chk, dict) else str(a_chk)
-            a_int_chk = str(a_chk.get("intent") or "").strip().lower() if isinstance(a_chk, dict) else ""
-            is_a_move = bool(
-                (isinstance(a_chk, dict) and (a_chk.get("target_node_id") or a_chk.get("target_location")))
-                or (a_int_chk in _ALLOWED_FREEFORM_MOVE_INTENTS and is_movement_action(a_lbl_chk))
-            )
-            if is_a_move:
-                move_reqs += 1
-            else:
-                local_reqs += 1
-        if move_reqs > 0 and local_reqs > 0:
-            sctx.party_cohesion_deferred = True
-            sctx.session["travel_minutes_elapsed"] = 0
-            sctx.stage_directives.append(
-                "[STAGE DIRECTION — PARTY COHESION]: Party movement deferred because a teammate is acting locally in the current room."
-            )
-
+    """Apply privacy-nudge deflection checks."""
     mstate.priv_nudge_act = next(
         (a for a in sctx.actions if isinstance(a, dict) and (
             a.get("_privacy_nudge")

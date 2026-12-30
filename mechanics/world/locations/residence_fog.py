@@ -77,7 +77,7 @@ def _resolve_residence_lookup_records(
                 db_row = None
         if contact_row is _UNSET and not premerged:
             try:
-                eff_contact_row = db.get_contact(int(session_id), lookup_key)
+                eff_contact_row = db.get_contact(int(session_id), lookup_key, resolve_relations=False)
             except Exception:
                 eff_contact_row = None
     if not npc_dict:

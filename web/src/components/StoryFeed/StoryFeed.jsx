@@ -264,7 +264,6 @@ const StoryFeed = ({
     };
 
     registerActor(currentScene?.character);
-    (Array.isArray(currentScene?.party_members) ? currentScene.party_members : []).forEach(registerActor);
     (Array.isArray(currentScene?.party_npcs) ? currentScene.party_npcs : []).forEach(registerActor);
     (Array.isArray(rawMonsters) ? rawMonsters : []).forEach(registerActor);
 
@@ -285,7 +284,6 @@ const StoryFeed = ({
   }, [
     currentScene?.predicted_initiative,
     currentScene?.character,
-    currentScene?.party_members,
     currentScene?.party_npcs,
     rawMonsters,
   ]);

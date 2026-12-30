@@ -358,7 +358,7 @@ def _lookup_partner_contact(session_id: int, partner_name: str) -> Optional[dict
         return None
     p_low = partner_name.strip().lower()
     try:
-        contacts = db.get_contacts(int(session_id)) or []
+        contacts = db.get_contacts(int(session_id), resolve_relations=False, ensure_scene=False) or []
         return next(
             (dict(c) for c in contacts if isinstance(c, Mapping) and str(c.get("name") or "").strip().lower() == p_low),
             None,

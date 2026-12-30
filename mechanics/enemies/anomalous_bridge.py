@@ -1173,10 +1173,11 @@ def instantiate_unified_anomaly_enemy(
     # Deferred import breaks any top-level mechanics.enemies <-> mechanics.combat cycle.
     from mechanics.combat.awakened_resonance import ANOMALOUS_ATTRIBUTES, init_enemy_stability_profile
 
+    pre_init_weaknesses = _canon_elem_list(enemy_dict.get("weaknesses"))
     init_enemy_stability_profile(enemy_dict, rng=picker)
     # Re-canonicalize weaknesses onto the 15-type damage wheel without colliding with immunities/resistances.
     clean_w = [
-        w for w in _canon_elem_list(enemy_dict.get("weaknesses"))
+        w for w in dict.fromkeys([*pre_init_weaknesses, *_canon_elem_list(enemy_dict.get("weaknesses"))])
         if w not in immunities and w not in resistances
     ]
     want_count = 4 if t_rank >= 3 else 3

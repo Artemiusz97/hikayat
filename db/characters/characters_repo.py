@@ -1131,10 +1131,10 @@ def delete_character(user_id: int, character_id: int = None) -> bool:
 
         remaining = conn.execute("SELECT id FROM characters WHERE user_id=? ORDER BY id DESC", (user_id,)).fetchall()
         if not remaining:
-            user_sessions = conn.execute("SELECT session_id FROM session_members WHERE user_id=?", (user_id,)).fetchall()
-            for us in user_sessions:
-                if us and us["session_id"]:
-                    candidate_sids.add(int(us["session_id"]))
+            host_sessions = conn.execute("SELECT id FROM sessions WHERE host_user_id=?", (user_id,)).fetchall()
+            for hs in host_sessions:
+                if hs and hs["id"]:
+                    candidate_sids.add(int(hs["id"]))
             conn.execute("DELETE FROM inventory WHERE user_id=?", (user_id,))
             conn.execute("DELETE FROM user_settings WHERE user_id=?", (user_id,))
         elif was_active:
@@ -1145,18 +1145,6 @@ def delete_character(user_id: int, character_id: int = None) -> bool:
                 "SELECT id FROM characters WHERE user_id=? AND active_session_id=? ORDER BY id DESC LIMIT 1",
                 (user_id, sid),
             ).fetchone()
-            other_member_rows = conn.execute(
-                "SELECT user_id FROM session_members WHERE session_id=? AND user_id!=? ORDER BY COALESCE(joined_at, 0) ASC, rowid ASC",
-                (sid, user_id),
-            ).fetchall()
-            other_uids = [int(r["user_id"]) for r in other_member_rows if r and r["user_id"] is not None]
-            if not other_uids:
-                other_active_rows = conn.execute(
-                    "SELECT user_id FROM characters WHERE active_session_id=? AND user_id!=? ORDER BY id ASC",
-                    (sid, user_id),
-                ).fetchall()
-                other_uids = [int(r["user_id"]) for r in other_active_rows if r and r["user_id"] is not None]
-
             if same_user_other_char:
                 same_other_cid = int(same_user_other_char["id"])
                 conn.execute(
@@ -1188,111 +1176,9 @@ def delete_character(user_id: int, character_id: int = None) -> bool:
                 )
                 continue
 
-            if not other_uids:
-                conn.execute("DELETE FROM session_members WHERE session_id=?", (sid,))
-                _delete_session_records(conn, sid)
-            else:
-                conn.execute("DELETE FROM session_members WHERE session_id=? AND user_id=?", (sid, user_id))
-                sess_row = conn.execute(
-                    "SELECT host_user_id, character_id, turn_order, current_turn_index, pending_picks_json FROM sessions WHERE id=?",
-                    (sid,),
-                ).fetchone()
-                if sess_row:
-                    try:
-                        raw_order = json.loads(sess_row["turn_order"] or "[]")
-                    except Exception:
-                        raw_order = []
-                    clean_old = [int(u) for u in raw_order if u is not None]
-                    old_idx = int(sess_row["current_turn_index"] or 0)
-                    old_active_uid = clean_old[old_idx % len(clean_old)] if clean_old else None
-                    new_order = [u for u in clean_old if u != int(user_id)]
-                    if not new_order:
-                        new_order = list(dict.fromkeys(other_uids))
-                    if not new_order:
-                        new_turn_idx = 0
-                    elif old_active_uid is not None and old_active_uid in new_order:
-                        new_turn_idx = new_order.index(old_active_uid)
-                    else:
-                        norm_old_idx = (old_idx % len(clean_old)) if clean_old else 0
-                        new_turn_idx = norm_old_idx % len(new_order)
-
-                    try:
-                        picks = json.loads(sess_row["pending_picks_json"] or "{}")
-                        if not isinstance(picks, dict):
-                            picks = {}
-                    except Exception:
-                        picks = {}
-                    picks.pop(str(user_id), None)
-
-                    new_host_uid = sess_row["host_user_id"]
-                    new_char_id = sess_row["character_id"]
-                    if new_host_uid is None or int(new_host_uid) == int(user_id):
-                        new_host_uid = int(other_uids[0])
-                    if (
-                        new_char_id is None
-                        or int(new_char_id) == int(target_id)
-                        or (sess_row["host_user_id"] is not None and int(sess_row["host_user_id"]) == int(user_id))
-                    ):
-                        lookup_uid = int(new_host_uid) if new_host_uid is not None else int(other_uids[0])
-                        host_char = (
-                            conn.execute(
-                                "SELECT id FROM characters WHERE user_id=? AND active_session_id=? ORDER BY id DESC LIMIT 1",
-                                (lookup_uid, sid),
-                            ).fetchone()
-                            or conn.execute(
-                                "SELECT id FROM characters WHERE user_id=? AND is_active=1 ORDER BY id DESC LIMIT 1",
-                                (lookup_uid,),
-                            ).fetchone()
-                            or conn.execute(
-                                "SELECT id FROM characters WHERE user_id=? ORDER BY id DESC LIMIT 1",
-                                (lookup_uid,),
-                            ).fetchone()
-                        )
-                        new_char_id = int(host_char["id"]) if host_char else None
-
-                    if new_char_id is not None:
-                        conn.execute(
-                            "UPDATE OR IGNORE contacts SET character_id=? WHERE session_id=? AND character_id=?",
-                            (new_char_id, sid, target_id),
-                        )
-                        conn.execute(
-                            """UPDATE world_events
-                               SET implicated_contact_id = (
-                                   SELECT c_keep.id FROM contacts c_old
-                                   JOIN contacts c_keep
-                                     ON c_keep.session_id = c_old.session_id
-                                    AND c_keep.npc_id = c_old.npc_id
-                                    AND c_keep.character_id = ?
-                                   WHERE c_old.id = world_events.implicated_contact_id
-                                     AND c_old.session_id = ?
-                                     AND c_old.character_id = ?
-                                   LIMIT 1
-                               )
-                               WHERE session_id = ?
-                                 AND implicated_contact_id IN (
-                                     SELECT id FROM contacts WHERE session_id = ? AND character_id = ?
-                                 )""",
-                            (new_char_id, sid, target_id, sid, sid, target_id),
-                        )
-
-                    conn.execute(
-                        """UPDATE sessions
-                           SET host_user_id=?, character_id=?, turn_order=?, current_turn_index=?, pending_picks_json=?, updated_at=?
-                           WHERE id=?""",
-                        (
-                            new_host_uid,
-                            new_char_id,
-                            json.dumps(new_order),
-                            new_turn_idx,
-                            json.dumps(picks),
-                            time.time(),
-                            sid,
-                        ),
-                    )
+            _delete_session_records(conn, sid)
 
         conn.execute("DELETE FROM contacts WHERE character_id=?", (target_id,))
-        if not remaining:
-            conn.execute("DELETE FROM session_members WHERE user_id=?", (user_id,))
         return True
 
 def update_character_fields(

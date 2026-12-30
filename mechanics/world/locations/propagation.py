@@ -299,7 +299,7 @@ def collect_adjacent_room_npcs(
         # 3. Contacts whose basic_info places them at `neighbor_id`
         if contacts is None:
             try:
-                contacts = db.get_contacts(sid) or []
+                contacts = db.get_contacts(sid, resolve_relations=False, ensure_scene=False) or []
             except Exception:
                 contacts = []
         for ct in contacts:
@@ -630,7 +630,7 @@ def evaluate_one_hop_acoustic_propagation(
         except Exception:
             pre_roster = []
         try:
-            pre_contacts = db.get_contacts(sid) or []
+            pre_contacts = db.get_contacts(sid, resolve_relations=False, ensure_scene=False) or []
         except Exception:
             pre_contacts = []
 
@@ -795,7 +795,7 @@ def build_adjacent_acoustic_bleed_line(
             except Exception:
                 pre_roster_b = []
             try:
-                pre_contacts_b = db.get_contacts(sid_b) or []
+                pre_contacts_b = db.get_contacts(sid_b, resolve_relations=False, ensure_scene=False) or []
             except Exception:
                 pre_contacts_b = []
 

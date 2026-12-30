@@ -249,7 +249,7 @@ def process_scene_npcs(
 
     old_npcs = list(session.get("current_npcs") or [])
 
-    known_contacts = safe_get_contacts(session["id"], ensure_scene=False) if session.get("id") else []
+    known_contacts = safe_get_contacts(session["id"], ensure_scene=False, resolve_relations=False) if session.get("id") else []
     known_contact_names_low = {
         str(kc.get("name") or "").strip().lower()
         for kc in (known_contacts or [])

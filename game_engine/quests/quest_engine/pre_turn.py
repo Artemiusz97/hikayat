@@ -307,7 +307,7 @@ def _resolve_pre_turn_quests_impl(
     is_success = False
     fa = {}
     if actions:
-        # D15 Multiplayer Co-op: prefer any action explicitly targeting a quest, climax, or clue deduction
+        # Prefer any action explicitly targeting a quest, climax, or clue deduction
         selected_raw = actions[0]
         for cand_a in actions:
             if isinstance(cand_a, dict) and (

@@ -79,19 +79,8 @@ const TacticalActionDock = ({
       });
     }
 
-    const partyMembers = Array.isArray(session?.party_members) ? session.party_members : [];
-    let humanRecipients = 0;
-    partyMembers.forEach((member) => {
-      if (!member) return;
-      const uid = member.user_id;
-      if (currentUserId !== null && currentUserId !== undefined && String(uid) === String(currentUserId)) {
-        return;
-      }
-      humanRecipients += 1;
-    });
-
-    return seenNpc.size + humanRecipients;
-  }, [presentNpcs, session?.current_npcs, session?.party_npcs, session?.party_members, currentUserId]);
+    return seenNpc.size;
+  }, [presentNpcs, session?.current_npcs, session?.party_npcs]);
 
   const handleStealthClick = () => {
     if (disabled || processing) return;

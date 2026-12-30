@@ -17,7 +17,7 @@ log = logging.getLogger(__name__)
 def save_merchant_state(session_id: int, merchant: dict):
     """Persists the full merchant encounter/shop blob for a session
     (available/active flags, stock, rumors, haggle_attempts, discount_pct, pending_vote).
-    A single JSON column, same pattern as choices_json/pending_picks_json
+    A single JSON column, same pattern as choices_json
     above, so this survives server restarts like everything else session-side."""
     with get_conn() as conn:
         conn.execute("UPDATE sessions SET merchant_json=? WHERE id=?",
@@ -201,7 +201,7 @@ def upsert_lorebook_entity(session_id: int, entity_type: str, name: str,
             )
         else:
             existing = conn.execute(
-                "SELECT id, race, appearance_json, status, gender, traits FROM lorebook WHERE session_id=? AND lower(name)=lower(?)",
+                "SELECT id, description, disposition, faction, motivation, mannerisms, race, appearance_json, status, gender, traits FROM lorebook WHERE session_id=? AND lower(name)=lower(?)",
                 (session_id, name)).fetchone()
         if existing:
             existing_race = canonical_race or existing["race"]
@@ -256,6 +256,30 @@ def upsert_lorebook_entity(session_id: int, entity_type: str, name: str,
             if final_status != "deceased" or status == "deceased":
                 final_status = status
 
+            _next_desc = description or existing["description"]
+            _next_disp = disposition or existing["disposition"]
+            _next_fac = faction or existing["faction"]
+            _next_traits = (
+                final_traits_json
+                if (final_traits_json and final_traits_json != "[]")
+                else existing["traits"]
+            )
+            _next_motiv = motivation or existing["motivation"]
+            _next_mann = mannerisms or existing["mannerisms"]
+            _next_gender = gender or existing["gender"]
+            if (
+                _next_desc == existing["description"]
+                and _next_disp == existing["disposition"]
+                and _next_fac == existing["faction"]
+                and _next_traits == existing["traits"]
+                and _next_motiv == existing["motivation"]
+                and _next_mann == existing["mannerisms"]
+                and _next_gender == existing["gender"]
+                and final_race == existing["race"]
+                and final_app_json == existing["appearance_json"]
+                and final_status == existing["status"]
+            ):
+                return
             conn.execute(
                 """UPDATE lorebook SET description=COALESCE(NULLIF(?, ''), description),
                                         disposition=COALESCE(NULLIF(?, ''), disposition),

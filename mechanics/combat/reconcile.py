@@ -460,10 +460,24 @@ def award_post_combat_auto_loot(
             gained_list.append(d_name)
             if d_name not in auth_loot:
                 auth_loot.append(d_name)
+            d_type = str(drop.get("item_type") or "Potion")
+            d_eff = str(drop.get("effect") or drop.get("description") or "")
+            if d_type.strip().lower() == "consumable" and not d_eff.strip():
+                from mechanics.items.consumables.synthesizer import synthesize_consumable
+
+                d_tier = max(1, min(3, 4 - int(drop.get("value_tier") or 1)))
+                _fb_cons = synthesize_consumable(
+                    "trail_ration",
+                    tier=d_tier,
+                    genre=scen_key,
+                    name_override=d_name,
+                    allow_secondary_roll=False,
+                )
+                d_eff = str(_fb_cons.get("effect") or "")
             auth_meta[d_name.lower()] = {
                 "name": d_name,
-                "item_type": str(drop.get("item_type") or "Potion"),
-                "effect": str(drop.get("effect") or drop.get("description") or ""),
+                "item_type": d_type,
+                "effect": d_eff,
                 "slot_cost": int(drop["slot_cost"]) if drop.get("slot_cost") is not None else 1,
             }
             loot_display_names.append(d_name)

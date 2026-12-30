@@ -4,7 +4,6 @@ import {
   Bookmark,
   ChevronRight,
   Compass,
-  Globe,
   LogOut,
   Play,
   Plus,
@@ -26,7 +25,6 @@ import { AcrylicPanel, LazyMount, MotionButton } from '../components/Common/Moti
 import {
   AdventuresSubModal,
   CharactersSubModal,
-  MultiplayerSubModal,
 } from '../components/Modals/MainMenuSubModals';
 import { useSettings } from '../hooks/useSettings';
 import { isValidSessionId } from '../utils/session';
@@ -36,34 +34,16 @@ const SettingsModal = lazy(() => import('../components/Modals/SettingsModal'));
 const CharacterCreatorModal = lazy(() => import('../components/Modals/CharacterCreatorModal'));
 const EmbarkationModal = lazy(() => import('../components/Modals/EmbarkationModal'));
 
-const formatJoinError = (err, t) => {
-  if (!err) return null;
-  const status = Number(err?.status || 0);
-  const rawMsg = String(err?.message || '').trim();
-  if (status === 400 || /already full/i.test(rawMsg)) {
-    return t('coop.join_error_full', 'This adventure session is already full.');
-  }
-  if (status === 404) {
-    return t('coop.join_error_invalid', 'This invite link or code is invalid or no longer active.');
-  }
-  if (status === 403) {
-    return rawMsg || t('coop.join_error_forbidden', 'Cannot join this adventure session.');
-  }
-  return rawMsg || t('coop.join_error_generic', 'Could not join adventure.');
-};
-
 const DashboardView = ({
   user,
   character,
   characters,
-  characterLoaded = true,
   logout,
   authActions = null,
   createCharacter,
   switchCharacter,
   deleteCharacter,
   startSession,
-  joinSession,
   activeSession,
   onResumeSession,
   onResumeSlot,
@@ -72,13 +52,6 @@ const DashboardView = ({
   refreshCharacter,
   actionError,
   clearActionError,
-  pendingJoinCode = null,
-  clearPendingJoin = null,
-  joiningPendingInvite = false,
-  joinError = null,
-  clearJoinError = null,
-  sessionNotice = null,
-  clearSessionNotice = null,
   onOpenOfflineReader = null,
   onSessionLoaded,
   onSessionUpdated = null,
@@ -89,8 +62,7 @@ const DashboardView = ({
   const [embarkOpen, setEmbarkOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState('preferences');
-  const [activeSubModal, setActiveSubModal] = useState(null); // null | 'adventures' | 'characters' | 'multiplayer'
-  const autoOpenedCreatorForCodeRef = useRef(null);
+  const [activeSubModal, setActiveSubModal] = useState(null); // null | 'adventures' | 'characters'
 
   const openSettings = (tab = 'preferences') => {
     setSettingsInitialTab(tab);
@@ -106,46 +78,13 @@ const DashboardView = ({
   const [characterSessions, setCharacterSessions] = useState([]);
   const [loadingSessions, setLoadingSessions] = useState(false);
 
-  const [lobbies, setLobbies] = useState([]);
-  const [loadingLobbies, setLoadingLobbies] = useState(false);
-  const [joinCode, setJoinCode] = useState('');
   const [confirmState, setConfirmState] = useState(null); // { mode: 'delete_save' | 'end_session', target }
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [dashboardError, setDashboardError] = useState(null);
-  const lobbiesAbortRef = useRef(null);
   const savesAbortRef = useRef(null);
   const sessionsAbortRef = useRef(null);
 
   const settings = useSettings(user?.user_id);
-
-  const fetchLobbies = useCallback((externalSignal = null) => {
-    if (lobbiesAbortRef.current) {
-      lobbiesAbortRef.current.abort();
-    }
-    const ctrl = new AbortController();
-    lobbiesAbortRef.current = ctrl;
-    if (externalSignal) {
-      if (externalSignal.aborted) ctrl.abort();
-      else externalSignal.addEventListener('abort', () => ctrl.abort(), { once: true });
-    }
-    setLoadingLobbies(true);
-    apiCall('/api/adventure/lobbies', { signal: ctrl.signal })
-      .then((data) => {
-        if (!ctrl.signal.aborted) {
-          setLobbies(data.lobbies || []);
-        }
-      })
-      .catch((err) => {
-        if (err?.isUserAbort || err?.name === 'AbortError' || ctrl.signal.aborted) return;
-        setDashboardError(err?.message || 'Failed to load multiplayer lobbies.');
-      })
-      .finally(() => {
-        if (lobbiesAbortRef.current === ctrl) {
-          lobbiesAbortRef.current = null;
-          setLoadingLobbies(false);
-        }
-      });
-  }, []);
 
   const fetchSaves = useCallback((externalSignal = null) => {
     if (savesAbortRef.current) {
@@ -252,11 +191,10 @@ const DashboardView = ({
         setDashboardError(err?.message || 'Failed to load genres catalog.');
       });
 
-    fetchLobbies(ctrl.signal);
     return () => {
       ctrl.abort();
     };
-  }, [fetchLobbies, activeUiLang]);
+  }, [activeUiLang]);
 
   useEffect(() => {
     const ctrl = new AbortController();
@@ -266,18 +204,6 @@ const DashboardView = ({
       ctrl.abort();
     };
   }, [fetchSaves, fetchCharacterSessions, character?.id]);
-
-  useEffect(() => {
-    if (
-      pendingJoinCode &&
-      characterLoaded &&
-      !character &&
-      autoOpenedCreatorForCodeRef.current !== pendingJoinCode
-    ) {
-      autoOpenedCreatorForCodeRef.current = pendingJoinCode;
-      setCreatorOpen(true);
-    }
-  }, [pendingJoinCode, characterLoaded, character]);
 
   const handleEmbark = async (config) => {
     const rawScen = config?.scenario;
@@ -289,12 +215,10 @@ const DashboardView = ({
         ? rawScen
         : 'fantasy';
     try {
-      await startSession(safeScen, config.mode, {
+      await startSession(safeScen, {
         ...config,
         scenario: safeScen,
         tags: config.tags,
-        capacity: config.mode === 'solo' ? 1 : 4,
-        is_public: config.mode !== 'solo' ? Boolean(config.is_public) : false,
         slot: config.slot || selectedSlot || 1,
         character_id: character?.id,
       });
@@ -303,16 +227,6 @@ const DashboardView = ({
       }
     } catch (err) {
       console.error('Failed to embark from dashboard:', err);
-    }
-  };
-
-  const handleJoinSession = async (code) => {
-    setDashboardError(null);
-    if (clearJoinError) clearJoinError();
-    try {
-      await joinSession(code);
-    } catch (err) {
-      setDashboardError(formatJoinError(err, t));
     }
   };
 
@@ -473,13 +387,7 @@ const DashboardView = ({
     primaryResumeSlot?.scenario ||
     '';
 
-  const displayedError = actionError || dashboardError || formatJoinError(joinError, t);
-  const displayedNotice = sessionNotice
-    ? sessionNotice.type === 'kicked'
-      ? sessionNotice.message ||
-        t('coop.kicked_notice', 'You were removed from the co-op session by the host.')
-      : sessionNotice.message || t('coop.left_notice', 'You left the co-op adventure.')
-    : null;
+  const displayedError = actionError || dashboardError;
 
   return (
     <div className="h-full w-full overflow-y-auto overflow-x-clip custom-scrollbar text-gray-100 font-sans relative flex flex-col items-center px-4 py-16">
@@ -509,12 +417,11 @@ const DashboardView = ({
               </span>
               <span className="break-words min-w-0">{displayedError}</span>
             </div>
-            {(clearActionError || dashboardError || clearJoinError) && (
+            {(clearActionError || dashboardError) && (
               <MotionButton
                 onClick={() => {
                   setDashboardError(null);
                   if (clearActionError) clearActionError();
-                  if (clearJoinError) clearJoinError();
                 }}
                 aria-label={t('common.close', 'Close')}
                 className="hk-icon-btn h-7 min-w-7 text-gray-300 hover:text-white shrink-0"
@@ -522,72 +429,6 @@ const DashboardView = ({
                 <X size={14} />
               </MotionButton>
             )}
-          </div>
-        )}
-
-        {displayedNotice && (
-          <div
-            role="status"
-            className="w-full mb-3 hk-acrylic-pill border-amber-500/45 bg-amber-950/60 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-amber-100"
-          >
-            <span className="break-words min-w-0">{displayedNotice}</span>
-            {clearSessionNotice && (
-              <MotionButton
-                onClick={clearSessionNotice}
-                aria-label={t('common.close', 'Close')}
-                className="hk-icon-btn h-7 min-w-7 text-amber-200 hover:text-white shrink-0"
-              >
-                <X size={14} />
-              </MotionButton>
-            )}
-          </div>
-        )}
-
-        {pendingJoinCode && joiningPendingInvite && (
-          <div
-            role="status"
-            className="w-full mb-3 hk-acrylic-pill border-fantasy-accent/45 bg-fantasy-accent/15 px-3.5 py-2.5 flex items-center gap-2 text-xs text-fantasy-accent"
-          >
-            <Globe size={14} className="shrink-0 animate-pulse" />
-            <span className="break-words min-w-0">
-              {t('coop.pending_join_joining', {
-                code: pendingJoinCode,
-                defaultValue: `Joining co-op adventure (${pendingJoinCode})...`,
-              })}
-            </span>
-          </div>
-        )}
-
-        {pendingJoinCode && !joiningPendingInvite && characterLoaded && !character && (
-          <div
-            role="status"
-            className="w-full mb-3 hk-acrylic-pill border-fantasy-accent/45 bg-fantasy-accent/15 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs text-gray-100"
-          >
-            <div className="min-w-0 flex-1">
-              <span className="break-words text-fantasy-accent font-medium">
-                {t('coop.pending_join_banner', {
-                  code: pendingJoinCode,
-                  defaultValue: `Co-op invite (${pendingJoinCode}) ready — create a character to join automatically.`,
-                })}
-              </span>
-            </div>
-            <div className="flex items-center gap-1 shrink-0">
-              <MotionButton
-                onClick={() => setCreatorOpen(true)}
-                className="px-2.5 py-1 rounded-lg bg-fantasy-accent text-black font-bold text-[11px] hover:bg-amber-400 transition-colors"
-              >
-                {t('coop.pending_join_create_cta', 'Create Character')}
-              </MotionButton>
-              {clearPendingJoin && (
-                <MotionButton
-                  onClick={clearPendingJoin}
-                  aria-label={t('common.close', 'Close')}
-                  className="hk-icon-btn h-7 min-w-7 text-gray-300 hover:text-white"
-                >
-                  <X size={14} />
-                </MotionButton>
-              )}
-            </div>
           </div>
         )}
 
@@ -743,23 +584,6 @@ const DashboardView = ({
             </span>
           </MotionButton>
 
-          <MotionButton
-            onClick={() => setActiveSubModal('multiplayer')}
-            className="hk-flat-row w-full justify-between text-left text-gray-100"
-          >
-            <div className="flex items-center gap-3 min-w-0 flex-1">
-              <Globe size={17} className="text-fantasy-accent shrink-0" />
-              <span className="text-sm font-medium truncate">
-                {t('dashboard.multiplayer', 'Multiplayer')}
-              </span>
-            </div>
-            {lobbies.length > 0 && (
-              <span className="hk-chip hk-chip-accent tabular-nums shrink-0">
-                {lobbies.length}
-              </span>
-            )}
-          </MotionButton>
-
           <div className="hk-divider my-1.5" />
 
           {onOpenOfflineReader && (
@@ -833,17 +657,6 @@ const DashboardView = ({
         onDeleteCharacter={handleDeleteCharacter}
         onResumeSession={onResumeSession}
         onOpenCreator={() => setCreatorOpen(true)}
-      />
-
-      <MultiplayerSubModal
-        isOpen={activeSubModal === 'multiplayer'}
-        onClose={() => setActiveSubModal(null)}
-        lobbies={lobbies}
-        loadingLobbies={loadingLobbies}
-        joinCode={joinCode}
-        setJoinCode={setJoinCode}
-        onRefreshLobbies={fetchLobbies}
-        onJoinSession={handleJoinSession}
       />
 
       <LazyMount open={creatorOpen}>

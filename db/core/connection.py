@@ -22,6 +22,314 @@ from . import locks as _locks
 _log = logging.getLogger(__name__)
 _LAST_SYNCED_DB_PATH: str = str(_INITIAL_DB_PATH)
 
+_SINGLE_TABLE_WRITE_RE = re.compile(
+    r"^\s*(?:INSERT\s+(?:OR\s+\w+\s+)?INTO|UPDATE\s+(?:OR\s+\w+\s+)?)[`\"\[\s]*([a-zA-Z_][a-zA-Z0-9_]*)",
+    re.IGNORECASE,
+)
+_SINGLE_TABLE_DELETE_RE = re.compile(
+    r"^\s*DELETE\s+FROM\s+[`\"\[\s]*([a-zA-Z_][a-zA-Z0-9_]*)",
+    re.IGNORECASE,
+)
+_CTE_WRITE_KW_RE = re.compile(r"\b(?:INSERT|UPDATE|DELETE|REPLACE)\b", re.IGNORECASE)
+# Tables with ON DELETE CASCADE children or DELETE triggers (trg_cleanup_implicated_contact)
+# still fall back to global invalidation on DELETE.
+_SAFE_SINGLE_TABLE_DELETE: frozenset[str] = frozenset({
+    "actor_physical_turn_snapshots",
+    "social_turn_snapshots",
+    "session_contract_turn_snapshots",
+    "quest_waypoints",
+    "actor_physical_states",
+    "actor_garments",
+    "contact_dossier_discoveries",
+    "social_topic_states",
+})
+_NON_WRITE_PREFIXES: tuple[str, ...] = (
+    "SELECT",
+    "PRAGMA",
+    "EXPLAIN",
+    "SAVEPOINT",
+    "RELEASE",
+    "BEGIN",
+    "COMMIT",
+)
+_DDL_OR_TX_PREFIXES: frozenset[str] = frozenset({
+    "CREATE",
+    "ALTER",
+    "DROP",
+    "VACUUM",
+    "ATTACH",
+    "DETACH",
+    "REINDEX",
+})
+_ROLLBACK_TO_RE = re.compile(r"^ROLLBACK\s+(?:TRANSACTION\s+)?TO\b", re.IGNORECASE)
+
+# Maps every uow_cache key prefix to its exact table dependencies so unrelated writes
+# (e.g. contact_dossier_discoveries / actor_physical_states / lorebook) do not evict
+# read-only catalogs (world_nodes, quests, factions, households, social_ties, etc.).
+_CACHE_KEY_TABLES: dict[str, tuple[str, ...]] = {
+    "world_nodes": ("world_nodes",),
+    "world_nodes_by_id": ("world_nodes",),
+    "resolve_node_id": ("world_nodes",),
+    "session_locations": ("world_nodes",),
+    "locations_seeded": ("world_nodes",),
+    "excluded_static_res_names": ("world_nodes",),
+    "world_edges": ("world_edges",),
+    "world_events": ("world_events",),
+    "raw_world_events": ("world_events",),
+    "world_events_snapshot": ("world_events", "sessions"),
+    "factions": ("factions", "world_nodes"),
+    "player_properties": ("player_properties",),
+    "raw_quests": ("quests",),
+    "quest_by_id": ("quests",),
+    "active_quest_sub_objectives": ("quests",),
+    "raw_quest_waypoints": ("quest_waypoints",),
+    "all_session_waypoints_by_qid": ("quest_waypoints",),
+    "quest_waypoints": ("quest_waypoints",),
+    "active_waypoint": ("quest_waypoints",),
+    "quest_wp_target_loc": ("quest_waypoints",),
+    "quest_dossier": ("quest_dossiers",),
+    "campaign_spine": ("campaign_spines",),
+    "session_clues": ("session_clues",),
+    "session_quests": (
+        "quests", "quest_waypoints", "quest_dossiers", "contacts", "world_nodes",
+        "social_ties", "social_persons", "households", "commitments", "world_roster", "intimate_events",
+    ),
+    "active_story_quest": (
+        "quests", "quest_waypoints", "quest_dossiers", "contacts", "world_nodes",
+        "social_ties", "social_persons", "households", "commitments", "world_roster", "intimate_events",
+    ),
+    "all_active_waypoints": (
+        "quests", "quest_waypoints", "quest_dossiers", "contacts", "world_nodes",
+        "social_ties", "social_persons", "households", "commitments", "world_roster", "intimate_events",
+    ),
+    "story_active_waypoints_sched": ("quests", "quest_waypoints"),
+    "waypoint_sched_ctx": (
+        "contacts", "world_nodes", "social_ties", "social_persons", "households",
+        "commitments", "world_roster", "intimate_events",
+    ),
+    "rg_ties": ("social_ties", "social_persons"),
+    "session_active_social_ties": ("social_ties", "social_persons"),
+    "player_active_social_ties": ("social_ties",),
+    "household_by_id": ("households",),
+    "household_by_key": ("households",),
+    "household_members": ("households", "contacts"),
+    "session_households_by_id": ("households",),
+    "raw_session_intimate_events": ("intimate_events",),
+    "session_intimate_events_bundle": ("intimate_events",),
+    "contacts_intimate_events_by_char": ("intimate_events",),
+    "contacts": (
+        "contacts", "households", "intimate_events", "world_roster",
+        "lorebook", "school_roster", "school_directory", "social_ties", "social_persons",
+    ),
+    "contact": (
+        "contacts", "households", "intimate_events", "world_roster",
+        "lorebook", "school_roster", "school_directory", "social_ties", "social_persons",
+    ),
+    "contact_slim": (
+        "contacts", "intimate_events", "world_roster",
+        "lorebook", "school_roster", "school_directory",
+    ),
+    "contacts_by_key": (
+        "contacts", "households", "intimate_events", "world_roster",
+        "lorebook", "school_roster", "school_directory", "social_ties", "social_persons",
+    ),
+    "contacts_complete_list": (
+        "contacts", "households", "intimate_events", "world_roster",
+        "lorebook", "school_roster", "school_directory", "social_ties", "social_persons",
+    ),
+    "contacts_slim": (
+        "contacts", "households", "intimate_events", "world_roster",
+        "lorebook", "school_roster", "school_directory", "social_ties", "social_persons",
+    ),
+    "scene_npcs_ensured": (
+        "contacts", "households", "intimate_events", "world_roster",
+        "lorebook", "school_roster", "school_directory", "social_ties", "social_persons",
+    ),
+    "contact_enrichment_bundle": ("world_roster", "lorebook", "school_roster", "school_directory", "households", "contacts"),
+    "raw_world_roster": ("world_roster",),
+    "session_roster_keys": ("world_roster",),
+    "session_contact_keys": ("contacts",),
+    "world_roster": ("world_roster",),
+    "world_roster_by_key": ("world_roster",),
+    "world_roster_npc": ("world_roster",),
+    "school_roster": ("school_roster", "school_directory"),
+    "school_directory_unhydrated": ("school_directory",),
+    "raw_session_contacts": ("contacts",),
+    "raw_lorebook": ("lorebook",),
+    "lorebook": ("lorebook",),
+    "lorebook_entity": ("lorebook",),
+    "raw_commitments_ledger": ("commitments", "phone_rendezvous"),
+    "ce_all_active_commitments": ("commitments", "phone_rendezvous"),
+    "mem_all_active_commitments": ("commitments", "phone_rendezvous"),
+    "phone_rendezvous_all": ("commitments", "phone_rendezvous"),
+    "npc_social_composure": ("npc_social_composure", "npc_drive_states", "social_topic_states"),
+    "npc_drive_state": ("npc_social_composure", "npc_drive_states", "social_topic_states"),
+    "social_topic_states_all": ("npc_social_composure", "npc_drive_states", "social_topic_states"),
+    "raw_actor_physical_states": ("actor_physical_states",),
+    "all_actor_phys_states": ("actor_physical_states",),
+    "actor_phys_states_by_key": ("actor_physical_states",),
+    "raw_actor_garments": ("actor_garments",),
+    "phys_state": ("actor_physical_states", "actor_garments", "sessions"),
+    "session_meta": ("sessions",),
+    "session_extra_dict": ("sessions",),
+    "session_time": ("sessions",),
+    "session_chapter": ("sessions",),
+    "session_party_npcs": ("sessions",),
+    "session_temp_companions": ("sessions",),
+    "session_cooldowns": ("sessions",),
+    "session_merchant_json": ("sessions",),
+    "session_physical_state_json": ("sessions",),
+    "session_schema_epoch": ("sessions",),
+    "session_world_seed": ("sessions",),
+    "session_world_pity_state": ("sessions",),
+    "session_contact_enrich_meta": ("sessions",),
+    "session_turn_snapshot_meta": ("sessions",),
+    "campaign_goals": ("sessions",),
+    "session_last_digested_turn": ("sessions",),
+    "session_owner": ("sessions",),
+    "character": ("characters", "users", "sessions"),
+    "character_raw": ("characters", "users", "sessions"),
+    "character_by_id": ("characters", "users", "sessions"),
+    "character_by_id_raw": ("characters", "users", "sessions"),
+    "session_characters": ("characters", "users", "sessions"),
+    "session_characters_raw": ("characters", "users", "sessions"),
+    "canonical_user_id": ("characters", "users", "sessions"),
+    "inventory": ("inventory",),
+    "equipment": ("inventory",),
+    "user_settings": ("user_settings",),
+    "session_digests": ("session_digests", "chronicles"),
+    "session_digests_recent30": ("session_digests", "chronicles"),
+    "chapter_digest": ("session_digests", "chronicles"),
+    "session_chronicles": ("session_digests", "chronicles"),
+    "raw_entity_contracts": ("session_entity_contracts",),
+    "player_active_pacts": ("session_entity_contracts",),
+    "session_pacts_batch": ("session_entity_contracts",),
+    "raw_contract_grudges": ("session_contract_grudges",),
+    "session_active_grudges": ("session_contract_grudges",),
+    "session_anomaly_records": ("session_anomaly_records",),
+    "epistemic_matrix_all": ("epistemic_claims", "epistemic_knowledge"),
+    "academic_state": ("academic_states", "academic_students"),
+    "academic_student": ("academic_states", "academic_students"),
+    "academic_students": ("academic_states", "academic_students"),
+    "academic_ranks": ("academic_states", "academic_students"),
+    "is_school_break_day": ("sessions", "world_events"),
+    "cal_sched_ovr": ("sessions", "world_events"),
+    "pt_cal_flags": ("sessions", "world_events"),
+    "folklore_roster_mem": ("world_roster", "contacts"),
+    "pronoun_gender_map": ("contacts", "characters", "world_roster", "school_roster", "school_directory", "lorebook"),
+    "rg_player_display_name": ("characters", "sessions", "social_persons"),
+    "session_quest_dossiers": ("quest_dossiers",),
+    "world_node_ancestors": ("world_nodes",),
+    "campus_zone_names": ("world_nodes",),
+    "extreme_weather_shelter": ("sessions", "world_events", "world_nodes"),
+    "session_full": ("sessions", "actor_physical_states", "actor_garments", "world_nodes", "session_anomaly_records"),
+    "households_parent_rows": ("households",),
+    "rg_household_raw": ("households",),
+    "rg_ex_partners": ("social_ties", "social_persons", "characters", "sessions"),
+    "rg_person_by_key": ("social_persons",),
+    "session_player_char_names": ("characters", "sessions"),
+    "session_scenario": ("sessions",),
+    "__social_v50_schema_ok": (),
+}
+
+
+class _TrackedCursor(sqlite3.Cursor):
+    """Cursor subclass that records single-table writes on its owning `_TrackedConnection`."""
+
+    def execute(self, sql: str, parameters: Any = (), /) -> sqlite3.Cursor:
+        conn = self.connection
+        if isinstance(conn, _TrackedConnection):
+            before = conn.total_changes
+            try:
+                return super().execute(sql, parameters)
+            finally:
+                conn._note_sql(sql, rows_changed=(conn.total_changes != before))
+        return super().execute(sql, parameters)
+
+    def executemany(self, sql: str, seq_of_parameters: Any, /) -> sqlite3.Cursor:
+        conn = self.connection
+        if isinstance(conn, _TrackedConnection):
+            before = conn.total_changes
+            try:
+                return super().executemany(sql, seq_of_parameters)
+            finally:
+                conn._note_sql(sql, rows_changed=(conn.total_changes != before))
+        return super().executemany(sql, seq_of_parameters)
+
+    def executescript(self, sql_script: str, /) -> sqlite3.Cursor:
+        conn = self.connection
+        if isinstance(conn, _TrackedConnection):
+            conn._global_dirty_epoch += 1
+        return super().executescript(sql_script)
+
+
+class _TrackedConnection(sqlite3.Connection):
+    """SQLite connection tracking per-table write epochs for targeted UoW read cache invalidation."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._table_write_epochs: dict[str, int] = {}
+        self._global_dirty_epoch: int = 0
+
+    def _note_sql(self, sql: Any, *, rows_changed: bool = True) -> None:
+        if not sql or not isinstance(sql, str):
+            return
+        stripped = sql.lstrip()
+        if not stripped:
+            return
+        head = stripped.split(None, 1)[0].upper()
+        if head in _NON_WRITE_PREFIXES:
+            return
+        if head == "ROLLBACK":
+            if _ROLLBACK_TO_RE.match(stripped):
+                return
+            self._global_dirty_epoch += 1
+            return
+        if head in _DDL_OR_TX_PREFIXES:
+            self._global_dirty_epoch += 1
+            return
+        if not rows_changed:
+            return
+        if head == "WITH" and not _CTE_WRITE_KW_RE.search(stripped):
+            return
+        m = _SINGLE_TABLE_WRITE_RE.match(stripped)
+        if m:
+            tbl = m.group(1).lower()
+            self._table_write_epochs[tbl] = self._table_write_epochs.get(tbl, 0) + 1
+            return
+        md = _SINGLE_TABLE_DELETE_RE.match(stripped)
+        if md:
+            tbl_d = md.group(1).lower()
+            if tbl_d in _SAFE_SINGLE_TABLE_DELETE:
+                self._table_write_epochs[tbl_d] = self._table_write_epochs.get(tbl_d, 0) + 1
+                return
+        self._global_dirty_epoch += 1
+
+    def cursor(self, factory: Any = _TrackedCursor) -> sqlite3.Cursor:
+        return super().cursor(factory)
+
+    def execute(self, sql: str, parameters: Any = (), /) -> sqlite3.Cursor:
+        before = self.total_changes
+        try:
+            return super().execute(sql, parameters)
+        finally:
+            self._note_sql(sql, rows_changed=(self.total_changes != before))
+
+    def executemany(self, sql: str, seq_of_parameters: Any, /) -> sqlite3.Cursor:
+        before = self.total_changes
+        try:
+            return super().executemany(sql, seq_of_parameters)
+        finally:
+            self._note_sql(sql, rows_changed=(self.total_changes != before))
+
+    def executescript(self, sql_script: str, /) -> sqlite3.Cursor:
+        self._global_dirty_epoch += 1
+        return super().executescript(sql_script)
+
+    def rollback(self) -> None:
+        self._global_dirty_epoch += 1
+        super().rollback()
+
 
 def _normalize_db_path(db_path: str) -> str:
     """Normalize filesystem SQLite paths consistently without altering raw `:memory:` or `file:` URIs."""
@@ -147,10 +455,10 @@ def invalidate_uow_cache() -> None:
         cache.clear()
 
 
-def _uow_cache_ctx(
+def _uow_cache_active(
     conn: Optional[sqlite3.Connection] = None,
-) -> tuple[Optional[dict[Any, Any]], Optional[tuple[int, int, int]]]:
-    """Returns `(cache_dict, stamp)` only inside an active explicit UoW on the bound connection."""
+) -> tuple[Optional[dict[Any, Any]], Optional[sqlite3.Connection]]:
+    """Returns `(cache_dict, active_conn)` only inside an active explicit UoW on the bound connection."""
     if not _is_uow_scope_live():
         return None, None
     if not _uow_explicit_var.get():
@@ -166,21 +474,51 @@ def _uow_cache_ctx(
             return None, None
     elif _uow_db_path_var.get() != _normalize_db_path(_resolve_db_path()):
         return None, None
+    return cache, active_conn
+
+
+def _entry_stamp(active_conn: sqlite3.Connection, key: Any) -> tuple[Any, ...]:
+    uow_ep = _uow_cache_epoch_var.get()
+    glob_ep = _GLOBAL_WRITE_EPOCH
+    if (
+        isinstance(active_conn, _TrackedConnection)
+        and isinstance(key, tuple)
+        and key
+        and key[0] in _CACHE_KEY_TABLES
+    ):
+        tbls = _CACHE_KEY_TABLES[key[0]]
+        tw = active_conn._table_write_epochs
+        return (
+            active_conn._global_dirty_epoch,
+            uow_ep,
+            glob_ep,
+            tuple(tw.get(t, 0) for t in tbls),
+        )
+    return ("all", active_conn.total_changes, uow_ep, glob_ep)
+
+
+def _uow_cache_ctx(
+    conn: Optional[sqlite3.Connection] = None,
+) -> tuple[Optional[dict[Any, Any]], Optional[tuple[int, int, int]]]:
+    """Legacy wrapper returning `(cache_dict, stamp)` for callers inspecting active UoW cache state."""
+    cache, active_conn = _uow_cache_active(conn=conn)
+    if cache is None or active_conn is None:
+        return None, None
     stamp = (active_conn.total_changes, _uow_cache_epoch_var.get(), _GLOBAL_WRITE_EPOCH)
     return cache, stamp
 
 
 def uow_cache_get(key: Any, *, conn: Optional[sqlite3.Connection] = None) -> tuple[bool, Any]:
-    """Reads a cached value within the active explicit UoW if writes/rollbacks have not invalidated it."""
-    cache, stamp = _uow_cache_ctx(conn=conn)
-    if cache is None:
+    """Reads a table-stamp-validated cached value within the active explicit UoW."""
+    cache, active_conn = _uow_cache_active(conn=conn)
+    if cache is None or active_conn is None:
         return False, None
-    if cache.get(_UOW_STAMP_KEY) != stamp:
-        cache.clear()
-        cache[_UOW_STAMP_KEY] = stamp
+    entry = cache.get(key)
+    if entry is None:
         return False, None
-    if key in cache:
-        return True, cache[key]
+    if isinstance(entry, tuple) and len(entry) == 2 and entry[0] == _entry_stamp(active_conn, key):
+        return True, entry[1]
+    cache.pop(key, None)
     return False, None
 
 
@@ -191,14 +529,11 @@ def uow_cache_set(
     conn: Optional[sqlite3.Connection] = None,
     copy_value: bool = False,
 ) -> None:
-    """Stores a value in the active explicit UoW read cache stamped by `(total_changes, uow_epoch, global_epoch)`."""
-    cache, stamp = _uow_cache_ctx(conn=conn)
-    if cache is None:
+    """Stores a value in the active explicit UoW read cache stamped by its read-table write epochs."""
+    cache, active_conn = _uow_cache_active(conn=conn)
+    if cache is None or active_conn is None:
         return
-    if cache.get(_UOW_STAMP_KEY) != stamp:
-        cache.clear()
-        cache[_UOW_STAMP_KEY] = stamp
-    cache[key] = uow_fast_copy(value) if copy_value else value
+    cache[key] = (_entry_stamp(active_conn, key), uow_fast_copy(value) if copy_value else value)
 
 
 def _uow_fast_copy_impl(
@@ -451,7 +786,7 @@ def _create_new_connection(db_path: str):
     parent_dir = os.path.dirname(db_path)
     if parent_dir and db_path != ":memory:" and not db_path.startswith("file:"):
         os.makedirs(parent_dir, exist_ok=True)
-    conn = sqlite3.connect(db_path, timeout=30.0, check_same_thread=False)
+    conn = sqlite3.connect(db_path, timeout=30.0, check_same_thread=False, factory=_TrackedConnection)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA busy_timeout = 30000")
     conn.execute("PRAGMA journal_mode = WAL")

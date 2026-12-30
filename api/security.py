@@ -610,38 +610,18 @@ def _resolve_effective_session_uid(
 
 
 def _collect_allowed_session_uids(
-    members: list[Any],
     session_data: Dict[str, Any],
 ) -> set[int]:
-    allowed_ids = {int(m) for m in members if m is not None}
+    allowed_ids: set[int] = set()
     for key in ("host_user_id", "turn_user_id"):
         uid_val = _coerce_optional_int(session_data.get(key))
         if uid_val is not None:
             allowed_ids.add(uid_val)
-    for t_uid in (session_data.get("turn_order") or []):
-        parsed_uid = _coerce_optional_int(t_uid)
-        if parsed_uid is not None:
-            allowed_ids.add(parsed_uid)
     return allowed_ids
 
 
 def _is_direct_inproc_call(request_or_ws: Request | WebSocket | None) -> bool:
     return request_or_ws is None and not is_strict_auth_context(request_or_ws)
-
-
-def _enforce_turn_ownership(
-    session_data: Dict[str, Any],
-    eff_uid: int,
-    canonical_id: int,
-) -> None:
-    if str(session_data.get("mode") or "").lower() != "turn":
-        return
-    curr_turn_uid = db.current_turn_user_id(session_data)
-    if curr_turn_uid is not None and int(curr_turn_uid) not in (eff_uid, canonical_id):
-        raise HTTPException(
-            status_code=403,
-            detail="It is not currently your turn in this co-op session.",
-        )
 
 
 async def verify_session_participant(
@@ -651,6 +631,7 @@ async def verify_session_participant(
     require_turn: bool = False,
     session: Optional[Dict[str, Any]] = None,
 ) -> Tuple[Dict[str, Any], int]:
+    del require_turn
     sess_row: Optional[Dict[str, Any]] = session if isinstance(session, dict) else await adb(db.get_session, session_id)
     if not sess_row:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -663,8 +644,7 @@ async def verify_session_participant(
         raise HTTPException(status_code=401, detail="Could not resolve session actor.")
 
     canonical_id = await verify_user_access(request_or_ws, eff_uid)
-    members = await adb(db.get_session_members, session_id) or []
-    allowed_ids = _collect_allowed_session_uids(members, sess_row)
+    allowed_ids = _collect_allowed_session_uids(sess_row)
     if not allowed_ids and inproc:
         allowed_ids.add(eff_uid)
 
@@ -673,8 +653,5 @@ async def verify_session_participant(
             status_code=403,
             detail="You are not a member of this adventure session.",
         )
-
-    if require_turn:
-        _enforce_turn_ownership(sess_row, eff_uid, canonical_id)
 
     return dict(sess_row), eff_uid

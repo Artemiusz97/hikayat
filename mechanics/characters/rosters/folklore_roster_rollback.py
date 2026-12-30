@@ -85,7 +85,7 @@ def rollback_folklore_roster_state_after_turn(
                            WHERE lower(name) = ? AND is_quest_locked = 1
                              AND (
                                  (? > 0 AND user_id = ?)
-                                 OR user_id IN (SELECT user_id FROM session_members WHERE session_id = ?)
+                                 OR user_id = (SELECT host_user_id FROM sessions WHERE id = ?)
                                  OR character_id IN (SELECT id FROM characters WHERE active_session_id = ?)
                              )
                            ORDER BY id DESC LIMIT 1""",

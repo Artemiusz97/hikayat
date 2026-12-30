@@ -1646,7 +1646,7 @@ def build_location_occupancy_index(
         if a_nm:
             _record_npc_occ(str(tgt), a_nm, "Rendezvous")
 
-    contacts_list = contacts if contacts is not None else ((db.get_contacts(session_id) or []) if session_id else [])
+    contacts_list = contacts if contacts is not None else ((db.get_contacts(session_id, resolve_relations=False, ensure_scene=False) or []) if session_id else [])
     world_roster_list = (
         world_roster_rows
         if world_roster_rows is not None

@@ -615,7 +615,7 @@ def sanitize_absent_npc_hallucinations(
     absent_contacts: list[tuple[str, str]] = []
     try:
         import db
-        contacts = db.get_contacts(session_id)
+        contacts = db.get_contacts(session_id, resolve_relations=False, ensure_scene=False)
         all_known_peer_names = list(allowed_full_list) + [
             str(ct.get("name") or "").strip() for ct in contacts if ct.get("name")
         ]
@@ -1624,7 +1624,7 @@ def sanitize_dialogue_canon_and_attraction_integrity(
     if session_id and dialogue_partners:
         try:
             import db
-            contacts = db.get_contacts(session_id)
+            contacts = db.get_contacts(session_id, resolve_relations=False, ensure_scene=False)
             for p_name in dialogue_partners:
                 p_low = p_name.lower().strip()
                 matched_c = next((

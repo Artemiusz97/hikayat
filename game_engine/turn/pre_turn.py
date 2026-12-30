@@ -1208,7 +1208,7 @@ def _resolve_pre_turn_drives_and_initiative(
     uow_cm = db.UnitOfWork() if (sid and not db.is_in_uow()) else nullcontext()
     with uow_cm:
         all_contacts = (
-            db.get_contacts(sid, character_id=lead_char_id or None, ensure_scene=False) or []
+            db.get_contacts(sid, character_id=lead_char_id or None, resolve_relations=False, ensure_scene=False) or []
             if sid
             else (list(ctx.contacts or []) if ctx and getattr(ctx, "contacts", None) else [])
         )
@@ -1923,12 +1923,8 @@ def _resolve_pre_turn_academic_action(
             existing_res.setdefault("kind", "class")
             if not existing_res.get("present_classmates"):
                 existing_res["present_classmates"] = _pick_present_classmates(existing_res, sid)
-            session["current_day"] = int(existing_res.get("_sync_final_day") or existing_res.get("day") or prev_day)
-            _cls_new_min = (
-                existing_res["_sync_final_minute"]
-                if existing_res.get("_sync_final_minute") is not None
-                else existing_res.get("new_minute")
-            )
+            session["current_day"] = int(existing_res.get("day") or prev_day)
+            _cls_new_min = existing_res.get("new_minute")
             session["current_minute"] = int(_cls_new_min if _cls_new_min is not None else prev_min)
             if existing_res.get("effort") != "excused" and existing_res.get("target_location"):
                 session["current_location"] = str(existing_res["target_location"])
@@ -1941,23 +1937,15 @@ def _resolve_pre_turn_academic_action(
         if existing_res.get("ok") and act_kind == "study":
             existing_res.setdefault("kind", "study")
             if existing_res.get("_clock_already_jumped"):
-                session["current_day"] = int(existing_res.get("_sync_final_day") or prev_day)
-                _st_new_min = (
-                    existing_res["_sync_final_minute"]
-                    if existing_res.get("_sync_final_minute") is not None
-                    else existing_res.get("new_minute")
-                )
+                session["current_day"] = int(existing_res.get("day") or prev_day)
+                _st_new_min = existing_res.get("new_minute")
                 session["current_minute"] = int(_st_new_min if _st_new_min is not None else prev_min)
                 return existing_res, True, False
             return existing_res, False, True
         if existing_res.get("ok") and act_kind == "exam":
             existing_res.setdefault("kind", "exam")
-            session["current_day"] = int(existing_res.get("_sync_final_day") or existing_res.get("day") or prev_day)
-            _ex_new_min = (
-                existing_res["_sync_final_minute"]
-                if existing_res.get("_sync_final_minute") is not None
-                else existing_res.get("new_minute")
-            )
+            session["current_day"] = int(existing_res.get("day") or prev_day)
+            _ex_new_min = existing_res.get("new_minute")
             session["current_minute"] = int(_ex_new_min if _ex_new_min is not None else prev_min)
             return existing_res, bool(existing_res.get("_clock_already_jumped", True)), False
         return existing_res, False, False
@@ -2059,14 +2047,12 @@ def _resolve_pre_turn_academic_action(
             else:
                 m_day = int(prev_min) % 1440
                 slot_val = 1 if 420 <= m_day <= 510 else (2 if 720 <= m_day <= 810 else 1)
-        coop_mode = str(session.get("mode") or "solo").strip().lower()
         res_cls = _acad_att_pt.resolve_attend_class(
             sid,
             uid,
             sub_int,
             slot_val,
             target_turn,
-            coop_mode=coop_mode,
         )
         if isinstance(res_cls, dict) and res_cls.get("ok"):
             res_cls["kind"] = "class"
@@ -2539,15 +2525,10 @@ def _run_pre_turn_phase_impl(
                     else prev_min
                 )
                 _acad_new_day = int(
-                    _academic_scene_result.get("_sync_final_day")
-                    or _academic_scene_result.get("day")
+                    _academic_scene_result.get("day")
                     or prev_day
                 )
-                _raw_acad_new_min = (
-                    _academic_scene_result["_sync_final_minute"]
-                    if _academic_scene_result.get("_sync_final_minute") is not None
-                    else _academic_scene_result.get("new_minute")
-                )
+                _raw_acad_new_min = _academic_scene_result.get("new_minute")
                 _acad_new_min = int(_raw_acad_new_min if _raw_acad_new_min is not None else prev_min)
                 _pre_turn_time_info = {
                     "session_id": session_id_val,
@@ -4329,18 +4310,59 @@ def _run_pre_turn_phase_impl(
                 except Exception:
                     _oc_tc_eligible = False
 
+            _oc_eff_max_hp_by_uid: dict[int, int] = {}
+            _oc_hazard_res_by_uid: dict[int, float] = {}
+            _oc_has_hazard_tier = any(
+                str(
+                    a.get("tier")
+                    or ((a.get("check") or {}).get("tier") if isinstance(a.get("check"), dict) else "")
+                    or ""
+                ).strip().lower() in ("partial_success", "fail", "crit_fail")
+                for a in (actions or ())
+                if isinstance(a, dict)
+            )
+            if (
+                not is_retry
+                and not scenario_data.is_non_combat_scenario(scen_key)
+                and not (is_in_combat(session) or _in_combat_sim)
+                and _oc_has_hazard_tier
+            ):
+                try:
+                    from mechanics.combat.attributes import (
+                        calculate_combat_attributes as _calc_cbt_attrs_oc,
+                        compute_actor_effective_caps as _comp_eff_caps_oc,
+                    )
+
+                    for _oc_p_entry in (party or ()):
+                        _oc_pc = _oc_p_entry[0] if isinstance(_oc_p_entry, (tuple, list)) and _oc_p_entry else _oc_p_entry
+                        _oc_pinv = _oc_p_entry[1] if isinstance(_oc_p_entry, (tuple, list)) and len(_oc_p_entry) > 1 and isinstance(_oc_p_entry[1], list) else []
+                        if not isinstance(_oc_pc, dict) or _oc_pc.get("user_id") is None:
+                            continue
+                        _oc_puid = int(_oc_pc["user_id"])
+                        _oc_peq = [it for it in _oc_pinv if isinstance(it, dict) and it.get("equipped")]
+                        _oc_eff_hp, _ = _comp_eff_caps_oc(_oc_pc, _oc_peq, scenario=scen_key, session_id=session_id_val or None)
+                        _oc_eff_max_hp_by_uid[_oc_puid] = max(1, int(_oc_eff_hp))
+                        _oc_cattrs = _calc_cbt_attrs_oc(_oc_pc, _oc_peq, scenario=scen_key, allow_non_combat=True, session_id=session_id_val or None)
+                        _oc_hazard_res_by_uid[_oc_puid] = max(0.0, min(0.75, float(_oc_cattrs.get("hazard_res", 0) or 0) / 100.0))
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    pass
+
             _oc_res = resolve_turn_outcome(
                 actions=actions,
                 prev_friction=session.get("scene_friction") if isinstance(session, dict) else None,
                 location_key=_oc_loc_key,
                 turn_number=_oc_turn_num,
-                max_hp=_oc_max_hp,
+                max_hp=_oc_eff_max_hp_by_uid.get(int((_oc_lead_char or {}).get("user_id") or 0), _oc_max_hp),
                 is_combat_capable=not scenario_data.is_non_combat_scenario(scen_key),
                 is_in_combat=bool(is_in_combat(session) or _in_combat_sim),
                 has_social_composure=_oc_has_social_comp,
                 is_time_frozen=_oc_is_time_frozen,
                 is_retry=bool(is_retry),
                 threat_clock_eligible=_oc_tc_eligible,
+                effective_max_hp_by_user=_oc_eff_max_hp_by_uid or None,
+                hazard_res_by_user=_oc_hazard_res_by_uid or None,
             )
 
             _vitals = resolve_pre_turn_vitals_and_resources(
@@ -5555,6 +5577,7 @@ def _run_pre_turn_phase_impl(
                 hist_text,
                 w_bundle,
                 ensure_locations_seeded=(not _seeded_locs_pre_read),
+                static_only=True,
             )
             wp_blk = ""
             cb_blk = ""
@@ -5629,7 +5652,7 @@ def _run_pre_turn_phase_impl(
             c_nodes_cal: list[dict] = []
             if sid_val:
                 try:
-                    c_contacts_cal = db.get_contacts(int(sid_val), ensure_scene=False) or []
+                    c_contacts_cal = db.get_contacts(int(sid_val), resolve_relations=False, ensure_scene=False) or []
                     c_ties_cal = db.get_session_active_social_ties(int(sid_val)) or []
                     if not c_stasis_cal:
                         c_nodes_cal = db.get_session_world_nodes(int(sid_val)) or []

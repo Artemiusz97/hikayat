@@ -1139,7 +1139,7 @@ def evaluate_situation_turn(
         if isinstance(n, Mapping) and n.get("node_id")
     }
     roster_rows = (db.get_world_roster(sid, include_legacy_rosters=True) or []) if sid > 0 else []
-    contacts_rows = (db.get_contacts(sid, ensure_scene=False) or []) if sid > 0 else []
+    contacts_rows = (db.get_contacts(sid, resolve_relations=False, ensure_scene=False) or []) if sid > 0 else []
     roster_by_key = _index_npc_rows(roster_rows)
     contacts_by_key = _index_npc_rows(contacts_rows)
     acting_char = (db.get_character(int(acting_user_id), session_id=sid) or {}) if (sid > 0 and acting_user_id) else {}

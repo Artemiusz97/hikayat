@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { apiCall } from '../api/client';
 import { useStreamingStore } from '../context/StreamingContext';
 import { isValidSessionId } from '../utils/session';
@@ -42,31 +42,15 @@ const waitWithSignal = (ms, signal) =>
 export const useGameSession = (user, character) => {
   const [session, setSession] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [waitingForParty, setWaitingForParty] = useState(false);
-  const [partyStatus, setPartyStatus] = useState(null);
   const [lastSyncTimestamp, setLastSyncTimestamp] = useState(0);
   const [pausedOnDashboard, setPausedOnDashboard] = useState(false);
   const [actionError, setActionError] = useState(null);
-  const [sessionNotice, setSessionNotice] = useState(null);
 
   const socketRef = useRef(null);
   const activeSessionIdRef = useRef(null);
   const fetchSessionAbortRef = useRef(null);
   const isInitialLoadRef = useRef(true);
-  const fetchActiveSessionRef = useRef(null);
   const closeSocketRef = useRef(null);
-  const setPartyChatMessagesRef = useRef(null);
-
-  const partyMemberIdsSig = useMemo(() => {
-    const list = Array.isArray(session?.party_members) ? session.party_members : [];
-    return list
-      .map((m) => String(m?.user_id ?? ''))
-      .filter(Boolean)
-      .sort()
-      .join(',');
-  }, [session?.party_members]);
-  const partyMemberIdsSigRef = useRef(partyMemberIdsSig);
-  partyMemberIdsSigRef.current = partyMemberIdsSig;
 
   const userId = user?.user_id;
   const activeCharacterId = character?.id;
@@ -110,8 +94,6 @@ export const useGameSession = (user, character) => {
     session,
     user,
     setSession,
-    setWaitingForParty,
-    setPartyStatus,
     setLastSyncTimestamp,
     setActionError,
     pollForSceneImage,
@@ -119,113 +101,10 @@ export const useGameSession = (user, character) => {
     streamingStore,
   });
 
-  const tearDownActiveSession = useCallback((notice = null) => {
-    turnGenerationRef.current += 1;
-    if (fetchSessionAbortRef.current) {
-      try {
-        fetchSessionAbortRef.current.abort();
-      } catch {}
-      fetchSessionAbortRef.current = null;
-    }
-    if (turnAbortControllerRef.current) {
-      try {
-        turnAbortControllerRef.current.abort();
-      } catch {}
-      turnAbortControllerRef.current = null;
-    }
-    syncTurnRequestRef.current = false;
-    activeSessionIdRef.current = null;
-    emitActiveSessionChange(null);
-    clearImagePoll();
-    closeSocketRef.current?.();
-    clearSafetyTimer();
-    activeTurnIdRef.current = null;
-    setProcessingState(false);
-    setPendingAction(null);
-    clearStream();
-    setCancellingTurn(false);
-    setWaitingForParty(false);
-    setPartyStatus(null);
-    setActionError(null);
-    setPartyChatMessagesRef.current?.([]);
-    setSession(null);
-    setPausedOnDashboard(false);
-    if (notice) {
-      setSessionNotice(notice);
-    }
-  }, [
-    turnGenerationRef,
-    turnAbortControllerRef,
-    syncTurnRequestRef,
-    clearImagePoll,
-    clearSafetyTimer,
-    activeTurnIdRef,
-    setProcessingState,
-    setPendingAction,
-    clearStream,
-    setCancellingTurn,
-    setWaitingForParty,
-    setPartyStatus,
-    setActionError,
-  ]);
-
-  const handleKickedFromSession = useCallback(
-    (reason, kickedSid) => {
-      if (
-        kickedSid != null &&
-        activeSessionIdRef.current != null &&
-        String(activeSessionIdRef.current) !== String(kickedSid)
-      ) {
-        return;
-      }
-      tearDownActiveSession({ type: 'kicked', message: reason || '' });
-    },
-    [tearDownActiveSession]
-  );
-
-  const handleLeftSessionEvent = useCallback(
-    (reason, leftSid) => {
-      if (
-        leftSid != null &&
-        activeSessionIdRef.current != null &&
-        String(activeSessionIdRef.current) !== String(leftSid)
-      ) {
-        return;
-      }
-      tearDownActiveSession({ type: 'left', message: reason || '' });
-    },
-    [tearDownActiveSession]
-  );
-
-  const handlePresenceMembersChanged = useCallback(
-    (members) => {
-      if (!isValidSessionId(activeSessionIdRef.current) || processingTurnRef.current) {
-        return;
-      }
-      if (!Array.isArray(members) || members.length === 0) {
-        return;
-      }
-      const nextSig = members
-        .map((m) => String(m?.user_id ?? ''))
-        .filter(Boolean)
-        .sort()
-        .join(',');
-      if (nextSig && nextSig !== partyMemberIdsSigRef.current) {
-        partyMemberIdsSigRef.current = nextSig;
-        fetchActiveSessionRef.current?.({ silent: true });
-      }
-    },
-    [processingTurnRef]
-  );
-
   const {
     wsStatus,
-    partyChatMessages,
-    setPartyChatMessages,
-    onlineUserIds,
     closeSocket,
     connectWebSocket,
-    sendPartyChat,
   } = useSessionSocket({
     user,
     socketRef,
@@ -251,15 +130,9 @@ export const useGameSession = (user, character) => {
     streamingStore,
     setActionError,
     setSession,
-    setWaitingForParty,
-    setPartyStatus,
     setLastSyncTimestamp,
-    onKicked: handleKickedFromSession,
-    onLeftSession: handleLeftSessionEvent,
-    onPresenceMembersChanged: handlePresenceMembersChanged,
   });
   closeSocketRef.current = closeSocket;
-  setPartyChatMessagesRef.current = setPartyChatMessages;
 
   const resetTransientTurnState = useCallback(() => {
     clearSafetyTimer();
@@ -268,10 +141,7 @@ export const useGameSession = (user, character) => {
     setPendingAction(null);
     clearStream();
     setCancellingTurn(false);
-    setWaitingForParty(false);
-    setPartyStatus(null);
     setActionError(null);
-    setPartyChatMessages([]);
   }, [
     clearSafetyTimer,
     activeTurnIdRef,
@@ -279,10 +149,7 @@ export const useGameSession = (user, character) => {
     setPendingAction,
     clearStream,
     setCancellingTurn,
-    setWaitingForParty,
-    setPartyStatus,
     setActionError,
-    setPartyChatMessages,
   ]);
 
   const fetchActiveSession = useCallback(async (options = {}) => {
@@ -388,13 +255,6 @@ export const useGameSession = (user, character) => {
     setCancellingTurn,
     clearStream,
   ]);
-  fetchActiveSessionRef.current = fetchActiveSession;
-
-  useEffect(() => {
-    if (!userId) {
-      setSessionNotice(null);
-    }
-  }, [userId]);
 
   useEffect(() => {
     if (prevUserIdRef.current !== userId) {
@@ -454,7 +314,11 @@ export const useGameSession = (user, character) => {
     }
   }, [session?.id, connectWebSocket, clearImagePoll, closeSocket]);
 
-  const startSession = async (scenarioKey, mode = 'solo', options = {}) => {
+  const startSession = async (scenarioKey, optionsOrMode = {}, maybeOptions = null) => {
+    const options =
+      typeof optionsOrMode === 'string'
+        ? (maybeOptions || {})
+        : (optionsOrMode || {});
     const startGen = ++turnGenerationRef.current;
     if (fetchSessionAbortRef.current) {
       try {
@@ -475,7 +339,6 @@ export const useGameSession = (user, character) => {
       : scenarioKey;
 
     resetTransientTurnState();
-    setSessionNotice(null);
     setPausedOnDashboard(false);
     setProcessingState(true);
     setPendingAction({ label: 'Embarking on new journey...' });
@@ -487,7 +350,6 @@ export const useGameSession = (user, character) => {
       narrative: '',
       history: [],
       choices: [],
-      party_members: user ? [user] : [],
       party_npcs: [],
       nearby_enemies: [],
     });
@@ -505,8 +367,6 @@ export const useGameSession = (user, character) => {
           ...options,
           user_id: user.user_id,
           scenario: safeScenario,
-          mode: mode,
-          capacity: options.capacity,
           tags: options.tags,
           async_start: true,
         }),
@@ -577,7 +437,6 @@ export const useGameSession = (user, character) => {
       activeSessionIdRef.current = isValidSessionId(finalData.session.id) ? finalData.session.id : null;
       emitActiveSessionChange(activeSessionIdRef.current);
       setSession(finalData.session);
-      setPartyChatMessages([]);
       connectWebSocket(finalData.session.id);
       setLastSyncTimestamp(Date.now());
       return finalData;
@@ -627,7 +486,6 @@ export const useGameSession = (user, character) => {
           }
           if (recovered) {
             setSession(recovered);
-            setPartyChatMessages([]);
             connectWebSocket(recovered.id);
             setLastSyncTimestamp(Date.now());
             return { success: true, session: recovered };
@@ -658,127 +516,6 @@ export const useGameSession = (user, character) => {
     }
   };
 
-  const joinSession = useCallback(async (joinCode) => {
-    const cleanCode = String(joinCode || '').trim();
-    const joinGen = ++turnGenerationRef.current;
-    if (fetchSessionAbortRef.current) {
-      try {
-        fetchSessionAbortRef.current.abort();
-      } catch {}
-      fetchSessionAbortRef.current = null;
-    }
-    if (turnAbortControllerRef.current) {
-      turnAbortControllerRef.current.abort();
-      turnAbortControllerRef.current = null;
-    }
-    syncTurnRequestRef.current = false;
-    clearImagePoll();
-    resetTransientTurnState();
-    setSessionNotice(null);
-    const abortCtrl = new AbortController();
-    turnAbortControllerRef.current = abortCtrl;
-    try {
-      const data = await apiCall('/api/adventure/join', {
-        method: 'POST',
-        signal: abortCtrl.signal,
-        body: JSON.stringify({
-          user_id: user?.user_id,
-          invite_code: cleanCode,
-          join_code: cleanCode,
-        }),
-      });
-      if (turnGenerationRef.current !== joinGen) {
-        return null;
-      }
-      activeSessionIdRef.current = isValidSessionId(data.session.id) ? data.session.id : null;
-      emitActiveSessionChange(activeSessionIdRef.current);
-      setSession(data.session);
-      setPausedOnDashboard(false);
-      setPartyChatMessages([]);
-      connectWebSocket(data.session.id);
-      setLastSyncTimestamp(Date.now());
-      return data;
-    } catch (err) {
-      if (err?.isUserAbort || err?.name === 'AbortError' || turnGenerationRef.current !== joinGen) {
-        return null;
-      }
-      throw err;
-    } finally {
-      if (turnAbortControllerRef.current === abortCtrl) {
-        turnAbortControllerRef.current = null;
-      }
-    }
-  }, [
-    user?.user_id,
-    turnGenerationRef,
-    turnAbortControllerRef,
-    syncTurnRequestRef,
-    clearImagePoll,
-    resetTransientTurnState,
-    setPartyChatMessages,
-    connectWebSocket,
-  ]);
-
-  const regenerateInviteCode = useCallback(async () => {
-    if (!isValidSessionId(session?.id) || !user?.user_id) return null;
-    const reqSid = session.id;
-    const res = await apiCall(`/api/adventure/${reqSid}/invite/regenerate`, {
-      method: 'POST',
-      body: JSON.stringify({ user_id: user.user_id }),
-    });
-    if (res?.invite_code) {
-      setSession((prev) =>
-        prev && String(prev.id) === String(reqSid)
-          ? { ...prev, invite_code: res.invite_code }
-          : prev
-      );
-      return res.invite_code;
-    }
-    return null;
-  }, [session?.id, user?.user_id]);
-
-  const kickPartyMember = useCallback(
-    async (targetUserId) => {
-      if (!isValidSessionId(session?.id) || !user?.user_id || targetUserId == null) {
-        return null;
-      }
-      const reqSid = session.id;
-      const res = await apiCall(`/api/adventure/${reqSid}/kick`, {
-        method: 'POST',
-        body: JSON.stringify({
-          user_id: user.user_id,
-          target_user_id: Number(targetUserId),
-        }),
-      });
-      setSession((prev) => {
-        if (!prev || String(prev.id) !== String(reqSid)) return prev;
-        const remaining = Array.isArray(prev.party_members)
-          ? prev.party_members.filter((m) => String(m?.user_id) !== String(targetUserId))
-          : prev.party_members;
-        return {
-          ...prev,
-          party_members: remaining,
-          ...(res?.new_host_user_id != null ? { host_user_id: res.new_host_user_id } : {}),
-          ...(res?.invite_code ? { invite_code: res.invite_code } : {}),
-        };
-      });
-      fetchActiveSessionRef.current?.({ silent: true });
-      return res;
-    },
-    [session?.id, user?.user_id]
-  );
-
-  const leaveCoopSession = useCallback(async () => {
-    if (!isValidSessionId(session?.id) || !user?.user_id) return null;
-    const reqSid = session.id;
-    const res = await apiCall(`/api/adventure/${reqSid}/leave`, {
-      method: 'POST',
-      body: JSON.stringify({ user_id: user.user_id }),
-    });
-    tearDownActiveSession({ type: 'left', message: '' });
-    return res;
-  }, [session?.id, user?.user_id, tearDownActiveSession]);
-
   const exitToDashboard = useCallback(() => {
     setPausedOnDashboard(true);
   }, []);
@@ -806,7 +543,6 @@ export const useGameSession = (user, character) => {
       syncTurnRequestRef.current = false;
       clearImagePoll();
       resetTransientTurnState();
-      setSessionNotice(null);
       activeSessionIdRef.current = isValidSessionId(loadedSession.id) ? loadedSession.id : null;
       emitActiveSessionChange(activeSessionIdRef.current);
       setSession(loadedSession);
@@ -836,7 +572,6 @@ export const useGameSession = (user, character) => {
     syncTurnRequestRef.current = false;
     clearImagePoll();
     resetTransientTurnState();
-    setSessionNotice(null);
     const abortCtrl = new AbortController();
     turnAbortControllerRef.current = abortCtrl;
     try {
@@ -982,7 +717,6 @@ export const useGameSession = (user, character) => {
   };
 
   const clearActionError = useCallback(() => setActionError(null), []);
-  const clearSessionNotice = useCallback(() => setSessionNotice(null), []);
   const refreshSession = useCallback(() => fetchActiveSession({ silent: true }), [fetchActiveSession]);
 
   return {
@@ -995,18 +729,9 @@ export const useGameSession = (user, character) => {
     processingTurn,
     pendingAction,
     cancellingTurn,
-    waitingForParty,
-    partyStatus,
     lastSyncTimestamp,
     wsStatus,
-    partyChatMessages,
-    onlineUserIds,
-    sendPartyChat,
     startSession,
-    joinSession,
-    regenerateInviteCode,
-    kickPartyMember,
-    leaveCoopSession,
     submitAction,
     cancelTurn,
     exitToDashboard,
@@ -1019,8 +744,6 @@ export const useGameSession = (user, character) => {
     rerollingImage,
     actionError,
     clearActionError,
-    sessionNotice,
-    clearSessionNotice,
     refreshSession,
   };
 };

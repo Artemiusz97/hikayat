@@ -138,7 +138,7 @@ def resolve_pre_turn_intimacy_and_clothing(
     if not isinstance(player_char, dict):
         player_char = {}
 
-    # Select active intimate/redress/disengage action across all co-op actions (D15)
+    # Select active intimate/redress/disengage action
     selected_act_dict: Dict[str, Any] = {}
     action_str = ""
     _INTIMATE_SUB_SET = {

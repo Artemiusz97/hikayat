@@ -1062,8 +1062,6 @@ async def auth_delete_account(
             reason="Account deleted.",
             close_code=1000,
         )
-    for sid in result.get("transferred_sessions", {}):
-        await manager.broadcast_presence(sid)
 
     return {"success": True, **result}
 

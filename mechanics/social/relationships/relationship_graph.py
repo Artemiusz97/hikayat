@@ -108,29 +108,39 @@ def canonical_person_key(name: str, disambiguator: str = "") -> str:
 
 def _resolve_player_display_name(session_id: int, conn: sqlite3.Connection) -> str:
     """Resolves the player's actual character display name for a session."""
+    sid = int(session_id or 0)
+    cache_k = ("rg_player_display_name", sid)
+    if sid:
+        hit_pn, cached_pn = db.uow_cache_get(cache_k, conn=conn)
+        if hit_pn and cached_pn:
+            return str(cached_pn)
     try:
         sp = conn.execute(
             "SELECT display_name FROM social_persons WHERE session_id = ? AND person_key = 'player'",
             (session_id,),
         ).fetchone()
         if sp and sp["display_name"] and not is_player_person_key(sp["display_name"]):
-            return str(sp["display_name"]).strip()
+            res = str(sp["display_name"]).strip()
+            if sid and res:
+                db.uow_cache_set(cache_k, res, conn=conn)
+            return res
         row = conn.execute(
             """SELECT c.name FROM characters c
-               JOIN sessions s ON (s.character_id = c.id OR c.active_session_id = s.id)
-               WHERE s.id = ? LIMIT 1""",
+               JOIN sessions s ON (
+                   s.character_id = c.id
+                   OR c.active_session_id = s.id
+                   OR (s.host_user_id = c.user_id AND c.is_active = 1)
+               )
+               WHERE s.id = ?
+               ORDER BY CASE WHEN s.character_id = c.id THEN 0 WHEN c.active_session_id = s.id THEN 1 ELSE 2 END
+               LIMIT 1""",
             (session_id,),
         ).fetchone()
         if row and row["name"]:
-            return str(row["name"]).strip()
-        sm = conn.execute(
-            """SELECT c.name FROM session_members m
-               JOIN characters c ON c.user_id = m.user_id
-               WHERE m.session_id = ? LIMIT 1""",
-            (session_id,),
-        ).fetchone()
-        if sm and sm["name"]:
-            return str(sm["name"]).strip()
+            res = str(row["name"]).strip()
+            if sid and res:
+                db.uow_cache_set(cache_k, res, conn=conn)
+            return res
     except Exception:
         pass
     return "Player"
@@ -178,6 +188,38 @@ def canonical_pair(a: str, b: str, is_directed: bool = False) -> Tuple[str, str]
     return (a, b) if a < b else (b, a)
 
 
+def _get_session_scenario_cached(session_id: int, conn: sqlite3.Connection) -> str:
+    sid = int(session_id or 0)
+    if not sid:
+        return "fantasy"
+    sc_key = ("session_scenario", sid)
+    hit_sc, cached_sc = db.uow_cache_get(sc_key, conn=conn)
+    if hit_sc and cached_sc:
+        return str(cached_sc)
+    hit_meta, cached_meta = db.uow_cache_get(("session_meta", sid, False), conn=conn)
+    if hit_meta and isinstance(cached_meta, dict) and cached_meta.get("scenario"):
+        scen = str(cached_meta["scenario"])
+        db.uow_cache_set(sc_key, scen, conn=conn)
+        return scen
+    s_row = conn.execute("SELECT scenario FROM sessions WHERE id = ?", (sid,)).fetchone()
+    scen = str(s_row["scenario"] or "fantasy") if s_row else "fantasy"
+    db.uow_cache_set(sc_key, scen, conn=conn)
+    return scen
+
+
+def _get_household_dict_cached(hid: int, conn: sqlite3.Connection) -> Optional[dict]:
+    if not hid:
+        return None
+    hh_key = ("rg_household_raw", int(hid))
+    hit_hh, cached_hh = db.uow_cache_get(hh_key, conn=conn)
+    if hit_hh:
+        return db.uow_fast_copy(cached_hh) if cached_hh is not None else None
+    hh_row = conn.execute("SELECT * FROM households WHERE id = ?", (int(hid),)).fetchone()
+    val = dict(hh_row) if hh_row else None
+    db.uow_cache_set(hh_key, val, conn=conn, copy_value=True)
+    return val
+
+
 def get_or_create_person(
     session_id: int,
     name: str,
@@ -197,12 +239,18 @@ def get_or_create_person(
     now = time.time()
     p_key = person_key or canonical_person_key(name)
     display = (name or "").strip() or p_key
+    cache_k = ("rg_person_by_key", int(session_id or 0), p_key)
 
     with _get_connection(conn) as c:
-        row = c.execute(
-            "SELECT id, display_name, gender, role, age_group, contact_npc_id FROM social_persons WHERE session_id = ? AND person_key = ?",
-            (session_id, p_key),
-        ).fetchone()
+        hit_p, cached_p = db.uow_cache_get(cache_k, conn=c)
+        if hit_p and isinstance(cached_p, dict):
+            row = cached_p
+        else:
+            row_raw = c.execute(
+                "SELECT id, display_name, gender, role, age_group, contact_npc_id FROM social_persons WHERE session_id = ? AND person_key = ?",
+                (session_id, p_key),
+            ).fetchone()
+            row = dict(row_raw) if row_raw else None
 
         if row:
             updates = []
@@ -216,7 +264,7 @@ def get_or_create_person(
             if role and not row["role"]:
                 updates.append("role = ?")
                 params.append(role)
-            if age_group and not (row["age_group"] if "age_group" in row.keys() else ""):
+            if age_group and not (row.get("age_group") or ""):
                 updates.append("age_group = ?")
                 params.append(str(age_group).strip().lower())
             if updates:
@@ -227,6 +275,8 @@ def get_or_create_person(
                     f"UPDATE social_persons SET {', '.join(updates)} WHERE session_id = ? AND person_key = ?",
                     params,
                 )
+            elif not hit_p:
+                db.uow_cache_set(cache_k, row, conn=c)
             return p_key
 
         c.execute(
@@ -407,7 +457,7 @@ def get_kinship_relation(
         for target_hid, check_person, check_row in ((a_hid, pb, row_b), (b_hid, pa, row_a)):
             if not target_hid:
                 continue
-            hh_row = c.execute("SELECT * FROM households WHERE id = ?", (target_hid,)).fetchone()
+            hh_row = _get_household_dict_cached(target_hid, c)
             if not hh_row:
                 continue
             name_lower = (
@@ -1163,6 +1213,10 @@ def get_ex_partners(
     Fixes the bug in social.py where breakup overwrote ex history.
     """
     target_key = "player" if is_player_person_key(person_key) else canonical_person_key(person_key)
+    cache_k = ("rg_ex_partners", int(session_id or 0), target_key)
+    hit_ex, cached_ex = db.uow_cache_get(cache_k, conn=conn)
+    if hit_ex:
+        return db.uow_fast_copy(cached_ex)
     with _get_connection(conn) as c:
         query = """
             SELECT t.*, pa.display_name AS a_name, pa.role AS a_role, pa.gender AS a_gender, pa.age_group AS a_age_group, pa.contact_npc_id AS a_contact,
@@ -1201,6 +1255,7 @@ def get_ex_partners(
                 "is_contactable": bool(other_contact),
                 "npc_id": other_contact,
             })
+        db.uow_cache_set(cache_k, exes, copy_value=True, conn=c)
         return exes
 
 
@@ -1254,10 +1309,9 @@ def materialize_relations(
         if hid:
             try:
                 from mechanics.characters.genealogy import build_family_tree_for_member, _hydrate_household_entity
-                hh_row = c.execute("SELECT * FROM households WHERE id = ?", (hid,)).fetchone()
+                hh_row = _get_household_dict_cached(hid, c)
                 if hh_row:
-                    s_row = c.execute("SELECT scenario FROM sessions WHERE id = ?", (session_id,)).fetchone()
-                    scen = str(s_row["scenario"] or "fantasy") if s_row else "fantasy"
+                    scen = _get_session_scenario_cached(session_id, c)
                     residence = hh_row["residence_location"] or ""
                     hh_dict = dict(hh_row)
                     hh_dict["father"] = hh_dict.get("father_json", "{}")
@@ -1271,8 +1325,7 @@ def materialize_relations(
         residence_node_id = ""
         cohabiting_family: Optional[bool] = None
         try:
-            s_row_ag = c.execute("SELECT scenario FROM sessions WHERE id = ?", (session_id,)).fetchone()
-            scen_ag = str(s_row_ag["scenario"] or "fantasy") if s_row_ag else "fantasy"
+            scen_ag = _get_session_scenario_cached(session_id, c)
             from mechanics.world.locations.realty_catalog import is_anomalous_realty_scenario
             if is_anomalous_realty_scenario(scen_ag):
                 from mechanics.world.locations.residences import (
@@ -1554,9 +1607,11 @@ def migrate_legacy_relations(conn: Optional[sqlite3.Connection] = None) -> dict:
             if c_first and c_first["character_id"]:
                 char_id = str(c_first["character_id"])
             else:
-                sm_row = c.execute("SELECT user_id FROM session_members WHERE session_id = ? LIMIT 1", (session_id,)).fetchone()
-                if sm_row and sm_row["user_id"]:
-                    ch_row = c.execute("SELECT id FROM characters WHERE user_id = ? LIMIT 1", (sm_row["user_id"],)).fetchone()
+                s_row = c.execute("SELECT character_id, host_user_id FROM sessions WHERE id = ? LIMIT 1", (session_id,)).fetchone()
+                if s_row and s_row["character_id"]:
+                    char_id = str(s_row["character_id"])
+                elif s_row and s_row["host_user_id"]:
+                    ch_row = c.execute("SELECT id FROM characters WHERE user_id = ? ORDER BY is_active DESC, id DESC LIMIT 1", (s_row["host_user_id"],)).fetchone()
                     if ch_row and ch_row["id"]:
                         char_id = str(ch_row["id"])
 
@@ -1928,7 +1983,7 @@ def seed_contact_social_graph(
         family_names: set[str] = set()
         hid = contact.get("household_id")
         if hid:
-            hh_row = c.execute("SELECT * FROM households WHERE id = ?", (hid,)).fetchone()
+            hh_row = _get_household_dict_cached(hid, c)
             if hh_row:
                 for field in ("father_json", "mother_json"):
                     try:
