@@ -61,4 +61,4 @@ Across the simulation core, encounters move onto a unified **117-species dual-la
 - **API Compatibility:** Pre-1.0 breaking change — removes the 5 co-op multiplayer routes listed above and deprecates legacy rumor endpoint (`HTTP 410`); adds strict spatial merchant, buyback, bulk trade, and bestiary endpoints.
 - **Runtime Dependencies:** Zero new pip or npm runtime dependencies.
 - **Localization:** **`4,417`** synchronized JSON keys (`+176` over `v5.0.0`) across `en`, `pl`, `ms`, `de`, and `zh` with `0` mismatches.
-- **Clean Production Archive:** Packaged via `scripts/package_release.py` as `releases/hikayat-v0.5.1-clean.zip` (**14.70 MB**, `1,047` clean files; fresh `web/dist/` with zero `.webp` files in `web/dist/assets/`, zero `docs/`, zero test suites, zero dev/E2E runners, zero SQLite DBs, and zero personal paths or secrets).
+- **Clean Production Archive:** Packaged via `scripts/package_release.py` as `releases/hikayat-v0.5.1-clean.zip` (**15.01 MB**, `1,047` clean files; fresh `web/dist/` with zero `.webp` files in `web/dist/assets/`, zero `docs/`, zero test suites, zero dev/E2E runners, zero SQLite DBs, and zero personal paths or secrets).
