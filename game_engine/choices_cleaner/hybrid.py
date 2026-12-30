@@ -1108,14 +1108,38 @@ def _build_hybrid_turn_choices_impl(
         )
 
         # Open-scene stat-aware anti-repeat (never starves below 4 story choices)
+        _excluded_recent_intents: frozenset[str] = frozenset({
+            "movement",
+            "dialogue_exit",
+            "redress",
+            "pickup_item",
+        })
         recent_entries: list[dict] = []
         for _act in (actions or ()):
             if not isinstance(_act, dict):
                 continue
+            _a_intent = str(_act.get("intent") or "").strip().lower()
+            _a_sub = str(_act.get("sub_intent") or "").strip().lower()
+            if _a_intent in _excluded_recent_intents or _a_sub in _excluded_recent_intents:
+                continue
             _a_stat = str(_act.get("stat") or "").strip().upper()
             if _a_stat == "FREE":
                 continue
-            if _a_stat in ("NONE", "") and not str(_act.get("tier") or _act.get("check") or "").strip():
+            _a_tier = str(_act.get("tier") or "").strip().lower()
+            _a_chk = _act.get("check")
+            if isinstance(_a_chk, dict):
+                _a_chk_tier = str(_a_chk.get("tier") or "").strip().lower()
+                _a_has_chk = bool(_a_chk_tier)
+            elif hasattr(_a_chk, "tier"):
+                _a_chk_tier = str(getattr(_a_chk, "tier") or "").strip().lower()
+                _a_has_chk = bool(_a_chk_tier)
+            else:
+                _a_chk_str = str(_a_chk or "").strip()
+                _a_chk_tier = _a_chk_str.lower()
+                _a_has_chk = bool(_a_chk_str)
+            if _a_tier == "free" or _a_chk_tier == "free":
+                continue
+            if _a_stat in ("NONE", "") and not _a_tier and not _a_has_chk:
                 continue
             recent_entries.append(_act)
         _hist_list = session.get("history") if isinstance(session.get("history"), list) else []
@@ -1124,11 +1148,20 @@ def _build_hybrid_turn_choices_impl(
             if isinstance(_last_h, dict):
                 _h_loc = str(_last_h.get("location") or "").strip().lower()
                 _eff_loc_low = str(eff_loc or "").strip().lower()
-                if _h_loc and _eff_loc_low and _h_loc == _eff_loc_low:
+                _h_intent = str(_last_h.get("intent") or "").strip().lower()
+                _h_sub = str(_last_h.get("sub_intent") or "").strip().lower()
+                if (
+                    _h_loc
+                    and _eff_loc_low
+                    and _h_loc == _eff_loc_low
+                    and _h_intent not in _excluded_recent_intents
+                    and _h_sub not in _excluded_recent_intents
+                ):
                     _h_stat = str(_last_h.get("stat") or "").strip().upper()
+                    _h_tier = str(_last_h.get("tier") or "").strip().lower()
                     if _h_stat != "FREE" and (
                         _h_stat not in ("NONE", "")
-                        or str(_last_h.get("tier") or "").strip().lower() not in ("", "free")
+                        or _h_tier not in ("", "free", "action")
                     ):
                         recent_entries.append(_last_h)
 

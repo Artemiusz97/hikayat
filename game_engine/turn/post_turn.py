@@ -2202,7 +2202,10 @@ async def run_post_turn_phase(
 
                 try:
                     from mechanics.stealth import inject_covert_exploration_choices
-                    hybrid_choices = inject_covert_exploration_choices(hybrid_choices, session)
+                    _sess_for_stealth = dict(session) if isinstance(session, dict) else {}
+                    _sess_for_stealth["dialogue_partners"] = list(cur_partners or [])
+                    _sess_for_stealth["dialogue_partner"] = cur_partners[0] if cur_partners else None
+                    hybrid_choices = inject_covert_exploration_choices(hybrid_choices, _sess_for_stealth)
                 except Exception as _st_ch_err:
                     log.warning("Failed covert choice injection: %s", _st_ch_err)
 

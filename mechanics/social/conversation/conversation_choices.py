@@ -978,13 +978,15 @@ def _is_verified_quest_choice(c: Dict[str, Any]) -> bool:
 def _is_pre_exit_utility_choice(c: Dict[str, Any]) -> bool:
     if c.get("_convince_stay") or c.get("departure_action") == "convince_stay":
         return True
-    intent = str(c.get("intent") or "").lower()
-    if intent in ("phone_contact_exchange", "party_recruit", "join_activity", "epistemic_containment"):
+    intent = str(c.get("intent") or "").strip().lower()
+    sub_intent = str(c.get("sub_intent") or "").strip().lower()
+    _util_intents = ("phone_contact_exchange", "party_recruit", "join_activity", "epistemic_containment")
+    if intent in _util_intents or sub_intent in _util_intents:
         return True
     lbl_low = str(c.get("label") or "").lower()
     if not c.get("_accept_active_bid") and (
         c.get("_privacy_nudge")
-        or str(c.get("sub_intent") or "").lower() in ("privacy_nudge", "relocate_discreet", "relocate_private")
+        or sub_intent in ("privacy_nudge", "relocate_discreet", "relocate_private")
         or "for privacy" in lbl_low
     ):
         return True
