@@ -455,6 +455,11 @@ async def _execute_faction_hq_action(session_id: int, req: FactionHQActionReques
             if (is_anom and fac_arch == "monastic_order")
             else f"faction:{faction['faction_id']}"
         )
+        legacy_store_key = (
+            f"faction_{faction['faction_id']}:monastic_daily"
+            if (is_anom and fac_arch == "monastic_order")
+            else f"faction_{faction['faction_id']}"
+        )
         from mechanics.economy.merchant import (
             generate_faction_quartermaster_shop,
             should_restock_merchant,
@@ -525,7 +530,7 @@ async def _execute_faction_hq_action(session_id: int, req: FactionHQActionReques
         merchant.update(
             {
                 "active": True,
-                "active_store_key": faction_key,
+                "active_store_key": legacy_store_key,
                 "active_vendor_key": faction_key,
                 "stock": list(shop_row.get("stock") or []),
                 "discount_pct": discount,
