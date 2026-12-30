@@ -2144,8 +2144,21 @@ def _evaluate_facility_staff(
         else list(workplace_staff)
     )
     if m_type:
-        matched = [r for r in relevant_staff if m_type in ((r.get("basic_info") or {}).get("merchant_archetypes") or [])]
-        if matched:
+        matched = [
+            r
+            for r in relevant_staff
+            if m_type in _extract_vendor_archetypes(r)
+        ]
+        if has_merchant_staff:
+            relevant_staff = matched
+            if not relevant_staff:
+                return _availability_result(
+                    available=False,
+                    reason="merchant_not_here",
+                    reason_message=f"No {m_type.replace('_', ' ')} operates at this location.",
+                    facility_node_id=resolved_node_id,
+                ), False
+        elif matched:
             relevant_staff = matched
 
     active_staff = [
@@ -2902,10 +2915,13 @@ def _evaluate_shop_staff_availability_core(
                 facility_node=_rm_f,
                 parent_node=_rm_p,
             )
-            room_has_bp_merchant = any(
-                bool(s.get("merchant_archetypes"))
-                for s in (bp_room.get("staff_slots") or ())
-                if isinstance(s, Mapping)
+            room_has_bp_merchant = bool(
+                (bp_room.get("source") == "explicit" or bp_room.get("inherited_from") or has_shop_keyword)
+                and any(
+                    bool(s.get("merchant_archetypes"))
+                    for s in (bp_room.get("staff_slots") or ())
+                    if isinstance(s, Mapping)
+                )
             )
         room_is_shop = False if room_meta.get("is_player_residence") else bool(
             room_has_explicit_flag
@@ -2932,7 +2948,7 @@ def _evaluate_shop_staff_availability_core(
             eff_day=eff_day, eff_min=eff_min, turn_number=turn_number, calendar_ctx=cal_ctx,
         )
         if decision is not None:
-            if decision["reason"] == "no_merchant":
+            if decision["reason"] in ("no_merchant", "merchant_not_here"):
                 roamer_hit = _find_matching_active_roamer(
                     sid, resolved_node_id, eff_loc, eff_scen, eff_day, eff_min, m_type,
                     node=node, session=eff_session, calendar_ctx=cal_ctx,

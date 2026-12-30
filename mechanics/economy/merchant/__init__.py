@@ -15,6 +15,7 @@ from . import (
     pricing_factions as _mod_pricing_factions,
     rumors_encounters as _mod_rumors_encounters,
     shop_generator as _mod_shop_generator,
+    spatial as _mod_spatial,
 )
 from .catalog import (
     FOLKLORE_CATALOG_MERCHANT_TYPES,
@@ -72,6 +73,13 @@ from .shop_generator import (
     generate_faction_quartermaster_shop,
     generate_merchant_shop,
 )
+from .spatial import (
+    MULTI_STALL_LEAF_KEYWORDS,
+    VendorDescriptor,
+    resolve_nearby_district_shops,
+    resolve_node_vendors,
+    resolve_venue_commerce_tier,
+)
 
 _SUBMODULES = (
     _mod_catalog,
@@ -79,6 +87,7 @@ _SUBMODULES = (
     _mod_pricing_factions,
     _mod_rumors_encounters,
     _mod_shop_generator,
+    _mod_spatial,
 )
 _SUBMODULE_NAMES = frozenset(
     {
@@ -87,6 +96,7 @@ _SUBMODULE_NAMES = frozenset(
         "pricing_factions",
         "rumors_encounters",
         "shop_generator",
+        "spatial",
     }
 )
 
@@ -102,10 +112,12 @@ __all__ = [
     "MERCHANT_ENCOUNTER_FIELD",
     "MERCHANT_SHOP_SCHEMA",
     "MERCHANT_STOCK_ITEM_FIELD",
+    "MULTI_STALL_LEAF_KEYWORDS",
     "PRIVATE_MERCHANT_LOCATION_KEYWORDS",
     "SELL_EVALUATION_SCHEMA",
     "SELL_EVALUATION_SYSTEM_PROMPT",
     "SPIRIT_COURT_MERCHANT_HOME_COURT",
+    "VendorDescriptor",
     "_apply_anomalous_shop_overlays",
     "_apply_world_event_shop_multiplier",
     "_build_folklore_catalog_shop_stock",
@@ -138,6 +150,9 @@ __all__ = [
     "mark_vault_requisition_claimed",
     "merchant_prompt_note",
     "namegen",
+    "resolve_nearby_district_shops",
+    "resolve_node_vendors",
+    "resolve_venue_commerce_tier",
     "reveal_hidden_node_from_rumor",
     "scenario_data",
     "sell_bonus_price",
