@@ -3213,7 +3213,7 @@ async def merchant_haggle(req: MerchantHaggleRequest, request: Request = None):
                     {
                         "merchant_types": list(vendor.merchant_types),
                         "commerce_tier": vendor.commerce_tier,
-                        "restock_day": int((shop_row or {}).get("restock_day") or cur_day),
+                        "restock_day": int((shop_row or {}).get("restock_day") or 0),
                         "haggle_attempts": int(h_res["haggle_attempts"]),
                         "haggle_discount_pct": int(h_res["haggle_discount_pct"]),
                         "haggle_locked_today": bool(h_res["haggle_locked_today"]),
