@@ -187,7 +187,6 @@ async def _make_ws_stream_controls(
     session_id: int,
     user_id: int,
     safe_action: dict,
-    mode: str,
     *,
     in_flight_entry: dict[str, Any] | None = None,
     eager_start: bool = True,
@@ -208,7 +207,7 @@ async def _make_ws_stream_controls(
                 "field": active_chunk_field,
             })
 
-    if eager_start and mode != "sync":
+    if eager_start:
         started_streaming = True
         await manager.broadcast(session_id, {
             "type": "STREAM_START",

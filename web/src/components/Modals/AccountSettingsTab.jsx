@@ -403,7 +403,7 @@ const AccountSettingsTab = ({
                 {t('account.display_name_title', 'Display Name')}
               </h3>
               <p className="text-[11px] text-gray-400 mt-0.5">
-                {t('account.display_name_desc', 'Shown to other players in co-op parties and public lobbies.')}
+                {t('account.display_name_desc', 'Shown on your profile and exported chronicles.')}
               </p>
             </div>
             <form onSubmit={handleProfileSubmit} className="flex gap-2">

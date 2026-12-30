@@ -9,13 +9,13 @@ Follow this checklist whenever Hikayat ships a version (`v4.7.0` -> `v4.7.1`, `v
 
 ---
 
-## 1. Choose the SemVer Bump (`releases/CHANGELOG.md`)
+## 1. Choose the Version Bump (`releases/CHANGELOG.md`)
 
-`releases/CHANGELOG.md` defines the project's product-adapted SemVer rules:
+Hikayat uses **pre-1.0 Semantic Versioning (`0.Y.Z`)** starting from `v0.5.1` (treating legacy `v5.0.0` as the `0.5.0` baseline; historical `v1.0.0`–`v5.0.0` releases remain preserved in `releases/CHANGELOG.md`):
 
-- **MAJOR (`X.0.0`)**: core simulation/gameplay paradigm shifts, major architecture/platform overhauls, breaking save/config/API/interface changes.
-- **MINOR (`X.Y.0`)**: new gameplay systems, content/quest/localization frameworks, significant deterministic/dev-ops capabilities.
-- **PATCH (`X.Y.Z`)**: bug fixes, regression patches, perf/N+1/concurrency hardening, LLM prompt/sanitizer tuning, translation fixes, UI polish with no new gameplay system.
+- **`1.0.0` (Feature-Complete)**: reserved exclusively for when Hikayat is considered feature-complete (standard `MAJOR.MINOR.PATCH` SemVer applies from `1.0.0` onward).
+- **`0.Y.0` (Pre-1.0 Milestone)**: major simulation/gameplay paradigm shifts, architectural overhauls, breaking API/save/interface changes, or multi-pillar feature eras prior to `1.0.0`.
+- **`0.Y.Z` (Pre-1.0 Iterative)**: new gameplay systems within the current era, targeted overhauls, content/localization expansions, UI/UX refinements, perf/concurrency hardening, and bug fixes.
 
 ## 2. Synchronize Version Strings
 

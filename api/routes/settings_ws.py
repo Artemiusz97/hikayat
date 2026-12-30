@@ -21,7 +21,6 @@ from mechanics.narrative.quests.festival_bounties import (
     sync_seasonal_apex_contract_for_session,
 )
 from mechanics.system.calendar_context import resolve_session_seasonal_mechanics_context
-from mechanics.system.text_bounds import PARTY_CHAT_MAX
 from mechanics.world.calendar import (
     SEASONS,
     SPIRIT_REALM_ID,
@@ -37,18 +36,11 @@ from ..deps import (
     distributed_session_lock,
     logger,
     manager,
-    strip_personal_calendar_from_session,
     SettingsUpdateRequest,
     DebugUpdateRequest,
 )
 
 router = APIRouter()
-
-
-def _is_multiplayer_session(sess: dict[str, Any] | None) -> bool:
-    if not isinstance(sess, dict):
-        return False
-    return int(sess.get("capacity") or 1) > 1 or str(sess.get("mode") or "solo").strip().lower() != "solo"
 
 
 def _is_session_in_temporal_stasis(session_id: int, sess: dict[str, Any]) -> bool:
@@ -148,21 +140,7 @@ async def _finalize_debug_session_update(
         read_only=True,
         **({"debug_reveal_all": True} if eff_dbg_reveal else {}),
     )
-    if _is_multiplayer_session(updated_raw):
-        ws_session = (
-            await adb(
-                enrich_session_for_client,
-                updated_raw,
-                user_id,
-                read_only=True,
-                include_personal_calendar=False,
-            )
-            if eff_dbg_reveal
-            else strip_personal_calendar_from_session(updated_session)
-        )
-    else:
-        ws_session = updated_session
-    await manager.broadcast(debug_sid, {"type": "SESSION_UPDATED", "session": ws_session})
+    await manager.broadcast(debug_sid, {"type": "SESSION_UPDATED", "session": updated_session})
     return updated_session
 
 
@@ -269,10 +247,7 @@ async def save_settings(user_id: int, req: SettingsUpdateRequest, request: Reque
                 await adb(db.save_user_settings, **save_kwargs)
                 active_sess = await adb(db.get_session, active_sid)
                 if isinstance(active_sess, dict):
-                    is_host_or_solo = (
-                        int(active_sess.get("capacity") or 1) <= 1
-                        or int(active_sess.get("host_user_id") or 0) == int(user_id)
-                    )
+                    is_host_or_solo = int(active_sess.get("host_user_id") or 0) in (0, int(user_id))
                     if is_host_or_solo:
                         invalidate_examine_cache(active_sid)
                     raw_settings = await adb(db.get_settings, user_id) if is_dbg_op else {}
@@ -285,23 +260,9 @@ async def save_settings(user_id: int, req: SettingsUpdateRequest, request: Reque
                         **({"debug_reveal_all": True} if is_dbg_reveal else {}),
                     )
                     if is_host_or_solo:
-                        if _is_multiplayer_session(active_sess):
-                            ws_sess = (
-                                await adb(
-                                    enrich_session_for_client,
-                                    dict(active_sess),
-                                    user_id,
-                                    read_only=True,
-                                    include_personal_calendar=False,
-                                )
-                                if is_dbg_reveal
-                                else strip_personal_calendar_from_session(enriched_sess)
-                            )
-                        else:
-                            ws_sess = enriched_sess
                         await manager.broadcast(
                             active_sid,
-                            {"type": "SESSION_UPDATED", "session": ws_sess},
+                            {"type": "SESSION_UPDATED", "session": enriched_sess},
                         )
         else:
             await adb(db.save_user_settings, **save_kwargs)
@@ -679,6 +640,7 @@ async def save_debug_settings(user_id: int, req: DebugUpdateRequest, request: Re
                             merchant = {}
                     else:
                         merchant = {}
+                    db.invalidate_session_shop_stocks(debug_sid, clear_buyback=True, reset_haggle=True)
                     merchant["festival_shop_sig"] = ""
                     merchant["restock_day"] = 0
                     merchant.pop("last_restock_day", None)
@@ -789,20 +751,6 @@ async def websocket_session(websocket: WebSocket, session_id: int, user_id: int 
         return
     await manager.connect(session_id, verified_uid, websocket)
     try:
-        # Close TOCTOU gap if the host kicked this member during websocket.accept()
-        await verify_session_participant(websocket, session_id, verified_uid)
-    except HTTPException:
-        manager.disconnect(session_id, websocket)
-        try:
-            await websocket.close(code=4003)
-        except Exception:
-            pass
-        try:
-            await manager.broadcast_presence(session_id)
-        except Exception:
-            pass
-        return
-    try:
         while True:
             try:
                 data = await websocket.receive_json()
@@ -813,50 +761,8 @@ async def websocket_session(websocket: WebSocket, session_id: int, user_id: int 
             msg_type = data.get("type")
             if msg_type == "PING":
                 await manager.send_personal(session_id, websocket, {"type": "PONG"})
-            elif msg_type == "CHAT":
-                raw_msg = str(data.get("message") or "").replace("\r\n", "\n").replace("\r", "\n")
-                trimmed_msg = raw_msg.strip()
-                if not trimmed_msg:
-                    continue
-                if len(trimmed_msg) > PARTY_CHAT_MAX:
-                    await manager.send_personal(
-                        session_id,
-                        websocket,
-                        {
-                            "type": "ERROR",
-                            "code": "MESSAGE_TOO_LONG",
-                            "max_length": PARTY_CHAT_MAX,
-                        },
-                    )
-                    continue
-                char_row = await adb(db.get_character, verified_uid, session_id=session_id)
-                if not char_row:
-                    fb_char = await adb(db.get_character, verified_uid)
-                    if fb_char:
-                        bound_sid = int(fb_char.get("active_session_id") or 0)
-                        if not bound_sid or bound_sid == int(session_id):
-                            char_row = fb_char
-                elif int(char_row.get("active_session_id") or 0) not in (0, int(session_id)):
-                    sess_meta = await adb(db.get_session_meta, session_id)
-                    if int((sess_meta or {}).get("character_id") or 0) != int(char_row.get("id") or 0):
-                        char_row = None
-                sender_name = (char_row.get("name") if isinstance(char_row, dict) else None) or f"User {verified_uid}"
-                await manager.broadcast(session_id, {
-                    "type": "CHAT_MESSAGE",
-                    "user_id": verified_uid,
-                    "sender": sender_name,
-                    "message": trimmed_msg,
-                })
     except WebSocketDisconnect:
         manager.disconnect(session_id, websocket)
-        try:
-            await manager.broadcast_presence(session_id)
-        except Exception:
-            pass
     except Exception as e:
         logger.error(f"WebSocket error: {e}")
         manager.disconnect(session_id, websocket)
-        try:
-            await manager.broadcast_presence(session_id)
-        except Exception:
-            pass

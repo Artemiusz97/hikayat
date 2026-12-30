@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 import re
-from typing import Any, List
+from typing import Any, List, Sequence
 
 import db
 from db import STAT_COLUMN
@@ -199,6 +199,32 @@ _SERVER_STAMPED_EXTRA_CHOICE_KEYS = (
     "fogged_residence_npc",
     "suite_fee",
     "create_alcove_spec",
+    "_auto_injected_bystander",
+    "_realm_portal",
+    "_demoted_repeat",
+    "_anomalous_approved_recruit",
+    "_secret_privacy_context",
+    "cast_mode",
+    "imbue_element",
+    "item_id",
+    "tactical_tags",
+    "disabled",
+    "locked_by_restraint",
+    "auto_hit",
+    "action_priority",
+    "can_afford",
+    "is_ultimate",
+    "pip_cost",
+    "cast_mode_locked",
+    "weakness_coverage",
+    "relic_harmony",
+    "resonance_active",
+    "grants_cover",
+    "cover_bonus",
+    "cover_tier",
+    "is_break_free",
+    "is_taboo_exploit",
+    "_combat_deck_card",
 )
 
 
@@ -875,6 +901,24 @@ def _is_generic_companion_speak_choice(
     return False
 
 
+_CJK_CHAR_RE = re.compile(
+    r"[\u3000-\u303f\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]"
+)
+
+
+def _name_appears_in_label(token_low: str, label_low: str) -> bool:
+    """Match an NPC name or unique token inside a choice label across Latin and CJK scripts."""
+    if not token_low or not label_low:
+        return False
+    if _CJK_CHAR_RE.search(token_low):
+        return token_low in label_low
+    if _CJK_CHAR_RE.search(label_low):
+        return bool(
+            re.search(rf"(?<![a-z0-9]){re.escape(token_low)}(?![a-z0-9])", label_low)
+        )
+    return bool(re.search(rf"\b{re.escape(token_low)}\b", label_low))
+
+
 def _normalize_and_inject_open_hub_choices(
     cleaned: list[dict],
     *,
@@ -886,10 +930,10 @@ def _normalize_and_inject_open_hub_choices(
     session_id: int | None,
     session: dict | None = None,
     is_active_intimate: bool = False,
+    exited_partners: Sequence[str] | None = None,
 ) -> list[dict]:
     """Open Hub Free-Action Normalizer + present-NPC Speak auto-injector."""
     from mechanics.narrative.scene.intent import IntentContext
-    from mechanics.world.waypoints.matching import get_story_quest_climax_location
 
     npc_names = [game_engine._get_npc_name(n) for n in (current_npcs or []) if n]
     ctx_hub = IntentContext(
@@ -906,6 +950,23 @@ def _normalize_and_inject_open_hub_choices(
                 lbl, default_stat="CHA", default_dc=6, char=char
             )
 
+    active_partner_lows = {
+        str(p).strip().lower() for p in (partners_list or ()) if str(p or "").strip()
+    }
+    exited_lows = {
+        str(p).strip().lower() for p in (exited_partners or ()) if str(p or "").strip()
+    } - active_partner_lows
+    if exited_lows:
+        cleaned = [
+            c
+            for c in cleaned
+            if not (
+                isinstance(c, dict)
+                and c.get("_auto_injected_bystander")
+                and str(c.get("target_npc") or "").strip().lower() in exited_lows
+            )
+        ]
+
     cleaned = [c for c in cleaned if not (isinstance(c, dict) and c.get("_companion_speak_choice"))]
     companion_names, sess_lang = _resolve_eligible_party_companions(
         cleaned,
@@ -916,6 +977,10 @@ def _normalize_and_inject_open_hub_choices(
         session=session,
         is_active_intimate=is_active_intimate,
     )
+    if exited_lows:
+        companion_names = [
+            nm for nm in companion_names if str(nm or "").strip().lower() not in exited_lows
+        ]
     companion_lows = {nm.strip().lower() for nm in companion_names if nm}
     if companion_lows:
         cleaned = [
@@ -923,6 +988,26 @@ def _normalize_and_inject_open_hub_choices(
             for c in cleaned
             if not _is_generic_companion_speak_choice(c, companion_lows, companion_names)
         ]
+
+    import localization
+
+    _lang_key = (sess_lang or "en").lower().strip()[:2]
+    _loc_mod = localization.LOCALES.get(_lang_key, localization.LOCALES["en"])
+    _en_mod = localization.LOCALES["en"]
+    _loc_init_prefixes = tuple(
+        str(p or "").strip().lower()
+        for p in (
+            tuple(getattr(_loc_mod, "DIALOGUE_INIT_PREFIXES", ()) or ())
+            + tuple(getattr(_en_mod, "DIALOGUE_INIT_PREFIXES", ()) or ())
+        )
+        if str(p or "").strip()
+    )
+    _loc_tmpl_raw = str(getattr(_loc_mod, "SPEAK_WITH_NPC_TEMPLATE", "") or "").strip().lower()
+    _loc_tmpl_re = None
+    if "{name}" in _loc_tmpl_raw:
+        _t_pre, _t_post = _loc_tmpl_raw.split("{name}", 1)
+        if _t_pre or _t_post:
+            _loc_tmpl_re = re.compile(rf"^{re.escape(_t_pre)}.+{re.escape(_t_post)}")
 
     missing_npc_choices: list[dict] = []
     if current_npcs and isinstance(current_npcs, list):
@@ -953,7 +1038,7 @@ def _normalize_and_inject_open_hub_choices(
         all_active_npc_names = [nm for nm, _ in active_npcs]
         for n_name, n_role in active_npcs:
             n_low = n_name.lower()
-            if n_low in companion_lows:
+            if n_low in companion_lows or n_low in exited_lows:
                 continue
             unique_tokens = [
                 t.lower()
@@ -989,28 +1074,37 @@ def _normalize_and_inject_open_hub_choices(
                     c_intent = str(c_existing.get("intent") or "").lower()
                     name_matched = bool(
                         c_t_npc == n_low
-                        or re.search(rf"\b{re.escape(n_low)}\b", c_lbl_low)
-                        or any(re.search(rf"\b{re.escape(tok)}\b", c_lbl_low) for tok in unique_tokens)
+                        or _name_appears_in_label(n_low, c_lbl_low)
+                        or any(_name_appears_in_label(tok, c_lbl_low) for tok in unique_tokens)
                     )
                     if not name_matched:
                         continue
-                    has_social_verb = c_intent in ("dialogue_init", "dialogue_turn") or any(
-                        v in c_lbl_low
-                        for v in (
-                            "speak",
-                            "talk",
-                            "ask",
-                            "greet",
-                            "approach",
-                            "chat",
-                            "confront",
-                            "join",
-                            "call out",
-                            "introduce",
-                            "check on",
-                            "sit with",
-                            "wave to",
-                            "listen to",
+                    has_social_verb = (
+                        c_intent in ("dialogue_init", "dialogue_turn")
+                        or bool(_loc_tmpl_re and _loc_tmpl_re.search(c_lbl_low))
+                        or any(
+                            c_lbl_low.startswith(pfx)
+                            or bool(_CJK_CHAR_RE.search(pfx) and pfx in c_lbl_low)
+                            for pfx in _loc_init_prefixes
+                        )
+                        or any(
+                            v in c_lbl_low
+                            for v in (
+                                "speak",
+                                "talk",
+                                "ask",
+                                "greet",
+                                "approach",
+                                "chat",
+                                "confront",
+                                "join",
+                                "call out",
+                                "introduce",
+                                "check on",
+                                "sit with",
+                                "wave to",
+                                "listen to",
+                            )
                         )
                     )
                     if has_social_verb or c_t_npc == n_low:
@@ -1020,25 +1114,26 @@ def _normalize_and_inject_open_hub_choices(
                         already_represented = True
                         break
             if not already_represented:
-                role_suffix = f" ({n_role})" if n_role and len(n_name) + len(n_role) < 32 else ""
                 missing_npc_choices.append(
                     {
-                        "label": f"Speak with {n_name}{role_suffix}",
+                        "label": localization.format_speak_with_npc_label(
+                            n_name, role=n_role, language=sess_lang
+                        ),
                         "stat": "NONE",
                         "requirement": 0,
                         "mp_cost": 0,
                         "intent": "dialogue_init",
                         "target_npc": n_name,
                         "_npc_speak_choice": True,
+                        "_auto_injected_bystander": True,
+                        "_server_stamped": True,
                         "is_fallback": not bool(cleaned),
                     }
                 )
 
-    from localization import format_speak_with_companion_label
-
     companion_speak_choices = [
         {
-            "label": format_speak_with_companion_label(c_nm, language=sess_lang)
+            "label": localization.format_speak_with_companion_label(c_nm, language=sess_lang)
             or f"Speak with companion: {c_nm}",
             "stat": "NONE",
             "requirement": 0,
@@ -1052,84 +1147,7 @@ def _normalize_and_inject_open_hub_choices(
     ]
     injected_social_choices = missing_npc_choices + companion_speak_choices
     if injected_social_choices:
-        if len(cleaned) + len(injected_social_choices) > 5:
-            travel_choices = []
-            non_travel_choices = []
-            observe_choices = []
-            active_wp_leaves: set[str] = set()
-            if session_id:
-                try:
-                    raw_wp_locs: list[str] = []
-                    for wp_row in db.get_all_session_active_waypoints(session_id) or []:
-                        if isinstance(wp_row, dict) and wp_row.get("target_location"):
-                            raw_wp_locs.append(str(wp_row["target_location"]))
-                    _, climax_loc_tr = get_story_quest_climax_location(session_id)
-                    if climax_loc_tr:
-                        raw_wp_locs.append(str(climax_loc_tr))
-                    for r_loc in raw_wp_locs:
-                        for part in r_loc.replace("->", "➔").split("➔"):
-                            p_clean = part.strip().lower()
-                            if len(p_clean) >= 4 and p_clean not in ("main area", "area"):
-                                active_wp_leaves.add(p_clean)
-                except Exception:
-                    pass
-            for c in cleaned:
-                raw_l = c.get("label", "").lower()
-                if "observe your surroundings" in raw_l:
-                    observe_choices.append(c)
-                    continue
-                is_tr = any(
-                    k in raw_l
-                    for k in [
-                        "travel ",
-                        "head for ",
-                        "head to ",
-                        "head toward ",
-                        "leave the ",
-                        "slip through ",
-                    ]
-                )
-                if is_tr:
-                    travel_choices.append(c)
-                else:
-                    non_travel_choices.append(c)
-            protected_tr = []
-            other_tr = []
-            for tc in travel_choices:
-                tc_lbl = str(tc.get("label") or "").lower()
-                is_protected_tr = bool(
-                    tc.get("is_quest_action")
-                    or tc.get("is_story_quest")
-                    or tc.get("quest_id")
-                    or any(leaf in tc_lbl for leaf in active_wp_leaves)
-                )
-                if is_protected_tr:
-                    protected_tr.append(tc)
-                else:
-                    other_tr.append(tc)
-            travel_choices = protected_tr + other_tr[:2]
-            cleaned = non_travel_choices + travel_choices + observe_choices
-
-        if cleaned and (
-            any(
-                k in cleaned[0].get("label", "").lower()
-                for k in (
-                    "step through",
-                    "enter the",
-                    "breach the",
-                    "investigate the",
-                    "set out toward",
-                    "travel toward",
-                    "head toward",
-                    "journey toward",
-                    "scout deeper",
-                )
-            )
-            or cleaned[0].get("stat") in ("PER", "INT", "STR", "END", "AGI", "CHA", "LUK")
-        ):
-            cleaned = [cleaned[0]] + injected_social_choices + cleaned[1:]
-        else:
-            cleaned = injected_social_choices + cleaned
+        cleaned = cleaned + injected_social_choices
 
     if session_id:
         try:
@@ -1157,13 +1175,13 @@ def _normalize_and_inject_open_hub_choices(
                         str(po.get("target_realm_id") or ""),
                     )
                     if pk not in existing_p_keys:
-                        to_add_p.append(dict(po))
+                        po_copy = dict(po)
+                        po_copy["_realm_portal"] = True
+                        po_copy["_server_stamped"] = True
+                        to_add_p.append(po_copy)
                         existing_p_keys.add(pk)
                 if to_add_p:
-                    if len(cleaned) >= 1 and cleaned[0].get("stat") in ("PER", "INT", "STR", "END", "AGI", "CHA", "LUK"):
-                        cleaned = [cleaned[0]] + to_add_p + cleaned[1:]
-                    else:
-                        cleaned = to_add_p + cleaned
+                    cleaned = cleaned + to_add_p
         except Exception:
             pass
 
@@ -1217,7 +1235,7 @@ def _prune_absent_completed_and_unowned(
             str(dp or "").strip().lower() for dp in (partners_list or []) if str(dp or "").strip()
         }
         try:
-            all_session_contacts = db.get_contacts(session_id)
+            all_session_contacts = db.get_contacts(session_id, resolve_relations=False, ensure_scene=False)
         except Exception:
             all_session_contacts = []
         all_choice_peer_names = list(present_full_names) + [
@@ -1740,6 +1758,7 @@ def _finalize_post_enrichment_filters(
     is_non_combat: bool,
     intimate_ctx: dict,
     session: dict | None = None,
+    is_combat_deck_batch: bool = False,
 ) -> list[dict]:
     """Sleep gating, quest waypoint tagging, universal intent stamping, replenishment, and stealth pruning."""
     from mechanics.narrative.scene.choice_generator import (
@@ -1779,7 +1798,7 @@ def _finalize_post_enrichment_filters(
     ]
 
     # 8. Nighttime / Bedtime Sleep Action Gating & Auto-Injection
-    if session_id and not partners_list:
+    if session_id and not partners_list and not is_combat_deck_batch:
         try:
             _, curr_min, _ = db.get_session_time(session_id)
             sleep_ctx = get_location_sleep_context(location, scenario=scenario, session_id=session_id)
@@ -1816,7 +1835,7 @@ def _finalize_post_enrichment_filters(
             pass
 
     # 8.5. Dynamic Quest Waypoint Metadata Tagging
-    if session_id and location and cleaned and not is_active_intimate:
+    if session_id and location and cleaned and not is_active_intimate and not is_combat_deck_batch:
         try:
             tagged = tag_and_enrich_quest_choices(
                 cleaned,
@@ -1952,7 +1971,7 @@ def _finalize_post_enrichment_filters(
     needs_replenishment = (
         (len(substantive_now) < min(3, target_sub_cap)) if in_dlg else (len(cleaned) < 4)
     )
-    if needs_replenishment:
+    if needs_replenishment and not is_combat_deck_batch:
         existing_labels = {str(c.get("label", "")).strip().lower() for c in cleaned}
         if partners_list:
             primary_partner = partners_list[0]
@@ -2077,127 +2096,128 @@ def _finalize_post_enrichment_filters(
             pass
 
     # Prune unwarranted stealth choices and locked-out failed stealth choices
-    sess_st_check = (
-        dict(session)
-        if isinstance(session, dict)
-        else (
-            db.get_session(session_id)
-            if session_id
-            else {"scenario": scenario, "current_location": location}
+    if not is_combat_deck_batch:
+        sess_st_check = (
+            dict(session)
+            if isinstance(session, dict)
+            else (
+                db.get_session(session_id)
+                if session_id
+                else {"scenario": scenario, "current_location": location}
+            )
         )
-    )
-    if isinstance(sess_st_check, dict):
-        sess_st_check = dict(sess_st_check)
-        if location:
-            sess_st_check["current_location"] = location
-        if scenario:
-            sess_st_check["scenario"] = scenario
-    st_warranted_ctx = False
-    try:
-        st_warranted_ctx = bool(is_stealth_context_warranted(sess_st_check))
-        st_warranted = st_warranted_ctx or bool(any_actor_hidden(sess_st_check))
-        filtered_st: list[dict] = []
-        for c in cleaned:
-            if not isinstance(c, dict):
-                continue
-            c_lbl = str(c.get("label") or "")
-            c_lbl_low = c_lbl.lower()
-            if is_stealth_choice_locked_out(sess_st_check, label=c_lbl):
-                continue
-            _stage_st_chk = sess_st_check.get("scene_stage_state") if isinstance(sess_st_check, dict) and isinstance(sess_st_check.get("scene_stage_state"), dict) else {}
-            _has_active_barrier = bool(
-                isinstance(_stage_st_chk.get("active_threshold_barrier"), dict)
-                and (_stage_st_chk["active_threshold_barrier"].get("barrier_node_id") or _stage_st_chk["active_threshold_barrier"].get("label"))
-            )
-            is_barrier_c = bool(
-                c.get("_priority_slot")
-                or c.get("_stealth_injected")
-                or c.get("is_phase2_choice")
-                or _has_active_barrier
-                or "outside the locked entrance" in str(location or "").lower()
-            )
-            if not st_warranted and not is_barrier_c:
-                if c.get("is_quest_action"):
-                    if any(
-                        tag in c_lbl_low
-                        for tag in (
-                            "[stealth & infiltration]",
-                            "[diversion & stealth]",
-                            "[careful bypass]",
-                        )
-                    ):
-                        new_lbl = re.sub(
-                            r"\[(stealth & infiltration|diversion & stealth|careful bypass)\]",
-                            "[Methodical Survey]",
-                            c_lbl,
-                            flags=re.IGNORECASE,
-                        )
-                        new_lbl = re.sub(
-                            r"\bslip past the sentries and\b",
-                            "carefully inspect the area to",
-                            new_lbl,
-                            flags=re.IGNORECASE,
-                        )
-                        new_lbl = re.sub(
-                            r"\busing stealth and careful footing\b",
-                            "with careful observation",
-                            new_lbl,
-                            flags=re.IGNORECASE,
-                        )
-                        c["label"] = new_lbl
-                        c["stat"] = "PER"
-                        c["approach"] = "direct"
-                        c["is_stealth"] = False
-                        c.pop("stance", None)
-                else:
-                    is_unwarranted_stealth_c = bool(
-                        str(c.get("intent") or "").lower() in ("stealth_covert", "stealth")
-                        or str(c.get("action_category") or "").lower() == "stealth"
-                        or bool(c.get("is_stealth"))
-                        or c.get("stance") == "stealth"
-                        or any(
-                            kw in c_lbl_low
-                            for kw in (
-                                "shadow step",
-                                "[stealth",
+        if isinstance(sess_st_check, dict):
+            sess_st_check = dict(sess_st_check)
+            if location:
+                sess_st_check["current_location"] = location
+            if scenario:
+                sess_st_check["scenario"] = scenario
+        st_warranted_ctx = False
+        try:
+            st_warranted_ctx = bool(is_stealth_context_warranted(sess_st_check))
+            st_warranted = st_warranted_ctx or bool(any_actor_hidden(sess_st_check))
+            filtered_st: list[dict] = []
+            for c in cleaned:
+                if not isinstance(c, dict):
+                    continue
+                c_lbl = str(c.get("label") or "")
+                c_lbl_low = c_lbl.lower()
+                if is_stealth_choice_locked_out(sess_st_check, label=c_lbl):
+                    continue
+                _stage_st_chk = sess_st_check.get("scene_stage_state") if isinstance(sess_st_check, dict) and isinstance(sess_st_check.get("scene_stage_state"), dict) else {}
+                _has_active_barrier = bool(
+                    isinstance(_stage_st_chk.get("active_threshold_barrier"), dict)
+                    and (_stage_st_chk["active_threshold_barrier"].get("barrier_node_id") or _stage_st_chk["active_threshold_barrier"].get("label"))
+                )
+                is_barrier_c = bool(
+                    c.get("_priority_slot")
+                    or c.get("_stealth_injected")
+                    or c.get("is_phase2_choice")
+                    or _has_active_barrier
+                    or "outside the locked entrance" in str(location or "").lower()
+                )
+                if not st_warranted and not is_barrier_c:
+                    if c.get("is_quest_action"):
+                        if any(
+                            tag in c_lbl_low
+                            for tag in (
+                                "[stealth & infiltration]",
                                 "[diversion & stealth]",
-                                "sneak past",
-                                "sneak into",
-                                "sneak through",
-                                "creep past",
-                                "creep through",
-                                "infiltrate ",
-                                "pickpocket ",
-                                "silent takedown",
-                                "lockpick ",
-                                "pick the lock",
-                                "slip past the sentr",
-                                "slip past the guard",
+                                "[careful bypass]",
+                            )
+                        ):
+                            new_lbl = re.sub(
+                                r"\[(stealth & infiltration|diversion & stealth|careful bypass)\]",
+                                "[Methodical Survey]",
+                                c_lbl,
+                                flags=re.IGNORECASE,
+                            )
+                            new_lbl = re.sub(
+                                r"\bslip past the sentries and\b",
+                                "carefully inspect the area to",
+                                new_lbl,
+                                flags=re.IGNORECASE,
+                            )
+                            new_lbl = re.sub(
+                                r"\busing stealth and careful footing\b",
+                                "with careful observation",
+                                new_lbl,
+                                flags=re.IGNORECASE,
+                            )
+                            c["label"] = new_lbl
+                            c["stat"] = "PER"
+                            c["approach"] = "direct"
+                            c["is_stealth"] = False
+                            c.pop("stance", None)
+                    else:
+                        is_unwarranted_stealth_c = bool(
+                            str(c.get("intent") or "").lower() in ("stealth_covert", "stealth")
+                            or str(c.get("action_category") or "").lower() == "stealth"
+                            or bool(c.get("is_stealth"))
+                            or c.get("stance") == "stealth"
+                            or any(
+                                kw in c_lbl_low
+                                for kw in (
+                                    "shadow step",
+                                    "[stealth",
+                                    "[diversion & stealth]",
+                                    "sneak past",
+                                    "sneak into",
+                                    "sneak through",
+                                    "creep past",
+                                    "creep through",
+                                    "infiltrate ",
+                                    "pickpocket ",
+                                    "silent takedown",
+                                    "lockpick ",
+                                    "pick the lock",
+                                    "slip past the sentr",
+                                    "slip past the guard",
+                                )
                             )
                         )
-                    )
-                    if is_unwarranted_stealth_c:
-                        continue
-            filtered_st.append(c)
-        if filtered_st or not cleaned:
-            cleaned = filtered_st
-    except Exception:
-        pass
+                        if is_unwarranted_stealth_c:
+                            continue
+                filtered_st.append(c)
+            if filtered_st or not cleaned:
+                cleaned = filtered_st
+        except Exception:
+            pass
 
-    try:
-        cleaned = _inject_context_gated_tactical_cover_choice(
-            cleaned,
-            sess_st_check=sess_st_check,
-            scenario=scenario,
-            location=location,
-            char=char,
-            session_id=session_id,
-            intimate_ctx=intimate_ctx,
-            is_stealth_warranted=st_warranted_ctx,
-            in_dialogue=bool(partners_list),
-        )
-    except Exception:
-        pass
+        try:
+            cleaned = _inject_context_gated_tactical_cover_choice(
+                cleaned,
+                sess_st_check=sess_st_check,
+                scenario=scenario,
+                location=location,
+                char=char,
+                session_id=session_id,
+                intimate_ctx=intimate_ctx,
+                is_stealth_warranted=st_warranted_ctx,
+                in_dialogue=bool(partners_list),
+            )
+        except Exception:
+            pass
 
     return cleaned
 
@@ -2216,6 +2236,7 @@ def clean_choices_impl(
     session_id: int = None,
     departed_npcs: list = None,
     session: dict = None,
+    exited_partners: Sequence[str] | None = None,
 ) -> list:
     if choices is _UNSET:
         choices = cls if isinstance(cls, list) else []
@@ -2315,6 +2336,9 @@ def clean_choices_impl(
         session=session,
     )
 
+    _is_combat_deck_batch = bool(cleaned) and all(
+        isinstance(c, dict) and c.get("_combat_deck_card") for c in cleaned
+    )
     if (cleaned or intimate_ctx["is_active_intimate"]) and partners_list:
         cleaned = _filter_and_enrich_dialogue_choices(
             cleaned,
@@ -2329,7 +2353,7 @@ def clean_choices_impl(
             is_non_combat=is_non_combat,
             raw_choices_empty=raw_choices_empty,
         )
-    else:
+    elif not _is_combat_deck_batch:
         cleaned = _normalize_and_inject_open_hub_choices(
             cleaned,
             scenario=scenario,
@@ -2340,6 +2364,7 @@ def clean_choices_impl(
             session_id=session_id,
             session=session,
             is_active_intimate=bool(intimate_ctx["is_active_intimate"]),
+            exited_partners=exited_partners,
         )
 
     cleaned = _prune_absent_completed_and_unowned(
@@ -2364,6 +2389,7 @@ def clean_choices_impl(
         is_non_combat=is_non_combat,
         intimate_ctx=intimate_ctx,
         session=session,
+        is_combat_deck_batch=_is_combat_deck_batch,
     )
     _phys_for_guard = (
         (intimate_ctx.get("phys_st") if isinstance(intimate_ctx, dict) else None)
@@ -2401,6 +2427,7 @@ def sanitize_and_diversify_choices(
     session_id: int = None,
     departed_npcs: list = None,
     session: dict = None,
+    exited_partners: Sequence[str] | None = None,
 ) -> list:
     """Framework-agnostic entrypoint for cleaning and diversifying scene choices."""
     _eff_sid = session_id or (session.get("id") if isinstance(session, dict) else None)
@@ -2416,4 +2443,5 @@ def sanitize_and_diversify_choices(
             session_id=session_id,
             departed_npcs=departed_npcs,
             session=session,
+            exited_partners=exited_partners,
         )

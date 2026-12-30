@@ -84,16 +84,16 @@ async def start_adventure(
             raise ValueError(f"Invalid campaign slot (must be 1–{MAX_ACTIVE_SESSION_SLOTS}).")
     existing_in_slot = await adb(db.get_character_session_in_slot, char["id"], target_slot)
 
-    eff_mode = (mode or "solo").lower()
-    if eff_mode == "multi":
-        eff_mode = "turn"
-    if eff_mode not in ["solo", "turn", "sync"]:
-        eff_mode = "solo"
+    del mode, capacity, is_public
+    from game_engine.prompts.narration_contract import resolve_style_and_pacing
 
     user_settings = await adb(db.get_user_settings, canonical_id)
-    verbosity = user_settings.get("verbosity", "vivid")
-    narrative_pacing = user_settings.get("narrative_pacing", "balanced")
-    dialogue_mode = user_settings.get("dialogue_mode", "adaptive")
+    verbosity, narrative_pacing, dialogue_mode = resolve_style_and_pacing(
+        user_settings,
+        verbosity=user_settings.get("verbosity", "normal"),
+        narrative_pacing=user_settings.get("narrative_pacing", "adaptive"),
+        dialogue_mode=user_settings.get("dialogue_mode", "natural"),
+    )
     image_gen_enabled = user_settings.get("image_gen_enabled", 0)
     show_percentages = user_settings.get("show_percentages", 1)
     language = user_settings.get("narration_language") or user_settings.get("language", "en")
@@ -342,11 +342,8 @@ async def start_adventure(
             else None
         )
 
-        default_cap = 1 if eff_mode == "solo" else max(2, capacity or 4)
         session_id = await adb(
             db.create_session,
-            mode=eff_mode,
-            capacity=default_cap if eff_mode != "solo" else (capacity or 1),
             host_user_id=canonical_id,
             scenario=scenario_key,
             verbosity=verbosity,
@@ -360,14 +357,12 @@ async def start_adventure(
             narrative_pacing=narrative_pacing,
             show_enemy_hp=int(user_settings.get("show_enemy_hp", 1)),
             show_enemy_intent=int(user_settings.get("show_enemy_intent", 1)),
-            is_public=1 if (is_public and eff_mode != "solo") else 0,
             season_length=season_length,
             seasonal_mechanics_intensity=user_settings.get("seasonal_mechanics_intensity", "balanced"),
             calendar_anchor=cal_anchor,
         )
 
-        await adb(db.add_session_member, session_id, canonical_id)
-        await adb(db.set_session_active, session_id, [canonical_id])
+        await adb(db.set_session_active, session_id)
 
         clean_hook_id = str(starting_hook_id or "").strip()[:80]
         clean_hook_low = clean_hook_id.lower()

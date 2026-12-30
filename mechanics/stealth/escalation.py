@@ -244,6 +244,29 @@ def inject_covert_exploration_choices(
     """
     if not isinstance(session, dict):
         return choices
+    _raw_dps = session.get("dialogue_partners")
+    _raw_dp = session.get("dialogue_partner")
+    _has_active_dlg = bool(
+        (
+            isinstance(_raw_dps, (list, tuple))
+            and any(
+                str(p or "").strip() and str(p or "").strip().lower() != "none"
+                for p in _raw_dps
+            )
+        )
+        or (
+            isinstance(_raw_dps, str)
+            and _raw_dps.strip()
+            and _raw_dps.strip().lower() != "none"
+        )
+        or (
+            isinstance(_raw_dp, str)
+            and _raw_dp.strip()
+            and _raw_dp.strip().lower() != "none"
+        )
+    )
+    if _has_active_dlg:
+        return choices
     actor_is_hidden = any_actor_hidden(session) or (user_id is not None and is_actor_hidden(session, int(user_id)))
     if not actor_is_hidden:
         return choices
@@ -310,16 +333,23 @@ def inject_covert_exploration_choices(
     if not covert_additions:
         return base
 
-    # Keep FREE utility actions (Pickup, Redress, Put down) anchored at the tail
-    utility_free = [c for c in base if str(c.get("stat") or "").upper() == "FREE"]
-    core_base = [c for c in base if c not in utility_free]
-    pinned = [c for c in core_base if c.get("is_quest_action") or c.get("is_climax_action") or c.get("_priority_slot")]
-    regular = [c for c in core_base if c not in pinned]
-
-    selected_covert = covert_additions[:3]
-    budget_for_regular = max(1, max_total - len(pinned) - len(selected_covert))
-    merged_core = (pinned + regular[:budget_for_regular] + selected_covert)[:max_total]
-    return merged_core + utility_free
+    # Partition into core, trailing bystanders, and trailing FREE/redress utilities (no max_total truncation)
+    trailing_free = [
+        c
+        for c in base
+        if str(c.get("stat") or "").upper() == "FREE"
+        or str(c.get("sub_intent") or "").lower() == "redress"
+    ]
+    trailing_bystanders = [
+        c
+        for c in base
+        if c not in trailing_free
+        and (c.get("_auto_injected_bystander") or c.get("_companion_speak_choice"))
+    ]
+    core_base = [
+        c for c in base if c not in trailing_free and c not in trailing_bystanders
+    ]
+    return core_base + covert_additions[:3] + trailing_bystanders + trailing_free
 
 
 def sync_stealth_choices_for_toggle(

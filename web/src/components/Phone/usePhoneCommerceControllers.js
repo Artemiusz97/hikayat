@@ -144,12 +144,13 @@ export function usePhoneCommerceControllers({
     };
   }, [isOpen, isShopApp, commsOffline, storeMode, session?.id, user?.user_id, seasonalShopRefreshKey, shopReloadNonce]);
 
-  const handleBuyDeliveryItem = async (item) => {
+  const handleBuyDeliveryItem = async (item, quantity = 1) => {
     const reqSid = session?.id;
     const reqStoreMode = storeMode;
     const reqSeq = shopSeqRef.current;
-    if (!reqSid || !user?.user_id || buyingItem) return;
-    setBuyingItem(item.name);
+    const qty = Math.max(1, Math.min(20, Number(quantity) || 1));
+    if (!reqSid || !user?.user_id || buyingItem || !item) return;
+    setBuyingItem(item.item_uid || item.name);
     setShopFeedback(null);
     try {
       const data = await apiCall('/api/merchant/buy', {
@@ -159,6 +160,8 @@ export function usePhoneCommerceControllers({
           user_id: user.user_id,
           session_id: reqSid,
           item_name: item.name,
+          ...(item.item_uid ? { item_uid: item.item_uid } : {}),
+          quantity: qty,
           is_phone_shop: true,
           store_mode: reqStoreMode,
         }),
@@ -168,7 +171,12 @@ export function usePhoneCommerceControllers({
         onSessionPatchRef.current?.(data);
       }
       if (storeModeRef.current === reqStoreMode) {
-        setShopFeedback({ type: 'ok', text: data.message || `Ordered ${item.name}!` });
+        setShopFeedback({
+          type: 'ok',
+          text:
+            data.message ||
+            (qty > 1 ? `Ordered ${qty}× ${item.name}!` : `Ordered ${item.name}!`),
+        });
         if (shopSeqRef.current === reqSeq) {
           setShopData((prev) =>
             prev

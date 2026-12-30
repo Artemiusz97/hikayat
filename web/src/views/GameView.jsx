@@ -5,9 +5,7 @@ import {
   Bookmark,
   BookOpen,
   BookUser,
-  Check,
   ChevronDown,
-  DoorOpen,
   FlagOff,
   Flame,
   Focus,
@@ -17,7 +15,6 @@ import {
   Package,
   ScrollText,
   Search,
-  Share2,
   Sliders,
   User,
   Users,
@@ -64,7 +61,6 @@ import { useTabTurnNotification } from '../hooks/useTabTurnNotification';
 import { useUiPreferences } from '../theme/UiPreferencesProvider';
 import { useStreamingSelector } from '../context/StreamingContext';
 import { useGameViewUiState } from '../hooks/useGameViewUiState';
-import { useGameExports } from '../hooks/useGameExports';
 import { useGameTurnActions } from '../hooks/useGameTurnActions';
 import { buildProseEntityIndex } from '../utils/proseEntityLinker';
 import { resolveLocalizedDeviceName } from '../utils/phoneDevice';
@@ -80,7 +76,7 @@ import {
 import { extractTurnOutcomes } from '../utils/turnOutcomes';
 import { saveOfflineChronicle } from '../utils/offlineChronicleStore';
 import { sendBackgroundNotification } from '../utils/webNotifications';
-import { isAnomalousScenarioKey, isCoopSession, isValidSessionId } from '../utils/session';
+import { isAnomalousScenarioKey, isValidSessionId } from '../utils/session';
 import { resolveSceneNpcProfile } from '../utils/npcProfile';
 import {
   computeSeasonArrivalToastUpdate,
@@ -120,14 +116,6 @@ const GameView = ({
   cancellingTurn = false,
   streamingNarrative: streamingNarrativeProp = undefined,
   streamingState: streamingStateProp = undefined,
-  waitingForParty,
-  partyStatus,
-  partyChatMessages = [],
-  onlineUserIds = [],
-  sendPartyChat,
-  regenerateInviteCode = null,
-  kickPartyMember = null,
-  leaveCoopSession = null,
   submitAction,
   cancelTurn = null,
   exitToDashboard,
@@ -185,9 +173,6 @@ const GameView = ({
   const seasonToastTimerRef = useRef(null);
   const [speechState, setSpeechState] = useState(() => getSpeechState());
   const actionPanelRef = useRef(null);
-  const [lastSeenChatCount, setLastSeenChatCount] = useState(
-    () => partyChatMessages.length
-  );
 
   const activeSessionIdRef = useRef(session?.id ?? null);
   activeSessionIdRef.current = session?.id ?? null;
@@ -320,28 +305,17 @@ const GameView = ({
     user,
     t,
     processingTurn,
-    waitingForParty,
     isStreaming,
     isPhoneBlocking: ui.isPhoneBlocking,
     submitAction,
     retryGeneration,
     endSession,
-    leaveCoopSession,
     sidebarRefreshRef,
   });
   const { handleAction } = turnActions;
 
   const chronicleTapestry =
     codex?.campaignSpine?.chronicle_tapestry || session?.chronicle_tapestry || null;
-
-  const exports = useGameExports({
-    session,
-    character,
-    chronicleTapestry,
-    user,
-    exportIncludeArt: true,
-    setSavesModalOpen: ui.setSavesModalOpen,
-  });
 
   const speechSupported = isSpeechSupported();
   const narrationLang =
@@ -392,18 +366,10 @@ const GameView = ({
     stopSpeech();
   }, []);
 
-  const handleBecameMyTurn = useCallback(() => {
-    playSfx('coopTurn', {
-      eventId: `coop-turn:${session?.id ?? 's'}:${session?.turn_count ?? 0}:${session?.current_turn_index ?? 0}`,
-    });
-  }, [session?.id, session?.turn_count, session?.current_turn_index]);
-
   const tabNotificationCopy = useMemo(
     () => ({
       appTitle: t('nav.title', 'Hikayat'),
       turnReadyGeneric: t('notifications.turn_ready_generic', 'Your scene is ready'),
-      yourTurnGeneric: t('notifications.your_turn_generic', 'Your turn in co-op'),
-      coopUpdateGeneric: t('notifications.coop_update_generic', 'New activity in your co-op chronicle'),
     }),
     [t]
   );
@@ -413,13 +379,10 @@ const GameView = ({
     userId: user?.user_id,
     processingTurn,
     isStreaming,
-    waitingForParty,
     lastSyncTimestamp,
     readyTitle: t('tab_notify.turn_ready', '✦ Turn Ready — Hikayat'),
-    yourTurnTitle: t('tab_notify.your_turn', '✦ Your Turn! — Hikayat'),
     notificationsEnabled,
     notificationPreviews,
-    onBecameMyTurn: handleBecameMyTurn,
     notificationCopy: tabNotificationCopy,
   });
 
@@ -430,19 +393,6 @@ const GameView = ({
         : null,
     [ui.inspectedSceneNpc, session, codex]
   );
-
-  const isPartyTabVisible =
-    hud.leftPanel === 'utility' && ui.activeUtilityTab === 'party';
-
-  useEffect(() => {
-    if (isPartyTabVisible) {
-      setLastSeenChatCount(partyChatMessages.length);
-    }
-  }, [isPartyTabVisible, partyChatMessages.length]);
-
-  const unreadChatCount = isPartyTabVisible
-    ? 0
-    : Math.max(0, partyChatMessages.length - lastSeenChatCount);
 
   const handleCharacterImported = useCallback(async () => {
     await refreshCharacters?.();
@@ -508,9 +458,7 @@ const GameView = ({
   const knownWorldCount =
     (codex.lorebook?.entities || []).filter((e) => e.is_discovered !== false)
       .length || null;
-  const partyMembersCount =
-    (session?.party_members?.length || 0) + (session?.party_npcs?.length || 0);
-  const partyCapacity = Math.max(4, Number(session?.capacity || 4));
+  const companionsCount = session?.party_npcs?.length || 0;
 
   const isAnomalous = isAnomalousScenarioKey(session?.scenario);
   const hasAcademics = Boolean(session?.academics_hud?.is_active);
@@ -540,15 +488,10 @@ const GameView = ({
     },
     {
       id: 'party',
-      label: t('nav.party'),
+      label: t('party.companions', 'Companions'),
       icon: Users,
-      badge:
-        unreadChatCount > 0
-          ? unreadChatCount
-          : (session.party_members?.length || 1) +
-            (session.party_npcs?.length || 0),
-      headerBadge: `${partyMembersCount} / ${partyCapacity} ${t('party.members', 'Members')}`,
-      alert: unreadChatCount > 0,
+      badge: companionsCount || null,
+      headerBadge: `${companionsCount} / 2 ${t('party.companions', 'Companions')}`,
     },
     {
       id: 'inventory',
@@ -623,17 +566,9 @@ const GameView = ({
     (phone.appointments?.length || 0) + (phone.mediaGallery?.length || 0);
   const hasUtilityAlert = Boolean(
     character?.pending_stat_points ||
-      unreadChatCount > 0 ||
       (isAnomalous &&
         (session?.contracts_hud?.has_breach ||
           session?.contracts_hud?.available_count > 0))
-  );
-
-  const coopSession = isCoopSession(session);
-  const isCoopHost = Boolean(
-    user?.user_id != null &&
-      session?.host_user_id != null &&
-      String(session.host_user_id) === String(user.user_id)
   );
 
   const onTogglePhoneDockWithPref = useCallback(() => {
@@ -835,52 +770,6 @@ const GameView = ({
     t,
   ]);
 
-  const partyChatSeenRef = useRef({
-    sessionId: session?.id ?? null,
-    initialized: false,
-    ids: new Set(),
-  });
-  useEffect(() => {
-    const sid = session?.id ?? null;
-    if (partyChatSeenRef.current.sessionId !== sid) {
-      partyChatSeenRef.current = {
-        sessionId: sid,
-        initialized: false,
-        ids: new Set(),
-      };
-    }
-    const list = Array.isArray(partyChatMessages) ? partyChatMessages : [];
-    if (!partyChatSeenRef.current.initialized) {
-      partyChatSeenRef.current = {
-        sessionId: sid,
-        initialized: true,
-        ids: new Set(list.map((m) => m?.id).filter(Boolean)),
-      };
-      return;
-    }
-    for (const msg of list) {
-      if (!msg?.id || partyChatSeenRef.current.ids.has(msg.id)) continue;
-      partyChatSeenRef.current.ids.add(msg.id);
-      if (msg.user_id != null && String(msg.user_id) === String(user?.user_id)) continue;
-      playSfx('chatPing', { eventId: `chat:${sid}:${msg.id}` });
-      sendBackgroundNotification({
-        enabled: notificationsEnabled,
-        previewsEnabled: notificationPreviews,
-        title: t('nav.party', 'Party'),
-        genericBody: t('notifications.party_chat_generic', 'New party chat message'),
-        previewBody: msg.message ? `${msg.sender || 'Party'}: ${msg.message}` : '',
-        tag: `hikayat-chat-${sid}`,
-      });
-    }
-  }, [
-    session?.id,
-    partyChatMessages,
-    user?.user_id,
-    notificationsEnabled,
-    notificationPreviews,
-    t,
-  ]);
-
   const buildLatestEntrySig = (histList) => {
     if (!Array.isArray(histList) || histList.length === 0) return '';
     const last = histList[histList.length - 1];
@@ -927,7 +816,6 @@ const GameView = ({
     const prev = turnEventsRef.current;
     const resolvedNewTurn =
       !isNowBusy &&
-      !waitingForParty &&
       histLen > 0 &&
       currentEntrySig !== prev.lastEntrySig;
 
@@ -964,6 +852,8 @@ const GameView = ({
           playSfx('checkCritFail', { eventId: `check:${turnSig}` });
         } else if (theme.key === 'fail') {
           playSfx('checkFail', { eventId: `check:${turnSig}` });
+        } else if (theme.key === 'partial_success') {
+          playSfx('checkPyrrhicSuccess', { eventId: `check:${turnSig}` });
         } else if (theme.key === 'success') {
           playSfx('checkSuccess', { eventId: `check:${turnSig}` });
         }
@@ -991,7 +881,7 @@ const GameView = ({
     turnEventsRef.current = {
       sessionId: sid,
       histLen,
-      lastEntrySig: !isNowBusy && !waitingForParty ? currentEntrySig : prev.lastEntrySig,
+      lastEntrySig: !isNowBusy ? currentEntrySig : prev.lastEntrySig,
       wasBusy: isNowBusy,
     };
   }, [
@@ -999,7 +889,6 @@ const GameView = ({
     session?.history,
     processingTurn,
     isStreaming,
-    waitingForParty,
     lastSyncTimestamp,
     ttsAutoRead,
     speechSupported,
@@ -1026,7 +915,6 @@ const GameView = ({
   const isAnyModalOpen = Boolean(
     ui.isAnyUiModalOpen ||
       turnActions.endSessionConfirmOpen ||
-      turnActions.leaveCoopConfirmOpen ||
       turnActions.retryConfirmOpen
   );
   const hasDebugRevealInfo = Boolean(
@@ -1065,7 +953,6 @@ const GameView = ({
     enabled: Boolean(session) && hotkeysEnabled,
     isModalOpen: isAnyModalOpen,
     hasOverlayDrawerOpen: hud.leftPanel !== null || ui.mobileSheet !== null,
-    waitingForParty: Boolean(waitingForParty),
     isActionBusy: Boolean(turnActions.turnBusy || ui.isPhoneBlocking || isGameOver),
     isRetryBusy: Boolean(
       processingTurn || isStreaming || ui.isPhoneBlocking || turnActions.retryingBusy || !retryGeneration
@@ -1073,7 +960,6 @@ const GameView = ({
     onToggleCommandPalette: () => {
       if (
         turnActions.endSessionConfirmOpen ||
-        turnActions.leaveCoopConfirmOpen ||
         turnActions.retryConfirmOpen
       ) {
         return;
@@ -1098,17 +984,6 @@ const GameView = ({
   });
 
   const menuItems = [
-    {
-      id: 'share',
-      label: exports.headerCopied
-        ? t('coop.invite_copied', 'Invite Link Copied!')
-        : t('coop.copy_invite_link', 'Copy Invite Link'),
-      icon: exports.headerCopied ? Check : Share2,
-      onClick: exports.handleShareAdventure,
-      keepOpen: true,
-      active: exports.headerCopied,
-      hidden: !coopSession,
-    },
     {
       id: 'saves',
       label: t('nav.saves'),
@@ -1161,20 +1036,12 @@ const GameView = ({
       hidden: !exitToDashboard,
     },
     {
-      id: 'leave_coop',
-      label: t('coop.leave_coop', 'Leave Co-op Party'),
-      icon: DoorOpen,
-      onClick: () => turnActions.setLeaveCoopConfirmOpen(true),
-      tone: 'warn',
-      hidden: !(coopSession && leaveCoopSession),
-    },
-    {
       id: 'end',
       label: t('nav.end_adventure'),
       icon: FlagOff,
       onClick: () => turnActions.setEndSessionConfirmOpen(true),
       tone: 'warn',
-      hidden: !endSession || (coopSession && !isCoopHost),
+      hidden: !endSession,
     },
     {
       id: 'logout',
@@ -1199,7 +1066,6 @@ const GameView = ({
   const dockProps = {
     session,
     inCombat,
-    disabled: waitingForParty,
     processing: processingTurn,
     isStealthActive: turnActions.isStealthActive,
     selectedCombatTarget: turnActions.selectedCombatTarget,
@@ -1234,12 +1100,6 @@ const GameView = ({
     inCombat,
     isStreaming,
     processingTurn: turnActions.turnBusy,
-    onlineUserIds,
-    partyChatMessages,
-    sendPartyChat,
-    regenerateInviteCode,
-    kickPartyMember,
-    leaveCoopSession,
     allocateStatPoint,
     respecAttributes: handleRespecAttributes,
     refreshCharacter,
@@ -1392,8 +1252,6 @@ const GameView = ({
       processing={processingTurn}
       pendingAction={pendingAction}
       isStreaming={isStreaming}
-      waitingForParty={waitingForParty}
-      partyStatus={partyStatus}
       actionError={actionError || turnActions.stealthError}
       clearActionError={() => {
         turnActions.setStealthError(null);
@@ -1499,7 +1357,7 @@ const GameView = ({
                       name: resolvedSceneNpcProfile.npc?.name || ui.inspectedSceneNpc,
                       defaultValue: `${resolvedSceneNpcProfile.npc?.name || ui.inspectedSceneNpc} Profile`,
                     })}
-                    className="pointer-events-auto absolute top-[3.125rem] bottom-0 right-0 z-20 w-[clamp(21rem,24vw,26rem)] max-w-[calc(100%-1rem)] flex flex-col overflow-hidden"
+                    className="pointer-events-auto absolute top-[3.125rem] right-0 z-20 w-[clamp(21rem,24vw,26rem)] max-w-[calc(100%-1rem)] max-h-[calc(100%-3.125rem)] flex flex-col overflow-hidden"
                   >
                     <NpcProfileSideCard
                       profile={resolvedSceneNpcProfile}
@@ -1795,7 +1653,7 @@ const GameView = ({
                     className="hk-modal-scrim-frame rounded-b-none sm:rounded-b-[1.25rem] w-full max-w-xl max-h-[78dvh] flex flex-col z-10"
                   >
                     <div
-                      className="hk-acrylic hk-modal-surface flex-1 min-h-0 rounded-b-none sm:rounded-b-2xl flex flex-col overflow-hidden"
+                      className="hk-acrylic hk-modal-surface flex-initial min-h-0 max-h-full rounded-b-none sm:rounded-b-2xl flex flex-col overflow-hidden"
                       style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
                     >
                     <div className="px-4 py-2 border-b border-fantasy-border/30 flex items-center justify-between gap-2 shrink-0">
@@ -1816,7 +1674,7 @@ const GameView = ({
                     </div>
 
                     {ui.mobileSheet === 'npcs' && (
-                      <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+                      <div className="flex-initial min-h-0 flex flex-col overflow-hidden">
                         {ui.inspectedSceneNpc && resolvedSceneNpcProfile ? (
                           <NpcProfileSideCard
                             isSheet
@@ -1899,7 +1757,6 @@ const GameView = ({
         inCombat={inCombat}
         onPreviewPriority={setCombatPreviewPriority}
         isStealthActive={turnActions.isStealthActive}
-        waitingForParty={waitingForParty}
         processingTurn={turnActions.turnBusy}
         rerollImage={rerollImage}
         rerollingImage={rerollingImage}
@@ -1940,11 +1797,6 @@ const GameView = ({
         settingsModalOpen={ui.settingsModalOpen}
         setSettingsModalOpen={ui.setSettingsModalOpen}
         settingsInitialTab={ui.settingsInitialTab}
-        leaveCoopConfirmOpen={turnActions.leaveCoopConfirmOpen}
-        setLeaveCoopConfirmOpen={turnActions.setLeaveCoopConfirmOpen}
-        leavingCoopBusy={turnActions.leavingCoopBusy}
-        onConfirmLeaveCoop={turnActions.handleConfirmLeaveCoop}
-        isCoopHost={isCoopHost}
         examineModalOpen={ui.examineModalOpen}
         setExamineModalOpen={ui.setExamineModalOpen}
         quickBeltModalOpen={ui.quickBeltModalOpen}

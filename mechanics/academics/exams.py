@@ -467,7 +467,7 @@ def resolve_term_exam(
         ):
             return {"ok": False, "kind": "exam", "reason": "not_exam_day", "exam_slot_resolved": False}
 
-        # Derive exam term from calendar season on Exam Day so co-op players finishing at different
+        # Derive exam term from calendar season on Exam Day so turns finishing at different
         # times on the same Exam Day always write into the same term bucket.
         term = get_term_for_season(ctx["season"])
         school_year = ctx["school_year"]

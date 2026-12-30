@@ -159,6 +159,7 @@ function formatDeltaEntries(deltas, item, scenario, t, magicEnabled) {
 const WorkshopPanel = ({
   session,
   user,
+  vendorKey = '',
   merchantType = '',
   scenarioKey = null,
   gold = 0,
@@ -192,6 +193,7 @@ const WorkshopPanel = ({
     setLoading(true);
     try {
       const params = new URLSearchParams({ user_id: String(user.user_id) });
+      if (vendorKey) params.set('vendor_key', vendorKey);
       if (merchantType) params.set('merchant_type', merchantType);
       if (previewOverride?.preview_theme) {
         params.set('preview_theme', previewOverride.preview_theme);
@@ -234,7 +236,7 @@ const WorkshopPanel = ({
         setLoading(false);
       }
     }
-  }, [session?.id, user?.user_id, merchantType, t]);
+  }, [session?.id, user?.user_id, vendorKey, merchantType, t]);
 
   useEffect(() => {
     loadWorkshop();
@@ -288,6 +290,7 @@ const WorkshopPanel = ({
         user_id: user.user_id,
         item_id: item.item_id,
         action,
+        vendor_key: vendorKey || undefined,
         ...(workshop?.merchant_type || merchantType
           ? { merchant_type: workshop?.merchant_type || merchantType }
           : {}),
@@ -485,6 +488,7 @@ const WorkshopPanel = ({
         <WorkshopSpellcraftSection
           session={session}
           user={user}
+          vendorKey={vendorKey}
           merchantType={workshop?.merchant_type || merchantType}
           scenarioKey={effectiveScenario}
           currentGold={currentGold}

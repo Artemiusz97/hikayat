@@ -37,7 +37,6 @@ const ExamineModal = ({
   user,
   inCombat = false,
   processing = false,
-  waitingForParty = false,
   onTargetUseItem,
   onTargetGiveGift,
   onPickupItem,
@@ -157,7 +156,7 @@ const ExamineModal = ({
   const exits = env.exits || [];
   const stealth = snapshot?.stealth_and_epistemic || {};
   const combatIntel = snapshot?.combat_intel || [];
-  const propActionsDisabled = Boolean(processing || inCombat || waitingForParty);
+  const propActionsDisabled = Boolean(processing || inCombat);
   const totalObjectsPropsLeads = objects.length + roomProps.length + clues.length;
 
   const titleLabel =
@@ -453,7 +452,7 @@ const ExamineModal = ({
                         <div className="flex items-center gap-1.5 pt-1 border-t border-fantasy-border/20">
                           {onTargetUseItem && (
                             <MotionButton
-                              disabled={processing || waitingForParty}
+                              disabled={processing}
                               onClick={() =>
                                 onTargetUseItem({
                                   type: npc.is_party_companion ? 'companion' : 'npc',
@@ -468,7 +467,7 @@ const ExamineModal = ({
                           )}
                           {onTargetGiveGift && (
                             <MotionButton
-                              disabled={processing || waitingForParty || sceneMode === 'combat'}
+                              disabled={processing || sceneMode === 'combat'}
                               onClick={() =>
                                 onTargetGiveGift({
                                   type: npc.is_party_companion ? 'companion' : 'npc',
@@ -515,7 +514,7 @@ const ExamineModal = ({
                       </div>
                       {obj.pickupable && sceneMode !== 'combat' && onPickupItem && (
                         <MotionButton
-                          disabled={processing || waitingForParty}
+                          disabled={processing}
                           onClick={() => onPickupItem(obj.raw_name || obj.display_name, obj.display_name)}
                           className="shrink-0 px-2 py-1 rounded-md bg-fantasy-accent/20 hover:bg-fantasy-accent/35 border border-fantasy-accent/45 text-fantasy-accent text-[10px] font-semibold flex items-center gap-1 disabled:opacity-40"
                         >

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import re
+from typing import Any, Mapping
 
 import db
 from .constants import *
@@ -286,10 +288,101 @@ def _get_folklore_spirit_merchant_stores(location_str: str) -> list[dict]:
     return hits
 
 
-def _collect_base_merchant_types_for_location(location_str: str, scen_key: str = None) -> list[dict]:
+def _parse_node_state_dict(node: Mapping[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(node, Mapping):
+        return {}
+    raw = node.get("state_json")
+    if isinstance(raw, Mapping):
+        return dict(raw)
+    if isinstance(raw, str) and raw.strip():
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                return parsed
+        except (ValueError, TypeError):
+            pass
+    alt = node.get("state")
+    return dict(alt) if isinstance(alt, Mapping) else {}
+
+
+def _build_bazaar_hub_stores(
+    *,
+    is_school: bool,
+    is_anom_scen: bool,
+    is_nsfw: bool,
+) -> list[dict]:
+    from mechanics.economy.merchant import MERCHANT_ARCHETYPES
+
+    if is_school:
+        hub_stores = [
+            {"type": "cafe_merchant", **MERCHANT_ARCHETYPES["cafe_merchant"]},
+            {"type": "restaurant_merchant", **MERCHANT_ARCHETYPES["restaurant_merchant"]},
+            {"type": "clothes_merchant", **MERCHANT_ARCHETYPES["clothes_merchant"]},
+            {"type": "brand_clothes_merchant", **MERCHANT_ARCHETYPES["brand_clothes_merchant"]},
+            {"type": "accessories_merchant", **MERCHANT_ARCHETYPES["accessories_merchant"]},
+            {"type": "gift_merchant", **MERCHANT_ARCHETYPES["gift_merchant"]},
+        ]
+        if is_nsfw:
+            hub_stores.append({"type": "adult_store_merchant", **MERCHANT_ARCHETYPES["adult_store_merchant"]})
+            hub_stores.append({"type": "nightclub_merchant", **MERCHANT_ARCHETYPES["nightclub_merchant"]})
+        return hub_stores
+
+    hub_stores = [
+        {"type": "weapon_merchant", **MERCHANT_ARCHETYPES["weapon_merchant"]},
+        {"type": "armor_merchant", **MERCHANT_ARCHETYPES["armor_merchant"]},
+        {"type": "potion_merchant", **MERCHANT_ARCHETYPES["potion_merchant"]},
+        {"type": "magic_merchant", **MERCHANT_ARCHETYPES["magic_merchant"]},
+        {"type": "food_merchant", **MERCHANT_ARCHETYPES["food_merchant"]},
+        {"type": "general_merchant", **MERCHANT_ARCHETYPES["general_merchant"]},
+    ]
+    if not is_anom_scen:
+        hub_stores.insert(4, {"type": "spellbook_merchant", **MERCHANT_ARCHETYPES["spellbook_merchant"]})
+    if is_nsfw:
+        hub_stores.append({"type": "adult_store_merchant", **MERCHANT_ARCHETYPES["adult_store_merchant"]})
+    return hub_stores
+
+
+def _collect_base_merchant_types_for_location(
+    location_str: str,
+    scen_key: str = None,
+    *,
+    node: Mapping[str, Any] | None = None,
+) -> list[dict]:
     """Compute specialist merchant stores for the current location before optional pop-up stalls."""
     from mechanics.economy.merchant import MERCHANT_ARCHETYPES
     from content.scenario_data import has_school_campus_mechanics, is_anomalous_incursions_scenario, is_nsfw_scenario
+
+    is_nsfw = is_nsfw_scenario(scen_key) if scen_key else False
+    is_school = bool(scen_key and is_school_scenario(scen_key))
+    is_anom_scen = bool(scen_key and is_anomalous_incursions_scenario(scen_key))
+
+    node_state = _parse_node_state_dict(node)
+    explicit_multi_stall = node_state.get("is_multi_stall_hub")
+    explicit_profile = str(node_state.get("venue_profile") or "").strip().lower()
+
+    if isinstance(node, Mapping) and explicit_multi_stall is True:
+        return _build_bazaar_hub_stores(
+            is_school=is_school,
+            is_anom_scen=is_anom_scen,
+            is_nsfw=is_nsfw,
+        )
+
+    if isinstance(node, Mapping) and explicit_profile and explicit_profile != "none":
+        from mechanics.world.venues.slot_resolver import resolve_node_slot_blueprint
+
+        bp = resolve_node_slot_blueprint(node, scen_key=scen_key or "fantasy")
+        bp_archs: list[str] = []
+        for slot in (bp.get("staff_slots") or ()):
+            if not isinstance(slot, Mapping):
+                continue
+            for arch in (slot.get("merchant_archetypes") or ()):
+                sa = str(arch or "").strip()
+                if sa and sa in MERCHANT_ARCHETYPES and sa not in bp_archs:
+                    if sa == "adult_store_merchant" and not is_nsfw:
+                        continue
+                    bp_archs.append(sa)
+        if bp_archs:
+            return [{"type": a, **MERCHANT_ARCHETYPES[a]} for a in bp_archs]
 
     if not location_str:
         return [{"type": "general_merchant", **MERCHANT_ARCHETYPES["general_merchant"]}]
@@ -299,10 +392,11 @@ def _collect_base_merchant_types_for_location(location_str: str, scen_key: str =
         return folklore_stores
 
     loc_lower = str(location_str).lower()
-    is_nsfw = is_nsfw_scenario(scen_key) if scen_key else False
+    raw_parts = [p.strip() for p in re.split(r"➔|->", str(location_str)) if p.strip()]
+    leaf_lower = raw_parts[-1].lower() if raw_parts else loc_lower
 
     # 1. Non-Combat / High School Scenarios
-    if scen_key and is_school_scenario(scen_key):
+    if is_school:
         if any(k in loc_lower for k in ("love hotel", "mirage boutique")):
             return []
 
@@ -344,40 +438,17 @@ def _collect_base_merchant_types_for_location(location_str: str, scen_key: str =
         if stores:
             return stores
 
-        if any(k in loc_lower for k in ("downtown", "commercial", "shopping mall", "arcade", "city square", "plaza")):
-            hub_stores = [
-                {"type": "cafe_merchant", **MERCHANT_ARCHETYPES["cafe_merchant"]},
-                {"type": "restaurant_merchant", **MERCHANT_ARCHETYPES["restaurant_merchant"]},
-                {"type": "clothes_merchant", **MERCHANT_ARCHETYPES["clothes_merchant"]},
-                {"type": "brand_clothes_merchant", **MERCHANT_ARCHETYPES["brand_clothes_merchant"]},
-                {"type": "accessories_merchant", **MERCHANT_ARCHETYPES["accessories_merchant"]},
-                {"type": "gift_merchant", **MERCHANT_ARCHETYPES["gift_merchant"]},
-            ]
-            if is_nsfw:
-                hub_stores.append({"type": "adult_store_merchant", **MERCHANT_ARCHETYPES["adult_store_merchant"]})
-                hub_stores.append({"type": "nightclub_merchant", **MERCHANT_ARCHETYPES["nightclub_merchant"]})
-            return hub_stores
+        if explicit_multi_stall is not False and any(
+            k in leaf_lower for k in ("downtown", "commercial", "shopping mall", "arcade", "city square", "plaza")
+        ):
+            return _build_bazaar_hub_stores(is_school=True, is_anom_scen=is_anom_scen, is_nsfw=is_nsfw)
 
         return [{"type": "school_merchant", **MERCHANT_ARCHETYPES["school_merchant"]}]
 
     # 2. Combat / Fantasy / Sci-Fi / Cyberpunk Scenarios
-    is_anom_scen = is_anomalous_incursions_scenario(scen_key) if scen_key else False
-    if any(k in loc_lower for k in BAZAAR_HUB_KEYWORDS):
-        hub_stores = [
-            {"type": "weapon_merchant", **MERCHANT_ARCHETYPES["weapon_merchant"]},
-            {"type": "armor_merchant", **MERCHANT_ARCHETYPES["armor_merchant"]},
-            {"type": "potion_merchant", **MERCHANT_ARCHETYPES["potion_merchant"]},
-            {"type": "magic_merchant", **MERCHANT_ARCHETYPES["magic_merchant"]},
-            {"type": "food_merchant", **MERCHANT_ARCHETYPES["food_merchant"]},
-            {"type": "general_merchant", **MERCHANT_ARCHETYPES["general_merchant"]},
-        ]
-        if not is_anom_scen:
-            hub_stores.insert(4, {"type": "spellbook_merchant", **MERCHANT_ARCHETYPES["spellbook_merchant"]})
-        if is_nsfw:
-            hub_stores.append({"type": "adult_store_merchant", **MERCHANT_ARCHETYPES["adult_store_merchant"]})
-        return hub_stores
+    if explicit_multi_stall is not False and any(k in leaf_lower for k in BAZAAR_HUB_KEYWORDS):
+        return _build_bazaar_hub_stores(is_school=False, is_anom_scen=is_anom_scen, is_nsfw=is_nsfw)
 
-    raw_parts = [p.strip() for p in re.split(r"➔|->", str(location_str)) if p.strip()]
     parent_join_lower = " ".join(raw_parts[:-1]).lower() if len(raw_parts) >= 2 else ""
     is_multi_wing_target = (
         len(raw_parts) >= 2
@@ -529,9 +600,10 @@ def get_available_merchant_types_for_location(
     scen_key: str = None,
     *,
     include_festival_stall: bool = False,
+    node: Mapping[str, Any] | None = None,
 ) -> list[dict]:
     """Return available specialist merchant stores (optionally including pop-up `festival_stall`)."""
-    stores = _collect_base_merchant_types_for_location(location_str, scen_key=scen_key)
+    stores = _collect_base_merchant_types_for_location(location_str, scen_key=scen_key, node=node)
     return _with_optional_festival_stall(stores, location_str, include_festival_stall)
 
 

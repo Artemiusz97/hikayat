@@ -20,7 +20,7 @@ def split_outcome_and_next_paragraphs(
     if out_clean and (not nxt_clean or nxt_clean == out_clean):
         paras = [p.strip() for p in re.split(r"\n\s*\n", out_clean) if p.strip()]
         if len(paras) >= 2:
-            return "\n\n".join(paras[:-1]), paras[-1]
+            return paras[0], "\n\n".join(paras[1:])
     return out_clean, nxt_clean
 
 

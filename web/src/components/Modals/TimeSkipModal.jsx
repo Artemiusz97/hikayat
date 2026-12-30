@@ -16,7 +16,6 @@ import {
   Sunrise,
   Sunset,
   Tent,
-  Users,
   X,
 } from 'lucide-react';
 import { AcrylicModal, MotionButton } from '../Common/MotionPrimitives';
@@ -427,10 +426,6 @@ const TimeSkipModal = ({
     surface === 'couch' ? Sofa : surface === 'camp' ? Tent : BedDouble;
   const surfaceLabel =
     sleepContext.surface_label || (canSleep ? 'Bed' : 'None');
-
-  const isMultiplayer = Boolean(
-    session?.party_members && session.party_members.length > 1
-  );
 
   // Upcoming commitments & appointments from phoneHook
   const rawCommitments =
@@ -1335,19 +1330,6 @@ const TimeSkipModal = ({
                 {t('timeskip.catch_meetup', 'Jump to it')}
               </button>
             )}
-          </div>
-        )}
-
-        {/* Multiplayer Note */}
-        {isMultiplayer && (
-          <div className="rounded-xl px-3 py-2 bg-fantasy-accent/10 border border-fantasy-accent/25 text-xs text-gray-300 flex items-center gap-2">
-            <Users size={14} className="text-fantasy-accent shrink-0" aria-hidden="true" />
-            <span>
-              {t(
-                'timeskip.multiplayer_note',
-                'Party session · Requests a group time skip.'
-              )}
-            </span>
           </div>
         )}
       </div>

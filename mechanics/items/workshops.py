@@ -642,16 +642,26 @@ def resolve_workshop_profile(
     is_faction_quartermaster: bool = False,
     is_monastic_free_shop: bool = False,
     is_nsfw: Optional[bool] = None,
+    merchant_types: Sequence[str] | None = None,
+    commerce_tier: str | None = None,
 ) -> Dict[str, Any]:
     """Resolve physical workshop capabilities and venue-tier caps for a merchant venue."""
-    mtype = str(merchant_type or "").strip().lower()
+    mtypes: list[str] = []
+    for raw_mt in (list(merchant_types or ()) + ([merchant_type] if merchant_type else [])):
+        cleaned = str(raw_mt or "").strip().lower()
+        if cleaned and cleaned not in mtypes:
+            mtypes.append(cleaned)
+    if not mtypes:
+        mtypes = [""]
+
     loc_str = str(location or "").strip()
     fac_arch = str(shop_faction_archetype or "").strip().lower()
     magic_enabled = is_magic_enabled_scenario(scenario)
     is_anom = is_anomalous_incursions_scenario(scenario)
     eff_nsfw = bool(is_nsfw_scenario(scenario)) if is_nsfw is None else bool(is_nsfw)
 
-    if is_phone_shop or mtype in _PHONE_MERCHANT_TYPES:
+    non_empty_mtypes = [mt for mt in mtypes if mt]
+    if is_phone_shop or (non_empty_mtypes and all(mt in _PHONE_MERCHANT_TYPES for mt in non_empty_mtypes)):
         return {
             "workshop_enabled": False,
             "venue_tier": "none",
@@ -675,62 +685,76 @@ def resolve_workshop_profile(
             "is_monastic_free_shop": False,
         }
 
-    is_master_venue = bool(
-        mtype in _MASTER_MERCHANT_TYPES
-        or is_faction_quartermaster
-        or fac_arch in _MASTER_FACTION_ARCHETYPES
-        or _MASTER_LOCATION_RE.search(loc_str)
-    )
+    tier_override = str(commerce_tier or "").strip().lower()
+    if tier_override in ("local", "town", "street"):
+        is_master_venue = False
+    elif tier_override == "master":
+        is_master_venue = True
+    else:
+        is_master_venue = bool(
+            any(mt in _MASTER_MERCHANT_TYPES for mt in mtypes)
+            or is_faction_quartermaster
+            or fac_arch in _MASTER_FACTION_ARCHETYPES
+            or _MASTER_LOCATION_RE.search(loc_str)
+        )
+
+    scen_has_mods = scenario_supports_mods(scenario)
+    spell_mode = resolve_spell_system_mode(scenario)
+    is_faction_venue = bool(is_faction_quartermaster or fac_arch in _MASTER_FACTION_ARCHETYPES)
 
     quality_slots: set[str] = set()
     enchant_enabled = False
+    mods_enabled = False
+    spellcraft_enabled = False
 
-    if mtype in ("weapon_merchant", "bazaar_empu_pusaka_stall", "bunian_pusaka_merchant"):
-        quality_slots.update(_WEAPON_SLOTS)
-    elif mtype in ("armor_merchant", "ranger_station_outfitter"):
-        quality_slots.update(_ARMOR_SLOTS)
-    elif mtype in ("clothes_merchant", "accessories_merchant", "bazaar_songket_silk_stall", "bazaar_kagura_mask_stall"):
-        quality_slots.update(_CLOTHING_TAILOR_SLOTS)
-    elif mtype == "brand_clothes_merchant":
-        quality_slots.update(_CLOTHING_TAILOR_SLOTS)
-        if eff_nsfw:
-            quality_slots.update(_UNDERGARMENT_SLOTS)
-    elif mtype == "adult_store_merchant":
-        if eff_nsfw:
-            quality_slots.update(_UNDERGARMENT_SLOTS | {"Outer Top", "Inner Top", "Bottom"})
-    elif mtype in ("magic_merchant", "spellbook_merchant", "kitsune_spirit_merchant", "bazaar_inari_ofuda_stall", "bazaar_ghoul_curio_stall", "crossroads_bazaar_merchant"):
-        enchant_enabled = magic_enabled
-    elif mtype in ("general_merchant", "night_market_merchant", "festival_stall", "club_merchant"):
-        quality_slots.update(_WEAPON_SLOTS | _ARMOR_SLOTS | _CLOTHING_TAILOR_SLOTS)
-        enchant_enabled = magic_enabled
-    elif mtype not in _NON_WORKSHOP_MERCHANT_TYPES and (is_faction_quartermaster or fac_arch in _MASTER_FACTION_ARCHETYPES):
-        quality_slots.update(_WEAPON_SLOTS | _ARMOR_SLOTS | _CLOTHING_TAILOR_SLOTS)
-        enchant_enabled = magic_enabled
+    for mt in mtypes:
+        arch_slots: set[str] = set()
+        arch_enchant = False
 
-    if (is_faction_quartermaster or fac_arch in _MASTER_FACTION_ARCHETYPES) and mtype not in _NON_WORKSHOP_MERCHANT_TYPES:
-        quality_slots.update(_WEAPON_SLOTS | _ARMOR_SLOTS | _CLOTHING_TAILOR_SLOTS)
-        enchant_enabled = magic_enabled
+        if mt in ("weapon_merchant", "bazaar_empu_pusaka_stall", "bunian_pusaka_merchant"):
+            arch_slots.update(_WEAPON_SLOTS)
+        elif mt in ("armor_merchant", "ranger_station_outfitter"):
+            arch_slots.update(_ARMOR_SLOTS)
+        elif mt in ("clothes_merchant", "accessories_merchant", "bazaar_songket_silk_stall", "bazaar_kagura_mask_stall"):
+            arch_slots.update(_CLOTHING_TAILOR_SLOTS)
+        elif mt == "brand_clothes_merchant":
+            arch_slots.update(_CLOTHING_TAILOR_SLOTS)
+            if eff_nsfw:
+                arch_slots.update(_UNDERGARMENT_SLOTS)
+        elif mt == "adult_store_merchant":
+            if eff_nsfw:
+                arch_slots.update(_UNDERGARMENT_SLOTS | {"Outer Top", "Inner Top", "Bottom"})
+        elif mt in ("magic_merchant", "spellbook_merchant", "kitsune_spirit_merchant", "bazaar_inari_ofuda_stall", "bazaar_ghoul_curio_stall", "crossroads_bazaar_merchant"):
+            arch_enchant = magic_enabled
+        elif mt in ("general_merchant", "night_market_merchant", "festival_stall", "club_merchant"):
+            arch_slots.update(_WEAPON_SLOTS | _ARMOR_SLOTS | _CLOTHING_TAILOR_SLOTS)
+            arch_enchant = magic_enabled
+        elif mt not in _NON_WORKSHOP_MERCHANT_TYPES and is_faction_venue:
+            arch_slots.update(_WEAPON_SLOTS | _ARMOR_SLOTS | _CLOTHING_TAILOR_SLOTS)
+            arch_enchant = magic_enabled
 
-    if not magic_enabled:
-        enchant_enabled = False
+        if is_faction_venue and mt not in _NON_WORKSHOP_MERCHANT_TYPES:
+            arch_slots.update(_WEAPON_SLOTS | _ARMOR_SLOTS | _CLOTHING_TAILOR_SLOTS)
+            arch_enchant = magic_enabled
+
+        if not magic_enabled:
+            arch_enchant = False
+
+        quality_slots.update(arch_slots)
+        enchant_enabled = enchant_enabled or arch_enchant
+        arch_workshop = bool(arch_slots or arch_enchant)
+        if scen_has_mods and arch_workshop and mt != "adult_store_merchant":
+            mods_enabled = True
+        is_master_faction_arch = bool(is_faction_venue and mt not in _NON_WORKSHOP_MERCHANT_TYPES)
+        if spell_mode == "arcane" and (
+            mt in ("magic_merchant", "spellbook_merchant", "general_merchant")
+            or is_master_faction_arch
+        ):
+            spellcraft_enabled = True
 
     max_quality = ("masterwork" if is_master_venue else "fine") if quality_slots else None
     max_enchantment = ("mythic" if is_master_venue else "major") if enchant_enabled else "none"
     workshop_enabled = bool(quality_slots or enchant_enabled)
-    scen_has_mods = scenario_supports_mods(scenario)
-    mods_enabled = bool(scen_has_mods and workshop_enabled and mtype != "adult_store_merchant")
-    spell_mode = resolve_spell_system_mode(scenario)
-    is_master_faction_venue = bool(
-        (is_faction_quartermaster or fac_arch in _MASTER_FACTION_ARCHETYPES)
-        and mtype not in _NON_WORKSHOP_MERCHANT_TYPES
-    )
-    spellcraft_enabled = bool(
-        spell_mode == "arcane"
-        and (
-            mtype in ("magic_merchant", "spellbook_merchant", "general_merchant")
-            or is_master_faction_venue
-        )
-    )
 
     return {
         "workshop_enabled": workshop_enabled,
@@ -745,10 +769,10 @@ def resolve_workshop_profile(
             "enchant_enabled": bool(enchant_enabled),
             "reattune_enabled": bool(enchant_enabled),
             "cleanse_curse_enabled": bool(enchant_enabled),
-            "mods_enabled": mods_enabled,
+            "mods_enabled": bool(mods_enabled),
             "tailor_undergarments": bool(_UNDERGARMENT_SLOTS.issubset(quality_slots)),
             "rename_enabled": bool(workshop_enabled),
-            "spellcraft_enabled": spellcraft_enabled,
+            "spellcraft_enabled": bool(spellcraft_enabled),
         },
         "available_themes": list(_ANOMALOUS_THEMES if is_anom else _STANDARD_THEMES) if enchant_enabled else [],
         "shop_faction_archetype": fac_arch or None,

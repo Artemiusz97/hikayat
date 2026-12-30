@@ -623,7 +623,7 @@ def forfeit_side_bounty(
 ) -> dict:
     """
     Delegates side-bounty forfeit/abandonment to `quest_lifecycle.forfeit_side_bounty`
-    (enforcing Co-op Host Guard and Commitment Point-of-No-Return anti-cheese rules).
+    (enforcing Commitment Point-of-No-Return anti-cheese rules).
     """
     from game_engine.quests.quest_lifecycle import forfeit_side_bounty as _lifecycle_forfeit
 

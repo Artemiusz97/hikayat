@@ -2,7 +2,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AlertTriangle,
-  Backpack,
   Check,
   Gift,
   KeyRound,
@@ -24,7 +23,6 @@ const GiveGiftModal = ({
   inventoryHook = null,
   session = null,
   presentNpcs = [],
-  currentUserId = null,
   onAction = null,
   processing = false,
   initialTarget = null,
@@ -55,26 +53,6 @@ const GiveGiftModal = ({
     const npcRecipients = [];
     const seenPartyNpc = new Set();
     const seenNpc = new Set();
-
-    const partyMembers = Array.isArray(session?.party_members) ? session.party_members : [];
-    partyMembers.forEach((member) => {
-      if (!member) return;
-      if (currentUserId !== null && currentUserId !== undefined && String(member.user_id) === String(currentUserId)) {
-        return;
-      }
-      const mName = String(member.name || member.char_name || member.username || `Adventurer ${member.user_id}`).trim();
-      const usedSlots = Math.max(0, Number(member.used_slots ?? 0) || 0);
-      const capacity = Math.max(1, Number(member.capacity ?? 20) || 20);
-      partyRecipients.push({
-        key: `player:${member.user_id}`,
-        type: 'player',
-        name: mName,
-        label: mName,
-        userId: member.user_id,
-        usedSlots,
-        capacity,
-      });
-    });
 
     const partyNpcs = Array.isArray(session?.party_npcs) ? session.party_npcs : [];
     partyNpcs.forEach((entry) => {
@@ -121,25 +99,18 @@ const GiveGiftModal = ({
       npcRecipients,
       allRecipients: [...partyRecipients, ...npcRecipients],
     };
-  }, [session?.party_members, session?.party_npcs, session?.current_npcs, presentNpcs, currentUserId]);
+  }, [session?.party_npcs, session?.current_npcs, presentNpcs]);
 
   useEffect(() => {
     if (!isOpen) return;
     setQuestConfirmed(false);
 
-    if (initialTarget && (initialTarget.name || initialTarget.userId || initialTarget.type)) {
+    if (initialTarget && (initialTarget.name || initialTarget.type)) {
       const reqType = String(initialTarget.type || '').toLowerCase();
       const reqName = String(initialTarget.name || '').trim().toLowerCase();
-      const reqUid =
-        initialTarget.userId !== undefined && initialTarget.userId !== null
-          ? String(initialTarget.userId)
-          : null;
 
       const matched =
         recipientGroups.allRecipients.find((rec) => {
-          if (reqUid && rec.userId !== null && String(rec.userId) === reqUid && rec.type === 'player') {
-            return true;
-          }
           if (reqType && rec.type === reqType && reqName && rec.name.toLowerCase() === reqName) {
             return true;
           }
@@ -178,23 +149,10 @@ const GiveGiftModal = ({
     [inventoryItems, selectedItemId]
   );
 
-  const selectedSlotCost = useMemo(() => {
-    if (!selectedItem) return 1;
-    return selectedItem.slot_cost !== undefined && selectedItem.slot_cost !== null
-      ? Number(selectedItem.slot_cost)
-      : 1;
-  }, [selectedItem]);
-
   const isSelectedQuestItem = useMemo(
     () => Boolean(selectedItem && isKeyQuestItem(selectedItem)),
     [selectedItem]
   );
-
-  const isTargetBackpackFull = useMemo(() => {
-    if (!selectedRecipient || selectedRecipient.type !== 'player' || !selectedItem) return false;
-    if (selectedSlotCost <= 0) return false;
-    return selectedRecipient.usedSlots + selectedSlotCost > selectedRecipient.capacity;
-  }, [selectedRecipient, selectedItem, selectedSlotCost]);
 
   const handleClose = () => {
     setQuestConfirmed(false);
@@ -204,13 +162,9 @@ const GiveGiftModal = ({
 
   const handleSubmit = () => {
     if (!selectedRecipient || !selectedItem || processing || !onAction) return;
-    if (isTargetBackpackFull) return;
     if (isSelectedQuestItem && !questConfirmed) return;
 
-    const actionText =
-      selectedRecipient.type === 'player'
-        ? `Give ${selectedItem.name} to ${selectedRecipient.label}.`
-        : `Offer and give ${selectedItem.name} to ${selectedRecipient.label}.`;
+    const actionText = `Offer and give ${selectedItem.name} to ${selectedRecipient.label}.`;
 
     handleClose();
     onAction({
@@ -223,7 +177,7 @@ const GiveGiftModal = ({
         selectedRecipient.type === 'npc' || selectedRecipient.type === 'companion'
           ? selectedRecipient.name
           : null,
-      target_user_id: selectedRecipient.userId ?? null,
+      target_user_id: null,
       custom_action_text: actionText,
     });
   };
@@ -242,17 +196,6 @@ const GiveGiftModal = ({
         }`}
       >
         <span className="truncate max-w-[140px]">{rec.label}</span>
-        {rec.type === 'player' && (
-          <span
-            className={`text-[10px] font-mono px-1.5 py-0.5 rounded ${
-              rec.usedSlots >= rec.capacity
-                ? 'bg-rose-500/25 text-rose-200 border border-rose-400/40'
-                : 'bg-cyan-500/20 text-cyan-200 border border-cyan-400/35'
-            }`}
-          >
-            {rec.usedSlots}/{rec.capacity}
-          </span>
-        )}
         {rec.type === 'companion' && (
           <span className="text-[10px] text-cyan-300/90">
             • {t('gift.companion_tag', 'Companion')}
@@ -266,7 +209,6 @@ const GiveGiftModal = ({
     selectedRecipient &&
       selectedItem &&
       !processing &&
-      !isTargetBackpackFull &&
       (!isSelectedQuestItem || questConfirmed)
   );
 
@@ -407,25 +349,8 @@ const GiveGiftModal = ({
         </div>
       </div>
 
-      {/* Warnings: Full Backpack or Quest Item Confirmation */}
-      {isTargetBackpackFull && selectedRecipient && (
-        <div className="shrink-0 rounded-xl px-3 py-2 bg-rose-500/15 border border-rose-400/40 text-xs text-rose-200 flex items-center gap-2">
-          <Backpack size={14} className="shrink-0 text-rose-300" />
-          <span>
-            {t(
-              'gift.backpack_full',
-              "{{name}}'s backpack is full ({{used}}/{{cap}} slots). Transfer blocked.",
-              {
-                name: selectedRecipient.label,
-                used: selectedRecipient.usedSlots,
-                cap: selectedRecipient.capacity,
-              }
-            )}
-          </span>
-        </div>
-      )}
-
-      {isSelectedQuestItem && !isTargetBackpackFull && (
+      {/* Quest Item Confirmation */}
+      {isSelectedQuestItem && (
         <label className="shrink-0 rounded-xl px-3 py-2 bg-amber-500/15 border border-amber-400/40 text-xs text-amber-200 flex items-start gap-2 cursor-pointer select-none">
           <input
             type="checkbox"

@@ -1,13 +1,12 @@
 export const SFX_NAMES = [
   'choiceClick',
   'checkSuccess',
+  'checkPyrrhicSuccess',
   'checkCritSuccess',
   'checkFail',
   'checkCritFail',
   'clueFound',
   'phoneDm',
-  'coopTurn',
-  'chatPing',
 ];
 
 const DEFAULT_CONFIG = {
@@ -123,6 +122,10 @@ const CUE_RECIPES = {
     { freqStart: 523.25, type: 'sine', delay: 0, duration: 0.09, gain: 0.32 },
     { freqStart: 659.25, type: 'sine', delay: 0.07, duration: 0.14, gain: 0.36 },
   ],
+  checkPyrrhicSuccess: [
+    { freqStart: 523.25, type: 'sine', delay: 0, duration: 0.09, gain: 0.28 },
+    { freqStart: 392.0, freqEnd: 349.23, type: 'triangle', delay: 0.075, duration: 0.15, gain: 0.26 },
+  ],
   checkCritSuccess: [
     { freqStart: 523.25, type: 'triangle', delay: 0, duration: 0.08, gain: 0.3 },
     { freqStart: 659.25, type: 'triangle', delay: 0.06, duration: 0.09, gain: 0.34 },
@@ -145,13 +148,6 @@ const CUE_RECIPES = {
   phoneDm: [
     { freqStart: 880.0, type: 'sine', delay: 0, duration: 0.06, gain: 0.28 },
     { freqStart: 1174.66, type: 'sine', delay: 0.075, duration: 0.12, gain: 0.32 },
-  ],
-  coopTurn: [
-    { freqStart: 587.33, type: 'sine', delay: 0, duration: 0.1, gain: 0.3 },
-    { freqStart: 880.0, type: 'sine', delay: 0.09, duration: 0.18, gain: 0.34 },
-  ],
-  chatPing: [
-    { freqStart: 698.46, freqEnd: 740.0, type: 'sine', delay: 0, duration: 0.07, gain: 0.22 },
   ],
 };
 

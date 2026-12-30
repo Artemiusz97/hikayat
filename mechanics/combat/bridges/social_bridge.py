@@ -745,7 +745,7 @@ def social_context_provider(
         sid = _safe_int(sess.get("id") or sess.get("session_id"), 0)
         if sid > 0:
             try:
-                contacts = [dict(c) for c in (db.get_contacts(sid, ensure_scene=False) or ()) if isinstance(c, Mapping)]
+                contacts = [dict(c) for c in (db.get_contacts(sid, resolve_relations=False, ensure_scene=False) or ()) if isinstance(c, Mapping)]
             except (NameError, UnboundLocalError, ImportError):
                 raise
             except Exception:
@@ -1096,7 +1096,7 @@ def handle_social_combat_ended(event: CombatEndedEvent) -> None:
             contacts: List[Dict[str, Any]] = []
             if sid > 0:
                 try:
-                    contacts = [dict(c) for c in (db.get_contacts(sid, ensure_scene=False) or ()) if isinstance(c, Mapping)]
+                    contacts = [dict(c) for c in (db.get_contacts(sid, resolve_relations=False, ensure_scene=False) or ()) if isinstance(c, Mapping)]
                 except (NameError, UnboundLocalError, ImportError):
                     raise
                 except Exception:

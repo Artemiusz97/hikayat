@@ -1252,11 +1252,11 @@ def deal_social_deck_seeds(
     partners: list[str],
     party: list[tuple[dict[str, Any], list[Any]]] | None = None,
     current_npcs: list[dict[str, Any]] | None = None,
-    desired_count: int = 6,
+    desired_count: int = 4,
     last_narrative: str = "",
     protocol: Any = None,
 ) -> list[dict[str, Any]]:
-    """Deterministically deals 5-7 varied contextual social topic seeds across 4 context layers."""
+    """Deterministically deals 3-4 varied contextual social topic seeds across 4 context layers."""
     if not isinstance(session, dict) or not partners:
         return []
     if is_session_in_erotic_dialogue(session):
@@ -1348,7 +1348,7 @@ def deal_social_deck_seeds(
 
     if sid:
         try:
-            for c_row in db.get_contacts(sid, character_id=char_id):
+            for c_row in db.get_contacts(sid, character_id=char_id, resolve_relations=False, ensure_scene=False):
                 c_key = db.canon_social_npc_id(c_row.get("npc_id") or c_row.get("name") or "")
                 if c_key:
                     contacts_by_canon[c_key] = c_row
@@ -1545,10 +1545,10 @@ def deal_social_deck_seeds(
                 scenario=scen_key,
                 apply_opposed=True,
             )
-            for s in (hostile_cta + bold_seeds)[:max(4, min(6, int(desired_count or 5)))]
+            for s in (hostile_cta + bold_seeds)[:max(3, min(4, int(desired_count or 4)))]
         ]
 
-    target_count = max(4, min(7, int(desired_count or 6)))
+    target_count = max(3, min(4, int(desired_count or 4)))
 
     # Deterministic per-turn rotation hash so conversations never deal the exact same subtopics in the same order
     rot_hash = int(
@@ -2316,9 +2316,11 @@ def deal_social_deck_seeds(
     for l_seed in lewd_seeds:
         _add_unique(l_seed)
 
-    # Guarantee at least one active weather/festival hook when present in layers 2/3/4
+    # Guarantee top active Layer-4 hook (same-day birthday/festival -> same-venue minor/world gossip -> upcoming festival)
     for layer_pool, prefix in (
-        (layer4_world, ("friendly_situational:calendar_bday_", "friendly_situational:calendar_fest_", "friendly_situational:calendar_upcoming_fest_")),
+        (layer4_world, ("friendly_situational:calendar_bday_", "friendly_situational:calendar_fest_")),
+        (layer4_world, ("friendly_situational:gossip_",)),
+        (layer4_world, ("friendly_situational:calendar_upcoming_fest_",)),
         (layer3_memory, ("callbacks_history:calendar_past_fest_",)),
         (layer2_scene, ("friendly_situational:calendar_weather_",)),
     ):

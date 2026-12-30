@@ -462,7 +462,7 @@ def build_calendar_schedule_context(
             dropby_contacts = (
                 list(contacts)
                 if contacts is not None
-                else (db.get_contacts(sid, ensure_scene=False) or [] if sid > 0 else [])
+                else (db.get_contacts(sid, resolve_relations=False, ensure_scene=False) or [] if sid > 0 else [])
             )
             dropby_ties = (
                 list(person_ties)

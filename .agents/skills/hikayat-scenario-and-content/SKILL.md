@@ -1,6 +1,6 @@
 ---
 name: hikayat-scenario-and-content
-description: "Use this skill whenever authoring or expanding Hikayat game content: scenarios, genres, starting hooks, 3-tier spatial locations, classes, weapons/armor/consumables ([ITEM_JSON]/[GEAR_JSON]), spells, factions, bounties/clues, procedural namegen, or 5-language localization (en, pl, ms, zh, de)."
+description: "Use this skill whenever authoring or expanding Hikayat game content: scenarios, genres, Living Starting Hooks, layered spatial locations, classes, Core Attributes/vitals, dual-axis equipment/affixes/mods, Schema v2 consumables, Arcane Arts/spells, enemies/bestiary catalogs, factions, bounties/clues, procedural namegen, or 5-language localization (en, pl, ms, zh, de)."
 ---
 
 # Hikayat Scenario, Content & Localization Authoring Guide
@@ -26,13 +26,15 @@ When adding or overhauling a playable scenario (see `tests/scenarios/test_anomal
 8. **Scenario Rosters & Gear Tables** (if specialized): Hook into `mechanics/characters/rosters/` (`school_roster.py`, `agent_roster.py`) and `mechanics/items/`.
 
 ### Split Catalog Directories & Cached Loaders (`content/data_paths.py`)
-- Large static catalogs live in **5 split domain directories** under `content/json/` and are assembled by `@functools.lru_cache` loaders in `content/data_paths.py` (re-exported by `content/__init__.py`):
-  - `content/json/campaigns/starting_hooks/` -> `load_starting_hooks_catalog()` (per-scenario JSON files + `_meta.json` + `_aliases.json` + optional `include` composition)
-  - `content/json/locations/seeds/` -> `load_locations_seed_catalog()` (per-scenario JSON files + `_meta.json` + `_aliases.json`)
+- Large static catalogs live in **6 split domain directories** under `content/json/` and are assembled by `@functools.lru_cache` loaders in `content/data_paths.py` (re-exported by `content/__init__.py`):
+  - `content/json/campaigns/starting_hooks/` -> `load_starting_hooks_catalog()` (per-scenario JSON files + `_meta.json` + `_aliases.json` + optional `include` composition, plus `nsfw_{anomalous_high_school,anomalous_incursions,high_school_drama,isekai_fantasy}.json` overlays feeding the Living Starting Hooks Composer in `mechanics/narrative/hooks/`)
+  - `content/json/locations/seeds/` -> `load_locations_seed_catalog()` (per-scenario JSON files + `_meta.json` + `_aliases.json` + `_fragments/` layered `extends` / `zone_patches` / `facility_ref` composition)
   - `content/json/characters/classes/` -> `load_class_templates_catalog()` (per-scenario JSON files + `_meta.json` + `_aliases.json`)
   - `content/json/lore/folklore_codex/` -> `load_folklore_codex_catalog()` (`_meta.json`, `taboo_locales.json`, and per-tradition JSON files)
   - `content/json/locations/anomalous_sites/` -> `load_anomalous_sites_catalog()` (`_meta.json` + site-group JSON files)
-- Single-file cached loaders also cleared by `clear_catalog_caches()`: `load_calendar_weather_catalog()`, `load_festivals_catalog()`, `load_seasonal_mechanics_catalog()`, and `load_high_school_semester_arcs_catalog()`.
+  - `content/json/enemies/` -> `load_enemies_catalog()` (`_meta.json`, `_lineages.json`, `affixes.json`, `name_grammars.json`, `packs.json`, `roles.json`, and 10 species JSON files under `content/json/enemies/species/` paired with `content/namegen/enemy_names.py`)
+- **9 single-file cached loaders** also cleared by `clear_catalog_caches()` (`15` loaders total):
+  - `load_calendar_weather_catalog()`, `load_festivals_catalog()`, `load_seasonal_mechanics_catalog()`, `load_high_school_semester_arcs_catalog()`, `load_physical_continuity_lexicon()`, `load_prologue_profiles_catalog()`, `load_quest_venue_capabilities_catalog()`, `load_slot_secrets_catalog()`, and `load_venue_profiles_catalog()`.
 - Call `clear_catalog_caches()` (`content/data_paths.py`) in tests whenever mutating or mocking split or cached catalog files on disk.
 
 ---
@@ -73,19 +75,27 @@ World geography uses a 3-tier hierarchy joined by `" ➔ "` (`Zone ➔ Primary F
 
 ---
 
-## 3. Equipment, Weapons, Consumables & Spells
+## 3. Core Attributes, Equipment, Consumables, Spells & Enemies
 
-- **Stats (`content/character_data.py`)**: 7 stats (`STR`, `PER`, `END`, `CHA`, `INT`, `AGI`, `LUK`), base `1`, point-buy pool `5`, hard cap `10`.
-  - HP: `200 + (END * 100)` | Mana: `50 + (END * 25)` | Inventory slots: `30 + (STR * 3)`.
-- **Rarity Tiers (`mechanics/items/equipment/tables.py`)**: `3` = Standard (70%), `2` = Enchanted/Superior (25%), `1` = Legendary/Relic (5%).
-- **Weapon & Armor Archetypes (`mechanics/items/`)**:
-  - Weapons (`weapons.py` -> `WEAPON_ARCHETYPES`): `mass` (`light`/`medium`/`heavy`), `handedness` (`1H`/`Versatile`/`2H`), `attack_types`, `default_damage` (`physical`/`magical`/`ballistic`...), `multiplier`, `crit_bonus`, `base_acc`, `base_eva`, optional `projectile_type`.
-  - **18-Slot Equipment Engine (`mechanics/items/equipment/slots.py`)**: Canonical `EQUIPMENT_SLOTS` (`Main Weapon`, `Off-Hand Weapon`, `Shield`, `Armor`, `Head`, `Face`, `Outer Top`, `Inner Top`, `Bottom`, `Gloves`, `Shoes`, `Bra`, `Underwear`, `Accessory 1`–`5`) with 3-layer gating, dynamic locks, and weapon-aware dual-wield rules.
-  - Armor & Slots (`armors.py`, `shields.py`, `headwear.py`, `facewear.py`, `gloves.py`, `shoes.py`, `undergarments.py`, `accessories.py`, `clothing.py` with split `CLOTHING_INNER_TOPS` / `CLOTHING_OUTER_TOPS`, plus `seasonal_badges.py`): Damage Threshold (`base_dt`, `type_dt`) + affixes from `RANDOM_AFFIX_POOL`.
-- **SQLite Item Effect Envelopes (`envelope.py`, `equipment/metadata.py`)**:
-  - Structured items serialize metadata into the `effect` column with prefix `[ITEM_JSON]{...}`, `[GEAR_JSON]{...}`, or `[SPELLBOOK_JSON]{...}` via `serialize_item()` / `build_equipment_effect_str()`.
+- **Core Attributes & Unified Vitals (`mechanics/attributes/constants.py`, `mechanics/attributes/vitals.py`, `mechanics/attributes/apex.py`)**:
+  - 7 stats grouped into `Body` (`STR`, `AGI`, `END`), `Mind` (`INT`, `PER`, `CHA`), and `Fate` (`LUK`).
+  - `BASE_STAT_VALUE = 1`, `POINT_BUY_POOL = 5`, `MAX_STAT_VALUE = 10`, player-only `APEX_STAT_VALUE = 11` (`APEX_MIN_LEVEL = 15`, `APEX_POINT_COST = 2`; 21 `4/7/10` breakpoints + 7 Tier-11 Apex capstones in `BREAKPOINT_SPECS`).
+  - Unified vitals: `derive_hp(end, level) = 200 + (level - 1) * 14 + end * 45`, `derive_mp(end, int_, level) = 45 + (level - 1) * 4 + int_ * 18 + end * 5`, and role-scaled `compute_role_vitals()` via `ROLE_VITAL_SCALARS`.
+- **Dual-Axis Equipment, Affixes & Workshop Mods (`mechanics/items/`)**:
+  - **4×4 Tier Matrix (`mechanics/items/equipment/tables.py`)**: `QUALITY_TIERS = ('crude', 'standard', 'fine', 'masterwork')` × `ENCHANTMENT_TIERS = ('none', 'minor', 'major', 'mythic')` (`E0`–`E3` resonance; legacy integer tier `3/2/1` retained only via `LEGACY_TIER_TO_DUAL_AXIS`).
+  - **Curated Affixes & Passives (`mechanics/items/equipment/affix_catalog.py`, `mechanics/items/equipment/affixes.py`)**: 57 curated affixes in `CURATED_AFFIX_POOL` (legacy `RANDOM_AFFIX_POOL` is retired) plus 13 branching `E3_SIGNATURE_PASSIVES`.
+  - **Workshop Mods & Synthesis (`mechanics/items/mods/`, `mechanics/items/synthesizer/`, `mechanics/items/naming.py`, `mechanics/items/workshops.py`)**: 81 reversible 1–3 slot workshop mods in `MOD_CATALOG` (`mechanics/items/mods/catalog.py`), unified synthesis tables (`synthesizer/`), and compositional item naming (`naming.py`).
+  - **Weapon & Armor Archetypes + 18-Slot Engine (`mechanics/items/`)**: `WEAPON_ARCHETYPES` (`weapons.py`), `EQUIPMENT_SLOTS` (`equipment/slots.py`: `Main Weapon`, `Off-Hand Weapon`, `Shield`, `Armor`, `Head`, `Face`, `Outer Top`, `Inner Top`, `Bottom`, `Gloves`, `Shoes`, `Bra`, `Underwear`, `Accessory 1`–`5`) with 3-layer gating, dynamic locks, and weapon-aware dual-wield rules; split `CLOTHING_INNER_TOPS` / `CLOTHING_OUTER_TOPS` (`clothing.py`), `facewear.py`, `undergarments.py`, `seasonal_badges.py`.
+- **Consumables Schema v2 (`mechanics/items/consumables/`)**:
+  - 44 `CONSUMABLE_ARCHETYPES`, 7-genre `GENRE_SKIN_TABLES`, and 14 `VENUE_MENU_PROFILES` (`catalog.py`), unified synthesis (`synthesizer.py`), slotted OOC/combat effects, 2-stage alcohol, throwable DT/Break & off-hand coatings (`effects.py`, `usage.py`), and `[CONSUMABLE_JSON]` serialization (`metadata.py`).
+- **SQLite Item Effect Envelopes (`mechanics/items/envelope.py`, `mechanics/items/consumables/metadata.py`, `mechanics/items/equipment/metadata.py`)**:
+  - Structured items serialize metadata into the `effect` column with prefix `[ITEM_JSON]{...}` (`serialize_item()`, generic/non-v2 items), `[GEAR_JSON]{...}` (`build_equipment_effect_str()`), `[CONSUMABLE_JSON]{...}` (`serialize_consumable_metadata()`, preferred for Schema v2 consumables), `[SPELLBOOK_JSON]{...}`, or `[DIGITAL_JSON]{...}`.
   - Key items (`item_type == "Key Item"`) are protected from dropping.
-- **Spells (`mechanics/magic/spells/`)**: Register canonical spells in `registry.py`, class starter kits in `kits.py`, and procedural scaling in `procedural.py`.
+- **Magic Overhaul (`mechanics/magic/spells/`, `mechanics/system/elements.py`)**:
+  - 6 `ARCANE_ARTS` (`conduit`, `bastion`, `bane`, `noetics`, `calling`, `flux` in `arts.py`), 11 `CANONICAL_ELEMENTS` + 4 `CANONICAL_CHANNELS` (`15` `ALL_CANONICAL_DAMAGE_TYPES` in `mechanics/system/elements.py`).
+  - Streamlined `CORE_SPELLS` (`71`) + `ANOMALOUS_LEGACY_SPELLS` (`13`) with `36` `LEGACY_SPELL_ID_ALIASES`, `CAST_MODES`, and `RUNE_BUDGET_BY_TIER = {3: 1, 2: 1, 1: 2}` (`catalog.py`, `registry.py`, `kits.py`, `awakened_kits.py`), plus Workshop Spellcraft (`spellcraft.py`), OOC casting (`out_of_combat.py`), and procedural spells (`procedural.py`).
+- **Enemy Catalog & Namegen (`content/json/enemies/`, `content/namegen/enemy_names.py`, `mechanics/enemies/`)**:
+  - Species JSONs under `content/json/enemies/species/`, paired with `_meta.json`, `_lineages.json`, `affixes.json`, `name_grammars.json`, `packs.json`, and `roles.json`, drive unified enemy instantiation and dual-layer Bestiary progression.
 
 ---
 
@@ -110,6 +120,7 @@ python scripts/run_tests.py agent tests/world/test_locations.py tests/scenarios/
 - **Portal/passageway words inside Tier-3 props**: Using structural movement nouns (`door`, `gate`, `stairs`, `corridor`, `exit`, `stairwell`) in static room `props` fails `tests/world/test_tier3_locations_vs_props_separation.py`.
 - **Locale key or `{placeholder}` drift**: Editing `web/src/locales/en.json` or `localization/en.py` without updating `pl`, `ms`, `zh`, and `de` (or dropping `{dest}` / `{npc}` tokens) fails parity checks.
 - **Hardcoded class totals**: Adding or counting classes without accounting for anomalous faction classes breaks `content/character_data.py` template tests (`tests/scenarios/test_class_templates.py`).
-- **Exposing raw metadata prefixes**: Allowing `[ITEM_JSON]`, `[GEAR_JSON]`, or `[SPELLBOOK_JSON]` strings to bypass UI/prose strippers leaks internal payloads to players.
-- **Stale cached catalog reads in tests**: Mutating or patching JSON files under the 5 split catalog directories (`campaigns/starting_hooks/`, `locations/seeds/`, `characters/classes/`, `lore/folklore_codex/`, `locations/anomalous_sites/`) or cached single-file catalogs without calling `clear_catalog_caches()` (`content/data_paths.py`) returns cached pre-edit payloads.
+- **Exposing raw metadata prefixes**: Allowing `[ITEM_JSON]`, `[GEAR_JSON]`, `[CONSUMABLE_JSON]`, `[SPELLBOOK_JSON]`, or `[DIGITAL_JSON]` strings to bypass UI/prose strippers leaks internal payloads to players.
+- **Stale cached catalog reads in tests**: Mutating or patching JSON files under the 6 split catalog directories (`campaigns/starting_hooks/`, `locations/seeds/`, `characters/classes/`, `lore/folklore_codex/`, `locations/anomalous_sites/`, `enemies/`) or any of the 9 single-file cached catalogs (`15` loaders total in `content/data_paths.py`) without calling `clear_catalog_caches()` returns cached pre-edit payloads.
+- **Retired `RANDOM_AFFIX_POOL`, old HP/MP formulas, or non-canonical tier names**: Always use `CURATED_AFFIX_POOL` (`affix_catalog.py`), `mechanics/attributes/vitals.py` (`derive_hp`/`derive_mp`/`compute_role_vitals`), `QUALITY_TIERS` (`crude`/`standard`/`fine`/`masterwork`), and `ENCHANTMENT_TIERS` (`none`/`minor`/`major`/`mythic`) rather than legacy formulas or `worn`/`regular`/`high_quality`/`tier_1` aliases.
 - **Legacy 8-slot `starter_gear` keys**: Using pre-v4.5.0 keys like `"Weapon"` or `"Top"` instead of canonical 18-slot keys (`"Main Weapon"`, `"Off-Hand Weapon"`, `"Inner Top"`, `"Outer Top"`, `"Face"`, `"Bra"`, `"Underwear"`, `"Accessory 1"`–`"5"`) breaks slot validation and class templates.

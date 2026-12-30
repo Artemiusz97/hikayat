@@ -1000,8 +1000,7 @@ def forfeit_side_bounty(
     user_id: Optional[int] = None,
 ) -> Dict[str, Any]:
     """
-    Abandons/forfeits an active side bounty with Commitment Point-of-No-Return & Host Guard:
-    - Co-op Host Guard: only `host_user_id` may abandon/forfeit when `mode in ('turn', 'sync')` or `len(members) > 1`.
+    Abandons/forfeits an active side bounty with Commitment Point-of-No-Return:
     - Unengaged (`engaged_flag == 0`) AND `>24h` (`>1440` mins) remaining -> `-5` client affinity, `status='Abandoned'`, zero `WorldScar`.
     - Engaged (`engaged_flag == 1`) OR `<=24h` remaining -> `status='Failed'` + `apply_quest_failure_consequences` + `WorldScar`.
     """
@@ -1014,17 +1013,6 @@ def forfeit_side_bounty(
         return {"success": False, "status_code": 400, "reason": "Mandatory Daily Dispatches cannot be abandoned."}
 
     sess = db.get_session(session_id) or {}
-    members = db.get_session_members(session_id) or []
-    is_coop = str(sess.get("mode") or "solo").lower() in ("turn", "sync") or len(members) > 1
-    actor_uid = user_id if user_id is not None else (party_user_ids[0] if party_user_ids and len(party_user_ids) == 1 else None)
-    host_uid = sess.get("host_user_id")
-    if is_coop and actor_uid is not None and host_uid is not None and int(actor_uid) != int(host_uid):
-        return {
-            "success": False,
-            "status_code": 403,
-            "reason": "Only the session host can abandon or forfeit active contracts in co-op.",
-        }
-
     dossier = db.get_quest_dossier(session_id, quest_id)
     engaged = bool(dossier and int(dossier.get("engaged_flag") or 0) == 1)
 
@@ -1071,7 +1059,13 @@ def forfeit_side_bounty(
     # Commitment Point-of-No-Return crossed -> Contract Failure + WorldScar!
     from game_engine.quests.quest_engine import apply_quest_failure_consequences
 
-    uids = list(party_user_ids or ([int(actor_uid)] if actor_uid is not None else members))
+    if party_user_ids:
+        uids = list(party_user_ids)
+    elif user_id is not None:
+        uids = [int(user_id)]
+    else:
+        owner_uid = db.get_session_owner_id(session_id)
+        uids = [int(owner_uid)] if owner_uid is not None else []
     fail_res = apply_quest_failure_consequences(
         session_id,
         q,

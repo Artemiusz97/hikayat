@@ -3,7 +3,6 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-import sqlite3
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from content import namegen
@@ -248,6 +247,7 @@ def _should_use_seasonal_high_school_spine(
 
 
 def _safe_get_academic_state(session_id: int) -> Optional[Dict[str, Any]]:
+    import sqlite3
     import db
 
     if not session_id:
@@ -316,6 +316,7 @@ def _resolve_or_draw_seasonal_arc_ids(
         school_year_number=school_year,
     )
     if session_id and drawn:
+        import sqlite3
         try:
             db.upsert_academic_state(
                 int(session_id),

@@ -2,12 +2,73 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { apiCall } from '../api/client';
 import i18n from '../i18n';
 
+const VALID_STYLES = new Set(['normal', 'vivid', 'noir', 'witty', 'shakespearean', 'brainrot']);
+const VALID_PACINGS = new Set(['concise', 'adaptive', 'novelistic']);
+const VALID_DIALOGUES = new Set(['off', 'natural', 'rich', 'script']);
+
+const STYLE_ALIASES = {
+  standard: 'normal',
+  satirical: 'witty',
+};
+
+const PACING_ALIASES = {
+  balanced: 'adaptive',
+  direct: 'concise',
+  default: 'adaptive',
+  standard: 'adaptive',
+};
+
+const DIALOGUE_ALIASES = {
+  adaptive: 'natural',
+  balanced: 'natural',
+  minimal: 'natural',
+  default: 'natural',
+  concise: 'natural',
+  atmospheric: 'natural',
+};
+
+export function normalizeNarrationSettings(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const rawStyle = String(src.verbosity ?? src.narrative_style ?? 'normal').trim().toLowerCase();
+  const hasExplicitPacing = src.narrative_pacing != null && String(src.narrative_pacing).trim() !== '';
+  const rawPacing = String(src.narrative_pacing ?? 'adaptive').trim().toLowerCase();
+  const rawDialogue = String(src.dialogue_mode ?? 'natural').trim().toLowerCase();
+
+  let verbosity;
+  let narrative_pacing;
+
+  if (rawStyle === 'concise' || rawStyle === 'direct') {
+    verbosity = 'normal';
+    if (hasExplicitPacing) {
+      const mappedPacing = PACING_ALIASES[rawPacing] || rawPacing;
+      narrative_pacing = VALID_PACINGS.has(mappedPacing) ? mappedPacing : 'concise';
+    } else {
+      narrative_pacing = 'concise';
+    }
+  } else {
+    const mappedStyle = STYLE_ALIASES[rawStyle] || rawStyle;
+    verbosity = VALID_STYLES.has(mappedStyle) ? mappedStyle : 'normal';
+    const mappedPacing = PACING_ALIASES[rawPacing] || rawPacing;
+    narrative_pacing = VALID_PACINGS.has(mappedPacing) ? mappedPacing : 'adaptive';
+  }
+
+  const mappedDialogue = DIALOGUE_ALIASES[rawDialogue] || rawDialogue;
+  const dialogue_mode = VALID_DIALOGUES.has(mappedDialogue) ? mappedDialogue : 'natural';
+
+  return {
+    ...src,
+    verbosity,
+    narrative_pacing,
+    dialogue_mode,
+  };
+}
+
 export const useSettings = (userId) => {
   const [settings, setSettings] = useState({
     stream_narrative: 1,
-    verbosity: 'vivid',
-    narrative_pacing: 'balanced',
-    dialogue_mode: 'adaptive',
+    verbosity: 'normal',
+    narrative_pacing: 'adaptive',
+    dialogue_mode: 'natural',
     show_percentages: 1,
     show_enemy_hp: 1,
     show_enemy_intent: 1,
@@ -53,9 +114,10 @@ export const useSettings = (userId) => {
         return;
       }
       if (data && data.settings) {
-        settingsRef.current = data.settings;
-        setSettings(data.settings);
-        const uiLang = data.settings.ui_language || localStorage.getItem('hikayat_ui_language') || data.settings.language;
+        const normalized = normalizeNarrationSettings(data.settings);
+        settingsRef.current = normalized;
+        setSettings(normalized);
+        const uiLang = normalized.ui_language || localStorage.getItem('hikayat_ui_language') || normalized.language;
         if (uiLang && uiLang !== i18n.language) {
           i18n.changeLanguage(uiLang);
           localStorage.setItem('hikayat_ui_language', uiLang);
@@ -107,33 +169,19 @@ export const useSettings = (userId) => {
     try {
       setSaving(true);
       setError(null);
-      const merged = { ...settingsRef.current, ...newFields, user_id: reqUserId };
-      if (
-        newFields?.narrative_pacing &&
-        ['concise', 'direct'].includes(String(merged.verbosity || '').toLowerCase())
-      ) {
-        merged.verbosity = 'normal';
-      }
+      const merged = normalizeNarrationSettings({ ...settingsRef.current, ...newFields, user_id: reqUserId });
       settingsRef.current = merged;
       // Optimistic update
-      setSettings(prev => {
-        const next = { ...prev, ...newFields, user_id: reqUserId };
-        if (
-          newFields?.narrative_pacing &&
-          ['concise', 'direct'].includes(String(next.verbosity || '').toLowerCase())
-        ) {
-          next.verbosity = 'normal';
-        }
-        return next;
-      });
+      setSettings(prev => normalizeNarrationSettings({ ...prev, ...newFields, user_id: reqUserId }));
 
       const res = await apiCall(`/api/settings/${reqUserId}`, {
         method: 'POST',
         body: JSON.stringify(merged)
       });
       if (res && res.settings && activeUserIdRef.current === reqUserId && seq === updateSeqRef.current) {
-        settingsRef.current = res.settings;
-        setSettings(res.settings);
+        const normalizedRes = normalizeNarrationSettings(res.settings);
+        settingsRef.current = normalizedRes;
+        setSettings(normalizedRes);
       }
       return res;
     } catch (err) {

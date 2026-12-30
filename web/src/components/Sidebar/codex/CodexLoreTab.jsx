@@ -12,12 +12,25 @@ const CodexLoreTab = ({
   processingTurn = false,
   session,
   encyclopedia,
+  archiveMode = undefined,
+  onChangeArchiveMode = null,
+  bestiary = null,
+  includeAllGenres = undefined,
+  onToggleIncludeAllGenres = null,
+  onOpenHostileFactions = null,
 }) => {
   if (subTab === 'encyclopedia') {
     return (
       <EncyclopediaSubTab
         encyclopedia={encyclopedia}
         searchQuery={searchQuery}
+        archiveMode={archiveMode}
+        onChangeArchiveMode={onChangeArchiveMode}
+        scenario={session?.scenario || 'anomalous_incursions'}
+        bestiary={bestiary}
+        includeAllGenres={includeAllGenres}
+        onToggleIncludeAllGenres={onToggleIncludeAllGenres}
+        onOpenHostileFactions={onOpenHostileFactions}
       />
     );
   }

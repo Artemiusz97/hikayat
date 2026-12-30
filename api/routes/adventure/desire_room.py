@@ -30,11 +30,9 @@ from ...deps import (
     distributed_session_lock,
     manager,
     serializable_action,
-    strip_personal_calendar_from_session,
 )
 from ...security import resolve_actor_debug_reveal_all, verify_session_participant
 from .enrichment import enrich_session_for_client
-from .routes_turn import _is_multiplayer_session
 
 router = APIRouter()
 
@@ -150,14 +148,9 @@ async def _finalize_desire_sandbox_response(
         eff_actor_uid,
         **({"debug_reveal_all": True} if is_dbg_reveal else {}),
     )
-    ws_sess = (
-        strip_personal_calendar_from_session(enriched)
-        if _is_multiplayer_session(updated_sess)
-        else enriched
-    )
     await manager.broadcast(
         session_id,
-        {"type": "UPDATE_SCENE", "session": serializable_action(ws_sess)},
+        {"type": "UPDATE_SCENE", "session": serializable_action(enriched)},
     )
     payload: dict[str, Any] = {
         "status": "resolved",

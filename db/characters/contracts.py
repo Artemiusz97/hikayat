@@ -1504,9 +1504,9 @@ def rollback_entity_contracts_after_turn(
                      character_id IN (
                          SELECT id FROM characters
                          WHERE active_session_id = ?
-                            OR user_id IN (SELECT user_id FROM session_members WHERE session_id = ?)
+                            OR user_id = (SELECT host_user_id FROM sessions WHERE id = ?)
                      )
-                     OR user_id IN (SELECT user_id FROM session_members WHERE session_id = ?)
+                     OR user_id = (SELECT host_user_id FROM sessions WHERE id = ?)
                  )""",
             (sid, sid, sid, sid),
         )

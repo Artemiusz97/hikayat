@@ -13,6 +13,7 @@ import {
 import { groupInventoryItems, isAnomalousNpc, normalizeActorName } from '../../utils/sceneTargets';
 import { resolveChoiceSocialCategory } from './actionLens';
 import ActionChoiceCard from './ActionChoiceCard';
+import EnemyTacticalCard from './EnemyTacticalCard';
 import {
   STAT_EMOJI,
   cleanChoiceDisplayLabel,
@@ -209,23 +210,6 @@ export default function CombatDeckGrid({
     const list = [selfTarget];
     const seen = new Set();
 
-    (Array.isArray(session?.party_members) ? session.party_members : []).forEach((member) => {
-      if (!member) return;
-      if (
-        currentUserId !== null &&
-        currentUserId !== undefined &&
-        String(member.user_id) === String(currentUserId)
-      ) {
-        return;
-      }
-      const mName = String(member.name || member.char_name || member.username || `Adventurer ${member.user_id}`).trim();
-      const key = `player:${member.user_id}`;
-      if (!seen.has(key)) {
-        seen.add(key);
-        list.push({ key, type: 'player', name: mName, label: mName, userId: member.user_id });
-      }
-    });
-
     (Array.isArray(session?.party_npcs) ? session.party_npcs : []).forEach((entry) => {
       if (isAnomalousNpc(entry)) return;
       const npcName = normalizeActorName(entry);
@@ -244,7 +228,7 @@ export default function CombatDeckGrid({
     });
 
     return list;
-  }, [character?.name, currentUserId, session?.character?.user_id, session?.party_members, session?.party_npcs, enemiesList, t]);
+  }, [character?.name, currentUserId, session?.character?.user_id, session?.party_npcs, enemiesList, t]);
 
   useEffect(() => {
     if (!itemTargets.some((tgt) => tgt.key === selectedItemTargetKey)) {
@@ -566,6 +550,7 @@ export default function CombatDeckGrid({
   const rangeMeta = weaponSummary?.range_band
     ? RANGE_BAND_LABELS[String(weaponSummary.range_band).toLowerCase()] || null
     : null;
+  const inspectedEnemy = activeTargetObj || enemiesList[0] || null;
 
   return (
     <div className="space-y-1.5">
@@ -740,6 +725,14 @@ export default function CombatDeckGrid({
             ✕
           </button>
         </div>
+      )}
+
+      {inspectedEnemy && (
+        <EnemyTacticalCard
+          enemy={inspectedEnemy}
+          scenario={session?.scenario}
+          showEnemyIntent={showEnemyIntent}
+        />
       )}
 
       {/* Row 2: 5-Tab Bar + Anomalous Resonance Pips Badge */}

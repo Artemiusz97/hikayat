@@ -609,7 +609,8 @@ export const detectMerchantAvailableClient = (session, inCombat) => {
     'bakery', 'stall', 'merchant', 'trader', 'noodle bar', 'canteen', 'saloon', 'tavern',
     'inn', 'trading post', 'general store', 'guild shop', 'alchemist', 'herbalist', 'forge',
   ];
-  const hasShopLoc = shopKeywords.some((k) => loc.includes(k));
+  const leafLoc = loc.split(/➔|->/).pop()?.trim() || loc;
+  const hasShopLoc = shopKeywords.some((k) => leafLoc.includes(k));
   const isAvailable = Boolean(merchant.available || merchant.active || hasShopLoc);
   const flavorName = merchant.flavor_name;
   let label = 'Talk to Merchant';

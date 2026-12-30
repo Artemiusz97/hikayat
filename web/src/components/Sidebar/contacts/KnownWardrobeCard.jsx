@@ -1,8 +1,10 @@
+import { formatTitle } from '../../../utils/npcDemographics';
+
 /**
- * Fog-of-War masked Known Wardrobe dossier card rendered below Combat Dossier and above Schedule & Routine
- * across Scene Side Card, Saved Contacts, and Codex Known Characters.
- * Displays co-located "Currently Wearing" pill strictly when present in scene alongside NPC,
- * plus discovered Main/Duty, Casual, Sleepwear, and contextual activity kits.
+ * Fog-of-War masked Known Wardrobe section rendered inside the NPC Persona tab
+ * (and non-tabbed Codex cards). Renders core presets and discovered activity kits
+ * with one uniform row layout and marks the active outfit with a single Worn chip
+ * instead of duplicating it in a separate banner.
  */
 export default function KnownWardrobeCard({ npc, showDebug = false, t }) {
   const kw =
@@ -17,79 +19,104 @@ export default function KnownWardrobeCard({ npc, showDebug = false, t }) {
   const presets = kw.presets || {};
   const activityKits = kw.activity_kits || {};
   const currentlyWearing = kw.is_colocated ? kw.currently_wearing : null;
+  const wornSummary = String(currentlyWearing?.summary || '').trim();
+  const wornKey = wornSummary.toLowerCase();
 
   const coreRows = [
     { key: 'duty', label: t('social.wardrobe_duty', 'Main / Duty'), entry: presets.duty },
     { key: 'casual', label: t('social.wardrobe_casual', 'Casual'), entry: presets.casual },
     { key: 'sleepwear', label: t('social.wardrobe_sleepwear', 'Sleepwear'), entry: presets.sleepwear },
-  ];
+  ].map(({ key, label, entry }) => {
+    const summary = String(entry?.summary || '').trim();
+    const isKnown = Boolean((entry?.known || showDebug) && summary && summary !== '???');
+    return {
+      key,
+      label,
+      summary,
+      isKnown,
+      hasGift: Boolean(entry?.has_gift),
+      isWorn: false,
+    };
+  });
 
-  const anyKnown =
-    Boolean(currentlyWearing?.summary) ||
-    coreRows.some((r) => Boolean(r.entry?.known && r.entry?.summary && r.entry.summary !== '???'));
+  const kitRows = Object.entries(activityKits)
+    .filter(([, v]) => v && (v.known || showDebug) && String(v.summary || '').trim())
+    .map(([kitKey, kitVal]) => {
+      const slug = kitKey.replace(/^activity:/, '');
+      const summary = String(kitVal.summary || '').trim();
+      return {
+        key: kitKey,
+        label: t(`social.wardrobe_kits.${slug}`, formatTitle(slug)),
+        summary,
+        isKnown: true,
+        hasGift: Boolean(kitVal?.has_gift),
+        isWorn: false,
+      };
+    });
 
-  const kitList = Object.entries(activityKits).filter(
-    ([, v]) => v && (v.known || showDebug) && String(v.summary || '').trim()
-  );
+  const rows = [...coreRows, ...kitRows];
+  if (wornKey) {
+    const match = rows.find(
+      (row) => row.isKnown && row.summary.toLowerCase() === wornKey
+    );
+    if (match) {
+      match.isWorn = true;
+    } else {
+      rows.unshift({
+        key: '__worn__',
+        label: t('social.wardrobe_worn', 'Worn'),
+        summary: wornSummary,
+        isKnown: true,
+        hasGift: false,
+        isWorn: true,
+      });
+    }
+  }
+
+  const anyKnown = rows.some((row) => row.isKnown);
 
   return (
-    <div className="pt-2.5 border-t border-fantasy-border/30 text-xs space-y-1.5">
+    <section className="hk-flat-section text-xs space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-bold text-gray-400 uppercase tracking-wider whitespace-nowrap">
+        <span className="text-xs font-semibold text-gray-100 uppercase tracking-wider whitespace-nowrap">
           👔 {t('social.wardrobe_header', 'Known Wardrobe')}
         </span>
       </div>
 
-      {currentlyWearing?.summary && (
-        <div>
-          <span className="inline-block max-w-full text-[10px] px-2 py-0.5 rounded bg-emerald-950/70 text-emerald-300 border border-emerald-700/50 font-medium leading-snug">
-            {t('social.currently_wearing', 'Currently Wearing')}: {currentlyWearing.summary}
-          </span>
-        </div>
-      )}
-
-      <div className="space-y-1 text-gray-300">
-        {coreRows.map(({ key, label, entry }) => {
-          const isKnown = Boolean((entry?.known || showDebug) && entry?.summary && entry.summary !== '???');
-          return (
-            <div key={key} className="flex items-start justify-between gap-2 leading-snug">
-              <span className="text-gray-400 font-medium shrink-0">{label}:</span>
-              <span className="text-right">
-                {isKnown ? (
-                  <span className="text-gray-200">{entry.summary}</span>
-                ) : (
-                  <span className="text-gray-500 italic border-b border-dashed border-gray-600">???</span>
-                )}
-                {entry?.has_gift && (
-                  <span className="ml-1.5 text-[10px] px-1 py-0.5 rounded bg-amber-950/70 text-amber-300 border border-amber-700/50">
-                    🎁 {t('social.wardrobe_gifted', 'Gifted')}
-                  </span>
-                )}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-
-      {kitList.length > 0 && (
-        <div className="pt-1 border-t border-fantasy-border/20 flex flex-wrap gap-1">
-          {kitList.map(([kitKey, kitVal]) => (
-            <span
-              key={kitKey}
-              className="text-[10px] px-1.5 py-0.5 rounded bg-slate-900/80 text-slate-300 border border-slate-700/50"
-              title={kitVal.summary}
-            >
-              {kitKey.replace('activity:', '').replaceAll('_', ' ')}: {kitVal.summary}
+      <ul className="space-y-0.5">
+        {rows.map(({ key, label, summary, isKnown, hasGift, isWorn }) => (
+          <li key={key} className="hk-flat-row items-start text-xs">
+            <span className="w-24 shrink-0 text-gray-300 font-medium leading-snug">
+              {label}
             </span>
-          ))}
-        </div>
-      )}
+            <span className="min-w-0 flex-1 text-gray-200 leading-snug">
+              {isKnown ? (
+                summary
+              ) : (
+                <span className="text-gray-400 italic border-b border-dashed border-gray-400/50">
+                  ???
+                </span>
+              )}
+              {isWorn && (
+                <span className="hk-chip hk-chip-accent ml-2 text-[11px]">
+                  {t('social.wardrobe_worn', 'Worn')}
+                </span>
+              )}
+              {hasGift && (
+                <span className="ml-1.5 inline-flex items-center px-1.5 py-0.5 rounded text-[11px] bg-amber-950/70 text-amber-200 border border-amber-700/50">
+                  🎁 {t('social.wardrobe_gifted', 'Gifted')}
+                </span>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
 
       {!anyKnown && !showDebug && (
-        <div className="text-[11px] text-gray-500 italic">
+        <div className="text-xs text-gray-300 italic leading-snug">
           {t('social.wardrobe_unlock_hint', 'Meet them at work, off-duty, or at home to witness their outfits.')}
         </div>
       )}
-    </div>
+    </section>
   );
 }

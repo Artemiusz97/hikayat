@@ -11,7 +11,6 @@ export const INPUT_BOUNDS = Object.freeze({
   RACE_DESC_MAX: 2000,
   PLAYER_ACTION_MAX: 1000,
   PLAYER_DM_MAX: 1000,
-  PARTY_CHAT_MAX: 500,
 });
 
 export const ROSTER_LIMITS = Object.freeze({

@@ -36,6 +36,7 @@ from .migrations_backfills import (
     _migrate_world_edges_propagation_v65,
     _migrate_web_only_v4_cleanup_v66,
     _migrate_drop_result_display_v67,
+    _migrate_drop_multiplayer_coop_v85,
     _migrate_upgrade_legacy_arrival_triggers_v70,
     _migrate_equipment_slots_v71,
     _migrate_dynamic_social_overhaul_v50,
@@ -51,6 +52,7 @@ from .migrations_backfills import (
     migrate_recursive_room_trees_v77,
     reconcile_three_scenario_room_trees_v78,
     migrate_int_weighted_mp_v79,
+    migrate_narration_overhaul_v83,
     migrate_unified_vitals_and_xp_v81,
 )
 from .schema import SCHEMA
@@ -1296,6 +1298,106 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
+SCHEMA_MIGRATIONS.append(
+    (
+        82,
+        "add_bestiary_codex_tables_v82",
+        [
+            """CREATE TABLE IF NOT EXISTS session_bestiary_records (
+                session_id                  INTEGER NOT NULL,
+                species_id                  TEXT NOT NULL,
+                genre_family                TEXT NOT NULL DEFAULT 'fantasy',
+                unlock_stage                TEXT NOT NULL DEFAULT 'sighted',
+                times_sighted               INTEGER NOT NULL DEFAULT 1,
+                times_defeated              INTEGER NOT NULL DEFAULT 0,
+                times_pacified              INTEGER NOT NULL DEFAULT 0,
+                highest_tier_seen           INTEGER NOT NULL DEFAULT 1,
+                first_turn                  INTEGER NOT NULL DEFAULT 0,
+                turn_updated                INTEGER NOT NULL DEFAULT 0,
+                discovered_weaknesses_json  TEXT NOT NULL DEFAULT '[]',
+                discovered_resistances_json TEXT NOT NULL DEFAULT '[]',
+                discovered_immunities_json  TEXT NOT NULL DEFAULT '[]',
+                discovered_moves_json       TEXT NOT NULL DEFAULT '[]',
+                stage_history_json          TEXT NOT NULL DEFAULT '[]',
+                PRIMARY KEY (session_id, species_id)
+            )""",
+            """CREATE TABLE IF NOT EXISTS user_bestiary_codex (
+                user_id                     INTEGER NOT NULL,
+                species_id                  TEXT NOT NULL,
+                genre_family                TEXT NOT NULL DEFAULT 'fantasy',
+                unlock_stage                TEXT NOT NULL DEFAULT 'sighted',
+                times_sighted               INTEGER NOT NULL DEFAULT 1,
+                times_defeated              INTEGER NOT NULL DEFAULT 0,
+                times_pacified              INTEGER NOT NULL DEFAULT 0,
+                highest_tier_seen           INTEGER NOT NULL DEFAULT 1,
+                discovered_weaknesses_json  TEXT NOT NULL DEFAULT '[]',
+                discovered_resistances_json TEXT NOT NULL DEFAULT '[]',
+                discovered_immunities_json  TEXT NOT NULL DEFAULT '[]',
+                discovered_moves_json       TEXT NOT NULL DEFAULT '[]',
+                first_discovered_at         REAL NOT NULL DEFAULT 0,
+                updated_at                  REAL NOT NULL DEFAULT 0,
+                first_session_id            INTEGER DEFAULT NULL,
+                first_turn                  INTEGER DEFAULT NULL,
+                PRIMARY KEY (user_id, species_id)
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_user_bestiary_codex_uid ON user_bestiary_codex(user_id)",
+        ],
+    )
+)
+
+SCHEMA_MIGRATIONS.append(
+    (
+        83,
+        "narration_system_overhaul_v83",
+        [],
+    )
+)
+
+SCHEMA_MIGRATIONS.append(
+    (
+        84,
+        "add_session_shops_tables_v84",
+        [
+            """CREATE TABLE IF NOT EXISTS session_shops (
+                session_id              INTEGER NOT NULL,
+                node_id                 TEXT NOT NULL,
+                vendor_key              TEXT NOT NULL,
+                merchant_types_json     TEXT NOT NULL DEFAULT '[]',
+                commerce_tier           TEXT NOT NULL DEFAULT 'local',
+                created_turn            INTEGER NOT NULL DEFAULT 0,
+                restock_day             INTEGER NOT NULL DEFAULT 0,
+                restock_minute          INTEGER NOT NULL DEFAULT 0,
+                festival_shop_sig       TEXT NOT NULL DEFAULT '',
+                stock_json              TEXT NOT NULL DEFAULT '[]',
+                buyback_json            TEXT NOT NULL DEFAULT '[]',
+                haggle_attempts         INTEGER NOT NULL DEFAULT 0,
+                haggle_discount_pct     INTEGER NOT NULL DEFAULT 0,
+                haggle_locked_today     INTEGER NOT NULL DEFAULT 0,
+                patronage_points        INTEGER NOT NULL DEFAULT 0,
+                pricing_meta_json       TEXT NOT NULL DEFAULT '{}',
+                updated_at              REAL NOT NULL DEFAULT 0,
+                PRIMARY KEY (session_id, node_id, vendor_key)
+            )""",
+            """CREATE TABLE IF NOT EXISTS session_shop_turn_snapshots (
+                session_id              INTEGER NOT NULL,
+                turn_number             INTEGER NOT NULL,
+                shops_json              TEXT NOT NULL DEFAULT '[]',
+                PRIMARY KEY (session_id, turn_number)
+            )""",
+            "CREATE INDEX IF NOT EXISTS idx_session_shops_session ON session_shops(session_id)",
+            "CREATE INDEX IF NOT EXISTS idx_session_shops_node ON session_shops(session_id, node_id)",
+        ],
+    )
+)
+
+SCHEMA_MIGRATIONS.append(
+    (
+        85,
+        "drop_multiplayer_coop_v85",
+        [],
+    )
+)
+
 CURRENT_SCHEMA_VERSION: int = SCHEMA_MIGRATIONS[-1][0]
 
 
@@ -1471,6 +1573,8 @@ def run_schema_migrations(conn: sqlite3.Connection) -> list[int]:
             _migrate_drop_result_display_v67(conn)
         if version == 70:
             _migrate_upgrade_legacy_arrival_triggers_v70(conn)
+        if version == 85:
+            _migrate_drop_multiplayer_coop_v85(conn)
         conn.execute(
             "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
             (version, name, time.time()),
@@ -1612,6 +1716,12 @@ def run_schema_migrations(conn: sqlite3.Connection) -> list[int]:
             migrate_unified_vitals_and_xp_v81(conn)
         except (sqlite3.Error, TypeError, ValueError) as e:
             log.warning("[migration 81] Warning: unified vitals & XP recalibration encountered: %s", e)
+
+    if 83 in newly_applied:
+        try:
+            migrate_narration_overhaul_v83(conn)
+        except (sqlite3.Error, TypeError, ValueError) as e:
+            log.warning("[migration 83] Warning: narration overhaul backfill encountered: %s", e)
 
     try:
         _strip_legacy_session_fk_constraints(conn)

@@ -441,35 +441,103 @@ async def _execute_faction_hq_action(session_id: int, req: FactionHQActionReques
         if hours_err:
             raise HTTPException(status_code=403, detail=hours_err)
         merchant = session.setdefault("merchant", {})
+        if not isinstance(merchant, dict):
+            merchant = {}
+            session["merchant"] = merchant
+        hq_node_id = str(
+            faction.get("hq_node_id")
+            or session.get("current_node_id")
+            or faction.get("hq_location_id")
+            or ""
+        ).strip()
         faction_key = (
+            f"faction:{faction['faction_id']}:monastic_daily"
+            if (is_anom and fac_arch == "monastic_order")
+            else f"faction:{faction['faction_id']}"
+        )
+        legacy_store_key = (
             f"faction_{faction['faction_id']}:monastic_daily"
             if (is_anom and fac_arch == "monastic_order")
             else f"faction_{faction['faction_id']}"
         )
         from mechanics.economy.merchant import (
             generate_faction_quartermaster_shop,
-            get_or_create_merchant_catalogue,
-            update_merchant_catalogue,
+            should_restock_merchant,
         )
 
-        cat_entry, needs_restock = get_or_create_merchant_catalogue(
-            merchant, faction_key, current_day, current_minute
+        shop_row = await adb(db.get_session_shop, session_id, hq_node_id, faction_key)
+        if shop_row is None:
+            shop_row = await adb(
+                db.import_legacy_merchant_json_if_needed,
+                session_id,
+                hq_node_id,
+                faction_key,
+                merchant,
+                current_turn=int(session.get("turn_count") or 0),
+            )
+        needs_restock = (
+            shop_row is None
+            or not shop_row.get("stock")
+            or should_restock_merchant(shop_row, current_day, current_minute)
         )
         if needs_restock:
-            shop = await generate_faction_quartermaster_shop(faction, session)
-            cat_entry = update_merchant_catalogue(merchant, faction_key, shop, current_day, current_minute)
+            shop_data = await generate_faction_quartermaster_shop(faction, session)
+            eff_discount = (
+                0 if is_anom else int(shop_data.get("faction_discount_pct", shop_data.get("discount_pct", 0)) or 0)
+            )
+            pricing_meta = dict((shop_row or {}).get("pricing_meta") or {})
+            pricing_meta.update(
+                {
+                    "intro_narrative": str(shop_data.get("intro_narrative") or ""),
+                    "is_festival_discounted_shop": bool(shop_data.get("is_festival_discounted_shop")),
+                    "festival_discount_multiplier": float(shop_data.get("festival_discount_multiplier") or 1.0),
+                    "is_friend_discounted_shop": bool(shop_data.get("is_friend_discounted_shop")),
+                    "friend_clerk_multiplier": float(shop_data.get("friend_clerk_multiplier") or 1.0),
+                    "unbaked_pricing": bool(shop_data.get("unbaked_pricing")),
+                    "faction_discount_pct": eff_discount,
+                }
+            )
+            shop_row = await adb(
+                db.upsert_session_shop,
+                session_id,
+                hq_node_id,
+                faction_key,
+                {
+                    "merchant_types": ["faction_quartermaster"],
+                    "commerce_tier": "master",
+                    "created_turn": int((shop_row or {}).get("created_turn", session.get("turn_count") or 0)),
+                    "restock_day": int(current_day),
+                    "restock_minute": int(current_minute),
+                    "festival_shop_sig": str(shop_data.get("festival_shop_sig") or ""),
+                    "stock": list(shop_data.get("stock") or []),
+                    "haggle_attempts": 0,
+                    "haggle_discount_pct": 0,
+                    "haggle_locked_today": False,
+                    "pricing_meta": pricing_meta,
+                },
+            )
 
-        discount = 0 if is_anom else cat_entry.get("discount_pct", 0)
+        discount = (
+            0
+            if is_anom
+            else int(
+                (shop_row.get("pricing_meta") or {}).get(
+                    "faction_discount_pct", shop_row.get("haggle_discount_pct", 0)
+                )
+                or 0
+            )
+        )
         merchant.update(
             {
                 "active": True,
-                "active_store_key": faction_key,
-                "stock": cat_entry["stock"],
+                "active_store_key": legacy_store_key,
+                "active_vendor_key": faction_key,
+                "stock": list(shop_row.get("stock") or []),
                 "discount_pct": discount,
                 "is_faction_quartermaster": True,
                 "quartermaster_faction_arch": fac_arch if is_anom else "",
-                "restock_day": cat_entry.get("restock_day", current_day),
-                "restock_minute": cat_entry.get("restock_minute", current_minute),
+                "restock_day": int(shop_row.get("restock_day", current_day)),
+                "restock_minute": int(shop_row.get("restock_minute", current_minute)),
             }
         )
         await adb(db.save_merchant_state, session_id, merchant)

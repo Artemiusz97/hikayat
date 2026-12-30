@@ -138,7 +138,7 @@ def resolve_pre_turn_intimacy_and_clothing(
     if not isinstance(player_char, dict):
         player_char = {}
 
-    # Select active intimate/redress/disengage action across all co-op actions (D15)
+    # Select active intimate/redress/disengage action
     selected_act_dict: Dict[str, Any] = {}
     action_str = ""
     _INTIMATE_SUB_SET = {
@@ -197,17 +197,36 @@ def resolve_pre_turn_intimacy_and_clothing(
 
     is_check_success = True
     is_crit_fail = False
+    is_partial_success = False
     if selected_act_dict and selected_act_dict.get("check"):
         chk = selected_act_dict["check"]
         tier = getattr(chk, "tier", None) if not isinstance(chk, dict) else chk.get("tier")
         succeeded_flag = getattr(chk, "succeeded", None) if not isinstance(chk, dict) else chk.get("succeeded")
-        if tier == "crit_fail":
+        tier_low = str(tier or "").strip().lower()
+        if tier_low == "crit_fail":
             is_crit_fail = True
             is_check_success = False
-        elif tier == "fail" or succeeded_flag is False:
+        elif tier_low == "fail" or succeeded_flag is False:
             is_check_success = False
+        elif tier_low == "partial_success":
+            is_partial_success = True
     elif selected_act_dict and selected_act_dict.get("success") is False:
         is_check_success = False
+
+    if bool(selected_act_dict.get("_child_romance_blocked")) or bool((session or {}).get("_child_romance_blocked")):
+        is_check_success = False
+        return {
+            "action_classified": {
+                "act_type": "none",
+                "player_stimulated": False,
+                "partner_stimulated": False,
+                "target_partner": str((selected_act_dict.get("target_npc") or "") or (session.get("dialogue_partner") or "Partner")),
+            },
+            "excitement_res": None,
+            "physical_state": physical_state,
+            "directives": [],
+            "child_romance_blocked": True,
+        }
 
     from mechanics.world.venues.mobility import get_session_dialogue_partners
     sess_dps = list(get_session_dialogue_partners(session))
@@ -625,7 +644,7 @@ def resolve_pre_turn_intimacy_and_clothing(
             if _sv_ac == "not_satisfied":
                 _unsat_ac_names.append(_pn_ac)
         if _unsat_ac_names:
-            if not is_check_success:
+            if not is_check_success or is_partial_success:
                 for _pc_ac in partner_contacts:
                     _pn_ac = str(_pc_ac.get("name") or "").strip()
                     if _pn_ac not in _unsat_ac_names:

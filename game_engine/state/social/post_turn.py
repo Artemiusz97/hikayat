@@ -244,7 +244,7 @@ def _commit_epistemic_and_sandbox_actions(ctx: _SocialPostTurnContext) -> None:
         try:
             from mechanics.social.epistemic.epistemic_engine import resolve_containment_or_epistemic_action
             from mechanics.social.relationships import relationship_graph as _rg_soc
-            _c_contacts = db.get_contacts(session_id) or []
+            _c_contacts = db.get_contacts(session_id, resolve_relations=False, ensure_scene=False) or []
             _c_turn = int(
                 (outcome.get("_target_turn") if isinstance(outcome, dict) else 0)
                 or (session.get("turn_count") if isinstance(session, dict) else 0)
@@ -454,7 +454,7 @@ def _commit_epistemic_and_sandbox_actions(ctx: _SocialPostTurnContext) -> None:
                     continue
                 _sb_contacts = ()
                 if _sb_sub in ("wingman_matchmake", "win_over_partner"):
-                    _sb_contacts = db.get_contacts(session_id) or ()
+                    _sb_contacts = db.get_contacts(session_id, resolve_relations=False, ensure_scene=False) or ()
                     _sb_scene = (session.get("current_npcs") or []) if isinstance(session, dict) else []
                     _sb_child_hit = False
                     for _cand_nm in (_tgt_raw, _subj_raw):
@@ -786,10 +786,50 @@ def _process_escorts_phone_and_recruitment(ctx: _SocialPostTurnContext) -> None:
                     if is_money_recruit and rec_cost > 0 and user_id:
                         db.apply_hp_mp_delta(user_id, gold_delta=-rec_cost)
                     party_npcs = db.get_session_party_npcs(session_id)
-                    human_count = len(session.get("turn_order", [])) if session else 1
-                    if human_count + len(party_npcs) < 4:
-                        comp_hp = anom_extra_comp.get("hp") or (15 + party_level * 3 if is_combat_scen else 100)
-                        comp_mp = anom_extra_comp.get("mp") or (10 + party_level * 2 if is_combat_scen else 100)
+                    if 1 + len(party_npcs) < 4:
+                        rec_contact = db.get_contact(session_id, target_npc_name) or {}
+                        rec_bi = rec_contact.get("basic_info") if isinstance(rec_contact.get("basic_info"), dict) else {}
+                        rec_intrinsic = rec_bi.get("intrinsic_profile") if isinstance(rec_bi.get("intrinsic_profile"), dict) else {}
+                        if anom_extra_comp:
+                            comp_lvl = int(anom_extra_comp.get("level") or party_level)
+                            comp_hp = anom_extra_comp.get("hp") or 100
+                            comp_mp = anom_extra_comp.get("mp") or 100
+                            comp_max_hp = anom_extra_comp.get("max_hp", comp_hp)
+                            comp_max_mp = anom_extra_comp.get("max_mp", comp_mp)
+                            non_anom_extra: dict[str, Any] = {}
+                        else:
+                            from mechanics.attributes import compute_role_vitals, generate_npc_intrinsic_profile
+
+                            comp_lvl = max(1, int(rec_bi.get("level") or rec_intrinsic.get("intrinsic_level") or party_level))
+                            if not rec_intrinsic:
+                                rec_intrinsic = generate_npc_intrinsic_profile(
+                                    str(rec_contact.get("npc_id") or target_npc_name),
+                                    world_seed=db.get_session_world_seed(session_id) if session_id else 0,
+                                    role=str(rec_bi.get("role") or "Companion"),
+                                    scenario=scen_key,
+                                    override_level=comp_lvl,
+                                )
+                            rec_stats = (
+                                dict(rec_bi["combat_stats"])
+                                if isinstance(rec_bi.get("combat_stats"), dict) and rec_bi["combat_stats"]
+                                else dict(rec_intrinsic.get("stats") or {})
+                            )
+                            calc_chp, calc_cmp = compute_role_vitals(
+                                comp_lvl,
+                                rec_stats,
+                                role_tier="standard",
+                                is_mundane=not is_combat_scen,
+                            )
+                            comp_max_hp = max(1, int(rec_bi.get("max_hp") or calc_chp))
+                            comp_hp = comp_max_hp
+                            comp_max_mp = 0 if not is_combat_scen else max(0, int(calc_cmp if rec_bi.get("max_mp") is None else rec_bi.get("max_mp")))
+                            comp_mp = comp_max_mp
+                            non_anom_extra = {
+                                "stats": rec_stats,
+                                "intrinsic_profile": rec_intrinsic,
+                            }
+                            if isinstance(rec_bi.get("equipped_items"), dict) and rec_bi["equipped_items"]:
+                                non_anom_extra["equipped_items"] = dict(rec_bi["equipped_items"])
                         from mechanics.world.locations import resolve_companion_origin_location
                         origin_loc = resolve_companion_origin_location(session_id, session.get("current_location", "") if session else "", scen_key)
                         
@@ -808,16 +848,17 @@ def _process_escorts_phone_and_recruitment(ctx: _SocialPostTurnContext) -> None:
                         companion_data = {
                             "name": target_npc_name,
                             "role": role_clean,
-                            "level": anom_extra_comp.get("level", party_level),
+                            "level": comp_lvl,
                             "hp": comp_hp,
-                            "max_hp": anom_extra_comp.get("max_hp", comp_hp),
+                            "max_hp": comp_max_hp,
                             "mp": comp_mp,
-                            "max_mp": anom_extra_comp.get("max_mp", comp_mp),
+                            "max_mp": comp_max_mp,
                             "status_effects": [],
                             "origin_location": origin_loc,
                             "race": lore_ent.get("race") or "",
                             "appearance": lore_ent.get("appearance_json", {}),
                             "recruited_turn": int((session or {}).get("_target_turn") or db.get_effective_session_turn(session_id)),
+                            **non_anom_extra,
                             **anom_extra_comp,
                         }
                         db.add_session_party_npc(session_id, companion_data)
@@ -1076,7 +1117,7 @@ def _record_turn_social_milestones(ctx: _SocialPostTurnContext) -> None:
             for q in all_quests
             if isinstance(q, dict) and str(q.get("quest_id") or "").strip()
         }
-        contacts = db.get_contacts(session_id, ctx.first_char_id) or []
+        contacts = db.get_contacts(session_id, ctx.first_char_id, resolve_relations=False, ensure_scene=False) or []
         candidate_names: list[str] = []
         seen_cand_low: set[str] = set()
 

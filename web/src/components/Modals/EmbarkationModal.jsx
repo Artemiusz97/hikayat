@@ -6,7 +6,6 @@ import { useEmbarkationState } from './embarkation/useEmbarkationState';
 import ScenarioStep from './embarkation/ScenarioStep';
 import StartingHookPicker from './embarkation/StartingHookPicker';
 import StartingGearStep from './embarkation/StartingGearStep';
-import ToneAndRulesStep from './embarkation/ToneAndRulesStep';
 
 const EmbarkationModal = ({ isOpen, onClose, character, onEmbark, scenarios = [], availableTags = [], targetSlot = 1 }) => {
   const { t, i18n } = useTranslation();
@@ -26,8 +25,7 @@ const EmbarkationModal = ({ isOpen, onClose, character, onEmbark, scenarios = []
 
   const stepPills = [
     { num: 1, label: t('embark.step_1_pill', '1. Realm & Hook') },
-    { num: 2, label: t('embark.step_2_pill', '2. Build & Loadout') },
-    { num: 3, label: t('embark.step_3_pill', '3. Mode & Launch') },
+    { num: 2, label: t('embark.step_2_pill', '2. Build & Launch') },
   ];
 
   return (
@@ -124,84 +122,109 @@ const EmbarkationModal = ({ isOpen, onClose, character, onEmbark, scenarios = []
         )}
 
         {state.step === 2 && (
-          <StartingGearStep
-            character={character}
-            classMode={state.classMode}
-            setClassMode={state.setClassMode}
-            charClass={state.charClass}
-            setCharClass={state.setCharClass}
-            customClassName={state.customClassName}
-            setCustomClassName={state.setCustomClassName}
-            customClassDesc={state.customClassDesc}
-            setCustomClassDesc={state.setCustomClassDesc}
-            activeClassesMap={state.activeClassesMap}
-            activeClassInfo={state.activeClassInfo}
-            isNonCombat={state.isNonCombat}
-            weaponMode={state.weaponMode}
-            setWeaponMode={state.setWeaponMode}
-            startingWeapon={state.startingWeapon}
-            setStartingWeapon={state.setStartingWeapon}
-            customWeaponName={state.customWeaponName}
-            setCustomWeaponName={state.setCustomWeaponName}
-            customWeaponDesc={state.customWeaponDesc}
-            setCustomWeaponDesc={state.setCustomWeaponDesc}
-            weaponArchetypeOverride={state.weaponArchetypeOverride}
-            setWeaponArchetypeOverride={state.setWeaponArchetypeOverride}
-            weaponArchetypeOptions={state.weaponArchetypeOptions}
-            weaponProfile={state.weaponProfile}
-            previewingWeapon={state.previewingWeapon}
-            weaponsList={state.weaponsList}
-            weaponsDisplayMap={state.weaponsDisplayMap}
-            displayedOutfitLoadout={state.displayedOutfitLoadout}
-            regeneratingGear={state.regeneratingGear}
-            handleRegenerateEquipment={state.handleRegenerateEquipment}
-            stats={state.stats}
-            pointsRemaining={state.pointsRemaining}
-            handleApplyPreset={state.handleApplyPreset}
-            adjustStat={state.adjustStat}
-            templates={state.templates}
-            isAnomalousIncursions={state.isAnomalousIncursions}
-            attribute={state.attribute}
-            setAttribute={state.setAttribute}
-            combatArchetype={state.combatArchetype}
-            setCombatArchetype={state.setCombatArchetype}
-            abilityMedium={state.abilityMedium}
-            setAbilityMedium={state.setAbilityMedium}
-            isNsfw={state.isNsfw}
-            isMale={state.isMale}
-            feralRearExcluded={state.feralRearExcluded}
-            breastSize={state.breastSize}
-            setBreastSize={state.setBreastSize}
-            penisSize={state.penisSize}
-            setPenisSize={state.setPenisSize}
-            assetTexture={state.assetTexture}
-            setAssetTexture={state.setAssetTexture}
-            rearSize={state.rearSize}
-            setRearSize={state.setRearSize}
-            rearTexture={state.rearTexture}
-            setRearTexture={state.setRearTexture}
-            anatomyExpanded={state.anatomyExpanded}
-            setAnatomyExpanded={state.setAnatomyExpanded}
-          />
-        )}
+          <div className="space-y-4">
+            <StartingGearStep
+              character={character}
+              classMode={state.classMode}
+              setClassMode={state.setClassMode}
+              charClass={state.charClass}
+              setCharClass={state.setCharClass}
+              customClassName={state.customClassName}
+              setCustomClassName={state.setCustomClassName}
+              customClassDesc={state.customClassDesc}
+              setCustomClassDesc={state.setCustomClassDesc}
+              activeClassesMap={state.activeClassesMap}
+              activeClassInfo={state.activeClassInfo}
+              isNonCombat={state.isNonCombat}
+              weaponMode={state.weaponMode}
+              setWeaponMode={state.setWeaponMode}
+              startingWeapon={state.startingWeapon}
+              setStartingWeapon={state.setStartingWeapon}
+              customWeaponName={state.customWeaponName}
+              setCustomWeaponName={state.setCustomWeaponName}
+              customWeaponDesc={state.customWeaponDesc}
+              setCustomWeaponDesc={state.setCustomWeaponDesc}
+              weaponArchetypeOverride={state.weaponArchetypeOverride}
+              setWeaponArchetypeOverride={state.setWeaponArchetypeOverride}
+              weaponArchetypeOptions={state.weaponArchetypeOptions}
+              weaponProfile={state.weaponProfile}
+              previewingWeapon={state.previewingWeapon}
+              weaponsList={state.weaponsList}
+              weaponsDisplayMap={state.weaponsDisplayMap}
+              displayedOutfitLoadout={state.displayedOutfitLoadout}
+              regeneratingGear={state.regeneratingGear}
+              handleRegenerateEquipment={state.handleRegenerateEquipment}
+              stats={state.stats}
+              pointsRemaining={state.pointsRemaining}
+              handleApplyPreset={state.handleApplyPreset}
+              adjustStat={state.adjustStat}
+              templates={state.templates}
+              isAnomalousIncursions={state.isAnomalousIncursions}
+              attribute={state.attribute}
+              setAttribute={state.setAttribute}
+              combatArchetype={state.combatArchetype}
+              setCombatArchetype={state.setCombatArchetype}
+              abilityMedium={state.abilityMedium}
+              setAbilityMedium={state.setAbilityMedium}
+              isNsfw={state.isNsfw}
+              isMale={state.isMale}
+              feralRearExcluded={state.feralRearExcluded}
+              breastSize={state.breastSize}
+              setBreastSize={state.setBreastSize}
+              penisSize={state.penisSize}
+              setPenisSize={state.setPenisSize}
+              assetTexture={state.assetTexture}
+              setAssetTexture={state.setAssetTexture}
+              rearSize={state.rearSize}
+              setRearSize={state.setRearSize}
+              rearTexture={state.rearTexture}
+              setRearTexture={state.setRearTexture}
+              anatomyExpanded={state.anatomyExpanded}
+              setAnatomyExpanded={state.setAnatomyExpanded}
+            />
 
-        {state.step === 3 && (
-          <ToneAndRulesStep
-            mode={state.mode}
-            setMode={state.setMode}
-            isPublic={state.isPublic}
-            setIsPublic={state.setIsPublic}
-            skipPrologue={state.skipPrologue}
-            setSkipPrologue={state.setSkipPrologue}
-            shareLink={state.shareLink}
-            copied={state.copied}
-            copyLink={state.copyLink}
-            realmSummaryLabel={state.realmSummaryLabel}
-            hookSummaryLabel={state.hookSummaryLabel}
-            classSummaryLabel={state.classSummaryLabel}
-            weaponSummaryLabel={state.weaponSummaryLabel}
-            modeSummaryLabel={state.modeSummaryLabel}
-          />
+            <section className="hk-flat-section">
+              <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={Boolean(state.skipPrologue)}
+                  onChange={(e) => state.setSkipPrologue?.(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-fantasy-border/70 bg-black/50 accent-fantasy-accent cursor-pointer"
+                />
+                <span className="min-w-0 space-y-0.5">
+                  <span className="block text-xs font-bold text-gray-100 leading-snug break-words">
+                    {t('embark.skip_prologue_label', 'Skip Prologue (Start at Chapter 1)')}
+                  </span>
+                  <span className="block text-xs text-gray-300 leading-snug break-words">
+                    {t('embark.skip_prologue_hint', 'Jump straight into Chapter 1 and unlock the Bounty Board immediately.')}
+                  </span>
+                </span>
+              </label>
+            </section>
+
+            <section
+              aria-label={t('embark.summary_aria', 'Embark Summary')}
+              data-testid="embark-summary"
+              className="hk-flat-section flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"
+            >
+              <span className="text-[11px] uppercase tracking-wider font-bold text-fantasy-accent mr-1">
+                {t('embark.summary_label', 'Summary')}
+              </span>
+              {[
+                state.realmSummaryLabel,
+                state.hookSummaryLabel,
+                state.classSummaryLabel,
+                state.weaponSummaryLabel,
+              ]
+                .filter(Boolean)
+                .map((item, idx) => (
+                  <span key={`${item}-${idx}`} className="inline-flex items-center gap-2 text-gray-200 leading-snug">
+                    {idx > 0 && <span aria-hidden="true" className="text-gray-400">·</span>}
+                    <span className={idx === 0 ? 'font-semibold text-gray-100' : ''}>{item}</span>
+                  </span>
+                ))}
+            </section>
+          </div>
         )}
       </div>
 
@@ -216,7 +239,7 @@ const EmbarkationModal = ({ isOpen, onClose, character, onEmbark, scenarios = []
           </MotionButton>
         )}
 
-        {state.step < 3 ? (
+        {state.step < 2 ? (
           <MotionButton onClick={() => state.setStep(state.step + 1)} className="px-5 py-2 bg-fantasy-accent text-black font-bold text-xs uppercase rounded-lg hover:bg-amber-400 transition-colors">
             {t('embark.next_step', 'Next Step')}
           </MotionButton>

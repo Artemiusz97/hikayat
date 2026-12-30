@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef, useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  BookOpen,
   Calendar,
   Flag,
   Globe,
@@ -23,6 +24,49 @@ import CodexFactionsTab, {
 } from './CodexFactionsTab';
 import CodexLoreTab from './CodexLoreTab';
 import CodexAgendaTab from './CodexAgendaTab';
+import BestiarySubTab from './BestiarySubTab';
+
+const resolveBestiaryTabKey = (scenario, bestiary) => {
+  const fromPayload = String(bestiary?.tab_key || '').trim().toLowerCase();
+  if (
+    fromPayload === 'bestiary' ||
+    fromPayload === 'threat_dossier' ||
+    fromPayload === 'hostile_factions' ||
+    fromPayload === 'adversaries'
+  ) {
+    return fromPayload;
+  }
+  const scen = String(scenario || '').trim().toLowerCase();
+  if (!scen) return 'bestiary';
+  if (isAnomalousScenarioKey(scen) || scen.includes('urban_fantasy')) return 'hostile_factions';
+  if (scen.includes('cyberpunk') || scen === 'cyber' || scen.includes('sci_fi') || scen === 'scifi' || scen === 'space') {
+    return 'threat_dossier';
+  }
+  if (
+    scen.includes('high_school') ||
+    scen.includes('highschool') ||
+    scen.includes('slice_of_life') ||
+    scen === 'school' ||
+    scen === 'academy' ||
+    scen === 'slice'
+  ) {
+    return 'adversaries';
+  }
+  return 'bestiary';
+};
+
+const getBestiaryTabLabel = (t, tabKey, bestiary) => {
+  switch (tabKey) {
+    case 'threat_dossier':
+      return t('bestiary.tab_threat_dossier', bestiary?.tab_label || 'Threat Dossier');
+    case 'hostile_factions':
+      return t('bestiary.tab_hostile_factions', bestiary?.tab_label || 'Hostile Factions');
+    case 'adversaries':
+      return t('bestiary.tab_adversaries', bestiary?.tab_label || 'Adversaries');
+    default:
+      return t('bestiary.tab_bestiary', bestiary?.tab_label || 'Bestiary');
+  }
+};
 
 export {
   getStandingBadgeClass,
@@ -61,6 +105,11 @@ const CodexPanel = ({
     worldPulse,
     commitments = [],
     encyclopedia,
+    bestiary = null,
+    archiveMode = 'session',
+    setArchiveMode = null,
+    includeAllGenres = false,
+    setIncludeAllGenres = null,
     loading,
     factionHqAction,
     refreshCodex,
@@ -68,8 +117,10 @@ const CodexPanel = ({
     trackRumor,
   } = codexHook || {};
   const isAnomalousScenario = isAnomalousScenarioKey(session?.scenario);
+  const bestiaryTabKey = resolveBestiaryTabKey(session?.scenario, bestiary);
+  const bestiaryTabLabel = getBestiaryTabLabel(t, bestiaryTabKey, bestiary);
   const calibCost = formatScenarioCurrency(500, session?.scenario || 'anomalous_incursions');
-  const [subTab, setSubTab] = useState('contacts'); // 'contacts' | 'factions' | 'lore' | 'agenda' | 'encyclopedia'
+  const [subTab, setSubTab] = useState('contacts'); // 'contacts' | 'factions' | 'lore' | 'agenda' | 'bestiary' | 'encyclopedia'
 
   useEffect(() => {
     if (!isAnomalousScenario && subTab === 'encyclopedia') {
@@ -462,6 +513,18 @@ const CodexPanel = ({
             <span>{t('codex.agenda', 'Agenda')}</span>
           </button>
 
+          <button
+            onClick={() => { setSubTab('bestiary'); setSearchQuery(''); }}
+            className={`flex-1 flex items-center justify-center gap-1.5 py-1 px-1.5 rounded text-[11px] font-semibold uppercase tracking-wider transition-colors leading-snug ${
+              subTab === 'bestiary'
+                ? 'bg-cyan-950/65 text-cyan-200 border border-cyan-500/50'
+                : 'text-gray-400 hover:text-gray-200'
+            }`}
+          >
+            <BookOpen size={11} className="shrink-0" />
+            <span>{bestiaryTabLabel}</span>
+          </button>
+
           {isAnomalousScenario && (
             <button
               onClick={() => { setSubTab('encyclopedia'); setSearchQuery(''); }}
@@ -477,25 +540,27 @@ const CodexPanel = ({
           )}
         </div>
 
-        <div className="relative">
-          <Search size={12} className="absolute left-2.5 top-2 text-gray-500" />
-          <input
-            type="text"
-            aria-label={
-              subTab === 'contacts'
-                ? t('codex.search_known_characters', 'Search Known Characters...')
-                : t('codex.search_placeholder', { category: t(`codex.${subTab}`, subTab), defaultValue: `Search ${subTab}...` })
-            }
-            placeholder={
-              subTab === 'contacts'
-                ? t('codex.search_known_characters', 'Search Known Characters...')
-                : t('codex.search_placeholder', { category: t(`codex.${subTab}`, subTab), defaultValue: `Search ${subTab}...` })
-            }
-            value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
-            className="w-full bg-black/60 border border-fantasy-border/60 pl-7 pr-2.5 py-1 rounded text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-fantasy-accent/50"
-          />
-        </div>
+        {subTab !== 'bestiary' && (
+          <div className="relative">
+            <Search size={12} className="absolute left-2.5 top-2 text-gray-500" />
+            <input
+              type="text"
+              aria-label={
+                subTab === 'contacts'
+                  ? t('codex.search_known_characters', 'Search Known Characters...')
+                  : t('codex.search_placeholder', { category: t(`codex.${subTab}`, subTab), defaultValue: `Search ${subTab}...` })
+              }
+              placeholder={
+                subTab === 'contacts'
+                  ? t('codex.search_known_characters', 'Search Known Characters...')
+                  : t('codex.search_placeholder', { category: t(`codex.${subTab}`, subTab), defaultValue: `Search ${subTab}...` })
+              }
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              className="w-full bg-black/60 border border-fantasy-border/60 pl-7 pr-2.5 py-1 rounded text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-fantasy-accent/50"
+            />
+          </div>
+        )}
       </div>
 
       {companionFeedback && (
@@ -564,6 +629,19 @@ const CodexPanel = ({
             />
           )}
 
+          {subTab === 'bestiary' && (
+            <BestiarySubTab
+              bestiary={bestiary}
+              archiveMode={archiveMode}
+              onChangeArchiveMode={setArchiveMode}
+              includeAllGenres={includeAllGenres}
+              onToggleIncludeAllGenres={setIncludeAllGenres}
+              scenario={session?.scenario}
+              searchQuery={searchQuery}
+              onSearchQueryChange={setSearchQuery}
+            />
+          )}
+
           {(subTab === 'lore' || subTab === 'encyclopedia') && (
             <CodexLoreTab
               subTab={subTab}
@@ -576,6 +654,12 @@ const CodexPanel = ({
               processingTurn={processingTurn}
               session={session}
               encyclopedia={encyclopedia}
+              archiveMode={archiveMode}
+              onChangeArchiveMode={setArchiveMode}
+              bestiary={bestiary}
+              includeAllGenres={includeAllGenres}
+              onToggleIncludeAllGenres={setIncludeAllGenres}
+              onOpenHostileFactions={() => { setSubTab('bestiary'); setSearchQuery(''); }}
             />
           )}
 

@@ -424,6 +424,42 @@ def can_add_item(
     return (compute_inventory_used_slots(existing) + raw_cost) <= cap
 
 
+def can_add_items(
+    user_id: int,
+    candidates: list[dict],
+    *,
+    char: dict | None = None,
+    character_id: int | None = None,
+    session_id: int | None = None,
+) -> bool:
+    """Checks whether all candidate items fit simultaneously, honoring 5x virtual consumable stacking."""
+    if char is None:
+        char = _resolve_target_char(user_id, character_id=character_id, session_id=session_id)
+    if not char or not candidates:
+        return True
+    cap = db.get_character_inventory_capacity(user_id, char=char, session_id=session_id)
+    existing = get_inventory(user_id, char=char, session_id=session_id)
+    normalized: list[dict] = []
+    for cand in candidates:
+        if not isinstance(cand, dict):
+            continue
+        raw_cost = int(cand["slot_cost"]) if cand.get("slot_cost") is not None else 1
+        if raw_cost <= 0:
+            continue
+        normalized.append(
+            {
+                "name": str(cand.get("name") or ""),
+                "item_type": str(cand.get("item_type") or ""),
+                "effect": str(cand.get("effect") or ""),
+                "slot_cost": raw_cost,
+                "equipped": 0,
+            }
+        )
+    if not normalized:
+        return True
+    return compute_inventory_used_slots(existing + normalized) <= cap
+
+
 def add_item(
     user_id: int,
     name: str,
@@ -756,6 +792,143 @@ def atomic_merchant_purchase(
         if not item_id:
             raise ValueError("Inventory is full!")
         return int(item_id)
+
+
+def atomic_merchant_purchase_many(
+    user_id: int,
+    name: str,
+    item_type: str,
+    effect: str,
+    slot_cost: int,
+    total_price: int,
+    quantity: int = 1,
+    *,
+    char: dict | None = None,
+    character_id: int | None = None,
+    session_id: int | None = None,
+) -> list[int]:
+    """Atomically verifies gold & 5x-stacked capacity, deducts `total_price` once, and inserts `quantity` rows."""
+    qty = int(quantity or 1)
+    if qty < 1:
+        raise ValueError("Quantity must be at least 1.")
+    unit_cost = int(slot_cost) if slot_cost is not None else 1
+    candidate = {
+        "name": name,
+        "item_type": item_type,
+        "effect": effect,
+        "slot_cost": unit_cost,
+        "equipped": 0,
+    }
+    with UnitOfWork():
+        target_char = _resolve_target_char(
+            user_id, char=char, character_id=character_id, session_id=session_id
+        )
+        if not target_char:
+            raise LookupError("Character not found")
+        target_cid = int(target_char["id"])
+        eff_total = max(0, int(total_price or 0))
+        if eff_total > 0 and int(target_char.get("gold", 0) or 0) < eff_total:
+            raise ValueError(f"Not enough gold! Need {eff_total}g, have {target_char.get('gold', 0)}g.")
+        if not can_add_items(
+            user_id,
+            [candidate] * qty,
+            char=target_char,
+            character_id=target_cid,
+            session_id=session_id,
+        ):
+            raise ValueError("Inventory is full!")
+        if eff_total > 0:
+            updated = db.apply_hp_mp_delta(user_id, gold_delta=-eff_total, character_id=target_cid)
+            if updated is None:
+                raise RuntimeError(f"Failed to deduct purchase price for user {user_id}")
+        item_ids: list[int] = []
+        for _ in range(qty):
+            item_id = add_item(
+                user_id,
+                name,
+                item_type=item_type,
+                effect=effect,
+                slot_cost=unit_cost,
+                force=True,
+                char=target_char,
+                character_id=target_cid,
+                session_id=session_id,
+            )
+            if not item_id:
+                raise ValueError("Inventory is full!")
+            item_ids.append(int(item_id))
+        return item_ids
+
+
+def sell_inventory_items_bulk(
+    user_id: int,
+    item_payouts: list[tuple[int, int]],
+    *,
+    char: dict | None = None,
+    character_id: int | None = None,
+) -> int:
+    """Atomically sells multiple eligible unequipped items in one UnitOfWork; returns 0 with no mutation on any invalid entry."""
+    from mechanics.items import is_digital_item, is_key_item
+
+    if not item_payouts:
+        return 0
+    seen_ids: set[int] = set()
+    parsed: list[tuple[int, int]] = []
+    for raw_pair in item_payouts:
+        if not isinstance(raw_pair, (tuple, list)) or len(raw_pair) != 2:
+            return 0
+        try:
+            iid = int(raw_pair[0])
+            payout = int(raw_pair[1])
+        except (TypeError, ValueError):
+            return 0
+        if iid <= 0 or payout < 0 or iid in seen_ids:
+            return 0
+        seen_ids.add(iid)
+        parsed.append((iid, payout))
+
+    ids = [iid for iid, _ in parsed]
+    placeholders = ",".join("?" for _ in ids)
+    total_payout = sum(payout for _, payout in parsed)
+
+    with UnitOfWork():
+        target_char = _resolve_target_char(user_id, char=char, character_id=character_id)
+        if not target_char:
+            return 0
+        target_cid = int(target_char["id"])
+        with get_conn() as conn:
+            rows = conn.execute(
+                f"""SELECT id, name, item_type, effect, equipped, is_quest_locked, is_pact_locked
+                    FROM inventory
+                    WHERE id IN ({placeholders})
+                      AND (character_id=? OR (character_id IS NULL AND user_id=?))""",
+                [*ids, target_cid, user_id],
+            ).fetchall()
+            if len(rows) != len(ids):
+                return 0
+            for row in rows:
+                row_dict = dict(row)
+                if (
+                    bool(row_dict.get("equipped"))
+                    or bool(row_dict.get("is_quest_locked"))
+                    or bool(row_dict.get("is_pact_locked"))
+                    or is_key_item(row_dict)
+                    or is_digital_item(row_dict)
+                ):
+                    return 0
+            cur = conn.execute(
+                f"""DELETE FROM inventory
+                    WHERE id IN ({placeholders})
+                      AND (character_id=? OR (character_id IS NULL AND user_id=?))""",
+                [*ids, target_cid, user_id],
+            )
+            if cur.rowcount != len(ids):
+                raise RuntimeError("Bulk sell rowcount mismatch; rolling back transaction.")
+        if total_payout > 0:
+            updated = db.apply_hp_mp_delta(user_id, gold_delta=total_payout, character_id=target_cid)
+            if updated is None:
+                raise RuntimeError(f"Failed to credit bulk resale payout for user {user_id}")
+        return total_payout
 
 
 def sell_inventory_item(

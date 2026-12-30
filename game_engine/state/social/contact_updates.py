@@ -132,7 +132,7 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
         except Exception:
             _closed_world_sess = bool(_wr_by_low)
 
-        _preloaded_contacts_sc = db.get_contacts(session_id, first_char_id, ensure_scene=False) if session_id else []
+        _preloaded_contacts_sc = db.get_contacts(session_id, first_char_id, resolve_relations=False, ensure_scene=False) if session_id else []
         _preloaded_c_by_low: dict[str, dict[str, Any]] = {}
         for _pc_row in (_preloaded_contacts_sc or []):
             if isinstance(_pc_row, dict):
@@ -164,11 +164,11 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
             n_low_sc = n_name.lower().strip()
             n_slug_sc = n_low_sc.replace(" ", "_")
             if n_low_sc in _dirty_contact_lows_sc:
-                existing_c = db.get_contact(session_id, n_name, first_char_id)
+                existing_c = db.get_contact(session_id, n_name, first_char_id, resolve_relations=False)
             else:
                 existing_c = _preloaded_c_by_low.get(n_low_sc) or _preloaded_c_by_low.get(n_slug_sc)
                 if existing_c is None and session_id:
-                    existing_c = db.get_contact(session_id, n_name, first_char_id)
+                    existing_c = db.get_contact(session_id, n_name, first_char_id, resolve_relations=False)
             wr_entry = _wr_by_low.get(n_low_sc) or (
                 db.get_world_roster_npc(session_id, n_name, include_legacy_rosters=True) if session_id else None
             )
@@ -182,7 +182,7 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
                     import mechanics.characters.genealogy as genealogy
                     promoted_parent = genealogy.maybe_promote_scene_parent(session_id, n_name)
                     if promoted_parent:
-                        existing_c = db.get_contact(session_id, n_name, first_char_id) or existing_c
+                        existing_c = db.get_contact(session_id, n_name, first_char_id, resolve_relations=False) or existing_c
                 except Exception:
                     promoted_parent = None
 
@@ -557,7 +557,7 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
                 if namegen.is_collective_entity_name(t_npc):
                     continue
                 if not any(game_engine.is_dialogue_partner(t_npc, [ru_name]) for ru_name in existing_ru_names):
-                    t_contact = db.get_contact(session_id, t_npc, first_char_id) if (session_id and first_char_id) else None
+                    t_contact = db.get_contact(session_id, t_npc, first_char_id, resolve_relations=False) if (session_id and first_char_id) else None
                     t_scene_npc = next((n for n in (all_scene_npcs or []) if isinstance(n, dict) and str(n.get("name", "")).strip().lower() == t_low), None)
                     from mechanics.social.relationships.affinity_engine import calculate_social_affinity_delta
                     _imp_b, _imp_r = _resolve_player_social_impression_bonus(
@@ -713,7 +713,7 @@ def prepare_npc_relationship_update(
     if not primary_action and actions:
         primary_action = actions[0]
 
-    contact = db.get_contact(session_id, npc_name, first_char_id) if session_id else None
+    contact = db.get_contact(session_id, npc_name, first_char_id, resolve_relations=False) if session_id else None
     existing_wr = (
         db.get_world_roster_npc(session_id, npc_name, include_legacy_rosters=True)
         if session_id

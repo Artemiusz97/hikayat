@@ -20,6 +20,35 @@ def _migrate_narrative_pacing_values_v58(conn: sqlite3.Connection) -> None:
                 "WHERE LOWER(COALESCE(verbosity, '')) IN ('concise', 'direct')"
             )
 
+
+def migrate_narration_overhaul_v83(conn: sqlite3.Connection) -> None:
+    """Idempotently backfills v83 narration overhaul defaults and legacy pacing/dialogue aliases."""
+    for tbl in ("user_settings", "sessions"):
+        cols = {
+            (r["name"] if isinstance(r, sqlite3.Row) else r[1])
+            for r in conn.execute(f"PRAGMA table_info({tbl})").fetchall()
+        }
+        if "verbosity" in cols:
+            conn.execute(
+                f"UPDATE {tbl} SET verbosity = 'normal' "
+                "WHERE LOWER(COALESCE(TRIM(verbosity), '')) = ''"
+            )
+        if "narrative_pacing" in cols:
+            conn.execute(
+                f"UPDATE {tbl} SET narrative_pacing = 'adaptive' "
+                "WHERE LOWER(COALESCE(TRIM(narrative_pacing), '')) IN ('', 'balanced', 'default', 'standard')"
+            )
+            conn.execute(
+                f"UPDATE {tbl} SET narrative_pacing = 'concise' "
+                "WHERE LOWER(COALESCE(TRIM(narrative_pacing), '')) = 'direct'"
+            )
+        if "dialogue_mode" in cols:
+            conn.execute(
+                f"UPDATE {tbl} SET dialogue_mode = 'natural' "
+                "WHERE LOWER(COALESCE(TRIM(dialogue_mode), '')) "
+                "IN ('', 'adaptive', 'balanced', 'minimal', 'default', 'concise', 'atmospheric')"
+            )
+
 def _ensure_living_world_indexes_v55(conn: sqlite3.Connection) -> None:
     """Ensures Migration 55 covering indexes exist whenever target tables are present."""
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='social_ties' LIMIT 1").fetchone():
@@ -1923,6 +1952,66 @@ def migrate_recursive_room_trees_v77(
 
 
 _migrate_recursive_room_trees_v77 = migrate_recursive_room_trees_v77
+
+
+def _migrate_drop_multiplayer_coop_v85(conn: sqlite3.Connection) -> dict[str, int]:
+    """Idempotently drop retired co-op `session_members` table, indexes, and 7 `sessions` co-op columns."""
+    from .connection import is_in_uow
+
+    if is_in_uow():
+        raise RuntimeError("Cannot run _migrate_drop_multiplayer_coop_v85 inside a UnitOfWork.")
+    stats = {"tables_dropped": 0, "columns_dropped": 0, "sessions_normalized": 0}
+
+    has_session_members = (
+        conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='session_members' LIMIT 1"
+        ).fetchone()
+        is not None
+    )
+    if has_session_members:
+        cur_bf = conn.execute(
+            """UPDATE sessions
+               SET host_user_id = (
+                   SELECT sm.user_id FROM session_members sm
+                   WHERE sm.session_id = sessions.id
+                   ORDER BY COALESCE(sm.joined_at, 0) ASC, sm.user_id ASC
+                   LIMIT 1
+               )
+               WHERE host_user_id IS NULL
+                 AND EXISTS (
+                     SELECT 1 FROM session_members sm WHERE sm.session_id = sessions.id
+                 )"""
+        )
+        stats["sessions_normalized"] += int(cur_bf.rowcount or 0)
+
+    cur_wait = conn.execute(
+        "UPDATE sessions SET status = 'active' WHERE LOWER(COALESCE(status, '')) = 'waiting'"
+    )
+    stats["sessions_normalized"] += int(cur_wait.rowcount or 0)
+
+    conn.execute("DROP INDEX IF EXISTS idx_sessions_invite_code")
+    conn.execute("DROP INDEX IF EXISTS idx_session_members_user")
+    if has_session_members:
+        conn.execute("DROP TABLE IF EXISTS session_members")
+        stats["tables_dropped"] += 1
+
+    s_cols = {
+        str(_row_val(r, "name", 1, ""))
+        for r in conn.execute("PRAGMA table_info(sessions)").fetchall()
+    }
+    for col in (
+        "mode",
+        "capacity",
+        "turn_order",
+        "current_turn_index",
+        "pending_picks_json",
+        "invite_code",
+        "is_public",
+    ):
+        if col in s_cols:
+            conn.execute(f"ALTER TABLE sessions DROP COLUMN {col}")
+            stats["columns_dropped"] += 1
+    return stats
 
 
 _V78_TARGET_SCENARIOS: frozenset[str] = frozenset({

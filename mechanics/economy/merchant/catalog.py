@@ -31,7 +31,7 @@ MERCHANT_STOCK_ITEM_FIELD = ('{"name": "string", "item_type": "Main Weapon|Off-H
 MERCHANT_SHOP_SCHEMA = f"""{{
   "intro_narrative": "string, 1-2 immersive sentences introducing the merchant and their wares, in the moment",
   "stock": [{MERCHANT_STOCK_ITEM_FIELD}],
-  "rumors": ["string", "string", "string"]
+  "rumors": []
 }}"""
 
 

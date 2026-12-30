@@ -113,7 +113,7 @@ def _evaluate_npc_milestones(
         app_dict["anal_experience"] = current_anal
         return None, current_intercourse, current_oral, current_manual, track, False, 0
 
-    # Iterate across all co-op actions (D15) to find the action targeting npc_name or carrying structured intent
+    # Find the action targeting npc_name or carrying structured intent
     action = {}
     for _cand in (actions or []):
         if not isinstance(_cand, dict):

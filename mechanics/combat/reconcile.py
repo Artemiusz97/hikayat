@@ -6,7 +6,7 @@ import hashlib
 import logging
 import random
 import re
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Sequence
 
 import db
 from content import scenario_data
@@ -237,19 +237,22 @@ def award_post_combat_auto_loot(
     *,
     confiscated: bool = False,
     killed_non_hostiles_count: int = 0,
+    fled_enemy_dicts: Optional[List[Any]] = None,
     persist_db: bool = True,
 ) -> List[str]:
     """
-    Immediately rolls and awards level-scaled post-combat spoils per living party member
-    upon victory (unless confiscated or all defeated targets were non-hostile).
-    Overflow when a player's backpack is full is handled by reducers.py into dropped_items.
+    Immediately rolls and awards Curated WYSIWYG spoils per living human party member
+    upon victory (<=1 equipment + <=1 consumable per player scaled by LUK; 1 Boss
+    spellbook/relic per party). Phase-2 reinforcements never bypass caps or duplicate
+    Boss drops; morale-routed fled foes only contribute explicitly dropped weapons.
     """
-    if confiscated or not dead_enemies or killed_non_hostiles_count >= len(dead_enemies):
+    if confiscated or (not dead_enemies and not fled_enemy_dicts) or (dead_enemies and killed_non_hostiles_count >= len(dead_enemies) and not fled_enemy_dicts):
         return []
     if not isinstance(llm_outcome, dict):
         return []
 
     scen_key = str((session or {}).get("scenario") or "fantasy").strip() or "fantasy"
+    from mechanics.enemies.equipment import extract_enemy_loot_candidates
     from mechanics.items.consumables.generators import generate_random_consumable
     from mechanics.items import generate_random_equipment
 
@@ -257,9 +260,53 @@ def award_post_combat_auto_loot(
     auth_loot = llm_outcome.setdefault("_authorized_loot", [])
     auth_meta = llm_outcome.setdefault("_authorized_loot_meta", {})
 
-    # Estimate highest tier from defeated enemies
+    eligible_dead = [
+        de for de in (dead_enemies or ())
+        if not (
+            isinstance(de, dict)
+            and (
+                de.get("is_phase2_reinforcement")
+                or de.get("is_combat_sim_enemy")
+                or de.get("is_sparring_monster")
+                or de.get("sparring")
+                or de.get("requires_non_lethal_subdue")
+                or de.get("non_lethal_ko")
+            )
+        )
+    ]
+    wysiwyg_equip_pool: List[Dict[str, Any]] = []
+    wysiwyg_cons_pool: List[Dict[str, Any]] = []
+    wysiwyg_salvage_pool: List[Dict[str, Any]] = []
+    has_tracked_wysiwyg = False
+    has_tracked_consumables = False
+    for de in eligible_dead:
+        if not isinstance(de, dict):
+            continue
+        is_legacy_untracked = bool(de.get("_legacy_hydrated"))
+        if not (is_legacy_untracked and not de.get("equipped_items") and not de.get("salvage_drops") and not de.get("carried_consumables")):
+            if "gear_mode" in de or "equipped_items" in de or "carried_consumables" in de or "salvage_drops" in de:
+                has_tracked_wysiwyg = True
+        if not (is_legacy_untracked and not de.get("carried_consumables")):
+            if "carried_consumables" in de:
+                has_tracked_consumables = True
+        cands = extract_enemy_loot_candidates(de)
+        wysiwyg_equip_pool.extend(cands["equipment"])
+        wysiwyg_cons_pool.extend(cands["consumables"])
+        wysiwyg_salvage_pool.extend(cands["salvage"])
+    for fe in (fled_enemy_dicts or ()):
+        if not isinstance(fe, dict) or fe.get("is_phase2_reinforcement") or fe.get("is_combat_sim_enemy"):
+            continue
+        dw = fe.get("_dropped_weapon")
+        if isinstance(dw, Mapping) and str(dw.get("name") or "").strip() and not dw.get("is_natural"):
+            wysiwyg_equip_pool.append(dict(dw))
+            has_tracked_wysiwyg = True
+
+    if not eligible_dead and not wysiwyg_equip_pool:
+        return []
+
+    # Estimate highest tier from eligible defeated enemies (excluding Phase-2 reinforcements)
     max_tier = 3
-    for de in dead_enemies:
+    for de in eligible_dead:
         if isinstance(de, dict):
             t_val = de.get("tier") or de.get("tier_rank")
             if isinstance(t_val, int):
@@ -267,7 +314,7 @@ def award_post_combat_auto_loot(
 
     # Active Veiled World Event hook: Feral Al-Ghul Pack Hunt boosts loot tier & awards +5 cull rep
     sess_id = int((session or {}).get("id") or 0)
-    if sess_id and any(is_feral := _check_feral_hunt(sess_id, session, dead_enemies)):
+    if sess_id and eligible_dead and any(is_feral := _check_feral_hunt(sess_id, session, eligible_dead)):
         feral_mod = is_feral[0]
         if feral_mod.get("loot_tier_bonus"):
             max_tier = max(1, max_tier - int(feral_mod["loot_tier_bonus"]))
@@ -315,7 +362,7 @@ def award_post_combat_auto_loot(
         if proj_hp > 0:
             living_chars.append(c_dict)
 
-    caster_spellbook_drops = _roll_caster_spellbook_drops(session, dead_enemies, llm_outcome, scen_key)
+    caster_spellbook_drops = _roll_caster_spellbook_drops(session, eligible_dead, llm_outcome, scen_key)[:1]
 
     for idx_lc, c_dict in enumerate(living_chars):
         p_nm = str(c_dict["name"]).strip()
@@ -346,14 +393,21 @@ def award_post_combat_auto_loot(
         mythic_loot_b = float(luk_bp_mods.get("mythic_loot_weight_bonus", 0.0) or 0.0)
 
         drops: List[Dict[str, Any]] = []
+        salvage_rolled = False
         if idx_lc == 0 and caster_spellbook_drops:
             drops.extend(caster_spellbook_drops)
-        try:
-            cons = generate_random_consumable(scenario=scen_key, party_level=p_lvl, context="combat")
-            if isinstance(cons, dict) and cons.get("name"):
-                drops.append(cons)
-        except Exception:
-            pass
+        if wysiwyg_cons_pool:
+            drops.append(dict(random.choice(wysiwyg_cons_pool)))
+        elif not has_tracked_consumables and eligible_dead:
+            try:
+                cons = generate_random_consumable(scenario=scen_key, party_level=p_lvl, context="combat")
+                if isinstance(cons, dict) and cons.get("name"):
+                    drops.append(cons)
+            except Exception:
+                pass
+        elif wysiwyg_salvage_pool and not wysiwyg_equip_pool:
+            drops.append(dict(random.choice(wysiwyg_salvage_pool)))
+            salvage_rolled = True
 
         equip_chance = (
             0.25
@@ -361,26 +415,31 @@ def award_post_combat_auto_loot(
             + uncommon_loot_b * 0.50
             + rare_loot_b * 0.50
             + mythic_loot_b * 0.40
-            + (0.15 if len(dead_enemies) > 1 or max_tier < 3 else 0.0)
+            + (0.15 if len(eligible_dead) > 1 or max_tier < 3 else 0.0)
         )
         if random.random() < min(0.85, equip_chance):
-            try:
-                eq_slot = random.choice(("Main Weapon", "Armor", "Accessory 1", "Gloves", "Shoes"))
-                tier_upgrade_roll = random.random()
-                base_eq_tier = max_tier if tier_upgrade_roll < 0.5 else (1 if p_lvl >= 10 else (2 if p_lvl >= 5 else 3))
-                if mythic_loot_b > 0.0 and random.random() < mythic_loot_b:
-                    eq_tier = 1
-                elif rare_loot_b > 0.0 and random.random() < rare_loot_b:
-                    eq_tier = max(1, min(2, base_eq_tier))
-                elif uncommon_loot_b > 0.0 and random.random() < uncommon_loot_b:
-                    eq_tier = max(1, base_eq_tier - 1)
-                else:
-                    eq_tier = base_eq_tier
-                eq = generate_random_equipment(scenario=scen_key, slot=eq_slot, tier=eq_tier)
-                if isinstance(eq, dict) and eq.get("name"):
-                    drops.append(eq)
-            except Exception:
-                pass
+            if wysiwyg_equip_pool:
+                drops.append(dict(random.choice(wysiwyg_equip_pool)))
+            elif wysiwyg_salvage_pool and not salvage_rolled:
+                drops.append(dict(random.choice(wysiwyg_salvage_pool)))
+            elif not has_tracked_wysiwyg and eligible_dead:
+                try:
+                    eq_slot = random.choice(("Main Weapon", "Armor", "Accessory 1", "Gloves", "Shoes"))
+                    tier_upgrade_roll = random.random()
+                    base_eq_tier = max_tier if tier_upgrade_roll < 0.5 else (1 if p_lvl >= 10 else (2 if p_lvl >= 5 else 3))
+                    if mythic_loot_b > 0.0 and random.random() < mythic_loot_b:
+                        eq_tier = 1
+                    elif rare_loot_b > 0.0 and random.random() < rare_loot_b:
+                        eq_tier = max(1, min(2, base_eq_tier))
+                    elif uncommon_loot_b > 0.0 and random.random() < uncommon_loot_b:
+                        eq_tier = max(1, base_eq_tier - 1)
+                    else:
+                        eq_tier = base_eq_tier
+                    eq = generate_random_equipment(scenario=scen_key, slot=eq_slot, tier=eq_tier)
+                    if isinstance(eq, dict) and eq.get("name"):
+                        drops.append(eq)
+                except Exception:
+                    pass
 
         if not drops:
             continue
@@ -401,10 +460,24 @@ def award_post_combat_auto_loot(
             gained_list.append(d_name)
             if d_name not in auth_loot:
                 auth_loot.append(d_name)
+            d_type = str(drop.get("item_type") or "Potion")
+            d_eff = str(drop.get("effect") or drop.get("description") or "")
+            if d_type.strip().lower() == "consumable" and not d_eff.strip():
+                from mechanics.items.consumables.synthesizer import synthesize_consumable
+
+                d_tier = max(1, min(3, 4 - int(drop.get("value_tier") or 1)))
+                _fb_cons = synthesize_consumable(
+                    "trail_ration",
+                    tier=d_tier,
+                    genre=scen_key,
+                    name_override=d_name,
+                    allow_secondary_roll=False,
+                )
+                d_eff = str(_fb_cons.get("effect") or "")
             auth_meta[d_name.lower()] = {
                 "name": d_name,
-                "item_type": str(drop.get("item_type") or "Potion"),
-                "effect": str(drop.get("effect") or drop.get("description") or ""),
+                "item_type": d_type,
+                "effect": d_eff,
                 "slot_cost": int(drop["slot_cost"]) if drop.get("slot_cost") is not None else 1,
             }
             loot_display_names.append(d_name)
@@ -480,6 +553,311 @@ def _record_non_incursion_anomaly_kills(session: dict, party: Optional[list], de
                     )
         except Exception as rec_err:  # noqa: BLE001 - codex bookkeeping must never break combat reconciliation
             logger.warning("Folklore codex kill record failed for %s: %s", d.get("name"), rec_err)
+
+
+def _persist_singular_folklore_states(
+    session: Optional[Dict[str, Any]],
+    *,
+    escaped_or_spared_dicts: List[Any],
+    dead_enemy_dicts: List[Any],
+    persist_db: bool = True,
+) -> None:
+    """Persist escaped/spared non-Vault `singular` folklore state into `sessions.extra_json`."""
+    if not isinstance(session, dict) or not escaped_or_spared_dicts:
+        return
+    from mechanics.enemies.anomalous_bridge import capture_singular_folklore_state
+
+    dead_codex_ids = {
+        str(d.get("codex_id") or ((d.get("anomaly_blueprint") or {}).get("codex_id")) or "").strip()
+        for d in (dead_enemy_dicts or ())
+        if isinstance(d, Mapping)
+    }
+    dead_codex_ids.discard("")
+    cur_day = int(session.get("current_day") or 1)
+    states = dict(session.get("singular_folklore_states") or {})
+    changed = False
+    for ent in escaped_or_spared_dicts:
+        if not isinstance(ent, Mapping):
+            continue
+        if (
+            ent.get("contained_via_parley")
+            or ent.get("is_combat_sim_enemy")
+            or ent.get("is_sparring_monster")
+            or ent.get("sparring")
+            or ent.get("dead")
+        ):
+            continue
+        snap = capture_singular_folklore_state(ent, current_day=cur_day)
+        if not snap or snap["codex_id"] in dead_codex_ids:
+            continue
+        states[snap["codex_id"]] = snap
+        changed = True
+    if not changed:
+        return
+    session["singular_folklore_states"] = states
+    if persist_db and session.get("id"):
+        db.update_session(int(session["id"]), extra={"singular_folklore_states": states})
+
+
+_BESTIARY_EXCLUDED_FLAGS: tuple[str, ...] = (
+    "is_combat_sim_enemy",
+    "is_sparring_monster",
+    "sparring",
+    "is_promoted_from_npc",
+    "is_unclassified_fallback",
+    "is_supernatural_anomaly",
+    "is_anomalous_manifestation",
+    "is_canonical_folklore",
+    "incursion_id",
+    "breach_id",
+    "requires_non_lethal_subdue",
+    "contained_via_parley",
+    "is_anomalous_entity",
+    "category_tag",
+)
+
+_EXPLICIT_ANOMALY_CATEGORIES: frozenset[str] = frozenset({
+    "anomaly",
+    "anomalous",
+    "cognitohazard",
+    "spatial_warp",
+    "bio_aberration",
+    "cursed_relic",
+    "spectral_echo",
+})
+
+_ANOMALOUS_ESSENCE_TOKENS: frozenset[str] = frozenset({
+    "anomalous",
+    "eldritch",
+    "void",
+    "spectral",
+})
+
+_ANOMALY_CHECK_HINT_KEYS: tuple[str, ...] = (
+    "category",
+    "categories",
+    "enemy_type",
+    "essence",
+    "lineage",
+    "is_human_operative",
+    "is_anomalous_entity",
+    "category_tag",
+)
+
+
+def _extract_party_user_ids(session: Optional[Mapping[str, Any]], party: Any) -> list[int]:
+    """Unwrap dict, 1-tuple `(char,)`, or 2-tuple `(char, inv)` party entries with `host_user_id` fallback."""
+    uids: list[int] = []
+    seen: set[int] = set()
+    for p_entry in (party or ()):
+        if isinstance(p_entry, (tuple, list)):
+            char_obj = p_entry[0] if p_entry else None
+        else:
+            char_obj = p_entry
+        if isinstance(char_obj, Mapping) and char_obj.get("user_id") is not None:
+            raw_uid = char_obj.get("user_id")
+            if isinstance(raw_uid, bool):
+                continue
+            try:
+                uid = int(raw_uid)
+            except (TypeError, ValueError):
+                continue
+            if uid > 0 and uid not in seen:
+                seen.add(uid)
+                uids.append(uid)
+    if not uids and isinstance(session, Mapping) and session.get("host_user_id") is not None:
+        raw_host = session.get("host_user_id")
+        if not isinstance(raw_host, bool):
+            try:
+                host_uid = int(raw_host)
+            except (TypeError, ValueError):
+                host_uid = 0
+            if host_uid > 0:
+                uids.append(host_uid)
+    return uids
+
+
+def _is_bestiary_eligible_enemy(enemy: Any, *, genre_family: str = "") -> bool:
+    """Return True strictly for non-sim, non-sparring, non-NPC, non-anomaly Bestiary species."""
+    if not isinstance(enemy, Mapping):
+        return False
+    sp_id = str(enemy.get("species_id") or "").strip()
+    if not sp_id:
+        return False
+    for flag in _BESTIARY_EXCLUDED_FLAGS:
+        if enemy.get(flag):
+            return False
+    if enemy.get("anomaly_blueprint"):
+        return False
+
+    for cat_key in ("category", "categories", "enemy_type"):
+        raw_val = enemy.get(cat_key)
+        if isinstance(raw_val, str):
+            if raw_val.strip().lower() in _EXPLICIT_ANOMALY_CATEGORIES:
+                return False
+        elif isinstance(raw_val, (list, tuple, set, frozenset)):
+            if any(str(item or "").strip().lower() in _EXPLICIT_ANOMALY_CATEGORIES for item in raw_val):
+                return False
+
+    physiology = enemy.get("physiology") if isinstance(enemy.get("physiology"), Mapping) else {}
+    essence = str(physiology.get("essence") or enemy.get("essence") or "").strip().lower()
+    if essence in _ANOMALOUS_ESSENCE_TOKENS:
+        return False
+
+    from mechanics.characters.rosters.anomalous_npc_tags import is_supernatural_anomalous_entity
+    from mechanics.enemies.catalog import get_species, resolve_enemy_genre_family
+
+    eff_genre = (
+        str(genre_family).strip().lower()
+        if genre_family
+        else (
+            resolve_enemy_genre_family(str(enemy.get("genre_family")))
+            if enemy.get("genre_family")
+            else ""
+        )
+    )
+    if eff_genre == "anomalous_incursions":
+        if is_supernatural_anomalous_entity(dict(enemy)):
+            return False
+    elif get_species(sp_id) is None and (
+        any(enemy.get(k) is not None for k in _ANOMALY_CHECK_HINT_KEYS)
+        or physiology.get("lineage") is not None
+        or physiology.get("essence") is not None
+    ):
+        if is_supernatural_anomalous_entity(dict(enemy)):
+            return False
+
+    return True
+
+
+def _enemy_resolution_key(enemy: Mapping[str, Any]) -> tuple[str, str]:
+    eid = str(enemy.get("id") or "").strip()
+    ename = _enemy_display_name(enemy).lower()
+    return (eid, ename)
+
+
+def sync_post_combat_bestiary(
+    session: Optional[Mapping[str, Any]],
+    party: Any,
+    *,
+    dead_dicts: Sequence[Any] = (),
+    surrendered_dicts: Sequence[Any] = (),
+    yielded_dicts: Sequence[Any] = (),
+    fled_dicts: Sequence[Any] = (),
+    conn: Any = None,
+) -> dict[str, int]:
+    """Batch-sync eligible defeated/pacified/fled enemies into Bestiary in one UnitOfWork."""
+    if not isinstance(session, Mapping) or not session.get("id"):
+        return {"recorded": 0, "skipped": 0}
+    try:
+        sess_id = int(session.get("id") or 0)
+    except (TypeError, ValueError):
+        return {"recorded": 0, "skipped": 0}
+    if sess_id <= 0:
+        return {"recorded": 0, "skipped": 0}
+
+    from .simulation_room import is_session_in_combat_sim
+
+    if is_session_in_combat_sim(dict(session)):
+        return {"recorded": 0, "skipped": 0}
+
+    from mechanics.enemies.catalog import resolve_enemy_genre_family
+
+    genre_family = resolve_enemy_genre_family(str(session.get("scenario") or "fantasy"))
+    user_ids = _extract_party_user_ids(session, party)
+    turn_raw = session.get("_target_turn")
+    if turn_raw is None:
+        turn_raw = session.get("current_turn")
+    if turn_raw is None:
+        turn_raw = session.get("turn_count")
+    try:
+        turn_number: int | None = int(turn_raw) if turn_raw is not None else None
+    except (TypeError, ValueError):
+        turn_number = None
+
+    pending: list[tuple[Mapping[str, Any], str, bool, bool, bool]] = []
+    skipped = 0
+    resolved_ids: set[str] = set()
+    resolved_names: set[str] = set()
+
+    for ent in (dead_dicts or ()):
+        if not _is_bestiary_eligible_enemy(ent, genre_family=genre_family):
+            skipped += 1
+            continue
+        stage = "analyzed" if ent.get("_bestiary_analyzed") else "defeated"
+        pending.append((ent, stage, True, False, False))
+        eid, ename = _enemy_resolution_key(ent)
+        if eid:
+            resolved_ids.add(eid)
+        if ename:
+            resolved_names.add(ename)
+
+    for ent in (*list(surrendered_dicts or ()), *list(yielded_dicts or ())):
+        if not _is_bestiary_eligible_enemy(ent, genre_family=genre_family):
+            skipped += 1
+            continue
+        is_ko = bool(ent.get("non_lethal_ko"))
+        stage = "analyzed" if ent.get("_bestiary_analyzed") else ("defeated" if is_ko else "pacified")
+        pending.append((ent, stage, is_ko, not is_ko, False))
+        eid, ename = _enemy_resolution_key(ent)
+        if eid:
+            resolved_ids.add(eid)
+        if ename:
+            resolved_names.add(ename)
+
+    for ent in (fled_dicts or ()):
+        if not _is_bestiary_eligible_enemy(ent, genre_family=genre_family):
+            skipped += 1
+            continue
+        eid, ename = _enemy_resolution_key(ent)
+        if ent.get("surrendered") or (eid and eid in resolved_ids) or (ename and ename in resolved_names):
+            continue
+        analyzed = bool(ent.get("_bestiary_analyzed"))
+        has_discoveries = bool(
+            ent.get("revealed_weaknesses")
+            or ent.get("revealed_resistances")
+            or ent.get("revealed_immunities")
+            or ent.get("_observed_moves")
+        )
+        already_sighted = bool(ent.get("_bestiary_sighted_recorded"))
+        if already_sighted and not analyzed and not has_discoveries:
+            continue
+        stage = "analyzed" if analyzed else "sighted"
+        pending.append((ent, stage, False, False, not already_sighted))
+
+    if not pending:
+        return {"recorded": 0, "skipped": skipped}
+
+    def _write_all(active_conn: Any) -> int:
+        count = 0
+        for ent, stage, is_defeated, is_pacified, inc_sighted in pending:
+            sp_id = str(ent.get("species_id") or "").strip()
+            db.record_bestiary_progress(
+                sess_id,
+                user_ids,
+                sp_id,
+                genre_family=genre_family,
+                stage=stage,
+                defeated=is_defeated,
+                pacified=is_pacified,
+                tier_rank=max(1, int(ent.get("tier_rank") or 1)),
+                discovered_weaknesses=tuple(ent.get("revealed_weaknesses") or ()),
+                discovered_resistances=tuple(ent.get("revealed_resistances") or ()),
+                discovered_immunities=tuple(ent.get("revealed_immunities") or ()),
+                discovered_moves=tuple(ent.get("_observed_moves") or ()),
+                turn_number=turn_number,
+                increment_sighted=inc_sighted,
+                conn=active_conn,
+            )
+            count += 1
+        return count
+
+    if conn is not None:
+        recorded = _write_all(conn)
+    else:
+        with db.UnitOfWork() as uow_conn:
+            recorded = _write_all(uow_conn)
+    return {"recorded": recorded, "skipped": skipped}
 
 
 def _enemy_display_name(rec: Any) -> str:
@@ -1284,9 +1662,106 @@ def reconcile_combat_results(
             _auth_xp_map = llm_outcome.setdefault("_auth_combat_xp", {})
             _auth_xp_map[p_name.lower()] = int(_auth_xp_map.get(p_name.lower(), 0) or 0) + int(total_xp_gain)
 
+    if (
+        persist_db
+        and isinstance(session, dict)
+        and session.get("id")
+        and surrendered_enemy_dicts_rec
+        and terminal_outcome not in ("sim_end", "spar_end")
+    ):
+        try:
+            import game_engine as _ge_promo
+
+            _promo_turn_raw = session.get("_target_turn")
+            if _promo_turn_raw is None:
+                _promo_turn_raw = session.get("current_turn")
+            if _promo_turn_raw is None:
+                _promo_turn_raw = llm_outcome.get("_combat_round")
+            try:
+                promo_turn = int(_promo_turn_raw or 0)
+            except (TypeError, ValueError):
+                promo_turn = 0
+            sess_id_promo = int(session["id"])
+            for s_ent in surrendered_enemy_dicts_rec:
+                if not isinstance(s_ent, dict):
+                    continue
+                if (
+                    s_ent.get("contained_via_parley")
+                    or s_ent.get("non_lethal_ko")
+                    or s_ent.get("is_combat_sim_enemy")
+                    or s_ent.get("is_sparring_monster")
+                    or s_ent.get("sparring")
+                    or s_ent.get("is_promoted_from_npc")
+                    or not s_ent.get("npc_capable")
+                ):
+                    continue
+                outcome_kind = str(
+                    s_ent.get("_promotion_outcome")
+                    or ("pacified" if s_ent.get("pacified") else "surrendered")
+                )
+                promo_res = _ge_promo.promote_enemy_to_npc(
+                    sess_id_promo,
+                    s_ent,
+                    session,
+                    outcome_kind=outcome_kind,
+                    turn_number=promo_turn,
+                )
+                if promo_res:
+                    llm_outcome["nearby_enemies"] = session.get("nearby_enemies", [])
+                    llm_outcome["npcs_present"] = session.get("current_npcs", [])
+                if promo_res and promo_res.get("notice"):
+                    cur_n = str(llm_outcome.get("_combat_resolved_notice") or "").strip()
+                    p_notice = str(promo_res["notice"]).strip()
+                    if p_notice and p_notice not in cur_n:
+                        llm_outcome["_combat_resolved_notice"] = f"{cur_n}\n{p_notice}".strip()
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception as promo_exc:
+            logger.warning("Enemy promotion hook skipped: %s", promo_exc)
+
+    fled_enemy_dicts_rec = precomputed.get("fled_enemy_dicts") or []
+    yielded_enemy_dicts_rec = precomputed.get("yielded_enemy_dicts") or []
+    if (
+        persist_db
+        and isinstance(session, dict)
+        and session.get("id")
+        and terminal_outcome not in ("sim_end", "spar_end")
+        and (dead_enemy_dicts_rec or surrendered_enemy_dicts_rec or yielded_enemy_dicts_rec or fled_enemy_dicts_rec)
+    ):
+        try:
+            sync_post_combat_bestiary(
+                session,
+                party,
+                dead_dicts=dead_enemy_dicts_rec,
+                surrendered_dicts=surrendered_enemy_dicts_rec,
+                yielded_dicts=yielded_enemy_dicts_rec,
+                fled_dicts=fled_enemy_dicts_rec,
+            )
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception as bestiary_exc:
+            logger.warning("Post-combat bestiary sync skipped: %s", bestiary_exc)
+    surviving_singular_candidates = (
+        [e for e in (enemies or ()) if isinstance(e, Mapping) and int(e.get("hp", 1) or 0) > 0]
+        if terminal_outcome in ("retreat", "defeat_extracted")
+        else []
+    )
+    all_singular_candidates = [
+        *list(fled_enemy_dicts_rec),
+        *list(surrendered_enemy_dicts_rec),
+        *list(yielded_enemy_dicts_rec),
+        *surviving_singular_candidates,
+    ]
+    if terminal_outcome not in ("sim_end", "spar_end") and all_singular_candidates:
+        _persist_singular_folklore_states(
+            session,
+            escaped_or_spared_dicts=all_singular_candidates,
+            dead_enemy_dicts=dead_enemy_dicts_rec,
+            persist_db=persist_db,
+        )
     awarded_items: List[str] = []
     if (
-        dead_enemies
+        (dead_enemies or fled_enemy_dicts_rec)
         and not enemies
         and terminal_outcome not in ("parley_resolved", "defeat_extracted", "retreat", "spar_end", "sim_end")
     ):
@@ -1297,6 +1772,7 @@ def reconcile_combat_results(
             llm_outcome,
             confiscated=confiscate_anomalous_loot,
             killed_non_hostiles_count=len(killed_non_hostiles),
+            fled_enemy_dicts=fled_enemy_dicts_rec,
             persist_db=persist_db,
         )
 

@@ -77,7 +77,6 @@ const CommandPaletteModal = ({
   codex,
   inCombat = false,
   isSmartphoneAvailable = false,
-  waitingForParty = false,
   processingTurn = false,
   readingMode = 'continuous',
   showPercentages = true,
@@ -201,7 +200,7 @@ const CommandPaletteModal = ({
   const rawItems = useMemo(() => {
     if (!isOpen) return [];
     const items = [];
-    const choiceDisabled = Boolean(waitingForParty || processingTurn);
+    const choiceDisabled = Boolean(processingTurn);
 
     // 1. Current Choices
     const sceneChoices = Array.isArray(session?.choices) ? session.choices : [];
@@ -591,7 +590,6 @@ const CommandPaletteModal = ({
     return items;
   }, [
     isOpen,
-    waitingForParty,
     processingTurn,
     session,
     inCombat,

@@ -22,6 +22,7 @@ const SUB_ACTIONS = [
 export default function WorkshopSpellcraftSection({
   session,
   user,
+  vendorKey = '',
   merchantType = '',
   scenarioKey = 'fantasy',
   currentGold = 0,
@@ -104,6 +105,7 @@ export default function WorkshopSpellcraftSection({
         user_id: user.user_id,
         action: activeAction,
         choice_key: offer.choice_key,
+        vendor_key: vendorKey || undefined,
         ...(workshop?.merchant_type || merchantType
           ? { merchant_type: workshop?.merchant_type || merchantType }
           : {}),

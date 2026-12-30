@@ -182,6 +182,17 @@ def spawn_agitated_non_hostile_entity(
         enemy_obj["subdue_threshold_pct"] = NON_HOSTILE_SUBDUE_THRESHOLD_PCT
         enemy_obj["temperament"] = "volatile"
         enemy_obj["category_tag"] = category_tag
+        enemy_obj["is_supernatural_anomaly"] = True
+        enemy_obj["is_anomalous_manifestation"] = True
+        enemy_obj["is_human_operative"] = False
+        enemy_obj["anomaly_type"] = "entity"
+        enemy_obj["anomaly_blueprint"] = {
+            "name": entity_name,
+            "type": "entity",
+            "category_tag": category_tag,
+            "is_canonical_folklore": False,
+            "is_fallback_anomaly": True,
+        }
         if eff_inc_id:
             enemy_obj["incursion_id"] = eff_inc_id
             enemy_obj["breach_id"] = eff_inc_id
@@ -1250,6 +1261,19 @@ def resolve_non_hostile_incursion_action(
                 )
                 enemy_obj["incursion_id"] = eff_id
                 enemy_obj["breach_id"] = eff_id
+                fallback_cat = str(target_inc.get("category_tag") or "spatial_warp")
+                enemy_obj["category_tag"] = fallback_cat
+                enemy_obj["is_supernatural_anomaly"] = True
+                enemy_obj["is_anomalous_manifestation"] = True
+                enemy_obj["is_human_operative"] = False
+                enemy_obj["anomaly_type"] = "entity"
+                enemy_obj["anomaly_blueprint"] = {
+                    "name": target_inc["entity_name"],
+                    "type": "entity",
+                    "category_tag": fallback_cat,
+                    "is_canonical_folklore": False,
+                    "is_fallback_anomaly": True,
+                }
             enemies = list(sess.get("nearby_enemies") or [])
             enemies.append(enemy_obj)
             db.update_session(session_id, nearby_enemies=enemies)

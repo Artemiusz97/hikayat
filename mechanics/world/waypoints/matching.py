@@ -661,7 +661,7 @@ def get_waypoint_npc_schedule_info(
                         contact = c_item
                         break
         else:
-            contact = db.get_contact(session_id, target_npc)
+            contact = db.get_contact(session_id, target_npc, resolve_relations=False)
 
         legacy_npc = _lookup_in_memory_special_agent(session, target_npc, slug_npc, legacy_entries_by_key)
         is_preloaded_lookup = (

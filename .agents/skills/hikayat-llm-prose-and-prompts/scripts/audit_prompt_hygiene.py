@@ -33,6 +33,16 @@ REQUIRED_PROXIES: tuple[str, ...] = (
     "_embed_http_client",
     "_nsfw_http_client",
 )
+REQUIRED_NARRATION_CONTRACT_SYMBOLS: tuple[str, ...] = (
+    "VALID_NARRATIVE_STYLES",
+    "VALID_NARRATIVE_PACINGS",
+    "VALID_DIALOGUE_MODES",
+    "CANON_PERSISTENCE_SHIELD",
+    "OPENING_CANON_PERSISTENCE_SHIELD",
+    "resolve_style_and_pacing",
+    "build_style_block",
+    "build_narration_quota_anchor",
+)
 
 
 def _check_static_prompt_zone() -> Dict[str, Any]:
@@ -158,11 +168,38 @@ def _check_narration_retry_freeze() -> Dict[str, Any]:
     has_applied = "applied" in body_src
     freezes_cast = "frozen_present" in body_src and "frozen_partners" in body_src
     sanitizes_prose = "sanitize_narrator_prose" in body_src
+    preserves_retry_director_parity = (
+        "beat_profile=" in body_src and "choice_focus_directive=" in body_src
+    )
     return {
-        "ok": has_applied and freezes_cast and sanitizes_prose,
+        "ok": has_applied and freezes_cast and sanitizes_prose and preserves_retry_director_parity,
         "references_applied_snapshot": has_applied,
         "freezes_cast_from_snapshot": freezes_cast,
         "sanitizes_narrator_prose": sanitizes_prose,
+        "preserves_retry_director_parity": preserves_retry_director_parity,
+    }
+
+
+def _check_narration_contract_ssot() -> Dict[str, Any]:
+    path = REPO_ROOT / "game_engine" / "prompts" / "narration_contract.py"
+    if not path.is_file():
+        return {"ok": False, "detail": "game_engine/prompts/narration_contract.py not found"}
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename="game_engine/prompts/narration_contract.py")
+    defined: Set[str] = set()
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            defined.add(node.name)
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                if isinstance(target, ast.Name):
+                    defined.add(target.id)
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            defined.add(node.target.id)
+
+    missing = [sym for sym in REQUIRED_NARRATION_CONTRACT_SYMBOLS if sym not in defined]
+    return {
+        "ok": not missing,
+        "missing_symbols": missing,
     }
 
 
@@ -176,6 +213,7 @@ def main(argv: List[str] | None = None) -> int:
         "llm_client_live_proxies": _check_llm_client_proxies(),
         "llm_schemas_dual_access": _check_llm_schemas_dual_access(),
         "narration_retry_freeze": _check_narration_retry_freeze(),
+        "narration_contract_ssot": _check_narration_contract_ssot(),
     }
     all_ok = all(bool(item.get("ok")) for item in checks.values())
     payload = {"ok": all_ok, "checks": checks}

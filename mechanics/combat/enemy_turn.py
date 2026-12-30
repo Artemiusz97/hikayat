@@ -133,6 +133,132 @@ def _consume_mirage_decoy_turn(actor: Dict[str, Any]) -> None:
     actor["status_effects"] = updated
 
 
+def _tick_enemy_cooldowns(enemy: Dict[str, Any]) -> None:
+    cds = enemy.get("skill_cooldowns")
+    if not isinstance(cds, dict) or not cds:
+        return
+    updated: Dict[str, int] = {}
+    for k, v in cds.items():
+        rem = int(v or 0) - 1
+        if rem > 0:
+            updated[str(k)] = rem
+    enemy["skill_cooldowns"] = updated
+
+
+def _record_observed_move(enemy: Dict[str, Any], move: Mapping[str, Any]) -> None:
+    move_id = str(move.get("id") or "").strip()
+    move_name = str(move.get("name") or "").strip()
+    if not move_name or move_id == "fallback_strike":
+        return
+    observed = enemy.setdefault("_observed_moves", [])
+    if not isinstance(observed, list):
+        observed = []
+        enemy["_observed_moves"] = observed
+    if move_name not in observed:
+        observed.append(move_name)
+
+
+def _maybe_trigger_boss_phase2_shift(enemy: Dict[str, Any], ctx: Dict[str, Any]) -> None:
+    """Trigger one-time role-driven Boss Phase-2 shift at `<= 50% HP` (<= 5 living foe cap)."""
+    if enemy.get("_phase2_shifted") or int(enemy.get("hp", 0) or 0) <= 0:
+        return
+    spec = enemy.get("phase2_shift_spec")
+    if not isinstance(spec, Mapping):
+        return
+    max_hp = max(1, int(enemy.get("max_hp", 100) or 100))
+    trigger_pct = float(spec.get("trigger_hp_pct", 0.50) or 0.50)
+    if (int(enemy.get("hp", 0) or 0) / float(max_hp)) > trigger_pct:
+        return
+
+    enemy["_phase2_shifted"] = True
+    shift_kind = str(spec.get("shift_kind") or "").strip().lower()
+    combat_log = ctx["combat_log"]
+    label = str(spec.get("label") or f"{enemy.get('name', 'Boss')} shifts into Phase 2!")
+    enemies = ctx["enemies"]
+    rng = ctx.get("rng")
+
+    if shift_kind == "summon_minions":
+        from mechanics.enemies.packs import generate_enemy as _generate_phase2_enemy
+
+        max_living = min(5, int(spec.get("max_living_enemies", 5) or 5))
+        living_count = sum(1 for e in enemies if isinstance(e, Mapping) and int(e.get("hp", 0) or 0) > 0)
+        slots = max(0, max_living - living_count)
+        want = max(0, int(spec.get("summon_count", 1) or 1))
+        spawn_n = min(slots, want)
+        spawned_names: List[str] = []
+        sess_p2 = ctx.get("session") if isinstance(ctx.get("session"), Mapping) else {}
+        acting_p2 = ctx.get("acting_char_data") if isinstance(ctx.get("acting_char_data"), Mapping) else {}
+        lang_p2 = str(
+            ctx.get("language")
+            or sess_p2.get("narration_language")
+            or sess_p2.get("ui_language")
+            or sess_p2.get("language")
+            or acting_p2.get("language")
+            or "en"
+        ).strip() or "en"
+        loc_p2 = str(
+            ctx.get("location")
+            or sess_p2.get("current_location")
+            or sess_p2.get("location")
+            or ""
+        ).strip()
+        biome_p2 = str(
+            ctx.get("biome")
+            or sess_p2.get("current_biome")
+            or sess_p2.get("biome")
+            or loc_p2
+        ).strip()
+        raw_plvl_p2 = ctx.get("player_level") if ctx.get("player_level") is not None else acting_p2.get("level")
+        try:
+            player_lvl_p2 = (
+                int(raw_plvl_p2)
+                if raw_plvl_p2 is not None and not isinstance(raw_plvl_p2, bool) and int(raw_plvl_p2) > 0
+                else max(1, int(enemy.get("level", 1) or 1))
+            )
+        except (TypeError, ValueError):
+            player_lvl_p2 = max(1, int(enemy.get("level", 1) or 1))
+
+        for _ in range(spawn_n):
+            minion = _generate_phase2_enemy(
+                str(ctx.get("scen_cbt") or "fantasy"),
+                location=loc_p2,
+                biome=biome_p2,
+                chapter=max(1, int(enemy.get("level", 1) or 1)),
+                exact_level=max(1, int(enemy.get("level", 2) or 2) - 1),
+                exact_tier=1,
+                species_id=str(spec.get("summon_species_id") or "") or None,
+                role_id=str(spec.get("summon_role_id") or "skirmisher"),
+                language=lang_p2,
+                player_level=player_lvl_p2,
+                rng=rng if isinstance(rng, random.Random) else None,
+            )
+            minion["is_phase2_reinforcement"] = True
+            enemies.append(minion)
+            spawned_names.append(str(minion.get("name") or "Reinforcement"))
+        if spawned_names:
+            combat_log.append(f"⚠️ **PHASE 2 SHIFT!** {label} *({', '.join(spawned_names)})*")
+        else:
+            combat_log.append(f"⚠️ **PHASE 2 SHIFT!** {label} *(Field already at maximum capacity!)*")
+        return
+
+    if shift_kind == "elemental_overcharge":
+        aura_status = str(spec.get("aura_status") or "").strip()
+        # Never stack damage_mult_bonus on top of aura_status [+15% MATK].
+        if aura_status:
+            apply_status_effect(enemy, aura_status, source="phase2_shift")
+        elif float(spec.get("damage_mult_bonus", 0.0) or 0.0) > 0.0:
+            enemy["_phase2_damage_mult_bonus"] = float(spec["damage_mult_bonus"])
+        enemy["_phase2_shift_kind"] = "elemental_overcharge"
+        combat_log.append(f"⚠️ **PHASE 2 SHIFT!** {label}")
+        return
+
+    status_eff = str(spec.get("status_effect") or "").strip()
+    if status_eff:
+        apply_status_effect(enemy, status_eff, source="phase2_shift")
+    enemy["_phase2_shift_kind"] = shift_kind or "stance_shift"
+    combat_log.append(f"⚠️ **PHASE 2 SHIFT!** {label}")
+
+
 def _resolve_enemy_target(
     eid_cur: str,
     enemy_arch: str,
@@ -320,33 +446,69 @@ def resolve_enemy_step(
     tier_rank = int(enemy.get("tier_rank", 2) or 2)
     eid_cur = str(enemy.get("id") or enemy.get("name"))
 
+    _tick_enemy_cooldowns(enemy)
     norm_statuses = [normalize_status_effect(s) for s in (enemy.get("status_effects") or []) if s]
     is_demoralized = any("demoralized" in st["name"].lower() for st in norm_statuses)
     hp_pct = enemy.get("hp", 100) / max(1, enemy.get("max_hp", 100))
 
-    # Low-Morale Routing & Surrender for Tier <= 2 Minions & Skirmishers
-    if tier_rank <= 2 and (enemy_arch in _ROUTING_ARCHETYPES or is_demoralized):
-        if hp_pct < 0.15 or is_demoralized:
-            stats = enemy.get("stats", {})
-            morale = stats.get("END", 1) + stats.get("CHA", 1)
-            if _rng.random() > (morale / 20.0):
-                capture_mode = (
-                    is_non_lethal_active
-                    or enemy.get("requires_non_lethal_subdue")
-                    or (isinstance(session, dict) and session.get("active_capture_quest"))
-                )
-                if capture_mode:
-                    surrendered_enemies.append(enemy["name"])
-                    surrendered_enemy_dicts.append(dict(enemy))
+    capture_mode = bool(
+        is_non_lethal_active
+        or enemy.get("requires_non_lethal_subdue")
+        or (isinstance(session, dict) and session.get("active_capture_quest"))
+    )
+    has_morale_chassis = bool(
+        enemy.get("morale_profile") is not None
+        or isinstance(enemy.get("nature"), Mapping)
+        or isinstance(enemy.get("cognition"), Mapping)
+    )
+    if not enemy.get("requires_non_lethal_subdue") and not enemy.get("sparring"):
+        if has_morale_chassis:
+            from mechanics.enemies.ai import evaluate_morale_profile_rout
+
+            rout = evaluate_morale_profile_rout(
+                enemy,
+                leader_fallen=bool(ctx.get("_leader_fallen")),
+                is_non_lethal_active=capture_mode,
+                rng=_rng if isinstance(_rng, random.Random) else None,
+            )
+            if rout is not None:
+                if rout["action"] == "surrender":
                     enemy["hp"] = 1
+                    enemy["surrendered"] = True
                     enemy["is_subdued"] = True
                     enemy["is_subdued_ready"] = True
+                    surrendered_enemies.append(enemy["name"])
+                    surrendered_enemy_dicts.append(dict(enemy))
                     combat_log.append(f"🏳️ **{enemy['name']}** threw down their weapons and surrendered as a captive!")
                 else:
-                    fled_enemies.append(enemy["name"])
+                    eq_map = enemy.get("equipped_items") if isinstance(enemy.get("equipped_items"), Mapping) else {}
+                    main_wpn = eq_map.get("weapon") or eq_map.get("Main Weapon")
+                    if isinstance(main_wpn, Mapping) and main_wpn.get("name") and not main_wpn.get("is_natural"):
+                        enemy["_dropped_weapon"] = dict(main_wpn)
                     enemy["hp"] = 0
+                    fled_enemies.append(enemy["name"])
+                    ctx.setdefault("fled_enemy_dicts", []).append(dict(enemy))
                     combat_log.append(f"🏃💨 **{enemy['name']}**'s morale broke! They dropped their weapon and fled the battlefield!")
-                return {"actor": enemy.get("name", "Enemy"), "acted": False, "routed": True}
+                return {"actor": enemy.get("name", "Enemy"), "acted": False, "routed": True, "cooldowns_ticked": True}
+        elif tier_rank <= 2 and (enemy_arch in _ROUTING_ARCHETYPES or is_demoralized):
+            if hp_pct < 0.15 or is_demoralized:
+                stats = enemy.get("stats", {})
+                morale = stats.get("END", 1) + stats.get("CHA", 1)
+                if _rng.random() > (morale / 20.0):
+                    if capture_mode:
+                        enemy["hp"] = 1
+                        enemy["surrendered"] = True
+                        enemy["is_subdued"] = True
+                        enemy["is_subdued_ready"] = True
+                        surrendered_enemies.append(enemy["name"])
+                        surrendered_enemy_dicts.append(dict(enemy))
+                        combat_log.append(f"🏳️ **{enemy['name']}** threw down their weapons and surrendered as a captive!")
+                    else:
+                        enemy["hp"] = 0
+                        fled_enemies.append(enemy["name"])
+                        ctx.setdefault("fled_enemy_dicts", []).append(dict(enemy))
+                        combat_log.append(f"🏃💨 **{enemy['name']}**'s morale broke! They dropped their weapon and fled the battlefield!")
+                    return {"actor": enemy.get("name", "Enemy"), "acted": False, "routed": True, "cooldowns_ticked": True}
 
     # Normalized Breach, Disrupted-Overcast interrupt & Hard-CC turn suppression (zero dict-repr leak)
     has_overcast_tel = bool(isinstance(enemy.get("telegraphed_overcast"), Mapping) and enemy.get("telegraphed_overcast"))
@@ -360,7 +522,7 @@ def resolve_enemy_step(
             combat_log.append(f"⚡ **{enemy['name']}**'s telegraphed **Overcast** was shattered by **Stability Break**!")
         else:
             combat_log.append(f"⚡ **{enemy['name']}** is **ANOMALY BREACHED** and staggered this turn!")
-        return {"actor": enemy.get("name", "Enemy"), "acted": False, "cc_skipped": True, "overcast_interrupted": overcast_cancelled}
+        return {"actor": enemy.get("name", "Enemy"), "acted": False, "cc_skipped": True, "overcast_interrupted": overcast_cancelled, "cooldowns_ticked": True}
 
     active_cc_inst = next(
         (st for st in norm_statuses if any(k in st["name"].lower() for k in _CC_KEYWORDS)),
@@ -377,14 +539,14 @@ def resolve_enemy_step(
             combat_log.append(f"💫 **{enemy['name']}** is **{cc_label}** — their telegraphed **Overcast** was interrupted!")
         else:
             combat_log.append(f"💫 **{enemy['name']}** is **{cc_label}** and cannot act this turn!")
-        return {"actor": enemy.get("name", "Enemy"), "acted": False, "cc_skipped": True, "overcast_interrupted": overcast_cancelled}
+        return {"actor": enemy.get("name", "Enemy"), "acted": False, "cc_skipped": True, "overcast_interrupted": overcast_cancelled, "cooldowns_ticked": True}
 
     if has_overcast_tel and any("disrupted" in st["name"].lower() for st in norm_statuses):
         enemy["telegraphed_overcast"] = None
         if str(enemy.get("intent_code") or "").strip().lower() == "heavy":
             enemy["intent_code"] = "magic"
         combat_log.append(f"⚡ **{enemy['name']}** is **Disrupted** — their telegraphed **Overcast** fizzled!")
-        return {"actor": enemy.get("name", "Enemy"), "acted": False, "overcast_interrupted": True}
+        return {"actor": enemy.get("name", "Enemy"), "acted": False, "overcast_interrupted": True, "cooldowns_ticked": True}
 
     # Two-Turn Hybrid Boss Telegraph: Cadence windup arms & skips Turn-N basic swing
     if id(enemy) not in prior_armed and not enemy.get("telegraphed_skill"):
@@ -401,11 +563,11 @@ def resolve_enemy_step(
                 f"⚠️ **TELEGRAPHED WINDUP!** **{enemy['name']}** gathers overwhelming power for **{skill_disp}**! "
                 f"*(Strike decisively or trigger a Stability Breach before next turn to interrupt!)*"
             )
-            return {"actor": enemy.get("name", "Enemy"), "acted": True, "armed_telegraph": True}
+            return {"actor": enemy.get("name", "Enemy"), "acted": True, "armed_telegraph": True, "cooldowns_ticked": True}
 
     active_targets = [a for a in living_allies if a.get("hp", 0) > 0]
     if not active_targets:
-        return {"actor": enemy.get("name", "Enemy"), "acted": False}
+        return {"actor": enemy.get("name", "Enemy"), "acted": False, "cooldowns_ticked": True}
 
     visible_targets = [a for a in active_targets if not _is_ally_vanished(a, session, acting_char_name, acting_user_id)]
     target_pool = visible_targets if visible_targets else active_targets
@@ -424,10 +586,105 @@ def resolve_enemy_step(
             p_tgt = _resolve_enemy_target(eid_cur, enemy_arch, target_pool, threat_matrix, sticky_taunts, current_aggro_targets)
             try_inflict_status(p_tgt, {}, "Swarmed [-10% ACC] [2 turns]", combat_log)
             combat_log.append(f"🌪️ **{enemy['name']}** harries **{p_tgt.get('name', 'Hero')}** from the flank (Swarmed)!")
-        return {"actor": enemy.get("name", "Enemy"), "acted": True, "pressure_only": True}
+        return {"actor": enemy.get("name", "Enemy"), "acted": True, "pressure_only": True, "cooldowns_ticked": True}
 
     state["direct_strike_tokens_used"] = int(state.get("direct_strike_tokens_used", 0) or 0) + 1
-    chosen_target = _resolve_enemy_target(eid_cur, enemy_arch, target_pool, threat_matrix, sticky_taunts, current_aggro_targets)
+    enemy_anom_tag = str(enemy.get("anomalous_npc_tag") or "").strip().lower()
+    active_overcast_pre = enemy.get("telegraphed_overcast") if isinstance(enemy.get("telegraphed_overcast"), Mapping) else None
+    ai_decision: Optional[Dict[str, Any]] = None
+    ai_move: Optional[Dict[str, Any]] = None
+    ai_move_handled_mp = False
+    ai_damage_mult = 1.0
+    ai_status_ailment = ""
+    ai_action_note = ""
+    ai_is_magic_move = False
+    if (
+        enemy_anom_tag not in ("civilian", "special_agent")
+        and id(enemy) not in prior_armed
+        and active_overcast_pre is None
+        and (enemy.get("combat_loadout") or enemy.get("carried_consumables"))
+    ):
+        from mechanics.enemies.ai import select_enemy_action
+        from mechanics.enemies.equipment import build_carried_consumable_cues
+
+        living_packmates = [m for m in enemies if isinstance(m, Mapping) and int(m.get("hp", 0) or 0) > 0]
+        ai_decision = select_enemy_action(
+            enemy,
+            target_pool,
+            living_packmates,
+            turn_count=max(1, int(turn_count_cbt or 1)),
+            is_hard_cc=False,
+            is_staggered=False,
+            rng=_rng if isinstance(_rng, random.Random) else None,
+        )
+        ai_kind = str(ai_decision.get("action_kind") or "")
+        if ai_kind == "consumable_heal":
+            used_cons = ai_decision.get("consumable") or {}
+            heal_amt = int(ai_decision.get("heal_amount", 0) or 0)
+            enemy["hp"] = min(int(enemy.get("max_hp", 100) or 100), int(enemy.get("hp", 0) or 0) + heal_amt)
+            enemy["carried_consumable_cues"] = build_carried_consumable_cues(enemy.get("carried_consumables") or ())
+            c_name = str(used_cons.get("name") or "Healing Tonic")
+            combat_log.append(f"🧪 **{enemy['name']}** used **{c_name}** and recovered **+{heal_amt} HP**!")
+            return {"actor": enemy.get("name", "Enemy"), "acted": True, "heal_amount": heal_amt, "consumable_used": c_name, "cooldowns_ticked": True}
+        if ai_kind == "consumable_buff":
+            used_cons = ai_decision.get("consumable") or {}
+            c_name = str(used_cons.get("name") or "Stimulant")
+            buff_tag = str(used_cons.get("status_ailment") or "Emboldened [+15% ATK] [2 turns]")
+            apply_status_effect(enemy, buff_tag, source="consumable_buff")
+            enemy["carried_consumable_cues"] = build_carried_consumable_cues(enemy.get("carried_consumables") or ())
+            combat_log.append(f"🧪 **{enemy['name']}** used **{c_name}** (*{buff_tag}*)!")
+            return {"actor": enemy.get("name", "Enemy"), "acted": True, "consumable_used": c_name, "cooldowns_ticked": True}
+        if ai_kind == "consumable_throwable":
+            used_cons = ai_decision.get("consumable") or {}
+            c_name = str(used_cons.get("name") or "Throwable")
+            enemy["carried_consumable_cues"] = build_carried_consumable_cues(enemy.get("carried_consumables") or ())
+            ai_damage_mult = 1.25
+            ai_status_ailment = str(used_cons.get("status_ailment") or "")
+            ai_action_note = f" *(Threw **{c_name}**!)*"
+        elif ai_kind == "move" and isinstance(ai_decision.get("move"), Mapping):
+            ai_move = dict(ai_decision["move"])
+            mana_cost_ai = max(0, int(ai_decision.get("mana_cost", 0) or 0))
+            if mana_cost_ai > 0:
+                enemy["mp"] = max(0, int(enemy.get("mp", 0) or 0) - mana_cost_ai)
+            ai_move_handled_mp = True
+            cd_ai = max(0, int(ai_decision.get("cooldown", 0) or 0))
+            mv_id = str(ai_move.get("id") or "")
+            if cd_ai > 0 and mv_id:
+                enemy.setdefault("skill_cooldowns", {})[mv_id] = cd_ai
+            _record_observed_move(enemy, ai_move)
+            mv_cat = str(ai_move.get("category") or "attack").strip().lower()
+            mv_name = str(ai_move.get("name") or "Strike")
+            if mv_cat == "heal":
+                heal_tgt = ai_decision.get("target") if isinstance(ai_decision.get("target"), dict) else enemy
+                heal_amt = max(0, int(ai_decision.get("heal_amount", 0) or 0))
+                heal_tgt["hp"] = min(int(heal_tgt.get("max_hp", 100) or 100), int(heal_tgt.get("hp", 0) or 0) + heal_amt)
+                combat_log.append(f"✨ **{enemy['name']}** used **{mv_name}** on **{heal_tgt.get('name', 'ally')}**, restoring **+{heal_amt} HP**!")
+                return {"actor": enemy.get("name", "Enemy"), "acted": True, "move_id": mv_id, "heal_amount": heal_amt, "cooldowns_ticked": True}
+            if mv_cat in ("buff", "support", "defend"):
+                buff_tag = str(ai_move.get("status_ailment") or "Defensive Posture [+6 DT] [2 turns]")
+                apply_status_effect(enemy, buff_tag, source="ai_move")
+                combat_log.append(f"🛡️ **{enemy['name']}** used **{mv_name}** (*{buff_tag}*)!")
+                return {"actor": enemy.get("name", "Enemy"), "acted": True, "move_id": mv_id, "cooldowns_ticked": True}
+            raw_mult = ai_move.get("damage_mult")
+            if raw_mult is None or isinstance(raw_mult, bool) or str(raw_mult).strip() == "":
+                ai_damage_mult = 1.0
+            else:
+                try:
+                    ai_damage_mult = max(0.0, float(raw_mult))
+                except (TypeError, ValueError):
+                    ai_damage_mult = 1.0
+            ai_status_ailment = str(ai_move.get("status_ailment") or "")
+            ai_is_magic_move = (mv_cat == "spell") or (str(ai_move.get("intent_code") or "") == "magic")
+            ai_action_note = f" *(Used **{mv_name}**!)*"
+            if not enemy.get("telegraphed_skill") and not enemy.get("telegraphed_overcast"):
+                enemy["intent_code"] = str(ai_decision.get("intent_code") or "basic")
+                enemy["intent"] = mv_name
+
+    ai_preferred_target = ai_decision.get("target") if isinstance(ai_decision, Mapping) else None
+    if isinstance(ai_preferred_target, dict) and ai_preferred_target in target_pool:
+        chosen_target = ai_preferred_target
+    else:
+        chosen_target = _resolve_enemy_target(eid_cur, enemy_arch, target_pool, threat_matrix, sticky_taunts, current_aggro_targets)
     if _has_mirage_decoy(chosen_target):
         orig_decoy_name = chosen_target.get("name", "Hero")
         _consume_mirage_decoy_turn(chosen_target)
@@ -445,13 +702,18 @@ def resolve_enemy_step(
             combat_log.append(
                 f"🪞 **{orig_decoy_name}**'s **Mirage Decoy** deceived **{enemy['name']}**, causing the strike to miss harmlessly!"
             )
-            return {"actor": enemy.get("name", "Enemy"), "acted": True, "hit": False, "damage": 0, "decoy_evaded": True}
+            return {"actor": enemy.get("name", "Enemy"), "acted": True, "hit": False, "damage": 0, "decoy_evaded": True, "cooldowns_ticked": True}
     target_name = chosen_target.get("name", "Hero")
     target_max_hp = chosen_target.get("max_hp", 100)
 
     enemy_weapon = dict(get_enemy_weapon_profile(enemy_arch))
     if isinstance(enemy.get("weapon_profile"), dict) and enemy["weapon_profile"]:
         enemy_weapon.update(enemy["weapon_profile"])
+    if ai_decision and ai_decision.get("action_kind") in ("move", "consumable_throwable"):
+        ai_dtype = str(ai_decision.get("damage_type") or "").strip().lower()
+        if ai_dtype:
+            enemy_weapon.pop("attack_profiles", None)
+            enemy_weapon["damage_types"] = {ai_dtype: 1.0}
     enemy_atk_attrs = calculate_combat_attributes(enemy, actor_role="enemy")
     enemy_atk_attrs.update({
         "weaknesses": enemy.get("weaknesses", []),
@@ -565,7 +827,7 @@ def resolve_enemy_step(
         sa_mod = resolve_hostile_special_agent_ability_modifier(enemy, combat_log)
         if isinstance(sa_mod, dict):
             if sa_mod.get("skip_attack"):
-                return {"actor": enemy.get("name", "Enemy"), "acted": True}
+                return {"actor": enemy.get("name", "Enemy"), "acted": True, "cooldowns_ticked": True}
             sp_e = sa_mod.get("spell") or {}
             mult_e = float(sa_mod.get("damage_mult", 1.25) or 1.25)
             enemy_atk_attrs["atk"] = int(enemy_atk_attrs.get("atk", 12) * mult_e)
@@ -577,8 +839,13 @@ def resolve_enemy_step(
                 hostile_sa_cast_note = f" *(Cast **{sp_e['name']}** — -{sa_mod.get('cost', 8)} MP!)*"
         is_magic_intent = False
 
-    if is_magic_intent:
-        mana_cost = 6 + (int(enemy.get("level", 1) or 1) * 2)
+    overcast_failed_mp = False
+    if is_magic_intent and not ai_move_handled_mp:
+        mana_cost = (
+            int(active_overcast.get("mana_cost") or 0)
+            if (isinstance(active_overcast, Mapping) and active_overcast.get("mana_cost"))
+            else (6 + (int(enemy.get("level", 1) or 1) * 2))
+        )
         current_mp = int(enemy.get("mp", enemy.get("max_mp", 20)) or 0)
         enemy_weapon.pop("attack_profiles", None)
         if current_mp >= mana_cost:
@@ -586,14 +853,18 @@ def resolve_enemy_step(
             enemy_atk_attrs["matk"] = int(enemy_atk_attrs.get("matk", 15) * 1.3)
             enemy_weapon["damage_types"] = {"magical": 1.0}
         elif is_mundane:
+            overcast_failed_mp = active_overcast is not None
             enemy_atk_attrs["atk"] = max(1, int(round(enemy_atk_attrs.get("atk", 12) * 0.85)))
             enemy_weapon["damage_types"] = {"physical": 1.0}
         else:
+            overcast_failed_mp = active_overcast is not None
             cantrip_name = "Tech Pulse" if is_scifi else ("Resonance Bolt" if is_anom_combat else "Arcane Cantrip")
             cantrip_dmg_type = "electric" if is_scifi else ("aether" if is_anom_combat else "magical")
             enemy_atk_attrs["matk"] = max(1, int(round(enemy_atk_attrs.get("matk", 15) * 0.85)))
             enemy_weapon["damage_types"] = {cantrip_dmg_type: 1.0}
             hostile_sa_cast_note = f" *(Channeled **{cantrip_name}**)*"
+    elif ai_is_magic_move:
+        is_magic_intent = True
 
     if is_ambush_intent:
         enemy_weapon["armor_penetration"] = 0.40
@@ -747,6 +1018,18 @@ def resolve_enemy_step(
         target_is_wet=target_wet_flag,
     )
     e_dmg = e_res["damage"]
+    if ai_damage_mult == 0.0:
+        if e_tier not in ("fail", "failure", "crit_fail") and bool(e_res.get("hit", True)):
+            if ai_status_ailment:
+                try_inflict_status(chosen_target, target_attrs, ai_status_ailment, combat_log, rng=_rng)
+            combat_log.append(f"✨ **{enemy['name']}** targeted **{target_name}**{ai_action_note or '.'}")
+            return {"actor": enemy.get("name", "Enemy"), "acted": True, "hit": True, "damage": 0, "cooldowns_ticked": True}
+        combat_log.append(f"💨 **{enemy['name']}** attempted a technique against **{target_name}**, but it missed.{ai_action_note}")
+        return {"actor": enemy.get("name", "Enemy"), "acted": True, "hit": False, "damage": 0, "cooldowns_ticked": True}
+    if e_dmg > 0 and ai_damage_mult != 1.0:
+        e_dmg = max(1, int(round(e_dmg * ai_damage_mult)))
+    if e_dmg > 0 and float(enemy.get("_phase2_damage_mult_bonus", 0.0) or 0.0) > 0.0:
+        e_dmg = max(1, int(round(e_dmg * (1.0 + float(enemy["_phase2_damage_mult_bonus"])))))
 
     telegraph = enemy.get("telegraphed_skill")
     supreme_note = ""
@@ -767,16 +1050,19 @@ def resolve_enemy_step(
     if active_overcast is not None:
         ov_name = str(active_overcast.get("skill_name") or "Arcane Overcast")
         ov_mult = float(active_overcast.get("damage_mult", 1.40) or 1.40)
-        overcast_unleashed = True
-        if e_tier not in ("fail", "failure", "crit_fail"):
-            e_dmg = max(1, int(round(e_dmg * ov_mult)))
-            combat_log.append(f"🔥 **OVERCAST UNLEASHED!** **{enemy['name']}** unleashed **{ov_name}**!")
+        if overcast_failed_mp:
+            combat_log.append(f"💨 **{enemy['name']}** lacked the mana to sustain **{ov_name}** and fell back to a cantrip!")
         else:
-            combat_log.append(f"💨 **{enemy['name']}** released **{ov_name}**, but **{target_name}** dodged!")
+            overcast_unleashed = True
+            if e_tier not in ("fail", "failure", "crit_fail"):
+                e_dmg = max(1, int(round(e_dmg * ov_mult)))
+                combat_log.append(f"🔥 **OVERCAST UNLEASHED!** **{enemy['name']}** unleashed **{ov_name}**!")
+            else:
+                combat_log.append(f"💨 **{enemy['name']}** released **{ov_name}**, but **{target_name}** dodged!")
+            supreme_note = supreme_note or f" *(Overcast: {ov_name}!)*"
         enemy["telegraphed_overcast"] = None
         if str(enemy.get("intent_code") or "").strip().lower() == "heavy":
             enemy["intent_code"] = "magic"
-        supreme_note = supreme_note or f" *(Overcast: {ov_name}!)*"
 
     if is_heavy_intent and not e_res["blocked"]:
         e_dmg = int(e_dmg * 1.35)
@@ -839,6 +1125,8 @@ def resolve_enemy_step(
             )
             if rx_e and rx_e.get("bonus_damage_applied"):
                 actual_dmg += int(rx_e.get("applied_bonus_damage", 0) or 0)
+        if ai_status_ailment and not (rx_e and rx_e.get("skip_signature_ailment")):
+            try_inflict_status(chosen_target, target_attrs, ai_status_ailment, combat_log, rng=_rng)
         if not (rx_e and rx_e.get("skip_signature_ailment")) and (
             enemy_weapon.get("damage_types", {}).get("poison", 0) > 0
             or any(w in enemy_arch.lower() for w in ["poison", "toxic", "venom", "spider", "snake"])
@@ -866,7 +1154,7 @@ def resolve_enemy_step(
                 attackers_against_player.append(enemy["name"])
             player_damage_by_name[target_name] = player_damage_by_name.get(target_name, 0) + actual_dmg
             ctx["total_player_damage"] += actual_dmg
-            intent_note = hostile_sa_cast_note or supreme_note
+            intent_note = hostile_sa_cast_note or ai_action_note or supreme_note
             if not intent_note:
                 if is_heavy_intent:
                     intent_note = " *(Telegraphed Heavy Strike!)*"
@@ -940,7 +1228,7 @@ def resolve_enemy_step(
         else:
             companion_damage_by_name[target_name] = companion_damage_by_name.get(target_name, 0) + actual_dmg
             _sync_companion_after_hit(chosen_target, target_name, ctx["current_npcs"], active_party_npcs)
-            h_note = hostile_sa_cast_note or supreme_note
+            h_note = hostile_sa_cast_note or ai_action_note or supreme_note
             if chosen_target.get("is_summon"):
                 combat_log.append(f"💥 **{enemy['name']}** struck summon **{target_name}**: Dealt **{actual_dmg} damage**{h_note}.")
                 if chosen_target["hp"] <= 0:
@@ -1011,8 +1299,10 @@ def resolve_enemy_step(
     elif not supreme_note:
         combat_log.append(f"💨 **{enemy['name']}** attacked **{target_name}**: Attack missed.")
 
+    _is_throwable_e = bool(ai_decision and ai_decision.get("action_kind") == "consumable_throwable")
     _is_melee_or_reach_e = (
         (not is_magic_intent)
+        and (not _is_throwable_e)
         and (not bool(hostile_sa_cast_note))
         and (_e_range_band in ("melee", "reach"))
     )
@@ -1051,6 +1341,13 @@ def resolve_enemy_step(
                 _reg_kill_e = ctx.get("register_kill")
                 if callable(_reg_kill_e):
                     _reg_kill_e(enemy)
+                if int(enemy.get("tier_rank", 1) or 1) >= 3 and not enemy.get("_leader_cascade_applied"):
+                    from mechanics.enemies.ai import apply_leader_death_morale_cascade
+
+                    enemy["_leader_cascade_applied"] = True
+                    ctx["_leader_fallen"] = True
+                    for _cm in apply_leader_death_morale_cascade(enemy, [m for m in enemies if m is not enemy and int(m.get("hp", 0) or 0) > 0]):
+                        combat_log.append(f"😱 {_cm}")
                 if not enemy.get("sparring") and not is_non_lethal_active and not enemy.get("is_subdued"):
                     _eff_caps_e = (ctx.get("effective_caps_by_name") or {}).get(target_name)
                     _def_max_hp = int(_eff_caps_e[0]) if _eff_caps_e is not None else max(1, int(target_attrs.get("effective_max_hp") or target_max_hp or 100))
@@ -1072,6 +1369,7 @@ def resolve_enemy_step(
                         _sync_companion_after_hit(chosen_target, target_name, ctx["current_npcs"], active_party_npcs)
 
     # Selective Tactical AI: Elite/Boss Casters occasionally telegraph Overcast (-25 INIT) for next turn
+    _ov_mana_cost = 6 + (int(enemy.get("level", 1) or 1) * 2)
     if (
         not overcast_unleashed
         and not active_overcast
@@ -1082,7 +1380,7 @@ def resolve_enemy_step(
         and (tier_rank >= 3 or enemy.get("is_boss"))
         and turn_count_cbt > 0
         and turn_count_cbt % 2 == 0
-        and int(enemy.get("mp", 0) or 0) >= 10
+        and int(enemy.get("mp", 0) or 0) >= max(10, _ov_mana_cost)
         and _rng.random() < 0.45
     ):
         enemy["telegraphed_overcast"] = {
@@ -1090,6 +1388,7 @@ def resolve_enemy_step(
             "cast_mode": "overcast",
             "init_priority": -25,
             "damage_mult": 1.40,
+            "mana_cost": _ov_mana_cost,
         }
         enemy["intent_code"] = "heavy"
         combat_log.append(
@@ -1102,6 +1401,7 @@ def resolve_enemy_step(
         "hit": bool(e_res.get("hit")),
         "damage": actual_dmg,
         "tier": e_tier,
+        "cooldowns_ticked": True,
     }
     if overcast_unleashed:
         out_step["overcast_unleashed"] = True
@@ -1164,8 +1464,10 @@ def resolve_enemy_combat_phase(ctx: Dict[str, Any]) -> None:
             step_state=step_state,
         )
 
-    # End-of-round Phase-2 desperation arming for surviving <50% HP bosses without an active windup
+    # End-of-round Phase-2 desperation arming & role-driven shift for surviving <=50% HP bosses
     for enemy in living_enemies:
+        if enemy.get("hp", 0) > 0:
+            _maybe_trigger_boss_phase2_shift(enemy, ctx)
         if enemy.get("hp", 0) > 0 and not enemy.get("telegraphed_skill") and not enemy.get("_phase2_telegraphed"):
             p2_tel = arm_boss_telegraph(
                 enemy,

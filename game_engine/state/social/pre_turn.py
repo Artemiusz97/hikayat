@@ -95,7 +95,7 @@ def _resolve_partner_affinity_and_disclosures(
         contact = None
         if session_id:
             try:
-                contact = db.get_contact(session_id, npc_name, first_char_id)
+                contact = db.get_contact(session_id, npc_name, first_char_id, resolve_relations=False)
             except Exception:
                 contact = None
         if not contact:
@@ -875,7 +875,7 @@ def resolve_pre_turn_social_and_disclosures(
     """
     Deterministic pre-turn social affinity, canonical disclosure, and witness resolution engine.
     Runs BEFORE the Narrator LLM on social/dialogue turns:
-    1. Evaluates active dialogue partners across all co-op actions and computes deterministic affinity deltas.
+    1. Evaluates active dialogue partners and computes deterministic affinity deltas.
     2. Enforces D6 (< 100 Confession/Date Gate) with +2 flattered platonic affinity and stage direction.
     3. Checks successful disclosure inquiries and PER observations (staged when persist_db=False for D3).
     4. Evaluates witness detection and queues 0ms procedural gossip feed posts.
@@ -937,7 +937,7 @@ def resolve_pre_turn_social_and_disclosures(
     staged_commitment_ops: list[dict[str, Any]] = []
     staged_calendar_gift_claims: dict[str, Any] = {}
 
-    # Check whether any co-op action explicitly addresses or targets specific NPC(s) (D15)
+    # Check whether any action explicitly addresses or targets specific NPC(s)
     explicit_action_targets = set()
     for a_item in norm_actions:
         a_tgt = str(a_item.get("target_npc") or a_item.get("combat_target") or "").lower().strip()

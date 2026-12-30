@@ -253,23 +253,6 @@ export function getAllyTargetOptions(session, character, currentUserId, t) {
   const options = [{ key: 'self', value: selfName || 'self', label: selfLabel }];
   const seen = new Set(selfName ? [selfName.toLowerCase()] : []);
 
-  const members = Array.isArray(session?.party_members) ? session.party_members : [];
-  for (const member of members) {
-    if (!member || typeof member !== 'object') continue;
-    if (
-      currentUserId !== null &&
-      currentUserId !== undefined &&
-      member.user_id !== undefined &&
-      String(member.user_id) === String(currentUserId)
-    ) {
-      continue;
-    }
-    const name = String(member.name || member.char_name || member.username || '').trim();
-    if (!name || seen.has(name.toLowerCase())) continue;
-    seen.add(name.toLowerCase());
-    options.push({ key: `player:${member.user_id ?? name}`, value: name, label: name });
-  }
-
   const npcs = Array.isArray(session?.party_npcs) ? session.party_npcs : [];
   for (const entry of npcs) {
     if (!entry) continue;

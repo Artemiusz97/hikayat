@@ -126,20 +126,15 @@ def resolve_all_player_names(session_id: int) -> set[str]:
         with db.get_conn() as conn:
             rows = conn.execute(
                 """SELECT c.name FROM characters c
-                   JOIN sessions s ON (s.character_id = c.id OR c.active_session_id = s.id)
+                   JOIN sessions s ON (
+                       s.character_id = c.id
+                       OR c.active_session_id = s.id
+                       OR (s.character_id IS NULL AND c.user_id = s.host_user_id AND c.is_active = 1)
+                   )
                    WHERE s.id = ?""",
                 (session_id,),
             ).fetchall()
             for r in rows:
-                if r["name"]:
-                    names.add(str(r["name"]).strip().lower())
-            sm_rows = conn.execute(
-                """SELECT c.name FROM characters c
-                   JOIN session_members sm ON c.user_id = sm.user_id
-                   WHERE sm.session_id = ? AND c.is_active = 1""",
-                (session_id,),
-            ).fetchall()
-            for r in sm_rows:
                 if r["name"]:
                     names.add(str(r["name"]).strip().lower())
     except Exception:
@@ -161,21 +156,18 @@ def resolve_player_character_name(contact: dict, session_id: int = 0) -> str:
             with db.get_conn() as conn:
                 row_sess = conn.execute(
                     """SELECT c.name FROM characters c
-                       JOIN sessions s ON (s.character_id = c.id OR c.active_session_id = s.id)
-                       WHERE s.id = ? LIMIT 1""",
+                       JOIN sessions s ON (
+                           s.character_id = c.id
+                           OR c.active_session_id = s.id
+                           OR (s.character_id IS NULL AND c.user_id = s.host_user_id AND c.is_active = 1)
+                       )
+                       WHERE s.id = ?
+                       ORDER BY CASE WHEN s.character_id = c.id THEN 0 WHEN c.active_session_id = s.id THEN 1 ELSE 2 END
+                       LIMIT 1""",
                     (sess_id,),
                 ).fetchone()
                 if row_sess and row_sess["name"]:
                     return row_sess["name"]
-
-                row = conn.execute(
-                    """SELECT c.name FROM characters c
-                       JOIN session_members sm ON c.user_id = sm.user_id
-                       WHERE sm.session_id = ? AND c.is_active = 1 LIMIT 1""",
-                    (sess_id,),
-                ).fetchone()
-                if row and row["name"]:
-                    return row["name"]
     except Exception:
         pass
 
@@ -2034,14 +2026,19 @@ def maybe_promote_scene_parent(session_id: int, npc_name: str) -> Optional[dict]
                     if p_name and (_strip_nee_suffix(p_name).lower() == clean_target or p_name.strip().lower() == npc_name.strip().lower()):
                         return hydrate_parent_to_contact(session_id, hid, parent_role=r_key)
             return None
-        with db.get_conn() as conn:
-            hh_rows = conn.execute(
-                "SELECT id, father_json, mother_json FROM households WHERE session_id = ?",
-                (session_id,),
-            ).fetchall()
-        for hhr in hh_rows:
-            hid = hhr["id"]
-            for r_key, raw_json in (("father", hhr["father_json"]), ("mother", hhr["mother_json"])):
+        hit_pr, cached_pr = db.uow_cache_get(("households_parent_rows", int(session_id)))
+        if hit_pr and isinstance(cached_pr, list):
+            parent_rows = cached_pr
+        else:
+            with db.get_conn() as conn:
+                hh_rows = conn.execute(
+                    "SELECT id, father_json, mother_json FROM households WHERE session_id = ?",
+                    (session_id,),
+                ).fetchall()
+            parent_rows = [(r["id"], r["father_json"], r["mother_json"]) for r in hh_rows]
+            db.uow_cache_set(("households_parent_rows", int(session_id)), parent_rows)
+        for hid, father_raw, mother_raw in parent_rows:
+            for r_key, raw_json in (("father", father_raw), ("mother", mother_raw)):
                 try:
                     p_obj = json.loads(raw_json or "{}")
                 except Exception:

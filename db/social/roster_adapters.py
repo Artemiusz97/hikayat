@@ -13,6 +13,8 @@ import re
 import sqlite3
 from typing import Any
 
+from ..core import uow_cache_get, uow_cache_set
+
 ALLOWED_ROSTER_ORIGINS: frozenset[str] = frozenset(
     {
         "venue_seed",
@@ -133,18 +135,41 @@ def collect_existing_roster_and_contact_keys(
     seen_names: set[str] = set()
     sid = int(session_id)
 
-    for tbl in ("world_roster", "contacts"):
+    for tbl, raw_key, keys_key in (
+        ("world_roster", "raw_world_roster", "session_roster_keys"),
+        ("contacts", "raw_session_contacts", "session_contact_keys"),
+    ):
+        hit_raw, cached_raw = uow_cache_get((raw_key, sid), conn=conn)
+        if hit_raw and isinstance(cached_raw, list):
+            for r in cached_raw:
+                nid = str(r["npc_id"] or "").strip().lower()
+                nm = str(r["name"] or "").strip().lower()
+                if nid:
+                    seen_ids.add(nid)
+                if nm:
+                    seen_names.add(nm)
+            continue
+        hit_keys, cached_keys = uow_cache_get((keys_key, sid), conn=conn)
+        if hit_keys and isinstance(cached_keys, tuple) and len(cached_keys) == 2:
+            seen_ids.update(cached_keys[0])
+            seen_names.update(cached_keys[1])
+            continue
         try:
             rows = conn.execute(f"SELECT npc_id, name FROM {tbl} WHERE session_id = ?", (sid,)).fetchall()
         except sqlite3.OperationalError:
             continue
+        tbl_ids: list[str] = []
+        tbl_names: list[str] = []
         for r in rows:
             nid = str(r["npc_id"] or "").strip().lower()
             nm = str(r["name"] or "").strip().lower()
             if nid:
                 seen_ids.add(nid)
+                tbl_ids.append(nid)
             if nm:
                 seen_names.add(nm)
+                tbl_names.append(nm)
+        uow_cache_set((keys_key, sid), (tuple(tbl_ids), tuple(tbl_names)), conn=conn)
 
     return seen_ids, seen_names
 
@@ -356,12 +381,17 @@ def adapt_legacy_rosters(
     adapted: list[dict[str, Any]] = []
 
     extra_obj: dict[str, Any] = {}
-    try:
-        s_row = conn.execute("SELECT extra_json FROM sessions WHERE id = ?", (sid,)).fetchone()
-        if s_row and s_row["extra_json"]:
-            extra_obj = parse_json_dict(s_row["extra_json"])
-    except sqlite3.OperationalError:
-        extra_obj = {}
+    hit_ex, cached_ex = uow_cache_get(("session_extra_dict", sid), conn=conn)
+    if hit_ex and isinstance(cached_ex, dict):
+        extra_obj = cached_ex
+    else:
+        try:
+            s_row = conn.execute("SELECT extra_json FROM sessions WHERE id = ?", (sid,)).fetchone()
+            if s_row and s_row["extra_json"]:
+                extra_obj = parse_json_dict(s_row["extra_json"])
+            uow_cache_set(("session_extra_dict", sid), extra_obj, conn=conn, copy_value=True)
+        except sqlite3.OperationalError:
+            extra_obj = {}
 
     for key, builder in (
         ("anomalous_agent_roster", _adapt_agent_entry),
@@ -377,17 +407,24 @@ def adapt_legacy_rosters(
             if item is not None:
                 adapted.append(item)
 
-    try:
-        sd_rows = conn.execute(
-            """SELECT * FROM school_directory
-               WHERE session_id = ? AND COALESCE(is_hydrated, 0) = 0
-               ORDER BY id ASC""",
-            (sid,),
-        ).fetchall()
-    except sqlite3.OperationalError:
-        sd_rows = []
+    sd_list: list[dict[str, Any]]
+    hit_sd, cached_sd = uow_cache_get(("school_directory_unhydrated", sid), conn=conn)
+    if hit_sd and isinstance(cached_sd, list):
+        sd_list = cached_sd
+    else:
+        try:
+            sd_rows = conn.execute(
+                """SELECT * FROM school_directory
+                   WHERE session_id = ? AND COALESCE(is_hydrated, 0) = 0
+                   ORDER BY id ASC""",
+                (sid,),
+            ).fetchall()
+            sd_list = [dict(r) for r in sd_rows]
+            uow_cache_set(("school_directory_unhydrated", sid), sd_list, conn=conn)
+        except sqlite3.OperationalError:
+            sd_list = []
 
-    for sr in sd_rows:
+    for sr in sd_list:
         item = _adapt_school_row(sid, sr, seen_ids, seen_names)
         if item is not None:
             adapted.append(item)

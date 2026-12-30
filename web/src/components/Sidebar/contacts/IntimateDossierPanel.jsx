@@ -164,6 +164,18 @@ const resolveAxisDisplay = (rawValue, axisId, axisKind, t) => {
   return String(rawValue || '').trim();
 };
 
+const splitAxisDisplay = (text) => {
+  const full = String(text || '').trim();
+  if (!full) return { title: '', detail: '', full: '' };
+  const parts = full.split(/\s*[—–]\s*/);
+  if (parts.length <= 1) return { title: full, detail: '', full };
+  return {
+    title: parts[0].trim(),
+    detail: parts.slice(1).join(' — ').trim(),
+    full,
+  };
+};
+
 const PillList = ({ items = [], pillClass = '', t, renderExtra = null }) => {
   if (!items || items.length === 0) return null;
   const maskedLabel = t('social.masked_slot', '???');
@@ -178,7 +190,7 @@ const PillList = ({ items = [], pillClass = '', t, renderExtra = null }) => {
           return (
             <span
               key={`m-${idx}`}
-              className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] bg-black/40 text-gray-500 border border-gray-700/40 italic"
+              className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] bg-black/40 text-gray-400 border border-fantasy-border/40 italic"
             >
               {maskedLabel}
             </span>
@@ -298,51 +310,35 @@ const IntimateDossierPanel = ({
       (Array.isArray(sharedStats.firsts_badges) && sharedStats.firsts_badges.length > 0))
   );
 
+  const hasApproachOrBodyMatch = Boolean(
+    isNsfw &&
+      chemistry &&
+      (chemistry.best_approach ||
+        (Array.isArray(chemistry.body_match) && chemistry.body_match.length > 0))
+  );
+
   return (
-    <div className={compact ? 'space-y-2.5 text-[11px]' : 'space-y-3'}>
-      {isNsfw && chemistry?.has_any && (
-        <div className="bg-gradient-to-br from-pink-950/40 via-purple-950/30 to-black/50 border border-pink-700/40 rounded-lg p-2.5 space-y-1.5">
-          <span className="text-[11px] font-bold text-pink-300 uppercase tracking-wider flex items-center gap-1.5">
-            <Sparkles size={12} className="text-pink-400" />
-            <span>{t('contacts.chemistry_synergy_header', 'Chemistry & Synergy')}</span>
-          </span>
+    <div className={compact ? 'text-[11px]' : 'text-xs'}>
+      {hasApproachOrBodyMatch && (
+        <section className="hk-flat-section space-y-1.5">
           {chemistry.best_approach && (
-            <p className="text-xs text-gray-200 leading-relaxed">{chemistry.best_approach}</p>
+            <p className="text-xs text-gray-200 italic leading-snug">
+              {chemistry.best_approach}
+            </p>
           )}
           {Array.isArray(chemistry.body_match) && chemistry.body_match.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1 pt-0.5">
-              <span className="text-[10px] text-gray-400 mr-1">{t('contacts.chemistry_body_match', 'Physique')}:</span>
+            <div className="flex flex-wrap items-center gap-1.5">
               {chemistry.body_match.map((tag, i) => (
-                <span key={`bm-${i}`} className="px-1.5 py-0.5 rounded bg-purple-950/60 border border-purple-700/40 text-purple-200 text-[10px]">
+                <span key={`bm-${i}`} className="hk-chip text-[11px] text-purple-200">
                   {tag}
                 </span>
               ))}
             </div>
           )}
-          {Array.isArray(chemistry.act_alignment) && chemistry.act_alignment.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1">
-              <span className="text-[10px] text-gray-400 mr-1">{t('contacts.chemistry_act_alignment', 'Synergy')}:</span>
-              {chemistry.act_alignment.map((tag, i) => (
-                <span key={`aa-${i}`} className="px-1.5 py-0.5 rounded bg-emerald-950/50 border border-emerald-700/40 text-emerald-200 text-[10px]">
-                  {tag}
-                </span>
-              ))}
-            </div>
-          )}
-          {Array.isArray(chemistry.watch_out) && chemistry.watch_out.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1">
-              <span className="text-[10px] text-gray-400 mr-1">{t('contacts.chemistry_watch_out', 'Avoid')}:</span>
-              {chemistry.watch_out.map((tag, i) => (
-                <span key={`wo-${i}`} className="px-1.5 py-0.5 rounded bg-red-950/50 border border-red-800/40 text-red-200 text-[10px]">
-                  {tag}
-                </span>
-              ))}
-            </div>
-          )}
-        </div>
+        </section>
       )}
 
-      <div>
+      <section className="hk-flat-section">
         <span className="text-xs font-bold text-pink-400 uppercase tracking-wider block mb-1.5 flex items-center gap-1.5">
           {t('contacts.anatomy_experience', '🔞 Anatomy & Experience')}
         </span>
@@ -387,12 +383,9 @@ const IntimateDossierPanel = ({
             <div>• <strong className="text-gray-100">{t('contacts.anal_intimacy', 'Anal Intimacy')}</strong>: {aExpDisp}</div>
           </div>
         )}
-      </div>
+      </section>
 
-      <div className="pt-2 border-t border-fantasy-border/30">
-        <span className="text-xs font-bold text-purple-400 uppercase tracking-wider block mb-1.5 flex items-center gap-1.5">
-          {t('contacts.demeanor_dynamic', '🎭 Demeanor & Dynamic')}
-        </span>
+      <section className="hk-flat-section space-y-1.5">
         {(() => {
           const comfortBadgeMap = {
             warming_up: t('contacts.comfortWarmingUp', 'Warming Up With You'),
@@ -427,7 +420,7 @@ const IntimateDossierPanel = ({
               Boolean(structured?.demeanor && !structured.demeanor.masked) ||
               Boolean(npc?.demeanor_id) ||
               Boolean(demRaw && !isMaskedAxisValue(demRaw)));
-          const demDisplay = demRevealed ? resolveAxisDisplay(demRaw, demId, 'demeanor', t) : '';
+          const demParts = splitAxisDisplay(demRevealed ? resolveAxisDisplay(demRaw, demId, 'demeanor', t) : '');
 
           const dynMasked = !isDebugRevealed && (Boolean(structured?.dynamic?.masked) || rawDynSec === '???');
           const dynRaw =
@@ -444,7 +437,7 @@ const IntimateDossierPanel = ({
               Boolean(structured?.dynamic && !structured.dynamic.masked) ||
               Boolean(npc?.dynamic_id) ||
               Boolean(dynRaw && !isMaskedAxisValue(dynRaw)));
-          const dynDisplay = dynRevealed ? resolveAxisDisplay(dynRaw, dynId, 'dynamic', t) : '';
+          const dynParts = splitAxisDisplay(dynRevealed ? resolveAxisDisplay(dynRaw, dynId, 'dynamic', t) : '');
 
           const openMasked = !isDebugRevealed && (Boolean(structured?.openness?.masked) || rawOpenSec === '???');
           const rawOpennessDisplay =
@@ -461,7 +454,7 @@ const IntimateDossierPanel = ({
               Boolean(structured?.openness && structured.openness.masked === false) ||
               Boolean(npc?.openness_id) ||
               Boolean(rawOpennessDisplay && !isMaskedAxisValue(rawOpennessDisplay)));
-          const opennessDisplay = opennessRevealed ? resolveAxisDisplay(rawOpennessDisplay, openId, 'openness', t) : '';
+          const openParts = splitAxisDisplay(opennessRevealed ? resolveAxisDisplay(rawOpennessDisplay, openId, 'openness', t) : '');
 
           const extraDynamicLines = dynSecLines.filter((line) => {
             const s = String(line || '');
@@ -469,42 +462,75 @@ const IntimateDossierPanel = ({
           });
 
           return (
-            <div className="space-y-1 text-gray-300 leading-relaxed">
-              <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-                <span>• <strong className="text-gray-100">{t('contacts.demeanor', 'Demeanor')}</strong>:</span>
-                {demDisplay
-                  ? <span>{demDisplay}</span>
-                  : <span className="text-gray-500 italic">{demMasked ? t('social.masked_slot', '???') : t('common.unknown', 'Unknown')}</span>}
-              </div>
-              <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
-                <span>• <strong className="text-gray-100">{t('contacts.dynamic', 'Dynamic')}</strong>:</span>
-                {dynDisplay
-                  ? <span>{dynDisplay}</span>
-                  : <span className="text-gray-500 italic">{dynMasked ? t('social.masked_slot', '???') : t('common.unknown', 'Unknown')}</span>}
-              </div>
-              <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-gray-300 leading-relaxed">
-                <span>• <strong className="text-gray-100">{t('contacts.openness', 'Openness')}</strong>:</span>
-                {opennessDisplay
-                  ? <span>{opennessDisplay}</span>
-                  : <span className="text-gray-500 italic">{openMasked ? t('social.masked_slot', '???') : t('common.unknown', 'Unknown')}</span>}
-                {opennessRevealed && comfortText && (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] bg-emerald-950/60 text-emerald-200 border border-emerald-500/35">
-                    {comfortText}
-                  </span>
-                )}
-                {opennessRevealed && contrastText && (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] bg-fuchsia-950/60 text-fuchsia-200 border border-fuchsia-500/35">
-                    {contrastText}
-                  </span>
-                )}
-              </div>
+            <>
+              <span className="text-xs font-bold text-purple-400 uppercase tracking-wider flex items-center gap-1.5">
+                {t('contacts.demeanor_dynamic', '🎭 Demeanor & Dynamic')}
+              </span>
+
+              <dl className="space-y-1 text-xs">
+                <div className="hk-flat-row items-start">
+                  <dt className="w-20 shrink-0 text-gray-300 font-medium leading-snug">{t('contacts.demeanor', 'Demeanor')}</dt>
+                  <dd className="min-w-0 flex-1 leading-snug">
+                    {demParts.title ? (
+                      <>
+                        <strong className="text-gray-100 font-semibold">{demParts.title}</strong>
+                        {demParts.detail && <span className="text-gray-300"> — {demParts.detail}</span>}
+                      </>
+                    ) : (
+                      <span className="text-gray-400 italic">{demMasked ? t('social.masked_slot', '???') : t('common.unknown', 'Unknown')}</span>
+                    )}
+                  </dd>
+                </div>
+                <div className="hk-flat-row items-start">
+                  <dt className="w-20 shrink-0 text-gray-300 font-medium leading-snug">{t('contacts.dynamic', 'Dynamic')}</dt>
+                  <dd className="min-w-0 flex-1 leading-snug">
+                    {dynParts.title ? (
+                      <>
+                        <strong className="text-gray-100 font-semibold">{dynParts.title}</strong>
+                        {dynParts.detail && <span className="text-gray-300"> — {dynParts.detail}</span>}
+                      </>
+                    ) : (
+                      <span className="text-gray-400 italic">{dynMasked ? t('social.masked_slot', '???') : t('common.unknown', 'Unknown')}</span>
+                    )}
+                  </dd>
+                </div>
+                <div className="hk-flat-row items-start">
+                  <dt className="w-20 shrink-0 text-gray-300 font-medium leading-snug">{t('contacts.openness', 'Openness')}</dt>
+                  <dd className="min-w-0 flex-1 space-y-1 leading-snug">
+                    <div>
+                      {openParts.title ? (
+                        <>
+                          <strong className="text-gray-100 font-semibold">{openParts.title}</strong>
+                          {openParts.detail && <span className="text-gray-300"> — {openParts.detail}</span>}
+                        </>
+                      ) : (
+                        <span className="text-gray-400 italic">{openMasked ? t('social.masked_slot', '???') : t('common.unknown', 'Unknown')}</span>
+                      )}
+                    </div>
+                    {opennessRevealed && (comfortText || contrastText) && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {comfortText && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] bg-emerald-950/60 text-emerald-200 border border-emerald-500/35">
+                            {comfortText}
+                          </span>
+                        )}
+                        {contrastText && (
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] bg-fuchsia-950/60 text-fuchsia-200 border border-fuchsia-500/35">
+                            {contrastText}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </dd>
+                </div>
+              </dl>
               {extraDynamicLines.length > 0 && renderBulletPoints(extraDynamicLines, t)}
-            </div>
+            </>
           );
         })()}
-      </div>
+      </section>
 
-      <div className="pt-2 border-t border-fantasy-border/30">
+      <section className="hk-flat-section">
         <span className="text-xs font-bold text-indigo-400 uppercase tracking-wider block mb-1.5 flex items-center gap-1.5">
           {t('contacts.undergarments_header', '🩲 Undergarments')}
         </span>
@@ -514,14 +540,14 @@ const IntimateDossierPanel = ({
               <div>
                 • <strong className="text-gray-100">{t('contacts.bra', 'Bra')}</strong>:{' '}
                 {structured.undergarments.bra_masked
-                  ? <span className="text-gray-500 italic">{t('social.masked_slot', '???')}</span>
+                  ? <span className="text-gray-400 italic">{t('social.masked_slot', '???')}</span>
                   : structured.undergarments.bra}
               </div>
             )}
             <div>
               • <strong className="text-gray-100">{t('contacts.underwear', 'Underwear')}</strong>:{' '}
               {structured.undergarments.underwear_masked
-                ? <span className="text-gray-500 italic">{t('social.masked_slot', '???')}</span>
+                ? <span className="text-gray-400 italic">{t('social.masked_slot', '???')}</span>
                 : structured.undergarments.underwear}
             </div>
           </div>
@@ -534,20 +560,20 @@ const IntimateDossierPanel = ({
                 • <strong className="text-gray-100">{t('contacts.bra', 'Bra')}</strong>:{' '}
                 {(isDebugRevealed || Boolean(appearance.underwear_revealed)) && braVal
                   ? braVal
-                  : <span className="text-gray-500 italic">{t('common.unknown', 'Unknown')}</span>}
+                  : <span className="text-gray-400 italic">{t('common.unknown', 'Unknown')}</span>}
               </div>
             )}
             <div>
               • <strong className="text-gray-100">{t('contacts.underwear', 'Underwear')}</strong>:{' '}
               {(isDebugRevealed || Boolean(appearance.underwear_revealed)) && undVal
                 ? undVal
-                : <span className="text-gray-500 italic">{t('common.unknown', 'Unknown')}</span>}
+                : <span className="text-gray-400 italic">{t('common.unknown', 'Unknown')}</span>}
             </div>
           </div>
         )}
-      </div>
+      </section>
 
-      <div className="pt-2 border-t border-fantasy-border/30">
+      <section className="hk-flat-section">
         <span className="text-xs font-bold text-pink-400 uppercase tracking-wider block mb-1.5 flex items-center gap-1.5">
           {t('contacts.sensitive_spots_header', '🌸 Sensitive Spots')}
         </span>
@@ -567,12 +593,12 @@ const IntimateDossierPanel = ({
             • <strong className="text-gray-100">{t('contacts.sensitive_spots', 'Sensitive Spots')}</strong>:{' '}
             {(isDebugRevealed || Boolean(appearance.sensitive_spots_revealed)) && appearance.sensitive_spots
               ? stripItemTags(appearance.sensitive_spots)
-              : <span className="text-gray-500 italic">{t('common.unknown', 'Unknown')}</span>}
+              : <span className="text-gray-400 italic">{t('common.unknown', 'Unknown')}</span>}
           </div>
         )}
-      </div>
+      </section>
 
-      <div className="pt-2 border-t border-fantasy-border/30 space-y-2">
+      <section className="hk-flat-section space-y-2">
         <span className="text-xs font-bold text-amber-400 uppercase tracking-wider block flex items-center gap-1.5">
           {t('contacts.desires_turnoffs_header', '🔥 Desires & Turn-Offs')}
         </span>
@@ -592,7 +618,7 @@ const IntimateDossierPanel = ({
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-[11px] font-semibold text-fuchsia-300">{t('contacts.active_kink_label', 'Active Kink')}:</span>
                 {structured.active_kink.masked ? (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] bg-black/40 text-gray-500 border border-gray-700/40 italic">
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] bg-black/40 text-gray-400 border border-fantasy-border/40 italic">
                     {t('social.masked_slot', '???')}
                   </span>
                 ) : (
@@ -635,13 +661,13 @@ const IntimateDossierPanel = ({
                       ? (appearance.desires_and_kinks || appearance.turn_ons).join(', ')
                       : (appearance.desires_and_kinks || appearance.turn_ons)
                   )
-                : <span className="text-gray-500 italic">{t('common.unknown', 'Unknown')}</span>}
+                : <span className="text-gray-400 italic">{t('common.unknown', 'Unknown')}</span>}
             </div>
             <div>
               • <strong className="text-red-300">{t('contacts.turn_offs', 'Turn-Offs')}</strong>:{' '}
               {(isDebugRevealed || Boolean(appearance.turn_offs_revealed)) && appearance.turn_offs
                 ? (Array.isArray(appearance.turn_offs) ? appearance.turn_offs.join(', ') : appearance.turn_offs)
-                : <span className="text-gray-500 italic">{t('common.unknown', 'Unknown')}</span>}
+                : <span className="text-gray-400 italic">{t('common.unknown', 'Unknown')}</span>}
             </div>
           </div>
         )}
@@ -658,9 +684,9 @@ const IntimateDossierPanel = ({
             ].filter(Boolean).join(' • ')}
           </div>
         )}
-      </div>
+      </section>
 
-      <div className="pt-2 border-t border-fantasy-border/30 space-y-2">
+      <section className="hk-flat-section space-y-2">
         <span className="text-xs font-bold text-rose-400 uppercase tracking-wider block flex items-center gap-1.5">
           {t('contacts.act_preferences_header', '❤️ Act & Position Preferences')}
         </span>
@@ -674,7 +700,7 @@ const IntimateDossierPanel = ({
                   pillClass="bg-emerald-950/40 text-emerald-200 border-emerald-700/40"
                   t={t}
                   renderExtra={(it) => (it?.curious ? (
-                    <span className="ml-1 px-1.5 py-0.5 rounded bg-amber-900/60 text-amber-200 border border-amber-600/50 text-[10px] font-medium">
+                    <span className="ml-1 px-1.5 py-0.5 rounded bg-amber-900/60 text-amber-200 border border-amber-600/50 text-[11px] font-medium">
                       {t('contacts.curious_badge', 'Curious')}
                     </span>
                   ) : null)}
@@ -706,125 +732,115 @@ const IntimateDossierPanel = ({
               • <strong className="text-gray-100">{t('contacts.preferred_likes', 'Preferred / Likes')}</strong>:{' '}
               {(isDebugRevealed || Boolean(appearance.act_preferences_revealed)) && (appearance.favorite_acts || appearance.act_likes)
                 ? (Array.isArray(appearance.favorite_acts) ? appearance.favorite_acts.join(', ') : (appearance.act_likes || 'None'))
-                : <span className="text-gray-500 italic">{t('common.unknown', 'Unknown')}</span>}
+                : <span className="text-gray-400 italic">{t('common.unknown', 'Unknown')}</span>}
             </div>
             <div>
               • <strong className="text-gray-100">{t('contacts.aversions_dislikes', 'Aversions / Dislikes')}</strong>:{' '}
               {(isDebugRevealed || Boolean(appearance.act_preferences_revealed)) && (appearance.disliked_acts || appearance.act_dislikes)
                 ? (Array.isArray(appearance.disliked_acts) ? appearance.disliked_acts.join(', ') : (appearance.act_dislikes || 'None'))
-                : <span className="text-gray-500 italic">{t('common.unknown', 'Unknown')}</span>}
+                : <span className="text-gray-400 italic">{t('common.unknown', 'Unknown')}</span>}
             </div>
           </div>
         )}
-      </div>
+      </section>
 
       {hasSharedLedger && (
-        <div className="pt-2 border-t border-fantasy-border/30">
-          <div className="bg-black/45 border border-pink-800/35 rounded-lg p-2.5 space-y-1.5">
-            <span className="text-[11px] font-bold text-pink-300 uppercase tracking-wider flex items-center gap-1.5">
-              <Heart size={11} className="text-pink-400" />
-              <span>{t('contacts.shared_with_you_header', 'Shared With You')}</span>
+        <section className="hk-flat-section space-y-1.5">
+          <span className="text-xs font-bold text-pink-300 uppercase tracking-wider flex items-center gap-1.5">
+            <Heart size={12} className="text-pink-400" />
+            <span>{t('contacts.shared_with_you_header', 'Shared With You')}</span>
+          </span>
+          <div className="flex flex-wrap items-center gap-3 text-xs text-gray-200">
+            <span>
+              <strong className="text-pink-200">{sharedStats.shared_encounters || 0}</strong>{' '}
+              {t('contacts.shared_encounters_label', 'Shared Encounters')}
             </span>
-            <div className="flex flex-wrap items-center gap-3 text-xs text-gray-200">
-              <span>
-                <strong className="text-pink-200">{sharedStats.shared_encounters || 0}</strong>{' '}
-                {t('contacts.shared_encounters_label', 'Shared Encounters')}
-              </span>
-              <span>
-                <strong className="text-pink-200">{sharedStats.partner_climaxes || 0}</strong>{' '}
-                {t('contacts.partner_climaxes_label', 'Partner Climaxes')}
-              </span>
-            </div>
-            {Array.isArray(sharedStats.firsts_badges) && sharedStats.firsts_badges.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 pt-0.5">
-                {sharedStats.firsts_badges.map((trk) => {
-                  const trkMeta = FIRST_TRACK_LABELS[trk] || { key: '', fallback: trk };
-                  const trkLabel = trkMeta.key ? t(trkMeta.key, trkMeta.fallback) : trkMeta.fallback;
-                  return (
-                    <span
-                      key={`ft-${trk}`}
-                      className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-pink-950/70 text-pink-200 border border-pink-500/50"
-                    >
-                      {t('contacts.first_together_badge', 'First {{track}} Together', { track: trkLabel })}
-                    </span>
-                  );
-                })}
-              </div>
-            )}
+            <span>
+              <strong className="text-pink-200">{sharedStats.partner_climaxes || 0}</strong>{' '}
+              {t('contacts.partner_climaxes_label', 'Partner Climaxes')}
+            </span>
           </div>
-        </div>
+          {Array.isArray(sharedStats.firsts_badges) && sharedStats.firsts_badges.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-0.5">
+              {sharedStats.firsts_badges.map((trk) => {
+                const trkMeta = FIRST_TRACK_LABELS[trk] || { key: '', fallback: trk };
+                const trkLabel = trkMeta.key ? t(trkMeta.key, trkMeta.fallback) : trkMeta.fallback;
+                return (
+                  <span
+                    key={`ft-${trk}`}
+                    className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-pink-950/70 text-pink-200 border border-pink-500/50"
+                  >
+                    {t('contacts.first_together_badge', 'First {{track}} Together', { track: trkLabel })}
+                  </span>
+                );
+              })}
+            </div>
+          )}
+        </section>
       )}
 
-      <div className="pt-2 border-t border-fantasy-border/30 space-y-1">
-        <span className="text-xs font-bold text-gray-300 uppercase tracking-wider block mb-0.5">
-          {t('contacts.past_intimate_history', 'Past Intimate History')}
-        </span>
-        {!compact && !isHistoryUnlocked ? (
-          <p className="text-gray-500 italic text-xs leading-relaxed">
-            {t('contacts.locked_intimate_history', '🔒 Locked — Discover naturally through conversation or shared intimacy.')}
-          </p>
-        ) : hasHistoryEntries ? (
-          (() => {
-            const rawEntries = (npc.past_intimate_entries && npc.past_intimate_entries.length > 0)
-              ? npc.past_intimate_entries
-              : Array.isArray(npc.past_intimate_history)
-                ? npc.past_intimate_history
-                : [npc.past_intimate_history];
-            const renderHistoryLine = (entryText, idx) => {
-              const txt = String(entryText || '').trim();
-              const low = txt.toLowerCase();
-              let badgeMeta = null;
-              if (low.includes('secret affair') || low.includes("behind partner's back")) {
-                badgeMeta = { label: t('contacts.partner_context_affair', 'Secret Affair'), cls: 'bg-rose-950/60 text-rose-200 border-rose-700/50' };
-              } else if (low.includes('casual hookup')) {
-                badgeMeta = { label: t('contacts.partner_context_hookup', 'Casual Hookup'), cls: 'bg-amber-950/60 text-amber-200 border-amber-700/50' };
-              } else if (/\bfwb\b/i.test(low) || low.includes('friends with benefits') || low.includes('friends-with-benefits')) {
-                badgeMeta = { label: t('contacts.partner_context_fwb', 'FWB'), cls: 'bg-purple-950/60 text-purple-200 border-purple-700/50' };
-              } else if (low.includes('current partner')) {
-                badgeMeta = { label: t('contacts.partner_context_current', 'Current Partner'), cls: 'bg-emerald-950/60 text-emerald-200 border-emerald-700/50' };
-              } else if (low.includes('ex-partner') || low.includes('during a past relationship') || low.includes('during a relationship')) {
-                badgeMeta = { label: t('contacts.partner_context_ex', 'Ex-Partner'), cls: 'bg-pink-950/60 text-pink-200 border-pink-700/50' };
-              }
-              return (
-                <div key={idx} className="flex flex-wrap items-baseline gap-1.5 text-gray-300 italic text-xs leading-relaxed">
-                  <span>• {txt}</span>
-                  {badgeMeta && (
-                    <span className={`not-italic inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-medium border ${badgeMeta.cls}`}>
-                      {badgeMeta.label}
-                    </span>
-                  )}
-                </div>
-              );
-            };
-            return <div className="space-y-1">{rawEntries.map(renderHistoryLine)}</div>;
-          })()
-        ) : (
-          <p className="text-gray-400 italic text-xs leading-relaxed">
-            {t('contacts.virgin_history', '• Virgin (No prior intimate history before meeting you)')}
-          </p>
-        )}
-      </div>
+      {((!compact && !isHistoryUnlocked) || hasHistoryEntries) && (
+        <section className="hk-flat-section space-y-1">
+          <span className="text-xs font-bold text-gray-200 uppercase tracking-wider block mb-0.5">
+            {t('contacts.past_intimate_history', 'Past Intimate History')}
+          </span>
+          {!compact && !isHistoryUnlocked ? (
+            <p className="text-gray-400 italic text-xs leading-relaxed">
+              {t('contacts.locked_intimate_history', '🔒 Locked — Discover naturally through conversation or shared intimacy.')}
+            </p>
+          ) : (
+            (() => {
+              const rawEntries = (npc.past_intimate_entries && npc.past_intimate_entries.length > 0)
+                ? npc.past_intimate_entries
+                : Array.isArray(npc.past_intimate_history)
+                  ? npc.past_intimate_history
+                  : [npc.past_intimate_history];
+              const renderHistoryLine = (entryText, idx) => {
+                const txt = String(entryText || '').trim();
+                const low = txt.toLowerCase();
+                let badgeMeta = null;
+                if (low.includes('secret affair') || low.includes("behind partner's back")) {
+                  badgeMeta = { label: t('contacts.partner_context_affair', 'Secret Affair'), cls: 'bg-rose-950/60 text-rose-200 border-rose-700/50' };
+                } else if (low.includes('casual hookup')) {
+                  badgeMeta = { label: t('contacts.partner_context_hookup', 'Casual Hookup'), cls: 'bg-amber-950/60 text-amber-200 border-amber-700/50' };
+                } else if (/\bfwb\b/i.test(low) || low.includes('friends with benefits') || low.includes('friends-with-benefits')) {
+                  badgeMeta = { label: t('contacts.partner_context_fwb', 'FWB'), cls: 'bg-purple-950/60 text-purple-200 border-purple-700/50' };
+                } else if (low.includes('current partner')) {
+                  badgeMeta = { label: t('contacts.partner_context_current', 'Current Partner'), cls: 'bg-emerald-950/60 text-emerald-200 border-emerald-700/50' };
+                } else if (low.includes('ex-partner') || low.includes('during a past relationship') || low.includes('during a relationship')) {
+                  badgeMeta = { label: t('contacts.partner_context_ex', 'Ex-Partner'), cls: 'bg-pink-950/60 text-pink-200 border-pink-700/50' };
+                }
+                return (
+                  <div key={idx} className="flex flex-wrap items-baseline gap-1.5 text-gray-200 italic text-xs leading-relaxed">
+                    <span>• {txt}</span>
+                    {badgeMeta && (
+                      <span className={`not-italic inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-medium border ${badgeMeta.cls}`}>
+                        {badgeMeta.label}
+                      </span>
+                    )}
+                  </div>
+                );
+              };
+              return <div className="space-y-1">{rawEntries.map(renderHistoryLine)}</div>;
+            })()
+          )}
+        </section>
+      )}
 
-      {!compact && (
-        <div className="pt-2 border-t border-fantasy-border/30">
-          <span className="text-xs font-bold text-pink-400 uppercase tracking-wider flex items-center gap-1.5 mb-1.5">
+      {!compact && sharedMilestones.length > 0 && (
+        <section className="hk-flat-section space-y-1.5">
+          <span className="text-xs font-bold text-pink-400 uppercase tracking-wider flex items-center gap-1.5">
             <Sparkles size={12} />
             <span>{t('contacts.romantic_milestones', 'Shared Romantic Milestones')}</span>
           </span>
-          {sharedMilestones.length > 0 ? (
-            <div className="space-y-1.5 bg-black/50 p-2.5 rounded-lg border border-pink-900/40">
-              {sharedMilestones.map((m, idx) => (
-                <p key={idx} className="text-xs text-pink-200/90 leading-relaxed italic">
-                  • {typeof m === 'string' ? m : (m.summary || m.event)}
-                </p>
-              ))}
-            </div>
-          ) : (
-            <p className="text-gray-500 italic text-xs leading-relaxed">
-              {t('contacts.no_romantic_milestones', 'No romantic milestones shared with this character yet.')}
-            </p>
-          )}
-        </div>
+          <div className="space-y-1">
+            {sharedMilestones.map((m, idx) => (
+              <p key={idx} className="text-xs text-pink-200 leading-relaxed italic">
+                • {typeof m === 'string' ? m : (m.summary || m.event)}
+              </p>
+            ))}
+          </div>
+        </section>
       )}
     </div>
   );

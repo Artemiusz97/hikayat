@@ -69,13 +69,11 @@ def _build_folklore_catalog_shop_stock(
     cur_min = (session or {}).get("current_minute") if isinstance(session, dict) else None
 
     raw_items = list(m_cat.get("open_stock") or m_cat.get("base_stock") or [])
-    price_mult = 1.0
     home_court = str(SPIRIT_COURT_MERCHANT_HOME_COURT.get(merchant_type) or m_cat.get("home_court") or "").strip().lower()
 
     if home_court in ("kitsune", "bunian", "ghoul"):
         from mechanics.world.locations.spirit_realm.folklore_spirit_realm import (
             get_effective_village_standing,
-            get_spirit_court_discount_multiplier,
         )
         court_standing = get_effective_village_standing(sid or 0, home_court)
         if home_court == "ghoul":
@@ -112,12 +110,9 @@ def _build_folklore_catalog_shop_stock(
                     r_meta["cottage_honoree_relic"] = True
                 r_copy["metadata"] = r_meta
                 raw_items.append(r_copy)
-        if sid:
-            price_mult = get_spirit_court_discount_multiplier(sid, home_court)
     elif merchant_type == "crossroads_bazaar_merchant":
         from mechanics.world.locations.spirit_realm.folklore_spirit_realm import (
             get_effective_village_standing,
-            get_spirit_court_discount_multiplier,
         )
         standings = {
             vk: get_effective_village_standing(sid or 0, vk)
@@ -127,8 +122,6 @@ def _build_folklore_catalog_shop_stock(
         best_stand = standings[best_vk]
         if best_stand >= 60:
             raw_items.extend(list(m_cat.get("trusted_tier1_stock") or []))
-        if sid and (best_stand >= 20 or best_stand < -10):
-            price_mult = get_spirit_court_discount_multiplier(sid, best_vk)
 
     if is_lantern_tide(cur_min) and m_cat.get("lantern_tide_rare_stock"):
         for lt_item in m_cat["lantern_tide_rare_stock"]:
@@ -202,14 +195,14 @@ def _build_folklore_catalog_shop_stock(
         is_perm = bool(spec.get("quest_locked")) or is_folklore_permission_token_name(it_name)
         desc_text = str(spec.get("description") or spec.get("effect") or "")
         base_price = int(spec.get("price") or 50)
-        eff_price = base_price if is_perm else max(1, int(round(base_price * price_mult)))
         it_copy: dict = {
             "name": it_name,
             "item_type": "Accessory" if is_perm else raw_itype.title(),
             "description": desc_text,
-            "price": eff_price,
+            "price": base_price,
             "quantity": int(spec.get("quantity") or 1),
             "tier": int(spec.get("tier") or 2),
+            "unbaked_pricing": True,
         }
         if home_court:
             it_copy["home_court"] = home_court
@@ -225,6 +218,7 @@ def _build_folklore_catalog_shop_stock(
         meta.setdefault("name", it_copy["name"])
         meta.setdefault("tier", it_copy["tier"])
         meta.setdefault("item_type", it_copy["item_type"])
+        meta["unbaked_pricing"] = True
         if home_court:
             meta.setdefault("home_court", home_court)
         if it_copy.get("slot"):

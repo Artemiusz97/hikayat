@@ -253,6 +253,8 @@ def _build_npc_dict(
     race = str(record.get("race") or basic.get("race") or "human").strip() or "human"
     grade = str(record.get("grade") or basic.get("grade") or "").strip()
     age_group = str(record.get("age_group") or basic.get("age_group") or "").strip()
+    raw_age = record.get("age") if record.get("age") is not None else basic.get("age")
+    has_raw_age = raw_age is not None and str(raw_age).strip() != ""
     if not age_group:
         from mechanics.characters.rosters.roster_tags import AGE_GROUP_CHILD, is_legacy_underage_numeric
         for _cand_age in (record.get("age"), basic.get("age")):
@@ -270,6 +272,8 @@ def _build_npc_dict(
         basic["role"] = role
     if age_group and "age_group" not in basic:
         basic["age_group"] = age_group
+    if has_raw_age:
+        basic.setdefault("age", raw_age)
     if grade and "grade" not in basic:
         basic["grade"] = grade
     if gender and "gender" not in basic:
@@ -302,6 +306,8 @@ def _build_npc_dict(
         "stage_role": stage_role,
         "attention_ring": "ring_1_primary" if stage_role in ("active_partner", "party_companion") else "ring_2_attentive",
     }
+    if has_raw_age:
+        entry["age"] = raw_age
     if hh_role:
         entry["household_role"] = hh_role
     return entry

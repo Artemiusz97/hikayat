@@ -19,6 +19,7 @@ from .checks import (
     compute_opposed_edge_hint,
     compute_opposed_social_target,
     evaluate_choice_odds,
+    is_choice_pyrrhic_eligible,
 )
 from .constants import (
     APEX_MIN_LEVEL,
@@ -95,6 +96,7 @@ __all__ = [
     "evaluate_attribute_passives",
     "evaluate_choice_odds",
     "generate_npc_intrinsic_profile",
+    "is_choice_pyrrhic_eligible",
     "resolve_apex_stat",
     "resolve_aptitude_build_title",
     "resolve_npc_dossier_visibility",

@@ -62,6 +62,7 @@ GLOBAL_TABLES: frozenset[str] = frozenset({
     "procedural_spells",
     "adventure_saves",
     "user_folklore_codex",
+    "user_bestiary_codex",
     "user_patron_compendium",
     "schema_migrations",
 })
@@ -207,12 +208,6 @@ SESSION_TABLE_REGISTRY: tuple[SessionTableSpec, ...] = (
         rollback_result_key="turn_outcomes_deleted",
     ),
     SessionTableSpec(
-        name="session_members",
-        preserve_on_opening_retry=True,
-        include_in_save_slot=False,
-        rollback_mode="static_world",
-    ),
-    SessionTableSpec(
         name="households",
         purge_order=80,
         load_tier=10,
@@ -281,6 +276,12 @@ SESSION_TABLE_REGISTRY: tuple[SessionTableSpec, ...] = (
         name="session_anomaly_records",
         rollback_mode="handler",
         rollback_handler="db.dossiers.rollback_session_anomaly_logs_after_turn",
+    ),
+    SessionTableSpec(
+        name="session_bestiary_records",
+        include_in_save_slot=True,
+        rollback_mode="handler",
+        rollback_handler="db.dossiers.bestiary.rollback_session_bestiary_after_turn",
     ),
     SessionTableSpec(
         name="player_properties",
@@ -400,6 +401,28 @@ SESSION_TABLE_REGISTRY: tuple[SessionTableSpec, ...] = (
         rollback_mode="delete_gt_turn",
         rollback_turn_col="turn_number",
         rollback_result_key="academic_events_deleted",
+    ),
+    SessionTableSpec(
+        name="session_shops",
+        purge_order=25,
+        load_tier=25,
+        include_in_save_slot=True,
+        char_id_policy="none",
+        rollback_mode="handler",
+        rollback_handler="db.world.shops_repo.rollback_session_shops_after_turn",
+    ),
+    SessionTableSpec(
+        name="session_shop_turn_snapshots",
+        purge_order=20,
+        load_tier=30,
+        include_in_save_slot=True,
+        char_id_policy="none",
+        save_row_limit_by_turn=3,
+        save_order_col="turn_number",
+        snapshot_table_turn_col="turn_number",
+        snapshot_keep_last=10,
+        rollback_mode="handler",
+        rollback_handler="db.world.shops_repo.rollback_session_shops_after_turn",
     ),
 )
 

@@ -1208,7 +1208,7 @@ def _resolve_pre_turn_drives_and_initiative(
     uow_cm = db.UnitOfWork() if (sid and not db.is_in_uow()) else nullcontext()
     with uow_cm:
         all_contacts = (
-            db.get_contacts(sid, character_id=lead_char_id or None, ensure_scene=False) or []
+            db.get_contacts(sid, character_id=lead_char_id or None, resolve_relations=False, ensure_scene=False) or []
             if sid
             else (list(ctx.contacts or []) if ctx and getattr(ctx, "contacts", None) else [])
         )
@@ -1923,12 +1923,8 @@ def _resolve_pre_turn_academic_action(
             existing_res.setdefault("kind", "class")
             if not existing_res.get("present_classmates"):
                 existing_res["present_classmates"] = _pick_present_classmates(existing_res, sid)
-            session["current_day"] = int(existing_res.get("_sync_final_day") or existing_res.get("day") or prev_day)
-            _cls_new_min = (
-                existing_res["_sync_final_minute"]
-                if existing_res.get("_sync_final_minute") is not None
-                else existing_res.get("new_minute")
-            )
+            session["current_day"] = int(existing_res.get("day") or prev_day)
+            _cls_new_min = existing_res.get("new_minute")
             session["current_minute"] = int(_cls_new_min if _cls_new_min is not None else prev_min)
             if existing_res.get("effort") != "excused" and existing_res.get("target_location"):
                 session["current_location"] = str(existing_res["target_location"])
@@ -1941,23 +1937,15 @@ def _resolve_pre_turn_academic_action(
         if existing_res.get("ok") and act_kind == "study":
             existing_res.setdefault("kind", "study")
             if existing_res.get("_clock_already_jumped"):
-                session["current_day"] = int(existing_res.get("_sync_final_day") or prev_day)
-                _st_new_min = (
-                    existing_res["_sync_final_minute"]
-                    if existing_res.get("_sync_final_minute") is not None
-                    else existing_res.get("new_minute")
-                )
+                session["current_day"] = int(existing_res.get("day") or prev_day)
+                _st_new_min = existing_res.get("new_minute")
                 session["current_minute"] = int(_st_new_min if _st_new_min is not None else prev_min)
                 return existing_res, True, False
             return existing_res, False, True
         if existing_res.get("ok") and act_kind == "exam":
             existing_res.setdefault("kind", "exam")
-            session["current_day"] = int(existing_res.get("_sync_final_day") or existing_res.get("day") or prev_day)
-            _ex_new_min = (
-                existing_res["_sync_final_minute"]
-                if existing_res.get("_sync_final_minute") is not None
-                else existing_res.get("new_minute")
-            )
+            session["current_day"] = int(existing_res.get("day") or prev_day)
+            _ex_new_min = existing_res.get("new_minute")
             session["current_minute"] = int(_ex_new_min if _ex_new_min is not None else prev_min)
             return existing_res, bool(existing_res.get("_clock_already_jumped", True)), False
         return existing_res, False, False
@@ -2059,14 +2047,12 @@ def _resolve_pre_turn_academic_action(
             else:
                 m_day = int(prev_min) % 1440
                 slot_val = 1 if 420 <= m_day <= 510 else (2 if 720 <= m_day <= 810 else 1)
-        coop_mode = str(session.get("mode") or "solo").strip().lower()
         res_cls = _acad_att_pt.resolve_attend_class(
             sid,
             uid,
             sub_int,
             slot_val,
             target_turn,
-            coop_mode=coop_mode,
         )
         if isinstance(res_cls, dict) and res_cls.get("ok"):
             res_cls["kind"] = "class"
@@ -2539,15 +2525,10 @@ def _run_pre_turn_phase_impl(
                     else prev_min
                 )
                 _acad_new_day = int(
-                    _academic_scene_result.get("_sync_final_day")
-                    or _academic_scene_result.get("day")
+                    _academic_scene_result.get("day")
                     or prev_day
                 )
-                _raw_acad_new_min = (
-                    _academic_scene_result["_sync_final_minute"]
-                    if _academic_scene_result.get("_sync_final_minute") is not None
-                    else _academic_scene_result.get("new_minute")
-                )
+                _raw_acad_new_min = _academic_scene_result.get("new_minute")
                 _acad_new_min = int(_raw_acad_new_min if _raw_acad_new_min is not None else prev_min)
                 _pre_turn_time_info = {
                     "session_id": session_id_val,
@@ -3634,6 +3615,8 @@ def _run_pre_turn_phase_impl(
             "that shape how the actions play out across `@@OUTCOME` and `@@NEXT`.\n"
         )
 
+    if isinstance(session, dict):
+        session["_pre_turn_tension_register"] = ""
     active_quests_str = ""
     if not _in_intimate_for_core and not _in_aftercare_for_core and not _in_desire_room:
         story_quest_context, side_bounties_context = _build_quest_and_bounty_directives(session, ctx, include_fow=False)
@@ -3841,7 +3824,8 @@ def _run_pre_turn_phase_impl(
                         _pre_turn_incursion_directive = (
                             f"[ANOMALOUS CONTAINMENT OUTCOME DIRECTIVE]:\n"
                             f"- {_clean_inc_msg}\n"
-                            f"- Narrate this containment/engagement outcome vividly in `outcome_narrative` and `next_narrative`.\n"
+                            f"- In `@@OUTCOME`, narrate the immediate containment/engagement action and result cleanly in the active narrative style.\n"
+                            f"- In `@@NEXT`, narrate the entity's and surrounding world's fallout from this result.\n"
                             f"- Do NOT echo raw DC integers, roll totals, or HP percentages in narrative prose."
                         )
                 if inc_res.get("combat_started") or inc_res.get("subdued") or inc_res.get("resolved"):
@@ -4033,17 +4017,16 @@ def _run_pre_turn_phase_impl(
             node_id=_t_nid,
         )
         directive_note += (
-            f"\n[MANDATORY ROOM OF DESIRES REVEAL DIRECTIVE]: The dreamlike haze clears and the room resolves cleanly "
-            f"into **{_t_name}**: {_t_spec.get('atmosphere', '')} Highlight sensory details of the room props ({_t_props}). "
-            f"As the lighting settles, the player notices alluring blurred silhouettes or indistinct figure(s) very close "
-            f"beside them waiting for their desire to take shape. Do NOT reveal explicit species features or full dialogue yet. "
-            f"Keep `@@NEXT` concise — 1 to 2 brief atmospheric sentences focusing strictly on the immediate choice ahead; "
-            f"do NOT re-explain or expand details already covered in `@@OUTCOME`.\n"
+            f"\n[MANDATORY ROOM OF DESIRES REVEAL DIRECTIVE]: In `@@OUTCOME`, the dreamlike haze clears as the player's "
+            f"selection takes hold. In `@@NEXT`, the room resolves into **{_t_name}** ({_t_spec.get('atmosphere', '')}; "
+            f"props: {_t_props}) in the active narrative style, with alluring blurred silhouettes or indistinct figure(s) "
+            f"close beside them awaiting the next choice. Do NOT reveal explicit species features or full dialogue yet, "
+            f"and do NOT re-explain details already covered in `@@OUTCOME`.\n"
         )
     elif _des_sub_intent == "desire_room_summon_contact":
         directive_note += (
-            "\n[MANDATORY ROOM OF DESIRES CONTACT PICKER DIRECTIVE]: The protagonist summons up memories of familiar faces "
-            "beyond the haze, waiting to choose who appears before them. Keep `@@NEXT` concise (1-2 atmospheric sentences).\n"
+            "\n[MANDATORY ROOM OF DESIRES CONTACT PICKER DIRECTIVE]: In `@@OUTCOME`, the protagonist reaches into memory "
+            "for familiar faces; in `@@NEXT`, the haze stirs just beyond reach, awaiting their choice of who appears.\n"
         )
     elif _des_count_pick and _des_phase == "choose_japanese_species":
         directive_note += (
@@ -4053,8 +4036,7 @@ def _run_pre_turn_phase_impl(
             "HARD CONSTRAINTS (NO PREMATURE APPEARANCE SPOILERS): The partner species has NOT been chosen yet — STRICTLY FORBID "
             "naming cat vs. fox, half-beast vs. full beastfolk, facial features, eye/hair/fur/skin color, outfits/yukatas, "
             "body proportions, names, or spoken dialogue. "
-            "Keep `@@NEXT` concise — 1 to 2 brief atmospheric sentences focusing strictly on the immediate choice ahead; "
-            "do NOT re-explain or expand details already covered in `@@OUTCOME`.\n"
+            "Keep `@@NEXT` focused strictly on the immediate choice ahead without re-explaining details covered in `@@OUTCOME`.\n"
         )
     elif _des_spawn_turn:
         _sp_theme_now = str((_des_room_state or {}).get("theme") or "normal").strip().lower()
@@ -4077,17 +4059,16 @@ def _run_pre_turn_phase_impl(
             else ""
         )
         _sel_brevity_note = (
-            " Keep `@@NEXT` concise — 1 to 2 brief atmospheric sentences focusing strictly on the immediate moment ahead; "
-            "do NOT re-explain or expand details already covered in `@@OUTCOME`."
+            " Focus `@@NEXT` on the immediate moment ahead without re-explaining details already covered in `@@OUTCOME`."
             if (_des_count_pick or _des_jp_pick)
             else ""
         )
         directive_note += (
             f"\n[MANDATORY ROOM OF DESIRES PARTNER MATERIALIZATION DIRECTIVE ({_sp_theme_now.upper()})]: The hazy silhouettes "
-            f"resolve clearly beside the bed: {_sp_summary}.{_group_note} Vividly describe their appearance, body language, "
-            f"specific outfit state, and any demon horns/bat-wings/tail/fangs or animal ears/tail/fur, greeting the protagonist "
-            f"with unmistakable, breathless romantic fondness. SKIP stiff introductions or casual small talk — generate 5–6 "
-            f"strictly romantic, sensual, or intimate `@@CHOICES`.{_sel_brevity_note}\n"
+            f"resolve clearly beside the bed: {_sp_summary}.{_group_note} Describe their appearance in the active narrative style, "
+            f"including body language, specific outfit state, and any demon horns/bat-wings/tail/fangs or animal ears/tail/fur, "
+            f"greeting the protagonist with unmistakable, breathless romantic fondness. SKIP stiff introductions or casual small talk — "
+            f"generate 5–6 strictly romantic, sensual, or intimate `@@CHOICES`.{_sel_brevity_note}\n"
         )
     elif _des_jump_kind == "high_heat":
         directive_note += (
@@ -4155,11 +4136,241 @@ def _run_pre_turn_phase_impl(
     # --- DETERMINISTIC PRE-TURN ENGINES (Python-First, 0 Arbiter LLM calls) ---
     from game_engine.state.core import resolve_pre_turn_vitals_and_resources
     from game_engine.state.social import resolve_pre_turn_social_and_disclosures
+    from mechanics.narrative.scene.outcome_resolver import (
+        _classify_action_domain,
+        _extract_action_details,
+        resolve_turn_outcome,
+    )
 
-    def _run_pre_turn_deterministic_engines() -> tuple[dict, dict, dict]:
+    _oc_cid_by_uid: dict[int, int] = {}
+    for _pe_oc in (party or ()):
+        _pc_oc = _pe_oc[0] if isinstance(_pe_oc, (tuple, list)) and _pe_oc else _pe_oc
+        if isinstance(_pc_oc, dict) and _pc_oc.get("user_id") is not None and _pc_oc.get("id"):
+            _oc_cid_by_uid[int(_pc_oc["user_id"])] = int(_pc_oc["id"])
+
+    _oc_social_targets: list[str] = []
+    _oc_social_actor_cids: dict[str, int] = {}
+    _oc_fallback_cid = 0
+    _oc_seen_tgts: set[str] = set()
+    for _oa in (actions or ()):
+        if not isinstance(_oa, dict):
+            continue
+        _o_tier, _o_soft, _o_req, _o_stat, _o_lbl, _o_int = _extract_action_details(_oa)
+        _o_dom = _classify_action_domain(
+            _oa,
+            stat=_o_stat,
+            label=_o_lbl,
+            intent=_o_int,
+            is_combat_capable=not scenario_data.is_non_combat_scenario(scen_key),
+        )
+        if _o_dom == "social" and _o_tier == "partial_success":
+            _o_char = _oa.get("char") if isinstance(_oa.get("char"), dict) else {}
+            _o_uid = _oa.get("user_id") if _oa.get("user_id") is not None else _o_char.get("user_id")
+            _o_cid = int(
+                _o_char.get("id")
+                or _oa.get("character_id")
+                or (_oc_cid_by_uid.get(int(_o_uid)) if _o_uid is not None else 0)
+                or 0
+            )
+            _o_tgt = str(_oa.get("target_npc") or _oa.get("combat_target") or "").strip()
+            if _o_tgt and _o_tgt.lower() not in _oc_seen_tgts:
+                _oc_seen_tgts.add(_o_tgt.lower())
+                _oc_social_targets.append(_o_tgt)
+                if _o_cid > 0:
+                    _oc_social_actor_cids[_o_tgt] = _o_cid
+            elif not _o_tgt and _o_cid > 0 and not _oc_fallback_cid:
+                _oc_fallback_cid = _o_cid
+    if not _oc_social_targets:
+        _fallback_dps_oc = list(new_partners or ()) or (
+            list(session.get("dialogue_partners") or ())
+            if isinstance(session, dict)
+            else []
+        )
+        if not _fallback_dps_oc and isinstance(session, dict) and session.get("dialogue_partner"):
+            _fallback_dps_oc = [str(session["dialogue_partner"])]
+        for _fdp in _fallback_dps_oc[:1]:
+            _fdp_s = str(_fdp or "").strip()
+            if _fdp_s and _fdp_s.lower() not in _oc_seen_tgts:
+                _oc_seen_tgts.add(_fdp_s.lower())
+                _oc_social_targets.append(_fdp_s)
+                if _oc_fallback_cid > 0:
+                    _oc_social_actor_cids[_fdp_s] = _oc_fallback_cid
+
+    _oc_lead_char = (
+        party[0][0]
+        if party and isinstance(party[0], (tuple, list)) and party[0] and isinstance(party[0][0], dict)
+        else (party[0] if party and isinstance(party[0], dict) else None)
+    )
+    _oc_max_hp = max(1, int((_oc_lead_char or {}).get("max_hp") or 100))
+    _oc_loc_key = str(
+        stage_info.get("effective_node_id")
+        or effective_location
+        or (session.get("current_node_id") if isinstance(session, dict) else "")
+        or (session.get("current_location") if isinstance(session, dict) else "")
+        or ""
+    ).strip()
+    _oc_turn_num = int(
+        (
+            session.get("_target_turn")
+            or (int(session.get("turn_count") or 0) + 1)
+        )
+        if isinstance(session, dict)
+        else 1
+    )
+    _oc_is_acad_class = bool(
+        isinstance(_academic_scene_result, dict)
+        and _academic_scene_result.get("ok")
+        and _academic_scene_result.get("kind") == "class"
+    )
+    _oc_realm_scale = 1.0
+    if isinstance(session, dict) and session.get("time_scale") is not None:
+        try:
+            _oc_realm_scale = max(0.0, float(session["time_scale"]))
+        except (TypeError, ValueError):
+            _oc_realm_scale = 1.0
+
+    def _run_pre_turn_deterministic_engines() -> tuple[dict, dict, dict, Any, dict[str, Any]]:
+        nonlocal _oc_realm_scale
         with (db.ReadUnitOfWork() if (isinstance(session, dict) and session.get("id")) else nullcontext()):
+            _oc_eff_nid = str(
+                stage_info.get("effective_node_id")
+                or (session.get("current_node_id") if isinstance(session, dict) else "")
+                or ""
+            ).strip()
+            if session_id_val and _oc_eff_nid:
+                try:
+                    from mechanics.world.locations.realms import get_realm_time_scale
+
+                    _node_scale_oc = max(0.0, float(get_realm_time_scale(int(session_id_val), _oc_eff_nid)))
+                    _oc_realm_scale = min(_oc_realm_scale, _node_scale_oc)
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    pass
+
+            _oc_is_time_frozen = bool(
+                _oc_realm_scale <= 0.0
+                or _in_desire_room
+                or _in_combat_sim
+                or _oc_is_acad_class
+                or _acad_skip_clock
+            )
+            _oc_comp_batch: dict[str, Any] = {}
+            if session_id_val and _oc_social_targets and not _in_combat_sim and not _in_desire_room:
+                try:
+                    _oc_comp_batch = db.get_npc_social_composure_batch(int(session_id_val), _oc_social_targets) or {}
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    _oc_comp_batch = {}
+            _oc_has_social_comp = any(isinstance(v, dict) and v for v in _oc_comp_batch.values())
+
+            _oc_tc_eligible = False
+            if session_id_val and not _in_combat_sim and not _in_desire_room:
+                try:
+                    from mechanics.narrative.quests.threat_clock import (
+                        _ensure_clock_dict,
+                        _is_in_climax_combat,
+                        _is_v2_dossier_dict,
+                        is_threat_clock_eligible,
+                    )
+
+                    _oc_sq = getattr(ctx, "story_quest", None) or db.get_minimal_story_quest(int(session_id_val), None)
+                    _oc_qid = str((_oc_sq or {}).get("quest_id") or "").strip()
+                    _oc_dos = db.get_quest_dossier(int(session_id_val), _oc_qid) if _oc_qid else None
+                    if isinstance(_oc_dos, dict):
+                        if _is_v2_dossier_dict(_oc_dos):
+                            from mechanics.narrative.quests.heat_engine import _ensure_heat_dict, is_heat_eligible
+
+                            _oc_c_v2 = _oc_dos.get("climax_spec") or {}
+                            _oc_sg_v2 = _oc_c_v2.get("situation_graph") or {}
+                            _oc_h_v2 = _ensure_heat_dict(dict(_oc_sg_v2), True, default_time_pressure=True)
+                            _oc_lclk_v2 = _oc_c_v2.get("threat_clock") if isinstance(_oc_c_v2.get("threat_clock"), dict) else {}
+                            _oc_eng_v2 = bool(_oc_h_v2.get("engaged") or int(_oc_dos.get("engaged_flag") or 0) != 0)
+                            _oc_pau_v2 = bool(
+                                _oc_h_v2.get("paused")
+                                or _oc_lclk_v2.get("paused_by_breakthrough")
+                                or _is_in_climax_combat(session, _oc_qid, _oc_c_v2)
+                            )
+                            _oc_tc_eligible = bool(is_heat_eligible(session, _oc_sq, _oc_dos) and _oc_eng_v2 and not _oc_pau_v2)
+                        else:
+                            _oc_c_v1 = _oc_dos.get("climax_spec") or {}
+                            _oc_clk_v1 = _ensure_clock_dict(dict(_oc_c_v1), True)
+                            _oc_eng_v1 = int(_oc_dos.get("engaged_flag") or 0) != 0
+                            _oc_pau_v1 = bool(
+                                _oc_clk_v1.get("paused_by_breakthrough")
+                                or _oc_clk_v1.get("paused")
+                                or _is_in_climax_combat(session, _oc_qid, _oc_c_v1)
+                            )
+                            _oc_tc_eligible = bool(
+                                is_threat_clock_eligible(session, _oc_sq, _oc_dos) and _oc_eng_v1 and not _oc_pau_v1
+                            )
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    _oc_tc_eligible = False
+
+            _oc_eff_max_hp_by_uid: dict[int, int] = {}
+            _oc_hazard_res_by_uid: dict[int, float] = {}
+            _oc_has_hazard_tier = any(
+                str(
+                    a.get("tier")
+                    or ((a.get("check") or {}).get("tier") if isinstance(a.get("check"), dict) else "")
+                    or ""
+                ).strip().lower() in ("partial_success", "fail", "crit_fail")
+                for a in (actions or ())
+                if isinstance(a, dict)
+            )
+            if (
+                not is_retry
+                and not scenario_data.is_non_combat_scenario(scen_key)
+                and not (is_in_combat(session) or _in_combat_sim)
+                and _oc_has_hazard_tier
+            ):
+                try:
+                    from mechanics.combat.attributes import (
+                        calculate_combat_attributes as _calc_cbt_attrs_oc,
+                        compute_actor_effective_caps as _comp_eff_caps_oc,
+                    )
+
+                    for _oc_p_entry in (party or ()):
+                        _oc_pc = _oc_p_entry[0] if isinstance(_oc_p_entry, (tuple, list)) and _oc_p_entry else _oc_p_entry
+                        _oc_pinv = _oc_p_entry[1] if isinstance(_oc_p_entry, (tuple, list)) and len(_oc_p_entry) > 1 and isinstance(_oc_p_entry[1], list) else []
+                        if not isinstance(_oc_pc, dict) or _oc_pc.get("user_id") is None:
+                            continue
+                        _oc_puid = int(_oc_pc["user_id"])
+                        _oc_peq = [it for it in _oc_pinv if isinstance(it, dict) and it.get("equipped")]
+                        _oc_eff_hp, _ = _comp_eff_caps_oc(_oc_pc, _oc_peq, scenario=scen_key, session_id=session_id_val or None)
+                        _oc_eff_max_hp_by_uid[_oc_puid] = max(1, int(_oc_eff_hp))
+                        _oc_cattrs = _calc_cbt_attrs_oc(_oc_pc, _oc_peq, scenario=scen_key, allow_non_combat=True, session_id=session_id_val or None)
+                        _oc_hazard_res_by_uid[_oc_puid] = max(0.0, min(0.75, float(_oc_cattrs.get("hazard_res", 0) or 0) / 100.0))
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    pass
+
+            _oc_res = resolve_turn_outcome(
+                actions=actions,
+                prev_friction=session.get("scene_friction") if isinstance(session, dict) else None,
+                location_key=_oc_loc_key,
+                turn_number=_oc_turn_num,
+                max_hp=_oc_eff_max_hp_by_uid.get(int((_oc_lead_char or {}).get("user_id") or 0), _oc_max_hp),
+                is_combat_capable=not scenario_data.is_non_combat_scenario(scen_key),
+                is_in_combat=bool(is_in_combat(session) or _in_combat_sim),
+                has_social_composure=_oc_has_social_comp,
+                is_time_frozen=_oc_is_time_frozen,
+                is_retry=bool(is_retry),
+                threat_clock_eligible=_oc_tc_eligible,
+                effective_max_hp_by_user=_oc_eff_max_hp_by_uid or None,
+                hazard_res_by_user=_oc_hazard_res_by_uid or None,
+            )
+
             _vitals = resolve_pre_turn_vitals_and_resources(
-                session, party, actions, persist_db=False
+                session,
+                party,
+                actions,
+                persist_db=False,
+                outcome_resolution=_oc_res,
             )
             if isinstance(session, dict):
                 _staged_inv_gift_set = {
@@ -4199,9 +4410,106 @@ def _run_pre_turn_phase_impl(
                     )
             except Exception as _hs_ev_err:
                 log.warning("Failed evaluating High School turn events: %s", _hs_ev_err)
-            return _vitals, _social, _hs_events
+            return _vitals, _social, _hs_events, _oc_res, _oc_comp_batch
 
-    pre_vitals_res, pre_social_res, hs_turn_events = _run_pre_turn_deterministic_engines()
+    pre_vitals_res, pre_social_res, hs_turn_events, outcome_resolution, _oc_comp_batch_res = (
+        _run_pre_turn_deterministic_engines()
+    )
+    if not is_retry and outcome_resolution is not None:
+        _nfs_pre = outcome_resolution.next_friction_state
+        _scene_friction_pre = {
+            "location_key": str(_nfs_pre.location_key or ""),
+            "count": int(_nfs_pre.count or 0),
+            "last_trigger_turn": int(_nfs_pre.last_trigger_turn or 0),
+            "threat_clock_ticked_locations": [str(x) for x in (_nfs_pre.threat_clock_ticked_locations or ())],
+        }
+        if isinstance(session, dict):
+            session["scene_friction"] = _scene_friction_pre
+
+        _oc_time_pen = int(outcome_resolution.time_penalty_minutes or 0)
+        if _oc_time_pen > 0:
+            if isinstance(_staged_time_op, dict) and str(_staged_time_op.get("op") or "") == "advance":
+                _staged_time_op["delta_minutes"] = int(_staged_time_op.get("delta_minutes") or 0) + _oc_time_pen
+                _tot_delta_oc = int(_staged_time_op["delta_minutes"])
+            elif _staged_time_op is None:
+                _tot_delta_oc = _oc_time_pen
+                _staged_time_op = {
+                    "op": "advance",
+                    "delta_minutes": _tot_delta_oc,
+                    "party_uids": party_uids,
+                }
+            else:
+                _tot_delta_oc = 0
+            if _tot_delta_oc > 0 and isinstance(session, dict):
+                session["_staged_time_op"] = _staged_time_op
+                ctx.clock.staged_time_op = _staged_time_op
+                _oc_new_day = prev_day + ((prev_min + _tot_delta_oc) // 1440)
+                _oc_new_min = (prev_min + _tot_delta_oc) % 1440
+                session["current_day"] = _oc_new_day
+                session["current_minute"] = _oc_new_min
+                if isinstance(_pre_turn_time_info, dict):
+                    _oc_old_day = int(_pre_turn_time_info.get("old_day") or prev_day)
+                    _pre_turn_time_info["new_day"] = _oc_new_day
+                    _pre_turn_time_info["new_minute"] = _oc_new_min
+                    _pre_turn_time_info["days_elapsed"] = max(0, _oc_new_day - _oc_old_day)
+                    _pre_turn_time_info["minutes_elapsed"] = int(_pre_turn_time_info.get("minutes_elapsed") or 0) + _oc_time_pen
+                    _pre_turn_time_info["day_rolled_over"] = _oc_new_day > _oc_old_day
+                else:
+                    _pre_turn_time_info = {
+                        "session_id": session_id_val,
+                        "old_day": prev_day,
+                        "new_day": _oc_new_day,
+                        "old_minute": prev_min,
+                        "new_minute": _oc_new_min,
+                        "days_elapsed": _oc_new_day - prev_day,
+                        "minutes_elapsed": _tot_delta_oc,
+                        "day_rolled_over": _oc_new_day > prev_day,
+                        "fatigue_applied": [],
+                    }
+
+        _oc_stealth_delta = int(outcome_resolution.stealth_alert_delta or 0)
+        if (
+            _oc_stealth_delta > 0
+            and outcome_resolution.primary_tier == "partial_success"
+            and isinstance(session, dict)
+            and not any(isinstance(a, dict) and isinstance(a.get("stealth_outcome"), dict) for a in (actions or ()))
+        ):
+            from mechanics.stealth import get_alert_stage, get_session_stealth_state, set_session_stealth_state
+
+            _st_oc = get_session_stealth_state(session)
+            _new_meter_oc = max(0, min(95, int(_st_oc.get("detection_meter") or 0) + _oc_stealth_delta))
+            _st_oc["detection_meter"] = _new_meter_oc
+            _st_oc["alert_level"] = get_alert_stage(_new_meter_oc)
+            _st_oc["unpatrolled_turns"] = 0
+            _st_oc["alert_event"] = "suspicion_raised"
+            set_session_stealth_state(session, _st_oc)
+
+        _oc_comp_d = int(outcome_resolution.social_composure_delta or 0)
+        _oc_aff_d = int(outcome_resolution.social_affinity_delta or 0)
+        if (_oc_comp_d < 0 or _oc_aff_d < 0) and _oc_social_targets and isinstance(pre_social_res, dict):
+            _staged_oc_comp: dict[str, int] = {}
+            _staged_oc_aff: dict[str, int] = {}
+            _staged_oc_cids: dict[str, int] = {}
+            for _st_tgt in _oc_social_targets:
+                _canon_tgt = db.canon_social_npc_id(_st_tgt)
+                _has_row_tgt = bool(
+                    (isinstance(_oc_comp_batch_res.get(_canon_tgt), dict) and _oc_comp_batch_res.get(_canon_tgt))
+                    or (isinstance(_oc_comp_batch_res.get(_st_tgt), dict) and _oc_comp_batch_res.get(_st_tgt))
+                )
+                if _has_row_tgt and _oc_comp_d < 0:
+                    _staged_oc_comp[_st_tgt] = _oc_comp_d
+                else:
+                    _staged_oc_aff[_st_tgt] = _oc_aff_d if _oc_aff_d < 0 else -1
+                if _oc_social_actor_cids.get(_st_tgt):
+                    _staged_oc_cids[_st_tgt] = int(_oc_social_actor_cids[_st_tgt])
+            if _staged_oc_comp:
+                pre_social_res["staged_outcome_composure_deltas"] = _staged_oc_comp
+            if _staged_oc_aff:
+                pre_social_res["staged_outcome_affinity_deltas"] = _staged_oc_aff
+            if _staged_oc_cids:
+                pre_social_res["staged_outcome_actor_cids"] = _staged_oc_cids
+            if isinstance(session, dict):
+                session["_pre_turn_social_res"] = pre_social_res
     for p_dir in (pre_vitals_res.get("stage_directives") or pre_vitals_res.get("directives") or []):
         if p_dir and p_dir not in directive_note:
             directive_note += f"\n{p_dir}\n"
@@ -4766,15 +5074,15 @@ def _run_pre_turn_phase_impl(
                 if _is_climax_enc:
                     directive_note += (
                         f"\n[MANDATORY QUEST ENCOUNTER DIRECTIVE]: Predetermined quest adversaries ({_names}) confront the party! "
-                        f"You MUST dramatically narrate their reveal and hostile confrontation in `@@OUTCOME` and `@@NEXT`, "
-                        f"and explicitly describe how {party_names_str}{npc_react_clause} react to the encounter. "
+                        f"In `@@OUTCOME`, narrate the immediate reveal/trigger as {party_names_str} encounter(s) {_names}; "
+                        f"in `@@NEXT`, stage the hostile confrontation and explicitly describe how {party_names_str}{npc_react_clause} react. "
                         f"DO NOT resolve the battle this turn; set the stage for combat!\n"
                     )
                 else:
                     directive_note += (
                         f"\n[MANDATORY QUEST ENCOUNTER DIRECTIVE]: Hostile guards/adversaries ({_names}) confront the party! "
-                        f"You MUST dramatically narrate their confrontation in `@@OUTCOME` and `@@NEXT`, "
-                        f"and explicitly describe how {party_names_str}{npc_react_clause} react to the encounter. "
+                        f"In `@@OUTCOME`, narrate the immediate trigger/discovery bringing {_names} face-to-face with {party_names_str}; "
+                        f"in `@@NEXT`, stage the hostile confrontation and explicitly describe how {party_names_str}{npc_react_clause} react. "
                         f"DO NOT resolve the battle this turn; set the stage for combat!\n"
                     )
         except (NameError, UnboundLocalError, ImportError):
@@ -4854,8 +5162,8 @@ def _run_pre_turn_phase_impl(
             )
             directive_note += (
                 f"\n[MANDATORY AMBUSH DIRECTIVE]: Enemies ({names}) have suddenly ambushed the party! "
-                f"You MUST narrate their sudden appearance and attack in `@@OUTCOME` and `@@NEXT`, "
-                f"and explicitly describe how {party_names_str}{npc_react_clause} react to the encounter "
+                f"In `@@OUTCOME`, narrate the protagonist's action interrupted by the sudden strike/appearance of {names}; "
+                f"in `@@NEXT`, stage the ambush threat and explicitly describe how {party_names_str}{npc_react_clause} react "
                 f"(drawing weapons, shouting warnings, taking defensive stances). "
                 f"DO NOT resolve the fight this turn; just spring the trap!\n"
             )
@@ -5128,7 +5436,7 @@ def _run_pre_turn_phase_impl(
 
                                     f"- This is a PRIVATE meeting/rendezvous between the player and {npc_name}. Uninvited peers or classmates from prior locations (such as homeroom or hallways) are NOT present and must NOT be mentioned in this scene.\n"
 
-                                    f"- You MUST narrate {npc_name}'s greeting and presence in `@@OUTCOME` and `@@NEXT`.\n"
+                                    f"- In `@@OUTCOME`, narrate arriving at the rendezvous spot; in `@@NEXT`, narrate {npc_name}'s presence and greeting.\n"
 
                                     f"- You MUST depict {npc_name} physically present in the scene and generate direct conversational choices with {npc_name} in `@@CHOICES` (emit `cast: engage | {npc_name} | meetup` in `@@META` if initiating dialogue).\n"
 
@@ -5269,6 +5577,7 @@ def _run_pre_turn_phase_impl(
                 hist_text,
                 w_bundle,
                 ensure_locations_seeded=(not _seeded_locs_pre_read),
+                static_only=True,
             )
             wp_blk = ""
             cb_blk = ""
@@ -5343,7 +5652,7 @@ def _run_pre_turn_phase_impl(
             c_nodes_cal: list[dict] = []
             if sid_val:
                 try:
-                    c_contacts_cal = db.get_contacts(int(sid_val), ensure_scene=False) or []
+                    c_contacts_cal = db.get_contacts(int(sid_val), resolve_relations=False, ensure_scene=False) or []
                     c_ties_cal = db.get_session_active_social_ties(int(sid_val)) or []
                     if not c_stasis_cal:
                         c_nodes_cal = db.get_session_world_nodes(int(sid_val)) or []
@@ -5829,7 +6138,7 @@ def _run_pre_turn_phase_impl(
                                 partners=_active_p,
                                 party=party,
                                 current_npcs=session.get("pre_turn_stage_npcs") or session.get("current_npcs") or [],
-                                desired_count=5,
+                                desired_count=4,
                             )
                         except Exception:
                             _kept_seeds = []
@@ -5862,6 +6171,96 @@ def _run_pre_turn_phase_impl(
             )
         except Exception:
             pass
+
+    _tension_register_pre = (
+        str(session.get("_pre_turn_tension_register") or "")
+        if isinstance(session, dict)
+        else ""
+    )
+    _is_desire_setup_pre = bool(
+        _des_is_enter
+        or _des_theme_pick
+        or _des_sub_intent == "desire_room_summon_contact"
+        or (_des_count_pick and _des_phase == "choose_japanese_species")
+    ) and not bool(_des_spawn_turn)
+    _q_dirs_joined_pre = (
+        "\n".join(str(d) for d in (pre_quest_res.get("directives") or ()) if d)
+        if isinstance(pre_quest_res, dict)
+        else ""
+    )
+    _all_q_dir_txt_pre = f"{directive_note}\n{_q_dirs_joined_pre}"
+    _quest_beat_flags_pre = {
+        "has_payoff": bool("[QUEST BEAT PAYOFF]" in _all_q_dir_txt_pre),
+        "has_closure": bool(
+            "[QUEST CLOSURE PAYOFF]" in _all_q_dir_txt_pre
+            or "[CHAPTER WRAP-UP PAYOFF]" in _all_q_dir_txt_pre
+            or "[BOUNTY CLOSURE PAYOFF]" in _all_q_dir_txt_pre
+            or (isinstance(pre_quest_res, dict) and bool(pre_quest_res.get("completed_quests")))
+        ),
+        "has_complication": bool("[QUEST COMPLICATION PAYOFF]" in _all_q_dir_txt_pre),
+    }
+    _dead_pre_set: set[str] = set()
+    if isinstance(precomputed, dict):
+        for _de_pre in (precomputed.get("dead_enemies") or ()):
+            _dn_pre = str(_de_pre.get("name") if isinstance(_de_pre, dict) else (_de_pre or "")).strip().lower()
+            if _dn_pre:
+                _dead_pre_set.add(_dn_pre)
+        _cbt_rep_pre = precomputed.get("combat_report")
+        if isinstance(_cbt_rep_pre, dict):
+            for _ce_pre in (_cbt_rep_pre.get("enemies") or ()):
+                if isinstance(_ce_pre, dict) and str(_ce_pre.get("status") or "").strip().lower() == "defeated":
+                    _dn_pre = str(_ce_pre.get("name") or "").strip().lower()
+                    if _dn_pre:
+                        _dead_pre_set.add(_dn_pre)
+    _enemies_defeated_count_pre = len(_dead_pre_set)
+
+    from mechanics.narrative.quests.prologue_compiler import is_prologue_quest as _is_pro_q_pre
+
+    _camp_phase_pre = ""
+    if isinstance(session, dict):
+        _camp_phase_pre = str(
+            session.get("campaign_phase")
+            or ((session.get("extra") or {}).get("campaign_phase") if isinstance(session.get("extra"), dict) else "")
+            or ""
+        ).strip().lower()
+    _story_q_pre = getattr(ctx, "story_quest", None) if ctx is not None else None
+    _is_prologue_ctx = bool(_camp_phase_pre == "prologue" or _is_pro_q_pre(_story_q_pre))
+    _has_prologue_beat = bool(
+        _is_prologue_ctx
+        and (
+            _quest_beat_flags_pre["has_payoff"]
+            or _quest_beat_flags_pre["has_closure"]
+            or (
+                isinstance(pre_quest_res, dict)
+                and (pre_quest_res.get("staged_advances") or pre_quest_res.get("completed_sub_quests"))
+            )
+        )
+    )
+    _is_chapter_climax_pre = bool(
+        (isinstance(pre_quest_res, dict) and pre_quest_res.get("chapter_climax"))
+        or (
+            isinstance(session, dict)
+            and isinstance(session.get("_active_quest_encounter"), dict)
+            and session["_active_quest_encounter"].get("is_climax_boss")
+        )
+        or any(
+            isinstance(_act_m, dict) and (_act_m.get("is_climax_action") or _act_m.get("rush_climax"))
+            for _act_m in (actions or ())
+        )
+        or "[CHAPTER WRAP-UP PAYOFF]" in _all_q_dir_txt_pre
+        or "[MANDATORY CHAPTER CLIMAX RESOLUTION]" in _all_q_dir_txt_pre
+        or "[MANDATORY PYRRHIC CLIMAX RESOLUTION]" in _all_q_dir_txt_pre
+    )
+    _is_campaign_ending_pre = bool(
+        (isinstance(session, dict) and session.get("epilogue_ready"))
+        or _camp_phase_pre == "epilogue"
+        or "[MANDATORY CAMPAIGN EPILOGUE RESOLUTION]" in _all_q_dir_txt_pre
+    )
+    _is_major_milestone_pre = bool(
+        not _in_desire_room
+        and not _in_combat_sim
+        and (_has_prologue_beat or _is_chapter_climax_pre or _is_campaign_ending_pre)
+    )
 
     return PreTurnState(
         _anom_domain_res=_anom_domain_res,
@@ -5926,4 +6325,10 @@ def _run_pre_turn_phase_impl(
         seasonal_mechanics_ctx=dict(_sc_pre) if isinstance(_sc_pre, dict) else {},
         active_realm_id=str(_curr_realm_cal or ""),
         academic_scene_result=_academic_scene_result,
+        tension_register=_tension_register_pre,
+        is_desire_setup=_is_desire_setup_pre,
+        quest_beat_flags=_quest_beat_flags_pre,
+        enemies_defeated_count=_enemies_defeated_count_pre,
+        is_major_milestone=_is_major_milestone_pre,
+        outcome_resolution=outcome_resolution,
     )

@@ -1,5 +1,4 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { copyToClipboard } from '../../../utils/clipboard';
 import { apiCall } from '../../../api/client';
 import {
   classifyAssetSizeTierClient,
@@ -105,12 +104,7 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
   const [rearTexture, setRearTexture] = useState('');
   const [anatomyExpanded, setAnatomyExpanded] = useState(false);
 
-  const [mode, setMode] = useState('solo');
-  const [isPublic, setIsPublic] = useState(false);
   const [skipPrologue, setSkipPrologue] = useState(false);
-  const [shareLink, setShareLink] = useState('');
-  const [copied, setCopied] = useState(false);
-  const copyTimerRef = useRef(null);
   const isMountedRef = useRef(true);
   const gearAbortRef = useRef(null);
 
@@ -118,7 +112,6 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
       if (gearAbortRef.current) {
         try {
           gearAbortRef.current.abort();
@@ -157,8 +150,6 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
   const isChild = useMemo(() => isChildAgeGroup(charAgeGroup), [charAgeGroup]);
 
   useEffect(() => {
-    let cancelled = false;
-    const publicUrlController = new AbortController();
     if (isOpen && character) {
       setStats({
         str: character.str_ ?? character.str ?? 1,
@@ -207,21 +198,8 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
       setRegeneratedLoadout(null);
       setPreviewStartingItems(null);
       setError(null);
-      setMode('solo');
-      setIsPublic(false);
       setSkipPrologue(false);
-
-      apiCall('/api/server/public-url', { signal: publicUrlController.signal }).then((res) => {
-        const publicUrl = res?.public_url || res?.url || '';
-        if (!cancelled && publicUrl) setShareLink(publicUrl);
-      }).catch((err) => {
-        if (err?.name === 'AbortError' || err?.isUserAbort || cancelled) return;
-      });
     }
-    return () => {
-      cancelled = true;
-      publicUrlController.abort();
-    };
   }, [isOpen, character, isMale]);
 
   const tagsParam = useMemo(() => (scenario === 'custom' ? customTags.join(',') : ''), [scenario, customTags]);
@@ -742,15 +720,6 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
     setCustomTags((prev) => (prev.includes(tagKey) ? prev.filter((tag) => tag !== tagKey) : [...prev, tagKey]));
   };
 
-  const copyLink = async () => {
-    if (!shareLink) return;
-    if (await copyToClipboard(shareLink)) {
-      setCopied(true);
-      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-      copyTimerRef.current = setTimeout(() => setCopied(false), 2000);
-    }
-  };
-
   const buildEmbarkPayload = () => {
     const finalBSize = isNsfw && !isMale ? breastSize : undefined;
     const finalPSize = isNsfw && isMale ? penisSize : undefined;
@@ -780,8 +749,6 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
       embarkArgs: {
         slot: targetSlot || 1,
         scenario,
-        mode,
-        is_public: mode !== 'solo' ? isPublic : false,
         skip_prologue: Boolean(skipPrologue),
         tags: scenario === 'custom' ? customTags : undefined,
         starting_hook_id:
@@ -885,12 +852,6 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
     return weaponsDisplayMap[startingWeapon] || startingWeapon;
   }, [isNonCombat, weaponMode, customWeaponName, startingWeapon, weaponsDisplayMap, t]);
 
-  const modeSummaryLabel = useMemo(() => {
-    if (mode === 'turn') return t('embark.mode_turn', 'Multiplayer (Turn-Based)');
-    if (mode === 'sync') return t('embark.mode_sync', 'Multiplayer (Sync)');
-    return t('embark.mode_solo', 'Solo Adventure');
-  }, [mode, t]);
-
   return {
     step,
     setStep,
@@ -964,15 +925,8 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
     setRearTexture,
     anatomyExpanded,
     setAnatomyExpanded,
-    mode,
-    setMode,
-    isPublic,
-    setIsPublic,
     skipPrologue,
     setSkipPrologue,
-    shareLink,
-    copied,
-    copyLink,
     isNsfw,
     isMale,
     isChild,
@@ -992,7 +946,6 @@ export function useEmbarkationState({ isOpen, onClose, character, onEmbark, scen
     hookSummaryLabel,
     classSummaryLabel,
     weaponSummaryLabel,
-    modeSummaryLabel,
     submitEmbark,
   };
 }

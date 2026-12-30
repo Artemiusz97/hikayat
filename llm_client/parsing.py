@@ -675,9 +675,6 @@ def _parse_sentinel_narration(text: str) -> dict[str, Any] | None:
 
     outcome_narrative = "\n\n".join(p for p in outcome_parts if p).strip()
     next_narrative = "\n\n".join(p for p in next_parts if p).strip()
-    if not outcome_narrative and next_narrative:
-        outcome_narrative = next_narrative
-        next_narrative = ""
     if not outcome_narrative and not next_narrative:
         return None
 
@@ -717,8 +714,8 @@ def _extract_sentinel_or_json(raw: str, response_model: Type[BaseModel] | None =
 
     paras = [p.strip() for p in re.split(r"\n\s*\n", cleaned) if p.strip()]
     if len(paras) >= 2:
-        outcome_narrative = "\n\n".join(paras[:-1])
-        next_narrative = paras[-1]
+        outcome_narrative = paras[0]
+        next_narrative = "\n\n".join(paras[1:])
     else:
         outcome_narrative = cleaned
         next_narrative = ""

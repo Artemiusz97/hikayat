@@ -961,7 +961,7 @@ def _hydrate_npc_from_db(npc: Dict[str, Any], session_id: Optional[int]) -> Dict
     # Only attempt school/contact DB lookup if fundamental identity is missing
     if not grade_val or not role or role == "none":
         try:
-            c_row = db.get_contact(session_id, name)
+            c_row = db.get_contact(session_id, name, resolve_relations=False)
             if c_row:
                 b_inf = c_row.get("basic_info") or {}
                 if isinstance(b_inf, str):

@@ -292,7 +292,7 @@ def _clear_party_and_contacts_recovery(
             ch_lead.get("name", pctx.player_name) if isinstance(ch_lead, dict) else pctx.player_name,
             cur_effs,
         )
-    all_c_list = db.get_contacts(pctx.session_id) or [] if pctx.session_id else []
+    all_c_list = db.get_contacts(pctx.session_id, resolve_relations=False) or [] if pctx.session_id else []
     for c_full in all_c_list:
         if isinstance(c_full, dict) and c_full.get("name"):
             c_effs = c_full.get("status_effects") or []
@@ -573,7 +573,7 @@ def _resolve_intimacy_actors_and_disengagement(
             _prev_exc_wd = (pctx.current_phys.get("excitement") if isinstance(pctx.current_phys, dict) else None) or {}
             _wd_actors = _prev_exc_wd.get("actors") if isinstance(_prev_exc_wd.get("actors"), dict) else {}
             _wd_sat_map = _prev_exc_wd.get("partner_satisfaction") if isinstance(_prev_exc_wd.get("partner_satisfaction"), dict) else {}
-            _wd_contacts = db.get_contacts(pctx.session_id) or []
+            _wd_contacts = db.get_contacts(pctx.session_id, resolve_relations=False) or []
             for _wd_name in (dps or ([partner] if partner else [])):
                 if not _wd_name:
                     continue
@@ -679,7 +679,7 @@ def _resolve_active_turn_refractory_clock(pctx: _PhysicalReductionContext, sess_
                     pctx, sess_dict, refr_mins_tick, pl_in_refr_tick, refr_p_tick,
                     nonlead_default_gender="Female", fallback_player_name=True,
                 )
-                for c_full in (db.get_contacts(pctx.session_id) or [] if pctx.session_id else []):
+                for c_full in (db.get_contacts(pctx.session_id, resolve_relations=False) or [] if pctx.session_id else []):
                     if isinstance(c_full, dict) and c_full.get("name"):
                         c_effs = c_full.get("status_effects") or []
                         c_name_t = c_full.get("name", "")
@@ -720,7 +720,7 @@ def _resolve_disengagement_refractory_clock(pctx: _PhysicalReductionContext, pre
                 pctx, sess_for_clock, refr_mins_dis, pl_climaxed_dis, p_clim_map_dis,
                 nonlead_default_gender="Male", fallback_player_name=False,
             )
-            for c_full in (db.get_contacts(pctx.session_id) or [] if pctx.session_id else []):
+            for c_full in (db.get_contacts(pctx.session_id, resolve_relations=False) or [] if pctx.session_id else []):
                 if isinstance(c_full, dict) and c_full.get("name"):
                     c_effs = c_full.get("status_effects") or []
                     c_name_dis = c_full.get("name", "")
@@ -789,7 +789,7 @@ def _pre_infer_milestone_and_resolve_partners(
     all_contacts: List[dict[str, Any]] = []
     if pctx.session_id:
         try:
-            all_contacts = db.get_contacts(pctx.session_id) or []
+            all_contacts = db.get_contacts(pctx.session_id, resolve_relations=False) or []
         except Exception:
             all_contacts = []
 
@@ -1182,7 +1182,7 @@ def _sync_excitement_arousal_statuses(
         if pctx.session_id:
             try:
                 exc_actors_map = (pctx.updated_phys.get("excitement") or {}).get("actors") or {}
-                for c_full in (db.get_contacts(pctx.session_id) or []):
+                for c_full in (db.get_contacts(pctx.session_id, resolve_relations=False) or []):
                     if isinstance(c_full, dict) and c_full.get("name"):
                         c_effs = list(c_full.get("status_effects") or [])
                         if any("aroused" in str(s).lower() for s in c_effs):

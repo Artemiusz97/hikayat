@@ -253,15 +253,12 @@ def get_user_by_username(username: str) -> Optional[dict[str, Any]]:
 
 
 def get_user_session_ids(user_id: int) -> list[int]:
-    """Return all distinct session IDs where `user_id` is host or member."""
+    """Return all distinct session IDs owned by `user_id`."""
     uid = int(user_id)
     with get_conn() as conn:
         rows = conn.execute(
-            """SELECT DISTINCT id FROM sessions
-               WHERE host_user_id = ?
-                  OR id IN (SELECT session_id FROM session_members WHERE user_id = ?)
-               ORDER BY id ASC""",
-            (uid, uid),
+            "SELECT DISTINCT id FROM sessions WHERE host_user_id = ? ORDER BY id ASC",
+            (uid,),
         ).fetchall()
         return [int(r["id"]) for r in rows if r["id"] is not None]
 
@@ -382,7 +379,7 @@ def set_user_admin(user_id: int, is_admin: bool | int) -> Optional[dict[str, Any
 
 
 def delete_user_account(user_id: int) -> dict[str, Any]:
-    """Atomically delete a user account and all personal records, transferring/purging sessions."""
+    """Atomically delete a user account and all personal records and owned solo sessions."""
     uid = int(user_id)
     now = time.time()
     purged_sessions = 0
@@ -390,108 +387,15 @@ def delete_user_account(user_id: int) -> dict[str, Any]:
 
     with UnitOfWork() as conn:
         sess_rows = conn.execute(
-            """SELECT DISTINCT id FROM sessions
-               WHERE host_user_id = ?
-                  OR id IN (SELECT session_id FROM session_members WHERE user_id = ?)""",
-            (uid, uid),
+            "SELECT DISTINCT id FROM sessions WHERE host_user_id = ?",
+            (uid,),
         ).fetchall()
         session_ids = [int(r["id"]) for r in sess_rows if r["id"] is not None]
 
         for sid in session_ids:
-            conn.execute(
-                "DELETE FROM session_members WHERE session_id = ? AND user_id = ?",
-                (sid, uid),
-            )
-            rem_rows = conn.execute(
-                """SELECT user_id FROM session_members
-                   WHERE session_id = ?
-                   ORDER BY COALESCE(joined_at, 0) ASC, user_id ASC""",
-                (sid,),
-            ).fetchall()
-            remaining_members = [int(r["user_id"]) for r in rem_rows if r["user_id"] is not None]
+            purge_session_records(conn, sid)
+            purged_sessions += 1
 
-            sess_row = conn.execute(
-                """SELECT host_user_id, turn_order, current_turn_index, pending_picks_json, character_id
-                   FROM sessions WHERE id = ? LIMIT 1""",
-                (sid,),
-            ).fetchone()
-            if sess_row is None:
-                continue
-
-            try:
-                old_to = [int(x) for x in json.loads(sess_row["turn_order"] or "[]") if x is not None]
-            except (ValueError, TypeError):
-                old_to = []
-
-            # Preserve surviving co-op participants present in either session_members or turn_order
-            remaining_all: list[int] = list(remaining_members)
-            for member_id in old_to:
-                if member_id != uid and member_id not in remaining_all:
-                    remaining_all.append(member_id)
-
-            if not remaining_all:
-                purge_session_records(conn, sid)
-                purged_sessions += 1
-                continue
-
-            old_idx = int(sess_row["current_turn_index"] or 0)
-            removed_before = sum(1 for idx, member_id in enumerate(old_to) if member_id == uid and idx < old_idx)
-            new_to = [member_id for member_id in old_to if member_id != uid]
-            if not new_to:
-                new_to = [remaining_all[0]]
-                new_idx = 0
-            else:
-                new_idx = max(0, old_idx - removed_before) % len(new_to)
-
-            try:
-                picks = json.loads(sess_row["pending_picks_json"] or "{}")
-                if not isinstance(picks, dict):
-                    picks = {}
-            except (ValueError, TypeError):
-                picks = {}
-            picks.pop(str(uid), None)
-
-            new_host_id = int(sess_row["host_user_id"]) if sess_row["host_user_id"] is not None else remaining_all[0]
-            new_char_id = sess_row["character_id"]
-            host_changed = sess_row["host_user_id"] is None or int(sess_row["host_user_id"]) == uid
-            deleted_char_match = False
-            if new_char_id is not None:
-                c_owner = conn.execute(
-                    "SELECT user_id FROM characters WHERE id = ? LIMIT 1",
-                    (new_char_id,),
-                ).fetchone()
-                if c_owner is not None and int(c_owner["user_id"]) == uid:
-                    deleted_char_match = True
-            if host_changed:
-                new_host_id = remaining_all[0]
-                transferred_sessions[sid] = new_host_id
-            if host_changed or deleted_char_match:
-                nh_char = conn.execute(
-                    """SELECT id FROM characters
-                       WHERE user_id = ?
-                       ORDER BY CASE WHEN active_session_id = ? THEN 0 WHEN is_active = 1 THEN 1 ELSE 2 END, id DESC
-                       LIMIT 1""",
-                    (new_host_id, sid),
-                ).fetchone()
-                new_char_id = int(nh_char["id"]) if nh_char is not None else None
-
-            conn.execute(
-                """UPDATE sessions
-                   SET host_user_id = ?, character_id = ?, turn_order = ?,
-                       current_turn_index = ?, pending_picks_json = ?, updated_at = ?
-                   WHERE id = ?""",
-                (
-                    new_host_id,
-                    new_char_id,
-                    json.dumps(new_to),
-                    new_idx,
-                    json.dumps(picks),
-                    now,
-                    sid,
-                ),
-            )
-
-        conn.execute("DELETE FROM session_members WHERE user_id = ?", (uid,))
         conn.execute(
             "DELETE FROM inventory WHERE user_id = ? OR character_id IN (SELECT id FROM characters WHERE user_id = ?)",
             (uid, uid),
@@ -503,6 +407,7 @@ def delete_user_account(user_id: int) -> dict[str, Any]:
         conn.execute("DELETE FROM characters WHERE user_id = ?", (uid,))
         conn.execute("DELETE FROM user_settings WHERE user_id = ?", (uid,))
         conn.execute("DELETE FROM user_folklore_codex WHERE user_id = ?", (uid,))
+        conn.execute("DELETE FROM user_bestiary_codex WHERE user_id = ?", (uid,))
         conn.execute("DELETE FROM user_patron_compendium WHERE user_id = ?", (uid,))
         cur = conn.execute("DELETE FROM users WHERE id = ?", (uid,))
         deleted = cur.rowcount > 0
@@ -529,10 +434,10 @@ def prune_abandoned_guests(max_age_days: int = 7) -> int:
                  AND u.updated_at < ?
                  AND NOT EXISTS (SELECT 1 FROM characters c WHERE c.user_id = u.id)
                  AND NOT EXISTS (SELECT 1 FROM adventure_saves a WHERE a.user_id = u.id)
-                 AND NOT EXISTS (SELECT 1 FROM session_members sm WHERE sm.user_id = u.id)
                  AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.host_user_id = u.id)
                  AND NOT EXISTS (SELECT 1 FROM inventory i WHERE i.user_id = u.id)
                  AND NOT EXISTS (SELECT 1 FROM user_folklore_codex fc WHERE fc.user_id = u.id)
+                 AND NOT EXISTS (SELECT 1 FROM user_bestiary_codex bc WHERE bc.user_id = u.id)
                  AND NOT EXISTS (SELECT 1 FROM user_patron_compendium pc WHERE pc.user_id = u.id)""",
             (cutoff, cutoff),
         ).fetchall()

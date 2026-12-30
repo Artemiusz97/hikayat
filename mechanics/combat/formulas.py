@@ -694,10 +694,14 @@ def calculate_tactical_damage(
         mod_bonuses=weapon_mod_bonuses,
     )
 
-    is_non_corporeal = (
-        str(defender_attrs.get("physicality") or "").strip().lower() == "non_corporeal"
-        or "non_corporeal" in defender_tags
+    from mechanics.enemies.taxonomy import is_incorporeal_combatant
+
+    _def_incorp_target = (
+        {**defender_attrs, "tags": list(defender_tags)}
+        if defender_attrs.get("gear_tags")
+        else defender_attrs
     )
+    is_non_corporeal = is_incorporeal_combatant(_def_incorp_target)
     has_non_phys_conv = bool(
         convert_pct > 0
         and convert_type
@@ -850,7 +854,22 @@ def calculate_tactical_damage(
         return mult
 
     # Symmetric ATK/MATK vs DT/DR resolution (independent of defender max_hp)
-    strike_stat = matk if is_magical else atk
+    _prof_dm = str(
+        (profile.get("damage_model") if isinstance(profile, Mapping) else "")
+        or weapon_meta.get("damage_model")
+        or ((weapon_meta.get("traits") or {}).get("damage_model") if isinstance(weapon_meta.get("traits"), Mapping) else "")
+        or ""
+    ).strip().lower()
+    _uses_matk = (
+        active_type == "magic_channel"
+        or _prof_dm == "catalyst"
+        or (
+            is_magical
+            and active_type != "blunt"
+            and _prof_dm not in ("melee_mult", "draw_hybrid", "projectile_flat")
+        )
+    )
+    strike_stat = matk if _uses_matk else atk
     base_w_mult = max(0.1, float(weapon_meta.get("multiplier", 1.0)))
     adjusted_stat = float(strike_stat) * (profile_mult / base_w_mult)
 

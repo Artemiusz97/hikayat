@@ -1249,7 +1249,7 @@ def extract_movement_destination(action_text: str, session_id: int, current_zone
 
             try:
 
-                contacts = db.get_contacts(session_id)
+                contacts = db.get_contacts(session_id, resolve_relations=False, ensure_scene=False)
 
                 for c in contacts:
 

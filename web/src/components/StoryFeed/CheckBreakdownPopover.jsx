@@ -11,7 +11,7 @@ const POPOVER_WIDTH = 288;
 const clamp = (val, min, max) => Math.max(min, Math.min(max, val));
 
 /**
- * Compute proportional 0-100% strip segments [Crit Fail | Fail | Success | Crit Success]
+ * Compute proportional 0-100% strip segments [Crit Fail | Fail | Pyrrhic | Success | Crit Success]
  * and exact needle placement matching skill_check.py / stealth / combat hit-chance resolution.
  */
 export function computeStripSegments(data) {
@@ -19,6 +19,7 @@ export function computeStripSegments(data) {
     return {
       critFailWidth: 0,
       failWidth: 50,
+      pyrrhicWidth: 0,
       successWidth: 50,
       critSuccessWidth: 0,
       needlePct: null,
@@ -31,14 +32,49 @@ export function computeStripSegments(data) {
   const hasChance = data.chance !== null && data.chance !== undefined && Number.isFinite(Number(data.chance));
   const cPct = hasChance ? clamp(Number(data.chance), 0, 100) : 50;
 
-  const successWidth = mid * (cPct / 100);
-  const failWidth = mid - successWidth;
+  const rawSpanNum = Number(data.pyrrhic_span);
+  const hasExplicitSpan =
+    data.pyrrhic_span !== null &&
+    data.pyrrhic_span !== undefined &&
+    Number.isFinite(rawSpanNum);
+  const rawPctNum = Number(data.pyrrhic_pct);
+  const pyrrhicPct =
+    data.pyrrhic_pct !== null &&
+    data.pyrrhic_pct !== undefined &&
+    Number.isFinite(rawPctNum)
+      ? Math.max(0, rawPctNum)
+      : 0;
+
+  let pyrrhicSpan = 0;
+  if (hasExplicitSpan) {
+    pyrrhicSpan = clamp(rawSpanNum, 0, 100);
+  } else if (pyrrhicPct > 0) {
+    pyrrhicSpan = mid > 0 ? clamp(pyrrhicPct / (mid / 100), 0, Math.max(0, 100 - cPct)) : 0;
+  }
 
   const hasRoll = data.roll !== null && data.roll !== undefined && Number.isFinite(Number(data.roll));
+  if (data.check_mode === 'always_pyrrhic_success' && pyrrhicSpan > 0) {
+    const rollVal = hasRoll ? clamp(Number(data.roll), 0, 100) : null;
+    return {
+      critFailWidth: 0,
+      failWidth: 0,
+      pyrrhicWidth: 100,
+      successWidth: 0,
+      critSuccessWidth: 0,
+      needlePct: rollVal !== null ? clamp(rollVal, 0.5, 99.5) : null,
+    };
+  }
+
+  const clampedPyrrhicSpan = clamp(pyrrhicSpan, 0, Math.max(0, 100 - cPct));
+  const successWidth = mid * (cPct / 100);
+  const pyrrhicWidth = mid * (clampedPyrrhicSpan / 100);
+  const failWidth = Math.max(0, mid - successWidth - pyrrhicWidth);
+
   if (!hasRoll) {
     return {
       critFailWidth: cf,
       failWidth,
+      pyrrhicWidth,
       successWidth,
       critSuccessWidth: cs,
       needlePct: null,
@@ -50,11 +86,14 @@ export function computeStripSegments(data) {
   const isCritSucc = rawTier.includes('crit') && (rawTier.includes('succ') || rawTier.includes('pass'));
   const isCritFail = rawTier.includes('crit') && rawTier.includes('fail');
   const isFail = !isCritFail && rawTier.includes('fail');
-  const isSucc = !isCritSucc && !isFail && (rawTier.includes('succ') || rawTier.includes('pass'));
+  const isPyrrhic = !isCritSucc && !isCritFail && !isFail && (rawTier.includes('partial') || rawTier.includes('pyrrhic'));
+  const isSucc = !isCritSucc && !isFail && !isPyrrhic && (rawTier.includes('succ') || rawTier.includes('pass'));
   const isHit = Boolean(data.is_hit_chance);
 
   let rawNeedle = 50;
-  if (isCritFail) {
+  if (data.softened_by_luck === true) {
+    rawNeedle = cf;
+  } else if (isCritFail) {
     const t = isHit
       ? clamp((100 - rollVal) / 5, 0, 1)
       : cf > 0
@@ -77,10 +116,17 @@ export function computeStripSegments(data) {
       t = span > 0 ? clamp((95 - rollVal) / span, 0, 1) : 0.5;
     } else {
       const rescaled = mid > 0 ? ((rollVal - cf) / mid) * 100 : 100;
-      const failSpan = 100 - cPct;
+      const failSpan = Math.max(0, 100 - cPct - clampedPyrrhicSpan);
       t = failSpan > 0 ? clamp((100 - rescaled) / failSpan, 0, 1) : 0.5;
     }
     rawNeedle = cf + t * failWidth;
+  } else if (isPyrrhic) {
+    const rescaled = mid > 0 ? ((rollVal - cf) / mid) * 100 : cPct;
+    const t =
+      clampedPyrrhicSpan > 0
+        ? clamp((cPct + clampedPyrrhicSpan - rescaled) / clampedPyrrhicSpan, 0, 1)
+        : 0.5;
+    rawNeedle = cf + failWidth + t * pyrrhicWidth;
   } else if (isSucc || hasChance) {
     let t = 0.5;
     if (isHit) {
@@ -91,12 +137,13 @@ export function computeStripSegments(data) {
       const rescaled = mid > 0 ? ((rollVal - cf) / mid) * 100 : 0;
       t = cPct > 0 ? clamp((cPct - rescaled) / cPct, 0, 1) : 0.5;
     }
-    rawNeedle = cf + failWidth + t * successWidth;
+    rawNeedle = cf + failWidth + pyrrhicWidth + t * successWidth;
   }
 
   return {
     critFailWidth: cf,
     failWidth,
+    pyrrhicWidth,
     successWidth,
     critSuccessWidth: cs,
     needlePct: clamp(rawNeedle, 0.5, 99.5),
@@ -112,6 +159,7 @@ const SOURCE_KEY_MAP = {
   companions: ['check_breakdown.source_companions', 'Companions'],
   etiquette: ['check_breakdown.source_etiquette', 'Etiquette'],
   urgency: ['check_breakdown.source_urgency', 'Urgency'],
+  creative_approach: ['check_breakdown.source_creative_approach', 'Creative Approach'],
 };
 
 const formatSignedDelta = (delta) => {
@@ -250,6 +298,12 @@ const CheckBreakdownPopover = ({
   const isStealth = Boolean(effectiveData?.is_stealth);
   const isHit = Boolean(effectiveData?.is_hit_chance);
   const checkMode = effectiveData?.check_mode && effectiveData.check_mode !== 'off' ? effectiveData.check_mode : null;
+  const pyrrhicDisplayPct =
+    effectiveData?.pyrrhic_pct !== null &&
+    effectiveData?.pyrrhic_pct !== undefined &&
+    Number.isFinite(Number(effectiveData.pyrrhic_pct))
+      ? Number(effectiveData.pyrrhic_pct)
+      : Math.round(strip.pyrrhicWidth * 10) / 10;
 
   const translateSource = (src) => {
     const pair = SOURCE_KEY_MAP[String(src || '').toLowerCase()];
@@ -304,6 +358,9 @@ const CheckBreakdownPopover = ({
             )}
             {strip.failWidth > 0 && (
               <span className="h-full bg-rose-700/90" style={{ width: `${strip.failWidth}%` }} />
+            )}
+            {strip.pyrrhicWidth > 0 && (
+              <span className="h-full bg-amber-500/90" style={{ width: `${strip.pyrrhicWidth}%` }} />
             )}
             {strip.successWidth > 0 && (
               <span className="h-full bg-emerald-600/90" style={{ width: `${strip.successWidth}%` }} />
@@ -371,6 +428,11 @@ const CheckBreakdownPopover = ({
                     {t('check_breakdown.debug_mode', 'Override')}: {checkMode}
                   </span>
                 )}
+                {effectiveData?.softened_by_luck === true && (
+                  <span className="px-1.5 py-0.5 rounded bg-emerald-950/75 border border-emerald-500/50 text-[9.5px] font-bold text-emerald-200 font-mono uppercase">
+                    🍀 {t('check_breakdown.softened_by_luck', 'Softened by Luck')}
+                  </span>
+                )}
               </div>
 
               <div className="font-mono text-[11px] font-semibold text-fantasy-accent break-words">
@@ -404,17 +466,32 @@ const CheckBreakdownPopover = ({
                 )}
               </div>
 
-              {luckVal != null && (
-                <div className="text-[10.5px] font-mono text-gray-400">
-                  {t('check_breakdown.luck', 'Luck')}: <span className="text-gray-200 font-semibold">{luckVal}</span>
-                  {' · '}
-                  <span className="text-emerald-300">
-                    {t('check_breakdown.crit_success', 'Crit')} {effectiveData.crit_success_pct ?? 0}%
-                  </span>
-                  {' · '}
-                  <span className="text-rose-300">
-                    {t('check_breakdown.crit_fail', 'Fumble')} {effectiveData.crit_fail_pct ?? 0}%
-                  </span>
+              {(luckVal != null || strip.pyrrhicWidth > 0) && (
+                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[10.5px] font-mono text-gray-400">
+                  {luckVal != null && (
+                    <>
+                      <span>
+                        {t('check_breakdown.luck', 'Luck')}:{' '}
+                        <span className="text-gray-200 font-semibold">{luckVal}</span>
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-emerald-300">
+                        {t('check_breakdown.crit_success', 'Crit')} {effectiveData.crit_success_pct ?? 0}%
+                      </span>
+                      <span aria-hidden="true">·</span>
+                      <span className="text-rose-300">
+                        {t('check_breakdown.crit_fail', 'Fumble')} {effectiveData.crit_fail_pct ?? 0}%
+                      </span>
+                    </>
+                  )}
+                  {strip.pyrrhicWidth > 0 && (
+                    <>
+                      {luckVal != null && <span aria-hidden="true">·</span>}
+                      <span className="text-amber-300">
+                        {t('check_breakdown.pyrrhic_success', 'Pyrrhic')} {pyrrhicDisplayPct}%
+                      </span>
+                    </>
+                  )}
                 </div>
               )}
             </div>
@@ -444,6 +521,13 @@ const CheckBreakdownPopover = ({
                     style={{ width: `${strip.failWidth}%` }}
                   />
                 )}
+                {strip.pyrrhicWidth > 0 && (
+                  <div
+                    data-testid="strip-seg-pyrrhic"
+                    className="h-full bg-amber-500/90"
+                    style={{ width: `${strip.pyrrhicWidth}%` }}
+                  />
+                )}
                 {strip.successWidth > 0 && (
                   <div
                     data-testid="strip-seg-success"
@@ -467,17 +551,22 @@ const CheckBreakdownPopover = ({
                 )}
               </div>
 
-              <div className="grid grid-cols-4 gap-1 text-[9px] font-mono text-gray-400 text-center">
-                <span className="truncate text-red-300">
+              <div className="flex flex-wrap justify-between gap-x-2 gap-y-0.5 text-[9px] font-mono text-gray-400">
+                <span className="text-red-300">
                   {t('check_breakdown.crit_fail', 'Crit Fail')}
                 </span>
-                <span className="truncate text-rose-300">
+                <span className="text-rose-300">
                   {t('check_breakdown.fail', 'Fail')}
                 </span>
-                <span className="truncate text-emerald-300">
+                {strip.pyrrhicWidth > 0 && (
+                  <span className="text-amber-300">
+                    {t('check_breakdown.pyrrhic_success', 'Pyrrhic')}
+                  </span>
+                )}
+                <span className="text-emerald-300">
                   {t('check_breakdown.success', 'Success')}
                 </span>
-                <span className="truncate text-green-300">
+                <span className="text-green-300">
                   {t('check_breakdown.crit_success', 'Crit')}
                 </span>
               </div>

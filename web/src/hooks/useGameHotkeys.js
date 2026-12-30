@@ -21,7 +21,6 @@ export function useGameHotkeys({
   enabled = true,
   isModalOpen = false,
   hasOverlayDrawerOpen = false,
-  waitingForParty = false,
   isActionBusy = false,
   isRetryBusy = false,
   onToggleCommandPalette,
@@ -43,7 +42,6 @@ export function useGameHotkeys({
     enabled,
     isModalOpen,
     hasOverlayDrawerOpen,
-    waitingForParty,
     isActionBusy,
     isRetryBusy,
     onToggleCommandPalette,
@@ -66,7 +64,6 @@ export function useGameHotkeys({
     enabled,
     isModalOpen,
     hasOverlayDrawerOpen,
-    waitingForParty,
     isActionBusy,
     isRetryBusy,
     onToggleCommandPalette,
@@ -120,7 +117,7 @@ export function useGameHotkeys({
 
       // 1-9: Immediately trigger visible choice 1..9
       if (!e.shiftKey && /^[1-9]$/.test(key)) {
-        if (cfg.hasOverlayDrawerOpen || cfg.waitingForParty || cfg.isActionBusy) {
+        if (cfg.hasOverlayDrawerOpen || cfg.isActionBusy) {
           return;
         }
         e.preventDefault();
@@ -137,7 +134,7 @@ export function useGameHotkeys({
 
       // Shift+R: Turn retry/re-roll
       if (e.shiftKey && keyLower === 'r') {
-        if (cfg.waitingForParty || cfg.isRetryBusy) {
+        if (cfg.isRetryBusy) {
           return;
         }
         e.preventDefault();

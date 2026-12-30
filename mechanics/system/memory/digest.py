@@ -111,6 +111,71 @@ def should_trigger_digest(session: dict, actions: list, outcome: dict) -> bool:
 # Arc Digest Generator
 # ---------------------------------------------------------------------------
 
+def _split_sentences(text: str) -> list[str]:
+    clean = str(text or "").strip()
+    if not clean:
+        return []
+    return [s.strip() for s in re.split(r"(?<=[.!?])\s+|(?<=[。！？])\s*", clean) if s.strip()]
+
+
+def _clip_digest_text(text: str, limit: int) -> str:
+    if limit <= 0:
+        return ""
+    if len(text) <= limit:
+        return text
+    if limit == 1:
+        return "…"
+    return text[: limit - 1].rstrip() + "…"
+
+
+def _format_dual_beat_bullet(
+    out_lead: str,
+    nxt_lead: str,
+    loc_short: str,
+    *,
+    max_len: int = 220,
+) -> str:
+    """Format deduplicated outcome and next-scene lead sentences into one bounded bullet."""
+    out_clean = str(out_lead or "").strip()
+    nxt_clean = str(nxt_lead or "").strip()
+    if out_clean and nxt_clean and nxt_clean.lower() == out_clean.lower():
+        nxt_clean = ""
+
+    combined_sample = f"{out_clean} {nxt_clean}".strip()
+    if not combined_sample:
+        return ""
+
+    loc_prefix = (
+        f"At {loc_short}: "
+        if loc_short and loc_short.lower() not in combined_sample.lower()
+        else ""
+    )
+    if len(loc_prefix) >= max_len - 20:
+        loc_prefix = ""
+    budget = max(20, max_len - len(loc_prefix))
+
+    if out_clean and nxt_clean:
+        if len(out_clean) + 1 + len(nxt_clean) <= budget:
+            body = f"{out_clean} {nxt_clean}"
+        else:
+            avail = max(2, budget - 1)
+            half = avail // 2
+            if len(out_clean) <= half:
+                o_part = out_clean
+                n_part = _clip_digest_text(nxt_clean, avail - len(o_part))
+            elif len(nxt_clean) <= half:
+                n_part = nxt_clean
+                o_part = _clip_digest_text(out_clean, avail - len(n_part))
+            else:
+                o_part = _clip_digest_text(out_clean, half)
+                n_part = _clip_digest_text(nxt_clean, avail - half)
+            body = f"{o_part} {n_part}"
+    else:
+        body = _clip_digest_text(out_clean or nxt_clean, budget)
+
+    return _clip_digest_text(f"{loc_prefix}{body}", max_len)
+
+
 def build_deterministic_arc_digest(raw_turns: list) -> dict:
     """Build a complete Tier 2 digest dict (`key_events`, `commitments`,
     `mechanical_summary`, `active_hooks`, `entities`, `location_tag`, `quest_ids`)
@@ -172,24 +237,22 @@ def build_deterministic_arc_digest(raw_turns: list) -> dict:
         loc_short = loc.split("➔")[-1].strip() if "➔" in loc else loc
         if loc_short:
             location_tag = loc_short
-        nar = str(entry.get("outcome_narrative") or entry.get("narrative") or entry.get("next_narrative") or "").strip()
-        first_sent = ""
-        if nar:
-            m_sent = re.split(r"(?<=[.!?])\s+|(?<=[。！？])\s*", nar, maxsplit=1)
-            first_sent = m_sent[0].strip() if m_sent else nar[:180].strip()
-            if len(first_sent) > 190:
-                first_sent = first_sent[:187].strip() + "…"
+        nar_out = str(entry.get("outcome_narrative") or entry.get("narrative") or "").strip()
+        nar_nxt = str(entry.get("next_narrative") or "").strip()
+        out_sents = _split_sentences(nar_out)
+        nxt_sents = _split_sentences(nar_nxt)
+        out_lead = out_sents[0] if out_sents else ""
+        nxt_lead = nxt_sents[0] if nxt_sents else ""
 
-        if first_sent:
-            loc_prefix = f"At {loc_short}: " if loc_short and loc_short.lower() not in first_sent.lower() else ""
-            bullet = f"{loc_prefix}{first_sent}"
-            if bullet not in key_events:
-                key_events.append(bullet[:200])
+        if out_lead or nxt_lead:
+            bullet = _format_dual_beat_bullet(out_lead, nxt_lead, loc_short, max_len=220)
+            if bullet and bullet not in key_events:
+                key_events.append(bullet)
         elif label:
             loc_suffix = f" at {loc_short}" if loc_short else ""
-            bullet = f"{char_name} performed '{label}'{loc_suffix}."
+            bullet = _clip_digest_text(f"{char_name} performed '{label}'{loc_suffix}.", 220)
             if bullet not in key_events:
-                key_events.append(bullet[:200])
+                key_events.append(bullet)
 
         for wit in (entry.get("witnessed_by") or []):
             _add_entity(str(wit), skip_name=char_name)
@@ -245,6 +308,36 @@ def build_deterministic_arc_digest(raw_turns: list) -> dict:
                 h_str = f"{q_title}: {q_clue}" if q_title else q_clue
                 if h_str not in active_hooks:
                     active_hooks.append(h_str[:180])
+
+    latest_entry = filtered_turns[-1]
+    if isinstance(latest_entry, dict):
+        latest_out = str(latest_entry.get("outcome_narrative") or latest_entry.get("narrative") or "").strip()
+        latest_nxt = str(latest_entry.get("next_narrative") or "").strip()
+        if latest_nxt and latest_nxt.lower() != latest_out.lower():
+            latest_nxt_sents = _split_sentences(latest_nxt)
+            if latest_nxt_sents:
+                raw_closing = str(latest_nxt_sents[-1] or "").strip()
+                latest_out_sents = _split_sentences(latest_out)
+                latest_out_lead = str(latest_out_sents[0] or "").strip() if latest_out_sents else ""
+                latest_out_tail = str(latest_out_sents[-1] or "").strip() if latest_out_sents else ""
+                raw_closing_low = raw_closing.lower()
+                is_dup_outcome = bool(
+                    raw_closing_low
+                    and raw_closing_low
+                    in {
+                        latest_out.lower(),
+                        latest_out_lead.lower(),
+                        latest_out_tail.lower(),
+                    }
+                )
+                if raw_closing and not is_dup_outcome:
+                    closing_hook = _clip_digest_text(raw_closing, 180)
+                    if (
+                        closing_hook
+                        and closing_hook not in active_hooks
+                        and not any(closing_hook in existing for existing in active_hooks)
+                    ):
+                        active_hooks.append(closing_hook)
 
     max_bullets = max(MAX_WINDOW_DIGEST_BULLETS, len(filtered_turns))
     return {

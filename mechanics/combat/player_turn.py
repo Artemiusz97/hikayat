@@ -2,8 +2,7 @@
 
 Phase 1 Active Player Turn resolution: equipment & attribute modifiers,
 Anomalous Resonance stability shred / break / pips, taboo evaluation,
-Guard Focus (+15% Max MP), tactical maneuvers, physical attacks, and
-synchronized multi-player / co-op actions.
+Guard Focus (+15% Max MP), tactical maneuvers, and physical attacks.
 """
 from __future__ import annotations
 
@@ -20,6 +19,7 @@ from mechanics.combat.awakened_resonance import (
     resolve_signature_stability_shred_bonus, update_encounter_pips,
 )
 from mechanics.combat.enemies import get_enemy_armor_profile, get_enemy_weapon_profile
+from mechanics.enemies.catalog import resolve_enemy_genre_family
 from mechanics.items.equipment import parse_equipment_metadata
 from mechanics.items.anomalous_gear import aggregate_equipped_anomalous_passives
 from mechanics.items.consumables import (
@@ -101,7 +101,7 @@ from .player_spells import (
     apply_status_with_boss_surge,
     resolve_player_spell_action,
 )
-from .reconcile import _enemy_has_unsealed_tether
+from .reconcile import _enemy_has_unsealed_tether, _is_bestiary_eligible_enemy
 from .status_effects import (
     apply_status_effect,
     clear_hostile_statuses,
@@ -113,6 +113,12 @@ from .status_effects import (
 )
 from .targeting import apply_boss_cc_stagger_surge, update_threat_on_action
 from .types import get_combatant_stat
+
+
+def _is_incorporeal_target(target: Optional[Mapping[str, Any]]) -> bool:
+    from mechanics.enemies.taxonomy import is_incorporeal_combatant
+
+    return is_incorporeal_combatant(target)
 
 
 def _extract_native_weapon_element(
@@ -155,6 +161,23 @@ def _extract_native_weapon_element(
             canon = resolve_canonical_element(dt_low)
             if canon in CANONICAL_ELEMENTS:
                 return canon
+    stat_mods = weapon_meta.get("stat_modifiers")
+    if isinstance(stat_mods, Mapping):
+        for sm_k, sm_v in stat_mods.items():
+            if str(sm_k).endswith("_convert") and float(sm_v or 0.0) > 0.0:
+                canon = resolve_canonical_element(str(sm_k).split("_", 1)[0].strip().lower())
+                if canon in CANONICAL_ELEMENTS:
+                    return canon
+    from mechanics.items.mods import resolve_item_mod_bonuses
+
+    resolved_mods = resolve_item_mod_bonuses(weapon_meta)
+    mod_ec = resolved_mods.get("elem_convert") if isinstance(resolved_mods, Mapping) else None
+    if isinstance(mod_ec, Mapping):
+        for ec_k, ec_v in mod_ec.items():
+            if ec_k and float(ec_v or 0.0) > 0.0:
+                canon = resolve_canonical_element(str(ec_k).strip().lower())
+                if canon in CANONICAL_ELEMENTS:
+                    return canon
     return None
 
 
@@ -212,7 +235,7 @@ def _resolve_combat_item_target(
     current_npcs: Any,
     living_allies: Any,
 ) -> Tuple[Optional[Dict[str, Any]], Optional[Dict[str, Any]]]:
-    """Resolve optional co-op player or companion NPC target for combat Quick-Belt items."""
+    """Resolve optional player or companion NPC target for combat Quick-Belt items."""
     act_t_type = str(action.get("target_type") or "self").strip().lower()
     act_t_name = str(action.get("target_name") or action.get("target_npc") or "").strip().lower()
     act_t_uid = action.get("target_user_id")
@@ -261,6 +284,87 @@ def _sync_companion_combat_target(
             for fld in fields:
                 if fld in target_npc:
                     entry[fld] = target_npc[fld]
+
+
+def _has_bestiary_mastery_perk(ctx: Mapping[str, Any], target_enemy: Optional[Mapping[str, Any]]) -> bool:
+    """Return True strictly when current session has Bestiary Mastery for an eligible `target_enemy`."""
+    if not isinstance(target_enemy, Mapping):
+        return False
+    if (
+        target_enemy.get("is_combat_sim_enemy")
+        or target_enemy.get("is_sparring_monster")
+        or target_enemy.get("sparring")
+    ):
+        return False
+    if target_enemy.get("_bestiary_mastery_perk") is True:
+        return True
+    if target_enemy.get("_bestiary_mastery_perk") is False or target_enemy.get("_bestiary_mastery_checked"):
+        return False
+    sess_id = int(ctx.get("sess_id_cbt") or 0)
+    if sess_id <= 0:
+        return False
+    from .simulation_room import is_session_in_combat_sim
+
+    session_obj = ctx.get("session")
+    if is_session_in_combat_sim(session_obj if isinstance(session_obj, dict) else None):
+        return False
+
+    genre_family = resolve_enemy_genre_family(str(ctx.get("scen_cbt") or "fantasy"))
+    if not _is_bestiary_eligible_enemy(target_enemy, genre_family=genre_family):
+        return False
+    sp_id = str(target_enemy.get("species_id") or "").strip()
+    if not sp_id:
+        return False
+    cache = ctx.get("_bestiary_mastery_cache")
+    if not isinstance(cache, dict):
+        cache = {}
+        if isinstance(ctx, dict):
+            ctx["_bestiary_mastery_cache"] = cache
+    if sp_id not in cache:
+        cache[sp_id] = bool(db.session_has_bestiary_mastery(sess_id, sp_id))
+    return bool(cache[sp_id])
+
+
+def _record_hit_affinity_reveal(
+    target_enemy: Dict[str, Any],
+    *,
+    single_dtype: Optional[str] = None,
+    single_subtype: Optional[str] = None,
+    layered_packets: Optional[list[tuple[str, int, float]]] = None,
+) -> None:
+    """Reveal matched canonical weaknesses/resistances/immunities on `target_enemy` when struck."""
+    if not isinstance(target_enemy, dict):
+        return
+    probes: list[str] = []
+    if layered_packets:
+        for pkt in layered_packets:
+            if pkt and pkt[0]:
+                probes.append(resolve_canonical_element(str(pkt[0])))
+    if single_dtype:
+        probes.append(resolve_canonical_element(str(single_dtype)))
+    if single_subtype:
+        probes.append(str(single_subtype).strip().lower())
+    if not probes:
+        return
+    for src_key, dst_key in (
+        ("weaknesses", "revealed_weaknesses"),
+        ("resistances", "revealed_resistances"),
+        ("immunities", "revealed_immunities"),
+    ):
+        known = {resolve_canonical_element(str(x)) for x in (target_enemy.get(src_key) or ()) if x}
+        known_raw = {str(x).strip().lower() for x in (target_enemy.get(src_key) or ()) if x}
+        matched = [p for p in probes if p in known or p in known_raw]
+        if matched:
+            existing = list(target_enemy.get(dst_key) or ())
+            target_enemy[dst_key] = list(dict.fromkeys([*existing, *matched]))
+    raw_hid_w = str(target_enemy.get("hidden_weakness") or "").strip()
+    if raw_hid_w and raw_hid_w != "?":
+        hid_canon = resolve_canonical_element(raw_hid_w)
+        matched_hid = [p for p in probes if p == hid_canon or p == raw_hid_w.lower()]
+        if matched_hid:
+            existing_w = list(target_enemy.get("revealed_weaknesses") or ())
+            target_enemy["revealed_weaknesses"] = list(dict.fromkeys([*existing_w, matched_hid[0]]))
+            target_enemy["hidden_weakness_revealed"] = True
 
 
 def _compute_layered_weapon_tactical_damage(
@@ -1122,21 +1226,21 @@ def resolve_player_step(
         is_solo=is_solo_p,
     )
     if not is_solo_p:
-        _coop_aura = resolve_party_command_aura(
+        _party_aura = resolve_party_command_aura(
             alive_non_summon_p,
             scenario=session.get("scenario", "fantasy"),
             session=session,
             exclude_actor_id=id(acting_char_data),
             exclude_user_id=acting_user_id,
         )
-        if float(_coop_aura.get("atk_mult_bonus", 0.0) or 0.0) > 0.0:
-            player_attrs["atk"] = max(1, int(round(player_attrs.get("atk", 15) * (1.0 + float(_coop_aura["atk_mult_bonus"])))))
-        if float(_coop_aura.get("matk_mult_bonus", 0.0) or 0.0) > 0.0:
-            player_attrs["matk"] = max(1, int(round(player_attrs.get("matk", 15) * (1.0 + float(_coop_aura["matk_mult_bonus"])))))
-        if int(_coop_aura.get("acc_bonus", 0) or 0) > 0:
-            player_attrs["acc"] = int(player_attrs.get("acc", 66)) + int(_coop_aura["acc_bonus"])
-        if int(_coop_aura.get("macc_bonus", 0) or 0) > 0:
-            player_attrs["macc"] = int(player_attrs.get("macc", 66)) + int(_coop_aura["macc_bonus"])
+        if float(_party_aura.get("atk_mult_bonus", 0.0) or 0.0) > 0.0:
+            player_attrs["atk"] = max(1, int(round(player_attrs.get("atk", 15) * (1.0 + float(_party_aura["atk_mult_bonus"])))))
+        if float(_party_aura.get("matk_mult_bonus", 0.0) or 0.0) > 0.0:
+            player_attrs["matk"] = max(1, int(round(player_attrs.get("matk", 15) * (1.0 + float(_party_aura["matk_mult_bonus"])))))
+        if int(_party_aura.get("acc_bonus", 0) or 0) > 0:
+            player_attrs["acc"] = int(player_attrs.get("acc", 66)) + int(_party_aura["acc_bonus"])
+        if int(_party_aura.get("macc_bonus", 0) or 0) > 0:
+            player_attrs["macc"] = int(player_attrs.get("macc", 66)) + int(_party_aura["macc_bonus"])
     player_attrs["combat_turn"] = session.get("combat_turn", 1)
     if any(t in player_attrs.get("tags", []) for t in ("precision", "optics", "hud", "smart_link")):
         player_attrs["acc"] += 5
@@ -1528,7 +1632,7 @@ def resolve_player_step(
             "weaknesses": target_enemy.get("weaknesses", []),
             "resistances": target_enemy.get("resistances", []),
             "immunities": target_enemy.get("immunities", []),
-            "physicality": target_enemy.get("physicality", "corporeal"),
+            "physicality": "non_corporeal" if _is_incorporeal_target(target_enemy) else "corporeal",
         })
         # PER 7 Analytical Gaze / PER 11 Deadeye Round-1 auto-scan (skip non-targeted self-actions)
         _is_non_targeted_self_act = bool(
@@ -1568,6 +1672,13 @@ def resolve_player_step(
                 scan_target["revealed_weaknesses"] = list(
                     dict.fromkeys(list(scan_target.get("revealed_weaknesses") or ()) + revealed_w)
                 )
+                _scen_auto_scan = (
+                    str((session or {}).get("scenario") or ctx.get("scen_cbt") or "fantasy")
+                    if isinstance(session, Mapping)
+                    else str(ctx.get("scen_cbt") or "fantasy")
+                )
+                if _is_bestiary_eligible_enemy(scan_target, genre_family=resolve_enemy_genre_family(_scen_auto_scan)):
+                    scan_target["_bestiary_analyzed"] = True
                 combat_log.append(
                     f"👁️ **{acting_char_name}** automatically analyzed **{scan_target['name']}**'s weakpoints: {', '.join(revealed_w)}!"
                 )
@@ -1674,7 +1785,24 @@ def resolve_player_step(
                     else None
                 ),
             )
-            parley_chance = max(15, min(95, 40 + int(morale_roll_info.get("total_bonus", 0) or 0)))
+            _mastery_parley = _has_bestiary_mastery_perk(ctx, target_enemy)
+            _base_morale_bonus = float(morale_roll_info.get("total_bonus", 0) or 0)
+            _extra_social_mod = -1 if _mastery_parley else 0
+            if _mastery_parley:
+                action["_bestiary_mastery_parley_bonus"] = 1
+            if target_enemy.get("npc_capable"):
+                from mechanics.enemies.npc_bridge import compute_npc_capable_parley_check
+
+                opposed = compute_npc_capable_parley_check(
+                    player_attrs,
+                    target_enemy,
+                    _base_morale_bonus,
+                    extra_social_mod=_extra_social_mod,
+                )
+                parley_chance = max(5, min(95, int(opposed["chance"])))
+            else:
+                _eff_morale_bonus = _base_morale_bonus + (15.0 if _mastery_parley else 0.0)
+                parley_chance = max(15, min(95, 40 + int(round(_eff_morale_bonus))))
             p_roll = int(_rng.randint(1, 100))
             if p_roll <= max(5, int(parley_chance * 0.2)):
                 tier = "crit_success"
@@ -1834,15 +1962,23 @@ def resolve_player_step(
             if apex_state.get("slipstream_dodge_ready"):
                 slipstream_crit_bonus = float(player_attrs.get("first_dodge_counter_crit_pct", 0.0) or 0.0) * 100.0
                 apex_state["slipstream_dodge_ready"] = False
+            mastery_crit_bonus = 5.0 if _has_bestiary_mastery_perk(ctx, target_enemy) else 0.0
             if is_spell_action:
                 raw_crit_c = (
                     float(player_attrs.get("spell_crit_chance", player_attrs.get("crit_chance", 12)))
                     + sp_crit_bonus_pct
                     + eff_first_strike_crit
                     + slipstream_crit_bonus
+                    + mastery_crit_bonus
                 )
             else:
-                raw_crit_c = float(player_attrs.get("crit_chance", 12)) + profile_crit_bonus + eff_first_strike_crit + slipstream_crit_bonus
+                raw_crit_c = (
+                    float(player_attrs.get("crit_chance", 12))
+                    + profile_crit_bonus
+                    + eff_first_strike_crit
+                    + slipstream_crit_bonus
+                    + mastery_crit_bonus
+                )
             crit_c = max(5, min(50, int(round(raw_crit_c))))
             _dbg_chk_mode = str(action.get("_check_mode") or "").strip().lower()
             if _dbg_chk_mode == "always_crit_success":
@@ -2135,7 +2271,7 @@ def resolve_player_step(
                             "weaknesses": foe_fb.get("weaknesses", []),
                             "resistances": foe_fb.get("resistances", []),
                             "immunities": foe_fb.get("immunities", []),
-                            "physicality": foe_fb.get("physicality", "corporeal"),
+                            "physicality": "non_corporeal" if _is_incorporeal_target(foe_fb) else "corporeal",
                         })
                     fb_shred = 0
                     fb_attr = fb_elem
@@ -2271,7 +2407,7 @@ def resolve_player_step(
                             "weaknesses": foe_t.get("weaknesses", []),
                             "resistances": foe_t.get("resistances", []),
                             "immunities": foe_t.get("immunities", []),
-                            "physicality": foe_t.get("physicality", "corporeal"),
+                            "physicality": "non_corporeal" if _is_incorporeal_target(foe_t) else "corporeal",
                         })
                     foe_attrs.setdefault("armor_type", foe_armor.get("armor_type", "medium"))
                     if int(parsed_item.get("damage", 0) or 0) > 0:
@@ -2528,6 +2664,18 @@ def resolve_player_step(
                 res_list = target_enemy.get("resistances", [])
                 weak_list = target_enemy.get("weaknesses", [])
                 imm_list = target_enemy.get("immunities", [])
+                # Reveal affinities for ALL genres (not only Anomalous Incursions).
+                target_enemy["revealed_weaknesses"] = list(dict.fromkeys([*(target_enemy.get("revealed_weaknesses") or ()), *weak_list]))
+                target_enemy["revealed_resistances"] = list(dict.fromkeys([*(target_enemy.get("revealed_resistances") or ()), *res_list]))
+                target_enemy["revealed_immunities"] = list(dict.fromkeys([*(target_enemy.get("revealed_immunities") or ()), *imm_list]))
+
+                _scen_scan = (
+                    str((session or {}).get("scenario") or ctx.get("scen_cbt") or "fantasy")
+                    if isinstance(session, Mapping)
+                    else str(ctx.get("scen_cbt") or "fantasy")
+                )
+                if _is_bestiary_eligible_enemy(target_enemy, genre_family=resolve_enemy_genre_family(_scen_scan)):
+                    target_enemy["_bestiary_analyzed"] = True
                 r_str = f"Resistances: {', '.join(res_list)}" if res_list else "No resistances"
                 w_str = f"Weaknesses: {', '.join(weak_list)}" if weak_list else "No weaknesses"
                 i_str = f" | Immunities: {', '.join(imm_list)}" if imm_list else ""
@@ -2700,6 +2848,15 @@ def resolve_player_step(
                 if target_enemy.get("is_anomalous_manifestation"):
                     target_enemy["contained_via_parley"] = True
                     surrendered_enemy_dicts.append(dict(target_enemy))
+                elif (
+                    not target_enemy.get("is_combat_sim_enemy")
+                    and not target_enemy.get("is_sparring_monster")
+                    and not target_enemy.get("sparring")
+                    and not target_enemy.get("non_lethal_ko")
+                ):
+                    if target_enemy.get("npc_capable"):
+                        target_enemy["_promotion_outcome"] = "pacified"
+                    surrendered_enemy_dicts.append(dict(target_enemy))
                 leverage_note = " *(Morale Leverage)*" if strong_morale_leverage else ""
                 combat_log.append(
                     f"🏳️ **{acting_char_name}** broke **{target_enemy['name']}**'s will to fight{leverage_note}! "
@@ -2831,6 +2988,12 @@ def resolve_player_step(
                 if applied_dmg > 0:
                     _record_step_hit(ctx, acting_char_data, target_enemy, applied_dmg, is_weapon_attack=True, pips_already_updated=is_anom_combat)
                     cs_in_dt, cs_in_sub = resolve_weapon_hit_damage_channel(cs_weapon_meta, action.get("attack_type"))
+                    _record_hit_affinity_reveal(
+                        target_enemy,
+                        single_dtype=cs_in_dt,
+                        single_subtype=cs_in_sub,
+                        layered_packets=cs_layered_packets,
+                    )
                     rx_cs = _apply_layered_elemental_reactions(
                         target_enemy=target_enemy,
                         layered_packets=cs_layered_packets,
@@ -3008,7 +3171,7 @@ def resolve_player_step(
                         for pe, pv, ps in layered_packets
                     ]
             if is_anom_combat and m_dmg > 0:
-                is_non_corp = str(target_enemy.get("physicality") or "").strip().lower() == "non_corporeal"
+                is_non_corp = _is_incorporeal_target(target_enemy)
                 if (
                     layered_packets is not None
                     and len(layered_packets) >= 2
@@ -3105,6 +3268,12 @@ def resolve_player_step(
                 pre_sub_m = bool(target_enemy.get("is_subdued_ready"))
                 actual_m_dmg = apply_damage_to_enemy(target_enemy, m_dmg)
                 in_dtype_m, in_subtype_m = resolve_weapon_hit_damage_channel(eff_weapon_meta, attack_type)
+                _record_hit_affinity_reveal(
+                    target_enemy,
+                    single_dtype=in_dtype_m,
+                    single_subtype=in_subtype_m,
+                    layered_packets=layered_packets,
+                )
                 rx_m = _apply_layered_elemental_reactions(
                     target_enemy=target_enemy,
                     layered_packets=layered_packets,
@@ -3302,6 +3471,12 @@ def resolve_player_step(
                     actual_fu_dmg = apply_damage_to_enemy(target_enemy, fu_dmg)
                     ctx["total_enemy_damage"] += actual_fu_dmg
                     off_in_dt, off_in_sub = resolve_weapon_hit_damage_channel(off_eff_meta, off_attack_type)
+                    _record_hit_affinity_reveal(
+                        target_enemy,
+                        single_dtype=off_in_dt,
+                        single_subtype=off_in_sub,
+                        layered_packets=off_layered_packets,
+                    )
                     rx_fu = _apply_layered_elemental_reactions(
                         target_enemy=target_enemy,
                         layered_packets=off_layered_packets,

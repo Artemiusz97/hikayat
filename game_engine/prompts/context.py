@@ -41,6 +41,7 @@ from mechanics.characters.persona import (
 )
 from mechanics.characters.races import format_race_display
 from mechanics.world.locations import format_llm_location_context, is_location_engine_enabled
+from .narration_contract import build_style_block as _contract_build_style_block
 from ..core import *
 
 
@@ -1541,14 +1542,214 @@ def _party_sheet_text(party: list, *, session: dict | None = None, static_only: 
     ]
     return "\n\n".join(blocks)
 
-def _describe_tracked_entity(entity) -> str:
+_UNIFIED_ENEMY_MARKER_KEYS: frozenset[str] = frozenset({
+    "species_id",
+    "role_id",
+    "gear_mode",
+    "combat_chassis",
+    "appearance_cue",
+    "visible_gear",
+    "localized_affixes",
+    "affixes",
+    "cognition",
+    "physiology",
+    "telegraphed_skill",
+    "telegraphed_move_name",
+    "supreme_skill_name",
+    "npc_identity",
+    "anomaly_blueprint",
+    "is_supernatural_anomaly",
+    "is_anomalous_manifestation",
+    "anatomical_profile",
+    "carried_consumable_cues",
+})
+
+_ENEMY_JSON_TAG_RE: re.Pattern[str] = re.compile(
+    r"\[[A-Z0-9_]*_JSON\](?:\s*\{[^}]*\})?",
+    re.IGNORECASE,
+)
+_ENEMY_STAT_TOKEN_RE: re.Pattern[str] = re.compile(
+    r"\b(?:ATK|MATK|DT|MDT|M\.?DT|AP|DC|DMG|DEF|EVA|ACC|CRIT|HP|MP)\s*(?:[:=+\-]\s*)?-?\d+(?:\.\d+)?%?(?:\s*/\s*\d+)?"
+    r"|\b-?\d+(?:\.\d+)?\s*(?:ATK|MATK|DT|MDT|M\.?DT|AP|DC|HP|MP)\b"
+    r"|[+-]?\d+(?:\.\d+)?%",
+    re.IGNORECASE,
+)
+
+_COMMUNICATION_CUES: dict[str, str] = {
+    "direct_speech": "articulate speech",
+    "speech": "articulate speech",
+    "broken_speech": "broken speech only",
+    "telepathy": "telepathic voice only",
+    "synthesized_warning": "non-verbal synthesized warning chimes only — no speech",
+    "beeps": "non-verbal mechanical beeps only — no speech",
+    "static": "non-verbal crackling static only — no speech",
+    "chime": "non-verbal resonant chimes only — no speech",
+    "hollow_whisper": "fragmented hollow whispers — no normal speech",
+    "growls": "non-verbal growls and snarls only — no speech",
+    "chittering": "non-verbal chittering clicks only — no speech",
+    "screech": "non-verbal screeches only — no speech",
+    "snorts": "non-verbal snorts and grunts only — no speech",
+    "hiss": "non-verbal hissing only — no speech",
+    "groaning_timber": "non-verbal creaking and groaning only — no speech",
+    "silent": "silent/non-verbal — never speaks dialogue",
+    "none": "silent/non-verbal — never speaks dialogue",
+}
+
+
+def _sanitize_enemy_cue_text(raw: Any, *, taboo_rule: str = "", max_len: int = 220) -> str:
+    """Strip internal JSON tags, raw numeric stat/percentage tokens, and taboo text."""
+    if not isinstance(raw, str):
+        return ""
+    text = raw.strip()
+    if not text:
+        return ""
+    if taboo_rule and len(taboo_rule) >= 4:
+        text = re.sub(re.escape(taboo_rule), "", text, flags=re.IGNORECASE)
+    text = _ENEMY_JSON_TAG_RE.sub("", text)
+    text = _ENEMY_STAT_TOKEN_RE.sub("", text)
+    text = re.sub(r"\s*,\s*,+", ", ", text)
+    text = re.sub(r"\s+", " ", text).strip(" ,;:-—.")
+    if max_len > 0 and len(text) > max_len:
+        text = text[:max_len].rstrip(" ,;:-—.")
+    return text
+
+
+def _extract_enemy_taboo_rule(entity: Mapping[str, Any]) -> str:
+    direct = entity.get("taboo_rule")
+    if isinstance(direct, str) and direct.strip():
+        return direct.strip()
+    taboo = entity.get("taboo")
+    if isinstance(taboo, Mapping):
+        nested = taboo.get("taboo_rule")
+        if isinstance(nested, str) and nested.strip():
+            return nested.strip()
+    return ""
+
+
+def _resolve_enemy_communication_cue(entity: Mapping[str, Any]) -> str:
+    cognition = entity.get("cognition") if isinstance(entity.get("cognition"), Mapping) else {}
+    sapience = str(cognition.get("sapience") or entity.get("sapience") or "").strip().lower()
+    comm = str(cognition.get("communication") or "").strip().lower()
+    if sapience == "mindless":
+        if comm in _COMMUNICATION_CUES and "non-verbal" in _COMMUNICATION_CUES[comm]:
+            return _COMMUNICATION_CUES[comm]
+        if comm and comm not in ("direct_speech", "speech", "silent", "none"):
+            return f"non-verbal {comm.replace('_', ' ')} only — no speech"
+        return "silent/non-verbal — never speaks dialogue"
+    if comm in _COMMUNICATION_CUES:
+        return _COMMUNICATION_CUES[comm]
+    if comm:
+        clean_comm = _sanitize_enemy_cue_text(comm.replace("_", " "), max_len=60)
+        if clean_comm:
+            return f"non-verbal {clean_comm} only — no speech" if sapience in ("animal", "instinctual") else clean_comm
+    if sapience in ("animal", "instinctual"):
+        return "non-verbal instincts only — no speech"
+    return ""
+
+
+def _resolve_enemy_visible_gear_cue(entity: Mapping[str, Any], *, taboo_rule: str = "") -> str:
+    gear_mode = str(entity.get("gear_mode") or "").strip().lower()
+    vg = entity.get("visible_gear") if isinstance(entity.get("visible_gear"), Mapping) else {}
+    weapon = _sanitize_enemy_cue_text(vg.get("weapon"), taboo_rule=taboo_rule, max_len=80)
+    offhand = _sanitize_enemy_cue_text(vg.get("offhand"), taboo_rule=taboo_rule, max_len=80)
+    armor = _sanitize_enemy_cue_text(vg.get("armor"), taboo_rule=taboo_rule, max_len=80)
+
+    if gear_mode == "anatomical":
+        anat = entity.get("anatomical_profile") if isinstance(entity.get("anatomical_profile"), Mapping) else {}
+        if not weapon:
+            nat_ws = anat.get("natural_weapons")
+            if isinstance(nat_ws, (list, tuple)) and nat_ws and isinstance(nat_ws[0], Mapping):
+                weapon = _sanitize_enemy_cue_text(nat_ws[0].get("name"), taboo_rule=taboo_rule, max_len=80)
+        if not armor:
+            nat_arm = anat.get("natural_armor")
+            if isinstance(nat_arm, Mapping):
+                armor = _sanitize_enemy_cue_text(nat_arm.get("name"), taboo_rule=taboo_rule, max_len=80)
+        parts: list[str] = []
+        if weapon:
+            parts.append(f"natural weapons: {weapon}")
+        if armor:
+            parts.append(f"hide/shell: {armor}")
+        return ", ".join(parts) if parts else "natural weapons/hide"
+
+    parts = []
+    if weapon and offhand:
+        parts.append(f"wielding {weapon} & {offhand}")
+    elif weapon:
+        parts.append(f"wielding {weapon}")
+    elif offhand:
+        parts.append(f"bearing {offhand}")
+    if armor:
+        parts.append(f"wearing {armor}")
+    return ", ".join(parts)
+
+
+def _resolve_enemy_affix_aura_cues(entity: Mapping[str, Any], *, taboo_rule: str = "") -> list[str]:
+    from mechanics.enemies.catalog import get_affix
+
+    raw_affixes = entity.get("affixes") or entity.get("localized_affixes") or ()
+    if isinstance(raw_affixes, str):
+        raw_affixes = (raw_affixes,)
+    cues: list[str] = []
+    seen: set[str] = set()
+    for raw_a in raw_affixes:
+        token = str(raw_a or "").strip()
+        if not token:
+            continue
+        aff_entry = get_affix(token)
+        cue = ""
+        if isinstance(aff_entry, Mapping):
+            cue = _sanitize_enemy_cue_text(aff_entry.get("visual_cue"), taboo_rule=taboo_rule, max_len=120)
+        if cue and cue.lower() not in seen:
+            seen.add(cue.lower())
+            cues.append(cue)
+    return cues
+
+
+def _resolve_enemy_telegraphed_move(entity: Mapping[str, Any], *, taboo_rule: str = "") -> str:
+    tel = entity.get("telegraphed_skill")
+    cand = ""
+    if isinstance(tel, Mapping) and tel:
+        cand = str(tel.get("skill_name") or tel.get("name") or "")
+    elif isinstance(tel, str) and tel.strip():
+        cand = tel
+    if not cand:
+        tmn = entity.get("telegraphed_move_name")
+        if isinstance(tmn, str) and tmn.strip():
+            cand = tmn
+    if not cand and entity.get("supreme_skill_armed"):
+        sup = entity.get("supreme_skill_name")
+        if isinstance(sup, str) and sup.strip():
+            cand = sup
+    return _sanitize_enemy_cue_text(cand, taboo_rule=taboo_rule, max_len=100)
+
+
+def _describe_tracked_entity(entity, *, is_hostile: bool | None = None, omit_volatile_vitals: bool = False) -> str:
     """Turns one npcs_present/nearby_enemies entry into a short plain-text
     description for the KNOWN WORLD prompt section."""
     if not isinstance(entity, dict):
         return ""
-    name = entity.get("name") or "Unknown"
+    hostile_unified = (
+        bool(is_hostile)
+        if is_hostile is not None
+        else any(k in entity for k in _UNIFIED_ENEMY_MARKER_KEYS)
+    )
+    taboo_rule = _extract_enemy_taboo_rule(entity) if hostile_unified else ""
+    raw_name = str(entity.get("name") or "Unknown")
+    if hostile_unified:
+        name = _ENEMY_JSON_TAG_RE.sub("", raw_name)
+        if taboo_rule and len(taboo_rule) >= 4:
+            name = re.sub(re.escape(taboo_rule), "", name, flags=re.IGNORECASE)
+        name = " ".join(name.split()).strip() or "Unknown"
+    else:
+        name = raw_name
+
     bits = []
-    gen = str(entity.get("gender") or "").strip().lower()
+    npc_id_block = entity.get("npc_identity") if isinstance(entity.get("npc_identity"), Mapping) else {}
+    gen = str(
+        entity.get("gender")
+        or (npc_id_block.get("gender") if (hostile_unified and entity.get("npc_capable")) else "")
+        or ""
+    ).strip().lower()
     if gen:
         if any(kw in gen for kw in ("male", "man", "boy")) and "female" not in gen:
             bits.append("Male, he/him")
@@ -1558,13 +1759,14 @@ def _describe_tracked_entity(entity) -> str:
             bits.append("Non-binary, they/them")
     if entity.get("level") is not None:
         bits.append(f"Lvl {entity['level']}")
-    if entity.get("hp") is not None and entity.get("max_hp") is not None:
-        hp_str = f"HP {entity['hp']}/{entity['max_hp']}"
-        if entity.get("temp_hp"):
-            hp_str += f" (+{entity['temp_hp']} Temp)"
-        bits.append(hp_str)
-    if entity.get("mp") is not None and entity.get("max_mp") is not None:
-        bits.append(f"MP {entity['mp']}/{entity['max_mp']}")
+    if not (omit_volatile_vitals and not hostile_unified):
+        if entity.get("hp") is not None and entity.get("max_hp") is not None:
+            hp_str = f"HP {entity['hp']}/{entity['max_hp']}"
+            if entity.get("temp_hp"):
+                hp_str += f" (+{entity['temp_hp']} Temp)"
+            bits.append(hp_str)
+        if entity.get("mp") is not None and entity.get("max_mp") is not None:
+            bits.append(f"MP {entity['mp']}/{entity['max_mp']}")
     tier = entity.get("tier")
     tier_rank = entity.get("tier_rank")
     if tier_rank == 5 or str(tier).lower() == "boss":
@@ -1574,11 +1776,12 @@ def _describe_tracked_entity(entity) -> str:
     elif tier_rank == 3 or str(tier).lower() == "elite":
         bits.append("Elite")
 
-    status = entity.get("status_effects") or []
-    if status:
-        clean_status = _coerce_status_labels(status)
-        if clean_status:
-            bits.append("status: " + ", ".join(clean_status))
+    if not (omit_volatile_vitals and not hostile_unified):
+        status = entity.get("status_effects") or []
+        if status:
+            clean_status = _coerce_status_labels(status)
+            if clean_status:
+                bits.append("status: " + ", ".join(clean_status))
 
     basic_e = entity.get("basic_info") if isinstance(entity.get("basic_info"), dict) else {}
     race_e = str(entity.get("race") or basic_e.get("race") or "").strip()
@@ -1588,9 +1791,63 @@ def _describe_tracked_entity(entity) -> str:
         guard_e = format_species_anatomy_guardrail(race_e, desc=str(app_e.get("distinctive_features") or entity.get("description") or ""))
         bits.append(f"{race_e} [{guard_e}]" if guard_e else race_e)
 
+    telegraphed_move = ""
+    if hostile_unified:
+        appearance_cue = _sanitize_enemy_cue_text(entity.get("appearance_cue"), taboo_rule=taboo_rule, max_len=220)
+        if appearance_cue:
+            bits.append(f"appearance: {appearance_cue}")
+        else:
+            sp_label = _sanitize_enemy_cue_text(entity.get("species_label"), taboo_rule=taboo_rule, max_len=60)
+            if sp_label:
+                bits.append(f"species: {sp_label}")
+
+        comm_cue = _resolve_enemy_communication_cue(entity)
+        if comm_cue:
+            bits.append(f"communication: {comm_cue}")
+
+        gear_cue = _resolve_enemy_visible_gear_cue(entity, taboo_rule=taboo_rule)
+        if gear_cue:
+            bits.append(gear_cue)
+
+        aura_cues = _resolve_enemy_affix_aura_cues(entity, taboo_rule=taboo_rule)
+        if aura_cues:
+            bits.append("aura: " + "; ".join(aura_cues))
+
+        telegraphed_move = _resolve_enemy_telegraphed_move(entity, taboo_rule=taboo_rule)
+        if telegraphed_move:
+            bits.append(f"telegraphing: {telegraphed_move}")
+
+        if entity.get("npc_capable") and npc_id_block:
+            mannerism = _sanitize_enemy_cue_text(npc_id_block.get("mannerism"), taboo_rule=taboo_rule, max_len=140)
+            if mannerism:
+                bits.append(f"demeanor: {mannerism}")
+
     intent = entity.get("intent")
     if intent:
-        bits.append(f"intent: {intent}")
+        if hostile_unified:
+            clean_intent = _sanitize_enemy_cue_text(str(intent), taboo_rule=taboo_rule, max_len=120)
+            suppressed_intents: set[str] = set()
+            if telegraphed_move:
+                tm_low = telegraphed_move.lower()
+                suppressed_intents.update((tm_low, f"charging {tm_low}"))
+            sup_name_clean = _sanitize_enemy_cue_text(
+                str(entity.get("supreme_skill_name") or ""), taboo_rule=taboo_rule, max_len=100
+            )
+            sup_label_clean = _sanitize_enemy_cue_text(
+                str(entity.get("supreme_skill_label") or ""), taboo_rule=taboo_rule, max_len=120
+            )
+            if not entity.get("supreme_skill_armed"):
+                if sup_name_clean:
+                    sn_low = sup_name_clean.lower()
+                    suppressed_intents.update((sn_low, f"charging {sn_low}"))
+                if sup_label_clean:
+                    suppressed_intents.add(sup_label_clean.lower())
+            elif sup_name_clean and telegraphed_move.lower() == sup_name_clean.lower() and sup_label_clean:
+                suppressed_intents.add(sup_label_clean.lower())
+            if clean_intent and clean_intent.lower() not in suppressed_intents:
+                bits.append(f"intent: {clean_intent}")
+        else:
+            bits.append(f"intent: {intent}")
 
     return f"{name} ({', '.join(bits)})" if bits else name
 
@@ -1647,7 +1904,10 @@ def _format_history_prompt_entry(item, is_latest: bool = True) -> str:
         nxt_nar = strip_pronoun_tags(item.get("next_narrative") or "")
 
         if is_latest:
-            combined = f"{out_nar} {nxt_nar}".strip() if nxt_nar and nxt_nar != out_nar else out_nar
+            if out_nar and nxt_nar and nxt_nar != out_nar:
+                combined = f"[Result]: {out_nar} | [Scene & Hook]: {nxt_nar}"
+            else:
+                combined = out_nar or nxt_nar
         else:
             # Asymmetric Recency: Compact older turns by stripping quoted dialogue and keeping core resolutions
             parts = []
@@ -2116,7 +2376,8 @@ def _world_canon_text(session_id: int, world: dict | None = None,
 def _scene_context_text(session_id: int, current_location: str,
                         current_npcs: list = None, max_items: int = 4, history_text: str = "",
                         world: dict | None = None, session: dict | None = None,
-                        *, ensure_locations_seeded: bool = True) -> str:
+                        *, ensure_locations_seeded: bool = True,
+                        static_only: bool = False) -> str:
     """Per-turn, scene-relevant slice of KNOWN WORLD (volatile Z2 prompt zone).
 
     Everything that depends on where the party is, who is present, recent
@@ -2635,7 +2896,7 @@ def _scene_context_text(session_id: int, current_location: str,
                     c_d = contacts_by_name.get(e_name, {})
                     sd_d = school_dir.get(e_name, {})
                     e_copy["gender"] = c_d.get("gender") or sd_d.get("gender") or ""
-                described_npcs.append(game_engine._describe_tracked_entity(e_copy))
+                described_npcs.append(game_engine._describe_tracked_entity(e_copy, is_hostile=False, omit_volatile_vitals=static_only))
             else:
                 described_npcs.append(str(e))
         lines.append("NPCs currently present: " + "; ".join(described_npcs))
@@ -2793,9 +3054,9 @@ def _scene_context_text(session_id: int, current_location: str,
         player_title = ""
         # Pull first party member's character data from session
         try:
-            member_ids = session.get("turn_order", []) if session else []
-            if member_ids:
-                char = db.get_character(member_ids[0], session_id=session.get("id"))
+            owner_uid = session.get("host_user_id") if session else None
+            if owner_uid:
+                char = db.get_character(owner_uid, session_id=session.get("id"))
                 if char:
                     _loaded_lead_char = char
                     player_faction_id = char.get("joined_faction_id", "") or ""
@@ -2979,53 +3240,7 @@ def _known_world_text(session_id: int, current_location: str,
     return "\n".join(p for p in parts if p)
 
 def _style_block(session: dict, *, kind: str = "turn") -> str:
-    style, pacing, dialogue_mode = resolve_style_and_pacing(session)
-    style_text = VERBOSITY_INSTRUCTIONS.get(style, VERBOSITY_INSTRUCTIONS['vivid'])
-    if style == "vivid" and pacing == "novelistic":
-        style_text = (
-            f"{style_text} "
-            "NOVELISTIC BLEND: At novelistic pacing, soften vivid directness into richer evocative literary prose and sensory metaphor while keeping physical actions clear and unambiguous."
-        )
-    if kind == "opening":
-        style_text = (
-            style_text
-            .replace("`@@TITLE`", "`scene_title`")
-            .replace("`@@CHOICES`", "`choices[].label`")
-        )
-        pacing_text = OPENING_PACING_INSTRUCTIONS.get(pacing, OPENING_PACING_INSTRUCTIONS['balanced'])
-        choice_note = OPENING_CHOICE_INSTRUCTIONS.get(pacing, OPENING_CHOICE_INSTRUCTIONS['balanced'])
-        shield_text = (
-            "CANON PERSISTENCE SHIELD: Style and voice directives govern ONLY player-facing story text "
-            "(`scene_title`, `narrative`, `choices[].label`). Keep `new_entities.description`, `campaign_end_goals`, "
-            "and 3-tier `location` paths (`Zone ➔ Primary Place ➔ Sub-Area`) strictly in clean, grounded canon prose — "
-            "NEVER inject internet slang, memes, or archaicisms into entity metadata or location paths."
-        )
-    else:
-        pacing_text = NARRATIVE_PACING_INSTRUCTIONS.get(pacing, NARRATIVE_PACING_INSTRUCTIONS['balanced'])
-        choice_note = PACING_CHOICE_INSTRUCTIONS.get(pacing, PACING_CHOICE_INSTRUCTIONS['balanced'])
-        shield_text = CANON_PERSISTENCE_SHIELD
-
-    lang_code = (
-        str((session or {}).get("narration_language") or (session or {}).get("language") or "en")
-        .lower().strip().split("-")[0]
-    )
-    locale_note = (
-        "\nLOCALE NOTE: Apply the active style's cadence, register, and humor strictly in the target language "
-        "specified by LANGUAGE DIRECTIVE below (using native target-language phrasing/slang rather than English example words)."
-        if lang_code in ("pl", "ms", "zh", "de")
-        else ""
-    )
-
-    return (
-        f"=== ACTIVE NARRATIVE STYLE, PACING & DIALOGUE DIRECTIVES (STRICT SUPREMACY — OVERRIDES ALL OTHER INSTRUCTIONS) ===\n"
-        f"STYLE: {style_text}\n"
-        f"PACING: {pacing_text}\n"
-        f"DIALOGUE: {DIALOGUE_INSTRUCTIONS.get(dialogue_mode, DIALOGUE_INSTRUCTIONS['adaptive'])}\n"
-        f"{choice_note}\n"
-        f"{shield_text}"
-        f"{locale_note}\n"
-        f"=== END STYLE & DIALOGUE DIRECTIVES — ALL OTHER INSTRUCTIONS IN THIS PROMPT MUST COMPLY WITH THESE DIRECTIVES ==="
-    )
+    return _contract_build_style_block(session, kind=kind)
 
 def get_session_scenario(session: dict) -> dict:
     """Load the scenario dict for an adventure session (defaults to fantasy)."""

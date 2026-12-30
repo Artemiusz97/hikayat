@@ -127,6 +127,8 @@ def order_choices_canonically(
 
         # Tier 3: Non-quest priority engine slots & ambient scene encounters (open exploration)
         if not in_dialogue:
+            if c.get("_realm_portal"):
+                return (3, 2)
             if c.get("_priority_slot"):
                 return (3, 0)
             if any(k in lbl_low for k in ("[meetup]", "[wait]")):
@@ -135,61 +137,236 @@ def order_choices_canonically(
                 c.get("site_action") or c.get("site_id")
             ):
                 return (3, 2)
+            if c.get("_demoted_repeat"):
+                return (4, 1)
+            if c.get("_stealth_injected"):
+                return (4, 2)
+            if c.get("_auto_injected_bystander") or c.get("_companion_speak_choice"):
+                return (4, 3)
 
-        # Tier 4: Contextual roleplay, skill checks, present-NPC speak, and non-quest travel
+        # Tier 4: Contextual roleplay, fresh LLM story, LLM-authored NPC choices, and non-quest travel
         return (4, 0)
 
     return sorted(items, key=_sort_key)
 
 
-def _scale_open_exploration_choices(merged_choices: list[dict], eff_npcs: list) -> list[dict]:
-    """Preserve priority slots, quest actions, and present-NPC speak prompts while capping generic filler."""
-    present_npc_lowers = {
-        game_engine._get_npc_name(n).strip().lower()
-        for n in (eff_npcs or [])
-        if n and game_engine._get_npc_name(n)
-    }
+def _scale_open_exploration_choices(
+    merged_choices: list[dict],
+    eff_npcs: list,
+    *,
+    session: dict | None = None,
+) -> list[dict]:
+    """Preserve pinned items, up to 5 LLM story choices, companions, and up to 8 ranked bystanders."""
+    present_npc_lowers: set[str] = set()
+    npc_meta_by_low: dict[str, dict] = {}
+    scene_order_by_low: dict[str, int] = {}
+    for pos, n in enumerate(eff_npcs or []):
+        if not n:
+            continue
+        nm = game_engine._get_npc_name(n).strip()
+        if not nm:
+            continue
+        nm_low = nm.lower()
+        present_npc_lowers.add(nm_low)
+        scene_order_by_low.setdefault(nm_low, pos)
+        if isinstance(n, dict):
+            npc_meta_by_low.setdefault(nm_low, n)
 
-    def _is_essential_open_choice(ch: dict) -> bool:
-        if not isinstance(ch, dict):
-            return False
-        if (
-            ch.get("_priority_slot")
+    contact_by_low: dict[str, dict] = {}
+    quest_npc_lows: set[str] = set()
+    quest_blob_parts: list[str] = []
+
+    sess_dict = session if isinstance(session, dict) else {}
+    sess_id = sess_dict.get("id")
+
+    for c_rec in (sess_dict.get("contacts") or ()):
+        if isinstance(c_rec, dict):
+            cn = str(c_rec.get("name") or c_rec.get("npc_id") or "").strip().lower()
+            if cn:
+                contact_by_low.setdefault(cn, c_rec)
+    for q_rec in (sess_dict.get("active_quests") or sess_dict.get("quests") or ()):
+        if not isinstance(q_rec, dict):
+            continue
+        if str(q_rec.get("status") or "Active").lower() != "active":
+            continue
+        for q_key in ("target_npc", "giver", "npc_name"):
+            qv = str(q_rec.get(q_key) or "").strip().lower()
+            if qv:
+                quest_npc_lows.add(qv)
+        for q_txt_key in ("title", "objective", "description", "quest_notes"):
+            qtv = str(q_rec.get(q_txt_key) or "").strip().lower()
+            if qtv:
+                quest_blob_parts.append(qtv)
+
+    if sess_id:
+        import sqlite3
+        import db
+
+        if not contact_by_low:
+            try:
+                for c_rec in db.get_contacts(int(sess_id), resolve_relations=False, ensure_scene=False) or []:
+                    if isinstance(c_rec, dict):
+                        cn = str(c_rec.get("name") or "").strip().lower()
+                        if cn:
+                            contact_by_low.setdefault(cn, c_rec)
+            except (sqlite3.Error, RuntimeError, ValueError, TypeError):
+                pass
+        if not quest_blob_parts and not quest_npc_lows:
+            try:
+                for q_rec in db.get_session_quests(int(sess_id), status="Active", resolve_schedule=False) or []:
+                    if not isinstance(q_rec, dict):
+                        continue
+                    for q_key in ("target_npc", "giver", "npc_name"):
+                        qv = str(q_rec.get(q_key) or "").strip().lower()
+                        if qv:
+                            quest_npc_lows.add(qv)
+                    for q_txt_key in ("title", "objective", "description", "quest_notes"):
+                        qtv = str(q_rec.get(q_txt_key) or "").strip().lower()
+                        if qtv:
+                            quest_blob_parts.append(qtv)
+                for wp_rec in db.get_all_session_active_waypoints(int(sess_id), resolve_schedule=False) or []:
+                    if not isinstance(wp_rec, dict):
+                        continue
+                    for wp_key in ("target_npc", "npc_name"):
+                        wv = str(wp_rec.get(wp_key) or "").strip().lower()
+                        if wv:
+                            quest_npc_lows.add(wv)
+                    for wp_txt_key in ("label", "objective", "description", "quest_notes"):
+                        wtv = str(wp_rec.get(wp_txt_key) or "").strip().lower()
+                        if wtv:
+                            quest_blob_parts.append(wtv)
+            except (sqlite3.Error, RuntimeError, ValueError, TypeError):
+                pass
+
+    quest_blob_low = " ".join(quest_blob_parts)
+
+    def _is_pinned_open_choice(ch: dict) -> bool:
+        intent_low = str(ch.get("intent") or "").strip().lower()
+        sub_low = str(ch.get("sub_intent") or "").strip().lower()
+        stat_up = str(ch.get("stat") or "").strip().upper()
+        lbl_low = str(ch.get("label") or "").strip().lower()
+        return bool(
+            ch.get("_access_barrier")
+            or ch.get("_priority_slot")
             or ch.get("is_quest_action")
             or ch.get("is_story_quest")
             or ch.get("is_climax_action")
             or ch.get("_python_verified_quest")
             or ch.get("_quest_dialogue_handoff")
-            or ch.get("_npc_speak_choice")
-            or ch.get("_companion_speak_choice")
-        ):
+            or ch.get("is_bounty")
+            or ch.get("quest_id")
+            or ch.get("bounty_id")
+            or ch.get("_realm_portal")
+            or ch.get("_stealth_injected")
+            or ch.get("_tactical_cover_choice")
+            or intent_low in ("anomalous_incursion_action", "anomalous_site_action")
+            or ch.get("site_action")
+            or ch.get("site_id")
+            or stat_up == "FREE"
+            or sub_low in ("redress", "pickup_item")
+            or ch.get("ends_dialogue")
+            or ch.get("_pinned_dialogue_exit")
+            or "observe your surroundings" in lbl_low
+        )
+
+    def _is_llm_npc_story_choice(ch: dict) -> bool:
+        if ch.get("_auto_injected_bystander") or ch.get("_companion_speak_choice"):
+            return False
+        if ch.get("_npc_speak_choice"):
             return True
         t_npc_low = str(ch.get("target_npc") or "").strip().lower()
-        ch_lbl_low = str(ch.get("label") or "").strip().lower()
-        if t_npc_low and t_npc_low in present_npc_lowers:
-            return True
-        if ch_lbl_low.startswith(
-            ("speak with ", "talk to ", "talk with ", "approach ", "greet ")
-        ):
-            if any(p_nm in ch_lbl_low for p_nm in present_npc_lowers if p_nm):
-                return True
-        return False
+        return bool(t_npc_low and t_npc_low in present_npc_lowers)
 
-    essential_indices: list[int] = []
-    filler_indices: list[int] = []
+    def _bystander_rank(ch: dict, fallback_idx: int) -> Tuple[int, int, int, int]:
+        t_name = str(ch.get("target_npc") or "").strip().lower()
+        npc_meta = npc_meta_by_low.get(t_name) or {}
+        contact_meta = contact_by_low.get(t_name) or {}
+        raw_score = contact_meta.get("relationship_score")
+        if raw_score is None:
+            raw_score = contact_meta.get("affinity")
+        if raw_score is None:
+            raw_score = npc_meta.get("relationship_score")
+        if raw_score is None:
+            raw_score = npc_meta.get("affinity")
+        aff_score = int(raw_score) if isinstance(raw_score, (int, float)) else 0
+        pos_rank = scene_order_by_low.get(t_name, fallback_idx)
+
+        is_quest_linked = bool(
+            ch.get("linked_quest_id")
+            or ch.get("quest_id")
+            or ch.get("is_quest_action")
+            or npc_meta.get("quest_linked")
+            or npc_meta.get("linked_quest_id")
+            or (t_name and t_name in quest_npc_lows)
+            or (t_name and quest_blob_low and t_name in quest_blob_low)
+        )
+        if is_quest_linked:
+            return (0, 0, -abs(aff_score), pos_rank)
+
+        track_val = str(
+            contact_meta.get("track")
+            or contact_meta.get("relationship_track")
+            or npc_meta.get("track")
+            or npc_meta.get("relationship_track")
+            or ""
+        ).strip().lower()
+        is_romantic = bool(
+            track_val in ("romantic", "romance", "lover", "partner", "spouse", "dating", "crush")
+            or npc_meta.get("is_romantic")
+            or contact_meta.get("is_romantic")
+        )
+        is_known = bool(t_name and t_name in contact_by_low) or bool(npc_meta.get("is_known_contact"))
+        if is_romantic or aff_score >= 20 or is_known:
+            sub_rank = 0 if is_romantic else (1 if aff_score >= 20 else 2)
+            return (1, sub_rank, -aff_score, pos_rank)
+
+        return (2, 0, 0, pos_rank)
+
+    pinned_indices: list[int] = []
+    story_indices: list[int] = []
+    companion_indices: list[int] = []
+    bystander_indices: list[int] = []
     for idx, ch in enumerate(merged_choices):
-        if _is_essential_open_choice(ch):
-            essential_indices.append(idx)
+        if not isinstance(ch, dict):
+            continue
+        if _is_pinned_open_choice(ch):
+            pinned_indices.append(idx)
+        elif ch.get("_companion_speak_choice"):
+            companion_indices.append(idx)
+        elif ch.get("_auto_injected_bystander"):
+            bystander_indices.append(idx)
         else:
-            filler_indices.append(idx)
+            story_indices.append(idx)
 
-    essential_count = len(essential_indices)
-    max_filler = 3 if essential_count >= 3 else max(2, 5 - essential_count)
-    kept_essential = essential_indices[:MAX_SCALED_OPEN_CHOICES]
-    remaining_slots = max(0, MAX_SCALED_OPEN_CHOICES - len(kept_essential))
-    kept_filler = filler_indices[:min(max_filler, remaining_slots)]
-    kept_set = set(kept_essential) | set(kept_filler)
-    return [ch for idx, ch in enumerate(merged_choices) if idx in kept_set]
+    selected_story = sorted(
+        story_indices,
+        key=lambda i: (
+            1 if merged_choices[i].get("_demoted_repeat") else 0,
+            0 if _is_llm_npc_story_choice(merged_choices[i]) else 1,
+            i,
+        ),
+    )[:5]
+    selected_bystanders = sorted(
+        bystander_indices,
+        key=lambda i: _bystander_rank(merged_choices[i], i),
+    )[:8]
+
+    kept_pinned = pinned_indices[:MAX_SCALED_OPEN_CHOICES]
+    rem = max(0, MAX_SCALED_OPEN_CHOICES - len(kept_pinned))
+    kept_story = selected_story[:rem]
+    rem = max(0, rem - len(kept_story))
+    kept_companions = companion_indices[:rem]
+    rem = max(0, rem - len(kept_companions))
+    kept_bystanders = selected_bystanders[:rem]
+    kept_pinned_set = set(kept_pinned)
+    kept_story_set = set(kept_story)
+    kept_companions_set = set(kept_companions)
+    base_ordered = [
+        ch
+        for idx, ch in enumerate(merged_choices)
+        if idx in kept_pinned_set or idx in kept_story_set or idx in kept_companions_set
+    ]
+    return base_ordered + [merged_choices[idx] for idx in kept_bystanders]
 
 
 def _append_utility_free_actions(

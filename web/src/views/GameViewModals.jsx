@@ -33,7 +33,6 @@ const GameViewModals = ({
   inCombat,
   onPreviewPriority = null,
   isStealthActive,
-  waitingForParty = false,
   processingTurn,
   rerollImage,
   rerollingImage,
@@ -74,11 +73,6 @@ const GameViewModals = ({
   settingsModalOpen,
   setSettingsModalOpen,
   settingsInitialTab = 'preferences',
-  leaveCoopConfirmOpen = false,
-  setLeaveCoopConfirmOpen = null,
-  leavingCoopBusy = false,
-  onConfirmLeaveCoop = null,
-  isCoopHost = false,
   examineModalOpen,
   setExamineModalOpen,
   quickBeltModalOpen,
@@ -180,6 +174,21 @@ const GameViewModals = ({
           user={user}
           onRefreshCodex={codex.refreshCodex}
           onSessionPatch={onSessionPatch}
+          onTalkToClerk={(clerkName) => {
+            setMerchantModalOpen(false);
+            handlePrefillAction?.(
+              t('merchant.talk_to_clerk_prompt', {
+                name: clerkName,
+                defaultValue: `Talk to ${clerkName}`,
+              })
+            );
+          }}
+          onQuickEquip={(itemId, slot) =>
+            Promise.resolve(inventory?.equipItem?.(itemId, slot)).catch(() => null)
+          }
+          onQuickBeltPin={(pinKey) =>
+            Promise.resolve(inventory?.toggleQuickBeltPin?.(pinKey)).catch(() => null)
+          }
           onTransactionComplete={() => {
             refreshCharacter();
             inventory.refreshInventory();
@@ -251,11 +260,7 @@ const GameViewModals = ({
           onRefreshCharacter={refreshCharacter}
           onRefreshCodex={codex.refreshCodex}
           onImageModeSaved={(nextMode) => {
-            if (
-              session &&
-              (Number(session.capacity || 1) <= 1 ||
-                String(session.host_user_id) === String(user?.user_id))
-            ) {
+            if (session) {
               setSession((prev) => (prev ? { ...prev, image_gen_enabled: nextMode } : prev));
               phone.refreshPhone?.();
             }
@@ -272,7 +277,6 @@ const GameViewModals = ({
           user={user}
           inCombat={inCombat}
           processing={processingTurn}
-          waitingForParty={waitingForParty}
           onTargetUseItem={(target) => {
             setExamineModalOpen(false);
             setUseItemInitialTarget(target);
@@ -434,24 +438,6 @@ const GameViewModals = ({
       />
 
       <ConfirmDialog
-        isOpen={Boolean(leaveCoopConfirmOpen)}
-        onClose={() => setLeaveCoopConfirmOpen?.(false)}
-        onConfirm={onConfirmLeaveCoop}
-        busy={leavingCoopBusy}
-        tone="danger"
-        title={t('coop.leave_confirm_title', 'Leave Co-op Party?')}
-        message={
-          isCoopHost && (session?.party_members?.length || 0) > 1
-            ? t(
-                'coop.leave_host_confirm_msg',
-                'Leave this co-op session? Host privileges will automatically pass to another party member.'
-              )
-            : t('coop.leave_confirm_msg', 'Leave this co-op party and return to the dashboard?')
-        }
-        confirmLabel={t('coop.leave_coop', 'Leave Co-op')}
-      />
-
-      <ConfirmDialog
         isOpen={Boolean(retryConfirmOpen)}
         onClose={() => setRetryConfirmOpen?.(false)}
         onConfirm={onConfirmRetry}
@@ -474,7 +460,6 @@ const GameViewModals = ({
           inventory={inventory}
           codex={codex}
           inCombat={inCombat}
-          waitingForParty={waitingForParty}
           processingTurn={processingTurn}
           {...(commandPaletteProps || {})}
         />

@@ -1696,7 +1696,7 @@ def sync_contact_locations(final_npcs: list, new_loc: str, session_id: int):
         return
 
     try:
-        known_contacts = db.get_contacts(session_id)
+        known_contacts = db.get_contacts(session_id, resolve_relations=False, ensure_scene=False)
         for npc in final_npcs:
             if not isinstance(npc, dict):
                 continue

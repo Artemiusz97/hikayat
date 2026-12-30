@@ -2058,27 +2058,58 @@ async def prepare_and_roll_action(
 
     _caller_supplied_session = session is not None
     _t_bundle_start = time.perf_counter()
-    _pre_bundle = await adb(
-        db.preload_prepare_action_bundle,
-        session_id,
-        user_id,
-        session=session,
-        char=char,
-    )
+
+    def _preload_prepare_bundle_and_hydrate() -> Dict[str, Any]:
+        with db.ReadUnitOfWork():
+            bundle = db.preload_prepare_action_bundle(
+                session_id,
+                user_id,
+                session=session,
+                char=char,
+            )
+            eff_s = bundle.get("session")
+            if isinstance(eff_s, dict) and eff_s.get("id"):
+                from mechanics.items.consumables.usage import hydrate_session_npc_consumable_statuses
+
+                if _caller_supplied_session:
+                    eff_s = dict(eff_s)
+                    bundle["session"] = eff_s
+                hydrate_session_npc_consumable_statuses(eff_s)
+                eff_c = bundle.get("char")
+                try:
+                    from mechanics.system.calendar_context import (
+                        resolve_session_festival_context as _resolve_festival_ctx_pre,
+                    )
+
+                    _strip_f_pre = bool(
+                        eff_s.get("_has_child_romance_block")
+                        or (isinstance(eff_c, dict) and is_child_player_profile(eff_s, eff_c))
+                    )
+                    bundle["festival_dc_ctx"] = _resolve_festival_ctx_pre(
+                        int(eff_s["id"]),
+                        eff_s,
+                        nodes=bundle.get("world_nodes"),
+                        strip_nsfw=_strip_f_pre,
+                        include_birthdays=False,
+                    )
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    bundle["festival_dc_ctx"] = None
+            return bundle
+
+    _pre_bundle = await adb(_preload_prepare_bundle_and_hydrate)
     _prep_preload_ms += (time.perf_counter() - _t_bundle_start) * 1000.0
     if session is None:
         if not _pre_bundle.get("session"):
             raise ValueError(f"Session {session_id} not found")
         session = dict(_pre_bundle["session"])
+    elif isinstance(_pre_bundle.get("session"), dict):
+        session = dict(_pre_bundle["session"])
 
     if not _pre_bundle.get("char"):
         raise LookupError("Character not found")
     char = dict(_pre_bundle["char"])
-
-    if isinstance(session, dict) and session.get("id"):
-        from mechanics.items.consumables.usage import hydrate_session_npc_consumable_statuses
-
-        await adb(hydrate_session_npc_consumable_statuses, session)
 
     if isinstance(session, dict) and session.get("id") and "_world_events_snapshot" not in session:
         we_snap_val = _pre_bundle.get("world_events_snapshot")
@@ -2734,14 +2765,24 @@ async def prepare_and_roll_action(
                     classification = dict(classification) if hasattr(classification, "items") else {}
                 chosen = dict(classification)
             if not classification.get("fast_path") and not classification.get("_verified_ambient_intent"):
-                if str(chosen.get("stat") or "").upper() not in db.STAT_COLUMN:
-                    chosen["stat"] = "PER"
-                _in_dlg_custom = bool(isinstance(session, dict) and get_session_dialogue_partners(session))
-                chosen["requirement"] = (
-                    max(3, min(12, int(chosen.get("requirement", 5) or 5)))
-                    if _in_dlg_custom
-                    else max(6, int(chosen.get("requirement", 6) or 6))
+                _is_verified_cosmetic_rp = (
+                    classification.get("_creativity_tier") == "cosmetic_rp"
+                    and str(chosen.get("stat") or "").upper() == "NONE"
+                    and int(chosen.get("requirement") or 0) == 0
                 )
+                if not _is_verified_cosmetic_rp:
+                    if str(chosen.get("stat") or "").upper() not in db.STAT_COLUMN:
+                        chosen["stat"] = "PER"
+                    _in_dlg_custom = bool(isinstance(session, dict) and get_session_dialogue_partners(session))
+                    _is_grounded_creative_dc = (
+                        classification.get("_creativity_tier") == "grounded_creative"
+                        and int(classification.get("_creative_dc_delta") or 0) < 0
+                    )
+                    chosen["requirement"] = (
+                        max(3, min(12, int(chosen.get("requirement", 5) or 5)))
+                        if (_in_dlg_custom or _is_grounded_creative_dc)
+                        else max(6, int(chosen.get("requirement", 6) or 6))
+                    )
             chosen["label"] = custom_text
             chosen["text"] = custom_text
             from mechanics.combat import is_in_combat as _custom_is_combat
@@ -3234,7 +3275,12 @@ async def prepare_and_roll_action(
         chosen["target_location"] = _prop_target_loc
         label_text = f"[For Sale — {_cat_prop['price']}g] Purchase {_cat_prop['name']} Deed"
 
-    _initial_req_val = req_val
+    _creative_dc_delta = int(classification.get("_creative_dc_delta") or 0) if is_custom else 0
+    _initial_req_val = (
+        max(1, req_val - _creative_dc_delta)
+        if (_creative_dc_delta != 0 and req_val > 0)
+        else req_val
+    )
     _domain_dc_penalty = 0
     _etq_dc_delta = 0
     _urg_dc_delta = 0
@@ -3762,6 +3808,7 @@ async def prepare_and_roll_action(
     _cs_discoveries_bundle: List[Dict[str, Any]] = []
     _cs_npc_allows_flirt_bundle: Optional[bool] = None
     _cs_comp_state_bundle = ""
+    _opp_intr_bundle: Dict[str, Dict[str, Any]] = {}
     _soc_bundle_err: Optional[Exception] = None
 
     if _should_fetch_contacts or _should_fetch_composure:
@@ -3780,6 +3827,7 @@ async def prepare_and_roll_action(
             List[Dict[str, Any]],
             Optional[bool],
             str,
+            Dict[str, Dict[str, Any]],
             Optional[Exception],
         ]:
             c_map: Dict[str, Any] = {}
@@ -3790,6 +3838,7 @@ async def prepare_and_roll_action(
             disc_res: List[Dict[str, Any]] = []
             flirt_ok: Optional[bool] = None
             cs_comp_st = ""
+            opp_intr_map: Dict[str, Dict[str, Any]] = {}
             soc_err: Optional[Exception] = None
             unenriched_targets: list[tuple[str, str, str]] = []
             with db.ReadUnitOfWork():
@@ -3908,7 +3957,24 @@ async def prepare_and_roll_action(
                             raise
                         except Exception:
                             flirt_ok = False
-            return c_map, p_map, comp_res, t_res, eff_priv, disc_res, flirt_ok, cs_comp_st, soc_err
+            if _should_fetch_contacts:
+                for _oi_name in target_candidates:
+                    if not _oi_name:
+                        continue
+                    _oi_low = str(_oi_name).strip().lower()
+                    _oi_rec = c_map.get(_oi_low)
+                    if isinstance(_oi_rec, Mapping) and _oi_rec:
+                        try:
+                            _p_pre = db.resolve_npc_intrinsic_profile(
+                                _soc_sid, _oi_rec, scenario=_soc_scen, persist=False
+                            )
+                            if isinstance(_p_pre, Mapping) and isinstance(_p_pre.get("stats"), Mapping):
+                                opp_intr_map[_oi_low] = dict(_p_pre)
+                        except (NameError, UnboundLocalError, ImportError):
+                            raise
+                        except Exception:
+                            pass
+            return c_map, p_map, comp_res, t_res, eff_priv, disc_res, flirt_ok, cs_comp_st, opp_intr_map, soc_err
 
         (
             fetched_contacts_by_low,
@@ -3919,6 +3985,7 @@ async def prepare_and_roll_action(
             _cs_discoveries_bundle,
             _cs_npc_allows_flirt_bundle,
             _cs_comp_state_bundle,
+            _opp_intr_bundle,
             _soc_bundle_err,
         ) = await adb(_load_social_target_bundle)
 
@@ -4465,19 +4532,23 @@ async def prepare_and_roll_action(
 
                 _opp_sid = int((session or {}).get("id") or 0) if isinstance(session, dict) else 0
 
-                def _load_opp_intrinsic() -> Dict[str, Any]:
-                    if _opp_sid:
-                        try:
-                            _p_db = db.resolve_npc_intrinsic_profile(
-                                _opp_sid, _opp_rec, scenario=_opp_scen, persist=False
-                            )
-                            if isinstance(_p_db, Mapping) and isinstance(_p_db.get("stats"), Mapping):
-                                return dict(_p_db)
-                        except Exception:
-                            pass
-                    return _resolve_opp_intr_safe(_opp_rec, session=session, scenario=_opp_scen)
+                _opp_pre_intr = _opp_intr_bundle.get(_opp_target_name.lower())
+                if isinstance(_opp_pre_intr, dict) and isinstance(_opp_pre_intr.get("stats"), Mapping):
+                    _opp_intr = _opp_pre_intr
+                else:
+                    def _load_opp_intrinsic() -> Dict[str, Any]:
+                        if _opp_sid:
+                            try:
+                                _p_db = db.resolve_npc_intrinsic_profile(
+                                    _opp_sid, _opp_rec, scenario=_opp_scen, persist=False
+                                )
+                                if isinstance(_p_db, Mapping) and isinstance(_p_db.get("stats"), Mapping):
+                                    return dict(_p_db)
+                            except Exception:
+                                pass
+                        return _resolve_opp_intr_safe(_opp_rec, session=session, scenario=_opp_scen)
 
-                _opp_intr = await adb(_load_opp_intrinsic)
+                    _opp_intr = await adb(_load_opp_intrinsic)
                 _raw_opp_cat = str(
                     _custom_social_category
                     or chosen.get("social_category")
@@ -4672,24 +4743,28 @@ async def prepare_and_roll_action(
             )
             _fest_dc_mod = 0
             try:
-                from mechanics.system.calendar_context import resolve_session_festival_context
+                _pre_fest_ctx = _pre_bundle.get("festival_dc_ctx")
+                if isinstance(_pre_fest_ctx, dict) and _pre_fest_ctx:
+                    _shared_fest_dc_ctx = _pre_fest_ctx
+                else:
+                    from mechanics.system.calendar_context import resolve_session_festival_context
 
-                def _load_fest_dc_ctx() -> Dict[str, Any]:
-                    with db.ReadUnitOfWork():
-                        _strip_fest_nsfw = bool(
-                            session.get("_has_child_romance_block")
-                            or child_romance_blocked
-                            or is_child_player_profile(session, char)
-                        )
-                        return resolve_session_festival_context(
-                            int(session["id"]),
-                            session,
-                            nodes=preloaded_world_nodes,
-                            strip_nsfw=_strip_fest_nsfw,
-                            include_birthdays=False,
-                        )
+                    def _load_fest_dc_ctx() -> Dict[str, Any]:
+                        with db.ReadUnitOfWork():
+                            _strip_fest_nsfw = bool(
+                                session.get("_has_child_romance_block")
+                                or child_romance_blocked
+                                or is_child_player_profile(session, char)
+                            )
+                            return resolve_session_festival_context(
+                                int(session["id"]),
+                                session,
+                                nodes=preloaded_world_nodes,
+                                strip_nsfw=_strip_fest_nsfw,
+                                include_birthdays=False,
+                            )
 
-                _shared_fest_dc_ctx = await adb(_load_fest_dc_ctx)
+                    _shared_fest_dc_ctx = await adb(_load_fest_dc_ctx)
                 if not _shared_fest_dc_ctx["is_temporal_stasis"]:
                     _dc_map = (_shared_fest_dc_ctx["festival_bundle"] or {}).get("dc_modifiers") or {}
                     if isinstance(_dc_map, dict):
@@ -4946,7 +5021,124 @@ async def prepare_and_roll_action(
     _bd_is_stealth = False
     _bd_crit_succ = 0.0
     _bd_crit_fail = 0.0
+    _bd_pyrrhic_pct = 0.0
+    _bd_pyrrhic_span = 0.0
     _bd_edge_hint: Optional[str] = None
+    from mechanics.combat import is_in_combat as _ts_is_in_combat
+    _in_combat_chk = bool(isinstance(session, dict) and _ts_is_in_combat(session))
+    _early_nested_chk = raw_pick.get("action") if isinstance(raw_pick.get("action"), dict) else {}
+    _early_intent_chk = str(
+        req_intent
+        or chosen.get("intent")
+        or (classification.get("intent") if is_custom else "")
+        or ""
+    ).strip().lower()
+    _early_sub_chk = str(
+        raw_pick.get("sub_intent")
+        or _early_nested_chk.get("sub_intent")
+        or chosen.get("sub_intent")
+        or (classification.get("sub_intent") if is_custom else "")
+        or ""
+    ).strip().lower()
+    _early_topic_chk = str(chosen.get("topic_id") or raw_pick.get("topic_id") or "").strip()
+    if _early_topic_chk.startswith("utility:hush_secret:"):
+        _early_sub_chk = "hush_secret"
+    _early_cat_chk = str(act_cat or "").strip().lower()
+    _BINARY_SPECIALIZED_INTENTS = frozenset({
+        "pickpocket",
+        "gamble",
+        "anomalous_site_action",
+        "party_recruit",
+        "hush_secret",
+    })
+    _COMBAT_BINARY_INTENTS = frozenset({
+        "combat_attack",
+        "combat_magic",
+        "combat_tactic",
+        "combat_flee",
+        "combat_spell",
+        "attack",
+    })
+    _is_specialized_binary_chk = bool(
+        _early_intent_chk in _BINARY_SPECIALIZED_INTENTS
+        or _early_sub_chk in _BINARY_SPECIALIZED_INTENTS
+        or _early_cat_chk in _BINARY_SPECIALIZED_INTENTS
+        or bool(chosen.get("site_action"))
+    )
+    _is_combat_intent_chk = bool(
+        _early_intent_chk in _COMBAT_BINARY_INTENTS
+        or _early_sub_chk in _COMBAT_BINARY_INTENTS
+        or _early_cat_chk in _COMBAT_BINARY_INTENTS
+    )
+    _flow_chk = _phys_bid_ctx.get("intimacy_flow") if isinstance(_phys_bid_ctx.get("intimacy_flow"), dict) else {}
+    _exc_chk = _phys_bid_ctx.get("excitement") if isinstance(_phys_bid_ctx.get("excitement"), dict) else {}
+    _flow_stage_chk = str(_flow_chk.get("stage") or _exc_chk.get("stage") or "").strip().upper()
+    from mechanics.characters.physical_state import is_erotic_intimate_contact as _chk_erotic_ic
+    _in_active_intimacy_chk = bool(
+        _accept_active_bid
+        or _flow_stage_chk in ("S3", "S4", "S5")
+        or bool(_exc_chk.get("active"))
+        or (
+            _flow_stage_chk not in ("S0", "S1", "S2")
+            and _chk_erotic_ic(str(_phys_bid_ctx.get("intimate_contact") or ""))
+        )
+    )
+    _lbl_chk_low = label_text.lower()
+    _is_erotic_attempt_chk = bool(
+        _early_sub_chk in _EROTIC_S3_PLUS_SUBS
+        or _early_sub_chk in ("undress_partner", "undress_self")
+        or _early_intent_chk == "intimate_act"
+        or _early_cat_chk == "intimate_act"
+        or any(
+            k in _lbl_chk_low
+            for k in (
+                "undress", "strip", "naked", "nude", "oral", "intercourse",
+                "penetrat", "fuck", "fondle", "grope", "squeeze breast",
+                "squeeze ass", "finger",
+            )
+        )
+    )
+    _sat_map_chk = _exc_chk.get("partner_satisfaction") if isinstance(_exc_chk.get("partner_satisfaction"), dict) else {}
+    _exc_actors_chk = _exc_chk.get("actors") if isinstance(_exc_chk.get("actors"), dict) else {}
+    _has_unsat_partner_chk = any(
+        str(v or "").strip().lower() == "not_satisfied"
+        for v in _sat_map_chk.values()
+    ) or any(
+        isinstance(av, dict) and str(av.get("satisfaction_state") or "").strip().lower() == "not_satisfied"
+        for av in _exc_actors_chk.values()
+    )
+    _is_aftercare_attempt_chk = bool(
+        _early_sub_chk == "aftercare"
+        or any(
+            kw in _lbl_chk_low
+            for kw in ("aftercare", "pull out and cuddle", "stop and hold", "ease back and cuddle", "wrap up and cuddle", "cuddle instead")
+        )
+    )
+    _HARD_INTIMACY_SUBS = frozenset({
+        "confess_feelings",
+        "propose_romance",
+        "ask_consent",
+        "force_consume",
+        "covert_dose",
+        "confession",
+    })
+    _is_hard_intimacy_gate_chk = bool(
+        (_flow_stage_chk in ("", "S0", "S1", "S2") and not _in_active_intimacy_chk and _is_erotic_attempt_chk)
+        or (_is_aftercare_attempt_chk and _has_unsat_partner_chk)
+        or _early_sub_chk in _HARD_INTIMACY_SUBS
+        or _early_intent_chk == "romantic_confession"
+        or _early_cat_chk == "romantic_confession"
+    )
+    _allow_pyrrhic_chk = bool(
+        not _in_combat_chk
+        and hit_chance is None
+        and not _is_combat_spell_action
+        and not _is_combat_intent_chk
+        and not child_romance_blocked
+        and not _is_specialized_binary_chk
+        and not _in_active_intimacy_chk
+        and not _is_hard_intimacy_gate_chk
+    )
     if stage2_custom_auto_fail:
         res = skill_check.CheckResult(
             chance=0, roll=100.0, tier="fail", tier_label="Failed", succeeded=False, requirement=req_val
@@ -5250,6 +5442,7 @@ async def prepare_and_roll_action(
             check_mode=check_mode,
             luck_override=luk_val,
             zero_crit_fail_at_50=_zero_cf_50_chk,
+            allow_pyrrhic=_allow_pyrrhic_chk,
         )
         stat_val = int(_odds_res_chk["effective_stat"])
         rate = int(_odds_res_chk["chance"])
@@ -5261,6 +5454,7 @@ async def prepare_and_roll_action(
             status_bonus_pct=_status_check_bonus_pct,
             zero_crit_fail_at_50=_zero_cf_50_chk,
             crit_fail_soften_chance=_cf_soften_chk,
+            allow_pyrrhic=_allow_pyrrhic_chk,
         )
         _bd_has_check = True
         _bd_stat = str(_odds_res_chk["stat"])
@@ -5268,8 +5462,17 @@ async def prepare_and_roll_action(
         _bd_effective_stat = stat_val
         _bd_luck = _safe_int(luk_val, 3)
         _bd_bonuses = list(_odds_res_chk["bonuses"])
-        _bd_crit_succ = float(_odds_res_chk["crit_success_pct"])
-        _bd_crit_fail = float(_odds_res_chk["crit_fail_pct"])
+        _bands_chk = skill_check.compute_effective_outcome_bands(
+            int(getattr(res, "chance", rate) or rate),
+            _bd_luck,
+            check_mode=check_mode,
+            allow_pyrrhic=_allow_pyrrhic_chk,
+            zero_crit_fail_at_50=_zero_cf_50_chk,
+        )
+        _bd_crit_succ = float(_bands_chk["crit_success_pct"])
+        _bd_crit_fail = float(_bands_chk["crit_fail_pct"])
+        _bd_pyrrhic_pct = float(_bands_chk["pyrrhic_pct"])
+        _bd_pyrrhic_span = float(_bands_chk["pyrrhic_span"])
         _bd_edge_hint = _odds_res_chk.get("edge_hint")
 
     if _accept_active_bid and not _free_bid and res is not None:
@@ -5410,7 +5613,6 @@ async def prepare_and_roll_action(
     }
 
     # ── Stealth Stance & Covert Action Resolution ─────────────────────────
-    from mechanics.combat import is_in_combat as _ts_is_in_combat
     from mechanics.stealth import (
         get_session_stealth_state,
         is_actor_hidden,
@@ -5444,19 +5646,7 @@ async def prepare_and_roll_action(
                 if isinstance(comp, dict):
                     stealth_party.append((comp, []))
         actor_inventory: list | None = None
-        _t_order_sp = session.get("turn_order")
-        _is_solo_stealth_party = False
-        if (
-            str(session.get("mode") or "").strip().lower() == "solo"
-            and preloaded_inventory is not None
-            and isinstance(_t_order_sp, list)
-            and len(_t_order_sp) == 1
-        ):
-            try:
-                _is_solo_stealth_party = int(_t_order_sp[0]) == int(user_id)
-            except (TypeError, ValueError):
-                _is_solo_stealth_party = False
-        if _is_solo_stealth_party and preloaded_inventory is not None:
+        if preloaded_inventory is not None:
             actor_inventory = list(preloaded_inventory)
         elif session.get("id"):
             try:
@@ -5604,6 +5794,7 @@ async def prepare_and_roll_action(
                         check_mode=check_mode,
                         dc_modifier=dc_mod_stealth,
                         user_id=user_id,
+                        allow_pyrrhic=bool(not in_combat_now and _allow_pyrrhic_chk),
                     )
                     res = stealth_outcome["check"]
                     rate = res.chance
@@ -5638,9 +5829,27 @@ async def prepare_and_roll_action(
             _comp_pen = _safe_int(_st_odds.get("companion_penalty"), 0)
             if _comp_pen != 0:
                 _bd_bonuses.append({"source": "companions", "delta": -abs(_comp_pen)})
-            _bd_crit_succ, _bd_crit_fail = skill_check.compute_effective_crit_slivers(
-                res.chance, _bd_luck, check_mode=check_mode
+            _st_pyrrhic_eligible = bool(getattr(res, "pyrrhic_eligible", False))
+            _st_eff_mode = (
+                "off"
+                if (check_mode == "always_pyrrhic_success" and not _st_pyrrhic_eligible)
+                else check_mode
             )
+            _st_zero_cf_50 = bool(
+                isinstance(stealth_outcome.get("odds"), dict)
+                and stealth_outcome["odds"].get("zero_crit_fail_at_50")
+            )
+            _st_bands = skill_check.compute_effective_outcome_bands(
+                res.chance,
+                _bd_luck,
+                check_mode=_st_eff_mode,
+                allow_pyrrhic=_st_pyrrhic_eligible,
+                zero_crit_fail_at_50=_st_zero_cf_50,
+            )
+            _bd_crit_succ = float(_st_bands["crit_success_pct"])
+            _bd_crit_fail = float(_st_bands["crit_fail_pct"])
+            _bd_pyrrhic_pct = float(_st_bands["pyrrhic_pct"])
+            _bd_pyrrhic_span = float(_st_bands["pyrrhic_span"])
 
     # D7: Deduct gold_spent only on succeeded checks OR gamble forfeitures (staged for atomic commit)
     if requested_gold > 0:
@@ -5657,6 +5866,8 @@ async def prepare_and_roll_action(
             chosen.get("skip_minutes") if chosen.get("skip_minutes") is not None else chosen.get("wait_minutes")
         )
     )
+    if is_custom and _creative_dc_delta != 0:
+        _bd_dc_modifiers.append({"source": "creative_approach", "delta": int(_creative_dc_delta)})
     if _domain_dc_penalty != 0:
         _bd_dc_modifiers.append({"source": "domain", "delta": int(_domain_dc_penalty)})
     if _etq_dc_delta != 0:
@@ -5678,6 +5889,9 @@ async def prepare_and_roll_action(
             "chance": int(getattr(res, "chance", rate) or 0),
             "crit_fail_pct": round(float(_bd_crit_fail), 1),
             "crit_success_pct": round(float(_bd_crit_succ), 1),
+            "pyrrhic_pct": round(float(_bd_pyrrhic_pct), 1),
+            "pyrrhic_span": round(float(_bd_pyrrhic_span), 1),
+            "softened_by_luck": bool(getattr(res, "softened_by_luck", False)),
             "roll": round(float(getattr(res, "roll", 0.0) or 0.0), 1),
             "tier": str(getattr(res, "tier", "fail") or "fail"),
             "tier_label": str(getattr(res, "tier_label", "Action") or "Action"),

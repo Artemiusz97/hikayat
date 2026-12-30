@@ -35,11 +35,14 @@ def _build_quest_and_bounty_directives(session: dict, ctx, include_fow: bool = T
     from game_engine.quests.story_director import (
         build_chapter_story_thread,
         build_dramatic_tension_dial,
+        compute_tension_register,
         resolve_story_director_scene_gate,
     )
 
     actions_for_gate = getattr(ctx, "actions", None) if ctx is not None else None
     if resolve_story_director_scene_gate(session, actions_for_gate) == "suppressed":
+        if isinstance(session, dict):
+            session["_pre_turn_tension_register"] = ""
         return "", ""
 
     cur_chapter = db.get_session_chapter(session["id"])
@@ -247,6 +250,15 @@ def _build_quest_and_bounty_directives(session: dict, ctx, include_fow: bool = T
         gate=sd_gate,
         actions=actions_for_gate,
     )
+    if isinstance(session, dict):
+        if sd_gate == "suppressed":
+            session["_pre_turn_tension_register"] = ""
+        else:
+            session["_pre_turn_tension_register"] = compute_tension_register(
+                session,
+                active_dossier=active_dossier,
+                pre_turn_quest_res=pre_turn_quest_res,
+            )
     extra_director_parts = [p for p in (aftermath_block, story_thread_block, tension_dial_block) if p]
     if extra_director_parts:
         story_quest_context = "\n\n".join([story_quest_context, *extra_director_parts]).strip()
@@ -364,11 +376,48 @@ def _build_player_actions_text(actions: list, session: dict | None = None) -> st
 
         stat = a.get("stat") if isinstance(a, dict) else None
         check_obj = a.get("check") if isinstance(a, dict) else None
-        tier = getattr(check_obj, "tier", None) if check_obj else (check_obj.get("tier") if isinstance(check_obj, dict) else "success")
-        chance = getattr(check_obj, "chance", 100) if check_obj else (check_obj.get("chance", 100) if isinstance(check_obj, dict) else 100)
+        if isinstance(check_obj, dict):
+            raw_tier = check_obj.get("tier") or check_obj.get("result_tier")
+            if raw_tier is None and check_obj.get("succeeded") is not None:
+                raw_tier = "success" if check_obj.get("succeeded") else "fail"
+            chance = check_obj.get("chance", 100)
+        elif check_obj is not None:
+            raw_tier = getattr(check_obj, "tier", None) or getattr(check_obj, "result_tier", None)
+            if raw_tier is None and getattr(check_obj, "succeeded", None) is not None:
+                raw_tier = "success" if getattr(check_obj, "succeeded") else "fail"
+            chance = getattr(check_obj, "chance", 100)
+        else:
+            raw_tier = "success"
+            chance = 100
+
+        norm_tier = str(raw_tier or "success").strip().lower().replace("-", "_").replace(" ", "_")
+        if norm_tier in ("partial_success", "pyrrhic_success", "mixed_success"):
+            tier = "partial_success"
+        elif norm_tier in ("crit_fail", "critical_failure", "critical_fail"):
+            tier = "crit_fail"
+        elif norm_tier in ("fail", "failure"):
+            tier = "fail"
+        elif norm_tier in ("crit_success", "critical_success"):
+            tier = "crit_success"
+        else:
+            tier = norm_tier
+
+        c_name_act = (a.get("char") or {}).get("name") if isinstance(a.get("char"), dict) and (a.get("char") or {}).get("name") else "the protagonist"
 
         if stat in ("NONE", "FREE") or check_obj is None or (chance == 100 and tier == "success"):
             tier_directive = "Free Action / Standard Choice (Clean execution, no roll check needed)"
+
+        elif tier == "partial_success":
+            if _is_social_or_non_combat_action(a, session):
+                tier_directive = (
+                    "Pyrrhic Success (FAIL FORWARD: The character achieves the immediate goal, but at a real social, time, or composure cost — never block progress). "
+                    "Follow any [OUTCOME & FRICTION] directive qualitatively in `@@OUTCOME` without inflicting physical injury or writing numeric digits or stat tags."
+                )
+            else:
+                tier_directive = (
+                    "Pyrrhic Success (FAIL FORWARD: The character achieves the immediate goal at a tangible cost such as a minor scrape, mana strain, suspicion rise, or time delay — never block progress). "
+                    "Follow any [OUTCOME & FRICTION] directive qualitatively in `@@OUTCOME` (server deducts any unified hazard or strain cost automatically; never write numeric digits or stat tags)."
+                )
 
         elif tier == "crit_fail":
 
@@ -379,19 +428,10 @@ def _build_player_actions_text(actions: list, session: dict | None = None) -> st
                     f"Express failure through sharp conversational awkwardness, NPC suspicion or walking away, clue complications, or social friction in `@@OUTCOME` (affinity/reputation changes are resolved server-side; never output JSON fields)."
                 )
             else:
-                from mechanics.system.skill_check import calculate_hazard_damage
-
-                req = getattr(a["check"], "requirement", 10)
-
-                hazard_dmg = calculate_hazard_damage(req, tier, a["char"].get("max_hp", 100))
-
                 tier_directive = (
-
-                    f"Critical Failure (FAIL FORWARD: Catastrophic disaster, major trap trigger, or sudden ambush that flips scene stakes). "
-
-                    f"[MANDATORY HAZARD MATH]: If a physical trap or hazard hits {a['char']['name']}, it MUST deal exactly {hazard_dmg} damage! "
-                    f"(Server applies this HP loss automatically; depict the physical impact qualitatively in `@@OUTCOME` without writing numeric digits in prose.)"
-
+                    "Critical Failure (FAIL FORWARD: Catastrophic disaster, major trap trigger, or sudden ambush that flips scene stakes). "
+                    f"[HAZARD CONSEQUENCE]: If a physical hazard or mishap strikes {c_name_act}, the server deducts the severe trauma automatically; "
+                    "depict the physical impact qualitatively in `@@OUTCOME` without writing numeric digits or stat tags."
                 )
 
         elif tier == "fail":
@@ -403,19 +443,10 @@ def _build_player_actions_text(actions: list, session: dict | None = None) -> st
                     f"Express failure through conversational awkwardness, defensive NPC reactions, clue ambiguity, or social friction in `@@OUTCOME` (affinity deltas are resolved server-side; never output JSON fields)."
                 )
             else:
-                from mechanics.system.skill_check import calculate_hazard_damage
-
-                req = getattr(a["check"], "requirement", 10)
-
-                hazard_dmg = calculate_hazard_damage(req, tier, a["char"].get("max_hp", 100))
-
                 tier_directive = (
-
-                    f"Failure (FAIL FORWARD: Suffer a complication, escalation, or success-at-a-cost; keep momentum moving!). "
-
-                    f"[MANDATORY HAZARD MATH]: If a physical trap or hazard hits {a['char']['name']}, it MUST deal exactly {hazard_dmg} damage! "
-                    f"(Server applies this HP loss automatically; depict the physical impact qualitatively in `@@OUTCOME` without writing numeric digits in prose.)"
-
+                    "Failure (FAIL FORWARD: Suffer a complication, escalation, or success-at-a-cost; keep momentum moving!). "
+                    f"[HAZARD CONSEQUENCE]: If a physical hazard or mishap strikes {c_name_act}, the server deducts the sharp injury automatically; "
+                    "depict the physical impact qualitatively in `@@OUTCOME` without writing numeric digits or stat tags."
                 )
 
         elif tier == "crit_success":
@@ -448,14 +479,14 @@ def _build_player_actions_text(actions: list, session: dict | None = None) -> st
 
                 f"    - Luck ({luk_val}): Directly controls item quality and rare bonus finds (e.g. pristine condition gear, rare materials, bonus coin pouches, magical/tech accessories).\n"
 
-                f"    - Depict the scavenged discoveries vividly in `@@OUTCOME` (loot items and currency are granted server-side; never output JSON fields or internal tags)."
+                f"    - Depict the scavenged discoveries clearly in the active narrative style in `@@OUTCOME` (loot items and currency are granted server-side; never output JSON fields or internal tags)."
 
             )
 
 
 
-        check_obj = a.get("check")
-        chance_note = f" (success chance was {check_obj.chance}%)" if check_obj and hasattr(check_obj, "chance") else ""
+        has_chance = (isinstance(check_obj, dict) and check_obj.get("chance") is not None) or (check_obj is not None and hasattr(check_obj, "chance"))
+        chance_note = f" (success chance was {chance}%)" if has_chance else ""
         c_name = a["char"]["name"] if isinstance(a.get("char"), dict) and a["char"].get("name") else "You"
         scen_for_act = str((session.get("scenario") if isinstance(session, dict) else None) or "fantasy")
         is_recruit_act = (

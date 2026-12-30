@@ -5,13 +5,336 @@ Belongs here: dual-axis balanced pricing, charisma/haggle/faction discounts, res
 from __future__ import annotations
 
 import json
+import threading
 from typing import Any, Dict, Mapping, Optional, Sequence, Tuple
 
 import db
 from content import scenario_data
-from llm_client import call_llm_json
 
 from .folklore_stock import _apply_world_event_shop_multiplier
+
+SCHOOL_MART_STUDENT_DISCOUNT_PCT = 20
+ONLINE_GENERAL_DELIVERY_MULT = 1.20
+_HAGGLE_RNG_LOCK = threading.Lock()
+
+CURSED_RELIC_FENCE_ARCHETYPES: frozenset[str] = frozenset({
+    "black_market", "smuggler", "syndicate_fence", "cult_apotheca", "spirit_curio",
+    "bazaar_ghoul_curio_stall", "crossroads_bazaar_merchant", "kitsune_spirit_merchant", "bunian_pusaka_merchant",
+})
+_CURSED_RELIC_FENCE_FACTIONS: frozenset[str] = frozenset({"clandestine_faction", "cult_faction"})
+
+_SPECIALIST_WEAPON_ARCHETYPES: frozenset[str] = frozenset({"weapon_merchant", "black_market", "bazaar_empu_pusaka_stall", "bunian_pusaka_merchant"})
+_SPECIALIST_ARMOR_ARCHETYPES: frozenset[str] = frozenset({"armor_merchant", "black_market", "ranger_station_outfitter"})
+_SPECIALIST_CLOTHES_ARCHETYPES: frozenset[str] = frozenset({"clothes_merchant", "brand_clothes_merchant", "adult_store_merchant", "bazaar_songket_silk_stall"})
+_SPECIALIST_GIFT_ARCHETYPES: frozenset[str] = frozenset({"accessories_merchant", "gift_merchant", "bazaar_kagura_mask_stall", "bazaar_ghoul_curio_stall", "night_market_merchant"})
+_SPECIALIST_CONSUMABLE_ARCHETYPES: frozenset[str] = frozenset({"potion_merchant", "food_merchant", "cafe_merchant", "restaurant_merchant", "tavern_merchant", "convenience_merchant", "bazaar_foxfire_tea_stall", "bazaar_cempaka_kuih_stall"})
+_SPECIALIST_ARCANE_ARCHETYPES: frozenset[str] = frozenset({"spellbook_merchant", "magic_merchant", "kitsune_spirit_merchant", "bazaar_inari_ofuda_stall", "crossroads_bazaar_merchant"})
+
+_ITEM_TYPE_ALIASES: dict[str, str] = {
+    "weapon": "main weapon", "headwear": "head", "facewear": "face", "eyewear": "face",
+    "mask": "face", "top": "outer top", "outerwear": "outer top", "tactical": "consumable",
+}
+
+_CRAFT_BUYER_GROUPS: tuple[tuple[str, frozenset[str], frozenset[str], tuple[str, ...], dict[str, str]], ...] = (
+    ("weapon", frozenset({"main weapon", "off-hand weapon", "shield"}), _SPECIALIST_WEAPON_ARCHETYPES, ("weapon", "smith", "armory", "forge", "pusaka"), {
+        "en": "Weaponsmith pays +20%", "pl": "Płatnerz / Kowal płaci +20%", "ms": "Tukang Senjata bayar +20%",
+        "de": "Waffenschmied zahlt +20%", "zh": "武器匠收购价 +20%",
+    }),
+    ("armor", frozenset({"armor", "head", "face", "gloves", "shoes", "shield"}), _SPECIALIST_ARMOR_ARCHETYPES, ("armor", "armory", "outfitter", "aegis", "shield"), {
+        "en": "Armorer pays +20%", "pl": "Zbrojmistrz płaci +20%", "ms": "Pembuat Perisai bayar +20%",
+        "de": "Rüstungsschmied zahlt +20%", "zh": "防具商收购价 +20%",
+    }),
+    ("clothes", frozenset({"outer top", "inner top", "bottom", "clothing", "bra", "underwear", "lingerie"}), _SPECIALIST_CLOTHES_ARCHETYPES, ("cloth", "boutique", "tailor", "apparel", "silk", "fashion", "songket"), {
+        "en": "Clothier / Boutique pays +20%", "pl": "Krawiec / Butik płaci +20%", "ms": "Butik Pakaian bayar +20%",
+        "de": "Schneider / Boutique zahlt +20%", "zh": "服饰店收购价 +20%",
+    }),
+    ("gifts", frozenset({"accessory", "gift", "novelty"}), _SPECIALIST_GIFT_ARCHETYPES, ("accessor", "gift", "curio", "bijoux", "mask", "trinket", "souvenir"), {
+        "en": "Gift / Curio Shop pays +20%", "pl": "Sklep z prezentami / osobliwościami płaci +20%", "ms": "Kedai Cenderahati / Kurio bayar +20%",
+        "de": "Geschenk- / Kuriositätenladen zahlt +20%", "zh": "礼品/奇物店收购价 +20%",
+    }),
+    ("consumable", frozenset({"potion", "remedy", "elixir", "coating", "throwable", "food", "drink", "consumable"}), _SPECIALIST_CONSUMABLE_ARCHETYPES, ("apothecary", "alchemist", "potion", "bakery", "cafe", "restaurant", "tavern", "tea", "kuih", "konbini", "convenience"), {
+        "en": "Apothecary / Provisioner pays +20%", "pl": "Aptekarz / Zaopatrzeniowiec płaci +20%", "ms": "Apotek / Kedai Makan bayar +20%",
+        "de": "Apotheker / Proviantladen zahlt +20%", "zh": "药剂/补给店收购价 +20%",
+    }),
+    ("arcane", frozenset({"spellbook"}), _SPECIALIST_ARCANE_ARCHETYPES, ("scribe", "magic", "arcane", "ofuda", "kitsune", "mystic"), {
+        "en": "Arcane Scribe / Mystic Shop pays +20%", "pl": "Skryba / Sklep mistyczny płaci +20%", "ms": "Penulis Arkana / Kedai Mistik bayar +20%",
+        "de": "Arkaner Schreiber / Mystikladen zahlt +20%", "zh": "奥术抄写师/神秘商店收购价 +20%",
+    }),
+)
+
+_CURSED_RELIC_REFUSAL_MSGS: dict[str, str] = {
+    "en": "Ordinary shops refuse unpurified cursed relics. Purify it at a Workshop or Shrine, or fence it at a Black Market, Cult, or Spirit Curio stall.",
+    "pl": "Zwykłe sklepy odmawiają skupu nieoczyszczonych przeklętych reliktów. Oczyść go w warsztacie lub świątyni albo sprzedaj na czarnym rynku, w kulcie lub na stoisku duchowych osobliwości.",
+    "ms": "Kedai biasa menolak relik terkutuk yang belum disucikan. Sucikan di Bengkel atau Tokong, atau jual di Pasaran Gelap, Kultus, atau gerai Kurio Roh.",
+    "de": "Normale Läden lehnen ungereinigte verfluchte Relikte ab. Reinige es in einer Werkstatt oder an einem Schrein oder verkaufe es auf dem Schwarzmarkt, bei einem Kult oder an einem Geist-Kuriositätenstand.",
+    "zh": "普通商店拒收未净化的诅咒遗物。请前往工坊或神龛净化，或在黑市、教团或灵异奇物摊出手。",
+}
+
+_HAGGLE_MESSAGES: dict[str, dict[str, str]] = {
+    "blocked_locked": {"en": "The merchant already gave their final offer for today.", "pl": "Kupiec podał już dziś swoją ostateczną ofertę.", "ms": "Pedagang sudah memberi tawaran terakhir untuk hari ini.", "de": "Der Händler hat sein letztes Angebot für heute bereits abgegeben.", "zh": "商人今天已经给出了最终报价。"},
+    "blocked_exhausted": {"en": "No haggle attempts remain for today.", "pl": "Nie masz już dziś prób targowania.", "ms": "Tiada percubaan tawar-menawar yang tinggal hari ini.", "de": "Für heute sind keine Feilschversuche mehr übrig.", "zh": "今天的议价次数已用完。"},
+    "crit_success": {"en": "{name} drives a masterwork bargain! Discount rose to -{disc}% (+5 Patronage).", "pl": "{name} dobija świetnego targu! Rabat wzrósł do -{disc}% (+5 Patronatu).", "ms": "{name} berjaya tawar-menawar dengan hebat! Diskaun naik ke -{disc}% (+5 Patronage).", "de": "{name} handelt meisterhaft! Rabatt auf -{disc}% erhöht (+5 Kundschaft).", "zh": "{name}议价大获成功！折扣提升至 -{disc}%（声望 +5）。"},
+    "success": {"en": "{name} haggles skillfully! Discount rose to -{disc}% (+3 Patronage).", "pl": "{name} zręcznie się targuje! Rabat wzrósł do -{disc}% (+3 Patronatu).", "ms": "{name} tawar-menawar dengan cekap! Diskaun naik ke -{disc}% (+3 Patronage).", "de": "{name} feilscht geschickt! Rabatt auf -{disc}% erhöht (+3 Kundschaft).", "zh": "{name}成功压低了价格！折扣提升至 -{disc}%（声望 +3）。"},
+    "partial_success": {"en": "{name} edges out -{disc}%, but the merchant calls it the final offer for today.", "pl": "{name} wywalczył -{disc}%, ale kupiec uznaje to za ostateczną ofertę na dziś.", "ms": "{name} memperoleh -{disc}%, tetapi pedagang menganggapnya tawaran terakhir hari ini.", "de": "{name} erzielt -{disc}%, doch der Händler nennt es das letzte Angebot für heute.", "zh": "{name}争到了 -{disc}% 折扣，但商人表示这是今天的最终报价。"},
+    "fail": {"en": "{name}'s haggling falls flat. Prices stay unchanged.", "pl": "Targowanie {name} nie przyniosło efektu. Ceny bez zmian.", "ms": "Tawar-menawar {name} tidak berjaya. Harga kekal sama.", "de": "{name}s Feilschen scheitert. Die Preise bleiben unverändert.", "zh": "{name}的议价未能奏效，价格保持不变。"},
+    "crit_fail": {"en": "{name} offends the merchant! Haggling is locked for today (-2 Patronage).", "pl": "{name} uraził kupca! Targowanie zablokowane do jutra (-2 Patronatu).", "ms": "{name} menyinggung pedagang! Tawar-menawar dikunci hari ini (-2 Patronage).", "de": "{name} verärgert den Händler! Feilschen für heute gesperrt (-2 Kundschaft).", "zh": "{name}惹怒了商人！今日议价已锁定（声望 -2）。"},
+}
+
+
+def _norm_lang(lang: str) -> str:
+    low = str(lang or "en").strip().lower()
+    return low if low in ("en", "pl", "ms", "de", "zh") else "en"
+
+
+def _norm_item_type_for_specialty(item: Mapping[str, Any]) -> str:
+    meta = item.get("metadata") if isinstance(item.get("metadata"), Mapping) else {}
+    raw = str(item.get("item_type") or meta.get("item_type") or "").strip().lower()
+    return _ITEM_TYPE_ALIASES.get(raw, raw)
+
+
+def _is_enchanted_or_relic_item(item: Mapping[str, Any]) -> bool:
+    meta = item.get("metadata") if isinstance(item.get("metadata"), Mapping) else {}
+    e_tier = str(item.get("enchantment_tier") or meta.get("enchantment_tier") or "").strip().lower()
+    if e_tier in ("minor", "major", "mythic"):
+        return True
+    return bool(
+        item.get("is_cursed_relic")
+        or item.get("is_purified_relic")
+        or meta.get("is_cursed_relic")
+        or meta.get("is_purified_relic")
+        or meta.get("relic_gear_profile")
+        or meta.get("codex_id")
+    )
+
+
+def _is_unpurified_cursed_relic(item: Mapping[str, Any]) -> bool:
+    from mechanics.items.envelope import extract_item_envelope
+
+    meta = extract_item_envelope(
+        item,
+        prefixes=("[ITEM_JSON]", "[GEAR_JSON]", "[SPELLBOOK_JSON]"),
+        merge_effect_and_metadata=True,
+        normalize=False,
+    )
+    has_top_flag = "is_cursed_relic" in item and item["is_cursed_relic"] is not None
+    is_cursed_flag = bool(item["is_cursed_relic"]) if has_top_flag else bool(meta.get("is_cursed_relic"))
+    is_purified = bool(item.get("is_purified_relic") or meta.get("is_purified_relic"))
+    top_drawback = bool(item.get("cursed_drawback") or item.get("anomalous_curse"))
+    meta_drawback = bool(meta.get("cursed_drawback") or meta.get("anomalous_curse"))
+    if is_purified and not is_cursed_flag and not top_drawback:
+        return False
+    return is_cursed_flag or top_drawback or meta_drawback
+
+
+def is_cursed_relic_fence(
+    vendor_archetypes: Sequence[str],
+    *,
+    faction_archetype: str = "",
+) -> bool:
+    """Return True if a vendor accepts unpurified cursed relics."""
+    fac_low = str(faction_archetype or "").strip().lower()
+    if fac_low in _CURSED_RELIC_FENCE_FACTIONS:
+        return True
+    for arch in vendor_archetypes or ():
+        if str(arch or "").strip().lower() in CURSED_RELIC_FENCE_ARCHETYPES:
+            return True
+    return False
+
+
+def is_specialist_buyer(
+    vendor_archetypes: Sequence[str],
+    item: Mapping[str, Any],
+) -> bool:
+    """Return True when any vendor archetype matches the item's +20% specialist resale category."""
+    if not vendor_archetypes or not isinstance(item, Mapping):
+        return False
+    v_set = {str(a or "").strip().lower() for a in vendor_archetypes if str(a or "").strip()}
+    if not v_set:
+        return False
+    itype = _norm_item_type_for_specialty(item)
+    is_relic = _is_enchanted_or_relic_item(item)
+    for group_key, item_types, buyer_archs, _kws, _labels in _CRAFT_BUYER_GROUPS:
+        if itype in item_types or (group_key == "arcane" and is_relic):
+            if v_set & buyer_archs:
+                return True
+    return False
+
+
+def resolve_best_buyer_hint(
+    item: Mapping[str, Any],
+    nearby_shops: Sequence[Mapping[str, Any]],
+    *,
+    lang: str = "en",
+) -> Optional[Dict[str, str]]:
+    """Return a Fog-of-War-safe +20% specialist buyer hint naming an open discovered sibling shop if any."""
+    if not isinstance(item, Mapping):
+        return None
+    itype = _norm_item_type_for_specialty(item)
+    is_relic = _is_enchanted_or_relic_item(item)
+    matched_group = None
+    for group in _CRAFT_BUYER_GROUPS:
+        group_key, item_types, _buyer_archs, _kws, _labels = group
+        if itype in item_types or (group_key == "arcane" and is_relic):
+            matched_group = group
+            break
+    if matched_group is None:
+        return None
+    _gk, _itypes, buyer_archs, craft_kws, labels = matched_group
+    lang_key = _norm_lang(lang)
+    hint: Dict[str, str] = {"preferred_craft_label": labels[lang_key]}
+
+    for shop in nearby_shops or ():
+        if not isinstance(shop, Mapping):
+            continue
+        if (
+            not shop.get("is_open")
+            or shop.get("is_hidden") in (1, True)
+            or shop.get("is_discovered") in (0, False)
+            or shop.get("discovered") is False
+        ):
+            continue
+        shop_name = str(shop.get("name") or "").strip()
+        if not shop_name:
+            continue
+        s_archs: set[str] = set()
+        raw_mts = shop.get("merchant_types")
+        if isinstance(raw_mts, Sequence) and not isinstance(raw_mts, (str, bytes)):
+            s_archs.update(str(m or "").strip().lower() for m in raw_mts if str(m or "").strip())
+        if shop.get("merchant_type"):
+            s_archs.add(str(shop["merchant_type"]).strip().lower())
+        text_blob = f"{shop.get('specialty_label') or ''} {shop_name}".lower()
+        if (s_archs & buyer_archs) or any(kw in text_blob for kw in craft_kws):
+            hint["nearby_open_shop_name"] = shop_name
+            break
+    return hint
+
+
+def resolve_pyrrhic_haggle(
+    char: Mapping[str, Any] | None,
+    *,
+    haggle_attempts: int = 0,
+    current_discount_pct: int = 0,
+    haggle_locked_today: bool = False,
+    equipped_items: Sequence[Any] | None = None,
+    check_mode: str = "off",
+    rng: Any = None,
+    lang: str = "en",
+) -> Dict[str, Any]:
+    """Run the 5-tier Pyrrhic fail-forward haggle check via `skill_check.resolve_check`.
+
+    `rng` is strictly for single-threaded deterministic test injection only; production
+    callers must pass `rng=None` so no lock or mutation of `skill_check.random` occurs.
+    """
+    from mechanics.attributes import evaluate_attribute_passives
+    from mechanics.combat.attributes import compute_effective_special_modifiers
+    from mechanics.system import skill_check
+
+    attempts = max(0, int(haggle_attempts or 0))
+    cur_disc = max(0, min(30, int(current_discount_pct or 0)))
+    lang_key = _norm_lang(lang)
+    char_d = dict(char) if isinstance(char, Mapping) else {}
+    char_name = str(char_d.get("name") or "You").strip() or "You"
+
+    if haggle_locked_today or attempts >= 3:
+        reason = "locked_today" if haggle_locked_today else "attempts_exhausted"
+        msg_key = "blocked_locked" if haggle_locked_today else "blocked_exhausted"
+        return {
+            "blocked": True,
+            "reason": reason,
+            "outcome_tier": "blocked",
+            "haggle_succeeded": False,
+            "pyrrhic": False,
+            "haggle_attempts": attempts,
+            "haggle_attempts_left": 0 if haggle_locked_today else max(0, 3 - attempts),
+            "haggle_discount_pct": cur_disc,
+            "haggle_locked_today": bool(haggle_locked_today),
+            "patronage_delta": 0,
+            "check": None,
+            "message": _HAGGLE_MESSAGES[msg_key][lang_key],
+        }
+
+    requirement = 4 + attempts * 2
+    eq_items = [dict(v) for v in (equipped_items or ()) if isinstance(v, Mapping)]
+    spec = compute_effective_special_modifiers(char_d, eq_items)
+    eff_stats = spec.get("effective") or {}
+    base_stats = char_d.get("_base_stats") if isinstance(char_d.get("_base_stats"), Mapping) else (spec.get("base") or {})
+    passives = evaluate_attribute_passives(eff_stats, base_stats, actor_role="player", is_non_combat=True)
+    barter_edge = int((passives.get("check_edges") or {}).get("barter", 0) or 0)
+    nc_mods = passives.get("non_combat_mods") or {}
+    eff_cha = max(1, int(eff_stats.get("CHA", char_d.get("cha", char_d.get("CHA", 1))) or 1)) + barter_edge
+    eff_luk = max(1, int(eff_stats.get("LUK", char_d.get("luk", char_d.get("LUK", 1))) or 1))
+
+    def _run_check() -> Any:
+        return skill_check.resolve_check(
+            eff_cha,
+            requirement,
+            eff_luk,
+            check_mode=check_mode,
+            allow_pyrrhic=True,
+            zero_crit_fail_at_50=bool(nc_mods.get("zero_crit_fail_at_50_pct_odds")),
+            crit_fail_soften_chance=float(nc_mods.get("non_combat_crit_fail_soften", 0.0) or 0.0),
+        )
+
+    check: Any = None
+    if rng is None:
+        check = _run_check()
+    else:
+        with _HAGGLE_RNG_LOCK:
+            prev_random = skill_check.random
+            skill_check.random = rng
+            try:
+                check = _run_check()
+            finally:
+                skill_check.random = prev_random
+
+    new_attempts = attempts + 1
+    tier = str(check.tier or "fail").lower()
+    if tier == "crit_success":
+        new_disc = min(30, cur_disc + 15)
+        patronage_delta = 5
+        new_locked = False
+        succeeded = True
+        pyrrhic = False
+    elif tier == "success":
+        new_disc = min(30, cur_disc + 10)
+        patronage_delta = 3
+        new_locked = False
+        succeeded = True
+        pyrrhic = False
+    elif tier == "partial_success":
+        new_disc = min(30, cur_disc + 5)
+        patronage_delta = 0
+        new_locked = True
+        succeeded = True
+        pyrrhic = True
+    elif tier == "crit_fail":
+        new_disc = cur_disc
+        patronage_delta = -2
+        new_locked = True
+        succeeded = False
+        pyrrhic = False
+    else:
+        tier = "fail"
+        new_disc = cur_disc
+        patronage_delta = 0
+        new_locked = False
+        succeeded = False
+        pyrrhic = False
+
+    return {
+        "blocked": False,
+        "reason": "",
+        "outcome_tier": tier,
+        "haggle_succeeded": succeeded,
+        "pyrrhic": pyrrhic,
+        "haggle_attempts": new_attempts,
+        "haggle_attempts_left": 0 if new_locked else max(0, 3 - new_attempts),
+        "haggle_discount_pct": new_disc,
+        "haggle_locked_today": new_locked,
+        "patronage_delta": patronage_delta,
+        "check": check,
+        "message": _HAGGLE_MESSAGES[tier][lang_key].format(name=char_name, disc=new_disc),
+    }
 
 
 def stamp_discounted_purchase_metadata(
@@ -189,8 +512,9 @@ def get_anomalous_shop_faction_context(
     shop_arch = qm_arch or None
     if not shop_arch and isinstance(merch_state, dict) and merch_state.get("is_faction_quartermaster") and merch_state.get("quartermaster_faction_arch"):
         # If player opened a Quartermaster catalogue explicitly, honor its faction archetype
+        active_vk = str(merch_state.get("active_vendor_key") or "")
         active_sk = str(merch_state.get("active_store_key") or "")
-        if active_sk.startswith("faction_"):
+        if active_vk.startswith(("faction:", "faction_")) or active_sk.startswith(("faction:", "faction_")):
             shop_arch = str(merch_state.get("quartermaster_faction_arch")).strip().lower()
 
     priv1_hq_name = ""
@@ -521,35 +845,58 @@ def compute_item_resale_payout(
     session: Optional[Dict[str, Any]],
     char: Optional[Dict[str, Any]],
     llm_base_val: Optional[int] = None,
-) -> Tuple[int, str]:
+    *,
+    vendor_archetypes: Sequence[str] = (),
+    patronage_sell_bonus_pct: int = 0,
+    faction_archetype: str = "",
+    lang: str = "en",
+    return_meta: bool = False,
+) -> Tuple[int, str] | Tuple[int, str, Dict[str, Any]]:
     """
-    Deterministic single source of truth for player item resale eligibility and payout
-    for the FastAPI REST API.
+    Deterministic single source of truth for player item resale eligibility and payout.
 
-    Returns `(sell_price, rejection_reason)`:
-    - `rejection_reason != ""` means the item cannot be sold (`equipped`, `is_key_item`, `is_digital_item`).
-    - `rejection_reason == ""` means the item is eligible; `sell_price` may be `0` (e.g., Monastic Shrine grants).
+    Returns `(sell_price, rejection_reason)` by default (`return_meta=False`), or
+    `(sell_price, rejection_reason, meta)` when `return_meta=True`.
     """
+    def _reject(reason: str, code: str) -> Tuple[int, str] | Tuple[int, str, Dict[str, Any]]:
+        if return_meta:
+            return 0, reason, {
+                "is_specialist": False,
+                "specialty_bonus_applied": False,
+                "anti_arbitrage_capped": False,
+                "patronage_sell_bonus_pct": max(0, int(patronage_sell_bonus_pct or 0)),
+                "syndicate_fence_applied": False,
+                "rejection_code": code,
+                "best_buyer_hint": None,
+            }
+        return 0, reason
+
     if not item or not isinstance(item, dict):
-        return 0, "Item not found in inventory"
+        return _reject("Item not found in inventory", "not_found")
     if item.get("equipped"):
-        return 0, "Unequip this item before selling it"
+        return _reject("Unequip this item before selling it", "equipped")
     if item.get("is_quest_locked"):
-        return 0, "Quest-locked items cannot be sold"
+        return _reject("Quest-locked items cannot be sold", "quest_locked")
     if item.get("is_pact_locked"):
-        return 0, "Pact-bound items cannot be sold"
+        return _reject("Pact-bound items cannot be sold", "pact_locked")
 
-    from mechanics.items import is_key_item, is_digital_item, parse_item_tier
+    from mechanics.items import is_digital_item, is_key_item, parse_item_tier
 
     if is_key_item(item):
-        return 0, "Key narrative items cannot be sold"
+        return _reject("Key narrative items cannot be sold", "key_item")
     if is_digital_item(item):
-        return 0, "Digital items cannot be sold"
+        return _reject("Digital items cannot be sold", "digital_item")
+
+    if _is_unpurified_cursed_relic(item) and not is_cursed_relic_fence(
+        vendor_archetypes, faction_archetype=faction_archetype
+    ):
+        return _reject(_CURSED_RELIC_REFUSAL_MSGS[_norm_lang(lang)], "cursed_relic")
 
     sess = session if isinstance(session, dict) else {}
     scen_key = str(sess.get("scenario") or "fantasy")
     merchant = dict(sess.get("merchant") or {})
     discount_pct = compute_charisma_discount(char, merchant)
+    pat_bonus = max(0, int(patronage_sell_bonus_pct or 0))
 
     if llm_base_val is not None:
         base_val = max(2, int(llm_base_val))
@@ -566,14 +913,37 @@ def compute_item_resale_payout(
             ) // 3,
         )
 
-    sell_price = sell_bonus_price(base_val, discount_pct // 2)
+    sell_price = sell_bonus_price(base_val, (discount_pct // 2) + pat_bonus)
+    is_spec = is_specialist_buyer(vendor_archetypes, item)
+    specialty_bonus_applied = False
+    if is_spec:
+        sell_price = max(1, int(round(sell_price * 1.20)))
+        specialty_bonus_applied = True
+
+    syndicate_fence_applied = False
     paid_int, is_grant = _extract_purchase_price_and_grant(item)
     if not is_grant and paid_int is None and sess.get("id"):
         from mechanics.social.factions.factions_engine import faction_bonus_active, get_anomalous_faction_state
         f_state = get_anomalous_faction_state(int(sess["id"]))
         if faction_bonus_active("clandestine_faction", f_state):
             sell_price = max(1, int(round(sell_price * 1.40)))
+            syndicate_fence_applied = True
+
+    pre_cap = sell_price
     sell_price = compute_anomalous_resale_price(item, sell_price)
+    anti_arb_capped = sell_price < pre_cap
+
+    if return_meta:
+        meta = {
+            "is_specialist": is_spec,
+            "specialty_bonus_applied": specialty_bonus_applied,
+            "anti_arbitrage_capped": anti_arb_capped,
+            "patronage_sell_bonus_pct": pat_bonus,
+            "syndicate_fence_applied": syndicate_fence_applied,
+            "rejection_code": "",
+            "best_buyer_hint": None if is_spec else resolve_best_buyer_hint(item, (), lang=lang),
+        }
+        return sell_price, "", meta
     return sell_price, ""
 
 
@@ -765,60 +1135,52 @@ SELL_EVALUATION_SCHEMA = """{
   "prices": [{"name": "string, exact item name from the list given", "price": integer}]
 }"""
 
-SELL_EVALUATION_SYSTEM_PROMPT = """Evaluate items a player wants to sell. Gear has zero stats.
-Price items based on name/description flavor. Keep buy prices modest (merchants buy low).
+SELL_EVALUATION_SYSTEM_PROMPT = """Evaluate items a player wants to sell deterministically using balanced item pricing and modest merchant buy rates.
 Respond with ONLY a single valid JSON object matching the schema exactly, no prose or code fences."""
 
 
-async def evaluate_items_for_sale(items: list, session: Optional[Dict[str, Any]] = None) -> dict:
-    """Price items for player selling."""
+async def evaluate_items_for_sale(
+    items: list,
+    session: Optional[Dict[str, Any]] = None,
+    *,
+    vendor_archetypes: Sequence[str] = (),
+    patronage_sell_bonus_pct: int = 0,
+) -> dict:
+    """Deterministically price items for player selling with specialty, patronage, fence, and anti-arbitrage rules."""
     if not items:
         return {}
     fence_active = False
     sess = session if isinstance(session, dict) else {}
+    scen_key = str(sess.get("scenario") or "fantasy")
+    pat_bonus = max(0, int(patronage_sell_bonus_pct or 0))
     if sess.get("id"):
         from mechanics.social.factions.factions_engine import faction_bonus_active, get_anomalous_faction_state
         f_state = get_anomalous_faction_state(int(sess["id"]))
         fence_active = faction_bonus_active("clandestine_faction", f_state)
 
-    def _apply_syndicate_fence_and_clamp(item_obj: Any, base_sell: int) -> int:
-        amt = base_sell
-        if fence_active and isinstance(item_obj, dict):
+    from mechanics.items import parse_item_tier
+
+    prices: dict[str, int] = {}
+    for item_obj in items:
+        if not isinstance(item_obj, dict) or not item_obj.get("name"):
+            continue
+        t = parse_item_tier(item_obj)
+        p = calculate_balanced_price(
+            item_obj.get("item_type", "Item"),
+            item_obj.get("name", ""),
+            tier=t,
+            scen_key=scen_key,
+            metadata=item_obj.get("metadata"),
+        )
+        sell_p = sell_bonus_price(max(1, p // 3), pat_bonus)
+        if is_specialist_buyer(vendor_archetypes, item_obj):
+            sell_p = max(1, int(round(sell_p * 1.20)))
+        if fence_active:
             paid_int, is_grant = _extract_purchase_price_and_grant(item_obj)
             if not is_grant and paid_int is None:
-                amt = max(1, int(round(amt * 1.40)))
-        return compute_anomalous_resale_price(item_obj, amt) if isinstance(item_obj, dict) else amt
-
-    _is_llm_mocked = hasattr(call_llm_json, "_mock_name")
-    if not _is_llm_mocked:
-        from mechanics.items import parse_item_tier
-        prices = {}
-        for i in items:
-            t = parse_item_tier(i)
-            p = calculate_balanced_price(i.get("item_type", "Item"), i.get("name", ""), tier=t, metadata=i.get("metadata"))
-            sell_p = _apply_syndicate_fence_and_clamp(i, max(1, p // 3))
-            prices[str(i["name"])] = sell_p
-        return prices
-
-    lines = "\n".join(f"- {i['name']} ({i['item_type']}): {i['effect'] or ''}" for i in items)
-    user_prompt = (
-        f"Items for sale:\n{lines}\n\n"
-        f"Respond with JSON matching exactly this schema:\n{SELL_EVALUATION_SCHEMA}"
-    )
-    result = await call_llm_json(SELL_EVALUATION_SYSTEM_PROMPT, user_prompt, temperature=0.5, use_utility=True)
-    by_name = {str(i.get("name")): i for i in items if isinstance(i, dict) and i.get("name")}
-    prices = {}
-    for entry in result.get("prices", []) or []:
-        if not isinstance(entry, dict) or not entry.get("name"):
-            continue
-        try:
-            price = max(1, int(entry.get("price", 3)))
-        except (TypeError, ValueError):
-            price = 3
-        orig_it = by_name.get(str(entry["name"]))
-        if orig_it:
-            price = _apply_syndicate_fence_and_clamp(orig_it, price)
-        prices[str(entry["name"])] = price
+                sell_p = max(1, int(round(sell_p * 1.40)))
+        sell_p = compute_anomalous_resale_price(item_obj, sell_p)
+        prices[str(item_obj["name"])] = sell_p
     return prices
 
 
@@ -826,76 +1188,265 @@ def discounted_price(base_price: int, discount_pct: int) -> int:
     return max(1, round(base_price * (1 - discount_pct / 100)))
 
 
-def compute_combined_shop_multiplier(shop_ctx: Optional[Mapping[str, Any]] = None) -> float:
-    """Combine Faction x World-Event x Festival x Clerk multipliers, strictly clamped to [0.50, 2.00]."""
+def compute_combined_shop_multiplier(
+    shop_ctx: Optional[Mapping[str, Any]] = None,
+    *,
+    include_spirit_court: bool = True,
+) -> float:
+    """Combine Faction x World-Event x Festival x Clerk x Spirit Court multipliers, clamped to [0.50, 2.00]."""
     ctx = shop_ctx or {}
     raw_base = float(ctx.get("unclamped_price_multiplier", ctx.get("price_multiplier", 1.0)) or 1.0)
     fest_mult = float(ctx.get("festival_discount_multiplier", 1.0) or 1.0)
     clerk_mult = float(ctx.get("friend_clerk_multiplier", 1.0) or 1.0)
+    spirit_mult = float(ctx.get("spirit_court_multiplier", 1.0) or 1.0) if include_spirit_court else 1.0
     if raw_base <= 0.0:
         raw_base = 1.0
     if fest_mult <= 0.0:
         fest_mult = 1.0
     if clerk_mult <= 0.0:
         clerk_mult = 1.0
-    combined = raw_base * fest_mult * clerk_mult
+    if spirit_mult <= 0.0:
+        spirit_mult = 1.0
+    combined = raw_base * fest_mult * clerk_mult * spirit_mult
     return round(max(0.50, min(2.00, combined)), 4)
+
+
+def _cap_discount_breakdown(
+    components: Sequence[tuple[str, int]],
+    cap_pct: int = 40,
+) -> tuple[int, list[dict[str, Any]]]:
+    remaining = max(0, int(cap_pct))
+    total = 0
+    breakdown: list[dict[str, Any]] = []
+    for source, raw_pct in components:
+        val = max(0, int(raw_pct or 0))
+        if val <= 0 or remaining <= 0:
+            continue
+        applied = min(val, remaining)
+        breakdown.append({"source": source, "pct": applied})
+        total += applied
+        remaining -= applied
+    return total, breakdown
+
+
+def compute_shop_item_pricing_detail(
+    item: Dict[str, Any],
+    shop_ctx: Optional[Mapping[str, Any]] = None,
+    discount_pct: int = 0,
+    *,
+    cha_discount_pct: Optional[int] = None,
+    haggle_discount_pct: int = 0,
+    loyalty_discount_pct: int = 0,
+) -> Dict[str, Any]:
+    """Single source of truth for the 7-step merchant pricing stack and UI discount breakdown."""
+    ctx = shop_ctx or {}
+    base_price = max(1, int(item.get("price", 15) or 15)) if isinstance(item, dict) else 15
+    safe_disc = max(0, min(100, int(discount_pct or 0)))
+    hard_floor = max(1, int(round(base_price * 0.35)))
+    store_mode = str(ctx.get("store_mode") or "").strip().lower()
+    raw_delivery_mult = ctx.get("delivery_markup_mult")
+    is_school_mart = store_mode == "school_mart" or bool(ctx.get("is_school_mart"))
+    is_online_general = (
+        not is_school_mart
+        and (
+            store_mode == "online_general"
+            or bool(ctx.get("is_online_general"))
+            or (bool(ctx.get("is_phone_shop")) and store_mode != "school_mart")
+            or (raw_delivery_mult is not None and float(raw_delivery_mult or 1.0) > 1.0)
+        )
+    )
+
+    meta = item.get("metadata") if isinstance(item, dict) and isinstance(item.get("metadata"), Mapping) else {}
+    is_birthday_treat = bool(isinstance(item, dict) and (item.get("is_birthday_treat") or meta.get("is_birthday_treat")))
+    is_fest_limited = bool(isinstance(item, dict) and (item.get("festival_limited") or meta.get("festival_limited")))
+    is_perm = False
+    is_seasonal_ess = False
+    if isinstance(item, dict):
+        from mechanics.world.locations.spirit_realm.folklore_veil import is_folklore_permission_token_name
+
+        is_perm = bool(
+            item.get("is_permission_token")
+            or meta.get("is_permission_token")
+            or is_folklore_permission_token_name(str(item.get("name") or ""))
+        )
+        is_seasonal_ess = bool((item.get("seasonal_tag") or meta.get("seasonal_tag")) and not is_fest_limited)
+
+    # Step 1: Birthday Treat (0G early return)
+    if is_birthday_treat:
+        return {
+            "final_price": 0,
+            "applied_discount_pct": 0,
+            "discount_breakdown": [{"source": "birthday_treat", "pct": 100}],
+            "delivery_markup_pct": 0,
+            "is_protected_price": True,
+        }
+
+    # Step 2: Festival-Limited (exact base_price; no markup, no discount)
+    if is_fest_limited:
+        return {
+            "final_price": base_price,
+            "applied_discount_pct": 0,
+            "discount_breakdown": [],
+            "delivery_markup_pct": 0,
+            "is_protected_price": True,
+        }
+
+    # Step 3: Permission Token / Seasonal Essential (no shop multiplier, no online markup, no monastic 0G)
+    if is_perm or is_seasonal_ess:
+        if is_online_general:
+            return {
+                "final_price": base_price,
+                "applied_discount_pct": 0,
+                "discount_breakdown": [],
+                "delivery_markup_pct": 0,
+                "is_protected_price": True,
+            }
+        if cha_discount_pct is not None or haggle_discount_pct or loyalty_discount_pct:
+            step3_disc, step3_bd = _cap_discount_breakdown(
+                [("charisma", cha_discount_pct or 0), ("haggle", haggle_discount_pct), ("loyalty", loyalty_discount_pct)],
+                40,
+            )
+        else:
+            step3_disc, step3_bd = _cap_discount_breakdown([("discount", safe_disc)], 40)
+        final_p = max(hard_floor, discounted_price(base_price, step3_disc))
+        applied_pct = max(0, int(round((1.0 - (final_p / base_price)) * 100))) if final_p < base_price else 0
+        return {
+            "final_price": final_p,
+            "applied_discount_pct": applied_pct,
+            "discount_breakdown": step3_bd,
+            "delivery_markup_pct": 0,
+            "is_protected_price": final_p == base_price,
+        }
+
+    # Step 1b: Monastic 0G Grant (after protected catalog classes)
+    if ctx.get("is_monastic_free_shop"):
+        return {
+            "final_price": 0,
+            "applied_discount_pct": 0,
+            "discount_breakdown": [{"source": "monastic_grant", "pct": 100}],
+            "delivery_markup_pct": 0,
+            "is_protected_price": True,
+        }
+
+    # Step 4: Fixed-rate anomalous faction & vault early returns (no CHA/haggle/loyalty/event stacking)
+    if isinstance(item, dict) and item.get("is_vault_requisition"):
+        req_p = item.get("requisition_price")
+        final_p = max(1, int(req_p)) if req_p is not None else max(1, int(round(base_price * 0.50)))
+        fixed_pct = max(0, int(round((1.0 - (final_p / base_price)) * 100))) if final_p < base_price else 0
+        return {
+            "final_price": final_p,
+            "applied_discount_pct": 0,
+            "discount_breakdown": [{"source": "vault_requisition", "pct": fixed_pct}] if fixed_pct > 0 else [],
+            "delivery_markup_pct": 0,
+            "is_protected_price": True,
+        }
+    if ctx.get("is_public_discounted_shop"):
+        final_p = max(1, int(round(base_price * 0.50)))
+        return {
+            "final_price": final_p,
+            "applied_discount_pct": 0,
+            "discount_breakdown": [{"source": "public_agency", "pct": 50}],
+            "delivery_markup_pct": 0,
+            "is_protected_price": True,
+        }
+    if ctx.get("is_cult_discounted_shop"):
+        final_p = max(1, int(round(base_price * 0.85)))
+        return {
+            "final_price": final_p,
+            "applied_discount_pct": 0,
+            "discount_breakdown": [{"source": "cult_tithe", "pct": 15}],
+            "delivery_markup_pct": 0,
+            "is_protected_price": True,
+        }
+
+    # Step 5: online_general delivery branch (discount_pct=0, post-clamp 1.20x, festival fair <= 1.0 only)
+    if is_online_general:
+        delivery_mult = float(raw_delivery_mult if raw_delivery_mult is not None else ONLINE_GENERAL_DELIVERY_MULT)
+        if delivery_mult <= 0.0:
+            delivery_mult = ONLINE_GENERAL_DELIVERY_MULT
+        fest_only_mult = float(ctx.get("festival_discount_multiplier", 1.0) or 1.0)
+        if fest_only_mult <= 0.0 or fest_only_mult > 1.0:
+            fest_only_mult = 1.0
+        pre_delivery_mult = compute_combined_shop_multiplier(
+            {"festival_discount_multiplier": fest_only_mult}, include_spirit_court=False
+        )
+        eff_mult = round(pre_delivery_mult * delivery_mult, 4)
+        final_p = max(1, int(round(base_price * eff_mult)))
+        delivery_pct = max(0, int(round((delivery_mult - 1.0) * 100)))
+        applied_pct = max(0, int(round((1.0 - (final_p / base_price)) * 100))) if final_p < base_price else 0
+        return {
+            "final_price": final_p,
+            "applied_discount_pct": applied_pct,
+            "discount_breakdown": [],
+            "delivery_markup_pct": delivery_pct,
+            "is_protected_price": False,
+        }
+
+    # Step 6: school_mart branch (0% delivery markup, -20% student discount + CHA capped at 40%)
+    if is_school_mart:
+        student_pct = max(0, int(ctx.get("student_discount_pct", SCHOOL_MART_STUDENT_DISCOUNT_PCT) or 0))
+        if ctx.get("student_discount_applied") and cha_discount_pct is None:
+            total_disc_pct, breakdown = _cap_discount_breakdown([("student_bundle", safe_disc)], 40)
+        else:
+            cha_val = safe_disc if cha_discount_pct is None else max(0, int(cha_discount_pct or 0))
+            total_disc_pct, breakdown = _cap_discount_breakdown(
+                [("student", student_pct), ("charisma", cha_val)], 40
+            )
+        final_p = max(hard_floor, discounted_price(base_price, total_disc_pct))
+        applied_pct = max(0, int(round((1.0 - (final_p / base_price)) * 100))) if final_p < base_price else 0
+        return {
+            "final_price": final_p,
+            "applied_discount_pct": applied_pct,
+            "discount_breakdown": breakdown,
+            "delivery_markup_pct": 0,
+            "is_protected_price": False,
+        }
+
+    # Step 7: Standard / Physical / Spirit Court shops (unbaked Spirit Court guard prevents double-discount)
+    is_unbaked = bool(isinstance(item, dict) and (item.get("unbaked_pricing") or meta.get("unbaked_pricing")))
+    shop_mult = compute_combined_shop_multiplier(ctx, include_spirit_court=is_unbaked)
+    after_shop = max(1, int(round(base_price * shop_mult)))
+    if cha_discount_pct is not None or haggle_discount_pct or loyalty_discount_pct:
+        total_disc_pct, breakdown = _cap_discount_breakdown(
+            [
+                ("charisma", cha_discount_pct or 0),
+                ("haggle", haggle_discount_pct),
+                ("loyalty", loyalty_discount_pct),
+            ],
+            40,
+        )
+    else:
+        total_disc_pct, breakdown = _cap_discount_breakdown([("discount", safe_disc)], 40)
+    final_p = max(hard_floor, discounted_price(after_shop, total_disc_pct))
+    applied_pct = max(0, int(round((1.0 - (final_p / base_price)) * 100))) if final_p < base_price else 0
+    return {
+        "final_price": final_p,
+        "applied_discount_pct": applied_pct,
+        "discount_breakdown": breakdown,
+        "delivery_markup_pct": 0,
+        "is_protected_price": False,
+    }
 
 
 def compute_effective_shop_item_price(
     item: Dict[str, Any],
     shop_ctx: Optional[Dict[str, Any]] = None,
     discount_pct: int = 0,
+    *,
+    cha_discount_pct: Optional[int] = None,
+    haggle_discount_pct: int = 0,
+    loyalty_discount_pct: int = 0,
 ) -> int:
-    """Single source of truth for effective shop item purchase price in the Web API."""
-    ctx = shop_ctx or {}
-    base_price = max(1, int(item.get("price", 15) or 15)) if isinstance(item, dict) else 15
-    safe_disc = max(0, min(100, int(discount_pct or 0)))
-
-    is_perm = False
-    is_fest_limited = False
-    is_seasonal_ess = False
-    is_birthday_treat = False
-    if isinstance(item, dict):
-        from mechanics.world.locations.spirit_realm.folklore_veil import is_folklore_permission_token_name
-
-        meta = item.get("metadata") if isinstance(item.get("metadata"), Mapping) else {}
-        is_birthday_treat = bool(item.get("is_birthday_treat") or meta.get("is_birthday_treat"))
-        if is_birthday_treat:
-            return 0
-        is_perm = bool(
-            item.get("is_permission_token")
-            or meta.get("is_permission_token")
-            or is_folklore_permission_token_name(str(item.get("name") or ""))
-        )
-        is_fest_limited = bool(item.get("festival_limited") or meta.get("festival_limited"))
-        is_seasonal_ess = bool((item.get("seasonal_tag") or meta.get("seasonal_tag")) and not is_fest_limited)
-
-    # Protected catalog classes never receive shop-level multipliers or monastic 0G free grants.
-    if is_fest_limited:
-        return base_price
-    if is_perm or is_seasonal_ess:
-        after_disc = discounted_price(base_price, safe_disc)
-        hard_floor = max(1, int(round(base_price * 0.35)))
-        return max(hard_floor, after_disc)
-
-    if ctx.get("is_monastic_free_shop"):
-        return 0
-    if isinstance(item, dict) and item.get("is_vault_requisition"):
-        req_p = item.get("requisition_price")
-        if req_p is not None:
-            return max(1, int(req_p))
-        return max(1, int(round(base_price * 0.50)))
-    if ctx.get("is_public_discounted_shop"):
-        return max(1, int(round(base_price * 0.50)))
-    if ctx.get("is_cult_discounted_shop"):
-        return max(1, int(round(base_price * 0.85)))
-
-    shop_mult = compute_combined_shop_multiplier(ctx)
-    after_shop = max(1, int(round(base_price * shop_mult)))
-    after_disc = discounted_price(after_shop, safe_disc)
-    hard_floor = max(1, int(round(base_price * 0.35)))
-    return max(hard_floor, after_disc)
+    """Single source of truth for effective shop item purchase price."""
+    detail = compute_shop_item_pricing_detail(
+        item,
+        shop_ctx=shop_ctx,
+        discount_pct=discount_pct,
+        cha_discount_pct=cha_discount_pct,
+        haggle_discount_pct=haggle_discount_pct,
+        loyalty_discount_pct=loyalty_discount_pct,
+    )
+    return int(detail["final_price"])
 
 
 def sell_bonus_price(base_price: int, discount_pct: int) -> int:
