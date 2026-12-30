@@ -11,7 +11,10 @@ from content import scenario_data
 
 
 def reveal_hidden_node_from_rumor(session_id: int, node_id: str) -> bool:
-    """Marks a hidden spatial node as discovered in world_nodes.state_json when revealed by a grounded rumor (D19)."""
+    """DEPRECATED compatibility shim: marks a hidden spatial node discovered in world_nodes.state_json.
+
+    No longer called by `shop_generator.py`; retained strictly for legacy callers until route retirement.
+    """
     if not session_id or not node_id:
         return False
     nid_clean = str(node_id).strip()
@@ -49,10 +52,10 @@ def generate_grounded_merchant_rumors(
     scen_key: str = "fantasy",
     fallback_rumors: list | None = None,
 ) -> list[dict]:
-    """
-    Deterministically generates up to 3 merchant rumors grounded in active/available quests
-    or hidden world_nodes (D19). Ambient fallback rumors carry no linked_quest_id/linked_node_id
-    so they never pollute session_clues.
+    """DEPRECATED compatibility shim: live rumor generation is retired from `shop_generator.py`.
+
+    Retained strictly for legacy callers until `POST /api/merchant/rumor` is retired with HTTP 410 Gone.
+    Players converse directly with shopkeeper NPCs for rumors and leads.
     """
     rumor_entries: list[dict] = []
     seen_texts: set[str] = set()

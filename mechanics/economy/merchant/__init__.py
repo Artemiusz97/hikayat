@@ -12,11 +12,14 @@ from llm_client import call_llm_json
 from . import (
     catalog as _mod_catalog,
     folklore_stock as _mod_folklore_stock,
+    gift_catalog as _mod_gift_catalog,
     patronage as _mod_patronage,
     pricing_factions as _mod_pricing_factions,
     rumors_encounters as _mod_rumors_encounters,
+    shelves as _mod_shelves,
     shop_generator as _mod_shop_generator,
     spatial as _mod_spatial,
+    stock_builder as _mod_stock_builder,
 )
 from .catalog import (
     FOLKLORE_CATALOG_MERCHANT_TYPES,
@@ -42,6 +45,9 @@ from .folklore_stock import (
     _get_village_merchant_max_trust,
     _inject_folklore_permission_tokens_into_shop_stock,
 )
+from .gift_catalog import get_themed_gifts
+from .shelves import VENUE_TIER_BUDGETS, build_venue_shelf_stock
+from .stock_builder import annotate_shop_stock, compute_item_uid
 from .patronage import (
     BUYBACK_CAP_PER_CHARACTER,
     CLERK_AFFINITY_MULTIPLIER,
@@ -106,21 +112,27 @@ from .spatial import (
 _SUBMODULES = (
     _mod_catalog,
     _mod_folklore_stock,
+    _mod_gift_catalog,
     _mod_patronage,
     _mod_pricing_factions,
     _mod_rumors_encounters,
+    _mod_shelves,
     _mod_shop_generator,
     _mod_spatial,
+    _mod_stock_builder,
 )
 _SUBMODULE_NAMES = frozenset(
     {
         "catalog",
         "folklore_stock",
+        "gift_catalog",
         "patronage",
         "pricing_factions",
         "rumors_encounters",
+        "shelves",
         "shop_generator",
         "spatial",
+        "stock_builder",
     }
 )
 
@@ -149,6 +161,7 @@ __all__ = [
     "SELL_EVALUATION_SCHEMA",
     "SELL_EVALUATION_SYSTEM_PROMPT",
     "SPIRIT_COURT_MERCHANT_HOME_COURT",
+    "VENUE_TIER_BUDGETS",
     "VendorDescriptor",
     "_apply_anomalous_shop_overlays",
     "_apply_world_event_shop_multiplier",
@@ -157,10 +170,12 @@ __all__ = [
     "_generate_biased_equipment",
     "_get_village_merchant_max_trust",
     "_inject_folklore_permission_tokens_into_shop_stock",
+    "annotate_shop_stock",
     "apply_casualty_replacement_patronage_decay",
     "apply_merchant_encounter_result",
     "award_patronage_points",
     "build_festival_stall_store_entry",
+    "build_venue_shelf_stock",
     "calculate_balanced_price",
     "call_llm_json",
     "compute_anomalous_resale_price",
@@ -168,6 +183,7 @@ __all__ = [
     "compute_combined_shop_multiplier",
     "compute_effective_shop_item_price",
     "compute_item_resale_payout",
+    "compute_item_uid",
     "compute_patronage_state",
     "compute_shop_item_pricing_detail",
     "compute_trade_patronage_delta",
@@ -181,6 +197,7 @@ __all__ = [
     "get_anomalous_shop_faction_context",
     "get_or_create_merchant_catalogue",
     "get_store_key",
+    "get_themed_gifts",
     "get_total_buy_discount",
     "get_vendor_capabilities",
     "is_cursed_relic_fence",
