@@ -130,6 +130,22 @@ ENEMY_AFFIXES = {
     "Grounded": "Geerdet",
     "Hydro-Shielded": "Wassergeschirmt",
     "Tempest-Wreathed": "Sturmgewoben",
+    "Frostbitten": "Frostgezeichnet",
+    "Voltaic": "Voltaisch",
+    "Venom-Gorged": "Giftgetränkt",
+    "Umbral": "Schattenhaft",
+    "Sanctified": "Geheiligt",
+    "Mind-Warped": "Geistverzerrt",
+    "Cinder-Clad": "Glimmend",
+    "Aether-Bound": "Äthergebunden",
+    "Berserking": "Rasend",
+    "Armored-Plated": "Plattengepanzert",
+    "Regenerating": "Regenerierend",
+    "Thorns-Carapace": "Dornenpanzer",
+    "Siphoning": "Aussaugend",
+    "Iron-Willed": "Eiserner Wille",
+    "Chem-Frenzied": "Chem-Rasend",
+    "Tactician": "Taktiker",
 }
 
 REVERSE_ENEMY_AFFIXES = {v.lower(): k for k, v in ENEMY_AFFIXES.items()}
@@ -145,6 +161,7 @@ DIALOGUE_INIT_PREFIXES = (
 )
 
 SPEAK_WITH_COMPANION_TEMPLATE = "Sprich mit Gefährte: {name}"
+SPEAK_WITH_NPC_TEMPLATE = "Sprich mit {name}"
 
 MOVEMENT_PREFIXES = (
     "gehe zu ", "gehe nach ", "gehe durch ", "schreite durch ", "reise nach ", "reise zu ",

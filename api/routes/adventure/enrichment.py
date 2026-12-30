@@ -93,6 +93,282 @@ def _sanitize_enemy_telegraph_view(e_view: dict) -> None:
         e_view["telegraphed_skill"] = sanitized_tel
 
 
+def _clean_affinity_list(raw: Any) -> list[str]:
+    if not isinstance(raw, (list, tuple, set)):
+        return []
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        val = str(item or "").strip()
+        low = val.lower()
+        if not val or val == "?" or low in seen:
+            continue
+        seen.add(low)
+        out.append(val)
+    return out
+
+
+def _merge_affinity_lists(*sources: Any) -> list[str]:
+    out: list[str] = []
+    seen: set[str] = set()
+    for src in sources:
+        for val in _clean_affinity_list(src):
+            low = val.lower()
+            if low not in seen:
+                seen.add(low)
+                out.append(val)
+    return out
+
+
+def _resolve_localized_catalog_name(
+    entry: dict[str, Any] | None,
+    lang: str,
+    fallback: str = "",
+) -> str:
+    if isinstance(entry, dict):
+        locs = entry.get("locales") if isinstance(entry.get("locales"), dict) else {}
+        loc_entry = locs.get(lang) or locs.get("en")
+        if isinstance(loc_entry, dict) and loc_entry.get("name"):
+            return str(loc_entry["name"]).strip()
+        if entry.get("display_name"):
+            return str(entry["display_name"]).strip()
+    return str(fallback or "").strip()
+
+
+def _sanitize_enemy_hud_view(
+    raw_e: dict[str, Any],
+    *,
+    is_anom_hud: bool,
+    debug_reveal_all: bool,
+    show_enemy_intent: bool,
+    hud_lang: str,
+    bestiary_records: dict[str, dict[str, Any]],
+    orig_enemy_weak_map: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Applies unified all-scenario Fog-of-War sanitization and UI field projection without mutating raw DB dicts."""
+    from localization import translate_affix
+    from mechanics.enemies.bestiary import compute_bestiary_stage
+    from mechanics.enemies.catalog import get_role, get_species
+    from mechanics.enemies.equipment import build_carried_consumable_cues, build_visible_gear_summary
+    from mechanics.narrative.scene.choice_generator import extract_boss_overcast_telegraph
+
+    raw_nm = str(raw_e.get("name") or "").strip()
+    raw_w_clean = _clean_affinity_list(raw_e.get("weaknesses"))
+    raw_r_clean = _clean_affinity_list(raw_e.get("resistances"))
+    raw_i_clean = _clean_affinity_list(raw_e.get("immunities"))
+    hid_w = str(raw_e.get("hidden_weakness") or "").strip()
+    if raw_nm:
+        orig_w_map = list(raw_w_clean)
+        if hid_w and hid_w != "?" and hid_w.lower() not in {x.lower() for x in orig_w_map}:
+            orig_w_map.append(hid_w)
+        orig_enemy_weak_map[raw_nm] = {
+            "weaknesses": orig_w_map,
+            "resistances": list(raw_r_clean),
+            "immunities": list(raw_i_clean),
+        }
+
+    e_view = dict(raw_e)
+    if is_anom_hud:
+        from mechanics.combat.awakened_resonance import init_enemy_stability_profile
+        from mechanics.world.folklore.folklore_mechanics import get_enemy_tether_state
+
+        if int(e_view.get("hp", 1) or 0) > 0 and e_view.get("max_stability") is None:
+            init_enemy_stability_profile(e_view)
+        e_view["is_breached"] = bool(e_view.get("is_breached"))
+        e_view["breached_turns_left"] = int(e_view.get("breached_turns_left", 0) or 0)
+        ts = get_enemy_tether_state(e_view)
+        if ts:
+            is_sealed = bool(ts.get("sealed") or e_view.get("tether_sealed"))
+            e_view["tether_sealed"] = is_sealed
+            bp_rev = bool((e_view.get("anomaly_blueprint") or {}).get("dossier_revealed"))
+            if (
+                e_view.get("dossier_revealed")
+                or bp_rev
+                or e_view.get("tether_reformed_once")
+                or ts.get("reformed_once")
+                or is_sealed
+            ):
+                e_view["tether_vessel_name"] = str(ts.get("vessel_name") or "")
+
+    # Strip raw anomaly blueprint, taboo/protocol internals, and unrevealed tether_state under Fog-of-War.
+    if not debug_reveal_all:
+        for _secret_key in (
+            "anomaly_blueprint",
+            "taboo",
+            "taboo_rule",
+            "containment_protocol",
+            "exploit_keywords",
+            "tether_state",
+        ):
+            e_view.pop(_secret_key, None)
+
+    # Capture visible gear & consumable cues from raw enemy before stripping internal JSON envelopes.
+    raw_vg = raw_e.get("visible_gear")
+    if isinstance(raw_vg, dict):
+        visible_gear = {
+            "weapon": str(raw_vg.get("weapon")).strip() if raw_vg.get("weapon") else None,
+            "offhand": str(raw_vg.get("offhand")).strip() if raw_vg.get("offhand") else None,
+            "armor": str(raw_vg.get("armor")).strip() if raw_vg.get("armor") else None,
+        }
+    else:
+        visible_gear = build_visible_gear_summary(
+            raw_e.get("equipped_items"),
+            raw_e.get("weapon_profile"),
+            raw_e.get("armor_profile"),
+        )
+    raw_cues = raw_e.get("carried_consumable_cues")
+    if isinstance(raw_cues, list) and (raw_cues or not raw_e.get("carried_consumables")):
+        consumable_cues = [str(c).strip() for c in raw_cues if str(c or "").strip()]
+    else:
+        consumable_cues = build_carried_consumable_cues(raw_e.get("carried_consumables"))
+
+    # Strip internal raw gear/consumable envelopes and npc_identity.intrinsic_profile numbers.
+    e_view.pop("equipped_items", None)
+    e_view.pop("carried_consumables", None)
+    raw_npc_id = e_view.get("npc_identity")
+    if isinstance(raw_npc_id, dict):
+        npc_id_copy = dict(raw_npc_id)
+        npc_id_copy.pop("intrinsic_profile", None)
+        e_view["npc_identity"] = npc_id_copy
+
+    # Unified all-scenario Fog-of-War affinity projection.
+    rev_w = _merge_affinity_lists(raw_e.get("revealed_weaknesses"), raw_e.get("discovered_weaknesses"))
+    rev_r = _merge_affinity_lists(raw_e.get("revealed_resistances"), raw_e.get("discovered_resistances"))
+    rev_i = _merge_affinity_lists(raw_e.get("revealed_immunities"), raw_e.get("discovered_immunities"))
+    all_w_pool = list(raw_w_clean)
+    if hid_w and hid_w != "?":
+        is_hid_rev = bool(
+            raw_e.get("hidden_weakness_revealed")
+            or hid_w.lower() in {x.lower() for x in rev_w}
+        )
+        if hid_w.lower() not in {x.lower() for x in all_w_pool}:
+            all_w_pool.append(hid_w)
+        if is_hid_rev or debug_reveal_all:
+            if hid_w.lower() not in {x.lower() for x in rev_w}:
+                rev_w.append(hid_w)
+        else:
+            rev_w = [x for x in rev_w if x.lower() != hid_w.lower()]
+            e_view["hidden_weakness"] = "?"
+
+    if debug_reveal_all:
+        disp_w = _merge_affinity_lists(rev_w, all_w_pool)
+        disp_r = _merge_affinity_lists(rev_r, raw_r_clean)
+        disp_i = _merge_affinity_lists(rev_i, raw_i_clean)
+        e_view["weaknesses"] = list(disp_w)
+        e_view["resistances"] = list(disp_r)
+        e_view["immunities"] = list(disp_i)
+        e_view["revealed_weaknesses"] = list(disp_w)
+        e_view["revealed_resistances"] = list(disp_r)
+        e_view["revealed_immunities"] = list(disp_i)
+        e_view["discovered_weaknesses"] = list(disp_w)
+        e_view["discovered_resistances"] = list(disp_r)
+        e_view["discovered_immunities"] = list(disp_i)
+    else:
+        rev_w_low = {x.lower() for x in rev_w}
+        rev_r_low = {x.lower() for x in rev_r}
+        rev_i_low = {x.lower() for x in rev_i}
+        unrev_w = sum(1 for x in all_w_pool if x.lower() not in rev_w_low)
+        unrev_r = sum(1 for x in raw_r_clean if x.lower() not in rev_r_low)
+        unrev_i = sum(1 for x in raw_i_clean if x.lower() not in rev_i_low)
+        disp_w = list(rev_w) + (["?"] * unrev_w)
+        disp_r = list(rev_r) + (["?"] * unrev_r)
+        disp_i = list(rev_i) + (["?"] * unrev_i)
+        e_view.pop("weaknesses", None)
+        e_view.pop("resistances", None)
+        e_view.pop("immunities", None)
+        e_view["revealed_weaknesses"] = list(rev_w)
+        e_view["revealed_resistances"] = list(rev_r)
+        e_view["revealed_immunities"] = list(rev_i)
+        if "discovered_weaknesses" in e_view:
+            e_view["discovered_weaknesses"] = list(rev_w)
+        if "discovered_resistances" in e_view:
+            e_view["discovered_resistances"] = list(rev_r)
+        if "discovered_immunities" in e_view:
+            e_view["discovered_immunities"] = list(rev_i)
+
+    e_view["display_weaknesses"] = disp_w
+    e_view["display_resistances"] = disp_r
+    e_view["display_immunities"] = disp_i
+
+    _sanitize_enemy_telegraph_view(e_view)
+    boss_overcast_tel = extract_boss_overcast_telegraph(e_view)
+    e_view["boss_overcast_telegraph"] = boss_overcast_tel
+
+    phys = raw_e.get("physiology") if isinstance(raw_e.get("physiology"), dict) else {}
+    species_id = str(raw_e.get("species_id") or "").strip() or None
+    role_id = str(raw_e.get("role_id") or "").strip() or None
+    sp_entry = get_species(species_id) if species_id else None
+    role_entry = get_role(role_id) if role_id else None
+
+    e_view["species_id"] = species_id
+    e_view["species_label"] = _resolve_localized_catalog_name(
+        sp_entry,
+        hud_lang,
+        str(raw_e.get("species_label") or species_id or ""),
+    )
+    e_view["role_id"] = role_id
+    e_view["role_label"] = _resolve_localized_catalog_name(
+        role_entry,
+        hud_lang,
+        str(raw_e.get("role_label") or role_id or ""),
+    )
+    e_view["gear_mode"] = str(raw_e.get("gear_mode") or "armed").strip().lower()
+    e_view["size_class"] = str(raw_e.get("size_class") or phys.get("size_class") or "medium").strip().lower()
+    e_view["locomotion"] = str(raw_e.get("locomotion") or phys.get("locomotion") or "bipedal").strip().lower()
+    e_view["appearance_cue"] = str(raw_e.get("appearance_cue") or "").strip()
+    e_view["visible_gear"] = visible_gear
+    e_view["carried_consumable_cues"] = consumable_cues
+
+    raw_affixes = raw_e.get("affixes")
+    if isinstance(raw_affixes, list) and raw_affixes:
+        e_view["localized_affixes"] = [translate_affix(str(a), hud_lang) for a in raw_affixes if a]
+    else:
+        e_view["localized_affixes"] = [str(a) for a in (raw_e.get("localized_affixes") or ()) if a]
+
+    tel_skill = e_view.get("telegraphed_skill")
+    has_armed_boss_tel = bool(
+        boss_overcast_tel
+        or (isinstance(tel_skill, dict) and tel_skill)
+        or e_view.get("supreme_skill_armed")
+    )
+    suppressed_dormant_intents: set[str] = set()
+    if not has_armed_boss_tel:
+        sup_name_low = str(raw_e.get("supreme_skill_name") or "").strip().lower()
+        sup_label_low = str(raw_e.get("supreme_skill_label") or "").strip().lower()
+        if sup_name_low:
+            suppressed_dormant_intents.update((sup_name_low, f"charging {sup_name_low}"))
+        if sup_label_low:
+            suppressed_dormant_intents.add(sup_label_low)
+        cur_intent_low = str(e_view.get("intent") or "").strip().lower()
+        if cur_intent_low and cur_intent_low in suppressed_dormant_intents:
+            e_view["intent"] = None
+    telegraphed_move_name: str | None = None
+    if show_enemy_intent or has_armed_boss_tel:
+        candidates = (
+            (tel_skill.get("skill_name") or tel_skill.get("name")) if isinstance(tel_skill, dict) else None,
+            (boss_overcast_tel.get("skill_name") or boss_overcast_tel.get("name")) if isinstance(boss_overcast_tel, dict) else None,
+            raw_e.get("telegraphed_move_name"),
+            raw_e.get("intent") if show_enemy_intent else raw_e.get("supreme_skill_name"),
+        )
+        for cand in candidates:
+            cand_str = str(cand or "").strip()
+            if not cand_str:
+                continue
+            if suppressed_dormant_intents and cand_str.lower() in suppressed_dormant_intents:
+                continue
+            telegraphed_move_name = cand_str
+            break
+    e_view["telegraphed_move_name"] = telegraphed_move_name
+    e_view["npc_capable"] = bool(raw_e.get("npc_capable"))
+    e_view["bestiary_stage"] = (
+        compute_bestiary_stage(bestiary_records.get(species_id))
+        if species_id
+        else "undiscovered"
+    )
+    e_view["threat_gap_tier"] = str(raw_e["threat_gap_tier"]) if raw_e.get("threat_gap_tier") else None
+    return e_view
+
+
 def heal_session_before_projection(
     session: dict | None,
     session_id: int | None = None,
@@ -499,9 +775,19 @@ def _enrich_session_for_client_body(
 
     scen_key_hud = scenario_data.resolve_scenario_key(session.get("scenario"))
     is_anom_hud = scenario_data.is_anomalous_incursions_scenario(scen_key_hud)
+    hud_lang_early = resolve_session_ui_language(session, user_settings=user_settings, ui_lang=ui_lang)
+    _raw_sei = (user_settings or {}).get("show_enemy_intent", 1)
+    show_enemy_intent_hud = bool(int(1 if _raw_sei is None else _raw_sei))
     _orig_enemy_weak_map: dict[str, dict[str, Any]] = {}
+    _bestiary_records_hud: dict[str, dict[str, Any]] = {}
+    if sid_int > 0 and any(
+        isinstance(raw_e, dict) and raw_e.get("species_id")
+        for raw_e in (session.get("nearby_enemies") or ())
+    ):
+        _bestiary_records_hud = db.get_session_bestiary_records(sid_int)
+
     if is_anom_hud:
-        from mechanics.combat.awakened_resonance import init_enemy_stability_profile, get_actor_resonance_pips
+        from mechanics.combat.awakened_resonance import get_actor_resonance_pips
         session["ult_pips"] = get_actor_resonance_pips(session, uid)
         session["max_ult_pips"] = 3
         if uid and session.get("id"):
@@ -532,68 +818,6 @@ def _enrich_session_for_client_body(
             else ({"attribute": None, "combat_archetype": None, "ability_medium": None} if uid else None)
         )
 
-        # Sanitize enemy HUD view without mutating DB hidden_weakness
-        sanitized_enemies = []
-        for raw_e in (session.get("nearby_enemies") or []):
-            if not isinstance(raw_e, dict):
-                sanitized_enemies.append(raw_e)
-                continue
-            _raw_nm = str(raw_e.get("name") or "").strip()
-            if _raw_nm:
-                _orig_enemy_weak_map[_raw_nm] = {
-                    "weaknesses": [str(w) for w in (raw_e.get("weaknesses") or ()) if w and str(w) != "?"],
-                    "resistances": [str(r) for r in (raw_e.get("resistances") or ()) if r and str(r) != "?"],
-                    "immunities": [str(i) for i in (raw_e.get("immunities") or ()) if i and str(i) != "?"],
-                }
-            e_view = dict(raw_e)
-            if int(e_view.get("hp", 1) or 0) > 0 and e_view.get("max_stability") is None:
-                init_enemy_stability_profile(e_view)
-            base_weak_src = (
-                e_view.get("revealed_weaknesses")
-                if isinstance(e_view.get("revealed_weaknesses"), list)
-                else (e_view.get("weaknesses") or [])
-            )
-            disp_weak = [str(w) for w in base_weak_src if w]
-            hid_w = e_view.get("hidden_weakness")
-            if hid_w and str(hid_w) != "?":
-                is_hid_rev = bool(
-                    e_view.get("hidden_weakness_revealed")
-                    or (
-                        isinstance(e_view.get("revealed_weaknesses"), list)
-                        and str(hid_w) in [str(x) for x in e_view.get("revealed_weaknesses")]
-                    )
-                )
-                if is_hid_rev:
-                    if str(hid_w) not in disp_weak:
-                        disp_weak.append(str(hid_w))
-                else:
-                    disp_weak = [w for w in disp_weak if w != str(hid_w)]
-                    disp_weak.append("?")
-                    e_view["weaknesses"] = [str(w) for w in (e_view.get("weaknesses") or []) if str(w) != str(hid_w)]
-                    e_view["hidden_weakness"] = "?"
-            e_view["display_weaknesses"] = disp_weak
-            e_view["is_breached"] = bool(e_view.get("is_breached"))
-            e_view["breached_turns_left"] = int(e_view.get("breached_turns_left", 0) or 0)
-            from mechanics.world.folklore.folklore_mechanics import get_enemy_tether_state
-            ts = get_enemy_tether_state(e_view)
-            if ts:
-                is_sealed = bool(ts.get("sealed") or e_view.get("tether_sealed"))
-                e_view["tether_sealed"] = is_sealed
-                bp_rev = bool((e_view.get("anomaly_blueprint") or {}).get("dossier_revealed"))
-                if (
-                    e_view.get("dossier_revealed")
-                    or bp_rev
-                    or e_view.get("tether_reformed_once")
-                    or ts.get("reformed_once")
-                    or is_sealed
-                ):
-                    e_view["tether_vessel_name"] = str(ts.get("vessel_name") or "")
-            _sanitize_enemy_telegraph_view(e_view)
-            from mechanics.narrative.scene.choice_generator import extract_boss_overcast_telegraph
-            e_view["boss_overcast_telegraph"] = extract_boss_overcast_telegraph(e_view)
-            sanitized_enemies.append(e_view)
-        session["nearby_enemies"] = sanitized_enemies
-
         # Active Construct status pill
         construct_info = None
         for cand_npc in list(session.get("current_npcs") or []) + list(session.get("party_npcs") or []) + list(session.get("_active_constructs") or []):
@@ -607,18 +831,23 @@ def _enrich_session_for_client_body(
                 }
                 break
         session["construct_status"] = construct_info
-    elif isinstance(session.get("nearby_enemies"), list):
-        sanitized_enemies = []
-        for raw_e in session["nearby_enemies"]:
-            if not isinstance(raw_e, dict):
-                sanitized_enemies.append(raw_e)
-                continue
-            e_view = dict(raw_e)
-            _sanitize_enemy_telegraph_view(e_view)
-            from mechanics.narrative.scene.choice_generator import extract_boss_overcast_telegraph
-            e_view["boss_overcast_telegraph"] = extract_boss_overcast_telegraph(e_view)
-            sanitized_enemies.append(e_view)
-        session["nearby_enemies"] = sanitized_enemies
+
+    # Unified all-scenario enemy Fog-of-War sanitization & UI projection without mutating DB dicts.
+    if isinstance(session.get("nearby_enemies"), list):
+        session["nearby_enemies"] = [
+            _sanitize_enemy_hud_view(
+                raw_e,
+                is_anom_hud=is_anom_hud,
+                debug_reveal_all=bool(debug_reveal_all),
+                show_enemy_intent=show_enemy_intent_hud,
+                hud_lang=hud_lang_early,
+                bestiary_records=_bestiary_records_hud,
+                orig_enemy_weak_map=_orig_enemy_weak_map,
+            )
+            if isinstance(raw_e, dict)
+            else raw_e
+            for raw_e in session["nearby_enemies"]
+        ]
 
     if isinstance(session.get("combat_boss_telegraph"), dict):
         scrubbed_bt: dict = {}
@@ -2748,9 +2977,13 @@ def _enrich_session_for_client_body(
                         if _se_en.get("hidden_weakness"):
                             _se_en["hidden_weakness_revealed"] = True
                     if _full_r:
+                        _se_en["revealed_resistances"] = _full_r
                         _se_en["discovered_resistances"] = _full_r
+                        _se_en["display_resistances"] = _full_r
                     if _full_i:
+                        _se_en["revealed_immunities"] = _full_i
                         _se_en["discovered_immunities"] = _full_i
+                        _se_en["display_immunities"] = _full_i
                     _se_en["tactical_intel_active"] = True
                     _ti_row["weaknesses"] = _full_w
                     _ti_row["resistances"] = _full_r

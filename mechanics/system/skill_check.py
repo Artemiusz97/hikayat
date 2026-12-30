@@ -22,11 +22,21 @@ from typing import Any, Mapping, Optional, Sequence
 
 from content.character_data import crit_chances
 from mechanics.attributes.checks import compute_difference_chance
+from mechanics.narrative.scene.outcome_resolver import compute_hazard_damage
 
 MIN_CHANCE = 0
 MAX_CHANCE = 100
+PYRRHIC_MIN_CHANCE = 25
+PYRRHIC_WINDOW_PCT = 15
 HIGH_CRIT_MULTIPLIER = 2.0
 _VALID_CHECK_STATS = frozenset({"STR", "PER", "END", "CHA", "INT", "AGI", "LUK"})
+
+
+def _coerce_check_mode(check_mode: str, *, allow_pyrrhic: bool = False) -> str:
+    """Coerce `always_pyrrhic_success` to `off` unless Pyrrhic outcomes are opted in."""
+    if check_mode == "always_pyrrhic_success" and not allow_pyrrhic:
+        return "off"
+    return check_mode
 
 
 def success_chance(stat_value: int, requirement: int, check_mode: str = "off") -> int:
@@ -38,31 +48,17 @@ def success_chance(stat_value: int, requirement: int, check_mode: str = "off") -
 class CheckResult:
     chance: int          # the success % that was used
     roll: float          # internal roll, 0-100 (for debugging/logging only)
-    tier: str            # crit_fail | fail | success | crit_success
+    tier: str            # crit_fail | fail | partial_success | success | crit_success
     tier_label: str
     succeeded: bool
     requirement: int = 10 # the DC that was checked against
     softened_by_luck: bool = False
+    pyrrhic_eligible: bool = False
 
 
 def calculate_hazard_damage(requirement: int, tier: str, max_hp: int) -> int:
-    """
-    Deterministically calculate non-combat hazard or trap damage based on the check requirement (DC)
-    and the failure tier.
-    """
-    if tier not in ("fail", "crit_fail"):
-        return 0
-    
-    # Base damage driven by requirement
-    base_dmg = requirement * 2
-    if tier == "crit_fail":
-        base_dmg = int(requirement * 3.5)
-        
-    # Cap at a reasonable % of max hp so a single trap doesn't instakill unless very low level
-    cap = max_hp * 0.4 if tier == "fail" else max_hp * 0.7
-    
-    # Ensure at least 1 damage
-    return max(1, int(min(base_dmg, cap)))
+    """Deterministically calculate non-combat hazard or trap damage via outcome_resolver."""
+    return compute_hazard_damage(requirement, tier, max_hp)
 
 
 def compute_effective_crit_slivers(
@@ -70,14 +66,16 @@ def compute_effective_crit_slivers(
     luck: int = 3,
     check_mode: str = "off",
     *,
+    allow_pyrrhic: bool = False,
     zero_crit_fail_at_50: bool = False,
 ) -> tuple[float, float]:
     """Deterministically compute (crit_success_pct, crit_fail_pct) using Luck + threshold rules."""
-    if check_mode in ("always_success", "always_fail"):
+    eff_mode = _coerce_check_mode(check_mode, allow_pyrrhic=allow_pyrrhic)
+    if eff_mode in ("always_success", "always_fail", "always_pyrrhic_success"):
         return 0.0, 0.0
-    if check_mode == "always_crit_success":
+    if eff_mode == "always_crit_success":
         return 100.0, 0.0
-    if check_mode == "always_crit_fail":
+    if eff_mode == "always_crit_fail":
         return 0.0, 100.0
 
     chance_int = max(MIN_CHANCE, min(MAX_CHANCE, int(round(chance))))
@@ -102,11 +100,124 @@ def compute_effective_crit_slivers(
     return float(crit_success_pct), float(crit_fail_pct)
 
 
+def classify_middle_band_roll(
+    rescaled: float,
+    chance: int,
+    *,
+    allow_pyrrhic: bool = False,
+) -> tuple[str, str, bool]:
+    """Classify a rescaled [0, 100] middle-band roll into (tier, tier_label, succeeded)."""
+    chance_int = max(MIN_CHANCE, min(MAX_CHANCE, int(round(chance))))
+    if rescaled <= chance_int:
+        return "success", "Success", True
+    if allow_pyrrhic and chance_int >= PYRRHIC_MIN_CHANCE:
+        pyrrhic_span = min(PYRRHIC_WINDOW_PCT, MAX_CHANCE - chance_int)
+        if pyrrhic_span > 0 and rescaled <= chance_int + pyrrhic_span:
+            return "partial_success", "Pyrrhic Success", True
+    return "fail", "Failure", False
+
+
+def compute_effective_outcome_bands(
+    chance: int,
+    luck: int = 3,
+    check_mode: str = "off",
+    *,
+    allow_pyrrhic: bool = False,
+    zero_crit_fail_at_50: bool = False,
+) -> dict[str, float]:
+    """Compute effective 5-tier outcome probability percentages summing to 100.0 plus raw pyrrhic_span."""
+    eff_mode = _coerce_check_mode(check_mode, allow_pyrrhic=allow_pyrrhic)
+    if eff_mode == "always_success":
+        return {
+            "crit_fail_pct": 0.0,
+            "fail_pct": 0.0,
+            "pyrrhic_pct": 0.0,
+            "success_pct": 100.0,
+            "crit_success_pct": 0.0,
+            "pyrrhic_span": 0.0,
+        }
+    if eff_mode == "always_fail":
+        return {
+            "crit_fail_pct": 0.0,
+            "fail_pct": 100.0,
+            "pyrrhic_pct": 0.0,
+            "success_pct": 0.0,
+            "crit_success_pct": 0.0,
+            "pyrrhic_span": 0.0,
+        }
+    if eff_mode == "always_crit_success":
+        return {
+            "crit_fail_pct": 0.0,
+            "fail_pct": 0.0,
+            "pyrrhic_pct": 0.0,
+            "success_pct": 0.0,
+            "crit_success_pct": 100.0,
+            "pyrrhic_span": 0.0,
+        }
+    if eff_mode == "always_crit_fail":
+        return {
+            "crit_fail_pct": 100.0,
+            "fail_pct": 0.0,
+            "pyrrhic_pct": 0.0,
+            "success_pct": 0.0,
+            "crit_success_pct": 0.0,
+            "pyrrhic_span": 0.0,
+        }
+    if eff_mode == "always_pyrrhic_success":
+        return {
+            "crit_fail_pct": 0.0,
+            "fail_pct": 0.0,
+            "pyrrhic_pct": 100.0,
+            "success_pct": 0.0,
+            "crit_success_pct": 0.0,
+            "pyrrhic_span": 100.0,
+        }
+
+    chance_int = max(MIN_CHANCE, min(MAX_CHANCE, int(round(chance))))
+    crit_success_pct, crit_fail_pct = compute_effective_crit_slivers(
+        chance_int,
+        luck,
+        eff_mode,
+        allow_pyrrhic=allow_pyrrhic,
+        zero_crit_fail_at_50=zero_crit_fail_at_50,
+    )
+    band = max(0.0, 100.0 - crit_fail_pct - crit_success_pct)
+    pyrrhic_span = (
+        float(min(PYRRHIC_WINDOW_PCT, MAX_CHANCE - chance_int))
+        if (allow_pyrrhic and chance_int >= PYRRHIC_MIN_CHANCE)
+        else 0.0
+    )
+    success_pct = band * (chance_int / 100.0)
+    if pyrrhic_span <= 0.0:
+        pyrrhic_pct = 0.0
+        if chance_int >= MAX_CHANCE:
+            success_pct = band
+            fail_pct = 0.0
+        else:
+            fail_pct = max(0.0, band - success_pct)
+    elif chance_int + pyrrhic_span >= MAX_CHANCE:
+        pyrrhic_pct = max(0.0, band - success_pct)
+        fail_pct = 0.0
+    else:
+        pyrrhic_pct = band * (pyrrhic_span / 100.0)
+        fail_pct = max(0.0, band - success_pct - pyrrhic_pct)
+
+    return {
+        "crit_fail_pct": float(crit_fail_pct),
+        "fail_pct": float(fail_pct),
+        "pyrrhic_pct": float(pyrrhic_pct),
+        "success_pct": float(success_pct),
+        "crit_success_pct": float(crit_success_pct),
+        "pyrrhic_span": float(pyrrhic_span),
+    }
+
+
 def compute_crit_odds(
     chance: int,
     luck: int = 3,
     check_mode: str = "off",
     *,
+    allow_pyrrhic: bool = False,
     zero_crit_fail_at_50: bool = False,
 ) -> tuple[float, float]:
     """Compatibility alias delegating to compute_effective_crit_slivers()."""
@@ -114,6 +225,7 @@ def compute_crit_odds(
         chance,
         luck,
         check_mode=check_mode,
+        allow_pyrrhic=allow_pyrrhic,
         zero_crit_fail_at_50=zero_crit_fail_at_50,
     )
 
@@ -246,6 +358,7 @@ def resolve_check(
     check_mode: str = "off",
     status_bonus_pct: int = 0,
     *,
+    allow_pyrrhic: bool = False,
     zero_crit_fail_at_50: bool = False,
     crit_fail_soften_chance: float = 0.0,
     **kwargs: Any,
@@ -253,22 +366,37 @@ def resolve_check(
     if requirement is None:
         requirement = kwargs.get("dc", 10)
     requirement = int(requirement)
-    if check_mode == "always_success":
+    eff_mode = _coerce_check_mode(check_mode, allow_pyrrhic=allow_pyrrhic)
+    if eff_mode == "always_success":
         return CheckResult(MAX_CHANCE, 50.0, "success", "Success", True, requirement=requirement)
-    if check_mode == "always_fail":
+    if eff_mode == "always_fail":
         return CheckResult(MIN_CHANCE, 50.0, "fail", "Failure", False, requirement=requirement)
-    if check_mode == "always_crit_success":
+    if eff_mode == "always_crit_success":
         return CheckResult(MAX_CHANCE, 99.0, "crit_success", "Critical Success", True, requirement=requirement)
-    if check_mode == "always_crit_fail":
+    if eff_mode == "always_crit_fail":
         return CheckResult(MIN_CHANCE, 1.0, "crit_fail", "Critical Failure", False, requirement=requirement)
 
     chance = success_chance(stat_value, requirement)
     bonus_pct = int(status_bonus_pct or 0)
     if bonus_pct:
         chance = max(MIN_CHANCE, min(MAX_CHANCE, chance + bonus_pct))
+    if eff_mode == "always_pyrrhic_success":
+        return CheckResult(
+            chance,
+            50.0,
+            "partial_success",
+            "Pyrrhic Success",
+            True,
+            requirement=requirement,
+            pyrrhic_eligible=True,
+        )
+
+    pyrrhic_eligible = bool(allow_pyrrhic and chance >= PYRRHIC_MIN_CHANCE and chance < MAX_CHANCE)
     crit_success_pct, crit_fail_pct = compute_effective_crit_slivers(
         chance,
         luck,
+        eff_mode,
+        allow_pyrrhic=allow_pyrrhic,
         zero_crit_fail_at_50=bool(zero_crit_fail_at_50),
     )
 
@@ -285,10 +413,27 @@ def resolve_check(
                 False,
                 requirement=requirement,
                 softened_by_luck=True,
+                pyrrhic_eligible=pyrrhic_eligible,
             )
-        return CheckResult(chance, roll, "crit_fail", "Critical Failure", False, requirement=requirement)
+        return CheckResult(
+            chance,
+            roll,
+            "crit_fail",
+            "Critical Failure",
+            False,
+            requirement=requirement,
+            pyrrhic_eligible=pyrrhic_eligible,
+        )
     if roll > 100 - crit_success_pct:
-        return CheckResult(chance, roll, "crit_success", "Critical Success", True, requirement=requirement)
+        return CheckResult(
+            chance,
+            roll,
+            "crit_success",
+            "Critical Success",
+            True,
+            requirement=requirement,
+            pyrrhic_eligible=pyrrhic_eligible,
+        )
 
     # Rescale the remaining middle band back to 0-100 so the flat crit
     # slivers don't skew the effective success rate away from `chance`.
@@ -296,9 +441,20 @@ def resolve_check(
     band = max(0.001, band)
     rescaled = (roll - crit_fail_pct) / band * 100
 
-    if rescaled <= chance:
-        return CheckResult(chance, roll, "success", "Success", True, requirement=requirement)
-    return CheckResult(chance, roll, "fail", "Failure", False, requirement=requirement)
+    tier, tier_label, succeeded = classify_middle_band_roll(
+        rescaled,
+        chance,
+        allow_pyrrhic=allow_pyrrhic,
+    )
+    return CheckResult(
+        chance,
+        roll,
+        tier,
+        tier_label,
+        succeeded,
+        requirement=requirement,
+        pyrrhic_eligible=pyrrhic_eligible,
+    )
 
 
 def is_check_success(check_obj, default_if_none: bool = True) -> bool:

@@ -1240,7 +1240,7 @@ def build_quest_beat_payoff_directive(
     if next_pointer:
         lines.append(f"Forward Pull: {_scrub_story_prose(next_pointer)}")
     lines.append(
-        "Dramatize the exact shift above in @@OUTCOME and land its ripple in @@NEXT "
+        "In `@@OUTCOME`, dramatize the exact shift/discovery above; in `@@NEXT`, land its ripple across NPCs and the story thread "
         f"({_TONE_NOTES.get(bucket, _TONE_NOTES['fantasy'])})"
     )
     return "\n".join(lines)
@@ -1266,8 +1266,9 @@ def build_quest_complication_payoff_directive(
     if clean_apprs:
         lines.append(f"Open Angles Remaining: {'; '.join(clean_apprs)}")
     lines.append(
-        "Fail forward vividly—never stall on 'nothing happens'. "
-        f"Show the reaction and hint at remaining angles ({_TONE_NOTES.get(bucket, _TONE_NOTES['fantasy'])})"
+        "Fail forward cleanly in the active style—never stall on 'nothing happens'. "
+        f"In `@@OUTCOME`, land the exact setback/cost; in `@@NEXT`, show the world/NPC ripple and hint at remaining angles "
+        f"({_TONE_NOTES.get(bucket, _TONE_NOTES['fantasy'])})"
     )
     return "\n".join(lines)
 
@@ -1292,8 +1293,8 @@ def build_quest_closure_payoff_directive(
     if fallout_hook:
         lines.append(f"Lingering Ripple: {_scrub_story_prose(fallout_hook)}")
     lines.append(
-        "Give this closure real emotional weight and visible reaction; keep reward framing purely qualitative "
-        f"({_TONE_NOTES.get(bucket, _TONE_NOTES['fantasy'])})"
+        "In `@@OUTCOME`, land the decisive closure/fate; in `@@NEXT`, show the emotional weight, visible reaction, and lingering ripple; "
+        f"keep reward framing purely qualitative ({_TONE_NOTES.get(bucket, _TONE_NOTES['fantasy'])})"
     )
     return "\n".join(lines)
 

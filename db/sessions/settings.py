@@ -41,6 +41,74 @@ def _normalize_sdxl_framing(value: Any) -> str:
     return "duo" if str(value or "").strip().lower() == "duo" else "pov"
 
 
+_VALID_NARRATIVE_STYLES: tuple[str, ...] = (
+    "normal",
+    "vivid",
+    "noir",
+    "witty",
+    "shakespearean",
+    "brainrot",
+)
+_VALID_NARRATIVE_PACINGS: tuple[str, ...] = ("concise", "adaptive", "novelistic")
+_VALID_DIALOGUE_MODES: tuple[str, ...] = ("off", "natural", "rich", "script")
+
+_STYLE_ALIASES: dict[str, str] = {
+    "standard": "normal",
+    "satirical": "witty",
+}
+_PACING_ALIASES: dict[str, str] = {
+    "balanced": "adaptive",
+    "direct": "concise",
+    "default": "adaptive",
+    "standard": "adaptive",
+}
+_DIALOGUE_ALIASES: dict[str, str] = {
+    "adaptive": "natural",
+    "balanced": "natural",
+    "minimal": "natural",
+    "default": "natural",
+    "concise": "natural",
+    "atmospheric": "natural",
+}
+
+
+def normalize_narration_style(
+    value: Any, *, allow_legacy_concise: bool = False
+) -> str:
+    """Normalize a narrative style value while optionally preserving legacy concise/direct."""
+    raw = str(value or "").strip().lower()
+    if not raw:
+        return "normal"
+    if allow_legacy_concise and raw in ("concise", "direct"):
+        return raw
+    mapped = _STYLE_ALIASES.get(raw, raw)
+    return mapped if mapped in _VALID_NARRATIVE_STYLES else "normal"
+
+
+def normalize_narrative_pacing(
+    value: Any, *, verbosity: Any = None
+) -> str:
+    """Normalize narrative pacing, inferring 'concise' when unset on legacy concise/direct verbosity."""
+    raw = str(value or "").strip().lower()
+    if not raw:
+        return (
+            "concise"
+            if str(verbosity or "").strip().lower() in ("concise", "direct")
+            else "adaptive"
+        )
+    mapped = _PACING_ALIASES.get(raw, raw)
+    return mapped if mapped in _VALID_NARRATIVE_PACINGS else "adaptive"
+
+
+def normalize_dialogue_mode(value: Any) -> str:
+    """Normalize dialogue mode to the 4 canonical values ('off', 'natural', 'rich', 'script')."""
+    raw = str(value or "").strip().lower()
+    if not raw:
+        return "natural"
+    mapped = _DIALOGUE_ALIASES.get(raw, raw)
+    return mapped if mapped in _VALID_DIALOGUE_MODES else "natural"
+
+
 def get_settings(user_id: int) -> dict:
     cache_key = ("user_settings", int(user_id or 0))
     hit, cached = uow_cache_get(cache_key)
@@ -50,16 +118,13 @@ def get_settings(user_id: int) -> dict:
         row = conn.execute("SELECT * FROM user_settings WHERE user_id=?", (user_id,)).fetchone()
         if row:
             d = dict(row)
-            if not d.get("verbosity"):
-                d["verbosity"] = "vivid"
-            if not d.get("narrative_pacing"):
-                d["narrative_pacing"] = (
-                    "concise"
-                    if str(d.get("verbosity") or "").strip().lower() in ("concise", "direct")
-                    else "balanced"
-                )
-            if not d.get("dialogue_mode"):
-                d["dialogue_mode"] = "adaptive"
+            raw_verb = d.get("verbosity")
+            eff_pacing = normalize_narrative_pacing(d.get("narrative_pacing"), verbosity=raw_verb)
+            d["narrative_pacing"] = eff_pacing
+            d["verbosity"] = normalize_narration_style(
+                raw_verb, allow_legacy_concise=(eff_pacing == "concise")
+            )
+            d["dialogue_mode"] = normalize_dialogue_mode(d.get("dialogue_mode"))
             d.setdefault("show_percentages", 1)
             d.setdefault("show_enemy_hp", 1)
             d.setdefault("show_enemy_intent", 1)
@@ -85,9 +150,9 @@ def get_settings(user_id: int) -> dict:
             return d
         d_default = {
             "user_id": user_id,
-            "verbosity": "vivid",
-            "narrative_pacing": "balanced",
-            "dialogue_mode": "adaptive",
+            "verbosity": "normal",
+            "narrative_pacing": "adaptive",
+            "dialogue_mode": "natural",
             "image_gen_enabled": 0, "image_model": None,
             "show_percentages": 1,
             "show_enemy_hp": 1, "show_enemy_intent": 1,
@@ -199,17 +264,29 @@ def update_settings(user_id: int, **fields):
         style_val = fields.pop("narrative_style")
         if style_val is not None:
             fields.setdefault("verbosity", style_val)
+    if "narrative_pacing" in fields and fields["narrative_pacing"] is None:
+        fields.pop("narrative_pacing", None)
     if "narrative_pacing" in fields:
+        fields["narrative_pacing"] = normalize_narrative_pacing(fields["narrative_pacing"])
         if "verbosity" in fields:
             if str(fields.get("verbosity") or "").strip().lower() in ("concise", "direct"):
                 fields["verbosity"] = "normal"
+            else:
+                fields["verbosity"] = normalize_narration_style(fields.get("verbosity"))
         elif str(cur_settings.get("verbosity") or "").strip().lower() in ("concise", "direct"):
             fields["verbosity"] = "normal"
-    elif (
-        "verbosity" in fields
-        and str(fields.get("verbosity") or "").strip().lower() in ("concise", "direct")
-    ):
-        fields["narrative_pacing"] = "concise"
+    elif "verbosity" in fields:
+        raw_verb = str(fields.get("verbosity") or "").strip().lower()
+        if raw_verb in ("concise", "direct"):
+            fields["verbosity"] = raw_verb
+            fields["narrative_pacing"] = "concise"
+        else:
+            fields["verbosity"] = normalize_narration_style(fields.get("verbosity"))
+    if "dialogue_mode" in fields:
+        if fields["dialogue_mode"] is None:
+            fields.pop("dialogue_mode", None)
+        else:
+            fields["dialogue_mode"] = normalize_dialogue_mode(fields["dialogue_mode"])
     if not fields:
         return
     if "narration_language" in fields and "language" not in fields:

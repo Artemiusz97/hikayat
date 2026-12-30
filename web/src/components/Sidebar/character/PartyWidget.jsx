@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { copyToClipboard } from '../../../utils/clipboard';
 import { buildInviteLink } from '../../../utils/pendingJoin';
-import { isCoopSession } from '../../../utils/session';
+import { isAnomalousScenarioKey, isCoopSession } from '../../../utils/session';
 import { useTranslation } from 'react-i18next';
 import {
   Heart,
@@ -63,14 +63,23 @@ const PartyMemberCard = ({
   dismissing,
   onKick,
   kicking = false,
+  isAnomalousScenario = false,
 }) => {
   const { t } = useTranslation();
   const name = member.name || (isNpc ? 'Companion' : 'Player');
   const role = member.char_class || member.role || (isNpc ? 'Allied Companion' : 'Adventurer');
   const level = member.level || 1;
+  const memberAnomTag = member.anomalous_npc_tag || member.basic_info?.anomalous_npc_tag || null;
   const isSpecialAgent = Boolean(
-    isNpc && (member.anomalous_npc_tag === 'special_agent' || member.is_special_agent)
+    isNpc && (memberAnomTag === 'special_agent' || member.is_special_agent)
   );
+  const isFolkloreLocal = Boolean(
+    isNpc && (memberAnomTag === 'folklore_local' || member.is_folklore_local)
+  );
+  const isCivilian = Boolean(
+    isNpc && !isSpecialAgent && !isFolkloreLocal && memberAnomTag === 'civilian'
+  );
+  const showUnawakenedPenalty = Boolean(isAnomalousScenario && isCivilian);
   const agentTier = member.agent_tier || null;
   const hp = member.hp !== undefined ? member.hp : member.max_hp || 20;
   const maxHp = member.max_hp || 20;
@@ -133,7 +142,7 @@ const PartyMemberCard = ({
           </div>
           <div className="min-w-0">
             <div className="flex items-center flex-wrap gap-1.5">
-              <span className="font-semibold text-xs text-gray-200 truncate">{name}</span>
+              <span title={name} className="font-semibold text-xs text-gray-200 truncate">{name}</span>
               {isSelf && (
                 <span className="text-[9px] px-1 py-0.5 bg-fantasy-accent/20 text-fantasy-accent rounded font-bold uppercase">
                   You
@@ -219,6 +228,18 @@ const PartyMemberCard = ({
       </div>
 
       {/* Status Badges */}
+      {showUnawakenedPenalty && (
+        <div
+          data-testid="civilian-unawakened-penalty-badge"
+          className="mt-1.5 px-2 py-1 rounded border border-amber-600/55 bg-amber-950/45 text-amber-200 text-[10px] font-semibold leading-snug break-words"
+        >
+          {t(
+            'codex.unawakened_penalty_badge',
+            'Unawakened (Mundane vs. Anomaly: -50% DMG · Cannot harm Incorporeal)'
+          )}
+        </div>
+      )}
+
       {statusList && statusList.length > 0 && (
         <div className="flex flex-wrap gap-1 mt-1.5">
           {statusList.map((eff, i) => (
@@ -314,6 +335,7 @@ const PartyWidget = ({
   const partyNpcs = session.party_npcs || [];
   const totalMembers = partyMembers.length + partyNpcs.length;
   const coop = isCoopSession(session);
+  const isAnomalousScenario = isAnomalousScenarioKey(session?.scenario);
   const hostUserId = session.host_user_id;
   const isHost =
     currentUserId != null &&
@@ -528,6 +550,7 @@ const PartyWidget = ({
             key={`npc-${npc.id || npc.name || idx}`}
             member={npc}
             isNpc={true}
+            isAnomalousScenario={isAnomalousScenario}
             onDismiss={handleDismissNpc}
             dismissing={dismissingNpc === npc.name}
           />

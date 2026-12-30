@@ -20,7 +20,7 @@ from mechanics.combat.enemies import get_enemy_armor_profile, get_enemy_weapon_p
 from mechanics.magic.spells import CAST_MODES, calculate_spell_damage, get_spell, resolve_dual_element_weapon_layering
 from mechanics.magic.spells.awakened_kits import normalize_anomalous_attribute
 from mechanics.combat.attributes import calculate_combat_attributes, resolve_party_command_aura
-from mechanics.system.elements import ELEMENT_SIGNATURE_AILMENTS, resolve_canonical_element
+from mechanics.system.elements import ELEMENT_SIGNATURE_AILMENTS, is_elemental_type, resolve_canonical_element
 
 from .buildcraft_hooks import (
     compute_crit_damage_mult,
@@ -28,6 +28,7 @@ from .buildcraft_hooks import (
     resolve_on_kill_buildcraft_rewards,
 )
 from .formulas import (
+    _resolve_weapon_elem_convert,
     apply_elemental_reaction_on_hit,
     calculate_tactical_damage,
     compute_crit_chance,
@@ -449,11 +450,13 @@ def _execute_companion_tactical_attack(
     t_armor = dict(target_m.get("armor_profile") or get_enemy_armor_profile(t_arch))
     t_attrs = calculate_combat_attributes(target_m, actor_role="enemy")
     hydrate_enemy_dt_attrs(t_attrs, t_armor)
+    from mechanics.enemies.taxonomy import is_incorporeal_combatant
+
     t_attrs.update({
         "weaknesses": target_m.get("weaknesses", []),
         "resistances": target_m.get("resistances", []),
         "immunities": target_m.get("immunities", []),
-        "physicality": target_m.get("physicality", "corporeal"),
+        "physicality": "non_corporeal" if is_incorporeal_combatant(target_m) else "corporeal",
     })
 
     _rng = ctx.get("rng") if ctx.get("rng") is not None else random
@@ -815,6 +818,249 @@ def _resolve_single_construct_step(ctx: Dict[str, Any], c_unit: Dict[str, Any]) 
     return {"actor": c_unit.get("name", "Construct"), "acted": True}
 
 
+def _is_protected_capture_target(e_obj: Mapping[str, Any]) -> bool:
+    if not e_obj.get("requires_non_lethal_subdue"):
+        return False
+    if e_obj.get("is_breached") or int(e_obj.get("hp", 100) or 0) <= 1:
+        return True
+    sub_pct = float(e_obj.get("subdue_threshold_pct") or 0.35)
+    return (int(e_obj.get("hp", 100) or 0) / max(1, int(e_obj.get("max_hp", 100) or 100))) <= sub_pct
+
+
+def _classify_civilian_weapon_channel(weapon_meta: Mapping[str, Any]) -> tuple[bool, bool, str, float]:
+    """Return `(is_non_mundane, has_elem_portion, primary_channel, elem_convert_pct)` for Civilian Unawakened rules."""
+    all_types = list(weapon_meta.get("attack_types") or ())
+    active_type = all_types[0] if all_types else None
+    profiles = weapon_meta.get("attack_profiles") or {}
+    profile = profiles.get(active_type) if isinstance(profiles, Mapping) and active_type else None
+    if isinstance(profile, Mapping) and profile.get("damage_type"):
+        chosen_dmg_type = str(profile["damage_type"]).strip().lower()
+    else:
+        dmg_types = weapon_meta.get("damage_types")
+        if isinstance(dmg_types, Mapping) and dmg_types:
+            chosen_dmg_type = str(next(iter(dmg_types.keys()))).strip().lower()
+        else:
+            chosen_dmg_type = "physical"
+
+    convert_type, convert_pct = _resolve_weapon_elem_convert(weapon_meta, chosen_dmg_type)
+    primary_is_elem = is_elemental_type(chosen_dmg_type)
+    conv_is_elem = bool(convert_type and convert_pct > 0.0 and is_elemental_type(convert_type))
+    anom_elem = str(weapon_meta.get("anomalous_element") or "").strip().lower()
+    explicit_infused = bool(
+        weapon_meta.get("mana_infused")
+        or weapon_meta.get("is_mana_infused")
+        or weapon_meta.get("is_anomalous_weapon")
+        or weapon_meta.get("is_elemental_flask")
+    )
+    has_elem_portion = primary_is_elem or conv_is_elem
+    if primary_is_elem:
+        eff_conv_pct = 1.0
+    elif conv_is_elem:
+        eff_conv_pct = min(1.0, max(0.0, float(convert_pct)))
+    else:
+        eff_conv_pct = 0.0
+    is_non_mundane = (
+        primary_is_elem
+        or (conv_is_elem and eff_conv_pct >= 1.0)
+        or explicit_infused
+        or anom_elem not in ("", "physical", "ballistic", "none")
+    )
+    primary_channel = convert_type if conv_is_elem else chosen_dmg_type
+    return is_non_mundane, has_elem_portion, primary_channel, eff_conv_pct
+
+
+def _extract_equipped_items_list(comp: Mapping[str, Any]) -> Optional[List[Dict[str, Any]]]:
+    raw_eq = comp.get("equipped_items") if comp.get("equipped_items") is not None else comp.get("equipped")
+    if isinstance(raw_eq, Mapping):
+        items = [dict(i) for i in raw_eq.values() if isinstance(i, Mapping)]
+        return items or None
+    if isinstance(raw_eq, (list, tuple)):
+        items = [dict(i) for i in raw_eq if isinstance(i, Mapping)]
+        return items or None
+    return None
+
+
+def resolve_civilian_unawakened_turn(
+    comp: Dict[str, Any],
+    living_enemies: List[Dict[str, Any]],
+    living_allies: List[Dict[str, Any]],
+    apply_damage_fn: Any,
+    combat_log: List[str],
+    *,
+    scen_cbt: str = "anomalous_incursions",
+    is_non_lethal_active: bool = False,
+    seasonal_combat_mods: Optional[Mapping[str, Any]] = None,
+    rng: Optional[random.Random] = None,
+) -> Dict[str, Any]:
+    """Unified v5.0 channel-aware Unawakened combat resolution for Civilian allies."""
+    from mechanics.characters.rosters.anomalous_npc_tags import (
+        is_supernatural_anomalous_entity,
+        resolve_civilian_weapon_profile,
+    )
+    from mechanics.enemies.taxonomy import is_incorporeal_combatant
+
+    if not living_enemies:
+        return {"acted": False, "damage": 0}
+
+    r = rng if rng is not None else random
+    comp_name = str(comp.get("name") or "Ally")
+    engageable_enemies = [
+        e for e in living_enemies if int(e.get("hp", 0) or 0) > 0 and not _is_protected_capture_target(e)
+    ]
+    if not engageable_enemies:
+        held_name = living_enemies[0].get("name", "the specimen")
+        combat_log.append(
+            f"🛡️ **{comp_name}** (*Civilian*) holds fire so the containment team can subdue **{held_name}** alive!"
+        )
+        return {"acted": True, "damage": 0, "held_fire": True, "skill_name": "Hold Fire"}
+
+    target_m = r.choice(engageable_enemies)
+    role_txt = str(comp.get("role") or "")
+    weapon_src = comp.get("weapon_profile")
+    weapon = dict(weapon_src) if isinstance(weapon_src, Mapping) else resolve_civilian_weapon_profile(role_txt, seed_str=comp_name)
+    w_name = str(weapon.get("name") or "Improvised Object")
+    is_non_mundane, has_elem_portion, primary_channel, eff_conv_pct = _classify_civilian_weapon_channel(weapon)
+    is_incorp = is_incorporeal_combatant(target_m)
+
+    if is_incorp and not has_elem_portion:
+        target_m["spotter_marked"] = True
+        spot_eff = "Spotter Cover [+5% EVA] [1 turn]"
+        for ally in living_allies:
+            if isinstance(ally, dict) and int(ally.get("hp", 0) or 0) > 0:
+                effs = ally.setdefault("status_effects", [])
+                if isinstance(effs, list) and spot_eff not in effs:
+                    effs.append(spot_eff)
+        combat_log.append(
+            f"🔦 **{comp_name}** (*Civilian — {w_name}*) cannot harm non-corporeal **{target_m['name']}** "
+            f"with mundane weapons (0 dmg) — instead provides a **Tactical Spotter & Cover Assist** "
+            f"(**+5% EVA** & **+1 containment bonus**)!"
+        )
+        return {"acted": True, "damage": 0, "spotter_assist": True, "skill_name": "Spotter Assist", "target": target_m.get("name")}
+
+    comp_lvl = max(1, int(comp.get("level") or comp.get("intrinsic_level") or 1))
+    eq_items = _extract_equipped_items_list(comp)
+    comp_attrs = calculate_combat_attributes(
+        comp,
+        eq_items,
+        scenario=scen_cbt,
+        allow_non_combat=True,
+        actor_role="companion",
+    )
+    if not eq_items:
+        w_atk_bonus = int(weapon.get("atk_bonus", 0) or 0)
+        w_matk_bonus = int(weapon.get("matk_bonus", 0) or 0)
+        if w_atk_bonus:
+            comp_attrs["atk"] = max(1, int(comp_attrs.get("atk", 22) or 22) + w_atk_bonus)
+        if w_matk_bonus:
+            comp_attrs["matk"] = max(1, int(comp_attrs.get("matk", 22) or 22) + w_matk_bonus)
+
+    party_aura = resolve_party_command_aura(living_allies, scenario=scen_cbt)
+    if float(party_aura.get("atk_mult_bonus", 0.0) or 0.0) > 0.0:
+        comp_attrs["atk"] = max(1, int(round(comp_attrs.get("atk", 15) * (1.0 + float(party_aura["atk_mult_bonus"])))))
+        comp_attrs["matk"] = max(1, int(round(comp_attrs.get("matk", 15) * (1.0 + float(party_aura["matk_mult_bonus"])))))
+    if int(party_aura.get("acc_bonus", 0) or 0) > 0:
+        comp_attrs["acc"] = int(comp_attrs.get("acc", 66)) + int(party_aura["acc_bonus"])
+        comp_attrs["macc"] = int(comp_attrs.get("macc", 66)) + int(party_aura["macc_bonus"])
+    c_mods = get_status_stat_modifiers(comp)
+    if c_mods.get("damage_dealt_mult", 1.0) != 1.0:
+        d_m = float(c_mods["damage_dealt_mult"])
+        comp_attrs["atk"] = max(1, int(round(comp_attrs.get("atk", 15) * d_m)))
+        comp_attrs["matk"] = max(1, int(round(comp_attrs.get("matk", 15) * d_m)))
+
+    t_arch = str(target_m.get("archetype") or "Brute")
+    t_armor = dict(target_m.get("armor_profile") or get_enemy_armor_profile(t_arch))
+    t_attrs = calculate_combat_attributes(target_m, actor_role="enemy")
+    hydrate_enemy_dt_attrs(t_attrs, t_armor)
+    t_attrs.update({
+        "weaknesses": target_m.get("weaknesses", []),
+        "resistances": target_m.get("resistances", []),
+        "immunities": target_m.get("immunities", []),
+        "physicality": "non_corporeal" if is_incorp else "corporeal",
+    })
+
+    eff_c_acc = float(comp_attrs.get("acc", 66)) * float(c_mods.get("accuracy_mult", 1.0))
+    hit_chance = compute_hit_chance(
+        eff_c_acc,
+        float(t_attrs.get("eva", 11)),
+        status_acc_bonus=float(c_mods.get("accuracy_bonus", 0.0)),
+    )
+    crit_chance = compute_crit_chance(
+        get_combatant_stat(comp, "LUK", default=3),
+        weapon_crit_bonus=float(weapon.get("crit_bonus", 0.0)),
+        status_crit_bonus=float(c_mods.get("crit_flat", 0.0)),
+    )
+    roll_res = resolve_attack_roll(hit_chance, crit_chance, rng=r)
+    tier = str(roll_res["tier"])
+    if tier not in ("crit_success", "success"):
+        combat_log.append(
+            f"💨 **{comp_name}** (*Civilian — {w_name}*) swung at **{target_m['name']}**, but failed to connect."
+        )
+        return {"acted": True, "damage": 0, "hit": False, "skill_name": w_name, "target": target_m.get("name")}
+
+    tres = calculate_tactical_damage(
+        attacker_attrs=comp_attrs,
+        defender_attrs=t_attrs,
+        weapon_meta=weapon,
+        armor_meta=t_armor,
+        tier=tier,
+        attacker_level=comp_lvl,
+        defender_max_hp=int(target_m.get("max_hp", 100) or 100),
+        seasonal_combat_mods=seasonal_combat_mods,
+        target_is_wet=bool(target_m.get("is_wet")),
+    )
+    dmg = int(tres.get("damage", 0) or 0)
+    t_hp = int(target_m.get("hp", 100) or 0)
+    is_anom_target = is_supernatural_anomalous_entity(target_m)
+    is_partial_elem_corp = bool(
+        is_anom_target and not is_non_mundane and not is_incorp and 0.0 < eff_conv_pct < 1.0
+    )
+    is_pure_mundane_corp = bool(
+        is_anom_target and not is_non_mundane and not is_incorp and eff_conv_pct <= 0.0
+    )
+    is_incorp_elem_surviving = bool(is_incorp and has_elem_portion)
+
+    if dmg > 0 and is_partial_elem_corp:
+        # Halve only the mundane share; the converted elemental share deals full damage.
+        civ_dmg_mult = (1.0 - eff_conv_pct) * 0.50 + eff_conv_pct
+        civ_dmg = max(1, int(round(dmg * civ_dmg_mult)))
+    elif dmg > 0 and is_pure_mundane_corp:
+        civ_dmg = max(1, int(round(dmg * 0.50)))
+    elif dmg > 0:
+        civ_dmg = max(1, dmg)
+    else:
+        civ_dmg = 0
+
+    if civ_dmg > 0:
+        if is_non_lethal_active or target_m.get("requires_non_lethal_subdue"):
+            civ_dmg = min(max(0, t_hp - 1), civ_dmg)
+        civ_dmg = min(t_hp, civ_dmg)
+
+    ret = apply_damage_fn(target_m, civ_dmg)
+    actual = int(ret) if isinstance(ret, int) else civ_dmg
+
+    if is_pure_mundane_corp:
+        combat_log.append(
+            f"🔫 **{comp_name}** (*Civilian — {w_name}*) struck **{target_m['name']}**: "
+            f"Dealt **{actual} chip damage** *(Unawakened: mundane weapon -50% vs. anomaly)*."
+        )
+    elif is_partial_elem_corp:
+        combat_log.append(
+            f"🔫 **{comp_name}** (*Civilian — {w_name}*) struck **{target_m['name']}** "
+            f"({primary_channel.title()} partial): Dealt **{actual} chip damage** "
+            f"*(Unawakened: mundane share -50% vs. anomaly)*."
+        )
+    elif is_anom_target and (is_non_mundane or is_incorp_elem_surviving):
+        combat_log.append(
+            f"✨ **{comp_name}** (*Civilian — {w_name}*) struck **{target_m['name']}** "
+            f"({primary_channel.title()} channel): Dealt **{actual} damage**."
+        )
+    else:
+        combat_log.append(
+            f"🔫 **{comp_name}** (*Civilian — {w_name}*) attacked **{target_m['name']}**: Dealt **{actual} damage**."
+        )
+    return {"acted": True, "damage": actual, "hit": True, "skill_name": w_name, "target": target_m.get("name")}
+
+
 def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, Any]:
     """Execute one single companion, summon, or autonomous construct step."""
     enemies = ctx["enemies"]
@@ -850,6 +1096,29 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
         comp.get("anomalous_npc_tag") in ("special_agent", "civilian", "folklore_villager")
         or comp.get("is_folklore_villager")
     ):
+        c_tag_low = str(comp.get("anomalous_npc_tag") or "").strip().lower()
+        if c_tag_low == "civilian" and not comp.get("is_folklore_villager"):
+            civ_res = resolve_civilian_unawakened_turn(
+                comp=comp,
+                living_enemies=living_enemies,
+                living_allies=living_allies,
+                apply_damage_fn=apply_damage_to_enemy,
+                combat_log=combat_log,
+                scen_cbt=scen_cbt,
+                is_non_lethal_active=is_non_lethal_active,
+                seasonal_combat_mods=ctx.get("seasonal_combat_modifiers"),
+                rng=ctx.get("rng"),
+            )
+            civ_dealt = int(civ_res.get("damage", 0) or 0)
+            ctx["total_enemy_damage"] = int(ctx.get("total_enemy_damage", 0) or 0) + civ_dealt
+            companion_actions.append({
+                "actor": comp.get("name", "Ally"),
+                "skill_id": "civilian_unawakened_action",
+                "skill_name": str(civ_res.get("skill_name") or "Civilian Strike"),
+                "damage": civ_dealt,
+            })
+            _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)
+            return {"actor": comp.get("name", "Ally"), "acted": True, "damage": civ_dealt}
         from mechanics.characters.rosters.anomalous_npc_tags import resolve_anomalous_ally_combat_action
         resolve_anomalous_ally_combat_action(
             comp=comp,
@@ -858,6 +1127,7 @@ def resolve_ally_step(ctx: Dict[str, Any], comp: Dict[str, Any]) -> Dict[str, An
             current_npcs=current_npcs,
             apply_damage_fn=apply_damage_to_enemy,
             combat_log=combat_log,
+            rng=ctx.get("rng"),
         )
         companion_actions.append({"actor": comp.get("name", "Ally"), "skill_id": "anomalous_tag_action", "skill_name": "Anomalous Support"})
         _sync_companion_state(comp, active_party_npcs, current_npcs, party, player_user_ids)

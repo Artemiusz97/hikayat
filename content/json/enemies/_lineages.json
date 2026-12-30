@@ -1,0 +1,404 @@
+{
+  "humanoid": {
+    "lineage_id": "humanoid",
+    "default_physicality": "corporeal",
+    "default_form": "corporeal",
+    "default_size_class": "medium",
+    "default_locomotion": "bipedal",
+    "can_be_sapient": true,
+    "taxonomy_categories": ["humanoid"],
+    "base_resistances": [],
+    "base_weaknesses": [],
+    "base_immunities": [],
+    "status_immunities": [],
+    "salvage_drops": [
+      {
+        "name": "Field Ration Pouch",
+        "item_type": "consumable",
+        "value_tier": 1,
+        "locales": {
+          "en": "Field Ration Pouch",
+          "pl": "Pakiet Racji Polowych",
+          "ms": "Pek Catuan Medan",
+          "de": "Feldration-Beutel",
+          "zh": "野战口粮包"
+        }
+      }
+    ]
+  },
+  "goblinoid": {
+    "lineage_id": "goblinoid",
+    "default_physicality": "corporeal",
+    "default_form": "corporeal",
+    "default_size_class": "small",
+    "default_locomotion": "bipedal",
+    "can_be_sapient": true,
+    "taxonomy_categories": ["humanoid", "goblinoid"],
+    "base_resistances": [],
+    "base_weaknesses": ["fire"],
+    "base_immunities": [],
+    "status_immunities": [],
+    "salvage_drops": [
+      {
+        "name": "Notched Goblin Trinket",
+        "item_type": "material",
+        "value_tier": 1,
+        "locales": {
+          "en": "Notched Goblin Trinket",
+          "pl": "Wyszczerbiony Goblini Talizman",
+          "ms": "Azimat Goblin Sumbing",
+          "de": "Schartiger Goblintand",
+          "zh": "缺口哥布林饰物"
+        }
+      }
+    ]
+  },
+  "canid": {
+    "lineage_id": "canid",
+    "default_physicality": "corporeal",
+    "default_form": "corporeal",
+    "default_size_class": "medium",
+    "default_locomotion": "quadruped",
+    "can_be_sapient": false,
+    "taxonomy_categories": ["beast"],
+    "base_resistances": [],
+    "base_weaknesses": ["fire"],
+    "base_immunities": [],
+    "status_immunities": [],
+    "salvage_drops": [
+      {
+        "name": "Thick Canine Pelt",
+        "item_type": "material",
+        "value_tier": 1,
+        "locales": {
+          "en": "Thick Canine Pelt",
+          "pl": "Grube Psie Futro",
+          "ms": "Kulit Bulu Serigala Tebal",
+          "de": "Dichtes Wolfspelzstück",
+          "zh": "厚实犬兽皮"
+        }
+      },
+      {
+        "name": "Sharp Fang",
+        "item_type": "material",
+        "value_tier": 1,
+        "locales": {
+          "en": "Sharp Fang",
+          "pl": "Ostry Kieł",
+          "ms": "Taring Tajam",
+          "de": "Scharfer Reißzahn",
+          "zh": "锋利兽牙"
+        }
+      }
+    ]
+  },
+  "beast": {
+    "lineage_id": "beast",
+    "default_physicality": "corporeal",
+    "default_form": "corporeal",
+    "default_size_class": "medium",
+    "default_locomotion": "quadruped",
+    "can_be_sapient": false,
+    "taxonomy_categories": ["beast"],
+    "base_resistances": ["earth"],
+    "base_weaknesses": ["fire"],
+    "base_immunities": [],
+    "status_immunities": [],
+    "salvage_drops": [
+      {
+        "name": "Tough Hide Scrap",
+        "item_type": "material",
+        "value_tier": 1,
+        "locales": {
+          "en": "Tough Hide Scrap",
+          "pl": "Skrawek Twardej Skóry",
+          "ms": "Cebisan Kulit Liat",
+          "de": "Zähes Lederstück",
+          "zh": "坚韧兽皮碎片"
+        }
+      }
+    ]
+  },
+  "undead": {
+    "lineage_id": "undead",
+    "default_physicality": "corporeal",
+    "default_form": "corporeal",
+    "default_size_class": "medium",
+    "default_locomotion": "bipedal",
+    "can_be_sapient": false,
+    "taxonomy_categories": ["undead"],
+    "base_resistances": ["ice", "dark"],
+    "base_weaknesses": ["holy", "fire"],
+    "base_immunities": ["bio"],
+    "status_immunities": ["Bleeding", "Poisoned"],
+    "salvage_drops": [
+      {
+        "name": "Grave-Dust Bone Shard",
+        "item_type": "material",
+        "value_tier": 2,
+        "locales": {
+          "en": "Grave-Dust Bone Shard",
+          "pl": "Odłamek Kości z Prochu Grobowego",
+          "ms": "Serpihan Tulang Debu Kubur",
+          "de": "Grabstaub-Knochensplitter",
+          "zh": "墓尘骨片"
+        }
+      }
+    ]
+  },
+  "construct": {
+    "lineage_id": "construct",
+    "default_physicality": "corporeal",
+    "default_form": "corporeal",
+    "default_size_class": "large",
+    "default_locomotion": "bipedal",
+    "can_be_sapient": false,
+    "taxonomy_categories": ["construct"],
+    "base_resistances": ["physical", "wind"],
+    "base_weaknesses": ["electric", "bio", "water"],
+    "base_immunities": ["psychic"],
+    "status_immunities": ["Bleeding", "Poisoned", "Confused"],
+    "salvage_drops": [
+      {
+        "name": "Runed Alloy Core",
+        "item_type": "material",
+        "value_tier": 2,
+        "locales": {
+          "en": "Runed Alloy Core",
+          "pl": "Runiczny Rdzeń ze Stopu",
+          "ms": "Teras Aloi Berukir Runa",
+          "de": "Runen-Legierungskern",
+          "zh": "符文合金核心"
+        }
+      }
+    ]
+  },
+  "robot": {
+    "lineage_id": "robot",
+    "default_physicality": "corporeal",
+    "default_form": "corporeal",
+    "default_size_class": "medium",
+    "default_locomotion": "hovering",
+    "can_be_sapient": false,
+    "taxonomy_categories": ["robot", "construct"],
+    "base_resistances": ["physical", "bio", "wind"],
+    "base_weaknesses": ["electric", "water"],
+    "base_immunities": ["psychic"],
+    "status_immunities": ["Bleeding", "Poisoned", "Confused"],
+    "salvage_drops": [
+      {
+        "name": "Salvaged Servo Module",
+        "item_type": "material",
+        "value_tier": 2,
+        "locales": {
+          "en": "Salvaged Servo Module",
+          "pl": "Odzyskany Moduł Serwa",
+          "ms": "Modul Servo Rampasan",
+          "de": "Geborgenes Servomodul",
+          "zh": "回收伺服模块"
+        }
+      },
+      {
+        "name": "High-Grade Circuitry",
+        "item_type": "material",
+        "value_tier": 2,
+        "locales": {
+          "en": "High-Grade Circuitry",
+          "pl": "Układ Elektroniczny Wysokiej Klasy",
+          "ms": "Litar Gred Tinggi",
+          "de": "Hochwertige Schaltkreise",
+          "zh": "高阶电路板"
+        }
+      }
+    ]
+  },
+  "cyborg": {
+    "lineage_id": "cyborg",
+    "default_physicality": "corporeal",
+    "default_form": "corporeal",
+    "default_size_class": "medium",
+    "default_locomotion": "bipedal",
+    "can_be_sapient": true,
+    "taxonomy_categories": ["cyborg", "humanoid"],
+    "base_resistances": ["physical"],
+    "base_weaknesses": ["electric"],
+    "base_immunities": [],
+    "status_immunities": [],
+    "salvage_drops": [
+      {
+        "name": "Chrome Implant Scrap",
+        "item_type": "material",
+        "value_tier": 2,
+        "locales": {
+          "en": "Chrome Implant Scrap",
+          "pl": "Złom Chromowego Implantu",
+          "ms": "Sisa Implan Krom",
+          "de": "Chrom-Implantat-Schrott",
+          "zh": "镀铬义体残件"
+        }
+      }
+    ]
+  },
+  "demon": {
+    "lineage_id": "demon",
+    "default_physicality": "corporeal",
+    "default_form": "corporeal",
+    "default_size_class": "large",
+    "default_locomotion": "bipedal",
+    "can_be_sapient": true,
+    "taxonomy_categories": ["demon"],
+    "base_resistances": ["fire", "dark"],
+    "base_weaknesses": ["holy", "ice"],
+    "base_immunities": ["bio"],
+    "status_immunities": ["Poisoned"],
+    "salvage_drops": [
+      {
+        "name": "Cinder-Etched Horn",
+        "item_type": "material",
+        "value_tier": 3,
+        "locales": {
+          "en": "Cinder-Etched Horn",
+          "pl": "Róg Wypalony Żarem",
+          "ms": "Tanduk Berbara",
+          "de": "Glutgeätztes Horn",
+          "zh": "烬纹恶魔角"
+        }
+      }
+    ]
+  },
+  "fae": {
+    "lineage_id": "fae",
+    "default_physicality": "corporeal",
+    "default_form": "corporeal",
+    "default_size_class": "medium",
+    "default_locomotion": "bipedal",
+    "can_be_sapient": true,
+    "taxonomy_categories": ["fae", "humanoid"],
+    "base_resistances": ["arcane", "psychic"],
+    "base_weaknesses": ["physical", "fire"],
+    "base_immunities": [],
+    "status_immunities": [],
+    "salvage_drops": [
+      {
+        "name": "Aether Shard",
+        "item_type": "material",
+        "value_tier": 2,
+        "locales": {
+          "en": "Aether Shard",
+          "pl": "Odłamek Eteru",
+          "ms": "Serpihan Eter",
+          "de": "Äthersplitter",
+          "zh": "以太碎片"
+        }
+      }
+    ]
+  },
+  "aberration": {
+    "lineage_id": "aberration",
+    "default_physicality": "corporeal",
+    "default_form": "corporeal",
+    "default_size_class": "medium",
+    "default_locomotion": "crawler",
+    "can_be_sapient": false,
+    "taxonomy_categories": ["aberration"],
+    "base_resistances": ["psychic", "bio"],
+    "base_weaknesses": ["fire", "holy"],
+    "base_immunities": [],
+    "status_immunities": ["Confused"],
+    "salvage_drops": [
+      {
+        "name": "Alchemical Gland",
+        "item_type": "material",
+        "value_tier": 2,
+        "locales": {
+          "en": "Alchemical Gland",
+          "pl": "Gruczoł Alchemiczny",
+          "ms": "Kelenjar Alkimia",
+          "de": "Alchemistische Drüse",
+          "zh": "炼金腺体"
+        }
+      }
+    ]
+  },
+  "spirit": {
+    "lineage_id": "spirit",
+    "default_physicality": "non_corporeal",
+    "default_form": "incorporeal",
+    "default_size_class": "medium",
+    "default_locomotion": "phasing",
+    "can_be_sapient": true,
+    "taxonomy_categories": ["spirit", "incorporeal"],
+    "base_resistances": ["physical", "ballistic"],
+    "base_weaknesses": ["holy", "arcane", "energy"],
+    "base_immunities": ["bio"],
+    "status_immunities": ["Bleeding", "Poisoned"],
+    "salvage_drops": [
+      {
+        "name": "Condensed Ectoplasm Vial",
+        "item_type": "material",
+        "value_tier": 2,
+        "locales": {
+          "en": "Condensed Ectoplasm Vial",
+          "pl": "Fiolka Skondensowanej Ektoplazmy",
+          "ms": "Botol Ektoplasma Padat",
+          "de": "Phiole mit kondensiertem Ektoplasma",
+          "zh": "浓缩灵质瓶"
+        }
+      }
+    ]
+  },
+  "swarm": {
+    "lineage_id": "swarm",
+    "default_physicality": "corporeal",
+    "default_form": "swarm",
+    "default_size_class": "small",
+    "default_locomotion": "crawler",
+    "can_be_sapient": false,
+    "taxonomy_categories": ["swarm", "beast"],
+    "base_resistances": ["physical", "ballistic"],
+    "base_weaknesses": ["fire", "explosive"],
+    "base_immunities": [],
+    "status_immunities": ["Demoralized"],
+    "salvage_drops": [
+      {
+        "name": "Chitinous Carapace Plate",
+        "item_type": "material",
+        "value_tier": 1,
+        "locales": {
+          "en": "Chitinous Carapace Plate",
+          "pl": "Chitynowa Płyta Pancerza",
+          "ms": "Kepingan Karapas Kitin",
+          "de": "Chitin-Panzerplatte",
+          "zh": "几丁质甲壳片"
+        }
+      }
+    ]
+  },
+  "plant": {
+    "lineage_id": "plant",
+    "default_physicality": "corporeal",
+    "default_form": "corporeal",
+    "default_size_class": "large",
+    "default_locomotion": "bipedal",
+    "can_be_sapient": false,
+    "taxonomy_categories": ["plant"],
+    "base_resistances": ["water", "earth"],
+    "base_weaknesses": ["fire"],
+    "base_immunities": [],
+    "status_immunities": ["Bleeding", "Demoralized"],
+    "salvage_drops": [
+      {
+        "name": "Corrupted Heartwood",
+        "item_type": "material",
+        "value_tier": 2,
+        "locales": {
+          "en": "Corrupted Heartwood",
+          "pl": "Skażona Twardziel",
+          "ms": "Teras Kayu Tercemar",
+          "de": "Verderbtes Kernholz",
+          "zh": "腐化心材"
+        }
+      }
+    ]
+  }
+}

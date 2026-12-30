@@ -18,6 +18,7 @@ LOCATIONS_DIR: Path = JSON_DIR / "locations"
 NARRATIVE_DIR: Path = JSON_DIR / "narrative"
 LORE_DIR: Path = JSON_DIR / "lore"
 WORLD_DIR: Path = JSON_DIR / "world"
+ENEMIES_CATALOG_DIR: Path = JSON_DIR / "enemies"
 
 # Campaigns
 GENRES_PATH: Path = CAMPAIGNS_DIR / "genres.json"
@@ -64,6 +65,7 @@ DIRECTORY_CATALOG_KEYS: FrozenSet[str] = frozenset({
     "anomalous_sites",
     "folklore_codex",
     "starting_hooks",
+    "enemies",
 })
 
 ALL_CATALOG_PATHS: Dict[str, Path] = {
@@ -94,6 +96,7 @@ ALL_CATALOG_PATHS: Dict[str, Path] = {
     "folklore_codex": FOLKLORE_CODEX_DIR,
     "entity_patrons": ENTITY_PATRONS_PATH,
     "anomaly_procedural_pools": ANOMALY_PROCEDURAL_POOLS_PATH,
+    "enemies": ENEMIES_CATALOG_DIR,
 }
 
 
@@ -792,6 +795,78 @@ def load_anomalous_sites_catalog() -> Dict[str, Any]:
 
 
 @functools.lru_cache(maxsize=1)
+def load_enemies_catalog() -> Dict[str, Any]:
+    """Load and cache the split 5-pillar enemy catalogs from `content/json/enemies/`."""
+    if not ENEMIES_CATALOG_DIR.is_dir():
+        raise FileNotFoundError(f"Enemies catalog directory not found: {ENEMIES_CATALOG_DIR}")
+
+    meta = _read_json_file(ENEMIES_CATALOG_DIR / "_meta.json")
+    lineages = _read_json_file(ENEMIES_CATALOG_DIR / "_lineages.json")
+    roles = _read_json_file(ENEMIES_CATALOG_DIR / "roles.json")
+    affixes = _read_json_file(ENEMIES_CATALOG_DIR / "affixes.json")
+    packs = _read_json_file(ENEMIES_CATALOG_DIR / "packs.json")
+    name_grammars = _read_json_file(ENEMIES_CATALOG_DIR / "name_grammars.json")
+
+    if not isinstance(meta, dict):
+        raise ValueError(f"Expected dict in {ENEMIES_CATALOG_DIR / '_meta.json'}")
+    if not isinstance(lineages, dict):
+        raise ValueError(f"Expected dict in {ENEMIES_CATALOG_DIR / '_lineages.json'}")
+    if not isinstance(roles, dict):
+        raise ValueError(f"Expected dict in {ENEMIES_CATALOG_DIR / 'roles.json'}")
+    if not isinstance(affixes, dict):
+        raise ValueError(f"Expected dict in {ENEMIES_CATALOG_DIR / 'affixes.json'}")
+    if not isinstance(packs, dict):
+        raise ValueError(f"Expected dict in {ENEMIES_CATALOG_DIR / 'packs.json'}")
+    if not isinstance(name_grammars, dict):
+        raise ValueError(f"Expected dict in {ENEMIES_CATALOG_DIR / 'name_grammars.json'}")
+
+    species_dir = ENEMIES_CATALOG_DIR / "species"
+    if not species_dir.is_dir():
+        raise FileNotFoundError(f"Enemy species directory not found: {species_dir}")
+
+    genre_order = [str(g) for g in (meta.get("genre_families") or [])]
+    species_files = {p.stem: p for p in sorted(species_dir.glob("*.json"))}
+    ordered_genres: List[str] = list(genre_order)
+    for stem in sorted(species_files):
+        if stem not in ordered_genres:
+            ordered_genres.append(stem)
+
+    species_by_genre: Dict[str, List[Dict[str, Any]]] = {}
+    species_by_id: Dict[str, Dict[str, Any]] = {}
+    for genre_key in ordered_genres:
+        file_path = species_files.get(genre_key)
+        if file_path is None:
+            raise FileNotFoundError(f"Missing species catalog file for genre {genre_key!r}: {species_dir}")
+        raw_species = _read_json_file(file_path)
+        if not isinstance(raw_species, list):
+            raise ValueError(f"Expected list of species in {file_path}")
+        loaded_list: List[Dict[str, Any]] = []
+        for entry in raw_species:
+            if not isinstance(entry, dict):
+                raise ValueError(f"Expected species dict in {file_path}")
+            sp_id = str(entry.get("species_id") or "").strip()
+            if not sp_id:
+                raise ValueError(f"Species entry missing 'species_id' in {file_path}")
+            if sp_id in species_by_id:
+                raise ValueError(f"Duplicate species_id {sp_id!r} in {file_path}")
+            entry["id"] = sp_id
+            loaded_list.append(entry)
+            species_by_id[sp_id] = entry
+        species_by_genre[genre_key] = loaded_list
+
+    return {
+        "meta": meta,
+        "lineages": lineages,
+        "roles": roles,
+        "affixes": affixes,
+        "packs": packs,
+        "name_grammars": name_grammars,
+        "species_by_genre": species_by_genre,
+        "species_by_id": species_by_id,
+    }
+
+
+@functools.lru_cache(maxsize=1)
 def load_calendar_weather_catalog() -> Dict[str, Any]:
     """Load and cache the static calendar, seasons, and weather catalog."""
     return _read_json_file(CALENDAR_WEATHER_PATH)
@@ -989,6 +1064,7 @@ def clear_catalog_caches() -> None:
     _read_venue_profiles_catalog_cached.cache_clear()
     _read_slot_secrets_catalog_cached.cache_clear()
     load_starting_hooks_catalog.cache_clear()
+    load_enemies_catalog.cache_clear()
     for hook in list(_CATALOG_CLEAR_HOOKS):
         try:
             hook()
@@ -1011,6 +1087,7 @@ __all__ = [
     "DATA_DIR",
     "DIRECTORY_CATALOG_KEYS",
     "DYNAMIC_REALM_TEMPLATES_PATH",
+    "ENEMIES_CATALOG_DIR",
     "ENTITY_PATRONS_PATH",
     "FESTIVALS_PATH",
     "FOLKLORE_CODEX_DIR",
@@ -1042,6 +1119,7 @@ __all__ = [
     "load_calendar_weather_catalog",
     "load_physical_continuity_lexicon",
     "load_class_templates_catalog",
+    "load_enemies_catalog",
     "load_festivals_catalog",
     "load_folklore_codex_catalog",
     "load_high_school_semester_arcs_catalog",

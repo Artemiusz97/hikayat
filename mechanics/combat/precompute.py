@@ -39,7 +39,11 @@ from .report import (
     stabilize_downed_companions,
 )
 from .round_engine import execute_dynamic_round
-from .reconcile import cleanup_anomalous_combat_session_state
+from .reconcile import (
+    _extract_party_user_ids,
+    _is_bestiary_eligible_enemy,
+    cleanup_anomalous_combat_session_state,
+)
 from .sparring import resolve_sparring_defeat
 from .status_effects import apply_status_effect, clear_combat_statuses
 from .targeting import (
@@ -624,6 +628,120 @@ def _hydrate_friendly_allies(
     return friendly_npcs, active_party_npcs, current_npcs, living_allies, active_constructs
 
 
+def _sync_combat_entry_bestiary(
+    session: Any,
+    working_party: List[Any],
+    enemies: List[Dict[str, Any]],
+    combat_log: List[str],
+    *,
+    sess_id_cbt: int,
+    scen_cbt: str,
+    turn_count_cbt: int,
+    persist_db: bool,
+) -> None:
+    """Batch-record `sighted` entries and apply current-session-only `Mastered` Round-1 weakness perks."""
+    if sess_id_cbt <= 0 or not enemies:
+        return
+    from .simulation_room import is_session_in_combat_sim
+
+    if is_session_in_combat_sim(session):
+        return
+
+    from mechanics.enemies.catalog import get_species, resolve_enemy_genre_family
+
+    genre_family = resolve_enemy_genre_family(scen_cbt)
+    eligible = [e for e in enemies if _is_bestiary_eligible_enemy(e, genre_family=genre_family)]
+    if not eligible:
+        return
+
+    sighted_tier_by_sp: Dict[str, int] = {}
+    mastery_species_needed: set[str] = set()
+    for e in eligible:
+        sp_id = str(e.get("species_id") or "").strip()
+        if persist_db and not e.get("_bestiary_sighted_recorded"):
+            t_rank = max(1, int(e.get("tier_rank") or 1))
+            sighted_tier_by_sp[sp_id] = max(sighted_tier_by_sp.get(sp_id, 1), t_rank)
+        if not e.get("_bestiary_mastery_checked"):
+            mastery_species_needed.add(sp_id)
+
+    if not sighted_tier_by_sp and not mastery_species_needed:
+        return
+
+    user_ids = _extract_party_user_ids(session if isinstance(session, Mapping) else None, working_party)
+    turn_arg = turn_count_cbt if turn_count_cbt > 0 else None
+    mastery_by_sp: Dict[str, bool] = {}
+
+    def _run_bestiary_io(active_conn: Any) -> None:
+        for sp_id in mastery_species_needed:
+            mastery_by_sp[sp_id] = bool(
+                db.session_has_bestiary_mastery(sess_id_cbt, sp_id, conn=active_conn)
+            )
+        for sp_id, max_tier in sighted_tier_by_sp.items():
+            db.record_bestiary_progress(
+                sess_id_cbt,
+                user_ids,
+                sp_id,
+                genre_family=genre_family,
+                stage="sighted",
+                tier_rank=max_tier,
+                turn_number=turn_arg,
+                conn=active_conn,
+            )
+
+    try:
+        if sighted_tier_by_sp:
+            with db.UnitOfWork() as uow_conn:
+                _run_bestiary_io(uow_conn)
+        else:
+            with db.ReadUnitOfWork() as read_conn:
+                _run_bestiary_io(read_conn)
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception as exc:
+        logger.warning("Bestiary combat-entry sync skipped for session %s: %s", sess_id_cbt, exc)
+        return
+
+    sp_cache: Dict[str, Optional[Dict[str, Any]]] = {}
+    for e in eligible:
+        sp_id = str(e.get("species_id") or "").strip()
+        if sp_id in sighted_tier_by_sp:
+            e["_bestiary_sighted_recorded"] = True
+        if sp_id in mastery_by_sp:
+            e["_bestiary_mastery_checked"] = True
+            if mastery_by_sp[sp_id]:
+                e["_bestiary_mastery_perk"] = True
+                if not e.get("_bestiary_mastery_logged"):
+                    e["_bestiary_mastery_logged"] = True
+                    if sp_id not in sp_cache:
+                        sp_cache[sp_id] = get_species(sp_id)
+                    sp_entry = sp_cache[sp_id] or {}
+                    weak_candidates = [
+                        str(w).strip().lower()
+                        for w in (e.get("weaknesses") or ())
+                        if str(w).strip()
+                    ]
+                    if not weak_candidates:
+                        cc = sp_entry.get("combat_chassis") if isinstance(sp_entry.get("combat_chassis"), Mapping) else {}
+                        weak_candidates = [
+                            str(w).strip().lower()
+                            for w in (cc.get("canonical_weaknesses") or ())
+                            if str(w).strip()
+                        ]
+                    existing_rev = list(e.get("revealed_weaknesses") or ())
+                    rev_low = {str(w).strip().lower() for w in existing_rev if str(w).strip()}
+                    newly_revealed = next((w for w in weak_candidates if w not in rev_low), None)
+                    if newly_revealed:
+                        existing_rev.append(newly_revealed)
+                        e["revealed_weaknesses"] = list(dict.fromkeys(existing_rev))
+                    sp_label = str(sp_entry.get("display_name") or e.get("species_label") or e.get("name") or sp_id).strip()
+                    if newly_revealed:
+                        combat_log.append(f"📖 Bestiary Mastery: Recognized {sp_label} vulnerability ({newly_revealed})!")
+                    else:
+                        combat_log.append(f"📖 Bestiary Mastery: Recognized {sp_label} vulnerability!")
+            else:
+                e["_bestiary_mastery_perk"] = False
+
+
 def precompute_combat_turn(session: dict, party: list, actions: list, *, persist_db: bool = True) -> dict:
     """Executes the Unified 3-Phase Tactical Combat Round before LLM narration."""
     has_hostiles = session.get("nearby_enemies", [])
@@ -631,8 +749,29 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         return {}
 
     scen_cbt = str(session.get("scenario") or "fantasy") if isinstance(session, dict) else "fantasy"
-    enemies = [dict(m) for m in has_hostiles]
-    for m in enemies:
+    from mechanics.enemies.ai import apply_leader_death_morale_cascade
+    from mechanics.enemies.npc_bridge import adapt_hostile_npc_for_combat
+    from mechanics.enemies.taxonomy import hydrate_legacy_enemy
+
+    enemies: List[Dict[str, Any]] = []
+    for raw_m in has_hostiles:
+        m = dict(raw_m) if isinstance(raw_m, Mapping) else {}
+        is_hostile_npc = bool(
+            (m.get("adapt_from_npc") or m.get("npc_id") or m.get("is_npc"))
+            and not m.get("is_promoted_from_npc")
+            and not m.get("combat_loadout")
+            and not m.get("species_id")
+        )
+        if is_hostile_npc:
+            prev_hp = m.get("hp")
+            prev_max_hp = m.get("max_hp")
+            m = adapt_hostile_npc_for_combat(m, scen_cbt)
+            if prev_max_hp is not None:
+                m["max_hp"] = prev_max_hp
+            if prev_hp is not None:
+                m["hp"] = prev_hp
+        elif not m.get("species_id") or not m.get("role_id") or not m.get("combat_loadout"):
+            m = hydrate_legacy_enemy(m, scen_cbt)
         if not m.get("stats") or not isinstance(m.get("stats"), dict):
             role_t = TIER_RANK_TO_ROLE.get(int(m.get("tier_rank", 2) or 2), "standard")
             m["stats"] = build_enemy_stat_sheet(m.get("level") or 1, m.get("archetype") or "Brute", role_tier=role_t)
@@ -640,7 +779,9 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
             m["max_hp"] = 100
         if m.get("hp") is None:
             m["hp"] = m["max_hp"]
-        ensure_combatant_loadout(m, scenario_key=scen_cbt)
+        if not m.get("combat_loadout"):
+            ensure_combatant_loadout(m, scenario_key=scen_cbt)
+        enemies.append(m)
 
     known_npc_names = {
         str(x.get("name") or "").strip().lower()
@@ -724,6 +865,16 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
 
     slain_civilians: List[Dict[str, Any]] = []
     combat_log: List[str] = []
+    _sync_combat_entry_bestiary(
+        session,
+        working_party,
+        enemies,
+        combat_log,
+        sess_id_cbt=sess_id_cbt,
+        scen_cbt=scen_cbt,
+        turn_count_cbt=turn_count_cbt,
+        persist_db=persist_db,
+    )
     if isinstance(session, dict):
         session["_pre_combat_enemies"] = [dict(e) for e in enemies if isinstance(e, dict)]
 
@@ -737,7 +888,9 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
     dead_enemies: List[str] = []
     dead_enemy_dicts: List[Dict[str, Any]] = []
     yielded_enemies: List[str] = []
+    yielded_enemy_dicts: List[Dict[str, Any]] = []
     fled_enemies: List[str] = []
+    fled_enemy_dicts: List[Dict[str, Any]] = []
     surrendered_enemies: List[str] = []
     surrendered_enemy_dicts: List[Dict[str, Any]] = []
     items_consumed_this_turn: List[str] = []
@@ -781,6 +934,9 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
                 combat_log.append(f"⚔️ **{m['name']}** yields!")
             elif is_non_lethal_active:
                 yielded_enemies.append(m["name"])
+                ko_copy = dict(m)
+                ko_copy["non_lethal_ko"] = True
+                yielded_enemy_dicts.append(ko_copy)
                 combat_log.append(f"🎯 **{m['name']}** was cleanly subdued and contained!")
             elif m.get("requires_non_lethal_subdue"):
                 dead_enemies.append(m["name"])
@@ -790,6 +946,13 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
                 dead_enemies.append(m["name"])
                 dead_enemy_dicts.append(dict(m))
                 combat_log.append(f"💀 **{m['name']}** was defeated!")
+                if int(m.get("tier_rank", 1) or 1) >= 3 and not m.get("_leader_cascade_applied"):
+                    m["_leader_cascade_applied"] = True
+                    cur_rc = round_ctx_ref.get("ctx")
+                    if isinstance(cur_rc, dict):
+                        cur_rc["_leader_fallen"] = True
+                    for _cm in apply_leader_death_morale_cascade(m, [e for e in enemies if e is not m and int(e.get("hp", 0) or 0) > 0]):
+                        combat_log.append(f"😱 {_cm}")
                 if "Volatile" in m.get("affixes", []):
                     burst_dmg = max(10, int(m.get("max_hp", 60) * 0.25))
                     target_player = living_allies[0] if living_allies else None
@@ -952,7 +1115,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
             "companion_damage_by_name": companion_damage_by_name, "companion_actions": companion_actions,
             "enemy_damage_by_name": enemy_damage_by_name, "total_enemy_damage": 0, "total_player_damage": 0,
             "attackers_against_player": attackers_against_player, "dead_enemies": dead_enemies, "dead_enemy_dicts": dead_enemy_dicts,
-            "yielded_enemies": yielded_enemies, "fled_enemies": fled_enemies,
+            "yielded_enemies": yielded_enemies, "yielded_enemy_dicts": yielded_enemy_dicts, "fled_enemies": fled_enemies, "fled_enemy_dicts": fled_enemy_dicts,
             "surrendered_enemies": surrendered_enemies, "surrendered_enemy_dicts": surrendered_enemy_dicts,
             "fled_battle": False, "items_consumed_this_turn": items_consumed_this_turn,
             "is_non_lethal_active": is_non_lethal_active, "threat_ledger": threat_ledger, "threat_matrix": threat_matrix,
@@ -1817,8 +1980,10 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         "dead_enemy_dicts": dead_enemy_dicts,
         "dead_monsters": dead_enemies,
         "yielded_enemies": yielded_enemies,
+        "yielded_enemy_dicts": yielded_enemy_dicts,
         "yielded_monsters": yielded_enemies,
         "fled_enemies": fled_enemies,
+        "fled_enemy_dicts": fled_enemy_dicts,
         "fled_monsters": fled_enemies,
         "surrendered_enemies": surrendered_enemies,
         "surrendered_enemy_dicts": surrendered_enemy_dicts,

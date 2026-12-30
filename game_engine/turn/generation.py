@@ -1,6 +1,6 @@
 from __future__ import annotations
 from contextlib import nullcontext
-from typing import Any, Optional, List
+from typing import Any, Optional, List, Sequence
 from .constants import *
 import db
 import re
@@ -19,6 +19,10 @@ import logging
 log = logging.getLogger(__name__)
 import game_engine
 from db import adb
+from game_engine.prompts.narration_contract import (
+    get_narrative_requirements as _contract_get_narrative_requirements,
+    resolve_style_and_pacing,
+)
 from game_engine.prompts.turn_context import TurnContext
 from models.llm_schemas import ActionClassification, OpeningScene
 
@@ -30,95 +34,11 @@ def get_narrative_requirements(
     kind: str = "turn",
 ) -> str:
     """Generate dynamic NARRATIVE REQUIREMENTS text from Narrative Style, Pacing, and Dialogue Style."""
-    from game_engine.prompts.system_prompts import (
-        CANON_PERSISTENCE_SHIELD,
-        OPENING_CHOICE_INSTRUCTIONS,
-        PACING_CHOICE_INSTRUCTIONS,
-        get_section_pacing_instructions,
-        resolve_style_and_pacing,
-    )
-
-    style, pacing, d = resolve_style_and_pacing(
-        verbosity=verbosity,
-        narrative_pacing=narrative_pacing,
-        dialogue_mode=dialogue_mode,
-    )
-
-    section_pacing = get_section_pacing_instructions(pacing)
-
-    _style_voice = {
-        "normal": (
-            "VOICE (Standard): Clear contemporary modern English with accessible vocabulary. "
-            "STRICTLY FORBIDDEN: Do NOT use purple prose, archaic words, or internet meme slang."
-        ),
-        "vivid": (
-            "VOICE (Vivid): Rich, atmospheric sensory RPG prose with evocative detail and novel-quality texture. "
-            "STRICTLY FORBIDDEN: Do NOT write flat, dry, or rushed summaries."
-        ),
-        "noir": (
-            "VOICE (Noir): Hardboiled detective pulp—cynical staccato metaphors, shadow-and-rain atmosphere, and dry narrator edge "
-            "in prose, `@@TITLE`, and `@@CHOICES`. Keep NPC spoken quotes grounded in each NPC's own canonical persona. "
-            "STRICTLY FORBIDDEN: Do NOT use meme slang or breathless high-fantasy optimism."
-        ),
-        "witty": (
-            "VOICE (Witty): Dry deadpan irony in the narrator's prose, `@@TITLE`, and `@@CHOICES` (dry deadpan narrator wit). "
-            "Keep NPC spoken quotes grounded in each NPC's own canonical personality. "
-            "STRICTLY FORBIDDEN: Do NOT use Gen-Z/internet meme slang or fourth-wall mechanical terms."
-        ),
-        "shakespearean": (
-            "VOICE (Shakespearean): Theatrical Elizabethan English (`thee`, `thou`, `dost`, `hath`, `wherefore`, dramatic cadence) "
-            "across prose, `@@TITLE`, `@@CHOICES`, AND spoken character dialogue. "
-            "STRICTLY FORBIDDEN: Do NOT use modern slang or flat casual phrasing."
-        ),
-        "brainrot": (
-            "VOICE (Brainrot): Playable comedic Gen-Z/Gen-Alpha slang & meme energy (`cooked`, `locked in`, `aura`, `rizz`, "
-            "`crashout`, `glazing`, `no cap`, `fr`, `mogging`, `delulu`, `skibidi`, `Ohio`, `sigma`, `GOAT`) across prose, "
-            "`@@TITLE`, `@@CHOICES`, AND spoken quotes (flavored by each NPC's personality). Keep actions clear and followable; "
-            "rotate ~2-4 fresh slang beats per paragraph. STRICTLY FORBIDDEN: Unreadable word-salad spam, repeating one slang word "
-            "every sentence, numeric HP/MP/DC leaks, or altering canonical character/location names."
-        ),
-    }
-
-    _dialogue_reqs = {
-        "off": "Do NOT include any spoken dialogue or quotation marks in any narrative field.",
-        "minimal": "Include at most 1-2 short spoken quotes total across both narrative fields. STRICTLY FORBIDDEN: No extended exchanges.",
-        "balanced": (
-            "When the player character interacts with or speaks to an NPC, write BOTH characters speaking aloud in direct quotes — "
-            "at least 2-3 back-and-forth spoken turns. STRICTLY FORBIDDEN: Do NOT write only the NPC's quote while summarizing the player character's words in third-person."
-        ),
-        "adaptive": (
-            "In social/investigation/romance contexts: write at least 2-3 back-and-forth spoken turns between BOTH the player character and NPC. "
-            "In combat contexts: short tactical callouts only. STRICTLY FORBIDDEN: In social scenes, do NOT reduce conversation to a single NPC quote."
-        ),
-        "rich": (
-            "Drive narrative primarily through natural, expressive two-way spoken banter woven smoothly into novel prose — "
-            "at least 3-5 back-and-forth quoted exchanges between the player character and NPCs. "
-            "STRICTLY FORBIDDEN: Do NOT use stage-play `**Name** *(action)*:` prefixes and do NOT bury dialogue under walls of exposition."
-        ),
-        "script": (
-            "Drive narrative primarily through stage-play dialogue formatted on distinct lines as **Name** *(action)*: \"Quote\" — "
-            "at least 3-5 back-and-forth exchanges between the player character and NPCs. STRICTLY FORBIDDEN: Do NOT bury dialogue under walls of prose."
-        ),
-    }
-
-    voice_line = _style_voice[style]
-    if kind == "opening":
-        voice_line = voice_line.replace("`@@TITLE`", "`scene_title`").replace("`@@CHOICES`", "`choices[].label`")
-        return (
-            f"- {section_pacing['opening']}\n"
-            f"- {voice_line}\n"
-            f"- DIALOGUE RULE: {_dialogue_reqs[d]}\n"
-            f"- {OPENING_CHOICE_INSTRUCTIONS[pacing]}\n"
-            f"- CANON PERSISTENCE SHIELD: Keep `new_entities.description`, `campaign_end_goals`, and 3-tier `location` paths strictly in clean grounded canon prose."
-        )
-
-    return (
-        f"- {section_pacing['outcome']}\n"
-        f"- {section_pacing['next']}\n"
-        f"- {voice_line}\n"
-        f"- DIALOGUE RULE: {_dialogue_reqs[d]}\n"
-        f"- {PACING_CHOICE_INSTRUCTIONS[pacing]}\n"
-        f"- {CANON_PERSISTENCE_SHIELD}"
+    return _contract_get_narrative_requirements(
+        verbosity,
+        dialogue_mode,
+        narrative_pacing,
+        kind=kind,
     )
 
 async def generate_opening_scene(
@@ -406,8 +326,38 @@ async def generate_opening_scene(
     hook_prompt_sections = build_opening_prompt_sections(
         hook_context, eff_hydrated, session=session, party=party_dicts
     )
+    _, _open_pacing, _ = resolve_style_and_pacing(session if isinstance(session, dict) else None)
+    _open_lead_char: Optional[dict[str, Any]] = None
+    _open_lead_inv: Optional[list[Any]] = None
+    if party:
+        _op0 = party[0]
+        if isinstance(_op0, (tuple, list)) and _op0:
+            if isinstance(_op0[0], dict):
+                _open_lead_char = _op0[0]
+            if len(_op0) > 1 and isinstance(_op0[1], (list, tuple)):
+                _open_lead_inv = list(_op0[1])
+        elif isinstance(_op0, dict):
+            _open_lead_char = _op0
+    if _open_lead_inv is None and isinstance(_open_lead_char, dict) and isinstance(_open_lead_char.get("inventory"), (list, tuple)):
+        _open_lead_inv = list(_open_lead_char["inventory"])
+    _open_lead_spells: list[Any] = []
+    if isinstance(_open_lead_char, dict):
+        _raw_osp = _open_lead_char.get("spells") or _open_lead_char.get("learned_spells")
+        if isinstance(_raw_osp, (list, tuple)):
+            _open_lead_spells.extend(_raw_osp)
+    if not _open_lead_spells and isinstance(session, dict):
+        _raw_ssp = session.get("spells")
+        if isinstance(_raw_ssp, (list, tuple)):
+            _open_lead_spells.extend(_raw_ssp)
     choice_directive = build_opening_choice_directive(
-        hook_context, eff_hydrated, session=session, scen_key=scen_key
+        hook_context,
+        eff_hydrated,
+        session=session,
+        scen_key=scen_key,
+        pacing=_open_pacing,
+        char=_open_lead_char,
+        inventory=_open_lead_inv,
+        spells=_open_lead_spells or None,
     )
 
 
@@ -1100,9 +1050,65 @@ _FAST_GENERAL_ACTION_VERBS = frozenset({
 })
 _FAST_FREE_SOCIAL_VERBS = frozenset({"greet", "thank", "wave", "nod"})
 _FAST_LEAD_MODIFIERS = frozenset({"i", "carefully", "quickly", "gently", "quietly"})
+_INSTRUMENTAL_PHRASE_RE = re.compile(
+    r"(?:^|\b)(?:with\s+my|using|use\s+my|leverage)(?:\s|$)",
+    re.IGNORECASE,
+)
+_DIRECT_MELEE_OR_SHOT_RE = re.compile(
+    r"^\s*(?:attack|slash|stab|shoot|cleave)\b",
+    re.IGNORECASE,
+)
 
 
-def _fast_path_classify_ambient_action(action_text: str, ctx: Any = None, parsed: Any = None, session: dict | None = None) -> dict | None:
+def _text_mentions_named_token(act_low: str, candidates: Sequence[str]) -> bool:
+    for raw_cand in candidates:
+        cand = str(raw_cand or "").strip().lower()
+        if len(cand) < 3:
+            continue
+        if re.search(rf"(?<![a-z0-9]){re.escape(cand)}(?![a-z0-9])", act_low):
+            return True
+    return False
+
+
+def _collect_item_and_prop_match_names(
+    inventory: Any = None,
+    room_props: Any = None,
+) -> tuple[list[str], list[str]]:
+    item_names: list[str] = []
+    if isinstance(inventory, (list, tuple)):
+        for it in inventory:
+            if isinstance(it, dict):
+                nm = str(it.get("name") or it.get("item_name") or "").strip()
+            elif isinstance(it, str):
+                nm = it.strip()
+            else:
+                nm = ""
+            if nm:
+                item_names.append(nm)
+    prop_names: list[str] = []
+    if isinstance(room_props, (list, tuple)):
+        for p in room_props:
+            if isinstance(p, dict):
+                for raw_v in (p.get("name"), p.get("slug")):
+                    pv = str(raw_v or "").strip()
+                    if pv:
+                        prop_names.append(pv)
+                        if "_" in pv:
+                            prop_names.append(pv.replace("_", " "))
+            elif isinstance(p, str) and p.strip():
+                prop_names.append(p.strip())
+    return item_names, prop_names
+
+
+def _fast_path_classify_ambient_action(
+    action_text: str,
+    ctx: Any = None,
+    parsed: Any = None,
+    session: dict | None = None,
+    *,
+    inventory: Any = None,
+    room_props: Any = None,
+) -> dict | None:
     """
     Fast-paths unambiguous (<= 28 words), single-clause, non-negated commands
     with confidence >= 0.95 (ambient commands, direct dialogue, affection, stealth,
@@ -1122,6 +1128,15 @@ def _fast_path_classify_ambient_action(action_text: str, ctx: Any = None, parsed
     if len(words) > 28 or is_negated or is_multi_clause or has_indirect_inquiry or has_spell_cast:
         return None
 
+    item_names, prop_names = _collect_item_and_prop_match_names(inventory, room_props)
+    if _text_mentions_named_token(act_low, item_names) or _text_mentions_named_token(act_low, prop_names):
+        return None
+
+    has_instrumental = bool(_INSTRUMENTAL_PHRASE_RE.search(act_low))
+    m_atk = _COMBAT_ATTACK_RE.match(action_text.strip())
+    if has_instrumental and not (m_atk and _DIRECT_MELEE_OR_SHOT_RE.match(act_low)):
+        return None
+
     if parsed is None:
         parsed = classify_action_intent(action_text, ctx)
 
@@ -1132,7 +1147,6 @@ def _fast_path_classify_ambient_action(action_text: str, ctx: Any = None, parsed
     primitives = _extract_deterministic_action_primitives(action_text, session=session, parsed=parsed)
 
     # 0. Direct physical combat attack
-    m_atk = _COMBAT_ATTACK_RE.match(action_text.strip())
     if m_atk:
         target_enemy = m_atk.group(1).strip()
         for sep in (" with ", " using ", " at "):
@@ -1380,13 +1394,186 @@ def _classifier_shares_primary_model(is_nsfw: bool) -> bool:
 
 
 ACTION_CLASSIFIER_SYSTEM_RULES = f"""You classify a single custom player action in "Hikayat" into deterministic RPG check & intent metadata.
-- Attributes: STR (might/force), PER (observation/ranged), END (stamina/resilience), CHA (persuasion/presence), INT (lore/magic/deduction), AGI (reflexes/stealth), LUK (fortune), ITEM (using a carried item).
+- Attributes: STR (might/force), PER (observation/ranged), END (stamina/resilience), CHA (persuasion/presence), INT (lore/magic/deduction), AGI (reflexes/stealth), LUK (fortune), ITEM (using a carried item), NONE (purely cosmetic RP gesture only).
 - Set `requirement` between 2 (trivial) and 12 (heroic). Set `mp_cost` > 0 only when casting a learned spell.
+- Creativity tiers (`creativity_tier`, `creative_leverage`, `creative_dc_delta`):
+  * `cosmetic_rp` (`stat="NONE"`, `requirement=0`, `creative_dc_delta=0`): harmless atmospheric RP/gesture (e.g. sipping tea, glancing around) with zero combat, movement, stealth, theft, persuasion, probing, flirting, or quest impact.
+  * `standard` (`creative_dc_delta=0`): ordinary action with no special leverage.
+  * `grounded_creative` (`creative_dc_delta=-1` or `-2`): clever use of a listed `Carried Utility/Key Items` item, `Room Props` item, `Learned Spells`, or `Class/Vocation` expertise — set `creative_leverage` to that exact matching name.
+  * `audacious_stunt` (`requirement=10..12`, `creative_dc_delta=0`): high-risk cinematic stunt or reckless gamble.
 - Match `target_npc` to an exact name from Present NPCs / Dialogue Partner when applicable, or `""`.
 - If the action (in any language: en, pl, ms, zh, de) moves to, hides behind, searches, or interacts with one of the listed `Room Props`, set `target_prop_slug` to its exact `[slug]` (or a short spot label if unlisted) and `prop_action` to `move|hide|search|interact`; otherwise leave both empty `""`.
 - If the action (in any language: en, pl, ms, zh, de) attempts one of the listed Local Open Quest Beats, set `targets_quest_id` to its exact `quest_id`, `targets_sub_obj_id` to its integer `sub_obj_id` (or `null`), and `quest_approach` to the governing stat; otherwise leave them empty/`null`.
-- Return ONLY one valid JSON object matching this exact schema (no markdown fences, no commentary):
+- Return ONLY one valid JSON object matching this exact schema (plus optional `creativity_tier`, `creative_leverage`, `creative_dc_delta`; no markdown fences, no commentary):
 {CLASSIFY_SCHEMA}"""
+
+
+_CREATIVE_STOPWORDS = frozenset({
+    "the", "and", "for", "with", "from", "into", "using", "use", "item",
+    "prop", "spell", "class", "vocation", "skill", "my", "your", "our", "his", "her",
+})
+_TRASH_ITEM_TYPES = frozenset({"trash", "junk", "rubbish", "scrap"})
+_COSMETIC_GATED_INTENTS = frozenset({
+    "movement", "dialogue_exit", "stealth_covert", "disclosure_inquiry",
+    "romantic_confession", "intimate_act", "affection_touch", "social_invite",
+    "party_recruit", "investigate_clue", "area_scout", "phone_contact_exchange",
+    "epistemic_containment", "debug_combat_sim", "debug_desire_room",
+    "attend_class", "take_term_exam",
+})
+_COSMETIC_GATED_SUBS = frozenset({
+    "lockpick", "pickpocket", "gamble", "hide", "eavesdrop",
+    "combat_attack", "combat_magic", "combat_tactic", "combat_flee",
+    "hush_bribe", "threaten_silence", "confide", "deny", "present_proof",
+    "destroy_proof", "discretion_request", "use_leverage", "warn_target",
+    "kiss", "foreplay", "intercourse", "oral_give", "oral_receive", "oral_mutual",
+    "manual_give", "manual_receive", "manual_mutual", "anal_give", "anal_receive",
+    "anal_mutual", "undress_partner", "undress_self", "date", "confession", "deduce_clues",
+})
+_COSMETIC_GATED_TEXT_RE = re.compile(
+    r"\b(?:"
+    r"attack|strike|stab|slash|shoot|punch|kick|threaten|intimidate|ambush|kill|harm|curse|hex"
+    r"|leave|exit|walk\s+away|head\s+to|go\s+to|travel|climb|jump|escape|flee|sneak\s+out"
+    r"|sneak|hide|crouch|duck\s+behind|slip\s+past|eavesdrop|spy|pickpocket|steal|pilfer|swipe|pocket|snatch|take|grab|loot"
+    r"|persuade|convince|bribe|bargain|haggle|negotiate|blackmail|extort|deceive|bluff|lie\s+to|trick|coax|plead"
+    r"|probe|interrogate|extract|uncover|confess|secret|alibi|dossier|investigate|search|examine|inspect"
+    r"|flirt|seduc\w*|kiss|caress|grope|fondle|undress|strip|wink\s+suggestively|hit\s+on|make\s+out|whisper\s+dirty"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _select_classifier_utility_items(inventory: Any, limit: int = 8) -> List[str]:
+    """Selects up to `limit` non-trash carried item names, prioritizing key/equipped/utility items."""
+    from mechanics.items import is_key_item
+
+    if not isinstance(inventory, (list, tuple)):
+        return []
+    ranked: list[tuple[int, str]] = []
+    seen: set[str] = set()
+    for it in inventory:
+        if isinstance(it, dict):
+            nm = str(it.get("name") or it.get("item_name") or "").strip()
+            itype = str(it.get("item_type") or "").strip().lower()
+            if not nm or itype in _TRASH_ITEM_TYPES:
+                continue
+            low = nm.lower()
+            if low in seen:
+                continue
+            seen.add(low)
+            score = 0
+            if is_key_item(it):
+                score = 3
+            elif bool(it.get("equipped") or it.get("is_equipped")):
+                score = 2
+            elif itype in ("tool", "utility", "consumable", "potion", "drink", "food", "gadget", "accessory", "device", "kit", "scroll"):
+                score = 1
+            ranked.append((score, nm))
+        elif isinstance(it, str) and it.strip():
+            nm = it.strip()
+            low = nm.lower()
+            if low not in seen:
+                seen.add(low)
+                ranked.append((0, nm))
+    ranked.sort(key=lambda pair: -pair[0])
+    return [nm for _, nm in ranked[:limit]]
+
+
+def _verify_creative_leverage(
+    leverage: str,
+    *,
+    inventory: Any,
+    room_props: List[Dict[str, Any]],
+    char: Dict[str, Any],
+) -> str:
+    """Returns verified leverage string if `leverage` matches carried items, room props, spells, or class."""
+    lev = str(leverage or "").strip()
+    if not lev or lev.lower() in ("none", "null", "undefined", "n/a"):
+        return ""
+    lev_low = lev.lower()
+    lev_tokens = {t for t in re.findall(r"[a-z0-9]{3,}", lev_low) if t not in _CREATIVE_STOPWORDS}
+
+    candidates: list[str] = []
+    if isinstance(inventory, (list, tuple)):
+        for it in inventory:
+            if isinstance(it, dict):
+                nm = str(it.get("name") or it.get("item_name") or "").strip()
+                itype = str(it.get("item_type") or "").strip().lower()
+                if nm and itype not in _TRASH_ITEM_TYPES:
+                    candidates.append(nm)
+            elif isinstance(it, str) and it.strip():
+                candidates.append(it.strip())
+    for p in (room_props or []):
+        if isinstance(p, dict):
+            for raw_v in (p.get("name"), p.get("slug")):
+                pv = str(raw_v or "").strip()
+                if pv:
+                    candidates.append(pv)
+                    if "_" in pv:
+                        candidates.append(pv.replace("_", " "))
+    raw_spells = char.get("spells") or char.get("learned_spells") or []
+    if isinstance(raw_spells, (list, tuple)):
+        for sp in raw_spells:
+            sp_nm = str(sp.get("name") if isinstance(sp, dict) else sp or "").strip()
+            if sp_nm:
+                candidates.append(sp_nm)
+    cls_nm = str(char.get("char_class") or char.get("class") or char.get("vocation") or "").strip()
+    if cls_nm:
+        candidates.append(cls_nm)
+
+    for cand in candidates:
+        c_low = cand.lower()
+        if len(c_low) >= 3 and (c_low in lev_low or (len(lev_low) >= 3 and lev_low in c_low)):
+            return lev[:120]
+        c_tokens = {t for t in re.findall(r"[a-z0-9]{3,}", c_low) if t not in _CREATIVE_STOPWORDS}
+        if lev_tokens and c_tokens and (lev_tokens <= c_tokens or c_tokens <= lev_tokens):
+            return lev[:120]
+    return ""
+
+
+def _is_cosmetic_rp_gated(
+    action_text: str,
+    *,
+    session: Any,
+    res_dict: Dict[str, Any],
+    eff_intent: str,
+    eff_sub: str,
+    eff_prop_action: str,
+    parsed: Any,
+    target_npc: str,
+) -> bool:
+    """Returns True when an action claiming `cosmetic_rp` touches a gated mechanic and must roll."""
+    if isinstance(session, dict) and session.get("nearby_enemies"):
+        return True
+    if (
+        res_dict.get("targets_quest_id")
+        or res_dict.get("is_quest_action")
+        or res_dict.get("is_climax_action")
+        or res_dict.get("breakthrough_leveraged")
+        or res_dict.get("triggers_loot_roll")
+        or res_dict.get("ends_dialogue")
+        or res_dict.get("dismisses_npc")
+        or res_dict.get("is_memory_recall")
+        or int(res_dict.get("gold_spent") or 0) > 0
+        or int(res_dict.get("mp_cost") or 0) > 0
+        or bool(str(res_dict.get("spell_hint") or "").strip())
+    ):
+        return True
+    parsed_cat = str(getattr(getattr(parsed, "category", None), "value", "") or "").lower()
+    if eff_intent in _COSMETIC_GATED_INTENTS or parsed_cat in _COSMETIC_GATED_INTENTS:
+        return True
+    if eff_sub in _COSMETIC_GATED_SUBS:
+        return True
+    if eff_prop_action in ("hide", "search"):
+        return True
+    if _COSMETIC_GATED_TEXT_RE.search(action_text or ""):
+        return True
+    if target_npc and isinstance(session, dict):
+        t_low = target_npc.strip().lower()
+        for npc in (session.get("current_npcs") or []):
+            if isinstance(npc, dict) and str(npc.get("name") or "").strip().lower() == t_low:
+                if str(npc.get("disposition") or "").strip().lower() == "hostile":
+                    return True
+    return False
 
 
 def _collect_room_props_for_classifier(
@@ -1625,7 +1812,15 @@ async def classify_custom_action(session: dict, char: dict, inventory: list, act
     fast_action = (
         None
         if skip_fast_path
-        else await adb(_fast_path_classify_ambient_action, action_text, ctx, parsed=parsed, session=session)
+        else await adb(
+            _fast_path_classify_ambient_action,
+            action_text,
+            ctx,
+            parsed=parsed,
+            session=session,
+            inventory=inventory,
+            room_props=room_props,
+        )
     )
     if fast_action is not None:
         fp_slug, fp_prop_act = _bind_prop_slug_from_text_or_llm(
@@ -1685,18 +1880,24 @@ async def classify_custom_action(session: dict, char: dict, inventory: list, act
         if room_props_str
         else ""
     )
+    char_class_compact = str(
+        c_dict.get("char_class") or c_dict.get("class") or c_dict.get("vocation") or "Adventurer"
+    ).strip()[:60] or "Adventurer"
+    carried_items_compact = ", ".join(_select_classifier_utility_items(inventory, limit=8)) or "None"
     user_prompt = (
         f"Location: {session.get('current_location', 'Unknown')}\n"
         f"{room_props_block}"
         f"Present NPCs: {', '.join(cur_npcs[:8]) or 'None'}\n"
         f"Dialogue Partner: {', '.join(dp_list) or 'None'}\n"
         f"Enemies Nearby: {enemies_compact}\n"
+        f"Class/Vocation: {char_class_compact}\n"
         f"Stats: {stats_compact}\n"
+        f"Carried Utility/Key Items: {carried_items_compact}\n"
         f"Learned Spells: {spells_compact}\n"
         f"Last Turn: {last_turn_snip or 'Opening scene'}\n\n"
         f"{local_beats_block}"
         f"Custom action: {fence_player_action(action_text, max_len=400)}\n\n"
-        f"Decide governing Attribute, requirement (2-12), intent, sub_intent, target_npc, target_prop_slug, and prop_action. If spell, set mp_cost.\n"
+        f"Decide governing Attribute, requirement (2-12), creativity_tier, creative_leverage, creative_dc_delta, intent, sub_intent, target_npc, target_prop_slug, and prop_action. If spell, set mp_cost.\n"
     )
 
     try:
@@ -1767,16 +1968,8 @@ async def classify_custom_action(session: dict, char: dict, inventory: list, act
 
     res_dict["sub_intent"] = llm_sub or parsed.sub_target or ""
     res_dict["target_npc"] = llm_target or parsed.target_entity or ""
-    if not res_dict.get("fast_path") and not (not (isinstance(session, dict) and session.get("nearby_enemies")) and llm_intent in ("dialogue_exit", "movement", "rest_sleep", "media_capture") and parsed.category.value == llm_intent):
-        if str(res_dict.get("stat") or "").upper().strip() in ("FREE", "NONE", "ITEM", ""):
-            res_dict["stat"] = "PER"
-        res_dict["requirement"] = (
-            max(3, min(12, int(res_dict.get("requirement", 5) or 5)))
-            if dp_list
-            else max(6, int(res_dict.get("requirement", 6) or 6))
-        )
 
-    # Merge deterministic primitives (preserving LLM value if non-empty, else deterministic regex value)
+    # Merge deterministic primitives before creativity validation so quest/gold/loot/recall gates are accurate
     res_dict["gold_spent"] = max(int(res_dict.get("gold_spent") or 0), int(primitives.get("gold_spent") or 0))
     res_dict["triggers_loot_roll"] = bool(res_dict.get("triggers_loot_roll") or primitives.get("triggers_loot_roll"))
     res_dict["spawns_npc_role"] = str(res_dict.get("spawns_npc_role") or primitives.get("spawns_npc_role") or "").strip()
@@ -1796,7 +1989,94 @@ async def classify_custom_action(session: dict, char: dict, inventory: list, act
     raw_qapp = str(res_dict.get("quest_approach") or "").strip().upper()
     res_dict["quest_approach"] = "" if raw_qapp in ("NONE", "NULL", "UNDEFINED", "N/A", "") else raw_qapp
 
-    if res_dict.get("stat") not in VALID_STATS:
+    raw_ctier = str(res_dict.get("creativity_tier") or "standard").strip().lower().replace("-", "_").replace(" ", "_")
+    if raw_ctier not in ("cosmetic_rp", "standard", "grounded_creative", "audacious_stunt"):
+        raw_ctier = "standard"
+    raw_lev = str(res_dict.get("creative_leverage") or "").strip()
+    if raw_lev.lower() in ("none", "null", "undefined", "n/a"):
+        raw_lev = ""
+    try:
+        raw_c_delta = max(-2, min(0, int(res_dict.get("creative_dc_delta") or 0)))
+    except (TypeError, ValueError):
+        raw_c_delta = 0
+
+    eff_ctier = raw_ctier
+    eff_leverage = ""
+    eff_dc_delta = 0
+    _is_ambient_exempt = bool(
+        not (isinstance(session, dict) and session.get("nearby_enemies"))
+        and llm_intent in ("dialogue_exit", "movement", "rest_sleep", "media_capture")
+        and parsed.category.value == llm_intent
+    )
+
+    if not res_dict.get("fast_path") and not _is_ambient_exempt:
+        eff_intent_now = str(res_dict.get("intent") or "general_action").strip().lower()
+        eff_sub_now = str(res_dict.get("sub_intent") or "").strip().lower()
+        if eff_ctier == "cosmetic_rp" and not _is_cosmetic_rp_gated(
+            action_text,
+            session=session,
+            res_dict=res_dict,
+            eff_intent=eff_intent_now,
+            eff_sub=eff_sub_now,
+            eff_prop_action=bound_prop_action,
+            parsed=parsed,
+            target_npc=str(res_dict.get("target_npc") or ""),
+        ):
+            res_dict["stat"] = "NONE"
+            res_dict["requirement"] = 0
+            res_dict["mp_cost"] = 0
+            res_dict["_verified_ambient_intent"] = True
+        else:
+            if eff_ctier == "cosmetic_rp":
+                eff_ctier = "standard"
+            if str(res_dict.get("stat") or "").upper().strip() in ("FREE", "NONE", "ITEM", ""):
+                res_dict["stat"] = "PER"
+
+            if eff_ctier == "grounded_creative":
+                verified_lev = _verify_creative_leverage(
+                    raw_lev,
+                    inventory=inventory,
+                    room_props=room_props,
+                    char=c_dict,
+                )
+                if verified_lev:
+                    eff_leverage = verified_lev
+                    eff_dc_delta = raw_c_delta
+                    base_req = int(res_dict.get("requirement", 5 if dp_list else 6) or (5 if dp_list else 6))
+                    if eff_dc_delta < 0:
+                        res_dict["requirement"] = max(3, min(12, base_req + eff_dc_delta))
+                    else:
+                        res_dict["requirement"] = (
+                            max(3, min(12, base_req))
+                            if dp_list
+                            else max(6, min(12, base_req))
+                        )
+                else:
+                    eff_ctier = "standard"
+                    eff_leverage = ""
+                    eff_dc_delta = 0
+                    res_dict["requirement"] = (
+                        max(3, min(12, int(res_dict.get("requirement", 5) or 5)))
+                        if dp_list
+                        else max(6, int(res_dict.get("requirement", 6) or 6))
+                    )
+            elif eff_ctier == "audacious_stunt":
+                res_dict["requirement"] = max(10, min(12, int(res_dict.get("requirement", 10) or 10)))
+            else:
+                res_dict["requirement"] = (
+                    max(3, min(12, int(res_dict.get("requirement", 5) or 5)))
+                    if dp_list
+                    else max(6, int(res_dict.get("requirement", 6) or 6))
+                )
+
+    res_dict["_creativity_tier"] = eff_ctier
+    res_dict["_creative_leverage"] = eff_leverage
+    res_dict["_creative_dc_delta"] = eff_dc_delta
+
+    if res_dict.get("stat") not in VALID_STATS and not (
+        res_dict.get("stat") in ("NONE", "FREE")
+        and (eff_ctier == "cosmetic_rp" or _is_ambient_exempt or res_dict.get("_verified_ambient_intent"))
+    ):
         res_dict["stat"] = "AGI"
 
     if res_dict.get("stat") in ("NONE", "FREE"):

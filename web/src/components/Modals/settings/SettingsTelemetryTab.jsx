@@ -566,6 +566,7 @@ const SettingsTelemetryTab = ({
               >
                 <option value="off">{t('settings.odds_normal', 'Normal (Standard Odds)')}</option>
                 <option value="always_success">{t('settings.odds_always_succeed', 'Always Succeed (100%)')}</option>
+                <option value="always_pyrrhic_success">{t('settings.odds_force_pyrrhic_success', 'Force Pyrrhic Success')}</option>
                 <option value="always_fail">{t('settings.odds_always_fail', 'Always Fail (0%)')}</option>
                 <option value="always_crit_success">{t('settings.odds_force_crit_success', 'Force Critical Success')}</option>
                 <option value="always_crit_fail">{t('settings.odds_force_crit_failure', 'Force Critical Failure')}</option>

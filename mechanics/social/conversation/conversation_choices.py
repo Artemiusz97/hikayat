@@ -5,7 +5,7 @@ from __future__ import annotations
 Enforces the 4-Band Conversation Choice Architecture (<= 8 options total):
   1. Band 1 — Quest / Investigation (0-2 slots): ONLY when an active quest, bounty,
      discovered world rumor ([Break the News] / clue press), or claimed minor event applies.
-  2. Band 2 — Dynamic Social Suite (4-6 slots, elastically flexing down when utilities stack):
+  2. Band 2 — Dynamic Social Suite (3-4 slots, elastic +1 on active bid or multi-partner, flexing down when utilities stack):
      7-SPECIAL, fixed DC 3-12 dynamic social topics, milestones (Ask on Date / Confess), and ambient gossip.
   3. Band 3 — Pre-Exit Structural Utilities (pinned immediately above Exit):
      Recruit to Party, Move to Quieter Spot / Walk Together, Ask for Contact Info, Convince to Stay.
@@ -20,6 +20,10 @@ from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 import db
 from content import namegen
 from content import scenario_data
+from mechanics.narrative import (
+    cap_dialogue_utilities,
+    should_surface_dialogue_utility,
+)
 from mechanics.social.conversation import deck, pacing
 from mechanics.social.conversation.band_fallbacks import (
     _is_similar_to_recent,
@@ -974,13 +978,15 @@ def _is_verified_quest_choice(c: Dict[str, Any]) -> bool:
 def _is_pre_exit_utility_choice(c: Dict[str, Any]) -> bool:
     if c.get("_convince_stay") or c.get("departure_action") == "convince_stay":
         return True
-    intent = str(c.get("intent") or "").lower()
-    if intent in ("phone_contact_exchange", "party_recruit", "join_activity", "epistemic_containment"):
+    intent = str(c.get("intent") or "").strip().lower()
+    sub_intent = str(c.get("sub_intent") or "").strip().lower()
+    _util_intents = ("phone_contact_exchange", "party_recruit", "join_activity", "epistemic_containment")
+    if intent in _util_intents or sub_intent in _util_intents:
         return True
     lbl_low = str(c.get("label") or "").lower()
     if not c.get("_accept_active_bid") and (
         c.get("_privacy_nudge")
-        or str(c.get("sub_intent") or "").lower() in ("privacy_nudge", "relocate_discreet", "relocate_private")
+        or sub_intent in ("privacy_nudge", "relocate_discreet", "relocate_private")
         or "for privacy" in lbl_low
     ):
         return True
@@ -999,6 +1005,29 @@ def _utility_sort_rank(c: Dict[str, Any]) -> int:
     if c.get("_convince_stay") or c.get("departure_action") == "convince_stay":
         return 3
     if intent == "phone_contact_exchange":
+        return 2
+    return 1
+
+
+def _is_urgent_dialogue_utility(c: Dict[str, Any]) -> bool:
+    intent = str(c.get("intent") or "").strip().lower()
+    sub_intent = str(c.get("sub_intent") or "").strip().lower()
+    dep_action = str(c.get("departure_action") or "").strip().lower()
+    return bool(
+        c.get("_convince_stay")
+        or dep_action == "convince_stay"
+        or intent == "epistemic_containment"
+        or sub_intent == "epistemic_containment"
+    )
+
+
+def _utility_drop_order(c: Dict[str, Any]) -> int:
+    """Lower rank is dropped first when protected body + utilities exceed max_total."""
+    intent = str(c.get("intent") or "").strip().lower()
+    sub_intent = str(c.get("sub_intent") or "").strip().lower()
+    if intent == "phone_contact_exchange" or sub_intent == "phone_contact_exchange":
+        return 0
+    if c.get("_walk_along_offer") or intent in ("walk_along", "party_recruit") or sub_intent in ("walk_along", "party_recruit"):
         return 2
     return 1
 
@@ -1403,9 +1432,9 @@ def enforce_conversation_choice_bands(
     current_npcs: Optional[List[Any]] = None,
     priority_buttons: Optional[List[Dict[str, Any]]] = None,
     actions: Optional[List[Any]] = None,
-    max_total: int = 12,
+    max_total: int = 8,
 ) -> List[Dict[str, Any]]:
-    """Enforces [Band 1: Quest (0-2)] -> [Band 2: Social (4-6)] -> [Band 3: Pre-Exit Utilities] -> [Band 4: Leave] (<= 12)."""
+    """Enforces [Band 1: Quest (0-2)] -> [Band 2: Social (3-4, elastic +1)] -> [Band 3: Pre-Exit Utilities] -> [Band 4: Leave] (<= 8)."""
     clean_partners = [str(p).strip() for p in (partners or []) if str(p).strip()]
     if not clean_partners:
         return list(cleaned_choices or [])
@@ -1765,8 +1794,45 @@ def enforce_conversation_choice_bands(
             "_priority_slot": True,
             "_server_stamped": True,
         })
-    band3_utils.sort(key=_utility_sort_rank)
-    band3_utils = band3_utils[:4]
+    eff_max_total = max(2, int(8 if max_total is None else max_total))
+    has_active_bid_live = isinstance(pace_ctx.get("active_bid"), dict)
+    partner_turns_used = int(budget_state.get("turns_used") or 0)
+    lead_vibe_score = int((comp_row or {}).get("vibe_score") or 0)
+    lead_score_val = int(lead_profile.get("score") or 0)
+    lead_track_str = str(lead_profile.get("track") or "")
+    lead_private_meetup = bool(lead_profile.get("is_private_meetup"))
+    has_quest_hook = bool(band1)
+
+    def _band3_utility_allowed(u: Dict[str, Any]) -> bool:
+        if not should_surface_dialogue_utility(
+            u,
+            score=lead_score_val,
+            track=lead_track_str,
+            vibe_tier=vibe_tier,
+            vibe_score=lead_vibe_score,
+            composure_state=comp_state,
+            dialogue_turns_with_partner=partner_turns_used,
+            in_stage_1=in_stage_1,
+            is_warm_wrapup=is_warm_wrapup,
+            is_hostile=is_hostile_le_51,
+            has_active_bid=has_active_bid_live,
+            has_quest_hook=has_quest_hook,
+            is_private_meetup=lead_private_meetup,
+        ):
+            return False
+        if sess_id and not u.get("_server_stamped") and not u.get("_anomalous_approved_recruit"):
+            u_intent = str(u.get("intent") or "").strip().lower()
+            u_sub = str(u.get("sub_intent") or "").strip().lower()
+            u_target = str(u.get("target_npc") or lead_partner).strip() or lead_partner
+            if u_intent == "party_recruit" or u_sub == "party_recruit":
+                if db.get_recruitment_cooldown(int(sess_id), u_target) > 0:
+                    return False
+            if u_intent == "phone_contact_exchange" or u_sub == "phone_contact_exchange":
+                if db.get_contact_request_cooldown(int(sess_id), u_target) > 0:
+                    return False
+        return True
+
+    band3_utils = [u for u in band3_utils if _band3_utility_allowed(u)]
 
     # ── COLD SHOULDER / FOCUS ON ROAD / WARM WRAP-UP GATES ─────────────
     if comp_locked and comp_state == "cold_shoulder":
@@ -1786,6 +1852,7 @@ def enforce_conversation_choice_bands(
         kept_b2: List[Dict[str, Any]] = [
             c for c in band2 if c.get("_accept_active_bid") or c.get("accept_active_bid")
         ]
+        warm_max_b2 = 5 if has_active_bid_live else 4
         if not is_hostile_le_51 and vibe_tier in ("warm", "clicking") and is_romantic_ladder_active(pace_ctx, allows_flirt=allows_flirt):
             ladder_b2 = build_s0_s2_romantic_ladder_choices(
                 profile=lead_profile,
@@ -1793,12 +1860,12 @@ def enforce_conversation_choice_bands(
                 pace_ctx=pace_ctx,
                 existing_band2=kept_b2,
                 desired_min_b2=2,
-                desired_max_b2=5,
+                desired_max_b2=warm_max_b2,
                 lead_char=lead_char,
                 allows_flirt=allows_flirt,
             )
             kept_b2 = [_normalize_band2_stat_and_dc(b2, lead_profile, char=lead_char) for b2 in ladder_b2]
-        elif not is_hostile_le_51 and not kept_b2 and isinstance(pace_ctx.get("active_bid"), dict):
+        elif not is_hostile_le_51 and not kept_b2 and has_active_bid_live:
             # Synthesize slot-1 _accept_active_bid when active bid exists even at casual vibe.
             bid_only = build_s0_s2_romantic_ladder_choices(
                 profile=lead_profile,
@@ -1815,6 +1882,7 @@ def enforce_conversation_choice_bands(
                 for b2 in bid_only
                 if b2.get("_accept_active_bid") or b2.get("accept_active_bid")
             ]
+        kept_b2 = kept_b2[:warm_max_b2]
 
         kept_utils = [
             u for u in band3_utils
@@ -1837,16 +1905,26 @@ def enforce_conversation_choice_bands(
                 or has_walk_util
                 or second_wind_used_today
                 or budget_state.get("walk_along_bonus_granted")
-                or len(kept_utils) >= 4
             )
             else build_walk_along_offer_choice(lead_profile)
         )
+        walk_offer_added = False
         if walk_offer and walk_offer["label"].lower() not in set(budget_state.get("asked_labels") or []):
             kept_utils.append(walk_offer)
+            walk_offer_added = True
+        has_urgent_warm = any(_is_urgent_dialogue_utility(u) for u in kept_utils)
+        kept_utils = cap_dialogue_utilities(
+            kept_utils,
+            has_urgent=bool(has_urgent_warm or walk_offer_added),
+            base_cap=2,
+            urgent_cap=3,
+        )
         kept_utils.sort(key=_utility_sort_rank)
         if in_stage_1 and urg_profile:
             kept_b2 = [_apply_stage1_hurry_gate(c) for c in kept_b2]
             kept_utils = [u if u.get("_convince_stay") else _apply_stage1_hurry_gate(u) for u in kept_utils]
+        while len(out_b1) + len(kept_b2) + len(kept_utils) + 1 > eff_max_total and len(kept_b2) > 1:
+            kept_b2.pop()
         paused_exit = dict(pinned_exit)
         paused_exit["_conversation_paused"] = True
         paused_exit["pause_partner"] = lead_partner
@@ -1856,11 +1934,21 @@ def enforce_conversation_choice_bands(
         )
         return _stamp_choice_social_metadata(out_b1 + kept_b2 + kept_utils + [paused_exit], npc_profile=lead_social_profile)
 
-    # ── ELASTIC BAND 2 DYNAMIC SOCIAL SUITE (5-7 slots, <= eff_max_total total) ─────────
-    eff_max_total = max(2, int(12 if max_total is None else max_total))
+    # ── MAIN BAND 3 CAP & ORDERING ──────────────────────────────────────────
+    has_urgent_u = any(_is_urgent_dialogue_utility(u) for u in band3_utils)
+    band3_utils = cap_dialogue_utilities(
+        band3_utils,
+        has_urgent=has_urgent_u,
+        base_cap=2,
+        urgent_cap=3,
+    )
+    band3_utils.sort(key=_utility_sort_rank)
+
+    # ── ELASTIC BAND 2 DYNAMIC SOCIAL SUITE (3-4 slots, elastic +1 on active_bid/multi-partner, <= eff_max_total total) ──
     avail_for_b2 = max(1, eff_max_total - 1 - len(band1) - len(band3_utils))
-    desired_min_b2 = min(avail_for_b2, 5)
-    desired_max_b2 = min(avail_for_b2, 7)
+    elastic_b2 = 5 if (has_active_bid_live or len(clean_partners) >= 2) else 4
+    desired_min_b2 = min(avail_for_b2, 3)
+    desired_max_b2 = min(avail_for_b2, elastic_b2)
 
     clear_the_air_req = comp_clear_req
     dealt_seeds = sess.get("_dealt_social_seeds")
@@ -1898,7 +1986,7 @@ def enforce_conversation_choice_bands(
             partners=clean_partners,
             party=party,
             current_npcs=current_npcs,
-            desired_count=max(5, desired_max_b2),
+            desired_count=min(4, max(3, desired_max_b2)),
         )
 
     if isinstance(dealt_seeds, list) and dealt_seeds:
@@ -1982,7 +2070,7 @@ def enforce_conversation_choice_bands(
 def pin_dialogue_exit_last(
     choices: List[Dict[str, Any]],
     partners: Optional[List[str]],
-    max_total: int = 12,
+    max_total: int = 8,
     protocol: Any = None,
     language: str = "en",
 ) -> List[Dict[str, Any]]:
@@ -2019,6 +2107,9 @@ def pin_dialogue_exit_last(
                     else build_pinned_leave_choice(clean_partners, protocol=protocol, language=language)
                 )
             continue
+        if bool(c.get("_accept_active_bid") or c.get("accept_active_bid")):
+            body.append(c)
+            continue
         if _is_pre_exit_utility_choice(c):
             utilities.append(c)
         else:
@@ -2027,9 +2118,39 @@ def pin_dialogue_exit_last(
     if exit_choice is None:
         exit_choice = build_pinned_leave_choice(clean_partners, protocol=protocol, language=language)
 
-    utilities.sort(key=_utility_sort_rank)
-    avail_body = max(0, max_total - 1 - len(utilities))
-    return body[:avail_body] + utilities[: max(0, max_total - 1)] + [exit_choice]
+    eff_max_total = max(1, int(8 if max_total is None else max_total))
+    protected_indices: List[int] = []
+    social_indices: List[int] = []
+    for idx, item in enumerate(body):
+        if (
+            _is_verified_quest_choice(item)
+            or bool(item.get("_accept_active_bid") or item.get("accept_active_bid"))
+        ):
+            protected_indices.append(idx)
+        else:
+            social_indices.append(idx)
+
+    while len(protected_indices) + len(social_indices) + len(utilities) + 1 > eff_max_total and social_indices:
+        social_indices.pop()
+
+    kept_utilities = list(utilities)
+    if len(protected_indices) + len(social_indices) + len(kept_utilities) + 1 > eff_max_total:
+        urgent_idx = {i for i, u in enumerate(kept_utilities) if _is_urgent_dialogue_utility(u)}
+        drop_candidates = sorted(
+            (i for i in range(len(kept_utilities)) if i not in urgent_idx),
+            key=lambda i: (_utility_drop_order(kept_utilities[i]), -i),
+        )
+        dropped_u: Set[int] = set()
+        for d_idx in drop_candidates:
+            if len(protected_indices) + len(social_indices) + (len(kept_utilities) - len(dropped_u)) + 1 <= eff_max_total:
+                break
+            dropped_u.add(d_idx)
+        kept_utilities = [u for i, u in enumerate(kept_utilities) if i not in dropped_u]
+
+    kept_body_idx = sorted(protected_indices + social_indices)
+    kept_body = [body[i] for i in kept_body_idx]
+    kept_utilities.sort(key=_utility_sort_rank)
+    return kept_body + kept_utilities + [exit_choice]
 
 
 def has_dialogue_exit_choice(choices: Optional[List[Any]]) -> bool:
@@ -2058,7 +2179,7 @@ def ensure_active_dialogue_exit_choice(
     session: Optional[Dict[str, Any]] = None,
     partners: Any = ...,
     outcome: Optional[Dict[str, Any]] = None,
-    max_total: int = 12,
+    max_total: int = 8,
     protocol: Any = None,
 ) -> List[Any]:
     """Ensures active non-combat, non-intimate, non-barrier dialogue menus retain a pinned Leave option."""
@@ -2213,7 +2334,7 @@ def build_conversation_prompt_directive(
                 partners=clean_partners,
                 party=party,
                 current_npcs=session.get("pre_turn_stage_npcs") or session.get("current_npcs") or [],
-                desired_count=5,
+                desired_count=4,
                 last_narrative=_last_narr,
             )
             session["_dealt_social_seeds"] = seeds
@@ -2278,7 +2399,7 @@ def build_conversation_prompt_directive(
         f"- Active Dialogue Partner(s): {', '.join(clean_partners)} ({partner}: '{tier_name}', score={score})\n"
         "- Structure `@@CHOICES` cleanly (total <= 8):\n"
         "  1. QUEST / INVESTIGATION (0-2 slots ONLY if an active quest, bounty, or discovered rumor genuinely applies).\n"
-        "  2. DYNAMIC SOCIAL SUITE (4-6 slots across `STR, PER, END, CHA, INT, AGI, LUK`): Contextual get-to-know, situational props, banter, early/warm flirt gambles, rivalry pushback, callbacks, or casual local event gossip. Never treat student/personality tropes ('Class Clown', 'Delinquent') as paid jobs.\n"
+        "  2. DYNAMIC SOCIAL SUITE (3-4 slots across `STR, PER, END, CHA, INT, AGI, LUK`): Contextual get-to-know, situational props, banter, early/warm flirt gambles, rivalry pushback, callbacks, or casual local event gossip. Never treat student/personality tropes ('Class Clown', 'Delinquent') as paid jobs.\n"
         f"{seed_lines}"
         f"{stage_hint}"
         "  3. PRE-EXIT UTILITIES & LEAVE: Do NOT generate 'Convince ... to stay' unless instructed by [URGENT SCHEDULE DEPARTURE]. Python pins structural utilities and 'Leave conversation...' last.\n"

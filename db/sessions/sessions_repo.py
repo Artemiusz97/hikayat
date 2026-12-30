@@ -21,6 +21,11 @@ from mechanics.system.text_bounds import (
 from ..core import *
 from ..core import _delete_session_records, _to_str, _sanitize_npcs_list, _json_dataclass_default
 from ..core.registry import get_purge_specs, get_simple_rollback_specs
+from .settings import (
+    normalize_dialogue_mode,
+    normalize_narration_style,
+    normalize_narrative_pacing,
+)
 
 _INVITE_CODE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 
@@ -89,9 +94,17 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
             raise ValueError(f"Invalid campaign slot (must be 1–{MAX_ACTIVE_SESSION_SLOTS}).")
     status = "active" if capacity <= 1 else "waiting"
     eff_narr_lang = narration_language or language or "en"
-    eff_pacing = narrative_pacing if narrative_pacing is not None else (
-        "concise" if str(verbosity or "").strip().lower() in ("concise", "direct") else "balanced"
-    )
+    if narrative_pacing is not None and str(narrative_pacing).strip() != "":
+        eff_pacing = normalize_narrative_pacing(narrative_pacing)
+        eff_verbosity = (
+            "normal"
+            if str(verbosity or "").strip().lower() in ("concise", "direct")
+            else normalize_narration_style(verbosity)
+        )
+    else:
+        eff_verbosity = normalize_narration_style(verbosity, allow_legacy_concise=True)
+        eff_pacing = normalize_narrative_pacing(None, verbosity=verbosity)
+    eff_dialogue = normalize_dialogue_mode(dialogue_mode)
     if isinstance(image_gen_enabled, bool):
         eff_img_gen = 1 if image_gen_enabled else 0
     elif isinstance(image_gen_enabled, str):
@@ -157,8 +170,8 @@ def create_session(host_user_id: int, mode: str, capacity: int, verbosity: str,
                                       language, narration_language, character_id, slot, schema_epoch,
                                       invite_code, is_public, season_length, calendar_state_json, world_seed)
                VALUES (?,?,?,?,0,'[]','[]','{}','','[]','[]',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (mode, capacity, status, json.dumps([host_user_id]), verbosity, eff_pacing,
-             dialogue_mode, eff_img_gen,
+            (mode, capacity, status, json.dumps([host_user_id]), eff_verbosity, eff_pacing,
+             eff_dialogue, eff_img_gen,
              scenario, host_user_id, time.time(), time.time(),
              1 if show_percentages else 0, 1 if show_enemy_hp else 0, 1 if show_enemy_intent else 0,
              1 if show_social_meter else 0,
@@ -240,14 +253,13 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
     d["phone_social_state"] = json.loads(d.pop("phone_social_state_json", None) or "{}")
     d["scenario"] = d.get("scenario") or "fantasy"
     d["schema_epoch"] = int(d.get("schema_epoch") or 1)
-    if not d.get("verbosity"):
-        d["verbosity"] = "vivid"
-    if not d.get("narrative_pacing"):
-        d["narrative_pacing"] = (
-            "concise" if str(d.get("verbosity") or "").strip().lower() in ("concise", "direct") else "balanced"
-        )
-    if not d.get("dialogue_mode"):
-        d["dialogue_mode"] = "adaptive"
+    raw_verb = d.get("verbosity")
+    eff_pacing = normalize_narrative_pacing(d.get("narrative_pacing"), verbosity=raw_verb)
+    d["narrative_pacing"] = eff_pacing
+    d["verbosity"] = normalize_narration_style(
+        raw_verb, allow_legacy_concise=(eff_pacing == "concise")
+    )
+    d["dialogue_mode"] = normalize_dialogue_mode(d.get("dialogue_mode"))
     d.setdefault("show_enemy_hp", 1)
     d.setdefault("show_enemy_intent", 1)
     d.setdefault("show_social_meter", 0)
@@ -465,14 +477,13 @@ def _hydrate_session_meta_row(row: Any, conn: sqlite3.Connection, *, include_wor
     uow_cache_set(("session_temp_companions", sid), d["temporary_companions"], conn=conn, copy_value=True)
     d["scenario"] = d.get("scenario") or "fantasy"
     d["schema_epoch"] = int(d.get("schema_epoch") or 1)
-    if not d.get("verbosity"):
-        d["verbosity"] = "vivid"
-    if not d.get("narrative_pacing"):
-        d["narrative_pacing"] = (
-            "concise" if str(d.get("verbosity") or "").strip().lower() in ("concise", "direct") else "balanced"
-        )
-    if not d.get("dialogue_mode"):
-        d["dialogue_mode"] = "adaptive"
+    raw_verb = d.get("verbosity")
+    eff_pacing = normalize_narrative_pacing(d.get("narrative_pacing"), verbosity=raw_verb)
+    d["narrative_pacing"] = eff_pacing
+    d["verbosity"] = normalize_narration_style(
+        raw_verb, allow_legacy_concise=(eff_pacing == "concise")
+    )
+    d["dialogue_mode"] = normalize_dialogue_mode(d.get("dialogue_mode"))
     d.setdefault("show_enemy_hp", 1)
     d.setdefault("show_enemy_intent", 1)
     d.setdefault("show_social_meter", 0)
@@ -884,6 +895,31 @@ def update_session(session_id: int, **kwargs):
             extra_update = {}
         extra_update["stealth_state"] = st_val
 
+    if "narrative_style" in kwargs:
+        style_val = kwargs.pop("narrative_style")
+        if style_val is not None:
+            kwargs.setdefault("verbosity", style_val)
+    unlock_legacy_verbosity = False
+    if kwargs.get("narrative_pacing") is not None:
+        kwargs["narrative_pacing"] = normalize_narrative_pacing(kwargs["narrative_pacing"])
+        if kwargs.get("verbosity") is not None:
+            kwargs["verbosity"] = (
+                "normal"
+                if str(kwargs["verbosity"]).strip().lower() in ("concise", "direct")
+                else normalize_narration_style(kwargs["verbosity"])
+            )
+        else:
+            unlock_legacy_verbosity = True
+    elif kwargs.get("verbosity") is not None:
+        raw_sess_v = str(kwargs["verbosity"]).strip().lower()
+        if raw_sess_v in ("concise", "direct"):
+            kwargs["verbosity"] = raw_sess_v
+            kwargs.setdefault("narrative_pacing", "concise")
+        else:
+            kwargs["verbosity"] = normalize_narration_style(kwargs["verbosity"])
+    if kwargs.get("dialogue_mode") is not None:
+        kwargs["dialogue_mode"] = normalize_dialogue_mode(kwargs["dialogue_mode"])
+
     column_aliases = {
         "history": "history_json",
         "choices": "choices_json",
@@ -985,6 +1021,14 @@ def update_session(session_id: int, **kwargs):
                 elif not v:
                     v = None
             fields[col] = v
+
+        if unlock_legacy_verbosity:
+            cur_v_row = conn.execute(
+                "SELECT verbosity FROM sessions WHERE id=?",
+                (session_id,),
+            ).fetchone()
+            if cur_v_row and str(cur_v_row["verbosity"] or "").strip().lower() in ("concise", "direct"):
+                fields["verbosity"] = "normal"
 
         fields["updated_at"] = time.time()
 
@@ -1228,6 +1272,15 @@ def set_turn_snapshot(
                         if isinstance(pre_t.get("etiquette_strikes"), dict)
                         else {}
                     )
+                    if isinstance(pre_t.get("scene_friction"), dict):
+                        _sf_snap = copy.deepcopy(pre_t["scene_friction"])
+                        if isinstance(_sf_snap.get("threat_clock_ticked_locations"), (tuple, list)):
+                            _sf_snap["threat_clock_ticked_locations"] = [
+                                str(x) for x in _sf_snap["threat_clock_ticked_locations"]
+                            ]
+                        snap_entry["scene_friction"] = _sf_snap
+                    else:
+                        snap_entry["scene_friction"] = {}
                     if pre_t.get("current_day") is not None:
                         snap_entry["current_day"] = int(pre_t["current_day"])
                     if pre_t.get("current_minute") is not None:
@@ -1884,6 +1937,7 @@ def reset_session_for_opening_retry(session_id: int, user_id: int = 0) -> None:
         extra_dict.pop("anomaly_field_log", None)
         extra_dict.pop("retired_folklore_ids", None)
         extra_dict.pop("folklore_cooldowns", None)
+        extra_dict.pop("singular_folklore_states", None)
         extra_dict.pop("contained_anomalies_log", None)
         extra_dict.pop("anomalous_vault_log", None)
         extra_dict.pop("anomalous_vault_requisitions", None)
@@ -1897,6 +1951,7 @@ def reset_session_for_opening_retry(session_id: int, user_id: int = 0) -> None:
         extra_dict.pop("folklore_roster_pc_bucket", None)
         extra_dict.pop("folklore_free_tokens_granted", None)
         extra_dict.pop("etiquette_strikes", None)
+        extra_dict.pop("scene_friction", None)
         extra_dict.pop("spirit_realm_state", None)
         extra_dict.pop("spirit_crossroads_roster", None)
         extra_dict.pop("leyline_spirit_passage_unlocked", None)
@@ -2056,11 +2111,17 @@ def rollback_session_normalized_state_after_turn(
             "festival_dms_deleted": 0,
             "birthday_gifts_deleted": 0,
             "academic_events_deleted": 0,
+            "bestiary_deleted": 0,
+            "bestiary_restored": 0,
         }
     import mechanics.social.relationships.relationship_graph as rg
     from mechanics.intimacy.ledger import delete_intimate_events_after_turn
     from ..world.world_events import rollback_world_events_after_turn
-    from ..dossiers import rollback_quest_dossiers_after_turn, rollback_session_anomaly_logs_after_turn
+    from ..dossiers import (
+        rollback_quest_dossiers_after_turn,
+        rollback_session_anomaly_logs_after_turn,
+        rollback_session_bestiary_after_turn,
+    )
     from .memory import MAX_ROLLING_DIGEST_BULLETS, rebuild_session_digests_fts
     from ..social import rollback_actor_physical_state_after_turn
     from ..social.social_pacing import rollback_social_pacing_state_after_turn
@@ -2082,6 +2143,7 @@ def rollback_session_normalized_state_after_turn(
         we_res = rollback_world_events_after_turn(session_id, t_num, conn=conn)
         dos_res = rollback_quest_dossiers_after_turn(session_id, t_num, conn=conn)
         rollback_session_anomaly_logs_after_turn(session_id, t_num, conn=conn)
+        bestiary_rb = rollback_session_bestiary_after_turn(session_id, t_num, conn=conn)
         ties_cnt = rg.rollback_ties_after_turn(session_id, t_num, conn=conn)
         phys_res = rollback_actor_physical_state_after_turn(session_id, t_num, conn=conn)
         soc_pacing_res = rollback_social_pacing_state_after_turn(session_id, t_num, conn=conn)
@@ -2601,6 +2663,17 @@ def rollback_session_normalized_state_after_turn(
                     else:
                         cur_extra.pop("etiquette_strikes", None)
                     extra_dirty = True
+                if isinstance(loc_snap, dict) and isinstance(loc_snap.get("scene_friction"), dict):
+                    if loc_snap["scene_friction"]:
+                        _sf_loc_rb = copy.deepcopy(loc_snap["scene_friction"])
+                        if isinstance(_sf_loc_rb.get("threat_clock_ticked_locations"), (tuple, list)):
+                            _sf_loc_rb["threat_clock_ticked_locations"] = [
+                                str(x) for x in _sf_loc_rb["threat_clock_ticked_locations"]
+                            ]
+                        cur_extra["scene_friction"] = _sf_loc_rb
+                    else:
+                        cur_extra.pop("scene_friction", None)
+                    extra_dirty = True
 
                 # Restore pre-turn props_state for all nodes touched in turns > t_num
                 props_restore_map: dict[str, Any] = {}
@@ -2828,6 +2901,18 @@ def rollback_session_normalized_state_after_turn(
                         else:
                             cur_extra.pop("etiquette_strikes", None)
                         extra_dirty = True
+                    if "scene_friction" in pre_t and pre_tc == t_num:
+                        _pre_sf = pre_t.get("scene_friction")
+                        if isinstance(_pre_sf, dict) and _pre_sf:
+                            _sf_pre_rb = copy.deepcopy(_pre_sf)
+                            if isinstance(_sf_pre_rb.get("threat_clock_ticked_locations"), (tuple, list)):
+                                _sf_pre_rb["threat_clock_ticked_locations"] = [
+                                    str(x) for x in _sf_pre_rb["threat_clock_ticked_locations"]
+                                ]
+                            cur_extra["scene_friction"] = _sf_pre_rb
+                        else:
+                            cur_extra.pop("scene_friction", None)
+                        extra_dirty = True
                     if (
                         "player_resonance_pips" in pre_t
                         or "telemetry_calibrations_used" in pre_t
@@ -2971,6 +3056,8 @@ def rollback_session_normalized_state_after_turn(
         "festival_dms_deleted": festival_dms_deleted,
         "birthday_gifts_deleted": birthday_gifts_deleted,
         "academic_events_deleted": simple_counts.get("academic_events_deleted", 0),
+        "bestiary_deleted": bestiary_rb.get("bestiary_deleted", 0),
+        "bestiary_restored": bestiary_rb.get("bestiary_restored", 0),
     }
 
 

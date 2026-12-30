@@ -255,7 +255,7 @@ def resolve_narration_sampling_params(
 
         style, pacing, _ = resolve_style_and_pacing(session)
     except Exception:
-        style, pacing = "vivid", "balanced"
+        style, pacing = "normal", "adaptive"
 
     if pacing == "concise" and style in ("normal", "noir"):
         base_temp = max(0.35, round(base_temp - 0.08, 2))
@@ -264,7 +264,9 @@ def resolve_narration_sampling_params(
         freq_penalty = 0.15 if soft else 0.38
         pres_penalty = 0.18 if soft else 0.28
     elif style == "witty":
-        freq_penalty = 0.12 if soft else 0.30
+        base_temp = min(1.05, round(base_temp + 0.04, 2))
+        freq_penalty = 0.14 if soft else 0.32
+        pres_penalty = 0.15 if soft else 0.24
 
     return {
         "temperature": base_temp,

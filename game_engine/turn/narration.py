@@ -1,5 +1,6 @@
 from __future__ import annotations
 import logging
+from types import SimpleNamespace
 from typing import Any
 
 from config import LLM_PASS2_TIMEOUT, LLM_STREAM_TOTAL_DEADLINE
@@ -9,34 +10,39 @@ import llm_client
 from llm_client import GM_SHARED_RULES, call_llm_json, call_llm_json_stream
 from content.scenario_data import is_nsfw_scenario, uses_nsfw_model
 import game_engine
+from game_engine.prompts.narration_contract import (
+    build_role_separation_rules,
+    resolve_style_and_pacing,
+)
+from mechanics.narrative import classify_turn_beat
 
 log = logging.getLogger(__name__)
 
 
-NARRATION_SYSTEM_PROMPT = """You are a highly skilled interactive fiction engine (the "Narrator").
+NARRATION_SYSTEM_PROMPT = f"""You are a highly skilled interactive fiction engine (the "Narrator").
 Your ONLY job right now is to regenerate the prose (the narrative description of what just happened and what is happening next) and the next available choices.
 
 You MUST NOT change the mechanical outcome of the turn. The facts provided in the user prompt's FROZEN STATE block are absolute and frozen. You are just describing them in second-person prose strictly obeying the active Narrative Style, Pacing, and Dialogue Style directives.
 
+{build_role_separation_rules("turn")}
+
 ## YOUR TASK (OUTPUT USING SENTINEL SECTIONS — NO JSON OR CODE FENCES)
-1. `@@TITLE: <2-5 word title>`: A short evocative title for the current situation.
-2. `@@OUTCOME`: Describe the immediate result of the NEW player action(s) based strictly on the frozen mechanics. NEVER repeat, re-state, or re-quote dialogue or events from previous turns.
-3. `@@NEXT`: Describe the current state of the scene right after the action resolves (environment, who is still here, immediate atmosphere). Do NOT pre-execute the player's next gear/clothing decision.
+1. `@@TITLE: <2-5 word title>`: A short heading calibrated to the active Narrative Style on genuine scene pivots.
+2. `@@OUTCOME`: Action & Direct Ripple (Player's Move) — narrate the immediate result of the NEW player action(s) strictly from the frozen mechanics, stopping once the direct consequence lands. NEVER repeat, re-state, or re-quote dialogue or events from previous turns.
+3. `@@NEXT`: Storyteller / World's Move — build the next beat off what just happened (autonomous NPC behavior and spoken replies, present cast, world operation, and the hook leading into `@@CHOICES`). Never paraphrase or re-execute `@@OUTCOME`, and do NOT pre-execute the player's next gear/clothing/travel decision.
 4. `@@META` (optional): Emit `pose: <Actor Name> | <posture> | <holding> | [optional: anchor_prop=<slug_or_spot> | proximity=<tier>]`, `cloth: <Actor Name> | <slot>=<worn|disheveled|displaced|removed>`, or `memory: <1-sentence NPC memory fact>` lines only when warranted.
 5. `@@CHOICES`: Propose 2-5 logical, contextual actions grounded strictly in the final state committed in `@@META` as `- STAT | DC | optional_meta | action text` lines (for example `- INT | 6 | Inspect the stairwell's packet trail`). Write STAT as plain uppercase letters (`STR`, `PER`, `END`, `CHA`, `INT`, `AGI`, `LUK`, `ITEM`, or `NONE`) and DC as a plain integer (`0`–`12`) — NEVER wrap STAT or DC in `< >` angle brackets! Optional metadata keys: `topic_id=<id> | category=<cat> | ends_dialogue=true | target=<Exact NPC Name> | target_prop_slug=<prop_slug> | prop_action=<move|hide|search|interact>`. When in active conversation with an NPC, keep choices in-conversation and include one `NONE | 0 | ends_dialogue=true | ...` exit option.
 
 ## GUIDELINES
-- PROTAGONIST GENDER & PRONOUN FIDELITY: Never misgender the protagonist. If the protagonist is male, always use he/him/his (never she/her). If female, always use she/her/hers. When NPCs flirt or banter with the protagonist, ensure their romantic dialogue targets the protagonist's canon gender (e.g. female NPCs flirting with a male protagonist ask what he looks for in a woman/girl/partner, NEVER invert attraction to ask what he looks for in a guy).
-- CANON RELATIONSHIP & VIRGINITY INTEGRITY: NPCs asked about their past romance, boyfriends, dating suitors, or sexual experience must speak the truth according to their profile. A virgin character with no past relationship history (empty ex_partners) must NEVER claim to have had past boyfriends, suitors, or practice juggling partners on their schedule.
-- SPECIES & BIOLOGY FIDELITY: Strictly adhere to the protagonist's canonical race and biology. If the character is human, NEVER narrate animal traits such as animal ears twitching, tail wagging, purring, scales, or fur.
-- STRICT PHYSICAL PRESENCE: ONLY depict characters physically present in the room according to the frozen state. DO NOT introduce or narrate physical actions for characters who are stationed elsewhere.
-- PROTAGONIST TITLE EXCLUSIVITY: Refer to the protagonist only as "you" or by name, never by their class/role title, and never describe an NPC using the protagonist's own class/role title.
-- NO PHANTOM COMBAT WHEN NEARBY_ENEMIES IS EMPTY: If `Enemies present in the scene` is omitted/empty in the frozen state, do NOT narrate active physical combat, hostile entities lunging to attack, or weapon exchanges; keep any anomalies strictly atmospheric or investigative.
-- NARRATOR RESTRAINT ON UNREVEALED INTIMATE TRAITS: Never describe an NPC's hidden intimate traits (such as underwear styles, secret erogenous spots, or intimate anatomy) before they have been revealed through player action, clothing removal, or intimacy progression.
-- FORWARD TEMPORAL MOMENTUM: Start immediately from the player's new action and move the clock forward. NEVER write a summary or recap paragraph of earlier conversation turns.
-- Strictly obey the active Narrative Style, Pacing, and Dialogue Style directives.
-- If characters died, describe their fall.
-- If an item was gained, mention it naturally in the prose.
+- PROTAGONIST GENDER & PRONOUN FIDELITY: Never misgender the protagonist (he/him vs she/her); align romantic dialogue to the protagonist's canon gender.
+- CANON RELATIONSHIP & VIRGINITY INTEGRITY: Speak truthfully about romance/ex-partner history (virgins with empty `ex_partners` never claim past boyfriends/suitors).
+- SPECIES & BIOLOGY FIDELITY: Match canonical race/biology (human characters never show animal ears, tails, fur, or purring).
+- STRICT PHYSICAL PRESENCE: ONLY depict characters physically present in the frozen state; never invent or stage absent NPCs.
+- PROTAGONIST TITLE EXCLUSIVITY: Refer to the protagonist only as "you" or by name, never by their class/role title, and never apply it to an NPC.
+- NO PHANTOM COMBAT WHEN NEARBY_ENEMIES IS EMPTY: If `Enemies present in the scene` is omitted/empty, do NOT narrate active combat or lunging monsters.
+- NARRATOR RESTRAINT ON UNREVEALED INTIMATE TRAITS: Never reveal hidden intimate traits before player action, undressing, or intimacy progression.
+- FORWARD TEMPORAL MOMENTUM: Start immediately from the player's new action and advance the scene—never recap earlier turns.
+- Strictly obey the active Narrative Style, Pacing, and Dialogue Style directives; mention deaths or gained items naturally in prose.
 - Output raw prose under `@@OUTCOME` and `@@NEXT` with NO JSON braces or markdown code blocks.
 """
 
@@ -83,14 +89,14 @@ def _build_narration_system_prompt(
     return "\n".join(parts) + "\n"
 
 COMBAT_NARRATION_SYSTEM_PROMPT = """You are a highly skilled interactive fiction engine (the "Narrator") in active COMBAT ENCOUNTER mode.
-Your ONLY job right now is to regenerate the battle prose (the immediate combat exchange and aftermath) strictly matching the FROZEN STATE block.
+Your ONLY job right now is to regenerate the battle prose (the immediate combat exchange and battlefield evolution) strictly matching the FROZEN STATE block.
 
 You MUST NOT change mechanical damage, defeats, or positions. Do NOT emit `@@CHOICES` (tactical combat decks are supplied deterministically).
 
 ## YOUR TASK (OUTPUT USING SENTINEL SECTIONS — NO JSON OR CODE FENCES)
-1. `@@TITLE: <2-5 word combat heading>`: A short evocative battle title.
-2. `@@OUTCOME`: Depict the player action and any enemy counter-attack strictly from frozen facts. NEVER mention numeric HP, damage digits, or roll percentages in prose.
-3. `@@NEXT`: Describe the immediate battlefield stance, enemy conditions, and tactical tension.
+1. `@@TITLE: <2-5 word combat heading>`: A short heading calibrated to the active Narrative Style.
+2. `@@OUTCOME`: Action & Direct Ripple (Player's Move) — depict the player's combat action and any enemy counter-attack strictly from frozen facts, stopping once the direct exchange lands. NEVER mention numeric HP, damage digits, or roll percentages in prose.
+3. `@@NEXT`: Storyteller / World's Move — describe immediate battlefield evolution (shifted stances, wounded/enraged posture, pack coordination, tactical tension) without re-hashing `@@OUTCOME`.
 4. `@@META` (optional): Emit `pose: <Actor Name> | <posture> | <holding> | [optional: anchor_prop=<slug_or_spot> | proximity=<tier>]` or `memory: <1-sentence combat turning point>` lines if warranted.
 - Strictly obey the active Narrative Style, Pacing, and Dialogue Style directives.
 """
@@ -226,7 +232,7 @@ def _build_frozen_state_text(snapshot: dict) -> str:
         _n_just_list = list(int_up.get("newly_climaxed_partners") or [])
         if _p_just and _n_just_list:
             lines.append(
-                f"MUTUAL CLIMAX ANCHOR: Both {int_up.get('player_name', 'Player')} and {', '.join(str(x) for x in _n_just_list)} climaxed together in this beat; vividly depict BOTH climaxes."
+                f"MUTUAL CLIMAX ANCHOR: Both {int_up.get('player_name', 'Player')} and {', '.join(str(x) for x in _n_just_list)} climaxed together in this beat; depict BOTH climaxes unmistakably in the active style."
             )
 
     if not lines:
@@ -282,10 +288,34 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         if isinstance(applied_snap.get("_physical_state"), dict)
         else (session.get("physical_state") if isinstance(session.get("physical_state"), dict) else {})
     )
+    _retry_flow = (
+        _retry_phys_state.get("intimacy_flow")
+        if isinstance(_retry_phys_state, dict) and isinstance(_retry_phys_state.get("intimacy_flow"), dict)
+        else {}
+    )
+    _retry_int_stage = str(_retry_flow.get("stage") or "").strip().upper()
+    _retry_prev_stage = str(_retry_flow.get("previous_stage") or _retry_flow.get("prev_stage") or "").strip().upper()
+    _retry_beat_intimate_stage = (
+        f"{_retry_prev_stage}->{_retry_int_stage}"
+        if (_retry_prev_stage and _retry_int_stage and _retry_prev_stage != _retry_int_stage)
+        else _retry_int_stage
+    )
+    _retry_cr_in_int = bool(
+        not _has_child_romance_block
+        and (
+            _retry_int_stage in ("S3", "S4", "S5")
+            or (
+                isinstance(_retry_phys_state, dict)
+                and isinstance(_retry_phys_state.get("excitement"), dict)
+                and _retry_phys_state["excitement"].get("active")
+            )
+        )
+    )
     retry_in_intimate = (
         not _has_child_romance_block
         and (
-            is_erotic_intimate_contact(str((_retry_phys_state or {}).get("intimate_contact") or ""))
+            _retry_cr_in_int
+            or is_erotic_intimate_contact(str((_retry_phys_state or {}).get("intimate_contact") or ""))
             or _is_intimate_turn(actions)
         )
     )
@@ -659,7 +689,98 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
     )
     bridge_dir = str(snapshot.get("chapter_bridge_directive") or "").strip() if isinstance(snapshot, dict) else ""
     bridge_directive = f"\n\n{bridge_dir}" if bridge_dir else ""
-    closing_tail = game_engine.build_closing_reminder(session)
+    _retry_int_up = applied_snap.get("intimate_update") if isinstance(applied_snap.get("intimate_update"), dict) else {}
+    _retry_is_climax_beat = bool(
+        _retry_int_up.get("player_newly_climaxed") or _retry_int_up.get("newly_climaxed_partners")
+    )
+    _retry_beat_inputs = (
+        applied_snap.get("beat_inputs")
+        if isinstance(applied_snap.get("beat_inputs"), dict) and applied_snap.get("beat_inputs")
+        else None
+    )
+    _retry_outcome_inputs = (
+        applied_snap.get("outcome_inputs")
+        if isinstance(applied_snap.get("outcome_inputs"), dict) and applied_snap.get("outcome_inputs")
+        else None
+    )
+    _retry_outcome_stub = (
+        SimpleNamespace(
+            primary_tier=str(_retry_outcome_inputs.get("primary_tier") or "free"),
+            is_pyrrhic=bool(_retry_outcome_inputs.get("is_pyrrhic")),
+            friction_event=str(_retry_outcome_inputs.get("friction_event") or "none"),
+            compact_directive=str(_retry_outcome_inputs.get("compact_directive") or ""),
+        )
+        if _retry_outcome_inputs is not None
+        else None
+    )
+    _retry_outcome_directive = str(applied_snap.get("outcome_directive") or "").strip()
+    if not _retry_outcome_directive and _retry_outcome_stub is not None:
+        _retry_outcome_directive = str(_retry_outcome_stub.compact_directive or "").strip()
+    _retry_choice_focus_directive = str(applied_snap.get("choice_focus_directive") or "").strip()
+    _, _retry_eff_pacing, _retry_eff_dialogue = resolve_style_and_pacing(session)
+    if _retry_beat_inputs is not None:
+        _r_q_flags = _retry_beat_inputs.get("quest_beat_flags") if isinstance(_retry_beat_inputs.get("quest_beat_flags"), dict) else {}
+        _retry_beat_profile = classify_turn_beat(
+            actions=actions,
+            scene_mode=str(_retry_beat_inputs.get("scene_mode") or retry_scene_mode),
+            pacing=_retry_eff_pacing,
+            dialogue_mode=_retry_eff_dialogue,
+            is_movement=bool(_retry_beat_inputs.get("is_movement")),
+            has_exited_convo=bool(has_exited_convo),
+            ambush_triggered=bool(_retry_beat_inputs.get("ambush_triggered")),
+            cast_arrivals_count=int(_retry_beat_inputs.get("cast_arrivals_count") or 0),
+            cast_departures_count=int(_retry_beat_inputs.get("cast_departures_count") or 0),
+            has_quest_payoff=bool(_r_q_flags.get("has_payoff")),
+            has_quest_closure=bool(_r_q_flags.get("has_closure")),
+            has_quest_complication=bool(_r_q_flags.get("has_complication")),
+            tension_register=str(_retry_beat_inputs.get("tension_register") or ""),
+            in_active_intimacy=bool(retry_in_intimate),
+            intimate_stage=_retry_beat_intimate_stage,
+            is_climax_beat=_retry_is_climax_beat,
+            is_desire_setup=bool(_retry_beat_inputs.get("is_desire_setup")),
+            enemies_defeated_count=int(_retry_beat_inputs.get("enemies_defeated_count") or 0),
+            is_combat_exchange=bool(is_combat_retry),
+            is_major_milestone=bool(_retry_beat_inputs.get("is_major_milestone")),
+            is_retry=True,
+            outcome_resolution=_retry_outcome_stub,
+        )
+    else:
+        _legacy_is_move = any(
+            isinstance(_la, dict)
+            and (
+                str(_la.get("intent") or "").strip().lower() == "movement"
+                or str(_la.get("sub_intent") or "").strip().lower() in ("move", "travel")
+            )
+            for _la in (actions or ())
+        )
+        _retry_beat_profile = classify_turn_beat(
+            actions=actions,
+            scene_mode=retry_scene_mode,
+            pacing=_retry_eff_pacing,
+            dialogue_mode=_retry_eff_dialogue,
+            is_movement=_legacy_is_move,
+            has_exited_convo=bool(has_exited_convo),
+            ambush_triggered=bool(applied_snap.get("ambush_triggered")),
+            cast_arrivals_count=0,
+            cast_departures_count=0,
+            in_active_intimacy=bool(retry_in_intimate),
+            intimate_stage=_retry_beat_intimate_stage,
+            is_climax_beat=_retry_is_climax_beat,
+            is_desire_setup=False,
+            enemies_defeated_count=len(applied_snap.get("dead_enemies") or ()),
+            is_combat_exchange=bool(is_combat_retry),
+            is_major_milestone=False,
+            is_retry=True,
+            outcome_resolution=_retry_outcome_stub,
+        )
+    closing_tail = game_engine.build_closing_reminder(
+        session,
+        in_active_intimacy=retry_in_intimate,
+        intimate_stage=_retry_int_stage,
+        beat_profile=_retry_beat_profile,
+        outcome_directive=_retry_outcome_directive,
+        choice_focus_directive=_retry_choice_focus_directive,
+    )
 
     def _assemble_retry_user_prompt(
         kw_s: str,

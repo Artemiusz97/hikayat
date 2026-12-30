@@ -12,6 +12,10 @@ from typing import Any
 
 import db
 from content import scenario_data
+from mechanics.narrative.scene.outcome_resolver import (
+    compute_hazard_damage,
+    is_physical_hazard_action,
+)
 from mechanics.social.factions.factions_engine import (
     generate_procedural_leadership_roster,
     get_rank_title,
@@ -344,6 +348,7 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
         auth_ooc_thp = int((pre_vit.get("authorized_temp_hp_by_user") or {}).get(c_uid, 0) or 0)
         auth_ooc_hp = int((pre_vit.get("authorized_ooc_hp_by_user") or {}).get(c_uid, 0) or 0)
         auth_ooc_mp = int((pre_vit.get("consumable_mp_by_user") or {}).get(c_uid, 0) or 0)
+        auth_mp_pen = int((pre_vit.get("authorized_mp_penalty_by_user") or {}).get(c_uid, 0) or 0)
         has_staged_ooc_status = bool(
             not pre_vit.get("_persisted_pre_turn")
             and isinstance(pre_vit.get("staged_ooc_status_effects"), dict)
@@ -362,6 +367,7 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
         )
         if (
             max(0, act_mp_for_c - spent_for_c) > 0
+            or auth_mp_pen > 0
             or needs_temp_hp_expire
             or has_staged_ooc_status
             or (not pre_vit.get("_persisted_pre_turn") and (auth_ooc_thp > 0 or auth_ooc_hp > 0 or auth_ooc_mp > 0))
@@ -408,8 +414,9 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
               if pre_vit.get("_persisted_pre_turn")
               else int((pre_vit.get("consumable_mp_by_user") or {}).get(user_id, 0) or 0)
           )
+          auth_mp_pen_u = int((pre_vit.get("authorized_mp_penalty_by_user") or {}).get(user_id, 0) or 0)
           pos_mp = consumable_mp_gain if consumable_mp_gain > 0 else max(0, raw_mp)
-          mp_delta = pos_mp - unspent_mp_cost
+          mp_delta = pos_mp - unspent_mp_cost - auth_mp_pen_u
 
       try:
           gold_delta = int(co.get("gold_change", 0))
@@ -468,6 +475,11 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
                   for a in char_actions:
                       c = a.get("check")
                       succ = is_check_success(c, default_if_none=True)
+                      tier_str = str(
+                          getattr(c, "tier", None)
+                          or (c.get("tier") if isinstance(c, dict) else "")
+                          or ("" if succ else "fail")
+                      ).strip().lower().replace("-", "_").replace(" ", "_")
                       st = str(a.get("stat") or "").upper()
                       a_int = str(a.get("intent") or a.get("action_category") or "").lower()
                       a_lbl = str(a.get("label") or a.get("action") or "")
@@ -476,12 +488,40 @@ def _reduce_vitals_and_inventory(session_id: int, session: dict, party: list, ou
                           or st == "CHA"
                           or is_intimate_action_label(a_lbl)
                       )
-                      if not succ and not is_soc and a_int != "anomalous_site_action" and st in ("STR", "AGI", "END"):
-                          tier_str = str(getattr(c, "tier", None) or (c.get("tier") if isinstance(c, dict) else "")).lower()
-                          pct = 0.10 if "crit" in tier_str else 0.05
-                          auth_hazard_dmg -= max(1, min(25, int(round(char.get("max_hp", 100) * pct))))
+                      if (
+                          tier_str in ("partial_success", "pyrrhic_success", "mixed_success", "fail", "failure", "crit_fail", "critical_failure", "critical_fail")
+                          and is_physical_hazard_action(
+                              st,
+                              a_lbl,
+                              is_combat_capable=True,
+                              is_social_or_non_physical=is_soc,
+                              intent=a_int,
+                          )
+                      ):
+                          raw_req = a.get("requirement")
+                          if raw_req is None and c is not None:
+                              raw_req = getattr(c, "requirement", None) if not isinstance(c, dict) else c.get("requirement")
+                          try:
+                              req_val = max(1, int(raw_req)) if raw_req is not None else 10
+                          except (TypeError, ValueError):
+                              req_val = 10
+                          raw_cur_hp = char.get("hp")
+                          try:
+                              cur_hp_val = int(raw_cur_hp) if raw_cur_hp is not None else None
+                          except (TypeError, ValueError):
+                              cur_hp_val = None
+                          auth_hazard_dmg -= compute_hazard_damage(
+                              req_val,
+                              tier_str,
+                              int(char.get("max_hp", 100) or 100),
+                              current_hp=cur_hp_val,
+                              is_combat_capable=True,
+                              is_social_or_non_physical=is_soc,
+                          )
               if hp_delta < 0:
                   hp_delta = auth_hazard_dmg if auth_hazard_dmg < 0 else 0
+              elif auth_hazard_dmg < 0:
+                  hp_delta = (hp_delta + auth_hazard_dmg) if hp_delta > 0 else auth_hazard_dmg
 
       # Currency Closed Loop + Gamble Wager Rule (D7)
       if gold_delta < 0:

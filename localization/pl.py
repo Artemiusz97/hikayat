@@ -131,6 +131,22 @@ ENEMY_AFFIXES = {
     "Grounded": "Uziemiony",
     "Hydro-Shielded": "Hydro-Tarcza",
     "Tempest-Wreathed": "Spowity Burzą",
+    "Frostbitten": "Odmrożony",
+    "Voltaic": "Woltaiczny",
+    "Venom-Gorged": "Przesycony Jadem",
+    "Umbral": "Mroczny",
+    "Sanctified": "Uświęcony",
+    "Mind-Warped": "Skażony Umysłowo",
+    "Cinder-Clad": "Odziany w Żar",
+    "Aether-Bound": "Związany z Eterem",
+    "Berserking": "Szałowy",
+    "Armored-Plated": "Opancerzony",
+    "Regenerating": "Regenerujący",
+    "Thorns-Carapace": "Ciernisty Pancerz",
+    "Siphoning": "Wysysający",
+    "Iron-Willed": "Żelazna Wola",
+    "Chem-Frenzied": "Chemo-Szał",
+    "Tactician": "Taktyk",
 }
 
 REVERSE_ENEMY_AFFIXES = {v.lower(): k for k, v in ENEMY_AFFIXES.items()}
@@ -142,11 +158,13 @@ DIALOGUE_EXIT_PHRASES = (
 
 DIALOGUE_INIT_PREFIXES = (
     "porozmawiaj z towarzyszem: ",
+    "porozmawiaj z: ",
     "porozmawiaj z ", "porozmawiaj ze ", "pogadaj z ", "pogadaj ze ", "odezwij się do ",
     "przywitaj się z ", "podejdź do ", "zagadaj do ", "skonsultuj się z "
 )
 
 SPEAK_WITH_COMPANION_TEMPLATE = "Porozmawiaj z towarzyszem: {name}"
+SPEAK_WITH_NPC_TEMPLATE = "Porozmawiaj z: {name}"
 
 MOVEMENT_PREFIXES = (
     "udaj się do ", "idź do ", "podróżuj do ", "kieruj się do ", "wejdź do ",

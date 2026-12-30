@@ -90,10 +90,15 @@ async def start_adventure(
     if eff_mode not in ["solo", "turn", "sync"]:
         eff_mode = "solo"
 
+    from game_engine.prompts.narration_contract import resolve_style_and_pacing
+
     user_settings = await adb(db.get_user_settings, canonical_id)
-    verbosity = user_settings.get("verbosity", "vivid")
-    narrative_pacing = user_settings.get("narrative_pacing", "balanced")
-    dialogue_mode = user_settings.get("dialogue_mode", "adaptive")
+    verbosity, narrative_pacing, dialogue_mode = resolve_style_and_pacing(
+        user_settings,
+        verbosity=user_settings.get("verbosity", "normal"),
+        narrative_pacing=user_settings.get("narrative_pacing", "adaptive"),
+        dialogue_mode=user_settings.get("dialogue_mode", "natural"),
+    )
     image_gen_enabled = user_settings.get("image_gen_enabled", 0)
     show_percentages = user_settings.get("show_percentages", 1)
     language = user_settings.get("narration_language") or user_settings.get("language", "en")

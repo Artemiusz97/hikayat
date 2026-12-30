@@ -157,6 +157,7 @@ export const formatNarrative = (text, options = {}) => {
  * Computes visual styling for skill check outcomes:
  * - Critical Success: bright green
  * - Success: dark green
+ * - Pyrrhic / Partial Success: amber
  * - Failure: dark red
  * - Critical Failure: bright red
  * - Free Action (NONE/FREE): neutral warm stone
@@ -165,11 +166,16 @@ export const getOutcomeTierTheme = (rawTier, rawTierLabel, rawStat) => {
   const stat = String(rawStat || '').toUpperCase();
   const combined = `${rawTier || ''} ${rawTierLabel || ''}`.toLowerCase();
 
-  const isFree = (stat === 'NONE' || stat === 'FREE') && !combined.includes('fail');
+  const isFree =
+    (stat === 'NONE' || stat === 'FREE') &&
+    !combined.includes('fail') &&
+    !combined.includes('partial') &&
+    !combined.includes('pyrrhic');
   const isCritSuccess = combined.includes('crit') && (combined.includes('success') || combined.includes('pass'));
   const isCritFail = combined.includes('crit') && combined.includes('fail');
   const isFail = !isCritFail && combined.includes('fail');
-  const isSuccess = !isCritSuccess && !isFail && (combined.includes('success') || combined.includes('pass') || !combined.trim());
+  const isPyrrhic = !isCritSuccess && !isCritFail && !isFail && (combined.includes('partial') || combined.includes('pyrrhic'));
+  const isSuccess = !isCritSuccess && !isFail && !isPyrrhic && (combined.includes('success') || combined.includes('pass') || !combined.trim());
 
   if (isFree) {
     return {
@@ -209,6 +215,16 @@ export const getOutcomeTierTheme = (rawTier, rawTierLabel, rawStat) => {
       accentBorderClass: 'border-red-900/70',
       icon: '🎲',
       defaultLabel: 'FAILURE',
+    };
+  }
+  if (isPyrrhic) {
+    return {
+      key: 'partial_success',
+      badgeClass: 'bg-amber-950/85 text-amber-200 border-amber-500/60 shadow-[0_0_8px_rgba(245,158,11,0.16)]',
+      textClass: 'hk-outcome-partial-success',
+      accentBorderClass: 'border-amber-500/60',
+      icon: '🎲',
+      defaultLabel: 'PYRRHIC SUCCESS',
     };
   }
   // Standard Success -> Dark green
@@ -398,7 +414,12 @@ const HistoryCard = ({
     outcome?.check_breakdown ||
     null;
   const checkTier = entry?.tier || entry?.check_tier || outcome?.check_tier || rawCheck.check_tier || rawCheck.tier || null;
-  const tierLabel = entry?.tier_label || outcome?.tier_label || rawCheck.tier_label || checkTier || null;
+  const tierLabel =
+    entry?.tier_label ||
+    outcome?.tier_label ||
+    rawCheck.tier_label ||
+    (checkTier === 'partial_success' ? null : checkTier) ||
+    null;
   const checkChance = entry?.chance ?? outcome?.chance ?? rawCheck.chance ?? rawCheck.success_pct ?? null;
   const checkStat = entry?.stat || outcome?.stat || rawCheck.stat || null;
   const checkReq = entry?.requirement ?? outcome?.requirement ?? rawCheck.requirement ?? null;
@@ -434,6 +455,8 @@ const HistoryCard = ({
         return t('combat.critical_failure', theme.defaultLabel);
       case 'fail':
         return t('combat.failure', theme.defaultLabel);
+      case 'partial_success':
+        return t('story_feed.tier_pyrrhic_success', theme.defaultLabel);
       case 'success':
         return t(theme.defaultLabel === 'SUCCESS' ? 'combat.success' : 'combat.resolved', theme.defaultLabel);
       default:

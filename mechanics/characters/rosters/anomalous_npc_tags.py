@@ -1214,8 +1214,8 @@ def hydrate_anomalous_npc_profile(
 def is_supernatural_anomalous_entity(target: Dict[str, Any]) -> bool:
     """
     Returns True if a combatant is a supernatural Anomalous Entity (rather than a human
-    Civilian or Special Agent). Used for:
-    1. Civilian mundane weapon damage reduction (lack of mana infusion).
+    Civilian, Special Agent, or mundane/humanoid faction operative). Used for:
+    1. Civilian mundane weapon Unawakened damage reduction (lack of mana infusion).
     2. Civilian permadeath trigger when slain by a hostile Anomalous Entity.
     """
     if not isinstance(target, dict):
@@ -1224,11 +1224,13 @@ def is_supernatural_anomalous_entity(target: Dict[str, Any]) -> bool:
     t_tag = str(target.get("anomalous_npc_tag") or basic.get("anomalous_npc_tag") or "").strip().lower()
     if (
         t_tag in (TAG_CIVILIAN, TAG_SPECIAL_AGENT, TAG_FOLKLORE_VILLAGER, TAG_FOLKLORE_LOCAL)
-        or target.get("is_human_npc")
-        or target.get("is_folklore_villager")
-        or basic.get("is_folklore_villager")
-        or target.get("is_folklore_local")
-        or basic.get("is_folklore_local")
+        or bool(target.get("is_human_npc"))
+        or bool(target.get("is_human_operative"))
+        or bool(basic.get("is_human_operative"))
+        or bool(target.get("is_folklore_villager"))
+        or bool(basic.get("is_folklore_villager"))
+        or bool(target.get("is_folklore_local"))
+        or bool(basic.get("is_folklore_local"))
     ):
         return False
     try:
@@ -1237,22 +1239,73 @@ def is_supernatural_anomalous_entity(target: Dict[str, Any]) -> bool:
             return False
     except Exception:
         pass
-    if target.get("incursion_id") or target.get("category_tag") or target.get("requires_non_lethal_subdue"):
+    if (
+        bool(target.get("anomaly_blueprint"))
+        or bool(target.get("is_supernatural_anomaly"))
+        or bool(target.get("is_anomalous_entity"))
+        or bool(target.get("incursion_id"))
+        or bool(target.get("category_tag"))
+        or bool(target.get("requires_non_lethal_subdue"))
+    ):
+        return True
+
+    cats: set[str] = set()
+    for key in ("category", "categories", "enemy_type"):
+        raw_val = target.get(key)
+        if isinstance(raw_val, str):
+            tok = raw_val.strip().lower()
+            if tok:
+                cats.add(tok)
+        elif isinstance(raw_val, (list, tuple, set, frozenset)):
+            for item in raw_val:
+                tok = str(item or "").strip().lower()
+                if tok:
+                    cats.add(tok)
+
+    if any(
+        c in (
+            "anomaly",
+            "anomalous",
+            "aberration",
+            "spirit",
+            "phantom",
+            "wraith",
+            "spectral_echo",
+            "cognitohazard",
+            "spatial_warp",
+            "bio_aberration",
+            "cursed_relic",
+        )
+        for c in cats
+    ):
+        return True
+
+    physiology = target.get("physiology") if isinstance(target.get("physiology"), dict) else {}
+    lineage = str(physiology.get("lineage") or target.get("lineage") or "").strip().lower()
+    essence = str(physiology.get("essence") or target.get("essence") or "").strip().lower()
+
+    if lineage in ("spirit", "aberration", "demon", "fae", "undead", "void", "anomaly", "eldritch", "spectral"):
+        return True
+    if essence in ("ethereal", "anomalous", "eldritch", "void", "spectral"):
         return True
 
     name_low = str(target.get("name") or "").lower()
     arch_low = str(target.get("archetype") or "").lower()
-    cats = [str(c).lower() for c in (target.get("categories") or [])]
-    essence = str(target.get("essence") or "").lower()
-
     human_words = (
         "thug", "guard", "police", "cop", "officer", "agent", "operative", "mercenary",
-        "bandit", "bouncer", "cultist", "enforcer", "grunt", "citizen", "civilian", "assassin",
+        "bandit", "bouncer", "cultist", "fanatic", "enforcer", "grunt", "citizen", "civilian",
+        "assassin", "scribe", "netrunner", "exorcist", "smuggler", "zealot", "contractor",
+        "arsonist", "gang", "raider", "sniper", "soldier",
     )
-    if "humanoid" in cats and essence in ("biological", "mundane", ""):
-        if any(w in name_low or w in arch_low for w in human_words):
-            return False
+    human_essences = ("biological", "mundane", "technological", "cybernetic", "")
+    is_humanoid_cat = ("humanoid" in cats) or (lineage in ("humanoid", "cyborg", "human"))
+    if is_humanoid_cat and essence in human_essences:
+        return False
+    if lineage in ("humanoid", "human") and any(w in name_low or w in arch_low for w in human_words):
+        return False
     if any(w in name_low for w in ("street thug", "security guard", "police officer", "syndicate grunt")):
+        return False
+    if ("humanoid" in cats or not cats) and essence in human_essences and any(w in name_low or w in arch_low for w in human_words):
         return False
 
     return True
@@ -1622,56 +1675,18 @@ def resolve_anomalous_ally_combat_action(
 
     engageable_enemies = [e for e in living_enemies if int(e.get("hp", 0) or 0) > 0 and not _is_protected_capture(e)]
 
-    # --- BRANCH A: CIVILIAN (Weapon-Only, 0 MP, Reduced Chip vs Supernatural Anomalies) ---
+    # --- BRANCH A: CIVILIAN (Unified v5.0 Unawakened Combat Math in ally_turn.py) ---
     if tag == TAG_CIVILIAN:
-        if not engageable_enemies:
-            held_name = living_enemies[0].get("name", "the specimen")
-            combat_log.append(
-                f"🛡️ **{comp_name}** (*Civilian*) holds fire so the containment team can subdue **{held_name}** alive!"
-            )
-            return
-        target_m = r.choice(engageable_enemies)
-        role_txt = str(comp.get("role") or "")
-        weapon = comp.get("weapon_profile") or resolve_civilian_weapon_profile(role_txt, seed_str=comp_name)
-        w_name = str(weapon.get("name") or "Improvised Object")
-        w_atk = int(weapon.get("atk_bonus", 3) or 3)
-        stat_val = max(comp_stats.get("STR", 2), comp_stats.get("PER", 3), comp_stats.get("AGI", 2))
-        m_def = int((target_m.get("stats") or {}).get("END", 3) or 3)
+        from mechanics.combat.ally_turn import resolve_civilian_unawakened_turn
 
-        if str(target_m.get("physicality") or "").strip().lower() == "non_corporeal":
-            target_m["spotter_marked"] = True
-            spot_eff = "Spotter Cover [+5% EVA] [1 turn]"
-            for ally in living_allies:
-                if ally.get("hp", 0) > 0:
-                    effs = ally.setdefault("status_effects", [])
-                    if isinstance(effs, list) and spot_eff not in effs:
-                        effs.append(spot_eff)
-            combat_log.append(
-                f"🔦 **{comp_name}** (*Civilian — {w_name}*) cannot harm non-corporeal **{target_m['name']}** with mundane weapons (0 dmg) — instead provides a **Tactical Spotter & Cover Assist** (**+5% EVA** & **+1 containment bonus**)!"
-            )
-            return
-
-        hit_chance = max(25, min(85, 52 + (stat_val - m_def) * 6))
-        if r.randint(1, 100) <= hit_chance:
-            raw_dmg = r.randint(8, 14) + w_atk + stat_val
-            if is_supernatural_anomalous_entity(target_m):
-                civ_dmg = max(2, min(10, int(round(raw_dmg * 0.42))))
-                civ_dmg = min(target_m.get("hp", 100), civ_dmg)
-                apply_damage_fn(target_m, civ_dmg)
-                combat_log.append(
-                    f"🔫 **{comp_name}** (*Civilian — {w_name}*) struck **{target_m['name']}**: "
-                    f"Dealt **{civ_dmg} chip damage** *(mundane weapon — lacks mana infusion vs. anomaly)*."
-                )
-            else:
-                civ_dmg = max(5, min(target_m.get("hp", 100), raw_dmg))
-                apply_damage_fn(target_m, civ_dmg)
-                combat_log.append(
-                    f"🔫 **{comp_name}** (*Civilian — {w_name}*) attacked **{target_m['name']}**: Dealt **{civ_dmg} damage**."
-                )
-        else:
-            combat_log.append(
-                f"💨 **{comp_name}** (*Civilian — {w_name}*) swung at **{target_m['name']}**, but failed to connect."
-            )
+        resolve_civilian_unawakened_turn(
+            comp=comp,
+            living_enemies=living_enemies,
+            living_allies=living_allies,
+            apply_damage_fn=apply_damage_fn,
+            combat_log=combat_log,
+            rng=rng,
+        )
         return
 
     # --- BRANCH B: SPECIAL AGENT & FOLKLORE SPIRIT (MP-Driven Innate Abilities + Mana-Infused Weapon) ---
@@ -1941,8 +1956,11 @@ def resolve_anomalous_ally_combat_action(
                 str(comp.get("agent_class") or ""),
                 agent_tier,
             )
+    from mechanics.enemies.taxonomy import is_incorporeal_combatant
+
     w_name = str(weapon.get("name") or "Resonance Weapon")
-    if str(target_m.get("physicality") or "").strip().lower() == "non_corporeal" and comp_attr == "physical":
+    is_target_incorp = is_incorporeal_combatant(target_m)
+    if is_target_incorp and comp_attr == "physical":
         target_m["spotter_marked"] = True
         comp["temp_hp"] = max(int(comp.get("temp_hp", 0) or 0), 10)
         combat_log.append(
@@ -1956,7 +1974,7 @@ def resolve_anomalous_ally_combat_action(
     if r.randint(1, 100) <= hit_chance:
         dmg = max(10, min(target_m.get("hp", 100), r.randint(10, 18) + int(weapon.get("atk_bonus", 8)) + stat_val))
         apply_damage_fn(target_m, dmg)
-        elem_tag = f" ({comp_attr.title()} Resonance)" if str(target_m.get("physicality") or "").strip().lower() == "non_corporeal" else ""
+        elem_tag = f" ({comp_attr.title()} Resonance)" if is_target_incorp else ""
         combat_log.append(
             f"⚔️ **{comp_name}** struck **{target_m['name']}** with **{w_name}**{elem_tag}: Dealt **{dmg} damage**."
         )

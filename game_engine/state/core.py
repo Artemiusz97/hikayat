@@ -284,6 +284,7 @@ def resolve_pre_turn_vitals_and_resources(
     party: list,
     actions: list | None = None,
     persist_db: bool = True,
+    outcome_resolution: Any = None,
 ) -> dict:
     """
     Deterministic Pre-Turn Vitals, Gold Spending, and Procedural Loot Engine.
@@ -346,6 +347,7 @@ def resolve_pre_turn_vitals_and_resources(
                 "authorized_gold_spend": 0,
                 "authorized_gold_gain": 0,
                 "authorized_hazard_dmg": 0,
+                "authorized_mp_penalty": 0,
                 "consumable_hp_gain": 0,
                 "consumable_mp_gain": 0,
                 "temp_hp_delta": 0,
@@ -371,6 +373,22 @@ def resolve_pre_turn_vitals_and_resources(
             scenario=scen_key,
             session_id=session_id or None,
         )
+
+    def _resolve_action_actor(act_dict: dict) -> dict:
+        act_char_obj = act_dict.get("char") if isinstance(act_dict.get("char"), dict) else {}
+        cand_uid = act_dict.get("user_id") or act_char_obj.get("user_id")
+        cand_name_actor = str(act_char_obj.get("name") or act_dict.get("character_name") or "").strip().lower()
+        resolved = None
+        if cand_uid is not None:
+            try:
+                resolved = char_by_uid.get(int(cand_uid))
+            except (ValueError, TypeError):
+                resolved = None
+        if resolved is None and cand_name_actor:
+            resolved = char_by_name.get(cand_name_actor)
+        if resolved is None:
+            resolved = party_chars[0]
+        return resolved
 
     actor_states: dict[int, dict] = {}
     _ensure_actor_state(party_chars[0])
@@ -405,6 +423,7 @@ def resolve_pre_turn_vitals_and_resources(
     from mechanics.intimacy.intimate_excitement import is_intimate_action_label
     from mechanics.items.consumables.usage import hydrate_session_npc_consumable_statuses
     from mechanics.narrative.scene.intent import classify_action_intent, IntentCategory, IntentContext
+    from mechanics.narrative.scene.outcome_resolver import compute_hazard_damage, is_physical_hazard_action
     from mechanics.phone import scenario_has_smartphone
 
     in_desire_room_pre = bool(
@@ -421,19 +440,7 @@ def resolve_pre_turn_vitals_and_resources(
             continue
 
         # Resolve acting character for multiplayer co-op parity (D15)
-        act_char_obj = act.get("char") if isinstance(act.get("char"), dict) else {}
-        cand_uid = act.get("user_id") or act_char_obj.get("user_id")
-        cand_name_actor = str(act_char_obj.get("name") or act.get("character_name") or "").strip().lower()
-        acting_char = None
-        if cand_uid is not None:
-            try:
-                acting_char = char_by_uid.get(int(cand_uid))
-            except (ValueError, TypeError):
-                acting_char = None
-        if acting_char is None and cand_name_actor:
-            acting_char = char_by_name.get(cand_name_actor)
-        if acting_char is None:
-            acting_char = party_chars[0]
+        acting_char = _resolve_action_actor(act)
 
         actor_uid, a_st = _ensure_actor_state(acting_char)
         char_name = a_st["name"]
@@ -908,23 +915,60 @@ def resolve_pre_turn_vitals_and_resources(
             except Exception:
                 pass
 
-        # 4. Non-Combat Physical Hazard Damage on Failed STR/AGI/END Checks
+        # 4. Non-Combat Physical Hazard Damage on Pyrrhic / Failed Physical Checks
+        tier_norm = tier.strip().replace("-", "_").replace(" ", "_")
         if (
-            not succeeded
-            and not is_non_combat_scen
-            and not is_social_act
-            and intent != "anomalous_site_action"
-            and stat in ("STR", "AGI", "END")
-            and tier in ("fail", "failure", "crit_fail", "critical_failure")
-        ):
-            pct = 0.10 if "crit" in tier else 0.05
-            dmg = max(1, min(25, int(round(max_hp * pct))))
-            a_st["hp_delta"] -= dmg
-            a_st["authorized_hazard_dmg"] -= dmg
-            stage_directives.append(
-                f"[STAGE DIRECTION — HAZARD CONSEQUENCE]: {char_name} suffered -{dmg} HP from the failed {stat} attempt. "
-                f"Narrate the physical scrape or strain."
+            tier_norm in (
+                "partial_success",
+                "pyrrhic_success",
+                "mixed_success",
+                "fail",
+                "failure",
+                "crit_fail",
+                "critical_failure",
+                "critical_fail",
             )
+            and is_physical_hazard_action(
+                stat,
+                lbl,
+                is_combat_capable=not is_non_combat_scen,
+                is_social_or_non_physical=is_social_act,
+                intent=intent,
+            )
+        ):
+            raw_req = act.get("requirement")
+            if raw_req is None and chk is not None:
+                raw_req = getattr(chk, "requirement", None) if not isinstance(chk, dict) else chk.get("requirement")
+            try:
+                req_val = max(1, int(raw_req)) if raw_req is not None else 10
+            except (TypeError, ValueError):
+                req_val = 10
+            raw_cur_hp = acting_char.get("hp")
+            try:
+                cur_hp_val = int(raw_cur_hp) if raw_cur_hp is not None else None
+            except (TypeError, ValueError):
+                cur_hp_val = None
+            dmg = compute_hazard_damage(
+                req_val,
+                tier_norm,
+                max_hp,
+                current_hp=cur_hp_val,
+                is_combat_capable=not is_non_combat_scen,
+                is_social_or_non_physical=is_social_act,
+            )
+            if dmg > 0:
+                a_st["hp_delta"] -= dmg
+                a_st["authorized_hazard_dmg"] -= dmg
+                if tier_norm in ("partial_success", "pyrrhic_success", "mixed_success"):
+                    severity = "minor scrape"
+                elif "crit" in tier_norm:
+                    severity = "severe trauma"
+                else:
+                    severity = "sharp injury"
+                stage_directives.append(
+                    f"[STAGE DIRECTION — HAZARD CONSEQUENCE]: {char_name} suffered a {severity} during the {stat} attempt. "
+                    f"Narrate the physical impact qualitatively without citing any numbers or points."
+                )
 
         # 5. Deterministic Consumable Usage & Share Flow (D3 Atomic Staging when persist_db=False)
         is_share_act = bool(intent == "share_consumable" or sub_intent_act == "share_consumable")
@@ -1383,12 +1427,54 @@ def resolve_pre_turn_vitals_and_resources(
                     f"[STAGE DIRECTION — PICKPOCKET CAUGHT]: {target_npc} caught {char_name} red-handed! (-15 Affinity). Guards are alerted."
                 )
 
+    # Stage domain MP penalties from OutcomeResolution without direct mutation on retries
+    if outcome_resolution is not None:
+        raw_mp_pen_map = (
+            outcome_resolution.get("mp_penalty_by_user")
+            if isinstance(outcome_resolution, Mapping)
+            else getattr(outcome_resolution, "mp_penalty_by_user", None)
+        )
+        is_retry_res = bool(
+            (
+                outcome_resolution.get("is_retry")
+                if isinstance(outcome_resolution, Mapping)
+                else getattr(outcome_resolution, "is_retry", False)
+            )
+            or (isinstance(session, Mapping) and (session.get("_is_retry") or session.get("is_retry")))
+        )
+        already_staged_res = bool(
+            isinstance(outcome_resolution, Mapping) and outcome_resolution.get("_mp_penalty_staged")
+        )
+        if isinstance(raw_mp_pen_map, Mapping) and not is_retry_res and not already_staged_res:
+            for raw_u, raw_pen in raw_mp_pen_map.items():
+                try:
+                    pen_uid = int(raw_u)
+                    pen_val = max(0, int(raw_pen or 0))
+                except (TypeError, ValueError):
+                    continue
+                if pen_val <= 0 or pen_uid not in char_by_uid:
+                    continue
+                user_acts = [
+                    a for a in actions
+                    if isinstance(a, dict)
+                    and int(_resolve_action_actor(a).get("user_id") or 0) == pen_uid
+                ]
+                if not user_acts or all(a.get("_outcome_mp_penalty_staged") for a in user_acts):
+                    continue
+                _, pen_st = _ensure_actor_state(char_by_uid[pen_uid])
+                pen_st["mp_delta"] -= pen_val
+                pen_st["authorized_mp_penalty"] += pen_val
+                if persist_db:
+                    for a in user_acts:
+                        a["_outcome_mp_penalty_staged"] = True
+
     outcomes: list[dict] = []
     total_hp_delta = 0
     total_gold_delta = 0
     authorized_gold_spend_by_user: dict[int, int] = {}
     authorized_gold_gain_by_user: dict[int, int] = {}
     authorized_hazard_dmg_by_user: dict[int, int] = {}
+    authorized_mp_penalty_by_user: dict[int, int] = {}
     consumable_hp_by_user: dict[int, int] = {}
     consumable_mp_by_user: dict[int, int] = {}
 
@@ -1401,6 +1487,8 @@ def resolve_pre_turn_vitals_and_resources(
             authorized_gold_gain_by_user[a_uid] = st["authorized_gold_gain"]
         if st["authorized_hazard_dmg"] < 0:
             authorized_hazard_dmg_by_user[a_uid] = st["authorized_hazard_dmg"]
+        if st["authorized_mp_penalty"] > 0:
+            authorized_mp_penalty_by_user[a_uid] = st["authorized_mp_penalty"]
         if st["consumable_hp_gain"] > 0:
             consumable_hp_by_user[a_uid] = st["consumable_hp_gain"]
         if st["consumable_mp_gain"] > 0:
@@ -1444,6 +1532,7 @@ def resolve_pre_turn_vitals_and_resources(
         "authorized_gold_spend_by_user": authorized_gold_spend_by_user,
         "authorized_gold_gain_by_user": authorized_gold_gain_by_user,
         "authorized_hazard_dmg_by_user": authorized_hazard_dmg_by_user,
+        "authorized_mp_penalty_by_user": authorized_mp_penalty_by_user,
         "authorized_temp_hp_by_user": authorized_temp_hp_by_user,
         "authorized_ooc_hp_by_user": authorized_ooc_hp_by_user,
         "staged_ooc_skill_progress": staged_ooc_skill_progress,

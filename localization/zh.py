@@ -126,6 +126,22 @@ ENEMY_AFFIXES = {
     "Grounded": "绝缘",
     "Hydro-Shielded": "水盾",
     "Tempest-Wreathed": "风暴缠绕",
+    "Frostbitten": "霜蚀",
+    "Voltaic": "伏电",
+    "Venom-Gorged": "饱毒",
+    "Umbral": "暗影",
+    "Sanctified": "圣化",
+    "Mind-Warped": "精神扭曲",
+    "Cinder-Clad": "烬甲",
+    "Aether-Bound": "以太缠身",
+    "Berserking": "狂暴",
+    "Armored-Plated": "厚甲",
+    "Regenerating": "再生",
+    "Thorns-Carapace": "荆棘甲壳",
+    "Siphoning": "虹吸",
+    "Iron-Willed": "钢铁意志",
+    "Chem-Frenzied": "药剂狂乱",
+    "Tactician": "战术家",
 }
 
 REVERSE_ENEMY_AFFIXES = {v.lower(): k for k, v in ENEMY_AFFIXES.items()}
@@ -140,6 +156,7 @@ DIALOGUE_INIT_PREFIXES = (
 )
 
 SPEAK_WITH_COMPANION_TEMPLATE = "与同伴交谈：{name}"
+SPEAK_WITH_NPC_TEMPLATE = "与{name}交谈"
 
 MOVEMENT_PREFIXES = (
     "前往", "去往", "走进", "进入", "动身前往", "返回", "穿过", "深入", "下到"

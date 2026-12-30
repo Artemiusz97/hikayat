@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
-from typing import Any
+from typing import Any, Iterable
 
 import db
 import game_engine
@@ -590,6 +590,7 @@ def build_hybrid_turn_choices(
     schedule_stay_choice: Any = None,
     *,
     deferred_writes: list | None = None,
+    pre_turn_dialogue_partners: Iterable[str] | None = None,
 ) -> list[dict]:
     """Single-pass deterministic Hybrid Choice Slot Builder (Phase 5)."""
     session_dict = session if isinstance(session, dict) else {}
@@ -604,6 +605,7 @@ def build_hybrid_turn_choices(
             schedule_transition_choice=schedule_transition_choice,
             schedule_stay_choice=schedule_stay_choice,
             deferred_writes=deferred_writes,
+            pre_turn_dialogue_partners=pre_turn_dialogue_partners,
         )
 
 
@@ -618,6 +620,7 @@ def _build_hybrid_turn_choices_impl(
     schedule_stay_choice: Any = None,
     *,
     deferred_writes: list | None = None,
+    pre_turn_dialogue_partners: Iterable[str] | None = None,
 ) -> list[dict]:
     from mechanics.social.conversation.conversation_choices import (
         enforce_conversation_choice_bands,
@@ -766,7 +769,44 @@ def _build_hybrid_turn_choices_impl(
                         },
                     ]
 
-    # 3. Single-pass clean & enrich of raw LLM choices
+    # 3. Single-pass clean & enrich of raw LLM choices (with 1-turn post-exit suppression)
+    active_partner_lows = {
+        str(p).strip().lower() for p in (new_partners or ()) if str(p or "").strip()
+    }
+    just_exited_partners: list[str] = []
+    _seen_exited_lows: set[str] = set()
+    _has_exit_action = False
+    for _act in (actions or ()):
+        if not isinstance(_act, dict):
+            continue
+        _act_res_int = _act.get("resolved_intent") if isinstance(_act.get("resolved_intent"), dict) else {}
+        _act_int = str(_act.get("intent") or _act_res_int.get("intent") or "").strip().lower()
+        _act_ends = bool(
+            _act.get("ends_dialogue")
+            or _act.get("dismisses_npc")
+            or _act_int == "dialogue_exit"
+            or _act_res_int.get("ends_dialogue")
+            or _act_res_int.get("dismisses_npc")
+        )
+        if not _act_ends:
+            continue
+        _has_exit_action = True
+        _act_tnpc = str(_act.get("target_npc") or "").strip()
+        if _act_tnpc:
+            _tl = _act_tnpc.lower()
+            if _tl not in active_partner_lows and _tl not in _seen_exited_lows:
+                _seen_exited_lows.add(_tl)
+                just_exited_partners.append(_act_tnpc)
+    if _has_exit_action or (pre_turn_dialogue_partners and not new_partners):
+        for _pre_p in (pre_turn_dialogue_partners or ()):
+            _pre_s = str(_pre_p or "").strip()
+            _pre_l = _pre_s.lower()
+            if _pre_s and _pre_l not in active_partner_lows and _pre_l not in _seen_exited_lows:
+                _seen_exited_lows.add(_pre_l)
+                just_exited_partners.append(_pre_s)
+    if isinstance(result, dict) and just_exited_partners:
+        result["_exited_partners"] = list(just_exited_partners)
+
     cleaned = clean_choices_impl(
         None,
         raw_choices or [],
@@ -778,6 +818,7 @@ def _build_hybrid_turn_choices_impl(
         session_id=session_id,
         departed_npcs=eff_departed,
         session=session,
+        exited_partners=just_exited_partners or None,
     )
 
     _is_exiting_desire = any(
@@ -1065,7 +1106,125 @@ def _build_hybrid_turn_choices_impl(
                 if isinstance(c, dict) and c.get("_companion_speak_choice") and c.get("target_npc")
             ],
         )
-        merged_choices = _scale_open_exploration_choices(merged_choices, eff_npcs)
+
+        # Open-scene stat-aware anti-repeat (never starves below 4 story choices)
+        _excluded_recent_intents: frozenset[str] = frozenset({
+            "movement",
+            "dialogue_exit",
+            "redress",
+            "pickup_item",
+        })
+        recent_entries: list[dict] = []
+        for _act in (actions or ()):
+            if not isinstance(_act, dict):
+                continue
+            _a_intent = str(_act.get("intent") or "").strip().lower()
+            _a_sub = str(_act.get("sub_intent") or "").strip().lower()
+            if _a_intent in _excluded_recent_intents or _a_sub in _excluded_recent_intents:
+                continue
+            _a_stat = str(_act.get("stat") or "").strip().upper()
+            if _a_stat == "FREE":
+                continue
+            _a_tier = str(_act.get("tier") or "").strip().lower()
+            _a_chk = _act.get("check")
+            if isinstance(_a_chk, dict):
+                _a_chk_tier = str(_a_chk.get("tier") or "").strip().lower()
+                _a_has_chk = bool(_a_chk_tier)
+            elif hasattr(_a_chk, "tier"):
+                _a_chk_tier = str(getattr(_a_chk, "tier") or "").strip().lower()
+                _a_has_chk = bool(_a_chk_tier)
+            else:
+                _a_chk_str = str(_a_chk or "").strip()
+                _a_chk_tier = _a_chk_str.lower()
+                _a_has_chk = bool(_a_chk_str)
+            if _a_tier == "free" or _a_chk_tier == "free":
+                continue
+            if _a_stat in ("NONE", "") and not _a_tier and not _a_has_chk:
+                continue
+            recent_entries.append(_act)
+        _hist_list = session.get("history") if isinstance(session.get("history"), list) else []
+        if _hist_list:
+            _last_h = _hist_list[-1]
+            if isinstance(_last_h, dict):
+                _h_loc = str(_last_h.get("location") or "").strip().lower()
+                _eff_loc_low = str(eff_loc or "").strip().lower()
+                _h_intent = str(_last_h.get("intent") or "").strip().lower()
+                _h_sub = str(_last_h.get("sub_intent") or "").strip().lower()
+                if (
+                    _h_loc
+                    and _eff_loc_low
+                    and _h_loc == _eff_loc_low
+                    and _h_intent not in _excluded_recent_intents
+                    and _h_sub not in _excluded_recent_intents
+                ):
+                    _h_stat = str(_last_h.get("stat") or "").strip().upper()
+                    _h_tier = str(_last_h.get("tier") or "").strip().lower()
+                    if _h_stat != "FREE" and (
+                        _h_stat not in ("NONE", "")
+                        or _h_tier not in ("", "free", "action")
+                    ):
+                        recent_entries.append(_last_h)
+
+        if recent_entries:
+            from mechanics.narrative import is_near_repeat_of_recent_action
+
+            _ar_ignore_names = list(new_partners or []) + [
+                game_engine._get_npc_name(n) for n in (eff_npcs or []) if n
+            ]
+
+            def _is_anti_repeat_eligible(ch: dict) -> bool:
+                if not isinstance(ch, dict):
+                    return False
+                _ch_intent = str(ch.get("intent") or "").strip().lower()
+                _ch_sub = str(ch.get("sub_intent") or "").strip().lower()
+                _ch_lbl = str(ch.get("label") or "").strip().lower()
+                if (
+                    ch.get("_access_barrier")
+                    or ch.get("_priority_slot")
+                    or ch.get("_realm_portal")
+                    or ch.get("_stealth_injected")
+                    or ch.get("_auto_injected_bystander")
+                    or ch.get("_companion_speak_choice")
+                    or ch.get("_tactical_cover_choice")
+                    or ch.get("is_quest_action")
+                    or ch.get("is_story_quest")
+                    or ch.get("is_climax_action")
+                    or ch.get("_python_verified_quest")
+                    or ch.get("_quest_dialogue_handoff")
+                    or ch.get("is_bounty")
+                    or ch.get("quest_id")
+                    or ch.get("bounty_id")
+                    or _ch_intent in ("anomalous_incursion_action", "anomalous_site_action")
+                    or ch.get("site_action")
+                    or ch.get("site_id")
+                    or _ch_sub in ("redress", "pickup_item")
+                    or "observe your surroundings" in _ch_lbl
+                    or ch.get("ends_dialogue")
+                    or ch.get("_pinned_dialogue_exit")
+                    or str(ch.get("stat") or "").strip().upper() == "FREE"
+                ):
+                    return False
+                return True
+
+            _story_remaining = sum(1 for _mc in merged_choices if _is_anti_repeat_eligible(_mc))
+            _kept_after_ar: list[dict] = []
+            for _mc in merged_choices:
+                if _is_anti_repeat_eligible(_mc) and is_near_repeat_of_recent_action(
+                    str(_mc.get("label") or ""),
+                    recent_entries,
+                    candidate_stat=str(_mc.get("stat") or ""),
+                    ignore_names=_ar_ignore_names,
+                ):
+                    if _story_remaining >= 5:
+                        _story_remaining -= 1
+                        continue
+                    _mc["_demoted_repeat"] = True
+                _kept_after_ar.append(_mc)
+            merged_choices = _kept_after_ar
+
+        merged_choices = _scale_open_exploration_choices(
+            merged_choices, eff_npcs, session=session
+        )
 
     # 5. Utility Free Actions
     merged_choices = _append_utility_free_actions(
@@ -1081,7 +1240,7 @@ def _build_hybrid_turn_choices_impl(
         merged_choices = pin_dialogue_exit_last(
             merged_choices,
             new_partners,
-            max_total=12,
+            max_total=8,
         )
 
     merged_choices = order_choices_canonically(

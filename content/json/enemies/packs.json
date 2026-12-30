@@ -1,0 +1,603 @@
+{
+  "fantasy_goblin_raiders": {
+    "pack_id": "fantasy_goblin_raiders",
+    "genre_family": "fantasy",
+    "display_name": "Goblin Raiding Party",
+    "biomes": ["wilderness", "forest", "caves", "dungeon", "ruins"],
+    "activity_windows": ["night", "dusk", "any"],
+    "weather_tags": ["fog", "overcast", "any"],
+    "min_level": 1,
+    "morale_doctrine": "opportunistic",
+    "slots": [
+      {"species_id": "fantasy_goblin", "role_id": "skirmisher", "min_count": 1, "max_count": 2, "tier_hint": 1, "is_leader": false},
+      {"species_id": "fantasy_goblin", "role_id": "marksman", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": false},
+      {"species_id": "fantasy_goblin", "role_id": "caster", "min_count": 0, "max_count": 1, "tier_hint": 3, "is_leader": true}
+    ],
+    "locales": {
+      "en": {"name": "Goblin Raiding Party"},
+      "pl": {"name": "Banda Łupieżcza Goblinów"},
+      "ms": {"name": "Kumpulan Serbuan Goblin"},
+      "de": {"name": "Goblin-Plündertrupp"},
+      "zh": {"name": "哥布林劫掠小队"}
+    }
+  },
+  "fantasy_orc_warband": {
+    "pack_id": "fantasy_orc_warband",
+    "genre_family": "fantasy",
+    "display_name": "Orc Warband",
+    "biomes": ["wilderness", "mountains", "ruins", "plains"],
+    "activity_windows": ["day", "dusk", "any"],
+    "weather_tags": ["any"],
+    "min_level": 3,
+    "morale_doctrine": "pack_loyal",
+    "slots": [
+      {"species_id": "fantasy_orc", "role_id": "brute", "min_count": 1, "max_count": 2, "tier_hint": 2, "is_leader": true},
+      {"species_id": "fantasy_dire_wolf", "role_id": "stalker", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Orc Warband"},
+      "pl": {"name": "Wataha Orków"},
+      "ms": {"name": "Gerombolan Perang Orc"},
+      "de": {"name": "Ork-Kriegsbande"},
+      "zh": {"name": "兽人战帮"}
+    }
+  },
+  "fantasy_crypt_watch": {
+    "pack_id": "fantasy_crypt_watch",
+    "genre_family": "fantasy",
+    "display_name": "Crypt Guard",
+    "biomes": ["dungeon", "ruins", "crypt"],
+    "activity_windows": ["night", "any"],
+    "weather_tags": ["fog", "any"],
+    "min_level": 4,
+    "morale_doctrine": "mindless",
+    "slots": [
+      {"species_id": "fantasy_skeleton", "role_id": "vanguard", "min_count": 1, "max_count": 2, "tier_hint": 1, "is_leader": false},
+      {"species_id": "fantasy_shade_knight", "role_id": "brute", "min_count": 1, "max_count": 1, "tier_hint": 3, "is_leader": true},
+      {"species_id": "fantasy_void_specter", "role_id": "caster", "min_count": 0, "max_count": 1, "tier_hint": 2, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Crypt Guard"},
+      "pl": {"name": "Straż Krypty"},
+      "ms": {"name": "Pengawal Makam"},
+      "de": {"name": "Gruftwache"},
+      "zh": {"name": "地穴守卫"}
+    }
+  },
+  "fantasy_bandit_ambush": {
+    "pack_id": "fantasy_bandit_ambush",
+    "genre_family": "fantasy",
+    "display_name": "Roadside Ambush",
+    "biomes": ["road", "forest", "wilderness", "urban"],
+    "activity_windows": ["any"],
+    "weather_tags": ["any"],
+    "min_level": 1,
+    "morale_doctrine": "cautious",
+    "slots": [
+      {"species_id": "fantasy_bandit", "role_id": "skirmisher", "min_count": 1, "max_count": 2, "tier_hint": 2, "is_leader": true},
+      {"species_id": "fantasy_bandit", "role_id": "marksman", "min_count": 1, "max_count": 1, "tier_hint": 1, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Roadside Ambush"},
+      "pl": {"name": "Zasadzka na Trakcie"},
+      "ms": {"name": "Serang Hendap Jalan"},
+      "de": {"name": "Weglagerei"},
+      "zh": {"name": "路边伏兵"}
+    }
+  },
+  "dark_fantasy_inquisition_patrol": {
+    "pack_id": "dark_fantasy_inquisition_patrol",
+    "genre_family": "dark_fantasy",
+    "display_name": "Ashen Inquisition Patrol",
+    "biomes": ["urban", "ruins", "cathedral", "road"],
+    "activity_windows": ["any"],
+    "weather_tags": ["ash", "fog", "any"],
+    "min_level": 2,
+    "morale_doctrine": "fanatical",
+    "slots": [
+      {"species_id": "dark_fantasy_heresy_inquisitor", "role_id": "vanguard", "min_count": 1, "max_count": 1, "tier_hint": 3, "is_leader": true},
+      {"species_id": "dark_fantasy_flagellant_zealot", "role_id": "skirmisher", "min_count": 1, "max_count": 2, "tier_hint": 1, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Ashen Inquisition Patrol"},
+      "pl": {"name": "Patrol Popielnej Inkwizycji"},
+      "ms": {"name": "Rondaan Inkuisisi Abu"},
+      "de": {"name": "Asche-Inquisitionspatrouille"},
+      "zh": {"name": "灰烬审判巡逻队"}
+    }
+  },
+  "dark_fantasy_charnel_pack": {
+    "pack_id": "dark_fantasy_charnel_pack",
+    "genre_family": "dark_fantasy",
+    "display_name": "Charnel Mire Pack",
+    "biomes": ["swamp", "crypt", "ruins", "wilderness"],
+    "activity_windows": ["night", "dusk", "any"],
+    "weather_tags": ["fog", "rain", "any"],
+    "min_level": 1,
+    "morale_doctrine": "mindless",
+    "slots": [
+      {"species_id": "dark_fantasy_grave_rotter", "role_id": "brute", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": true},
+      {"species_id": "dark_fantasy_carrion_hound", "role_id": "stalker", "min_count": 1, "max_count": 2, "tier_hint": 1, "is_leader": false},
+      {"species_id": "dark_fantasy_plague_swarm", "role_id": "swarmer", "min_count": 0, "max_count": 1, "tier_hint": 1, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Charnel Mire Pack"},
+      "pl": {"name": "Sfory Trupiego Bagna"},
+      "ms": {"name": "Gerombolan Paya Bangkai"},
+      "de": {"name": "Leichenmoor-Meute"},
+      "zh": {"name": "尸沼兽群"}
+    }
+  },
+  "dark_fantasy_coven_rite": {
+    "pack_id": "dark_fantasy_coven_rite",
+    "genre_family": "dark_fantasy",
+    "display_name": "Blood Coven Circle",
+    "biomes": ["forest", "swamp", "ruins"],
+    "activity_windows": ["night", "any"],
+    "weather_tags": ["fog", "any"],
+    "min_level": 4,
+    "morale_doctrine": "fanatical",
+    "slots": [
+      {"species_id": "dark_fantasy_blood_hag", "role_id": "caster", "min_count": 1, "max_count": 1, "tier_hint": 3, "is_leader": true},
+      {"species_id": "dark_fantasy_cinder_cultist", "role_id": "support", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": false},
+      {"species_id": "dark_fantasy_flayed_penitent", "role_id": "skirmisher", "min_count": 1, "max_count": 1, "tier_hint": 1, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Blood Coven Circle"},
+      "pl": {"name": "Krąg Krwawego Sabatu"},
+      "ms": {"name": "Lingkaran Sihir Darah"},
+      "de": {"name": "Blutzirkel-Koven"},
+      "zh": {"name": "血巫集会"}
+    }
+  },
+  "isekai_goblin_nest": {
+    "pack_id": "isekai_goblin_nest",
+    "genre_family": "isekai_fantasy",
+    "display_name": "Beginner's Forest Nest",
+    "biomes": ["forest", "wilderness", "caves", "plains"],
+    "activity_windows": ["any"],
+    "weather_tags": ["any"],
+    "min_level": 1,
+    "morale_doctrine": "opportunistic",
+    "slots": [
+      {"species_id": "isekai_goblin_shaman", "role_id": "caster", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": true},
+      {"species_id": "isekai_kobold", "role_id": "skirmisher", "min_count": 1, "max_count": 2, "tier_hint": 1, "is_leader": false},
+      {"species_id": "isekai_slime", "role_id": "swarmer", "min_count": 0, "max_count": 1, "tier_hint": 1, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Beginner's Forest Nest"},
+      "pl": {"name": "Leśne Gniazdo Początkujących"},
+      "ms": {"name": "Sarang Hutan Permulaan"},
+      "de": {"name": "Waldnest der Neulinge"},
+      "zh": {"name": "新手森林巢穴"}
+    }
+  },
+  "isekai_demon_vanguard": {
+    "pack_id": "isekai_demon_vanguard",
+    "genre_family": "isekai_fantasy",
+    "display_name": "Demon Army Vanguard",
+    "biomes": ["ruins", "dungeon", "mountains", "wilderness"],
+    "activity_windows": ["any"],
+    "weather_tags": ["any"],
+    "min_level": 5,
+    "morale_doctrine": "pack_loyal",
+    "slots": [
+      {"species_id": "isekai_demon_vanguard", "role_id": "brute", "min_count": 1, "max_count": 1, "tier_hint": 3, "is_leader": true},
+      {"species_id": "isekai_dark_knight", "role_id": "vanguard", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": false},
+      {"species_id": "isekai_lich_acolyte", "role_id": "caster", "min_count": 0, "max_count": 1, "tier_hint": 2, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Demon Army Vanguard"},
+      "pl": {"name": "Awangarda Armii Demonów"},
+      "ms": {"name": "Barisan Hadapan Tentera Iblis"},
+      "de": {"name": "Vorhut der Dämonenarmee"},
+      "zh": {"name": "魔王军先锋"}
+    }
+  },
+  "isekai_boar_stampede": {
+    "pack_id": "isekai_boar_stampede",
+    "genre_family": "isekai_fantasy",
+    "display_name": "Wild Frontier Pack",
+    "biomes": ["plains", "forest", "wilderness"],
+    "activity_windows": ["day", "any"],
+    "weather_tags": ["any"],
+    "min_level": 1,
+    "morale_doctrine": "cautious",
+    "slots": [
+      {"species_id": "isekai_horned_boar", "role_id": "brute", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": true},
+      {"species_id": "isekai_dire_wolf", "role_id": "stalker", "min_count": 1, "max_count": 2, "tier_hint": 1, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Wild Frontier Pack"},
+      "pl": {"name": "Stado Dzikiej Rubieży"},
+      "ms": {"name": "Kumpulan Sempadan Liar"},
+      "de": {"name": "Rudel der wilden Grenze"},
+      "zh": {"name": "荒野魔兽群"}
+    }
+  },
+  "sci_fi_station_security": {
+    "pack_id": "sci_fi_station_security",
+    "genre_family": "sci_fi",
+    "display_name": "Station Lockdown Detail",
+    "biomes": ["station", "ship", "corridor", "urban"],
+    "activity_windows": ["any"],
+    "weather_tags": ["any"],
+    "min_level": 2,
+    "morale_doctrine": "mindless",
+    "slots": [
+      {"species_id": "sci_fi_security_mech", "role_id": "vanguard", "min_count": 1, "max_count": 1, "tier_hint": 3, "is_leader": true},
+      {"species_id": "sci_fi_sentry_drone", "role_id": "marksman", "min_count": 1, "max_count": 2, "tier_hint": 1, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Station Lockdown Detail"},
+      "pl": {"name": "Oddział Blokady Stacji"},
+      "ms": {"name": "Skuad Kuncian Stesen"},
+      "de": {"name": "Stations-Abriegelungstrupp"},
+      "zh": {"name": "空间站封锁小队"}
+    }
+  },
+  "sci_fi_xeno_brood": {
+    "pack_id": "sci_fi_xeno_brood",
+    "genre_family": "sci_fi",
+    "display_name": "Xeno Brood Cluster",
+    "biomes": ["derelict", "ruins", "caves", "ship"],
+    "activity_windows": ["any"],
+    "weather_tags": ["any"],
+    "min_level": 1,
+    "morale_doctrine": "mindless",
+    "slots": [
+      {"species_id": "sci_fi_xeno_stalker", "role_id": "stalker", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": true},
+      {"species_id": "sci_fi_void_parasite", "role_id": "swarmer", "min_count": 1, "max_count": 2, "tier_hint": 1, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Xeno Brood Cluster"},
+      "pl": {"name": "Lęg Kseno"},
+      "ms": {"name": "Kelompok Baka Xeno"},
+      "de": {"name": "Xeno-Brutschwarm"},
+      "zh": {"name": "异形巢群"}
+    }
+  },
+  "sci_fi_raider_boarding": {
+    "pack_id": "sci_fi_raider_boarding",
+    "genre_family": "sci_fi",
+    "display_name": "Corsair Boarding Crew",
+    "biomes": ["ship", "station", "dock", "urban"],
+    "activity_windows": ["any"],
+    "weather_tags": ["any"],
+    "min_level": 2,
+    "morale_doctrine": "opportunistic",
+    "slots": [
+      {"species_id": "sci_fi_cyborg_mercenary", "role_id": "brute", "min_count": 1, "max_count": 1, "tier_hint": 3, "is_leader": true},
+      {"species_id": "sci_fi_space_pirate", "role_id": "marksman", "min_count": 1, "max_count": 2, "tier_hint": 2, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Corsair Boarding Crew"},
+      "pl": {"name": "Grupa Abordażowa Korsarzy"},
+      "ms": {"name": "Krew Penceroboh Lanun"},
+      "de": {"name": "Korsaren-Enterkommando"},
+      "zh": {"name": "星际海盗突击队"}
+    }
+  },
+  "cyberpunk_corp_hit_squad": {
+    "pack_id": "cyberpunk_corp_hit_squad",
+    "genre_family": "cyberpunk",
+    "display_name": "Megacorp Response Squad",
+    "biomes": ["urban", "corporate", "street", "alley"],
+    "activity_windows": ["any"],
+    "weather_tags": ["rain", "neon", "any"],
+    "min_level": 3,
+    "morale_doctrine": "disciplined",
+    "slots": [
+      {"species_id": "cyberpunk_corporate_operative", "role_id": "marksman", "min_count": 1, "max_count": 2, "tier_hint": 2, "is_leader": true},
+      {"species_id": "cyberpunk_netrunner_phantom", "role_id": "controller", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": false},
+      {"species_id": "cyberpunk_enforcer_drone", "role_id": "marksman", "min_count": 0, "max_count": 1, "tier_hint": 1, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Megacorp Response Squad"},
+      "pl": {"name": "Oddział Reagowania Korporacji"},
+      "ms": {"name": "Skuad Tindakan Megakorporat"},
+      "de": {"name": "Konzern-Einsatzkommando"},
+      "zh": {"name": "巨企快速反应小组"}
+    }
+  },
+  "cyberpunk_chrome_pack": {
+    "pack_id": "cyberpunk_chrome_pack",
+    "genre_family": "cyberpunk",
+    "display_name": "Street Booster Crew",
+    "biomes": ["alley", "street", "slum", "urban"],
+    "activity_windows": ["night", "any"],
+    "weather_tags": ["any"],
+    "min_level": 1,
+    "morale_doctrine": "opportunistic",
+    "slots": [
+      {"species_id": "cyberpunk_booster_ganger", "role_id": "skirmisher", "min_count": 1, "max_count": 2, "tier_hint": 1, "is_leader": false},
+      {"species_id": "cyberpunk_chrome_cyberhound", "role_id": "stalker", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": false},
+      {"species_id": "cyberpunk_street_samurai", "role_id": "stalker", "min_count": 0, "max_count": 1, "tier_hint": 3, "is_leader": true}
+    ],
+    "locales": {
+      "en": {"name": "Street Booster Crew"},
+      "pl": {"name": "Banda Ulicznych Boosterów"},
+      "ms": {"name": "Kumpulan Geng Jalanan Krom"},
+      "de": {"name": "Straßen-Booster-Gang"},
+      "zh": {"name": "街头义体帮派"}
+    }
+  },
+  "cyberpunk_heavy_breach": {
+    "pack_id": "cyberpunk_heavy_breach",
+    "genre_family": "cyberpunk",
+    "display_name": "Borg Breach Detail",
+    "biomes": ["urban", "corporate", "warehouse", "dock"],
+    "activity_windows": ["any"],
+    "weather_tags": ["any"],
+    "min_level": 5,
+    "morale_doctrine": "disciplined",
+    "slots": [
+      {"species_id": "cyberpunk_heavy_borg", "role_id": "vanguard", "min_count": 1, "max_count": 1, "tier_hint": 3, "is_leader": true},
+      {"species_id": "cyberpunk_combat_medic_rig", "role_id": "support", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Borg Breach Detail"},
+      "pl": {"name": "Szturmowy Oddział Borgów"},
+      "ms": {"name": "Skuad Penceroboh Borg"},
+      "de": {"name": "Borg-Sturmtrupp"},
+      "zh": {"name": "重装义体突击队"}
+    }
+  },
+  "steampunk_foundry_watch": {
+    "pack_id": "steampunk_foundry_watch",
+    "genre_family": "steampunk",
+    "display_name": "Brass Foundry Detail",
+    "biomes": ["urban", "factory", "dock", "warehouse"],
+    "activity_windows": ["any"],
+    "weather_tags": ["fog", "smog", "any"],
+    "min_level": 2,
+    "morale_doctrine": "disciplined",
+    "slots": [
+      {"species_id": "steampunk_clockwork_automaton", "role_id": "vanguard", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": true},
+      {"species_id": "steampunk_brass_gutter_sniper", "role_id": "marksman", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": false},
+      {"species_id": "steampunk_clockwork_swarm", "role_id": "swarmer", "min_count": 0, "max_count": 1, "tier_hint": 1, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Brass Foundry Detail"},
+      "pl": {"name": "Straż Mosiężnej Odlewni"},
+      "ms": {"name": "Pengawal Kilang Tembaga"},
+      "de": {"name": "Messing-Gießereiwache"},
+      "zh": {"name": "黄铜铸造厂守卫"}
+    }
+  },
+  "steampunk_corsair_crew": {
+    "pack_id": "steampunk_corsair_crew",
+    "genre_family": "steampunk",
+    "display_name": "Skyship Corsair Crew",
+    "biomes": ["dock", "skyport", "urban", "alley"],
+    "activity_windows": ["night", "dusk", "any"],
+    "weather_tags": ["fog", "wind", "any"],
+    "min_level": 1,
+    "morale_doctrine": "opportunistic",
+    "slots": [
+      {"species_id": "steampunk_airship_corsair", "role_id": "skirmisher", "min_count": 1, "max_count": 2, "tier_hint": 2, "is_leader": true},
+      {"species_id": "steampunk_aether_chemist", "role_id": "caster", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Skyship Corsair Crew"},
+      "pl": {"name": "Załoga Podniebnych Korsarzy"},
+      "ms": {"name": "Krew Lanun Kapal Udara"},
+      "de": {"name": "Luftschiff-Korsarencrew"},
+      "zh": {"name": "飞空艇海盗团"}
+    }
+  },
+  "steampunk_steam_enforcers": {
+    "pack_id": "steampunk_steam_enforcers",
+    "genre_family": "steampunk",
+    "display_name": "Boilerhouse Enforcers",
+    "biomes": ["factory", "urban", "alley"],
+    "activity_windows": ["any"],
+    "weather_tags": ["any"],
+    "min_level": 3,
+    "morale_doctrine": "pack_loyal",
+    "slots": [
+      {"species_id": "steampunk_steam_exo_enforcer", "role_id": "brute", "min_count": 1, "max_count": 1, "tier_hint": 3, "is_leader": true},
+      {"species_id": "steampunk_galvanic_hound", "role_id": "stalker", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Boilerhouse Enforcers"},
+      "pl": {"name": "Egzekutorzy Kotłowni"},
+      "ms": {"name": "Penguatkuasa Rumah Dandang"},
+      "de": {"name": "Kesselhaus-Vollstrecker"},
+      "zh": {"name": "锅炉房武装队"}
+    }
+  },
+  "postapoc_raider_convoy": {
+    "pack_id": "postapoc_raider_convoy",
+    "genre_family": "postapoc",
+    "display_name": "Rust-Belt Raider Pack",
+    "biomes": ["wasteland", "ruins", "road", "urban"],
+    "activity_windows": ["any"],
+    "weather_tags": ["dust", "ash", "any"],
+    "min_level": 1,
+    "morale_doctrine": "opportunistic",
+    "slots": [
+      {"species_id": "postapoc_wasteland_raider", "role_id": "skirmisher", "min_count": 1, "max_count": 2, "tier_hint": 2, "is_leader": true},
+      {"species_id": "postapoc_dust_sniper", "role_id": "marksman", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": false},
+      {"species_id": "postapoc_salvage_hound", "role_id": "stalker", "min_count": 0, "max_count": 1, "tier_hint": 1, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Rust-Belt Raider Pack"},
+      "pl": {"name": "Banda Łupieżców Pasa Rdzy"},
+      "ms": {"name": "Kumpulan Perompak Jalur Karat"},
+      "de": {"name": "Rostgürtel-Plünderer"},
+      "zh": {"name": "锈带掠夺小队"}
+    }
+  },
+  "postapoc_irradiated_horde": {
+    "pack_id": "postapoc_irradiated_horde",
+    "genre_family": "postapoc",
+    "display_name": "Glowing Crater Pack",
+    "biomes": ["wasteland", "crater", "swamp", "ruins"],
+    "activity_windows": ["night", "any"],
+    "weather_tags": ["radstorm", "ash", "any"],
+    "min_level": 2,
+    "morale_doctrine": "mindless",
+    "slots": [
+      {"species_id": "postapoc_irradiated_mutant", "role_id": "brute", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": true},
+      {"species_id": "postapoc_rad_scorpion", "role_id": "stalker", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": false},
+      {"species_id": "postapoc_rad_roach_swarm", "role_id": "swarmer", "min_count": 0, "max_count": 1, "tier_hint": 1, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Glowing Crater Pack"},
+      "pl": {"name": "Sfora Świecącego Krateru"},
+      "ms": {"name": "Kumpulan Kawah Radiasi"},
+      "de": {"name": "Strahlungskrater-Rudel"},
+      "zh": {"name": "辐射弹坑群"}
+    }
+  },
+  "highschool_delinquent_clique": {
+    "pack_id": "highschool_delinquent_clique",
+    "genre_family": "highschool",
+    "display_name": "Rooftop Delinquent Crew",
+    "biomes": ["school", "courtyard", "rooftop", "alley"],
+    "activity_windows": ["day", "dusk", "any"],
+    "weather_tags": ["any"],
+    "min_level": 1,
+    "morale_doctrine": "cautious",
+    "slots": [
+      {"species_id": "highschool_campus_bully", "role_id": "brawler", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": true},
+      {"species_id": "highschool_delinquent_striker", "role_id": "skirmisher", "min_count": 1, "max_count": 2, "tier_hint": 1, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Rooftop Delinquent Crew"},
+      "pl": {"name": "Paczka Łobuzów z Dachu"},
+      "ms": {"name": "Kumpulan Pelajar Nakal Bumbung"},
+      "de": {"name": "Dach-Unruhestifter"},
+      "zh": {"name": "天台不良团伙"}
+    }
+  },
+  "highschool_disciplinary_squad": {
+    "pack_id": "highschool_disciplinary_squad",
+    "genre_family": "highschool",
+    "display_name": "Disciplinary Patrol",
+    "biomes": ["school", "corridor", "courtyard"],
+    "activity_windows": ["day", "any"],
+    "weather_tags": ["any"],
+    "min_level": 1,
+    "morale_doctrine": "disciplined",
+    "slots": [
+      {"species_id": "highschool_hall_monitor", "role_id": "vanguard", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": true},
+      {"species_id": "highschool_rival_debater", "role_id": "brawler", "min_count": 1, "max_count": 1, "tier_hint": 1, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Disciplinary Patrol"},
+      "pl": {"name": "Patrol Dyscyplinarny"},
+      "ms": {"name": "Rondaan Disiplin"},
+      "de": {"name": "Ordnungsdienst-Streife"},
+      "zh": {"name": "风纪巡逻队"}
+    }
+  },
+  "slice_alley_shakedown": {
+    "pack_id": "slice_alley_shakedown",
+    "genre_family": "slice_of_life",
+    "display_name": "Alley Shakedown Crew",
+    "biomes": ["alley", "street", "urban", "dock"],
+    "activity_windows": ["night", "dusk", "any"],
+    "weather_tags": ["any"],
+    "min_level": 1,
+    "morale_doctrine": "opportunistic",
+    "slots": [
+      {"species_id": "slice_street_thug", "role_id": "brawler", "min_count": 1, "max_count": 2, "tier_hint": 1, "is_leader": false},
+      {"species_id": "slice_debt_collector", "role_id": "stalker", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": true}
+    ],
+    "locales": {
+      "en": {"name": "Alley Shakedown Crew"},
+      "pl": {"name": "Zgraja z Zaułka"},
+      "ms": {"name": "Geng Lorong Gelap"},
+      "de": {"name": "Hintergassen-Schläger"},
+      "zh": {"name": "暗巷敲诈团"}
+    }
+  },
+  "slice_club_security": {
+    "pack_id": "slice_club_security",
+    "genre_family": "slice_of_life",
+    "display_name": "Nightclub Door Crew",
+    "biomes": ["urban", "club", "street"],
+    "activity_windows": ["night", "any"],
+    "weather_tags": ["any"],
+    "min_level": 1,
+    "morale_doctrine": "disciplined",
+    "slots": [
+      {"species_id": "slice_nightclub_bouncer", "role_id": "vanguard", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": true},
+      {"species_id": "slice_back_alley_guard", "role_id": "brawler", "min_count": 1, "max_count": 1, "tier_hint": 1, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Nightclub Door Crew"},
+      "pl": {"name": "Ochrona Klubu Nocnego"},
+      "ms": {"name": "Pengawal Pintu Kelab Malam"},
+      "de": {"name": "Nachtclub-Türsteher"},
+      "zh": {"name": "夜店保安组"}
+    }
+  },
+  "anom_cult_cell": {
+    "pack_id": "anom_cult_cell",
+    "genre_family": "anomalous_incursions",
+    "display_name": "Rift-Cult Cell",
+    "biomes": ["urban", "ruins", "alley", "subway"],
+    "activity_windows": ["night", "any"],
+    "weather_tags": ["fog", "rain", "any"],
+    "min_level": 1,
+    "morale_doctrine": "fanatical",
+    "slots": [
+      {"species_id": "anom_rift_cult_fanatic", "role_id": "caster", "min_count": 1, "max_count": 1, "tier_hint": 3, "is_leader": true},
+      {"species_id": "anom_cult_blood_scribe", "role_id": "support", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": false},
+      {"species_id": "anom_touched_zealot", "role_id": "skirmisher", "min_count": 0, "max_count": 1, "tier_hint": 1, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Rift-Cult Cell"},
+      "pl": {"name": "Komórka Kultu Szczeliny"},
+      "ms": {"name": "Sel Kultus Rekahan"},
+      "de": {"name": "Risskult-Zelle"},
+      "zh": {"name": "裂隙邪教小组"}
+    }
+  },
+  "anom_syndicate_team": {
+    "pack_id": "anom_syndicate_team",
+    "genre_family": "anomalous_incursions",
+    "display_name": "Syndicate Recovery Team",
+    "biomes": ["urban", "warehouse", "dock", "corporate"],
+    "activity_windows": ["any"],
+    "weather_tags": ["any"],
+    "min_level": 2,
+    "morale_doctrine": "disciplined",
+    "slots": [
+      {"species_id": "anom_syndicate_relic_enforcer", "role_id": "marksman", "min_count": 1, "max_count": 2, "tier_hint": 2, "is_leader": true},
+      {"species_id": "anom_syndicate_netrunner", "role_id": "controller", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Syndicate Recovery Team"},
+      "pl": {"name": "Zespół Przejmujący Syndykatu"},
+      "ms": {"name": "Pasukan Pemulihan Sindiket"},
+      "de": {"name": "Syndikat-Bergungsteam"},
+      "zh": {"name": "辛迪加回收小队"}
+    }
+  },
+  "anom_black_ops_sweep": {
+    "pack_id": "anom_black_ops_sweep",
+    "genre_family": "anomalous_incursions",
+    "display_name": "Veil Mercenary Sweep",
+    "biomes": ["urban", "subway", "warehouse", "alley"],
+    "activity_windows": ["night", "any"],
+    "weather_tags": ["any"],
+    "min_level": 4,
+    "morale_doctrine": "disciplined",
+    "slots": [
+      {"species_id": "anom_black_ops_contractor", "role_id": "vanguard", "min_count": 1, "max_count": 1, "tier_hint": 3, "is_leader": true},
+      {"species_id": "anom_veil_mercenary", "role_id": "marksman", "min_count": 1, "max_count": 1, "tier_hint": 2, "is_leader": false},
+      {"species_id": "anom_rogue_exorcist", "role_id": "caster", "min_count": 0, "max_count": 1, "tier_hint": 2, "is_leader": false}
+    ],
+    "locales": {
+      "en": {"name": "Veil Mercenary Sweep"},
+      "pl": {"name": "Obława Najemników Zasłony"},
+      "ms": {"name": "Serbuan Upahan Tabir"},
+      "de": {"name": "Schleier-Söldnerkommando"},
+      "zh": {"name": "帷幕佣兵清扫队"}
+    }
+  }
+}

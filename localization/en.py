@@ -105,6 +105,22 @@ ENEMY_AFFIXES = {
     "Grounded": "Grounded",
     "Hydro-Shielded": "Hydro-Shielded",
     "Tempest-Wreathed": "Tempest-Wreathed",
+    "Frostbitten": "Frostbitten",
+    "Voltaic": "Voltaic",
+    "Venom-Gorged": "Venom-Gorged",
+    "Umbral": "Umbral",
+    "Sanctified": "Sanctified",
+    "Mind-Warped": "Mind-Warped",
+    "Cinder-Clad": "Cinder-Clad",
+    "Aether-Bound": "Aether-Bound",
+    "Berserking": "Berserking",
+    "Armored-Plated": "Armored-Plated",
+    "Regenerating": "Regenerating",
+    "Thorns-Carapace": "Thorns-Carapace",
+    "Siphoning": "Siphoning",
+    "Iron-Willed": "Iron-Willed",
+    "Chem-Frenzied": "Chem-Frenzied",
+    "Tactician": "Tactician",
 }
 
 DIALOGUE_EXIT_PHRASES = (
@@ -124,6 +140,7 @@ DIALOGUE_INIT_PREFIXES = (
 )
 
 SPEAK_WITH_COMPANION_TEMPLATE = "Speak with companion: {name}"
+SPEAK_WITH_NPC_TEMPLATE = "Speak with {name}"
 
 MOVEMENT_PREFIXES = (
     "travel to ", "travel toward ", "travel towards ", "travel through ", "travel into ",

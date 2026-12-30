@@ -601,6 +601,18 @@ def _resolve_enemy_scenario_key(scenario: str) -> str:
             return "anomalous_incursions"
     except Exception:
         pass
+    try:
+        from mechanics.enemies.catalog import resolve_enemy_genre_family
+
+        family = resolve_enemy_genre_family(scen)
+        if family == "sci_fi":
+            return "scifi"
+        if family in SCENARIO_ENEMY_TEMPLATES:
+            return family
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
     if any(w in scen for w in ("anomalous_incursions", "urban_anomalies", "urban_fantasy")):
         return "anomalous_incursions"
     if "slice_of_life" in scen or "slice" in scen:

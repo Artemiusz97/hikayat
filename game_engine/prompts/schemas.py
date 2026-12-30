@@ -1,6 +1,7 @@
 """
 LLM JSON response schemas and custom starter gear generation prompts/schemas for Hikayat.
 """
+from __future__ import annotations
 
 CHARACTER_OUTCOME_FIELD = """{"name": "string, exact character name", "hp_change": integer, "temp_hp_change": integer, "mp_change": integer, "gold_change": integer, "items_gained": ["string"], "items_lost": ["string"], "status_effects": ["short condition tag"]}"""
 
@@ -44,11 +45,11 @@ SCENE_SCHEMA = f"""{{
 ACTOR_POSE_FIELD = """{"Character Name": {"posture": "standing|seated|kneeling|leaning|...", "holding": "item name or Empty hands", "anchor_prop": "optional room prop [slug] or spot", "proximity": "optional: across_room|conversational_distance|side_by_side|personal_space"}}"""
 
 OUTCOME_SCHEMA = f"""{{
-  "scene_title": "string, 2-5 word atmospheric narrative chapter heading (e.g. 'Echoes in the Stacks')",
-  "outcome_narrative": "string, paragraphs narrating exclusively the execution and immediate consequence of the NEW action: (1) how the player carries out their immediate choice with class/race flavor, (2) the immediate outcome and instant NPC reaction based on the check tier. Focus strictly on executing the player's immediate decision. NEVER repeat, recap, or re-quote past dialogue/events from RECENT HISTORY; start immediately from the new action and move forward. FOLLOW THE ACTIVE STYLE DIRECTIVE for paragraph count and vocabulary tone. For 'Failure' or 'Critical Failure', enforce FAIL-FORWARD: narrate complications, escalations, or success-at-a-cost rather than static roadblocks. Do NOT contradict the check tier.",
-  "next_narrative": "string, paragraphs establishing exclusively the subsequent scene aftermath: environmental shifts, physical atmosphere, what NPCs do or say next, and new tension leading into the upcoming choices. Do NOT re-narrate or re-hash the action execution from `outcome_narrative`. FOLLOW THE ACTIVE STYLE DIRECTIVE for paragraph count and vocabulary tone. FOLLOW THE ACTIVE DIALOGUE DIRECTIVE for how much spoken dialogue to include.",
+  "scene_title": "string, 2-5 word atmospheric narrative chapter heading calibrated to the active Narrative Style (e.g. 'Echoes in the Stacks')",
+  "outcome_narrative": "string, Action & Direct Ripple (Player's Move): narrate exclusively what the player chose to do in the protagonist's class/race voice, its immediate check-tier consequence (including fail-forward cost, setback, or complication rather than static roadblocks), immediate target impact, and direct [QUEST BEAT PAYOFF]/[QUEST COMPLICATION PAYOFF] shift. Carry at most a brief faithful protagonist spoken line/intent plus instant reaction. STOP as soon as the direct consequence lands—never begin staging the next problem, linger on room atmosphere, recap RECENT HISTORY, or start an unrelated NPC monologue. Obey active STYLE & DIALOGUE directives.",
+  "next_narrative": "string, Storyteller / World's Move: build the next beat off what just happened—autonomous NPC behavior and spoken replies/banter, how the world/setting operates, environmental/temporal shifts, [CHAPTER STORY THREAD]/[DRAMATIC TENSION DIAL] forward pull, arriving/departing cast behavior, and the hook leading into next_choices. NEVER paraphrase, summarize, re-quote, or re-execute outcome_narrative, and NEVER pre-execute the player's next gear, clothing, or travel decision. Obey active STYLE & DIALOGUE directives.",
   "next_choices": [
-    {{"label": "string (contextual roleplay or exploration action matching active PACING word count)", "stat": "STR|PER|END|CHA|INT|AGI|LUK|ITEM|NONE", "requirement": 0-12, "mp_cost": 0, "topic_id": "string (optional: exact topic_id from [PRE-TURN SOCIAL SEEDS] when in dialogue, else empty)", "category": "string (optional: social category from [PRE-TURN SOCIAL SEEDS] when in dialogue, else empty)", "intent": "general_action|dialogue_init|dialogue_exit|movement|social_invite|phone_contact_exchange|romantic_confession|affection_touch|intimate_act|disclosure_inquiry|investigate_clue|area_scout|stealth_covert|rest_sleep|party_recruit|gift_offer|merchant_trade|inspect_board|media_capture|phone_comm", "sub_intent": "string (optional: kiss|foreplay|undress_partner|undress_self|manual_give|manual_receive|manual_mutual|oral_give|oral_receive|oral_mutual|intercourse|anal_give|anal_receive|anal_mutual|aftercare|redress|date|confession|lockpick|pickpocket|gamble|use_item|deduce_clues|explore|combat_flee or empty)", "target_npc": "string (exact NPC name if targeting an NPC, else empty)", "target_prop_slug": "string (optional: exact [slug] of target room prop if interacting with/moving to/hiding behind one, else empty)", "prop_action": "string (optional: move|hide|search|interact or empty)", "ends_dialogue": false, "dismisses_npc": false, "gold_spent": 0, "triggers_loot_roll": false}}
+    {{"label": "string (contextual roleplay or exploration action matching active PACING word count & STYLE voice)", "stat": "STR|PER|END|CHA|INT|AGI|LUK|ITEM|NONE", "requirement": 0-12, "mp_cost": 0, "topic_id": "string (optional: exact topic_id from [PRE-TURN SOCIAL SEEDS] when in dialogue, else empty)", "category": "string (optional: social category from [PRE-TURN SOCIAL SEEDS] when in dialogue, else empty)", "intent": "general_action|dialogue_init|dialogue_exit|movement|social_invite|phone_contact_exchange|romantic_confession|affection_touch|intimate_act|disclosure_inquiry|investigate_clue|area_scout|stealth_covert|rest_sleep|party_recruit|gift_offer|merchant_trade|inspect_board|media_capture|phone_comm", "sub_intent": "string (optional: kiss|foreplay|undress_partner|undress_self|manual_give|manual_receive|manual_mutual|oral_give|oral_receive|oral_mutual|intercourse|anal_give|anal_receive|anal_mutual|aftercare|redress|date|confession|lockpick|pickpocket|gamble|use_item|deduce_clues|explore|combat_flee or empty)", "target_npc": "string (exact NPC name if targeting an NPC, else empty)", "target_prop_slug": "string (optional: exact [slug] of target room prop if interacting with/moving to/hiding behind one, else empty)", "prop_action": "string (optional: move|hide|search|interact or empty)", "ends_dialogue": false, "dismisses_npc": false, "gold_spent": 0, "triggers_loot_roll": false}}
   ],
   "cast_events": [{CAST_EVENT_FIELD}],
   "actor_poses": {ACTOR_POSE_FIELD},
@@ -57,9 +58,9 @@ OUTCOME_SCHEMA = f"""{{
 }}"""
 
 COMBAT_OUTCOME_SCHEMA = f"""{{
-  "scene_title": "string, 2-5 word atmospheric combat chapter heading",
-  "outcome_narrative": "string, vivid combat paragraphs narrating the player's action and the enemy counter-attack according to the pre-computed combat directive. FOLLOW THE ACTIVE STYLE DIRECTIVE for paragraph count and vocabulary tone.",
-  "next_narrative": "string, paragraphs describing the immediate battlefield aftermath, enemy stances, and tension. FOLLOW THE ACTIVE STYLE DIRECTIVE for paragraph count and vocabulary tone.",
+  "scene_title": "string, 2-5 word atmospheric combat chapter heading calibrated to the active Narrative Style",
+  "outcome_narrative": "string, Action & Direct Ripple (Player's Move): narrate the player's combat action and immediate strike/spell/defense + enemy counter-attack matching the DETERMINISTIC COMBAT RESULT directive (zero digits). Keep any combat bark brief and faithful; STOP once the direct exchange lands. Obey active STYLE & DIALOGUE directives.",
+  "next_narrative": "string, Storyteller / World's Move: narrate the immediate battlefield evolution—shifted stances, wounded/enraged posture, pack coordination, tactical callouts, and tactical tension without re-hashing outcome_narrative. Obey active STYLE & DIALOGUE directives.",
   "cast_events": [{CAST_EVENT_FIELD}],
   "actor_poses": {ACTOR_POSE_FIELD},
   "episodic_memory": "string or null, 1 concise sentence if a memorable combat turning point occurred, else null",
@@ -68,13 +69,13 @@ COMBAT_OUTCOME_SCHEMA = f"""{{
 
 NARRATIVE_SENTINEL_FORMAT = """Respond using these exact section headers in plain text (NO JSON braces, NO markdown code fences, NO backslash-escaped quotes):
 
-@@TITLE: <2-5 word atmospheric scene heading>
+@@TITLE: <2-5 word atmospheric heading calibrated to active Narrative Style>
 
 @@OUTCOME
-<Raw prose paragraphs narrating exclusively the execution and immediate consequence of the NEW action according to the check tier and FAIL-FORWARD rules. Never repeat or recap RECENT HISTORY. Follow STYLE & DIALOGUE directives.>
+<Action & Direct Ripple (Player's Move): execute the player's action, immediate check/fail-forward consequence, target impact, and direct quest beat shift. Carry at most a brief faithful PC line; STOP once the direct consequence lands (never stage the next beat or recap RECENT HISTORY). Obey STYLE & DIALOGUE directives.>
 
 @@NEXT
-<Raw prose paragraphs establishing the subsequent scene aftermath, environmental atmosphere, NPC reactions/dialogue, and forward tension. Do NOT re-hash @@OUTCOME and do NOT pre-execute the player's next gear/clothing decision inside @@NEXT.>
+<Storyteller / World's Move: build the next beat—autonomous NPC behavior & spoken replies/banter, world operation, environmental/temporal shifts, chapter thread pull, cast events, and the hook into @@CHOICES. Never repeat @@OUTCOME or pre-execute PC gear/travel decisions. Obey STYLE & DIALOGUE directives.>
 
 @@META
 memory: <1 concise sentence of notable personal fact/promise an active NPC remembers, or none>
@@ -84,18 +85,18 @@ cast: <arrive|depart|engage> | <Exact NPC Name> | <male|female> | <short physica
 (Omit any @@META line that does not apply this turn.)
 
 @@CHOICES
-- STAT | DC | optional_meta | contextual action label matching active PACING word count
+- STAT | DC | optional_meta | contextual action label matching active PACING word count & STYLE voice
 (Example: `- INT | 6 | Sweep the stairwell's packet trail`. Provide 2-5 meaningful choices grounded strictly in the final physical/clothing/posture state committed in @@META — never re-offer an action @@OUTCOME or @@NEXT just completed. Free actions use `NONE | 0`. Write STAT as plain uppercase letters `STR|PER|END|CHA|INT|AGI|LUK|ITEM|NONE` and DC as plain `0-12` — NEVER wrap STAT or DC in `< >` angle brackets!)"""
 
 COMBAT_SENTINEL_FORMAT = """Respond using these exact section headers in plain text (NO JSON braces, NO markdown code fences, NO backslash-escaped quotes, NO @@CHOICES section):
 
-@@TITLE: <2-5 word atmospheric combat heading>
+@@TITLE: <2-5 word atmospheric combat heading calibrated to the active Narrative Style>
 
 @@OUTCOME
-<Raw combat prose paragraphs narrating the player's action and enemy counter-attack matching the pre-computed combat directive and STYLE directive.>
+<Raw combat prose (Action & Direct Ripple / Player's Move): narrate the player's action and immediate strike/spell/defense + enemy counter-attack matching DETERMINISTIC COMBAT RESULT (zero digits) and active STYLE & DIALOGUE directives. Keep any combat bark brief and faithful; STOP once the direct exchange lands.>
 
 @@NEXT
-<Raw prose paragraphs describing immediate battlefield aftermath, enemy stances, and tactical tension.>
+<Raw prose (Storyteller / World's Move): narrate immediate battlefield evolution—shifted stances, wounded/enraged posture, pack coordination, tactical callouts, and tactical tension without re-hashing @@OUTCOME. Obey STYLE & DIALOGUE directives.>
 
 @@META
 memory: <1 concise sentence if a memorable combat turning point occurred, or none>

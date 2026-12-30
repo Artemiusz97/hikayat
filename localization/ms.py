@@ -131,6 +131,22 @@ ENEMY_AFFIXES = {
     "Grounded": "Terbumi",
     "Hydro-Shielded": "Berperisai-Air",
     "Tempest-Wreathed": "Dibalut Ribut",
+    "Frostbitten": "Membeku",
+    "Voltaic": "Voltaik",
+    "Venom-Gorged": "Bisa Meluap",
+    "Umbral": "Bayangan Kelam",
+    "Sanctified": "Tersuci",
+    "Mind-Warped": "Minda Terherot",
+    "Cinder-Clad": "Bersalut Bara",
+    "Aether-Bound": "Terikat Eter",
+    "Berserking": "Mengamuk",
+    "Armored-Plated": "Berplat Perisai",
+    "Regenerating": "Memulih Diri",
+    "Thorns-Carapace": "Karapas Berduri",
+    "Siphoning": "Menyedut",
+    "Iron-Willed": "Bertekad Besi",
+    "Chem-Frenzied": "Gila Bahan Kimia",
+    "Tactician": "Ahli Taktik",
 }
 
 REVERSE_ENEMY_AFFIXES = {v.lower(): k for k, v in ENEMY_AFFIXES.items()}
@@ -147,6 +163,7 @@ DIALOGUE_INIT_PREFIXES = (
 )
 
 SPEAK_WITH_COMPANION_TEMPLATE = "Bercakap dengan rakan: {name}"
+SPEAK_WITH_NPC_TEMPLATE = "Bercakap dengan {name}"
 
 MOVEMENT_PREFIXES = (
     "pergi ke ", "menuju ke ", "berjalan ke ", "masuk ke ", "melangkah ke ",

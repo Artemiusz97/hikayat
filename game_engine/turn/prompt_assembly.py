@@ -11,7 +11,9 @@ import game_engine
 import llm_client
 from config import LLM_PASS2_TIMEOUT, LLM_STREAM_TOTAL_DEADLINE
 from game_engine.core import uses_nsfw_model
+from game_engine.prompts.narration_contract import resolve_style_and_pacing
 from mechanics.combat import is_in_combat
+from mechanics.narrative import build_choice_focus_directive, classify_turn_beat
 from .generation import log
 from .phase_state import PreTurnState, PromptAssemblyState
 from models.llm_schemas import DeterministicCombatNarration, DeterministicTurnNarration
@@ -105,7 +107,7 @@ def build_classroom_scene_directive(acad_result: dict | None) -> str:
     return (
         f"\n[CLASSROOM_SCENE_DIRECTIVE]: {subject} led by {teacher}; {arrival_phrase}.{peer_clause} "
         f"Effort mood: {mood_phrase}. Wrap up the scene naturally as the {slot_phrase} dismissal bell rings. "
-        "Describe only vivid classroom moments — never cite grades, points, timers, stats, or mechanics.\n"
+        "Describe concrete classroom moments matching the active narrative style — never cite grades, points, timers, stats, or mechanics.\n"
     )
 
 
@@ -997,6 +999,64 @@ def build_zone3_combat_terminal_directive(
     )
 
 
+_EXCLUDED_RECENT_ACTION_INTENTS: frozenset[str] = frozenset({
+    "movement",
+    "dialogue_exit",
+    "redress",
+    "pickup_item",
+})
+
+
+def _collect_recent_room_actions(
+    actions: Sequence[Any] | None,
+    session: Mapping[str, Any] | None,
+    scene_loc: str,
+) -> list[str]:
+    """Collect non-free, non-excluded recent actions for the current room."""
+    recent_room_actions: list[str] = []
+    for act in (actions or ()):
+        if not isinstance(act, Mapping):
+            continue
+        act_intent = str(act.get("intent") or "").strip().lower()
+        act_sub_intent = str(act.get("sub_intent") or "").strip().lower()
+        if act_intent in _EXCLUDED_RECENT_ACTION_INTENTS or act_sub_intent in _EXCLUDED_RECENT_ACTION_INTENTS:
+            continue
+        a_stat = str(act.get("stat") or "").strip().upper()
+        if a_stat == "FREE":
+            continue
+        if a_stat in ("NONE", "") and not str(act.get("tier") or act.get("check") or "").strip():
+            continue
+        a_lbl = str(act.get("label") or act.get("action") or act.get("text") or "").strip()
+        if a_lbl:
+            recent_room_actions.append(a_lbl)
+
+    hist_list = session.get("history") if isinstance(session, Mapping) and isinstance(session.get("history"), list) else []
+    if hist_list:
+        last_h = hist_list[-1]
+        if isinstance(last_h, Mapping):
+            h_loc = str(last_h.get("location") or "").strip().lower()
+            s_loc = str(scene_loc or "").strip().lower()
+            h_intent = str(last_h.get("intent") or "").strip().lower()
+            h_sub_intent = str(last_h.get("sub_intent") or "").strip().lower()
+            if (
+                h_loc
+                and s_loc
+                and h_loc == s_loc
+                and h_intent not in _EXCLUDED_RECENT_ACTION_INTENTS
+                and h_sub_intent not in _EXCLUDED_RECENT_ACTION_INTENTS
+            ):
+                h_stat = str(last_h.get("stat") or "").strip().upper()
+                h_tier = str(last_h.get("tier") or "").strip().lower()
+                if h_stat != "FREE" and (
+                    h_stat not in ("NONE", "")
+                    or h_tier not in ("", "free", "action")
+                ):
+                    h_lbl = str(last_h.get("label") or last_h.get("action") or last_h.get("text") or "").strip()
+                    if h_lbl:
+                        recent_room_actions.append(h_lbl)
+    return recent_room_actions
+
+
 async def assemble_and_call_turn_llm(
     session: dict,
     party: list,
@@ -1127,8 +1187,8 @@ async def assemble_and_call_turn_llm(
         react_who = f"{p_names} and {', '.join(pres_npcs)}" if pres_npcs else p_names
         ambush_req_note = (
             f"- MANDATORY ENEMY ENCOUNTER NARRATION: Hostile enemies ({e_names}) appear in this turn! "
-            f"Your prose in `@@OUTCOME` and `@@NEXT` MUST explicitly name {e_names}, describe how they appeared/attacked, "
-            f"and describe how {react_who} reacted to the encounter.\n"
+            f"In `@@OUTCOME`, explicitly name {e_names} and depict how they interrupted/attacked during the action; "
+            f"in `@@NEXT`, describe how {react_who} reacted and set the immediate tactical stakes.\n"
         )
     else:
         ambush_req_note = (
@@ -1139,7 +1199,7 @@ async def assemble_and_call_turn_llm(
     if any(w in actions_text.lower() for w in ("observe your surroundings", "inspect those present", "survey the room and present")):
         directive_note += (
             "\n[OBSERVATION DIRECTIVE]: The player is actively inspecting the room and characters. "
-            "In your narrative, output a vivid Perception-based vignette detailing the immediate physical environment, "
+            "In your narrative, give a sharp Perception-based snapshot matching the active narrative style detailing the immediate physical environment, "
             "hidden details, and the postures/expressions of present characters.\n"
         )
 
@@ -1253,7 +1313,7 @@ async def assemble_and_call_turn_llm(
                                     partners=active_p,
                                     party=party,
                                     current_npcs=session.get("pre_turn_stage_npcs") or session.get("current_npcs") or [],
-                                    desired_count=5,
+                                    desired_count=4,
                                 )
                             except Exception:
                                 _kept_seeds = []
@@ -1412,11 +1472,6 @@ async def assemble_and_call_turn_llm(
         _cr_stage in ("S3", "S4", "S5")
         or (isinstance(_cr_phys, dict) and isinstance(_cr_phys.get("excitement"), dict) and _cr_phys["excitement"].get("active"))
     )
-    closing_reminder_str = prompt_layout.build_closing_reminder(
-        session,
-        in_active_intimacy=_cr_in_int,
-        intimate_stage=_cr_stage,
-    )
     _pre_cbt_rep_pa = (
         pre_state.precomputed.get("combat_report")
         if isinstance(getattr(pre_state, "precomputed", None), Mapping)
@@ -1453,6 +1508,221 @@ async def assemble_and_call_turn_llm(
                         return {"quest": _q_pa, "dossier": _dos_pa, "current_chapter": _ch_pa}
 
                 _preloaded_cbt_quest_payoff = await adb(_load_cbt_payoff_bundle)
+
+    _z3_cbt_payoff_cached = ""
+    if isinstance(_pre_cbt_rep_pa, Mapping) and str(_pre_cbt_rep_pa.get("outcome") or "") not in ("", "ongoing"):
+        _z3_cbt_payoff_cached = _build_combat_victory_quest_payoff_directive(
+            session,
+            _pre_cbt_rep_pa,
+            present_npc_names=present_npc_names,
+            existing_directive_note=directive_note or "",
+            actions=actions,
+            preloaded_quest_data=_preloaded_cbt_quest_payoff,
+            allow_db_fallback=False,
+        )
+
+    if mode == "combat" or ambush_triggered:
+        _beat_scene_mode = "combat"
+    elif _cr_in_int or _in_intimate_for_core:
+        _beat_scene_mode = "nsfw_intimate"
+    elif new_partners:
+        _beat_scene_mode = "dialogue"
+    else:
+        _b_mode_obj = getattr(budget, "mode", None)
+        _beat_scene_mode = (
+            str(_b_mode_obj.value if hasattr(_b_mode_obj, "value") else _b_mode_obj or "exploration")
+            .strip()
+            .lower()
+            or "exploration"
+        )
+
+    _prev_epoch_pa = session.get("prompt_epoch") if isinstance(session, dict) and isinstance(session.get("prompt_epoch"), dict) else {}
+    _known_prev_low_pa = {
+        str(n).strip().lower()
+        for n in (_prev_epoch_pa.get("known_present_npcs") or ())
+        if str(n).strip()
+    }
+    _sess_prev_low_pa = {
+        game_engine._get_npc_name(n).strip().lower()
+        for n in (session.get("current_npcs") or ())
+        if isinstance(session, dict) and game_engine._get_npc_name(n)
+    } if isinstance(session, dict) else set()
+    if not _is_move_pa:
+        if _known_prev_low_pa and str(_prev_epoch_pa.get("location") or "") == str(scene_loc or ""):
+            _arrived_low_pa = {
+                nm.strip().lower()
+                for nm in present_npc_names
+                if nm.strip().lower() not in _known_prev_low_pa
+            }
+        else:
+            _arrived_low_pa = {
+                nm.strip().lower()
+                for nm in present_npc_names
+                if nm.strip().lower() not in _sess_prev_low_pa
+            }
+    else:
+        _arrived_low_pa = set()
+    _cast_arrivals_count_pa = len(_arrived_low_pa)
+    _departing_low_pa = {
+        str(n).strip().lower()
+        for n in (getattr(cast_plan, "departing_npcs", None) or ())
+        if str(n).strip()
+    }
+    _departing_low_pa.update(
+        str(d.get("name") or "").strip().lower()
+        for d in (departing_for_schedule or ())
+        if isinstance(d, dict) and str(d.get("name") or "").strip()
+    )
+    _cast_departures_count_pa = len(_departing_low_pa)
+
+    _raw_q_flags_pa = getattr(pre_state, "quest_beat_flags", None)
+    _quest_beat_flags_pa: dict[str, bool] = {
+        "has_payoff": bool((_raw_q_flags_pa or {}).get("has_payoff")) or ("[QUEST BEAT PAYOFF]" in _z3_cbt_payoff_cached),
+        "has_closure": bool((_raw_q_flags_pa or {}).get("has_closure"))
+        or ("[QUEST CLOSURE PAYOFF]" in _z3_cbt_payoff_cached)
+        or ("[CHAPTER WRAP-UP PAYOFF]" in _z3_cbt_payoff_cached)
+        or ("[BOUNTY CLOSURE PAYOFF]" in _z3_cbt_payoff_cached),
+        "has_complication": bool((_raw_q_flags_pa or {}).get("has_complication"))
+        or ("[QUEST COMPLICATION PAYOFF]" in _z3_cbt_payoff_cached),
+    }
+    _is_major_milestone_pa = bool(getattr(pre_state, "is_major_milestone", False)) or (
+        "[CHAPTER WRAP-UP PAYOFF]" in _z3_cbt_payoff_cached
+    )
+    _tension_register_pa = str(getattr(pre_state, "tension_register", "") or "")
+    _is_desire_setup_pa = bool(getattr(pre_state, "is_desire_setup", False))
+    _enemies_defeated_count_pa = int(getattr(pre_state, "enemies_defeated_count", 0) or 0)
+
+    _exc_pa = (
+        (pre_state.pre_intimate_res.get("excitement_res") if isinstance(getattr(pre_state, "pre_intimate_res", None), Mapping) else None)
+        or (session.get("_pre_turn_excitement_res") if isinstance(session, dict) else None)
+        or {}
+    )
+    _is_climax_beat_pa = bool(
+        isinstance(_exc_pa, Mapping)
+        and (_exc_pa.get("player_newly_climaxed") or _exc_pa.get("newly_climaxed_partners"))
+    )
+    _prev_cr_stage = str(_cr_flow.get("previous_stage") or _cr_flow.get("prev_stage") or "").strip().upper()
+    _beat_intimate_stage = (
+        f"{_prev_cr_stage}->{_cr_stage}"
+        if (_prev_cr_stage and _cr_stage and _prev_cr_stage != _cr_stage)
+        else _cr_stage
+    )
+    _, _eff_pacing_pa, _eff_dialogue_pa = resolve_style_and_pacing(session if isinstance(session, dict) else None)
+
+    _outcome_res_pa = getattr(pre_state, "outcome_resolution", None)
+    _outcome_directive_pa = str(
+        _outcome_res_pa.get("compact_directive")
+        if isinstance(_outcome_res_pa, Mapping)
+        else (getattr(_outcome_res_pa, "compact_directive", "") or "")
+    ).strip()
+    outcome_inputs: dict[str, Any] = {}
+    if _outcome_res_pa is not None:
+        outcome_inputs = {
+            "primary_tier": str(
+                _outcome_res_pa.get("primary_tier")
+                if isinstance(_outcome_res_pa, Mapping)
+                else (getattr(_outcome_res_pa, "primary_tier", "free") or "free")
+            ),
+            "is_pyrrhic": bool(
+                _outcome_res_pa.get("is_pyrrhic")
+                if isinstance(_outcome_res_pa, Mapping)
+                else getattr(_outcome_res_pa, "is_pyrrhic", False)
+            ),
+            "friction_event": str(
+                _outcome_res_pa.get("friction_event")
+                if isinstance(_outcome_res_pa, Mapping)
+                else (getattr(_outcome_res_pa, "friction_event", "none") or "none")
+            ),
+            "compact_directive": _outcome_directive_pa,
+        }
+
+    beat_inputs: dict[str, Any] = {
+        "is_movement": bool(_is_move_pa),
+        "scene_mode": _beat_scene_mode,
+        "tension_register": _tension_register_pa,
+        "is_desire_setup": _is_desire_setup_pa,
+        "quest_beat_flags": dict(_quest_beat_flags_pa),
+        "cast_arrivals_count": _cast_arrivals_count_pa,
+        "cast_departures_count": _cast_departures_count_pa,
+        "ambush_triggered": bool(ambush_triggered),
+        "enemies_defeated_count": _enemies_defeated_count_pa,
+        "is_major_milestone": _is_major_milestone_pa,
+    }
+    _beat_profile_pa = classify_turn_beat(
+        actions=actions,
+        scene_mode=_beat_scene_mode,
+        pacing=_eff_pacing_pa,
+        dialogue_mode=_eff_dialogue_pa,
+        is_movement=bool(_is_move_pa),
+        has_exited_convo=bool(has_exited_convo),
+        ambush_triggered=bool(ambush_triggered),
+        cast_arrivals_count=_cast_arrivals_count_pa,
+        cast_departures_count=_cast_departures_count_pa,
+        has_quest_payoff=_quest_beat_flags_pa["has_payoff"],
+        has_quest_closure=_quest_beat_flags_pa["has_closure"],
+        has_quest_complication=_quest_beat_flags_pa["has_complication"],
+        tension_register=_tension_register_pa,
+        in_active_intimacy=bool(_cr_in_int or _in_intimate_for_core),
+        intimate_stage=_beat_intimate_stage,
+        is_climax_beat=_is_climax_beat_pa,
+        is_desire_setup=_is_desire_setup_pa,
+        enemies_defeated_count=_enemies_defeated_count_pa,
+        is_combat_exchange=(mode == "combat"),
+        is_major_milestone=_is_major_milestone_pa,
+        outcome_resolution=_outcome_res_pa,
+    )
+    _recent_room_actions = _collect_recent_room_actions(actions, session, str(scene_loc or ""))
+
+    _lead_char_cf: Mapping[str, Any] | None = None
+    _lead_inv_cf: list[Any] | None = None
+    if party:
+        _p0_cf = party[0]
+        if isinstance(_p0_cf, (tuple, list)) and _p0_cf:
+            if isinstance(_p0_cf[0], Mapping):
+                _lead_char_cf = _p0_cf[0]
+            if len(_p0_cf) > 1 and isinstance(_p0_cf[1], (list, tuple)):
+                _lead_inv_cf = list(_p0_cf[1])
+        elif isinstance(_p0_cf, Mapping):
+            _lead_char_cf = _p0_cf
+    if _lead_inv_cf is None and _lead_char_cf is not None and isinstance(_lead_char_cf.get("inventory"), (list, tuple)):
+        _lead_inv_cf = list(_lead_char_cf["inventory"])
+    _lead_spells_cf: list[Any] = []
+    if _lead_char_cf is not None:
+        _raw_sp_cf = _lead_char_cf.get("spells") or _lead_char_cf.get("learned_spells")
+        if isinstance(_raw_sp_cf, (list, tuple)):
+            _lead_spells_cf.extend(_raw_sp_cf)
+    if not _lead_spells_cf and isinstance(session, Mapping):
+        _raw_sess_sp_cf = session.get("spells")
+        if isinstance(_raw_sess_sp_cf, (list, tuple)):
+            _lead_spells_cf.extend(_raw_sess_sp_cf)
+
+    from content.scenario_data import is_non_combat_scenario as _is_non_combat_cf
+
+    _scen_key_cf = str((session.get("scenario") if isinstance(session, Mapping) else "") or "").strip()
+    _is_non_combat_flag_cf = bool(_scen_key_cf and _is_non_combat_cf(_scen_key_cf))
+    _choice_focus_profile_pa = build_choice_focus_directive(
+        outcome_resolution=_outcome_res_pa,
+        recent_actions=_recent_room_actions,
+        char=_lead_char_cf,
+        inventory=_lead_inv_cf,
+        spells=_lead_spells_cf or None,
+        is_non_combat=_is_non_combat_flag_cf,
+        scene_mode=_beat_scene_mode,
+        pacing=_eff_pacing_pa,
+        in_active_intimacy=bool(_cr_in_int or _in_intimate_for_core),
+        in_combat=(mode == "combat" or bool(ambush_triggered)),
+        is_desire_setup=bool(_is_desire_setup_pa),
+    )
+    _choice_focus_directive_pa = _choice_focus_profile_pa.compact_directive
+
+    closing_reminder_str = prompt_layout.build_closing_reminder(
+        session,
+        in_active_intimacy=_cr_in_int,
+        intimate_stage=_cr_stage,
+        beat_profile=_beat_profile_pa,
+        outcome_directive=_outcome_directive_pa,
+        choice_focus_directive=_choice_focus_directive_pa,
+    )
 
     def _assemble_user_prompt(prefix_str: str, seasonal_str: str, dlg_str: str) -> str:
         eff_seas = f"{seasonal_str.rstrip()}\n\n" if str(seasonal_str or "").strip() else ""
@@ -1497,15 +1767,7 @@ async def assemble_and_call_turn_llm(
         if isinstance(_pre_cbt_rep, Mapping) and str(_pre_cbt_rep.get("outcome") or "") not in ("", "ongoing"):
             if "[COMBAT TERMINAL DIRECTIVE" not in (directive_note or ""):
                 _z3_combat_term = build_zone3_combat_terminal_directive(_pre_cbt_rep)
-            _z3_cbt_payoff = _build_combat_victory_quest_payoff_directive(
-                session,
-                _pre_cbt_rep,
-                present_npc_names=present_npc_names,
-                existing_directive_note=directive_note or "",
-                actions=actions,
-                preloaded_quest_data=_preloaded_cbt_quest_payoff,
-                allow_db_fallback=False,
-            )
+            _z3_cbt_payoff = _z3_cbt_payoff_cached
             if _z3_cbt_payoff:
                 _z3_combat_term = "\n\n".join(p for p in (_z3_combat_term.strip(), _z3_cbt_payoff.strip()) if p)
         eff_z3_combat_term = f"{_z3_combat_term}\n" if _z3_combat_term else ""
@@ -1676,4 +1938,7 @@ async def assemble_and_call_turn_llm(
         schedule_transition_choice=schedule_transition_choice,
         shed_sections=shed_sections,
         user_prompt=user_prompt,
+        beat_inputs=beat_inputs,
+        outcome_inputs=outcome_inputs,
+        choice_focus_directive=_choice_focus_directive_pa,
     )

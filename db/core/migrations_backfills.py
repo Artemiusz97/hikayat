@@ -20,6 +20,35 @@ def _migrate_narrative_pacing_values_v58(conn: sqlite3.Connection) -> None:
                 "WHERE LOWER(COALESCE(verbosity, '')) IN ('concise', 'direct')"
             )
 
+
+def migrate_narration_overhaul_v83(conn: sqlite3.Connection) -> None:
+    """Idempotently backfills v83 narration overhaul defaults and legacy pacing/dialogue aliases."""
+    for tbl in ("user_settings", "sessions"):
+        cols = {
+            (r["name"] if isinstance(r, sqlite3.Row) else r[1])
+            for r in conn.execute(f"PRAGMA table_info({tbl})").fetchall()
+        }
+        if "verbosity" in cols:
+            conn.execute(
+                f"UPDATE {tbl} SET verbosity = 'normal' "
+                "WHERE LOWER(COALESCE(TRIM(verbosity), '')) = ''"
+            )
+        if "narrative_pacing" in cols:
+            conn.execute(
+                f"UPDATE {tbl} SET narrative_pacing = 'adaptive' "
+                "WHERE LOWER(COALESCE(TRIM(narrative_pacing), '')) IN ('', 'balanced', 'default', 'standard')"
+            )
+            conn.execute(
+                f"UPDATE {tbl} SET narrative_pacing = 'concise' "
+                "WHERE LOWER(COALESCE(TRIM(narrative_pacing), '')) = 'direct'"
+            )
+        if "dialogue_mode" in cols:
+            conn.execute(
+                f"UPDATE {tbl} SET dialogue_mode = 'natural' "
+                "WHERE LOWER(COALESCE(TRIM(dialogue_mode), '')) "
+                "IN ('', 'adaptive', 'balanced', 'minimal', 'default', 'concise', 'atmospheric')"
+            )
+
 def _ensure_living_world_indexes_v55(conn: sqlite3.Connection) -> None:
     """Ensures Migration 55 covering indexes exist whenever target tables are present."""
     if conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='social_ties' LIMIT 1").fetchone():

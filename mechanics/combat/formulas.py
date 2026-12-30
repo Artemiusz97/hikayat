@@ -694,10 +694,14 @@ def calculate_tactical_damage(
         mod_bonuses=weapon_mod_bonuses,
     )
 
-    is_non_corporeal = (
-        str(defender_attrs.get("physicality") or "").strip().lower() == "non_corporeal"
-        or "non_corporeal" in defender_tags
+    from mechanics.enemies.taxonomy import is_incorporeal_combatant
+
+    _def_incorp_target = (
+        {**defender_attrs, "tags": list(defender_tags)}
+        if defender_attrs.get("gear_tags")
+        else defender_attrs
     )
+    is_non_corporeal = is_incorporeal_combatant(_def_incorp_target)
     has_non_phys_conv = bool(
         convert_pct > 0
         and convert_type

@@ -59,9 +59,9 @@ CREATE TABLE IF NOT EXISTS inventory (
 
 CREATE TABLE IF NOT EXISTS user_settings (
     user_id             INTEGER PRIMARY KEY,
-    verbosity           TEXT DEFAULT 'vivid',   -- 'normal' | 'vivid' | 'noir' | 'witty' | 'shakespearean' | 'brainrot'
-    narrative_pacing    TEXT DEFAULT 'balanced', -- 'concise' | 'balanced' | 'novelistic'
-    dialogue_mode       TEXT DEFAULT 'adaptive',
+    verbosity           TEXT DEFAULT 'normal',   -- 'normal' | 'vivid' | 'noir' | 'witty' | 'shakespearean' | 'brainrot'
+    narrative_pacing    TEXT DEFAULT 'adaptive', -- 'concise' | 'adaptive' | 'novelistic'
+    dialogue_mode       TEXT DEFAULT 'natural',
     image_gen_enabled   INTEGER DEFAULT 0,
     image_model         TEXT,
     show_percentages    INTEGER DEFAULT 1,       -- 1 = show raw %, 0 = hide raw %
@@ -124,9 +124,9 @@ CREATE TABLE IF NOT EXISTS sessions (
     party_npcs_json     TEXT DEFAULT '[]',
     party_recruit_cooldowns_json TEXT DEFAULT '{}',
     confession_cooldowns_json TEXT DEFAULT '{}',
-    verbosity           TEXT DEFAULT 'vivid',
-    narrative_pacing    TEXT DEFAULT 'balanced',
-    dialogue_mode       TEXT DEFAULT 'adaptive',
+    verbosity           TEXT DEFAULT 'normal',
+    narrative_pacing    TEXT DEFAULT 'adaptive',
+    dialogue_mode       TEXT DEFAULT 'natural',
     image_gen_enabled   INTEGER DEFAULT 0,
     merchant_json       TEXT DEFAULT '{}',   -- current merchant encounter/shop state (see db.save_merchant_state); '{}' = no merchant involvement right now
     scenario            TEXT DEFAULT 'fantasy',  -- scenario key from content/json/campaigns/scenarios.json (see content/scenario_data.py)
@@ -807,6 +807,46 @@ CREATE TABLE IF NOT EXISTS user_folklore_codex (
     PRIMARY KEY (user_id, codex_id)
 );
 CREATE INDEX IF NOT EXISTS idx_user_folklore_codex_uid ON user_folklore_codex(user_id);
+
+CREATE TABLE IF NOT EXISTS session_bestiary_records (
+    session_id                  INTEGER NOT NULL,
+    species_id                  TEXT NOT NULL,
+    genre_family                TEXT NOT NULL DEFAULT 'fantasy',
+    unlock_stage                TEXT NOT NULL DEFAULT 'sighted',
+    times_sighted               INTEGER NOT NULL DEFAULT 1,
+    times_defeated              INTEGER NOT NULL DEFAULT 0,
+    times_pacified              INTEGER NOT NULL DEFAULT 0,
+    highest_tier_seen           INTEGER NOT NULL DEFAULT 1,
+    first_turn                  INTEGER NOT NULL DEFAULT 0,
+    turn_updated                INTEGER NOT NULL DEFAULT 0,
+    discovered_weaknesses_json  TEXT NOT NULL DEFAULT '[]',
+    discovered_resistances_json TEXT NOT NULL DEFAULT '[]',
+    discovered_immunities_json  TEXT NOT NULL DEFAULT '[]',
+    discovered_moves_json       TEXT NOT NULL DEFAULT '[]',
+    stage_history_json          TEXT NOT NULL DEFAULT '[]',
+    PRIMARY KEY (session_id, species_id)
+);
+
+CREATE TABLE IF NOT EXISTS user_bestiary_codex (
+    user_id                     INTEGER NOT NULL,
+    species_id                  TEXT NOT NULL,
+    genre_family                TEXT NOT NULL DEFAULT 'fantasy',
+    unlock_stage                TEXT NOT NULL DEFAULT 'sighted',
+    times_sighted               INTEGER NOT NULL DEFAULT 1,
+    times_defeated              INTEGER NOT NULL DEFAULT 0,
+    times_pacified              INTEGER NOT NULL DEFAULT 0,
+    highest_tier_seen           INTEGER NOT NULL DEFAULT 1,
+    discovered_weaknesses_json  TEXT NOT NULL DEFAULT '[]',
+    discovered_resistances_json TEXT NOT NULL DEFAULT '[]',
+    discovered_immunities_json  TEXT NOT NULL DEFAULT '[]',
+    discovered_moves_json       TEXT NOT NULL DEFAULT '[]',
+    first_discovered_at         REAL NOT NULL DEFAULT 0,
+    updated_at                  REAL NOT NULL DEFAULT 0,
+    first_session_id            INTEGER DEFAULT NULL,
+    first_turn                  INTEGER DEFAULT NULL,
+    PRIMARY KEY (user_id, species_id)
+);
+CREATE INDEX IF NOT EXISTS idx_user_bestiary_codex_uid ON user_bestiary_codex(user_id);
 
 CREATE TABLE IF NOT EXISTS session_anomaly_records (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,

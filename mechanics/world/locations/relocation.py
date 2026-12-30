@@ -1301,6 +1301,9 @@ def build_discreet_relocation_choice(
     if create_alcove_spec is not None:
         extra_kw["create_alcove_spec"] = create_alcove_spec
         extra_kw["_server_stamped"] = True
+    if is_secret_context:
+        extra_kw["_secret_privacy_context"] = True
+        extra_kw["_server_stamped"] = True
     return Phase2Choice(
         f'Step into {target["name"]} with {partner_name} for privacy',
         stat="CHA",

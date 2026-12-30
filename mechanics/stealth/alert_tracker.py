@@ -46,12 +46,17 @@ def accumulate_detection(
     
     - crit_success: -5% (slips past cleanly, shakes off minor suspicion)
     - success: +0% (clean execution)
+    - partial_success: +15% flat (clamped <= 95, ignores action_noise)
     - fail: +20% to +30% based on margin
     - crit_fail: +45% (stumble, loud noise, flash of visibility)
     - action_noise: adds extra immediate detection (e.g. unsuppressed weapons)
     """
     meter = max(0, min(100, int(current_meter or 0)))
     tier = str(check_tier or "").lower()
+
+    if tier == "partial_success":
+        new_meter = max(0, min(95, meter + 15))
+        return new_meter, get_alert_stage(new_meter)
 
     delta = 0
     if tier == "crit_success":

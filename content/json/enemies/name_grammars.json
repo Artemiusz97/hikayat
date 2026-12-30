@@ -1,0 +1,471 @@
+{
+  "cultures": {
+    "goblinoid": {
+      "prefixes": ["Gri", "Sna", "Kri", "Zog", "Rik", "Nuk", "Skar", "Vex"],
+      "roots": ["shn", "gl", "kr", "bb", "zg", "kn", "rt", "pl"],
+      "suffixes": ["ak", "ik", "uz", "og", "ax", "it", "ok", "er"],
+      "clans_or_tags": ["Red-Fang", "Soot-Ear", "Tunnel-Rat", "Ash-Paw", "Crooked-Knife", "Mud-Claw"],
+      "callsigns": ["Snickers", "Rust-Tooth", "Scurry", "Bitter-Ash"],
+      "designations": ["Blood-Scarred", "Rabid", "Gutter-Born", "Blighted"],
+      "epithets": ["the Iron-Jaw", "the Ear-Taker", "the Trap-Maker", "of the Deep Shaft"]
+    },
+    "orcish": {
+      "prefixes": ["Gro", "Kar", "Mor", "Ugr", "Tha", "Vor", "Druk", "Brug"],
+      "roots": ["m", "gh", "rk", "th", "zn", "g", "kr", "sh"],
+      "suffixes": ["ash", "ok", "ul", "ar", "gor", "ak", "um", "ek"],
+      "clans_or_tags": ["Black-Tusk", "Iron-Spine", "Cinder-Hide", "Bone-Crusher", "Red-Cleaver", "Shattered-Helm"],
+      "callsigns": ["Breaker", "Skull-Drum", "Anvil", "Cleaver"],
+      "designations": ["War-Scarred", "Iron-Hide", "Blood-Bound", "Siege-Born"],
+      "epithets": ["the Skull-Splitter", "the Unbroken", "of the Blood Pass", "the Warboss"]
+    },
+    "gothic_undead": {
+      "prefixes": ["Mal", "Mor", "Vel", "Cor", "Ser", "Ash", "Dre", "Ves"],
+      "roots": ["ak", "en", "th", "av", "ir", "or", "ul", "ev"],
+      "suffixes": ["or", "is", "en", "us", "eth", "an", "os", "il"],
+      "clans_or_tags": ["Ashen-Watch", "Crypt-Bound", "Pale-Bell", "Hollow-Crown", "Weeping-Iron", "Mire-Shroud"],
+      "callsigns": ["Toll-Bell", "Grave-Cold", "Pale-Witness", "Shroud"],
+      "designations": ["Ossuary-Born", "Blight-Crowned", "Warden-Class", "Dread-Cursed"],
+      "epithets": ["of the Ashen Watch", "the Undying", "the Bell-Keeper", "the Bleak"]
+    },
+    "arcane_fae": {
+      "prefixes": ["Ael", "Syl", "Vael", "Nyx", "Ori", "Lyr", "Zeph", "Thal"],
+      "roots": ["en", "ir", "ae", "os", "ul", "ar", "el", "yn"],
+      "suffixes": ["ion", "ael", "is", "or", "ra", "ys", "an", "ei"],
+      "clans_or_tags": ["Silver-Veil", "Dusk-Petal", "Star-Glass", "Runed", "Gloom-Court", "Cinder-Rune"],
+      "callsigns": ["Prism", "Whisper", "Frost-Loom", "Veil-Step"],
+      "designations": ["Astral-Forged", "Spell-Woven", "Rift-Touched", "Elder-Bound"],
+      "epithets": ["the Star-Scarred", "of the Hollow Spire", "the Veil-Weaver", "the Silent"]
+    },
+    "cyber_callsign": {
+      "prefixes": ["Kuro", "Vex", "Jin", "Ren", "Zed", "Kai", "Nora", "Sato"],
+      "roots": ["-", " ", ""],
+      "suffixes": ["Zero", "Byte", "Chrome", "Volt", "Vance", "Kaine", "Cross", "Chen"],
+      "clans_or_tags": ["Kuroda-Sec", "Neon-Koi", "Arasak-Ex", "Chrome-Jack", "Hex-Cartel", "Redline"],
+      "callsigns": ["Glass-Viper", "Flatline", "Static", "Wire-Ghost", "Dead-Drop", "Cold-Boot"],
+      "designations": ["PROTOTYPE", "SPEC-OPS", "BLACK-ICE", "APEX-RIG"],
+      "epithets": ["the Ghost-Driver", "of Sector 9", "the Razored", "the Net-Burner"]
+    },
+    "mech_serial": {
+      "prefixes": ["MK", "TX", "VX", "AX", "KR", "SZ", "OR", "GN"],
+      "roots": ["-I", "-II", "-IV", "-VII", "-IX", "-04", "-09", "-12"],
+      "suffixes": ["A", "B", "X", "PRIME", "HVY", "SEC", "ARC", "ZERO"],
+      "clans_or_tags": ["Aegis-Corp", "Foundry-Line", "Orbital-Sec", "Bastion-Works", "Vanguard-Tech", "Civic-Core"],
+      "callsigns": ["Siegebreaker", "Iron-Curtain", "Watchdog", "Breaker-One", "Deadlock", "Bulwark"],
+      "designations": ["UNIT", "FRAME", "SENTINEL", "COLOSSUS"],
+      "epithets": ["of Deck 4", "the Unyielding", "Line-Breaker", "Override"]
+    },
+    "victorian_steam": {
+      "prefixes": ["Al", "Ed", "Har", "Per", "Thad", "Cla", "Gid", "Bram"],
+      "roots": ["ber", "win", "ri", "ci", "de", "ven", "on", "el"],
+      "suffixes": ["ton", "well", "more", "field", "croft", "shaw", "bridge", "ford"],
+      "clans_or_tags": ["Soot-Crowned", "Brass-Guild", "Boiler-Works", "Fog-Lane", "Aether-Foundry", "Iron-Wharf"],
+      "callsigns": ["Steam-Pipe", "Gear-Tooth", "Soot-Mask", "Piston"],
+      "designations": ["MK-IV", "FOUNDRY-PRIME", "PRESSURE-CLASS", "GILDED"],
+      "epithets": ["of Brass Wharf", "the Boiler-Smith", "the Smoke-Walker", "the Clockmaker"]
+    },
+    "wasteland_slang": {
+      "prefixes": ["Rust", "Ash", "Grit", "Bolt", "Slag", "Mad", "Cinder", "Dust"],
+      "roots": ["-", " "],
+      "suffixes": ["Jaw", "Knuckle", "Eye", "Tooth", "Dog", "Jack", "Crow", "Vex"],
+      "clans_or_tags": ["Rust-Jaw", "Slag-Hound", "Cinder-Road", "Chrome-Scrap", "Crater-Born", "Ash-Clan"],
+      "callsigns": ["Dead-Zone", "Lead-Rain", "Geiger", "Scrap-King", "Gas-Mask", "Burn-Out"],
+      "designations": ["ALPHA", "RAD-SWOLLEN", "APEX", "HIGH-YIELD"],
+      "epithets": ["the Road-King", "of the Red Crater", "the Iron-Gut", "the Scavenger"]
+    },
+    "urban_modern": {
+      "prefixes": ["Ken", "Ryo", "Mar", "Dan", "Sam", "Vic", "Toby", "Leo"],
+      "roots": [" ", ""],
+      "suffixes": ["Sato", "Vance", "Miller", "Cruz", "Park", "Kato", "Reyes", "Ward"],
+      "clans_or_tags": ["Iron-Knuckle", "Southside", "Back-Alley", "Varsity", "Prefect-Wing", "Pier-Nine"],
+      "callsigns": ["Brick", "Lefty", "Cue-Stick", "Knuckles", "Ace", "Whistle"],
+      "designations": ["VARSITY", "CAPTAIN", "ENFORCER", "BOSS"],
+      "epithets": ["the Yard Boss", "of Pier Nine", "the Heavy-Hitter", "the Untouchable"]
+    },
+    "eldritch_anomaly": {
+      "prefixes": ["Vael", "Nul", "Oph", "Xyl", "Thar", "Kael", "Ior", "Esh"],
+      "roots": ["-", "'", ""],
+      "suffixes": ["oth", "eth", "null", "vex", "aar", "uun", "ith", "or"],
+      "clans_or_tags": ["Veil-Torn", "Rift-Bound", "Black-Archive", "Quiet-Choir", "Ashen-Seal", "Pale-Signal"],
+      "callsigns": ["Null-Tone", "Redacted", "Dead-Channel", "Folded-Eye"],
+      "designations": ["CLASS-IV", "SIGNAL", "SPECIMEN", "CIPHER"],
+      "epithets": ["of the Quiet Seal", "the Unnumbered", "the Twice-Spoken", "of Platform Zero"]
+    }
+  },
+  "role_titles": {
+    "skirmisher": {
+      "en": "Skirmisher",
+      "pl": "Harcownik",
+      "ms": "Penyerbu",
+      "de": "Plänkler",
+      "zh": "游击兵"
+    },
+    "brute": {
+      "en": "Brute",
+      "pl": "Brutal",
+      "ms": "Penggempur",
+      "de": "Schläger",
+      "zh": "狂徒"
+    },
+    "marksman": {
+      "en": "Marksman",
+      "pl": "Strzelec",
+      "ms": "Penembak",
+      "de": "Schütze",
+      "zh": "神射手"
+    },
+    "vanguard": {
+      "en": "Vanguard",
+      "pl": "Awangarda",
+      "ms": "Benteng",
+      "de": "Vorhut",
+      "zh": "先锋"
+    },
+    "stalker": {
+      "en": "Stalker",
+      "pl": "Łowca",
+      "ms": "Penghendap",
+      "de": "Pirschjäger",
+      "zh": "潜行猎手"
+    },
+    "caster": {
+      "en": "Caster",
+      "pl": "Mag",
+      "ms": "Penyihir",
+      "de": "Wirker",
+      "zh": "施法者"
+    },
+    "support": {
+      "en": "Support",
+      "pl": "Wsparcie",
+      "ms": "Sokongan",
+      "de": "Unterstützer",
+      "zh": "支援兵"
+    },
+    "swarmer": {
+      "en": "Swarm",
+      "pl": "Rój",
+      "ms": "Gerombolan",
+      "de": "Schwarm",
+      "zh": "蜂群"
+    },
+    "controller": {
+      "en": "Controller",
+      "pl": "Kontroler",
+      "ms": "Pengendali",
+      "de": "Kontrolleur",
+      "zh": "控场者"
+    },
+    "brawler": {
+      "en": "Brawler",
+      "pl": "Awanturnik",
+      "ms": "Petinju",
+      "de": "Raufbold",
+      "zh": "斗殴者"
+    }
+  },
+  "tier_prefixes": {
+    "3": {
+      "en": "Veteran",
+      "pl": "Weteran",
+      "ms": "Veteran",
+      "de": "Veteran",
+      "zh": "精锐"
+    },
+    "4": {
+      "en": "Champion",
+      "pl": "Czempion",
+      "ms": "Juara",
+      "de": "Champion",
+      "zh": "精英首领"
+    },
+    "5": {
+      "en": "Warlord",
+      "pl": "Wódz",
+      "ms": "Panglima",
+      "de": "Kriegsherr",
+      "zh": "霸主"
+    }
+  },
+  "epithet_locales": {
+    "the Iron-Jaw": {
+      "en": "the Iron-Jaw",
+      "pl": "Żelazna Szczęka",
+      "ms": "Rahang Besi",
+      "de": "der Eisenkiefer",
+      "zh": "铁颚"
+    },
+    "the Ear-Taker": {
+      "en": "the Ear-Taker",
+      "pl": "Obcinacz Uszu",
+      "ms": "Pemotong Telinga",
+      "de": "der Ohrennehmer",
+      "zh": "割耳者"
+    },
+    "the Trap-Maker": {
+      "en": "the Trap-Maker",
+      "pl": "Mistrz Pułapek",
+      "ms": "Pembuat Perangkap",
+      "de": "der Fallensteller",
+      "zh": "设陷匠"
+    },
+    "of the Deep Shaft": {
+      "en": "of the Deep Shaft",
+      "pl": "z Głębokiego Szybu",
+      "ms": "dari Lombong Dalam",
+      "de": "aus dem Tiefen Schacht",
+      "zh": "深井之主"
+    },
+    "the Skull-Splitter": {
+      "en": "the Skull-Splitter",
+      "pl": "Rozłupywacz Czaszek",
+      "ms": "Pemecah Tengkorak",
+      "de": "der Schädelspalter",
+      "zh": "裂颅者"
+    },
+    "the Unbroken": {
+      "en": "the Unbroken",
+      "pl": "Niezłomny",
+      "ms": "Tidak Tumbang",
+      "de": "der Ungebrochene",
+      "zh": "不屈者"
+    },
+    "of the Blood Pass": {
+      "en": "of the Blood Pass",
+      "pl": "z Krwawej Przełęczy",
+      "ms": "dari Genting Darah",
+      "de": "vom Blutpass",
+      "zh": "血关守将"
+    },
+    "the Warboss": {
+      "en": "the Warboss",
+      "pl": "Herszt Wojny",
+      "ms": "Ketua Perang",
+      "de": "der Kriegsboss",
+      "zh": "战帮首领"
+    },
+    "of the Ashen Watch": {
+      "en": "of the Ashen Watch",
+      "pl": "z Popielnej Straży",
+      "ms": "dari Pengawal Abu",
+      "de": "von der Aschenwacht",
+      "zh": "灰烬守望者"
+    },
+    "the Undying": {
+      "en": "the Undying",
+      "pl": "Nieśmiertelny",
+      "ms": "Abadi",
+      "de": "der Unsterbliche",
+      "zh": "不死"
+    },
+    "the Bell-Keeper": {
+      "en": "the Bell-Keeper",
+      "pl": "Strażnik Dzwonu",
+      "ms": "Penjaga Loceng",
+      "de": "der Glockenwächter",
+      "zh": "守钟人"
+    },
+    "the Bleak": {
+      "en": "the Bleak",
+      "pl": "Ponury",
+      "ms": "Si Suram",
+      "de": "der Trostlose",
+      "zh": "凄冷者"
+    },
+    "the Star-Scarred": {
+      "en": "the Star-Scarred",
+      "pl": "Naznaczony Gwiazdą",
+      "ms": "Berparut Bintang",
+      "de": "der Sternengezeichnete",
+      "zh": "星痕者"
+    },
+    "of the Hollow Spire": {
+      "en": "of the Hollow Spire",
+      "pl": "z Pustej Iglicy",
+      "ms": "dari Menara Kosong",
+      "de": "vom Hohlen Turm",
+      "zh": "空塔来客"
+    },
+    "the Veil-Weaver": {
+      "en": "the Veil-Weaver",
+      "pl": "Tkacz Zasłony",
+      "ms": "Penenun Tabir",
+      "de": "der Schleierweber",
+      "zh": "织幕者"
+    },
+    "the Silent": {
+      "en": "the Silent",
+      "pl": "Milczący",
+      "ms": "Si Senyap",
+      "de": "der Schweigsame",
+      "zh": "沉默者"
+    },
+    "the Ghost-Driver": {
+      "en": "the Ghost-Driver",
+      "pl": "Widmowy Kierowca",
+      "ms": "Pemandu Hantu",
+      "de": "der Geisterfahrer",
+      "zh": "幽灵车手"
+    },
+    "of Sector 9": {
+      "en": "of Sector 9",
+      "pl": "z Sektora 9",
+      "ms": "dari Sektor 9",
+      "de": "aus Sektor 9",
+      "zh": "九区之人"
+    },
+    "the Razored": {
+      "en": "the Razored",
+      "pl": "Brzytwiarz",
+      "ms": "Berpisau Tajam",
+      "de": "der Messerscharfe",
+      "zh": "利刃"
+    },
+    "the Net-Burner": {
+      "en": "the Net-Burner",
+      "pl": "Palacz Sieci",
+      "ms": "Pembakar Rangkaian",
+      "de": "der Netzbrenner",
+      "zh": "焚网者"
+    },
+    "of Deck 4": {
+      "en": "of Deck 4",
+      "pl": "z Pokładu 4",
+      "ms": "dari Dek 4",
+      "de": "von Deck 4",
+      "zh": "四层甲板"
+    },
+    "the Unyielding": {
+      "en": "the Unyielding",
+      "pl": "Nieustępliwy",
+      "ms": "Kental",
+      "de": "der Unnachgiebige",
+      "zh": "坚毅"
+    },
+    "Line-Breaker": {
+      "en": "Line-Breaker",
+      "pl": "Łamacz Szyku",
+      "ms": "Pemecah Barisan",
+      "de": "Linienbrecher",
+      "zh": "破阵者"
+    },
+    "Override": {
+      "en": "Override",
+      "pl": "Nadpisanie",
+      "ms": "Pintasan Utama",
+      "de": "Übersteuerung",
+      "zh": "覆写核心"
+    },
+    "of Brass Wharf": {
+      "en": "of Brass Wharf",
+      "pl": "z Mosiężnego Nabrzeża",
+      "ms": "dari Dermaga Tembaga",
+      "de": "vom Messingkai",
+      "zh": "黄铜码头"
+    },
+    "the Boiler-Smith": {
+      "en": "the Boiler-Smith",
+      "pl": "Kowal Kotłów",
+      "ms": "Tukang Dandang",
+      "de": "der Kesselschmied",
+      "zh": "锅炉匠"
+    },
+    "the Smoke-Walker": {
+      "en": "the Smoke-Walker",
+      "pl": "Wędrowiec Dymu",
+      "ms": "Penjelajah Asap",
+      "de": "der Rauchgänger",
+      "zh": "雾烟行者"
+    },
+    "the Clockmaker": {
+      "en": "the Clockmaker",
+      "pl": "Zegarmistrz",
+      "ms": "Tukang Jam",
+      "de": "der Uhrmacher",
+      "zh": "钟表匠"
+    },
+    "the Road-King": {
+      "en": "the Road-King",
+      "pl": "Król Szos",
+      "ms": "Raja Jalanan",
+      "de": "der Straßenkönig",
+      "zh": "荒路之王"
+    },
+    "of the Red Crater": {
+      "en": "of the Red Crater",
+      "pl": "z Czerwonego Krateru",
+      "ms": "dari Kawah Merah",
+      "de": "vom Roten Krater",
+      "zh": "赤坑霸主"
+    },
+    "the Iron-Gut": {
+      "en": "the Iron-Gut",
+      "pl": "Żelazny Żołądek",
+      "ms": "Perut Besi",
+      "de": "der Eisenmagen",
+      "zh": "铁胃"
+    },
+    "the Scavenger": {
+      "en": "the Scavenger",
+      "pl": "Padlinożerca",
+      "ms": "Pengutip Sisa",
+      "de": "der Plünderer",
+      "zh": "拾荒者"
+    },
+    "the Yard Boss": {
+      "en": "the Yard Boss",
+      "pl": "Szef Dziedzińca",
+      "ms": "Ketua Kawasan",
+      "de": "der Hofboss",
+      "zh": "场霸"
+    },
+    "of Pier Nine": {
+      "en": "of Pier Nine",
+      "pl": "z Molo Dziewiątego",
+      "ms": "dari Jeti Sembilan",
+      "de": "von Pier Neun",
+      "zh": "九号码头"
+    },
+    "the Heavy-Hitter": {
+      "en": "the Heavy-Hitter",
+      "pl": "Ciężka Ręka",
+      "ms": "Penumbuk Berat",
+      "de": "der harte Schläger",
+      "zh": "重拳"
+    },
+    "the Untouchable": {
+      "en": "the Untouchable",
+      "pl": "Nietykalny",
+      "ms": "Tidak Tersentuh",
+      "de": "der Unantastbare",
+      "zh": "不可触及者"
+    },
+    "of the Quiet Seal": {
+      "en": "of the Quiet Seal",
+      "pl": "z Cichej Pieczęci",
+      "ms": "dari Meterai Senyap",
+      "de": "vom Stillen Siegel",
+      "zh": "静默封印"
+    },
+    "the Unnumbered": {
+      "en": "the Unnumbered",
+      "pl": "Bez Numeru",
+      "ms": "Tanpa Nombor",
+      "de": "der Ungezählte",
+      "zh": "无编号者"
+    },
+    "the Twice-Spoken": {
+      "en": "the Twice-Spoken",
+      "pl": "Dwukrotnie Wypowiedziany",
+      "ms": "Yang Disebut Dua Kali",
+      "de": "der Zweifach Genannte",
+      "zh": "复诵者"
+    },
+    "of Platform Zero": {
+      "en": "of Platform Zero",
+      "pl": "z Peronu Zero",
+      "ms": "dari Platform Sifar",
+      "de": "von Gleis Null",
+      "zh": "零号站台"
+    }
+  }
+}

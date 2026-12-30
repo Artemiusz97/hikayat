@@ -1,12 +1,37 @@
 """
-Core GM system prompt, narrative style instructions, pacing instructions,
-dialogue style instructions, and choice description instructions for Hikayat.
+Core GM system prompt and unified narration contract re-exports for Hikayat.
 """
 from __future__ import annotations
 
-from typing import Any
-
 from content.character_data import STAT_EFFECTS, STAT_NAMES
+from .narration_contract import (
+    CANON_PERSISTENCE_SHIELD,
+    DIALOGUE_ALIASES,
+    DIALOGUE_INSTRUCTIONS,
+    NARRATIVE_PACING_INSTRUCTIONS,
+    OPENING_CANON_PERSISTENCE_SHIELD,
+    OPENING_CHOICE_INSTRUCTIONS,
+    OPENING_PACING_INSTRUCTIONS,
+    PACING_ALIASES,
+    PACING_CHOICE_INSTRUCTIONS,
+    STYLE_ALIASES,
+    VALID_DIALOGUE_MODES,
+    VALID_NARRATIVE_PACINGS,
+    VALID_NARRATIVE_STYLES,
+    VERBOSITY_INSTRUCTIONS,
+    _DIALOGUE_ALIASES,
+    _PACING_ALIASES,
+    _SECTION_PACING_INSTRUCTIONS,
+    _STYLE_ALIASES,
+    build_active_dialogue_mode_directive,
+    build_examine_style_directive,
+    build_narration_quota_anchor,
+    build_role_separation_rules,
+    build_style_block,
+    get_narrative_requirements,
+    get_section_pacing_instructions,
+    resolve_style_and_pacing,
+)
 
 VALID_STATS = {"STR", "PER", "END", "CHA", "INT", "AGI", "LUK"}
 STAT_ORDER = ("STR", "PER", "END", "CHA", "INT", "AGI", "LUK")  # matches character sheet order
@@ -169,242 +194,36 @@ RULES YOU MUST ENFORCE:
   * On routine turns, combat turns, or turns without a major story discovery, leave `current_clues` empty ("").
 - **Physical States & Dynamic Poses:** Track character positions, postures, held items, and clothing states in `physical_updates`. If scene involves physical struggle or intimacy, update `intimate_contact` with short state."""
 
-VALID_NARRATIVE_STYLES = ("normal", "vivid", "noir", "witty", "shakespearean", "brainrot")
-VALID_NARRATIVE_PACINGS = ("concise", "balanced", "novelistic")
-VALID_DIALOGUE_MODES = ("off", "minimal", "balanced", "adaptive", "rich", "script")
-
-_STYLE_ALIASES = {
-    "standard": "normal",
-    "satirical": "witty",
-}
-_PACING_ALIASES = {
-    "direct": "concise",
-}
-_DIALOGUE_ALIASES = {
-    "default": "balanced",
-}
-
-
-def resolve_style_and_pacing(
-    source: dict[str, Any] | None = None,
-    *,
-    verbosity: str | None = None,
-    narrative_pacing: str | None = None,
-    dialogue_mode: str | None = None,
-) -> tuple[str, str, str]:
-    """Resolve effective (style, pacing, dialogue_mode) with backward-compatible legacy mapping."""
-    src = source if isinstance(source, dict) else {}
-    raw_style = verbosity if verbosity is not None else (src.get("verbosity") or src.get("narrative_style"))
-    raw_pacing = narrative_pacing if narrative_pacing is not None else (src.get("narrative_pacing") or src.get("pacing"))
-    raw_dialogue = dialogue_mode if dialogue_mode is not None else src.get("dialogue_mode")
-
-    style_low = str(raw_style or "vivid").strip().lower()
-    pacing_low = str(raw_pacing or "balanced").strip().lower()
-    dialogue_low = str(raw_dialogue or "adaptive").strip().lower()
-
-    if style_low in ("concise", "direct"):
-        eff_style = "normal"
-        if raw_pacing is not None and str(raw_pacing).strip() != "":
-            mapped_pacing = _PACING_ALIASES.get(pacing_low, pacing_low)
-            eff_pacing = mapped_pacing if mapped_pacing in VALID_NARRATIVE_PACINGS else "concise"
-        else:
-            eff_pacing = "concise"
-    else:
-        mapped_style = _STYLE_ALIASES.get(style_low, style_low)
-        eff_style = mapped_style if mapped_style in VALID_NARRATIVE_STYLES else "vivid"
-        mapped_pacing = _PACING_ALIASES.get(pacing_low, pacing_low)
-        eff_pacing = mapped_pacing if mapped_pacing in VALID_NARRATIVE_PACINGS else "balanced"
-
-    mapped_dialogue = _DIALOGUE_ALIASES.get(dialogue_low, dialogue_low)
-    eff_dialogue = mapped_dialogue if mapped_dialogue in VALID_DIALOGUE_MODES else "adaptive"
-    return eff_style, eff_pacing, eff_dialogue
-
-
-CANON_PERSISTENCE_SHIELD = (
-    "CANON PERSISTENCE SHIELD: Style and voice directives govern ONLY player-facing story text "
-    "(`@@TITLE`, `@@OUTCOME`, `@@NEXT`, `@@CHOICES`). Keep `@@META`, `new_entities.description`, "
-    "`quest_updates`/`current_clues`, and 3-tier `location` paths in clean grounded canon prose—never inject slang, memes, or archaisms there."
-)
-
-VERBOSITY_INSTRUCTIONS = {
-    "normal": (
-        "NARRATIVE STYLE — STANDARD (Contemporary Prose): "
-        "Write clear contemporary modern English with balanced texture and grounded phrasing (avoid purple prose, archaic diction, or internet slang). "
-        "DICTION: Describe physical actions, bodies, violence, and adult intimacy directly and literally in plain modern words — skip coy euphemisms in both prose and `@@CHOICES` (never fade to black). "
-        "Example cadence: 'Rain patters against the shuttered window as you slide the rusted latch free. Inside, the study smells of damp paper and fresh ash.'"
-    ),
-    "vivid": (
-        "NARRATIVE STYLE — VIVID (Rich Literary RPG Prose): "
-        "Write rich, atmospheric RPG prose with immersive sensory texture, lighting, and evocative scene-setting (avoid flat, rushed summaries). "
-        "DICTION: Keep physical actions, bodies, combat, and adult intimacy direct and explicit without coy euphemisms in both prose and `@@CHOICES` (never dodge concrete words with vague metaphors). "
-        "Example cadence: 'Rain needles the leaded glass while the iron latch yields with a reluctant groan, spilling cold salt air over cedar shelves and cooling embers.'"
-    ),
-    "noir": (
-        "NARRATIVE STYLE — NOIR (Hardboiled Detective Pulp): "
-        "Write narrator prose, `@@TITLE`, and `@@CHOICES` in sharp hardboiled noir—punchy staccato rhythm, shadow-and-rain imagery, and cynical metaphors (no meme slang or bright optimism). "
-        "DICTION: Favor moody, figurative, pulp-noir phrasing and stylized euphemism for physical violence and adult intimacy in both prose and `@@CHOICES` (keeping actions followable without fade-to-black). "
-        "Keep NPC spoken quotes grounded in each NPC's own canonical persona. "
-        "Example cadence: 'The lock gives up like an alibi under hot lamps. Somebody swept the study clean—except for the fresh ash cooling on the grate.'"
-    ),
-    "witty": (
-        "NARRATIVE STYLE — WITTY (Dry Deadpan Satire): "
-        "Write narrator prose, `@@TITLE`, and `@@CHOICES` with dry deadpan irony, clever understatement, and situational wit (no Gen-Z meme slang or fourth-wall mechanical terms). "
-        "DICTION: Keep physical actions, bodies, and adult intimacy direct and literal rather than coyly euphemistic in both prose and `@@CHOICES`, pairing plain words with sharp deadpan timing. "
-        "Keep NPC spoken quotes grounded in each NPC's own canonical personality. "
-        "Example cadence: 'The rusted latch surrenders with the dignity of a wet cardboard box, revealing a study whose owner clearly believed organization was a moral failing.'"
-    ),
-    "shakespearean": (
-        "NARRATIVE STYLE — SHAKESPEAREAN (Theatrical Elizabethan): "
-        "Write narration, `@@TITLE`, `@@CHOICES`, and spoken quotes in exaggerated theatrical Early Modern English (`thee`, `thou`, `dost`, `hath`, `wherefore`, `forsooth`), elaborate metaphors, and stage-play cadence (no modern slang). "
-        "DICTION: Use ornate, figurative, Elizabethan euphemism and poetic metaphor for physical combat and adult intimacy in both prose and `@@CHOICES` (never fade to black). "
-        "Example cadence: 'Hark! The rusted bolt doth yield unto thy cunning hand, unveiling a chamber thick with parchment and dying embers.'"
-    ),
-    "brainrot": (
-        "NARRATIVE STYLE — BRAINROT (Playable Comedic Gen-Z / Alpha Slang): "
-        "Write narration, `@@TITLE`, `@@CHOICES`, and spoken dialogue (flavored per NPC) with chaotic comedic Gen-Z/Alpha slang (`cooked`, `locked in`, `aura`, `rizz`, `crashout`, `glazing`, `no cap`, `fr`, `mogging`, `delulu`, `skibidi`, `Ohio`, `sigma`, `GOAT`). "
-        "DICTION: Keep physical actions, bodies, and adult intimacy direct, blunt, and unapologetically literal (no coy euphemisms) in both prose and `@@CHOICES`, mixed with natural slang. "
-        "Keep physical actions followable and rotate ~2–4 fresh slang hits per paragraph (no repetitive catchphrase spam, unreadable word-salad, stat leaks, or renamed places/characters). "
-        "Example cadence: 'You lock in and pop that rusted latch cleanly—pure +aura stealth play, zero fumble. Inside, the study smells straight out of Ohio, with fresh ash giving away whoever tried to flee.'"
-    ),
-    # Legacy keys retained for direct-lookup backwards compatibility
-    "concise": (
-        "NARRATIVE LENGTH: Output exactly 1 punchy `outcome_narrative` paragraph and 1 compact `next_narrative` paragraph. "
-        "Both paragraphs must be short: 2-3 sentences each covering only the action result and the scene's next state. "
-        "Use plain, functional vocabulary. Short sentences. No metaphors. "
-        "STRICTLY FORBIDDEN: Do NOT write multi-paragraph descriptions, florid adjectives, or purple prose."
-    ),
-    "direct": (
-        "NARRATIVE LENGTH: Output 1-2 tight `outcome_narrative` paragraphs and exactly 2 `next_narrative` paragraphs. "
-        "Focus strictly on immediate physical momentum and concrete consequences. No filler."
-    ),
-}
-
-NARRATIVE_PACING_INSTRUCTIONS = {
-    "concise": (
-        "PACING — CONCISE (Snappy & Tight): "
-        "Output EXACTLY 1 punchy `@@OUTCOME` paragraph (2–3 sentences max) and EXACTLY 1 compact `@@NEXT` paragraph (2–3 sentences max) covering only the immediate result and next beat without extra filler."
-    ),
-    "balanced": (
-        "PACING — BALANCED (Standard RPG Flow): "
-        "Output 1–2 well-paced `@@OUTCOME` paragraphs and 2–3 `@@NEXT` paragraphs with brisk momentum and natural breathing room."
-    ),
-    "novelistic": (
-        "PACING — NOVELISTIC (Slow-Burn & Immersive): "
-        "Output 2–3 unhurried `@@OUTCOME` paragraphs and 3–4 rich, slow-burn `@@NEXT` paragraphs lingering on sensory texture, micro-expressions, and subtext."
-    ),
-}
-
-PACING_CHOICE_INSTRUCTIONS = {
-    "concise": (
-        "CHOICE DESCRIPTIONS: Keep `@@CHOICES` action labels crisp and snappy (8–14 words, "
-        "e.g. 'Pick the rusted study lock before the patrol returns')."
-    ),
-    "balanced": (
-        "CHOICE DESCRIPTIONS: Write clear, descriptive narrative action choices (15–22 words, "
-        "e.g. 'Counter-rotate the eastern ring using your arcane focus while ordering your ally to hold the doorway')."
-    ),
-    "novelistic": (
-        "CHOICE DESCRIPTIONS: Write detailed, evocative narrative action choices (18–25 words, "
-        "e.g. 'Trace the scorched sigil along the eastern doorframe to test its lingering ward while signaling your companion to watch the stairs')."
-    ),
-}
-
-DIALOGUE_INSTRUCTIONS = {
-    "off": (
-        "Narrative ONLY: zero spoken dialogue or quotation marks for any character; convey all intent and emotion strictly through third-person prose."
-    ),
-    "minimal": (
-        "Primarily narrative prose: include at most 1–2 short, impactful spoken quotes total across the scene—never extended back-and-forth exchanges."
-    ),
-    "balanced": (
-        "Balanced storytelling: when interacting with an NPC, write BOTH the player character and the NPC speaking aloud in direct quotes with at least 2–3 back-and-forth spoken turns (never a one-sided NPC monologue or summarized player speech)."
-    ),
-    "adaptive": (
-        "Contextually adaptive dialogue: (1) solitary/stealth puzzles: prose or quiet observations; (2) solo reflection: brief inner self-talk; "
-        "(3) combat/peril: short urgent tactical barks; (4) social/investigation/romance: BOTH player character and NPC speak aloud in quotes for at least 2–3 back-and-forth turns (never a single one-sided NPC quote)."
-    ),
-    "rich": (
-        "Dialogue-heavy NOVEL storytelling: drive the scene through expressive two-way spoken banter woven smoothly into prose paragraphs with at least 3–5 back-and-forth quoted exchanges (no `**Name** *(action)*:` script prefixes or exposition walls)."
-    ),
-    "script": (
-        "Dialogue-PRIMARY STAGE SCRIPT: drive the scene via direct two-way dialogue on distinct lines formatted `**Name** *(physical action, micro-expression, or vocal tone)*: \"Quote\"` with at least 3–5 back-and-forth exchanges and ultra-brief connecting prose."
-    ),
-    "default": (
-        "Balanced storytelling: blend descriptive prose with genuine two-way spoken dialogue. "
-        "When the player character interacts with or speaks to an NPC, BOTH characters must speak aloud in quotes "
-        "with at least 2-3 back-and-forth spoken turns."
-    ),
-    "concise": (
-        "Fast-paced storytelling. Deliver snappy, purposeful dialogue and tightly paced narrative action. "
-        "STRICTLY FORBIDDEN: Do NOT include excessive exposition, philosophical tangents, or meandering banter."
-    ),
-    "atmospheric": (
-        "World-first storytelling. Enrich narrative prose with deep environmental descriptions, mood, sensory details, "
-        "and lore-steeped dialogue. Dialogue must feel woven naturally into the atmosphere, not dropped in as exposition blocks."
-    ),
-}
-
-OPENING_PACING_INSTRUCTIONS = {
-    "concise": (
-        "PACING — CONCISE (Snappy Opening): "
-        "Output 1–2 short, punchy paragraphs in `narrative` (2–3 sentences each). "
-        "Establish the immediate opening situation directly without extended padding."
-    ),
-    "balanced": (
-        "PACING — BALANCED (Standard RPG Opening): "
-        "Output 2–3 well-paced paragraphs in `narrative` setting up the scene, immediate hooks, and present NPCs."
-    ),
-    "novelistic": (
-        "PACING — NOVELISTIC (Slow-Burn Opening): "
-        "Output 3–4 rich, atmospheric paragraphs in `narrative` lingering on sensory texture, mood, and scene staging."
-    ),
-}
-
-OPENING_CHOICE_INSTRUCTIONS = {
-    "concise": (
-        "CHOICE DESCRIPTIONS: Keep `choices[].label` crisp and snappy (8–14 words, "
-        "e.g. 'Pick the rusted study lock before the patrol returns')."
-    ),
-    "balanced": (
-        "CHOICE DESCRIPTIONS: Write clear, descriptive opening action labels in `choices[].label` (15–22 words, "
-        "e.g. 'Counter-rotate the eastern ring using your arcane focus while ordering your ally to hold the doorway')."
-    ),
-    "novelistic": (
-        "CHOICE DESCRIPTIONS: Write detailed, evocative opening action labels in `choices[].label` (18–25 words, "
-        "e.g. 'Trace the scorched sigil along the eastern doorframe to test its lingering ward while signaling your companion to watch the stairs')."
-    ),
-}
-
-_SECTION_PACING_INSTRUCTIONS: dict[str, dict[str, str]] = {
-    "concise": {
-        "outcome": (
-            "`outcome_narrative`: Exactly 1 punchy paragraph (2-3 sentences max) covering only the immediate result. "
-            "STRICTLY FORBIDDEN: Do NOT write multiple paragraphs or pad with extra filler."
-        ),
-        "next": (
-            "`next_narrative`: Exactly 1 compact paragraph (2-3 sentences max) covering the scene's next state. "
-            "STRICTLY FORBIDDEN: Do NOT write multiple paragraphs or extended scene-painting."
-        ),
-        "opening": "`narrative`: 1-2 short, punchy paragraphs (2-3 sentences each) setting the immediate opening scene.",
-    },
-    "balanced": {
-        "outcome": "`outcome_narrative`: 1-2 balanced paragraphs executing the player's new action and immediate consequence.",
-        "next": "`next_narrative`: 2-3 well-paced paragraphs covering scene aftermath, atmosphere, and immediate tension.",
-        "opening": "`narrative`: 2-3 balanced paragraphs setting up the opening scene, immediate hooks, and present NPCs.",
-    },
-    "novelistic": {
-        "outcome": "`outcome_narrative`: 2-3 unhurried paragraphs unfolding the action beat-by-beat with tactile detail.",
-        "next": "`next_narrative`: 3-4 immersive slow-burn paragraphs lingering on mood, character subtext, and scene evolution.",
-        "opening": "`narrative`: 3-4 rich, slow-burn paragraphs immersing the player in opening atmosphere and detail.",
-    },
-}
-
-
-def get_section_pacing_instructions(pacing: str) -> dict[str, str]:
-    """Return outcome, next, and opening section-length instructions for a pacing tier."""
-    low = str(pacing or "balanced").strip().lower()
-    mapped = _PACING_ALIASES.get(low, low)
-    spec = _SECTION_PACING_INSTRUCTIONS.get(mapped, _SECTION_PACING_INSTRUCTIONS["balanced"])
-    return dict(spec)
-
+__all__ = [
+    "VALID_STATS",
+    "STAT_ORDER",
+    "STAT_EFFECTS_TEXT",
+    "SYSTEM_PROMPT",
+    "VALID_NARRATIVE_STYLES",
+    "VALID_NARRATIVE_PACINGS",
+    "VALID_DIALOGUE_MODES",
+    "STYLE_ALIASES",
+    "PACING_ALIASES",
+    "DIALOGUE_ALIASES",
+    "_STYLE_ALIASES",
+    "_PACING_ALIASES",
+    "_DIALOGUE_ALIASES",
+    "CANON_PERSISTENCE_SHIELD",
+    "OPENING_CANON_PERSISTENCE_SHIELD",
+    "VERBOSITY_INSTRUCTIONS",
+    "NARRATIVE_PACING_INSTRUCTIONS",
+    "OPENING_PACING_INSTRUCTIONS",
+    "PACING_CHOICE_INSTRUCTIONS",
+    "OPENING_CHOICE_INSTRUCTIONS",
+    "DIALOGUE_INSTRUCTIONS",
+    "_SECTION_PACING_INSTRUCTIONS",
+    "resolve_style_and_pacing",
+    "get_section_pacing_instructions",
+    "build_role_separation_rules",
+    "build_active_dialogue_mode_directive",
+    "build_style_block",
+    "build_examine_style_directive",
+    "get_narrative_requirements",
+    "build_narration_quota_anchor",
+]
 

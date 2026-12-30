@@ -17,6 +17,8 @@ from .constants import (
 )
 
 _HIGH_CRIT_MULTIPLIER: float = 2.0
+_PYRRHIC_MIN_CHANCE: int = 25
+_PYRRHIC_WINDOW_PCT: int = 15
 _BLUFF_CATEGORIES: frozenset[str] = frozenset({"bluff", "lie", "dodge", "deceive"})
 
 
@@ -55,14 +57,16 @@ def _compute_crit_slivers(
     luck: int = 3,
     *,
     check_mode: str = "off",
+    allow_pyrrhic: bool = False,
     zero_crit_fail_at_50: bool = False,
 ) -> tuple[float, float]:
     """Pure Layer-2 equivalent of `skill_check.compute_effective_crit_slivers`."""
-    if check_mode in ("always_success", "always_fail"):
+    eff_mode = "off" if (check_mode == "always_pyrrhic_success" and not allow_pyrrhic) else check_mode
+    if eff_mode in ("always_success", "always_fail", "always_pyrrhic_success"):
         return 0.0, 0.0
-    if check_mode == "always_crit_success":
+    if eff_mode == "always_crit_success":
         return 100.0, 0.0
-    if check_mode == "always_crit_fail":
+    if eff_mode == "always_crit_fail":
         return 0.0, 100.0
 
     chance_int = max(0, min(100, _safe_int(chance, 0)))
@@ -170,6 +174,7 @@ def evaluate_choice_odds(
     luck_override: int | None = None,
     edge_hint: str | None = None,
     zero_crit_fail_at_50: bool = False,
+    allow_pyrrhic: bool = False,
 ) -> dict[str, Any]:
     """Evaluate canonical choice check odds, crit slivers, and breakdown metadata."""
     raw_stat = str(choice.get("stat") or "STR").strip().upper()
@@ -205,16 +210,18 @@ def evaluate_choice_odds(
         bonuses_list.append({"source": "attribute_edge", "delta": edge_val})
     effective_stat = max(1, eff_stat_pre + edge_val)
 
-    if check_mode in ("always_success", "always_crit_success"):
+    eff_mode = "off" if (check_mode == "always_pyrrhic_success" and not allow_pyrrhic) else check_mode
+
+    if eff_mode in ("always_success", "always_crit_success"):
         chance = 100
-    elif check_mode in ("always_fail", "always_crit_fail"):
+    elif eff_mode in ("always_fail", "always_crit_fail"):
         chance = 0
     elif is_hit_chance:
         chance = int(hit_override if hit_override is not None else 100)
     elif is_stealth:
         chance = max(0, min(100, _safe_int(stealth_pct, 0)))
     else:
-        chance = compute_difference_chance(effective_stat, requirement, check_mode=check_mode)
+        chance = compute_difference_chance(effective_stat, requirement, check_mode=eff_mode)
         sb_pct = _safe_int(status_bonus_pct, 0)
         if sb_pct != 0 and requirement > 0:
             chance = max(0, min(100, chance + sb_pct))
@@ -229,9 +236,20 @@ def evaluate_choice_odds(
     crit_success_pct, crit_fail_pct = _compute_crit_slivers(
         chance,
         eff_luck,
-        check_mode=check_mode,
+        check_mode=eff_mode,
+        allow_pyrrhic=allow_pyrrhic,
         zero_crit_fail_at_50=bool(zero_crit_fail_at_50),
     )
+    if eff_mode == "always_pyrrhic_success":
+        pyrrhic_pct = 100.0
+    elif eff_mode in ("always_success", "always_crit_success", "always_fail", "always_crit_fail"):
+        pyrrhic_pct = 0.0
+    elif allow_pyrrhic and _PYRRHIC_MIN_CHANCE <= chance < 100:
+        pyrrhic_span = min(_PYRRHIC_WINDOW_PCT, 100 - chance)
+        band = max(0.0, 100.0 - crit_success_pct - crit_fail_pct)
+        pyrrhic_pct = band * (pyrrhic_span / 100.0)
+    else:
+        pyrrhic_pct = 0.0
     resolved_hint = edge_hint if edge_hint is not None else compute_opposed_edge_hint(effective_stat, requirement)
 
     return {
@@ -243,6 +261,7 @@ def evaluate_choice_odds(
         "bonuses": bonuses_list,
         "crit_success_pct": round(float(crit_success_pct), 1),
         "crit_fail_pct": round(float(crit_fail_pct), 1),
+        "pyrrhic_pct": round(float(pyrrhic_pct), 1),
         "is_stealth": bool(is_stealth),
         "stealth_pct": int(stealth_pct) if is_stealth and stealth_pct is not None else None,
         "is_hit_chance": bool(is_hit_chance),

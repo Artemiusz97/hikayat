@@ -26,6 +26,12 @@ from mechanics.world.waypoints.choices import get_active_companion_for_waypoint
 from mechanics.world.events.engine import spawn_quest_world_scar
 
 
+def _is_pyrrhic_tier(tier: str) -> bool:
+    """Return True when `tier` represents a Pyrrhic / partial success."""
+    norm = str(tier or "").strip().lower().replace("-", "_").replace(" ", "_")
+    return norm in ("partial_success", "pyrrhic_success", "mixed_success")
+
+
 def _normalize_target_key(waypoint_or_lead: Dict[str, Any]) -> str:
     if str(waypoint_or_lead.get("_matched_clue_source_id") or ""):
         return str(waypoint_or_lead.get("_matched_clue_source_id") or "").strip().lower()
@@ -406,6 +412,26 @@ def resolve_quest_approach_failure(
     from game_engine.quests.quest_engine import apply_quest_failure_consequences
 
     qid = str(quest.get("quest_id") or "")
+    if _is_pyrrhic_tier(check_result_tier):
+        dossier_p = db.get_quest_dossier(session_id, qid) if qid else None
+        q_fresh_p = db.get_quest_by_id(session_id, qid) or quest
+        cur_alert_p = int((dossier_p or {}).get("alert_level") or 0)
+        max_alert_p = max(2, int((dossier_p or {}).get("max_alert") or 4))
+        return {
+            "status": "pyrrhic_success",
+            "failed": False,
+            "stage_advanced": False,
+            "strikes": int(q_fresh_p.get("strikes") or 0),
+            "max_strikes": max_alert_p if dossier_p else int(q_fresh_p.get("max_strikes") or 2),
+            "alert_level": cur_alert_p,
+            "max_alert": max_alert_p,
+            "burned_approach": None,
+            "directive": (
+                f"[PYRRHIC QUEST ADVANCE]: '{q_fresh_p.get('title') or qid}' progressed at a cost "
+                "without burning the approach or raising quest alert."
+            ),
+        }
+
     sub_obj_id = waypoint.get("sub_obj_id")
     stage_idx = int(waypoint.get("stage_index", 1) or 1)
     dossier = db.get_quest_dossier(session_id, qid) if qid else None
@@ -1224,6 +1250,9 @@ def resolve_quest_optional_objective(
       triggers **Eleventh-Hour Double-Cross** (`-25` betrayed faction Rep + ambush) if opposing `aid` was already claimed;
       locks out ONLY when physically impossible (`status == 'locked_out'`).
     """
+    if _is_pyrrhic_tier(check_result_tier):
+        succeeded = True
+
     dossier = db.get_quest_dossier(session_id, quest_id)
     q_row = db.get_quest_by_id(session_id, quest_id)
     if not dossier or not q_row:
@@ -1702,6 +1731,7 @@ def evaluate_nonlinear_leads_and_climax_gate(
     rush_climax: bool = False,
     user_id: Optional[int] = None,
     turn_number: Optional[int] = None,
+    check_result_tier: str = "success",
 ) -> Dict[str, Any]:
     """
     Non-Linear Lead / Optional Graph & Climax Sequence-Break Evaluator (Decisions 7 & 9):
@@ -1711,6 +1741,10 @@ def evaluate_nonlinear_leads_and_climax_gate(
     - Open-gate climaxes (`gate_type == 'open'`) can be rushed directly on Turn 1.
     - Secret-gate climaxes (`gate_type == 'secret'`) block direct rush until a discovery optional or Caseboard deduction unlocks it.
     """
+    if _is_pyrrhic_tier(check_result_tier):
+        succeeded = True
+    eff_tier_str = "partial_success" if _is_pyrrhic_tier(check_result_tier) else ("success" if succeeded else (str(check_result_tier or "").strip() or "failure"))
+
     dossier = db.get_quest_dossier(session_id, quest_id)
     if not dossier:
         return {"success": False, "reason": "Quest dossier not found."}
@@ -1895,7 +1929,7 @@ def evaluate_nonlinear_leads_and_climax_gate(
             sub_obj_id=lead.get("sub_obj_id"),
             approach=approach,
             succeeded=succeeded,
-            check_result_tier="success" if succeeded else "failure",
+            check_result_tier=eff_tier_str,
             user_id=user_id,
             turn_number=eff_turn,
         )
@@ -1926,7 +1960,7 @@ def evaluate_nonlinear_leads_and_climax_gate(
             quest=q_row,
             waypoint={"lead_id": lead.get("lead_id"), "stage_index": 2, "target_npc": lead.get("target_npc"), "stage_label": lead.get("title")},
             approach=norm_appr,
-            check_result_tier="failure",
+            check_result_tier=eff_tier_str,
             party_user_ids=[int(user_id)] if user_id else [],
             session=sess,
             turn_number=eff_turn,

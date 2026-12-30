@@ -12,6 +12,10 @@ from mechanics.characters.persona import *
 from mechanics.characters.persona.actor_card import *
 from mechanics.intimacy import *
 from mechanics.social.relationships.relationships_engine import safe_get_contacts
+from game_engine.prompts.narration_contract import (
+    build_active_dialogue_mode_directive,
+    resolve_style_and_pacing,
+)
 import game_engine
 
 def _compute_dialogue_intent(session: dict, actions: list) -> tuple[list[str], bool]:
@@ -1245,13 +1249,10 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
             try:
                 from mechanics.social.conversation.conversation_choices import (
                     resolve_partner_conversation_profile,
-                    get_partner_conversation_budget_state,
                 )
                 from mechanics.social.conversation.band_fallbacks import _recent_action_labels_lower
                 _lead_prof = resolve_partner_conversation_profile(session, new_partners[0], party=party)
-                _b_state = get_partner_conversation_budget_state(session, _lead_prof)
                 _asked = _recent_action_labels_lower(session, limit=12, actions=actions, partner_name=new_partners[0])
-                _rem_b = int(_b_state.get("remaining_budget", 3))
                 _ledger_lines = []
                 if _asked:
                     _asked_fmt = "; ".join(f"'{x}'" for x in _asked[:8])
@@ -1261,10 +1262,6 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                 if _lead_prof.get("is_private_meetup"):
                     _ledger_lines.append(
                         f"  * PRIVATE MEETUP / DATE FOCUS: Prioritize personal getting-to-know-you questions, venue small talk, warm compliments, lighthearted jokes, and natural chemistry over generic work/agency rumors."
-                    )
-                if _rem_b <= 1:
-                    _ledger_lines.append(
-                        f"  * [NATURAL CONVERSATION PAUSE]: Small-talk budget is nearly exhausted ({_rem_b} exchange left). Have {new_partners[0]} answer warmly/naturally while subtly signaling a natural pause (glancing at their duties, watch, or surroundings) so the player feels comfortable wrapping up the conversation."
                     )
                 if _ledger_lines:
                     _dynamic_ledger_section = "- [DYNAMIC CONVERSATION LEDGER & PACING]:\n" + "\n".join(_ledger_lines) + "\n"
@@ -1374,7 +1371,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                 _last_narr_txt = ""
                 if _hist_list and isinstance(_hist_list[-1], dict):
                     _last_narr_txt = str(_hist_list[-1].get("next_narrative") or _hist_list[-1].get("narrative") or "")
-                _seed_count = 3 if (active_bounty_contact or is_quest_interrogation) and not has_phone_meetup else 5
+                _seed_count = 3 if (active_bounty_contact or is_quest_interrogation) and not has_phone_meetup else 4
                 _dealt = _social_deck.deal_social_deck_seeds(
                     session=session,
                     partners=new_partners,
@@ -1407,31 +1404,12 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
             except Exception:
                 _partner_mood_section = ""
 
-        from game_engine.prompts.system_prompts import resolve_style_and_pacing
-        _, _, _eff_dlg_mode = resolve_style_and_pacing(session)
-        if _eff_dlg_mode == "off":
-            _two_way_conv_directive = (
-                f"- 🔇 DIALOGUE MODE = OFF: Zero spoken quotes for player or {partner_str}; convey interaction purely in third-person prose.\n"
-            )
-        elif _eff_dlg_mode == "minimal":
-            _two_way_conv_directive = (
-                f"- 💬 DIALOGUE MODE = MINIMAL: At most 1–2 brief spoken quotes total; no extended back-and-forth exchanges.\n"
-            )
-        elif _eff_dlg_mode == "script":
-            _two_way_conv_directive = (
-                f"- 🎬 STAGE SCRIPT DIALOGUE DIRECTIVE: Drive the scene via two-way dialogue between player and {partner_str} "
-                f"formatted `**Name** *(action or tone)*: \"Quote\"` (3–5 exchanges).\n"
-            )
-        elif _eff_dlg_mode == "rich":
-            _two_way_conv_directive = (
-                f"- 🎭 RICH NOVEL DIALOGUE DIRECTIVE: Drive the scene via expressive two-way banter between BOTH player and {partner_str} "
-                f"(3–5 quoted exchanges woven into novel prose; no `**Name**:` script prefixes).\n"
-            )
-        else:
-            _two_way_conv_directive = (
-                f"- ⚡ TWO-WAY CONVERSATION DIRECTIVE: Write BOTH the player character and {partner_str} speaking aloud in direct quotes "
-                f"(at least 2–3 back-and-forth turns; never summarize player speech while voicing only {partner_str}).\n"
-            )
+        _, _eff_pacing, _eff_dlg_mode = resolve_style_and_pacing(session)
+        _two_way_conv_directive = build_active_dialogue_mode_directive(
+            _eff_dlg_mode,
+            _eff_pacing,
+            partner_str,
+        )
 
         if active_bounty_contact and not has_phone_meetup:
             pn_name, bnt_q, bnt_wp = active_bounty_contact

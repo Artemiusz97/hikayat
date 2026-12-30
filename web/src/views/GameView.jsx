@@ -964,6 +964,8 @@ const GameView = ({
           playSfx('checkCritFail', { eventId: `check:${turnSig}` });
         } else if (theme.key === 'fail') {
           playSfx('checkFail', { eventId: `check:${turnSig}` });
+        } else if (theme.key === 'partial_success') {
+          playSfx('checkPyrrhicSuccess', { eventId: `check:${turnSig}` });
         } else if (theme.key === 'success') {
           playSfx('checkSuccess', { eventId: `check:${turnSig}` });
         }

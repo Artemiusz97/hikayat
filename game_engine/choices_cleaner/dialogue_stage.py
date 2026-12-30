@@ -1266,6 +1266,7 @@ def _filter_and_enrich_dialogue_choices(
                                     "intent": "party_recruit",
                                     "target_npc": p_name,
                                     "_server_stamped": True,
+                                    "_anomalous_approved_recruit": True,
                                     "is_fallback": False,
                                 }
                                 if (
