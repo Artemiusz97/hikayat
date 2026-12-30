@@ -718,7 +718,10 @@ def _eval_nearby_shop_summary(
     if not mtypes:
         mtypes = [str(s["type"]).strip() for s in get_available_merchant_types_for_location(full_loc, scen_key=scen_key, node=cand) if isinstance(s, Mapping) and s.get("type")]
     first = MERCHANT_ARCHETYPES.get(mtypes[0] if mtypes else "general_merchant") or {}
-    base = {"node_id": cid, "name": cname, "specialty_label": str(first.get("title") or "General Shop"), "emoji": str(first.get("emoji") or "🛍️")}
+    base = {
+        "node_id": cid, "name": cname, "specialty_label": str(first.get("title") or "General Shop"),
+        "emoji": str(first.get("emoji") or "🛍️"), "merchant_types": list(mtypes),
+    }
     if is_spirit or is_kiosk:
         return {**base, "is_open": True, "status_label": "Open", "hours_summary": "Open 24h"}
     if cand_staff:

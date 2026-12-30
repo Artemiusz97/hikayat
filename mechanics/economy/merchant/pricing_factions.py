@@ -48,7 +48,7 @@ _CRAFT_BUYER_GROUPS: tuple[tuple[str, frozenset[str], frozenset[str], tuple[str,
         "en": "Clothier / Boutique pays +20%", "pl": "Krawiec / Butik płaci +20%", "ms": "Butik Pakaian bayar +20%",
         "de": "Schneider / Boutique zahlt +20%", "zh": "服饰店收购价 +20%",
     }),
-    ("gifts", frozenset({"accessory", "gift", "novelty"}), _SPECIALIST_GIFT_ARCHETYPES, ("accessor", "gift", "curio", "bijoux", "mask", "market"), {
+    ("gifts", frozenset({"accessory", "gift", "novelty"}), _SPECIALIST_GIFT_ARCHETYPES, ("accessor", "gift", "curio", "bijoux", "mask", "trinket", "souvenir"), {
         "en": "Gift / Curio Shop pays +20%", "pl": "Sklep z prezentami / osobliwościami płaci +20%", "ms": "Kedai Cenderahati / Kurio bayar +20%",
         "de": "Geschenk- / Kuriositätenladen zahlt +20%", "zh": "礼品/奇物店收购价 +20%",
     }),
@@ -108,16 +108,20 @@ def _is_enchanted_or_relic_item(item: Mapping[str, Any]) -> bool:
 
 
 def _is_unpurified_cursed_relic(item: Mapping[str, Any]) -> bool:
-    from mechanics.items.equipment import parse_equipment_metadata
+    from mechanics.items.envelope import extract_item_envelope
 
-    meta = parse_equipment_metadata(dict(item)) or {}
-    if not meta and isinstance(item.get("metadata"), Mapping):
-        meta = dict(item["metadata"])
+    meta = extract_item_envelope(
+        item,
+        prefixes=("[ITEM_JSON]", "[GEAR_JSON]", "[SPELLBOOK_JSON]"),
+        merge_effect_and_metadata=True,
+        normalize=False,
+    )
     has_top_flag = "is_cursed_relic" in item and item["is_cursed_relic"] is not None
     is_cursed_flag = bool(item["is_cursed_relic"]) if has_top_flag else bool(meta.get("is_cursed_relic"))
+    is_purified = bool(item.get("is_purified_relic") or meta.get("is_purified_relic"))
     top_drawback = bool(item.get("cursed_drawback") or item.get("anomalous_curse"))
     meta_drawback = bool(meta.get("cursed_drawback") or meta.get("anomalous_curse"))
-    if item.get("is_purified_relic") and not is_cursed_flag and not top_drawback:
+    if is_purified and not is_cursed_flag and not top_drawback:
         return False
     return is_cursed_flag or top_drawback or meta_drawback
 
@@ -182,7 +186,12 @@ def resolve_best_buyer_hint(
     for shop in nearby_shops or ():
         if not isinstance(shop, Mapping):
             continue
-        if not shop.get("is_open") or shop.get("is_hidden") or shop.get("discovered") is False:
+        if (
+            not shop.get("is_open")
+            or shop.get("is_hidden") in (1, True)
+            or shop.get("is_discovered") in (0, False)
+            or shop.get("discovered") is False
+        ):
             continue
         shop_name = str(shop.get("name") or "").strip()
         if not shop_name:
@@ -211,7 +220,11 @@ def resolve_pyrrhic_haggle(
     rng: Any = None,
     lang: str = "en",
 ) -> Dict[str, Any]:
-    """Run the 5-tier Pyrrhic fail-forward haggle check via `skill_check.resolve_check`."""
+    """Run the 5-tier Pyrrhic fail-forward haggle check via `skill_check.resolve_check`.
+
+    `rng` is strictly for single-threaded deterministic test injection only; production
+    callers must pass `rng=None` so no lock or mutation of `skill_check.random` occurs.
+    """
     from mechanics.attributes import evaluate_attribute_passives
     from mechanics.combat.attributes import compute_effective_special_modifiers
     from mechanics.system import skill_check
@@ -263,7 +276,9 @@ def resolve_pyrrhic_haggle(
         )
 
     check: Any = None
-    if rng is not None:
+    if rng is None:
+        check = _run_check()
+    else:
         with _HAGGLE_RNG_LOCK:
             prev_random = skill_check.random
             skill_check.random = rng
@@ -271,8 +286,6 @@ def resolve_pyrrhic_haggle(
                 check = _run_check()
             finally:
                 skill_check.random = prev_random
-    else:
-        check = _run_check()
 
     new_attempts = attempts + 1
     tier = str(check.tier or "fail").lower()
@@ -1293,22 +1306,14 @@ def compute_shop_item_pricing_detail(
                 [("charisma", cha_discount_pct or 0), ("haggle", haggle_discount_pct), ("loyalty", loyalty_discount_pct)],
                 40,
             )
-            final_p = max(hard_floor, discounted_price(base_price, step3_disc))
-            applied_pct = max(0, int(round((1.0 - (final_p / base_price)) * 100))) if final_p < base_price else 0
-            return {
-                "final_price": final_p,
-                "applied_discount_pct": applied_pct,
-                "discount_breakdown": step3_bd,
-                "delivery_markup_pct": 0,
-                "is_protected_price": final_p == base_price,
-            }
-        final_p = max(hard_floor, discounted_price(base_price, safe_disc))
+        else:
+            step3_disc, step3_bd = _cap_discount_breakdown([("discount", safe_disc)], 40)
+        final_p = max(hard_floor, discounted_price(base_price, step3_disc))
         applied_pct = max(0, int(round((1.0 - (final_p / base_price)) * 100))) if final_p < base_price else 0
-        breakdown = [{"source": "discount", "pct": applied_pct}] if applied_pct > 0 else []
         return {
             "final_price": final_p,
             "applied_discount_pct": applied_pct,
-            "discount_breakdown": breakdown,
+            "discount_breakdown": step3_bd,
             "delivery_markup_pct": 0,
             "is_protected_price": final_p == base_price,
         }
