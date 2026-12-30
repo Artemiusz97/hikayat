@@ -2105,6 +2105,9 @@ def pin_dialogue_exit_last(
                     else build_pinned_leave_choice(clean_partners, protocol=protocol, language=language)
                 )
             continue
+        if bool(c.get("_accept_active_bid") or c.get("accept_active_bid")):
+            body.append(c)
+            continue
         if _is_pre_exit_utility_choice(c):
             utilities.append(c)
         else:
