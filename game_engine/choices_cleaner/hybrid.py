@@ -1081,7 +1081,7 @@ def _build_hybrid_turn_choices_impl(
         merged_choices = pin_dialogue_exit_last(
             merged_choices,
             new_partners,
-            max_total=12,
+            max_total=8,
         )
 
     merged_choices = order_choices_canonically(

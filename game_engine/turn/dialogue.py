@@ -1249,13 +1249,10 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
             try:
                 from mechanics.social.conversation.conversation_choices import (
                     resolve_partner_conversation_profile,
-                    get_partner_conversation_budget_state,
                 )
                 from mechanics.social.conversation.band_fallbacks import _recent_action_labels_lower
                 _lead_prof = resolve_partner_conversation_profile(session, new_partners[0], party=party)
-                _b_state = get_partner_conversation_budget_state(session, _lead_prof)
                 _asked = _recent_action_labels_lower(session, limit=12, actions=actions, partner_name=new_partners[0])
-                _rem_b = int(_b_state.get("remaining_budget", 3))
                 _ledger_lines = []
                 if _asked:
                     _asked_fmt = "; ".join(f"'{x}'" for x in _asked[:8])
@@ -1265,10 +1262,6 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                 if _lead_prof.get("is_private_meetup"):
                     _ledger_lines.append(
                         f"  * PRIVATE MEETUP / DATE FOCUS: Prioritize personal getting-to-know-you questions, venue small talk, warm compliments, lighthearted jokes, and natural chemistry over generic work/agency rumors."
-                    )
-                if _rem_b <= 1:
-                    _ledger_lines.append(
-                        f"  * [NATURAL CONVERSATION PAUSE]: Small-talk budget is nearly exhausted ({_rem_b} exchange left). Have {new_partners[0]} answer warmly/naturally while subtly signaling a natural pause (glancing at their duties, watch, or surroundings) so the player feels comfortable wrapping up the conversation."
                     )
                 if _ledger_lines:
                     _dynamic_ledger_section = "- [DYNAMIC CONVERSATION LEDGER & PACING]:\n" + "\n".join(_ledger_lines) + "\n"
@@ -1378,7 +1371,7 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                 _last_narr_txt = ""
                 if _hist_list and isinstance(_hist_list[-1], dict):
                     _last_narr_txt = str(_hist_list[-1].get("next_narrative") or _hist_list[-1].get("narrative") or "")
-                _seed_count = 3 if (active_bounty_contact or is_quest_interrogation) and not has_phone_meetup else 5
+                _seed_count = 3 if (active_bounty_contact or is_quest_interrogation) and not has_phone_meetup else 4
                 _dealt = _social_deck.deal_social_deck_seeds(
                     session=session,
                     partners=new_partners,

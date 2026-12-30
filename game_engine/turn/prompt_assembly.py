@@ -1255,7 +1255,7 @@ async def assemble_and_call_turn_llm(
                                     partners=active_p,
                                     party=party,
                                     current_npcs=session.get("pre_turn_stage_npcs") or session.get("current_npcs") or [],
-                                    desired_count=5,
+                                    desired_count=4,
                                 )
                             except Exception:
                                 _kept_seeds = []

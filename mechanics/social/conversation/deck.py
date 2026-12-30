@@ -1252,11 +1252,11 @@ def deal_social_deck_seeds(
     partners: list[str],
     party: list[tuple[dict[str, Any], list[Any]]] | None = None,
     current_npcs: list[dict[str, Any]] | None = None,
-    desired_count: int = 6,
+    desired_count: int = 4,
     last_narrative: str = "",
     protocol: Any = None,
 ) -> list[dict[str, Any]]:
-    """Deterministically deals 5-7 varied contextual social topic seeds across 4 context layers."""
+    """Deterministically deals 3-4 varied contextual social topic seeds across 4 context layers."""
     if not isinstance(session, dict) or not partners:
         return []
     if is_session_in_erotic_dialogue(session):
@@ -1545,10 +1545,10 @@ def deal_social_deck_seeds(
                 scenario=scen_key,
                 apply_opposed=True,
             )
-            for s in (hostile_cta + bold_seeds)[:max(4, min(6, int(desired_count or 5)))]
+            for s in (hostile_cta + bold_seeds)[:max(3, min(4, int(desired_count or 4)))]
         ]
 
-    target_count = max(4, min(7, int(desired_count or 6)))
+    target_count = max(3, min(4, int(desired_count or 4)))
 
     # Deterministic per-turn rotation hash so conversations never deal the exact same subtopics in the same order
     rot_hash = int(

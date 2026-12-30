@@ -2193,7 +2193,7 @@ async def run_post_turn_phase(
                         hybrid_choices = pin_dialogue_exit_last(
                             hybrid_choices,
                             cur_partners,
-                            max_total=12,
+                            max_total=8,
                         )
                     except Exception as _pin_err:
                         log.warning("Failed pinning dialogue exit choice: %s", _pin_err)

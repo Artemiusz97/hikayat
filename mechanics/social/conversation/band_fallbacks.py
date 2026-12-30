@@ -1053,7 +1053,7 @@ def build_s0_s2_romantic_ladder_choices(
     lead_char: Optional[Dict[str, Any]] = None,
     allows_flirt: bool = True,
 ) -> List[Dict[str, Any]]:
-    """Assembles 4-6 context-adaptive Band 2 slots for S0 romantic bids and S1-S2 scenes."""
+    """Assembles 3-4 (up to 5 elastic) context-adaptive Band 2 slots for S0 romantic bids and S1-S2 scenes."""
     flow_stage = str(pace_ctx.get("stage") or "S0").strip().upper()
     active_bid = pace_ctx.get("active_bid") if isinstance(pace_ctx.get("active_bid"), dict) else None
     romantic_engaged = bool(pace_ctx.get("romantic_engaged"))
@@ -1068,8 +1068,8 @@ def build_s0_s2_romantic_ladder_choices(
     subj = pron["subj"]
     poss = pron["poss"]
     want_verb = pron["wants_want"]
-    eff_max = max(1, min(6, int(desired_max_b2 or 6)))
-    eff_min = max(1, min(eff_max, int(desired_min_b2 or 4)))
+    eff_max = max(1, min(5, int(desired_max_b2 or 4)))
+    eff_min = max(1, min(eff_max, int(desired_min_b2 or 3)))
 
     # Slot 1: Direct response to active NPC bid (FREE when consented / S0-S2), else current_want
     slot1: Optional[Dict[str, Any]] = None

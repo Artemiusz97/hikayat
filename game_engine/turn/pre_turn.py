@@ -6115,7 +6115,7 @@ def _run_pre_turn_phase_impl(
                                 partners=_active_p,
                                 party=party,
                                 current_npcs=session.get("pre_turn_stage_npcs") or session.get("current_npcs") or [],
-                                desired_count=5,
+                                desired_count=4,
                             )
                         except Exception:
                             _kept_seeds = []
