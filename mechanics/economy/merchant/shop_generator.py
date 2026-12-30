@@ -526,15 +526,6 @@ async def generate_merchant_shop(
         if injected:
             stock = injected + stock
 
-    stock = deduplicate_shop_names(stock, scen_key)
-    if annotate:
-        stock = annotate_shop_stock(
-            stock, char=lead_char, equipped_items=[], shop_ctx={**shop_ctx, "festival_discount_multiplier": fest_discount_mult},
-            discount_pct=0, loyalty_disc_pct=0, haggle_disc_pct=0, patronage_rank=0,
-            learned_spell_ids=learned_spell_ids, is_phone_shop=is_phone_like, store_mode=effective_store_mode,
-            scen_key=scen_key, session_id=int(session.get("id") or 0), node_id=eff_nid, vendor_key=vendor_key, restock_day=int(cal_shop_ctx["day"]),
-        )
-
     intro_text = str(result.get("intro_narrative") or f"{merchant_name or arch_title} welcomes you into the shop.")
     is_friend_disc, friend_mult = False, 1.0
     if active_hs_clerk:
@@ -544,6 +535,16 @@ async def generate_merchant_shop(
         if active_hs_clerk.get("pricing_badge"):
             note = f"{merchant_name} spots you from behind the counter with a warm grin and quietly rings you up with a friend hookup."
             intro_text = f"{note} {intro_text}".strip() if merchant_name.lower() not in intro_text.lower() else f"{intro_text.rstrip()} {note}".strip()
+
+    stock = deduplicate_shop_names(stock, scen_key)
+    if annotate:
+        stock = annotate_shop_stock(
+            stock, char=lead_char, equipped_items=[],
+            shop_ctx={**shop_ctx, "festival_discount_multiplier": fest_discount_mult, "friend_clerk_multiplier": friend_mult},
+            discount_pct=0, loyalty_disc_pct=0, haggle_disc_pct=0, patronage_rank=0,
+            learned_spell_ids=learned_spell_ids, is_phone_shop=is_phone_like, store_mode=effective_store_mode,
+            scen_key=scen_key, session_id=int(session.get("id") or 0), node_id=eff_nid, vendor_key=vendor_key, restock_day=int(cal_shop_ctx["day"]),
+        )
 
     out_shop: dict[str, Any] = {
         "intro_narrative": intro_text, "stock": stock, "rumors": [],

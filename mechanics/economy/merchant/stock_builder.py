@@ -28,7 +28,6 @@ from mechanics.system.text_bounds import (
 
 from .pricing_factions import (
     calculate_balanced_price,
-    compute_charisma_discount,
     compute_shop_item_pricing_detail,
 )
 from .shelves import _is_disallowed_spellbook_stock
@@ -133,6 +132,7 @@ def annotate_shop_stock(
     loyalty_disc_pct: int,
     haggle_disc_pct: int,
     patronage_rank: int,
+    cha_disc_pct: int | None = None,
     learned_spell_ids: AbstractSet[str] = frozenset(),
     is_phone_shop: bool = False,
     store_mode: str = "",
@@ -142,7 +142,21 @@ def annotate_shop_stock(
     vendor_key: str = "",
     restock_day: int = 1,
 ) -> list[dict[str, Any]]:
-    """Stamp canonical Spec §2.4 envelope fields onto raw shop stock entries."""
+    """Stamp canonical Spec §2.4 envelope fields onto raw shop stock entries.
+
+    Discount contract:
+    - If `cha_disc_pct` is explicitly provided (not `None`), components are stacked as
+      `cha_disc_pct + haggle_disc_pct + loyalty_disc_pct` (capped at 40%).
+    - If `cha_disc_pct` is `None`, `discount_pct` is treated as the bundled total discount:
+      - When `shop_ctx.get("student_discount_applied")` is truthy, `cha_discount_pct=None`
+        is passed straight through to `compute_shop_item_pricing_detail()` so `school_mart`'s
+        `-20%` student discount is never double-counted.
+      - When both `haggle_disc_pct` and `loyalty_disc_pct` are `0`, `discount_pct` is passed
+        straight through (so `0` means `0%`; Charisma is never silently inferred from `char`).
+      - When `haggle_disc_pct` or `loyalty_disc_pct` is non-zero, the Charisma remainder is
+        derived as `max(0, discount_pct - haggle_disc_pct - loyalty_disc_pct)` (again without
+        silently inferring Charisma from `char`).
+    """
     eff_sid = int(session_id or shop_ctx.get("session_id") or 0)
     eff_nid = str(node_id or shop_ctx.get("node_id") or "")
     eff_vk = str(vendor_key or shop_ctx.get("vendor_key") or "")
@@ -160,12 +174,26 @@ def annotate_shop_stock(
     safe_haggle = max(0, int(haggle_disc_pct or 0))
     safe_loyalty = max(0, int(loyalty_disc_pct or 0))
     safe_disc = max(0, int(discount_pct or 0))
-    if safe_haggle or safe_loyalty:
+    student_bundled = bool(pricing_ctx.get("student_discount_applied"))
+    cha_disc: int | None
+    if cha_disc_pct is not None:
+        cha_disc = max(0, int(cha_disc_pct))
+        eff_haggle = safe_haggle
+        eff_loyalty = safe_loyalty
+    elif student_bundled:
+        cha_disc = None
+        eff_haggle = 0
+        eff_loyalty = 0
+    elif safe_haggle or safe_loyalty:
         cha_disc = max(0, safe_disc - safe_haggle - safe_loyalty)
-        if safe_disc == 0 and isinstance(char, Mapping):
-            cha_disc = compute_charisma_discount(char, None, equipped_items=equipped_items)
+        eff_haggle = safe_haggle
+        eff_loyalty = safe_loyalty
     else:
-        cha_disc = safe_disc
+        cha_disc = None
+        eff_haggle = 0
+        eff_loyalty = 0
+
+    del char  # kept in signature for caller compatibility; discounts are explicit or bundled
 
     learned_set = {str(s).strip() for s in (learned_spell_ids or ()) if str(s or "").strip()}
     rank_val = max(0, int(patronage_rank or 0))
@@ -227,8 +255,8 @@ def annotate_shop_stock(
             shop_ctx=pricing_ctx,
             discount_pct=safe_disc,
             cha_discount_pct=cha_disc,
-            haggle_discount_pct=safe_haggle,
-            loyalty_discount_pct=safe_loyalty,
+            haggle_discount_pct=eff_haggle,
+            loyalty_discount_pct=eff_loyalty,
         )
 
         itype_low = str(item.get("item_type") or meta.get("item_type") or "").strip().lower()

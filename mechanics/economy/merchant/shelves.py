@@ -8,6 +8,7 @@ Does not belong here: SQLite persistence (`db/`), HTTP handlers (`api/`), or LLM
 from __future__ import annotations
 
 import random
+import re
 from typing import AbstractSet, Any, Dict, Mapping, Optional, Sequence
 
 from content import scenario_data
@@ -121,6 +122,22 @@ _NON_COMBAT_DISALLOWED_TYPES: frozenset[str] = frozenset({
 _SEVERE_WEATHER_COLD = frozenset({"blizzard", "heavy_snow", "light_snow", "snow", "frost", "cold_snap", "freezing"})
 _SEVERE_WEATHER_RAIN = frozenset({"heavy_rain", "thunderstorm", "storm", "light_rain", "rain", "monsoon", "typhoon"})
 _SEVERE_WEATHER_HEAT = frozenset({"heatwave", "scorching", "drought", "extreme_heat"})
+_WEATHER_COLD_RE = re.compile(r"\b(?:parka|winter|coat|overcoat|greatcoat|scarf|warming|insulated|sweater|muffler|thermal)\b")
+_WEATHER_RAIN_RE = re.compile(r"\b(?:umbrella|raincoat|poncho|waterproof|rainproof|stormproof|towel|galoshes)\b")
+_WEATHER_HEAT_RE = re.compile(
+    r"\b(?:chilled|iced|parasol|sun\s*hat|cooling|breathable|linen|cold\s+(?:brew|tea|drink|pack|soda|water|coffee|juice|towel|lemonade))\b"
+)
+_WEATHER_COMBAT_EXCLUDED_TYPES: frozenset[str] = frozenset({
+    "weapon", "main weapon", "off-hand weapon", "spellbook", "coating", "throwable", "tactical",
+})
+_WEATHER_COMBAT_GEAR_TYPES: frozenset[str] = frozenset({
+    "armor", "shield", "head", "headwear", "face", "facewear", "eyewear", "mask", "gloves", "shoes",
+})
+_NON_WEAPON_SPECIALISTS: frozenset[str] = frozenset({
+    "gift_merchant", "accessories_merchant", "convenience_merchant",
+    "night_market_merchant", "school_merchant", "adult_store_merchant",
+    "magic_merchant", "festival_stall", "student_merchant", "club_merchant",
+})
 
 _POTION_RECOVERY_POOL: tuple[str, ...] = (
     "burst_heal", "burst_mana", "rejuvenation_draught",
@@ -566,35 +583,56 @@ def _passes_safety_gates(item: Mapping[str, Any], *, allow_nsfw: bool, is_child:
 def _item_matches_weather(item: Mapping[str, Any], weather_kind: str) -> bool:
     meta = item.get("metadata") if isinstance(item.get("metadata"), Mapping) else {}
     itype_low = str(item.get("item_type") or meta.get("item_type") or "").strip().lower()
-    if itype_low in ("weapon", "main weapon", "off-hand weapon", "spellbook"):
-        return False
+    slot_low = str(item.get("slot") or meta.get("slot") or "").strip().lower()
     c_meta = parse_consumable_metadata(dict(item)) or {}
+    c_role = str(item.get("consumable_role") or c_meta.get("consumable_role") or "").strip().lower()
+    if (
+        itype_low in _WEATHER_COMBAT_EXCLUDED_TYPES
+        or slot_low in ("weapon", "main weapon", "off-hand weapon")
+        or c_role in ("coating", "throwable", "covert")
+        or str(c_meta.get("tactical_kind") or "").strip().lower() == "weapon_coating"
+    ):
+        return False
+
     thermal = str(c_meta.get("thermal_effect") or meta.get("thermal_effect") or "").strip().lower()
     t_prof = meta.get("thermal_profile") if isinstance(meta.get("thermal_profile"), Mapping) else {}
     tags_low = {str(t).strip().lower() for t in _collect_tags(dict(item), dict(meta))}
-    text = f"{item.get('name') or ''} {item.get('description') or ''}".lower()
 
     if weather_kind == "cold":
-        return (
+        if (
             thermal == "warming"
             or bool(tags_low & {"winter_insulated", "insulated", "thermal", "warmer_passive"})
             or int(t_prof.get("insulation") or 0) >= 2
-            or any(k in text for k in ("parka", "winter", "coat", "scarf", "warming", "insulated", "sweater"))
-        )
-    if weather_kind == "rain":
-        return (
+        ):
+            return True
+    elif weather_kind == "rain":
+        if (
             thermal == "drying"
             or bool(tags_low & {"rainproof", "waterproof", "stormproof", "umbrella_passive", "dries_wet"})
             or bool(t_prof.get("waterproof"))
-            or any(k in text for k in ("umbrella", "raincoat", "poncho", "waterproof", "rainproof", "towel"))
-        )
-    if weather_kind == "heat":
-        return (
+        ):
+            return True
+    elif weather_kind == "heat":
+        if (
             thermal == "cooling"
             or bool(tags_low & {"breathable", "summer_wear", "cooling", "parasol_passive"})
             or int(t_prof.get("breathability") or 0) >= 2
-            or any(k in text for k in ("chilled", "iced", "parasol", "linen", "cooling", "breathable", "cold"))
-        )
+        ):
+            return True
+    else:
+        return False
+
+    # Never fall back to generic name/description keywords on armor/shields/combat wearables.
+    if itype_low in _WEATHER_COMBAT_GEAR_TYPES or slot_low in ("armor", "shield"):
+        return False
+
+    text = f"{item.get('name') or ''} {item.get('description') or ''}".lower()
+    if weather_kind == "cold":
+        return bool(_WEATHER_COLD_RE.search(text)) and "coating" not in text
+    if weather_kind == "rain":
+        return bool(_WEATHER_RAIN_RE.search(text))
+    if weather_kind == "heat":
+        return bool(_WEATHER_HEAT_RE.search(text))
     return False
 
 
@@ -633,7 +671,7 @@ def _generate_back_room_item(
     q_tier, e_tier = _pick_dual_tiers(budget, scen_key, eff_level, rng_obj, is_back_room=True, br_rank=br_rank)
     primary = merchant_types[0] if merchant_types else "general_merchant"
     if non_combat:
-        if primary in ("gift_merchant", "accessories_merchant", "cafe_merchant", "food_merchant", "restaurant_merchant"):
+        if primary in ("gift_merchant", "accessories_merchant", "cafe_merchant", "food_merchant", "restaurant_merchant", "festival_stall", "school_merchant"):
             gifts = get_themed_gifts(scen_key, allow_nsfw=allow_nsfw, is_child=is_child, max_tier=1 if br_rank >= 3 else 2)
             if gifts:
                 pick = dict(rng_obj.choice(gifts))
@@ -642,10 +680,10 @@ def _generate_back_room_item(
                 return pick
         slot = rng_obj.choice(("Outer Top", "Inner Top", "Bottom", "Accessory 1"))
         item = _make_equipment_item(slot, scen_key=scen_key, q_tier=q_tier, e_tier="none", eff_level=eff_level, rng_obj=rng_obj, allow_nsfw=allow_nsfw, is_child=is_child)
-    elif primary == "weapon_merchant":
-        slot = "Main Weapon" if br_rank >= 3 else rng_obj.choice(("Main Weapon", "Off-Hand Weapon", "Shield"))
+    elif primary in ("weapon_merchant", "weaponsmith", "blacksmith", "quartermaster"):
+        slot = "Main Weapon" if br_rank >= 3 else rng_obj.choice(("Main Weapon", "Off-Hand Weapon", "Shield") if primary != "quartermaster" else ("Main Weapon", "Armor", "Shield"))
         item = _make_equipment_item(slot, scen_key=scen_key, q_tier=q_tier, e_tier=e_tier, eff_level=eff_level, rng_obj=rng_obj, priv_bonus=priv_bonus, allow_nsfw=allow_nsfw, is_child=is_child)
-    elif primary == "armor_merchant":
+    elif primary in ("armor_merchant", "armorer"):
         slot = "Armor" if br_rank >= 3 else rng_obj.choice(("Armor", "Head", "Shield"))
         item = _make_equipment_item(slot, scen_key=scen_key, q_tier=q_tier, e_tier=e_tier, eff_level=eff_level, rng_obj=rng_obj, priv_bonus=priv_bonus, allow_nsfw=allow_nsfw, is_child=is_child)
     elif primary in ("clothes_merchant", "brand_clothes_merchant"):
@@ -654,13 +692,41 @@ def _generate_back_room_item(
     elif primary == "spellbook_merchant" and resolve_spell_system_mode(scen_key) in ("arcane", "tech_protocol"):
         sp = generate_procedural_spell(scenario=scen_key, tier=1 if br_rank >= 3 else 2, seed=f"br:{scen_key}:{br_rank}:{rng_obj.randint(1, 999999)}")
         item = format_spellbook_item_for_spell(sp, scenario=scen_key, price=1200 if br_rank >= 3 else 340, quantity=1)
+    elif primary == "magic_merchant":
+        if resolve_spell_system_mode(scen_key) in ("arcane", "tech_protocol") and br_rank >= 3:
+            sp = generate_procedural_spell(scenario=scen_key, tier=1, seed=f"br:magic:{scen_key}:{br_rank}:{rng_obj.randint(1, 999999)}")
+            item = format_spellbook_item_for_spell(sp, scenario=scen_key, price=1200, quantity=1)
+        else:
+            slot = "Accessory 1" if br_rank >= 3 else rng_obj.choice(("Accessory 1", "Outer Top", "Inner Top"))
+            item = _make_equipment_item(slot, scen_key=scen_key, q_tier=q_tier, e_tier=e_tier, eff_level=eff_level, rng_obj=rng_obj, priv_bonus=priv_bonus, allow_nsfw=allow_nsfw, is_child=is_child)
+    elif primary == "adult_store_merchant":
+        if allow_nsfw and not is_child:
+            adult_pool = _build_adult_undergarments(scen_key, rng_obj)
+            pick_arch = "aphrodisiac_elixir" if br_rank >= 3 else "pheromone_perfume"
+            item = _make_synth_consumable(pick_arch, tier=1 if br_rank >= 3 else 2, scen_key=scen_key, is_nsfw=True, is_child=False, rng_obj=rng_obj, quantity=1) if br_rank >= 3 else dict(adult_pool[0])
+        else:
+            gifts = get_themed_gifts(scen_key, allow_nsfw=False, is_child=is_child, max_tier=1 if br_rank >= 3 else 2)
+            item = dict(rng_obj.choice(gifts)) if gifts else _make_equipment_item("Accessory 1", scen_key=scen_key, q_tier=q_tier, e_tier="none", eff_level=eff_level, rng_obj=rng_obj, allow_nsfw=False, is_child=is_child)
+    elif primary in ("gift_merchant", "accessories_merchant", "festival_stall", "school_merchant"):
+        gifts = get_themed_gifts(scen_key, allow_nsfw=allow_nsfw, is_child=is_child, max_tier=1 if br_rank >= 3 else 2)
+        if primary == "accessories_merchant" and br_rank < 3:
+            item = _make_equipment_item(rng_obj.choice(("Accessory 1", "Face", "Head")), scen_key=scen_key, q_tier=q_tier, e_tier=e_tier, eff_level=eff_level, rng_obj=rng_obj, allow_nsfw=allow_nsfw, is_child=is_child)
+        elif gifts:
+            item = dict(rng_obj.choice(gifts))
+        else:
+            item = _make_equipment_item("Accessory 1", scen_key=scen_key, q_tier=q_tier, e_tier="none", eff_level=eff_level, rng_obj=rng_obj, allow_nsfw=allow_nsfw, is_child=is_child)
+    elif primary in ("convenience_merchant", "night_market_merchant", "student_merchant", "club_merchant"):
+        arch = "gourmet_feast" if primary == "night_market_merchant" else ("ceremonial_elixir" if br_rank >= 3 else "sweet_comfort")
+        item = _make_synth_consumable(arch, tier=1 if br_rank >= 3 else 2, scen_key=scen_key, is_nsfw=allow_nsfw, is_child=is_child, rng_obj=rng_obj, quantity=1)
     elif primary in ("potion_merchant", "food_merchant", "cafe_merchant", "restaurant_merchant", "tavern_merchant", "nightclub_merchant"):
         arch = "gourmet_feast" if primary in ("food_merchant", "restaurant_merchant") else ("ceremonial_elixir" if primary in ("cafe_merchant",) else ("panacea_elixir" if br_rank >= 3 else "rejuvenation_draught"))
         if is_child and arch in _BLOCKED_CHILD_ARCHETYPES:
             arch = "rejuvenation_draught"
         item = _make_synth_consumable(arch, tier=1 if br_rank >= 3 else 2, scen_key=scen_key, is_nsfw=allow_nsfw, is_child=is_child, rng_obj=rng_obj, quantity=1)
-    else:
+    elif primary == "general_merchant":
         item = _make_equipment_item(rng_obj.choice(("Main Weapon", "Armor", "Accessory 1")), scen_key=scen_key, q_tier=q_tier, e_tier=e_tier, eff_level=eff_level, rng_obj=rng_obj, priv_bonus=priv_bonus, allow_nsfw=allow_nsfw, is_child=is_child)
+    else:
+        item = _make_equipment_item(rng_obj.choice(("Outer Top", "Accessory 1", "Face")), scen_key=scen_key, q_tier=q_tier, e_tier=e_tier, eff_level=eff_level, rng_obj=rng_obj, allow_nsfw=allow_nsfw, is_child=is_child)
 
     if isinstance(item, dict):
         item["shelf"] = "back_room"
@@ -749,9 +815,41 @@ def _collect_archetype_items(
         _eq("Accessory 1")
     elif merchant_type == "magic_merchant":
         items.extend(_build_spellbook_shelf_items(scen_key, count=3, learned_spell_ids=learned_spell_ids, seed_prefix=seed_prefix, rng_obj=rng_obj, commerce_tier=commerce_tier))
-        for slot in ("Main Weapon", "Off-Hand Weapon", "Accessory 1", "Accessory 1", "Outer Top", "Inner Top"):
+        for slot in ("Accessory 1", "Accessory 1", "Face", "Outer Top", "Inner Top"):
             _eq(slot)
-        items.extend([_make_synth_consumable("burst_mana", tier=2, scen_key=scen_key, is_nsfw=allow_nsfw, is_child=is_child, rng_obj=rng_obj), _make_synth_consumable("elemental_ward_tonic", tier=2, scen_key=scen_key, is_nsfw=allow_nsfw, is_child=is_child, rng_obj=rng_obj)])
+        items.extend([_make_synth_consumable("burst_mana", tier=2, scen_key=scen_key, is_nsfw=allow_nsfw, is_child=is_child, rng_obj=rng_obj), _make_synth_consumable("elemental_ward_tonic", tier=2, scen_key=scen_key, is_nsfw=allow_nsfw, is_child=is_child, rng_obj=rng_obj), _make_synth_consumable("ceremonial_elixir", tier=2, scen_key=scen_key, is_nsfw=allow_nsfw, is_child=is_child, rng_obj=rng_obj)])
+    elif merchant_type == "blacksmith":
+        if not non_combat:
+            for slot in ("Main Weapon", "Off-Hand Weapon", "Shield", "Armor", "Head", "Gloves", "Shoes", "Main Weapon", "Armor"):
+                _eq(slot)
+            items.extend(_build_venue_consumable_stock("potion_merchant", scen_key=scen_key, party_level=eff_level, location=location, is_nsfw=allow_nsfw, is_child_player=is_child, priv_bonus=priv_bonus, restock_day=restock_day, rng=rng_obj)[:2])
+            bag = _make_carry_bag(scen_key, budget["quality_tiers"][-1], eff_level, rng_obj)
+            if bag:
+                items.append(bag)
+        else:
+            for slot in ("Outer Top", "Gloves", "Shoes", "Accessory 1"):
+                _eq(slot)
+    elif merchant_type == "quartermaster":
+        if not non_combat:
+            for slot in ("Main Weapon", "Off-Hand Weapon", "Armor", "Shield", "Head", "Face", "Gloves", "Shoes", "Accessory 1"):
+                _eq(slot)
+            qm_cons = "anomalous_quartermaster" if scenario_data.is_anomalous_incursions_scenario(scen_key) else "general_merchant"
+            items.extend(_build_venue_consumable_stock(qm_cons, scen_key=scen_key, party_level=eff_level, location=location, is_nsfw=allow_nsfw, is_child_player=is_child, priv_bonus=priv_bonus, restock_day=restock_day, rng=rng_obj))
+            bag = _make_carry_bag(scen_key, budget["quality_tiers"][-1], eff_level, rng_obj)
+            if bag:
+                items.append(bag)
+        else:
+            for slot in ("Outer Top", "Inner Top", "Shoes", "Accessory 1"):
+                _eq(slot)
+            bag = _make_carry_bag(scen_key, budget["quality_tiers"][0], eff_level, rng_obj)
+            if bag:
+                items.append(bag)
+    elif merchant_type == "festival_stall":
+        for f_arch in _rotate_slice(("sweet_comfort", "spiced_dish", "hearty_meal", "chilled_refresh", "warm_comfort", "herbal_tea"), restock_day, 5):
+            items.append(_make_synth_consumable(f_arch, tier=2 if f_arch == "spiced_dish" else 3, scen_key=scen_key, is_nsfw=allow_nsfw, is_child=is_child, rng_obj=rng_obj))
+        items.extend(get_themed_gifts(scen_key, allow_nsfw=allow_nsfw, is_child=is_child, max_tier=3)[:5])
+        for slot in ("Outer Top", "Inner Top", "Face", "Accessory 1"):
+            _eq(slot, e_ov="none")
     elif merchant_type == "adult_store_merchant":
         if allow_nsfw and not is_child:
             items.extend(_build_adult_undergarments(scen_key, rng_obj))
@@ -776,7 +874,7 @@ def _collect_archetype_items(
         elif merchant_type == "night_market_merchant":
             items.append({"name": "Hand-Painted Lantern Hairpin", "item_type": "Accessory", "slot": "Accessory 1", "description": "Artisanal bazaar hairpin enameled with warm festival motifs.", "price": 95, "quantity": 2, "tier": 2})
         items.extend(get_themed_gifts(scen_key, allow_nsfw=allow_nsfw, is_child=is_child, max_tier=3)[:3])
-    else:
+    elif merchant_type == "general_merchant":
         slots = ("Outer Top", "Inner Top", "Bottom", "Shoes", "Accessory 1", "Gloves", "Head") if non_combat else ("Main Weapon", "Off-Hand Weapon", "Armor", "Shield", "Outer Top", "Inner Top", "Shoes", "Head", "Face", "Accessory 1")
         for slot in slots[:6]:
             _eq(slot)
@@ -785,8 +883,16 @@ def _collect_archetype_items(
         if bag:
             items.append(bag)
         items.extend(get_themed_gifts(scen_key, allow_nsfw=allow_nsfw, is_child=is_child, max_tier=3)[:3])
-        if not non_combat_non_magic and merchant_type == "general_merchant":
+        if not non_combat_non_magic:
             items.extend(_build_spellbook_shelf_items(scen_key, count=2, learned_spell_ids=learned_spell_ids, seed_prefix=f"{seed_prefix}:gen", rng_obj=rng_obj, commerce_tier=commerce_tier))
+    else:
+        for slot in ("Outer Top", "Inner Top", "Bottom", "Shoes", "Accessory 1"):
+            _eq(slot, e_ov="none" if non_combat else None)
+        items.extend(_build_venue_consumable_stock("general_merchant", scen_key=scen_key, party_level=eff_level, location=location, is_nsfw=allow_nsfw, is_child_player=is_child, priv_bonus=priv_bonus, restock_day=restock_day, rng=rng_obj))
+        bag = _make_carry_bag(scen_key, budget["quality_tiers"][0], eff_level, rng_obj)
+        if bag:
+            items.append(bag)
+        items.extend(get_themed_gifts(scen_key, allow_nsfw=allow_nsfw, is_child=is_child, max_tier=3)[:3])
     return items
 
 
@@ -817,8 +923,8 @@ def _pad_stock_to_min(
     attempts = 0
     while len(stock) < target_min and attempts < 40:
         attempts += 1
-        if primary in ("weapon_merchant", "weaponsmith") and not non_combat:
-            slot = ("Main Weapon", "Off-Hand Weapon", "Shield")[attempts % 3]
+        if primary in ("weapon_merchant", "weaponsmith", "blacksmith", "quartermaster") and not non_combat:
+            slot = ("Main Weapon", "Off-Hand Weapon", "Shield", "Armor")[attempts % 4] if primary in ("blacksmith", "quartermaster") else ("Main Weapon", "Off-Hand Weapon", "Shield")[attempts % 3]
             q_t, e_t = _pick_dual_tiers(budget, scen_key, eff_level, rng_obj)
             it = _make_equipment_item(slot, scen_key=scen_key, q_tier=q_t, e_tier=e_t, eff_level=eff_level, rng_obj=rng_obj, priv_bonus=priv_bonus, allow_nsfw=allow_nsfw, is_child=is_child)
         elif primary in ("armor_merchant", "armorer") and not non_combat:
@@ -826,19 +932,38 @@ def _pad_stock_to_min(
             q_t, e_t = _pick_dual_tiers(budget, scen_key, eff_level, rng_obj)
             it = _make_equipment_item(slot, scen_key=scen_key, q_tier=q_t, e_tier=e_t, eff_level=eff_level, rng_obj=rng_obj, priv_bonus=priv_bonus, allow_nsfw=allow_nsfw, is_child=is_child)
         elif primary in ("clothes_merchant", "brand_clothes_merchant", "accessories_merchant"):
-            slot = ("Outer Top", "Inner Top", "Bottom", "Shoes", "Gloves", "Head", "Face", "Accessory 1")[attempts % 8]
+            slot = ("Accessory 1", "Face", "Head", "Gloves")[attempts % 4] if primary == "accessories_merchant" else ("Outer Top", "Inner Top", "Bottom", "Shoes", "Gloves", "Head", "Face", "Accessory 1")[attempts % 8]
             q_t, e_t = _pick_dual_tiers(budget, scen_key, eff_level, rng_obj)
             it = _make_equipment_item(slot, scen_key=scen_key, q_tier=q_t, e_tier="none" if non_combat else e_t, eff_level=eff_level, rng_obj=rng_obj, allow_nsfw=allow_nsfw, is_child=is_child)
+        elif primary == "magic_merchant":
+            if attempts % 2 == 0:
+                arch = ("burst_mana", "elemental_ward_tonic", "ceremonial_elixir", "herbal_tea")[attempts % 4]
+                it = _make_synth_consumable(arch, tier=2 if budget["venue_mod_tier"] == "master" else 3, scen_key=scen_key, is_nsfw=allow_nsfw, is_child=is_child, rng_obj=rng_obj)
+            else:
+                slot = ("Accessory 1", "Face", "Outer Top", "Inner Top")[attempts % 4]
+                q_t, e_t = _pick_dual_tiers(budget, scen_key, eff_level, rng_obj)
+                it = _make_equipment_item(slot, scen_key=scen_key, q_tier=q_t, e_tier="none" if non_combat else e_t, eff_level=eff_level, rng_obj=rng_obj, allow_nsfw=allow_nsfw, is_child=is_child)
         elif primary in ("potion_merchant",) and not non_combat:
             arch = combat_cycle[(restock_day + attempts) % len(combat_cycle)]
             it = _make_synth_consumable(arch, tier=2 if budget["venue_mod_tier"] == "master" else 3, scen_key=scen_key, is_nsfw=allow_nsfw, is_child=is_child, rng_obj=rng_obj)
-        elif primary in ("food_merchant", "cafe_merchant", "restaurant_merchant", "tavern_merchant", "nightclub_merchant", "convenience_merchant", "night_market_merchant", "school_merchant"):
+        elif primary in ("food_merchant", "cafe_merchant", "restaurant_merchant", "tavern_merchant", "nightclub_merchant", "convenience_merchant", "night_market_merchant", "school_merchant", "festival_stall", "student_merchant", "club_merchant"):
             arch = food_drink_cycle[(restock_day + attempts) % len(food_drink_cycle)]
             it = _make_synth_consumable(arch, tier=2 if attempts % 2 == 0 else 3, scen_key=scen_key, is_nsfw=allow_nsfw, is_child=is_child, rng_obj=rng_obj)
+        elif primary in _NON_WEAPON_SPECIALISTS:
+            if gifts and attempts % 2 == 0:
+                it = dict(gifts[attempts % len(gifts)])
+            else:
+                slot = ("Outer Top", "Inner Top", "Face", "Accessory 1")[attempts % 4]
+                q_t, e_t = _pick_dual_tiers(budget, scen_key, eff_level, rng_obj)
+                it = _make_equipment_item(slot, scen_key=scen_key, q_tier=q_t, e_tier="none", eff_level=eff_level, rng_obj=rng_obj, allow_nsfw=allow_nsfw, is_child=is_child)
         elif gifts and attempts % 2 == 0:
             it = dict(gifts[attempts % len(gifts)])
+        elif primary == "general_merchant" and not non_combat:
+            slot = ("Main Weapon", "Armor", "Accessory 1", "Shoes")[attempts % 4]
+            q_t, e_t = _pick_dual_tiers(budget, scen_key, eff_level, rng_obj)
+            it = _make_equipment_item(slot, scen_key=scen_key, q_tier=q_t, e_tier=e_t, eff_level=eff_level, rng_obj=rng_obj, allow_nsfw=allow_nsfw, is_child=is_child)
         else:
-            slot = ("Outer Top", "Bottom", "Shoes", "Accessory 1")[attempts % 4] if non_combat else ("Main Weapon", "Armor", "Accessory 1", "Shoes")[attempts % 4]
+            slot = ("Outer Top", "Bottom", "Shoes", "Accessory 1")[attempts % 4]
             q_t, e_t = _pick_dual_tiers(budget, scen_key, eff_level, rng_obj)
             it = _make_equipment_item(slot, scen_key=scen_key, q_tier=q_t, e_tier="none" if non_combat else e_t, eff_level=eff_level, rng_obj=rng_obj, allow_nsfw=allow_nsfw, is_child=is_child)
         if isinstance(it, dict):
