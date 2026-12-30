@@ -654,6 +654,8 @@ def _commit_scene_in_active_uow(
             "is_phase2_choice",
             "_npc_speak_choice",
             "_companion_speak_choice",
+            "_auto_injected_bystander",
+            "_realm_portal",
             "_pinned_dialogue_exit",
             "_quest_dialogue_handoff",
             "_access_barrier",
@@ -701,6 +703,7 @@ def _commit_scene_in_active_uow(
                 session_id=session_id,
                 departed_npcs=_departed_arg,
                 session=_sess_for_choices,
+                exited_partners=_outcome_dict.get("_exited_partners") if _outcome_dict is not None else None,
             )
             or []
         )
@@ -2517,10 +2520,8 @@ async def _resolve_action_inner(
                             eff_dp_list,
                         )
                     else:
-                        from mechanics.narrative.scene.intent import is_conversational_exit
-                        filler_budget = 3
-                        filler_used = 0
-                        final_c = []
+                        from game_engine.choices_cleaner.ordering import _scale_open_exploration_choices
+                        deduped_post: list[dict] = []
                         seen_post_lbls: set[str] = set()
                         for ec in enriched_c:
                             if not isinstance(ec, dict):
@@ -2528,29 +2529,11 @@ async def _resolve_action_inner(
                             lbl_k = str(ec.get("label") or "").strip().lower()
                             if not lbl_k or lbl_k in seen_post_lbls:
                                 continue
-                            stat_u = str(ec.get("stat") or "").upper()
-                            int_l = str(ec.get("intent") or "").lower()
-                            is_ess = bool(
-                                ec.get("is_quest_action")
-                                or ec.get("is_climax_action")
-                                or ec.get("_quest_dialogue_handoff")
-                                or ec.get("ends_dialogue")
-                                or ec.get("_pinned_dialogue_exit")
-                                or int_l == "dialogue_exit"
-                                or is_conversational_exit(lbl_k)
-                                or ec.get("_priority_slot")
-                                or ec.get("_npc_speak_choice")
-                                or stat_u == "FREE"
-                                or int_l in ("dialogue_init", "dialogue", "social_talk")
-                                or lbl_k.startswith(("speak with ", "talk to ", "talk with "))
-                            )
-                            if is_ess:
-                                seen_post_lbls.add(lbl_k)
-                                final_c.append(ec)
-                            elif filler_used < filler_budget:
-                                filler_used += 1
-                                seen_post_lbls.add(lbl_k)
-                                final_c.append(ec)
+                            seen_post_lbls.add(lbl_k)
+                            deduped_post.append(ec)
+                        final_c = _scale_open_exploration_choices(
+                            deduped_post, eff_npcs, session=session
+                        )
                     final_c = game_engine.order_choices_canonically(
                         final_c,
                         in_dialogue=bool(eff_dp_list),

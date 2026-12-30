@@ -21,6 +21,58 @@ from .generation import log
 from .phase_state import PreTurnState, PromptAssemblyState
 
 
+def _merge_injected_choices(
+    base_choices: list,
+    injected_choices: list,
+    *,
+    max_injected: int = 4,
+    min_scene_keep: int = 4,
+    max_total: int = 12,
+) -> list:
+    """Merge injected site/event/epilogue choices while keeping trailing bystanders un-truncated."""
+    base_list = [c for c in (base_choices or []) if isinstance(c, dict)]
+    base_lbls = {str(c.get("label") or "").strip().lower() for c in base_list}
+    inj_list = []
+    seen_inj: set[str] = set()
+    for o in (injected_choices or []):
+        if not isinstance(o, dict):
+            continue
+        ol = str(o.get("label") or "").strip().lower()
+        if not ol or ol in base_lbls or ol in seen_inj:
+            continue
+        seen_inj.add(ol)
+        inj_list.append(o)
+    if not inj_list:
+        return base_list
+    kept_inj = inj_list[:max_injected] if max_injected > 0 else inj_list
+
+    def _is_pinned_travel_quest(ch: dict) -> bool:
+        c_int = str(ch.get("intent") or "").strip().lower()
+        c_lbl = str(ch.get("label") or "").strip().lower()
+        if ch.get("is_story_quest") or ch.get("is_bounty") or ch.get("quest_id") or ch.get("bounty_id"):
+            return True
+        return c_int in ("travel", "movement") and c_lbl.startswith(("travel to", "head to", "return to"))
+
+    pinned_base = [c for c in base_list if _is_pinned_travel_quest(c)]
+    non_pinned_base = [c for c in base_list if not _is_pinned_travel_quest(c)]
+    trailing_bystanders = [
+        c
+        for c in non_pinned_base
+        if c.get("_auto_injected_bystander") or c.get("_companion_speak_choice")
+    ]
+    core_scene = [
+        c
+        for c in non_pinned_base
+        if not (c.get("_auto_injected_bystander") or c.get("_companion_speak_choice"))
+    ]
+    room_for_core = max(min_scene_keep, max_total - len(pinned_base) - len(kept_inj))
+    kept_core = core_scene[:room_for_core]
+    if len(pinned_base) + len(kept_core) + len(kept_inj) > max_total:
+        kept_inj = kept_inj[: max(1, max_total - len(pinned_base) - min(min_scene_keep, len(kept_core)))]
+        kept_core = core_scene[: max(0, max_total - len(pinned_base) - len(kept_inj))]
+    return pinned_base + kept_inj + kept_core + trailing_bystanders
+
+
 def _collect_dead_combatant_names_low(cur_res: Any, session: Any = None) -> tuple[set[str], list[str]]:
     """Collects lowercase names and raw aliases for all enemies/NPCs killed this turn."""
     dead_low: set[str] = set()
@@ -1652,13 +1704,17 @@ async def run_post_turn_phase(
             "schedule_transition_choice": schedule_transition_choice,
             "schedule_stay_choice": schedule_stay_choice,
         }
-        if deferred_writes is not None:
+        _pre_dps_htc = getattr(pre_state, "_pre_turn_dialogue_partners", None)
+        if deferred_writes is not None or _pre_dps_htc is not None:
             import inspect
             _htc_sig = inspect.signature(game_engine.build_hybrid_turn_choices)
-            if "deferred_writes" in _htc_sig.parameters or any(
+            _htc_has_var_kw = any(
                 p.kind == inspect.Parameter.VAR_KEYWORD for p in _htc_sig.parameters.values()
-            ):
+            )
+            if deferred_writes is not None and ("deferred_writes" in _htc_sig.parameters or _htc_has_var_kw):
                 hybrid_kwargs["deferred_writes"] = deferred_writes
+            if _pre_dps_htc is not None and ("pre_turn_dialogue_partners" in _htc_sig.parameters or _htc_has_var_kw):
+                hybrid_kwargs["pre_turn_dialogue_partners"] = _pre_dps_htc
         hybrid_choices = game_engine.build_hybrid_turn_choices(
             raw_turn_choices or [],
             **hybrid_kwargs,
@@ -1696,46 +1752,6 @@ async def run_post_turn_phase(
                 "title": clean_title,
                 "body": clean_body,
             })
-
-        def _merge_injected_choices(
-            base_choices: list,
-            injected_choices: list,
-            *,
-            max_injected: int = 4,
-            min_scene_keep: int = 4,
-            max_total: int = 12,
-        ) -> list:
-            base_list = [c for c in (base_choices or []) if isinstance(c, dict)]
-            base_lbls = {str(c.get("label") or "").strip().lower() for c in base_list}
-            inj_list = []
-            seen_inj: set[str] = set()
-            for o in (injected_choices or []):
-                if not isinstance(o, dict):
-                    continue
-                ol = str(o.get("label") or "").strip().lower()
-                if not ol or ol in base_lbls or ol in seen_inj:
-                    continue
-                seen_inj.add(ol)
-                inj_list.append(o)
-            if not inj_list:
-                return base_list
-            kept_inj = inj_list[:max_injected] if max_injected > 0 else inj_list
-
-            def _is_pinned_travel_quest(ch: dict) -> bool:
-                c_int = str(ch.get("intent") or "").strip().lower()
-                c_lbl = str(ch.get("label") or "").strip().lower()
-                if ch.get("is_story_quest") or ch.get("is_bounty") or ch.get("quest_id") or ch.get("bounty_id"):
-                    return True
-                return c_int in ("travel", "movement") and c_lbl.startswith(("travel to", "head to", "return to"))
-
-            pinned_base = [c for c in base_list if _is_pinned_travel_quest(c)]
-            core_scene = [c for c in base_list if not _is_pinned_travel_quest(c)]
-            room_for_core = max(min_scene_keep, max_total - len(pinned_base) - len(kept_inj))
-            kept_core = core_scene[:room_for_core]
-            if len(pinned_base) + len(kept_core) + len(kept_inj) > max_total:
-                kept_inj = kept_inj[: max(1, max_total - len(pinned_base) - min(min_scene_keep, len(kept_core)))]
-                kept_core = core_scene[: max(0, max_total - len(pinned_base) - len(kept_inj))]
-            return pinned_base + kept_inj + kept_core
 
         if _is_epilogue_turn:
             from game_engine.quests.quest_lifecycle import build_universal_epilogue_choices, resolve_epilogue_choice
