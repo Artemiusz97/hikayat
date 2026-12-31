@@ -95,26 +95,30 @@ def create_character(user_id: int, name: str, char_class: str = "Adventurer", cl
         if int(char_count or 0) >= MAX_CHARACTERS_PER_USER:
             raise ValueError(f"Character creation limit reached (maximum {MAX_CHARACTERS_PER_USER} characters allowed per user).")
         conn.execute("UPDATE characters SET is_active=0 WHERE user_id=?", (user_id,))
+        initial_skill_prog_json = json.dumps({"legacy_aether_reattuned": True}) if is_anom else "{}"
         cur = conn.execute(
             """INSERT INTO characters
                (user_id, is_active, name, char_class, class_description, gender, scenario, race, race_description, str_, per_, end_, cha, int_, agi, luk,
                 hp, max_hp, temp_hp, mp, max_mp, level, xp, pending_stat_points, gold, status_effects,
                 skill_progress, active_session_id, appearance_json, attribute, combat_archetype, ability_medium, created_at)
-               VALUES (?,1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,1,0,?,?,'[]','{}',NULL,?,?,?,?,?)""",
+               VALUES (?,1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,1,0,?,?,'[]',?,NULL,?,?,?,?,?)""",
             (user_id, name, char_class, class_description, gender, scenario, norm_race, race_description,
              stats["STR"], stats["PER"], stats["END"], stats["CHA"], stats["INT"], stats["AGI"], stats["LUK"],
-             hp, hp, mp, mp, pending_stat_points, gold, app_json, attr_val, arch_val, med_val, time.time()),
+             hp, hp, mp, mp, pending_stat_points, gold, initial_skill_prog_json, app_json, attr_val, arch_val, med_val, time.time()),
         )
         char_id = cur.lastrowid
         if resolved_innate_spells is not None:
+            initial_skill_prog: dict[str, Any] = {
+                "innate_spells": resolved_innate_spells,
+                "equipped_granted_spells": [],
+                "empowered_granted_spells": [],
+            }
+            if is_anom:
+                initial_skill_prog["legacy_aether_reattuned"] = True
             db.call_with_supported_kwargs(
                 db.set_skill_progress,
                 user_id,
-                {
-                    "innate_spells": resolved_innate_spells,
-                    "equipped_granted_spells": [],
-                    "empowered_granted_spells": [],
-                },
+                initial_skill_prog,
                 character_id=char_id,
             )
             db.call_with_supported_kwargs(
@@ -272,6 +276,8 @@ def apply_adventure_loadout(
             progress["innate_spells"] = list(innate_spells)
             progress["equipped_granted_spells"] = []
             progress["empowered_granted_spells"] = []
+            if attribute is not None and str(attribute).strip():
+                progress["legacy_aether_reattuned"] = True
             db.set_skill_progress(user_id, progress, char=fresh_char, character_id=char_id, session_id=session_id)
             db.set_learned_spells(user_id, list(innate_spells), char=fresh_char, character_id=char_id, session_id=session_id)
 
@@ -2163,6 +2169,7 @@ def set_character_3axis(
             prog = db.get_skill_progress(refreshed)
             innate = list(build_awakened_kit_ids(attr_val, arch_val, med_val))
             prog["innate_spells"] = innate
+            prog["legacy_aether_reattuned"] = True
             db.set_skill_progress(user_id, prog, char=refreshed, character_id=char["id"], session_id=session_id)
             db.set_learned_spells(
                 user_id,

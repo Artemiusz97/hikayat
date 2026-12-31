@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS user_settings (
     verbosity           TEXT DEFAULT 'normal',   -- 'normal' | 'vivid' | 'noir' | 'witty' | 'shakespearean' | 'brainrot'
     narrative_pacing    TEXT DEFAULT 'adaptive', -- 'concise' | 'adaptive' | 'novelistic'
     dialogue_mode       TEXT DEFAULT 'natural',
+    protagonist_voice   TEXT DEFAULT 'balanced', -- 'silent' | 'balanced' | 'voiced'
     image_gen_enabled   INTEGER DEFAULT 0,
     image_model         TEXT,
     show_percentages    INTEGER DEFAULT 1,       -- 1 = show raw %, 0 = hide raw %
@@ -122,6 +123,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     verbosity           TEXT DEFAULT 'normal',
     narrative_pacing    TEXT DEFAULT 'adaptive',
     dialogue_mode       TEXT DEFAULT 'natural',
+    protagonist_voice   TEXT DEFAULT 'balanced',
     image_gen_enabled   INTEGER DEFAULT 0,
     merchant_json       TEXT DEFAULT '{}',   -- current merchant encounter/shop state (see db.save_merchant_state); '{}' = no merchant involvement right now
     scenario            TEXT DEFAULT 'fantasy',  -- scenario key from content/json/campaigns/scenarios.json (see content/scenario_data.py)

@@ -11,7 +11,7 @@
 :root {
   --app-height: 100dvh;
   --ui-text-scale: 1;
-  --hk-right-rail-w: min(23vw, 300px);
+  --hk-right-rail-w: clamp(320px, 24vw, 370px);
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   /* Gentle spring with a single soft overshoot. */
@@ -62,7 +62,13 @@
 
 @media (min-width: 1536px) {
   :root {
-    --hk-right-rail-w: min(24vw, 340px);
+    --hk-right-rail-w: clamp(360px, 23vw, 410px);
+  }
+}
+
+@media (min-width: 1920px) {
+  :root {
+    --hk-right-rail-w: clamp(390px, 22vw, 440px);
   }
 }
 
@@ -362,6 +368,29 @@ body {
     font-size: 0.875rem;
   }
 
+  .hk-search-input {
+    width: 100%;
+    min-height: 1.875rem;
+    padding: 0.25rem 0.625rem 0.25rem 1.875rem;
+    border-radius: 0.5rem;
+    background: oklch(var(--g-950) / 0.72);
+    border: 1px solid oklch(var(--border) / 0.65);
+    color: oklch(var(--g-100));
+    font-size: 0.75rem;
+    line-height: 1.35;
+    transition:
+      border-color var(--dur-fast) var(--ease-out),
+      background-color var(--dur-fast) var(--ease-out);
+  }
+  .hk-search-input::placeholder {
+    color: oklch(var(--g-400));
+  }
+  .hk-search-input:focus {
+    outline: none;
+    border-color: oklch(var(--accent) / 0.6);
+    background: oklch(var(--g-950) / 0.85);
+  }
+
   .hk-segmented {
     display: grid;
     grid-auto-flow: column;
@@ -516,7 +545,7 @@ body {
 
   .hk-quest-tabs {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0.125rem;
     border-bottom: 1px solid oklch(var(--border) / 0.55);
   }
@@ -528,7 +557,7 @@ body {
     justify-content: center;
     gap: 0.1875rem;
     min-width: 0;
-    padding: 0.4375rem 0.125rem 0.5rem;
+    padding: 0.125rem 0.125rem 0.375rem;
     border-radius: 0.5rem 0.5rem 0 0;
     font-size: 0.72rem;
     font-weight: 600;
@@ -609,6 +638,24 @@ body {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr));
     gap: 0.375rem;
+  }
+
+  .hk-combat-card-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.375rem;
+  }
+
+  @media (min-width: 640px) {
+    .hk-combat-card-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (min-width: 1024px) {
+    .hk-combat-card-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
   }
 
   .hk-dock-tile {
@@ -836,10 +883,38 @@ body {
   .hk-flat-row:hover {
     background: oklch(var(--g-500) / 0.1);
   }
+  .hk-dossier-compact .hk-flat-section {
+    padding-block: 0.4375rem;
+  }
+  .hk-dossier-compact .hk-flat-section:first-child {
+    padding-top: 0.125rem;
+  }
+  .hk-dossier-compact .hk-flat-section:last-child {
+    padding-bottom: 0.125rem;
+  }
+  .hk-dossier-compact .hk-flat-row {
+    gap: 0.5rem;
+    padding: 0.1875rem 0.375rem;
+    border-radius: 0.5rem;
+  }
   .hk-divider {
     height: 1px;
     width: 100%;
     background: oklch(var(--border) / 0.35);
+  }
+  .hk-special-strip-wrap {
+    container: special-strip / inline-size;
+  }
+  .hk-special-strip {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 0.25rem;
+    align-items: stretch;
+  }
+  @container special-strip (inline-size < 20rem) {
+    .hk-special-strip {
+      grid-template-columns: repeat(auto-fit, minmax(3.75rem, 1fr));
+    }
   }
   .hk-hover-reveal {
     opacity: 0;
@@ -3130,6 +3205,32 @@ dialog::backdrop {
     display: none !important;
     animation: none !important;
   }
+}
+
+[data-reduced-effects='1'] .hk-acrylic,
+[data-reduced-effects='1'] .hk-acrylic-reading,
+[data-reduced-effects='1'] .hk-acrylic-pill,
+[data-reduced-effects='1'] .hk-modal-surface,
+[data-reduced-effects='1'] .hk-popover,
+[data-reduced-effects='1'] .bg-fantasy-panel,
+[data-reduced-effects='1'] [class*='backdrop-blur'] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+[data-reduced-effects='1'] .hk-weather-particles,
+[data-reduced-effects='1'] .hk-weather-particle {
+  display: none !important;
+  animation: none !important;
+}
+
+[data-reduced-effects='1'] *,
+[data-reduced-effects='1'] *::before,
+[data-reduced-effects='1'] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
 }
 
 

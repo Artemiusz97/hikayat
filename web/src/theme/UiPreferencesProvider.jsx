@@ -117,6 +117,7 @@ const DEFAULT_HUD = {
   leftPanel: null, // null | 'utility' | 'map'
   actionBarCollapsed: false,
   actionsDockCollapsed: false,
+  debugDockCollapsed: true,
   npcsCollapsed: false,
   outcomeCollapsed: false,
   epistemicCollapsed: false,
@@ -137,6 +138,7 @@ const DEFAULT_PREFS = {
   narrationFont: THEME_DEFAULT_FONT_ID,
   ambientSceneBackdrop: false,
   weatherAmbientParticles: true,
+  reducedEffects: false,
   rollRevealAnimation: true,
   proseEntityLinks: true,
   hotkeysEnabled: true,
@@ -212,6 +214,10 @@ export const readStoredPrefs = () => {
       typeof parsed.weatherAmbientParticles === 'boolean'
         ? parsed.weatherAmbientParticles
         : DEFAULT_PREFS.weatherAmbientParticles;
+    const reducedEffects =
+      typeof parsed.reducedEffects === 'boolean'
+        ? parsed.reducedEffects
+        : DEFAULT_PREFS.reducedEffects;
     const rollRevealAnimation =
       typeof parsed.rollRevealAnimation === 'boolean'
         ? parsed.rollRevealAnimation
@@ -321,6 +327,7 @@ export const readStoredPrefs = () => {
       narrationFont,
       ambientSceneBackdrop,
       weatherAmbientParticles,
+      reducedEffects,
       rollRevealAnimation,
       proseEntityLinks,
       hotkeysEnabled,
@@ -338,6 +345,7 @@ export const readStoredPrefs = () => {
         leftPanel,
         actionBarCollapsed: Boolean(rawHud.actionBarCollapsed),
         actionsDockCollapsed: Boolean(rawHud.actionsDockCollapsed),
+        debugDockCollapsed: rawHud.debugDockCollapsed === undefined ? true : Boolean(rawHud.debugDockCollapsed),
         npcsCollapsed: Boolean(rawHud.npcsCollapsed),
         outcomeCollapsed: Boolean(rawHud.outcomeCollapsed),
         epistemicCollapsed: Boolean(rawHud.epistemicCollapsed),
@@ -382,7 +390,13 @@ export const UiPreferencesProvider = ({ children }) => {
   }, [prefs.sfxEnabled, prefs.sfxVolume]);
 
   useEffect(() => {
-    document.documentElement.dataset.acrylic = prefs.acrylicMode;
+    const effectiveAcrylic = prefs.reducedEffects ? 'solid' : prefs.acrylicMode;
+    document.documentElement.dataset.acrylic = effectiveAcrylic;
+    if (prefs.reducedEffects) {
+      document.documentElement.dataset.reducedEffects = '1';
+    } else {
+      delete document.documentElement.dataset.reducedEffects;
+    }
     document.documentElement.style.setProperty(
       '--acrylic-alpha',
       (prefs.acrylicOpacity / 100).toFixed(2)
@@ -540,6 +554,13 @@ export const UiPreferencesProvider = ({ children }) => {
       prev.weatherAmbientParticles === next
         ? prev
         : { ...prev, weatherAmbientParticles: next }
+    );
+  }, []);
+
+  const setReducedEffects = useCallback((enabled) => {
+    const next = Boolean(enabled);
+    setPrefs((prev) =>
+      prev.reducedEffects === next ? prev : { ...prev, reducedEffects: next }
     );
   }, []);
 
@@ -761,6 +782,8 @@ export const UiPreferencesProvider = ({ children }) => {
       setAmbientSceneBackdrop,
       weatherAmbientParticles: prefs.weatherAmbientParticles,
       setWeatherAmbientParticles,
+      reducedEffects: prefs.reducedEffects,
+      setReducedEffects,
       rollRevealAnimation: prefs.rollRevealAnimation,
       setRollRevealAnimation,
       proseEntityLinks: prefs.proseEntityLinks,
@@ -816,6 +839,7 @@ export const UiPreferencesProvider = ({ children }) => {
       setExcitementMeterMode,
       setAmbientSceneBackdrop,
       setWeatherAmbientParticles,
+      setReducedEffects,
       setRollRevealAnimation,
       setProseEntityLinks,
       setHotkeysEnabled,

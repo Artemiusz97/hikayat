@@ -19,6 +19,7 @@ from mechanics.social.factions.factions_engine import (
     validate_faction_hq_action_access,
 )
 from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
+from mechanics.phone import scenario_has_smartphone
 from mechanics.system.concurrency import LockAcquisitionError
 from mechanics.world.locations import get_notice_board_label, location_has_bounty_board
 from ...deps import (
@@ -50,6 +51,24 @@ async def _ensure_bounty_board_unlocked(session: dict, eff_uid: Optional[int]) -
         status_code=400,
         detail=localization.get_quest_ui_label("bounty_board_locked_prologue", language=lock_lang),
     )
+
+
+async def _ensure_bounty_access_allowed(
+    session_id: int,
+    session: dict,
+    *,
+    has_physical_board: bool,
+) -> None:
+    """Allow remote bounty generate/accept only at a physical notice board or via online Smartphone."""
+    if has_physical_board:
+        return
+    scen_key = str((session or {}).get("scenario") or "fantasy")
+    if not scenario_has_smartphone(scen_key):
+        raise HTTPException(
+            status_code=403,
+            detail="Bounties can only be accepted at a physical notice board.",
+        )
+    await ensure_realm_comms_available(session_id, session=session)
 
 
 def _build_quests_payload(
@@ -417,6 +436,31 @@ def _build_quests_payload(
 
     for q in quests:
         _clean_quest_dict(q)
+        _q_id_low = str(q.get("quest_id") or "").strip().lower()
+        _q_type_low = str(q.get("quest_type") or "").strip().lower()
+        if _q_id_low.startswith("acad_main_") or _q_type_low == "academic main quest":
+            from mechanics.academics import (
+                build_academic_main_sub_objectives,
+                resolve_player_homeroom_location,
+            )
+
+            _homeroom_loc = resolve_player_homeroom_location(session_id, eff_uid)
+            _acad_state_q = db.get_academic_state(session_id) or {}
+            _cur_term = int(_acad_state_q.get("current_term") or 0)
+            if _cur_term not in (1, 2, 3, 4):
+                _cur_term = 1
+                for _idx_so, _so_q in enumerate(q.get("sub_objectives") or []):
+                    if isinstance(_so_q, dict) and not _so_q.get("completed"):
+                        _cur_term = int(_so_q.get("id") or (_idx_so + 1))
+                        break
+            q["target_location"] = _homeroom_loc
+            q["sub_objectives"] = build_academic_main_sub_objectives(
+                _cur_term,
+                target_location=_homeroom_loc,
+                all_completed=(str(q.get("status") or "").strip().lower() == "completed"),
+            )
+            q["stages"] = []
+            q["waypoints"] = []
     raw_active_sq = db.get_active_story_quest(session_id)
     active_sq = None
     if raw_active_sq:
@@ -673,8 +717,7 @@ async def generate_session_bounties(session_id: int, req: BountyGenerateRequest,
                     fresh_sess, target_f, force_refresh=req.force_refresh
                 )
             else:
-                if not has_physical_board:
-                    await ensure_realm_comms_available(session_id, session=fresh_sess)
+                await _ensure_bounty_access_allowed(session_id, fresh_sess, has_physical_board=has_physical_board)
                 bounties = await game_engine.generate_bounty_board(
                     fresh_sess, force_refresh=req.force_refresh, board_scope=(req_scope or None)
                 )
@@ -691,8 +734,7 @@ async def generate_session_bounties(session_id: int, req: BountyGenerateRequest,
                     fresh_sess, scoped_club_faction, force_refresh=req.force_refresh
                 )
             else:
-                if not has_physical_board:
-                    await ensure_realm_comms_available(session_id, session=fresh_sess)
+                await _ensure_bounty_access_allowed(session_id, fresh_sess, has_physical_board=has_physical_board)
                 bounties = await game_engine.generate_bounty_board(
                     fresh_sess, force_refresh=req.force_refresh, board_scope=(req_scope or None)
                 )
@@ -722,17 +764,23 @@ async def bounty_contract_action(session_id: int, req: BountyActionRequest, requ
     session, verified_uid = await verify_session_participant(request, session_id, req.user_id)
     eff_uid = req.user_id if req.user_id is not None else verified_uid
     action = (req.action or "accept").strip().lower()
+    scen_key = str(session.get("scenario") or "fantasy")
     if action == "accept":
         await _ensure_bounty_board_unlocked(session, eff_uid)
-    scen_key = str(session.get("scenario") or "fantasy")
-    if not await adb(
-        location_has_bounty_board,
-        str(session.get("current_location") or ""),
-        scen_key=scen_key,
-        session_id=session_id,
-        node_id=str(session.get("current_node_id") or "").strip(),
-    ):
-        await ensure_realm_comms_available(session_id, session=session)
+        has_physical_board = bool(
+            await adb(
+                location_has_bounty_board,
+                str(session.get("current_location") or ""),
+                scen_key=scen_key,
+                session_id=session_id,
+                node_id=str(session.get("current_node_id") or "").strip(),
+            )
+        )
+        await _ensure_bounty_access_allowed(
+            session_id,
+            session,
+            has_physical_board=has_physical_board,
+        )
     quest = await adb(db.get_quest_by_id, session_id, req.quest_id)
     if not quest:
         raise HTTPException(status_code=404, detail="Bounty contract not found")

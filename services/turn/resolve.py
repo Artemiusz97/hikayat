@@ -88,7 +88,7 @@ def _commit_vitals_ledger_if_authoritative(
     party: Optional[List[Any]] = None,
 ) -> bool:
     """Commit `outcome['_vitals_ledger']` end_hp/end_temp_hp/end_mp exactly once inside an active UnitOfWork."""
-    if not isinstance(outcome, dict) or outcome.get("_combat_vitals_committed"):
+    if not isinstance(outcome, dict) or outcome.get("_combat_vitals_committed") or outcome.get("_anomalous_extracted"):
         return False
     raw_ledger = outcome.get("_vitals_ledger")
     if not isinstance(raw_ledger, dict):
@@ -624,8 +624,18 @@ async def resolve_action(
     """
     Executes the headless turn resolution process for the Web API using non-blocking DB access.
     """
-    if os.environ.get("HIKAYAT_CRASH_CAPTURE", "").strip() == "1" and not crash_capture.is_in_crash_capture():
-        return await _get_turn_service()._resolve_action_with_crash_capture(
+    with llm_client.bind_llm_session(session_id):
+        if os.environ.get("HIKAYAT_CRASH_CAPTURE", "").strip() == "1" and not crash_capture.is_in_crash_capture():
+            return await _get_turn_service()._resolve_action_with_crash_capture(
+                session_id=session_id,
+                user_id=user_id,
+                action=action,
+                mode=mode,
+                stream_callback=stream_callback,
+                actions=actions,
+                autosave_periodic=autosave_periodic,
+            )
+        return await _get_turn_service()._resolve_action_inner(
             session_id=session_id,
             user_id=user_id,
             action=action,
@@ -634,15 +644,6 @@ async def resolve_action(
             actions=actions,
             autosave_periodic=autosave_periodic,
         )
-    return await _get_turn_service()._resolve_action_inner(
-        session_id=session_id,
-        user_id=user_id,
-        action=action,
-        mode=mode,
-        stream_callback=stream_callback,
-        actions=actions,
-        autosave_periodic=autosave_periodic,
-    )
 
 
 async def _resolve_action_with_crash_capture(
@@ -2497,7 +2498,7 @@ async def _resolve_action_inner(
                 else:
                     _phys_tables_changed = bool(db.update_session_physical_state(_ps_sid, _ps_dict))
                 if isinstance(_ps_dict, dict):
-                    _ps_room_meta_json = json.dumps({k: v for k, v in _ps_dict.items() if k != "actors"})
+                    _ps_room_meta_json = json.dumps(db.extract_scene_meta_from_physical_state(_ps_dict))
                 if isinstance(f_sess, dict):
                     f_sess["physical_state"] = _ps_dict
             elif _dw_kind == "in_person_ts":
@@ -4070,7 +4071,8 @@ async def retry_narration(
     from game_engine.turn.narration import run_narration_pass
 
     # Narration pass (cast_events on retry output are strictly ignored per D13)
-    new_outcome = await run_narration_pass(session, snapshot, attempt=attempt, stream_callback=stream_callback)
+    with llm_client.bind_llm_session(session_id):
+        new_outcome = await run_narration_pass(session, snapshot, attempt=attempt, stream_callback=stream_callback)
     if isinstance(snapshot, dict):
         snapshot.pop("anatomy_correction_directive", None)
     if isinstance(new_outcome, dict):

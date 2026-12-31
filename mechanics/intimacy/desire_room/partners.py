@@ -61,6 +61,7 @@ from mechanics.intimacy.constants import (
 )
 from mechanics.intimacy.generation import (
     generate_dynamic_act_preferences,
+    generate_dynamic_body_preferences,
     generate_dynamic_desires_and_turn_offs,
     generate_dynamic_fetish,
     generate_dynamic_intimate_attributes,
@@ -71,6 +72,7 @@ from mechanics.intimacy.logic import (
     format_demeanor_display,
     format_dynamic_display,
     format_openness_display,
+    normalize_demeanor_id,
     normalize_dynamic_id,
     sanitize_sensitive_spots_for_species,
 )
@@ -415,6 +417,15 @@ def _sanitize_strict_discretion_attrs(attrs: dict[str, Any]) -> None:
     if not any("discretion" in it.lower() or "careless exposure" in it.lower() for it in t_offs):
         t_offs.insert(0, "Lack of discretion & careless exposure")
     attrs["turn_offs"] = ", ".join(t_offs)
+    from mechanics.intimacy.preferences import normalize_intimate_preferences as _norm_dr_p
+    attrs["intimate_preferences"] = _norm_dr_p({
+        "fetishes": attrs.get("fetishes"),
+        "desires_and_kinks": attrs.get("desires_and_kinks"),
+        "turn_ons": attrs.get("turn_ons"),
+        "turn_offs": attrs.get("turn_offs"),
+        "act_likes": attrs.get("act_likes"),
+        "act_dislikes": attrs.get("act_dislikes"),
+    })
 
 
 def _set_public_thrill_attrs(attrs: dict[str, Any]) -> None:
@@ -433,6 +444,15 @@ def _set_public_thrill_attrs(attrs: dict[str, Any]) -> None:
         and it.lower() not in ("none", "unknown", "n/a")
     ]
     attrs["turn_offs"] = ", ".join(t_offs) if t_offs else "None"
+    from mechanics.intimacy.preferences import normalize_intimate_preferences as _norm_dr_p2
+    attrs["intimate_preferences"] = _norm_dr_p2({
+        "fetishes": attrs.get("fetishes"),
+        "desires_and_kinks": attrs.get("desires_and_kinks"),
+        "turn_ons": attrs.get("turn_ons"),
+        "turn_offs": attrs.get("turn_offs"),
+        "act_likes": attrs.get("act_likes"),
+        "act_dislikes": attrs.get("act_dislikes"),
+    })
 
 
 def _resolve_jp_species(species_key: str) -> str:
@@ -498,6 +518,8 @@ def _generate_partner_profile(
             race=race,
             gender=gender,
             dynamic=normalize_dynamic_id(dynamic),
+            demeanor=normalize_demeanor_id(demeanor),
+            stature=stature,
             openness=openness,
         )
         clothing_layers, outfit_style = _pick_normal_clothing(scenario, is_female, rng)
@@ -595,7 +617,18 @@ def _generate_partner_profile(
             "manual": "has_done_and_received_manual",
             "anal": "has_received_anal" if is_female else "has_done_and_received_anal",
             "undergarments": undergarments,
-            "body_likes": ["bigger_bb", "bigger_ass"] if (hash_val % 2 == 0) else [],
+            "body_likes": generate_dynamic_body_preferences(
+                hash_val,
+                gender=gender,
+                stature=stature,
+                race=race,
+                openness="shameless",
+                demeanor=demeanor,
+                dynamic=dynamic,
+                include_height=True,
+                ensure_at_least_one=True,
+                zero_dislikes=True,
+            )["body_likes"],
             "body_dislikes": [],
         }
         description = (
@@ -649,6 +682,8 @@ def _generate_partner_profile(
             race="human",
             gender=gender,
             dynamic=dynamic,
+            demeanor=normalize_demeanor_id(demeanor),
+            stature=stature,
             openness=openness,
         )
         # Strict true virgin invariant across all 4 experience tracks
@@ -735,6 +770,8 @@ def _generate_partner_profile(
             race=race,
             gender=gender,
             dynamic=normalize_dynamic_id(dynamic),
+            demeanor=normalize_demeanor_id(demeanor),
+            stature=stature,
             openness=openness,
         )
         if use_thrill:
@@ -797,6 +834,8 @@ def _generate_partner_profile(
             race=race,
             gender=gender,
             dynamic=dynamic,
+            demeanor=normalize_demeanor_id(demeanor),
+            stature=stature,
             openness=openness,
         )
         if partner_idx == 0:
@@ -848,6 +887,22 @@ def _generate_partner_profile(
     body_likes = list(attrs.get("body_likes") or [])
     body_dislikes = [] if theme == "succubus" else list(attrs.get("body_dislikes") or [])
 
+    from mechanics.intimacy.preferences import normalize_intimate_preferences as _norm_dr_prefs
+
+    _eff_act_dislikes = "" if theme == "succubus" else str(attrs.get("act_dislikes") or "")
+    _eff_turn_offs = "None" if theme == "succubus" else str(attrs.get("turn_offs") or "")
+    _u_dr_prefs = _norm_dr_prefs(
+        {
+            **attrs,
+            "act_dislikes": _eff_act_dislikes,
+            "turn_offs": _eff_turn_offs,
+        },
+        gender=gender,
+    )
+    if theme == "succubus":
+        _u_dr_prefs["dislikes"] = []
+        _u_dr_prefs["hard_limits"] = []
+
     appearance: dict[str, Any] = {
         "gender": gender,
         "race": race,
@@ -876,8 +931,9 @@ def _generate_partner_profile(
         "desires_and_kinks": str(attrs.get("desires_and_kinks") or attrs.get("turn_ons") or ""),
         "fetishes": str(attrs.get("fetishes") or "None (Vanilla)"),
         "act_likes": str(attrs.get("act_likes") or ""),
-        "act_dislikes": "" if theme == "succubus" else str(attrs.get("act_dislikes") or ""),
-        "turn_offs": "None" if theme == "succubus" else str(attrs.get("turn_offs") or ""),
+        "act_dislikes": _eff_act_dislikes,
+        "turn_offs": _eff_turn_offs,
+        "intimate_preferences": copy.deepcopy(_u_dr_prefs),
         "intimate_demeanor": format_demeanor_display(demeanor),
         "intimate_dynamic": format_dynamic_display(dynamic),
         "erotic_openness": openness,
@@ -893,7 +949,7 @@ def _generate_partner_profile(
         "underwear": undergarments.get("underwear", ""),
         "body_likes": body_likes,
         "body_dislikes": body_dislikes,
-        **({"height_pref_seeded": True, "zero_intimate_dislikes": True} if theme == "succubus" else {}),
+        **({"height_pref_seeded": True, "physique_pref_seeded": True, "zero_intimate_dislikes": True} if theme == "succubus" else {}),
         **_all_disclosure_flags(),
     }
 
@@ -905,6 +961,7 @@ def _generate_partner_profile(
         "act_likes": appearance["act_likes"],
         "act_dislikes": appearance["act_dislikes"],
         "turn_offs": appearance["turn_offs"],
+        "intimate_preferences": copy.deepcopy(_u_dr_prefs),
         **({"zero_intimate_dislikes": True} if theme == "succubus" else {}),
         "intimate_demeanor": format_demeanor_display(demeanor),
         "intimate_dynamic": format_dynamic_display(dynamic),
@@ -1136,7 +1193,7 @@ def spawn_desire_room_partners(
                     )
 
         robe_layers = copy.deepcopy(prof["clothing_layers"])
-        entry_stage = DESIRE_ROOM_THEME_ENTRY_STAGE.get(theme, "S2")
+        entry_stage = DESIRE_ROOM_THEME_ENTRY_STAGE.get(theme, "S1")
         init_drive_state = "wants_romance" if entry_stage == "S1" else "lustful"
         if theme == "lounge":
             partner_posture = (
@@ -1151,6 +1208,7 @@ def spawn_desire_room_partners(
         phys_actors[p_name] = {
             "actor_type": "npc",
             "posture": partner_posture,
+            "current_action": "Flirting closely",
             "holding": "Empty hands",
             "stance": "Warm & Affectionate",
             "composure": "composed",
@@ -1188,7 +1246,7 @@ def spawn_desire_room_partners(
         )
 
     phys_state["actors"] = phys_actors
-    entry_stage_seed = DESIRE_ROOM_THEME_ENTRY_STAGE.get(theme, "S2")
+    entry_stage_seed = DESIRE_ROOM_THEME_ENTRY_STAGE.get(theme, "S1")
     drive_state_seed = "wants_romance" if entry_stage_seed == "S1" else "lustful"
     drive_heat_seed = 45 if theme == "moon" else (50 if entry_stage_seed == "S1" else 75)
     with db.get_conn() if conn is None else _null_ctx(conn) as c_sync:

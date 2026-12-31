@@ -39,6 +39,11 @@ export default function ChoiceList({
   onAction,
   onRetry,
   onOpenMerchant,
+  bountyBoardAvailable = false,
+  bountyBoardLabel = '',
+  bountyBoardEmoji = '📋',
+  bountyBoardLockedReason = null,
+  onOpenBountyBoard = null,
 }) {
   const { t } = useTranslation();
 
@@ -325,6 +330,35 @@ export default function ChoiceList({
             </span>
             <span className="px-1.5 py-0.5 rounded bg-zinc-900/90 border border-zinc-700/60 font-mono font-semibold text-zinc-300 uppercase text-[11px] md:text-[0.765rem] shrink-0">
               {t('actions.closed_tag')}
+            </span>
+          </button>
+        )}
+
+        {bountyBoardAvailable && onOpenBountyBoard && (
+          <button
+            type="button"
+            onClick={() => onOpenBountyBoard(null)}
+            disabled={isBusy}
+            data-testid="open-bounty-board-btn"
+            className={`group flex items-center justify-between gap-1.5 md:gap-2.5 px-2.5 md:px-3 py-1 md:py-1.5 rounded-md md:rounded-lg text-left transition-all disabled:opacity-50 ${
+              bountyBoardLockedReason === 'prologue'
+                ? 'bg-zinc-950/60 border border-zinc-700/50 hover:border-amber-500/60'
+                : 'bg-amber-950/30 border border-amber-500/50 hover:border-amber-300 hover:bg-amber-900/40'
+            }`}
+          >
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/40 text-[11px] md:text-[0.765rem] font-mono font-bold uppercase tracking-wider text-amber-200 shrink-0">
+              <span aria-hidden="true" className="text-xs leading-none">
+                {bountyBoardLockedReason === 'prologue' ? '🔒' : bountyBoardEmoji}
+              </span>
+              <span>{t('quests.notice_board_badge', 'Board')}</span>
+            </span>
+            <span className="flex-1 min-w-0 text-xs sm:text-[0.875rem] md:text-sm font-semibold text-amber-100 group-hover:text-white leading-snug">
+              {bountyBoardLabel || t('quests.notice_board', 'Notice Board')}
+            </span>
+            <span className="px-1.5 py-0.5 rounded bg-amber-950/70 border border-amber-600/40 font-mono font-semibold text-amber-200 uppercase text-[11px] md:text-[0.765rem] shrink-0">
+              {bountyBoardLockedReason === 'prologue'
+                ? t('actions.locked_tag', 'Locked')
+                : t('actions.browse')}
             </span>
           </button>
         )}

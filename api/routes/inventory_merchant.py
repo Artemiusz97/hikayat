@@ -899,6 +899,8 @@ async def get_inventory(user_id: int, session_id: int | None = None, request: Re
             capacity = db.get_character_inventory_capacity(user_id, char_dict, active_sid)
             property_bonus_slots = db.get_session_property_slot_bonus(int(active_sid)) if active_sid else 0
             used_slots = db.compute_inventory_used_slots(items)
+            is_over_capacity = bool(used_slots > capacity)
+            char_dict["is_over_capacity"] = is_over_capacity
 
             scenario = str((sess_meta or {}).get("scenario") or char_dict.get("scenario") or "fantasy")
             gender = str(char_dict.get("gender") or "")
@@ -921,6 +923,7 @@ async def get_inventory(user_id: int, session_id: int | None = None, request: Re
                 equipped_list,
                 scenario=scenario,
                 session_id=int(active_sid) if active_sid else None,
+                is_over_capacity=is_over_capacity,
             )
             is_non_combat = bool(scenario_data.is_non_combat_scenario(scenario))
             combat_stance = (
@@ -942,7 +945,9 @@ async def get_inventory(user_id: int, session_id: int | None = None, request: Re
                 "eva": int(combat_attrs.get("eva", 0) or 0),
                 "acc": int(combat_attrs.get("acc", 0) or 0),
                 "crit": float(combat_attrs.get("crit_success", 0.0) or 0.0),
+                "initiative": int(combat_attrs.get("initiative", 0) or 0),
                 "block_chance": int(combat_attrs.get("block_chance", 0) or 0),
+                "is_over_capacity": is_over_capacity,
                 "special_deltas": special_deltas,
                 "main_hand_model": combat_attrs.get("main_hand_model"),
                 "off_hand_model": combat_attrs.get("off_hand_model"),
@@ -984,6 +989,8 @@ async def get_inventory(user_id: int, session_id: int | None = None, request: Re
                 "capacity": capacity,
                 "property_bonus_slots": property_bonus_slots,
                 "used_slots": used_slots,
+                "is_over_capacity": is_over_capacity,
+                "over_capacity_slots": max(0, int(used_slots) - int(capacity)),
                 "gold": char_dict.get("gold", 0),
                 "visible_slots": visible_slots,
                 "slot_states": slot_states,
@@ -2129,6 +2136,8 @@ def _annotate_shop_response_stock(
     )
     badge_txt = shop_ctx.get("pricing_badge")
     for row in stock:
+        if row.get("tier") not in (1, 2, 3):
+            row["tier"] = _resolve_item_tier(row)
         if badge_txt:
             row["faction_pricing_badge"] = badge_txt
         if is_phone_shop and not row.get("badges"):

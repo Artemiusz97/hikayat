@@ -157,6 +157,12 @@ def _combine_species_and_role(species_name: str, role_name: str) -> str:
         return role_name
     if role_name.lower() in species_name.lower():
         return species_name
+    # Skip appending role when species_name is already multi-word (or long CJK) to keep names concise.
+    if _CJK_RE.search(species_name):
+        if len(species_name.strip()) > 4:
+            return species_name
+    elif len(species_name.split()) >= 2:
+        return species_name
     return _join_clean(species_name, role_name)
 
 
@@ -245,7 +251,7 @@ def generate_enemy_name(
             designation = str(local_rng.choice(designations)) if designations else "ALPHA"
             callsign = str(local_rng.choice(callsigns)) if callsigns else "Dread"
             title = f"{designation} '{callsign}'"
-            display_name = _join_clean(designation, f"'{callsign}'", affix_str, species_name)
+            display_name = _join_clean(designation, f"'{callsign}'", species_name)
             return {
                 "display_name": display_name,
                 "base_name": species_name,
@@ -259,9 +265,8 @@ def generate_enemy_name(
             epithets = [str(e).strip() for e in (culture.get("epithets") or []) if str(e).strip()]
             epithet_key = str(local_rng.choice(epithets)) if epithets else ""
             epithet = _localize_epithet(epithet_key, epithet_locales, lang)
-            role_descriptor = _join_clean(affix_str, base_species_role)
             head = _join_clean(proper_name, epithet)
-            display_name = f"{head}, {role_descriptor}" if role_descriptor else head
+            display_name = f"{head}, {species_name}" if species_name else head
             return {
                 "display_name": display_name,
                 "base_name": proper_name,
@@ -270,7 +275,7 @@ def generate_enemy_name(
                 "clan_or_tag": clan_or_tag,
             }
 
-        title = _join_clean(clan_or_tag, affix_str, base_species_role)
+        title = base_species_role
         display_name = f"{proper_name}, {title}" if title else proper_name
         return {
             "display_name": display_name,
@@ -280,12 +285,13 @@ def generate_enemy_name(
             "clan_or_tag": clan_or_tag,
         }
 
-    # Generic descriptive templates (Tier 1-2 or Tier 3+ non-proper elite titles).
+    # Generic descriptive templates: cap to at most 1 leading modifier for concise readability.
     if tier >= 3:
         tier_prefix = _localize_tier_prefix(tier, tier_prefixes, lang)
         if clans:
             clan_or_tag = str(local_rng.choice(clans))
-        display_name = _join_clean(tier_prefix, clan_or_tag, affix_str, base_species_role)
+        leading_mod = affix_str or tier_prefix
+        display_name = _join_clean(leading_mod, base_species_role)
         return {
             "display_name": display_name,
             "base_name": base_species_role,
@@ -296,7 +302,13 @@ def generate_enemy_name(
 
     if clans and local_rng.random() < _TIER1_2_CLAN_CHANCE:
         clan_or_tag = str(local_rng.choice(clans))
-    display_name = _join_clean(clan_or_tag, affix_str, base_species_role)
+    if affix_str:
+        leading_mod = affix_str
+    elif clan_or_tag and len(species_name.split()) == 1 and not _CJK_RE.search(species_name):
+        leading_mod = clan_or_tag
+    else:
+        leading_mod = ""
+    display_name = _join_clean(leading_mod, base_species_role)
     return {
         "display_name": display_name,
         "base_name": base_species_role,

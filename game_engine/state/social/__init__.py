@@ -17,7 +17,7 @@ from . import (
     pre_turn as _pre_turn_mod,
     pre_turn_factions as _pre_turn_factions_mod,
 )
-from .enemy_promotion import promote_enemy_to_npc
+from .enemy_promotion import promote_enemy_to_npc, stage_surrendered_enemy_as_neutral_npc
 from .helpers import (
     _is_child_npc_for_social,
     _promote_roster_npc_to_contact,
@@ -63,4 +63,5 @@ __all__ = [
     "_is_child_npc_for_social",
     "_promote_roster_npc_to_contact",
     "promote_enemy_to_npc",
+    "stage_surrendered_enemy_as_neutral_npc",
 ]

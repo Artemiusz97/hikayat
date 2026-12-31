@@ -201,9 +201,7 @@ export const OutcomeDetailsBlock = ({ item, session }) => {
             stageKey === 'soft_romance' ||
             stageKey === 'charged' ||
             stageKey === 'aftercare';
-          const hasTurnOffEvent = Boolean(
-            intUp.turn_off_triggered || intUp.turn_off_terminated
-          );
+          const hasTurnOffEvent = Boolean(intUp.turn_off_triggered);
           if (!hasTurnOffEvent && (!intUp.active || isWarmupOrAftercare)) {
             return null;
           }
@@ -423,24 +421,14 @@ export const OutcomeDetailsBlock = ({ item, session }) => {
                 </div>
               )}
 
-              {intUp.turn_off_terminated ? (
-                <div className="text-[10px] px-2 py-1 rounded bg-red-500/20 border border-red-400/40 text-red-200">
-                  🚫{' '}
+              {turnOffDetected && (
+                <div className="text-[11px] px-2 py-1 rounded bg-amber-500/15 border border-amber-400/35 text-amber-200">
+                  ⚠️{' '}
                   {t(
-                    'outcomes.turn_off_terminated',
-                    'Turn-Off Boundary: Partner recoiled and stopped the encounter.'
+                    'outcomes.turn_off_recoil',
+                    'Turn-Off Recoil: Partner pulled back from the act.'
                   )}
                 </div>
-              ) : (
-                turnOffDetected && (
-                  <div className="text-[10px] px-2 py-1 rounded bg-amber-500/15 border border-amber-400/35 text-amber-200">
-                    ⚠️{' '}
-                    {t(
-                      'outcomes.turn_off_recoil',
-                      'Turn-Off Recoil: Partner pulled back from the act.'
-                    )}
-                  </div>
-                )
               )}
 
               {intUp.premature_finish && !isWarmupOrAftercare && (

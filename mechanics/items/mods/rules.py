@@ -31,7 +31,7 @@ _COMBAT_WEARABLE_MOD_KEYS: frozenset[str] = frozenset({
     "dt_bonus", "magic_dt", "def", "mdef", "base_dt",
     "armor_penetration", "block_chance", "physical_res", "energy_res",
     "thermal_ward", "storm_ward", "terra_ward", "hazard_ward", "astral_ward", "omni_res",
-    "hazard_res", "stun_res", "knockdown_res", "str", "end",
+    "hazard_res", "stun_res", "knockdown_res",
     "blind_immune", "gas_immune", "max_hp", "hp_regen",
     "counter_thorns", "riposte_chance", "guard_bonus",
 })

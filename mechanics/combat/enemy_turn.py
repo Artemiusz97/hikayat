@@ -1078,8 +1078,19 @@ def resolve_enemy_step(
         combat_log.append(f"🛡️ **{target_name}**'s heavy tank armor countered the blow! **{enemy['name']}** is Staggered!")
 
     pre_lethal_cb = _build_pre_lethal_callback(ctx) if target_name in player_names else None
+    _t_anom_tag = str(chosen_target.get("anomalous_npc_tag") or "").strip().lower()
+    is_unawakened_anomaly_hit = False
     actual_dmg = 0
     if e_dmg > 0:
+        if (
+            is_anom_combat
+            and target_name not in player_names
+            and _t_anom_tag in ("civilian", "unawakened")
+            and not chosen_target.get("is_folklore_villager")
+            and not chosen_target.get("is_folklore_local")
+        ):
+            from mechanics.characters.rosters.anomalous_npc_tags import is_supernatural_anomalous_entity
+            is_unawakened_anomaly_hit = is_supernatural_anomalous_entity(enemy)
         e_dmg = max(1, e_dmg)
         actual_dmg = apply_damage_to_combatant(
             target=chosen_target,
@@ -1233,22 +1244,23 @@ def resolve_enemy_step(
                 combat_log.append(f"💥 **{enemy['name']}** struck summon **{target_name}**: Dealt **{actual_dmg} damage**{h_note}.")
                 if chosen_target["hp"] <= 0:
                     combat_log.append(f"💀 **{target_name}** was destroyed!")
-            elif is_anom_combat and chosen_target.get("anomalous_npc_tag") == "civilian":
-                combat_log.append(f"💥 **{enemy['name']}** attacked **{target_name}** (*Civilian*): Dealt **{actual_dmg} damage**{h_note}.")
+            elif is_anom_combat and _t_anom_tag in ("civilian", "unawakened"):
+                vuln_note = " *(Unawakened: +50% dmg taken from anomaly)*" if is_unawakened_anomaly_hit else ""
+                combat_log.append(f"💥 **{enemy['name']}** attacked **{target_name}** (*Unawakened*): Dealt **{actual_dmg} damage**{h_note}{vuln_note}.")
                 if chosen_target["hp"] <= 0:
-                    from mechanics.characters.rosters.anomalous_npc_tags import apply_civilian_permadeath, is_supernatural_anomalous_entity
-                    if is_supernatural_anomalous_entity(enemy):
+                    if is_unawakened_anomaly_hit:
+                        from mechanics.characters.rosters.anomalous_npc_tags import apply_civilian_permadeath
                         apply_civilian_permadeath(sess_id_cbt, session, target_name, enemy.get("name", "Anomalous Entity"))
                         slain_civilians.append({"name": target_name, "killer": enemy.get("name", "Anomalous Entity")})
                         ctx["current_npcs"] = [n for n in ctx["current_npcs"] if n.get("name") != target_name]
                         combat_log.append(
-                            f"💀 **{target_name}** (*Civilian — No Mana Barrier*) could not withstand **{enemy['name']}** and was **permanently killed**!"
+                            f"💀 **{target_name}** (*Unawakened — No Mana Barrier*) could not withstand **{enemy['name']}** and was **permanently killed**!"
                         )
                     else:
                         apply_status_effect(chosen_target, "Incapacitated", source="knockout")
-                        combat_log.append(f"⚠️ **{target_name}** (*Civilian*) was knocked unconscious!")
-            elif is_anom_combat and chosen_target.get("anomalous_npc_tag") == "special_agent":
-                combat_log.append(f"💥 **{enemy['name']}** attacked **{target_name}** (*Special Agent*): Dealt **{actual_dmg} damage**{h_note}.")
+                        combat_log.append(f"⚠️ **{target_name}** (*Unawakened*) was knocked unconscious!")
+            elif is_anom_combat and _t_anom_tag in ("special_agent", "awakened"):
+                combat_log.append(f"💥 **{enemy['name']}** attacked **{target_name}** (*Awakened*): Dealt **{actual_dmg} damage**{h_note}.")
                 if chosen_target["hp"] <= 0:
                     apply_status_effect(chosen_target, "Incapacitated", source="barrier_shatter")
                     for p_comp in active_party_npcs:
@@ -1266,7 +1278,8 @@ def resolve_enemy_step(
             if sec_pool:
                 sec_target = max(sec_pool, key=lambda t: get_combatant_stat(t, "END") + get_combatant_stat(t, "STR"))
                 sec_name = sec_target.get("name", "Ally")
-                splash_dmg = max(1, int(actual_dmg * 0.50))
+                splash_base = max(1, int(round(actual_dmg / 1.50))) if is_unawakened_anomaly_hit else actual_dmg
+                splash_dmg = max(1, int(splash_base * 0.50))
                 sec_cb = _build_pre_lethal_callback(ctx) if sec_name in player_names else None
                 actual_splash = apply_damage_to_combatant(
                     target=sec_target,

@@ -1956,11 +1956,12 @@ def split_traits_and_preferences(
     raw_prefs: list = None,
     role: str = "",
     race: str = "",
-    seed_str: str = ""
+    seed_str: str = "",
+    gender: str = "",
 ) -> tuple[list[str], list[str]]:
     """Splits and sanitizes a character's trait/preference data into 2 separate categories:
     1. Personality Traits (Normalized from hardcoded trait registry, Max 3)
-    2. Preferences & Dislikes (Grounded in-game items & behavioral stances, Max 3 each)
+    2. Preferences & Dislikes (Grounded in-game items & behavioral stances, asymmetric 1-2 per axis)
     """
     from mechanics.characters.traits import normalize_traits, assign_npc_traits
 
@@ -1979,7 +1980,8 @@ def split_traits_and_preferences(
         traits=traits_out,
         role=role,
         race=race,
-        desc=seed_str
+        desc=seed_str,
+        gender=gender,
     )
     combined_prefs = likes_out + dislikes_out
 
@@ -2076,13 +2078,10 @@ def categorize_likes_and_dislikes(
     traits: list = None,
     role: str = "",
     race: str = "",
-    desc: Any = ""
+    desc: Any = "",
+    gender: str = "",
 ) -> tuple[list[str], list[str]]:
-    """
-    Separates preferences into 2 distinct categories:
-    1. Likes (2-3 items: Grounded Foods/Drinks, In-game Gifts, and Behavioral Stances)
-    2. Dislikes (2-3 items: Disliked Foods/Items and Behavioral Dislikes)
-    """
+    """Separates preferences into Likes and Dislikes (asymmetric 1-2 per axis, never forced symmetric)."""
     from mechanics.characters.traits import assign_npc_preferences
 
     raw_list = []
@@ -2110,19 +2109,19 @@ def categorize_likes_and_dislikes(
             if formatted.lower() not in (l.lower() for l in likes):
                 likes.append(formatted)
 
-    # If fewer than 2 likes or dislikes, supplement with grounded in-game items and behavioral stances
+    # Supplement sparsely populated profiles without forcing symmetric like+dislike counts
     seed_str = str(desc or "") + "_" + str(role or "") + "_" + str(race or "")
-    if len(likes) < 2 or len(dislikes) < 2:
-        g_likes, g_dislikes = assign_npc_preferences(seed_str, traits=traits, role=role, race=race)
-        
+    if len(likes) + len(dislikes) < 3:
+        g_likes, g_dislikes = assign_npc_preferences(seed_str, traits=traits, role=role, race=race, gender=gender)
+
         for gl in g_likes:
-            if len(likes) >= 3:
+            if len(likes) + len(dislikes) >= 6 or len(likes) >= 6:
                 break
             if gl.lower() not in (l.lower() for l in likes):
                 likes.append(gl)
 
         for gd in g_dislikes:
-            if len(dislikes) >= 3:
+            if len(likes) + len(dislikes) >= 6 or len(dislikes) >= 6:
                 break
             if gd.lower() not in (d.lower() for d in dislikes):
                 dislikes.append(gd)
@@ -2130,16 +2129,16 @@ def categorize_likes_and_dislikes(
     # Ensure at least 1 grounded physical gift like exists so the NPC can receive favorite gifts
     from mechanics.characters.traits import is_gift_item
     if not any(is_gift_item(l) for l in likes):
-        g_likes, _ = assign_npc_preferences(seed_str, traits=traits, role=role, race=race)
+        g_likes, _ = assign_npc_preferences(seed_str, traits=traits, role=role, race=race, gender=gender)
         for gl in g_likes:
             if is_gift_item(gl) and gl.lower() not in (l.lower() for l in likes):
-                if len(likes) >= 3:
+                if len(likes) >= 6:
                     likes[-1] = gl
                 else:
                     likes.append(gl)
                 break
 
-    return likes[:3], dislikes[:3]
+    return likes[:6], dislikes[:6]
 
 def sanitize_npc_description(description: str, appearance: dict = None) -> str:
     """Strips raw physical adjective mashups, internal prompt/psychological tags

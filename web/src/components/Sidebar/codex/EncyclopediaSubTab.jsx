@@ -1,32 +1,43 @@
 import { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  Scroll, Shield, Sparkles, Lock, Eye, CheckCircle2, ChevronDown, ChevronRight,
-  Archive, HelpCircle, Compass, AlertTriangle, Users
+  AlertTriangle,
+  Archive,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Compass,
+  Eye,
+  Lock,
+  MapPin,
+  Maximize2,
+  Scroll,
+  Shield,
+  Sparkles,
 } from 'lucide-react';
 import { formatCleanLocation } from '../../../utils/locationFormat';
 import { resolveElementLabel } from '../../../utils/equipmentLabels';
-import BestiarySubTab from './BestiarySubTab';
+import CodexEncyclopediaModal from './CodexEncyclopediaModal';
 
 const STAGE_STYLES = {
   contained: {
-    badge: 'bg-emerald-950/70 text-emerald-300 border-emerald-600/60',
-    card: 'bg-emerald-950/15 border-emerald-700/50 hover:border-emerald-500/70',
+    badge: 'bg-emerald-950/70 text-emerald-200 border-emerald-600/60',
+    card: 'border-emerald-700/50 hover:border-emerald-500/70',
     icon: CheckCircle2,
   },
   verified: {
-    badge: 'bg-cyan-950/70 text-cyan-300 border-cyan-600/60',
-    card: 'bg-cyan-950/15 border-cyan-700/50 hover:border-cyan-500/70',
+    badge: 'bg-cyan-950/70 text-cyan-200 border-cyan-600/60',
+    card: 'border-cyan-700/50 hover:border-cyan-500/70',
     icon: Shield,
   },
   sighted: {
-    badge: 'bg-amber-950/70 text-amber-300 border-amber-600/60',
-    card: 'bg-amber-950/15 border-amber-700/50 hover:border-amber-500/70',
+    badge: 'bg-amber-950/70 text-amber-200 border-amber-600/60',
+    card: 'border-amber-700/50 hover:border-amber-500/70',
     icon: Eye,
   },
   undiscovered: {
-    badge: 'bg-neutral-900/80 text-gray-500 border-neutral-700/60',
-    card: 'bg-black/40 border-neutral-800/80 opacity-80',
+    badge: 'text-gray-300 border-fantasy-border/50',
+    card: 'border-fantasy-border/30',
     icon: Lock,
   },
 };
@@ -34,12 +45,6 @@ const STAGE_STYLES = {
 const formatTag = (val) => {
   if (!val) return '';
   return String(val).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-};
-
-const resolveMoveLabel = (move) => {
-  if (!move) return '';
-  if (typeof move === 'string') return move.trim();
-  return String(move.name || move.label || move.id || '').trim();
 };
 
 const isDisguisedUnverifiedEntry = (entry) => {
@@ -58,35 +63,15 @@ const isDisguisedUnverifiedEntry = (entry) => {
 const EncyclopediaSubTab = ({
   encyclopedia,
   searchQuery = '',
-  archiveMode = undefined,
-  onChangeArchiveMode = null,
   scenario = 'anomalous_incursions',
-  bestiary = null,
-  includeAllGenres = undefined,
-  onToggleIncludeAllGenres = null,
-  onOpenHostileFactions = null,
 }) => {
   const { t } = useTranslation();
-  const [internalArchiveMode, setInternalArchiveMode] = useState(
-    encyclopedia?.archive_mode === 'account' ? 'account' : 'session'
-  );
-  const [viewMode, setViewMode] = useState('folklore'); // 'folklore' | 'sites' | 'field_log' | 'hostile_factions'
+  const [viewMode, setViewMode] = useState('folklore'); // 'folklore' | 'sites' | 'field_log'
   const [traditionFilter, setTraditionFilter] = useState('all');
   const [stageFilter, setStageFilter] = useState('all'); // 'all' | 'discovered' | 'contained' | 'undiscovered'
   const [siteFilter, setSiteFilter] = useState('all'); // 'all' | 'stabilized' | 'uncontained' | 'unvisited'
   const [expandedId, setExpandedId] = useState(null);
-
-  const effArchiveMode = archiveMode !== undefined && archiveMode !== null
-    ? archiveMode
-    : internalArchiveMode;
-
-  const handleArchiveModeChange = (nextMode) => {
-    const normalized = nextMode === 'account' ? 'account' : 'session';
-    if (archiveMode === undefined || archiveMode === null) {
-      setInternalArchiveMode(normalized);
-    }
-    onChangeArchiveMode?.(normalized);
-  };
+  const [fullViewSelection, setFullViewSelection] = useState(null); // { kind, key }
 
   const codexEntries = useMemo(
     () => (
@@ -212,9 +197,31 @@ const EncyclopediaSubTab = ({
     });
   }, [siteCards, siteFilter, qNorm]);
 
+  const resolvedModalSelection = useMemo(() => {
+    if (!fullViewSelection?.kind || !fullViewSelection?.key) return null;
+    const { kind, key } = fullViewSelection;
+    if (kind === 'folklore') {
+      const entry = codexEntries.find((e, idx) => (e.codex_id || `entry_${idx}`) === key);
+      return entry ? { kind, entry } : null;
+    }
+    if (kind === 'site') {
+      const entry = siteCards.find((s) => s.site_id === key);
+      return entry ? { kind, entry } : null;
+    }
+    if (kind === 'vault') {
+      const entry = vaultLog.find((v, i) => `${v.incursion_id || v.entity_name || i}-${i}` === key);
+      return entry ? { kind, entry } : null;
+    }
+    if (kind === 'field_log') {
+      const entry = fieldLog.find((l, i) => `${l.blueprint_id || l.name || i}-${i}` === key);
+      return entry ? { kind, entry } : null;
+    }
+    return null;
+  }, [fullViewSelection, codexEntries, siteCards, vaultLog, fieldLog]);
+
   if (!encyclopedia) {
     return (
-      <div className="p-4 rounded-lg bg-black/40 border border-fantasy-border/50 text-center text-xs text-gray-400">
+      <div className="p-4 rounded-lg border border-fantasy-border/40 text-center text-xs text-gray-300">
         {t('codex.encyclopedia_loading', 'Synchronizing Anomaly & Folklore Archive...')}
       </div>
     );
@@ -222,61 +229,18 @@ const EncyclopediaSubTab = ({
 
   return (
     <div className="space-y-3">
-      {/* Model 1 dual-layer archive toggle */}
-      <div className="flex flex-wrap items-center justify-between gap-1.5">
-        <div
-          role="group"
-          aria-label={t('bestiary.archive_mode_aria', 'Archive scope')}
-          className="flex flex-wrap gap-1"
-        >
-          <button
-            type="button"
-            aria-pressed={effArchiveMode === 'session'}
-            onClick={() => handleArchiveModeChange('session')}
-            className={`px-2 py-1 rounded text-[10px] font-mono uppercase tracking-wider border transition-colors cursor-pointer leading-snug ${
-              effArchiveMode === 'session'
-                ? 'bg-emerald-950/70 text-emerald-200 border-emerald-500/70 font-bold'
-                : 'bg-black/45 text-gray-400 border-neutral-800 hover:text-gray-200'
-            }`}
-          >
-            {t('bestiary.archive_session', 'This Campaign')}
-          </button>
-          <button
-            type="button"
-            aria-pressed={effArchiveMode === 'account'}
-            onClick={() => handleArchiveModeChange('account')}
-            className={`px-2 py-1 rounded text-[10px] font-mono uppercase tracking-wider border transition-colors cursor-pointer leading-snug ${
-              effArchiveMode === 'account'
-                ? 'bg-amber-950/70 text-amber-200 border-amber-500/70 font-bold'
-                : 'bg-black/45 text-gray-400 border-neutral-800 hover:text-gray-200'
-            }`}
-          >
-            {t('bestiary.archive_account', 'Account Archive')}
-          </button>
-        </div>
-      </div>
-
-      {effArchiveMode === 'account' && (
-        <div className="px-2.5 py-1.5 rounded bg-amber-950/25 border border-amber-700/45 text-[10.5px] text-amber-200/90 leading-snug">
-          {t(
-            'bestiary.account_readonly_hint',
-            'Read-only lifetime archive — combat mastery perks apply only within the active campaign.'
-          )}
-        </div>
-      )}
-
-      {/* Sub-switcher: Folklore Codex vs Field Log & Vault vs Sites vs Hostile Factions */}
+      {/* Sub-switcher: Folklore Codex | Field Log & Vault | Quarantine Sites */}
       <div className="flex flex-wrap gap-1 pb-2 border-b border-fantasy-border/30">
         <button
           type="button"
           onClick={() => setViewMode('folklore')}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer leading-snug ${
+          className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded text-[11px] font-semibold uppercase tracking-wider transition-colors cursor-pointer leading-snug ${
             viewMode === 'folklore'
-              ? 'bg-amber-950/60 text-amber-300 border border-amber-600/50'
-              : 'text-gray-400 hover:text-gray-200'
+              ? 'bg-amber-950/60 text-amber-200 border border-amber-600/50'
+              : 'text-gray-300 hover:text-gray-100'
           }`}
         >
-          <Scroll size={12} className="shrink-0" />
+          <Scroll size={12} className="shrink-0" aria-hidden="true" />
           <span>
             {t('codex.folklore_codex', 'Folklore Codex')} [{discoveredCount}/{totalCount}]
           </span>
@@ -285,13 +249,13 @@ const EncyclopediaSubTab = ({
         <button
           type="button"
           onClick={() => setViewMode('field_log')}
-          className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer leading-snug ${
+          className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded text-[11px] font-semibold uppercase tracking-wider transition-colors cursor-pointer leading-snug ${
             viewMode === 'field_log'
-              ? 'bg-cyan-950/60 text-cyan-300 border border-cyan-600/50'
-              : 'text-gray-400 hover:text-gray-200'
+              ? 'bg-cyan-950/60 text-cyan-200 border border-cyan-600/50'
+              : 'text-gray-300 hover:text-gray-100'
           }`}
         >
-          <Archive size={12} className="shrink-0" />
+          <Archive size={12} className="shrink-0" aria-hidden="true" />
           <span>
             {t('codex.field_log_vault', 'Field Log & Vault')} [{fieldLog.length + vaultLog.length}]
           </span>
@@ -301,82 +265,52 @@ const EncyclopediaSubTab = ({
           <button
             type="button"
             onClick={() => setViewMode('sites')}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer leading-snug ${
+            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded text-[11px] font-semibold uppercase tracking-wider transition-colors cursor-pointer leading-snug ${
               viewMode === 'sites'
-                ? 'bg-emerald-950/60 text-emerald-300 border border-emerald-600/50'
-                : 'text-gray-400 hover:text-gray-200'
+                ? 'bg-emerald-950/60 text-emerald-200 border border-emerald-600/50'
+                : 'text-gray-300 hover:text-gray-100'
             }`}
           >
-            <AlertTriangle size={12} className="shrink-0" />
+            <AlertTriangle size={12} className="shrink-0" aria-hidden="true" />
             <span>
               {t('codex.quarantine_sites', 'Quarantine Sites')} [{stabCount}/{totalSiteCount}]
             </span>
           </button>
         )}
-
-        {(bestiary || onOpenHostileFactions) && (
-          <button
-            type="button"
-            onClick={() => {
-              if (onOpenHostileFactions) {
-                onOpenHostileFactions();
-              } else {
-                setViewMode('hostile_factions');
-              }
-            }}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded text-[11px] font-bold uppercase tracking-wider transition-colors cursor-pointer leading-snug ${
-              viewMode === 'hostile_factions'
-                ? 'bg-rose-950/60 text-rose-200 border border-rose-600/50'
-                : 'text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            <Users size={12} className="shrink-0" />
-            <span>{t('codex.hostile_factions_view', 'Hostile Factions')}</span>
-          </button>
-        )}
       </div>
 
-      {viewMode === 'hostile_factions' && bestiary ? (
-        <BestiarySubTab
-          bestiary={bestiary}
-          archiveMode={effArchiveMode}
-          onChangeArchiveMode={handleArchiveModeChange}
-          includeAllGenres={includeAllGenres}
-          onToggleIncludeAllGenres={onToggleIncludeAllGenres}
-          scenario={scenario}
-        />
-      ) : viewMode === 'sites' ? (
+      {viewMode === 'sites' ? (
         <div className="space-y-2.5">
-          <div className="p-2.5 rounded-lg bg-gradient-to-r from-emerald-950/30 via-black/60 to-amber-950/25 border border-emerald-700/40 space-y-1.5">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="font-bold text-emerald-200 uppercase tracking-wider flex items-center gap-1.5">
-                <Shield size={12} className="text-emerald-400" />
+          <div className="p-2.5 rounded-lg border border-emerald-700/40 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+              <span className="font-semibold text-emerald-200 uppercase tracking-wider flex items-center gap-1.5">
+                <Shield size={13} className="text-emerald-300 shrink-0" aria-hidden="true" />
                 <span>{t('codex.site_registry_title', 'Quarantine Site Reclamation Grid')}</span>
               </span>
-              <span className="font-mono text-gray-300">
-                <span className="text-emerald-300 font-bold">{stabCount}</span>/{totalSiteCount}
+              <span className="font-mono text-gray-200 tabular-nums">
+                <span className="text-emerald-200 font-semibold">{stabCount}</span>/{totalSiteCount}
               </span>
             </div>
-            <div className="h-1.5 w-full bg-black/80 rounded-full overflow-hidden border border-emerald-900/50">
+            <div className="h-1.5 w-full bg-gray-900/70 rounded-full overflow-hidden border border-emerald-900/45">
               <div
                 className="h-full bg-gradient-to-r from-amber-500 to-emerald-400 transition-all duration-500"
                 style={{ width: `${Math.min(100, Math.round((stabCount / Math.max(1, totalSiteCount)) * 100))}%` }}
               />
             </div>
-            <div className="flex items-center justify-between text-[10px] font-mono text-gray-400">
-              <span>✨ {t('codex.resonator_charges', 'Field Resonator Charges')}: {Math.max(0, chargesMax - chargesUsed)}/{chargesMax}</span>
-              <span>🛡️ {stabCount}/{totalSiteCount}</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-gray-300">
+              <span>{t('codex.resonator_charges', 'Field Resonator Charges')}: {Math.max(0, chargesMax - chargesUsed)}/{chargesMax}</span>
+              <span>{stabCount}/{totalSiteCount}</span>
             </div>
             {siteMilestones.length > 0 && (
-              <div className="flex flex-wrap gap-1 pt-1">
+              <div className="flex flex-wrap gap-1 pt-0.5">
                 {siteMilestones.map((m) => (
                   <span
                     key={m.threshold}
                     title={m.reward}
-                    className={`text-[9px] px-1.5 py-0.5 rounded font-mono border ${
+                    className={`hk-chip text-[11px] font-mono border ${
                       m.unlocked
-                        ? 'bg-emerald-950/70 text-emerald-300 border-emerald-500/60 font-bold'
-                        : 'bg-black/50 text-gray-500 border-neutral-800'
+                        ? 'bg-emerald-950/70 text-emerald-200 border-emerald-500/60 font-semibold'
+                        : 'text-gray-300 border-fantasy-border/40'
                     }`}
                   >
                     {m.unlocked ? '✓ ' : ''}{m.threshold}/{totalSiteCount}
@@ -386,7 +320,7 @@ const EncyclopediaSubTab = ({
             )}
           </div>
 
-          <div className="flex flex-wrap gap-1 text-[10px] font-mono">
+          <div className="flex flex-wrap gap-1 text-[11px] font-mono">
             {[
               { id: 'all', label: t('codex.filter_all_sites', 'All Sites') },
               { id: 'stabilized', label: t('codex.filter_stabilized', 'Stabilized') },
@@ -396,11 +330,12 @@ const EncyclopediaSubTab = ({
               <button
                 key={f.id}
                 type="button"
+                aria-pressed={siteFilter === f.id}
                 onClick={() => setSiteFilter(f.id)}
                 className={`px-2 py-0.5 rounded border transition-colors cursor-pointer leading-snug ${
                   siteFilter === f.id
-                    ? 'bg-emerald-950/60 text-emerald-300 border-emerald-600/60 font-bold'
-                    : 'bg-black/40 text-gray-400 border-neutral-800 hover:text-gray-200'
+                    ? 'bg-emerald-950/60 text-emerald-200 border-emerald-600/60 font-bold'
+                    : 'text-gray-300 border-fantasy-border/40 hover:text-gray-100'
                 }`}
               >
                 {f.label}
@@ -408,63 +343,109 @@ const EncyclopediaSubTab = ({
             ))}
           </div>
 
-          <div className="space-y-2">
-            {filteredSites.map((s) => (
-              <div
-                key={s.site_id}
-                className={`p-2.5 rounded-lg border space-y-1 text-xs ${
-                  s.pacified
-                    ? 'bg-emerald-950/15 border-emerald-700/50'
-                    : s.status === 'night_shift'
-                      ? 'bg-fuchsia-950/15 border-fuchsia-700/50'
-                      : s.visited
-                        ? 'bg-amber-950/15 border-amber-700/50'
-                        : 'bg-black/40 border-neutral-800/80 opacity-85'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <span className="font-bold text-gray-100 leading-tight">{s.name}</span>
-                  <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-black/60 border border-neutral-700 text-gray-200 shrink-0">
-                    {s.badge}
-                  </span>
+          <div className="space-y-1.5">
+            {filteredSites.map((s) => {
+              const rowKey = `site:${s.site_id}`;
+              const isExpanded = expandedId === rowKey;
+              return (
+                <div
+                  key={s.site_id}
+                  className={`rounded-lg border transition-colors ${
+                    s.pacified
+                      ? 'border-emerald-700/50'
+                      : s.status === 'night_shift'
+                        ? 'border-fuchsia-700/50'
+                        : s.visited
+                          ? 'border-amber-700/50'
+                          : 'border-fantasy-border/35'
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 px-2.5 py-2">
+                    <button
+                      type="button"
+                      aria-expanded={isExpanded}
+                      onClick={() => setExpandedId(isExpanded ? null : rowKey)}
+                      className="flex-1 min-w-0 text-left flex items-center justify-between gap-2 cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fantasy-accent"
+                    >
+                      <span className="font-semibold text-xs text-gray-100 leading-snug break-words min-w-0">
+                        {s.name}
+                      </span>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {s.badge && (
+                          <span className="hk-chip text-[11px] font-mono border border-fantasy-border/50 text-gray-200">
+                            {s.badge}
+                          </span>
+                        )}
+                        <span className="text-gray-400" aria-hidden="true">
+                          {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                        </span>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label={t('codex.open_full_view_aria', {
+                        name: s.name,
+                        defaultValue: `Open full view for ${s.name}`,
+                      })}
+                      title={t('codex.full_view', 'Full View')}
+                      onClick={() => setFullViewSelection({ kind: 'site', key: s.site_id })}
+                      className="hk-icon-btn h-7 min-w-7 shrink-0 text-gray-300 hover:text-fantasy-accent"
+                    >
+                      <Maximize2 size={14} aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  {isExpanded && (
+                    <div className="px-3 pb-3 pt-2 border-t border-fantasy-border/25 space-y-2 text-xs">
+                      {s.domain_rule_name && (
+                        <div className="text-xs text-amber-200 font-mono">
+                          {t('codex.domain_rule_label', 'Domain Rule')}: {s.domain_rule_name}
+                        </div>
+                      )}
+                      {s.ambient_summary && (
+                        <p className="text-xs text-gray-200 leading-snug">{s.ambient_summary}</p>
+                      )}
+                      <div className="pt-1 border-t border-fantasy-border/25">
+                        <button
+                          type="button"
+                          onClick={() => setFullViewSelection({ kind: 'site', key: s.site_id })}
+                          className="hk-btn hk-btn-ghost text-xs border border-fantasy-accent/45 text-fantasy-accent gap-1.5 py-1 px-2.5"
+                        >
+                          <Maximize2 size={13} aria-hidden="true" />
+                          <span>{t('codex.full_view', 'Full View')}</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-                <div className="text-[10.5px] text-amber-300/90 font-mono">
-                  {t('codex.domain_rule_label', 'Domain Rule')}: {s.domain_rule_name}
-                </div>
-                {s.ambient_summary && (
-                  <div className="text-[11px] text-gray-300 leading-snug">{s.ambient_summary}</div>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       ) : viewMode === 'folklore' ? (
         <div className="space-y-2.5">
-          {/* Progress Card */}
-          <div className="p-2.5 rounded-lg bg-gradient-to-r from-amber-950/30 via-black/60 to-cyan-950/25 border border-amber-700/40 space-y-1.5">
-            <div className="flex flex-wrap items-center justify-between gap-1 text-[11px]">
-              <span className="font-bold text-amber-200 uppercase tracking-wider flex items-center gap-1.5 leading-snug">
-                <Sparkles size={12} className="text-amber-400 shrink-0" />
-                <span>
-                  {effArchiveMode === 'account'
-                    ? t('codex.folklore_archive_progress', 'Global Folklore Archive')
-                    : t('codex.campaign_folklore_progress', 'Campaign Folklore Progress')}
-                </span>
+          {/* Campaign-only progress card */}
+          <div className="p-2.5 rounded-lg border border-amber-700/40 space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+              <span className="font-semibold text-amber-200 uppercase tracking-wider flex items-center gap-1.5 leading-snug">
+                <Sparkles size={13} className="text-amber-300 shrink-0" aria-hidden="true" />
+                <span>{t('codex.campaign_folklore_progress', 'Campaign Folklore Progress')}</span>
               </span>
-              <span className="font-mono text-gray-300">
-                <span className="text-amber-300 font-bold">{discoveredCount}</span>/{totalCount} ({pctDiscovered}%)
+              <span className="font-mono text-gray-200 tabular-nums">
+                <span className="text-amber-200 font-semibold">{discoveredCount}</span>/{totalCount} ({pctDiscovered}%)
               </span>
             </div>
-            <div className="h-1.5 w-full bg-black/80 rounded-full overflow-hidden border border-amber-900/50">
+            <div className="h-1.5 w-full bg-gray-900/70 rounded-full overflow-hidden border border-amber-900/45">
               <div
                 className="h-full bg-gradient-to-r from-amber-500 via-cyan-400 to-emerald-400 transition-all duration-500"
                 style={{ width: `${Math.max(discoveredCount > 0 ? 3 : 0, pctDiscovered)}%` }}
               />
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono text-gray-400">
-              <span>👁️ {t('codex.sighted', 'Sighted')}: {discoveredCount}</span>
-              <span>🛡️ {t('codex.verified', 'Verified')}: {verifiedCount}</span>
-              <span>🔒 {t('codex.contained', 'Contained')}: {containedCount}</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-gray-300">
+              <span>{t('codex.sighted', 'Sighted')}: {discoveredCount}</span>
+              <span>{t('codex.verified', 'Verified')}: {verifiedCount}</span>
+              <span>{t('codex.contained', 'Contained')}: {containedCount}</span>
             </div>
           </div>
 
@@ -472,11 +453,12 @@ const EncyclopediaSubTab = ({
           <div className="flex flex-wrap gap-1">
             <button
               type="button"
+              aria-pressed={traditionFilter === 'all'}
               onClick={() => setTraditionFilter('all')}
-              className={`px-2 py-0.5 rounded text-[10px] font-mono border transition-colors cursor-pointer ${
+              className={`px-2 py-0.5 rounded text-[11px] font-mono border transition-colors cursor-pointer ${
                 traditionFilter === 'all'
                   ? 'bg-fantasy-accent/25 text-fantasy-accent border-fantasy-accent/60 font-bold'
-                  : 'bg-black/50 text-gray-400 border-neutral-800 hover:text-gray-200'
+                  : 'text-gray-300 border-fantasy-border/40 hover:text-gray-100'
               }`}
             >
               {t('quests.filter_all', 'All')}
@@ -485,11 +467,12 @@ const EncyclopediaSubTab = ({
               <button
                 key={tr.key}
                 type="button"
+                aria-pressed={traditionFilter === tr.key}
                 onClick={() => setTraditionFilter(tr.key)}
-                className={`px-2 py-0.5 rounded text-[10px] font-mono border transition-colors cursor-pointer ${
+                className={`px-2 py-0.5 rounded text-[11px] font-mono border transition-colors cursor-pointer ${
                   traditionFilter === tr.key
-                    ? 'bg-amber-950/60 text-amber-300 border-amber-600/60 font-bold'
-                    : 'bg-black/50 text-gray-400 border-neutral-800 hover:text-gray-200'
+                    ? 'bg-amber-950/60 text-amber-200 border-amber-600/60 font-bold'
+                    : 'text-gray-300 border-fantasy-border/40 hover:text-gray-100'
                 }`}
               >
                 {tr.label} ({tr.discovered}/{tr.total})
@@ -498,7 +481,7 @@ const EncyclopediaSubTab = ({
           </div>
 
           {/* Unlock Stage Filter */}
-          <div className="flex flex-wrap gap-1 text-[10px] font-mono">
+          <div className="flex flex-wrap gap-1 text-[11px] font-mono">
             {[
               { id: 'all', label: t('quests.filter_all', 'All') },
               { id: 'discovered', label: t('codex.discovered', 'Discovered') },
@@ -508,11 +491,12 @@ const EncyclopediaSubTab = ({
               <button
                 key={f.id}
                 type="button"
+                aria-pressed={stageFilter === f.id}
                 onClick={() => setStageFilter(f.id)}
                 className={`px-2 py-0.5 rounded border transition-colors cursor-pointer leading-snug ${
                   stageFilter === f.id
-                    ? 'bg-cyan-950/60 text-cyan-300 border-cyan-600/60 font-bold'
-                    : 'bg-black/40 text-gray-400 border-neutral-800 hover:text-gray-200'
+                    ? 'bg-cyan-950/60 text-cyan-200 border-cyan-600/60 font-bold'
+                    : 'text-gray-300 border-fantasy-border/40 hover:text-gray-100'
                 }`}
               >
                 {f.label}
@@ -520,10 +504,10 @@ const EncyclopediaSubTab = ({
             ))}
           </div>
 
-          {/* Codex Entries List */}
-          <div className="space-y-2">
+          {/* Codex Entries List (3-tier: Compact -> Expanded -> Full View Modal) */}
+          <div className="space-y-1.5">
             {filteredCodex.length === 0 ? (
-              <div className="p-4 rounded-lg bg-black/40 border border-neutral-800 text-center text-xs text-gray-400 italic">
+              <div className="p-4 rounded-lg border border-fantasy-border/40 text-center text-xs text-gray-300 italic">
                 {t('codex.no_folklore_matches', 'No folklore codex entries match the current filter.')}
               </div>
             ) : (
@@ -535,7 +519,8 @@ const EncyclopediaSubTab = ({
                 const isFullUnlocked = stage === 'verified' || stage === 'contained' || Boolean(entry.debug_revealed);
                 const isDisguisedCard = isDisguisedUnverifiedEntry(entry);
                 const entryKey = entry.codex_id || `entry_${idx}`;
-                const isExpanded = !isUndiscovered && expandedId === entryKey;
+                const rowKey = `folklore:${entryKey}`;
+                const isExpanded = expandedId === rowKey;
                 const displayName = isDisguisedCard
                   ? (
                       entry.public_name ||
@@ -553,352 +538,190 @@ const EncyclopediaSubTab = ({
                   entry.relic_gear_name ||
                   ''
                 ).trim();
-                const observedMoves = isFullUnlocked && Array.isArray(entry.observed_moves)
-                  ? entry.observed_moves.map(resolveMoveLabel).filter(Boolean)
-                  : [];
-                const resistances = isFullUnlocked && Array.isArray(entry.resistances)
-                  ? entry.resistances.filter(Boolean)
-                  : [];
-                const immunities = isFullUnlocked && Array.isArray(entry.immunities)
-                  ? entry.immunities.filter(Boolean)
-                  : [];
-                const weaknesses = isFullUnlocked && Array.isArray(entry.weaknesses)
-                  ? entry.weaknesses.filter(Boolean)
-                  : [];
 
                 if (isUndiscovered) {
                   return (
-                    <div
-                      key={entryKey}
-                      className={`p-2.5 rounded-lg border ${style.card} flex flex-wrap items-center justify-between gap-2`}
-                    >
-                      <div className="min-w-0 flex-1 space-y-0.5">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <Lock size={11} className="text-gray-500 shrink-0" />
-                          <span className="font-mono font-bold text-xs text-gray-400 tracking-widest">???</span>
-                          <span className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-neutral-900 text-gray-400 border border-neutral-800 leading-snug">
+                    <div key={entryKey} className={`rounded-lg border ${style.card}`}>
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        onClick={() => setExpandedId(isExpanded ? null : rowKey)}
+                        className="w-full px-2.5 py-2 text-left flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <div className="min-w-0 flex-1 flex flex-wrap items-center gap-1.5">
+                          <Lock size={12} className="text-gray-400 shrink-0" aria-hidden="true" />
+                          <span className="font-mono font-semibold text-xs text-gray-200 tracking-widest">???</span>
+                          <span className="hk-chip text-[11px] font-mono text-gray-200 border border-fantasy-border/45 leading-snug">
                             {entry.tradition_label}
                           </span>
                         </div>
-                        {entry.hint && (
-                          <div className="text-[10.5px] text-gray-500 flex items-start gap-1 leading-snug">
-                            <Compass size={10} className="shrink-0 mt-0.5" />
-                            <span>{entry.hint}</span>
-                          </div>
-                        )}
-                      </div>
-                      <span className={`text-[9px] font-mono uppercase px-1.5 py-0.5 rounded border shrink-0 leading-snug ${style.badge}`}>
-                        {t('codex.undiscovered', 'Undiscovered')}
-                      </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className={`hk-chip text-[11px] font-mono uppercase border leading-snug ${style.badge}`}>
+                            {t('codex.undiscovered', 'Undiscovered')}
+                          </span>
+                          <span className="text-gray-400" aria-hidden="true">
+                            {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                          </span>
+                        </div>
+                      </button>
+
+                      {isExpanded && entry.hint && (
+                        <div className="px-3 pb-2.5 pt-2 border-t border-fantasy-border/25 text-xs text-gray-200 flex items-start gap-1.5 leading-snug">
+                          <Compass size={12} className="shrink-0 mt-0.5 text-amber-300" aria-hidden="true" />
+                          <span>{entry.hint}</span>
+                        </div>
+                      )}
                     </div>
                   );
                 }
 
                 return (
-                  <div
-                    key={entryKey}
-                    className={`rounded-lg border transition-all ${style.card}`}
-                  >
-                    <button
-                      type="button"
-                      aria-expanded={isExpanded}
-                      onClick={() => setExpandedId(isExpanded ? null : entryKey)}
-                      className="w-full p-2.5 text-left flex items-start justify-between gap-2 cursor-pointer"
-                    >
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center flex-wrap gap-1.5">
-                          <StageIcon size={12} className="text-amber-300 shrink-0" />
-                          <span className="font-rpg font-bold text-xs sm:text-sm text-gray-100 leading-snug">
-                            {displayName}
-                          </span>
-                          <span className={`text-[9px] font-mono uppercase px-1.5 py-0.5 rounded border font-bold leading-snug ${style.badge}`}>
-                            {t(`codex.${stage}`, formatTag(stage))}
-                          </span>
-                          {entry.debug_revealed && (
-                            <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-fuchsia-950/75 text-fuchsia-200 border border-fuchsia-500/60 font-bold leading-snug">
-                              {t('codex.debug_revealed_badge', 'DEBUG: Full Profile Revealed')}
+                  <div key={entryKey} className={`rounded-lg border transition-colors ${style.card}`}>
+                    {/* Tier 1: Compact Row */}
+                    <div className="flex items-center gap-1.5 px-2.5 py-2">
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        onClick={() => setExpandedId(isExpanded ? null : rowKey)}
+                        className="flex-1 min-w-0 text-left flex items-center justify-between gap-2 cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fantasy-accent"
+                      >
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <StageIcon size={13} className="text-amber-300 shrink-0" aria-hidden="true" />
+                            <span className="font-rpg font-semibold text-xs sm:text-sm text-gray-100 leading-snug break-words">
+                              {displayName}
                             </span>
-                          )}
-                          {(entry.is_currently_contracted || entry.contracted_ever) && !isDisguisedCard && (
-                            <span
-                              className={`text-[9px] font-mono px-1.5 py-0.5 rounded border font-bold leading-snug ${
-                                entry.is_currently_contracted
-                                  ? 'bg-rose-950/85 text-rose-200 border-rose-500/70'
-                                  : 'bg-emerald-950/75 text-emerald-200 border-emerald-600/60'
-                              }`}
-                            >
-                              🩸 {entry.is_currently_contracted ? t('contracts.currently_bound', 'Active Pact') : t('contracts.contracted_badge', 'Contracted')}
+                            <span className={`hk-chip text-[11px] font-mono uppercase border font-semibold leading-snug ${style.badge}`}>
+                              {t(`codex.${stage}`, formatTag(stage))}
                             </span>
-                          )}
-                          {entry.folklore_recognition_active && !isDisguisedCard && (
-                            <span
-                              className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-purple-950/80 text-purple-200 border border-purple-600/60 font-bold leading-snug"
-                              title={t('codex.verification_tooltip', 'Prior verification reduces Stage 1 clue requirement by 1 on future encounters')}
-                            >
-                              🧠 {t('codex.folklore_recognition', 'Recognition (-1 Clue)')}
-                            </span>
+                          </div>
+                          {!isDisguisedCard && entry.tradition_label && (
+                            <div className="text-xs font-mono text-gray-300 leading-snug">
+                              {entry.tradition_label}
+                            </div>
                           )}
                         </div>
+                        <span className="text-gray-400 shrink-0" aria-hidden="true">
+                          {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                        </span>
+                      </button>
 
+                      <button
+                        type="button"
+                        aria-label={t('codex.open_full_view_aria', {
+                          name: displayName,
+                          defaultValue: `Open full view for ${displayName}`,
+                        })}
+                        title={t('codex.full_view', 'Full View')}
+                        onClick={() => setFullViewSelection({ kind: 'folklore', key: entryKey })}
+                        className="hk-icon-btn h-7 min-w-7 shrink-0 text-gray-300 hover:text-fantasy-accent"
+                      >
+                        <Maximize2 size={14} aria-hidden="true" />
+                      </button>
+                    </div>
+
+                    {/* Tier 2: Inline Expanded View */}
+                    {isExpanded && (
+                      <div className="px-3 pb-3 pt-2 border-t border-fantasy-border/30 space-y-2 text-xs">
                         {!isDisguisedCard && (
-                          <div className="text-[11px] text-gray-300/90 flex flex-wrap items-center gap-1.5">
-                            {entry.subtitle && <span className="italic text-amber-200/90">{entry.subtitle}</span>}
-                            <span className="text-gray-500">•</span>
-                            <span className="text-[10px] font-mono text-gray-400">{entry.tradition_label}</span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {entry.subtitle && <span className="italic text-amber-200">{entry.subtitle}</span>}
                             {entry.uniqueness === 'singular' && (
-                              <span className="text-[9px] font-mono px-1 rounded bg-rose-950/60 text-rose-300 border border-rose-800/50 leading-snug">
+                              <span className="hk-chip text-[11px] font-mono bg-rose-950/60 text-rose-200 border border-rose-700/55">
                                 {t('codex.singular_legend', 'Singular Legend')}
+                              </span>
+                            )}
+                            {(entry.is_currently_contracted || entry.contracted_ever) && (
+                              <span
+                                className={`hk-chip text-[11px] font-mono border font-semibold ${
+                                  entry.is_currently_contracted
+                                    ? 'bg-rose-950/85 text-rose-200 border-rose-500/65'
+                                    : 'bg-emerald-950/75 text-emerald-200 border-emerald-600/60'
+                                }`}
+                              >
+                                {entry.is_currently_contracted ? t('contracts.currently_bound', 'Active Pact') : t('contracts.contracted_badge', 'Contracted')}
+                              </span>
+                            )}
+                            {entry.folklore_recognition_active && (
+                              <span
+                                className="hk-chip text-[11px] font-mono bg-purple-950/80 text-purple-200 border border-purple-600/60 font-semibold"
+                                title={t('codex.verification_tooltip', 'Prior verification reduces Stage 1 clue requirement by 1 on future encounters')}
+                              >
+                                {t('codex.folklore_recognition', 'Recognition (-1 Clue)')}
                               </span>
                             )}
                           </div>
                         )}
 
                         {isFullUnlocked && (
-                          <div className="flex flex-wrap gap-1 pt-0.5">
+                          <div className="flex flex-wrap gap-1">
                             {combatRoleLabel && (
-                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-cyan-950/65 text-cyan-200 border border-cyan-700/55 leading-snug">
+                              <span className="hk-chip text-[11px] font-mono bg-cyan-950/65 text-cyan-200 border border-cyan-700/55">
                                 {t('codex.combat_role_label', 'Combat Role')}: {combatRoleLabel}
                               </span>
                             )}
                             {relicLabel && (
-                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-purple-950/65 text-purple-200 border border-purple-700/55 leading-snug">
-                                ⚔️ {relicLabel}
+                              <span className="hk-chip text-[11px] font-mono bg-purple-950/65 text-purple-200 border border-purple-700/55">
+                                {relicLabel}
                               </span>
                             )}
                             {entry.has_disguise && (
-                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-purple-950/60 text-purple-300 border border-purple-800/50 leading-snug">
-                                🎭 {t('codex.tag_disguise', 'Disguise')}
+                              <span className="hk-chip text-[11px] font-mono bg-purple-950/60 text-purple-200 border border-purple-700/50">
+                                {t('codex.tag_disguise', 'Disguise')}
                               </span>
                             )}
                             {entry.has_tether && (
-                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-950/60 text-amber-300 border border-amber-800/50 leading-snug">
-                                🏺 {t('codex.tag_vessel_tether', 'Vessel Tether')}
+                              <span className="hk-chip text-[11px] font-mono bg-amber-950/60 text-amber-200 border border-amber-700/50">
+                                {t('codex.tag_vessel_tether', 'Vessel Tether')}
                               </span>
                             )}
                             {entry.has_dialogue_trap && (
-                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-rose-950/60 text-rose-300 border border-rose-800/50 leading-snug">
-                                ❓ {t('codex.tag_riddle_trap', 'Riddle Trap')}
+                              <span className="hk-chip text-[11px] font-mono bg-rose-950/60 text-rose-200 border border-rose-700/50">
+                                {t('codex.tag_riddle_trap', 'Riddle Trap')}
                               </span>
                             )}
                             {entry.has_omen_paradox && (
-                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-cyan-950/60 text-cyan-300 border border-cyan-800/50 leading-snug">
-                                🔊 {t('codex.tag_omen_paradox', 'Omen Paradox')}
+                              <span className="hk-chip text-[11px] font-mono bg-cyan-950/60 text-cyan-200 border border-cyan-700/50">
+                                {t('codex.tag_omen_paradox', 'Omen Paradox')}
                               </span>
                             )}
                             {Array.isArray(entry.appeasement_tags) && entry.appeasement_tags.length > 0 && (
-                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-300 border border-emerald-800/50 leading-snug">
-                                🎁 {t('codex.tag_offerings', 'Offerings')}
+                              <span className="hk-chip text-[11px] font-mono bg-emerald-950/60 text-emerald-200 border border-emerald-700/50">
+                                {t('codex.tag_offerings', 'Offerings')}
                               </span>
                             )}
                           </div>
                         )}
-                      </div>
 
-                      <div className="text-gray-400 shrink-0 mt-0.5">
-                        {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                      </div>
-                    </button>
-
-                    {isExpanded && (
-                      <div className="px-3 pb-3 pt-2 border-t border-white/10 space-y-2.5 text-xs bg-black/40 rounded-b-lg">
-                        {/* Appearance & Omen (veiled cover only when disguised & unverified) */}
-                        {isDisguisedCard ? (
-                          <p className="text-gray-300 leading-relaxed text-[11.5px] italic">
+                        {isDisguisedCard && (
+                          <p className="text-xs text-gray-200 italic leading-snug">
                             {entry.appearance || t('codex.veiled_appearance_fallback', 'A mundane facade masking an unverified silhouette.')}
                           </p>
-                        ) : (
-                          entry.appearance && (
-                            <div>
-                              <div className="text-[10px] font-mono uppercase text-amber-400 font-bold mb-0.5">
-                                {t('codex.manifestation_form', 'Manifestation & Form')} ({formatTag(entry.type)} • {entry.form_label || formatTag(entry.form)})
-                              </div>
-                              <p className="text-gray-200 leading-relaxed text-[11.5px]">{entry.appearance}</p>
-                            </div>
-                          )
                         )}
 
                         {entry.sensory_omen && (
-                          <div className="p-2 rounded bg-amber-950/25 border border-amber-800/40 text-[11px] text-amber-100/90">
-                            <span className="font-mono font-bold uppercase text-[10px] text-amber-300 block mb-0.5">
-                              {t('codex.sensory_omen', 'Sensory Omen')}
+                          <p className="text-xs text-amber-100 leading-snug">
+                            <span className="font-mono font-semibold text-amber-300 uppercase text-[11px]">
+                              {t('codex.sensory_omen', 'Sensory Omen')}:{' '}
                             </span>
                             {entry.sensory_omen}
-                          </div>
+                          </p>
                         )}
 
-                        {!isFullUnlocked ? (
-                          <div className="p-2 rounded bg-neutral-900/80 border border-neutral-700/60 text-[11px] text-gray-400 flex items-center gap-2">
-                            <HelpCircle size={13} className="text-amber-400 shrink-0" />
-                            <span>
-                              {isDisguisedCard
-                                ? t(
-                                    'codex.veiled_sighted_hint',
-                                    'Identity obscured. Scan in combat, verify clues, or contain this anomaly to uncover its true name, origin, and elemental chart.'
-                                  )
-                                : t(
-                                    'codex.verify_hint',
-                                    'Scan in combat, deduce Stage 1 clues, or contain this entity to verify its full folklore classification, elemental chart, and taboo protocol.'
-                                  )}
-                            </span>
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-fantasy-border/25">
+                          <button
+                            type="button"
+                            onClick={() => setFullViewSelection({ kind: 'folklore', key: entryKey })}
+                            className="hk-btn hk-btn-ghost text-xs border border-fantasy-accent/45 text-fantasy-accent gap-1.5 py-1 px-2.5"
+                          >
+                            <Maximize2 size={13} aria-hidden="true" />
+                            <span>{t('codex.full_view', 'Full View')}</span>
+                          </button>
+
+                          <div className="flex items-center gap-3 text-[11px] font-mono text-gray-300">
+                            <span>{t('codex.sightings_count', 'Sightings')}: {entry.sightings_count || 1}</span>
+                            <span>{t('codex.contained', 'Contained')}: {entry.contained_count || 0}</span>
                           </div>
-                        ) : (
-                          <>
-                            {entry.lore_summary && (
-                              <div>
-                                <div className="text-[10px] font-mono uppercase text-cyan-300 font-bold mb-0.5">
-                                  {t('codex.folklore_archive_dossier', 'Folklore Archive Dossier')}
-                                </div>
-                                <p className="text-gray-300 leading-relaxed text-[11.5px]">{entry.lore_summary}</p>
-                              </div>
-                            )}
-
-                            {/* Classification & Canonical 5-Locale Elemental Grid */}
-                            <div className="space-y-1.5 text-[10.5px] font-mono bg-black/50 p-2 rounded border border-neutral-800">
-                              <div className="grid grid-cols-2 gap-1.5">
-                                <div>
-                                  <span className="text-gray-500">{t('codex.behavior_label', 'Behavior')}: </span>
-                                  <span className="text-gray-200">
-                                    {formatTag(entry.disposition)}
-                                    {entry.temperament && entry.temperament !== 'unknown' ? ` (${formatTag(entry.temperament)})` : ''}
-                                  </span>
-                                </div>
-                                <div>
-                                  <span className="text-gray-500">{t('codex.mind_body_label', 'Mind / Body')}: </span>
-                                  <span className="text-gray-200">
-                                    {formatTag(entry.sapience)} • {formatTag(entry.physicality)}
-                                  </span>
-                                </div>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-neutral-800/80">
-                                <span className="text-gray-500">{t('codex.element_label', 'Element')}:</span>
-                                <span className="px-1.5 py-0.5 rounded bg-amber-950/60 text-amber-200 border border-amber-700/50 font-bold leading-snug">
-                                  {entry.primary_element && entry.primary_element !== 'unknown'
-                                    ? resolveElementLabel(t, entry.primary_element, scenario)
-                                    : t('common.none', 'None')}
-                                </span>
-                              </div>
-                              <div className="flex flex-wrap items-center gap-1">
-                                <span className="text-gray-500">{t('codex.weaknesses_label', 'Weaknesses')}:</span>
-                                {weaknesses.length > 0 ? (
-                                  weaknesses.map((elem) => (
-                                    <span
-                                      key={`fw-${elem}`}
-                                      className="px-1.5 py-0.5 rounded bg-rose-950/65 text-rose-200 border border-rose-700/55 font-bold leading-snug"
-                                    >
-                                      {resolveElementLabel(t, elem, scenario)}
-                                    </span>
-                                  ))
-                                ) : (
-                                  <span className="text-gray-400">{t('common.none', 'None')}</span>
-                                )}
-                              </div>
-                              {resistances.length > 0 && (
-                                <div className="flex flex-wrap items-center gap-1">
-                                  <span className="text-gray-500">{t('codex.resistances_label', 'Resistances')}:</span>
-                                  {resistances.map((elem) => (
-                                    <span
-                                      key={`fr-${elem}`}
-                                      className="px-1.5 py-0.5 rounded bg-sky-950/65 text-sky-200 border border-sky-700/55 leading-snug"
-                                    >
-                                      {resolveElementLabel(t, elem, scenario)}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                              {immunities.length > 0 && (
-                                <div className="flex flex-wrap items-center gap-1">
-                                  <span className="text-gray-500">{t('codex.immunities_label', 'Immunities')}:</span>
-                                  {immunities.map((elem) => (
-                                    <span
-                                      key={`fi-${elem}`}
-                                      className="px-1.5 py-0.5 rounded bg-purple-950/65 text-purple-200 border border-purple-700/55 leading-snug"
-                                    >
-                                      {resolveElementLabel(t, elem, scenario)}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-
-                            {observedMoves.length > 0 && (
-                              <div className="flex flex-wrap items-center gap-1 text-[10px] font-mono">
-                                <span className="text-amber-300 font-bold">
-                                  {t('codex.observed_moves_label', 'Observed Signature Moves')}:
-                                </span>
-                                {observedMoves.map((mv) => (
-                                  <span
-                                    key={mv}
-                                    className="px-1.5 py-0.5 rounded bg-amber-950/55 text-amber-200 border border-amber-700/50 leading-snug"
-                                  >
-                                    {mv}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-
-                            {/* Taboo & Containment Protocol */}
-                            {(entry.taboo_name || entry.containment_protocol) && (
-                              <div className="p-2 rounded bg-rose-950/20 border border-rose-800/40 space-y-1 text-[11px]">
-                                <div className="font-mono font-bold text-rose-300 flex items-center gap-1 uppercase text-[10px]">
-                                  <AlertTriangle size={11} />
-                                  <span>{t('codex.taboo_label', 'Taboo')}: {entry.taboo_name || t('codex.classified_rule', 'Classified Rule')}</span>
-                                </div>
-                                {entry.taboo_rule && <p className="text-rose-100/90">{entry.taboo_rule}</p>}
-                                {entry.containment_protocol && (
-                                  <p className="text-emerald-200/95 pt-1 border-t border-rose-900/40">
-                                    <span className="font-mono font-bold text-emerald-300 uppercase text-[10px]">
-                                      {t('codex.protocol_label', 'Protocol')}:{' '}
-                                    </span>
-                                    {entry.containment_protocol}
-                                  </p>
-                                )}
-                              </div>
-                            )}
-
-                            {/* Special Folklore Mechanics Details */}
-                            {entry.tether_vessel && (
-                              <div className="text-[11px] text-amber-200 bg-amber-950/25 px-2 py-1.5 rounded border border-amber-800/40">
-                                <span className="font-mono font-bold uppercase text-[10px] text-amber-300">
-                                  🏺 {t('codex.bound_vessel', 'Bound Vessel')}:{' '}
-                                </span>
-                                {entry.tether_vessel}
-                              </div>
-                            )}
-
-                            {entry.omen_paradox_rule && (
-                              <div className="text-[11px] text-cyan-200 bg-cyan-950/25 px-2 py-1.5 rounded border border-cyan-800/40">
-                                <span className="font-mono font-bold uppercase text-[10px] text-cyan-300">
-                                  🔊 {t('codex.paradoxical_omen', 'Paradoxical Omen')}:{' '}
-                                </span>
-                                {entry.omen_paradox_rule}
-                              </div>
-                            )}
-
-                            {Array.isArray(entry.appeasement_tags) && entry.appeasement_tags.length > 0 && (
-                              <div className="flex flex-wrap items-center gap-1 text-[10px] font-mono">
-                                <span className="text-emerald-400 font-bold">🎁 {t('codex.offerings_wards', 'Offerings / Wards')}:</span>
-                                {entry.appeasement_tags.map((tag) => (
-                                  <span
-                                    key={tag}
-                                    className="px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-200 border border-emerald-700/50 leading-snug"
-                                  >
-                                    {formatTag(tag)}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-
-                            {relicLabel && (
-                              <div className="text-[10.5px] font-mono text-purple-200 bg-purple-950/30 px-2 py-1 rounded border border-purple-700/40">
-                                ⚔️ {t('codex.relic_conversion', 'Canonical Relic Conversion')}: <span className="font-bold">{relicLabel}</span>
-                              </div>
-                            )}
-                          </>
-                        )}
-
-                        <div className="flex items-center justify-between text-[10px] font-mono text-gray-500 pt-1 border-t border-neutral-800">
-                          <span>{t('codex.sightings_count', 'Sightings')}: {entry.sightings_count || 1}</span>
-                          <span>{t('codex.contained', 'Contained')}: {entry.contained_count || 0}</span>
                         </div>
                       </div>
                     )}
@@ -909,52 +732,93 @@ const EncyclopediaSubTab = ({
           </div>
         </div>
       ) : (
-        /* Field Log & Containment Vault View */
+        /* Field Log & Containment Vault View (3-tier) */
         <div className="space-y-3">
-          {/* Containment Vault Captures */}
           <div className="space-y-1.5">
-            <div className="text-[11px] font-mono uppercase tracking-wider text-emerald-300 font-bold flex items-center justify-between">
-              <span>🔒 {t('codex.vault_captures_title', 'Containment Vault Captures')}</span>
+            <div className="text-xs font-mono uppercase tracking-wider text-emerald-200 font-semibold flex items-center justify-between">
+              <span>{t('codex.vault_captures_title', 'Containment Vault Captures')}</span>
               <span>{filteredVaultLog.length}</span>
             </div>
             {filteredVaultLog.length === 0 ? (
-              <div className="p-3 rounded-lg bg-black/40 border border-neutral-800 text-xs text-gray-400 italic">
+              <div className="p-3 rounded-lg border border-fantasy-border/35 text-xs text-gray-300 italic">
                 {t('codex.vault_captures_empty', 'No anomalies sealed into the Containment Vault in this campaign yet.')}
               </div>
             ) : (
-              filteredVaultLog.map((v, i) => (
-                <div
-                  key={`${v.incursion_id || v.entity_name || i}-${i}`}
-                  className="p-2.5 rounded-lg bg-emerald-950/15 border border-emerald-700/45 space-y-1 text-xs"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-bold text-emerald-200">{v.entity_name || v.name || t('codex.sealed_anomaly', 'Sealed Anomaly')}</span>
-                    <span className="text-[9.5px] font-mono uppercase px-1.5 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-600/50 leading-snug">
-                      {formatTag(v.resolution_method || v.resolution_mode || 'Vaulted')}
-                    </span>
-                  </div>
-                  {(v.captured_at || v.location) && (
-                    <div className="text-[10.5px] text-gray-400 font-mono truncate">
-                      📍 {formatCleanLocation(v.captured_at || v.location)}
+              filteredVaultLog.map((v, i) => {
+                const vKey = `${v.incursion_id || v.entity_name || i}-${i}`;
+                const rowKey = `vault:${vKey}`;
+                const isExpanded = expandedId === rowKey;
+                const title = v.entity_name || v.name || t('codex.sealed_anomaly', 'Sealed Anomaly');
+                return (
+                  <div key={vKey} className="rounded-lg border border-emerald-700/45 text-xs">
+                    <div className="flex items-center gap-1.5 px-2.5 py-2">
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        onClick={() => setExpandedId(isExpanded ? null : rowKey)}
+                        className="flex-1 min-w-0 text-left flex items-center justify-between gap-2 cursor-pointer rounded-md"
+                      >
+                        <span className="font-semibold text-emerald-200 leading-snug break-words min-w-0">
+                          {title}
+                        </span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="hk-chip text-[11px] font-mono uppercase bg-emerald-950/75 text-emerald-200 border border-emerald-600/50">
+                            {formatTag(v.resolution_method || v.resolution_mode || 'Vaulted')}
+                          </span>
+                          <span className="text-gray-400" aria-hidden="true">
+                            {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                          </span>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={t('codex.open_full_view_aria', {
+                          name: title,
+                          defaultValue: `Open full view for ${title}`,
+                        })}
+                        title={t('codex.full_view', 'Full View')}
+                        onClick={() => setFullViewSelection({ kind: 'vault', key: vKey })}
+                        className="hk-icon-btn h-7 min-w-7 shrink-0 text-gray-300 hover:text-fantasy-accent"
+                      >
+                        <Maximize2 size={14} aria-hidden="true" />
+                      </button>
                     </div>
-                  )}
-                </div>
-              ))
+                    {isExpanded && (
+                      <div className="px-3 pb-2.5 pt-2 border-t border-fantasy-border/25 space-y-2">
+                        {(v.captured_at || v.location) && (
+                          <div className="text-xs text-gray-200 font-mono flex items-center gap-1.5">
+                            <MapPin size={12} className="text-emerald-300 shrink-0" aria-hidden="true" />
+                            <span>{formatCleanLocation(v.captured_at || v.location)}</span>
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setFullViewSelection({ kind: 'vault', key: vKey })}
+                          className="hk-btn hk-btn-ghost text-xs border border-fantasy-accent/45 text-fantasy-accent gap-1.5 py-1 px-2.5"
+                        >
+                          <Maximize2 size={13} aria-hidden="true" />
+                          <span>{t('codex.full_view', 'Full View')}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })
             )}
           </div>
 
           {vaultReqs.length > 0 && (
             <div className="space-y-1.5">
-              <div className="text-[11px] font-mono uppercase tracking-wider text-purple-300 font-bold">
-                ⚔️ {t('codex.vault_requisitions_title', 'Active Vault Relic Requisitions')} ({vaultReqs.length})
+              <div className="text-xs font-mono uppercase tracking-wider text-purple-200 font-semibold">
+                {t('codex.vault_requisitions_title', 'Active Vault Relic Requisitions')} ({vaultReqs.length})
               </div>
               {vaultReqs.map((req, idx) => (
                 <div
                   key={idx}
-                  className="p-2 rounded bg-purple-950/20 border border-purple-700/40 text-[11px] text-purple-200 flex items-center justify-between"
+                  className="hk-flat-row justify-between border border-purple-700/40 text-xs text-purple-100"
                 >
-                  <span className="font-bold">{req.item_name || req.name || t('codex.anomalous_relic', 'Anomalous Relic')}</span>
-                  <span className="font-mono text-[10px] text-purple-300">
+                  <span className="font-semibold">{req.item_name || req.name || t('codex.anomalous_relic', 'Anomalous Relic')}</span>
+                  <span className="font-mono text-[11px] text-purple-200">
                     {req.source_entity || req.metadata?.source_anomaly || req.slot || 'Vault'}
                   </span>
                 </div>
@@ -962,48 +826,98 @@ const EncyclopediaSubTab = ({
             </div>
           )}
 
-          {/* Session Field Sightings Log */}
           <div className="space-y-1.5">
-            <div className="text-[11px] font-mono uppercase tracking-wider text-amber-300 font-bold flex items-center justify-between">
-              <span>📓 {t('codex.field_sightings_title', 'Session Field Sightings')}</span>
+            <div className="text-xs font-mono uppercase tracking-wider text-amber-200 font-semibold flex items-center justify-between">
+              <span>{t('codex.field_sightings_title', 'Session Field Sightings')}</span>
               <span>{filteredFieldLog.length}</span>
             </div>
             {filteredFieldLog.length === 0 ? (
-              <div className="p-3 rounded-lg bg-black/40 border border-neutral-800 text-xs text-gray-400 italic">
+              <div className="p-3 rounded-lg border border-fantasy-border/35 text-xs text-gray-300 italic">
                 {t('codex.field_sightings_empty', 'No field anomaly sightings logged in this session yet.')}
               </div>
             ) : (
-              filteredFieldLog.map((log, idx) => (
-                <div
-                  key={`${log.blueprint_id || log.name || idx}-${idx}`}
-                  className="p-2.5 rounded-lg bg-black/50 border border-neutral-800 space-y-1 text-xs"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="font-bold text-gray-100 truncate">
-                        {log.is_disguised ? (log.public_name || t('scene.uncanny_stranger', 'Uncanny Stranger')) : (log.name || t('codex.unknown_anomaly', 'Unknown Anomaly'))}
-                      </span>
-                      {log.codex_id && !log.is_disguised && (
-                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-amber-950/70 text-amber-300 border border-amber-700/50 shrink-0">
-                          {t('codex.folklore_badge', 'Folklore')}
-                        </span>
-                      )}
+              filteredFieldLog.map((log, idx) => {
+                const lKey = `${log.blueprint_id || log.name || idx}-${idx}`;
+                const rowKey = `field_log:${lKey}`;
+                const isExpanded = expandedId === rowKey;
+                const title = log.is_disguised
+                  ? (log.public_name || t('scene.uncanny_stranger', 'Uncanny Stranger'))
+                  : (log.name || t('codex.unknown_anomaly', 'Unknown Anomaly'));
+                return (
+                  <div key={lKey} className="rounded-lg border border-fantasy-border/35 text-xs">
+                    <div className="flex items-center gap-1.5 px-2.5 py-2">
+                      <button
+                        type="button"
+                        aria-expanded={isExpanded}
+                        onClick={() => setExpandedId(isExpanded ? null : rowKey)}
+                        className="flex-1 min-w-0 text-left flex items-center justify-between gap-2 cursor-pointer rounded-md"
+                      >
+                        <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                          <span className="font-semibold text-gray-100 leading-snug break-words">
+                            {title}
+                          </span>
+                          {log.codex_id && !log.is_disguised && (
+                            <span className="hk-chip text-[11px] font-mono bg-amber-950/70 text-amber-200 border border-amber-700/50 shrink-0">
+                              {t('codex.folklore_badge', 'Folklore')}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="hk-chip text-[11px] font-mono uppercase text-gray-200 border border-fantasy-border/50">
+                            {formatTag(log.status || 'sighted')}
+                          </span>
+                          <span className="text-gray-400" aria-hidden="true">
+                            {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                          </span>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={t('codex.open_full_view_aria', {
+                          name: title,
+                          defaultValue: `Open full view for ${title}`,
+                        })}
+                        title={t('codex.full_view', 'Full View')}
+                        onClick={() => setFullViewSelection({ kind: 'field_log', key: lKey })}
+                        className="hk-icon-btn h-7 min-w-7 shrink-0 text-gray-300 hover:text-fantasy-accent"
+                      >
+                        <Maximize2 size={14} aria-hidden="true" />
+                      </button>
                     </div>
-                    <span className="text-[9.5px] font-mono uppercase px-1.5 py-0.5 rounded bg-neutral-900 text-gray-300 border border-neutral-700 shrink-0">
-                      {formatTag(log.status || 'sighted')}
-                    </span>
+                    {isExpanded && (
+                      <div className="px-3 pb-2.5 pt-2 border-t border-fantasy-border/25 space-y-2">
+                        {log.location && (
+                          <div className="text-xs text-gray-200 font-mono flex items-center gap-1.5">
+                            <MapPin size={12} className="text-fantasy-accent shrink-0" aria-hidden="true" />
+                            <span>{formatCleanLocation(log.location)}</span>
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setFullViewSelection({ kind: 'field_log', key: lKey })}
+                          className="hk-btn hk-btn-ghost text-xs border border-fantasy-accent/45 text-fantasy-accent gap-1.5 py-1 px-2.5"
+                        >
+                          <Maximize2 size={13} aria-hidden="true" />
+                          <span>{t('codex.full_view', 'Full View')}</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
-                  {log.location && (
-                    <div className="text-[10.5px] text-gray-400 font-mono truncate">
-                      📍 {formatCleanLocation(log.location)}
-                    </div>
-                  )}
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
       )}
+
+      {/* Tier 3: Full View Modal */}
+      <CodexEncyclopediaModal
+        isOpen={Boolean(resolvedModalSelection)}
+        onClose={() => setFullViewSelection(null)}
+        selection={resolvedModalSelection}
+        scenario={scenario}
+        t={t}
+      />
     </div>
   );
 };

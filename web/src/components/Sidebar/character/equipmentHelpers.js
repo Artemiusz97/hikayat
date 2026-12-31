@@ -296,6 +296,18 @@ const EQUIPMENT_SKIP_MOD_KEYS = new Set([
   'block_chance',
   'block',
   'mp_regen',
+  'str',
+  'str_',
+  'per',
+  'per_',
+  'end',
+  'end_',
+  'cha',
+  'int',
+  'int_',
+  'agi',
+  'luk',
+  'luck',
 ]);
 
 function normalizeMagicDrFraction(val) {

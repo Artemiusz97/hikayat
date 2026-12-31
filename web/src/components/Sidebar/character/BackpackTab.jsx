@@ -58,6 +58,7 @@ const BackpackTab = ({
   capacity = 10,
   propertyBonusSlots = 0,
   usedSlots = 0,
+  isOverCapacity = false,
   loading = false,
   session = null,
   inCombat = false,
@@ -179,8 +180,9 @@ const BackpackTab = ({
   }, [groupedItems, filterCat, activeUsableSubFilter]);
 
   const encumbrancePct = Math.min(100, Math.round((usedSlots / Math.max(1, capacity)) * 100));
+  const isOverCap = Boolean(isOverCapacity || usedSlots > capacity);
   const isNearFull = encumbrancePct >= 80;
-  const isFull = encumbrancePct >= 100;
+  const isFull = isOverCap || encumbrancePct >= 100;
 
   const dispatchShareAction = (item, target) => {
     if (onShare) {
@@ -219,15 +221,15 @@ const BackpackTab = ({
   return (
     <div className="space-y-2 min-w-0">
       {/* Encumbrance Bar */}
-      <div className="bg-black/40 p-2 rounded-md border border-fantasy-border/40">
-        <div className="flex justify-between items-center text-xs mb-1">
-          <span className="text-gray-400 font-medium flex items-center gap-1 text-[11px] leading-snug">
-            <Package size={12} className={isFull ? 'text-red-400' : 'text-fantasy-accent'} />
+      <div className="bg-black/40 p-2 rounded-md border border-fantasy-border/40 space-y-1.5">
+        <div className="flex justify-between items-center text-xs">
+          <span className="text-gray-300 font-medium flex items-center gap-1 text-[11px] leading-snug">
+            <Package size={12} className={isFull ? 'text-red-300' : 'text-fantasy-accent'} aria-hidden="true" />
             <span>{t('inventory.capacity')}</span>
           </span>
           <span
             className={`font-mono font-bold text-[11px] ${
-              isFull ? 'text-red-400' : isNearFull ? 'text-amber-400' : 'text-gray-300'
+              isFull ? 'text-red-300' : isNearFull ? 'text-amber-300' : 'text-gray-200'
             }`}
           >
             {usedSlots} / {capacity}
@@ -242,6 +244,21 @@ const BackpackTab = ({
             style={{ width: `${encumbrancePct}%` }}
           />
         </div>
+        {isOverCap && (
+          <div
+            data-testid="backpack-over-capacity-alert"
+            role="alert"
+            className="flex items-start gap-1.5 pt-1 text-xs text-red-200 leading-snug break-words"
+          >
+            <AlertTriangle size={12} className="text-red-300 shrink-0 mt-0.5" aria-hidden="true" />
+            <span>
+              {t('inventory.over_capacity_notice', {
+                excess: Math.max(1, usedSlots - capacity),
+                defaultValue: `Overencumbered (+${Math.max(1, usedSlots - capacity)}): -15 EVA, -15 INIT, -10% AGI checks. New pickups and purchases are blocked until space is freed.`,
+              })}
+            </span>
+          </div>
+        )}
       </div>
 
       {/* Category Filter Pills */}

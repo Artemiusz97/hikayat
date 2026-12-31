@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ChevronDown, MapPin, Users } from 'lucide-react';
 import { StatusEffectBadge } from '../character/CharacterSheet';
+import AnomalousTagBadge from '../../Common/AnomalousTagBadge';
 import { getRelationshipTier } from '../codex/CodexPanel';
 import { getLeafLocationLabel } from '../../../utils/locationFormat';
 import { resolveNpcDemographics } from '../../../utils/npcDemographics';
@@ -11,10 +12,14 @@ import { useUiPreferences } from '../../../theme/UiPreferencesProvider';
 import {
   deriveExcitementStatusKey,
   formatExcitementDelta,
+  formatIntimacyStageBadge,
   getExcitementDisplayText,
-  getIntimacyStageLabel,
   resolveIntimacyStageKey,
 } from '../../../utils/excitementMeter';
+import {
+  formatLocalizedAction,
+  formatLocalizedPosture,
+} from '../../../utils/sceneActorFormat';
 
 const DRIVE_TAG_META = {
   wants_romance: {
@@ -42,6 +47,8 @@ export const PresentNpcsCard = ({
   onSelectContact,
   onQuickAction: _onQuickAction,
   selectedNpcName = null,
+  showSocialMeter = false,
+  showStageCode = false,
   collapsed = false,
   onToggleCollapse,
   isSheet = false,
@@ -64,10 +71,22 @@ export const PresentNpcsCard = ({
     () => computeTurnOutcomesList(session),
     [session]
   );
+  const activeDialogueSocialByName = useMemo(() => {
+    const map = new Map();
+    const entries = Array.isArray(session?.active_dialogue_social)
+      ? session.active_dialogue_social
+      : [];
+    for (const entry of entries) {
+      if (entry && entry.npc_name) {
+        map.set(String(entry.npc_name).trim().toLowerCase(), entry);
+      }
+    }
+    return map;
+  }, [session?.active_dialogue_social]);
 
   const header = (
     <div
-      className={`px-3.5 py-2.5 flex items-center justify-between gap-2 shrink-0 ${
+      className={`px-3 py-1.5 flex items-center justify-between gap-2 shrink-0 ${
         collapsed && !isSheet ? '' : 'border-b border-fantasy-border/25'
       }`.trim()}
     >
@@ -85,7 +104,7 @@ export const PresentNpcsCard = ({
         {session?.crowd_state?.density &&
           session.crowd_state.density !== 'empty' && (
             <span
-              className="hk-chip hk-chip-accent text-[10px] shrink-0"
+              className="hk-chip hk-chip-accent text-[11px] shrink-0"
               title={session.crowd_state.flavor || ''}
             >
               {t(
@@ -131,65 +150,10 @@ export const PresentNpcsCard = ({
     </div>
   );
 
-  const phys = session?.player_physical_state;
-  const excitementVisible = Boolean(session?.player_excitement?.visible);
-  const showPhysicalStrip = Boolean(phys?.has_non_default && !excitementVisible);
-  const removedAccLabels = {
-    gloves: t('scene.removed_gloves', 'Gloves off'),
-    head: t('scene.removed_head', 'Headgear off'),
-    face: t('scene.removed_face', 'Mask off'),
-    outerwear: t('scene.removed_outerwear', 'Coat off'),
-    footwear: t('scene.removed_footwear', 'Barefoot'),
-  };
-
   const listBody = (
-    <div className="overflow-y-auto overscroll-contain [scrollbar-gutter:stable] custom-scrollbar px-3 py-1.5 flex-1 min-h-0">
-      {showPhysicalStrip && (
-        <div
-          data-testid="player-physical-state-strip"
-          className="mb-1.5 flex flex-wrap items-center gap-1 pb-1.5 border-b border-fantasy-border/25 text-[10px] leading-snug"
-        >
-          {phys.posture_is_non_default && phys.posture && (
-            <span className="hk-chip bg-white/5 border border-fantasy-border/35 text-gray-200 leading-snug">
-              {t('scene.posture_label', 'Posture')}: {phys.posture}
-            </span>
-          )}
-          {phys.holding_is_active && phys.holding && (
-            <span className="hk-chip bg-amber-500/10 border border-amber-400/30 text-amber-100 leading-snug">
-              {t('scene.holding_label', 'Holding')}: {phys.holding}
-            </span>
-          )}
-          {phys.in_cover && (
-            <span className="hk-chip bg-emerald-500/15 border border-emerald-400/30 text-emerald-200 leading-snug">
-              {t('scene.in_cover_badge', 'In Cover')}
-            </span>
-          )}
-          {phys.is_wet && (
-            <span className="hk-chip bg-sky-500/15 border border-sky-400/30 text-sky-200 leading-snug">
-              {t('scene.wet_badge', 'Wet')}
-            </span>
-          )}
-          {phys.is_bloodied && (
-            <span className="hk-chip bg-red-500/15 border border-red-400/35 text-red-200 leading-snug">
-              {t('scene.bloodied_badge', 'Bloodied')}
-            </span>
-          )}
-          {Array.isArray(phys.removed_accessories) &&
-            phys.removed_accessories.map((slot) => (
-              <span
-                key={slot}
-                className="hk-chip bg-rose-500/10 border border-rose-400/25 text-rose-100 leading-snug"
-              >
-                {removedAccLabels[slot] || slot}
-              </span>
-            ))}
-        </div>
-      )}
-      <div className="pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-gray-400">
-        {t('scene.present', 'Present in Scene')}
-      </div>
+    <div className="overflow-y-auto overscroll-contain custom-scrollbar px-3 py-1.5 flex-1 min-h-0">
       {npcs.length === 0 ? (
-        <p className="py-5 text-center text-xs text-gray-400 italic">
+        <p className="py-3 text-center text-xs text-gray-400 italic">
           {t('scene.no_npcs', 'No other characters in the immediate area.')}
         </p>
       ) : (
@@ -198,13 +162,35 @@ export const PresentNpcsCard = ({
             const name =
               typeof npc === 'string' ? npc : npc?.name || 'Unknown';
             const isPartner = dialoguePartners.has(name.toLowerCase().trim());
+            const isAnomaly = isAnomalousNpc(npc);
+            const isActiveIntimatePartner =
+              typeof npc === 'object' && Boolean(npc?.is_active_intimate_partner);
             const clothing =
               typeof npc === 'object' ? npc?.clothing_status : null;
+            const isFullyClothed =
+              (typeof npc === 'object' && npc?.is_fully_clothed === true) ||
+              String(clothing || '').trim().toLowerCase().startsWith('fully clothed');
+            const showClothingBadge = Boolean(!isAnomaly && clothing && !isFullyClothed);
+            const localizedAction = formatLocalizedAction(
+              (typeof npc === 'object' ? npc?.action : '') ||
+                (isPartner
+                  ? 'Talking with you'
+                  : typeof npc === 'object'
+                    ? npc?.activity_tag
+                    : ''),
+              t
+            );
+            const localizedPosture = formatLocalizedPosture(
+              typeof npc === 'object' ? npc?.posture : '',
+              t
+            );
+            const socialEntry = activeDialogueSocialByName.get(
+              name.toLowerCase().trim()
+            );
             const anomTag =
               typeof npc === 'object'
                 ? npc?.anomalous_npc_tag || npc?.basic_info?.anomalous_npc_tag
                 : null;
-            const isAnomaly = isAnomalousNpc(npc);
             const statusEffects = (
               typeof npc === 'object' && Array.isArray(npc?.status_effects)
                 ? npc.status_effects
@@ -421,7 +407,11 @@ export const PresentNpcsCard = ({
                     (excMeter !== null && excMeter > 0)
                 );
             const showExcitement =
-              !isAnomaly && isBarVisible && excMeter !== null;
+              !isAnomaly &&
+              !isActiveIntimatePartner &&
+              isBarVisible &&
+              excMeter !== null &&
+              (excMeter > 0 || Boolean(actorExc?.climaxed) || Boolean(actorExc?.in_refractory));
             const rawSatFromPhys = (() => {
               const satMap = physExc?.partner_satisfaction;
               if (!satMap || typeof satMap !== 'object') return '';
@@ -468,8 +458,106 @@ export const PresentNpcsCard = ({
             const isBystanderCompact =
               !isAnomaly &&
               !isPartner &&
+              !isActiveIntimatePartner &&
               typeof npc === 'object' &&
               npc?.is_spotlight === false;
+
+            const isSelected =
+              !isAnomaly &&
+              Boolean(selectedNpcName) &&
+              normalizeActorName(name).toLowerCase() ===
+                normalizeActorName(selectedNpcName).toLowerCase();
+
+            if (isActiveIntimatePartner) {
+              return (
+                <div
+                  key={`${name}-${idx}`}
+                  data-testid="npc-active-intimate-row"
+                  className={`py-1.5 flex flex-col gap-1 text-xs transition-colors ${
+                    isSelected
+                      ? 'bg-fantasy-accent/10 border-l-2 border-fantasy-accent pl-2.5 pr-1.5 -mx-1 rounded-r-md'
+                      : 'border-l-2 border-pink-400/70 pl-2.5'
+                  }`}
+                >
+                  <div className="flex flex-wrap items-center gap-1 min-w-0">
+                    <button
+                      type="button"
+                      aria-pressed={onSelectContact ? isSelected : undefined}
+                      onClick={() => onSelectContact && onSelectContact(name)}
+                      className={`inline-flex items-center gap-1.5 mr-0.5 font-semibold text-left min-w-0 max-w-full transition-colors ${
+                        isSelected
+                          ? 'text-fantasy-accent'
+                          : 'text-pink-100 hover:text-fantasy-accent'
+                      }`}
+                      title={
+                        onSelectContact
+                          ? isSelected
+                            ? t('scene.close_npc_profile', {
+                                name,
+                                defaultValue: `Close ${name}'s profile`,
+                              })
+                            : t('scene.inspect_npc_profile', {
+                                name,
+                                defaultValue: `Inspect ${name}'s profile`,
+                              })
+                          : name
+                      }
+                    >
+                      <span className="w-2 h-2 rounded-full shrink-0 bg-pink-400 animate-pulse" />
+                      <span className="truncate">{name}</span>
+                    </button>
+                    {!isAnomaly && demographics?.genderInfo && (
+                      <span
+                        className={`inline-flex items-center gap-0.5 text-[11px] px-2 py-0.5 rounded-full border font-medium leading-none shrink-0 ${demographics.genderInfo.pillClass}`}
+                      >
+                        {demographics.genderInfo.symbol && (
+                          <span aria-hidden="true">
+                            {demographics.genderInfo.symbol}
+                          </span>
+                        )}
+                        <span>{demographics.genderInfo.label}</span>
+                      </span>
+                    )}
+                    {!isAnomaly && demographics?.raceLabel && (
+                      <span className="inline-flex items-center text-[11px] px-2 py-0.5 rounded-full border border-slate-600/55 bg-slate-800/60 text-gray-200 font-medium leading-none shrink-0">
+                        {demographics.raceLabel}
+                      </span>
+                    )}
+                    {!isAnomaly && demographics?.ageCategory && (
+                      <span
+                        className={`inline-flex items-center text-[11px] px-2 py-0.5 rounded-full border font-medium leading-none shrink-0 ${demographics.ageCategory.pillClass}`}
+                      >
+                        {demographics.ageCategory.label}
+                      </span>
+                    )}
+                    {!isAnomaly && (anomTag === 'special_agent' || anomTag === 'folklore_local' || anomTag === 'civilian') && (
+                      <AnomalousTagBadge tag={anomTag} t={t} />
+                    )}
+                  </div>
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className={`font-semibold ${tier.color}`}>
+                        {tier.label}
+                      </span>
+                      <span className="font-mono font-bold text-gray-300 tabular-nums">
+                        {score > 0 ? `+${score}` : score}
+                      </span>
+                    </div>
+                    <div className="h-1 w-full bg-gray-500/20 rounded-full overflow-hidden">
+                      <div
+                        className={`h-full ${tier.bg} transition-all duration-300`}
+                        style={{
+                          width: `${Math.max(
+                            5,
+                            Math.min(100, ((score + 100) / 400) * 100)
+                          )}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              );
+            }
 
             if (isBystanderCompact) {
               const roleText = String(
@@ -478,79 +566,48 @@ export const PresentNpcsCard = ({
               return (
                 <div
                   key={`${name}-${idx}`}
-                  className="py-2 flex flex-col gap-1 text-[11px] text-gray-300"
+                  className="py-1.5 flex items-center justify-between gap-1.5 min-w-0 text-[11px] text-gray-300"
                   title={roleText ? `${name} — ${roleText}` : name}
                 >
-                  <div className="flex items-center justify-between gap-1.5 min-w-0">
-                    <div className="flex items-center gap-1.5 min-w-0 flex-1">
-                      <span className="w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0" />
-                      <span className="font-semibold text-gray-200 truncate">
-                        {name}
+                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0" />
+                    <span className="font-semibold text-gray-200 truncate">
+                      {name}
+                    </span>
+                    {roleText && (
+                      <span className="text-[11px] text-gray-300 truncate">
+                        ({roleText})
                       </span>
-                      {roleText && (
-                        <span className="text-[10px] text-gray-400 truncate">
-                          ({roleText})
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      {npc?.activity_tag && (
-                        <span className="hk-chip text-[9.5px]">
-                          {npc.activity_tag}
-                        </span>
-                      )}
-                      {npc?.telltale_revealed && npc?.visible_tell_text && (
-                        <span
-                          className="hk-chip bg-purple-500/20 text-purple-200 text-[9.5px]"
-                          title={npc.visible_tell_text}
-                        >
-                          👁️
-                        </span>
-                      )}
-                    </div>
+                    )}
                   </div>
-                  {demographics?.hasAny && (
-                    <div className="flex flex-wrap items-center gap-1 pl-3 text-[9.5px] leading-tight">
-                      {demographics.ageCategory && (
-                        <span
-                          className={`px-1 py-0.5 rounded border font-medium ${demographics.ageCategory.pillClass}`}
-                        >
-                          {demographics.ageCategory.label}
-                        </span>
-                      )}
-                      {demographics.genderInfo && (
-                        <span
-                          className={`inline-flex items-center gap-0.5 px-1 py-0.5 rounded border ${demographics.genderInfo.pillClass}`}
-                        >
-                          {demographics.genderInfo.symbol && (
-                            <span aria-hidden="true">
-                              {demographics.genderInfo.symbol}
-                            </span>
-                          )}
-                          <span>{demographics.genderInfo.label}</span>
-                        </span>
-                      )}
-                      {demographics.raceLabel && (
-                        <span className="hk-chip text-[9.5px]">
-                          {demographics.raceLabel}
-                        </span>
-                      )}
-                    </div>
-                  )}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {localizedAction && (
+                      <span className="hk-chip text-[11px] text-gray-200">
+                        {localizedAction}
+                      </span>
+                    )}
+                    {showClothingBadge && (
+                      <span className="hk-chip text-[11px] font-mono text-gray-200">
+                        {clothing}
+                      </span>
+                    )}
+                    {npc?.telltale_revealed && npc?.visible_tell_text && (
+                      <span
+                        className="hk-chip bg-purple-500/20 text-purple-200 text-[11px]"
+                        title={npc.visible_tell_text}
+                      >
+                        👁️
+                      </span>
+                    )}
+                  </div>
                 </div>
               );
             }
 
-            const isSelected =
-              !isAnomaly &&
-              Boolean(selectedNpcName) &&
-              normalizeActorName(name).toLowerCase() ===
-                normalizeActorName(selectedNpcName).toLowerCase();
-
             return (
               <div
                 key={`${name}-${idx}`}
-                className={`py-2.5 flex flex-col gap-1.5 text-xs transition-colors ${
+                className={`py-1.5 flex flex-col gap-1 text-xs transition-colors ${
                   isSelected
                     ? 'bg-fantasy-accent/10 border-l-2 border-fantasy-accent pl-2.5 pr-1.5 -mx-1 rounded-r-md'
                     : isPartner
@@ -560,15 +617,15 @@ export const PresentNpcsCard = ({
                         : ''
                 }`}
               >
-                {/* Row 1: Dot + Name + Badges + Clothing */}
-                <div className="flex items-center justify-between gap-1.5 min-w-0 flex-wrap">
+                {/* Row 1: Dot + Name + Standardized Badges (Gender, Race, Age, Awakening) */}
+                <div className="flex flex-wrap items-center gap-1 min-w-0">
                   <button
                     type="button"
                     aria-pressed={!isAnomaly && onSelectContact ? isSelected : undefined}
                     onClick={() =>
                       !isAnomaly && onSelectContact && onSelectContact(name)
                     }
-                    className={`inline-flex items-center gap-1.5 font-semibold text-left min-w-0 max-w-full transition-colors ${
+                    className={`inline-flex items-center gap-1.5 mr-0.5 font-semibold text-left min-w-0 max-w-full transition-colors ${
                       isAnomaly
                         ? 'cursor-default text-amber-100'
                         : isSelected
@@ -605,51 +662,61 @@ export const PresentNpcsCard = ({
                     <span className="truncate">{name}</span>
                   </button>
 
-                  <div className="flex flex-wrap items-center gap-1 min-w-0">
-                    {isAnomaly && (npc?.is_disguised || npc?.uncanny_presence) && (
-                      <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-200 font-bold">
+                  {isAnomaly && (npc?.is_disguised || npc?.uncanny_presence) && (
+                      <span className="inline-flex items-center text-[11px] font-mono uppercase px-2 py-0.5 rounded-full border border-purple-400/35 bg-purple-500/20 text-purple-200 font-bold leading-none shrink-0">
                         🎭 {t('scene.uncanny_presence', 'Uncanny Presence')}
                       </span>
                     )}
                     {isAnomaly && !(npc?.is_disguised || npc?.uncanny_presence) && (
-                      <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 font-bold">
+                      <span className="inline-flex items-center text-[11px] font-mono uppercase px-2 py-0.5 rounded-full border border-amber-400/35 bg-amber-500/20 text-amber-200 font-bold leading-none shrink-0">
                         👁️ {t('codex.anomaly_entity', 'Anomaly')}
                       </span>
                     )}
-                    {!isAnomaly && anomTag === 'special_agent' && (
-                      <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-200 font-bold">
-                        ⚡ {t('codex.special_agent', 'Special Agent')}
+                    {!isAnomaly && demographics?.genderInfo && (
+                      <span
+                        className={`inline-flex items-center gap-0.5 text-[11px] px-2 py-0.5 rounded-full border font-medium leading-none shrink-0 ${demographics.genderInfo.pillClass}`}
+                      >
+                        {demographics.genderInfo.symbol && (
+                          <span aria-hidden="true">
+                            {demographics.genderInfo.symbol}
+                          </span>
+                        )}
+                        <span>{demographics.genderInfo.label}</span>
                       </span>
                     )}
-                    {!isAnomaly && anomTag === 'folklore_local' && (
-                      <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 font-semibold">
-                        ⛩️ {t('codex.spirit_resident_tag', 'Spirit Resident')}
+                    {!isAnomaly && demographics?.raceLabel && (
+                      <span className="inline-flex items-center text-[11px] px-2 py-0.5 rounded-full border border-slate-600/55 bg-slate-800/60 text-gray-200 font-medium leading-none shrink-0">
+                        {demographics.raceLabel}
                       </span>
                     )}
-                    {!isAnomaly && anomTag === 'civilian' && (
-                      <span className="hk-chip text-[9px] font-mono uppercase">
-                        {t('codex.civilian', 'Civilian')}
+                    {!isAnomaly && demographics?.ageCategory && (
+                      <span
+                        className={`inline-flex items-center text-[11px] px-2 py-0.5 rounded-full border font-medium leading-none shrink-0 ${demographics.ageCategory.pillClass}`}
+                      >
+                        {demographics.ageCategory.label}
                       </span>
                     )}
-                    {isPartner && (
-                      <span className="text-[9px] font-mono uppercase px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-200 font-bold">
-                        {isAnomaly &&
-                        (npc?.sapience === 'compulsive' ||
-                          npc?.pattern_observable)
-                          ? t('scene.observing', 'Observing')
-                          : t('scene.talking', 'Talking')}
-                      </span>
+                    {!isAnomaly && (anomTag === 'special_agent' || anomTag === 'folklore_local' || anomTag === 'civilian') && (
+                      <AnomalousTagBadge tag={anomTag} t={t} />
                     )}
+                    {isPartner &&
+                      isAnomaly &&
+                      (npc?.sapience === 'compulsive' ||
+                        npc?.pattern_observable) && (
+                        <span className="text-[11px] font-mono uppercase px-1.5 py-0.5 rounded bg-purple-500/25 text-purple-200 font-bold">
+                          {t('scene.observing', 'Observing')}
+                        </span>
+                      )}
                     {isPartner && npc?.dialogue_mood?.mood_key && (
                       <span
-                        className={`text-[9px] font-mono px-1.5 py-0.5 rounded font-semibold ${
+                        className={`text-[11px] font-mono px-1.5 py-0.5 rounded font-semibold ${
                           npc.dialogue_mood.mood_key === 'Engaged'
                             ? 'bg-emerald-500/20 text-emerald-300'
                             : npc.dialogue_mood.mood_key === 'Guarded'
                               ? 'bg-amber-500/20 text-amber-300'
                               : npc.dialogue_mood.mood_key === 'Upset'
                                 ? 'bg-rose-500/20 text-rose-300'
-                                : 'bg-slate-500/20 text-slate-300'
+                                : 'bg-slate-500/20 text-slate-200'
                         }`}
                       >
                         {t(
@@ -662,7 +729,7 @@ export const PresentNpcsCard = ({
                     {visibleDriveMeta && (
                       <span
                         data-testid={`npc-drive-pill-${visibleDriveKey}`}
-                        className={`text-[9px] px-1.5 py-0.5 rounded font-semibold leading-snug ${visibleDriveMeta.pillClass}`}
+                        className={`text-[11px] px-1.5 py-0.5 rounded font-semibold leading-snug ${visibleDriveMeta.pillClass}`}
                       >
                         {t(
                           `social.drives.${visibleDriveKey}`,
@@ -670,8 +737,8 @@ export const PresentNpcsCard = ({
                         )}
                       </span>
                     )}
-                    {!isAnomaly && clothing && (
-                      <span className="hk-chip text-[9.5px] font-mono">
+                    {showClothingBadge && (
+                      <span className="hk-chip text-[11px] font-mono">
                         {clothing}
                       </span>
                     )}
@@ -684,59 +751,28 @@ export const PresentNpcsCard = ({
                           className="inline-flex flex-wrap items-center gap-1"
                         >
                           {npc.physical_conditions.holding && (
-                            <span className="hk-chip bg-amber-500/10 border border-amber-400/30 text-amber-100 text-[9.5px] leading-snug">
+                            <span className="hk-chip bg-amber-500/10 border border-amber-400/30 text-amber-100 text-[11px] leading-snug">
                               {t('scene.holding_label', 'Holding')}:{' '}
                               {npc.physical_conditions.holding}
                             </span>
                           )}
                           {npc.physical_conditions.is_wet && (
-                            <span className="hk-chip bg-sky-500/15 border border-sky-400/30 text-sky-200 text-[9.5px] leading-snug">
+                            <span className="hk-chip bg-sky-500/15 border border-sky-400/30 text-sky-200 text-[11px] leading-snug">
                               {t('scene.wet_badge', 'Wet')}
                             </span>
                           )}
                           {npc.physical_conditions.is_bloodied && (
-                            <span className="hk-chip bg-red-500/15 border border-red-400/35 text-red-200 text-[9.5px] leading-snug">
+                            <span className="hk-chip bg-red-500/15 border border-red-400/35 text-red-200 text-[11px] leading-snug">
                               {t('scene.bloodied_badge', 'Bloodied')}
                             </span>
                           )}
                         </span>
                       )}
-                  </div>
                 </div>
-
-                {/* Row 1.5: Demographics */}
-                {!isAnomaly && demographics?.hasAny && (
-                  <div className="flex flex-wrap items-center gap-1 text-[10px] leading-tight">
-                    {demographics.ageCategory && (
-                      <span
-                        className={`px-1.5 py-0.5 rounded border font-medium ${demographics.ageCategory.pillClass}`}
-                      >
-                        {demographics.ageCategory.label}
-                      </span>
-                    )}
-                    {demographics.genderInfo && (
-                      <span
-                        className={`inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded border ${demographics.genderInfo.pillClass}`}
-                      >
-                        {demographics.genderInfo.symbol && (
-                          <span aria-hidden="true">
-                            {demographics.genderInfo.symbol}
-                          </span>
-                        )}
-                        <span>{demographics.genderInfo.label}</span>
-                      </span>
-                    )}
-                    {demographics.raceLabel && (
-                      <span className="hk-chip text-[10px]">
-                        {demographics.raceLabel}
-                      </span>
-                    )}
-                  </div>
-                )}
 
                 {/* Row 2: Anomaly Role OR Affinity Meter */}
                 {isAnomaly ? (
-                  <div className="flex items-center justify-between gap-1.5 text-[10px] text-amber-200/85">
+                  <div className="flex items-center justify-between gap-1.5 text-[11px] text-amber-200/85">
                     <span className="truncate">
                       {npc?.is_disguised || npc?.uncanny_presence
                         ? npc?.role ||
@@ -758,7 +794,7 @@ export const PresentNpcsCard = ({
                   </div>
                 ) : (
                   <div className="space-y-1">
-                    <div className="flex items-center justify-between text-[10px]">
+                    <div className="flex items-center justify-between text-[11px]">
                       <span className={`font-semibold ${tier.color}`}>
                         {tier.label}
                       </span>
@@ -795,9 +831,13 @@ export const PresentNpcsCard = ({
                       mode: excitementMeterMode,
                       t,
                     });
-                    const stageLabel = getIntimacyStageLabel(
-                      resolvedStageKey,
-                      t
+                    const stageLabel = formatIntimacyStageBadge(
+                      actorExc?.stage || npc?.excitement_stage || resolvedStageKey,
+                      t,
+                      {
+                        showCode: showStageCode,
+                        includeSocial: Boolean(session?.in_desire_room),
+                      }
                     );
                     const isWarmupStage =
                       resolvedStageKey === 'soft_romance' ||
@@ -827,7 +867,7 @@ export const PresentNpcsCard = ({
                       : 'text-rose-300';
                     return (
                       <div className="space-y-1">
-                        <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px]">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
                           <span
                             className={`font-semibold ${titleTone} flex flex-wrap items-center gap-1 min-w-0`}
                           >
@@ -835,7 +875,7 @@ export const PresentNpcsCard = ({
                             <span>{t('scene.excitement', 'Excitement')}</span>
                             {stageLabel && (
                               <span
-                                className={`text-[9px] px-1.5 py-0.5 rounded font-medium leading-snug ${stageBadgeClass}`}
+                                className={`text-[11px] px-1.5 py-0.5 rounded font-medium leading-snug ${stageBadgeClass}`}
                               >
                                 {stageLabel}
                               </span>
@@ -843,7 +883,7 @@ export const PresentNpcsCard = ({
                             {climaxesCount >= 1 && (
                               <span
                                 data-testid="npc-climax-count"
-                                className="inline-flex items-center gap-0.5 text-[9px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-400/35 font-bold font-mono tabular-nums leading-snug"
+                                className="inline-flex items-center gap-0.5 text-[11px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-200 border border-amber-400/35 font-bold font-mono tabular-nums leading-snug"
                                 title={t('scene.climax_count_title', 'Climaxes reached: {{count}}', {
                                   count: climaxesCount,
                                 })}
@@ -855,7 +895,7 @@ export const PresentNpcsCard = ({
                             {satisfactionState === 'satisfied' && (
                               <span
                                 data-testid="npc-satisfaction-badge"
-                                className="text-[9px] px-1.5 py-0.5 rounded font-semibold leading-snug bg-emerald-500/20 text-emerald-200 border border-emerald-400/35"
+                                className="text-[11px] px-1.5 py-0.5 rounded font-semibold leading-snug bg-emerald-500/20 text-emerald-200 border border-emerald-400/35"
                               >
                                 {t('scene.partner_satisfied', 'Satisfied')}
                               </span>
@@ -863,14 +903,14 @@ export const PresentNpcsCard = ({
                             {satisfactionState === 'not_satisfied' && (
                               <span
                                 data-testid="npc-satisfaction-badge"
-                                className="text-[9px] px-1.5 py-0.5 rounded font-semibold leading-snug bg-rose-500/20 text-rose-200 border border-rose-400/35"
+                                className="text-[11px] px-1.5 py-0.5 rounded font-semibold leading-snug bg-rose-500/20 text-rose-200 border border-rose-400/35"
                               >
                                 {t('scene.partner_not_satisfied', 'Not Satisfied')}
                               </span>
                             )}
                             {statusLabel && (
                               <span
-                                className={`text-[9px] font-mono font-normal leading-snug ${
+                                className={`text-[11px] font-mono font-normal leading-snug ${
                                   isTurnOff
                                     ? 'text-amber-300'
                                     : isAftercareStage
@@ -886,7 +926,7 @@ export const PresentNpcsCard = ({
                             <span className="flex items-center gap-1 shrink-0 font-mono font-bold tabular-nums">
                               {deltaText && (
                                 <span
-                                  className={`text-[9px] px-1 py-0.5 rounded ${
+                                  className={`text-[11px] px-1 py-0.5 rounded ${
                                     Number(actorExc?.delta) > 0
                                       ? 'bg-emerald-500/20 text-emerald-300'
                                       : 'bg-amber-500/20 text-amber-300'
@@ -911,45 +951,133 @@ export const PresentNpcsCard = ({
                     );
                   })()}
 
-                {/* Row 3.5: Activity & Visible Tell */}
-                {(npc?.activity_tag ||
-                  (npc?.telltale_revealed && npc?.visible_tell_text)) && (
-                  <div className="flex flex-wrap items-center gap-1 text-[10px]">
-                    {npc?.activity_tag &&
-                      (() => {
-                        const actMode = String(
-                          npc?.activity_mode || ''
-                        ).toLowerCase();
-                        const actToneClass =
-                          actMode === 'joined'
-                            ? 'bg-emerald-500/20 text-emerald-200'
-                            : actMode === 'waiting'
-                              ? 'bg-sky-500/20 text-sky-200'
-                              : actMode === 'packing_up'
-                                ? 'bg-slate-500/20 text-slate-300'
-                                : 'bg-amber-500/15 text-amber-200';
-                        return (
-                          <span
-                            className={`hk-chip ${actToneClass}`}
-                            title={t('scene.activity_prefix', 'Doing')}
-                          >
-                            <span aria-hidden="true">🎯</span>
-                            <span>{npc.activity_tag}</span>
-                          </span>
-                        );
-                      })()}
-                    {npc?.telltale_revealed && npc?.visible_tell_text && (
-                      <span
-                        className="hk-chip bg-purple-500/20 text-purple-200"
-                        title={t(
-                          'scene.visible_tell_prefix',
-                          'Noticeable Tell'
-                        )}
-                      >
-                        <span aria-hidden="true">👁️</span>
-                        <span>{npc.visible_tell_text}</span>
-                      </span>
+                {/* Row 3.5: Action, Posture, Social Energy/Vibe & Visible Tell */}
+                {(localizedAction || localizedPosture) && (
+                  <div className="space-y-0.5 text-xs leading-snug">
+                    {localizedAction && (
+                      <div className="flex items-start gap-2">
+                        <span className="w-14 shrink-0 text-gray-300 font-medium">
+                          {t('scene.action_label', 'Action')}
+                        </span>
+                        <span className="min-w-0 flex-1 text-gray-100 break-words">
+                          {localizedAction}
+                        </span>
+                      </div>
                     )}
+                    {localizedPosture && (
+                      <div className="flex items-start gap-2">
+                        <span className="w-14 shrink-0 text-gray-300 font-medium">
+                          {t('scene.posture_label', 'Posture')}
+                        </span>
+                        <span className="min-w-0 flex-1 text-gray-200 break-words">
+                          {localizedPosture}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {isPartner && socialEntry && (() => {
+                  const energyBand = String(socialEntry.energy_band || 'engaged').toLowerCase().replace(/\s+/g, '_');
+                  const vibeTier = String(socialEntry.vibe_tier || 'casual').toLowerCase();
+                  const energyPct = Math.max(
+                    0,
+                    Math.min(100, Number.isFinite(Number(socialEntry.energy_pct)) ? Math.round(Number(socialEntry.energy_pct)) : 0)
+                  );
+                  const energyLabel =
+                    socialEntry.energy_band_label || t(`social.energy_bands.${energyBand}`, energyBand);
+                  const vibeLabel =
+                    socialEntry.vibe_label || t(`social.vibe_tiers.${vibeTier}`, vibeTier);
+                  const energyBadgeClass =
+                    energyBand === 'lively'
+                      ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
+                      : energyBand === 'engaged'
+                        ? 'bg-sky-500/20 border-sky-400/45 text-sky-200'
+                        : energyBand === 'winding_down'
+                          ? 'bg-amber-500/20 border-amber-400/45 text-amber-200'
+                          : 'bg-rose-500/20 border-rose-400/45 text-rose-200';
+                  const energyBarFillClass =
+                    energyBand === 'lively'
+                      ? 'bg-emerald-400'
+                      : energyBand === 'engaged'
+                        ? 'bg-sky-400'
+                        : energyBand === 'winding_down'
+                          ? 'bg-amber-400'
+                          : 'bg-rose-400';
+                  const vibeBadgeClass =
+                    vibeTier === 'clicking'
+                      ? 'bg-fuchsia-500/20 border-fuchsia-400/45 text-fuchsia-200'
+                      : vibeTier === 'warm'
+                        ? 'bg-amber-500/20 border-amber-400/45 text-amber-200'
+                        : vibeTier === 'awkward'
+                          ? 'bg-rose-500/20 border-rose-400/45 text-rose-200'
+                          : 'bg-slate-500/20 border-slate-400/40 text-slate-200';
+                  const hasBorrowedTurns =
+                    socialEntry.borrowed_turns_remaining !== null &&
+                    socialEntry.borrowed_turns_remaining !== undefined &&
+                    Number.isFinite(Number(socialEntry.borrowed_turns_remaining));
+                  const borrowedCount = hasBorrowedTurns
+                    ? Math.max(0, Math.round(Number(socialEntry.borrowed_turns_remaining)))
+                    : 0;
+
+                  return (
+                    <div
+                      data-testid="dialogue-social-strip"
+                      className="flex flex-wrap items-center gap-1.5 text-[11px]"
+                    >
+                      <span
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-semibold ${energyBadgeClass}`}
+                      >
+                        <span className="opacity-80">{t('social.energy_prefix', 'Energy')}:</span>
+                        <span>{energyLabel}</span>
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border font-semibold ${vibeBadgeClass}`}
+                      >
+                        <span className="opacity-80">{t('social.vibe_prefix', 'Vibe')}:</span>
+                        <span>{vibeLabel}</span>
+                      </span>
+                      {showSocialMeter && (
+                        <div
+                          role="progressbar"
+                          aria-label={`${socialEntry.npc_name} ${t('social.energy_prefix', 'Energy')}`}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                          aria-valuenow={energyPct}
+                          className="w-20 h-1.5 rounded-full bg-white/10 border border-fantasy-border/40 overflow-hidden shrink-0"
+                        >
+                          <div
+                            className={`h-full transition-all duration-300 ${energyBarFillClass}`}
+                            style={{ width: `${energyPct}%` }}
+                          />
+                        </div>
+                      )}
+                      {showSocialMeter && hasBorrowedTurns && (
+                        <span
+                          data-testid="borrowed-turns-badge"
+                          title={t('social.borrowed_turns_remaining', {
+                            count: borrowedCount,
+                            defaultValue: `${borrowedCount} turns left`,
+                          })}
+                          className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-[11px] font-mono font-bold text-amber-200 shrink-0"
+                        >
+                          <span aria-hidden="true">⏳</span>
+                          <span>{borrowedCount}</span>
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {npc?.telltale_revealed && npc?.visible_tell_text && (
+                  <div className="flex flex-wrap items-center gap-1 text-[11px]">
+                    <span
+                      className="hk-chip bg-purple-500/20 text-purple-200"
+                      title={t('scene.visible_tell_prefix', 'Noticeable Tell')}
+                    >
+                      <span aria-hidden="true">👁️</span>
+                      <span>{npc.visible_tell_text}</span>
+                    </span>
                   </div>
                 )}
 
@@ -970,8 +1098,9 @@ export const PresentNpcsCard = ({
   );
 
   if (isSheet) {
+    const hasFlexClass = /\bflex-(?:1|auto|initial|none)\b/.test(className);
     return (
-      <div className={`flex flex-col min-h-0 flex-1 ${className}`.trim()}>
+      <div className={`flex flex-col min-h-0 ${hasFlexClass ? '' : 'flex-1'} ${className}`.trim()}>
         {header}
         {listBody}
       </div>

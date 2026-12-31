@@ -392,14 +392,25 @@ HEIGHT_PREFERENCE_KEYS = (
     'shorter_partner',
 )
 
-BODY_PREFERENCE_KEYS = (
+PHYSIQUE_PREFERENCE_KEYS = (
+    'physique_slim',
+    'physique_athletic',
+    'physique_muscular',
+    'physique_voluptuous',
+    'physique_stocky',
+    'physique_chubby',
+)
+
+GENERAL_BODY_PREFERENCE_KEYS = HEIGHT_PREFERENCE_KEYS + PHYSIQUE_PREFERENCE_KEYS
+
+INTIMATE_BODY_PREFERENCE_KEYS = (
     'smaller_bb',
     'bigger_bb',
     'smaller_ass',
     'bigger_ass',
-    'taller_partner',
-    'shorter_partner',
 )
+
+BODY_PREFERENCE_KEYS = INTIMATE_BODY_PREFERENCE_KEYS + GENERAL_BODY_PREFERENCE_KEYS
 
 PP_PENETRATIVE_MULTIPLIERS = {
     'flat': 0.75,
@@ -420,6 +431,10 @@ HEIGHT_PREF_STRONG_DISLIKE_MULT = 0.85
 HEIGHT_PREF_MOD_LIKE_DC = -1
 HEIGHT_PREF_STRONG_LIKE_DC = -2
 HEIGHT_PREF_DISLIKE_DC = 1
+PHYSIQUE_PREF_LIKE_DC = -1
+PHYSIQUE_PREF_DISLIKE_DC = 1
+PHYSIQUE_PREF_LIKE_MULT = 1.12
+PHYSIQUE_PREF_DISLIKE_MULT = 0.88
 ANATOMY_COMBINED_MULT_MIN = 0.65
 ANATOMY_COMBINED_MULT_MAX = 1.50
 HUGE_PP_ENTRY_EXCITEMENT_THRESHOLD = 35
@@ -431,79 +446,45 @@ OPENNESS_FETISH_CHANCE = {
     'shameless': 0.60,
 }
 
-SOFT_ROMANTIC_FETISH_ITEMS = (
-    'Praise kink & verbal validation',
-    'Aftercare obsession',
-    'Lingerie & silk costumes',
-    'Massage oils & tactile worship',
+from mechanics.intimacy.preferences.catalog import (
+    derive_legacy_act_preference_registry,
+    derive_legacy_conflict_maps,
+    derive_legacy_desire_and_kink_registry,
+    derive_legacy_turn_off_items,
+    derive_legacy_turn_off_registry,
+    INTIMATE_PREFERENCE_CATALOG,
 )
 
-MODERATE_EXCLUDED_FETISH_ITEMS = frozenset({
-    'Collaring & leashes',
-    'Breath play (light)',
-    'Bondage & shibari ropework',
-    'Public thrill & risk of being caught',
-    'Impact play & gentle spanking',
-    'Latex & leather accents',
-})
+_LEGACY_CONFLICT_MAPS = derive_legacy_conflict_maps()
 
-FEMALE_EXCLUDED_ACT_IDS = frozenset({'giving_anal'})
-PRUDE_VIRGIN_EXCLUDED_ACT_IDS = frozenset({'facial', 'swallowing', 'giving_anal', 'receiving_anal'})
+SOFT_ROMANTIC_FETISH_ITEMS = _LEGACY_CONFLICT_MAPS["SOFT_ROMANTIC_FETISH_ITEMS"]
 
-TURN_OFF_VS_ACT_LIKE_CONFLICTS = {
-    'Anal play & backdoor intimacy': frozenset({'giving_anal', 'receiving_anal'}),
-    'Clumsy / careless rough handling': frozenset({'rough_handling'}),
-    'Overly aggressive biting or pinching': frozenset({'rough_handling'}),
-    'Rushed impatience & entitlement': frozenset({'fast_urgent'}),
-    'Crude degradation & insults': frozenset({'rough_handling', 'facial'}),
-}
+MODERATE_EXCLUDED_FETISH_ITEMS = _LEGACY_CONFLICT_MAPS["MODERATE_EXCLUDED_FETISH_ITEMS"]
 
-TURN_OFF_VS_FETISH_CONFLICTS = {
-    'Overly aggressive biting or pinching': frozenset({'Biting & marking'}),
-    'Clumsy / careless rough handling': frozenset({
-        'Impact play & gentle spanking',
-        'Bondage & shibari ropework',
-        'Collaring & leashes',
-        'Light silk restraints',
-    }),
-    'Lack of discretion & careless exposure': frozenset({
-        'Public thrill & risk of being caught',
-        'Mirror observation & exhibition',
-    }),
-    'Crude degradation & insults': frozenset({
-        'Audio stimulation / dirty talk',
-        'Collaring & leashes',
-    }),
-}
+FEMALE_EXCLUDED_ACT_IDS = _LEGACY_CONFLICT_MAPS["FEMALE_EXCLUDED_ACT_IDS"]
+PRUDE_VIRGIN_EXCLUDED_ACT_IDS = _LEGACY_CONFLICT_MAPS["PRUDE_VIRGIN_EXCLUDED_ACT_IDS"]
 
-MUTUALLY_EXCLUSIVE_ACT_LIKE_PAIRS = (
-    ('slow_sensual', 'fast_urgent'),
-)
+TURN_OFF_VS_ACT_LIKE_CONFLICTS = _LEGACY_CONFLICT_MAPS["TURN_OFF_VS_ACT_LIKE_CONFLICTS"]
+
+TURN_OFF_VS_FETISH_CONFLICTS = _LEGACY_CONFLICT_MAPS["TURN_OFF_VS_FETISH_CONFLICTS"]
+
+MUTUALLY_EXCLUSIVE_ACT_LIKE_PAIRS = _LEGACY_CONFLICT_MAPS["MUTUALLY_EXCLUSIVE_ACT_LIKE_PAIRS"]
 
 SHORT_ANATOMY_SPOT_WORDS = frozenset({'ear', 'hip', 'rib', 'jaw', 'lip', 'paw', 'fin'})
 
-ACT_ID_TO_EXPERIENCE_TRACK = {
-    'giving_oral': 'oral',
-    'receiving_oral': 'oral',
-    'swallowing': 'oral',
-    'facial': 'oral',
-    'missionary': 'intercourse',
-    'cowgirl_riding': 'intercourse',
-    'from_behind': 'intercourse',
-    'spooning': 'intercourse',
-    'giving_anal': 'anal',
-    'receiving_anal': 'anal',
-    'taking_charge': None,
-    'slow_sensual': None,
-    'fast_urgent': None,
-    'prolonged_teasing': None,
-    'rough_handling': None,
-}
+ACT_ID_TO_EXPERIENCE_TRACK = _LEGACY_CONFLICT_MAPS["ACT_ID_TO_EXPERIENCE_TRACK"]
 
 COMBINED_INTIMATE_MULT_MIN = 0.60
-COMBINED_INTIMATE_MULT_MAX = 1.60
+COMBINED_INTIMATE_MULT_MAX = 2.00
+AROUSED_STACK_MAX = 4
+AROUSED_STACK_DURATION = 4
+AROUSED_STACK_BONUS_PER_STACK = 0.15
+EXPLICIT_FINISHER_THRESHOLD = 85
+PARTNER_VORACIOUS_PLAYER_MULT = 1.10
 DESIRE_EXCITEMENT_MULT = 1.15
 KINK_EXCITEMENT_MULT = 1.25
+CURIOUS_FIRST_EXCITEMENT_MULT = 1.10
+CRIT_SUCCESS_EXCITEMENT_MULT = 1.20
 ACT_LIKE_EXCITEMENT_MULT = 1.15
 ACT_DISLIKE_EXCITEMENT_MULT = 0.75
 GIVING_SERVICE_PLAYER_MULT = 1.15
@@ -514,51 +495,7 @@ FOREPLAY_SPOT_WARMUP_CAP = 45
 TURN_OFF_EXCITEMENT_DROP = 15
 MAX_PREFERENCE_DC_PENALTY = 6
 
-DESIRE_AND_KINK_REGISTRY = [
-    # 20 Action Desires
-    {'id': 'eye_contact', 'name': 'Intimate eye contact', 'kind': 'desire', 'keywords': ['eye contact', 'lock eyes', 'stare into', 'gaze into']},
-    {'id': 'breath_on_skin', 'name': 'Breath against sensitive skin', 'kind': 'desire', 'keywords': ['warm breath', 'hot breath', 'breath against', 'breathe against', 'exhale softly']},
-    {'id': 'breathless_moans', 'name': 'Soft breathless moans', 'kind': 'desire', 'keywords': ['moan', 'moans', 'breathless gasp', 'whimper softly']},
-    {'id': 'neck_kisses', 'name': 'Neck kisses', 'kind': 'desire', 'keywords': ['kiss neck', 'kisses along neck', 'kissing neck', 'neck kiss', 'nape kiss', 'throat kiss']},
-    {'id': 'dominant_whispers', 'name': 'Dominant whispers', 'kind': 'desire', 'keywords': ['dominant whisper', 'commanding whisper', 'low command', 'whisper firmly', 'murmur command']},
-    {'id': 'gentle_nibbling', 'name': 'Gentle nibbling & biting', 'kind': 'desire', 'keywords': ['nibble', 'gentle bite', 'nibbling', 'tease with teeth', 'nip softly']},
-    {'id': 'hair_stroking', 'name': 'Hair stroking & gentle pulling', 'kind': 'desire', 'keywords': ['stroke hair', 'tangle fingers in hair', 'hair pulling', 'tug hair', 'grip hair', 'card fingers through']},
-    {'id': 'playful_teasing', 'name': 'Playful teasing', 'kind': 'desire', 'keywords': ['playful tease', 'teasingly', 'tease', 'banter', 'smirk', 'playfully']},
-    {'id': 'hand_holding', 'name': 'Hand-holding with interlocked fingers', 'kind': 'desire', 'keywords': ['interlock fingers', 'lace fingers', 'hold hands', 'hand-holding', 'clasp hands']},
-    {'id': 'physical_worship', 'name': 'Gentle physical worship', 'kind': 'desire', 'keywords': ['worship', 'reverent touch', 'adore every inch', 'tender worship', 'devoted touch']},
-    {'id': 'warm_embraces', 'name': 'Sudden warm embraces', 'kind': 'desire', 'keywords': ['sudden embrace', 'pull close', 'wrap arms tightly', 'warm embrace', 'hold tight']},
-    {'id': 'partner_scent', 'name': 'Scent of partner', 'kind': 'desire', 'keywords': ['inhale scent', 'breathe in', 'scent', 'perfume', 'musk']},
-    {'id': 'light_nails', 'name': 'Light nails along skin', 'kind': 'desire', 'keywords': ['light nails', 'fingernails', 'trace nails', 'drag nails', 'scratch lightly']},
-    {'id': 'pinned_gently', 'name': 'Being pinned gently', 'kind': 'desire', 'keywords': ['pin against', 'pinned', 'hold wrists down', 'press down gently']},
-    {'id': 'collarbone_kisses', 'name': 'Teasing kisses on collarbone', 'kind': 'desire', 'keywords': ['collarbone kiss', 'kiss collarbone', 'kisses along collarbone', 'clavicle']},
-    {'id': 'passionate_urgency', 'name': 'Passionate urgency', 'kind': 'desire', 'keywords': ['urgent', 'urgency', 'feverish', 'hungry pace', 'breathless rush']},
-    {'id': 'forehead_rests', 'name': 'Affectionate forehead rests', 'kind': 'desire', 'keywords': ['forehead against', 'rest forehead', 'brow together', 'touch foreheads']},
-    {'id': 'endearing_names', 'name': 'Being called endearing names', 'kind': 'desire', 'keywords': ['sweetheart', 'darling', 'my love', 'pet name', 'endearing', 'good girl', 'good boy']},
-    {'id': 'slow_undressing', 'name': 'Slow undressing', 'kind': 'desire', 'keywords': ['slow undress', 'unbutton slowly', 'peel off slowly', 'slip off slowly', 'undress slowly']},
-    {'id': 'ear_whispering', 'name': 'Ear whispering', 'kind': 'desire', 'keywords': ['whisper in ear', 'whispered in', 'murmur against ear', 'ear whisper']},
-    # 21 Fetishes / Kinks
-    {'id': 'petplay', 'name': 'Petplay & ear/tail caressing', 'kind': 'kink', 'keywords': ['petplay', 'pet play', 'caress tail', 'rub ears', 'scratch behind ear', 'good pet']},
-    {'id': 'blindfolds', 'name': 'Blindfolds & sensory deprivation', 'kind': 'kink', 'keywords': ['blindfold', 'blindfolded', 'cover eyes', 'sensory deprivation', 'silk sash over eyes']},
-    {'id': 'lingerie_costumes', 'name': 'Lingerie & silk costumes', 'kind': 'kink', 'keywords': ['lingerie', 'silk costume', 'lace', 'stockings', 'garter', 'corset']},
-    {'id': 'silk_restraints', 'name': 'Light silk restraints', 'kind': 'kink', 'keywords': ['silk restraint', 'tie wrists', 'bind wrists', 'bound with ribbon', 'scarf around wrists']},
-    {'id': 'praise_kink', 'name': 'Praise kink & verbal validation', 'kind': 'kink', 'keywords': ['praise', 'good girl', 'good boy', 'so proud of you', 'doing so well', 'perfect for me']},
-    {'id': 'public_thrill', 'name': 'Public thrill & risk of being caught', 'kind': 'kink', 'keywords': ['caught', 'risk of', 'someone walks in', 'public', 'behind closed door', 'quietly so nobody']},
-    {'id': 'gentle_dom_sub', 'name': 'Gentle dominance / submission', 'kind': 'kink', 'keywords': ['submit', 'obey', 'kneel', 'let me lead', 'yield to me', 'submission', 'dominate softly']},
-    {'id': 'costume_roleplay', 'name': 'Costume / uniform roleplay', 'kind': 'kink', 'keywords': ['roleplay', 'uniform', 'costume', 'pretend to be', 'maid', 'knight']},
-    {'id': 'biting_marking', 'name': 'Biting & marking', 'kind': 'kink', 'keywords': ['hickey', 'love bite', 'leave a mark', 'marking', 'bite mark']},
-    {'id': 'temperature_play', 'name': 'Temperature play (ice & warmth)', 'kind': 'kink', 'keywords': ['ice cube', 'melt ice', 'warm wax', 'chill against', 'temperature play']},
-    {'id': 'edging', 'name': 'Overstimulation & gentle edging', 'kind': 'kink', 'keywords': ['edge', 'edging', 'overstimulat', 'hold back', 'right on the brink', 'don\'t cum yet']},
-    {'id': 'mirror_exhibition', 'name': 'Mirror observation & exhibition', 'kind': 'kink', 'keywords': ['mirror', 'watch yourself', 'reflection', 'exhibition']},
-    {'id': 'massage_oils', 'name': 'Massage oils & tactile worship', 'kind': 'kink', 'keywords': ['massage oil', 'rub oil', 'slick oil', 'oil massage', 'scented oil']},
-    {'id': 'aftercare', 'name': 'Aftercare obsession', 'kind': 'kink', 'keywords': ['aftercare', 'cuddle after', 'wipe clean', 'wrap in blanket', 'hold after climax']},
-    {'id': 'collaring', 'name': 'Collaring & leashes', 'kind': 'kink', 'keywords': ['collar', 'leash', 'clasp collar', 'tug leash']},
-    {'id': 'impact_spanking', 'name': 'Impact play & gentle spanking', 'kind': 'kink', 'keywords': ['spank', 'spanking', 'smack', 'slap rear', 'paddle']},
-    {'id': 'breath_play', 'name': 'Breath play (light)', 'kind': 'kink', 'keywords': ['breath play', 'hand around throat', 'light choke', 'squeeze throat lightly']},
-    {'id': 'mutual_voyeurism', 'name': 'Mutual masturbation / voyeurism', 'kind': 'kink', 'keywords': ['touch yourself', 'watch you touch', 'mutual masturbation', 'masturbate together']},
-    {'id': 'latex_leather', 'name': 'Latex & leather accents', 'kind': 'kink', 'keywords': ['latex', 'leather', 'harness', 'vinyl', 'boots']},
-    {'id': 'dirty_talk', 'name': 'Audio stimulation / dirty talk', 'kind': 'kink', 'keywords': ['dirty talk', 'filthy whisper', 'talk dirty', 'explicitly describe', 'lewd words']},
-    {'id': 'shibari', 'name': 'Bondage & shibari ropework', 'kind': 'kink', 'keywords': ['shibari', 'rope', 'knot', 'ropework', 'tie up in rope']},
-]
+DESIRE_AND_KINK_REGISTRY = derive_legacy_desire_and_kink_registry()
 
 MALE_TEXTURE_NARRATIVE_FLAIR = {
     'Firm': 'Taut, dense rigidity that meets palms like spring-steel muscle, pulsing cleanly against tight fabric without flexing away under pressure.',
@@ -755,131 +692,26 @@ TURN_ON_HORNED_ITEMS = ['Root of horns / antlers', 'Base of horns', 'Crown betwe
 TURN_ON_WINGED_ITEMS = ['Wing base & flight joints', 'Underside of wings', 'Wing joints & primary feathers', 'Feathered nape']
 TURN_ON_SCALY_AQUATIC_ITEMS = ['Dorsal fin base', 'Soft scales along the flank', 'Gills & neck crest', 'Scale line along spine']
 TURN_ON_PHYSICAL_ITEMS = ['Inner thighs', 'Nape of neck', 'Collarbone', 'Lower back', 'Behind the ears', 'Sides of waist', 'Wrists & palms', 'Shoulder blades', 'Chest & sternum', 'Hip bones', 'Sensitive stomach', 'Throat & neckline', 'Back of knees', 'Arch of feet', 'Base of spine', 'Earlobe & jawline', 'Navel area', 'Upper ribs', 'Inner arms', 'Back of neck', 'Hollow of collarbone', 'Tender hips', 'Underbust area', 'Sides of torso', 'Base of tail', 'Soft ear tips', 'Inner ear fluff', 'Behind animal ears', 'Tail base & spine line', 'Fur along the jawline', 'Sensitive tail fur', 'Underside of tail', 'Sensitive footpads & paw pads', 'Vulnerable throat fur', 'Soft underbelly', 'Flank along the ribcage', 'Between shoulder blades along spine', 'Tufted ear base', 'Root of horns / antlers', 'Base of horns', 'Crown between horns', 'Ridges along horn base', 'Wing base & flight joints', 'Underside of wings', 'Wing joints & primary feathers', 'Feathered nape', 'Dorsal fin base', 'Soft scales along the flank', 'Gills & neck crest', 'Scale line along spine']
-TURN_ON_ACTION_ITEMS = ['Intimate eye contact', 'Breath against sensitive skin', 'Soft breathless moans', 'Neck kisses', 'Dominant whispers', 'Gentle nibbling & biting', 'Hair stroking & gentle pulling', 'Playful teasing', 'Hand-holding with interlocked fingers', 'Gentle physical worship', 'Sudden warm embraces', 'Scent of partner', 'Light nails along skin', 'Being pinned gently', 'Teasing kisses on collarbone', 'Passionate urgency', 'Affectionate forehead rests', 'Being called endearing names', 'Slow undressing', 'Ear whispering']
+TURN_ON_ACTION_ITEMS = [sp.name for sp in INTIMATE_PREFERENCE_CATALOG.values() if sp.domain == 'touch_foreplay']
 SENSITIVE_SPOT_ITEMS = ['Inner thighs', 'Nape of neck', 'Collarbone', 'Lower back', 'Behind the ears', 'Sides of waist', 'Wrists & palms', 'Shoulder blades', 'Chest & sternum', 'Hip bones', 'Sensitive stomach', 'Throat & neckline', 'Back of knees', 'Arch of feet', 'Base of spine', 'Earlobe & jawline', 'Navel area', 'Upper ribs', 'Inner arms', 'Back of neck', 'Hollow of collarbone', 'Tender hips', 'Underbust area', 'Sides of torso']
 SENSITIVE_SPOT_MAMMALIAN_BEASTFOLK_ITEMS = ['Base of tail', 'Soft ear tips', 'Inner ear fluff', 'Behind animal ears', 'Tail base & spine line', 'Fur along the jawline', 'Sensitive tail fur', 'Underside of tail', 'Sensitive footpads & paw pads', 'Vulnerable throat fur', 'Soft underbelly', 'Flank along the ribcage', 'Between shoulder blades along spine', 'Tufted ear base']
 SENSITIVE_SPOT_HORNED_ITEMS = ['Root of horns / antlers', 'Base of horns', 'Crown between horns', 'Ridges along horn base']
 SENSITIVE_SPOT_WINGED_ITEMS = ['Wing base & flight joints', 'Underside of wings', 'Wing joints & primary feathers', 'Feathered nape']
 SENSITIVE_SPOT_SCALY_AQUATIC_ITEMS = ['Dorsal fin base', 'Soft scales along the flank', 'Gills & neck crest', 'Scale line along spine']
 SENSITIVE_SPOT_BEASTFOLK_ITEMS = ['Inner thighs', 'Nape of neck', 'Collarbone', 'Lower back', 'Behind the ears', 'Sides of waist', 'Wrists & palms', 'Shoulder blades', 'Chest & sternum', 'Hip bones', 'Sensitive stomach', 'Throat & neckline', 'Back of knees', 'Arch of feet', 'Base of spine', 'Earlobe & jawline', 'Navel area', 'Upper ribs', 'Inner arms', 'Back of neck', 'Hollow of collarbone', 'Tender hips', 'Underbust area', 'Sides of torso', 'Base of tail', 'Soft ear tips', 'Inner ear fluff', 'Behind animal ears', 'Tail base & spine line', 'Fur along the jawline', 'Sensitive tail fur', 'Underside of tail', 'Sensitive footpads & paw pads', 'Vulnerable throat fur', 'Soft underbelly', 'Flank along the ribcage', 'Between shoulder blades along spine', 'Tufted ear base', 'Root of horns / antlers', 'Base of horns', 'Crown between horns', 'Ridges along horn base', 'Wing base & flight joints', 'Underside of wings', 'Wing joints & primary feathers', 'Feathered nape', 'Dorsal fin base', 'Soft scales along the flank', 'Gills & neck crest', 'Scale line along spine']
-TURN_ON_ITEMS = ['Intimate eye contact', 'Breath against sensitive skin', 'Soft breathless moans', 'Neck kisses', 'Dominant whispers', 'Gentle nibbling & biting', 'Hair stroking & gentle pulling', 'Playful teasing', 'Hand-holding with interlocked fingers', 'Gentle physical worship', 'Sudden warm embraces', 'Scent of partner', 'Light nails along skin', 'Being pinned gently', 'Teasing kisses on collarbone', 'Passionate urgency', 'Affectionate forehead rests', 'Being called endearing names', 'Slow undressing', 'Ear whispering']
-FETISH_ITEMS = ['Petplay & ear/tail caressing', 'Blindfolds & sensory deprivation', 'Lingerie & silk costumes', 'Light silk restraints', 'Praise kink & verbal validation', 'Public thrill & risk of being caught', 'Gentle dominance / submission', 'Costume / uniform roleplay', 'Biting & marking', 'Temperature play (ice & warmth)', 'Overstimulation & gentle edging', 'Mirror observation & exhibition', 'Massage oils & tactile worship', 'Aftercare obsession', 'Collaring & leashes', 'Impact play & gentle spanking', 'Breath play (light)', 'Mutual masturbation / voyeurism', 'Latex & leather accents', 'Audio stimulation / dirty talk', 'Bondage & shibari ropework']
+TURN_ON_ITEMS = list(TURN_ON_ACTION_ITEMS)
+FETISH_ITEMS = [sp.name for sp in INTIMATE_PREFERENCE_CATALOG.values() if sp.is_kink]
 DESIRES_AND_KINKS_ITEMS = list(TURN_ON_ACTION_ITEMS) + list(FETISH_ITEMS)
 
-TURN_OFF_ITEMS = [
-    'Crude degradation & insults',
-    'Rushed impatience & entitlement',
-    'Dead silence & emotional detachment',
-    'Clumsy / careless rough handling',
-    'Unearned bossiness & arrogance',
-    'Limp passivity & lack of effort',
-    'Poor hygiene & neglect',
-    'Purely transactional feeling',
-    'Lack of discretion & careless exposure',
-    'Overly aggressive biting or pinching',
-    'Mocking or laughing at vulnerability',
-    'Smothering clinginess during intimacy',
-    'Anal play & backdoor intimacy'
-]
+TURN_OFF_ITEMS = derive_legacy_turn_off_items()
 TURN_OFF_TEMPLATES = list(TURN_OFF_ITEMS)
 
-TURN_OFF_DETECTION_REGISTRY = [
-    {
-        'id': 'anal_aversion',
-        'name': 'Anal play & backdoor intimacy',
-        'keywords': ['anal', 'backdoor', 'asshole', 'pegging', 'peg']
-    },
-    {
-        'id': 'crude_degradation',
-        'name': 'Crude degradation & insults',
-        'keywords': ['degrade', 'insult', 'whore', 'slut', 'bitch', 'filthy', 'humiliate', 'name-calling', 'crude']
-    },
-    {
-        'id': 'rushed_impatience',
-        'name': 'Rushed impatience & entitlement',
-        'keywords': ['hurry', 'hurry up', 'rush', 'faster', 'skip foreplay', 'get on with it', 'waste time', 'impatient', 'demand', 'entitled']
-    },
-    {
-        'id': 'dead_silence',
-        'name': 'Dead silence & emotional detachment',
-        'keywords': ['dead silence', 'cold silence', 'in silence', 'silence', 'silent', 'ignoring', 'detached', 'emotionless', 'look away', 'stare blankly', 'bored']
-    },
-    {
-        'id': 'clumsy_rough_handling',
-        'name': 'Clumsy / careless rough handling',
-        'keywords': ['yank', 'pinch hard', 'bruise', 'careless', 'clumsy', 'painful grip', 'rough squeeze', 'drag roughly', 'harsh tug', 'yank hair', 'hair pull', 'pull hair', 'careless rough handling', 'clumsy rough handling', 'too rough', 'painful rough', 'aggressively', 'hair pulling']
-    },
-    {
-        'id': 'unearned_bossiness',
-        'name': 'Unearned bossiness & arrogance',
-        'keywords': ['order around', 'command', 'bark orders', 'obey me', 'arrogant', 'boss around', 'know your place', 'subjugate']
-    },
-    {
-        'id': 'limp_passivity',
-        'name': 'Limp passivity & lack of effort',
-        'keywords': ['lie still', 'do nothing', 'dead weight', 'limp', 'passive', 'motionless', 'make no effort', 'unresponsive']
-    },
-    {
-        'id': 'poor_hygiene',
-        'name': 'Poor hygiene & neglect',
-        'keywords': ['grimy', 'unwashed', 'sweaty stench', 'bad breath', 'dirty clothes', 'foul smell', 'muddy', 'filth']
-    },
-    {
-        'id': 'purely_transactional',
-        'name': 'Purely transactional feeling',
-        'keywords': ['transactional', 'like an object', 'treat as tool', 'pay for', 'deal is a deal', 'business', 'commodity', 'use for pleasure']
-    },
-    {
-        'id': 'careless_exposure',
-        'name': 'Lack of discretion & careless exposure',
-        'keywords': ['leave door open', 'let anyone see', 'make loud noise', 'expose in public', 'broadcast', 'careless risk', 'draw crowd']
-    },
-    {
-        'id': 'aggressive_biting',
-        'name': 'Overly aggressive biting or pinching',
-        'keywords': ['bite hard', 'draw blood', 'painful bite', 'dig nails', 'sharp pinch', 'excessive force']
-    },
-    {
-        'id': 'mocking_vulnerability',
-        'name': 'Mocking or laughing at vulnerability',
-        'keywords': ['laugh at', 'mock', 'ridicule', 'giggle at size', 'tease cruelly', 'make fun of', 'scoff']
-    },
-    {
-        'id': 'invasive_prying',
-        'name': 'Prying into past intimacy & personal secrets',
-        'keywords': [
-            'past experience', 'past intimacy', 'past relationship', 'dating history', 'virgin',
-            'who have you', 'body count', 'intimate secrets', 'interrogate', 'pry', 'prying',
-            'demand secrets', 'past partner', 'challenge her about past', 'challenge him about past'
-        ]
-    },
-    {
-        'id': 'smothering_clinginess',
-        'name': 'Smothering clinginess during intimacy',
-        'keywords': ['cling desperately', 'smother', 'whine', 'needy', 'beg continuously', 'possessive grasp']
-    }
-]
+TURN_OFF_DETECTION_REGISTRY = derive_legacy_turn_off_registry()
 
-ACT_PREFERENCE_REGISTRY = [
-    {'id': 'giving_oral', 'name': 'Giving oral intimacy', 'keywords': ['give oral', 'giving oral', 'go down', 'going down', 'oral give', 'fellatio', 'cunnilingus', 'blowjob', 'eat out', 'eating out']},
-    {'id': 'receiving_oral', 'name': 'Receiving oral intimacy', 'keywords': ['receive oral', 'receiving oral', 'oral receive', 'head from', 'eaten out', 'blown', 'getting oral']},
-    {'id': 'swallowing', 'name': 'Swallowing climax', 'keywords': ['swallow', 'swallowing', 'drink climax', 'swallow down']},
-    {'id': 'facial', 'name': 'Facial climax', 'keywords': ['facial', 'climax on face', 'on her face', 'on his face', 'across face']},
-    {'id': 'missionary', 'name': 'Face-to-face missionary', 'keywords': ['missionary', 'face-to-face', 'face to face', 'looking into eyes on back', 'chest to chest']},
-    {'id': 'cowgirl_riding', 'name': 'Riding / On top (Cowgirl)', 'keywords': ['cowgirl', 'riding', 'ride', 'straddle', 'on top', 'reverse cowgirl']},
-    {'id': 'from_behind', 'name': 'From behind (Doggy style)', 'keywords': ['from behind', 'doggy', 'doggy style', 'rear entry', 'take from behind']},
-    {'id': 'spooning', 'name': 'Spooning & back embrace', 'keywords': ['spooning', 'spoon', 'side by side', 'back embrace', 'wrapped around from behind']},
-    {'id': 'taking_charge', 'name': 'Taking physical charge / leading', 'keywords': ['take charge', 'taking charge', 'in command', 'dominant pace', 'guiding pace', 'leading']},
-    {'id': 'slow_sensual', 'name': 'Slow & sensual pacing', 'keywords': ['slow', 'sensual', 'slowly', 'unhurried', 'lingering', 'tender pace']},
-    {'id': 'fast_urgent', 'name': 'Fast & passionate urgency', 'keywords': ['fast', 'urgent', 'urgency', 'rough and fast', 'feverish pace', 'passionate speed']},
-    {'id': 'prolonged_teasing', 'name': 'Prolonged foreplay & teasing', 'keywords': ['foreplay', 'teasing', 'edging', 'prolonged', 'deny climax', 'building anticipation']},
-    {'id': 'rough_handling', 'name': 'Rough handling & firm grips', 'keywords': ['rough', 'firm grip', 'gripping tightly', 'hair pull', 'bruising', 'aggressive touch']},
-    {'id': 'giving_anal', 'name': 'Giving anal intimacy', 'keywords': ['give anal', 'giving anal', 'penetrate anally', 'pegging', 'peg', 'take anally']},
-    {'id': 'receiving_anal', 'name': 'Receiving anal intimacy', 'keywords': ['receive anal', 'receiving anal', 'taken anally', 'backdoor', 'anal receive']}
-]
+ACT_PREFERENCE_REGISTRY = derive_legacy_act_preference_registry()
 SENSITIVE_SPOTS_TEMPLATES = ['Inner thighs', 'Nape of neck', 'Collarbone', 'Lower back', 'Behind the ears', 'Sides of waist', 'Wrists & palms', 'Shoulder blades', 'Chest & sternum', 'Hip bones', 'Sensitive stomach', 'Throat & neckline', 'Back of knees', 'Arch of feet', 'Base of spine', 'Earlobe & jawline', 'Navel area', 'Upper ribs', 'Inner arms', 'Back of neck', 'Hollow of collarbone', 'Tender hips', 'Underbust area', 'Sides of torso']
-TURN_ONS_TEMPLATES = ['Intimate eye contact', 'Breath against sensitive skin', 'Soft breathless moans', 'Neck kisses', 'Dominant whispers', 'Gentle nibbling & biting', 'Hair stroking & gentle pulling', 'Playful teasing', 'Hand-holding with interlocked fingers', 'Gentle physical worship', 'Sudden warm embraces', 'Scent of partner', 'Light nails along skin', 'Being pinned gently', 'Teasing kisses on collarbone', 'Passionate urgency', 'Affectionate forehead rests', 'Being called endearing names', 'Slow undressing', 'Ear whispering']
-FETISH_TEMPLATES = ['Petplay & ear/tail caressing', 'Blindfolds & sensory deprivation', 'Lingerie & silk costumes', 'Light silk restraints', 'Praise kink & verbal validation', 'Public thrill & risk of being caught', 'Gentle dominance / submission', 'Costume / uniform roleplay', 'Biting & marking', 'Temperature play (ice & warmth)', 'Overstimulation & gentle edging', 'Mirror observation & exhibition', 'Massage oils & tactile worship', 'Aftercare obsession', 'Collaring & leashes', 'Impact play & gentle spanking', 'Breath play (light)', 'Mutual masturbation / voyeurism', 'Latex & leather accents', 'Audio stimulation / dirty talk', 'Bondage & shibari ropework']
+TURN_ONS_TEMPLATES = list(TURN_ON_ACTION_ITEMS)
+FETISH_TEMPLATES = list(FETISH_ITEMS)
 
 PLAYER_ROMANTIC_ACTION_KEYWORDS = {'kiss', 'hug', 'caress', 'embrace', 'hold hands', 'stroke', 'flirt', 'cuddle', 'snuggle', 'touch', 'massage'}
 CONFESSION_KEYWORDS = {'confess', 'confession', 'i love you', 'feelings', 'admit', 'romantic feelings'}
@@ -972,12 +804,13 @@ __all__ = [
     'FEMALE_TEXTURE_NARRATIVE_FLAIR', 'MALE_TEXTURE_NARRATIVE_FLAIR', 'PHYSIQUE_NARRATIVE_FLAIR',
     'REAR_SIZE_TIERS', 'REAR_SIZE_LABELS', 'REAR_ASSET_TEXTURES',
     'REAR_TIER_INCOMPATIBLE_TEXTURES', 'REAR_TEXTURE_SYNONYMS', 'REAR_TEXTURE_NARRATIVE_FLAIR',
-    'HEIGHT_PREFERENCE_KEYS', 'BODY_PREFERENCE_KEYS', 'PP_PENETRATIVE_MULTIPLIERS',
+    'HEIGHT_PREFERENCE_KEYS', 'PHYSIQUE_PREFERENCE_KEYS', 'GENERAL_BODY_PREFERENCE_KEYS', 'INTIMATE_BODY_PREFERENCE_KEYS', 'BODY_PREFERENCE_KEYS', 'PP_PENETRATIVE_MULTIPLIERS',
     'BODY_PREF_AMBIENT_LIKE_MULT', 'BODY_PREF_TARGETED_LIKE_MULT',
     'BODY_PREF_AMBIENT_DISLIKE_MULT', 'BODY_PREF_TARGETED_DISLIKE_MULT',
     'HEIGHT_PREF_MOD_LIKE_MULT', 'HEIGHT_PREF_STRONG_LIKE_MULT',
     'HEIGHT_PREF_MOD_DISLIKE_MULT', 'HEIGHT_PREF_STRONG_DISLIKE_MULT',
     'HEIGHT_PREF_MOD_LIKE_DC', 'HEIGHT_PREF_STRONG_LIKE_DC', 'HEIGHT_PREF_DISLIKE_DC',
+    'PHYSIQUE_PREF_LIKE_DC', 'PHYSIQUE_PREF_DISLIKE_DC', 'PHYSIQUE_PREF_LIKE_MULT', 'PHYSIQUE_PREF_DISLIKE_MULT',
     'ANATOMY_COMBINED_MULT_MIN', 'ANATOMY_COMBINED_MULT_MAX',
     'HUGE_PP_ENTRY_EXCITEMENT_THRESHOLD',
     'OPENNESS_FETISH_CHANCE', 'SOFT_ROMANTIC_FETISH_ITEMS', 'MODERATE_EXCLUDED_FETISH_ITEMS',
@@ -985,7 +818,9 @@ __all__ = [
     'TURN_OFF_VS_ACT_LIKE_CONFLICTS', 'TURN_OFF_VS_FETISH_CONFLICTS', 'MUTUALLY_EXCLUSIVE_ACT_LIKE_PAIRS',
     'SHORT_ANATOMY_SPOT_WORDS', 'ACT_ID_TO_EXPERIENCE_TRACK',
     'COMBINED_INTIMATE_MULT_MIN', 'COMBINED_INTIMATE_MULT_MAX',
-    'DESIRE_EXCITEMENT_MULT', 'KINK_EXCITEMENT_MULT',
+    'AROUSED_STACK_MAX', 'AROUSED_STACK_DURATION', 'AROUSED_STACK_BONUS_PER_STACK',
+    'EXPLICIT_FINISHER_THRESHOLD', 'PARTNER_VORACIOUS_PLAYER_MULT',
+    'DESIRE_EXCITEMENT_MULT', 'KINK_EXCITEMENT_MULT', 'CURIOUS_FIRST_EXCITEMENT_MULT', 'CRIT_SUCCESS_EXCITEMENT_MULT',
     'ACT_LIKE_EXCITEMENT_MULT', 'ACT_DISLIKE_EXCITEMENT_MULT',
     'GIVING_SERVICE_PLAYER_MULT', 'GIVING_SERVICE_NPC_BONUS', 'GIVING_SERVICE_NPC_CAP',
     'FOREPLAY_SPOT_WARMUP_BONUS', 'FOREPLAY_SPOT_WARMUP_CAP',

@@ -14,6 +14,7 @@ from mechanics.intimacy.logic import (
     normalize_dynamic_id,
     normalize_openness_tier,
 )
+from mechanics.intimacy.preferences import resolve_preference_id as _res_pid_bp
 
 from .choice_guards import _clean_spot_phrase
 from .constants import (
@@ -100,6 +101,13 @@ def _stamp_intimate_choice(
         c["ends_dialogue"] = False
         if any(w in lbl_low for w in ("anal", "pegging", "rear", "anus")):
             c["sub_intent"] = "anal_receive" if any(w in lbl_low for w in ("pegs", "takes you", "into your rear")) else "anal_give"
+        elif any(w in lbl_low for w in ("touch yourself", "touch herself", "touch himself", "self-pleasure", "self pleasure", "masturbat")):
+            if any(w in lbl_low for w in ("mutual", "together", "each other")):
+                c["sub_intent"] = "self_pleasure_mutual"
+            elif any(w in lbl_low for w in ("touch yourself", "pleasure yourself", "stroke yourself")):
+                c["sub_intent"] = "self_pleasure_player"
+            else:
+                c["sub_intent"] = "self_pleasure_partner"
         elif any(w in lbl_low for w in (
             "thrust", "drive deeper", "penetrat", "intercourse", "ride his", "ride her",
             "deeper angle", "deeper intimacy", "more intimate position", "escalate from manual",
@@ -965,6 +973,59 @@ def _build_single_partner_blueprints(
             if "tongue" in _c["label"].lower() and "edge" in _c["label"].lower():
                 _c["label"] = f"Use gentle, attentive fingers along {p_name}'s {spot_phrase} to bring {p_obj} closer"
 
+    # Catalog-driven avoidance of discovered dislikes/hard limits & 1 stamped discovered like/kink blueprint
+    from mechanics.intimacy.preferences import INTIMATE_PREFERENCE_CATALOG, resolve_preference_id
+
+    _disc_dis_ids = {
+        resolve_preference_id(x) for x in _extract_discovered_list(disc, "act_dislikes") + _extract_discovered_list(disc, "turn_offs")
+    }
+    _disc_dis_ids.discard("")
+    if _disc_dis_ids:
+        for _c in choices:
+            _cl_l = str(_c.get("label") or "").lower()
+            for _did in _disc_dis_ids:
+                _dsp = INTIMATE_PREFERENCE_CATALOG.get(_did)
+                if _dsp and _dsp.keywords and any(kw.lower() in _cl_l for kw in _dsp.keywords if len(kw) >= 5):
+                    _c["label"] = f"Hold {p_name} close and focus attentively on {p_poss} {spot_phrase}"
+                    _c.pop("pref_ids", None)
+                    break
+
+    _disc_like_cands: List[str] = []
+    for _raw_lk in _extract_discovered_list(disc, "kinks") + _extract_discovered_list(disc, "act_likes") + _extract_discovered_list(disc, "desires"):
+        _lid = resolve_preference_id(_raw_lk)
+        if _lid and _lid not in _disc_dis_ids and _lid not in _disc_like_cands:
+            _disc_like_cands.append(_lid)
+    if _disc_like_cands and not premature_finish and not player_climaxed:
+        _act_to_stage_bp = {
+            "foreplay_nongenital": "S3",
+            "manual_give": "S4",
+            "manual_receive": "S4",
+            "oral_give": "S4",
+            "oral_receive": "S4",
+            "oral_mutual": "S4",
+            "penetrative": "S5",
+            "anal_give": "S5",
+            "anal_receive": "S5",
+        }
+        _est_stage_bp = _act_to_stage_bp.get(act_norm, "S3")
+        for _lid in _disc_like_cands:
+            _lsp = INTIMATE_PREFERENCE_CATALOG.get(_lid)
+            if not _lsp or _est_stage_bp not in _lsp.stages:
+                continue
+            _pref_lbl = _lsp.choice_template.format(name=p_name, obj=p_obj, poss=p_poss, subj=p_subj)
+            if not any(_pref_lbl.lower() == str(c.get("label") or "").lower() for c in choices):
+                if len(choices) >= 3:
+                    choices[1] = {
+                        "label": _pref_lbl,
+                        "stat": "CHA" if _lsp.is_kink or _lsp.domain == "touch_foreplay" else "END",
+                        "requirement": 5,
+                        "mp_cost": 0,
+                        "is_fallback": False,
+                        "pref_ids": [_lid],
+                        "sub_intent": _lsp.sub_intent or act_norm,
+                    }
+                break
+
     # Personality & soft DC alignment across all S3-S6 branches
     dem_id = normalize_demeanor_id(demeanor, default="") if demeanor else ""
     dyn_id = normalize_dynamic_id(dynamic, default="") if dynamic else ""
@@ -1233,6 +1294,9 @@ def resolve_live_intimate_ladder_flags(
             if intimate_unlocked or disc_flags.get("act_likes_revealed") or app.get("act_likes_revealed"):
                 _append_unique_tokens(ip.get("act_likes") or app.get("act_likes"), vars_list, seen_vars)
                 _append_unique_tokens(ip.get("act_likes") or app.get("act_likes"), disc_likes, seen_likes)
+            if intimate_unlocked or disc_flags.get("act_preferences_revealed") or app.get("act_preferences_revealed"):
+                _append_unique_tokens(ip.get("act_likes") or app.get("act_likes"), vars_list, seen_vars)
+                _append_unique_tokens(ip.get("act_likes") or app.get("act_likes"), disc_likes, seen_likes)
 
         if session_id > 0 and partners:
             try:
@@ -1484,6 +1548,10 @@ def _enrich_and_scale_intimate_choices(
             active_bid.get("bid_type") in ("ask_partner_desire", "player_yielded", "aftercare")
             or stage_u == "S6"
         )
+        _bid_wid_raw = str(active_bid.get("want_id") or "").strip().lower()
+        _bid_pid = _res_pid_bp(_bid_wid_raw) or _res_pid_bp(
+            re.sub(r"^(?:act_|desire_|kink_)", "", _bid_wid_raw)
+        )
         slot1 = {
             "label": bid_lbl,
             "stat": "NONE" if is_free_bid else "CHA",
@@ -1501,6 +1569,7 @@ def _enrich_and_scale_intimate_choices(
             "sub_intent": bid_sub_intent,
             "intent": "intimate_act",
             "ends_dialogue": False,
+            **({"pref_ids": [_bid_pid]} if _bid_pid else {}),
         }
     elif isinstance(current_want, dict) and str(current_want.get("choice_label") or current_want.get("want_label") or "").strip():
         cw_wid = str(current_want.get("want_id") or "").strip().lower()
@@ -1526,6 +1595,9 @@ def _enrich_and_scale_intimate_choices(
             if cw_needs_reformat
             else cw_raw_lbl
         )
+        _cw_pid = _res_pid_bp(cw_wid) or _res_pid_bp(
+            re.sub(r"^(?:act_|desire_|kink_)", "", cw_wid)
+        )
         slot1 = {
             "label": cw_lbl,
             "stat": "CHA",
@@ -1537,6 +1609,7 @@ def _enrich_and_scale_intimate_choices(
             "sub_intent": cw_sub_intent,
             "intent": "intimate_act",
             "ends_dialogue": False,
+            **({"pref_ids": [_cw_pid]} if _cw_pid else {}),
         }
 
     # Remove duplicate labels vs slot1 / ask_choice

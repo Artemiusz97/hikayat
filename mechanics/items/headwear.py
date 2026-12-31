@@ -19,8 +19,8 @@ HEADWEAR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "mass": "light", "handedness": "Versatile", "armor_type": "unarmored",
         "base_dt": 0,
         "type_dt": {},
-        "base_acc": 2,
-        "stat_modifiers": {"per": 1, "acc": 2},
+        "base_acc": 3,
+        "stat_modifiers": {"acc": 3},
         "protection_types": ["physical"],
         "special_traits": ["light", "scout", "keen_eye"]
     },
@@ -28,7 +28,7 @@ HEADWEAR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "mass": "light", "handedness": "Versatile", "armor_type": "unarmored",
         "base_dt": 0,
         "type_dt": {},
-        "stat_modifiers": {"cha": 1, "eva": 1},
+        "stat_modifiers": {"eva": 1},
         "protection_types": ["social"],
         "special_traits": ["social", "civilian", "formal"]
     },
@@ -36,7 +36,7 @@ HEADWEAR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "mass": "light", "handedness": "Versatile", "armor_type": "unarmored",
         "base_dt": 0,
         "type_dt": {},
-        "stat_modifiers": {"cha": 1, "eva": 1},
+        "stat_modifiers": {"eva": 1},
         "protection_types": ["social"],
         "special_traits": ["social", "civilian", "period_formal", "gentleman"]
     },
@@ -44,7 +44,7 @@ HEADWEAR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "mass": "light", "handedness": "Versatile", "armor_type": "unarmored",
         "base_dt": 0,
         "type_dt": {},
-        "stat_modifiers": {"cha": 1, "eva": 2},
+        "stat_modifiers": {"eva": 2},
         "protection_types": ["social"],
         "special_traits": ["social", "civilian", "period_couture", "millinery"]
     },
@@ -52,7 +52,7 @@ HEADWEAR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "mass": "light", "handedness": "Versatile", "armor_type": "unarmored",
         "base_dt": 0,
         "type_dt": {},
-        "stat_modifiers": {"cha": 1, "physical_res": 2},
+        "stat_modifiers": {"physical_res": 2},
         "protection_types": ["social"],
         "special_traits": ["social", "civilian", "period_formal", "dapper"]
     },
@@ -60,7 +60,7 @@ HEADWEAR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "mass": "light", "handedness": "Versatile", "armor_type": "unarmored",
         "base_dt": 0,
         "type_dt": {},
-        "stat_modifiers": {"cha": 1, "eva": 1},
+        "stat_modifiers": {"eva": 1},
         "protection_types": ["social"],
         "special_traits": ["social", "civilian", "extravagant", "high_society"]
     },
@@ -76,7 +76,7 @@ HEADWEAR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "mass": "light", "handedness": "Versatile", "armor_type": "unarmored",
         "base_dt": 0,
         "type_dt": {},
-        "stat_modifiers": {"cha": 1, "eva": 1},
+        "stat_modifiers": {"eva": 1},
         "protection_types": ["social"],
         "special_traits": ["artistic", "chic", "bohemian"]
     },
@@ -114,7 +114,7 @@ HEADWEAR_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "type_dt": {"physical": 10, "ballistic": 8, "slashing": 10, "blunt": 8},
         "base_eva": -2,
         "enclosed": True,
-        "stat_modifiers": {"eva": -2, "per": -1, "stun_res": 25, "knockdown_res": 15},
+        "stat_modifiers": {"eva": -2, "acc": -2, "stun_res": 25, "knockdown_res": 15},
         "protection_types": ["physical", "ballistic"],
         "special_traits": ["heavy", "enclosed", "defensive", "tank"]
     },

@@ -33,6 +33,7 @@ from .constants import (
     LATE_PENALTY,
     RUSH_LATE_THRESHOLD,
     SESSION_WINDOWS,
+    TERM_TO_SEASON,
 )
 from .grading import (
     _is_study_location_eligible,
@@ -235,6 +236,156 @@ def _resolve_room_node_id(session_id: int, room_name: str) -> Optional[str]:
         if partial_match is None and (target in nm or nm in target):
             partial_match = nid
     return exact_match or partial_match
+
+
+_GRADE_CLASSROOM_IDS: Dict[str, str] = {
+    "freshman": "loc_freshman_class",
+    "sophomore": "loc_sophomore_class",
+    "junior": "loc_junior_class",
+    "senior": "loc_senior_class",
+}
+
+
+def resolve_player_homeroom_location(session_id: int, user_id: Optional[int] = None) -> str:
+    """Resolve the player's school/homeroom full path from live `world_nodes`, or '' if no campus exists."""
+    sid = int(session_id or 0)
+    if sid <= 0:
+        return ""
+    try:
+        all_nodes = db.get_session_world_nodes(sid) or []
+    except sqlite3.OperationalError:
+        return ""
+    if not all_nodes:
+        return ""
+    nodes_by_id: Dict[str, Mapping[str, Any]] = {
+        str(n.get("node_id") or "").strip(): n
+        for n in all_nodes
+        if isinstance(n, Mapping) and str(n.get("node_id") or "").strip()
+    }
+    if not nodes_by_id:
+        return ""
+
+    # Find campus zone
+    campus_zone_id = "zone_school_campus" if "zone_school_campus" in nodes_by_id else ""
+    if not campus_zone_id:
+        for nid, node in nodes_by_id.items():
+            if str(node.get("node_type") or "").strip().upper() == "ZONE" and (
+                "school" in nid.lower() or "campus" in nid.lower()
+            ):
+                campus_zone_id = nid
+                break
+
+    def _is_under_campus(node_id: str) -> bool:
+        if not campus_zone_id:
+            return False
+        cur = node_id
+        seen: Set[str] = set()
+        while cur and cur not in seen:
+            seen.add(cur)
+            if cur == campus_zone_id:
+                return True
+            parent = str((nodes_by_id.get(cur) or {}).get("parent_id") or "").strip()
+            cur = parent
+        return False
+
+    # 1. Try grade-exclusive classroom matching the player character's grade
+    target_node_id = ""
+    if user_id:
+        try:
+            char_row = db.get_character(int(user_id), session_id=sid) or {}
+        except sqlite3.OperationalError:
+            char_row = {}
+        raw_grade = str(char_row.get("grade") or char_row.get("school_grade") or "").strip().lower()
+        if not raw_grade:
+            extra_c = char_row.get("extra") if isinstance(char_row.get("extra"), Mapping) else {}
+            raw_grade = str(extra_c.get("grade") or extra_c.get("school_grade") or "").strip().lower()
+        if raw_grade in _GRADE_CLASSROOM_IDS:
+            cand_id = _GRADE_CLASSROOM_IDS[raw_grade]
+            if cand_id in nodes_by_id:
+                target_node_id = cand_id
+
+    # 2. Fallback to sub_homeroom
+    if not target_node_id and "sub_homeroom" in nodes_by_id:
+        target_node_id = "sub_homeroom"
+
+    # 3. Fallback to any homeroom ROOM under the campus zone
+    if not target_node_id and campus_zone_id:
+        for nid, node in nodes_by_id.items():
+            if str(node.get("node_type") or "").strip().upper() != "ROOM":
+                continue
+            if not _is_under_campus(nid):
+                continue
+            nm_low = str(node.get("name") or "").strip().lower()
+            if "homeroom" in nid.lower() or "homeroom" in nm_low:
+                target_node_id = nid
+                break
+
+    # 4. Fallback to loc_school_academic
+    if not target_node_id and "loc_school_academic" in nodes_by_id:
+        target_node_id = "loc_school_academic"
+
+    if not target_node_id:
+        return ""
+
+    # Walk parent_id chain up to ZONE (excluding REALM)
+    chain_names: List[str] = []
+    cur_id = target_node_id
+    seen_walk: Set[str] = set()
+    while cur_id and cur_id not in seen_walk:
+        seen_walk.add(cur_id)
+        cur_node = nodes_by_id.get(cur_id)
+        if not isinstance(cur_node, Mapping):
+            break
+        ntype = str(cur_node.get("node_type") or "").strip().upper()
+        if ntype == "REALM":
+            break
+        nm = str(cur_node.get("name") or "").strip()
+        if nm:
+            chain_names.append(nm)
+        if ntype == "ZONE":
+            break
+        cur_id = str(cur_node.get("parent_id") or "").strip()
+
+    if not chain_names:
+        return ""
+    chain_names.reverse()
+    raw_path = " ➔ ".join(chain_names)
+    try:
+        sess_meta = db.get_session_meta(sid) or {}
+    except sqlite3.OperationalError:
+        sess_meta = {}
+    scen_key = str(sess_meta.get("scenario") or "high_school_drama").strip() or "high_school_drama"
+    from mechanics.world.locations.hierarchy import (
+        dedupe_location_stutter,
+        resolve_session_location_tokens,
+    )
+
+    return dedupe_location_stutter(resolve_session_location_tokens(sid, raw_path, scen_key))
+
+
+def build_academic_main_sub_objectives(
+    current_term: int,
+    *,
+    target_location: str = "",
+    all_completed: bool = False,
+) -> List[Dict[str, Any]]:
+    """Build the 4 canonical academic term rows with only `current_term` active and future terms locked."""
+    cur = max(1, min(4, int(current_term or 1)))
+    clean_loc = str(target_location or "").strip()
+    subs: List[Dict[str, Any]] = []
+    for t_idx in (1, 2, 3, 4):
+        season_label = TERM_TO_SEASON.get(t_idx, "autumn").capitalize()
+        s_lbl = "Term 4 Final Exam" if t_idx == 4 else f"Term {t_idx} {season_label}"
+        if all_completed or t_idx < cur:
+            subs.append({"id": t_idx, "label": s_lbl, "status": "completed", "completed": True})
+        elif t_idx == cur:
+            entry: Dict[str, Any] = {"id": t_idx, "label": s_lbl, "status": "active", "completed": False}
+            if clean_loc:
+                entry["target_location"] = clean_loc
+            subs.append(entry)
+        else:
+            subs.append({"id": t_idx, "label": s_lbl, "status": "locked", "completed": False})
+    return subs
 
 
 def _compute_needs_travel(
@@ -1748,6 +1899,8 @@ __all__ = [
     "initialize_academic_session",
     "build_school_class_prompt",
     "build_academics_hud",
+    "build_academic_main_sub_objectives",
+    "resolve_player_homeroom_location",
     "resolve_attend_class",
     "detect_and_apply_missed_sessions",
     "file_medical_excuse_for_extraction",

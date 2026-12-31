@@ -250,17 +250,17 @@ export function usePhoneCommerceControllers({
     }
   };
 
-  const handleAcceptBounty = async (questId, questTitle) => {
+  const handleAcceptBounty = async (questId, questTitle, haggleAdvance = false) => {
     const reqSid = session?.id;
     if (!reqSid || !codexHook?.bountyAction || busyBountyId) return;
     setBusyBountyId(questId);
     setBountyActionBanner(null);
     try {
-      await codexHook.bountyAction(questId, 'accept');
+      const res = await codexHook.bountyAction(questId, 'accept', Boolean(haggleAdvance));
       if ((sessionRef.current?.id ?? null) !== reqSid) return;
       setBountyActionBanner({
-        type: 'ok',
-        text: `✅ Accepted "${questTitle}" — Moved to Active Tasks!`,
+        type: res?.status === 'Failed' ? 'warn' : 'ok',
+        text: res?.message || `✅ Accepted "${questTitle}" — Moved to Active Tasks!`,
       });
       if (onRefreshCodex) onRefreshCodex();
       if (onRefreshCharacter) onRefreshCharacter();

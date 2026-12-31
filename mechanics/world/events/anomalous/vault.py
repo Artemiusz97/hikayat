@@ -284,6 +284,20 @@ def record_contained_anomaly_to_vault_log(
 
     log_list.append(entry)
     db.update_session(session_id, extra={"contained_anomalies_log": log_list})
+    if str(entry.get("sapience") or "").strip().lower() == "sapient" or entry.get("codex_id"):
+        try:
+            chamber_nid = db.ensure_contained_specimen_chamber_node(
+                session_id,
+                entry,
+                faction_archetype_key=arch,
+                scen_key=str(sess.get("scenario") or "anomalous_incursions"),
+            )
+            if chamber_nid:
+                entry["chamber_node_id"] = chamber_nid
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception as exc:
+            logger.debug("Specimen chamber creation skipped for session %s: %s", session_id, exc)
     _prune_anomaly_from_scene_npcs(
         session_id,
         entity_name,

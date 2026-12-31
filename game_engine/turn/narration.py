@@ -30,7 +30,7 @@ You MUST NOT change the mechanical outcome of the turn. The facts provided in th
 1. `@@TITLE: <2-5 word title>`: A short heading calibrated to the active Narrative Style on genuine scene pivots.
 2. `@@OUTCOME`: Action & Direct Ripple (Player's Move) — narrate the immediate result of the NEW player action(s) strictly from the frozen mechanics, stopping once the direct consequence lands. NEVER repeat, re-state, or re-quote dialogue or events from previous turns.
 3. `@@NEXT`: Storyteller / World's Move — build the next beat off what just happened (autonomous NPC behavior and spoken replies, present cast, world operation, and the hook leading into `@@CHOICES`). Never paraphrase or re-execute `@@OUTCOME`, and do NOT pre-execute the player's next gear/clothing/travel decision.
-4. `@@META` (optional): Emit `pose: <Actor Name> | <posture> | <holding> | [optional: anchor_prop=<slug_or_spot> | proximity=<tier>]`, `cloth: <Actor Name> | <slot>=<worn|disheveled|displaced|removed>`, or `memory: <1-sentence NPC memory fact>` lines only when warranted.
+4. `@@META` (optional): Emit `pose: <Actor Name> | <posture> | <holding> | [optional: action=<brief concrete physical action> | anchor_prop=<slug_or_spot> | proximity=<tier>]`, `cloth: <Actor Name> | <slot>=<worn|disheveled|displaced|removed>`, or `memory: <1-sentence NPC memory fact>` lines only when warranted.
 5. `@@CHOICES`: Propose 2-5 logical, contextual actions grounded strictly in the final state committed in `@@META` as `- STAT | DC | optional_meta | action text` lines (for example `- INT | 6 | Inspect the stairwell's packet trail`). Write STAT as plain uppercase letters (`STR`, `PER`, `END`, `CHA`, `INT`, `AGI`, `LUK`, `ITEM`, or `NONE`) and DC as a plain integer (`0`–`12`) — NEVER wrap STAT or DC in `< >` angle brackets! Optional metadata keys: `topic_id=<id> | category=<cat> | ends_dialogue=true | target=<Exact NPC Name> | target_prop_slug=<prop_slug> | prop_action=<move|hide|search|interact>`. When in active conversation with an NPC, keep choices in-conversation and include one `NONE | 0 | ends_dialogue=true | ...` exit option.
 
 ## GUIDELINES
@@ -97,7 +97,7 @@ You MUST NOT change mechanical damage, defeats, or positions. Do NOT emit `@@CHO
 1. `@@TITLE: <2-5 word combat heading>`: A short heading calibrated to the active Narrative Style.
 2. `@@OUTCOME`: Action & Direct Ripple (Player's Move) — depict the player's combat action and any enemy counter-attack strictly from frozen facts, stopping once the direct exchange lands. NEVER mention numeric HP, damage digits, or roll percentages in prose.
 3. `@@NEXT`: Storyteller / World's Move — describe immediate battlefield evolution (shifted stances, wounded/enraged posture, pack coordination, tactical tension) without re-hashing `@@OUTCOME`.
-4. `@@META` (optional): Emit `pose: <Actor Name> | <posture> | <holding> | [optional: anchor_prop=<slug_or_spot> | proximity=<tier>]` or `memory: <1-sentence combat turning point>` lines if warranted.
+4. `@@META` (optional): Emit `pose: <Actor Name> | <posture> | <holding> | [optional: action=<brief concrete physical action> | anchor_prop=<slug_or_spot> | proximity=<tier>]` or `memory: <1-sentence combat turning point>` lines if warranted.
 - Strictly obey the active Narrative Style, Pacing, and Dialogue Style directives.
 """
 
@@ -732,6 +732,8 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
         _retry_outcome_directive = str(_retry_outcome_stub.compact_directive or "").strip()
     _retry_choice_focus_directive = str(applied_snap.get("choice_focus_directive") or "").strip()
     _, _retry_eff_pacing, _retry_eff_dialogue = resolve_style_and_pacing(session)
+    from game_engine.prompts.narration_contract import resolve_protagonist_voice as _resolve_retry_voice
+    _retry_eff_voice = _resolve_retry_voice(session)
     if _retry_beat_inputs is not None:
         _r_q_flags = _retry_beat_inputs.get("quest_beat_flags") if isinstance(_retry_beat_inputs.get("quest_beat_flags"), dict) else {}
         _retry_beat_profile = classify_turn_beat(
@@ -739,6 +741,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
             scene_mode=str(_retry_beat_inputs.get("scene_mode") or retry_scene_mode),
             pacing=_retry_eff_pacing,
             dialogue_mode=_retry_eff_dialogue,
+            protagonist_voice=_retry_eff_voice,
             is_movement=bool(_retry_beat_inputs.get("is_movement")),
             has_exited_convo=bool(has_exited_convo),
             ambush_triggered=bool(_retry_beat_inputs.get("ambush_triggered")),
@@ -772,6 +775,7 @@ async def run_narration_pass(session: dict, snapshot: dict, attempt: int = 1, st
             scene_mode=retry_scene_mode,
             pacing=_retry_eff_pacing,
             dialogue_mode=_retry_eff_dialogue,
+            protagonist_voice=_retry_eff_voice,
             is_movement=_legacy_is_move,
             has_exited_convo=bool(has_exited_convo),
             ambush_triggered=bool(applied_snap.get("ambush_triggered")),

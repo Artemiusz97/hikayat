@@ -829,7 +829,6 @@ def get_character_inventory_capacity(
         char_id_inv = char.get("id")
         bag_bonus = 0
         non_bag_bonus = 0
-        effective_str = strength
         try:
             if char_id_inv is not None:
                 eq_rows = c.execute(
@@ -845,16 +844,6 @@ def get_character_inventory_capacity(
                 ).fetchall()
             eq_dicts = [dict(r) if not isinstance(r, dict) else r for r in (eq_rows or ())]
             bag_bonus, non_bag_bonus = _extract_equipped_carry_bonuses(eq_dicts)
-            if eq_dicts or char.get("status_effects"):
-                from mechanics.combat.attributes import compute_effective_special_modifiers
-
-                spec_mods = compute_effective_special_modifiers(char, eq_dicts)
-                eff_str_val = ((spec_mods or {}).get("effective") or {}).get("STR")
-                if eff_str_val is not None:
-                    effective_str = max(1, int(eff_str_val))
-                else:
-                    gear_str_delta = int(((spec_mods or {}).get("gear_deltas") or {}).get("STR", 0) or 0)
-                    effective_str = max(1, strength + gear_str_delta)
         except sqlite3.OperationalError:
             bag_bonus = 0
             non_bag_bonus = 0
@@ -871,7 +860,7 @@ def get_character_inventory_capacity(
                     scen_cap = str(s_row_cap["scenario"])
             is_nc_cap = is_non_combat_scenario(scen_cap) if scen_cap else False
             attr_p_cap = evaluate_attribute_passives(
-                {"STR": effective_str},
+                {"STR": strength},
                 {"STR": strength},
                 actor_role="player",
                 is_non_combat=is_nc_cap,
@@ -880,7 +869,7 @@ def get_character_inventory_capacity(
             attr_carry_bonus = int(mod_bucket_cap.get("carry_slots_bonus", 0) or 0)
         except sqlite3.OperationalError:
             attr_carry_bonus = 0
-        return cd.inventory_capacity(effective_str, bonus_slots=bonus + total_gear_carry + attr_carry_bonus)
+        return cd.inventory_capacity(strength, bonus_slots=bonus + total_gear_carry + attr_carry_bonus)
 
 
 __all__ = [

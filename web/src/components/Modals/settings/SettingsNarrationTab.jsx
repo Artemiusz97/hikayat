@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { BookOpen, Check, Sliders, Zap } from 'lucide-react';
+import { BookOpen, Check, MessageSquare, Sliders, Zap } from 'lucide-react';
 import { MotionButton } from '../../Common/MotionPrimitives';
 import { normalizeNarrationSettings } from '../../../hooks/useSettings';
 
@@ -11,6 +11,7 @@ const SettingsNarrationTab = ({ settings, updateSettings }) => {
   const activeStyle = normalized.verbosity || 'normal';
   const activePacing = normalized.narrative_pacing || 'adaptive';
   const activeDialogue = normalized.dialogue_mode || 'natural';
+  const activeVoice = normalized.protagonist_voice || 'balanced';
 
   const handleVerbosityChange = (val) => {
     if (!settings?.narrative_pacing && (rawVerb === 'concise' || rawVerb === 'direct')) {
@@ -26,6 +27,10 @@ const SettingsNarrationTab = ({ settings, updateSettings }) => {
 
   const handleDialogueModeChange = (val) => {
     updateSettings({ dialogue_mode: val });
+  };
+
+  const handleProtagonistVoiceChange = (val) => {
+    updateSettings({ protagonist_voice: val });
   };
 
   return (
@@ -61,7 +66,7 @@ const SettingsNarrationTab = ({ settings, updateSettings }) => {
                   <span className="leading-snug">{v.label}</span>
                   {isSelected && <Check size={12} className="shrink-0" />}
                 </div>
-                <span className="text-[10px] opacity-75 leading-snug">{v.desc}</span>
+                <span className="text-[11px] opacity-85 leading-snug">{v.desc}</span>
               </MotionButton>
             );
           })}
@@ -96,7 +101,7 @@ const SettingsNarrationTab = ({ settings, updateSettings }) => {
                   <span className="leading-snug">{p.label}</span>
                   {isSelected && <Check size={12} className="shrink-0" />}
                 </div>
-                <span className="text-[10px] opacity-75 leading-snug">{p.desc}</span>
+                <span className="text-[11px] opacity-85 leading-snug">{p.desc}</span>
               </MotionButton>
             );
           })}
@@ -132,11 +137,54 @@ const SettingsNarrationTab = ({ settings, updateSettings }) => {
                   <span className="leading-snug">{d.label}</span>
                   {isSelected && <Check size={12} className="shrink-0" />}
                 </div>
-                <span className="text-[10px] opacity-75 leading-snug">{d.desc}</span>
+                <span className="text-[11px] opacity-85 leading-snug">{d.desc}</span>
               </MotionButton>
             );
           })}
         </div>
+      </div>
+
+      {/* Section 4: Protagonist Voice (3 Options) */}
+      <div className="hk-flat-section space-y-2.5">
+        <label className="text-xs font-semibold text-gray-300 uppercase tracking-wider flex items-center gap-1.5">
+          <MessageSquare size={14} className="text-fantasy-accent" />
+          {t('settings.protagonist_voice', 'Protagonist Voice')}
+        </label>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          {[
+            { id: 'silent', label: t('settings.voice_silent_label', '🤐 Silent'), desc: t('settings.voice_silent_desc', 'Acts through gestures & deeds only') },
+            { id: 'balanced', label: t('settings.voice_balanced_label', '🗣️ Balanced'), desc: t('settings.voice_balanced_desc', 'Brief lines faithful to your choice') },
+            { id: 'voiced', label: t('settings.voice_voiced_label', '🎭 Voiced'), desc: t('settings.voice_voiced_desc', 'Expressive in-character dialogue') },
+          ].map((vc) => {
+            const isSelected = activeVoice === vc.id;
+            return (
+              <MotionButton
+                key={vc.id}
+                aria-pressed={isSelected}
+                onClick={() => handleProtagonistVoiceChange(vc.id)}
+                className={`flex flex-col p-2.5 rounded-xl border text-left transition-all ${
+                  isSelected
+                    ? 'bg-fantasy-accent/15 border-fantasy-accent text-fantasy-accent'
+                    : 'bg-gray-500/10 border-fantasy-border/40 text-gray-300 hover:border-fantasy-border hover:text-gray-100'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1 text-xs font-bold mb-1 w-full">
+                  <span className="leading-snug">{vc.label}</span>
+                  {isSelected && <Check size={12} className="shrink-0" />}
+                </div>
+                <span className="text-[11px] opacity-85 leading-snug">{vc.desc}</span>
+              </MotionButton>
+            );
+          })}
+        </div>
+        {activeDialogue === 'off' && (
+          <p className="text-[11px] text-gray-300 leading-snug">
+            {t(
+              'settings.protagonist_voice_off_hint',
+              'Dialogue Style is set to Off — spoken quotes are muted for everyone until you switch Dialogue back on.'
+            )}
+          </p>
+        )}
       </div>
     </div>
   );

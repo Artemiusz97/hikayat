@@ -1699,7 +1699,7 @@ def reconcile_combat_results(
                     s_ent.get("_promotion_outcome")
                     or ("pacified" if s_ent.get("pacified") else "surrendered")
                 )
-                promo_res = _ge_promo.promote_enemy_to_npc(
+                promo_res = _ge_promo.stage_surrendered_enemy_as_neutral_npc(
                     sess_id_promo,
                     s_ent,
                     session,

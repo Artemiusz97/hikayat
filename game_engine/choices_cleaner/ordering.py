@@ -141,7 +141,7 @@ def order_choices_canonically(
                 return (4, 1)
             if c.get("_stealth_injected"):
                 return (4, 2)
-            if c.get("_auto_injected_bystander") or c.get("_companion_speak_choice"):
+            if c.get("_auto_injected_bystander") or c.get("_companion_speak_choice") or c.get("_overhear_choice"):
                 return (4, 3)
 
         # Tier 4: Contextual roleplay, fresh LLM story, LLM-authored NPC choices, and non-quest travel
@@ -325,6 +325,7 @@ def _scale_open_exploration_choices(
     pinned_indices: list[int] = []
     story_indices: list[int] = []
     companion_indices: list[int] = []
+    overhear_indices: list[int] = []
     bystander_indices: list[int] = []
     for idx, ch in enumerate(merged_choices):
         if not isinstance(ch, dict):
@@ -333,6 +334,8 @@ def _scale_open_exploration_choices(
             pinned_indices.append(idx)
         elif ch.get("_companion_speak_choice"):
             companion_indices.append(idx)
+        elif ch.get("_overhear_choice"):
+            overhear_indices.append(idx)
         elif ch.get("_auto_injected_bystander"):
             bystander_indices.append(idx)
         else:
@@ -357,14 +360,17 @@ def _scale_open_exploration_choices(
     rem = max(0, rem - len(kept_story))
     kept_companions = companion_indices[:rem]
     rem = max(0, rem - len(kept_companions))
+    kept_overhear = overhear_indices[:rem]
+    rem = max(0, rem - len(kept_overhear))
     kept_bystanders = selected_bystanders[:rem]
     kept_pinned_set = set(kept_pinned)
     kept_story_set = set(kept_story)
     kept_companions_set = set(kept_companions)
+    kept_overhear_set = set(kept_overhear)
     base_ordered = [
         ch
         for idx, ch in enumerate(merged_choices)
-        if idx in kept_pinned_set or idx in kept_story_set or idx in kept_companions_set
+        if idx in kept_pinned_set or idx in kept_story_set or idx in kept_companions_set or idx in kept_overhear_set
     ]
     return base_ordered + [merged_choices[idx] for idx in kept_bystanders]
 

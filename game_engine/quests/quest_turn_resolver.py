@@ -2240,6 +2240,15 @@ def resolve_quest_combat_outcome(
         part_gold = int(round(int(q.get("reward_gold") or 50) * 0.5))
         part_xp = int(round(int(q.get("reward_xp") or 100) * 0.75))
         try:
+            from mechanics.magic.pacts import get_pact_bounty_payout_multiplier, is_entity_contracts_scenario
+            if part_gold > 0 and uids and is_entity_contracts_scenario(str(sess.get("scenario") or "")):
+                _bp_pacts = db.get_player_active_pacts(session_id, int(uids[0])) or []
+                part_gold = int(round(part_gold * get_pact_bounty_payout_multiplier(_bp_pacts, sess.get("scenario"))))
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+        try:
             from content.scenario_data import is_anomalous_incursions_scenario
             from services.anomalous_containment_service import persist_anomalous_quest_containment
             if is_anomalous_incursions_scenario(str(sess.get("scenario") or "")) and uids:
@@ -2351,7 +2360,17 @@ def resolve_quest_combat_outcome(
             extra_aliases=_quest_dead_aliases,
         )
     for uid in uids:
-        db.apply_hp_mp_delta(int(uid), gold_delta=final_gold, session_id=session_id)
+        eff_final_gold = final_gold
+        try:
+            from mechanics.magic.pacts import get_pact_bounty_payout_multiplier, is_entity_contracts_scenario
+            if eff_final_gold > 0 and is_entity_contracts_scenario(str(sess.get("scenario") or "")):
+                _bf_pacts = db.get_player_active_pacts(session_id, int(uid)) or []
+                eff_final_gold = int(round(eff_final_gold * get_pact_bounty_payout_multiplier(_bf_pacts, sess.get("scenario"))))
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+        db.apply_hp_mp_delta(int(uid), gold_delta=eff_final_gold, session_id=session_id)
         db.add_xp(int(uid), final_xp, session_id=session_id)
     db.append_dossier_state_event(session_id, quest_id, eff_turn, "climax_spec", prev_climax, climax)
     db.append_dossier_state_event(session_id, quest_id, eff_turn, "quest_status", str(q.get("status") or "Active"), "Completed")

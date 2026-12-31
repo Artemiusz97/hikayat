@@ -39,7 +39,7 @@ router = APIRouter()
 
 class DesireStageRequest(BaseModel):
     user_id: int
-    stage: Literal["S1", "S2", "S3", "S4", "S5", "S6"]
+    stage: Literal["S0", "S1", "S2", "S3", "S4", "S5", "S6"]
 
 
 class DesireTunePartnerRequest(BaseModel):
@@ -54,6 +54,7 @@ class DesireTunePartnerRequest(BaseModel):
     experience_mode: Optional[Literal["virgin", "experienced"]] = None
     turn_offs_mode: Optional[Literal["default", "none", "strict_discretion"]] = None
     preset: Optional[Literal["hidden_fire", "all_talk_tease", "shameless_initiator"]] = None
+    preference_overrides: Optional[dict[str, Literal["like", "neutral", "dislike"]]] = None
 
 
 class DesireVenueRequest(BaseModel):
@@ -231,6 +232,7 @@ async def tune_desire_partner_endpoint(session_id: int, req: DesireTunePartnerRe
                     experience_mode=req.experience_mode,
                     turn_offs_mode=req.turn_offs_mode,
                     preset=req.preset,
+                    preference_overrides=req.preference_overrides,
                     session=live_s,
                     conn=conn,
                 )

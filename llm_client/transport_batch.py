@@ -30,6 +30,7 @@ from .capabilities import (
     _is_reasoning_model,
     _model_supports_json_mode,
     _model_supports_json_schema,
+    _resolve_openai_prompt_cache_key,
     _should_suppress_cot,
     _strip_unsupported_bad_request_params,
     get_candidate_models,
@@ -50,6 +51,7 @@ from .state import (
     _append_llm_tape_entry,
     _embed_client,
     _extract_cached_tokens,
+    _extract_served_provider,
     _semaphore,
     _unwrap_live_llm_blocked,
     increment_fallback_activations,
@@ -242,6 +244,7 @@ async def _call_llm_json_live(
                     else float(req_timeout)
                 )
                 t0 = time.perf_counter()
+                served_provider: str | None = None
                 try:
                     base_url = str(getattr(client, "base_url", ""))
                     cache_key = (base_url, model_name)
@@ -303,9 +306,18 @@ async def _call_llm_json_live(
                         cache_key,
                         want_suppress_cot=want_suppress_cot,
                         use_utility=use_utility,
+                        is_nsfw=is_nsfw,
                     )
                     if extra_body:
                         kwargs["extra_body"] = extra_body
+                    prompt_cache_key = _resolve_openai_prompt_cache_key(
+                        base_url,
+                        cache_key,
+                        use_utility=use_utility,
+                        is_nsfw=is_nsfw,
+                    )
+                    if prompt_cache_key:
+                        kwargs["prompt_cache_key"] = prompt_cache_key
 
                     def _sync_attempt_timeout() -> None:
                         if timeout is None:
@@ -523,6 +535,7 @@ async def _call_llm_json_live(
                             )
 
                         choice = response.choices[0]
+                        served_provider = _extract_served_provider(response) or served_provider
                         cont_raw = choice.message.content or ""
                         if used_prefill and continuation_count == 0 and cont_raw:
                             cleaned_cont = _strip_reasoning_blocks(cont_raw)
@@ -656,7 +669,11 @@ async def _call_llm_json_live(
                         try:
                             validated = response_model.model_validate(result)
                             record_llm_telemetry(
-                                model_name, elapsed_ms, usage=usage_obj, success=True
+                                model_name,
+                                elapsed_ms,
+                                usage=usage_obj,
+                                success=True,
+                                served_provider=served_provider,
                             )
                             return validated.model_dump(exclude_unset=False)
                         except Exception as val_e:
@@ -665,7 +682,13 @@ async def _call_llm_json_live(
                                 f"LLM output failed Pydantic validation for model '{model_name}': {val_e}"
                             )
 
-                    record_llm_telemetry(model_name, elapsed_ms, usage=usage_obj, success=True)
+                    record_llm_telemetry(
+                        model_name,
+                        elapsed_ms,
+                        usage=usage_obj,
+                        success=True,
+                        served_provider=served_provider,
+                    )
                     return result
                 except LiveLLMBlockedError:
                     raise
@@ -675,7 +698,12 @@ async def _call_llm_json_live(
                     last_err = e
                     elapsed_ms = (time.perf_counter() - t0) * 1000.0
                     record_llm_telemetry(
-                        model_name, elapsed_ms, usage=None, success=False, error=str(e)
+                        model_name,
+                        elapsed_ms,
+                        usage=None,
+                        success=False,
+                        error=str(e),
+                        served_provider=served_provider,
                     )
                     log.warning(
                         "LLM model '%s' attempt %d/%d failed: %s",
@@ -786,6 +814,7 @@ async def _call_llm_text_live(
             had_empty_cot_strip = False
             for attempt in range(retries + 1):
                 t0 = time.perf_counter()
+                served_provider: str | None = None
                 try:
                     base_url = str(getattr(client, "base_url", ""))
                     cache_key = (base_url, model_name)
@@ -821,9 +850,18 @@ async def _call_llm_text_live(
                         cache_key,
                         want_suppress_cot=want_suppress_cot,
                         use_utility=use_utility,
+                        is_nsfw=is_nsfw,
                     )
                     if extra_body:
                         kwargs["extra_body"] = extra_body
+                    prompt_cache_key = _resolve_openai_prompt_cache_key(
+                        base_url,
+                        cache_key,
+                        use_utility=use_utility,
+                        is_nsfw=is_nsfw,
+                    )
+                    if prompt_cache_key:
+                        kwargs["prompt_cache_key"] = prompt_cache_key
 
                     response = None
                     for _param_try in range(5):
@@ -843,6 +881,7 @@ async def _call_llm_text_live(
                         raise ValueError(
                             f"LLM text model '{model_name}' returned empty choices."
                         )
+                    served_provider = _extract_served_provider(response) or served_provider
                     raw_content = response.choices[0].message.content or ""
                     content = _strip_reasoning_blocks(raw_content, strip_unclosed=True)
                     if not content.strip():
@@ -857,6 +896,7 @@ async def _call_llm_text_live(
                         elapsed_ms,
                         usage=getattr(response, "usage", None),
                         success=True,
+                        served_provider=served_provider,
                     )
                     return content
                 except LiveLLMBlockedError as e:
@@ -869,7 +909,12 @@ async def _call_llm_text_live(
                     last_err = e
                     elapsed_ms = (time.perf_counter() - t0) * 1000.0
                     record_llm_telemetry(
-                        model_name, elapsed_ms, usage=None, success=False, error=str(e)
+                        model_name,
+                        elapsed_ms,
+                        usage=None,
+                        success=False,
+                        error=str(e),
+                        served_provider=served_provider,
                     )
                     log.warning(
                         "LLM text model '%s' attempt %d/%d failed: %s",

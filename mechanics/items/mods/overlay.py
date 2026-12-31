@@ -20,7 +20,6 @@ from mechanics.system.elements import CANONICAL_ELEMENTS, resolve_canonical_elem
 
 _INT_STAT_KEYS: tuple[str, ...] = (
     "acc", "macc", "eva", "crit", "spell_crit_bonus", "init_mod",
-    "str", "per", "end", "cha", "int", "agi", "luk",
     "max_hp", "max_mp", "hp_regen", "mp_regen",
     "block_chance", "dt_bonus", "magic_dt",
     "energy_res", "thermal_ward", "storm_ward", "terra_ward", "hazard_ward", "astral_ward",

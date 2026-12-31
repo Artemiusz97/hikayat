@@ -568,18 +568,20 @@ def _apply_pre_turn_direct_escalate_state(
     )
     from mechanics.intimacy.intimate_excitement import (
         apply_s3_garment_loosening,
-        compute_stage_warmup_delta,
+        clear_actor_aroused_sources,
         derive_excitement_status_key,
         determine_clothing_exposure_roles,
         extract_blocking_garment_label,
         resolve_scene_position,
         sync_actor_postures_from_scene_position,
+        tick_and_apply_partner_aroused_sources,
         transition_intimacy_stage,
     )
-    from mechanics.social.drives import STAGE_KEY_MAP, STAGE_ORDER, normalize_stage_code
+    from mechanics.social.drives import STAGE_KEY_MAP, normalize_stage_code
 
     tgt = normalize_stage_code(target_stage, default="S2")
     flow = physical_state.get("intimacy_flow") if isinstance(physical_state.get("intimacy_flow"), dict) else {}
+    prev_stage = normalize_stage_code(flow.get("stage"), default="S1")
     flow = transition_intimacy_stage(flow, tgt, reason="escalate")
     flow["active_bid"] = None
     physical_state["intimacy_flow"] = flow
@@ -671,27 +673,25 @@ def _apply_pre_turn_direct_escalate_state(
         if tgt == "S2":
             entry["composure"] = "flustered"
             entry["posture"] = "embracing"
-        elif tgt == "S3":
-            entry["composure"] = "disheveled"
+        elif tgt in ("S3", "S4", "S5"):
+            if tgt in ("S3", "S4", "S5") and str(entry.get("composure") or "").strip().lower() == "flustered":
+                entry["composure"] = "composed"
             entry["posture_qualifier"] = ""
             apply_s3_garment_loosening(cloth)
-        elif tgt in ("S4", "S5"):
-            entry["composure"] = "disheveled"
-            entry["posture_qualifier"] = ""
-            apply_s3_garment_loosening(cloth)
-            should_expose_lower = expose_player_lower if ak == p_key else expose_partner_lower
-            if should_expose_lower:
-                canon_outfit = entry.get("canonical_outfit") if isinstance(entry.get("canonical_outfit"), dict) else None
-                for slot in ("bottom", "under_bottom"):
-                    raw_slot = cloth.get(slot)
-                    blocking_lbl = extract_blocking_garment_label(raw_slot, slot, canon_outfit)
-                    if blocking_lbl is None:
-                        continue
-                    newly_displaced_garments.setdefault(ak, []).append(blocking_lbl)
-                    if isinstance(raw_slot, dict):
-                        cloth[slot] = {**raw_slot, "state": "displaced"}
-                    else:
-                        cloth[slot] = "Displaced"
+            if tgt in ("S4", "S5"):
+                should_expose_lower = expose_player_lower if ak == p_key else expose_partner_lower
+                if should_expose_lower:
+                    canon_outfit = entry.get("canonical_outfit") if isinstance(entry.get("canonical_outfit"), dict) else None
+                    for slot in ("bottom", "under_bottom"):
+                        raw_slot = cloth.get(slot)
+                        blocking_lbl = extract_blocking_garment_label(raw_slot, slot, canon_outfit)
+                        if blocking_lbl is None:
+                            continue
+                        newly_displaced_garments.setdefault(ak, []).append(blocking_lbl)
+                        if isinstance(raw_slot, dict):
+                            cloth[slot] = {**raw_slot, "state": "displaced"}
+                        else:
+                            cloth[slot] = "Displaced"
 
     if resolved_esc_pos and tgt in ("S2", "S3", "S4", "S5"):
         sync_actor_postures_from_scene_position(
@@ -716,39 +716,68 @@ def _apply_pre_turn_direct_escalate_state(
     exc["active"] = tgt in ("S3", "S4", "S5")
     exc["last_act"] = eff_act_type
     exc["current_partner"] = partner_name
-    exc["current_partners"] = [partner_name]
+    existing_partners = [str(p).strip() for p in (exc.get("current_partners") or []) if str(p or "").strip()]
+    merged_partners = list(existing_partners)
+    if partner_name and partner_name.strip().lower() not in {p.lower() for p in merged_partners}:
+        merged_partners.append(partner_name)
+    exc["current_partners"] = merged_partners
+    p_stages = flow.setdefault("partner_stages", {})
+    if not isinstance(p_stages, dict):
+        p_stages = {}
+        flow["partner_stages"] = p_stages
+    if partner_name:
+        p_stages[partner_name.strip().lower()] = tgt
+    for mp in merged_partners:
+        p_stages.setdefault(mp.strip().lower(), prev_stage)
     exc_actors = exc.setdefault("actors", {})
 
     prior_p_delta = int((prior_excitement_res or {}).get("player_delta") or 0) if isinstance(prior_excitement_res, dict) else 0
     prior_n_delta = int((prior_excitement_res or {}).get("partner_delta") or 0) if isinstance(prior_excitement_res, dict) else 0
 
+    _esc_stage_source_map = {
+        "S1": ["flirt_tease"],
+        "S2": ["kissing"],
+        "S3": ["caress_touch"],
+    }
+    _esc_genital_set = {"penetrative", "oral_give", "oral_receive", "oral_mutual", "manual_give", "manual_receive"}
     for a_nm in (player_name, partner_name):
-        a_ex = exc_actors.setdefault(a_nm, {"meter": 0, "delta": 0, "idle_turns": 0, "endurance": 6})
-        prior_d = prior_p_delta if a_nm == player_name else prior_n_delta
-        if STAGE_ORDER.get(tgt, 0) >= 1 and tgt != "S6":
+        is_pl_esc = a_nm == player_name
+        a_ex = exc_actors.setdefault(a_nm, {"meter": 0, "delta": 0, "idle_turns": 0, "endurance": 6, "aroused_sources": [], "aroused_stacks": 0, "put_off_turns": 0})
+        prior_d = prior_p_delta if is_pl_esc else prior_n_delta
+        if is_pl_esc:
+            clear_actor_aroused_sources(a_ex)
+        elif tgt in ("S1", "S2", "S3"):
+            tick_and_apply_partner_aroused_sources(a_ex, _esc_stage_source_map[tgt], allow_earn=True)
+        elif tgt in ("S4", "S5") and newly_displaced_garments.get(n_key):
+            tick_and_apply_partner_aroused_sources(a_ex, ["undressing"], allow_earn=True)
+        elif tgt in ("S0", "S6"):
+            clear_actor_aroused_sources(a_ex)
+            a_ex["put_off_turns"] = 0
+
+        # Genital-only Excitement: S1-S3 never add meter; S4-S5 only nudge the stimulated actor(s)
+        is_stim_esc = (
+            tgt in ("S4", "S5")
+            and eff_act_type in _esc_genital_set
+            and ((expose_player_lower if is_pl_esc else expose_partner_lower) or tgt == "S5")
+        )
+        if is_stim_esc:
             cur_m = int(a_ex.get("meter", 0) or 0)
-            w_delta = int(
-                compute_stage_warmup_delta(
-                    "S4" if tgt == "S5" else tgt,
-                    cur_m,
-                    sensitive_spot_matched=bool(want and want.get("want_category") == "sensitive_spot"),
-                    desire_matched=bool(want and want.get("want_category") in ("desire", "kink", "act_pref")),
-                    is_genital=tgt in ("S4", "S5"),
-                )
-            )
+            w_delta = 14 if tgt == "S4" else 18
             new_m = max(0, min(100, cur_m + w_delta))
             actual_w_delta = new_m - cur_m
-            net_turn_delta = max(0, prior_d + actual_w_delta)
-            a_ex["delta"] = net_turn_delta
+            a_ex["delta"] = max(0, prior_d + actual_w_delta)
             a_ex["meter"] = new_m
             a_ex["idle_turns"] = 0
-            a_ex["aroused_turns"] = 3
+        else:
+            a_ex["delta"] = 0
+
         new_meter_val = int(a_ex.get("meter", 0) or 0)
         st_lbl = (
             "Climax Reached" if new_meter_val >= 100
             else ("On the Brink" if new_meter_val >= 75
                   else ("Deepening Pleasure" if new_meter_val >= 50
-                        else ("Arousal Building" if new_meter_val > 0 else "Warming Up")))
+                        else ("Rising Pleasure" if new_meter_val >= 25
+                              else ("Stirring" if new_meter_val > 0 else "Warming Up"))))
         )
         a_ex["status"] = st_lbl
         a_ex["status_key"] = derive_excitement_status_key(st_lbl, new_meter_val)
@@ -1072,7 +1101,11 @@ def _resolve_pre_turn_drives_and_initiative(
         resolve_or_seed_npc_drive,
         select_spotlight_partner,
     )
-    from mechanics.intimacy.desire_room import DESIRE_ROOM_SETUP_PHASES, is_desire_room_bystander
+    from mechanics.intimacy.desire_room import (
+        DESIRE_ROOM_SETUP_PHASES,
+        DESIRE_ROOM_SUB_INTENTS,
+        is_desire_room_bystander,
+    )
     from mechanics.world.presence.schedules import get_time_block_key
 
     session.pop("_pre_turn_direct_escalate", None)
@@ -1085,12 +1118,12 @@ def _resolve_pre_turn_drives_and_initiative(
     if desire_room_mode:
         _des_drv_st = session.get("desire_room_state") if isinstance(session.get("desire_room_state"), dict) else {}
         _des_drv_ph = str(_des_drv_st.get("phase") or "").strip().lower()
-        _des_drv_enter_exit = any(
+        _des_drv_setup_act = any(
             isinstance(_a, dict)
-            and str(_a.get("sub_intent") or "").strip().lower() in ("desire_room_enter", "desire_room_exit")
+            and str(_a.get("sub_intent") or "").strip().lower() in DESIRE_ROOM_SUB_INTENTS
             for _a in (actions or [])
         )
-        if _des_drv_enter_exit or _des_drv_ph in DESIRE_ROOM_SETUP_PHASES:
+        if _des_drv_setup_act or _des_drv_ph in DESIRE_ROOM_SETUP_PHASES:
             return directive_note, pre_intimate_res
     if session.get("_has_child_romance_block"):
         return directive_note, pre_intimate_res
@@ -4104,11 +4137,18 @@ def _run_pre_turn_phase_impl(
             "react naturally with real recoil and lowered warmth.\n"
         )
     try:
-        if scenario_data.is_anomalous_incursions_scenario(session.get("scenario", "")):
-            from mechanics.magic.pacts import build_pact_turn_stage_direction
+        from mechanics.magic.pacts import (
+            PACT_TURN_INTENTS,
+            build_pact_turn_intent_directive,
+            build_pact_turn_stage_direction,
+            is_entity_contracts_scenario,
+        )
+        if is_entity_contracts_scenario(session.get("scenario", "")):
             _pact_z3_events = []
             for _pa_z3 in (actions or []):
-                if isinstance(_pa_z3, dict) and (_pa_z3.get("is_pact_skill") or str(_pa_z3.get("spell_id") or "").startswith("pact_")):
+                if not isinstance(_pa_z3, dict):
+                    continue
+                if _pa_z3.get("is_pact_skill") or str(_pa_z3.get("spell_id") or "").startswith("pact_"):
                     _meta_z3 = _pa_z3.get("_pact_cast_meta") if isinstance(_pa_z3.get("_pact_cast_meta"), dict) else {}
                     _actor_nm_z3 = str((_pa_z3.get("char") or {}).get("name") or "You")
                     _pat_nm_z3 = str(_meta_z3.get("patron_name") or _pa_z3.get("patron_name") or "the covenanted entity")
@@ -4117,6 +4157,16 @@ def _run_pre_turn_phase_impl(
                         "actor": _actor_nm_z3,
                         "patron_name": _pat_nm_z3,
                     })
+                _pa_int_z3 = str(_pa_z3.get("intent") or "").strip().lower()
+                if _pa_int_z3 in PACT_TURN_INTENTS or _pa_int_z3 in ("pact_ward_glass_blocked", "pact_provoke_wild"):
+                    _pi_dir = build_pact_turn_intent_directive(
+                        _pa_z3,
+                        session,
+                        _pa_z3.get("char") or {},
+                        scenario_or_key=session.get("scenario", ""),
+                    )
+                    if _pi_dir and _pi_dir not in directive_note:
+                        directive_note += f"\n{_pi_dir}\n"
             if _pact_z3_events:
                 _pact_z3_dir = build_pact_turn_stage_direction(_pact_z3_events)
                 if _pact_z3_dir:
@@ -4343,7 +4393,13 @@ def _run_pre_turn_phase_impl(
                         _oc_eff_hp, _ = _comp_eff_caps_oc(_oc_pc, _oc_peq, scenario=scen_key, session_id=session_id_val or None)
                         _oc_eff_max_hp_by_uid[_oc_puid] = max(1, int(_oc_eff_hp))
                         _oc_cattrs = _calc_cbt_attrs_oc(_oc_pc, _oc_peq, scenario=scen_key, allow_non_combat=True, session_id=session_id_val or None)
-                        _oc_hazard_res_by_uid[_oc_puid] = max(0.0, min(0.75, float(_oc_cattrs.get("hazard_res", 0) or 0) / 100.0))
+                        _oc_hz_val = max(0.0, min(0.75, float(_oc_cattrs.get("hazard_res", 0) or 0) / 100.0))
+                        from mechanics.magic.pacts import has_pact_hazard_halving
+                        if session_id_val and is_entity_contracts_scenario(scen_key):
+                            _oc_pacts = list(_oc_pc.get("active_pacts") or []) or db.get_player_active_pacts(int(session_id_val), _oc_puid)
+                            if _oc_pacts and has_pact_hazard_halving(_oc_pacts, scen_key):
+                                _oc_hz_val = max(0.50, min(0.75, _oc_hz_val + 0.50 * (1.0 - _oc_hz_val)))
+                        _oc_hazard_res_by_uid[_oc_puid] = _oc_hz_val
                 except (NameError, UnboundLocalError, ImportError):
                     raise
                 except Exception:

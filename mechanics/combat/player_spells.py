@@ -702,6 +702,22 @@ def resolve_player_spell_action(
 
     if eff_spell.get("unavoidable") and tier in ("fail", "failure", "crit_fail"):
         tier = "success"
+    if eff_spell.get("is_pact_skill") and not action.get("_pact_hp_already_applied_in_combat"):
+        p_meta_cbt = action.get("_pact_cast_meta") if isinstance(action.get("_pact_cast_meta"), Mapping) else {}
+        p_hp_cost = max(0, int(p_meta_cbt.get("hp_cost") or 0))
+        if p_hp_cost > 0:
+            cur_p_hp = max(0, int(acting_char_data.get("hp") if acting_char_data.get("hp") is not None else _eff_max_hp))
+            if action.get("is_lethal_overdraw") or cur_p_hp <= p_hp_cost:
+                hp_spent_cbt = cur_p_hp
+                acting_char_data["hp"] = 0
+                action["is_lethal_overdraw"] = True
+            else:
+                hp_spent_cbt = p_hp_cost
+                acting_char_data["hp"] = max(1, cur_p_hp - p_hp_cost)
+            dmg_map_cbt = ctx.get("player_damage_by_name")
+            if isinstance(dmg_map_cbt, dict):
+                dmg_map_cbt[acting_char_name] = int(dmg_map_cbt.get(acting_char_name, 0) or 0) + hp_spent_cbt
+            action["_pact_hp_already_applied_in_combat"] = True
     if eff_spell.get("is_pact_skill") and action.get("is_lethal_overdraw"):
         combat_log.append(
             f"🩸 **LETHAL OVERDRAW!** **{acting_char_name}** pours their remaining lifeblood into **{eff_spell['name']}** — the invocation erupts at full power before collapse!"

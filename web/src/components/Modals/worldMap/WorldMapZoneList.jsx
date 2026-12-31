@@ -64,8 +64,8 @@ const WorldMapZoneList = ({
 
         <div className="relative">
           <Search
-            size={useTwoColumnDrawer ? 14 : 15}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
+            size={13}
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
             aria-hidden="true"
           />
           <input
@@ -74,13 +74,13 @@ const WorldMapZoneList = ({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t('atlas.search_placeholder', 'Search regions, places, or rooms...')}
             aria-label={t('atlas.search_placeholder', 'Search regions, places, or rooms...')}
-            className={`hk-input pl-9 pr-9 ${useTwoColumnDrawer ? 'h-9 min-h-[34px] text-xs' : 'min-h-[44px] md:min-h-[38px] text-sm'}`}
+            className="hk-search-input pr-8"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 hk-icon-btn min-h-[34px] min-w-[34px]"
+              className="absolute right-1 top-1/2 -translate-y-1/2 hk-icon-btn h-6 min-w-6 w-6 p-0"
               aria-label={t('atlas.clear_search', 'Clear search')}
               title={t('atlas.clear_search', 'Clear search')}
             >

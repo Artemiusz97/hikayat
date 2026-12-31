@@ -33,45 +33,35 @@ const CurrencyBadge = ({
   const isSm = size === 'sm';
 
   const glyphSize = cur.icon === 'cyber'
-    ? (isLg ? 'text-xs' : isSm ? 'text-[9px]' : 'text-[10px]')
-    : (isLg ? 'text-base' : isSm ? 'text-xs' : 'text-sm');
+    ? (isLg ? 'text-xs' : 'text-[11px]')
+    : (isLg ? 'text-sm' : isSm ? 'text-xs' : 'text-[13px]');
 
   return (
-    <div
+    <span
       title={label}
       aria-label={`${label}: ${formattedNum}`}
-      className={`inline-flex items-center shrink-0 ${isLg ? 'gap-2' : isSm ? 'gap-1' : 'gap-1.5'} ${className}`}
+      className={`inline-flex items-center shrink-0 rounded-full bg-amber-500/12 border border-amber-500/35 text-amber-200 leading-none ${
+        isLg ? 'h-9 px-3.5 gap-2' : isSm ? 'h-7 px-2.5 gap-1.5' : 'h-8 px-3 gap-1.5'
+      } ${className}`}
     >
-      <span
-        className={`rounded-full bg-amber-500/12 border border-amber-500/35 text-amber-300 shadow-sm grid place-items-center shrink-0 ${
-          isLg ? 'w-9 h-9' : isSm ? 'w-7 h-7' : 'w-8 h-8'
-        }`}
-      >
+      <span className="text-amber-300 inline-flex items-center justify-center shrink-0">
         {cur.icon === 'credit' || cur.icon === 'cyber' ? (
           <span className={`font-bold leading-none ${glyphSize}`}>{cur.symbol}</span>
         ) : (
-          <CurrencyIcon size={isLg ? 16 : isSm ? 12 : 14} />
+          <CurrencyIcon size={isLg ? 15 : isSm ? 12 : 14} aria-hidden="true" />
         )}
       </span>
-      <div
-        className={`rounded-xl bg-amber-500/12 border border-amber-500/35 text-amber-200 shadow-sm inline-flex items-center leading-none ${
-          isLg ? 'h-9 px-3.5' : isSm ? 'h-7 px-2.5' : 'h-8 px-3'
-        }`}
-      >
-        <div className={`inline-flex items-baseline leading-none ${isSm ? 'gap-1' : 'gap-1.5'}`}>
-          <span className={`font-bold tabular-nums text-amber-200 ${isLg ? 'text-base' : isSm ? 'text-xs' : 'text-sm'}`}>
-            {formattedNum}
-          </span>
-          <span
-            className={`uppercase tracking-wider font-semibold text-amber-300/80 ${
-              isLg ? 'text-[11px]' : isSm ? 'text-[9.5px]' : 'text-[10px]'
-            }`}
-          >
+      <span className="inline-flex items-baseline gap-1 leading-none">
+        <span className={`font-bold font-mono tabular-nums text-amber-100 ${isLg ? 'text-sm' : isSm ? 'text-xs' : 'text-[13px]'}`}>
+          {formattedNum}
+        </span>
+        {!isSm && (
+          <span className="text-[11px] uppercase tracking-wider font-semibold text-amber-300">
             {label}
           </span>
-        </div>
-      </div>
-    </div>
+        )}
+      </span>
+    </span>
   );
 };
 

@@ -32,16 +32,11 @@ from mechanics.characters.persona.core import (
 )
 from mechanics.characters.races import format_race_display
 from mechanics.characters.traits import format_trait_behavioral_prompt
-from mechanics.intimacy.constants import (
-    ACT_PREFERENCE_REGISTRY,
-    ACT_ID_TO_EXPERIENCE_TRACK,
-)
 from mechanics.intimacy.formatting import (
     format_demeanor_prompt_directive,
     format_dynamic_prompt_directive,
     format_desires_and_turn_offs_prompt_directive,
-    format_fetish_prompt_directive,
-    format_act_preferences_prompt_directive,
+    format_intimate_preferences_prompt_directive,
     format_body_asset_narrative_directive,
     format_openness_prompt_directive,
     format_stature_and_physique_narrative_directive,
@@ -85,7 +80,8 @@ def derive_scene_activity(
     traits = npc.get("unlocked_traits") or npc.get("traits") or basic.get("traits") or []
 
     likes, dislikes = categorize_likes_and_dislikes(
-        prefs, traits=traits, role=role, race=npc.get("race", ""), desc=basic.get("description", "")
+        prefs, traits=traits, role=role, race=npc.get("race", ""), desc=basic.get("description", ""),
+        gender=str(npc.get("gender") or basic.get("gender") or ""),
     )
 
     clean_likes = [re.sub(r'^(likes?|prefers?|loves?|enjoys?)\s+', '', l, flags=re.IGNORECASE).strip() for l in likes]
@@ -265,7 +261,10 @@ def derive_initial_micro_blocking(
     loc_lower = str(current_location or "").lower()
     prefs = npc.get("preferences") or []
     traits = npc.get("unlocked_traits") or npc.get("traits") or basic.get("traits") or []
-    likes, _ = categorize_likes_and_dislikes(prefs, traits=traits, role=role, race=npc.get("race", ""), desc=basic.get("description", ""))
+    likes, _ = categorize_likes_and_dislikes(
+        prefs, traits=traits, role=role, race=npc.get("race", ""), desc=basic.get("description", ""),
+        gender=str(npc.get("gender") or basic.get("gender") or ""),
+    )
     clean_likes = [re.sub(r'^(likes?|prefers?|loves?|enjoys?)\s+', '', l, flags=re.IGNORECASE).strip() for l in likes]
 
     # 1. Proximity and focus based on stage role
@@ -525,7 +524,8 @@ def format_friction_and_boundaries(npc: Dict[str, Any]) -> List[str]:
     trait_names = [str(t.get("name") if isinstance(t, dict) else t).lower() for t in traits if t]
 
     _, dislikes = categorize_likes_and_dislikes(
-        prefs, traits=traits, role=role, race=npc.get("race", ""), desc=basic.get("description", "")
+        prefs, traits=traits, role=role, race=npc.get("race", ""), desc=basic.get("description", ""),
+        gender=str(npc.get("gender") or basic.get("gender") or ""),
     )
 
     friction: List[str] = []
@@ -1105,7 +1105,8 @@ def build_actor_direction_card(
 
     # ── Preferences, Likes & Dislikes ──
     likes_l, dislikes_l = categorize_likes_and_dislikes(
-        prefs, traits=traits_clean, role=role, race=race, desc=basic.get("description", "")
+        prefs, traits=traits_clean, role=role, race=race, desc=basic.get("description", ""),
+        gender=str(npc.get("gender") or basic.get("gender") or ""),
     )
     if likes_l:
         lines.append(f"  * Likes & Desires: {', '.join(likes_l)}")
@@ -1405,42 +1406,16 @@ def build_actor_direction_card(
             if body_asset:
                 lines.append(body_asset)
 
-        # Kinks & act preferences
-        fet = clean_attribute_list_string(appr.get("fetishes"))
-        if fet and str(fet).lower() not in ("none", "unknown", "none (vanilla)"):
-            lines.append(format_fetish_prompt_directive(name, fet, direct_escalated=_is_direct_escalated))
-
+        # Unified Intimate Preferences & Boundaries directive (single deduplicated block)
         dyn_val_l3 = str(appr.get("intimate_dynamic") or appr.get("dynamic") or "").strip()
-        raw_act_prefs = appr.get("act_preferences") if isinstance(appr.get("act_preferences"), dict) else {}
-        likes_raw = clean_attribute_list_string(appr.get("act_likes") or raw_act_prefs.get("likes") or raw_act_prefs.get("act_likes"))
-        dislikes_raw = clean_attribute_list_string(appr.get("act_dislikes") or raw_act_prefs.get("dislikes") or raw_act_prefs.get("act_dislikes"))
-        if likes_raw:
-            annotated_likes = []
-            for item in [x.strip() for x in likes_raw.split(",") if x.strip()]:
-                il = item.lower()
-                is_curious = False
-                for reg in ACT_PREFERENCE_REGISTRY:
-                    if reg["name"].lower() == il or reg["id"] == il:
-                        track = ACT_ID_TO_EXPERIENCE_TRACK.get(reg["id"])
-                        if track == "intercourse" and str(appr.get("intercourse_experience") or "virgin").lower() in ("virgin", "unknown", ""):
-                            is_curious = True
-                        elif track == "oral" and str(appr.get("oral_experience") or "inexperienced").lower() in ("inexperienced", "unknown", ""):
-                            is_curious = True
-                        elif track == "anal" and str(appr.get("anal_experience") or "inexperienced").lower() in ("inexperienced", "unknown", ""):
-                            is_curious = True
-                        break
-                annotated_likes.append(f"{item} (curious / untried)" if is_curious else item)
-            likes_raw = ", ".join(annotated_likes)
-        if likes_raw or dislikes_raw:
-            lines.append(
-                format_act_preferences_prompt_directive(
-                    name,
-                    likes_val=likes_raw,
-                    dislikes_val=dislikes_raw,
-                    dynamic_val=dyn_val_l3,
-                    direct_escalated=_is_direct_escalated,
-                )
-            )
+        pref_dir = format_intimate_preferences_prompt_directive(
+            name,
+            appr,
+            dynamic_val=dyn_val_l3,
+            direct_escalated=_is_direct_escalated,
+        )
+        if pref_dir:
+            lines.append(pref_dir)
 
         # Intimate experience canon
         exp_parts = []

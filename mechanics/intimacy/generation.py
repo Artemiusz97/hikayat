@@ -3,7 +3,7 @@ from .constants import *
 from .logic import normalize_dynamic_id
 import re
 from collections.abc import Iterable, Mapping
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 from mechanics.characters.persona.core import *
 
 
@@ -169,64 +169,56 @@ def _act_tokens_to_ids(raw_acts: Any) -> set[str]:
     return out
 
 
+from .preferences import (
+    INTIMATE_PREFERENCE_CATALOG,
+    project_preferences_to_legacy_fields,
+    resolve_preference_id,
+    roll_unified_intimate_preferences,
+)
+
+
+def _split_override_ids(raw: Any) -> Optional[List[str]]:
+    if raw is None:
+        return None
+    if isinstance(raw, (list, tuple, set)):
+        parts = [str(x).strip() for x in raw if str(x or "").strip()]
+    else:
+        s = str(raw).strip()
+        if not s or s.lower() in ("none", "none (vanilla)", "unknown"):
+            return []
+        parts = [x.strip() for x in s.split(",") if x.strip()]
+    out: List[str] = []
+    for p in parts:
+        cid = resolve_preference_id(p)
+        if cid and cid not in out:
+            out.append(cid)
+    return out
+
+
 def generate_dynamic_fetish(
     hash_val: int,
     race: str = "",
     dynamic: str = "",
     openness: str = "",
     turn_offs: str = "",
+    demeanor: str = "",
+    traits: List[str] = None,
 ) -> str:
-    """Generates at most 1 fetish scaled by openness tier, filtered for Turn-Off conflicts."""
-    tier = _openness_tier(openness)
-    chance_pct = int(round(OPENNESS_FETISH_CHANCE.get(tier, 0.22) * 100))
-    roll = (abs(int(hash_val or 0)) // 37) % 100
-    if roll >= chance_pct:
-        return "None (Vanilla)"
-
-    blocked_fets: set[str] = set()
-    to_l = str(turn_offs or "").lower()
-    if to_l:
-        for to_name, f_set in TURN_OFF_VS_FETISH_CONFLICTS.items():
-            if _turn_off_matches_key(to_name, to_l):
-                blocked_fets.update(f_set)
-
-    if tier == "prude":
-        pool = [f for f in SOFT_ROMANTIC_FETISH_ITEMS if f not in blocked_fets]
-    elif tier == "moderate":
-        pool = [f for f in FETISH_ITEMS if f not in MODERATE_EXCLUDED_FETISH_ITEMS and f not in blocked_fets]
-    else:
-        pool = [f for f in FETISH_ITEMS if f not in blocked_fets]
-
-    if not pool:
-        return "None (Vanilla)"
-
-    race_l = str(race or "").lower()
-
-    if any(kw in race_l for kw in ("fox", "beast", "wolf", "cat", "neko", "kitsune", "anthro")):
-        if "Petplay & ear/tail caressing" in pool:
-            pool.remove("Petplay & ear/tail caressing")
-            pool.insert(0, "Petplay & ear/tail caressing")
-
-    synergistic_fets = []
-    dyn_bucket = _classify_dynamic_bucket(dynamic)
-    if dyn_bucket in ("surrendering", "unhurried"):
-        synergistic_fets = ["Gentle dominance / submission", "Light silk restraints", "Praise kink & verbal validation", "Overstimulation & gentle edging"]
-    elif dyn_bucket == "commanding":
-        synergistic_fets = ["Gentle dominance / submission", "Audio stimulation / dirty talk", "Biting & marking", "Collaring & leashes", "Impact play & gentle spanking"]
-    elif dyn_bucket == "voracious":
-        synergistic_fets = ["Overstimulation & gentle edging", "Aftercare obsession", "Public thrill & risk of being caught", "Biting & marking"]
-    elif dyn_bucket in ("provocateur", "reciprocal"):
-        synergistic_fets = ["Costume / uniform roleplay", "Temperature play (ice & warmth)", "Biting & marking", "Mirror observation & exhibition"]
-    elif dyn_bucket == "devoted":
-        synergistic_fets = ["Massage oils & tactile worship", "Aftercare obsession", "Praise kink & verbal validation"]
-
-    eligible_syn = [f for f in synergistic_fets if f in pool]
-    if eligible_syn and (((abs(int(hash_val or 0)) // 27) % 100) < 75):
-        syn_idx = (abs(int(hash_val or 0)) // 43) % len(eligible_syn)
-        return eligible_syn[syn_idx]
-
-    idx = (abs(int(hash_val or 0)) // 43) % len(pool)
-    return pool[idx]
+    """Generates at most 1 signature kink scaled by openness & 33 traits, filtered for conflicts."""
+    hl_override = _split_override_ids(turn_offs) if str(turn_offs or "").strip() else None
+    rolled = roll_unified_intimate_preferences(
+        hash_val,
+        race=race,
+        dynamic=dynamic,
+        demeanor=demeanor,
+        openness=openness or "moderate",
+        traits=traits,
+        hard_limits_override=hl_override,
+    )
+    sk = rolled.get("signature_kink") or ""
+    if sk and sk in INTIMATE_PREFERENCE_CATALOG:
+        return INTIMATE_PREFERENCE_CATALOG[sk].name
+    return "None (Vanilla)"
 
 
 def generate_dynamic_turn_offs(
@@ -236,59 +228,24 @@ def generate_dynamic_turn_offs(
     traits: List[str] = None,
     fetishes: str = "",
     act_likes: str = "",
+    demeanor: str = "",
 ) -> str:
-    """Dynamically generates 1-2 character-appropriate Turn-Offs (mood-killers / aversions), avoiding direct self-contradictions."""
-    open_l = str(openness or "").lower()
-    traits_l = [str(t).lower() for t in (traits or [])]
-
-    blocked_turn_offs: set[str] = set()
-    fet_l = str(fetishes or "").lower()
-    if fet_l and fet_l not in ("none", "none (vanilla)", "unknown"):
-        for to_name, f_set in TURN_OFF_VS_FETISH_CONFLICTS.items():
-            if any(f.lower() in fet_l for f in f_set):
-                blocked_turn_offs.add(to_name)
-    liked_ids = _act_tokens_to_ids(act_likes)
-    if liked_ids:
-        for to_name, a_set in TURN_OFF_VS_ACT_LIKE_CONFLICTS.items():
-            if liked_ids & a_set:
-                blocked_turn_offs.add(to_name)
-
-    pool = [item for item in TURN_OFF_ITEMS if item not in blocked_turn_offs] or list(TURN_OFF_ITEMS)
-    favored = []
-
-    dyn_bucket = _classify_dynamic_bucket(dynamic)
-    if dyn_bucket in ("surrendering", "unhurried"):
-        favored += ["Clumsy / careless rough handling", "Crude degradation & insults", "Overly aggressive biting or pinching"]
-    elif dyn_bucket == "commanding":
-        favored += ["Unearned bossiness & arrogance", "Limp passivity & lack of effort"]
-    elif dyn_bucket == "devoted":
-        favored += ["Dead silence & emotional detachment", "Purely transactional feeling", "Mocking or laughing at vulnerability"]
-    elif dyn_bucket in ("provocateur", "reciprocal"):
-        favored += ["Rushed impatience & entitlement", "Dead silence & emotional detachment", "Unearned bossiness & arrogance"]
-
-    if "prude" in open_l or "modest" in open_l:
-        favored += ["Crude degradation & insults", "Lack of discretion & careless exposure", "Poor hygiene & neglect", "Rushed impatience & entitlement"]
-    elif "shameless" in open_l or "lewd" in open_l:
-        favored += ["Limp passivity & lack of effort", "Smothering clinginess during intimacy", "Dead silence & emotional detachment"]
-    else:
-        favored += ["Poor hygiene & neglect", "Purely transactional feeling", "Rushed impatience & entitlement"]
-
-    if any("noble" in t or "proud" in t or "knight" in t or "royal" in t for t in traits_l):
-        favored += ["Unearned bossiness & arrogance", "Crude degradation & insults"]
-
-    count = 1 + ((abs(int(hash_val or 0)) // 71) % 2)  # 1 to 2
-    chosen = []
-    for f in favored:
-        if f in pool and len(chosen) < count:
-            if ((abs(int(hash_val or 0)) // 79) % 100) < 70:
-                chosen.append(f)
-                pool.remove(f)
-
-    while len(chosen) < count and pool:
-        idx = (abs(int(hash_val or 0)) // (83 + len(chosen) * 13)) % len(pool)
-        chosen.append(pool.pop(idx))
-
-    return ", ".join(chosen)
+    """Deterministically rolls 1-2 character-appropriate Turn-Offs/Hard Limits via unified trait weights."""
+    sk_override = None
+    if fetishes and str(fetishes).strip().lower() not in ("none", "none (vanilla)", "unknown"):
+        sk_override = resolve_preference_id(fetishes) or None
+    likes_override = _split_override_ids(act_likes) if str(act_likes or "").strip() else None
+    rolled = roll_unified_intimate_preferences(
+        hash_val,
+        dynamic=dynamic,
+        demeanor=demeanor,
+        openness=openness or "moderate",
+        traits=traits,
+        signature_kink_override=sk_override,
+        likes_override=likes_override,
+    )
+    proj = project_preferences_to_legacy_fields(rolled)
+    return proj["turn_offs"]
 
 
 def generate_dynamic_desires_and_turn_offs(
@@ -299,27 +256,29 @@ def generate_dynamic_desires_and_turn_offs(
     traits: List[str] = None,
     fetish_override: Optional[str] = None,
     turn_offs_override: Optional[str] = None,
+    demeanor: str = "",
 ) -> tuple[str, str, str]:
-    """Dynamically generates Sensitive Spots, Desires & Kinks, and Turn-Offs cleanly without duplicate fetish rolls."""
-    phys_str, act_str = generate_dynamic_turn_ons_and_spots(hash_val, race=race, dynamic=dynamic)
-    turn_offs_str = (
-        turn_offs_override
-        if turn_offs_override is not None
-        else generate_dynamic_turn_offs(hash_val, dynamic=dynamic, openness=openness, traits=traits)
+    """Generates Sensitive Spots, Desires & Kinks, and Turn-Offs via the unified salted preference engine."""
+    phys_str, _ = generate_dynamic_turn_ons_and_spots(hash_val, race=race, dynamic=dynamic)
+    hl_ov = _split_override_ids(turn_offs_override) if turn_offs_override is not None else None
+    sk_ov = (
+        ""
+        if (fetish_override is not None and str(fetish_override).strip().lower() in ("", "none", "none (vanilla)", "unknown"))
+        else (resolve_preference_id(fetish_override) if fetish_override is not None else None)
     )
-    fetish_str = (
-        fetish_override
-        if fetish_override is not None
-        else generate_dynamic_fetish(hash_val, race=race, dynamic=dynamic, openness=openness, turn_offs=turn_offs_str)
+    rolled = roll_unified_intimate_preferences(
+        hash_val,
+        race=race,
+        dynamic=dynamic,
+        demeanor=demeanor,
+        openness=openness,
+        traits=traits,
+        hard_limits_override=hl_ov,
+        signature_kink_override=sk_ov,
     )
-
-    desires_items = [x.strip() for x in act_str.split(",") if x.strip()]
-    if fetish_str and fetish_str.lower() not in ("none", "none (vanilla)", "unknown", ""):
-        if not any(fetish_str.lower() in d.lower() for d in desires_items):
-            desires_items.append(fetish_str)
-
-    desires_str = ", ".join(desires_items)
-    return phys_str, desires_str, turn_offs_str
+    proj = project_preferences_to_legacy_fields(rolled)
+    turn_offs_str = turn_offs_override if turn_offs_override is not None else proj["turn_offs"]
+    return phys_str, proj["desires_and_kinks"], turn_offs_str
 
 
 def generate_dynamic_act_preferences(
@@ -330,90 +289,31 @@ def generate_dynamic_act_preferences(
     gender: str = "",
     is_virgin: Optional[bool] = None,
     turn_offs: str = "",
+    traits: List[str] = None,
+    race: str = "",
 ) -> Dict[str, str]:
-    """Dynamically generates 1-2 Likes and 1-2 Dislikes enforcing biological gender, prude-virgin, Turn-Off, and mutual-exclusion guards."""
-    open_l = str(openness or "").lower()
-    o_tier = _openness_tier(openness)
-    is_female = _is_female_gender(gender)
-
-    likes_count = 1 + ((abs(int(hash_val or 0)) // 47) % 2)  # 1 to 2
-    dislikes_count = 1 + ((abs(int(hash_val or 0)) // 53) % 2)  # 1 to 2
-
-    all_ids = [item["id"] for item in ACT_PREFERENCE_REGISTRY]
-    if is_female:
-        all_ids = [aid for aid in all_ids if aid not in FEMALE_EXCLUDED_ACT_IDS]
-    name_map = {item["id"]: item["name"] for item in ACT_PREFERENCE_REGISTRY}
-
-    excluded_like_ids: set[str] = set()
-    if is_virgin and o_tier == "prude":
-        excluded_like_ids.update(PRUDE_VIRGIN_EXCLUDED_ACT_IDS)
-
-    to_l = str(turn_offs or "").lower()
-    if to_l:
-        for to_name, conflict_ids in TURN_OFF_VS_ACT_LIKE_CONFLICTS.items():
-            if _turn_off_matches_key(to_name, to_l):
-                excluded_like_ids.update(conflict_ids)
-
-    favored_likes = []
-    favored_dislikes = []
-
-    dyn_bucket = _classify_dynamic_bucket(dynamic)
-    if dyn_bucket in ("surrendering", "unhurried"):
-        favored_likes += ["receiving_oral", "missionary", "slow_sensual", "spooning"]
-        favored_dislikes += ["taking_charge", "rough_handling", "fast_urgent"]
-    elif dyn_bucket == "commanding":
-        favored_likes += ["taking_charge", "cowgirl_riding", "from_behind", "fast_urgent"]
-        favored_dislikes += ["spooning"]
-    elif dyn_bucket == "voracious":
-        favored_likes += ["swallowing", "cowgirl_riding", "fast_urgent", "prolonged_teasing"]
-    elif dyn_bucket == "devoted":
-        favored_likes += ["giving_oral", "slow_sensual", "swallowing"]
-
-    if "prude" in open_l or "modest" in open_l:
-        favored_likes += ["slow_sensual", "missionary", "spooning"]
-        favored_dislikes += ["facial", "rough_handling", "fast_urgent"]
-    elif "shameless" in open_l or "lewd" in open_l:
-        favored_likes += ["swallowing", "facial", "cowgirl_riding", "from_behind"]
-
-    # Select Likes
-    chosen_likes_ids: List[str] = []
-    pool_likes = [aid for aid in all_ids if aid not in excluded_like_ids]
-
-    def _add_like(act_id: str) -> None:
-        chosen_likes_ids.append(act_id)
-        if act_id in pool_likes:
-            pool_likes.remove(act_id)
-        for a, b in MUTUALLY_EXCLUSIVE_ACT_LIKE_PAIRS:
-            partner = b if act_id == a else (a if act_id == b else None)
-            if partner and partner in pool_likes:
-                pool_likes.remove(partner)
-
-    for fl in favored_likes:
-        if fl in pool_likes and len(chosen_likes_ids) < likes_count:
-            if ((abs(int(hash_val or 0)) // 61) % 100) < 70:
-                _add_like(fl)
-
-    while len(chosen_likes_ids) < likes_count and pool_likes:
-        idx = ((abs(int(hash_val or 0)) // (67 + len(chosen_likes_ids) * 17)) + len(chosen_likes_ids) * 7) % len(pool_likes)
-        _add_like(pool_likes[idx])
-
-    # Select Dislikes (Must be disjoint from Likes)
-    pool_dislikes = [item_id for item_id in all_ids if item_id not in chosen_likes_ids]
-    chosen_dislikes_ids: List[str] = []
-
-    for fd in favored_dislikes:
-        if fd in pool_dislikes and len(chosen_dislikes_ids) < dislikes_count:
-            if ((abs(int(hash_val or 0)) // 71) % 100) < 70:
-                chosen_dislikes_ids.append(fd)
-                pool_dislikes.remove(fd)
-
-    while len(chosen_dislikes_ids) < dislikes_count and pool_dislikes:
-        idx = ((abs(int(hash_val or 0)) // (73 + len(chosen_dislikes_ids) * 19)) + len(chosen_dislikes_ids) * 5) % len(pool_dislikes)
-        chosen_dislikes_ids.append(pool_dislikes.pop(idx))
-
-    likes_str = ", ".join(name_map[i] for i in chosen_likes_ids)
-    dislikes_str = ", ".join(name_map[i] for i in chosen_dislikes_ids)
-
+    """Deterministically rolls 1-2 act/position Likes and 1-2 soft Dislikes via unified trait & demeanor weights."""
+    hl_ov = _split_override_ids(turn_offs) if str(turn_offs or "").strip() else None
+    rolled = roll_unified_intimate_preferences(
+        hash_val,
+        race=race,
+        gender=gender,
+        dynamic=dynamic,
+        demeanor=demeanor,
+        openness=openness or "moderate",
+        traits=traits,
+        is_virgin=is_virgin,
+        hard_limits_override=hl_ov,
+    )
+    proj = project_preferences_to_legacy_fields(rolled)
+    likes_str = ", ".join(
+        INTIMATE_PREFERENCE_CATALOG[pid].name
+        for pid in rolled["likes"]
+        if pid in INTIMATE_PREFERENCE_CATALOG and INTIMATE_PREFERENCE_CATALOG[pid].domain == "acts_positions"
+    )
+    if not likes_str:
+        likes_str = proj["act_likes"]
+    dislikes_str = proj["act_dislikes"]
     return {
         "likes": likes_str,
         "dislikes": dislikes_str,
@@ -693,7 +593,11 @@ def normalize_body_preferences(
     raw_likes: Any = None,
     raw_dislikes: Any = None,
 ) -> tuple[List[str], List[str]]:
-    """Normalizes BB/Ass body preferences into canonical keys, enforcing at most 1 preference per axis across likes and dislikes."""
+    """Normalizes BB/Ass, Height, and Physique body preferences into canonical keys.
+
+    Enforces <=1 each for BB, Ass, and Height, and <=2 total across likes+dislikes for Physique,
+    with zero contradictory overlap on the same key/axis.
+    """
     valid_keys = set(BODY_PREFERENCE_KEYS)
     alias_map = {
         "smaller_bb": "smaller_bb",
@@ -731,6 +635,11 @@ def normalize_body_preferences(
         "dislikes_shorter": "shorter_partner",
         "dislikes_shorter_partner": "shorter_partner",
     }
+    for _p_tier in ("slim", "athletic", "muscular", "voluptuous", "stocky", "chubby"):
+        _canon_p = f"physique_{_p_tier}"
+        for _pfx in ("", "physique_", "likes_", "dislikes_", "likes_physique_", "dislikes_physique_"):
+            for _sfx in ("", "_build", "_builds"):
+                alias_map[f"{_pfx}{_p_tier}{_sfx}"] = _canon_p
 
     def _coerce_items(raw: Any) -> List[str]:
         if raw is None:
@@ -751,6 +660,7 @@ def normalize_body_preferences(
     seen_bb = False
     seen_ass = False
     seen_height = False
+    seen_physiques: set[str] = set()
     clean_likes: List[str] = []
     clean_dislikes: List[str] = []
 
@@ -767,6 +677,10 @@ def normalize_body_preferences(
             if seen_height:
                 continue
             seen_height = True
+        elif item in PHYSIQUE_PREFERENCE_KEYS:
+            if item in seen_physiques or len(seen_physiques) >= 2:
+                continue
+            seen_physiques.add(item)
         clean_likes.append(item)
 
     for item in _coerce_items(raw_dislikes):
@@ -782,9 +696,41 @@ def normalize_body_preferences(
             if seen_height:
                 continue
             seen_height = True
+        elif item in PHYSIQUE_PREFERENCE_KEYS:
+            if item in seen_physiques or len(seen_physiques) >= 2:
+                continue
+            seen_physiques.add(item)
         clean_dislikes.append(item)
 
     return clean_likes, clean_dislikes
+
+
+def _extract_body_pref_trait_ids(traits: Any) -> set[str]:
+    from mechanics.characters.traits import get_trait
+
+    out: set[str] = set()
+    if not traits:
+        return out
+    seq = [p.strip() for p in traits.split(",")] if isinstance(traits, str) else list(traits)
+    for raw in seq:
+        s = str((raw.get("id") or raw.get("name") or raw.get("label")) if isinstance(raw, Mapping) else raw or "").strip()
+        if not s:
+            continue
+        t_def = get_trait(s)
+        out.add(t_def["id"] if t_def else s.lower().replace(" ", "_"))
+    return out
+
+
+def _compute_body_pref_dislike_shift(hash_val: int, trait_ids: set[str], *, extra_bias: float = 0.0) -> Tuple[bool, float]:
+    """Compute a shared per-character pickiness roll and dislike-tendency offset for coherent body preferences."""
+    from mechanics.characters.traits import compute_trait_pickiness_bias
+    from .preferences.generator import salted_pref_hash
+
+    h_abs = abs(int(hash_val or 0))
+    t_bias = compute_trait_pickiness_bias(trait_ids) + extra_bias
+    picky_roll = salted_pref_hash(h_abs, "body_pickiness") % 100
+    is_selective = picky_roll < max(8, min(32, int(round(18 + t_bias * 35))))
+    return is_selective, t_bias
 
 
 def generate_dynamic_height_preference(
@@ -792,16 +738,20 @@ def generate_dynamic_height_preference(
     gender: str = "",
     stature: str = "average",
     race: str = "",
+    traits: Any = None,
+    *,
+    zero_dislikes: bool = False,
 ) -> Dict[str, List[str]]:
-    """Deterministically rolls a gender-skewed relative height preference (~50% neutral) with extreme-tier suppression.
+    """Deterministically roll 1 relative height preference influenced by gender, regular traits, and race.
 
-    - Female: 32% likes taller_partner, 6% likes shorter_partner, 10% dislikes shorter_partner, 2% dislikes taller_partner.
-    - Male:   32% likes shorter_partner, 6% likes taller_partner, 10% dislikes taller_partner, 2% dislikes shorter_partner.
-    - Non-binary / Neutral: 19% likes taller_partner, 19% likes shorter_partner, 6% dislikes taller_partner, 6% dislikes shorter_partner.
-    - Towering NPCs never roll taller_partner prefs; Miniature NPCs never roll shorter_partner prefs.
+    - Female favors taller_partner; Male favors shorter_partner; Non-binary is balanced.
+    - Towering NPCs suppress taller_partner; Miniature NPCs suppress shorter_partner.
     - Feral kitsune:myobu_fox returns empty lists.
     """
+    import random as _rand_ht
+    from mechanics.characters.traits import classify_race_preference_family
     from .appearance import is_feral_rear_excluded, normalize_stature_tier
+    from .preferences.generator import salted_pref_hash
 
     if is_feral_rear_excluded(race):
         return {"body_likes": [], "body_dislikes": []}
@@ -809,48 +759,192 @@ def generate_dynamic_height_preference(
     g_low = str(gender or "").strip().lower()
     is_male = is_male_gender(g_low)
     is_fem = is_female_gender(g_low)
-
+    trait_ids = _extract_body_pref_trait_ids(traits)
+    race_fam = classify_race_preference_family(race)
     h_abs = abs(int(hash_val or 0))
-    roll = (((h_abs * 3266489917 + 47) & 0xFFFFFFFF) >> 8) % 100
-    likes: List[str] = []
-    dislikes: List[str] = []
+    is_selective, t_bias = _compute_body_pref_dislike_shift(h_abs, trait_ids)
 
     if is_fem:
-        if roll < 32:
-            likes.append("taller_partner")
-        elif roll < 38:
-            likes.append("shorter_partner")
-        elif roll < 48:
-            dislikes.append("shorter_partner")
-        elif roll < 50:
-            dislikes.append("taller_partner")
+        w = {"lt": 58.0, "ls": 10.0, "ds": 24.0, "dt": 8.0}
     elif is_male:
-        if roll < 32:
-            likes.append("shorter_partner")
-        elif roll < 38:
-            likes.append("taller_partner")
-        elif roll < 48:
-            dislikes.append("taller_partner")
-        elif roll < 50:
-            dislikes.append("shorter_partner")
+        w = {"lt": 12.0, "ls": 56.0, "ds": 8.0, "dt": 24.0}
     else:
-        if roll < 19:
-            likes.append("taller_partner")
-        elif roll < 38:
-            likes.append("shorter_partner")
-        elif roll < 44:
-            dislikes.append("taller_partner")
-        elif roll < 50:
-            dislikes.append("shorter_partner")
+        w = {"lt": 35.0, "ls": 35.0, "ds": 15.0, "dt": 15.0}
 
+    # Regular trait shifts
+    shorter_tilt = len(trait_ids & {"protective", "commanding", "proud", "competitive", "delinquent", "honorable"})
+    taller_tilt = len(trait_ids & {"gentle", "anxious", "hesitant", "devoted", "warm", "appreciative"})
+    if shorter_tilt:
+        w["ls"] += 7.0 * shorter_tilt
+        w["dt"] += 3.5 * shorter_tilt
+    if taller_tilt:
+        w["lt"] += 7.0 * taller_tilt
+        w["ds"] += 3.5 * taller_tilt
+
+    # Race family shifts
+    if race_fam in ("small_folk", "feline_vulpine", "elven_celestial"):
+        w["lt"] += 6.0
+        w["ds"] += 2.5
+    elif race_fam == "stout_strong":
+        if is_fem:
+            w["lt"] += 5.0
+            w["ds"] += 2.0
+        else:
+            w["ls"] += 6.0
+            w["dt"] += 2.5
+
+    # Polarity shift (coherent pickiness without inverting gender direction)
+    if zero_dislikes:
+        w["ds"] = 0.0
+        w["dt"] = 0.0
+    elif is_selective:
+        w["lt"] *= 0.25
+        w["ls"] *= 0.25
+        w["ds"] *= 2.4
+        w["dt"] *= 2.4
+    elif t_bias > 0:
+        w["ds"] *= (1.0 + t_bias)
+        w["dt"] *= (1.0 + t_bias)
+    elif t_bias < 0:
+        w["lt"] *= (1.0 - t_bias)
+        w["ls"] *= (1.0 - t_bias)
+
+    # Extreme stature guards
     norm_stat = normalize_stature_tier(str(stature or "average"))
     if norm_stat == "towering":
-        likes = [k for k in likes if k != "taller_partner"]
-        dislikes = [k for k in dislikes if k != "taller_partner"]
+        w["lt"] = 0.0
+        w["dt"] = 0.0
     elif norm_stat == "miniature":
-        likes = [k for k in likes if k != "shorter_partner"]
-        dislikes = [k for k in dislikes if k != "shorter_partner"]
+        w["ls"] = 0.0
+        w["ds"] = 0.0
 
+    pool = [k for k, val in w.items() if val > 0.0]
+    if not pool:
+        return {"body_likes": [], "body_dislikes": []}
+
+    rng = _rand_ht.Random(salted_pref_hash(h_abs, "height_pref_v2"))
+    picked = rng.choices(pool, weights=[w[k] for k in pool], k=1)[0]
+    if picked == "lt":
+        return {"body_likes": ["taller_partner"], "body_dislikes": []}
+    if picked == "ls":
+        return {"body_likes": ["shorter_partner"], "body_dislikes": []}
+    if picked == "dt":
+        return {"body_likes": [], "body_dislikes": ["taller_partner"]}
+    return {"body_likes": [], "body_dislikes": ["shorter_partner"]}
+
+
+def generate_dynamic_physique_preference(
+    hash_val: int,
+    gender: str = "",
+    stature: str = "average",
+    race: str = "",
+    traits: Any = None,
+    *,
+    zero_dislikes: bool = False,
+) -> Dict[str, List[str]]:
+    """Deterministically roll 1-2 physique preferences across the 6 non-average tiers.
+
+    Influenced by gender, regular traits, and race family, with zero overlap between likes
+    and dislikes and asymmetric polarity (never forcing both a like and a dislike).
+    """
+    import random as _rand_ph
+    from mechanics.characters.traits import classify_race_preference_family, roll_asymmetric_like_dislike_counts
+    from .appearance import is_feral_rear_excluded
+    from .preferences.generator import salted_pref_hash
+
+    if is_feral_rear_excluded(race):
+        return {"body_likes": [], "body_dislikes": []}
+
+    _ = stature  # reserved for future build-contrast tuning
+    g_low = str(gender or "").strip().lower()
+    is_male = is_male_gender(g_low)
+    is_fem = is_female_gender(g_low)
+    trait_ids = _extract_body_pref_trait_ids(traits)
+    race_fam = classify_race_preference_family(race)
+    h_abs = abs(int(hash_val or 0))
+    is_selective, t_bias = _compute_body_pref_dislike_shift(h_abs, trait_ids)
+
+    if is_fem:
+        like_w = {
+            "physique_athletic": 2.4,
+            "physique_muscular": 2.0,
+            "physique_slim": 1.6,
+            "physique_stocky": 1.3,
+            "physique_voluptuous": 0.9,
+            "physique_chubby": 0.8,
+        }
+    elif is_male:
+        like_w = {
+            "physique_voluptuous": 2.4,
+            "physique_slim": 2.1,
+            "physique_athletic": 1.8,
+            "physique_chubby": 1.0,
+            "physique_stocky": 0.8,
+            "physique_muscular": 0.7,
+        }
+    else:
+        like_w = {k: 1.5 for k in PHYSIQUE_PREFERENCE_KEYS}
+
+    if trait_ids & {"competitive", "protective", "honorable", "commanding", "proud", "delinquent"}:
+        like_w["physique_athletic"] += 1.2
+        like_w["physique_muscular"] += 1.3
+        like_w["physique_stocky"] += 0.8
+    if trait_ids & {"warm", "gentle", "easygoing", "devoted", "appreciative"}:
+        like_w["physique_chubby"] += 1.1
+        like_w["physique_voluptuous"] += 1.0
+        like_w["physique_stocky"] += 0.7
+    if trait_ids & {"scholarly", "reserved", "methodical", "perceptive", "perfectionist", "diplomatic"}:
+        like_w["physique_slim"] += 1.2
+        like_w["physique_athletic"] += 0.9
+    if trait_ids & {"flirtatious", "playful", "outgoing", "mischievous"}:
+        like_w["physique_voluptuous"] += 1.1
+        like_w["physique_athletic"] += 0.9
+        like_w["physique_muscular"] += 0.7
+
+    if race_fam == "stout_strong":
+        like_w["physique_muscular"] += 1.3
+        like_w["physique_stocky"] += 1.3
+        like_w["physique_athletic"] += 0.8
+    elif race_fam == "elven_celestial":
+        like_w["physique_slim"] += 1.5
+        like_w["physique_athletic"] += 1.0
+    elif race_fam == "feline_vulpine":
+        like_w["physique_slim"] += 1.2
+        like_w["physique_athletic"] += 1.1
+        like_w["physique_voluptuous"] += 0.9
+    elif race_fam == "small_folk":
+        like_w["physique_stocky"] += 0.9
+        like_w["physique_muscular"] += 0.8
+        like_w["physique_chubby"] += 1.0
+
+    max_lw = max(like_w.values()) + 0.6
+    dis_w = {k: max(0.35, max_lw - like_w[k]) for k in PHYSIQUE_PREFERENCE_KEYS}
+
+    rng = _rand_ph.Random(salted_pref_hash(h_abs, "physique_pref_v1"))
+    eff_bias = t_bias + (0.42 if is_selective else 0.0)
+    n_likes, n_dis = roll_asymmetric_like_dislike_counts(
+        rng,
+        max_total=2,
+        picky_bias=eff_bias,
+        zero_dislikes=zero_dislikes,
+    )
+    if is_selective and not zero_dislikes:
+        if rng.random() < 0.78:
+            n_dis = n_likes + n_dis
+            n_likes = 0
+
+    def _pick_k(pool_keys: List[str], w_map: Dict[str, float], k_cnt: int) -> List[str]:
+        rem = list(pool_keys)
+        out: List[str] = []
+        while rem and len(out) < k_cnt:
+            chosen = rng.choices(rem, weights=[max(0.05, w_map[c]) for c in rem], k=1)[0]
+            out.append(chosen)
+            rem.remove(chosen)
+        return out
+
+    likes = _pick_k(list(PHYSIQUE_PREFERENCE_KEYS), like_w, n_likes)
+    rem_for_dis = [k for k in PHYSIQUE_PREFERENCE_KEYS if k not in likes]
+    dislikes = _pick_k(rem_for_dis, dis_w, n_dis)
     return {"body_likes": likes, "body_dislikes": dislikes}
 
 
@@ -860,39 +954,156 @@ def generate_dynamic_body_preferences(
     gender: str = "",
     stature: str = "average",
     race: str = "",
+    traits: Any = None,
+    openness: str = "moderate",
+    demeanor: str = "",
+    dynamic: str = "",
     include_height: bool = False,
+    include_physique: bool = False,
+    ensure_at_least_one: bool = True,
+    zero_dislikes: bool = False,
 ) -> Dict[str, List[str]]:
-    """Deterministically rolls BB & Ass size preferences per NPC (~60% neutral, ~28% like, ~12% dislike per axis), optionally including relative height."""
+    """Deterministically roll BB, Ass, and optional Height & Physique preferences.
+
+    Skewed by gender, regular traits, race family, and the 3 intimate axes.
+    Uses shared per-character pickiness coherence so selective characters naturally lean
+    dislike across axes while positive characters lean like.
+    """
+    from .appearance import is_feral_rear_excluded
+    from .preferences.generator import salted_pref_hash
+
+    if is_feral_rear_excluded(race):
+        return {"body_likes": [], "body_dislikes": []}
+
     h_abs = abs(int(hash_val or 0))
+    g_low = str(gender or "").strip().lower()
+    is_fem = is_female_gender(g_low)
+    is_male = is_male_gender(g_low)
+    trait_ids = _extract_body_pref_trait_ids(traits)
+
+    op_low = str(openness or "moderate").strip().lower()
+    if any(k in op_low for k in ("prude", "modest", "chaste", "guarded")):
+        op_key = "prude"
+    elif any(k in op_low for k in ("shameless", "lewd", "pervert", "hedonist")):
+        op_key = "shameless"
+    elif any(k in op_low for k in ("bold", "uninhibited")):
+        op_key = "bold"
+    else:
+        op_key = "moderate"
+    dyn_key = str(dynamic or "").strip().lower().split("—", 1)[0].split("(", 1)[0].strip()
+    dem_key = str(demeanor or "").strip().lower().split("—", 1)[0].split("(", 1)[0].strip()
+
+    like_boost = 0
+    if op_key in ("bold", "shameless"):
+        like_boost += 7
+    if dyn_key == "voracious":
+        like_boost += 6
+    if dem_key in ("sultry", "ardent"):
+        like_boost += 5
+
+    dislike_boost = 0
+    if op_key == "prude":
+        dislike_boost += 4
+    if dem_key == "composed":
+        dislike_boost += 5
+    if dyn_key == "provocateur":
+        dislike_boost += 4
+    if op_key == "shameless":
+        dislike_boost = max(0, dislike_boost - 3)
+
+    is_selective, _ = _compute_body_pref_dislike_shift(
+        h_abs, trait_ids, extra_bias=(dislike_boost - like_boost) * 0.015
+    )
+
     likes: List[str] = []
     dislikes: List[str] = []
 
-    bb_roll = (((h_abs * 2654435761 + 17) & 0xFFFFFFFF) >> 8) % 100
-    if bb_roll < 14:
-        likes.append("smaller_bb")
-    elif bb_roll < 28:
-        likes.append("bigger_bb")
-    elif bb_roll < 34:
-        dislikes.append("smaller_bb")
-    elif bb_roll < 40:
-        dislikes.append("bigger_bb")
+    # BB axis
+    bb_like_pct = (30 if is_male else (22 if is_fem else 26)) + like_boost
+    bb_dis_pct = (12 if is_male else (10 if is_fem else 11)) + dislike_boost
+    if is_selective and not zero_dislikes:
+        bb_like_pct = max(4, bb_like_pct // 4)
+        bb_dis_pct = min(65, bb_dis_pct * 3)
+    bb_big_share = 68 if is_male else (45 if is_fem else 52)
+    bb_roll = salted_pref_hash(h_abs, "body_bb") % 100
+    if bb_roll < bb_like_pct:
+        pick_big = (salted_pref_hash(h_abs, "body_bb_dir") % 100) < bb_big_share
+        likes.append("bigger_bb" if pick_big else "smaller_bb")
+    elif not zero_dislikes and bb_roll < bb_like_pct + bb_dis_pct:
+        pick_big = (salted_pref_hash(h_abs, "body_bb_dis_dir") % 100) < (100 - bb_big_share)
+        dislikes.append("bigger_bb" if pick_big else "smaller_bb")
 
-    ass_roll = (((h_abs * 2246822519 + 31) & 0xFFFFFFFF) >> 8) % 100
-    if ass_roll < 14:
-        likes.append("smaller_ass")
-    elif ass_roll < 28:
-        likes.append("bigger_ass")
-    elif ass_roll < 34:
-        dislikes.append("smaller_ass")
-    elif ass_roll < 40:
-        dislikes.append("bigger_ass")
+    # Ass axis
+    ass_like_pct = (30 if is_male else (24 if is_fem else 26)) + like_boost
+    ass_dis_pct = (12 if is_male else (10 if is_fem else 11)) + dislike_boost
+    if is_selective and not zero_dislikes:
+        ass_like_pct = max(4, ass_like_pct // 4)
+        ass_dis_pct = min(65, ass_dis_pct * 3)
+    ass_big_share = 66 if is_male else (52 if is_fem else 55)
+    ass_roll = salted_pref_hash(h_abs, "body_ass") % 100
+    if ass_roll < ass_like_pct:
+        pick_big = (salted_pref_hash(h_abs, "body_ass_dir") % 100) < ass_big_share
+        likes.append("bigger_ass" if pick_big else "smaller_ass")
+    elif not zero_dislikes and ass_roll < ass_like_pct + ass_dis_pct:
+        pick_big = (salted_pref_hash(h_abs, "body_ass_dis_dir") % 100) < (100 - ass_big_share)
+        dislikes.append("bigger_ass" if pick_big else "smaller_ass")
 
     if include_height:
-        h_prefs = generate_dynamic_height_preference(hash_val, gender=gender, stature=stature, race=race)
-        likes.extend(h_prefs["body_likes"])
-        dislikes.extend(h_prefs["body_dislikes"])
+        ht_res = generate_dynamic_height_preference(
+            h_abs,
+            gender=gender,
+            stature=stature,
+            race=race,
+            traits=traits,
+            zero_dislikes=zero_dislikes,
+        )
+        likes.extend(ht_res.get("body_likes") or [])
+        dislikes.extend(ht_res.get("body_dislikes") or [])
 
-    return {"body_likes": likes, "body_dislikes": dislikes}
+    if include_physique:
+        ph_res = generate_dynamic_physique_preference(
+            h_abs,
+            gender=gender,
+            stature=stature,
+            race=race,
+            traits=traits,
+            zero_dislikes=zero_dislikes,
+        )
+        likes.extend(ph_res.get("body_likes") or [])
+        dislikes.extend(ph_res.get("body_dislikes") or [])
+
+    if zero_dislikes:
+        dislikes = []
+
+    if ensure_at_least_one and not likes and not dislikes:
+        axis_weights: List[Tuple[str, int]] = [
+            ("bb", 40 if is_male else (28 if is_fem else 34)),
+            ("ass", 40 if is_male else (30 if is_fem else 34)),
+        ]
+        total_w = sum(w for _, w in axis_weights)
+        r_ax = salted_pref_hash(h_abs, "body_ensure_axis") % total_w
+        chosen_axis = axis_weights[0][0]
+        acc = 0
+        for ax_name, ax_w in axis_weights:
+            acc += ax_w
+            if r_ax < acc:
+                chosen_axis = ax_name
+                break
+        like_prob = 100 if zero_dislikes else (20 if is_selective else max(55, min(88, 74 + like_boost - dislike_boost)))
+        is_like_pick = (salted_pref_hash(h_abs, "body_ensure_pol") % 100) < like_prob
+        if chosen_axis == "bb":
+            big_s = bb_big_share if is_like_pick else (100 - bb_big_share)
+            tok = "bigger_bb" if (salted_pref_hash(h_abs, "body_ensure_dir") % 100) < big_s else "smaller_bb"
+        else:
+            big_s = ass_big_share if is_like_pick else (100 - ass_big_share)
+            tok = "bigger_ass" if (salted_pref_hash(h_abs, "body_ensure_dir") % 100) < big_s else "smaller_ass"
+        if is_like_pick:
+            likes.append(tok)
+        else:
+            dislikes.append(tok)
+
+    clean_likes, clean_dislikes = normalize_body_preferences(likes, dislikes)
+    return {"body_likes": clean_likes, "body_dislikes": clean_dislikes}
 
 
 def generate_dynamic_intimate_attributes(
@@ -903,61 +1114,72 @@ def generate_dynamic_intimate_attributes(
     openness: str = "moderate",
     traits: List[str] = None,
     *,
+    demeanor: str = "",
+    stature: str = "average",
     act_likes_override: str = "",
     fetishes_override: str = "",
 ) -> Dict[str, Any]:
-    """Dynamically generates coherent sensitive spots, desires & kinks, turn-offs, symmetrical act preferences, 4-track experience, body preferences, and undergarments."""
+    """Dynamically generates coherent sensitive spots, unified intimate_preferences, mirrored legacy fields, 4-track experience, body preferences, and undergarments."""
     has_any_exp, intercourse_val, _ = _roll_openness_base_experience(hash_val, openness)
+    phys_str, _ = generate_dynamic_turn_ons_and_spots(hash_val, race=race, dynamic=dynamic)
 
-    turn_offs_str = generate_dynamic_turn_offs(
-        hash_val,
-        dynamic=dynamic,
-        openness=openness,
-        traits=traits,
-        fetishes=fetishes_override,
-        act_likes=act_likes_override,
+    sk_ov = (
+        resolve_preference_id(fetishes_override)
+        if (fetishes_override and str(fetishes_override).strip().lower() not in ("none", "none (vanilla)", "unknown"))
+        else None
     )
-    fetish_str = generate_dynamic_fetish(hash_val, race=race, dynamic=dynamic, openness=openness, turn_offs=turn_offs_str)
-    act_prefs = generate_dynamic_act_preferences(
-        hash_val,
-        dynamic=dynamic,
-        openness=openness,
-        gender=gender,
-        is_virgin=(intercourse_val == "virgin"),
-        turn_offs=turn_offs_str,
-    )
-    phys_str, desires_str, turn_offs_str = generate_dynamic_desires_and_turn_offs(
+    likes_ov = _split_override_ids(act_likes_override) if str(act_likes_override or "").strip() else None
+
+    unified_prefs = roll_unified_intimate_preferences(
         hash_val,
         race=race,
+        gender=gender,
         dynamic=dynamic,
+        demeanor=demeanor,
         openness=openness,
         traits=traits,
-        fetish_override=fetish_str,
-        turn_offs_override=turn_offs_str,
+        is_virgin=(intercourse_val == "virgin"),
+        signature_kink_override=sk_ov,
+        likes_override=likes_ov,
     )
+    projected = project_preferences_to_legacy_fields(unified_prefs)
+
     experience = generate_dynamic_intimate_experience(
         hash_val,
         openness=openness,
         gender=gender,
-        act_likes=act_prefs["likes"],
-        act_dislikes=act_prefs["dislikes"],
-        turn_offs=turn_offs_str,
+        act_likes=projected["act_likes"],
+        act_dislikes=projected["act_dislikes"],
+        turn_offs=projected["turn_offs"],
         dynamic=dynamic,
         intercourse_override=intercourse_val,
         has_experience_override=has_any_exp,
     )
     undergarments = generate_procedural_undergarments(gender=gender, openness=openness, dynamic=dynamic, hash_val=hash_val)
-    body_prefs = generate_dynamic_body_preferences(hash_val)
+    body_prefs = generate_dynamic_body_preferences(
+        hash_val,
+        gender=gender,
+        stature=stature,
+        race=race,
+        traits=traits,
+        openness=openness,
+        demeanor=demeanor,
+        dynamic=dynamic,
+        include_height=True,
+        include_physique=True,
+        ensure_at_least_one=True,
+    )
 
     return {
         "sensitive_spots": phys_str,
-        "turn_ons": desires_str,
-        "turn_offs": turn_offs_str,
-        "desires_and_kinks": desires_str,
-        "combined_turn_ons": desires_str,
-        "fetishes": fetish_str,
-        "act_likes": act_prefs["likes"],
-        "act_dislikes": act_prefs["dislikes"],
+        "intimate_preferences": unified_prefs,
+        "turn_ons": projected["turn_ons"],
+        "turn_offs": projected["turn_offs"],
+        "desires_and_kinks": projected["desires_and_kinks"],
+        "combined_turn_ons": projected["combined_turn_ons"],
+        "fetishes": projected["fetishes"],
+        "act_likes": projected["act_likes"],
+        "act_dislikes": projected["act_dislikes"],
         "intercourse": experience["intercourse"],
         "oral": experience["oral"],
         "manual": experience["manual"],

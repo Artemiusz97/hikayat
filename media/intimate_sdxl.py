@@ -639,6 +639,15 @@ def _build_explicit_act_tags(
         if p_is_male:
             return f"nsfw, explicit, {pair_tag}, handjob, manual stimulation", "leaning close, breathless", is_pov
         return f"nsfw, explicit, {pair_tag}, fingering, manual stimulation, legs apart, reclining", "reclining, legs apart", is_pov
+    if act_norm == "self_pleasure_player":
+        t = "nsfw, explicit, masturbation, solo, touching self, flushed skin"
+        return (f"{t}, pov" if is_pov else t), "reclining, touching self, flushed", is_pov
+    if act_norm == "self_pleasure_partner":
+        t = f"nsfw, explicit, {'male masturbation' if p_is_male else 'female masturbation'}, touching self, legs apart, looking at viewer"
+        return (f"pov, {t}" if is_pov else t), "reclining, touching self, looking at viewer", False
+    if act_norm == "self_pleasure_mutual":
+        t = f"nsfw, explicit, {pair_tag}, mutual masturbation, watching each other"
+        return (f"{t}, pov" if is_pov else t), "reclining close, touching self, looking at viewer", False
     if act_norm == "manual_receive" or pos_norm == "manual_receive":
         if pc_is_male:
             t = f"nsfw, explicit, {pair_tag}, handjob, kneeling, looking at viewer"
@@ -677,6 +686,8 @@ def _build_suggestive_act_tags(
         return f"{base}, tangled sheets, cuddling, afterglow", "lying together, relaxed embrace", False
     if is_undress:
         return f"{base}, slipped strap, off-shoulder, teasing pose", "reaching out, teasing pose", is_pov
+    if act_norm in ("self_pleasure_player", "self_pleasure_partner", "self_pleasure_mutual"):
+        return f"{base}, parted lips, hand on thigh, suggestive pose", "reclining, flushed, looking at viewer", False
     if act_norm == "oral_receive" or pos_norm == "oral_receive_kneeling":
         return f"{base}, kneeling close, looking up, suggestive angle", "kneeling close, looking up", is_pov
     if act_norm == "oral_give" or pos_norm == "oral_give_kneeling":
@@ -716,7 +727,7 @@ def compose_intimate_scene_sdxl_block(
     pos_norm = str(scene_position or "").strip().lower()
     stage_up = str(stage or "").strip().upper()
     action_low = str(action_label or "").strip().lower()
-    turn_off = bool((excitement_state or {}).get("turn_off_terminated"))
+    turn_off = False
 
     pc_gender = str((player_char or {}).get("gender") or (player_actor or {}).get("gender") or "male")
     pc_is_male = _is_male(pc_gender)

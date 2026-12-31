@@ -156,6 +156,14 @@ def resolve_node_slot_blueprint(
         }
 
     state = parse_node_state(node)
+    if state.get("is_patron_dwelling") or state.get("no_ambient_npcs"):
+        return {
+            "profile_key": "none",
+            "staff_slots": [],
+            "patron_slots": {},
+            "allowed_custom_roles": [],
+            "source": "none",
+        }
     raw_profile = state.get("venue_profile")
     profile_key = str(raw_profile).strip().lower() if raw_profile is not None else ""
     raw_npc_slots = state.get("npc_slots")

@@ -495,6 +495,7 @@ def build_npc_promotion_payload(
     enemy: Mapping[str, Any],
     *,
     outcome_kind: str = "spared",
+    scenario: str = "",
 ) -> dict[str, Any] | None:
     """Validate strict non-Vault promotion guards and assemble compact NPC persistence data."""
     if not isinstance(enemy, Mapping):
@@ -534,15 +535,37 @@ def build_npc_promotion_payload(
         if not is_eligible_folklore:
             return None
 
-    name = _clean_text(enemy.get("name") or enemy.get("display_name"))
-    if not name:
+    raw_name = _clean_text(enemy.get("name") or enemy.get("display_name"))
+    if not raw_name:
         return None
 
-    npc_id = _clean_text(ident.get("npc_id")) or _slugify_npc_id(name)
     gender = _clean_text(ident.get("gender") or enemy.get("gender")).lower()
     race = _clean_text(ident.get("race") or enemy.get("species_label") or "Human")
     role = _clean_text(enemy.get("role_label") or enemy.get("role_id") or enemy.get("archetype") or "Former Adversary")
     age_group = _clean_text(ident.get("age_group") or enemy.get("age_group") or "adult").lower()
+
+    # Smart proper naming: keep proper-named elites/bosses verbatim; rename generic foes.
+    from content.namegen import generate_person_name, is_generic_enemy_name_v2
+
+    eff_scen = _clean_text(scenario or enemy.get("scenario") or enemy.get("genre_family") or "fantasy")
+    has_proper_prefix = "," in raw_name and not is_generic_enemy_name_v2(raw_name.split(",", 1)[0].strip())
+    is_generic_name = (
+        enemy.get("is_proper_named") is not True
+        and not has_proper_prefix
+        and is_generic_enemy_name_v2({"name": raw_name, "is_proper_named": enemy.get("is_proper_named")})
+    )
+    previous_enemy_title = ""
+    if is_generic_name:
+        det_rng = _deterministic_rng(enemy, {})
+        gen_name = _clean_text(generate_person_name(scenario=eff_scen, gender=gender, rng=det_rng))
+        name = gen_name or raw_name
+        previous_enemy_title = raw_name
+        role_hint = _clean_text(enemy.get("species_label") or raw_name)
+        role = role_hint if role_hint.lower().startswith("former ") else f"Former {role_hint}"
+        npc_id = _slugify_npc_id(name)
+    else:
+        name = raw_name
+        npc_id = _clean_text(ident.get("npc_id")) or _slugify_npc_id(name)
     disposition = "respectful" if norm_outcome in _RESPECTFUL_OUTCOMES else "wary"
     initial_score = _INITIAL_SCORE_BY_OUTCOME.get(norm_outcome, 0)
     traits = [_clean_text(t) for t in (ident.get("personality_traits") or ()) if _clean_text(t)]
@@ -600,6 +623,8 @@ def build_npc_promotion_payload(
         "intrinsic_profile": intrinsic_profile,
         "promoted_from_enemy": True,
         "promotion_outcome": norm_outcome,
+        "previous_enemy_title": previous_enemy_title,
+        "original_enemy_name": raw_name,
         "can_be_befriended": can_be_befriended,
         "can_be_recruited": can_be_recruited,
         "species_id": species_id,
@@ -633,6 +658,8 @@ def build_npc_promotion_payload(
         "visible_gear": visible_gear,
         "promoted_from_enemy": True,
         "promotion_outcome": norm_outcome,
+        "previous_enemy_title": previous_enemy_title,
+        "original_enemy_name": raw_name,
         "can_be_befriended": can_be_befriended,
         "can_be_recruited": can_be_recruited,
         "species_id": species_id,
@@ -641,6 +668,8 @@ def build_npc_promotion_payload(
     return {
         "npc_id": npc_id,
         "name": name,
+        "original_enemy_name": raw_name,
+        "previous_enemy_title": previous_enemy_title,
         "gender": gender,
         "race": race,
         "role": role,

@@ -28,6 +28,8 @@ EXPLICIT_AFFECTION_VERBS = (
     "hold close", "holding close", "caress", "caressing", "fondle", "fondling",
     "grope", "groping", "nuzzle", "nuzzling", "undress", "undressing", "strip", "stripping",
     "make love", "seduce", "seducing", "flirt", "flirting", "hold hands", "interlock fingers",
+    "hold her hand", "hold her hands", "hold his hand", "hold his hands",
+    "hold their hand", "hold their hands",
 )
 
 # Generic physical verbs that require a body-part noun pairing outside ongoing intimacy
@@ -76,6 +78,7 @@ INTIMATE_INTENT_KEYWORDS = (
     "kiss", "hug", "cuddle", "embrace", "caress", "fondle", "grope",
     "undress", "strip", "seduce", "flirt", "nuzzle", "make love",
     "pleasure", "surrender", "yield", "submit", "take the lead",
+    "take charge", "let her lead", "let him lead", "let them lead",
     "lean in", "draw close", "pull close", "hold close", "hold her",
     "hold him", "take her", "take him", "intimate", "erotic", "sex", "intercourse",
     "naked", "nude",
@@ -345,7 +348,44 @@ MANUAL_KEYWORDS = (
     "fingers between your thighs", "fingers between your legs", "hand between your thighs", "hand between your legs"
 )
 
-ALL_GENITAL_KEYWORDS = PENETRATIVE_KEYWORDS + ORAL_KEYWORDS + MANUAL_KEYWORDS + EXPLICIT_GENITAL_WORDS
+SELF_PLEASURE_KEYWORDS = (
+    "self-pleasure", "self pleasure", "masturbate", "masturbating", "masturbation",
+    "touch yourself", "touch herself", "touch himself", "touch themselves",
+    "pleasure yourself", "pleasure herself", "pleasure himself", "pleasure themselves",
+    "play with yourself", "play with herself", "play with himself", "play with themselves",
+    "stroke yourself", "stroke herself", "stroke himself",
+    "finger yourself", "finger herself",
+    "rub yourself", "rub herself", "rub himself",
+    "touch myself", "pleasure myself", "play with myself", "stroke myself", "finger myself", "rub myself",
+    "solo play", "put on an intimate show",
+)
+
+SELF_PLEASURE_MUTUAL_INDICATORS = (
+    "mutual masturbation", "touch each other's selves", "touch ourselves",
+    "pleasure yourselves", "both touch", "watch each other touch",
+    "touch yourself while she", "touch yourself while he", "touch yourself as she", "touch yourself as he",
+    "masturbate together", "together while watching",
+)
+
+SELF_PLEASURE_PARTNER_INDICATORS = (
+    "touch herself", "touch himself", "touch themselves",
+    "pleasure herself", "pleasure himself", "pleasure themselves",
+    "play with herself", "play with himself", "play with themselves",
+    "stroke herself", "stroke himself", "finger herself",
+    "rub herself", "rub himself", "put on an intimate show",
+    "watch her touch", "watch him touch", "watch them touch",
+    "ask her to touch herself", "ask him to touch himself",
+    "invite her to touch herself", "invite him to touch himself",
+)
+
+SELF_PLEASURE_PLAYER_INDICATORS = (
+    "touch yourself", "touch myself", "pleasure yourself", "pleasure myself",
+    "play with yourself", "play with myself", "stroke yourself", "stroke myself",
+    "finger yourself", "finger myself", "rub yourself", "rub myself",
+    "masturbate", "solo play", "self-pleasure", "self pleasure",
+)
+
+ALL_GENITAL_KEYWORDS = PENETRATIVE_KEYWORDS + ORAL_KEYWORDS + MANUAL_KEYWORDS + SELF_PLEASURE_KEYWORDS + EXPLICIT_GENITAL_WORDS
 
 ANAL_DETECTION_KEYWORDS = ANAL_PENETRATIVE_KEYWORDS + (
     "anal", "anally", "anus", "backdoor", "pegging", "peg", "anilingus",
@@ -597,7 +637,7 @@ SCUNTHORPE_EXCLUSION_PATTERNS = (
     # Emotional metaphors ("touch to the core") and non-genital gestures
     re.compile(r"\btouch(?:ed|ing|es)?\s+(?:her|him|them|me|us|you|one)\s+(?:to\s+the\s+core|deeply|emotionally)\b", re.IGNORECASE),
     re.compile(r"\bcore\s+(?:values?|beliefs?|principles?|strength|workout|concept|idea|problem|issue)\b", re.IGNORECASE),
-    re.compile(r"\bstrok(?:e|ed|ing|es)\s+(?:his|her|their|your|one's)?\s*(?:chin|beard|mustache|hair|head|cat|dog|pet|ego)\b", re.IGNORECASE),
+    re.compile(r"\bstrok(?:e|ed|ing|es)\s+(?:(?:his|her|their|your|one's)?\s*(?:chin|beard|mustache|cat|dog|pet|ego)|(?:your|one's|own)\s+(?:hair|head))\b", re.IGNORECASE),
     re.compile(r"\brub(?:bed|bing|s)?\s+(?:his|her|their|your|one's)?\s*(?:eyes?|temples?|forehead|brow|hands?\s+together|shoulders?\s+with)\b", re.IGNORECASE),
     # Container, room, and emotional filling
     re.compile(r"\bfill(?:ed|ing|s)?\s+(?:the\s+|a\s+|her\s+|his\s+|their\s+|your\s+)?(?:cup|glass|mug|tankard|plate|bowl|room|hall|air|lungs|silence|mind|pages?|gap|void|blanks?)\b", re.IGNORECASE),
@@ -737,5 +777,9 @@ for _prewarm_kws in (
     ORAL_GIVE_INDICATORS,
     MANUAL_RECEIVE_INDICATORS,
     MANUAL_GIVE_INDICATORS,
+    SELF_PLEASURE_KEYWORDS,
+    SELF_PLEASURE_MUTUAL_INDICATORS,
+    SELF_PLEASURE_PARTNER_INDICATORS,
+    SELF_PLEASURE_PLAYER_INDICATORS,
 ):
     get_boundary_pattern(_prewarm_kws)

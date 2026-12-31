@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { formatCleanLocation } from '../../utils/locationFormat';
 import { getAvatarInitial } from './phoneHelpers';
+import AnomalousTagBadge from '../Common/AnomalousTagBadge';
 
 const PhoneFeedApp = ({
   branding,
@@ -270,7 +271,11 @@ const PhoneFeedApp = ({
           {/* Search & Suggested Peer Controls */}
           <div className="flex gap-1.5">
             <div className="relative flex-1">
-              <Search size={12} className="absolute left-2.5 top-2 text-gray-500" />
+              <Search
+                size={13}
+                className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
+                aria-hidden="true"
+              />
               <input
                 type="text"
                 value={peerQuery}
@@ -278,7 +283,7 @@ const PhoneFeedApp = ({
                 onChange={(e) => onChangePeerQuery(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && onDiscoverPeer(peerQuery)}
                 placeholder={t('phone.peers.search_placeholder', 'Search name or @handle...')}
-                className="w-full bg-neutral-900 border border-neutral-800 pl-7 pr-2.5 py-1.5 rounded-xl text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-cyan-500"
+                className="hk-search-input"
               />
             </div>
             <button
@@ -341,20 +346,10 @@ const PhoneFeedApp = ({
                   <div>
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <h5 className="font-bold text-xs text-gray-100">{peerProfile.name}</h5>
-                      {peerProfile.anomalous_npc_tag === 'special_agent' && (
-                        <span className="text-[8.5px] px-1 py-0.5 rounded bg-cyan-950/70 text-cyan-300 border border-cyan-700/50 font-bold uppercase">
-                          ⚡ {t('codex.special_agent', 'Special Agent')}
-                        </span>
-                      )}
-                      {peerProfile.anomalous_npc_tag === 'folklore_local' && (
-                        <span className="text-[8.5px] px-1 py-0.5 rounded bg-amber-950/70 text-amber-200 border border-amber-700/50 font-semibold uppercase">
-                          ⛩️ {t('codex.spirit_resident_tag', 'Spirit Resident')}
-                        </span>
-                      )}
-                      {peerProfile.anomalous_npc_tag === 'civilian' && (
-                        <span className="text-[8.5px] px-1 py-0.5 rounded bg-slate-900/80 text-slate-300 border border-slate-700/60 font-semibold uppercase">
-                          {t('codex.civilian', 'Civilian')}
-                        </span>
+                      {(peerProfile.anomalous_npc_tag === 'special_agent' ||
+                        peerProfile.anomalous_npc_tag === 'folklore_local' ||
+                        peerProfile.anomalous_npc_tag === 'civilian') && (
+                        <AnomalousTagBadge tag={peerProfile.anomalous_npc_tag} t={t} />
                       )}
                     </div>
                     <span className="text-[10px] font-mono text-cyan-400 block">{peerProfile.handle}</span>
@@ -508,20 +503,10 @@ const PhoneFeedApp = ({
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5 flex-wrap">
                                 <h6 className="font-bold text-xs text-gray-100 truncate">{peer.name}</h6>
-                                {peer.anomalous_npc_tag === 'special_agent' && (
-                                  <span className="text-[8.5px] px-1 py-0.5 rounded bg-cyan-950/70 text-cyan-300 border border-cyan-700/50 font-bold uppercase shrink-0">
-                                    ⚡ {t('codex.special_agent', 'Special Agent')}
-                                  </span>
-                                )}
-                                {peer.anomalous_npc_tag === 'folklore_local' && (
-                                  <span className="text-[8.5px] px-1 py-0.5 rounded bg-amber-950/70 text-amber-200 border border-amber-700/50 font-semibold uppercase shrink-0">
-                                    ⛩️ {t('codex.spirit_resident_tag', 'Spirit Resident')}
-                                  </span>
-                                )}
-                                {peer.anomalous_npc_tag === 'civilian' && (
-                                  <span className="text-[8.5px] px-1 py-0.5 rounded bg-slate-900/80 text-slate-300 border border-slate-700/60 font-semibold uppercase shrink-0">
-                                    {t('codex.civilian', 'Civilian')}
-                                  </span>
+                                {(peer.anomalous_npc_tag === 'special_agent' ||
+                                  peer.anomalous_npc_tag === 'folklore_local' ||
+                                  peer.anomalous_npc_tag === 'civilian') && (
+                                  <AnomalousTagBadge tag={peer.anomalous_npc_tag} t={t} />
                                 )}
                               </div>
                               <span className="text-[10px] font-mono text-cyan-400/90 block truncate">

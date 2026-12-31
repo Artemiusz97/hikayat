@@ -11,11 +11,12 @@ from mechanics.intimacy import (
     ACT_PREFERENCE_REGISTRY,
     DESIRE_AND_KINK_REGISTRY,
     FEMALE_EXCLUDED_ACT_IDS,
-    PRUDE_VIRGIN_EXCLUDED_ACT_IDS,
+    INTIMATE_PREFERENCE_CATALOG,
     TURN_OFF_VS_ACT_LIKE_CONFLICTS,
     TURN_OFF_VS_FETISH_CONFLICTS,
     normalize_dynamic_id,
     normalize_openness_tier,
+    resolve_preference_id,
     sanitize_sensitive_spots_for_species,
     strip_internal_item_tags,
 )
@@ -40,69 +41,29 @@ from .constants import (
 # ---------------------------------------------------------------------------
 
 _DESIRE_STAGE_SPEC: dict[str, tuple[tuple[str, ...], str, str]] = {
-    "hand_holding": (("S0", "S1", "S6"), "S1", ""),
-    "eye_contact": (("S0", "S1", "S2", "S5", "S6"), "S1", ""),
-    "warm_embraces": (("S0", "S1", "S2", "S6"), "S1", ""),
-    "forehead_rests": (("S0", "S1", "S6"), "S1", ""),
-    "endearing_names": (("S1", "S2", "S6"), "S1", ""),
-    "partner_scent": (("S1", "S2", "S6"), "S1", ""),
-    "hair_stroking": (("S1", "S2", "S3", "S6"), "S1", ""),
-    "playful_teasing": (("S0", "S1", "S2", "S3"), "S2", ""),
-    "neck_kisses": (("S2", "S3", "S4"), "S2", "kiss"),
-    "collarbone_kisses": (("S2", "S3", "S4"), "S2", "kiss"),
-    "ear_whispering": (("S1", "S2", "S3"), "S2", ""),
-    "breath_on_skin": (("S2", "S3", "S4"), "S2", "foreplay"),
-    "dominant_whispers": (("S2", "S3", "S4", "S5"), "S3", "foreplay"),
-    "gentle_nibbling": (("S2", "S3", "S4"), "S3", "foreplay"),
-    "light_nails": (("S3", "S4", "S5"), "S3", "foreplay"),
-    "pinned_gently": (("S3", "S4", "S5"), "S3", "foreplay"),
-    "slow_undressing": (("S3", "S4"), "S3", "foreplay"),
-    "physical_worship": (("S3", "S4", "S5"), "S4", "foreplay"),
-    "passionate_urgency": (("S3", "S4", "S5"), "S4", "foreplay"),
-    "breathless_moans": (("S4", "S5"), "S4", "foreplay"),
+    _sp.id: (_sp.stages, _sp.default_stage, _sp.sub_intent)
+    for _sp in INTIMATE_PREFERENCE_CATALOG.values()
+    if _sp.domain == "touch_foreplay"
 }
 
 _KINK_STAGE_SPEC: dict[str, tuple[tuple[str, ...], str, str]] = {
-    "praise_kink": (("S2", "S3", "S4", "S5"), "S3", "foreplay"),
-    "petplay": (("S2", "S3", "S4"), "S3", "foreplay"),
-    "lingerie_costumes": (("S3", "S4"), "S3", "foreplay"),
-    "massage_oils": (("S3", "S4", "S6"), "S3", "foreplay"),
-    "aftercare": (("S6",), "S6", "aftercare"),
-    "gentle_dom_sub": (("S3", "S4", "S5"), "S3", "foreplay"),
-    "costume_roleplay": (("S3", "S4", "S5"), "S3", "foreplay"),
-    "public_thrill": (("S2", "S3", "S4"), "S3", "foreplay"),
-    "blindfolds": (("S3", "S4", "S5"), "S4", "foreplay"),
-    "silk_restraints": (("S3", "S4", "S5"), "S4", "foreplay"),
-    "biting_marking": (("S3", "S4", "S5"), "S4", "foreplay"),
-    "temperature_play": (("S3", "S4"), "S4", "foreplay"),
-    "edging": (("S4", "S5"), "S4", "foreplay"),
-    "mirror_exhibition": (("S3", "S4", "S5"), "S4", "foreplay"),
-    "collaring": (("S3", "S4", "S5"), "S4", "foreplay"),
-    "impact_spanking": (("S3", "S4", "S5"), "S4", "foreplay"),
-    "breath_play": (("S4", "S5"), "S4", "foreplay"),
-    "mutual_voyeurism": (("S3", "S4"), "S4", "foreplay"),
-    "latex_leather": (("S3", "S4", "S5"), "S3", "foreplay"),
-    "dirty_talk": (("S3", "S4", "S5"), "S4", "foreplay"),
-    "shibari": (("S3", "S4", "S5"), "S4", "foreplay"),
+    _sp.id: (_sp.stages, _sp.default_stage, _sp.sub_intent)
+    for _sp in INTIMATE_PREFERENCE_CATALOG.values()
+    if _sp.is_kink
 }
+# Legacy aliases for direct lookups
+_KINK_STAGE_SPEC.setdefault("praise_kink", _KINK_STAGE_SPEC["kink_praise"])
+_KINK_STAGE_SPEC.setdefault("edging", _KINK_STAGE_SPEC["kink_edging_denial"])
+_KINK_STAGE_SPEC.setdefault("dirty_talk", _KINK_STAGE_SPEC["kink_dirty_talk"])
+_KINK_STAGE_SPEC.setdefault("public_thrill", _KINK_STAGE_SPEC["kink_public_thrill"])
+_KINK_STAGE_SPEC.setdefault("aftercare", (INTIMATE_PREFERENCE_CATALOG["tender_aftercare"].stages, INTIMATE_PREFERENCE_CATALOG["tender_aftercare"].default_stage, "aftercare"))
 
 _ACT_STAGE_SPEC: dict[str, tuple[tuple[str, ...], str, str]] = {
-    "giving_oral": (("S4", "S5"), "S4", "oral_receive"),
-    "receiving_oral": (("S4", "S5"), "S4", "oral_give"),
-    "swallowing": (("S5",), "S5", "oral_receive"),
-    "facial": (("S5",), "S5", "oral_receive"),
-    "missionary": (("S5",), "S5", "intercourse"),
-    "cowgirl_riding": (("S5",), "S5", "intercourse"),
-    "from_behind": (("S5",), "S5", "intercourse"),
-    "spooning": (("S5", "S6"), "S5", "intercourse"),
-    "taking_charge": (("S3", "S4", "S5"), "S4", "foreplay"),
-    "slow_sensual": (("S2", "S3", "S4", "S5"), "S3", "foreplay"),
-    "fast_urgent": (("S4", "S5"), "S4", "foreplay"),
-    "prolonged_teasing": (("S3", "S4", "S5"), "S4", "foreplay"),
-    "rough_handling": (("S3", "S4", "S5"), "S4", "foreplay"),
-    "giving_anal": (("S5",), "S5", "anal_receive"),
-    "receiving_anal": (("S5",), "S5", "anal_give"),
+    _sp.id: (_sp.stages, _sp.default_stage, _sp.sub_intent)
+    for _sp in INTIMATE_PREFERENCE_CATALOG.values()
+    if _sp.domain == "acts_positions" or _sp.id in ("taking_charge", "slow_sensual", "fast_urgent", "prolonged_teasing", "firm_rough_play", "yielding_control")
 }
+_ACT_STAGE_SPEC.setdefault("rough_handling", _ACT_STAGE_SPEC["firm_rough_play"])
 
 _EARLY_SPOT_CUES: tuple[str, ...] = (
     "ear", "earlobe", "jawline", "jaw", "neck", "nape", "collarbone", "clavicle",
@@ -181,6 +142,7 @@ _WANT_DESC_BY_ACT: dict[str, str] = {
     "rough_handling": "Feel firm, gripping hands holding them tight",
     "giving_anal": "Take the lead in slow, deep anal sex",
     "receiving_anal": "Open up slowly to deep, patient anal sex",
+    "self_pleasure": "Touch themselves slowly while you watch every reaction",
 }
 
 _BROKEN_ACT_PREFIX_RE = re.compile(
@@ -232,6 +194,7 @@ def _build_npc_perspective_act_want_label(
         "rough_handling": f"Wants to feel firm, gripping hands holding {obj_p} tight",
         "giving_anal": "Wants to take the lead in slow, deep backdoor intimacy",
         "receiving_anal": "Wants to open up slowly to deep, patient backdoor intimacy",
+        "self_pleasure": f"Wants to touch {obj_p}self slowly while you watch closely",
     }
     if act_id in templates:
         return templates[act_id]
@@ -369,6 +332,11 @@ def format_want_choice_label(
     if act_id == "spooning":
         return f"Pull {p_name} flush against your chest on your sides and hold {obj_p} close"
 
+    if act_id == "self_pleasure":
+        if partner_bottom_worn:
+            return f"Invite {p_name} to slip aside {poss_p} lower clothes and touch {obj_p}self slowly while you watch"
+        return f"Invite {p_name} to touch {obj_p}self slowly while you watch closely"
+
     if act_id == "giving_anal":
         if player_bottom_worn:
             return f"Pull down your bottoms and let {p_name} take the lead in slow, deep backdoor intimacy"
@@ -389,6 +357,14 @@ def format_want_choice_label(
         return f"Pick up a breathless, urgent rhythm with {p_name}"
     if act_id == "prolonged_teasing":
         return f"Draw out the teasing buildup with {p_name} right to the edge"
+
+    _cat_cid = resolve_preference_id(act_id or wid) or resolve_preference_id(
+        re.sub(r"^(?:desire_|kink_|act_)", "", wid)
+    )
+    if _cat_cid and _cat_cid in INTIMATE_PREFERENCE_CATALOG:
+        _cat_sp = INTIMATE_PREFERENCE_CATALOG[_cat_cid]
+        if _cat_sp.choice_template:
+            return _cat_sp.choice_template.format(name=p_name, obj=obj_p, poss=poss_p, subj=subj_p)
 
     explicit_choice = str(want.get("choice_label") or "").strip()
     if explicit_choice:
@@ -472,6 +448,22 @@ def _slugify(val: str) -> str:
     return re.sub(r"[^a-z0-9]+", "_", str(val or "").strip().lower()).strip("_")
 
 
+def _hydrate_app_with_unified_prefs(app: Mapping[str, Any], *, gender: str = "") -> dict[str, Any]:
+    """Mirror canonical `intimate_preferences` into missing legacy keys without mutating callers."""
+    merged = dict(app or {})
+    if not isinstance(merged.get("intimate_preferences"), Mapping):
+        return merged
+    from mechanics.intimacy.preferences import normalize_intimate_preferences, project_preferences_to_legacy_fields
+
+    mirror = project_preferences_to_legacy_fields(
+        normalize_intimate_preferences(merged, gender=gender)
+    )
+    for k, v in mirror.items():
+        if v and not str(merged.get(k) or "").strip():
+            merged[k] = v
+    return merged
+
+
 def _extract_excluded_act_ids_and_terms(
     app: Mapping[str, Any],
     *,
@@ -479,6 +471,7 @@ def _extract_excluded_act_ids_and_terms(
     player_char: Mapping[str, Any],
     openness: str,
 ) -> tuple[set[str], set[str], set[str]]:
+    app = _hydrate_app_with_unified_prefs(app, gender=npc_gender)
     act_dislikes = _split_clean_list(app.get("act_dislikes") or app.get("disliked_acts"))
     turn_offs = _split_clean_list(
         app.get("turn_offs") or app.get("aversions") or app.get("dislikes_intimate")
@@ -534,10 +527,6 @@ def _extract_excluded_act_ids_and_terms(
         excluded_act_ids.update({"receiving_anal", "swallowing", "facial"})
         if npc_is_f:
             excluded_act_ids.update({"missionary", "cowgirl_riding", "from_behind"})
-
-    ic_exp = str(app.get("intercourse_experience") or app.get("predetermined_intercourse") or "").strip().lower()
-    if openness == "prude" and ic_exp == "virgin":
-        excluded_act_ids.update(PRUDE_VIRGIN_EXCLUDED_ACT_IDS)
 
     return excluded_act_ids, excluded_fetishes, blocked_terms
 
@@ -688,6 +677,7 @@ def select_current_want(
     npc_name = str(c_dict.get("name") or "Partner").strip()
     npc_key = _slugify(str(c_dict.get("npc_id") or c_dict.get("npc_key") or npc_name)) or "partner"
     npc_gender = str(c_dict.get("gender") or basic.get("gender") or app.get("gender") or "").strip()
+    app = _hydrate_app_with_unified_prefs(app, gender=npc_gender)
     subj_p, obj_p, poss_p = _partner_pronouns(npc_gender)
     npc_race = str(c_dict.get("race") or basic.get("race") or app.get("race") or "human").strip()
     distinctive = str(app.get("distinctive_features") or c_dict.get("distinctive_features") or "").strip()
@@ -758,14 +748,18 @@ def select_current_want(
             choice_label=f"Keep your rhythm steady on {npc_name} and push {obj_p} over the edge",
         )
 
+    _KINK_WANT_ID_COMPAT = {"kink_massage_oil": "kink_massage_oils"}
+
     def _make_kink_candidate(k_reg: Mapping[str, Any]) -> dict[str, Any] | None:
         k_stages, k_tgt, k_sub = _KINK_STAGE_SPEC.get(k_reg["id"], (("S3", "S4"), "S3", "foreplay"))
         if effective_stage not in k_stages:
             return None
         tgt_st = effective_stage if (effective_stage == "S6" or STAGE_ORDER[effective_stage] >= 3) else k_tgt
         sub_int = "aftercare" if tgt_st == "S6" else k_sub
+        _kid_raw = str(k_reg["id"])
+        _k_want_id = _KINK_WANT_ID_COMPAT.get(_kid_raw) or (_kid_raw if _kid_raw.startswith("kink_") else f"kink_{_kid_raw}")
         c_item = _build_want_payload(
-            want_id=f"kink_{k_reg['id']}",
+            want_id=_k_want_id,
             want_category="kink",
             want_label=k_reg["name"],
             target_stage=tgt_st,
@@ -889,19 +883,22 @@ def select_current_want(
         aid = a_reg["id"]
         if aid in excluded_acts or _is_term_blocked(a_reg["name"], blocked_terms):
             continue
+        if aid == "self_pleasure" and effective_stage == "S2" and openness not in ("bold", "shameless"):
+            continue
         a_stages, a_tgt, a_sub = _ACT_STAGE_SPEC.get(aid, (("S4", "S5"), "S4", "foreplay"))
         if effective_stage not in a_stages:
             continue
         tgt_st = effective_stage if effective_stage in a_stages else a_tgt
         eff_sub = "aftercare" if tgt_st == "S6" else ("kiss" if tgt_st == "S2" else a_sub)
-        if aid in ("slow_sensual", "fast_urgent", "taking_charge", "rough_handling") and tgt_st == "S5":
+        if aid in ("slow_sensual", "fast_urgent", "taking_charge", "rough_handling", "firm_rough_play") and tgt_st == "S5":
             eff_sub = "intercourse"
+        _want_act_id = "rough_handling" if aid == "firm_rough_play" else aid
         if aid == "giving_oral" and player_bottom_worn:
             want_lbl = "Wants to unfasten and pull down your bottoms to go down on you"
         else:
             want_lbl = _build_npc_perspective_act_want_label(aid, a_reg["name"], obj_p=obj_p, poss_p=poss_p)
         choice_lbl = format_want_choice_label(
-            {"want_id": f"act_{aid}", "want_label": want_lbl, "sub_intent": eff_sub},
+            {"want_id": f"act_{_want_act_id}", "want_label": want_lbl, "sub_intent": eff_sub},
             npc_name,
             partner_gender=npc_gender,
             last_act=_act_norm_m,
@@ -909,7 +906,7 @@ def select_current_want(
             partner_bottom_worn=partner_bottom_worn,
         )
         c_item = _build_want_payload(
-            want_id=f"act_{aid}",
+            want_id=f"act_{_want_act_id}",
             want_category="act_pref",
             want_label=want_lbl,
             target_stage=tgt_st,
@@ -918,7 +915,8 @@ def select_current_want(
             discovery_fact_value=a_reg["name"],
             choice_label=choice_lbl,
         )
-        c_item["_base_score"] = 16.0 if effective_stage in ("S4", "S5") else 13.0
+        _sp_boost = 4.5 if (aid == "self_pleasure" and (partner_satisfaction == "not_satisfied" or partner_climaxed or (effective_stage == "S2" and openness in ("bold", "shameless")))) else 0.0
+        c_item["_base_score"] = (16.0 if effective_stage in ("S4", "S5") else 13.0) + _sp_boost
         candidates.append(c_item)
 
     if candidates:

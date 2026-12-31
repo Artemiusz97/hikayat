@@ -785,19 +785,53 @@ def _enrich_session_for_client_body(
         session["max_ult_pips"] = 3
         if uid and session.get("id"):
             try:
-                from mechanics.magic.pacts import get_pact_slot_capacity, get_available_patrons_for_context
+                from mechanics.magic.pacts import (
+                    compute_tithe_status_for_contract,
+                    get_pact_slot_capacity,
+                    get_patron_by_id,
+                    resolve_patron_dwelling_link,
+                )
                 _act_pacts = (
                     preloaded_pacts
                     if preloaded_pacts is not None
                     else db.get_player_active_pacts(int(session["id"]), int(uid))
                 )
-                _avail_p = get_available_patrons_for_context(session, char or {}, int(uid), persist_db=False)
+                _tithe_due_soon = False
+                if _act_pacts:
+                    _w_nodes_hud = db.get_session_world_nodes(int(session["id"])) or []
+                    _inv_hud = db.get_inventory(int(uid)) or []
+                    for _pr_hud in _act_pacts:
+                        _pat_hud = get_patron_by_id(
+                            str(_pr_hud.get("patron_id") or ""),
+                            scenario_or_key=session.get("scenario"),
+                            contained_records=list(session.get("contained_anomalies_log") or []),
+                        )
+                        if not _pat_hud:
+                            continue
+                        _ts_hud = compute_tithe_status_for_contract(
+                            _pr_hud,
+                            _pat_hud,
+                            session,
+                            char or {},
+                            inventory=_inv_hud,
+                            dwelling_link=resolve_patron_dwelling_link(
+                                str(_pr_hud.get("patron_id") or ""),
+                                _w_nodes_hud,
+                                scenario_or_key=session.get("scenario"),
+                            ),
+                        )
+                        if _ts_hud["needs_tribute"] and (
+                            _ts_hud["is_overdue"]
+                            or (_ts_hud["due_in_days"] is not None and _ts_hud["due_in_days"] <= 1)
+                        ):
+                            _tithe_due_soon = True
+                            break
                 session["contracts_hud"] = {
                     "enabled": True,
                     "slot_used": len(_act_pacts),
                     "slot_capacity": get_pact_slot_capacity(char or {}),
                     "has_breach": any(int(r.get("breach_stage") or 0) > 0 or int(r.get("unpaid_blood_debt") or 0) > 0 for r in _act_pacts),
-                    "available_count": len(_avail_p.get("patrons") or []),
+                    "tithe_due_soon": _tithe_due_soon,
                 }
             except Exception:
                 pass
@@ -889,6 +923,8 @@ def _enrich_session_for_client_body(
         location = session.get("current_location") or "area"
         scen_key = session.get("scenario") or "fantasy"
         equipped_hud = [it for it in inv if isinstance(it, dict) and it.get("equipped")]
+        if isinstance(char, dict) and "is_over_capacity" not in char:
+            char["is_over_capacity"] = db.is_over_capacity_fast(uid, inv, char=char, session_id=sid_int or None)
         p_attrs_hud = calculate_combat_attributes(char, equipped_hud, allow_non_combat=True, session_id=sid_int or None) if char else {}
         eq_slots_hud = build_equipment_by_slot(equipped_hud, parse_equipment_metadata) if equipped_hud else {}
         _, c_stance_hud = compute_slot_states(eq_slots_hud)
@@ -1009,6 +1045,8 @@ def _enrich_session_for_client_body(
                 "tactics": tactics,
                 "flee": flee_enriched,
                 "weapon_name": raw_deck.get("weapon_name", "Unarmed"),
+                "combat_stance": raw_deck.get("combat_stance"),
+                "stance_tags": list(raw_deck.get("stance_tags") or []),
                 "equipped_weapon_summary": raw_deck.get("equipped_weapon_summary"),
                 "target": enemy_name,
                 "boss_overcast_telegraph": deck_overcast_tel,
@@ -1299,7 +1337,20 @@ def _enrich_session_for_client_body(
                         )
 
             clothing_gender = resolved_gender or "Female"
-            n_dict["clothing_status"] = compute_clothing_summary_badge(n_act_data.get("clothing"), gender=clothing_gender)
+            _n_cloth_dict = n_act_data.get("clothing") if isinstance(n_act_data, dict) else None
+            n_dict["clothing_status"] = compute_clothing_summary_badge(_n_cloth_dict, gender=clothing_gender)
+            from mechanics.characters.physical_state import is_actor_fully_clothed as _is_fc_enr
+            n_dict["is_fully_clothed"] = _is_fc_enr(_n_cloth_dict, gender=clothing_gender)
+            if isinstance(n_act_data, dict):
+                _n_post_raw = str(n_act_data.get("posture") or "").strip()
+                if not _n_post_raw:
+                    try:
+                        from mechanics.social.conversation.activity_tags import get_default_posture_for_activity as _get_def_p
+                        _n_post_raw = _get_def_p(str(n_dict.get("activity_key") or ""))
+                    except Exception:
+                        _n_post_raw = ""
+                n_dict["posture"] = _n_post_raw
+                n_dict["action"] = str(n_act_data.get("current_action") or "").strip()
 
             # 1. Synchronize active status effects from all sources
             raw_effs = []
@@ -1323,7 +1374,7 @@ def _enrich_session_for_client_body(
                 if isinstance(a_effs, list):
                     raw_effs.extend(a_effs)
                 comp_val = str(n_act_data.get("composure") or "").strip().lower()
-                if comp_val and comp_val != "composed":
+                if comp_val and comp_val not in ("composed", "disheveled"):
                     raw_effs.append(comp_val.capitalize())
             if isinstance(n_dict.get("status_effects"), list):
                 raw_effs.extend(n_dict.get("status_effects"))
@@ -1331,6 +1382,7 @@ def _enrich_session_for_client_body(
             _act_strip_lows = {
                 str(n_dict.get("activity_tag") or "").strip().lower(),
                 str(n_dict.get("secondary_tag") or "").strip().lower(),
+                "disheveled",
             } - {""}
             if _act_strip_lows:
                 _cleaned_effs = [
@@ -1478,14 +1530,23 @@ def _enrich_session_for_client_body(
                 if x and str(x).strip().lower() != "none"
             }
             _is_dp_for_exc = n_name.lower() in _dps_exc_low
+            _p_stages_enr_low = {
+                str(_pk_e or "").strip().lower(): _pv_e
+                for _pk_e, _pv_e in (flow_root.get("partner_stages") or {}).items()
+                if str(_pk_e or "").strip()
+            } if isinstance(flow_root.get("partner_stages"), dict) else {}
             _raw_stage_cand = (
-                exc_root.get("stage")
+                (exc_data.get("stage") if isinstance(exc_data, dict) else None)
+                or _p_stages_enr_low.get(n_name.lower())
+                or exc_root.get("stage")
                 or flow_root.get("stage")
                 or (last_intimate.get("stage") if isinstance(last_intimate, dict) else None)
                 or n_dict.get("excitement_stage")
             )
             _raw_skey_cand = (
-                exc_root.get("stage_key")
+                (exc_data.get("stage_key") if isinstance(exc_data, dict) else None)
+                or (STAGE_KEY_MAP.get(normalize_stage_code(_p_stages_enr_low[n_name.lower()], default="")) if n_name.lower() in _p_stages_enr_low else None)
+                or exc_root.get("stage_key")
                 or flow_root.get("stage_key")
                 or (last_intimate.get("stage_key") if isinstance(last_intimate, dict) else None)
                 or n_dict.get("excitement_stage_key")
@@ -1542,12 +1603,15 @@ def _enrich_session_for_client_body(
                         else:
                             exc_active = False
 
+                    _npc_refr_map = exc_root.get("refractory_partners") if isinstance(exc_root.get("refractory_partners"), dict) else {}
+                    _npc_in_refr = bool(
+                        _npc_refr_map.get(n_name)
+                        or any(str(rk).strip().lower() == str(n_name).strip().lower() and bool(rv) for rk, rv in _npc_refr_map.items())
+                    )
                     exc_bar_visible = bool(
-                        exc_root.get("bar_visible", False)
-                        or (exc_stage in ("S1", "S2", "S3", "S4", "S5", "S6"))
-                        or exc_active
-                        or ((exc_meter or 0) > 0)
-                        or (isinstance(last_intimate, dict) and bool(last_intimate.get("bar_visible")))
+                        ((exc_meter or 0) > 0)
+                        or bool(exc_climaxed)
+                        or _npc_in_refr
                     )
                     if exc_stage == "S0" and not exc_bar_visible and not exc_active:
                         exc_stage = None
@@ -1944,9 +2008,8 @@ def _enrich_session_for_client_body(
             _norm_hist.append(_h_copy)
         session["history"] = _norm_hist
 
-    # Player Excitement HUD & Intimate Micro-State Strip Enrichment (strictly child-safe & combat-gated)
+    # Player Excitement HUD Enrichment (strictly child-safe & combat-gated)
     session["player_excitement"] = None
-    session["intimate_micro_state"] = None
     session["player_physical_state"] = None
     try:
         from mechanics.characters.physical_state import (
@@ -2145,13 +2208,19 @@ def _enrich_session_for_client_body(
             )
             if _p_climaxed_val and _p_climaxes_count_val <= 0:
                 _p_climaxes_count_val = 1
+            _p_bar_visible = bool(
+                not _p_s0_cleared
+                and (
+                    _p_meter_val > 0
+                    or _p_in_refr_hud
+                    or _p_climaxed_val
+                )
+            )
             _p_exc_visible = bool(
                 not _p_s0_cleared
                 and (
-                    _hud_stage in ("S1", "S2", "S3", "S4", "S5", "S6")
-                    or _p_meter_val > 0
-                    or _p_in_refr_hud
-                    or _p_climaxed_val
+                    _p_bar_visible
+                    or _hud_stage in ("S1", "S2", "S3", "S4", "S5", "S6")
                     or bool(_hud_exc.get("bar_visible"))
                 )
             )
@@ -2163,7 +2232,7 @@ def _enrich_session_for_client_body(
                 _p_ubot_s = str(_p_cloth_d.get("under_bottom") or "").lower()
                 _p_utop_s = str(_p_cloth_d.get("under_top") or "").lower()
                 session["player_excitement"] = {
-                    "visible": True,
+                    "visible": _p_bar_visible,
                     "active": bool(_hud_stage in ("S3", "S4", "S5") and not _hud_exc.get("turn_off_terminated")),
                     "actor_name": _hud_p_name or "You",
                     "meter": _p_meter_val,
@@ -2183,88 +2252,526 @@ def _enrich_session_for_client_body(
                     "commando": ("commando" in _p_ubot_s),
                     "braless": ("bra-less" in _p_utop_s or "braless" in _p_utop_s),
                 }
-
-            _micro_visible = bool(
-                not _hud_exc.get("turn_off_terminated")
-                and (_hud_stage in ("S3", "S4", "S5", "S6") or bool(_hud_exc.get("active")))
-            )
-            if _micro_visible:
-                _ms_actors: list[dict[str, Any]] = []
-                _p_cloth_m = _hud_p_act.get("clothing") if isinstance(_hud_p_act.get("clothing"), dict) else {}
-                _p_canon_m = _hud_p_act.get("canonical_outfit") if isinstance(_hud_p_act.get("canonical_outfit"), dict) else {}
-                _p_gender_m = str(_hud_char.get("gender") or _hud_p_act.get("gender") or "Male")
-                _p_worn_m = extract_worn_garment_summary(_p_cloth_m, _p_canon_m)
-                _ms_actors.append(
-                    {
-                        "name": _hud_p_name or "You",
-                        "is_player": True,
-                        "posture": str(_hud_p_act.get("posture") or "").strip(),
-                        "clothing_summary": compute_clothing_summary_badge(_p_cloth_m, gender=_p_gender_m) if _p_cloth_m else "",
-                        "worn_garments": list(_p_worn_m.values()),
-                        "bottom_worn": has_blocking_lower_garment(_p_cloth_m, _p_canon_m),
-                        "commando": ("commando" in str(_p_cloth_m.get("under_bottom") or "").lower()),
-                        "braless": (
-                            "bra-less" in str(_p_cloth_m.get("under_top") or "").lower()
-                            or "braless" in str(_p_cloth_m.get("under_top") or "").lower()
-                        ),
-                    }
-                )
-                _raw_ms_dps = session.get("dialogue_partners")
-                if isinstance(_raw_ms_dps, list) and _raw_ms_dps:
-                    _ms_dp_list = [str(p).strip() for p in _raw_ms_dps if str(p).strip() and str(p).strip().lower() != "none"]
-                else:
-                    _single_ms_dp = str(session.get("dialogue_partner") or "").strip()
-                    _ms_dp_list = [_single_ms_dp] if _single_ms_dp and _single_ms_dp.lower() != "none" else []
-                _seen_ms_names: set[str] = {_hud_p_name.lower()} if _hud_p_name else set()
-                _curr_npcs_by_low = {
-                    str(n.get("name") or "").strip().lower(): n
-                    for n in (session.get("current_npcs") or [])
-                    if isinstance(n, dict) and str(n.get("name") or "").strip()
-                }
-                for _dp_m in _ms_dp_list:
-                    _dp_low_m = _dp_m.lower()
-                    if _dp_low_m in _seen_ms_names:
-                        continue
-                    _seen_ms_names.add(_dp_low_m)
-                    _dp_key_m = match_actor_key(_dp_m, _hud_actors) if _hud_actors else ""
-                    _dp_act_m = _hud_actors.get(_dp_key_m) if (_dp_key_m and isinstance(_hud_actors.get(_dp_key_m), dict)) else {}
-                    _dp_npc_m = _curr_npcs_by_low.get(_dp_low_m) or {}
-                    _dp_cloth_m = _dp_act_m.get("clothing") if isinstance(_dp_act_m.get("clothing"), dict) else {}
-                    _dp_canon_m = _dp_act_m.get("canonical_outfit") if isinstance(_dp_act_m.get("canonical_outfit"), dict) else {}
-                    _dp_gender_m = str(_dp_npc_m.get("gender") or _dp_act_m.get("gender") or "Female")
-                    _dp_worn_m = extract_worn_garment_summary(_dp_cloth_m, _dp_canon_m)
-                    _ms_actors.append(
-                        {
-                            "name": _dp_m,
-                            "is_player": False,
-                            "posture": str(_dp_act_m.get("posture") or "").strip(),
-                            "clothing_summary": (
-                                compute_clothing_summary_badge(_dp_cloth_m, gender=_dp_gender_m)
-                                if _dp_cloth_m
-                                else str(_dp_npc_m.get("clothing_status") or "")
-                            ),
-                            "worn_garments": list(_dp_worn_m.values()),
-                            "bottom_worn": has_blocking_lower_garment(_dp_cloth_m, _dp_canon_m),
-                            "commando": ("commando" in str(_dp_cloth_m.get("under_bottom") or "").lower()),
-                            "braless": (
-                                "bra-less" in str(_dp_cloth_m.get("under_top") or "").lower()
-                                or "braless" in str(_dp_cloth_m.get("under_top") or "").lower()
-                            ),
-                        }
-                    )
-                session["intimate_micro_state"] = {
-                    "visible": True,
-                    "stage": _hud_stage,
-                    "stage_key": _hud_stage_key,
-                    "act_type": str(_hud_flow.get("last_act") or _hud_exc.get("last_act") or _hud_exc.get("act_type") or "").strip(),
-                    "scene_position": str(_hud_phys.get("scene_position") or _hud_flow.get("scene_position") or "").strip(),
-                    "contact_surface": str(_hud_phys.get("contact_surface") or _hud_flow.get("contact_surface") or "").strip(),
-                    "actors": _ms_actors,
-                }
     except (NameError, UnboundLocalError, ImportError):
         raise
     except Exception as _hud_exc_err:
-        logger.debug(f"Could not enrich player_excitement/intimate_micro_state: {_hud_exc_err}")
+        logger.debug(f"Could not enrich player_excitement: {_hud_exc_err}")
+
+    # Unified Scene Actor State projection (single source for SceneStatusCard & PresentNpcsCard dedup)
+    session["scene_actor_state"] = None
+    try:
+        from mechanics.characters.physical_state import (
+            extract_tracked_garment_items as _extract_tracked_g,
+            is_actor_fully_clothed as _is_fc_scene,
+        )
+        from mechanics.intimacy.intimate_excitement import (
+            format_aroused_status_detail as _fmt_ar_detail,
+            get_partner_aroused_dc_relief as _get_ar_dc,
+            normalize_aroused_sources as _norm_ar_src,
+            resolve_non_intimate_player_action as _res_ni_act,
+        )
+
+        _sas_phys = phys_st if isinstance(phys_st, dict) else {}
+        _sas_actors = _sas_phys.get("actors") if isinstance(_sas_phys.get("actors"), dict) else {}
+        _sas_exc = _sas_phys.get("excitement") if isinstance(_sas_phys.get("excitement"), dict) else {}
+        _sas_flow = _sas_phys.get("intimacy_flow") if isinstance(_sas_phys.get("intimacy_flow"), dict) else {}
+        _sas_climax = _sas_phys.get("climax_state") if isinstance(_sas_phys.get("climax_state"), dict) else {}
+        _sas_char = dict(char) if isinstance(char, dict) else (
+            dict(session["character"]) if isinstance(session.get("character"), dict) else {}
+        )
+        _sas_p_name = str(_sas_char.get("name") or "You").strip()
+        _sas_p_key = (
+            find_player_actor_key(
+                dict(_sas_actors),
+                party=[(_sas_char, [])] if _sas_char else [],
+                session_id=session.get("id"),
+            )
+            if _sas_actors
+            else ""
+        )
+        if _sas_p_key not in _sas_actors and _sas_p_name:
+            _sas_p_key = match_actor_key(_sas_p_name, _sas_actors)
+        _sas_p_act = _sas_actors.get(_sas_p_key) if (_sas_p_key and isinstance(_sas_actors.get(_sas_p_key), dict)) else {}
+        _sas_p_cloth = _sas_p_act.get("clothing") if isinstance(_sas_p_act.get("clothing"), dict) else {}
+        _sas_p_canon = _sas_p_act.get("canonical_outfit") if isinstance(_sas_p_act.get("canonical_outfit"), dict) else {}
+        _sas_p_gender = str(_sas_char.get("gender") or _sas_p_act.get("gender") or "Male")
+
+        _sas_child_blocked = bool(is_child_player_profile(session, _sas_char))
+        _sas_dps_list = [
+            str(x).strip()
+            for x in (
+                list(session.get("dialogue_partners") or [])
+                if isinstance(session.get("dialogue_partners"), list) and session.get("dialogue_partners")
+                else ([session.get("dialogue_partner")] if session.get("dialogue_partner") else [])
+            )
+            if str(x or "").strip() and str(x or "").strip().lower() != "none"
+        ]
+        _sas_dps_low = {d.lower() for d in _sas_dps_list}
+        if not _sas_child_blocked:
+            for _cn_s in (session.get("current_npcs") or []):
+                if not isinstance(_cn_s, dict):
+                    continue
+                _cn_sn = str(_cn_s.get("name") or "").strip().lower()
+                if _cn_sn and (not _sas_dps_low or _cn_sn in _sas_dps_low):
+                    if _cn_s.get("age_group") == "child" or is_child_record(_cn_s, scen_key=str(session.get("scenario") or "")):
+                        _sas_child_blocked = True
+                        break
+
+        _sas_stage_raw = str(_sas_exc.get("stage") or _sas_flow.get("stage") or "").strip().upper()
+        _sas_in_intimate = bool(
+            not _sas_child_blocked
+            and not in_combat
+            and (
+                _sas_stage_raw in ("S3", "S4", "S5", "S6")
+                or bool(_sas_exc.get("active"))
+                or bool(_sas_exc.get("solo_mode"))
+            )
+        )
+        _sas_mode = "intimate" if _sas_in_intimate else ("combat" if in_combat else "scene")
+        _sas_stage_st = session.get("scene_stage_state") if isinstance(session.get("scene_stage_state"), dict) else {}
+        _sas_pa_map = _sas_stage_st.get("player_anchors") if isinstance(_sas_stage_st.get("player_anchors"), dict) else {}
+        _sas_in_cover = False
+        _sas_focal = str(session.get("focal_point") or "").strip()
+        for _pa_s in _sas_pa_map.values():
+            if isinstance(_pa_s, dict) and _pa_s.get("cover_active"):
+                _sas_in_cover = True
+                if not _sas_focal:
+                    _sas_focal = str(_pa_s.get("focal_point") or "").strip()
+        _sas_stl = session.get("stealth_state") if isinstance(session.get("stealth_state"), dict) else {}
+        _sas_is_stl = str(_sas_stl.get("stance") or "").strip().lower() == "stealth"
+        _sas_cbt_tgt = str(_sas_phys.get("combat_focus") or "").strip()
+        if _sas_cbt_tgt.lower() == "none":
+            _sas_cbt_tgt = ""
+
+        _DRIVE_STATE_DISPLAY = {
+            "wants_romance": "Wants Romance",
+            "lustful": "Lustful",
+            "afterglow": "Afterglow",
+        }
+        _STAGE_ACTION_FALLBACKS = {
+            "foreplay": "Kissing and caressing",
+            "intercourse": "Moving together",
+        }
+
+        def _normalize_stage_action(raw_act: str) -> str:
+            s_act = str(raw_act or "").strip()
+            return _STAGE_ACTION_FALLBACKS.get(s_act.lower(), s_act)
+
+        _sas_p_action = _normalize_stage_action(str(_sas_p_act.get("current_action") or "").strip())
+        if not _sas_p_action and _sas_mode != "intimate":
+            _sas_p_action = _res_ni_act(
+                is_combat=bool(in_combat),
+                combat_target=_sas_cbt_tgt,
+                is_stealth=_sas_is_stl,
+                cover_active=_sas_in_cover,
+                dialogue_partners=_sas_dps_list,
+            )
+
+        _NEG_ST_TOKENS = (
+            "bloodied", "exhausted", "bleed", "poison", "burn", "stun", "prone", "weaken",
+            "wound", "curse", "drain", "freeze", "misfortune", "soaked", "chilled",
+            "overheated", "exposed", "drunk", "drowsy", "shaken", "confused", "corroded",
+            "put off",
+        )
+        _POS_ST_TOKENS = (
+            "in cover", "focus", "shield", "buff", "bless", "haste", "regen", "inspire",
+            "guard", "satisfied", "omikuji", "fortune", "warm", "cooling", "vigor", "cozy",
+            "sheltered", "well-fed", "refreshed", "relaxed", "pheromone", "lucidity",
+            "iron skin", "arcane surge", "fury", "reflex", "precision", "aegis",
+        )
+        _MOOD_ST_TOKENS = (
+            "aroused", "flustered", "lustful", "wants romance",
+        )
+        _VIOLET_ST_TOKENS = (
+            "hypersensitive", "afterglow",
+        )
+        _WARNING_ST_TOKENS = (
+            "refractory",
+        )
+        _MOD_LABEL_MAP = {
+            "int": "INT", "per": "PER", "str": "STR", "end": "END", "cha": "CHA",
+            "agi": "AGI", "luk": "LUK", "init_mod": "INIT", "mp_regen": "MP/r", "hp_regen": "HP/r",
+        }
+
+        def _build_status_detail_entry(raw_entry: Any, *, default_polarity: str = "neutral") -> dict[str, Any] | None:
+            if isinstance(raw_entry, dict):
+                nm = str(raw_entry.get("name") or "").strip()
+                if not nm:
+                    return None
+                meta = raw_entry.get("metadata") if isinstance(raw_entry.get("metadata"), dict) else {}
+                raw_rem = raw_entry.get("remaining_duration")
+                if raw_rem is None:
+                    raw_rem = raw_entry.get("duration")
+                dur = None
+                try:
+                    if raw_rem is not None and float(raw_rem) > 0:
+                        dur = int(round(float(raw_rem)))
+                except (TypeError, ValueError):
+                    dur = None
+                dur_unit = ""
+                if dur is not None:
+                    dur_unit = "m" if str(raw_entry.get("duration_type") or "").strip().lower() == "minutes" else "t"
+                try:
+                    stacks = max(1, int(raw_entry.get("intensity_stacks") or raw_entry.get("stacks") or 1))
+                except (TypeError, ValueError):
+                    stacks = 1
+                mods = meta.get("modifiers") if isinstance(meta.get("modifiers"), dict) else {}
+                mod_parts: list[str] = []
+                for mk, mv in mods.items():
+                    if isinstance(mv, bool) or not isinstance(mv, (int, float)) or mv == 0:
+                        continue
+                    mlbl = _MOD_LABEL_MAP.get(str(mk).lower(), str(mk).upper().replace("_", " "))
+                    mval = int(mv) if float(mv).is_integer() else round(float(mv), 1)
+                    sign = "+" if mval > 0 else ""
+                    mod_parts.append(f"{sign}{mval} {mlbl}")
+                detail = ", ".join(mod_parts)
+                if not detail:
+                    detail = str(meta.get("description") or raw_entry.get("description") or "").strip()
+            else:
+                nm = str(raw_entry or "").strip()
+                if not nm:
+                    return None
+                dur = None
+                dur_unit = ""
+                stacks = 1
+                detail = ""
+            low = nm.lower()
+            if "refractory recovery" in low:
+                m_rm = re.search(r"\[(\d+)\s*min", nm, re.IGNORECASE)
+                nm = "Refractory"
+                low = "refractory"
+                if m_rm and dur is None:
+                    dur = int(m_rm.group(1))
+                    dur_unit = "m"
+            elif "put off" in low and dur is None:
+                m_po = re.search(r"\[(\d+)\s*turn", nm, re.IGNORECASE)
+                nm = "Put Off"
+                low = "put off"
+                if m_po:
+                    dur = int(m_po.group(1))
+                    dur_unit = "t"
+            if any(tok in low for tok in _NEG_ST_TOKENS):
+                pol = "negative"
+            elif any(tok in low for tok in _VIOLET_ST_TOKENS):
+                pol = "violet"
+            elif any(tok in low for tok in _WARNING_ST_TOKENS):
+                pol = "warning"
+            elif any(tok in low for tok in _MOOD_ST_TOKENS):
+                pol = "mood"
+            elif any(tok in low for tok in _POS_ST_TOKENS):
+                pol = "positive"
+            else:
+                pol = default_polarity
+            return {
+                "name": nm,
+                "polarity": pol,
+                "duration": dur,
+                "duration_unit": dur_unit,
+                "stacks": stacks,
+                "detail": detail,
+            }
+
+        _sas_p_status_tags: list[str] = []
+        _sas_p_status_details: list[dict[str, Any]] = []
+        _sas_p_comp = str(_sas_p_act.get("composure") or "").strip().lower()
+        if _sas_p_comp and _sas_p_comp not in ("composed", "disheveled"):
+            _cp_lbl = _sas_p_comp.capitalize()
+            _sas_p_status_tags.append(_cp_lbl)
+            _ent = _build_status_detail_entry(_cp_lbl)
+            if _ent:
+                _sas_p_status_details.append(_ent)
+        if _sas_p_act.get("is_wet"):
+            _sas_p_status_tags.append("Wet")
+            _ent = _build_status_detail_entry("Wet")
+            if _ent:
+                _sas_p_status_details.append(_ent)
+        if _sas_p_act.get("is_bloodied"):
+            _sas_p_status_tags.append("Bloodied")
+            _ent = _build_status_detail_entry("Bloodied", default_polarity="negative")
+            if _ent:
+                _sas_p_status_details.append(_ent)
+        if _sas_in_cover:
+            _sas_p_status_tags.append("In Cover")
+            _ent = _build_status_detail_entry("In Cover", default_polarity="positive")
+            if _ent:
+                _sas_p_status_details.append(_ent)
+        _sas_p_has_afterglow = bool(_sas_stage_raw == "S6")
+        for _se_p in (cd.sanitize_status_effects(_sas_char.get("status_effects") or []) or [])[:4]:
+            _se_lbl = str(_se_p.get("name") or _se_p) if isinstance(_se_p, dict) else str(_se_p)
+            _se_low = _se_lbl.strip().lower()
+            if "aroused" in _se_low:
+                continue
+            if _sas_p_has_afterglow and _se_low.startswith("satisfied"):
+                continue
+            if _se_lbl and _se_lbl not in _sas_p_status_tags:
+                _ent = _build_status_detail_entry(_se_p)
+                if _ent:
+                    _sas_p_status_tags.append(_ent["name"])
+                    _sas_p_status_details.append(_ent)
+
+        from mechanics.intimacy.desire_room import (
+            is_desire_room_bystander as _sas_is_dr_bystander,
+            is_session_in_desire_room as _sas_in_desire_room,
+        )
+
+        _sas_eff_stage = ""
+        if _sas_stage_raw in ("S1", "S2", "S3", "S4", "S5", "S6"):
+            _sas_eff_stage = _sas_stage_raw
+        elif _sas_stage_raw == "S0" and _sas_in_desire_room(session):
+            _sas_eff_stage = "S0"
+        _sas_eff_stage_key = (
+            STAGE_KEY_MAP.get(_sas_eff_stage, "social" if _sas_eff_stage == "S0" else "")
+            if _sas_eff_stage
+            else ""
+        )
+
+        _sas_p_tracked = (
+            _extract_tracked_g(_sas_p_cloth, _sas_p_canon, gender=_sas_p_gender)
+            if _sas_in_intimate
+            else {"items": [], "commando": False, "braless": False, "is_fully_clothed": _is_fc_scene(_sas_p_cloth, gender=_sas_p_gender)}
+        )
+        _sas_p_exc_info = session.get("player_excitement") if isinstance(session.get("player_excitement"), dict) else None
+        _sas_player_obj = {
+            "name": _sas_p_name,
+            "stage": _sas_eff_stage,
+            "stage_key": _sas_eff_stage_key,
+            "action": _sas_p_action,
+            "posture": str(_sas_p_act.get("posture") or "").strip(),
+            "holding": str(_sas_p_act.get("holding") or "").strip(),
+            "status_effects": _sas_p_status_tags,
+            "status_details": _sas_p_status_details,
+            "clothing_summary": compute_clothing_summary_badge(_sas_p_cloth, gender=_sas_p_gender) if _sas_p_cloth else "",
+            "is_fully_clothed": bool(_sas_p_tracked["is_fully_clothed"]),
+            "clothing_items": _sas_p_tracked["items"] if _sas_in_intimate else [],
+            "commando": bool(_sas_p_tracked["commando"]),
+            "braless": bool(_sas_p_tracked["braless"]),
+            "excitement": _sas_p_exc_info,
+        }
+
+        _sas_partners: list[dict[str, Any]] = []
+        _sas_active_partner_names: list[str] = []
+        _sas_solo = bool(_sas_exc.get("solo_mode"))
+        if _sas_in_intimate and not _sas_solo:
+            _sas_exc_actors = _sas_exc.get("actors") if isinstance(_sas_exc.get("actors"), dict) else {}
+            _sas_p_stages = {
+                str(_spk or "").strip().lower(): _spv
+                for _spk, _spv in (_sas_flow.get("partner_stages") or {}).items()
+                if str(_spk or "").strip()
+            } if isinstance(_sas_flow.get("partner_stages"), dict) else {}
+            _sas_p_clim = _sas_climax.get("partner_climaxes") if isinstance(_sas_climax.get("partner_climaxes"), dict) else {}
+            _sas_curr_npcs_map = {
+                str(n.get("name") or "").strip().lower(): n
+                for n in (session.get("current_npcs") or [])
+                if isinstance(n, dict) and str(n.get("name") or "").strip()
+            }
+            _sas_p_candidates: list[str] = []
+            _sas_cand_seen: set[str] = set()
+            for _cand_src in (
+                list(_sas_exc.get("current_partners") or []),
+                list(_sas_dps_list),
+                [
+                    str(_ek_cand).strip()
+                    for _ek_cand in _sas_exc_actors.keys()
+                    if str(_ek_cand or "").strip().lower() in _sas_curr_npcs_map
+                ],
+            ):
+                for _cand_nm in _cand_src:
+                    _c_clean = str(_cand_nm or "").strip()
+                    _c_low = _c_clean.lower()
+                    if not _c_clean or _c_low in _sas_cand_seen or _c_low == _sas_p_name.lower():
+                        continue
+                    _c_npc_rec = _sas_curr_npcs_map.get(_c_low)
+                    if isinstance(_c_npc_rec, dict):
+                        if _sas_is_dr_bystander(_c_npc_rec):
+                            continue
+                        if _c_npc_rec.get("age_group") == "child" or is_child_record(_c_npc_rec, scen_key=str(session.get("scenario") or "")):
+                            continue
+                    _sas_cand_seen.add(_c_low)
+                    _sas_p_candidates.append(_c_clean)
+            _sas_seen_p: set[str] = {_sas_p_name.lower()}
+            for _pn_s in _sas_p_candidates:
+                _pn_clean = str(_pn_s or "").strip()
+                _pn_low = _pn_clean.lower()
+                if not _pn_clean or _pn_low in _sas_seen_p:
+                    continue
+                _sas_seen_p.add(_pn_low)
+                _pk_s = match_actor_key(_pn_clean, _sas_actors) if _sas_actors else ""
+                _pa_s = _sas_actors.get(_pk_s) if (_pk_s and isinstance(_sas_actors.get(_pk_s), dict)) else {}
+                _npc_s = _sas_curr_npcs_map.get(_pn_low) or {}
+                _pc_s = _pa_s.get("clothing") if isinstance(_pa_s.get("clothing"), dict) else {}
+                _pcan_s = _pa_s.get("canonical_outfit") if isinstance(_pa_s.get("canonical_outfit"), dict) else {}
+                _pg_s = str(_npc_s.get("gender") or _pa_s.get("gender") or "Female")
+                _p_tracked = _extract_tracked_g(_pc_s, _pcan_s, gender=_pg_s)
+                _pe_s: dict[str, Any] = {}
+                for _ek_s, _ev_s in _sas_exc_actors.items():
+                    if isinstance(_ev_s, dict) and str(_ek_s).strip().lower() == _pn_low:
+                        _pe_s = _ev_s
+                        break
+                _p_st_code = normalize_stage_code(
+                    _pe_s.get("stage") or _sas_p_stages.get(_pn_low) or _sas_stage_raw or "S3",
+                    default="S3",
+                )
+                _p_meter = max(0, min(100, int(_pe_s.get("meter", 0) or 0)))
+                _p_st_txt = str(_pe_s.get("status") or "").strip()
+                _p_st_key = str(_pe_s.get("status_key") or "").strip() or derive_excitement_status_key(_p_st_txt, _p_meter)
+                _p_ar_sources = _norm_ar_src(_pe_s.get("aroused_sources"))
+                _p_po_turns = max(0, int(_pe_s.get("put_off_turns", 0) or 0))
+                _p_clim_cnt = int(_pe_s.get("climaxes_count", 0) or 0)
+                _p_is_climaxed = bool(_sas_p_clim.get(_pn_clean) or _pe_s.get("climaxed") or _p_clim_cnt > 0)
+                _p_refr_map_s = _sas_exc.get("refractory_partners") if isinstance(_sas_exc.get("refractory_partners"), dict) else {}
+                _p_in_refr_s = bool(
+                    _p_refr_map_s.get(_pn_clean)
+                    or any(str(rk).strip().lower() == _pn_low and bool(rv) for rk, rv in _p_refr_map_s.items())
+                )
+                _p_is_fem_s = ("male" not in _pg_s.lower()) or ("female" in _pg_s.lower())
+                _p_in_s6 = (_p_st_code == "S6" or _sas_stage_raw == "S6")
+                _p_tags: list[str] = []
+                _p_status_details: list[dict[str, Any]] = []
+                _p_comp = str(_pa_s.get("composure") or "").strip().lower()
+                if _p_comp and _p_comp not in ("composed", "disheveled"):
+                    _p_cp_lbl = _p_comp.capitalize()
+                    _p_tags.append(_p_cp_lbl)
+                    _ent = _build_status_detail_entry(_p_cp_lbl)
+                    if _ent:
+                        _p_status_details.append(_ent)
+                if _p_in_s6:
+                    _p_tags.append("Afterglow")
+                    _p_status_details.append({
+                        "name": "Afterglow",
+                        "polarity": "violet",
+                        "duration": None,
+                        "duration_unit": "",
+                        "stacks": 1,
+                        "detail": "",
+                    })
+                else:
+                    _npc_drive = str(_npc_s.get("visible_drive_state") or "").strip().lower()
+                    if _npc_drive in _DRIVE_STATE_DISPLAY and _npc_drive != "afterglow":
+                        _drv_lbl = _DRIVE_STATE_DISPLAY[_npc_drive]
+                        if _drv_lbl not in _p_tags:
+                            _p_tags.append(_drv_lbl)
+                            _p_status_details.append({
+                                "name": _drv_lbl,
+                                "polarity": "mood",
+                                "duration": None,
+                                "duration_unit": "",
+                                "stacks": 1,
+                                "detail": "",
+                            })
+                    if _p_ar_sources:
+                        _ar_stacks = len(_p_ar_sources)
+                        _ar_max_t = max(int(e["turns"]) for e in _p_ar_sources)
+                        _p_tags.append(f"Aroused ×{_ar_stacks}")
+                        _p_status_details.append({
+                            "name": "Aroused",
+                            "polarity": "mood",
+                            "duration": _ar_max_t,
+                            "duration_unit": "t",
+                            "stacks": _ar_stacks,
+                            "detail": _fmt_ar_detail(_p_ar_sources),
+                            "aroused_sources": _p_ar_sources,
+                            "aroused_bonus_pct": _ar_stacks * 15,
+                            "aroused_dc_relief": _get_ar_dc(_ar_stacks),
+                        })
+                    if _p_po_turns > 0:
+                        _p_tags.append("Put Off")
+                        _p_status_details.append({
+                            "name": "Put Off",
+                            "polarity": "negative",
+                            "duration": _p_po_turns,
+                            "duration_unit": "t",
+                            "stacks": 1,
+                            "detail": "",
+                        })
+                    if _p_is_fem_s and _p_clim_cnt >= 1 and _p_st_code in ("S3", "S4", "S5"):
+                        _p_tags.append("Hypersensitive")
+                        _p_status_details.append({
+                            "name": "Hypersensitive",
+                            "polarity": "violet",
+                            "duration": None,
+                            "duration_unit": "",
+                            "stacks": 1,
+                            "detail": "",
+                        })
+                if _pa_s.get("is_wet"):
+                    _p_tags.append("Wet")
+                    _ent = _build_status_detail_entry("Wet")
+                    if _ent:
+                        _p_status_details.append(_ent)
+                if _pa_s.get("is_bloodied"):
+                    _p_tags.append("Bloodied")
+                    _ent = _build_status_detail_entry("Bloodied", default_polarity="negative")
+                    if _ent:
+                        _p_status_details.append(_ent)
+                _p_sat_str = str(_pe_s.get("satisfaction_state") or "").strip().lower()
+                for _se_n in (cd.sanitize_status_effects(_npc_s.get("status_effects") or []) or [])[:4]:
+                    _se_nl = str(_se_n.get("name") or _se_n) if isinstance(_se_n, dict) else str(_se_n)
+                    _se_nlow = _se_nl.strip().lower()
+                    if "aroused" in _se_nlow and (_p_ar_sources or _p_in_s6):
+                        continue
+                    if "put off" in _se_nlow and (_p_po_turns > 0 or _p_in_s6):
+                        continue
+                    if "hypersensitive" in _se_nlow and ((_p_is_fem_s and _p_clim_cnt >= 1) or _p_in_s6):
+                        continue
+                    if _se_nlow.startswith("satisfied") and (_p_in_s6 or _p_sat_str == "satisfied"):
+                        continue
+                    _ent = _build_status_detail_entry(_se_n)
+                    if _ent and _ent["name"] not in _p_tags:
+                        _p_tags.append(_ent["name"])
+                        _p_status_details.append(_ent)
+
+                _sas_active_partner_names.append(_pn_clean)
+                _sas_partners.append({
+                    "name": _pn_clean,
+                    "stage": _p_st_code,
+                    "stage_key": STAGE_KEY_MAP.get(_p_st_code, "early_intimacy"),
+                    "action": _normalize_stage_action(str(_pa_s.get("current_action") or "").strip()),
+                    "posture": str(_pa_s.get("posture") or "").strip(),
+                    "status_effects": _p_tags,
+                    "status_details": _p_status_details,
+                    "clothing_summary": compute_clothing_summary_badge(_pc_s, gender=_pg_s) if _pc_s else str(_npc_s.get("clothing_status") or ""),
+                    "is_fully_clothed": bool(_p_tracked["is_fully_clothed"]),
+                    "clothing_items": _p_tracked["items"],
+                    "commando": bool(_p_tracked["commando"]),
+                    "braless": bool(_p_tracked["braless"]),
+                    "excitement": {
+                        "visible": bool(_p_meter > 0 or _p_is_climaxed or _p_in_refr_s),
+                        "meter": _p_meter,
+                        "delta": int(_pe_s.get("delta", 0) or 0),
+                        "status": _p_st_txt,
+                        "status_key": _p_st_key,
+                        "climaxed": _p_is_climaxed,
+                        "climaxes_count": _p_clim_cnt,
+                        "in_refractory": _p_in_refr_s,
+                        "satisfaction_state": str(_pe_s.get("satisfaction_state") or ""),
+                        "aroused_sources": _p_ar_sources,
+                        "aroused_stacks": len(_p_ar_sources),
+                        "put_off_turns": _p_po_turns,
+                    },
+                })
+
+        _sas_active_low = {nm.lower() for nm in _sas_active_partner_names}
+        for _cn_mark in (session.get("current_npcs") or []):
+            if isinstance(_cn_mark, dict):
+                _cn_mark["is_active_intimate_partner"] = bool(
+                    _sas_in_intimate and str(_cn_mark.get("name") or "").strip().lower() in _sas_active_low
+                )
+
+        session["scene_actor_state"] = {
+            "mode": _sas_mode,
+            "solo_mode": _sas_solo,
+            "stage": _sas_eff_stage,
+            "stage_key": _sas_eff_stage_key,
+            "surface": str(_sas_phys.get("contact_surface") or _sas_flow.get("contact_surface") or "").strip(),
+            "focal_point": _sas_focal,
+            "player": _sas_player_obj,
+            "partners": _sas_partners,
+            "active_partner_names": _sas_active_partner_names,
+        }
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception as _sas_err:
+        logger.debug(f"Could not enrich scene_actor_state: {_sas_err}")
 
     # Active Dialogue Mood & Social Energy/Vibe Enrichment (qualitative only; paused during combat or S3+ active erotic scenes)
     session["active_dialogue_mood"] = None
@@ -2369,6 +2876,30 @@ def _enrich_session_for_client_body(
                                     _npc_item["dialogue_mood"] = _mood_by_low[_nm_l]
                                 if _nm_l in _social_by_low:
                                     _npc_item["dialogue_social"] = _social_by_low[_nm_l]
+                _sas_bf = session.get("scene_actor_state")
+                if isinstance(_sas_bf, dict) and isinstance(_sas_bf.get("partners"), list):
+                    for _sp_item in _sas_bf["partners"]:
+                        if not isinstance(_sp_item, dict):
+                            continue
+                        _sp_l = re.sub(r"\s+", " ", str(_sp_item.get("name") or "").strip().lower())
+                        _sp_mood = _mood_by_low.get(_sp_l)
+                        if not isinstance(_sp_mood, dict):
+                            continue
+                        _m_lbl = str(_sp_mood.get("mood_label") or _sp_mood.get("mood_key") or "").strip()
+                        if not _m_lbl:
+                            continue
+                        _sp_tags = _sp_item.setdefault("status_effects", [])
+                        _sp_dets = _sp_item.setdefault("status_details", [])
+                        if _m_lbl.lower() not in {str(x or "").strip().lower() for x in _sp_tags}:
+                            _sp_tags.append(_m_lbl)
+                            _sp_dets.append({
+                                "name": _m_lbl,
+                                "polarity": "mood",
+                                "duration": None,
+                                "duration_unit": "",
+                                "stacks": 1,
+                                "detail": "",
+                            })
     except (NameError, UnboundLocalError, ImportError):
         raise
     except Exception as _e_mood:
@@ -2845,7 +3376,7 @@ def _enrich_session_for_client_body(
     if _in_des_enrich and isinstance(_d_st_enrich, dict) and _d_st_enrich.get("phase") == "active":
         _phys_en = session.get("physical_state") if isinstance(session.get("physical_state"), dict) else {}
         _flow_en = _phys_en.get("intimacy_flow") if isinstance(_phys_en.get("intimacy_flow"), dict) else {}
-        session["desire_room_stage"] = str(_flow_en.get("stage") or "S2").strip().upper()
+        session["desire_room_stage"] = str(_flow_en.get("stage") or "S1").strip().upper()
         session["desire_tune"] = build_partner_tune_snapshot(
             int(session.get("id") or 0),
             list(_d_st_enrich.get("partner_npc_ids") or []),
@@ -2987,6 +3518,21 @@ def _enrich_session_for_client_body(
         lang=_bridge_lang,
     )
     session.update(_bridge_fields)
+    from mechanics.world.locations import get_notice_board_label, location_has_bounty_board
+    _nb_label, _nb_emoji = get_notice_board_label(scen_key_check)
+    _is_student_enr = bool((session.get("player_profile") or {}).get("is_student"))
+    if not _is_student_enr and any(tok in str(_nb_label or "").lower() for tok in ("campus", "school")):
+        _nb_label = "Field Contract Board"
+    session["has_bounty_board"] = bool(
+        location_has_bounty_board(
+            current_loc_check,
+            scen_key=scen_key_check,
+            session_id=sid_int,
+            node_id=str(session.get("current_node_id") or "").strip(),
+        )
+    )
+    session["notice_board_label"] = _nb_label
+    session["notice_board_emoji"] = _nb_emoji
     if _bridge_fields["campaign_end_goals_veiled"]:
         session["campaign_end_goals"] = []
         if "campaign_end_goals_json" in session:

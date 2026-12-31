@@ -2251,6 +2251,7 @@ def build_situation_ui_projection(
     alts_by_id = {str(a.get("alt_id") or ""): a for a in alts_list if a.get("alt_id")}
 
     hidden_statuses = {"hidden", "locked", "undiscovered", "superseded"}
+    seen_lead_keys: set[tuple[str, str]] = set()
     objectives_out: list[dict[str, Any]] = []
     for idx_obj, obj in enumerate(sg.get("objectives") or []):
         if not isinstance(obj, Mapping):
@@ -2299,9 +2300,15 @@ def build_situation_ui_projection(
                 or (anc_npc and any(cn.lower() in anc_npc.lower() for cn in culprit_names))
             ):
                 anc_npc = ""
+            clean_label = _scrub(str(anc.get("label") or ""))
+            dedupe_key = (clean_label.strip().lower(), (raw_loc or loc_disp).strip().lower())
+            if dedupe_key in seen_lead_keys and (dedupe_key[0] or dedupe_key[1]):
+                continue
+            if dedupe_key[0] or dedupe_key[1]:
+                seen_lead_keys.add(dedupe_key)
             lead_out: dict[str, Any] = {
                 "anchor_id": str(anc.get("anchor_id") or ""),
-                "label": _scrub(str(anc.get("label") or "")),
+                "label": clean_label,
                 "location": raw_loc,
                 "location_display": loc_disp,
                 "npc_name": _scrub(anc_npc) if anc_npc else "",

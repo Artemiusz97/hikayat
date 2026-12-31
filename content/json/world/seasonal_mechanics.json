@@ -1148,7 +1148,7 @@
       "kitchen",
       "cottage"
     ],
-    "festival_attire_cha_bonus": 1,
+    "festival_attire_impression_bonus": 1,
     "duo_umbrella_social_mood_bonus": 1,
     "duo_umbrella_rain_archetypes": [
       "light_rain",
@@ -3506,7 +3506,7 @@
           "zh": "厚实防风保暖羽绒大衣，无惧严寒与风雪。"
         },
         "stat_modifiers": {
-          "end": 1
+          "ice_res": 10
         },
         "store_category": "clothing",
         "is_giftable": true,
@@ -3541,7 +3541,8 @@
           "zh": "手感绵软的保暖针织围巾，防风又适合当作冬日礼物。"
         },
         "stat_modifiers": {
-          "cha": 1
+          "ice_res": 6,
+          "eva": 1
         },
         "store_category": "accessories",
         "is_giftable": true,
@@ -3735,7 +3736,8 @@
         "purpose_tags": [],
         "effect_tags": [],
         "stat_modifiers": {
-          "luk": 1
+          "crit": 3,
+          "eva": 1
         },
         "base_damage_mult": null,
         "base_dt": 0,
@@ -3878,7 +3880,7 @@
         "purpose_tags": [],
         "effect_tags": [],
         "stat_modifiers": {
-          "cha": 1
+          "eva": 1
         },
         "base_damage_mult": null,
         "base_dt": 0,
@@ -3929,7 +3931,7 @@
         "purpose_tags": [],
         "effect_tags": [],
         "stat_modifiers": {
-          "cha": 1
+          "eva": 2
         },
         "base_damage_mult": null,
         "base_dt": 0,
@@ -4034,7 +4036,7 @@
         "purpose_tags": [],
         "effect_tags": [],
         "stat_modifiers": {
-          "cha": 1
+          "eva": 2
         },
         "base_damage_mult": null,
         "base_dt": 0,
@@ -4144,7 +4146,6 @@
         "purpose_tags": [],
         "effect_tags": [],
         "stat_modifiers": {
-          "cha": 1,
           "eva": 2
         },
         "base_damage_mult": null,
@@ -4194,7 +4195,7 @@
         "purpose_tags": [],
         "effect_tags": [],
         "stat_modifiers": {
-          "cha": 1
+          "eva": 1
         },
         "base_damage_mult": null,
         "base_dt": 0,
@@ -4243,7 +4244,7 @@
         "purpose_tags": [],
         "effect_tags": [],
         "stat_modifiers": {
-          "cha": 2
+          "eva": 2
         },
         "base_damage_mult": null,
         "base_dt": 0,
@@ -4358,8 +4359,7 @@
         "purpose_tags": [],
         "effect_tags": [],
         "stat_modifiers": {
-          "atk": 5,
-          "cha": 1
+          "atk": 5
         },
         "multiplier": 1.2,
         "base_damage_mult": 1.2,
@@ -4410,7 +4410,7 @@
         "purpose_tags": [],
         "effect_tags": [],
         "stat_modifiers": {
-          "end": 1,
+          "max_hp": 15,
           "ice_res": 15
         },
         "base_damage_mult": null,
@@ -4458,8 +4458,8 @@
         "purpose_tags": [],
         "effect_tags": [],
         "stat_modifiers": {
-          "int": 1,
-          "luk": 1,
+          "matk": 4,
+          "crit": 2,
           "aether_res": 10
         },
         "base_damage_mult": null,
@@ -4510,7 +4510,7 @@
         "purpose_tags": [],
         "effect_tags": [],
         "stat_modifiers": {
-          "cha": 1
+          "eva": 1
         },
         "base_damage_mult": null,
         "base_dt": 0,
@@ -4562,7 +4562,7 @@
         "purpose_tags": [],
         "effect_tags": [],
         "stat_modifiers": {
-          "cha": 2
+          "eva": 2
         },
         "base_damage_mult": null,
         "base_dt": 0,

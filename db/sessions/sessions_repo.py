@@ -24,6 +24,7 @@ from .settings import (
     normalize_dialogue_mode,
     normalize_narration_style,
     normalize_narrative_pacing,
+    normalize_protagonist_voice,
 )
 
 
@@ -35,6 +36,7 @@ def create_session(host_user_id: int, mode: str = "solo", capacity: int = 1, ver
                     character_id: int = None, slot: int = 1,
                     schema_epoch: int = 2,
                     narrative_pacing: Optional[str] = None,
+                    protagonist_voice: str = "balanced",
                     show_enemy_hp: int = 1,
                     show_enemy_intent: int = 1,
                     show_social_meter: int = 0,
@@ -72,6 +74,7 @@ def create_session(host_user_id: int, mode: str = "solo", capacity: int = 1, ver
         eff_verbosity = normalize_narration_style(verbosity, allow_legacy_concise=True)
         eff_pacing = normalize_narrative_pacing(None, verbosity=verbosity)
     eff_dialogue = normalize_dialogue_mode(dialogue_mode)
+    eff_protagonist_voice = normalize_protagonist_voice(protagonist_voice)
     if isinstance(image_gen_enabled, bool):
         eff_img_gen = 1 if image_gen_enabled else 0
     elif isinstance(image_gen_enabled, str):
@@ -123,14 +126,14 @@ def create_session(host_user_id: int, mode: str = "solo", capacity: int = 1, ver
             """INSERT INTO sessions (status,
                                       choices_json, history_json,
                                       current_location, nearby_enemies_json, current_npcs_json,
-                                      verbosity, narrative_pacing, dialogue_mode, image_gen_enabled,
+                                      verbosity, narrative_pacing, dialogue_mode, protagonist_voice, image_gen_enabled,
                                       scenario, host_user_id, created_at, updated_at,
                                       show_percentages, show_enemy_hp, show_enemy_intent, show_social_meter,
                                       language, narration_language, character_id, slot, schema_epoch,
                                       season_length, calendar_state_json, world_seed)
-               VALUES ('active','[]','[]','','[]','[]',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+               VALUES ('active','[]','[]','','[]','[]',?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (eff_verbosity, eff_pacing,
-             eff_dialogue, eff_img_gen,
+             eff_dialogue, eff_protagonist_voice, eff_img_gen,
              scenario, host_user_id, time.time(), time.time(),
              1 if show_percentages else 0, 1 if show_enemy_hp else 0, 1 if show_enemy_intent else 0,
              1 if show_social_meter else 0,
@@ -190,6 +193,7 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
         raw_verb, allow_legacy_concise=(eff_pacing == "concise")
     )
     d["dialogue_mode"] = normalize_dialogue_mode(d.get("dialogue_mode"))
+    d["protagonist_voice"] = normalize_protagonist_voice(d.get("protagonist_voice"))
     d.setdefault("show_enemy_hp", 1)
     d.setdefault("show_enemy_intent", 1)
     d.setdefault("show_social_meter", 0)
@@ -325,7 +329,7 @@ def _hydrate_session_row(row: Any, conn: sqlite3.Connection, *, include_heavy_st
             "current_day", "current_minute", "consecutive_days_awake",
             "current_chapter", "campaign_end_goals_json",
             "nearby_enemies", "current_npcs", "party_npcs",
-            "verbosity", "narrative_pacing", "dialogue_mode",
+            "verbosity", "narrative_pacing", "dialogue_mode", "protagonist_voice",
             "image_gen_enabled",
             "scenario", "dialogue_partner", "dialogue_partners", "host_user_id",
             "created_at", "updated_at",
@@ -378,7 +382,7 @@ _SESSION_META_COLUMNS = (
     "current_chapter, campaign_end_goals_json, "
     "nearby_enemies_json, current_npcs_json, party_npcs_json, "
     "temporary_companions_json, "
-    "verbosity, narrative_pacing, dialogue_mode, "
+    "verbosity, narrative_pacing, dialogue_mode, protagonist_voice, "
     "image_gen_enabled, "
     "scenario, dialogue_partner, host_user_id, "
     "created_at, updated_at, extra_json, "
@@ -419,6 +423,7 @@ def _hydrate_session_meta_row(row: Any, conn: sqlite3.Connection, *, include_wor
         raw_verb, allow_legacy_concise=(eff_pacing == "concise")
     )
     d["dialogue_mode"] = normalize_dialogue_mode(d.get("dialogue_mode"))
+    d["protagonist_voice"] = normalize_protagonist_voice(d.get("protagonist_voice"))
     d.setdefault("show_enemy_hp", 1)
     d.setdefault("show_enemy_intent", 1)
     d.setdefault("show_social_meter", 0)
@@ -765,7 +770,17 @@ def save_session_scene(session_id: int, scene_title: str, narrative: str, choice
             if isinstance(physical_state, dict):
                 if "actors" in physical_state:
                     phys_dict_to_sync = physical_state
-                scene_meta = {k: v for k, v in physical_state.items() if k != "actors"}
+                existing_meta = None
+                if "actors" not in physical_state:
+                    row_pm = conn.execute("SELECT physical_state_json FROM sessions WHERE id=?", (session_id,)).fetchone()
+                    if row_pm and row_pm["physical_state_json"]:
+                        try:
+                            parsed_em = json.loads(row_pm["physical_state_json"])
+                            if isinstance(parsed_em, dict):
+                                existing_meta = parsed_em
+                        except Exception:
+                            existing_meta = None
+                scene_meta = extract_scene_meta_from_physical_state(physical_state, existing_scene_meta=existing_meta)
                 fields["physical_state_json"] = json.dumps(scene_meta, default=str)
             elif isinstance(physical_state, str):
                 try:
@@ -773,7 +788,20 @@ def save_session_scene(session_id: int, scene_title: str, narrative: str, choice
                     if isinstance(parsed_ps, dict):
                         if "actors" in parsed_ps:
                             phys_dict_to_sync = parsed_ps
-                        fields["physical_state_json"] = json.dumps({k: v for k, v in parsed_ps.items() if k != "actors"}, default=str)
+                        existing_meta = None
+                        if "actors" not in parsed_ps:
+                            row_pm = conn.execute("SELECT physical_state_json FROM sessions WHERE id=?", (session_id,)).fetchone()
+                            if row_pm and row_pm["physical_state_json"]:
+                                try:
+                                    parsed_em = json.loads(row_pm["physical_state_json"])
+                                    if isinstance(parsed_em, dict):
+                                        existing_meta = parsed_em
+                                except Exception:
+                                    existing_meta = None
+                        fields["physical_state_json"] = json.dumps(
+                            extract_scene_meta_from_physical_state(parsed_ps, existing_scene_meta=existing_meta),
+                            default=str,
+                        )
                     else:
                         fields["physical_state_json"] = physical_state
                 except Exception:
@@ -848,6 +876,8 @@ def update_session(session_id: int, **kwargs):
             kwargs["verbosity"] = normalize_narration_style(kwargs["verbosity"])
     if kwargs.get("dialogue_mode") is not None:
         kwargs["dialogue_mode"] = normalize_dialogue_mode(kwargs["dialogue_mode"])
+    if kwargs.get("protagonist_voice") is not None:
+        kwargs["protagonist_voice"] = normalize_protagonist_voice(kwargs["protagonist_voice"])
 
     column_aliases = {
         "history": "history_json",
@@ -920,14 +950,40 @@ def update_session(session_id: int, **kwargs):
                 if isinstance(v, dict):
                     if "actors" in v:
                         phys_update_to_sync = v
-                    v = json.dumps({pk: pv for pk, pv in v.items() if pk != "actors"}, default=_json_dataclass_default)
+                    existing_meta_u = None
+                    if "actors" not in v:
+                        row_em_u = conn.execute("SELECT physical_state_json FROM sessions WHERE id=?", (session_id,)).fetchone()
+                        if row_em_u and row_em_u["physical_state_json"]:
+                            try:
+                                parsed_em_u = json.loads(row_em_u["physical_state_json"])
+                                if isinstance(parsed_em_u, dict):
+                                    existing_meta_u = parsed_em_u
+                            except Exception:
+                                existing_meta_u = None
+                    v = json.dumps(
+                        extract_scene_meta_from_physical_state(v, existing_scene_meta=existing_meta_u),
+                        default=_json_dataclass_default,
+                    )
                 elif isinstance(v, str):
                     try:
                         parsed_pv = json.loads(v)
                         if isinstance(parsed_pv, dict):
                             if "actors" in parsed_pv:
                                 phys_update_to_sync = parsed_pv
-                            v = json.dumps({pk: pv for pk, pv in parsed_pv.items() if pk != "actors"}, default=_json_dataclass_default)
+                            existing_meta_u = None
+                            if "actors" not in parsed_pv:
+                                row_em_u = conn.execute("SELECT physical_state_json FROM sessions WHERE id=?", (session_id,)).fetchone()
+                                if row_em_u and row_em_u["physical_state_json"]:
+                                    try:
+                                        parsed_em_u = json.loads(row_em_u["physical_state_json"])
+                                        if isinstance(parsed_em_u, dict):
+                                            existing_meta_u = parsed_em_u
+                                    except Exception:
+                                        existing_meta_u = None
+                            v = json.dumps(
+                                extract_scene_meta_from_physical_state(parsed_pv, existing_scene_meta=existing_meta_u),
+                                default=_json_dataclass_default,
+                            )
                     except Exception:
                         pass
             elif col == "season_length":
@@ -1270,6 +1326,52 @@ def get_session_physical_state(session_id: int) -> dict:
         return ps.materialize_session_physical_state(session_id, conn=conn)
 
 
+def extract_scene_meta_from_physical_state(
+    physical_state: Any,
+    *,
+    existing_scene_meta: Optional[dict] = None,
+) -> dict:
+    """Build normalized scene-level metadata JSON dict from a physical_state dict (never stores `'actors'`).
+
+    When `'actors'` is present, extracts non-empty `current_action` entries into `actor_actions`
+    (dropping stale actions for removed actors). When `'actors'` is absent (partial metadata update),
+    merges onto `existing_scene_meta` so `actor_actions` and omitted scene keys are preserved.
+    """
+    if not isinstance(physical_state, dict):
+        return dict(existing_scene_meta) if isinstance(existing_scene_meta, dict) else {}
+    has_actors = "actors" in physical_state and isinstance(physical_state.get("actors"), dict)
+    if has_actors:
+        import mechanics.characters.physical_state as ps_mod
+        scene_meta = {k: v for k, v in physical_state.items() if k != "actors"}
+        actor_actions = {
+            ps_mod.canonical_actor_key(ak): str(av["current_action"]).strip()[:100]
+            for ak, av in (physical_state.get("actors") or {}).items()
+            if isinstance(av, dict) and str(av.get("current_action") or "").strip()
+        }
+        if actor_actions:
+            scene_meta["actor_actions"] = actor_actions
+        else:
+            scene_meta.pop("actor_actions", None)
+        return scene_meta
+    merged = dict(existing_scene_meta) if isinstance(existing_scene_meta, dict) else {}
+    for k, v in physical_state.items():
+        if k != "actors":
+            merged[k] = v
+    return merged
+
+
+def _read_existing_scene_meta(conn, session_id: int) -> dict:
+    row = conn.execute("SELECT physical_state_json FROM sessions WHERE id=?", (session_id,)).fetchone()
+    if row and row["physical_state_json"]:
+        try:
+            parsed = json.loads(row["physical_state_json"])
+            if isinstance(parsed, dict):
+                return parsed
+        except Exception:
+            return {}
+    return {}
+
+
 def update_session_physical_state(
     session_id: int,
     physical_state: dict,
@@ -1295,7 +1397,15 @@ def update_session_physical_state(
                         preloaded_garments=preloaded_garments,
                     )
                 )
-            scene_meta = {k: v for k, v in physical_state.items() if k != "actors"}
+            existing_meta_ps = (
+                None
+                if ("actors" in physical_state and isinstance(physical_state.get("actors"), dict))
+                else _read_existing_scene_meta(conn, session_id)
+            )
+            scene_meta = extract_scene_meta_from_physical_state(
+                physical_state,
+                existing_scene_meta=existing_meta_ps,
+            )
             scene_json = json.dumps(scene_meta)
             conn.execute(
                 "UPDATE sessions SET physical_state_json=?, updated_at=? WHERE id=? AND COALESCE(physical_state_json, '') != ?",
@@ -1857,6 +1967,7 @@ def reset_session_for_opening_retry(session_id: int, user_id: int = 0) -> None:
         extra_dict.pop("leyline_unlocked_turn", None)
         extra_dict.pop("leyline_unlock_reason", None)
         extra_dict.pop("prompt_epoch", None)
+        extra_dict.pop("last_overhear_turn", None)
         extra_dict.pop("resonance_scan_until_minute", None)
         if isinstance(prop_grants, list) and prop_grants:
             deleted_targets: set[tuple[int, str]] = set()
@@ -2279,6 +2390,28 @@ def rollback_session_normalized_state_after_turn(
                     pass
         if rev_ch is not None and rev_ch >= 1:
             conn.execute("UPDATE sessions SET current_chapter = ? WHERE id = ?", (rev_ch, session_id))
+
+        oh_ex_row = conn.execute(
+            "SELECT extra_json FROM sessions WHERE id = ?",
+            (session_id,),
+        ).fetchone()
+        if oh_ex_row and oh_ex_row["extra_json"]:
+            try:
+                oh_ex = json.loads(oh_ex_row["extra_json"])
+            except Exception:
+                oh_ex = None
+            if isinstance(oh_ex, dict) and "last_overhear_turn" in oh_ex:
+                try:
+                    last_oh_t = int(oh_ex["last_overhear_turn"])
+                except (TypeError, ValueError):
+                    last_oh_t = t_num + 1
+                if last_oh_t > t_num:
+                    oh_ex.pop("last_overhear_turn", None)
+                    conn.execute(
+                        "UPDATE sessions SET extra_json = ? WHERE id = ?",
+                        (json.dumps(oh_ex, default=str), session_id),
+                    )
+                    uow_cache_set(("session_extra_dict", int(session_id)), oh_ex, conn=conn, copy_value=True)
         c_rows = conn.execute("SELECT * FROM contacts WHERE session_id = ?", (session_id,)).fetchall()
         for cr in c_rows:
             cd_item = dict(cr)

@@ -55,6 +55,8 @@ const SettingsInterfaceTab = ({
     setAmbientSceneBackdrop,
     weatherAmbientParticles,
     setWeatherAmbientParticles,
+    reducedEffects,
+    setReducedEffects,
     rollRevealAnimation,
     setRollRevealAnimation,
     proseEntityLinks,
@@ -134,7 +136,7 @@ const SettingsInterfaceTab = ({
                       if (acrylicMode === 'solid') setAcrylicMode('full');
                       setAcrylicOpacity(DEFAULT_ACRYLIC_OPACITY);
                     }}
-                    className="text-[10px] font-semibold px-2 py-0.5 rounded-md border border-fantasy-border/50 text-gray-300 hover:text-fantasy-accent hover:border-fantasy-accent/50 transition-colors"
+                    className="text-[11px] font-semibold px-2 py-0.5 rounded-md border border-fantasy-border/50 text-gray-300 hover:text-fantasy-accent hover:border-fantasy-accent/50 transition-colors"
                   >
                     {t('settings.reset_default', 'Reset')}
                   </button>
@@ -158,7 +160,7 @@ const SettingsInterfaceTab = ({
               }}
               className="w-full h-1.5 rounded-full bg-gray-500/25 accent-fantasy-accent cursor-pointer"
             />
-            <div className="grid grid-cols-3 items-center text-[10px] text-gray-400 font-medium">
+            <div className="grid grid-cols-3 items-center text-[11px] text-gray-300 font-medium">
               <span className="text-left">{t('settings.acrylic_transparent', 'Transparent')}</span>
               <span className="text-center">{t('settings.text_size_default', 'Default')}</span>
               <span className="text-right">{t('settings.acrylic_solid', 'Solid')}</span>
@@ -183,7 +185,7 @@ const SettingsInterfaceTab = ({
                 <button
                   type="button"
                   onClick={() => setTextScale(DEFAULT_TEXT_SCALE)}
-                  className="text-[10px] font-semibold px-2 py-0.5 rounded-md border border-fantasy-border/50 text-gray-300 hover:text-fantasy-accent hover:border-fantasy-accent/50 transition-colors"
+                  className="text-[11px] font-semibold px-2 py-0.5 rounded-md border border-fantasy-border/50 text-gray-300 hover:text-fantasy-accent hover:border-fantasy-accent/50 transition-colors"
                 >
                   {t('settings.reset_default', 'Reset')}
                 </button>
@@ -203,7 +205,7 @@ const SettingsInterfaceTab = ({
             onChange={(e) => setTextScale(Number(e.target.value))}
             className="w-full h-1.5 rounded-full bg-gray-500/25 accent-fantasy-accent cursor-pointer"
           />
-          <div className="grid grid-cols-3 items-center text-[10px] text-gray-400 font-medium">
+          <div className="grid grid-cols-3 items-center text-[11px] text-gray-300 font-medium">
             <span className="text-left">{t('settings.text_size_smaller', 'Smaller')}</span>
             <span className="text-center">{t('settings.text_size_default', 'Default')}</span>
             <span className="text-right">{t('settings.text_size_larger', 'Larger')}</span>
@@ -283,6 +285,29 @@ const SettingsInterfaceTab = ({
           />
         </div>
 
+        {/* Reduced Effects Toggle */}
+        <div className="flex items-center justify-between gap-4 pt-1">
+          <div className="min-w-0">
+            <span className="text-xs font-semibold text-gray-200 block">
+              {t('settings.reduced_effects_title', 'Reduced Effects')}
+            </span>
+            <span className="text-[11px] text-gray-300 block">
+              {t(
+                'settings.reduced_effects_desc',
+                'Disable frosted-glass blur, particle overlays, and UI animations for smoother performance or lower motion.'
+              )}
+            </span>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={reducedEffects}
+            aria-label={t('settings.reduced_effects_title', 'Reduced Effects')}
+            onClick={() => setReducedEffects(!reducedEffects)}
+            className={`hk-toggle ${reducedEffects ? 'is-on' : ''}`}
+          />
+        </div>
+
         {/* Roll Reveal Sweep Animation Toggle */}
         <div className="flex items-center justify-between gap-4 pt-2 border-t border-fantasy-border/25">
           <div className="min-w-0">
@@ -355,7 +380,7 @@ const SettingsInterfaceTab = ({
                   setUiFont(THEME_DEFAULT_FONT_ID);
                   setNarrationFont(THEME_DEFAULT_FONT_ID);
                 }}
-                className="text-[10px] font-semibold px-2.5 py-1 rounded-lg border border-fantasy-border/50 text-gray-300 hover:text-fantasy-accent hover:border-fantasy-accent/50 transition-colors"
+                className="text-[11px] font-semibold px-2.5 py-1 rounded-lg border border-fantasy-border/50 text-gray-300 hover:text-fantasy-accent hover:border-fantasy-accent/50 transition-colors"
               >
                 {t('settings.reset_default', 'Reset')}
               </button>
@@ -471,7 +496,7 @@ const SettingsInterfaceTab = ({
             className="p-3 rounded-xl border border-fantasy-border/40 bg-black/25 space-y-1 min-w-0"
             style={{ fontFamily: uiResolved.stack || 'var(--font-sans)' }}
           >
-            <div className="text-[10px] font-semibold uppercase tracking-wider text-fantasy-accent">
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-fantasy-accent">
               {t('settings.font_preview_ui', 'Interface Preview')}
             </div>
             <div className="text-xs text-gray-100 font-semibold">
@@ -494,7 +519,7 @@ const SettingsInterfaceTab = ({
             }}
           >
             <div
-              className="text-[10px] font-semibold uppercase tracking-wider text-fantasy-accent"
+              className="text-[11px] font-semibold uppercase tracking-wider text-fantasy-accent"
               style={{ fontFamily: uiResolved.stack || 'var(--font-sans)' }}
             >
               {t('settings.font_preview_narration', 'Narration Preview')}

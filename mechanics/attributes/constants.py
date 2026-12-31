@@ -45,7 +45,7 @@ XP_REWARDS: dict[str, int] = {
 ROLE_VITAL_SCALARS: dict[str, tuple[float, float]] = {
     "player": (1.00, 1.00),
     "companion": (0.85, 0.85),
-    "civilian": (0.50, 0.00),
+    "civilian": (1.00, 0.00),
     "minion": (0.55, 0.45),
     "standard": (0.95, 0.75),
     "special_agent": (1.10, 1.00),

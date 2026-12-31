@@ -47,6 +47,7 @@ const CaseboardTab = ({
   clueBId,
   setClueBId,
   onSynthesizeDeduction,
+  onOpenWorldMap = null,
   busyAction,
   t,
 }) => {
@@ -67,7 +68,7 @@ const CaseboardTab = ({
           <div className="flex flex-wrap items-center justify-between gap-2">
             {suspects.length > 0 ? (
               <div className="flex items-center gap-1.5 min-w-0">
-                <span className="text-[10.5px] font-bold uppercase tracking-wider text-gray-400">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-gray-300">
                   {t('quests.filter_suspect', 'Filter Suspect:')}
                 </span>
                 <select
@@ -134,7 +135,7 @@ const CaseboardTab = ({
               <Zap size={13} className="text-amber-400 shrink-0" />
               <span>{t('quests.deduction_synthesizer', 'Deduction Synthesizer (+50 XP)')}</span>
             </span>
-            <span className="text-[10.5px] font-mono text-gray-400 shrink-0">
+            <span className="text-[11px] font-mono text-gray-300 shrink-0">
               {canPairTwo ? t('quests.pair_leads', 'Pair 2 Leads') : t('quests.single_lead', 'Single Lead')}
             </span>
           </div>
@@ -188,7 +189,7 @@ const CaseboardTab = ({
             className={`w-full py-1.5 px-3 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 border transition-all ${
               clueAId
                 ? 'bg-purple-600/30 hover:bg-purple-600/45 text-purple-200 border-purple-500/60'
-                : 'bg-black/40 text-gray-500 border-neutral-800 cursor-not-allowed'
+                : 'bg-black/40 text-gray-300 border-neutral-800 cursor-not-allowed'
             }`}
           >
             <Sparkles size={12} />
@@ -233,21 +234,21 @@ const CaseboardTab = ({
               >
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-1.5 flex-wrap">
-                    <span className={`text-[9.5px] px-1.5 py-0.5 rounded border font-bold uppercase ${cat.color}`}>
+                    <span className={`text-[11px] px-1.5 py-0.5 rounded border font-bold uppercase ${cat.color}`}>
                       {cat.icon} {t(`quests.clue_types.${catKey}`, cat.label)}
                     </span>
                     {isObj && c.clue_tier === 'key_clue' && (
-                      <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-amber-950/70 text-amber-300 border border-amber-600/50 font-bold uppercase">
+                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-amber-950/70 text-amber-200 border border-amber-600/50 font-bold uppercase">
                         🔑 {t('quests.clue_tier_key', 'Key Clue')}
                       </span>
                     )}
                     {isObj && c.clue_tier === 'corroborating' && c.category !== 'deduction' && (
-                      <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-cyan-950/70 text-cyan-300 border border-cyan-600/50 font-bold uppercase">
+                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-cyan-950/70 text-cyan-200 border border-cyan-600/50 font-bold uppercase">
                         🧩 {t('quests.clue_tier_corroborating', 'Corroborating')}
                       </span>
                     )}
                     {isVerified && (
-                      <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-600/50 font-bold uppercase">
+                      <span className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-950/80 text-emerald-200 border border-emerald-600/50 font-bold uppercase">
                         ✓ {t('quests.verified_badge', 'Verified')}
                       </span>
                     )}
@@ -267,10 +268,10 @@ const CaseboardTab = ({
                             setShowSynthesizer(true);
                           }
                         }}
-                        className={`text-[10px] px-1.5 py-0.5 rounded font-mono border ${
+                        className={`text-[11px] px-1.5 py-0.5 rounded font-mono border ${
                           String(clueAId) === String(c.id)
                             ? 'bg-purple-600 text-white border-purple-400'
-                            : 'bg-black/60 text-gray-300 border-fantasy-border hover:text-white'
+                            : 'bg-black/60 text-gray-200 border-fantasy-border hover:text-white'
                         }`}
                       >
                         {t('quests.lead_a', 'Lead A')}
@@ -288,10 +289,10 @@ const CaseboardTab = ({
                               setShowSynthesizer(true);
                             }
                           }}
-                          className={`text-[10px] px-1.5 py-0.5 rounded font-mono border ${
+                          className={`text-[11px] px-1.5 py-0.5 rounded font-mono border ${
                             String(clueBId) === String(c.id)
                               ? 'bg-purple-600 text-white border-purple-400'
-                              : 'bg-black/60 text-gray-300 border-fantasy-border hover:text-white'
+                              : 'bg-black/60 text-gray-200 border-fantasy-border hover:text-white'
                           }`}
                         >
                           {t('quests.lead_b', 'Lead B')}
@@ -305,21 +306,33 @@ const CaseboardTab = ({
                 <p className="text-[12px] text-gray-200 leading-[1.45] hk-quest-prose">{cleanProseLocations(body)}</p>
 
                 {isObj && (c.linked_npc || c.source_location) && (
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1.5 text-[11px] text-gray-400 border-t border-white/[0.06]">
-                    {c.linked_npc && (
-                      <span className="inline-flex items-center gap-1 text-amber-300">
-                        <User size={11} className="shrink-0" />
-                        <span>
-                          {String(t('quests.suspect', 'Suspect:')).replace(/^👤\s*/, '')}{' '}
-                          <strong>{c.linked_npc}</strong>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1.5 text-[11px] text-gray-300 border-t border-white/[0.06]">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
+                      {c.linked_npc && (
+                        <span className="inline-flex items-center gap-1 text-amber-200">
+                          <User size={11} className="shrink-0" aria-hidden="true" />
+                          <span>
+                            {String(t('quests.suspect', 'Suspect:')).replace(/^👤\s*/, '')}{' '}
+                            <strong>{c.linked_npc}</strong>
+                          </span>
                         </span>
-                      </span>
-                    )}
-                    {c.source_location && (
-                      <span className="inline-flex items-center gap-1 text-gray-300 break-words">
-                        <MapPin size={11} className="text-amber-400 shrink-0" />
-                        <span>{formatCleanLocation(c.source_location)}</span>
-                      </span>
+                      )}
+                      {c.source_location && (
+                        <span className="inline-flex items-center gap-1 text-gray-200 break-words">
+                          <MapPin size={11} className="text-amber-300 shrink-0" aria-hidden="true" />
+                          <span>{formatCleanLocation(c.source_location)}</span>
+                        </span>
+                      )}
+                    </div>
+                    {c.source_location && c.source_location !== 'Hidden Lair' && onOpenWorldMap && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenWorldMap(c.source_location)}
+                        title={t('quests.view_on_atlas', 'View on World Atlas')}
+                        className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-500/50 text-[11px] font-bold shrink-0 transition-colors cursor-pointer"
+                      >
+                        {t('quests.locate_btn', 'Map')}
+                      </button>
                     )}
                   </div>
                 )}

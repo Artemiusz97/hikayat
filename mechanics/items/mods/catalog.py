@@ -867,7 +867,7 @@ MOD_CATALOG: dict[str, dict[str, Any]] = {
         frozenset({"armor"}),
         _FAM_NONE,
         450,
-        {"str": 1, "carry_bonus": 4, "noise_delta": 4},
+        {"carry_bonus": 6, "knockdown_res": 15, "noise_delta": 4},
     ),
     "biometric_auto_injector": _mod(
         "biometric_auto_injector",
@@ -922,7 +922,7 @@ MOD_CATALOG: dict[str, dict[str, Any]] = {
         frozenset({"head", "face"}),
         _FAM_NONE,
         230,
-        {"acc": 6, "per": 1},
+        {"acc": 8, "first_strike_crit": 6},
     ),
     "auto_polarizing_visor": _mod(
         "auto_polarizing_visor",

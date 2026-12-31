@@ -861,6 +861,13 @@ def _collect_archetype_items(
         items.extend(_build_venue_consumable_stock(merchant_type, scen_key=scen_key, party_level=eff_level, location=location, is_nsfw=allow_nsfw, is_child_player=is_child, priv_bonus=priv_bonus, restock_day=restock_day, rng=rng_obj, expanded=(commerce_tier != "local")))
         if merchant_type == "convenience_merchant":
             items.append({"name": "Clear Vinyl Umbrella", "item_type": "Item", "description": "Sturdy transparent umbrella racked beside the konbini entrance.", "price": 15, "quantity": 4, "tier": 3, "tags": ["umbrella_passive", "rainproof"]})
+            if scenario_data.is_anomalous_incursions_scenario(scen_key) or scenario_data.is_anomalous_high_school_scenario(scen_key):
+                items.extend([
+                    {"name": "Fried Tofu (Inari)", "item_type": "Consumable", "description": "Sweet simmered aburaage pockets prized by shrine fox spirits.", "price": 18, "quantity": 4, "tier": 3, "tags": ["fried_tofu", "offering"]},
+                    {"name": "Prime Beef Jerky", "item_type": "Consumable", "description": "Savory dried beef strips suitable as a hound-pact offering.", "price": 24, "quantity": 3, "tier": 3, "tags": ["meat", "offering"]},
+                    {"name": "Glass Marbles", "item_type": "Item", "description": "A rattling net pouch of translucent blue marbles.", "price": 12, "quantity": 3, "tier": 3, "tags": ["marble", "offering"]},
+                    {"name": "Mineral Bath Salts", "item_type": "Item", "description": "Scented cedar-and-sulfur bath salts sealed in foil.", "price": 22, "quantity": 3, "tier": 3, "tags": ["bath", "salt", "offering"]},
+                ])
         elif merchant_type == "school_merchant":
             items.append({"name": "Campus Co-op Notebook Set", "item_type": "Item", "description": "Crisp grid-lined notebooks stamped with the academy crest.", "price": 15, "quantity": 5, "tier": 3})
             items.append({"name": "Spare Silk Uniform Ribbon & Tie", "item_type": "Accessory", "slot": "Accessory 1", "description": "Freshly pressed replacement academy neckwear.", "price": 35, "quantity": 3, "tier": 3})
@@ -873,6 +880,13 @@ def _collect_archetype_items(
             items.append({"name": "Forged Corridor Hall Pass", "item_type": "Item", "description": "Uncannily convincing stamped hall pass tucked inside a folded sleeve.", "price": 32, "quantity": 2, "tier": 2})
         elif merchant_type == "night_market_merchant":
             items.append({"name": "Hand-Painted Lantern Hairpin", "item_type": "Accessory", "slot": "Accessory 1", "description": "Artisanal bazaar hairpin enameled with warm festival motifs.", "price": 95, "quantity": 2, "tier": 2})
+            if scenario_data.is_anomalous_incursions_scenario(scen_key) or scenario_data.is_anomalous_high_school_scenario(scen_key):
+                items.extend([
+                    {"name": "White Incense Bundle", "item_type": "Item", "description": "Pale consecrated incense sticks favored by shrine spirits.", "price": 20, "quantity": 5, "tier": 3, "tags": ["incense", "offering"]},
+                    {"name": "Pulut Kuning Offering", "item_type": "Consumable", "description": "Turmeric glutinous rice paired with a boiled egg for traditional acacak rites.", "price": 28, "quantity": 3, "tier": 3, "tags": ["pulut", "rice", "egg", "offering"]},
+                    {"name": "Cold-Iron Oil", "item_type": "Item", "description": "Fragrant kemboja-infused oil for maintaining iron wards and seals.", "price": 25, "quantity": 3, "tier": 3, "tags": ["oil", "iron", "offering"]},
+                    {"name": "Salted Rye Bread", "item_type": "Consumable", "description": "Coarse dark rye dusted with sea salt for forest-spirit tribute.", "price": 16, "quantity": 4, "tier": 3, "tags": ["bread", "salt", "offering"]},
+                ])
         items.extend(get_themed_gifts(scen_key, allow_nsfw=allow_nsfw, is_child=is_child, max_tier=3)[:3])
     elif merchant_type == "general_merchant":
         slots = ("Outer Top", "Inner Top", "Bottom", "Shoes", "Accessory 1", "Gloves", "Head") if non_combat else ("Main Weapon", "Off-Hand Weapon", "Armor", "Shield", "Outer Top", "Inner Top", "Shoes", "Head", "Face", "Accessory 1")

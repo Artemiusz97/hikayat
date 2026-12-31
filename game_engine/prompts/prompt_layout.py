@@ -31,11 +31,11 @@ TURN_OUTPUT_RULES = """TURN OUTPUT REQUIREMENTS:
 - PRE-TURN MECHANICAL AUTHORITY: HP, MP, Gold, Inventory, Relationship Affinity, Location, and Quest Stage updates are already resolved in `[PRE-TURN ...]` directives—narrate them faithfully without inventing contradictions.
 - ITEM POSSESSION GROUNDING: NPC personal items/food/drinks remain NPC property unless explicitly handed over. In `@@CHOICES`, NEVER generate choices offering, giving, or sharing an item ('your [item]') unless explicitly in the player's carried inventory.
 - `@@META`:
-  * `pose:`: optional cosmetic `posture`, `holding`, and (for physically present actors only) `anchor_prop` (`[slug]` or spot) and `proximity` (`across_room|conversational_distance|side_by_side|personal_space`).
+  * `pose:`: emit for both the protagonist and active present NPCs when posture or action shifts — optional cosmetic `posture`, `holding`, `action=<brief concrete physical action, e.g. 'tracing collarbone', 'checking padlock' — never stage names like 'Foreplay' or 'Intercourse'>`, and (for physically present actors only) `anchor_prop` (`[slug]` or spot) and `proximity` (`across_room|conversational_distance|side_by_side|personal_space`).
   * `memory:`: 1-sentence notable personal fact/promise for a present NPC, else omit or `none`.
   * `cast:`: `arrive|depart|engage | Exact Name | male|female | short descriptor | reason`. CAST CONTRACT: Only `PRESENT CHARACTERS IN IMMEDIATE SCENE` in STAGE PLAN are physically present—never depict un-staged/invented named actors without a validated `cast: arrive` event.
 - PROTAGONIST TITLE EXCLUSIVITY: Refer to the protagonist only as "you" or by name (never their class/role title), and never apply the protagonist's class/role title to an NPC.
-- NO PHANTOM COMBAT WHEN NEARBY_ENEMIES IS EMPTY: When `nearby_enemies` is empty (`None`), do NOT narrate active combat or lunging monsters unless `[ANOMALOUS CONTAINMENT OUTCOME DIRECTIVE]` or `[STAGE DIRECTION]` explicitly starts combat this turn."""
+- NO PHANTOM COMBAT WHEN NEARBY_ENEMIES IS EMPTY: When `nearby_enemies` is empty (`None`), do NOT narrate active combat or lunging monsters unless a `[STAGE DIRECTION]` explicitly starts combat this turn."""
 
 NARRATIVE_CHOICE_CRAFT_RULES = """CHOICE CRAFT RULES (`@@CHOICES`):
 - Ground 4–5 distinct choices in open exploration (focused reactive choices in active dialogue) strictly in the immediate room, present NPCs, and current scene state; NEVER copy Sub-Quest or Campaign End Goal titles.
@@ -66,7 +66,7 @@ NARRATIVE_TURN_MODE_RULES = f"""CORE ATTRIBUTES: STR (might), PER (senses/ranged
 TURN NARRATION RULES:
 - **Checks, Fail-Forward & Ticking Clocks:** Narrate pre-rolled check tiers (`Critical Success`/`Success`/`Failure`/`Critical Failure`) faithfully. FAIL-FORWARD: on `Failure`, advance via (1) Complication/Escalation, (2) Success at a Cost (social/narrative friction in non-combat; physical danger in combat/hazards), or (3) Tactical Shift—never static dead-ends; on `Critical Failure`, narrate a dramatic setback/ambush/trap. Countdown threats breach by Turn 3—never stall "seconds away"; quests never lock to one room.
 - **Naming & Accompanied Travel:** Reuse exact `KNOWN WORLD`/roster names (preserving cultural name order & faction titles—never invent aliases like "The President"). Name any NPC interacted with; keep crowds unnamed; name accompanied traveling partners on arrival without bystanders crowding them out.
-- **Anatomy, Age & Disclosure:** Match beastfolk dyed hair vs. natural coat/scales; respect Commando/Bra-less states (zero phantom underwear or unrevealed hidden traits before disclosure/undressing). `age_group` (`child|teen|young_adult|adult|middle_aged|elder`, default `young_adult` outside school; apparent stage for long-lived races) is immutable: non-`child` tiers (incl. `teen`) are canonically 18+; `child` characters stay strictly platonic with zero sexualization. Answer romance/virginity inquiries truthfully (zero fake exes for virgins) aligned to protagonist gender; voice concrete details on successful profile checks.
+- **Age & Identity Safety:** `age_group` (`child|teen|young_adult|adult|middle_aged|elder`, default `young_adult` outside school; apparent stage for long-lived races) is immutable: non-`child` tiers (incl. `teen`) are canonically 18+; `child` characters stay strictly platonic with zero sexualization.
 - **Dialogue Placement & Anti-Cliché:** {_TURN_DIALOGUE_PLACEMENT_CLAUSE} Give characters distinct voices/anecdotes; BAN sycophancy ("You're different from the others", "It's... refreshing", "mask slipping") and ungrounded stutters ("I-I...", "w-what...").
 - **Caseboard, Hierarchy & Story Brief:** Offer `[REVEAL EVIDENCE]`/`[CONFRONT]` in `@@CHOICES` for verified suspects in `INVESTIGATION EVIDENCE CASEBOARD`. Honor `[ROOM HIERARCHY & PROTOCOL]` and `[DIALOGUE HIERARCHY DIRECTIVE]` (titles + `Sie`/`Pan`/`Pani`/`Tuanku`/`Patik`/`您`) inside NPC quotes while `reverse_superior` narrator prose keeps `"you"`. Ignore `[GM STORY BRIEF]` in intimacy, Desire Room, or Combat Sim."""
 
@@ -498,32 +498,59 @@ def build_anomalous_resonance_directive(session: dict) -> str:
         return ""
     return (
         "AWAKENED RESONANCE & ELEMENTAL LOCK GROUNDING:\n"
-        "- Every Awakened Special Agent (including the protagonist) has a permanently locked Attribute, Combat Archetype, and Ability Medium listed in `[Awakened Resonance: ...]` on their Character Sheet.\n"
+        "- Every Awakened individual (including the protagonist) has a permanently locked Attribute, Combat Archetype, and Ability Medium listed in `[Awakened Resonance: ...]` on their Character Sheet.\n"
         "- Freeform actions aligned with a character's locked Attribute and Medium manifest naturally with sensory flavor and circumstantial synergy.\n"
         "- If the protagonist attempts a freeform anomalous power outside their locked Attribute or Medium (unless channelled through an explicitly equipped Relic), narrate the attempt fizzling—it must fizzle or fail to resonate in-universe.\n"
-        "- Awakened agents may also bear additive zero-MP Entity Contracts (`[Entity Contracts — ...]`); weave their subtle physical Contract Tells naturally into sensory prose, and when a Pact invocation or toll occurs, portray the atmospheric anomalous manifestation without quoting raw HP, Credits, percentages, or DC numbers.\n"
-        "- Mundane Civilians possess zero mana or resonance abilities. Never leak raw stat numbers, Pip counts, Stability percentages, or bracketed internal tags into narrative prose."
+        "- Awakened individuals may also bear additive zero-MP Entity Contracts (`[Entity Contracts — ...]`); weave their subtle physical Contract Tells naturally into sensory prose, and when a Pact invocation or toll occurs, portray the atmospheric anomalous manifestation without quoting raw HP, Credits, percentages, or DC numbers.\n"
+        "- An `[ANOMALOUS CONTAINMENT OUTCOME DIRECTIVE]` may explicitly initiate combat even when `nearby_enemies` starts empty.\n"
+        "- Awakened individuals are rare people granted innate Resonance abilities who can fight anomalies—they may be agency operatives, independent freelancers, ordinary civilians, or criminals.\n"
+        "- Unawakened individuals are ordinary people with no innate mana or Resonance abilities (0 MP); mundane weapons struggle against anomalies and cannot harm incorporeal entities unless they wield anomalous gear, and anomalies inflict heavier wounds on them. Never leak raw stat numbers, Pip counts, Stability percentages, or bracketed internal tags into narrative prose."
     )
 
 def build_scenario_genre_zone_rules(session: dict, kind: Kind = "turn") -> str:
-    """Z1: scope genre archetypes, peer boundaries, and mature climax pacing to the active scenario."""
+    """Z1: scope genre archetypes, anatomy/undergarment rules, peer boundaries, and mature climax pacing to the active scenario."""
     from content import scenario_data
     scen = session.get("scenario")
+    scen_low = str(scen or "").strip().lower()
     tags = {str(t).lower() for t in (scenario_data.get_scenario_tags(scen) or [])}
     choices_ref = "`choices`" if kind == "opening" else "`@@CHOICES`"
     rules: list[str] = []
 
+    if (
+        (tags & {"furry", "beastfolk", "anthro"})
+        or "furry" in scen_low
+        or "beastfolk" in scen_low
+    ):
+        rules.append("BEASTFOLK COAT & HAIR: Match beastfolk dyed hair vs. natural coat/scales.")
     if scenario_data.is_high_school_scenario(scen) or not scenario_data.is_combat_enabled(scen):
         rules.append(
             "SOCIAL CONTACT FREEDOM: Any named sapient character (students, faculty, staff, clerks, family, townspeople) "
             "may become a Contact and build affinity. Non-`child` characters are canonically 18+; `child` characters remain strictly platonic."
         )
+    if (
+        scenario_data.is_anomalous_high_school_scenario(scen)
+        and not scenario_data.is_anomalous_incursions_scenario(scen)
+    ):
+        rules.append(
+            "ANOMALOUS COMBAT INITIATION: An `[ANOMALOUS CONTAINMENT OUTCOME DIRECTIVE]` may explicitly initiate combat even when `nearby_enemies` starts empty."
+        )
     if scenario_data.is_nsfw_scenario(scen):
+        rules.append(
+            "UNDERWEAR & DISCLOSURE CONTINUITY: Respect Commando/Bra-less states (zero phantom underwear or unrevealed hidden traits before disclosure/undressing)."
+        )
         rules.append(
             "MATURE SCENE & PLAYER CLIMAX PRIMACY: Match intimacy pacing, character dynamic (`intimate_demeanor` / `intimate_dynamic`), "
             "and canonical undergarment state faithfully; avoid generic stuttering clichés. During active intercourse/intimacy, an NPC partner's climax "
             "is a mid-scene peak that intensifies the act and NEVER ends the encounter or triggers post-coital collapse/aftercare until the PLAYER climaxes "
             f"or explicitly withdraws; keep active continuation options (`END`/`STR`/`AGI`/`CHA`) plus at most one `NONE | 0` gentle pause/withdraw option in {choices_ref}."
+        )
+    if (
+        scenario_data.is_nsfw_scenario(scen)
+        or scenario_data.is_high_school_scenario(scen)
+        or "slice_of_life" in scen_low
+    ):
+        rules.append(
+            "ROMANCE & PROFILE TRUTH: Answer romance/virginity inquiries truthfully (zero fake exes for virgins) aligned to protagonist gender; voice concrete details on successful profile checks."
         )
     if "space" in tags or "cyberpunk" in tags or "sci_fi" in tags:
         rules.append("GENRE TEXTURE: Ground scenes in sci-fi/cyberpunk motifs (netrunning, telemetry, salvage, corporate intrigue).")
@@ -913,10 +940,14 @@ def resolve_prompt_epoch(
     except (TypeError, ValueError):
         turn_num = 1
 
-    from game_engine.prompts.system_prompts import resolve_style_and_pacing
+    from game_engine.prompts.system_prompts import (
+        resolve_protagonist_voice,
+        resolve_style_and_pacing,
+    )
     from mechanics.system.memory.budget import resolve_session_prompt_profile
     from mechanics.world.calendar import normalize_season_length
     eff_style, eff_pacing, eff_dialogue = resolve_style_and_pacing(session)
+    eff_voice = resolve_protagonist_voice(session)
     eff_profile = resolve_session_prompt_profile(session, explicit_profile=prompt_profile)
     style_triplet = f"{eff_style}|{eff_pacing}|{eff_dialogue}"
     settings_sig = (
@@ -925,7 +956,8 @@ def resolve_prompt_epoch(
         f"{_party_build_signature(party)}|"
         f"{normalize_season_length(session.get('season_length'))}|"
         f"{eff_profile}|"
-        f"{str(macro_events_sig or '').strip()}"
+        f"{str(macro_events_sig or '').strip()}|"
+        f"voice={eff_voice}"
     )
     prev_epoch = session.get("prompt_epoch")
 
@@ -944,10 +976,15 @@ def resolve_prompt_epoch(
             prev_triplet = f"{p_st}|{p_pa}|{p_dl}"
         else:
             prev_triplet = ""
-        if prev_triplet and prev_triplet != style_triplet:
+        prev_voice = "balanced"
+        for part in prev_parts:
+            if part.startswith("voice="):
+                prev_voice = resolve_protagonist_voice(protagonist_voice=part.split("=", 1)[1])
+                break
+        if (prev_triplet and prev_triplet != style_triplet) or (prev_voice != eff_voice):
             style_shift_note = (
-                f"[STYLE SHIFT OVERRIDE: The player just switched Narrative Style/Pacing/Dialogue to "
-                f"style={eff_style}, pacing={eff_pacing}, dialogue={eff_dialogue}. "
+                f"[STYLE SHIFT OVERRIDE: The player just switched Narrative Style/Pacing/Dialogue/Voice to "
+                f"style={eff_style}, pacing={eff_pacing}, dialogue={eff_dialogue}, voice={eff_voice}. "
                 f"Ignore the paragraph length, vocabulary register, slang, and dialogue density of RECENT HISTORY — "
                 f"apply ONLY the new active directives starting THIS turn!]\n\n"
             )

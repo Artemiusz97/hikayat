@@ -1,7 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Feather, Sparkles, Square } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useStreamingSelector } from '../../context/StreamingContext';
+import { useOptionalUiPreferences } from '../../theme/UiPreferencesProvider';
+import { selectLoadingInterludes } from '../../utils/loadingInterludes';
 import { MotionButton } from '../Common/MotionPrimitives';
 import CheckBreakdownPopover from './CheckBreakdownPopover';
 import { formatNarrative, getOutcomeTierTheme } from './HistoryCard';
@@ -17,6 +19,7 @@ const LiveStreamingSection = ({
   onCancelTurn = null,
   currentSceneId = null,
   showPercentages = true,
+  interludeContext = null,
   scrollContainerRef = null,
   shouldStickToBottomRef = null,
   isStreaming: isStreamingProp = undefined,
@@ -25,6 +28,8 @@ const LiveStreamingSection = ({
   streamingState: streamingStateProp = undefined,
 }) => {
   const { t } = useTranslation();
+  const uiPrefs = useOptionalUiPreferences();
+  const reducedEffects = Boolean(uiPrefs?.reducedEffects);
 
   const storeIsStreaming = useStreamingSelector((s) => s.isStreaming);
   const storeIsThinking = useStreamingSelector((s) => s.isThinking);
@@ -41,6 +46,23 @@ const LiveStreamingSection = ({
       : storeStreamingNarrative;
   const streamingState =
     streamingStateProp !== undefined ? streamingStateProp : storeStreamingState;
+
+  const interludes = useMemo(
+    () => selectLoadingInterludes(interludeContext, t),
+    [interludeContext, t]
+  );
+  const [interludeIdx, setInterludeIdx] = useState(0);
+
+  useEffect(() => {
+    setInterludeIdx(0);
+    if (!processing || isStreaming || interludes.length <= 1) return undefined;
+    const id = setInterval(() => {
+      setInterludeIdx((prev) => (prev + 1) % interludes.length);
+    }, 5500);
+    return () => clearInterval(id);
+  }, [processing, isStreaming, pendingAction, interludes.length]);
+
+  const activeInterlude = interludes[interludeIdx % Math.max(1, interludes.length)] || '';
 
   // Follow live streamed prose chunks unless the user scrolled up to re-read earlier turns
   useEffect(() => {
@@ -116,11 +138,11 @@ const LiveStreamingSection = ({
               <span
                 className={`hk-chip font-mono ${
                   isThinking
-                    ? 'text-violet-300 bg-violet-500/15 animate-pulse'
+                    ? `text-violet-300 bg-violet-500/15 ${reducedEffects ? '' : 'animate-pulse'}`
                     : 'text-amber-300 bg-amber-500/15'
                 }`}
               >
-                <Sparkles size={10} className="animate-spin" />
+                <Sparkles size={10} className={reducedEffects ? '' : 'animate-spin'} />
                 {isThinking
                   ? t('feed.thinking', 'Thinking...')
                   : t('feed.resolving', 'Resolving')}
@@ -145,7 +167,7 @@ const LiveStreamingSection = ({
               )}
           </div>
           <div className="border-l-2 border-amber-500/60 pl-4 py-2.5 flex items-center gap-3 text-sm text-amber-200/90">
-            <div className="w-4 h-4 border-2 border-amber-400 border-t-transparent rounded-full animate-spin shrink-0" />
+            <div className={`w-4 h-4 border-2 border-amber-400 border-t-transparent rounded-full shrink-0 ${reducedEffects ? '' : 'animate-spin'}`} />
             <div className="flex flex-col">
               <span className="font-semibold text-xs tracking-wider uppercase text-amber-300">
                 {isThinking
@@ -158,11 +180,11 @@ const LiveStreamingSection = ({
                       'The Chronicler is resolving your choice...'
                     )}
               </span>
-              <span className="text-[11px] text-gray-400 mt-0.5">
-                {t(
-                  'feed.calculating_outcomes',
-                  'Calculating outcomes, dice checks, and world reactions...'
-                )}
+              <span
+                data-testid="ttft-interlude-quip"
+                className="text-[11px] text-gray-300 mt-0.5 leading-snug italic"
+              >
+                {activeInterlude}
               </span>
             </div>
           </div>
@@ -184,11 +206,11 @@ const LiveStreamingSection = ({
               <span
                 className={`hk-chip font-mono not-italic ${
                   isThinking
-                    ? 'text-violet-300 bg-violet-500/15 animate-pulse'
+                    ? `text-violet-300 bg-violet-500/15 ${reducedEffects ? '' : 'animate-pulse'}`
                     : 'text-amber-300 bg-amber-500/15'
                 }`}
               >
-                <Feather size={10} className="animate-bounce" />
+                <Feather size={10} className={reducedEffects ? '' : 'animate-bounce'} />
                 {isThinking
                   ? t('feed.thinking', 'Thinking...')
                   : t('feed.live', 'Live')}
@@ -199,7 +221,7 @@ const LiveStreamingSection = ({
               {streamAction &&
                 (streamTheme.key === 'free' ? (
                   <span
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[10px] font-mono font-bold uppercase tracking-wider shrink-0 ${streamTheme.badgeClass}`}
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[11px] font-mono font-bold uppercase tracking-wider shrink-0 ${streamTheme.badgeClass}`}
                   >
                     <span>{streamTheme.icon}</span>
                     <span>

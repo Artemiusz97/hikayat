@@ -381,9 +381,13 @@ def _resolve_player_social_impression_bonus(
                         party=party,
                         inventory_items=inv,
                     )
-                fest_cha = int((s_ctx.get("player_comfort") or {}).get("festival_cha_bonus") or 0)
-                if fest_cha > 0:
-                    total_bonus += fest_cha
+                fest_imp = int(
+                    (s_ctx.get("player_comfort") or {}).get("festival_impression_bonus")
+                    or (s_ctx.get("player_comfort") or {}).get("festival_cha_bonus")
+                    or 0
+                )
+                if fest_imp > 0:
+                    total_bonus += fest_imp
                     reasons_parts.append("Festival attire charm")
 
                 duo = s_ctx.get("duo_umbrella") or {}

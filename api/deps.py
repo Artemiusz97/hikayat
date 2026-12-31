@@ -778,6 +778,7 @@ def infer_choice_action_lens(choice: dict[str, Any]) -> str:
     if (
         choice.get("_companion_speak_choice")
         or choice.get("_npc_speak_choice")
+        or choice.get("_overhear_choice")
         or choice.get("target_npc")
         or choice.get("ends_dialogue")
         or choice.get("dismisses_npc")
@@ -786,6 +787,7 @@ def infer_choice_action_lens(choice: dict[str, Any]) -> str:
         or choice.get("is_privacy_nudge")
         or choice.get("_convince_stay")
         or choice.get("_intimate_scene_choice")
+        or sub_intent_low in ("eavesdrop", "overhear", "listen_in")
         or intent_low
         in (
             "dialogue_init",
@@ -793,6 +795,7 @@ def infer_choice_action_lens(choice: dict[str, Any]) -> str:
             "dialogue_exit",
             "dialogue",
             "social_interaction",
+            "social_observe",
             "flirt",
             "gift_offer",
             "phone_contact_exchange",
@@ -871,6 +874,7 @@ def enrich_choices_with_odds(
     eff_stats_map: Dict[str, int] = {}
     check_edges: Dict[str, int] = {}
     sf_pen_cap: Optional[int] = None
+    is_over_cap_odds: bool = False
     nc_mods: Dict[str, Any] = {}
 
     scen = (
@@ -909,17 +913,11 @@ def enrich_choices_with_odds(
             (session.get("weather_check_modifiers") if isinstance(session, Mapping) else None)
             or p_comf.get("check_modifiers")
         )
-        fest_cha = int(
-            (session.get("festival_cha_bonus") if isinstance(session, Mapping) else None)
-            or p_comf.get("festival_cha_bonus")
-            or 0
-        )
-
         spec_mods = compute_effective_special_modifiers(
             char,
             equipped_inv,
             weather_check_modifiers=wx_mods,
-            festival_cha_bonus=fest_cha,
+            festival_cha_bonus=0,
             spirit_court_bonuses=sc_bonuses,
             domain_bonuses=dom_bonuses,
         )
@@ -936,6 +934,20 @@ def enrich_choices_with_odds(
         nc_mods = attr_passives.get("non_combat_mods") or {}
         raw_sf_cap = int(nc_mods.get("study_fatigue_penalty_cap", -10))
         sf_pen_cap = raw_sf_cap if raw_sf_cap > -10 else None
+        is_over_cap_odds = (
+            bool(char["is_over_capacity"])
+            if ("is_over_capacity" in char and char["is_over_capacity"] is not None)
+            else (
+                db.is_over_capacity_fast(
+                    int(user_id),
+                    inv,
+                    char=char,
+                    session_id=session.get("id") if isinstance(session, Mapping) else None,
+                )
+                if (inv and user_id)
+                else False
+            )
+        )
 
         raw_se = char.get("status_effects")
         if isinstance(raw_se, str):
@@ -1019,6 +1031,7 @@ def enrich_choices_with_odds(
                         eff_key,
                         equipped_items=equipped_inv,
                         end_study_fatigue_cap=sf_pen_cap,
+                        is_over_capacity=is_over_cap_odds,
                     )
 
                 in_combat_odds = bool(
@@ -1634,6 +1647,7 @@ class SettingsUpdateRequest(BaseModel):
     narrative_style: Optional[str] = None
     narrative_pacing: Optional[str] = None
     dialogue_mode: Optional[str] = None
+    protagonist_voice: Optional[str] = None
     image_gen_enabled: Optional[int] = None
     stream_narrative: Optional[int] = None
     show_percentages: Optional[int] = None
@@ -1697,6 +1711,24 @@ class SettingsUpdateRequest(BaseModel):
         if clean not in ("pov", "duo"):
             raise ValueError("sdxl_intimate_framing must be 'pov' or 'duo'")
         return clean
+
+    @field_validator("protagonist_voice", mode="before")
+    @classmethod
+    def _validate_protagonist_voice(cls, value: Any) -> Optional[str]:
+        if value is None:
+            return None
+        if not isinstance(value, str):
+            raise ValueError("protagonist_voice must be 'silent', 'balanced', or 'voiced'")
+        clean = value.strip().lower()
+        if clean not in ("silent", "balanced", "voiced"):
+            raise ValueError("protagonist_voice must be 'silent', 'balanced', or 'voiced'")
+        return clean
+
+
+class ModelProbeRequest(BaseModel):
+    lang: Optional[str] = "en"
+    include_utility: bool = True
+    include_nsfw: bool = True
 
 
 class DebugUpdateRequest(BaseModel):

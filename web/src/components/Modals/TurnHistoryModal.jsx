@@ -560,8 +560,9 @@ const TurnHistoryModal = ({
         <div className="px-5 py-2.5 border-b border-fantasy-border/25 shrink-0 space-y-2">
           <div className="relative">
             <Search
-              size={14}
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
+              size={13}
+              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
+              aria-hidden="true"
             />
             <input
               type="text"
@@ -575,13 +576,13 @@ const TurnHistoryModal = ({
                 'history.search_placeholder',
                 'Search turns, actions, or scenes...'
               )}
-              className="hk-input h-9 pl-9 pr-8 text-xs"
+              className="hk-search-input pr-8"
             />
             {query && (
               <MotionButton
                 onClick={() => setQuery('')}
                 aria-label={t('common.close', 'Close')}
-                className="hk-icon-btn h-6 min-w-6 absolute right-1.5 top-1/2 -translate-y-1/2"
+                className="hk-icon-btn h-6 min-w-6 w-6 p-0 absolute right-1 top-1/2 -translate-y-1/2"
               >
                 <X size={13} />
               </MotionButton>

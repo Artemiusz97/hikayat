@@ -37,6 +37,9 @@ from .buildcraft_hooks import BUILDCRAFT_CAPS, aggregate_buildcraft_stats
 from .formulas import _resolve_base_weapon_ap, compute_crit_chance
 from .status_effects import extract_status_effect_modifiers
 
+OVER_CAPACITY_EVA_PENALTY: int = -15
+OVER_CAPACITY_INIT_PENALTY: int = -15
+
 LEGACY_FOLDED_DT_KEYS: frozenset[str] = frozenset({
     "dt_bonus",
     "magic_dt",
@@ -71,6 +74,9 @@ _SPECIAL_STAT_KEYS: tuple[tuple[str, str, str], ...] = (
     ("AGI", "agi", "agi"),
     ("LUK", "luk", "luck"),
 )
+_CORE_STAT_MOD_KEYS: frozenset[str] = frozenset({
+    "str", "str_", "per", "per_", "end", "end_", "cha", "int", "int_", "agi", "luk", "luck",
+})
 _STATUS_SPECIAL_RE = re.compile(r"\[([+-]?\d+)\s*(STR|PER|END|CHA|INT|AGI|LUK)\]", re.IGNORECASE)
 
 
@@ -468,35 +474,9 @@ def _detect_combat_armor_and_clothing(item: Mapping[str, Any], meta: Mapping[str
 
 
 def _collect_item_special_mods(meta: Mapping[str, Any]) -> Dict[str, int]:
-    """Merge stat_modifiers and non-overlapping social_modifiers for one gear item."""
-    mods_raw = meta.get("stat_modifiers") if isinstance(meta.get("stat_modifiers"), Mapping) else {}
-    soc_raw = meta.get("social_modifiers") if isinstance(meta.get("social_modifiers"), Mapping) else {}
-    merged: Dict[str, Any] = dict(mods_raw)
-    is_store_or_seasonal = bool(
-        meta.get("seasonal_tag") or meta.get("festival_limited") or meta.get("store_category")
-    )
-    for sk, sv in soc_raw.items():
-        if sk in merged and (merged[sk] == sv or is_store_or_seasonal):
-            continue
-        merged[sk] = _safe_int_attr(merged.get(sk, 0)) + _safe_int_attr(sv)
-
-    mod_sd = resolve_item_mod_bonuses(meta)["stat_deltas"]
-    for _, col_key, alt_key in _SPECIAL_STAT_KEYS:
-        m_val = _safe_int_attr(mod_sd.get(alt_key, mod_sd.get(col_key, 0)))
-        if m_val != 0:
-            merged[alt_key] = _safe_int_attr(merged.get(alt_key, merged.get(col_key, 0))) + m_val
-
-    out: Dict[str, int] = {}
-    for stat_upper, col_key, alt_key in _SPECIAL_STAT_KEYS:
-        if stat_upper == "LUK":
-            val = _safe_int_attr(merged.get("luk", 0)) + _safe_int_attr(merged.get("luck", 0))
-        else:
-            val = _safe_int_attr(merged.get(alt_key, merged.get(col_key, 0)))
-        if stat_upper == "PER" and val < 0:
-            val = max(-1, val)
-        if val != 0:
-            out[stat_upper] = val
-    return out
+    """Clothing, armor, accessories, weapons, and mods never grant Core Attribute deltas."""
+    del meta
+    return {}
 
 
 def compute_effective_special_modifiers(
@@ -561,27 +541,12 @@ def compute_effective_special_modifiers(
         parsed_items.append((item, meta, is_clothing))
 
     gear_deltas: Dict[str, int] = {up_key: 0 for up_key, _, _ in _SPECIAL_STAT_KEYS}
-    inner_top_special_mods: Dict[str, int] = {}
-    outer_top_special_mods: Dict[str, int] = {}
     for item, meta, is_clothing in parsed_items:
         is_anom_item = bool(meta.get("is_anomalous"))
         if has_overt_combat_armor and is_clothing and not is_anom_item:
             clothing_suppressed = True
             continue
-        item_mods = _collect_item_special_mods(meta)
-        top_slot = "" if is_anom_item else _resolve_top_layer_slot(item, meta)
-        if top_slot == "Inner Top":
-            for stat_k, delta_v in item_mods.items():
-                inner_top_special_mods[stat_k] = inner_top_special_mods.get(stat_k, 0) + int(delta_v)
-        elif top_slot == "Outer Top":
-            for stat_k, delta_v in item_mods.items():
-                outer_top_special_mods[stat_k] = outer_top_special_mods.get(stat_k, 0) + int(delta_v)
-        else:
-            for stat_k, delta_v in item_mods.items():
-                gear_deltas[stat_k] = gear_deltas.get(stat_k, 0) + int(delta_v)
-
-    for stat_k, folded_v in _fold_top_layer_special_deltas(inner_top_special_mods, outer_top_special_mods).items():
-        gear_deltas[stat_k] = gear_deltas.get(stat_k, 0) + int(folded_v)
+        # Gear, clothing, armor, accessories, weapons, and mods never grant Core Attribute deltas.
 
     status_deltas: Dict[str, int] = {up_key: 0 for up_key, _, _ in _SPECIAL_STAT_KEYS}
     raw_effects = char_map.get("status_effects")
@@ -616,17 +581,15 @@ def compute_effective_special_modifiers(
     dom_map = domain_bonuses if isinstance(domain_bonuses, Mapping) else {}
     wx_map = weather_check_modifiers if isinstance(weather_check_modifiers, Mapping) else {}
 
+    del festival_cha_bonus
     for up_key, _, _ in _SPECIAL_STAT_KEYS:
         parts: List[tuple[str, int]] = [
             ("entity_pact", int(pact_deltas.get(up_key, 0))),
-            ("equipment", int(gear_deltas.get(up_key, 0))),
             ("status_effect", int(status_deltas.get(up_key, 0))),
             ("spirit_court", _safe_int_attr(sc_map.get(up_key, 0))),
             ("domain", _safe_int_attr(dom_map.get(up_key, 0))),
             ("weather_exposure", _safe_int_attr(wx_map.get(up_key, 0))),
         ]
-        if up_key == "CHA" and int(festival_cha_bonus or 0) != 0:
-            parts.append(("festival_attire", int(festival_cha_bonus)))
         if up_key == "PER" and int(ranged_per_delta or 0) != 0:
             parts.append(("weather_exposure", int(ranged_per_delta)))
         for src_name, d_val in parts:
@@ -931,9 +894,10 @@ def calculate_combat_attributes(
     *,
     actor_role: Optional[str] = None,
     is_solo: bool = False,
+    is_over_capacity: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """
-    Computes base combat attributes dynamically from a character's Core Attributes
+    Computes base combat attributes dynamically from a character's SPECIAL stats
     and any equipped gear modifiers.
     If the character's scenario is non-combat, returns 0 combat values with is_non_combat=True
     unless allow_non_combat=True (active combat/brawl resolution), while still reporting
@@ -942,6 +906,14 @@ def calculate_combat_attributes(
     from content.scenario_data import is_non_combat_scenario
     scen = scenario or character.get("scenario")
     resolved_role = _infer_actor_role(character if isinstance(character, Mapping) else {}, actor_role)
+    over_cap = (
+        bool(is_over_capacity)
+        if is_over_capacity is not None
+        else bool(isinstance(character, Mapping) and character.get("is_over_capacity"))
+    )
+    player_over_cap = bool(over_cap and resolved_role == "player")
+    encumbrance_eva_penalty = OVER_CAPACITY_EVA_PENALTY if player_over_cap else 0
+    encumbrance_init_penalty = OVER_CAPACITY_INIT_PENALTY if player_over_cap else 0
     if not allow_non_combat and scen and is_non_combat_scenario(scen):
         spec_mods_nc = compute_effective_special_modifiers(character, equipped_items)
         base_map_nc = _extract_simple_stat_map(character if isinstance(character, Mapping) else {})
@@ -997,6 +969,9 @@ def calculate_combat_attributes(
             "blind_immune": False, "gas_immune": False, "stealth_bonus": 0,
             "carry_bonus": int(nc_passives["non_combat_mods"].get("carry_slots_bonus", 0) or 0),
             "elem_convert": {},
+            "is_over_capacity": player_over_cap,
+            "encumbrance_eva_penalty": encumbrance_eva_penalty,
+            "encumbrance_init_penalty": encumbrance_init_penalty,
             "is_non_combat": True,
             "special_modifiers": spec_mods_nc,
         }
@@ -1279,33 +1254,7 @@ def calculate_combat_attributes(
 
                 flat_crit += mods.get("crit", 0.0) + float(mod_sd.get("crit", 0.0))
 
-                top_slot = "" if is_anom_item else _resolve_top_layer_slot(item, meta)
-                if top_slot in ("Inner Top", "Outer Top"):
-                    target_bucket = inner_top_special_mods_attr if top_slot == "Inner Top" else outer_top_special_mods_attr
-                    for stat_k, delta_v in _collect_item_special_mods(meta).items():
-                        target_bucket[stat_k] = target_bucket.get(stat_k, 0) + int(delta_v)
-                else:
-                    flat_str += _safe_int_attr(mods.get("str", mods.get("str_", 0))) + _safe_int_attr(mod_sd.get("str", 0))
-                    flat_end += _safe_int_attr(mods.get("end", mods.get("end_", 0))) + _safe_int_attr(mod_sd.get("end", 0))
-                    flat_int += _safe_int_attr(mods.get("int", mods.get("int_", 0))) + _safe_int_attr(mod_sd.get("int", 0))
-                    flat_agi += _safe_int_attr(mods.get("agi", 0)) + _safe_int_attr(mod_sd.get("agi", 0))
-                    flat_luk += (
-                        _safe_int_attr(mods.get("luk", 0))
-                        + _safe_int_attr(mods.get("luck", 0))
-                        + _safe_int_attr(mod_sd.get("luk", 0))
-                    )
-
-                    # Perception modifier from gear (helmets, visors, eyewear)
-                    item_per = _safe_int_attr(mods.get("per", mods.get("per_", 0)))
-                    if item_per < 0:
-                        # Enforce strict maximum penalty of -1 PER for full-face helmets / sensory occlusion
-                        flat_per += max(-1, item_per)
-                    else:
-                        flat_per += item_per
-                    flat_per += _safe_int_attr(mod_sd.get("per", 0))
-
-                    # Charisma modifier from gear (formal clothing, jewelry)
-                    flat_cha += _safe_int_attr(mods.get("cha", 0)) + _safe_int_attr(mod_sd.get("cha", 0))
+                # Gear, clothing, armor, accessories, weapons, and mods never grant Core Attribute deltas.
 
                 if not is_anom_item:
                     for r_k in elem_res:
@@ -1400,14 +1349,8 @@ def calculate_combat_attributes(
         gear_tags = set()
         sig_passives = aggregate_equipped_signature_passives(())
 
-    folded_top_deltas = _fold_top_layer_special_deltas(inner_top_special_mods_attr, outer_top_special_mods_attr)
-    flat_str += folded_top_deltas.get("STR", 0)
-    flat_per += folded_top_deltas.get("PER", 0)
-    flat_end += folded_top_deltas.get("END", 0)
-    flat_cha += folded_top_deltas.get("CHA", 0)
-    flat_int += folded_top_deltas.get("INT", 0)
-    flat_agi += folded_top_deltas.get("AGI", 0)
-    flat_luk += folded_top_deltas.get("LUK", 0)
+    # Equipment never contributes Core Attribute deltas; only status/supernatural sources do.
+    del inner_top_special_mods_attr, outer_top_special_mods_attr
 
     # Active Status Effects & Consumable Buffs/Debuffs Resolution
     buff_dt = 0
@@ -1710,7 +1653,7 @@ def calculate_combat_attributes(
         is_solo=bool(is_solo),
     )
     bp_cm = attr_passives["combat_mods"]
-    aptitude_title = resolve_aptitude_build_title(eff_attr_map, apex_stat=attr_passives["apex_stat"])
+    aptitude_title = resolve_aptitude_build_title(base_attr_map, apex_stat=attr_passives["apex_stat"])
 
     # Dual Core Attribute hooks + scoped 4/7/10/11 breakpoints
     innate_phys_dt = int(effective_end // 2) + int(level // 4)
@@ -1863,6 +1806,8 @@ def calculate_combat_attributes(
     final_acc = int(round(base_acc_eff + flat_acc + int(bp_cm.get("acc", 0) or 0)))
     final_macc = int(round(base_macc_eff + flat_macc))
     final_eva = int(round(base_eva_eff + flat_eva + int(bp_cm.get("eva", 0) or 0)))
+    if encumbrance_eva_penalty:
+        final_eva = max(0, final_eva + encumbrance_eva_penalty)
 
     base_crit_success, crit_fail = cd.crit_chances(effective_luk)
     final_crit_success = round(base_crit_success + flat_crit + crit_bonus_from_weapon + bp_crit_flat_pct, 1)
@@ -1884,6 +1829,8 @@ def calculate_combat_attributes(
         + status_init_mod
         + int(bp_cm.get("init_flat", 0) or 0)
     )
+    if encumbrance_init_penalty:
+        final_initiative = max(0, final_initiative + encumbrance_init_penalty)
 
     raw_max_hp = eff_char.get("max_hp")
     base_max_hp = int(raw_max_hp) if raw_max_hp is not None else cd.derive_hp(raw_base_end, level)
@@ -2289,6 +2236,9 @@ def calculate_combat_attributes(
         "gas_immune": bool(gas_immune or ("gas_immune" in gear_tags)),
         "stealth_bonus": int(stealth_bonus),
         "carry_bonus": int(mod_carry_bonus),
+        "is_over_capacity": player_over_cap,
+        "encumbrance_eva_penalty": encumbrance_eva_penalty,
+        "encumbrance_init_penalty": encumbrance_init_penalty,
         "elem_convert": mod_elem_convert,
         "gear_tags": list(gear_tags),
         "tags": list(gear_tags),

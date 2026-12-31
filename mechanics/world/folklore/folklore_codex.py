@@ -1008,7 +1008,7 @@ def build_encyclopedia_payload(
 
     eff_uid = int(user_id or sess.get("host_user_id") or 0)
     settings = db.get_settings(eff_uid) if eff_uid > 0 else {}
-    eff_mode = "account" if str(archive_mode or "session").strip().lower() == "account" else "session"
+    eff_mode = "account" if (str(archive_mode or "").strip().lower() == "account" or not (session_id and int(session_id) > 0)) else "session"
     eff_debug_reveal = bool(debug_reveal_all)
     eff_lang = _normalize_codex_lang(
         lang or (settings or {}).get("ui_language") or sess.get("narration_language") or sess.get("language") or "en"

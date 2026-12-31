@@ -657,6 +657,9 @@ def _filter_eligible_festivals(
 def _build_seasonal_weights(
     trait_set: set[str],
     hobbies: Sequence[str],
+    *,
+    race_family: str = "human_standard",
+    gender_bucket: str = "neutral",
 ) -> tuple[dict[str, float], dict[str, float]]:
     season_w: dict[str, float] = {s: 1.0 for s in SEASONS}
     weather_w: dict[str, float] = {wg: 1.0 for wg in WEATHER_GROUPS}
@@ -680,6 +683,39 @@ def _build_seasonal_weights(
         season_w["autumn"] += 1.2
         weather_w["breeze_mild"] += 1.5
         weather_w["sunny_clear"] += 0.9
+
+    if race_family == "stout_strong":
+        season_w["winter"] += 1.2
+        season_w["autumn"] += 0.8
+        weather_w["snow_cold"] += 1.4
+        weather_w["rain_storms"] += 0.6
+    elif race_family == "feline_vulpine":
+        season_w["spring"] += 1.0
+        season_w["autumn"] += 0.9
+        weather_w["sunny_clear"] += 1.2
+        weather_w["breeze_mild"] += 0.9
+    elif race_family == "elven_celestial":
+        season_w["spring"] += 1.1
+        season_w["autumn"] += 1.1
+        weather_w["breeze_mild"] += 1.2
+        weather_w["fog_overcast"] += 0.8
+    elif race_family == "aquatic_avian":
+        season_w["summer"] += 1.0
+        season_w["spring"] += 0.7
+        weather_w["rain_storms"] += 1.3
+        weather_w["breeze_mild"] += 0.8
+    elif race_family == "small_folk":
+        season_w["spring"] += 1.2
+        season_w["summer"] += 0.9
+        weather_w["sunny_clear"] += 1.0
+        weather_w["breeze_mild"] += 1.1
+
+    if gender_bucket == "female":
+        season_w["spring"] += 0.35
+        weather_w["breeze_mild"] += 0.35
+    elif gender_bucket == "male":
+        season_w["winter"] += 0.35
+        weather_w["snow_cold"] += 0.35
 
     for hid in hobbies:
         if hid in ("reading", "research_mysteries", "meditation_shrine", "alchemy_brewing"):
@@ -710,7 +746,14 @@ def derive_npc_hobbies_and_topics(
     anomalous_tag: str = "",
     year_festivals: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Deterministically derive an NPC's hobbies, liked/disliked topics, weather, seasons, and favorite festival."""
+    """Deterministically derive an NPC's hobbies, asymmetric 1-2 topics/seasons/weather tastes, and favorite festival."""
+    from .core import (
+        _normalize_gender_bucket,
+        classify_race_preference_family,
+        compute_trait_pickiness_bias,
+        roll_asymmetric_like_dislike_counts,
+    )
+
     ent = npc_or_contact if isinstance(npc_or_contact, Mapping) else {}
     basic = _extract_basic_info(ent)
     genre = resolve_hobby_genre_family(scenario)
@@ -734,10 +777,17 @@ def derive_npc_hobbies_and_topics(
         or "npc"
     ).strip().lower()
     role = str(ent.get("role") or ent.get("occupation") or basic.get("role") or basic.get("occupation") or "").strip().lower()
+    race = str(ent.get("race") or basic.get("race") or (ent.get("appearance") or {}).get("race") or "").strip()
+    gender = str(ent.get("gender") or basic.get("gender") or (ent.get("appearance") or {}).get("gender") or "").strip()
+    race_family = classify_race_preference_family(race)
+    gender_bucket = _normalize_gender_bucket(gender)
     trait_ids = _extract_trait_ids(ent, basic)
     trait_set = set(trait_ids)
+    picky_bias = compute_trait_pickiness_bias(trait_ids)
 
-    seed_hex = hashlib.md5(f"social_ht:{ident}:{role}:{genre}".encode("utf-8", errors="ignore")).hexdigest()
+    seed_hex = hashlib.md5(
+        f"social_ht:{ident}:{role}:{genre}".encode("utf-8", errors="ignore")
+    ).hexdigest()
     rng = random.Random(int(seed_hex[:16], 16))
 
     # 1. Hobbies (respect persisted basic_info["hobbies"] when present)
@@ -753,7 +803,7 @@ def derive_npc_hobbies_and_topics(
         hobby_count = 2 if rng.random() < 0.65 else 1
         hobbies = _weighted_pick_unique(rng, eligible_hobbies, hobby_w, hobby_count)
 
-    # 2. Liked & Disliked Topics (2 liked + 1-2 disliked, never overlapping)
+    # 2. Liked & Disliked Topics (asymmetric 1-2 total across like + dislike, never overlapping)
     eligible_topics = get_eligible_topics(scenario, anomalous_tag=eff_tag)
     eligible_topic_set = set(eligible_topics)
 
@@ -765,6 +815,22 @@ def derive_npc_hobbies_and_topics(
         dt = set(spec.get("disliked_traits") or ())
         lw = 1.0 + 2.2 * len(trait_set & lt)
         dw = 1.0 + 2.6 * len(trait_set & dt)
+        if race_family == "stout_strong" and tid in ("sports_training", "craft_tech_magic"):
+            lw += 1.2
+        elif race_family == "elven_celestial" and tid in ("art_music", "nature_travel", "books_lore"):
+            lw += 1.2
+        elif race_family == "feline_vulpine" and tid in ("mysteries_rumors", "local_gossip", "food_drink"):
+            lw += 1.0
+        elif race_family == "small_folk" and tid in ("food_drink", "games_hobbies", "nature_travel"):
+            lw += 1.1
+        elif race_family == "aquatic_avian" and tid in ("nature_travel", "food_drink", "mysteries_rumors"):
+            lw += 1.0
+
+        if gender_bucket == "female" and tid in ("romance_relationships", "art_music", "food_drink"):
+            lw += 0.45
+        elif gender_bucket == "male" and tid in ("sports_training", "craft_tech_magic", "games_hobbies"):
+            lw += 0.45
+
         if tid in GENRE_SUPERNATURAL_TOPICS:
             if tid == "urban_legends_folklore" and eff_tag == TAG_CIVILIAN:
                 lw += 1.4 if (trait_set & lt) else 0.3
@@ -776,35 +842,50 @@ def derive_npc_hobbies_and_topics(
         liked_w[tid] = lw
         disliked_w[tid] = dw
 
+    n_liked_topics, n_disliked_topics = roll_asymmetric_like_dislike_counts(
+        rng, max_total=2, picky_bias=picky_bias
+    )
     liked_topics: list[str] = []
-    if hobbies:
+    if n_liked_topics > 0 and hobbies:
         primary_topic = resolve_topic_id(str(HOBBY_CATALOG[hobbies[0]].get("related_topic") or ""))
         if primary_topic in eligible_topic_set:
             liked_topics.append(primary_topic)
-    if len(liked_topics) < 2:
+    if len(liked_topics) < n_liked_topics:
         rem_for_like = [t for t in eligible_topics if t not in liked_topics]
-        liked_topics.extend(_weighted_pick_unique(rng, rem_for_like, liked_w, 2 - len(liked_topics)))
+        liked_topics.extend(_weighted_pick_unique(rng, rem_for_like, liked_w, n_liked_topics - len(liked_topics)))
 
     liked_set = set(liked_topics)
     rem_for_dislike = [t for t in eligible_topics if t not in liked_set]
-    dislike_count = 2 if rng.random() < 0.60 else 1
-    disliked_topics = _weighted_pick_unique(rng, rem_for_dislike, disliked_w, dislike_count)
+    disliked_topics = _weighted_pick_unique(rng, rem_for_dislike, disliked_w, n_disliked_topics)
 
-    # 3. Seasonal & Weather Tastes (never equal)
-    season_w, weather_w = _build_seasonal_weights(trait_set, hobbies)
-    liked_season = _weighted_pick_unique(rng, list(SEASONS), season_w, 1)[0]
-    rem_seasons = [s for s in SEASONS if s != liked_season]
+    # 3. Seasonal & Weather Tastes (asymmetric 1-2 total each, strictly disjoint)
+    season_w, weather_w = _build_seasonal_weights(
+        trait_set,
+        hobbies,
+        race_family=race_family,
+        gender_bucket=gender_bucket,
+    )
+    n_liked_seasons, n_disliked_seasons = roll_asymmetric_like_dislike_counts(
+        rng, max_total=2, picky_bias=picky_bias
+    )
+    liked_seasons = _weighted_pick_unique(rng, list(SEASONS), season_w, n_liked_seasons)
+    rem_seasons = [s for s in SEASONS if s not in liked_seasons]
     dislike_season_w = {s: max(0.5, 3.0 - season_w.get(s, 1.0)) for s in rem_seasons}
-    disliked_season = _weighted_pick_unique(rng, rem_seasons, dislike_season_w, 1)[0]
+    disliked_seasons = _weighted_pick_unique(rng, rem_seasons, dislike_season_w, n_disliked_seasons)
 
-    liked_weather = _weighted_pick_unique(rng, list(WEATHER_GROUPS), weather_w, 1)[0]
-    rem_weather = [wg for wg in WEATHER_GROUPS if wg != liked_weather]
-    opposites = set(_WEATHER_OPPOSITES.get(liked_weather, ()))
+    n_liked_weathers, n_disliked_weathers = roll_asymmetric_like_dislike_counts(
+        rng, max_total=2, picky_bias=picky_bias
+    )
+    liked_weathers = _weighted_pick_unique(rng, list(WEATHER_GROUPS), weather_w, n_liked_weathers)
+    rem_weather = [wg for wg in WEATHER_GROUPS if wg not in liked_weathers]
+    opposites: set[str] = set()
+    for lw_id in liked_weathers:
+        opposites.update(_WEATHER_OPPOSITES.get(lw_id, ()))
     dislike_weather_w = {
         wg: max(0.5, (2.2 if wg in opposites else 1.0) + max(0.0, 2.0 - weather_w.get(wg, 1.0)))
         for wg in rem_weather
     }
-    disliked_weather = _weighted_pick_unique(rng, rem_weather, dislike_weather_w, 1)[0]
+    disliked_weathers = _weighted_pick_unique(rng, rem_weather, dislike_weather_w, n_disliked_weathers)
 
     # 4. Favorite Festival (excluding masked omens & hidden spirit festivals unless folklore_villager)
     if year_festivals is None:
@@ -824,8 +905,9 @@ def derive_npc_hobbies_and_topics(
     fav_fest_id = ""
     fav_fest_title = ""
     if fest_pool:
+        liked_season_set = set(liked_seasons)
         fest_w = {
-            str(f["id"]): (2.2 if str(f.get("season") or "").lower() == liked_season else 1.0)
+            str(f["id"]): (2.2 if str(f.get("season") or "").lower() in liked_season_set else 1.0)
             for f in fest_pool
         }
         fest_by_id = {str(f["id"]): f for f in fest_pool}
@@ -837,10 +919,14 @@ def derive_npc_hobbies_and_topics(
         "hobbies": hobbies,
         "liked_topics": liked_topics,
         "disliked_topics": disliked_topics,
-        "liked_season": liked_season,
-        "disliked_season": disliked_season,
-        "liked_weather": liked_weather,
-        "disliked_weather": disliked_weather,
+        "liked_seasons": liked_seasons,
+        "disliked_seasons": disliked_seasons,
+        "liked_weathers": liked_weathers,
+        "disliked_weathers": disliked_weathers,
+        "liked_season": liked_seasons[0] if liked_seasons else "",
+        "disliked_season": disliked_seasons[0] if disliked_seasons else "",
+        "liked_weather": liked_weathers[0] if liked_weathers else "",
+        "disliked_weather": disliked_weathers[0] if disliked_weathers else "",
         "favorite_festival": fav_fest_id,
         "favorite_festival_title": fav_fest_title,
     }

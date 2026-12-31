@@ -31,7 +31,9 @@ const readStoredMode = () => {
 };
 
 const prefersReducedMotion = () =>
-  typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  typeof window !== 'undefined' &&
+  (document.documentElement?.dataset?.reducedEffects === '1' ||
+    Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches));
 
 /** Writes the theme onto <html> so CSS variables cascade everywhere (incl. portals). */
 const paintTheme = (id) => {

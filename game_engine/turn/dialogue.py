@@ -14,6 +14,7 @@ from mechanics.intimacy import *
 from mechanics.social.relationships.relationships_engine import safe_get_contacts
 from game_engine.prompts.narration_contract import (
     build_active_dialogue_mode_directive,
+    resolve_protagonist_voice,
     resolve_style_and_pacing,
 )
 import game_engine
@@ -32,8 +33,12 @@ def _compute_dialogue_intent(session: dict, actions: list) -> tuple[list[str], b
 
 
     from mechanics.narrative.scene.intent import classify_action_intent, IntentCategory, IntentContext
+    from mechanics.social.conversation.overhear import is_explicit_overhear_action
 
     for a in actions:
+
+        if is_explicit_overhear_action([a]):
+            continue
 
         if isinstance(a, dict):
             label = (a.get("label") or "").strip()
@@ -1405,10 +1410,12 @@ def _build_dialogue_prompt_block(session: dict, ctx, new_partners: list, party: 
                 _partner_mood_section = ""
 
         _, _eff_pacing, _eff_dlg_mode = resolve_style_and_pacing(session)
+        _eff_pc_voice = resolve_protagonist_voice(session)
         _two_way_conv_directive = build_active_dialogue_mode_directive(
             _eff_dlg_mode,
             _eff_pacing,
             partner_str,
+            protagonist_voice=_eff_pc_voice,
         )
 
         if active_bounty_contact and not has_phone_meetup:

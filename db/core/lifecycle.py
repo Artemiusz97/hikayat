@@ -100,6 +100,14 @@ def preload_prepare_action_bundle(
             if isinstance(eff_char, dict) and eff_char.get("id") is not None
             else []
         ) if include_inventory else None
+        if include_inventory and isinstance(eff_char, dict) and user_id:
+            eff_cap_sid = session_id or (eff_sess.get("id") if isinstance(eff_sess, dict) else None)
+            eff_char["is_over_capacity"] = db_mod.is_over_capacity_fast(
+                int(user_id),
+                inv or [],
+                char=eff_char,
+                session_id=int(eff_cap_sid) if eff_cap_sid else None,
+            )
         factions = (
             db_mod.get_factions(int(eff_sess["id"])) or []
             if isinstance(eff_sess, dict) and eff_sess.get("id")
@@ -149,6 +157,17 @@ def preload_turn_party_bundle(
         else:
             inv_uid = int(owner_char.get("user_id") or _host_uid or 0)
             inv = db_mod.get_inventory(inv_uid, char=owner_char)
+        owner_uid = int(owner_char.get("user_id") or _host_uid or 0)
+        owner_char["is_over_capacity"] = (
+            db_mod.is_over_capacity_fast(
+                owner_uid,
+                list(inv or []),
+                char=owner_char,
+                session_id=session_id,
+            )
+            if owner_uid > 0
+            else False
+        )
         return session, [(owner_char, list(inv or []))]
 
 def nullify_orphaned_implicated_contacts(conn: sqlite3.Connection, session_id: int | None = None) -> int:

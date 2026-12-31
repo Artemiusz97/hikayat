@@ -575,6 +575,7 @@ const DEFAULT_STAT_KEY_LABELS = {
   projectile_damage: 'Projectile Base',
   projectile_damage_delta: 'Projectile DMG',
   mult_delta: 'DMG Mult',
+  impression_bonus: 'Social Impression',
   cha: 'Charisma',
   per: 'Perception',
   str: 'STR',

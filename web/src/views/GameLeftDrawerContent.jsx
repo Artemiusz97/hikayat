@@ -24,6 +24,7 @@ const GameLeftDrawerContent = ({
   setWorldMapExpandedOpen,
   setContractsModalOpen,
   setMerchantModalOpen,
+  onOpenBountyBoard = null,
   session,
   user,
   character,
@@ -113,6 +114,10 @@ const GameLeftDrawerContent = ({
               }}
               session={session}
               user={user}
+              inCombat={inCombat}
+              processingTurn={processingTurn}
+              onAction={handleAction}
+              onOpenWorldMap={(targetLoc) => openWorldMap(targetLoc)}
               onSessionUpdated={handleSessionLoaded}
               onContractMutated={() => {
                 refreshCharacter();
@@ -188,6 +193,8 @@ const GameLeftDrawerContent = ({
             onSessionUpdated={handleSessionLoaded}
             onRefreshCharacter={refreshCharacter}
             onOpenMerchant={() => setMerchantModalOpen(true)}
+            onOpenBountyBoard={onOpenBountyBoard}
+            onOpenWorldMap={(targetLoc) => openWorldMap(targetLoc)}
             onTriggerAction={handleAction}
             targetContactName={targetContactName}
             targetContactPulse={targetContactPulse}
@@ -237,7 +244,7 @@ const GameLeftDrawerContent = ({
       {/* Vertical Icon Rail */}
       <nav
         aria-label={t('nav.utility', 'Utilities')}
-        className="w-[3.25rem] shrink-0 border-r border-fantasy-border/30 py-2.5 flex flex-col items-center gap-1.5"
+        className="w-[3.25rem] shrink-0 border-r border-fantasy-border/30 py-2 flex flex-col items-center gap-1.5"
       >
         {utilityTabs.map((tab) => {
           const Icon = tab.icon;
@@ -258,7 +265,7 @@ const GameLeftDrawerContent = ({
               <Icon size={18} />
               {tab.badge != null && (
                 <span
-                  className={`absolute -top-1 -right-1 min-w-[0.95rem] h-[0.95rem] px-1 rounded-full text-[9px] font-bold leading-[0.95rem] text-center ${
+                  className={`absolute -top-1 -right-1 min-w-[1.125rem] h-[1.125rem] px-1 rounded-full text-[11px] font-bold leading-[1.125rem] text-center ${
                     tab.badge === '!' || tab.alert
                       ? 'bg-emerald-400 text-black animate-pulse'
                       : isActive
@@ -276,7 +283,7 @@ const GameLeftDrawerContent = ({
 
       {/* Borderless Utility Content Pane */}
       <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden">
-        <div className="px-4 py-2.5 border-b border-fantasy-border/25 flex items-center justify-between gap-2 shrink-0">
+        <div className="px-3.5 py-1.5 border-b border-fantasy-border/25 flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center flex-wrap gap-2 min-w-0">
             <span className="text-xs font-semibold uppercase tracking-wider leading-snug text-fantasy-accent">
               {activeTabMeta?.label}
@@ -284,7 +291,7 @@ const GameLeftDrawerContent = ({
             {activeTabMeta?.headerBadge && (
               <span
                 data-testid="drawer-header-badge"
-                className="text-[10.5px] font-mono font-semibold text-gray-300 bg-black/45 px-2 py-0.5 rounded-full border border-fantasy-border/50 leading-snug"
+                className="text-[11px] font-mono font-semibold text-gray-200 bg-gray-500/15 px-2 py-0.5 rounded-full border border-fantasy-border/40 leading-snug"
               >
                 {activeTabMeta.headerBadge}
               </span>
@@ -292,7 +299,7 @@ const GameLeftDrawerContent = ({
           </div>
           <MotionButton
             onClick={() => setHudField('leftPanel', null)}
-            className="hk-icon-btn h-7 min-w-7 shrink-0"
+            className="hk-icon-btn h-6 min-w-6 w-6 p-0 shrink-0"
             aria-label={t('common.close', 'Close')}
             title={t('common.close', 'Close')}
           >
@@ -302,8 +309,8 @@ const GameLeftDrawerContent = ({
         <div
           className={
             activeUtilityTab === 'contracts'
-              ? 'hk-utility-pane flex-1 min-h-0 flex flex-col overflow-hidden'
-              : 'hk-utility-pane flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] custom-scrollbar p-3.5 flex flex-col'
+              ? 'hk-utility-pane flex-auto min-h-0 flex flex-col overflow-hidden'
+              : 'hk-utility-pane flex-auto min-h-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] custom-scrollbar px-3.5 pt-2 pb-3.5 flex flex-col'
           }
         >
           {renderUtilityContent()}

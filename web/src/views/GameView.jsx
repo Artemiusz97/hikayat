@@ -28,12 +28,14 @@ import { useTranslation } from 'react-i18next';
 import NpcProfileSideCard from '../components/Sidebar/contacts/NpcProfileSideCard';
 import {
   LatestOutcomeCard,
-  PlayerExcitementCard,
   PresentNpcsCard,
+  SceneStatusCard,
 } from '../components/Sidebar/WorldOutcomeSidebar';
+import CombatEncounterRailCard from '../components/Sidebar/outcome/CombatEncounterRailCard';
 import StoryFeed from '../components/StoryFeed/StoryFeed';
 import { getOutcomeTierTheme } from '../components/StoryFeed/HistoryCard';
 import ActionPanel from '../components/ActionPanel/ActionPanel';
+import DebugSandboxPanel from '../components/Sidebar/debug/DebugSandboxPanel';
 import TacticalActionDock from '../components/Sidebar/TacticalActionDock';
 import PhoneNotificationToast, {
   detectNewPhoneNotifications,
@@ -167,7 +169,7 @@ const GameView = ({
 
   const [phoneToasts, setPhoneToasts] = useState([]);
   const [seasonArrivalToast, setSeasonArrivalToast] = useState(null);
-  const [combatPreviewPriority, setCombatPreviewPriority] = useState(0);
+  const [combatPreviewPriority, setCombatPreviewPriority] = useState(null);
   const seasonToastSeenRef = useRef(new Set());
   const lastSeasonToastMetaRef = useRef({ sid: null, turn: -1, day: -1 });
   const seasonToastTimerRef = useRef(null);
@@ -236,9 +238,25 @@ const GameView = ({
 
   useEffect(() => {
     if (!inCombat) {
-      setCombatPreviewPriority(0);
+      setCombatPreviewPriority(null);
     }
   }, [inCombat, session?.id]);
+
+  const inSandboxRoom = Boolean(session?.in_combat_sim || session?.in_desire_room);
+  const prevInSandboxRoomRef = useRef(inSandboxRoom);
+  const isDesireActiveForDock = Boolean(
+    session?.in_desire_room && session?.desire_room_state?.phase === 'active'
+  );
+  const prevDesireActiveRef = useRef(isDesireActiveForDock);
+  useEffect(() => {
+    const enteredSandbox = inSandboxRoom && !prevInSandboxRoomRef.current;
+    const activatedDesire = isDesireActiveForDock && !prevDesireActiveRef.current;
+    if (enteredSandbox || activatedDesire) {
+      setHudField('debugDockCollapsed', false);
+    }
+    prevInSandboxRoomRef.current = inSandboxRoom;
+    prevDesireActiveRef.current = isDesireActiveForDock;
+  }, [inSandboxRoom, isDesireActiveForDock, setHudField]);
 
   const ui = useGameViewUiState({
     session,
@@ -471,13 +489,12 @@ const GameView = ({
     }
   }, [isAnomalous, hasAcademics, ui]);
 
-  const contractsBadge = session?.contracts_hud?.has_breach
-    ? '!'
-    : session?.contracts_hud?.available_count > 0
-      ? `+${session.contracts_hud.available_count}`
-      : session?.contracts_hud?.slot_used > 0
-        ? `${session.contracts_hud.slot_used}/${session.contracts_hud.slot_capacity || 2}`
-        : null;
+  const contractsAlert = Boolean(
+    session?.contracts_hud?.has_breach || session?.contracts_hud?.tithe_due_soon
+  );
+  const contractsUsed = Number(session?.contracts_hud?.slot_used || 0);
+  const contractsCap = Number(session?.contracts_hud?.slot_capacity || 2);
+  const contractsBadge = contractsAlert ? '!' : null;
 
   const utilityTabs = [
     {
@@ -497,7 +514,7 @@ const GameView = ({
       id: 'inventory',
       label: t('nav.inventory'),
       icon: Package,
-      badge: inventory.items?.length || null,
+      badge: (inventory.items || []).filter((it) => !it?.equipped).length || null,
     },
     {
       id: 'quests',
@@ -533,7 +550,8 @@ const GameView = ({
             label: t('contracts.nav_label', 'Contracts'),
             icon: Flame,
             badge: contractsBadge,
-            alert: Boolean(session?.contracts_hud?.has_breach),
+            headerBadge: `${contractsUsed}/${contractsCap} ${t('contracts.slots_short', 'Slots')}`,
+            alert: contractsAlert,
           },
         ]
       : []),
@@ -568,7 +586,7 @@ const GameView = ({
     character?.pending_stat_points ||
       (isAnomalous &&
         (session?.contracts_hud?.has_breach ||
-          session?.contracts_hud?.available_count > 0))
+          session?.contracts_hud?.tithe_due_soon))
   );
 
   const onTogglePhoneDockWithPref = useCallback(() => {
@@ -1092,6 +1110,7 @@ const GameView = ({
     setWorldMapExpandedOpen: ui.setWorldMapExpandedOpen,
     setContractsModalOpen: ui.setContractsModalOpen,
     setMerchantModalOpen: ui.setMerchantModalOpen,
+    onOpenBountyBoard: ui.openBountyBoard,
     session,
     user,
     character,
@@ -1212,6 +1231,8 @@ const GameView = ({
         showEnemyIntent={(settings.settings?.show_enemy_intent ?? 1) === 1}
         showPercentages={(settings.settings?.show_percentages ?? 1) === 1}
         combatPreviewPriority={combatPreviewPriority}
+        showCompactCombatStrip={!compactDesktop || wideFocus}
+        compactCombatMode={!compactDesktop || wideFocus}
         rollRevealAnimation={rollRevealAnimation}
         entityIndex={proseEntityIndex}
         proseEntityLinks={proseEntityLinks}
@@ -1241,6 +1262,15 @@ const GameView = ({
       onAction={turnActions.handleAction}
       onRetry={turnActions.handleRetryGeneration}
       onOpenMerchant={() => ui.setMerchantModalOpen(true)}
+      bountyBoardAvailable={Boolean(session?.has_bounty_board ?? codex?.hasBountyBoard)}
+      bountyBoardLabel={
+        session?.notice_board_label || codex?.noticeBoardLabel || t('quests.notice_board', 'Notice Board')
+      }
+      bountyBoardEmoji={session?.notice_board_emoji || codex?.noticeBoardEmoji || '📋'}
+      bountyBoardLockedReason={
+        codex?.bountyBoardLockedReason || session?.bounty_board_locked_reason || null
+      }
+      onOpenBountyBoard={ui.openBountyBoard}
       onClosePhone={() => ui.setPhoneModalOpen(false)}
       phoneOpen={ui.phoneModalOpen}
       phoneDocked={ui.isPhoneDockedMode}
@@ -1248,7 +1278,6 @@ const GameView = ({
       showPercentages={(settings.settings?.show_percentages ?? 1) === 1}
       showEnemyHp={(settings.settings?.show_enemy_hp ?? 1) === 1}
       showEnemyIntent={(settings.settings?.show_enemy_intent ?? 1) === 1}
-      showSocialMeter={(settings.settings?.show_social_meter ?? 0) === 1}
       processing={processingTurn}
       pendingAction={pendingAction}
       isStreaming={isStreaming}
@@ -1273,6 +1302,9 @@ const GameView = ({
       prefillActionPulse={ui.prefillActionPulse}
       onConsumePrefillAction={ui.handleConsumePrefillAction}
       onPreviewPriority={setCombatPreviewPriority}
+      previewClearValue={isDesktop && !ui.isZenDesktop ? null : 0}
+      showInlineTargetPills={!(isDesktop && !ui.isZenDesktop && inCombat)}
+      showInlineEnemyCard={!(isDesktop && !ui.isZenDesktop && inCombat)}
       inventoryItems={inventory?.items || []}
       pinnedQuickBeltKeys={inventory?.pinnedQuickBeltKeys || []}
     />
@@ -1314,11 +1346,11 @@ const GameView = ({
                         key={`left-rail-${hud.leftPanel}`}
                         variant="panel"
                         origin="left"
-                        className={`pointer-events-auto flex-1 min-h-0 flex overflow-hidden ${
+                        className={
                           hud.leftPanel === 'map'
-                            ? 'w-[min(56vw,clamp(36rem,39vw,47rem))]'
-                            : 'w-[min(46vw,clamp(26.5rem,30vw,37rem))]'
-                        }`}
+                            ? 'pointer-events-auto flex-1 min-h-0 flex overflow-hidden w-[min(56vw,clamp(36rem,39vw,47rem))]'
+                            : 'pointer-events-auto flex-initial min-h-0 max-h-full flex overflow-hidden w-[min(46vw,clamp(26.5rem,30vw,37rem))]'
+                        }
                       >
                         <GameLeftDrawerContent {...leftDrawerProps} />
                       </AcrylicPanel>
@@ -1332,7 +1364,7 @@ const GameView = ({
                 className={`flex-1 min-w-0 min-h-0 flex flex-col items-center justify-start ${
                   ui.isZenDesktop || (isUltrawide && ui.isPhoneDockedMode)
                     ? ''
-                    : 'pl-[calc(var(--hk-right-rail-w)+0.75rem)]'
+                    : 'pl-[calc(min(var(--hk-right-rail-w),20rem)+0.75rem)]'
                 }`}
               >
                 <GuestNudgeBanner
@@ -1378,65 +1410,82 @@ const GameView = ({
               }`}
             >
               {!ui.isZenDesktop && (
-                <AcrylicPanel
-                  variant="panel"
-                  origin="bottom"
-                  className="w-[min(34vw,23rem)] 2xl:w-[min(34vw,24.5rem)] shrink-0 overflow-hidden"
-                >
-                  <div
-                    className={`px-3 py-2 flex items-center justify-between gap-2 ${
-                      !hud.actionsDockCollapsed ? 'border-b border-fantasy-border/25' : ''
-                    }`}
+                <div className="w-[min(34vw,23rem)] 2xl:w-[min(34vw,24.5rem)] shrink-0 flex flex-col gap-2">
+                  {!isShareMode && Boolean(user?.user_id) && inSandboxRoom && (
+                    <DebugSandboxPanel
+                      anchoredUp
+                      user={user}
+                      session={session}
+                      processingTurn={turnActions.turnBusy}
+                      collapsed={hud.debugDockCollapsed}
+                      onToggleCollapse={() => toggleHudField('debugDockCollapsed')}
+                      onAction={turnActions.handleAction}
+                      onSessionUpdated={setSession}
+                      onRefreshCharacter={refreshCharacter}
+                      onRefreshCodex={codex.refreshCodex}
+                      onRefreshSettings={settings.fetchSettings}
+                    />
+                  )}
+                  <AcrylicPanel
+                    variant="panel"
+                    origin="bottom"
+                    className="w-full shrink-0 overflow-hidden"
                   >
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <Zap size={13} className="text-fantasy-accent shrink-0" />
-                      <span className="text-xs font-semibold uppercase tracking-wider text-gray-200 truncate">
-                        {t('nav.actions_dock', 'Special Actions')}
-                      </span>
-                      {hud.actionsDockCollapsed && turnActions.isStealthActive && (
-                        <span className="hk-chip hk-chip-accent text-[10px] shrink-0">🥷</span>
-                      )}
-                    </div>
-                    <MotionButton
-                      onClick={() => toggleHudField('actionsDockCollapsed')}
-                      className="hk-icon-btn h-7 min-w-7 text-gray-400 hover:text-gray-100 shrink-0"
-                      aria-expanded={!hud.actionsDockCollapsed}
-                      aria-label={
-                        hud.actionsDockCollapsed
-                          ? t('nav.expand', 'Expand')
-                          : t('nav.collapse', 'Collapse')
-                      }
-                      title={
-                        hud.actionsDockCollapsed
-                          ? t('nav.expand', 'Expand')
-                          : t('nav.collapse', 'Collapse')
-                      }
+                    <div
+                      className={`px-3 py-2 flex items-center justify-between gap-2 ${
+                        !hud.actionsDockCollapsed ? 'border-b border-fantasy-border/25' : ''
+                      }`}
                     >
-                      <ChevronDown
-                        size={14}
-                        className={`transition-transform duration-200 ${
-                          hud.actionsDockCollapsed ? '' : 'rotate-180'
-                        }`}
-                      />
-                    </MotionButton>
-                  </div>
-                  <CollapsibleSection isOpen={!hud.actionsDockCollapsed}>
-                    <div className="p-2">
-                      <TacticalActionDock
-                        {...dockProps}
-                        onOpenExamine={() => ui.setExamineModalOpen(true)}
-                        onOpenQuickBelt={() => {
-                          ui.setUseItemInitialTarget(null);
-                          ui.setQuickBeltModalOpen(true);
-                        }}
-                        onOpenGiveGift={() => {
-                          ui.setGiveGiftInitialTarget(null);
-                          ui.setGiveGiftModalOpen(true);
-                        }}
-                      />
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <Zap size={13} className="text-fantasy-accent shrink-0" />
+                        <span className="text-xs font-semibold uppercase tracking-wider text-gray-200 truncate">
+                          {t('nav.actions_dock', 'Special Actions')}
+                        </span>
+                        {hud.actionsDockCollapsed && turnActions.isStealthActive && (
+                          <span className="hk-chip hk-chip-accent text-[11px] shrink-0">🥷</span>
+                        )}
+                      </div>
+                      <MotionButton
+                        onClick={() => toggleHudField('actionsDockCollapsed')}
+                        className="hk-icon-btn h-7 min-w-7 text-gray-400 hover:text-gray-100 shrink-0"
+                        aria-expanded={!hud.actionsDockCollapsed}
+                        aria-label={
+                          hud.actionsDockCollapsed
+                            ? t('nav.expand', 'Expand')
+                            : t('nav.collapse', 'Collapse')
+                        }
+                        title={
+                          hud.actionsDockCollapsed
+                            ? t('nav.expand', 'Expand')
+                            : t('nav.collapse', 'Collapse')
+                        }
+                      >
+                        <ChevronDown
+                          size={14}
+                          className={`transition-transform duration-200 ${
+                            hud.actionsDockCollapsed ? '' : 'rotate-180'
+                          }`}
+                        />
+                      </MotionButton>
                     </div>
-                  </CollapsibleSection>
-                </AcrylicPanel>
+                    <CollapsibleSection isOpen={!hud.actionsDockCollapsed}>
+                      <div className="p-2">
+                        <TacticalActionDock
+                          {...dockProps}
+                          onOpenExamine={() => ui.setExamineModalOpen(true)}
+                          onOpenQuickBelt={() => {
+                            ui.setUseItemInitialTarget(null);
+                            ui.setQuickBeltModalOpen(true);
+                          }}
+                          onOpenGiveGift={() => {
+                            ui.setGiveGiftInitialTarget(null);
+                            ui.setGiveGiftModalOpen(true);
+                          }}
+                        />
+                      </div>
+                    </CollapsibleSection>
+                  </AcrylicPanel>
+                </div>
               )}
 
               <div className={ui.isZenDesktop ? 'w-full max-w-[50rem]' : 'flex-1 min-w-0'}>
@@ -1477,19 +1526,51 @@ const GameView = ({
                 </div>
               ) : (
                 <div className="flex-1 min-h-0 flex flex-col justify-between gap-2.5">
-                  <div className="min-h-0 flex-initial flex flex-col gap-2 pointer-events-auto">
-                    <PlayerExcitementCard
+                  <div className="flex-1 min-h-0 flex flex-col justify-start gap-2 pointer-events-none">
+                    {inCombat ? (
+                      <CombatEncounterRailCard
+                        session={session}
+                        activeTargetObj={
+                          (session?.nearby_enemies || session?.monsters || []).find(
+                            (e) =>
+                              e &&
+                              (e.name === turnActions.selectedCombatTarget ||
+                                (e.id && String(e.id) === String(turnActions.selectedCombatTarget)))
+                          ) ||
+                          (session?.nearby_enemies || session?.monsters || []).find(
+                            (e) => e && e.name && (e.hp ?? 1) > 0
+                          ) ||
+                          null
+                        }
+                        selectedTargetName={turnActions.selectedCombatTarget}
+                        onSelectTarget={turnActions.setSelectedCombatTarget}
+                        previewPriority={combatPreviewPriority}
+                        showEnemyHp={(settings.settings?.show_enemy_hp ?? 1) === 1}
+                        showEnemyIntent={(settings.settings?.show_enemy_intent ?? 1) === 1}
+                        showPercentages={(settings.settings?.show_percentages ?? 1) === 1}
+                        showSocialMeter={(settings.settings?.show_social_meter ?? 0) === 1}
+                        onSelectContact={ui.handleInspectSceneNpc}
+                        selectedNpcName={ui.inspectedSceneNpc}
+                        onQuickAction={handleAction}
+                        className="pointer-events-auto min-h-0 flex-initial"
+                      />
+                    ) : (
+                      <PresentNpcsCard
+                        session={session}
+                        onSelectContact={ui.handleInspectSceneNpc}
+                        selectedNpcName={ui.inspectedSceneNpc}
+                        showSocialMeter={(settings.settings?.show_social_meter ?? 0) === 1}
+                        showStageCode={!isShareMode}
+                        onQuickAction={handleAction}
+                        collapsed={hud.npcsCollapsed}
+                        onToggleCollapse={() => toggleHudField('npcsCollapsed')}
+                        className="pointer-events-auto min-h-0 flex-initial"
+                      />
+                    )}
+                    <SceneStatusCard
                       session={session}
-                      className="shrink-0"
-                    />
-                    <PresentNpcsCard
-                      session={session}
-                      onSelectContact={ui.handleInspectSceneNpc}
-                      selectedNpcName={ui.inspectedSceneNpc}
-                      onQuickAction={handleAction}
-                      collapsed={hud.npcsCollapsed}
-                      onToggleCollapse={() => toggleHudField('npcsCollapsed')}
-                      className="min-h-0"
+                      showStageCode={!isShareMode}
+                      className="pointer-events-auto min-h-0 flex-initial"
                     />
                   </div>
 
@@ -1540,12 +1621,12 @@ const GameView = ({
           <div className="shrink-0 grid grid-cols-4 gap-1.5">
             <MotionButton
               onClick={() => ui.setMobileSheet('npcs')}
-              className="hk-acrylic-pill min-h-[2.75rem] sm:h-10 py-1 px-1.5 sm:px-2 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold text-gray-100 min-w-0 relative"
+              className="hk-acrylic-pill min-h-[2.75rem] sm:h-10 py-1 px-1.5 sm:px-2 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[11px] sm:text-xs font-semibold text-gray-100 min-w-0 relative"
             >
               <Users size={14} className="text-fantasy-accent shrink-0" />
               <span className="truncate max-w-full">{t('scene.present', 'Present')}</span>
               {npcCount > 0 && (
-                <span className="sm:static absolute top-1 right-1.5 hk-chip text-[9px] sm:text-[0.765rem] tabular-nums shrink-0 leading-none">
+                <span className="sm:static absolute top-1 right-1.5 hk-chip text-[11px] sm:text-[0.765rem] tabular-nums shrink-0 leading-none">
                   {npcCount}
                 </span>
               )}
@@ -1553,7 +1634,7 @@ const GameView = ({
 
             <MotionButton
               onClick={() => ui.setMobileSheet('outcome')}
-              className="hk-acrylic-pill min-h-[2.75rem] sm:h-10 py-1 px-1.5 sm:px-2 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold text-gray-100 min-w-0"
+              className="hk-acrylic-pill min-h-[2.75rem] sm:h-10 py-1 px-1.5 sm:px-2 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[11px] sm:text-xs font-semibold text-gray-100 min-w-0"
             >
               <ScrollText size={14} className="text-fantasy-accent shrink-0" />
               <span className="truncate max-w-full">{t('nav.outcomes', 'Outcome')}</span>
@@ -1561,7 +1642,7 @@ const GameView = ({
 
             <MotionButton
               onClick={() => ui.openHistoryAtTurn()}
-              className="hk-acrylic-pill min-h-[2.75rem] sm:h-10 py-1 px-1.5 sm:px-2 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold text-gray-100 min-w-0"
+              className="hk-acrylic-pill min-h-[2.75rem] sm:h-10 py-1 px-1.5 sm:px-2 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[11px] sm:text-xs font-semibold text-gray-100 min-w-0"
             >
               <History size={14} className="text-fantasy-accent shrink-0" />
               <span className="truncate max-w-full">{t('history.title', 'History')}</span>
@@ -1569,7 +1650,7 @@ const GameView = ({
 
             <MotionButton
               onClick={() => ui.setMobileSheet('actions')}
-              className="hk-acrylic-pill min-h-[2.75rem] sm:h-10 py-1 px-1.5 sm:px-2 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[10px] sm:text-xs font-semibold text-gray-100 min-w-0 relative"
+              className="hk-acrylic-pill min-h-[2.75rem] sm:h-10 py-1 px-1.5 sm:px-2 flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 text-[11px] sm:text-xs font-semibold text-gray-100 min-w-0 relative"
             >
               <Zap size={14} className="text-fantasy-accent shrink-0" />
               <span className="truncate max-w-full">{t('nav.actions_dock', 'Actions')}</span>
@@ -1688,18 +1769,21 @@ const GameView = ({
                           />
                         ) : (
                           <div className="flex-1 min-h-0 flex flex-col gap-2 overflow-hidden">
-                            <PlayerExcitementCard
-                              session={session}
-                              isSheet
-                              className="shrink-0"
-                            />
                             <PresentNpcsCard
                               session={session}
                               onSelectContact={ui.handleInspectSceneNpc}
                               selectedNpcName={ui.inspectedSceneNpc}
+                              showSocialMeter={(settings.settings?.show_social_meter ?? 0) === 1}
+                              showStageCode={!isShareMode}
                               onQuickAction={handleAction}
                               isSheet
-                              className="flex-1 min-h-0"
+                              className="flex-initial min-h-0"
+                            />
+                            <SceneStatusCard
+                              session={session}
+                              showStageCode={!isShareMode}
+                              isSheet
+                              className="flex-initial min-h-0"
                             />
                           </div>
                         )}
@@ -1720,6 +1804,22 @@ const GameView = ({
 
                     {ui.mobileSheet === 'actions' && (
                       <div className="p-3 overflow-y-auto custom-scrollbar">
+                        {!isShareMode && Boolean(user?.user_id) && inSandboxRoom && (
+                          <DebugSandboxPanel
+                            isSheet
+                            user={user}
+                            session={session}
+                            processingTurn={turnActions.turnBusy}
+                            onAction={(payload) => {
+                              ui.setMobileSheet(null);
+                              turnActions.handleAction(payload);
+                            }}
+                            onSessionUpdated={setSession}
+                            onRefreshCharacter={refreshCharacter}
+                            onRefreshCodex={codex.refreshCodex}
+                            onRefreshSettings={settings.fetchSettings}
+                          />
+                        )}
                         <TacticalActionDock
                           {...dockProps}
                           compact
@@ -1783,6 +1883,10 @@ const GameView = ({
         setWorldMapTargetLocation={ui.setWorldMapTargetLocation}
         merchantModalOpen={ui.merchantModalOpen}
         setMerchantModalOpen={ui.setMerchantModalOpen}
+        bountyBoardModalOpen={ui.bountyBoardModalOpen}
+        setBountyBoardModalOpen={ui.setBountyBoardModalOpen}
+        bountyBoardFactionId={ui.bountyBoardFactionId}
+        setBountyBoardFactionId={ui.setBountyBoardFactionId}
         phoneModalOpen={ui.isPhoneOverlayOpen}
         setPhoneModalOpen={ui.setPhoneModalOpen}
         phoneTurnBusy={turnActions.turnBusy}
@@ -1982,7 +2086,7 @@ const GameView = ({
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.97 }}
                 transition={SPRING_PANEL}
-                className={`fixed bottom-5 right-4 sm:right-6 z-40 max-w-xs rounded-2xl border shadow-2xl px-3.5 py-3 flex items-start gap-2.5 bg-fantasy-panel/95 backdrop-blur-md ${cardBorderClass}`}
+                className={`fixed bottom-5 right-4 sm:right-6 z-40 max-w-xs rounded-2xl border shadow-2xl px-3.5 py-3 flex items-start gap-2.5 hk-acrylic hk-popover ${cardBorderClass}`}
               >
                 <button
                   type="button"

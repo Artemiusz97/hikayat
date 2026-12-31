@@ -27,6 +27,10 @@ from .constants import (
     ORAL_RECEIVE_INDICATORS,
     PENETRATIVE_EXCLUSIVE_VERBS,
     PENETRATIVE_KEYWORDS,
+    SELF_PLEASURE_KEYWORDS,
+    SELF_PLEASURE_MUTUAL_INDICATORS,
+    SELF_PLEASURE_PARTNER_INDICATORS,
+    SELF_PLEASURE_PLAYER_INDICATORS,
     matches_boundary,
     sanitize_scunthorpe_text,
 )
@@ -80,7 +84,22 @@ def get_actor_endurance(actor: Dict[str, Any], is_player: bool = False) -> int:
 
 
 def _actor_has_aroused(char_dict: Optional[Dict[str, Any]] = None, actor_data: Optional[Dict[str, Any]] = None) -> bool:
-    """Checks if a character or actor entry currently has the Aroused status active."""
+    """Checks if a partner character or actor entry currently has active Aroused stacks/status."""
+    if actor_data:
+        if isinstance(actor_data.get("aroused_sources"), list) and len(actor_data["aroused_sources"]) > 0:
+            return True
+        if actor_data.get("aroused") is True or int(actor_data.get("aroused_turns", 0) or 0) > 0:
+            return True
+        raw_eff = actor_data.get("status_effects")
+        if isinstance(raw_eff, list):
+            for e in raw_eff:
+                if isinstance(e, str) and "aroused" in e.lower():
+                    return True
+                elif isinstance(e, dict) and "aroused" in str(e.get("name", "")).lower():
+                    return True
+        elif isinstance(raw_eff, str) and "aroused" in raw_eff.lower():
+            return True
+
     if char_dict:
         raw_eff = char_dict.get("status_effects")
         if isinstance(raw_eff, list):
@@ -92,19 +111,6 @@ def _actor_has_aroused(char_dict: Optional[Dict[str, Any]] = None, actor_data: O
         elif isinstance(raw_eff, str) and "aroused" in raw_eff.lower():
             return True
         if char_dict.get("aroused") is True or int(char_dict.get("aroused_turns", 0) or 0) > 0:
-            return True
-
-    if actor_data:
-        if actor_data.get("aroused") is True or int(actor_data.get("aroused_turns", 0) or 0) > 0:
-            return True
-        raw_eff = actor_data.get("status_effects")
-        if isinstance(raw_eff, list):
-            for e in raw_eff:
-                if isinstance(e, str) and "aroused" in e.lower():
-                    return True
-                elif isinstance(e, dict) and "aroused" in str(e.get("name", "")).lower():
-                    return True
-        elif isinstance(raw_eff, str) and "aroused" in raw_eff.lower():
             return True
 
     return False
@@ -353,6 +359,8 @@ def classify_intimate_act(
         "sensitive_spot_matched": False,
         "matched_spot": "",
         "turn_off_triggered": False,
+        "disliked_act_ids": [],
+        "behavioral_dislike_ids": [],
     }
 
     if not turn_raw:
@@ -493,8 +501,24 @@ def classify_intimate_act(
     act_lbl = clean_text
 
     if not is_foreplay_only:
+        # 1.5. Check Self-Pleasure (player solo/exhibition, partner, or mutual)
+        if matches_boundary(clean_text, SELF_PLEASURE_KEYWORDS):
+            if matches_boundary(clean_text, SELF_PLEASURE_MUTUAL_INDICATORS):
+                res["act_type"] = "self_pleasure_mutual"
+                res["player_stimulated"] = True
+                res["partner_stimulated"] = True
+            elif matches_boundary(clean_text, SELF_PLEASURE_PARTNER_INDICATORS) and not (
+                act_only and matches_boundary(act_only, SELF_PLEASURE_PLAYER_INDICATORS)
+            ):
+                res["act_type"] = "self_pleasure_partner"
+                res["player_stimulated"] = False
+                res["partner_stimulated"] = True
+            else:
+                res["act_type"] = "self_pleasure_player"
+                res["player_stimulated"] = True
+                res["partner_stimulated"] = False
         # 2. Check Oral
-        if (
+        elif (
             not act_is_penetrative_only
             and not act_is_manual_only
             and matches_boundary(clean_text, ORAL_KEYWORDS)
@@ -690,7 +714,14 @@ def classify_intimate_act(
             if isinstance(turn_offs_val, (list, tuple))
             else str(turn_offs_val).lower()
         )
-        if turn_offs_str and turn_offs_str not in ("none", "unknown", ""):
+        from mechanics.intimacy.preferences import evaluate_turn_preferences, normalize_intimate_preferences
+        u_prefs_cl = normalize_intimate_preferences(appr)
+        has_dislikes = bool(
+            u_prefs_cl.get("dislikes")
+            or u_prefs_cl.get("custom_turn_offs")
+            or (turn_offs_str and turn_offs_str not in ("none", "unknown", ""))
+        )
+        if has_dislikes:
             from mechanics.intimacy.logic import is_turn_off_triggered
             likes_val = appr.get("act_likes") or appr.get("desires_and_kinks") or ""
             likes_str = (
@@ -698,13 +729,30 @@ def classify_intimate_act(
                 if isinstance(likes_val, (list, tuple))
                 else str(likes_val).lower()
             )
-            # Prioritize evaluating explicit player action choices over generated narrative prose for turn-offs
+            # Prioritize evaluating explicit player action choices over generated narrative prose for dislikes
             target_to_text = act_only if act_only else clean_text
-            if (is_anal_act and ("anal" in turn_offs_str or "backdoor" in turn_offs_str)) or is_turn_off_triggered(target_to_text, turn_offs_str, likes_str):
-                res["partner_stimulated"] = False
-                res["sensitive_spot_matched"] = False
-                res["matched_spot"] = ""
-                res["turn_off_triggered"] = True
+            ev_cl = evaluate_turn_preferences(
+                appr,
+                action_text=target_to_text,
+                act_type=res["act_type"],
+            )
+            _dis_ids_cl = list(ev_cl.get("matched_dislike_ids") or [])
+            _beh_ids_cl = list(ev_cl.get("matched_behavioral_dislike_ids") or [])
+            if is_anal_act and (
+                "receiving_anal" in (u_prefs_cl.get("dislikes") or [])
+                or "giving_anal" in (u_prefs_cl.get("dislikes") or [])
+                or "anal" in turn_offs_str
+                or "backdoor" in turn_offs_str
+            ):
+                if "receiving_anal" not in _dis_ids_cl and "giving_anal" not in _dis_ids_cl:
+                    _dis_ids_cl.append("receiving_anal")
+            if _dis_ids_cl or _beh_ids_cl or ev_cl["custom_turn_off_hits"] or (turn_offs_str and is_turn_off_triggered(target_to_text, turn_offs_str, likes_str)):
+                res["disliked_act_ids"] = _dis_ids_cl
+                res["behavioral_dislike_ids"] = _beh_ids_cl
+                # Streamlined non-hard-stop model: turn_off_triggered only flags behavioral turn-offs
+                # and no longer blankets out partner_stimulated on passed checks.
+                if _beh_ids_cl or ev_cl["custom_turn_off_hits"] or (turn_offs_str and is_turn_off_triggered(target_to_text, turn_offs_str, likes_str)):
+                    res["turn_off_triggered"] = True
 
         if is_anal_act and not res.get("turn_off_triggered") and res["partner_stimulated"]:
             likes_val = appr.get("act_likes") or appr.get("desires_and_kinks") or ""

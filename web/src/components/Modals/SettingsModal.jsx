@@ -210,6 +210,7 @@ const SettingsModal = ({
           <SettingsTelemetryTab
             isOpen={isOpen}
             onClose={onClose}
+            settings={settings}
             user={user}
             session={session}
             character={character}
@@ -219,6 +220,7 @@ const SettingsModal = ({
             onSessionUpdated={onSessionUpdated}
             onRefreshCharacter={onRefreshCharacter}
             onRefreshCodex={onRefreshCodex}
+            onRefreshSettings={settingsHook?.fetchSettings}
           />
         )}
       </div>

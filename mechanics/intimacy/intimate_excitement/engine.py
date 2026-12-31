@@ -11,7 +11,7 @@ import re
 from typing import Any, Dict, List, Optional, Tuple
 
 import db
-from mechanics.social.drives.constants import STAGE_KEY_MAP, STAGE_ORDER, STAGE_SOFT_CAPS
+from mechanics.social.drives.constants import STAGE_KEY_MAP, STAGE_ORDER
 from mechanics.social.drives.wants import normalize_stage_code
 
 from .classifier import (
@@ -35,8 +35,16 @@ from .constants import (
     matches_boundary,
     sanitize_scunthorpe_text,
 )
+from .aroused import (
+    clear_actor_aroused_sources,
+    drop_partner_aroused_stacks,
+    extract_partner_arousal_sources,
+    get_partner_aroused_stack_count,
+    retain_top_partner_aroused_stacks,
+    tick_and_apply_partner_aroused_sources,
+)
 from .modifiers import (
-    calculate_excitement_delta,
+    calculate_tug_of_war_excitement_delta,
     detect_targeted_anatomy_parts,
     evaluate_anatomy_excitement_modifiers,
     evaluate_preference_excitement_modifiers,
@@ -72,6 +80,10 @@ def derive_excitement_status_key(status: str, meter: int = 0) -> str:
             return "on_the_brink"
         if "deepening pleasure" in st_low:
             return "deepening_pleasure"
+        if "rising pleasure" in st_low:
+            return "rising_pleasure"
+        if "stirring" in st_low:
+            return "stirring"
         if "maintaining rhythm" in st_low:
             return "maintaining_rhythm"
         if "sensual warmth" in st_low:
@@ -88,8 +100,10 @@ def derive_excitement_status_key(status: str, meter: int = 0) -> str:
         return "on_the_brink"
     if m_val >= 50:
         return "deepening_pleasure"
+    if m_val >= 25:
+        return "rising_pleasure"
     if m_val > 0:
-        return "arousal_building"
+        return "stirring"
     return "warming_up"
 
 
@@ -461,7 +475,96 @@ def default_intimacy_flow() -> Dict[str, Any]:
         "last_spotlight_npc": "",
         "last_s0_bid_turn": 0,
         "active_bid": None,
+        "partner_stages": {},
+        "refused_dislikes": {},
     }
+
+
+def resolve_partner_stage_transition(
+    current_stage: str,
+    target_stage: str,
+    *,
+    act_type: str = "",
+    is_explicit_switch: bool = False,
+) -> str:
+    """Resolve reversible per-partner stage transition (S3 <-> S4 <-> S5, plus asymmetric S6) with flicker guard."""
+    cur = normalize_stage_code(current_stage, default="S0")
+    tgt = normalize_stage_code(target_stage, default=cur)
+    act_l = str(act_type or "").strip().lower()
+    if tgt == "S6":
+        return "S6"
+    if tgt == "S0":
+        return "S0"
+    if (
+        not is_explicit_switch
+        and cur in ("S4", "S5")
+        and act_l in ("", "none", "foreplay_nongenital")
+        and tgt in ("S1", "S2", "S3")
+    ):
+        return cur
+    return tgt
+
+
+def _sync_aggregate_partner_stages(
+    flow: Dict[str, Any],
+    exc_actors: Dict[str, Any],
+    partner_names: List[str],
+    *,
+    fallback_stage: Optional[str] = None,
+) -> str:
+    """Mirror per-partner stages onto `excitement['actors']` and return the aggregate flow stage."""
+    raw_p_stages = flow.get("partner_stages")
+    had_existing = isinstance(raw_p_stages, dict) and bool(raw_p_stages)
+    p_stages: Dict[str, Any] = {}
+    if isinstance(raw_p_stages, dict):
+        for pk, pv in raw_p_stages.items():
+            pk_l = str(pk or "").strip().lower()
+            if pk_l:
+                p_stages[pk_l] = pv
+    flow["partner_stages"] = p_stages
+    active_non_s6: List[str] = []
+    any_s6 = False
+    for nm in partner_names:
+        if not nm:
+            continue
+        nm_l = str(nm).strip().lower()
+        if nm_l in p_stages and str(p_stages[nm_l] or "").strip():
+            st = normalize_stage_code(p_stages[nm_l], default="S0")
+        else:
+            actor_st = ""
+            for ak, av in exc_actors.items():
+                if isinstance(av, dict) and str(ak).strip().lower() == nm_l:
+                    cand = normalize_stage_code(av.get("stage") or "", default="")
+                    if cand and cand != "S0":
+                        actor_st = cand
+                    break
+            if actor_st:
+                st = actor_st
+            elif fallback_stage is not None:
+                st = normalize_stage_code(fallback_stage, default="S0")
+            elif not had_existing:
+                st = normalize_stage_code(flow.get("stage") or "S0", default="S0")
+            else:
+                st = "S1"
+        p_stages[nm_l] = st
+        for ak, av in exc_actors.items():
+            if isinstance(av, dict) and str(ak).strip().lower() == nm_l:
+                av["stage"] = st
+                av["stage_key"] = STAGE_KEY_MAP.get(st, "social")
+                break
+        if st == "S6":
+            any_s6 = True
+        elif st != "S0":
+            active_non_s6.append(st)
+    if active_non_s6:
+        agg = max(active_non_s6, key=lambda s: STAGE_ORDER.get(s, 0))
+    elif any_s6:
+        agg = "S6"
+    else:
+        agg = normalize_stage_code(flow.get("stage") or "S0", default="S0")
+    flow["stage"] = agg
+    flow["stage_key"] = STAGE_KEY_MAP.get(agg, "social")
+    return agg
 
 
 def compute_stage_warmup_delta(
@@ -472,23 +575,13 @@ def compute_stage_warmup_delta(
     desire_matched: bool = False,
     is_genital: bool = False,
 ) -> int:
-    """Compute excitement warm-up delta bounded by S1-S4 non-genital soft caps (15/30/45/55); S4 genital & S5 remain uncapped."""
+    """Genital-only excitement rule: non-genital warm-up adds 0 meter (earns partner Aroused stacks instead)."""
     stage_code = normalize_stage_code(stage, default="S0")
     cur = max(0, min(100, int(current_meter or 0)))
-    if stage_code in ("S0", "S6"):
+    if not is_genital or stage_code not in ("S4", "S5"):
         return 0
-    if stage_code == "S5" or (stage_code == "S4" and is_genital):
-        raw_uncapped = 14 + (4 if sensitive_spot_matched else 0) + (2 if desire_matched else 0)
-        return max(0, min(100 - cur, raw_uncapped))
-
-    cap = int(STAGE_SOFT_CAPS.get(stage_code, 0))
-    if cur >= cap:
-        return 0
-    base = _WARMUP_BASE_DELTAS.get(stage_code, 5)
-    spot_bonus = (1 if stage_code == "S1" else 2) if sensitive_spot_matched else 0
-    desire_bonus = 1 if desire_matched else 0
-    raw_delta = base + spot_bonus + desire_bonus
-    return max(0, min(cap - cur, raw_delta))
+    raw_uncapped = 14 + (4 if sensitive_spot_matched else 0) + (2 if desire_matched else 0)
+    return max(0, min(100 - cur, raw_uncapped))
 
 
 def apply_s3_garment_loosening(cloth: Dict[str, Any]) -> None:
@@ -563,6 +656,8 @@ def reconcile_flow_on_redress_or_move(
         if target_st == "S0":
             next_flow["romantic_heat"] = 0
             next_flow["active_bid"] = None
+            next_flow["partner_stages"] = {}
+            next_flow["refused_dislikes"] = {}
         phys_state["intimacy_flow"] = next_flow
         exc = phys_state.get("excitement")
         if isinstance(exc, dict):
@@ -693,7 +788,11 @@ def infer_stage_from_action(
         return cur_code
     if act_type in ("penetrative", "anal_give", "anal_receive") and not refractory_soft_gated:
         return "S5"
-    if act_type in ("oral_give", "oral_receive", "oral_mutual", "manual_give", "manual_receive") or refractory_soft_gated:
+    if act_type in (
+        "oral_give", "oral_receive", "oral_mutual",
+        "manual_give", "manual_receive",
+        "self_pleasure_player", "self_pleasure_partner", "self_pleasure_mutual",
+    ) or refractory_soft_gated:
         return "S4"
     if act_type == "foreplay_nongenital" or sub_low in ("foreplay", "kiss", "flirt", "flirt_chemistry", "romantic_warm"):
         has_s3_physical = matches_boundary(act_low, _S3_ESCALATION_CUES)
@@ -830,7 +929,15 @@ def _find_or_create_excitement_actor(
         if "idle_turns" not in act_entry:
             act_entry["idle_turns"] = 0
         if "aroused_turns" not in act_entry:
-            act_entry["aroused_turns"] = _extract_initial_aroused_turns(char_dict)
+            act_entry["aroused_turns"] = 0 if is_player else _extract_initial_aroused_turns(char_dict)
+        if "aroused_sources" not in act_entry:
+            act_entry["aroused_sources"] = []
+        if "aroused_stacks" not in act_entry:
+            act_entry["aroused_stacks"] = len(act_entry["aroused_sources"])
+        if "put_off_turns" not in act_entry:
+            act_entry["put_off_turns"] = 0
+        if is_player:
+            clear_actor_aroused_sources(act_entry)
         return matched_k, act_entry
 
     actors[clean_name] = {
@@ -843,7 +950,10 @@ def _find_or_create_excitement_actor(
         "satisfaction_state": "",
         "status": "Warming Up",
         "idle_turns": 0,
-        "aroused_turns": _extract_initial_aroused_turns(char_dict),
+        "aroused_turns": 0 if is_player else _extract_initial_aroused_turns(char_dict),
+        "aroused_sources": [],
+        "aroused_stacks": 0,
+        "put_off_turns": 0,
     }
     return clean_name, actors[clean_name]
 
@@ -855,8 +965,17 @@ def _resolve_excitement_actors(
     partner_contact: Optional[Dict[str, Any]],
     partner_contacts: Optional[List[Dict[str, Any]]],
     session: Optional[Dict[str, Any]],
+    *,
+    solo_mode: bool = False,
 ) -> Tuple[str, Dict[str, Any], List[Tuple[str, Dict[str, Any], Dict[str, Any]]]]:
     """Assembles active partner contacts, resolves actor meter dicts, and prunes absent actors."""
+    p_key, p_data = _find_or_create_excitement_actor(actors, player_name, player_char, is_player=True)
+    if solo_mode:
+        for stale_k in list(actors.keys()):
+            if stale_k != p_key:
+                actors.pop(stale_k, None)
+        return p_key, p_data, []
+
     contacts_list: List[Dict[str, Any]] = []
     if partner_contacts:
         contacts_list = [c for c in partner_contacts if isinstance(c, dict) and c.get("name")]
@@ -874,8 +993,6 @@ def _resolve_excitement_actors(
 
     if not contacts_list:
         contacts_list = [{"name": "Partner"}]
-
-    p_key, p_data = _find_or_create_excitement_actor(actors, player_name, player_char, is_player=True)
 
     partner_actor_tuples: List[Tuple[str, Dict[str, Any], Dict[str, Any]]] = []
     for pc in contacts_list:
@@ -986,6 +1103,9 @@ def _classify_turn_partners(
             "anal_give": "anal_give",
             "anal_receive": "anal_receive",
             "anal_mutual": "anal_give",
+            "self_pleasure_player": "self_pleasure_player",
+            "self_pleasure_partner": "self_pleasure_partner",
+            "self_pleasure_mutual": "self_pleasure_mutual",
             "round_two": "foreplay_nongenital",
             "kiss": "foreplay_nongenital",
             "foreplay": "foreplay_nongenital",
@@ -1033,11 +1153,23 @@ def _classify_turn_partners(
 
                 p_cl = {
                     "act_type": mapped_type,
-                    "player_stimulated": sub_intent in ("intercourse", "oral_receive", "oral_mutual", "manual_receive", "manual_mutual", "anal_receive", "anal_mutual"),
-                    "partner_stimulated": (not turn_off_hit) and (sub_intent in ("intercourse", "oral_give", "oral_mutual", "manual_give", "manual_mutual", "anal_give", "anal_mutual")),
+                    "player_stimulated": sub_intent in (
+                        "intercourse", "oral_receive", "oral_mutual",
+                        "manual_receive", "manual_mutual",
+                        "anal_receive", "anal_mutual",
+                        "self_pleasure_player", "self_pleasure_mutual",
+                    ),
+                    "partner_stimulated": sub_intent in (
+                        "intercourse", "oral_give", "oral_mutual",
+                        "manual_give", "manual_mutual",
+                        "anal_give", "anal_mutual",
+                        "self_pleasure_partner", "self_pleasure_mutual",
+                    ),
                     "sensitive_spot_matched": spot_matched,
                     "matched_spot": matched_spot,
                     "turn_off_triggered": turn_off_hit,
+                    "disliked_act_ids": [],
+                    "behavioral_dislike_ids": [],
                 }
             else:
                 p_cl = {
@@ -1047,6 +1179,8 @@ def _classify_turn_partners(
                     "sensitive_spot_matched": False,
                     "matched_spot": None,
                     "turn_off_triggered": False,
+                    "disliked_act_ids": [],
+                    "behavioral_dislike_ids": [],
                 }
             partner_classifications[n_k] = p_cl
     else:
@@ -1114,6 +1248,13 @@ def _evaluate_partner_turn_modifiers(
     is_hostile: Optional[bool],
     eff_has_bystanders: bool,
     eff_partner_count: int,
+    *,
+    scene_position: str = "",
+    choice_pref_ids: Optional[List[str]] = None,
+    is_round_two: bool = False,
+    is_abrupt_exit: bool = False,
+    partner_satisfaction_map: Optional[Dict[str, str]] = None,
+    check_tier: str = "success",
 ) -> Tuple[
     Dict[str, Dict[str, Any]],
     Dict[str, Dict[str, Any]],
@@ -1179,6 +1320,7 @@ def _evaluate_partner_turn_modifiers(
                 else ((pc_dict.get("shared_intimacy_stats") or {}).get("shared_encounters") or len(pc_dict.get("gameplay_intimate_events") or []) or 0)
             )
             eff_hostile_a = bool(is_hostile if is_hostile is not None else (str(pc_dict.get("disposition") or "").strip().lower() == "hostile"))
+            _sat_a = str((partner_satisfaction_map or {}).get(n_k_a) or "").strip().lower()
             pref_res = evaluate_preference_excitement_modifiers(
                 partner_contact=pc_a,
                 act_type=cl_a.get("act_type") or act_type,
@@ -1193,6 +1335,12 @@ def _evaluate_partner_turn_modifiers(
                 partner_count=eff_partner_count,
                 partner_current_excitement=int(n_d_a.get("meter", 0) or 0),
                 player_char=player_char,
+                scene_position=scene_position,
+                choice_pref_ids=choice_pref_ids,
+                is_round_two=is_round_two,
+                is_abrupt_exit=is_abrupt_exit,
+                partner_satisfaction=_sat_a,
+                check_tier=check_tier,
             )
         partner_pref_mods[n_k_a] = pref_res
         for disc_rec in pref_res.get("discoveries") or []:
@@ -1246,18 +1394,38 @@ def _apply_partner_excitement_updates(
     satisfaction_discoveries: Optional[List[Dict[str, str]]] = None,
     allow_clumsy_transition: bool = False,
     allow_clumsy_delta: bool = False,
-) -> Tuple[List[str], bool]:
-    """Updates each partner's excitement delta, meter, multi-climax reset, satisfaction roll, and status label."""
+    check_tier: str = "success",
+    flow_ref: Optional[Dict[str, Any]] = None,
+    sub_intent: Optional[str] = None,
+    scoped_acts: Optional[Dict[str, str]] = None,
+    newly_displaced_actors: Optional[set[str]] = None,
+) -> Tuple[List[str], bool, Dict[str, int]]:
+    """Updates each partner's excitement delta, meter, distinct-act Aroused stacks, multi-climax reset, 5-tier dislike reaction, satisfaction roll, and status label."""
     newly_climaxed_partners: List[str] = []
     any_turn_off_terminated = False
+    refusal_affinity_deltas: Dict[str, int] = {}
     curr_turn = int((session or {}).get("turn_count") or len((session or {}).get("history") or []) or 0)
     sess_id_val = (session or {}).get("id") if isinstance(session, dict) else None
     from mechanics.intimacy.constants import (
-        FOREPLAY_SPOT_WARMUP_BONUS,
-        FOREPLAY_SPOT_WARMUP_CAP,
-        GIVING_SERVICE_NPC_BONUS,
-        GIVING_SERVICE_NPC_CAP,
+        EXPLICIT_FINISHER_THRESHOLD,
         TURN_OFF_EXCITEMENT_DROP,
+    )
+    from mechanics.intimacy.logic import normalize_dynamic_id
+
+    _EXPLICIT_ACTS_FOR_VOYEUR = frozenset(
+        {
+            "penetrative",
+            "anal_give",
+            "anal_receive",
+            "oral_give",
+            "oral_receive",
+            "oral_mutual",
+            "manual_give",
+            "manual_receive",
+            "self_pleasure_player",
+            "self_pleasure_partner",
+            "self_pleasure_mutual",
+        }
     )
 
     for n_k, n_d, pc in partner_actor_tuples:
@@ -1268,16 +1436,22 @@ def _apply_partner_excitement_updates(
         is_female_npc = not _is_male_contact(pc)
         male_npc_spent = (not is_female_npc) and p_already_climaxed
         was_reset_this_turn = False
+        _dis_ids_n = list(pref_mod_n.get("matched_dislike_ids") or cl.get("disliked_act_ids") or [])
+        _beh_ids_n = list(pref_mod_n.get("matched_behavioral_dislike_ids") or cl.get("behavioral_dislike_ids") or [])
+        _has_any_dislike_n = bool(_dis_ids_n or _beh_ids_n or cl.get("turn_off_triggered"))
+        _has_beh_dislike_n = bool(_beh_ids_n or cl.get("turn_off_triggered"))
+        _is_pyrrhic_n = (check_tier == "partial_success")
+        _is_crit_fail_n = (check_tier == "crit_fail")
+        _is_fail_n = (check_tier == "fail")
 
-        # Female multi-climax reset on continuing intimate turns (including clumsy/failed continuations),
-        # while pure idle breathing pauses (act_type == "none") keep meter at 100%.
+        # Female multi-climax reset on continuing intimate turns (never on refused dislike fails)
         is_continuing_intimate_turn = bool(
-            cl.get("partner_stimulated") or act_type not in ("none", "") or allow_clumsy_transition
+            (cl.get("partner_stimulated") or act_type not in ("none", "") or allow_clumsy_transition)
+            and not (_has_any_dislike_n and (_is_fail_n or _is_crit_fail_n))
         )
         if (
             is_female_npc
             and is_continuing_intimate_turn
-            and not cl.get("turn_off_triggered")
             and (p_already_climaxed or int(n_d.get("climaxes_count", 0) or 0) > 0)
             and (int(n_d.get("meter", 0) or 0) >= 100 or bool(n_d.get("just_climaxed")))
         ):
@@ -1289,107 +1463,132 @@ def _apply_partner_excitement_updates(
             n_d["just_climaxed"] = False
 
         n_delta = 0
-        secondary_only = False
-        if cl.get("turn_off_triggered"):
+        _n_app = pc.get("appearance") if isinstance(pc, dict) and isinstance(pc.get("appearance"), dict) else {}
+        _n_dyn = normalize_dynamic_id(_n_app.get("intimate_dynamic") or _n_app.get("dynamic") or "", default="")
+        _harsher_refusal = _n_dyn in ("commanding", "provocateur") or str(_n_app.get("intimate_demeanor") or "").strip().lower() == "composed"
+        _is_genital_turn_n = act_type in _EXPLICIT_ACTS_FOR_VOYEUR
+        _is_watching_explicit_n = (
+            not male_npc_spent
+            and not cl.get("partner_stimulated")
+            and _is_genital_turn_n
+            and (
+                act_type == "self_pleasure_player"
+                or (len(partner_actor_tuples) > 1 and not is_targeted_p)
+            )
+        )
+        _partner_giving_service_n = (
+            not male_npc_spent
+            and is_targeted_p
+            and (action_succeeded or _is_pyrrhic_n)
+            and act_type in ("oral_receive", "manual_receive")
+        )
+        _newly_displaced_n = bool(
+            newly_displaced_actors
+            and (n_k.strip().lower() in newly_displaced_actors or any(n_k.strip().lower() in x for x in newly_displaced_actors))
+        )
+        _scoped_act_n = (scoped_acts or {}).get(n_k) if (scoped_acts and is_targeted_p) else (action_str if is_targeted_p else "")
+        _dislike_refused_n = bool(_has_any_dislike_n and (_is_fail_n or _is_crit_fail_n))
+
+        if _dislike_refused_n:
             cur_m = int(n_d.get("meter", 0) or 0)
-            n_delta = -min(cur_m, TURN_OFF_EXCITEMENT_DROP)
+            drop_amt = 25 if _is_crit_fail_n else (TURN_OFF_EXCITEMENT_DROP if _has_beh_dislike_n else 12)
+            n_delta = -min(cur_m, drop_amt)
             n_d["turn_off_strikes"] = int(n_d.get("turn_off_strikes", 0) or 0) + 1
             n_d["idle_turns"] = n_d.get("idle_turns", 0) + 1
-            if n_d.get("aroused_turns", 0) > 0:
-                n_d["aroused_turns"] = max(0, n_d["aroused_turns"] - 1)
-            if n_d["turn_off_strikes"] >= 2 or (action_check_margin is not None and action_check_margin <= -5):
-                any_turn_off_terminated = True
-        elif not action_succeeded and not (allow_clumsy_delta and cl.get("partner_stimulated")):
-            n_delta = 0
-        elif cl["partner_stimulated"]:
-            n_d["idle_turns"] = 0
-            n_d["aroused_turns"] = 3
-            base_n = 14 if refractory_downgraded else (18 if act_type in ("penetrative", "anal_give", "anal_receive", "oral_give", "oral_mutual") else 14)
-            n_anat_mult = float(partner_anatomy_mods.get(n_k, {}).get("partner_multiplier", 1.0))
-            n_pref_mult = float(pref_mod_n.get("partner_multiplier", 1.0))
-            if is_female_npc and int(n_d.get("climaxes_count", 0) or 0) >= 1:
-                n_pref_mult *= 1.10
-            raw_n_delta = calculate_excitement_delta(
-                base_n,
-                n_d.get("endurance", 10),
-                sensitive_spot_bonus=cl["sensitive_spot_matched"],
-                event_arousal_multiplier=ev_arousal_mult,
-                anatomy_multiplier=n_anat_mult,
-                preference_multiplier=n_pref_mult,
-            )
-            n_delta = (
-                max(5, int(round(raw_n_delta * 0.5)))
-                if (not action_succeeded and allow_clumsy_delta)
-                else raw_n_delta
-            )
-        elif act_type == "foreplay_nongenital" and cl.get("sensitive_spot_matched") and (is_targeted_p or not any_named_in_act) and not male_npc_spent and not has_flow:
-            cur_m = int(n_d.get("meter", 0) or 0)
-            if cur_m < FOREPLAY_SPOT_WARMUP_CAP:
-                n_delta = min(FOREPLAY_SPOT_WARMUP_CAP - cur_m, FOREPLAY_SPOT_WARMUP_BONUS)
+            drop_partner_aroused_stacks(n_d, 2 if _is_crit_fail_n else 1)
+            n_d["put_off_turns"] = 2
+            ref_cnt = 1
+            if isinstance(flow_ref, dict):
+                ref_map = flow_ref.setdefault("refused_dislikes", {})
+                if isinstance(ref_map, dict):
+                    p_ref = ref_map.setdefault(n_k.strip().lower(), {})
+                    keys_to_bump = _dis_ids_n or _beh_ids_n or ["turn_off"]
+                    for rk in keys_to_bump:
+                        p_ref[rk] = int(p_ref.get(rk, 0) or 0) + 1
+                        ref_cnt = max(ref_cnt, p_ref[rk])
+            if _is_crit_fail_n:
+                base_aff = -4 if _harsher_refusal else -3
+                refusal_affinity_deltas[n_k] = max(-6, base_aff - min(2, ref_cnt - 1))
             else:
-                n_delta = 0
-            n_d["idle_turns"] = 0
-            n_d["aroused_turns"] = 3
-            secondary_only = True
-        elif has_flow and flow_stage in ("S1", "S2", "S3", "S4") and is_warmup_beat and (is_targeted_p or not any_named_in_act) and not male_npc_spent:
-            cur_m = int(n_d.get("meter", 0) or 0)
-            desire_hit = bool(pref_mod_n.get("matched_desires") or pref_mod_n.get("matched_kinks"))
-            n_delta = compute_stage_warmup_delta(
-                flow_stage,
-                cur_m,
-                sensitive_spot_matched=bool(cl.get("sensitive_spot_matched")),
-                desire_matched=desire_hit,
-                is_genital=False,
-            )
-            n_d["idle_turns"] = 0
-            n_d["aroused_turns"] = 3
-            secondary_only = True
-        elif pref_mod_n.get("giving_service_reward") and not male_npc_spent:
-            cur_m = int(n_d.get("meter", 0) or 0)
-            if cur_m < GIVING_SERVICE_NPC_CAP:
-                n_delta = min(GIVING_SERVICE_NPC_CAP - cur_m, GIVING_SERVICE_NPC_BONUS)
-            else:
-                n_delta = 0
-            n_d["idle_turns"] = 0
-            n_d["aroused_turns"] = 3
-            secondary_only = True
-        elif len(partner_actor_tuples) > 1 and act_type not in ("none", "foreplay_nongenital"):
-            # Passive spectator warmth or secondary foreplay warmth in active multi-partner scene
-            spot_bonus = 6 if (is_targeted_p and cl.get("sensitive_spot_matched")) else 0
-            cap_limit = 90 if spot_bonus else 80
-            if n_d["meter"] < cap_limit:
-                n_delta = min(cap_limit - n_d["meter"], 4 + spot_bonus)
-            else:
-                n_delta = 0
-            n_d["idle_turns"] = 0
-            n_d["aroused_turns"] = 3
-        elif is_sensual_action and (is_targeted_p or not any_named_in_act):
-            n_d["idle_turns"] = 0
-            n_d["aroused_turns"] = 3
-            n_delta = 0
+                refusal_affinity_deltas[n_k] = -min(3, ref_cnt)
         else:
-            if male_npc_spent:
+            if int(n_d.get("put_off_turns", 0) or 0) > 0:
+                n_d["put_off_turns"] = max(0, int(n_d.get("put_off_turns", 0) or 0) - 1)
+            if not male_npc_spent:
+                _det_sources = extract_partner_arousal_sources(
+                    action_str=_scoped_act_n or "",
+                    act_type=act_type,
+                    sub_intent=sub_intent or "",
+                    is_targeted=is_targeted_p,
+                    is_genital_turn=_is_genital_turn_n,
+                    newly_displaced=_newly_displaced_n,
+                    sensitive_spot_matched=bool(cl.get("sensitive_spot_matched")),
+                    matched_kink_or_desire=bool(
+                        pref_mod_n.get("matched_desires")
+                        or pref_mod_n.get("matched_kinks")
+                        or pref_mod_n.get("curious_fulfilled")
+                    ),
+                    partner_giving_service=_partner_giving_service_n,
+                    is_watching_explicit=_is_watching_explicit_n,
+                )
+                tick_and_apply_partner_aroused_sources(
+                    n_d,
+                    _det_sources,
+                    allow_earn=bool(action_succeeded or _is_pyrrhic_n),
+                )
+
+            if _has_any_dislike_n and _is_pyrrhic_n:
+                cur_m = int(n_d.get("meter", 0) or 0)
+                n_delta = -min(cur_m, 5) if _has_beh_dislike_n else 0
+                refusal_affinity_deltas[n_k] = -1
+            elif _is_crit_fail_n and not _has_any_dislike_n:
+                cur_m = int(n_d.get("meter", 0) or 0)
+                n_delta = -min(cur_m, 15)
+                refusal_affinity_deltas[n_k] = -1
+            elif not action_succeeded and not (allow_clumsy_delta and cl.get("partner_stimulated")):
                 n_delta = 0
-            elif n_d.get("meter", 0) > 0:
-                n_d["idle_turns"] = n_d.get("idle_turns", 0) + 1
-                if n_d["idle_turns"] <= INTIMATE_DECAY_GRACE_TURNS:
-                    n_delta = 0
-                else:
-                    n_has_aroused = _actor_has_aroused(pc, n_d)
-                    n_decay = AROUSED_DECAY_PER_TURN if n_has_aroused else BASE_DECAY_PER_TURN
-                    n_delta = -min(n_d.get("meter", 0), n_decay)
-                if cl.get("player_stimulated"):
-                    n_d["aroused_turns"] = 3
-                elif n_d.get("aroused_turns", 0) > 0:
-                    n_d["aroused_turns"] = max(0, n_d["aroused_turns"] - 1)
+            elif cl["partner_stimulated"] and not male_npc_spent:
+                n_d["idle_turns"] = 0
+                n_anat_mult = float(partner_anatomy_mods.get(n_k, {}).get("partner_multiplier", 1.0))
+                n_pref_mult = float(pref_mod_n.get("partner_multiplier", 1.0))
+                if is_female_npc and int(n_d.get("climaxes_count", 0) or 0) >= 1:
+                    n_pref_mult *= 1.10
+                raw_n_delta = calculate_tug_of_war_excitement_delta(
+                    is_player=False,
+                    endurance=n_d.get("endurance", 5),
+                    act_type=act_type,
+                    aroused_stacks=get_partner_aroused_stack_count(n_d),
+                    sensitive_spot_bonus=bool(cl.get("sensitive_spot_matched")),
+                    event_arousal_multiplier=ev_arousal_mult,
+                    anatomy_multiplier=n_anat_mult,
+                    preference_multiplier=n_pref_mult,
+                    refractory_downgraded=refractory_downgraded,
+                )
+                n_delta = (
+                    max(5, int(round(raw_n_delta * 0.5)))
+                    if (_is_pyrrhic_n or (not action_succeeded and allow_clumsy_delta))
+                    else raw_n_delta
+                )
+            elif is_sensual_action and (is_targeted_p or not any_named_in_act):
+                n_d["idle_turns"] = 0
+                n_delta = 0
+            elif _is_watching_explicit_n or _partner_giving_service_n:
+                # Non-genital watching / giving service maintains arousal stacks without adding genital meter
+                n_d["idle_turns"] = 0
+                n_delta = 0
             else:
-                n_delta = 0
-                if cl.get("player_stimulated"):
-                    n_d["aroused_turns"] = 3
-                elif n_d.get("aroused_turns", 0) > 0:
-                    n_d["aroused_turns"] = max(0, n_d["aroused_turns"] - 1)
+                if male_npc_spent:
+                    n_delta = 0
+                elif n_d.get("meter", 0) > 0:
+                    n_d["idle_turns"] = n_d.get("idle_turns", 0) + 1
+                    if n_d["idle_turns"] <= INTIMATE_DECAY_GRACE_TURNS:
+                        n_delta = 0
+                    else:
+                        n_has_aroused = get_partner_aroused_stack_count(n_d) > 0 or _actor_has_aroused(pc, n_d)
+                        n_decay = AROUSED_DECAY_PER_TURN if n_has_aroused else BASE_DECAY_PER_TURN
+                        n_delta = -min(n_d.get("meter", 0), n_decay)
                 else:
-                    n_d["aroused_turns"] = 0
+                    n_delta = 0
 
         # Multi-climax reset to 35% hypersensitive baseline if already peaked earlier (female anatomy)
         # Male anatomy stays spent at 100%
@@ -1398,6 +1597,7 @@ def _apply_partner_excitement_updates(
             n_d["delta"] = 0
             n_d["meter"] = 100
             n_d["status"] = "💥 Climaxed (Spent)"
+            clear_actor_aroused_sources(n_d)
         else:
             if p_already_climaxed and n_d["meter"] >= 100 and cl["partner_stimulated"]:
                 if is_female_npc:
@@ -1406,17 +1606,19 @@ def _apply_partner_excitement_updates(
             n_d["delta"] = n_delta
             n_d["meter"] = max(0, min(100, n_d["meter"] + n_delta))
 
-            # Partner climax check: strictly gauge-driven (>= 100% or >= 80% on explicit finisher phrase)
+            # Partner climax check: strictly gauge-driven (>= 100% or >= 85% on explicit finisher phrase)
             act_low = str(action_str or "").lower()
             explicit_partner_finisher = any(
                 p in act_low for p in (
-                    "over the edge", "to climax", "into climax", "reach climax",
+                    "over the edge", "to climax", "into climax", "reach climax", "reaches climax",
+                    "toward her climax", "toward his climax", "toward their climax",
+                    "until she climaxes", "until he climaxes", "until they climax",
                     "make her cum", "make him cum", "finish together", "climax together"
                 )
             )
             partner_newly_climaxed = False
-            if act_type != "foreplay_nongenital" and not male_npc_spent and not secondary_only:
-                if cl["partner_stimulated"] and (n_d["meter"] >= 100 or (n_d["meter"] >= 75 and explicit_partner_finisher)):
+            if act_type != "foreplay_nongenital" and not male_npc_spent:
+                if cl["partner_stimulated"] and (n_d["meter"] >= 100 or (n_d["meter"] >= EXPLICIT_FINISHER_THRESHOLD and explicit_partner_finisher)):
                     partner_newly_climaxed = True
                 elif n_delta > 0 and n_d["meter"] >= 100 and (not p_already_climaxed or is_female_npc):
                     partner_newly_climaxed = True
@@ -1427,6 +1629,10 @@ def _apply_partner_excitement_updates(
                 n_d["climaxes_count"] = int(n_d.get("climaxes_count", 0) or 0) + 1
                 n_d["just_climaxed"] = True
                 n_d["status"] = "💥 Climax Reached!"
+                if is_female_npc:
+                    retain_top_partner_aroused_stacks(n_d, keep=2)
+                else:
+                    clear_actor_aroused_sources(n_d)
                 sat_res = evaluate_partner_satisfaction(
                     pc,
                     climaxes_count=n_d["climaxes_count"],
@@ -1445,38 +1651,35 @@ def _apply_partner_excitement_updates(
                 if satisfaction_discoveries is not None and sat_res.get("triggered_discoveries"):
                     satisfaction_discoveries.extend(sat_res["triggered_discoveries"])
                 newly_climaxed_partners.append(n_k)
-            elif cl.get("turn_off_triggered"):
+            elif _dislike_refused_n:
                 n_d["status"] = "Turned Off / Recoiling ⚠️"
             elif was_reset_this_turn and (not action_succeeded or n_delta == 0):
                 n_d["status"] = "💥 Climaxed (Hypersensitive)"
             elif p_already_climaxed and not cl["partner_stimulated"] and n_d.get("idle_turns", 0) == 0 and not male_npc_spent:
                 n_d["status"] = "Trembling from Aftershocks 🔥"
             elif n_delta < 0:
-                rate_lbl = 5 if abs(n_delta) == 5 or (n_delta < 0 and _actor_has_aroused(pc, n_d)) else 10
+                rate_lbl = 5 if abs(n_delta) == 5 or (n_delta < 0 and (get_partner_aroused_stack_count(n_d) > 0 or _actor_has_aroused(pc, n_d))) else 10
                 n_d["status"] = f"Cooling Down ⏳ (-{rate_lbl}%)" if n_d["meter"] > 0 else "Cooled Down"
             elif n_d.get("idle_turns", 0) == 1 and n_d["meter"] > 0 and not cl["partner_stimulated"] and not is_sensual_action:
                 n_d["status"] = "Lingering Heat 🔥"
             elif n_d.get("idle_turns", 0) == 2 and n_d["meter"] > 0 and not cl["partner_stimulated"] and not is_sensual_action:
                 n_d["status"] = "Catching Breath 💨"
-            elif is_sensual_action and (is_targeted_p or not any_named_in_act) and n_d["meter"] > 0 and not cl["partner_stimulated"]:
-                if n_d["meter"] >= 75:
-                    n_d["status"] = "On the Brink 🔥"
-                elif n_d["meter"] >= 50:
-                    n_d["status"] = "Deepening Pleasure"
-                else:
-                    n_d["status"] = "Sensual Warmth 🔥"
-            elif not cl["partner_stimulated"] and not is_targeted_p and len(partner_actor_tuples) > 1 and n_d.get("idle_turns", 0) == 0 and not male_npc_spent:
+            elif _is_watching_explicit_n and n_d.get("idle_turns", 0) == 0 and not male_npc_spent:
                 n_d["status"] = "Watching with Arousal"
             elif n_d["meter"] >= 75:
                 n_d["status"] = "On the Brink 🔥"
             elif n_d["meter"] >= 50:
                 n_d["status"] = "Deepening Pleasure"
-            elif n_d["meter"] == 0 and n_d.get("idle_turns", 0) >= 3:
+            elif n_d["meter"] >= 25:
+                n_d["status"] = "Rising Pleasure"
+            elif n_d["meter"] > 0:
+                n_d["status"] = "Stirring"
+            elif n_d.get("idle_turns", 0) >= 3:
                 n_d["status"] = "Cooled Down"
             else:
-                n_d["status"] = "Arousal Building"
+                n_d["status"] = "Warming Up"
 
-    return newly_climaxed_partners, any_turn_off_terminated
+    return newly_climaxed_partners, any_turn_off_terminated, refusal_affinity_deltas
 
 
 def _resolve_climaxes_and_refractory(
@@ -1514,10 +1717,11 @@ def _resolve_climaxes_and_refractory(
     player_newly_climaxed = False
 
     # Check Player Climax
+    from mechanics.intimacy.constants import EXPLICIT_FINISHER_THRESHOLD
     if male_spent:
         p_data["status"] = "💥 Climaxed (Spent)"
         p_data["just_climaxed"] = False
-    elif (p_data["meter"] >= 100 or (p_data["meter"] >= 75 and explicit_player_finisher)) and player_stimulated and act_type != "foreplay_nongenital":
+    elif (p_data["meter"] >= 100 or (p_data["meter"] >= EXPLICIT_FINISHER_THRESHOLD and explicit_player_finisher)) and player_stimulated and act_type != "foreplay_nongenital":
         player_newly_climaxed = True
         climax_st["player_climaxed"] = True
         p_data["climaxes_count"] = int(p_data.get("climaxes_count", 0) or 0) + 1
@@ -1607,7 +1811,7 @@ def _resolve_climaxes_and_refractory(
             curr_excitement["player_in_refractory"] = True
     elif p_delta < 0:
         p_data["just_climaxed"] = False
-        p_rate_lbl = 5 if abs(p_delta) == 5 or (p_delta < 0 and _actor_has_aroused(player_char, p_data)) else 10
+        p_rate_lbl = 5 if abs(p_delta) == 5 else 10
         p_data["status"] = f"Cooling Down ⏳ (-{p_rate_lbl}%)" if p_data["meter"] > 0 else "Cooled Down"
     elif p_data.get("idle_turns", 0) == 1 and p_data["meter"] > 0 and not player_stimulated and not is_sensual_action:
         p_data["just_climaxed"] = False
@@ -1615,26 +1819,24 @@ def _resolve_climaxes_and_refractory(
     elif p_data.get("idle_turns", 0) == 2 and p_data["meter"] > 0 and not player_stimulated and not is_sensual_action:
         p_data["just_climaxed"] = False
         p_data["status"] = "Catching Breath 💨"
-    elif is_sensual_action and p_data["meter"] > 0 and not player_stimulated:
-        p_data["just_climaxed"] = False
-        if p_data["meter"] >= 75:
-            p_data["status"] = "On the Brink 🔥"
-        elif p_data["meter"] >= 50:
-            p_data["status"] = "Maintaining Rhythm"
-        else:
-            p_data["status"] = "Sensual Warmth 🔥"
     elif p_data["meter"] >= 75:
         p_data["just_climaxed"] = False
         p_data["status"] = "On the Brink 🔥"
     elif p_data["meter"] >= 50:
         p_data["just_climaxed"] = False
-        p_data["status"] = "Maintaining Rhythm"
-    elif p_data["meter"] == 0 and p_data.get("idle_turns", 0) >= 3:
+        p_data["status"] = "Deepening Pleasure"
+    elif p_data["meter"] >= 25:
+        p_data["just_climaxed"] = False
+        p_data["status"] = "Rising Pleasure"
+    elif p_data["meter"] > 0:
+        p_data["just_climaxed"] = False
+        p_data["status"] = "Stirring"
+    elif p_data.get("idle_turns", 0) >= 3:
         p_data["just_climaxed"] = False
         p_data["status"] = "Cooled Down"
     else:
         p_data["just_climaxed"] = False
-        p_data["status"] = "Arousal Building"
+        p_data["status"] = "Warming Up"
 
     any_male_partner_climaxed = any(
         t[0] in newly_climaxed_partners and _is_male_contact(t[2])
@@ -1693,15 +1895,36 @@ def compute_excitement_step(
     is_hostile: Optional[bool] = None,
     action_succeeded: bool = True,
     allow_clumsy_transition: bool = False,
+    scene_position: str = "",
+    choice_pref_ids: Optional[List[str]] = None,
+    is_round_two: bool = False,
+    is_abrupt_exit: bool = False,
+    check_tier: str = "",
+    solo_mode: bool = False,
 ) -> Dict[str, Any]:
     """
     Executes a turn step on the intimate excitement meters.
     Updates and mutates physical_state["excitement"] dynamically.
-    Supports single or multiple simultaneous partners.
+    Supports solo private-room play and single/multiple simultaneous partners with per-partner stages.
     """
     player_name = str(player_char.get("name", "Player"))
     player_gender = str(player_char.get("gender", "Male")).lower()
     is_female_player = "female" in player_gender or "woman" in player_gender
+
+    raw_tier_in = str(check_tier or ("success" if action_succeeded else "fail")).strip().lower()
+    if raw_tier_in == "critical_success":
+        eff_check_tier = "crit_success"
+    elif raw_tier_in == "critical_failure":
+        eff_check_tier = "crit_fail"
+    elif raw_tier_in == "mixed_success":
+        eff_check_tier = "partial_success"
+    elif raw_tier_in == "failure":
+        eff_check_tier = "fail"
+    elif raw_tier_in in ("crit_success", "success", "partial_success", "fail", "crit_fail"):
+        eff_check_tier = raw_tier_in
+    else:
+        eff_check_tier = "success" if action_succeeded else "fail"
+    eff_succeeded = eff_check_tier in ("crit_success", "success")
 
     curr_excitement = physical_state.setdefault("excitement", {})
     actors = curr_excitement.setdefault("actors", {})
@@ -1711,29 +1934,40 @@ def compute_excitement_step(
                 actors[k] = dict(v)
 
     player_name, p_data, partner_actor_tuples = _resolve_excitement_actors(
-        actors, player_name, player_char, partner_contact, partner_contacts, session
+        actors, player_name, player_char, partner_contact, partner_contacts, session, solo_mode=solo_mode
     )
-    _, primary_n_data, primary_contact = partner_actor_tuples[0]
-    partner_name = partner_actor_tuples[0][0]
-
-    curr_excitement["current_partner"] = partner_name
-    curr_excitement["current_partners"] = [t[0] for t in partner_actor_tuples]
-
+    curr_excitement["solo_mode"] = bool(solo_mode)
     curr_ic = str(physical_state.get("intimate_contact", ""))
     curr_ic_low = curr_ic.lower()
     prev_last_act_str = str(curr_excitement.get("last_act") or "").strip().lower()
 
-    named_in_act, any_named_in_act, scoped_acts, partner_classifications, act_type = _classify_turn_partners(
-        partner_actor_tuples,
-        action_str,
-        narrative_str,
-        curr_ic,
-        curr_ic_low,
-        prev_last_act_str,
-        player_name,
-        sub_intent,
-        target_npc,
-    )
+    if solo_mode or not partner_actor_tuples:
+        primary_n_data: Dict[str, Any] = {"meter": 0, "delta": 0, "status": "Warming Up", "status_key": "warming_up"}
+        primary_contact: Dict[str, Any] = {}
+        partner_name = ""
+        curr_excitement["current_partner"] = ""
+        curr_excitement["current_partners"] = []
+        named_in_act: Dict[str, bool] = {}
+        any_named_in_act = False
+        scoped_acts: Dict[str, str] = {}
+        partner_classifications: Dict[str, Dict[str, Any]] = {}
+        act_type = "self_pleasure_player"
+    else:
+        _, primary_n_data, primary_contact = partner_actor_tuples[0]
+        partner_name = partner_actor_tuples[0][0]
+        curr_excitement["current_partner"] = partner_name
+        curr_excitement["current_partners"] = [t[0] for t in partner_actor_tuples]
+        named_in_act, any_named_in_act, scoped_acts, partner_classifications, act_type = _classify_turn_partners(
+            partner_actor_tuples,
+            action_str,
+            narrative_str,
+            curr_ic,
+            curr_ic_low,
+            prev_last_act_str,
+            player_name,
+            sub_intent,
+            target_npc,
+        )
 
     # Climax state tracking
     climax_st = physical_state.setdefault("climax_state", {"partner_climaxed": False, "player_climaxed": False})
@@ -1769,6 +2003,8 @@ def compute_excitement_step(
             t[1]["just_climaxed"] = False
             t[1]["satisfaction_state"] = ""
             t[1]["status"] = "Warming Up"
+            t[1]["put_off_turns"] = 0
+            clear_actor_aroused_sources(t[1])
         curr_excitement["partner_satisfaction"] = {}
         curr_excitement["turn_off_terminated"] = False
 
@@ -1800,34 +2036,85 @@ def compute_excitement_step(
         act_type = "foreplay_nongenital"
 
     is_clumsy_act_switch = bool(
-        allow_clumsy_transition
+        (allow_clumsy_transition or eff_check_tier == "partial_success")
         and act_type not in ("", "none", "foreplay_nongenital")
-        and act_type != prev_last_act_str
     )
-    if not action_succeeded and not is_clumsy_act_switch:
+    if not eff_succeeded and eff_check_tier != "partial_success" and not is_clumsy_act_switch:
         for _cl_sup in partner_classifications.values():
-            if not _cl_sup.get("turn_off_triggered"):
-                _cl_sup["player_stimulated"] = False
-                _cl_sup["partner_stimulated"] = False
+            _cl_sup["player_stimulated"] = False
+            _cl_sup["partner_stimulated"] = False
 
     sub_low_step = str(sub_intent or "").strip().lower()
     is_genital_act = act_type not in ("none", "foreplay_nongenital")
-    any_turn_off_pre = any(cl.get("turn_off_triggered") for cl in partner_classifications.values())
-    can_advance_stage = bool(action_succeeded or (allow_clumsy_transition and not any_turn_off_pre))
+    any_dislike_refused_pre = (
+        eff_check_tier in ("fail", "crit_fail")
+        and any(
+            cl.get("turn_off_triggered") or cl.get("disliked_act_ids") or cl.get("behavioral_dislike_ids")
+            for cl in partner_classifications.values()
+        )
+    )
+    can_advance_stage = bool(
+        (eff_succeeded or eff_check_tier == "partial_success" or allow_clumsy_transition)
+        and not any_dislike_refused_pre
+    )
     if has_flow and can_advance_stage and not refractory_downgraded and sub_low_step not in ("slow_down", "aftercare", "redress"):
-        if act_type in ("penetrative", "anal_give", "anal_receive"):
-            flow_raw = transition_intimacy_stage(flow_raw, "S5", reason="custom_action")
-            physical_state["intimacy_flow"] = flow_raw
-            flow_stage = flow_raw["stage"]
-        elif is_genital_act:
-            flow_raw = transition_intimacy_stage(flow_raw, "S4", reason="custom_action")
-            physical_state["intimacy_flow"] = flow_raw
-            flow_stage = flow_raw["stage"]
+        _tgt_stage_step = (
+            "S5"
+            if act_type in ("penetrative", "anal_give", "anal_receive")
+            else ("S4" if is_genital_act else "")
+        )
+        if _tgt_stage_step:
+            if solo_mode or not partner_actor_tuples:
+                flow_raw = transition_intimacy_stage(flow_raw, _tgt_stage_step)
+                physical_state["intimacy_flow"] = flow_raw
+                flow_stage = flow_raw["stage"]
+            else:
+                raw_p_stages_step = flow_raw.get("partner_stages")
+                had_existing_step = isinstance(raw_p_stages_step, dict) and bool(raw_p_stages_step)
+                p_stages_step: Dict[str, Any] = {}
+                if isinstance(raw_p_stages_step, dict):
+                    for _psk, _psv in raw_p_stages_step.items():
+                        _psk_l = str(_psk or "").strip().lower()
+                        if _psk_l:
+                            p_stages_step[_psk_l] = _psv
+                flow_raw["partner_stages"] = p_stages_step
+                prev_flow_stage_step = flow_stage
+                _fallback_step_st = "S1" if had_existing_step else prev_flow_stage_step
+                for _pn_st, _, _ in partner_actor_tuples:
+                    _pn_st_l = _pn_st.strip().lower()
+                    _is_tgt_st = named_in_act.get(_pn_st, False) if any_named_in_act else True
+                    if _pn_st_l in p_stages_step and str(p_stages_step[_pn_st_l] or "").strip():
+                        _cur_p_st = normalize_stage_code(p_stages_step[_pn_st_l], default="S0")
+                    else:
+                        _actor_step_st = ""
+                        for _ak_s, _av_s in actors.items():
+                            if isinstance(_av_s, dict) and str(_ak_s).strip().lower() == _pn_st_l:
+                                _cand_s = normalize_stage_code(_av_s.get("stage") or "", default="")
+                                if _cand_s and _cand_s != "S0":
+                                    _actor_step_st = _cand_s
+                                break
+                        _cur_p_st = _actor_step_st or _fallback_step_st
+                    if _is_tgt_st:
+                        _explicit_sw = bool(is_genital_act or sub_low_step in ("foreplay", "kiss"))
+                        p_stages_step[_pn_st_l] = resolve_partner_stage_transition(
+                            _cur_p_st, _tgt_stage_step, act_type=act_type, is_explicit_switch=_explicit_sw
+                        )
+                    elif _cur_p_st == "S5" and _tgt_stage_step in ("S4", "S5") and _cur_p_st != "S6":
+                        p_stages_step[_pn_st_l] = "S3"
+                    else:
+                        p_stages_step[_pn_st_l] = _cur_p_st
+                flow_stage = _sync_aggregate_partner_stages(
+                    flow_raw,
+                    actors,
+                    [t[0] for t in partner_actor_tuples],
+                    fallback_stage=_fallback_step_st,
+                )
+                physical_state["intimacy_flow"] = flow_raw
 
     is_warmup_beat = bool(
         has_flow
         and flow_stage in ("S1", "S2", "S3", "S4")
-        and action_succeeded
+        and eff_succeeded
         and not is_genital_act
         and sub_low_step not in ("aftercare", "redress", "slow_down", "none", "talk", "small_talk", "ask_partner_desire", "player_yielded")
         and (
@@ -1837,7 +2124,11 @@ def compute_excitement_step(
         )
     )
 
-    player_stimulated = any(cl["player_stimulated"] for cl in partner_classifications.values())
+    player_stimulated = (
+        True
+        if (solo_mode or act_type == "self_pleasure_player")
+        else any(cl["player_stimulated"] for cl in partner_classifications.values())
+    )
     _ev_arousal_mult = 1.0
     if isinstance(session, dict) and session.get("id"):
         try:
@@ -1921,66 +2212,61 @@ def compute_excitement_step(
         is_hostile,
         eff_has_bystanders,
         eff_partner_count,
+        scene_position=(scene_position or str(physical_state.get("scene_position") or "")),
+        choice_pref_ids=choice_pref_ids,
+        is_round_two=(is_round_two or str(sub_intent or "").strip().lower() == "round_two"),
+        is_abrupt_exit=is_abrupt_exit,
+        partner_satisfaction_map=(curr_excitement.get("partner_satisfaction") if isinstance(curr_excitement.get("partner_satisfaction"), dict) else None),
+        check_tier=eff_check_tier,
     )
 
     p_delta = 0
-    any_turn_off_step = any(cl.get("turn_off_triggered") for cl in partner_classifications.values())
-    if not action_succeeded and not (is_clumsy_act_switch and player_stimulated and not any_turn_off_step):
+    clear_actor_aroused_sources(p_data)
+    any_dislike_step = any(
+        (pref_mod_p.get("matched_dislike_ids") or pref_mod_p.get("matched_behavioral_dislike_ids") or partner_classifications.get(pn_p, {}).get("turn_off_triggered"))
+        for pn_p, pref_mod_p in partner_pref_mods.items()
+    )
+    any_turn_off_step = any_dislike_step and eff_check_tier in ("fail", "crit_fail")
+    if eff_check_tier == "crit_fail" and not solo_mode:
+        cur_pm = int(p_data.get("meter", 0) or 0)
+        p_delta = -min(cur_pm, 25 if any_dislike_step else 15)
+    elif eff_check_tier == "fail" and any_dislike_step and not solo_mode:
+        cur_pm = int(p_data.get("meter", 0) or 0)
+        p_delta = -min(cur_pm, 12)
+    elif not eff_succeeded and eff_check_tier != "partial_success" and not (is_clumsy_act_switch and player_stimulated and not any_turn_off_step):
         p_delta = 0
     elif male_spent:
         p_delta = 0
     elif player_stimulated:
         p_data["idle_turns"] = 0
-        p_data["aroused_turns"] = 3
-        base_p = 18 if act_type in ("penetrative", "anal_give", "anal_receive", "oral_receive", "oral_mutual") else 14
-        raw_p_delta = calculate_excitement_delta(
-            base_p,
-            p_data.get("endurance", 10),
+        raw_p_delta = calculate_tug_of_war_excitement_delta(
+            is_player=True,
+            endurance=p_data.get("endurance", 5),
+            act_type=act_type,
             event_arousal_multiplier=_ev_arousal_mult,
             anatomy_multiplier=p_anatomy_mult,
             preference_multiplier=p_pref_mult,
+            refractory_downgraded=refractory_downgraded,
         )
-        p_delta = (
-            max(5, int(round(raw_p_delta * 0.5)))
-            if (not action_succeeded and is_clumsy_act_switch)
-            else raw_p_delta
-        )
-    elif has_flow and is_warmup_beat and not any_turn_off_step:
-        p_data["idle_turns"] = 0
-        p_data["aroused_turns"] = 3
-        p_delta = compute_stage_warmup_delta(
-            flow_stage,
-            p_data.get("meter", 0),
-            sensitive_spot_matched=False,
-            desire_matched=False,
-            is_genital=False,
-        )
+        if any_dislike_step and eff_check_tier == "partial_success":
+            p_delta = 0
+        elif eff_check_tier == "partial_success" or (not eff_succeeded and is_clumsy_act_switch):
+            p_delta = max(5, int(round(raw_p_delta * 0.5)))
+        else:
+            p_delta = raw_p_delta
     elif is_sensual_action:
         p_data["idle_turns"] = 0
-        p_data["aroused_turns"] = 3
         p_delta = 0
     else:
-        # Non-stimulating action for player: check grace period and gradual decay
+        # Non-stimulating action for player: check grace period and gradual decay (player has no Aroused stacks)
         if p_data.get("meter", 0) > 0:
             p_data["idle_turns"] = p_data.get("idle_turns", 0) + 1
             if p_data["idle_turns"] <= INTIMATE_DECAY_GRACE_TURNS:
                 p_delta = 0
             else:
-                p_has_aroused = _actor_has_aroused(player_char, p_data)
-                decay_rate = AROUSED_DECAY_PER_TURN if p_has_aroused else BASE_DECAY_PER_TURN
-                p_delta = -min(p_data.get("meter", 0), decay_rate)
-            if any_partner_stimulated_now:
-                p_data["aroused_turns"] = 3
-            elif p_data.get("aroused_turns", 0) > 0:
-                p_data["aroused_turns"] = max(0, p_data["aroused_turns"] - 1)
+                p_delta = -min(p_data.get("meter", 0), BASE_DECAY_PER_TURN)
         else:
             p_delta = 0
-            if any_partner_stimulated_now:
-                p_data["aroused_turns"] = 3
-            elif p_data.get("aroused_turns", 0) > 0:
-                p_data["aroused_turns"] = max(0, p_data["aroused_turns"] - 1)
-            else:
-                p_data["aroused_turns"] = 0
 
     p_data["delta"] = p_delta
     p_data["meter"] = max(0, min(100, p_data.get("meter", 0) + p_delta))
@@ -1989,7 +2275,12 @@ def compute_excitement_step(
     if not isinstance(partner_satisfaction_map, dict):
         partner_satisfaction_map = {}
         curr_excitement["partner_satisfaction"] = partner_satisfaction_map
-    newly_climaxed_partners, any_turn_off_terminated = _apply_partner_excitement_updates(
+    newly_displaced_actors_step = (
+        {str(x).strip().lower() for x in (session.get("_newly_displaced_actors") or []) if str(x or "").strip()}
+        if isinstance(session, dict)
+        else set()
+    )
+    newly_climaxed_partners, _, refusal_affinity_deltas = _apply_partner_excitement_updates(
         partner_actor_tuples,
         partner_classifications,
         partner_pref_mods,
@@ -1999,7 +2290,7 @@ def compute_excitement_step(
         any_named_in_act,
         action_str,
         action_check_margin,
-        action_succeeded,
+        eff_succeeded,
         act_type,
         refractory_downgraded,
         is_sensual_action,
@@ -2011,9 +2302,15 @@ def compute_excitement_step(
         has_bystanders=eff_has_bystanders,
         partner_satisfaction_map=partner_satisfaction_map,
         satisfaction_discoveries=triggered_intimate_discoveries,
-        allow_clumsy_transition=allow_clumsy_transition,
+        allow_clumsy_transition=(allow_clumsy_transition or eff_check_tier == "partial_success"),
         allow_clumsy_delta=is_clumsy_act_switch,
+        check_tier=eff_check_tier,
+        flow_ref=(flow_raw if has_flow else None),
+        sub_intent=sub_intent,
+        scoped_acts=scoped_acts,
+        newly_displaced_actors=newly_displaced_actors_step,
     )
+    any_turn_off_terminated = False
 
     # Re-evaluate unsatisfied partners dynamically if premature finish was active
     if curr_excitement.get("premature_finish"):
@@ -2146,6 +2443,9 @@ def compute_excitement_step(
             "satisfaction_state": str(t[1].get("satisfaction_state") or partner_satisfaction_map.get(t[0]) or ""),
             "turn_off_triggered": bool(partner_classifications.get(t[0], {}).get("turn_off_triggered", False)),
             "idle_turns": t[1].get("idle_turns", 0),
+            "aroused_sources": list(t[1].get("aroused_sources") or []),
+            "aroused_stacks": len(t[1].get("aroused_sources") or []),
+            "put_off_turns": int(t[1].get("put_off_turns", 0) or 0),
         }
         for t in partner_actor_tuples
     ]
@@ -2154,6 +2454,48 @@ def compute_excitement_step(
     turn_off_partners_list = [n_k for n_k, cl in partner_classifications.items() if cl.get("turn_off_triggered")]
     hypersensitive_recoil = bool(player_newly_climaxed and is_female_player)
     curr_excitement["turn_off_terminated"] = any_turn_off_terminated
+
+    # Collect bounded qualitative resonance events (prioritized, max 3, zero digits)
+    _RESONANCE_PRIORITY = {
+        "dislike": 0,
+        "curious_first": 1,
+        "kink": 2,
+        "spot": 3,
+        "like": 4,
+    }
+    _raw_res_events: List[Dict[str, str]] = []
+    _seen_res_keys: set[tuple[str, str, str]] = set()
+    for _p_nm_r, _pmod_r in partner_pref_mods.items():
+        for _rev in (_pmod_r.get("resonance_events") or []):
+            if not isinstance(_rev, dict):
+                continue
+            _rk = (
+                str(_rev.get("kind") or ""),
+                str(_rev.get("pref_id") or _rev.get("label") or "").lower(),
+                str(_rev.get("partner") or _p_nm_r).lower(),
+            )
+            if _rk not in _seen_res_keys:
+                _seen_res_keys.add(_rk)
+                _raw_res_events.append({
+                    "kind": str(_rev.get("kind") or "like"),
+                    "pref_id": str(_rev.get("pref_id") or ""),
+                    "label": str(_rev.get("label") or ""),
+                    "partner": str(_rev.get("partner") or _p_nm_r),
+                })
+    _raw_res_events.sort(key=lambda e: _RESONANCE_PRIORITY.get(e["kind"], 99))
+    _top_resonance = _raw_res_events[:3]
+    curr_excitement["last_resonance"] = _top_resonance
+
+    curious_fulfilled_all: List[Dict[str, str]] = []
+    for _p_nm_cf, _pmod_cf in partner_pref_mods.items():
+        _cf_ids = list(_pmod_cf.get("curious_fulfilled_ids") or [])
+        for _idx_cf, _cf_lbl in enumerate(_pmod_cf.get("curious_fulfilled") or []):
+            curious_fulfilled_all.append({
+                "partner": _p_nm_cf,
+                "pref_id": _cf_ids[_idx_cf] if _idx_cf < len(_cf_ids) else "",
+                "label": str(_cf_lbl),
+            })
+
     ret_active = (
         bool(curr_excitement.get("active", False)) and not any_turn_off_terminated
         if has_flow
@@ -2209,6 +2551,13 @@ def compute_excitement_step(
         "triggered_intimate_discoveries": triggered_intimate_discoveries,
         "turn_off_triggered": any_turn_off_triggered,
         "turn_off_partners": turn_off_partners_list,
-        "turn_off_terminated": any_turn_off_terminated,
+        "turn_off_terminated": False,
         "hypersensitive_recoil": hypersensitive_recoil,
+        "last_resonance": _top_resonance,
+        "curious_fulfilled": curious_fulfilled_all,
+        "check_tier": eff_check_tier,
+        "solo_mode": bool(solo_mode),
+        "partner_stages": dict((flow_raw or {}).get("partner_stages") or {}) if has_flow else {},
+        "refusal_affinity_deltas": dict(refusal_affinity_deltas),
+        "dislike_won_over": any(bool(pm.get("dislike_won_over")) for pm in partner_pref_mods.values()),
     }

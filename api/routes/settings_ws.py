@@ -38,6 +38,7 @@ from ..deps import (
     manager,
     SettingsUpdateRequest,
     DebugUpdateRequest,
+    ModelProbeRequest,
 )
 
 router = APIRouter()
@@ -206,6 +207,18 @@ async def get_telemetry(session_id: Optional[int] = None, request: Request = Non
     }
 
 
+@router.post("/api/settings/debug/probe-models")
+async def probe_models(req: ModelProbeRequest = None, request: Request = None):
+    """Run on-demand deterministic behavioral readiness probes on configured LLM routes."""
+    await verify_debug_access(request)
+    body = req or ModelProbeRequest()
+    return await llm_client.probe_model_readiness(
+        lang=body.lang or "en",
+        include_utility=bool(body.include_utility),
+        include_nsfw=bool(body.include_nsfw),
+    )
+
+
 @router.get("/api/settings/{user_id}")
 async def get_settings(user_id: int, request: Request = None):
     """Gets user preferences."""
@@ -227,6 +240,7 @@ async def save_settings(user_id: int, req: SettingsUpdateRequest, request: Reque
         "verbosity": req.verbosity if req.verbosity is not None else req.narrative_style,
         "narrative_pacing": req.narrative_pacing,
         "dialogue_mode": req.dialogue_mode,
+        "protagonist_voice": req.protagonist_voice,
         "image_gen_enabled": req.image_gen_enabled,
         "stream_narrative": req.stream_narrative,
         "show_percentages": req.show_percentages,

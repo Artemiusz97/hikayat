@@ -17,6 +17,7 @@ from .settings import (
     normalize_dialogue_mode,
     normalize_narration_style,
     normalize_narrative_pacing,
+    normalize_protagonist_voice,
 )
 
 _log = logging.getLogger(__name__)
@@ -1564,6 +1565,7 @@ def _build_session_snapshot_in_conn(
     )
     sess_dict["verbosity"] = normalize_narration_style(raw_save_verb)
     sess_dict["dialogue_mode"] = normalize_dialogue_mode(sess_dict.get("dialogue_mode"))
+    sess_dict["protagonist_voice"] = normalize_protagonist_voice(sess_dict.get("protagonist_voice"))
 
     # Gather all child table data declaratively from SESSION_TABLE_REGISTRY
     child_data: dict[str, list[dict[str, Any]]] = {}
@@ -2042,8 +2044,9 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
             try:
                 p_obj = json.loads(raw_phys) if isinstance(raw_phys, str) else dict(raw_phys)
                 if isinstance(p_obj, dict) and isinstance(p_obj.get("actors"), dict) and p_obj["actors"]:
+                    from .sessions_repo import extract_scene_meta_from_physical_state as _extract_sm_save
                     legacy_phys_patch = dict(p_obj)
-                    clean_room_meta = {k: v for k, v in p_obj.items() if k != "actors"}
+                    clean_room_meta = _extract_sm_save(p_obj)
                     sess_data["physical_state_json"] = json.dumps(clean_room_meta) if clean_room_meta else "{}"
             except (json.JSONDecodeError, TypeError, ValueError):
                 legacy_phys_patch = None
@@ -2084,6 +2087,7 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
         )
         sess_data["verbosity"] = normalize_narration_style(raw_load_verb)
         sess_data["dialogue_mode"] = normalize_dialogue_mode(sess_data.get("dialogue_mode"))
+        sess_data["protagonist_voice"] = normalize_protagonist_voice(sess_data.get("protagonist_voice"))
         sess_data = {k: v for k, v in sess_data.items() if k in valid_session_cols}
 
         # Make sure any dict/list fields are serialized

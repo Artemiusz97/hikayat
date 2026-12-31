@@ -1209,6 +1209,7 @@ async def _execute_opening_retry_locked(
                         )
                         if _init_res and _init_res.get("initialized"):
                             _r_lang = str(session.get("narration_language") or session.get("language") or "en")
+                            _r_homeroom = _acad_attendance.resolve_player_homeroom_location(req.session_id, eff_uid)
                             db.upsert_quest(
                                 req.session_id,
                                 quest_id=f"acad_main_{req.session_id}",
@@ -1221,12 +1222,10 @@ async def _execute_opening_retry_locked(
                                 reward_gold=100,
                                 is_story_quest=0,
                                 clues_required=0,
-                                sub_objectives=[
-                                    {"id": 1, "label": "Term 1 Autumn", "status": "active", "completed": False},
-                                    {"id": 2, "label": "Term 2 Winter", "status": "pending", "completed": False},
-                                    {"id": 3, "label": "Term 3 Spring", "status": "pending", "completed": False},
-                                    {"id": 4, "label": "Term 4 Final Exam", "status": "pending", "completed": False},
-                                ],
+                                sub_objectives=_acad_attendance.build_academic_main_sub_objectives(
+                                    1,
+                                    target_location=_r_homeroom,
+                                ),
                             )
 
                 await adb(_reseed_academic_retry_sync)

@@ -51,6 +51,7 @@ _VALID_NARRATIVE_STYLES: tuple[str, ...] = (
 )
 _VALID_NARRATIVE_PACINGS: tuple[str, ...] = ("concise", "adaptive", "novelistic")
 _VALID_DIALOGUE_MODES: tuple[str, ...] = ("off", "natural", "rich", "script")
+_VALID_PROTAGONIST_VOICES: tuple[str, ...] = ("silent", "balanced", "voiced")
 
 _STYLE_ALIASES: dict[str, str] = {
     "standard": "normal",
@@ -69,6 +70,16 @@ _DIALOGUE_ALIASES: dict[str, str] = {
     "default": "natural",
     "concise": "natural",
     "atmospheric": "natural",
+}
+_PROTAGONIST_VOICE_ALIASES: dict[str, str] = {
+    "mute": "silent",
+    "quiet": "silent",
+    "default": "balanced",
+    "standard": "balanced",
+    "natural": "balanced",
+    "expressive": "voiced",
+    "speaking": "voiced",
+    "talkative": "voiced",
 }
 
 
@@ -109,6 +120,15 @@ def normalize_dialogue_mode(value: Any) -> str:
     return mapped if mapped in _VALID_DIALOGUE_MODES else "natural"
 
 
+def normalize_protagonist_voice(value: Any) -> str:
+    """Normalize protagonist voice to the 3 canonical values ('silent', 'balanced', 'voiced')."""
+    raw = str(value or "").strip().lower()
+    if not raw:
+        return "balanced"
+    mapped = _PROTAGONIST_VOICE_ALIASES.get(raw, raw)
+    return mapped if mapped in _VALID_PROTAGONIST_VOICES else "balanced"
+
+
 def get_settings(user_id: int) -> dict:
     cache_key = ("user_settings", int(user_id or 0))
     hit, cached = uow_cache_get(cache_key)
@@ -125,6 +145,7 @@ def get_settings(user_id: int) -> dict:
                 raw_verb, allow_legacy_concise=(eff_pacing == "concise")
             )
             d["dialogue_mode"] = normalize_dialogue_mode(d.get("dialogue_mode"))
+            d["protagonist_voice"] = normalize_protagonist_voice(d.get("protagonist_voice"))
             d.setdefault("show_percentages", 1)
             d.setdefault("show_enemy_hp", 1)
             d.setdefault("show_enemy_intent", 1)
@@ -153,6 +174,7 @@ def get_settings(user_id: int) -> dict:
             "verbosity": "normal",
             "narrative_pacing": "adaptive",
             "dialogue_mode": "natural",
+            "protagonist_voice": "balanced",
             "image_gen_enabled": 0, "image_model": None,
             "show_percentages": 1,
             "show_enemy_hp": 1, "show_enemy_intent": 1,
@@ -287,6 +309,11 @@ def update_settings(user_id: int, **fields):
             fields.pop("dialogue_mode", None)
         else:
             fields["dialogue_mode"] = normalize_dialogue_mode(fields["dialogue_mode"])
+    if "protagonist_voice" in fields:
+        if fields["protagonist_voice"] is None:
+            fields.pop("protagonist_voice", None)
+        else:
+            fields["protagonist_voice"] = normalize_protagonist_voice(fields["protagonist_voice"])
     if not fields:
         return
     if "narration_language" in fields and "language" not in fields:
@@ -335,6 +362,7 @@ def update_settings(user_id: int, **fields):
         if session_id:
             session_fields = {k: v for k, v in valid_user_fields.items() if k in (
                 "language", "narration_language", "verbosity", "narrative_pacing", "dialogue_mode",
+                "protagonist_voice",
                 "image_gen_enabled",
                 "show_percentages", "show_enemy_hp", "show_enemy_intent", "show_social_meter"
             )}
@@ -384,6 +412,7 @@ def sync_user_settings_to_session(user_id: int, session_id: int) -> None:
         "verbosity",
         "narrative_pacing",
         "dialogue_mode",
+        "protagonist_voice",
         "image_gen_enabled",
         "show_percentages",
         "show_enemy_hp",

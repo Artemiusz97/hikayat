@@ -462,7 +462,7 @@ def _parse_sentinel_meta_line(line: str, meta_out: dict[str, Any]) -> None:
                 if not clean_seg:
                     continue
                 kv_p = re.match(
-                    r"^(posture|holding|anchor_prop|anchor|prop|proximity|prox)\s*[:=]\s*(.+)$",
+                    r"^(posture|holding|action|anchor_prop|anchor|prop|proximity|prox)\s*[:=]\s*(.+)$",
                     clean_seg,
                     re.IGNORECASE,
                 )
@@ -475,6 +475,9 @@ def _parse_sentinel_meta_line(line: str, meta_out: dict[str, Any]) -> None:
                     elif pk == "holding":
                         if pv and pv.lower() not in ("none", "null", "n/a", "-"):
                             pose_dict["holding"] = pv[:100]
+                    elif pk == "action":
+                        if pv and pv.lower() not in ("none", "null", "n/a", "-"):
+                            pose_dict["action"] = pv[:100]
                     elif pk in ("anchor_prop", "anchor", "prop"):
                         anc_v = _coerce_anchor_prop(pv)
                         if anc_v:

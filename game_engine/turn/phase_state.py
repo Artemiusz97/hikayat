@@ -99,6 +99,7 @@ class PromptAssemblyState:
     beat_inputs: dict[str, Any] = field(default_factory=dict)
     outcome_inputs: dict[str, Any] = field(default_factory=dict)
     choice_focus_directive: str = ""
+    overhear_beat: dict[str, Any] | None = None
 
     def get(self, key: str, default: Any = None) -> Any:
         """Read an assembly-state field by name with fallback default for dict-compatible callers."""

@@ -651,10 +651,10 @@ def activate_desire_room_partners(
         d_state["summoned_contact_ids"] = []
         save_desire_room_state(eff_sid, d_state, conn=c)
 
-        entry_stage = DESIRE_ROOM_THEME_ENTRY_STAGE.get(theme, "S2")
+        entry_stage = DESIRE_ROOM_THEME_ENTRY_STAGE.get(theme, "S1")
         entry_key = "soft_romance" if entry_stage == "S1" else "charged"
         entry_heat = 35 if entry_stage == "S1" else 65
-        entry_meter = 10 if entry_stage == "S1" else 25
+        entry_meter = 0 if entry_stage == "S1" else 25
         entry_status = "Warming Up" if entry_stage == "S1" else "Sensual Warmth"
 
         phys_after = materialize_session_physical_state(eff_sid, conn=c)
@@ -669,6 +669,7 @@ def activate_desire_room_partners(
             "last_spotlight_npc": "",
             "last_s0_bid_turn": 0,
             "active_bid": None,
+            "partner_stages": {pn.strip().lower(): entry_stage for pn in p_names},
         }
         exc_after = dict(phys_after.get("excitement") or {})
         exc_after["bar_visible"] = True
@@ -683,10 +684,14 @@ def activate_desire_room_partners(
                 if isinstance(av, dict) and str(av.get("actor_type") or "") in ("pc", "player"):
                     p_pc_name = ak
                     break
+        actor_actions_after = dict(phys_after.get("actor_actions") or {}) if isinstance(phys_after.get("actor_actions"), dict) else {}
         if p_pc_name:
             exc_actors[p_pc_name] = {"meter": entry_meter, "delta": 0, "status": entry_status}
+            actor_actions_after[canonical_actor_key(p_pc_name)] = "Flirting closely"
         for pn in p_names:
             exc_actors[pn] = {"meter": entry_meter, "delta": 0, "status": entry_status}
+            actor_actions_after[canonical_actor_key(pn)] = "Flirting closely"
+        phys_after["actor_actions"] = actor_actions_after
         exc_after["actors"] = exc_actors
         phys_after["excitement"] = exc_after
         _persist_phys_state_full(eff_sid, phys_after, conn=c)
@@ -1138,10 +1143,10 @@ def summon_campaign_contact_into_desire_room(
         )
 
         theme = str(d_state.get("theme") or "normal").strip().lower()
-        entry_stage = DESIRE_ROOM_THEME_ENTRY_STAGE.get(theme, "S2")
+        entry_stage = DESIRE_ROOM_THEME_ENTRY_STAGE.get(theme, "S1")
         entry_key = "soft_romance" if entry_stage == "S1" else "charged"
         entry_heat = 35 if entry_stage == "S1" else 65
-        entry_meter = 10 if entry_stage == "S1" else 25
+        entry_meter = 0 if entry_stage == "S1" else 25
         entry_status = "Warming Up" if entry_stage == "S1" else "Sensual Warmth"
         init_drive_state = "wants_romance" if entry_stage == "S1" else "lustful"
         init_drive_heat = 45 if theme == "moon" else (50 if entry_stage == "S1" else 75)
@@ -1193,6 +1198,7 @@ def summon_campaign_contact_into_desire_room(
             "actor_type": "npc",
             "posture": posture,
             "posture_qualifier": "",
+            "current_action": "Flirting closely",
             "holding": "Empty hands",
             "stance": "Warm & Affectionate",
             "composure": "composed",
@@ -1218,7 +1224,13 @@ def summon_campaign_contact_into_desire_room(
             "last_spotlight_npc": "",
             "last_s0_bid_turn": 0,
             "active_bid": None,
+            "partner_stages": {c_name.strip().lower(): entry_stage},
         }
+        actor_actions_sum = dict(phys.get("actor_actions") or {}) if isinstance(phys.get("actor_actions"), dict) else {}
+        if p_name:
+            actor_actions_sum[canonical_actor_key(p_name)] = "Flirting closely"
+        actor_actions_sum[canonical_actor_key(c_name)] = "Flirting closely"
+        phys["actor_actions"] = actor_actions_sum
         exc_actors: dict[str, dict[str, Any]] = {}
         if p_name:
             exc_actors[p_name] = {"meter": entry_meter, "delta": 0, "status": entry_status}

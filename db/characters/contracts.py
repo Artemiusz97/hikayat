@@ -726,6 +726,14 @@ def sign_entity_contract(
             )
 
         appraisal = evaluate_patron_appraisal(raw_char, patron, is_deaths_door=is_deaths_door)
+        if isinstance(extra_metadata, dict):
+            h_ov = str(extra_metadata.get("haggle_appraisal_override") or "").strip().lower()
+            if h_ov in ("favored", "neutral", "disdained"):
+                from mechanics.magic.pacts.appraisal import APPRAISAL_COST_MULTIPLIERS
+                appraisal["state"] = h_ov
+                appraisal["cost_mult"] = APPRAISAL_COST_MULTIPLIERS[h_ov]
+                appraisal["upfront_tier_cap"] = 3 if h_ov == "favored" else 1
+                appraisal["max_unlocked_tier"] = 2 if h_ov == "disdained" else 3
         req_tier = max(1, min(3, int(tier or 1)))
         if req_tier > int(appraisal["upfront_tier_cap"]):
             raise ValueError(
@@ -764,6 +772,7 @@ def sign_entity_contract(
                 "label": str(tithe_cfg.get("label") or "Patron Offering"),
                 "credit_fallback": int(tithe_cfg.get("credit_fallback") or 50),
                 "item_keywords": list(tithe_cfg.get("item_keywords") or []),
+                "appeasement_tags": list(tithe_cfg.get("appeasement_tags") or []),
             }
 
         meta_dict: Dict[str, Any] = {
@@ -1561,3 +1570,80 @@ def rollback_entity_contracts_after_turn(
         return _run(conn)
     with get_conn() as c:
         return _run(c)
+
+
+def refresh_stale_folklore_contract_schedules(
+    session_id: int,
+    *,
+    conn: Optional[sqlite3.Connection] = None,
+) -> int:
+    """Idempotently refresh folklore contracts saved with legacy fallback offering/taboo metadata."""
+    if not session_id:
+        return 0
+    sid = int(session_id)
+    from mechanics.magic.pacts.catalog import synthesize_folklore_patron
+
+    def _run(c: sqlite3.Connection) -> int:
+        _ensure_contracts_v52_tables(c)
+        rows = c.execute(
+            """SELECT id, patron_id, codex_id, taboo_id, tithe_schedule_json
+               FROM session_entity_contracts
+               WHERE session_id = ? AND status = 'active' AND (source_pool = 'folklore' OR codex_id != '')""",
+            (sid,),
+        ).fetchall()
+        updated = 0
+        now = time.time()
+        for r in rows:
+            cid = str(r["codex_id"] or "").strip() or str(r["patron_id"] or "").strip()
+            if not cid:
+                continue
+            patron = synthesize_folklore_patron(cid)
+            if not patron:
+                continue
+            costs = patron.get("costs") or {}
+            new_taboo_id = str(costs.get("taboo_id") or "").strip()
+            tithe_cfg = costs.get("tithe") if isinstance(costs.get("tithe"), dict) else {}
+            try:
+                old_sched = json.loads(r["tithe_schedule_json"] or "{}") if r["tithe_schedule_json"] else {}
+            except (TypeError, ValueError):
+                old_sched = {}
+            if not isinstance(old_sched, dict):
+                old_sched = {}
+            changed = False
+            new_sched = dict(old_sched)
+            old_lbl = str(old_sched.get("label") or "")
+            new_lbl = str(tithe_cfg.get("label") or "")
+            if new_lbl and (not old_lbl or old_lbl.endswith("Ritual Offering")):
+                new_sched["label"] = new_lbl
+                changed = True
+            new_kws = list(tithe_cfg.get("item_keywords") or [])
+            if new_kws and old_sched.get("item_keywords") != new_kws:
+                new_sched["item_keywords"] = new_kws
+                changed = True
+            new_app = list(tithe_cfg.get("appeasement_tags") or [])
+            if new_app and old_sched.get("appeasement_tags") != new_app:
+                new_sched["appeasement_tags"] = new_app
+                changed = True
+            cur_taboo_id = str(r["taboo_id"] or "").strip()
+            eff_taboo_id = (
+                new_taboo_id
+                if (new_taboo_id and (not cur_taboo_id or cur_taboo_id.startswith("taboo_folk_")))
+                else cur_taboo_id
+            )
+            if eff_taboo_id != cur_taboo_id:
+                changed = True
+            if changed:
+                c.execute(
+                    """UPDATE session_entity_contracts
+                       SET taboo_id = ?, tithe_schedule_json = ?, updated_at = ?
+                       WHERE id = ?""",
+                    (eff_taboo_id, json.dumps(new_sched), now, r["id"]),
+                )
+                updated += 1
+        return updated
+
+    if conn is not None:
+        return _run(conn)
+    with UnitOfWork() as c:
+        return _run(c)
+

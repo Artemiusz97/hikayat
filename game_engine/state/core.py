@@ -2689,10 +2689,65 @@ def apply_outcome(
         if not _in_sim_turn and not _in_des_turn:
             try:
                 with db.savepoint(uow_conn, "sp_apply_pact_costs"):
-                    from content import scenario_data as _pact_sd
-                    if session_id and _pact_sd.is_anomalous_incursions_scenario(scen_key):
-                        from mechanics.magic.pacts import evaluate_post_turn_pact_costs_and_breaches
+                    from mechanics.magic.pacts import (
+                        PACT_TURN_INTENTS,
+                        evaluate_post_turn_pact_costs_and_breaches,
+                        execute_pact_turn_intent,
+                        get_patron_by_id,
+                        is_entity_contracts_scenario,
+                        spawn_wild_patron_boss,
+                    )
+                    if session_id and is_entity_contracts_scenario(scen_key):
                         _eff_pact_turn = resolve_target_turn(ctx, session, outcome)
+                        _pact_dir_notes: list[str] = []
+                        _first_uid_pact = int(party_uids[0]) if party_uids else 0
+                        _first_char_pact = (
+                            (party[0][0] if isinstance(party[0], (tuple, list)) else party[0])
+                            if party
+                            else {}
+                        )
+                        for _p_act in (actions or ()):
+                            if not isinstance(_p_act, dict):
+                                continue
+                            _p_int = str(_p_act.get("intent") or "").strip().lower()
+                            if _p_int in PACT_TURN_INTENTS and _first_uid_pact and _p_act.get("patron_id"):
+                                _pact_res = execute_pact_turn_intent(
+                                    int(session_id),
+                                    _first_uid_pact,
+                                    session if isinstance(session, dict) else {},
+                                    dict(_first_char_pact or {}),
+                                    _p_act,
+                                    turn_number=_eff_pact_turn,
+                                    conn=uow_conn,
+                                )
+                                if _pact_res.get("spawned_exorcism_boss") and isinstance(outcome, dict):
+                                    outcome["nearby_enemies"] = list(session.get("nearby_enemies") or [])
+                                if _pact_res.get("stage_direction"):
+                                    _pact_dir_notes.append(str(_pact_res["stage_direction"]))
+                                if isinstance(outcome, dict):
+                                    outcome["_pact_turn_mutated"] = True
+                                    if _pact_res.get("message"):
+                                        outcome.setdefault("_pact_notices", []).append(str(_pact_res["message"]))
+                            elif _p_int == "pact_ward_glass_blocked" and isinstance(outcome, dict):
+                                outcome["_pact_ward_glass_blocked"] = True
+                                _pact_dir_notes.append(
+                                    "[CONTAINMENT WARD-GLASS]: The reinforced barrier absorbs the blow effortlessly; the entity behind the glass remains unharmed."
+                                )
+                            elif _p_int == "pact_provoke_wild" and _p_act.get("patron_id"):
+                                _wp = get_patron_by_id(
+                                    str(_p_act["patron_id"]),
+                                    scenario_or_key=scen_key,
+                                    contained_records=list((session or {}).get("contained_anomalies_log") or []),
+                                )
+                                if _wp and isinstance(session, dict):
+                                    spawn_wild_patron_boss(
+                                        int(session_id), session, dict(_first_char_pact or {}), _wp,
+                                    )
+                                    if isinstance(outcome, dict):
+                                        outcome["nearby_enemies"] = list(session.get("nearby_enemies") or [])
+                                    _pact_dir_notes.append(
+                                        f"[PATRON PROVOKED]: Enraged at the assault inside its dwelling, {_wp.get('display_name', 'the entity')} manifests in full combat fury!"
+                                    )
                         evaluate_post_turn_pact_costs_and_breaches(
                             int(session_id),
                             session if isinstance(session, dict) else {},
@@ -2700,7 +2755,12 @@ def apply_outcome(
                             outcome if isinstance(outcome, dict) else {},
                             actions,
                             turn_number=_eff_pact_turn,
+                            conn=uow_conn,
                         )
+                        if _pact_dir_notes and isinstance(outcome, dict):
+                            outcome["_pact_stage_directions"] = _pact_dir_notes
+            except (NameError, UnboundLocalError, ImportError):
+                raise
             except Exception as _pact_err:
                 log.warning("Failed evaluating post-turn Entity Contracts: %s", _pact_err)
 

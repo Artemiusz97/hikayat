@@ -131,6 +131,8 @@ def _init_physical_reduction_context(
                     entry_pose["posture"] = str(pose_val["posture"]).strip()[:100]
                 if pose_val.get("holding") is not None and str(pose_val.get("holding")).strip():
                     entry_pose["holding"] = str(pose_val["holding"]).strip()[:100]
+                if pose_val.get("action") is not None and str(pose_val.get("action")).strip():
+                    entry_pose["action"] = str(pose_val["action"]).strip()[:80]
                 if entry_pose:
                     cosmetic_actors[_canon_pose_key] = entry_pose
             elif isinstance(pose_val, str) and pose_val.strip():
@@ -607,13 +609,31 @@ def _apply_player_action_and_prose_continuity(
             anchor_label = str(pa_rec.get("focal_point") or "").strip()
             break
 
-    # Leaving location clears stale cover_active from player anchors
-    if (pctx.new_loc != pctx.old_loc) or (pctx.w_old_nid and pctx.w_new_nid and pctx.w_old_nid != pctx.w_new_nid):
+    # Leaving location clears stale cover_active from player anchors and stale non-intimate current_action
+    _room_changed_pp = bool((pctx.new_loc != pctx.old_loc) or (pctx.w_old_nid and pctx.w_new_nid and pctx.w_old_nid != pctx.w_new_nid))
+    if _room_changed_pp:
         for pa_rec in pa_map.values():
             if isinstance(pa_rec, dict) and pa_rec.get("cover_active"):
                 pa_rec["cover_active"] = False
                 pctx.stage_cover_dirty = True
                 has_cover = False
+        _flow_rc = pctx.updated_phys.get("intimacy_flow") if isinstance(pctx.updated_phys.get("intimacy_flow"), dict) else {}
+        if str(_flow_rc.get("stage") or "").upper() not in ("S3", "S4", "S5", "S6"):
+            for _a_rc in actors.values():
+                if isinstance(_a_rc, dict):
+                    _a_rc.pop("current_action", None)
+
+    # Propagate dynamic LLM @@META pose action= overrides onto actors
+    for _mp_k, _mp_v in raw_poses.items():
+        if isinstance(_mp_v, dict) and str(_mp_v.get("action") or "").strip():
+            _target_mp = _mp_k if _mp_k in actors else None
+            if not _target_mp:
+                for _ak_cand in actors:
+                    if str(_ak_cand).strip().lower() == str(_mp_k).strip().lower():
+                        _target_mp = _ak_cand
+                        break
+            if _target_mp and isinstance(actors.get(_target_mp), dict):
+                actors[_target_mp]["current_action"] = str(_mp_v["action"]).strip()[:100]
 
     for act in (pctx.actions or []):
         if not isinstance(act, dict):
@@ -717,6 +737,85 @@ def _reduce_physical_state_and_memories(
     apply_combat_focus_exclusion(pctx)
     pctx.defer_in_person_ts = True
     reduce_physical_intimacy_step(pctx)
+
+    # Phase 3: Hybrid Choreography & Coherence reconciliation + non-intimate player action fallback
+    from mechanics.intimacy.intimate_excitement import (
+        reconcile_choreography_coherence,
+        resolve_non_intimate_player_action,
+    )
+    from mechanics.characters.physical_state import find_player_actor_key
+
+    _actors_ch = pctx.updated_phys.get("actors") if isinstance(pctx.updated_phys.get("actors"), dict) else {}
+    if _actors_ch:
+        _pk_ch = find_player_actor_key(_actors_ch, party=pctx.party, session_id=pctx.session_id) or ""
+        _flow_ch = pctx.updated_phys.get("intimacy_flow") if isinstance(pctx.updated_phys.get("intimacy_flow"), dict) else {}
+        _exc_ch = pctx.updated_phys.get("excitement") if isinstance(pctx.updated_phys.get("excitement"), dict) else {}
+        _st_ch = str(_flow_ch.get("stage") or _exc_ch.get("stage") or "").strip().upper()
+        _ic_ch = str(pctx.updated_phys.get("intimate_contact") or "")
+        _in_int_ch = bool(_st_ch in ("S3", "S4", "S5", "S6") or is_erotic_intimate_contact(_ic_ch))
+        if _in_int_ch and not pctx.is_combat:
+            _solo_ch = bool(_exc_ch.get("solo_mode"))
+            _p_keys_ch = []
+            if not _solo_ch:
+                _p_names_ch = list(_exc_ch.get("current_partners") or []) or ([_exc_ch["current_partner"]] if _exc_ch.get("current_partner") else [])
+                if not _p_names_ch and getattr(pctx, "dps", None):
+                    _p_names_ch = list(pctx.dps)
+                for _pn_ch in _p_names_ch:
+                    _mk_ch = match_actor_key(str(_pn_ch), _actors_ch)
+                    if _mk_ch in _actors_ch and _mk_ch != _pk_ch and _mk_ch not in _p_keys_ch:
+                        _p_keys_ch.append(_mk_ch)
+            _act_ch = (
+                "aftercare"
+                if (_st_ch == "S6" or "aftercare" in _ic_ch.lower())
+                else str(_exc_ch.get("last_act") or "")
+            )
+            if not _act_ch or _act_ch == "none":
+                if _solo_ch:
+                    _act_ch = "self_pleasure_player"
+                elif _st_ch == "S5":
+                    _act_ch = "penetrative"
+                elif _st_ch in ("S3", "S4"):
+                    _act_ch = "foreplay_nongenital"
+            _act_str_ch = ""
+            for _a_ch in (pctx.actions or []):
+                if isinstance(_a_ch, dict):
+                    _act_str_ch = str(_a_ch.get("custom_action_text") or _a_ch.get("label") or "").strip()
+                    if _act_str_ch:
+                        break
+            if _act_ch and _act_ch != "none":
+                reconcile_choreography_coherence(
+                    pctx.updated_phys,
+                    player_key=_pk_ch,
+                    partner_keys=_p_keys_ch,
+                    act_type=_act_ch,
+                    scene_position=str(pctx.updated_phys.get("scene_position") or _flow_ch.get("scene_position") or ""),
+                    contact_surface=str(pctx.updated_phys.get("contact_surface") or _flow_ch.get("contact_surface") or ""),
+                    action_str=_act_str_ch,
+                    meta_pose_actors=pctx.meta_pose_actors,
+                )
+        elif _pk_ch and isinstance(_actors_ch.get(_pk_ch), dict):
+            _raw_llm_act = ""
+            _raw_poses_ch = pctx.phys_updates.get("actors") if isinstance(pctx.phys_updates.get("actors"), dict) else {}
+            if isinstance(_raw_poses_ch.get(_pk_ch), dict):
+                _raw_llm_act = str(_raw_poses_ch[_pk_ch].get("action") or "").strip()
+            _st_mgr = pctx.session.get("scene_stage_state") if isinstance(pctx.session, dict) and isinstance(pctx.session.get("scene_stage_state"), dict) else {}
+            _pa_ch = _st_mgr.get("player_anchors") if isinstance(_st_mgr.get("player_anchors"), dict) else {}
+            _cov_ch = any(isinstance(v, dict) and v.get("cover_active") for v in _pa_ch.values())
+            _stl_ch = pctx.session.get("stealth_state") if isinstance(pctx.session, dict) and isinstance(pctx.session.get("stealth_state"), dict) else {}
+            _is_stl_ch = str(_stl_ch.get("stance") or "").strip().lower() == "stealth"
+            _cbt_tgt_ch = str(pctx.updated_phys.get("combat_focus") or "")
+            if _cbt_tgt_ch.lower() == "none":
+                _cbt_tgt_ch = ""
+            _actors_ch[_pk_ch]["current_action"] = resolve_non_intimate_player_action(
+                pctx.actions,
+                is_combat=bool(pctx.is_combat),
+                combat_target=_cbt_tgt_ch,
+                is_stealth=_is_stl_ch,
+                cover_active=_cov_ch,
+                dialogue_partners=list(getattr(pctx, "dps", None) or []),
+                llm_action=_raw_llm_act,
+            )
+
     sync_downed_deceased_loot_redress_restraints(pctx)
     _apply_wardrobe_transitions_and_discoveries(pctx, deferred_tail_writes=deferred_tail_writes)
 

@@ -9,6 +9,7 @@ export const ATLAS_FEATURE_ICON_KEYS = [
   'board',
   'transit',
   'home',
+  'patron',
   'discreet',
   'private',
   'restricted',
@@ -67,6 +68,15 @@ const ATLAS_ICON_SPECS = {
     descKey: 'atlas.legend_home_desc',
     descFallback: 'Owned residence, starter quarters, or residential space.',
     chipCls: 'bg-emerald-950/50 text-emerald-200 border-emerald-700/55 hover:border-emerald-400/75',
+  },
+  patron: {
+    icon: '🩸',
+    legendGlyph: '🩸',
+    labelKey: 'atlas.legend_patron_label',
+    labelFallback: 'Entity Dwelling',
+    descKey: 'atlas.legend_patron_desc',
+    descFallback: 'Isolated threshold or containment chamber housing an Entity Patron.',
+    chipCls: 'bg-rose-950/65 text-rose-200 border-rose-500/70 hover:border-rose-400/85',
   },
   discreet: {
     icon: '🤫',

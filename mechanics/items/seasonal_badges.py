@@ -27,6 +27,7 @@ _EQUIPMENT_SKIP_MOD_KEYS = frozenset({
     "block_chance", "block",
     "mp_regen",
     "armor_penetration",
+    "str", "str_", "per", "per_", "end", "end_", "cha", "int", "int_", "agi", "luk", "luck",
 })
 
 _STAT_LABELS: dict[str, str] = {
@@ -89,6 +90,7 @@ _STAT_LABELS: dict[str, str] = {
     "mp_discount": "MP Discount",
     "thermal_comfort": "Thermal Comfort",
     "carry_bonus": "Carry Cap",
+    "impression_bonus": "Social Impression",
     "stealth": "Stealth",
     "atk": "ATK",
     "matk": "MATK",

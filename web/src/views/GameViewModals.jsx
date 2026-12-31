@@ -6,6 +6,7 @@ import { isAnomalousScenarioKey } from '../utils/session';
 
 const PhoneModal = lazy(() => import('../components/Phone/PhoneModal'));
 const MerchantModal = lazy(() => import('../components/Modals/MerchantModal'));
+const BountyBoardModal = lazy(() => import('../components/Modals/BountyBoardModal'));
 const SavesModal = lazy(() => import('../components/Modals/SavesModal'));
 const SettingsModal = lazy(() => import('../components/Modals/SettingsModal'));
 const WorldMapModal = lazy(() => import('../components/Modals/WorldMapModal'));
@@ -59,6 +60,10 @@ const GameViewModals = ({
   setWorldMapTargetLocation,
   merchantModalOpen,
   setMerchantModalOpen,
+  bountyBoardModalOpen = false,
+  setBountyBoardModalOpen = null,
+  bountyBoardFactionId = null,
+  setBountyBoardFactionId = null,
   phoneModalOpen,
   setPhoneModalOpen,
   phoneTurnBusy = false,
@@ -193,6 +198,21 @@ const GameViewModals = ({
             refreshCharacter();
             inventory.refreshInventory();
           }}
+        />
+      </LazyMount>
+
+      {/* Location-Gated Physical Notice Board / Faction Contracts Modal */}
+      <LazyMount open={bountyBoardModalOpen}>
+        <BountyBoardModal
+          isOpen={bountyBoardModalOpen}
+          onClose={() => {
+            setBountyBoardModalOpen?.(false);
+            setBountyBoardFactionId?.(null);
+          }}
+          codexHook={codex}
+          session={session}
+          factionId={bountyBoardFactionId}
+          onRefreshCharacter={refreshCharacter}
         />
       </LazyMount>
 
@@ -369,6 +389,14 @@ const GameViewModals = ({
             onClose={() => setContractsModalOpen(false)}
             session={session}
             user={user}
+            inCombat={inCombat}
+            processingTurn={processingTurn}
+            onAction={handleAction}
+            onOpenWorldMap={(targetLoc) => {
+              setContractsModalOpen(false);
+              setWorldMapTargetLocation?.(targetLoc);
+              setWorldMapExpandedOpen?.(true);
+            }}
             onSessionUpdated={handleSessionLoaded}
             onContractMutated={() => {
               refreshCharacter();

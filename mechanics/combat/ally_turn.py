@@ -910,7 +910,7 @@ def resolve_civilian_unawakened_turn(
     if not engageable_enemies:
         held_name = living_enemies[0].get("name", "the specimen")
         combat_log.append(
-            f"🛡️ **{comp_name}** (*Civilian*) holds fire so the containment team can subdue **{held_name}** alive!"
+            f"🛡️ **{comp_name}** (*Unawakened*) holds fire so the containment team can subdue **{held_name}** alive!"
         )
         return {"acted": True, "damage": 0, "held_fire": True, "skill_name": "Hold Fire"}
 
@@ -931,7 +931,7 @@ def resolve_civilian_unawakened_turn(
                 if isinstance(effs, list) and spot_eff not in effs:
                     effs.append(spot_eff)
         combat_log.append(
-            f"🔦 **{comp_name}** (*Civilian — {w_name}*) cannot harm non-corporeal **{target_m['name']}** "
+            f"🔦 **{comp_name}** (*Unawakened — {w_name}*) cannot harm non-corporeal **{target_m['name']}** "
             f"with mundane weapons (0 dmg) — instead provides a **Tactical Spotter & Cover Assist** "
             f"(**+5% EVA** & **+1 containment bonus**)!"
         )
@@ -993,7 +993,7 @@ def resolve_civilian_unawakened_turn(
     tier = str(roll_res["tier"])
     if tier not in ("crit_success", "success"):
         combat_log.append(
-            f"💨 **{comp_name}** (*Civilian — {w_name}*) swung at **{target_m['name']}**, but failed to connect."
+            f"💨 **{comp_name}** (*Unawakened — {w_name}*) swung at **{target_m['name']}**, but failed to connect."
         )
         return {"acted": True, "damage": 0, "hit": False, "skill_name": w_name, "target": target_m.get("name")}
 
@@ -1040,23 +1040,23 @@ def resolve_civilian_unawakened_turn(
 
     if is_pure_mundane_corp:
         combat_log.append(
-            f"🔫 **{comp_name}** (*Civilian — {w_name}*) struck **{target_m['name']}**: "
+            f"🔫 **{comp_name}** (*Unawakened — {w_name}*) struck **{target_m['name']}**: "
             f"Dealt **{actual} chip damage** *(Unawakened: mundane weapon -50% vs. anomaly)*."
         )
     elif is_partial_elem_corp:
         combat_log.append(
-            f"🔫 **{comp_name}** (*Civilian — {w_name}*) struck **{target_m['name']}** "
+            f"🔫 **{comp_name}** (*Unawakened — {w_name}*) struck **{target_m['name']}** "
             f"({primary_channel.title()} partial): Dealt **{actual} chip damage** "
             f"*(Unawakened: mundane share -50% vs. anomaly)*."
         )
     elif is_anom_target and (is_non_mundane or is_incorp_elem_surviving):
         combat_log.append(
-            f"✨ **{comp_name}** (*Civilian — {w_name}*) struck **{target_m['name']}** "
+            f"✨ **{comp_name}** (*Unawakened — {w_name}*) struck **{target_m['name']}** "
             f"({primary_channel.title()} channel): Dealt **{actual} damage**."
         )
     else:
         combat_log.append(
-            f"🔫 **{comp_name}** (*Civilian — {w_name}*) attacked **{target_m['name']}**: Dealt **{actual} damage**."
+            f"🔫 **{comp_name}** (*Unawakened — {w_name}*) attacked **{target_m['name']}**: Dealt **{actual} damage**."
         )
     return {"acted": True, "damage": actual, "hit": True, "skill_name": w_name, "target": target_m.get("name")}
 

@@ -1392,6 +1392,20 @@ def _apply_consumable_to_character(
         else 0
     )
 
+    if eff_sid_use and hp_restore > 0:
+        try:
+            from mechanics.magic.pacts import get_pact_potion_heal_multiplier, is_entity_contracts_scenario
+            if is_entity_contracts_scenario(session.get("scenario", "") if isinstance(session, dict) else ""):
+                _pacts_heal = db.get_player_active_pacts(eff_sid_use, target_uid) or []
+                if _pacts_heal:
+                    _pm_h = get_pact_potion_heal_multiplier(_pacts_heal, session.get("scenario", "") if isinstance(session, dict) else None)
+                    if abs(_pm_h - 1.0) > 0.001:
+                        hp_restore = max(1, int(round(hp_restore * _pm_h)))
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+
     if eff_sid_use and (hp_restore > 0 or mp_restore > 0):
         try:
             from mechanics.system.calendar_context import resolve_session_seasonal_mechanics_context

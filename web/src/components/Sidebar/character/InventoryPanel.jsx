@@ -32,6 +32,7 @@ const InventoryPanel = ({
     capacity = 10,
     propertyBonusSlots = 0,
     usedSlots = 0,
+    isOverCapacity = false,
     gold = 0,
     loading = false,
     equipItem,
@@ -251,11 +252,12 @@ const InventoryPanel = ({
     () => (items || []).filter((it) => !it?.equipped).length,
     [items]
   );
+  const effectiveOverCapacity = Boolean(isOverCapacity || usedSlots > capacity);
 
   return (
-    <div className="space-y-3 min-w-0">
+    <div className="space-y-2 min-w-0">
       {/* Top Bar: Subtabs & Gold */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-fantasy-border/35 pb-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-fantasy-border/35 pb-2">
         <div
           role="tablist"
           aria-label={t('nav.inventory', 'Inventory')}
@@ -334,6 +336,7 @@ const InventoryPanel = ({
             capacity={capacity}
             propertyBonusSlots={propertyBonusSlots}
             usedSlots={usedSlots}
+            isOverCapacity={effectiveOverCapacity}
             loading={loading}
             session={session}
             inCombat={inCombat}
@@ -392,6 +395,7 @@ const InventoryPanel = ({
         actionInProgress={actionInProgress}
         useFeedback={useFeedback}
         onDismissFeedback={() => setUseFeedback(null)}
+        isOverCapacity={effectiveOverCapacity}
         scenario={session?.scenario}
       />
     </div>

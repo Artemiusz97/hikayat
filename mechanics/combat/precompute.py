@@ -498,10 +498,14 @@ def _hydrate_friendly_allies(
                     p_comp["max_hp"] = prof["max_hp"]
                 if p_comp.get("hp") is None:
                     p_comp["hp"] = p_comp["max_hp"]
-                if p_comp.get("max_mp") is None:
-                    p_comp["max_mp"] = prof["max_mp"]
-                if p_comp.get("mp") is None:
-                    p_comp["mp"] = prof["mp"]
+                if prof["anomalous_npc_tag"] == "civilian":
+                    p_comp["max_mp"] = 0
+                    p_comp["mp"] = 0
+                else:
+                    if p_comp.get("max_mp") is None:
+                        p_comp["max_mp"] = prof["max_mp"]
+                    if p_comp.get("mp") is None:
+                        p_comp["mp"] = prof["mp"]
         else:
             if not p_comp.get("stats") or not isinstance(p_comp.get("stats"), dict):
                 p_comp["stats"] = build_companion_stat_sheet(p_comp.get("level") or 1, p_comp.get("archetype") or "Companion")
@@ -563,12 +567,13 @@ def _hydrate_friendly_allies(
                 seen_ally_names.add(n_nm.lower())
             elif prof_n["anomalous_npc_tag"] == TAG_CIVILIAN:
                 if npc.get("hp") is not None or is_civilian_forced_to_fight_as_ally(npc, session):
-                    npc["max_hp"] = 100
-                    npc["hp"] = 100 if npc.get("hp") is None else min(100, int(npc["hp"]))
+                    eff_max_hp = int(prof_n["max_hp"])
+                    npc["max_hp"] = eff_max_hp
+                    npc["hp"] = int(prof_n["hp"]) if npc.get("hp") is None else min(eff_max_hp, int(npc["hp"]))
                     npc["mp"] = 0
                     npc["max_mp"] = 0
                     if npc.get("level") is None:
-                        npc["level"] = 1
+                        npc["level"] = int(prof_n.get("level") or 1)
                     npc["innate_abilities"] = []
                     npc["stats"] = npc.get("stats") or prof_n["stats"]
                     npc["weapon_profile"] = npc.get("weapon_profile") or prof_n["weapon_profile"]
@@ -1903,7 +1908,7 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
     if slain_civilians:
         slain_desc = ", ".join(f"{sc['name']} (slain by {sc['killer']})" for sc in slain_civilians)
         directive_lines.append(
-            f"- Civilian Permadeath: {slain_desc} lacked any mana barrier and died permanently in the anomalous assault. "
+            f"- Unawakened Permadeath: {slain_desc} lacked any mana barrier and died permanently in the anomalous assault. "
             f"Narrate their fatal death with grim urban-horror gravity (zero raw HP digits)."
         )
 

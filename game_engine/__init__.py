@@ -91,7 +91,7 @@ from mechanics.narrative.quests.prologue_compiler import (
     is_bounty_board_locked_for_prologue,
 )
 from .state import *
-from .state.social import promote_enemy_to_npc
+from .state.social import promote_enemy_to_npc, stage_surrendered_enemy_as_neutral_npc
 from .turn import *
 from .prompts.turn_context import (
     SpatialGraphView,

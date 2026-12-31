@@ -6,10 +6,9 @@ import KnownWardrobeCard from './KnownWardrobeCard';
 import IntimateDossierPanel from './IntimateDossierPanel';
 import OperativeCombatDossierCard from './OperativeCombatDossierCard';
 import { formatAgeCategory, formatPhysique, formatRace, formatStature, formatTitle } from '../../../utils/npcDemographics';
+import { resolveNpcSocialProfile } from '../../../utils/npcSocialSlots';
 import {
-  HEIGHT_PREFERENCE_KEYS,
   formatAssetTexture,
-  formatBodyPreferenceLabel,
   isFemaleGender,
   isMaleGender,
   normalizeAssetTextureClient,
@@ -23,10 +22,14 @@ export const DOSSIER_TABS = [
   { id: 'intimate', icon: '🔥', shortKey: 'contacts.tab_intimacy_short', shortLabel: 'Intimacy', fullKey: 'contacts.tab_intimacy', fullLabel: 'Intimate Dossier' },
 ];
 
-const DOSSIER_ATTRIBUTE_GROUPS = [
-  { id: 'body', labelKey: 'stats.group_body', fallback: 'Body', stats: ['STR', 'AGI', 'END'] },
-  { id: 'mind', labelKey: 'stats.group_mind', fallback: 'Mind', stats: ['INT', 'PER', 'CHA'] },
-  { id: 'fate', labelKey: 'stats.group_fate', fallback: 'Fate', stats: ['LUK'] },
+const DOSSIER_SPECIAL_ATTRIBUTES = [
+  { code: 'STR', group: 'body', labelKey: 'stats.str', fallback: 'Strength' },
+  { code: 'PER', group: 'mind', labelKey: 'stats.per', fallback: 'Perception' },
+  { code: 'END', group: 'body', labelKey: 'stats.end', fallback: 'Endurance' },
+  { code: 'CHA', group: 'mind', labelKey: 'stats.cha', fallback: 'Charisma' },
+  { code: 'INT', group: 'mind', labelKey: 'stats.int', fallback: 'Intelligence' },
+  { code: 'AGI', group: 'body', labelKey: 'stats.agi', fallback: 'Agility' },
+  { code: 'LUK', group: 'fate', labelKey: 'stats.luk', fallback: 'Luck' },
 ];
 
 export const isStudentNpc = (npc, basic = {}) => {
@@ -144,6 +147,7 @@ const NpcDossierBody = ({
   isCivilianTag = false,
   isFolkloreLocalTag = false,
   isDebugRevealed = false,
+  hideDebugBadges = false,
   sourceKind: _sourceKind = 'contact',
   activeTab = 'persona',
   onTabChange,
@@ -168,28 +172,14 @@ const NpcDossierBody = ({
   const traits = npc?.unlocked_traits || npc?.traits || [];
   const maskedSlot = t('social.masked_slot', '???');
 
-  const rawDislikes = npc?.dislikes || basic.dislikes || [];
-  const dislikes = rawDislikes
-    .map(d => (typeof d === 'string' ? d : (d.dislike || d.name || '')))
-    .filter(Boolean);
-  const dislikeLowerSet = new Set(dislikes.map(d => d.toLowerCase().trim()));
-  const dislikePrefixes = [
-    'dislike', 'dislikes', 'hate', 'hates', 'fear', 'fears',
-    'avoid', 'avoids', 'detest', 'detests', 'loathe', 'loathes',
-    'resent', 'resents', 'resist', 'resists', 'disdain', 'disdains',
-    'repulsed', 'repulses', 'averse',
-  ];
-  const rawPreferences = npc?.preferences || npc?.likes || [];
-  const preferences = rawPreferences
-    .map(p => (typeof p === 'string' ? p : (p.preference || p.name || '')))
-    .filter(p => {
-      if (!p) return false;
-      const pLow = p.toLowerCase().trim();
-      if (dislikeLowerSet.has(pLow)) return false;
-      const firstWord = pLow.split(/\s+/)[0];
-      if (dislikePrefixes.includes(firstWord)) return false;
-      return true;
-    });
+  const {
+    hobbyEntries,
+    preferences,
+    dislikes,
+    maskedTopicCount,
+    maskedSeasonalCount,
+    hasSocialProfileSlots,
+  } = resolveNpcSocialProfile(npc, session, t);
 
   const rawGender = String(basic.gender || npc?.gender || appearance.gender || '').trim();
   const isMale = isMaleGender(rawGender);
@@ -262,7 +252,7 @@ const NpcDossierBody = ({
     '';
 
   return (
-    <div className="space-y-3 pt-2.5 border-t border-fantasy-border/40 text-xs text-gray-200">
+    <div className="space-y-1.5 pt-1.5 border-t border-fantasy-border/35 text-xs text-gray-200">
       {isBlocked && (
         <div className="p-2.5 rounded-lg border border-red-800/60 bg-red-950/35 text-red-200 text-xs leading-snug">
           🚫 {t('phone.blocked_notice', 'This contact has blocked your number due to hostility. Reconcile with them in person first.')}
@@ -277,7 +267,7 @@ const NpcDossierBody = ({
           role="tablist"
           aria-label={`${npc?.name || 'NPC'} dossier sections`}
           onKeyDown={handleDossierTabKeyDown}
-          className={`grid ${visibleTabs.length === 4 ? 'grid-cols-4' : 'grid-cols-3'} border-b border-fantasy-border/60 pt-1 px-0.5 gap-1 items-end select-none`}
+          className={`grid ${visibleTabs.length === 4 ? 'grid-cols-4' : 'grid-cols-3'} border-b border-fantasy-border/60 pt-0.5 px-0.5 gap-1 items-end select-none`}
         >
           {visibleTabs.map(tb => {
             const isActive = effectiveActiveTab === tb.id;
@@ -299,7 +289,7 @@ const NpcDossierBody = ({
                   e.stopPropagation();
                   onTabChange?.(tb.id);
                 }}
-                className={`hk-dossier-tab min-w-0 py-2 px-1 text-xs font-bold transition-all flex items-center justify-center gap-1 rounded-t-md relative cursor-pointer border-t border-x ${
+                className={`hk-dossier-tab min-w-0 py-1.5 px-1 text-xs font-bold transition-all flex items-center justify-center gap-1 rounded-t-md relative cursor-pointer border-t border-x ${
                   isActive
                     ? 'text-fantasy-accent border-fantasy-border/60 border-b-transparent -mb-px z-10'
                     : 'text-gray-300 hover:text-gray-100 border-transparent border-b border-b-fantasy-border/60'
@@ -319,7 +309,7 @@ const NpcDossierBody = ({
         <div
           role="tabpanel"
           aria-labelledby={`${tabIdPrefix}-tab-${effectiveActiveTab}`}
-          className="pt-2.5 text-xs"
+          className="hk-dossier-compact pt-1.5 text-xs"
         >
           {/* SUBTAB 1: PERSONA */}
           {effectiveActiveTab === 'persona' && (() => {
@@ -381,7 +371,7 @@ const NpcDossierBody = ({
             return (
               <div>
                 {skillMod > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 pb-2">
+                  <div className="flex flex-wrap items-center gap-1.5 pb-1">
                     <span className="text-[11px] px-2 py-0.5 rounded bg-emerald-950/50 text-emerald-200 border border-emerald-700/40 font-mono font-medium">
                       {t('contacts.skill_modifier_badge', 'Skill Modifier: +{{mod}}', { mod: skillMod })}
                     </span>
@@ -405,7 +395,7 @@ const NpcDossierBody = ({
                     <section
                       data-testid="npc-intrinsic-dossier-card"
                       data-dossier-stage={intrStage}
-                      className="hk-flat-section text-xs space-y-2"
+                      className="hk-flat-section text-xs space-y-1.5"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
                         <span className="text-xs font-semibold text-gray-100 uppercase tracking-wider leading-snug">
@@ -420,7 +410,7 @@ const NpcDossierBody = ({
                               {t('dossier.level_badge', 'Lv. {{level}}', { level: intr.level })}
                             </span>
                           )}
-                          {intr.debug_unmasked && (
+                          {!hideDebugBadges && intr.debug_unmasked && (
                             <span
                               data-testid="dossier-debug-unmasked-badge"
                               className="text-[11px] font-mono font-bold px-1.5 py-0.5 rounded bg-purple-950/80 text-purple-200 border border-purple-600/60 leading-snug"
@@ -435,7 +425,7 @@ const NpcDossierBody = ({
                               onClick={() => setUnlockHelpOpen((prev) => !prev)}
                               aria-expanded={unlockHelpOpen}
                               aria-label={t('dossier.unlock_info_aria', 'Attribute reveal rules')}
-                              className="hk-icon-btn h-7 min-w-7"
+                              className="hk-icon-btn h-6 min-w-6"
                             >
                               <HelpCircle size={14} className="text-gray-400" aria-hidden="true" />
                             </button>
@@ -462,42 +452,45 @@ const NpcDossierBody = ({
                         {statureCueText}
                       </p>
 
-                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-                        {DOSSIER_ATTRIBUTE_GROUPS.map((grp) => (
-                          <div
-                            key={grp.id}
-                            data-testid={`dossier-group-${grp.id}`}
-                            title={t(grp.labelKey, grp.fallback)}
-                            className="inline-flex flex-wrap items-center gap-1"
-                          >
-                            {grp.stats.map((statCode) => {
-                              let rawVal = null;
-                              if (intrStage >= 2) {
-                                const fromGroup = groupStats?.[grp.id]?.[statCode];
-                                rawVal = fromGroup !== undefined && fromGroup !== null ? fromGroup : fullStats?.[statCode];
-                              } else if (intrStage === 1 && Object.prototype.hasOwnProperty.call(topTwo, statCode)) {
-                                rawVal = topTwo[statCode];
-                              }
-                              const isRevealed = rawVal !== null && rawVal !== undefined;
-                              return (
-                                <span
-                                  key={statCode}
-                                  data-testid={`dossier-stat-${statCode}`}
-                                  className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border font-mono text-xs leading-snug ${
-                                    isRevealed
-                                      ? 'border-fantasy-accent/40 text-gray-100'
-                                      : 'border-dashed border-fantasy-border/50 text-gray-400'
-                                  }`}
-                                >
-                                  <span className="font-semibold text-[11px]">{statCode}</span>
-                                  <span className={isRevealed ? 'font-bold text-fantasy-accent tabular-nums' : 'text-gray-400'}>
-                                    {isRevealed ? rawVal : maskedSlot}
-                                  </span>
-                                </span>
-                              );
-                            })}
-                          </div>
-                        ))}
+                      <div
+                        data-testid="dossier-special-row"
+                        className="grid grid-cols-7 gap-1 items-stretch"
+                      >
+                        {DOSSIER_SPECIAL_ATTRIBUTES.map(({ code, group, labelKey, fallback }) => {
+                          let rawVal = null;
+                          if (intrStage >= 2) {
+                            const fromGroup = groupStats?.[group]?.[code];
+                            rawVal = fromGroup !== undefined && fromGroup !== null ? fromGroup : fullStats?.[code];
+                          } else if (intrStage === 1 && Object.prototype.hasOwnProperty.call(topTwo, code)) {
+                            rawVal = topTwo[code];
+                          }
+                          const isRevealed = rawVal !== null && rawVal !== undefined;
+                          return (
+                            <div
+                              key={code}
+                              data-testid={`dossier-stat-${code}`}
+                              title={t(labelKey, fallback)}
+                              className={`min-w-0 rounded-md border px-0.5 py-1 flex flex-col items-center justify-center gap-0.5 font-mono leading-none ${
+                                isRevealed
+                                  ? 'border-fantasy-accent/40 text-gray-100'
+                                  : 'border-dashed border-fantasy-border/50 text-gray-400'
+                              }`}
+                            >
+                              <span className="font-semibold text-[11px] uppercase tracking-tight leading-none">
+                                {code}
+                              </span>
+                              <span
+                                className={
+                                  isRevealed
+                                    ? 'text-xs font-bold text-fantasy-accent tabular-nums leading-none'
+                                    : 'text-[11px] text-gray-400 leading-none'
+                                }
+                              >
+                                {isRevealed ? rawVal : maskedSlot}
+                              </span>
+                            </div>
+                          );
+                        })}
                       </div>
 
                       {Boolean(intr?.hidden_stature_sensed) && (
@@ -522,13 +515,13 @@ const NpcDossierBody = ({
                   const hasDetails = Boolean(hairDesc || coatOrSkin || featuresDesc || outfitDesc);
 
                   return (
-                    <section className="hk-flat-section text-xs space-y-2">
+                    <section className="hk-flat-section text-xs space-y-1.5">
                       <span className="text-xs font-semibold text-gray-100 uppercase tracking-wider block">
                         {t('contacts.physical_appearance', '✨ Physical Appearance')}
                       </span>
 
                       {hasVitals && (
-                        <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1">
                           {eyeColor && (
                             <span className="hk-chip text-[11px] text-gray-200">
                               <span className="text-gray-300">{t('contacts.eyes', '👁️ Eyes:')}</span>
@@ -583,7 +576,7 @@ const NpcDossierBody = ({
                       )}
 
                       {hasDetails && (
-                        <div className="space-y-1 text-gray-200">
+                        <div className="space-y-0.5 text-gray-200">
                           {hairDesc && (
                             <div className="leading-snug">
                               <span className="text-gray-300 font-medium">{t('contacts.hair', '💇 Hair:')} </span>
@@ -614,6 +607,13 @@ const NpcDossierBody = ({
                   );
                 })()}
 
+                {(npc?.archetype_trope || basic.archetype_trope) && (
+                  <section className="hk-flat-section text-xs text-purple-200 leading-snug">
+                    <strong className="text-gray-100">{t('codex.archetype_trope', 'Archetype / Trope:')}</strong>{' '}
+                    {npc?.archetype_trope || basic.archetype_trope}
+                  </section>
+                )}
+
                 {mannerisms && (
                   <section className="hk-flat-section text-xs text-gray-200 leading-relaxed">
                     <span className="text-xs font-semibold text-gray-100 uppercase tracking-wider block mb-1">
@@ -634,10 +634,10 @@ const NpcDossierBody = ({
 
                 {traits.length > 0 && (
                   <section className="hk-flat-section">
-                    <span className="text-xs font-semibold text-gray-100 uppercase tracking-wider block mb-1.5">
+                    <span className="text-xs font-semibold text-gray-100 uppercase tracking-wider block mb-1">
                       {t('contacts.known_traits', 'Known Traits')}
                     </span>
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap gap-1">
                       {traits.map((tr, idx) => {
                         const text = formatTraitLikeText(tr) || maskedSlot;
                         const isMasked = text === maskedSlot || text.includes('???');
@@ -658,12 +658,34 @@ const NpcDossierBody = ({
                   </section>
                 )}
 
+                {hobbyEntries.length > 0 && (
+                  <section className="hk-flat-section">
+                    <span className="text-xs font-semibold text-gray-100 uppercase tracking-wider block mb-1">
+                      {t('social.hobbies_header', 'Hobbies')}
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {hobbyEntries.map((h, idx) => (
+                        <span
+                          key={`hobby-${idx}`}
+                          className={`text-xs px-2 py-0.5 rounded border ${
+                            h.masked
+                              ? 'text-gray-400 border-dashed border-fantasy-border/50 font-mono'
+                              : 'bg-emerald-950/40 text-emerald-200 border-emerald-800/40'
+                          }`}
+                        >
+                          {h.label}
+                        </span>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
                 {preferences.length > 0 && (
                   <section className="hk-flat-section">
-                    <span className="text-xs font-semibold text-gray-100 uppercase tracking-wider block mb-1.5">
+                    <span className="text-xs font-semibold text-gray-100 uppercase tracking-wider block mb-1">
                       {t('contacts.likes_preferences', 'Likes & Preferences')}
                     </span>
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap gap-1">
                       {preferences.map((p, idx) => {
                         const text = formatTraitLikeText(p) || maskedSlot;
                         const isMasked = text === maskedSlot || text.includes('???');
@@ -686,10 +708,10 @@ const NpcDossierBody = ({
 
                 {dislikes.length > 0 && (
                   <section className="hk-flat-section">
-                    <span className="text-xs font-semibold text-gray-100 uppercase tracking-wider block mb-1.5">
+                    <span className="text-xs font-semibold text-gray-100 uppercase tracking-wider block mb-1">
                       {t('contacts.dislikes_pet_peeves', 'Dislikes & Pet Peeves')}
                     </span>
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap gap-1">
                       {dislikes.map((d, idx) => {
                         const text = formatTraitLikeText(d) || maskedSlot;
                         const isMasked = text === maskedSlot || text.includes('???');
@@ -710,36 +732,41 @@ const NpcDossierBody = ({
                   </section>
                 )}
 
-                {(Array.isArray(appearance.body_likes) || Array.isArray(appearance.body_dislikes)) && (() => {
-                  const heightLikes = (appearance.body_likes || []).filter((k) => HEIGHT_PREFERENCE_KEYS.includes(String(k || '').toLowerCase()));
-                  const heightDislikes = (appearance.body_dislikes || []).filter((k) => HEIGHT_PREFERENCE_KEYS.includes(String(k || '').toLowerCase()));
-                  if (heightLikes.length === 0 && heightDislikes.length === 0) return null;
-                  return (
-                    <section className="hk-flat-section">
-                      <span className="text-xs font-semibold text-gray-100 uppercase tracking-wider block mb-1.5">
-                        📏 {t('contacts.height_preference_label', 'Height Preference')}
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {heightLikes.map((k, idx) => (
-                          <span
-                            key={`hl-${idx}`}
-                            className="text-xs px-2 py-0.5 rounded border bg-cyan-950/40 text-cyan-200 border-cyan-800/40"
-                          >
-                            {t('contacts.body_likes_prefix', 'Likes')}: {formatBodyPreferenceLabel(k, t)}
-                          </span>
-                        ))}
-                        {heightDislikes.map((k, idx) => (
-                          <span
-                            key={`hd-${idx}`}
-                            className="text-xs px-2 py-0.5 rounded border bg-red-950/40 text-red-200 border-red-800/40"
-                          >
-                            {t('contacts.body_dislikes_prefix', 'Dislikes')}: {formatBodyPreferenceLabel(k, t)}
-                          </span>
-                        ))}
-                      </div>
-                    </section>
-                  );
-                })()}
+                {hasSocialProfileSlots && maskedTopicCount > 0 && (
+                  <section className="hk-flat-section">
+                    <span className="text-xs font-semibold text-gray-100 uppercase tracking-wider block mb-1">
+                      {t('social.topics_header', 'Topics')}
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {Array.from({ length: maskedTopicCount }).map((_, idx) => (
+                        <span
+                          key={`masked-topic-${idx}`}
+                          className="text-xs px-2 py-0.5 rounded border border-dashed border-fantasy-border/50 text-gray-400 font-mono"
+                        >
+                          {maskedSlot}
+                        </span>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {maskedSeasonalCount > 0 && (
+                  <section className="hk-flat-section">
+                    <span className="text-xs font-semibold text-gray-100 uppercase tracking-wider block mb-1">
+                      {t('social.seasonal_tastes_header', 'Seasonal Tastes')}
+                    </span>
+                    <div className="flex flex-wrap gap-1">
+                      {Array.from({ length: maskedSeasonalCount }).map((_, idx) => (
+                        <span
+                          key={`masked-season-${idx}`}
+                          className="text-xs px-2 py-0.5 rounded border border-dashed border-fantasy-border/50 text-gray-400 font-mono"
+                        >
+                          {maskedSlot}
+                        </span>
+                      ))}
+                    </div>
+                  </section>
+                )}
 
                 <OperativeCombatDossierCard
                   npc={npc}
@@ -770,8 +797,23 @@ const NpcDossierBody = ({
               : (Array.isArray(npc?.rel_history) ? npc.rel_history : []);
 
             return (
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between border-b border-fantasy-border/30 pb-2">
+              <div className="space-y-1.5">
+                {(basic.primary_facility || basic.secondary_facility) && (
+                  <section className="hk-flat-section space-y-0.5 text-xs text-gray-200">
+                    {basic.primary_facility && (
+                      <div>
+                        • <strong className="text-gray-100">{t('codex.primary_facility', 'Primary Facility:')}</strong> {basic.primary_facility}
+                      </div>
+                    )}
+                    {basic.secondary_facility && (
+                      <div>
+                        • <strong className="text-gray-100">{t('codex.secondary_hangout', 'Secondary Hangout:')}</strong> {basic.secondary_facility}
+                      </div>
+                    )}
+                  </section>
+                )}
+
+                <div className="flex items-center justify-between border-b border-fantasy-border/30 pb-1">
                   <span className="text-xs font-semibold text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
                     <Scroll size={13} />
                     <span>{t('contacts.recent_history', 'Recent Shared Interactions & History')}</span>
@@ -782,11 +824,11 @@ const NpcDossierBody = ({
                 </div>
 
                 {recentMemories.length === 0 ? (
-                  <div className="py-6 text-center text-gray-400 italic">
+                  <div className="py-4 text-center text-gray-400 italic">
                     {t('contacts.no_shared_history', 'No shared interactions recorded yet. Spend time with {{name}} to build your shared history.', { name: npc?.name || t('contacts.this_character', 'this character') })}
                   </div>
                 ) : (
-                  <div className="space-y-1">
+                  <div className="space-y-0.5">
                     {recentMemories.map((mem, idx) => {
                       const text = typeof mem === 'string' ? mem : (mem?.memory_fact || mem?.summary || mem?.event || mem?.text || '');
                       if (!text) return null;
@@ -818,11 +860,11 @@ const NpcDossierBody = ({
             return (
               <div>
                 <section className="hk-flat-section">
-                  <span className="text-xs font-semibold text-fantasy-accent uppercase tracking-wider block mb-1.5 flex items-center gap-1.5">
+                  <span className="text-xs font-semibold text-fantasy-accent uppercase tracking-wider block mb-1 flex items-center gap-1.5">
                     {t('contacts.immediate_family_tree', '👨‍👩‍👧‍👦 Immediate Family Tree')}
                   </span>
                   {famData.members && famData.members.length > 0 ? (
-                    <div className="space-y-1">
+                    <div className="space-y-0.5">
                       {famData.members.map((mem, i) => {
                         const rel = mem.relation || 'Relative';
                         const rEmoji = rel.includes('Father') ? '👨' : rel.includes('Mother') ? '👩' : rel.includes('Brother') ? '👦' : rel.includes('Sister') ? '👧' : '👤';
@@ -861,7 +903,7 @@ const NpcDossierBody = ({
                   ) : famData.locked_message ? (
                     <p className="text-gray-400 italic text-xs leading-relaxed">{famData.locked_message}</p>
                   ) : familyTree.parents?.length > 0 || familyTree.siblings?.length > 0 || (Array.isArray(familyTree) && familyTree.length > 0) ? (
-                    <div className="space-y-1">
+                    <div className="space-y-0.5">
                       {Array.isArray(familyTree) ? (
                         familyTree.map((mem, i) => (
                           <div key={i} className="text-gray-200 leading-snug">
@@ -888,11 +930,11 @@ const NpcDossierBody = ({
                   )}
                 </section>
 
-                <section className="hk-flat-section space-y-1.5">
+                <section className="hk-flat-section space-y-1">
                   <span className="text-xs font-semibold text-pink-300 uppercase tracking-wider block">
                     {t('contacts.romantic_standing', '💖 Romantic Standing')}
                   </span>
-                  <div className="space-y-1 leading-relaxed text-gray-200">
+                  <div className="space-y-0.5 leading-snug text-gray-200">
                     <div>
                       • <strong className="text-gray-100">{t('contacts.current_status', 'Current Status')}</strong>:{' '}
                       {romData.current_partner ? (
@@ -941,11 +983,11 @@ const NpcDossierBody = ({
                 </section>
 
                 {friendsList.length > 0 && (
-                  <section className="hk-flat-section space-y-1">
+                  <section className="hk-flat-section space-y-0.5">
                     <span className="text-xs font-semibold text-cyan-300 uppercase tracking-wider block">
                       {t('contacts.friends_header', '🤝 Friends')}
                     </span>
-                    <div className="space-y-1">
+                    <div className="space-y-0.5">
                       {friendsList.map((f, i) => (
                         <div key={i} className="text-cyan-300 font-medium">
                           • 🤝 {linkPerson(f, 'text-cyan-300 font-medium')}
@@ -956,11 +998,11 @@ const NpcDossierBody = ({
                 )}
 
                 {rivalsList.length > 0 && (
-                  <section className="hk-flat-section space-y-1">
+                  <section className="hk-flat-section space-y-0.5">
                     <span className="text-xs font-semibold text-amber-300 uppercase tracking-wider block">
                       {t('contacts.rivals_header', '⚔️ Rivals')}
                     </span>
-                    <div className="space-y-1">
+                    <div className="space-y-0.5">
                       {rivalsList.map((r, i) => (
                         <div key={i} className="text-amber-300 font-medium">
                           • ⚔️ {linkPerson(r, 'text-amber-300 font-medium')}

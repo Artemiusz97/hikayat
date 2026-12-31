@@ -43,6 +43,8 @@ from mechanics.items.synthesizer.matrices import (
 def _scale_stat_mods(raw_mods: Mapping[str, Any], q_mult: float) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     for k, v in raw_mods.items():
+        if str(k).lower() in ("str", "str_", "per", "per_", "end", "end_", "cha", "int", "int_", "agi", "luk", "luck"):
+            continue
         if k in ("blind_immune", "gas_immune"):
             if v:
                 out[k] = 1
@@ -51,10 +53,7 @@ def _scale_stat_mods(raw_mods: Mapping[str, Any], q_mult: float) -> Dict[str, An
         elif isinstance(v, float):
             out[k] = round(v * q_mult, 2)
         elif isinstance(v, int):
-            scaled = int(round(v * q_mult))
-            if k in ("cha", "per"):
-                scaled = max(-1, min(1, scaled))
-            out[k] = scaled
+            out[k] = int(round(v * q_mult))
         else:
             out[k] = v
     return out

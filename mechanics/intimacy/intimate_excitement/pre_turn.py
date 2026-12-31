@@ -5,10 +5,16 @@ Does not belong here: FastAPI route handling (`api/`) or direct LLM calls (`llm_
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Dict, List, Optional
 
 import db
 
+from .aroused import (
+    clear_actor_aroused_sources,
+    describe_partner_arousal_qualitative,
+    get_partner_aroused_stack_count,
+)
 from .choice_guards import (
     apply_layered_undress_action,
     determine_clothing_exposure_roles,
@@ -23,10 +29,12 @@ from .choice_guards import (
 )
 from .classifier import classify_intimate_act
 from .engine import (
+    _sync_aggregate_partner_stages,
     compute_excitement_step,
     compute_post_climax_reset_meter,
     infer_stage_from_action,
     is_partner_romantically_receptive,
+    resolve_partner_stage_transition,
     transition_intimacy_stage,
 )
 from .refractory_display import is_in_refractory_cooldown
@@ -145,6 +153,7 @@ def resolve_pre_turn_intimacy_and_clothing(
         "intercourse", "oral_give", "oral_receive", "oral_mutual",
         "manual_give", "manual_receive", "manual_mutual",
         "anal_give", "anal_receive", "anal_mutual",
+        "self_pleasure_player", "self_pleasure_partner", "self_pleasure_mutual",
         "kiss", "foreplay", "aftercare", "redress", "slow_down", "round_two",
     }
     _ROMANTIC_WARM_SUB_SET = {"flirt", "flirt_chemistry", "romantic_warm"}
@@ -198,20 +207,29 @@ def resolve_pre_turn_intimacy_and_clothing(
     is_check_success = True
     is_crit_fail = False
     is_partial_success = False
+    check_tier = "success"
     if selected_act_dict and selected_act_dict.get("check"):
         chk = selected_act_dict["check"]
         tier = getattr(chk, "tier", None) if not isinstance(chk, dict) else chk.get("tier")
         succeeded_flag = getattr(chk, "succeeded", None) if not isinstance(chk, dict) else chk.get("succeeded")
         tier_low = str(tier or "").strip().lower()
-        if tier_low == "crit_fail":
+        if tier_low in ("crit_fail", "critical_failure"):
             is_crit_fail = True
             is_check_success = False
-        elif tier_low == "fail" or succeeded_flag is False:
+            check_tier = "crit_fail"
+        elif tier_low in ("fail", "failure") or (tier_low == "" and succeeded_flag is False):
             is_check_success = False
-        elif tier_low == "partial_success":
+            check_tier = "fail"
+        elif tier_low in ("partial_success", "mixed_success"):
             is_partial_success = True
+            check_tier = "partial_success"
+        elif tier_low in ("crit_success", "critical_success"):
+            check_tier = "crit_success"
+        else:
+            check_tier = "success"
     elif selected_act_dict and selected_act_dict.get("success") is False:
         is_check_success = False
+        check_tier = "fail"
 
     if bool(selected_act_dict.get("_child_romance_blocked")) or bool((session or {}).get("_child_romance_blocked")):
         is_check_success = False
@@ -372,13 +390,17 @@ def resolve_pre_turn_intimacy_and_clothing(
                 "climaxes_count": prev_c_cnt,
                 "just_climaxed": False,
                 "satisfaction_state": "",
-                "status": "Arousal Building",
+                "status": "Rising Pleasure",
+                "aroused_sources": ([] if matched_c_r2 is None else list(prev_r2_entry.get("aroused_sources") or [])),
+                "aroused_stacks": (0 if matched_c_r2 is None else len(prev_r2_entry.get("aroused_sources") or [])),
+                "put_off_turns": 0,
             }
 
         for av in _r2_actors_map.values():
             if isinstance(av, dict):
                 av["in_refractory"] = False
-                av["composure"] = "flustered"
+                if str(av.get("composure") or "").strip().lower() == "flustered":
+                    av["composure"] = "composed"
         if _r2_actors_map:
             _r2_p_key = find_player_actor_key(_r2_actors_map, party=party, session_id=session_id) or match_actor_key(player_name, _r2_actors_map)
             _r2_n_key = match_actor_key(target_label, _r2_actors_map)
@@ -532,6 +554,9 @@ def resolve_pre_turn_intimacy_and_clothing(
             "anal_give": "anal_give",
             "anal_receive": "anal_receive",
             "anal_mutual": "anal_give",
+            "self_pleasure_player": "self_pleasure_player",
+            "self_pleasure_partner": "self_pleasure_partner",
+            "self_pleasure_mutual": "self_pleasure_mutual",
             "round_two": "foreplay_nongenital",
             "kiss": "foreplay_nongenital",
             "foreplay": "foreplay_nongenital",
@@ -550,8 +575,18 @@ def resolve_pre_turn_intimacy_and_clothing(
         act_type = _ACT_MAP.get(sub_intent, "none")
         act_class = {
             "act_type": act_type,
-            "player_stimulated": (not refractory_soft_gated) and sub_intent in ("intercourse", "oral_receive", "oral_mutual", "manual_receive", "manual_mutual", "anal_receive", "anal_mutual"),
-            "partner_stimulated": refractory_soft_gated or sub_intent in ("intercourse", "oral_give", "oral_mutual", "manual_give", "manual_mutual", "anal_give", "anal_mutual"),
+            "player_stimulated": (not refractory_soft_gated) and sub_intent in (
+                "intercourse", "oral_receive", "oral_mutual",
+                "manual_receive", "manual_mutual",
+                "anal_receive", "anal_mutual",
+                "self_pleasure_player", "self_pleasure_mutual",
+            ),
+            "partner_stimulated": refractory_soft_gated or sub_intent in (
+                "intercourse", "oral_give", "oral_mutual",
+                "manual_give", "manual_mutual",
+                "anal_give", "anal_mutual",
+                "self_pleasure_partner", "self_pleasure_mutual",
+            ),
             "target_partner": target_npc or partner_name,
         }
     else:
@@ -597,8 +632,48 @@ def resolve_pre_turn_intimacy_and_clothing(
 
     is_genital_or_escalated = act_type in (
         "oral_give", "oral_receive", "oral_mutual", "manual_give",
-        "manual_receive", "penetrative", "anal_give", "anal_receive"
+        "manual_receive", "penetrative", "anal_give", "anal_receive",
+        "self_pleasure_player", "self_pleasure_partner", "self_pleasure_mutual",
     )
+
+    # Solo private-room self-pleasure mode (adult PC + NSFW scenario + no non-consenting bystanders + private venue)
+    from content.scenario_data import is_nsfw_scenario as _is_nsfw_pt
+    from mechanics.characters.rosters.origin_mode import is_child_player_profile as _is_child_pc_pt
+    _room_npcs_pt = (session.get("npcs_present") or session.get("current_npcs") or []) if isinstance(session, dict) else []
+    _has_other_room_npc = any(
+        (isinstance(rn, dict) and str(rn.get("name") or "").strip().lower() != player_name.lower())
+        or (isinstance(rn, str) and rn.strip() and rn.strip().lower() != player_name.lower())
+        for rn in (_room_npcs_pt if isinstance(_room_npcs_pt, list) else [])
+    )
+    _loc_low_pt = str((session or {}).get("current_location") or "").lower()
+    _is_public_room_pt = bool(
+        re.search(
+            r"\b(?:classroom|common room|living room|waiting room|meeting room|dining room|locker room|hallway|corridor|cafeteria|lobby|plaza|street|courtyard|auditorium|library|stage)\b",
+            _loc_low_pt,
+        )
+    )
+    _is_private_room_pt = bool((session or {}).get("in_desire_room")) or (
+        not _is_public_room_pt
+        and bool(
+            re.search(
+                r"\b(?:bedroom|bedchamber|dorm|dormitory|suite|private room|guest room|hotel room|motel room|inn room|bathhouse|bathroom|onsen|apartment|cabin|quarters|bed)\b",
+                _loc_low_pt,
+            )
+        )
+    )
+    solo_mode = bool(
+        act_type == "self_pleasure_player"
+        and not sess_dps
+        and not _has_other_room_npc
+        and _is_private_room_pt
+        and _is_nsfw_pt(str((session or {}).get("scenario") or "fantasy"))
+        and not _is_child_pc_pt(session or {}, player_char)
+    )
+    if solo_mode:
+        partner_contacts = []
+        primary_contact = {}
+        partner_name = ""
+        target_names = []
 
     was_already_erotic = is_erotic_intimate_contact(physical_state.get("intimate_contact", ""))
     has_flow = isinstance(physical_state.get("intimacy_flow"), dict)
@@ -692,26 +767,36 @@ def resolve_pre_turn_intimacy_and_clothing(
         or detect_intimate_disengagement(actions or [])
     )
 
-    _turn_off_pre = bool(act_class.get("turn_off_triggered"))
-    if not is_check_success and not is_crit_fail and sub_intent and not _turn_off_pre:
-        _to_probe = classify_intimate_act(
-            action_str=action_str,
-            intimate_contact_str=str(physical_state.get("intimate_contact") or ""),
-            player_name=player_name,
-            partner_name=partner_name,
-            partner_contact=primary_contact,
+    from mechanics.intimacy.preferences import evaluate_turn_preferences as _eval_dis_pt
+    _has_dislike_pre = False
+    if not solo_mode and isinstance(primary_contact, dict):
+        _app_d_pt = primary_contact.get("appearance") if isinstance(primary_contact.get("appearance"), dict) else {}
+        _ev_d_pt = _eval_dis_pt(
+            _app_d_pt,
+            action_text=action_str,
+            scene_position=str(physical_state.get("scene_position") or ""),
+            sub_intent=sub_intent,
+            act_type=act_type,
+            is_active_intimacy=bool(was_already_erotic or (has_flow and flow_stage in ("S3", "S4", "S5"))),
+            choice_pref_ids=(selected_act_dict.get("pref_ids") or selected_act_dict.get("choice_pref_ids")) if isinstance(selected_act_dict, dict) else None,
         )
-        _turn_off_pre = bool(_to_probe.get("turn_off_triggered"))
-    _is_hostile_pre = str(primary_contact.get("disposition") or "").strip().lower() == "hostile"
+        _has_dislike_pre = bool(
+            _ev_d_pt.get("matched_dislike_ids")
+            or _ev_d_pt.get("matched_behavioral_dislike_ids")
+            or _ev_d_pt.get("custom_turn_off_hits")
+        )
+    _dislike_refused_pre = bool(_has_dislike_pre and check_tier in ("fail", "crit_fail"))
+    _turn_off_pre = bool(act_class.get("turn_off_triggered") or _has_dislike_pre)
+    _is_hostile_pre = bool(not solo_mode and str(primary_contact.get("disposition") or "").strip().lower() == "hostile")
+    # Pyrrhic (partial_success) replaces the old failed-check clumsy transition hack on normal/liked acts
     allow_clumsy_transition = bool(
-        (not is_check_success)
-        and (not is_crit_fail)
-        and (not _turn_off_pre)
+        is_partial_success
+        and (not _has_dislike_pre)
         and (not _is_hostile_pre)
         and (not is_explicit_disengage)
         and sub_intent not in ("aftercare", "redress", "slow_down", "ask_partner_desire", "player_yielded")
         and is_genital_or_escalated
-        and (was_already_erotic or (has_flow and flow_stage in ("S3", "S4", "S5")))
+        and (was_already_erotic or solo_mode or (has_flow and flow_stage in ("S3", "S4", "S5")))
     )
     if allow_clumsy_transition:
         directives.append(
@@ -720,25 +805,92 @@ def resolve_pre_turn_intimacy_and_clothing(
 
     _act_intent_low = str(r_intent.get("intent") or selected_act_dict.get("intent") or "").lower().strip()
     _act_cat_low = str(r_intent.get("category") or selected_act_dict.get("category") or "").lower().strip()
-    _partner_receptive_pre = is_partner_romantically_receptive(primary_contact, action_dict=selected_act_dict)
-    if has_flow and (is_check_success or allow_clumsy_transition) and not is_explicit_disengage and sub_intent not in ("aftercare", "redress", "slow_down", "ask_partner_desire", "player_yielded"):
-        inferred_target = infer_stage_from_action(
-            act_type,
-            action_str,
-            sub_intent,
-            current_stage=flow_stage,
-            refractory_soft_gated=refractory_soft_gated,
-            action_intent=_act_intent_low,
-            action_category=_act_cat_low,
-            partner_receptive=_partner_receptive_pre,
-        )
-        if STAGE_ORDER.get(inferred_target, 0) > STAGE_ORDER.get(flow_stage, 0):
-            physical_state["intimacy_flow"] = transition_intimacy_stage(
-                physical_state["intimacy_flow"],
-                inferred_target,
-                reason="custom_action",
+    _partner_receptive_pre = is_partner_romantically_receptive(primary_contact, action_dict=selected_act_dict) if not solo_mode else True
+    if has_flow and (is_check_success or allow_clumsy_transition or (is_partial_success and not _has_dislike_pre)) and not _dislike_refused_pre and not is_explicit_disengage and sub_intent not in ("aftercare", "redress", "slow_down", "ask_partner_desire", "player_yielded"):
+        prev_flow_stage = flow_stage
+        _is_explicit_sw_pre = bool(is_genital_or_escalated or sub_intent in ("foreplay", "kiss"))
+        if solo_mode:
+            inferred_target = infer_stage_from_action(
+                act_type,
+                action_str,
+                sub_intent,
+                current_stage=prev_flow_stage,
+                refractory_soft_gated=refractory_soft_gated,
+                action_intent=_act_intent_low,
+                action_category=_act_cat_low,
+                partner_receptive=_partner_receptive_pre,
             )
-            flow_stage = physical_state["intimacy_flow"]["stage"]
+            _eff_next_st = resolve_partner_stage_transition(
+                prev_flow_stage,
+                inferred_target,
+                act_type=act_type,
+                is_explicit_switch=_is_explicit_sw_pre,
+            )
+            if _eff_next_st != prev_flow_stage and (STAGE_ORDER.get(_eff_next_st, 0) >= 3 or STAGE_ORDER.get(_eff_next_st, 0) > STAGE_ORDER.get(prev_flow_stage, 0)):
+                physical_state["intimacy_flow"] = transition_intimacy_stage(physical_state["intimacy_flow"], _eff_next_st)
+                flow_stage = physical_state["intimacy_flow"]["stage"]
+        else:
+            _exc_actors_pre = (physical_state.get("excitement") or {}).get("actors") or {}
+            _raw_p_st_pre = physical_state["intimacy_flow"].get("partner_stages")
+            _had_existing_p = isinstance(_raw_p_st_pre, dict) and bool(_raw_p_st_pre)
+            _p_st_map: Dict[str, Any] = {}
+            if isinstance(_raw_p_st_pre, dict):
+                for _k_pre, _v_pre in _raw_p_st_pre.items():
+                    _kl_pre = str(_k_pre or "").strip().lower()
+                    if _kl_pre:
+                        _p_st_map[_kl_pre] = _v_pre
+            physical_state["intimacy_flow"]["partner_stages"] = _p_st_map
+            _fallback_pre_st = "S1" if _had_existing_p else prev_flow_stage
+            _all_partner_names_pre = [str(c.get("name") or "").strip() for c in partner_contacts if c.get("name")]
+            for _pn_init in _all_partner_names_pre:
+                _pn_init_l = _pn_init.lower()
+                if _pn_init_l not in _p_st_map or not str(_p_st_map[_pn_init_l] or "").strip():
+                    _actor_pre_st = ""
+                    if isinstance(_exc_actors_pre, dict):
+                        for _ak_pre, _av_pre in _exc_actors_pre.items():
+                            if isinstance(_av_pre, dict) and str(_ak_pre).strip().lower() == _pn_init_l:
+                                _cand_pre = normalize_stage_code(_av_pre.get("stage") or "", default="")
+                                if _cand_pre and _cand_pre != "S0":
+                                    _actor_pre_st = _cand_pre
+                                break
+                    _p_st_map[_pn_init_l] = _actor_pre_st or _fallback_pre_st
+            _tgt_list_st = (
+                [t.strip().lower() for t in target_npc.split(",") if t.strip()]
+                if target_npc
+                else [nm.lower() for nm in _all_partner_names_pre]
+            )
+            _any_p_stage_changed = False
+            for _pn_k in _tgt_list_st:
+                _cur_pk = normalize_stage_code(_p_st_map.get(_pn_k) or _fallback_pre_st, default="S0")
+                _inferred_pk = infer_stage_from_action(
+                    act_type,
+                    action_str,
+                    sub_intent,
+                    current_stage=_cur_pk,
+                    refractory_soft_gated=refractory_soft_gated,
+                    action_intent=_act_intent_low,
+                    action_category=_act_cat_low,
+                    partner_receptive=_partner_receptive_pre,
+                )
+                _eff_next_pk = resolve_partner_stage_transition(
+                    _cur_pk,
+                    _inferred_pk,
+                    act_type=act_type,
+                    is_explicit_switch=_is_explicit_sw_pre,
+                )
+                if _eff_next_pk != _cur_pk and (
+                    STAGE_ORDER.get(_eff_next_pk, 0) >= 3
+                    or STAGE_ORDER.get(_eff_next_pk, 0) > STAGE_ORDER.get(_cur_pk, 0)
+                ):
+                    _p_st_map[_pn_k] = _eff_next_pk
+                    _any_p_stage_changed = True
+            if _any_p_stage_changed or _all_partner_names_pre:
+                flow_stage = _sync_aggregate_partner_stages(
+                    physical_state["intimacy_flow"],
+                    _exc_actors_pre if isinstance(_exc_actors_pre, dict) else {},
+                    _all_partner_names_pre,
+                    fallback_stage=_fallback_pre_st,
+                )
 
     # Snapshot previous act, spatial state, and actor postures before mutating state for transition detection
     _prev_exc = physical_state.get("excitement") if isinstance(physical_state.get("excitement"), dict) else {}
@@ -808,10 +960,12 @@ def resolve_pre_turn_intimacy_and_clothing(
             peeled = apply_layered_undress_action(u_cloth, u_canon, action_str)
             if peeled:
                 newly_displaced_by_actor.setdefault(u_name, []).extend(peeled)
-    elif is_genital_or_escalated and (is_check_success or allow_clumsy_transition) and not in_s1_s2_warmup:
+    elif is_genital_or_escalated and (is_check_success or allow_clumsy_transition) and not _dislike_refused_pre and not in_s1_s2_warmup:
         actors_dict = physical_state.setdefault("actors", {})
         _p_actor_k = find_player_actor_key(actors_dict, party=party, session_id=session_id)
-        if target_npc:
+        if solo_mode:
+            participating_names = [player_name]
+        elif target_npc:
             target_list = [t.strip() for t in target_npc.split(",") if t.strip()]
             participating_names = [player_name] + target_list
         else:
@@ -909,6 +1063,10 @@ def resolve_pre_turn_intimacy_and_clothing(
                 physical_state["excitement"]["bar_visible"] = False
                 physical_state["excitement"]["stage"] = "S0"
                 physical_state["excitement"]["stage_key"] = STAGE_KEY_MAP["S0"]
+            for _av_clr in (physical_state["excitement"].get("actors") or {}).values():
+                if isinstance(_av_clr, dict):
+                    clear_actor_aroused_sources(_av_clr)
+                    _av_clr["put_off_turns"] = 0
         actors_dict = physical_state.get("actors") if isinstance(physical_state.get("actors"), dict) else {}
         restored_by_actor: Dict[str, List[str]] = {}
         for _ak, _adata in actors_dict.items():
@@ -929,35 +1087,105 @@ def resolve_pre_turn_intimacy_and_clothing(
             directives.append(_redress_dir)
         physical_state["dropped_clothing"] = []
     elif is_explicit_disengage:
-        physical_state["intimate_contact"] = "none"
-        if sub_intent == "aftercare":
-            new_pos = "aftercare_cuddle"
-            new_surf = resolve_contact_surface(
-                str(session.get("current_location") or ""),
-                str(session.get("focal_point") or ""),
-                physical_state.get("props") if isinstance(physical_state.get("props"), dict) else None,
-                prev_surface=_prev_surface,
+        _is_partial_aftercare_s6 = bool(
+            sub_intent == "aftercare"
+            and target_npc
+            and len(partner_contacts) >= 2
+            and not any(t.strip().lower() in ("all", "both", "everyone") for t in target_npc.split(","))
+            and len([t for t in target_npc.split(",") if t.strip()]) < len(partner_contacts)
+        )
+        if _is_partial_aftercare_s6 and has_flow:
+            _p_st_s6 = physical_state["intimacy_flow"].setdefault("partner_stages", {})
+            for _t_s6 in target_npc.split(","):
+                if _t_s6.strip():
+                    _p_st_s6[_t_s6.strip().lower()] = "S6"
+            flow_stage = _sync_aggregate_partner_stages(
+                physical_state["intimacy_flow"],
+                ((physical_state.get("excitement") or {}).get("actors") or {}),
+                [str(c.get("name") or "") for c in partner_contacts if c.get("name")],
             )
-            physical_state["scene_position"] = new_pos
-            physical_state["contact_surface"] = new_surf
+            _prev_flow_st_pt = flow_stage
         else:
-            physical_state["scene_position"] = ""
-            physical_state["contact_surface"] = ""
-        if has_flow:
-            target_dis_st = "S6" if sub_intent == "aftercare" else "S0"
-            physical_state["intimacy_flow"] = transition_intimacy_stage(physical_state["intimacy_flow"], target_dis_st)
-            physical_state["intimacy_flow"]["scene_position"] = physical_state["scene_position"]
-            physical_state["intimacy_flow"]["contact_surface"] = physical_state["contact_surface"]
-            flow_stage = target_dis_st
-        if isinstance(physical_state.get("excitement"), dict):
-            physical_state["excitement"]["active"] = False
+            physical_state["intimate_contact"] = "none"
+            if sub_intent == "aftercare":
+                new_pos = "aftercare_cuddle"
+                new_surf = resolve_contact_surface(
+                    str(session.get("current_location") or ""),
+                    str(session.get("focal_point") or ""),
+                    physical_state.get("props") if isinstance(physical_state.get("props"), dict) else None,
+                    prev_surface=_prev_surface,
+                )
+                physical_state["scene_position"] = new_pos
+                physical_state["contact_surface"] = new_surf
+            else:
+                physical_state["scene_position"] = ""
+                physical_state["contact_surface"] = ""
             if has_flow:
-                physical_state["excitement"]["bar_visible"] = flow_stage == "S6"
-                physical_state["excitement"]["stage"] = flow_stage
-                physical_state["excitement"]["stage_key"] = STAGE_KEY_MAP[flow_stage]
+                _prev_flow_st_pt = flow_stage
+                target_dis_st = "S6" if sub_intent == "aftercare" else "S0"
+                physical_state["intimacy_flow"] = transition_intimacy_stage(physical_state["intimacy_flow"], target_dis_st)
+                physical_state["intimacy_flow"]["scene_position"] = physical_state["scene_position"]
+                physical_state["intimacy_flow"]["contact_surface"] = physical_state["contact_surface"]
+                if target_dis_st == "S6":
+                    _p_st_all = physical_state["intimacy_flow"].setdefault("partner_stages", {})
+                    for _pc_s6 in partner_contacts:
+                        if _pc_s6.get("name"):
+                            _p_st_all[str(_pc_s6["name"]).strip().lower()] = "S6"
+                    _sync_aggregate_partner_stages(
+                        physical_state["intimacy_flow"],
+                        ((physical_state.get("excitement") or {}).get("actors") or {}),
+                        [str(c.get("name") or "") for c in partner_contacts if c.get("name")],
+                    )
+                flow_stage = target_dis_st
+            else:
+                _prev_flow_st_pt = "S0"
+            if isinstance(physical_state.get("excitement"), dict):
+                physical_state["excitement"]["active"] = False
+                physical_state["excitement"]["last_resonance"] = []
+                if has_flow:
+                    physical_state["excitement"]["bar_visible"] = flow_stage == "S6"
+                    physical_state["excitement"]["stage"] = flow_stage
+                    physical_state["excitement"]["stage_key"] = STAGE_KEY_MAP[flow_stage]
+                for _av_clr in (physical_state["excitement"].get("actors") or {}).values():
+                    if isinstance(_av_clr, dict):
+                        clear_actor_aroused_sources(_av_clr)
+                        _av_clr["put_off_turns"] = 0
+        if _is_hard_withdrawal_pt and (was_already_erotic or (has_flow and _prev_flow_st_pt in ("S3", "S4", "S5"))):
+            from mechanics.intimacy.preferences import evaluate_turn_preferences as _eval_abrupt_pt
+
+            _exc_ab_pt = physical_state.get("excitement") if isinstance(physical_state.get("excitement"), dict) else {}
+            _exc_ab_actors = _exc_ab_pt.get("actors") if isinstance(_exc_ab_pt.get("actors"), dict) else {}
+            _sat_ab_map = _exc_ab_pt.get("partner_satisfaction") if isinstance(_exc_ab_pt.get("partner_satisfaction"), dict) else {}
+            _abrupt_limit_partners: List[str] = []
+            for _pc_ab in partner_contacts:
+                _pn_ab = str(_pc_ab.get("name") or "").strip()
+                if not _pn_ab:
+                    continue
+                _app_ab = _pc_ab.get("appearance") if isinstance(_pc_ab.get("appearance"), dict) else {}
+                _act_ab = next(
+                    (v for k, v in _exc_ab_actors.items() if isinstance(v, dict) and str(k).strip().lower() == _pn_ab.lower()),
+                    {},
+                )
+                _sat_ab = str(_act_ab.get("satisfaction_state") or _sat_ab_map.get(_pn_ab) or "").strip().lower()
+                _ev_ab = _eval_abrupt_pt(
+                    _app_ab,
+                    action_text=action_str,
+                    is_active_intimacy=True,
+                    is_abrupt_exit=True,
+                    partner_satisfaction=_sat_ab,
+                )
+                if _ev_ab.get("matched_behavioral_dislike_ids"):
+                    _abrupt_limit_partners.append(_pn_ab)
+                    directives.append(
+                        f"[PREFERENCE & SYNERGY CUE]: Pulling away abruptly without lingering aftercare strikes a strong dislike for {_pn_ab}—show sudden chill, hurt withdrawal, and quiet resentment."
+                    )
+            if _abrupt_limit_partners:
+                session["_abrupt_aftercare_limit_partners"] = _abrupt_limit_partners
     elif in_s1_s2_warmup:
         physical_state["intimate_contact"] = "none"
-    elif (is_check_success or allow_clumsy_transition) and (is_genital_or_escalated or refractory_soft_gated):
+    elif solo_mode and (is_check_success or allow_clumsy_transition):
+        physical_state["intimate_contact"] = "Solo self-pleasure"
+    elif (is_check_success or allow_clumsy_transition) and not _dislike_refused_pre and (is_genital_or_escalated or refractory_soft_gated):
         t_str = target_npc or partner_name
         _eff_ic_act = "intercourse" if (sub_intent or act_type) == "penetrative" else (sub_intent or act_type)
         _prev_ic_l_pt = str(physical_state.get("intimate_contact") or "").lower()
@@ -1042,26 +1270,40 @@ def resolve_pre_turn_intimacy_and_clothing(
             _chk_o = selected_act_dict["check"]
             if getattr(_chk_o, "roll", None) is not None and getattr(_chk_o, "requirement", None) is not None:
                 _pre_margin = int(getattr(_chk_o, "roll")) - int(getattr(_chk_o, "requirement"))
-        excitement_res = compute_excitement_step(
-            physical_state=physical_state,
-            action_str=action_str,
-            player_char=player_char,
-            partner_contact=primary_contact,
-            session=session,
-            narrative_str="",
-            partner_contacts=partner_contacts,
-            sub_intent=orig_sub_intent if refractory_soft_gated else (sub_intent or None),
-            target_npc=target_npc or None,
-            action_check_margin=_pre_margin,
-            action_succeeded=is_check_success,
-            allow_clumsy_transition=allow_clumsy_transition,
-        )
+        _choice_pref_ids_pt = None
+        if isinstance(selected_act_dict, dict):
+            _raw_pids_pt = selected_act_dict.get("pref_ids") or selected_act_dict.get("choice_pref_ids")
+            if isinstance(_raw_pids_pt, (list, tuple)):
+                _choice_pref_ids_pt = [str(x).strip() for x in _raw_pids_pt if str(x or "").strip()]
+        _prev_disp_stash = session.get("_newly_displaced_actors")
+        session["_newly_displaced_actors"] = [str(k) for k in newly_displaced_by_actor.keys()]
+        try:
+            excitement_res = compute_excitement_step(
+                physical_state=physical_state,
+                action_str=action_str,
+                player_char=player_char,
+                partner_contact=(primary_contact if not solo_mode else None),
+                session=session,
+                narrative_str="",
+                partner_contacts=(partner_contacts if not solo_mode else []),
+                sub_intent=orig_sub_intent if refractory_soft_gated else (sub_intent or None),
+                target_npc=target_npc or None,
+                action_check_margin=_pre_margin,
+                action_succeeded=is_check_success,
+                allow_clumsy_transition=allow_clumsy_transition,
+                scene_position=str(physical_state.get("scene_position") or ""),
+                choice_pref_ids=_choice_pref_ids_pt,
+                is_round_two=(str(sub_intent or "").strip().lower() == "round_two"),
+                is_abrupt_exit=bool(_is_hard_withdrawal_pt),
+                check_tier=check_tier,
+                solo_mode=solo_mode,
+            )
+        finally:
+            if _prev_disp_stash is None:
+                session.pop("_newly_displaced_actors", None)
+            else:
+                session["_newly_displaced_actors"] = _prev_disp_stash
         session["_pre_turn_excitement_res"] = excitement_res
-        if excitement_res and excitement_res.get("turn_off_terminated"):
-            physical_state["intimate_contact"] = "none"
-            if isinstance(physical_state.get("excitement"), dict):
-                physical_state["excitement"]["active"] = False
-                physical_state["excitement"]["last_act"] = "none"
 
         if excitement_res:
             # Qualitative zero-number anatomy reaction cues
@@ -1141,9 +1383,39 @@ def resolve_pre_turn_intimacy_and_clothing(
                     directives.append(
                         f"[PREFERENCE & SYNERGY CUE]: {_p_nm} enthusiastically melts into a preferred act ({', '.join(_pmod['matched_liked_acts'])})."
                     )
-                if _pmod.get("matched_disliked_acts"):
+                if _pmod.get("curious_fulfilled"):
                     directives.append(
-                        f"[PREFERENCE & SYNERGY CUE]: {_p_nm} stiffens slightly through a disliked act ({', '.join(_pmod['matched_disliked_acts'])}), enduring it with muted enthusiasm."
+                        f"[CURIOUS FIRST CUE]: Trying {', '.join(_pmod['curious_fulfilled'])} with {player_name} fulfills an untried curiosity for {_p_nm}—weave breathless wonder, shy discovery, and heightened warmth into their reaction."
+                    )
+                if _pmod.get("matched_disliked_acts"):
+                    _d_lbls = ", ".join(_pmod["matched_disliked_acts"])
+                    if check_tier == "crit_success":
+                        directives.append(
+                            f"[PREFERENCE & SYNERGY CUE]: Against expectation, you win {_p_nm} over in the heat of the moment despite their dislike ({_d_lbls})—they flush with genuine warmth and surrender willingly without resentment."
+                        )
+                    elif check_tier == "success":
+                        directives.append(
+                            f"[PREFERENCE & SYNERGY CUE]: {_p_nm} hesitates briefly at a disliked act ({_d_lbls}) but complies reluctantly for your sake, showing restrained, muted enthusiasm."
+                        )
+                    elif check_tier == "partial_success":
+                        directives.append(
+                            f"[PREFERENCE & SYNERGY CUE]: {_p_nm} endures a disliked act ({_d_lbls}) only briefly with strained tension before softly nudging you to switch back—do NOT hard-stop the scene."
+                        )
+                    elif check_tier == "crit_fail":
+                        directives.append(
+                            f"[PREFERENCE & SYNERGY CUE]: Hitting {_p_nm}'s dislike ({_d_lbls}) lands poorly—they recoil with visible distaste and refuse it firmly (no garment displacement, NO hard-stop ending the encounter)."
+                        )
+                    else:
+                        directives.append(
+                            f"[PREFERENCE & SYNERGY CUE]: {_p_nm} refuses the disliked act ({_d_lbls}) cleanly with flustered or firm discomfort (no garment displacement, NO hard-stop ending the encounter)."
+                        )
+                elif check_tier == "crit_success" and (_pmod.get("matched_liked_acts") or _pmod.get("matched_desires") or _pmod.get("matched_kinks")):
+                    directives.append(
+                        f"[PREFERENCE & SYNERGY CUE]: Everything clicks effortlessly—{_p_nm} gasps in breathless euphoria as the shared momentum peaks vividly."
+                    )
+                elif check_tier == "crit_fail" and not solo_mode:
+                    directives.append(
+                        f"[PREFERENCE & SYNERGY CUE]: An awkward misstep breaks the rhythm momentarily with {_p_nm}, cooling the heat slightly—keep the scene recoverable."
                     )
                 if _pmod.get("giving_service_reward"):
                     directives.append(
@@ -1179,10 +1451,28 @@ def resolve_pre_turn_intimacy_and_clothing(
                     directives.append(
                         f"[PREFERENCE & SYNERGY CUE]: Sharing the moment with multiple partners leaves {_p_nm} shyly flustered and seeking reassurance."
                     )
-            if excitement_res.get("turn_off_terminated"):
+            if solo_mode:
                 directives.append(
-                    "[TURN-OFF TERMINATION DIRECTIVE]: A partner's tolerance snapped after hitting their turn-off; they abruptly pull away, put a firm stop to the intimate encounter, and refuse to continue."
+                    "[SOLO INTIMACY DIRECTIVE]: This is a private solo moment with no partner present—keep prose strictly focused on the player's own sensations, breath, and release."
                 )
+
+            # Qualitative zero-digit partner arousal readiness / put-off mood cues
+            _exc_actors_cue = (excitement_res.get("actors") if isinstance(excitement_res.get("actors"), dict) else {}) or {}
+            for _pm_c in (excitement_res.get("partner_meters") or []):
+                if not isinstance(_pm_c, dict):
+                    continue
+                _pnm_c = str(_pm_c.get("name") or "").strip()
+                if not _pnm_c:
+                    continue
+                _ad_c = _exc_actors_cue.get(_pnm_c) if isinstance(_exc_actors_cue.get(_pnm_c), dict) else _pm_c
+                _po_c = int(_ad_c.get("put_off_turns", 0) or 0)
+                _st_c = get_partner_aroused_stack_count(_ad_c)
+                if _po_c > 0 or _st_c >= 3:
+                    _qual_c = describe_partner_arousal_qualitative(_st_c, _po_c)
+                    if _qual_c:
+                        directives.append(
+                            f"[PARTNER AROUSAL CUE]: {_pnm_c} is {_qual_c}; reflect this tone naturally in breath, posture, and responsiveness."
+                        )
 
             directives.extend(
                 _build_climax_directives(

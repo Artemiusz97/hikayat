@@ -6,6 +6,7 @@ from content import character_data as cd
 import db
 from db import adb
 import game_engine
+import llm_client
 from content import scenario_data
 from mechanics.economy.merchant import apply_merchant_encounter_result
 from mechanics.system.text_bounds import MAX_ACTIVE_SESSION_SLOTS
@@ -85,7 +86,10 @@ async def start_adventure(
     existing_in_slot = await adb(db.get_character_session_in_slot, char["id"], target_slot)
 
     del mode, capacity, is_public
-    from game_engine.prompts.narration_contract import resolve_style_and_pacing
+    from game_engine.prompts.narration_contract import (
+        resolve_protagonist_voice,
+        resolve_style_and_pacing,
+    )
 
     user_settings = await adb(db.get_user_settings, canonical_id)
     verbosity, narrative_pacing, dialogue_mode = resolve_style_and_pacing(
@@ -94,6 +98,7 @@ async def start_adventure(
         narrative_pacing=user_settings.get("narrative_pacing", "adaptive"),
         dialogue_mode=user_settings.get("dialogue_mode", "natural"),
     )
+    protagonist_voice = resolve_protagonist_voice(user_settings)
     image_gen_enabled = user_settings.get("image_gen_enabled", 0)
     show_percentages = user_settings.get("show_percentages", 1)
     language = user_settings.get("narration_language") or user_settings.get("language", "en")
@@ -348,6 +353,7 @@ async def start_adventure(
             scenario=scenario_key,
             verbosity=verbosity,
             dialogue_mode=dialogue_mode,
+            protagonist_voice=protagonist_voice,
             image_gen_enabled=image_gen_enabled,
             show_percentages=show_percentages,
             language=language,
@@ -511,6 +517,7 @@ async def start_adventure(
                     if _init_res and _init_res.get("initialized"):
                         import localization as _emb_loc
                         _emb_lang = str(session.get("narration_language") or session.get("language") or "en")
+                        _emb_homeroom = _acad_attendance.resolve_player_homeroom_location(session_id, canonical_id)
                         db.upsert_quest(
                             session_id,
                             quest_id=f"acad_main_{session_id}",
@@ -523,12 +530,10 @@ async def start_adventure(
                             reward_gold=100,
                             is_story_quest=0,
                             clues_required=0,
-                            sub_objectives=[
-                                {"id": 1, "label": "Term 1 Autumn", "status": "active", "completed": False},
-                                {"id": 2, "label": "Term 2 Winter", "status": "pending", "completed": False},
-                                {"id": 3, "label": "Term 3 Spring", "status": "pending", "completed": False},
-                                {"id": 4, "label": "Term 4 Final Exam", "status": "pending", "completed": False},
-                            ],
+                            sub_objectives=_acad_attendance.build_academic_main_sub_objectives(
+                                1,
+                                target_location=_emb_homeroom,
+                            ),
                         )
 
             await adb(_seed_academic_session_sync)
@@ -636,9 +641,10 @@ async def start_adventure(
                     )
                     _ = prewarm_task
                 try:
-                    scene = await game_engine.generate_opening_scene(
-                        session, party, hook_ctx=hook_ctx, hydrated=hydrated
-                    )
+                    with llm_client.bind_llm_session(session_id):
+                        scene = await game_engine.generate_opening_scene(
+                            session, party, hook_ctx=hook_ctx, hydrated=hydrated
+                        )
                     try:
                         await polish_task
                     except Exception as _pol_err:
@@ -648,9 +654,10 @@ async def start_adventure(
                         polish_task.cancel()
                         await asyncio.gather(polish_task, return_exceptions=True)
             else:
-                scene = await game_engine.generate_opening_scene(
-                    session, party, hook_ctx=hook_ctx, hydrated=hydrated
-                )
+                with llm_client.bind_llm_session(session_id):
+                    scene = await game_engine.generate_opening_scene(
+                        session, party, hook_ctx=hook_ctx, hydrated=hydrated
+                    )
         elif schedule_chapter_plan:
             sq_ch1 = await adb(game_engine.ensure_story_quest_exists, session)
             sq_qid = str((sq_ch1 or {}).get("quest_id") or "")
@@ -672,9 +679,10 @@ async def start_adventure(
                         drain_on_shutdown=False,
                     )
                 try:
-                    scene = await game_engine.generate_opening_scene(
-                        session, party, hook_ctx=hook_ctx, hydrated=hydrated
-                    )
+                    with llm_client.bind_llm_session(session_id):
+                        scene = await game_engine.generate_opening_scene(
+                            session, party, hook_ctx=hook_ctx, hydrated=hydrated
+                        )
                     eager_plan = await eager_task
                 finally:
                     if not eager_task.done():
@@ -703,13 +711,15 @@ async def start_adventure(
                     except Exception as _apply_plan_err:
                         log.debug("Ch.1 eager ChapterPlan apply skipped: %s", _apply_plan_err)
             else:
+                with llm_client.bind_llm_session(session_id):
+                    scene = await game_engine.generate_opening_scene(
+                        session, party, hook_ctx=hook_ctx, hydrated=hydrated
+                    )
+        else:
+            with llm_client.bind_llm_session(session_id):
                 scene = await game_engine.generate_opening_scene(
                     session, party, hook_ctx=hook_ctx, hydrated=hydrated
                 )
-        else:
-            scene = await game_engine.generate_opening_scene(
-                session, party, hook_ctx=hook_ctx, hydrated=hydrated
-            )
             if pending_tc_delta > 0:
                 from mechanics.narrative.quests.heat_engine import apply_opening_hook_heat_delta
                 await adb(

@@ -4,7 +4,7 @@ import { ArrowLeftRight, DoorOpen, Shuffle, SlidersHorizontal, Sparkles, Users, 
 import { apiCall } from '../../api/client';
 import DesireRoomTunePopover from './DesireRoomTunePopover';
 
-const STAGES = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6'];
+const STAGES = ['S0', 'S1', 'S2', 'S3', 'S4', 'S5', 'S6'];
 
 export default function DesireRoomControlBar({
   session,
@@ -12,6 +12,7 @@ export default function DesireRoomControlBar({
   processing = false,
   onAction = null,
   onSessionUpdate = null,
+  embedded = false,
 }) {
   const { t } = useTranslation();
   const [busy, setBusy] = useState(false);
@@ -25,7 +26,7 @@ export default function DesireRoomControlBar({
 
   const effectiveUserId = Number(currentUserId || session?.host_user_id || 1);
   const activeStage = String(
-    session?.desire_room_stage || session?.physical_state?.intimacy_flow?.stage || 'S2'
+    session?.desire_room_stage || session?.physical_state?.intimacy_flow?.stage || 'S1'
   )
     .trim()
     .toUpperCase();
@@ -131,7 +132,11 @@ export default function DesireRoomControlBar({
     <div
       role="toolbar"
       aria-label={t('desire_room.toolbar_label')}
-      className="mb-2 rounded-xl border border-rose-400/30 bg-rose-950/20 px-3 py-2 text-xs text-rose-100"
+      className={
+        embedded
+          ? 'text-xs text-rose-100 pb-2 border-b border-fantasy-border/25'
+          : 'mb-2 rounded-xl border border-rose-400/30 bg-rose-950/20 px-3 py-2 text-xs text-rose-100'
+      }
     >
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="inline-flex items-center gap-1 font-semibold text-rose-200 mr-1">
@@ -235,15 +240,17 @@ export default function DesireRoomControlBar({
           <span>{t('desire_room.reset_stamina')}</span>
         </button>
 
-        <button
-          type="button"
-          disabled={controlsDisabled}
-          onClick={handleExit}
-          className="inline-flex items-center gap-1 rounded-md border border-rose-400/35 bg-rose-950/50 px-2.5 py-1 text-[11px] font-medium text-rose-200 hover:bg-rose-800/50 disabled:opacity-50 transition-colors"
-        >
-          <DoorOpen size={11} aria-hidden="true" />
-          <span>{t('desire_room.exit_short')}</span>
-        </button>
+        {!embedded && (
+          <button
+            type="button"
+            disabled={controlsDisabled}
+            onClick={handleExit}
+            className="inline-flex items-center gap-1 rounded-md border border-rose-400/35 bg-rose-950/50 px-2.5 py-1 text-[11px] font-medium text-rose-200 hover:bg-rose-800/50 disabled:opacity-50 transition-colors"
+          >
+            <DoorOpen size={11} aria-hidden="true" />
+            <span>{t('desire_room.exit_short')}</span>
+          </button>
+        )}
       </div>
 
       <p role="status" className={statusIsError && statusMsg ? 'mt-1.5 text-[11px] text-rose-300' : 'sr-only'}>

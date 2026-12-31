@@ -142,6 +142,22 @@ export const hasSituationOrStructured = (questObj) => {
   return Boolean((questObj.has_structured_objectives || fow?.has_structured_objectives) && mainObj);
 };
 
+const dedupeLeads = (leads, globalSeenKeys = null) => {
+  const seen = globalSeenKeys || new Set();
+  const out = [];
+  for (const ld of leads) {
+    if (!ld) continue;
+    const labelKey = String(ld.label || '').trim().toLowerCase();
+    const locKey = String(ld.location || ld.location_display || '').trim().toLowerCase();
+    if (!labelKey && !locKey) continue;
+    const sig = `${labelKey}||${locKey}`;
+    if (seen.has(sig)) continue;
+    seen.add(sig);
+    out.push(ld);
+  }
+  return out;
+};
+
 export const normalizeQuestSituationView = (
   questObj,
   { includeObjectiveFallback = true } = {}
@@ -165,10 +181,12 @@ export const normalizeQuestSituationView = (
     const goalSummary = cleanProseLocations(
       sit.goal_summary || (includeObjectiveFallback ? questObj.objective || '' : '')
     );
+    const seenLeadKeys = new Set();
     const objectives = (Array.isArray(sit.objectives) ? sit.objectives : [])
       .filter(isVisibleItem)
       .map((obj, idx) => {
         const status = normStatus(obj.status, 'active');
+        const rawLeads = (Array.isArray(obj.leads) ? obj.leads : []).filter(isVisibleItem).map(normalizeLead);
         return {
           obj_id: obj.obj_id ?? obj.id ?? idx,
           label: cleanProseLocations(obj.label || obj.title || obj.text || ''),
@@ -176,7 +194,7 @@ export const normalizeQuestSituationView = (
           completed: Boolean(obj.completed || status === 'completed' || status === 'done'),
           failed: Boolean(obj.failed || status === 'failed'),
           bypassed: Boolean(obj.bypassed || status === 'bypassed'),
-          leads: (Array.isArray(obj.leads) ? obj.leads : []).filter(isVisibleItem).map(normalizeLead),
+          leads: dedupeLeads(rawLeads, seenLeadKeys),
           alternates: dedupeAlternates(
             (Array.isArray(obj.alternates) ? obj.alternates : [])
               .filter(isVisibleItem)
@@ -371,7 +389,7 @@ export const HeatMeterPips = ({ heat, t }) => {
       data-testid="heat-meter-pips"
       title={tooltip}
       aria-label={tooltip}
-      className="inline-flex items-center gap-1.5 text-[10.5px] font-mono shrink-0"
+      className="inline-flex items-center gap-1.5 text-[11px] font-mono shrink-0"
     >
       <span className={`uppercase tracking-wider font-bold ${tone.text}`}>{heatLabel}</span>
       <span className="inline-flex items-center gap-0.5" aria-hidden="true">
@@ -390,6 +408,25 @@ export const HeatMeterPips = ({ heat, t }) => {
   );
 };
 
+const stripRedundantRoomFromLocation = (label, locationDisplay) => {
+  const cleanLoc = String(locationDisplay || '').trim();
+  if (!cleanLoc) return '';
+  const cleanLabel = String(label || '').trim().toLowerCase();
+  if (!cleanLabel) return cleanLoc;
+  const parts = cleanLoc.split(/\s*·\s*/).map((p) => p.trim()).filter(Boolean);
+  if (parts.length <= 1) {
+    return cleanLabel.includes(cleanLoc.toLowerCase()) ? '' : cleanLoc;
+  }
+  const filtered = parts.filter((part) => {
+    const pLow = part.toLowerCase();
+    const shortRoom = pLow.split(':')[0].trim();
+    if (cleanLabel.includes(pLow)) return false;
+    if (shortRoom.length >= 6 && cleanLabel.includes(shortRoom)) return false;
+    return true;
+  });
+  return filtered.length > 0 ? filtered.join(' · ') : '';
+};
+
 const renderLeadRow = (lead, onOpenWorldMap, t) => {
   const st = lead.status;
   const isClaimed = st === 'claimed' || st === 'completed';
@@ -398,12 +435,14 @@ const renderLeadRow = (lead, onOpenWorldMap, t) => {
   const isTerminal = TERMINAL_LEAD_STATUSES.has(st);
 
   const labelLower = lead.label.toLowerCase();
-  const showLoc = Boolean(
-    lead.location_display && !labelLower.includes(lead.location_display.toLowerCase())
-  );
-  const showNpc = Boolean(
-    lead.npc_name && !labelLower.includes(lead.npc_name.toLowerCase()) &&
-      (!showLoc || !lead.location_display.toLowerCase().includes(lead.npc_name.toLowerCase()))
+  const compactLocDisplay = lead.label
+    ? stripRedundantRoomFromLocation(lead.label, lead.location_display)
+    : lead.location_display;
+  const showLocSubline = Boolean(compactLocDisplay);
+  const showNpcSubline = Boolean(
+    lead.npc_name &&
+      !labelLower.includes(lead.npc_name.toLowerCase()) &&
+      (!compactLocDisplay || !compactLocDisplay.toLowerCase().includes(lead.npc_name.toLowerCase()))
   );
   const showMapBtn = Boolean(!isTerminal && lead.location && onOpenWorldMap);
 
@@ -417,53 +456,66 @@ const renderLeadRow = (lead, onOpenWorldMap, t) => {
           ? Search
           : MapPin;
   const iconColor = isClaimed
-    ? 'text-emerald-400'
+    ? 'text-emerald-300'
     : isBurned
-      ? 'text-orange-400'
+      ? 'text-orange-300'
       : isCold
-        ? 'text-sky-400'
-        : 'text-amber-400';
+        ? 'text-sky-300'
+        : 'text-amber-300';
 
-  const parts = [];
-  if (lead.label) parts.push({ key: 'label', text: lead.label, className: '' });
-  if (showNpc) parts.push({ key: 'npc', text: lead.npc_name, className: 'text-cyan-200/90' });
-  if (showLoc) {
-    parts.push({
-      key: 'loc',
-      text: lead.location_display,
-      className: isBurned || isCold ? 'text-gray-500' : 'text-amber-200/90',
-      title: lead.location ? formatFullLocationPath(lead.location) : undefined,
-    });
+  const primaryText = lead.label || compactLocDisplay || lead.location_display || lead.npc_name;
+  if (!primaryText) return null;
+  const subParts = [];
+  if (lead.label) {
+    if (showNpcSubline) subParts.push({ key: 'npc', text: lead.npc_name, className: 'text-cyan-200' });
+    if (showLocSubline) {
+      subParts.push({
+        key: 'loc',
+        text: compactLocDisplay,
+        className: isBurned || isCold ? 'text-gray-300' : 'text-amber-200',
+        title: lead.location ? formatFullLocationPath(lead.location) : undefined,
+      });
+    }
+  } else if (showNpcSubline && lead.npc_name !== primaryText) {
+    subParts.push({ key: 'npc', text: lead.npc_name, className: 'text-cyan-200' });
   }
-  if (parts.length === 0) return null;
 
   return (
-    <div key={lead.anchor_id} className="flex items-center justify-between gap-2 text-[11.5px] leading-snug">
-      <div
-        className={`flex items-start gap-1.5 min-w-0 flex-1 hk-quest-prose ${
-          isBurned || isCold
-            ? 'text-gray-500 line-through'
-            : isClaimed
-              ? 'text-emerald-300/85'
-              : 'text-gray-200'
-        }`}
-      >
-        <StatusIcon size={12} className={`${iconColor} shrink-0 mt-0.5`} aria-hidden="true" />
-        <span className="min-w-0 break-words">
-          {parts.map((part, idx) => (
-            <span key={part.key} title={part.title} className={part.className}>
-              {idx > 0 ? ' · ' : ''}
-              {part.text}
+    <div key={lead.anchor_id} className="flex items-start justify-between gap-2 text-xs leading-snug">
+      <div className="min-w-0 flex-1 space-y-0.5">
+        <div
+          className={`flex items-start gap-1.5 min-w-0 hk-quest-prose ${
+            isBurned || isCold
+              ? 'text-gray-300 line-through'
+              : isClaimed
+                ? 'text-emerald-200'
+                : 'text-gray-100'
+          }`}
+          title={!lead.label && lead.location ? formatFullLocationPath(lead.location) : undefined}
+        >
+          <StatusIcon size={12} className={`${iconColor} shrink-0 mt-0.5`} aria-hidden="true" />
+          <span className="min-w-0 break-words">{primaryText}</span>
+        </div>
+        {subParts.length > 0 && (
+          <div className="pl-4 flex items-start gap-1 text-[11px] leading-snug text-gray-300">
+            <MapPin size={11} className="text-amber-300 shrink-0 mt-0.5" aria-hidden="true" />
+            <span className="min-w-0 break-words">
+              {subParts.map((part, idx) => (
+                <span key={part.key} title={part.title} className={part.className}>
+                  {idx > 0 ? ' · ' : ''}
+                  {part.text}
+                </span>
+              ))}
             </span>
-          ))}
-        </span>
+          </div>
+        )}
       </div>
       {showMapBtn && (
         <button
           type="button"
           onClick={() => onOpenWorldMap(lead.location)}
           title={t('quests.view_on_atlas', 'View on World Atlas')}
-          className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-500/50 text-[10px] font-bold shrink-0 transition-colors"
+          className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 border border-amber-500/50 text-[11px] font-bold shrink-0 transition-colors cursor-pointer"
         >
           {t('quests.locate_btn', 'Map')}
         </button>
@@ -488,24 +540,24 @@ const renderAlternateRow = (alt, t) => {
         ? SkipForward
         : GitBranch;
   const iconClass = isDone
-    ? 'text-emerald-400'
+    ? 'text-emerald-300'
     : isFailed
-      ? 'text-rose-400'
+      ? 'text-rose-300'
       : isBypassed
         ? 'text-amber-300'
         : isLockedOut
-          ? 'text-gray-500'
+          ? 'text-gray-400'
           : 'text-cyan-300';
   const textClass = isDone
-    ? 'text-emerald-300/80 line-through'
+    ? 'text-emerald-200 line-through'
     : isFailed
-      ? 'text-rose-300/75 line-through'
+      ? 'text-rose-200 line-through'
       : isLockedOut
-        ? 'text-gray-500 line-through'
-        : 'text-cyan-100/90';
+        ? 'text-gray-300 line-through'
+        : 'text-cyan-100';
 
   return (
-    <div key={alt.alt_id} className={`flex items-start gap-1.5 text-[11.5px] leading-snug ${textClass}`}>
+    <div key={alt.alt_id} className={`flex items-start gap-1.5 text-xs leading-snug ${textClass}`}>
       <Icon size={12} className={`${iconClass} shrink-0 mt-0.5`} aria-hidden="true" />
       <span className="min-w-0 break-words hk-quest-prose">
         {`${optionalPrefix}: ${alt.label}`}
@@ -590,8 +642,8 @@ export const SituationObjectives = ({
       )}
 
       {view.uncoveredTwist && (
-        <div className="border-l-2 border-purple-400 bg-purple-950/25 rounded-r-lg px-2.5 py-2 text-[11.5px] text-purple-100 space-y-0.5">
-          <strong className="text-[10px] uppercase tracking-wider text-purple-300 block">
+        <div className="border-l-2 border-purple-400 bg-purple-950/25 rounded-r-lg px-2.5 py-2 text-xs text-purple-100 space-y-0.5">
+          <strong className="text-[11px] uppercase tracking-wider text-purple-200 block">
             {t('quests.uncovered_twist', 'Uncovered Twist')}
           </strong>
           <p className="leading-snug hk-quest-prose">{view.uncoveredTwist}</p>
@@ -657,7 +709,7 @@ export const LegacySubObjectives = ({ subObjectives = [], onOpenWorldMap, t }) =
               )}
               <span
                 className={`min-w-0 flex-1 break-words hk-quest-prose ${
-                  isDone ? 'text-gray-500 line-through' : 'text-gray-100'
+                  isDone ? 'text-gray-300 line-through' : 'text-gray-100'
                 }`}
               >
                 {soText}

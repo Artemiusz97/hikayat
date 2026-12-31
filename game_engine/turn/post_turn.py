@@ -245,6 +245,9 @@ async def run_post_turn_phase(
             result["_outcome_directive"] = _outcome_directive_pt
         if _choice_focus_directive_pt:
             result["_choice_focus_directive"] = _choice_focus_directive_pt
+        _overhear_beat_pt = getattr(llm_state, "overhear_beat", None)
+        if isinstance(_overhear_beat_pt, dict) and _overhear_beat_pt.get("speakers") and not result.get("is_fallback"):
+            result["_overhear_beat"] = dict(_overhear_beat_pt)
         if _pre_outcome_res is not None:
             result["_outcome_resolution"] = _pre_outcome_res
         result = game_engine.sync_hostile_entities(result, session)

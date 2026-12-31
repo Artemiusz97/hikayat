@@ -614,13 +614,27 @@ export const REAR_TEXTURE_OPTIONS = [
 ];
 
 export const HEIGHT_PREFERENCE_KEYS = ['taller_partner', 'shorter_partner'];
-export const BODY_PREFERENCE_KEYS = [
+export const PHYSIQUE_PREFERENCE_KEYS = [
+  'physique_slim',
+  'physique_athletic',
+  'physique_muscular',
+  'physique_voluptuous',
+  'physique_stocky',
+  'physique_chubby',
+];
+export const GENERAL_BODY_PREFERENCE_KEYS = [
+  ...HEIGHT_PREFERENCE_KEYS,
+  ...PHYSIQUE_PREFERENCE_KEYS,
+];
+export const INTIMATE_BODY_PREFERENCE_KEYS = [
   'smaller_bb',
   'bigger_bb',
   'smaller_ass',
   'bigger_ass',
-  'taller_partner',
-  'shorter_partner',
+];
+export const BODY_PREFERENCE_KEYS = [
+  ...INTIMATE_BODY_PREFERENCE_KEYS,
+  ...GENERAL_BODY_PREFERENCE_KEYS,
 ];
 
 const REAR_TEXTURE_SYNONYMS_CLIENT = {
@@ -658,6 +672,12 @@ const REAR_PREF_FALLBACKS = {
   bigger_ass: 'Bigger Rear',
   taller_partner: 'Taller Partners',
   shorter_partner: 'Shorter Partners',
+  physique_slim: 'Slim Builds',
+  physique_athletic: 'Athletic Builds',
+  physique_muscular: 'Muscular Builds',
+  physique_voluptuous: 'Voluptuous Builds',
+  physique_stocky: 'Stocky Builds',
+  physique_chubby: 'Chubby Builds',
 };
 
 export const normalizeRearTextureClient = (raw) => {

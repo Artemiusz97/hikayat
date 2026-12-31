@@ -99,7 +99,7 @@ def _spawn_canonical_role_npc_pre_turn(
         r_prefs = list(row.get("preferences") or [])
         if not r_traits:
             r_traits, gen_prefs = split_traits_and_preferences(
-                [], [], role=r_role, race=r_race, seed_str=f"{r_name}_{r_role}_{effective_location}"
+                [], [], role=r_role, race=r_race, seed_str=f"{r_name}_{r_role}_{effective_location}", gender=r_gender
             )
             if not r_prefs:
                 r_prefs = gen_prefs
@@ -412,6 +412,7 @@ def _spawn_canonical_role_npc_pre_turn(
         role=clean_role,
         race=race_val,
         seed_str=f"{npc_name}_{clean_role}_{effective_location}",
+        gender=gender,
     )
     char_grade = str((matched_seed_char or {}).get("grade") or ((matched_seed_char or {}).get("basic_info") or {}).get("grade") or "").strip()
     from mechanics.characters.rosters.employment_policy import (

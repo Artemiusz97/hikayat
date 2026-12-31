@@ -1,5 +1,6 @@
-import { Flame, Heart, Sparkles } from 'lucide-react';
+import { Flame, Heart, Sparkles, User } from 'lucide-react';
 import {
+  INTIMATE_BODY_PREFERENCE_KEYS,
   formatAssetTexture,
   formatBodyPreferenceLabel,
   formatFusedRear,
@@ -8,6 +9,8 @@ import {
   isMaleGender,
   stripRearTextureFromSizeClient,
 } from '../../../utils/anatomyOptions';
+
+const INTIMATE_BODY_PREF_SET = new Set(INTIMATE_BODY_PREFERENCE_KEYS);
 import { formatTitle } from '../../../utils/npcDemographics';
 
 const stripItemTags = (val) =>
@@ -176,31 +179,97 @@ const splitAxisDisplay = (text) => {
   };
 };
 
-const PillList = ({ items = [], pillClass = '', t, renderExtra = null }) => {
+const resolvePrefLabel = (item, t) => {
+  const isObj = typeof item === 'object' && item !== null;
+  if (isObj && (item.domain === 'body' || item.is_body)) {
+    return formatBodyPreferenceLabel(item.id || item.label, t);
+  }
+  const raw = isObj ? stripItemTags(item.label) : stripItemTags(item);
+  const pid = isObj ? String(item.id || '').trim() : '';
+  return pid ? t(`intimacy.preferences.${pid}`, raw) : raw;
+};
+
+const synthesizeLegacyPreferences = (structured) => {
+  if (!structured || typeof structured !== 'object') return null;
+  const hasLegacy =
+    Array.isArray(structured.desires) ||
+    Boolean(structured.active_kink) ||
+    Array.isArray(structured.act_likes) ||
+    Array.isArray(structured.act_dislikes) ||
+    Array.isArray(structured.turn_offs);
+  if (!hasLegacy) return null;
+
+  const likes = [];
+  const seenLike = new Set();
+  const pushLike = (entry, extra = {}) => {
+    if (!entry) return;
+    const isObj = typeof entry === 'object';
+    const isMasked = isObj ? Boolean(entry.masked || entry.label === '???') : entry === '???';
+    const rawLbl = isObj ? stripItemTags(entry.label) : stripItemTags(entry);
+    const sig = isMasked ? `m:${likes.length}` : rawLbl.toLowerCase();
+    if ((!rawLbl && !isMasked) || seenLike.has(sig)) return;
+    seenLike.add(sig);
+    likes.push({
+      ...(isObj ? entry : { label: rawLbl }),
+      label: isMasked ? '???' : rawLbl,
+      masked: isMasked,
+      ...extra,
+    });
+  };
+  for (const d of (structured.desires || [])) pushLike(d);
+  if (structured.active_kink) pushLike(structured.active_kink, { is_kink: true });
+  for (const a of (structured.act_likes || [])) pushLike(a);
+
+  const limits = [];
+  const seenLimit = new Set();
+  const pushLimit = (entry, severity) => {
+    if (!entry) return;
+    const isObj = typeof entry === 'object';
+    const isMasked = isObj ? Boolean(entry.masked || entry.label === '???') : entry === '???';
+    const rawLbl = isObj ? stripItemTags(entry.label) : stripItemTags(entry);
+    const sig = isMasked ? `m:${limits.length}` : rawLbl.toLowerCase();
+    if ((!rawLbl && !isMasked) || seenLimit.has(sig)) return;
+    seenLimit.add(sig);
+    limits.push({
+      ...(isObj ? entry : { label: rawLbl }),
+      label: isMasked ? '???' : rawLbl,
+      severity: (isObj && entry.severity) || severity,
+      masked: isMasked,
+    });
+  };
+  for (const ad of (structured.act_dislikes || [])) pushLimit(ad, 'dislike');
+  for (const to of (structured.turn_offs || [])) pushLimit(to, 'dislike');
+  return { likes, limits };
+};
+
+const PillList = ({ items = [], pillClass = '', getPillClass = null, renderLead = null, t, renderExtra = null }) => {
   if (!items || items.length === 0) return null;
   const maskedLabel = t('social.masked_slot', '???');
   return (
-    <div className="flex flex-wrap gap-1.5 mt-1">
+    <div className="flex flex-wrap gap-1 mt-0.5">
       {items.map((item, idx) => {
         const isObj = typeof item === 'object' && item !== null;
         const isMasked = isObj ? Boolean(item.masked || item.label === '???') : item === '???';
-        const label = isObj ? stripItemTags(item.label) : stripItemTags(item);
+        const label = isMasked ? '' : resolvePrefLabel(item, t);
         if (!label && !isMasked) return null;
         if (isMasked) {
           return (
             <span
               key={`m-${idx}`}
-              className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] bg-black/40 text-gray-400 border border-fantasy-border/40 italic"
+              className="inline-flex items-center px-1.5 py-px rounded-full text-[11px] border border-dashed border-fantasy-border/45 text-gray-400 italic"
             >
               {maskedLabel}
             </span>
           );
         }
+        const cls = typeof getPillClass === 'function' ? getPillClass(item) : pillClass;
         return (
           <span
             key={`${label}-${idx}`}
-            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] border ${pillClass}`}
+            data-pref-domain={isObj && item.domain ? item.domain : undefined}
+            className={`inline-flex items-center gap-1 px-1.5 py-px rounded-full text-[11px] border ${cls}`}
           >
+            {typeof renderLead === 'function' ? renderLead(item) : null}
             <span>{label}</span>
             {typeof renderExtra === 'function' ? renderExtra(item) : null}
           </span>
@@ -292,15 +361,19 @@ const IntimateDossierPanel = ({
       ? npc.shared_romantic_milestones
       : memories.filter(isRomanticMilestone);
 
-  const rawBodyLikes = Array.isArray(appearance.body_likes) ? appearance.body_likes : [];
-  const rawBodyDislikes = Array.isArray(appearance.body_dislikes) ? appearance.body_dislikes : [];
+  const rawBodyLikes = (Array.isArray(appearance.body_likes) ? appearance.body_likes : [])
+    .filter((k) => INTIMATE_BODY_PREF_SET.has(String(k || '').trim().toLowerCase()));
+  const rawBodyDislikes = (Array.isArray(appearance.body_dislikes) ? appearance.body_dislikes : [])
+    .filter((k) => INTIMATE_BODY_PREF_SET.has(String(k || '').trim().toLowerCase()));
   const filterFallbackBodyPrefs = (list) => {
     if (feralRearExcluded) return [];
     if (isDebugRevealed || Boolean(appearance.body_preferences_revealed || npc?.body_preferences_revealed)) return list;
     return [];
   };
-  const bodyLikes = structured?.body_likes ?? filterFallbackBodyPrefs(rawBodyLikes);
-  const bodyDislikes = structured?.body_dislikes ?? filterFallbackBodyPrefs(rawBodyDislikes);
+  const bodyLikes = (structured?.body_likes ?? filterFallbackBodyPrefs(rawBodyLikes))
+    .filter((k) => INTIMATE_BODY_PREF_SET.has(String(k || '').trim().toLowerCase()));
+  const bodyDislikes = (structured?.body_dislikes ?? filterFallbackBodyPrefs(rawBodyDislikes))
+    .filter((k) => INTIMATE_BODY_PREF_SET.has(String(k || '').trim().toLowerCase()));
 
   const hasSharedLedger = Boolean(
     isNsfw &&
@@ -318,16 +391,16 @@ const IntimateDossierPanel = ({
   );
 
   return (
-    <div className={compact ? 'text-[11px]' : 'text-xs'}>
+    <div className={compact ? 'hk-dossier-compact text-[11px]' : 'hk-dossier-compact text-xs'}>
       {hasApproachOrBodyMatch && (
-        <section className="hk-flat-section space-y-1.5">
+        <section className="hk-flat-section space-y-1">
           {chemistry.best_approach && (
             <p className="text-xs text-gray-200 italic leading-snug">
               {chemistry.best_approach}
             </p>
           )}
           {Array.isArray(chemistry.body_match) && chemistry.body_match.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-1">
               {chemistry.body_match.map((tag, i) => (
                 <span key={`bm-${i}`} className="hk-chip text-[11px] text-purple-200">
                   {tag}
@@ -338,54 +411,148 @@ const IntimateDossierPanel = ({
         </section>
       )}
 
-      <section className="hk-flat-section">
-        <span className="text-xs font-bold text-pink-400 uppercase tracking-wider block mb-1.5 flex items-center gap-1.5">
-          {t('contacts.anatomy_experience', '🔞 Anatomy & Experience')}
+      <section className="hk-flat-section space-y-1">
+        <span className="text-xs font-bold text-pink-400 uppercase tracking-wider block flex items-center gap-1.5">
+          {t('contacts.anatomy_experience', 'Anatomy & Experience')}
         </span>
-        {hasSections && intSec.anatomy ? (
-          renderBulletPoints(
-            intSec.anatomy.map(line => {
-              if (!isMaleNpc && /breast size.*unknown/i.test(line) && bTitle) {
-                return `• **Breast Size**: ${bTitle}`;
-              }
-              return line;
-            }),
-            t
-          )
-        ) : (
-          <div className="space-y-1 text-gray-300 leading-relaxed">
-            <div>
-              • <strong className="text-gray-100">{isMaleNpc ? t('contacts.penis_size_plain', 'Penis Size') : t('contacts.breast_size_plain', 'Breast Size')}</strong>: {sizeDisplay}
+        {(() => {
+          const anat = structured?.anatomy || null;
+          const expArr = Array.isArray(structured?.experience) && structured.experience.length > 0
+            ? structured.experience
+            : [
+                {
+                  track: 'intercourse',
+                  value_key: iExpDisp === 'Virgin' ? 'exp_virgin' : (iExpDisp === 'Non-Virgin' ? 'exp_non_virgin' : ''),
+                  value: iExpDisp,
+                  masked: !(isDebugRevealed || Boolean(appearance.intercourse_revealed || (appearance.experience && appearance.experience.toLowerCase() !== 'unknown'))),
+                },
+                {
+                  track: 'oral',
+                  value_key: '',
+                  value: oExpDisp,
+                  masked: !(isDebugRevealed || Boolean(appearance.oral_revealed)),
+                },
+                {
+                  track: 'manual',
+                  value_key: '',
+                  value: mExpDisp,
+                  masked: !(isDebugRevealed || Boolean(appearance.manual_revealed)),
+                },
+                {
+                  track: 'anal',
+                  value_key: '',
+                  value: aExpDisp,
+                  masked: !(isDebugRevealed || Boolean(appearance.anal_revealed)),
+                },
+              ];
+
+          if (hasSections && intSec.anatomy && !anat) {
+            return renderBulletPoints(
+              intSec.anatomy.map(line => {
+                if (!isMaleNpc && /breast size.*unknown/i.test(line) && bTitle) {
+                  return `• **Breast Size**: ${bTitle}`;
+                }
+                return line;
+              }),
+              t
+            );
+          }
+
+          const primLabel = anat?.primary_label_key === 'penis_size_plain' || isMaleNpc
+            ? t('contacts.penis_size_plain', 'Penis Size')
+            : t('contacts.breast_size_plain', 'Breast Size');
+          const primVal = anat
+            ? (anat.primary_masked ? '' : formatTitle(anat.primary_value))
+            : sizeDisplay;
+          const tactileVal = anat
+            ? (anat.tactile_feature ? formatAssetTexture(anat.tactile_feature, isMaleNpc, t) : '')
+            : (appearance.asset_texture ? formatAssetTexture(appearance.asset_texture, isMaleNpc, t) : '');
+          const tactileMasked = Boolean(anat?.tactile_masked);
+          const rearHidden = anat ? Boolean(anat.rear_hidden) : (feralRearExcluded || !appearance.rear_size);
+          const rearVal = anat
+            ? (anat.rear_masked ? '' : (formatFusedRear(anat.rear_value, anat.rear_feature, t).label || formatTitle(anat.rear_value)))
+            : (!rearHidden
+                ? ((isDebugRevealed || isIntimateRevealed)
+                    ? (formatFusedRear(appearance.rear_size, appearance.rear_texture, t).label || formatTitle(appearance.rear_size))
+                    : (formatFusedRear(stripRearTextureFromSizeClient(appearance.rear_size), '', t).sizeOnly || stripRearTextureFromSizeClient(appearance.rear_size)))
+                : '');
+          const rearFeatVal = anat
+            ? (anat.rear_feature ? formatFusedRear(anat.rear_value, anat.rear_feature, t).textureOnly : '')
+            : (!rearHidden && appearance.rear_texture && (isDebugRevealed || isIntimateRevealed)
+                ? formatFusedRear(appearance.rear_size, appearance.rear_texture, t).textureOnly
+                : '');
+          const rearFeatMasked = Boolean(anat?.rear_feature_masked);
+
+          return (
+            <div className="space-y-1.5 text-xs">
+              <dl className="space-y-0.5">
+                <div className="hk-flat-row items-start">
+                  <dt className="w-24 shrink-0 text-gray-300 font-medium leading-snug">{primLabel}</dt>
+                  <dd className="min-w-0 flex-1 text-gray-100 leading-snug">
+                    {primVal ? primVal : <span className="text-gray-400 italic">{anat?.primary_masked ? t('social.masked_slot', '???') : t('common.unknown', 'Unknown')}</span>}
+                  </dd>
+                </div>
+                {(tactileVal || tactileMasked) && (
+                  <div className="hk-flat-row items-start">
+                    <dt className="w-24 shrink-0 text-gray-300 font-medium leading-snug">{t('contacts.tactile_feature', 'Tactile Feature')}</dt>
+                    <dd className="min-w-0 flex-1 leading-snug">
+                      {tactileMasked
+                        ? <span className="text-gray-400 italic">{t('social.masked_slot', '???')}</span>
+                        : <span className="text-pink-200 font-medium">{tactileVal}</span>}
+                    </dd>
+                  </div>
+                )}
+                {!rearHidden && (
+                  <div className="hk-flat-row items-start">
+                    <dt className="w-24 shrink-0 text-gray-300 font-medium leading-snug">{t('contacts.rear_size_plain', 'Rear')}</dt>
+                    <dd className="min-w-0 flex-1 text-gray-100 leading-snug">
+                      {rearVal ? rearVal : <span className="text-gray-400 italic">{t('social.masked_slot', '???')}</span>}
+                    </dd>
+                  </div>
+                )}
+                {(rearFeatVal || rearFeatMasked) && (
+                  <div className="hk-flat-row items-start">
+                    <dt className="w-24 shrink-0 text-gray-300 font-medium leading-snug">{t('contacts.rear_texture_label', 'Rear Feature')}</dt>
+                    <dd className="min-w-0 flex-1 leading-snug">
+                      {rearFeatMasked
+                        ? <span className="text-gray-400 italic">{t('social.masked_slot', '???')}</span>
+                        : <span className="text-pink-200 font-medium">{rearFeatVal}</span>}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+
+              <div className="space-y-0.5">
+                <span className="text-[11px] font-semibold text-gray-300 uppercase tracking-wide block">
+                  {t('contacts.experience_header', 'Experience')}
+                </span>
+                <div className="flex flex-wrap gap-1" data-testid="experience-chip-strip">
+                  {expArr.map((entry) => {
+                    const trkMeta = FIRST_TRACK_LABELS[entry.track] || { key: '', fallback: formatTitle(entry.track) };
+                    const trkLabel = trkMeta.key ? t(trkMeta.key, trkMeta.fallback) : trkMeta.fallback;
+                    const valLabel = entry.masked
+                      ? t('social.masked_slot', '???')
+                      : (entry.value_key ? t(`contacts.${entry.value_key}`, entry.value) : entry.value);
+                    return (
+                      <span
+                        key={entry.track}
+                        className="inline-flex items-center gap-1 px-1.5 py-px rounded-full text-[11px] border border-pink-500/30 bg-pink-950/25 leading-snug"
+                      >
+                        <span className="text-gray-300 font-medium">{trkLabel}:</span>
+                        <span className={entry.masked ? 'text-gray-400 italic' : 'text-gray-100 font-semibold'}>
+                          {valLabel}
+                        </span>
+                      </span>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
-            {appearance.asset_texture && (
-              <div>
-                • <strong className="text-gray-100">{t('contacts.tactile_feature', 'Tactile Feature')}</strong>:{' '}
-                <span className="text-pink-300 font-medium">{formatAssetTexture(appearance.asset_texture, isMaleNpc, t)}</span>
-              </div>
-            )}
-            {!feralRearExcluded && appearance.rear_size && (
-              <div>
-                • <strong className="text-gray-100">{t('contacts.rear_size_plain', 'Rear')}</strong>:{' '}
-                {(isDebugRevealed || isIntimateRevealed)
-                  ? (formatFusedRear(appearance.rear_size, appearance.rear_texture, t).label || formatTitle(appearance.rear_size))
-                  : (formatFusedRear(stripRearTextureFromSizeClient(appearance.rear_size), '', t).sizeOnly || stripRearTextureFromSizeClient(appearance.rear_size))}
-              </div>
-            )}
-            {!feralRearExcluded && appearance.rear_texture && (isDebugRevealed || isIntimateRevealed) && (
-              <div>
-                • <strong className="text-gray-100">{t('contacts.rear_texture_label', 'Rear Feature')}</strong>:{' '}
-                <span className="text-pink-300 font-medium">{formatFusedRear(appearance.rear_size, appearance.rear_texture, t).textureOnly}</span>
-              </div>
-            )}
-            <div>• <strong className="text-gray-100">{t('contacts.intercourse', 'Intercourse')}</strong>: {iExpDisp}</div>
-            <div>• <strong className="text-gray-100">{t('contacts.oral_intimacy', 'Oral Intimacy')}</strong>: {oExpDisp}</div>
-            <div>• <strong className="text-gray-100">{t('contacts.manual_intimacy', 'Manual Intimacy')}</strong>: {mExpDisp}</div>
-            <div>• <strong className="text-gray-100">{t('contacts.anal_intimacy', 'Anal Intimacy')}</strong>: {aExpDisp}</div>
-          </div>
-        )}
+          );
+        })()}
       </section>
 
-      <section className="hk-flat-section space-y-1.5">
+      <section className="hk-flat-section space-y-1">
         {(() => {
           const comfortBadgeMap = {
             warming_up: t('contacts.comfortWarmingUp', 'Warming Up With You'),
@@ -467,7 +634,7 @@ const IntimateDossierPanel = ({
                 {t('contacts.demeanor_dynamic', '🎭 Demeanor & Dynamic')}
               </span>
 
-              <dl className="space-y-1 text-xs">
+              <dl className="space-y-0.5 text-xs">
                 <div className="hk-flat-row items-start">
                   <dt className="w-20 shrink-0 text-gray-300 font-medium leading-snug">{t('contacts.demeanor', 'Demeanor')}</dt>
                   <dd className="min-w-0 flex-1 leading-snug">
@@ -508,14 +675,14 @@ const IntimateDossierPanel = ({
                       )}
                     </div>
                     {opennessRevealed && (comfortText || contrastText) && (
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1">
                         {comfortText && (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] bg-emerald-950/60 text-emerald-200 border border-emerald-500/35">
+                          <span className="inline-flex items-center px-1.5 py-px rounded-full text-[11px] bg-emerald-950/60 text-emerald-200 border border-emerald-500/35">
                             {comfortText}
                           </span>
                         )}
                         {contrastText && (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] bg-fuchsia-950/60 text-fuchsia-200 border border-fuchsia-500/35">
+                          <span className="inline-flex items-center px-1.5 py-px rounded-full text-[11px] bg-fuchsia-950/60 text-fuchsia-200 border border-fuchsia-500/35">
                             {contrastText}
                           </span>
                         )}
@@ -530,51 +697,59 @@ const IntimateDossierPanel = ({
         })()}
       </section>
 
-      <section className="hk-flat-section">
-        <span className="text-xs font-bold text-indigo-400 uppercase tracking-wider block mb-1.5 flex items-center gap-1.5">
-          {t('contacts.undergarments_header', '🩲 Undergarments')}
+      <section className="hk-flat-section space-y-1">
+        <span className="text-xs font-bold text-indigo-300 uppercase tracking-wider block flex items-center gap-1.5">
+          {t('contacts.undergarments_header', 'Undergarments')}
         </span>
         {structured?.undergarments ? (
-          <div className="space-y-1 text-gray-300 leading-relaxed text-xs">
+          <dl className="space-y-0.5 text-xs">
             {Boolean(structured.undergarments.bra) && (
-              <div>
-                • <strong className="text-gray-100">{t('contacts.bra', 'Bra')}</strong>:{' '}
-                {structured.undergarments.bra_masked
-                  ? <span className="text-gray-400 italic">{t('social.masked_slot', '???')}</span>
-                  : structured.undergarments.bra}
+              <div className="hk-flat-row items-start">
+                <dt className="w-24 shrink-0 text-gray-300 font-medium leading-snug">{t('contacts.bra', 'Bra')}</dt>
+                <dd className="min-w-0 flex-1 text-gray-200 leading-snug">
+                  {structured.undergarments.bra_masked
+                    ? <span className="text-gray-400 italic">{t('social.masked_slot', '???')}</span>
+                    : structured.undergarments.bra}
+                </dd>
               </div>
             )}
-            <div>
-              • <strong className="text-gray-100">{t('contacts.underwear', 'Underwear')}</strong>:{' '}
-              {structured.undergarments.underwear_masked
-                ? <span className="text-gray-400 italic">{t('social.masked_slot', '???')}</span>
-                : structured.undergarments.underwear}
+            <div className="hk-flat-row items-start">
+              <dt className="w-24 shrink-0 text-gray-300 font-medium leading-snug">{t('contacts.underwear', 'Underwear')}</dt>
+              <dd className="min-w-0 flex-1 text-gray-200 leading-snug">
+                {structured.undergarments.underwear_masked
+                  ? <span className="text-gray-400 italic">{t('social.masked_slot', '???')}</span>
+                  : structured.undergarments.underwear}
+              </dd>
             </div>
-          </div>
+          </dl>
         ) : hasSections && intSec.undergarments ? (
           renderBulletPoints(intSec.undergarments, t)
         ) : (
-          <div className="space-y-1 text-gray-300 leading-relaxed">
+          <dl className="space-y-0.5 text-xs">
             {(showBreastFallback || Boolean(braVal)) && (
-              <div>
-                • <strong className="text-gray-100">{t('contacts.bra', 'Bra')}</strong>:{' '}
-                {(isDebugRevealed || Boolean(appearance.underwear_revealed)) && braVal
-                  ? braVal
-                  : <span className="text-gray-400 italic">{t('common.unknown', 'Unknown')}</span>}
+              <div className="hk-flat-row items-start">
+                <dt className="w-24 shrink-0 text-gray-300 font-medium leading-snug">{t('contacts.bra', 'Bra')}</dt>
+                <dd className="min-w-0 flex-1 text-gray-200 leading-snug">
+                  {(isDebugRevealed || Boolean(appearance.underwear_revealed)) && braVal
+                    ? braVal
+                    : <span className="text-gray-400 italic">{t('common.unknown', 'Unknown')}</span>}
+                </dd>
               </div>
             )}
-            <div>
-              • <strong className="text-gray-100">{t('contacts.underwear', 'Underwear')}</strong>:{' '}
-              {(isDebugRevealed || Boolean(appearance.underwear_revealed)) && undVal
-                ? undVal
-                : <span className="text-gray-400 italic">{t('common.unknown', 'Unknown')}</span>}
+            <div className="hk-flat-row items-start">
+              <dt className="w-24 shrink-0 text-gray-300 font-medium leading-snug">{t('contacts.underwear', 'Underwear')}</dt>
+              <dd className="min-w-0 flex-1 text-gray-200 leading-snug">
+                {(isDebugRevealed || Boolean(appearance.underwear_revealed)) && undVal
+                  ? undVal
+                  : <span className="text-gray-400 italic">{t('common.unknown', 'Unknown')}</span>}
+              </dd>
             </div>
-          </div>
+          </dl>
         )}
       </section>
 
       <section className="hk-flat-section">
-        <span className="text-xs font-bold text-pink-400 uppercase tracking-wider block mb-1.5 flex items-center gap-1.5">
+        <span className="text-xs font-bold text-pink-400 uppercase tracking-wider block mb-1 flex items-center gap-1.5">
           {t('contacts.sensitive_spots_header', '🌸 Sensitive Spots')}
         </span>
         {Array.isArray(structured?.sensitive_spots) && structured.sensitive_spots.length > 0 ? (
@@ -598,154 +773,177 @@ const IntimateDossierPanel = ({
         )}
       </section>
 
-      <section className="hk-flat-section space-y-2">
-        <span className="text-xs font-bold text-amber-400 uppercase tracking-wider block flex items-center gap-1.5">
-          {t('contacts.desires_turnoffs_header', '🔥 Desires & Turn-Offs')}
+      <section className="hk-flat-section space-y-1.5" data-testid="intimate-preferences-section">
+        <span className="text-xs font-bold text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
+          <Flame size={12} className="text-amber-300 shrink-0" aria-hidden="true" />
+          <span>{t('contacts.intimate_preferences_header', 'Intimate Preferences')}</span>
         </span>
-        {structured ? (
-          <div className="space-y-2 text-xs">
-            {Array.isArray(structured.desires) && structured.desires.length > 0 && (
-              <div>
-                <span className="text-[11px] font-semibold text-gray-200">{t('contacts.desires_label', 'Desires')}</span>
-                <PillList
-                  items={structured.desires}
-                  pillClass="bg-amber-950/40 text-amber-200 border-amber-700/40"
-                  t={t}
-                />
-              </div>
-            )}
-            {structured.active_kink && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[11px] font-semibold text-fuchsia-300">{t('contacts.active_kink_label', 'Active Kink')}:</span>
-                {structured.active_kink.masked ? (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] bg-black/40 text-gray-400 border border-fantasy-border/40 italic">
-                    {t('social.masked_slot', '???')}
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-fuchsia-950/60 text-fuchsia-200 border border-fuchsia-500/60 shadow-sm">
-                    <Flame size={11} className="text-fuchsia-300" />
-                    <span>{stripItemTags(structured.active_kink.label)}</span>
-                  </span>
+        {(() => {
+          const prefsObj =
+            structured?.preferences &&
+            (Array.isArray(structured.preferences.likes) || Array.isArray(structured.preferences.limits))
+              ? structured.preferences
+              : synthesizeLegacyPreferences(structured);
+
+          if (prefsObj) {
+            const prefLikes = (Array.isArray(prefsObj.likes) ? prefsObj.likes : [])
+              .filter((it) => !(it && typeof it === 'object' && (it.domain === 'body' || it.is_body) && it.id && !INTIMATE_BODY_PREF_SET.has(String(it.id).trim().toLowerCase())));
+            const prefLimits = (Array.isArray(prefsObj.limits) ? prefsObj.limits : [])
+              .filter((it) => !(it && typeof it === 'object' && (it.domain === 'body' || it.is_body) && it.id && !INTIMATE_BODY_PREF_SET.has(String(it.id).trim().toLowerCase())));
+            const seenBodyLikeIds = new Set(
+              prefLikes
+                .filter((it) => it && typeof it === 'object' && (it.domain === 'body' || it.is_body) && it.id)
+                .map((it) => String(it.id).toLowerCase())
+            );
+            for (const bk of bodyLikes) {
+              const bkl = String(bk || '').trim().toLowerCase();
+              if (bkl && !seenBodyLikeIds.has(bkl)) {
+                seenBodyLikeIds.add(bkl);
+                prefLikes.push({
+                  id: bkl,
+                  label: formatBodyPreferenceLabel(bkl, t),
+                  domain: 'body',
+                  is_body: true,
+                  is_kink: false,
+                  curious: false,
+                  masked: false,
+                });
+              }
+            }
+            const seenBodyLimitIds = new Set(
+              prefLimits
+                .filter((it) => it && typeof it === 'object' && (it.domain === 'body' || it.is_body) && it.id)
+                .map((it) => String(it.id).toLowerCase())
+            );
+            for (const bd of bodyDislikes) {
+              const bdl = String(bd || '').trim().toLowerCase();
+              if (bdl && !seenBodyLimitIds.has(bdl)) {
+                seenBodyLimitIds.add(bdl);
+                prefLimits.push({
+                  id: bdl,
+                  label: formatBodyPreferenceLabel(bdl, t),
+                  domain: 'body',
+                  is_body: true,
+                  severity: 'dislike',
+                  masked: false,
+                });
+              }
+            }
+            const anyRevealed = Boolean(isDebugRevealed || (appearance.turn_ons_revealed && appearance.turn_offs_revealed && appearance.act_preferences_revealed));
+
+            return (
+              <div className="space-y-1.5 text-xs">
+                {prefLikes.length > 0 && (
+                  <div>
+                    <span className="text-[11px] font-semibold text-emerald-300 block">
+                      {t('contacts.pref_likes_label', 'Likes')}
+                    </span>
+                    <PillList
+                      items={prefLikes}
+                      t={t}
+                      getPillClass={(it) => (
+                        it?.is_kink
+                          ? 'bg-fuchsia-950/60 text-fuchsia-200 border-fuchsia-500/60 font-semibold'
+                          : (it?.domain === 'body' || it?.is_body)
+                            ? 'bg-teal-950/45 text-teal-200 border-teal-600/45'
+                            : 'bg-emerald-950/40 text-emerald-200 border-emerald-700/40'
+                      )}
+                      renderLead={(it) => (
+                        it?.is_kink
+                          ? <Flame size={11} className="text-fuchsia-300 shrink-0" aria-hidden="true" />
+                          : (it?.domain === 'body' || it?.is_body)
+                            ? <User size={11} className="text-teal-300 shrink-0" aria-hidden="true" />
+                            : null
+                      )}
+                      renderExtra={(it) => (
+                        it?.curious ? (
+                          <span className="ml-1 px-1.5 py-0.5 rounded bg-amber-900/60 text-amber-200 border border-amber-600/50 text-[11px] font-medium">
+                            {t('contacts.curious_badge', 'Curious')}
+                          </span>
+                        ) : null
+                      )}
+                    />
+                  </div>
+                )}
+                {prefLimits.length > 0 && (
+                  <div>
+                    <span className="text-[11px] font-semibold text-rose-300 block">
+                      {t('contacts.pref_dislikes_label', 'Dislikes & Turn-Offs')}
+                    </span>
+                    <PillList
+                      items={prefLimits}
+                      t={t}
+                      getPillClass={(it) => (
+                        (it?.domain === 'body' || it?.is_body)
+                          ? 'bg-rose-950/45 text-rose-200 border-rose-600/45'
+                          : 'bg-rose-950/40 text-rose-200 border-rose-700/40'
+                      )}
+                      renderLead={(it) => (
+                        (it?.domain === 'body' || it?.is_body)
+                          ? <User size={11} className="text-rose-300 shrink-0" aria-hidden="true" />
+                          : null
+                      )}
+                    />
+                  </div>
+                )}
+                {prefLikes.length === 0 && prefLimits.length === 0 && anyRevealed && (
+                  <div className="space-y-1 text-gray-300 leading-relaxed text-xs">
+                    <div>• <strong className="text-gray-100">{t('contacts.pref_likes_label', 'Likes')}</strong>: <span className="text-gray-400">{t('common.none', 'None')}</span></div>
+                    <div>• <strong className="text-rose-300">{t('contacts.pref_dislikes_label', 'Dislikes & Turn-Offs')}</strong>: <span className="text-gray-400">{t('common.none', 'None')}</span></div>
+                  </div>
                 )}
               </div>
-            )}
-            {Array.isArray(structured.turn_offs) && structured.turn_offs.length > 0 && (
-              <div>
-                <span className="text-[11px] font-semibold text-red-300">{t('contacts.turn_offs', 'Turn-Offs')}</span>
-                <PillList
-                  items={structured.turn_offs}
-                  pillClass="bg-red-950/50 text-red-200 border-red-800/50"
-                  t={t}
-                />
-              </div>
-            )}
-            {!structured.desires?.length && !structured.active_kink && !structured.turn_offs?.length && (isDebugRevealed || Boolean(appearance.turn_ons_revealed)) && (
-              <div className="space-y-1 text-gray-300 leading-relaxed text-xs">
-                <div>• <strong className="text-gray-100">{t('contacts.desires_label', 'Desires')}</strong>: <span className="text-gray-400">{t('common.none', 'None')}</span></div>
-                <div>• <strong className="text-red-300">{t('contacts.turn_offs', 'Turn-Offs')}</strong>: <span className="text-gray-400">{t('common.none', 'None')}</span></div>
-              </div>
-            )}
-          </div>
-        ) : hasSections && (intSec.desires_and_turn_offs || intSec.sensitivities) ? (
-          renderBulletPoints(
-            (intSec.desires_and_turn_offs || (Array.isArray(intSec.sensitivities) ? intSec.sensitivities.filter(s => typeof s === 'string' && !s.toLowerCase().includes('sensitive spot')) : [])).map(stripItemTags),
-            t
-          )
-        ) : (
-          <div className="space-y-1 text-gray-300 leading-relaxed text-xs">
-            <div>
-              • <strong className="text-gray-100">{t('contacts.desires_kinks', 'Desires & Kinks')}</strong>:{' '}
-              {(isDebugRevealed || Boolean(appearance.turn_ons_revealed)) && (appearance.desires_and_kinks || appearance.turn_ons)
-                ? stripItemTags(
-                    Array.isArray(appearance.desires_and_kinks || appearance.turn_ons)
-                      ? (appearance.desires_and_kinks || appearance.turn_ons).join(', ')
-                      : (appearance.desires_and_kinks || appearance.turn_ons)
-                  )
-                : <span className="text-gray-400 italic">{t('common.unknown', 'Unknown')}</span>}
-            </div>
-            <div>
-              • <strong className="text-red-300">{t('contacts.turn_offs', 'Turn-Offs')}</strong>:{' '}
-              {(isDebugRevealed || Boolean(appearance.turn_offs_revealed)) && appearance.turn_offs
-                ? (Array.isArray(appearance.turn_offs) ? appearance.turn_offs.join(', ') : appearance.turn_offs)
-                : <span className="text-gray-400 italic">{t('common.unknown', 'Unknown')}</span>}
-            </div>
-          </div>
-        )}
-        {(bodyLikes.length > 0 || bodyDislikes.length > 0) && (
-          <div className="text-xs text-gray-300">
-            • <strong className="text-amber-300">{t('contacts.body_preferences_label', 'Body Preferences')}</strong>:{' '}
-            {[
-              bodyLikes.length
-                ? `${t('contacts.body_likes_prefix', 'Likes')}: ${bodyLikes.map(k => formatBodyPreferenceLabel(k, t)).join(', ')}`
-                : '',
-              bodyDislikes.length
-                ? `${t('contacts.body_dislikes_prefix', 'Dislikes')}: ${bodyDislikes.map(k => formatBodyPreferenceLabel(k, t)).join(', ')}`
-                : '',
-            ].filter(Boolean).join(' • ')}
-          </div>
-        )}
-      </section>
+            );
+          }
 
-      <section className="hk-flat-section space-y-2">
-        <span className="text-xs font-bold text-rose-400 uppercase tracking-wider block flex items-center gap-1.5">
-          {t('contacts.act_preferences_header', '❤️ Act & Position Preferences')}
-        </span>
-        {structured ? (
-          <div className="space-y-2 text-xs">
-            {Array.isArray(structured.act_likes) && structured.act_likes.length > 0 && (
-              <div>
-                <span className="text-[11px] font-semibold text-emerald-300">{t('contacts.preferred_likes', 'Preferred / Likes')}</span>
-                <PillList
-                  items={structured.act_likes}
-                  pillClass="bg-emerald-950/40 text-emerald-200 border-emerald-700/40"
-                  t={t}
-                  renderExtra={(it) => (it?.curious ? (
-                    <span className="ml-1 px-1.5 py-0.5 rounded bg-amber-900/60 text-amber-200 border border-amber-600/50 text-[11px] font-medium">
-                      {t('contacts.curious_badge', 'Curious')}
-                    </span>
-                  ) : null)}
-                />
+          if (hasSections && (intSec.desires_and_turn_offs || intSec.act_preferences || intSec.sensitivities)) {
+            const mergedLines = [
+              ...(Array.isArray(intSec.desires_and_turn_offs)
+                ? intSec.desires_and_turn_offs
+                : (Array.isArray(intSec.sensitivities) ? intSec.sensitivities.filter(s => typeof s === 'string' && !s.toLowerCase().includes('sensitive spot')) : [])),
+              ...(Array.isArray(intSec.act_preferences) ? intSec.act_preferences : []),
+            ].map(stripItemTags);
+            return renderBulletPoints(mergedLines, t);
+          }
+
+          const fallbackLikeParts = [
+            ...(isDebugRevealed || Boolean(appearance.turn_ons_revealed || appearance.act_preferences_revealed)
+              ? [appearance.desires_and_kinks || appearance.turn_ons, appearance.act_likes].flat().filter(Boolean)
+              : []),
+            ...bodyLikes.map((k) => formatBodyPreferenceLabel(k, t)),
+          ];
+          const fallbackLimitParts = [
+            ...(isDebugRevealed || Boolean(appearance.turn_offs_revealed || appearance.act_preferences_revealed)
+              ? [appearance.turn_offs, appearance.act_dislikes].flat().filter(Boolean)
+              : []),
+            ...bodyDislikes.map((k) => formatBodyPreferenceLabel(k, t)),
+          ];
+
+          return (
+            <dl className="space-y-0.5 text-xs">
+              <div className="hk-flat-row items-start">
+                <dt className="w-28 shrink-0 text-gray-300 font-medium leading-snug">{t('contacts.pref_likes_label', 'Likes')}</dt>
+                <dd className="min-w-0 flex-1 text-gray-200 leading-snug">
+                  {fallbackLikeParts.length > 0
+                    ? stripItemTags(fallbackLikeParts.join(', '))
+                    : <span className="text-gray-400 italic">{t('common.unknown', 'Unknown')}</span>}
+                </dd>
               </div>
-            )}
-            {Array.isArray(structured.act_dislikes) && structured.act_dislikes.length > 0 && (
-              <div>
-                <span className="text-[11px] font-semibold text-rose-300">{t('contacts.aversions_dislikes', 'Aversions / Dislikes')}</span>
-                <PillList
-                  items={structured.act_dislikes}
-                  pillClass="bg-rose-950/40 text-rose-200 border-rose-700/40"
-                  t={t}
-                />
+              <div className="hk-flat-row items-start">
+                <dt className="w-28 shrink-0 text-gray-300 font-medium leading-snug">{t('contacts.pref_dislikes_label', 'Dislikes & Turn-Offs')}</dt>
+                <dd className="min-w-0 flex-1 text-gray-200 leading-snug">
+                  {fallbackLimitParts.length > 0
+                    ? stripItemTags(fallbackLimitParts.join(', '))
+                    : <span className="text-gray-400 italic">{t('common.unknown', 'Unknown')}</span>}
+                </dd>
               </div>
-            )}
-            {!structured.act_likes?.length && !structured.act_dislikes?.length && (isDebugRevealed || Boolean(appearance.act_preferences_revealed)) && (
-              <div className="space-y-1 text-gray-300 leading-relaxed text-xs">
-                <div>• <strong className="text-gray-100">{t('contacts.preferred_likes', 'Preferred / Likes')}</strong>: <span className="text-gray-400">{t('common.none', 'None')}</span></div>
-                <div>• <strong className="text-gray-100">{t('contacts.aversions_dislikes', 'Aversions / Dislikes')}</strong>: <span className="text-gray-400">{t('common.none', 'None')}</span></div>
-              </div>
-            )}
-          </div>
-        ) : hasSections && intSec.act_preferences ? (
-          renderBulletPoints(intSec.act_preferences, t)
-        ) : (
-          <div className="space-y-1 text-gray-300 leading-relaxed text-xs">
-            <div>
-              • <strong className="text-gray-100">{t('contacts.preferred_likes', 'Preferred / Likes')}</strong>:{' '}
-              {(isDebugRevealed || Boolean(appearance.act_preferences_revealed)) && (appearance.favorite_acts || appearance.act_likes)
-                ? (Array.isArray(appearance.favorite_acts) ? appearance.favorite_acts.join(', ') : (appearance.act_likes || 'None'))
-                : <span className="text-gray-400 italic">{t('common.unknown', 'Unknown')}</span>}
-            </div>
-            <div>
-              • <strong className="text-gray-100">{t('contacts.aversions_dislikes', 'Aversions / Dislikes')}</strong>:{' '}
-              {(isDebugRevealed || Boolean(appearance.act_preferences_revealed)) && (appearance.disliked_acts || appearance.act_dislikes)
-                ? (Array.isArray(appearance.disliked_acts) ? appearance.disliked_acts.join(', ') : (appearance.act_dislikes || 'None'))
-                : <span className="text-gray-400 italic">{t('common.unknown', 'Unknown')}</span>}
-            </div>
-          </div>
-        )}
+            </dl>
+          );
+        })()}
       </section>
 
       {hasSharedLedger && (
-        <section className="hk-flat-section space-y-1.5">
+        <section className="hk-flat-section space-y-1">
           <span className="text-xs font-bold text-pink-300 uppercase tracking-wider flex items-center gap-1.5">
             <Heart size={12} className="text-pink-400" />
             <span>{t('contacts.shared_with_you_header', 'Shared With You')}</span>
@@ -761,14 +959,14 @@ const IntimateDossierPanel = ({
             </span>
           </div>
           {Array.isArray(sharedStats.firsts_badges) && sharedStats.firsts_badges.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 pt-0.5">
+            <div className="flex flex-wrap gap-1 pt-0.5">
               {sharedStats.firsts_badges.map((trk) => {
                 const trkMeta = FIRST_TRACK_LABELS[trk] || { key: '', fallback: trk };
                 const trkLabel = trkMeta.key ? t(trkMeta.key, trkMeta.fallback) : trkMeta.fallback;
                 return (
                   <span
                     key={`ft-${trk}`}
-                    className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-pink-950/70 text-pink-200 border border-pink-500/50"
+                    className="inline-flex items-center px-1.5 py-px rounded-full text-[11px] font-semibold bg-pink-950/70 text-pink-200 border border-pink-500/50"
                   >
                     {t('contacts.first_together_badge', 'First {{track}} Together', { track: trkLabel })}
                   </span>
@@ -811,7 +1009,7 @@ const IntimateDossierPanel = ({
                   badgeMeta = { label: t('contacts.partner_context_ex', 'Ex-Partner'), cls: 'bg-pink-950/60 text-pink-200 border-pink-700/50' };
                 }
                 return (
-                  <div key={idx} className="flex flex-wrap items-baseline gap-1.5 text-gray-200 italic text-xs leading-relaxed">
+                  <div key={idx} className="flex flex-wrap items-baseline gap-1.5 text-gray-200 italic text-xs leading-snug">
                     <span>• {txt}</span>
                     {badgeMeta && (
                       <span className={`not-italic inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-medium border ${badgeMeta.cls}`}>
@@ -821,21 +1019,21 @@ const IntimateDossierPanel = ({
                   </div>
                 );
               };
-              return <div className="space-y-1">{rawEntries.map(renderHistoryLine)}</div>;
+              return <div className="space-y-0.5">{rawEntries.map(renderHistoryLine)}</div>;
             })()
           )}
         </section>
       )}
 
       {!compact && sharedMilestones.length > 0 && (
-        <section className="hk-flat-section space-y-1.5">
+        <section className="hk-flat-section space-y-1">
           <span className="text-xs font-bold text-pink-400 uppercase tracking-wider flex items-center gap-1.5">
             <Sparkles size={12} />
             <span>{t('contacts.romantic_milestones', 'Shared Romantic Milestones')}</span>
           </span>
-          <div className="space-y-1">
+          <div className="space-y-0.5">
             {sharedMilestones.map((m, idx) => (
-              <p key={idx} className="text-xs text-pink-200 leading-relaxed italic">
+              <p key={idx} className="text-xs text-pink-200 leading-snug italic">
                 • {typeof m === 'string' ? m : (m.summary || m.event)}
               </p>
             ))}

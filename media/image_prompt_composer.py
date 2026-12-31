@@ -2016,14 +2016,10 @@ def compose_turn_image_prompt(
         or (iu_raw_img.get("stage") if iu_raw_img else "")
         or ""
     ).strip().upper()
-    is_turn_off_img = bool(
-        exc_st_img.get("turn_off_terminated")
-        or (iu_raw_img.get("turn_off_terminated") if iu_raw_img else False)
-    )
+    is_turn_off_img = False
     iu_signals_intimate = bool(
         iu_raw_img
         and not (str(iu_raw_img.get("stage") or "").upper() == "S0" and iu_raw_img.get("active") is False)
-        and not iu_raw_img.get("turn_off_terminated")
     )
     is_intimate = bool(
         (not is_turn_off_img)

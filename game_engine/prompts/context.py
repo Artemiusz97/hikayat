@@ -1439,6 +1439,7 @@ def _character_sheet_text(
             f"Equipped Loadout (see Live Physical State in Z3 for currently holstered or removed items): {equipped_text}"
         )
     else:
+        _inv_used_val = db.compute_inventory_used_slots(inventory_list)
         _inv_cap_val = inventory_capacity(str_val)
         try:
             from content.scenario_data import is_non_combat_scenario
@@ -1449,8 +1450,7 @@ def _character_sheet_text(
             _uid_cap = char.get("user_id")
             _sid_cap = eff_session_ctx.get("id") if isinstance(eff_session_ctx, dict) else char.get("active_session_id")
             if _uid_cap:
-                import db as _db_cap
-                _inv_cap_val = _db_cap.get_character_inventory_capacity(int(_uid_cap), char=char, session_id=int(_sid_cap) if _sid_cap else None)
+                _inv_cap_val = db.get_character_inventory_capacity(int(_uid_cap), char=char, session_id=int(_sid_cap) if _sid_cap else None)
             else:
                 _sm_cap = compute_effective_special_modifiers(char, _eq_for_cap)
                 _eff_str_cap = max(1, int(str_val) + int((_sm_cap.get("gear_deltas") or {}).get("STR", 0) or 0))
@@ -1465,7 +1465,7 @@ def _character_sheet_text(
         lines.extend([
             f"{hp_line} | MP: {char.get('mp', 30)}/{char.get('max_mp', 30)} | Gold: {char.get('gold', 50)}",
             f"Status effects: {status_str}",
-            f"Inventory capacity: {len(inventory_list)}/{_inv_cap_val} slots",
+            f"Inventory capacity: {_inv_used_val}/{_inv_cap_val} slots{' (Overencumbered)' if _inv_used_val > _inv_cap_val else ''}",
             f"Equipped: {equipped_text}",
             f"Carried: {', '.join(carried) or 'nothing'}",
         ])
@@ -3035,7 +3035,7 @@ def _scene_context_text(session_id: int, current_location: str,
                 for ag in ambient_agents:
                     name_str = ag.get("name", "Operative")
                     grade_str = ag.get("grade") or f"Tier {ag.get('agent_tier', 1)}"
-                    role_str = ag.get("role", "Special Agent")
+                    role_str = ag.get("role", "Awakened Operative")
                     fac_str = f" [{ag['faction_name']}]" if ag.get("faction_name") else ""
                     sib_str = f" (Sibling of {ag['sibling_name']})" if ag.get("sibling_name") else ""
                     gen_str = f", {ag['gender'].title()}" if ag.get("gender") else ""

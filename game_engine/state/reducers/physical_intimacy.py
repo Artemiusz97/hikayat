@@ -46,9 +46,9 @@ from .physical_transitions import _PhysicalReductionContext, _extract_char_uid
 
 log = logging.getLogger(__name__)
 
-_ALL_INTIMATE_STATUS_KWS: Tuple[str, ...] = ("aroused", "breathless", "spent", "refractory", "satisfied")
-_PREMATURE_FINISH_STATUS_KWS: Tuple[str, ...] = ("aroused", "breathless", "spent", "refractory")
-_DISENGAGE_AROUSED_KWS: Tuple[str, ...] = ("aroused", "breathless")
+_ALL_INTIMATE_STATUS_KWS: Tuple[str, ...] = ("aroused", "breathless", "spent", "refractory", "satisfied", "put off", "hypersensitive")
+_PREMATURE_FINISH_STATUS_KWS: Tuple[str, ...] = ("aroused", "breathless", "spent", "refractory", "put off", "hypersensitive")
+_DISENGAGE_AROUSED_KWS: Tuple[str, ...] = ("aroused", "breathless", "put off", "hypersensitive")
 
 
 def _parse_status_effects(raw: Any) -> List[Any]:
@@ -226,12 +226,22 @@ def _tick_aroused_status_list(effs: List[Any]) -> Tuple[List[Any], int]:
     for s in effs:
         if not s or s in ("[]", "{}", '""', "''"):
             continue
-        if "aroused" in str(s).lower():
-            m_ar = re.search(r"\[(\d+)\s*turns?\]", str(s), re.IGNORECASE)
+        s_str = str(s)
+        s_low = s_str.lower()
+        if "aroused" in s_low:
+            m_ar = re.search(r"\[(\d+)\s*turns?\]", s_str, re.IGNORECASE)
             cur_t = int(m_ar.group(1)) if m_ar else 1
             next_t = max(0, cur_t - 1)
             if next_t > 0:
-                new_effs.append(f"Aroused [{next_t} turn{'s' if next_t != 1 else ''}]")
+                m_mul = re.search(r"×(\d+)", s_str)
+                mul_part = f" ×{m_mul.group(1)}" if m_mul else ""
+                new_effs.append(f"Aroused{mul_part} [{next_t} turn{'s' if next_t != 1 else ''}]")
+        elif "put off" in s_low:
+            m_po = re.search(r"\[(\d+)\s*turns?\]", s_str, re.IGNORECASE)
+            cur_po = int(m_po.group(1)) if m_po else 1
+            next_po = max(0, cur_po - 1)
+            if next_po > 0:
+                new_effs.append(f"Put Off [{next_po} turn{'s' if next_po != 1 else ''}]")
         else:
             new_effs.append(s)
     return new_effs, next_t
@@ -349,6 +359,14 @@ def _transform_aroused_list(
 def _resolve_arousal_turns_tag(actor_name: str, exc_actors_map: dict[str, Any], *, default_turns: int) -> Optional[str]:
     act_k = match_actor_key(actor_name, exc_actors_map) if actor_name and exc_actors_map else None
     actor_st = exc_actors_map.get(act_k or actor_name) if (exc_actors_map and (act_k or actor_name)) else None
+    if isinstance(actor_st, dict) and isinstance(actor_st.get("aroused_sources"), list):
+        sources = [e for e in actor_st["aroused_sources"] if isinstance(e, dict) and int(e.get("turns") or 0) > 0]
+        if not sources:
+            return None
+        stacks = len(sources)
+        max_t = max(int(e.get("turns") or 0) for e in sources)
+        mul_part = f" ×{stacks}" if stacks > 1 else ""
+        return f"Aroused{mul_part} [{max_t} turn{'s' if max_t != 1 else ''}]"
     if isinstance(actor_st, dict) and "aroused_turns" in actor_st:
         turns = int(actor_st.get("aroused_turns", 0) or 0)
     else:
@@ -445,21 +463,46 @@ def _sync_partner_contacts_arousal(
     add_if_missing: bool,
     all_cooled: bool = False,
 ) -> None:
+    exc_root = (pctx.updated_phys.get("excitement") or {}) if isinstance(pctx.updated_phys, dict) else {}
+    in_s6 = str(exc_root.get("stage") or "").strip().upper() == "S6"
     for pc_item in (partner_contacts or ([partner_contact] if partner_contact else [])):
         if not isinstance(pc_item, dict):
             continue
         cur_npc_effs = list(pc_item.get("status_effects") or [])
-        if not all_cooled and any("satisfied" in str(s).lower() or "refractory" in str(s).lower() for s in cur_npc_effs):
+        if not all_cooled and not in_s6 and any("satisfied" in str(s).lower() or "refractory" in str(s).lower() for s in cur_npc_effs):
             continue
-        n_ar_lbl = None if all_cooled else _resolve_arousal_turns_tag(pc_item.get("name", ""), exc_actors_map, default_turns=default_turns)
-        pc_item["status_effects"] = _transform_aroused_list(cur_npc_effs, n_ar_lbl, add_if_missing=add_if_missing)
-        if pc_item.get("name"):
-            c_id = pc_item.get("npc_id") or pc_item.get("contact_id") or str(pc_item.get("name")).lower().replace(" ", "_")
+        p_nm = str(pc_item.get("name") or "").strip()
+        act_k = match_actor_key(p_nm, exc_actors_map) if p_nm and exc_actors_map else None
+        actor_st = exc_actors_map.get(act_k or p_nm) if (exc_actors_map and (act_k or p_nm)) else None
+        if all_cooled or in_s6:
+            next_effs = _strip_status_effects(cur_npc_effs, ("aroused", "put off", "hypersensitive"))
+        else:
+            n_ar_lbl = _resolve_arousal_turns_tag(p_nm, exc_actors_map, default_turns=default_turns)
+            next_effs = _transform_aroused_list(
+                cur_npc_effs,
+                n_ar_lbl,
+                add_if_missing=bool(n_ar_lbl) and (add_if_missing or (isinstance(actor_st, dict) and bool(actor_st.get("aroused_sources")))),
+                clean_empty=True,
+            )
+            # Sync Put Off [Nt]
+            next_effs = [s for s in next_effs if "put off" not in str(s).lower()]
+            po_t = int((actor_st or {}).get("put_off_turns", 0) or 0) if isinstance(actor_st, dict) else 0
+            if po_t > 0:
+                next_effs.append(f"Put Off [{po_t} turn{'s' if po_t != 1 else ''}]")
+            # Sync Hypersensitive (female partners post-climax while active in S3-S5)
+            next_effs = [s for s in next_effs if "hypersensitive" not in str(s).lower()]
+            p_gen_low = str((pc_item.get("appearance") or {}).get("gender") or pc_item.get("gender") or "female").lower()
+            is_fem_p = ("male" not in p_gen_low) or ("female" in p_gen_low)
+            if is_fem_p and isinstance(actor_st, dict) and int(actor_st.get("climaxes_count", 0) or 0) >= 1 and str(exc_root.get("stage") or "").upper() in ("S3", "S4", "S5"):
+                next_effs.append("Hypersensitive")
+        pc_item["status_effects"] = next_effs
+        if p_nm:
+            c_id = pc_item.get("npc_id") or pc_item.get("contact_id") or p_nm.lower().replace(" ", "_")
             try:
                 db.update_contact_status_effects(pctx.session_id, c_id, pctx.first_char_id, pc_item["status_effects"])
             except Exception:
                 pass
-            _sync_companion_party_status(pctx, pc_item.get("name"), pc_item["status_effects"])
+            _sync_companion_party_status(pctx, p_nm, pc_item["status_effects"])
 
 
 def _resolve_intimacy_actors_and_disengagement(
@@ -574,6 +617,9 @@ def _resolve_intimacy_actors_and_disengagement(
             _wd_actors = _prev_exc_wd.get("actors") if isinstance(_prev_exc_wd.get("actors"), dict) else {}
             _wd_sat_map = _prev_exc_wd.get("partner_satisfaction") if isinstance(_prev_exc_wd.get("partner_satisfaction"), dict) else {}
             _wd_contacts = db.get_contacts(pctx.session_id, resolve_relations=False) or []
+            _wd_exc_active = bool(_prev_exc_wd.get("active")) or str(_prev_exc_wd.get("stage") or "") in ("S3", "S4", "S5")
+            _wd_abrupt_disc: list[tuple[str, list[dict[str, str]]]] = []
+            from mechanics.intimacy.preferences import normalize_intimate_preferences as _norm_wd_prefs
             for _wd_name in (dps or ([partner] if partner else [])):
                 if not _wd_name:
                     continue
@@ -584,25 +630,57 @@ def _resolve_intimacy_actors_and_disengagement(
                 )
                 _wd_sat = str(_wd_act.get("satisfaction_state") or _wd_sat_map.get(_wd_name) or "").strip().lower()
                 _wd_clim_cnt = int(_wd_act.get("climaxes_count", 0) or 0)
+                _wd_c = next(
+                    (c for c in _wd_contacts if isinstance(c, dict) and str(c.get("name") or "").strip().lower() == _wd_low),
+                    {},
+                )
+                _wd_app = _wd_c.get("appearance") if isinstance(_wd_c.get("appearance"), dict) else {}
+                _wd_nid = str(_wd_c.get("npc_id") or _wd_name)
+                _wd_dyn = str(_wd_app.get("intimate_dynamic") or _wd_app.get("dynamic") or "").strip().lower()
+                _wd_prefs = _norm_wd_prefs(_wd_app)
+                _wd_hit_aftercare = (
+                    "ignoring_aftercare" in (_wd_prefs.get("dislikes") or [])
+                    and (_wd_sat == "not_satisfied" or _wd_exc_active)
+                )
+                _wd_pen = 0
                 if _wd_sat == "not_satisfied" and _wd_clim_cnt == 0:
-                    _wd_c = next(
-                        (c for c in _wd_contacts if isinstance(c, dict) and str(c.get("name") or "").strip().lower() == _wd_low),
-                        {},
-                    )
-                    _wd_app = _wd_c.get("appearance") if isinstance(_wd_c.get("appearance"), dict) else {}
-                    _wd_dyn = str(_wd_app.get("intimate_dynamic") or _wd_app.get("dynamic") or "").strip().lower()
-                    _wd_pen = -2 if any(k in _wd_dyn for k in ("voracious", "commanding")) else -1
-                    _wd_nid = str(_wd_c.get("npc_id") or _wd_name)
+                    _wd_pen += -2 if any(k in _wd_dyn for k in ("voracious", "commanding")) else -1
+                if _wd_hit_aftercare:
+                    _wd_pen += -1
+                    _wd_abrupt_disc.append((
+                        _wd_name,
+                        [{"fact_category": "turn_off", "fact_key": "turn_off:ignoring_aftercare", "fact_value": "Leaving abruptly without aftercare"}],
+                    ))
+                if _wd_pen < 0:
                     try:
                         db.update_relationship_score(pctx.session_id, _wd_nid, _wd_pen, character_id=pctx.first_char_id)
+                        _wd_lbl = (
+                            f"{_wd_name}: skipped aftercare ({_wd_pen})"
+                            if (_wd_hit_aftercare and not (_wd_sat == "not_satisfied" and _wd_clim_cnt == 0))
+                            else f"{_wd_name}: left unsatisfied ({_wd_pen})"
+                        )
                         pctx.outcome.setdefault("social_feedback_pills", []).append({
                             "type": "affinity",
-                            "label": f"{_wd_name}: left unsatisfied ({_wd_pen})",
+                            "label": _wd_lbl,
                             "delta": _wd_pen,
                             "npc_name": _wd_name,
                         })
                     except Exception as _wd_err:
                         log.debug("Could not apply unsatisfied hard-exit dip for %s: %s", _wd_name, _wd_err)
+            if _wd_abrupt_disc and scenario_data.is_nsfw_scenario(pctx.scen_key):
+                _wd_turn = int((pctx.session or {}).get("_target_turn") or (int((pctx.session or {}).get("turn_count") or 0) + 1))
+                for _wnm, _wrecs in _wd_abrupt_disc:
+                    try:
+                        db.record_contact_dossier_discoveries(
+                            int(pctx.session_id),
+                            _wnm,
+                            _wrecs,
+                            discovered_turn=_wd_turn,
+                            primary_character_id=int(pctx.lead_char_pk or pctx.first_char_id or 0),
+                            discovery_source="intimacy",
+                        )
+                    except (sqlite3.Error, ValueError, TypeError) as _wd_disc_err:
+                        log.warning("Aftercare limit discovery write failed: %s", _wd_disc_err)
         _clear_intimate_contact_with_refractory(
             pctx,
             p_char,
@@ -1044,6 +1122,29 @@ def _record_intimacy_dossier_discoveries(
         except Exception:
             pass
 
+    _cf_list = excitement_res.get("curious_fulfilled") or []
+    if _cf_list:
+        import localization as _loc_cf
+        from mechanics.social.conversation import locales as _soc_loc
+
+        _sess_lang_cf = str((sess_dict or pctx.session or {}).get("language") or "en")
+        _seen_cf: set[str] = set()
+        for _cf in _cf_list:
+            if not isinstance(_cf, dict):
+                continue
+            _cf_pid = str(_cf.get("pref_id") or "").strip()
+            _cf_raw = str(_cf.get("label") or _cf_pid).strip()
+            _cf_key = _cf_pid or _cf_raw.lower()
+            if not _cf_key or _cf_key in _seen_cf:
+                continue
+            _seen_cf.add(_cf_key)
+            _cf_disp = _loc_cf.translate_intimate_preference(_cf_pid, _sess_lang_cf) if _cf_pid else _cf_raw
+            _cf_partner = str(_cf.get("partner") or "").strip()
+            _cf_detail = f"{_cf_partner} — {_cf_disp}" if _cf_partner else _cf_disp
+            pctx.outcome.setdefault("social_feedback_pills", []).append(
+                _soc_loc.format_feedback_pill("curious_fulfilled", _cf_detail, lang=_sess_lang_cf)
+            )
+
 
 def _sync_excitement_arousal_statuses(
     pctx: _PhysicalReductionContext,
@@ -1084,8 +1185,8 @@ def _sync_excitement_arousal_statuses(
         )
         pl_gender_str = "Female" if is_female_player else "Male"
         exc_actors_stim = (pctx.updated_phys.get("excitement") or {}).get("actors") or {}
-        aroused_tag = _resolve_arousal_turns_tag(pctx.player_name, exc_actors_stim, default_turns=3)
 
+        # Player is a blank slate: never gains Aroused status (only Refractory Recovery if male spent)
         if u_id:
             try:
                 char_record = (
@@ -1102,12 +1203,12 @@ def _sync_excitement_arousal_statuses(
                     c_effs = _strip_status_effects(c_effs)
                     c_effs.append(format_partner_recovery_status_tag(refr_mins_p, pl_gender_str))
                 else:
-                    c_effs = _transform_aroused_list(c_effs, aroused_tag, add_if_missing=True)
+                    c_effs = _transform_aroused_list(c_effs, None, add_if_missing=False, clean_empty=True)
                 db.set_status_effects(u_id, c_effs, session_id=pctx.session_id, character_id=char_record.get("id") if char_record else None)
                 if isinstance(lead_c, dict):
                     lead_c["status_effects"] = c_effs
             except Exception as e:
-                log.debug("Could not synchronize player Aroused status: %s", e)
+                log.debug("Could not synchronize player status effects: %s", e)
 
         for co_item in (pctx.outcome.get("character_outcomes") or []):
             if isinstance(co_item, dict) and str(co_item.get("name", "")).lower().strip() == p_name_low:
@@ -1116,17 +1217,15 @@ def _sync_excitement_arousal_statuses(
                     co_effs = _strip_status_effects(co_effs)
                     co_effs.append(format_partner_recovery_status_tag(refr_mins_p, pl_gender_str))
                 else:
-                    co_effs = _transform_aroused_list(co_effs, aroused_tag, add_if_missing=True)
+                    co_effs = _transform_aroused_list(co_effs, None, add_if_missing=False, clean_empty=True)
                 co_item["status_effects"] = co_effs
 
-        _sync_partner_contacts_arousal(pctx, partner_contacts, partner_contact, exc_actors_stim, default_turns=3, add_if_missing=True)
+        _sync_partner_contacts_arousal(pctx, partner_contacts, partner_contact, exc_actors_stim, default_turns=0, add_if_missing=False)
     elif excitement_res:
         all_cooled = bool(excitement_res.get("all_cooled_down"))
         exc_actors_map = (pctx.updated_phys.get("excitement") or {}).get("actors") or {}
-        p_act_k = match_actor_key(pctx.player_name, exc_actors_map) if pctx.player_name else None
-        p_aroused_t = 0 if all_cooled else int((exc_actors_map.get(p_act_k or pctx.player_name) or {}).get("aroused_turns", 0) or 0)
-        p_aroused_lbl = f"Aroused [{p_aroused_t} turn{'s' if p_aroused_t != 1 else ''}]" if p_aroused_t > 0 else None
 
+        # Always clear any stale Aroused tag on the player
         if u_id:
             try:
                 char_record = (
@@ -1140,17 +1239,17 @@ def _sync_excitement_arousal_statuses(
                 )
                 c_effs = _transform_aroused_list(
                     _parse_status_effects(char_record.get("status_effects") if char_record else []),
-                    p_aroused_lbl, add_if_missing=False, clean_empty=True,
+                    None, add_if_missing=False, clean_empty=True,
                 )
                 db.set_status_effects(u_id, c_effs, session_id=pctx.session_id, character_id=char_record.get("id") if char_record else None)
                 if isinstance(lead_c, dict):
                     lead_c["status_effects"] = c_effs
             except Exception as e:
-                log.debug("Could not update player Aroused status on non-stimulating turn: %s", e)
+                log.debug("Could not clear player Aroused status: %s", e)
 
         for co_item in (pctx.outcome.get("character_outcomes") or []):
             if isinstance(co_item, dict) and str(co_item.get("name", "")).lower().strip() == p_name_low:
-                co_item["status_effects"] = _transform_aroused_list(list(co_item.get("status_effects") or []), p_aroused_lbl, add_if_missing=False)
+                co_item["status_effects"] = _transform_aroused_list(list(co_item.get("status_effects") or []), None, add_if_missing=False, clean_empty=True)
 
         _sync_partner_contacts_arousal(pctx, partner_contacts, partner_contact, exc_actors_map, default_turns=0, add_if_missing=False, all_cooled=all_cooled)
     else:
@@ -1764,16 +1863,23 @@ def _resolve_active_intimacy_turn(
             pctx.updated_phys["intimate_contact"] = f"Foreplay with {target_label}"
 
         _int_check_margin = None
+        _int_check_tier = ""
         for _act_m in (pctx.actions or []):
             if not isinstance(_act_m, dict):
                 continue
             _mc = _act_m.get("check")
-            if isinstance(_mc, dict) and _mc.get("roll") is not None and _mc.get("requirement") is not None:
-                _int_check_margin = int(_mc["roll"]) - int(_mc["requirement"])
-                break
-            elif _mc is not None and getattr(_mc, "roll", None) is not None and getattr(_mc, "requirement", None) is not None:
-                _int_check_margin = int(getattr(_mc, "roll")) - int(getattr(_mc, "requirement"))
-                break
+            if isinstance(_mc, dict):
+                if _mc.get("tier") and not _int_check_tier:
+                    _int_check_tier = str(_mc["tier"]).strip().lower()
+                if _mc.get("roll") is not None and _mc.get("requirement") is not None:
+                    _int_check_margin = int(_mc["roll"]) - int(_mc["requirement"])
+                    break
+            elif _mc is not None:
+                if getattr(_mc, "tier", None) and not _int_check_tier:
+                    _int_check_tier = str(getattr(_mc, "tier")).strip().lower()
+                if getattr(_mc, "roll", None) is not None and getattr(_mc, "requirement", None) is not None:
+                    _int_check_margin = int(getattr(_mc, "roll")) - int(getattr(_mc, "requirement"))
+                    break
 
         excitement_res = (
             (pctx.outcome.get("_pre_turn_excitement_res") if isinstance(pctx.outcome, dict) else None)
@@ -1792,6 +1898,14 @@ def _resolve_active_intimacy_turn(
                 or (isinstance(_rn, str) and _rn.strip().lower() not in _active_p_red and _rn.strip().lower() != _pl_red_nm)
                 for _rn in (_room_npcs_red if isinstance(_room_npcs_red, list) else [])
             )
+            _fallback_pref_ids = None
+            for _act_pf in (pctx.actions or []):
+                if isinstance(_act_pf, dict):
+                    _raw_pf = _act_pf.get("pref_ids") or _act_pf.get("choice_pref_ids")
+                    if isinstance(_raw_pf, (list, tuple)) and _raw_pf:
+                        _fallback_pref_ids = [str(x).strip() for x in _raw_pf if str(x or "").strip()]
+                        break
+            _solo_mode_fb = bool((pctx.updated_phys.get("excitement") or {}).get("solo_mode"))
             excitement_res = compute_excitement_step(
                 physical_state=pctx.updated_phys,
                 action_str=act_text,
@@ -1802,26 +1916,58 @@ def _resolve_active_intimacy_turn(
                 partner_contacts=partner_contacts,
                 sub_intent=act_sub_intent or None,
                 action_check_margin=_int_check_margin,
+                action_succeeded=action_succeeded,
+                check_tier=_int_check_tier,
+                solo_mode=_solo_mode_fb,
                 has_bystanders=_red_has_bystanders,
+                scene_position=str(pctx.updated_phys.get("scene_position") or ""),
+                choice_pref_ids=_fallback_pref_ids,
+                is_round_two=(act_sub_intent == "round_two"),
+                is_abrupt_exit=False,
             )
 
         if excitement_res:
             pctx.outcome["intimate_update"] = excitement_res
             if has_flow and excitement_res.get("stage"):
                 res_st = normalize_stage_code(excitement_res["stage"], default=flow_stage)
-                if STAGE_ORDER.get(res_st, 0) > STAGE_ORDER.get(flow_stage, 0):
+                res_act_pi = str(excitement_res.get("act_type") or "").strip().lower()
+                is_explicit_switch_pi = res_act_pi not in ("", "none", "foreplay_nongenital")
+                if res_st != flow_stage and (is_explicit_switch_pi or STAGE_ORDER.get(res_st, 0) > STAGE_ORDER.get(flow_stage, 0)):
                     pctx.updated_phys["intimacy_flow"] = transition_intimacy_stage(
                         pctx.updated_phys["intimacy_flow"],
                         res_st,
-                        reason="custom_action",
+                        reason="custom_action" if not is_explicit_switch_pi else "",
                     )
                     flow_stage = pctx.updated_phys["intimacy_flow"]["stage"]
                     in_s1_s2_warmup = bool(flow_stage in ("S1", "S2") and not is_genital_act)
-            if excitement_res.get("turn_off_terminated"):
-                pctx.updated_phys["intimate_contact"] = "none"
-                if isinstance(pctx.updated_phys.get("excitement"), dict):
-                    pctx.updated_phys["excitement"]["active"] = False
-                    pctx.updated_phys["excitement"]["last_act"] = "none"
+            _ref_aff_map = excitement_res.get("refusal_affinity_deltas")
+            if isinstance(_ref_aff_map, dict) and _ref_aff_map and pctx.session_id:
+                from mechanics.intimacy.desire_room.lifecycle import is_session_in_desire_room as _is_dr_ref
+                if not _is_dr_ref(sess_dict):
+                    _ref_contacts_low = {
+                        str(c.get("name") or "").strip().lower(): c
+                        for c in (partner_contacts or [])
+                        if isinstance(c, dict) and c.get("name")
+                    }
+                    for _rn_aff, _r_delta in _ref_aff_map.items():
+                        if _r_delta:
+                            _rc_match = _ref_contacts_low.get(str(_rn_aff or "").strip().lower())
+                            _rn_id = str((_rc_match or {}).get("npc_id") or _rn_aff)
+                            try:
+                                db.update_relationship_score(
+                                    pctx.session_id,
+                                    _rn_id,
+                                    int(_r_delta),
+                                    character_id=pctx.first_char_id,
+                                )
+                                pctx.outcome.setdefault("social_feedback_pills", []).append({
+                                    "type": "affinity",
+                                    "npc": str(_rn_aff),
+                                    "delta": int(_r_delta),
+                                    "label": f"{_rn_aff}: uncomfortable ({int(_r_delta)})",
+                                })
+                            except Exception:
+                                pass
             _record_intimacy_dossier_discoveries(pctx, sess_dict, excitement_res, partner_contacts, partner_contact)
             if (
                 excitement_res.get("act_type") not in ("", "none", "foreplay_nongenital", None)

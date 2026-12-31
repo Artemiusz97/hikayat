@@ -405,7 +405,7 @@ const PhoneShopApp = ({
         <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           <div className="relative flex-1 min-w-[140px]">
             <Search
-              size={12}
+              size={13}
               aria-hidden="true"
               className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
             />
@@ -415,7 +415,7 @@ const PhoneShopApp = ({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t('phone.shop.search_placeholder', 'Search catalog...')}
               aria-label={t('phone.shop.search_placeholder', 'Search catalog...')}
-              className="w-full pl-7 pr-2.5 py-1 rounded-lg bg-neutral-900/75 border border-neutral-700/70 text-[11px] text-gray-100 placeholder:text-gray-400 focus:outline-none focus:border-fantasy-accent/60"
+              className="hk-search-input"
             />
           </div>
           <select

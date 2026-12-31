@@ -4,6 +4,7 @@ import { Heart, Shield, Sparkles, UserCheck, UserMinus, Zap } from 'lucide-react
 import { apiCall } from '../../../api/client';
 import { isAnomalousScenarioKey } from '../../../utils/session';
 import { StatusEffectBadge } from './CharacterSheet';
+import AnomalousTagBadge from '../../Common/AnomalousTagBadge';
 
 const MiniBar = ({ label, current, max, color, icon: Icon }) => {
   const safeCurrent = Math.max(0, current || 0);
@@ -42,8 +43,17 @@ const CompanionCard = ({ member, onDismiss, dismissing, isAnomalousScenario = fa
   const agentTier = member.agent_tier || null;
   const hp = member.hp !== undefined ? member.hp : member.max_hp || 20;
   const maxHp = member.max_hp || 20;
-  const mp = member.mp !== undefined ? member.mp : member.max_mp || 10;
-  const maxMp = member.max_mp || 10;
+  const hasMaxMp = member.max_mp !== undefined && member.max_mp !== null;
+  const maxMp = hasMaxMp
+    ? Math.max(0, Number(member.max_mp))
+    : isAnomalousScenario && isCivilian
+      ? 0
+      : 10;
+  const mp =
+    member.mp !== undefined && member.mp !== null
+      ? Math.max(0, Number(member.mp))
+      : maxMp;
+  const showMpBar = maxMp > 0 && !(isAnomalousScenario && isCivilian);
 
   let statusList = [];
   if (Array.isArray(member.status_effects)) {
@@ -79,30 +89,13 @@ const CompanionCard = ({ member, onDismiss, dismissing, isAnomalousScenario = fa
                 {t('party.npc_badge', 'Ally')}
               </span>
               {isSpecialAgent && (
-                <span className="hk-chip text-[11px] bg-cyan-950/70 text-cyan-200">
-                  {agentTier
-                    ? t('contacts.special_agent_tier_badge', {
-                        tier: agentTier,
-                        defaultValue: `Agent · ${agentTier}`,
-                      })
-                    : t('contacts.special_agent_badge', 'Special Agent')}
-                </span>
+                <AnomalousTagBadge tag="special_agent" tier={agentTier} t={t} />
               )}
               {isFolkloreLocal && (
-                <span className="hk-chip text-[11px] bg-purple-950/70 text-purple-200">
-                  {t('contacts.folklore_local_badge', 'Folklore Native')}
-                </span>
+                <AnomalousTagBadge tag="folklore_local" t={t} />
               )}
               {showUnawakenedPenalty && (
-                <span
-                  data-testid="civilian-unawakened-penalty-badge"
-                  className="hk-chip text-[11px] bg-amber-950/70 text-amber-200"
-                >
-                  {t(
-                    'codex.unawakened_penalty_badge',
-                    'Unawakened (Mundane vs. Anomaly: -50% DMG · Cannot harm Incorporeal)'
-                  )}
-                </span>
+                <AnomalousTagBadge tag="civilian" t={t} />
               )}
             </div>
             <div className="text-xs text-gray-300 leading-snug flex flex-wrap items-center gap-1">
@@ -136,13 +129,15 @@ const CompanionCard = ({ member, onDismiss, dismissing, isAnomalousScenario = fa
           icon={Heart}
           color={{ text: 'text-rose-300', bg: 'bg-rose-500' }}
         />
-        <MiniBar
-          label="MP"
-          current={mp}
-          max={maxMp}
-          icon={Zap}
-          color={{ text: 'text-sky-300', bg: 'bg-sky-500' }}
-        />
+        {showMpBar && (
+          <MiniBar
+            label="MP"
+            current={mp}
+            max={maxMp}
+            icon={Zap}
+            color={{ text: 'text-sky-300', bg: 'bg-sky-500' }}
+          />
+        )}
       </div>
 
       {statusList.length > 0 && (

@@ -21,6 +21,7 @@ const ScenarioBackdrop = ({ session = null, isMenu = false, activeTheme = null }
     ambientSceneBackdrop,
     backdropMode,
     illustratedBackdrops,
+    reducedEffects,
     weatherAmbientParticles,
   } = useUiPreferences();
 
@@ -162,7 +163,7 @@ const ScenarioBackdrop = ({ session = null, isMenu = false, activeTheme = null }
             exit={{ opacity: 0 }}
             transition={{ duration: 0.75, ease: CROSSFADE_EASE }}
             onError={() => markFailed(sceneImageUrl)}
-            className="absolute inset-0 w-full h-full object-cover scale-105 blur-[12px]"
+            className={`absolute inset-0 w-full h-full object-cover scale-105 ${reducedEffects ? '' : 'blur-[12px]'}`}
           />
         )}
       </AnimatePresence>
@@ -174,7 +175,7 @@ const ScenarioBackdrop = ({ session = null, isMenu = false, activeTheme = null }
         />
       )}
 
-      {!isMenu && weatherAmbientParticles && (
+      {!isMenu && !reducedEffects && weatherAmbientParticles && (
         <WeatherParticlesOverlay session={session} enabled={weatherAmbientParticles} />
       )}
 

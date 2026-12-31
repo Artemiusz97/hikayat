@@ -77,6 +77,54 @@ _ACTIVITY_LOCALES: dict[str, dict[str, str]] = {
     "telltale_micro_telltale": {"en": "Rehearsed Guarded Habit", "pl": "Wyuczony ostrożny odruch", "ms": "Tabiat Berhati-Hati", "de": "Einstudierte Wachsamkeit", "zh": "刻意收敛的小动作"},
 }
 
+ACTIVITY_DEFAULT_POSTURES: dict[str, str] = {
+    "studying": "Seated at desk",
+    "taking_notes": "Seated at desk",
+    "lecturing": "Standing at podium",
+    "grading": "Seated at desk",
+    "reading": "Seated comfortably",
+    "researching": "Leaning over table",
+    "sparring": "Athletic stance",
+    "stretching": "Standing",
+    "sketching": "Seated",
+    "rehearsing": "Standing",
+    "eating": "Seated at table",
+    "coffee_break": "Seated relaxed",
+    "browsing_phone": "Leaning relaxed",
+    "gazing_out": "Leaning on railing",
+    "tending_patients": "Standing alert",
+    "patrolling": "Standing alert",
+    "tending_bar": "Standing behind counter",
+    "tending_stall": "Standing behind stall",
+    "praying": "Kneeling",
+    "brewing": "Standing at bench",
+    "hacking": "Seated at terminal",
+    "monitoring": "Standing at console",
+    "tinkering": "Leaning over workbench",
+    "cooking": "Standing at counter",
+    "resting": "Seated relaxed",
+    "hanging_out": "Standing relaxed",
+    "chatting": "Standing relaxed",
+    "talking": "Facing you",
+    "packing_up": "Standing",
+    "waiting_for_you": "Standing",
+    "checking_time": "Standing",
+    "bracing_for_threat": "Defensive stance",
+    "taking_cover": "Crouching in cover",
+    "scanning_anomaly": "Standing alert",
+    "on_high_alert": "Alert stance",
+    "coordinating": "Standing",
+    "keeping_watch": "Standing alert",
+    "investigating": "Crouching close",
+    "commuting": "Standing",
+}
+
+
+def get_default_posture_for_activity(activity_key: str) -> str:
+    """Return a clean default posture label matching an NPC's venue-aware activity tag."""
+    return ACTIVITY_DEFAULT_POSTURES.get(str(activity_key or "").strip().lower(), "Standing")
+
+
 _DEEP_FOCUS_KEYS = frozenset({
     "studying", "taking_notes", "lecturing", "grading", "reading",
     "researching", "sparring", "sketching", "rehearsing",

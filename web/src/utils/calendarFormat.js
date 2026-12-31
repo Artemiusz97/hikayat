@@ -2066,7 +2066,7 @@ export const resolveWeatherComfortState = (session, character = null) => {
   const festivalAttireActive =
     raw.festival_attire_active != null
       ? Boolean(raw.festival_attire_active)
-      : Number(raw.festival_cha_bonus || 0) > 0;
+      : Number(raw.festival_impression_bonus || raw.festival_cha_bonus || 0) > 0;
   const umbrellaSharedWith = String(
     raw.umbrella_shared_with ||
       (raw.duo_umbrella?.shared

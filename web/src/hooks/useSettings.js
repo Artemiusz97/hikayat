@@ -5,6 +5,7 @@ import i18n from '../i18n';
 const VALID_STYLES = new Set(['normal', 'vivid', 'noir', 'witty', 'shakespearean', 'brainrot']);
 const VALID_PACINGS = new Set(['concise', 'adaptive', 'novelistic']);
 const VALID_DIALOGUES = new Set(['off', 'natural', 'rich', 'script']);
+const VALID_PROTAGONIST_VOICES = new Set(['silent', 'balanced', 'voiced']);
 
 const STYLE_ALIASES = {
   standard: 'normal',
@@ -25,6 +26,17 @@ const DIALOGUE_ALIASES = {
   default: 'natural',
   concise: 'natural',
   atmospheric: 'natural',
+};
+
+const PROTAGONIST_VOICE_ALIASES = {
+  mute: 'silent',
+  quiet: 'silent',
+  default: 'balanced',
+  standard: 'balanced',
+  natural: 'balanced',
+  expressive: 'voiced',
+  speaking: 'voiced',
+  talkative: 'voiced',
 };
 
 export function normalizeNarrationSettings(raw) {
@@ -55,11 +67,16 @@ export function normalizeNarrationSettings(raw) {
   const mappedDialogue = DIALOGUE_ALIASES[rawDialogue] || rawDialogue;
   const dialogue_mode = VALID_DIALOGUES.has(mappedDialogue) ? mappedDialogue : 'natural';
 
+  const rawVoice = String(src.protagonist_voice ?? 'balanced').trim().toLowerCase();
+  const mappedVoice = PROTAGONIST_VOICE_ALIASES[rawVoice] || rawVoice;
+  const protagonist_voice = VALID_PROTAGONIST_VOICES.has(mappedVoice) ? mappedVoice : 'balanced';
+
   return {
     ...src,
     verbosity,
     narrative_pacing,
     dialogue_mode,
+    protagonist_voice,
   };
 }
 
@@ -69,6 +86,7 @@ export const useSettings = (userId) => {
     verbosity: 'normal',
     narrative_pacing: 'adaptive',
     dialogue_mode: 'natural',
+    protagonist_voice: 'balanced',
     show_percentages: 1,
     show_enemy_hp: 1,
     show_enemy_intent: 1,

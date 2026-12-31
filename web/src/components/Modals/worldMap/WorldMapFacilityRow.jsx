@@ -41,6 +41,7 @@ const getFacilityFeatureIcons = (place, nonDefaultAccess) => {
     if (place?.has_merchant_shop || rawBadges.includes('🛍️')) push('shop');
     if (place?.is_transit_hub || rawBadges.includes('🚀')) push('transit');
     if (rawBadges.includes('🏠')) push('home');
+    if (place?.is_patron_dwelling) push('patron');
     if (place?.is_discreet) push('discreet');
     if (place?.is_private) push('private');
   }

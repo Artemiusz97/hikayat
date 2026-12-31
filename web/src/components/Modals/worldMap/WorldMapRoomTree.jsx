@@ -40,6 +40,7 @@ const getRoomFeatureIcons = (node, nonDefaultAccess) => {
     if (node?.has_bounty_board) push('board');
     if (node?.has_merchant_shop) push('shop');
     if (node?.is_transit_hub) push('transit');
+    if (node?.is_patron_dwelling) push('patron');
     if (node?.space_role === 'unit' || node?.space_role === 'wing') push('unit');
     if (node?.space_role === 'alcove') push('alcove');
     if (node?.is_private) push('private');

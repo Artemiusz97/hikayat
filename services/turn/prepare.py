@@ -8,6 +8,7 @@ import time
 import db
 from db import adb
 import game_engine
+import llm_client
 import localization
 from content import scenario_data
 from mechanics.characters.rosters.origin_mode import is_child_player_profile
@@ -1514,8 +1515,139 @@ async def _reconcile_client_direct_choice(
         for _it_k in ("item_id", "item_name", "item", "item_consumed"):
             cleaned.pop(_it_k, None)
 
-    # 6. Verified Non-Combat Wait/Rest or Present-NPC Dialogue Initiation
+    # 5b. Entity Contract Turn Intents (`pact_commune`, `pact_seal`, `pact_deepen`, `pact_sever`, `pact_haggle`, `pact_deaths_door`)
     raw_intent = str(cleaned.get("intent") or req_intent or "").strip().lower()
+    if raw_intent in (
+        "pact_commune", "pact_seal", "pact_deepen", "pact_sever", "pact_haggle", "pact_deaths_door",
+    ):
+        pact_pid = str(cleaned.get("patron_id") or raw_dc.get("patron_id") or "").strip()
+        if pact_pid:
+            from mechanics.magic.pacts import is_patron_entity_actor as _is_pat_actor_dc
+
+            _sess_dc = session if isinstance(session, dict) else {}
+            _present_pids = {
+                str(n.get("patron_id") or "").strip()
+                for n in (_sess_dc.get("current_npcs") or ())
+                if isinstance(n, dict) and _is_pat_actor_dc(n)
+            }
+            _ast_dc = _sess_dc.get("_active_astral_patron")
+            if isinstance(_ast_dc, dict) and _ast_dc.get("patron_id"):
+                _present_pids.add(str(_ast_dc["patron_id"]).strip())
+            _pact_channel_dc = str(cleaned.get("pact_channel") or raw_dc.get("pact_channel") or "patron").strip().lower()
+            _loc_corpus_dc = " ".join(
+                str(_sess_dc.get(k) or "") for k in ("current_node_id", "current_location", "location", "focal_point")
+            ).strip().lower()
+            _at_shrine_clinic_dc = any(
+                k in _loc_corpus_dc
+                for k in ("shrine", "temple", "pagoda", "sanctuary", "clinic", "hospital", "infirmary", "medical", "containment", "altar")
+            )
+            _cur_hp_dc = int(char.get("hp") or 0)
+            _max_hp_dc = max(1, int(char.get("max_hp") or 100))
+
+            _pact_eligible = False
+            if raw_intent in ("pact_seal", "pact_haggle", "pact_deepen"):
+                _pact_eligible = (not active_enemies) and (pact_pid in _present_pids)
+            elif raw_intent == "pact_sever":
+                _pact_eligible = (not active_enemies) and (
+                    _at_shrine_clinic_dc if _pact_channel_dc == "shrine_clinic" else (pact_pid in _present_pids)
+                )
+            elif raw_intent == "pact_deaths_door":
+                _pact_eligible = bool(active_enemies) and (0 < _cur_hp_dc <= max(1, int(_max_hp_dc * 0.20)))
+            elif raw_intent == "pact_commune":
+                _pact_eligible = not active_enemies
+
+            if _pact_eligible:
+                cleaned["intent"] = raw_intent
+                cleaned["patron_id"] = pact_pid
+                if raw_dc.get("payment_mode") or cleaned.get("payment_mode"):
+                    cleaned["payment_mode"] = str(cleaned.get("payment_mode") or raw_dc.get("payment_mode") or "auto").strip().lower()
+                if raw_dc.get("pact_tier") or cleaned.get("pact_tier"):
+                    cleaned["pact_tier"] = max(1, min(3, _safe_int(cleaned.get("pact_tier") or raw_dc.get("pact_tier"), 1)))
+                if raw_dc.get("pact_channel") or cleaned.get("pact_channel"):
+                    cleaned["pact_channel"] = _pact_channel_dc
+                cleaned["mp_cost"] = 0
+                if raw_intent == "pact_commune":
+                    cleaned["skip_minutes"] = max(15, _safe_int(cleaned.get("skip_minutes"), 15))
+                if raw_intent == "pact_haggle":
+                    _h_syn = "CHA"
+                    try:
+                        from mechanics.magic.pacts import get_patron_by_id as _get_pat_h
+                        _h_pat = _get_pat_h(
+                            pact_pid,
+                            scenario_or_key=str(_sess_dc.get("scenario") or char.get("scenario") or ""),
+                            contained_records=list(_sess_dc.get("contained_anomalies_log") or []),
+                        )
+                        if isinstance(_h_pat, dict):
+                            _cand_syn = str(_h_pat.get("synergy_stat") or "CHA").strip().upper()
+                            if _cand_syn in db.STAT_COLUMN:
+                                _h_syn = _cand_syn
+                    except (NameError, UnboundLocalError, ImportError):
+                        raise
+                    except Exception:
+                        _h_syn = "CHA"
+                    _raw_h_stat = str(raw_dc.get("stat") or "").strip().upper()
+                    h_stat = _raw_h_stat if _raw_h_stat in (_h_syn, "CHA") else _h_syn
+                    cleaned["stat"] = h_stat
+                    cleaned["requirement"] = max(5, min(10, _safe_int(raw_dc.get("requirement"), 6)))
+                else:
+                    cleaned["stat"] = "NONE"
+                    cleaned["requirement"] = 0
+                cleaned["label"] = raw_lbl or raw_intent.replace("_", " ").title()
+                return cleaned
+            for _pk_strip in ("intent", "patron_id", "payment_mode", "pact_tier", "pact_channel"):
+                cleaned.pop(_pk_strip, None)
+
+    # 5c. Freeform dialogue targeting a present Patron NPC (bargain/seal/sever/commune + provocation guard)
+    if not active_enemies and isinstance(session, dict) and raw_lbl:
+        try:
+            from mechanics.magic.pacts import (
+                classify_freeform_patron_intent,
+                is_patron_entity_actor,
+            )
+            _pat_npcs_now = [
+                n for n in (session.get("current_npcs") or ())
+                if isinstance(n, dict) and is_patron_entity_actor(n)
+            ]
+            if _pat_npcs_now:
+                _cls_pat = classify_freeform_patron_intent(raw_lbl, _pat_npcs_now)
+                if _cls_pat is not None:
+                    _p_int, _p_id = _cls_pat
+                    cleaned["intent"] = _p_int
+                    cleaned["patron_id"] = _p_id
+                    cleaned["mp_cost"] = 0
+                    if _p_int == "pact_commune":
+                        cleaned["skip_minutes"] = 15
+                    if _p_int == "pact_haggle":
+                        _syn = str(_pat_npcs_now[0].get("synergy_stat") or "CHA").upper()
+                        cleaned["stat"] = _syn if _syn in db.STAT_COLUMN else "CHA"
+                        cleaned["requirement"] = 6
+                    else:
+                        cleaned["stat"] = "NONE"
+                        cleaned["requirement"] = 0
+                    cleaned["label"] = raw_lbl
+                    return cleaned
+                if re.search(r"\b(attack|strike|slash|shoot|stab|kill|hit|punch|assault|ambush)\b", raw_lbl, re.IGNORECASE):
+                    _t_pn = _pat_npcs_now[0]
+                    if _t_pn.get("is_containment_chamber"):
+                        cleaned["intent"] = "pact_ward_glass_blocked"
+                        cleaned["patron_id"] = str(_t_pn.get("patron_id") or "")
+                        cleaned["stat"] = "NONE"
+                        cleaned["requirement"] = 0
+                        cleaned["mp_cost"] = 0
+                        cleaned["_patron_ward_glass_blocked"] = True
+                        return cleaned
+                    cleaned["intent"] = "pact_provoke_wild"
+                    cleaned["patron_id"] = str(_t_pn.get("patron_id") or "")
+                    cleaned["stat"] = "NONE"
+                    cleaned["requirement"] = 0
+                    cleaned["mp_cost"] = 0
+                    return cleaned
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+
+    # 6. Verified Non-Combat Wait/Rest or Present-NPC Dialogue Initiation
     if not active_enemies and raw_intent in ("wait_time", "rest_sleep"):
         if _is_safe_wait_rest_label(raw_lbl):
             cleaned["stat"] = "NONE"
@@ -2185,6 +2317,19 @@ async def prepare_and_roll_action(
 
     if direct_choice is None and choice_index is None and not custom_text and req_spell_id:
         direct_choice = {"spell_id": req_spell_id}
+    if (
+        direct_choice is None
+        and choice_index is None
+        and not custom_text
+        and isinstance(raw_pick.get("action"), dict)
+    ):
+        _act_nested_p = raw_pick["action"]
+        if (
+            str(_act_nested_p.get("intent") or "").strip().lower()
+            in ("pact_commune", "pact_seal", "pact_deepen", "pact_sever", "pact_haggle", "pact_deaths_door")
+            and _act_nested_p.get("patron_id")
+        ):
+            direct_choice = dict(_act_nested_p)
     if isinstance(direct_choice, dict) and direct_choice:
         _merged_dc = dict(direct_choice)
         if req_spell_id and not _merged_dc.get("spell_id"):
@@ -2731,9 +2876,56 @@ async def prepare_and_roll_action(
         else:
             if inventory is None:
                 inventory = await adb(db.get_inventory, user_id)
+            _matched_patron_free = None
+            if isinstance(session, dict) and not game_engine.get_active_enemies(session):
+                try:
+                    from mechanics.magic.pacts import (
+                        classify_freeform_patron_intent as _cls_free_pat_cust,
+                        is_entity_contracts_scenario as _is_ec_cust,
+                        is_patron_entity_actor as _is_pat_cust,
+                    )
+                    if _is_ec_cust(session.get("scenario", "")):
+                        _pat_npcs_cust = [
+                            n for n in (session.get("current_npcs") or ())
+                            if isinstance(n, dict) and _is_pat_cust(n)
+                        ]
+                        if _pat_npcs_cust:
+                            _cls_p_cust = _cls_free_pat_cust(custom_text, _pat_npcs_cust)
+                            if _cls_p_cust is not None:
+                                _p_int_c, _p_id_c = _cls_p_cust
+                                _syn_c = str(_pat_npcs_cust[0].get("synergy_stat") or "CHA").strip().upper()
+                                _matched_patron_free = {
+                                    "fast_path": True,
+                                    "intent": _p_int_c,
+                                    "patron_id": _p_id_c,
+                                    "mp_cost": 0,
+                                    "stat": (_syn_c if _syn_c in db.STAT_COLUMN else "CHA") if _p_int_c == "pact_haggle" else "NONE",
+                                    "requirement": 6 if _p_int_c == "pact_haggle" else 0,
+                                    "label": custom_text,
+                                    "text": custom_text,
+                                }
+                                if _p_int_c == "pact_commune":
+                                    _matched_patron_free["skip_minutes"] = 15
+                            elif re.search(r"\b(attack|strike|slash|shoot|stab|kill|hit|punch|assault|ambush)\b", custom_text, re.IGNORECASE):
+                                _t_pn_c = _pat_npcs_cust[0]
+                                _matched_patron_free = {
+                                    "fast_path": True,
+                                    "intent": "pact_ward_glass_blocked" if _t_pn_c.get("is_containment_chamber") else "pact_provoke_wild",
+                                    "patron_id": str(_t_pn_c.get("patron_id") or ""),
+                                    "stat": "NONE",
+                                    "requirement": 0,
+                                    "mp_cost": 0,
+                                    "label": custom_text,
+                                    "text": custom_text,
+                                }
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    _matched_patron_free = None
             _matched_site_free = None
             if (
-                isinstance(session, dict)
+                _matched_patron_free is None
+                and isinstance(session, dict)
                 and session.get("id")
                 and scenario_data.is_anomalous_incursions_scenario(session.get("scenario", ""))
                 and not game_engine.get_active_enemies(session)
@@ -2754,12 +2946,16 @@ async def prepare_and_roll_action(
                     )
                 except Exception:
                     _matched_site_free = None
-            if _matched_site_free:
+            if _matched_patron_free:
+                classification = dict(_matched_patron_free)
+                chosen = dict(_matched_patron_free)
+            elif _matched_site_free:
                 classification = dict(_matched_site_free)
                 chosen = dict(_matched_site_free)
             else:
                 _t_cls_custom = time.perf_counter()
-                classification = await game_engine.classify_custom_action(session, char, inventory, custom_text)
+                with llm_client.bind_llm_session(session_id):
+                    classification = await game_engine.classify_custom_action(session, char, inventory, custom_text)
                 _prep_classify_ms += (time.perf_counter() - _t_cls_custom) * 1000.0
                 if not isinstance(classification, dict):
                     classification = dict(classification) if hasattr(classification, "items") else {}
@@ -3294,6 +3490,7 @@ async def prepare_and_roll_action(
         "intercourse", "oral_give", "oral_receive", "oral_mutual",
         "manual_give", "manual_receive", "manual_mutual",
         "anal_give", "anal_receive", "anal_mutual", "foreplay",
+        "self_pleasure_player", "self_pleasure_partner", "self_pleasure_mutual",
     })
     _phys_bid_ctx: Dict[str, Any] = {}
     if isinstance(session, dict) and isinstance(session.get("physical_state"), dict):
@@ -3989,6 +4186,7 @@ async def prepare_and_roll_action(
             _soc_bundle_err,
         ) = await adb(_load_social_target_bundle)
 
+    _romantic_body_pref_dc_mod = 0
     if _should_fetch_contacts:
         _pl_app = char.get("appearance") or {}
         if isinstance(_pl_app, str):
@@ -4045,6 +4243,7 @@ async def prepare_and_roll_action(
                                     "intercourse", "oral_give", "oral_receive", "oral_mutual",
                                     "manual_give", "manual_receive", "manual_mutual",
                                     "anal_give", "anal_receive", "anal_mutual", "foreplay",
+                                    "self_pleasure_player", "self_pleasure_partner", "self_pleasure_mutual",
                                 )
                                 or any(
                                     k in label_text.lower()
@@ -4112,6 +4311,44 @@ async def prepare_and_roll_action(
                                         _p_sat_prep = str(_sv_p or "").strip().lower()
                                         break
 
+                            _phys_flow_prep = _phys_s.get("intimacy_flow") if isinstance(_phys_s, dict) else None
+                            _ref_dislikes_map = (
+                                (_phys_flow_prep.get("refused_dislikes") or {})
+                                if isinstance(_phys_flow_prep, dict)
+                                else {}
+                            )
+                            _dp_ref_counts = (
+                                _ref_dislikes_map.get(str(dp_name or "").strip().lower())
+                                if isinstance(_ref_dislikes_map, dict)
+                                else None
+                            )
+                            _repeat_ref_cnt = 0
+                            if isinstance(_dp_ref_counts, dict):
+                                from mechanics.intimacy.preferences import evaluate_turn_preferences as _eval_ref_prep
+                                _ev_ref_prep = _eval_ref_prep(
+                                    app_rec,
+                                    action_text=label_text,
+                                    scene_position=str((_phys_s or {}).get("scene_position") or ""),
+                                    sub_intent=_eff_sub_prep,
+                                    has_bystanders=(_has_bystanders if (_is_active_int or _is_genital_or_s3_act) else False),
+                                    player_is_bloodied=_player_bloodied,
+                                    intent_category=("affection_touch" if (_is_s1_s2_warmup_only and act_cat == "intimate_act") else act_cat),
+                                    is_active_intimacy=_is_active_int,
+                                    choice_pref_ids=(chosen.get("pref_ids") or chosen.get("choice_pref_ids")),
+                                    status_effects=char.get("status_effects"),
+                                    is_round_two=(_eff_sub_prep == "round_two"),
+                                )
+                                for _d_id_ref in (_ev_ref_prep.get("matched_dislike_ids") or ()):
+                                    _repeat_ref_cnt = max(_repeat_ref_cnt, int(_dp_ref_counts.get(_d_id_ref, 0) or 0))
+                                if _ev_ref_prep.get("custom_turn_off_hits"):
+                                    for _ct_ref in _ev_ref_prep["custom_turn_off_hits"]:
+                                        _repeat_ref_cnt = max(_repeat_ref_cnt, int(_dp_ref_counts.get(str(_ct_ref).lower(), 0) or 0))
+
+                            _dp_aroused_stacks = (
+                                len(_dp_exc.get("aroused_sources"))
+                                if isinstance(_dp_exc, dict) and isinstance(_dp_exc.get("aroused_sources"), list)
+                                else int((_dp_exc or {}).get("aroused_stacks") or 0)
+                            )
                             req_val += calculate_intimate_action_dc_modifier(
                                 label_text,
                                 app_rec,
@@ -4128,15 +4365,23 @@ async def prepare_and_roll_action(
                                 is_hostile=_c_is_hostile,
                                 in_desire_room=_is_dr_prep(session),
                                 partner_satisfaction=_p_sat_prep,
+                                scene_position=str((_phys_s or {}).get("scene_position") or ""),
+                                choice_pref_ids=(chosen.get("pref_ids") or chosen.get("choice_pref_ids")),
+                                status_effects=char.get("status_effects"),
+                                is_round_two=(_eff_sub_prep == "round_two"),
+                                repeat_refusal_count=_repeat_ref_cnt,
+                                partner_aroused_stacks=_dp_aroused_stacks,
                             )
                         from content.scenario_data import is_nsfw_scenario as _is_nsfw_prep
                         if _is_nsfw_prep(str(session.get("scenario") or "fantasy")) and (is_romantic_attempt or _is_active_int if stat not in ("NONE", "FREE", "ITEM") else is_romantic_attempt):
                             from mechanics.intimacy import (
                                 get_erotic_openness_label,
-                                match_act_preferences,
-                                match_desires_and_kinks,
                                 match_sensitive_spots,
                                 normalize_openness_tier,
+                            )
+                            from mechanics.intimacy.preferences import (
+                                INTIMATE_PREFERENCE_CATALOG,
+                                evaluate_turn_preferences,
                             )
                             _prep_recs = []
                             _raw_op_prep = app_rec.get("erotic_openness") or app_rec.get("openness")
@@ -4151,14 +4396,32 @@ async def prepare_and_roll_action(
                                 _spc = re.sub(r'\([^)]*\)', '', _sp).strip()
                                 if _spc:
                                     _prep_recs.append({"fact_category": "sensitive_spot", "fact_key": f"sensitive_spot:{_spc.lower()}", "fact_value": _spc})
-                            _pd_list, _pk_list = match_desires_and_kinks(label_text, app_rec.get("desires_and_kinks") or app_rec.get("turn_ons"), app_rec.get("fetishes"))
-                            for _pd in _pd_list[:1]:
-                                _prep_recs.append({"fact_category": "desire", "fact_key": f"desire:{_pd.lower()}", "fact_value": _pd})
-                            for _pk in _pk_list[:1]:
-                                _prep_recs.append({"fact_category": "kink", "fact_key": f"kink:{_pk.lower()}", "fact_value": _pk})
-                            _plk, _pdk = match_act_preferences(label_text, app_rec.get("act_likes"), app_rec.get("act_dislikes"), sub_intent=str(chosen.get("sub_intent") or ""))
-                            for _pa in (_plk + _pdk)[:1]:
-                                _prep_recs.append({"fact_category": "act_pref", "fact_key": f"act_pref:{_pa.lower()}", "fact_value": _pa})
+                            _phys_s_disc = (session.get("physical_state") if isinstance(session.get("physical_state"), dict) else {})
+                            _eff_sub_disc = str(chosen.get("sub_intent") or (classification.get("sub_intent") if is_custom else "") or "").strip()
+                            _ev_prep = evaluate_turn_preferences(
+                                app_rec,
+                                action_text=label_text,
+                                scene_position=str(_phys_s_disc.get("scene_position") or ""),
+                                sub_intent=_eff_sub_disc,
+                                status_effects=char.get("status_effects"),
+                                is_round_two=(_eff_sub_disc == "round_two"),
+                                choice_pref_ids=(chosen.get("pref_ids") or chosen.get("choice_pref_ids")),
+                            )
+                            for _pd_id in (_ev_prep.get("matched_touch_pacing_ids") or [])[:1]:
+                                _pd_sp = INTIMATE_PREFERENCE_CATALOG.get(_pd_id)
+                                if _pd_sp:
+                                    _prep_recs.append({"fact_category": "desire", "fact_key": f"desire:{_pd_id}", "fact_value": _pd_sp.name})
+                            for _cl_hit in (_ev_prep.get("custom_like_hits") or [])[:1]:
+                                if not (_ev_prep.get("matched_touch_pacing_ids")):
+                                    _prep_recs.append({"fact_category": "desire", "fact_key": f"desire:{_cl_hit.lower()}", "fact_value": _cl_hit})
+                            for _pk_id in (_ev_prep.get("matched_kink_ids") or [])[:1]:
+                                _pk_sp = INTIMATE_PREFERENCE_CATALOG.get(_pk_id)
+                                if _pk_sp:
+                                    _prep_recs.append({"fact_category": "kink", "fact_key": f"kink:{_pk_id}", "fact_value": _pk_sp.name})
+                            for _pa_id in (list(_ev_prep.get("matched_act_like_ids") or []) + list(_ev_prep.get("matched_dislike_ids") or []))[:1]:
+                                _pa_sp = INTIMATE_PREFERENCE_CATALOG.get(_pa_id)
+                                if _pa_sp:
+                                    _prep_recs.append({"fact_category": "act_pref", "fact_key": f"act_pref:{_pa_id}", "fact_value": _pa_sp.name})
                             if _prep_recs:
                                 deferred_dossier_discoveries.append({
                                     "npc_name": dp_name,
@@ -4167,7 +4430,8 @@ async def prepare_and_roll_action(
                                     "discovery_source": "intimacy",
                                 })
                         if is_romantic_attempt:
-                            from mechanics.intimacy import evaluate_height_preference
+                            from mechanics.intimacy import evaluate_height_preference, evaluate_physique_preference
+                            _npc_traits_bp = c_rec.get("unlocked_traits") or c_rec.get("traits")
                             _h_eval = evaluate_height_preference(
                                 _pl_app_dict,
                                 app_rec,
@@ -4175,18 +4439,43 @@ async def prepare_and_roll_action(
                                 npc_race=str(c_rec.get("race") or ""),
                                 npc_name=dp_name,
                                 player_race=str(char.get("race") or ""),
+                                npc_traits=_npc_traits_bp,
+                            )
+                            _pl_phys_app = dict(_pl_app_dict) if isinstance(_pl_app_dict, dict) else {}
+                            if char.get("physique") and not _pl_phys_app.get("physique"):
+                                _pl_phys_app["physique"] = char.get("physique")
+                            _p_eval = evaluate_physique_preference(
+                                _pl_phys_app,
+                                app_rec,
+                                npc_gender=str(c_rec.get("gender") or ""),
+                                npc_race=str(c_rec.get("race") or ""),
+                                npc_name=dp_name,
+                                player_race=str(char.get("race") or ""),
+                                npc_traits=_npc_traits_bp,
                             )
                             if stat not in ("NONE", "FREE", "ITEM"):
-                                req_val += int(_h_eval.get("dc_mod") or 0)
+                                _bp_dc_step = int(_h_eval.get("dc_mod") or 0) + int(_p_eval.get("dc_mod") or 0)
+                                req_val += _bp_dc_step
+                                _romantic_body_pref_dc_mod += _bp_dc_step
+                            _bp_disc_recs = []
                             _h_tp = _h_eval.get("triggered_pref")
                             if isinstance(_h_tp, dict) and _h_tp.get("fact_key"):
+                                _bp_disc_recs.append({
+                                    "fact_category": "body_pref",
+                                    "fact_key": _h_tp["fact_key"],
+                                    "fact_value": _h_tp["fact_value"],
+                                })
+                            _p_tp = _p_eval.get("triggered_pref")
+                            if isinstance(_p_tp, dict) and _p_tp.get("fact_key"):
+                                _bp_disc_recs.append({
+                                    "fact_category": "body_pref",
+                                    "fact_key": _p_tp["fact_key"],
+                                    "fact_value": _p_tp["fact_value"],
+                                })
+                            if _bp_disc_recs:
                                 deferred_dossier_discoveries.append({
                                     "npc_name": dp_name,
-                                    "records": [{
-                                        "fact_category": "body_pref",
-                                        "fact_key": _h_tp["fact_key"],
-                                        "fact_value": _h_tp["fact_value"],
-                                    }],
+                                    "records": _bp_disc_recs,
                                     "primary_character_id": int(char.get("id") or 0),
                                     "discovery_source": "romance",
                                 })
@@ -4705,7 +4994,7 @@ async def prepare_and_roll_action(
                     raw_social_mod=_opp_raw_mod,
                     is_warm_flirt=_opp_is_warm_flirt,
                 )
-                req_val = int(_opp_applied["effective_target"])
+                req_val = max(1, min(15, int(_opp_applied["effective_target"]) + _romantic_body_pref_dc_mod))
             except (NameError, UnboundLocalError, ImportError):
                 raise
             except Exception as _opp_err:
@@ -4796,13 +5085,12 @@ async def prepare_and_roll_action(
         except Exception as _we_dc_err:
             log.debug("World event DC modifier skipped: %s", _we_dc_err)
         try:
-            from content import scenario_data as _ts_pact_sd
+            from mechanics.magic.pacts import compute_pact_field_dc_modifier, is_entity_contracts_scenario
             if (
                 not bool(session.get("nearby_enemies"))
-                and _ts_pact_sd.is_anomalous_incursions_scenario(session.get("scenario", ""))
+                and is_entity_contracts_scenario(session.get("scenario", ""))
                 and user_id
             ):
-                from mechanics.magic.pacts import compute_pact_field_dc_modifier
                 _pacts_dc = list(char.get("active_pacts") or [])
                 if not _pacts_dc:
                     _pacts_dc = await adb(db.get_player_active_pacts, int(session["id"]), int(user_id))
@@ -5136,7 +5424,6 @@ async def prepare_and_roll_action(
         and not _is_combat_intent_chk
         and not child_romance_blocked
         and not _is_specialized_binary_chk
-        and not _in_active_intimacy_chk
         and not _is_hard_intimacy_gate_chk
     )
     if stage2_custom_auto_fail:
@@ -5299,8 +5586,7 @@ async def prepare_and_roll_action(
                     _chk_equipped_items = _seasonal_chk_ctx["_equipped_items"]
                 _p_comf_chk = _seasonal_chk_ctx.get("player_comfort") or {}
                 _seasonal_exposure_penalty = int((_p_comf_chk.get("check_modifiers") or {}).get(stat, 0) or 0)
-                if stat == "CHA":
-                    _seasonal_fest_cha_bonus = int(_p_comf_chk.get("festival_cha_bonus") or 0)
+                _seasonal_fest_cha_bonus = 0
                 if stat == "PER" and (
                     session.get("nearby_enemies")
                     or (isinstance(chosen, dict) and str(chosen.get("attack_type") or "").lower() == "ranged")
@@ -5400,11 +5686,24 @@ async def prepare_and_roll_action(
             else 0.0
         )
         _actor_statuses = char.get("status_effects") or []
+        if "is_over_capacity" in char and char["is_over_capacity"] is not None:
+            _is_over_cap_chk = bool(char["is_over_capacity"])
+        elif user_id:
+            _is_over_cap_chk = await adb(
+                db.is_over_capacity_fast,
+                int(user_id),
+                inventory,
+                char=char,
+                session_id=int(session["id"]) if isinstance(session, dict) and session.get("id") else None,
+            )
+        else:
+            _is_over_cap_chk = False
         _status_check_bonus_pct = skill_check.get_status_check_bonus_pct(
             _actor_statuses,
             stat,
             equipped_items=_chk_equipped_items,
             end_study_fatigue_cap=_sf_pen_cap_chk,
+            is_over_capacity=_is_over_cap_chk,
         )
         if _gear_stat_bonus != 0:
             _bd_bonuses.append({"source": "equipment", "delta": int(_gear_stat_bonus)})
@@ -5416,8 +5715,6 @@ async def prepare_and_roll_action(
             _bd_bonuses.append({"source": "spirit_court", "delta": int(_sc_stat_bonus)})
         if _seasonal_exposure_penalty != 0:
             _bd_bonuses.append({"source": "weather_exposure", "delta": int(_seasonal_exposure_penalty)})
-        if _seasonal_fest_cha_bonus != 0:
-            _bd_bonuses.append({"source": "festival_attire", "delta": int(_seasonal_fest_cha_bonus)})
         if _seasonal_ranged_per_delta != 0:
             _bd_bonuses.append({"source": "weather_visibility", "delta": int(_seasonal_ranged_per_delta)})
         if _env_cap_adjust != 0:
@@ -5604,6 +5901,7 @@ async def prepare_and_roll_action(
     resolved_intent = {
         "intent": act_intent,
         "sub_intent": act_sub_intent,
+        "pref_ids": [str(x).strip() for x in (chosen.get("pref_ids") or chosen.get("choice_pref_ids") or []) if str(x or "").strip()],
         "scandal_partner_key": act_scandal_partner_key,
         "target_npc": act_target or "",
         "target_prop_slug": req_target_prop_slug,
@@ -5965,6 +6263,7 @@ async def prepare_and_roll_action(
         "action_category": act_cat,
         "intent": act_intent,
         "sub_intent": act_sub_intent,
+        "pref_ids": [str(x).strip() for x in (chosen.get("pref_ids") or chosen.get("choice_pref_ids") or []) if str(x or "").strip()],
         "scandal_partner_key": act_scandal_partner_key,
         "target_npc": act_target or "",
         "target_prop_slug": _coerce_target_prop_slug(
@@ -6054,6 +6353,9 @@ async def prepare_and_roll_action(
         "_bid_performance_tier": str(_bid_perf_tier),
         "_bid_performance_multiplier": float(_bid_perf_mult),
     })
+    for _pk_f in ("patron_id", "payment_mode", "pact_tier", "pact_channel"):
+        if isinstance(chosen, dict) and chosen.get(_pk_f) is not None:
+            action[_pk_f] = chosen[_pk_f]
     if isinstance(_etiquette_eval, dict):
         action["_etiquette_eval"] = dict(_etiquette_eval)
     if _custom_social_meta is not None and not child_romance_blocked:

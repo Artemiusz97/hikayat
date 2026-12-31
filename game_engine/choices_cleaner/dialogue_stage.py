@@ -1252,9 +1252,9 @@ def _filter_and_enrich_dialogue_choices(
                                     f"Invite {p_name} to join your party beyond the sanctuary veil"
                                 )
                             elif cost_cc > 0:
-                                rec_label = f"Hire Special Agent {p_name} onto your field team ({cost_cc}G)"
+                                rec_label = f"Hire Awakened {p_name} onto your field team ({cost_cc}G)"
                             else:
-                                rec_label = f"Ask Special Agent {p_name} to partner up and join your field team"
+                                rec_label = f"Ask Awakened {p_name} to partner up and join your field team"
                             cd = db.get_recruitment_cooldown(session_id, p_name)
                             if cd == 0:
                                 recruit_choice = {

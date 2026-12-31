@@ -3,7 +3,7 @@
 Consumes static catalog definitions from ``mechanics/items/equipment/affix_catalog.py``
 and enforces strict E0-E3 budgets, grouped defensive wards, role isolation
 (melee/ranged/catalyst), zero Fantasy/Steampunk ballistic/tech bleeding,
-tier-scaled ``cha``/``per`` secondary bonuses, and symmetric effect stripping.
+tier-scaled ``impression_bonus`` / legacy ``cha``/``per`` secondary bonuses, and symmetric effect stripping.
 """
 from __future__ import annotations
 
@@ -31,6 +31,11 @@ from mechanics.items.equipment.affix_catalog import (
     _WEAPON_SLOTS,
 )
 from mechanics.system.elements import CANONICAL_ELEMENTS, resolve_theme_key
+
+_CORE_STAT_KEYS: frozenset[str] = frozenset({
+    "str", "str_", "per", "per_", "end", "end_",
+    "cha", "int", "int_", "agi", "luk", "luck",
+})
 
 _BAG_ARCHETYPES: frozenset[str] = frozenset({
     "school_satchel",
@@ -444,7 +449,7 @@ def apply_affix_stat_deltas(
         return
     stat_mods: dict[str, Any] = meta.setdefault("stat_modifiers", {})
     for k, val in stat_deltas.items():
-        if k in _PROFILE_ONLY_AFFIXES:
+        if k in _PROFILE_ONLY_AFFIXES or str(k).strip().lower() in _CORE_STAT_KEYS:
             continue
         if k.endswith("_convert"):
             for existing_k in [ek for ek in stat_mods if ek.endswith("_convert")]:
@@ -484,8 +489,6 @@ def apply_affix_stat_deltas(
             if cap is not None:
                 new_f = min(cap, new_f)
             stat_mods[k] = new_f
-        elif k in ("cha", "per"):
-            stat_mods[k] = max(-1, min(1, int(stat_mods.get(k, 0) or 0) + int(val)))
         else:
             stat_mods[k] = int(stat_mods.get(k, 0) or 0) + int(val)
 
@@ -520,10 +523,15 @@ def fold_affix_profiles(meta: dict[str, Any], affixes: Sequence[Mapping[str, Any
             if isinstance(tp, dict):
                 tp["insulation"] = int(tp.get("insulation", 0) or 0) + val
                 tp["breathability"] = int(tp.get("breathability", 0) or 0) + val
+        elif key == "impression_bonus":
+            soc = meta.setdefault(
+                "social_profile",
+                {"style": "casual", "visibility": "concealable", "impression_bonus": 0},
+            )
+            if isinstance(soc, dict):
+                soc["impression_bonus"] = int(soc.get("impression_bonus", 0) or 0) + val
         elif key == "cha":
-            stat_mods = meta.setdefault("stat_modifiers", {})
-            if isinstance(stat_mods, dict):
-                stat_mods["cha"] = max(-1, min(1, max(int(stat_mods.get("cha", 0) or 0), val)))
+            # Legacy compatibility: fold into social impression only, never into Core Attributes.
             imp_delta = int(sec["impression_bonus"]) if (sec is not None and sec.get("impression_bonus") is not None) else max(1, val)
             soc = meta.setdefault(
                 "social_profile",
@@ -532,16 +540,15 @@ def fold_affix_profiles(meta: dict[str, Any], affixes: Sequence[Mapping[str, Any
             if isinstance(soc, dict):
                 soc["impression_bonus"] = int(soc.get("impression_bonus", 0) or 0) + imp_delta
         elif key == "per":
+            # Legacy compatibility: fold non-core secondary combat bonuses only, never PER.
             stat_mods = meta.setdefault("stat_modifiers", {})
-            if isinstance(stat_mods, dict):
-                stat_mods["per"] = max(-1, min(1, max(int(stat_mods.get("per", 0) or 0), val)))
-                if sec is not None:
-                    for sb_k, sb_v in sec.items():
-                        if sb_k == "impression_bonus":
-                            continue
-                        sb_int = int(round(float(sb_v or 0)))
-                        if sb_int != 0:
-                            stat_mods[sb_k] = int(stat_mods.get(sb_k, 0) or 0) + sb_int
+            if isinstance(stat_mods, dict) and sec is not None:
+                for sb_k, sb_v in sec.items():
+                    if sb_k == "impression_bonus" or str(sb_k).strip().lower() in _CORE_STAT_KEYS:
+                        continue
+                    sb_int = int(round(float(sb_v or 0)))
+                    if sb_int != 0:
+                        stat_mods[sb_k] = int(stat_mods.get(sb_k, 0) or 0) + sb_int
         elif key == "carry_bonus":
             tags = meta.setdefault("utility_tags", [])
             if isinstance(tags, list):
@@ -663,13 +670,19 @@ def strip_affix_effects(
                 stat_mods.pop(key, None)
             if not is_bag:
                 meta["block_chance"] = max(0, int(meta.get("block_chance", 0) or 0) - val)
+        elif key == "impression_bonus":
+            val = int(round(float(raw_val or 0)))
+            soc = meta.get("social_profile")
+            if isinstance(soc, dict):
+                soc["impression_bonus"] = max(0, int(soc.get("impression_bonus", 0) or 0) - val)
         elif key == "cha":
             val = int(round(float(raw_val or 0)))
-            rem = int(stat_mods.get("cha", 0) or 0) - val
-            if rem != 0:
-                stat_mods["cha"] = rem
-            else:
-                stat_mods.pop("cha", None)
+            if "cha" in stat_mods:
+                rem = int(stat_mods.get("cha", 0) or 0) - val
+                if rem != 0:
+                    stat_mods["cha"] = rem
+                else:
+                    stat_mods.pop("cha", None)
             imp_delta = int(sec["impression_bonus"]) if (sec is not None and sec.get("impression_bonus") is not None) else max(1, val)
             soc = meta.get("social_profile")
             if isinstance(soc, dict):
@@ -681,12 +694,13 @@ def strip_affix_effects(
             else:
                 stat_mods.pop(key, None)
         else:
-            val = int(round(float(raw_val or 0)))
-            rem = int(stat_mods.get(key, 0) or 0) - val
-            if rem != 0:
-                stat_mods[key] = rem
-            else:
-                stat_mods.pop(key, None)
+            if key not in _CORE_STAT_KEYS or key in stat_mods:
+                val = int(round(float(raw_val or 0)))
+                rem = int(stat_mods.get(key, 0) or 0) - val
+                if rem != 0:
+                    stat_mods[key] = rem
+                else:
+                    stat_mods.pop(key, None)
 
         if sec is not None:
             for sb_k, sb_v in sec.items():

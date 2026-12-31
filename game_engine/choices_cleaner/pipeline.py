@@ -173,9 +173,14 @@ _PRESERVED_EXTRA_CHOICE_KEYS = (
     "_stealth_injected",
     "target_prop_slug",
     "prop_action",
+    "patron_id",
+    "payment_mode",
+    "pact_tier",
+    "pact_channel",
     "_tactical_cover_choice",
     "action_lens",
     "sub_intent",
+    "pref_ids",
     "scandal_partner_key",
     "is_combat_sim_choice",
     "is_desire_room_choice",
@@ -189,6 +194,7 @@ _SERVER_STAMPED_EXTRA_CHOICE_KEYS = (
     "_is_bid_decline",
     "want_id",
     "want_category",
+    "pref_ids",
     "bid_type",
     "stage_target",
     "round_two",
@@ -200,6 +206,7 @@ _SERVER_STAMPED_EXTRA_CHOICE_KEYS = (
     "suite_fee",
     "create_alcove_spec",
     "_auto_injected_bystander",
+    "_overhear_choice",
     "_realm_portal",
     "_demoted_repeat",
     "_anomalous_approved_recruit",
@@ -1146,6 +1153,55 @@ def _normalize_and_inject_open_hub_choices(
         for c_nm in companion_names
     ]
     injected_social_choices = missing_npc_choices + companion_speak_choices
+    if not partners_list and not is_active_intimate:
+        from mechanics.combat.simulation_room import is_session_in_combat_sim
+        from mechanics.intimacy.desire_room import is_session_in_desire_room
+
+        _oh_special_room = isinstance(session, dict) and (
+            is_session_in_desire_room(session) or is_session_in_combat_sim(session)
+        )
+        _oh_enemies = (session.get("nearby_enemies") if isinstance(session, dict) else None) or []
+        _oh_in_combat = bool(_oh_enemies)
+        if not _oh_in_combat and not _oh_special_room:
+            from mechanics.social.conversation.overhear import eligible_overhear_npcs
+
+            _oh_already = any(
+                isinstance(c, dict)
+                and (
+                    c.get("_overhear_choice")
+                    or str(c.get("sub_intent") or "").strip().lower()
+                    in ("eavesdrop", "overhear", "listen_in")
+                )
+                for c in cleaned
+            )
+            if not _oh_already:
+                _oh_enemy_names = [
+                    game_engine._get_npc_name(e)
+                    for e in _oh_enemies
+                    if game_engine._get_npc_name(e)
+                ]
+                _oh_pool = eligible_overhear_npcs(
+                    current_npcs,
+                    dialogue_partners=partners_list,
+                    enemy_names=_oh_enemy_names,
+                )
+                if len(_oh_pool) >= 2:
+                    _oh_label = localization.format_overhear_pair_label(
+                        _oh_pool[0], _oh_pool[1], language=sess_lang
+                    )
+                    if _oh_label:
+                        injected_social_choices.append(
+                            {
+                                "label": _oh_label,
+                                "stat": "NONE",
+                                "requirement": 0,
+                                "mp_cost": 0,
+                                "intent": "social_observe",
+                                "sub_intent": "eavesdrop",
+                                "_overhear_choice": True,
+                                "_server_stamped": True,
+                            }
+                        )
     if injected_social_choices:
         cleaned = cleaned + injected_social_choices
 
@@ -2414,7 +2470,136 @@ def clean_choices_impl(
             session_id=int(session_id or 0),
             dialogue_partners=_guard_dps,
         )
-    return _strip_inactive_room_choices(finalized)
+    return _strip_inactive_room_choices(
+        _inject_patron_and_tithe_choices(
+            finalized,
+            scenario=scenario,
+            char=char,
+            current_npcs=current_npcs,
+            partners_list=partners_list,
+            session_id=session_id,
+            session=session,
+            is_combat_deck_batch=_is_combat_deck_batch,
+        )
+    )
+
+
+def _inject_patron_and_tithe_choices(
+    choices: list,
+    *,
+    scenario: str,
+    char: dict | None,
+    current_npcs: list | None,
+    partners_list: list | None,
+    session_id: int | None,
+    session: dict | None,
+    is_combat_deck_batch: bool,
+) -> list:
+    """Replace social choices with Patron Occult Inquiry deck or append location-gated tithe choices."""
+    if is_combat_deck_batch or not isinstance(session, dict) or not isinstance(char, dict):
+        return choices
+    try:
+        from mechanics.magic.pacts import (
+            build_contextual_pact_scene_choices,
+            build_patron_dialogue_choices,
+            build_patron_npc_actor,
+            get_patron_by_id,
+            is_entity_contracts_scenario,
+            is_patron_allowed_in_scenario,
+            is_patron_entity_actor,
+        )
+        scen_key = str(scenario or session.get("scenario") or "")
+        if not is_entity_contracts_scenario(scen_key):
+            return choices
+        enemies = [
+            e for e in (session.get("nearby_enemies") or ())
+            if isinstance(e, dict) and int(e.get("hp", 0) or 0) > 0
+        ]
+        if enemies:
+            return choices
+        sid = int(session_id or session.get("id") or 0)
+        uid = int(char.get("user_id") or session.get("host_user_id") or 0)
+        active_pacts = list(char.get("active_pacts") or [])
+        if not active_pacts and sid and uid:
+            active_pacts = db.get_player_active_pacts(sid, uid) or []
+
+        scene_npcs = [n for n in (current_npcs or session.get("current_npcs") or ()) if isinstance(n, dict)]
+        patron_npcs = [n for n in scene_npcs if is_patron_entity_actor(n)]
+        partner_lows = {str(p or "").strip().lower() for p in (partners_list or ()) if p}
+        active_patron = next(
+            (pn for pn in patron_npcs if str(pn.get("name") or "").strip().lower() in partner_lows),
+            None,
+        )
+        if active_patron is None and len(patron_npcs) == 1 and len(scene_npcs) == 1:
+            active_patron = patron_npcs[0]
+        if active_patron is None:
+            astral_info = session.get("_active_astral_patron")
+            if isinstance(astral_info, dict) and astral_info.get("patron_id"):
+                ast_pid = str(astral_info["patron_id"]).strip()
+                matched_row = next(
+                    (p for p in active_pacts if isinstance(p, dict) and str(p.get("patron_id") or "") == ast_pid),
+                    None,
+                )
+                if matched_row is not None:
+                    ast_pat = get_patron_by_id(
+                        ast_pid,
+                        scenario_or_key=scen_key,
+                        contained_records=list(session.get("contained_anomalies_log") or ()),
+                    )
+                    if ast_pat and is_patron_allowed_in_scenario(ast_pat, scen_key):
+                        active_patron = build_patron_npc_actor(
+                            ast_pat,
+                            char=char,
+                            is_astral_communion=True,
+                            is_bound_to_player=True,
+                            bound_contract_row=matched_row,
+                            scenario_or_key=scen_key,
+                        )
+
+        if active_patron is None and not active_pacts:
+            return choices
+        inv = db.get_inventory(uid) if uid else []
+        w_nodes = db.get_session_world_nodes(sid) if sid else []
+
+        if active_patron is not None:
+            return build_patron_dialogue_choices(
+                active_patron,
+                session=session,
+                char=char,
+                active_pacts=active_pacts,
+                inventory=inv,
+                world_nodes=w_nodes,
+                scenario_or_key=scen_key,
+            )
+
+        if not active_pacts:
+            return choices
+        contextual = build_contextual_pact_scene_choices(
+            session,
+            char,
+            active_pacts=active_pacts,
+            inventory=inv,
+            scenario_or_key=scen_key,
+            world_nodes=w_nodes,
+        )
+        if not contextual:
+            return choices
+        out = list(choices or [])
+        seen_keys = {
+            (str(c.get("intent") or "").lower(), str(c.get("patron_id") or ""))
+            for c in out
+            if isinstance(c, dict) and c.get("intent") and c.get("patron_id")
+        }
+        for cc in contextual:
+            ck = (str(cc.get("intent") or "").lower(), str(cc.get("patron_id") or ""))
+            if ck not in seen_keys:
+                seen_keys.add(ck)
+                out.append(cc)
+        return out
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        return choices
 
 
 def sanitize_and_diversify_choices(

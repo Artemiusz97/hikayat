@@ -257,6 +257,9 @@ def compute_pact_field_dc_modifier(
 
     total_mod = 0
     has_active_clean_pact = False
+    is_social_action = str(action_category or "").strip().lower() in (
+        "social", "dialogue", "persuasion", "diplomacy", "intimidation", "charm", "flirt", "romance", "lewd",
+    ) or s_up == "CHA"
     for row in pacts:
         if not isinstance(row, dict):
             continue
@@ -275,10 +278,21 @@ def compute_pact_field_dc_modifier(
                 total_mod += int(dc_mods[s_up])
             except (TypeError, ValueError):
                 pass
+        if is_social_action:
+            costs_dc = patron.get("costs") or {}
+            pen_tiers = costs_dc.get("social_dc_penalties") or []
+            p_tier = max(1, min(3, int(row.get("tier") or 1)))
+            if p_tier - 1 < len(pen_tiers) and isinstance(pen_tiers[p_tier - 1], dict):
+                pen_val = pen_tiers[p_tier - 1].get(s_up)
+                if pen_val:
+                    try:
+                        total_mod += int(pen_val)
+                    except (TypeError, ValueError):
+                        pass
     if has_active_clean_pact and isinstance(session, Mapping):
         occult_res = resolve_pact_occult_calendar_resonance(session)
         total_mod += int(occult_res.get("ritual_dc_delta") or 0)
-    return max(-3, min(0, total_mod))
+    return max(-3, min(3, total_mod))
 
 
 def compute_pact_travel_time_multiplier(
@@ -308,7 +322,7 @@ def compute_pact_travel_time_multiplier(
         t_mult = float(f_util.get("travel_time_mult") or 1.0)
         if 0.0 < t_mult < best_mult:
             best_mult = t_mult
-        if f_util.get("zero_minute_step_daily") and zero_min_ckey is None:
+        if (f_util.get("zero_minute_action_daily") or f_util.get("zero_minute_step_daily")) and zero_min_ckey is None:
             meta = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
             if int(meta.get("zero_minute_used_day") or 0) != int(current_day):
                 zero_min_ckey = str(row.get("contract_key") or "")
@@ -785,6 +799,16 @@ def build_contracts_overview_payload(
     grudges = db.get_session_active_grudges(int(session_id), holder_id=str(user_id))
     compendium_rows = db.get_user_patron_compendium(int(user_id))
     remote_ok = can_perform_remote_pact_ritual(sess, char)
+    inv_once = db.get_inventory(int(user_id)) or []
+    nodes_once = db.get_session_world_nodes(int(session_id)) or []
+    cult_discount = False
+    try:
+        from mechanics.social.factions.factions_engine import faction_bonus_active, get_anomalous_faction_state
+        f_st_ov = get_anomalous_faction_state(int(session_id), int(user_id), persist_db=False)
+        cult_discount = bool(faction_bonus_active("cult_faction", f_st_ov))
+    except Exception:
+        cult_discount = False
+    from .turn_actions import compute_tithe_status_for_contract, resolve_patron_dwelling_link
 
     enriched_active: List[Dict[str, Any]] = []
     for row in active_rows:
@@ -795,6 +819,13 @@ def build_contracts_overview_payload(
             continue
         sp_def = build_pact_spell_def(patron, tier)
         cast_cost = compute_pact_cast_costs(char, row, patron)
+        d_link = resolve_patron_dwelling_link(pid, nodes_once, scenario_or_key=scen_key)
+        tithe_status = compute_tithe_status_for_contract(
+            row, patron, sess, char,
+            inventory=inv_once,
+            cult_discount_active=cult_discount,
+            dwelling_link=d_link,
+        )
         peaceful_scrub, scrub_fee, scrub_method = can_perform_peaceful_medical_or_shrine_scrub(sess, row)
         next_tier = tier + 1 if tier < 3 else None
         req_xp = RESONANCE_XP_THRESHOLDS.get(next_tier, 99) if next_tier else 0
@@ -831,6 +862,7 @@ def build_contracts_overview_payload(
             "bound_gear_slot": str(row.get("bound_gear_slot") or ""),
             "taboo_desc": str((patron.get("costs") or {}).get("taboo_desc") or ""),
             "tithe_schedule": dict(row.get("tithe_schedule") or {}),
+            "tithe_status": tithe_status,
             "combat_skill": sp_def,
             "cast_costs": cast_cost,
             "field_utility": dict(patron.get("field_utility") or {}),
@@ -869,14 +901,22 @@ def build_contracts_overview_payload(
     }
 
 
-def _fulfill_patron_blood_debt_commitments(session_id: int, patron_id: str, entity_name: str) -> int:
+def _fulfill_patron_blood_debt_commitments(
+    session_id: int,
+    patron_id: str,
+    entity_name: str,
+    *,
+    conn: Any = None,
+) -> int:
     """Marks active `pact_blood_debt` or `pact_tithe` promises for `patron_id` as `fulfilled`."""
     if not session_id:
         return 0
     now = time.time()
     fulfilled = 0
-    with db.get_conn() as conn:
-        rows = conn.execute(
+
+    def _run(c: Any) -> int:
+        cnt = 0
+        rows = c.execute(
             "SELECT id, metadata_json, target_entity FROM commitments_ledger WHERE session_id = ? AND status = 'active'",
             (int(session_id),),
         ).fetchall()
@@ -889,12 +929,101 @@ def _fulfill_patron_blood_debt_commitments(session_id: int, patron_id: str, enti
             if sub not in ("pact_blood_debt", "pact_tithe"):
                 continue
             if str(meta.get("patron_id") or "") == str(patron_id) or str(r["target_entity"] or "").lower() == entity_name.lower().replace(" ", "_"):
-                conn.execute(
+                c.execute(
                     "UPDATE commitments_ledger SET status = 'fulfilled', updated_at = ? WHERE id = ?",
                     (now, r["id"]),
                 )
-                fulfilled += 1
-    return fulfilled
+                cnt += 1
+        return cnt
+
+    if conn is not None:
+        return _run(conn)
+    with db.UnitOfWork() as c:
+        return _run(c)
+
+
+def _build_unified_patron_combatant(
+    session_id: int,
+    char: Mapping[str, Any],
+    patron: Mapping[str, Any],
+    *,
+    display_name: str,
+    archetype: str,
+    level: int,
+    tier_rank: int,
+    role_tier: str = "boss",
+    extra_fields: Optional[Dict[str, Any]] = None,
+    conn: Any = None,
+) -> Dict[str, Any]:
+    """Build a Patron combatant using v5.0 `compute_role_vitals`, unified move kit & affinities."""
+    from mechanics.attributes.vitals import compute_role_vitals
+    from mechanics.enemies.moves import build_enemy_move_kit
+    from mechanics.enemies.taxonomy import resolve_canonical_affinities
+
+    elem = str(patron.get("element") or "aether").strip().lower()
+    stats = build_monster_stat_sheet(level, "Caster")
+    max_hp, max_mp = compute_role_vitals(level, stats, role_tier=role_tier)
+    chassis = {
+        "species_id": str(patron.get("codex_id") or patron.get("patron_id") or "patron_manifestation"),
+        "primary_element": elem,
+        "physicality": "corporeal",
+        "sapience": "sapient",
+    }
+    aff = resolve_canonical_affinities(chassis, elemental_infusion=elem)
+    moves = build_enemy_move_kit(
+        chassis,
+        {"role_id": role_tier, "archetype": "Caster"},
+        {},
+        level,
+        tier_rank,
+        scenario="anomalous_incursions",
+        locked_element=elem,
+    )
+    combatant: Dict[str, Any] = {
+        "name": display_name,
+        "species_id": chassis["species_id"],
+        "archetype": archetype,
+        "level": level,
+        "tier_rank": tier_rank,
+        "hp": max_hp,
+        "max_hp": max_hp,
+        "mp": max_mp,
+        "max_mp": max_mp,
+        "stability": 100,
+        "max_stability": 100,
+        "primary_element": elem,
+        "sapience": "sapient",
+        "physicality": "corporeal",
+        "stats": stats,
+        "moves": moves,
+        "status_effects": [],
+        "weaknesses": list(aff.get("weaknesses") or []),
+        "resistances": list(dict.fromkeys(list(aff.get("resistances") or []) + [elem])),
+        "immunities": list(aff.get("immunities") or []),
+        "is_anomalous_manifestation": True,
+        "codex_id": str(patron.get("codex_id") or ""),
+        "patron_id": str(patron.get("patron_id") or ""),
+    }
+    if extra_fields:
+        combatant.update(extra_fields)
+
+    try:
+        uid_val = int(char.get("user_id") or 0)
+        if session_id and uid_val:
+            db.record_bestiary_progress(
+                int(session_id),
+                [uid_val],
+                chassis["species_id"],
+                genre_family="anomalous",
+                stage="sighted",
+                tier_rank=tier_rank,
+                conn=conn,
+            )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
+    return combatant
 
 
 def spawn_manifestation_exorcism_boss(
@@ -904,44 +1033,67 @@ def spawn_manifestation_exorcism_boss(
     contract_row: Dict[str, Any],
     patron: Dict[str, Any],
 ) -> Dict[str, Any]:
-    """Spawns `Manifested <Patron>` into `session['nearby_enemies']` for Tier III / Unregulated / Breached severance."""
+    """Spawns `Manifested <Patron>` via unified v5.0 vitals/moves for Tier III / Unregulated / Breached severance."""
     lvl = max(2, int(char.get("level") or 1) + int(contract_row.get("tier") or 1))
     tier_rank = max(3, min(5, int(contract_row.get("tier") or 1) + 2))
-    max_hp = 95 + lvl * 22 + tier_rank * 20
-    stats = build_monster_stat_sheet(lvl, "Caster")
-    elem = str(patron.get("element") or "aether")
     entity_name = str(patron.get("display_name") or contract_row.get("entity_name") or patron["patron_id"])
-    boss_dict: Dict[str, Any] = {
-        "name": f"Manifested {entity_name}",
-        "archetype": "Patron Manifestation",
-        "level": lvl,
-        "tier_rank": tier_rank,
-        "hp": max_hp,
-        "max_hp": max_hp,
-        "mp": 80,
-        "max_mp": 80,
-        "stability": 100,
-        "max_stability": 100,
-        "primary_element": elem,
-        "sapience": "sapient",
-        "physicality": "corporeal",
-        "stats": stats,
-        "status_effects": [],
-        "weaknesses": [],
-        "resistances": [elem],
-        "immunities": [],
-        "affixes": ["Covenant Warden"],
-        "is_anomalous_manifestation": True,
-        "is_pact_exorcism_boss": True,
-        "exorcism_patron_id": str(patron["patron_id"]),
-        "exorcism_holder_id": str(contract_row.get("holder_id") or char.get("user_id") or ""),
-        "exorcism_contract_key": str(contract_row.get("contract_key") or ""),
-        "xp_multiplier": 1.25,
-        "gold_drop": 0,
-        "intent": f"Enforcing {entity_name}'s binding covenant in ritual combat",
-    }
+    boss_dict = _build_unified_patron_combatant(
+        int(session_id),
+        char,
+        patron,
+        display_name=f"Manifested {entity_name}",
+        archetype="Patron Manifestation",
+        level=lvl,
+        tier_rank=tier_rank,
+        role_tier="boss",
+        extra_fields={
+            "affixes": ["Covenant Warden"],
+            "is_pact_exorcism_boss": True,
+            "exorcism_patron_id": str(patron["patron_id"]),
+            "exorcism_holder_id": str(contract_row.get("holder_id") or char.get("user_id") or ""),
+            "exorcism_contract_key": str(contract_row.get("contract_key") or ""),
+            "xp_multiplier": 1.25,
+            "gold_drop": 0,
+            "intent": f"Enforcing {entity_name}'s binding covenant in ritual combat",
+        },
+    )
     enemies = [e for e in (session.get("nearby_enemies") or []) if isinstance(e, dict) and int(e.get("hp", 1) or 0) > 0]
     if not any(e.get("exorcism_contract_key") == boss_dict["exorcism_contract_key"] for e in enemies if isinstance(e, dict)):
+        enemies.append(boss_dict)
+    session["nearby_enemies"] = enemies
+    db.update_session(int(session_id), nearby_enemies=enemies)
+    return boss_dict
+
+
+def spawn_wild_patron_boss(
+    session_id: int,
+    session: Dict[str, Any],
+    char: Dict[str, Any],
+    patron: Dict[str, Any],
+) -> Dict[str, Any]:
+    """Spawns a provoked wild/campus-dwelling Patron using unified v5.0 vitals & moves (`<= 15%` surrender enabled)."""
+    lvl = max(3, int(char.get("level") or 1) + 2)
+    tier_rank = 4
+    entity_name = str(patron.get("display_name") or patron.get("name") or patron["patron_id"])
+    boss_dict = _build_unified_patron_combatant(
+        int(session_id),
+        char,
+        patron,
+        display_name=entity_name,
+        archetype="Dwelling Patron",
+        level=lvl,
+        tier_rank=tier_rank,
+        role_tier="boss",
+        extra_fields={
+            "affixes": ["Threshold Sovereign"],
+            "is_wild_patron_boss": True,
+            "xp_multiplier": 1.25,
+            "gold_drop": 0,
+            "intent": f"Defending its isolated threshold against {char.get('name', 'the intruder')}",
+        },
+    )
+    enemies = [e for e in (session.get("nearby_enemies") or []) if isinstance(e, dict) and int(e.get("hp", 1) or 0) > 0]
+    if not any(e.get("patron_id") == boss_dict["patron_id"] for e in enemies if isinstance(e, dict)):
         enemies.append(boss_dict)
     session["nearby_enemies"] = enemies
     db.update_session(int(session_id), nearby_enemies=enemies)
@@ -1272,35 +1424,32 @@ def _spawn_grudge_nemesis_enemy(
     entity_name: str,
     patron_id: str,
     element: str = "aether",
+    *,
+    conn: Any = None,
 ) -> Dict[str, Any]:
     lvl = max(2, int(char.get("level") or 1) + 2)
-    max_hp = 105 + lvl * 20
-    stats = build_monster_stat_sheet(lvl, "Stalker")
-    nemesis = {
-        "name": f"{entity_name} (Grudge Nemesis)",
-        "archetype": "Spurned Patron Nemesis",
-        "level": lvl,
-        "tier_rank": 4,
-        "hp": max_hp,
-        "max_hp": max_hp,
-        "mp": 60,
-        "max_mp": 60,
-        "stability": 100,
-        "max_stability": 100,
-        "primary_element": element,
-        "sapience": "sapient",
-        "physicality": "corporeal",
-        "stats": stats,
-        "status_effects": ["Enraged [+30% ATK] [3 turns]"],
-        "weaknesses": [],
-        "resistances": [element],
-        "immunities": [],
-        "affixes": ["Vengeful Grudge"],
-        "is_anomalous_manifestation": True,
-        "is_grudge_nemesis": True,
-        "grudge_patron_id": patron_id,
-        "intent": f"Hunting the oathbreaker who spurned {entity_name}",
+    patron_stub = get_patron_by_id(patron_id, scenario_or_key=session.get("scenario")) or {
+        "patron_id": patron_id,
+        "element": element,
     }
+    nemesis = _build_unified_patron_combatant(
+        int(session_id),
+        char,
+        patron_stub,
+        display_name=f"{entity_name} (Grudge Nemesis)",
+        archetype="Spurned Patron Nemesis",
+        level=lvl,
+        tier_rank=4,
+        role_tier="elite",
+        extra_fields={
+            "status_effects": ["Enraged [+30% ATK] [3 turns]"],
+            "affixes": ["Vengeful Grudge"],
+            "is_grudge_nemesis": True,
+            "grudge_patron_id": patron_id,
+            "intent": f"Hunting the oathbreaker who spurned {entity_name}",
+        },
+        conn=conn,
+    )
     enemies = [e for e in (session.get("nearby_enemies") or []) if isinstance(e, dict) and int(e.get("hp", 1) or 0) > 0]
     if not any(e.get("grudge_patron_id") == patron_id for e in enemies if isinstance(e, dict)):
         enemies.append(nemesis)
@@ -1316,6 +1465,8 @@ def evaluate_post_turn_pact_costs_and_breaches(
     outcome: Dict[str, Any],
     actions: Optional[List[Dict[str, Any]]],
     turn_number: int,
+    *,
+    conn: Any = None,
 ) -> List[Dict[str, Any]]:
     """
     Atomically applies Pact cast costs, Lethal Overdraw (`0 HP` + 24h `pact_blood_debt` promise),
@@ -1388,11 +1539,11 @@ def evaluate_post_turn_pact_costs_and_breaches(
             db.apply_hp_mp_delta(uid, gold_delta=-credit_cost, character_id=char.get("id"))
         if hp_cost > 0:
             if is_overdraw:
-                # Drop directly to 0 HP so emergency extraction fires cleanly!
+                # Always drop DB HP to 0 before `core.py` 0-HP recovery runs so emergency extraction fires cleanly!
                 db.apply_hp_mp_delta(uid, hp_delta=-max(cur_hp, hp_cost), character_id=char.get("id"))
                 if uid in party_chars:
                     party_chars[uid]["hp"] = 0
-            else:
+            elif not act.get("_pact_hp_already_applied_in_combat"):
                 db.apply_hp_mp_delta(uid, hp_delta=-hp_cost, character_id=char.get("id"))
                 if uid in party_chars:
                     party_chars[uid]["hp"] = max(1, cur_hp - hp_cost)
@@ -1486,7 +1637,7 @@ def evaluate_post_turn_pact_costs_and_breaches(
             if h_uid_str.isdigit():
                 try:
                     sev = db.sever_entity_contract(int(session_id), int(h_uid_str), str(de["exorcism_patron_id"]), turn_number=t_num)
-                    _fulfill_patron_blood_debt_commitments(int(session_id), str(de["exorcism_patron_id"]), sev["entity_name"])
+                    _fulfill_patron_blood_debt_commitments(int(session_id), str(de["exorcism_patron_id"]), sev["entity_name"], conn=conn)
                     events.append({"type": "exorcism_victory", "actor": party_chars.get(int(h_uid_str), {}).get("name", "Player"), "patron_name": sev["entity_name"]})
                 except Exception:
                     pass
@@ -1495,11 +1646,13 @@ def evaluate_post_turn_pact_costs_and_breaches(
             for f_pid in freed_pids:
                 events.append({"type": "vip_exclusive_liberated", "actor": de.get("name", "VIP Operative"), "patron_name": f_pid})
 
-    # C. Check Overdue Blood Debts & Tithe Deadlines across all party members
+    # C. Check Overdue Blood Debts, Tithe Deadlines, Intimate Satisfaction & 2-Stage Taboo Breaches
     pending_soul_scar_uids: List[int] = []
     processed_breach_ckeys: set[str] = set()
-    with db.get_conn() as conn:
-        expired_debts = conn.execute(
+
+    def _run_c(c: Any) -> int:
+        flaked_non_pact = 0
+        expired_debts = c.execute(
             """SELECT id, metadata_json FROM commitments_ledger
                WHERE session_id = ? AND status = 'active'
                  AND scheduled_day IS NOT NULL
@@ -1512,20 +1665,21 @@ def evaluate_post_turn_pact_costs_and_breaches(
             except Exception:
                 em = {}
             if em.get("subtype") not in ("pact_blood_debt", "pact_tithe"):
+                flaked_non_pact += 1
                 continue
             ckey = str(em.get("contract_key") or "")
             if not ckey:
                 continue
-            conn.execute("UPDATE commitments_ledger SET status = 'flaked', updated_at = ? WHERE id = ?", (time.time(), ed["id"]))
+            c.execute("UPDATE commitments_ledger SET status = 'flaked', updated_at = ? WHERE id = ?", (time.time(), ed["id"]))
             if ckey in processed_breach_ckeys:
                 continue
             processed_breach_ckeys.add(ckey)
             if em.get("subtype") == "pact_tithe":
                 db.record_pact_resonance_and_charges(
-                    int(session_id), ckey, xp_delta=0, current_day=cur_day, advance_tithe=True, turn_number=t_num, conn=conn
+                    int(session_id), ckey, xp_delta=0, current_day=cur_day, advance_tithe=True, turn_number=t_num, conn=c
                 )
             strike = db.apply_contract_breach_strike(
-                int(session_id), ckey, reason=f"expired_{em['subtype']}", turn_number=t_num, conn=conn
+                int(session_id), ckey, reason=f"expired_{em['subtype']}", turn_number=t_num, conn=c
             )
             h_uid = int(strike["holder_id"]) if str(strike.get("holder_id") or "").isdigit() else 0
             c_obj = party_chars.get(h_uid) or {}
@@ -1541,17 +1695,89 @@ def evaluate_post_turn_pact_costs_and_breaches(
                     "grudge_nemesis_spawned": strike.get("grudge_nemesis_spawned", False),
                     "_spawn_nemesis_for": (h_uid, strike.get("entity_name", "Patron"), strike.get("patron_id", "")),
                 })
+        return flaked_non_pact
 
-    for _scar_uid in dict.fromkeys(pending_soul_scar_uids):
-        db.add_status_effect(_scar_uid, "Soul Scar")
+    if conn is not None:
+        flaked_non_pact_cnt = _run_c(conn)
+    else:
+        with db.UnitOfWork() as _uow_c:
+            flaked_non_pact_cnt = _run_c(_uow_c)
 
-    # Also check raw `tithe_schedule.next_due_day` on active contracts if no commitment row caught it
-    batch_pacts = db.get_session_pacts_batch(int(session_id), holder_type="player", active_only=True)
+    # Also check raw `tithe_schedule.next_due_day`, `intimate_encounter_satisfies`, & 2-Stage taboo breaches
+    batch_pacts = db.get_session_pacts_batch(int(session_id), holder_type="player", active_only=True, conn=conn)
+    had_intimate_turn = bool(isinstance(outcome, dict) and outcome.get("_intimate_event_recorded"))
+    if not had_intimate_turn and party_chars:
+        try:
+            from mechanics.intimacy.ledger import get_intimate_events
+            lead_c = next(iter(party_chars.values()), {})
+            lead_cid = str(lead_c.get("id") or "")
+            if lead_cid:
+                for _iev in (get_intimate_events(int(session_id), lead_cid, physical_only=True, conn=conn) or ()):
+                    if int(_iev.get("turn_number") or -1) == t_num:
+                        had_intimate_turn = True
+                        break
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+
+    from .taboos import evaluate_turn_pact_taboo_breaches
+    from .turn_actions import refresh_or_create_tithe_commitment_in_conn
+
     for hid_str, p_list in batch_pacts.items():
         if not hid_str.isdigit():
             continue
         h_uid = int(hid_str)
         c_obj = party_chars.get(h_uid) or db.get_character(h_uid, session_id=int(session_id)) or {}
+
+        # Intimate encounter satisfies tithe automatically for flagged patrons (e.g. Fever-Dream Muse, Midnight Onsen Siren)
+        if had_intimate_turn:
+            for row in p_list:
+                pat_i = get_patron_by_id(str(row.get("patron_id") or ""), scenario_or_key=scen_key)
+                t_cfg_i = ((pat_i or {}).get("costs") or {}).get("tithe") or {}
+                if isinstance(t_cfg_i, dict) and t_cfg_i.get("intimate_encounter_satisfies"):
+                    upd_i = db.record_pact_resonance_and_charges(
+                        int(session_id), row["contract_key"], user_id=h_uid, patron=pat_i,
+                        xp_delta=1, current_day=cur_day, clear_breach=True,
+                        advance_tithe=True, turn_number=t_num, conn=conn,
+                    )
+                    if conn is not None and upd_i and (upd_i.get("tithe_schedule") or {}).get("next_due_day"):
+                        refresh_or_create_tithe_commitment_in_conn(
+                            conn, int(session_id), h_uid, str(row["patron_id"]),
+                            row["contract_key"], str(row.get("entity_name") or row["patron_id"]),
+                            upd_i["tithe_schedule"], turn_number=t_num,
+                        )
+                    processed_breach_ckeys.add(row["contract_key"])
+
+        # Deterministic 2-Stage Taboo Violation Enforcement
+        taboo_hits = evaluate_turn_pact_taboo_breaches(
+            p_list,
+            actions=actions or (),
+            outcome=outcome if isinstance(outcome, dict) else None,
+            session=session,
+            player_level=int(c_obj.get("level") or 1),
+            flaked_non_pact_commitments=flaked_non_pact_cnt,
+        )
+        for th in taboo_hits:
+            t_ckey = th["contract_key"]
+            if t_ckey in processed_breach_ckeys:
+                continue
+            processed_breach_ckeys.add(t_ckey)
+            t_strike = db.apply_contract_breach_strike(
+                int(session_id), t_ckey, reason=th["reason"], turn_number=t_num, conn=conn
+            )
+            if t_strike.get("escalated_to") == 1:
+                events.append({"type": "breach_stage1", "actor": c_obj.get("name", "Player"), "patron_name": t_strike.get("entity_name", "Patron")})
+            elif t_strike.get("escalated_to") == 2:
+                pending_soul_scar_uids.append(h_uid)
+                events.append({
+                    "type": "breach_stage2",
+                    "actor": c_obj.get("name", "Player"),
+                    "patron_name": t_strike.get("entity_name", "Patron"),
+                    "grudge_nemesis_spawned": t_strike.get("grudge_nemesis_spawned", False),
+                    "_spawn_nemesis_for": (h_uid, t_strike.get("entity_name", "Patron"), t_strike.get("patron_id", "")),
+                })
+
         for row in p_list:
             if row.get("contract_key") in processed_breach_ckeys:
                 continue
@@ -1560,15 +1786,15 @@ def evaluate_post_turn_pact_costs_and_breaches(
             if due_day is not None and cur_day > int(due_day):
                 # Advance due day so it strikes once per missed cycle rather than every single turn on the same day
                 db.record_pact_resonance_and_charges(
-                    int(session_id), row["contract_key"], xp_delta=0, current_day=cur_day, advance_tithe=True, turn_number=t_num
+                    int(session_id), row["contract_key"], xp_delta=0, current_day=cur_day, advance_tithe=True, turn_number=t_num, conn=conn
                 )
                 strike = db.apply_contract_breach_strike(
-                    int(session_id), row["contract_key"], reason="missed_tithe_offering", turn_number=t_num
+                    int(session_id), row["contract_key"], reason="missed_tithe_offering", turn_number=t_num, conn=conn
                 )
                 if strike.get("escalated_to") == 1:
                     events.append({"type": "breach_stage1", "actor": c_obj.get("name", "Player"), "patron_name": strike.get("entity_name", "Patron")})
                 elif strike.get("escalated_to") == 2:
-                    db.add_status_effect(h_uid, "Soul Scar")
+                    pending_soul_scar_uids.append(h_uid)
                     events.append({
                         "type": "breach_stage2",
                         "actor": c_obj.get("name", "Player"),
@@ -1576,6 +1802,9 @@ def evaluate_post_turn_pact_costs_and_breaches(
                         "grudge_nemesis_spawned": strike.get("grudge_nemesis_spawned", False),
                         "_spawn_nemesis_for": (h_uid, strike.get("entity_name", "Patron"), strike.get("patron_id", "")),
                     })
+
+    for _scar_uid in dict.fromkeys(pending_soul_scar_uids):
+        db.add_status_effect(_scar_uid, "Soul Scar")
 
     if isinstance(outcome, dict) and "nearby_enemies" in outcome and outcome["nearby_enemies"] is not None:
         session["nearby_enemies"] = list(outcome["nearby_enemies"])

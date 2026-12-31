@@ -1398,6 +1398,17 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
+SCHEMA_MIGRATIONS.append(
+    (
+        86,
+        "add_protagonist_voice_v86",
+        [
+            "ALTER TABLE user_settings ADD COLUMN protagonist_voice TEXT DEFAULT 'balanced'",
+            "ALTER TABLE sessions ADD COLUMN protagonist_voice TEXT DEFAULT 'balanced'",
+        ],
+    )
+)
+
 CURRENT_SCHEMA_VERSION: int = SCHEMA_MIGRATIONS[-1][0]
 
 

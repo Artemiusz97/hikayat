@@ -31,6 +31,8 @@ export function useGameViewUiState({
   const restoreDockedPhoneOnZenExitRef = useRef(false);
 
   const [merchantModalOpen, setMerchantModalOpen] = useState(false);
+  const [bountyBoardModalOpen, setBountyBoardModalOpen] = useState(false);
+  const [bountyBoardFactionId, setBountyBoardFactionId] = useState(null);
   const [savesModalOpen, setSavesModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState('preferences');
@@ -385,11 +387,17 @@ export function useGameViewUiState({
     setPrefillActionText('');
   }, []);
 
+  const openBountyBoard = useCallback((factionId = null) => {
+    setBountyBoardFactionId(factionId || null);
+    setBountyBoardModalOpen(true);
+  }, []);
+
   const isAnyUiModalOpen = Boolean(
     historyModalOpen ||
       worldMapExpandedOpen ||
       isPhoneOverlayOpen ||
       merchantModalOpen ||
+      bountyBoardModalOpen ||
       savesModalOpen ||
       settingsModalOpen ||
       examineModalOpen ||
@@ -430,6 +438,11 @@ export function useGameViewUiState({
     setPreservePhoneAppOnOpen,
     merchantModalOpen,
     setMerchantModalOpen,
+    bountyBoardModalOpen,
+    setBountyBoardModalOpen,
+    bountyBoardFactionId,
+    setBountyBoardFactionId,
+    openBountyBoard,
     savesModalOpen,
     setSavesModalOpen,
     settingsModalOpen,

@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, Lock, ShieldCheck, Sparkles, X } from 'lucide-react';
+import { AlertTriangle, Lock, Plus, ShieldCheck, Sparkles, X } from 'lucide-react';
 import {
   extractGearPassivesAndCurse,
   extractModSlotSummary,
@@ -14,6 +14,7 @@ const EquipmentSlotTile = ({
   slotState = null,
   isSelected = false,
   isBusy = false,
+  compactEmpty = false,
   onSelectSlot,
   onSelectBlocker,
   onUnequip,
@@ -51,21 +52,47 @@ const EquipmentSlotTile = ({
       ? 'border-fantasy-accent/40 bg-black/55 hover:border-fantasy-accent/70'
       : isLocked
         ? 'border-amber-800/45 bg-black/25 opacity-75 hover:opacity-95 hover:border-amber-600/60'
-        : 'border-fantasy-border/45 bg-black/30 hover:border-fantasy-accent/45 hover:bg-black/45';
+        : compactEmpty
+          ? 'border-dashed border-fantasy-border/55 bg-black/20 hover:border-fantasy-accent/50 hover:bg-black/35'
+          : 'border-fantasy-border/45 bg-black/30 hover:border-fantasy-accent/45 hover:bg-black/45';
+
+  if (compactEmpty && !isOccupied && !isLocked) {
+    return (
+      <div
+        data-testid={getSlotTestId(slot)}
+        data-slot-name={slot}
+        data-slot-status={status}
+        className={`group relative rounded-lg border transition-colors min-w-0 ${containerTone}`}
+      >
+        <button
+          type="button"
+          onClick={handleTileClick}
+          aria-pressed={isSelected}
+          title={slotLabel}
+          className="w-full min-w-0 text-left px-2.5 py-1.5 flex items-center gap-1.5 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-fantasy-accent"
+        >
+          <Plus size={12} className="text-gray-400 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 text-[11px] font-semibold uppercase tracking-wider leading-snug break-words text-gray-300">
+            {slotLabel}
+          </span>
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div
       data-testid={getSlotTestId(slot)}
       data-slot-name={slot}
       data-slot-status={status}
-      className={`relative rounded-lg border transition-colors min-w-0 ${containerTone}`}
+      className={`group relative rounded-lg border transition-colors min-w-0 ${containerTone}`}
     >
       <button
         type="button"
         onClick={handleTileClick}
         aria-pressed={isSelected}
         title={isLocked && slotState?.lock_reason ? slotState.lock_reason : equippedItem?.name || slotLabel}
-        className={`w-full min-w-0 h-full text-left p-2 flex flex-col justify-between gap-1 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-fantasy-accent ${
+        className={`w-full min-w-0 text-left p-2 flex flex-col justify-start gap-1 rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-fantasy-accent ${
           isOccupied ? 'pr-7' : ''
         }`}
       >
@@ -75,11 +102,11 @@ const EquipmentSlotTile = ({
           ) : (
             <Icon
               size={13}
-              className={`shrink-0 mt-0.5 ${isOccupied ? 'text-fantasy-accent' : 'text-gray-500'}`}
+              className={`shrink-0 mt-0.5 ${isOccupied ? 'text-fantasy-accent' : 'text-gray-400'}`}
               aria-hidden="true"
             />
           )}
-          <span className="min-w-0 flex-1 text-[10px] font-bold uppercase tracking-wider leading-snug break-words text-gray-300">
+          <span className="min-w-0 flex-1 text-[11px] font-bold uppercase tracking-wider leading-snug break-words text-gray-300">
             {slotLabel}
           </span>
         </div>
@@ -96,7 +123,7 @@ const EquipmentSlotTile = ({
               {(showModPips || gearPC?.isPurifiedRelic || gearPC?.isCursed || hasPassives) && (
                 <div className="flex flex-wrap items-center gap-1 pt-0.5">
                   {showModPips && (
-                    <span className="inline-flex items-center gap-1 text-[9px] font-semibold px-1.5 py-0.5 rounded bg-cyan-950/70 text-cyan-200 border border-cyan-700/55 leading-snug">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-1.5 py-0.5 rounded bg-cyan-950/70 text-cyan-200 border border-cyan-700/55 leading-snug">
                       <span className="inline-flex items-center gap-0.5" aria-hidden="true">
                         {Array.from({ length: Math.max(modSlots.max, modSlots.used) }).map((_, idx) => (
                           <span
@@ -119,8 +146,8 @@ const EquipmentSlotTile = ({
                     </span>
                   )}
                   {hasPassives && (
-                    <span className="inline-flex items-center gap-0.5 text-[9px] font-semibold px-1.5 py-0.5 rounded bg-violet-950/70 text-violet-200 border border-violet-700/55 leading-snug">
-                      <Sparkles size={9} aria-hidden="true" />
+                    <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold px-1.5 py-0.5 rounded bg-violet-950/70 text-violet-200 border border-violet-700/55 leading-snug">
+                      <Sparkles size={10} aria-hidden="true" />
                       <span>
                         {gearPC?.signaturePassive
                           ? t('equipment.signature_passive', 'Signature Passive')
@@ -129,14 +156,14 @@ const EquipmentSlotTile = ({
                     </span>
                   )}
                   {gearPC?.isPurifiedRelic && (
-                    <span className="inline-flex items-center gap-0.5 text-[9px] font-semibold px-1.5 py-0.5 rounded bg-emerald-950/75 text-emerald-200 border border-emerald-700/55 leading-snug">
-                      <ShieldCheck size={9} aria-hidden="true" />
+                    <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold px-1.5 py-0.5 rounded bg-emerald-950/75 text-emerald-200 border border-emerald-700/55 leading-snug">
+                      <ShieldCheck size={10} aria-hidden="true" />
                       <span>{t('equipment.purified_relic', 'Purified Relic')}</span>
                     </span>
                   )}
                   {gearPC?.isCursed && (
-                    <span className="inline-flex items-center gap-0.5 text-[9px] font-semibold px-1.5 py-0.5 rounded bg-rose-950/80 text-rose-200 border border-rose-700/60 leading-snug">
-                      <AlertTriangle size={9} aria-hidden="true" />
+                    <span className="inline-flex items-center gap-0.5 text-[11px] font-semibold px-1.5 py-0.5 rounded bg-rose-950/80 text-rose-200 border border-rose-700/60 leading-snug">
+                      <AlertTriangle size={10} aria-hidden="true" />
                       <span>{t('equipment.cursed_relic', 'Cursed Relic')}</span>
                     </span>
                   )}
@@ -144,14 +171,14 @@ const EquipmentSlotTile = ({
               )}
             </>
           ) : isLocked ? (
-            <span className="text-[10.5px] text-amber-300/90 leading-snug break-words block">
+            <span className="text-[11px] text-amber-300 leading-snug break-words block">
               {t('inventory.locked_by', {
                 blocker: blockerLabel,
                 defaultValue: `Locked by ${blockerLabel}`,
               })}
             </span>
           ) : (
-            <span className="text-[10.5px] text-gray-500 italic leading-snug break-words block">
+            <span className="text-[11px] text-gray-400 italic leading-snug break-words block">
               {t('inventory.empty_slot', 'Empty Slot')}
             </span>
           )}
@@ -161,7 +188,7 @@ const EquipmentSlotTile = ({
       {isOccupied &&
         (isPactLocked ? (
           <span
-            className="absolute top-1.5 right-1.5 px-1 py-0.5 rounded bg-rose-950/90 border border-rose-600/60 text-rose-200 text-[10px] leading-none"
+            className="absolute top-1.5 right-1.5 px-1 py-0.5 rounded bg-rose-950/90 border border-rose-600/60 text-rose-200 text-[11px] leading-none"
             title={t(
               'contracts.pact_bound_locked',
               'Bound to an active Entity Contract — sever the covenant to remove.'
@@ -177,7 +204,7 @@ const EquipmentSlotTile = ({
             onClick={() => onUnequip?.(slot)}
             aria-label={`${t('inventory.unequip', 'Unequip')} ${slotLabel}`}
             title={t('inventory.unequip', 'Unequip')}
-            className="absolute top-1.5 right-1.5 w-5 h-5 rounded grid place-items-center bg-black/70 hover:bg-red-950/75 text-gray-400 hover:text-red-300 border border-fantasy-border/50 hover:border-red-700/60 transition-colors disabled:opacity-40"
+            className="hk-hover-reveal absolute top-1.5 right-1.5 w-5 h-5 rounded grid place-items-center bg-black/70 hover:bg-red-950/75 text-gray-300 hover:text-red-200 border border-fantasy-border/50 hover:border-red-700/60 transition-colors disabled:opacity-40"
           >
             <X size={11} aria-hidden="true" />
           </button>

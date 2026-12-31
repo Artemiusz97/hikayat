@@ -77,6 +77,7 @@ _PROFILE_ONLY_AFFIXES: frozenset[str] = frozenset({
     "stealth",
     "thermal_comfort",
     "carry_bonus",
+    "impression_bonus",
 })
 
 _CONVERT_RANGES: dict[str, tuple[int, int]] = {
@@ -638,39 +639,17 @@ CURATED_AFFIX_POOL: dict[str, dict[str, Any]] = {
         "themes": ("fire", "ice"),
         "profile_target": "thermal_profile",
     },
-    "cha": {
-        "key": "cha",
+    "impression_bonus": {
+        "key": "impression_bonus",
         "category": "cross_system",
         "allowed_slots": _CLOTHING_SLOTS | _ACCESSORY_SLOTS,
         "allowed_weapon_roles": frozenset(),
         "allowed_genres": _MAGIC_GENRES,
         "min_e_tier": "minor",
-        "ranges": {"minor": (1, 1), "major": (1, 1), "mythic": (1, 1)},
+        "ranges": {"minor": (1, 1), "major": (2, 2), "mythic": (3, 3)},
         "is_pct": False,
         "themes": ("holy", "psychic", "arcane"),
         "profile_target": "social_profile",
-        "secondary_bonus_by_tier": {
-            "minor": {"impression_bonus": 1},
-            "major": {"impression_bonus": 2},
-            "mythic": {"impression_bonus": 3},
-        },
-    },
-    "per": {
-        "key": "per",
-        "category": "cross_system",
-        "allowed_slots": _ACCESSORY_SLOTS,
-        "allowed_weapon_roles": frozenset(),
-        "allowed_genres": _MAGIC_GENRES,
-        "min_e_tier": "minor",
-        "ranges": {"minor": (1, 1), "major": (1, 1), "mythic": (1, 1)},
-        "is_pct": False,
-        "themes": ("wind", "psychic", "agility"),
-        "profile_target": None,
-        "secondary_bonus_by_tier": {
-            "minor": {"first_strike_crit": 3},
-            "major": {"first_strike_crit": 6},
-            "mythic": {"first_strike_crit": 9},
-        },
     },
     "carry_bonus": {
         "key": "carry_bonus",

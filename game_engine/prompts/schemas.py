@@ -79,7 +79,7 @@ NARRATIVE_SENTINEL_FORMAT = """Respond using these exact section headers in plai
 
 @@META
 memory: <1 concise sentence of notable personal fact/promise an active NPC remembers, or none>
-pose: <Character Name> | <posture> | <held item or Empty hands> | [optional: anchor_prop=<prop_slug_or_spot> | proximity=<across_room|conversational_distance|side_by_side|personal_space>]
+pose: <Character Name> | <posture> | <held item or Empty hands> | [optional: action=<brief concrete physical action> | anchor_prop=<prop_slug_or_spot> | proximity=<across_room|conversational_distance|side_by_side|personal_space>]
 cloth: <Character Name> | <outerwear|top|bottom|under_top|under_bottom|footwear|head|face|gloves>=<worn|disheveled|displaced|removed>
 cast: <arrive|depart|engage> | <Exact NPC Name> | <male|female> | <short physical descriptor> | <brief reason>
 (Omit any @@META line that does not apply this turn.)
@@ -100,7 +100,7 @@ COMBAT_SENTINEL_FORMAT = """Respond using these exact section headers in plain t
 
 @@META
 memory: <1 concise sentence if a memorable combat turning point occurred, or none>
-pose: <Character Name> | <posture> | <held item or Empty hands> | [optional: anchor_prop=<prop_slug_or_spot> | proximity=<across_room|conversational_distance|side_by_side|personal_space>]
+pose: <Character Name> | <posture> | <held item or Empty hands> | [optional: action=<brief concrete physical action> | anchor_prop=<prop_slug_or_spot> | proximity=<across_room|conversational_distance|side_by_side|personal_space>]
 cast: <arrive|depart|engage> | <Exact NPC Name> | <male|female> | <short physical descriptor> | <brief reason>
 (Omit any @@META line that does not apply this turn.)"""
 

@@ -759,11 +759,15 @@ def calculate_social_affinity_delta(
     # -------------------------------------------------------------------------
     act_delta = 0
     sub_intent_str = str(action.get("sub_intent") or "").strip().lower()
+    choice_pref_ids_aff = action.get("pref_ids") or action.get("choice_pref_ids")
+    scene_pos_aff = str(action.get("scene_position") or "").strip()
     liked_hits, disliked_hits = match_act_preferences(
         act_low,
         act_likes,
         act_dislikes,
         sub_intent=sub_intent_str,
+        scene_position=scene_pos_aff,
+        choice_pref_ids=choice_pref_ids_aff,
     )
     for lh in liked_hits:
         bonus = 2 if succeeded else 1

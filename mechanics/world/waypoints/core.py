@@ -276,10 +276,22 @@ def get_active_local_quest_hooks(session_id: int, current_location: str) -> list
 
 # ---------------------------------------------------------------- Location UI Markers
 
+def _is_academic_main_quest(quest_id: object, quest_type: object = "") -> bool:
+    return (
+        str(quest_id or "").strip().lower().startswith("acad_main_")
+        or str(quest_type or "").strip().lower() == "academic main quest"
+    )
+
+
 def ensure_quest_waypoints_exist(session_id: int):
     """Guarantees that active quests with sub-objectives have corresponding waypoints in DB."""
     if not session_id:
         return
+    if not db.is_in_readonly_uow():
+        try:
+            db.delete_quest_waypoints(int(session_id), quest_id_prefix="acad_main_")
+        except Exception:
+            pass
     sess = db.get_session(session_id)
     scen_key = sess.get("scenario", "fantasy") if sess else "fantasy"
     quests = db.get_session_quests(session_id, status="Active")
@@ -287,6 +299,8 @@ def ensure_quest_waypoints_exist(session_id: int):
 
     for q in quests:
         qid = q.get("quest_id")
+        if _is_academic_main_quest(qid, q.get("quest_type")):
+            continue
         sub_objs = q.get("sub_objectives") or []
         if not qid or not sub_objs:
             continue
@@ -369,6 +383,8 @@ def _collect_raw_waypoint_items(
         items.append((climax_loc, tag, ""))
 
     for wp in active_wps:
+        if _is_academic_main_quest(wp.get("quest_id"), wp.get("quest_type")):
+            continue
         target_loc = resolve_effective_waypoint_location(session_id, wp).strip()
         if not target_loc:
             continue

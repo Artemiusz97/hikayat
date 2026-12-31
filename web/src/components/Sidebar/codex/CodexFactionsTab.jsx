@@ -1,14 +1,29 @@
+import { useMemo, useState } from 'react';
 import {
-  BedDouble,
   ChevronDown,
   ChevronRight,
-  Crown,
   Flag,
   MapPin,
-  ShoppingBag,
-  Swords,
+  Maximize2,
 } from 'lucide-react';
 import { formatCleanLocation } from '../../../utils/locationFormat';
+import BestiarySubTab from './BestiarySubTab';
+import CodexFactionModal from './CodexFactionModal';
+
+export const formatRivalFactionName = (rawId, factionsList = []) => {
+  const cleanRaw = String(rawId || '').trim();
+  if (!cleanRaw) return '';
+  const needle = cleanRaw.toLowerCase();
+  const match = (Array.isArray(factionsList) ? factionsList : []).find((f) => {
+    const fid = String(f?.faction_id || '').trim().toLowerCase();
+    const fname = String(f?.name || '').trim().toLowerCase();
+    return (fid && fid === needle) || (fname && fname === needle);
+  });
+  if (match?.name) return match.name;
+  return cleanRaw
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+};
 
 export const getFactionCategoryBadge = (faction, t) => {
   const tag = faction?.category_tag || {};
@@ -20,55 +35,55 @@ export const getFactionCategoryBadge = (faction, t) => {
       return {
         label: t('codex.tag_student_council', 'Student Council'),
         icon: '🏛️',
-        style: 'bg-purple-950/70 text-purple-300 border-purple-700/50',
+        style: 'bg-purple-950/70 text-purple-200 border-purple-700/50',
       };
     case 'athletics':
       return {
         label: t('codex.tag_athletics', 'Varsity Athletics'),
         icon: '🏆',
-        style: 'bg-amber-950/70 text-amber-300 border-amber-700/50',
+        style: 'bg-amber-950/70 text-amber-200 border-amber-700/50',
       };
     case 'delinquents':
       return {
         label: t('codex.tag_delinquents', 'Campus Rebels'),
         icon: '🔥',
-        style: 'bg-red-950/70 text-red-300 border-red-700/50',
+        style: 'bg-red-950/70 text-red-200 border-red-700/50',
       };
     case 'campus_circle':
       return {
         label: t('codex.tag_campus_circle', 'Campus Circle'),
         icon: '✨',
-        style: 'bg-pink-950/70 text-pink-300 border-pink-700/50',
+        style: 'bg-pink-950/70 text-pink-200 border-pink-700/50',
       };
     case 'discipline':
       return {
         label: t('codex.tag_discipline', 'Disciplinary Committee'),
         icon: '⚖️',
-        style: 'bg-blue-950/70 text-blue-300 border-blue-700/50',
+        style: 'bg-blue-950/70 text-blue-200 border-blue-700/50',
       };
     case 'school_club':
       return {
         label: t('codex.tag_school_club', 'School Club'),
         icon: '🎓',
-        style: 'bg-cyan-950/70 text-cyan-300 border-cyan-700/50',
+        style: 'bg-cyan-950/70 text-cyan-200 border-cyan-700/50',
       };
     case 'public_agency':
       return {
         label: t('codex.tag_public_agency', 'Public Agency'),
         icon: '🏢',
-        style: 'bg-blue-950/70 text-blue-300 border-blue-700/50',
+        style: 'bg-blue-950/70 text-blue-200 border-blue-700/50',
       };
     case 'private_agency':
       return {
         label: t('codex.tag_private_agency', 'Private Agency'),
         icon: '🛡️',
-        style: 'bg-indigo-950/70 text-indigo-300 border-indigo-700/50',
+        style: 'bg-indigo-950/70 text-indigo-200 border-indigo-700/50',
       };
     case 'monastic_order':
       return {
         label: t('codex.tag_monastic_order', 'Monastic Order'),
         icon: '⛩️',
-        style: 'bg-amber-950/70 text-amber-300 border-amber-700/50',
+        style: 'bg-amber-950/70 text-amber-200 border-amber-700/50',
       };
     case 'spirit_court':
       return {
@@ -80,38 +95,38 @@ export const getFactionCategoryBadge = (faction, t) => {
       return {
         label: t('codex.tag_cult', 'Occult Cult'),
         icon: '👁️',
-        style: 'bg-purple-950/70 text-purple-300 border-purple-700/50',
+        style: 'bg-purple-950/70 text-purple-200 border-purple-700/50',
       };
     case 'syndicate':
       return {
         label: t('codex.tag_syndicate', 'Syndicate'),
         icon: '🗡️',
-        style: 'bg-slate-900/80 text-slate-300 border-slate-700/60',
+        style: 'bg-slate-900/75 text-gray-200 border-slate-700/60',
       };
     case 'guild':
       return {
         label: t('codex.tag_guild', 'Guild'),
         icon: '⚔️',
-        style: 'bg-emerald-950/70 text-emerald-300 border-emerald-700/50',
+        style: 'bg-emerald-950/70 text-emerald-200 border-emerald-700/50',
       };
     case 'order':
       return {
         label: t('codex.tag_order', 'Order'),
         icon: '🛡️',
-        style: 'bg-blue-950/70 text-blue-300 border-blue-700/50',
+        style: 'bg-blue-950/70 text-blue-200 border-blue-700/50',
       };
     default:
       if (isSchool) {
         return {
           label: t('codex.tag_school_club', 'School Club'),
           icon: '🎓',
-          style: 'bg-cyan-950/70 text-cyan-300 border-cyan-700/50',
+          style: 'bg-cyan-950/70 text-cyan-200 border-cyan-700/50',
         };
       }
       return {
         label: t('codex.tag_faction', 'Faction'),
         icon: '🚩',
-        style: 'bg-slate-900/70 text-gray-300 border-slate-700/50',
+        style: 'bg-slate-900/70 text-gray-200 border-slate-700/50',
       };
   }
 };
@@ -119,21 +134,21 @@ export const getFactionCategoryBadge = (faction, t) => {
 export const getReputationTier = (score, t = null) => {
   let tierKey = 'hostile_rival';
   let fallback = 'Hostile / Rival';
-  let color = 'text-red-400';
+  let color = 'text-red-300';
   let bg = 'bg-red-500';
 
   if (score >= 81) {
     tierKey = 'exalted'; fallback = 'Exalted'; color = 'text-emerald-300'; bg = 'bg-emerald-400';
   } else if (score >= 51) {
-    tierKey = 'honored'; fallback = 'Honored'; color = 'text-emerald-400'; bg = 'bg-emerald-500';
+    tierKey = 'honored'; fallback = 'Honored'; color = 'text-emerald-300'; bg = 'bg-emerald-500';
   } else if (score >= 21) {
-    tierKey = 'friendly'; fallback = 'Friendly'; color = 'text-blue-400'; bg = 'bg-blue-500';
+    tierKey = 'friendly'; fallback = 'Friendly'; color = 'text-blue-300'; bg = 'bg-blue-400';
   } else if (score >= 1) {
-    tierKey = 'liked'; fallback = 'Liked'; color = 'text-cyan-400'; bg = 'bg-cyan-500';
+    tierKey = 'liked'; fallback = 'Liked'; color = 'text-cyan-300'; bg = 'bg-cyan-400';
   } else if (score >= -10) {
-    tierKey = 'neutral'; fallback = 'Neutral'; color = 'text-gray-400'; bg = 'bg-gray-500';
+    tierKey = 'neutral'; fallback = 'Neutral'; color = 'text-gray-300'; bg = 'bg-gray-400';
   } else if (score >= -40) {
-    tierKey = 'unfavorable'; fallback = 'Unfavorable'; color = 'text-amber-400'; bg = 'bg-amber-500';
+    tierKey = 'unfavorable'; fallback = 'Unfavorable'; color = 'text-amber-300'; bg = 'bg-amber-400';
   }
 
   const label = t ? t(`codex.rep_tiers.${tierKey}`, fallback) : fallback;
@@ -141,14 +156,19 @@ export const getReputationTier = (score, t = null) => {
 };
 
 const CodexFactionsTab = ({
-  factions,
-  filteredFactions,
-  hasSchoolFactions,
-  hasRegularFactions,
-  factionDomainFilter,
+  factions = [],
+  filteredFactions = [],
+  hasSchoolFactions = false,
+  hasRegularFactions = false,
+  factionDomainFilter = 'all',
   onChangeFactionDomainFilter,
-  expandedFaction,
+  expandedFaction = null,
   onToggleFaction,
+  showHostileFactions = false,
+  bestiary = null,
+  includeAllGenres = false,
+  onToggleIncludeAllGenres = null,
+  searchQuery = '',
   session,
   agentDossier,
   factionBusy,
@@ -162,489 +182,265 @@ const CodexFactionsTab = ({
   calMed,
   setCalMed,
   t,
-}) => (
-  <div className="space-y-2.5">
-    {hasSchoolFactions && hasRegularFactions && (
-      <div className="flex items-center gap-1.5 pb-1">
-        <button
-          type="button"
-          onClick={() => onChangeFactionDomainFilter('all')}
-          className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors ${
-            factionDomainFilter === 'all'
-              ? 'bg-fantasy-accent text-black font-bold'
-              : 'bg-black/50 text-gray-400 hover:text-gray-200 border border-fantasy-border/40'
-          }`}
-        >
-          {t('codex.filter_all_factions', 'All')} ({factions.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => onChangeFactionDomainFilter('school')}
-          className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors flex items-center gap-1 ${
-            factionDomainFilter === 'school'
-              ? 'bg-cyan-500 text-black font-bold'
-              : 'bg-black/50 text-cyan-400 hover:text-cyan-300 border border-cyan-800/40'
-          }`}
-        >
-          <span>🎓</span>
-          <span>{t('codex.filter_school_clubs', 'School Clubs')}</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onChangeFactionDomainFilter('regular')}
-          className={`px-2 py-0.5 rounded text-[11px] font-medium transition-colors flex items-center gap-1 ${
-            factionDomainFilter === 'regular'
-              ? 'bg-indigo-500 text-white font-bold'
-              : 'bg-black/50 text-indigo-400 hover:text-indigo-300 border border-indigo-800/40'
-          }`}
-        >
-          <span>🏢</span>
-          <span>{t('codex.filter_regular_factions', 'Agencies & Factions')}</span>
-        </button>
-      </div>
-    )}
+}) => {
+  const [factionView, setFactionView] = useState('factions'); // 'factions' | 'hostile'
+  const [fullViewFactionId, setFullViewFactionId] = useState(null);
 
-    {filteredFactions.length === 0 ? (
-      <div className="text-center py-8 text-gray-500 border border-dashed border-fantasy-border/50 rounded-md">
-        <Flag size={24} className="mx-auto mb-1.5 opacity-40" />
-        <p className="text-xs">{t('codex.factions_empty', 'No factions discovered yet.')}</p>
-      </div>
-    ) : (
-      filteredFactions.map(faction => {
-        const fid = faction.faction_id || faction.name;
-        const factionCategoryTag = getFactionCategoryBadge(faction, t);
-        const rep = faction.reputation ?? faction.reputation_score ?? 0;
-        const repTier = getReputationTier(rep, t);
-        const isExpanded = expandedFaction === fid;
-        const isMember = Boolean(faction.is_member);
-        const playerRank = Number(faction.player_rank || 0);
-        const eligibleRank = Number(faction.eligible_rank || 0);
-        const isAnomScenario = String(session?.scenario || '').toLowerCase().includes('anomalous');
-        const isSpiritCourt = Boolean(
-          faction.category === 'spirit_court' ||
-          faction.diplomatic_stance === 'spirit_court'
-        );
-        const isOutlaw = Boolean(faction.is_outlaw || faction.diplomatic_stance === 'outlaw');
-        const isAnomMainFaction = isAnomScenario && !faction.is_school_club && !isSpiritCourt;
-        const promoTiers = Array.isArray(faction.promotion_tiers) ? faction.promotion_tiers : [];
-        const canPromote = !isSpiritCourt && isMember && eligibleRank > playerRank && playerRank < 4;
-        const canRest = isSpiritCourt ? rep >= 1 : (isAnomMainFaction ? isMember : rep >= 1);
-        const qmBlocked = faction.quartermaster_eligible === false;
-        const bountyBlocked = faction.bounty_board_eligible === false;
-        const roster = Array.isArray(faction.leadership_roster) ? faction.leadership_roster : [];
-        const hierarchy = Array.isArray(faction.hierarchy) ? faction.hierarchy : [];
-        const activePerks = Array.isArray(faction.active_perks) ? faction.active_perks : [];
-        const rivalFactions = Array.isArray(faction.rival_faction_ids) ? faction.rival_faction_ids : [];
+  const effectiveView = showHostileFactions ? factionView : 'factions';
 
-        return (
-          <div
-            key={fid}
-            className="bg-black/50 border border-fantasy-border/60 hover:border-fantasy-border rounded-lg p-3 space-y-2.5 transition-all"
+  const activeFullFaction = useMemo(() => {
+    if (!fullViewFactionId) return null;
+    const pool = Array.isArray(factions) && factions.length > 0 ? factions : filteredFactions;
+    return pool.find((f) => (f.faction_id || f.name) === fullViewFactionId) || null;
+  }, [fullViewFactionId, factions, filteredFactions]);
+
+  const hostileEntries = Array.isArray(bestiary?.entries) ? bestiary.entries : [];
+  const hostileTotal = Number(bestiary?.total_count ?? hostileEntries.length);
+  const hostileDiscovered = Number(
+    bestiary?.discovered_count ?? hostileEntries.filter((e) => e.unlock_stage && e.unlock_stage !== 'undiscovered').length
+  );
+  const hostileLabel = t('codex.hostile_factions_view', bestiary?.tab_label || 'Hostile Factions');
+
+  return (
+    <div className="space-y-2.5">
+      {/* Consolidated Factions | Hostile Factions switcher (anomalous / urban fantasy) */}
+      {showHostileFactions && (
+        <div
+          role="group"
+          aria-label={t('codex.factions', 'Factions')}
+          className="hk-segmented"
+        >
+          <button
+            type="button"
+            aria-pressed={effectiveView === 'factions'}
+            onClick={() => setFactionView('factions')}
+            className="text-[11px] font-semibold leading-snug"
           >
-            <div
-              onClick={() => onToggleFaction(isExpanded ? null : fid)}
-              className="flex justify-between items-start gap-1 cursor-pointer select-none"
-            >
-              <div className="min-w-0">
-                <h4 className="font-semibold text-xs text-gray-200 flex items-center gap-1.5 flex-wrap">
-                  <Flag size={13} className="text-fantasy-accent shrink-0" />
-                  <span>{faction.name || faction.faction_id}</span>
-                  {factionCategoryTag && (
-                    <span className={`text-[9.5px] px-1.5 py-0.5 rounded font-medium border flex items-center gap-1 shrink-0 ${factionCategoryTag.style}`}>
-                      <span>{factionCategoryTag.icon}</span>
-                      <span>{factionCategoryTag.label}</span>
-                    </span>
-                  )}
-                  {isOutlaw && (
-                    <span className="text-[9.5px] px-1.5 py-0.5 rounded font-bold border bg-rose-950/70 text-rose-300 border-rose-700/60 shrink-0 uppercase">
-                      {t('codex.outlaw_badge', 'Outlaw')}
-                    </span>
-                  )}
-                  {isMember && (
-                    <span className="text-[9px] px-1.5 py-0.5 rounded bg-fantasy-accent/20 text-fantasy-accent border border-fantasy-accent/40 font-bold uppercase">
-                      Rank {playerRank || 1} {faction.player_title ? `• ${faction.player_title}` : t('codex.member', 'Member')}
-                    </span>
-                  )}
-                </h4>
-                {(faction.hq_display_name || faction.hq_location_id) && (
-                  <span className="text-[10px] text-gray-500 flex items-center gap-1 mt-0.5">
-                    <MapPin size={10} />
-                    <span>HQ: {faction.hq_display_name || formatCleanLocation(faction.hq_location_id)}</span>
-                  </span>
-                )}
-              </div>
-              <div className="flex items-center gap-1 text-right shrink-0">
-                <div>
-                  <span className={`text-[10px] font-bold block ${repTier.color}`}>
-                    {faction.tier?.name || repTier.label}
-                  </span>
-                  <span className="font-mono text-xs font-semibold text-gray-300">
-                    {rep > 0 ? `+${rep}` : rep} Rep
-                  </span>
-                </div>
-                {isExpanded ? <ChevronDown size={14} className="text-gray-500" /> : <ChevronRight size={14} className="text-gray-500" />}
-              </div>
+            {t('codex.factions', 'Factions')} ({factions.length})
+          </button>
+          <button
+            type="button"
+            aria-pressed={effectiveView === 'hostile'}
+            onClick={() => setFactionView('hostile')}
+            className="text-[11px] font-semibold leading-snug"
+          >
+            {hostileLabel}{bestiary ? ` (${hostileDiscovered}/${hostileTotal})` : ''}
+          </button>
+        </div>
+      )}
+
+      {effectiveView === 'hostile' ? (
+        <BestiarySubTab
+          bestiary={bestiary}
+          includeAllGenres={includeAllGenres}
+          onToggleIncludeAllGenres={onToggleIncludeAllGenres}
+          scenario={session?.scenario}
+          searchQuery={searchQuery}
+          showSearchInput={false}
+        />
+      ) : (
+        <>
+          {hasSchoolFactions && hasRegularFactions && (
+            <div className="flex flex-wrap items-center gap-1.5 pb-0.5">
+              <button
+                type="button"
+                aria-pressed={factionDomainFilter === 'all'}
+                onClick={() => onChangeFactionDomainFilter?.('all')}
+                className={`px-2.5 py-1 rounded text-[11px] font-medium border transition-colors cursor-pointer ${
+                  factionDomainFilter === 'all'
+                    ? 'bg-fantasy-accent text-black border-fantasy-accent font-semibold'
+                    : 'text-gray-300 hover:text-gray-100 border-fantasy-border/40'
+                }`}
+              >
+                {t('codex.filter_all_factions', 'All')} ({factions.length})
+              </button>
+              <button
+                type="button"
+                aria-pressed={factionDomainFilter === 'school'}
+                onClick={() => onChangeFactionDomainFilter?.('school')}
+                className={`px-2.5 py-1 rounded text-[11px] font-medium border transition-colors flex items-center gap-1 cursor-pointer ${
+                  factionDomainFilter === 'school'
+                    ? 'bg-cyan-500 text-black border-cyan-400 font-semibold'
+                    : 'text-cyan-200 hover:text-cyan-100 border-cyan-700/45'
+                }`}
+              >
+                <span aria-hidden="true">🎓</span>
+                <span>{t('codex.filter_school_clubs', 'School Clubs')}</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={factionDomainFilter === 'regular'}
+                onClick={() => onChangeFactionDomainFilter?.('regular')}
+                className={`px-2.5 py-1 rounded text-[11px] font-medium border transition-colors flex items-center gap-1 cursor-pointer ${
+                  factionDomainFilter === 'regular'
+                    ? 'bg-indigo-500 text-white border-indigo-400 font-semibold'
+                    : 'text-indigo-200 hover:text-indigo-100 border-indigo-700/45'
+                }`}
+              >
+                <span aria-hidden="true">🏢</span>
+                <span>{t('codex.filter_regular_factions', 'Agencies & Factions')}</span>
+              </button>
             </div>
+          )}
 
-            {(faction.description || faction.notes) && (
-              <p className="text-[11px] text-gray-400 leading-snug">{faction.description || faction.notes}</p>
-            )}
-
-            <div className="h-1.5 w-full bg-black/80 rounded-full overflow-hidden border border-fantasy-border/40">
-              <div
-                className={`h-full ${repTier.bg} transition-all duration-300`}
-                style={{ width: `${Math.max(5, Math.min(100, ((rep + 100) / 200) * 100))}%` }}
-              />
+          {filteredFactions.length === 0 ? (
+            <div className="text-center py-8 text-gray-300 border border-dashed border-fantasy-border/50 rounded-lg">
+              <Flag size={24} className="mx-auto mb-1.5 text-gray-400" aria-hidden="true" />
+              <p className="text-xs">{t('codex.factions_empty', 'No factions discovered yet.')}</p>
             </div>
+          ) : (
+            <div className="space-y-1.5">
+              {filteredFactions.map((faction) => {
+                const fid = faction.faction_id || faction.name;
+                const factionCategoryTag = getFactionCategoryBadge(faction, t);
+                const rep = faction.reputation ?? faction.reputation_score ?? 0;
+                const repTier = getReputationTier(rep, t);
+                const isExpanded = expandedFaction === fid;
+                const isMember = Boolean(faction.is_member);
+                const playerRank = Number(faction.player_rank || 0);
+                const isOutlaw = Boolean(faction.is_outlaw || faction.diplomatic_stance === 'outlaw');
+                const rivalFactions = Array.isArray(faction.rival_faction_ids) ? faction.rival_faction_ids : [];
+                const hqName = faction.hq_display_name || (faction.hq_location_id ? formatCleanLocation(faction.hq_location_id) : '');
 
-            {isExpanded && (
-              <div className="pt-2 border-t border-fantasy-border/40 space-y-3 text-xs">
-                {(activePerks.length > 0 || rivalFactions.length > 0) && (
-                  <div className="space-y-1.5 bg-black/40 p-2 rounded border border-fantasy-border/40">
-                    {activePerks.length > 0 && (
-                      <div>
-                        <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider block mb-1">
-                          ✨ {t('codex.active_faction_perks', 'Active Faction Perks')}
-                        </span>
-                        <div className="flex flex-wrap gap-1">
-                          {activePerks.map((perk, idx) => (
-                            <span key={idx} className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-950/50 text-emerald-200 border border-emerald-700/40">
-                              {typeof perk === 'string' ? perk : (perk.name || perk.description)}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    {rivalFactions.length > 0 && (
-                      <div>
-                        <span className="text-[10px] font-bold text-red-400 uppercase tracking-wider block mb-0.5">
-                          ⚔️ {t('codex.rival_factions', 'Rival Factions')}
-                        </span>
-                        <span className="text-[11px] text-gray-300">{rivalFactions.join(', ')}</span>
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {isAnomMainFaction && promoTiers.length > 0 && (
-                  <div className="space-y-1.5 bg-black/40 p-2 rounded border border-fantasy-border/40">
-                    <div className="flex items-center justify-between text-[10px] font-bold text-cyan-300 uppercase tracking-wider">
-                      <span>🎖️ {t('codex.promotion_ladder', '5-Tier Operative Ladder')}</span>
-                      {isMember && (
-                        <span className="font-mono text-amber-300">
-                          {Number(agentDossier?.promotion_rep || 0)}/100 Rep • T{Number(agentDossier?.promotion_tier || playerRank || 1)}
-                        </span>
-                      )}
-                    </div>
-                    <div className="space-y-1">
-                      {promoTiers.map((pt) => {
-                        const isCurTier = isMember && Number(agentDossier?.promotion_tier || playerRank || 0) === Number(pt.tier);
-                        return (
-                          <div
-                            key={pt.tier}
-                            className={`flex items-center justify-between px-1.5 py-1 rounded border text-[10.5px] ${
-                              isCurTier
-                                ? 'bg-amber-950/35 border-amber-500/50 text-amber-200 font-semibold'
-                                : 'bg-black/50 border-fantasy-border/30 text-gray-300'
-                            }`}
-                          >
-                            <span>T{pt.tier} • {pt.title}</span>
-                            <span className="font-mono text-[10px] text-gray-500">{pt.min_rep ?? pt.rep_required ?? 0} Rep</span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {roster.length > 0 && (
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between text-[10px] font-bold text-gray-400 uppercase tracking-wider">
-                      <span className="flex items-center gap-1">
-                        <Crown size={11} className="text-amber-400" />
-                        <span>{t('codex.leadership_hierarchy', 'Leadership Hierarchy')}</span>
-                      </span>
-                      <span className="font-mono text-gray-500">{t('codex.ranks_range', 'Ranks 1–4')}</span>
-                    </div>
-                    <div className="space-y-1 bg-black/40 p-2 rounded border border-fantasy-border/40">
-                      {[...roster].sort((a, b) => (b.rank || 0) - (a.rank || 0)).map((slot) => {
-                        const hTier = hierarchy.find(h => h.rank === slot.rank);
-                        const reqRep = hTier?.required_rep ?? (slot.rank === 4 ? 85 : slot.rank === 3 ? 60 : slot.rank === 2 ? 30 : 1);
-                        const isLeader = slot.rank === 4 || hTier?.is_leader;
-                        return (
-                          <div
-                            key={slot.rank}
-                            className={`flex items-center justify-between p-1.5 rounded border text-[11px] ${
-                              slot.is_player
-                                ? 'bg-amber-950/30 border-amber-600/50 text-amber-200'
-                                : 'bg-black/50 border-fantasy-border/30 text-gray-300'
-                            }`}
-                          >
-                            <div className="min-w-0">
-                              <div className="flex items-center gap-1.5">
-                                <span className="font-mono text-[10px] px-1 rounded bg-black/60 text-fantasy-accent border border-fantasy-border/50">
-                                  R{slot.rank}
-                                </span>
-                                <span className="font-semibold truncate">{slot.title}</span>
-                                {isLeader && <Crown size={11} className="text-amber-400 shrink-0" />}
-                              </div>
-                              <span className="text-[10px] text-gray-400 block mt-0.5">
-                                {t('codex.holder', 'Holder')}: <strong className="text-gray-200">{slot.is_vacant ? t('codex.vacant', 'Vacant') : slot.name}</strong>
-                                {slot.is_player && (
-                                  <span className="ml-1.5 text-[9px] px-1 bg-amber-500/20 text-amber-300 rounded border border-amber-500/40 font-bold uppercase">
-                                    You
-                                  </span>
-                                )}
-                              </span>
-                            </div>
-                            <span className="text-[10px] font-mono text-gray-500 shrink-0">
-                              Req +{reqRep}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                <div className="space-y-1.5">
-                  <span className="text-[10px] font-bold text-gray-400 uppercase tracking-wider block">
-                    {t('codex.faction_hq_ops', 'Faction Headquarters Operations')}
-                  </span>
-                  {isSpiritCourt && (
-                    <div className="space-y-1.5 mb-2">
-                      <p className="text-[10.5px] text-amber-200/85 bg-amber-950/25 border border-amber-800/40 rounded px-2 py-1.5 leading-snug">
-                        ⛩️ {t('spirit_realm.spirit_court_autonomous_note', 'Autonomous Spirit Court — earn standing via deeds, commissions & tokens instead of enlistment.')}
-                      </p>
-                      {faction.sworn_ally_summon && (
-                        <div className={`p-2 rounded border text-[11px] space-y-1 ${
-                          faction.sworn_ally_active
-                            ? 'bg-emerald-950/35 border-emerald-600/60 text-emerald-100'
-                            : 'bg-black/45 border-fantasy-border/40 text-gray-300'
-                        }`}>
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-[10.5px] uppercase tracking-wider flex items-center gap-1">
-                              <span>{faction.sworn_ally_summon.emoji || '⛩️'}</span>
-                              <span>{t('spirit_realm.sworn_ally_badge', 'Sworn Ally')} (90+)</span>
-                            </span>
-                            <span className={`text-[9.5px] px-1.5 py-0.5 rounded font-bold uppercase ${
-                              faction.sworn_ally_active
-                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                                : 'bg-black/50 text-gray-400 border border-fantasy-border/40'
-                            }`}>
-                              {faction.sworn_ally_active ? 'Active' : `${Math.max(0, rep)}/90 Rep`}
-                            </span>
-                          </div>
-                          {faction.sworn_ally_active ? (
-                            <>
-                              <div className="text-[11px]">
-                                <strong className="text-amber-300">{t('spirit_realm.sworn_ally_summon_label', '90+ Native Summon')}:</strong>{' '}
-                                {faction.sworn_ally_summon.name} ({faction.sworn_ally_summon.duration_turns}T • {faction.sworn_ally_summon.mp_cost} MP)
-                              </div>
-                              {faction.sworn_ally_stat_bonuses && Object.keys(faction.sworn_ally_stat_bonuses).length > 0 && (
-                                <div className="flex flex-wrap items-center gap-1 pt-0.5">
-                                  <span className="text-[10px] text-emerald-300 font-semibold mr-1">
-                                    {t('spirit_realm.sworn_ally_stat_label', '90+ Sovereign Blessing')}:
-                                  </span>
-                                  {Object.entries(faction.sworn_ally_stat_bonuses).map(([statK, statV]) => (
-                                    <span key={statK} className="text-[9.5px] font-mono px-1.5 py-0.5 rounded bg-black/50 text-emerald-200 border border-emerald-700/40">
-                                      +{statV} {statK}
-                                    </span>
-                                  ))}
-                                </div>
-                              )}
-                            </>
-                          ) : (
-                            <p className="text-[10px] text-gray-400 leading-snug">
-                              {t('spirit_realm.sworn_ally_tier_hint', "Reach +90 standing to unlock this court's stackable Sovereign Blessing & 3-turn combat summon.")}
-                            </p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  )}
-                  <div className="grid grid-cols-2 gap-1.5">
-                    {!isSpiritCourt && (
-                      <button
-                        disabled={Boolean(factionBusy)}
-                        onClick={() => onFactionOp(faction.faction_id, isMember ? 'leave' : 'join')}
-                        className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded text-[11px] font-bold border transition-all ${
-                          isMember
-                            ? 'bg-red-950/40 hover:bg-red-900/50 border-red-800/60 text-red-300'
-                            : 'bg-emerald-950/40 hover:bg-emerald-900/50 border-emerald-700/60 text-emerald-300'
-                        }`}
-                      >
-                        <Flag size={12} />
-                        <span>{isMember ? t('codex.leave_faction', 'Leave Faction') : t('codex.join_faction', 'Pledge / Join')}</span>
-                      </button>
-                    )}
-
-                    <button
-                      disabled={Boolean(factionBusy) || !canRest}
-                      onClick={() => onFactionOp(faction.faction_id, 'rest')}
-                      title={
-                        canRest
-                          ? 'Recover full HP & MP at Faction Safehouse'
-                          : isAnomMainFaction
-                            ? t('codex.rest_members_only', 'Restricted to enlisted operatives of this HQ')
-                            : 'Requires Liked standing (+1 Rep)'
-                      }
-                      className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded text-[11px] font-bold border transition-all ${
-                        canRest
-                          ? 'bg-cyan-950/40 hover:bg-cyan-900/50 border-cyan-700/60 text-cyan-300'
-                          : 'bg-black/40 border-neutral-800 text-gray-600 cursor-not-allowed'
-                      }`}
-                    >
-                      <BedDouble size={12} />
-                      <span>{t('codex.safehouse_rest', 'Safehouse Rest')}</span>
-                    </button>
-
-                    {!isSpiritCourt && (
-                      <button
-                        disabled={Boolean(factionBusy) || qmBlocked}
-                        onClick={() => onFactionOp(faction.faction_id, 'quartermaster')}
-                        title={qmBlocked ? t('codex.qm_locked_tip', 'Locked: Outlaws are blacklisted at Bureau HQ; specialized faction armories are members-only.') : undefined}
-                        className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded text-[11px] font-bold border transition-all ${
-                          qmBlocked
-                            ? 'bg-black/40 border-neutral-800 text-gray-600 cursor-not-allowed'
-                            : 'bg-amber-950/40 hover:bg-amber-900/50 border-amber-700/60 text-amber-300'
-                        }`}
-                      >
-                        <ShoppingBag size={12} />
-                        <span>{qmBlocked ? `🔒 ${t('codex.quartermaster', 'Quartermaster')}` : t('codex.quartermaster', 'Quartermaster')}</span>
-                      </button>
-                    )}
-
-                    {!isSpiritCourt && (
-                      <button
-                        disabled={Boolean(factionBusy) || isAnomMainFaction || !canPromote}
-                        onClick={() => onFactionOp(faction.faction_id, 'promote')}
-                        title={
-                          isAnomMainFaction
-                            ? t('codex.auto_promote_tip', 'Advances automatically at 20 / 45 / 70 / 90 Rep via Bounties and Dispatches')
-                            : !isMember
-                              ? 'Join faction first'
-                              : canPromote
-                                ? `Challenge for Rank ${playerRank + 1}!`
-                                : 'Earn more Faction Reputation to unlock the next rank'
-                        }
-                        className={`flex items-center justify-center gap-1.5 py-1.5 px-2 rounded text-[11px] font-bold border transition-all ${
-                          !isAnomMainFaction && canPromote
-                            ? 'bg-purple-950/50 hover:bg-purple-900/60 border-purple-600/60 text-purple-200 animate-pulse'
-                            : 'bg-black/40 border-neutral-800 text-gray-600 cursor-not-allowed'
-                        }`}
-                      >
-                        <Swords size={12} />
-                        <span>
-                          {isAnomMainFaction
-                            ? t('codex.auto_promote_btn', 'Auto-Promotes (Rep)')
-                            : canPromote ? `Promote (R${playerRank + 1})` : 'Promotion Locked'}
-                        </span>
-                      </button>
-                    )}
-
-                    <button
-                      disabled={Boolean(factionBusy) || bountyBlocked}
-                      onClick={() => onFactionOp(faction.faction_id, 'bounty')}
-                      title={bountyBlocked ? t('codex.bounty_locked_tip', 'Locked: Outlaws are blacklisted at Bureau contracts; internal dispatches are members-only.') : undefined}
-                      className={`col-span-2 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded text-[11px] font-bold border transition-all ${
-                        bountyBlocked
-                          ? 'bg-black/40 border-neutral-800 text-gray-600 cursor-not-allowed'
-                          : 'bg-indigo-950/40 hover:bg-indigo-900/50 border-indigo-700/60 text-indigo-300'
-                      }`}
-                    >
-                      <span>{bountyBlocked ? `🔒 ${t('codex.faction_bounties', '📋 Faction Bounties')}` : t('codex.faction_bounties', '📋 Faction Bounties')}</span>
-                    </button>
-                  </div>
-
-                  {isMember && Number(agentDossier?.promotion_tier || playerRank || 0) >= 4 && String(session?.scenario || '').toLowerCase().includes('anomalous') && (
-                    <div className="mt-2 p-2.5 rounded-lg bg-cyan-950/20 border border-cyan-800/50 space-y-2">
-                      <div>
-                        <span className="text-[10.5px] font-bold uppercase tracking-wider text-cyan-300 block">
-                          🧬 {t('awakened.calibration_title', 'HQ Telemetry Calibration')}
-                        </span>
-                        <p id={`${calibId}-${faction.faction_id}-desc`} className="text-[10px] text-gray-400 leading-snug mt-0.5">
-                          {t('awakened.calibration_desc', {
-                            cost: calibCost,
-                            defaultValue: `Tier 4+ Senior Operative privilege: Re-attune your 3-axis Resonance (${calibCost} + 1x Hume Core, max 1/arc).`,
-                          })}
-                        </p>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-                        <div>
-                          <label htmlFor={`${calibId}-${faction.faction_id}-attr`} className="block text-[9.5px] uppercase font-bold text-gray-400 mb-0.5">
-                            {t('awakened.attribute_label', 'Attribute')}
-                          </label>
-                          <select
-                            id={`${calibId}-${faction.faction_id}-attr`}
-                            aria-describedby={`${calibId}-${faction.faction_id}-desc`}
-                            value={calAttr}
-                            onChange={(e) => setCalAttr(e.target.value)}
-                            className="w-full bg-black/70 border border-cyan-800/60 rounded p-1 text-[10.5px] text-gray-200"
-                          >
-                            {['fire', 'water', 'wind', 'earth', 'ice', 'electric', 'bio', 'physical', 'aether'].map((ak) => (
-                              <option key={ak} value={ak}>{t(`awakened.attrs.${ak}`, ak.toUpperCase())}</option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label htmlFor={`${calibId}-${faction.faction_id}-arch`} className="block text-[9.5px] uppercase font-bold text-gray-400 mb-0.5">
-                            {t('awakened.archetype_label', 'Archetype')}
-                          </label>
-                          <select
-                            id={`${calibId}-${faction.faction_id}-arch`}
-                            aria-describedby={`${calibId}-${faction.faction_id}-desc`}
-                            value={calArch}
-                            onChange={(e) => setCalArch(e.target.value)}
-                            className="w-full bg-black/70 border border-cyan-800/60 rounded p-1 text-[10.5px] text-gray-200"
-                          >
-                            {['vanguard', 'catalyst', 'breaker', 'warden'].map((rk) => (
-                              <option key={rk} value={rk}>{t(`awakened.archetypes.${rk}`, rk.toUpperCase())}</option>
-                            ))}
-                          </select>
-                        </div>
-                        <div>
-                          <label htmlFor={`${calibId}-${faction.faction_id}-med`} className="block text-[9.5px] uppercase font-bold text-gray-400 mb-0.5">
-                            {t('awakened.medium_label', 'Medium')}
-                          </label>
-                          <select
-                            id={`${calibId}-${faction.faction_id}-med`}
-                            aria-describedby={`${calibId}-${faction.faction_id}-desc`}
-                            value={calMed}
-                            onChange={(e) => setCalMed(e.target.value)}
-                            className="w-full bg-black/70 border border-cyan-800/60 rounded p-1 text-[10.5px] text-gray-200"
-                          >
-                            {['direct_manifestation', 'ordnance_imbuement', 'somatic_overdrive', 'autonomous_construct'].map((mk) => (
-                              <option key={mk} value={mk}>{t(`awakened.mediums.${mk}`, mk)}</option>
-                            ))}
-                          </select>
-                        </div>
-                      </div>
+                return (
+                  <div
+                    key={fid}
+                    className="rounded-lg border border-fantasy-border/35 hover:border-fantasy-border/65 transition-colors"
+                  >
+                    {/* Tier 1: Compact Row */}
+                    <div className="flex items-center gap-1.5 px-2.5 py-2">
                       <button
                         type="button"
-                        disabled={Boolean(factionBusy)}
-                        onClick={() => onFactionOp(faction.faction_id, 'calibrate', {
-                          attribute: calAttr,
-                          combat_archetype: calArch,
-                          ability_medium: calMed,
-                        })}
-                        className="w-full py-1.5 px-2 rounded text-[11px] font-bold border bg-cyan-950/60 hover:bg-cyan-900/70 border-cyan-500/60 text-cyan-200 transition-all disabled:opacity-50"
+                        aria-expanded={isExpanded}
+                        onClick={() => onToggleFaction?.(isExpanded ? null : fid)}
+                        className="flex-1 min-w-0 flex items-center justify-between gap-2 text-left cursor-pointer rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fantasy-accent"
                       >
-                        🧬 {t('awakened.calibration_btn', {
-                          cost: calibCost,
-                          defaultValue: `Calibrate Resonance (${calibCost} + 1x Hume Core)`,
+                        <div className="min-w-0 flex-1 flex flex-wrap items-center gap-1.5">
+                          <Flag size={13} className="text-fantasy-accent shrink-0" aria-hidden="true" />
+                          <span className="font-semibold text-xs text-gray-100 leading-snug break-words">
+                            {faction.name || faction.faction_id}
+                          </span>
+                          {factionCategoryTag && (
+                            <span className={`hk-chip text-[11px] border ${factionCategoryTag.style}`}>
+                              <span aria-hidden="true">{factionCategoryTag.icon}</span>
+                              <span>{factionCategoryTag.label}</span>
+                            </span>
+                          )}
+                          {isOutlaw && (
+                            <span className="hk-chip text-[11px] font-semibold border bg-rose-950/70 text-rose-200 border-rose-700/60 uppercase">
+                              {t('codex.outlaw_badge', 'Outlaw')}
+                            </span>
+                          )}
+                          {isMember && (
+                            <span className="hk-chip text-[11px] bg-fantasy-accent/20 text-fantasy-accent border border-fantasy-accent/45 font-semibold uppercase">
+                              R{playerRank || 1}
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0 text-right">
+                          <div>
+                            <span className={`text-[11px] font-semibold block leading-tight ${repTier.color}`}>
+                              {faction.tier?.name || repTier.label}
+                            </span>
+                            <span className="font-mono text-xs font-semibold text-gray-200 tabular-nums">
+                              {rep > 0 ? `+${rep}` : rep}
+                            </span>
+                          </div>
+                          <span className="text-gray-400" aria-hidden="true">
+                            {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                          </span>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        aria-label={t('codex.open_full_view_aria', {
+                          name: faction.name || faction.faction_id,
+                          defaultValue: `Open full view for ${faction.name || faction.faction_id}`,
                         })}
+                        title={t('codex.full_view', 'Full View')}
+                        onClick={() => setFullViewFactionId(fid)}
+                        className="hk-icon-btn h-7 min-w-7 shrink-0 text-gray-300 hover:text-fantasy-accent"
+                      >
+                        <Maximize2 size={14} aria-hidden="true" />
                       </button>
                     </div>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        );
-      })
-    )}
-  </div>
-);
+
+                    {/* Tier 2: Inline Expanded View */}
+                    {isExpanded && (
+                      <div className="px-3 pb-3 pt-2 border-t border-fantasy-border/30 space-y-2 text-xs">
+                        <div className="h-1.5 w-full bg-gray-900/70 rounded-full overflow-hidden border border-fantasy-border/35">
+                          <div
+                            className={`h-full ${repTier.bg} transition-all duration-300`}
+                            style={{ width: `${Math.max(5, Math.min(100, ((rep + 100) / 200) * 100))}%` }}
+                          />
+                        </div>
+
+                        {hqName && (
+                          <div className="text-xs text-gray-300 flex items-center gap-1.5">
+                            <MapPin size={12} className="text-fantasy-accent shrink-0" aria-hidden="true" />
+                            <span>{t('codex.hq_label', 'HQ')}: {hqName}</span>
+                          </div>
+                        )}
+
+                        {(faction.description || faction.notes) && (
+                          <p className="text-xs text-gray-200 leading-relaxed">{faction.description || faction.notes}</p>
+                        )}
+
+                        {rivalFactions.length > 0 && (
+                          <div className="text-xs text-gray-300 leading-snug">
+                            <strong className="text-rose-300">{t('codex.rival_factions', 'Rival Factions')}:</strong>{' '}
+                            <span className="text-gray-200">
+                              {rivalFactions.map((rid) => formatRivalFactionName(rid, factions)).filter(Boolean).join(', ')}
+                            </span>
+                          </div>
+                        )}
+
+                        <div className="pt-1.5 border-t border-fantasy-border/25">
+                          <button
+                            type="button"
+                            onClick={() => setFullViewFactionId(fid)}
+                            className="hk-btn hk-btn-ghost text-xs border border-fantasy-accent/45 text-fantasy-accent gap-1.5 py-1 px-2.5"
+                          >
+                            <Maximize2 size={13} aria-hidden="true" />
+                            <span>{t('codex.full_view', 'Full View')}</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {/* Tier 3: Full View Modal */}
+          <CodexFactionModal
+            isOpen={Boolean(activeFullFaction)}
+            onClose={() => setFullViewFactionId(null)}
+            faction={activeFullFaction}
+            factions={factions}
+            session={session}
+            agentDossier={agentDossier}
+            factionBusy={factionBusy}
+            onFactionOp={onFactionOp}
+            calibId={calibId}
+            calibCost={calibCost}
+            calAttr={calAttr}
+            setCalAttr={setCalAttr}
+            calArch={calArch}
+            setCalArch={setCalArch}
+            calMed={calMed}
+            setCalMed={setCalMed}
+            getFactionCategoryBadge={getFactionCategoryBadge}
+            getReputationTier={getReputationTier}
+            t={t}
+          />
+        </>
+      )}
+    </div>
+  );
+};
 
 export default CodexFactionsTab;

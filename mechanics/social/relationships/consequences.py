@@ -74,12 +74,14 @@ def resolve_canonical_npc_dossier_facts(
                 raw_prefs.append(persona.format_preference_phrase(str(d_item), is_dislike=True))
 
     traits_clean = [t for t in raw_traits if str(t).strip() and "???" not in str(t)]
+    gender = str(c.get("gender") or basic.get("gender") or "").strip()
     gen_traits, gen_prefs = persona.split_traits_and_preferences(
         traits_clean,
         raw_prefs,
         role=role,
         race=race or "human",
         seed_str=f"{name}_{desc}_{scenario}",
+        gender=gender,
     )
     likes, dislikes = persona.categorize_likes_and_dislikes(
         gen_prefs,
@@ -87,6 +89,7 @@ def resolve_canonical_npc_dossier_facts(
         role=role,
         race=race or "human",
         desc=f"{name}_{desc}",
+        gender=gender,
     )
     return {
         "traits": [str(t).strip() for t in gen_traits if str(t).strip()],
@@ -467,6 +470,27 @@ def extract_natural_dialogue_discoveries(
             ("act_pref", _app_val("act_likes")),
             ("act_pref", _app_val("act_dislikes")),
         ]
+        _ip_nat = _app_val("intimate_preferences")
+        if isinstance(_ip_nat, dict):
+            from mechanics.intimacy.preferences import get_preference_spec as _gps_nat
+
+            for _k_nat in (_ip_nat.get("likes") or ()):
+                _sp_nat = _gps_nat(str(_k_nat))
+                if _sp_nat:
+                    _cat_nat = "desire" if _sp_nat.domain == "touch_foreplay" else "act_pref"
+                    _int_sources.append((_cat_nat, [_sp_nat.name]))
+            if _ip_nat.get("signature_kink"):
+                _sp_sk = _gps_nat(str(_ip_nat["signature_kink"]))
+                if _sp_sk:
+                    _int_sources.append(("kink", [_sp_sk.name]))
+            for _d_nat in (_ip_nat.get("dislikes") or ()):
+                _sp_dn = _gps_nat(str(_d_nat))
+                if _sp_dn:
+                    _int_sources.append(("act_pref", [_sp_dn.name]))
+            for _h_nat in (_ip_nat.get("hard_limits") or ()):
+                _sp_hn = _gps_nat(str(_h_nat))
+                if _sp_hn:
+                    _int_sources.append(("turn_off", [_sp_hn.name]))
         for cat_i, raw_field in _int_sources:
             items_i = [x.strip() for x in raw_field] if isinstance(raw_field, list) else [x.strip() for x in str(raw_field or "").split(",") if x.strip()]
             for raw_it in items_i:
@@ -840,14 +864,24 @@ def build_intimate_discovery_pills(
         return []
 
     eff_lang = locales.normalize_social_lang(lang)
+    import localization as _loc_pills
+    from mechanics.intimacy.preferences import resolve_preference_id as _res_pid_pills
+
+    def _loc_pref_detail(cat: str, raw_val: str) -> str:
+        if cat in ("desire", "kink", "turn_off", "act_pref"):
+            _pid = _res_pid_pills(raw_val)
+            if _pid:
+                return _loc_pills.translate_intimate_preference(_pid, eff_lang) or raw_val
+        return raw_val
+
     if len(deduped) <= 2:
         pills: list[str] = []
         for item in deduped:
             pk = _INTIMATE_CATEGORY_PILL_KEY[item["category"]]
-            pills.append(locales.format_feedback_pill(pk, item["value"], lang=eff_lang))
+            pills.append(locales.format_feedback_pill(pk, _loc_pref_detail(item["category"], item["value"]), lang=eff_lang))
         return pills
 
-    preview = ", ".join(item["value"] for item in deduped[:2])
+    preview = ", ".join(_loc_pref_detail(item["category"], item["value"]) for item in deduped[:2])
     detail = f"{preview} (+{len(deduped) - 2})" if len(deduped) > 2 else preview
     return [locales.format_feedback_pill("intimate_insights_bundle", detail, lang=eff_lang)]
 
@@ -963,15 +997,25 @@ def apply_fog_of_war_to_enriched_contact(
             or bool(_app_pre_fow.get("openness_revealed"))
         )
     )
-    from mechanics.intimacy.constants import HEIGHT_PREFERENCE_KEYS
-    height_pref_unlocked = bool(
+    from mechanics.intimacy.constants import GENERAL_BODY_PREFERENCE_KEYS, INTIMATE_BODY_PREFERENCE_KEYS
+    bp_full_unlocked = bool(
         intimate_known
         or ("body_pref" in wildcards)
-        or bool(discovered_body_prefs)
         or bool(_rf_pre_fow.get("body_preferences_revealed"))
         or bool(c.get("body_preferences_revealed"))
         or bool(_app_pre_fow.get("body_preferences_revealed"))
     )
+    def _is_bp_key_visible(raw_k: Any, *, intimate_only: bool = False) -> bool:
+        lk = str(raw_k or "").strip().lower()
+        if not lk:
+            return False
+        if intimate_only and lk not in INTIMATE_BODY_PREFERENCE_KEYS:
+            return False
+        if bp_full_unlocked or lk in discovered_body_prefs:
+            return True
+        if (not intimate_only) and exempt_basic and lk in GENERAL_BODY_PREFERENCE_KEYS:
+            return True
+        return False
 
     slot_mask = locales.get_masked_placeholder("slot", lang=lang)
     sched_mask = locales.get_masked_placeholder("schedule", lang=lang)
@@ -1041,7 +1085,7 @@ def apply_fog_of_war_to_enriched_contact(
                 "intimate_demeanor", "intimate_dynamic", "erotic_openness", "openness",
                 "sensitive_spots", "erogenous_zones", "turn_ons", "turn_offs",
                 "fetishes", "kinks", "desires_and_kinks",
-                "act_likes", "act_dislikes", "favorite_acts", "disliked_acts",
+                "act_likes", "act_dislikes", "favorite_acts", "disliked_acts", "intimate_preferences",
                 "intimate_memories", "past_intimate_history", "past_intimate_entries",
                 "intimate_revealed", "intercourse_revealed", "oral_revealed", "manual_revealed",
                 "anal_revealed", "demeanor_revealed", "dynamic_revealed", "openness_revealed",
@@ -1049,20 +1093,20 @@ def apply_fog_of_war_to_enriched_contact(
                 "fetishes_revealed", "act_preferences_revealed", "underwear_revealed", "all_revealed",
             ):
                 scrubbed_sfw_app.pop(_sfw_app_k, None)
-            if discovered_body_prefs or height_pref_unlocked:
+            if discovered_body_prefs or bp_full_unlocked or exempt_basic:
                 if isinstance(scrubbed_sfw_app.get("body_likes"), list):
                     scrubbed_sfw_app["body_likes"] = [
                         k for k in scrubbed_sfw_app["body_likes"]
-                        if str(k).strip().lower() in HEIGHT_PREFERENCE_KEYS
-                        and (height_pref_unlocked or str(k).strip().lower() in discovered_body_prefs)
+                        if str(k).strip().lower() in GENERAL_BODY_PREFERENCE_KEYS
+                        and _is_bp_key_visible(k, intimate_only=False)
                     ]
                 if isinstance(scrubbed_sfw_app.get("body_dislikes"), list):
                     scrubbed_sfw_app["body_dislikes"] = [
                         k for k in scrubbed_sfw_app["body_dislikes"]
-                        if str(k).strip().lower() in HEIGHT_PREFERENCE_KEYS
-                        and (height_pref_unlocked or str(k).strip().lower() in discovered_body_prefs)
+                        if str(k).strip().lower() in GENERAL_BODY_PREFERENCE_KEYS
+                        and _is_bp_key_visible(k, intimate_only=False)
                     ]
-                if not discovered_body_prefs:
+                if not bp_full_unlocked:
                     scrubbed_sfw_app.pop("body_preferences_revealed", None)
             else:
                 scrubbed_sfw_app.pop("body_likes", None)
@@ -1181,6 +1225,7 @@ def apply_fog_of_war_to_enriched_contact(
                         ),
                         shared_intimate_count=_sh_fow,
                         is_hostile=(str(c.get("disposition") or "").strip().lower() == "hostile"),
+                        attentive_matches=len(_ds_des | _ds_kink | _ds_act | _ds_to),
                     )
                     if _c_inf_fow.get("show_badge"):
                         _eff_comfort_out = {
@@ -1221,6 +1266,8 @@ def apply_fog_of_war_to_enriched_contact(
                     except Exception:
                         _eff_contrast_out = None
             st_out: dict[str, Any] = {
+                "anatomy": dict(st_in["anatomy"]) if isinstance(st_in.get("anatomy"), dict) else None,
+                "experience": [dict(x) for x in st_in["experience"] if isinstance(x, dict)] if isinstance(st_in.get("experience"), list) else None,
                 "openness": _st_open_out,
                 "with_you_comfort": _eff_comfort_out,
                 "openness_contrast": _eff_contrast_out,
@@ -1231,13 +1278,11 @@ def apply_fog_of_war_to_enriched_contact(
                 "act_dislikes": _mask_struct_items(st_in.get("act_dislikes"), _ds_act, "act_preferences_revealed"),
                 "body_likes": [
                     k for k in (st_in.get("body_likes") or [])
-                    if str(k).strip().lower() in discovered_body_prefs
-                    or (height_pref_unlocked and str(k).strip().lower() in HEIGHT_PREFERENCE_KEYS)
+                    if _is_bp_key_visible(k, intimate_only=True)
                 ],
                 "body_dislikes": [
                     k for k in (st_in.get("body_dislikes") or [])
-                    if str(k).strip().lower() in discovered_body_prefs
-                    or (height_pref_unlocked and str(k).strip().lower() in HEIGHT_PREFERENCE_KEYS)
+                    if _is_bp_key_visible(k, intimate_only=True)
                 ],
             }
             raw_ak = st_in.get("active_kink")
@@ -1249,7 +1294,13 @@ def apply_fog_of_war_to_enriched_contact(
                     if _rf_fow.get("fetishes_revealed"):
                         st_out["active_kink"] = {"label": ", ".join(_ak_parts) or ak_lbl, "masked": False}
                     else:
-                        _vis_ak_p = [p for p in _ak_parts if p.lower() in _ds_kink]
+                        from mechanics.intimacy.preferences import resolve_preference_id as _res_pid_ak
+                        _ds_kink_ids = {_res_pid_ak(x) for x in _ds_kink if _res_pid_ak(x)}
+                        _vis_ak_p = [
+                            p for p in _ak_parts
+                            if p.lower() in _ds_kink
+                            or ((_res_pid_ak(p) or "") and _res_pid_ak(p) in _ds_kink_ids)
+                        ]
                         _any_hid_ak = _ak_has_hid or (len(_vis_ak_p) < len(_ak_parts))
                         if _vis_ak_p:
                             st_out["active_kink"] = {
@@ -1274,6 +1325,123 @@ def apply_fog_of_war_to_enriched_contact(
                 "underwear": u_und if (und_ok and u_und and u_und != "???") else "???",
                 "underwear_masked": not bool(und_ok and u_und and u_und != "???"),
             }
+            raw_prefs_in = st_in.get("preferences") if isinstance(st_in.get("preferences"), dict) else None
+            if raw_prefs_in is not None:
+                from mechanics.intimacy.preferences import resolve_preference_id as _res_pid_fow
+                _disc_pref_union = _ds_des | _ds_kink | _ds_act | _ds_to
+
+                def _pref_known(it_p: dict[str, Any], full_flags: tuple[str, ...]) -> bool:
+                    if any(bool(_rf_fow.get(ff)) for ff in full_flags):
+                        return True
+                    pid_p = str(it_p.get("id") or _res_pid_fow(it_p.get("label")) or "").strip().lower()
+                    lbl_p = strip_internal_item_tags(str(it_p.get("label") or "")).strip().lower()
+                    return bool((pid_p and pid_p in _disc_pref_union) or (lbl_p and lbl_p in _disc_pref_union))
+
+                _likes_fow: list[dict[str, Any]] = []
+                for _it_l in raw_prefs_in.get("likes") or []:
+                    if not isinstance(_it_l, dict):
+                        continue
+                    _is_body_l = bool(_it_l.get("is_body") or _it_l.get("domain") == "body")
+                    _lbl_l = strip_internal_item_tags(str(_it_l.get("label") or "")).strip()
+                    _was_m_l = bool(_it_l.get("masked")) or _lbl_l in ("", "???")
+                    if _is_body_l:
+                        _b_key_l = str(_it_l.get("id") or "").strip().lower()
+                        if _b_key_l not in INTIMATE_BODY_PREFERENCE_KEYS:
+                            continue
+                        _b_ok_l = _is_bp_key_visible(_b_key_l, intimate_only=True)
+                        if not _was_m_l and _b_ok_l:
+                            _likes_fow.append({
+                                "id": _b_key_l,
+                                "label": _lbl_l,
+                                "domain": "body",
+                                "is_body": True,
+                                "is_kink": False,
+                                "curious": False,
+                                "masked": False,
+                            })
+                        else:
+                            _likes_fow.append({
+                                "id": "",
+                                "label": "???",
+                                "domain": "body",
+                                "is_body": True,
+                                "is_kink": False,
+                                "curious": False,
+                                "masked": True,
+                            })
+                        continue
+                    _flags_l = ("fetishes_revealed",) if _it_l.get("is_kink") else (
+                        ("act_preferences_revealed",) if _it_l.get("domain") == "acts_positions" else ("turn_ons_revealed",)
+                    )
+                    if not _was_m_l and _pref_known(_it_l, _flags_l):
+                        _likes_fow.append({
+                            "id": str(_it_l.get("id") or ""),
+                            "label": _lbl_l,
+                            "domain": str(_it_l.get("domain") or "touch_foreplay"),
+                            "is_kink": bool(_it_l.get("is_kink")),
+                            "curious": bool(_it_l.get("curious")),
+                            "masked": False,
+                        })
+                    else:
+                        _likes_fow.append({
+                            "id": "",
+                            "label": "???",
+                            "domain": str(_it_l.get("domain") or "touch_foreplay"),
+                            "is_kink": bool(_it_l.get("is_kink")),
+                            "curious": False,
+                            "masked": True,
+                        })
+
+                _limits_fow: list[dict[str, Any]] = []
+                for _it_m in raw_prefs_in.get("limits") or []:
+                    if not isinstance(_it_m, dict):
+                        continue
+                    _is_body_m = bool(_it_m.get("is_body") or _it_m.get("domain") == "body")
+                    _lbl_m = strip_internal_item_tags(str(_it_m.get("label") or "")).strip()
+                    _was_m_m = bool(_it_m.get("masked")) or _lbl_m in ("", "???")
+                    if _is_body_m:
+                        _b_key_m = str(_it_m.get("id") or "").strip().lower()
+                        if _b_key_m not in INTIMATE_BODY_PREFERENCE_KEYS:
+                            continue
+                        _b_ok_m = _is_bp_key_visible(_b_key_m, intimate_only=True)
+                        if not _was_m_m and _b_ok_m:
+                            _limits_fow.append({
+                                "id": _b_key_m,
+                                "label": _lbl_m,
+                                "domain": "body",
+                                "is_body": True,
+                                "severity": "dislike",
+                                "masked": False,
+                            })
+                        else:
+                            _limits_fow.append({
+                                "id": "",
+                                "label": "???",
+                                "domain": "body",
+                                "is_body": True,
+                                "severity": "dislike",
+                                "masked": True,
+                            })
+                        continue
+                    _flags_m = ("turn_offs_revealed",) if str(_it_m.get("domain") or "") == "dealbreakers" else ("act_preferences_revealed", "turn_offs_revealed")
+                    if not _was_m_m and _pref_known(_it_m, _flags_m):
+                        _limits_fow.append({
+                            "id": str(_it_m.get("id") or ""),
+                            "label": _lbl_m,
+                            "domain": str(_it_m.get("domain") or "dealbreakers"),
+                            "severity": "dislike",
+                            "masked": False,
+                        })
+                    else:
+                        _limits_fow.append({
+                            "id": "",
+                            "label": "???",
+                            "domain": str(_it_m.get("domain") or "dealbreakers"),
+                            "severity": "dislike",
+                            "masked": True,
+                        })
+                st_out["preferences"] = {"likes": _likes_fow, "limits": _limits_fow}
+
             c["intimate_structured"] = st_out
 
         if not _is_nsfw_fow and isinstance(c.get("intimate_structured"), dict):
@@ -1285,7 +1453,7 @@ def apply_fog_of_war_to_enriched_contact(
                 k: [masked_intimate_line]
                 for k in c["intimate_sections"]
             }
-            if discovered_body_prefs or height_pref_unlocked:
+            if discovered_body_prefs or bp_full_unlocked:
                 st_bp = c.get("intimate_structured") if isinstance(c.get("intimate_structured"), dict) else None
                 preserved_bp: list[str] = []
                 if st_bp is not None:
@@ -1294,8 +1462,6 @@ def apply_fog_of_war_to_enriched_contact(
                         "bigger_bb": "Bigger Breasts",
                         "smaller_ass": "Smaller Rear",
                         "bigger_ass": "Bigger Rear",
-                        "taller_partner": "Taller Partners",
-                        "shorter_partner": "Shorter Partners",
                     }
                     _bp_likes_vis = [_bp_fow_labels[k] for k in (st_bp.get("body_likes") or []) if k in _bp_fow_labels]
                     _bp_dislikes_vis = [_bp_fow_labels[k] for k in (st_bp.get("body_dislikes") or []) if k in _bp_fow_labels]
@@ -1398,7 +1564,7 @@ def apply_fog_of_war_to_enriched_contact(
                 "bra", "underwear", "undergarments", "asset_texture", "rear_texture",
                 "sensitive_spots", "erogenous_zones", "turn_ons", "turn_offs",
                 "fetishes", "kinks", "desires_and_kinks",
-                "act_likes", "act_dislikes", "favorite_acts", "disliked_acts",
+                "act_likes", "act_dislikes", "favorite_acts", "disliked_acts", "intimate_preferences",
                 "penis_size", "intimate_memories",
                 "intimate_revealed", "intercourse_revealed", "oral_revealed", "manual_revealed",
                 "anal_revealed", "demeanor_revealed", "dynamic_revealed", "openness_revealed",
@@ -1428,24 +1594,18 @@ def apply_fog_of_war_to_enriched_contact(
                 stripped_r = strip_rear_texture_from_size(str(scrubbed_app["rear_size"]))
                 if stripped_r:
                     scrubbed_app["rear_size"] = stripped_r
-            if discovered_body_prefs or height_pref_unlocked:
+            if discovered_body_prefs or bp_full_unlocked or exempt_basic:
                 if isinstance(scrubbed_app.get("body_likes"), list):
                     scrubbed_app["body_likes"] = [
                         k for k in scrubbed_app["body_likes"]
-                        if (
-                            str(k).strip().lower() in discovered_body_prefs
-                            or (height_pref_unlocked and str(k).strip().lower() in HEIGHT_PREFERENCE_KEYS)
-                        )
+                        if _is_bp_key_visible(k, intimate_only=False)
                     ]
                 if isinstance(scrubbed_app.get("body_dislikes"), list):
                     scrubbed_app["body_dislikes"] = [
                         k for k in scrubbed_app["body_dislikes"]
-                        if (
-                            str(k).strip().lower() in discovered_body_prefs
-                            or (height_pref_unlocked and str(k).strip().lower() in HEIGHT_PREFERENCE_KEYS)
-                        )
+                        if _is_bp_key_visible(k, intimate_only=False)
                     ]
-                if not discovered_body_prefs:
+                if not bp_full_unlocked:
                     scrubbed_app.pop("body_preferences_revealed", None)
             else:
                 scrubbed_app.pop("body_likes", None)
@@ -1642,16 +1802,25 @@ def _resolve_ambient_weather_nudge(
 
     weather_grp = WEATHER_GROUP_MAP.get(raw_weather, raw_weather)
     fav_fest = str(profile.favorite_festival or "").lower()
+    _liked_ws = set(getattr(profile, "liked_weathers", ()) or ())
+    if not _liked_ws and str(profile.liked_weather or "").strip():
+        _liked_ws.add(str(profile.liked_weather).lower())
+    _disliked_ws = set(getattr(profile, "disliked_weathers", ()) or ())
+    if not _disliked_ws and str(profile.disliked_weather or "").strip():
+        _disliked_ws.add(str(profile.disliked_weather).lower())
+    _liked_ss = set(getattr(profile, "liked_seasons", ()) or ())
+    if not _liked_ss and str(profile.liked_season or "").strip():
+        _liked_ss.add(str(profile.liked_season).lower())
     if (
-        (weather_grp and weather_grp == str(profile.liked_weather or "").lower())
-        or (season and season == str(profile.liked_season or "").lower())
+        (weather_grp and weather_grp in _liked_ws)
+        or (season and season in _liked_ss)
         or (fav_fest and fav_fest in fest_keys)
     ):
         return 0.90, 1
     if (
         raw_weather in SEVERE_WEATHER_ARCHETYPES
         and weather_grp
-        and weather_grp == str(profile.disliked_weather or "").lower()
+        and weather_grp in _disliked_ws
     ):
         return (1.00 if is_weather_commiseration else 1.10), 0
     return 1.00, 0
@@ -2040,10 +2209,18 @@ def _maybe_discover_dialogue_facts(
                 locales.get_topic_label(t_canon, lang=lang, scenario=scen) or en_lbl,
             )
 
-    liked_w = str(getattr(profile, "liked_weather", "") or "").strip().lower()
-    disliked_w = str(getattr(profile, "disliked_weather", "") or "").strip().lower()
-    liked_s = str(getattr(profile, "liked_season", "") or "").strip().lower()
-    disliked_s = str(getattr(profile, "disliked_season", "") or "").strip().lower()
+    liked_ws = {str(x).strip().lower() for x in (getattr(profile, "liked_weathers", ()) or ()) if str(x).strip()}
+    if not liked_ws and str(getattr(profile, "liked_weather", "") or "").strip():
+        liked_ws.add(str(getattr(profile, "liked_weather")).strip().lower())
+    disliked_ws = {str(x).strip().lower() for x in (getattr(profile, "disliked_weathers", ()) or ()) if str(x).strip()}
+    if not disliked_ws and str(getattr(profile, "disliked_weather", "") or "").strip():
+        disliked_ws.add(str(getattr(profile, "disliked_weather")).strip().lower())
+    liked_ss = {str(x).strip().lower() for x in (getattr(profile, "liked_seasons", ()) or ()) if str(x).strip()}
+    if not liked_ss and str(getattr(profile, "liked_season", "") or "").strip():
+        liked_ss.add(str(getattr(profile, "liked_season")).strip().lower())
+    disliked_ss = {str(x).strip().lower() for x in (getattr(profile, "disliked_seasons", ()) or ()) if str(x).strip()}
+    if not disliked_ss and str(getattr(profile, "disliked_season", "") or "").strip():
+        disliked_ss.add(str(getattr(profile, "disliked_season")).strip().lower())
     fav_f = str(getattr(profile, "favorite_festival", "") or "").strip().lower()
     fav_f_title = str(getattr(profile, "favorite_festival_title", "") or "").strip()
 
@@ -2054,7 +2231,7 @@ def _maybe_discover_dialogue_facts(
             if rt.startswith(pref):
                 raw_wg = rt[len(pref):].strip()
                 wg = map_weather_to_group(raw_wg) or raw_wg
-                if wg and wg == liked_w:
+                if wg and wg in liked_ws:
                     en_lbl = get_weather_group_display_label(wg)
                     _add_cand(
                         "liked_weather",
@@ -2063,7 +2240,7 @@ def _maybe_discover_dialogue_facts(
                         "seasonal_taste_unlocked",
                         locales.get_weather_group_label(wg, lang=lang) or en_lbl,
                     )
-                elif wg and wg == disliked_w:
+                elif wg and wg in disliked_ws:
                     en_lbl = get_weather_group_display_label(wg)
                     _add_cand(
                         "disliked_weather",
@@ -2076,7 +2253,7 @@ def _maybe_discover_dialogue_facts(
         for pref in ("friendly_situational:calendar_season_", "calendar_season_", "season_"):
             if rt.startswith(pref):
                 sz = rt[len(pref):].strip()
-                if sz and sz == liked_s:
+                if sz and sz in liked_ss:
                     en_lbl = get_season_display_label(sz)
                     _add_cand(
                         "liked_season",
@@ -2085,7 +2262,7 @@ def _maybe_discover_dialogue_facts(
                         "seasonal_taste_unlocked",
                         locales.get_season_label(sz, lang=lang) or en_lbl,
                     )
-                elif sz and sz == disliked_s:
+                elif sz and sz in disliked_ss:
                     en_lbl = get_season_display_label(sz)
                     _add_cand(
                         "disliked_season",

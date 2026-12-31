@@ -1,9 +1,8 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Lock, RefreshCw, Smartphone, Loader2, Crosshair, Shield, MessageCircle } from 'lucide-react';
+import { Lock, RefreshCw, Smartphone, Loader2 } from 'lucide-react';
 import { apiCall } from '../../api/client';
 import { AcrylicPanel, CollapsibleSection, MotionButton } from '../Common/MotionPrimitives';
-import { resolvePlayerRoomAnchor } from '../../utils/roomAnchor';
 import { resolveDialoguePartnerList } from '../../utils/npcProfile';
 import { playSfx, unlockAudio } from '../../utils/audioEngine';
 import { useCustomActionDraft } from '../../hooks/useCustomActionDraft';
@@ -16,8 +15,6 @@ import {
 } from './choiceHelpers';
 import CombatDeckGrid from './CombatDeckGrid';
 import ChoiceList from './ChoiceList';
-import DesireRoomControlBar from './DesireRoomControlBar';
-import IntimateMicroStateStrip from './IntimateMicroStateStrip';
 import SchoolClassBanner from './SchoolClassBanner';
 import ActionPanelToolbar from './ActionPanelToolbar';
 
@@ -31,6 +28,11 @@ const ActionPanel = forwardRef(({
   onAction,
   onRetry,
   onOpenMerchant,
+  bountyBoardAvailable = false,
+  bountyBoardLabel = '',
+  bountyBoardEmoji = '📋',
+  bountyBoardLockedReason = null,
+  onOpenBountyBoard = null,
   onClosePhone,
   phoneOpen,
   phoneDocked = false,
@@ -38,7 +40,7 @@ const ActionPanel = forwardRef(({
   showPercentages = true,
   showEnemyHp = true,
   showEnemyIntent = true,
-  showSocialMeter = false,
+  showSocialMeter: _showSocialMeter = false,
   processing,
   pendingAction,
   isStreaming,
@@ -53,6 +55,9 @@ const ActionPanel = forwardRef(({
   prefillActionPulse = 0,
   onConsumePrefillAction = null,
   onPreviewPriority = null,
+  previewClearValue = 0,
+  showInlineTargetPills = true,
+  showInlineEnemyCard = true,
   inventoryItems = null,
   pinnedQuickBeltKeys = [],
 }, ref) => {
@@ -127,7 +132,6 @@ const ActionPanel = forwardRef(({
   const livingEnemies = (session?.nearby_enemies || session?.monsters || []).filter(
     (e) => e && e.name && (e.hp ?? 1) > 0
   );
-  const { focalPoint, coverActive, isDialogueFocal } = resolvePlayerRoomAnchor(session, currentUserId);
   const activeBarrier =
     session?.active_threshold_barrier &&
     typeof session.active_threshold_barrier === 'object' &&
@@ -136,25 +140,6 @@ const ActionPanel = forwardRef(({
       : null;
   const inCombat = Boolean(session?.is_in_combat || livingEnemies.length > 0);
   const activeDialoguePartners = !inCombat ? resolveDialoguePartnerList(session) : [];
-  const dialogueSocialEntries = useMemo(
-    () =>
-      !inCombat && Array.isArray(session?.active_dialogue_social)
-        ? session.active_dialogue_social.filter((entry) => entry && entry.npc_name)
-        : [],
-    [inCombat, session?.active_dialogue_social]
-  );
-  const talkingStatusLabel =
-    activeDialoguePartners.length > 0
-      ? t('scene.talking_with', {
-          names: activeDialoguePartners.join(', '),
-          defaultValue: `Talking with ${activeDialoguePartners.join(', ')}`,
-        })
-      : '';
-  const focalIsTalking = Boolean(
-    isDialogueFocal ||
-      (talkingStatusLabel && focalPoint && focalPoint.toLowerCase() === talkingStatusLabel.toLowerCase())
-  );
-  const physicalFocalPoint = focalIsTalking ? '' : focalPoint;
   const activeTargetObj =
     livingEnemies.find((e) => e.name === selectedCombatTarget || (e.id && String(e.id) === String(selectedCombatTarget))) || livingEnemies[0] || null;
   const selectedTargetName = activeTargetObj?.name || selectedCombatTarget || null;
@@ -362,7 +347,10 @@ const ActionPanel = forwardRef(({
     ]
   );
 
-  const totalChoiceCount = (choices?.length || 0) + (!inCombat && merchantAvailable && onOpenMerchant ? 1 : 0);
+  const totalChoiceCount =
+    (choices?.length || 0) +
+    (!inCombat && merchantAvailable && onOpenMerchant ? 1 : 0) +
+    (!inCombat && bountyBoardAvailable && onOpenBountyBoard ? 1 : 0);
 
   const handleReloadCheckpoint = async () => {
     setReloading(true);
@@ -476,158 +464,17 @@ const ActionPanel = forwardRef(({
         )}
 
         <CollapsibleSection isOpen={!isCollapsed}>
-          {(physicalFocalPoint || activeBarrier || talkingStatusLabel || dialogueSocialEntries.length > 0) && (
+          {(!inCombat && activeBarrier) && (
             <div
-              className={`mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1.5 rounded-lg border text-xs ${
-                coverActive
-                  ? 'bg-emerald-950/35 border-emerald-500/40 text-emerald-100'
-                  : activeBarrier
-                    ? 'bg-amber-950/35 border-amber-500/40 text-amber-100'
-                    : !physicalFocalPoint && talkingStatusLabel
-                      ? 'bg-purple-950/30 border-purple-500/40 text-purple-100'
-                      : 'bg-gray-500/10 border-fantasy-border/35 text-gray-200'
-              }`}
-              title={
-                activeBarrier?.label ||
-                (physicalFocalPoint
-                  ? `${t('scene.focal_point_label', 'Position')}: ${physicalFocalPoint}`
-                  : talkingStatusLabel)
-              }
+              className="mb-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1.5 rounded-lg border text-xs bg-amber-950/35 border-amber-500/40 text-amber-100"
+              title={activeBarrier?.label || t('scene.threshold_barrier_badge', 'Locked Threshold')}
             >
-              {(physicalFocalPoint || activeBarrier) && (
-                <Crosshair size={13} className="text-fantasy-accent shrink-0" aria-hidden="true" />
-              )}
-              {physicalFocalPoint && (
-                <span className="min-w-0 font-medium leading-snug whitespace-normal break-words">
-                  {physicalFocalPoint}
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-200 max-w-full min-w-0">
+                <Lock size={11} className="shrink-0" aria-hidden="true" />
+                <span className="whitespace-normal break-words">
+                  {activeBarrier.label || activeBarrier.node_name || t('scene.threshold_barrier_badge', 'Locked Threshold')}
                 </span>
-              )}
-              {!physicalFocalPoint && !activeBarrier && talkingStatusLabel && (
-                <>
-                  <MessageCircle size={13} className="text-purple-300 shrink-0" aria-hidden="true" />
-                  <span className="min-w-0 font-medium leading-snug whitespace-normal break-words">
-                    {talkingStatusLabel}
-                  </span>
-                </>
-              )}
-              {(physicalFocalPoint || activeBarrier) && talkingStatusLabel && (
-                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-500/20 border border-purple-400/40 text-[10px] font-semibold text-purple-200 max-w-full min-w-0">
-                  <MessageCircle size={10} className="shrink-0" aria-hidden="true" />
-                  <span className="whitespace-normal break-words">{talkingStatusLabel}</span>
-                </span>
-              )}
-              {coverActive && (
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-semibold text-emerald-200 shrink-0">
-                  <Shield size={10} aria-hidden="true" />
-                  <span>{t('scene.anchor_in_cover', 'In Cover')}</span>
-                </span>
-              )}
-              {activeBarrier && (
-                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/40 text-[10px] font-semibold text-amber-200 max-w-full min-w-0">
-                  <Lock size={10} className="shrink-0" aria-hidden="true" />
-                  <span className="whitespace-normal break-words">
-                    {activeBarrier.label || activeBarrier.node_name || t('scene.threshold_barrier_badge', 'Locked Threshold')}
-                  </span>
-                </span>
-              )}
-              {dialogueSocialEntries.length > 0 && (
-                <div
-                  data-testid="dialogue-social-strip"
-                  className="flex flex-wrap items-center gap-1.5"
-                >
-                  {dialogueSocialEntries.map((entry) => {
-                    const energyBand = String(entry.energy_band || 'engaged').toLowerCase().replace(/\s+/g, '_');
-                    const vibeTier = String(entry.vibe_tier || 'casual').toLowerCase();
-                    const energyPct = Math.max(
-                      0,
-                      Math.min(100, Number.isFinite(Number(entry.energy_pct)) ? Math.round(Number(entry.energy_pct)) : 0)
-                    );
-                    const energyLabel =
-                      entry.energy_band_label || t(`social.energy_bands.${energyBand}`, energyBand);
-                    const vibeLabel =
-                      entry.vibe_label || t(`social.vibe_tiers.${vibeTier}`, vibeTier);
-                    const energyBadgeClass =
-                      energyBand === 'lively'
-                        ? 'bg-emerald-500/20 border-emerald-400/45 text-emerald-200'
-                        : energyBand === 'engaged'
-                          ? 'bg-sky-500/20 border-sky-400/45 text-sky-200'
-                          : energyBand === 'winding_down'
-                            ? 'bg-amber-500/20 border-amber-400/45 text-amber-200'
-                            : 'bg-rose-500/20 border-rose-400/45 text-rose-200';
-                    const energyBarFillClass =
-                      energyBand === 'lively'
-                        ? 'bg-emerald-400'
-                        : energyBand === 'engaged'
-                          ? 'bg-sky-400'
-                          : energyBand === 'winding_down'
-                            ? 'bg-amber-400'
-                            : 'bg-rose-400';
-                    const vibeBadgeClass =
-                      vibeTier === 'clicking'
-                        ? 'bg-fuchsia-500/20 border-fuchsia-400/45 text-fuchsia-200'
-                        : vibeTier === 'warm'
-                          ? 'bg-amber-500/20 border-amber-400/45 text-amber-200'
-                          : vibeTier === 'awkward'
-                            ? 'bg-rose-500/20 border-rose-400/45 text-rose-200'
-                            : 'bg-slate-500/20 border-slate-400/40 text-slate-200';
-                    const hasBorrowedTurns =
-                      entry.borrowed_turns_remaining !== null &&
-                      entry.borrowed_turns_remaining !== undefined &&
-                      Number.isFinite(Number(entry.borrowed_turns_remaining));
-                    const borrowedCount = hasBorrowedTurns ? Math.max(0, Math.round(Number(entry.borrowed_turns_remaining))) : 0;
-
-                    return (
-                      <div key={entry.npc_name} className="inline-flex flex-wrap items-center gap-1">
-                        {dialogueSocialEntries.length > 1 && (
-                          <span className="text-[10px] font-semibold text-purple-200/90">
-                            {entry.npc_name}:
-                          </span>
-                        )}
-                        <span
-                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${energyBadgeClass}`}
-                        >
-                          <span className="opacity-80">{t('social.energy_prefix', 'Energy')}:</span>
-                          <span>{energyLabel}</span>
-                        </span>
-                        <span
-                          className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-semibold ${vibeBadgeClass}`}
-                        >
-                          <span className="opacity-80">{t('social.vibe_prefix', 'Vibe')}:</span>
-                          <span>{vibeLabel}</span>
-                        </span>
-                        {showSocialMeter && (
-                          <div
-                            role="progressbar"
-                            aria-label={`${entry.npc_name} ${t('social.energy_prefix', 'Energy')}`}
-                            aria-valuemin={0}
-                            aria-valuemax={100}
-                            aria-valuenow={energyPct}
-                            className="w-20 h-1.5 rounded-full bg-black/60 border border-fantasy-border/40 overflow-hidden shrink-0"
-                          >
-                            <div
-                              className={`h-full transition-all duration-300 ${energyBarFillClass}`}
-                              style={{ width: `${energyPct}%` }}
-                            />
-                          </div>
-                        )}
-                        {showSocialMeter && hasBorrowedTurns && (
-                          <span
-                            data-testid="borrowed-turns-badge"
-                            title={t('social.borrowed_turns_remaining', {
-                              count: borrowedCount,
-                              defaultValue: `${borrowedCount} turns left`,
-                            })}
-                            className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/50 text-[10px] font-mono font-bold text-amber-200 shrink-0"
-                          >
-                            <span aria-hidden="true">⏳</span>
-                            <span>{borrowedCount}</span>
-                          </span>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+              </span>
             </div>
           )}
 
@@ -644,6 +491,10 @@ const ActionPanel = forwardRef(({
               combatTab={combatTab}
               setCombatTab={setCombatTab}
               equippedWeaponSummary={combatDeck.equipped_weapon_summary || null}
+              stanceTags={combatDeck.stance_tags || null}
+              showInlineTargetPills={showInlineTargetPills}
+              showInlineEnemyCard={showInlineEnemyCard}
+              clearPreviewValue={previewClearValue}
               choices={choices}
               deckAttacks={deckAttacks}
               deckSpells={deckSpells}
@@ -666,15 +517,6 @@ const ActionPanel = forwardRef(({
             />
           ) : (
             <>
-              {Boolean(session?.in_desire_room && session?.desire_room_state?.phase === 'active') && (
-                <DesireRoomControlBar
-                  session={session}
-                  currentUserId={currentUserId}
-                  processing={processing || isBusy}
-                  onAction={onAction}
-                  onSessionUpdate={onSessionUpdate}
-                />
-              )}
               {Boolean(session?.school_class_prompt) && (
                 <SchoolClassBanner
                   prompt={session.school_class_prompt}
@@ -693,7 +535,6 @@ const ActionPanel = forwardRef(({
                   }}
                 />
               )}
-              <IntimateMicroStateStrip session={session} />
               <ChoiceList
                 session={session}
                 choices={choices}
@@ -718,6 +559,11 @@ const ActionPanel = forwardRef(({
                 onAction={onAction}
                 onRetry={onRetry}
                 onOpenMerchant={onOpenMerchant}
+                bountyBoardAvailable={bountyBoardAvailable}
+                bountyBoardLabel={bountyBoardLabel}
+                bountyBoardEmoji={bountyBoardEmoji}
+                bountyBoardLockedReason={bountyBoardLockedReason}
+                onOpenBountyBoard={onOpenBountyBoard}
               />
             </>
           )}

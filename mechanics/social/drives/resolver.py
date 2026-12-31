@@ -81,6 +81,12 @@ def _is_anomalous_or_nonsapient(
 ) -> bool:
     if is_anomalous_scene_entity(dict(contact), session=dict(session) if session else None):
         return True
+    if bool(
+        contact.get("is_patron_entity")
+        or contact.get("is_astral_communion")
+        or basic.get("is_patron_entity")
+    ):
+        return True
     for raw_tag in (contact.get("anomalous_npc_tag"), basic.get("anomalous_npc_tag")):
         if str(raw_tag or "").strip().lower() in ("anomaly", "anomaly_entity"):
             return True

@@ -1367,8 +1367,23 @@ def evaluate_anomalous_hq_access(
     is_open_lobby_or_shop = False
     from mechanics.world.anomalies.sites import is_outlaw_hq_subnode
 
+    # 0. Patron containment chamber inheritance + open Freelancer Intake Wing
+    if n_id == "loc_hq_freelancer_intake" or p_id == "loc_hq_freelancer_intake":
+        return {"force_open": True}
+    if n_id.startswith("sub_hq_cell_") or p_id == "loc_hq_containment_sector":
+        required_arch = "public_agency"
+    elif n_id.startswith("sub_et_cell_") or p_id == "sub_et_sealed_reliquary_vault":
+        required_arch = "monastic_order"
+    elif n_id.startswith("sub_priv1_cell_"):
+        required_arch = "private_agency_1"
+    elif n_id.startswith("sub_priv2_cell_"):
+        required_arch = "private_agency_2"
+    elif n_id.startswith("sub_cult_cell_"):
+        required_arch = "cult_faction"
+    elif n_id.startswith("sub_synd_pen_"):
+        required_arch = "clandestine_faction"
     # 1. Public Agency HQ (`loc_agency_hq` / `zone_agency_hq` / `loc_hq_*`)
-    if "loc_hq_" in combined or n_id in ("zone_agency_hq", "loc_agency_hq") or p_id in ("zone_agency_hq", "loc_agency_hq"):
+    elif "loc_hq_" in combined or n_id in ("zone_agency_hq", "loc_agency_hq") or p_id in ("zone_agency_hq", "loc_agency_hq"):
         if n_id == "loc_agency_hq":
             is_open_lobby_or_shop = True
         elif any(k in combined for k in ANOM_PUBLIC_HQ_OPEN_KEYWORDS) and "loc_hq_containment_sector" not in combined and "loc_hq_research_division" not in combined:

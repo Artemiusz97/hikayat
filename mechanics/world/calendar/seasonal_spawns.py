@@ -262,7 +262,19 @@ def resolve_seasonal_apex_contract(
     trophy_spec = variant_spec.get("trophy_item") or {}
     trophy_tier = 1 if lvl >= 7 else 2
     stat_bonus = 1 if lvl < 5 else (2 if lvl < 9 else 3)
-    stat_key = str(trophy_spec.get("stat_key") or "cha").lower()
+    raw_stat_key = str(trophy_spec.get("stat_key") or "cha").lower()
+    _trophy_stat_map = {
+        "str": ("atk", stat_bonus * 4),
+        "per": ("acc", stat_bonus * 3),
+        "end": ("max_hp", stat_bonus * 15),
+        "cha": ("eva", stat_bonus * 2),
+        "int": ("matk", stat_bonus * 4),
+        "agi": ("init_mod", stat_bonus * 2),
+        "luk": ("crit", stat_bonus * 3),
+        "luck": ("crit", stat_bonus * 3),
+    }
+    mapped_stat_key, mapped_stat_val = _trophy_stat_map.get(raw_stat_key, ("eva", stat_bonus * 2))
+    t_aff_bonus = stat_bonus + (1 if raw_stat_key == "cha" else 0)
     t_name = pick_localized_text(trophy_spec.get("names"), lang_code, "Seasonal Keepsake")
     t_desc = pick_localized_text(trophy_spec.get("descriptions"), lang_code, "")
     t_type = str(trophy_spec.get("item_type") or "Accessory")
@@ -276,7 +288,13 @@ def resolve_seasonal_apex_contract(
         "party_level_scaled": lvl,
         "seasonal_tag": f"apex_{canon_season}_{safe_year}",
         "element": str(trophy_spec.get("element") or "aether"),
-        "stat_modifiers": {stat_key: stat_bonus},
+        "stat_modifiers": {mapped_stat_key: mapped_stat_val},
+        "social_affinity_bonus": t_aff_bonus,
+        "social_profile": {
+            "style": "formal",
+            "visibility": "concealable",
+            "impression_bonus": t_aff_bonus,
+        },
         "tags": ["seasonal_apex_trophy", f"season_{canon_season}"],
         "is_narrative": not eff_combat,
     }

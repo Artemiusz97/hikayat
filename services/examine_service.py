@@ -460,16 +460,17 @@ async def get_examine_payload(
 
             prose_text = ""
             try:
-                raw_resp = await llm_client.call_llm_text(
-                    sys_prompt,
-                    usr_prompt,
-                    max_tokens=examine_max_tokens,
-                    retries=1,
-                    is_nsfw=is_nsfw,
-                    use_utility=False,
-                    timeout=18.0,
-                    suppress_cot=True,
-                )
+                with llm_client.bind_llm_session(sid_int):
+                    raw_resp = await llm_client.call_llm_text(
+                        sys_prompt,
+                        usr_prompt,
+                        max_tokens=examine_max_tokens,
+                        retries=1,
+                        is_nsfw=is_nsfw,
+                        use_utility=False,
+                        timeout=18.0,
+                        suppress_cot=True,
+                    )
                 prose_text = scrub_examine_prose(raw_resp)
             except Exception as exc:
                 log.warning("Examine async prose generation failed (falling back): %s", exc)

@@ -49,9 +49,12 @@ def is_contact_eligible(
         d = name
         if (
             d.get("is_anomalous_entity")
+            or d.get("is_patron_entity")
+            or d.get("is_astral_communion")
             or str(d.get("npc_type") or "").strip().lower() == "anomaly"
             or str(d.get("anomalous_npc_tag") or "").strip().lower() == "anomaly_entity"
             or (d.get("basic_info") or {}).get("is_anomalous_entity")
+            or (d.get("basic_info") or {}).get("is_patron_entity")
             or str((d.get("basic_info") or {}).get("anomalous_npc_tag") or "").strip().lower() == "anomaly_entity"
         ):
             return False
@@ -1715,10 +1718,18 @@ def _apply_hobbies_topics_fow_projection(
     raw_hobbies = list(ht.get("hobbies") or [])
     raw_liked_topics = list(ht.get("liked_topics") or [])
     raw_disliked_topics = list(ht.get("disliked_topics") or [])
-    raw_liked_season = str(ht.get("liked_season") or "")
-    raw_disliked_season = str(ht.get("disliked_season") or "")
-    raw_liked_weather = str(ht.get("liked_weather") or "")
-    raw_disliked_weather = str(ht.get("disliked_weather") or "")
+    raw_liked_seasons = [str(s).strip().lower() for s in (ht.get("liked_seasons") or ()) if str(s).strip()]
+    if not raw_liked_seasons and str(ht.get("liked_season") or "").strip():
+        raw_liked_seasons = [str(ht.get("liked_season")).strip().lower()]
+    raw_disliked_seasons = [str(s).strip().lower() for s in (ht.get("disliked_seasons") or ()) if str(s).strip()]
+    if not raw_disliked_seasons and str(ht.get("disliked_season") or "").strip():
+        raw_disliked_seasons = [str(ht.get("disliked_season")).strip().lower()]
+    raw_liked_weathers = [str(w).strip().lower() for w in (ht.get("liked_weathers") or ()) if str(w).strip()]
+    if not raw_liked_weathers and str(ht.get("liked_weather") or "").strip():
+        raw_liked_weathers = [str(ht.get("liked_weather")).strip().lower()]
+    raw_disliked_weathers = [str(w).strip().lower() for w in (ht.get("disliked_weathers") or ()) if str(w).strip()]
+    if not raw_disliked_weathers and str(ht.get("disliked_weather") or "").strip():
+        raw_disliked_weathers = [str(ht.get("disliked_weather")).strip().lower()]
     raw_fav_fest = str(ht.get("favorite_festival") or "")
     raw_fav_fest_title = str(ht.get("favorite_festival_title") or "")
 
@@ -1761,45 +1772,69 @@ def _apply_hobbies_topics_fow_projection(
         else:
             masked_disliked_topics.append(slot_mask)
 
-    ls_lbl = get_season_display_label(raw_liked_season)
-    if raw_liked_season and _is_revealed("liked_season", raw_liked_season, ls_lbl):
-        c["liked_season"] = ls_lbl
-        c["liked_season_key"] = raw_liked_season
-        fold_likes.append(ls_lbl)
-    else:
-        c["liked_season"] = slot_mask if raw_liked_season else ""
-        c["liked_season_key"] = slot_mask if raw_liked_season else ""
+    masked_liked_seasons: list[str] = []
+    masked_liked_season_keys: list[str] = []
+    for sz in raw_liked_seasons:
+        sz_lbl = get_season_display_label(sz)
+        if _is_revealed("liked_season", sz, sz_lbl):
+            masked_liked_seasons.append(sz_lbl)
+            masked_liked_season_keys.append(sz)
+            fold_likes.append(_conv_locales.get_season_label(sz, lang=lang) if lang and lang != "en" else sz_lbl)
+        else:
+            masked_liked_seasons.append(slot_mask)
+            masked_liked_season_keys.append(slot_mask)
+    c["liked_seasons"] = masked_liked_seasons
+    c["liked_season_keys"] = masked_liked_season_keys
+    c["liked_season"] = masked_liked_seasons[0] if masked_liked_seasons else ""
+    c["liked_season_key"] = masked_liked_season_keys[0] if masked_liked_season_keys else ""
 
-    ds_lbl = get_season_display_label(raw_disliked_season)
-    if raw_disliked_season and _is_revealed("disliked_season", raw_disliked_season, ds_lbl):
-        c["disliked_season"] = ds_lbl
-        c["disliked_season_key"] = raw_disliked_season
-        fold_dislikes.append(ds_lbl)
-    else:
-        c["disliked_season"] = slot_mask if raw_disliked_season else ""
-        c["disliked_season_key"] = slot_mask if raw_disliked_season else ""
+    masked_disliked_seasons: list[str] = []
+    masked_disliked_season_keys: list[str] = []
+    for sz in raw_disliked_seasons:
+        sz_lbl = get_season_display_label(sz)
+        if _is_revealed("disliked_season", sz, sz_lbl):
+            masked_disliked_seasons.append(sz_lbl)
+            masked_disliked_season_keys.append(sz)
+            fold_dislikes.append(_conv_locales.get_season_label(sz, lang=lang) if lang and lang != "en" else sz_lbl)
+        else:
+            masked_disliked_seasons.append(slot_mask)
+            masked_disliked_season_keys.append(slot_mask)
+    c["disliked_seasons"] = masked_disliked_seasons
+    c["disliked_season_keys"] = masked_disliked_season_keys
+    c["disliked_season"] = masked_disliked_seasons[0] if masked_disliked_seasons else ""
+    c["disliked_season_key"] = masked_disliked_season_keys[0] if masked_disliked_season_keys else ""
 
-    lw_lbl = get_weather_group_display_label(raw_liked_weather)
-    if raw_liked_weather and _is_revealed("liked_weather", raw_liked_weather, lw_lbl):
-        c["liked_weather"] = lw_lbl
-        c["liked_weather_key"] = raw_liked_weather
-        fold_likes.append(
-            _conv_locales.get_weather_group_label(raw_liked_weather, lang=lang) if lang and lang != "en" else lw_lbl
-        )
-    else:
-        c["liked_weather"] = slot_mask if raw_liked_weather else ""
-        c["liked_weather_key"] = slot_mask if raw_liked_weather else ""
+    masked_liked_weathers: list[str] = []
+    masked_liked_weather_keys: list[str] = []
+    for wg in raw_liked_weathers:
+        wg_lbl = get_weather_group_display_label(wg)
+        if _is_revealed("liked_weather", wg, wg_lbl):
+            masked_liked_weathers.append(wg_lbl)
+            masked_liked_weather_keys.append(wg)
+            fold_likes.append(_conv_locales.get_weather_group_label(wg, lang=lang) if lang and lang != "en" else wg_lbl)
+        else:
+            masked_liked_weathers.append(slot_mask)
+            masked_liked_weather_keys.append(slot_mask)
+    c["liked_weathers"] = masked_liked_weathers
+    c["liked_weather_keys"] = masked_liked_weather_keys
+    c["liked_weather"] = masked_liked_weathers[0] if masked_liked_weathers else ""
+    c["liked_weather_key"] = masked_liked_weather_keys[0] if masked_liked_weather_keys else ""
 
-    dw_lbl = get_weather_group_display_label(raw_disliked_weather)
-    if raw_disliked_weather and _is_revealed("disliked_weather", raw_disliked_weather, dw_lbl):
-        c["disliked_weather"] = dw_lbl
-        c["disliked_weather_key"] = raw_disliked_weather
-        fold_dislikes.append(
-            _conv_locales.get_weather_group_label(raw_disliked_weather, lang=lang) if lang and lang != "en" else dw_lbl
-        )
-    else:
-        c["disliked_weather"] = slot_mask if raw_disliked_weather else ""
-        c["disliked_weather_key"] = slot_mask if raw_disliked_weather else ""
+    masked_disliked_weathers: list[str] = []
+    masked_disliked_weather_keys: list[str] = []
+    for wg in raw_disliked_weathers:
+        wg_lbl = get_weather_group_display_label(wg)
+        if _is_revealed("disliked_weather", wg, wg_lbl):
+            masked_disliked_weathers.append(wg_lbl)
+            masked_disliked_weather_keys.append(wg)
+            fold_dislikes.append(_conv_locales.get_weather_group_label(wg, lang=lang) if lang and lang != "en" else wg_lbl)
+        else:
+            masked_disliked_weathers.append(slot_mask)
+            masked_disliked_weather_keys.append(slot_mask)
+    c["disliked_weathers"] = masked_disliked_weathers
+    c["disliked_weather_keys"] = masked_disliked_weather_keys
+    c["disliked_weather"] = masked_disliked_weathers[0] if masked_disliked_weathers else ""
+    c["disliked_weather_key"] = masked_disliked_weather_keys[0] if masked_disliked_weather_keys else ""
 
     if raw_fav_fest and _is_revealed("favorite_festival", raw_fav_fest, raw_fav_fest_title):
         c["favorite_festival"] = raw_fav_fest
@@ -1808,6 +1843,19 @@ def _apply_hobbies_topics_fow_projection(
     else:
         c["favorite_festival"] = slot_mask if raw_fav_fest else ""
         c["favorite_festival_title"] = slot_mask if raw_fav_fest else ""
+
+    # Fold revealed SFW Height & Physique preferences into general Likes & Dislikes
+    import localization as _loc_bp
+    from mechanics.intimacy.constants import GENERAL_BODY_PREFERENCE_KEYS as _GEN_BP_KEYS
+    _app_bp = c.get("appearance") if isinstance(c.get("appearance"), Mapping) else {}
+    for _bp_k in (_app_bp.get("body_likes") or ()):
+        _bkl = str(_bp_k or "").strip().lower()
+        if _bkl in _GEN_BP_KEYS:
+            fold_likes.append(_loc_bp.get_body_preference_label(_bkl, lang or "en"))
+    for _bp_k in (_app_bp.get("body_dislikes") or ()):
+        _bkl = str(_bp_k or "").strip().lower()
+        if _bkl in _GEN_BP_KEYS:
+            fold_dislikes.append(_loc_bp.get_body_preference_label(_bkl, lang or "en"))
 
     c["hobbies"] = masked_hobbies
     c["discovered_hobbies"] = discovered_hobbies
@@ -1907,7 +1955,8 @@ def enrich_contact_dossier(
         try:
             gen_traits, gen_prefs = mechanics.characters.persona.split_traits_and_preferences(
                 c_traits, raw_prefs,
-                role=c_role, race=c_race or "human", seed_str=f"{c.get('name')}_{c_desc}"
+                role=c_role, race=c_race or "human", seed_str=f"{c.get('name')}_{c_desc}",
+                gender=c_gender,
             )
             if not c_traits:
                 c_traits = gen_traits
@@ -1924,7 +1973,7 @@ def enrich_contact_dossier(
     clean_likes = None
     try:
         cat_likes, cat_dislikes = mechanics.characters.persona.categorize_likes_and_dislikes(
-            raw_prefs, traits=c_traits
+            raw_prefs, traits=c_traits, role=c_role, race=c_race or "human", gender=c_gender
         )
         if not dislikes and cat_dislikes:
             dislikes = cat_dislikes
@@ -2033,7 +2082,7 @@ def enrich_contact_dossier(
         "erotic_openness", "openness", "openness_revealed",
         "intimate_demeanor", "intimate_dynamic",
         "turn_ons", "turn_offs", "desires_and_kinks", "erogenous_zones", "sensitive_spots",
-        "kinks", "fetishes", "favorite_acts", "disliked_acts", "act_likes", "act_dislikes",
+        "kinks", "fetishes", "favorite_acts", "disliked_acts", "act_likes", "act_dislikes", "intimate_preferences",
         "past_intimate_history", "past_intimate_entries", "intimate_memories",
         "intimate_revealed", "intercourse_revealed", "oral_revealed", "manual_revealed",
         "anal_revealed", "demeanor_revealed", "dynamic_revealed",
@@ -2498,28 +2547,27 @@ def enrich_contact_dossier(
         for _sfw_k in _SFW_STRIPPED_APP_KEYS:
             app.pop(_sfw_k, None)
 
-    from mechanics.intimacy.constants import HEIGHT_PREFERENCE_KEYS
+    from mechanics.intimacy.constants import GENERAL_BODY_PREFERENCE_KEYS
     from mechanics.intimacy.generation import normalize_body_preferences
     raw_b_likes, raw_b_dislikes = normalize_body_preferences(
         app.get("body_likes"),
         app.get("body_dislikes"),
     )
     if not is_nsfw_scenario(scen_key):
-        raw_b_likes = [k for k in raw_b_likes if k in HEIGHT_PREFERENCE_KEYS]
-        raw_b_dislikes = [k for k in raw_b_dislikes if k in HEIGHT_PREFERENCE_KEYS]
+        raw_b_likes = [k for k in raw_b_likes if k in GENERAL_BODY_PREFERENCE_KEYS]
+        raw_b_dislikes = [k for k in raw_b_dislikes if k in GENERAL_BODY_PREFERENCE_KEYS]
     bp_rev = intimate_unlocked or debug_reveal_all or bool(c.get("body_preferences_revealed") or app.get("body_preferences_revealed"))
-    height_pref_unlocked = bool(bp_rev or any(k in _disc_body_prefs for k in HEIGHT_PREFERENCE_KEYS))
     if bp_rev:
         app["body_likes"] = list(raw_b_likes)
         app["body_dislikes"] = list(raw_b_dislikes)
-    elif _disc_body_prefs or height_pref_unlocked:
+    elif _disc_body_prefs or _ex_basic:
         app["body_likes"] = [
             k for k in raw_b_likes
-            if (k in _disc_body_prefs) or (height_pref_unlocked and k in HEIGHT_PREFERENCE_KEYS)
+            if (k in _disc_body_prefs) or (_ex_basic and k in GENERAL_BODY_PREFERENCE_KEYS)
         ]
         app["body_dislikes"] = [
             k for k in raw_b_dislikes
-            if (k in _disc_body_prefs) or (height_pref_unlocked and k in HEIGHT_PREFERENCE_KEYS)
+            if (k in _disc_body_prefs) or (_ex_basic and k in GENERAL_BODY_PREFERENCE_KEYS)
         ]
     else:
         app["body_likes"] = []
@@ -2860,8 +2908,8 @@ def enrich_contact_dossier(
     else:
         for _sfw_k in _SFW_STRIPPED_APP_KEYS:
             debug_app.pop(_sfw_k, None)
-        debug_app["body_likes"] = [k for k in raw_b_likes if k in HEIGHT_PREFERENCE_KEYS]
-        debug_app["body_dislikes"] = [k for k in raw_b_dislikes if k in HEIGHT_PREFERENCE_KEYS]
+        debug_app["body_likes"] = [k for k in raw_b_likes if k in GENERAL_BODY_PREFERENCE_KEYS]
+        debug_app["body_dislikes"] = [k for k in raw_b_dislikes if k in GENERAL_BODY_PREFERENCE_KEYS]
 
     try:
         _dbg_shared_stats = mechanics.intimacy.compute_shared_intimacy_stats(c) if c["is_nsfw"] else {}

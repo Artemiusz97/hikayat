@@ -209,6 +209,54 @@ def _commit_staged_pre_turn_social(ctx: _SocialPostTurnContext) -> None:
 
 
 
+def _commit_overhear_beat(ctx: _SocialPostTurnContext) -> None:
+    """Persist last_overhear_turn and mark any overheard epistemic fact player-aware inside the active UoW."""
+    session_id = ctx.session_id
+    session = ctx.session
+    outcome = ctx.outcome
+    if not session_id or not isinstance(outcome, dict) or outcome.get("is_fallback"):
+        return
+    ob = outcome.get("_overhear_beat")
+    if not isinstance(ob, dict) or not ob.get("speakers"):
+        return
+    try:
+        target_turn = int(
+            outcome.get("_target_turn")
+            or (session.get("turn_count") if isinstance(session, dict) else 0)
+            or 1
+        )
+        db.update_session(session_id, extra={"last_overhear_turn": target_turn})
+        if isinstance(session, dict):
+            session["last_overhear_turn"] = target_turn
+        surfaced_fact_key = str(ob.get("surfaced_fact_key") or "").strip()
+        source_actor_key = str(ob.get("source_actor_key") or "").strip().lower()
+        if surfaced_fact_key:
+            db.upsert_epistemic_knowledge(
+                session_id,
+                surfaced_fact_key,
+                "player",
+                confidence="rumor",
+                containment_state="active",
+                source_actor_key=source_actor_key,
+                acquisition_channel="overheard",
+                hop_count=1,
+                player_aware=1,
+                turn=target_turn,
+            )
+            if source_actor_key:
+                db.upsert_epistemic_knowledge(
+                    session_id,
+                    surfaced_fact_key,
+                    source_actor_key,
+                    player_aware=1,
+                    turn=target_turn,
+                )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception as _oh_err:
+        log.warning("Failed committing ambient overhear beat: %s", _oh_err)
+
+
 def _commit_epistemic_and_sandbox_actions(ctx: _SocialPostTurnContext) -> None:
     """Resolve staged or inline epistemic containment and D9 social sandbox actions."""
     session_id = ctx.session_id
@@ -1239,6 +1287,7 @@ def _reduce_social_and_milestones(
 
     _commit_staged_pre_turn_social(ctx)
     _commit_epistemic_and_sandbox_actions(ctx)
+    _commit_overhear_beat(ctx)
     if not _in_des_social:
         _process_escorts_phone_and_recruitment(ctx)
         contact_updates.track_scene_npcs_and_fallback_affinity(ctx)

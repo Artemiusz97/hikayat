@@ -443,6 +443,14 @@ def is_discreet_or_secluded_room(node: Mapping[str, Any] | None) -> bool:
     return bool(st.get("is_discreet") or priv in ("discreet", "semi_private"))
 
 
+def is_patron_dwelling_node(node: Mapping[str, Any] | None) -> bool:
+    """True when `node` is an isolated Entity Patron dwelling or containment chamber (`no_ambient_npcs`)."""
+    if not isinstance(node, Mapping):
+        return False
+    st = parse_node_state(dict(node))
+    return bool(st.get("is_patron_dwelling") or st.get("no_ambient_npcs"))
+
+
 def is_private_home_or_wilderness(
     target_node: Mapping[str, Any] | None,
     eff_node_id: str,
@@ -450,6 +458,8 @@ def is_private_home_or_wilderness(
     prop_at_node: Mapping[str, Any] | None,
 ) -> bool:
     if prop_at_node is not None:
+        return True
+    if is_patron_dwelling_node(target_node):
         return True
     node_state = parse_node_state(dict(target_node)) if isinstance(target_node, Mapping) else {}
     if bool(node_state.get("is_player_residence") or node_state.get("owner_npc_id") or node_state.get("owner_npc_name")):

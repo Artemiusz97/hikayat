@@ -531,11 +531,10 @@ def format_desires_and_turn_offs_prompt_directive(
 
     if turn_offs_val and str(turn_offs_val).lower() not in ("none", "unknown", ""):
         turn_off_guide = (
-            f"THEY RECOIL WITH DISGUST & REJECTION: {partner_name} CANNOT STAND these behaviors ({turn_offs_val}). "
-            f"If the player attempts, displays, or forces these turn-offs:\n"
-            f"      * On check failure: {partner_name} recoils, pulls away, freezes with visible disgust, or slaps a hand away. "
-            f"If the check failed by 5+, intimacy ends immediately (*'I'm not in the mood anymore. Stop.'*) with heavy relationship loss.\n"
-            f"      * On marginal check success: {partner_name} is visibly put off, the emotional spark dims, and no positive affinity is gained."
+            f"THEY RESIST & REACT WITH DISTASTE: {partner_name} strongly dislikes these behaviors ({turn_offs_val}). "
+            f"If the player attempts or asks for these:\n"
+            f"      * On check failure: {partner_name} pulls back or refuses firmly with visible distaste (never ending the whole encounter abruptly unless the player leaves).\n"
+            f"      * On partial/success check: {partner_name} complies reluctantly or briefly with tense hesitation and muted warmth."
         )
         blocks.append(
             f"  * INTIMATE TURN-OFFS & AVERSIONS ({partner_name}): {turn_offs_val}.\n"
@@ -619,6 +618,76 @@ def format_act_preferences_prompt_directive(
     if not lines:
         return ""
     return f"  * INTIMATE ACT & POSITION PREFERENCES ({partner_name}):\n" + "\n".join(lines)
+
+
+def format_intimate_preferences_prompt_directive(
+    partner_name: str,
+    app_dict: Dict[str, Any],
+    *,
+    dynamic_val: str = "",
+    direct_escalated: bool = False,
+) -> str:
+    """Unified, deduplicated qualitative prompt directive covering Likes, Signature Kink, and Dislikes / Turn-Offs."""
+    if not isinstance(app_dict, dict):
+        return ""
+    from .preferences import INTIMATE_PREFERENCE_CATALOG, normalize_intimate_preferences
+
+    prefs = normalize_intimate_preferences(app_dict)
+    likes_ids = list(prefs.get("likes") or [])
+    sig_kink = str(prefs.get("signature_kink") or "").strip()
+    dislikes_ids = list(prefs.get("dislikes") or [])
+    custom_likes = list(prefs.get("custom_likes") or [])
+    custom_tos = list(prefs.get("custom_turn_offs") or [])
+
+    if not (likes_ids or sig_kink or dislikes_ids or custom_likes or custom_tos):
+        return ""
+
+    dyn_id = normalize_dynamic_id(dynamic_val or str(app_dict.get("intimate_dynamic") or app_dict.get("dynamic") or ""), default="")
+    is_proactive = dyn_id in ("commanding", "provocateur", "voracious")
+
+    lines: List[str] = [f"  * INTIMATE PREFERENCES & BOUNDARIES ({partner_name}):"]
+    like_labels: List[str] = []
+    for pid in likes_ids:
+        sp = INTIMATE_PREFERENCE_CATALOG.get(pid)
+        if not sp:
+            continue
+        is_curious = is_act_inexperienced_curiosity(pid, app_dict)
+        like_labels.append(f"{sp.name} (curious / untried)" if is_curious else sp.name)
+    like_labels.extend(custom_likes)
+    if like_labels:
+        cue = (
+            f"coordinates smoothly toward them step-by-step"
+            if (is_proactive and direct_escalated)
+            else (
+                f"signals interest through gaze, touch, or hushed invitation within the current position"
+                if is_proactive
+                else f"welcomes eagerly and melts warmly when initiated"
+            )
+        )
+        lines.append(f"    - LIKES ({', '.join(like_labels)}): {partner_name} {cue}.")
+    if sig_kink and sig_kink in INTIMATE_PREFERENCE_CATALOG:
+        k_nm = INTIMATE_PREFERENCE_CATALOG[sig_kink].name
+        k_cue = (
+            f"weaves {k_nm} smoothly into the coordinated transition"
+            if direct_escalated
+            else f"hints at or invites play around {k_nm} while staying grounded in the current position"
+        )
+        lines.append(f"    - SIGNATURE KINK ({k_nm}): {partner_name} {k_cue}; offer choices to indulge or gently negotiate.")
+    dis_labels = [INTIMATE_PREFERENCE_CATALOG[p].name for p in dislikes_ids if p in INTIMATE_PREFERENCE_CATALOG] + custom_tos
+    if dis_labels:
+        lines.append(
+            f"    - DISLIKES & TURN-OFFS ({', '.join(dis_labels)}): {partner_name} avoids these; on failure they refuse cleanly (without hard-stopping the scene), on partial they strain briefly, on success they comply reluctantly, and on critical success they are won over in the moment."
+        )
+    disc_bits: List[str] = []
+    if like_labels or sig_kink:
+        disc_bits.append("their actual likes and signature kink")
+    if dis_labels:
+        disc_bits.append("their actual dislikes and turn-offs")
+    if disc_bits:
+        lines.append(
+            f"    - SPOKEN DISCLOSURE: If directly asked in dialogue, {partner_name} discloses {' and '.join(disc_bits)} in their natural voice—never inventing unlisted preferences."
+        )
+    return "\n".join(lines)
 
 def format_body_asset_narrative_directive(
     partner_name: str = "",
@@ -862,6 +931,20 @@ def format_body_asset_narrative_directive(
                     elif r_key in npc_b_dislikes:
                         behavior_lines.append(
                             f"- BODY PREFERENCE INDIFFERENCE (Player Rear): {partner_name} shows restrained interest in the player's rear contours, naturally focusing attention elsewhere."
+                        )
+            pl_phys_raw = str(player_appearance.get("physique") or "").strip()
+            if pl_phys_raw and pl_phys_raw.lower() not in ("none", "unknown", "n/a", "null", "auto", "__auto__"):
+                from mechanics.characters.persona.core import normalize_physique
+                norm_pl_phys = normalize_physique(pl_phys_raw)
+                if norm_pl_phys and norm_pl_phys != "Average":
+                    p_key = f"physique_{norm_pl_phys.lower()}"
+                    if p_key in npc_b_likes:
+                        behavior_lines.append(
+                            f"- BODY PREFERENCE ATTRACTION (Player Physique): {partner_name} is strongly drawn to the player's {norm_pl_phys.lower()} build—weave admiring glances and appreciative closeness naturally."
+                        )
+                    elif p_key in npc_b_dislikes:
+                        behavior_lines.append(
+                            f"- BODY PREFERENCE INDIFFERENCE (Player Physique): {partner_name} is lukewarm toward the player's {norm_pl_phys.lower()} build, keeping their focus smoothly on other charms."
                         )
 
     # 3. Lingerie & Undergarment Interaction
@@ -1119,18 +1202,25 @@ def is_act_inexperienced_curiosity(
     tracks: Optional[Dict[str, Any]] = None,
 ) -> bool:
     """Returns True when a liked act maps to an experience track where the character is still inexperienced."""
-    lbl_low = strip_internal_item_tags(str(act_label or "")).strip().lower()
-    if not lbl_low:
+    raw_clean = strip_internal_item_tags(str(act_label or "")).strip()
+    if not raw_clean:
         return False
+    from .preferences import INTIMATE_PREFERENCE_CATALOG, resolve_preference_id
+
     matched_track: Optional[str] = None
-    for meta in ACT_PREFERENCE_REGISTRY:
-        if not isinstance(meta, dict):
-            continue
-        act_id = str(meta.get("id") or "").strip()
-        reg_lbl = str(meta.get("name") or meta.get("label") or "").strip().lower()
-        if lbl_low == act_id.lower() or lbl_low == reg_lbl or (reg_lbl and reg_lbl in lbl_low):
-            matched_track = ACT_ID_TO_EXPERIENCE_TRACK.get(act_id)
-            break
+    cid = resolve_preference_id(raw_clean)
+    if cid and cid in INTIMATE_PREFERENCE_CATALOG:
+        matched_track = INTIMATE_PREFERENCE_CATALOG[cid].experience_track
+    else:
+        lbl_low = raw_clean.lower()
+        for meta in ACT_PREFERENCE_REGISTRY:
+            if not isinstance(meta, dict):
+                continue
+            act_id = str(meta.get("id") or "").strip()
+            reg_lbl = str(meta.get("name") or meta.get("label") or "").strip().lower()
+            if lbl_low == act_id.lower() or lbl_low == reg_lbl or (reg_lbl and reg_lbl in lbl_low):
+                matched_track = ACT_ID_TO_EXPERIENCE_TRACK.get(act_id)
+                break
     if not matched_track:
         return False
     app = app_dict if isinstance(app_dict, dict) else {}
@@ -1289,6 +1379,12 @@ def build_intimate_chemistry_summary(
         or _is_unlocked("openness_revealed", "openness")
         or bool(disc.get("openness"))
     )
+    _att_cnt_chem = len(
+        set(disc.get("desire") or ())
+        | set(disc.get("kink") or ())
+        | set(disc.get("act_pref") or ())
+        | set(disc.get("turn_off") or ())
+    )
     eff_contrast = contrast
     if eff_contrast is None and op_known and dyn and dem:
         sh_cnt = int((npc_contact.get("shared_intimacy_stats") or {}).get("shared_encounters") or 0)
@@ -1298,6 +1394,7 @@ def build_intimate_chemistry_summary(
             relationship_track=str(npc_contact.get("relationship_track") or npc_contact.get("track") or "platonic"),
             shared_intimate_count=sh_cnt,
             is_hostile=(str(npc_contact.get("disposition") or "").lower() == "hostile"),
+            attentive_matches=_att_cnt_chem,
         )
         eff_contrast = resolve_openness_contrast(
             raw_op or "moderate",
@@ -1318,22 +1415,23 @@ def build_intimate_chemistry_summary(
             is_hostile=(str(npc_contact.get("disposition") or "").lower() == "hostile"),
             contrast_archetype=(eff_contrast or {}).get("archetype", ""),
             bluff_crack_active=bool((eff_contrast or {}).get("bluff_crack_active")),
+            attentive_matches=_att_cnt_chem,
         )
 
-    # Qualitative Body & Stature Match (zero numbers)
+    # Qualitative Body, Stature & Physique Match (zero numbers; strict per-key unlock)
     body_match: List[str] = []
     bp_unlocked = _is_unlocked("body_preferences_revealed", "body_pref")
-    height_unlocked = bool(bp_unlocked or any(k in disc_bp for k in HEIGHT_PREFERENCE_KEYS))
     from .generation import normalize_body_preferences
     raw_b_likes, raw_b_dislikes = normalize_body_preferences(app.get("body_likes"), app.get("body_dislikes"))
-    vis_b_likes = [k for k in raw_b_likes if bp_unlocked or k in disc_bp or (height_unlocked and k in HEIGHT_PREFERENCE_KEYS)]
-    vis_b_dislikes = [k for k in raw_b_dislikes if bp_unlocked or k in disc_bp or (height_unlocked and k in HEIGHT_PREFERENCE_KEYS)]
+    vis_b_likes = [k for k in raw_b_likes if bp_unlocked or k in disc_bp]
+    vis_b_dislikes = [k for k in raw_b_dislikes if bp_unlocked or k in disc_bp]
 
     p_char = player_char if isinstance(player_char, dict) else {}
     p_app = dict(p_char.get("appearance") or {}) if isinstance(p_char.get("appearance"), dict) else {}
     p_gender = str(p_char.get("gender") or p_app.get("gender") or "").strip().lower()
     p_is_male = is_male_gender(p_gender)
     p_stature = str(p_char.get("stature") or p_app.get("stature") or "").strip()
+    p_physique = str(p_char.get("physique") or p_app.get("physique") or "").strip()
     n_stature = str(npc_contact.get("stature") or app.get("stature") or "").strip()
     p_height = p_char.get("height_cm") or p_app.get("height_cm")
     n_height = npc_contact.get("height_cm") or app.get("height_cm")
@@ -1349,25 +1447,35 @@ def build_intimate_chemistry_summary(
         "smaller_ass": "Petite Rear",
         "taller_partner": "Taller Partner",
         "shorter_partner": "Shorter Partner",
+        "physique_slim": "Slim Builds",
+        "physique_athletic": "Athletic Builds",
+        "physique_muscular": "Muscular Builds",
+        "physique_voluptuous": "Voluptuous Builds",
+        "physique_stocky": "Stocky Builds",
+        "physique_chubby": "Chubby Builds",
     }
-    if p_app or p_stature or p_height is not None:
+    if p_app or p_stature or p_physique or p_height is not None:
         from .appearance import is_feral_rear_excluded
-        from .logic import evaluate_height_preference
+        from .logic import evaluate_height_preference, evaluate_physique_preference
         rel_h = None
+        rel_p = None
         if vis_b_likes or vis_b_dislikes:
+            _p_eval_app = dict(p_app)
+            if p_stature and not _p_eval_app.get("stature"):
+                _p_eval_app["stature"] = p_stature
+            if p_physique and not _p_eval_app.get("physique"):
+                _p_eval_app["physique"] = p_physique
+            if p_height is not None and _p_eval_app.get("height_cm") is None:
+                _p_eval_app["height_cm"] = p_height
+            _n_eval_app = {
+                "stature": n_stature or str(app.get("stature") or app.get("height") or "average"),
+                "height_cm": n_height,
+                "body_likes": vis_b_likes,
+                "body_dislikes": vis_b_dislikes,
+                "height_pref_seeded": True,
+                "physique_pref_seeded": True,
+            }
             try:
-                _p_eval_app = dict(p_app)
-                if p_stature and not _p_eval_app.get("stature"):
-                    _p_eval_app["stature"] = p_stature
-                if p_height is not None and _p_eval_app.get("height_cm") is None:
-                    _p_eval_app["height_cm"] = p_height
-                _n_eval_app = {
-                    "stature": n_stature or str(app.get("stature") or app.get("height") or "average"),
-                    "height_cm": n_height,
-                    "body_likes": vis_b_likes,
-                    "body_dislikes": vis_b_dislikes,
-                    "height_pref_seeded": True,
-                }
                 rel_h = evaluate_height_preference(
                     _p_eval_app,
                     _n_eval_app,
@@ -1378,6 +1486,17 @@ def build_intimate_chemistry_summary(
                 )
             except Exception:
                 rel_h = None
+            try:
+                rel_p = evaluate_physique_preference(
+                    _p_eval_app,
+                    _n_eval_app,
+                    npc_gender=n_gender,
+                    npc_race=n_race,
+                    npc_name=n_name,
+                    player_race=p_race,
+                )
+            except Exception:
+                rel_p = None
         _tp_h = rel_h.get("triggered_pref") if isinstance(rel_h, dict) else None
         if isinstance(_tp_h, dict) and _tp_h.get("fact_value"):
             _fv_h = str(_tp_h.get("fact_value") or "")
@@ -1385,6 +1504,13 @@ def build_intimate_chemistry_summary(
                 body_match.append("Loves Your Height Contrast" if ("taller" in _fv_h or "shorter" in _fv_h) else "Height Match")
             elif _tp_h.get("sentiment") == "dislike":
                 body_match.append("Height Contrast Friction")
+
+        _tp_p = rel_p.get("triggered_pref") if isinstance(rel_p, dict) else None
+        if isinstance(_tp_p, dict) and _tp_p.get("fact_value"):
+            if _tp_p.get("sentiment") == "like":
+                body_match.append("Attracted to Your Build")
+            elif _tp_p.get("sentiment") == "dislike":
+                body_match.append("Build Preference Friction")
 
         if not p_is_male and p_app.get("breast_size"):
             from .appearance import classify_asset_size_tier
@@ -1698,12 +1824,17 @@ def format_intimate_profile_sections(
     eff_shared_cnt = max(0, int(shared_intimate_count or 0))
     eff_ic_exp = str(app_dict.get("intercourse_experience") or app_dict.get("predetermined_intercourse") or "").strip().lower()
     _open_tier = normalize_openness_tier(openness, default="") if openness else ""
+    _att_disc_cnt = 0
+    if isinstance(discovered_intimate, dict):
+        for _ak_c in ("desire", "kink", "turn_off", "act_pref"):
+            _att_disc_cnt += len(discovered_intimate.get(_ak_c) or ())
     _pre_comfort = compute_with_you_comfort(
         openness or "moderate",
         relationship_score=relationship_score,
         relationship_track=relationship_track,
         shared_intimate_count=eff_shared_cnt,
         is_hostile=is_hostile,
+        attentive_matches=_att_disc_cnt,
     )
     _contrast_info = resolve_openness_contrast(
         openness or "moderate",
@@ -1721,6 +1852,7 @@ def format_intimate_profile_sections(
         is_hostile=is_hostile,
         contrast_archetype=_contrast_info["archetype"],
         bluff_crack_active=_contrast_info["bluff_crack_active"],
+        attentive_matches=_att_disc_cnt,
     )
     contrast_revealed = bool(
         openness
@@ -1910,38 +2042,35 @@ def format_intimate_profile_sections(
         "bigger_bb": "Bigger Breasts",
         "smaller_ass": "Smaller Rear",
         "bigger_ass": "Bigger Rear",
-        "taller_partner": "Taller Partners",
-        "shorter_partner": "Shorter Partners",
     }
     _raw_bp_likes = [
         str(k).strip().lower()
         for k in (app_dict.get("body_likes") or [])
-        if str(k).strip().lower() in _bp_label_map
+        if str(k).strip().lower() in INTIMATE_BODY_PREFERENCE_KEYS
     ]
     _raw_bp_dislikes = [
         str(k).strip().lower()
         for k in (app_dict.get("body_dislikes") or [])
-        if str(k).strip().lower() in _bp_label_map
+        if str(k).strip().lower() in INTIMATE_BODY_PREFERENCE_KEYS
     ]
     from content.scenario_data import is_nsfw_scenario as _is_nsfw_fmt
     if not _is_nsfw_fmt(scen_key):
-        _raw_bp_likes = [k for k in _raw_bp_likes if k in HEIGHT_PREFERENCE_KEYS]
-        _raw_bp_dislikes = [k for k in _raw_bp_dislikes if k in HEIGHT_PREFERENCE_KEYS]
+        _raw_bp_likes = []
+        _raw_bp_dislikes = []
     _disc_bp = {str(k).strip().lower() for k in (discovered_body_prefs or set()) if str(k).strip()}
     _bp_unlocked = bool(
         intimate_unlocked
         or revealed_flags.get("body_preferences_revealed", False)
         or app_dict.get("body_preferences_revealed", False)
     )
-    _height_unlocked = bool(_bp_unlocked or any(k in _disc_bp for k in HEIGHT_PREFERENCE_KEYS))
-    if (_bp_unlocked or _height_unlocked or _disc_bp) and not is_feral_rear_excluded(race):
+    if (_bp_unlocked or (_disc_bp & set(INTIMATE_BODY_PREFERENCE_KEYS))) and not is_feral_rear_excluded(race):
         _vis_likes = [
             k for k in _raw_bp_likes
-            if _bp_unlocked or (k in _disc_bp) or (_height_unlocked and k in HEIGHT_PREFERENCE_KEYS)
+            if _bp_unlocked or (k in _disc_bp)
         ]
         _vis_dislikes = [
             k for k in _raw_bp_dislikes
-            if _bp_unlocked or (k in _disc_bp) or (_height_unlocked and k in HEIGHT_PREFERENCE_KEYS)
+            if _bp_unlocked or (k in _disc_bp)
         ]
         _bp_parts = []
         if _vis_likes:
@@ -2083,17 +2212,243 @@ def format_intimate_profile_sections(
 
     structured_body_likes: List[str] = []
     structured_body_dislikes: List[str] = []
-    if (_bp_unlocked or _height_unlocked or _disc_bp) and not is_feral_rear_excluded(race):
+    if (_bp_unlocked or (_disc_bp & set(INTIMATE_BODY_PREFERENCE_KEYS))) and not is_feral_rear_excluded(race):
         structured_body_likes = [
             k for k in _raw_bp_likes
-            if _bp_unlocked or (k in _disc_bp) or (_height_unlocked and k in HEIGHT_PREFERENCE_KEYS)
+            if _bp_unlocked or (k in _disc_bp)
         ]
         structured_body_dislikes = [
             k for k in _raw_bp_dislikes
-            if _bp_unlocked or (k in _disc_bp) or (_height_unlocked and k in HEIGHT_PREFERENCE_KEYS)
+            if _bp_unlocked or (k in _disc_bp)
         ]
 
+    # Unified structured preferences + compact anatomy & experience payloads
+    from .preferences import INTIMATE_PREFERENCE_CATALOG, normalize_intimate_preferences, resolve_preference_id
+
+    _u_prefs = normalize_intimate_preferences(app_dict, gender=gender)
+    _disc_pref_all = disc_desires_set | disc_kinks_set | disc_act_prefs_set | disc_turn_offs_set
+
+    def _is_pref_visible(pid: str, label: str, *, flag_ok: bool, cat_disc: set[str]) -> bool:
+        if flag_ok:
+            return True
+        if pid and (pid.lower() in cat_disc or pid.lower() in _disc_pref_all):
+            return True
+        lbl_l = strip_internal_item_tags(label).lower()
+        return bool(lbl_l and (lbl_l in cat_disc or lbl_l in _disc_pref_all))
+
+    _u_likes_out: List[Dict[str, Any]] = []
+    for _pid in _u_prefs.get("likes") or []:
+        _sp = INTIMATE_PREFERENCE_CATALOG.get(_pid)
+        if not _sp:
+            continue
+        _flag_ok = bool(act_revealed if _sp.domain == "acts_positions" else desires_revealed)
+        _cat_d = disc_act_prefs_set if _sp.domain == "acts_positions" else disc_desires_set
+        if _is_pref_visible(_pid, _sp.name, flag_ok=_flag_ok, cat_disc=_cat_d):
+            _u_likes_out.append({
+                "id": _pid,
+                "label": _sp.name,
+                "domain": _sp.domain,
+                "is_kink": False,
+                "curious": is_act_inexperienced_curiosity(_pid, app_dict),
+                "masked": False,
+            })
+        else:
+            _u_likes_out.append({
+                "id": "",
+                "label": "???",
+                "domain": _sp.domain,
+                "is_kink": False,
+                "curious": False,
+                "masked": True,
+            })
+    _sk_id = str(_u_prefs.get("signature_kink") or "").strip()
+    if _sk_id and _sk_id in INTIMATE_PREFERENCE_CATALOG:
+        _sk_sp = INTIMATE_PREFERENCE_CATALOG[_sk_id]
+        if _is_pref_visible(_sk_id, _sk_sp.name, flag_ok=bool(fetishes_revealed), cat_disc=disc_kinks_set):
+            _u_likes_out.append({
+                "id": _sk_id,
+                "label": _sk_sp.name,
+                "domain": _sk_sp.domain,
+                "is_kink": True,
+                "curious": False,
+                "masked": False,
+            })
+        else:
+            _u_likes_out.append({
+                "id": "",
+                "label": "???",
+                "domain": _sk_sp.domain,
+                "is_kink": True,
+                "curious": False,
+                "masked": True,
+            })
+    for _cl_txt in _u_prefs.get("custom_likes") or []:
+        if desires_revealed or act_revealed or _cl_txt.lower() in _disc_pref_all:
+            _u_likes_out.append({
+                "id": resolve_preference_id(_cl_txt),
+                "label": _cl_txt,
+                "domain": "touch_foreplay",
+                "is_kink": False,
+                "curious": False,
+                "masked": False,
+            })
+        else:
+            _u_likes_out.append({"id": "", "label": "???", "domain": "touch_foreplay", "is_kink": False, "curious": False, "masked": True})
+    if not is_feral_rear_excluded(race):
+        for _bk in _raw_bp_likes:
+            _b_vis = bool(_bp_unlocked or (_bk in _disc_bp))
+            if _b_vis:
+                _u_likes_out.append({
+                    "id": _bk,
+                    "label": _bp_label_map.get(_bk, _bk),
+                    "domain": "body",
+                    "is_body": True,
+                    "is_kink": False,
+                    "curious": False,
+                    "masked": False,
+                })
+            else:
+                _u_likes_out.append({
+                    "id": "",
+                    "label": "???",
+                    "domain": "body",
+                    "is_body": True,
+                    "is_kink": False,
+                    "curious": False,
+                    "masked": True,
+                })
+    if not _u_likes_out and not (desires_revealed and act_revealed):
+        _u_likes_out = [{"id": "", "label": "???", "domain": "touch_foreplay", "is_kink": False, "curious": False, "masked": True}]
+
+    _u_limits_out: List[Dict[str, Any]] = []
+    for _pid in _u_prefs.get("dislikes") or []:
+        _sp = INTIMATE_PREFERENCE_CATALOG.get(_pid)
+        if not _sp:
+            continue
+        _flag_ok = bool(turn_offs_revealed) if _sp.domain == "dealbreakers" else bool(act_revealed or turn_offs_revealed)
+        _cat_d_set = disc_turn_offs_set if _sp.domain == "dealbreakers" else (disc_act_prefs_set | disc_turn_offs_set)
+        if _is_pref_visible(_pid, _sp.name, flag_ok=_flag_ok, cat_disc=_cat_d_set):
+            _u_limits_out.append({
+                "id": _pid,
+                "label": _sp.name,
+                "domain": _sp.domain,
+                "severity": "dislike",
+                "masked": False,
+            })
+        else:
+            _u_limits_out.append({
+                "id": "",
+                "label": "???",
+                "domain": _sp.domain,
+                "severity": "dislike",
+                "masked": True,
+            })
+    for _ct_txt in _u_prefs.get("custom_turn_offs") or []:
+        if turn_offs_revealed or _ct_txt.lower() in disc_turn_offs_set:
+            _u_limits_out.append({
+                "id": resolve_preference_id(_ct_txt),
+                "label": _ct_txt,
+                "domain": "dealbreakers",
+                "severity": "dislike",
+                "masked": False,
+            })
+        else:
+            _u_limits_out.append({"id": "", "label": "???", "domain": "dealbreakers", "severity": "dislike", "masked": True})
+    if not is_feral_rear_excluded(race):
+        for _bk_d in _raw_bp_dislikes:
+            _bd_vis = bool(_bp_unlocked or (_bk_d in _disc_bp))
+            if _bd_vis:
+                _u_limits_out.append({
+                    "id": _bk_d,
+                    "label": _bp_label_map.get(_bk_d, _bk_d),
+                    "domain": "body",
+                    "is_body": True,
+                    "severity": "dislike",
+                    "masked": False,
+                })
+            else:
+                _u_limits_out.append({
+                    "id": "",
+                    "label": "???",
+                    "domain": "body",
+                    "is_body": True,
+                    "severity": "dislike",
+                    "masked": True,
+                })
+    if not _u_limits_out and not (turn_offs_revealed and act_revealed):
+        _u_limits_out = [{"id": "", "label": "???", "domain": "dealbreakers", "severity": "dislike", "masked": True}]
+
+    _rear_hidden = bool(is_feral_rear_excluded(race) or not r_size)
+    _primary_label_key = "penis_size_plain" if is_male else "breast_size_plain"
+    if is_male:
+        _prim_masked = not bool(intimate_unlocked and p_size)
+        _prim_val = (fuse_asset_size_and_texture(p_size, tex_val, gender="male") if tex_val else p_size) if not _prim_masked else "???"
+    else:
+        _prim_masked = not bool(b_size)
+        _prim_val = (
+            (fuse_asset_size_and_texture(b_size, tex_val, gender="female") if (intimate_unlocked and tex_val) else (strip_asset_texture_from_size(str(b_size), gender="female") or str(b_size)))
+            if not _prim_masked
+            else "???"
+        )
+    _rear_val = ""
+    _rear_feat = ""
+    _rear_masked = False
+    _rear_feat_masked = False
+    if not _rear_hidden:
+        _r_tex_v = normalize_rear_texture(app_dict.get("rear_texture") or "", size_tier=classify_rear_size_tier(str(r_size)))
+        _rear_val = (
+            (fuse_rear_size_and_texture(str(r_size), _r_tex_v) if _r_tex_v else str(r_size))
+            if intimate_unlocked
+            else (strip_rear_texture_from_size(str(r_size)) or str(r_size))
+        )
+        _rear_feat = _r_tex_v if (intimate_unlocked and _r_tex_v) else ""
+        _rear_feat_masked = bool(not intimate_unlocked and _r_tex_v)
+
+    _exp_key_map = {
+        "virgin": ("exp_virgin", "Virgin"),
+        "non_virgin": ("exp_non_virgin", "Non-Virgin"),
+        "inexperienced": ("exp_inexperienced", "Inexperienced"),
+        "has_done_oral": ("exp_performed", "Performed"),
+        "has_received_oral": ("exp_received", "Received"),
+        "has_done_and_received_oral": ("exp_performed_and_received", "Both"),
+        "has_done_manual": ("exp_given", "Given"),
+        "has_received_manual": ("exp_received", "Received"),
+        "has_done_and_received_manual": ("exp_given_and_received", "Both"),
+        "has_done_anal": ("exp_given", "Given"),
+        "has_received_anal": ("exp_received", "Received"),
+        "has_done_and_received_anal": ("exp_given_and_received", "Both"),
+    }
+    _structured_experience = []
+    for _trk_name, _trk_val, _trk_rev in (
+        ("intercourse", intercourse, intercourse_revealed),
+        ("oral", oral, oral_revealed),
+        ("manual", manual, manual_revealed),
+        ("anal", anal, anal_revealed),
+    ):
+        if _trk_rev and _trk_val != "unknown":
+            _vk, _vf = _exp_key_map.get(_trk_val, ("exp_inexperienced", "Inexperienced"))
+            _structured_experience.append({"track": _trk_name, "value_key": _vk, "value": _vf, "masked": False})
+        else:
+            _structured_experience.append({"track": _trk_name, "value_key": "", "value": "???", "masked": True})
+
     structured_payload: Dict[str, Any] = {
+        "anatomy": {
+            "primary_label_key": _primary_label_key,
+            "primary_value": _prim_val,
+            "primary_masked": _prim_masked,
+            "tactile_feature": tex_val if (intimate_unlocked and tex_val) else "",
+            "tactile_masked": bool(not intimate_unlocked and tex_val),
+            "rear_value": _rear_val,
+            "rear_masked": _rear_masked,
+            "rear_hidden": _rear_hidden,
+            "rear_feature": _rear_feat,
+            "rear_feature_masked": _rear_feat_masked,
+        },
+        "experience": _structured_experience,
+        "preferences": {
+            "likes": _u_likes_out,
+            "limits": _u_limits_out,
+        },
         "openness": (
             {"tier": _open_tier, "id": _open_tier, "label": format_openness_display(openness), "masked": False}
             if (openness_revealed and openness)

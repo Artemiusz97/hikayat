@@ -1,6 +1,6 @@
-import { RefreshCw, ShieldAlert } from 'lucide-react';
+import { Coins, RefreshCw, ShieldAlert } from 'lucide-react';
 import { cleanProseLocations } from '../../utils/locationFormat';
-import { formatScenarioCurrency } from '../../utils/currency';
+import { formatScenarioCurrency, getScenarioCurrency } from '../../utils/currency';
 
 const PhoneBountiesApp = ({
   branding,
@@ -27,6 +27,8 @@ const PhoneBountiesApp = ({
   t,
 }) => {
   const isBusy = Boolean(busyBountyId);
+  const currencyMeta = getScenarioCurrency(scenario);
+  const currencyLabel = t(`currency.${currencyMeta.key}`, currencyMeta.name);
   const isSchoolBoard = boardMode === 'school';
   const appTitle = isSchoolBoard
     ? branding.school_bounty_app_name || t('phone.apps.campus_requests', 'Campus Requests')
@@ -341,12 +343,31 @@ const PhoneBountiesApp = ({
                     )}
                   </div>
 
-                  {/* Action: Accept in phone */}
-                  <div className="flex justify-end pt-1">
+                  {/* Action: Accept in phone (with optional CHA advance haggle) */}
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 pt-1">
+                    {!isLocked && (
+                      <button
+                        type="button"
+                        disabled={commsOffline || isBusy}
+                        onClick={() => onAcceptBounty(bounty.quest_id, bounty.title, true)}
+                        title={t('quests.haggle_advance_tooltip', {
+                          currency: currencyLabel,
+                          defaultValue: `Attempt a CHA check to haggle an upfront ${currencyLabel} advance`,
+                        })}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-all ${
+                          commsOffline || isBusy
+                            ? 'bg-neutral-900/60 text-gray-400 border-neutral-700/60 opacity-50 cursor-not-allowed'
+                            : 'bg-amber-950/60 hover:bg-amber-900/70 text-amber-200 border-amber-700/60 active:scale-95 cursor-pointer'
+                        }`}
+                      >
+                        <Coins size={11} aria-hidden="true" />
+                        <span>{t('quests.accept_advance', 'Accept + Advance (CHA)')}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={commsOffline || isLocked || isBusy}
-                      onClick={() => onAcceptBounty(bounty.quest_id, bounty.title)}
+                      onClick={() => onAcceptBounty(bounty.quest_id, bounty.title, false)}
                       title={
                         isLocked
                           ? bounty.anomalous_lock_reason ||
@@ -355,7 +376,7 @@ const PhoneBountiesApp = ({
                       }
                       className={`px-3 py-1 rounded-lg text-[11px] font-bold border transition-all ${
                         commsOffline || isLocked || isBusy
-                          ? 'bg-neutral-900/60 text-gray-500 border-neutral-700/60 opacity-50 cursor-not-allowed'
+                          ? 'bg-neutral-900/60 text-gray-400 border-neutral-700/60 opacity-50 cursor-not-allowed'
                           : 'bg-rose-600/30 hover:bg-rose-500/40 text-rose-200 border-rose-500/50 active:scale-95 cursor-pointer'
                       }`}
                     >

@@ -163,6 +163,7 @@ export function resolveChoiceActionLens(choice) {
   if (
     choice._companion_speak_choice ||
     choice._npc_speak_choice ||
+    choice._overhear_choice ||
     Boolean(choice.target_npc) ||
     choice.ends_dialogue ||
     choice.dismisses_npc ||
@@ -171,12 +172,14 @@ export function resolveChoiceActionLens(choice) {
     choice.is_privacy_nudge ||
     choice._convince_stay ||
     choice._intimate_scene_choice ||
+    ['eavesdrop', 'overhear', 'listen_in'].includes(subIntentLow) ||
     [
       'dialogue_init',
       'dialogue_turn',
       'dialogue_exit',
       'dialogue',
       'social_interaction',
+      'social_observe',
       'flirt',
       'gift_offer',
       'phone_contact_exchange',

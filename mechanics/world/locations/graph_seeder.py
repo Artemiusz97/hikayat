@@ -586,6 +586,8 @@ def _seed_facility_and_rooms_tx(
             "club_tier", "faction_name", "topology", "corridor_hub",
             "venue_profile", "npc_slots", "demographic_policy",
             "venue_tags", "profile_tags", "zone_tags",
+            "is_patron_dwelling", "no_ambient_npcs", "patron_id",
+            "is_containment_chamber", "auction_cage_slot", "faction_gate", "required_tags",
         )
         if k in primary
     }
@@ -761,7 +763,9 @@ def _seed_facility_and_rooms_tx(
                 "club_tier", "faction_name", "sound_transmission", "has_sightline",
                 "allow_parent_service",
                 "venue_profile", "npc_slots", "demographic_policy",
-            "venue_tags", "profile_tags", "zone_tags",
+                "venue_tags", "profile_tags", "zone_tags",
+                "is_patron_dwelling", "no_ambient_npcs", "patron_id",
+                "is_containment_chamber", "auction_cage_slot", "faction_gate", "required_tags",
             )
             if k in sub
         }
@@ -1870,6 +1874,12 @@ def _seed_session_spatial_graph_tx(session_id: int, scenario_key: str = "high_sc
         db.update_world_node_state(session_id, docked_nid, {"portals": d_portals})
 
     _materialize_starter_unit_if_applicable(session_id, scenario_key)
+    try:
+        db.ensure_session_patron_dwellings_seeded(session_id, scenario_key)
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
 
 
 def migrate_session_to_spatial_graph(session_id: int) -> dict[str, Any]:
