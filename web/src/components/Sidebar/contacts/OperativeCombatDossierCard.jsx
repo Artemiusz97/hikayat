@@ -2,7 +2,6 @@ import { useRef, useState } from 'react';
 import { HelpCircle } from 'lucide-react';
 import AnchoredPopover from '../../Common/AnchoredPopover';
 import { formatTitle } from '../../../utils/npcDemographics';
-import { isAnomalousScenarioKey } from '../../../utils/session';
 
 const EMPTY_AFFIL_VALUES = new Set(['none', 'unaffiliated', 'unknown', 'general']);
 
@@ -25,7 +24,7 @@ export default function OperativeCombatDossierCard({
   isInParty = false,
   isDeceased = false,
   isDebugRevealed = false,
-  scenario = null,
+  scenario: _scenario = null,
   embeddedInPersona = false,
   hasIntrinsicCard = false,
   headerRole = '',
@@ -97,7 +96,7 @@ export default function OperativeCombatDossierCard({
       npc.agent_class ||
       basic.agent_class ||
       basic.role ||
-      tr('codex.special_agent_fallback', 'Special Agent');
+      tr('codex.special_agent_fallback', 'Awakened');
     const cMaxHp = npc.combat_max_hp ?? 130;
     const cHp = npc.combat_hp ?? cMaxHp;
     const cMaxMp = npc.combat_max_mp ?? 60;
@@ -124,7 +123,7 @@ export default function OperativeCombatDossierCard({
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <span className="text-xs font-semibold text-cyan-300 uppercase tracking-wider flex items-center gap-1">
             <span>⚡</span>
-            <span>{tr('codex.operative_dossier', 'Operative Combat Dossier')}</span>
+            <span>{tr('codex.operative_dossier', 'Awakened Combat Dossier')}</span>
           </span>
           <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-cyan-950/70 text-cyan-200 border border-cyan-700/50 font-semibold">
             {tr('codex.tier_label', 'Tier')} {agentTier} • {rankTitle}
@@ -222,6 +221,7 @@ export default function OperativeCombatDossierCard({
       ? tr('codex.civilian_deceased_note', 'Perished permanently during an anomalous incursion due to lacking innate mana protection.')
       : tr('codex.spirit_resident_note', 'Spirit-realm resident. Eligible as a Contact, but cannot be recruited into your field party.');
     const usePopoverNote = embeddedInPersona && !isDeceased;
+    const flMaxHp = npc.combat_max_hp ?? npc.max_hp;
 
     return (
       <section
@@ -242,7 +242,7 @@ export default function OperativeCombatDossierCard({
           </span>
           <div className="flex items-center gap-1.5">
             <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-black/50 text-amber-200 border border-amber-700/50 leading-snug">
-              100 HP • 0 MP ({tr('codex.spirit_resident_tag', 'Spirit Resident')})
+              {flMaxHp ? `${flMaxHp} HP • ` : ''}0 MP ({tr('codex.spirit_resident_tag', 'Spirit Resident')})
             </span>
             {usePopoverNote && (
               <button
@@ -286,110 +286,10 @@ export default function OperativeCombatDossierCard({
     );
   }
 
-  const rawCivilianRole = cleanDisplayText(
-    basic.public_role || basic.role || npc.public_role || npc.role || basic.occupation || npc.occupation
-  );
-  const civilianRole =
-    rawCivilianRole &&
-    !(embeddedInPersona && normalizedHeaderRole && rawCivilianRole.toLowerCase() === normalizedHeaderRole)
-      ? rawCivilianRole
-      : '';
-  const civilianEmployer = cleanDisplayText(
-    basic.employer ||
-      npc.employer ||
-      basic.faction_name ||
-      npc.faction_name ||
-      npc.faction_affiliation ||
-      basic.faction ||
-      npc.faction
-  );
-  const resolvedScenario = scenario ?? npc?.scenario ?? null;
-  const showUnawakenedPenalty =
-    resolvedScenario !== null && resolvedScenario !== ''
-      ? isAnomalousScenarioKey(resolvedScenario)
-      : false;
-  const civilianNoteText = isDeceased
-    ? tr('codex.civilian_deceased_note', 'Perished permanently during an anomalous incursion due to lacking innate mana protection.')
-    : tr('codex.civilian_party_note', 'Mundane citizen with no mana or special abilities. Eligible as a Contact, but cannot be recruited into your field party.');
-  const usePopoverCivilianNote = embeddedInPersona && !isDeceased;
-
-  return (
-    <section
-      className={
-        embeddedInPersona
-          ? 'hk-flat-section space-y-1.5'
-          : `p-2.5 rounded-lg border space-y-1.5 ${
-              isDeceased
-                ? 'bg-rose-950/25 border-rose-800/50 text-rose-200'
-                : 'bg-slate-950/60 border-slate-700/60 text-slate-300'
-            }`
-      }
-    >
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <span className="text-xs font-semibold uppercase tracking-wider text-gray-100 flex items-center gap-1 leading-snug">
-          <span>{isDeceased ? '💀' : '👤'}</span>
-          <span>{tr('codex.civilian_classification', 'Civilian Classification')}</span>
-        </span>
-        <div className="flex items-center gap-1.5">
-          <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-black/50 text-gray-200 border border-slate-700/50 leading-snug">
-            100 HP • 0 MP ({tr('codex.unawakened_tag', 'Unawakened')})
-          </span>
-          {usePopoverCivilianNote && (
-            <button
-              ref={helpBtnRef}
-              type="button"
-              onClick={() => setHelpOpen((prev) => !prev)}
-              aria-expanded={helpOpen}
-              aria-label={tr('codex.classification_rules_aria', 'Classification details')}
-              className="hk-icon-btn h-7 min-w-7"
-            >
-              <HelpCircle size={14} className="text-gray-400" aria-hidden="true" />
-            </button>
-          )}
-        </div>
-      </div>
-      {usePopoverCivilianNote && (
-        <AnchoredPopover
-          anchorRef={helpBtnRef}
-          open={helpOpen}
-          onClose={() => setHelpOpen(false)}
-          width={280}
-          label={tr('codex.classification_rules_aria', 'Classification details')}
-        >
-          <p className="p-3 text-xs text-gray-200 leading-relaxed">{civilianNoteText}</p>
-        </AnchoredPopover>
-      )}
-      {(civilianRole || civilianEmployer) && (
-        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-          {civilianRole && (
-            <span className="px-1.5 py-0.5 rounded bg-black/50 text-gray-100 border border-slate-700/50 font-medium leading-snug">
-              💼 {civilianRole}
-            </span>
-          )}
-          {civilianEmployer && (
-            <span className="px-1.5 py-0.5 rounded bg-black/50 text-gray-200 border border-slate-700/50 leading-snug">
-              {tr('codex.employer_label', 'Employer')}: <strong className="text-gray-100">{civilianEmployer}</strong>
-            </span>
-          )}
-        </div>
-      )}
-      {showUnawakenedPenalty && (
-        <div
-          data-testid="civilian-unawakened-penalty-badge"
-          className="px-2 py-1 rounded border border-amber-600/55 bg-amber-950/45 text-amber-200 text-[11px] font-semibold leading-snug break-words"
-        >
-          {tr(
-            'codex.unawakened_penalty_badge',
-            'Unawakened (Mundane vs. Anomaly: -50% DMG · Cannot harm Incorporeal)'
-          )}
-        </div>
-      )}
-      {renderIntrinsicSummary('bg-slate-900/60 border-slate-700/55 text-gray-200')}
-      {!usePopoverCivilianNote && (
-        <p className={`text-xs leading-snug ${isDeceased ? 'text-rose-200' : 'text-gray-300'}`}>
-          {civilianNoteText}
-        </p>
-      )}
-    </section>
-  );
+  // Unawakened characters no longer render a Civilian Classification card;
+  // rules live inside the AnomalousTagBadge hover/focus tooltip.
+  if (resolvedCivilian) {
+    return null;
+  }
+  return null;
 }

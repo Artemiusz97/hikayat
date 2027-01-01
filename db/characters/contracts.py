@@ -726,6 +726,14 @@ def sign_entity_contract(
             )
 
         appraisal = evaluate_patron_appraisal(raw_char, patron, is_deaths_door=is_deaths_door)
+        if isinstance(extra_metadata, dict):
+            h_ov = str(extra_metadata.get("haggle_appraisal_override") or "").strip().lower()
+            if h_ov in ("favored", "neutral", "disdained"):
+                from mechanics.magic.pacts.appraisal import APPRAISAL_COST_MULTIPLIERS
+                appraisal["state"] = h_ov
+                appraisal["cost_mult"] = APPRAISAL_COST_MULTIPLIERS[h_ov]
+                appraisal["upfront_tier_cap"] = 3 if h_ov == "favored" else 1
+                appraisal["max_unlocked_tier"] = 2 if h_ov == "disdained" else 3
         req_tier = max(1, min(3, int(tier or 1)))
         if req_tier > int(appraisal["upfront_tier_cap"]):
             raise ValueError(
@@ -764,6 +772,7 @@ def sign_entity_contract(
                 "label": str(tithe_cfg.get("label") or "Patron Offering"),
                 "credit_fallback": int(tithe_cfg.get("credit_fallback") or 50),
                 "item_keywords": list(tithe_cfg.get("item_keywords") or []),
+                "appeasement_tags": list(tithe_cfg.get("appeasement_tags") or []),
             }
 
         meta_dict: Dict[str, Any] = {
@@ -844,13 +853,19 @@ def sign_entity_contract(
             (sid, ckey),
         ).fetchone()
         result = _hydrate_contract_row(created_row)
+        if gear_slot:
+            try:
+                from .inventory import _sync_post_equipment_mutation
+                _sync_post_equipment_mutation(
+                    uid,
+                    changed_slot=gear_slot,
+                    character_id=char_id,
+                    session_id=sid,
+                    raise_on_error=False,
+                )
+            except Exception:
+                pass
 
-    if gear_slot:
-        try:
-            from .inventory import _sync_post_equipment_mutation
-            _sync_post_equipment_mutation(uid, changed_slot=gear_slot, raise_on_error=False)
-        except Exception:
-            pass
     return result
 
 
@@ -1030,13 +1045,19 @@ def upgrade_entity_contract_tier(
             "SELECT * FROM session_entity_contracts WHERE id = ?", (current["id"],)
         ).fetchone()
         res = _hydrate_contract_row(updated_row)
+        if gear_slot:
+            try:
+                from .inventory import _sync_post_equipment_mutation
+                _sync_post_equipment_mutation(
+                    uid,
+                    changed_slot=gear_slot,
+                    character_id=raw_char.get("id") or current.get("character_id"),
+                    session_id=sid,
+                    raise_on_error=False,
+                )
+            except Exception:
+                pass
 
-    if gear_slot:
-        try:
-            from .inventory import _sync_post_equipment_mutation
-            _sync_post_equipment_mutation(uid, changed_slot=gear_slot, raise_on_error=False)
-        except Exception:
-            pass
     return res
 
 
@@ -1267,6 +1288,7 @@ def sever_entity_contract(
     *,
     turn_number: int = 1,
     mark_spurned: bool = False,
+    conn: Optional[sqlite3.Connection] = None,
 ) -> Dict[str, Any]:
     """Cleanly terminates an active player contract (after Medical/Temple scrub or Exorcism victory)."""
     sid = int(session_id)
@@ -1274,11 +1296,10 @@ def sever_entity_contract(
     hid = str(uid)
     pid = str(patron_id).strip()
     now = time.time()
-    removed_slot: Optional[str] = None
 
-    with UnitOfWork() as conn:
-        _ensure_contracts_v52_tables(conn)
-        row = conn.execute(
+    def _run(c: sqlite3.Connection) -> Dict[str, Any]:
+        _ensure_contracts_v52_tables(c)
+        row = c.execute(
             """SELECT * FROM session_entity_contracts
                WHERE session_id = ? AND holder_type = 'player' AND holder_id = ?
                  AND patron_id = ? AND status = 'active'
@@ -1288,29 +1309,41 @@ def sever_entity_contract(
         if not row:
             raise ValueError("No active contract found for that Patron.")
         cur = _hydrate_contract_row(row)
-        removed_slot = _remove_symbiotic_gear_in_conn(conn, cur["contract_key"], cur.get("bound_gear_item_id"))
+        r_slot = _remove_symbiotic_gear_in_conn(c, cur["contract_key"], cur.get("bound_gear_item_id"))
         new_status = "spurned" if mark_spurned else "severed"
-        conn.execute(
+        c.execute(
             """UPDATE session_entity_contracts
                SET status = ?, bound_gear_item_id = NULL, bound_gear_slot = '',
                    turn_updated = ?, updated_at = ?
                WHERE id = ?""",
             (new_status, int(turn_number), now, cur["id"]),
         )
-        conn.execute(
+        c.execute(
             """UPDATE user_patron_compendium
                SET is_currently_contracted = 0, times_severed = times_severed + 1, updated_at = ?
                WHERE user_id = ? AND patron_id = ?""",
             (now, uid, pid),
         )
+        if r_slot:
+            try:
+                from .inventory import _sync_post_equipment_mutation
+                _sync_post_equipment_mutation(
+                    uid,
+                    changed_slot=r_slot,
+                    character_id=cur.get("character_id"),
+                    session_id=sid,
+                    raise_on_error=False,
+                )
+            except Exception:
+                pass
+        return {"status": new_status, "patron_id": pid, "entity_name": cur["entity_name"], "removed_gear_slot": r_slot}
 
-    if removed_slot:
-        try:
-            from .inventory import _sync_post_equipment_mutation
-            _sync_post_equipment_mutation(uid, changed_slot=removed_slot, raise_on_error=False)
-        except Exception:
-            pass
-    return {"status": new_status, "patron_id": pid, "entity_name": cur["entity_name"], "removed_gear_slot": removed_slot}
+    if conn is not None:
+        res = _run(conn)
+    else:
+        with UnitOfWork() as uow_c:
+            res = _run(uow_c)
+    return res
 
 
 def liberate_npc_exclusive_pacts(
@@ -1396,7 +1429,7 @@ def save_contract_turn_snapshot(
 
     def _run(c: sqlite3.Connection) -> None:
         _ensure_contracts_v52_tables(c)
-        if not overwrite:
+        if not overwrite and (preloaded_contracts is None or preloaded_grudges is None):
             existing = c.execute(
                 "SELECT 1 FROM session_contract_turn_snapshots WHERE session_id = ? AND turn_number = ? LIMIT 1",
                 (sid, t_num),
@@ -1416,12 +1449,6 @@ def save_contract_turn_snapshot(
         c_json = json.dumps(contracts, default=str)
         g_json = json.dumps(grudges, default=str)
         if overwrite:
-            ex_row = c.execute(
-                "SELECT contracts_json, grudges_json FROM session_contract_turn_snapshots WHERE session_id = ? AND turn_number = ? LIMIT 1",
-                (sid, t_num),
-            ).fetchone()
-            if ex_row is not None and ex_row["contracts_json"] == c_json and ex_row["grudges_json"] == g_json:
-                return
             c.execute(
                 """INSERT INTO session_contract_turn_snapshots (
                        session_id, turn_number, contracts_json, grudges_json, created_at
@@ -1429,7 +1456,9 @@ def save_contract_turn_snapshot(
                    ON CONFLICT(session_id, turn_number) DO UPDATE SET
                        contracts_json = excluded.contracts_json,
                        grudges_json = excluded.grudges_json,
-                       created_at = excluded.created_at""",
+                       created_at = excluded.created_at
+                   WHERE session_contract_turn_snapshots.contracts_json IS NOT excluded.contracts_json
+                      OR session_contract_turn_snapshots.grudges_json IS NOT excluded.grudges_json""",
                 (sid, t_num, c_json, g_json, now),
             )
         else:
@@ -1561,3 +1590,80 @@ def rollback_entity_contracts_after_turn(
         return _run(conn)
     with get_conn() as c:
         return _run(c)
+
+
+def refresh_stale_folklore_contract_schedules(
+    session_id: int,
+    *,
+    conn: Optional[sqlite3.Connection] = None,
+) -> int:
+    """Idempotently refresh folklore contracts saved with legacy fallback offering/taboo metadata."""
+    if not session_id:
+        return 0
+    sid = int(session_id)
+    from mechanics.magic.pacts.catalog import synthesize_folklore_patron
+
+    def _run(c: sqlite3.Connection) -> int:
+        _ensure_contracts_v52_tables(c)
+        rows = c.execute(
+            """SELECT id, patron_id, codex_id, taboo_id, tithe_schedule_json
+               FROM session_entity_contracts
+               WHERE session_id = ? AND status = 'active' AND (source_pool = 'folklore' OR codex_id != '')""",
+            (sid,),
+        ).fetchall()
+        updated = 0
+        now = time.time()
+        for r in rows:
+            cid = str(r["codex_id"] or "").strip() or str(r["patron_id"] or "").strip()
+            if not cid:
+                continue
+            patron = synthesize_folklore_patron(cid)
+            if not patron:
+                continue
+            costs = patron.get("costs") or {}
+            new_taboo_id = str(costs.get("taboo_id") or "").strip()
+            tithe_cfg = costs.get("tithe") if isinstance(costs.get("tithe"), dict) else {}
+            try:
+                old_sched = json.loads(r["tithe_schedule_json"] or "{}") if r["tithe_schedule_json"] else {}
+            except (TypeError, ValueError):
+                old_sched = {}
+            if not isinstance(old_sched, dict):
+                old_sched = {}
+            changed = False
+            new_sched = dict(old_sched)
+            old_lbl = str(old_sched.get("label") or "")
+            new_lbl = str(tithe_cfg.get("label") or "")
+            if new_lbl and (not old_lbl or old_lbl.endswith("Ritual Offering")):
+                new_sched["label"] = new_lbl
+                changed = True
+            new_kws = list(tithe_cfg.get("item_keywords") or [])
+            if new_kws and old_sched.get("item_keywords") != new_kws:
+                new_sched["item_keywords"] = new_kws
+                changed = True
+            new_app = list(tithe_cfg.get("appeasement_tags") or [])
+            if new_app and old_sched.get("appeasement_tags") != new_app:
+                new_sched["appeasement_tags"] = new_app
+                changed = True
+            cur_taboo_id = str(r["taboo_id"] or "").strip()
+            eff_taboo_id = (
+                new_taboo_id
+                if (new_taboo_id and (not cur_taboo_id or cur_taboo_id.startswith("taboo_folk_")))
+                else cur_taboo_id
+            )
+            if eff_taboo_id != cur_taboo_id:
+                changed = True
+            if changed:
+                c.execute(
+                    """UPDATE session_entity_contracts
+                       SET taboo_id = ?, tithe_schedule_json = ?, updated_at = ?
+                       WHERE id = ?""",
+                    (eff_taboo_id, json.dumps(new_sched), now, r["id"]),
+                )
+                updated += 1
+        return updated
+
+    if conn is not None:
+        return _run(conn)
+    with UnitOfWork() as c:
+        return _run(c)
+

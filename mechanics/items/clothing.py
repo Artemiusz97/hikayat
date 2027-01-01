@@ -9,42 +9,42 @@ from mechanics.items.envelope import extract_item_envelope
 
 # -----------------------------------------------------------------------------
 # CIVILIAN CLOTHING ARCHETYPES
-# Standard clothing provides mild social vibes, at most +1 to SPECIAL stats
-# (strictly limited to CHA or PER), minor evasion (+1 to +3 EVA), and for
-# heavier/durable fabrics, small DR% (physical/energy/elemental res).
+# Standard clothing provides combat mobility/defense (EVA, ACC, minor DR%),
+# style cohesion, and social_affinity_bonus / impression_bonus — never Core
+# Attribute bonuses (STR, PER, END, CHA, INT, AGI, LUK).
 # NON-ARMOR WEARABLES DO NOT GRANT DT (base_dt: 0, type_dt: {}).
 # -----------------------------------------------------------------------------
 
 CLOTHING_INNER_TOPS: Dict[str, Dict[str, Any]] = {
     "casual_shirt": {
         "style": "casual",
-        "social_modifiers": {"cha": 1, "eva": 2},
+        "social_modifiers": {"eva": 2},
         "social_flags": ["comfortable"]
     },
     "blouse": {
         "style": "formal",
-        "social_modifiers": {"cha": 1, "eva": 1},
+        "social_modifiers": {"eva": 1},
         "social_flags": ["elegant"]
     },
     "school_uniform_top": {
         "style": "academic_uniform",
-        "social_modifiers": {"cha": 1, "eva": 1},
+        "social_modifiers": {"eva": 1},
         "social_flags": ["neat"]
     },
     "robe": {
         "style": "traditional",
         "full_body": True,
-        "social_modifiers": {"cha": 1},
+        "social_modifiers": {"eva": 1},
         "social_flags": ["mystic"]
     },
     "tunic": {
         "style": "casual",
-        "social_modifiers": {"cha": 1, "eva": 2},
+        "social_modifiers": {"eva": 2},
         "social_flags": ["simple"]
     },
     "corset": {
         "style": "period_couture",
-        "social_modifiers": {"cha": 1, "eva": -1, "physical_res": 3},
+        "social_modifiers": {"eva": -1, "physical_res": 3},
         "social_flags": ["alluring", "structured", "imposing"]
     },
     "tank_top": {
@@ -54,7 +54,7 @@ CLOTHING_INNER_TOPS: Dict[str, Dict[str, Any]] = {
     },
     "sweater": {
         "style": "cozy",
-        "social_modifiers": {"cha": 1, "ice_res": 4},
+        "social_modifiers": {"ice_res": 4},
         "social_flags": ["warm", "intellectual", "cozy"]
     },
     "bodysuit_top": {
@@ -64,19 +64,19 @@ CLOTHING_INNER_TOPS: Dict[str, Dict[str, Any]] = {
     },
     "cropped_uniform_top": {
         "style": "revealing",
-        "social_modifiers": {"cha": 1, "eva": 2},
+        "social_modifiers": {"eva": 2},
         "social_flags": ["provocative", "revealing", "rebellious"]
     },
     "unbuttoned_blouse": {
         "style": "revealing",
-        "social_modifiers": {"cha": 1, "eva": 2},
+        "social_modifiers": {"eva": 2},
         "social_flags": ["provocative", "revealing", "alluring"]
     },
     # New one-piece / inner staples
     "dress": {
         "style": "formal",
         "full_body": True,
-        "social_modifiers": {"cha": 1, "eva": 1},
+        "social_modifiers": {"eva": 1},
         "social_flags": ["elegant", "one_piece"]
     },
     "jumpsuit": {
@@ -95,17 +95,17 @@ CLOTHING_INNER_TOPS: Dict[str, Dict[str, Any]] = {
 CLOTHING_OUTER_TOPS: Dict[str, Dict[str, Any]] = {
     "cardigan": {
         "style": "preppy",
-        "social_modifiers": {"cha": 1, "eva": 1},
+        "social_modifiers": {"eva": 1},
         "social_flags": ["comfortable", "academic", "outerwear"]
     },
     "school_vest": {
         "style": "academic_uniform",
-        "social_modifiers": {"cha": 1, "eva": 1},
+        "social_modifiers": {"eva": 1},
         "social_flags": ["neat", "academic", "outerwear"]
     },
     "jacket": {
         "style": "streetwear",
-        "social_modifiers": {"cha": 1, "eva": 2},
+        "social_modifiers": {"eva": 2},
         "social_flags": ["cool", "outerwear"]
     },
     "hoodie": {
@@ -115,32 +115,32 @@ CLOTHING_OUTER_TOPS: Dict[str, Dict[str, Any]] = {
     },
     "waistcoat": {
         "style": "period_formal",
-        "social_modifiers": {"cha": 1},
+        "social_modifiers": {"eva": 1},
         "social_flags": ["dapper", "tailored", "vintage", "outerwear"]
     },
     "tailcoat": {
         "style": "period_formal",
-        "social_modifiers": {"cha": 1},
+        "social_modifiers": {"eva": 1},
         "social_flags": ["aristocratic", "regal", "ceremonial", "outerwear"]
     },
     "duster_coat": {
         "style": "outerwear",
-        "social_modifiers": {"per": 1, "eva": 1, "physical_res": 4, "ice_res": 5},
+        "social_modifiers": {"acc": 1, "eva": 1, "physical_res": 4, "ice_res": 5},
         "social_flags": ["rugged", "mysterious", "weatherproof", "outerwear"]
     },
     "shawl": {
         "style": "period_casual",
-        "social_modifiers": {"cha": 1, "eva": 2, "ice_res": 4},
+        "social_modifiers": {"eva": 2, "ice_res": 4},
         "social_flags": ["cozy", "graceful", "vintage", "outerwear"]
     },
     "leather_jacket": {
         "style": "streetwear",
-        "social_modifiers": {"cha": 1, "physical_res": 5},
+        "social_modifiers": {"physical_res": 5},
         "social_flags": ["rebellious", "tough", "cool", "outerwear"]
     },
     "blazer": {
         "style": "formal",
-        "social_modifiers": {"cha": 1},
+        "social_modifiers": {"eva": 1},
         "social_flags": ["professional", "authoritative", "outerwear"]
     },
     "techwear_anorak": {
@@ -150,13 +150,13 @@ CLOTHING_OUTER_TOPS: Dict[str, Dict[str, Any]] = {
     },
     "holo_jacket": {
         "style": "futuristic",
-        "social_modifiers": {"cha": 1, "eva": 1, "energy_res": 4},
+        "social_modifiers": {"eva": 1, "energy_res": 4},
         "social_flags": ["luminous", "high_tech", "flamboyant", "outerwear"]
     },
     # New outer staples
     "trenchcoat": {
         "style": "outerwear",
-        "social_modifiers": {"per": 1, "physical_res": 3, "ice_res": 4},
+        "social_modifiers": {"eva": 1, "physical_res": 3, "ice_res": 4},
         "social_flags": ["weatherproof", "classic", "outerwear"]
     },
     "cloak": {
@@ -171,7 +171,7 @@ CLOTHING_OUTER_TOPS: Dict[str, Dict[str, Any]] = {
     },
     "winter_coat": {
         "style": "outerwear",
-        "social_modifiers": {"cha": 1, "ice_res": 6},
+        "social_modifiers": {"ice_res": 6},
         "social_flags": ["warm", "insulated", "weatherproof", "outerwear"]
     },
 }
@@ -185,17 +185,17 @@ CLOTHING_BOTTOMS: Dict[str, Dict[str, Any]] = {
     # Existing core bottoms
     "micro_pleated_skirt": {
         "style": "revealing",
-        "social_modifiers": {"cha": 1, "eva": 2},
+        "social_modifiers": {"eva": 2},
         "social_flags": ["provocative", "revealing", "short_hem"]
     },
     "trousers": {
         "style": "formal",
-        "social_modifiers": {"cha": 1, "eva": 1},
+        "social_modifiers": {"eva": 1},
         "social_flags": ["professional"]
     },
     "skirt": {
         "style": "casual",
-        "social_modifiers": {"cha": 1, "eva": 2},
+        "social_modifiers": {"eva": 2},
         "social_flags": ["breezy"]
     },
     "shorts": {
@@ -205,7 +205,7 @@ CLOTHING_BOTTOMS: Dict[str, Dict[str, Any]] = {
     },
     "slacks": {
         "style": "academic_uniform",
-        "social_modifiers": {"cha": 1, "eva": 1},
+        "social_modifiers": {"eva": 1},
         "social_flags": ["neat"]
     },
     "jeans": {
@@ -217,17 +217,17 @@ CLOTHING_BOTTOMS: Dict[str, Dict[str, Any]] = {
     # Steampunk & Period Bottoms
     "breeches": {
         "style": "period_formal",
-        "social_modifiers": {"cha": 1, "eva": 2},
+        "social_modifiers": {"eva": 2},
         "social_flags": ["vintage", "aristocratic", "riding"]
     },
     "bustle_skirt": {
         "style": "period_couture",
-        "social_modifiers": {"cha": 1, "eva": -1, "physical_res": 3},
+        "social_modifiers": {"eva": -1, "physical_res": 3},
         "social_flags": ["magnificent", "voluminous", "stately"]
     },
     "culottes": {
         "style": "period_casual",
-        "social_modifiers": {"cha": 1, "eva": 2},
+        "social_modifiers": {"eva": 2},
         "social_flags": ["versatile", "breezy", "practical"]
     },
     "bloomers": {
@@ -239,7 +239,7 @@ CLOTHING_BOTTOMS: Dict[str, Dict[str, Any]] = {
     # Modern & Streetwear Bottoms
     "cargo_pants": {
         "style": "streetwear",
-        "social_modifiers": {"per": 1, "eva": 1, "physical_res": 3},
+        "social_modifiers": {"acc": 1, "eva": 1, "physical_res": 3},
         "social_flags": ["tactical", "multi_pocket", "rugged"]
     },
     "sweatpants": {
@@ -254,7 +254,7 @@ CLOTHING_BOTTOMS: Dict[str, Dict[str, Any]] = {
     },
     "kilt": {
         "style": "traditional",
-        "social_modifiers": {"cha": 1, "eva": 2},
+        "social_modifiers": {"eva": 2},
         "social_flags": ["traditional", "breezy", "bold"]
     },
 
@@ -266,7 +266,7 @@ CLOTHING_BOTTOMS: Dict[str, Dict[str, Any]] = {
     },
     "syn_leather_pants": {
         "style": "cyberpunk",
-        "social_modifiers": {"cha": 1, "physical_res": 4},
+        "social_modifiers": {"physical_res": 4},
         "social_flags": ["sleek", "edgy", "glossy"]
     }
 }
@@ -1102,8 +1102,15 @@ def get_equipped_clothing_affinity_bonus(
                     bonus = 4
                 elif t_val == 2:
                     bonus = 2
+        if itype in fashion_types and isinstance(meta, dict) and isinstance(meta.get("social_profile"), Mapping):
+            try:
+                imp_bonus = int(meta["social_profile"].get("impression_bonus") or 0)
+            except (TypeError, ValueError):
+                imp_bonus = 0
+            if imp_bonus > bonus:
+                bonus = imp_bonus
         if bonus > best_bonus:
-            best_bonus = min(4, bonus)
+            best_bonus = min(6, bonus)
             best_name = str(inv_item.get("name") or (meta or {}).get("name") or "Stylish Outfit")
     return best_bonus, best_name
 
@@ -1121,8 +1128,8 @@ def format_clothing_card(metadata: Dict[str, Any]) -> str:
     aff_bonus = int(metadata.get("social_affinity_bonus") or 0)
 
     mods_parts = []
-    # SPECIAL stats
-    for k in ("cha", "per", "eva", "acc"):
+    # Combat mobility/precision modifiers (never Core Attributes)
+    for k in ("eva", "acc"):
         v_num = float(social_mods.get(k) or 0)
         if v_num > 0:
             v_disp = int(v_num) if v_num.is_integer() else v_num

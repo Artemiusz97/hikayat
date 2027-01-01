@@ -11,6 +11,7 @@ export const useInventory = (user, sessionId = null, options = {}) => {
   const [capacity, setCapacity] = useState(10);
   const [propertyBonusSlots, setPropertyBonusSlots] = useState(0);
   const [usedSlots, setUsedSlots] = useState(0);
+  const [isOverCapacity, setIsOverCapacity] = useState(false);
   const [gold, setGold] = useState(0);
   const [pinnedQuickBeltKeys, setPinnedQuickBeltKeys] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -44,6 +45,7 @@ export const useInventory = (user, sessionId = null, options = {}) => {
       setCapacity(10);
       setPropertyBonusSlots(0);
       setUsedSlots(0);
+      setIsOverCapacity(false);
       setGold(0);
       setPinnedQuickBeltKeys([]);
       setError(null);
@@ -82,6 +84,9 @@ export const useInventory = (user, sessionId = null, options = {}) => {
       setCapacity(data.capacity || 10);
       setPropertyBonusSlots(data.property_bonus_slots || 0);
       setUsedSlots(data.used_slots || 0);
+      setIsOverCapacity(
+        Boolean(data.is_over_capacity ?? ((data.used_slots || 0) > (data.capacity || 10)))
+      );
       setGold(data.gold || 0);
       setPinnedQuickBeltKeys(
         Array.isArray(data.pinned_quick_belt_keys)
@@ -220,11 +225,14 @@ export const useInventory = (user, sessionId = null, options = {}) => {
     return res;
   };
 
-  const toggleQuickBeltPin = async (pinKey) => {
+  const toggleQuickBeltPin = async (pinKey, { pinOnly = false } = {}) => {
     const cleanKey = String(pinKey || '').trim().toLowerCase();
     if (!user || !cleanKey) return { pinned_quick_belt_keys: pinnedQuickBeltKeys };
     const prev = pinnedQuickBeltKeys;
     const isPinned = prev.includes(cleanKey);
+    if (pinOnly && isPinned) {
+      return { alreadyPinned: true, pinned_quick_belt_keys: prev };
+    }
     if (!isPinned && prev.length >= 4) {
       return { limitReached: true, pinned_quick_belt_keys: prev };
     }
@@ -257,6 +265,7 @@ export const useInventory = (user, sessionId = null, options = {}) => {
     capacity,
     propertyBonusSlots,
     usedSlots,
+    isOverCapacity,
     gold,
     pinnedQuickBeltKeys,
     loading,

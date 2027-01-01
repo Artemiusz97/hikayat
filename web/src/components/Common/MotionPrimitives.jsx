@@ -252,6 +252,7 @@ export const AcrylicModal = ({
   zIndexClass = 'z-50',
   children,
   className = '',
+  frameClassName = '',
   closeOnBackdrop = true,
 }) => {
   const reduced = useReducedMotion();
@@ -286,6 +287,37 @@ export const AcrylicModal = ({
         e.preventDefault();
         e.stopPropagation();
         onCloseRef.current?.();
+        return;
+      }
+      if (e.key === 'Tab' && isTopEscapeLayer(token)) {
+        const node = dialogRef.current;
+        if (!node) return;
+        const focusables = Array.from(
+          node.querySelectorAll(
+            'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])'
+          )
+        ).filter((el) => {
+          if (el.hasAttribute('disabled')) return false;
+          if (el.closest('[aria-hidden="true"]')) return false;
+          return true;
+        });
+        if (focusables.length === 0) {
+          e.preventDefault();
+          node.focus({ preventScroll: true });
+          return;
+        }
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+        if (e.shiftKey) {
+          if (active === first || active === node || !node.contains(active)) {
+            e.preventDefault();
+            last.focus({ preventScroll: true });
+          }
+        } else if (active === last || !node.contains(active)) {
+          e.preventDefault();
+          first.focus({ preventScroll: true });
+        }
       }
     };
     window.addEventListener('keydown', handleKeyDown, true);
@@ -337,7 +369,7 @@ export const AcrylicModal = ({
             }
             transition={reduced ? { duration: 0.14 } : SPRING_PANEL}
             onClick={(e) => e.stopPropagation()}
-            className={`hk-modal-scrim-frame relative z-10 w-full min-w-0 ${maxWidthClass} max-h-[calc(var(--app-height,100dvh)-2rem)] flex flex-col outline-none`}
+            className={`hk-modal-scrim-frame relative z-10 w-full min-w-0 ${maxWidthClass} max-h-[calc(var(--app-height,100dvh)-2rem)] ${frameClassName} flex flex-col outline-none`.trim()}
           >
             <div
               className={`hk-acrylic hk-modal-surface flex-1 min-h-0 flex flex-col overflow-hidden overscroll-contain ${className}`.trim()}

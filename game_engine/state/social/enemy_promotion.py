@@ -288,8 +288,12 @@ def _upsert_lorebook_row(
 def _handoff_enemy_to_scene_npcs(
     session: dict[str, Any],
     payload: Mapping[str, Any],
+    *,
+    pending: bool = False,
+    pending_enemy_snapshot: Mapping[str, Any] | None = None,
 ) -> None:
     name_low = str(payload["name"]).strip().lower()
+    orig_low = str(payload.get("original_enemy_name") or "").strip().lower()
     npc_id = str(payload["npc_id"])
 
     nearby = session.get("nearby_enemies")
@@ -299,7 +303,7 @@ def _handoff_enemy_to_scene_npcs(
             if not (
                 isinstance(e, Mapping)
                 and (
-                    str(e.get("name") or e.get("display_name") or "").strip().lower() == name_low
+                    str(e.get("name") or e.get("display_name") or "").strip().lower() in {name_low, orig_low}
                     or (
                         isinstance(e.get("npc_identity"), Mapping)
                         and str(e["npc_identity"].get("npc_id") or "") == npc_id
@@ -310,23 +314,90 @@ def _handoff_enemy_to_scene_npcs(
 
     current_npcs = session.setdefault("current_npcs", [])
     scene_npc = dict(payload["scene_npc"])
+    if pending:
+        scene_npc["pending_enemy_promotion"] = True
+        scene_npc["status"] = "yielded"
+        if isinstance(pending_enemy_snapshot, Mapping):
+            snap = dict(pending_enemy_snapshot)
+            snap["name"] = str(payload["name"])
+            snap["display_name"] = str(payload["name"])
+            snap["is_proper_named"] = True
+            if payload.get("previous_enemy_title"):
+                snap["previous_enemy_title"] = str(payload["previous_enemy_title"])
+            if payload.get("original_enemy_name"):
+                snap["original_enemy_name"] = str(payload["original_enemy_name"])
+            if payload.get("role"):
+                snap["role_label"] = str(payload["role"])
+            snap.setdefault("npc_identity", {})
+            if isinstance(snap["npc_identity"], Mapping):
+                snap["npc_identity"] = {**dict(snap["npc_identity"]), "npc_id": npc_id}
+            scene_npc["_pending_promotion_enemy"] = snap
+    else:
+        scene_npc.pop("pending_enemy_promotion", None)
+        scene_npc.pop("_pending_promotion_enemy", None)
+
     if isinstance(current_npcs, list):
         replaced = False
         for idx, existing in enumerate(current_npcs):
             if isinstance(existing, Mapping) and (
-                str(existing.get("name") or "").strip().lower() == name_low
+                str(existing.get("name") or "").strip().lower() in {name_low, orig_low}
                 or str(existing.get("npc_id") or "") == npc_id
             ):
-                current_npcs[idx] = {**dict(existing), **scene_npc}
+                merged_npc = {**dict(existing), **scene_npc}
+                if not pending:
+                    merged_npc.pop("pending_enemy_promotion", None)
+                    merged_npc.pop("_pending_promotion_enemy", None)
+                current_npcs[idx] = merged_npc
                 replaced = True
                 break
         if not replaced:
             current_npcs.append(scene_npc)
 
     notices = session.setdefault("system_notices", [])
-    notice = str(payload["notice"])
+    notice = (
+        f"🏳️ {payload['name']} ({payload['role']}) stood down — speak with them to spare, question, or recruit."
+        if pending
+        else str(payload["notice"])
+    )
     if isinstance(notices, list) and notice not in notices:
         notices.append(notice)
+
+
+def stage_surrendered_enemy_as_neutral_npc(
+    session_id: int,
+    enemy: Mapping[str, Any],
+    session: dict[str, Any],
+    *,
+    outcome_kind: str = "surrendered",
+    turn_number: int = 0,
+) -> dict[str, Any] | None:
+    """Move an eligible surrendered `npc_capable` foe into `current_npcs` as a temporary neutral NPC.
+
+    Writes ZERO rows to `lorebook`, `contacts`, `social_persons`, or `actor_physical_states`;
+    persistence occurs later via `promote_enemy_to_npc` only if the player engages them socially.
+    """
+    _ = session_id
+    payload = build_npc_promotion_payload(
+        enemy,
+        outcome_kind=outcome_kind,
+        scenario=str((session or {}).get("scenario") or ""),
+    )
+    if payload is None:
+        return None
+    _handoff_enemy_to_scene_npcs(session, payload, pending=True, pending_enemy_snapshot=enemy)
+    notice = f"🏳️ {payload['name']} ({payload['role']}) stood down — speak with them to spare, question, or recruit."
+    return {
+        "npc_id": str(payload["npc_id"]),
+        "name": str(payload["name"]),
+        "original_enemy_name": str(payload.get("original_enemy_name") or payload["name"]),
+        "role": str(payload["role"]),
+        "disposition": str(payload["disposition"]),
+        "outcome_kind": str(payload["outcome_kind"]),
+        "turn_number": int(turn_number or 0),
+        "pending_enemy_promotion": True,
+        "scene_npc": dict(payload["scene_npc"]),
+        "notice": notice,
+    }
 
 
 def promote_enemy_to_npc(
@@ -336,15 +407,18 @@ def promote_enemy_to_npc(
     *,
     outcome_kind: str = "spared",
     turn_number: int = 0,
+    add_to_contacts: bool = False,
 ) -> dict[str, Any] | None:
-    """Atomically promote an eligible `npc_capable` enemy into Contacts, Social Graph, Physical State, and Lorebook.
+    """Atomically promote an eligible `npc_capable` enemy into Known Characters (Lorebook), Social Graph, and Physical State.
 
-    Strictly returns `None` (zero DB writes, zero session mutations) for ineligible outcomes or entities:
-    kills, `non_lethal_ko`, Vault `contained_via_parley`, `fled`, Combat Sim, Sparring monsters,
-    adapted NPCs (`is_promoted_from_npc`), non-sapient or anomalous/incursion entities (except
-    uncontained non-incursion sapient canonical folklore), and non-`npc_capable` foes.
+    Persists to `contacts` (Phone Contacts) only when `add_to_contacts=True`, keeping Known Characters
+    and Phone Contacts cleanly separated by default.
     """
-    payload = build_npc_promotion_payload(enemy, outcome_kind=outcome_kind)
+    payload = build_npc_promotion_payload(
+        enemy,
+        outcome_kind=outcome_kind,
+        scenario=str((session or {}).get("scenario") or ""),
+    )
     if payload is None:
         return None
 
@@ -365,7 +439,8 @@ def promote_enemy_to_npc(
     with db.UnitOfWork() as conn:
         if not eff_turn:
             eff_turn = int(db.get_effective_session_turn(session_id) or 0)
-        _upsert_contact_row(conn, session_id, payload, emotional_tone)
+        if add_to_contacts:
+            _upsert_contact_row(conn, session_id, payload, emotional_tone)
         person_key = rg.get_or_create_person(
             session_id,
             name,
@@ -373,7 +448,7 @@ def promote_enemy_to_npc(
             role=str(payload["role"]),
             age_group=str(payload["age_group"]),
             origin="enemy_promotion",
-            contact_npc_id=npc_id,
+            contact_npc_id=npc_id if add_to_contacts else "",
             conn=conn,
         )
         rg.get_or_create_person(session_id, "Player", person_key="player", origin="player", conn=conn)
@@ -387,18 +462,22 @@ def promote_enemy_to_npc(
         )
         _upsert_lorebook_row(conn, session_id, payload)
 
-    _handoff_enemy_to_scene_npcs(session, payload)
+    _handoff_enemy_to_scene_npcs(session, payload, pending=False)
+    _ret_notice = str(payload["notice"])
+    if not add_to_contacts:
+        _ret_notice = f"{name} is now recorded in your Codex archive (not added to contacts)."
     return {
         "npc_id": npc_id,
         "person_key": person_key,
         "name": name,
+        "original_enemy_name": str(payload.get("original_enemy_name") or name),
         "disposition": disposition,
         "outcome_kind": str(payload["outcome_kind"]),
         "turn_number": eff_turn,
-        "contact": db.get_contact(session_id, npc_id),
+        "contact": db.get_contact(session_id, npc_id) if add_to_contacts else None,
         "scene_npc": dict(payload["scene_npc"]),
-        "notice": str(payload["notice"]),
+        "notice": _ret_notice,
     }
 
 
-__all__ = ["promote_enemy_to_npc"]
+__all__ = ["promote_enemy_to_npc", "stage_surrendered_enemy_as_neutral_npc"]

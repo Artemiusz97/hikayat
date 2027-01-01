@@ -227,7 +227,7 @@ def lookup_social_profile(session_id: int, user_id: int, query_name: str) -> dic
         return None
     session = db.get_session(session_id)
     scen_key = session.get("scenario", "fantasy") if session else "fantasy"
-    char = db.get_character(user_id)
+    char = db.get_character(user_id, session_id=session_id) or db.get_character(user_id)
     q = str(query_name).strip().lower().replace("@", "")
 
     from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
@@ -803,7 +803,7 @@ def resolve_social_friend_request(session: dict, user_id: int, profile: dict) ->
 
 def discover_suggested_peer(session_id: int, user_id: int) -> dict | None:
     """Discovers an un-contacted contact candidate matching the player's origin (student peer vs adult contact)."""
-    char = db.get_character(user_id)
+    char = db.get_character(user_id, session_id=session_id) or db.get_character(user_id)
     contacts = _safe_get_contacts(session_id, character_id=char.get("id", 0), resolve_relations=False) if char else []
     session = db.get_session(session_id)
     scen_key = session.get("scenario", "high_school_drama") if session else "high_school_drama"
@@ -908,7 +908,7 @@ def get_suggested_peers(session_id: int, user_id: int, limit: int = 12) -> list[
     """
     session = db.get_session(session_id) or {}
     scen_key = str(session.get("scenario") or "")
-    char = db.get_character(user_id)
+    char = db.get_character(user_id, session_id=session_id) or db.get_character(user_id)
     char_name = str(char.get("name", "")).strip().lower() if char else ""
     from mechanics.characters.rosters.origin_mode import resolve_player_age_profile
 
@@ -1164,7 +1164,11 @@ def evaluate_pre_turn_witness_detection(
     p_gender = str(session.get("lead_character_gender") or "").strip()
     if not p_gender and session.get("host_user_id") and hasattr(db, "get_character"):
         try:
-            c_host = db.get_character(session["host_user_id"])
+            c_host = (
+                db.get_character(session["host_user_id"], session_id=session_id)
+                if session_id
+                else None
+            ) or db.get_character(session["host_user_id"])
             if c_host and c_host.get("gender"):
                 p_gender = str(c_host["gender"])
         except Exception:

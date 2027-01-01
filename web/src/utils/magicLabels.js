@@ -289,6 +289,10 @@ export function buildMediumLoopBadges(mediumLoopState, constructStatus, t) {
           turns: imbueTurns,
           defaultValue: `Imbued [${imbueTurns}t]`,
         }),
+        tooltip: t(
+          'awakened.medium_loops.ordnance_imbued_tooltip',
+          'Ordnance Imbued: Weapon attacks carry active Resonance elemental damage and extra Poise shred.'
+        ),
         className: 'bg-amber-950/75 border-amber-500/60 text-amber-200',
       });
     }
@@ -300,6 +304,10 @@ export function buildMediumLoopBadges(mediumLoopState, constructStatus, t) {
           turns: somaticTurns,
           defaultValue: `Overdrive [${somaticTurns}t]`,
         }),
+        tooltip: t(
+          'awakened.medium_loops.somatic_overdrive_tooltip',
+          'Somatic Overdrive: Heightened evasion and close-range melee synergy.'
+        ),
         className: 'bg-emerald-950/75 border-emerald-500/60 text-emerald-200',
       });
     }
@@ -311,6 +319,10 @@ export function buildMediumLoopBadges(mediumLoopState, constructStatus, t) {
           stacks: resFocus,
           defaultValue: `Focus [${resFocus}/3]`,
         }),
+        tooltip: t(
+          'awakened.medium_loops.resonance_focus_tooltip',
+          'Resonance Focus: +5% ACC & +5% Crit per stack on consecutive Awakened abilities; resets on non-ability turn.'
+        ),
         className: 'bg-violet-950/75 border-violet-500/60 text-violet-200',
       });
     }
@@ -324,12 +336,20 @@ export function buildMediumLoopBadges(mediumLoopState, constructStatus, t) {
           max_hp: cInfo.max_hp ?? 1,
           defaultValue: `Construct: ${cInfo.name || 'Construct'} (${cInfo.hp ?? 0}/${cInfo.max_hp ?? 1} HP)`,
         }),
+        tooltip: t(
+          'awakened.medium_loops.construct_tooltip',
+          'Active Autonomous Construct fighting alongside you.'
+        ),
         className: 'bg-cyan-950/75 border-cyan-500/60 text-cyan-200',
       });
     } else if (state.ability_medium === 'autonomous_construct') {
       badges.push({
         key: 'construct_standby',
         label: t('awakened.medium_loops.construct_standby', 'Construct Ready'),
+        tooltip: t(
+          'awakened.medium_loops.construct_standby_tooltip',
+          'Autonomous Construct is ready to deploy.'
+        ),
         className: 'bg-cyan-950/55 border-cyan-700/50 text-cyan-300',
       });
     }
@@ -337,6 +357,10 @@ export function buildMediumLoopBadges(mediumLoopState, constructStatus, t) {
       badges.push({
         key: 'resonance_scan_active',
         label: t('awakened.medium_loops.resonance_scan_active', 'Resonance Scan Active'),
+        tooltip: t(
+          'awakened.medium_loops.resonance_scan_tooltip',
+          'Resonance Scan Active: Weaknesses and anomalies are flagged for follow-up strikes.'
+        ),
         className: 'bg-sky-950/75 border-sky-400/60 text-sky-200',
       });
     }
@@ -349,6 +373,10 @@ export function buildMediumLoopBadges(mediumLoopState, constructStatus, t) {
         max_hp: constructStatus.max_hp ?? 1,
         defaultValue: `Construct: ${constructStatus.name || 'Construct'} (${constructStatus.hp ?? 0}/${constructStatus.max_hp ?? 1} HP)`,
       }),
+      tooltip: t(
+        'awakened.medium_loops.construct_tooltip',
+        'Active Autonomous Construct fighting alongside you.'
+      ),
       className: 'bg-cyan-950/75 border-cyan-500/60 text-cyan-200',
     });
   }

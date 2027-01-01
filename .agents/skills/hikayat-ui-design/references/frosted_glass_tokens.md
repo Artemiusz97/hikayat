@@ -25,8 +25,8 @@ Inside any `.hk-acrylic*` shell, divide content with spacing, hairline dividers,
 
 | Primitive | Purpose |
 | :--- | :--- |
-| `.hk-flat-section` | Vertical content section; adjacent siblings automatically receive a `1px` top hairline divider |
-| `.hk-flat-row` | Uniform horizontal row (`flex`, `0.625rem` gap, rounded hover tint — no hard border) |
+| `.hk-flat-section` | Vertical content section (`padding-block: 0.75rem`) for spacious drawers/modals; adjacent siblings automatically receive a `1px` top hairline divider |
+| `.hk-flat-row` | Uniform horizontal interactive row (`flex`, `0.625rem` gap, `padding: 0.5rem 0.625rem`, rounded hover tint — no hard border) for drawers/modals (do **not** use inside compact read-only sidebar/status cards) |
 | `.hk-divider` | Standalone `1px` horizontal hairline |
 | `.hk-hover-reveal` | Reveals secondary row actions on hover/focus-within (auto-visible on touch `@media (hover: none)`) |
 | `.hk-card` / `.hk-card-interactive` | Single elevated card tier inside wide pages/grids (not nested inside `.hk-card`) |
@@ -68,3 +68,7 @@ For status cues, use semantic Tailwind hues (`emerald-300`/`400`, `amber-300`/`4
 - **Compositor-only motion:** Animate only `opacity`, `translate`, and `scale` using `--dur-fast` (`160ms`), `--dur` (`260ms`), `--dur-slow` (`480ms`), `--ease-out`, and `--ease-spring`.
 - **Render isolation:** Memoize list/card trees rendered next to live streaming prose (`React.memo`, `useMemo`, `useCallback`) and rely on `content-visibility: auto` for long history feeds.
 - **Layout hygiene:** Zero `overflow-x-auto`/`overflow-x-scroll` (ESLint error), zero `truncate` on static labels across all 5 locales (`en`, `pl`, `ms`, `de`, `zh`) + `130%` `--ui-text-scale`, and LIFO `useEscapeLayer.js` on overlays.
+- **Compact read-only status cards & shrink-to-fit right rails:**
+  - Use `flex items-start gap-2 text-xs leading-snug` with `space-y-1` (`4px` gap) inside `px-3 py-1.5` panels instead of `.hk-flat-section` (`0.75rem` block padding) + `.hk-flat-row` (`0.5rem 0.625rem` padding).
+  - Wrap stacked rail cards in `flex-1 min-h-0 flex flex-col justify-start gap-2 pointer-events-none` and put `pointer-events-auto min-h-0 flex-initial` on each card — **never** combine `flex-initial` with percentage `max-h-[..%]` (triggers premature clipping and scrollbars when open viewport space exists).
+  - Omit `[scrollbar-gutter:stable]` on compact auto-fit cards so no empty scrollbar track is reserved when content fits without scrolling (keep it only on permanently scrolling feeds).

@@ -49,9 +49,12 @@ def is_contact_eligible(
         d = name
         if (
             d.get("is_anomalous_entity")
+            or d.get("is_patron_entity")
+            or d.get("is_astral_communion")
             or str(d.get("npc_type") or "").strip().lower() == "anomaly"
             or str(d.get("anomalous_npc_tag") or "").strip().lower() == "anomaly_entity"
             or (d.get("basic_info") or {}).get("is_anomalous_entity")
+            or (d.get("basic_info") or {}).get("is_patron_entity")
             or str((d.get("basic_info") or {}).get("anomalous_npc_tag") or "").strip().lower() == "anomaly_entity"
         ):
             return False
@@ -838,21 +841,69 @@ def _parse_contact_basic_info(contact: Optional[dict]) -> dict:
     return b_info if isinstance(b_info, dict) else {}
 
 
+def _is_ephemeral_desire_npc(obj: Any) -> bool:
+    """Return True strictly for ephemeral Room of Desires partners or bystanders (`desire_*`)."""
+    if not isinstance(obj, dict):
+        return False
+    npc_id = str(obj.get("npc_id") or "").strip().lower()
+    if npc_id.startswith("desire_"):
+        return True
+    if obj.get("is_desire_room_partner") or obj.get("is_desire_room_bystander"):
+        return True
+    b_info = _parse_contact_basic_info(obj)
+    if b_info.get("is_desire_room_partner") or b_info.get("is_desire_room_bystander"):
+        return True
+    return False
+
+
+def _is_desire_room_exit_history_entry(h: dict) -> bool:
+    """Return True if a history entry represents exiting the Room of Desires back to the real world."""
+    if not isinstance(h, dict):
+        return False
+    if h.get("is_desire_room_exit"):
+        return True
+    if not h.get("is_desire_room"):
+        return False
+    if "➔" in str(h.get("location") or ""):
+        return True
+    lbl_low = str(h.get("label") or "").strip().lower()
+    if not lbl_low:
+        return False
+    if "wake up & leave" in lbl_low or "leave room of desires" in lbl_low:
+        return True
+    try:
+        from localization import SUPPORTED_LOCALES, get_desire_room_text
+
+        for _loc in SUPPORTED_LOCALES:
+            exit_lbl = str(get_desire_room_text("exit_action_label", _loc) or "").strip().lower()
+            if exit_lbl and exit_lbl in lbl_low:
+                return True
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception:
+        pass
+    return False
+
+
 def collect_met_npc_names(
     session: Optional[dict],
     party_npcs: Optional[list] = None,
     player_char_name: str = "",
+    *,
+    real_contact_names: Optional[Set[str]] = None,
 ) -> Set[str]:
     """
     Canonical set of lowercased NPC names physically encountered by the player
     across active party companions, current scene, persistent scene history, and turn history.
+    Excludes ephemeral Room of Desires partners/bystanders and Combat Simulation entries.
     """
     met_names: Set[str] = set()
+    party_set: Set[str] = set()
     for p in (party_npcs or []):
-        if isinstance(p, dict) and p.get("name"):
-            met_names.add(str(p["name"]).strip().lower())
-        elif isinstance(p, str) and p.strip():
-            met_names.add(p.strip().lower())
+        nm_p = str(p["name"]).strip().lower() if isinstance(p, dict) and p.get("name") else (p.strip().lower() if isinstance(p, str) and p.strip() else "")
+        if nm_p:
+            met_names.add(nm_p)
+            party_set.add(nm_p)
 
     if not session or not isinstance(session, dict):
         met_names.discard("")
@@ -861,61 +912,153 @@ def collect_met_npc_names(
             met_names.discard(player_char_name.strip().lower())
         return met_names
 
-    for n in (session.get("current_npcs") or []):
-        if isinstance(n, dict) and n.get("name"):
-            met_names.add(str(n["name"]).strip().lower())
-        elif isinstance(n, str) and n.strip():
-            met_names.add(n.strip().lower())
-
-    dp = session.get("dialogue_partner")
-    if isinstance(dp, str) and dp.strip():
-        met_names.add(dp.strip().lower())
-    elif isinstance(dp, list):
-        for item in dp:
-            if item and str(item).strip():
-                met_names.add(str(item).strip().lower())
-
-    for dp_item in (session.get("dialogue_partners") or []):
-        if dp_item and str(dp_item).strip():
-            met_names.add(str(dp_item).strip().lower())
-
-    for n in (session.get("met_npc_names") or []):
-        if isinstance(n, str) and n.strip():
-            met_names.add(n.strip().lower())
-
     extra = session.get("extra")
     if not isinstance(extra, dict) and isinstance(session.get("extra_json"), str):
         try:
             extra = json.loads(session["extra_json"])
         except Exception:
             extra = {}
-    if isinstance(extra, dict):
-        for n in (extra.get("met_npc_names") or []):
-            if isinstance(n, str) and n.strip():
-                met_names.add(n.strip().lower())
+    if not isinstance(extra, dict):
+        extra = {}
 
+    active_ephemeral_desire_names: Set[str] = set()
+    for n in (session.get("current_npcs") or []):
+        if _is_ephemeral_desire_npc(n) and n.get("name"):
+            active_ephemeral_desire_names.add(str(n["name"]).strip().lower())
+
+    d_state = session.get("desire_room_state")
+    if not isinstance(d_state, dict):
+        d_state = extra.get("desire_room_state")
+    if isinstance(d_state, str) and d_state.strip():
+        try:
+            d_state = json.loads(d_state)
+        except Exception:
+            d_state = {}
+    if isinstance(d_state, dict):
+        d_p_names = d_state.get("partner_names") or []
+        d_p_ids = d_state.get("partner_npc_ids") or []
+        for idx_dp, raw_dp_nm in enumerate(d_p_names):
+            dp_nm_low = str(raw_dp_nm or "").strip().lower()
+            if not dp_nm_low:
+                continue
+            dp_id_low = str(d_p_ids[idx_dp]).strip().lower() if idx_dp < len(d_p_ids) else ""
+            if not dp_id_low or dp_id_low.startswith("desire_"):
+                active_ephemeral_desire_names.add(dp_nm_low)
+
+    real_world_confirmed: Set[str] = set()
+    for n in (session.get("current_npcs") or []):
+        if _is_ephemeral_desire_npc(n):
+            continue
+        if isinstance(n, dict) and n.get("name"):
+            nm_c = str(n["name"]).strip().lower()
+            met_names.add(nm_c)
+            real_world_confirmed.add(nm_c)
+        elif isinstance(n, str) and n.strip():
+            nm_c = n.strip().lower()
+            met_names.add(nm_c)
+            real_world_confirmed.add(nm_c)
+
+    dp = session.get("dialogue_partner")
+    if isinstance(dp, str) and dp.strip():
+        dp_low = dp.strip().lower()
+        if dp_low not in active_ephemeral_desire_names:
+            met_names.add(dp_low)
+    elif isinstance(dp, list):
+        for item in dp:
+            if item and str(item).strip():
+                dp_low = str(item).strip().lower()
+                if dp_low not in active_ephemeral_desire_names:
+                    met_names.add(dp_low)
+
+    for dp_item in (session.get("dialogue_partners") or []):
+        if dp_item and str(dp_item).strip():
+            dp_low = str(dp_item).strip().lower()
+            if dp_low not in active_ephemeral_desire_names:
+                met_names.add(dp_low)
+
+    desire_hist_candidates: Set[str] = set()
     for h in (session.get("history") or []):
         if not isinstance(h, dict):
             continue
+        if h.get("is_combat_sim"):
+            continue
+        if h.get("is_desire_room"):
+            if _is_desire_room_exit_history_entry(h):
+                for ru in (h.get("relationship_updates") or []):
+                    if isinstance(ru, dict) and ru.get("npc_name"):
+                        desire_hist_candidates.add(str(ru["npc_name"]).strip().lower())
+            else:
+                for w in (h.get("witnessed_by") or []):
+                    if isinstance(w, str) and w.strip():
+                        desire_hist_candidates.add(w.strip().lower())
+                hist_dp = h.get("dialogue_partner")
+                if isinstance(hist_dp, str) and hist_dp.strip():
+                    desire_hist_candidates.add(hist_dp.strip().lower())
+                elif isinstance(hist_dp, list):
+                    for item in hist_dp:
+                        if item and str(item).strip():
+                            desire_hist_candidates.add(str(item).strip().lower())
+                for ru in (h.get("relationship_updates") or []):
+                    if isinstance(ru, dict) and ru.get("npc_name"):
+                        desire_hist_candidates.add(str(ru["npc_name"]).strip().lower())
+                for n in (h.get("current_npcs") or h.get("present_npcs") or []):
+                    if isinstance(n, dict) and n.get("name"):
+                        desire_hist_candidates.add(str(n["name"]).strip().lower())
+                    elif isinstance(n, str) and n.strip():
+                        desire_hist_candidates.add(n.strip().lower())
+            continue
+
         for w in (h.get("witnessed_by") or []):
             if isinstance(w, str) and w.strip():
-                met_names.add(w.strip().lower())
+                nm_h = w.strip().lower()
+                met_names.add(nm_h)
+                real_world_confirmed.add(nm_h)
         hist_dp = h.get("dialogue_partner")
         if isinstance(hist_dp, str) and hist_dp.strip():
-            met_names.add(hist_dp.strip().lower())
+            nm_h = hist_dp.strip().lower()
+            met_names.add(nm_h)
+            real_world_confirmed.add(nm_h)
         elif isinstance(hist_dp, list):
             for item in hist_dp:
                 if item and str(item).strip():
-                    met_names.add(str(item).strip().lower())
+                    nm_h = str(item).strip().lower()
+                    met_names.add(nm_h)
+                    real_world_confirmed.add(nm_h)
         for ru in (h.get("relationship_updates") or []):
             if isinstance(ru, dict) and ru.get("npc_name"):
-                met_names.add(str(ru["npc_name"]).strip().lower())
+                nm_h = str(ru["npc_name"]).strip().lower()
+                met_names.add(nm_h)
+                real_world_confirmed.add(nm_h)
         for n in (h.get("current_npcs") or h.get("present_npcs") or []):
             if isinstance(n, dict) and n.get("name"):
-                met_names.add(str(n["name"]).strip().lower())
+                nm_h = str(n["name"]).strip().lower()
+                met_names.add(nm_h)
+                real_world_confirmed.add(nm_h)
             elif isinstance(n, str) and n.strip():
-                met_names.add(n.strip().lower())
+                nm_h = n.strip().lower()
+                met_names.add(nm_h)
+                real_world_confirmed.add(nm_h)
 
+    protected_real = (
+        real_world_confirmed
+        | party_set
+        | ({str(x).strip().lower() for x in (real_contact_names or ()) if str(x or "").strip()} - active_ephemeral_desire_names)
+    )
+    polluted_desire_names = active_ephemeral_desire_names | (desire_hist_candidates - protected_real)
+
+    for n in (session.get("met_npc_names") or []):
+        if isinstance(n, str) and n.strip():
+            nm_m = n.strip().lower()
+            if nm_m not in polluted_desire_names:
+                met_names.add(nm_m)
+
+    for n in (extra.get("met_npc_names") or []):
+        if isinstance(n, str) and n.strip():
+            nm_m = n.strip().lower()
+            if nm_m not in polluted_desire_names:
+                met_names.add(nm_m)
+
+    met_names -= active_ephemeral_desire_names
     met_names.discard("")
     met_names.discard("none")
     if player_char_name:
@@ -1198,6 +1341,10 @@ def is_unlocked_contact(
     if _is_non_personal_contact_entity(contact, b_info):
         return False
     if b_info.get("is_desire_room_partner"):
+        if preloaded_session is not None:
+            from mechanics.intimacy.desire_room import is_session_in_desire_room
+
+            return bool(is_session_in_desire_room(preloaded_session))
         return True
     if b_info.get("offscreen_ripple_only") and not b_info.get("met_in_person"):
         return False
@@ -1285,6 +1432,8 @@ def is_npc_discovered_by_player(
 
     b_info = _parse_contact_basic_info(contact)
     if contact is not None:
+        if _is_ephemeral_desire_npc(contact):
+            return False
         if b_info.get("offscreen_ripple_only") and not (
             b_info.get("met_in_person")
             or contact.get("last_in_person_ts")
@@ -1715,10 +1864,18 @@ def _apply_hobbies_topics_fow_projection(
     raw_hobbies = list(ht.get("hobbies") or [])
     raw_liked_topics = list(ht.get("liked_topics") or [])
     raw_disliked_topics = list(ht.get("disliked_topics") or [])
-    raw_liked_season = str(ht.get("liked_season") or "")
-    raw_disliked_season = str(ht.get("disliked_season") or "")
-    raw_liked_weather = str(ht.get("liked_weather") or "")
-    raw_disliked_weather = str(ht.get("disliked_weather") or "")
+    raw_liked_seasons = [str(s).strip().lower() for s in (ht.get("liked_seasons") or ()) if str(s).strip()]
+    if not raw_liked_seasons and str(ht.get("liked_season") or "").strip():
+        raw_liked_seasons = [str(ht.get("liked_season")).strip().lower()]
+    raw_disliked_seasons = [str(s).strip().lower() for s in (ht.get("disliked_seasons") or ()) if str(s).strip()]
+    if not raw_disliked_seasons and str(ht.get("disliked_season") or "").strip():
+        raw_disliked_seasons = [str(ht.get("disliked_season")).strip().lower()]
+    raw_liked_weathers = [str(w).strip().lower() for w in (ht.get("liked_weathers") or ()) if str(w).strip()]
+    if not raw_liked_weathers and str(ht.get("liked_weather") or "").strip():
+        raw_liked_weathers = [str(ht.get("liked_weather")).strip().lower()]
+    raw_disliked_weathers = [str(w).strip().lower() for w in (ht.get("disliked_weathers") or ()) if str(w).strip()]
+    if not raw_disliked_weathers and str(ht.get("disliked_weather") or "").strip():
+        raw_disliked_weathers = [str(ht.get("disliked_weather")).strip().lower()]
     raw_fav_fest = str(ht.get("favorite_festival") or "")
     raw_fav_fest_title = str(ht.get("favorite_festival_title") or "")
 
@@ -1761,45 +1918,69 @@ def _apply_hobbies_topics_fow_projection(
         else:
             masked_disliked_topics.append(slot_mask)
 
-    ls_lbl = get_season_display_label(raw_liked_season)
-    if raw_liked_season and _is_revealed("liked_season", raw_liked_season, ls_lbl):
-        c["liked_season"] = ls_lbl
-        c["liked_season_key"] = raw_liked_season
-        fold_likes.append(ls_lbl)
-    else:
-        c["liked_season"] = slot_mask if raw_liked_season else ""
-        c["liked_season_key"] = slot_mask if raw_liked_season else ""
+    masked_liked_seasons: list[str] = []
+    masked_liked_season_keys: list[str] = []
+    for sz in raw_liked_seasons:
+        sz_lbl = get_season_display_label(sz)
+        if _is_revealed("liked_season", sz, sz_lbl):
+            masked_liked_seasons.append(sz_lbl)
+            masked_liked_season_keys.append(sz)
+            fold_likes.append(_conv_locales.get_season_label(sz, lang=lang) if lang and lang != "en" else sz_lbl)
+        else:
+            masked_liked_seasons.append(slot_mask)
+            masked_liked_season_keys.append(slot_mask)
+    c["liked_seasons"] = masked_liked_seasons
+    c["liked_season_keys"] = masked_liked_season_keys
+    c["liked_season"] = masked_liked_seasons[0] if masked_liked_seasons else ""
+    c["liked_season_key"] = masked_liked_season_keys[0] if masked_liked_season_keys else ""
 
-    ds_lbl = get_season_display_label(raw_disliked_season)
-    if raw_disliked_season and _is_revealed("disliked_season", raw_disliked_season, ds_lbl):
-        c["disliked_season"] = ds_lbl
-        c["disliked_season_key"] = raw_disliked_season
-        fold_dislikes.append(ds_lbl)
-    else:
-        c["disliked_season"] = slot_mask if raw_disliked_season else ""
-        c["disliked_season_key"] = slot_mask if raw_disliked_season else ""
+    masked_disliked_seasons: list[str] = []
+    masked_disliked_season_keys: list[str] = []
+    for sz in raw_disliked_seasons:
+        sz_lbl = get_season_display_label(sz)
+        if _is_revealed("disliked_season", sz, sz_lbl):
+            masked_disliked_seasons.append(sz_lbl)
+            masked_disliked_season_keys.append(sz)
+            fold_dislikes.append(_conv_locales.get_season_label(sz, lang=lang) if lang and lang != "en" else sz_lbl)
+        else:
+            masked_disliked_seasons.append(slot_mask)
+            masked_disliked_season_keys.append(slot_mask)
+    c["disliked_seasons"] = masked_disliked_seasons
+    c["disliked_season_keys"] = masked_disliked_season_keys
+    c["disliked_season"] = masked_disliked_seasons[0] if masked_disliked_seasons else ""
+    c["disliked_season_key"] = masked_disliked_season_keys[0] if masked_disliked_season_keys else ""
 
-    lw_lbl = get_weather_group_display_label(raw_liked_weather)
-    if raw_liked_weather and _is_revealed("liked_weather", raw_liked_weather, lw_lbl):
-        c["liked_weather"] = lw_lbl
-        c["liked_weather_key"] = raw_liked_weather
-        fold_likes.append(
-            _conv_locales.get_weather_group_label(raw_liked_weather, lang=lang) if lang and lang != "en" else lw_lbl
-        )
-    else:
-        c["liked_weather"] = slot_mask if raw_liked_weather else ""
-        c["liked_weather_key"] = slot_mask if raw_liked_weather else ""
+    masked_liked_weathers: list[str] = []
+    masked_liked_weather_keys: list[str] = []
+    for wg in raw_liked_weathers:
+        wg_lbl = get_weather_group_display_label(wg)
+        if _is_revealed("liked_weather", wg, wg_lbl):
+            masked_liked_weathers.append(wg_lbl)
+            masked_liked_weather_keys.append(wg)
+            fold_likes.append(_conv_locales.get_weather_group_label(wg, lang=lang) if lang and lang != "en" else wg_lbl)
+        else:
+            masked_liked_weathers.append(slot_mask)
+            masked_liked_weather_keys.append(slot_mask)
+    c["liked_weathers"] = masked_liked_weathers
+    c["liked_weather_keys"] = masked_liked_weather_keys
+    c["liked_weather"] = masked_liked_weathers[0] if masked_liked_weathers else ""
+    c["liked_weather_key"] = masked_liked_weather_keys[0] if masked_liked_weather_keys else ""
 
-    dw_lbl = get_weather_group_display_label(raw_disliked_weather)
-    if raw_disliked_weather and _is_revealed("disliked_weather", raw_disliked_weather, dw_lbl):
-        c["disliked_weather"] = dw_lbl
-        c["disliked_weather_key"] = raw_disliked_weather
-        fold_dislikes.append(
-            _conv_locales.get_weather_group_label(raw_disliked_weather, lang=lang) if lang and lang != "en" else dw_lbl
-        )
-    else:
-        c["disliked_weather"] = slot_mask if raw_disliked_weather else ""
-        c["disliked_weather_key"] = slot_mask if raw_disliked_weather else ""
+    masked_disliked_weathers: list[str] = []
+    masked_disliked_weather_keys: list[str] = []
+    for wg in raw_disliked_weathers:
+        wg_lbl = get_weather_group_display_label(wg)
+        if _is_revealed("disliked_weather", wg, wg_lbl):
+            masked_disliked_weathers.append(wg_lbl)
+            masked_disliked_weather_keys.append(wg)
+            fold_dislikes.append(_conv_locales.get_weather_group_label(wg, lang=lang) if lang and lang != "en" else wg_lbl)
+        else:
+            masked_disliked_weathers.append(slot_mask)
+            masked_disliked_weather_keys.append(slot_mask)
+    c["disliked_weathers"] = masked_disliked_weathers
+    c["disliked_weather_keys"] = masked_disliked_weather_keys
+    c["disliked_weather"] = masked_disliked_weathers[0] if masked_disliked_weathers else ""
+    c["disliked_weather_key"] = masked_disliked_weather_keys[0] if masked_disliked_weather_keys else ""
 
     if raw_fav_fest and _is_revealed("favorite_festival", raw_fav_fest, raw_fav_fest_title):
         c["favorite_festival"] = raw_fav_fest
@@ -1808,6 +1989,19 @@ def _apply_hobbies_topics_fow_projection(
     else:
         c["favorite_festival"] = slot_mask if raw_fav_fest else ""
         c["favorite_festival_title"] = slot_mask if raw_fav_fest else ""
+
+    # Fold revealed SFW Height & Physique preferences into general Likes & Dislikes
+    import localization as _loc_bp
+    from mechanics.intimacy.constants import GENERAL_BODY_PREFERENCE_KEYS as _GEN_BP_KEYS
+    _app_bp = c.get("appearance") if isinstance(c.get("appearance"), Mapping) else {}
+    for _bp_k in (_app_bp.get("body_likes") or ()):
+        _bkl = str(_bp_k or "").strip().lower()
+        if _bkl in _GEN_BP_KEYS:
+            fold_likes.append(_loc_bp.get_body_preference_label(_bkl, lang or "en"))
+    for _bp_k in (_app_bp.get("body_dislikes") or ()):
+        _bkl = str(_bp_k or "").strip().lower()
+        if _bkl in _GEN_BP_KEYS:
+            fold_dislikes.append(_loc_bp.get_body_preference_label(_bkl, lang or "en"))
 
     c["hobbies"] = masked_hobbies
     c["discovered_hobbies"] = discovered_hobbies
@@ -1907,7 +2101,8 @@ def enrich_contact_dossier(
         try:
             gen_traits, gen_prefs = mechanics.characters.persona.split_traits_and_preferences(
                 c_traits, raw_prefs,
-                role=c_role, race=c_race or "human", seed_str=f"{c.get('name')}_{c_desc}"
+                role=c_role, race=c_race or "human", seed_str=f"{c.get('name')}_{c_desc}",
+                gender=c_gender,
             )
             if not c_traits:
                 c_traits = gen_traits
@@ -1924,7 +2119,7 @@ def enrich_contact_dossier(
     clean_likes = None
     try:
         cat_likes, cat_dislikes = mechanics.characters.persona.categorize_likes_and_dislikes(
-            raw_prefs, traits=c_traits
+            raw_prefs, traits=c_traits, role=c_role, race=c_race or "human", gender=c_gender
         )
         if not dislikes and cat_dislikes:
             dislikes = cat_dislikes
@@ -2033,7 +2228,7 @@ def enrich_contact_dossier(
         "erotic_openness", "openness", "openness_revealed",
         "intimate_demeanor", "intimate_dynamic",
         "turn_ons", "turn_offs", "desires_and_kinks", "erogenous_zones", "sensitive_spots",
-        "kinks", "fetishes", "favorite_acts", "disliked_acts", "act_likes", "act_dislikes",
+        "kinks", "fetishes", "favorite_acts", "disliked_acts", "act_likes", "act_dislikes", "intimate_preferences",
         "past_intimate_history", "past_intimate_entries", "intimate_memories",
         "intimate_revealed", "intercourse_revealed", "oral_revealed", "manual_revealed",
         "anal_revealed", "demeanor_revealed", "dynamic_revealed",
@@ -2498,28 +2693,27 @@ def enrich_contact_dossier(
         for _sfw_k in _SFW_STRIPPED_APP_KEYS:
             app.pop(_sfw_k, None)
 
-    from mechanics.intimacy.constants import HEIGHT_PREFERENCE_KEYS
+    from mechanics.intimacy.constants import GENERAL_BODY_PREFERENCE_KEYS
     from mechanics.intimacy.generation import normalize_body_preferences
     raw_b_likes, raw_b_dislikes = normalize_body_preferences(
         app.get("body_likes"),
         app.get("body_dislikes"),
     )
     if not is_nsfw_scenario(scen_key):
-        raw_b_likes = [k for k in raw_b_likes if k in HEIGHT_PREFERENCE_KEYS]
-        raw_b_dislikes = [k for k in raw_b_dislikes if k in HEIGHT_PREFERENCE_KEYS]
+        raw_b_likes = [k for k in raw_b_likes if k in GENERAL_BODY_PREFERENCE_KEYS]
+        raw_b_dislikes = [k for k in raw_b_dislikes if k in GENERAL_BODY_PREFERENCE_KEYS]
     bp_rev = intimate_unlocked or debug_reveal_all or bool(c.get("body_preferences_revealed") or app.get("body_preferences_revealed"))
-    height_pref_unlocked = bool(bp_rev or any(k in _disc_body_prefs for k in HEIGHT_PREFERENCE_KEYS))
     if bp_rev:
         app["body_likes"] = list(raw_b_likes)
         app["body_dislikes"] = list(raw_b_dislikes)
-    elif _disc_body_prefs or height_pref_unlocked:
+    elif _disc_body_prefs or _ex_basic:
         app["body_likes"] = [
             k for k in raw_b_likes
-            if (k in _disc_body_prefs) or (height_pref_unlocked and k in HEIGHT_PREFERENCE_KEYS)
+            if (k in _disc_body_prefs) or (_ex_basic and k in GENERAL_BODY_PREFERENCE_KEYS)
         ]
         app["body_dislikes"] = [
             k for k in raw_b_dislikes
-            if (k in _disc_body_prefs) or (height_pref_unlocked and k in HEIGHT_PREFERENCE_KEYS)
+            if (k in _disc_body_prefs) or (_ex_basic and k in GENERAL_BODY_PREFERENCE_KEYS)
         ]
     else:
         app["body_likes"] = []
@@ -2860,8 +3054,8 @@ def enrich_contact_dossier(
     else:
         for _sfw_k in _SFW_STRIPPED_APP_KEYS:
             debug_app.pop(_sfw_k, None)
-        debug_app["body_likes"] = [k for k in raw_b_likes if k in HEIGHT_PREFERENCE_KEYS]
-        debug_app["body_dislikes"] = [k for k in raw_b_dislikes if k in HEIGHT_PREFERENCE_KEYS]
+        debug_app["body_likes"] = [k for k in raw_b_likes if k in GENERAL_BODY_PREFERENCE_KEYS]
+        debug_app["body_dislikes"] = [k for k in raw_b_dislikes if k in GENERAL_BODY_PREFERENCE_KEYS]
 
     try:
         _dbg_shared_stats = mechanics.intimacy.compute_shared_intimacy_stats(c) if c["is_nsfw"] else {}

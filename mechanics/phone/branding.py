@@ -43,8 +43,8 @@ PHONE_BRANDING: dict[str, dict[str, Any]] = {
         "contacts_app_name": "Contacts",
         "gallery_app_name": "Photo Vault",
         "gallery_emoji": "📸",
-        "bounty_app_name": "Bounty Board",
-        "bounty_subtitle": "Freelance & Agency",
+        "bounty_app_name": "Hunter",
+        "bounty_subtitle": "Hunter Commissions",
         "shop_app_name": "MetroMart",
         "school_shop_app_name": "SchoolMart",
         "school_bounty_app_name": "Campus Requests",
@@ -65,8 +65,8 @@ PHONE_BRANDING: dict[str, dict[str, Any]] = {
         "contacts_app_name": "Field Directory",
         "gallery_app_name": "Photo Vault",
         "gallery_emoji": "📸",
-        "bounty_app_name": "Bounty Board",
-        "bounty_subtitle": "Field Contracts",
+        "bounty_app_name": "Hunter",
+        "bounty_subtitle": "Field Commissions",
         "shop_app_name": "MetroMart",
         "school_shop_app_name": "SchoolMart",
         "school_bounty_app_name": "Campus Requests",
@@ -253,12 +253,14 @@ def _localize_phone_branding(entry: dict, language: str | None = None) -> dict:
     device_key = str(result.get("device_key") or "smartphone")
     eff_lang = str(language or "").strip().lower()[:2]
     if eff_lang:
-        from localization import get_phone_device_name
+        from localization import get_phone_bounty_subtitle, get_phone_device_name
 
         label = get_phone_device_name(device_key, eff_lang)
         emoji = str(result.get("emoji") or "").strip()
         result["localized_device_label"] = label
         result["device_name"] = f"{emoji} {label}".strip() if emoji else label
+        if result.get("bounty_subtitle"):
+            result["bounty_subtitle"] = get_phone_bounty_subtitle(str(result["bounty_subtitle"]), eff_lang)
     else:
         raw_name = str(result.get("device_name") or "Smartphone")
         result["localized_device_label"] = raw_name.split(" ", 1)[-1] if " " in raw_name else raw_name

@@ -177,7 +177,9 @@ async def _execute_manage_party_companion(req: CompanionPartyRequest):
     _c_dict = matched_contact or {}
     _is_anom_target = bool(
         _c_dict.get("is_anomalous_entity")
+        or _c_dict.get("is_patron_entity")
         or basic_info.get("is_anomalous_entity")
+        or basic_info.get("is_patron_entity")
         or str(_c_dict.get("npc_type") or basic_info.get("npc_type") or "").strip().lower() == "anomaly"
         or str(_c_dict.get("anomalous_npc_tag") or basic_info.get("anomalous_npc_tag") or "").strip().lower() == "anomaly_entity"
         or is_anomalous_scene_entity(_c_dict, session=session)

@@ -21,6 +21,7 @@ from mechanics.characters.physical_state import (
     STATE_NONE,
     STATE_REMOVED,
     STATE_WORN,
+    canonical_actor_key,
     match_actor_key,
     materialize_session_physical_state,
     normalize_garment_state,
@@ -49,22 +50,44 @@ from mechanics.intimacy.logic import (
     normalize_openness_tier,
 )
 
-from .constants import DESIRE_ROOM_LOUNGE_NODE_ID, build_desire_room_prelude_fallbacks
+from .constants import (
+    DESIRE_ROOM_QUICK_PREF_IDS,
+    build_desire_room_prelude_fallbacks,
+)
 from .partners import _sanitize_strict_discretion_attrs
 from .venues import is_desire_room_bystander
 
 DESIRE_ROOM_STAGE_SPECS: dict[str, dict[str, Any]] = {
+    "S0": {
+        "stage_key": "social",
+        "bar_visible": False,
+        "active": False,
+        "meter": 0,
+        "status": "Warming Up",
+        "aroused_sources": [],
+        "romantic_heat": 15,
+        "contact_tpl": None,
+        "garment_mode": "canonical",
+        "is_wet": False,
+        "posture": "sitting nearby",
+        "action": "Talking closely",
+        "climax": False,
+        "drive_state": "neutral",
+        "drive_heat": 20,
+    },
     "S1": {
         "stage_key": "soft_romance",
         "bar_visible": True,
         "active": False,
-        "meter": 10,
+        "meter": 0,
         "status": "Warming Up",
+        "aroused_sources": [],
         "romantic_heat": 35,
         "contact_tpl": None,
         "garment_mode": "canonical",
         "is_wet": False,
         "posture": "sitting close together",
+        "action": "Flirting closely",
         "climax": False,
         "drive_state": "wants_romance",
         "drive_heat": 45,
@@ -73,13 +96,15 @@ DESIRE_ROOM_STAGE_SPECS: dict[str, dict[str, Any]] = {
         "stage_key": "charged",
         "bar_visible": True,
         "active": False,
-        "meter": 25,
-        "status": "Sensual Warmth",
+        "meter": 0,
+        "status": "Warming Up",
+        "aroused_sources": [{"source": "flirt_tease", "turns": 4}],
         "romantic_heat": 65,
         "contact_tpl": None,
         "garment_mode": "canonical",
         "is_wet": False,
         "posture": "leaning in close together",
+        "action": "Sharing heated glances",
         "climax": False,
         "drive_state": "lustful",
         "drive_heat": 70,
@@ -88,13 +113,18 @@ DESIRE_ROOM_STAGE_SPECS: dict[str, dict[str, Any]] = {
         "stage_key": "early_intimacy",
         "bar_visible": True,
         "active": True,
-        "meter": 40,
-        "status": "Arousal Building",
+        "meter": 0,
+        "status": "Warming Up",
+        "aroused_sources": [
+            {"source": "flirt_tease", "turns": 3},
+            {"source": "kissing", "turns": 4},
+        ],
         "romantic_heat": 80,
         "contact_tpl": "early intimate encounter with {partners}",
         "garment_mode": "s3_loosen",
         "is_wet": False,
         "posture": "pressed close on the bed",
+        "action": "Kissing and caressing",
         "climax": False,
         "drive_state": "lustful",
         "drive_heat": 75,
@@ -103,13 +133,19 @@ DESIRE_ROOM_STAGE_SPECS: dict[str, dict[str, Any]] = {
         "stage_key": "foreplay",
         "bar_visible": True,
         "active": True,
-        "meter": 55,
-        "status": "Deepening Pleasure",
+        "meter": 25,
+        "status": "Rising Pleasure",
+        "aroused_sources": [
+            {"source": "flirt_tease", "turns": 2},
+            {"source": "kissing", "turns": 3},
+            {"source": "undressing", "turns": 4},
+        ],
         "romantic_heat": 90,
         "contact_tpl": "active foreplay with {partners}",
         "garment_mode": "loosen_blocking",
-        "is_wet": True,
+        "is_wet": False,
         "posture": "entangled in heated foreplay",
+        "action": "Intimate touching",
         "climax": False,
         "drive_state": "lustful",
         "drive_heat": 82,
@@ -118,13 +154,20 @@ DESIRE_ROOM_STAGE_SPECS: dict[str, dict[str, Any]] = {
         "stage_key": "intercourse",
         "bar_visible": True,
         "active": True,
-        "meter": 80,
-        "status": "On the Brink",
+        "meter": 60,
+        "status": "Deepening Pleasure",
+        "aroused_sources": [
+            {"source": "flirt_tease", "turns": 2},
+            {"source": "kissing", "turns": 3},
+            {"source": "caress_touch", "turns": 3},
+            {"source": "undressing", "turns": 4},
+        ],
         "romantic_heat": 95,
         "contact_tpl": "active intercourse with {partners}",
         "garment_mode": "loosen_blocking",
-        "is_wet": True,
+        "is_wet": False,
         "posture": "entangled intimately on the bed",
+        "action": "Moving together",
         "climax": False,
         "drive_state": "lustful",
         "drive_heat": 90,
@@ -133,15 +176,17 @@ DESIRE_ROOM_STAGE_SPECS: dict[str, dict[str, Any]] = {
         "stage_key": "aftercare",
         "bar_visible": True,
         "active": False,
-        "meter": 15,
+        "meter": 0,
         "status": "Aftershocks",
+        "aroused_sources": [],
         "status_male": "Climaxed (Spent)",
         "status_female": "Aftershocks",
         "romantic_heat": 20,
         "contact_tpl": "post-intimate aftercare with {partners}",
         "garment_mode": "loosen_blocking",
-        "is_wet": True,
+        "is_wet": False,
         "posture": "curled together in post-intimate afterglow",
+        "action": "Cuddling in aftercare",
         "climax": True,
         "drive_state": "afterglow",
         "drive_heat": 20,
@@ -367,14 +412,23 @@ def _sync_stage_actors_to_physical_state(
     )
 
     old_flow = phys.get("intimacy_flow") if isinstance(phys.get("intimacy_flow"), dict) else {}
-    new_flow = default_intimacy_flow()
+    _base_flow = default_intimacy_flow()
+    new_flow = copy.deepcopy(_base_flow)
     new_flow.update(copy.deepcopy(old_flow))
+    for _stage_clr_k in ("current_want", "pending_want", "last_act", "scene_position", "contact_surface"):
+        if _stage_clr_k in _base_flow:
+            new_flow[_stage_clr_k] = copy.deepcopy(_base_flow[_stage_clr_k])
+        else:
+            new_flow.pop(_stage_clr_k, None)
     new_flow["stage"] = stage_code
     new_flow["stage_key"] = spec["stage_key"]
     new_flow["romantic_heat"] = spec["romantic_heat"]
     new_flow["active_bid"] = None
     new_flow["round_number"] = max(1, int(old_flow.get("round_number") or 1))
+    new_flow["partner_stages"] = {pn.strip().lower(): stage_code for pn in partner_names}
     phys["intimacy_flow"] = new_flow
+    phys.pop("scene_position", None)
+    phys.pop("contact_surface", None)
 
     partner_label = ", ".join(partner_names) if partner_names else "your partner"
     if spec["contact_tpl"] is None:
@@ -394,6 +448,7 @@ def _sync_stage_actors_to_physical_state(
     exc["partner_demanded"] = False
     exc["unsatisfied_partner"] = ""
     exc["unsatisfied_partners"] = []
+    exc.pop("last_act", None)
 
     is_fem_player = is_female_gender(p_gender)
     player_s6_status = spec.get("status_female", "Aftershocks") if is_fem_player else spec.get("status_male", "Climaxed (Spent)")
@@ -408,7 +463,13 @@ def _sync_stage_actors_to_physical_state(
         "climaxes_count": 1 if stage_code == "S6" else 0,
         "just_climaxed": False,
         "satisfaction_state": "satisfied" if stage_code == "S6" else "",
+        "aroused_sources": [],
+        "aroused_stacks": 0,
+        "aroused_turns": 0,
+        "put_off_turns": 0,
     }
+    seeded_partner_sources = [dict(s) for s in (spec.get("aroused_sources") or [])]
+    seeded_max_turns = max((int(s.get("turns") or 0) for s in seeded_partner_sources), default=0)
     for pn in partner_names:
         pn_gen = partner_genders.get(pn.lower(), "female")
         pn_s6_status = (
@@ -423,6 +484,10 @@ def _sync_stage_actors_to_physical_state(
             "climaxes_count": 1 if stage_code == "S6" else 0,
             "just_climaxed": False,
             "satisfaction_state": "satisfied" if stage_code == "S6" else "",
+            "aroused_sources": [dict(s) for s in seeded_partner_sources],
+            "aroused_stacks": len(seeded_partner_sources),
+            "aroused_turns": seeded_max_turns,
+            "put_off_turns": 0,
         }
     exc["actors"] = next_exc_actors
     exc["partner_satisfaction"] = {pn: "satisfied" for pn in partner_names} if stage_code == "S6" else {}
@@ -440,11 +505,14 @@ def _sync_stage_actors_to_physical_state(
     player_actor["clothing"] = _apply_stage_garments(player_actor, spec["garment_mode"])
     player_actor["is_wet"] = spec["is_wet"]
     player_actor["posture"] = spec["posture"]
+    player_actor["current_action"] = spec["action"]
     player_actor["composure"] = (
-        "exhausted" if stage_code == "S6" else ("flustered" if stage_code in ("S3", "S4", "S5") else "composed")
+        "exhausted" if stage_code == "S6" else ("flustered" if stage_code == "S2" else "composed")
     )
     player_actor["climax_count"] = max(1, int(player_actor.get("climax_count") or 0)) if spec["climax"] else 0
     player_actor["in_refractory"] = bool(spec["climax"] and not is_fem_player)
+    actor_actions_map = dict(phys.get("actor_actions") or {}) if isinstance(phys.get("actor_actions"), dict) else {}
+    actor_actions_map[canonical_actor_key(p_actor_key)] = spec["action"]
 
     for pn in partner_names:
         a_key = match_actor_key(pn, actors) or pn
@@ -454,12 +522,15 @@ def _sync_stage_actors_to_physical_state(
         part_actor["clothing"] = _apply_stage_garments(part_actor, spec["garment_mode"])
         part_actor["is_wet"] = spec["is_wet"]
         part_actor["posture"] = spec["posture"]
+        part_actor["current_action"] = spec["action"]
         part_actor["composure"] = (
-            "exhausted" if stage_code == "S6" else ("flustered" if stage_code in ("S3", "S4", "S5") else "composed")
+            "exhausted" if stage_code == "S6" else ("flustered" if stage_code == "S2" else "composed")
         )
         part_actor["climax_count"] = max(1, int(part_actor.get("climax_count") or 0)) if spec["climax"] else 0
         part_gen = partner_genders.get(pn.lower(), "female")
         part_actor["in_refractory"] = bool(spec["climax"] and not is_female_gender(part_gen))
+        actor_actions_map[canonical_actor_key(a_key)] = spec["action"]
+    phys["actor_actions"] = actor_actions_map
 
     # Never keep stale bystanders inside actors
     for ak in list(actors.keys()):
@@ -491,14 +562,14 @@ def _sync_stage_actors_to_physical_state(
             if pc and int(pc.get("id") or 0) == cid:
                 continue
             ch_row = c.execute(
-                "SELECT gender, status_effects_json FROM characters WHERE id = ?",
+                "SELECT gender, status_effects FROM characters WHERE id = ?",
                 (cid,),
             ).fetchone()
             if not ch_row:
                 continue
             ch_effs = []
             try:
-                raw_e = json.loads(ch_row["status_effects_json"] or "[]")
+                raw_e = json.loads(ch_row["status_effects"] or "[]")
                 if isinstance(raw_e, list):
                     ch_effs = [
                         e for e in raw_e if not str(e).lower().startswith(("refractory recovery", "satisfied"))
@@ -512,7 +583,7 @@ def _sync_stage_actors_to_physical_state(
             )
             ch_effs.append(ch_badge)
             c.execute(
-                "UPDATE characters SET status_effects_json = ? WHERE id = ?",
+                "UPDATE characters SET status_effects = ? WHERE id = ?",
                 (json.dumps(ch_effs, default=str), cid),
             )
     else:
@@ -704,12 +775,7 @@ def reset_desire_room_stamina_sandbox(
             raise LookupError(f"Session {eff_sid} not found.")
         sess = dict(row)
         d_state = get_desire_room_state(eff_sid, session=sess, conn=c)
-        theme = str(d_state.get("theme") or "").strip().lower()
-        curr_nid = str(sess.get("current_node_id") or "").strip()
-        bystanders_on = bool(d_state.get("bystanders_enabled", True))
-        reset_stage = (
-            "S1" if (theme == "lounge" and curr_nid == DESIRE_ROOM_LOUNGE_NODE_ID and bystanders_on) else "S2"
-        )
+        reset_stage = "S1"
 
         res = apply_desire_room_stage_switch(
             eff_sid,
@@ -808,7 +874,14 @@ def _apply_turn_offs_mode(
             d["turn_offs"] = "None"
             d["act_dislikes"] = ""
             d["body_dislikes"] = []
+            d["custom_turn_offs"] = []
             d["zero_intimate_dislikes"] = True
+            if isinstance(d.get("intimate_preferences"), dict):
+                _ip_n = dict(d["intimate_preferences"])
+                _ip_n["dislikes"] = []
+                _ip_n["hard_limits"] = []
+                _ip_n["custom_turn_offs"] = []
+                d["intimate_preferences"] = _ip_n
         return
 
     if mode == "strict_discretion":
@@ -817,6 +890,21 @@ def _apply_turn_offs_mode(
             "fetishes": prof.get("fetishes") or app.get("fetishes") or "",
             "desires_and_kinks": prof.get("desires_and_kinks") or app.get("desires_and_kinks") or "",
             "turn_ons": prof.get("turn_ons") or app.get("turn_ons") or "",
+            "act_likes": prof.get("act_likes") or app.get("act_likes") or "",
+            "act_dislikes": prof.get("act_dislikes") or app.get("act_dislikes") or "",
+            "body_likes": prof.get("body_likes") or app.get("body_likes") or [],
+            "body_dislikes": prof.get("body_dislikes") or app.get("body_dislikes") or [],
+            "custom_turn_ons": prof.get("custom_turn_ons") or app.get("custom_turn_ons") or [],
+            "custom_turn_offs": prof.get("custom_turn_offs") or app.get("custom_turn_offs") or [],
+            "intimate_preferences": (
+                copy.deepcopy(prof["intimate_preferences"])
+                if isinstance(prof.get("intimate_preferences"), dict)
+                else (
+                    copy.deepcopy(app["intimate_preferences"])
+                    if isinstance(app.get("intimate_preferences"), dict)
+                    else None
+                )
+            ),
         }
         _sanitize_strict_discretion_attrs(combined)
         for d in (app, prof):
@@ -825,6 +913,8 @@ def _apply_turn_offs_mode(
             d["desires_and_kinks"] = combined["desires_and_kinks"]
             d["turn_ons"] = combined["turn_ons"]
             d["zero_intimate_dislikes"] = False
+            if isinstance(combined.get("intimate_preferences"), dict):
+                d["intimate_preferences"] = copy.deepcopy(combined["intimate_preferences"])
         return
 
     seed_h = int(hashlib.md5(f"desire_tune:{eff_sid}:{partner_npc_id}".encode("utf-8")).hexdigest()[:12], 16)
@@ -835,9 +925,30 @@ def _apply_turn_offs_mode(
         openness=openness_tier,
     )
     is_none = toff_str.strip().lower() in ("", "none")
+    from mechanics.intimacy.preferences import normalize_intimate_preferences, resolve_preference_id
+
+    _new_limits: list[str] = []
+    if not is_none:
+        for _raw_t in toff_str.split(","):
+            _cid = resolve_preference_id(_raw_t.strip())
+            if _cid and _cid not in _new_limits:
+                _new_limits.append(_cid)
     for d in (app, prof):
         d["turn_offs"] = toff_str or "None"
         d["zero_intimate_dislikes"] = is_none
+        _ip_cur = normalize_intimate_preferences(d)
+        _ip_cur["hard_limits"] = []
+        if is_none:
+            _ip_cur["dislikes"] = []
+        else:
+            _existing_d = [
+                x for x in (_ip_cur.get("dislikes") or [])
+                if x not in _new_limits
+            ]
+            from mechanics.intimacy.preferences import INTIMATE_PREFERENCE_CATALOG as _IPC_DR
+            _keep_acts = [x for x in _existing_d if x in _IPC_DR and _IPC_DR[x].domain != "dealbreakers"]
+            _ip_cur["dislikes"] = list(_keep_acts) + [x for x in _new_limits if x not in _keep_acts]
+        d["intimate_preferences"] = _ip_cur
 
 
 def tune_desire_room_partner(
@@ -851,6 +962,7 @@ def tune_desire_room_partner(
     experience_mode: str | None = None,
     turn_offs_mode: str | None = None,
     preset: str | None = None,
+    preference_overrides: dict[str, str] | None = None,
     player_char: dict[str, Any] | None = None,
     session: dict[str, Any] | None = None,
     conn: Any = None,
@@ -950,6 +1062,54 @@ def tune_desire_room_partner(
                 dynamic_label=dyn_now,
                 openness_tier=op_now,
             )
+
+        if preference_overrides:
+            from mechanics.intimacy.preferences import (
+                INTIMATE_PREFERENCE_CATALOG,
+                normalize_intimate_preferences,
+                project_preferences_to_legacy_fields,
+            )
+
+            ip_cur = normalize_intimate_preferences(prof if prof.get("intimate_preferences") else app)
+            likes = [x for x in (ip_cur.get("likes") or []) if x in INTIMATE_PREFERENCE_CATALOG]
+            dislikes = [x for x in (ip_cur.get("dislikes") or []) if x in INTIMATE_PREFERENCE_CATALOG]
+            for raw_pid, raw_state in preference_overrides.items():
+                pid = str(raw_pid or "").strip()
+                st = str(raw_state or "").strip().lower()
+                if pid not in INTIMATE_PREFERENCE_CATALOG:
+                    raise ValueError(f"Unknown intimate preference id: {pid!r}")
+                if st not in ("like", "neutral", "dislike"):
+                    raise ValueError(f"Invalid preference override state for {pid!r}: {st!r}")
+                likes = [x for x in likes if x != pid]
+                dislikes = [x for x in dislikes if x != pid]
+                _spec_po = INTIMATE_PREFERENCE_CATALOG[pid]
+                if st == "like":
+                    if _spec_po.is_kink:
+                        if not ip_cur.get("signature_kink"):
+                            ip_cur["signature_kink"] = pid
+                        elif ip_cur["signature_kink"] != pid:
+                            likes.append(pid)
+                    else:
+                        likes.append(pid)
+                elif st == "dislike":
+                    dislikes.append(pid)
+                if st in ("neutral", "dislike") and ip_cur.get("signature_kink") == pid:
+                    ip_cur["signature_kink"] = ""
+                    _other_kink = next(
+                        (x for x in likes if x in INTIMATE_PREFERENCE_CATALOG and INTIMATE_PREFERENCE_CATALOG[x].is_kink),
+                        "",
+                    )
+                    if _other_kink:
+                        ip_cur["signature_kink"] = _other_kink
+                        likes = [x for x in likes if x != _other_kink]
+            ip_cur["likes"] = likes
+            ip_cur["dislikes"] = dislikes
+            ip_cur["hard_limits"] = []
+            legacy_fields = project_preferences_to_legacy_fields(ip_cur)
+            for d in (app, prof):
+                d["intimate_preferences"] = copy.deepcopy(ip_cur)
+                d.update(legacy_fields)
+                d["zero_intimate_dislikes"] = not bool(dislikes)
 
         app_json = json.dumps(app, default=str)
         prof_json = json.dumps(prof, default=str)
@@ -1096,6 +1256,18 @@ def build_partner_tune_snapshot(
             else:
                 toff_mode = "default"
 
+            from mechanics.intimacy.preferences import normalize_intimate_preferences
+
+            norm_prefs = normalize_intimate_preferences(prof if prof.get("intimate_preferences") else app)
+            likes_set = set(norm_prefs.get("likes") or [])
+            if norm_prefs.get("signature_kink"):
+                likes_set.add(str(norm_prefs["signature_kink"]))
+            dislikes_set = set(norm_prefs.get("dislikes") or [])
+            pref_states = {
+                pid: ("like" if pid in likes_set else ("dislike" if pid in dislikes_set else "neutral"))
+                for pid in DESIRE_ROOM_QUICK_PREF_IDS
+            }
+
             actual_nid = str(c_row["npc_id"] or nid)
             out[actual_nid] = {
                 "npc_id": actual_nid,
@@ -1106,6 +1278,7 @@ def build_partner_tune_snapshot(
                 "dynamic": dyn_now,
                 "experience_mode": exp_mode,
                 "turn_offs_mode": toff_mode,
+                "preference_states": pref_states,
             }
     return out
 
@@ -1172,9 +1345,9 @@ def build_desire_room_stage_choices(
         if not isinstance(phys, dict):
             phys = {}
         flow = phys.get("intimacy_flow") if isinstance(phys.get("intimacy_flow"), dict) else {}
-        stage_u = str(flow.get("stage") or "S2").strip().upper()
+        stage_u = str(flow.get("stage") or "S1").strip().upper()
         if stage_u not in DESIRE_ROOM_STAGE_SPECS:
-            stage_u = "S2"
+            stage_u = "S1"
 
         raw_npcs = sess.get("current_npcs")
         if not isinstance(raw_npcs, list):
@@ -1200,7 +1373,7 @@ def build_desire_room_stage_choices(
         active_bid = flow.get("active_bid") if isinstance(flow.get("active_bid"), dict) else None
         cur_want = flow.get("current_want") if isinstance(flow.get("current_want"), dict) else None
 
-        if stage_u in ("S1", "S2"):
+        if stage_u in ("S0", "S1", "S2"):
             from mechanics.social.conversation.band_fallbacks import build_s0_s2_romantic_ladder_choices
             from mechanics.social.conversation.conversation_choices import resolve_partner_conversation_profile
 

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import asyncio
+import functools
+import inspect
 import random
 import re
 from typing import Any
@@ -32,6 +34,7 @@ from .state import (
     _prioritize_healthy_candidates,
     _semaphore,
     _unwrap_live_llm_blocked,
+    get_session_cache_key,
     log,
 )
 
@@ -43,6 +46,17 @@ _PREFILL_UNSUPPORTED: set[tuple[str, str]] = set()
 _COT_SUPPRESS_UNSUPPORTED: set[tuple[str, str]] = set()
 _MIN_P_UNSUPPORTED: set[tuple[str, str]] = set()
 _CACHE_PROMPT_UNSUPPORTED: set[tuple[str, str]] = set()
+_SESSION_CACHE_KEY_UNSUPPORTED: set[tuple[str, str]] = set()
+
+
+def _is_openrouter_endpoint(base_url: str = "") -> bool:
+    """Return True when *base_url* targets OpenRouter."""
+    raw = str(base_url or "").strip().lower()
+    if not raw:
+        return False
+    parsed = urlparse(raw if "://" in raw else f"http://{raw}")
+    host = (parsed.hostname or "").strip("[]").lower()
+    return host == "openrouter.ai" or host.endswith(".openrouter.ai")
 
 
 def _is_localhost_endpoint(base_url: str = "") -> bool:
@@ -76,6 +90,7 @@ def _build_candidate_extra_body(
     *,
     want_suppress_cot: bool = False,
     use_utility: bool = False,
+    is_nsfw: bool = False,
 ) -> dict[str, Any]:
     """Build per-candidate extra_body wire hints respecting per-key unsupported caches."""
     extra: dict[str, Any] = {}
@@ -85,7 +100,95 @@ def _build_candidate_extra_body(
         extra["min_p"] = 0.06
     if _is_localhost_url(base_url) and cache_key not in _CACHE_PROMPT_UNSUPPORTED:
         extra["cache_prompt"] = True
+    role = "utility" if use_utility else ("nsfw" if is_nsfw else "narrator")
+    session_key = get_session_cache_key(role)
+    if (
+        session_key
+        and _is_openrouter_endpoint(base_url)
+        and cache_key not in _SESSION_CACHE_KEY_UNSUPPORTED
+    ):
+        extra["session_id"] = session_key
     return extra
+
+
+def _resolve_openai_prompt_cache_key(
+    base_url: str,
+    cache_key: tuple[str, str],
+    *,
+    use_utility: bool = False,
+    is_nsfw: bool = False,
+) -> str | None:
+    """Return a sticky prompt_cache_key for official OpenAI endpoints when supported."""
+    if not _is_openai_official(base_url) or cache_key in _SESSION_CACHE_KEY_UNSUPPORTED:
+        return None
+    role = "utility" if use_utility else ("nsfw" if is_nsfw else "narrator")
+    return get_session_cache_key(role)
+
+
+_PROMPT_CACHE_KEY_SIG_CACHE: dict[Any, tuple[bool, bool]] = {}
+
+
+def _is_cacheable_callable(fn: Any) -> bool:
+    if isinstance(fn, functools.partial):
+        return False
+    if hasattr(fn, "__wrapped__"):
+        return False
+    fn_dict = getattr(fn, "__dict__", None)
+    if isinstance(fn_dict, dict) and "__signature__" in fn_dict:
+        return False
+    if getattr(type(fn), "__module__", "").startswith("unittest.mock"):
+        return False
+    return True
+
+
+def _inspect_prompt_cache_key_support(create_fn: Any) -> tuple[bool, bool]:
+    """Return (supports_top_level, supports_extra_body) for a chat.completions.create callable."""
+    if create_fn is None:
+        return True, False
+    cache_id: Any = None
+    if inspect.ismethod(create_fn) and getattr(create_fn, "__self__", None) is not None:
+        self_obj = create_fn.__self__
+        if (
+            not getattr(type(self_obj), "__module__", "").startswith("unittest.mock")
+            and not hasattr(create_fn, "__wrapped__")
+        ):
+            cache_id = (type(self_obj), create_fn.__name__)
+    elif (
+        not inspect.isfunction(create_fn)
+        and not inspect.isbuiltin(create_fn)
+        and _is_cacheable_callable(create_fn)
+    ):
+        cache_id = type(create_fn)
+    if cache_id is not None and cache_id in _PROMPT_CACHE_KEY_SIG_CACHE:
+        return _PROMPT_CACHE_KEY_SIG_CACHE[cache_id]
+    try:
+        params = inspect.signature(create_fn).parameters
+        has_var_kw = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values())
+        supports_top = ("prompt_cache_key" in params) or has_var_kw
+        supports_extra = "extra_body" in params
+        res = (supports_top, supports_extra)
+    except (TypeError, ValueError):
+        res = (True, False)
+    if cache_id is not None:
+        _PROMPT_CACHE_KEY_SIG_CACHE[cache_id] = res
+    return res
+
+
+def _apply_openai_prompt_cache_key(
+    kwargs: dict[str, Any],
+    prompt_cache_key: str | None,
+    create_fn: Any = None,
+) -> None:
+    """Attach prompt_cache_key directly when create_fn accepts it, else via extra_body when supported."""
+    if not prompt_cache_key:
+        return
+    supports_top, supports_extra = _inspect_prompt_cache_key_support(create_fn)
+    if supports_top:
+        kwargs["prompt_cache_key"] = prompt_cache_key
+    elif supports_extra:
+        extra = dict(kwargs.get("extra_body") or {})
+        extra["prompt_cache_key"] = prompt_cache_key
+        kwargs["extra_body"] = extra
 
 
 def get_candidate_models(
@@ -406,7 +509,9 @@ def _should_suppress_cot(
 _NAMED_UNKNOWN_FIELD_RE = re.compile(
     r"(?:unknown\s+(?:field|parameter|argument)|unexpected\s+keyword(?:\s+argument)?|unrecognized(?:\s+request)?(?:\s+(?:argument|field|parameter))?)\s*(?:[:=]\s*['\"`]?|['\"`])([a-z0-9_.-]+)['\"`]?"
 )
-_EXTRA_BODY_KEY_NAMES = frozenset({"min_p", "cache_prompt", "chat_template_kwargs", "enable_thinking", "extra_body"})
+_EXTRA_BODY_KEY_NAMES = frozenset(
+    {"min_p", "cache_prompt", "session_id", "prompt_cache_key", "chat_template_kwargs", "enable_thinking", "extra_body"}
+)
 _PENALTY_KEY_NAMES = frozenset({"presence_penalty", "frequency_penalty", "penalty"})
 _NON_EXTRA_TOP_LEVEL_MARKERS = (
     "response_format",
@@ -432,6 +537,8 @@ _NON_PENALTY_PARAM_MARKERS = (
     "stream_options",
     "min_p",
     "cache_prompt",
+    "session_id",
+    "prompt_cache_key",
     "chat_template_kwargs",
     "enable_thinking",
     "extra_body",
@@ -480,6 +587,8 @@ def _strip_unsupported_bad_request_params(
         new_extra = dict(raw_extra)
         mentions_min_p = "min_p" in err_str
         mentions_cache_prompt = "cache_prompt" in err_str
+        mentions_session_id = "session_id" in err_str
+        mentions_prompt_cache_key = "prompt_cache_key" in err_str
         mentions_cot = "chat_template_kwargs" in err_str or "enable_thinking" in err_str
         mentions_other_top_level = any(
             p in err_str for p in _NON_EXTRA_TOP_LEVEL_MARKERS
@@ -494,6 +603,16 @@ def _strip_unsupported_bad_request_params(
             _CACHE_PROMPT_UNSUPPORTED.add(cache_key)
             new_extra.pop("cache_prompt", None)
             extra_changed = True
+        if mentions_session_id and "session_id" in new_extra:
+            log.info("Model '%s' rejected session_id; caching bypass for endpoint.", model_name)
+            _SESSION_CACHE_KEY_UNSUPPORTED.add(cache_key)
+            new_extra.pop("session_id", None)
+            extra_changed = True
+        if mentions_prompt_cache_key and "prompt_cache_key" in new_extra:
+            log.info("Model '%s' rejected prompt_cache_key in extra_body; caching bypass for endpoint.", model_name)
+            _SESSION_CACHE_KEY_UNSUPPORTED.add(cache_key)
+            new_extra.pop("prompt_cache_key", None)
+            extra_changed = True
         if mentions_cot and "chat_template_kwargs" in new_extra:
             log.info(
                 "Model '%s' rejected CoT suppression extra_body; caching bypass for endpoint.",
@@ -506,7 +625,7 @@ def _strip_unsupported_bad_request_params(
             extra_changed = True
 
         if (
-            not (mentions_min_p or mentions_cache_prompt or mentions_cot)
+            not (mentions_min_p or mentions_cache_prompt or mentions_session_id or mentions_prompt_cache_key or mentions_cot)
             and not mentions_other_top_level
             and any(
                 marker in err_str
@@ -520,7 +639,12 @@ def _strip_unsupported_bad_request_params(
             )
         ):
             # Progressively strip optional wire hints first so CoT suppression is never poisoned needlessly
-            if "min_p" in new_extra or "cache_prompt" in new_extra:
+            if (
+                "min_p" in new_extra
+                or "cache_prompt" in new_extra
+                or "session_id" in new_extra
+                or "prompt_cache_key" in new_extra
+            ):
                 if "min_p" in new_extra:
                     _MIN_P_UNSUPPORTED.add(cache_key)
                     new_extra.pop("min_p", None)
@@ -529,9 +653,17 @@ def _strip_unsupported_bad_request_params(
                     _CACHE_PROMPT_UNSUPPORTED.add(cache_key)
                     new_extra.pop("cache_prompt", None)
                     extra_changed = True
+                if "session_id" in new_extra:
+                    _SESSION_CACHE_KEY_UNSUPPORTED.add(cache_key)
+                    new_extra.pop("session_id", None)
+                    extra_changed = True
+                if "prompt_cache_key" in new_extra:
+                    _SESSION_CACHE_KEY_UNSUPPORTED.add(cache_key)
+                    new_extra.pop("prompt_cache_key", None)
+                    extra_changed = True
                 if extra_changed:
                     log.info(
-                        "Model '%s' rejected optional extra_body hints; stripped min_p/cache_prompt first.",
+                        "Model '%s' rejected optional extra_body hints; stripped min_p/cache_prompt/session_id/prompt_cache_key first.",
                         model_name,
                     )
             else:
@@ -542,6 +674,8 @@ def _strip_unsupported_bad_request_params(
                         kwargs["max_tokens"] = min(2048, int(LLM_THINKING_MAX_TOKENS))
                     extra_changed = True
                 if "extra_body" in err_str and new_extra:
+                    if "session_id" in new_extra or "prompt_cache_key" in new_extra:
+                        _SESSION_CACHE_KEY_UNSUPPORTED.add(cache_key)
                     new_extra.clear()
                     extra_changed = True
                 if extra_changed:
@@ -558,9 +692,14 @@ def _strip_unsupported_bad_request_params(
             changed = True
     elif "extra_body" in kwargs and any(
         marker in err_str
-        for marker in ("extra_body", "chat_template_kwargs", "enable_thinking", "min_p", "cache_prompt")
+        for marker in ("extra_body", "chat_template_kwargs", "enable_thinking", "min_p", "cache_prompt", "session_id")
     ):
         kwargs.pop("extra_body", None)
+        changed = True
+    if "prompt_cache_key" in err_str and "prompt_cache_key" in kwargs:
+        log.info("Model '%s' rejected prompt_cache_key; caching bypass for endpoint.", model_name)
+        _SESSION_CACHE_KEY_UNSUPPORTED.add(cache_key)
+        kwargs.pop("prompt_cache_key", None)
         changed = True
     if ("reasoning_effort" in err_str or "reasoning" in err_str) and "reasoning_effort" in kwargs:
         log.info("Model '%s' does not support reasoning_effort; bypassing.", model_name)

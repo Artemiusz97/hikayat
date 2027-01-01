@@ -481,6 +481,7 @@ def _select_artifact_label(
     *,
     lang: str,
     seed: str,
+    exclude_artifacts: set[str] | None = None,
 ) -> str:
     if fact_type not in ("record", "physical"):
         return ""
@@ -490,7 +491,13 @@ def _select_artifact_label(
     items = [str(x).strip() for x in (cap.get(bucket_key) or ()) if str(x or "").strip()]
     if not items:
         return "log" if fact_type == "record" else "trace"
-    return items[_det_idx(seed, len(items))]
+    start = _det_idx(seed, len(items))
+    excluded_low = {str(x).strip().lower() for x in (exclude_artifacts or set()) if str(x or "").strip()}
+    for offset in range(len(items)):
+        cand = items[(start + offset) % len(items)]
+        if cand.lower() not in excluded_low:
+            return cand
+    return items[start]
 
 
 def _choose_fact_type(
@@ -796,10 +803,13 @@ def _pick_node_for_anchor(
     used_node_ids: set[str],
     climax_node_id: str,
     allow_climax_node: bool,
+    used_node_fact_types: set[tuple[str, str]] | None = None,
 ) -> tuple[dict[str, Any] | None, str, str | None]:
     has_npc = bool(isinstance(npc_row, Mapping) and str(npc_row.get("npc_id") or "").strip())
-    ordered_nodes: list[dict[str, Any]] = []
+    fallback_prof = str(cap_catalog.get("fallback_profile") or "none").strip().lower() or "none"
+    used_pairs = used_node_fact_types or set()
 
+    npc_nodes: list[dict[str, Any]] = []
     if isinstance(npc_row, Mapping):
         bi = npc_row.get("basic_info") if isinstance(npc_row.get("basic_info"), Mapping) else {}
         fac_meta = npc_row.get("_faction_meta") if isinstance(npc_row.get("_faction_meta"), Mapping) else {}
@@ -817,34 +827,99 @@ def _pick_node_for_anchor(
                 continue
             if not allow_climax_node and climax_node_id and nid == climax_node_id:
                 continue
-            ordered_nodes.append(dict(node))
+            npc_nodes.append(dict(node))
 
-    # Prefer unused candidate nodes before reusing already-anchored venues
-    unused = [dict(n) for n in candidate_nodes if str(n.get("node_id") or "") not in used_node_ids]
-    reused = [dict(n) for n in candidate_nodes if str(n.get("node_id") or "") in used_node_ids]
-    ordered_nodes.extend(unused)
-    ordered_nodes.extend(reused)
+    def _dedupe_nodes(items: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for n in items:
+            nid = str(n.get("node_id") or "").strip()
+            if not nid or nid in seen:
+                continue
+            seen.add(nid)
+            out.append(dict(n))
+        return out
 
-    seen_nids: set[str] = set()
-    for node in ordered_nodes:
+    npc_unused = [n for n in _dedupe_nodes(npc_nodes) if str(n.get("node_id") or "") not in used_node_ids]
+    npc_reused = [n for n in _dedupe_nodes(npc_nodes) if str(n.get("node_id") or "") in used_node_ids]
+    unused_cands = [dict(n) for n in candidate_nodes if str(n.get("node_id") or "") not in used_node_ids]
+    reused_cands = [dict(n) for n in candidate_nodes if str(n.get("node_id") or "") in used_node_ids]
+
+    def _prof(node: Mapping[str, Any]) -> str:
+        return _resolve_effective_profile_key(node, scen_key=scen_key, nodes_by_id=nodes_by_id, cap_catalog=cap_catalog)
+
+    def _split_profiled(items: Sequence[Mapping[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        profiled: list[dict[str, Any]] = []
+        fallback_only: list[dict[str, Any]] = []
+        for n in items:
+            if _prof(n) != fallback_prof:
+                profiled.append(dict(n))
+            else:
+                fallback_only.append(dict(n))
+        return profiled, fallback_only
+
+    npc_unused_prof, npc_unused_fb = _split_profiled(npc_unused)
+    cand_unused_prof, cand_unused_fb = _split_profiled(unused_cands)
+
+    ordered_nodes = _dedupe_nodes(
+        npc_unused_prof
+        + cand_unused_prof
+        + npc_unused_fb
+        + cand_unused_fb
+        + npc_reused
+        + reused_cands
+    )
+
+    def _pick_fact_for_node(node: Mapping[str, Any], *, require_npc: bool, avoid_used_pair: bool) -> tuple[str, str | None]:
         nid = str(node.get("node_id") or "").strip()
-        if not nid or nid in seen_nids:
-            continue
-        seen_nids.add(nid)
-        prof = _resolve_effective_profile_key(node, scen_key=scen_key, nodes_by_id=nodes_by_id, cap_catalog=cap_catalog)
-        ft = _choose_fact_type(unknown_kind, prof, cap_catalog, has_npc=has_npc)
+        prof = _prof(node)
+        profile_caps = cap_catalog.get("profile_capabilities") if isinstance(cap_catalog.get("profile_capabilities"), Mapping) else {}
+        cap = profile_caps.get(prof) if isinstance(profile_caps.get(prof), Mapping) else (profile_caps.get(fallback_prof) or {})
+        allowed_ft = [str(x).strip().lower() for x in (cap.get("allowed_fact_types") or ()) if str(x or "").strip()]
+        if avoid_used_pair and used_pairs:
+            prefer = [ft for ft in _UNKNOWN_FACT_PREFERENCE.get(unknown_kind, ("testimony", "physical", "access", "bypass")) if ft in allowed_ft and (nid, ft) not in used_pairs]
+            if not prefer:
+                return prof, None
+            ft = _choose_fact_type(unknown_kind, prof, cap_catalog, has_npc=require_npc, prefer_types=prefer)
+            if ft is not None and (nid, ft) not in used_pairs:
+                return prof, ft
+            return prof, None
+        ft = _choose_fact_type(unknown_kind, prof, cap_catalog, has_npc=require_npc)
+        return prof, ft
+
+    npc_node_ids = {
+        str(n.get("node_id") or "").strip()
+        for n in (npc_unused + npc_reused)
+        if isinstance(n, Mapping) and n.get("node_id")
+    }
+
+    # Pass 1: prefer unused (node_id, fact_type) pairs with NPC-bound capability
+    if used_pairs:
+        for node in ordered_nodes:
+            _n_req_npc = bool(has_npc and str(node.get("node_id") or "").strip() in npc_node_ids)
+            prof, ft = _pick_fact_for_node(node, require_npc=_n_req_npc, avoid_used_pair=True)
+            if ft is not None:
+                return node, prof, ft
+        if has_npc:
+            for node in ordered_nodes:
+                prof, ft = _pick_fact_for_node(node, require_npc=False, avoid_used_pair=True)
+                if ft is not None:
+                    return node, prof, ft
+
+    # Pass 2: standard match across ordered nodes (unused profiled -> unused fallback -> reused)
+    for node in ordered_nodes:
+        _n_req_npc = bool(has_npc and str(node.get("node_id") or "").strip() in npc_node_ids)
+        prof, ft = _pick_fact_for_node(node, require_npc=_n_req_npc, avoid_used_pair=False)
         if ft is not None:
             return node, prof, ft
 
     # No node compatible with NPC-bound fact type; try without NPC requirement.
     if has_npc:
         for node in ordered_nodes:
-            nid = str(node.get("node_id") or "").strip()
-            prof = _resolve_effective_profile_key(node, scen_key=scen_key, nodes_by_id=nodes_by_id, cap_catalog=cap_catalog)
-            ft = _choose_fact_type(unknown_kind, prof, cap_catalog, has_npc=False)
+            prof, ft = _pick_fact_for_node(node, require_npc=False, avoid_used_pair=False)
             if ft is not None:
                 return node, prof, ft
-    return None, str(cap_catalog.get("fallback_profile") or "none"), None
+    return None, fallback_prof, None
 
 
 def _build_anchor_dict(
@@ -863,6 +938,7 @@ def _build_anchor_dict(
     lang: str,
     nodes_by_id: Mapping[str, Mapping[str, Any]],
     is_location_known: bool = False,
+    exclude_artifacts: set[str] | None = None,
 ) -> dict[str, Any]:
     nid = str((node or {}).get("node_id") or "").strip()
     zone_node, _ = _find_zone_and_realm(node, nodes_by_id)
@@ -884,7 +960,15 @@ def _build_anchor_dict(
 
     profile_caps = cap_catalog.get("profile_capabilities") if isinstance(cap_catalog.get("profile_capabilities"), Mapping) else {}
     cap = profile_caps.get(profile_key) if isinstance(profile_caps.get(profile_key), Mapping) else {}
-    artifact = _select_artifact_label(fact_type, cap, lang=lang, seed=f"{anchor_id}:{nid}:{fact_type}")
+    artifact = _select_artifact_label(
+        fact_type,
+        cap,
+        lang=lang,
+        seed=f"{anchor_id}:{nid}:{fact_type}",
+        exclude_artifacts=exclude_artifacts,
+    )
+    if artifact and exclude_artifacts is not None:
+        exclude_artifacts.add(artifact.lower())
 
     templates = cap_catalog.get("templates") if isinstance(cap_catalog.get("templates"), Mapping) else {}
     lead_labels = templates.get("lead_labels") if isinstance(templates.get("lead_labels"), Mapping) else {}
@@ -1312,12 +1396,17 @@ def compile_truth_graph_v2(
     anchors: list[dict[str, Any]] = []
     used_node_ids: set[str] = set()
     used_npc_ids: set[str] = set()
+    tried_npc_ids: set[str] = set()
+    used_node_fact_types: set[tuple[str, str]] = set()
+    used_artifacts_by_node: dict[str, set[str]] = {}
+    seen_anchor_signatures: set[tuple[str, str]] = set()
     anchor_counter = 0
 
     def _next_npc() -> dict[str, Any] | None:
+        blocked = used_npc_ids | tried_npc_ids
         for row in cast_pool:
             rid = str(row.get("npc_id") or "")
-            if rid and rid not in used_npc_ids:
+            if rid and rid not in blocked:
                 return row
         return cast_pool[0] if cast_pool else None
 
@@ -1341,6 +1430,10 @@ def compile_truth_graph_v2(
     for obj_ref, unk_id, unk_kind, desired in anchor_plan:
         for _ in range(desired):
             npc_row = _next_npc()
+            if isinstance(npc_row, Mapping):
+                npc_cand_id = str(npc_row.get("npc_id") or "").strip()
+                if npc_cand_id:
+                    tried_npc_ids.add(npc_cand_id)
             node, prof, ft = _pick_node_for_anchor(
                 unk_kind,
                 candidate_nodes,
@@ -1351,17 +1444,20 @@ def compile_truth_graph_v2(
                 used_node_ids=used_node_ids,
                 climax_node_id=str(climax_node_id or ""),
                 allow_climax_node=is_location_known,
+                used_node_fact_types=used_node_fact_types,
             )
             if node is None or ft is None:
                 continue
-            anchor_counter += 1
+            cand_nid = str(node.get("node_id") or "").strip()
+            node_artifacts = used_artifacts_by_node.setdefault(cand_nid, set())
+            tentative_num = anchor_counter + 1
             anchor_target_name = (
                 eff_culprit_name
                 if (is_culprit_known or unk_kind == "unknown_identity") and eff_culprit_name
                 else fb["target"]
             )
             anc = _build_anchor_dict(
-                anchor_id=f"{quest_id}-ANC-{anchor_counter}",
+                anchor_id=f"{quest_id}-ANC-{tentative_num}",
                 objective_id=obj_ref["obj_id"],
                 unknown_kind=unk_kind,
                 unknown_id=unk_id,
@@ -1375,11 +1471,18 @@ def compile_truth_graph_v2(
                 lang=eff_lang,
                 nodes_by_id=nodes_by_id,
                 is_location_known=is_location_known,
+                exclude_artifacts=node_artifacts,
             )
+            sig = (str(anc.get("label") or "").strip().lower(), str(anc.get("node_id") or ""))
+            if sig in seen_anchor_signatures and obj_ref["lead_ids"]:
+                continue
+            anchor_counter = tentative_num
+            seen_anchor_signatures.add(sig)
             anchors.append(anc)
             obj_ref["lead_ids"].append(anc["anchor_id"])
             if anc["node_id"]:
                 used_node_ids.add(anc["node_id"])
+                used_node_fact_types.add((anc["node_id"], ft))
             if anc["npc_id"]:
                 used_npc_ids.add(anc["npc_id"])
 

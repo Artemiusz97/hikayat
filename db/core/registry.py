@@ -174,6 +174,16 @@ SESSION_TABLE_REGISTRY: tuple[SessionTableSpec, ...] = (
         rollback_handler="db.sessions.sessions_repo.rollback_session_normalized_state_after_turn",
     ),
     SessionTableSpec(
+        name="phone_notification_acks",
+        purge_order=25,
+        load_tier=35,
+        include_in_save_slot=True,
+        post_load_hook="remap_phone_notification_ack_signatures",
+        rollback_mode="delete_gt_turn",
+        rollback_turn_col="updated_turn",
+        rollback_result_key="phone_notification_acks_deleted",
+    ),
+    SessionTableSpec(
         name="commitments_ledger",
         orig_id_alias="_orig_commitment_id",
         session_key_cols=("commitment_key",),

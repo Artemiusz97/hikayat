@@ -1227,6 +1227,196 @@ def _stage_folklore_village_presence(sctx: _PreTurnStageContext) -> None:
             log.debug("Folklore stage hook skipped: %s", _fk_stage_err)
 
 
+def _stage_patron_dwelling_and_astral_presence(sctx: _PreTurnStageContext) -> None:
+    """Stage isolated dwelling-bound Patron NPCs or private Sanctuary Astral Communion projections."""
+    if not sctx.sess_id:
+        return
+    try:
+        from mechanics.magic.pacts import (
+            BLACK_MARKET_ROTATION_IDS,
+            build_patron_npc_actor,
+            build_patron_scene_directives,
+            get_patron_by_id,
+            has_companion_vault_sponsorship,
+            is_entity_contracts_scenario,
+            is_patron_allowed_in_scenario,
+            resolve_dwelling_patron_id,
+        )
+        if not is_entity_contracts_scenario(sctx.scen_key):
+            return
+
+        # Idempotent backfill for existing campaigns: run inline only when persist_db=True,
+        # otherwise stage for apply_outcome's atomic UnitOfWork so live preparation stays read-only.
+        if not sctx.session.get("_patron_dwellings_synced_v2"):
+            if sctx.persist_db:
+                try:
+                    db.ensure_session_patron_dwellings_seeded(sctx.sess_id, sctx.scen_key)
+                    db.refresh_stale_folklore_contract_schedules(sctx.sess_id)
+                    sctx.session["_patron_dwellings_synced_v2"] = True
+                    db.update_session(sctx.sess_id, extra={"_patron_dwellings_synced_v2": True})
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception as exc:
+                    log.debug("Patron dwelling backfill skipped for session %s: %s", sctx.sess_id, exc)
+            else:
+                sctx.pending_roster_ops["patron_dwelling_backfill"] = {"scen_key": sctx.scen_key}
+
+        active_nid = str((sctx.effective_node_id or "") or sctx.session.get("current_node_id") or "").strip()
+        cur_day = max(1, int(sctx.session.get("current_day") or 1))
+        cur_min = int(sctx.session.get("current_minute") or 480)
+        contained_records = list(sctx.session.get("contained_anomalies_log") or [])
+        host_uid = int(sctx.session.get("host_user_id") or 0)
+        char = db.get_character(host_uid, session_id=sctx.sess_id) if host_uid else {}
+        active_pacts = db.get_player_active_pacts(sctx.sess_id, host_uid) if host_uid else []
+        pacts_by_pid = {str(p.get("patron_id") or ""): p for p in active_pacts if isinstance(p, dict)}
+        enemies_alive = [
+            e for e in (sctx.session.get("nearby_enemies") or ())
+            if isinstance(e, dict) and int(e.get("hp", 0) or 0) > 0
+        ]
+
+        staged_patron_npcs: list[dict] = []
+
+        # 1. Clear or re-stage Sanctuary Astral Communion projection
+        astral_info = sctx.session.get("_active_astral_patron")
+        if isinstance(astral_info, dict) and astral_info.get("patron_id"):
+            ast_pid = str(astral_info["patron_id"]).strip()
+            ast_nid = str(astral_info.get("node_id") or "").strip()
+            if (
+                sctx.has_exited_convo
+                or enemies_alive
+                or (sctx.is_movement and ast_nid and active_nid and active_nid != ast_nid)
+                or ast_pid not in pacts_by_pid
+            ):
+                sctx.session.pop("_active_astral_patron", None)
+                if sctx.persist_db:
+                    db.update_session(sctx.sess_id, extra={"_active_astral_patron": None})
+                else:
+                    sctx.relocation_extra_updates["_active_astral_patron"] = None
+                _expired_names_low: set[str] = set()
+                _kept_stage_npcs: list[dict] = []
+                for _sn_ast in sctx.stage_npcs:
+                    if isinstance(_sn_ast, dict) and _sn_ast.get("is_astral_communion"):
+                        _sn_pid = str(_sn_ast.get("patron_id") or "").strip()
+                        if not _sn_pid or _sn_pid == ast_pid:
+                            _exp_nm = _get_npc_name(_sn_ast).strip()
+                            if _exp_nm:
+                                _expired_names_low.add(_exp_nm.lower())
+                                sctx.seen_stage_names.discard(_exp_nm.lower())
+                            continue
+                    _kept_stage_npcs.append(_sn_ast)
+                sctx.stage_npcs = _kept_stage_npcs
+                if _expired_names_low:
+                    sctx.new_partners = [
+                        _np for _np in sctx.new_partners
+                        if str(_np or "").strip().lower() not in _expired_names_low
+                    ]
+            else:
+                ast_pat = get_patron_by_id(
+                    ast_pid,
+                    scenario_or_key=sctx.scen_key,
+                    contained_records=contained_records,
+                )
+                if ast_pat and is_patron_allowed_in_scenario(ast_pat, sctx.scen_key):
+                    ast_actor = build_patron_npc_actor(
+                        ast_pat,
+                        char=char,
+                        is_astral_communion=True,
+                        is_bound_to_player=True,
+                        bound_contract_row=pacts_by_pid.get(ast_pid),
+                        scenario_or_key=sctx.scen_key,
+                    )
+                    sctx.add_stage_npc(ast_actor)
+                    if ast_actor["name"] not in sctx.new_partners:
+                        sctx.new_partners.append(ast_actor["name"])
+                    staged_patron_npcs.append(ast_actor)
+
+        # 2. Dwelling-bound Patron NPC (fixed cell, wild dwelling, captured specimen, or rotating auction cage)
+        if active_nid and not sctx.access_gate_info.get("gated"):
+            n_state = db.get_world_node_state(sctx.sess_id, active_nid) or {}
+            if n_state.get("is_patron_dwelling"):
+                allowed_rotation = [
+                    pid
+                    for pid in BLACK_MARKET_ROTATION_IDS
+                    if (
+                        (p_cand := get_patron_by_id(pid, scenario_or_key=sctx.scen_key))
+                        and is_patron_allowed_in_scenario(p_cand, sctx.scen_key)
+                    )
+                ]
+                dwell_pid = resolve_dwelling_patron_id(
+                    n_state,
+                    session_id=sctx.sess_id,
+                    current_day=cur_day,
+                    rotation_pool=allowed_rotation,
+                )
+                if dwell_pid:
+                    # Enforce legal vault membership/sponsorship/rank-3+ or outlaw membership/sponsorship/raid access
+                    f_gate = str(n_state.get("faction_gate") or "").strip().lower()
+                    authorized = True
+                    if f_gate and not sctx.access_gate_info.get("force_open"):
+                        from mechanics.social.factions.factions_engine import (
+                            ANOMALOUS_OUTLAW_ARCHETYPES,
+                            get_anomalous_faction_state,
+                        )
+                        f_st = get_anomalous_faction_state(sctx.sess_id, user_id=host_uid, persist_db=False)
+                        p_arch = str(f_st.get("faction_archetype_key") or "").strip().lower()
+                        p_rank = int(f_st.get("rank_tier") or f_st.get("rank") or 1)
+                        sponsored, _ = has_companion_vault_sponsorship(sctx.session, host_uid, f_gate)
+                        is_outlaw = f_gate in ANOMALOUS_OUTLAW_ARCHETYPES
+                        is_raiding = bool(sctx.session.get("is_raiding_outlaw_hq") or n_state.get("breached_by_player"))
+                        authorized = (
+                            (p_arch == f_gate)
+                            or sponsored
+                            or (not is_outlaw and p_arch not in ANOMALOUS_OUTLAW_ARCHETYPES and p_rank >= 3)
+                            or (is_outlaw and is_raiding)
+                        )
+                    if authorized:
+                        dwell_pat = get_patron_by_id(
+                            dwell_pid,
+                            scenario_or_key=sctx.scen_key,
+                            contained_records=contained_records,
+                        )
+                        if dwell_pat and is_patron_allowed_in_scenario(dwell_pat, sctx.scen_key):
+                            # Avoid duplicate staging when astral communion already matches this dwelling patron
+                            if not any(sn.get("patron_id") == dwell_pid for sn in staged_patron_npcs):
+                                is_bound = dwell_pid in pacts_by_pid
+                                spurned = db.is_patron_spurned_for_holder(sctx.sess_id, host_uid, dwell_pid) if host_uid else False
+                                ex_row = db.get_exclusive_tier3_holder(
+                                    sctx.sess_id, dwell_pid, exclude_holder_id=str(host_uid)
+                                ) if host_uid else None
+                                ex_holder = (
+                                    str((ex_row.get("metadata") or {}).get("holder_name") or ex_row.get("holder_id"))
+                                    if ex_row else ""
+                                )
+                                dwell_actor = build_patron_npc_actor(
+                                    dwell_pat,
+                                    char=char,
+                                    is_containment_chamber=bool(n_state.get("is_containment_chamber")),
+                                    is_astral_communion=False,
+                                    is_bound_to_player=is_bound,
+                                    bound_contract_row=pacts_by_pid.get(dwell_pid),
+                                    is_spurned=spurned,
+                                    exclusive_tier3_holder=ex_holder,
+                                    scenario_or_key=sctx.scen_key,
+                                )
+                                sctx.add_stage_npc(dwell_actor)
+                                if sctx.is_movement and not sctx.has_exited_convo and dwell_actor["name"] not in sctx.new_partners:
+                                    sctx.new_partners.append(dwell_actor["name"])
+                                staged_patron_npcs.append(dwell_actor)
+
+        if staged_patron_npcs:
+            for p_dir in build_patron_scene_directives(
+                staged_patron_npcs,
+                current_minute=cur_min,
+                scenario_or_key=sctx.scen_key,
+            ):
+                if p_dir and p_dir not in sctx.stage_directives:
+                    sctx.stage_directives.append(p_dir)
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception as _pat_stage_err:
+        log.debug("Patron staging skipped: %s", _pat_stage_err)
+
+
 def stage_pre_turn_presence(sctx: _PreTurnStageContext) -> None:
     """Stage NPCs for arrival vs same-location turns, threshold gates, witnesses, and folklore realms."""
     if sctx.is_movement:
@@ -1236,6 +1426,7 @@ def stage_pre_turn_presence(sctx: _PreTurnStageContext) -> None:
         _evaluate_multi_turn_threshold_gate(sctx, curr_day, curr_node_id_val)
     _stage_active_quest_witnesses(sctx)
     _stage_folklore_village_presence(sctx)
+    _stage_patron_dwelling_and_astral_presence(sctx)
 
 
 def apply_scene_tension_timer_and_isolation(sctx: _PreTurnStageContext) -> None:

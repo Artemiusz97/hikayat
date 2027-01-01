@@ -9,6 +9,7 @@ export const ATLAS_FEATURE_ICON_KEYS = [
   'board',
   'transit',
   'home',
+  'patron',
   'discreet',
   'private',
   'restricted',
@@ -67,6 +68,15 @@ const ATLAS_ICON_SPECS = {
     descKey: 'atlas.legend_home_desc',
     descFallback: 'Owned residence, starter quarters, or residential space.',
     chipCls: 'bg-emerald-950/50 text-emerald-200 border-emerald-700/55 hover:border-emerald-400/75',
+  },
+  patron: {
+    icon: '🩸',
+    legendGlyph: '🩸',
+    labelKey: 'atlas.legend_patron_label',
+    labelFallback: 'Entity Dwelling',
+    descKey: 'atlas.legend_patron_desc',
+    descFallback: 'Isolated threshold or containment chamber housing an Entity Patron.',
+    chipCls: 'bg-rose-950/65 text-rose-200 border-rose-500/70 hover:border-rose-400/85',
   },
   discreet: {
     icon: '🤫',
@@ -129,7 +139,7 @@ const ATLAS_ICON_SPECS = {
     labelFallback: 'Known Present',
     descKey: 'atlas.legend_npc_summary_desc',
     descFallback: 'Count of known characters currently at this location or visible inside.',
-    chipCls: 'bg-slate-900/70 text-gray-200 border-fantasy-border/75 hover:border-fantasy-accent/65',
+    chipCls: 'bg-white/[0.07] text-gray-100 border-fantasy-border/50 hover:border-fantasy-accent/65',
   },
 };
 
@@ -332,6 +342,7 @@ const WorldMapIconTooltip = ({
       className="relative inline-flex items-center align-middle shrink-0"
       onMouseEnter={handleMouseEnter}
       onMouseLeave={handleMouseLeave}
+      onBlur={handleBlur}
     >
       <button
         ref={triggerRef}
@@ -341,9 +352,8 @@ const WorldMapIconTooltip = ({
         aria-controls={isOpen ? popoverId : undefined}
         onClick={handleClick}
         onFocus={handleFocus}
-        onBlur={handleBlur}
         className={`inline-flex items-center justify-center gap-1 rounded-md border text-[11px] leading-none px-1.5 py-1 min-h-[24px] min-w-[24px] transition-colors cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-fantasy-accent ${
-          className || 'bg-black/35 text-gray-200 border-fantasy-border/70 hover:border-fantasy-accent/70'
+          className || 'bg-white/[0.06] text-gray-200 border-fantasy-border/50 hover:border-fantasy-accent/70'
         }`}
       >
         <span aria-hidden="true" className="leading-none">

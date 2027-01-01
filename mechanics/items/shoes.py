@@ -55,8 +55,8 @@ SHOE_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "mass": "light", "handedness": "Versatile", "armor_type": "unarmored",
         "base_dt": 0,
         "type_dt": {},
-        "base_cha": 1, "base_eva": 1,
-        "stat_modifiers": {"cha": 1, "eva": 1},
+        "base_eva": 1,
+        "stat_modifiers": {"eva": 1},
         "protection_types": ["social"],
         "special_traits": ["social", "civilian", "formal"]
     },
@@ -64,7 +64,7 @@ SHOE_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "mass": "light", "handedness": "Versatile", "armor_type": "unarmored",
         "base_dt": 0,
         "type_dt": {},
-        "stat_modifiers": {"cha": 1, "eva": 1},
+        "stat_modifiers": {"eva": 1},
         "protection_types": ["social"],
         "special_traits": ["social", "civilian", "period_formal", "dapper"]
     },
@@ -72,7 +72,7 @@ SHOE_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "mass": "medium", "handedness": "Versatile", "armor_type": "unarmored",
         "base_dt": 0,
         "type_dt": {},
-        "stat_modifiers": {"cha": 1, "physical_res": 3},
+        "stat_modifiers": {"physical_res": 3},
         "protection_types": ["social"],
         "special_traits": ["social", "civilian", "steampunk", "period"]
     },
@@ -80,7 +80,7 @@ SHOE_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "mass": "light", "handedness": "Versatile", "armor_type": "unarmored",
         "base_dt": 0,
         "type_dt": {},
-        "stat_modifiers": {"cha": 1, "eva": 1},
+        "stat_modifiers": {"eva": 1},
         "protection_types": ["social"],
         "special_traits": ["social", "civilian", "formal", "glamorous"]
     },

@@ -17,6 +17,7 @@ from .settings import (
     normalize_dialogue_mode,
     normalize_narration_style,
     normalize_narrative_pacing,
+    normalize_protagonist_voice,
 )
 
 _log = logging.getLogger(__name__)
@@ -1095,6 +1096,42 @@ def _post_remap_commitments_conflicting_ids(load_ctx: dict[str, Any]) -> None:
             _log.warning("Post-load commitment conflict remap failed for commitment %s: %s", cm_r["id"], exc)
 
 
+def _post_remap_phone_notification_ack_signatures(load_ctx: dict[str, Any]) -> None:
+    commitment_id_map: dict[int, int] = load_ctx["id_maps"].get("commitments_ledger") or {}
+    conn = load_ctx["conn"]
+    new_sid = load_ctx["new_session_id"]
+    rows = conn.execute(
+        "SELECT notif_key, ack_signature FROM phone_notification_acks WHERE session_id = ? AND ack_signature LIKE 'appt:%'",
+        (new_sid,),
+    ).fetchall()
+    for r in rows:
+        sig = str(r["ack_signature"] or "")
+        body = sig[5:]
+        remapped: list[str] = []
+        for tok in body.split(","):
+            tok_s = tok.strip()
+            if not tok_s:
+                continue
+            try:
+                old_id = int(tok_s)
+            except (TypeError, ValueError):
+                remapped.append(tok_s)
+                continue
+            mapped = commitment_id_map.get(old_id)
+            if mapped is not None:
+                remapped.append(str(mapped))
+        if remapped:
+            conn.execute(
+                "UPDATE phone_notification_acks SET ack_signature = ? WHERE session_id = ? AND notif_key = ?",
+                (f"appt:{','.join(remapped)}", new_sid, r["notif_key"]),
+            )
+        else:
+            conn.execute(
+                "DELETE FROM phone_notification_acks WHERE session_id = ? AND notif_key = ?",
+                (new_sid, r["notif_key"]),
+            )
+
+
 def _post_remap_campaign_spines_nested_ids(load_ctx: dict[str, Any]) -> None:
     conn = load_ctx["conn"]
     old_sid = load_ctx["old_session_id"]
@@ -1458,6 +1495,7 @@ _POST_LOAD_HOOKS: dict[str, Callable[[dict[str, Any]], None]] = {
     "rebuild_session_digests_fts": _post_rebuild_session_digests_fts,
     "remap_clue_deduction_parents": _post_remap_clue_deduction_parents,
     "remap_commitments_conflicting_ids": _post_remap_commitments_conflicting_ids,
+    "remap_phone_notification_ack_signatures": _post_remap_phone_notification_ack_signatures,
     "remap_campaign_spines_nested_ids": _post_remap_campaign_spines_nested_ids,
     "remap_quest_dossiers_nested_ids": _post_remap_quest_dossiers_nested_ids,
 }
@@ -1564,6 +1602,7 @@ def _build_session_snapshot_in_conn(
     )
     sess_dict["verbosity"] = normalize_narration_style(raw_save_verb)
     sess_dict["dialogue_mode"] = normalize_dialogue_mode(sess_dict.get("dialogue_mode"))
+    sess_dict["protagonist_voice"] = normalize_protagonist_voice(sess_dict.get("protagonist_voice"))
 
     # Gather all child table data declaratively from SESSION_TABLE_REGISTRY
     child_data: dict[str, list[dict[str, Any]]] = {}
@@ -2042,8 +2081,9 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
             try:
                 p_obj = json.loads(raw_phys) if isinstance(raw_phys, str) else dict(raw_phys)
                 if isinstance(p_obj, dict) and isinstance(p_obj.get("actors"), dict) and p_obj["actors"]:
+                    from .sessions_repo import extract_scene_meta_from_physical_state as _extract_sm_save
                     legacy_phys_patch = dict(p_obj)
-                    clean_room_meta = {k: v for k, v in p_obj.items() if k != "actors"}
+                    clean_room_meta = _extract_sm_save(p_obj)
                     sess_data["physical_state_json"] = json.dumps(clean_room_meta) if clean_room_meta else "{}"
             except (json.JSONDecodeError, TypeError, ValueError):
                 legacy_phys_patch = None
@@ -2084,6 +2124,7 @@ def load_adventure_slot(user_id: int, slot_name: str) -> dict:
         )
         sess_data["verbosity"] = normalize_narration_style(raw_load_verb)
         sess_data["dialogue_mode"] = normalize_dialogue_mode(sess_data.get("dialogue_mode"))
+        sess_data["protagonist_voice"] = normalize_protagonist_voice(sess_data.get("protagonist_voice"))
         sess_data = {k: v for k, v in sess_data.items() if k in valid_session_cols}
 
         # Make sure any dict/list fields are serialized

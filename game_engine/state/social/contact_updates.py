@@ -104,6 +104,11 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
     if is_mechanic_enabled(scen_key, "contact_list") or is_mechanic_enabled(scen_key, "relationship_meter"):
         enemy_list = game_engine.get_active_enemies(outcome) or game_engine.get_active_enemies(session)
         enemy_names = {game_engine._get_npc_name(e).lower() for e in enemy_list if e}
+        _cbt_res_sc = outcome.get("_combat_result") if isinstance(outcome, dict) and isinstance(outcome.get("_combat_result"), dict) else {}
+        for _el_k in ("dead_enemies", "surrendered_enemies"):
+            for _en_nm in (_cbt_res_sc.get(_el_k) or ()):
+                if isinstance(_en_nm, str) and _en_nm.strip():
+                    enemy_names.add(_en_nm.strip().lower())
         party_names = set()
         for c in (party or []):
             if isinstance(c, (list, tuple)) and c and isinstance(c[0], dict) and c[0].get("name"):
@@ -149,6 +154,7 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
             if isinstance(ru, dict)
         }
 
+        _deferred_roster_writes: list[tuple[str, Any]] = []
         for npc in all_scene_npcs:
             n_name = game_engine._get_npc_name(npc)
             if not n_name or n_name.lower() == "none" or n_name.lower() in enemy_names or n_name.lower() in party_names:
@@ -163,6 +169,40 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
 
             n_low_sc = n_name.lower().strip()
             n_slug_sc = n_low_sc.replace(" ", "_")
+            if isinstance(npc, dict) and npc.get("pending_enemy_promotion"):
+                engaged_pending = (
+                    is_dialogue
+                    or n_low_sc in existing_ru_names
+                    or any(
+                        str(a.get("target_npc") or a.get("target_name") or "").strip().lower() == n_low_sc
+                        for a in (actions or ())
+                        if isinstance(a, dict)
+                    )
+                )
+                if not engaged_pending:
+                    continue
+                is_ce_pending = (
+                    n_low_sc in party_names
+                    or any(
+                        is_check_success(a)
+                        and str(a.get("target_npc") or a.get("target_name") or "").strip().lower() == n_low_sc
+                        and is_contact_exchange_action(str(a.get("label") or a.get("custom_action_text") or ""))
+                        for a in (actions or ())
+                        if isinstance(a, dict)
+                    )
+                )
+                from .enemy_promotion import promote_enemy_to_npc as _promote_pending_npc
+                _promote_pending_npc(
+                    session_id,
+                    npc.get("_pending_promotion_enemy") or npc,
+                    session if isinstance(session, dict) else {},
+                    outcome_kind=str(npc.get("promotion_outcome") or "spared"),
+                    turn_number=_sc_turn_num,
+                    add_to_contacts=is_ce_pending,
+                )
+                npc.pop("pending_enemy_promotion", None)
+                npc.pop("_pending_promotion_enemy", None)
+                continue
             if n_low_sc in _dirty_contact_lows_sc:
                 existing_c = db.get_contact(session_id, n_name, first_char_id, resolve_relations=False)
             else:
@@ -172,6 +212,8 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
             wr_entry = _wr_by_low.get(n_low_sc) or (
                 db.get_world_roster_npc(session_id, n_name, include_legacy_rosters=True) if session_id else None
             )
+            if not existing_c and not wr_entry and namegen.is_generic_enemy_name_v2(n_name):
+                continue
 
             n_role = (npc.get("role") if isinstance(npc, dict) else "") or (wr_entry.get("role") if wr_entry else "") or ""
             n_desc = (npc.get("description") if isinstance(npc, dict) else "") or ""
@@ -478,7 +520,7 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
             if wr_entry and session_id and not _wr_promoted_sc:
                 _wr_key_end = wr_entry.get("npc_id") or n_name
                 if ctx.deferred_tail_writes is not None:
-                    ctx.deferred_tail_writes.append((
+                    _deferred_roster_writes.append((
                         "callable",
                         lambda _sid=session_id, _wk=_wr_key_end, _sl=_sc_slot, _tn=_sc_turn_num: db.record_world_roster_interaction(
                             _sid,
@@ -498,6 +540,9 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
                         met_in_person=True,
                         turn_number=_sc_turn_num,
                     )
+
+        if _deferred_roster_writes and ctx.deferred_tail_writes is not None:
+            ctx.deferred_tail_writes.extend(_deferred_roster_writes)
 
         # Deterministic Social Check & Dialogue Partner Affinity Fallback:
 
@@ -542,14 +587,25 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
                         target_npcs.append(n_name)
 
             if not target_npcs and active_partners:
+                patron_names_low = {
+                    game_engine._get_npc_name(n).strip().lower()
+                    for n in all_scene_npcs
+                    if isinstance(n, dict) and (n.get("is_patron_entity") or n.get("is_astral_communion"))
+                }
                 for ap in active_partners:
+                    if str(ap or "").strip().lower() in patron_names_low:
+                        continue
                     if not relationships.is_contact_eligible(name=ap, scenario=scen_key, session_id=session_id):
                         continue
                     if game_engine.is_dialogue_partner(ap, [label]) or ap.lower() in label_low:
                         if ap not in target_npcs:
                             target_npcs.append(ap)
                 if not target_npcs:
-                    target_npcs.extend([ap for ap in active_partners if relationships.is_contact_eligible(name=ap, scenario=scen_key, session_id=session_id)])
+                    target_npcs.extend([
+                        ap for ap in active_partners
+                        if str(ap or "").strip().lower() not in patron_names_low
+                        and relationships.is_contact_eligible(name=ap, scenario=scen_key, session_id=session_id)
+                    ])
 
             ctx.all_scene_npcs = all_scene_npcs
             for t_npc in target_npcs:

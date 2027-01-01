@@ -5,7 +5,7 @@ description: "Use this skill whenever running pytest, reproducing bugs with seed
 
 # Hikayat Testing, Fuzz Simulation & Release Verification Runbook
 
-Hikayat contains 350+ Python test modules, a Vitest + React Testing Library smoke suite in `web/tests/` (`web/vitest.config.js`), and 6 deterministic fuzzing simulators. Always pick the fastest targeted runner below rather than running the entire test suite blindly. All of `tests/`, `web/tests/`, `web/e2e/`, `web/playwright.config.js`, `pytest.ini`, `scripts/run_tests.py`, `scripts/run_e2e_server.py`, `scripts/simulate_*.py`, `crash_reports/`, and `.desloppify/` are **local-only (gitignored)**: run Python tests via `venv/Scripts/python.exe` (Windows) or `venv/bin/python` (POSIX), and never `git add -f` or commit them.
+Hikayat contains 350+ Python test modules, a Vitest + React Testing Library smoke suite in `web/tests/` (`web/vitest.config.js`), and 6 deterministic fuzzing simulators. Always pick the fastest targeted runner below rather than running the entire test suite blindly. All of `tests/`, `web/tests/`, `web/e2e/`, `web/playwright.config.js`, `pytest.ini`, `scripts/run_tests.py`, `scripts/run_e2e_server.py`, `scripts/simulate_*.py`, and `crash_reports/` are **local-only (gitignored)**: run Python tests via `venv/Scripts/python.exe` (Windows) or `venv/bin/python` (POSIX), and never `git add -f` or commit them.
 
 ---
 
@@ -120,10 +120,21 @@ python .agents/skills/hikayat-sim-and-test/scripts/run_release_gate.py
 python scripts/package_release.py --dry-run
 ```
 
+### Post-Feature & Pre-PR Adversarial Audit (`[MoA:AUDIT]`)
+
+After deterministic tests pass on a multi-file feature or milestone (especially changes touching `mechanics/`, `db/`, `services/`, `api/`, or `web/src/`), suggest running **`[MoA:AUDIT]`** with the matching copy-paste prompt:
+
+- **Uncommitted multi-file feature (before commit — highest recall):**
+  > `[MoA:AUDIT] Audit my uncommitted changes (depth="standard"). Focus on logic bugs, DB save/load & rollback parity, presence/auth guards, UI race conditions, and silent fallbacks.`
+- **Full branch diff (before PR / release):**
+  > `[MoA:AUDIT] Audit my branch diff against <base-branch> (mode="diff", base_ref="<base-branch>", depth="deep", include_coderabbit=true).`
+- **Targeted subsystem check:**
+  > `[MoA:AUDIT] Audit <subsystem-dir> (mode="codebase", depth="standard") for edge cases, state leaks, and missing test coverage.`
+
 ---
 
 ## 6. Common Mistakes & Red Flags
 - **Widening `except` blocks instead of fixing bugs**: Swallowing `NameError` or `UnboundLocalError` fails `HIKAYAT_STRICT=1`; fix the root cause rather than silencing the exception.
 - **Partial `DB_PATH` patching**: Mutating `db.DB_PATH` alone leaves pooled connections in `db/core/connection.py` pointing at live `hikayat.db`; always use `db.use_temporary_db()` or `db.set_db_path(...)`.
 - **Unseeded RNG in combat/stealth tests**: Leaving random rolls unseeded causes intermittent one-shot/crit flakes during parallel `run_tests.py full` runs.
-- **Git-adding local-only files or PowerShell `python -c` multi-line scripts**: Never `git add -f` `tests/`, `scripts/run_tests.py`, `scripts/simulate_*.py`, or `.desloppify/`; write multi-line Python helpers to scratch `.py` files instead of inline PowerShell `-c` strings.
+- **Git-adding local-only files or PowerShell `python -c` multi-line scripts**: Never `git add -f` `tests/`, `scripts/run_tests.py`, or `scripts/simulate_*.py`; write multi-line Python helpers to scratch `.py` files instead of inline PowerShell `-c` strings.

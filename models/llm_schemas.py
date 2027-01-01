@@ -30,6 +30,7 @@ _VALID_SUB_INTENTS = {
     "", "kiss", "foreplay", "manual_give", "manual_receive", "manual_mutual",
     "oral_give", "oral_receive", "oral_mutual", "intercourse",
     "anal_give", "anal_receive", "anal_mutual", "aftercare", "redress",
+    "self_pleasure_player", "self_pleasure_partner", "self_pleasure_mutual",
     "undress_partner", "undress_self", "date", "confession",
     "lockpick", "pickpocket", "gamble", "use_item", "deduce_clues", "explore",
     "hide", "eavesdrop", "combat_attack", "combat_magic", "combat_tactic", "combat_flee",
@@ -798,10 +799,11 @@ class CosmeticActorPose(DictAccessibleModel):
     model_config = ConfigDict(extra="ignore")
     posture: Optional[str] = None
     holding: Optional[str] = None
+    action: Optional[str] = None
     anchor_prop: Optional[str] = None
     proximity: Optional[str] = None
 
-    @field_validator("posture", "holding", mode="before")
+    @field_validator("posture", "holding", "action", mode="before")
     @classmethod
     def coerce_pose_str(cls, v: Any) -> Optional[str]:
         if v is None or isinstance(v, (bool, list, dict)):
@@ -971,6 +973,11 @@ class DeterministicTurnNarration(DictAccessibleModel):
                     h_str = _strip_wrapping_quotes(str(raw_holding).replace("\x00", "")).strip()[:100]
                     if h_str and h_str.lower() not in ("none", "null", "undefined", "n/a"):
                         pose_dict["holding"] = h_str
+                raw_action = val.get("action")
+                if raw_action is not None and not isinstance(raw_action, (bool, list, dict)):
+                    a_str = _strip_wrapping_quotes(str(raw_action).replace("\x00", "")).strip()[:80]
+                    if a_str and a_str.lower() not in ("none", "null", "undefined", "n/a"):
+                        pose_dict["action"] = a_str
                 anc_val = _coerce_anchor_prop(val.get("anchor_prop"))
                 if anc_val:
                     pose_dict["anchor_prop"] = anc_val

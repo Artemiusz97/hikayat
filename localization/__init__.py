@@ -490,6 +490,20 @@ def format_speak_with_npc_label(name: str, role: str = "", language: str = "en")
     return base
 
 
+def format_overhear_pair_label(npc_a: str, npc_b: str, language: str = "en") -> str:
+    """Format the localized 'Listen in on <a> and <b>' ambient overhear choice label."""
+    clean_a = str(npc_a or "").strip()
+    clean_b = str(npc_b or "").strip()
+    if not clean_a or not clean_b:
+        return ""
+    lang = (language or "en").lower().strip()[:2]
+    mod = LOCALES.get(lang, en)
+    tmpl = getattr(mod, "OVERHEAR_PAIR_TEMPLATE", None) or getattr(
+        en, "OVERHEAR_PAIR_TEMPLATE", "Listen in on {a} and {b}"
+    )
+    return str(tmpl).replace("{a}", clean_a).replace("{b}", clean_b)
+
+
 def format_contact_exchange_label(name: str, mode: str = "phone", language: str = "en") -> str:
     """Format an explicit contact-addition choice label across phone, correspondence, and spirit relay modes."""
     clean_name = str(name or "").strip()
@@ -535,6 +549,21 @@ def get_phone_device_name(device_key: str, language: str = "en") -> str:
     if norm in labels:
         return labels[norm]
     return getattr(en, "PHONE_DEVICE_NAMES", {}).get(norm, norm.replace("_", " ").title())
+
+
+def get_phone_bounty_subtitle(subtitle: str, language: str = "en") -> str:
+    """Return the localized display subtitle for phone bounty/commission apps."""
+    raw = str(subtitle or "").strip()
+    if not raw:
+        return ""
+    norm = raw.lower().replace("&", " ").replace("-", "_").replace(" ", "_")
+    norm = "_".join(tok for tok in norm.split("_") if tok)
+    lang = (language or "en").lower().strip()[:2]
+    mod = LOCALES.get(lang, en)
+    labels = getattr(mod, "PHONE_BOUNTY_SUBTITLES", {}) or {}
+    if norm in labels:
+        return labels[norm]
+    return getattr(en, "PHONE_BOUNTY_SUBTITLES", {}).get(norm, raw)
 
 
 def get_seasonal_ui_label(key: str, language: str = "en") -> str:
@@ -871,6 +900,19 @@ def get_merchant_ui_label(key: str, language: str = "en", **kwargs: Any) -> str:
     return text
 
 
+def translate_intimate_preference(pref_id: str, language: str = "en") -> str:
+    """Translate a canonical intimate preference ID into the target language (en, pl, ms, de, zh)."""
+    norm = str(pref_id or "").strip().lower()
+    if not norm:
+        return ""
+    lang_code = (language or "en").lower().strip().split("-")[0][:2]
+    mod = LOCALES.get(lang_code, en)
+    labels = getattr(mod, "INTIMATE_PREFERENCE_LABELS", {}) or {}
+    if norm in labels:
+        return str(labels[norm])
+    return str((getattr(en, "INTIMATE_PREFERENCE_LABELS", {}) or {}).get(norm, norm))
+
+
 __all__ = [
     "SUPPORTED_LOCALES",
     "LOCALES",
@@ -887,6 +929,7 @@ __all__ = [
     "ALL_DIALOGUE_INIT_PREFIXES",
     "format_speak_with_companion_label",
     "format_speak_with_npc_label",
+    "format_overhear_pair_label",
     "format_contact_exchange_label",
     "get_contact_exchange_keywords",
     "ALL_MOVEMENT_PREFIXES",
@@ -935,6 +978,7 @@ __all__ = [
     "get_equipment_ui_label",
     "get_workshop_ui_label",
     "get_merchant_ui_label",
+    "translate_intimate_preference",
     "en",
     "pl",
     "ms",

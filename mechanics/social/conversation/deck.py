@@ -364,7 +364,7 @@ def _is_anomaly_entity(
             continue
         basic = cand.get("basic_info") if isinstance(cand.get("basic_info"), dict) else {}
         for src in (cand, basic):
-            if src.get("is_anomalous_entity"):
+            if src.get("is_anomalous_entity") or src.get("is_patron_entity") or src.get("is_astral_communion"):
                 return True
             if str(src.get("npc_type") or "").strip().lower() == "anomaly":
                 return True
@@ -558,15 +558,27 @@ def compute_discovered_resonance(
         arch = raw_tid[len("calendar_weather_"):].strip()
         wg = map_weather_to_group(arch)
         if wg:
-            if wg == getattr(npc_profile, "liked_weather", "") and wg in (disc.get("liked_weather") or set()):
+            _lw_set = set(getattr(npc_profile, "liked_weathers", ()) or ())
+            if not _lw_set and getattr(npc_profile, "liked_weather", ""):
+                _lw_set.add(getattr(npc_profile, "liked_weather"))
+            _dw_set = set(getattr(npc_profile, "disliked_weathers", ()) or ())
+            if not _dw_set and getattr(npc_profile, "disliked_weather", ""):
+                _dw_set.add(getattr(npc_profile, "disliked_weather"))
+            if wg in _lw_set and wg in (disc.get("liked_weather") or set()):
                 return "like"
-            if wg == getattr(npc_profile, "disliked_weather", "") and wg in (disc.get("disliked_weather") or set()):
+            if wg in _dw_set and wg in (disc.get("disliked_weather") or set()):
                 return "dislike"
     elif raw_tid.startswith("calendar_season_"):
         season = raw_tid[len("calendar_season_"):].strip()
-        if season == getattr(npc_profile, "liked_season", "") and season in (disc.get("liked_season") or set()):
+        _ls_set = set(getattr(npc_profile, "liked_seasons", ()) or ())
+        if not _ls_set and getattr(npc_profile, "liked_season", ""):
+            _ls_set.add(getattr(npc_profile, "liked_season"))
+        _ds_set = set(getattr(npc_profile, "disliked_seasons", ()) or ())
+        if not _ds_set and getattr(npc_profile, "disliked_season", ""):
+            _ds_set.add(getattr(npc_profile, "disliked_season"))
+        if season in _ls_set and season in (disc.get("liked_season") or set()):
             return "like"
-        if season == getattr(npc_profile, "disliked_season", "") and season in (disc.get("disliked_season") or set()):
+        if season in _ds_set and season in (disc.get("disliked_season") or set()):
             return "dislike"
     elif raw_tid.startswith(("calendar_upcoming_fest_", "calendar_past_fest_", "calendar_fest_")):
         for pref in ("calendar_upcoming_fest_", "calendar_past_fest_", "calendar_fest_"):
@@ -1278,7 +1290,6 @@ def deal_social_deck_seeds(
         get_hobby_display_label,
         get_season_display_label,
         get_topic_display_label,
-        get_weather_group_display_label,
         resolve_topic_id,
     )
     from mechanics.social.conversation.social_profile import (
@@ -2118,10 +2129,18 @@ def deal_social_deck_seeds(
                 })
 
             # Seasonal taste neutral check in Layer 1 if weather card not enough variety
-            if _cal_p_prof.liked_season:
-                _s_grp_lbl = get_weather_group_display_label(_cal_p_prof.liked_weather)
+            if (
+                getattr(_cal_p_prof, "liked_seasons", ())
+                or getattr(_cal_p_prof, "disliked_seasons", ())
+                or getattr(_cal_p_prof, "liked_weathers", ())
+                or getattr(_cal_p_prof, "disliked_weathers", ())
+                or _cal_p_prof.liked_season
+                or _cal_p_prof.disliked_season
+                or _cal_p_prof.liked_weather
+                or _cal_p_prof.disliked_weather
+            ):
                 _st_tid = f"friendly_situational:calendar_season_{_deck_season}"
-                if len(layer1_identity) < 2 and _s_grp_lbl:
+                if len(layer1_identity) < 2:
                     layer1_identity.append({
                         "topic_id": _st_tid,
                         "social_topic_id": f"calendar_season_{_deck_season}",

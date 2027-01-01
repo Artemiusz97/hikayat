@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any
 
 import db
@@ -207,6 +208,76 @@ def _commit_staged_pre_turn_social(ctx: _SocialPostTurnContext) -> None:
             except Exception as _eye_err:
                 log.debug("Failed persisting eyewitness memory: %s", _eye_err)
 
+
+
+def _commit_overhear_beat(ctx: _SocialPostTurnContext) -> None:
+    """Persist last_overhear_turn and mark any overheard epistemic fact player-aware inside the active UoW."""
+    session_id = ctx.session_id
+    session = ctx.session
+    outcome = ctx.outcome
+    if not session_id or not isinstance(outcome, dict) or outcome.get("is_fallback"):
+        return
+    ob = outcome.get("_overhear_beat")
+    if not isinstance(ob, dict) or not ob.get("speakers"):
+        return
+    try:
+        combined_nar = get_combined_narrative(outcome).lower()
+        speakers_clean = [str(s or "").strip().lower() for s in (ob.get("speakers") or ()) if str(s or "").strip()]
+        speaker_hit = False
+        for sp in speakers_clean:
+            if sp in combined_nar:
+                speaker_hit = True
+                break
+            first_tok = (sp.split() or [""])[0]
+            if len(first_tok) >= 3 and first_tok in combined_nar:
+                speaker_hit = True
+                break
+        if not speaker_hit:
+            return
+        surfaced_fact_key = str(ob.get("surfaced_fact_key") or "").strip()
+        source_actor_key = str(ob.get("source_actor_key") or "").strip().lower()
+        topic_ok = True
+        if surfaced_fact_key:
+            _stop = {"the", "and", "for", "with", "that", "this", "from", "about", "into", "over", "their", "have", "been", "were", "was", "are"}
+            topic_words = [
+                w for w in re.findall(r"[^\W\d_]{4,}", str(ob.get("topic_summary") or "").lower(), flags=re.UNICODE)
+                if w not in _stop
+            ]
+            if not topic_words or not any(w in combined_nar for w in topic_words):
+                return
+        target_turn = int(
+            outcome.get("_target_turn")
+            or (session.get("turn_count") if isinstance(session, dict) else 0)
+            or 1
+        )
+        db.update_session(session_id, extra={"last_overhear_turn": target_turn})
+        if isinstance(session, dict):
+            session["last_overhear_turn"] = target_turn
+        if surfaced_fact_key and topic_ok:
+            db.upsert_epistemic_knowledge(
+                session_id,
+                surfaced_fact_key,
+                "player",
+                confidence="rumor",
+                containment_state="active",
+                source_actor_key=source_actor_key,
+                acquisition_channel="overheard",
+                hop_count=1,
+                player_aware=1,
+                turn=target_turn,
+            )
+            if source_actor_key:
+                db.upsert_epistemic_knowledge(
+                    session_id,
+                    surfaced_fact_key,
+                    source_actor_key,
+                    player_aware=1,
+                    turn=target_turn,
+                )
+    except (NameError, UnboundLocalError, ImportError):
+        raise
+    except Exception as _oh_err:
+        log.warning("Failed committing ambient overhear beat: %s", _oh_err)
 
 
 def _commit_epistemic_and_sandbox_actions(ctx: _SocialPostTurnContext) -> None:
@@ -1239,6 +1310,7 @@ def _reduce_social_and_milestones(
 
     _commit_staged_pre_turn_social(ctx)
     _commit_epistemic_and_sandbox_actions(ctx)
+    _commit_overhear_beat(ctx)
     if not _in_des_social:
         _process_escorts_phone_and_recruitment(ctx)
         contact_updates.track_scene_npcs_and_fallback_affinity(ctx)

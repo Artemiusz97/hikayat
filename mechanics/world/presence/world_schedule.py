@@ -1350,6 +1350,7 @@ def evaluate_world_schedule_node_access(
     graph_view: Any = None,
     nodes_by_id: Optional[Mapping[str, Any]] = None,
     calendar_ctx: Any = None,
+    active_events: Optional[Sequence[Mapping[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """
     Evaluates dynamic world-schedule facility locks for a node at (current_day, current_minute).
@@ -1382,7 +1383,9 @@ def evaluate_world_schedule_node_access(
         _ctx_fb_ovr = ((getattr(calendar_ctx, "festival_bundle", {}) or {}).get("schedule_overrides") or {}) if not _ctx_stasis else {}
         _ctx_perm_break = False if (_ctx_stasis or _ctx_is_adult) else _get_session_permanent_school_break(session_id, session)
         _ctx_scars = () if (_ctx_stasis or _ctx_is_adult) else _get_session_active_scar_keys(
-            session_id, session, active_events=getattr(calendar_ctx, "active_events", None)
+            session_id,
+            session,
+            active_events=(active_events if active_events is not None else getattr(calendar_ctx, "active_events", None)),
         )
         _ctx_suspend = False if _ctx_stasis else ((bool(getattr(calendar_ctx, "campus_classes_suspended", False)) or _ctx_perm_break) and not _ctx_is_adult)
         _ctx_school_flags = resolve_school_schedule_flags(
@@ -1425,6 +1428,7 @@ def evaluate_world_schedule_node_access(
             session_id=session_id,
             graph_view=graph_view,
             nodes_by_id=nodes_by_id,
+            active_events=active_events,
         )
     is_stasis = bool(cal_ovr.get("is_temporal_stasis"))
     eff_season = "" if is_stasis else str(cal_ovr.get("season") or "spring").strip().lower()

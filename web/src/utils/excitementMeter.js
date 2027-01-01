@@ -18,6 +18,8 @@ export const deriveExcitementStatusKey = (rawStatus, meter = 0) => {
     if (stLow.includes('watching with arousal') || stLow === 'watching_with_arousal') return 'watching_with_arousal';
     if (stLow.includes('on the brink') || stLow.includes('edging') || stLow === 'on_the_brink') return 'on_the_brink';
     if (stLow.includes('deepening pleasure') || stLow === 'deepening_pleasure') return 'deepening_pleasure';
+    if (stLow.includes('rising pleasure') || stLow === 'rising_pleasure') return 'rising_pleasure';
+    if (stLow.includes('stirring') || stLow === 'stirring') return 'stirring';
     if (stLow.includes('maintaining rhythm') || stLow === 'maintaining_rhythm') return 'maintaining_rhythm';
     if (stLow.includes('sensual warmth') || stLow === 'sensual_warmth') return 'sensual_warmth';
     if (stLow.includes('arousal building') || stLow === 'arousal_building') return 'arousal_building';
@@ -28,7 +30,8 @@ export const deriveExcitementStatusKey = (rawStatus, meter = 0) => {
   if (m >= 100) return 'climax_reached';
   if (m >= 75) return 'on_the_brink';
   if (m >= 50) return 'deepening_pleasure';
-  if (m > 0) return 'arousal_building';
+  if (m >= 25) return 'rising_pleasure';
+  if (m > 0) return 'stirring';
   return 'warming_up';
 };
 
@@ -52,7 +55,9 @@ const SPECIAL_QUALITATIVE_STATUS_KEYS = new Set([
 
 const DEFAULT_STATUS_FALLBACKS = {
   warming_up: 'Warming Up',
+  stirring: 'Stirring',
   arousal_building: 'Arousal Building',
+  rising_pleasure: 'Rising Pleasure',
   sensual_warmth: 'Sensual Warmth',
   deepening_pleasure: 'Deepening Pleasure',
   maintaining_rhythm: 'Maintaining Rhythm',
@@ -131,12 +136,23 @@ export const getLocalizedActTypeLabel = (actType, t) => {
 };
 
 const STAGE_CODE_TO_KEY = {
+  s0: 'social',
   s1: 'soft_romance',
   s2: 'charged',
   s3: 'early_intimacy',
   s4: 'foreplay',
   s5: 'intercourse',
   s6: 'aftercare',
+};
+
+const STAGE_KEY_TO_CODE = {
+  social: 'S0',
+  soft_romance: 'S1',
+  charged: 'S2',
+  early_intimacy: 'S3',
+  foreplay: 'S4',
+  intercourse: 'S5',
+  aftercare: 'S6',
 };
 
 const DEFAULT_STAGE_FALLBACKS = {
@@ -155,6 +171,14 @@ export const resolveIntimacyStageKey = (stageOrKey) => {
   return DEFAULT_STAGE_FALLBACKS[norm] ? norm : '';
 };
 
+export const getIntimacyStageCode = (stageOrKey, { includeSocial = false } = {}) => {
+  const raw = String(stageOrKey || '').trim().toLowerCase();
+  if (!raw || raw === 'none') return '';
+  if (raw === 's0' || raw === 'social') return includeSocial ? 'S0' : '';
+  const normKey = STAGE_CODE_TO_KEY[raw] || raw;
+  return STAGE_KEY_TO_CODE[normKey] || '';
+};
+
 export const getIntimacyStageLabel = (stageKey, t) => {
   const normKey = resolveIntimacyStageKey(stageKey);
   if (!normKey) return '';
@@ -162,4 +186,24 @@ export const getIntimacyStageLabel = (stageKey, t) => {
   return typeof t === 'function'
     ? t(`outcomes.intimacy_stages.${normKey}`, fallback)
     : fallback;
+};
+
+export const formatIntimacyStageBadge = (
+  stageOrKey,
+  t,
+  { showCode = false, includeSocial = false } = {}
+) => {
+  const raw = String(stageOrKey || '').trim().toLowerCase();
+  if (!raw || raw === 'none') return '';
+  const translate = typeof t === 'function' ? t : (_k, fb) => fb;
+  const code = getIntimacyStageCode(raw, { includeSocial });
+  let label = '';
+  if (raw === 's0' || raw === 'social') {
+    if (!includeSocial) return '';
+    label = translate('outcomes.intimacy_stages.social', 'Social');
+  } else {
+    label = getIntimacyStageLabel(raw, t);
+  }
+  if (!label) return showCode ? code : '';
+  return showCode && code ? `${code} · ${label}` : label;
 };

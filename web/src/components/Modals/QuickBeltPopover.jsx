@@ -279,19 +279,19 @@ const QuickBeltPopover = ({
 
   useEffect(() => {
     if (!isOpen || !inCombat) {
-      onPreviewPriority?.(0);
+      onPreviewPriority?.(null);
       return undefined;
     }
     onPreviewPriority?.(100);
     return () => {
-      onPreviewPriority?.(0);
+      onPreviewPriority?.(null);
     };
   }, [isOpen, inCombat, onPreviewPriority]);
 
   const handleClose = () => {
     setFeedback(null);
     setBusyItemId(null);
-    onPreviewPriority?.(0);
+    onPreviewPriority?.(null);
     onClearInitialTarget?.();
     onClose?.();
   };

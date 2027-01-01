@@ -559,6 +559,30 @@ def recompute_and_cache_character_intimacy(
             return _recompute(c)
 
 
+_PHYSICAL_MILESTONE_EVENTS: frozenset[str] = frozenset({
+    "intercourse",
+    "oral_give",
+    "oral_receive",
+    "oral",
+    "oral_mutual",
+    "manual_give",
+    "manual_receive",
+    "manual",
+    "manual_mutual",
+    "anal_give",
+    "anal_receive",
+    "anal",
+    "anal_mutual",
+    "first_kiss",
+    "kiss",
+})
+
+
+def is_physical_milestone_event(milestone_event: str) -> bool:
+    """Return True only when a milestone event represents a physical intimate act."""
+    return str(milestone_event or "").strip().lower() in _PHYSICAL_MILESTONE_EVENTS
+
+
 def record_intimate_turn_encounter(
     session_id: int,
     character_id: str,

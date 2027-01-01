@@ -1871,7 +1871,7 @@ def _populate_character_attribute_fields(
     d["breakpoints"] = list(passives.get("active_breakpoints") or [])
     d["apex_stat"] = apex_stat
     d["apex_eligible_stats"] = apex_eligible_stats
-    d["aptitude_title"] = resolve_aptitude_build_title(eff_stats, apex_stat=apex_stat)
+    d["aptitude_title"] = resolve_aptitude_build_title(base_stats, apex_stat=apex_stat)
     d["xp_for_next_level"] = xp_needed_for_level(level)
     d["is_over_capacity"] = is_over_cap
     d["allocation_preview"] = alloc_preview
@@ -1917,7 +1917,7 @@ def _load_character_effective_special_modifiers(
                 )
                 p_comf = s3_ctx.get("player_comfort") or {}
                 wx_mods = dict(p_comf.get("check_modifiers") or {})
-                fest_cha = int(p_comf.get("festival_cha_bonus") or 0)
+                fest_cha = 0
         except (NameError, UnboundLocalError, ImportError):
             raise
         except Exception:
@@ -2128,11 +2128,16 @@ async def get_character(user_id: int, session_id: Optional[int] = None, request:
     except Exception:
         pass
     char_dict.setdefault("clothing_status", "Fully Clothed 👕")
-    capacity = await adb(db.get_character_inventory_capacity, canonical_id, char_dict, active_sid)
-    items = await adb(db.get_inventory, canonical_id, char_dict, session_id=active_sid)
-    used_slots = db.compute_inventory_used_slots(items)
+    def _load_inv_and_eq():
+        with db.ReadUnitOfWork():
+            _cap = db.get_character_inventory_capacity(canonical_id, char_dict, active_sid)
+            _items = db.get_inventory(canonical_id, char_dict, session_id=active_sid)
+            _eq = db.get_equipment(canonical_id, char=char_dict, session_id=active_sid)
+            return _cap, _items, _eq
 
-    equipment = await adb(db.get_equipment, canonical_id, char=char_dict, session_id=active_sid)
+    capacity, items, equipment = await adb(_load_inv_and_eq)
+    used_slots = db.compute_inventory_used_slots(items)
+    char_dict["is_over_capacity"] = bool(used_slots > capacity)
     equipped_list = [item for item in equipment.values() if item] if equipment else None
     from content.scenario_data import is_non_combat_scenario
     from mechanics.combat.attributes import compute_effective_special_modifiers
@@ -2184,7 +2189,7 @@ async def get_character(user_id: int, session_id: Optional[int] = None, request:
                         )
                         p_comf = s3_ctx.get("player_comfort") or {}
                         wx_mods = dict(p_comf.get("check_modifiers") or {})
-                        fest_cha = int(p_comf.get("festival_cha_bonus") or 0)
+                        fest_cha = 0
                         safe_hub = _resolve_session_respec_safe_hub(active_session, int(active_sid))
                     return sc_bon, sc_sids, wx_mods, fest_cha, safe_hub
 

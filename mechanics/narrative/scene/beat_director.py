@@ -30,6 +30,17 @@ _DIALOGUE_ALIASES: Dict[str, str] = {
     "concise": "natural",
     "atmospheric": "natural",
 }
+_VALID_PROTAGONIST_VOICES: Tuple[str, ...] = ("silent", "balanced", "voiced")
+_PROTAGONIST_VOICE_ALIASES: Dict[str, str] = {
+    "mute": "silent",
+    "quiet": "silent",
+    "default": "balanced",
+    "standard": "balanced",
+    "natural": "balanced",
+    "expressive": "voiced",
+    "speaking": "voiced",
+    "talkative": "voiced",
+}
 
 _ELASTICITY_PHRASES: Dict[str, Dict[BeatTier, str]] = {
     "concise": {
@@ -96,6 +107,12 @@ def _normalize_dialogue_mode(raw: str | None) -> str:
     val = str(raw or "").strip().lower()
     val = _DIALOGUE_ALIASES.get(val, val)
     return val if val in _VALID_DIALOGUE_MODES else "natural"
+
+
+def _normalize_protagonist_voice(raw: str | None) -> str:
+    val = str(raw or "").strip().lower()
+    val = _PROTAGONIST_VOICE_ALIASES.get(val, val)
+    return val if val in _VALID_PROTAGONIST_VOICES else "balanced"
 
 
 def _read_attr_or_key(obj: Any, key: str, default: Any = None) -> Any:
@@ -327,6 +344,7 @@ def classify_turn_beat(
     scene_mode: str = "exploration",
     pacing: str = "adaptive",
     dialogue_mode: str = "natural",
+    protagonist_voice: str = "balanced",
     is_movement: bool = False,
     has_exited_convo: bool = False,
     ambush_triggered: bool = False,
@@ -349,6 +367,7 @@ def classify_turn_beat(
     """Classify a single turn into a deterministic ``TurnBeatProfile``."""
     eff_pacing = _normalize_pacing(pacing)
     eff_dialogue = _normalize_dialogue_mode(dialogue_mode)
+    eff_voice = _normalize_protagonist_voice(protagonist_voice)
     norm_scene_mode = str(scene_mode or "exploration").strip().lower()
     norm_tension = str(tension_register or "").strip()
     primary_tier = _extract_primary_check_tier(actions)
@@ -396,6 +415,17 @@ def classify_turn_beat(
     outcome_phrase = phrases[outcome_weight]
     story_phrase = phrases[story_weight]
     speech_hint = _SPEECH_HINTS[eff_dialogue]
+    if eff_dialogue != "off":
+        if eff_voice == "silent":
+            speech_hint = "SILENT PC (zero PC spoken quotes; express PC via action/gesture only; NPCs speak normally)"
+            tags.append("silent_protagonist")
+        elif eff_voice == "voiced":
+            speech_hint = (
+                "expressive faithful PC script lines; NPCs volley naturally"
+                if eff_dialogue == "script"
+                else "expressive in-character PC spoken lines faithful to chosen action; NPCs volley naturally"
+            )
+            tags.append("voiced_protagonist")
     compact_directive = (
         f"[TURN BEAT WEIGHT: outcome={outcome_weight} ({outcome_phrase}) "
         f"| story={story_weight} ({story_phrase}) "

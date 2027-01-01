@@ -11,7 +11,7 @@ const WorldMapLegendBar = ({ id, isOpen = false, onClose = null }) => {
     <section
       id={id}
       aria-label={t('atlas.legend_title', 'Atlas Icon Legend')}
-      className="px-4 sm:px-6 py-3 border-b border-fantasy-border/55 bg-fantasy-darker/70 shrink-0 space-y-2.5"
+      className="px-4 sm:px-6 py-3 border-b border-fantasy-border/25 bg-white/[0.03] shrink-0 space-y-2.5"
     >
       <div className="flex items-center justify-between gap-2 min-w-0">
         <h3 className="text-xs font-bold uppercase tracking-wider text-fantasy-accent leading-snug break-words min-w-0">
@@ -37,7 +37,7 @@ const WorldMapLegendBar = ({ id, isOpen = false, onClose = null }) => {
             <div
               key={key}
               data-legend-key={key}
-              className="hk-card px-2.5 py-2 flex items-start gap-2 min-w-0 border-fantasy-border/50 bg-black/25"
+              className="rounded-xl border px-2.5 py-2 flex items-start gap-2 min-w-0 border-fantasy-border/30 bg-white/[0.04]"
             >
               <span
                 aria-hidden="true"
@@ -49,7 +49,7 @@ const WorldMapLegendBar = ({ id, isOpen = false, onClose = null }) => {
                 <dt className="text-xs font-semibold text-gray-100 leading-snug break-words">
                   {item.label}
                 </dt>
-                <dd className="text-[11px] text-gray-400 leading-snug break-words">
+                <dd className="text-xs text-gray-300 leading-snug break-words">
                   {item.description}
                 </dd>
               </div>

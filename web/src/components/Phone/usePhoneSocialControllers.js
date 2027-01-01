@@ -1,6 +1,10 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { apiCall } from '../../api/client';
 import {
+  isAutomatedDispatchChannel,
+  normalizePhoneChannelSlug,
+} from './phoneHelpers';
+import {
   buildCarouselCandidates,
   isIntimateMediaItem,
   isVideoMediaItem,
@@ -30,6 +34,7 @@ export function usePhoneSocialControllers({
     mediaGallery,
     contacts,
     dispatchChannels = [],
+    unreadDmCounts = {},
     activeChatNpc,
     sendingChat,
     generateMediaPhoto,
@@ -53,9 +58,10 @@ export function usePhoneSocialControllers({
   const [photoActionError, setPhotoActionError] = useState(null);
 
   const [dmInput, setDmInput] = useState('');
-  const [selectedIntent, setSelectedIntent] = useState('chat');
+  const [selectedIntent, setSelectedIntent] = useState(null);
   const [dmOutcomeBanner, setDmOutcomeBanner] = useState(null);
   const [cancellingCommitmentId, setCancellingCommitmentId] = useState(null);
+  const [plannerError, setPlannerError] = useState(null);
 
   // Feed & PeerPulse state
   const [feedSubTab, setFeedSubTab] = useState('timeline'); // 'timeline' | 'peerpulse'
@@ -86,7 +92,9 @@ export function usePhoneSocialControllers({
     setPhotoContactFilter('__all__');
     setPhotoActionError(null);
     setDmInput('');
+    setSelectedIntent(null);
     setDmOutcomeBanner(null);
+    setPlannerError(null);
     setFeedBanner(null);
     setPeerQuery('');
     setPeerProfile(null);
@@ -155,12 +163,30 @@ export function usePhoneSocialControllers({
     advanceCarousel,
   ]);
 
-  const plannerItems =
-    phoneCommitments && phoneCommitments.length > 0 ? phoneCommitments : appointments || [];
+  const plannerItems = useMemo(() => {
+    const merged = [];
+    const seen = new Set();
+    for (const item of [...(phoneCommitments || []), ...(appointments || [])]) {
+      if (!item || typeof item !== 'object') continue;
+      const key =
+        item.commitment_id != null
+          ? `cid:${item.commitment_id}`
+          : item.id != null
+            ? `id:${item.id}`
+            : item.commitment_key
+              ? `ck:${item.commitment_key}`
+              : `fb:${String(item.npc_id || item.npc_name || item.target_entity || '').toLowerCase()}:${item.scheduled_day ?? ''}:${item.rendezvous_location || item.target_location || ''}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      merged.push(item);
+    }
+    return merged;
+  }, [phoneCommitments, appointments]);
 
   const handleOpenChatWithContact = (npcIdOrName) => {
     if (!npcIdOrName) return;
     setDmOutcomeBanner(null);
+    setMessagesSubTab(isAutomatedDispatchChannel(npcIdOrName) ? 'dispatch' : 'contacts');
     setActiveApp('dms');
     if (loadChatMessages) {
       loadChatMessages(npcIdOrName);
@@ -170,11 +196,12 @@ export function usePhoneSocialControllers({
   const handleCancelPlannerItem = async (commitmentId) => {
     if (!commitmentId || !cancelCommitment || cancellingCommitmentId) return;
     setCancellingCommitmentId(commitmentId);
+    setPlannerError(null);
     try {
       await cancelCommitment(commitmentId, 'player_cancelled');
       if (onRefreshCodex) onRefreshCodex();
     } catch (err) {
-      console.warn('Failed to cancel commitment:', err);
+      setPlannerError(err?.message || t('phone.planner.cancel_failed', 'Could not cancel commitment.'));
     } finally {
       setCancellingCommitmentId(null);
     }
@@ -190,6 +217,7 @@ export function usePhoneSocialControllers({
         body: JSON.stringify({
           user_id: user.user_id,
           item_id: photo.id,
+          ...(session?.id ? { session_id: session.id } : {}),
         }),
       });
       const sidKey = session?.id != null ? String(session.id) : null;
@@ -253,6 +281,8 @@ export function usePhoneSocialControllers({
     }
   };
 
+  const stripMd = (s) => String(s || '').replace(/\*\*(.*?)\*\*/g, '$1').replace(/[*_`]/g, '').trim();
+
   const handleScourRumor = async () => {
     if (!scourFeed || feedBusy) return;
     setFeedBusy(true);
@@ -260,21 +290,27 @@ export function usePhoneSocialControllers({
     try {
       const res = await scourFeed();
       if (res?.clue) {
+        const sightings = Array.isArray(res.bestiary_sightings) ? res.bestiary_sightings : [];
+        const sightText = sightings.length > 0
+          ? ` • ${t('phone.feed.bestiary_sighted', 'Bestiary sighted: {{name}}', { name: sightings.map((s) => s.name).join(', ') })}`
+          : '';
         setFeedBanner({
           type: 'ok',
-          title: `⚡ Verified Lead (${res.check?.stat || 'PER'} ${res.check?.tier_label || 'Success'})`,
-          text: `${res.clue} (Source: ${res.source || 'NetWire'}) — Logged to Caseboard!`,
+          title: `${t('phone.feed.verified_lead', 'Verified Lead')} (${res.check?.stat || 'PER'} ${res.check?.tier_label || 'Success'})`,
+          text: `${stripMd(res.clue)} (${res.source || 'NetWire'})${sightText}`,
         });
         if (onRefreshCodex) onRefreshCodex();
       } else {
         setFeedBanner({
           type: 'warn',
-          title: res?.check ? `🔍 ${res.check.stat} Check: ${res.check.tier_label}` : 'No New Leads',
-          text: res?.message || 'Only campus noise and memes surfaced this time.',
+          title: res?.check
+            ? `${res.check.stat} ${res.check.tier_label}`
+            : t('phone.feed.no_new_leads', 'No New Leads'),
+          text: stripMd(res?.red_herring || res?.message) || t('phone.feed.noise_fallback', 'Only background chatter surfaced this time.'),
         });
       }
     } catch (err) {
-      setFeedBanner({ type: 'error', text: err.message || 'Failed to scour rumors.' });
+      setFeedBanner({ type: 'error', text: stripMd(err.message) || t('phone.feed.scour_failed', 'Failed to scour rumors.') });
     } finally {
       setFeedBusy(false);
     }
@@ -310,7 +346,7 @@ export function usePhoneSocialControllers({
       }
       setPeerFeedback({
         type: res?.accepted ? 'ok' : 'warn',
-        text: res?.message || (res?.accepted ? 'Friend request accepted!' : 'Request pending.'),
+        text: stripMd(res?.message) || (res?.accepted ? t('phone.peers.accepted', 'Friend request accepted!') : t('phone.peers.pending', 'Request pending.')),
       });
       if (res?.accepted && onRefreshCodex) {
         onRefreshCodex();
@@ -360,14 +396,18 @@ export function usePhoneSocialControllers({
     if (id && !seenIds.has(id.toLowerCase())) {
       seenIds.add(id.toLowerCase());
       const scoreVal = c.relationship_score ?? 0;
+      const npcSlug = String(c.npc_id || c.name || '').trim().toLowerCase().replace(/\s+/g, '_');
       dmDirectory.push({
         npc_id: c.npc_id || c.name,
         name: c.name || c.npc_id,
         role: c.basic_info?.role || c.basic_info?.occupation || 'Contact',
         score: scoreVal,
+        unread_count: Number(unreadDmCounts?.[npcSlug] || unreadDmCounts?.[String(c.npc_id || '').toLowerCase()] || 0),
         is_blocked_contact: Boolean(c.is_blocked_contact || scoreVal <= -50),
         spirit_relay_unlocked: Boolean(c.spirit_relay_unlocked || c.basic_info?.spirit_relay_unlocked),
+        folklore_village: String(c.folklore_village || c.basic_info?.folklore_village || ''),
         anomalous_npc_tag: c.anomalous_npc_tag || c.basic_info?.anomalous_npc_tag || null,
+        tier: c.tier || c.basic_info?.tier || null,
         age_group: c.age_group || c.basic_info?.age_group || '',
         is_child_contact: Boolean(
           c.is_child_contact || String(c.age_group || c.basic_info?.age_group || '').toLowerCase() === 'child'
@@ -395,17 +435,36 @@ export function usePhoneSocialControllers({
   const showDispatchTab =
     dispatchDirectory.length > 0 || String(session?.scenario || '').toLowerCase().includes('anomalous');
   const activeChatKeyLow = String(activeChatNpc ?? '').toLowerCase();
+  const activeChatSlug = normalizePhoneChannelSlug(activeChatNpc);
   const activeDispatchEntry = dispatchDirectory.find(
-    (d) => String(d.npc_id).toLowerCase() === activeChatKeyLow || String(d.name).toLowerCase() === activeChatKeyLow
+    (d) =>
+      normalizePhoneChannelSlug(d.npc_id) === activeChatSlug ||
+      normalizePhoneChannelSlug(d.name) === activeChatSlug
   );
   const activeContactEntry = dmDirectory.find(
-    (c) => String(c.npc_id).toLowerCase() === activeChatKeyLow || String(c.name).toLowerCase() === activeChatKeyLow
+    (c) =>
+      String(c.npc_id).toLowerCase() === activeChatKeyLow ||
+      String(c.name).toLowerCase() === activeChatKeyLow
   );
-  const isDispatchThread = Boolean(activeDispatchEntry);
+  const isDispatchThread = Boolean(
+    activeDispatchEntry ||
+      isAutomatedDispatchChannel(activeChatNpc) ||
+      phoneHook?.chatReadOnly
+  );
   const isBlockedContact =
     !isDispatchThread &&
     Boolean(activeContactEntry?.is_blocked_contact || (activeContactEntry?.score ?? 0) <= -50);
-  const activeDisplayTitle = activeDispatchEntry?.name || activeContactEntry?.name || activeChatNpc;
+  const fallbackDispatchTitle =
+    activeChatSlug === 'metropolitan_anomaly_watch'
+      ? 'Metropolitan Anomaly Watch'
+      : isAutomatedDispatchChannel(activeChatNpc)
+        ? activeChatSlug.replace(/_/g, ' ').replace(/\b\w/g, (ch) => ch.toUpperCase())
+        : null;
+  const activeDisplayTitle =
+    activeDispatchEntry?.name ||
+    activeContactEntry?.name ||
+    fallbackDispatchTitle ||
+    activeChatNpc;
 
   const processDmOutcome = (res) => {
     const replyObj = res?.reply && typeof res.reply === 'object' ? res.reply : res;
@@ -438,9 +497,11 @@ export function usePhoneSocialControllers({
     if (!dmInput.trim() || !activeChatNpc || sendingChat || turnBusy) return;
     const text = dmInput.trim();
     setDmInput('');
+    setSelectedIntent(null);
     setDmOutcomeBanner(null);
     try {
-      const res = await sendMessage(activeChatNpc, text, selectedIntent === 'auto' ? null : selectedIntent);
+      // Always pass null so backend auto-detects custom message intent
+      const res = await sendMessage(activeChatNpc, text, null);
       processDmOutcome(res);
       if (onRefreshInventory) onRefreshInventory();
       if (onRefreshCodex) onRefreshCodex();
@@ -465,6 +526,8 @@ export function usePhoneSocialControllers({
       setDmOutcomeBanner({
         error: err?.message || t('phone.dms.send_failed', 'Failed to send message.'),
       });
+    } finally {
+      setSelectedIntent(null);
     }
   };
 
@@ -547,6 +610,8 @@ export function usePhoneSocialControllers({
     dmOutcomeBanner,
     setDmOutcomeBanner,
     cancellingCommitmentId,
+    plannerError,
+    setPlannerError,
     plannerItems,
     dmDirectory,
     dispatchDirectory,

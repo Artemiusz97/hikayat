@@ -6,6 +6,7 @@ import { isAnomalousScenarioKey } from '../utils/session';
 
 const PhoneModal = lazy(() => import('../components/Phone/PhoneModal'));
 const MerchantModal = lazy(() => import('../components/Modals/MerchantModal'));
+const BountyBoardModal = lazy(() => import('../components/Modals/BountyBoardModal'));
 const SavesModal = lazy(() => import('../components/Modals/SavesModal'));
 const SettingsModal = lazy(() => import('../components/Modals/SettingsModal'));
 const WorldMapModal = lazy(() => import('../components/Modals/WorldMapModal'));
@@ -59,6 +60,10 @@ const GameViewModals = ({
   setWorldMapTargetLocation,
   merchantModalOpen,
   setMerchantModalOpen,
+  bountyBoardModalOpen = false,
+  setBountyBoardModalOpen = null,
+  bountyBoardFactionId = null,
+  setBountyBoardFactionId = null,
   phoneModalOpen,
   setPhoneModalOpen,
   phoneTurnBusy = false,
@@ -72,7 +77,7 @@ const GameViewModals = ({
   setSavesModalOpen,
   settingsModalOpen,
   setSettingsModalOpen,
-  settingsInitialTab = 'preferences',
+  settingsInitialTab = 'gameplay',
   examineModalOpen,
   setExamineModalOpen,
   quickBeltModalOpen,
@@ -196,6 +201,21 @@ const GameViewModals = ({
         />
       </LazyMount>
 
+      {/* Location-Gated Physical Notice Board / Faction Contracts Modal */}
+      <LazyMount open={bountyBoardModalOpen}>
+        <BountyBoardModal
+          isOpen={bountyBoardModalOpen}
+          onClose={() => {
+            setBountyBoardModalOpen?.(false);
+            setBountyBoardFactionId?.(null);
+          }}
+          codexHook={codex}
+          session={session}
+          factionId={bountyBoardFactionId}
+          onRefreshCharacter={refreshCharacter}
+        />
+      </LazyMount>
+
       {/* Smartphone OS Modal (Floating/Overlay Mode) */}
       <LazyMount open={phoneModalOpen}>
         <PhoneModal
@@ -219,6 +239,9 @@ const GameViewModals = ({
           onRefreshCodex={codex.refreshCodex}
           onRefreshCharacter={refreshCharacter}
           onSessionPatch={onSessionPatch}
+          inventoryItems={inventory.items}
+          onEquipItem={inventory.equipItem}
+          onToggleQuickBeltPin={inventory.toggleQuickBeltPin}
         />
       </LazyMount>
 
@@ -324,7 +347,7 @@ const GameViewModals = ({
         <QuickBeltPopover
           isOpen={quickBeltModalOpen}
           onClose={() => {
-            onPreviewPriority?.(0);
+            onPreviewPriority?.(null);
             setQuickBeltModalOpen(false);
           }}
           items={inventory?.items}
@@ -369,6 +392,14 @@ const GameViewModals = ({
             onClose={() => setContractsModalOpen(false)}
             session={session}
             user={user}
+            inCombat={inCombat}
+            processingTurn={processingTurn}
+            onAction={handleAction}
+            onOpenWorldMap={(targetLoc) => {
+              setContractsModalOpen(false);
+              setWorldMapTargetLocation?.(targetLoc);
+              setWorldMapExpandedOpen?.(true);
+            }}
             onSessionUpdated={handleSessionLoaded}
             onContractMutated={() => {
               refreshCharacter();

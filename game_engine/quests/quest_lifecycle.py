@@ -2167,6 +2167,13 @@ def start_ng_plus_school_year(
         acad_main_qid = f"acad_main_{sid}"
         existing_acad_main = db.get_quest_by_id(sid, acad_main_qid)
         if existing_acad_main is not None:
+            from mechanics.academics import (
+                build_academic_main_sub_objectives,
+                resolve_player_homeroom_location,
+            )
+
+            _ql_meta = db.get_session_meta(sid) or {}
+            _ql_homeroom = resolve_player_homeroom_location(sid, _ql_meta.get("host_user_id"))
             db.upsert_quest(
                 sid,
                 quest_id=acad_main_qid,
@@ -2179,12 +2186,7 @@ def start_ng_plus_school_year(
                 reward_gold=int(existing_acad_main.get("reward_gold") or 100),
                 is_story_quest=int(existing_acad_main.get("is_story_quest") or 0),
                 clues_required=int(existing_acad_main.get("clues_required") or 0),
-                sub_objectives=[
-                    {"id": 1, "label": "Term 1 Autumn", "status": "active", "completed": False},
-                    {"id": 2, "label": "Term 2 Winter", "status": "pending", "completed": False},
-                    {"id": 3, "label": "Term 3 Spring", "status": "pending", "completed": False},
-                    {"id": 4, "label": "Term 4 Final Exam", "status": "pending", "completed": False},
-                ],
+                sub_objectives=build_academic_main_sub_objectives(1, target_location=_ql_homeroom),
             )
 
         # Clear prior campus WorldScars over Summer Vacation via optional hook (no swallowed ImportError)

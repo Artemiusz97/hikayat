@@ -1663,8 +1663,7 @@ def reconcile_combat_results(
             _auth_xp_map[p_name.lower()] = int(_auth_xp_map.get(p_name.lower(), 0) or 0) + int(total_xp_gain)
 
     if (
-        persist_db
-        and isinstance(session, dict)
+        isinstance(session, dict)
         and session.get("id")
         and surrendered_enemy_dicts_rec
         and terminal_outcome not in ("sim_end", "spar_end")
@@ -1699,7 +1698,7 @@ def reconcile_combat_results(
                     s_ent.get("_promotion_outcome")
                     or ("pacified" if s_ent.get("pacified") else "surrendered")
                 )
-                promo_res = _ge_promo.promote_enemy_to_npc(
+                promo_res = _ge_promo.stage_surrendered_enemy_as_neutral_npc(
                     sess_id_promo,
                     s_ent,
                     session,
@@ -1799,6 +1798,41 @@ def reconcile_combat_results(
         dead_enemy_dicts_rec=dead_enemy_dicts_rec,
         persist_db=persist_db,
     )
+    if (
+        party
+        and terminal_outcome != "defeat_extracted"
+        and isinstance(llm_outcome.get("_vitals_ledger"), dict)
+    ):
+        ledger_entries = [
+            ev for ev in llm_outcome["_vitals_ledger"].values() if isinstance(ev, dict)
+        ]
+        for p_item in party:
+            char_obj = p_item[0] if isinstance(p_item, (tuple, list)) and p_item else p_item
+            if not isinstance(char_obj, dict):
+                continue
+            matched_ev = None
+            c_id = char_obj.get("id")
+            c_uid = char_obj.get("user_id")
+            c_name = str(char_obj.get("name") or "").strip().lower()
+            for ev in ledger_entries:
+                if c_id is not None and ev.get("character_id") is not None and str(ev.get("character_id")) == str(c_id):
+                    matched_ev = ev
+                    break
+                if c_uid is not None and ev.get("user_id") is not None and str(ev.get("user_id")) == str(c_uid):
+                    matched_ev = ev
+                    break
+                if c_name and str(ev.get("name") or "").strip().lower() == c_name:
+                    matched_ev = ev
+                    break
+            if matched_ev is None:
+                continue
+            if matched_ev.get("end_hp") is not None:
+                char_obj["hp"] = int(matched_ev["end_hp"])
+            end_thp = int(matched_ev.get("end_temp_hp") or 0)
+            if "temp_hp" in char_obj or end_thp > 0:
+                char_obj["temp_hp"] = end_thp
+            if "mp" in char_obj and matched_ev.get("end_mp") is not None:
+                char_obj["mp"] = int(matched_ev["end_mp"])
     return llm_outcome
 
     

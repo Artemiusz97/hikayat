@@ -37,14 +37,31 @@ def _resolve_phone_contact_keys(conn: sqlite3.Connection, session_id: int, conta
 
     return (raw_slug or canon_slug), keys
 
-def save_phone_message(session_id: int, contact_npc_id: str, sender: str, message: str, intent: str = "chat") -> int:
+def save_phone_message(
+    session_id: int,
+    contact_npc_id: str,
+    sender: str,
+    message: str,
+    intent: str = "chat",
+    is_read: Optional[bool] = None,
+) -> int:
     now = time.time()
+    eff_read = (
+        (1 if str(sender or "").strip().lower() in ("player", "you") else 0)
+        if is_read is None
+        else (1 if is_read else 0)
+    )
     with get_conn() as conn:
         primary_key, _ = _resolve_phone_contact_keys(conn, session_id, contact_npc_id)
         cur = conn.execute(
-            "INSERT INTO phone_messages (session_id, contact_npc_id, sender, message, intent, timestamp) VALUES (?, ?, ?, ?, ?, ?)",
-            (session_id, primary_key, sender, message, intent, now)
+            "INSERT INTO phone_messages (session_id, contact_npc_id, sender, message, intent, timestamp, is_read) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (session_id, primary_key, sender, message, intent, now, eff_read)
         )
+        if eff_read == 0:
+            conn.execute(
+                "DELETE FROM phone_notification_acks WHERE session_id = ? AND notif_key = 'unread_dms'",
+                (int(session_id),),
+            )
         return int(cur.lastrowid or 0)
 
 def get_phone_messages_page(
@@ -103,7 +120,7 @@ def get_recent_incoming_phone_messages(session_id: int, limit: int = 10) -> list
     safe_limit = max(1, min(100, int(limit or 10)))
     with get_conn() as conn:
         rows = conn.execute(
-            """SELECT id, session_id, contact_npc_id, sender, message, intent, timestamp
+            """SELECT id, session_id, contact_npc_id, sender, message, intent, timestamp, is_read
                FROM phone_messages
                WHERE session_id=? AND LOWER(COALESCE(sender, '')) NOT IN ('player', 'you')
                ORDER BY id DESC
@@ -111,6 +128,81 @@ def get_recent_incoming_phone_messages(session_id: int, limit: int = 10) -> list
             (session_id, safe_limit),
         ).fetchall()
         return [dict(r) for r in rows]
+
+
+def mark_phone_messages_read(
+    session_id: int,
+    contact_npc_id: str | None = None,
+    *,
+    max_id: int | None = None,
+) -> int:
+    """Marks non-player phone messages as read for one contact (or the entire session when None)."""
+    if not session_id:
+        return 0
+    if max_id is not None and (isinstance(max_id, bool) or int(max_id) <= 0):
+        return 0
+    bound_id = int(max_id) if max_id is not None else None
+    with get_conn() as conn:
+        if contact_npc_id:
+            _, keys = _resolve_phone_contact_keys(conn, session_id, contact_npc_id)
+            if not keys:
+                return 0
+            placeholders = ",".join("?" for _ in keys)
+            params: list[object] = [session_id, *keys]
+            cursor_clause = ""
+            if bound_id is not None:
+                cursor_clause = " AND id <= ?"
+                params.append(bound_id)
+            cur = conn.execute(
+                f"""UPDATE phone_messages
+                    SET is_read = 1
+                    WHERE session_id = ? AND is_read = 0
+                      AND contact_npc_id IN ({placeholders}){cursor_clause}""",
+                tuple(params),
+            )
+            if cur.rowcount:
+                conn.execute(
+                    "DELETE FROM phone_notification_acks WHERE session_id = ? AND notif_key = 'unread_dms'",
+                    (int(session_id),),
+                )
+            return int(cur.rowcount or 0)
+        if bound_id is not None:
+            cur = conn.execute(
+                "UPDATE phone_messages SET is_read = 1 WHERE session_id = ? AND is_read = 0 AND id <= ?",
+                (session_id, bound_id),
+            )
+        else:
+            cur = conn.execute(
+                "UPDATE phone_messages SET is_read = 1 WHERE session_id = ? AND is_read = 0",
+                (session_id,),
+            )
+        if cur.rowcount:
+            conn.execute(
+                "DELETE FROM phone_notification_acks WHERE session_id = ? AND notif_key = 'unread_dms'",
+                (int(session_id),),
+            )
+        return int(cur.rowcount or 0)
+
+
+def get_unread_dm_counts(session_id: int) -> dict[str, int]:
+    """Returns unread incoming DM counts grouped by normalized contact_npc_id."""
+    if not session_id:
+        return {}
+    with get_conn() as conn:
+        rows = conn.execute(
+            """SELECT contact_npc_id, COUNT(*) AS cnt
+               FROM phone_messages
+               WHERE session_id = ?
+                 AND is_read = 0
+                 AND LOWER(COALESCE(sender, '')) NOT IN ('player', 'you')
+               GROUP BY contact_npc_id""",
+            (session_id,),
+        ).fetchall()
+    return {
+        str(r["contact_npc_id"] or "").strip().lower(): int(r["cnt"] or 0)
+        for r in rows
+        if r["contact_npc_id"] and int(r["cnt"] or 0) > 0
+    }
 
 def update_contact_in_person_timestamp(session_id: int, npc_name_or_id: str | dict, ts: float = None) -> None:
     """Updates the last_in_person_ts timestamp in contact basic_info to mark recent phone messages as acknowledged in person."""
@@ -145,10 +237,29 @@ def save_gossip_feed(session_id: int, posts: list[dict]) -> list[int]:
     now = time.time()
     inserted_ids: list[int] = []
     with get_conn() as conn:
+        existing_ids: set[int] = set()
+        candidate_int_ids: list[int] = []
         for p in posts:
+            raw_id = p.get("id") if isinstance(p, dict) else None
+            if isinstance(raw_id, int) and not isinstance(raw_id, bool) and raw_id > 0:
+                candidate_int_ids.append(raw_id)
+        if candidate_int_ids:
+            ph = ",".join("?" for _ in candidate_int_ids)
+            rows = conn.execute(
+                f"SELECT id FROM phone_gossip_feed WHERE session_id = ? AND id IN ({ph})",
+                (session_id, *candidate_int_ids),
+            ).fetchall()
+            existing_ids = {int(r["id"]) for r in rows}
+
+        for p in posts:
+            if not isinstance(p, dict):
+                continue
+            raw_id = p.get("id")
+            if isinstance(raw_id, int) and not isinstance(raw_id, bool) and raw_id in existing_ids:
+                continue
             cur = conn.execute(
-                """INSERT INTO phone_gossip_feed (session_id, author_name, author_handle, content, tag, clue_hook, time_ago, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                """INSERT INTO phone_gossip_feed (session_id, author_name, author_handle, content, tag, clue_hook, time_ago, created_at, is_read)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (
                     session_id,
                     p.get("author_name", "Anonymous"),
@@ -157,12 +268,141 @@ def save_gossip_feed(session_id: int, posts: list[dict]) -> list[int]:
                     p.get("tag", ""),
                     p.get("clue_hook", ""),
                     p.get("time_ago", "Just now"),
-                    now
+                    now,
+                    1 if p.get("is_read") else 0,
                 )
             )
             if cur.lastrowid:
                 inserted_ids.append(int(cur.lastrowid))
+                if not p.get("is_read"):
+                    conn.execute(
+                        "DELETE FROM phone_notification_acks WHERE session_id = ? AND notif_key = 'feed'",
+                        (int(session_id),),
+                    )
     return inserted_ids
+
+
+def delete_phone_gossip_posts_by_ids(session_id: int, post_ids: list[int]) -> int:
+    """Deletes specific gossip feed rows by primary key within one session."""
+    clean_ids = [int(i) for i in (post_ids or []) if isinstance(i, (int, str)) and str(i).isdigit() and int(i) > 0]
+    if not session_id or not clean_ids:
+        return 0
+    with get_conn() as conn:
+        ph = ",".join("?" for _ in clean_ids)
+        cur = conn.execute(
+            f"DELETE FROM phone_gossip_feed WHERE session_id = ? AND id IN ({ph})",
+            (session_id, *clean_ids),
+        )
+        return int(cur.rowcount or 0)
+
+
+def mark_gossip_feed_read(session_id: int, *, max_id: int | None = None) -> int:
+    """Marks PeerPulse gossip posts in a session as read (optionally bounded by max_id)."""
+    if not session_id:
+        return 0
+    if max_id is not None and (isinstance(max_id, bool) or int(max_id) <= 0):
+        return 0
+    bound_id = int(max_id) if max_id is not None else None
+    with get_conn() as conn:
+        if bound_id is not None:
+            cur = conn.execute(
+                "UPDATE phone_gossip_feed SET is_read = 1 WHERE session_id = ? AND is_read = 0 AND id <= ?",
+                (session_id, bound_id),
+            )
+        else:
+            cur = conn.execute(
+                "UPDATE phone_gossip_feed SET is_read = 1 WHERE session_id = ? AND is_read = 0",
+                (session_id,),
+            )
+        if cur.rowcount:
+            conn.execute(
+                "DELETE FROM phone_notification_acks WHERE session_id = ? AND notif_key = 'feed'",
+                (int(session_id),),
+            )
+        return int(cur.rowcount or 0)
+
+
+def get_latest_unread_gossip_cursor(session_id: int) -> int:
+    """Returns MAX(id) among unread PeerPulse gossip posts in a session, or 0."""
+    if not session_id:
+        return 0
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT MAX(id) AS max_id FROM phone_gossip_feed WHERE session_id = ? AND is_read = 0",
+            (session_id,),
+        ).fetchone()
+    return int(row["max_id"] or 0) if row else 0
+
+
+def get_latest_unread_dm_cursor(session_id: int) -> int:
+    """Returns MAX(id) among unread incoming phone DMs in a session, or 0."""
+    if not session_id:
+        return 0
+    with get_conn() as conn:
+        row = conn.execute(
+            """SELECT MAX(id) AS max_id
+               FROM phone_messages
+               WHERE session_id = ?
+                 AND is_read = 0
+                 AND LOWER(COALESCE(sender, '')) NOT IN ('player', 'you')""",
+            (session_id,),
+        ).fetchone()
+    return int(row["max_id"] or 0) if row else 0
+
+
+def get_unread_gossip_count(session_id: int) -> int:
+    """Returns count of unread PeerPulse gossip posts in a session."""
+    if not session_id:
+        return 0
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) AS cnt FROM phone_gossip_feed WHERE session_id = ? AND is_read = 0",
+            (session_id,),
+        ).fetchone()
+    return int(row["cnt"] or 0) if row else 0
+
+
+def get_phone_notification_acks(session_id: int) -> dict[str, str]:
+    """Returns `{notif_key: ack_signature}` for dismissed/seen home notifications."""
+    if not session_id:
+        return {}
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT notif_key, ack_signature FROM phone_notification_acks WHERE session_id = ?",
+            (session_id,),
+        ).fetchall()
+    return {str(r["notif_key"]): str(r["ack_signature"] or "") for r in rows if r["notif_key"]}
+
+
+def upsert_phone_notification_ack(
+    session_id: int,
+    notif_key: str,
+    ack_signature: str,
+    updated_turn: int = 0,
+) -> None:
+    """Persists a home notification acknowledgement signature for a session."""
+    key = str(notif_key or "").strip()[:120]
+    if not session_id or not key:
+        return
+    sig = str(ack_signature or "").strip()[:4096]
+    now = time.time()
+    with get_conn() as conn:
+        conn.execute(
+            """INSERT INTO phone_notification_acks (session_id, notif_key, ack_signature, updated_turn, updated_at)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(session_id, notif_key) DO UPDATE SET
+                   ack_signature = excluded.ack_signature,
+                   updated_turn = excluded.updated_turn,
+                   updated_at = excluded.updated_at""",
+            (int(session_id), key, sig, int(updated_turn or 0), now),
+        )
+
+def _hydrate_gossip_row(r: sqlite3.Row | dict) -> dict:
+    d = dict(r)
+    if str(d.get("tag") or "").strip() == "#VerifiedLead":
+        d["is_lead"] = True
+    return d
+
 
 def get_gossip_feed_page(
     session_id: int,
@@ -183,7 +423,7 @@ def get_gossip_feed_page(
             params.append(safe_limit + 1)
             rows = conn.execute(sql, tuple(params)).fetchall()
         has_more = len(rows) > safe_limit
-        page = [dict(r) for r in rows[:safe_limit]]
+        page = [_hydrate_gossip_row(r) for r in rows[:safe_limit]]
         return {
             "posts": page,
             "has_more": has_more,
@@ -209,7 +449,7 @@ def get_gossip_feed_page(
                 exhausted = True
                 break
             for r in batch:
-                row_dict = dict(r)
+                row_dict = _hydrate_gossip_row(r)
                 if row_filter(row_dict):
                     accepted.append(row_dict)
                     if len(accepted) > safe_limit:

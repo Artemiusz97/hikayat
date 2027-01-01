@@ -4,6 +4,7 @@ In-universe social media gossip feed generation, clue logging, and rumor scourin
 """
 import json
 import random
+import re
 import sqlite3
 import time
 from typing import Any, Mapping, Sequence
@@ -663,11 +664,14 @@ def cleanup_stale_campus_gossip_for_adult(session_id: int, session: dict | None 
     if resolve_player_age_profile(sess).get("is_student"):
         return 0
     existing = db.get_gossip_feed(int(session_id), limit=50) or []
-    cleaned = [p for p in existing if not is_stale_campus_gossip_post(p)]
-    removed = len(existing) - len(cleaned)
-    if removed > 0:
-        db.save_gossip_feed(int(session_id), cleaned)
-    return removed
+    stale_ids = [
+        int(p["id"])
+        for p in existing
+        if is_stale_campus_gossip_post(p) and isinstance(p.get("id"), int)
+    ]
+    if stale_ids:
+        return db.delete_phone_gossip_posts_by_ids(int(session_id), stale_ids)
+    return 0
 
 
 def log_gossip_clue_to_quest(session_id: int, clue_text: str) -> bool:
@@ -752,7 +756,7 @@ async def scour_feed_for_rumor(session: dict, user_id: int) -> dict:
 
     def _load_and_consume_rumor_charge():
         with db.UnitOfWork():
-            c_row = db.get_character(user_id)
+            c_row = db.get_character(user_id, session_id=session_id) or db.get_character(user_id)
             sm = get_social_state_summary(session_id, session)
             if sm["charges"] <= 0:
                 return c_row, sm, False
@@ -870,8 +874,10 @@ async def scour_feed_for_rumor(session: dict, user_id: int) -> dict:
             with db.UnitOfWork() as uow_conn:
                 log_gossip_clue_to_quest(session_id, clue_text)
                 current_feed = db.get_gossip_feed(session_id, limit=20) or []
-                upd_feed = [lead_post] + [p for p in current_feed if p.get("content") != clue_text][:19]
-                db.save_gossip_feed(session_id, upd_feed)
+                already_has = any(str(p.get("content") or "") == clue_text for p in current_feed)
+                if not already_has:
+                    db.save_gossip_feed(session_id, [lead_post])
+                upd_feed = db.get_gossip_feed(session_id, limit=20) or [lead_post]
                 sig_hits = []
                 rm_map = discovered_rm if isinstance(discovered_rm, Mapping) else {}
                 rumor_node_id = str(rm_map.get("node_id") or rm_map.get("location_node_id") or "").strip()
@@ -891,9 +897,54 @@ async def scour_feed_for_rumor(session: dict, user_id: int) -> dict:
                     raise
                 except Exception:
                     sig_hits = []
-                return upd_feed, sig_hits
 
-        updated_feed, situation_signals = await db.adb(_persist_rumor_lead)
+                sightings: list[dict[str, str]] = []
+                try:
+                    from mechanics.enemies.catalog import (
+                        list_species_for_genre,
+                        resolve_enemy_genre_family,
+                    )
+                    clue_low = str(clue_text or "").lower()
+                    genre_fam = resolve_enemy_genre_family(str(session.get("scenario") or "fantasy"))
+                    for sp in list_species_for_genre(str(session.get("scenario") or "fantasy")):
+                        sp_id = str(sp.get("species_id") or "").strip()
+                        sp_name = str(sp.get("name") or "").strip()
+                        sp_disp = str(sp.get("display_name") or "").strip()
+                        if not sp_id:
+                            continue
+                        candidates = [sp_name.lower(), sp_disp.lower(), sp_id.replace("_", " ").lower()]
+                        sp_locales = sp.get("locales")
+                        if isinstance(sp_locales, dict):
+                            for _loc_val in sp_locales.values():
+                                if isinstance(_loc_val, dict) and _loc_val.get("name"):
+                                    candidates.append(str(_loc_val["name"]).strip().lower())
+                        if any(
+                            (
+                                (any("\u4e00" <= ch <= "\u9fff" for ch in cand) and len(cand) >= 2 and cand in clue_low)
+                                or (len(cand) >= 4 and re.search(rf"\b{re.escape(cand)}\b", clue_low))
+                            )
+                            for cand in candidates
+                            if cand
+                        ):
+                            db.record_bestiary_progress(
+                                session_id,
+                                [int(user_id)],
+                                sp_id,
+                                genre_family=genre_fam,
+                                stage="sighted",
+                                turn_number=int(session.get("turn_count") or 0),
+                                conn=uow_conn,
+                            )
+                            sightings.append({"species_id": sp_id, "name": sp_name or sp_id})
+                            break
+                except (NameError, UnboundLocalError, ImportError):
+                    raise
+                except Exception:
+                    sightings = []
+
+                return upd_feed, sig_hits, sightings
+
+        updated_feed, situation_signals, bestiary_sightings = await db.adb(_persist_rumor_lead)
 
         out_res = {
             "success": True,
@@ -904,6 +955,7 @@ async def scour_feed_for_rumor(session: dict, user_id: int) -> dict:
             "tier_label": check["tier_label"],
             "feed_post": lead_post,
             "discovered_rumor": discovered_rm,
+            "bestiary_sightings": bestiary_sightings,
             "gossip_feed": updated_feed,
         }
         if situation_signals:
@@ -953,10 +1005,8 @@ async def scour_feed_for_rumor(session: dict, user_id: int) -> dict:
 
         def _persist_rumor_noise():
             with db.UnitOfWork():
-                current_feed = db.get_gossip_feed(session_id, limit=20) or []
-                upd_feed = [noise_post] + [p for p in current_feed if p.get("content") != red_herring][:19]
-                db.save_gossip_feed(session_id, upd_feed)
-                return upd_feed
+                db.save_gossip_feed(session_id, [noise_post])
+                return db.get_gossip_feed(session_id, limit=20) or [noise_post]
 
         updated_feed = await db.adb(_persist_rumor_noise)
 
@@ -1043,9 +1093,7 @@ def queue_witness_gossip_post(
         "time_ago": "Just now",
         "is_lead": False,
     }
-    current_feed = db.get_gossip_feed(session_id, limit=20) or []
-    updated_feed = [post] + [p for p in current_feed if p.get("id") != post["id"]][:19]
-    db.save_gossip_feed(session_id, updated_feed)
+    db.save_gossip_feed(session_id, [post])
     try:
         from mechanics.world.events.social_hooks import evaluate_witness_catch_scandal_gate
         post["scandal_gate"] = evaluate_witness_catch_scandal_gate(

@@ -52,25 +52,25 @@ NON_COMBAT_SHIELD_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "dt_model": "additive_v2",
         "mass": "light", "handedness": "1H", "block_chance": 0,
         "base_dt": 0, "base_magic_dt": 0, "dt_contribution": 0, "type_dt": {},
-        "base_eva": 1, "stat_modifiers": {"cha": 1}
+        "base_eva": 1, "stat_modifiers": {}
     },
     "canvas_backpack": {
         "dt_model": "additive_v2",
         "mass": "light", "handedness": "1H", "block_chance": 0,
         "base_dt": 0, "base_magic_dt": 0, "dt_contribution": 0, "type_dt": {},
-        "base_eva": 0, "stat_modifiers": {"cha": 1}
+        "base_eva": 0, "stat_modifiers": {}
     },
     "tote_bag": {
         "dt_model": "additive_v2",
         "mass": "light", "handedness": "1H", "block_chance": 0,
         "base_dt": 0, "base_magic_dt": 0, "dt_contribution": 0, "type_dt": {},
-        "base_eva": 1, "stat_modifiers": {"cha": 1}
+        "base_eva": 1, "stat_modifiers": {}
     },
     "binder_folder": {
         "dt_model": "additive_v2",
         "mass": "light", "handedness": "1H", "block_chance": 0,
         "base_dt": 0, "base_magic_dt": 0, "dt_contribution": 0, "type_dt": {},
-        "base_eva": 0, "stat_modifiers": {"per": 1}
+        "base_eva": 0, "stat_modifiers": {}
     }
 }
 

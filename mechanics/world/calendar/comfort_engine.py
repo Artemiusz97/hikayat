@@ -726,8 +726,8 @@ def evaluate_actor_thermal_comfort(
     )
 
     fests = [str(f).strip() for f in (active_festival_ids or ()) if str(f).strip()]
-    festival_cha_bonus = (
-        int(comfort_cfg.get("festival_attire_cha_bonus") or 1)
+    festival_impression_bonus = (
+        int(comfort_cfg.get("festival_attire_impression_bonus") or comfort_cfg.get("festival_attire_cha_bonus") or 1)
         if (has_festival_attire and fests and not is_temporal_stasis)
         else 0
     )
@@ -758,7 +758,7 @@ def evaluate_actor_thermal_comfort(
 
     if is_temporal_stasis:
         comfort_state = "sheltered"
-        festival_cha_bonus = 0
+        festival_impression_bonus = 0
     elif is_indoor:
         cozy_arches = {str(a).strip().lower() for a in (comfort_cfg.get("cozy_indoor_weather_archetypes") or ())}
         cozy_kws = [str(k).strip().lower() for k in (comfort_cfg.get("cozy_indoor_location_keywords") or ())]
@@ -944,7 +944,9 @@ def evaluate_actor_thermal_comfort(
         "travel_fatigue_delta": travel_fatigue_delta,
         "hp_drain": 0,
         "cozy_indoor_recovery_bonus": cozy_recovery_bonus,
-        "festival_cha_bonus": festival_cha_bonus,
+        "festival_attire_active": bool(festival_impression_bonus > 0),
+        "festival_impression_bonus": festival_impression_bonus,
+        "festival_cha_bonus": 0,
         "prose_cues": cues,
     }
 

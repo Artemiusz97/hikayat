@@ -530,7 +530,7 @@ const MerchantBuyTab = ({
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder={t('merchant.search_placeholder', 'Search wares, affixes, tags...')}
               aria-label={t('merchant.search_placeholder', 'Search wares, affixes, tags...')}
-              className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-gray-900/50 border border-fantasy-border/55 text-xs text-gray-100 placeholder:text-gray-400 focus:outline-none focus:border-fantasy-accent/60"
+              className="hk-search-input"
             />
           </div>
 

@@ -389,6 +389,7 @@ def _make_equipment_entry(
         str(k): v
         for k, v in (stat_modifiers or {}).items()
         if not (base_dt_val > 0 and str(k).lower() == "dt")
+        and str(k).lower() not in ("str", "str_", "per", "per_", "end", "end_", "cha", "int", "int_", "agi", "luk", "luck")
     }
     is_ug = item_type in ("Lingerie", "Bra", "Underwear")
     eff_requires_nsfw = bool(category == "adult" or is_ug) if requires_nsfw is None else bool(requires_nsfw)
@@ -549,9 +550,9 @@ def _build_school_mart_pools(day: int, *, scen_key: str = "high_school_drama") -
         _make_consumable("Quiet Noise-Reducing Earbuds", category="stationery", item_type="Gadget", description="Campus-approved study earbuds for blocking library chatter.", tier=2, price=55, quantity=2, buffs={"per": 1}, purpose_tags=["utility"]),
     ]
     apparel_pool = [
-        _make_equipment_entry("Pressed Navy School Blazer", category="apparel", item_type="Clothing", slot="Outer Top", description="Crisp student blazer with breathable lining for homeroom.", tier=2, price=75, quantity=2, stat_modifiers={"cha": 1, "eva": 2}, social_flags=["neat", "academic"], style="academic_uniform"),
+        _make_equipment_entry("Pressed Navy School Blazer", category="apparel", item_type="Clothing", slot="Outer Top", description="Crisp student blazer with breathable lining for homeroom.", tier=2, price=75, quantity=2, stat_modifiers={"eva": 2}, social_affinity_bonus=2, social_flags=["neat", "academic"], style="academic_uniform"),
         _make_equipment_entry("Campus Varsity Track Jacket", category="apparel", item_type="Clothing", slot="Outer Top", description="Lightweight athletic zip jacket approved for PE and club commutes.", tier=3, price=48, quantity=3, stat_modifiers={"eva": 3}, social_flags=["athletic", "cool"], style="athletic"),
-        _make_equipment_entry("Comfy Oversized Knit Cardigan", category="apparel", item_type="Clothing", slot="Outer Top", description="Soft cream cardigan worn over crisp school shirts.", tier=2, price=68, quantity=2, stat_modifiers={"cha": 1, "eva": 1}, social_flags=["cozy", "preppy"], style="preppy"),
+        _make_equipment_entry("Comfy Oversized Knit Cardigan", category="apparel", item_type="Clothing", slot="Outer Top", description="Soft cream cardigan worn over crisp school shirts.", tier=2, price=68, quantity=2, stat_modifiers={"eva": 1}, social_affinity_bonus=2, social_flags=["cozy", "preppy"], style="preppy"),
         _make_equipment_entry("Classic Dark Pleated Trousers & Skirt Set", category="apparel", item_type="Clothing", slot="Bottom", description="Tailored student-cut uniform bottoms built for daily wear.", tier=3, price=42, quantity=3, stat_modifiers={"eva": 2}, social_flags=["neat"], style="academic_uniform"),
         _make_equipment_entry("Cushioned Campus Canvas Sneakers", category="apparel", item_type="Clothing", slot="Shoes", description="Clean everyday court sneakers sized for dashing before first bell.", tier=3, price=44, quantity=3, stat_modifiers={"eva": 3}, social_flags=["comfortable"], style="casual"),
     ]
@@ -651,15 +652,15 @@ def _build_general_theme_pools(
             _make_consumable("Hand-Painted Porcelain Tea Cup", category="gifts", item_type="Gift", description="Fine guildware ceramic packed in straw cushioning.", tier=3, price=24, quantity=4, social_affinity_bonus=1, purpose_tags=["gift"]),
         ]
         clothing_pool = [
-            _make_equipment_entry("Embroidered Traveler's Linen Tunic", category="clothing", item_type="Clothing", slot="Inner Top", description="Breathable city tunic tailored for guild halls.", tier=3, price=42, quantity=3, stat_modifiers={"cha": 1, "eva": 2}, social_flags=["comfortable"], style="casual"),
-            _make_equipment_entry("Tailored Velvet Envoy Coat", category="clothing", item_type="Clothing", slot="Outer Top", description="Sharp deep-plum coat that turns heads in court squares.", tier=2, price=88, quantity=2, stat_modifiers={"cha": 1, "eva": 2}, social_affinity_bonus=2, social_flags=["elegant"], style="formal"),
+            _make_equipment_entry("Embroidered Traveler's Linen Tunic", category="clothing", item_type="Clothing", slot="Inner Top", description="Breathable city tunic tailored for guild halls.", tier=3, price=42, quantity=3, stat_modifiers={"eva": 2}, social_flags=["comfortable"], style="casual"),
+            _make_equipment_entry("Tailored Velvet Envoy Coat", category="clothing", item_type="Clothing", slot="Outer Top", description="Sharp deep-plum coat that turns heads in court squares.", tier=2, price=88, quantity=2, stat_modifiers={"eva": 2}, social_affinity_bonus=2, social_flags=["elegant"], style="formal"),
             _make_equipment_entry("Reinforced Nomad Wool Trousers", category="clothing", item_type="Clothing", slot="Bottom", description="Sturdy stitched trousers built for long caravan roads.", tier=3, price=40, quantity=3, stat_modifiers={"eva": 2}, social_flags=["rugged"], style="casual"),
             _make_equipment_entry("Supple Calfskin Courier Boots", category="clothing", item_type="Clothing", slot="Shoes", description="Soft-soled boots favoring nimble street footing.", tier=2, price=74, quantity=2, stat_modifiers={"eva": 3}, social_flags=["cool"], style="casual"),
         ]
         accessories_pool = [
-            _make_equipment_entry("Silver Compass Signet Ring", category="accessories", item_type="Accessory", slot="Accessory 1", description="Finely etched guild signet aiding perception in dim halls.", tier=2, price=76, quantity=2, stat_modifiers={"per": 1, "eva": 2}, social_affinity_bonus=1),
-            _make_equipment_entry("Woven Silk Wayfarer Scarf", category="accessories", item_type="Accessory", slot="Accessory 1", description="Light scarf lending easy charm in tavern talks.", tier=3, price=38, quantity=3, stat_modifiers={"cha": 1}, social_flags=["graceful"]),
-            _make_equipment_entry("Brass Astrolabe Pocket Charm", category="accessories", item_type="Accessory", slot="Accessory 2", description="Tiny calibrated star charm prized by scouts.", tier=2, price=70, quantity=2, stat_modifiers={"luk": 1, "eva": 2}),
+            _make_equipment_entry("Silver Compass Signet Ring", category="accessories", item_type="Accessory", slot="Accessory 1", description="Finely etched guild signet aiding perception in dim halls.", tier=2, price=76, quantity=2, stat_modifiers={"acc": 2, "eva": 2}, social_affinity_bonus=1),
+            _make_equipment_entry("Woven Silk Wayfarer Scarf", category="accessories", item_type="Accessory", slot="Accessory 1", description="Light scarf lending easy charm in tavern talks.", tier=3, price=38, quantity=3, stat_modifiers={"eva": 1}, social_affinity_bonus=1, social_flags=["graceful"]),
+            _make_equipment_entry("Brass Astrolabe Pocket Charm", category="accessories", item_type="Accessory", slot="Accessory 2", description="Tiny calibrated star charm prized by scouts.", tier=2, price=70, quantity=2, stat_modifiers={"crit": 3, "eva": 2}),
             _make_equipment_entry("Leather Scout Satchel Belt", category="accessories", item_type="Accessory", slot="Accessory 2", description="Organized belt pouch keeping potions quick to draw.", tier=3, price=36, quantity=3, stat_modifiers={"eva": 2}),
         ]
         weapons_pool = [
@@ -684,15 +685,15 @@ def _build_general_theme_pools(
             _make_consumable(f"{prefix_f} Enamel Faction Pin Set", category="gifts", item_type="Gift", description="Collectible enamel pins packed on velvet card.", tier=3, price=20, quantity=4, social_affinity_bonus=1, purpose_tags=["gift"]),
         ]
         clothing_pool = [
-            _make_equipment_entry(f"{prefix_f} Weatherproof Field Jacket", category="clothing", item_type="Clothing", slot="Outer Top", description="Clean everyday outerwear tailored for city corridors.", tier=2, price=82, quantity=2, stat_modifiers={"cha": 1, "eva": 2}, social_affinity_bonus=2, social_flags=["cool"], style="techwear"),
+            _make_equipment_entry(f"{prefix_f} Weatherproof Field Jacket", category="clothing", item_type="Clothing", slot="Outer Top", description="Clean everyday outerwear tailored for city corridors.", tier=2, price=82, quantity=2, stat_modifiers={"eva": 2}, social_affinity_bonus=2, social_flags=["cool"], style="techwear"),
             _make_equipment_entry(f"{prefix_f} Breathable Utility Shirt", category="clothing", item_type="Clothing", slot="Inner Top", description="Soft wrinkle-resistant knit top in slate charcoal.", tier=3, price=40, quantity=3, stat_modifiers={"eva": 2}, social_flags=["comfortable"], style="casual"),
             _make_equipment_entry(f"{prefix_f} Articulated Cargo Slacks", category="clothing", item_type="Clothing", slot="Bottom", description="Gusseted courier slacks built for nimble movement.", tier=3, price=44, quantity=3, stat_modifiers={"eva": 2}, social_flags=["tactical"], style="casual"),
             _make_equipment_entry(f"{prefix_f} Mag-Grip Street Boots", category="clothing", item_type="Clothing", slot="Shoes", description="All-weather boots with high-traction soles.", tier=2, price=74, quantity=2, stat_modifiers={"eva": 3}, social_flags=["cool"], style="casual"),
         ]
         accessories_pool = [
-            _make_equipment_entry(f"{prefix_f} Anti-Glare Optic Specs", category="accessories", item_type="Facewear", slot="Face", description="Polarized frames improving clarity in harsh neon.", tier=3, price=38, quantity=3, stat_modifiers={"per": 1}, archetype="reading_glasses"),
-            _make_equipment_entry(f"{prefix_f} Smart Diagnostic Wristband", category="accessories", item_type="Accessory", slot="Accessory 1", description="Low-profile biometric watch syncing courier telemetry.", tier=2, price=78, quantity=2, stat_modifiers={"per": 1, "eva": 2}),
-            _make_equipment_entry(f"{prefix_f} Insulated Multi-Tool Clip", category="accessories", item_type="Accessory", slot="Accessory 2", description="Precision pocket clip prized by couriers and engineers.", tier=2, price=68, quantity=2, stat_modifiers={"int": 1, "eva": 1}),
+            _make_equipment_entry(f"{prefix_f} Anti-Glare Optic Specs", category="accessories", item_type="Facewear", slot="Face", description="Polarized frames improving clarity in harsh neon.", tier=3, price=38, quantity=3, stat_modifiers={"acc": 2}, archetype="reading_glasses"),
+            _make_equipment_entry(f"{prefix_f} Smart Diagnostic Wristband", category="accessories", item_type="Accessory", slot="Accessory 1", description="Low-profile biometric watch syncing courier telemetry.", tier=2, price=78, quantity=2, stat_modifiers={"acc": 2, "eva": 2}),
+            _make_equipment_entry(f"{prefix_f} Insulated Multi-Tool Clip", category="accessories", item_type="Accessory", slot="Accessory 2", description="Precision pocket clip prized by couriers and engineers.", tier=2, price=68, quantity=2, stat_modifiers={"macc": 2, "eva": 1}),
             _make_equipment_entry(f"{prefix_f} Weatherproof Courier Sling", category="accessories", item_type="Accessory", slot="Accessory 2", description="Compact cross-body pouch keeping med-patches handy.", tier=3, price=34, quantity=3, stat_modifiers={"eva": 2}),
         ]
         weapons_pool = [
@@ -717,17 +718,17 @@ def _build_general_theme_pools(
             _make_consumable("Cute Mascot Phone Charm", category="gifts", item_type="Gift", description="Collectible acrylic mascot charm sealed in a gift pouch.", tier=3, price=22, quantity=4, social_affinity_bonus=1, purpose_tags=["gift"]),
         ]
         clothing_pool = [
-            _make_equipment_entry("Tailored Charcoal Trench Coat", category="clothing", item_type="Clothing", slot="Outer Top", description="Sharp weather-resistant trench worn by city detectives and operatives.", tier=2, price=92, quantity=2, stat_modifiers={"cha": 1, "eva": 2}, social_affinity_bonus=2, social_flags=["professional", "cool"], style="outerwear"),
-            _make_equipment_entry("Crisp Oxford Button-Down Shirt", category="clothing", item_type="Clothing", slot="Inner Top", description="Easy-care cotton shirt looking sharp under any jacket.", tier=3, price=44, quantity=3, stat_modifiers={"cha": 1, "eva": 1}, social_flags=["neat"], style="formal"),
+            _make_equipment_entry("Tailored Charcoal Trench Coat", category="clothing", item_type="Clothing", slot="Outer Top", description="Sharp weather-resistant trench worn by city detectives and operatives.", tier=2, price=92, quantity=2, stat_modifiers={"eva": 2}, social_affinity_bonus=2, social_flags=["professional", "cool"], style="outerwear"),
+            _make_equipment_entry("Crisp Oxford Button-Down Shirt", category="clothing", item_type="Clothing", slot="Inner Top", description="Easy-care cotton shirt looking sharp under any jacket.", tier=3, price=44, quantity=3, stat_modifiers={"eva": 1}, social_affinity_bonus=1, social_flags=["neat"], style="formal"),
             _make_equipment_entry("Heavyweight Urban Zip Hoodie", category="clothing", item_type="Clothing", slot="Outer Top", description="Warm fleece hoodie suited for casual evening errands.", tier=3, price=40, quantity=3, stat_modifiers={"eva": 3}, social_flags=["comfortable", "relaxed"], style="cozy"),
-            _make_equipment_entry("Stretch-Twill Metro Trousers", category="clothing", item_type="Clothing", slot="Bottom", description="Tailored dark trousers engineered for long days on foot.", tier=2, price=72, quantity=2, stat_modifiers={"eva": 2, "cha": 1}, social_flags=["professional"], style="formal"),
+            _make_equipment_entry("Stretch-Twill Metro Trousers", category="clothing", item_type="Clothing", slot="Bottom", description="Tailored dark trousers engineered for long days on foot.", tier=2, price=72, quantity=2, stat_modifiers={"eva": 2}, social_affinity_bonus=1, social_flags=["professional"], style="formal"),
             _make_equipment_entry("All-Weather Leather Chelsea Boots", category="clothing", item_type="Clothing", slot="Shoes", description="Clean waterproof boots pairing comfort with polish.", tier=2, price=78, quantity=2, stat_modifiers={"eva": 3}, social_flags=["cool"], style="formal"),
         ]
         accessories_pool = [
-            _make_equipment_entry("Polarized Anti-Glare Eyeglasses", category="accessories", item_type="Facewear", slot="Face", description="Lightweight titanium frames sharpening detail vision.", tier=2, price=68, quantity=2, stat_modifiers={"per": 1, "cha": 1}, archetype="reading_glasses"),
-            _make_equipment_entry("Portable Fast-Charger Power Bank", category="accessories", item_type="Accessory", slot="Accessory 1", description="High-capacity slim battery pack keeping comms devices topped up.", tier=2, price=45, quantity=3, stat_modifiers={"per": 1, "eva": 1}),
-            _make_equipment_entry("Insulated Matte Steel Tumbler", category="accessories", item_type="Accessory", slot="Accessory 2", description="Keeps coffee piping hot through late briefings.", tier=3, price=32, quantity=4, stat_modifiers={"cha": 1}),
-            _make_equipment_entry("Chronograph Steel Wristwatch", category="accessories", item_type="Accessory", slot="Accessory 2", description="Waterproof quartz timepiece prized for clean punctuation.", tier=2, price=84, quantity=2, stat_modifiers={"cha": 1, "per": 1}, social_affinity_bonus=1),
+            _make_equipment_entry("Polarized Anti-Glare Eyeglasses", category="accessories", item_type="Facewear", slot="Face", description="Lightweight titanium frames sharpening detail vision.", tier=2, price=68, quantity=2, stat_modifiers={"acc": 2}, social_affinity_bonus=1, archetype="reading_glasses"),
+            _make_equipment_entry("Portable Fast-Charger Power Bank", category="accessories", item_type="Accessory", slot="Accessory 1", description="High-capacity slim battery pack keeping comms devices topped up.", tier=2, price=45, quantity=3, stat_modifiers={"eva": 1}),
+            _make_equipment_entry("Insulated Matte Steel Tumbler", category="accessories", item_type="Accessory", slot="Accessory 2", description="Keeps coffee piping hot through late briefings.", tier=3, price=32, quantity=4, stat_modifiers={}, social_affinity_bonus=1),
+            _make_equipment_entry("Chronograph Steel Wristwatch", category="accessories", item_type="Accessory", slot="Accessory 2", description="Waterproof quartz timepiece prized for clean punctuation.", tier=2, price=84, quantity=2, stat_modifiers={"acc": 2}, social_affinity_bonus=2),
         ]
         weapons_pool = [
             _make_equipment_entry("Reinforced Tactical Service Pistol", category="weapons", item_type="Weapon", slot="Main Weapon", description="Commercial licensed 9mm defense pistol shipped via bonded courier.", tier=3, price=82, quantity=2, damage_mult=1.15, stat_modifiers={"atk": 4}, handedness="1H", archetype="pistol"),
@@ -884,7 +885,7 @@ def _build_general_theme_pools(
                 tier=2,
                 price=110,
                 quantity=2,
-                stat_modifiers={"cha": 1},
+                stat_modifiers={},
                 social_affinity_bonus=2,
                 social_flags=["intimate"],
                 requires_nsfw=True,

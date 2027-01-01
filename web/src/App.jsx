@@ -1,5 +1,5 @@
 import { lazy, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, MotionConfig, motion } from 'motion/react';
 import { BookOpen, WifiOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { apiCall } from './api/client';
@@ -141,7 +141,7 @@ function App() {
   // Auto theme follows whichever scenario is in focus (active or paused session).
   useScenarioTheme(session);
   const { activeTheme } = useTheme();
-  const { illustratedBackdrops, weatherAmbientParticles } = useUiPreferences();
+  const { illustratedBackdrops, weatherAmbientParticles, reducedEffects } = useUiPreferences();
 
   const inGame = Boolean(user && !authLoading && session && !pausedOnDashboard && !sessionLoading);
   const hasActiveInGameWeatherParticles =
@@ -241,6 +241,7 @@ function App() {
   }
 
   return (
+    <MotionConfig reducedMotion={reducedEffects ? 'always' : 'user'}>
     <div className="relative h-full w-full overflow-hidden">
       <ScenarioBackdrop
         session={inGame ? session : null}
@@ -289,10 +290,11 @@ function App() {
           />
         </LazyMount>
       )}
-      {PARTICLE_THEME_VARIANTS[activeTheme] && !hasActiveInGameWeatherParticles && (
+      {!reducedEffects && PARTICLE_THEME_VARIANTS[activeTheme] && !hasActiveInGameWeatherParticles && (
         <ThemeParticlesOverlay variant={PARTICLE_THEME_VARIANTS[activeTheme]} />
       )}
     </div>
+    </MotionConfig>
   );
 }
 

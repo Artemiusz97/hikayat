@@ -950,6 +950,7 @@ def hydrate_roster_npc_on_scene(
         role=role,
         race=race,
         seed_str=f"{slot_seed}:{role}",
+        gender=gender,
     )
     likes, dislikes = categorize_likes_and_dislikes(
         [],
@@ -957,6 +958,7 @@ def hydrate_roster_npc_on_scene(
         role=role,
         race=race,
         desc=f"{role} ({slot_seed})",
+        gender=gender,
     )
     outfit_hint = _outfit_hint_for_npc(npc, basic, scen_key)
     npc_age_group = str(basic.get("age_group") or npc.get("age_group") or "").strip()

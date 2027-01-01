@@ -391,6 +391,21 @@ class SafeStaticFiles(StaticFiles):
         await super().__call__(scope, receive, send)
 
     async def get_response(self, path: str, scope):
+        if self.directory and path and str(path).strip() not in ("", ".", "/"):
+            from mechanics.system.path_security import PathSecurityError, resolve_within_dir
+
+            clean_req_path = str(path).lstrip("/")
+            if clean_req_path and clean_req_path != ".":
+                try:
+                    resolve_within_dir(
+                        self.directory,
+                        clean_req_path,
+                        must_exist=False,
+                        allow_dir=True,
+                        allow_dotfiles=False,
+                    )
+                except PathSecurityError:
+                    return Response(status_code=404)
         response = await super().get_response(path, scope)
         norm = "/" + str(path or "").lstrip("/")
         if norm in ("/", "/.", "/index.html") or norm.endswith(".html"):

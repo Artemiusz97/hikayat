@@ -1,7 +1,26 @@
 import { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Globe, Sparkles, Compass, Clock, MapPin, CheckCircle2, Radio } from 'lucide-react';
+import { Flame, Globe, Sparkles, Compass, Clock, MapPin, CheckCircle2, Radio } from 'lucide-react';
 import { formatCleanLocation, cleanProseLocations } from '../../../utils/locationFormat';
+
+const matchesEventQuery = (ev, q) => {
+  if (!q) return true;
+  return (
+    String(ev.title || '').toLowerCase().includes(q) ||
+    String(ev.description || '').toLowerCase().includes(q) ||
+    String(ev.location_name || '').toLowerCase().includes(q)
+  );
+};
+
+const isWorldScarEvent = (ev) => {
+  if (!ev || typeof ev !== 'object') return false;
+  return Boolean(
+    String(ev.event_type || '') === 'world_scar' ||
+      (ev.metadata && typeof ev.metadata === 'object' && ev.metadata.is_world_scar) ||
+      String(ev.template_key || '').startsWith('world_scar_') ||
+      String(ev.event_key || '').startsWith('scar_')
+  );
+};
 
 const computeRemainingTimeLabel = (item, currentDay, currentMinute, t) => {
   const expDay = Number(item?.expires_day ?? currentDay ?? 1);
@@ -79,10 +98,12 @@ const parseMacroWorldLoreEntry = (ent, t) => {
 
 const WorldPulseLoreSubTab = ({
   worldPulse,
+  worldScars = [],
   filteredLore = [],
   searchQuery = '',
   busyRumorId = null,
   onTrackRumor,
+  onOpenWorldMap = null,
   isStreaming = false,
   processingTurn = false,
   session,
@@ -100,16 +121,39 @@ const WorldPulseLoreSubTab = ({
 
   const q = String(searchQuery || '').trim().toLowerCase();
 
+  const worldScarsList = useMemo(() => {
+    const rawMacros = Array.isArray(effectivePulse.active_macro_events)
+      ? effectivePulse.active_macro_events
+      : [];
+    const seenKeys = new Set();
+    const out = [];
+    const pushScar = (sc) => {
+      if (!sc || typeof sc !== 'object') return;
+      const key = String(sc.event_key || sc.id || '').trim();
+      if (key && seenKeys.has(key)) return;
+      if (key) seenKeys.add(key);
+      const meta = sc.metadata && typeof sc.metadata === 'object' ? sc.metadata : {};
+      out.push({
+        event_key: key || `scar-${out.length}`,
+        title: sc.title || '',
+        description: sc.description || '',
+        location_name: sc.location_name || '',
+        scar_tier: sc.scar_tier || meta.scar_tier || 'bounty',
+        remediation_quest_id: sc.remediation_quest_id || meta.remediation_quest_id || null,
+      });
+    };
+    for (const ev of rawMacros) {
+      if (isWorldScarEvent(ev)) pushScar(ev);
+    }
+    for (const sc of Array.isArray(worldScars) ? worldScars : []) {
+      pushScar(sc);
+    }
+    return out.filter((ev) => matchesEventQuery(ev, q));
+  }, [effectivePulse.active_macro_events, worldScars, q]);
+
   const macroEvents = useMemo(() => {
     const raw = Array.isArray(effectivePulse.active_macro_events) ? effectivePulse.active_macro_events : [];
-    return raw.filter((ev) => {
-      if (!q) return true;
-      return (
-        String(ev.title || '').toLowerCase().includes(q) ||
-        String(ev.description || '').toLowerCase().includes(q) ||
-        String(ev.location_name || '').toLowerCase().includes(q)
-      );
-    });
+    return raw.filter((ev) => !isWorldScarEvent(ev)).filter((ev) => matchesEventQuery(ev, q));
   }, [effectivePulse.active_macro_events, q]);
 
   const minorEvents = useMemo(() => {
@@ -148,13 +192,16 @@ const WorldPulseLoreSubTab = ({
   const showLore = pulseFilter === 'all' || pulseFilter === 'lore';
 
   const hasVisibleContent =
-    (showEvents && (macroEvents.length > 0 || minorEvents.length > 0)) ||
+    (showEvents && (worldScarsList.length > 0 || macroEvents.length > 0 || minorEvents.length > 0)) ||
     (showRumors && discoveredRumors.length > 0) ||
     (showLore && filteredLore.length > 0);
 
   const filterPills = [
     { id: 'all', label: t('codex.worldPulseFilterAll', 'All') },
-    { id: 'events', label: `${t('codex.worldPulseFilterEvents', 'Events')} (${macroEvents.length + minorEvents.length})` },
+    {
+      id: 'events',
+      label: `${t('codex.worldPulseFilterEvents', 'Events')} (${worldScarsList.length + macroEvents.length + minorEvents.length})`,
+    },
     { id: 'rumors', label: `${t('codex.worldPulseFilterRumors', 'Rumors')} (${discoveredRumors.length})` },
     { id: 'lore', label: `${t('codex.worldPulseFilterLore', 'Lore')} (${filteredLore.length})` },
   ];
@@ -216,6 +263,69 @@ const WorldPulseLoreSubTab = ({
         </div>
       ) : (
         <div className="space-y-2.5">
+          {/* 0. Persistent World Scars */}
+          {showEvents &&
+            worldScarsList.map((sc) => (
+              <div
+                key={sc.event_key}
+                data-testid="codex-world-scar-card"
+                className="border-l-2 border-l-rose-500 bg-rose-950/25 border border-rose-700/40 rounded-r-lg p-3 space-y-1.5"
+              >
+                <div className="flex justify-between items-start gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                    <Flame size={13} className="text-rose-300 shrink-0" aria-hidden="true" />
+                    <h5 className="font-semibold text-xs text-rose-100 leading-snug break-words">
+                      {cleanProseLocations(sc.title)}
+                    </h5>
+                  </div>
+                  <div className="flex items-center gap-1 flex-wrap shrink-0">
+                    {sc.scar_tier === 'peak' && (
+                      <span className="text-[11px] px-1.5 py-0.5 rounded uppercase font-bold border bg-rose-950/80 text-rose-200 border-rose-600/60">
+                        {t('quests.peak_scar', 'Peak Scar')}
+                      </span>
+                    )}
+                    {sc.scar_tier === 'buildup' && (
+                      <span className="text-[11px] px-1.5 py-0.5 rounded uppercase font-bold border bg-amber-950/70 text-amber-200 border-amber-700/50">
+                        {t('quests.liberation_op', 'Liberation Op')}
+                      </span>
+                    )}
+                    <span className="text-[11px] px-1.5 py-0.5 rounded uppercase font-bold border bg-rose-950/60 text-rose-200 border-rose-600/50">
+                      {t('codex.world_scar_badge', 'World Scar')}
+                    </span>
+                  </div>
+                </div>
+
+                {sc.description && (
+                  <p className="text-xs text-gray-200 leading-snug hk-quest-prose">
+                    {cleanProseLocations(sc.description)}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-gray-300">
+                  <span className="font-mono text-rose-200">
+                    {t('codex.world_scar_persistent', 'Persistent')}
+                  </span>
+                  {sc.location_name && (
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="flex items-center gap-1 text-amber-200 min-w-0">
+                        <MapPin size={11} className="text-rose-300 shrink-0" aria-hidden="true" />
+                        <span className="break-words">{formatCleanLocation(sc.location_name)}</span>
+                      </span>
+                      {onOpenWorldMap && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenWorldMap(sc.location_name)}
+                          className="px-2 py-0.5 rounded bg-rose-500/20 hover:bg-rose-500/35 text-rose-100 border border-rose-500/50 text-[11px] font-bold shrink-0 transition-colors cursor-pointer"
+                        >
+                          {t('quests.locate_btn', 'Map')}
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+
           {/* 1. Macro World Events */}
           {showEvents &&
             macroEvents.map((ev) => {

@@ -771,7 +771,7 @@ async def generate_contact_dm_reply(
     dm_pref_aff_mod = 0
     dm_pref_prompt_hints: list[str] = []
     dm_triggered_discoveries: list[dict[str, str]] = []
-    if (not is_child_restricted) and scenario_has_smartphone(scen_key) and (app_data.get("fetishes") or app_data.get("desires_and_kinks") or app_data.get("turn_offs")):
+    if (not is_child_restricted) and scenario_has_smartphone(scen_key) and (app_data.get("intimate_preferences") or app_data.get("fetishes") or app_data.get("desires_and_kinks") or app_data.get("turn_offs")):
         from content.scenario_data import is_nsfw_scenario as _is_nsfw_dm
         if _is_nsfw_dm(scen_key):
             from mechanics.intimacy import is_turn_off_triggered, match_desires_and_kinks

@@ -496,6 +496,14 @@ export const getChoiceInteractionIcon = (choice, { inDialogue = false, socialMet
   }
 
   if (
+    Boolean(choice._overhear_choice) ||
+    intent === 'social_observe' ||
+    ['eavesdrop', 'overhear', 'listen_in'].includes(subIntent)
+  ) {
+    return makeResult('👂');
+  }
+
+  if (
     Boolean(choice.odds_breakdown?.is_stealth) ||
     Boolean(choice._tactical_cover_choice) ||
     intent === 'stealth_covert' ||

@@ -84,6 +84,8 @@ const CodexPanel = ({
   onSessionUpdated,
   onRefreshCharacter,
   onOpenMerchant,
+  onOpenBountyBoard = null,
+  onOpenWorldMap = null,
   onTriggerAction,
   targetContactName,
   targetContactPulse,
@@ -103,11 +105,10 @@ const CodexPanel = ({
     agentDossier,
     lorebook = {},
     worldPulse,
+    campaignSpine = null,
     commitments = [],
     encyclopedia,
     bestiary = null,
-    archiveMode = 'session',
-    setArchiveMode = null,
     includeAllGenres = false,
     setIncludeAllGenres = null,
     loading,
@@ -118,6 +119,7 @@ const CodexPanel = ({
   } = codexHook || {};
   const isAnomalousScenario = isAnomalousScenarioKey(session?.scenario);
   const bestiaryTabKey = resolveBestiaryTabKey(session?.scenario, bestiary);
+  const mergeHostileIntoFactions = bestiaryTabKey === 'hostile_factions';
   const bestiaryTabLabel = getBestiaryTabLabel(t, bestiaryTabKey, bestiary);
   const calibCost = formatScenarioCurrency(500, session?.scenario || 'anomalous_incursions');
   const [subTab, setSubTab] = useState('contacts'); // 'contacts' | 'factions' | 'lore' | 'agenda' | 'bestiary' | 'encyclopedia'
@@ -128,10 +130,15 @@ const CodexPanel = ({
     }
   }, [isAnomalousScenario, subTab]);
 
+  useEffect(() => {
+    if (mergeHostileIntoFactions && subTab === 'bestiary') {
+      setSubTab('factions');
+    }
+  }, [mergeHostileIntoFactions, subTab]);
+
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedNpc, setExpandedNpc] = useState(null);
   const [highlightedNpcKey, setHighlightedNpcKey] = useState(null);
-  const [debugDossierTab, setDebugDossierTab] = useState('persona');
   const [expandedFaction, setExpandedFaction] = useState(null);
   const [factionDomainFilter, setFactionDomainFilter] = useState('all'); // 'all' | 'school' | 'regular'
   const [companionBusy, setCompanionBusy] = useState(null);
@@ -244,12 +251,15 @@ const CodexPanel = ({
       }
       if (action === 'bounty') {
         if (refreshCodex) refreshCodex();
+        if (onOpenBountyBoard) onOpenBountyBoard(factionId);
       }
       if (action === 'promote' && data && !data.auto_promoted && data.action_prompt && onTriggerAction) {
         await onTriggerAction({ custom_action_text: data.action_prompt });
       }
+      return true;
     } catch (err) {
       setCompanionFeedback({ type: 'error', text: err.message || 'Faction operation failed.' });
+      return false;
     } finally {
       setFactionBusy(null);
     }
@@ -353,7 +363,8 @@ const CodexPanel = ({
     const faction = (c.basic_info?.faction || c.faction || '').toLowerCase();
     const grade = (c.basic_info?.grade || c.grade || '').toLowerCase();
     const club = (c.basic_info?.club || c.club || '').toLowerCase();
-    const anomTag = (c.anomalous_tag_label || c.anomalous_npc_tag || c.basic_info?.anomalous_npc_tag || '').toLowerCase();
+    const anomTagRaw = [c.anomalous_tag_label, c.anomalous_npc_tag, c.basic_info?.anomalous_npc_tag].filter(Boolean).join(' ').toLowerCase();
+    const anomTag = `${anomTagRaw}${anomTagRaw.includes('special_agent') ? ' awakened' : ''}${anomTagRaw.includes('civilian') ? ' unawakened' : ''}${anomTagRaw.includes('folklore_local') ? ' spirit resident' : ''}`;
     return name.includes(q) || role.includes(q) || faction.includes(q) || grade.includes(q) || club.includes(q) || anomTag.includes(q);
   });
 
@@ -405,6 +416,12 @@ const CodexPanel = ({
     }) || null;
   };
 
+  const findLinkedPersonObj = (itemOrName) => {
+    const matched = findDiscoveredContact(itemOrName);
+    if (!matched) return null;
+    return { entry: matched, isSavedContact: Boolean(matched.is_contact), kind: matched.is_contact ? 'contact' : 'codex' };
+  };
+
   const jumpToContact = (matched) => {
     if (!matched) return;
     if (matched.is_contact && onJumpToSavedContact) {
@@ -419,7 +436,7 @@ const CodexPanel = ({
   const renderLinkedPerson = (item, textClassName = '') => {
     if (!item) return null;
     if (typeof item === 'object' && item.locked) {
-      return <span className="text-gray-500 italic">{item.message}</span>;
+      return <span className="text-gray-300 italic">{item.message}</span>;
     }
     const label = formatPersonEntity(item);
     const matched = findDiscoveredContact(item);
@@ -462,79 +479,87 @@ const CodexPanel = ({
   };
 
   return (
-    <div className="space-y-3 min-h-full flex-1 flex flex-col min-w-0">
-      <div className="space-y-2 border-b border-fantasy-border/35 pb-2.5">
+    <div className="space-y-2 min-h-full flex-1 flex flex-col min-w-0">
+      <div className="space-y-1.5 border-b border-fantasy-border/35 pb-2">
         <div className="flex flex-wrap gap-1">
           <button
+            type="button"
             onClick={() => { setSubTab('contacts'); setSearchQuery(''); }}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1 rounded text-[11px] font-semibold uppercase tracking-wider transition-colors ${
+            className={`flex-1 flex items-center justify-center gap-1.5 py-1 px-1.5 rounded text-[11px] font-semibold uppercase tracking-wider transition-colors leading-snug ${
               subTab === 'contacts'
                 ? 'bg-fantasy-accent/20 text-fantasy-accent border border-fantasy-accent/40'
-                : 'text-gray-400 hover:text-gray-200'
+                : 'text-gray-300 hover:text-gray-100'
             }`}
           >
-            <Users size={11} />
+            <Users size={12} className="shrink-0" aria-hidden="true" />
             <span>{t('codex.known_characters', 'Known Characters')}</span>
           </button>
 
           <button
+            type="button"
             onClick={() => { setSubTab('factions'); setSearchQuery(''); }}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1 rounded text-[11px] font-semibold uppercase tracking-wider transition-colors ${
+            className={`flex-1 flex items-center justify-center gap-1.5 py-1 px-1.5 rounded text-[11px] font-semibold uppercase tracking-wider transition-colors leading-snug ${
               subTab === 'factions'
                 ? 'bg-fantasy-accent/20 text-fantasy-accent border border-fantasy-accent/40'
-                : 'text-gray-400 hover:text-gray-200'
+                : 'text-gray-300 hover:text-gray-100'
             }`}
           >
-            <Flag size={11} />
+            <Flag size={12} className="shrink-0" aria-hidden="true" />
             <span>{t('codex.factions', 'Factions')}</span>
           </button>
 
           <button
+            type="button"
             onClick={() => { setSubTab('lore'); setSearchQuery(''); }}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1 rounded text-[11px] font-semibold uppercase tracking-wider transition-colors ${
+            className={`flex-1 flex items-center justify-center gap-1.5 py-1 px-1.5 rounded text-[11px] font-semibold uppercase tracking-wider transition-colors leading-snug ${
               subTab === 'lore'
                 ? 'bg-fantasy-accent/20 text-fantasy-accent border border-fantasy-accent/40'
-                : 'text-gray-400 hover:text-gray-200'
+                : 'text-gray-300 hover:text-gray-100'
             }`}
           >
-            <Globe size={11} />
+            <Globe size={12} className="shrink-0" aria-hidden="true" />
             <span>{t('codex.lore', 'Lore')}</span>
           </button>
 
           <button
+            type="button"
             onClick={() => { setSubTab('agenda'); setSearchQuery(''); }}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1 rounded text-[11px] font-semibold uppercase tracking-wider transition-colors ${
+            className={`flex-1 flex items-center justify-center gap-1.5 py-1 px-1.5 rounded text-[11px] font-semibold uppercase tracking-wider transition-colors leading-snug ${
               subTab === 'agenda'
                 ? 'bg-fantasy-accent/20 text-fantasy-accent border border-fantasy-accent/40'
-                : 'text-gray-400 hover:text-gray-200'
+                : 'text-gray-300 hover:text-gray-100'
             }`}
           >
-            <Calendar size={11} />
+            <Calendar size={12} className="shrink-0" aria-hidden="true" />
             <span>{t('codex.agenda', 'Agenda')}</span>
           </button>
 
-          <button
-            onClick={() => { setSubTab('bestiary'); setSearchQuery(''); }}
-            className={`flex-1 flex items-center justify-center gap-1.5 py-1 px-1.5 rounded text-[11px] font-semibold uppercase tracking-wider transition-colors leading-snug ${
-              subTab === 'bestiary'
-                ? 'bg-cyan-950/65 text-cyan-200 border border-cyan-500/50'
-                : 'text-gray-400 hover:text-gray-200'
-            }`}
-          >
-            <BookOpen size={11} className="shrink-0" />
-            <span>{bestiaryTabLabel}</span>
-          </button>
+          {!mergeHostileIntoFactions && (
+            <button
+              type="button"
+              onClick={() => { setSubTab('bestiary'); setSearchQuery(''); }}
+              className={`flex-1 flex items-center justify-center gap-1.5 py-1 px-1.5 rounded text-[11px] font-semibold uppercase tracking-wider transition-colors leading-snug ${
+                subTab === 'bestiary'
+                  ? 'bg-cyan-950/65 text-cyan-200 border border-cyan-500/50'
+                  : 'text-gray-300 hover:text-gray-100'
+              }`}
+            >
+              <BookOpen size={12} className="shrink-0" aria-hidden="true" />
+              <span>{bestiaryTabLabel}</span>
+            </button>
+          )}
 
           {isAnomalousScenario && (
             <button
+              type="button"
               onClick={() => { setSubTab('encyclopedia'); setSearchQuery(''); }}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-1 rounded text-[11px] font-semibold uppercase tracking-wider transition-colors ${
+              className={`flex-1 flex items-center justify-center gap-1.5 py-1 px-1.5 rounded text-[11px] font-semibold uppercase tracking-wider transition-colors leading-snug ${
                 subTab === 'encyclopedia'
-                  ? 'bg-amber-950/60 text-amber-300 border border-amber-600/50'
-                  : 'text-gray-400 hover:text-gray-200'
+                  ? 'bg-amber-950/60 text-amber-200 border border-amber-600/50'
+                  : 'text-gray-300 hover:text-gray-100'
               }`}
             >
-              <Scroll size={11} />
+              <Scroll size={12} className="shrink-0" aria-hidden="true" />
               <span>{t('codex.encyclopedia', 'Encyclopedia')}</span>
             </button>
           )}
@@ -542,7 +567,7 @@ const CodexPanel = ({
 
         {subTab !== 'bestiary' && (
           <div className="relative">
-            <Search size={12} className="absolute left-2.5 top-2 text-gray-500" />
+            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" aria-hidden="true" />
             <input
               type="text"
               aria-label={
@@ -557,7 +582,7 @@ const CodexPanel = ({
               }
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              className="w-full bg-black/60 border border-fantasy-border/60 pl-7 pr-2.5 py-1 rounded text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-fantasy-accent/50"
+              className="hk-search-input"
             />
           </div>
         )}
@@ -571,8 +596,10 @@ const CodexPanel = ({
         }`}>
           <span>{companionFeedback.text}</span>
           <button
+            type="button"
             onClick={() => setCompanionFeedback(null)}
-            className="text-[10px] opacity-70 hover:opacity-100 ml-2"
+            aria-label={t('common.close', 'Close')}
+            className="text-xs ml-2 cursor-pointer"
           >
             ✕
           </button>
@@ -580,23 +607,23 @@ const CodexPanel = ({
       )}
 
       {loading && contacts.length === 0 ? (
-        <p className="text-xs text-gray-500 italic text-center py-8">{t('codex.loading_archives', 'Consulting codex archives...')}</p>
+        <p className="text-xs text-gray-300 italic text-center py-8">{t('codex.loading_archives', 'Consulting codex archives...')}</p>
       ) : (
         <div className="space-y-3 flex-1 flex flex-col">
           {subTab === 'contacts' && (
             <CodexCharactersTab
               filteredContacts={filteredContacts}
+              allContacts={knownCharacters}
               session={session}
               partyNpcNames={partyNpcNames}
               expandedNpc={expandedNpc}
               onToggleNpc={setExpandedNpc}
               highlightedNpcKey={highlightedNpcKey}
               cardRefs={cardRefs}
-              debugDossierTab={debugDossierTab}
-              onChangeDebugDossierTab={setDebugDossierTab}
               companionBusy={companionBusy}
               onToggleCompanion={handleToggleCompanion}
               onJumpToSavedContact={onJumpToSavedContact}
+              findLinkedPerson={findLinkedPersonObj}
               renderLinkedPerson={renderLinkedPerson}
               renderBulletPoints={renderBulletPoints}
               t={t}
@@ -613,9 +640,15 @@ const CodexPanel = ({
               onChangeFactionDomainFilter={setFactionDomainFilter}
               expandedFaction={expandedFaction}
               onToggleFaction={setExpandedFaction}
+              showHostileFactions={mergeHostileIntoFactions}
+              bestiary={bestiary}
+              includeAllGenres={includeAllGenres}
+              onToggleIncludeAllGenres={setIncludeAllGenres}
+              searchQuery={searchQuery}
               session={session}
               agentDossier={agentDossier}
               factionBusy={factionBusy}
+              companionFeedback={companionFeedback}
               onFactionOp={handleFactionOp}
               calibId={calibId}
               calibCost={calibCost}
@@ -629,11 +662,9 @@ const CodexPanel = ({
             />
           )}
 
-          {subTab === 'bestiary' && (
+          {subTab === 'bestiary' && !mergeHostileIntoFactions && (
             <BestiarySubTab
               bestiary={bestiary}
-              archiveMode={archiveMode}
-              onChangeArchiveMode={setArchiveMode}
               includeAllGenres={includeAllGenres}
               onToggleIncludeAllGenres={setIncludeAllGenres}
               scenario={session?.scenario}
@@ -646,20 +677,16 @@ const CodexPanel = ({
             <CodexLoreTab
               subTab={subTab}
               worldPulse={worldPulse}
+              worldScars={campaignSpine?.world_scars || []}
               filteredLore={filteredLore}
               searchQuery={searchQuery}
               busyRumorId={busyRumorId}
               onTrackRumor={handleTrackRumor}
+              onOpenWorldMap={onOpenWorldMap}
               isStreaming={isStreaming}
               processingTurn={processingTurn}
               session={session}
               encyclopedia={encyclopedia}
-              archiveMode={archiveMode}
-              onChangeArchiveMode={setArchiveMode}
-              bestiary={bestiary}
-              includeAllGenres={includeAllGenres}
-              onToggleIncludeAllGenres={setIncludeAllGenres}
-              onOpenHostileFactions={() => { setSubTab('bestiary'); setSearchQuery(''); }}
             />
           )}
 

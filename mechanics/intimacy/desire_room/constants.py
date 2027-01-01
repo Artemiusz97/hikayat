@@ -24,10 +24,19 @@ DESIRE_ROOM_INTENT = "debug_desire_room"
 DESIRE_ROOM_THEME_ENTRY_STAGE: dict[str, str] = {
     "moon": "S1",
     "lounge": "S1",
-    "normal": "S2",
-    "succubus": "S2",
-    "japanese": "S2",
+    "normal": "S1",
+    "succubus": "S1",
+    "japanese": "S1",
 }
+
+DESIRE_ROOM_QUICK_PREF_IDS: tuple[str, ...] = (
+    "self_pleasure",
+    "giving_oral",
+    "receiving_oral",
+    "receiving_anal",
+    "kink_mutual_voyeurism",
+    "kink_praise",
+)
 
 DESIRE_ROOM_PICK_MAP: dict[str, str] = {
     "desire_room_pick_normal": "normal",

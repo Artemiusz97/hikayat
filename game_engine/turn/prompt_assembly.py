@@ -11,9 +11,17 @@ import game_engine
 import llm_client
 from config import LLM_PASS2_TIMEOUT, LLM_STREAM_TOTAL_DEADLINE
 from game_engine.core import uses_nsfw_model
-from game_engine.prompts.narration_contract import resolve_style_and_pacing
+from game_engine.prompts.narration_contract import (
+    resolve_protagonist_voice,
+    resolve_style_and_pacing,
+)
 from mechanics.combat import is_in_combat
 from mechanics.narrative import build_choice_focus_directive, classify_turn_beat
+from mechanics.social.conversation.overhear import (
+    eligible_overhear_npcs,
+    is_explicit_overhear_action,
+    select_ambient_overhear_beat,
+)
 from .generation import log
 from .phase_state import PreTurnState, PromptAssemblyState
 from models.llm_schemas import DeterministicCombatNarration, DeterministicTurnNarration
@@ -169,16 +177,24 @@ def _build_seasonal_taste_fact_line(
 
     cur_w_grp = map_weather_to_group(weather_arch) if weather_arch else ""
     cur_season = str(season_key or "").strip().lower()
-    liked_w = str(getattr(profile, "liked_weather", "") or "").strip().lower()
-    disliked_w = str(getattr(profile, "disliked_weather", "") or "").strip().lower()
-    liked_s = str(getattr(profile, "liked_season", "") or "").strip().lower()
-    disliked_s = str(getattr(profile, "disliked_season", "") or "").strip().lower()
+    liked_ws = [str(x).strip().lower() for x in (getattr(profile, "liked_weathers", ()) or ()) if str(x).strip()]
+    if not liked_ws and str(getattr(profile, "liked_weather", "") or "").strip():
+        liked_ws = [str(getattr(profile, "liked_weather")).strip().lower()]
+    disliked_ws = [str(x).strip().lower() for x in (getattr(profile, "disliked_weathers", ()) or ()) if str(x).strip()]
+    if not disliked_ws and str(getattr(profile, "disliked_weather", "") or "").strip():
+        disliked_ws = [str(getattr(profile, "disliked_weather")).strip().lower()]
+    liked_ss = [str(x).strip().lower() for x in (getattr(profile, "liked_seasons", ()) or ()) if str(x).strip()]
+    if not liked_ss and str(getattr(profile, "liked_season", "") or "").strip():
+        liked_ss = [str(getattr(profile, "liked_season")).strip().lower()]
+    disliked_ss = [str(x).strip().lower() for x in (getattr(profile, "disliked_seasons", ()) or ()) if str(x).strip()]
+    if not disliked_ss and str(getattr(profile, "disliked_season", "") or "").strip():
+        disliked_ss = [str(getattr(profile, "disliked_season")).strip().lower()]
     fav_fest_key = str(getattr(profile, "favorite_festival", "") or "").strip().lower()
     fav_fest_title = _sanitize_zone3_social_text(getattr(profile, "favorite_festival_title", "") or "")
 
     relevant = force_include or bool(
-        (cur_w_grp and cur_w_grp in (liked_w, disliked_w))
-        or (cur_season and cur_season in (liked_s, disliked_s))
+        (cur_w_grp and cur_w_grp in (set(liked_ws) | set(disliked_ws)))
+        or (cur_season and cur_season in (set(liked_ss) | set(disliked_ss)))
         or (fav_fest_key and fav_fest_key in active_fest_keys)
         or (fav_fest_title and any(fav_fest_title.lower() in t.lower() for t in active_fest_titles))
     )
@@ -186,14 +202,18 @@ def _build_seasonal_taste_fact_line(
         return ""
 
     facts: list[str] = []
-    if liked_w in _WEATHER_PROSE_LABELS:
-        facts.append(f"genuinely enjoys {_WEATHER_PROSE_LABELS[liked_w]}")
-    if disliked_w in _WEATHER_PROSE_LABELS:
-        facts.append(f"dislikes {_WEATHER_PROSE_LABELS[disliked_w]}")
-    if liked_s in _SEASON_PROSE_LABELS:
-        facts.append(f"favors {_SEASON_PROSE_LABELS[liked_s]}")
-    if disliked_s in _SEASON_PROSE_LABELS:
-        facts.append(f"feels drained by {_SEASON_PROSE_LABELS[disliked_s]}")
+    _lw_prose = [_WEATHER_PROSE_LABELS[w] for w in liked_ws if w in _WEATHER_PROSE_LABELS]
+    if _lw_prose:
+        facts.append("genuinely enjoys " + " and ".join(_lw_prose))
+    _dw_prose = [_WEATHER_PROSE_LABELS[w] for w in disliked_ws if w in _WEATHER_PROSE_LABELS]
+    if _dw_prose:
+        facts.append("dislikes " + " and ".join(_dw_prose))
+    _ls_prose = [_SEASON_PROSE_LABELS[s] for s in liked_ss if s in _SEASON_PROSE_LABELS]
+    if _ls_prose:
+        facts.append("favors " + " and ".join(_ls_prose))
+    _ds_prose = [_SEASON_PROSE_LABELS[s] for s in disliked_ss if s in _SEASON_PROSE_LABELS]
+    if _ds_prose:
+        facts.append("feels drained by " + " and ".join(_ds_prose))
     if fav_fest_title:
         facts.append(f"loves {fav_fest_title}")
     if not facts:
@@ -1619,6 +1639,7 @@ async def assemble_and_call_turn_llm(
         else _cr_stage
     )
     _, _eff_pacing_pa, _eff_dialogue_pa = resolve_style_and_pacing(session if isinstance(session, dict) else None)
+    _eff_voice_pa = resolve_protagonist_voice(session if isinstance(session, dict) else None)
 
     _outcome_res_pa = getattr(pre_state, "outcome_resolution", None)
     _outcome_directive_pa = str(
@@ -1664,6 +1685,7 @@ async def assemble_and_call_turn_llm(
         scene_mode=_beat_scene_mode,
         pacing=_eff_pacing_pa,
         dialogue_mode=_eff_dialogue_pa,
+        protagonist_voice=_eff_voice_pa,
         is_movement=bool(_is_move_pa),
         has_exited_convo=bool(has_exited_convo),
         ambush_triggered=bool(ambush_triggered),
@@ -1726,6 +1748,119 @@ async def assemble_and_call_turn_llm(
     )
     _choice_focus_directive_pa = _choice_focus_profile_pa.compact_directive
 
+    _overhear_directive_pa = ""
+    _overhear_beat_meta_pa: dict[str, Any] | None = None
+    _oh_sid = int((session.get("id") if isinstance(session, Mapping) else 0) or getattr(pre_state, "session_id_val", 0) or 0)
+    _oh_in_combat = (mode == "combat") or bool(ambush_triggered)
+    _oh_in_intimacy = bool(_cr_in_int or _in_intimate_for_core)
+    _oh_turn_count = int((session.get("turn_count") if isinstance(session, Mapping) else 0) or 0)
+    _oh_last_turn_raw = session.get("last_overhear_turn") if isinstance(session, Mapping) else None
+    _oh_last_turn = int(-99 if _oh_last_turn_raw is None else _oh_last_turn_raw)
+    _oh_explicit = is_explicit_overhear_action(actions)
+    _oh_enemy_names = tuple(
+        game_engine._get_npc_name(e)
+        for e in ((session.get("nearby_enemies") if isinstance(session, Mapping) else None) or ())
+        if game_engine._get_npc_name(e)
+    )
+    _oh_eligible_pool = (
+        eligible_overhear_npcs(
+            scene_npcs_for_prompt,
+            dialogue_partners=new_partners,
+            departing_names=_departing_low_pa,
+            enemy_names=_oh_enemy_names,
+        )
+        if (not _oh_in_combat and not _oh_in_intimacy and not new_partners)
+        else []
+    )
+    _oh_cadence_ok = _oh_explicit or (
+        not _is_move_pa and _oh_turn_count >= 1 and (_oh_turn_count - _oh_last_turn) >= 3
+    )
+    if len(_oh_eligible_pool) >= 2 and _oh_cadence_ok:
+        _oh_ep_matrix: dict[str, Any] = {}
+        _oh_social_ties: list[dict[str, Any]] = []
+        _oh_contacts: list[dict[str, Any]] | None = (
+            session.get("contacts")
+            if isinstance(session, Mapping) and isinstance(session.get("contacts"), list)
+            else None
+        )
+        if _oh_sid:
+            from mechanics.social.epistemic.epistemic_propagation import _actor_key as _ep_actor_key
+
+            _oh_actor_keys = list(
+                dict.fromkeys(
+                    k
+                    for nm in _oh_eligible_pool
+                    if nm.strip()
+                    for k in (_ep_actor_key(nm), re.sub(r"\s+", "_", nm.strip().lower()), nm.strip().lower())
+                    if k
+                )
+            )
+
+            def _load_overhear_context() -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]] | None]:
+                with db.ReadUnitOfWork():
+                    ep_mat = db.preload_epistemic_matrix(_oh_sid, actor_keys=_oh_actor_keys) or {}
+                    ties = db.get_session_active_social_ties(_oh_sid) or []
+                    contacts_out = _oh_contacts if _oh_contacts is not None else (db.get_contacts(_oh_sid) or [])
+                    return ep_mat, ties, contacts_out
+
+            try:
+                _oh_ep_matrix, _oh_social_ties, _oh_contacts = await adb(_load_overhear_context)
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception as _oh_load_err:
+                log.debug("Overhear context load skipped: %s", _oh_load_err)
+
+        from mechanics.characters.rosters.origin_mode import is_child_player_profile as _is_child_player_oh
+        from mechanics.system.calendar_context import has_child_npc_in_scene as _has_child_npc_oh
+
+        _oh_allow_adult = not (
+            bool(_has_child_romance_block)
+            or _is_child_player_oh(session, _lead_char_cf)
+            or _has_child_npc_oh(scene_npcs_for_prompt, contacts=_oh_contacts, scen_key=_scen_key_cf)
+        )
+        from mechanics.characters.traits import map_weather_to_group as _map_wx_oh
+
+        _oh_sc_pa = getattr(pre_state, "seasonal_mechanics_ctx", None)
+        _oh_weather_arch = str(_oh_sc_pa.get("weather_archetype") or "").strip().lower() if isinstance(_oh_sc_pa, Mapping) else ""
+        _oh_weather_grp = _map_wx_oh(_oh_weather_arch) if _oh_weather_arch else ""
+        _oh_weather_label = _WEATHER_PROSE_LABELS.get(_oh_weather_grp or _oh_weather_arch, "")
+        _oh_fest_titles = tuple(
+            str(t).strip()
+            for t in (
+                ((session.get("_pre_turn_social_meta") if isinstance(session, Mapping) else None) or {}).get("active_festival_titles")
+                or ()
+            )
+            if str(t).strip()
+        )
+        _oh_beat = select_ambient_overhear_beat(
+            present_npcs=scene_npcs_for_prompt,
+            dialogue_partners=new_partners,
+            departing_names=_departing_low_pa,
+            enemy_names=_oh_enemy_names,
+            in_combat=_oh_in_combat,
+            in_active_intimacy=_oh_in_intimacy,
+            is_movement=bool(_is_move_pa),
+            actions=actions,
+            turn_count=_oh_turn_count,
+            last_overhear_turn=_oh_last_turn,
+            social_ties=_oh_social_ties,
+            epistemic_matrix=_oh_ep_matrix,
+            weather_label=_oh_weather_label,
+            active_festival_titles=_oh_fest_titles,
+            location_name=str(scene_loc or ""),
+            allow_adult_topics=_oh_allow_adult,
+        )
+        if _oh_beat is not None:
+            _overhear_directive_pa = _oh_beat.compact_directive
+            _overhear_beat_meta_pa = {
+                "speakers": list(_oh_beat.speakers),
+                "topic_kind": _oh_beat.topic_kind,
+                "topic_summary": _oh_beat.topic_summary,
+                "surfaced_fact_key": _oh_beat.surfaced_fact_key,
+                "source_actor_key": _oh_beat.source_actor_key,
+                "is_explicit": _oh_beat.is_explicit,
+            }
+
     closing_reminder_str = prompt_layout.build_closing_reminder(
         session,
         in_active_intimacy=_cr_in_int,
@@ -1769,6 +1904,8 @@ async def assemble_and_call_turn_llm(
             _z3_meta,
         )
         eff_z3_social = f"{_z3_social_dir}\n" if _z3_social_dir else ""
+        if _overhear_directive_pa:
+            eff_z3_social = f"{eff_z3_social}{_overhear_directive_pa}\n"
         _pre_cbt_rep = (
             pre_state.precomputed.get("combat_report")
             if isinstance(getattr(pre_state, "precomputed", None), Mapping)
@@ -1953,4 +2090,5 @@ async def assemble_and_call_turn_llm(
         beat_inputs=beat_inputs,
         outcome_inputs=outcome_inputs,
         choice_focus_directive=_choice_focus_directive_pa,
+        overhear_beat=_overhear_beat_meta_pa,
     )

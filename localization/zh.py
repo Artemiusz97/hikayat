@@ -157,6 +157,7 @@ DIALOGUE_INIT_PREFIXES = (
 
 SPEAK_WITH_COMPANION_TEMPLATE = "与同伴交谈：{name}"
 SPEAK_WITH_NPC_TEMPLATE = "与{name}交谈"
+OVERHEAR_PAIR_TEMPLATE = "旁听{a}与{b}的交谈"
 
 MOVEMENT_PREFIXES = (
     "前往", "去往", "走进", "进入", "动身前往", "返回", "穿过", "深入", "下到"
@@ -274,6 +275,12 @@ BODY_PREFERENCE_LABELS = {
     "bigger_ass": "丰翘臀部",
     "taller_partner": "更高挑的伴侣",
     "shorter_partner": "更娇小的伴侣",
+    "physique_slim": "纤细体型",
+    "physique_athletic": "健美体型",
+    "physique_muscular": "健硕肌肉体型",
+    "physique_voluptuous": "丰腴曲线体型",
+    "physique_stocky": "敦实厚重体型",
+    "physique_chubby": "圆润丰满体型",
 }
 
 SPIRIT_COURT_LABELS = {
@@ -344,6 +351,17 @@ PHONE_DEVICE_NAMES = {
     "arcane_slate": "奥术石板",
 }
 
+PHONE_BOUNTY_SUBTITLES = {
+    "student_bulletin": "校园公告",
+    "hunter_commissions": "猎人委托",
+    "field_commissions": "外勤委托",
+    "client_gigs": "客户短工",
+    "contract_missions": "契约任务",
+    "errands_gigs": "跑腿与短工",
+    "local_tasks": "当地差事",
+    "guild_postings": "公会告示",
+}
+
 SEASONAL_UI_LABELS = {
     "intensity_cozy": "悠闲舒适",
     "intensity_balanced": "平衡模式",
@@ -400,6 +418,9 @@ COMBAT_SIM_STRINGS = {
     "spawn_elite_multi": "生成多名精英敌人（2–3）",
     "blocked_travel": "战斗模拟室已封闭。请使用「离开模拟室」退出。",
     "blocked_commerce": "战斗模拟室内已禁用商店与房产交易。",
+    "clear_bout_label": "重置战斗",
+    "clear_bout_notice": "⚡ 模拟战斗已清空——敌对目标已移除，队伍生命值、法力值与冷却已恢复。",
+    "instant_spawn_notice": "⚡ 全息投影启动——{enemies} 已在网格上具现。",
 }
 
 DESIRE_ROOM_STRINGS = {
@@ -431,6 +452,7 @@ DESIRE_ROOM_STRINGS = {
     "jump_aftercare": "跳转至事后温存（余韵温情）",
     "reset_stamina": "重置体力与不应期",
     "reset_stamina_notice": "⚡ 体力与不应期冷却已清除，可随时开启下一轮。",
+    "stage_s0_notice": "✨ 已切换至 S0（社交互动）— 服装已恢复，暧昧氛围已重置。",
     "stage_s1_notice": "✨ 已切换至 S1（柔和恋爱）— 服装已恢复，氛围已重置。",
     "stage_s2_notice": "✨ 已切换至 S2（暧昧升温）— 氛围更加浓烈，服装已恢复。",
     "stage_s3_notice": "✨ 已切换至 S3（初探亲密）— 上衣已松解，情欲逐渐攀升。",
@@ -455,6 +477,7 @@ LIVING_WORLD_MESSAGES = {
     "storm_wilderness_headsup_dm": "{location}一带发布了暴风预警——要是还打算前往请务必小心，或者我们改天再约。",
     "storm_wilderness_note": "与{npc}在{location}的户外碰面收到暴风预警（附近无室内避风处；可做好准备前往或顺延改期）。",
     "storm_deadline_raincheck_dm": "{location}外面的风暴实在太猛了——我们先改天再约，等天气放晴再见吧！",
+    "appointment_reminder_dm": "你还在路上吗？我在{location}等你。",
     "gossip_festival_sighting": "有人看见{a}和{b}一起在{venue}附近逛{festival}。",
     "gossip_snowed_in": "{a}和{b}一起在{venue}附近避寒取暖。",
     "gossip_birthday_toast": "有人看见{a}和{b}在{venue}附近举杯庆生。",
@@ -1141,6 +1164,7 @@ AFFIX_LABELS = {
     "thermal_comfort": "体温舒适",
     "cha": "魅力",
     "per": "感知",
+    "impression_bonus": "社交印象",
     "carry_bonus": "负重加成",
 }
 
@@ -1728,4 +1752,87 @@ MERCHANT_V2_TEXT = {
     "greeting_arch_quartermaster": "物资柜已为认证成员解锁——请检阅你的补给货架。",
     "greeting_arch_roamer": "刚拉来一车新货——趁我还没赶往下一站前快来看看。",
     "greeting_arch_default": "欢迎光临——请慢慢逛逛今天的货架。",
+}
+
+
+INTIMATE_PREFERENCE_LABELS: dict[str, str] = {
+    "eye_contact": "亲密对视",
+    "breath_on_skin": "温热呼吸拂过肌肤",
+    "breathless_moans": "轻柔微喘与低吟",
+    "neck_kisses": "轻吻颈侧",
+    "collarbone_kisses": "挑逗锁骨之吻",
+    "ear_whispering": "耳畔低语",
+    "dominant_whispers": "掌控感低语",
+    "endearing_names": "亲昵爱称",
+    "gentle_nibbling": "轻咬与逗弄",
+    "hair_stroking": "轻抚与轻拉长发",
+    "hand_holding": "十指紧扣",
+    "warm_embraces": "突然的温暖拥抱",
+    "forehead_rests": "亲昵抵额",
+    "partner_scent": "伴侣身上的气息",
+    "light_nails": "指尖轻划肌肤",
+    "slow_undressing": "缓慢褪衣",
+    "physical_worship": "温柔的身体珍视",
+    "chest_breast_play": "胸前爱抚",
+    "manual_giving": "主动用手取悦对方",
+    "manual_receiving": "被对方用手爱抚",
+    "missionary": "面对面传教士",
+    "cowgirl_riding": "骑乘 / 上位",
+    "from_behind": "后入式",
+    "spooning": "侧卧勺抱式",
+    "seated_lap": "跨坐相拥（莲花式）",
+    "standing_wall": "抵墙站立",
+    "giving_oral": "主动口交取悦",
+    "receiving_oral": "接受口交爱抚",
+    "mutual_oral_69": "互相口交（69式）",
+    "thigh_intercrural": "腿间磨蹭与贴合",
+    "giving_anal": "主动后庭亲密",
+    "receiving_anal": "接受后庭亲密",
+    "swallowing": "口中承接高潮",
+    "facial": "颜面承接高潮",
+    "internal_finish": "体内释放",
+    "body_finish": "肌肤外释放",
+    "multiple_rounds": "多回合持久力",
+    "tender_aftercare": "温存与事后拥抱",
+    "self_pleasure": "自慰与观摩",
+    "slow_sensual": "缓慢缠绵的节奏",
+    "fast_urgent": "急促热烈的节奏",
+    "prolonged_teasing": "漫长前戏与挑逗",
+    "taking_charge": "主导节奏与掌控",
+    "yielding_control": "交出主导 / 轻柔按住",
+    "firm_rough_play": "有力抓握与粗犷热情",
+    "kink_praise": "夸奖癖与言语肯定",
+    "kink_lingerie": "丝绸内衣与情趣装扮",
+    "kink_massage_oil": "按摩精油与触觉推拿",
+    "kink_romantic_worship": "虔诚浪漫的身心崇拜",
+    "kink_petplay": "宠物扮演与轻抚耳尾",
+    "kink_blindfolds": "蒙眼与感官剥夺",
+    "kink_silk_restraints": "轻柔丝带束缚",
+    "kink_costume_roleplay": "制服与角色扮演",
+    "kink_biting_marking": "轻咬与留下印记",
+    "kink_temperature_play": "冰火温度刺激",
+    "kink_edging_denial": "边缘控制与轻度过载",
+    "kink_mirror_exhibition": "对镜观赏与微露",
+    "kink_dirty_talk": "耳边低语 / 情欲挑话",
+    "kink_mutual_voyeurism": "互相自慰与彼此凝视",
+    "kink_public_thrill": "隐秘场合险被发现的刺激",
+    "kink_impact_spanking": "轻拍与轻度打臀",
+    "kink_collaring": "项圈与牵引",
+    "kink_shibari": "绳艺束缚（紧缚）",
+    "kink_breath_play": "轻度呼吸控制",
+    "kink_latex_leather": "乳胶与皮革装饰",
+    "rushed_impatience": "急躁催促与理所当然",
+    "dead_silence": "死寂冷漠与情感抽离",
+    "crude_degradation": "粗俗羞辱与谩骂",
+    "clumsy_rough_handling": "笨拙敷衍的粗暴对待",
+    "unearned_bossiness": "傲慢自大的乱发号施令",
+    "limp_passivity": "敷衍冷漠、毫无回应",
+    "poor_hygiene": "卫生不佳与邋遢",
+    "purely_transactional": "纯粹交易般的疏离感",
+    "careless_exposure": "毫无分寸与贸然暴露",
+    "aggressive_biting": "过度粗暴的撕咬或掐拧",
+    "mocking_vulnerability": "嘲讽或讥笑对方的脆弱",
+    "invasive_prying": "死缠烂打窥探过往隐私",
+    "smothering_clinginess": "亲密时令人窒息的纠缠",
+    "ignoring_aftercare": "完事后立刻冷漠抽身",
 }

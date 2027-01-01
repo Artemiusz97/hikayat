@@ -392,6 +392,28 @@ class NpcSocialProfile:
     outfit_energy_delta: int = 0
     outfit_vibe_delta: int = 0
     status_vibe_delta: int = 0
+    liked_seasons: tuple[str, ...] = ()
+    disliked_seasons: tuple[str, ...] = ()
+    liked_weathers: tuple[str, ...] = ()
+    disliked_weathers: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        if not self.liked_seasons and self.liked_season:
+            self.liked_seasons = (self.liked_season,)
+        elif self.liked_seasons and not self.liked_season:
+            self.liked_season = self.liked_seasons[0]
+        if not self.disliked_seasons and self.disliked_season:
+            self.disliked_seasons = (self.disliked_season,)
+        elif self.disliked_seasons and not self.disliked_season:
+            self.disliked_season = self.disliked_seasons[0]
+        if not self.liked_weathers and self.liked_weather:
+            self.liked_weathers = (self.liked_weather,)
+        elif self.liked_weathers and not self.liked_weather:
+            self.liked_weather = self.liked_weathers[0]
+        if not self.disliked_weathers and self.disliked_weather:
+            self.disliked_weathers = (self.disliked_weather,)
+        elif self.disliked_weathers and not self.disliked_weather:
+            self.disliked_weather = self.disliked_weathers[0]
 
 
 def _safe_int(val: Any, default: int = 0) -> int:
@@ -935,6 +957,10 @@ def resolve_npc_social_profile(
         disliked_season=str(derived_ht.get("disliked_season") or ""),
         liked_weather=str(derived_ht.get("liked_weather") or ""),
         disliked_weather=str(derived_ht.get("disliked_weather") or ""),
+        liked_seasons=tuple(derived_ht.get("liked_seasons") or ()),
+        disliked_seasons=tuple(derived_ht.get("disliked_seasons") or ()),
+        liked_weathers=tuple(derived_ht.get("liked_weathers") or ()),
+        disliked_weathers=tuple(derived_ht.get("disliked_weathers") or ()),
         favorite_festival=str(derived_ht.get("favorite_festival") or ""),
         favorite_festival_title=str(derived_ht.get("favorite_festival_title") or ""),
         anomalous_tag=anomalous_tag,

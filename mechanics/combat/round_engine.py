@@ -235,12 +235,13 @@ def _resolve_actor_for_init(
         view["effective_agi"] = int(attrs.get("agi", get_combatant_stat(actor, "AGI", 3)))
         view["effective_per"] = int(attrs.get("per", get_combatant_stat(actor, "PER", 3)))
         init_bp_flat = int(attrs.get("init_bp_flat", 0) or 0)
+        enc_init_pen = int(attrs.get("encumbrance_init_penalty", 0) or 0)
         r1_bonus = (
             int(attrs.get("round1_init_flat", 0) or 0)
             if (side == "player" and int(round_num or 1) <= 1)
             else 0
         )
-        view["gear_init_mod"] = int(attrs.get("gear_init_mod", 0) or 0) + init_bp_flat + r1_bonus
+        view["gear_init_mod"] = int(attrs.get("gear_init_mod", 0) or 0) + init_bp_flat + r1_bonus + enc_init_pen
         return view
     return view
 

@@ -64,8 +64,8 @@ GLOVE_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "mass": "light", "handedness": "Versatile", "armor_type": "unarmored",
         "base_dt": 0,
         "type_dt": {},
-        "base_cha": 1, "base_eva": 1,
-        "stat_modifiers": {"cha": 1, "eva": 1},
+        "base_eva": 1,
+        "stat_modifiers": {"eva": 1},
         "protection_types": ["social"],
         "special_traits": ["social", "civilian", "formal"]
     },
@@ -73,7 +73,7 @@ GLOVE_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "mass": "light", "handedness": "Versatile", "armor_type": "unarmored",
         "base_dt": 0,
         "type_dt": {},
-        "stat_modifiers": {"cha": 1, "eva": 1},
+        "stat_modifiers": {"eva": 1},
         "protection_types": ["social"],
         "special_traits": ["social", "civilian", "period_formal", "victorian"]
     },
@@ -89,7 +89,7 @@ GLOVE_ARCHETYPES: Dict[str, Dict[str, Any]] = {
         "mass": "light", "handedness": "Versatile", "armor_type": "unarmored",
         "base_dt": 0,
         "type_dt": {},
-        "stat_modifiers": {"per": 1, "macc": 3},
+        "stat_modifiers": {"macc": 4},
         "protection_types": ["energy"],
         "special_traits": ["cyberware", "virtual", "precision", "smart"]
     },

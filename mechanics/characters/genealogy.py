@@ -1537,6 +1537,21 @@ def _hydrate_household_entity(
     return household
 
 
+def _is_ephemeral_desire_contact(contact: Any) -> bool:
+    if not isinstance(contact, dict):
+        return False
+    if str(contact.get("npc_id") or "").strip().lower().startswith("desire_"):
+        return True
+    if contact.get("is_desire_room_partner") or contact.get("is_desire_room_bystander"):
+        return True
+    b_info = contact.get("basic_info")
+    if isinstance(b_info, dict) and (
+        b_info.get("is_desire_room_partner") or b_info.get("is_desire_room_bystander")
+    ):
+        return True
+    return False
+
+
 def get_or_create_household(
     session_id: int,
     surname: str,
@@ -1553,6 +1568,18 @@ def get_or_create_household(
             "id": 0,
             "session_id": session_id,
             "household_key": "player_protected",
+            "surname": surname or "",
+            "father": {},
+            "mother": {},
+            "children": [],
+            "narrative_siblings": [],
+            "residence_location": "",
+        }
+    if _is_ephemeral_desire_contact(contact):
+        return {
+            "id": 0,
+            "session_id": session_id,
+            "household_key": "desire_ephemeral",
             "surname": surname or "",
             "father": {},
             "mother": {},
@@ -2244,6 +2271,17 @@ def ensure_contact_relations(
         existing = contact.get("relations")
         if not isinstance(existing, dict):
             existing = {}
+        return existing
+
+    if _is_ephemeral_desire_contact(contact):
+        existing = contact.get("relations")
+        if not isinstance(existing, dict):
+            existing = {}
+        existing.setdefault("family", [])
+        existing.setdefault("friends", [])
+        existing.setdefault("rivals", [])
+        existing.setdefault("romance", {"status": "Single", "current_partner": None, "secret_partner": None, "ex_partners": []})
+        existing.setdefault("residence_location", "")
         return existing
 
     from mechanics.characters.rosters.roster_tags import npc_is_folklore_villager

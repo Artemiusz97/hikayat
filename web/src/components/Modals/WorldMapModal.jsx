@@ -9,6 +9,7 @@ import WorldMapBreadcrumbs from './worldMap/WorldMapBreadcrumbs';
 import WorldMapFacilityRow from './worldMap/WorldMapFacilityRow';
 import WorldMapIconTooltip, { getAtlasIconMeta } from './worldMap/WorldMapIconTooltip';
 import WorldMapRoomTree from './worldMap/WorldMapRoomTree';
+import { formatLocalizedTravelTag } from './worldMap/travelTag';
 
 const WorldMapModal = ({
   isOpen,
@@ -74,6 +75,7 @@ const WorldMapModal = ({
     otherMatchingFacilitiesCount,
     handleTravel,
     handleSelectZone,
+    handleJumpToCurrentLocation,
     handleLocateQuest,
     cleanCurrLoc,
     fullCurrLocTooltip,
@@ -114,13 +116,115 @@ const WorldMapModal = ({
     ? activeFacility.direct_quest_markers
     : [];
 
+  const rightPaneHeaderContent = activeZoneObj ? (
+    !activeFacility ? (
+      <div className="space-y-1 min-w-0">
+        <div className="flex items-start justify-between gap-2 flex-wrap">
+          <h3 className={`hk-atlas-heading font-rpg font-bold ${useTwoColumnDrawer ? 'text-sm sm:text-base' : 'text-base sm:text-lg'} text-gray-100 flex items-center gap-1.5 flex-wrap min-w-0`}>
+            <span aria-hidden="true">{activeZoneObj.emoji || '🗺️'}</span>
+            <span className="break-words">{activeZoneObj.display_name || activeZoneObj.zone_name}</span>
+          </h3>
+          {!activeZoneObj.is_current && (
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <span className="text-[11px] font-mono text-fantasy-accent bg-fantasy-accent/10 px-2 py-0.5 rounded-lg border border-fantasy-accent/30">
+                🧭 {formatLocalizedTravelTag(activeZoneObj.travel_tag, t) || t('atlas.cross_region_travel', 'Cross-Region Travel')}
+              </span>
+              {Number(activeZoneObj.weather_delay_minutes || 0) > 0 && (
+                <span
+                  data-testid="worldmap-weather-delay-badge"
+                  title={t('atlas.weather_delay_tooltip', {
+                    minutes: Number(activeZoneObj.weather_delay_minutes),
+                    defaultValue: `Includes +${Number(activeZoneObj.weather_delay_minutes)}m outdoor weather delay`,
+                  })}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-500/15 text-sky-200 border border-sky-400/35 leading-snug"
+                >
+                  <CloudRain size={11} className="text-sky-300 shrink-0" aria-hidden="true" />
+                  <span className="tabular-nums">
+                    {t('atlas.weather_delay_badge', {
+                      minutes: Number(activeZoneObj.weather_delay_minutes),
+                      defaultValue: `+${Number(activeZoneObj.weather_delay_minutes)}m weather`,
+                    })}
+                  </span>
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+        {activeZoneObj.theme && (
+          <p className={`${useTwoColumnDrawer ? 'text-xs' : 'text-sm'} text-gray-300 hk-atlas-prose leading-relaxed`}>
+            {activeZoneObj.theme}
+          </p>
+        )}
+      </div>
+    ) : (
+      <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
+          <h3 className={`hk-atlas-heading font-rpg font-bold ${useTwoColumnDrawer ? 'text-sm' : 'text-base'} text-gray-100 break-words min-w-0`}>
+            {activeHeaderName}
+          </h3>
+          {activeHeaderIsHere && (
+            <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-950/75 text-emerald-300 border border-emerald-500/50 font-semibold leading-none">
+              {t('atlas.here', 'Here')}
+            </span>
+          )}
+          {activeHeaderAccess && (activeHeaderAccess.iconOnly && activeHeaderAccess.iconKey ? (() => {
+            const meta = getAtlasIconMeta(activeHeaderAccess.iconKey, t);
+            return (
+              <WorldMapIconTooltip
+                id={`header-${activeHeaderEntity?.node_id || 'active'}-${activeHeaderAccess.iconKey}`}
+                icon={meta.icon}
+                ariaLabel={meta.label}
+                title={meta.label}
+                description={meta.description}
+                className={meta.chipCls}
+                activeTooltip={activeTooltip}
+                onOpen={openTooltip}
+                onClose={closeTooltip}
+                stopPropagation={true}
+                align="start"
+                popoverClassName="max-w-[min(16rem,calc(100vw-3rem))]"
+              />
+            );
+          })() : (
+            <span className={`text-[11px] px-2 py-0.5 rounded-full border font-medium leading-snug ${activeHeaderAccess.cls}`}>
+              {activeHeaderAccess.label}
+            </span>
+          ))}
+        </div>
+        {!activeHeaderIsHere && (
+          <button
+            type="button"
+            disabled={processingTurn || !canTravel || activeFacility?.can_travel === false}
+            title={!canTravel ? (travelBlockedReason || t('atlas.travel_blocked', 'Fast travel is currently unavailable.')) : undefined}
+            onClick={() => handleTravel(activeHeaderValue)}
+            className={`hk-btn hk-btn-ghost border border-fantasy-border/45 shrink-0 whitespace-nowrap ${
+              useTwoColumnDrawer ? 'h-8 min-h-[32px] text-xs px-2.5' : 'min-h-[36px] text-xs sm:text-sm px-3'
+            }`}
+          >
+            <span>
+              {(() => {
+                const localizedTag = formatLocalizedTravelTag(activeHeaderEntity?.travel_tag, t);
+                return localizedTag
+                  ? t('atlas.travel_with_tag', {
+                      tag: localizedTag,
+                      defaultValue: `Travel · ${localizedTag}`,
+                    })
+                  : t('atlas.travel', 'Travel');
+              })()}
+            </span>
+            <ArrowRight size={13} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+    )
+  ) : null;
+
   const atlasContent = (
     <div className={isDrawer ? 'flex-1 min-h-0 flex flex-col overflow-hidden' : 'hk-acrylic hk-modal-surface flex-1 min-h-0 flex flex-col overflow-hidden rounded-none md:rounded-2xl border-0 md:border'}>
       <WorldMapHeader
         titleId={titleId}
         isDrawer={isDrawer}
         mapData={mapData}
-        activeQuestDestinations={activeQuestDestinations}
         cleanCurrLoc={cleanCurrLoc}
         fullCurrLocTooltip={fullCurrLocTooltip}
         loading={loading}
@@ -129,6 +233,7 @@ const WorldMapModal = ({
         legendOpen={legendOpen}
         legendId={legendId}
         onToggleLegend={toggleLegend}
+        onJumpToCurrent={handleJumpToCurrentLocation}
         onRefresh={fetchLocations}
         onExpandModal={onExpandModal}
         onClose={onClose}
@@ -208,7 +313,7 @@ const WorldMapModal = ({
                 <>
                   {/* Compact Drill-Down Sticky Navigation */}
                   {isCompact && (
-                    <div className="px-4 py-2 border-b border-fantasy-border/60 bg-fantasy-darker/75 flex items-center justify-between gap-2 shrink-0 flex-wrap">
+                    <div className="px-4 py-2 border-b border-fantasy-border/25 flex items-center justify-between gap-2 shrink-0 flex-wrap">
                       <button
                         type="button"
                         onClick={() => {
@@ -247,111 +352,12 @@ const WorldMapModal = ({
                     </div>
                   )}
 
-                  {/* Region View Banner (Approach B theme + ETA/Current Region pill) */}
-                  {!activeFacility ? (
-                    <div className={`${useTwoColumnDrawer ? 'px-3.5 py-2.5' : 'px-4 sm:px-6 py-3.5'} border-b border-fantasy-border/60 bg-fantasy-darker/40 shrink-0 space-y-1`}>
-                      <div className="flex items-start justify-between gap-2 flex-wrap">
-                        <h3 className={`hk-atlas-heading font-rpg font-bold ${useTwoColumnDrawer ? 'text-sm sm:text-base' : 'text-base sm:text-lg'} text-gray-100 flex items-center gap-1.5 flex-wrap min-w-0`}>
-                          <span aria-hidden="true">{activeZoneObj.emoji || '🗺️'}</span>
-                          <span className="break-words">{activeZoneObj.display_name || activeZoneObj.zone_name}</span>
-                        </h3>
-                        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                          <span className="text-[11px] font-mono text-fantasy-accent bg-fantasy-accent/10 px-2 py-0.5 rounded-lg border border-fantasy-accent/30">
-                            {activeZoneObj.is_current
-                              ? t('atlas.current_region', '📍 Current Region')
-                              : `🧭 ${activeZoneObj.travel_tag || t('atlas.cross_region_travel', 'Cross-Region Travel')}`}
-                          </span>
-                          {!activeZoneObj.is_current && Number(activeZoneObj.weather_delay_minutes || 0) > 0 && (
-                            <span
-                              data-testid="worldmap-weather-delay-badge"
-                              title={t('atlas.weather_delay_tooltip', {
-                                minutes: Number(activeZoneObj.weather_delay_minutes),
-                                defaultValue: `Includes +${Number(activeZoneObj.weather_delay_minutes)}m outdoor weather delay`,
-                              })}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-sky-500/15 text-sky-200 border border-sky-400/35 leading-snug"
-                            >
-                              <CloudRain size={11} className="text-sky-300 shrink-0" aria-hidden="true" />
-                              <span className="tabular-nums">
-                                {t('atlas.weather_delay_badge', {
-                                  minutes: Number(activeZoneObj.weather_delay_minutes),
-                                  defaultValue: `+${Number(activeZoneObj.weather_delay_minutes)}m weather`,
-                                })}
-                              </span>
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      {activeZoneObj.theme && (
-                        <p className={`${useTwoColumnDrawer ? 'text-xs' : 'text-sm'} text-gray-400 hk-atlas-prose leading-relaxed`}>
-                          {activeZoneObj.theme}
-                        </p>
-                      )}
-                    </div>
-                  ) : (
-                    /* Drilled Facility / Unit Compact Header */
-                    <div className={`${useTwoColumnDrawer ? 'px-3.5 py-2' : 'px-4 sm:px-6 py-2.5'} border-b border-fantasy-border/50 bg-fantasy-darker/40 shrink-0 flex flex-wrap items-center justify-between gap-2 min-w-0`}>
-                      <div className="flex flex-wrap items-center gap-2 min-w-0">
-                        <h3 className={`hk-atlas-heading font-rpg font-bold ${useTwoColumnDrawer ? 'text-sm' : 'text-base'} text-gray-100 break-words min-w-0`}>
-                          {activeHeaderName}
-                        </h3>
-                        {activeHeaderIsHere && (
-                          <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-950/75 text-emerald-300 border border-emerald-600/50 font-semibold leading-none">
-                            {t('atlas.here', 'Here')}
-                          </span>
-                        )}
-                        {activeHeaderAccess && (activeHeaderAccess.iconOnly && activeHeaderAccess.iconKey ? (() => {
-                          const meta = getAtlasIconMeta(activeHeaderAccess.iconKey, t);
-                          return (
-                            <WorldMapIconTooltip
-                              id={`header-${activeHeaderEntity?.node_id || 'active'}-${activeHeaderAccess.iconKey}`}
-                              icon={meta.icon}
-                              ariaLabel={meta.label}
-                              title={meta.label}
-                              description={meta.description}
-                              className={meta.chipCls}
-                              activeTooltip={activeTooltip}
-                              onOpen={openTooltip}
-                              onClose={closeTooltip}
-                              stopPropagation={true}
-                              align="start"
-                              popoverClassName="max-w-[min(16rem,calc(100vw-3rem))]"
-                            />
-                          );
-                        })() : (
-                          <span className={`text-[11px] px-2 py-0.5 rounded-full border font-medium leading-snug ${activeHeaderAccess.cls}`}>
-                            {activeHeaderAccess.label}
-                          </span>
-                        ))}
-                      </div>
-                      {!activeHeaderIsHere && (
-                        <button
-                          type="button"
-                          disabled={processingTurn || !canTravel || activeFacility?.can_travel === false}
-                          title={!canTravel ? (travelBlockedReason || t('atlas.travel_blocked', 'Fast travel is currently unavailable.')) : undefined}
-                          onClick={() => handleTravel(activeHeaderValue)}
-                          className={`hk-btn hk-btn-ghost border border-fantasy-border/70 shrink-0 ${
-                            useTwoColumnDrawer ? 'h-8 min-h-[32px] text-xs px-2.5' : 'min-h-[36px] text-xs sm:text-sm px-3'
-                          }`}
-                        >
-                          <span>
-                            {activeHeaderEntity?.travel_tag
-                              ? t('atlas.travel_with_tag', {
-                                  tag: activeHeaderEntity.travel_tag,
-                                  defaultValue: `Travel (${activeHeaderEntity.travel_tag})`,
-                                })
-                              : t('atlas.travel', 'Travel')}
-                          </span>
-                          <ArrowRight size={13} aria-hidden="true" />
-                        </button>
-                      )}
-                    </div>
-                  )}
-
-                  {/* Clickable Breadcrumbs + Quick Filter Chips + Other-Matches Banner */}
+                  {/* Unified Header + Parent-Only Eyebrow Breadcrumb + Quick Filter Chips */}
                   <WorldMapBreadcrumbs
                     activeZoneObj={activeZoneObj}
                     activeFacility={activeFacility}
                     activeUnit={inUnitView ? activeUnit : null}
+                    headerContent={rightPaneHeaderContent}
                     onPopDrill={popDrillTo}
                     quickFilter={quickFilter}
                     onChangeQuickFilter={setQuickFilter}
@@ -360,11 +366,11 @@ const WorldMapModal = ({
                   />
 
                   {/* Scrollable Main Pane Body */}
-                  <div className={`hk-atlas-scroll flex-1 min-h-0 overflow-y-auto custom-scrollbar ${useTwoColumnDrawer ? 'p-3 space-y-2' : 'p-4 sm:p-5 space-y-2.5'}`}>
+                  <div className="hk-atlas-scroll flex-1 min-h-0 overflow-y-auto custom-scrollbar">
                     {activeFacility ? (
                       <>
                         {drilledDirectQuests.length > 0 && (
-                          <div className="border-l-2 border-amber-400/80 bg-amber-950/30 rounded-r-lg px-3 py-2 space-y-1 min-w-0">
+                          <div className="mx-4 mt-3 border-l-2 border-amber-400/80 bg-amber-500/10 rounded-r-lg px-3 py-2 space-y-1 min-w-0">
                             {drilledDirectQuests.map((qm, qmIdx) => (
                               <p key={qmIdx} className="text-xs sm:text-sm text-gray-100 leading-snug hk-atlas-prose break-words">
                                 {formatMarkerObjective(qm)}
@@ -373,7 +379,7 @@ const WorldMapModal = ({
                           </div>
                         )}
                         {filteredRoomTree.length === 0 ? (
-                          <div className="p-8 text-center space-y-3 text-gray-400">
+                          <div className="p-8 text-center space-y-3 text-gray-300">
                             {trimmedQuery || quickFilter !== 'all' ? (
                               <>
                                 <p className="text-sm hk-atlas-prose">{t('atlas.no_search_results', 'No matching regions, locations, or rooms found.')}</p>
@@ -433,7 +439,7 @@ const WorldMapModal = ({
                         )}
                       </>
                     ) : primaryPlaces.length === 0 ? (
-                      <div className="hk-card p-6 text-center space-y-3.5">
+                      <div className="p-8 text-center space-y-3.5">
                         <p className="text-sm text-gray-300 hk-atlas-prose">
                           {t('atlas.hub_ready', {
                             zone: activeZoneObj.zone_name,
@@ -456,7 +462,7 @@ const WorldMapModal = ({
                         </button>
                       </div>
                     ) : filteredPlaces.length === 0 ? (
-                      <div className="p-8 text-center space-y-3 text-gray-400">
+                      <div className="p-8 text-center space-y-3 text-gray-300">
                         <p className="text-sm hk-atlas-prose">{t('atlas.no_search_results', 'No matching regions, locations, or rooms found.')}</p>
                         <button
                           type="button"
@@ -470,24 +476,26 @@ const WorldMapModal = ({
                         </button>
                       </div>
                     ) : (
-                      filteredPlaces.map((place, idx) => (
-                        <WorldMapFacilityRow
-                          key={`${session?.id ?? 'none'}::${activeZoneObj.zone_name}::${place.node_id || place.name || idx}`}
-                          place={place}
-                          activeZoneObj={activeZoneObj}
-                          useTwoColumnDrawer={useTwoColumnDrawer}
-                          highlightedTarget={highlightedTarget}
-                          processingTurn={processingTurn}
-                          canTravel={canTravel}
-                          travelBlockedReason={travelBlockedReason}
-                          placeRefs={placeRefs}
-                          activeTooltip={activeTooltip}
-                          onOpenTooltip={openTooltip}
-                          onCloseTooltip={closeTooltip}
-                          onInspect={drillIntoFacility}
-                          onTravel={handleTravel}
-                        />
-                      ))
+                      <div className="divide-y divide-fantasy-border/25">
+                        {filteredPlaces.map((place, idx) => (
+                          <WorldMapFacilityRow
+                            key={`${session?.id ?? 'none'}::${activeZoneObj.zone_name}::${place.node_id || place.name || idx}`}
+                            place={place}
+                            activeZoneObj={activeZoneObj}
+                            useTwoColumnDrawer={useTwoColumnDrawer}
+                            highlightedTarget={highlightedTarget}
+                            processingTurn={processingTurn}
+                            canTravel={canTravel}
+                            travelBlockedReason={travelBlockedReason}
+                            placeRefs={placeRefs}
+                            activeTooltip={activeTooltip}
+                            onOpenTooltip={openTooltip}
+                            onCloseTooltip={closeTooltip}
+                            onInspect={drillIntoFacility}
+                            onTravel={handleTravel}
+                          />
+                        ))}
+                      </div>
                     )}
                   </div>
                 </>

@@ -146,7 +146,7 @@ def _serialize_shop_entry(
         stat_mods = {
             str(k): int(v)
             for k, v in (spec.get("stat_modifiers") or {}).items()
-            if str(k).lower() != "dt"
+            if str(k).lower() not in ("dt", "str", "str_", "per", "per_", "end", "end_", "cha", "int", "int_", "agi", "luk", "luck")
         }
         base_dt = int(spec.get("base_dt") or 0)
         raw_mult = spec.get("multiplier") if spec.get("multiplier") is not None else spec.get("base_damage_mult")

@@ -492,50 +492,119 @@ def get_realm_time_scale(session_id: int, node_id: Optional[str] = None) -> floa
 
 
 def check_realm_comms_available(session_id: int, node_id: Optional[str] = None) -> dict[str, Any]:
-    """Checks whether live external communications (Phone DMs, Feed, Realty, Recall) work in the current realm."""
+    """Checks whether live external communications (Phone DMs, Feed, Realty, Recall) work at the current node/realm."""
     if not session_id:
         return {
             "available": True,
             "comms_isolated": False,
             "supports_spirit_relay": False,
             "spirit_relay_active": False,
+            "signal_state": "connected",
+            "signal_source": "none",
             "realm_id": "",
             "realm_name": "",
             "reason": "",
         }
     nid = str(node_id or "").strip()
+    sess = db.get_session(session_id) if not nid else None
     if not nid:
-        sess = db.get_session(session_id)
         nid = str((sess or {}).get("current_node_id") or "").strip()
         if not nid and sess and sess.get("current_location"):
             nid = str(db.resolve_node_id_from_location(session_id, sess["current_location"]) or "")
     realm = get_node_realm(session_id, nid) if nid else None
-    if not realm:
-        return {
-            "available": True,
-            "comms_isolated": False,
-            "supports_spirit_relay": False,
-            "spirit_relay_active": False,
-            "realm_id": "",
-            "realm_name": "",
-            "reason": "",
-        }
-    rules = get_realm_rules(realm)
+    rules = get_realm_rules(realm) if realm else {}
     isolated = bool(rules.get("comms_isolated"))
+    signal_source = "realm" if isolated else "none"
     supports_spirit_relay = bool(str(rules.get("realm_kind") or "").strip().lower() == "spirit_world")
-    r_name = str(realm.get("name") or realm.get("node_id") or "Unknown Realm")
+    r_name = str((realm or {}).get("name") or (realm or {}).get("node_id") or "Unknown Realm")
     reason = (
         f"No Signal — Isolated Realm: Live communications are unavailable while inside {r_name}."
         if isolated
         else ""
     )
+
+    if not isolated and nid:
+        try:
+            all_nodes = db.get_session_world_nodes(session_id) or []
+            nodes_by_id = {
+                str(n.get("node_id") or ""): n
+                for n in all_nodes
+                if isinstance(n, Mapping) and n.get("node_id")
+            }
+            curr_node = nodes_by_id.get(nid)
+            node_name = str((curr_node or {}).get("name") or nid)
+            if curr_node:
+                c_state = parse_node_state_json(curr_node)
+                if c_state.get("comms_isolated"):
+                    isolated = True
+                    signal_source = "node_isolated"
+                    reason = f"No Signal — Isolated Location: Live communications are unavailable inside {node_name}."
+                elif str(curr_node.get("node_type") or "").upper() == "ROOM":
+                    p_node = nodes_by_id.get(str(curr_node.get("parent_id") or ""))
+                    if p_node and parse_node_state_json(p_node).get("comms_isolated"):
+                        isolated = True
+                        signal_source = "node_isolated"
+                        p_name = str(p_node.get("name") or p_node.get("node_id") or node_name)
+                        reason = f"No Signal — Isolated Location: Live communications are unavailable inside {p_name}."
+                if not isolated and (nid == "sub_hq_cell_dead_air" or "faraday" in node_name.lower()):
+                    isolated = True
+                    signal_source = "node_jammed"
+                    reason = f"No Signal — Jammed Area: Live communications are blocked inside {node_name}."
+                if not isolated:
+                    from mechanics.world.anomalies.sites.domain_rules import (
+                        get_site_state_dict,
+                        is_site_dormant_by_schedule,
+                        resolve_anomalous_site,
+                    )
+                    eff_sess = sess or db.get_session_meta(session_id) or {}
+                    scen_key = str(eff_sess.get("scenario") or "")
+                    curr_min = int(eff_sess.get("current_minute", 720) or 720)
+                    spec = resolve_anomalous_site(
+                        node_id=nid,
+                        location_str=str(eff_sess.get("current_location") or node_name),
+                        session_nodes=all_nodes,
+                    )
+                    if spec and not is_site_dormant_by_schedule(spec, scen_key=scen_key, current_minute=curr_min, node_id=nid):
+                        site_id = str(spec.get("site_id") or "")
+                        site_state = get_site_state_dict(int(session_id), site_id, world_nodes=all_nodes) if site_id else {}
+                        pacified = bool(spec.get("site_type") not in ("theme_park_night", "hostile_hq") and site_state.get("pacified"))
+                        d_rule = spec.get("domain_rule") if isinstance(spec.get("domain_rule"), Mapping) else {}
+                        if not pacified and bool(d_rule.get("combat_jam_comms")):
+                            from mechanics.world.anomalies.sites.domain_rules import compute_domain_skill_check_modifiers
+
+                            _h_uid = int(eff_sess.get("host_user_id") or 0)
+                            _h_char = db.get_character(_h_uid, session_id=int(session_id)) if _h_uid else None
+                            _dom_eff = compute_domain_skill_check_modifiers(
+                                int(session_id),
+                                eff_sess,
+                                _h_uid,
+                                _h_char,
+                                "PER",
+                            )
+                            if bool(_dom_eff.get("jam_comms")):
+                                isolated = True
+                                signal_source = "node_jammed"
+                                reason = f"No Signal — Jammed Area: Live communications are blocked inside {node_name}."
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
+
+    spirit_relay_active = bool(isolated and supports_spirit_relay)
+    signal_state = (
+        "spirit_relay"
+        if spirit_relay_active
+        else ("no_signal" if isolated else "connected")
+    )
     return {
         "available": not isolated,
         "comms_isolated": isolated,
         "supports_spirit_relay": supports_spirit_relay,
-        "spirit_relay_active": bool(isolated and supports_spirit_relay),
-        "realm_id": str(realm.get("node_id") or ""),
-        "realm_name": r_name,
+        "spirit_relay_active": spirit_relay_active,
+        "signal_state": signal_state,
+        "signal_source": signal_source,
+        "realm_id": str((realm or {}).get("node_id") or ""),
+        "realm_name": r_name if realm else "",
         "reason": reason,
     }
 

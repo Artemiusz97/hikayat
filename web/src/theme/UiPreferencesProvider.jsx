@@ -12,6 +12,8 @@ const STORAGE_KEY = 'hikayat_ui_prefs_v1';
 export const PREFS_VERSION = 2;
 
 export const ACRYLIC_MODES = ['full', 'focused', 'solid'];
+export const HUD_LAYOUT_STYLES = ['style_1', 'style_2', 'style_3'];
+export const DEFAULT_HUD_LAYOUT_STYLE = 'style_1';
 export const READING_MODES = ['scene', 'continuous'];
 export const CLOCK_FORMATS = ['12h', '24h'];
 export const DEFAULT_CLOCK_FORMAT = '24h';
@@ -19,7 +21,8 @@ export const TIME_SKIP_CONTROLS = ['slider', 'dial'];
 export const DEFAULT_TIME_SKIP_CONTROL = 'dial';
 export const EXCITEMENT_METER_MODES = ['numeric', 'qualitative'];
 export const DEFAULT_EXCITEMENT_METER_MODE = 'numeric';
-export const PHONE_UI_STYLES = ['classic', 'glass'];
+export const PHONE_UI_STYLES = ['glass', 'classic'];
+export const PHONE_SIZES = ['compact', 'large'];
 export const PHONE_CAROUSEL_POOLS = ['all_builtin', 'scenario_and_photos', 'photos_only', 'custom'];
 export const PHONE_WALLPAPER_FOCALS = ['top', 'center', 'bottom'];
 export const PHONE_CLOCK_STYLES = ['modern', 'serif'];
@@ -30,6 +33,9 @@ const MAX_STORED_SESSION_WALLPAPERS = 30;
 export const MIN_ACRYLIC_OPACITY = 5;
 export const MAX_ACRYLIC_OPACITY = 95;
 export const DEFAULT_ACRYLIC_OPACITY = 50;
+export const MIN_BACKDROP_SCRIM_INTENSITY = 0;
+export const MAX_BACKDROP_SCRIM_INTENSITY = 100;
+export const DEFAULT_BACKDROP_SCRIM_INTENSITY = 100;
 export const MIN_TEXT_SCALE = 70;
 export const MAX_TEXT_SCALE = 130;
 export const DEFAULT_TEXT_SCALE = 100;
@@ -46,6 +52,15 @@ const clampOpacity = (value) => {
   const num = Number(value);
   if (!Number.isFinite(num)) return DEFAULT_ACRYLIC_OPACITY;
   return Math.min(MAX_ACRYLIC_OPACITY, Math.max(MIN_ACRYLIC_OPACITY, Math.round(num)));
+};
+
+const clampBackdropScrimIntensity = (value) => {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return DEFAULT_BACKDROP_SCRIM_INTENSITY;
+  return Math.min(
+    MAX_BACKDROP_SCRIM_INTENSITY,
+    Math.max(MIN_BACKDROP_SCRIM_INTENSITY, Math.round(num))
+  );
 };
 
 const clampTextScale = (value) => {
@@ -98,7 +113,8 @@ const sanitizeSessionWallpapers = (rawMap) => {
 };
 
 export const DEFAULT_PHONE_PREFS = {
-  uiStyle: 'classic',
+  uiStyle: 'glass',
+  phoneSize: 'large',
   wallpaperId: 'iphone_default',
   sessionWallpapers: {},
   carouselEnabled: false,
@@ -117,6 +133,7 @@ const DEFAULT_HUD = {
   leftPanel: null, // null | 'utility' | 'map'
   actionBarCollapsed: false,
   actionsDockCollapsed: false,
+  debugDockCollapsed: true,
   npcsCollapsed: false,
   outcomeCollapsed: false,
   epistemicCollapsed: false,
@@ -125,7 +142,9 @@ const DEFAULT_HUD = {
 
 const DEFAULT_PREFS = {
   acrylicMode: 'full',
+  hudLayoutStyle: DEFAULT_HUD_LAYOUT_STYLE,
   acrylicOpacity: DEFAULT_ACRYLIC_OPACITY,
+  backdropScrimIntensity: DEFAULT_BACKDROP_SCRIM_INTENSITY,
   textScale: DEFAULT_TEXT_SCALE,
   illustratedBackdrops: true,
   backdropMode: DEFAULT_BACKDROP_MODE,
@@ -137,6 +156,7 @@ const DEFAULT_PREFS = {
   narrationFont: THEME_DEFAULT_FONT_ID,
   ambientSceneBackdrop: false,
   weatherAmbientParticles: true,
+  reducedEffects: false,
   rollRevealAnimation: true,
   proseEntityLinks: true,
   hotkeysEnabled: true,
@@ -165,10 +185,17 @@ export const readStoredPrefs = () => {
     const acrylicMode = ACRYLIC_MODES.includes(parsed.acrylicMode)
       ? parsed.acrylicMode
       : DEFAULT_PREFS.acrylicMode;
+    const hudLayoutStyle = HUD_LAYOUT_STYLES.includes(parsed.hudLayoutStyle)
+      ? parsed.hudLayoutStyle
+      : DEFAULT_PREFS.hudLayoutStyle;
     const acrylicOpacity =
       parsed.acrylicOpacity === undefined || parsed.acrylicOpacity === null
         ? DEFAULT_ACRYLIC_OPACITY
         : clampOpacity(parsed.acrylicOpacity);
+    const backdropScrimIntensity =
+      parsed.backdropScrimIntensity === undefined || parsed.backdropScrimIntensity === null
+        ? DEFAULT_BACKDROP_SCRIM_INTENSITY
+        : clampBackdropScrimIntensity(parsed.backdropScrimIntensity);
     const textScale =
       parsed.textScale === undefined || parsed.textScale === null
         ? DEFAULT_TEXT_SCALE
@@ -212,6 +239,10 @@ export const readStoredPrefs = () => {
       typeof parsed.weatherAmbientParticles === 'boolean'
         ? parsed.weatherAmbientParticles
         : DEFAULT_PREFS.weatherAmbientParticles;
+    const reducedEffects =
+      typeof parsed.reducedEffects === 'boolean'
+        ? parsed.reducedEffects
+        : DEFAULT_PREFS.reducedEffects;
     const rollRevealAnimation =
       typeof parsed.rollRevealAnimation === 'boolean'
         ? parsed.rollRevealAnimation
@@ -273,9 +304,10 @@ export const readStoredPrefs = () => {
 
     const rawPhone = parsed.phone && typeof parsed.phone === 'object' ? parsed.phone : {};
     const phone = {
-      uiStyle: PHONE_UI_STYLES.includes(rawPhone.uiStyle)
-        ? rawPhone.uiStyle
-        : DEFAULT_PHONE_PREFS.uiStyle,
+      uiStyle: 'glass',
+      phoneSize: PHONE_SIZES.includes(rawPhone.phoneSize)
+        ? rawPhone.phoneSize
+        : DEFAULT_PHONE_PREFS.phoneSize,
       wallpaperId:
         typeof rawPhone.wallpaperId === 'string' && rawPhone.wallpaperId.trim()
           ? rawPhone.wallpaperId.trim()
@@ -309,7 +341,9 @@ export const readStoredPrefs = () => {
 
     return {
       acrylicMode,
+      hudLayoutStyle,
       acrylicOpacity,
+      backdropScrimIntensity,
       textScale,
       illustratedBackdrops,
       backdropMode,
@@ -321,6 +355,7 @@ export const readStoredPrefs = () => {
       narrationFont,
       ambientSceneBackdrop,
       weatherAmbientParticles,
+      reducedEffects,
       rollRevealAnimation,
       proseEntityLinks,
       hotkeysEnabled,
@@ -338,6 +373,7 @@ export const readStoredPrefs = () => {
         leftPanel,
         actionBarCollapsed: Boolean(rawHud.actionBarCollapsed),
         actionsDockCollapsed: Boolean(rawHud.actionsDockCollapsed),
+        debugDockCollapsed: rawHud.debugDockCollapsed === undefined ? true : Boolean(rawHud.debugDockCollapsed),
         npcsCollapsed: Boolean(rawHud.npcsCollapsed),
         outcomeCollapsed: Boolean(rawHud.outcomeCollapsed),
         epistemicCollapsed: Boolean(rawHud.epistemicCollapsed),
@@ -382,10 +418,20 @@ export const UiPreferencesProvider = ({ children }) => {
   }, [prefs.sfxEnabled, prefs.sfxVolume]);
 
   useEffect(() => {
-    document.documentElement.dataset.acrylic = prefs.acrylicMode;
+    const effectiveAcrylic = prefs.reducedEffects ? 'solid' : prefs.acrylicMode;
+    document.documentElement.dataset.acrylic = effectiveAcrylic;
+    if (prefs.reducedEffects) {
+      document.documentElement.dataset.reducedEffects = '1';
+    } else {
+      delete document.documentElement.dataset.reducedEffects;
+    }
     document.documentElement.style.setProperty(
       '--acrylic-alpha',
       (prefs.acrylicOpacity / 100).toFixed(2)
+    );
+    document.documentElement.style.setProperty(
+      '--backdrop-scrim-opacity',
+      (prefs.backdropScrimIntensity / 100).toFixed(2)
     );
     document.documentElement.style.setProperty(
       '--ui-text-scale',
@@ -438,10 +484,34 @@ export const UiPreferencesProvider = ({ children }) => {
     });
   }, []);
 
+  const setHudLayoutStyle = useCallback((style) => {
+    if (!HUD_LAYOUT_STYLES.includes(style)) return;
+    setPrefs((prev) =>
+      prev.hudLayoutStyle === style ? prev : { ...prev, hudLayoutStyle: style }
+    );
+  }, []);
+
+  const cycleHudLayoutStyle = useCallback(() => {
+    setPrefs((prev) => {
+      const idx = HUD_LAYOUT_STYLES.indexOf(prev.hudLayoutStyle);
+      const next = HUD_LAYOUT_STYLES[(idx + 1) % HUD_LAYOUT_STYLES.length];
+      return { ...prev, hudLayoutStyle: next };
+    });
+  }, []);
+
   const setAcrylicOpacity = useCallback((opacity) => {
     const next = clampOpacity(opacity);
     setPrefs((prev) =>
       prev.acrylicOpacity === next ? prev : { ...prev, acrylicOpacity: next }
+    );
+  }, []);
+
+  const setBackdropScrimIntensity = useCallback((intensity) => {
+    const next = clampBackdropScrimIntensity(intensity);
+    setPrefs((prev) =>
+      prev.backdropScrimIntensity === next
+        ? prev
+        : { ...prev, backdropScrimIntensity: next }
     );
   }, []);
 
@@ -540,6 +610,13 @@ export const UiPreferencesProvider = ({ children }) => {
       prev.weatherAmbientParticles === next
         ? prev
         : { ...prev, weatherAmbientParticles: next }
+    );
+  }, []);
+
+  const setReducedEffects = useCallback((enabled) => {
+    const next = Boolean(enabled);
+    setPrefs((prev) =>
+      prev.reducedEffects === next ? prev : { ...prev, reducedEffects: next }
     );
   }, []);
 
@@ -666,7 +743,8 @@ export const UiPreferencesProvider = ({ children }) => {
   const setPhonePref = useCallback((key, value) => {
     if (!(key in DEFAULT_PHONE_PREFS)) return;
     let nextVal = value;
-    if (key === 'uiStyle' && !PHONE_UI_STYLES.includes(value)) return;
+    if (key === 'uiStyle') nextVal = 'glass';
+    if (key === 'phoneSize' && !PHONE_SIZES.includes(value)) return;
     if (key === 'carouselPool' && !PHONE_CAROUSEL_POOLS.includes(value)) return;
     if (key === 'wallpaperFocal' && !PHONE_WALLPAPER_FOCALS.includes(value)) return;
     if (key === 'clockStyle' && !PHONE_CLOCK_STYLES.includes(value)) return;
@@ -733,8 +811,13 @@ export const UiPreferencesProvider = ({ children }) => {
       acrylicMode: prefs.acrylicMode,
       setAcrylicMode,
       cycleAcrylicMode,
+      hudLayoutStyle: prefs.hudLayoutStyle,
+      setHudLayoutStyle,
+      cycleHudLayoutStyle,
       acrylicOpacity: prefs.acrylicOpacity,
       setAcrylicOpacity,
+      backdropScrimIntensity: prefs.backdropScrimIntensity,
+      setBackdropScrimIntensity,
       textScale: prefs.textScale,
       setTextScale,
       uiFont: prefs.uiFont,
@@ -761,6 +844,8 @@ export const UiPreferencesProvider = ({ children }) => {
       setAmbientSceneBackdrop,
       weatherAmbientParticles: prefs.weatherAmbientParticles,
       setWeatherAmbientParticles,
+      reducedEffects: prefs.reducedEffects,
+      setReducedEffects,
       rollRevealAnimation: prefs.rollRevealAnimation,
       setRollRevealAnimation,
       proseEntityLinks: prefs.proseEntityLinks,
@@ -803,7 +888,10 @@ export const UiPreferencesProvider = ({ children }) => {
       refreshCustomFonts,
       setAcrylicMode,
       cycleAcrylicMode,
+      setHudLayoutStyle,
+      cycleHudLayoutStyle,
       setAcrylicOpacity,
+      setBackdropScrimIntensity,
       setTextScale,
       setUiFont,
       setNarrationFont,
@@ -816,6 +904,7 @@ export const UiPreferencesProvider = ({ children }) => {
       setExcitementMeterMode,
       setAmbientSceneBackdrop,
       setWeatherAmbientParticles,
+      setReducedEffects,
       setRollRevealAnimation,
       setProseEntityLinks,
       setHotkeysEnabled,

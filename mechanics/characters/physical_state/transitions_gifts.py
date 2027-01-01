@@ -134,6 +134,8 @@ def merge_physical_state_updates(current_state: dict, updates: dict, party: list
 
             if u_data.get("posture"):
                 existing["posture"] = str(u_data["posture"])[:100]
+            if u_data.get("current_action") or u_data.get("action"):
+                existing["current_action"] = str(u_data.get("current_action") or u_data.get("action"))[:100]
             if u_data.get("holding") is not None:
                 existing["holding"] = str(u_data["holding"])[:100]
             if u_data.get("stance"):

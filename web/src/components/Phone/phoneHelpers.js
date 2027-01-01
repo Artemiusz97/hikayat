@@ -1,3 +1,17 @@
+export const normalizePhoneChannelSlug = (value) =>
+  String(value || '').trim().toLowerCase().replace(/\s+/g, '_');
+
+export const isAutomatedDispatchChannel = (value) => {
+  const slug = normalizePhoneChannelSlug(value);
+  if (!slug) return false;
+  return (
+    slug === 'metropolitan_anomaly_watch' ||
+    slug === 'anomaly_watch' ||
+    slug === 'system_dispatch' ||
+    slug.endsWith('_dispatch')
+  );
+};
+
 export const formatTimestamp = (ts, clockFormat = '12h') => {
   if (!ts) return 'Just now';
   const d = new Date(ts * 1000);

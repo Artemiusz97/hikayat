@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import hashlib
 import ipaddress
 import logging
 import math
@@ -136,6 +137,34 @@ _LAST_STREAM_METRICS: ContextVar[dict[str, Any] | None] = ContextVar(
 _ACTIVE_PROMPT_BUDGET_METRICS: ContextVar[dict[str, Any] | None] = ContextVar(
     "_active_prompt_budget_metrics", default=None
 )
+_ACTIVE_LLM_SESSION_ID: ContextVar[str | None] = ContextVar(
+    "hikayat_llm_session_id", default=None
+)
+
+
+@contextmanager
+def bind_llm_session(session_id: int | str | None):
+    """Bind outbound LLM calls in the current context to a stable session cache key."""
+    norm: str | None = None
+    if session_id is not None:
+        raw = str(session_id).strip()
+        if raw:
+            norm = raw
+    tok = _ACTIVE_LLM_SESSION_ID.set(norm)
+    try:
+        yield
+    finally:
+        _ACTIVE_LLM_SESSION_ID.reset(tok)
+
+
+def get_session_cache_key(role: str = "narrator") -> str | None:
+    """Return an opaque per-(session, role) sticky cache routing key, or None if unbound."""
+    sid = _ACTIVE_LLM_SESSION_ID.get()
+    if not sid:
+        return None
+    digest = hashlib.sha256(sid.encode("utf-8")).hexdigest()[:32]
+    clean_role = str(role or "narrator").strip().lower() or "narrator"
+    return f"hk-{digest}-{clean_role}"
 
 _LOCALHOST_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "host.docker.internal"})
 _SMALL_OPEN_WEIGHTS_SIZE_RE = re.compile(r"(?<![a-z0-9])(\d+(?:\.\d+)?)b(?![a-z0-9])")
@@ -394,6 +423,8 @@ _model_cooldowns: dict[str, float] = {}
 _TELEMETRY_LOCK = threading.Lock()
 _recent_calls: deque = deque(maxlen=50)
 _recent_ttft_ms: deque[float] = deque(maxlen=50)
+_recent_latency_ms: deque[float] = deque(maxlen=100)
+_last_served_provider: str | None = None
 _telemetry_totals: dict[str, Any] = {
     "total_calls": 0,
     "successful_calls": 0,
@@ -465,11 +496,54 @@ def increment_fallback_activations() -> None:
         )
 
 
+def _extract_served_provider(obj: object) -> str | None:
+    """Extract the upstream served provider name from a response/chunk object (e.g. OpenRouter)."""
+    if obj is None:
+        return None
+    candidates: list[Any] = [getattr(obj, "provider", None)]
+    model_extra = getattr(obj, "model_extra", None)
+    if isinstance(model_extra, dict):
+        candidates.append(model_extra.get("provider"))
+    if isinstance(obj, dict):
+        candidates.append(obj.get("provider"))
+    for val in candidates:
+        if isinstance(val, str) and val.strip():
+            return val.strip()
+    return None
+
+
+def _compute_percentile(values: list[float], pct: float) -> float:
+    """Compute nearest-rank percentile for a list of non-negative timings (0.0 if empty)."""
+    if not values:
+        return 0.0
+    ordered = sorted(float(v) for v in values)
+    idx = min(len(ordered) - 1, max(0, int(math.ceil(pct * len(ordered))) - 1))
+    return round(float(ordered[idx]), 1)
+
+
+def _classify_speed_tier(avg_tps: float, avg_ttft_ms: float) -> str:
+    """Classify observed inference throughput/responsiveness into a human-friendly tier."""
+    if avg_tps <= 0 and avg_ttft_ms <= 0:
+        return "unknown"
+    if (avg_tps >= 35.0 and (avg_ttft_ms <= 0 or avg_ttft_ms <= 2500.0)) or (
+        avg_tps <= 0 and 0 < avg_ttft_ms <= 1200.0
+    ):
+        return "fast"
+    if (avg_tps >= 15.0 and (avg_ttft_ms <= 0 or avg_ttft_ms <= 6000.0)) or (
+        avg_tps <= 0 and 0 < avg_ttft_ms <= 4000.0
+    ):
+        return "moderate"
+    return "slow"
+
+
 def reset_llm_telemetry() -> None:
     """Clears recent LLM call records and resets rolling telemetry counters in-place."""
+    global _last_served_provider
     with _TELEMETRY_LOCK:
         _recent_calls.clear()
         _recent_ttft_ms.clear()
+        _recent_latency_ms.clear()
+        _last_served_provider = None
         float_keys = {"total_latency_ms", "ttft_total_ms", "tps_total"}
         for key in list(_telemetry_totals.keys()):
             _telemetry_totals[key] = 0.0 if key in float_keys else 0
@@ -486,11 +560,18 @@ def record_llm_telemetry(
     *,
     ttft_ms: float | None = None,
     tokens_per_sec: float | None = None,
+    served_provider: str | None = None,
 ) -> None:
     """Records token usage and latency for an LLM call."""
+    global _last_served_provider
     prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or 0) if usage else 0
     completion_tokens = int(getattr(usage, "completion_tokens", 0) or 0) if usage else 0
     cached_tokens = _extract_cached_tokens(usage)
+    clean_provider = (
+        served_provider.strip()
+        if isinstance(served_provider, str) and served_provider.strip()
+        else None
+    )
     budget_meta = _ACTIVE_PROMPT_BUDGET_METRICS.get()
     prof_val = budget_meta.get("prompt_profile") if isinstance(budget_meta, dict) else None
     est_tok_val = budget_meta.get("est_prompt_tokens") if isinstance(budget_meta, dict) else None
@@ -508,6 +589,10 @@ def record_llm_telemetry(
         _telemetry_totals["total_prompt_tokens"] += prompt_tokens
         _telemetry_totals["total_completion_tokens"] += completion_tokens
         _telemetry_totals["total_latency_ms"] += float(latency_ms)
+        if float(latency_ms) >= 0.0:
+            _recent_latency_ms.append(float(latency_ms))
+        if clean_provider:
+            _last_served_provider = clean_provider
 
         clean_ttft: float | None = None
         if ttft_ms is not None and float(ttft_ms) >= 0.0:
@@ -540,6 +625,7 @@ def record_llm_telemetry(
                 "prompt_profile": prof_val,
                 "est_prompt_tokens": est_tok_val,
                 "shed_sections": shed_val,
+                "served_provider": clean_provider,
                 "success": success,
                 "error": error[:160] if error else None,
             }
@@ -570,20 +656,22 @@ def get_llm_telemetry() -> dict:
             if ttft_calls > 0
             else 0.0
         )
-        p95_ttft_ms = 0.0
-        if _recent_ttft_ms:
-            ordered_ttft = sorted(_recent_ttft_ms)
-            p95_idx = min(
-                len(ordered_ttft) - 1,
-                max(0, int(math.ceil(0.95 * len(ordered_ttft))) - 1),
-            )
-            p95_ttft_ms = round(float(ordered_ttft[p95_idx]), 1)
+        ttft_list = list(_recent_ttft_ms)
+        p50_ttft_ms = _compute_percentile(ttft_list, 0.50)
+        p90_ttft_ms = _compute_percentile(ttft_list, 0.90)
+        p95_ttft_ms = _compute_percentile(ttft_list, 0.95)
+        latency_list = list(_recent_latency_ms)
+        p50_latency_ms = _compute_percentile(latency_list, 0.50)
+        p90_latency_ms = _compute_percentile(latency_list, 0.90)
+        p95_latency_ms = _compute_percentile(latency_list, 0.95)
         tps_calls = int(_telemetry_totals.get("tps_calls", 0) or 0)
         avg_tokens_per_sec = (
             round(float(_telemetry_totals.get("tps_total", 0.0) or 0.0) / tps_calls, 1)
             if tps_calls > 0
             else 0.0
         )
+        speed_tier = _classify_speed_tier(avg_tokens_per_sec, avg_ttft_ms)
+        last_provider = _last_served_provider
 
         rep_calls = _telemetry_totals["cache_reported_calls"]
         cache_reporting = "reported" if rep_calls > 0 else "not reported"
@@ -607,9 +695,16 @@ def get_llm_telemetry() -> dict:
             "cache_reporting": cache_reporting,
             "cache_hit_ratio": cache_hit_ratio,
             "avg_latency_ms": avg_latency,
+            "p50_latency_ms": p50_latency_ms,
+            "p90_latency_ms": p90_latency_ms,
+            "p95_latency_ms": p95_latency_ms,
             "avg_ttft_ms": avg_ttft_ms,
+            "p50_ttft_ms": p50_ttft_ms,
+            "p90_ttft_ms": p90_ttft_ms,
             "p95_ttft_ms": p95_ttft_ms,
             "avg_tokens_per_sec": avg_tokens_per_sec,
+            "speed_tier": speed_tier,
+            "last_served_provider": last_provider,
             "active_cooldowns": active_cooldowns,
             "circuit_breakers": {
                 m: {"is_open": True, "cooldown_remaining_s": rem_s}

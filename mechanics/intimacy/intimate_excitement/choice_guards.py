@@ -121,6 +121,9 @@ _ACT_READABLE_DESC: Dict[str, str] = {
     "anal_give": "player giving anal intimacy",
     "anal_receive": "partner giving anal intimacy to player",
     "anal_mutual": "mutual anal intimacy",
+    "self_pleasure_player": "player touching themselves",
+    "self_pleasure_partner": "partner touching themselves while watched",
+    "self_pleasure_mutual": "mutual self-pleasure while watching each other",
 }
 
 _POSITION_TRANSITION_VERBS = (
@@ -134,13 +137,13 @@ _POSITION_TRANSITION_VERBS = (
 def determine_clothing_exposure_roles(act_type: str) -> tuple[bool, bool]:
     """Return `(expose_player_lower, expose_partner_lower)` for an intimate act code."""
     act_norm = str(act_type or "").strip().lower()
-    if act_norm in ("oral_give", "manual_give"):
+    if act_norm in ("oral_give", "manual_give", "self_pleasure_partner"):
         return (False, True)
-    if act_norm in ("oral_receive", "manual_receive"):
+    if act_norm in ("oral_receive", "manual_receive", "self_pleasure_player"):
         return (True, False)
     if act_norm in (
         "penetrative", "intercourse", "anal_give", "anal_receive",
-        "anal_mutual", "oral_mutual", "manual_mutual",
+        "anal_mutual", "oral_mutual", "manual_mutual", "self_pleasure_mutual",
     ):
         return (True, True)
     return (False, False)

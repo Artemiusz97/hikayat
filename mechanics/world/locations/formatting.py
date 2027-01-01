@@ -1025,6 +1025,7 @@ _CANONICAL_FEATURE_ICON_ORDER: tuple[str, ...] = (
     "shop",
     "transit",
     "home",
+    "patron",
     "unit",
     "alcove",
     "discreet",
@@ -2720,6 +2721,7 @@ def get_zone_summary_tree(
                                 or cr_meta.get("player_owned") is True
                                 or cr_meta.get("owned_by_player") is True
                             )
+                            cr_is_patron_dwelling = bool(cr_meta.get("is_patron_dwelling"))
                             cr_access_tier = str(cr_acc.get("access_tier") or "open").strip().lower()
                             cr_feature_icon_set: set[str] = set()
                             if cr_is_faction_hq:
@@ -2732,6 +2734,8 @@ def get_zone_summary_tree(
                                 cr_feature_icon_set.add("transit")
                             if cr_is_home:
                                 cr_feature_icon_set.add("home")
+                            if cr_is_patron_dwelling:
+                                cr_feature_icon_set.add("patron")
                             if cr_role in CONTAINER_SPACE_ROLES:
                                 cr_feature_icon_set.add("unit")
                             if cr_role == "alcove":
@@ -2820,6 +2824,7 @@ def get_zone_summary_tree(
                                 "has_merchant_shop": cr_has_shop,
                                 "is_private": cr_is_private,
                                 "is_discreet": cr_is_discreet,
+                                "is_patron_dwelling": cr_is_patron_dwelling,
                                 "privacy_tier": cr_privacy_tier,
                                 "badges": cr_badges,
                                 "anomalous_site_meta": cr_sub_meta,
@@ -2898,6 +2903,13 @@ def get_zone_summary_tree(
                             bool(c.get("is_current_room") or c.get("is_current_ancestor"))
                             for c in children_nodes
                         )
+                        if any(
+                            bool(c.get("is_patron_dwelling")) or ("patron" in (c.get("feature_icons") or ()))
+                            for c in children_nodes
+                        ):
+                            kid_icons = set(node_out.get("feature_icons") or ())
+                            kid_icons.add("patron")
+                            node_out["feature_icons"] = _order_feature_icons(kid_icons)
                         node_out["known_npcs_total"] = len(npc_union)
                         return node_out, npc_union
 

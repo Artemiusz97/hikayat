@@ -100,6 +100,14 @@ def preload_prepare_action_bundle(
             if isinstance(eff_char, dict) and eff_char.get("id") is not None
             else []
         ) if include_inventory else None
+        if include_inventory and isinstance(eff_char, dict) and user_id:
+            eff_cap_sid = session_id or (eff_sess.get("id") if isinstance(eff_sess, dict) else None)
+            eff_char["is_over_capacity"] = db_mod.is_over_capacity_fast(
+                int(user_id),
+                inv or [],
+                char=eff_char,
+                session_id=int(eff_cap_sid) if eff_cap_sid else None,
+            )
         factions = (
             db_mod.get_factions(int(eff_sess["id"])) or []
             if isinstance(eff_sess, dict) and eff_sess.get("id")
@@ -149,6 +157,17 @@ def preload_turn_party_bundle(
         else:
             inv_uid = int(owner_char.get("user_id") or _host_uid or 0)
             inv = db_mod.get_inventory(inv_uid, char=owner_char)
+        owner_uid = int(owner_char.get("user_id") or _host_uid or 0)
+        owner_char["is_over_capacity"] = (
+            db_mod.is_over_capacity_fast(
+                owner_uid,
+                list(inv or []),
+                char=owner_char,
+                session_id=session_id,
+            )
+            if owner_uid > 0
+            else False
+        )
         return session, [(owner_char, list(inv or []))]
 
 def nullify_orphaned_implicated_contacts(conn: sqlite3.Connection, session_id: int | None = None) -> int:
@@ -447,9 +466,9 @@ def _sanitize_npcs_list(session_id: int, npcs: list) -> list:
             raw_name = str(npc.get("name", "")).strip()
             if not raw_name or _is_suspicious_entity_text(raw_name):
                 continue
-            if npc.get("is_summon"):
+            if npc.get("is_summon") or npc.get("is_patron_entity") or npc.get("is_astral_communion"):
                 proper_name = raw_name[:60]
-                role_val = str(npc.get("role") or "Construct")[:60]
+                role_val = str(npc.get("role") or ("Construct" if npc.get("is_summon") else "Entity"))[:60]
             elif namegen.is_generic_role_name(raw_name) or not namegen.is_valid_entity_name(raw_name):
                 _ensure_generic_lookup()
                 matched = fac_map.get(raw_name.lower())
@@ -510,6 +529,8 @@ def _sanitize_npcs_list(session_id: int, npcs: list) -> list:
                 "activity_key", "activity_id", "activity_tag", "activity_mode",
                 "secondary_tag", "npc_id", "person_key",
                 "paired_with", "paired_with_name", "spotted_fact_key", "epistemic_tag",
+                "patron_id", "codex_id", "element", "synergy_stat", "appraisal_state", "title",
+                "exclusive_tier3_holder",
             ):
                 if npc.get(k):
                     clean_entry[k] = str(npc[k]).strip()[:80]
@@ -517,6 +538,9 @@ def _sanitize_npcs_list(session_id: int, npcs: list) -> list:
                 "is_anomalous_entity", "is_anomalous", "anomalous", "is_disguised", "uncanny_presence",
                 "non_hostile_anomaly", "talkable", "pattern_observable", "dossier_revealed",
                 "activity_is_telltale", "telltale_revealed",
+                "is_patron_entity", "is_dwelling_patron", "can_befriend", "can_add_contact", "can_recruit",
+                "is_containment_chamber", "is_astral_communion", "astral_private",
+                "is_bound_to_player", "is_spurned",
             ):
                 if bool_k in npc and npc.get(bool_k) is not None:
                     clean_entry[bool_k] = bool(npc.get(bool_k))
@@ -530,6 +554,14 @@ def _sanitize_npcs_list(session_id: int, npcs: list) -> list:
                     clean_entry["is_anomalous_entity"] = True
             if npc.get("visible_tell_text"):
                 clean_entry["visible_tell_text"] = str(npc["visible_tell_text"]).strip()[:200]
+            if npc.get("appraisal_quote"):
+                clean_entry["appraisal_quote"] = str(npc["appraisal_quote"]).strip()[:300]
+            if npc.get("rest_tell_prose"):
+                clean_entry["rest_tell_prose"] = str(npc["rest_tell_prose"]).strip()[:300]
+            if npc.get("bound_tier") is not None:
+                clean_entry["bound_tier"] = _safe_int_db(npc.get("bound_tier"), 0)
+            if npc.get("breach_stage") is not None:
+                clean_entry["breach_stage"] = _safe_int_db(npc.get("breach_stage"), 0)
             if npc.get("focus_dc_mod") is not None:
                 clean_entry["focus_dc_mod"] = _safe_int_db(npc.get("focus_dc_mod"), 0)
             if isinstance(npc.get("join_activity_seed"), dict) and npc["join_activity_seed"]:
@@ -589,6 +621,11 @@ def _sanitize_npcs_list(session_id: int, npcs: list) -> list:
                 "paired_with", "paired_with_name",
                 "join_activity_seed", "focus_dc_mod", "sdxl_pose_tags",
                 "spotted_fact_key", "epistemic_tag",
+                "patron_id", "codex_id", "element", "synergy_stat", "appraisal_state", "title",
+                "exclusive_tier3_holder", "appraisal_quote", "rest_tell_prose",
+                "is_patron_entity", "is_dwelling_patron", "can_befriend", "can_add_contact", "can_recruit",
+                "is_containment_chamber", "is_astral_communion", "astral_private",
+                "is_bound_to_player", "bound_tier", "breach_stage", "is_spurned",
             ):
                 if existing.get(field) in (None, "") and entry.get(field) not in (None, ""):
                     existing[field] = entry[field]

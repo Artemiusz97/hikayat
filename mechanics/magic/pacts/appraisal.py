@@ -376,6 +376,7 @@ def compute_pact_cast_costs(
         blocked_reason = f"Daily Pact charges exhausted ({charges_used_today}/{daily_max}). Rest until tomorrow."
 
     is_lethal_overdraw = bool(hp_cost > 0 and cur_hp <= hp_cost and not blocked_reason)
+    charges_remaining = max(0, daily_max - charges_used_today) if daily_max > 0 else -1
 
     return {
         "mp_cost": 0,
@@ -384,6 +385,8 @@ def compute_pact_cast_costs(
         "credit_cost": credit_cost,
         "daily_charges_max": daily_max,
         "daily_charges_used": charges_used_today,
+        "charges_max": daily_max,
+        "charges_remaining": charges_remaining,
         "exhaust_status_on_final_charge": str(costs.get("exhaust_on_empty") or ""),
         "is_lethal_overdraw": is_lethal_overdraw,
         "can_invoke": not bool(blocked_reason),
@@ -454,3 +457,61 @@ def build_pact_bound_gear_spec(
         "effect": build_equipment_effect_str(metadata),
         "metadata": metadata,
     }
+
+
+def _iter_clean_active_patrons(
+    active_pacts: Optional[List[Dict[str, Any]]],
+    scenario_or_key: Any = None,
+):
+    from .catalog import get_patron_by_id
+    for row in active_pacts or ():
+        if not isinstance(row, dict) or str(row.get("status") or "active") != "active":
+            continue
+        if int(row.get("breach_stage") or 0) >= 1:
+            continue
+        patron = get_patron_by_id(str(row.get("patron_id") or ""), scenario_or_key=scenario_or_key)
+        if patron:
+            yield row, patron
+
+
+def get_pact_potion_heal_multiplier(
+    active_pacts: Optional[List[Dict[str, Any]]],
+    scenario_or_key: Any = None,
+) -> float:
+    """Return cumulative consumable healing multiplier (e.g., 0.75 from Arterial Stitch-Nurse)."""
+    mult = 1.0
+    for _row, patron in _iter_clean_active_patrons(active_pacts, scenario_or_key):
+        raw_m = (patron.get("costs") or {}).get("potion_heal_mult")
+        if raw_m is not None:
+            try:
+                mult *= max(0.25, min(2.0, float(raw_m)))
+            except (TypeError, ValueError):
+                pass
+    return round(mult, 4)
+
+
+def get_pact_bounty_payout_multiplier(
+    active_pacts: Optional[List[Dict[str, Any]]],
+    scenario_or_key: Any = None,
+) -> float:
+    """Return cumulative bounty cash payout multiplier (e.g., 1.25 from Mammon-9)."""
+    mult = 1.0
+    for _row, patron in _iter_clean_active_patrons(active_pacts, scenario_or_key):
+        raw_m = (patron.get("field_utility") or {}).get("bounty_payout_mult")
+        if raw_m is not None:
+            try:
+                mult *= max(0.5, min(2.0, float(raw_m)))
+            except (TypeError, ValueError):
+                pass
+    return round(mult, 4)
+
+
+def has_pact_hazard_halving(
+    active_pacts: Optional[List[Dict[str, Any]]],
+    scenario_or_key: Any = None,
+) -> bool:
+    """Return True if an active, unbreached Pact halves environmental hazard damage."""
+    for _row, patron in _iter_clean_active_patrons(active_pacts, scenario_or_key):
+        if (patron.get("field_utility") or {}).get("halves_hazard_damage"):
+            return True
+    return False

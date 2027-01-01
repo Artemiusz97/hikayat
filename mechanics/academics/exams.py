@@ -352,20 +352,14 @@ def _update_academic_main_quest(session_id: int, *, next_term: int, completed: b
         db.update_quest_status(int(session_id), qid, "Completed")
         return
     import localization as _ex_loc
+    from .attendance import build_academic_main_sub_objectives, resolve_player_homeroom_location
 
     sess_meta = db.get_session_meta(int(session_id)) or {}
     lang = str(sess_meta.get("narration_language") or sess_meta.get("language") or "en")
     season_label = TERM_TO_SEASON.get(next_term, "autumn").capitalize()
     label = f"Term {next_term} Final Exam" if next_term == 4 else f"Term {next_term} {season_label}"
-    subs: List[Dict[str, Any]] = []
-    for t_idx in (1, 2, 3, 4):
-        s_lbl = "Term 4 Final Exam" if t_idx == 4 else f"Term {t_idx} {TERM_TO_SEASON[t_idx].capitalize()}"
-        if t_idx < next_term:
-            subs.append({"id": t_idx, "label": s_lbl, "status": "completed", "completed": True})
-        elif t_idx == next_term:
-            subs.append({"id": t_idx, "label": s_lbl, "status": "active", "completed": False})
-        else:
-            subs.append({"id": t_idx, "label": s_lbl, "status": "pending", "completed": False})
+    homeroom_loc = resolve_player_homeroom_location(int(session_id), sess_meta.get("host_user_id"))
+    subs = build_academic_main_sub_objectives(next_term, target_location=homeroom_loc)
     db.upsert_quest(
         int(session_id),
         quest_id=qid,

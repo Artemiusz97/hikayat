@@ -40,6 +40,9 @@ Verify all 5 points *before* writing or editing JSX/CSS in `web/src/`:
    - **Contrast:** `text-gray-100` (headings/values), `text-gray-200` (body/rows), `text-gray-300` (**readable floor** for secondary labels); `text-gray-400` decorative/icons/placeholders only. **Never** use `text-gray-500`/`600`, `text-white/40`, `opacity-50` on copy, or hardcoded `#hex`.
    - **Font size:** `text-xs` (`12px`) minimum for readable text (`text-[11px]` only for tight numeric/badge tags; **never** `<11px`).
    - **Dynamic Shrink-to-Fit Height:** Floating panels, popovers, and sheets use `max-h-[...]` + `flex-initial min-h-0` (never forced `bottom-0` / `h-full` stretching) so short tabs shrink tightly around their content with zero empty frosted-glass void, while tall tabs clamp at `max-h` and scroll.
+   - **Zero Percentage `max-h-[..%]` Inside Auto-Sized / `flex-initial` Wrappers:** Never combine `flex-initial` with `max-h-[..%]` on a stacked panel or place a `max-h-[..%]` panel inside a `flex-initial` parent — CSS clamps the card to a fraction of its own siblings and triggers premature scrollbars even when open viewport space sits below. Use `flex-1 min-h-0 flex flex-col justify-start` (`pointer-events-none`) on the rail group and `flex-initial min-h-0 pointer-events-auto` on each stacked card.
+   - **Compact Status Card Packing (No Stacked `.hk-flat-row` Bloat):** Default `.hk-flat-section` (`padding-block: 0.75rem`) + `.hk-flat-row` (`padding: 0.5rem 0.625rem` per row) is for interactive hover-action lists in spacious drawers/modals, **never** for compact read-only status or right-rail cards. Use `flex items-start gap-2 text-xs leading-snug` inside `px-3 py-1.5` panels with `space-y-1` (4px) gaps, and omit `[scrollbar-gutter:stable]` on shrink-to-fit cards (reserve it for permanently scrolling feeds).
+   - **Deduplicate Compound Text:** Before joining two strings with `·` (such as `posture` + `focal_point`), check prefix/containment overlap so identical lead words never repeat (e.g., never render `Kneeling · Kneeling by the padlock`).
    - **Perf & Layout:** Max **1** `backdrop-filter` per stack (outer `.hk-acrylic*` only — zero `backdrop-blur-*` inside child cards or `.map()` rows). Animate only `opacity`, `translate`, `scale`. Wrap heavy panels next to streaming prose in `React.memo`/`useMemo`. Keep LIFO `useEscapeLayer.js`, zero `overflow-x-auto`/`scroll`, and zero `truncate` on static labels across all 5 locales + `130%` `--ui-text-scale`.
 
 ---
@@ -106,6 +109,8 @@ Also follow `hikayat-web-ui` for REST/WS contracts, 5-locale sync, ESLint, Vites
 | "`text-gray-500` and `text-[10px]` look sleek and secondary." | Unreadable over blurred artwork and broken in Light themes (`gray-600` inverts bright). Floor is `text-xs` + `text-gray-300`. |
 | "Inline 1-sentence descriptions help players understand rules." | They feel condescending on repeat views when explaining obvious UI or system unlock rules — tuck those behind `?` tooltips. Keep meaningful character/item descriptions inline as concise `Title — short detail` lines rather than hiding them in a separate popup. |
 | "Stretching floating panels to `bottom-0` / `h-full` looks aligned." | It leaves huge empty frosted-glass voids on shorter tabs (`Relations`, `History`). Use `max-h-[...]` + `flex-initial min-h-0` so panels shrink cleanly to fit content. |
+| "Adding `max-h-[52%]` keeps a right-rail card from growing too tall." | On a `flex-initial` child inside a `flex-initial` wrapper, `max-h-[52%]` clamps the card against its own siblings and forces premature scrollbars even with open space below. Use `flex-1 min-h-0 flex flex-col justify-start` on the group + `flex-initial min-h-0` on each card. |
+| "Reusing `.hk-flat-section` + `.hk-flat-row` keeps status cards consistent." | Those classes add `0.75rem` section and `0.5rem` row padding plus hover gutters — wasting ~22px per row in compact sidebars. Use `flex items-start gap-2 text-xs leading-snug` with `px-3 py-1.5` and `space-y-1` for read-only key/value cards. |
 | "Adding `backdrop-blur-md` to cards enhances the glass look." | Nested `backdrop-filter` tanks GPU FPS and muddies contrast. `.hk-acrylic*` belongs on the outer shell only. |
 
 **Red Flags — STOP and redesign before writing code:**
@@ -113,4 +118,6 @@ Also follow `hikayat-web-ui` for REST/WS contracts, 5-locale sync, ESLint, Vites
 - Pinning a domain card outside `tabpanel` across unrelated tabs.
 - Showing `Stage 2`, `Info Level`, `Model 1`, or a full rule sentence outside a popover/tooltip or debug toggle.
 - Mixing `flex justify-between text-right` rows with pill badges inside one dataset.
+- Combining `flex-initial` with percentage `max-h-[..%]` on stacked rail panels, or using `[scrollbar-gutter:stable]` on compact shrink-to-fit cards.
+- Putting `.hk-flat-section` / `.hk-flat-row` inside compact read-only sidebar/status cards (bloated padding) or joining overlapping phrases with `·` without deduplication.
 - Typing `text-[10px]`, `text-gray-500`, `backdrop-blur-`, `bg-[#`, or a 3rd nested bordered box inside `.hk-acrylic`.

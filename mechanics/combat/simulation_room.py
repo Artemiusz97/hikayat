@@ -334,6 +334,22 @@ def enter_combat_sim_room(
             for k in ("player_resonance_pips", "_active_constructs")
             if k in origin_extra
         }
+        raw_origin_dps = origin_extra.get("dialogue_partners")
+        if isinstance(raw_origin_dps, list) and raw_origin_dps:
+            origin_dialogue_partners = [str(p).strip() for p in raw_origin_dps if str(p or "").strip()]
+        elif isinstance(sess.get("dialogue_partner"), str) and sess["dialogue_partner"].strip():
+            _raw_dp_s = sess["dialogue_partner"].strip()
+            if _raw_dp_s.startswith("["):
+                _decoded_dp = _parse_json_field(_raw_dp_s, [])
+                origin_dialogue_partners = [str(p).strip() for p in _decoded_dp if str(p or "").strip()] if isinstance(_decoded_dp, list) else [_raw_dp_s]
+            else:
+                origin_dialogue_partners = [_raw_dp_s]
+        else:
+            origin_dialogue_partners = []
+        raw_origin_rep = origin_extra.get("latest_combat_report")
+        origin_latest_combat_report = (
+            copy.deepcopy(raw_origin_rep) if isinstance(raw_origin_rep, dict) else None
+        )
 
         snapshot: dict[str, Any] = {
             "entered_turn": int(turn_number or 1),
@@ -342,11 +358,17 @@ def enter_combat_sim_room(
             "origin_focal_point": str(sess.get("focal_point") or ""),
             "origin_realm_id": origin_realm_id,
             "origin_current_npcs": origin_current_npcs,
+            "origin_choices": _parse_json_field(sess.get("choices_json"), []),
             "origin_dialogue_partner": sess.get("dialogue_partner"),
+            "origin_dialogue_partners": origin_dialogue_partners,
+            "origin_current_day": int(sess.get("current_day") or 1),
+            "origin_current_minute": int(480 if sess.get("current_minute") is None else sess.get("current_minute")),
+            "origin_awake_minutes": int(sess.get("consecutive_days_awake") or 0),
             "origin_party_npcs": origin_party_npcs,
             "origin_temporary_companions": origin_temp_comps,
             "origin_merchant": origin_merchant,
             "origin_scene_image_url": sess.get("scene_image_url"),
+            "origin_latest_combat_report": origin_latest_combat_report,
             "origin_extra_combat": origin_extra_combat,
             "characters": char_snapshots,
             "physical_state": copy.deepcopy(phys_state) if isinstance(phys_state, dict) else {},
@@ -427,6 +449,7 @@ def enter_combat_sim_room(
             extra={
                 "in_combat_sim": True,
                 "combat_sim_entered_turn": int(turn_number or 1),
+                "latest_combat_report": None,
             },
         )
         return snapshot
@@ -522,6 +545,150 @@ def restore_combat_sim_vitals(
         return _run(uow_conn)
 
 
+def clear_combat_sim_bout(
+    session_id: int,
+    *,
+    conn: Any = None,
+) -> dict[str, Any]:
+    """Clear active simulated enemies, restore party vitals/cooldowns, and reset the 9 console choices."""
+    eff_sid = int(session_id or 0)
+    if eff_sid <= 0:
+        raise ValueError("Valid session_id is required.")
+
+    def _run(c: Any) -> dict[str, Any]:
+        row = c.execute("SELECT * FROM sessions WHERE id = ?", (eff_sid,)).fetchone()
+        if not row:
+            raise LookupError(f"Session {eff_sid} not found.")
+        sess = dict(row)
+        if not is_session_in_combat_sim(sess):
+            raise ValueError("Not currently inside the Combat Simulation Room.")
+        prev_enemies = _parse_json_field(sess.get("nearby_enemies_json"), [])
+        prev_count = sum(1 for e in prev_enemies if isinstance(e, dict))
+        rst_res = restore_combat_sim_vitals(eff_sid, conn=c)
+        lang = str(sess.get("narration_language") or sess.get("language") or "en")
+        room_nm = str(sess.get("scene_title") or get_combat_sim_text("room_name", lang))
+        hist = _parse_json_field(sess.get("history_json"), [])
+        hist.append(
+            {
+                "type": "action",
+                "label": get_combat_sim_text("clear_bout_label", lang),
+                "stat": "FREE",
+                "tier": "free",
+                "tier_label": "FREE",
+                "outcome_narrative": get_combat_sim_text("clear_bout_notice", lang),
+                "next_narrative": "",
+                "scene_title": room_nm,
+                "location": COMBAT_SIM_ROOM_NAME,
+                "is_combat_sim": True,
+            }
+        )
+        console_choices = build_combat_sim_console_choices(lang)
+        db.save_session_scene(
+            eff_sid,
+            room_nm,
+            str(sess.get("narrative") or ""),
+            console_choices,
+            hist,
+            nearby_enemies=[],
+            combat_threat_ledger={},
+            combat_boss_telegraph={},
+        )
+        db.update_session(eff_sid, extra={"latest_combat_report": None, "combat_round": None})
+        return {
+            "cleared_enemies": prev_count,
+            "restored": rst_res,
+            "choices": console_choices,
+        }
+
+    if conn is not None:
+        return _run(conn)
+    with db.UnitOfWork() as uow_conn:
+        return _run(uow_conn)
+
+
+def spawn_combat_sim_bout_instant(
+    session_id: int,
+    sub_intent: str,
+    *,
+    conn: Any = None,
+) -> dict[str, Any]:
+    """Generate and stage simulated enemies immediately with zero LLM calls."""
+    eff_sid = int(session_id or 0)
+    clean_sub = str(sub_intent or "").strip()
+    if eff_sid <= 0:
+        raise ValueError("Valid session_id is required.")
+    if clean_sub not in COMBAT_SIM_SPAWN_SUB_INTENTS:
+        raise ValueError(f"Unknown combat simulation spawn sub_intent: {sub_intent}")
+
+    def _run(c: Any) -> dict[str, Any]:
+        row = c.execute("SELECT * FROM sessions WHERE id = ?", (eff_sid,)).fetchone()
+        if not row:
+            raise LookupError(f"Session {eff_sid} not found.")
+        sess = dict(row)
+        if not is_session_in_combat_sim(sess):
+            raise ValueError("Not currently inside the Combat Simulation Room.")
+        lang = str(sess.get("narration_language") or sess.get("language") or "en")
+        scenario = str(sess.get("scenario") or "fantasy")
+        chapter = int(sess.get("current_chapter") or 1)
+        curr_min = int(720 if sess.get("current_minute") is None else sess.get("current_minute"))
+
+        party_dicts: list[dict[str, Any]] = []
+        for cid in _collect_party_char_ids(eff_sid, sess, conn=c):
+            ch_row = c.execute("SELECT * FROM characters WHERE id = ?", (cid,)).fetchone()
+            if ch_row:
+                party_dicts.append(dict(ch_row))
+        for p_npc in _parse_json_field(sess.get("party_npcs_json"), []):
+            if isinstance(p_npc, dict):
+                party_dicts.append(p_npc)
+
+        enemies = generate_combat_sim_enemies(
+            clean_sub,
+            party_dicts,
+            scenario,
+            chapter,
+            language=lang,
+            session_id=eff_sid,
+            current_minute=curr_min,
+        )
+        enemy_names_str = ", ".join(str(e.get("name") or "Adversary") for e in enemies)
+        notice = get_combat_sim_text("instant_spawn_notice", lang).format(enemies=enemy_names_str)
+        room_nm = str(sess.get("scene_title") or get_combat_sim_text("room_name", lang))
+        hist = _parse_json_field(sess.get("history_json"), [])
+        hist.append(
+            {
+                "type": "action",
+                "label": get_combat_sim_text(clean_sub.replace("combat_sim_", ""), lang),
+                "stat": "FREE",
+                "tier": "free",
+                "tier_label": "FREE",
+                "outcome_narrative": notice,
+                "next_narrative": "",
+                "scene_title": room_nm,
+                "location": COMBAT_SIM_ROOM_NAME,
+                "is_combat_sim": True,
+            }
+        )
+        db.update_session(
+            eff_sid,
+            nearby_enemies=enemies,
+            combat_threat_ledger={},
+            combat_boss_telegraph={},
+            dialogue_partner=None,
+            history_json=json.dumps(hist, default=str),
+            extra={"latest_combat_report": None, "combat_round": None},
+        )
+        return {
+            "enemies": enemies,
+            "notice": notice,
+            "language": lang,
+        }
+
+    if conn is not None:
+        return _run(conn)
+    with db.UnitOfWork() as uow_conn:
+        return _run(uow_conn)
+
+
 def _match_snapshot_char_id(
     c_snap: dict[str, Any],
     session_chars: list[dict[str, Any]],
@@ -574,13 +741,15 @@ def exit_combat_sim_room(
                 nearby_enemies=[],
                 combat_threat_ledger={},
                 combat_boss_telegraph={},
-                extra={"in_combat_sim": False, "combat_sim_entered_turn": None},
+                extra={"in_combat_sim": False, "combat_sim_entered_turn": None, "latest_combat_report": None},
             )
             collapse_dynamic_realm(eff_sid, COMBAT_SIM_REALM_ID, conn=c)
             return {
                 "exited": True,
                 "origin_location": str(sess.get("current_location") or ""),
                 "origin_node_id": str(sess.get("current_node_id") or ""),
+                "origin_choices": [],
+                "origin_latest_combat_report": None,
             }
 
         fallback_cid = int(sess.get("character_id") or 0)
@@ -615,36 +784,63 @@ def exit_combat_sim_room(
         origin_extra_combat = snapshot.get("origin_extra_combat")
         if not isinstance(origin_extra_combat, dict):
             origin_extra_combat = {}
+        origin_dps = snapshot.get("origin_dialogue_partners")
+        if isinstance(origin_dps, list):
+            restored_dps = [str(p).strip() for p in origin_dps if str(p or "").strip()]
+        elif isinstance(origin_partner, str) and origin_partner.strip():
+            restored_dps = [origin_partner.strip()]
+        else:
+            restored_dps = []
+        raw_origin_report = snapshot.get("origin_latest_combat_report")
+        origin_latest_report = (
+            copy.deepcopy(raw_origin_report) if isinstance(raw_origin_report, dict) else None
+        )
+        has_origin_choices = "origin_choices" in snapshot and isinstance(snapshot.get("origin_choices"), list)
+        origin_choices = copy.deepcopy(snapshot.get("origin_choices") or []) if has_origin_choices else []
 
         extra_patch: dict[str, Any] = {
             "in_combat_sim": False,
             "combat_sim_entered_turn": None,
             "player_resonance_pips": origin_extra_combat.get("player_resonance_pips"),
             "_active_constructs": origin_extra_combat.get("_active_constructs"),
+            "dialogue_partners": restored_dps if restored_dps else None,
+            "latest_combat_report": origin_latest_report,
         }
 
-        db.update_session(
-            eff_sid,
-            current_node_id=origin_node_id,
-            current_location=origin_location,
-            focal_point=origin_focal,
-            party_npcs=origin_party_npcs,
-            temporary_companions_json=json.dumps(origin_temp_comps, default=str),
-            current_npcs=origin_curr_npcs,
-            dialogue_partner=origin_partner,
-            merchant=origin_merchant,
-            nearby_enemies=[],
-            combat_threat_ledger={},
-            combat_boss_telegraph={},
-            scene_image_url=origin_img,
-            extra=extra_patch,
-        )
+        sess_kwargs: dict[str, Any] = {
+            "current_node_id": origin_node_id,
+            "current_location": origin_location,
+            "focal_point": origin_focal,
+            "party_npcs": origin_party_npcs,
+            "temporary_companions_json": json.dumps(origin_temp_comps, default=str),
+            "current_npcs": origin_curr_npcs,
+            "dialogue_partner": origin_partner,
+            "merchant": origin_merchant,
+            "nearby_enemies": [],
+            "combat_threat_ledger": {},
+            "combat_boss_telegraph": {},
+            "scene_image_url": origin_img,
+            "extra": extra_patch,
+        }
+        if has_origin_choices:
+            sess_kwargs["choices"] = copy.deepcopy(origin_choices)
+
+        db.update_session(eff_sid, **sess_kwargs)
+        if "origin_current_day" in snapshot and "origin_current_minute" in snapshot:
+            db.update_session_time(
+                eff_sid,
+                int(snapshot.get("origin_current_day") or 1),
+                int(480 if snapshot.get("origin_current_minute") is None else snapshot.get("origin_current_minute")),
+                int(snapshot.get("origin_awake_minutes") or 0),
+            )
 
         collapse_dynamic_realm(eff_sid, COMBAT_SIM_REALM_ID, conn=c)
         return {
             "exited": True,
             "origin_location": origin_location,
             "origin_node_id": origin_node_id,
+            "origin_choices": origin_choices,
+            "origin_latest_combat_report": origin_latest_report,
         }
 
     if conn is not None:

@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import json
+import logging
 import re
 
 import db
 from fastapi import (
     APIRouter,
+    HTTPException,
     Request,
 )
 from db import adb
@@ -12,6 +15,7 @@ from ...deps import distributed_session_lock
 from ...security import verify_session_participant
 
 router = APIRouter()
+log = logging.getLogger(__name__)
 
 
 def _resolve_public_agency_hq_display_name(session_id: int, scen_key: str) -> str:
@@ -62,18 +66,38 @@ def _inspect_location_seeding(
     needs_wp_seed = False
     if check_missing_wp_table:
         with db.get_conn() as conn:
-            missing_wp_row = conn.execute(
-                """SELECT 1 FROM quests q
+            missing_wp_rows = conn.execute(
+                """SELECT q.quest_id, q.sub_objectives_json,
+                          EXISTS (
+                              SELECT 1 FROM quest_dossiers qd
+                              WHERE qd.session_id = q.session_id
+                                AND qd.quest_id = q.quest_id
+                                AND LOWER(COALESCE(qd.status_stage, '')) = 'compiled'
+                          ) AS has_compiled_dossier
+                   FROM quests q
                    WHERE q.session_id = ?
                      AND LOWER(COALESCE(q.status, '')) IN ('active', 'in progress')
+                     AND LOWER(COALESCE(q.quest_id, '')) NOT LIKE 'acad_main_%'
+                     AND LOWER(COALESCE(q.quest_type, '')) != 'academic main quest'
                      AND NOT EXISTS (
                          SELECT 1 FROM quest_waypoints qw
                          WHERE qw.session_id = q.session_id AND qw.quest_id = q.quest_id
-                     )
-                   LIMIT 1""",
+                     )""",
                 (session_id,),
-            ).fetchone()
-            needs_wp_seed = bool(missing_wp_row)
+            ).fetchall()
+            for _mr in missing_wp_rows:
+                try:
+                    _sub_objs = json.loads(_mr["sub_objectives_json"] or "[]")
+                except (json.JSONDecodeError, TypeError, ValueError):
+                    _sub_objs = []
+                if not isinstance(_sub_objs, list) or not _sub_objs:
+                    continue
+                if bool(_mr["has_compiled_dossier"]) or any(
+                    isinstance(_so, dict) and not _so.get("completed")
+                    for _so in _sub_objs
+                ):
+                    needs_wp_seed = True
+                    break
 
     existing_loc_strs: set[str] = set()
     for _lr in (db.get_session_locations(session_id) or []):
@@ -171,6 +195,47 @@ def _inspect_location_seeding(
     return pre_sess, pre_nodes, pre_curr_nid, pre_curr_realm_id, pending_seed_targets, needs_wp_seed
 
 
+def _seed_missing_locations_and_waypoints(
+    session_id: int,
+    scen_key: str,
+    current_loc: str,
+    char_name: str,
+) -> tuple[dict | None, list[dict] | None, bool]:
+    """Seed missing quest waypoints and unseeded waypoint/commitment/current locations."""
+    from mechanics.world.locations import process_llm_location_update
+    from mechanics.world.waypoints import ensure_quest_waypoints_exist
+
+    seeded_any = False
+    try:
+        ensure_quest_waypoints_exist(session_id)
+    except Exception:
+        pass
+
+    pre_sess, pre_nodes, pre_curr_nid, pre_curr_realm_id, pending_seed_targets, _ = _inspect_location_seeding(
+        session_id, scen_key, current_loc, char_name, check_missing_wp_table=False
+    )
+
+    if pending_seed_targets:
+        with db.UnitOfWork():
+            cur_sess_uow = db.get_session(session_id) or {}
+            cur_nid_uow = str(cur_sess_uow.get("current_node_id") or "").strip()
+            realm_alive = (
+                (not pre_curr_realm_id)
+                or (db.get_world_node(session_id, pre_curr_realm_id) is not None)
+            )
+            if cur_nid_uow == pre_curr_nid and realm_alive:
+                seeded_any = True
+                for _seed_loc in pending_seed_targets:
+                    process_llm_location_update(
+                        session_id,
+                        _seed_loc,
+                        scen_key,
+                        char_name=char_name,
+                        preferred_realm_id=pre_curr_realm_id,
+                    )
+    return pre_sess, pre_nodes, seeded_any
+
+
 def _build_locations_payload(
     session_id: int,
     scen_key: str,
@@ -192,41 +257,15 @@ def _build_locations_payload(
         get_node_effective_access_info,
         get_zone_summary_tree,
         parse_tiered_location,
-        process_llm_location_update,
     )
-    from mechanics.world.waypoints import ensure_quest_waypoints_exist
 
     pre_sess: dict | None = None
     pre_nodes: list[dict] | None = None
     seeded_any = False
     if session_id and not db.is_in_readonly_uow():
-        try:
-            ensure_quest_waypoints_exist(session_id)
-        except Exception:
-            pass
-
-        pre_sess, pre_nodes, pre_curr_nid, pre_curr_realm_id, pending_seed_targets, _ = _inspect_location_seeding(
-            session_id, scen_key, current_loc, char_name, check_missing_wp_table=False
+        pre_sess, pre_nodes, seeded_any = _seed_missing_locations_and_waypoints(
+            session_id, scen_key, current_loc, char_name
         )
-
-        if pending_seed_targets:
-            with db.UnitOfWork():
-                cur_sess_uow = db.get_session(session_id) or {}
-                cur_nid_uow = str(cur_sess_uow.get("current_node_id") or "").strip()
-                realm_alive = (
-                    (not pre_curr_realm_id)
-                    or (db.get_world_node(session_id, pre_curr_realm_id) is not None)
-                )
-                if cur_nid_uow == pre_curr_nid and realm_alive:
-                    seeded_any = True
-                    for _seed_loc in pending_seed_targets:
-                        process_llm_location_update(
-                            session_id,
-                            _seed_loc,
-                            scen_key,
-                            char_name=char_name,
-                            preferred_realm_id=pre_curr_realm_id,
-                        )
 
     from mechanics.world.locations.realms import (
         _format_tiered_location_in_memory,
@@ -1101,24 +1140,29 @@ async def get_world_map_locations(session_id: int, user_id: int | None = None, r
     char_name = char_row.get("name", "") if char_row else ""
 
     if await adb(_locations_seed_needed, session_id, scen_key, current_loc, char_name):
-        async with distributed_session_lock(session_id):
-            payload = await adb(
-                _build_locations_payload,
-                session_id,
-                scen_key,
-                current_loc,
-                char_name,
-                user_id=lookup_uid,
-                actor_char=char_row,
-            )
-    else:
-        payload = await adb(
-            _build_locations_payload_readonly,
-            session_id,
-            scen_key,
-            current_loc,
-            char_name,
-            user_id=lookup_uid,
-            actor_char=char_row,
-        )
-    return payload
+        try:
+            async with distributed_session_lock(session_id):
+                fresh_sess = await adb(db.get_session, session_id)
+                if isinstance(fresh_sess, dict):
+                    scen_key = fresh_sess.get("scenario", scen_key)
+                    current_loc = fresh_sess.get("current_location") or ""
+                await adb(
+                    _seed_missing_locations_and_waypoints,
+                    session_id,
+                    scen_key,
+                    current_loc,
+                    char_name,
+                )
+        except HTTPException as exc:
+            if exc.status_code != 409:
+                raise
+            log.debug("Skipping Atlas opportunistic seed while session %s lock is busy: %s", session_id, exc.detail)
+    return await adb(
+        _build_locations_payload_readonly,
+        session_id,
+        scen_key,
+        current_loc,
+        char_name,
+        user_id=lookup_uid,
+        actor_char=char_row,
+    )

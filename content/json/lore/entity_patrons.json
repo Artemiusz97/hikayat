@@ -9,7 +9,7 @@
       "category": "bureau_vault",
       "regulated": true,
       "home_nodes": [
-        "loc_hq_containment_sector"
+        "sub_hq_cell_ocular"
       ],
       "faction_gate": "public_agency",
       "min_faction_rank": 1,
@@ -68,7 +68,7 @@
           "enabled": true,
           "hp_pct_cost": 0.08
         },
-        "summary": "Warns before ambushes/traps (-2 DC) and allows 1/scene Skill Check Reroll for 8% Max HP."
+        "summary": "Warns before ambushes/traps (-2 trap/ambush DC, -1 PER DC)."
       },
       "costs": {
         "cost_model": "permanent_lease",
@@ -162,7 +162,7 @@
       "category": "bureau_vault",
       "regulated": true,
       "home_nodes": [
-        "loc_hq_containment_sector"
+        "sub_hq_cell_hound"
       ],
       "faction_gate": "public_agency",
       "min_faction_rank": 1,
@@ -307,7 +307,8 @@
           "title": "Zwinger-Henker",
           "summary": "Beschwört haltungbrechende Schattenkiefer und Bluthund-Witterung gegen Blutzoll und Fleischopfer."
         }
-      }
+      },
+      "tithe_venue_group": "sanctuary_vault"
     },
     {
       "patron_id": "patron_iron_nail_curator",
@@ -317,7 +318,7 @@
       "category": "bureau_vault",
       "regulated": true,
       "home_nodes": [
-        "loc_hq_containment_sector"
+        "sub_hq_cell_iron_nail"
       ],
       "faction_gate": "public_agency",
       "min_faction_rank": 2,
@@ -474,7 +475,7 @@
       "category": "bureau_vault",
       "regulated": true,
       "home_nodes": [
-        "loc_hq_containment_sector"
+        "sub_hq_cell_dead_air"
       ],
       "faction_gate": "public_agency",
       "min_faction_rank": 1,
@@ -570,7 +571,7 @@
         ],
         "exhaust_on_empty": "Exhausted",
         "tithe": null,
-        "taboo_id": "never_broadcast_clear_ distress",
+        "taboo_id": "never_broadcast_clear_distress",
         "taboo_desc": "Never call mundane police dispatch during an active incursion."
       },
       "bound_gear": null,
@@ -629,9 +630,7 @@
       "category": "corporate_auction",
       "regulated": true,
       "home_nodes": [
-        "sub_auction_amphitheater",
-        "loc_pa1_vault",
-        "private_agency_1"
+        "sub_priv1_cell_mammon"
       ],
       "faction_gate": "private_agency_1",
       "min_faction_rank": 1,
@@ -766,7 +765,8 @@
           "title": "Staatsverschuldungs-Dämon",
           "summary": "Verfeuert Credits statt LP/MP für panzerbrechendes Goldschrapnell, Schilde und +25% Kopfgeld."
         }
-      }
+      },
+      "tithe_venue_group": "anywhere_non_combat"
     },
     {
       "patron_id": "patron_recoil_graft",
@@ -776,9 +776,7 @@
       "category": "corporate_auction",
       "regulated": true,
       "home_nodes": [
-        "sub_synd_pens",
-        "loc_pa2_vault",
-        "private_agency_2"
+        "sub_priv2_cell_recoil"
       ],
       "faction_gate": "private_agency_2",
       "min_faction_rank": 1,
@@ -942,8 +940,7 @@
       "category": "corporate_auction",
       "regulated": false,
       "home_nodes": [
-        "sub_synd_pens",
-        "sub_auction_amphitheater"
+        "sub_synd_pen_lye_fog"
       ],
       "faction_gate": "clandestine_faction",
       "min_faction_rank": 0,
@@ -1095,8 +1092,8 @@
       "category": "corporate_auction",
       "regulated": true,
       "home_nodes": [
-        "loc_pa1_vault",
-        "sub_auction_amphitheater"
+        "sub_priv1_cell_sarcophagus",
+        "sub_silo_cooling_pool"
       ],
       "faction_gate": "private_agency_1",
       "min_faction_rank": 1,
@@ -1245,8 +1242,7 @@
       "category": "shrine_pagoda",
       "regulated": true,
       "home_nodes": [
-        "loc_et_five_story_pagoda",
-        "loc_et_main_sanctuary"
+        "sub_et_cell_white_incense"
       ],
       "faction_gate": "monastic_order",
       "min_faction_rank": 1,
@@ -1390,7 +1386,8 @@
           "title": "Älteste Heiligtums-Kitsune",
           "summary": "Azurnes Fuchsfeuer-AoE, Tarnungsentlarvung und -2 CHA-SG gegen Weihrauchopfer und Friedensgelübde."
         }
-      }
+      },
+      "tithe_venue_group": "shrine_altar"
     },
     {
       "patron_id": "patron_severed_gale_tengu",
@@ -1400,7 +1397,7 @@
       "category": "shrine_pagoda",
       "regulated": true,
       "home_nodes": [
-        "loc_et_five_story_pagoda"
+        "sub_et_cell_tengu"
       ],
       "faction_gate": "monastic_order",
       "min_faction_rank": 1,
@@ -1544,7 +1541,8 @@
           "title": "Bergklingen-Asket",
           "summary": "Unvermeidbarer Vakuum-Iaido-Schnitt, -25% Reisezeit und 2H-Krähenfeder-Odachi unter striktem Duell-Eid."
         }
-      }
+      },
+      "tithe_venue_group": "shrine_altar"
     },
     {
       "patron_id": "patron_weeping_bronze_bell",
@@ -1554,8 +1552,7 @@
       "category": "shrine_pagoda",
       "regulated": true,
       "home_nodes": [
-        "loc_et_five_story_pagoda",
-        "loc_et_main_sanctuary"
+        "sub_et_cell_bronze_bell"
       ],
       "faction_gate": "monastic_order",
       "min_faction_rank": 1,
@@ -1690,7 +1687,8 @@
           "title": "Karmischer Märtyrer-Wächter",
           "summary": "Gruppenreinigender Heiligtumsschlag, Haltungsschockwelle und Reliktsinn für -15% Max-LP."
         }
-      }
+      },
+      "tithe_venue_group": "shrine_altar"
     },
     {
       "patron_id": "patron_13th_step_mirror_double",
@@ -1700,8 +1698,7 @@
       "category": "campus_mystery",
       "regulated": false,
       "home_nodes": [
-        "school_mystery_mirror_washroom",
-        "sub_uc_black_font"
+        "sub_mirror_washroom"
       ],
       "school_mystery_clue_min": 2,
       "codex_id": "folk_ungaikyo",
@@ -1859,8 +1856,7 @@
       "category": "campus_mystery",
       "regulated": false,
       "home_nodes": [
-        "school_mystery_clocktower",
-        "sub_uc_black_font"
+        "sub_clock_tower_gears"
       ],
       "school_mystery_clue_min": 2,
       "element": "electric",
@@ -2002,9 +1998,8 @@
       "category": "campus_mystery",
       "regulated": false,
       "home_nodes": [
-        "school_mystery_storage_3b",
-        "sub_cult_cells",
-        "wild_boss_surrender"
+        "sub_old_storage_3b",
+        "sub_hosp_isolation_cell_1309"
       ],
       "school_mystery_clue_min": 2,
       "wild_surrender_eligible": true,
@@ -2161,9 +2156,8 @@
       "category": "wild_cult",
       "regulated": false,
       "home_nodes": [
-        "sub_cult_cells",
-        "sub_uc_black_font",
-        "deaths_door_whisper"
+        "sub_cult_cell_choir",
+        "sub_uc_black_font"
       ],
       "deaths_door_eligible": true,
       "wild_surrender_eligible": true,
@@ -2305,7 +2299,8 @@
           "title": "Abgrundschwarm-Gefäß",
           "summary": "Kognitohazard-AoE-Hymne und automatische Dialogfallen-Erkennung als Preis einer Abgrund-Symbiose."
         }
-      }
+      },
+      "tithe_venue_group": "sanctuary_vault"
     },
     {
       "patron_id": "patron_fever_dream_muse",
@@ -2315,9 +2310,7 @@
       "category": "nsfw_desire",
       "regulated": false,
       "home_nodes": [
-        "sub_auction_amphitheater",
-        "sub_cult_cells",
-        "deaths_door_whisper"
+        "sub_cult_cell_fever_muse"
       ],
       "auction_eligible": true,
       "auction_buy_in": 340,
@@ -2465,7 +2458,8 @@
           "title": "Samt-Pheromon-Sukkubus",
           "summary": "Vitalitätsraubendes Entrückungs-Miasma und -2 Verführungs-CHA-SG gegen regelmäßigen Intim-/Luxustribut."
         }
-      }
+      },
+      "tithe_venue_group": "bathhouse_private"
     },
     {
       "patron_id": "patron_silk_shackle_sovereign",
@@ -2475,8 +2469,7 @@
       "category": "nsfw_desire",
       "regulated": false,
       "home_nodes": [
-        "sub_auction_amphitheater",
-        "sub_synd_pens"
+        "sub_synd_pen_silk_shackle"
       ],
       "auction_eligible": true,
       "auction_buy_in": 360,
@@ -2628,8 +2621,7 @@
       "category": "nsfw_desire",
       "regulated": false,
       "home_nodes": [
-        "loc_et_five_story_pagoda",
-        "sub_auction_amphitheater"
+        "sub_et_cell_onsen_siren"
       ],
       "auction_eligible": true,
       "auction_buy_in": 300,
@@ -2777,7 +2769,8 @@
           "title": "Obsessions- & Gezeiten-Nymphe",
           "summary": "Dampfender Gezeiten-AoE samt Gefährtenheilung und Wunschgespür gegen regelmäßige Bade-/Privatkommunion."
         }
-      }
+      },
+      "tithe_venue_group": "bathhouse_private"
     }
   ],
   "folklore_patrons": {
@@ -2883,7 +2876,11 @@
           "title": "Ahnen-Großgeist-Wächter",
           "summary": "Malaiischer Saka-Schutzgeist mit wuchtigen Schlägen und Leibwächter-Schild gegen Reisopfer."
         }
-      }
+      },
+      "home_nodes": [
+        "sub_priv2_cell_hantu_raya"
+      ],
+      "tithe_venue_group": "shrine_altar"
     },
     "folk_toyol": {
       "patron_id": "folk_patron_toyol",
@@ -2994,7 +2991,11 @@
           "title": "Grünhäutiger Diebesgeist",
           "summary": "Stiehlt Extra-Credits, öffnet Schlösser lautlos und verlangsamt Feinde gegen Milch, Murmeln und -1 CHA."
         }
-      }
+      },
+      "home_nodes": [
+        "sub_priv2_cell_toyol"
+      ],
+      "tithe_venue_group": "sanctuary_vault"
     },
     "folk_pontianak": {
       "patron_id": "folk_patron_pontianak",
@@ -3097,7 +3098,11 @@
           "title": "Versiegelter Frangipani-Wiedergänger",
           "summary": "Per Nackennagel versiegelter Nachtgeist für Schattensprung-Schreie und Nacht-Tarnung."
         }
-      }
+      },
+      "home_nodes": [
+        "sub_cult_cell_pontianak"
+      ],
+      "tithe_venue_group": "shrine_altar"
     },
     "folk_yuki_onna": {
       "patron_id": "folk_patron_yuki_onna",
@@ -3188,7 +3193,10 @@
           "title": "Schneesturm-Braut",
           "summary": "Lautloser Blizzard-Atem-AoE und gedämpfte Schritte unter striktem Schweigegelübde."
         }
-      }
+      },
+      "home_nodes": [
+        "sub_et_cell_yuki_onna"
+      ]
     },
     "folk_brass_vessel": {
       "patron_id": "folk_patron_smokeless_djinn",
@@ -3286,7 +3294,10 @@
           "title": "Messingversiegelter Dschinn",
           "summary": "Verheerende Rauchlose-Feuer-Edikte und Verhandlungsgeschick gegen absolute Versprechenstreue."
         }
-      }
+      },
+      "home_nodes": [
+        "sub_priv1_cell_djinn"
+      ]
     },
     "folk_leshy": {
       "patron_id": "folk_patron_leshy",
@@ -3389,7 +3400,11 @@
           "title": "Herr der Gewundenen Wurzeln",
           "summary": "Wurzelschlingen-AoE und Pfadfinden gegen gesalzenes Brot als Tribut."
         }
-      }
+      },
+      "home_nodes": [
+        "sub_et_cell_leshy"
+      ],
+      "tithe_venue_group": "shrine_altar"
     },
     "folk_huli_jing": {
       "patron_id": "folk_patron_huli_jing",
@@ -3482,7 +3497,10 @@
           "title": "Tausendjährige Tintenfuchsin",
           "summary": "Vitalitätsraubende Sternenperle und -2 Okkult-INT-SG gegen geteilte Lebenskraft."
         }
-      }
+      },
+      "home_nodes": [
+        "sub_et_cell_huli_jing"
+      ]
     },
     "folk_huapi": {
       "patron_id": "folk_patron_huapi",
@@ -3679,7 +3697,11 @@
           "title": "Feenvolk-Muse & Glamour-Patronin",
           "summary": "Kritischer Feen-Glamour und Beredsamkeit im Tausch gegen Max-LP und süßen Rahm."
         }
-      }
+      },
+      "home_nodes": [
+        "sub_cult_cell_leanan"
+      ],
+      "tithe_venue_group": "shrine_altar"
     },
     "folk_dullahan": {
       "patron_id": "folk_patron_dullahan",
@@ -3771,7 +3793,10 @@
           "title": "Kopfloser Todesrufer",
           "summary": "Hinrichtungs-Peitschenhieb und müheloses Torbrechen (-3 SG) gegen hohen Blutzoll."
         }
-      }
+      },
+      "home_nodes": [
+        "sub_hq_cell_dullahan"
+      ]
     }
   },
   "procedural_skill_templates": {

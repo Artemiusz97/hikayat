@@ -25,10 +25,11 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
   const [campaignEndGoalsVeiled, setCampaignEndGoalsVeiled] = useState(false);
   const [prologueHorizonText, setPrologueHorizonText] = useState('');
   const [noticeBoardLabel, setNoticeBoardLabel] = useState('Bounty Board');
+  const [noticeBoardEmoji, setNoticeBoardEmoji] = useState('📋');
+  const [hasBountyBoard, setHasBountyBoard] = useState(false);
   const [playerProfile, setPlayerProfile] = useState(null);
   const [encyclopedia, setEncyclopedia] = useState(null);
   const [bestiary, setBestiary] = useState(null);
-  const [archiveMode, setArchiveModeState] = useState('session');
   const [includeAllGenres, setIncludeAllGenresState] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -41,7 +42,6 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
   const bestiarySeqRef = useRef(0);
   const encSeqRef = useRef(0);
   const abortRef = useRef(null);
-  const archiveModeRef = useRef('session');
   const includeAllGenresRef = useRef(false);
   const activeSessionIdRef = useRef(sessionId);
   activeSessionIdRef.current = sessionId;
@@ -69,15 +69,15 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
     setCampaignEndGoalsVeiled(false);
     setPrologueHorizonText('');
     setNoticeBoardLabel('Bounty Board');
+    setNoticeBoardEmoji('📋');
+    setHasBountyBoard(false);
     setPlayerProfile(null);
     setEncyclopedia(null);
     setBestiary(null);
-    archiveModeRef.current = 'session';
     includeAllGenresRef.current = false;
     fetchSeqRef.current += 1;
     bestiarySeqRef.current += 1;
     encSeqRef.current += 1;
-    setArchiveModeState('session');
     setIncludeAllGenresState(false);
     setError(null);
   }, []);
@@ -107,7 +107,6 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
       setError(null);
 
       const reqOpts = { signal: controller.signal };
-      const curMode = archiveModeRef.current || 'session';
       const curAllGenres = Boolean(includeAllGenresRef.current);
       const requests = [
         apiCall(`/api/contacts/${sessionId}?user_id=${user.user_id}`, reqOpts),
@@ -115,14 +114,14 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
         apiCall(`/api/lorebook/${sessionId}?user_id=${user.user_id}`, reqOpts),
         apiCall(`/api/quests/${sessionId}?user_id=${user.user_id}`, reqOpts),
         apiCall(
-          `/api/codex/bestiary?session_id=${sessionId}&user_id=${user.user_id}&lang=${encodeURIComponent(activeUiLang)}&archive_mode=${encodeURIComponent(curMode)}&include_all_genres=${curAllGenres ? 'true' : 'false'}`,
+          `/api/codex/bestiary?session_id=${sessionId}&user_id=${user.user_id}&lang=${encodeURIComponent(activeUiLang)}&archive_mode=session&include_all_genres=${curAllGenres ? 'true' : 'false'}`,
           reqOpts
         ),
       ];
       if (isAnomalousScenario) {
         requests.push(
           apiCall(
-            `/api/codex/encyclopedia?session_id=${sessionId}&user_id=${user.user_id}&lang=${encodeURIComponent(activeUiLang)}&archive_mode=${encodeURIComponent(curMode)}`,
+            `/api/codex/encyclopedia?session_id=${sessionId}&user_id=${user.user_id}&lang=${encodeURIComponent(activeUiLang)}&archive_mode=session`,
             reqOpts
           )
         );
@@ -175,6 +174,12 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
         setPrologueHorizonText(qData.prologue_horizon_text || '');
         if (qData.notice_board_label) {
           setNoticeBoardLabel(qData.notice_board_label);
+        }
+        if (qData.notice_board_emoji) {
+          setNoticeBoardEmoji(qData.notice_board_emoji);
+        }
+        if ('has_bounty_board' in qData) {
+          setHasBountyBoard(Boolean(qData.has_bounty_board));
         }
         if (qData.player_profile) {
           setPlayerProfile(qData.player_profile);
@@ -268,6 +273,8 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
     if ('campaign_end_goals_veiled' in data) setCampaignEndGoalsVeiled(Boolean(data.campaign_end_goals_veiled));
     if ('prologue_horizon_text' in data) setPrologueHorizonText(data.prologue_horizon_text || '');
     if (data.notice_board_label) setNoticeBoardLabel(data.notice_board_label);
+    if (data.notice_board_emoji) setNoticeBoardEmoji(data.notice_board_emoji);
+    if ('has_bounty_board' in data) setHasBountyBoard(Boolean(data.has_bounty_board));
     if (data.player_profile) setPlayerProfile(data.player_profile);
   };
 
@@ -288,19 +295,16 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
     return data;
   };
 
-  const refreshBestiary = useCallback(async (modeOverride = null, allGenresOverride = null) => {
+  const refreshBestiary = useCallback(async (allGenresOverride = null) => {
     if (!isValidSessionId(sessionId) || !user?.user_id) return null;
     const reqSid = String(sessionId);
     const seq = ++bestiarySeqRef.current;
-    const effMode = modeOverride === 'account' || modeOverride === 'session'
-      ? modeOverride
-      : (archiveModeRef.current || 'session');
     const effAllGenres = typeof allGenresOverride === 'boolean'
       ? allGenresOverride
       : Boolean(includeAllGenresRef.current);
     try {
       const data = await apiCall(
-        `/api/codex/bestiary?session_id=${sessionId}&user_id=${user.user_id}&lang=${encodeURIComponent(activeUiLang)}&archive_mode=${encodeURIComponent(effMode)}&include_all_genres=${effAllGenres ? 'true' : 'false'}`
+        `/api/codex/bestiary?session_id=${sessionId}&user_id=${user.user_id}&lang=${encodeURIComponent(activeUiLang)}&archive_mode=session&include_all_genres=${effAllGenres ? 'true' : 'false'}`
       );
       if (String(activeSessionIdRef.current ?? '') === reqSid && bestiarySeqRef.current === seq && data) {
         setBestiary(data);
@@ -311,16 +315,13 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
     }
   }, [sessionId, user?.user_id, activeUiLang]);
 
-  const refreshEncyclopediaIfActive = useCallback(async (modeOverride = null) => {
+  const refreshEncyclopediaIfActive = useCallback(async () => {
     if (!isAnomalousScenario || !isValidSessionId(sessionId) || !user?.user_id) return;
     const reqSid = String(sessionId);
     const seq = ++encSeqRef.current;
-    const effMode = modeOverride === 'account' || modeOverride === 'session'
-      ? modeOverride
-      : (archiveModeRef.current || 'session');
     try {
       const encData = await apiCall(
-        `/api/codex/encyclopedia?session_id=${sessionId}&user_id=${user.user_id}&lang=${encodeURIComponent(activeUiLang)}&archive_mode=${encodeURIComponent(effMode)}`
+        `/api/codex/encyclopedia?session_id=${sessionId}&user_id=${user.user_id}&lang=${encodeURIComponent(activeUiLang)}&archive_mode=session`
       );
       if (String(activeSessionIdRef.current ?? '') === reqSid && encSeqRef.current === seq && encData) {
         setEncyclopedia(encData);
@@ -330,21 +331,11 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
     }
   }, [isAnomalousScenario, sessionId, user?.user_id, activeUiLang]);
 
-  const setArchiveMode = useCallback((nextMode) => {
-    const normalized = nextMode === 'account' ? 'account' : 'session';
-    archiveModeRef.current = normalized;
-    setArchiveModeState(normalized);
-    refreshBestiary(normalized, includeAllGenresRef.current);
-    if (isAnomalousScenario) {
-      refreshEncyclopediaIfActive(normalized);
-    }
-  }, [refreshBestiary, refreshEncyclopediaIfActive, isAnomalousScenario]);
-
   const setIncludeAllGenres = useCallback((nextAll) => {
     const flag = Boolean(nextAll);
     includeAllGenresRef.current = flag;
     setIncludeAllGenresState(flag);
-    refreshBestiary(archiveModeRef.current, flag);
+    refreshBestiary(flag);
   }, [refreshBestiary]);
 
   const deduceClues = async (clueAId, clueBId = null) => {
@@ -484,11 +475,11 @@ export const useCodex = (sessionId, user, session = null, onSessionRefresh = nul
     campaignEndGoalsVeiled,
     prologueHorizonText,
     noticeBoardLabel,
+    noticeBoardEmoji,
+    hasBountyBoard,
     playerProfile,
     encyclopedia,
     bestiary,
-    archiveMode,
-    setArchiveMode,
     includeAllGenres,
     setIncludeAllGenres,
     refreshBestiary,

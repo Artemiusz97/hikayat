@@ -341,7 +341,9 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
             holding_display = holding
             if _eq_wpn and str(holding or "").strip().lower() in ("", "none", "empty hands", "dropped / empty hands"):
                 holding_display = f"{holding or 'Empty hands'} ({_eq_wpn} holstered/set aside)"
-            actor_line = f"  * {name}: [Posture: {posture}] [Clothing: {cloth_summary}] [Hands: {holding_display}]"
+            _act_disp_i = str(data.get("current_action") or "").strip()
+            _act_tag_i = f" [Action: {_act_disp_i}]" if _act_disp_i else ""
+            actor_line = f"  * {name}: [Posture: {posture}]{_act_tag_i} [Clothing: {cloth_summary}] [Hands: {holding_display}]"
             comp = data.get("composure")
             if comp and comp != COMPOSURE_COMPOSED:
                 actor_line += f" [Composure: {comp}]"
@@ -383,6 +385,19 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
                         meter_parts.append(f"{a_name}: {m_pct}% ({m_st})")
             if meter_parts:
                 lines.append(f"- Active Intimate Act: {last_act.upper()} | Excitement Meters: {' | '.join(meter_parts)}")
+            from mechanics.intimacy.intimate_excitement import (
+                describe_partner_arousal_qualitative as _desc_ar_q,
+                get_partner_aroused_stack_count as _get_ar_cnt,
+            )
+            _arousal_cues = []
+            for a_name, a_val in exc_actors.items():
+                if not isinstance(a_val, dict) or a_name.strip().lower() in human_player_names:
+                    continue
+                _cue_txt = _desc_ar_q(_get_ar_cnt(a_val), int(a_val.get("put_off_turns", 0) or 0))
+                if _cue_txt:
+                    _arousal_cues.append(f"{a_name}: {_cue_txt}")
+            if _arousal_cues:
+                lines.append(f"- Partner Arousal Readiness: {' | '.join(_arousal_cues)}")
         lines.append(
             "- CONTINUITY DIRECTIVE: Strictly respect clothing removal states, worn undergarments, "
             "and each actor's exact current posture (e.g. kneeling, seated, standing, lying down), facing, and active intimate act directionality "
@@ -392,7 +407,7 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
             "MICRO-SPATIAL TRANSITIONS: Never teleport characters between giving/receiving roles or opposite positions; if switching acts or roles (e.g. giving oral -> receiving oral, or oral -> intercourse), narrate the full physical repositioning step-by-step first. "
             "In `next_choices`, align every option with current postures, clothing states (explicitly mentioning pulling down/aside still-worn blocking garments), "
             "explicit transition verbs for any role/position switch, "
-            "and the characters' current Excitement Meter percentages (only offer climax/finishing choices when a character's meter is high >= 70%, "
+            "and the characters' current Excitement Meter percentages (only offer climax/finishing choices when a character's meter is high >= 85%, "
             "and allow natural transitions between acts/positions plus 1 natural pause/disengage option). "
             "If your prose loosens, pulls aside, puts back on, or removes any garment or accessory (outerwear, top, bottom, under_top, under_bottom, gloves, footwear, head, face) not already matching its state above, emit an @@META line: cloth: <Actor Name> | <slot>=<worn|disheveled|displaced|removed>. "
             "If your prose shifts any character's posture or physical position (e.g., kneeling between thighs, lying on back, straddling lap, on hands and knees, leaning over, seated upright), emit an @@META line: pose: <Actor Name> | <concise posture>. "
@@ -606,13 +621,27 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
                                     if not _lbl:
                                         continue
                                     if _cat == "act_pref":
+                                        from mechanics.intimacy.preferences import normalize_intimate_preferences, resolve_preference_id
+                                        _np_bp = normalize_intimate_preferences(c_appr if isinstance(c_appr, dict) else {})
+                                        _cid_dr = resolve_preference_id(_lbl)
                                         _raw_likes = str((c_appr.get("act_likes") if isinstance(c_appr, dict) else "") or "").lower()
                                         _raw_dislikes = str((c_appr.get("act_dislikes") if isinstance(c_appr, dict) else "") or "").lower()
                                         _lbl_low = _lbl.lower()
-                                        _tgt = "act_dislikes" if (_lbl_low in _raw_dislikes and _lbl_low not in _raw_likes) else "act_likes"
+                                        if _cid_dr and _cid_dr in (_np_bp.get("dislikes") or []):
+                                            from mechanics.intimacy.preferences import INTIMATE_PREFERENCE_CATALOG as _IPC_BP
+                                            _sp_bp = _IPC_BP.get(_cid_dr)
+                                            _tgt = "turn_offs" if (_sp_bp and _sp_bp.domain == "dealbreakers") else "act_dislikes"
+                                        elif _cid_dr and _cid_dr in (_np_bp.get("likes") or []):
+                                            _tgt = "act_likes"
+                                        else:
+                                            _tgt = "act_dislikes" if (_lbl_low in _raw_dislikes and _lbl_low not in _raw_likes) else "act_likes"
                                         discovered_intimate_bp.setdefault(_tgt, [])
                                         if isinstance(discovered_intimate_bp[_tgt], list):
                                             discovered_intimate_bp[_tgt].append(_lbl)
+                                    elif _cat == "turn_off":
+                                        discovered_intimate_bp.setdefault("turn_offs", [])
+                                        if isinstance(discovered_intimate_bp["turn_offs"], list):
+                                            discovered_intimate_bp["turn_offs"].append(_lbl)
                                     elif _cat in _cat_map:
                                         _tk = _cat_map[_cat]
                                         discovered_intimate_bp.setdefault(_tk, [])
@@ -814,7 +843,9 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
             rel_pos = data.get("relative_position")
             tether = data.get("tether")
             
-            line_str = f"  * {name}: [Stance: {stance}] [Posture: {posture}] [Wielding: {holding}]"
+            _act_disp_c = str(data.get("current_action") or "").strip()
+            _act_tag_c = f" [Action: {_act_disp_c}]" if _act_disp_c else ""
+            line_str = f"  * {name}: [Stance: {stance}] [Posture: {posture}]{_act_tag_c} [Wielding: {holding}]"
             if rel_pos:
                 line_str += f" [Pos: {rel_pos}]"
             if tether:
@@ -897,7 +928,9 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
             holding_display = holding
             if _eq_wpn and str(holding or "").strip().lower() in ("", "none", "empty hands", "dropped / empty hands"):
                 holding_display = f"{holding or 'Empty hands'} ({_eq_wpn} holstered/set aside)"
-            line_str = f"  * {name}: [Posture: {posture}] [Holding: {holding_display}]"
+            _act_disp_pb = str(data.get("current_action") or "").strip()
+            _act_tag_pb = f" [Action: {_act_disp_pb}]" if _act_disp_pb else ""
+            line_str = f"  * {name}: [Posture: {posture}]{_act_tag_pb} [Holding: {holding_display}]"
             has_special_head = bool(head and str(head).strip().lower() not in ("none", "") and normalize_garment_state(str(head)) != STATE_NONE)
             has_special_face = bool(face and str(face).strip().lower() not in ("none", "") and normalize_garment_state(str(face)) != STATE_NONE)
             has_special_gloves = bool(gloves and str(gloves).strip().lower() not in ("none", "") and normalize_garment_state(str(gloves)) != STATE_NONE)
@@ -945,10 +978,10 @@ def build_physical_prompt_block(session: dict, party: list, is_combat: bool = Fa
             lines.append(f"- Ongoing Physical Contact: {intimate_contact}")
 
         lines.append(
-            "- CONTINUITY DIRECTIVE: Maintain physical consistency with these postures and held items. "
+            "- CONTINUITY DIRECTIVE: Maintain physical consistency with these postures, actions, and held items. "
             "Items, food, or props held by or associated with NPCs belong strictly to that NPC and NEVER transfer to the player's possession without an explicit narrative handoff/exchange. "
             "In `next_choices`, NEVER generate choices offering or sharing items the player does not carry in their inventory. "
-            "If an actor moves, stands, holsters/draws a weapon, or puts down an object, emit updated `pose:` in `@@META`. "
+            "If an actor moves, stands, holsters/draws a weapon, or puts down an object, emit updated `pose:` in `@@META` (optionally with `action=<concise action>`). "
             "If an actor removes or puts back on gloves, headwear, facewear, outerwear, or footwear, emit `cloth: <Actor Name> | <gloves|head|face|outerwear|footwear>=<removed|worn>` in `@@META`. "
             "Do NOT reference removed gloves/gear or holstered weapons as actively worn or in-hand."
         )

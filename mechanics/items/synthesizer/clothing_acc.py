@@ -147,14 +147,15 @@ def synthesize_clothing(
     comp_dict = copy.deepcopy(dict(components)) if isinstance(components, Mapping) else {}
     comp_ov = extract_component_overrides(comp_dict)
 
-    mods = dict(base_data.get("social_modifiers") or {})
+    mods = {
+        k: v
+        for k, v in (base_data.get("social_modifiers") or {}).items()
+        if str(k).lower() not in ("str", "str_", "per", "per_", "end", "end_", "cha", "int", "int_", "agi", "luk", "luck")
+    }
     if q_tier == "masterwork":
         mods["eva"] = int(mods.get("eva", 0)) + 2
     elif q_tier == "fine":
         mods["eva"] = int(mods.get("eva", 0)) + 1
-    for s_k in ("cha", "per"):
-        if s_k in mods:
-            mods[s_k] = max(-1, min(1, int(mods[s_k])))
 
     genre_names = aff_data.get("archetype_names", {}).get(chosen_arch)
     pattern = str(_rng.choice(genre_names)) if genre_names else chosen_arch.replace("_", " ").title()
@@ -468,12 +469,10 @@ def synthesize_accessory(
         if k in ("slot", "tags", "type_dt", "base_dt", "unique_equip") or isinstance(v, bool):
             continue
         raw_key = k[5:] if k.startswith("base_") else k
-        if raw_key in ("int", "luck", "luk", "str", "end", "agi"):
+        if raw_key in ("str", "str_", "per", "per_", "end", "end_", "cha", "int", "int_", "agi", "luk", "luck"):
             continue
         if isinstance(v, (int, float)):
-            if raw_key in ("cha", "per"):
-                stat_mods[raw_key] = max(-1, min(1, int(round(v))))
-            elif isinstance(v, float):
+            if isinstance(v, float):
                 stat_mods[raw_key] = round(v * q_mult, 2)
             else:
                 stat_mods[raw_key] = int(round(v * q_mult))

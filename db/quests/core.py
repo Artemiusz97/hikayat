@@ -1116,6 +1116,30 @@ def update_quest_anomaly_blueprint(
         return cur.rowcount > 0
 
 
+def delete_quest_waypoints(session_id: int, quest_id: str | None = None, *, quest_id_prefix: str = "") -> int:
+    """Delete quest_waypoints rows for a specific quest or quest_id prefix in `session_id`."""
+    if not session_id or (not quest_id and not quest_id_prefix):
+        return 0
+    with get_conn() as conn:
+        if quest_id:
+            cur = conn.execute(
+                "DELETE FROM quest_waypoints WHERE session_id = ? AND quest_id = ?",
+                (int(session_id), str(quest_id)),
+            )
+        else:
+            escaped_prefix = (
+                str(quest_id_prefix)
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_")
+            )
+            cur = conn.execute(
+                "DELETE FROM quest_waypoints WHERE session_id = ? AND quest_id LIKE ? ESCAPE '\\'",
+                (int(session_id), f"{escaped_prefix}%"),
+            )
+        return int(cur.rowcount or 0)
+
+
 def get_active_quest_sub_objectives(session_id: int) -> list[list[dict[str, Any]]]:
     """Return parsed sub-objective lists for all Active quests in `session_id`."""
     if not session_id:

@@ -95,26 +95,30 @@ def create_character(user_id: int, name: str, char_class: str = "Adventurer", cl
         if int(char_count or 0) >= MAX_CHARACTERS_PER_USER:
             raise ValueError(f"Character creation limit reached (maximum {MAX_CHARACTERS_PER_USER} characters allowed per user).")
         conn.execute("UPDATE characters SET is_active=0 WHERE user_id=?", (user_id,))
+        initial_skill_prog_json = json.dumps({"legacy_aether_reattuned": True}) if is_anom else "{}"
         cur = conn.execute(
             """INSERT INTO characters
                (user_id, is_active, name, char_class, class_description, gender, scenario, race, race_description, str_, per_, end_, cha, int_, agi, luk,
                 hp, max_hp, temp_hp, mp, max_mp, level, xp, pending_stat_points, gold, status_effects,
                 skill_progress, active_session_id, appearance_json, attribute, combat_archetype, ability_medium, created_at)
-               VALUES (?,1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,1,0,?,?,'[]','{}',NULL,?,?,?,?,?)""",
+               VALUES (?,1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,1,0,?,?,'[]',?,NULL,?,?,?,?,?)""",
             (user_id, name, char_class, class_description, gender, scenario, norm_race, race_description,
              stats["STR"], stats["PER"], stats["END"], stats["CHA"], stats["INT"], stats["AGI"], stats["LUK"],
-             hp, hp, mp, mp, pending_stat_points, gold, app_json, attr_val, arch_val, med_val, time.time()),
+             hp, hp, mp, mp, pending_stat_points, gold, initial_skill_prog_json, app_json, attr_val, arch_val, med_val, time.time()),
         )
         char_id = cur.lastrowid
         if resolved_innate_spells is not None:
+            initial_skill_prog: dict[str, Any] = {
+                "innate_spells": resolved_innate_spells,
+                "equipped_granted_spells": [],
+                "empowered_granted_spells": [],
+            }
+            if is_anom:
+                initial_skill_prog["legacy_aether_reattuned"] = True
             db.call_with_supported_kwargs(
                 db.set_skill_progress,
                 user_id,
-                {
-                    "innate_spells": resolved_innate_spells,
-                    "equipped_granted_spells": [],
-                    "empowered_granted_spells": [],
-                },
+                initial_skill_prog,
                 character_id=char_id,
             )
             db.call_with_supported_kwargs(
@@ -272,6 +276,8 @@ def apply_adventure_loadout(
             progress["innate_spells"] = list(innate_spells)
             progress["equipped_granted_spells"] = []
             progress["empowered_granted_spells"] = []
+            if attribute is not None and str(attribute).strip():
+                progress["legacy_aether_reattuned"] = True
             db.set_skill_progress(user_id, progress, char=fresh_char, character_id=char_id, session_id=session_id)
             db.set_learned_spells(user_id, list(innate_spells), char=fresh_char, character_id=char_id, session_id=session_id)
 
@@ -1300,14 +1306,11 @@ def apply_hp_mp_delta(
         and new_gold == char.get("gold", 0)
     ):
         return dict(char)
-    if character_id or session_id is not None:
-        with get_conn() as conn:
-            conn.execute(
-                "UPDATE characters SET hp=?, temp_hp=?, mp=?, gold=? WHERE id=?",
-                (new_hp, new_temp_hp, new_mp, new_gold, int(char["id"])),
-            )
-            return {**char, "hp": new_hp, "temp_hp": new_temp_hp, "mp": new_mp, "gold": new_gold}
-    db.update_character_fields(user_id, hp=new_hp, temp_hp=new_temp_hp, mp=new_mp, gold=new_gold)
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE characters SET hp=?, temp_hp=?, mp=?, gold=? WHERE id=?",
+            (new_hp, new_temp_hp, new_mp, new_gold, int(char["id"])),
+        )
     return {**char, "hp": new_hp, "temp_hp": new_temp_hp, "mp": new_mp, "gold": new_gold}
 
 def apply_turn_regen(
@@ -1498,53 +1501,82 @@ def bump_stat(
     is computed live from STR so nothing to store there). Clamps to
     cd.MAX_STAT_VALUE unless `allow_apex=True` (reserved for sanctioned Tier-11
     ascension via spend_stat_point), and never demotes an existing Apex 11."""
-    char = (get_character_by_id(character_id) if character_id else None) or db.get_character(user_id, session_id=session_id)
-    if not char:
-        return
-    target_cid = char["id"]
-    col = STAT_COLUMN[stat]
-    char_level = max(1, int(char.get("level") or 1))
-    base_stats = char.get("_base_stats") or {}
-    base_val = int(base_stats.get(stat, char[col]))
-    max_cap = cd.APEX_STAT_VALUE if allow_apex else cd.MAX_STAT_VALUE
-    if amount >= 0 and base_val >= max_cap:
-        return
-    new_value = min(max_cap, base_val + amount)
-    if new_value == base_val:
-        return
-    db.update_character_fields(user_id, session_id=session_id, character_id=target_cid, **{col: new_value})
+    with UnitOfWork():
+        char = (get_character_by_id(character_id) if character_id else None) or db.get_character(user_id, session_id=session_id)
+        if not char:
+            return
+        target_cid = char["id"]
+        col = STAT_COLUMN[stat]
+        char_level = max(1, int(char.get("level") or 1))
+        base_stats = char.get("_base_stats") or {}
+        base_val = int(base_stats.get(stat, char[col]))
+        max_cap = cd.APEX_STAT_VALUE if allow_apex else cd.MAX_STAT_VALUE
+        if amount >= 0 and base_val >= max_cap:
+            return
+        new_value = min(max_cap, base_val + amount)
+        if new_value == base_val:
+            return
 
-    if stat in ("END", "INT"):
-        base_end = new_value if stat == "END" else int(base_stats.get("END", char.get("end_", 1)) or 1)
-        base_int = new_value if stat == "INT" else int(base_stats.get("INT", char.get("int_", 1)) or 1)
-        old_max_mp = int(char.get("_base_max_mp") if char.get("_base_max_mp") is not None else (char.get("max_mp") or 0))
-        new_max_mp = cd.derive_mp(base_end, base_int, char_level)
-        mp_gain = new_max_mp - old_max_mp
-        cur_mp = int(char.get("mp") if char.get("mp") is not None else new_max_mp)
-        new_mp = max(0, min(new_max_mp, cur_mp + mp_gain))
-        if stat == "END":
-            old_base_max_hp = int(char.get("_base_max_hp") or char["max_hp"])
-            new_base_max_hp = cd.derive_hp(new_value, char_level)
-            hp_gain = new_base_max_hp - old_base_max_hp
-            eff_char = get_character_by_id(target_cid) or db.get_character(user_id, session_id=session_id)
-            eff_cap_hp = int(eff_char["max_hp"]) if eff_char else new_base_max_hp
-            db.update_character_fields(
-                user_id,
-                session_id=session_id,
-                character_id=target_cid,
-                max_hp=new_base_max_hp,
-                max_mp=new_max_mp,
-                hp=min(eff_cap_hp, max(0, char["hp"] + hp_gain)),
-                mp=new_mp,
-            )
+        if stat in ("END", "INT"):
+            base_end = new_value if stat == "END" else int(base_stats.get("END", char.get("end_", 1)) or 1)
+            base_int = new_value if stat == "INT" else int(base_stats.get("INT", char.get("int_", 1)) or 1)
+            old_max_mp = int(char.get("_base_max_mp") if char.get("_base_max_mp") is not None else (char.get("max_mp") or 0))
+            new_max_mp = cd.derive_mp(base_end, base_int, char_level)
+            mp_gain = new_max_mp - old_max_mp
+            cur_mp = int(char.get("mp") if char.get("mp") is not None else new_max_mp)
+            new_mp = max(0, min(new_max_mp, cur_mp + mp_gain))
+            if stat == "END":
+                old_base_max_hp = int(char.get("_base_max_hp") or char["max_hp"])
+                new_base_max_hp = cd.derive_hp(new_value, char_level)
+                hp_gain = new_base_max_hp - old_base_max_hp
+                new_hp = min(new_base_max_hp, max(0, int(char["hp"]) + hp_gain))
+                db.update_character_fields(
+                    user_id,
+                    session_id=session_id,
+                    character_id=target_cid,
+                    **{col: new_value},
+                    max_hp=new_base_max_hp,
+                    max_mp=new_max_mp,
+                    hp=new_hp,
+                    mp=new_mp,
+                )
+                eff_char = get_character_by_id(target_cid) or db.get_character(user_id, session_id=session_id)
+                if eff_char:
+                    clamps: dict[str, int] = {}
+                    eff_cap_hp = int(eff_char.get("max_hp") if eff_char.get("max_hp") is not None else new_base_max_hp)
+                    eff_cap_mp = int(eff_char.get("max_mp") if eff_char.get("max_mp") is not None else new_max_mp)
+                    if new_hp > eff_cap_hp:
+                        clamps["hp"] = eff_cap_hp
+                    if new_mp > eff_cap_mp:
+                        clamps["mp"] = eff_cap_mp
+                    if clamps:
+                        db.update_character_fields(
+                            user_id,
+                            session_id=session_id,
+                            character_id=target_cid,
+                            **clamps,
+                        )
+            else:
+                db.update_character_fields(
+                    user_id,
+                    session_id=session_id,
+                    character_id=target_cid,
+                    **{col: new_value},
+                    max_mp=new_max_mp,
+                    mp=new_mp,
+                )
+                eff_char = get_character_by_id(target_cid) or db.get_character(user_id, session_id=session_id)
+                if eff_char:
+                    eff_cap_mp = int(eff_char.get("max_mp") if eff_char.get("max_mp") is not None else new_max_mp)
+                    if new_mp > eff_cap_mp:
+                        db.update_character_fields(
+                            user_id,
+                            session_id=session_id,
+                            character_id=target_cid,
+                            mp=eff_cap_mp,
+                        )
         else:
-            db.update_character_fields(
-                user_id,
-                session_id=session_id,
-                character_id=target_cid,
-                max_mp=new_max_mp,
-                mp=new_mp,
-            )
+            db.update_character_fields(user_id, session_id=session_id, character_id=target_cid, **{col: new_value})
 
 def spend_stat_point(
     user_id: int,
@@ -2148,32 +2180,34 @@ def set_character_3axis(
     attr_val = str(attribute).strip().lower() if attribute else None
     arch_val = str(combat_archetype).strip().lower() if combat_archetype else None
     med_val = str(ability_medium).strip().lower() if ability_medium else None
-    with get_conn() as conn:
+    with UnitOfWork() as conn:
         conn.execute(
             """UPDATE characters
                SET attribute = ?, combat_archetype = ?, ability_medium = ?
                WHERE id = ?""",
             (attr_val, arch_val, med_val, char["id"]),
         )
-    if attr_val and arch_val and med_val:
-        try:
-            from mechanics.magic.spells.awakened_kits import build_awakened_kit_ids
-            from mechanics.items.anomalous_gear import sync_equipped_anomalous_spells
-            refreshed = get_character_by_id(char["id"]) or get_character(user_id, session_id=session_id)
-            prog = db.get_skill_progress(refreshed)
-            innate = list(build_awakened_kit_ids(attr_val, arch_val, med_val))
-            prog["innate_spells"] = innate
-            db.set_skill_progress(user_id, prog, char=refreshed, character_id=char["id"], session_id=session_id)
-            db.set_learned_spells(
-                user_id,
-                innate + [s for s in (prog.get("equipped_granted_spells") or []) if s not in innate],
-                char=refreshed,
-                character_id=char["id"],
-                session_id=session_id,
-            )
-            sync_equipped_anomalous_spells(user_id, char=refreshed, character_id=char["id"], session_id=session_id)
-        except Exception as e:
-            log.warning("Failed re-syncing innate 3-axis spells in set_character_3axis for user %s: %s", user_id, e)
+        if attr_val and arch_val and med_val:
+            try:
+                from mechanics.magic.spells.awakened_kits import build_awakened_kit_ids
+                from mechanics.items.anomalous_gear import sync_equipped_anomalous_spells
+                refreshed = get_character_by_id(char["id"]) or get_character(user_id, session_id=session_id)
+                prog = db.get_skill_progress(refreshed)
+                innate = list(build_awakened_kit_ids(attr_val, arch_val, med_val))
+                prog["innate_spells"] = innate
+                prog["legacy_aether_reattuned"] = True
+                db.set_skill_progress(user_id, prog, char=refreshed, character_id=char["id"], session_id=session_id)
+                db.set_learned_spells(
+                    user_id,
+                    innate + [s for s in (prog.get("equipped_granted_spells") or []) if s not in innate],
+                    char=refreshed,
+                    character_id=char["id"],
+                    session_id=session_id,
+                )
+                sync_equipped_anomalous_spells(user_id, char=refreshed, character_id=char["id"], session_id=session_id)
+            except Exception as e:
+                log.warning("Failed re-syncing innate 3-axis spells in set_character_3axis for user %s: %s", user_id, e)
+                raise
     return True
 
 

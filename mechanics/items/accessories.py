@@ -39,31 +39,31 @@ ACCESSORY_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     "pocket_watch": {
         "slot": "Accessory 1",
         "base_dt": 0, "type_dt": {},
-        "base_per": 1, "base_acc": 2,
+        "base_acc": 3, "base_eva": 1,
         "unique_equip": True,
-        "tags": {"social_flags": ["steampunk", "period", "precision", "clockwork"], "stat_bonuses": ["per", "acc"]}
+        "tags": {"social_flags": ["steampunk", "period", "precision", "clockwork"], "stat_bonuses": ["acc", "eva"]}
     },
     "cravat_pin": {
         "slot": "Accessory 1",
         "base_dt": 0, "type_dt": {},
-        "base_cha": 1,
+        "base_eva": 2,
         "unique_equip": True,
-        "tags": {"social_flags": ["period_formal", "dapper", "vintage"], "stat_bonuses": ["cha"]}
+        "tags": {"social_flags": ["period_formal", "dapper", "vintage"], "stat_bonuses": ["eva"]}
     },
     "chatelaine": {
         "slot": "Accessory 3",
         "base_dt": 0, "type_dt": {},
-        "base_per": 1, "physical_res": 3,
+        "base_acc": 2, "physical_res": 3,
         "unique_equip": True,
-        "tags": {"social_flags": ["period", "steampunk", "utility", "tools"], "stat_bonuses": ["per", "physical_res"]}
+        "tags": {"social_flags": ["period", "steampunk", "utility", "tools"], "stat_bonuses": ["acc", "physical_res"]}
     },
 
     # ── Modern & Chic Accessories ───────────────────────────────────────────
     "choker": {
         "slot": "Accessory 2",
         "base_dt": 0, "type_dt": {},
-        "base_cha": 1, "base_eva": 2,
-        "tags": {"social_flags": ["streetwear", "goth", "chic"], "stat_bonuses": ["cha", "eva"]}
+        "base_eva": 2,
+        "tags": {"social_flags": ["streetwear", "goth", "chic"], "stat_bonuses": ["eva"]}
     },
     "belt_buckle": {
         "slot": "Accessory 4",
@@ -84,32 +84,32 @@ ACCESSORY_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     "holo_badge": {
         "slot": "Accessory 2",
         "base_dt": 0, "type_dt": {},
-        "base_cha": 1, "base_eva": 1,
+        "base_eva": 2,
         "unique_equip": True,
-        "tags": {"social_flags": ["hologram", "tech", "flamboyant"], "stat_bonuses": ["cha", "eva"]}
+        "tags": {"social_flags": ["hologram", "tech", "flamboyant"], "stat_bonuses": ["eva"]}
     },
     "data_cuff": {
         "slot": "Accessory 5",
         "base_dt": 0, "type_dt": {},
-        "base_per": 1, "base_acc": 2, "energy_res": 4,
+        "base_acc": 3, "energy_res": 4,
         "unique_equip": True,
-        "tags": {"social_flags": ["tech", "sensor", "wearable"], "stat_bonuses": ["per", "acc", "energy_res"]}
+        "tags": {"social_flags": ["tech", "sensor", "wearable"], "stat_bonuses": ["acc", "energy_res"]}
     }
 }
 
 NON_COMBAT_ACCESSORY_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     "school_ribbon": {
         "slot": "Accessory 1",
-        "base_cha": 1, "base_eva": 1,
+        "base_eva": 1,
         "base_dt": 0, "type_dt": {},
-        "tags": {"social_flags": ["uniform", "neat"], "stat_bonuses": ["cha", "eva"]}
+        "tags": {"social_flags": ["uniform", "neat"], "stat_bonuses": ["eva"]}
     },
     "enamel_badge": {
         "slot": "Accessory 2",
-        "base_cha": 1, "base_eva": 1,
+        "base_eva": 1,
         "base_dt": 0, "type_dt": {},
         "unique_equip": True,
-        "tags": {"social_flags": ["club", "student_council"], "stat_bonuses": ["cha", "eva"]}
+        "tags": {"social_flags": ["club", "student_council"], "stat_bonuses": ["eva"]}
     },
     "smartwatch": {
         "slot": "Accessory 3",
@@ -120,16 +120,16 @@ NON_COMBAT_ACCESSORY_ARCHETYPES: Dict[str, Dict[str, Any]] = {
     },
     "charm_keychain": {
         "slot": "Accessory 4",
-        "base_cha": 1, "base_eva": 2,
+        "base_eva": 2,
         "base_dt": 0, "type_dt": {},
-        "tags": {"social_flags": ["cute", "lucky"], "stat_bonuses": ["cha", "eva"]}
+        "tags": {"social_flags": ["cute", "lucky"], "stat_bonuses": ["eva"]}
     },
     "earbuds": {
         "slot": "Accessory 5",
-        "base_eva": 1, "base_cha": 1,
+        "base_eva": 1,
         "base_dt": 0, "type_dt": {},
         "unique_equip": True,
-        "tags": {"social_flags": ["music", "chill"], "stat_bonuses": ["eva", "cha"]}
+        "tags": {"social_flags": ["music", "chill"], "stat_bonuses": ["eva"]}
     },
     # Period & modern additions to non-combat pool
     "pocket_watch": ACCESSORY_ARCHETYPES["pocket_watch"],

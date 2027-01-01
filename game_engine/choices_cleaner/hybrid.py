@@ -687,11 +687,20 @@ def _build_hybrid_turn_choices_impl(
         or []
     )
 
+    _is_exiting_desire = any(
+        isinstance(a, dict) and str(a.get("sub_intent") or "").strip().lower() == "desire_room_exit"
+        for a in (actions or [])
+    )
+    _is_exiting_sim = any(
+        isinstance(a, dict) and str(a.get("sub_intent") or "").strip().lower() == "combat_sim_exit"
+        for a in (actions or [])
+    )
+
     # 1. Active Combat Override
     active_monsters = game_engine.get_active_enemies(result) or game_engine.get_active_enemies(
         session
     )
-    if active_monsters:
+    if active_monsters and not _is_exiting_sim and not _is_exiting_desire:
         combat_override = _build_active_combat_override(
             active_monsters=active_monsters,
             party=party,
@@ -738,13 +747,16 @@ def _build_hybrid_turn_choices_impl(
         )
     ]
     in_active_intimate_turn = bool(
-        not detect_intimate_disengagement(non_slowdown_actions)
+        not _is_exiting_desire
+        and not detect_intimate_disengagement(non_slowdown_actions)
         and (
             flow_stage in ("S3", "S4", "S5", "S6")
             or is_erotic_intimate_contact(ic_str)
             or "aftercare" in ic_str.lower()
         )
     )
+    if _is_exiting_desire:
+        new_partners = []
     in_active_dialogue_turn = bool(new_partners)
 
     # 2a. Grappled / Restrained Override
@@ -808,6 +820,38 @@ def _build_hybrid_turn_choices_impl(
             if _pre_s and _pre_l not in active_partner_lows and _pre_l not in _seen_exited_lows:
                 _seen_exited_lows.add(_pre_l)
                 just_exited_partners.append(_pre_s)
+    if _is_exiting_desire:
+        _des_exit_cands: list[Any] = list(session.get("dialogue_partners") or [])
+        _raw_dp_des = session.get("dialogue_partner")
+        if isinstance(_raw_dp_des, list):
+            _des_exit_cands.extend(_raw_dp_des)
+        elif _raw_dp_des:
+            _des_exit_cands.append(_raw_dp_des)
+        for _cn_des in (session.get("current_npcs") or ()):
+            if isinstance(_cn_des, dict) and (
+                _cn_des.get("is_desire_room_partner")
+                or _cn_des.get("is_desire_room_bystander")
+                or str(_cn_des.get("npc_id") or "").strip().lower().startswith("desire_")
+            ):
+                _des_exit_cands.append(_cn_des.get("name") or "")
+        for _dc_item in _des_exit_cands:
+            _dc_s = str(_dc_item or "").strip()
+            _dc_l = _dc_s.lower()
+            if _dc_s and _dc_l not in _seen_exited_lows:
+                _seen_exited_lows.add(_dc_l)
+                just_exited_partners.append(_dc_s)
+    if _is_exiting_sim:
+        for _sim_src in (
+            (session.get("nearby_enemies") or ()) if isinstance(session, dict) else (),
+            (result.get("nearby_enemies") or ()) if isinstance(result, dict) else (),
+        ):
+            for _se_obj in _sim_src:
+                if isinstance(_se_obj, dict):
+                    _se_nm = str(_se_obj.get("name") or "").strip()
+                    _se_l = _se_nm.lower()
+                    if _se_nm and _se_l not in _seen_exited_lows:
+                        _seen_exited_lows.add(_se_l)
+                        just_exited_partners.append(_se_nm)
     if isinstance(result, dict) and just_exited_partners:
         result["_exited_partners"] = list(just_exited_partners)
 
@@ -823,15 +867,8 @@ def _build_hybrid_turn_choices_impl(
         departed_npcs=eff_departed,
         session=session,
         exited_partners=just_exited_partners or None,
-    )
-
-    _is_exiting_desire = any(
-        isinstance(a, dict) and str(a.get("sub_intent") or "").strip().lower() == "desire_room_exit"
-        for a in (actions or [])
-    )
-    _is_exiting_sim = any(
-        isinstance(a, dict) and str(a.get("sub_intent") or "").strip().lower() == "combat_sim_exit"
-        for a in (actions or [])
+        exiting_desire_room=_is_exiting_desire,
+        exiting_combat_sim=_is_exiting_sim,
     )
 
     from mechanics.combat.simulation_room import (
@@ -930,7 +967,22 @@ def _build_hybrid_turn_choices_impl(
                 or _rc.get("is_quest_action")
                 or _rc.get("ends_dialogue")
                 or _rc.get("_companion_speak_choice")
-                or _rc_int in (DESIRE_ROOM_INTENT, "movement", "fast_travel", "travel", "party_recruit", "trade", "combat_action", "romantic_confession")
+                or _rc_int in (
+                    DESIRE_ROOM_INTENT,
+                    "movement",
+                    "fast_travel",
+                    "travel",
+                    "party_recruit",
+                    "trade",
+                    "combat_action",
+                    "romantic_confession",
+                    "pact_commune",
+                    "pact_sever",
+                    "pact_seal",
+                    "pact_deepen",
+                    "pact_haggle",
+                    "pact_deaths_door",
+                )
                 or any(k in _rc_low for k in ("look around the room", "excuse yourself", "wake up & leave", "step away and end"))
             ):
                 continue
@@ -1234,10 +1286,10 @@ def _build_hybrid_turn_choices_impl(
     merged_choices = _append_utility_free_actions(
         merged_choices,
         party=party,
-        actors=actors,
+        actors={} if _is_exiting_desire else actors,
         carrying_tether=carrying_tether,
         in_active_intimate_turn=in_active_intimate_turn,
-        phys=phys,
+        phys={} if _is_exiting_desire else phys,
     )
 
     if in_active_dialogue_turn and not in_active_intimate_turn and not has_access_barrier:

@@ -284,15 +284,20 @@ def _study_fatigue_penalty_with_gear(equipped_items: Sequence[Any] | None) -> in
     return min(-1, best_penalty)
 
 
+OVER_CAPACITY_AGI_CHECK_PENALTY_PCT: int = -10
+
+
 def get_status_check_bonus_pct(
     status_effects: Sequence[Any],
     stat_name: str,
     *,
     equipped_items: Sequence[Any] | None = None,
     end_study_fatigue_cap: int | None = None,
+    is_over_capacity: bool = False,
 ) -> int:
-    """Returns percentage skill-check shift from classroom status effects for ``stat_name``.
+    """Returns percentage skill-check shift from classroom status effects and over-capacity encumbrance for ``stat_name``.
 
+    - Over Carry Capacity: ``-10`` on ``AGI``
     - ``Study Fatigue``: ``-10`` on ``PER`` / ``CHA`` (softened to ``-6`` Q1-Q2 or ``-5`` Q3-Q4
       with ``study_focus`` gear, taking best-of ``max(gear_pen, end_pen)`` with END 4/7 caps)
     - ``Mental Burnout``: ``-15`` on all Core Attribute stats
@@ -301,8 +306,11 @@ def get_status_check_bonus_pct(
     stat_key = str(stat_name or "").strip().upper()
     if stat_key == "LUCK":
         stat_key = "LUK"
-    if stat_key not in _VALID_CHECK_STATS or not status_effects:
+    if stat_key not in _VALID_CHECK_STATS:
         return 0
+    bonus = OVER_CAPACITY_AGI_CHECK_PENALTY_PCT if (is_over_capacity and stat_key == "AGI") else 0
+    if not status_effects:
+        return bonus
 
     if isinstance(status_effects, str):
         s = status_effects.strip()
@@ -318,10 +326,11 @@ def get_status_check_bonus_pct(
             entries = [s]
     elif isinstance(status_effects, Mapping):
         entries = [status_effects]
-    else:
+    elif status_effects:
         entries = status_effects
+    else:
+        entries = ()
 
-    bonus = 0
     seen: set[str] = set()
     study_fatigue_pen: int | None = None
     for item in entries:

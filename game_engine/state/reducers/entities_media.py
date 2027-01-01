@@ -67,10 +67,35 @@ def _reduce_entities_and_gifts(session_id: int, session: dict, outcome: dict, pa
   
     first_char_id = party[0][0]["id"] if party else 0
     first_char_name = party[0][0].get("name", "Player") if party else "Player"
+    # Build enemy exclusion set so combat foes and pending surrendered captives never leak into Known Characters.
+    _combat_enemy_names_low: set[str] = set()
+    _cbt_res_ent = outcome.get("_combat_result") if isinstance(outcome, dict) and isinstance(outcome.get("_combat_result"), dict) else {}
+    for _e_src in (
+        (session.get("nearby_enemies") if isinstance(session, dict) else None),
+        (outcome.get("nearby_enemies") if isinstance(outcome, dict) else None),
+        _cbt_res_ent.get("surviving_enemies"),
+        _cbt_res_ent.get("dead_enemy_dicts"),
+        _cbt_res_ent.get("surrendered_enemy_dicts"),
+        _cbt_res_ent.get("fled_enemy_dicts"),
+    ):
+        for _ee in (_e_src or ()):
+            if isinstance(_ee, dict):
+                _enm = str(_ee.get("name") or _ee.get("display_name") or "").strip().lower()
+                if _enm:
+                    _combat_enemy_names_low.add(_enm)
+    for _en_list in (_cbt_res_ent.get("dead_enemies"), _cbt_res_ent.get("surrendered_enemies")):
+        for _en_s in (_en_list or ()):
+            if isinstance(_en_s, str) and _en_s.strip():
+                _combat_enemy_names_low.add(_en_s.strip().lower())
+    for _sc_n in ((session.get("current_npcs") if isinstance(session, dict) else None) or ()):
+        if isinstance(_sc_n, dict) and _sc_n.get("pending_enemy_promotion"):
+            _pnm = str(_sc_n.get("name") or "").strip().lower()
+            if _pnm:
+                _combat_enemy_names_low.add(_pnm)
     # scen_key already fetched
     _new_entities_list = outcome.get("new_entities", []) or []
     _ent_coat_counts: dict | None = None
-  
+
     for entity in _new_entities_list:
         if not entity or not isinstance(entity, dict):
             continue
@@ -93,6 +118,11 @@ def _reduce_entities_and_gifts(session_id: int, session: dict, outcome: dict, pa
                 pass
         from content import namegen
         if not namegen.is_valid_entity_name(ent_name) or namegen.is_collective_entity_name(ent_name):
+            continue
+        if ent_type.lower() == "person" and (
+            ent_name.lower() in _combat_enemy_names_low
+            or namegen.is_generic_enemy_name_v2(ent_name)
+        ):
             continue
         import mechanics.characters.rosters.roster_tags as _rt_ent
 

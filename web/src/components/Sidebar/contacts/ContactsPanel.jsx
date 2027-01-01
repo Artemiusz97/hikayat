@@ -6,6 +6,7 @@ import {
 } from 'lucide-react';
 import { apiCall } from '../../../api/client';
 import { StatusEffectBadge } from '../character/CharacterSheet';
+import AnomalousTagBadge from '../../Common/AnomalousTagBadge';
 import { getRelationshipTier } from '../codex/CodexPanel';
 import { formatCleanLocation } from '../../../utils/locationFormat';
 import NpcDossierBody, {
@@ -139,7 +140,8 @@ const ContactsPanel = ({
       const faction = (c.basic_info?.faction || c.faction || '').toLowerCase();
       const grade = (c.basic_info?.grade || c.grade || '').toLowerCase();
       const club = (c.basic_info?.club || c.club || '').toLowerCase();
-      const anomTag = (c.anomalous_tag_label || c.anomalous_npc_tag || c.basic_info?.anomalous_npc_tag || '').toLowerCase();
+      const anomTagRaw = [c.anomalous_tag_label, c.anomalous_npc_tag, c.basic_info?.anomalous_npc_tag].filter(Boolean).join(' ').toLowerCase();
+      const anomTag = `${anomTagRaw}${anomTagRaw.includes('special_agent') ? ' awakened' : ''}${anomTagRaw.includes('civilian') ? ' unawakened' : ''}${anomTagRaw.includes('folklore_local') ? ' spirit resident' : ''}`;
       return name.includes(q) || role.includes(q) || faction.includes(q) || grade.includes(q) || club.includes(q) || anomTag.includes(q);
     });
   }, [personalContacts, searchQuery]);
@@ -187,18 +189,22 @@ const ContactsPanel = ({
   };
 
   return (
-    <div className="space-y-3 min-h-full flex-1 flex flex-col min-w-0">
+    <div className="space-y-2 min-h-full flex-1 flex flex-col min-w-0">
       {/* Search */}
-      <div className="border-b border-fantasy-border/35 pb-2.5">
+      <div className="border-b border-fantasy-border/35 pb-2">
         <div className="relative">
-          <Search size={12} className="absolute left-2.5 top-2 text-gray-500" />
+          <Search
+            size={13}
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
+            aria-hidden="true"
+          />
           <input
             type="text"
             aria-label={t('contacts.search_placeholder', 'Search Contacts...')}
             placeholder={t('contacts.search_placeholder', 'Search Contacts...')}
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
-            className="w-full bg-black/60 border border-fantasy-border/60 pl-7 pr-2.5 py-1 rounded text-xs text-gray-200 placeholder-gray-500 focus:outline-none focus:border-fantasy-accent/50"
+            className="hk-search-input"
           />
         </div>
       </div>
@@ -302,20 +308,8 @@ const ContactsPanel = ({
                             🚫 {t('contacts.blocked_badge', 'Blocked')}
                           </span>
                         )}
-                        {isSpecialAgent && (
-                          <span className="text-[9px] px-1.5 py-0.5 bg-cyan-950/70 text-cyan-300 rounded font-bold uppercase border border-cyan-700/50">
-                            ⚡ {t('codex.special_agent', 'Special Agent')}
-                          </span>
-                        )}
-                        {isFolkloreLocalTag && (
-                          <span className="text-[9px] px-1.5 py-0.5 bg-amber-950/70 text-amber-200 rounded font-semibold uppercase border border-amber-700/50">
-                            ⛩️ {t('codex.spirit_resident_tag', 'Spirit Resident')}
-                          </span>
-                        )}
-                        {isCivilianTag && (
-                          <span className="text-[9px] px-1.5 py-0.5 bg-slate-900/80 text-slate-300 rounded font-semibold uppercase border border-slate-700/60">
-                            {t('codex.civilian', 'Civilian')}
-                          </span>
+                        {(isSpecialAgent || isFolkloreLocalTag || isCivilianTag) && (
+                          <AnomalousTagBadge tag={anomTag} t={t} />
                         )}
                         {isDeceased && (
                           <span className="text-[9px] px-1.5 py-0.5 bg-rose-950/80 text-rose-300 rounded font-bold uppercase border border-rose-700/60">

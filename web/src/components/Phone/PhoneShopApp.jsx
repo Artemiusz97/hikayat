@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  ChevronDown,
   Crosshair,
   Heart,
   Minus,
@@ -10,8 +11,9 @@ import {
   ShieldAlert,
   Shirt,
   ShoppingBag,
-  WifiOff,
+  X,
 } from 'lucide-react';
+import { CollapsibleSection } from '../Common/MotionPrimitives';
 import { formatScenarioCurrency } from '../../utils/currency';
 import { stripEnvelopeTags } from '../../utils/consumables';
 import { parseRawStatDeltas } from '../Sidebar/character/equipmentHelpers';
@@ -22,79 +24,30 @@ import {
   getItemCategoryKey,
   getItemRowKey,
   getQualityBadgeLabel,
+  isNonCombatShopContext,
   isSeasonalPinnedItem,
+  normalizeShopDisplayBadges,
 } from '../Modals/merchant/merchantUtils';
 
-const NON_COMBAT_SHOP_SCENARIOS = new Set([
-  'high_school_drama',
-  'high_school',
-  'highschool',
-  'highschool_drama',
-  'high_school_romance',
-  'slice_of_life',
-]);
-
-const SHOP_BADGE_KEY_MAP = {
-  'ooc prep': 'consumables.badge_ooc_prep',
-  focus: 'consumables.badge_focus',
-  morale: 'consumables.badge_morale',
-  warming: 'consumables.badge_warming',
-  cooling: 'consumables.badge_cooling',
-  drying: 'consumables.badge_drying',
-  shareable: 'consumables.badge_shareable',
-  cleanse: 'consumables.badge_cleanse',
-  'study shield': 'consumables.badge_study_shield',
-  '18+ drink': 'consumables.badge_alcohol',
-  covert: 'consumables.badge_covert',
-  intimate: 'consumables.badge_intimate',
-};
-
-const isNonCombatShopContext = (scenarioKey, explicitFlag) => {
-  const norm = String(scenarioKey || '').trim().toLowerCase().replace(/[-\s]+/g, '_');
-  if (norm.includes('anomalous')) return false;
-  if (explicitFlag === true) return true;
-  return NON_COMBAT_SHOP_SCENARIOS.has(norm) || norm.includes('slice_of_life');
-};
-
-const getPhoneBadgeToneClass = (rawLabel, isSeasonalBadge) => {
-  if (isSeasonalBadge) {
-    return 'bg-amber-950/70 text-amber-200 border border-amber-500/45 font-semibold';
-  }
-  const low = String(rawLabel || '').trim().toLowerCase();
-  if (low === 'warming') {
-    return 'bg-orange-950/60 text-orange-200 border border-orange-600/45';
-  }
-  if (low === 'cooling' || low === 'drying') {
-    return 'bg-sky-950/60 text-sky-200 border border-sky-600/45';
-  }
-  if (low === 'focus' || low === 'morale' || low === 'shareable' || low === 'study shield') {
-    return 'bg-emerald-950/55 text-emerald-200 border border-emerald-700/50';
-  }
-  if (low.startsWith('duration:') || low.startsWith('taste:') || low === 'ooc prep') {
-    return 'bg-neutral-800/80 text-gray-200 border border-neutral-700/60';
-  }
-  return 'bg-cyan-950/60 text-cyan-200 border border-cyan-800/50 font-mono';
-};
-
 const FALLBACK_CATEGORY_LABELS = {
-  all: { label: 'All', emoji: '🛒' },
-  seasonal: { label: 'Seasonal', emoji: '🎉' },
-  food: { label: 'Food', emoji: '🍱' },
-  drinks: { label: 'Drinks', emoji: '🥤' },
-  meds: { label: 'Meds', emoji: '💊' },
-  gifts: { label: 'Gifts', emoji: '🎁' },
-  clothing: { label: 'Clothing', emoji: '👕' },
-  accessories: { label: 'Accessories', emoji: '💍' },
-  stationery: { label: 'Stationery', emoji: '📓' },
-  apparel: { label: 'Apparel', emoji: '🧥' },
-  bags: { label: 'Bags', emoji: '🎒' },
-  consumables: { label: 'Consumables', emoji: '🧪' },
-  spellbooks: { label: 'Spellbooks', emoji: '📖' },
-  weapons: { label: 'Weapons', emoji: '🗡️' },
-  armor: { label: 'Armor', emoji: '🛡️' },
-  arcane: { label: 'Arcane', emoji: '✨' },
-  adult: { label: 'Adult', emoji: '🌶️' },
-  misc: { label: 'Misc', emoji: '📦' },
+  all: { label: 'All' },
+  seasonal: { label: 'Seasonal' },
+  food: { label: 'Food' },
+  drinks: { label: 'Drinks' },
+  meds: { label: 'Meds' },
+  gifts: { label: 'Gifts' },
+  clothing: { label: 'Clothing' },
+  accessories: { label: 'Accessories' },
+  stationery: { label: 'Stationery' },
+  apparel: { label: 'Apparel' },
+  bags: { label: 'Bags' },
+  consumables: { label: 'Consumables' },
+  spellbooks: { label: 'Spellbooks' },
+  weapons: { label: 'Weapons' },
+  armor: { label: 'Armor' },
+  arcane: { label: 'Arcane' },
+  adult: { label: 'Adult' },
+  misc: { label: 'Misc' },
 };
 
 const PhoneShopApp = ({
@@ -106,6 +59,8 @@ const PhoneShopApp = ({
   shopFeedback,
   onClearFeedback,
   onBuyDeliveryItem,
+  onEquipItem = null,
+  onToggleQuickBeltPin = null,
   inCombat = false,
   commsOffline = false,
   scenario = 'fantasy',
@@ -120,6 +75,8 @@ const PhoneShopApp = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState('featured');
   const [buyQtyMap, setBuyQtyMap] = useState({});
+  const [expandedKeys, setExpandedKeys] = useState({});
+  const [quickActionBusy, setQuickActionBusy] = useState(false);
   const tabRefs = useRef({});
 
   useEffect(() => {
@@ -127,6 +84,7 @@ const PhoneShopApp = ({
     setSearchQuery('');
     setSortBy('featured');
     setBuyQtyMap({});
+    setExpandedKeys({});
   }, [storeMode]);
 
   const inventory = useMemo(() => shopData?.inventory || [], [shopData?.inventory]);
@@ -134,35 +92,21 @@ const PhoneShopApp = ({
   const categories = useMemo(() => {
     const apiCats = Array.isArray(shopData?.categories) ? shopData.categories : [];
     const seen = new Set(['all']);
-    const list = [
-      {
-        id: 'all',
-        label: t('phone.shop.cat_all', 'All'),
-        emoji: '🛒',
-      },
-    ];
+    const list = [{ id: 'all', label: t('phone.shop.cat_all', 'All') }];
     for (const c of apiCats) {
       const id = String(c?.id || c?.key || '').toLowerCase();
       if (!id || seen.has(id)) continue;
       seen.add(id);
-      const fallback = FALLBACK_CATEGORY_LABELS[id] || { label: c?.label || id, emoji: '📦' };
-      list.push({
-        id,
-        label: t(`phone.shop.cat_${id}`, c?.label || fallback.label),
-        emoji: c?.emoji || fallback.emoji,
-      });
+      const fallback = FALLBACK_CATEGORY_LABELS[id] || { label: c?.label || id };
+      list.push({ id, label: t(`phone.shop.cat_${id}`, c?.label || fallback.label) });
     }
     if (list.length === 1 && inventory.length > 0) {
       for (const item of inventory) {
         const id = String(item?.store_category || item?.category || '').toLowerCase();
         if (!id || seen.has(id)) continue;
         seen.add(id);
-        const fallback = FALLBACK_CATEGORY_LABELS[id] || { label: id, emoji: '📦' };
-        list.push({
-          id,
-          label: t(`phone.shop.cat_${id}`, fallback.label),
-          emoji: fallback.emoji,
-        });
+        const fallback = FALLBACK_CATEGORY_LABELS[id] || { label: id };
+        list.push({ id, label: t(`phone.shop.cat_${id}`, fallback.label) });
       }
     }
     return list;
@@ -207,11 +151,7 @@ const PhoneShopApp = ({
       : 0;
 
   const deliveryMarkupPct = !isSchoolMart
-    ? Number(
-        shopData?.delivery_markup_pct !== undefined
-          ? shopData.delivery_markup_pct
-          : 20
-      )
+    ? Number(shopData?.delivery_markup_pct !== undefined ? shopData.delivery_markup_pct : 20)
     : 0;
   const studentDiscountPct = isSchoolMart
     ? Number(
@@ -226,14 +166,7 @@ const PhoneShopApp = ({
   const selectCategory = (catId, moveFocus = false) => {
     setSelectedCategory(catId);
     const el = tabRefs.current[catId];
-    if (el) {
-      if (moveFocus) el.focus();
-      try {
-        el.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
-      } catch {
-        el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      }
-    }
+    if (el && moveFocus) el.focus();
   };
 
   const handleTabKeyDown = (e, idx) => {
@@ -249,22 +182,61 @@ const PhoneShopApp = ({
     }
   };
 
+  const [quickActionError, setQuickActionError] = useState(null);
+
+  const handleQuickEquip = async () => {
+    if (!onEquipItem || !shopFeedback?.purchasedItemId || !shopFeedback?.quickEquipSlot || quickActionBusy) return;
+    setQuickActionBusy(true);
+    setQuickActionError(null);
+    try {
+      await onEquipItem(shopFeedback.purchasedItemId, shopFeedback.quickEquipSlot);
+      onClearFeedback?.();
+    } catch (err) {
+      setQuickActionError(
+        err?.message || t('phone.shop.quick_equip_failed', 'Could not equip item.')
+      );
+    } finally {
+      setQuickActionBusy(false);
+    }
+  };
+
+  const handleQuickPin = async () => {
+    if (!onToggleQuickBeltPin || !shopFeedback?.quickBeltPinKey || quickActionBusy) return;
+    setQuickActionBusy(true);
+    setQuickActionError(null);
+    try {
+      const res = await onToggleQuickBeltPin(shopFeedback.quickBeltPinKey, { pinOnly: true });
+      if (res?.limitReached) {
+        setQuickActionError(
+          t('quickbelt.pin_limit_reached', 'You can pin up to 4 Quick-Belt favorites.')
+        );
+        return;
+      }
+      onClearFeedback?.();
+    } catch (err) {
+      setQuickActionError(
+        err?.message || t('phone.shop.quick_pin_failed', 'Could not pin item.')
+      );
+    } finally {
+      setQuickActionBusy(false);
+    }
+  };
+
   const defaultStoreTitle = isSchoolMart
     ? branding.school_shop_app_name || t('phone.apps.school_mart', 'SchoolMart')
     : branding.shop_app_name || t('phone.apps.online_store', 'Online Store');
 
   return (
-    <div className="flex flex-col h-full space-y-2.5 min-h-0">
-      <div className="flex flex-wrap items-center justify-between pb-1 border-b border-neutral-800/80 shrink-0 gap-2">
-        <h4 className="font-bold text-sm text-gray-100 flex items-center gap-1.5 min-w-0 leading-snug break-words">
+    <div className="flex flex-col h-full min-h-0">
+      {/* Unified Flat Header */}
+      <div className="flex flex-wrap items-center justify-between pb-2.5 gap-2 shrink-0">
+        <h4 className="font-bold text-base text-gray-100 flex items-center gap-1.5 min-w-0 leading-snug">
           <ShoppingBag
-            size={15}
+            size={16}
             aria-hidden="true"
-            className={isSchoolMart ? 'text-sky-400 shrink-0' : 'text-amber-400 shrink-0'}
+            className={isSchoolMart ? 'text-sky-300 shrink-0' : 'text-amber-300 shrink-0'}
           />
-          <span className="leading-snug break-words">
-            {shopData?.flavor_name || defaultStoreTitle}
-          </span>
+          <span>{shopData?.flavor_name || defaultStoreTitle}</span>
         </h4>
         {shopData && (
           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -279,7 +251,7 @@ const PhoneShopApp = ({
             {!isSchoolMart && deliveryMarkupPct > 0 && (
               <span
                 data-testid="phone-shop-delivery-markup-badge"
-                className="text-[11px] font-mono tabular-nums text-amber-200 bg-amber-950/55 px-2 py-0.5 rounded-full border border-amber-600/45 font-semibold leading-snug"
+                className="text-[11px] font-mono tabular-nums text-amber-200 bg-amber-950/55 px-2 py-0.5 rounded-full border border-amber-500/45 font-semibold leading-snug"
               >
                 {t('phone.shop.delivery_markup_badge', {
                   pct: deliveryMarkupPct,
@@ -290,7 +262,7 @@ const PhoneShopApp = ({
             {isSchoolMart && studentDiscountPct > 0 && (
               <span
                 data-testid="phone-shop-student-discount-badge"
-                className="text-[11px] font-mono tabular-nums text-emerald-300 bg-emerald-950/50 px-2 py-0.5 rounded-full border border-emerald-700/50 font-bold leading-snug"
+                className="text-[11px] font-mono tabular-nums text-emerald-200 bg-emerald-950/55 px-2 py-0.5 rounded-full border border-emerald-500/45 font-semibold leading-snug"
               >
                 {t('phone.shop.student_discount_badge', {
                   pct: studentDiscountPct,
@@ -299,38 +271,23 @@ const PhoneShopApp = ({
               </span>
             )}
             {!isSchoolMart && shopData.discount_pct > 0 && (
-              <span className="text-[11px] font-mono tabular-nums text-emerald-300 bg-emerald-950/50 px-2 py-0.5 rounded-full border border-emerald-700/50 font-bold leading-snug">
+              <span className="text-[11px] font-mono tabular-nums text-emerald-200 bg-emerald-950/55 px-2 py-0.5 rounded-full border border-emerald-500/45 font-semibold leading-snug">
                 {t('phone.shop.discount_badge', {
                   pct: shopData.discount_pct,
                   defaultValue: `-${shopData.discount_pct}%`,
                 })}
               </span>
             )}
-            <span className="text-[11px] font-mono tabular-nums text-amber-300 bg-amber-950/40 px-2 py-0.5 rounded-full border border-amber-700/40 font-semibold leading-snug">
+            <span className="text-[11px] font-mono tabular-nums text-amber-200 bg-white/10 px-2 py-0.5 rounded-full font-bold leading-snug">
               {formatScenarioCurrency(shopData.gold ?? 0, effScenario)}
             </span>
           </div>
         )}
       </div>
 
-      {shopData?.greeting && (
-        <p className="text-[11px] text-gray-300 italic bg-neutral-900/60 px-2.5 py-1.5 rounded-xl border border-neutral-800 shrink-0 leading-snug">
-          "{shopData.greeting}"
-        </p>
-      )}
-
-      {commsOffline && (
-        <div className="px-2.5 py-1.5 rounded-xl text-[11px] border bg-rose-950/60 border-rose-700/60 text-rose-200 flex items-center gap-1.5 shrink-0">
-          <WifiOff size={13} aria-hidden="true" className="text-rose-400 shrink-0" />
-          <span>
-            {t('phone.no_signal_banner', 'No Signal — Isolated Realm (cached logs remain readable)')}
-          </span>
-        </div>
-      )}
-
       {combatLocked && (
-        <div className="px-2.5 py-1.5 rounded-xl text-[11px] border bg-rose-950/60 border-rose-700/60 text-rose-200 flex items-center gap-1.5 shrink-0">
-          <ShieldAlert size={13} aria-hidden="true" className="text-rose-400 shrink-0" />
+        <div className="mb-2 px-3 py-2 rounded-xl text-xs border bg-rose-950/60 border-rose-500/45 text-rose-100 flex items-center gap-2 shrink-0">
+          <ShieldAlert size={14} aria-hidden="true" className="text-rose-300 shrink-0" />
           <span>
             {shopData?.delivery_blocked_reason ||
               shopData?.combat_lock_reason ||
@@ -342,23 +299,65 @@ const PhoneShopApp = ({
         </div>
       )}
 
-      {shopFeedback && (
+      {quickActionError && (
         <div
-          className={`px-2.5 py-1.5 rounded-xl text-xs border flex items-center justify-between shrink-0 ${
-            shopFeedback.type === 'error'
-              ? 'bg-red-950/60 border-red-800/60 text-red-200'
-              : 'bg-emerald-950/60 border-emerald-800/60 text-emerald-200'
-          }`}
+          role="alert"
+          className="mb-2 px-3 py-2 rounded-xl text-xs border bg-rose-950/60 border-rose-500/45 text-rose-100 flex items-center justify-between gap-2 shrink-0"
         >
-          <span className="text-[11px] leading-snug">{shopFeedback.text}</span>
+          <span className="leading-snug flex-1 min-w-0">{quickActionError}</span>
           <button
             type="button"
-            onClick={onClearFeedback}
+            onClick={() => setQuickActionError(null)}
             aria-label={t('common.close', 'Close')}
-            className="text-[11px] opacity-80 hover:opacity-100 ml-2 cursor-pointer"
+            className="p-0.5 text-gray-200 hover:text-gray-100 cursor-pointer"
           >
-            ✕
+            <X size={14} aria-hidden="true" />
           </button>
+        </div>
+      )}
+
+      {shopFeedback && (
+        <div
+          className={`mb-2 px-3 py-2 rounded-xl text-xs border flex flex-wrap items-center justify-between gap-2 shrink-0 ${
+            shopFeedback.type === 'error'
+              ? 'bg-rose-950/60 border-rose-500/45 text-rose-100'
+              : 'bg-emerald-950/60 border-emerald-500/45 text-emerald-100'
+          }`}
+        >
+          <span className="leading-snug flex-1 min-w-0">{shopFeedback.text}</span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {shopFeedback.quickEquipEligible && shopFeedback.purchasedItemId && shopFeedback.quickEquipSlot && onEquipItem && (
+              <button
+                type="button"
+                disabled={quickActionBusy || combatLocked}
+                onClick={handleQuickEquip}
+                className="px-2.5 py-1 rounded-lg bg-emerald-400 text-gray-950 font-bold text-xs cursor-pointer disabled:opacity-50"
+              >
+                {t('merchant.quick_equip_slot', {
+                  slot: shopFeedback.quickEquipSlot,
+                  defaultValue: `Equip (${shopFeedback.quickEquipSlot})`,
+                })}
+              </button>
+            )}
+            {shopFeedback.quickBeltEligible && shopFeedback.quickBeltPinKey && onToggleQuickBeltPin && (
+              <button
+                type="button"
+                disabled={quickActionBusy}
+                onClick={handleQuickPin}
+                className="px-2.5 py-1 rounded-lg bg-cyan-400 text-gray-950 font-bold text-xs cursor-pointer disabled:opacity-50"
+              >
+                {t('merchant.quick_belt_pin', 'Pin to Quick-Belt')}
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClearFeedback}
+              aria-label={t('common.close', 'Close')}
+              className="p-0.5 text-gray-200 hover:text-gray-100 cursor-pointer"
+            >
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -366,7 +365,7 @@ const PhoneShopApp = ({
         <div
           role="tablist"
           aria-label={t('phone.shop.categories_aria', 'Store categories')}
-          className="flex flex-wrap items-center gap-1 pb-1.5 border-b border-neutral-800/80 shrink-0"
+          className="flex flex-wrap items-center gap-1.5 pb-2.5 shrink-0"
         >
           {categories.map((cat, idx) => {
             const isSelected = selectedCategory === cat.id;
@@ -381,20 +380,18 @@ const PhoneShopApp = ({
                 id={`phone-shop-tab-${cat.id}`}
                 data-testid={`phone-shop-tab-${cat.id}`}
                 aria-selected={isSelected}
-                aria-controls="phone-shop-tabpanel"
                 tabIndex={isSelected ? 0 : -1}
                 onClick={() => selectCategory(cat.id, false)}
                 onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                className={`px-2 py-1 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 border leading-snug transition-colors cursor-pointer ${
+                className={`px-2.5 py-1 rounded-full text-xs font-semibold border leading-snug transition-colors cursor-pointer ${
                   isSelected
                     ? cat.id === 'seasonal'
-                      ? 'bg-amber-500/20 text-amber-200 border-amber-400/55'
-                      : 'bg-fantasy-accent/20 text-fantasy-accent border-fantasy-accent/55'
-                    : 'bg-neutral-900/60 text-gray-300 border-neutral-800 hover:text-white hover:border-neutral-600'
+                      ? 'bg-amber-500/25 text-amber-100 border-amber-400/55'
+                      : 'bg-fantasy-accent/25 text-gray-100 border-fantasy-accent/60'
+                    : 'bg-white/[0.06] text-gray-300 border-white/10 hover:text-gray-100'
                 }`}
               >
-                <span>{cat.emoji}</span>
-                <span>{cat.label}</span>
+                {cat.label}
               </button>
             );
           })}
@@ -402,10 +399,10 @@ const PhoneShopApp = ({
       )}
 
       {!loadingShop && shopData && inventory.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 pb-2.5 border-b border-fantasy-border/40 shrink-0">
           <div className="relative flex-1 min-w-[140px]">
             <Search
-              size={12}
+              size={13}
               aria-hidden="true"
               className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
             />
@@ -415,14 +412,14 @@ const PhoneShopApp = ({
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t('phone.shop.search_placeholder', 'Search catalog...')}
               aria-label={t('phone.shop.search_placeholder', 'Search catalog...')}
-              className="w-full pl-7 pr-2.5 py-1 rounded-lg bg-neutral-900/75 border border-neutral-700/70 text-[11px] text-gray-100 placeholder:text-gray-400 focus:outline-none focus:border-fantasy-accent/60"
+              className="hk-search-input"
             />
           </div>
           <select
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
             aria-label={t('merchant.sort_label', 'Sort')}
-            className="px-2 py-1 rounded-lg bg-neutral-900/80 border border-neutral-700/70 text-[11px] text-gray-100 focus:outline-none focus:border-fantasy-accent/60 shrink-0"
+            className="hk-input py-1 px-2.5 text-xs shrink-0"
           >
             <option value="featured">{t('phone.shop.sort_featured', 'Featured')}</option>
             <option value="price_asc">{t('phone.shop.sort_price_asc', 'Price: Low → High')}</option>
@@ -433,21 +430,25 @@ const PhoneShopApp = ({
       )}
 
       {loadingShop ? (
-        <div className="text-center py-16 text-gray-300 italic space-y-2">
+        <div className="text-center py-14 text-gray-300 space-y-2">
           <RefreshCw
             size={20}
             aria-hidden="true"
-            className={`animate-spin mx-auto ${isSchoolMart ? 'text-sky-400' : 'text-amber-400'}`}
+            className={`animate-spin mx-auto ${isSchoolMart ? 'text-sky-300' : 'text-amber-300'}`}
           />
           <p className="text-xs">{t('phone.shop.connecting', 'Connecting to courier network...')}</p>
         </div>
       ) : !shopData || inventory.length === 0 ? (
-        <div className="text-center py-14 px-4 text-gray-300 border border-dashed border-neutral-800 rounded-2xl">
-          <ShoppingBag size={28} aria-hidden="true" className="mx-auto text-amber-400 mb-1" />
-          <p className="text-xs">{t('phone.shop.empty', 'No courier catalog available right now.')}</p>
+        <div className="text-center py-12 px-4 text-gray-300 space-y-2">
+          <ShoppingBag size={28} aria-hidden="true" className="mx-auto text-amber-300" />
+          <p className="text-xs">
+            {commsOffline
+              ? t('phone.shop.offline_catalog', 'Courier network unavailable while offline.')
+              : t('phone.shop.empty', 'No courier catalog available right now.')}
+          </p>
         </div>
       ) : filteredInventory.length === 0 ? (
-        <div className="text-center py-10 px-4 text-gray-300 border border-dashed border-neutral-800 rounded-2xl">
+        <div className="text-center py-10 px-4 text-gray-300">
           <p className="text-xs">{t('phone.shop.no_filter_results', 'No items match your filter.')}</p>
         </div>
       ) : (
@@ -455,11 +456,12 @@ const PhoneShopApp = ({
           id="phone-shop-tabpanel"
           role="tabpanel"
           aria-labelledby={`phone-shop-tab-${selectedCategory}`}
-          className="space-y-1.5 overflow-y-auto pr-0.5 flex-1 custom-scrollbar min-h-0"
+          className="overflow-y-auto pr-0.5 flex-1 custom-scrollbar min-h-0"
         >
           {filteredInventory.map((item, idx) => {
             const meta = item.metadata && typeof item.metadata === 'object' ? item.metadata : {};
             const rowKey = getItemRowKey(item, idx);
+            const isExpanded = Boolean(expandedKeys[rowKey]);
             const isKnown = Boolean(item.already_learned);
             const isLocked = Boolean(item.locked);
             const stockQty =
@@ -476,15 +478,9 @@ const PhoneShopApp = ({
             const totalPrice = unitPrice * qty;
             const totalBasePrice = basePrice * qty;
             const canAfford = (shopData.gold ?? 0) >= totalPrice;
-            const isBuying =
-              buyingItem === (item.item_uid || item.name) || buyingItem === item.name;
+            const isBuying = buyingItem === (item.item_uid || item.name) || buyingItem === item.name;
             const orderDisabled =
-              commsOffline ||
-              combatLocked ||
-              isLocked ||
-              !canAfford ||
-              Boolean(buyingItem) ||
-              stockQty <= 0;
+              commsOffline || combatLocked || isLocked || !canAfford || Boolean(buyingItem) || stockQty <= 0;
 
             const appliedDiscPct = Number(item.applied_discount_pct || 0);
             const isFestivalLimited = Boolean(item.festival_limited || meta.festival_limited);
@@ -498,347 +494,330 @@ const PhoneShopApp = ({
             const socialHints = Array.isArray(item.social_hints) ? item.social_hints : [];
             const tacticalHints = Array.isArray(item.tactical_hints) ? item.tactical_hints : [];
 
-            const rawBadges = [
-              ...(Array.isArray(item.badges) ? item.badges : []),
-              ...(Array.isArray(item.stat_badges) ? item.stat_badges : []),
-            ];
             const seasonalBadges = [];
+            const skipLabels = new Set();
             if (isFestivalLimited) {
-              seasonalBadges.push(t('phone.shop.festival_limited_badge', 'Festival Limited'));
+              const fl = t('phone.shop.festival_limited_badge', 'Festival Limited');
+              seasonalBadges.push(fl);
+              skipLabels.add(String(fl).trim().toLowerCase());
             } else if (item.seasonal_tag || meta.seasonal_tag) {
-              seasonalBadges.push(t('phone.shop.seasonal_badge', 'Seasonal'));
+              const sl = t('phone.shop.seasonal_badge', 'Seasonal');
+              seasonalBadges.push(sl);
+              skipLabels.add(String(sl).trim().toLowerCase());
             }
             if (item.festival_gift || meta.festival_gift) {
-              seasonalBadges.push(t('phone.shop.festival_gift_badge', 'Festival Gift'));
+              const fg = t('phone.shop.festival_gift_badge', 'Festival Gift');
+              seasonalBadges.push(fg);
+              skipLabels.add(String(fg).trim().toLowerCase());
             }
-            const structSeasonalLabels = (
-              Array.isArray(item.seasonal_badges) ? item.seasonal_badges : []
-            )
-              .filter((b) => b && b.key && b.key !== 'festival_limited' && b.key !== 'festival_gift')
-              .map((b) => t(`inventory.seasonal_badge.${b.key}`, b.label || b.key));
-            const seasonalSet = new Set([...seasonalBadges, ...structSeasonalLabels]);
-            const role = String(item?.consumable_role || meta?.consumable_role || '')
-              .trim()
-              .toLowerCase();
-            const typeLow = String(item?.item_type || item?.category || '')
-              .trim()
-              .toLowerCase();
-            const isItemNonCombat =
-              isNonCombatShop ||
-              item?.combat_usable === false ||
-              meta?.combat_usable === false ||
-              role === 'food' ||
-              role === 'drink' ||
-              typeLow === 'food' ||
-              typeLow === 'drinks' ||
-              typeLow === 'drink';
-            const filteredRawBadges = [];
-            for (const raw of rawBadges) {
-              const clean = String(raw || '').trim();
-              if (!clean) continue;
-              if (
-                isNonCombatShop &&
-                (/^(?:hp|mp):\s*max\(/i.test(clean) ||
-                  /^(?:aoe\s*)?dmg/i.test(clean) ||
-                  /^\d+\s*dmg$/i.test(clean))
-              ) {
-                continue;
+            const rawSeasonalList = Array.isArray(item.seasonal_badges)
+              ? item.seasonal_badges
+              : Array.isArray(meta.seasonal_badges)
+                ? meta.seasonal_badges
+                : [];
+            for (const sb of rawSeasonalList) {
+              if (typeof sb === 'string') {
+                if (sb.trim()) skipLabels.add(sb.trim().toLowerCase());
+              } else if (sb && typeof sb === 'object') {
+                if (sb.label) skipLabels.add(String(sb.label).trim().toLowerCase());
+                if (sb.key) skipLabels.add(String(sb.key).trim().toLowerCase());
               }
-              if (isItemNonCombat && /^\+100\s*init$/i.test(clean)) {
-                continue;
+              const sbLabel =
+                typeof sb === 'string'
+                  ? sb
+                  : sb?.key
+                    ? t(`inventory.seasonal_badge.${sb.key}`, sb.label || sb.key)
+                    : sb?.label || '';
+              if (sbLabel) {
+                const sbLow = String(sbLabel).trim().toLowerCase();
+                skipLabels.add(sbLow);
+                if (!seasonalBadges.some((x) => String(x).toLowerCase() === sbLow)) {
+                  seasonalBadges.push(sbLabel);
+                }
               }
-              const mappedKey = SHOP_BADGE_KEY_MAP[clean.toLowerCase()];
-              filteredRawBadges.push({
-                raw: clean,
-                label: mappedKey ? t(mappedKey, clean) : clean,
-              });
             }
-            const seenBadges = new Set();
-            const badges = [];
-            for (const sLabel of [...seasonalBadges, ...structSeasonalLabels]) {
-              const k = String(sLabel || '').toLowerCase();
-              if (!k || seenBadges.has(k)) continue;
-              seenBadges.add(k);
-              badges.push({ raw: sLabel, label: sLabel, isSeasonal: true });
-            }
-            for (const entry of filteredRawBadges) {
-              const k = entry.label.toLowerCase();
-              if (!k || seenBadges.has(k)) continue;
-              seenBadges.add(k);
-              badges.push({
-                raw: entry.raw,
-                label: entry.label,
-                isSeasonal: seasonalSet.has(entry.label),
-              });
-            }
+
+            const displayBadges = normalizeShopDisplayBadges(item, {
+              isNonCombat: isNonCombatShop,
+              skipLabels,
+              t,
+            });
 
             const bagBonusSlots = Number(
               item.bag_bonus_slots ?? meta.bag_bonus_slots ?? item.slot_bonus ?? meta.slot_bonus ?? 0
             );
-            const hasSlotsBadge = badges.some((b) => /\+\d+\s*slots?/i.test(b.label));
-
-            const cleanDesc =
+            const rawDesc =
               item.clean_effect ||
               stripEnvelopeTags(item.description || item.effect || '') ||
-              'Courier delivery item';
-            const statDeltaRows = parseRawStatDeltas(
-              item.vs_equipped || item.inspect_data?.vs_equipped
-            );
+              t('phone.shop.default_item_desc', 'Courier delivery item');
+            const statDeltaRows = parseRawStatDeltas(item.vs_equipped || item.inspect_data?.vs_equipped);
+            const hasDetails = mods.length > 0 || affixes.length > 0 || Boolean(item.flavor_text);
 
             return (
               <div
                 key={rowKey}
                 data-testid={`phone-shop-row-${rowKey}`}
-                className="flex flex-wrap items-start justify-between gap-2 p-2.5 bg-neutral-900/80 hover:bg-neutral-900 border border-neutral-800 rounded-xl transition-all"
+                className="hk-phone-row py-3 space-y-2"
               >
-                <div className="flex items-start gap-2.5 min-w-0 flex-1">
-                  <div className="w-8 h-8 rounded-lg bg-neutral-800/80 border border-neutral-700/50 flex items-center justify-center text-base shrink-0">
-                    {item.emoji || '📦'}
-                  </div>
+                {/* Top Full-Width Header: Name & Tier | Price & Order */}
+                <div className="flex items-start justify-between gap-2.5">
                   <div className="min-w-0 flex-1 space-y-1">
+                    <div className="font-bold text-xs text-gray-100 leading-snug break-words">
+                      {item.name}
+                    </div>
                     <div className="flex items-center gap-1 flex-wrap">
-                      <span className="font-bold text-xs text-gray-100 leading-snug break-words">
-                        {item.name}
-                      </span>
                       {qualityLabel && (
-                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-amber-950/65 text-amber-200 border border-amber-600/45 font-mono shrink-0 leading-none">
+                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-amber-950/60 text-amber-200 border border-amber-500/45 font-mono leading-none">
                           {qualityLabel}
                         </span>
                       )}
                       {enchantLabel && (
-                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-violet-950/65 text-violet-200 border border-violet-600/45 font-mono shrink-0 leading-none">
+                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-violet-950/60 text-violet-200 border border-violet-500/45 font-mono leading-none">
                           {enchantLabel}
                         </span>
                       )}
                       {item.tier && (
-                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-indigo-950/70 text-indigo-200 border border-indigo-700/50 font-mono shrink-0 leading-none">
+                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-indigo-950/65 text-indigo-200 border border-indigo-500/45 font-mono leading-none">
                           T{item.tier}
                         </span>
                       )}
-                      {bagBonusSlots > 0 && !hasSlotsBadge && (
-                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-amber-950/55 text-amber-200 border border-amber-600/45 font-mono shrink-0 leading-none">
-                          +{bagBonusSlots} Slots
+                      {bagBonusSlots > 0 && (
+                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-amber-950/55 text-amber-200 border border-amber-500/45 font-mono leading-none">
+                          {t('phone.shop.slots_bonus', { count: bagBonusSlots, defaultValue: `+${bagBonusSlots} Slots` })}
                         </span>
                       )}
                       {(item.quantity ?? item.stock) != null && (
-                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-neutral-800 text-gray-200 font-mono shrink-0 leading-none">
+                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-white/10 text-gray-200 font-mono leading-none">
                           x{item.quantity ?? item.stock}
                         </span>
                       )}
-                      {item.category && (
-                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-neutral-800 text-gray-300 shrink-0 font-mono leading-none">
-                          {item.category}
+                      {seasonalBadges.map((sl, sIdx) => (
+                        <span
+                          key={`${rowKey}-sb-${sIdx}`}
+                          className="text-[11px] px-1.5 py-0.5 rounded bg-amber-950/60 text-amber-200 border border-amber-500/45 font-semibold leading-none"
+                        >
+                          {sl}
                         </span>
-                      )}
+                      ))}
                     </div>
+                  </div>
 
-                    <p className="text-[11px] text-gray-300 leading-snug">{cleanDesc}</p>
-
-                    {statDeltaRows.length > 0 && (
-                      <div className="space-y-0.5 pt-0.5">
-                        <span className="text-[11px] font-bold uppercase tracking-wider text-gray-300 block leading-snug">
-                          🔄 {t('inventory.vs_equipped', 'vs Equipped Comparison')}
-                        </span>
-                        <div className="flex flex-wrap gap-1">
-                          {statDeltaRows.map(({ key: statName, num, display }) => {
-                            const isCategorical =
-                              num === null || num === undefined || Number.isNaN(num);
-                            const isUp = !isCategorical && num > 0;
-                            return (
-                              <span
-                                key={statName}
-                                className={`px-1.5 py-0.5 rounded border font-mono text-[11px] inline-flex items-center gap-1 leading-snug ${
-                                  isCategorical
-                                    ? 'bg-slate-900/60 border-slate-600/50 text-slate-200'
-                                    : isUp
-                                      ? 'bg-emerald-950/50 border-emerald-700/50 text-emerald-200'
-                                      : 'bg-red-950/50 border-red-800/50 text-red-200'
-                                }`}
-                                title={display || undefined}
-                              >
-                                <span className="uppercase">{statName}</span>
-                                <span className="font-bold shrink-0">
-                                  {isCategorical
-                                    ? display || '—'
-                                    : isUp
-                                      ? `🔺 +${num}`
-                                      : `🔻 ${num}`}
-                                </span>
-                              </span>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-
-                    {(badges.length > 0 ||
-                      mods.length > 0 ||
-                      affixes.length > 0 ||
-                      socialHints.length > 0 ||
-                      tacticalHints.length > 0) && (
-                      <div className="flex items-center gap-1 flex-wrap pt-0.5">
-                        {badges.map((bObj, bIdx) => (
-                          <span
-                            key={`${rowKey}-b-${bIdx}`}
-                            className={`text-[11px] px-1.5 py-0.5 rounded leading-snug ${getPhoneBadgeToneClass(
-                              bObj.raw,
-                              bObj.isSeasonal
-                            )}`}
-                          >
-                            {bObj.label}
-                          </span>
-                        ))}
-                        {mods.map((modLine, mIdx) => (
-                          <span
-                            key={`${rowKey}-mod-${mIdx}`}
-                            className="text-[11px] px-1.5 py-0.5 rounded bg-cyan-950/60 text-cyan-200 border border-cyan-700/45 leading-snug"
-                          >
-                            {modLine}
-                          </span>
-                        ))}
-                        {affixes.map((affixLine, aIdx) => (
-                          <span
-                            key={`${rowKey}-affix-${aIdx}`}
-                            className="text-[11px] px-1.5 py-0.5 rounded bg-violet-950/60 text-violet-200 border border-violet-700/45 leading-snug"
-                          >
-                            {affixLine}
-                          </span>
-                        ))}
-                        {socialHints.map((hint, hIdx) => {
-                          const isOutfit = hint.kind === 'outfit_match';
-                          return (
-                            <span
-                              key={`${rowKey}-sh-${hIdx}`}
-                              className="text-[11px] px-1.5 py-0.5 rounded bg-pink-950/60 text-pink-200 border border-pink-600/45 inline-flex items-center gap-1 leading-snug"
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
+                    {isKnown ? (
+                      <button
+                        type="button"
+                        data-testid={`phone-buy-btn-${rowKey}`}
+                        disabled={true}
+                        className="px-2.5 py-1 rounded-lg bg-emerald-950/50 text-emerald-200 border border-emerald-500/45 text-xs font-semibold inline-flex items-center gap-1 cursor-not-allowed"
+                      >
+                        <Check size={12} aria-hidden="true" />
+                        <span>{t('phone.shop.known_badge', 'Known')}</span>
+                      </button>
+                    ) : isLocked ? (
+                      <span className="px-2 py-1 rounded-lg bg-white/10 text-xs text-gray-300 font-semibold">
+                        {t('phone.shop.back_room_in_person_hint', 'In-person only')}
+                      </span>
+                    ) : (
+                      <>
+                        {maxBuyQty > 1 && (
+                          <div className="inline-flex items-center rounded-lg border border-fantasy-border/55 bg-white/[0.06]">
+                            <button
+                              type="button"
+                              aria-label={t('phone.shop.qty_decrease', 'Decrease quantity')}
+                              disabled={qty <= 1 || Boolean(buyingItem)}
+                              onClick={() =>
+                                setBuyQtyMap((prev) => ({ ...prev, [rowKey]: Math.max(1, qty - 1) }))
+                              }
+                              className="px-1.5 py-1 text-gray-200 hover:text-amber-200 disabled:text-gray-400 cursor-pointer"
                             >
-                              {isOutfit ? (
-                                <Shirt size={11} aria-hidden="true" />
-                              ) : (
-                                <Heart size={11} aria-hidden="true" />
-                              )}
-                              <span>{hint.label}</span>
+                              <Minus size={11} aria-hidden="true" />
+                            </button>
+                            <span className="min-w-[1.25rem] text-center text-[11px] font-mono tabular-nums text-gray-100">
+                              {qty}
                             </span>
-                          );
-                        })}
-                        {tacticalHints.map((th, tIdx) => (
+                            <button
+                              type="button"
+                              aria-label={t('phone.shop.qty_increase', 'Increase quantity')}
+                              disabled={qty >= maxBuyQty || Boolean(buyingItem)}
+                              onClick={() =>
+                                setBuyQtyMap((prev) => ({ ...prev, [rowKey]: Math.min(maxBuyQty, qty + 1) }))
+                              }
+                              className="px-1.5 py-1 text-gray-200 hover:text-amber-200 disabled:text-gray-400 cursor-pointer"
+                            >
+                              <Plus size={11} aria-hidden="true" />
+                            </button>
+                          </div>
+                        )}
+
+                        {showInlineDiscount && (
                           <span
-                            key={`${rowKey}-th-${tIdx}`}
-                            className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-200 border border-emerald-600/45 inline-flex items-center gap-1 leading-snug"
+                            data-testid="phone-item-discount-badge"
+                            className="text-[11px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-200 border border-emerald-400/45 leading-none"
                           >
-                            <Crosshair size={11} aria-hidden="true" />
-                            <span>{th.label}</span>
+                            {t('phone.shop.discount_badge', {
+                              pct: appliedDiscPct,
+                              defaultValue: `-${appliedDiscPct}%`,
+                            })}
                           </span>
-                        ))}
-                      </div>
+                        )}
+
+                        <div className="text-right tabular-nums">
+                          {totalBasePrice > totalPrice && (
+                            <span className="text-[11px] font-mono text-gray-300 line-through block leading-none">
+                              {formatScenarioCurrency(totalBasePrice, effScenario)}
+                            </span>
+                          )}
+                          <span className="text-xs font-mono font-bold text-amber-200 leading-tight block">
+                            {formatScenarioCurrency(totalPrice, effScenario)}
+                          </span>
+                        </div>
+
+                        <button
+                          type="button"
+                          data-testid={`phone-buy-btn-${rowKey}`}
+                          disabled={orderDisabled}
+                          onClick={() => onBuyDeliveryItem(item, qty)}
+                          title={
+                            combatLocked
+                              ? t('phone.shop.combat_locked_tip', 'Unavailable during active combat')
+                              : undefined
+                          }
+                          className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors shrink-0 ${
+                            !orderDisabled
+                              ? isSchoolMart
+                                ? 'bg-sky-500/25 hover:bg-sky-500/40 text-sky-100 border border-sky-400/45 cursor-pointer'
+                                : 'bg-amber-500/25 hover:bg-amber-500/40 text-amber-100 border border-amber-400/45 cursor-pointer'
+                              : 'bg-white/[0.06] text-gray-300 border border-white/10 cursor-not-allowed'
+                          }`}
+                        >
+                          {isBuying
+                            ? '...'
+                            : combatLocked
+                              ? t('phone.shop.locked_btn', 'Combat')
+                              : canAfford
+                                ? t('phone.shop.order_btn', 'Order')
+                                : t('phone.shop.funds_btn', 'Funds')}
+                        </button>
+                      </>
                     )}
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-end gap-1.5 shrink-0">
-                  {isKnown ? (
-                    <button
-                      type="button"
-                      data-testid={`phone-buy-btn-${rowKey}`}
-                      disabled={true}
-                      className="px-2.5 py-1 rounded-lg bg-emerald-950/45 text-emerald-200 border border-emerald-700/45 text-[11px] font-semibold inline-flex items-center gap-1 opacity-75 cursor-not-allowed leading-snug"
-                    >
-                      <Check size={12} aria-hidden="true" />
-                      <span>{t('phone.shop.known_badge', 'Known')}</span>
-                    </button>
-                  ) : isLocked ? (
-                    <span className="px-2 py-1 rounded-lg bg-neutral-800/80 border border-neutral-700 text-[11px] text-gray-300 font-semibold leading-snug">
-                      {t('phone.shop.back_room_in_person_hint', 'In-person only')}
+                {/* Full-Width Single Description */}
+                <p className="text-xs text-gray-300 leading-snug">{rawDesc}</p>
+
+                {/* Compact vs Equipped Delta Strip */}
+                {statDeltaRows.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-gray-300">
+                      {t('inventory.vs_equipped', 'vs Equipped')}:
                     </span>
-                  ) : (
-                    <>
-                      {maxBuyQty > 1 && (
-                        <div className="inline-flex items-center rounded-lg border border-neutral-700/70 bg-neutral-950/60">
-                          <button
-                            type="button"
-                            aria-label={t('phone.shop.qty_decrease', 'Decrease quantity')}
-                            disabled={qty <= 1 || Boolean(buyingItem)}
-                            onClick={() =>
-                              setBuyQtyMap((prev) => ({
-                                ...prev,
-                                [rowKey]: Math.max(1, qty - 1),
-                              }))
-                            }
-                            className="px-1.5 py-1 text-gray-200 hover:text-amber-300 disabled:opacity-40 cursor-pointer"
-                          >
-                            <Minus size={11} aria-hidden="true" />
-                          </button>
-                          <span className="min-w-[1.25rem] text-center text-[11px] font-mono tabular-nums text-gray-100">
-                            {qty}
-                          </span>
-                          <button
-                            type="button"
-                            aria-label={t('phone.shop.qty_increase', 'Increase quantity')}
-                            disabled={qty >= maxBuyQty || Boolean(buyingItem)}
-                            onClick={() =>
-                              setBuyQtyMap((prev) => ({
-                                ...prev,
-                                [rowKey]: Math.min(maxBuyQty, qty + 1),
-                              }))
-                            }
-                            className="px-1.5 py-1 text-gray-200 hover:text-amber-300 disabled:opacity-40 cursor-pointer"
-                          >
-                            <Plus size={11} aria-hidden="true" />
-                          </button>
-                        </div>
-                      )}
-
-                      {showInlineDiscount && (
+                    {statDeltaRows.map(({ key: statName, num, display }) => {
+                      const isCategorical = num === null || num === undefined || Number.isNaN(num);
+                      const isUp = !isCategorical && num > 0;
+                      return (
                         <span
-                          data-testid="phone-item-discount-badge"
-                          className="text-[11px] font-mono font-bold px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-200 border border-emerald-500/45 leading-none"
+                          key={statName}
+                          className={`px-1.5 py-0.5 rounded border font-mono text-[11px] leading-snug ${
+                            isCategorical
+                              ? 'bg-white/[0.08] border-white/15 text-gray-200'
+                              : isUp
+                                ? 'bg-emerald-950/55 border-emerald-500/45 text-emerald-200'
+                                : 'bg-rose-950/55 border-rose-500/45 text-rose-200'
+                          }`}
                         >
-                          {t('phone.shop.discount_badge', {
-                            pct: appliedDiscPct,
-                            defaultValue: `-${appliedDiscPct}%`,
-                          })}
+                          {statName.toUpperCase()} {isCategorical ? display || '—' : isUp ? `🔺 +${num}` : `🔻 ${num}`}
                         </span>
-                      )}
+                      );
+                    })}
+                  </div>
+                )}
 
-                      <div className="text-right tabular-nums">
-                        {totalBasePrice > totalPrice && (
-                          <span className="text-[11px] font-mono text-gray-400 line-through block leading-none">
-                            {formatScenarioCurrency(totalBasePrice, effScenario)}
+                {/* Concise Hints & Collapsible Details Trigger */}
+                {(displayBadges.length > 0 || socialHints.length > 0 || tacticalHints.length > 0 || hasDetails) && (
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+                    <div className="flex flex-wrap items-center gap-1">
+                      {displayBadges
+                        .filter((b) => {
+                          const low = String(b.label || '').trim().toLowerCase();
+                          return !skipLabels.has(low) && !rawDesc.toLowerCase().includes(low);
+                        })
+                        .slice(0, 6)
+                        .map((bObj, bIdx) => (
+                          <span
+                            key={`${rowKey}-b-${bIdx}`}
+                            className={`text-[11px] px-1.5 py-0.5 rounded border leading-snug ${bObj.toneClass}`}
+                          >
+                            {bObj.label}
                           </span>
-                        )}
-                        <span className="text-[11px] font-mono font-bold text-amber-300 leading-tight block">
-                          {formatScenarioCurrency(totalPrice, effScenario)}
+                        ))}
+                      {socialHints.map((hint, hIdx) => (
+                        <span
+                          key={`${rowKey}-sh-${hIdx}`}
+                          className="text-[11px] px-1.5 py-0.5 rounded bg-pink-950/55 text-pink-200 border border-pink-500/45 inline-flex items-center gap-1 leading-snug"
+                        >
+                          {hint.kind === 'outfit_match' ? (
+                            <Shirt size={11} aria-hidden="true" />
+                          ) : (
+                            <Heart size={11} aria-hidden="true" />
+                          )}
+                          <span>{hint.label}</span>
                         </span>
-                      </div>
+                      ))}
+                      {tacticalHints.map((th, tIdx) => (
+                        <span
+                          key={`${rowKey}-th-${tIdx}`}
+                          className="text-[11px] px-1.5 py-0.5 rounded bg-emerald-950/55 text-emerald-200 border border-emerald-500/45 inline-flex items-center gap-1 leading-snug"
+                        >
+                          <Crosshair size={11} aria-hidden="true" />
+                          <span>{th.label}</span>
+                        </span>
+                      ))}
+                    </div>
 
+                    {hasDetails && (
                       <button
                         type="button"
-                        data-testid={`phone-buy-btn-${rowKey}`}
-                        disabled={orderDisabled}
-                        onClick={() => onBuyDeliveryItem(item, qty)}
-                        title={
-                          combatLocked
-                            ? t('phone.shop.combat_locked_tip', 'Unavailable during active combat')
-                            : undefined
+                        aria-expanded={isExpanded}
+                        onClick={() =>
+                          setExpandedKeys((prev) => ({ ...prev, [rowKey]: !prev[rowKey] }))
                         }
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all shrink-0 leading-snug ${
-                          !orderDisabled
-                            ? isSchoolMart
-                              ? 'bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 border border-sky-500/40 active:scale-95 cursor-pointer'
-                              : 'bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-500/40 active:scale-95 cursor-pointer'
-                            : 'bg-neutral-950 text-gray-400 border border-neutral-800 cursor-not-allowed'
-                        }`}
+                        className="text-xs font-semibold text-gray-300 hover:text-fantasy-accent inline-flex items-center gap-1 cursor-pointer shrink-0"
                       >
-                        {isBuying
-                          ? '...'
-                          : combatLocked
-                            ? t('phone.shop.locked_btn', 'Combat')
-                            : canAfford
-                              ? t('phone.shop.order_btn', 'Order')
-                              : t('phone.shop.funds_btn', 'Funds')}
+                        <ChevronDown
+                          size={13}
+                          aria-hidden="true"
+                          className={`transition-transform ${isExpanded ? 'rotate-180' : ''}`}
+                        />
+                        <span>
+                          {isExpanded
+                            ? t('merchant.collapse_details', 'Hide details')
+                            : t('merchant.expand_details', 'Details')}
+                        </span>
                       </button>
-                    </>
-                  )}
-                </div>
+                    )}
+                  </div>
+                )}
+
+                {hasDetails && (
+                  <CollapsibleSection isOpen={isExpanded}>
+                    <div className="pl-3 border-l-2 border-fantasy-accent/45 space-y-1 text-xs pt-1">
+                      {item.flavor_text && (
+                        <p className="text-gray-300 italic leading-snug">{item.flavor_text}</p>
+                      )}
+                      {affixes.map((line, aIdx) => (
+                        <p key={`${rowKey}-af-${aIdx}`} className="text-violet-200 leading-snug">
+                          • {line}
+                        </p>
+                      ))}
+                      {mods.map((line, mIdx) => (
+                        <p key={`${rowKey}-md-${mIdx}`} className="text-cyan-200 leading-snug">
+                          • {line}
+                        </p>
+                      ))}
+                    </div>
+                  </CollapsibleSection>
+                )}
               </div>
             );
           })}

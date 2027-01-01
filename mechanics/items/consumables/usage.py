@@ -552,15 +552,19 @@ def _remove_inventory_item_entry(
     *,
     force: bool = False,
     char: Optional[Dict[str, Any]] = None,
+    require_exact_item_id: bool = False,
 ) -> bool:
-    """Removes the exact item row by ID when present, falling back to name lookup."""
+    """Removes the exact item row by ID when present, falling back to name lookup unless strict."""
     it_id = item.get("id") if isinstance(item, dict) else None
     if it_id is not None:
         try:
             if db.remove_item(user_id, int(it_id), force=force, char=char):
                 return True
         except Exception:
-            pass
+            if require_exact_item_id:
+                return False
+        if require_exact_item_id:
+            return False
     it_name = item.get("name", "") if isinstance(item, dict) else ""
     if it_name:
         return bool(db.remove_item_by_name(user_id, it_name, force=force, char=char))
@@ -850,7 +854,10 @@ def evaluate_gift_reaction(
     item: Dict[str, Any],
     target_name: str,
     session: Optional[Dict[str, Any]] = None,
-    target_user_id: Optional[int] = None
+    target_user_id: Optional[int] = None,
+    *,
+    char: Optional[Dict[str, Any]] = None,
+    require_exact_item_id: bool = False,
 ) -> Tuple[bool, str, int]:
     """
     Evaluates gifting an item to an NPC or companion.
@@ -863,7 +870,7 @@ def evaluate_gift_reaction(
 
     item_name = item.get("name", "Gift")
     tier = parse_item_tier(item)
-    char = db.get_character(user_id, session_id=session_id) or {}
+    char = dict(char) if isinstance(char, Mapping) and char else (db.get_character(user_id, session_id=session_id) or {})
     from mechanics.attributes import evaluate_attribute_passives
     from mechanics.combat.attributes import compute_effective_special_modifiers
 
@@ -1068,6 +1075,14 @@ def evaluate_gift_reaction(
             crit_fail_soften_chance=float(_gift_nc.get("non_combat_crit_fail_soften", 0.0) or 0.0),
         )
         if not check.succeeded:
+            if not _remove_inventory_item_entry(
+                user_id,
+                item,
+                force=force_remove,
+                char=char,
+                require_exact_item_id=require_exact_item_id,
+            ):
+                return False, "Item is no longer in your inventory.", 0
             # Failed CHA check -> Relationship penalty
             score_delta = dislike_penalty
             if session_id:
@@ -1080,13 +1095,20 @@ def evaluate_gift_reaction(
                     basic_info=gift_info,
                     delta_score=score_delta,
                 )
-            _remove_inventory_item_entry(user_id, item, force=force_remove, char=char)
             return True, (
                 f"💢 **Disliked Gift!** You offered {badge} **{item_name}** to **{target_name}**, but they strongly dislike {dislike_keyword or 'this kind of gift'}!\n"
                 f"🎲 *CHA Check Failed ({check.chance}% chance — {check.tier_label})*\n"
                 f"📉 Relationship with **{target_name}**: **{score_delta:+d} points**."
             ), score_delta
         else:
+            if not _remove_inventory_item_entry(
+                user_id,
+                item,
+                force=force_remove,
+                char=char,
+                require_exact_item_id=require_exact_item_id,
+            ):
+                return False, "Item is no longer in your inventory.", 0
             # Passed CHA check -> Smooth recovery
             score_delta = 1
             if session_id:
@@ -1099,7 +1121,6 @@ def evaluate_gift_reaction(
                     basic_info=gift_info,
                     delta_score=score_delta,
                 )
-            _remove_inventory_item_entry(user_id, item, force=force_remove, char=char)
             return True, (
                 f"💬 **Charming Recovery!** **{target_name}** isn't fond of {dislike_keyword or 'this gift'}, but your charm and pleasant words saved the gesture!\n"
                 f"🎲 *CHA Check Succeeded ({check.chance}% chance — {check.tier_label})*\n"
@@ -1134,6 +1155,15 @@ def evaluate_gift_reaction(
         score_delta = base_gain
         feedback_title = "🎁 **Gift Given!**"
         reaction_text = f"**{target_name}** warmly accepts the {badge} **{item_name}** with a smile."
+
+    if not _remove_inventory_item_entry(
+        user_id,
+        item,
+        force=force_remove,
+        char=char,
+        require_exact_item_id=require_exact_item_id,
+    ):
+        return False, "Item is no longer in your inventory.", 0
 
     worn_note = ""
     if session_id:
@@ -1194,7 +1224,6 @@ def evaluate_gift_reaction(
                 worn_note = f"\n👗 **{target_name}** gladly tries on and wears **{item_name}**!"
         except Exception:
             pass
-    _remove_inventory_item_entry(user_id, item, force=force_remove, char=char)
 
     return True, (
         f"{feedback_title}\n{reaction_text}{worn_note}\n"
@@ -1391,6 +1420,20 @@ def _apply_consumable_to_character(
         if base_mp_restore > 0
         else 0
     )
+
+    if eff_sid_use and hp_restore > 0 and role == "potion":
+        try:
+            from mechanics.magic.pacts import get_pact_potion_heal_multiplier, is_entity_contracts_scenario
+            if is_entity_contracts_scenario(session.get("scenario", "") if isinstance(session, dict) else ""):
+                _pacts_heal = db.get_player_active_pacts(eff_sid_use, target_uid) or []
+                if _pacts_heal:
+                    _pm_h = get_pact_potion_heal_multiplier(_pacts_heal, session.get("scenario", "") if isinstance(session, dict) else None)
+                    if abs(_pm_h - 1.0) > 0.001:
+                        hp_restore = max(1, int(round(hp_restore * _pm_h)))
+        except (NameError, UnboundLocalError, ImportError):
+            raise
+        except Exception:
+            pass
 
     if eff_sid_use and (hp_restore > 0 or mp_restore > 0):
         try:

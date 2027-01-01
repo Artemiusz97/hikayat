@@ -1,6 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { ArrowRight, ChevronRight, CloudRain, Compass, Crosshair, MapPin, Navigation, Search, X } from 'lucide-react';
 import { formatMarkerObjective, getQuestBadgeMeta } from './useWorldMapModel';
+import { formatLocalizedTravelTag } from './travelTag';
 
 const WorldMapZoneList = ({
   useTwoColumnDrawer,
@@ -31,14 +32,14 @@ const WorldMapZoneList = ({
     <aside
       className={`${
         useTwoColumnDrawer
-          ? 'min-w-0 border-r border-fantasy-border/45'
+          ? 'min-w-0 border-r border-fantasy-border/25'
           : isDrawer
             ? 'min-w-0'
-            : 'md:col-span-4 min-w-0 border-b md:border-b-0 md:border-r border-fantasy-border/50'
+            : 'md:col-span-4 min-w-0 border-b md:border-b-0 md:border-r border-fantasy-border/25'
       } flex flex-col min-h-0 overflow-hidden`}
     >
       {/* Sticky Rail Controls */}
-      <div className={`${useTwoColumnDrawer ? 'p-2.5 space-y-2' : 'p-3.5 space-y-2.5'} border-b border-fantasy-border/50 shrink-0`}>
+      <div className={`${useTwoColumnDrawer ? 'p-2.5 space-y-2' : 'p-3.5 space-y-2.5'} border-b border-fantasy-border/25 shrink-0`}>
         <div className="hk-segmented" role="tablist">
           <button
             type="button"
@@ -64,8 +65,8 @@ const WorldMapZoneList = ({
 
         <div className="relative">
           <Search
-            size={useTwoColumnDrawer ? 14 : 15}
-            className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
+            size={13}
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
             aria-hidden="true"
           />
           <input
@@ -74,13 +75,13 @@ const WorldMapZoneList = ({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={t('atlas.search_placeholder', 'Search regions, places, or rooms...')}
             aria-label={t('atlas.search_placeholder', 'Search regions, places, or rooms...')}
-            className={`hk-input pl-9 pr-9 ${useTwoColumnDrawer ? 'h-9 min-h-[34px] text-xs' : 'min-h-[44px] md:min-h-[38px] text-sm'}`}
+            className="hk-search-input pr-8"
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 hk-icon-btn min-h-[34px] min-w-[34px]"
+              className="absolute right-1 top-1/2 -translate-y-1/2 hk-icon-btn h-6 min-w-6 w-6 p-0"
               aria-label={t('atlas.clear_search', 'Clear search')}
               title={t('atlas.clear_search', 'Clear search')}
             >
@@ -91,11 +92,11 @@ const WorldMapZoneList = ({
       </div>
 
       {/* Rail Scroll List */}
-      <div className={`hk-atlas-scroll flex-1 min-h-0 overflow-y-auto custom-scrollbar ${useTwoColumnDrawer ? 'p-2 space-y-1.5' : 'p-3 space-y-1.5'}`}>
+      <div className={`hk-atlas-scroll flex-1 min-h-0 overflow-y-auto custom-scrollbar ${useTwoColumnDrawer ? 'p-1.5 divide-y divide-fantasy-border/20' : 'p-2.5 divide-y divide-fantasy-border/20'}`}>
         {leftTab === 'regions' ? (
           <>
             {filteredZones.length === 0 ? (
-              <div className="p-6 text-center space-y-3 text-gray-400">
+              <div className="p-6 text-center space-y-3 text-gray-300">
                 <p className="text-sm hk-atlas-prose">{t('atlas.no_search_results', 'No matching regions, locations, or rooms found.')}</p>
                 <button
                   type="button"
@@ -120,14 +121,14 @@ const WorldMapZoneList = ({
                     key={z.zone_name}
                     type="button"
                     onClick={() => onSelectZone(z.zone_name)}
-                    className={`hk-card hk-card-interactive w-full text-left flex flex-col min-w-0 ${
-                      useTwoColumnDrawer ? 'px-2.5 py-1.5 gap-1 min-h-[38px]' : 'px-3 py-2 gap-1 min-h-[44px]'
+                    className={`w-full text-left flex flex-col min-w-0 rounded-lg transition-colors cursor-pointer ${
+                      useTwoColumnDrawer ? 'px-2.5 py-2 gap-1 min-h-[38px]' : 'px-3 py-2.5 gap-1 min-h-[44px]'
                     } ${
                       isSelected
-                        ? 'border-fantasy-accent/80 bg-fantasy-accent/10 ring-1 ring-fantasy-accent/40'
+                        ? 'border-l-2 border-fantasy-accent bg-fantasy-accent/12'
                         : hasQuest
-                          ? 'border-amber-500/45'
-                          : ''
+                          ? 'hover:bg-white/[0.06] border-l-2 border-amber-400/60'
+                          : 'hover:bg-white/[0.06]'
                     }`}
                   >
                     <div className="flex items-start justify-between flex-wrap gap-x-2 gap-y-1 w-full min-w-0">
@@ -149,7 +150,7 @@ const WorldMapZoneList = ({
                           </span>
                         )}
                         {isCompact && (
-                          <ChevronRight size={16} className="text-gray-400 shrink-0" aria-hidden="true" />
+                          <ChevronRight size={16} className="text-gray-300 shrink-0" aria-hidden="true" />
                         )}
                       </div>
                     </div>
@@ -159,10 +160,10 @@ const WorldMapZoneList = ({
                         <span className="px-1.5 py-0.5 rounded-full bg-emerald-950/70 text-emerald-300 border border-emerald-700/50 font-semibold leading-none">
                           {t('atlas.here', 'Here')}
                         </span>
-                      ) : z.travel_tag ? (
+                      ) : formatLocalizedTravelTag(z.travel_tag, t) ? (
                         <span className="inline-flex flex-wrap items-center gap-1.5">
                           <span className="text-gray-300 font-mono leading-snug">
-                            ⏱ {z.travel_tag}
+                            ⏱ {formatLocalizedTravelTag(z.travel_tag, t)}
                           </span>
                           {Number(z.weather_delay_minutes || 0) > 0 && (
                             <span
@@ -185,7 +186,7 @@ const WorldMapZoneList = ({
                         </span>
                       ) : null}
 
-                      <span className="text-gray-400 leading-snug">
+                      <span className="text-gray-300 leading-snug">
                         {placeCount === 1
                           ? t('atlas.places_count', { count: 1, defaultValue: '1 place' })
                           : t('atlas.places_count_plural', { count: placeCount, defaultValue: `${placeCount} places` })}
@@ -219,15 +220,15 @@ const WorldMapZoneList = ({
                             <span aria-hidden="true">{gw.icon || '🌀'}</span>
                             <span className="break-words leading-snug min-w-0">{gw.target_realm_name}</span>
                             {gw.is_locked && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-rose-950/70 text-rose-200 border border-rose-700/50">🔒</span>
+                              <span className="text-[11px] px-1.5 py-0.5 rounded bg-rose-950/70 text-rose-200 border border-rose-700/50">🔒</span>
                             )}
                             {Number(gw.off_realm_objective_count || 0) > 0 && (
-                              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-950/75 text-amber-200 border border-amber-500/50 font-bold">
+                              <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-amber-950/75 text-amber-200 border border-amber-500/50 font-bold">
                                 🎯 {gw.off_realm_objective_count}
                               </span>
                             )}
                           </div>
-                          <div className="text-[11px] text-gray-400 break-words leading-snug min-w-0">
+                          <div className="text-xs text-gray-300 break-words leading-snug min-w-0">
                             {gw.access_point_name}
                           </div>
                         </div>
@@ -272,7 +273,7 @@ const WorldMapZoneList = ({
             )}
           </>
         ) : filteredQuests.length === 0 ? (
-          <div className="p-6 text-center space-y-3 text-gray-400">
+          <div className="p-6 text-center space-y-3 text-gray-300">
             <p className="text-sm hk-atlas-prose">
               {trimmedQuery
                 ? t('atlas.no_search_results', 'No matching regions, locations, or rooms found.')
@@ -311,10 +312,10 @@ const WorldMapZoneList = ({
                     <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-950/70 text-emerald-300 border border-emerald-700/50 font-semibold">
                       {t('atlas.here', 'Here')}
                     </span>
-                  ) : qd.travel_tag && qd.travel_tag !== 'Here' ? (
+                  ) : formatLocalizedTravelTag(qd.travel_tag, t) ? (
                     <span className="inline-flex flex-wrap items-center gap-1.5">
                       <span className="text-xs font-mono text-gray-300">
-                        ⏱ {qd.travel_tag}
+                        ⏱ {formatLocalizedTravelTag(qd.travel_tag, t)}
                       </span>
                       {Number(qd.weather_delay_minutes || 0) > 0 && (
                         <span
@@ -342,7 +343,7 @@ const WorldMapZoneList = ({
                   <div className="text-[15px] font-semibold text-gray-100 leading-snug break-words">
                     {destHeading}
                   </div>
-                  <div className="text-xs text-gray-400 break-words">
+                  <div className="text-xs text-gray-300 break-words">
                     {destContext}
                   </div>
                 </div>
@@ -378,8 +379,8 @@ const WorldMapZoneList = ({
           })
         )}
         {leftTab === 'quests' && offRealmQuestDests.length > 0 && (
-          <div className="pt-2.5 mt-2.5 border-t border-fantasy-border/45 space-y-2 opacity-80">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 px-0.5">
+          <div className="pt-2.5 mt-2.5 border-t border-fantasy-border/25 space-y-2">
+            <div className="text-xs font-semibold uppercase tracking-wider text-gray-300 px-0.5">
               {t('atlas.in_another_realm', 'In Another Realm')}
             </div>
             {offRealmQuestDests.map((oq, oqIdx) => (
@@ -388,20 +389,20 @@ const WorldMapZoneList = ({
                 type="button"
                 disabled={!oq.access_point_location || processingTurn || !canTravel}
                 onClick={() => oq.access_point_location && onTravel(oq.access_point_location)}
-                className="hk-card w-full text-left p-2.5 border-fantasy-border/50 bg-fantasy-darker/55 hover:border-cyan-500/50 transition-colors space-y-1"
+                className="w-full rounded-lg border text-left p-2.5 border-fantasy-border/35 bg-white/[0.04] hover:border-cyan-500/50 transition-colors space-y-1"
               >
-                <div className="flex items-center justify-between gap-2 text-xs font-semibold text-gray-300 min-w-0">
+                <div className="flex items-center justify-between gap-2 text-xs font-semibold text-gray-200 min-w-0">
                   <span className="break-words leading-snug min-w-0">
                     {oq.icon || '🌀'} {t('atlas.return_via_ap', {
                       ap: oq.access_point_name,
                       defaultValue: `In Another Realm — return via ${oq.access_point_name}`,
                     })}
                   </span>
-                  <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-950/70 text-amber-200 border border-amber-600/45 shrink-0">
+                  <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-amber-950/70 text-amber-200 border border-amber-600/45 shrink-0">
                     {oq.objective_count}
                   </span>
                 </div>
-                <div className="text-[11px] text-gray-400 break-words leading-snug min-w-0">
+                <div className="text-xs text-gray-300 break-words leading-snug min-w-0">
                   {oq.target_realm_name}{oq.markers?.[0] ? ` · ${oq.markers[0]}` : ''}
                 </div>
               </button>

@@ -2,12 +2,14 @@
 from __future__ import annotations
 
 from .attendance import (
+    build_academic_main_sub_objectives,
     build_academics_hud,
     build_school_class_prompt,
     detect_and_apply_missed_sessions,
     file_medical_excuse_for_extraction,
     initialize_academic_session,
     resolve_attend_class,
+    resolve_player_homeroom_location,
 )
 from .calendar_terms import (
     count_regular_days_in_term,
@@ -68,6 +70,7 @@ __all__ = [
     "TIMETABLE_SUBJECTS",
     "TOP_RANK_HONOR_GOLD",
     "activate_next_semester_arc_chapter",
+    "build_academic_main_sub_objectives",
     "build_academics_hud",
     "build_school_class_prompt",
     "clear_year_campus_scars",
@@ -90,6 +93,7 @@ __all__ = [
     "register_term_arc_rollover_hook",
     "resolve_attend_class",
     "resolve_class_slot",
+    "resolve_player_homeroom_location",
     "resolve_study",
     "resolve_term_exam",
     "rollback_academic_state_after_turn",

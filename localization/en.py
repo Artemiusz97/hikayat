@@ -141,6 +141,7 @@ DIALOGUE_INIT_PREFIXES = (
 
 SPEAK_WITH_COMPANION_TEMPLATE = "Speak with companion: {name}"
 SPEAK_WITH_NPC_TEMPLATE = "Speak with {name}"
+OVERHEAR_PAIR_TEMPLATE = "Listen in on {a} and {b}"
 
 MOVEMENT_PREFIXES = (
     "travel to ", "travel toward ", "travel towards ", "travel through ", "travel into ",
@@ -265,6 +266,12 @@ BODY_PREFERENCE_LABELS = {
     "bigger_ass": "Bigger Rear",
     "taller_partner": "Taller Partners",
     "shorter_partner": "Shorter Partners",
+    "physique_slim": "Slim Builds",
+    "physique_athletic": "Athletic Builds",
+    "physique_muscular": "Muscular Builds",
+    "physique_voluptuous": "Voluptuous Builds",
+    "physique_stocky": "Stocky Builds",
+    "physique_chubby": "Chubby Builds",
 }
 
 SPIRIT_COURT_LABELS = {
@@ -335,6 +342,17 @@ PHONE_DEVICE_NAMES = {
     "arcane_slate": "Arcane Slate",
 }
 
+PHONE_BOUNTY_SUBTITLES = {
+    "student_bulletin": "Student Bulletin",
+    "hunter_commissions": "Hunter Commissions",
+    "field_commissions": "Field Commissions",
+    "client_gigs": "Client Gigs",
+    "contract_missions": "Contract Missions",
+    "errands_gigs": "Errands & Gigs",
+    "local_tasks": "Local Tasks",
+    "guild_postings": "Guild Postings",
+}
+
 SEASONAL_UI_LABELS = {
     "intensity_cozy": "Cozy",
     "intensity_balanced": "Balanced",
@@ -394,6 +412,9 @@ COMBAT_SIM_STRINGS = {
     "spawn_elite_multi": "Spawn Multiple Elite Enemies (2–3)",
     "blocked_travel": "The Combat Simulation Room is sealed. Use Leave Simulation Room to exit.",
     "blocked_commerce": "Shops and real estate transactions are disabled inside the Combat Simulation Room.",
+    "clear_bout_label": "Reset Bout",
+    "clear_bout_notice": "⚡ Simulation bout cleared — hostiles dismissed and party vitals & cooldowns restored.",
+    "instant_spawn_notice": "⚡ Holodeck projection active — {enemies} materialized on the grid.",
 }
 
 DESIRE_ROOM_STRINGS = {
@@ -425,6 +446,7 @@ DESIRE_ROOM_STRINGS = {
     "jump_aftercare": "Jump to Post-Intimate Aftercare",
     "reset_stamina": "Reset Stamina & Clear Refractory",
     "reset_stamina_notice": "⚡ Stamina and refractory cooldowns cleared; ready for another round.",
+    "stage_s0_notice": "✨ Stage switched to S0 (Social) — outfits restored and romantic tension reset.",
     "stage_s1_notice": "✨ Stage switched to S1 (Soft Romance) — outfits restored and warmth reset.",
     "stage_s2_notice": "✨ Stage switched to S2 (Charged) — tension heightened and outfits restored.",
     "stage_s3_notice": "✨ Stage switched to S3 (Early Intimacy) — upper layers loosened and arousal building.",
@@ -449,6 +471,7 @@ LIVING_WORLD_MESSAGES = {
     "storm_wilderness_headsup_dm": "Storm warning out toward {location} — stay safe if you still want to brave it, or we can take a raincheck.",
     "storm_wilderness_note": "Storm warning for outdoor meetup with {npc} at {location} (no indoor shelter nearby; prepared travel or raincheck).",
     "storm_deadline_raincheck_dm": "The storm outside near {location} got brutal — let's take a raincheck and meet up when the weather clears!",
+    "appointment_reminder_dm": "Are you still coming? I'm waiting at {location}.",
     "gossip_festival_sighting": "{a} and {b} were spotted enjoying {festival} together near {venue}.",
     "gossip_snowed_in": "{a} and {b} ducked out of the cold together near {venue}.",
     "gossip_birthday_toast": "Spotted {a} and {b} raising a birthday toast near {venue}.",
@@ -1144,6 +1167,7 @@ AFFIX_LABELS = {
     "thermal_comfort": "Thermal Comfort",
     "cha": "Charisma",
     "per": "Perception",
+    "impression_bonus": "Social Impression",
     "carry_bonus": "Carry Capacity",
 }
 
@@ -1731,4 +1755,87 @@ MERCHANT_V2_TEXT = {
     "greeting_arch_quartermaster": "Supply lockers are unsealed for authorized members—inspect your requisition shelf.",
     "greeting_arch_roamer": "Just rolled in with fresh crates—have a look before I pack up for the next stop.",
     "greeting_arch_default": "Welcome in—take your time browsing today's shelves.",
+}
+
+
+INTIMATE_PREFERENCE_LABELS: dict[str, str] = {
+    "eye_contact": "Intimate eye contact",
+    "breath_on_skin": "Breath against sensitive skin",
+    "breathless_moans": "Soft breathless moans",
+    "neck_kisses": "Neck kisses",
+    "collarbone_kisses": "Teasing kisses on collarbone",
+    "ear_whispering": "Ear whispering",
+    "dominant_whispers": "Dominant whispers",
+    "endearing_names": "Being called endearing names",
+    "gentle_nibbling": "Gentle nibbling & biting",
+    "hair_stroking": "Hair stroking & gentle pulling",
+    "hand_holding": "Hand-holding with interlocked fingers",
+    "warm_embraces": "Sudden warm embraces",
+    "forehead_rests": "Affectionate forehead rests",
+    "partner_scent": "Scent of partner",
+    "light_nails": "Light nails along skin",
+    "slow_undressing": "Slow undressing",
+    "physical_worship": "Gentle physical worship",
+    "chest_breast_play": "Chest & breast play",
+    "manual_giving": "Giving manual intimacy",
+    "manual_receiving": "Receiving manual intimacy",
+    "missionary": "Face-to-face missionary",
+    "cowgirl_riding": "Riding / On top (Cowgirl)",
+    "from_behind": "From behind (Doggy style)",
+    "spooning": "Spooning & back embrace",
+    "seated_lap": "Seated lap embrace (Lotus)",
+    "standing_wall": "Standing against the wall",
+    "giving_oral": "Giving oral intimacy",
+    "receiving_oral": "Receiving oral intimacy",
+    "mutual_oral_69": "Mutual oral (69)",
+    "thigh_intercrural": "Thigh & body gliding",
+    "giving_anal": "Giving anal intimacy",
+    "receiving_anal": "Receiving anal intimacy",
+    "swallowing": "Swallowing climax",
+    "facial": "Facial climax",
+    "internal_finish": "Internal finish",
+    "body_finish": "Finishing on bare skin",
+    "multiple_rounds": "Multiple rounds & stamina",
+    "tender_aftercare": "Aftercare & cuddling",
+    "self_pleasure": "Self-pleasure & watching",
+    "slow_sensual": "Slow & sensual pacing",
+    "fast_urgent": "Fast & passionate urgency",
+    "prolonged_teasing": "Prolonged foreplay & teasing",
+    "taking_charge": "Taking physical charge / leading",
+    "yielding_control": "Yielding control / gentle pinning",
+    "firm_rough_play": "Rough handling & firm grips",
+    "kink_praise": "Praise kink & verbal validation",
+    "kink_lingerie": "Lingerie & silk costumes",
+    "kink_massage_oil": "Massage oils & tactile worship",
+    "kink_romantic_worship": "Devoted romantic worship",
+    "kink_petplay": "Petplay & ear/tail caressing",
+    "kink_blindfolds": "Blindfolds & sensory deprivation",
+    "kink_silk_restraints": "Light silk restraints",
+    "kink_costume_roleplay": "Costume / uniform roleplay",
+    "kink_biting_marking": "Biting & marking",
+    "kink_temperature_play": "Temperature play (ice & warmth)",
+    "kink_edging_denial": "Overstimulation & gentle edging",
+    "kink_mirror_exhibition": "Mirror observation & exhibition",
+    "kink_dirty_talk": "Audio stimulation / dirty talk",
+    "kink_mutual_voyeurism": "Mutual masturbation / voyeurism",
+    "kink_public_thrill": "Public thrill & risk of being caught",
+    "kink_impact_spanking": "Impact play & gentle spanking",
+    "kink_collaring": "Collaring & leashes",
+    "kink_shibari": "Bondage & shibari ropework",
+    "kink_breath_play": "Breath play (light)",
+    "kink_latex_leather": "Latex & leather accents",
+    "rushed_impatience": "Rushed impatience & entitlement",
+    "dead_silence": "Dead silence & emotional detachment",
+    "crude_degradation": "Crude degradation & insults",
+    "clumsy_rough_handling": "Clumsy / careless rough handling",
+    "unearned_bossiness": "Unearned bossiness & arrogance",
+    "limp_passivity": "Limp passivity & lack of effort",
+    "poor_hygiene": "Poor hygiene & neglect",
+    "purely_transactional": "Purely transactional feeling",
+    "careless_exposure": "Lack of discretion & careless exposure",
+    "aggressive_biting": "Overly aggressive biting or pinching",
+    "mocking_vulnerability": "Mocking or laughing at vulnerability",
+    "invasive_prying": "Prying into past intimacy & personal secrets",
+    "smothering_clinginess": "Smothering clinginess during intimacy",
+    "ignoring_aftercare": "Leaving abruptly without aftercare",
 }

@@ -68,6 +68,9 @@ class GeneratedImage(str):
         return instance
 
 
+_ALLOWED_IMAGE_EXTS: frozenset[str] = frozenset({".webp", ".png", ".jpg", ".jpeg"})
+
+
 def _write_file_sync(path: str, data: bytes):
     with open(path, "wb") as f:
         f.write(data)
@@ -75,10 +78,25 @@ def _write_file_sync(path: str, data: bytes):
 
 async def save_image_bytes(image_bytes: bytes, session_id: int | None = None, ext: str = "webp") -> GeneratedImage:
     """Saves raw image bytes directly to GENERATED_IMAGES_DIR and returns a GeneratedImage object."""
+    from mechanics.system.path_security import resolve_within_dir, sanitize_filename_component
+
     os.makedirs(GENERATED_IMAGES_DIR, exist_ok=True)
-    clean_sid = str(session_id) if session_id is not None else "gen"
-    filename = f"scene_{clean_sid}_{int(time.time())}_{secrets.token_hex(4)}.{ext.lstrip('.')}"
-    filepath = os.path.join(GENERATED_IMAGES_DIR, filename)
+    clean_sid = sanitize_filename_component(
+        str(session_id) if session_id is not None else "gen",
+        default="gen",
+        max_length=32,
+    )
+    raw_ext = f".{str(ext or 'webp').lstrip('.').lower()}"
+    safe_ext = raw_ext if raw_ext in _ALLOWED_IMAGE_EXTS else ".webp"
+    filename = f"scene_{clean_sid}_{int(time.time())}_{secrets.token_hex(4)}{safe_ext}"
+    filepath = str(
+        resolve_within_dir(
+            GENERATED_IMAGES_DIR,
+            filename,
+            single_segment_only=True,
+            allowed_extensions=_ALLOWED_IMAGE_EXTS,
+        )
+    )
 
     loop = asyncio.get_running_loop()
     await loop.run_in_executor(None, _write_file_sync, filepath, image_bytes)
@@ -90,14 +108,33 @@ async def save_image_bytes(image_bytes: bytes, session_id: int | None = None, ex
 async def download_and_save_image(remote_url: str, session_id: int | None = None) -> GeneratedImage:
     """Downloads an image from remote_url, saves it locally in GENERATED_IMAGES_DIR,
     and returns a GeneratedImage instance."""
+    from mechanics.system.path_security import (
+        PathSecurityError,
+        resolve_within_dir,
+        sanitize_filename_component,
+    )
+
     if not remote_url or not isinstance(remote_url, str):
         raise ValueError("Invalid remote_url provided to download_and_save_image")
 
     # If it is already a local URL (e.g. /images/...)
     if remote_url.startswith("/images/"):
-        fname = os.path.basename(remote_url)
-        fpath = os.path.join(GENERATED_IMAGES_DIR, fname)
-        return GeneratedImage(local_url=remote_url, local_path=fpath, remote_url="", filename=fname)
+        rel_name = remote_url[len("/images/"):]
+        try:
+            safe_path = resolve_within_dir(
+                GENERATED_IMAGES_DIR,
+                rel_name,
+                single_segment_only=True,
+                allowed_extensions=_ALLOWED_IMAGE_EXTS,
+            )
+        except PathSecurityError as exc:
+            raise ValueError(f"Invalid local image path: {exc}") from exc
+        return GeneratedImage(
+            local_url=f"/images/{safe_path.name}",
+            local_path=str(safe_path),
+            remote_url="",
+            filename=safe_path.name,
+        )
 
     os.makedirs(GENERATED_IMAGES_DIR, exist_ok=True)
     ext = "webp"
@@ -107,9 +144,20 @@ async def download_and_save_image(remote_url: str, session_id: int | None = None
     elif url_path.endswith(".jpg") or url_path.endswith(".jpeg"):
         ext = "jpg"
 
-    clean_sid = str(session_id) if session_id is not None else "gen"
+    clean_sid = sanitize_filename_component(
+        str(session_id) if session_id is not None else "gen",
+        default="gen",
+        max_length=32,
+    )
     filename = f"scene_{clean_sid}_{int(time.time())}_{secrets.token_hex(4)}.{ext}"
-    filepath = os.path.join(GENERATED_IMAGES_DIR, filename)
+    filepath = str(
+        resolve_within_dir(
+            GENERATED_IMAGES_DIR,
+            filename,
+            single_segment_only=True,
+            allowed_extensions=_ALLOWED_IMAGE_EXTS,
+        )
+    )
 
     try:
         _assert_live_image_allowed("GET", remote_url)

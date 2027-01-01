@@ -50,6 +50,7 @@ def apply_damage_to_combatant(
     is_crit: bool = False,
     apex_state: Optional[Dict[str, Any]] = None,
     target_attrs: Optional[Mapping[str, Any]] = None,
+    skip_unawakened_vuln: bool = False,
 ) -> int:
     """Applies incoming damage to any combatant (Player, Companion, or Enemy) with unified rules:
     
@@ -73,8 +74,29 @@ def apply_damage_to_combatant(
     if is_anom_combat and target.get("is_breached") and not target.get("_breached_this_round"):
         dmg = max(1, int(round(dmg * 1.35)))
 
-    # Pre-lethal Priority #1: LUK 11 Fate-Touched downgrades an incoming enemy crit BEFORE lethal checks.
     is_player_tgt = _is_player_target_for_apex(target)
+
+    # 1b. Unawakened Vulnerability: +50% incoming damage from supernatural Anomalies
+    if (
+        is_anom_combat
+        and not skip_unawakened_vuln
+        and isinstance(attacker, dict)
+        and not is_player_tgt
+        and not _is_player_target_for_apex(attacker)
+        and str(attacker.get("entity_type") or "").strip().lower() != "player"
+    ):
+        _t_basic = target.get("basic_info") if isinstance(target.get("basic_info"), Mapping) else {}
+        _t_tag = str(target.get("anomalous_npc_tag") or _t_basic.get("anomalous_npc_tag") or "").strip().lower()
+        if (
+            _t_tag in ("civilian", "unawakened")
+            and not target.get("is_folklore_villager")
+            and not target.get("is_folklore_local")
+        ):
+            from mechanics.characters.rosters.anomalous_npc_tags import is_supernatural_anomalous_entity
+            if is_supernatural_anomalous_entity(attacker):
+                dmg = max(1, round(dmg * 1.50))
+
+    # Pre-lethal Priority #1: LUK 11 Fate-Touched downgrades an incoming enemy crit BEFORE lethal checks.
     has_fate_touched = bool(
         is_player_tgt
         and (

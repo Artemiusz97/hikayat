@@ -366,18 +366,19 @@ STACKABLE_CONSUMABLE_TYPES = {"potion", "food", "drink", "consumable", "throwabl
 
 
 def compute_inventory_used_slots(items: list[dict]) -> int:
-    """Computes inventory slot usage with 5x virtual stacking for identical unequipped consumables (D9)."""
+    """Computes backpack slot usage excluding equipped items, with 5x virtual stacking for identical unequipped consumables (D9)."""
     total = 0
     stack_counts: dict[tuple[str, str, str, int], int] = {}
     for item in (items or []):
         if not isinstance(item, dict):
             continue
+        if bool(item.get("equipped") or item.get("is_equipped")):
+            continue
         raw_cost = int(item["slot_cost"]) if item.get("slot_cost") is not None else 1
         if raw_cost <= 0:
             continue
-        is_equipped = bool(item.get("equipped"))
         it_type_low = str(item.get("item_type") or "").strip().lower()
-        if not is_equipped and it_type_low in STACKABLE_CONSUMABLE_TYPES:
+        if it_type_low in STACKABLE_CONSUMABLE_TYPES:
             key = (
                 str(item.get("name") or "").strip().lower(),
                 it_type_low,
@@ -390,6 +391,21 @@ def compute_inventory_used_slots(items: list[dict]) -> int:
     for (_name, _itype, _eff, unit_cost), cnt in stack_counts.items():
         total += math.ceil(cnt / 5) * unit_cost
     return total
+
+
+def is_over_capacity_fast(
+    user_id: int,
+    items: list[dict] | None,
+    *,
+    char: dict | None = None,
+    session_id: int | None = None,
+) -> bool:
+    """Returns True when unequipped backpack slots strictly exceed inventory capacity (fast-path skips DB when used <= 30)."""
+    used = compute_inventory_used_slots(items or [])
+    if used <= 30:
+        return False
+    cap = db.get_character_inventory_capacity(user_id, char=char, session_id=session_id)
+    return bool(used > cap)
 
 
 def can_add_item(

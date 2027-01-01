@@ -1398,6 +1398,38 @@ SCHEMA_MIGRATIONS.append(
     )
 )
 
+SCHEMA_MIGRATIONS.append(
+    (
+        86,
+        "add_protagonist_voice_v86",
+        [
+            "ALTER TABLE user_settings ADD COLUMN protagonist_voice TEXT DEFAULT 'balanced'",
+            "ALTER TABLE sessions ADD COLUMN protagonist_voice TEXT DEFAULT 'balanced'",
+        ],
+    )
+)
+
+SCHEMA_MIGRATIONS.append(
+    (
+        87,
+        "add_phone_read_state_and_acks_v87",
+        [
+            "ALTER TABLE phone_messages ADD COLUMN is_read INTEGER NOT NULL DEFAULT 0",
+            "UPDATE phone_messages SET is_read = 1 WHERE LOWER(COALESCE(sender, '')) IN ('player', 'you')",
+            "ALTER TABLE phone_gossip_feed ADD COLUMN is_read INTEGER NOT NULL DEFAULT 0",
+            """CREATE TABLE IF NOT EXISTS phone_notification_acks (
+    session_id      INTEGER NOT NULL,
+    notif_key       TEXT NOT NULL,
+    ack_signature   TEXT NOT NULL DEFAULT '',
+    updated_turn    INTEGER NOT NULL DEFAULT 0,
+    updated_at      REAL NOT NULL DEFAULT 0,
+    PRIMARY KEY (session_id, notif_key)
+)""",
+            "CREATE INDEX IF NOT EXISTS idx_phone_notification_acks_session ON phone_notification_acks(session_id)",
+        ],
+    )
+)
+
 CURRENT_SCHEMA_VERSION: int = SCHEMA_MIGRATIONS[-1][0]
 
 

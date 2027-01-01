@@ -386,6 +386,23 @@ def _resolve_contact_kinship_row(
     person_row: Optional[dict[str, Any]],
 ) -> Optional[sqlite3.Row]:
     cid = person_row.get("contact_npc_id") if person_row else None
+    hit_rc, cached_contacts = db.uow_cache_get(("raw_session_contacts", int(session_id)), conn=c)
+    if hit_rc and isinstance(cached_contacts, list):
+        if cid:
+            cid_s = str(cid)
+            for r in cached_contacts:
+                if str(r.get("npc_id") or "") == cid_s:
+                    return r
+        if is_player_person_key(person_key):
+            for r in cached_contacts:
+                if '"self"' in str(r.get("relations_json") or "").lower():
+                    return r
+            return None
+        name_target = person_key.replace("_", " ")
+        for r in cached_contacts:
+            if str(r.get("npc_id") or "") == person_key or str(r.get("name") or "").lower() == name_target:
+                return r
+        return None
     if cid:
         row = c.execute(
             "SELECT household_id, household_role, basic_info_json, relations_json, npc_id, name FROM contacts WHERE session_id = ? AND npc_id = ?",

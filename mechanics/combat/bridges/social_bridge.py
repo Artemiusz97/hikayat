@@ -959,6 +959,17 @@ def handle_social_combat_ended(event: CombatEndedEvent) -> None:
         except Exception as err:
             log.warning("social_bridge could not load session %s: %s", sid, err)
 
+    from mechanics.combat.simulation_room import is_session_in_combat_sim
+
+    raw_snap_e = report.get("_combat_enemies_snapshot") or report.get("enemies") or ()
+    snap_enemies_s = [e for e in raw_snap_e if isinstance(e, Mapping)]
+    if (
+        report.get("is_combat_sim")
+        or is_session_in_combat_sim(sess)
+        or (snap_enemies_s and all(e.get("is_combat_sim_enemy") for e in snap_enemies_s))
+    ):
+        return
+
     lang = _session_language(sess)
     scen_key = str(sess.get("scenario") or report.get("scenario") or "fantasy").strip().lower()
     report_id = str(report.get("report_id") or f"cbt_s{sid}_t{_safe_int(event.turn, 0)}")

@@ -88,9 +88,9 @@ const EquippableTray = ({
   }, [equippableItems, selectedSlot, filterCat]);
 
   return (
-    <section data-testid="equippable-tray" className="space-y-2 min-w-0">
+    <section data-testid="equippable-tray" className="hk-flat-section space-y-2 min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-[11px] font-bold uppercase tracking-wider text-gray-300 leading-snug">
+        <h3 className="text-[11px] font-bold uppercase tracking-wider text-gray-200 leading-snug">
           {t('inventory.equippable_items', 'Equippable Items')}
         </h3>
 
@@ -113,27 +113,38 @@ const EquippableTray = ({
         )}
       </div>
 
-      {/* Category Filter Pills */}
-      <div className="flex flex-wrap gap-1">
-        {visibleCategories.map((cat) => (
-          <button
-            key={cat.id}
-            type="button"
-            onClick={() => setFilterCat(cat.id)}
-            className={`px-2 py-0.5 rounded text-[10.5px] font-medium leading-snug transition-colors ${
-              filterCat === cat.id
-                ? 'bg-fantasy-border text-fantasy-accent border border-fantasy-accent/50'
-                : 'bg-black/40 text-gray-400 hover:text-gray-200 border border-fantasy-border/30'
-            }`}
-          >
-            {t(cat.labelKey, cat.defaultLabel)}
-          </button>
-        ))}
-      </div>
+      {/* Hide category filter pills when the backpack has zero equippable items */}
+      {equippableItems.length > 0 && (
+        <div className="flex flex-wrap gap-1">
+          {visibleCategories.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              onClick={() => setFilterCat(cat.id)}
+              className={`px-2 py-0.5 rounded text-[11px] font-medium leading-snug transition-colors ${
+                filterCat === cat.id
+                  ? 'bg-fantasy-border text-fantasy-accent border border-fantasy-accent/50'
+                  : 'bg-black/40 text-gray-300 hover:text-gray-100 border border-fantasy-border/30'
+              }`}
+            >
+              {t(cat.labelKey, cat.defaultLabel)}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* Items */}
-      {filteredItems.length === 0 ? (
-        <div className="rounded-lg border border-fantasy-border/35 bg-black/25 px-3 py-4 text-center text-xs text-gray-400">
+      {equippableItems.length === 0 ? (
+        <p className="text-xs text-gray-300 leading-snug">
+          {selectedSlot
+            ? t('inventory.no_slot_equippable', {
+                slot: getSlotLabel(selectedSlot, t),
+                defaultValue: `No backpack items fit ${getSlotLabel(selectedSlot, t)}.`,
+              })
+            : t('inventory.no_spare_equippable', 'No spare equippable gear in backpack.')}
+        </p>
+      ) : filteredItems.length === 0 ? (
+        <div className="rounded-lg border border-fantasy-border/35 bg-black/25 px-3 py-3 text-center text-xs text-gray-300">
           {t('inventory.no_equippable_items', 'No equippable items match this filter.')}
         </div>
       ) : (
@@ -201,7 +212,7 @@ const EquippableTray = ({
                         {item.name}
                       </span>
                       {item.count > 1 && (
-                        <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 bg-fantasy-accent/20 text-fantasy-accent rounded border border-fantasy-accent/40">
+                        <span className="text-[11px] font-mono font-bold px-1.5 py-0.5 bg-fantasy-accent/20 text-fantasy-accent rounded border border-fantasy-accent/40 leading-snug">
                           x{item.count}
                         </span>
                       )}
@@ -211,20 +222,20 @@ const EquippableTray = ({
                       {plan.validSlots.slice(0, 2).map((slotName) => (
                         <span
                           key={slotName}
-                          className="text-[9.5px] px-1.5 py-0.5 rounded bg-black/50 border border-fantasy-border/45 text-gray-300 leading-snug"
+                          className="text-[11px] px-1.5 py-0.5 rounded bg-black/50 border border-fantasy-border/45 text-gray-300 leading-snug"
                         >
                           {getSlotLabel(slotName, t)}
                         </span>
                       ))}
                       {plan.validSlots.length > 2 && (
-                        <span className="text-[9.5px] px-1.5 py-0.5 rounded bg-black/50 border border-fantasy-border/45 text-gray-400 leading-snug">
+                        <span className="text-[11px] px-1.5 py-0.5 rounded bg-black/50 border border-fantasy-border/45 text-gray-300 leading-snug">
                           +{plan.validSlots.length - 2}
                         </span>
                       )}
                     </div>
 
                     {(statsSummary || cleanEffect) && (
-                      <p className="text-[11px] text-gray-400 leading-snug break-words">
+                      <p className="text-xs text-gray-300 leading-snug break-words">
                         {statsSummary || cleanEffect}
                       </p>
                     )}
@@ -232,7 +243,7 @@ const EquippableTray = ({
                     {(showModPips || gearPC.isPurifiedRelic) && (
                       <div className="flex flex-wrap items-center gap-1">
                         {showModPips && (
-                          <span className="inline-flex items-center gap-1 text-[9.5px] px-1.5 py-0.5 rounded bg-cyan-950/70 text-cyan-200 border border-cyan-700/55 font-semibold leading-snug">
+                          <span className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded bg-cyan-950/70 text-cyan-200 border border-cyan-700/55 font-semibold leading-snug">
                             <span className="inline-flex items-center gap-0.5" aria-hidden="true">
                               {Array.from({ length: Math.max(modSlots.max, modSlots.used) }).map(
                                 (_, idx) => (
@@ -257,7 +268,7 @@ const EquippableTray = ({
                           </span>
                         )}
                         {gearPC.isPurifiedRelic && (
-                          <span className="inline-flex items-center gap-1 text-[9.5px] px-1.5 py-0.5 rounded bg-emerald-950/75 text-emerald-200 border border-emerald-700/55 font-semibold leading-snug">
+                          <span className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded bg-emerald-950/75 text-emerald-200 border border-emerald-700/55 font-semibold leading-snug">
                             <ShieldCheck size={10} aria-hidden="true" />
                             <span>{t('equipment.purified_relic', 'Purified Relic')}</span>
                           </span>
@@ -272,16 +283,16 @@ const EquippableTray = ({
                           return (
                             <span
                               key={`tray-mod-${item.id}-${mod.mod_id}`}
-                              className="inline-flex flex-wrap items-center gap-1 text-[9.5px] px-1.5 py-0.5 rounded bg-slate-900/75 border border-cyan-800/55 text-cyan-100 leading-snug"
+                              className="inline-flex flex-wrap items-center gap-1 text-[11px] px-1.5 py-0.5 rounded bg-slate-900/75 border border-cyan-800/55 text-cyan-100 leading-snug"
                             >
                               <span className="font-semibold">{resolveModLabel(t, mod)}</span>
                               {mod.mount_group && (
-                                <span className="text-cyan-300/90">
+                                <span className="text-cyan-300">
                                   ({resolveMountGroupLabel(t, mod.mount_group)})
                                 </span>
                               )}
                               {modDeltas.length > 0 && (
-                                <span className="text-gray-300">{modDeltas.join(', ')}</span>
+                                <span className="text-gray-200">{modDeltas.join(', ')}</span>
                               )}
                             </span>
                           );
@@ -290,7 +301,7 @@ const EquippableTray = ({
                     )}
 
                     {gearPC.isCursed && gearPC.cursedDrawback && (
-                      <div className="flex items-start gap-1.5 text-[10px] text-rose-200 bg-rose-950/55 border border-rose-700/60 rounded px-2 py-1 leading-snug">
+                      <div className="flex items-start gap-1.5 text-[11px] text-rose-200 bg-rose-950/55 border border-rose-700/60 rounded px-2 py-1 leading-snug">
                         <AlertTriangle size={11} className="shrink-0 mt-0.5" aria-hidden="true" />
                         <span className="break-words">{gearPC.cursedDrawback.label}</span>
                       </div>
@@ -306,7 +317,7 @@ const EquippableTray = ({
                             <span
                               key={`tray-${item.id}-${badge.key}`}
                               data-testid={`item-seasonal-badge-${badge.key}`}
-                              className={`text-[9.5px] px-1.5 py-0.5 rounded border font-semibold leading-snug ${toneCls}`}
+                              className={`text-[11px] px-1.5 py-0.5 rounded border font-semibold leading-snug ${toneCls}`}
                             >
                               {t(`inventory.seasonal_badge.${badge.key}`, badge.label || badge.key)}
                             </span>
@@ -316,7 +327,7 @@ const EquippableTray = ({
                     )}
 
                     {isDirectSwap && (
-                      <div className="inline-flex items-center gap-1 text-[10px] text-amber-300 bg-amber-950/45 border border-amber-700/50 rounded px-1.5 py-0.5 leading-snug">
+                      <div className="inline-flex items-center gap-1 text-[11px] text-amber-200 bg-amber-950/45 border border-amber-700/50 rounded px-1.5 py-0.5 leading-snug">
                         <ArrowLeftRight size={10} className="shrink-0" aria-hidden="true" />
                         <span>
                           {displacedNames
@@ -335,10 +346,10 @@ const EquippableTray = ({
                     <button
                       type="button"
                       onClick={() => setInspectedItemId(isInspected ? null : item.id)}
-                      className={`px-1.5 py-1 rounded text-[10px] font-bold border leading-snug transition-colors ${
+                      className={`px-1.5 py-1 rounded text-[11px] font-bold border leading-snug transition-colors ${
                         isInspected
                           ? 'bg-cyan-950/70 text-cyan-200 border-cyan-600/60'
-                          : 'bg-black/60 hover:bg-neutral-800 text-gray-400 hover:text-gray-200 border-fantasy-border/60'
+                          : 'bg-black/60 hover:bg-neutral-800 text-gray-300 hover:text-gray-100 border-fantasy-border/60'
                       }`}
                       title={t('inventory.inspect_tooltip', 'Inspect Item Details & Stat Comparison')}
                     >
@@ -355,7 +366,7 @@ const EquippableTray = ({
                           setSlotPickerItemId(showPicker ? null : item.id);
                         }
                       }}
-                      className={`px-2 py-1 rounded text-[10px] font-bold uppercase leading-snug border transition-colors disabled:opacity-50 ${
+                      className={`px-2 py-1 rounded text-[11px] font-bold uppercase leading-snug border transition-colors disabled:opacity-50 ${
                         isDirectSwap
                           ? 'bg-amber-950/60 hover:bg-amber-900/75 text-amber-200 border-amber-600/60'
                           : 'bg-fantasy-accent/15 hover:bg-fantasy-accent/25 text-fantasy-accent border-fantasy-accent/40'
@@ -372,7 +383,7 @@ const EquippableTray = ({
 
                 {showPicker && (
                   <div className="pt-2 border-t border-fantasy-border/50 flex flex-wrap gap-1.5 items-center bg-black/40 p-2 rounded">
-                    <span className="text-[10px] uppercase tracking-wider text-gray-400 font-bold mr-1">
+                    <span className="text-[11px] uppercase tracking-wider text-gray-300 font-bold mr-1">
                       {t('inventory.equip_slot', 'Equip Slot:')}
                     </span>
                     {plan.options.map((slotName) => {
@@ -400,7 +411,7 @@ const EquippableTray = ({
                                 })
                               : getSlotLabel(slotName, t)
                           }
-                          className={`px-2 py-0.5 rounded text-[10px] font-bold leading-snug border transition-colors ${
+                          className={`px-2 py-0.5 rounded text-[11px] font-bold leading-snug border transition-colors ${
                             hasConflict
                               ? 'bg-amber-950/55 hover:bg-amber-900/70 text-amber-200 border-amber-600/60'
                               : 'bg-fantasy-accent/20 hover:bg-fantasy-accent/35 text-fantasy-accent border-fantasy-accent/50'
@@ -415,27 +426,27 @@ const EquippableTray = ({
                 )}
 
                 {isInspected && (
-                  <div className="pt-2 border-t border-fantasy-border/50 bg-black/60 p-2.5 rounded space-y-2 text-[11px]">
-                    <div className="flex flex-wrap items-center justify-between gap-1 text-gray-300">
-                      <span className="font-bold text-cyan-300 uppercase text-[10px] tracking-wider">
+                  <div className="pt-2 border-t border-fantasy-border/50 bg-black/60 p-2.5 rounded space-y-2 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-1 text-gray-200">
+                      <span className="font-bold text-cyan-300 uppercase text-[11px] tracking-wider leading-snug">
                         🔍 {t('inventory.item_inspector', 'Item Inspector')} —{' '}
                         {item.item_type || category}
                       </span>
                       {item.inspect_data?.slot && (
-                        <span className="text-[10px] font-mono text-gray-400">
+                        <span className="text-[11px] font-mono text-gray-300">
                           {item.inspect_data.slot}
                         </span>
                       )}
                     </div>
 
                     {statsSummary ? (
-                      <p className="text-gray-200 font-mono text-[11px] bg-black/50 p-1.5 rounded border border-fantasy-border/40 break-words">
+                      <p className="text-gray-100 font-mono text-xs bg-black/50 p-1.5 rounded border border-fantasy-border/40 break-words">
                         {statsSummary}
                       </p>
                     ) : cleanEffect ? (
-                      <p className="text-gray-300 break-words">{cleanEffect}</p>
+                      <p className="text-gray-200 break-words">{cleanEffect}</p>
                     ) : (
-                      <p className="text-gray-500 italic">
+                      <p className="text-gray-300 italic">
                         {t('inventory.no_stat_mods', 'No additional stat modifiers recorded.')}
                       </p>
                     )}
@@ -449,7 +460,7 @@ const EquippableTray = ({
                           return (
                             <span
                               key={`tray-det-${item.id}-${badge.key}`}
-                              className={`text-[9.5px] px-1.5 py-0.5 rounded border font-semibold leading-snug ${toneCls}`}
+                              className={`text-[11px] px-1.5 py-0.5 rounded border font-semibold leading-snug ${toneCls}`}
                             >
                               {badge.label}
                             </span>
@@ -464,12 +475,12 @@ const EquippableTray = ({
                       <div className="space-y-1 pt-1">
                         {gearPC.signaturePassive && (
                           <div className="rounded border border-violet-700/50 bg-violet-950/35 px-2 py-1 space-y-0.5">
-                            <span className="text-[9.5px] font-bold uppercase tracking-wider text-violet-300 block leading-snug">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-violet-200 block leading-snug">
                               {t('equipment.signature_passive', 'Signature Passive')}:{' '}
                               {gearPC.signaturePassive.name}
                             </span>
                             {formatSignaturePassiveSummary(gearPC.signaturePassive, t, scenario) && (
-                              <span className="text-[10px] text-violet-100 leading-snug block break-words">
+                              <span className="text-xs text-violet-100 leading-snug block break-words">
                                 {formatSignaturePassiveSummary(gearPC.signaturePassive, t, scenario)}
                               </span>
                             )}
@@ -477,14 +488,14 @@ const EquippableTray = ({
                         )}
                         {gearPC.anomalousPassives.length > 0 && (
                           <div className="rounded border border-purple-700/50 bg-purple-950/35 px-2 py-1 space-y-0.5">
-                            <span className="text-[9.5px] font-bold uppercase tracking-wider text-purple-300 block leading-snug">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-purple-200 block leading-snug">
                               {t('equipment.anomalous_passives', 'Anomalous Passives')}
                             </span>
                             <div className="flex flex-wrap gap-1">
                               {gearPC.anomalousPassives.map((pEntry, idx) => (
                                 <span
                                   key={`tray-ap-${item.id}-${idx}`}
-                                  className="text-[10px] text-purple-100 bg-purple-950/60 border border-purple-700/50 rounded px-1.5 py-0.5 leading-snug"
+                                  className="text-[11px] text-purple-100 bg-purple-950/60 border border-purple-700/50 rounded px-1.5 py-0.5 leading-snug"
                                 >
                                   {pEntry.label}
                                 </span>
@@ -493,7 +504,7 @@ const EquippableTray = ({
                           </div>
                         )}
                         {gearPC.grantedSpell?.name && (
-                          <div className="rounded border border-sky-700/50 bg-sky-950/35 px-2 py-1 text-[10px] text-sky-200 leading-snug">
+                          <div className="rounded border border-sky-700/50 bg-sky-950/35 px-2 py-1 text-xs text-sky-200 leading-snug">
                             <span className="font-bold">
                               {t('equipment.granted_spell', 'Granted Spell')}:
                             </span>{' '}
@@ -505,7 +516,7 @@ const EquippableTray = ({
 
                     {statDeltaRows.length > 0 && (
                       <div className="space-y-1 pt-1">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400 block">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-gray-300 block">
                           🔄 {t('inventory.vs_equipped', 'vs Equipped Comparison')}
                         </span>
                         <div className="grid grid-cols-2 sm:grid-cols-3 gap-1">
@@ -515,7 +526,7 @@ const EquippableTray = ({
                             return (
                               <div
                                 key={statName}
-                                className={`px-2 py-1 rounded border font-mono text-[10px] flex items-center justify-between gap-1 ${
+                                className={`px-2 py-1 rounded border font-mono text-[11px] flex items-center justify-between gap-1 ${
                                   isCategorical
                                     ? 'bg-slate-900/60 border-slate-600/50 text-slate-200'
                                     : isUp

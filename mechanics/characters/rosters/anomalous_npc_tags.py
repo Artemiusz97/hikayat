@@ -1,11 +1,13 @@
 from __future__ import annotations
 """
-Deterministic Special Agent vs. Civilian Tag Engine for Anomalous Incursions.
+Deterministic Awakened vs. Unawakened Tag Engine for Anomalous Incursions.
 
-Enforces permanent NPC classification, recruitment eligibility, Tier-scaled Special Agent
-combat vitals & MP-consuming innate ability AI, role-based Civilian mundane loadouts
-(100 HP / 0 MP, zero abilities, reduced chip damage vs. supernatural anomalies), and
-Civilian permadeath stakes when slain by hostile Anomalous Entities.
+Internal DB/wire tag keys (`TAG_SPECIAL_AGENT = "special_agent"` and `TAG_CIVILIAN = "civilian"`)
+are intentionally retained for backwards compatibility with existing saves and cross-scenario code;
+player-facing and LLM-facing labels are standardized to **Awakened** (rare Resonance users: agency
+operatives, freelancers, civilians, or criminals) and **Unawakened** (ordinary people using full
+standard stat-derived HP with 0 MP, zero abilities, mundane weapon penalty vs. anomalies unless
+using anomalous/elemental gear, +50% anomaly damage taken, and permadeath stakes).
 """
 import hashlib
 import json
@@ -17,6 +19,7 @@ import db
 from content import scenario_data
 from mechanics.attributes import (
     compute_role_vitals,
+    derive_hp,
     generate_npc_intrinsic_profile,
     scale_virtual_loadout,
 )
@@ -25,11 +28,16 @@ from mechanics.characters.rosters.roster_tags import (
     derive_age_group,
 )
 
-TAG_SPECIAL_AGENT = "special_agent"
-TAG_CIVILIAN = "civilian"
+TAG_SPECIAL_AGENT = "special_agent"  # Player/LLM label: Awakened
+TAG_CIVILIAN = "civilian"            # Player/LLM label: Unawakened
 TAG_ANOMALY_ENTITY = "anomaly_entity"
 TAG_FOLKLORE_VILLAGER = "folklore_villager"
 TAG_FOLKLORE_LOCAL = "folklore_local"
+
+_TAG_ALIASES: Dict[str, str] = {
+    "awakened": TAG_SPECIAL_AGENT,
+    "unawakened": TAG_CIVILIAN,
+}
 
 CIVILIAN_BASE_HP = 100
 CIVILIAN_BASE_MP = 0
@@ -202,6 +210,7 @@ def classify_anomalous_npc_tag(
         basic.get("anomalous_npc_tag"),
     ):
         clean_t = str(raw_tag or "").strip().lower()
+        clean_t = _TAG_ALIASES.get(clean_t, clean_t)
         if clean_t in (
             TAG_SPECIAL_AGENT,
             TAG_CIVILIAN,
@@ -275,6 +284,7 @@ def classify_anomalous_npc_tag(
             if isinstance(c_rec, dict):
                 cb = _extract_basic_info(c_rec)
                 persisted_c_tag = str(cb.get("anomalous_npc_tag") or c_rec.get("anomalous_npc_tag") or "").strip().lower()
+                persisted_c_tag = _TAG_ALIASES.get(persisted_c_tag, persisted_c_tag)
                 if persisted_c_tag in (TAG_SPECIAL_AGENT, TAG_CIVILIAN, TAG_FOLKLORE_VILLAGER, TAG_FOLKLORE_LOCAL):
                     return persisted_c_tag
                 if cb.get("is_folklore_local") or c_rec.get("is_folklore_local"):
@@ -307,6 +317,7 @@ def classify_anomalous_npc_tag(
                     or l_meta.get("anomalous_npc_tag")
                     or ""
                 ).strip().lower()
+                persisted_l_tag = _TAG_ALIASES.get(persisted_l_tag, persisted_l_tag)
                 if persisted_l_tag in (TAG_SPECIAL_AGENT, TAG_CIVILIAN, TAG_FOLKLORE_VILLAGER, TAG_FOLKLORE_LOCAL):
                     return persisted_l_tag
                 if l_meta.get("is_folklore_local") or lore_ent.get("is_folklore_local"):
@@ -879,15 +890,16 @@ def format_innate_ability_details(innate_abilities: List[Any]) -> List[Dict[str,
 def format_anomalous_tag_label(tag: str | None) -> str:
     """Return the canonical display label for an Anomalous Incursions NPC tag."""
     key = str(tag or "").strip().lower()
+    key = _TAG_ALIASES.get(key, key)
     if key == TAG_SPECIAL_AGENT:
-        return "Special Agent"
+        return "Awakened"
     if key == TAG_FOLKLORE_LOCAL:
         return "Spirit Resident"
     if key == TAG_FOLKLORE_VILLAGER:
         return "Folklore Spirit"
     if key == TAG_ANOMALY_ENTITY:
         return "Anomaly"
-    return "Civilian"
+    return "Unawakened"
 
 
 def hydrate_anomalous_npc_profile(
@@ -1161,7 +1173,7 @@ def hydrate_anomalous_npc_profile(
         )
         return {
             "anomalous_npc_tag": TAG_SPECIAL_AGENT,
-            "anomalous_tag_label": "Special Agent",
+            "anomalous_tag_label": "Awakened",
             "is_special_agent": True,
             "can_recruit_companion": True,
             "agent_tier": agent_tier,
@@ -1197,11 +1209,11 @@ def hydrate_anomalous_npc_profile(
     )
     return {
         "anomalous_npc_tag": TAG_CIVILIAN,
-        "anomalous_tag_label": "Civilian",
+        "anomalous_tag_label": "Unawakened",
         "is_special_agent": False,
         "can_recruit_companion": False,
         "agent_tier": 0,
-        "rank_title": "Civilian",
+        "rank_title": role_text or "Unawakened",
         "agent_class": "",
         "faction_id": "",
         "faction_name": "",
@@ -1415,13 +1427,14 @@ def build_anomalous_human_combatant_enemy(
             "affixes": [],
         }
 
+    _fallback_civ_hp = derive_hp(1, int(prof.get("level") or 1))
     return {
         "name": name,
-        "archetype": "Civilian Combatant",
+        "archetype": "Unawakened Combatant",
         "level": int(prof.get("level") or 1),
         "tier_rank": 1,
-        "hp": int(prof.get("hp") or CIVILIAN_BASE_HP),
-        "max_hp": int(prof.get("max_hp") or CIVILIAN_BASE_HP),
+        "hp": int(prof.get("hp") or _fallback_civ_hp),
+        "max_hp": int(prof.get("max_hp") or _fallback_civ_hp),
         "mp": 0,
         "max_mp": 0,
         "stats": prof["stats"],

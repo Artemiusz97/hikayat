@@ -18,7 +18,9 @@ import {
   Swords,
   Volume2,
 } from 'lucide-react';
-import { localizeConsumableCue } from '../ActionPanel/EnemyTacticalCard';
+import EnemyTacticalCard, { localizeConsumableCue } from '../ActionPanel/EnemyTacticalCard';
+import { enrichPredictedInitiative } from '../../utils/combatOrder';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 
 function LevelUpBanner({ summary }) {
   const { t } = useTranslation();
@@ -45,7 +47,7 @@ function LevelUpBanner({ summary }) {
           <Sparkles size={14} className="text-amber-300 shrink-0" aria-hidden="true" />
           <span>{t('feed.level_up_banner_title', 'Level Up!')}</span>
         </div>
-        <span className="font-mono font-bold text-amber-200 px-2 py-0.5 rounded bg-black/40 border border-amber-400/40 leading-snug">
+        <span className="font-mono font-bold text-amber-200 px-2 py-0.5 rounded border border-amber-400/40 leading-snug">
           {t('feed.level_up_range', {
             from: fromLvl,
             to: toLvl,
@@ -94,7 +96,7 @@ function LevelUpBanner({ summary }) {
             return (
               <span
                 key={bp?.id || bIdx}
-                className="px-2 py-0.5 rounded bg-indigo-950/65 border border-indigo-500/55 text-indigo-100 text-[10.5px] font-semibold leading-snug break-words"
+                className="px-2 py-0.5 rounded bg-indigo-950/65 border border-indigo-500/55 text-indigo-100 text-[11px] font-semibold leading-snug break-words"
               >
                 {t('feed.level_up_breakpoint_unlocked', {
                   title: bpTitle,
@@ -139,6 +141,8 @@ const StoryFeed = ({
   onPlayAllFromStory = null,
   onStopSpeech = null,
   combatPreviewPriority = 0,
+  showCompactCombatStrip = true,
+  compactCombatMode = false,
 }) => {
   const { t } = useTranslation();
   const scrollContainerRef = useRef(null);
@@ -147,6 +151,7 @@ const StoryFeed = ({
   const prevSessionIdRef = useRef(currentScene?.id);
   const prevProcessingRef = useRef(Boolean(processing));
   const hasInitialScrolledRef = useRef(false);
+  const [compactInspectOpen, setCompactInspectOpen] = useState(false);
 
   const histList = Array.isArray(history) ? history : [];
   const seenHistCountRef = useRef(histList.length);
@@ -248,60 +253,199 @@ const StoryFeed = ({
   );
   const conversationLock = currentScene?.conversation_lock;
 
-  const enrichedPredictedOrder = useMemo(() => {
-    const rawOrder = Array.isArray(currentScene?.predicted_initiative)
-      ? currentScene.predicted_initiative
+  const interludeContext = useMemo(() => {
+    const compList = Array.isArray(currentScene?.party_npcs)
+      ? currentScene.party_npcs
       : [];
-    if (rawOrder.length === 0) return [];
-
-    const rosterByName = new Map();
-    const registerActor = (actor) => {
-      if (!actor || typeof actor !== 'object') return;
-      const key = String(actor.name || actor.character_name || '').trim().toLowerCase();
-      if (key && !rosterByName.has(key)) {
-        rosterByName.set(key, actor);
-      }
+    const firstComp = compList[0];
+    const compName =
+      typeof firstComp === 'string'
+        ? firstComp
+        : firstComp?.name || firstComp?.npc_name || '';
+    const weatherRaw =
+      currentScene?.weather?.active?.archetype ||
+      currentScene?.weather?.active?.label ||
+      currentScene?.weather?.active?.condition ||
+      currentScene?.weather?.archetype ||
+      currentScene?.weather?.label ||
+      currentScene?.weather?.condition ||
+      currentScene?.weather_condition ||
+      '';
+    return {
+      inCombat: activeMonsters.some((m) => Number(m?.hp ?? 1) > 0),
+      inStealth: Boolean(currentScene?.stealth_state?.is_hidden || currentScene?.stealth_state?.active),
+      dialoguePartner: conversationLock || '',
+      companionName: compName,
+      weather: weatherRaw,
+      location: currentScene?.current_location || '',
+      scenario: currentScene?.scenario || '',
     };
-
-    registerActor(currentScene?.character);
-    (Array.isArray(currentScene?.party_npcs) ? currentScene.party_npcs : []).forEach(registerActor);
-    (Array.isArray(rawMonsters) ? rawMonsters : []).forEach(registerActor);
-
-    return rawOrder.map((entry) => {
-      if (!entry || typeof entry !== 'object') return entry;
-      const match = rosterByName.get(String(entry.name || '').trim().toLowerCase());
-      if (!match) return entry;
-      return {
-        ...entry,
-        hp: entry.hp ?? match.hp,
-        max_hp: entry.max_hp ?? match.max_hp,
-        status_effects: entry.status_effects ?? match.status_effects,
-        boss_overcast_telegraph: entry.boss_overcast_telegraph ?? match.boss_overcast_telegraph ?? null,
-        telegraphed_overcast: entry.telegraphed_overcast ?? match.telegraphed_overcast ?? null,
-        telegraphed_skill: entry.telegraphed_skill ?? match.telegraphed_skill ?? null,
-      };
-    });
   }, [
-    currentScene?.predicted_initiative,
-    currentScene?.character,
+    activeMonsters,
+    conversationLock,
+    currentScene?.current_location,
     currentScene?.party_npcs,
-    rawMonsters,
+    currentScene?.scenario,
+    currentScene?.stealth_state?.active,
+    currentScene?.stealth_state?.is_hidden,
+    currentScene?.weather?.active?.archetype,
+    currentScene?.weather?.active?.condition,
+    currentScene?.weather?.active?.label,
+    currentScene?.weather?.archetype,
+    currentScene?.weather?.condition,
+    currentScene?.weather?.label,
+    currentScene?.weather_condition,
   ]);
+
+  const enrichedPredictedOrder = useMemo(
+    () => enrichPredictedInitiative(currentScene, rawMonsters),
+    [currentScene, rawMonsters]
+  );
+
+  const activeModifierChips = currentScene?.combat_context?.modifier_chips || [];
+  const hasModifierChips = Array.isArray(activeModifierChips) && activeModifierChips.length > 0;
+  const compactActiveMonsters = activeMonsters.filter((m) => Number(m.hp ?? 1) > 0);
+  const compactTargetObj =
+    compactActiveMonsters.find((m) => m.name === selectedCombatTarget) ||
+    compactActiveMonsters[0] ||
+    null;
 
   return (
     <div className="flex flex-col flex-auto min-h-0 max-h-full w-full min-w-0 relative z-10">
-      {/* Pinned Active Combat Hostiles Strip */}
-      {activeMonsters.length > 0 && (
+      {/* Desktop Right-Rail Mode: keep StoryFeed pure prose (show only battlefield modifier chips if active) */}
+      {!showCompactCombatStrip && activeMonsters.length > 0 && hasModifierChips && (
+        <div className="shrink-0 border-b border-fantasy-border/25 px-5 py-1.5">
+          <div className="max-w-[70ch] mx-auto">
+            <CombatModifiersStrip
+              modifierChips={activeModifierChips}
+              showPercentages={showPercentages}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Compact Zen / Mobile Single-Row Fallback Strip */}
+      {showCompactCombatStrip && compactCombatMode && activeMonsters.length > 0 && (
+        <div
+          data-testid="compact-combat-strip"
+          className="shrink-0 max-h-[min(14rem,36dvh)] overflow-y-auto overscroll-contain custom-scrollbar border-b border-fantasy-border/25 px-4 py-2 space-y-1.5"
+        >
+          <div className="max-w-[70ch] mx-auto space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
+              <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                {compactActiveMonsters.map((monster, idx) => {
+                  const maxHp = Math.max(1, Number(monster.max_hp || monster.hp || 100));
+                  const hp = Math.max(0, Number(monster.hp ?? maxHp));
+                  const isSel = compactTargetObj?.name === monster.name;
+                  return (
+                    <button
+                      key={`${monster.name}-${idx}`}
+                      type="button"
+                      aria-pressed={isSel}
+                      onClick={() => onSelectCombatTarget?.(monster.name)}
+                      className={`px-2 py-0.5 rounded-full border text-xs inline-flex items-center gap-1.5 transition-colors ${
+                        isSel
+                          ? 'border-amber-400/70 bg-amber-500/20 text-amber-100 font-semibold'
+                          : 'border-fantasy-border/45 text-gray-200 hover:border-amber-400/50'
+                      }`}
+                    >
+                      <span>{isSel ? `▶ #${idx + 1}` : `#${idx + 1}`} {monster.name}</span>
+                      {showEnemyHp && (
+                        <span className="font-mono text-[11px] tabular-nums text-gray-200">
+                          {hp}/{maxHp}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+              {compactTargetObj && (
+                <button
+                  type="button"
+                  aria-expanded={compactInspectOpen}
+                  onClick={() => setCompactInspectOpen((prev) => !prev)}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-fantasy-border/45 hover:border-amber-400/60 text-xs text-gray-200 shrink-0"
+                >
+                  <span>
+                    {compactInspectOpen
+                      ? t('combat.hide_short', 'Hide')
+                      : t('combat.inspect_short', 'Inspect')}
+                  </span>
+                  {compactInspectOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                </button>
+              )}
+            </div>
+
+            {compactInspectOpen && compactTargetObj && (
+              <div className="pt-1.5 border-t border-fantasy-border/20 space-y-2">
+                {(compactTargetObj.stability != null ||
+                  compactTargetObj.is_breached ||
+                  compactTargetObj.is_staggered) && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono">
+                    {compactTargetObj.stability != null && (
+                      <span className="hk-chip bg-amber-950/50 text-amber-200 border border-amber-500/40 tabular-nums">
+                        {t('combat.stability_label', 'Poise')}: {Math.max(0, Number(compactTargetObj.stability))}
+                        {compactTargetObj.max_stability != null
+                          ? `/${Math.max(1, Number(compactTargetObj.max_stability))}`
+                          : ''}
+                      </span>
+                    )}
+                    {compactTargetObj.is_breached && (
+                      <span className="hk-chip bg-red-950/60 text-red-200 border border-red-500/50 font-semibold uppercase">
+                        {t('combat.breached_badge', 'Breached')}
+                      </span>
+                    )}
+                    {compactTargetObj.is_staggered && (
+                      <span className="hk-chip bg-amber-950/60 text-amber-200 border border-amber-400/50 font-semibold uppercase">
+                        {t('combat.staggered_badge', 'Staggered')}
+                      </span>
+                    )}
+                  </div>
+                )}
+                <EnemyTacticalCard
+                  enemy={compactTargetObj}
+                  scenario={currentScene?.scenario}
+                  showEnemyIntent={showEnemyIntent}
+                  flat
+                  defaultExpanded
+                  hideToggle
+                />
+                <CombatInitiativeRail
+                  predictedOrder={enrichedPredictedOrder}
+                  previewPriority={combatPreviewPriority}
+                  showEnemyIntent={showEnemyIntent}
+                  showPercentages={showPercentages}
+                  showEnemyHp={showEnemyHp}
+                />
+              </div>
+            )}
+
+            {hasModifierChips && (
+              <CombatModifiersStrip
+                modifierChips={activeModifierChips}
+                showPercentages={showPercentages}
+              />
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Standalone Combat Hostiles Strip (legacy default for isolated StoryFeed mounts) */}
+      {showCompactCombatStrip && !compactCombatMode && activeMonsters.length > 0 && (
         <div className="shrink-0 border-b border-red-500/30 bg-red-950/20 px-4 sm:px-6 py-2.5 max-h-[34%] overflow-y-auto overscroll-contain custom-scrollbar">
           <div className="max-w-[70ch] mx-auto space-y-2">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="flex items-center gap-2 text-red-300 font-rpg font-bold text-xs sm:text-sm uppercase tracking-wider">
                 <Swords size={15} className="text-red-400 animate-pulse" />
-                <span>{t('feed.active_combat', 'Active Combat Encounter')}</span>
+                <span>
+                  {activeMonsters.filter((m) => (m.hp ?? 1) > 0).length === 1
+                    ? t('combat.enemy_singular', 'Enemy')
+                    : t('combat.enemies_plural', 'Enemies')}
+                </span>
               </div>
               <div className="flex items-center gap-1.5 flex-wrap">
                 {currentScene?.construct_status && (
-                  <span className="hk-chip bg-cyan-500/20 text-cyan-200 font-mono text-[10.5px]">
+                  <span className="hk-chip bg-cyan-500/20 text-cyan-200 font-mono text-[11px]">
                     🤖{' '}
                     {t('awakened.construct_active', {
                       name: currentScene.construct_status.name,
@@ -314,7 +458,7 @@ const StoryFeed = ({
                       : ''}
                   </span>
                 )}
-                <span className="hk-chip bg-red-500/25 text-red-200 font-mono text-[10.5px]">
+                <span className="hk-chip bg-red-500/25 text-red-200 font-mono text-[11px]">
                   {t('feed.hostiles_active', {
                     active: activeMonsters.filter((m) => (m.hp ?? 1) > 0)
                       .length,
@@ -335,7 +479,7 @@ const StoryFeed = ({
               showEnemyHp={showEnemyHp}
             />
             <CombatModifiersStrip
-              modifierChips={currentScene?.combat_context?.modifier_chips || []}
+              modifierChips={activeModifierChips}
               showPercentages={showPercentages}
             />
 
@@ -395,7 +539,7 @@ const StoryFeed = ({
                           size={13}
                           className={
                             isDefeated
-                              ? 'text-gray-500 shrink-0'
+                              ? 'text-gray-400 shrink-0'
                               : isSelectedTarget
                                 ? 'text-amber-400 shrink-0'
                                 : 'text-red-400 shrink-0'
@@ -412,13 +556,13 @@ const StoryFeed = ({
                           {monster.name}
                         </span>
                         {isSelectedTarget && (
-                          <span className="hk-chip bg-amber-500/25 text-amber-200 text-[9px] font-bold uppercase shrink-0">
+                          <span className="hk-chip bg-amber-500/25 text-amber-200 text-[11px] font-bold uppercase shrink-0">
                             🎯 {t('feed.target', 'Target')}
                           </span>
                         )}
                         {!isDefeated && monster.aggro_target_name && (
                           <span
-                            className={`hk-chip text-[9px] font-bold shrink-0 ${
+                            className={`hk-chip text-[11px] font-bold shrink-0 ${
                               monster.aggro_mode === 'taunted'
                                 ? 'bg-amber-500/20 text-amber-200'
                                 : 'bg-rose-500/20 text-rose-200'
@@ -434,7 +578,7 @@ const StoryFeed = ({
                         {!isDefeated && monster.threat_gap_tier && (
                           <span
                             data-testid="story-threat-gap-badge"
-                            className={`px-1.5 py-0.5 rounded border text-[9.5px] font-bold uppercase tracking-wider leading-none ${
+                            className={`px-1.5 py-0.5 rounded border text-[11px] font-bold uppercase tracking-wider leading-none ${
                               monster.threat_gap_tier === 'overwhelming'
                                 ? 'bg-rose-950/85 border-rose-500/80 text-rose-200'
                                 : 'bg-amber-950/85 border-amber-500/75 text-amber-200'
@@ -445,7 +589,7 @@ const StoryFeed = ({
                               : t('combat.threat_gap_formidable', 'Formidable')}
                           </span>
                         )}
-                        <span className="text-[10px] font-mono tabular-nums text-red-300 shrink-0">
+                        <span className="text-[11px] font-mono tabular-nums text-red-300 shrink-0">
                           Lv.{monster.level || 1}
                         </span>
                       </div>
@@ -456,7 +600,7 @@ const StoryFeed = ({
                         {compactSubtitle && (
                           <span
                             data-testid="story-enemy-compact-subtitle"
-                            className="text-[10.5px] text-gray-300/90 leading-snug break-words"
+                            className="text-[11px] text-gray-300 leading-snug break-words"
                           >
                             {compactSubtitle}
                           </span>
@@ -465,7 +609,7 @@ const StoryFeed = ({
                           <span
                             data-testid="story-enemy-consumable-pill"
                             title={consumableCues.join(', ')}
-                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-950/65 border border-emerald-600/55 text-emerald-200 text-[9.5px] font-mono font-semibold leading-snug"
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-950/65 border border-emerald-600/55 text-emerald-200 text-[11px] font-mono font-semibold leading-snug"
                           >
                             <FlaskConical size={10} className="text-emerald-300 shrink-0" aria-hidden="true" />
                             <span>
@@ -486,7 +630,7 @@ const StoryFeed = ({
 
                     {showEnemyHp && (
                       <div className="space-y-0.5">
-                        <div className="flex justify-between items-center text-[10px] font-mono">
+                        <div className="flex justify-between items-center text-[11px] font-mono">
                           <span className="text-red-300 flex items-center gap-1">
                             <Heart size={10} className="text-red-400" /> HP
                           </span>
@@ -529,8 +673,8 @@ const StoryFeed = ({
                           : t('combat.stagger_label', 'Stagger');
                         return (
                           <div className="mt-1.5 pl-2 border-l-2 border-amber-400/75 space-y-1">
-                            <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
-                              <span className="font-bold text-amber-200 truncate">
+                            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-[11px] font-mono">
+                              <span className="font-bold text-amber-200 min-w-0 break-words leading-snug">
                                 ⚠️ {t('combat.charging_skill', 'CHARGING')}:{' '}
                                 {skillLabel}
                               </span>
@@ -597,7 +741,7 @@ const StoryFeed = ({
                         return (
                           <div className="mt-1.5 pt-1 border-t border-red-500/25 space-y-1">
                             {isBreached ? (
-                              <div className="px-2 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-200 text-[10px] font-mono font-bold uppercase tracking-wider text-center animate-pulse">
+                              <div className="px-2 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-200 text-[11px] font-mono font-bold uppercase tracking-wider text-center animate-pulse">
                                 💥{' '}
                                 {t('awakened.breached_badge', {
                                   turns: breachTurns,
@@ -606,7 +750,7 @@ const StoryFeed = ({
                               </div>
                             ) : (
                               <div className="space-y-0.5">
-                                <div className="flex justify-between items-center text-[9.5px] font-mono">
+                                <div className="flex justify-between items-center text-[11px] font-mono">
                                   <span className="text-cyan-300">
                                     💠 {t('awakened.stability_label', 'Poise')}
                                   </span>
@@ -624,13 +768,13 @@ const StoryFeed = ({
                             )}
                             {weakList.length > 0 && (
                               <div className="flex items-center gap-1 flex-wrap">
-                                <span className="text-[9px] font-mono uppercase text-gray-400">
+                                <span className="text-[11px] font-mono uppercase text-gray-300">
                                   {t('awakened.weakness_label', 'Weak')}:
                                 </span>
                                 {weakList.map((wk, wIdx) => (
                                   <span
                                     key={`${wk}-${wIdx}`}
-                                    className={`text-[9px] font-mono font-bold uppercase px-1.5 py-0.5 rounded ${
+                                    className={`text-[11px] font-mono font-bold uppercase px-1.5 py-0.5 rounded ${
                                       wk === '?'
                                         ? 'bg-purple-500/25 text-purple-200'
                                         : 'bg-cyan-500/20 text-cyan-200'
@@ -643,7 +787,7 @@ const StoryFeed = ({
                             )}
                             {monster.tether_vessel_name && (
                               <div
-                                className={`text-[9.5px] font-mono font-semibold ${
+                                className={`text-[11px] font-mono font-semibold ${
                                   monster.tether_sealed
                                     ? 'text-emerald-300'
                                     : 'text-amber-300'
@@ -679,7 +823,7 @@ const StoryFeed = ({
                           return (
                             <span
                               key={sIdx}
-                              className="hk-chip bg-amber-500/20 text-amber-200 font-mono text-[9px]"
+                              className="hk-chip bg-amber-500/20 text-amber-200 font-mono text-[11px]"
                             >
                               {baseName}
                               {stacks > 1 ? ` x${stacks}` : ''}
@@ -833,7 +977,7 @@ const StoryFeed = ({
                         : t('tts.read_turn', 'Read Aloud')
                     }
                     aria-pressed={speakingTurnId === `feed-open-${currentScene?.id ?? 's'}`}
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-semibold transition-colors cursor-pointer shrink-0 ${
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-semibold transition-colors cursor-pointer shrink-0 ${
                       speakingTurnId === `feed-open-${currentScene?.id ?? 's'}`
                         ? 'bg-fantasy-accent/25 text-fantasy-accent border-fantasy-accent/60'
                         : 'bg-white/5 text-gray-300 border-white/10 hover:text-fantasy-accent hover:border-fantasy-accent/40'
@@ -877,6 +1021,7 @@ const StoryFeed = ({
             onCancelTurn={onCancelTurn}
             currentSceneId={currentScene?.id}
             showPercentages={showPercentages}
+            interludeContext={interludeContext}
             scrollContainerRef={scrollContainerRef}
             shouldStickToBottomRef={shouldStickToBottomRef}
             isStreaming={isStreaming}
@@ -899,7 +1044,7 @@ const StoryFeed = ({
               </div>
               {currentScene?.active_dialogue_mood?.mood_key && (
                 <span
-                  className={`text-[10px] font-mono px-2 py-0.5 rounded font-semibold ${
+                  className={`text-[11px] font-mono px-2 py-0.5 rounded font-semibold ${
                     currentScene.active_dialogue_mood.mood_key === 'Engaged'
                       ? 'bg-emerald-500/20 text-emerald-300'
                       : currentScene.active_dialogue_mood.mood_key === 'Guarded'

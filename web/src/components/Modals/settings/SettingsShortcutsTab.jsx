@@ -1,6 +1,7 @@
 import { Keyboard } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useUiPreferences } from '../../../theme/UiPreferencesProvider';
+import { SettingToggleRow, SettingsGroup } from './SettingsPrimitives';
 
 export const ShortcutsReferenceGrid = ({
   disabled = false,
@@ -92,19 +93,19 @@ export const ShortcutsReferenceGrid = ({
 
   return (
     <div
-      className={`grid ${columnsClass} gap-3.5 transition-opacity ${
-        disabled ? 'opacity-50' : ''
+      className={`grid ${columnsClass} gap-3 transition-opacity ${
+        disabled ? 'opacity-65' : ''
       }`}
     >
       {sections.map((section) => (
         <div
           key={section.title}
-          className="rounded-xl border border-fantasy-border/45 bg-black/30 p-3.5 space-y-2.5 min-w-0"
+          className="rounded-xl border border-fantasy-border/35 bg-gray-500/10 p-3 space-y-2 min-w-0"
         >
-          <h3 className="text-[11px] font-bold uppercase tracking-wider text-fantasy-accent border-b border-fantasy-border/30 pb-1.5">
+          <h4 className="text-[11px] font-bold uppercase tracking-wider text-fantasy-accent border-b border-fantasy-border/25 pb-1.5">
             {section.title}
-          </h3>
-          <ul className="space-y-2">
+          </h4>
+          <ul className="space-y-1.5">
             {section.items.map((item) => (
               <li
                 key={item.label}
@@ -114,13 +115,13 @@ export const ShortcutsReferenceGrid = ({
                 <span className="inline-flex items-center gap-1 shrink-0">
                   {item.keys.map((k, idx) =>
                     k === '–' ? (
-                      <span key={`${k}-${idx}`} className="text-gray-500 text-[11px]">
+                      <span key={`${k}-${idx}`} className="text-gray-300 text-[11px]">
                         –
                       </span>
                     ) : (
                       <kbd
                         key={`${k}-${idx}`}
-                        className="inline-flex items-center justify-center min-w-[1.5rem] h-6 px-1.5 rounded-md bg-black/65 border border-fantasy-border/70 text-[10.5px] font-mono font-bold text-amber-200 shadow-sm"
+                        className="inline-flex items-center justify-center min-w-[1.5rem] h-6 px-1.5 rounded-md bg-fantasy-dark/70 border border-fantasy-border/60 text-[11px] font-mono font-bold text-fantasy-accent"
                       >
                         {k}
                       </kbd>
@@ -141,42 +142,25 @@ const SettingsShortcutsTab = () => {
   const { hotkeysEnabled, setHotkeysEnabled } = useUiPreferences();
 
   return (
-    <div className="hk-flat-section space-y-4">
-      <div className="space-y-1">
-        <div className="flex items-center gap-2">
-          <Keyboard size={16} className="text-fantasy-accent shrink-0" />
-          <span className="font-semibold text-gray-100 text-sm">
-            {t('hotkeys.title', 'Keyboard Shortcuts')}
-          </span>
-        </div>
-        <p className="text-xs text-gray-400 leading-relaxed">
-          {t('hotkeys.subtitle', 'Fast keyboard ergonomics — automatically paused while typing')}
-        </p>
-      </div>
-
-      <div className="flex items-center justify-between gap-4 pt-1 pb-2 border-b border-fantasy-border/25">
-        <div className="min-w-0">
-          <span className="text-xs font-semibold text-gray-200 block">
-            {t('hotkeys.enable_label', 'Enable In-Game Keyboard Shortcuts')}
-          </span>
-          <span className="text-[11px] text-gray-400 block mt-0.5">
-            {t(
-              'hotkeys.enable_desc',
-              'Use single-key shortcuts for choices, drawers, and Command Palette (Ctrl+K) during active adventures.'
-            )}
-          </span>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={hotkeysEnabled}
-          aria-label={t('hotkeys.enable_label', 'Enable In-Game Keyboard Shortcuts')}
-          onClick={() => setHotkeysEnabled(!hotkeysEnabled)}
-          className={`hk-toggle ${hotkeysEnabled ? 'is-on' : ''}`}
+    <div>
+      <SettingsGroup
+        title={t('hotkeys.title', 'Keyboard Shortcuts')}
+        icon={Keyboard}
+      >
+        <SettingToggleRow
+          title={t('hotkeys.enable_label', 'Enable In-Game Keyboard Shortcuts')}
+          description={t('hotkeys.subtitle', 'Fast keyboard ergonomics — automatically paused while typing')}
+          checked={hotkeysEnabled}
+          onChange={() => setHotkeysEnabled(!hotkeysEnabled)}
         />
-      </div>
 
-      <ShortcutsReferenceGrid disabled={!hotkeysEnabled} />
+        <div className="pt-2 border-t border-fantasy-border/25">
+          <ShortcutsReferenceGrid
+            disabled={!hotkeysEnabled}
+            columnsClass="grid-cols-1 sm:grid-cols-2"
+          />
+        </div>
+      </SettingsGroup>
     </div>
   );
 };

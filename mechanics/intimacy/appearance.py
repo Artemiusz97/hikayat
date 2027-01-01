@@ -36,7 +36,7 @@ _CHILD_STRIPPED_INTIMATE_KEYS = (
     "act_likes", "act_dislikes", "undergarments", "bra", "underwear",
     "predetermined_intercourse", "intercourse_experience", "oral_experience",
     "manual_experience", "anal_experience",
-    "body_likes", "body_dislikes", "height_pref_seeded",
+    "body_likes", "body_dislikes", "height_pref_seeded", "physique_pref_seeded",
     "intimate_revealed", "intercourse_revealed", "oral_revealed",
     "manual_revealed", "anal_revealed", "demeanor_revealed",
     "dynamic_revealed", "openness_revealed", "sensitive_spots_revealed",
@@ -45,6 +45,7 @@ _CHILD_STRIPPED_INTIMATE_KEYS = (
     "underwear_revealed", "all_revealed",
     "had_first_time_with_player", "intimate_memories",
     "past_intimate_history", "past_intimate_entries",
+    "intimate_preferences", "combined_turn_ons", "zero_intimate_dislikes",
 )
 
 _APP_SENTENCE_SPLIT_RE = re.compile(r"(?<=[.!?])\s+")
@@ -1358,58 +1359,11 @@ def roll_dynamic_rear_texture(
 
 
 def heal_intimate_preferences_surgically(appr: Dict[str, Any], gender: str = "") -> Dict[str, Any]:
-    """Surgically heals legacy preference contradictions without mutating established experience tracks or kinks.
-    - Strips biologically impossible female `Giving anal intimacy`.
-    - Removes direct `act_likes` <-> `turn_offs` and `act_likes` <-> `act_dislikes` collisions.
-    """
+    """Surgically heals legacy & unified preference contradictions without mutating established experience tracks or kinks."""
     if not isinstance(appr, dict):
         return appr
-    raw_g = str(gender or appr.get("gender") or appr.get("sex") or "").strip().lower()
-    if not raw_g:
-        if appr.get("breast_size") and not appr.get("penis_size"):
-            raw_g = "female"
-        elif appr.get("penis_size") and not appr.get("breast_size"):
-            raw_g = "male"
-    is_fem = is_female_gender(raw_g)
-
-    raw_likes = clean_attribute_list_string(appr.get("act_likes"))
-    raw_dislikes = clean_attribute_list_string(appr.get("act_dislikes"))
-    raw_turn_offs = clean_attribute_list_string(appr.get("turn_offs") or appr.get("aversions") or appr.get("dislikes_intimate"))
-
-    name_to_id = {item["name"].lower(): item["id"] for item in ACT_PREFERENCE_REGISTRY}
-    blocked_ids: set[str] = set()
-    if is_fem:
-        blocked_ids.update(FEMALE_EXCLUDED_ACT_IDS)
-
-    if raw_turn_offs:
-        to_l = raw_turn_offs.lower()
-        from .generation import _turn_off_matches_key
-        for to_name, conflict_ids in TURN_OFF_VS_ACT_LIKE_CONFLICTS.items():
-            if _turn_off_matches_key(to_name, to_l):
-                blocked_ids.update(conflict_ids)
-
-    disliked_items_lower = {x.strip().lower() for x in raw_dislikes.split(",") if x.strip()} if raw_dislikes else set()
-
-    if raw_likes:
-        healed_likes = []
-        for item in [x.strip() for x in raw_likes.split(",") if x.strip()]:
-            il = item.lower()
-            aid = name_to_id.get(il, il)
-            if aid in blocked_ids or any(bid in il for bid in blocked_ids):
-                continue
-            if il in disliked_items_lower:
-                continue
-            healed_likes.append(item)
-        appr["act_likes"] = ", ".join(healed_likes)
-
-    if is_fem and raw_dislikes:
-        healed_dislikes = [
-            item for item in [x.strip() for x in raw_dislikes.split(",") if x.strip()]
-            if name_to_id.get(item.lower(), item.lower()) not in FEMALE_EXCLUDED_ACT_IDS
-        ]
-        appr["act_dislikes"] = ", ".join(healed_dislikes)
-
-    return appr
+    from .preferences import heal_unified_preferences
+    return heal_unified_preferences(appr, gender=gender)
 
 
 def record_coat_usage(
@@ -1828,6 +1782,8 @@ def normalize_appearance(
             race=race,
             gender=gender,
             dynamic=result["intimate_dynamic"],
+            demeanor=result["intimate_demeanor"],
+            stature=stature,
             openness=result["erotic_openness"],
             traits=effective_traits,
             act_likes_override=clean_attribute_list_string(app_dict.get("act_likes") or app_dict.get("preferred_acts")),
@@ -2136,6 +2092,20 @@ def normalize_appearance(
         else:
             result["act_dislikes"] = custom_dislikes if is_valid_persona_attribute_string(custom_dislikes) else dyn_intimate["act_dislikes"]
 
+        # Unified canonical intimate_preferences sync (zero migration, legacy keys preserved)
+        from .preferences import normalize_intimate_preferences as _norm_u_prefs
+        _raw_in_prefs = app_dict.get("intimate_preferences")
+        if isinstance(_raw_in_prefs, dict) and any(k in _raw_in_prefs for k in ("likes", "signature_kink", "dislikes", "hard_limits")):
+            result["intimate_preferences"] = _norm_u_prefs({"intimate_preferences": _raw_in_prefs}, gender=eff_gender)
+            heal_intimate_preferences_surgically(result, gender=eff_gender)
+        elif any(
+            app_dict.get(k)
+            for k in ("desires_and_kinks", "turn_ons", "fetishes", "turn_offs", "act_likes", "act_dislikes")
+        ):
+            result["intimate_preferences"] = _norm_u_prefs(result, gender=eff_gender)
+        elif isinstance(dyn_intimate.get("intimate_preferences"), dict):
+            result["intimate_preferences"] = dict(dyn_intimate["intimate_preferences"])
+
         # Undergarments (Bra & Underwear)
         def _clean_under_color(text: Any) -> str:
             if not text:
@@ -2169,7 +2139,7 @@ def normalize_appearance(
             else:
                 result["undergarments"] = dyn_under
 
-    # Height preferences (SFW-safe: seeded once across both SFW & NSFW unless feral myobu_fox or child)
+    # Height & Physique preferences (SFW-safe: seeded once across both SFW & NSFW unless feral myobu_fox or child)
     _is_nsfw_ctx = (not is_child) and bool(is_nsfw_scenario(scen_key) or has_explicit_intimate)
     _existing_likes, _existing_dislikes = normalize_body_preferences(
         result.get("body_likes") if "body_likes" in result else app_dict.get("body_likes"),
@@ -2179,10 +2149,12 @@ def normalize_appearance(
         result.pop("body_likes", None)
         result.pop("body_dislikes", None)
         result.pop("height_pref_seeded", None)
+        result.pop("physique_pref_seeded", None)
     else:
+        _zero_dis = bool(app_dict.get("zero_intimate_dislikes"))
         if not _is_nsfw_ctx:
-            _existing_likes = [k for k in _existing_likes if k in HEIGHT_PREFERENCE_KEYS]
-            _existing_dislikes = [k for k in _existing_dislikes if k in HEIGHT_PREFERENCE_KEYS]
+            _existing_likes = [k for k in _existing_likes if k in GENERAL_BODY_PREFERENCE_KEYS]
+            _existing_dislikes = [k for k in _existing_dislikes if k in GENERAL_BODY_PREFERENCE_KEYS]
         _height_seeded = bool(app_dict.get("height_pref_seeded")) or any(
             k in HEIGHT_PREFERENCE_KEYS for k in (_existing_likes + _existing_dislikes)
         )
@@ -2192,13 +2164,30 @@ def normalize_appearance(
                 gender=(gender or raw_g),
                 stature=stature,
                 race=race,
+                traits=traits,
+                zero_dislikes=_zero_dis,
             )
             _existing_likes.extend(_h_seeded.get("body_likes") or [])
             _existing_dislikes.extend(_h_seeded.get("body_dislikes") or [])
-            _existing_likes, _existing_dislikes = normalize_body_preferences(_existing_likes, _existing_dislikes)
+        _physique_seeded = bool(app_dict.get("physique_pref_seeded")) or any(
+            k in PHYSIQUE_PREFERENCE_KEYS for k in (_existing_likes + _existing_dislikes)
+        )
+        if not _physique_seeded:
+            _p_seeded = generate_dynamic_physique_preference(
+                hash_val,
+                gender=(gender or raw_g),
+                stature=stature,
+                race=race,
+                traits=traits,
+                zero_dislikes=_zero_dis,
+            )
+            _existing_likes.extend(_p_seeded.get("body_likes") or [])
+            _existing_dislikes.extend(_p_seeded.get("body_dislikes") or [])
+        _existing_likes, _existing_dislikes = normalize_body_preferences(_existing_likes, _existing_dislikes)
         result["body_likes"] = _existing_likes
-        result["body_dislikes"] = [] if app_dict.get("zero_intimate_dislikes") else _existing_dislikes
+        result["body_dislikes"] = [] if _zero_dis else _existing_dislikes
         result["height_pref_seeded"] = True
+        result["physique_pref_seeded"] = True
 
     # Preserve all revealed flags and metadata state from input dictionary
     _preserved_flag_keys = (
@@ -2274,7 +2263,7 @@ def merge_appearance_safely(existing_app: Dict[str, Any], incoming_app: Dict[str
         "intercourse_revealed", "oral_revealed", "manual_revealed", "anal_revealed",
         "intimate_revealed", "demeanor_revealed", "dynamic_revealed", "openness_revealed",
         "sensitive_spots_revealed", "turn_ons_revealed", "turn_offs_revealed", "fetishes_revealed",
-        "act_preferences_revealed", "body_preferences_revealed", "height_pref_seeded", "underwear_revealed", "had_first_time_with_player", "all_revealed", "mannerisms_revealed"
+        "act_preferences_revealed", "body_preferences_revealed", "height_pref_seeded", "physique_pref_seeded", "underwear_revealed", "had_first_time_with_player", "all_revealed", "mannerisms_revealed"
     )
     prior_trues = {f for f in _one_way_true_flags if merged.get(f)}
 
@@ -2316,6 +2305,10 @@ def merge_appearance_safely(existing_app: Dict[str, Any], incoming_app: Dict[str
                 existing_str = str(existing_val).strip().lower()
                 if existing_str in ("", "unknown", "none", "n/a", "null"):
                     merged[k] = v
+        elif k == "intimate_preferences":
+            existing_val = merged.get(k)
+            if (not isinstance(existing_val, dict) or not existing_val) and isinstance(v, dict) and v:
+                merged[k] = dict(v)
         elif k in (
             "intimate_demeanor", "demeanor",
             "intimate_dynamic", "dynamic",
@@ -2340,23 +2333,24 @@ def merge_appearance_safely(existing_app: Dict[str, Any], incoming_app: Dict[str
                     merged["body_likes"] = c_likes
                 else:
                     merged["body_dislikes"] = c_dislikes
-            elif (
-                not existing_app.get("height_pref_seeded")
-                and incoming_app.get("height_pref_seeded")
-                and isinstance(v, list)
+            elif isinstance(v, list) and (
+                (not existing_app.get("height_pref_seeded") and incoming_app.get("height_pref_seeded"))
+                or (not existing_app.get("physique_pref_seeded") and incoming_app.get("physique_pref_seeded"))
             ):
-                has_merged_height = any(
-                    str(hk).strip().lower() in HEIGHT_PREFERENCE_KEYS
-                    for hk in (list(merged.get("body_likes") or []) + list(merged.get("body_dislikes") or []))
-                )
-                if not has_merged_height:
-                    h_incoming = [x for x in v if str(x).strip().lower() in HEIGHT_PREFERENCE_KEYS]
-                    if h_incoming:
-                        base_likes = list(merged.get("body_likes") or []) + (h_incoming if k == "body_likes" else [])
-                        base_dislikes = list(merged.get("body_dislikes") or []) + (h_incoming if k == "body_dislikes" else [])
-                        c_likes, c_dislikes = normalize_body_preferences(base_likes, base_dislikes)
-                        merged["body_likes"] = c_likes
-                        merged["body_dislikes"] = c_dislikes
+                _orig_all = list(existing_app.get("body_likes") or []) + list(existing_app.get("body_dislikes") or [])
+                _add_keys: List[str] = []
+                if not existing_app.get("height_pref_seeded") and incoming_app.get("height_pref_seeded"):
+                    if not any(str(hk).strip().lower() in HEIGHT_PREFERENCE_KEYS for hk in _orig_all):
+                        _add_keys.extend(x for x in v if str(x).strip().lower() in HEIGHT_PREFERENCE_KEYS)
+                if not existing_app.get("physique_pref_seeded") and incoming_app.get("physique_pref_seeded"):
+                    if not any(str(pk).strip().lower() in PHYSIQUE_PREFERENCE_KEYS for pk in _orig_all):
+                        _add_keys.extend(x for x in v if str(x).strip().lower() in PHYSIQUE_PREFERENCE_KEYS)
+                if _add_keys:
+                    base_likes = list(merged.get("body_likes") or []) + (_add_keys if k == "body_likes" else [])
+                    base_dislikes = list(merged.get("body_dislikes") or []) + (_add_keys if k == "body_dislikes" else [])
+                    c_likes, c_dislikes = normalize_body_preferences(base_likes, base_dislikes)
+                    merged["body_likes"] = c_likes
+                    merged["body_dislikes"] = c_dislikes
         elif k in ("undergarments", "bra", "underwear"):
             existing_val = merged.get(k)
             if not existing_val or str(existing_val).strip().lower() in ("", "unknown", "none", "n/a", "null", "{}"):
@@ -2472,4 +2466,9 @@ from .logic import (
     merge_oral_states, sanitize_sensitive_spots_for_species,
     partition_sensitivities_and_turn_ons
 )
-from .generation import generate_dynamic_intimate_attributes, generate_dynamic_height_preference, normalize_body_preferences
+from .generation import (
+    generate_dynamic_intimate_attributes,
+    generate_dynamic_height_preference,
+    generate_dynamic_physique_preference,
+    normalize_body_preferences,
+)

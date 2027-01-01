@@ -190,7 +190,7 @@ def _is_public_hangout_node(node: Mapping[str, Any]) -> bool:
     if priv == "private" or access == "private" or cat == "residential":
         return False
     state = parse_node_state(node)
-    if state.get("is_private_intimate") or state.get("is_minor_club_hq"):
+    if state.get("is_private_intimate") or state.get("is_minor_club_hq") or state.get("is_patron_dwelling") or state.get("no_ambient_npcs"):
         return False
     name_low = str(node.get("name") or "").strip().lower()
     if any(kw in name_low for kw in PRIVATE_RESIDENCE_KEYWORDS):

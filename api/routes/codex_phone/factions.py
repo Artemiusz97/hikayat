@@ -89,6 +89,7 @@ def _factions_need_seed_or_sync(session_id: int) -> bool:
 
 def _enrich_factions_list(session_id: int, user_id: int | None = None, *, allow_seed: bool = True) -> dict:
     from content import scenario_data
+    from content.namegen import format_org_acronym
 
     session = db.get_session(session_id) or {}
     if not session:
@@ -140,6 +141,7 @@ def _enrich_factions_list(session_id: int, user_id: int | None = None, *, allow_
         for f in raw_factions:
             f_dict = dict(f)
             f_dict.setdefault("hq_display_name", f_dict.get("hq_location_id", ""))
+            f_dict["acronym"] = str(f_dict.get("acronym") or format_org_acronym(f_dict.get("name") or ""))
             rep = int(f_dict.get("reputation_score") or 0)
             template = f_dict.get("hierarchy_template") or f_dict.get("category") or "default"
             is_spirit_court = is_spirit_court_faction(f_dict)
@@ -255,12 +257,12 @@ async def get_factions(session_id: int, user_id: int | None = None, request: Req
             "membership": {"joined_faction_id": "", "faction_rank": 0, "faction_title": ""},
             "agent_dossier": {"is_anomalous_incursions": False},
         }
-    await verify_session_participant(request, session_id, user_id, session=raw_sess)
+    _, eff_uid = await verify_session_participant(request, session_id, user_id, session=raw_sess)
     needs_seed = await adb(_factions_need_seed_or_sync, session_id)
     if needs_seed:
         async with distributed_session_lock(session_id):
-            return await adb(_enrich_factions_list, session_id, user_id, allow_seed=True)
-    return await adb(_enrich_factions_list, session_id, user_id, allow_seed=False)
+            return await adb(_enrich_factions_list, session_id, eff_uid, allow_seed=True)
+    return await adb(_enrich_factions_list, session_id, eff_uid, allow_seed=False)
 
 
 @router.post("/api/factions/{session_id}/hq-action")

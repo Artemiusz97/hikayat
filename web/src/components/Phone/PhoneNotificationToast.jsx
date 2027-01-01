@@ -154,8 +154,8 @@ const PhoneNotificationToast = ({
                   {isDm ? <MessageSquare size={13} /> : <Rss size={13} />}
                 </span>
                 <div className="min-w-0">
-                  <div className="text-[10px] uppercase tracking-wider font-bold text-fantasy-accent flex items-center gap-1">
-                    <Smartphone size={10} />
+                  <div className="text-[11px] uppercase tracking-wider font-bold text-fantasy-accent flex items-center gap-1">
+                    <Smartphone size={11} aria-hidden="true" />
                     <span>
                       {isDm
                         ? t('phone.toast.new_dm', 'Incoming Message')

@@ -814,10 +814,12 @@ def is_exempt_free_action(choice: dict, in_dialogue_mode: bool = False, context=
             choice.get("_server_stamped")
             or choice.get("_npc_speak_choice")
             or choice.get("_companion_speak_choice")
+            or choice.get("_overhear_choice")
             or choice.get("_pinned_dialogue_exit")
             or choice.get("is_combat_sim_choice")
             or choice.get("is_desire_room_choice")
             or choice.get("_combat_deck_card")
+            or str(choice.get("sub_intent") or "").strip().lower() in ("eavesdrop", "overhear", "listen_in")
         )
         and (
             bool(choice.get("_combat_deck_card"))

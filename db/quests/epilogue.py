@@ -1007,10 +1007,18 @@ def _sync_v2_situation_projection(
     now: float,
 ) -> list[dict]:
     """Project Truth Graph v2 known objectives and Heat (0/6) without leaking hidden state."""
-    q_row = c.execute(
-        "SELECT objective, status, progress FROM quests WHERE session_id=? AND quest_id=?",
-        (session_id, quest_id),
-    ).fetchone()
+    hit_rq, cached_rq = uow_cache_get(("raw_quests", int(session_id)), conn=c)
+    if hit_rq and isinstance(cached_rq, list):
+        q_row = next(
+            (r for r in cached_rq if str(r.get("quest_id") or "") == str(quest_id)),
+            None,
+        )
+    else:
+        _q_db_row = c.execute(
+            "SELECT objective, status, progress, sub_objectives_json, dossier_stage FROM quests WHERE session_id=? AND quest_id=?",
+            (session_id, quest_id),
+        ).fetchone()
+        q_row = dict(_q_db_row) if _q_db_row is not None else None
     if not q_row:
         return []
 
@@ -1037,15 +1045,23 @@ def _sync_v2_situation_projection(
         or str(q_row["status"] or "") == "Completed"
     )
 
-    node_rows = c.execute(
-        "SELECT node_id, name FROM world_nodes WHERE session_id=?",
-        (session_id,),
-    ).fetchall()
-    node_names = {
-        str(r["node_id"] or "").strip(): str(r["name"] or "").strip()
-        for r in node_rows
-        if r["node_id"]
-    }
+    hit_wn, cached_wn = uow_cache_get(("world_nodes", int(session_id)), conn=c)
+    if hit_wn and isinstance(cached_wn, list):
+        node_names = {
+            str(r.get("node_id") or "").strip(): str(r.get("name") or "").strip()
+            for r in cached_wn
+            if isinstance(r, dict) and r.get("node_id")
+        }
+    else:
+        node_rows = c.execute(
+            "SELECT node_id, name FROM world_nodes WHERE session_id=?",
+            (session_id,),
+        ).fetchall()
+        node_names = {
+            str(r["node_id"] or "").strip(): str(r["name"] or "").strip()
+            for r in node_rows
+            if r["node_id"]
+        }
     anchors_by_id = {
         str(a.get("anchor_id") or ""): a
         for a in (sg.get("anchors") or [])
@@ -1082,20 +1098,47 @@ def _sync_v2_situation_projection(
                 return r_nm
         if roster_name_by_key is None:
             roster_name_by_key = {}
-            r_rows = c.execute(
-                "SELECT npc_id, name FROM world_roster WHERE session_id=?",
-                (session_id,),
-            ).fetchall()
+            hit_wr, cached_wr = uow_cache_get(("raw_world_roster", int(session_id)), conn=c)
+            if hit_wr and isinstance(cached_wr, list):
+                r_rows = cached_wr
+            else:
+                r_rows = [
+                    dict(rr)
+                    for rr in c.execute(
+                        "SELECT npc_id, name FROM world_roster WHERE session_id=?",
+                        (session_id,),
+                    ).fetchall()
+                ]
             for rr in r_rows:
-                rn_nm = str(rr["name"] or "").strip()
+                rn_nm = str(rr.get("name") or "").strip()
                 if not rn_nm:
                     continue
-                rn_id = str(rr["npc_id"] or "").strip().lower()
+                rn_id = str(rr.get("npc_id") or "").strip().lower()
                 if rn_id:
                     roster_name_by_key[rn_id] = rn_nm
                 roster_name_by_key.setdefault(rn_nm.lower(), rn_nm)
                 roster_name_by_key.setdefault(rn_nm.lower().replace(" ", "_"), rn_nm)
         return roster_name_by_key.get(tid_low, "")
+
+    hit_wp, cached_wp = uow_cache_get(("raw_quest_waypoints", int(session_id)), conn=c)
+    if hit_wp and isinstance(cached_wp, list):
+        existing_quest_wps = [
+            r for r in cached_wp if str(r.get("quest_id") or "") == str(quest_id)
+        ]
+    else:
+        existing_quest_wps = [
+            dict(r)
+            for r in c.execute(
+                """SELECT id, sub_obj_id, stage_index, stage_label, target_location, target_node_id,
+                          target_npc, completion_trigger, status, follow_npc_schedule, approaches_json
+                   FROM quest_waypoints WHERE session_id=? AND quest_id=?""",
+                (session_id, quest_id),
+            ).fetchall()
+        ]
+    existing_stage_wps: dict[int, dict[str, Any]] = {}
+    for _ewp in existing_quest_wps:
+        if _ewp.get("sub_obj_id") is not None and int(_ewp.get("sub_obj_id") or 0) == 0:
+            existing_stage_wps[int(_ewp.get("stage_index") or 0)] = _ewp
 
     projected_sos: list[dict[str, Any]] = []
     for idx_st, obj in enumerate(visible_objectives, start=1):
@@ -1209,28 +1252,37 @@ def _sync_v2_situation_projection(
         obj_kind = str(obj.get("kind") or "action").strip().lower()
         wp_trigger = "talk_to_npc" if obj_npc and obj_kind in ("broker", "rendezvous") else "action"
 
-        existing_wp = c.execute(
-            "SELECT id FROM quest_waypoints WHERE session_id=? AND quest_id=? AND sub_obj_id=0 AND stage_index=?",
-            (session_id, quest_id, idx_st),
-        ).fetchone()
+        existing_wp = existing_stage_wps.get(idx_st)
+        follow_flag = int(bool(obj_npc and not is_climax_obj))
         if existing_wp:
-            c.execute(
-                """UPDATE quest_waypoints
-                   SET stage_label=?, target_location=?, target_node_id=?, target_npc=?, completion_trigger=?,
-                       status=?, follow_npc_schedule=?, approaches_json='[]', updated_at=?
-                   WHERE id=?""",
-                (
-                    obj_label,
-                    obj_loc,
-                    obj_nid,
-                    obj_npc,
-                    wp_trigger,
-                    wp_stat,
-                    int(bool(obj_npc and not is_climax_obj)),
-                    now,
-                    existing_wp["id"],
-                ),
+            wp_unchanged = (
+                str(existing_wp.get("stage_label") or "") == obj_label
+                and str(existing_wp.get("target_location") or "") == obj_loc
+                and str(existing_wp.get("target_node_id") or "") == obj_nid
+                and str(existing_wp.get("target_npc") or "") == obj_npc
+                and str(existing_wp.get("completion_trigger") or "") == wp_trigger
+                and str(existing_wp.get("status") or "") == wp_stat
+                and int(existing_wp.get("follow_npc_schedule") or 0) == follow_flag
+                and str(existing_wp.get("approaches_json") or "[]") == "[]"
             )
+            if not wp_unchanged:
+                c.execute(
+                    """UPDATE quest_waypoints
+                       SET stage_label=?, target_location=?, target_node_id=?, target_npc=?, completion_trigger=?,
+                           status=?, follow_npc_schedule=?, approaches_json='[]', updated_at=?
+                       WHERE id=?""",
+                    (
+                        obj_label,
+                        obj_loc,
+                        obj_nid,
+                        obj_npc,
+                        wp_trigger,
+                        wp_stat,
+                        follow_flag,
+                        now,
+                        existing_wp["id"],
+                    ),
+                )
         else:
             c.execute(
                 """INSERT INTO quest_waypoints
@@ -1248,7 +1300,7 @@ def _sync_v2_situation_projection(
                     obj_npc,
                     wp_trigger,
                     wp_stat,
-                    int(bool(obj_npc and not is_climax_obj)),
+                    follow_flag,
                     now,
                     now,
                 ),
@@ -1275,22 +1327,37 @@ def _sync_v2_situation_projection(
             }
         )
 
-    c.execute(
-        "DELETE FROM quest_waypoints WHERE session_id=? AND quest_id=? AND (sub_obj_id IS NULL OR sub_obj_id > 0 OR (sub_obj_id=0 AND stage_index > ?))",
-        (session_id, quest_id, len(projected_sos)),
+    has_stale_wps = any(
+        r.get("sub_obj_id") is None
+        or int(r.get("sub_obj_id") or 0) > 0
+        or (int(r.get("sub_obj_id") or 0) == 0 and int(r.get("stage_index") or 0) > len(projected_sos))
+        for r in existing_quest_wps
     )
+    if has_stale_wps:
+        c.execute(
+            "DELETE FROM quest_waypoints WHERE session_id=? AND quest_id=? AND (sub_obj_id IS NULL OR sub_obj_id > 0 OR (sub_obj_id=0 AND stage_index > ?))",
+            (session_id, quest_id, len(projected_sos)),
+        )
 
     done_count = sum(1 for so in projected_sos if so["status"] in ("completed", "bypassed"))
-    new_prog = f"{done_count}/{len(projected_sos)} Objectives" if projected_sos else str(q_row["progress"] or "")
-    c.execute(
-        """UPDATE quests
-           SET sub_objectives_json=?,
-               progress=?,
-               dossier_stage=CASE WHEN dossier_stage IN ('legacy', 'pitch', '') OR dossier_stage IS NULL THEN 'compiled' ELSE dossier_stage END,
-               updated_at=?
-           WHERE session_id=? AND quest_id=?""",
-        (_clean_sub_objectives_for_storage(projected_sos), new_prog, now, session_id, quest_id),
-    )
+    new_prog = f"{done_count}/{len(projected_sos)} Objectives" if projected_sos else str(q_row.get("progress") or "")
+    clean_sos_json = _clean_sub_objectives_for_storage(projected_sos)
+    cur_ds = str(q_row.get("dossier_stage") or "")
+    next_ds = "compiled" if cur_ds in ("legacy", "pitch", "") else cur_ds
+    if (
+        str(q_row.get("sub_objectives_json") or "") != clean_sos_json
+        or str(q_row.get("progress") or "") != new_prog
+        or cur_ds != next_ds
+    ):
+        c.execute(
+            """UPDATE quests
+               SET sub_objectives_json=?,
+                   progress=?,
+                   dossier_stage=CASE WHEN dossier_stage IN ('legacy', 'pitch', '') OR dossier_stage IS NULL THEN 'compiled' ELSE dossier_stage END,
+                   updated_at=?
+               WHERE session_id=? AND quest_id=?""",
+            (clean_sos_json, new_prog, now, session_id, quest_id),
+        )
     return projected_sos
 
 

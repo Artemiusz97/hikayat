@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 
 import config
+from mechanics.system.path_security import PathSecurityError, resolve_within_dir
 
 router = APIRouter()
 
@@ -162,30 +163,24 @@ def scan_custom_fonts(fonts_dir: str | Path | None = None) -> list[dict[str, Any
 
 def _resolve_custom_font_file(filename: str) -> tuple[Path, str] | None:
     """Validate and resolve a safe custom font file path inside CUSTOM_FONTS_DIR."""
-    if (
-        not filename
-        or filename.startswith(".")
-        or "/" in filename
-        or "\\" in filename
-        or ".." in filename
-        or "\x00" in filename
-    ):
+    try:
+        candidate = resolve_within_dir(
+            config.CUSTOM_FONTS_DIR,
+            filename,
+            must_exist=True,
+            allow_dir=False,
+            allow_dotfiles=False,
+            allowed_extensions=ALLOWED_FONT_EXTS.keys(),
+            single_segment_only=True,
+        )
+    except (PathSecurityError, OSError):
         return None
 
-    ext = Path(filename).suffix.lower()
-    fmt_info = ALLOWED_FONT_EXTS.get(ext)
+    fmt_info = ALLOWED_FONT_EXTS.get(candidate.suffix.lower())
     if not fmt_info:
         return None
 
     _css_format, mime_type, _priority = fmt_info
-    root = Path(config.CUSTOM_FONTS_DIR).resolve()
-    try:
-        candidate = (root / filename).resolve()
-    except OSError:
-        return None
-
-    if candidate.parent != root or not candidate.is_file():
-        return None
     return candidate, mime_type
 
 

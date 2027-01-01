@@ -280,6 +280,16 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
         return {}
     if namegen.is_collective_entity_name(name) or namegen.is_collective_entity_name(npc_id):
         return {}
+    # Hard lock: Entity Patrons can never be registered as Contacts or gain friendship/romance affinity.
+    b_chk = basic_info if isinstance(basic_info, dict) else {}
+    if (
+        str(npc_id or "").strip().lower().startswith("patron_npc_")
+        or bool(b_chk.get("is_patron_entity") or b_chk.get("is_astral_communion"))
+        or str(b_chk.get("role") or "").strip().lower() in (
+            "entity patron", "contained entity patron", "astral patron presence",
+        )
+    ):
+        return {}
 
     # Code-level guarantee: named characters/contacts must have a proper personal name
     raw_identifier = name or npc_id or ""
@@ -544,7 +554,8 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                 merged_prefs_in,
                 role=cur_info.get("role", ""),
                 race=cur_race,
-                seed_str=f"{final_name}_{cur_info.get('description', '')}"
+                seed_str=f"{final_name}_{cur_info.get('description', '')}",
+                gender=str(cur_gender or cur_info.get("gender") or ""),
             )
             
             pending_past_history_str = None
@@ -673,7 +684,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
             if is_child_contact:
                 cur_prof = {}
                 for k in ("intercourse_experience", "oral_experience", "manual_experience", "anal_experience",
-                          "past_intimate_history", "past_intimate_entries"):
+                          "past_intimate_history", "past_intimate_entries", "intimate_preferences"):
                     cur_app.pop(k, None)
                 ret_app = dict(cur_app)
             else:
@@ -694,11 +705,15 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                 # Move any intimate keys that arrived in cur_app into cur_prof
                 _intimate_keys = (
                     "sensitive_spots", "turn_ons", "turn_offs", "fetishes", "desires_and_kinks",
-                    "act_likes", "act_dislikes", "intimate_demeanor", "intimate_dynamic", "erotic_openness",
+                    "act_likes", "act_dislikes", "intimate_preferences", "intimate_demeanor", "intimate_dynamic", "erotic_openness",
                     "undergarments", "bra", "underwear", "predetermined_intercourse", "had_first_time_with_player"
                 )
                 for k in _intimate_keys:
-                    if k in cur_app and k not in cur_prof:
+                    if k == "intimate_preferences":
+                        incoming_ip = cur_app.get(k)
+                        if isinstance(incoming_ip, dict) and incoming_ip and not cur_prof.get(k):
+                            cur_prof[k] = dict(incoming_ip)
+                    elif k in cur_app and k not in cur_prof:
                         cur_prof[k] = cur_app[k]
                     elif k == "had_first_time_with_player" and cur_app.get(k):
                         cur_prof[k] = cur_app[k]
@@ -819,7 +834,7 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
 
                 # Pop experience tracks from cur_app so appearance_json stays purely physical
                 for k in ("intercourse_experience", "oral_experience", "manual_experience", "anal_experience",
-                          "past_intimate_history", "past_intimate_entries"):
+                          "past_intimate_history", "past_intimate_entries", "intimate_preferences"):
                     cur_app.pop(k, None)
 
                 # Build backward-compatible appearance dictionary for return
@@ -931,16 +946,17 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
                 cur_race = fallback_race if fallback_race != "human" else ""
             if cur_race:
                 info["race"] = cur_race
+            cur_gender = canonical_gender or info.get("gender") or gender or ""
+            if cur_gender:
+                info["gender"] = cur_gender
             clean_traits, clean_prefs = persona.split_traits_and_preferences(
                 new_traits or [],
                 new_preferences or [],
                 role=info.get("role", ""),
                 race=cur_race,
-                seed_str=f"{name}_{info.get('description', '')}"
+                seed_str=f"{name}_{info.get('description', '')}",
+                gender=str(cur_gender),
             )
-            cur_gender = canonical_gender or info.get("gender") or gender or ""
-            if cur_gender:
-                info["gender"] = cur_gender
             resolved_age_group = _resolve_contact_age_group(
                 info,
                 role=str(info.get("role") or ""),
@@ -1037,13 +1053,13 @@ def upsert_contact(session_id: int, npc_id: str, name: str, character_id: int = 
             if is_child_contact:
                 prof_dict = {}
                 for k in ("intercourse_experience", "oral_experience", "manual_experience", "anal_experience",
-                          "past_intimate_history", "past_intimate_entries", "openness"):
+                          "past_intimate_history", "past_intimate_entries", "openness", "intimate_preferences"):
                     app_dict.pop(k, None)
             else:
                 prof_dict = dict(intimate_profile or {})
                 _intimate_keys = (
                     "sensitive_spots", "turn_ons", "turn_offs", "fetishes", "desires_and_kinks",
-                    "act_likes", "act_dislikes", "intimate_demeanor", "intimate_dynamic", "erotic_openness",
+                    "act_likes", "act_dislikes", "intimate_preferences", "intimate_demeanor", "intimate_dynamic", "erotic_openness",
                     "undergarments", "bra", "underwear", "predetermined_intercourse", "had_first_time_with_player"
                 )
                 for k in _intimate_keys:
@@ -1790,7 +1806,8 @@ def get_contacts(session_id: int, character_id: int = 0, resolve_relations: bool
                 raw_prefs,
                 role=enriched_info.get("role", ""),
                 race=d.get("race") or enriched_info.get("race") or "",
-                seed_str=f"{c_name}_{enriched_info.get('description', '')}"
+                seed_str=f"{c_name}_{enriched_info.get('description', '')}",
+                gender=str(d.get("gender") or enriched_info.get("gender") or ""),
             )
             d["unlocked_traits"] = clean_traits
             d["preferences"] = clean_prefs
@@ -2303,13 +2320,20 @@ def update_contact_status_effects(session_id: int, npc_id: str, character_id: in
                ORDER BY id DESC LIMIT 1""",
             (session_id, character_id, character_id, clean_id, clean_name, clean_name, clean_id)
         ).fetchone()
+        def _esc_like(val: str) -> str:
+            return val.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
         if not row:
             row = conn.execute(
-                """SELECT id, basic_info_json FROM contacts
+                r"""SELECT id, basic_info_json FROM contacts
                    WHERE session_id=? AND (? = 0 OR character_id=? OR character_id=0)
-                   AND (npc_id LIKE ? OR lower(name) LIKE ? OR ? LIKE (lower(name) || '%'))
+                   AND (
+                       npc_id LIKE ? ESCAPE '\'
+                       OR lower(name) LIKE ? ESCAPE '\'
+                       OR ? LIKE (replace(replace(replace(lower(name), '\', '\\'), '%', '\%'), '_', '\_') || ' %') ESCAPE '\'
+                   )
                    ORDER BY id DESC LIMIT 1""",
-                (session_id, character_id, character_id, f"{clean_id}_%", f"{clean_name} %", clean_name)
+                (session_id, character_id, character_id, f"{_esc_like(clean_id)}_%", f"{_esc_like(clean_name)} %", clean_name)
             ).fetchone()
         if not row:
             return False
@@ -2560,7 +2584,8 @@ def get_contact(
         raw_prefs,
         role=enriched_info.get("role", ""),
         race=d.get("race") or enriched_info.get("race") or "",
-        seed_str=f"{d.get('name', '')}_{enriched_info.get('description', '')}"
+        seed_str=f"{d.get('name', '')}_{enriched_info.get('description', '')}",
+        gender=str(d.get("gender") or enriched_info.get("gender") or ""),
     )
     d["unlocked_traits"] = clean_traits
     d["preferences"] = clean_prefs

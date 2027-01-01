@@ -254,6 +254,16 @@ def _sync_deck_card_fields(
     tags = card.get("tactical_tags")
     if not isinstance(tags, list):
         card["tactical_tags"] = list(default_tags or [])
+    else:
+        seen_tags: set[str] = set()
+        deduped_tags: list[Any] = []
+        for raw_tag in tags:
+            tag_key = str(raw_tag or "").strip().lower()
+            if not tag_key or tag_key in seen_tags:
+                continue
+            seen_tags.add(tag_key)
+            deduped_tags.append(raw_tag)
+        card["tactical_tags"] = deduped_tags
     if "action_priority" not in card or card["action_priority"] is None:
         card["action_priority"] = int(default_priority)
     return card
@@ -547,6 +557,19 @@ def build_spell_deck_card(
     return _sync_deck_card_fields(spell_card, default_priority=init_prio)
 
 
+def _resolve_stance_grip_info(combat_stance: str, weapon_meta: Mapping[str, Any] | None) -> tuple[str, list[str]]:
+    """Return (grip_detail_suffix, stance_tags) for the active weapon grip/stance."""
+    meta = weapon_meta if isinstance(weapon_meta, Mapping) else {}
+    main_schema_ver = int(meta.get("schema_version", 1) or 1)
+    if combat_stance == "versatile_2h" or (combat_stance == "two_handed" and main_schema_ver < 2):
+        return " with two-handed grip (+20% dmg, +10% AP, -4 INIT)", ["2H", "+20% Dmg", "+10% AP"]
+    if combat_stance == "two_handed":
+        return " with two-handed grip", ["2H"]
+    if combat_stance == "versatile_braced":
+        return " with braced two-handed grip (+10% ACC, +6% Crit)", ["Braced", "+10% ACC", "+6% Crit"]
+    return "", []
+
+
 def _emit_weapon_attack_cards(
     *,
     weapon_item: Optional[dict[str, Any]],
@@ -753,25 +776,13 @@ def _emit_weapon_attack_cards(
 
     is_slot_versatile_2h = combat_stance == "versatile_2h"
     is_slot_versatile_braced = combat_stance == "versatile_braced"
-    main_schema_ver = int(weapon_meta.get("schema_version", 1) or 1)
     slot_extra: dict[str, Any] = {"weapon_slot": "Off-Hand Weapon"} if is_offhand_only else {}
     stance_extra: dict[str, Any] = (
         {"stance": "2H"}
         if is_slot_versatile_2h
         else ({"stance": "braced"} if is_slot_versatile_braced else {})
     )
-    if is_slot_versatile_2h or (combat_stance == "two_handed" and main_schema_ver < 2):
-        grip_detail = " with two-handed grip (+20% dmg, +10% AP, -4 INIT)"
-        grip_tags = ["2H", "+20% Dmg", "+10% AP"]
-    elif combat_stance == "two_handed":
-        grip_detail = " with two-handed grip"
-        grip_tags = ["2H"]
-    elif is_slot_versatile_braced:
-        grip_detail = " with braced two-handed grip (+10% ACC, +6% Crit)"
-        grip_tags = ["Braced", "+10% ACC", "+6% Crit"]
-    else:
-        grip_detail = ""
-        grip_tags = []
+    grip_detail, grip_tags = _resolve_stance_grip_info(combat_stance, weapon_meta)
 
     profile_meta = dict(weapon_meta or {})
     if attack_types and "attack_types" not in profile_meta:
@@ -808,7 +819,9 @@ def _emit_weapon_attack_cards(
             p_band = str(prof["range_band"]).title()
 
             icon = "⚡" if p_id in ("quick", "snap_shot") else ("🎯" if p_id == "aimed_shot" else ("💥" if p_id == "heavy" else ("🔫" if p_band == "Ranged" else "⚔️")))
-            tags = [p_band, p_atk_t.title()]
+            tags = [p_band]
+            if p_atk_t.strip().lower() != p_band.strip().lower():
+                tags.append(p_atk_t.title())
             if p_prio != 0:
                 tags.append(f"{p_prio:+d} INIT")
             if p_acc != 0:
@@ -1146,8 +1159,18 @@ def generate_categorized_combat_actions(
                     toll_parts.append(f"-{cost_info['hp_cost']} HP")
                 if cost_info["credit_cost"] > 0:
                     toll_parts.append(f"-{cost_info['credit_cost']} Cr")
-                if cost_info["charges_remaining"] >= 0:
-                    toll_parts.append(f"{cost_info['charges_remaining']}/{cost_info['charges_max']} Charges")
+                charges_max = int(cost_info.get("charges_max", cost_info.get("daily_charges_max", 0)) or 0)
+                charges_rem = int(
+                    cost_info["charges_remaining"]
+                    if "charges_remaining" in cost_info
+                    else (
+                        max(0, charges_max - int(cost_info.get("daily_charges_used", 0) or 0))
+                        if charges_max > 0
+                        else -1
+                    )
+                )
+                if charges_rem >= 0:
+                    toll_parts.append(f"{charges_rem}/{charges_max} Charges")
                 overdraw_badge = " • ⚠️ LETHAL OVERDRAW" if cost_info["is_lethal_overdraw"] else ""
                 p_lbl = f"{sp_pact.get('emoji', '🩸')} {sp_pact['name']} ({' • '.join(toll_parts)}{overdraw_badge})"
                 pact_tags = ["Pact", "0 MP"]
@@ -1173,7 +1196,7 @@ def generate_categorized_combat_actions(
                     "pact_tier": p_tier,
                     "pact_hp_cost": cost_info["hp_cost"],
                     "pact_credit_cost": cost_info["credit_cost"],
-                    "pact_charges_remaining": cost_info["charges_remaining"],
+                    "pact_charges_remaining": charges_rem,
                     "is_lethal_overdraw": cost_info["is_lethal_overdraw"],
                     "can_afford": cost_info["can_invoke"],
                     "blocked_reason": cost_info["blocked_reason"],
@@ -1202,6 +1225,8 @@ def generate_categorized_combat_actions(
                 if p_is_auto:
                     pact_card["auto_hit"] = True
                 magic.append(_sync_deck_card_fields(pact_card))
+        except (NameError, UnboundLocalError, ImportError):
+            raise
         except Exception:
             pass
 
@@ -1437,8 +1462,29 @@ def generate_categorized_combat_actions(
                 monster["dossier_revealed"] = True
                 if isinstance(monster.get("anomaly_blueprint"), dict):
                     monster["anomaly_blueprint"]["dossier_revealed"] = True
+        except (NameError, UnboundLocalError, ImportError):
+            raise
         except Exception:
             _kin_match = None
+
+    if is_anom_combat and isinstance(session, dict):
+        from mechanics.combat.simulation_room import is_session_in_combat_sim
+        from mechanics.intimacy.desire_room import is_session_in_desire_room
+        if not is_session_in_combat_sim(session) and not is_session_in_desire_room(session):
+            try:
+                from mechanics.magic.pacts import build_deaths_door_combat_choice
+                _dd_choice = build_deaths_door_combat_choice(
+                    char,
+                    session,
+                    active_pacts,
+                    scenario_or_key=scenario or "anomalous_incursions",
+                )
+                if _dd_choice:
+                    tactics.append(_sync_deck_card_fields(_dd_choice))
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception:
+                pass
 
     # Non-Hostile Agitated Entity Containment Tactics (Persuade/Calm at any HP + Subdue at <= 35% HP)
     if monster.get("requires_non_lethal_subdue") or monster.get("is_anomalous_manifestation"):
@@ -1664,6 +1710,8 @@ def generate_categorized_combat_actions(
         flee_action.setdefault("target_npc", monster_name)
         flee_action.setdefault("target_entity", monster_name)
 
+    _, stance_tags = _resolve_stance_grip_info(combat_stance, weapon_meta) if weapon_item else ("", [])
+
     return {
         "attacks": attacks,
         "magic": magic,
@@ -1671,6 +1719,7 @@ def generate_categorized_combat_actions(
         "flee": flee_action,
         "weapon_name": weapon_name,
         "combat_stance": combat_stance,
+        "stance_tags": list(stance_tags),
         "equipped_weapon_summary": equipped_weapon_summary,
         "boss_overcast_telegraph": extract_boss_overcast_telegraph(monster),
     }

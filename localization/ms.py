@@ -164,6 +164,7 @@ DIALOGUE_INIT_PREFIXES = (
 
 SPEAK_WITH_COMPANION_TEMPLATE = "Bercakap dengan rakan: {name}"
 SPEAK_WITH_NPC_TEMPLATE = "Bercakap dengan {name}"
+OVERHEAR_PAIR_TEMPLATE = "Curi dengar perbualan {a} dan {b}"
 
 MOVEMENT_PREFIXES = (
     "pergi ke ", "menuju ke ", "berjalan ke ", "masuk ke ", "melangkah ke ",
@@ -282,6 +283,12 @@ BODY_PREFERENCE_LABELS = {
     "bigger_ass": "Punggung Lebih Besar",
     "taller_partner": "Pasangan Lebih Tinggi",
     "shorter_partner": "Pasangan Lebih Rendah",
+    "physique_slim": "Susuk Langsing",
+    "physique_athletic": "Susuk Atletik",
+    "physique_muscular": "Susuk Berotot",
+    "physique_voluptuous": "Susuk Montok",
+    "physique_stocky": "Susuk Tegap",
+    "physique_chubby": "Susuk Berisi",
 }
 
 SPIRIT_COURT_LABELS = {
@@ -352,6 +359,17 @@ PHONE_DEVICE_NAMES = {
     "arcane_slate": "Batu Arkana",
 }
 
+PHONE_BOUNTY_SUBTITLES = {
+    "student_bulletin": "Buletin Pelajar",
+    "hunter_commissions": "Komisen Pemburu",
+    "field_commissions": "Komisen Lapangan",
+    "client_gigs": "Kerja Pelanggan",
+    "contract_missions": "Misi Kontrak",
+    "errands_gigs": "Urusan & Kerja",
+    "local_tasks": "Tugasan Tempatan",
+    "guild_postings": "Siaran Persatuan",
+}
+
 SEASONAL_UI_LABELS = {
     "intensity_cozy": "Santai",
     "intensity_balanced": "Seimbang",
@@ -408,6 +426,9 @@ COMBAT_SIM_STRINGS = {
     "spawn_elite_multi": "Munculkan Beberapa Musuh Elit (2–3)",
     "blocked_travel": "Bilik Simulasi Tempur terkunci rapat. Gunakan Keluar dari Bilik Simulasi untuk beredar.",
     "blocked_commerce": "Kedai dan transaksi hartanah dilumpuhkan di dalam Bilik Simulasi Tempur.",
+    "clear_bout_label": "Tetap Semula Pertarungan",
+    "clear_bout_notice": "⚡ Pertarungan simulasi dikosongkan — musuh disingkirkan dan vital serta tempoh rehat pasukan dipulihkan.",
+    "instant_spawn_notice": "⚡ Unjuran holodek aktif — {enemies} menjelma di atas grid.",
 }
 
 DESIRE_ROOM_STRINGS = {
@@ -439,6 +460,7 @@ DESIRE_ROOM_STRINGS = {
     "jump_aftercare": "Lompat ke Belaian Selepas Intim",
     "reset_stamina": "Tetapkan Semula Stamina & Kosongkan Tempoh Pulih",
     "reset_stamina_notice": "⚡ Stamina dan tempoh pemulihan telah dikosongkan; bersedia untuk pusingan seterusnya.",
+    "stage_s0_notice": "✨ Peringkat ditukar ke S0 (Sosial) — pakaian dipulihkan dan ketegangan romantik ditetapkan semula.",
     "stage_s1_notice": "✨ Peringkat ditukar ke S1 (Romantik Lembut) — pakaian dipulihkan dan kehangatan ditetapkan semula.",
     "stage_s2_notice": "✨ Peringkat ditukar ke S2 (Penuh Gelora) — ketegangan meningkat dan pakaian dipulihkan.",
     "stage_s3_notice": "✨ Peringkat ditukar ke S3 (Intimasi Awal) — lapisan atas dilonggarkan dan berahi meningkat.",
@@ -463,6 +485,7 @@ LIVING_WORLD_MESSAGES = {
     "storm_wilderness_headsup_dm": "Amaran ribut menuju ke arah {location} — berhati-hati jika masih mahu ke sana, atau kita tangguhkan dulu.",
     "storm_wilderness_note": "Amaran ribut untuk perjumpaan luar dengan {npc} di {location} (tiada tempat berteduh berhampiran; persediaan rapi atau tangguh).",
     "storm_deadline_raincheck_dm": "Ribut di luar berhampiran {location} terlalu teruk — mari tangguhkan dulu dan berjumpa apabila cuaca reda!",
+    "appointment_reminder_dm": "Awak masih dalam perjalanan? Saya sedang menunggu di {location}.",
     "gossip_festival_sighting": "{a} dan {b} kelihatan menikmati {festival} bersama-sama berhampiran {venue}.",
     "gossip_snowed_in": "{a} dan {b} berteduh bersama daripada kesejukan berhampiran {venue}.",
     "gossip_birthday_toast": "Kelihatan {a} dan {b} meraikan hari jadi bersama berhampiran {venue}.",
@@ -1155,6 +1178,7 @@ AFFIX_LABELS = {
     "thermal_comfort": "Keselesaan Termal",
     "cha": "Karisma",
     "per": "Persepsi",
+    "impression_bonus": "Tanggapan Sosial",
     "carry_bonus": "Kapasiti Muatan",
 }
 
@@ -1756,4 +1780,87 @@ MERCHANT_V2_TEXT = {
     "greeting_arch_quartermaster": "Loker bekalan dibuka untuk ahli bertauliah—periksa rak keperluan anda.",
     "greeting_arch_roamer": "Baru tiba dengan peti baharu—lihatlah dahulu sebelum saya berkemas ke hentian seterusnya.",
     "greeting_arch_default": "Selamat datang—ambil masa melihat barangan di rak hari ini.",
+}
+
+
+INTIMATE_PREFERENCE_LABELS: dict[str, str] = {
+    "eye_contact": "Renungan mata intim",
+    "breath_on_skin": "Hembusan nafas pada kulit sensitif",
+    "breathless_moans": "Rintihan lembut kehabisan nafas",
+    "neck_kisses": "Ciuman di leher",
+    "collarbone_kisses": "Ciuman mengusik di tulang selangka",
+    "ear_whispering": "Bisikan di telinga",
+    "dominant_whispers": "Bisikan tegas berkuasa",
+    "endearing_names": "Dipanggil gelaran manja",
+    "gentle_nibbling": "Gigitan lembut & mengusik",
+    "hair_stroking": "Belaian & tarikan rambut lembut",
+    "hand_holding": "Berpegangan tangan bersulam jari",
+    "warm_embraces": "Pelukan hangat mengejut",
+    "forehead_rests": "Menyandar dahi dengan mesra",
+    "partner_scent": "Haruman pasangan",
+    "light_nails": "Sentuhan kuku ringan di kulit",
+    "slow_undressing": "Menanggalkan pakaian perlahan",
+    "physical_worship": "Pemujaan fizikal yang lembut",
+    "chest_breast_play": "Belaian dada & payudara",
+    "manual_giving": "Memberi belaian tangan intim",
+    "manual_receiving": "Menerima belaian tangan intim",
+    "missionary": "Misionari bersemuka",
+    "cowgirl_riding": "Di atas (Cowgirl)",
+    "from_behind": "Dari belakang (Doggy)",
+    "spooning": "Posisi sudu & pelukan belakang",
+    "seated_lap": "Duduk berpelukan di riba (Teratai)",
+    "standing_wall": "Berdiri rapat di dinding",
+    "giving_oral": "Memberi intimasi oral",
+    "receiving_oral": "Menerima intimasi oral",
+    "mutual_oral_69": "Oral bersama (69)",
+    "thigh_intercrural": "Geseran paha & tubuh",
+    "giving_anal": "Memberi intimasi anal",
+    "receiving_anal": "Menerima intimasi anal",
+    "swallowing": "Menelan klimaks",
+    "facial": "Klimaks di wajah",
+    "internal_finish": "Klimaks di dalam",
+    "body_finish": "Klimaks di kulit terdedah",
+    "multiple_rounds": "Berbilang pusingan & stamina",
+    "tender_aftercare": "Jagaan susulan & pelukan",
+    "self_pleasure": "Kepuasan diri & menonton",
+    "slow_sensual": "Rentak perlahan & sensual",
+    "fast_urgent": "Rentak pantas & penuh ghairah",
+    "prolonged_teasing": "Pemanasan & usikan berpanjangan",
+    "taking_charge": "Mengambil alih & memimpin rentak",
+    "yielding_control": "Menyerah kawalan / dikunci lembut",
+    "firm_rough_play": "Sentuhan kasar & cengkaman erat",
+    "kink_praise": "Pujian & pengesahan lisan",
+    "kink_lingerie": "Pakaian dalam & kostum sutera",
+    "kink_massage_oil": "Minyak urut & sentuhan licin",
+    "kink_romantic_worship": "Pemujaan romantik sepenuh jiwa",
+    "kink_petplay": "Petplay & belaian telinga/ekor",
+    "kink_blindfolds": "Penutup mata & sensasi tanpa penglihatan",
+    "kink_silk_restraints": "Ikatan sutera ringan",
+    "kink_costume_roleplay": "Main peranan kostum / seragam",
+    "kink_biting_marking": "Gigitan & meninggalkan tanda",
+    "kink_temperature_play": "Permainan suhu (ais & hangat)",
+    "kink_edging_denial": "Rangsangan lampau & edging lembut",
+    "kink_mirror_exhibition": "Melihat di cermin & pameran diri",
+    "kink_dirty_talk": "Bisikan nakal & rangsangan audio",
+    "kink_mutual_voyeurism": "Masturbasi bersama / intipan",
+    "kink_public_thrill": "Debaran risiko tertangkap di luar",
+    "kink_impact_spanking": "Tepukan lembut & spanking",
+    "kink_collaring": "Kolar & tali tuntun",
+    "kink_shibari": "Ikatan tali shibari",
+    "kink_breath_play": "Permainan nafas ringan",
+    "kink_latex_leather": "Aksen lateks & kulit",
+    "rushed_impatience": "Gopoh, tidak sabar & rasa berhak",
+    "dead_silence": "Sepi kaku & dingin emosi",
+    "crude_degradation": "Penghinaan & kata-kata kesat",
+    "clumsy_rough_handling": "Kasar melulu & menyakitkan",
+    "unearned_bossiness": "Sikap mengarah & bongkak",
+    "limp_passivity": "Pasif lesu & tiada usaha",
+    "poor_hygiene": "Kebersihan diri terabai",
+    "purely_transactional": "Rasa seperti urusan semata-mata",
+    "careless_exposure": "Cuai menjaga privasi & terdedah",
+    "aggressive_biting": "Gigitan atau cubitan terlalu kasar",
+    "mocking_vulnerability": "Mengejek kelemahan & kerapuhan",
+    "invasive_prying": "Mengorek rahsia & kisah silam peribadi",
+    "smothering_clinginess": "Terlalu melekat & mendesak ketika intim",
+    "ignoring_aftercare": "Berlalu pergi tanpa pelukan susulan",
 }

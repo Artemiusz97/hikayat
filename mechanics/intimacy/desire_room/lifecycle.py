@@ -352,7 +352,7 @@ def enter_desire_room(
         phys_state = materialize_session_physical_state(eff_sid, conn=c)
         origin_extra_keys = {
             k: copy.deepcopy(origin_extra[k])
-            for k in ("dialogue_partners", "npc_conversation_ledgers")
+            for k in ("dialogue_partners", "npc_conversation_ledgers", "met_npc_names")
             if k in origin_extra
         }
 
@@ -367,6 +367,7 @@ def enter_desire_room(
             "origin_awake_minutes": int(sess.get("consecutive_days_awake") or 0),
             "origin_calendar_state_json": sess.get("calendar_state_json"),
             "origin_current_npcs": origin_current_npcs,
+            "origin_choices": _parse_json_field(sess.get("choices_json"), []),
             "origin_dialogue_partner": sess.get("dialogue_partner"),
             "origin_party_npcs": origin_party_npcs,
             "origin_temporary_companions": origin_temp_comps,
@@ -651,10 +652,10 @@ def activate_desire_room_partners(
         d_state["summoned_contact_ids"] = []
         save_desire_room_state(eff_sid, d_state, conn=c)
 
-        entry_stage = DESIRE_ROOM_THEME_ENTRY_STAGE.get(theme, "S2")
+        entry_stage = DESIRE_ROOM_THEME_ENTRY_STAGE.get(theme, "S1")
         entry_key = "soft_romance" if entry_stage == "S1" else "charged"
         entry_heat = 35 if entry_stage == "S1" else 65
-        entry_meter = 10 if entry_stage == "S1" else 25
+        entry_meter = 0 if entry_stage == "S1" else 25
         entry_status = "Warming Up" if entry_stage == "S1" else "Sensual Warmth"
 
         phys_after = materialize_session_physical_state(eff_sid, conn=c)
@@ -669,6 +670,7 @@ def activate_desire_room_partners(
             "last_spotlight_npc": "",
             "last_s0_bid_turn": 0,
             "active_bid": None,
+            "partner_stages": {pn.strip().lower(): entry_stage for pn in p_names},
         }
         exc_after = dict(phys_after.get("excitement") or {})
         exc_after["bar_visible"] = True
@@ -683,10 +685,14 @@ def activate_desire_room_partners(
                 if isinstance(av, dict) and str(av.get("actor_type") or "") in ("pc", "player"):
                     p_pc_name = ak
                     break
+        actor_actions_after = dict(phys_after.get("actor_actions") or {}) if isinstance(phys_after.get("actor_actions"), dict) else {}
         if p_pc_name:
             exc_actors[p_pc_name] = {"meter": entry_meter, "delta": 0, "status": entry_status}
+            actor_actions_after[canonical_actor_key(p_pc_name)] = "Flirting closely"
         for pn in p_names:
             exc_actors[pn] = {"meter": entry_meter, "delta": 0, "status": entry_status}
+            actor_actions_after[canonical_actor_key(pn)] = "Flirting closely"
+        phys_after["actor_actions"] = actor_actions_after
         exc_after["actors"] = exc_actors
         phys_after["excitement"] = exc_after
         _persist_phys_state_full(eff_sid, phys_after, conn=c)
@@ -1138,10 +1144,10 @@ def summon_campaign_contact_into_desire_room(
         )
 
         theme = str(d_state.get("theme") or "normal").strip().lower()
-        entry_stage = DESIRE_ROOM_THEME_ENTRY_STAGE.get(theme, "S2")
+        entry_stage = DESIRE_ROOM_THEME_ENTRY_STAGE.get(theme, "S1")
         entry_key = "soft_romance" if entry_stage == "S1" else "charged"
         entry_heat = 35 if entry_stage == "S1" else 65
-        entry_meter = 10 if entry_stage == "S1" else 25
+        entry_meter = 0 if entry_stage == "S1" else 25
         entry_status = "Warming Up" if entry_stage == "S1" else "Sensual Warmth"
         init_drive_state = "wants_romance" if entry_stage == "S1" else "lustful"
         init_drive_heat = 45 if theme == "moon" else (50 if entry_stage == "S1" else 75)
@@ -1193,6 +1199,7 @@ def summon_campaign_contact_into_desire_room(
             "actor_type": "npc",
             "posture": posture,
             "posture_qualifier": "",
+            "current_action": "Flirting closely",
             "holding": "Empty hands",
             "stance": "Warm & Affectionate",
             "composure": "composed",
@@ -1218,7 +1225,13 @@ def summon_campaign_contact_into_desire_room(
             "last_spotlight_npc": "",
             "last_s0_bid_turn": 0,
             "active_bid": None,
+            "partner_stages": {c_name.strip().lower(): entry_stage},
         }
+        actor_actions_sum = dict(phys.get("actor_actions") or {}) if isinstance(phys.get("actor_actions"), dict) else {}
+        if p_name:
+            actor_actions_sum[canonical_actor_key(p_name)] = "Flirting closely"
+        actor_actions_sum[canonical_actor_key(c_name)] = "Flirting closely"
+        phys["actor_actions"] = actor_actions_sum
         exc_actors: dict[str, dict[str, Any]] = {}
         if p_name:
             exc_actors[p_name] = {"meter": entry_meter, "delta": 0, "status": entry_status}
@@ -1527,6 +1540,21 @@ def purge_desire_room_ephemeral_partners(
         conn.execute("DELETE FROM npc_memories WHERE session_id = ? AND turn_index >= ?", (eff_sid, min_turn))
 
     conn.execute("DELETE FROM contacts WHERE session_id = ? AND lower(npc_id) LIKE 'desire\\_%' ESCAPE '\\'", (eff_sid,))
+    conn.execute("DELETE FROM households WHERE session_id = ? AND lower(household_key) LIKE '%\\_desire\\_%' ESCAPE '\\'", (eff_sid,))
+    conn.execute("DELETE FROM school_directory WHERE session_id = ? AND lower(npc_id) LIKE 'desire\\_%' ESCAPE '\\'", (eff_sid,))
+    if safe_names_low:
+        ph_sn = ",".join("?" for _ in safe_names_low)
+        sd_params: list[Any] = [eff_sid] + safe_names_low
+        sd_sql = f"DELETE FROM school_directory WHERE session_id = ? AND lower(sibling_name) IN ({ph_sn})"
+        if prot_ids_low:
+            ph_pi = ",".join("?" for _ in prot_ids_low)
+            sd_sql += f" AND lower(npc_id) NOT IN ({ph_pi})"
+            sd_params.extend(sorted(prot_ids_low))
+        if prot_names_low:
+            ph_pn = ",".join("?" for _ in prot_names_low)
+            sd_sql += f" AND lower(name) NOT IN ({ph_pn})"
+            sd_params.extend(sorted(prot_names_low))
+        conn.execute(sd_sql, sd_params)
     conn.execute("DELETE FROM actor_physical_turn_snapshots WHERE session_id = ? AND turn_number >= ?", (eff_sid, min_turn))
     conn.execute("DELETE FROM social_turn_snapshots WHERE session_id = ? AND turn_number >= ?", (eff_sid, min_turn))
 
@@ -1589,10 +1617,27 @@ def exit_desire_room(
         )
 
         if not isinstance(snapshot, dict) or not snapshot:
+            fb_extra_patch: dict[str, Any] = {
+                "in_desire_room": False,
+                "desire_room_entered_turn": None,
+                "desire_room_state": None,
+            }
+            fb_ex = _parse_json_field(sess.get("extra_json"), {})
+            fb_met = fb_ex.get("met_npc_names")
+            fb_drop = {
+                str(n).strip().lower()
+                for n in (d_state.get("partner_names") or [])
+                if str(n or "").strip()
+            }
+            if isinstance(fb_met, list) and fb_drop:
+                fb_extra_patch["met_npc_names"] = [
+                    m for m in fb_met
+                    if str(m or "").strip().lower() not in fb_drop
+                ]
             db.update_session(
                 eff_sid,
                 nearby_enemies=[],
-                extra={"in_desire_room": False, "desire_room_entered_turn": None, "desire_room_state": None},
+                extra=fb_extra_patch,
             )
             collapse_dynamic_realm(eff_sid, DESIRE_ROOM_REALM_ID, conn=c)
             return {
@@ -1647,6 +1692,7 @@ def exit_desire_room(
             "desire_room_state": None,
             "dialogue_partners": origin_extra_keys.get("dialogue_partners"),
             "npc_conversation_ledgers": origin_extra_keys.get("npc_conversation_ledgers"),
+            "met_npc_names": origin_extra_keys.get("met_npc_names"),
         }
 
         sess_kwargs: dict[str, Any] = {
@@ -1669,6 +1715,10 @@ def exit_desire_room(
         }
         if origin_cal_json is not None:
             sess_kwargs["calendar_state_json"] = origin_cal_json
+        has_origin_choices = "origin_choices" in snapshot and isinstance(snapshot.get("origin_choices"), list)
+        origin_choices = copy.deepcopy(snapshot.get("origin_choices") or []) if has_origin_choices else []
+        if has_origin_choices:
+            sess_kwargs["choices"] = copy.deepcopy(origin_choices)
 
         db.update_session(eff_sid, **sess_kwargs)
         db.update_session_time(eff_sid, origin_day, origin_min, origin_awake)
@@ -1680,6 +1730,7 @@ def exit_desire_room(
             "origin_day": origin_day,
             "origin_minute": origin_min,
             "origin_scene_image_url": origin_img,
+            "origin_choices": origin_choices,
         }
 
     if conn is not None:

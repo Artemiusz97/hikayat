@@ -9,8 +9,11 @@ from fastapi import APIRouter, Body, HTTPException, Query, Request
 
 import db
 from db import adb
+from mechanics.combat import is_in_combat
 from mechanics.items import (
+    evaluate_gift_reaction,
     is_digital_item,
+    is_key_item,
     parse_digital_item_metadata,
     update_digital_media_image,
 )
@@ -47,14 +50,16 @@ from ...deps import (
     PeerPulseDiscoverRequest,
     PeerPulseFriendRequest,
     PhoneFeedActionRequest,
+    PhoneGiftRequest,
     PhoneMediaGenerateRequest,
     PhoneMessageRequest,
+    PhoneNotificationAckRequest,
     distributed_adventure_lock,
     distributed_session_lock,
     ensure_realm_comms_available,
     manager,
 )
-from ...security import check_llm_rate_limit, verify_session_participant
+from ...security import check_llm_rate_limit, resolve_debug_reveal_all, verify_session_participant
 from .common import (
     CancelCommitmentRequest,
     _enrich_commitments_for_ui,
@@ -182,7 +187,7 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
             if not uc_copy.get("debug_revealed"):
                 if not phone_fow_loaded:
                     phone_fow_loaded = True
-                    ph_dbg = bool((ph_set or {}).get("debug_reveal_all_info", 0))
+                    ph_dbg = await resolve_debug_reveal_all(request, ph_set)
                     ph_cid = int(char_id or 0)
                     phone_fow_ctx = (
                         None
@@ -293,7 +298,57 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
     spirit_relay_static_active = await adb(is_spirit_relay_static_active, session_id)
     spirit_relay_static_note = await adb(get_spirit_relay_static_note, session_id, ph_lang) if spirit_relay_static_active else ""
 
-    recent_dms_raw = await adb(db.get_recent_incoming_phone_messages, session_id, 10)
+    def _read_phone_notif_state() -> tuple[dict[str, int], int, dict[str, str], int, int, list[dict]]:
+        with db.ReadUnitOfWork():
+            return (
+                db.get_unread_dm_counts(session_id),
+                db.get_unread_gossip_count(session_id),
+                db.get_phone_notification_acks(session_id),
+                db.get_latest_unread_gossip_cursor(session_id),
+                db.get_latest_unread_dm_cursor(session_id),
+                db.get_recent_incoming_phone_messages(session_id, 10),
+            )
+
+    (
+        unread_dm_counts,
+        unread_gossip_count,
+        notification_acks,
+        latest_unread_gossip_cursor,
+        latest_unread_dm_cursor,
+        recent_dms_raw,
+    ) = await adb(_read_phone_notif_state)
+    seen_synth_ids = {
+        str(ch.get("npc_id") or "").strip().lower().replace(" ", "_")
+        for ch in synthetic_channels
+        if isinstance(ch, dict)
+    }
+    for raw_cand_id in (
+        *[
+            str(dm_row.get("contact_npc_id") or "")
+            for dm_row in (recent_dms_raw or [])
+            if isinstance(dm_row, dict)
+        ],
+        *list((unread_dm_counts or {}).keys()),
+    ):
+        cand_slug = str(raw_cand_id or "").strip().lower().replace(" ", "_")
+        if not cand_slug or cand_slug in seen_synth_ids:
+            continue
+        if cand_slug == "metropolitan_anomaly_watch" or cand_slug.endswith("_dispatch"):
+            seen_synth_ids.add(cand_slug)
+            if cand_slug == "metropolitan_anomaly_watch":
+                cand_name, cand_role = "Metropolitan Anomaly Watch", "Citywide Anomaly Broadcast"
+            else:
+                cand_name = cand_slug.replace("_", " ").title()
+                cand_role = "Automated Broadcast Channel"
+            synthetic_channels.append(
+                {
+                    "npc_id": cand_slug,
+                    "name": cand_name,
+                    "role": cand_role,
+                    "is_dispatch_channel": True,
+                    "read_only": True,
+                }
+            )
     dm_name_map: dict[str, str] = {}
     for entry in [*(contacts or []), *(unlocked_contacts or []), *(synthetic_channels or [])]:
         if not isinstance(entry, dict):
@@ -330,6 +385,7 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
                 "message": str(dm_row.get("message") or ""),
                 "intent": dm_row.get("intent") or "chat",
                 "timestamp": dm_row.get("timestamp"),
+                "is_read": bool(dm_row.get("is_read")),
             }
         )
 
@@ -369,6 +425,11 @@ async def get_phone_state(session_id: int, user_id: int = Query(...), request: R
         "gossip_has_more": bool(gossip_page["has_more"]),
         "gossip_next_before_id": gossip_page["next_before_id"],
         "recent_incoming_dms": recent_incoming_dms,
+        "unread_dm_counts": unread_dm_counts,
+        "unread_gossip_count": unread_gossip_count,
+        "latest_unread_gossip_cursor": latest_unread_gossip_cursor,
+        "latest_unread_dm_cursor": latest_unread_dm_cursor,
+        "notification_acks": notification_acks,
         "media_gallery": digital_media,
         "contacts": unlocked_contacts,
         "dispatch_channels": synthetic_channels,
@@ -610,7 +671,7 @@ async def send_peerpulse_friend_request(session_id: int, req: PeerPulseFriendReq
                     phone_fow_loaded = True
                     ph_uid = int(canonical_id or 0)
                     ph_set = await adb(db.get_settings, ph_uid) if ph_uid else {}
-                    ph_dbg = bool((ph_set or {}).get("debug_reveal_all_info", 0))
+                    ph_dbg = await resolve_debug_reveal_all(request, ph_set)
                     ph_cid = int(char_id or 0)
                     phone_fow_ctx = (
                         None
@@ -649,10 +710,12 @@ async def send_peerpulse_friend_request(session_id: int, req: PeerPulseFriendReq
                         ),
                     )
             unlocked_contacts.append(uc_copy)
+    fresh_profile = await adb(lookup_social_profile, session_id, canonical_id, target_query) or server_profile
     return {
         "success": True,
         **res,
-        "profile": server_profile,
+        "cooldown_turns": res.get("turns_cooldown", res.get("turns_left", 0)),
+        "profile": fresh_profile,
         "contacts": unlocked_contacts,
     }
 
@@ -713,11 +776,14 @@ async def get_npc_messages(
             return dm_p, limits
 
     dm_page, daily_limits = await adb(_read_dm_page)
+    is_dispatch = clean_npc_id == "metropolitan_anomaly_watch" or clean_npc_id.endswith("_dispatch")
     return {
         "messages": [dict(m) for m in dm_page["messages"]],
         "daily_limits": daily_limits,
         "has_more": bool(dm_page["has_more"]),
         "next_before_id": dm_page["next_before_id"],
+        "is_dispatch_channel": is_dispatch,
+        "read_only": is_dispatch,
     }
 
 
@@ -987,6 +1053,201 @@ async def generate_phone_media(
     return {"success": True, "media": res.get("media")}
 
 
+@router.post("/api/phone/{session_id}/notifications/ack")
+async def ack_phone_notifications(
+    session_id: int,
+    req: PhoneNotificationAckRequest,
+    request: Request = None,
+):
+    """Persists read/dismissed states for DMs, PeerPulse feed posts, and Home screen notification cards."""
+    session, eff_uid = await verify_session_participant(request, session_id, req.user_id)
+    turn_num = int((session or {}).get("turn_count") or 0)
+
+    def _apply_acks() -> tuple[dict[str, int], int, dict[str, str], int, int]:
+        with db.UnitOfWork():
+            if req.contact_npc_id:
+                db.mark_phone_messages_read(session_id, req.contact_npc_id, max_id=req.up_to_dm_id)
+            if req.mark_feed_read:
+                db.mark_gossip_feed_read(session_id, max_id=req.up_to_gossip_id)
+            if isinstance(req.acks, dict):
+                for raw_key, raw_sig in list(req.acks.items())[:24]:
+                    key = str(raw_key or "").strip()
+                    if key:
+                        db.upsert_phone_notification_ack(
+                            session_id,
+                            key,
+                            str(raw_sig or ""),
+                            updated_turn=turn_num,
+                        )
+            return (
+                db.get_unread_dm_counts(session_id),
+                db.get_unread_gossip_count(session_id),
+                db.get_phone_notification_acks(session_id),
+                db.get_latest_unread_gossip_cursor(session_id),
+                db.get_latest_unread_dm_cursor(session_id),
+            )
+
+    async with distributed_session_lock(session_id):
+        (
+            unread_dm_counts,
+            unread_gossip_count,
+            notification_acks,
+            latest_unread_gossip_cursor,
+            latest_unread_dm_cursor,
+        ) = await adb(_apply_acks)
+    return {
+        "success": True,
+        "unread_dm_counts": unread_dm_counts,
+        "unread_gossip_count": unread_gossip_count,
+        "latest_unread_gossip_cursor": latest_unread_gossip_cursor,
+        "latest_unread_dm_cursor": latest_unread_dm_cursor,
+        "notification_acks": notification_acks,
+    }
+
+
+@router.post("/api/phone/{session_id}/messages/{npc_id}/gift")
+async def send_phone_gift(
+    session_id: int,
+    npc_id: str,
+    req: PhoneGiftRequest,
+    request: Request = None,
+):
+    """Delivers an inventory item to an eligible contact via remote courier and records DM messages."""
+    pre_sess_gift, eff_uid = await verify_session_participant(request, session_id, req.user_id)
+    canonical_id = await adb(db.resolve_canonical_user_id, eff_uid)
+    check_llm_rate_limit(
+        request,
+        canonical_id,
+        bucket="utility_llm",
+        capacity=6.0,
+        refill_per_sec=0.25,
+    )
+    norm_target_id = _normalize_npc_id(npc_id)
+    if norm_target_id == "metropolitan_anomaly_watch" or norm_target_id.endswith("_dispatch"):
+        raise HTTPException(
+            status_code=400,
+            detail="Automated dispatch channels cannot receive gifts.",
+        )
+
+    async with distributed_adventure_lock(canonical_id, session_id):
+        session_row = await adb(db.get_session, session_id)
+        if not session_row:
+            raise HTTPException(status_code=404, detail="Session not found")
+        session = dict(session_row)
+        if is_in_combat(session):
+            raise HTTPException(status_code=400, detail="Courier gifts cannot be sent during active combat.")
+        await ensure_realm_comms_available(session_id, session=session, allow_spirit_relay=False)
+
+        char_row = await adb(db.get_character, canonical_id, session_id=session_id)
+        if not char_row:
+            raise HTTPException(status_code=404, detail="Character not found")
+        player_char = dict(char_row)
+        media_owner_uid = int(player_char.get("user_id") or canonical_id)
+        char_id = int(player_char.get("id") or 0)
+
+        contact = await adb(db.get_contact, session_id, npc_id, character_id=char_id)
+        if not contact:
+            all_contacts = await _get_contacts_ro(session_id, char_id)
+            for c in all_contacts:
+                if c.get("npc_id") == npc_id or str(c.get("name") or "").lower().replace(" ", "_") == norm_target_id:
+                    contact = dict(c)
+                    break
+        if not contact:
+            raise HTTPException(status_code=404, detail="Contact not found.")
+
+        from mechanics.social.relationships.relationships_engine import (
+            can_player_dm_contact,
+            is_contact_blocked,
+            is_contact_eligible,
+            is_promoted_family_or_cohabitant,
+        )
+
+        scen_key = str(session.get("scenario") or "")
+        party_npcs = await adb(db.get_session_party_npcs, session_id)
+        party_names = {
+            str(p.get("name", "")).strip().lower()
+            for p in (party_npcs or [])
+            if isinstance(p, dict) and p.get("name")
+        }
+        c_name = str(contact.get("name") or npc_id.replace("_", " ").title()).strip()
+        in_party = bool(c_name.lower() in party_names)
+        is_family = is_promoted_family_or_cohabitant(contact)
+        if (not is_family and not in_party) and not is_contact_eligible(contact, scenario=scen_key, session_id=session_id):
+            raise HTTPException(status_code=403, detail=f"{c_name} cannot receive courier gifts.")
+        if contact.get("is_dispatch_channel") or (isinstance(contact.get("basic_info"), dict) and contact["basic_info"].get("is_dispatch_channel")):
+            raise HTTPException(status_code=400, detail="Automated dispatch channels cannot receive gifts.")
+        if is_contact_blocked(contact):
+            raise HTTPException(status_code=400, detail=f"{c_name} has blocked your number.")
+        if contact.get("deceased") or (isinstance(contact.get("basic_info"), dict) and contact["basic_info"].get("deceased")):
+            raise HTTPException(status_code=400, detail=f"{c_name}'s line is disconnected.")
+        if not can_player_dm_contact(contact, party_names=party_names, scenario=scen_key, preloaded_session=session):
+            raise HTTPException(status_code=403, detail="You don't have their contact info yet.")
+
+        inv = await adb(db.get_inventory, media_owner_uid, char=player_char, session_id=session_id)
+        target_item = next(
+            (dict(it) for it in (inv or []) if isinstance(it, dict) and int(it.get("id") or 0) == int(req.item_id)),
+            None,
+        )
+        if not target_item:
+            raise HTTPException(status_code=404, detail="Item not found in inventory.")
+        if target_item.get("equipped"):
+            raise HTTPException(status_code=400, detail="Unequip this item before gifting it.")
+        if target_item.get("is_pact_locked"):
+            raise HTTPException(status_code=400, detail="Pact-locked items cannot be gifted.")
+        if is_digital_item(target_item):
+            raise HTTPException(status_code=400, detail="Digital vault items cannot be mailed as gifts.")
+        _item_kind = str(
+            target_item.get("category") or target_item.get("item_type") or target_item.get("type") or ""
+        ).strip().lower()
+        if is_key_item(target_item) or _item_kind in ("key", "key_item", "key item"):
+            raise HTTPException(status_code=400, detail="Key quest items cannot be gifted.")
+
+        item_name = str(target_item.get("name") or "Gift").strip()
+        note_clean = str(req.note or "").strip()[:160]
+        contact_key = str(contact.get("npc_id") or norm_target_id)
+
+        def _deliver_gift():
+            with db.UnitOfWork():
+                ok, raw_msg, delta = evaluate_gift_reaction(
+                    media_owner_uid,
+                    target_item,
+                    c_name,
+                    session=session,
+                    char=player_char,
+                    require_exact_item_id=True,
+                )
+                if not ok:
+                    return False, str(raw_msg or "Gift delivery failed."), 0, None, {}, {}
+                clean_reaction = re.sub(r"\*\*(.*?)\*\*", r"\1", str(raw_msg or "")).replace("*", "").strip()
+                player_text = (
+                    f"Sent courier gift: {item_name} — \"{note_clean}\""
+                    if note_clean
+                    else f"Sent courier gift: {item_name}"
+                )
+                db.save_phone_message(session_id, contact_key, "player", player_text, intent="gift", is_read=True)
+                db.save_phone_message(session_id, contact_key, "npc", clean_reaction, intent="gift", is_read=True)
+                dm_p = db.get_phone_messages_page(session_id, contact_key, limit=30)
+                cur_day, _, _ = db.get_session_time(session_id)
+                limits = db.get_phone_daily_limits(session_id, contact_key, cur_day)
+                unread = db.get_unread_dm_counts(session_id)
+                return True, clean_reaction, int(delta or 0), dm_p, limits, unread
+
+        ok, reaction_text, aff_delta, dm_page, daily_limits, unread_dm_counts = await adb(_deliver_gift)
+        if not ok:
+            raise HTTPException(status_code=400, detail=reaction_text)
+        return {
+            "success": True,
+            "item_name": item_name,
+            "reaction_text": reaction_text,
+            "affinity_delta": aff_delta,
+            "messages": [dict(m) for m in (dm_page or {}).get("messages", [])],
+            "has_more": bool((dm_page or {}).get("has_more")),
+            "next_before_id": (dm_page or {}).get("next_before_id"),
+            "daily_limits": daily_limits,
+            "unread_dm_counts": unread_dm_counts,
+        }
+
+
 @router.post("/api/commitments/{session_id}/{commitment_id}/cancel")
 async def cancel_session_commitment(
     session_id: int,
@@ -1001,7 +1262,9 @@ async def cancel_session_commitment(
     reason = (req.reason if req and req.reason else "player_cancelled").strip()
     async with distributed_session_lock(session_id):
         session = await adb(db.get_session, session_id) or pre_session
-        await ensure_realm_comms_available(session_id, session=session)
+        existing = await adb(commitments_engine.get_commitment, session_id, commitment_id)
+        if existing and str(existing.get("commitment_type") or "").strip().lower() == "rendezvous":
+            await ensure_realm_comms_available(session_id, session=session)
 
         cancelled = await adb(
             commitments_engine.cancel_commitment,

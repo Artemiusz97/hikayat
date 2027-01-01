@@ -165,6 +165,7 @@ DIALOGUE_INIT_PREFIXES = (
 
 SPEAK_WITH_COMPANION_TEMPLATE = "Porozmawiaj z towarzyszem: {name}"
 SPEAK_WITH_NPC_TEMPLATE = "Porozmawiaj z: {name}"
+OVERHEAR_PAIR_TEMPLATE = "Przysłuchaj się rozmowie: {a} i {b}"
 
 MOVEMENT_PREFIXES = (
     "udaj się do ", "idź do ", "podróżuj do ", "kieruj się do ", "wejdź do ",
@@ -283,6 +284,12 @@ BODY_PREFERENCE_LABELS = {
     "bigger_ass": "Większe pośladki",
     "taller_partner": "Wyżsi partnerzy",
     "shorter_partner": "Niżsi partnerzy",
+    "physique_slim": "Szczupłe sylwetki",
+    "physique_athletic": "Wysportowane sylwetki",
+    "physique_muscular": "Muskularne sylwetki",
+    "physique_voluptuous": "Kształtne sylwetki",
+    "physique_stocky": "Krępe sylwetki",
+    "physique_chubby": "Puszyste sylwetki",
 }
 
 SPIRIT_COURT_LABELS = {
@@ -353,6 +360,17 @@ PHONE_DEVICE_NAMES = {
     "arcane_slate": "Tabliczka Arkanów",
 }
 
+PHONE_BOUNTY_SUBTITLES = {
+    "student_bulletin": "Tablica uczniowska",
+    "hunter_commissions": "Zlecenia łowcy",
+    "field_commissions": "Zlecenia terenowe",
+    "client_gigs": "Zlecenia klientów",
+    "contract_missions": "Misje kontraktowe",
+    "errands_gigs": "Sprawunki i zlecenia",
+    "local_tasks": "Lokalne zadania",
+    "guild_postings": "Ogłoszenia gildii",
+}
+
 SEASONAL_UI_LABELS = {
     "intensity_cozy": "Przytulny",
     "intensity_balanced": "Zbalansowany",
@@ -409,6 +427,9 @@ COMBAT_SIM_STRINGS = {
     "spawn_elite_multi": "Przyzwij grupę elitarnych wrogów (2–3)",
     "blocked_travel": "Sala Symulacji Bojowej jest zapieczętowana. Użyj opcji Opuść Salę Symulacji, aby wyjść.",
     "blocked_commerce": "Sklepy i transakcje nieruchomości są wyłączone w Sali Symulacji Bojowej.",
+    "clear_bout_label": "Resetuj walkę",
+    "clear_bout_notice": "⚡ Walka symulacyjna wyczyszczona — wrogowie usunięci, a siły życiowe i czasy odnowienia drużyny przywrócone.",
+    "instant_spawn_notice": "⚡ Projekcja holodeku aktywna — {enemies} zmaterializowali się na siatce.",
 }
 
 DESIRE_ROOM_STRINGS = {
@@ -440,6 +461,7 @@ DESIRE_ROOM_STRINGS = {
     "jump_aftercare": "Przejdź do czułości po zbliżeniu",
     "reset_stamina": "Zresetuj wytrzymałość i okres refrakcji",
     "reset_stamina_notice": "⚡ Wytrzymałość i okres refrakcji wyczyszczone — gotowość na kolejną rundę.",
+    "stage_s0_notice": "✨ Przełączono etap na S0 (Towarzyski) — stroje przywrócone, napięcie romantyczne zresetowane.",
     "stage_s1_notice": "✨ Przełączono etap na S1 (Delikatny romans) — stroje przywrócone, żar zresetowany.",
     "stage_s2_notice": "✨ Przełączono etap na S2 (Napięcie) — wzrosło napięcie, stroje przywrócone.",
     "stage_s3_notice": "✨ Przełączono etap na S3 (Wczesne zbliżenie) — górne warstwy rozluźnione, podniecenie rośnie.",
@@ -464,6 +486,7 @@ LIVING_WORLD_MESSAGES = {
     "storm_wilderness_headsup_dm": "Nad {location} nadciąga burza — uważaj na siebie, jeśli mimo wszystko ruszysz, albo przełóżmy to na spokojniejszy czas.",
     "storm_wilderness_note": "Ostrzeżenie burzowe dla spotkania z {npc} przy {location} (brak schronienia w pobliżu; bezpieczny powrót lub przełożenie bez kary).",
     "storm_deadline_raincheck_dm": "Burza przy {location} stała się zbyt gwałtowna — przełóżmy spotkanie i zobaczmy się, gdy pogoda się poprawi!",
+    "appointment_reminder_dm": "Idziesz jeszcze? Czekam przy {location}.",
     "gossip_festival_sighting": "Widziano {a} i {b}, jak razem bawili się na wydarzeniu {festival} w pobliżu {venue}.",
     "gossip_snowed_in": "{a} i {b} schronili się razem przed zimnem w pobliżu {venue}.",
     "gossip_birthday_toast": "Widziano {a} i {b} wznoszących urodzinowy toast w pobliżu {venue}.",
@@ -1157,6 +1180,7 @@ AFFIX_LABELS = {
     "thermal_comfort": "Komfort termiczny",
     "cha": "Charyzma",
     "per": "Percepcja",
+    "impression_bonus": "Wrażenie towarzyskie",
     "carry_bonus": "Udźwig",
 }
 
@@ -1760,4 +1784,87 @@ MERCHANT_V2_TEXT = {
     "greeting_arch_quartermaster": "Szafki zaopatrzeniowe otwarte dla upoważnionych — sprawdź przydziały na półce.",
     "greeting_arch_roamer": "Dopiero zajechałem ze świeżymi skrzyniami — rzuć okiem, zanim ruszę w dalszą drogę.",
     "greeting_arch_default": "Witaj — rozejrzyj się spokojnie po dzisiejszych półkach.",
+}
+
+
+INTIMATE_PREFERENCE_LABELS: dict[str, str] = {
+    "eye_contact": "Intymny kontakt wzrokowy",
+    "breath_on_skin": "Oddech na wrażliwej skórze",
+    "breathless_moans": "Ciche, bezdyszne jęki",
+    "neck_kisses": "Pocałunki w szyję",
+    "collarbone_kisses": "Zaczepne pocałunki w obojczyk",
+    "ear_whispering": "Szeptanie do ucha",
+    "dominant_whispers": "Dominujące szepty",
+    "endearing_names": "Czułe zdrobnienia",
+    "gentle_nibbling": "Delikatne podgryzanie i skubanie",
+    "hair_stroking": "Gładzenie i delikatne pociąganie za włosy",
+    "hand_holding": "Trzymanie za ręce i splatanie palców",
+    "warm_embraces": "Nagłe ciepłe uściski",
+    "forehead_rests": "Czułe opieranie czoła o czoło",
+    "partner_scent": "Zapach partnera",
+    "light_nails": "Delikatne sunięcie paznokciami po skórze",
+    "slow_undressing": "Powolne rozbieranie",
+    "physical_worship": "Czułe uwielbienie ciała",
+    "chest_breast_play": "Pieszczoty klatki i piersi",
+    "manual_giving": "Dawanie pieszczot dłonią",
+    "manual_receiving": "Otrzymywanie pieszczot dłonią",
+    "missionary": "Pozycja misjonarska twarzą w twarz",
+    "cowgirl_riding": "Na jeźdźca / na górze",
+    "from_behind": "Od tyłu (na pieska)",
+    "spooning": "Na łyżeczkę i objęcie z tyłu",
+    "seated_lap": "Siedząc na kolanach (Lotos)",
+    "standing_wall": "Na stojąco przy ścianie",
+    "giving_oral": "Dawanie seksu oralnego",
+    "receiving_oral": "Otrzymywanie seksu oralnego",
+    "mutual_oral_69": "Wzajemny oral (69)",
+    "thigh_intercrural": "Ocieranie o uda i ciało",
+    "giving_anal": "Dawanie seksu analnego",
+    "receiving_anal": "Otrzymywanie seksu analnego",
+    "swallowing": "Połykanie finału",
+    "facial": "Finał na twarzy",
+    "internal_finish": "Finał w środku",
+    "body_finish": "Finał na nagiej skórze",
+    "multiple_rounds": "Wiele rund i wytrzymałość",
+    "tender_aftercare": "Czułość i przytulanie po wszystkim",
+    "self_pleasure": "Samozadowolenie i patrzenie",
+    "slow_sensual": "Powolne, zmysłowe tempo",
+    "fast_urgent": "Szybkie, namiętne tempo",
+    "prolonged_teasing": "Długa gra wstępna i droczenie się",
+    "taking_charge": "Przejmowanie inicjatywy i prowadzenie",
+    "yielding_control": "Oddanie kontroli i delikatne unieruchomienie",
+    "firm_rough_play": "Ostre traktowanie i mocny uścisk",
+    "kink_praise": "Pochwały i słowne uznanie",
+    "kink_lingerie": "Bielizna i jedwabne stroje",
+    "kink_massage_oil": "Olejki do masażu i zmysłowy dotyk",
+    "kink_romantic_worship": "Oddane, romantyczne uwielbienie",
+    "kink_petplay": "Petplay oraz pieszczoty uszu i ogona",
+    "kink_blindfolds": "Opaska na oczy i deprywacja wzroku",
+    "kink_silk_restraints": "Lekkie jedwabne wiązanie",
+    "kink_costume_roleplay": "Odgrywanie ról i przebrania",
+    "kink_biting_marking": "Gryzienie i zostawianie śladów",
+    "kink_temperature_play": "Zabawa temperaturą (lód i ciepło)",
+    "kink_edging_denial": "Overstymulacja i delikatny edging",
+    "kink_mirror_exhibition": "Obserwowanie w lustrze i ekshibicjonizm",
+    "kink_dirty_talk": "Pobudzanie głosem i sprośne szepty",
+    "kink_mutual_voyeurism": "Wzajemna masturbacja i podglądanie",
+    "kink_public_thrill": "Dreszczyk ryzyka przyłapania",
+    "kink_impact_spanking": "Klapsy i delikatne uderzenia",
+    "kink_collaring": "Obroża i smycz",
+    "kink_shibari": "Bondage i wiązanie shibari",
+    "kink_breath_play": "Zabawa oddechem (lekka)",
+    "kink_latex_leather": "Lateks i skórzane akcenty",
+    "rushed_impatience": "Pospieszna niecierpliwość i roszczeniowość",
+    "dead_silence": "Martwa cisza i chłód emocjonalny",
+    "crude_degradation": "Wulgarne poniżanie i obelgi",
+    "clumsy_rough_handling": "Niezdarna i bolesna brutalność",
+    "unearned_bossiness": "Nieuzasadnione rządzenie się i arogancja",
+    "limp_passivity": "Bierność i brak zaangażowania",
+    "poor_hygiene": "Brak higieny i zaniedbanie",
+    "purely_transactional": "Czysto transakcyjne podejście",
+    "careless_exposure": "Brak dyskrecji i nieostrożne odsłanianie",
+    "aggressive_biting": "Zbyt agresywne gryzienie lub szczypanie",
+    "mocking_vulnerability": "Wyśmiewanie wrażliwości i niepewności",
+    "invasive_prying": "Wścibskie wypytywanie o przeszłość intymną",
+    "smothering_clinginess": "Przytłaczająca zaborczość w trakcie bliskości",
+    "ignoring_aftercare": "Nagłe odejście bez czułości po wszystkim",
 }

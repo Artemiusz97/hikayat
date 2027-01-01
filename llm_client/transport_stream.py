@@ -22,6 +22,7 @@ from .capabilities import (
     _PENALTY_PARAM_UNSUPPORTED,
     _REASONING_PARAM_UNSUPPORTED,
     _STREAM_USAGE_UNSUPPORTED,
+    _apply_openai_prompt_cache_key,
     _backoff_sleep,
     _build_candidate_extra_body,
     _effective_json_max_tokens,
@@ -29,6 +30,7 @@ from .capabilities import (
     _is_model_overloaded_error,
     _is_non_retriable_error,
     _model_supports_json_mode,
+    _resolve_openai_prompt_cache_key,
     _should_suppress_cot,
     _strip_unsupported_bad_request_params,
     get_candidate_models,
@@ -47,6 +49,7 @@ from .state import (
     _IN_STREAM_CALL,
     _append_llm_tape_entry,
     _extract_cached_tokens,
+    _extract_served_provider,
     _semaphore,
     _unwrap_live_llm_blocked,
     increment_fallback_activations,
@@ -277,9 +280,21 @@ async def _call_llm_json_stream_live(
                     cache_key,
                     want_suppress_cot=want_suppress_cot,
                     use_utility=use_utility,
+                    is_nsfw=is_nsfw,
                 )
                 if extra_body:
                     kwargs["extra_body"] = extra_body
+                prompt_cache_key = _resolve_openai_prompt_cache_key(
+                    base_url,
+                    cache_key,
+                    use_utility=use_utility,
+                    is_nsfw=is_nsfw,
+                )
+                _apply_openai_prompt_cache_key(
+                    kwargs,
+                    prompt_cache_key,
+                    client.chat.completions.create,
+                )
 
                 known_cap = _MODEL_CAPABILITIES.get(cache_key)
                 supports_json_mode = (
@@ -338,6 +353,7 @@ async def _call_llm_json_stream_live(
                         },
                     )()
                     t0 = time.perf_counter()
+                    served_provider: str | None = None
                     tentative_penalty_strip = False
 
                     while continuation_count <= 2:
@@ -496,6 +512,8 @@ async def _call_llm_json_stream_live(
                                         f"LLM stream stalled after {idle_limit:.1f}s ({stall_stage})"
                                     ) from stall_exc
 
+                                if not served_provider:
+                                    served_provider = _extract_served_provider(chunk)
                                 if chunk.choices and len(chunk.choices) > 0:
                                     delta = chunk.choices[0].delta
                                     reasoning_piece = (
@@ -686,6 +704,7 @@ async def _call_llm_json_stream_live(
                             success=True,
                             ttft_ms=ttft_ms,
                             tokens_per_sec=tokens_per_sec,
+                            served_provider=served_provider,
                         )
                         set_last_stream_metrics(
                             {
@@ -693,6 +712,7 @@ async def _call_llm_json_stream_live(
                                 "stream_ms": stream_ms,
                                 "latency_ms": latency_ms,
                                 "tokens_per_sec": tokens_per_sec,
+                                "served_provider": served_provider,
                             }
                         )
                         return out_result
@@ -706,6 +726,7 @@ async def _call_llm_json_stream_live(
                             error=str(val_e),
                             ttft_ms=ttft_ms,
                             tokens_per_sec=tokens_per_sec,
+                            served_provider=served_provider,
                         )
                         val_msg = str(val_e)
                         if (

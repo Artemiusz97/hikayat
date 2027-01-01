@@ -748,7 +748,12 @@
           "Shattered Pigeon-Dust Loft With Bent Bell Hammer",
           "Backlit Frosted Clock Face Casting Reverse Shadows"
         ],
-        "venue_profile": "none"
+        "venue_profile": "none",
+        "is_patron_dwelling": true,
+        "no_ambient_npcs": true,
+        "patron_id": "patron_1540_clocktower_fiend",
+        "is_containment_chamber": false,
+        "privacy_level": "private"
       },
       {
         "id": "sub_old_storage_3b",
@@ -759,7 +764,12 @@
           "Dust-Stiff Gymnastics Mats Stained Dark Beneath Vinyl",
           "Rusted Supply Cabinet Ticking Like a Watch Mainspring"
         ],
-        "venue_profile": "none"
+        "venue_profile": "none",
+        "is_patron_dwelling": true,
+        "no_ambient_npcs": true,
+        "patron_id": "patron_arterial_stitch_nurse",
+        "is_containment_chamber": false,
+        "privacy_level": "private"
       },
       {
         "id": "loc_derelict_gym",

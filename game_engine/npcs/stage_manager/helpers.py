@@ -520,6 +520,9 @@ def _merge_staged_roster_ops(dest: Optional[dict], src: Optional[dict]) -> dict:
                 seen_vh.add(vk)
                 bucket.append(dict(item))
 
+    if isinstance(src.get("patron_dwelling_backfill"), dict) and src["patron_dwelling_backfill"]:
+        out["patron_dwelling_backfill"] = dict(src["patron_dwelling_backfill"])
+
     return out
 
 

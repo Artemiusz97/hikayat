@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS user_settings (
     verbosity           TEXT DEFAULT 'normal',   -- 'normal' | 'vivid' | 'noir' | 'witty' | 'shakespearean' | 'brainrot'
     narrative_pacing    TEXT DEFAULT 'adaptive', -- 'concise' | 'adaptive' | 'novelistic'
     dialogue_mode       TEXT DEFAULT 'natural',
+    protagonist_voice   TEXT DEFAULT 'balanced', -- 'silent' | 'balanced' | 'voiced'
     image_gen_enabled   INTEGER DEFAULT 0,
     image_model         TEXT,
     show_percentages    INTEGER DEFAULT 1,       -- 1 = show raw %, 0 = hide raw %
@@ -122,6 +123,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     verbosity           TEXT DEFAULT 'normal',
     narrative_pacing    TEXT DEFAULT 'adaptive',
     dialogue_mode       TEXT DEFAULT 'natural',
+    protagonist_voice   TEXT DEFAULT 'balanced',
     image_gen_enabled   INTEGER DEFAULT 0,
     merchant_json       TEXT DEFAULT '{}',   -- current merchant encounter/shop state (see db.save_merchant_state); '{}' = no merchant involvement right now
     scenario            TEXT DEFAULT 'fantasy',  -- scenario key from content/json/campaigns/scenarios.json (see content/scenario_data.py)
@@ -473,7 +475,8 @@ CREATE TABLE IF NOT EXISTS phone_messages (
     sender              TEXT NOT NULL,   -- 'player' or 'npc'
     message             TEXT NOT NULL,
     intent              TEXT DEFAULT 'chat',
-    timestamp           REAL NOT NULL
+    timestamp           REAL NOT NULL,
+    is_read             INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS session_clues (
@@ -507,7 +510,8 @@ CREATE TABLE IF NOT EXISTS phone_gossip_feed (
     tag                 TEXT DEFAULT '',
     clue_hook           TEXT DEFAULT '',
     time_ago            TEXT DEFAULT 'Just now',
-    created_at          REAL NOT NULL
+    created_at          REAL NOT NULL,
+    is_read             INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS phone_daily_interactions (
@@ -525,6 +529,17 @@ CREATE TABLE IF NOT EXISTS phone_daily_interactions (
     UNIQUE(session_id, npc_id, current_day, intent)
 );
 CREATE INDEX IF NOT EXISTS idx_phone_daily_lookup ON phone_daily_interactions(session_id, npc_id, current_day);
+
+CREATE TABLE IF NOT EXISTS phone_notification_acks (
+    session_id      INTEGER NOT NULL,
+    notif_key       TEXT NOT NULL,
+    ack_signature   TEXT NOT NULL DEFAULT '',
+    updated_turn    INTEGER NOT NULL DEFAULT 0,
+    updated_at      REAL NOT NULL DEFAULT 0,
+    PRIMARY KEY (session_id, notif_key)
+);
+CREATE INDEX IF NOT EXISTS idx_phone_notification_acks_session
+    ON phone_notification_acks(session_id);
 
 CREATE TABLE IF NOT EXISTS school_directory (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -6,6 +6,7 @@ import {
   getQuestBadgeMeta,
 } from './useWorldMapModel';
 import WorldMapIconTooltip, { getAtlasIconMeta } from './WorldMapIconTooltip';
+import { formatLocalizedTravelTag } from './travelTag';
 
 const NPC_POPOVER_NAME_CAP = 8;
 
@@ -40,6 +41,7 @@ const getRoomFeatureIcons = (node, nonDefaultAccess) => {
     if (node?.has_bounty_board) push('board');
     if (node?.has_merchant_shop) push('shop');
     if (node?.is_transit_hub) push('transit');
+    if (node?.is_patron_dwelling) push('patron');
     if (node?.space_role === 'unit' || node?.space_role === 'wing') push('unit');
     if (node?.space_role === 'alcove') push('alcove');
     if (node?.is_private) push('private');
@@ -125,7 +127,7 @@ const WorldMapRoomTree = ({
   };
 
   return (
-    <div className={depth === 0 ? 'space-y-1.5 min-w-0' : 'space-y-1 min-w-0'}>
+    <div className={depth === 0 ? 'divide-y divide-fantasy-border/20 min-w-0' : 'space-y-1 py-1.5 min-w-0'}>
       {nodes.map((node, idx) => {
         if (!node || typeof node !== 'object') return null;
         const nodeId = node.node_id || `${placeName}-${depth}-${idx}`;
@@ -139,6 +141,7 @@ const WorldMapRoomTree = ({
         const children = !isUnitHidden && Array.isArray(node.children) ? node.children : [];
         const hasVisibleChildren = children.length > 0;
         const descendantCount = Number(node.descendant_count || children.length || 0);
+        const isExpandableRow = Boolean(!isUnitHidden && hasVisibleChildren);
 
         const isHere = Boolean(node.is_current_room);
         const nodeValue = node.value || `${zoneName} ➔ ${placeName} ➔ ${nodeName}`;
@@ -187,36 +190,48 @@ const WorldMapRoomTree = ({
 
         const roomRefKey = `${zoneName}::${placeName}::${nodeName}`.toLowerCase();
         const weatherDelay = Number(node.weather_delay_minutes || 0);
+        const localizedTravelTag = !isHere ? formatLocalizedTravelTag(node.travel_tag, t) : '';
+        const travelLabel = localizedTravelTag
+          ? t('atlas.travel_with_tag', {
+              tag: localizedTravelTag,
+              defaultValue: `Travel · ${localizedTravelTag}`,
+            })
+          : t('atlas.travel', 'Travel');
 
         const rowToneCls = isHere
-          ? 'border-emerald-600/60 bg-emerald-950/20'
+          ? 'border-l-2 border-emerald-400 bg-emerald-500/[0.07]'
           : isAlcove
-            ? 'border-violet-500/45 bg-violet-950/15'
+            ? 'bg-violet-500/[0.05]'
             : hasQuest
-              ? (questMeta?.surfaceCls || 'border-amber-500/55 bg-amber-950/15')
-              : 'border-fantasy-border/50 bg-fantasy-darker/35';
+              ? (questMeta?.surfaceCls || 'border-l-2 border-amber-400/75 bg-amber-500/[0.06]')
+              : '';
 
         const branchGuideCls = depth > 0
           ? (isAlcove
-              ? 'ml-3 pl-2.5 border-l-2 border-dashed border-violet-500/70'
-              : 'ml-3 pl-2.5 border-l-2 border-fantasy-border/65')
+              ? 'ml-5 pl-3 border-l-2 border-dashed border-violet-400/70'
+              : 'ml-5 pl-3 border-l-2 border-fantasy-border/45')
           : '';
 
         const content = (
-          <div className="space-y-1 min-w-0">
+          <div className="min-w-0">
             <div
               ref={(el) => {
                 if (roomRefs?.current && el) roomRefs.current[roomRefKey] = el;
               }}
               data-space-role={spaceRole}
               data-nested-sub-room={depth > 0 ? 'true' : undefined}
-              className={`rounded-lg border px-2.5 py-1.5 min-w-0 transition-colors ${rowToneCls} ${
-                isTargetRoom ? 'ring-2 ring-fantasy-accent' : ''
+              onClick={isExpandableRow ? () => onToggleRoomExpanded?.(nodeId, isExpanded) : undefined}
+              className={`${
+                depth === 0
+                  ? (useTwoColumnDrawer ? 'px-3.5 py-2' : 'px-4 sm:px-5 py-2.5')
+                  : 'px-2 py-1.5 rounded-lg'
+              } min-w-0 transition-colors ${isExpandableRow ? 'cursor-pointer hover:bg-white/[0.04]' : ''} ${rowToneCls} ${
+                isTargetRoom ? 'ring-1 ring-inset ring-fantasy-accent' : ''
               }`}
             >
               <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 min-w-0">
                 <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 min-w-0 flex-1">
-                  {/* Leading toggle or space glyph */}
+                  {/* Leading toggle or space glyph (no duplicate pin when Here badge is shown) */}
                   {isUnitHidden ? (
                     <span
                       className="text-xs leading-none shrink-0"
@@ -236,7 +251,7 @@ const WorldMapRoomTree = ({
                       aria-label={isExpanded
                         ? t('atlas.collapse_room', { name: nodeName, defaultValue: `Collapse ${nodeName}` })
                         : t('atlas.expand_room', { name: nodeName, defaultValue: `Expand ${nodeName}` })}
-                      className="inline-flex items-center justify-center h-6 w-6 rounded hover:bg-white/10 text-gray-300 hover:text-gray-100 shrink-0 cursor-pointer"
+                      className="inline-flex items-center justify-center h-6 w-6 rounded hover:bg-white/10 text-gray-200 hover:text-gray-100 shrink-0 cursor-pointer"
                     >
                       {isExpanded
                         ? <ChevronDown size={14} className="text-fantasy-accent" aria-hidden="true" />
@@ -257,9 +272,7 @@ const WorldMapRoomTree = ({
                         {...tooltipShared}
                       />
                     );
-                  })() : isHere ? (
-                    <span className="text-xs leading-none shrink-0" aria-hidden="true">📍</span>
-                  ) : isLockedLive ? (
+                  })() : isLockedLive ? (
                     <span className="text-xs leading-none shrink-0" aria-hidden="true">🔒</span>
                   ) : isContainer ? (
                     <span className="text-xs leading-none shrink-0" aria-hidden="true">🚪</span>
@@ -268,6 +281,12 @@ const WorldMapRoomTree = ({
                   <span className={`${useTwoColumnDrawer ? 'text-xs' : 'text-sm'} font-medium text-gray-100 leading-snug break-words min-w-0`}>
                     {nodeName}
                   </span>
+
+                  {isContainer && !isUnitHidden && descendantCount > 0 && (
+                    <span className="text-xs font-mono text-gray-300 tabular-nums shrink-0">
+                      ({descendantCount})
+                    </span>
+                  )}
 
                   {/* Icon-only feature badges */}
                   {featureIcons.map((iconKey) => {
@@ -402,39 +421,12 @@ const WorldMapRoomTree = ({
                       </WorldMapIconTooltip>
                     );
                   })() : null}
-
-                  {!isHere && node.travel_tag && node.travel_tag !== 'Here' && (
-                    <span className="text-[11px] font-mono text-gray-400 shrink-0">
-                      ⏱ {node.travel_tag}
-                    </span>
-                  )}
                 </div>
 
-                {/* Right-side compact controls */}
-                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                  {isContainer && !isUnitHidden && hasVisibleChildren && typeof onDrillUnit === 'function' && (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDrillUnit(nodeId);
-                      }}
-                      className={`hk-btn hk-btn-ghost border border-sky-700/55 text-sky-200 hover:border-sky-400/70 ${
-                        useTwoColumnDrawer ? 'h-7 min-h-[28px] text-[11px] px-2' : 'min-h-[32px] text-xs px-2.5'
-                      }`}
-                    >
-                      <span>
-                        {t('atlas.open_unit', {
-                          count: descendantCount,
-                          defaultValue: `Open (${descendantCount})`,
-                        })}
-                      </span>
-                      <ChevronRight size={13} aria-hidden="true" />
-                    </button>
-                  )}
-
+                {/* Right-side compact action (single Here badge or Travel · ETA) */}
+                <div className="flex items-center gap-1.5 shrink-0">
                   {isHere ? (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-950/65 text-emerald-300 border border-emerald-700/50 text-[11px] font-semibold">
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-emerald-950/75 text-emerald-300 border border-emerald-500/50 text-[11px] font-semibold">
                       {t('atlas.here', 'Here')}
                     </span>
                   ) : (
@@ -442,14 +434,17 @@ const WorldMapRoomTree = ({
                       type="button"
                       disabled={processingTurn || !canTravel || place?.can_travel === false}
                       title={!canTravel ? (travelBlockedReason || t('atlas.travel_blocked', 'Fast travel is currently unavailable.')) : undefined}
-                      onClick={() => onTravel?.(nodeValue)}
-                      className={`hk-btn ${
-                        useTwoColumnDrawer ? 'h-7 min-h-[28px] text-[11px] px-2' : 'min-h-[32px] text-xs px-2.5'
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onTravel?.(nodeValue);
+                      }}
+                      className={`hk-btn whitespace-nowrap ${
+                        useTwoColumnDrawer ? 'h-7 min-h-[28px] text-[11px] px-2' : 'min-h-[30px] text-xs px-2.5'
                       } ${
-                        hasQuest ? 'hk-btn-primary' : 'hk-btn-ghost border border-fantasy-border/70'
+                        hasQuest ? 'hk-btn-primary' : 'hk-btn-ghost border border-fantasy-border/45'
                       }`}
                     >
-                      <span>{t('atlas.travel', 'Travel')}</span>
+                      <span>{travelLabel}</span>
                       <ArrowRight size={12} aria-hidden="true" />
                     </button>
                   )}
@@ -458,7 +453,10 @@ const WorldMapRoomTree = ({
 
               {/* Collapsible inline quest objective drawer */}
               {isQuestOpen && questMarkers.length > 0 && (
-                <div className="mt-2 pt-2 border-t border-fantasy-border/45 space-y-1.5 min-w-0">
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="mt-2 pt-2 border-t border-fantasy-border/25 space-y-1.5 min-w-0"
+                >
                   {questMarkers.map((qm, qmIdx) => (
                     <p key={qmIdx} className="text-xs text-gray-100 leading-snug hk-atlas-prose break-words">
                       {formatMarkerObjective(qm)}
@@ -470,7 +468,7 @@ const WorldMapRoomTree = ({
                       e.stopPropagation();
                       onToggleQuestDrawer?.(nodeId);
                     }}
-                    className="text-[11px] font-semibold text-fantasy-accent hover:text-fantasy-accent-hover underline-offset-2 hover:underline cursor-pointer"
+                    className="text-xs font-semibold text-fantasy-accent hover:text-fantasy-accent-hover underline-offset-2 hover:underline cursor-pointer"
                   >
                     {t('atlas.hide_quest', 'Hide quest')}
                   </button>

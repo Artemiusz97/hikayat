@@ -1262,6 +1262,17 @@ def handle_spatial_combat_ended(event: CombatEndedEvent) -> None:
         except Exception as err:
             log.warning("spatial_bridge could not load session %s: %s", sid, err)
 
+    from mechanics.combat.simulation_room import is_session_in_combat_sim
+
+    raw_snap_sp = report.get("_combat_enemies_snapshot") or report.get("enemies") or ()
+    snap_enemies_sp = [e for e in raw_snap_sp if isinstance(e, Mapping)]
+    if (
+        report.get("is_combat_sim")
+        or is_session_in_combat_sim(sess)
+        or (snap_enemies_sp and all(e.get("is_combat_sim_enemy") for e in snap_enemies_sp))
+    ):
+        return
+
     lang = _session_language(sess)
     state = _get_spatial_bridge_state(sess)
     for t_imp in state.get("triggered_impacts") or ():

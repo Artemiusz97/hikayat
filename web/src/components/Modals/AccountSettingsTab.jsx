@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { apiCall } from '../../api/client';
 import { MotionButton } from '../Common/MotionPrimitives';
+import { SettingsGroup } from './settings/SettingsPrimitives';
 
 const AccountSettingsTab = ({
   user,
@@ -246,21 +247,21 @@ const AccountSettingsTab = ({
                   {user.display_name || user.username}
                 </span>
                 {isGuest ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/40">
-                    <Sparkles size={10} />
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/40">
+                    <Sparkles size={11} aria-hidden="true" />
                     {t('account.guest_badge', 'Guest')}
                   </span>
                 ) : (
                   user.is_admin && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                      <ShieldCheck size={10} />
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold uppercase tracking-wider bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                      <ShieldCheck size={11} aria-hidden="true" />
                       {t('account.admin_badge', 'Admin')}
                     </span>
                   )
                 )}
               </div>
               {!isGuest && user.username && (
-                <div className="text-xs text-gray-400 font-mono truncate">@{user.username}</div>
+                <div className="text-xs text-gray-300 font-mono truncate">@{user.username}</div>
               )}
             </div>
           </div>
@@ -270,7 +271,7 @@ const AccountSettingsTab = ({
               onClick={handleSignOut}
               className="hk-btn hk-btn-ghost h-8 px-3 text-xs text-gray-200 border border-fantasy-border/50"
             >
-              <LogOut size={13} />
+              <LogOut size={13} aria-hidden="true" />
               <span>{t('account.sign_out', 'Sign Out')}</span>
             </MotionButton>
           )}
@@ -280,7 +281,7 @@ const AccountSettingsTab = ({
       {upgradeFeedback && (
         <div
           role={upgradeFeedback.type === 'error' ? 'alert' : 'status'}
-          className={`px-3 py-2 rounded-lg border text-xs ${
+          className={`mb-2 px-3 py-2 rounded-lg border text-xs ${
             upgradeFeedback.type === 'error'
               ? 'bg-red-500/15 border-red-500/40 text-red-200'
               : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
@@ -292,26 +293,21 @@ const AccountSettingsTab = ({
 
       {isGuest ? (
         /* Guest -> Upgrade to Full Account */
-        <div className="hk-flat-section space-y-3">
-          <div className="space-y-1">
-            <div className="flex items-center gap-2">
-              <UserPlus size={16} className="text-fantasy-accent shrink-0" />
-              <span className="font-semibold text-gray-100 text-sm">
-                {t('account.guest_upgrade_title', 'Upgrade Guest to Permanent Account')}
-              </span>
-            </div>
-            <p className="text-xs text-gray-400 leading-relaxed">
-              {t(
-                'account.guest_upgrade_desc',
-                'Create a username and password to protect your characters, inventory, and save slots so you can sign in from any browser or device.'
-              )}
-            </p>
-          </div>
+        <SettingsGroup
+          title={t('account.guest_upgrade_title', 'Upgrade Guest to Permanent Account')}
+          icon={UserPlus}
+        >
+          <p className="text-xs text-gray-300 leading-relaxed">
+            {t(
+              'account.guest_upgrade_desc',
+              'Create a username and password to protect your characters, inventory, and save slots so you can sign in from any browser or device.'
+            )}
+          </p>
 
           <form onSubmit={handleUpgradeSubmit} className="space-y-2.5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
+                <label className="block text-xs font-semibold text-gray-300 mb-1">
                   {t('auth.username_label', 'Username')}
                 </label>
                 <input
@@ -327,7 +323,7 @@ const AccountSettingsTab = ({
                 />
               </div>
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
+                <label className="block text-xs font-semibold text-gray-300 mb-1">
                   {t('auth.display_name_label', 'Display Name (Optional)')}
                 </label>
                 <input
@@ -344,7 +340,7 @@ const AccountSettingsTab = ({
             </div>
 
             <div>
-              <label className="block text-[11px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
+              <label className="block text-xs font-semibold text-gray-300 mb-1">
                 {t('auth.password_label', 'Password')}
               </label>
               <input
@@ -362,8 +358,8 @@ const AccountSettingsTab = ({
 
             {inviteRequired && (
               <div>
-                <label className="block text-[11px] font-semibold uppercase tracking-wider text-amber-300 mb-1 flex items-center gap-1">
-                  <KeyRound size={11} />
+                <label className="block text-xs font-semibold text-amber-300 mb-1 flex items-center gap-1">
+                  <KeyRound size={12} aria-hidden="true" />
                   <span>{t('auth.server_invite_code', 'Server Invite Code')}</span>
                 </label>
                 <input
@@ -382,7 +378,7 @@ const AccountSettingsTab = ({
               <MotionButton
                 type="submit"
                 disabled={upgradeBusy || !upgradeUsername.trim() || !upgradePassword || (inviteRequired && !upgradeInviteCode.trim())}
-                className="hk-btn hk-btn-primary h-9 px-4 text-xs disabled:opacity-50"
+                className="hk-btn hk-btn-primary h-9 px-4 text-xs disabled:opacity-60"
               >
                 {upgradeBusy ? <Loader2 size={13} className="animate-spin" /> : <UserPlus size={13} />}
                 <span>
@@ -393,19 +389,11 @@ const AccountSettingsTab = ({
               </MotionButton>
             </div>
           </form>
-        </div>
+        </SettingsGroup>
       ) : (
         <>
           {/* Display Name Editor */}
-          <div className="hk-flat-section space-y-2.5">
-            <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-300">
-                {t('account.display_name_title', 'Display Name')}
-              </h3>
-              <p className="text-[11px] text-gray-400 mt-0.5">
-                {t('account.display_name_desc', 'Shown on your profile and exported chronicles.')}
-              </p>
-            </div>
+          <SettingsGroup title={t('account.display_name_title', 'Display Name')}>
             <form onSubmit={handleProfileSubmit} className="flex gap-2">
               <input
                 type="text"
@@ -419,7 +407,7 @@ const AccountSettingsTab = ({
               <MotionButton
                 type="submit"
                 disabled={profileBusy || !displayName.trim()}
-                className="hk-btn hk-btn-primary h-9 px-3.5 text-xs shrink-0 disabled:opacity-50"
+                className="hk-btn hk-btn-primary h-9 px-3.5 text-xs shrink-0 disabled:opacity-60"
               >
                 {profileBusy ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
                 <span>{t('common.save', 'Save')}</span>
@@ -437,18 +425,16 @@ const AccountSettingsTab = ({
                 {profileFeedback.text}
               </div>
             )}
-          </div>
+          </SettingsGroup>
 
           {/* Change Password */}
-          <div className="hk-flat-section space-y-2.5">
-            <div>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-gray-300">
-                {t('account.password_title', 'Change Password')}
-              </h3>
-              <p className="text-[11px] text-gray-400 mt-0.5">
-                {t('account.password_desc', 'Updating your password refreshes this browser token and signs out older sessions.')}
-              </p>
-            </div>
+          <SettingsGroup
+            title={t('account.password_title', 'Change Password')}
+            icon={KeyRound}
+          >
+            <p className="text-xs text-gray-300 leading-snug">
+              {t('account.password_desc', 'Updating your password refreshes this browser token and signs out older sessions.')}
+            </p>
             <form onSubmit={handlePasswordSubmit} className="space-y-2">
               <input
                 type="password"
@@ -500,27 +486,27 @@ const AccountSettingsTab = ({
                 <MotionButton
                   type="submit"
                   disabled={passwordBusy || !currentPassword || !newPassword || !confirmPassword}
-                  className="hk-btn hk-btn-ghost h-9 px-3.5 text-xs border border-fantasy-border/50 disabled:opacity-50"
+                  className="hk-btn hk-btn-ghost h-9 px-3.5 text-xs border border-fantasy-border/50 disabled:opacity-60"
                 >
                   {passwordBusy ? <Loader2 size={13} className="animate-spin" /> : <KeyRound size={13} />}
                   <span>{t('account.change_password_btn', 'Update Password')}</span>
                 </MotionButton>
               </div>
             </form>
-          </div>
+          </SettingsGroup>
         </>
       )}
 
       {/* Danger Zone: Permanent Account Deletion */}
       {onDeleteAccount && (
-        <div className="hk-flat-section space-y-2.5 border-t border-red-500/20">
+        <section className="hk-flat-section space-y-2.5 border-t border-red-500/25">
           <div className="flex items-start justify-between gap-3 flex-wrap">
             <div className="space-y-0.5 min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-red-300">
-                <AlertTriangle size={13} />
+              <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-red-300">
+                <AlertTriangle size={13} aria-hidden="true" />
                 <span>{t('account.danger_zone', 'Danger Zone')}</span>
-              </div>
-              <p className="text-[11px] text-gray-400 leading-relaxed">
+              </h3>
+              <p className="text-xs text-gray-300 leading-relaxed">
                 {isGuest
                   ? t(
                       'account.delete_guest_desc',
@@ -541,7 +527,7 @@ const AccountSettingsTab = ({
                 }}
                 className="px-3 py-1.5 rounded-lg bg-red-500/15 hover:bg-red-500/25 border border-red-500/40 text-red-200 text-xs font-semibold flex items-center gap-1.5 shrink-0"
               >
-                <Trash2 size={13} />
+                <Trash2 size={13} aria-hidden="true" />
                 <span>{t('account.delete_btn', 'Delete Account')}</span>
               </MotionButton>
             )}
@@ -550,7 +536,7 @@ const AccountSettingsTab = ({
           {deleteConfirmOpen && (
             <form
               onSubmit={handleDeleteConfirm}
-              className="p-3 rounded-xl bg-red-950/35 border border-red-500/40 space-y-2.5"
+              className="p-3 rounded-xl bg-red-500/10 border border-red-500/40 space-y-2.5"
             >
               <p className="text-xs text-red-200">
                 {isGuest
@@ -592,7 +578,7 @@ const AccountSettingsTab = ({
                 <MotionButton
                   type="submit"
                   disabled={deleteBusy || (!isGuest && !deletePassword)}
-                  className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                  className="px-3 py-1.5 rounded-lg bg-red-600 hover:bg-red-500 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-60"
                 >
                   {deleteBusy ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
                   <span>{t('account.delete_confirm_btn', 'Permanently Delete Account')}</span>
@@ -600,7 +586,7 @@ const AccountSettingsTab = ({
               </div>
             </form>
           )}
-        </div>
+        </section>
       )}
     </div>
   );

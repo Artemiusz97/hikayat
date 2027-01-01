@@ -203,8 +203,37 @@ def synthesize_folklore_patron(
     form_key = str(codex_entry.get("form") or "default").strip().lower()
     util_tpl = (cat.get("procedural_form_utilities") or {}).get(form_key) or (cat.get("procedural_form_utilities") or {}).get("default", {})
     taboo_obj = codex_entry.get("taboo") if isinstance(codex_entry.get("taboo"), dict) else {}
-    taboo_id = str(taboo_obj.get("id") or f"taboo_{cid}")
-    taboo_desc = str(taboo_obj.get("rule_text") or taboo_obj.get("hint") or "Never violate the spirit's ancient taboo.")
+    taboo_id = str(codex_entry.get("taboo_id") or taboo_obj.get("id") or f"taboo_{cid}").strip()
+    taboo_desc = str(
+        codex_entry.get("custom_taboo_rule")
+        or taboo_obj.get("rule_text")
+        or taboo_obj.get("hint")
+        or "Never violate the spirit's ancient taboo."
+    ).strip()
+
+    raw_appease = codex_entry.get("appeasement_tags")
+    appease_tags = [
+        str(tag).strip().lower()
+        for tag in (raw_appease if isinstance(raw_appease, (list, tuple)) else [])
+        if str(tag or "").strip()
+    ]
+    if appease_tags:
+        pretty_tags = [t.replace("_", " ").title() for t in appease_tags]
+        tithe_keywords: List[str] = []
+        for t in appease_tags:
+            human = t.replace("_", " ")
+            if human not in tithe_keywords:
+                tithe_keywords.append(human)
+            for part in human.split():
+                if len(part) >= 4 and part not in tithe_keywords:
+                    tithe_keywords.append(part)
+        for fb_kw in ("incense", "tea", "charm"):
+            if fb_kw not in tithe_keywords:
+                tithe_keywords.append(fb_kw)
+        tithe_label = f"{pretty_tags[0]} Offering"
+    else:
+        tithe_keywords = ["incense", "food", "tea", "charm"]
+        tithe_label = f"{str(codex_entry.get('canonical_name') or cid).strip()} Ritual Offering"
 
     canon_name = str(codex_entry.get("canonical_name") or cid.replace("folk_", "").replace("_", " ").title())
     subtitle = str(codex_entry.get("subtitle") or "Bound Folklore Entity")
@@ -241,7 +270,13 @@ def synthesize_folklore_patron(
             "tier_max_hp_lock_pct": [0.05, 0.08, 0.12],
             "tier_stat_locks": [{}, {}, {}],
             "hp_pct_per_cast": list(tpl.get("hp_pct_per_cast") or [0.09, 0.10, 0.11]),
-            "tithe": {"interval_days": 4, "item_keywords": ["incense", "food", "tea", "charm"], "credit_fallback": 50, "label": f"{canon_name} Ritual Offering"},
+            "tithe": {
+                "interval_days": 4,
+                "item_keywords": tithe_keywords,
+                "appeasement_tags": appease_tags,
+                "credit_fallback": 50,
+                "label": tithe_label,
+            },
             "taboo_id": taboo_id,
             "taboo_desc": taboo_desc,
         },

@@ -21,6 +21,7 @@ VALID_NARRATIVE_STYLES: tuple[str, ...] = (
 )
 VALID_NARRATIVE_PACINGS: tuple[str, ...] = ("concise", "adaptive", "novelistic")
 VALID_DIALOGUE_MODES: tuple[str, ...] = ("off", "natural", "rich", "script")
+VALID_PROTAGONIST_VOICES: tuple[str, ...] = ("silent", "balanced", "voiced")
 
 STYLE_ALIASES: dict[str, str] = {
     "standard": "normal",
@@ -39,6 +40,16 @@ DIALOGUE_ALIASES: dict[str, str] = {
     "default": "natural",
     "concise": "natural",
     "atmospheric": "natural",
+}
+PROTAGONIST_VOICE_ALIASES: dict[str, str] = {
+    "mute": "silent",
+    "quiet": "silent",
+    "default": "balanced",
+    "standard": "balanced",
+    "natural": "balanced",
+    "expressive": "voiced",
+    "speaking": "voiced",
+    "talkative": "voiced",
 }
 
 # Underscore compatibility aliases re-exported through system_prompts.py
@@ -80,6 +91,21 @@ def resolve_style_and_pacing(
     mapped_dialogue = DIALOGUE_ALIASES.get(dialogue_low, dialogue_low)
     eff_dialogue = mapped_dialogue if mapped_dialogue in VALID_DIALOGUE_MODES else "natural"
     return eff_style, eff_pacing, eff_dialogue
+
+
+def resolve_protagonist_voice(
+    source: dict[str, Any] | None = None,
+    *,
+    protagonist_voice: str | None = None,
+) -> str:
+    """Resolve effective protagonist voice ('silent' | 'balanced' | 'voiced')."""
+    src = source if isinstance(source, dict) else {}
+    raw_voice = protagonist_voice if protagonist_voice is not None else src.get("protagonist_voice")
+    voice_low = str(raw_voice or "balanced").strip().lower()
+    if not voice_low:
+        return "balanced"
+    mapped = PROTAGONIST_VOICE_ALIASES.get(voice_low, voice_low)
+    return mapped if mapped in VALID_PROTAGONIST_VOICES else "balanced"
 
 
 CANON_PERSISTENCE_SHIELD = (
@@ -364,41 +390,89 @@ def build_role_separation_rules(kind: Literal["turn", "opening"] = "turn") -> st
     )
 
 
+PROTAGONIST_VOICE_INSTRUCTIONS: dict[str, str] = {
+    "silent": (
+        "Silent protagonist: NEVER write quoted spoken lines or speech for the protagonist (in `@@OUTCOME`, `@@NEXT`, or script format). "
+        "Convey the protagonist's intent, replies, and reactions strictly through physical action, gesture, expression, or third-person narration "
+        "while NPCs continue speaking normally."
+    ),
+    "balanced": (
+        "Balanced protagonist voice: keep protagonist spoken lines brief, grounded, and strictly faithful to the chosen action while letting NPCs "
+        "carry conversational momentum (no multi-turn protagonist speeches or unsolicited decisions)."
+    ),
+    "voiced": (
+        "Voiced protagonist: give the protagonist vivid, expressive spoken lines in character matching their background/class and the active narrative "
+        "style during social, dialogue, and dramatic beats, staying faithful to the player's chosen action without auto-piloting extra decisions."
+    ),
+}
+
+OPENING_PROTAGONIST_VOICE_INSTRUCTIONS: dict[str, str] = {
+    "silent": (
+        "Silent protagonist: NEVER write quoted spoken lines or speech for the protagonist in `narrative`. "
+        "Convey the protagonist's intent and reactions strictly through physical action, gesture, expression, or third-person narration "
+        "while NPCs continue speaking normally."
+    ),
+    "balanced": (
+        "Balanced protagonist voice: keep protagonist spoken lines brief, grounded, and strictly faithful to the starting setup while letting "
+        "present NPCs carry conversational momentum (no multi-turn protagonist speeches or unsolicited decisions)."
+    ),
+    "voiced": (
+        "Voiced protagonist: give the protagonist vivid, expressive spoken lines in character matching their background/class and the active narrative "
+        "style during the opening scene, staying faithful to the starting setup without auto-piloting extra decisions."
+    ),
+}
+
+
 def build_active_dialogue_mode_directive(
     dialogue_mode: str,
     pacing: str,
     partner_str: str,
+    *,
+    protagonist_voice: str = "balanced",
 ) -> str:
     """Build the active-conversation dialogue directive without forced turn-count quotas."""
     _, eff_pacing, eff_dlg = resolve_style_and_pacing(
         narrative_pacing=pacing,
         dialogue_mode=dialogue_mode,
     )
+    eff_voice = resolve_protagonist_voice(protagonist_voice=protagonist_voice)
     partner_label = str(partner_str or "your companion").strip() or "your companion"
     if eff_dlg == "off":
         return (
             f"- 🔇 DIALOGUE MODE = OFF: Zero spoken quotes for player or {partner_label} in `@@OUTCOME` or `@@NEXT`; "
             "convey intent, reaction, and emotion purely in third-person prose.\n"
         )
+    if eff_voice == "silent":
+        pc_outcome_note = (
+            "Keep `@@OUTCOME` strictly silent for the protagonist (zero quoted PC speech—express intent via action, gesture, or expression only)"
+        )
+        pc_next_note = "keeping the protagonist completely silent while NPCs speak normally"
+    elif eff_voice == "voiced":
+        pc_outcome_note = (
+            "Give the protagonist an expressive, in-character spoken line in `@@OUTCOME` faithful to the chosen action plus instant reaction"
+        )
+        pc_next_note = "letting the protagonist exchange expressive in-character lines faithful to the chosen action without auto-piloting extra decisions"
+    else:
+        pc_outcome_note = (
+            "Keep `@@OUTCOME` to at most the protagonist's brief faithful spoken line/intent plus instant reaction"
+        )
+        pc_next_note = "keeping protagonist speech brief and strictly faithful to the chosen action"
     if eff_dlg == "script":
         return (
             f"- 🎬 STAGE SCRIPT DIALOGUE DIRECTIVE ({eff_pacing} pacing): Format dialogue on distinct lines as "
             "`**Name** *(brief physical action or vocal tone)*: \"Quote\"` with ultra-brief connecting prose (no rigid exchange-count quota). "
-            f"Keep `@@OUTCOME` to at most a brief faithful protagonist action line plus instant reaction; place {partner_label}'s script "
-            "replies and exchanges in `@@NEXT`, keeping protagonist speech brief and strictly faithful without auto-piloting extra decisions.\n"
+            f"{pc_outcome_note}; place {partner_label}'s script replies and exchanges in `@@NEXT`, {pc_next_note}.\n"
         )
     if eff_dlg == "rich":
         return (
             f"- 🎭 RICH NOVEL DIALOGUE DIRECTIVE ({eff_pacing} pacing): Let expressive banter between {partner_label} and the protagonist "
             "carry the scene woven smoothly into prose (no `**Name** *(action)*:` script prefixes; no rigid exchange-count quota). "
-            f"Keep `@@OUTCOME` to a brief faithful action line plus instant reaction; place extended {partner_label} banter and replies in "
-            "`@@NEXT`, letting NPCs carry spoken momentum while protagonist lines stay concise and faithful.\n"
+            f"{pc_outcome_note}; place extended {partner_label} banter and replies in `@@NEXT`, {pc_next_note}.\n"
         )
     return (
         f"- 💬 DIALOGUE MODE = NATURAL ({eff_pacing} pacing): Let {partner_label} drive natural spoken exchange scaled to scene weight and "
-        f"{eff_pacing} pacing (no rigid turn-count quota). Keep `@@OUTCOME` to at most the protagonist's brief faithful spoken line/intent "
-        f"plus instant reaction, and place {partner_label}'s spoken replies and conversational momentum in `@@NEXT`, keeping protagonist "
-        "speech brief and strictly faithful to the chosen action.\n"
+        f"{eff_pacing} pacing (no rigid turn-count quota). {pc_outcome_note}, and place {partner_label}'s spoken replies and conversational "
+        f"momentum in `@@NEXT`, {pc_next_note}.\n"
     )
 
 
@@ -420,18 +494,27 @@ def build_style_block(session: dict[str, Any] | None, *, kind: str = "turn") -> 
     """Build the Z1 session style, pacing, dialogue, and canon-shield prompt block."""
     sess = session if isinstance(session, dict) else {}
     style, pacing, dialogue_mode = resolve_style_and_pacing(sess)
+    protagonist_voice = resolve_protagonist_voice(sess)
     style_text = VERBOSITY_INSTRUCTIONS.get(style, VERBOSITY_INSTRUCTIONS["normal"])
     if kind == "opening":
         style_text = _adapt_for_opening(style_text)
         dlg_text = OPENING_DIALOGUE_INSTRUCTIONS.get(dialogue_mode, OPENING_DIALOGUE_INSTRUCTIONS["natural"])
+        voice_text = OPENING_PROTAGONIST_VOICE_INSTRUCTIONS.get(
+            protagonist_voice, OPENING_PROTAGONIST_VOICE_INSTRUCTIONS["balanced"]
+        )
         pacing_text = OPENING_PACING_INSTRUCTIONS.get(pacing, OPENING_PACING_INSTRUCTIONS["adaptive"])
         choice_note = OPENING_CHOICE_INSTRUCTIONS.get(pacing, OPENING_CHOICE_INSTRUCTIONS["adaptive"])
         shield_text = OPENING_CANON_PERSISTENCE_SHIELD
     else:
         dlg_text = DIALOGUE_INSTRUCTIONS.get(dialogue_mode, DIALOGUE_INSTRUCTIONS["natural"])
+        voice_text = PROTAGONIST_VOICE_INSTRUCTIONS.get(
+            protagonist_voice, PROTAGONIST_VOICE_INSTRUCTIONS["balanced"]
+        )
         pacing_text = NARRATIVE_PACING_INSTRUCTIONS.get(pacing, NARRATIVE_PACING_INSTRUCTIONS["adaptive"])
         choice_note = PACING_CHOICE_INSTRUCTIONS.get(pacing, PACING_CHOICE_INSTRUCTIONS["adaptive"])
         shield_text = CANON_PERSISTENCE_SHIELD
+
+    voice_block = f"PROTAGONIST VOICE: {voice_text}\n" if dialogue_mode != "off" else ""
 
     lang_code = (
         str(sess.get("narration_language") or sess.get("language") or "en")
@@ -449,6 +532,7 @@ def build_style_block(session: dict[str, Any] | None, *, kind: str = "turn") -> 
         f"STYLE: {style_text}\n"
         f"PACING: {pacing_text}\n"
         f"DIALOGUE: {dlg_text}\n"
+        f"{voice_block}"
         f"{choice_note}\n"
         f"{shield_text}"
         f"{locale_note}\n"
@@ -476,6 +560,7 @@ def get_narrative_requirements(
     narrative_pacing: str | None = None,
     *,
     kind: str = "turn",
+    protagonist_voice: str | None = None,
 ) -> str:
     """Generate dynamic NARRATIVE REQUIREMENTS text from Narrative Style, Pacing, and Dialogue Style."""
     style, pacing, d = resolve_style_and_pacing(
@@ -483,26 +568,39 @@ def get_narrative_requirements(
         narrative_pacing=narrative_pacing,
         dialogue_mode=dialogue_mode,
     )
+    eff_voice = resolve_protagonist_voice(protagonist_voice=protagonist_voice)
     section_pacing = get_section_pacing_instructions(pacing)
     voice_line = VERBOSITY_INSTRUCTIONS.get(style, VERBOSITY_INSTRUCTIONS["normal"])
 
     if kind == "opening":
         voice_line = _adapt_for_opening(voice_line)
         dlg_line = OPENING_DIALOGUE_INSTRUCTIONS.get(d, OPENING_DIALOGUE_INSTRUCTIONS["natural"])
+        pc_voice_part = (
+            f"- PROTAGONIST VOICE RULE: {OPENING_PROTAGONIST_VOICE_INSTRUCTIONS[eff_voice]}\n"
+            if d != "off" and protagonist_voice is not None
+            else ""
+        )
         return (
             f"- {section_pacing['opening']}\n"
             f"- {voice_line}\n"
             f"- DIALOGUE RULE: {dlg_line}\n"
+            f"{pc_voice_part}"
             f"- {OPENING_CHOICE_INSTRUCTIONS[pacing]}\n"
             f"- {OPENING_CANON_PERSISTENCE_SHIELD}"
         )
 
     dlg_line = DIALOGUE_INSTRUCTIONS.get(d, DIALOGUE_INSTRUCTIONS["natural"])
+    pc_voice_part = (
+        f"- PROTAGONIST VOICE RULE: {PROTAGONIST_VOICE_INSTRUCTIONS[eff_voice]}\n"
+        if d != "off" and protagonist_voice is not None
+        else ""
+    )
     return (
         f"- {section_pacing['outcome']}\n"
         f"- {section_pacing['next']}\n"
         f"- {voice_line}\n"
         f"- DIALOGUE RULE: {dlg_line}\n"
+        f"{pc_voice_part}"
         f"- {PACING_CHOICE_INSTRUCTIONS[pacing]}\n"
         f"- {CANON_PERSISTENCE_SHIELD}"
     )
@@ -516,8 +614,9 @@ def build_narration_quota_anchor(
 ) -> str:
     """Build the Z3 narration quota anchor and optional TurnBeatProfile line."""
     eff_style, eff_pacing, eff_dialogue = resolve_style_and_pacing(session)
+    eff_voice = resolve_protagonist_voice(session)
     parts = [
-        f"[ACTIVE NARRATION QUOTA: style={eff_style} | pacing={eff_pacing} | dialogue={eff_dialogue} "
+        f"[ACTIVE NARRATION QUOTA: style={eff_style} | pacing={eff_pacing} | dialogue={eff_dialogue} | voice={eff_voice} "
         "— obey role split & keep @@META, 3-tier location paths, new_entities.description, and quest clues in clean grounded canon.]"
     ]
     if beat_profile is not None and getattr(beat_profile, "compact_directive", ""):

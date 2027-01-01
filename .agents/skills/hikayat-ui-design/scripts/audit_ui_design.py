@@ -6,6 +6,7 @@ Checks `web/src/**/*.{js,jsx}` (without mutating files or running Node) for:
   - `micro-font`: font sizes below 11px (e.g., text-[10px], text-[10.5px], text-[9px])
   - `nested-backdrop-blur`: raw Tailwind `backdrop-blur*` classes in JSX (prefer `.hk-acrylic*`)
   - `hardcoded-hex-color`: `bg-[#...]`, `text-[#...]`, or `border-[#...]` bypassing OKLCH themes
+  - `pct-max-h-on-flex-initial`: percentage `max-h-[..%]` paired with `flex-initial` (premature scrollbars)
 
 Optionally (`--check-locales`) scans `web/src/locales/en.json` for wordy UI copy (>24 words)
 or leaked internal engine jargon inside non-debug keys.
@@ -38,13 +39,21 @@ JSX_RULES: Tuple[Tuple[str, re.Pattern[str], str], ...] = (
     ),
     (
         "nested-backdrop-blur",
-        re.compile(r"\bbackdrop-blur(?:-[a-z0-9]+)?\b"),
+        re.compile(r"(?<![A-Za-z0-9_-])backdrop-blur(?:-[a-z0-9]+)?\b"),
         "Avoid raw backdrop-blur-* in JSX; put .hk-acrylic* / .hk-modal-backdrop on the outer shell only.",
     ),
     (
         "hardcoded-hex-color",
         re.compile(r"\b(?:bg|text|border)-\[#[0-9a-fA-F]{3,8}\]"),
         "Avoid hardcoded hex colors; use OKLCH theme tokens so dark/light schemes stay accurate.",
+    ),
+    (
+        "pct-max-h-on-flex-initial",
+        re.compile(
+            r"(?<![A-Za-z0-9_-])flex-initial(?![A-Za-z0-9_-])[^\n\"']*(?<![A-Za-z0-9_-])max-h-\[\d+%\](?![A-Za-z0-9_-])"
+            r"|(?<![A-Za-z0-9_-])max-h-\[\d+%\](?![A-Za-z0-9_-])[^\n\"']*(?<![A-Za-z0-9_-])flex-initial(?![A-Za-z0-9_-])"
+        ),
+        "Avoid percentage max-h-[..%] on flex-initial panels; use flex-1 min-h-0 on the parent group and flex-initial min-h-0 on stacked cards so they shrink tightly without premature scrollbars.",
     ),
 )
 

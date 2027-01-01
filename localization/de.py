@@ -162,6 +162,7 @@ DIALOGUE_INIT_PREFIXES = (
 
 SPEAK_WITH_COMPANION_TEMPLATE = "Sprich mit Gefährte: {name}"
 SPEAK_WITH_NPC_TEMPLATE = "Sprich mit {name}"
+OVERHEAR_PAIR_TEMPLATE = "Lausche dem Gespräch von {a} und {b}"
 
 MOVEMENT_PREFIXES = (
     "gehe zu ", "gehe nach ", "gehe durch ", "schreite durch ", "reise nach ", "reise zu ",
@@ -280,6 +281,12 @@ BODY_PREFERENCE_LABELS = {
     "bigger_ass": "Größeres Gesäß",
     "taller_partner": "Größere Partner",
     "shorter_partner": "Kleinere Partner",
+    "physique_slim": "Schlanke Staturen",
+    "physique_athletic": "Athletische Staturen",
+    "physique_muscular": "Muskulöse Staturen",
+    "physique_voluptuous": "Kurvige Staturen",
+    "physique_stocky": "Stämmige Staturen",
+    "physique_chubby": "Mollige Staturen",
 }
 
 SPIRIT_COURT_LABELS = {
@@ -350,6 +357,17 @@ PHONE_DEVICE_NAMES = {
     "arcane_slate": "Arkane Tafel",
 }
 
+PHONE_BOUNTY_SUBTITLES = {
+    "student_bulletin": "Schulbrett",
+    "hunter_commissions": "Jägeraufträge",
+    "field_commissions": "Feldaufträge",
+    "client_gigs": "Kundenaufträge",
+    "contract_missions": "Vertragsmissionen",
+    "errands_gigs": "Besorgungen & Jobs",
+    "local_tasks": "Lokale Aufgaben",
+    "guild_postings": "Gildenaushänge",
+}
+
 SEASONAL_UI_LABELS = {
     "intensity_cozy": "Gemütlich",
     "intensity_balanced": "Ausgewogen",
@@ -406,6 +424,9 @@ COMBAT_SIM_STRINGS = {
     "spawn_elite_multi": "Mehrere Elite-Gegner beschwören (2–3)",
     "blocked_travel": "Der Kampfsimulationsraum ist versiegelt. Nutze „Simulationsraum verlassen“, um ihn zu verlassen.",
     "blocked_commerce": "Läden und Immobilientransaktionen sind im Kampfsimulationsraum deaktiviert.",
+    "clear_bout_label": "Kampf zurücksetzen",
+    "clear_bout_notice": "⚡ Simulationskampf geleert — Gegner entfernt und Vitalwerte & Abklingzeiten der Gruppe wiederhergestellt.",
+    "instant_spawn_notice": "⚡ Holodeck-Projektion aktiv — {enemies} materialisierten auf dem Raster.",
 }
 
 DESIRE_ROOM_STRINGS = {
@@ -437,6 +458,7 @@ DESIRE_ROOM_STRINGS = {
     "jump_aftercare": "Zur Nachsorge nach dem Höhepunkt springen",
     "reset_stamina": "Ausdauer zurücksetzen & Refraktärzeit löschen",
     "reset_stamina_notice": "⚡ Ausdauer und Refraktär-Abklingzeiten zurückgesetzt; bereit für eine weitere Runde.",
+    "stage_s0_notice": "✨ Phase auf S0 (Sozial) gewechselt — Kleidung wiederhergestellt und romantische Spannung zurückgesetzt.",
     "stage_s1_notice": "✨ Phase auf S1 (Sanfte Romantik) gewechselt — Kleidung wiederhergestellt und Wärme zurückgesetzt.",
     "stage_s2_notice": "✨ Phase auf S2 (Knistern) gewechselt — Spannung gesteigert und Kleidung wiederhergestellt.",
     "stage_s3_notice": "✨ Phase auf S3 (Frühe Intimität) gewechselt — Oberbekleidung gelockert und Erregung steigt.",
@@ -461,6 +483,7 @@ LIVING_WORLD_MESSAGES = {
     "storm_wilderness_headsup_dm": "Sturmwarnung draußen Richtung {location} — pass auf dich auf, falls du trotzdem losziehst, oder wir verschieben es.",
     "storm_wilderness_note": "Sturmwarnung für das Treffen mit {npc} bei {location} (keine Schutzhütte in der Nähe; vorbereitet reisen oder verschieben).",
     "storm_deadline_raincheck_dm": "Der Sturm draußen bei {location} ist zu heftig geworden — lass uns das Treffen verschieben, bis sich das Wetter beruhigt!",
+    "appointment_reminder_dm": "Kommst du noch? Ich warte bei {location}.",
     "gossip_festival_sighting": "{a} und {b} wurden zusammen bei {festival} in der Nähe von {venue} gesehen.",
     "gossip_snowed_in": "{a} und {b} haben bei {venue} gemeinsam Schutz vor der Kälte gesucht.",
     "gossip_birthday_toast": "{a} und {b} wurden bei einem Geburtstagstrunk nahe {venue} gesehen.",
@@ -1154,6 +1177,7 @@ AFFIX_LABELS = {
     "thermal_comfort": "Wärmekomfort",
     "cha": "Charisma",
     "per": "Wahrnehmung",
+    "impression_bonus": "Sozialer Eindruck",
     "carry_bonus": "Tragekapazität",
 }
 
@@ -1755,4 +1779,87 @@ MERCHANT_V2_TEXT = {
     "greeting_arch_quartermaster": "Versorgungsspinde sind für befugte Mitglieder entriegelt—prüfe dein Kontingentregal.",
     "greeting_arch_roamer": "Gerade mit frischen Kisten eingetroffen—schau rein, bevor ich zum nächsten Halt weiterziehe.",
     "greeting_arch_default": "Willkommen—nimm dir Zeit beim Stöbern durch die heutigen Regale.",
+}
+
+
+INTIMATE_PREFERENCE_LABELS: dict[str, str] = {
+    "eye_contact": "Intimer Blickkontakt",
+    "breath_on_skin": "Atem auf empfindlicher Haut",
+    "breathless_moans": "Leises, atemloses Stöhnen",
+    "neck_kisses": "Küsse auf den Hals",
+    "collarbone_kisses": "Neckische Küsse aufs Schlüsselbein",
+    "ear_whispering": "Flüstern ins Ohr",
+    "dominant_whispers": "Dominantes Flüstern",
+    "endearing_names": "Liebevolle Kosenamen",
+    "gentle_nibbling": "Sanftes Knabbern & Beißen",
+    "hair_stroking": "Haare streicheln & sanftes Ziehen",
+    "hand_holding": "Händchenhalten mit verschränkten Fingern",
+    "warm_embraces": "Plötzliche warme Umarmungen",
+    "forehead_rests": "Zärtliches Stirn-an-Stirn",
+    "partner_scent": "Duft des Partners",
+    "light_nails": "Leichte Fingernägel über die Haut",
+    "slow_undressing": "Langsames Entkleiden",
+    "physical_worship": "Sanfte körperliche Verehrung",
+    "chest_breast_play": "Brust- & Oberkörperspiel",
+    "manual_giving": "Aktive manuelle Intimität",
+    "manual_receiving": "Passive manuelle Intimität",
+    "missionary": "Missionarsstellung von Angesicht zu Angesicht",
+    "cowgirl_riding": "Reiten / Obenauf (Cowgirl)",
+    "from_behind": "Von hinten (Doggy-Style)",
+    "spooning": "Löffelchen & Umarmung von hinten",
+    "seated_lap": "Im Schoß sitzend (Lotus)",
+    "standing_wall": "Stehend an der Wand",
+    "giving_oral": "Aktiver Oralsex",
+    "receiving_oral": "Passiver Oralsex",
+    "mutual_oral_69": "Gegenseitiger Oralverkehr (69)",
+    "thigh_intercrural": "Schenkel- & Körpergleiten",
+    "giving_anal": "Aktiver Analverkehr",
+    "receiving_anal": "Passiver Analverkehr",
+    "swallowing": "Schlucken beim Höhepunkt",
+    "facial": "Höhepunkt im Gesicht",
+    "internal_finish": "Innerer Abschluss",
+    "body_finish": "Abschluss auf nackter Haut",
+    "multiple_rounds": "Mehrere Runden & Ausdauer",
+    "tender_aftercare": "Aftercare & Kuscheln danach",
+    "self_pleasure": "Selbstbefriedigung & Zuschauen",
+    "slow_sensual": "Langsames & sinnliches Tempo",
+    "fast_urgent": "Schnelles & leidenschaftliches Tempo",
+    "prolonged_teasing": "Ausgedehntes Vorspiel & Neckereien",
+    "taking_charge": "Die Führung übernehmen",
+    "yielding_control": "Kontrolle abgeben / sanftes Festhalten",
+    "firm_rough_play": "Härteres Anpacken & fester Griff",
+    "kink_praise": "Lob-Kink & verbale Bestätigung",
+    "kink_lingerie": "Dessous & Seidenkostüme",
+    "kink_massage_oil": "Massageöle & taktile Verehrung",
+    "kink_romantic_worship": "Hingebungsvolle romantische Verehrung",
+    "kink_petplay": "Petplay & Ohren-/Schweifkraulen",
+    "kink_blindfolds": "Augenbinden & Sinnesentzug",
+    "kink_silk_restraints": "Leichte Seidenfesseln",
+    "kink_costume_roleplay": "Kostüm- & Uniform-Rollenspiel",
+    "kink_biting_marking": "Beißen & Markieren",
+    "kink_temperature_play": "Temperaturspiel (Eis & Wärme)",
+    "kink_edging_denial": "Überreizung & sanftes Edging",
+    "kink_mirror_exhibition": "Spiegelbeobachtung & Exhibition",
+    "kink_dirty_talk": "Dirty Talk & verbale Reize",
+    "kink_mutual_voyeurism": "Gegenseitige Selbstbefriedigung",
+    "kink_public_thrill": "Öffentlicher Nervenkitzel",
+    "kink_impact_spanking": "Sanftes Spanking & Klapse",
+    "kink_collaring": "Halsband & Leine",
+    "kink_shibari": "Bondage & Shibari-Fesselkunst",
+    "kink_breath_play": "Leichtes Atemspiel",
+    "kink_latex_leather": "Latex- & Lederakzente",
+    "rushed_impatience": "Gehetzte Ungeduld & Anspruchsdenken",
+    "dead_silence": "Eisiges Schweigen & emotionale Kälte",
+    "crude_degradation": "Grobe Erniedrigung & Beleidigungen",
+    "clumsy_rough_handling": "Unbeholfene / achtlose Grobheit",
+    "unearned_bossiness": "Unverdientes Herumkommandieren & Arroganz",
+    "limp_passivity": "Lustlose Passivität ohne Einsatz",
+    "poor_hygiene": "Mangelnde Hygiene & Vernachlässigung",
+    "purely_transactional": "Rein geschäftliches Gefühl",
+    "careless_exposure": "Mangelnde Diskretion & Leichtsinn",
+    "aggressive_biting": "Zu aggressives Beißen oder Kneifen",
+    "mocking_vulnerability": "Verspotten von Verletzlichkeit",
+    "invasive_prying": "Nachbohren in intimer Vergangenheit",
+    "smothering_clinginess": "Erdrückende Anhänglichkeit",
+    "ignoring_aftercare": "Abruptes Gehen ohne Aftercare",
 }

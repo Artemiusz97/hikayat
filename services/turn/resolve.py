@@ -88,7 +88,7 @@ def _commit_vitals_ledger_if_authoritative(
     party: Optional[List[Any]] = None,
 ) -> bool:
     """Commit `outcome['_vitals_ledger']` end_hp/end_temp_hp/end_mp exactly once inside an active UnitOfWork."""
-    if not isinstance(outcome, dict) or outcome.get("_combat_vitals_committed"):
+    if not isinstance(outcome, dict) or outcome.get("_combat_vitals_committed") or outcome.get("_anomalous_extraction_vitals_persisted"):
         return False
     raw_ledger = outcome.get("_vitals_ledger")
     if not isinstance(raw_ledger, dict):
@@ -624,8 +624,18 @@ async def resolve_action(
     """
     Executes the headless turn resolution process for the Web API using non-blocking DB access.
     """
-    if os.environ.get("HIKAYAT_CRASH_CAPTURE", "").strip() == "1" and not crash_capture.is_in_crash_capture():
-        return await _get_turn_service()._resolve_action_with_crash_capture(
+    with llm_client.bind_llm_session(session_id):
+        if os.environ.get("HIKAYAT_CRASH_CAPTURE", "").strip() == "1" and not crash_capture.is_in_crash_capture():
+            return await _get_turn_service()._resolve_action_with_crash_capture(
+                session_id=session_id,
+                user_id=user_id,
+                action=action,
+                mode=mode,
+                stream_callback=stream_callback,
+                actions=actions,
+                autosave_periodic=autosave_periodic,
+            )
+        return await _get_turn_service()._resolve_action_inner(
             session_id=session_id,
             user_id=user_id,
             action=action,
@@ -634,15 +644,6 @@ async def resolve_action(
             actions=actions,
             autosave_periodic=autosave_periodic,
         )
-    return await _get_turn_service()._resolve_action_inner(
-        session_id=session_id,
-        user_id=user_id,
-        action=action,
-        mode=mode,
-        stream_callback=stream_callback,
-        actions=actions,
-        autosave_periodic=autosave_periodic,
-    )
 
 
 async def _resolve_action_with_crash_capture(
@@ -1337,11 +1338,13 @@ async def _resolve_action_inner(
                 sess_local["active_realm_id"] = _post_pre_realm_id_local
 
             try:
-                _sct_kw: Dict[str, Any] = {}
-                if _callable_accepts_kwarg(db.save_contract_turn_snapshot, "preloaded_contracts"):
-                    _sct_kw["preloaded_contracts"] = _pre_c
-                    _sct_kw["preloaded_grudges"] = _pre_g
-                db.save_contract_turn_snapshot(session_id, pt_count_local, **_sct_kw)
+                from mechanics.magic.pacts.catalog import is_entity_contracts_scenario as _is_ec_scen_pre
+                if _is_ec_scen_pre(str(sess_local.get("scenario") or "")) or _pre_c or _pre_g:
+                    _sct_kw: Dict[str, Any] = {}
+                    if _callable_accepts_kwarg(db.save_contract_turn_snapshot, "preloaded_contracts"):
+                        _sct_kw["preloaded_contracts"] = _pre_c
+                        _sct_kw["preloaded_grudges"] = _pre_g
+                    db.save_contract_turn_snapshot(session_id, pt_count_local, **_sct_kw)
 
                 _spt_kw: Dict[str, Any] = {}
                 if _callable_accepts_kwarg(db.snapshot_session_physical_state_for_turn, "preloaded_states"):
@@ -1773,87 +1776,88 @@ async def _resolve_action_inner(
 
         # ── Phase A: Post-turn gameplay hooks & read-heavy choice/merchant updates ──
         if isinstance(outcome, dict):
-            try:
-                from mechanics.world.events import handle_mid_rumor_npc_promotion, on_quest_or_bounty_completed
-                _completed_qids = set()
-                for _qu in (outcome.get("quest_updates") or []):
-                    if isinstance(_qu, dict) and str(_qu.get("status") or "").strip().lower() == "completed" and _qu.get("quest_id"):
-                        _qid = str(_qu["quest_id"])
-                        _completed_qids.add(_qid)
-                        on_quest_or_bounty_completed(
-                            session_id,
-                            _qid,
-                            quest_type=str(_qu.get("quest_type") or "bounty"),
-                            is_story_quest=bool(_qu.get("is_story_quest")),
-                        )
-                for _rn in (outcome.get("_quest_reward_notices") or []):
-                    if isinstance(_rn, dict) and _rn.get("claimed") and _rn.get("quest_id"):
-                        _qid = str(_rn["quest_id"])
-                        if _qid not in _completed_qids:
+            if not _is_sim_turn_res and not _is_des_turn_res:
+                try:
+                    from mechanics.world.events import handle_mid_rumor_npc_promotion, on_quest_or_bounty_completed
+                    _completed_qids = set()
+                    for _qu in (outcome.get("quest_updates") or []):
+                        if isinstance(_qu, dict) and str(_qu.get("status") or "").strip().lower() == "completed" and _qu.get("quest_id"):
+                            _qid = str(_qu["quest_id"])
                             _completed_qids.add(_qid)
                             on_quest_or_bounty_completed(
                                 session_id,
                                 _qid,
-                                quest_type=str(_rn.get("quest_type") or "bounty"),
-                                is_story_quest=bool(_rn.get("is_story_quest")),
+                                quest_type=str(_qu.get("quest_type") or "bounty"),
+                                is_story_quest=bool(_qu.get("is_story_quest")),
                             )
+                    for _rn in (outcome.get("_quest_reward_notices") or []):
+                        if isinstance(_rn, dict) and _rn.get("claimed") and _rn.get("quest_id"):
+                            _qid = str(_rn["quest_id"])
+                            if _qid not in _completed_qids:
+                                _completed_qids.add(_qid)
+                                on_quest_or_bounty_completed(
+                                    session_id,
+                                    _qid,
+                                    quest_type=str(_rn.get("quest_type") or "bounty"),
+                                    is_story_quest=bool(_rn.get("is_story_quest")),
+                                )
 
-                _fk_scen_key = str((session or {}).get("scenario") or "fantasy")
-                _is_fk_scen = bool(
-                    scenario_data.is_anomalous_incursions_scenario(_fk_scen_key)
-                    or scenario_data.is_anomalous_high_school_scenario(_fk_scen_key)
-                    or "urban_anomalies" in _fk_scen_key.lower()
-                )
-                for _ru in (outcome.get("relationship_updates") or []):
-                    if isinstance(_ru, dict) and _ru.get("name"):
-                        _trk = str(_ru.get("track") or "").strip().lower()
-                        _new_sc = int(_ru.get("new_score") if _ru.get("new_score") is not None else (_ru.get("score") or 0))
-                        if _trk in ("romantic", "romance", "lover", "spouse") or _new_sc >= 70:
-                            handle_mid_rumor_npc_promotion(session_id, npc_name=str(_ru["name"]))
-                        if _is_fk_scen and (_trk in ("romantic", "romance", "lover", "spouse", "friend") or _new_sc >= 30):
-                            from mechanics.characters.rosters.folklore_roster import (
-                                befriend_folklore_villager,
-                                get_folklore_villager_spec,
-                                shift_kitsune_form,
-                            )
-                            _fk_spec = get_folklore_villager_spec(
-                                session_id,
-                                str(_ru["name"]),
-                                session=session,
-                                persist_db=False,
-                            )
-                            if _fk_spec:
-                                befriend_folklore_villager(
+                    _fk_scen_key = str((session or {}).get("scenario") or "fantasy")
+                    _is_fk_scen = bool(
+                        scenario_data.is_anomalous_incursions_scenario(_fk_scen_key)
+                        or scenario_data.is_anomalous_high_school_scenario(_fk_scen_key)
+                        or "urban_anomalies" in _fk_scen_key.lower()
+                    )
+                    for _ru in (outcome.get("relationship_updates") or []):
+                        if isinstance(_ru, dict) and _ru.get("name"):
+                            _trk = str(_ru.get("track") or "").strip().lower()
+                            _new_sc = int(_ru.get("new_score") if _ru.get("new_score") is not None else (_ru.get("score") or 0))
+                            if _trk in ("romantic", "romance", "lover", "spouse") or _new_sc >= 70:
+                                handle_mid_rumor_npc_promotion(session_id, npc_name=str(_ru["name"]))
+                            if _is_fk_scen and (_trk in ("romantic", "romance", "lover", "spouse", "friend") or _new_sc >= 30):
+                                from mechanics.characters.rosters.folklore_roster import (
+                                    befriend_folklore_villager,
+                                    get_folklore_villager_spec,
+                                    shift_kitsune_form,
+                                )
+                                _fk_spec = get_folklore_villager_spec(
                                     session_id,
                                     str(_ru["name"]),
-                                    turn_number=target_turn,
+                                    session=session,
+                                    persist_db=False,
                                 )
-                                if (
-                                    _new_sc >= 45
-                                    and str(_fk_spec.get("folklore_village") or "") == "kitsune"
-                                    and str(_fk_spec.get("race") or "") == "kitsune:myobu_fox"
-                                ):
-                                    shift_kitsune_form(
+                                if _fk_spec:
+                                    befriend_folklore_villager(
                                         session_id,
                                         str(_ru["name"]),
-                                        "kitsune:humanoid",
                                         turn_number=target_turn,
-                                        shift_reason="bond_affinity",
                                     )
-            except Exception as _we_post_err:
-                log.warning("World event post-turn hooks failed (non-fatal): %s", _we_post_err)
+                                    if (
+                                        _new_sc >= 45
+                                        and str(_fk_spec.get("folklore_village") or "") == "kitsune"
+                                        and str(_fk_spec.get("race") or "") == "kitsune:myobu_fox"
+                                    ):
+                                        shift_kitsune_form(
+                                            session_id,
+                                            str(_ru["name"]),
+                                            "kitsune:humanoid",
+                                            turn_number=target_turn,
+                                            shift_reason="bond_affinity",
+                                        )
+                except Exception as _we_post_err:
+                    log.warning("World event post-turn hooks failed (non-fatal): %s", _we_post_err)
 
-            # Campaign Epilogue Choice, Zero-Plot-Armor NPC Fallout, Combat & Partner-Verified Intimate Hooks
-            try:
-                game_engine.resolve_post_turn_dossier_hooks(
-                    session_id,
-                    session,
-                    outcome,
-                    actions,
-                    user_id,
-                )
-            except Exception as _qd_post_err:
-                log.warning("Quest dossier post-turn hooks failed (non-fatal): %s", _qd_post_err)
+                # Campaign Epilogue Choice, Zero-Plot-Armor NPC Fallout, Combat & Partner-Verified Intimate Hooks
+                try:
+                    game_engine.resolve_post_turn_dossier_hooks(
+                        session_id,
+                        session,
+                        outcome,
+                        actions,
+                        user_id,
+                    )
+                except Exception as _qd_post_err:
+                    log.warning("Quest dossier post-turn hooks failed (non-fatal): %s", _qd_post_err)
 
             if not _is_sim_turn_res and not _is_des_turn_res:
                 _flush_deferred_dossier_discoveries(session_id, actions, target_turn)
@@ -2497,7 +2501,7 @@ async def _resolve_action_inner(
                 else:
                     _phys_tables_changed = bool(db.update_session_physical_state(_ps_sid, _ps_dict))
                 if isinstance(_ps_dict, dict):
-                    _ps_room_meta_json = json.dumps({k: v for k, v in _ps_dict.items() if k != "actors"})
+                    _ps_room_meta_json = json.dumps(db.extract_scene_meta_from_physical_state(_ps_dict))
                 if isinstance(f_sess, dict):
                     f_sess["physical_state"] = _ps_dict
             elif _dw_kind == "in_person_ts":
@@ -2551,28 +2555,6 @@ async def _resolve_action_inner(
                 _phys_tables_changed = True
                 outcome["_combat_wear_persisted"] = True
 
-        try:
-            _sps_kwargs: Dict[str, Any] = {}
-            if not _phys_tables_changed and _callable_accepts_kwarg(
-                db.snapshot_session_physical_state_for_turn, "preloaded_states"
-            ):
-                _sps_kwargs["preloaded_states"] = _pre_phys_states
-                _sps_kwargs["preloaded_garments"] = _pre_phys_garments
-            if _ps_room_meta_json is not None and _callable_accepts_kwarg(
-                db.snapshot_session_physical_state_for_turn, "preloaded_room_meta_json"
-            ):
-                _sps_kwargs["preloaded_room_meta_json"] = _ps_room_meta_json
-            db.snapshot_session_physical_state_for_turn(session_id, target_turn, **_sps_kwargs)
-            db.snapshot_session_social_state_for_turn(session_id, target_turn)
-            db.snapshot_session_shops_for_turn(session_id, target_turn)
-            _scs_kwargs: Dict[str, Any] = {"overwrite": True}
-            if _callable_accepts_kwarg(db.save_contract_turn_snapshot, "preloaded_contracts"):
-                _scs_kwargs["preloaded_contracts"] = _pre_contracts
-                _scs_kwargs["preloaded_grudges"] = _pre_grudges
-            db.save_contract_turn_snapshot(session_id, target_turn, **_scs_kwargs)
-        except Exception as _ps_post_err:
-            log.warning("Post-turn physical/social snapshot failed (non-fatal): %s", _ps_post_err)
-
         xp_l_gained = 0
         lvls_l_gained: List[int] = []
         xp_by_u: Dict[Any, int] = {}
@@ -2616,37 +2598,145 @@ async def _resolve_action_inner(
                     xp_l_gained = total_xp
                     lvls_l_gained = list(lvls or [])
 
-        def _refresh_post_exit_room_choices(target_sess: Any) -> None:
+        def _refresh_post_exit_room_choices(
+            target_sess: Any,
+            *,
+            dropped_partner_names: tuple[str, ...] = (),
+            restored_phys: Any = None,
+        ) -> None:
             if not isinstance(outcome, dict):
                 return
+            from content import namegen
+            from mechanics.characters.physical_state import is_erotic_intimate_contact
             from mechanics.combat.simulation_room import COMBAT_SIM_INTENT, COMBAT_SIM_SUB_INTENTS
             from mechanics.intimacy.desire_room import DESIRE_ROOM_INTENT, DESIRE_ROOM_SUB_INTENTS
+            from mechanics.intimacy.intimate_excitement import INTIMATE_EXIT_KEYWORDS
+
+            eff_sess = target_sess if isinstance(target_sess, dict) else session
+            _restored_erotic = is_erotic_intimate_contact(
+                str((restored_phys or {}).get("intimate_contact") or "")
+            ) if isinstance(restored_phys, dict) else False
+            _restored_has_dlg = bool(
+                (eff_sess or {}).get("dialogue_partners") or (eff_sess or {}).get("dialogue_partner")
+            )
+            _restored_has_enemies = bool(
+                [
+                    _re_chk
+                    for _re_chk in ((eff_sess or {}).get("nearby_enemies") or ())
+                    if isinstance(_re_chk, dict) and int(_re_chk.get("hp", 1) or 0) > 0
+                ]
+            )
+            _kept_name_lows: set[str] = set()
+            _kept_names: list[str] = []
+            for _kn_obj in (
+                list((eff_sess or {}).get("current_npcs") or ())
+                + list((eff_sess or {}).get("party_npcs") or ())
+            ):
+                _kn_str = game_engine._get_npc_name(_kn_obj).strip()
+                if _kn_str:
+                    _kept_name_lows.add(_kn_str.lower())
+                    _kept_names.append(_kn_str)
+            for _kd in (
+                (eff_sess or {}).get("dialogue_partners")
+                if isinstance((eff_sess or {}).get("dialogue_partners"), list)
+                else ([(eff_sess or {}).get("dialogue_partner")] if (eff_sess or {}).get("dialogue_partner") else [])
+            ):
+                _kd_str = str(_kd or "").strip()
+                if _kd_str:
+                    _kept_name_lows.add(_kd_str.lower())
+                    _kept_names.append(_kd_str)
+            _kept_tokens: set[str] = {
+                tok
+                for nm in _kept_names
+                for tok in re.split(r"\W+", nm.lower())
+                if len(tok) >= 3
+            }
+            _dropped_full_lows: set[str] = set()
+            _dropped_unique_tokens: set[str] = set()
+            _peer_pool = _kept_names + list(dropped_partner_names)
+            for _dp_nm in dropped_partner_names:
+                _dp_s = str(_dp_nm or "").strip()
+                _dp_l = _dp_s.lower()
+                if not _dp_l or _dp_l in _kept_name_lows:
+                    continue
+                _dropped_full_lows.add(_dp_l)
+                for _tok in namegen.get_unique_person_tokens(_dp_s, peer_names=_peer_pool, min_len=3):
+                    _tok_l = str(_tok or "").strip().lower()
+                    if _tok_l and len(_tok_l) >= 3 and _tok_l not in _kept_tokens:
+                        _dropped_unique_tokens.add(_tok_l)
+
+            def _targets_dropped_partner(ch: dict[str, Any], lbl_low: str) -> bool:
+                if not _dropped_full_lows and not _dropped_unique_tokens:
+                    return False
+                _tgt_low = str(ch.get("target_npc") or "").strip().lower()
+                if _tgt_low and (_tgt_low in _dropped_full_lows or _tgt_low in _dropped_unique_tokens):
+                    return True
+                _cbt_tgt_low = str(ch.get("combat_target") or "").strip().lower()
+                if _cbt_tgt_low and (_cbt_tgt_low in _dropped_full_lows or _cbt_tgt_low in _dropped_unique_tokens):
+                    return True
+                for _df in _dropped_full_lows:
+                    if re.search(rf"\b{re.escape(_df)}\b", lbl_low):
+                        return True
+                for _dt in _dropped_unique_tokens:
+                    if re.search(rf"\b{re.escape(_dt)}\b", lbl_low):
+                        return True
+                return False
 
             def _keep_real_choice(ch: Any) -> bool:
                 if not isinstance(ch, dict):
                     return False
                 ch_int = str(ch.get("intent") or "").strip().lower()
                 ch_sub = str(ch.get("sub_intent") or "").strip().lower()
-                return not (
+                lbl_low = str(ch.get("label") or "").strip().lower()
+                if (
                     ch.get("is_combat_sim_choice")
                     or ch.get("is_desire_room_choice")
                     or ch_int in (COMBAT_SIM_INTENT, DESIRE_ROOM_INTENT)
                     or ch_sub in COMBAT_SIM_SUB_INTENTS
                     or ch_sub in DESIRE_ROOM_SUB_INTENTS
+                ):
+                    return False
+                if ch.get("_intimate_scene_choice") and not _restored_erotic:
+                    return False
+                if not _restored_has_enemies and (
+                    ch.get("_combat_deck_card")
+                    or ch.get("combat_target")
+                    or ch_int in ("combat", "combat_action")
+                ):
+                    return False
+                if not _restored_has_dlg and (
+                    ch.get("ends_dialogue")
+                    or ch_int == "dialogue_exit"
+                    or ch_sub in ("ask_partner_desire", "player_yielded", "slow_down", "round_two", "aftercare")
+                    or any(kw in lbl_low for kw in INTIMATE_EXIT_KEYWORDS)
+                ):
+                    return False
+                if _targets_dropped_partner(ch, lbl_low):
+                    return False
+                return True
+
+            def _is_authored_non_fallback_choice(ch: Any) -> bool:
+                return (
+                    isinstance(ch, dict)
+                    and not ch.get("is_fallback")
+                    and not ch.get("_tactical_cover_choice")
+                    and not ch.get("_auto_injected_bystander")
+                    and not ch.get("_companion_speak_choice")
                 )
 
             raw_exit_c = outcome.get("next_choices") if outcome.get("next_choices") is not None else outcome.get("choices")
             filtered_c = [ch for ch in (raw_exit_c or []) if _keep_real_choice(ch)]
-            if filtered_c:
+            if filtered_c and any(_is_authored_non_fallback_choice(ch) for ch in filtered_c):
                 outcome["choices"] = filtered_c
                 outcome["next_choices"] = list(filtered_c)
                 outcome.pop("_hybrid_choices_built", None)
                 return
 
-            eff_sess = target_sess if isinstance(target_sess, dict) else session
             restored_c = [
                 ch for ch in ((eff_sess or {}).get("choices") or []) if _keep_real_choice(ch)
             ]
+            if not restored_c and filtered_c:
+                restored_c = filtered_c
             if not restored_c and hasattr(game_engine, "build_hybrid_turn_choices"):
                 try:
                     rebuilt = game_engine.build_hybrid_turn_choices(
@@ -2667,29 +2757,67 @@ async def _resolve_action_inner(
             else:
                 outcome.pop("_hybrid_choices_built", None)
 
+        _sandbox_exit_restored = False
         if _is_sim_exit_res and _is_in_sim_res(session):
+            _sandbox_exit_restored = True
+            _pre_exit_sim_names: list[str] = []
+            for _sim_e_src in (
+                (session.get("nearby_enemies") or ()) if isinstance(session, dict) else (),
+                (outcome.get("nearby_enemies") or ()) if isinstance(outcome, dict) else (),
+            ):
+                for _se_pre in _sim_e_src:
+                    if isinstance(_se_pre, dict):
+                        _se_pre_nm = str(_se_pre.get("name") or "").strip()
+                        if _se_pre_nm:
+                            _pre_exit_sim_names.append(_se_pre_nm)
+            _dropped_sim_enemy_names = tuple(dict.fromkeys(_pre_exit_sim_names))
+
             _exit_sim_out = _exit_sim_room_res(session_id, conn=uow_conn)
             _reloaded_after_sim = db.get_session(session_id)
+            _restored_phys_sim = db.get_session_physical_state(session_id) or {}
+            _origin_rep_sim = _exit_sim_out.get("origin_latest_combat_report")
             if isinstance(_reloaded_after_sim, dict):
                 f_sess = _reloaded_after_sim
                 if isinstance(session, dict):
                     session["current_node_id"] = _reloaded_after_sim.get("current_node_id", "")
                     session["current_location"] = _reloaded_after_sim.get("current_location", "")
+                    session["current_day"] = _reloaded_after_sim.get("current_day", session.get("current_day", 1))
+                    session["current_minute"] = _reloaded_after_sim.get("current_minute", session.get("current_minute", 480))
+                    session["scene_image_url"] = _reloaded_after_sim.get("scene_image_url")
+                    session["current_npcs"] = copy.deepcopy(_reloaded_after_sim.get("current_npcs") or [])
+                    session["party_npcs"] = copy.deepcopy(_reloaded_after_sim.get("party_npcs") or [])
+                    session["dialogue_partners"] = list(_reloaded_after_sim.get("dialogue_partners") or [])
+                    session["dialogue_partner"] = _reloaded_after_sim.get("dialogue_partner")
+                    session["nearby_enemies"] = []
+                    session["physical_state"] = copy.deepcopy(_restored_phys_sim)
+                    session.pop("_physical_state", None)
                     session["in_combat_sim"] = False
+                    session["latest_combat_report"] = copy.deepcopy(_origin_rep_sim) if isinstance(_origin_rep_sim, dict) else None
                     if isinstance(session.get("extra"), dict):
                         session["extra"]["in_combat_sim"] = False
                         session["extra"]["combat_sim_entered_turn"] = None
+                        session["extra"]["dialogue_partners"] = _reloaded_after_sim.get("dialogue_partners")
+                        session["extra"]["latest_combat_report"] = copy.deepcopy(_origin_rep_sim) if isinstance(_origin_rep_sim, dict) else None
             if isinstance(outcome, dict):
                 outcome["location"] = _exit_sim_out.get("origin_location") or ""
                 outcome["current_node_id"] = _exit_sim_out.get("origin_node_id") or ""
                 outcome["focal_point"] = (f_sess or {}).get("focal_point") or ""
                 outcome["nearby_enemies"] = []
                 outcome["npcs_present"] = copy.deepcopy((f_sess or {}).get("current_npcs") or [])
-                outcome["dialogue_partners"] = (f_sess or {}).get("dialogue_partner")
+                outcome["dialogue_partners"] = list((f_sess or {}).get("dialogue_partners") or [])
                 outcome["dialogue_partner"] = (f_sess or {}).get("dialogue_partner")
                 outcome["combat_threat_ledger"] = {}
                 outcome["combat_boss_telegraph"] = {}
-                _refresh_post_exit_room_choices(f_sess)
+                outcome["combat_report"] = None
+                outcome["combat_log"] = []
+                outcome.pop("_combat_log", None)
+                outcome["_physical_state"] = copy.deepcopy(_restored_phys_sim)
+                outcome.pop("_exited_partners", None)
+                _refresh_post_exit_room_choices(
+                    f_sess,
+                    dropped_partner_names=_dropped_sim_enemy_names,
+                    restored_phys=_restored_phys_sim,
+                )
             for _drop_k in (
                 "nearby_enemies",
                 "current_npcs",
@@ -2699,18 +2827,45 @@ async def _resolve_action_inner(
                 "focal_point",
                 "party_npcs",
                 "merchant",
+                "choices",
+                "scene_image_url",
+                "current_day",
+                "current_minute",
             ):
                 _merged_sess_kwargs.pop(_drop_k, None)
             _merged_sess_extra["in_combat_sim"] = False
             _merged_sess_extra["combat_sim_entered_turn"] = None
+            _merged_sess_extra["dialogue_partners"] = (f_sess or {}).get("dialogue_partners")
+            _merged_sess_extra["latest_combat_report"] = copy.deepcopy(_origin_rep_sim) if isinstance(_origin_rep_sim, dict) else None
             n_char = db.get_character(user_id, session_id=session_id)
             xp_l_gained = 0
             lvls_l_gained = []
             xp_by_u = {}
             levels_by_u = {}
         elif _is_des_exit_res and _is_in_desire_res(session):
+            _sandbox_exit_restored = True
+            from mechanics.intimacy.desire_room import get_desire_room_state as _get_des_st_exit
+
+            _pre_exit_des_st = _get_des_st_exit(session_id, session=session, conn=uow_conn)
+            _pre_exit_des_names: list[str] = [
+                str(nm).strip()
+                for nm in ((_pre_exit_des_st or {}).get("partner_names") or ())
+                if str(nm or "").strip()
+            ]
+            for _cn_pre_des in (session.get("current_npcs") or ()) if isinstance(session, dict) else ():
+                if isinstance(_cn_pre_des, dict) and (
+                    _cn_pre_des.get("is_desire_room_partner")
+                    or _cn_pre_des.get("is_desire_room_bystander")
+                    or str(_cn_pre_des.get("npc_id") or "").strip().lower().startswith("desire_")
+                ):
+                    _cn_pre_nm = str(_cn_pre_des.get("name") or "").strip()
+                    if _cn_pre_nm:
+                        _pre_exit_des_names.append(_cn_pre_nm)
+            _pre_exit_des_names = list(dict.fromkeys(_pre_exit_des_names))
+
             _exit_des_out = _exit_desire_room_res(session_id, conn=uow_conn)
             _reloaded_after_des = db.get_session(session_id)
+            _restored_phys_des = db.get_session_physical_state(session_id) or {}
             if isinstance(_reloaded_after_des, dict):
                 f_sess = _reloaded_after_des
                 if isinstance(session, dict):
@@ -2719,22 +2874,54 @@ async def _resolve_action_inner(
                     session["current_day"] = _reloaded_after_des.get("current_day", session.get("current_day", 1))
                     session["current_minute"] = _reloaded_after_des.get("current_minute", session.get("current_minute", 480))
                     session["scene_image_url"] = _reloaded_after_des.get("scene_image_url")
+                    session["current_npcs"] = copy.deepcopy(_reloaded_after_des.get("current_npcs") or [])
+                    session["dialogue_partners"] = list(_reloaded_after_des.get("dialogue_partners") or [])
+                    session["dialogue_partner"] = _reloaded_after_des.get("dialogue_partner")
+                    session["physical_state"] = copy.deepcopy(_restored_phys_des)
+                    session.pop("_physical_state", None)
                     session["in_desire_room"] = False
                     session["desire_room_state"] = None
+                    session["met_npc_names"] = copy.deepcopy(_reloaded_after_des.get("met_npc_names") or [])
                     if isinstance(session.get("extra"), dict):
                         session["extra"]["in_desire_room"] = False
                         session["extra"]["desire_room_entered_turn"] = None
                         session["extra"]["desire_room_state"] = None
+                        session["extra"]["dialogue_partners"] = _reloaded_after_des.get("dialogue_partners")
+                        session["extra"]["met_npc_names"] = _reloaded_after_des.get("met_npc_names")
+            _restored_present_lows: set[str] = set()
+            for _rn_des in (
+                list((f_sess or {}).get("current_npcs") or ())
+                + list((f_sess or {}).get("party_npcs") or ())
+            ):
+                _rn_nm = game_engine._get_npc_name(_rn_des).strip().lower()
+                if _rn_nm:
+                    _restored_present_lows.add(_rn_nm)
+            for _rdp_des in ((f_sess or {}).get("dialogue_partners") or ()):
+                _rdp_nm = str(_rdp_des or "").strip().lower()
+                if _rdp_nm:
+                    _restored_present_lows.add(_rdp_nm)
+            _dropped_des_names = tuple(
+                nm for nm in _pre_exit_des_names if nm.strip().lower() not in _restored_present_lows
+            )
             if isinstance(outcome, dict):
                 outcome["location"] = _exit_des_out.get("origin_location") or ""
                 outcome["current_node_id"] = _exit_des_out.get("origin_node_id") or ""
                 outcome["focal_point"] = (f_sess or {}).get("focal_point") or ""
                 outcome["nearby_enemies"] = []
                 outcome["npcs_present"] = copy.deepcopy((f_sess or {}).get("current_npcs") or [])
-                outcome["dialogue_partners"] = (f_sess or {}).get("dialogue_partners") or []
+                outcome["dialogue_partners"] = list((f_sess or {}).get("dialogue_partners") or [])
                 outcome["dialogue_partner"] = (f_sess or {}).get("dialogue_partner")
+                outcome["_physical_state"] = copy.deepcopy(_restored_phys_des)
+                outcome["intimate_update"] = None
+                outcome["relationship_updates"] = []
+                outcome["social_feedback_pills"] = []
+                outcome.pop("_exited_partners", None)
                 outcome["_skip_auto_scene_image"] = True
-                _refresh_post_exit_room_choices(f_sess)
+                _refresh_post_exit_room_choices(
+                    f_sess,
+                    dropped_partner_names=_dropped_des_names,
+                    restored_phys=_restored_phys_des,
+                )
             for _drop_k in (
                 "nearby_enemies",
                 "current_npcs",
@@ -2756,6 +2943,7 @@ async def _resolve_action_inner(
             _merged_sess_extra["desire_room_entered_turn"] = None
             _merged_sess_extra["desire_room_state"] = None
             _merged_sess_extra["dialogue_partners"] = (f_sess or {}).get("dialogue_partners")
+            _merged_sess_extra["met_npc_names"] = (f_sess or {}).get("met_npc_names")
             n_char = db.get_character(user_id, session_id=session_id)
             xp_l_gained = 0
             lvls_l_gained = []
@@ -2825,6 +3013,38 @@ async def _resolve_action_inner(
                             n_char["_base_max_mp"] = _nc_new_max_mp
         else:
             n_char = db.get_character(user_id, session_id=session_id)
+
+        try:
+            _sps_kwargs: Dict[str, Any] = {}
+            if not _sandbox_exit_restored:
+                if not _phys_tables_changed and _callable_accepts_kwarg(
+                    db.snapshot_session_physical_state_for_turn, "preloaded_states"
+                ):
+                    _sps_kwargs["preloaded_states"] = _pre_phys_states
+                    _sps_kwargs["preloaded_garments"] = _pre_phys_garments
+                if _ps_room_meta_json is not None and _callable_accepts_kwarg(
+                    db.snapshot_session_physical_state_for_turn, "preloaded_room_meta_json"
+                ):
+                    _sps_kwargs["preloaded_room_meta_json"] = _ps_room_meta_json
+            db.snapshot_session_physical_state_for_turn(session_id, target_turn, **_sps_kwargs)
+            db.snapshot_session_social_state_for_turn(session_id, target_turn)
+            db.snapshot_session_shops_for_turn(session_id, target_turn)
+            from mechanics.magic.pacts.catalog import is_entity_contracts_scenario as _is_ec_scen_post
+            if (
+                _is_ec_scen_post(str((f_sess or session).get("scenario") or ""))
+                or _pre_contracts
+                or _pre_grudges
+                or _sandbox_exit_restored
+            ):
+                _scs_kwargs: Dict[str, Any] = {"overwrite": True}
+                if not _sandbox_exit_restored and _callable_accepts_kwarg(
+                    db.save_contract_turn_snapshot, "preloaded_contracts"
+                ):
+                    _scs_kwargs["preloaded_contracts"] = _pre_contracts
+                    _scs_kwargs["preloaded_grudges"] = _pre_grudges
+                db.save_contract_turn_snapshot(session_id, target_turn, **_scs_kwargs)
+        except Exception as _ps_post_err:
+            log.warning("Post-turn physical/social snapshot failed (non-fatal): %s", _ps_post_err)
 
         _pending_birthday_gifts = (
             outcome.pop("_pending_birthday_gifts", None)
@@ -2992,6 +3212,7 @@ async def _resolve_action_inner(
             **({"story_feed_banners": list(outcome["_story_feed_banners"])} if isinstance(outcome.get("_story_feed_banners"), list) and outcome["_story_feed_banners"] else {}),
             **({"is_combat_sim": True} if _is_sim_turn_res else {}),
             **({"is_desire_room": True} if _is_des_turn_res else {}),
+            **({"is_desire_room_exit": True} if _is_des_exit_res else {}),
         }
         raw_bd = action.get("check_breakdown")
         if isinstance(raw_bd, dict):
@@ -3011,8 +3232,10 @@ async def _resolve_action_inner(
             history_entry["combat_log"] = combat_log
         combat_report = outcome.get("combat_report") if isinstance(outcome.get("combat_report"), dict) else None
         if combat_report is not None:
+            if _is_sim_turn_res and not _is_sim_exit_res:
+                combat_report["is_combat_sim"] = True
             _rep_outcome = str(combat_report.get("outcome") or "").strip()
-            if _rep_outcome and _rep_outcome != "ongoing" and not outcome.get("_combat_ended_event_persisted"):
+            if _rep_outcome and _rep_outcome != "ongoing" and not _is_sim_turn_res and not outcome.get("_combat_ended_event_persisted"):
                 try:
                     from mechanics.combat.bridge import emit_combat_event
                     from mechanics.narrative.scene.events import CombatEndedEvent
@@ -3284,6 +3507,7 @@ async def _resolve_action_inner(
             "dialogue_partners": outcome.get("dialogue_partners", []),
             "cast_state": outcome.get("_staged_cast_state") or (f_sess or {}).get("cast_state"),
             "intimate_update": outcome.get("intimate_update"),
+            "combat_report": copy.deepcopy(combat_report) if isinstance(combat_report, dict) else None,
             "_physical_state": outcome.get("_physical_state"),
             "_refractory_recovered_notice": outcome.get("_refractory_recovered_notice"),
             "event_pity_counter": float((f_sess or {}).get("event_pity_counter") or 0.0),
@@ -4070,9 +4294,11 @@ async def retry_narration(
     from game_engine.turn.narration import run_narration_pass
 
     # Narration pass (cast_events on retry output are strictly ignored per D13)
-    new_outcome = await run_narration_pass(session, snapshot, attempt=attempt, stream_callback=stream_callback)
+    with llm_client.bind_llm_session(session_id):
+        new_outcome = await run_narration_pass(session, snapshot, attempt=attempt, stream_callback=stream_callback)
     if isinstance(snapshot, dict):
         snapshot.pop("anatomy_correction_directive", None)
+        snapshot.pop("stationary_location_correction_directive", None)
     if isinstance(new_outcome, dict):
         new_outcome.pop("cast_events", None)
 
@@ -4303,6 +4529,7 @@ async def retry_narration(
     )
 
     action = snapshot.get("actions", [{}])[0]
+    _retry_applied = snapshot.get("applied") if isinstance(snapshot.get("applied"), dict) else {}
     return TurnResponse(
         success=True,
         session=saved_retry_session,
@@ -4318,8 +4545,16 @@ async def retry_narration(
         cleaned_choices=cleaned_choices,
         season_arrival_toast=None,
         combat_report=(
-            saved_retry_session.get("latest_combat_report")
-            if isinstance(saved_retry_session, dict) and isinstance(saved_retry_session.get("latest_combat_report"), dict)
-            else None
+            _retry_applied["combat_report"]
+            if "combat_report" in _retry_applied and isinstance(_retry_applied["combat_report"], dict)
+            else (
+                None
+                if "combat_report" in _retry_applied
+                else (
+                    saved_retry_session.get("latest_combat_report")
+                    if isinstance(saved_retry_session, dict) and isinstance(saved_retry_session.get("latest_combat_report"), dict)
+                    else None
+                )
+            )
         ),
     )

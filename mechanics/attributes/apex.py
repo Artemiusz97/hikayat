@@ -833,8 +833,8 @@ def evaluate_attribute_passives(
     """Evaluate active `4/7/10` breakpoints and player-only Tier-11 Apex passives.
 
     Scoping:
-    - `player`: `4/7/10` from `effective_stats` AND `11` Apex strictly from `base_stats`.
-    - `companion`: `4/7/10` from `effective_stats`, `apex_stat = None`.
+    - `player`: `4/7/10` AND `11` Apex evaluate strictly from `base_stats`.
+    - `companion`: `4/7/10` evaluate strictly from `base_stats`, `apex_stat = None`.
     - `enemy` (or any other role): empty breakpoints, `apex_stat = None`, zeroed mods.
     """
     role_norm = str(actor_role or "player").strip().lower()
@@ -854,13 +854,18 @@ def evaluate_attribute_passives(
         }
 
     eff_map = _extract_stat_map(effective_stats, prefer_key="effective")
+    base_map = (
+        _extract_stat_map(base_stats, prefer_key="base")
+        if base_stats is not None
+        else _extract_stat_map(effective_stats, prefer_key="base")
+    )
     apex_stat: str | None = resolve_apex_stat(base_stats) if role_norm == "player" else None
 
     active_breakpoints: list[dict[str, Any]] = []
     for stat in CORE_ATTRIBUTES:
-        eff_val = eff_map[stat]
+        bp_val = base_map[stat]
         for tier in (4, 7, 10):
-            if eff_val >= tier:
+            if bp_val >= tier:
                 active_breakpoints.append(BREAKPOINT_SPECS[stat][tier])
         if apex_stat == stat:
             active_breakpoints.append(BREAKPOINT_SPECS[stat][APEX_STAT_VALUE])
@@ -951,7 +956,7 @@ def _compute_step_deltas(
     )
     after_passives = evaluate_attribute_passives(
         next_eff,
-        next_base if is_apex_step else base_map,
+        next_base,
         actor_role=role_tier,
         is_non_combat=is_non_combat,
     )
@@ -990,7 +995,6 @@ def compute_allocation_preview(
     preview: dict[str, dict[str, Any]] = {}
     for stat in CORE_ATTRIBUTES:
         cur_base = base_map[stat]
-        cur_eff = eff_map[stat]
 
         if cur_base >= APEX_STAT_VALUE:
             preview[stat] = {
@@ -1023,11 +1027,11 @@ def compute_allocation_preview(
             else:
                 eligible, blocked_reason = True, None
 
-        next_eff = cur_eff + 1
+        next_base = cur_base + 1
         if is_apex_step and role_norm == "player":
             unlocks_bp: dict[str, Any] | None = BREAKPOINT_SPECS[stat][APEX_STAT_VALUE]
-        elif not is_apex_step and next_eff in (4, 7, 10) and role_norm in ("player", "companion"):
-            unlocks_bp = BREAKPOINT_SPECS[stat][next_eff]
+        elif not is_apex_step and next_base in (4, 7, 10) and role_norm in ("player", "companion"):
+            unlocks_bp = BREAKPOINT_SPECS[stat][next_base]
         else:
             unlocks_bp = None
 

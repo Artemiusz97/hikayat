@@ -4,33 +4,23 @@ import EncyclopediaSubTab from './EncyclopediaSubTab';
 const CodexLoreTab = ({
   subTab,
   worldPulse,
+  worldScars = [],
   filteredLore,
   searchQuery,
   busyRumorId,
   onTrackRumor,
+  onOpenWorldMap = null,
   isStreaming = false,
   processingTurn = false,
   session,
   encyclopedia,
-  archiveMode = undefined,
-  onChangeArchiveMode = null,
-  bestiary = null,
-  includeAllGenres = undefined,
-  onToggleIncludeAllGenres = null,
-  onOpenHostileFactions = null,
 }) => {
   if (subTab === 'encyclopedia') {
     return (
       <EncyclopediaSubTab
         encyclopedia={encyclopedia}
         searchQuery={searchQuery}
-        archiveMode={archiveMode}
-        onChangeArchiveMode={onChangeArchiveMode}
         scenario={session?.scenario || 'anomalous_incursions'}
-        bestiary={bestiary}
-        includeAllGenres={includeAllGenres}
-        onToggleIncludeAllGenres={onToggleIncludeAllGenres}
-        onOpenHostileFactions={onOpenHostileFactions}
       />
     );
   }
@@ -38,10 +28,12 @@ const CodexLoreTab = ({
   return (
     <WorldPulseLoreSubTab
       worldPulse={worldPulse || session?.world_pulse}
+      worldScars={worldScars}
       filteredLore={filteredLore}
       searchQuery={searchQuery}
       busyRumorId={busyRumorId}
       onTrackRumor={onTrackRumor}
+      onOpenWorldMap={onOpenWorldMap}
       isStreaming={isStreaming}
       processingTurn={processingTurn}
       session={session}

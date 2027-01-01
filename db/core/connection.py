@@ -37,11 +37,14 @@ _SAFE_SINGLE_TABLE_DELETE: frozenset[str] = frozenset({
     "actor_physical_turn_snapshots",
     "social_turn_snapshots",
     "session_contract_turn_snapshots",
+    "session_shop_turn_snapshots",
+    "phone_notification_acks",
     "quest_waypoints",
     "actor_physical_states",
     "actor_garments",
     "contact_dossier_discoveries",
     "social_topic_states",
+    "inventory",
 })
 _NON_WRITE_PREFIXES: tuple[str, ...] = (
     "SELECT",
@@ -625,10 +628,31 @@ def savepoint(conn: sqlite3.Connection, name: str = "sp_nested", *, rollback_alw
     clean_name = _SP_SAFE_NAME_RE.sub("_", str(name or "sp_nested")).strip("_") or "sp_nested"
     if clean_name[0].isdigit():
         clean_name = f"sp_{clean_name}"
-    pending = _uow_added_table_groups_var.get() if (conn is _uow_conn_var.get() and _is_uow_scope_live()) else None
+    is_live_uow = conn is _uow_conn_var.get() and _is_uow_scope_live()
+    pending = _uow_added_table_groups_var.get() if is_live_uow else None
     pending_before = set(pending) if pending is not None else None
     sp_before_changes = conn.total_changes
     sp_before_schema = _read_schema_version(conn) if rollback_always else None
+    sp_cache_ref = (
+        _uow_read_cache_var.get()
+        if (rollback_always and is_live_uow and _uow_explicit_var.get())
+        else None
+    )
+    sp_can_selective = bool(
+        rollback_always
+        and is_live_uow
+        and sp_cache_ref is not None
+        and isinstance(conn, _TrackedConnection)
+    )
+    sp_before_global_dirty = conn._global_dirty_epoch if sp_can_selective else 0
+    sp_before_table_epochs = dict(conn._table_write_epochs) if sp_can_selective else {}
+    sp_before_cache_epoch = _uow_cache_epoch_var.get() if sp_can_selective else 0
+    sp_before_global_write = _GLOBAL_WRITE_EPOCH if sp_can_selective else 0
+    sp_before_valid_cache: dict[Any, Any] = {}
+    if sp_can_selective and sp_cache_ref:
+        for _ck, _ce in sp_cache_ref.items():
+            if isinstance(_ce, tuple) and len(_ce) == 2 and _ce[0] == _entry_stamp(conn, _ck):
+                sp_before_valid_cache[_ck] = _ce[1]
     conn.execute(f"SAVEPOINT {clean_name}")
     rb_depth_token = None
     try:
@@ -641,12 +665,47 @@ def savepoint(conn: sqlite3.Connection, name: str = "sp_nested", *, rollback_alw
             pending_changed = pending is not None and pending_before is not None and pending != pending_before
             if pending is not None and pending_before is not None:
                 pending.intersection_update(pending_before)
+            schema_changed = sp_before_schema is not None and _read_schema_version(conn) != sp_before_schema
             if (conn is _uow_conn_var.get() and _is_uow_scope_live()) and (
                 conn.total_changes != sp_before_changes
                 or pending_changed
-                or (sp_before_schema is not None and _read_schema_version(conn) != sp_before_schema)
+                or schema_changed
             ):
-                invalidate_uow_cache()
+                cur_cache = _uow_read_cache_var.get()
+                if (
+                    sp_can_selective
+                    and cur_cache is sp_cache_ref
+                    and not pending_changed
+                    and not schema_changed
+                    and conn._global_dirty_epoch == sp_before_global_dirty
+                    and _uow_cache_epoch_var.get() == sp_before_cache_epoch
+                    and _GLOBAL_WRITE_EPOCH == sp_before_global_write
+                ):
+                    dirty_tbls = [
+                        tbl
+                        for tbl, ep in conn._table_write_epochs.items()
+                        if ep != sp_before_table_epochs.get(tbl, 0)
+                    ]
+                    for tbl in dirty_tbls:
+                        conn._table_write_epochs[tbl] = conn._table_write_epochs.get(tbl, 0) + 1
+                    stale_keys = [
+                        k
+                        for k, entry in list(cur_cache.items())
+                        if not (
+                            isinstance(entry, tuple)
+                            and len(entry) == 2
+                            and isinstance(k, tuple)
+                            and k
+                            and k[0] in _CACHE_KEY_TABLES
+                            and entry[0] == _entry_stamp(conn, k)
+                        )
+                    ]
+                    for k in stale_keys:
+                        cur_cache.pop(k, None)
+                    for k, val in sp_before_valid_cache.items():
+                        cur_cache[k] = (_entry_stamp(conn, k), val)
+                else:
+                    invalidate_uow_cache()
         else:
             conn.execute(f"RELEASE SAVEPOINT {clean_name}")
     except BaseException:

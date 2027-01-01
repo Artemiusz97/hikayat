@@ -558,7 +558,7 @@
                     {
                       "id": "sub_hosp_isolation_cell_1309",
                       "name": "Lead-Glass Isolation Chamber 1309",
-                      "privacy_level": "restricted",
+                      "privacy_level": "private",
                       "is_discreet": false,
                       "is_enclosed": 1,
                       "access_tier": "restricted",
@@ -571,7 +571,11 @@
                       ],
                       "sensory": "Dead vacuum silence, lead-cold metallic stillness, and the faint static buzz of cameras.",
                       "space_role": "room",
-                      "venue_profile": "none"
+                      "venue_profile": "none",
+                      "is_patron_dwelling": true,
+                      "no_ambient_npcs": true,
+                      "patron_id": "patron_arterial_stitch_nurse",
+                      "is_containment_chamber": true
                     }
                   ],
                   "venue_profile": "none"
@@ -2777,7 +2781,13 @@
                     "Submerged Steel Basket Cradling Blue-Glowing Bones",
                     "Frost-Sheared Turbine Blades Spinning Silent Underwater",
                     "Cracked Boron-Glass Shielding Window"
-                  ]
+                  ],
+                  "is_patron_dwelling": true,
+                  "no_ambient_npcs": true,
+                  "patron_id": "patron_zero_kelvin_sarcophagus",
+                  "is_containment_chamber": false,
+                  "privacy_level": "private",
+                  "venue_profile": "none"
                 }
               ],
               "theme": "Quarantined Meltdown Anomaly Silo 7",
@@ -3928,7 +3938,13 @@
                     "Mildewed Yearbooks With Every Graduate Face Scratched Out",
                     "Dust-Stiff Gymnastics Mats Stained Dark Beneath Vinyl",
                     "Rusted Supply Cabinet Ticking Like a Watch Mainspring"
-                  ]
+                  ],
+                  "is_patron_dwelling": true,
+                  "no_ambient_npcs": true,
+                  "patron_id": "patron_arterial_stitch_nurse",
+                  "is_containment_chamber": false,
+                  "privacy_level": "private",
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_clock_tower_gears",
@@ -3938,7 +3954,13 @@
                     "Intermeshed Tower Cogwheels Chewing Frayed Uniform Ties",
                     "Shattered Pigeon-Dust Loft With Bent Bell Hammer",
                     "Backlit Frosted Clock Face Casting Reverse Shadows"
-                  ]
+                  ],
+                  "is_patron_dwelling": true,
+                  "no_ambient_npcs": true,
+                  "patron_id": "patron_1540_clocktower_fiend",
+                  "is_containment_chamber": false,
+                  "privacy_level": "private",
+                  "venue_profile": "none"
                 }
               ],
               "theme": "Derelict Old School Wing & Clock Tower",
@@ -3970,7 +3992,13 @@
                     "Dry Brass Faucets Dripping Ice-Cold Rust Drops",
                     "Locked Third Washroom Stall Scratching Slowly Inside",
                     "Cracked Porcelain Sink Reflecting an Empty Hall Behind You"
-                  ]
+                  ],
+                  "is_patron_dwelling": true,
+                  "no_ambient_npcs": true,
+                  "patron_id": "patron_13th_step_mirror_double",
+                  "is_containment_chamber": false,
+                  "privacy_level": "private",
+                  "venue_profile": "none"
                 },
                 {
                   "id": "sub_13th_step",
@@ -6688,7 +6716,13 @@
                     "Carved Basalt Serpent Rim Crusted in Calcium Bone-Growth",
                     "Sputtering Black Tallow Candles Floating Without Wax",
                     "Sunken Bone-Graft Pedestal Humming Choral Bass"
-                  ]
+                  ],
+                  "is_patron_dwelling": true,
+                  "no_ambient_npcs": true,
+                  "patron_id": "patron_hollow_choir_worm",
+                  "is_containment_chamber": false,
+                  "privacy_level": "private",
+                  "venue_profile": "none"
                 }
               ],
               "theme": "Ancient Whispering Bone-Ossuary Catacombs Anomaly",
@@ -7024,7 +7058,7 @@
                   "is_hidden": true,
                   "discovered": false,
                   "is_enclosed": 0,
-                  "privacy_level": "semi_private",
+                  "privacy_level": "private",
                   "is_discreet": true,
                   "veil_village_key": "kitsune",
                   "veil_token_item": "Fox-Fire Brass Suzu Bell",
@@ -7035,7 +7069,11 @@
                     "Mirror-Still Starlight Divination Basin"
                   ],
                   "sensory": "Crisp starlight chill humming softly against sacred white shinboku bark.",
-                  "venue_profile": "none"
+                  "venue_profile": "none",
+                  "is_patron_dwelling": true,
+                  "no_ambient_npcs": true,
+                  "patron_id": "folk_patron_kitsune",
+                  "is_containment_chamber": false
                 }
               ],
               "venue_profile": "none"

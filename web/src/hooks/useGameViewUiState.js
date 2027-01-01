@@ -31,9 +31,11 @@ export function useGameViewUiState({
   const restoreDockedPhoneOnZenExitRef = useRef(false);
 
   const [merchantModalOpen, setMerchantModalOpen] = useState(false);
+  const [bountyBoardModalOpen, setBountyBoardModalOpen] = useState(false);
+  const [bountyBoardFactionId, setBountyBoardFactionId] = useState(null);
   const [savesModalOpen, setSavesModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
-  const [settingsInitialTab, setSettingsInitialTab] = useState('preferences');
+  const [settingsInitialTab, setSettingsInitialTab] = useState('gameplay');
   const [timeSkipModalOpen, setTimeSkipModalOpen] = useState(false);
   const [calendarModalOpen, setCalendarModalOpen] = useState(false);
   const [weatherModalOpen, setWeatherModalOpen] = useState(false);
@@ -63,7 +65,7 @@ export function useGameViewUiState({
   const [prefillActionText, setPrefillActionText] = useState('');
   const [prefillActionPulse, setPrefillActionPulse] = useState(0);
 
-  const openSettings = useCallback((tab = 'preferences') => {
+  const openSettings = useCallback((tab = 'gameplay') => {
     setSettingsInitialTab(tab);
     setSettingsModalOpen(true);
   }, []);
@@ -172,6 +174,7 @@ export function useGameViewUiState({
                 String(c.npc_id ?? '').trim().toLowerCase() === needle)
           ));
       if (isDesktop && hud.zenFocus) {
+        restoreDockedPhoneOnZenExitRef.current = false;
         setHudField('zenFocus', false);
       }
       setActiveUtilityTab(isPersonalContact ? 'contacts' : 'codex');
@@ -225,6 +228,7 @@ export function useGameViewUiState({
   const openWorldMap = useCallback(
     (targetLoc) => {
       if (isDesktop && hud.zenFocus) {
+        restoreDockedPhoneOnZenExitRef.current = false;
         setHudField('zenFocus', false);
       }
       setWorldMapTargetLocation(typeof targetLoc === 'string' ? targetLoc : null);
@@ -243,6 +247,7 @@ export function useGameViewUiState({
 
   const handleToggleWorldMapDrawer = useCallback(() => {
     if (isDesktop && hud.zenFocus) {
+      restoreDockedPhoneOnZenExitRef.current = false;
       setHudField('zenFocus', false);
       setWorldMapTargetLocation(null);
       setHudField('leftPanel', 'map');
@@ -255,6 +260,7 @@ export function useGameViewUiState({
   const openUtilityTabFromShortcut = useCallback(
     (tabId, { toggleIfActive = false } = {}) => {
       if (isDesktop && hud.zenFocus) {
+        restoreDockedPhoneOnZenExitRef.current = false;
         setHudField('zenFocus', false);
         setActiveUtilityTab(tabId);
         setMobileSheet(null);
@@ -274,6 +280,7 @@ export function useGameViewUiState({
 
   useEffect(() => {
     if (inCombat && phoneModalOpen) {
+      restoreDockedPhoneOnZenExitRef.current = false;
       setPhoneModalOpen(false);
     }
   }, [inCombat, phoneModalOpen]);
@@ -281,8 +288,9 @@ export function useGameViewUiState({
   const handleToggleZenFocus = useCallback(() => {
     if (!hud.zenFocus) {
       setInspectedSceneNpc(null);
-      if (phoneModalOpen && phonePrefs?.docked) {
-        restoreDockedPhoneOnZenExitRef.current = true;
+      const shouldRestoreDocked = Boolean(phoneModalOpen && phonePrefs?.docked);
+      restoreDockedPhoneOnZenExitRef.current = shouldRestoreDocked;
+      if (shouldRestoreDocked) {
         setPhoneModalOpen(false);
       }
       setHudField('zenFocus', true);
@@ -308,6 +316,7 @@ export function useGameViewUiState({
   const handleOpenPhoneFresh = useCallback(
     (isSmartphoneAvailable) => {
       if (!isSmartphoneAvailable || inCombat) return;
+      restoreDockedPhoneOnZenExitRef.current = false;
       if (isZenDesktop) {
         setPreservePhoneAppOnOpen(false);
         setPhoneActiveApp('home');
@@ -385,11 +394,17 @@ export function useGameViewUiState({
     setPrefillActionText('');
   }, []);
 
+  const openBountyBoard = useCallback((factionId = null) => {
+    setBountyBoardFactionId(factionId || null);
+    setBountyBoardModalOpen(true);
+  }, []);
+
   const isAnyUiModalOpen = Boolean(
     historyModalOpen ||
       worldMapExpandedOpen ||
       isPhoneOverlayOpen ||
       merchantModalOpen ||
+      bountyBoardModalOpen ||
       savesModalOpen ||
       settingsModalOpen ||
       examineModalOpen ||
@@ -430,6 +445,11 @@ export function useGameViewUiState({
     setPreservePhoneAppOnOpen,
     merchantModalOpen,
     setMerchantModalOpen,
+    bountyBoardModalOpen,
+    setBountyBoardModalOpen,
+    bountyBoardFactionId,
+    setBountyBoardFactionId,
+    openBountyBoard,
     savesModalOpen,
     setSavesModalOpen,
     settingsModalOpen,

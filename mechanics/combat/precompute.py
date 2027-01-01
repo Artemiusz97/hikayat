@@ -498,10 +498,14 @@ def _hydrate_friendly_allies(
                     p_comp["max_hp"] = prof["max_hp"]
                 if p_comp.get("hp") is None:
                     p_comp["hp"] = p_comp["max_hp"]
-                if p_comp.get("max_mp") is None:
-                    p_comp["max_mp"] = prof["max_mp"]
-                if p_comp.get("mp") is None:
-                    p_comp["mp"] = prof["mp"]
+                if prof["anomalous_npc_tag"] == "civilian":
+                    p_comp["max_mp"] = 0
+                    p_comp["mp"] = 0
+                else:
+                    if p_comp.get("max_mp") is None:
+                        p_comp["max_mp"] = prof["max_mp"]
+                    if p_comp.get("mp") is None:
+                        p_comp["mp"] = prof["mp"]
         else:
             if not p_comp.get("stats") or not isinstance(p_comp.get("stats"), dict):
                 p_comp["stats"] = build_companion_stat_sheet(p_comp.get("level") or 1, p_comp.get("archetype") or "Companion")
@@ -563,12 +567,13 @@ def _hydrate_friendly_allies(
                 seen_ally_names.add(n_nm.lower())
             elif prof_n["anomalous_npc_tag"] == TAG_CIVILIAN:
                 if npc.get("hp") is not None or is_civilian_forced_to_fight_as_ally(npc, session):
-                    npc["max_hp"] = 100
-                    npc["hp"] = 100 if npc.get("hp") is None else min(100, int(npc["hp"]))
+                    eff_max_hp = int(prof_n["max_hp"])
+                    npc["max_hp"] = eff_max_hp
+                    npc["hp"] = int(prof_n["hp"]) if npc.get("hp") is None else min(eff_max_hp, int(npc["hp"]))
                     npc["mp"] = 0
                     npc["max_mp"] = 0
                     if npc.get("level") is None:
-                        npc["level"] = 1
+                        npc["level"] = int(prof_n.get("level") or 1)
                     npc["innate_abilities"] = []
                     npc["stats"] = npc.get("stats") or prof_n["stats"]
                     npc["weapon_profile"] = npc.get("weapon_profile") or prof_n["weapon_profile"]
@@ -1306,9 +1311,9 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         if id(wp_char) in in_round_snaps:
             e_hp, e_thp, e_mp = in_round_snaps[id(wp_char)]
         else:
-            e_hp = max(0, int(wp_char.get("hp") if wp_char.get("hp") is not None else 0))
+            e_hp = max(0, int(wp_char.get("hp") if wp_char.get("hp") is not None else s_hp))
             e_thp = max(0, int(wp_char.get("temp_hp") or 0))
-            e_mp = max(0, int(wp_char.get("mp") if wp_char.get("mp") is not None else 0))
+            e_mp = max(0, int(wp_char.get("mp") if wp_char.get("mp") is not None else s_mp))
         heal_amt = max(0, int(player_heal_by_name.get(wp_name, 0) or 0))
         dmg_amt = max(0, int(player_damage_by_name.get(wp_name, 0) or 0))
         thp_diff = e_thp - s_thp
@@ -1833,7 +1838,9 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         round_log=round_log_rows,
     )
     combat_report = scenario_adapter.enrich_combat_report(combat_ctx_obj, combat_report)
-    if combat_over:
+    if in_sim_room and isinstance(combat_report, dict):
+        combat_report["is_combat_sim"] = True
+    if combat_over and not in_sim_room:
         scenario_adapter.on_combat_end(combat_ctx_obj, combat_report)
         from mechanics.narrative.scene.events import CombatEndedEvent
         party_uids_ev = [
@@ -1903,16 +1910,16 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
     if slain_civilians:
         slain_desc = ", ".join(f"{sc['name']} (slain by {sc['killer']})" for sc in slain_civilians)
         directive_lines.append(
-            f"- Civilian Permadeath: {slain_desc} lacked any mana barrier and died permanently in the anomalous assault. "
+            f"- Unawakened Permadeath: {slain_desc} lacked any mana barrier and died permanently in the anomalous assault. "
             f"Narrate their fatal death with grim urban-horror gravity (zero raw HP digits)."
         )
 
     for wp_char, l_cid, _s_hp, _s_thp, _s_mp in working_start_snapshots:
         if l_cid not in vitals_ledger:
             continue
-        f_hp = max(0, int(wp_char.get("hp") if wp_char.get("hp") is not None else 0))
+        f_hp = max(0, int(wp_char.get("hp") if wp_char.get("hp") is not None else _s_hp))
         f_thp = max(0, int(wp_char.get("temp_hp") or 0))
-        f_mp = max(0, int(wp_char.get("mp") if wp_char.get("mp") is not None else 0))
+        f_mp = max(0, int(wp_char.get("mp") if wp_char.get("mp") is not None else _s_mp))
         cur_f = vitals_ledger[l_cid]
         if cur_f["end_hp"] != f_hp or cur_f["end_mp"] != f_mp or cur_f["end_temp_hp"] != f_thp:
             corr_thp = 0

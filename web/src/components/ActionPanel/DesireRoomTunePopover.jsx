@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, Sparkles, UserPlus, X } from 'lucide-react';
+import { ChevronDown, Search, Sparkles, UserPlus, X } from 'lucide-react';
 import { apiCall } from '../../api/client';
 import { useEscapeLayer } from '../../hooks/useEscapeLayer';
 
@@ -54,6 +54,21 @@ const TURN_OFF_OPTIONS = [
   { value: 'none', key: 'desire_room.turn_offs_none' },
   { value: 'strict_discretion', key: 'desire_room.turn_offs_strict_discretion' },
 ];
+
+const QUICK_PREF_OPTIONS = [
+  { id: 'self_pleasure', key: 'desire_room.pref_self_pleasure', fallback: 'Self-Pleasure' },
+  { id: 'giving_oral', key: 'desire_room.pref_giving_oral', fallback: 'Giving Oral' },
+  { id: 'receiving_oral', key: 'desire_room.pref_receiving_oral', fallback: 'Receiving Oral' },
+  { id: 'receiving_anal', key: 'desire_room.pref_receiving_anal', fallback: 'Receiving Anal' },
+  { id: 'kink_mutual_voyeurism', key: 'desire_room.pref_voyeurism', fallback: 'Voyeurism' },
+  { id: 'kink_praise', key: 'desire_room.pref_praise', fallback: 'Praise' },
+];
+
+const NEXT_PREF_STATE = {
+  neutral: 'like',
+  like: 'dislike',
+  dislike: 'neutral',
+};
 
 export default function DesireRoomTunePopover({
   isOpen,
@@ -375,6 +390,45 @@ export default function DesireRoomTunePopover({
               </select>
             </div>
           </div>
+
+          <div className="mt-2.5 pt-2 border-t border-rose-400/20 space-y-1.5">
+            <span className="block text-[11px] font-medium text-rose-200">
+              {t('desire_room.quick_prefs_label', 'Quick Preferences')}
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {QUICK_PREF_OPTIONS.map((pref) => {
+                const curState = String(activePartner.preference_states?.[pref.id] || 'neutral').toLowerCase();
+                const nextState = NEXT_PREF_STATE[curState] || 'like';
+                const label = t(pref.key, pref.fallback);
+                const stateLabel =
+                  curState === 'like'
+                    ? t('desire_room.pref_state_like', 'Like')
+                    : curState === 'dislike'
+                      ? t('desire_room.pref_state_dislike', 'Dislike')
+                      : t('desire_room.pref_state_neutral', 'Neutral');
+                const cls =
+                  curState === 'like'
+                    ? 'border-emerald-400/55 bg-emerald-950/55 text-emerald-200 hover:bg-emerald-900/55'
+                    : curState === 'dislike'
+                      ? 'border-rose-400/55 bg-rose-950/60 text-rose-200 hover:bg-rose-900/55'
+                      : 'border-slate-500/40 bg-white/5 text-gray-200 hover:bg-white/10';
+                const prefix = curState === 'like' ? '+ ' : curState === 'dislike' ? '− ' : '';
+                return (
+                  <button
+                    key={pref.id}
+                    type="button"
+                    data-testid={`desire-pref-${pref.id}`}
+                    aria-label={`${label}: ${stateLabel}`}
+                    disabled={busy || disabled}
+                    onClick={() => applyPatch({ preference_overrides: { [pref.id]: nextState } })}
+                    className={`rounded-full border px-2 py-0.5 text-[11px] font-medium leading-snug transition-colors disabled:opacity-50 ${cls}`}
+                  >
+                    {prefix}{label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </>
       )}
 
@@ -401,13 +455,20 @@ export default function DesireRoomTunePopover({
                 <p className="text-[11px] text-rose-200/80">{t('desire_room.summon_loading')}</p>
               ) : (
                 <>
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder={t('desire_room.summon_search_placeholder')}
-                    className="w-full rounded-md border border-rose-400/30 bg-black/35 px-2.5 py-1 text-xs text-rose-100 placeholder:text-rose-200/50 focus:border-amber-400/70 focus:outline-none"
-                  />
+                  <div className="relative">
+                    <Search
+                      size={13}
+                      className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
+                      aria-hidden="true"
+                    />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder={t('desire_room.summon_search_placeholder')}
+                      className="hk-search-input"
+                    />
+                  </div>
                   <div className="flex flex-wrap gap-1.5">
                     {filteredContacts.map((contact) => (
                       <button

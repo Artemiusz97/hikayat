@@ -671,14 +671,18 @@ const SavesModal = ({
 
         <div className="flex items-center gap-2 flex-1 min-w-[200px] justify-end">
           <div className="relative flex-1 max-w-[220px]">
-            <Search size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+            <Search
+              size={13}
+              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none"
+              aria-hidden="true"
+            />
             <input
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t('saves.search_placeholder', 'Search checkpoints, quests, locations...')}
               aria-label={t('saves.search_placeholder', 'Search checkpoints, quests, locations...')}
-              className="w-full bg-fantasy-dark/70 border border-fantasy-border/50 rounded-lg pl-7 pr-2.5 py-1 text-[11px] text-gray-200 focus:outline-none focus:border-fantasy-accent"
+              className="hk-search-input"
             />
           </div>
           <label className="inline-flex items-center gap-1.5 text-[11px] text-gray-300 cursor-pointer select-none shrink-0">
