@@ -1338,11 +1338,13 @@ async def _resolve_action_inner(
                 sess_local["active_realm_id"] = _post_pre_realm_id_local
 
             try:
-                _sct_kw: Dict[str, Any] = {}
-                if _callable_accepts_kwarg(db.save_contract_turn_snapshot, "preloaded_contracts"):
-                    _sct_kw["preloaded_contracts"] = _pre_c
-                    _sct_kw["preloaded_grudges"] = _pre_g
-                db.save_contract_turn_snapshot(session_id, pt_count_local, **_sct_kw)
+                from mechanics.magic.pacts.catalog import is_entity_contracts_scenario as _is_ec_scen_pre
+                if _is_ec_scen_pre(str(sess_local.get("scenario") or "")) or _pre_c or _pre_g:
+                    _sct_kw: Dict[str, Any] = {}
+                    if _callable_accepts_kwarg(db.save_contract_turn_snapshot, "preloaded_contracts"):
+                        _sct_kw["preloaded_contracts"] = _pre_c
+                        _sct_kw["preloaded_grudges"] = _pre_g
+                    db.save_contract_turn_snapshot(session_id, pt_count_local, **_sct_kw)
 
                 _spt_kw: Dict[str, Any] = {}
                 if _callable_accepts_kwarg(db.snapshot_session_physical_state_for_turn, "preloaded_states"):
@@ -3027,13 +3029,20 @@ async def _resolve_action_inner(
             db.snapshot_session_physical_state_for_turn(session_id, target_turn, **_sps_kwargs)
             db.snapshot_session_social_state_for_turn(session_id, target_turn)
             db.snapshot_session_shops_for_turn(session_id, target_turn)
-            _scs_kwargs: Dict[str, Any] = {"overwrite": True}
-            if not _sandbox_exit_restored and _callable_accepts_kwarg(
-                db.save_contract_turn_snapshot, "preloaded_contracts"
+            from mechanics.magic.pacts.catalog import is_entity_contracts_scenario as _is_ec_scen_post
+            if (
+                _is_ec_scen_post(str((f_sess or session).get("scenario") or ""))
+                or _pre_contracts
+                or _pre_grudges
+                or _sandbox_exit_restored
             ):
-                _scs_kwargs["preloaded_contracts"] = _pre_contracts
-                _scs_kwargs["preloaded_grudges"] = _pre_grudges
-            db.save_contract_turn_snapshot(session_id, target_turn, **_scs_kwargs)
+                _scs_kwargs: Dict[str, Any] = {"overwrite": True}
+                if not _sandbox_exit_restored and _callable_accepts_kwarg(
+                    db.save_contract_turn_snapshot, "preloaded_contracts"
+                ):
+                    _scs_kwargs["preloaded_contracts"] = _pre_contracts
+                    _scs_kwargs["preloaded_grudges"] = _pre_grudges
+                db.save_contract_turn_snapshot(session_id, target_turn, **_scs_kwargs)
         except Exception as _ps_post_err:
             log.warning("Post-turn physical/social snapshot failed (non-fatal): %s", _ps_post_err)
 

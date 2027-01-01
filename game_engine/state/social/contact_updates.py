@@ -154,6 +154,7 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
             if isinstance(ru, dict)
         }
 
+        _deferred_roster_writes: list[tuple[str, Any]] = []
         for npc in all_scene_npcs:
             n_name = game_engine._get_npc_name(npc)
             if not n_name or n_name.lower() == "none" or n_name.lower() in enemy_names or n_name.lower() in party_names:
@@ -519,7 +520,7 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
             if wr_entry and session_id and not _wr_promoted_sc:
                 _wr_key_end = wr_entry.get("npc_id") or n_name
                 if ctx.deferred_tail_writes is not None:
-                    ctx.deferred_tail_writes.append((
+                    _deferred_roster_writes.append((
                         "callable",
                         lambda _sid=session_id, _wk=_wr_key_end, _sl=_sc_slot, _tn=_sc_turn_num: db.record_world_roster_interaction(
                             _sid,
@@ -539,6 +540,9 @@ def track_scene_npcs_and_fallback_affinity(ctx: _SocialPostTurnContext) -> None:
                         met_in_person=True,
                         turn_number=_sc_turn_num,
                     )
+
+        if _deferred_roster_writes and ctx.deferred_tail_writes is not None:
+            ctx.deferred_tail_writes.extend(_deferred_roster_writes)
 
         # Deterministic Social Check & Dialogue Partner Affinity Fallback:
 

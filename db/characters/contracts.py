@@ -1429,7 +1429,7 @@ def save_contract_turn_snapshot(
 
     def _run(c: sqlite3.Connection) -> None:
         _ensure_contracts_v52_tables(c)
-        if not overwrite:
+        if not overwrite and (preloaded_contracts is None or preloaded_grudges is None):
             existing = c.execute(
                 "SELECT 1 FROM session_contract_turn_snapshots WHERE session_id = ? AND turn_number = ? LIMIT 1",
                 (sid, t_num),
@@ -1449,12 +1449,6 @@ def save_contract_turn_snapshot(
         c_json = json.dumps(contracts, default=str)
         g_json = json.dumps(grudges, default=str)
         if overwrite:
-            ex_row = c.execute(
-                "SELECT contracts_json, grudges_json FROM session_contract_turn_snapshots WHERE session_id = ? AND turn_number = ? LIMIT 1",
-                (sid, t_num),
-            ).fetchone()
-            if ex_row is not None and ex_row["contracts_json"] == c_json and ex_row["grudges_json"] == g_json:
-                return
             c.execute(
                 """INSERT INTO session_contract_turn_snapshots (
                        session_id, turn_number, contracts_json, grudges_json, created_at
@@ -1462,7 +1456,9 @@ def save_contract_turn_snapshot(
                    ON CONFLICT(session_id, turn_number) DO UPDATE SET
                        contracts_json = excluded.contracts_json,
                        grudges_json = excluded.grudges_json,
-                       created_at = excluded.created_at""",
+                       created_at = excluded.created_at
+                   WHERE session_contract_turn_snapshots.contracts_json IS NOT excluded.contracts_json
+                      OR session_contract_turn_snapshots.grudges_json IS NOT excluded.grudges_json""",
                 (sid, t_num, c_json, g_json, now),
             )
         else:

@@ -43,8 +43,20 @@ def add_session_clue(
         nonlocal turn_created
         if turn_created is None:
             try:
-                s_row = c.execute("SELECT * FROM sessions WHERE id=?", (session_id,)).fetchone()
-                turn_created = int(db.infer_session_turn(dict(s_row))) if s_row else 1
+                hit_sm, cached_sm = uow_cache_get(("session_meta", int(session_id), False), conn=c)
+                if (
+                    hit_sm
+                    and isinstance(cached_sm, dict)
+                    and isinstance(cached_sm.get("turn_count"), int)
+                    and cached_sm["turn_count"] > 0
+                ):
+                    turn_created = int(cached_sm["turn_count"])
+                else:
+                    s_row = c.execute(
+                        "SELECT turn_count, history_json FROM sessions WHERE id=?",
+                        (session_id,),
+                    ).fetchone()
+                    turn_created = int(db.infer_session_turn(dict(s_row))) if s_row else 1
             except Exception:
                 turn_created = 1
 
@@ -85,59 +97,60 @@ def add_session_clue(
         new_id = cur.lastrowid
 
         # D12 Smart Tiered 20-Clue Caseboard Cap
-        try:
-            all_rows = c.execute(
-                "SELECT * FROM session_clues WHERE session_id=? ORDER BY created_at ASC, id ASC",
-                (session_id,),
-            ).fetchall()
-            consumed_by_parent: set[int] = set()
-            for r in all_rows:
-                try:
-                    for pid in json.loads(r["deduction_parents_json"] or "[]") or []:
-                        consumed_by_parent.add(int(pid))
-                except Exception:
-                    pass
-
-            active_unconsumed = []
-            for r in all_rows:
-                rd = dict(r)
-                if rd.get("category") == "deduction":
-                    continue
-                if bool(rd.get("is_consumed")) or rd["id"] in consumed_by_parent:
-                    continue
-                active_unconsumed.append(rd)
-
-            if len(active_unconsumed) > 20:
-                sq_rows = c.execute(
-                    "SELECT quest_id FROM quests WHERE session_id=? AND status='Active' AND is_story_quest=1",
+        if len(rows) >= 20:
+            try:
+                all_rows = c.execute(
+                    "SELECT * FROM session_clues WHERE session_id=? ORDER BY created_at ASC, id ASC",
                     (session_id,),
                 ).fetchall()
-                active_sq_ids = {str(sr["quest_id"]) for sr in sq_rows if sr["quest_id"]}
-                cur_ch_val = int(chapter or 1)
-                evictable = [
-                    rd
-                    for rd in active_unconsumed
-                    if rd["id"] != new_id
-                    and rd.get("category") != "deduction"
-                    and str(rd.get("quest_id") or "") not in active_sq_ids
-                ]
-                evictable.sort(
-                    key=lambda rd: (
-                        0
-                        if int(rd.get("chapter") or 1) < cur_ch_val
-                        else (1 if not rd.get("quest_id") else 2),
-                        float(rd.get("created_at") or 0.0),
-                        int(rd["id"]),
+                consumed_by_parent: set[int] = set()
+                for r in all_rows:
+                    try:
+                        for pid in json.loads(r["deduction_parents_json"] or "[]") or []:
+                            consumed_by_parent.add(int(pid))
+                    except Exception:
+                        pass
+
+                active_unconsumed = []
+                for r in all_rows:
+                    rd = dict(r)
+                    if rd.get("category") == "deduction":
+                        continue
+                    if bool(rd.get("is_consumed")) or rd["id"] in consumed_by_parent:
+                        continue
+                    active_unconsumed.append(rd)
+
+                if len(active_unconsumed) > 20:
+                    sq_rows = c.execute(
+                        "SELECT quest_id FROM quests WHERE session_id=? AND status='Active' AND is_story_quest=1",
+                        (session_id,),
+                    ).fetchall()
+                    active_sq_ids = {str(sr["quest_id"]) for sr in sq_rows if sr["quest_id"]}
+                    cur_ch_val = int(chapter or 1)
+                    evictable = [
+                        rd
+                        for rd in active_unconsumed
+                        if rd["id"] != new_id
+                        and rd.get("category") != "deduction"
+                        and str(rd.get("quest_id") or "") not in active_sq_ids
+                    ]
+                    evictable.sort(
+                        key=lambda rd: (
+                            0
+                            if int(rd.get("chapter") or 1) < cur_ch_val
+                            else (1 if not rd.get("quest_id") else 2),
+                            float(rd.get("created_at") or 0.0),
+                            int(rd["id"]),
+                        )
                     )
-                )
-                overflow = len(active_unconsumed) - 20
-                for target_rd in evictable[:overflow]:
-                    c.execute(
-                        "UPDATE session_clues SET is_consumed=1, updated_at=? WHERE id=?",
-                        (now, target_rd["id"]),
-                    )
-        except sqlite3.OperationalError:
-            pass
+                    overflow = len(active_unconsumed) - 20
+                    for target_rd in evictable[:overflow]:
+                        c.execute(
+                            "UPDATE session_clues SET is_consumed=1, updated_at=? WHERE id=?",
+                            (now, target_rd["id"]),
+                        )
+            except sqlite3.OperationalError:
+                pass
 
         return new_id
 

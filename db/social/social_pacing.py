@@ -1257,17 +1257,6 @@ def snapshot_session_social_state_for_turn(
         comp_s = json.dumps(comp_rows, default=str)
         daily_s = json.dumps(daily_rows, default=str)
         topic_s = json.dumps(topic_rows, default=str)
-        prev_snap = c.execute(
-            "SELECT composure_json, daily_json, topic_states_json FROM social_turn_snapshots WHERE session_id = ? AND turn_number = ?",
-            (sid, t_num),
-        ).fetchone()
-        if (
-            prev_snap is not None
-            and prev_snap["composure_json"] == comp_s
-            and prev_snap["daily_json"] == daily_s
-            and prev_snap["topic_states_json"] == topic_s
-        ):
-            return
         c.execute(
             """INSERT INTO social_turn_snapshots (
                    session_id, turn_number, composure_json, daily_json, topic_states_json, updated_at
@@ -1276,7 +1265,10 @@ def snapshot_session_social_state_for_turn(
                    composure_json = excluded.composure_json,
                    daily_json = excluded.daily_json,
                    topic_states_json = excluded.topic_states_json,
-                   updated_at = excluded.updated_at""",
+                   updated_at = excluded.updated_at
+               WHERE social_turn_snapshots.composure_json IS NOT excluded.composure_json
+                  OR social_turn_snapshots.daily_json IS NOT excluded.daily_json
+                  OR social_turn_snapshots.topic_states_json IS NOT excluded.topic_states_json""",
             (
                 sid,
                 t_num,

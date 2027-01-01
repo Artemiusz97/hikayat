@@ -330,20 +330,6 @@ def snapshot_session_physical_state_for_turn(
         states_json = json.dumps(states, default=str)
         garments_json = json.dumps(garments, default=str)
         room_meta_json = json.dumps(room_meta, default=str)
-        try:
-            ex_row = c.execute(
-                "SELECT states_json, garments_json, room_meta_json FROM actor_physical_turn_snapshots WHERE session_id = ? AND turn_number = ? LIMIT 1",
-                (sid, t_num),
-            ).fetchone()
-            if (
-                ex_row is not None
-                and ex_row["states_json"] == states_json
-                and ex_row["garments_json"] == garments_json
-                and ex_row["room_meta_json"] == room_meta_json
-            ):
-                return
-        except sqlite3.OperationalError:
-            pass
 
         now = time.time()
         sql = """INSERT INTO actor_physical_turn_snapshots
@@ -353,7 +339,10 @@ def snapshot_session_physical_state_for_turn(
                      states_json = excluded.states_json,
                      garments_json = excluded.garments_json,
                      room_meta_json = excluded.room_meta_json,
-                     updated_at = excluded.updated_at"""
+                     updated_at = excluded.updated_at
+                 WHERE actor_physical_turn_snapshots.states_json IS NOT excluded.states_json
+                    OR actor_physical_turn_snapshots.garments_json IS NOT excluded.garments_json
+                    OR actor_physical_turn_snapshots.room_meta_json IS NOT excluded.room_meta_json"""
         params = (
             sid,
             t_num,
