@@ -1,7 +1,16 @@
 import { useTranslation } from 'react-i18next';
-import { Cake, Calendar, MapPin } from 'lucide-react';
+import {
+  AlertTriangle,
+  Cake,
+  Calendar,
+  GraduationCap,
+  MapPin,
+  Pin,
+  X,
+} from 'lucide-react';
 import { formatCleanLocation } from '../../utils/locationFormat';
 import { formatClockTime } from '../../utils/timeFormat';
+import { normalizePhoneChannelSlug } from './phoneHelpers';
 import {
   formatSeasonDate,
   getCalendarWeekdayLabel,
@@ -19,8 +28,11 @@ const PhonePlannerApp = ({
   plannerItems = [],
   cancellingCommitmentId,
   onCancelPlannerItem,
+  plannerError = null,
+  onClearPlannerError = null,
   onOpenMessages,
   onOpenChatWithContact,
+  dmDirectory = null,
   commsOffline = false,
   clockFormat = '12h',
   t,
@@ -34,48 +46,73 @@ const PhonePlannerApp = ({
     hasHighlight: hasCalendarBanner,
   } = resolveTodayCalendarHighlights(session, { lang: uiLang, t });
 
+  const academicsHud = session?.academics_hud;
+  const showAcademicsRow = Boolean(academicsHud?.is_active);
+  const contractsHud = session?.contracts_hud;
+  const showContractsRow = Boolean(contractsHud?.has_breach || contractsHud?.tithe_due_soon);
+  const todayPins = Array.isArray(session?.calendar?.today_pins)
+    ? session.calendar.today_pins
+    : [];
+  const upcomingPins = Array.isArray(session?.calendar?.upcoming_7d_pins)
+    ? session.calendar.upcoming_7d_pins
+    : [];
+  const hasPins = todayPins.length > 0 || upcomingPins.length > 0;
+
   return (
-    <div className="flex-1 flex flex-col min-h-0 text-neutral-100 overflow-hidden">
-      {/* App Subheader */}
-      <div className="px-4 py-3 bg-neutral-900/90 border-b border-neutral-800 rounded-t-xl flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-gradient-to-tr from-blue-500 to-sky-600 flex items-center justify-center text-white shadow-sm">
-            <Calendar size={16} />
-          </div>
-          <div>
-            <h3 className="text-xs font-bold text-neutral-200 uppercase tracking-wider">
-              {branding.planner_app_name || 'Planner & Agenda'}
-            </h3>
-            <p className="text-[10px] text-neutral-400 font-mono">
-              {session?.calendar?.season && session?.calendar?.day_of_season != null
-                ? `${getCalendarWeekdayLabel(session.calendar, t)} · ${formatSeasonDate(session.calendar, t, { short: true })}`
-                : getCalendarWeekdayLabel(session?.calendar || session?.current_day || 1, t)}{' '}
-              • In-Game Timeline
-            </p>
-          </div>
+    <div className="flex-1 flex flex-col min-h-0 text-gray-100 overflow-hidden space-y-2.5">
+      {/* Unified Flat Header */}
+      <div className="flex items-center justify-between pb-1.5 border-b border-white/10 shrink-0 gap-2">
+        <div className="min-w-0">
+          <h4 className="font-bold text-base text-gray-100 flex items-center gap-1.5">
+            <Calendar size={16} className="text-sky-300 shrink-0" aria-hidden="true" />
+            <span>{branding.planner_app_name || t('phone.apps.planner', 'Planner & Agenda')}</span>
+          </h4>
+          <p className="text-xs text-gray-300 font-mono mt-0.5">
+            {session?.calendar?.season && session?.calendar?.day_of_season != null
+              ? `${getCalendarWeekdayLabel(session.calendar, t)} · ${formatSeasonDate(session.calendar, t, { short: true })}`
+              : getCalendarWeekdayLabel(session?.calendar || session?.current_day || 1, t)}
+          </p>
         </div>
-        <div className="flex items-center gap-1.5">
-          <span className="px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20 text-[10px] font-mono tabular-nums">
-            {plannerItems.length} Active
+        {plannerItems.length > 0 && (
+          <span className="px-2 py-0.5 rounded-full bg-sky-500/20 text-sky-100 border border-sky-400/45 text-[11px] font-mono tabular-nums leading-none shrink-0">
+            {t('phone.planner.active_count', '{{count}} Active', { count: plannerItems.length })}
           </span>
-        </div>
+        )}
       </div>
 
-      {/* Unified Commitments & Rendezvous List */}
-      <div className="flex-1 overflow-y-auto p-3.5 space-y-3">
+      {/* Inline Error Alert */}
+      {plannerError && (
+        <div
+          role="alert"
+          className="px-3 py-2 rounded-xl bg-rose-950/55 border border-rose-500/45 text-rose-100 text-xs flex items-center justify-between gap-2 shrink-0"
+        >
+          <span className="leading-snug">{plannerError}</span>
+          {onClearPlannerError && (
+            <button
+              type="button"
+              onClick={onClearPlannerError}
+              aria-label={t('common.dismiss', 'Dismiss')}
+              className="text-gray-300 hover:text-white cursor-pointer shrink-0"
+            >
+              <X size={13} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Unified Scroll Body */}
+      <div className="flex-1 overflow-y-auto custom-scrollbar pr-0.5 space-y-2.5 min-h-0">
+        {/* Festivals & Birthdays */}
         {hasCalendarBanner && (
           <div
             data-testid="phone-planner-calendar-banner"
-            className="rounded-2xl border border-amber-400/35 bg-amber-500/10 p-3 space-y-2"
+            className="pb-2 border-b border-white/10 space-y-2"
           >
             {todayFestivals.map((ev, idx) => {
               const meta = getFestivalBadgeMeta(ev);
               const FIcon = meta.Icon;
               const title = resolveLocalizedFestivalTitle(ev, uiLang, t);
               const schedFlags = getFestivalScheduleFlags(ev);
-              const hasExtHours = schedFlags.hasExtendedHours;
-              const hasVisitorCampus = schedFlags.hasVisitorCampus;
-              const hasNoClasses = schedFlags.hasNoClasses;
               const extTimeStr =
                 schedFlags.extendedUntilMinute !== null
                   ? formatClockTime(schedFlags.extendedUntilMinute, clockFormat)
@@ -84,25 +121,31 @@ const PhonePlannerApp = ({
               return (
                 <div key={`pcal-${ev.id || idx}`} className="space-y-1">
                   <div className="flex items-center gap-2">
-                    <span className={`w-6 h-6 rounded-lg grid place-items-center shrink-0 ${meta.badgeClass}`}>
+                    <span
+                      className={`w-6 h-6 rounded-lg grid place-items-center shrink-0 ${meta.badgeClass}`}
+                    >
                       <FIcon size={13} className={meta.colorClass} aria-hidden="true" />
                     </span>
-                    <span className="text-xs font-bold text-gray-100 leading-snug">{title}</span>
+                    <span className="text-xs font-semibold text-gray-100 leading-snug">
+                      {title}
+                    </span>
                   </div>
-                  {(hasNoClasses || hasVisitorCampus || hasExtHours) && (
+                  {(schedFlags.hasNoClasses ||
+                    schedFlags.hasVisitorCampus ||
+                    schedFlags.hasExtendedHours) && (
                     <div className="flex flex-wrap items-center gap-1 pl-8">
-                      {hasNoClasses && (
-                        <span className="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-200 border border-sky-400/35 text-[10px] font-medium">
+                      {schedFlags.hasNoClasses && (
+                        <span className="px-2 py-0.5 rounded-full bg-sky-950/60 text-sky-200 border border-sky-400/40 text-[11px] font-medium leading-none">
                           {t('calendar.override_no_classes', 'No School Classes')}
                         </span>
                       )}
-                      {hasVisitorCampus && (
-                        <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-200 border border-amber-400/35 text-[10px] font-medium">
+                      {schedFlags.hasVisitorCampus && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-950/60 text-amber-200 border border-amber-400/40 text-[11px] font-medium leading-none">
                           {t('calendar.override_visitor_campus', 'Campus Open to Visitors')}
                         </span>
                       )}
-                      {hasExtHours && (
-                        <span className="px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-200 border border-indigo-400/35 text-[10px] font-medium">
+                      {schedFlags.hasExtendedHours && (
+                        <span className="px-2 py-0.5 rounded-full bg-indigo-950/60 text-indigo-200 border border-indigo-400/40 text-[11px] font-medium leading-none">
                           {t('calendar.override_open_late', {
                             time: extTimeStr,
                             defaultValue: `Open Until ${extTimeStr}`,
@@ -118,7 +161,7 @@ const PhonePlannerApp = ({
             {todayBirthdays.length > 0 && (
               <div className="flex items-center gap-2 text-xs text-pink-200">
                 <span className="w-6 h-6 rounded-lg grid place-items-center shrink-0 bg-pink-500/20 border border-pink-400/40">
-                  <Cake size={13} className="text-pink-300" aria-hidden="true" />
+                  <Cake size={13} className="text-pink-200" aria-hidden="true" />
                 </span>
                 <span className="leading-snug">
                   <span className="font-semibold">
@@ -131,23 +174,123 @@ const PhonePlannerApp = ({
           </div>
         )}
 
-        {plannerItems.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-52 text-center text-neutral-500 space-y-2">
-            <div className="w-12 h-12 rounded-full bg-neutral-900 border border-neutral-800 flex items-center justify-center text-neutral-600">
-              <Calendar size={22} />
+        {/* Holistic Optional Schedule Rows */}
+        {showAcademicsRow && (
+          <div
+            data-testid="phone-planner-academics"
+            className="hk-phone-row py-2 flex items-center justify-between gap-2 text-xs"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <GraduationCap size={14} className="text-sky-300 shrink-0" aria-hidden="true" />
+              <span className="font-semibold text-gray-100">
+                {academicsHud.is_exam_day
+                  ? t('phone.planner.exam_day', 'Exam Day')
+                  : t('phone.planner.academics_label', 'Academics')}
+              </span>
             </div>
-            <div className="text-xs font-medium text-neutral-400">
+            <span
+              className={`text-[11px] font-mono px-2 py-0.5 rounded-full border leading-none shrink-0 ${
+                academicsHud.is_exam_day
+                  ? 'bg-rose-950/70 text-rose-200 border-rose-400/45'
+                  : 'bg-sky-950/60 text-sky-200 border-sky-400/40'
+              }`}
+            >
+              {academicsHud.player_letter
+                ? t('phone.planner.grade_chip', 'Grade {{grade}}', {
+                    grade: academicsHud.player_letter,
+                  })
+                : t('phone.planner.enrolled_chip', 'Enrolled')}
+            </span>
+          </div>
+        )}
+
+        {showContractsRow && (
+          <div
+            data-testid="phone-planner-tithe"
+            className="hk-phone-row py-2 flex items-center justify-between gap-2 text-xs"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertTriangle
+                size={14}
+                className={contractsHud.has_breach ? 'text-rose-300 shrink-0' : 'text-amber-300 shrink-0'}
+                aria-hidden="true"
+              />
+              <span className="font-semibold text-gray-100">
+                {t('phone.planner.pact_reminder', 'Entity Pact')}
+              </span>
+            </div>
+            <span
+              className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border leading-none shrink-0 ${
+                contractsHud.has_breach
+                  ? 'bg-rose-950/75 text-rose-200 border-rose-400/50'
+                  : 'bg-amber-950/70 text-amber-200 border-amber-400/45'
+              }`}
+            >
+              {contractsHud.has_breach
+                ? t('phone.planner.pact_breach', 'Breach Active')
+                : t('phone.planner.tithe_due', 'Tithe Due')}
+            </span>
+          </div>
+        )}
+
+        {hasPins && (
+          <div
+            data-testid="phone-planner-pins"
+            className="pb-2 border-b border-white/10 space-y-1.5"
+          >
+            <span className="text-[11px] uppercase font-semibold text-gray-300 tracking-wider flex items-center gap-1">
+              <Pin size={12} className="text-sky-300" aria-hidden="true" />
+              <span>{t('phone.planner.calendar_pins', 'Calendar Pins')}</span>
+            </span>
+            {[
+              ...todayPins.map((pin) => ({ pin, isToday: true })),
+              ...upcomingPins.map((pin) => ({ pin, isToday: false })),
+            ].map(({ pin, isToday }, idx) => {
+              const pinDay = pin.resolved_day_of_season ?? pin.day_of_season;
+              const pinDateLabel = isToday
+                ? t('calendar.today', 'Today')
+                : pin.date_label ||
+                  (pin.season && pinDay != null
+                    ? formatSeasonDate({ ...pin, day_of_season: pinDay }, t, { short: true })
+                    : '');
+              return (
+                <div
+                  key={pin.id || `pin-${idx}`}
+                  className="flex items-center justify-between gap-2 text-xs text-gray-200"
+                >
+                  <span className="leading-snug min-w-0">
+                    {pin.text || pin.title || pin.label || pin.note}
+                  </span>
+                  {pinDateLabel && (
+                    <span className="text-[11px] font-mono text-gray-300 shrink-0">
+                      {pinDateLabel}
+                    </span>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Commitments & Rendezvous */}
+        {plannerItems.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-12 text-center text-gray-300 space-y-2">
+            <Calendar size={26} className="text-sky-300" aria-hidden="true" />
+            <div className="text-xs font-semibold text-gray-100">
               {t('phone.home.no_active_meetups', 'No Active Meetups or Promises')}
             </div>
-            <p className="text-[10px] max-w-[220px] text-neutral-500 leading-relaxed">
-              Message a contact or agree on plans and promises in conversation to track them here.
+            <p className="text-xs max-w-[240px] text-gray-300 leading-snug">
+              {t(
+                'phone.planner.empty_hint',
+                'Message a contact or agree on plans in conversation to track them here.'
+              )}
             </p>
             <button
               type="button"
               onClick={onOpenMessages}
-              className="mt-2 px-3 py-1.5 rounded-xl bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 border border-blue-500/30 text-[11px] font-medium transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+              className="mt-1 px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-100 border border-sky-400/45 text-xs font-semibold transition-colors cursor-pointer"
             >
-              Open Messages
+              {t('phone.planner.open_messages', 'Open Messages')}
             </button>
           </div>
         ) : (
@@ -164,11 +307,26 @@ const PhonePlannerApp = ({
               appt.rendezvous_location || appt.target_location || '',
               { includeZone: false }
             );
-            const npcName = appt.target_display_name || appt.npc_name || appt.target_entity || 'Contact';
+            const npcName =
+              appt.target_display_name ||
+              appt.npc_name ||
+              appt.target_entity ||
+              t('phone.planner.default_contact', 'Contact');
             const subtypeLabel = (appt.subtype || cType).replace(/_/g, ' ');
             const canCancel = Boolean(
               cId && ['active', 'pending', 'arrived'].includes((appt.status || 'pending').toLowerCase())
             );
+            const apptNpcSlug = normalizePhoneChannelSlug(appt.npc_id || npcName);
+            const apptNpcNameLow = String(npcName || '').trim().toLowerCase();
+            const canMessageContact =
+              dmDirectory === null
+                ? true
+                : Array.isArray(dmDirectory) &&
+                  dmDirectory.some(
+                    (c) =>
+                      normalizePhoneChannelSlug(c.npc_id || c.name) === apptNpcSlug ||
+                      String(c.name || '').trim().toLowerCase() === apptNpcNameLow
+                  );
 
             const hasOverlapConflict =
               isRendezvous &&
@@ -179,8 +337,7 @@ const PhonePlannerApp = ({
                   (other.rendezvous_location || other.target_location ? 'rendezvous' : 'promise')
                 ).toLowerCase();
                 if (oType !== 'rendezvous') return false;
-                const sameDay = (other.scheduled_day || 1) === (appt.scheduled_day || 1);
-                if (!sameDay) return false;
+                if ((other.scheduled_day || 1) !== (appt.scheduled_day || 1)) return false;
                 const oStart = other.start_minute ?? 0;
                 const oEnd = other.end_minute ?? 1439;
                 const aStart = appt.start_minute ?? 0;
@@ -209,87 +366,87 @@ const PhonePlannerApp = ({
               });
             })();
             const timeWindowLabel = hasNumericWindow
-              ? `${schedDayLabel} • ${formatClockTime(startMinVal, clockFormat)}${
-                  endMinVal !== undefined && endMinVal !== null && Number.isFinite(Number(endMinVal))
+              ? `${schedDayLabel} · ${formatClockTime(startMinVal, clockFormat)}${
+                  endMinVal !== undefined &&
+                  endMinVal !== null &&
+                  Number.isFinite(Number(endMinVal))
                     ? `–${formatClockTime(endMinVal, clockFormat)}`
                     : ''
                 }`
-              : appt.time_window_label ||
-                (isRendezvous
-                  ? schedDayLabel
-                  : appt.scheduled_day
-                    ? schedDayLabel
-                    : 'Open Obligation');
+              : appt.scheduled_day
+                ? schedDayLabel
+                : t('phone.planner.open_obligation', 'Open Obligation');
 
             return (
-              <div
-                key={cId || i}
-                className={`p-3.5 rounded-2xl border transition-all ${
-                  isArrived
-                    ? 'bg-emerald-950/20 border-emerald-500/40 shadow-sm shadow-emerald-950/50'
-                    : 'bg-neutral-900/60 border-neutral-800/80 hover:border-neutral-700'
-                }`}
-              >
+              <div key={cId || i} className="hk-phone-row py-3 px-1 space-y-2">
                 <div className="flex items-start justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
                     <div
-                      className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                      className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold shrink-0 border ${
                         isArrived
-                          ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                          : 'bg-neutral-800 text-neutral-300'
+                          ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/45'
+                          : 'bg-white/[0.08] text-gray-200 border-white/15'
                       }`}
                     >
                       {npcName.slice(0, 2).toUpperCase()}
                     </div>
                     <div className="min-w-0">
-                      <div className="text-xs font-bold text-neutral-100 flex items-center gap-1.5 flex-wrap">
+                      <div className="text-xs font-semibold text-gray-100 flex items-center gap-1.5 flex-wrap">
                         <span>{appt.title || npcName}</span>
-                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-blue-950/60 text-blue-300 border border-blue-800/40 uppercase font-mono">
+                        <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-sky-950/60 text-sky-200 border border-sky-400/35 uppercase font-mono leading-none">
                           {subtypeLabel}
                         </span>
                         {isConfidential && (
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-purple-950/60 text-purple-300 border border-purple-800/40">
-                            Private 1-on-1
+                          <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-purple-950/60 text-purple-200 border border-purple-400/35 leading-none">
+                            {t('phone.planner.private_badge', 'Private')}
                           </span>
                         )}
                         {hasOverlapConflict && (
-                          <span className="text-[9px] px-1.5 py-0.5 rounded bg-amber-950/60 text-amber-300 border border-amber-800/40">
-                            ⚠️ Overlap
+                          <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-amber-950/60 text-amber-200 border border-amber-400/40 leading-none">
+                            {t('phone.planner.overlap_badge', 'Overlap')}
                           </span>
                         )}
                       </div>
-                      <div className="text-[10px] text-neutral-400 flex items-center gap-1 mt-0.5">
+                      <div className="text-xs text-gray-300 flex items-center gap-1 mt-0.5">
                         {shortLoc ? (
                           <>
-                            <MapPin size={10} className="text-neutral-500 shrink-0" />
-                            <span className="truncate max-w-[180px]">{shortLoc}</span>
+                            <MapPin size={12} className="text-gray-300 shrink-0" aria-hidden="true" />
+                            <span title={shortLoc} className="truncate">
+                              {shortLoc}
+                            </span>
                           </>
                         ) : (
-                          <span className="truncate max-w-[180px]">👤 {npcName}</span>
+                          <span title={npcName} className="truncate">
+                            {npcName}
+                          </span>
                         )}
                       </div>
                     </div>
                   </div>
 
                   <span
-                    className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-medium shrink-0 ${
+                    className={`text-[11px] px-2 py-0.5 rounded-full font-mono font-semibold shrink-0 border leading-none ${
                       isArrived
-                        ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
-                        : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
+                        ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/45'
+                        : 'bg-amber-500/15 text-amber-200 border-amber-400/40'
                     }`}
                   >
-                    {isArrived ? 'Arrived & Waiting' : isRendezvous ? 'Scheduled' : 'Active'}
+                    {isArrived
+                      ? t('phone.planner.status_arrived', 'Arrived')
+                      : isRendezvous
+                        ? t('phone.planner.status_scheduled', 'Scheduled')
+                        : t('phone.planner.status_active', 'Active')}
                   </span>
                 </div>
 
                 {(appt.description || appt.topic) && (
-                  <p className="mt-2.5 text-[11px] text-neutral-300 bg-neutral-950/60 p-2 rounded-xl border border-neutral-800/60 italic">
-                    "{appt.description || appt.topic}"
+                  <p className="text-xs text-gray-200 italic border-l-2 border-white/20 pl-2.5 leading-snug">
+                    &ldquo;{appt.description || appt.topic}&rdquo;
                   </p>
                 )}
 
-                <div className="mt-3 pt-2.5 border-t border-neutral-800/60 flex items-center justify-between gap-2 text-[10px]">
-                  <span className="text-neutral-400 font-mono tabular-nums truncate">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-gray-300 font-mono tabular-nums">
                     {timeWindowLabel}
                   </span>
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -298,20 +455,24 @@ const PhonePlannerApp = ({
                         type="button"
                         disabled={commsOffline || cancellingCommitmentId === cId}
                         onClick={() => onCancelPlannerItem(cId)}
-                        className="px-2 py-1 rounded-lg bg-rose-950/50 hover:bg-rose-900/60 text-rose-300 border border-rose-800/50 text-[10px] font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-rose-400"
+                        className="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-100 border border-rose-400/45 text-xs font-semibold transition-colors cursor-pointer disabled:text-gray-400 disabled:bg-white/[0.03] disabled:border-white/10 disabled:cursor-not-allowed"
                       >
-                        {cancellingCommitmentId === cId ? '...' : 'Cancel'}
+                        {cancellingCommitmentId === cId
+                          ? '...'
+                          : t('phone.planner.cancel_btn', 'Cancel')}
                         <span className="sr-only"> {appt.title || npcName}</span>
                       </button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => onOpenChatWithContact(appt.npc_id || npcName)}
-                      className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-neutral-200 text-[10px] font-medium transition-colors cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
-                    >
-                      Message Contact
-                      <span className="sr-only"> {npcName}</span>
-                    </button>
+                    {canMessageContact && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenChatWithContact(appt.npc_id || npcName)}
+                        className="px-2.5 py-1 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-gray-100 border border-white/15 text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        {t('phone.planner.message_btn', 'Message')}
+                        <span className="sr-only"> {npcName}</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               </div>

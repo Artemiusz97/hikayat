@@ -407,6 +407,9 @@ COMBAT_SIM_STRINGS = {
     "spawn_elite_multi": "生成多名精英敌人（2–3）",
     "blocked_travel": "战斗模拟室已封闭。请使用「离开模拟室」退出。",
     "blocked_commerce": "战斗模拟室内已禁用商店与房产交易。",
+    "clear_bout_label": "重置战斗",
+    "clear_bout_notice": "⚡ 模拟战斗已清空——敌对目标已移除，队伍生命值、法力值与冷却已恢复。",
+    "instant_spawn_notice": "⚡ 全息投影启动——{enemies} 已在网格上具现。",
 }
 
 DESIRE_ROOM_STRINGS = {
@@ -463,6 +466,7 @@ LIVING_WORLD_MESSAGES = {
     "storm_wilderness_headsup_dm": "{location}一带发布了暴风预警——要是还打算前往请务必小心，或者我们改天再约。",
     "storm_wilderness_note": "与{npc}在{location}的户外碰面收到暴风预警（附近无室内避风处；可做好准备前往或顺延改期）。",
     "storm_deadline_raincheck_dm": "{location}外面的风暴实在太猛了——我们先改天再约，等天气放晴再见吧！",
+    "appointment_reminder_dm": "你还在路上吗？我在{location}等你。",
     "gossip_festival_sighting": "有人看见{a}和{b}一起在{venue}附近逛{festival}。",
     "gossip_snowed_in": "{a}和{b}一起在{venue}附近避寒取暖。",
     "gossip_birthday_toast": "有人看见{a}和{b}在{venue}附近举杯庆生。",

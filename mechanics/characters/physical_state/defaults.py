@@ -162,7 +162,7 @@ def detect_intimate_disengagement(actions: list) -> bool:
             r_int = a.get("resolved_intent") if isinstance(a.get("resolved_intent"), dict) else {}
             s_int = str(r_int.get("sub_intent") or a.get("sub_intent") or "").lower().strip()
             m_int = str(r_int.get("intent") or a.get("intent") or "").lower().strip()
-            if a.get("ends_dialogue") or r_int.get("ends_dialogue") or s_int in ("aftercare", "redress") or m_int in ("dialogue_exit", "movement"):
+            if a.get("ends_dialogue") or r_int.get("ends_dialogue") or s_int in ("aftercare", "redress", "desire_room_exit") or m_int in ("dialogue_exit", "movement"):
                 return True
         lbl = ((a.get("label") or "") if isinstance(a, dict) else str(a)).lower()
         if not lbl:

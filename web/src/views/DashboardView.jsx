@@ -61,10 +61,10 @@ const DashboardView = ({
   const [creatorOpen, setCreatorOpen] = useState(false);
   const [embarkOpen, setEmbarkOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
-  const [settingsInitialTab, setSettingsInitialTab] = useState('preferences');
+  const [settingsInitialTab, setSettingsInitialTab] = useState('gameplay');
   const [activeSubModal, setActiveSubModal] = useState(null); // null | 'adventures' | 'characters'
 
-  const openSettings = (tab = 'preferences') => {
+  const openSettings = (tab = 'gameplay') => {
     setSettingsInitialTab(tab);
     setSettingsModalOpen(true);
   };
@@ -602,7 +602,7 @@ const DashboardView = ({
           )}
 
           <MotionButton
-            onClick={() => openSettings('preferences')}
+            onClick={() => openSettings('gameplay')}
             className="hk-flat-row w-full justify-between text-left text-gray-200"
           >
             <div className="flex items-center gap-3 min-w-0 flex-1">

@@ -20,6 +20,14 @@ const STAT_OVERRIDE_OPTIONS = [
   { value: 'min', key: 'debug_panel.stat_min', fallback: 'Weak (1)' },
 ];
 
+const QUICK_SPAWN_OPTIONS = [
+  { action: 'combat_sim_spawn_weak_1', key: 'combat_sim.quick_weak_1', fallback: '1 Weak' },
+  { action: 'combat_sim_spawn_elite_1', key: 'combat_sim.quick_elite_1', fallback: '1 Elite' },
+  { action: 'combat_sim_spawn_boss_1', key: 'combat_sim.quick_boss_1', fallback: '1 Boss' },
+  { action: 'combat_sim_spawn_random_multi', key: 'combat_sim.quick_random_multi', fallback: '3–4 Mix' },
+  { action: 'combat_sim_spawn_elite_multi', key: 'combat_sim.quick_elite_multi', fallback: '2–3 Elite' },
+];
+
 const DebugSandboxPanel = ({
   user,
   session,
@@ -118,9 +126,13 @@ const DebugSandboxPanel = ({
     debugBusyRef.current = true;
     setDebugBusy(true);
     try {
+      const bodyPayload =
+        session?.id && payload.session_id === undefined
+          ? { ...payload, session_id: session.id }
+          : payload;
       const res = await apiCall(`/api/debug/${user.user_id}`, {
         method: 'POST',
-        body: JSON.stringify(payload),
+        body: JSON.stringify(bodyPayload),
       });
       if (!mountedRef.current) return;
       setDebugStatMode(res.debug_stat_mode || 'off');
@@ -213,10 +225,14 @@ const DebugSandboxPanel = ({
               : t('debug_panel.stat_min', 'Weak (1)')}
           </span>
         )}
-        {inDesireRoom && Boolean(debugRevealAll) && (
+        {inSandboxRoom && Boolean(debugRevealAll) && (
           <span
             className="hk-chip text-[11px] bg-purple-500/20 text-purple-200 border border-purple-400/40 shrink-0"
-            title={t('settings.npc_info_revealed', 'NPC Info: Revealed')}
+            title={
+              inCombatSim
+                ? t('combat_sim.enemy_info_revealed', '👁️ Info Revealed')
+                : t('settings.npc_info_revealed', 'NPC Info: Revealed')
+            }
           >
             👁️
           </span>
@@ -327,6 +343,38 @@ const DebugSandboxPanel = ({
         </div>
       </div>
 
+      {inCombatSim && (
+        <div className="space-y-1">
+          <span className="block text-[11px] font-semibold uppercase tracking-wider text-gray-300">
+            {t('combat_sim.quick_spawn_label', 'Quick Spawn')}
+          </span>
+          <div
+            className="flex flex-wrap gap-1"
+            role="group"
+            data-testid="combat-sim-quick-spawn"
+            aria-label={t('combat_sim.quick_spawn_label', 'Quick Spawn')}
+          >
+            {QUICK_SPAWN_OPTIONS.map((opt) => (
+              <button
+                key={opt.action}
+                type="button"
+                data-testid={`combat-sim-spawn-${opt.action.replace('combat_sim_spawn_', '')}`}
+                disabled={exitDisabled}
+                onClick={() =>
+                  handleDebugUpdate(
+                    { action: opt.action },
+                    t('combat_sim.notice_spawned', 'Enemies spawned!')
+                  )
+                }
+                className="rounded-md border border-cyan-400/40 bg-cyan-500/10 px-2 py-0.5 text-[11px] font-semibold leading-snug text-cyan-100 hover:bg-cyan-500/25 transition-colors disabled:opacity-50"
+              >
+                {t(opt.key, opt.fallback)}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* Room-Specific Actions */}
       <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-fantasy-border/25">
         {inCombatSim && (
@@ -358,6 +406,45 @@ const DebugSandboxPanel = ({
             >
               <Skull size={12} className="shrink-0" aria-hidden="true" />
               <span>{t('settings.set_hp_one', 'Set HP to 1')}</span>
+            </MotionButton>
+            <MotionButton
+              type="button"
+              data-testid="combat-sim-clear-bout-btn"
+              disabled={exitDisabled}
+              onClick={() =>
+                handleDebugUpdate(
+                  { action: 'combat_sim_clear_bout' },
+                  t('combat_sim.notice_bout_reset', 'Simulation bout cleared!')
+                )
+              }
+              className="py-1 px-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-xs font-semibold leading-snug text-center transition-colors disabled:opacity-45 disabled:cursor-not-allowed"
+            >
+              <span>{t('combat_sim.reset_bout', 'Reset Bout')}</span>
+            </MotionButton>
+            <MotionButton
+              type="button"
+              data-testid="combat-sim-reveal-info-btn"
+              aria-pressed={Boolean(debugRevealAll)}
+              disabled={debugBusy}
+              onClick={() =>
+                handleDebugUpdate(
+                  { debug_reveal_all_info: debugRevealAll ? 0 : 1 },
+                  debugRevealAll
+                    ? t('combat_sim.notice_enemy_locked', 'Enemy info lock restored')
+                    : t('combat_sim.notice_enemy_revealed', 'Enemy info revealed!')
+                )
+              }
+              className={`py-1 px-2 rounded-lg border text-xs font-semibold leading-snug text-center transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+                debugRevealAll
+                  ? 'bg-purple-500/25 border-purple-400/70 text-purple-100'
+                  : 'bg-purple-500/15 hover:bg-purple-500/25 border-purple-500/40 text-purple-200'
+              }`}
+            >
+              <span>
+                {debugRevealAll
+                  ? t('combat_sim.enemy_info_revealed', '👁️ Info Revealed')
+                  : t('combat_sim.reveal_enemy_info', '👁️ Enemy Info')}
+              </span>
             </MotionButton>
             <MotionButton
               type="button"

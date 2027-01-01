@@ -12,6 +12,7 @@ import {
 } from '../../../utils/calendarFormat';
 import { MotionButton } from '../../Common/MotionPrimitives';
 import DebugCalendarSection from './DebugCalendarSection';
+import { SettingsGroup } from './SettingsPrimitives';
 
 const SettingsTelemetryTab = ({
   isOpen,
@@ -476,20 +477,18 @@ const SettingsTelemetryTab = ({
   return (
     <div>
       {/* Live LLM Telemetry & Circuit Breakers */}
-      <div className="hk-flat-section space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-fantasy-accent flex items-center gap-1.5">
-            <Activity size={14} />
-            <span>{t('settings.telemetry_title', 'LLM Gateway Telemetry & Circuit Breakers')}</span>
-          </h3>
-          <div className="flex flex-wrap items-center gap-3">
+      <SettingsGroup
+        title={t('settings.telemetry_title', 'LLM Gateway Telemetry & Circuit Breakers')}
+        icon={Activity}
+        action={
+          <>
             <button
               type="button"
               onClick={handleProbeModels}
               disabled={probingModels}
-              className="text-xs text-gray-300 hover:text-fantasy-accent disabled:opacity-60 flex items-center gap-1 whitespace-nowrap"
+              className="text-xs text-gray-200 hover:text-fantasy-accent disabled:opacity-60 flex items-center gap-1 whitespace-nowrap"
             >
-              <FlaskConical size={12} className={probingModels ? 'animate-pulse' : ''} />
+              <FlaskConical size={12} className={probingModels ? 'animate-pulse' : ''} aria-hidden="true" />
               <span>
                 {probingModels
                   ? t('settings.telemetry_probing', 'Testing…')
@@ -500,13 +499,14 @@ const SettingsTelemetryTab = ({
               type="button"
               onClick={loadDiagnostics}
               disabled={loadingTelemetry}
-              className="text-xs text-gray-300 hover:text-fantasy-accent flex items-center gap-1 whitespace-nowrap"
+              className="text-xs text-gray-200 hover:text-fantasy-accent disabled:opacity-60 flex items-center gap-1 whitespace-nowrap"
             >
-              <RefreshCw size={12} className={loadingTelemetry ? 'animate-spin' : ''} />
+              <RefreshCw size={12} className={loadingTelemetry ? 'animate-spin' : ''} aria-hidden="true" />
               <span>{t('settings.refresh', 'Refresh')}</span>
             </button>
-          </div>
-        </div>
+          </>
+        }
+      >
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
           <div className="bg-gray-500/10 border border-fantasy-border/40 rounded-xl p-2">
@@ -785,22 +785,21 @@ const SettingsTelemetryTab = ({
             ))
           )}
         </div>
-      </div>
+      </SettingsGroup>
 
       {/* Developer Sandbox Overrides */}
       {user?.user_id && !sandboxUnauthorized && (
-        <div className="hk-flat-section space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300 flex items-center gap-1.5">
-              <Terminal size={14} className="shrink-0" aria-hidden="true" />
-              <span>{t('settings.sandbox_overrides', 'Developer Sandbox Overrides')}</span>
-            </h3>
-            {debugNotice && (
+        <SettingsGroup
+          title={t('settings.sandbox_overrides', 'Developer Sandbox Overrides')}
+          icon={Terminal}
+          action={
+            debugNotice ? (
               <span role="status" className="text-xs font-mono text-emerald-300">
                 {debugNotice}
               </span>
-            )}
-          </div>
+            ) : null
+          }
+        >
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
@@ -816,7 +815,7 @@ const SettingsTelemetryTab = ({
                     t('settings.notice_check_updated', 'Skill check mode updated')
                   )
                 }
-                className="w-full bg-fantasy-dark/70 border border-fantasy-border/60 p-2 rounded-lg text-xs text-gray-100 disabled:opacity-50"
+                className="hk-input h-9 text-xs bg-fantasy-panel text-gray-100 disabled:opacity-60"
               >
                 <option value="off">{t('settings.odds_normal', 'Normal (Standard Odds)')}</option>
                 <option value="always_success">{t('settings.odds_always_succeed', 'Always Succeed (100%)')}</option>
@@ -840,7 +839,7 @@ const SettingsTelemetryTab = ({
                     t('settings.notice_stat_updated', 'Stat mode updated')
                   )
                 }
-                className="w-full bg-fantasy-dark/70 border border-fantasy-border/60 p-2 rounded-lg text-xs text-gray-100 disabled:opacity-50"
+                className="hk-input h-9 text-xs bg-fantasy-panel text-gray-100 disabled:opacity-60"
               >
                 <option value="off">{t('settings.stats_normal', 'Normal Character Stats')}</option>
                 <option value="max">{t('settings.stats_god_mode', 'God Mode (All Stats 10)')}</option>
@@ -1013,7 +1012,7 @@ const SettingsTelemetryTab = ({
               onDebugUpdate={handleDebugUpdate}
             />
           </div>
-        </div>
+        </SettingsGroup>
       )}
     </div>
   );

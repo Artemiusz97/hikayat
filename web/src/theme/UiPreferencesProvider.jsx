@@ -19,7 +19,8 @@ export const TIME_SKIP_CONTROLS = ['slider', 'dial'];
 export const DEFAULT_TIME_SKIP_CONTROL = 'dial';
 export const EXCITEMENT_METER_MODES = ['numeric', 'qualitative'];
 export const DEFAULT_EXCITEMENT_METER_MODE = 'numeric';
-export const PHONE_UI_STYLES = ['classic', 'glass'];
+export const PHONE_UI_STYLES = ['glass', 'classic'];
+export const PHONE_SIZES = ['compact', 'large'];
 export const PHONE_CAROUSEL_POOLS = ['all_builtin', 'scenario_and_photos', 'photos_only', 'custom'];
 export const PHONE_WALLPAPER_FOCALS = ['top', 'center', 'bottom'];
 export const PHONE_CLOCK_STYLES = ['modern', 'serif'];
@@ -98,7 +99,8 @@ const sanitizeSessionWallpapers = (rawMap) => {
 };
 
 export const DEFAULT_PHONE_PREFS = {
-  uiStyle: 'classic',
+  uiStyle: 'glass',
+  phoneSize: 'large',
   wallpaperId: 'iphone_default',
   sessionWallpapers: {},
   carouselEnabled: false,
@@ -279,9 +281,10 @@ export const readStoredPrefs = () => {
 
     const rawPhone = parsed.phone && typeof parsed.phone === 'object' ? parsed.phone : {};
     const phone = {
-      uiStyle: PHONE_UI_STYLES.includes(rawPhone.uiStyle)
-        ? rawPhone.uiStyle
-        : DEFAULT_PHONE_PREFS.uiStyle,
+      uiStyle: 'glass',
+      phoneSize: PHONE_SIZES.includes(rawPhone.phoneSize)
+        ? rawPhone.phoneSize
+        : DEFAULT_PHONE_PREFS.phoneSize,
       wallpaperId:
         typeof rawPhone.wallpaperId === 'string' && rawPhone.wallpaperId.trim()
           ? rawPhone.wallpaperId.trim()
@@ -687,7 +690,8 @@ export const UiPreferencesProvider = ({ children }) => {
   const setPhonePref = useCallback((key, value) => {
     if (!(key in DEFAULT_PHONE_PREFS)) return;
     let nextVal = value;
-    if (key === 'uiStyle' && !PHONE_UI_STYLES.includes(value)) return;
+    if (key === 'uiStyle') nextVal = 'glass';
+    if (key === 'phoneSize' && !PHONE_SIZES.includes(value)) return;
     if (key === 'carouselPool' && !PHONE_CAROUSEL_POOLS.includes(value)) return;
     if (key === 'wallpaperFocal' && !PHONE_WALLPAPER_FOCALS.includes(value)) return;
     if (key === 'clockStyle' && !PHONE_CLOCK_STYLES.includes(value)) return;

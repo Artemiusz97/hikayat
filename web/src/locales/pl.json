@@ -29,7 +29,8 @@
     "character": "Postać",
     "hp": "PŻ",
     "alert": "Alert",
-    "update": "Aktualizacja"
+    "update": "Aktualizacja",
+    "dismiss": "Zamknij"
   },
   "nav": {
     "title": "Hikayat",
@@ -1749,7 +1750,26 @@
     "voice_voiced_label": "🎭 Wyrazisty",
     "voice_voiced_desc": "Barwne dialogi w stylu postaci",
     "reduced_effects_title": "Ograniczone efekty",
-    "reduced_effects_desc": "Wyłącza rozmycie szkła, cząsteczki i animacje interfejsu dla płynniejszego działania lub mniejszej ilości ruchu."
+    "reduced_effects_desc": "Wyłącza rozmycie szkła, cząsteczki i animacje interfejsu dla płynniejszego działania lub mniejszej ilości ruchu.",
+    "tab_gameplay": "Rozgrywka",
+    "tab_appearance": "Wygląd",
+    "tab_data": "Dane i alerty",
+    "tab_developer": "Deweloper",
+    "nav_group_experience": "Ustawienia",
+    "nav_group_system": "System",
+    "group_world_time": "Świat i czas",
+    "group_hud_combat": "HUD i walka",
+    "group_checkpoints": "Punkty kontrolne",
+    "group_reading_delivery": "Czytanie i strumień",
+    "group_window_scale": "Okno i skala",
+    "group_visual_effects": "Efekty wizualne",
+    "window_style": "Styl okna",
+    "timeskip_control": "Sterowanie przeskokiem czasu",
+    "timeskip_slider": "Suwak",
+    "timeskip_dial": "Tarcza zegara",
+    "season_days_short": "{{days}} dni",
+    "audio_sfx_group": "Efekty dźwiękowe",
+    "audio_voice_group": "Lektor głosowy"
   },
   "dashboard": {
     "welcome": "Witaj ponownie,",
@@ -2350,7 +2370,10 @@
     "blocked_notice": "Ten kontakt zablokował Twój numer z powodu wrogości. Pogódź się najpierw osobiście.",
     "status_bar": {
       "network": "5G",
-      "battery_title": "Bateria: {{percent}}%"
+      "battery_title": "Bateria: {{percent}}%",
+      "connected_title": "Połączono — pełny zasięg",
+      "no_signal": "Brak zasięgu",
+      "relay": "Przekaźnik"
     },
     "nav": {
       "back_to_apps": "Powrót do aplikacji",
@@ -2360,7 +2383,8 @@
       "lock": "Zablokuj",
       "lock_tooltip": "Zablokuj i uśpij telefon",
       "tap_home": "Dotknij, aby przejść do ekranu głównego",
-      "tap_lock": "Dotknij, aby zablokować telefon"
+      "tap_lock": "Dotknij, aby zablokować telefon",
+      "home": "Start"
     },
     "home": {
       "applications": "Aplikacje",
@@ -2375,9 +2399,17 @@
       "latest_from": "Najnowsze od: {{name}}",
       "tap_to_view_photos": "Dotknij, aby obejrzeć zdjęcia i tapety",
       "visit_bounty_board": "Otwórz Tablicę Zleceń, aby zobaczyć kontrakty",
+      "visit_bounty_app": "Otwórz {{app}}, aby zobaczyć kontrakty",
       "birthday_highlight_title": "Urodziny: {{names}}",
       "festival_active_sub": "Dzisiejsze obchody sezonowe",
-      "birthday_highlight_sub": "Ciepłe życzenia zostaną dziś mile zapamiętane"
+      "birthday_highlight_sub": "Ciepłe życzenia zostaną dziś mile zapamiętane",
+      "dismiss_notification": "Odrzuć powiadomienie",
+      "open_feed_sub": "Dotknij, aby zobaczyć najnowsze wpisy",
+      "open_planner_sub": "Otwórz Terminarz po plan",
+      "pact_breach": "Alert złamania paktu",
+      "tithe_due_soon": "Zbliża się danina paktu",
+      "unread_dms": "{{count}} nieprzeczytanych wiadomości",
+      "unread_feed": "{{count}} nowych wpisów"
     },
     "apps": {
       "photos": "Skarbiec zdjęć",
@@ -2421,7 +2453,9 @@
       "deleting": "Usuwanie...",
       "delete_media": "🗑️ Usuń plik",
       "generate_failed": "Nie udało się wygenerować zdjęcia.",
-      "delete_failed": "Nie udało się usunąć multimediów."
+      "delete_failed": "Nie udało się usunąć multimediów.",
+      "filter_contact_aria": "Filtruj według kontaktu",
+      "preview_aria": "Podgląd multimediów"
     },
     "dms": {
       "spirit_relay_badge": "Przekaźnik Duchowy",
@@ -2459,7 +2493,26 @@
       "attached_video": "Załącznik wideo",
       "attached_photo": "Załącznik foto",
       "send_failed": "Nie udało się wysłać wiadomości.",
-      "turn_in_progress": "Oczekiwanie na zakończenie tury sceny..."
+      "turn_in_progress": "Oczekiwanie na zakończenie tury sceny...",
+      "affinity_label": "Relacja",
+      "arrived_badge": "Na miejscu",
+      "bonus_badge": "+Bonus",
+      "composer_placeholder": "Wiadomość do {{name}}...",
+      "courier_gift_title": "Wyślij prezent kurierem",
+      "deceased_notice": "Ten kontakt nie żyje. Stare wiadomości pozostają dostępne.",
+      "empty_thread": "Wybierz temat poniżej, aby napisać do {{name}}.",
+      "gift_delivered": "Dostarczono: {{item}}",
+      "gift_failed": "Nie udało się wysłać prezentu.",
+      "gift_note_placeholder": "Opcjonalna wiadomość...",
+      "gift_offline": "Dostawa kurierska wymaga zasięgu",
+      "no_giftable_items": "Brak niezałozonych przedmiotów do wysłania.",
+      "pending_badge": "Oczekuje",
+      "rendezvous_short": "Spotkanie",
+      "select_gift_item": "Wybierz przedmiot",
+      "send_gift_btn": "Wyślij prezent",
+      "send_gift_confirm": "Wyślij",
+      "typing_reply": "Pisze odpowiedź...",
+      "unread_count": "{{count}} nieprzeczytane"
     },
     "feed": {
       "timeline_and_rumors": "Oś czasu i plotki",
@@ -2467,7 +2520,29 @@
       "refresh_timeline": "Odśwież oś czasu",
       "quiet_title": "Na tablicy panuje teraz cisza.",
       "quiet_desc": "Kliknij Odśwież lub Przeszukaj plotki, aby pobrać najnowsze szepty.",
-      "network_graph": "Sieć"
+      "network_graph": "Sieć",
+      "bestiary_chip": "Bestiariusz: {{name}}",
+      "bestiary_sighted": "Zauważono w bestiariuszu: {{name}}",
+      "investigating": "Szukanie...",
+      "lead_prefix": "Trop: {{lead}}",
+      "no_new_leads": "Brak nowych tropów",
+      "noise_fallback": "Tym razem pojawił się tylko zwykły szum.",
+      "scour_failed": "Nie udało się przeszukać plotek.",
+      "scour_rumors_btn": "Szukaj plotek ({{count}}/3)",
+      "tabs_aria": "Sekcje aktualności",
+      "tag_arc_scar": "Następstwa",
+      "tag_bottom_three": "Zagrożenie",
+      "tag_campus_chat": "Rozmowy na kampusie",
+      "tag_city_chatter": "Głos miasta",
+      "tag_combat_extraction": "Ewakuacja",
+      "tag_combat_notable": "Świadek",
+      "tag_metro_watch": "Straż Metropolii",
+      "tag_noise": "Szum",
+      "tag_rank_one": "Najwyższa lokata",
+      "tag_report_card": "Oceny",
+      "tag_snow_closure": "Zamknięcie",
+      "tag_verified_lead": "Potwierdzony trop",
+      "verified_lead": "Potwierdzony trop"
     },
     "peers": {
       "search_placeholder": "Szukaj imienia lub @uchwytu...",
@@ -2482,7 +2557,25 @@
       "suggested_contacts": "Sugerowane kontakty i sojusznicy",
       "suggested_contacts_sub": "Lokalne kontakty i agenci dostępni do połączenia.",
       "discover_contacts": "Odkryj lokalne kontakty i agentów",
-      "discover_contacts_hint": "Szukaj po imieniu lub kliknij \"Odkryj lokalny kontakt\"."
+      "discover_contacts_hint": "Szukaj po imieniu lub kliknij \"Odkryj lokalny kontakt\".",
+      "accepted": "Zaproszenie do znajomych przyjęte!",
+      "add_friend": "Dodaj znajomego",
+      "club_bonus": "+2 CHA: Wspólna przynależność ({{club}})",
+      "club_prefix": "Klub: {{club}}",
+      "faculty_restricted": "Kont kadry nie można dodawać do kręgu uczniów.",
+      "lookup": "Szukaj",
+      "mutual_count": "{{count}} wspólnych",
+      "mutual_list": "Wspólni znajomi: {{names}}",
+      "pending": "Zaproszenie oczekuje.",
+      "restricted_account": "Tego kontaktu nie można dodać przez katalog.",
+      "role_prefix": "Rola: {{role}}",
+      "send_friend_request": "Wyślij zaproszenie",
+      "sibling_bonus": "+4 CHA: Rodzeństwo {{name}}",
+      "sibling_chip": "Rodzeństwo (+4 CHA)",
+      "synergies_title": "Powiązania społeczne",
+      "try_tomorrow": "Spróbuj jutro",
+      "unavailable_account": "Ten kontakt jest obecnie niedostępny.",
+      "view_bio": "Profil"
     },
     "shop": {
       "connecting": "Łączenie z siecią kurierską...",
@@ -2526,7 +2619,10 @@
       "cat_bags": "Torby",
       "cat_consumables": "Zużywalne",
       "cat_spellbooks": "Księgi czarów",
-      "cat_misc": "Różne"
+      "cat_misc": "Różne",
+      "default_item_desc": "Przedmiot z dostawy kurierskiej",
+      "offline_catalog": "Sieć kurierska niedostępna bez zasięgu.",
+      "slots_bonus": "+{{count}} slotów"
     },
     "bounties": {
       "refresh_title": "Odśwież zgłoszenia z biuletynu",
@@ -2535,8 +2631,12 @@
       "locked_faction_desc": "Agenci spoza prawa są objęci zakazem zleceń Biura; wewnętrzne zlecenia wymagają członkostwa.",
       "locked_faction_btn": "🔒 Tablica zablokowana",
       "tab_all": "Wszystkie",
-      "tab_generic": "Ogólne",
+      "tab_generic": "Zlecenia",
       "tab_faction": "Frakcja",
+      "tab_public": "Publiczne",
+      "public_board_tooltip": "{{name}} (Zlecenia publiczne)",
+      "no_board_tasks": "Brak zleceń dla: {{board}}",
+      "request_board_tasks_btn": "Poproś o zlecenia: {{board}}",
       "tab_campus": "Kampus",
       "tab_campus_errands": "Sprawy kampusu",
       "tab_club_commissions": "Kluby",
@@ -2544,10 +2644,51 @@
       "refresh_failed": "Nie udało się odświeżyć ogłoszeń.",
       "request_faction_desc": "Poproś o zlecenia bezpośrednio od tej frakcji.",
       "generate_campus_desc": "Wygeneruj bieżące zlecenia kampusu i klubów.",
-      "generate_general_desc": "Wygeneruj nowe kontrakty na tablicy ogłoszeń."
+      "generate_general_desc": "Wygeneruj nowe kontrakty na tablicy ogłoszeń.",
+      "abandon_btn": "Porzuć zadanie",
+      "accept_btn": "Przyjmij",
+      "all_count": "Wszystkie ({{count}})",
+      "apex_badge": "Elitarne",
+      "default_type": "Zlecenie",
+      "empty_active_hint": "Przejdź do Dostępnych i przyjmij zlecenia, aby je tu śledzić.",
+      "festival_badge": "Festiwal",
+      "generate_btn": "Wygeneruj nowe zlecenia",
+      "generating": "Generowanie...",
+      "mandatory_badge": "Obowiązkowe",
+      "no_faction_tasks": "Brak aktualnych zleceń frakcji",
+      "progress_label": "Postęp: {{progress}}",
+      "prologue_locked_desc": "Ukończ scenę otwierającą, aby odblokować zlecenia i kontrakty.",
+      "prologue_locked_title": "Tablica otwiera się po prologu",
+      "quiet_title": "Na tablicy chwilowo pusto",
+      "rep_short": "Rep.",
+      "request_faction_btn": "Poproś o zlecenia frakcji",
+      "tab_active": "Aktywne ({{count}})",
+      "tab_available": "Dostępne ({{count}})",
+      "tabs_aria": "Widoki tablicy zleceń"
     },
     "planner": {
-      "no_active_tasks": "Brak aktywnych zadań w toku"
+      "no_active_tasks": "Brak aktywnych zadań w toku",
+      "academics_label": "Nauka",
+      "active_count": "{{count}} aktywne",
+      "calendar_pins": "Przypięcia w kalendarzu",
+      "cancel_btn": "Anuluj",
+      "cancel_failed": "Nie udało się anulować zobowiązania.",
+      "default_contact": "Kontakt",
+      "empty_hint": "Napisz do kontaktu lub ustal plan w rozmowie, aby śledzić go tutaj.",
+      "enrolled_chip": "Zapisano",
+      "exam_day": "Dzień egzaminu",
+      "grade_chip": "Ocena {{grade}}",
+      "message_btn": "Napisz",
+      "open_messages": "Otwórz wiadomości",
+      "open_obligation": "Otwarte zobowiązanie",
+      "overlap_badge": "Kolizja",
+      "pact_breach": "Złamanie paktu",
+      "pact_reminder": "Pakt z istotą",
+      "private_badge": "Prywatne",
+      "status_active": "Aktywne",
+      "status_arrived": "Na miejscu",
+      "status_scheduled": "Zaplanowane",
+      "tithe_due": "Danina należna"
     },
     "shop_load_failed": "Nie udało się wczytać katalogu sklepu.",
     "wallpapers": {
@@ -2605,7 +2746,11 @@
       "clock_style": "Styl zegara",
       "clock_modern": "Nowoczesny",
       "clock_serif": "RPG Szeryf",
-      "clock_format": "Format czasu"
+      "clock_format": "Format czasu",
+      "display_size": "Rozmiar ekranu",
+      "ratio_badge": "19.5:9",
+      "size_compact": "Kompaktowy",
+      "size_large": "Duży"
     },
     "devices": {
       "smartphone": "Smartfon",
@@ -3106,7 +3251,9 @@
     "twin_moon_fair_badge": "Jarmark Bliźniaczych Księżyców (-15%)",
     "drifting_lanterns_badge": "Przypływ Płynących Lampionów",
     "curio_auction_badge": "Aukcja osobliwości trwa",
-    "bulk_sell_max_limit": "Sprzedaż zbiorcza jest ograniczona do {{max}} przedmiotów na transakcję."
+    "bulk_sell_max_limit": "Sprzedaż zbiorcza jest ograniczona do {{max}} przedmiotów na transakcję.",
+    "quick_belt_pin": "Przypnij do pasa",
+    "quick_equip_slot": "Załóż ({{slot}})"
   },
   "feed": {
     "resolving": "Rozstrzyganie",
@@ -3273,7 +3420,13 @@
     "slots_bonus": "Miejsca",
     "slot_bonus_tooltip": "Premia Pojemności Kryjówki",
     "refresh": "Odśwież",
-    "loading": "Wczytywanie rejestru nieruchomości..."
+    "loading": "Wczytywanie rejestru nieruchomości...",
+    "affinity_perk": "+{{bonus}} relacji",
+    "insufficient_funds": "Niewystarczające środki",
+    "insufficient_funds_short": "Środki",
+    "invite_dc_perk": "{{mod}} ST zaproszenia",
+    "rest_perk": "{{mult}}x odpoczynku",
+    "tabs_aria": "Widoki nieruchomości"
   },
   "social": {
     "mood_prefix": "Nastrój",
@@ -4108,7 +4261,20 @@
   "combat_sim": {
     "badge": "Symulacja",
     "enter_action_label": "Teleportuj do Sali Symulacji Bojowej",
-    "exit_action_label": "Opuść Salę Symulacji"
+    "exit_action_label": "Opuść Salę Symulacji",
+    "quick_spawn_label": "Szybkie przyzwanie",
+    "quick_weak_1": "1 Słaby",
+    "quick_elite_1": "1 Elita",
+    "quick_boss_1": "1 Boss",
+    "quick_random_multi": "3–4 Los.",
+    "quick_elite_multi": "2–3 Elity",
+    "reset_bout": "Resetuj walkę",
+    "notice_bout_reset": "Walka symulacyjna wyczyszczona!",
+    "notice_spawned": "Wrogowie przyzwani!",
+    "reveal_enemy_info": "👁️ Dane wroga",
+    "enemy_info_revealed": "👁️ Dane jawne",
+    "notice_enemy_revealed": "Dane wrogów ujawnione!",
+    "notice_enemy_locked": "Ukrywanie danych wrogów przywrócone"
   },
   "desire_room": {
     "badge": "Pragnienie",

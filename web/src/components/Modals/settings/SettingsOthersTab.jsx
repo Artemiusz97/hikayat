@@ -6,8 +6,6 @@ import {
   BookOpen,
   Download,
   FileJson,
-  HardDrive,
-  Image as ImageIcon,
   Loader2,
   Printer,
 } from 'lucide-react';
@@ -27,6 +25,11 @@ import {
 } from '../../../utils/webNotifications';
 import { clearOfflineChroniclesForUser } from '../../../utils/offlineChronicleStore';
 import { MotionButton } from '../../Common/MotionPrimitives';
+import {
+  SettingRow,
+  SettingToggleRow,
+  SettingsGroup,
+} from './SettingsPrimitives';
 
 const SettingsOthersTab = ({
   isOpen,
@@ -207,199 +210,153 @@ const SettingsOthersTab = ({
 
   return (
     <div>
-      <div className="hk-flat-section space-y-4">
-      <div className="space-y-1">
-        <div className="flex items-center gap-2">
-          <Download size={16} className="text-fantasy-accent shrink-0" />
-          <span className="font-semibold text-gray-100 text-sm">
-            {t('settings.others_exports_title', 'Chronicle Exports & Portable Saves')}
-          </span>
-        </div>
-        <p className="text-xs text-gray-400 leading-relaxed">
-          {t(
-            'settings.others_exports_desc',
-            'Download your active chronicle for offline reading, printing, e-readers, or portable backup.'
+      {/* Section 1: Chronicle Exports & Portable Saves */}
+      <SettingsGroup
+        title={t('settings.others_exports_title', 'Chronicle Exports & Portable Saves')}
+        icon={Download}
+        action={
+          onOpenSaves ? (
+            <MotionButton
+              type="button"
+              onClick={onOpenSaves}
+              className="hk-btn hk-btn-ghost h-8 px-3 text-xs border border-fantasy-border/50"
+            >
+              <Bookmark size={13} className="text-fantasy-accent shrink-0" aria-hidden="true" />
+              <span>
+                {t('settings.others_manage_checkpoints', 'Open Checkpoints & Imports')}
+              </span>
+            </MotionButton>
+          ) : null
+        }
+      >
+        <SettingToggleRow
+          title={t('saves.include_scene_art', 'Include Scene Art')}
+          description={t(
+            'settings.others_include_art_desc',
+            'Embed generated scene artwork into Illustrated HTML and EPUB exports.'
           )}
-        </p>
-      </div>
-
-      {/* Include Scene Art toggle */}
-      <div className="flex items-center justify-between gap-4 pt-1 pb-2 border-b border-fantasy-border/25">
-        <div className="min-w-0">
-          <span className="text-xs font-semibold text-gray-200 flex items-center gap-1.5">
-            <ImageIcon size={13} className="text-fantasy-accent shrink-0" />
-            <span>{t('saves.include_scene_art', 'Include Scene Art')}</span>
-          </span>
-          <span className="text-[11px] text-gray-400 block mt-0.5">
-            {t(
-              'settings.others_include_art_desc',
-              'Embed generated scene artwork into Illustrated HTML and EPUB exports.'
-            )}
-          </span>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={exportIncludeArt}
-          aria-label={t('saves.include_scene_art', 'Include Scene Art')}
-          onClick={() => setExportIncludeArt(!exportIncludeArt)}
-          className={`hk-toggle ${exportIncludeArt ? 'is-on' : ''}`}
+          checked={exportIncludeArt}
+          onChange={() => setExportIncludeArt(!exportIncludeArt)}
         />
-      </div>
 
-      {!hasSessionId && (
-        <div className="px-3 py-2 rounded-lg border border-fantasy-border/40 bg-black/25 text-xs text-gray-300">
-          {t(
-            'settings.others_no_session_hint',
-            'Start or resume an adventure session to export its active chronicle or portable save.'
-          )}
-        </div>
-      )}
-
-      {feedback && (
-        <div
-          role={feedback.type === 'error' ? 'alert' : 'status'}
-          className={`px-3 py-2 rounded-lg border text-xs ${
-            feedback.type === 'error'
-              ? 'bg-red-500/15 border-red-500/40 text-red-200'
-              : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
-          }`}
-        >
-          {feedback.text}
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-        {exportActions.map((item) => {
-          const Icon = item.icon;
-          const isBusy = busyAction === item.id;
-          return (
-            <MotionButton
-              key={item.id}
-              type="button"
-              onClick={item.onClick}
-              disabled={item.disabled}
-              className="flex items-start gap-3 p-3 rounded-xl border border-fantasy-border/45 bg-black/25 hover:border-fantasy-accent/55 hover:bg-fantasy-accent/10 text-left transition-colors disabled:opacity-45 disabled:cursor-not-allowed min-w-0"
-            >
-              <span className="grid place-items-center w-8 h-8 rounded-lg bg-fantasy-accent/15 border border-fantasy-accent/35 text-fantasy-accent shrink-0 mt-0.5">
-                {isBusy ? <Loader2 size={15} className="animate-spin" /> : <Icon size={15} />}
-              </span>
-              <span className="min-w-0 flex-1 space-y-0.5">
-                <span className="block text-xs font-semibold text-gray-100 leading-snug">
-                  {item.label}
-                </span>
-                <span className="block text-[11px] text-gray-400 leading-snug">
-                  {item.desc}
-                </span>
-              </span>
-            </MotionButton>
-          );
-        })}
-      </div>
-
-      {onOpenSaves && (
-        <div className="pt-2 border-t border-fantasy-border/25 flex justify-end">
-          <MotionButton
-            type="button"
-            onClick={onOpenSaves}
-            className="hk-btn hk-btn-ghost h-9 px-3.5 text-xs border border-fantasy-border/50"
-          >
-            <Bookmark size={14} className="text-fantasy-accent shrink-0" />
-            <span>
-              {t('settings.others_manage_checkpoints', 'Open Checkpoints & Imports')}
-            </span>
-          </MotionButton>
-        </div>
-      )}
-      </div>
-
-      {/* Background Notifications & Offline Cache */}
-      <div className="hk-flat-section space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <label className="text-xs font-semibold text-gray-300 uppercase tracking-wider flex items-center gap-1.5">
-            <Bell size={14} className="text-fantasy-accent" />
-            <span>{t('notifications.section_title', 'Background Alerts & Offline Cache')}</span>
-          </label>
-          <span className="hk-chip text-[10px] font-mono">
-            {t(`notifications.perm_${notifyPermission}`, notifyPermission)}
-          </span>
-        </div>
-
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <span className="text-xs font-semibold text-gray-200 block">
-              {t('notifications.enable_label', 'Background Tab Notifications')}
-            </span>
-            <span className="text-[11px] text-gray-400">
-              {t('notifications.enable_desc', 'Show a desktop alert only when another tab is focused and your scene finishes or a DM arrives.')}
-            </span>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            disabled={!webNotifySupported}
-            aria-checked={notificationsEnabled}
-            aria-label={t('notifications.enable_label', 'Background Tab Notifications')}
-            onClick={async () => {
-              const next = !notificationsEnabled;
-              if (next && webNotifySupported && getNotificationPermission() === 'default') {
-                const perm = await requestNotificationPermission();
-                setNotifyPermission(perm);
-                setNotificationsEnabled(perm === 'granted');
-                return;
-              }
-              setNotifyPermission(getNotificationPermission());
-              setNotificationsEnabled(next);
-            }}
-            className={`hk-toggle ${notificationsEnabled ? 'is-on' : ''} disabled:cursor-not-allowed`}
-          />
-        </div>
-
-        <div className={`flex items-center justify-between gap-4 transition-opacity ${notificationsEnabled ? '' : 'opacity-55'}`}>
-          <div>
-            <span className="text-xs font-semibold text-gray-200 block">
-              {t('notifications.previews_label', 'Show notification previews')}
-            </span>
-            <span className="text-[11px] text-gray-400">
-              {t('notifications.previews_desc', 'When off (recommended for privacy), alerts use spoiler-free generic text.')}
-            </span>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={notificationPreviews}
-            aria-label={t('notifications.previews_label', 'Show notification previews')}
-            onClick={() => setNotificationPreviews(!notificationPreviews)}
-            className={`hk-toggle ${notificationPreviews ? 'is-on' : ''}`}
-          />
-        </div>
-
-        {user?.user_id && (
-          <div className="pt-2.5 border-t border-fantasy-border/25 flex items-center justify-between gap-3 flex-wrap">
-            <div className="min-w-0">
-              <span className="text-xs font-semibold text-gray-200 flex items-center gap-1.5">
-                <HardDrive size={13} className="text-fantasy-accent shrink-0" />
-                <span>{t('offline.cache_title', 'Offline Chronicle Cache')}</span>
-              </span>
-              <span className="text-[11px] text-gray-400 block mt-0.5">
-                {offlineClearedNotice
-                  ? t('offline.cache_cleared', 'Offline chronicle cache cleared.')
-                  : t('offline.cache_desc', 'Automatically clears when you sign out and stays off in Share Mode.')}
-              </span>
-            </div>
-            <MotionButton
-              type="button"
-              onClick={async () => {
-                await clearOfflineChroniclesForUser(user.user_id);
-                setOfflineClearedNotice(true);
-              }}
-              className="hk-btn hk-btn-ghost h-8 px-2.5 text-xs text-rose-300 border border-rose-500/35 hover:bg-rose-500/15"
-            >
-              {t('offline.clear_cache', 'Clear Offline Cache')}
-            </MotionButton>
+        {!hasSessionId && (
+          <div className="px-3 py-2 rounded-lg border border-fantasy-border/35 bg-gray-500/10 text-xs text-gray-200">
+            {t(
+              'settings.others_no_session_hint',
+              'Start or resume an adventure session to export its active chronicle or portable save.'
+            )}
           </div>
         )}
-      </div>
+
+        {feedback && (
+          <div
+            role={feedback.type === 'error' ? 'alert' : 'status'}
+            className={`px-3 py-2 rounded-lg border text-xs ${
+              feedback.type === 'error'
+                ? 'bg-red-500/15 border-red-500/40 text-red-200'
+                : 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
+            }`}
+          >
+            {feedback.text}
+          </div>
+        )}
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {exportActions.map((item) => {
+            const Icon = item.icon;
+            const isBusy = busyAction === item.id;
+            return (
+              <MotionButton
+                key={item.id}
+                type="button"
+                onClick={item.onClick}
+                disabled={item.disabled}
+                className="flex items-start gap-3 p-3 rounded-xl border border-fantasy-border/40 bg-gray-500/10 hover:border-fantasy-accent/55 hover:bg-fantasy-accent/10 text-left transition-colors disabled:opacity-45 disabled:cursor-not-allowed min-w-0"
+              >
+                <span className="grid place-items-center w-8 h-8 rounded-lg bg-fantasy-accent/15 border border-fantasy-accent/35 text-fantasy-accent shrink-0 mt-0.5">
+                  {isBusy ? <Loader2 size={15} className="animate-spin" /> : <Icon size={15} />}
+                </span>
+                <span className="min-w-0 flex-1 space-y-0.5">
+                  <span className="block text-xs font-semibold text-gray-100 leading-snug">
+                    {item.label}
+                  </span>
+                  <span className="block text-xs text-gray-300 leading-snug">
+                    {item.desc}
+                  </span>
+                </span>
+              </MotionButton>
+            );
+          })}
+        </div>
+      </SettingsGroup>
+
+      {/* Section 2: Background Alerts & Offline Cache */}
+      <SettingsGroup
+        title={t('notifications.section_title', 'Background Alerts & Offline Cache')}
+        icon={Bell}
+        action={
+          <span className="hk-chip text-[11px] font-mono">
+            {t(`notifications.perm_${notifyPermission}`, notifyPermission)}
+          </span>
+        }
+      >
+        <SettingToggleRow
+          title={t('notifications.enable_label', 'Background Tab Notifications')}
+          description={t(
+            'notifications.enable_desc',
+            'Show a desktop alert only when another tab is focused and your scene finishes or a DM arrives.'
+          )}
+          checked={notificationsEnabled}
+          disabled={!webNotifySupported}
+          onChange={async () => {
+            const next = !notificationsEnabled;
+            if (next && webNotifySupported && getNotificationPermission() === 'default') {
+              const perm = await requestNotificationPermission();
+              setNotifyPermission(perm);
+              setNotificationsEnabled(perm === 'granted');
+              return;
+            }
+            setNotifyPermission(getNotificationPermission());
+            setNotificationsEnabled(next);
+          }}
+        />
+
+        <SettingToggleRow
+          title={t('notifications.previews_label', 'Show notification previews')}
+          description={t(
+            'notifications.previews_desc',
+            'When off (recommended for privacy), alerts use spoiler-free generic text.'
+          )}
+          checked={notificationPreviews}
+          dimmed={!notificationsEnabled}
+          onChange={() => setNotificationPreviews(!notificationPreviews)}
+        />
+
+        {user?.user_id && (
+          <div className="pt-2.5 border-t border-fantasy-border/25">
+            <SettingRow
+              title={t('offline.cache_title', 'Offline Chronicle Cache')}
+              description={
+                offlineClearedNotice
+                  ? t('offline.cache_cleared', 'Offline chronicle cache cleared.')
+                  : t('offline.cache_desc', 'Automatically clears when you sign out and stays off in Share Mode.')
+              }
+              control={
+                <MotionButton
+                  type="button"
+                  onClick={async () => {
+                    await clearOfflineChroniclesForUser(user.user_id);
+                    setOfflineClearedNotice(true);
+                  }}
+                  className="hk-btn hk-btn-ghost h-8 px-3 text-xs text-rose-300 border border-rose-500/35 hover:bg-rose-500/15"
+                >
+                  {t('offline.clear_cache', 'Clear Offline Cache')}
+                </MotionButton>
+              }
+            />
+          </div>
+        )}
+      </SettingsGroup>
     </div>
   );
 };

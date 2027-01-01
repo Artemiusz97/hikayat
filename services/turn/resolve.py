@@ -2617,37 +2617,145 @@ async def _resolve_action_inner(
                     xp_l_gained = total_xp
                     lvls_l_gained = list(lvls or [])
 
-        def _refresh_post_exit_room_choices(target_sess: Any) -> None:
+        def _refresh_post_exit_room_choices(
+            target_sess: Any,
+            *,
+            dropped_partner_names: tuple[str, ...] = (),
+            restored_phys: Any = None,
+        ) -> None:
             if not isinstance(outcome, dict):
                 return
+            from content import namegen
+            from mechanics.characters.physical_state import is_erotic_intimate_contact
             from mechanics.combat.simulation_room import COMBAT_SIM_INTENT, COMBAT_SIM_SUB_INTENTS
             from mechanics.intimacy.desire_room import DESIRE_ROOM_INTENT, DESIRE_ROOM_SUB_INTENTS
+            from mechanics.intimacy.intimate_excitement import INTIMATE_EXIT_KEYWORDS
+
+            eff_sess = target_sess if isinstance(target_sess, dict) else session
+            _restored_erotic = is_erotic_intimate_contact(
+                str((restored_phys or {}).get("intimate_contact") or "")
+            ) if isinstance(restored_phys, dict) else False
+            _restored_has_dlg = bool(
+                (eff_sess or {}).get("dialogue_partners") or (eff_sess or {}).get("dialogue_partner")
+            )
+            _restored_has_enemies = bool(
+                [
+                    _re_chk
+                    for _re_chk in ((eff_sess or {}).get("nearby_enemies") or ())
+                    if isinstance(_re_chk, dict) and int(_re_chk.get("hp", 1) or 0) > 0
+                ]
+            )
+            _kept_name_lows: set[str] = set()
+            _kept_names: list[str] = []
+            for _kn_obj in (
+                list((eff_sess or {}).get("current_npcs") or ())
+                + list((eff_sess or {}).get("party_npcs") or ())
+            ):
+                _kn_str = game_engine._get_npc_name(_kn_obj).strip()
+                if _kn_str:
+                    _kept_name_lows.add(_kn_str.lower())
+                    _kept_names.append(_kn_str)
+            for _kd in (
+                (eff_sess or {}).get("dialogue_partners")
+                if isinstance((eff_sess or {}).get("dialogue_partners"), list)
+                else ([(eff_sess or {}).get("dialogue_partner")] if (eff_sess or {}).get("dialogue_partner") else [])
+            ):
+                _kd_str = str(_kd or "").strip()
+                if _kd_str:
+                    _kept_name_lows.add(_kd_str.lower())
+                    _kept_names.append(_kd_str)
+            _kept_tokens: set[str] = {
+                tok
+                for nm in _kept_names
+                for tok in re.split(r"\W+", nm.lower())
+                if len(tok) >= 3
+            }
+            _dropped_full_lows: set[str] = set()
+            _dropped_unique_tokens: set[str] = set()
+            _peer_pool = _kept_names + list(dropped_partner_names)
+            for _dp_nm in dropped_partner_names:
+                _dp_s = str(_dp_nm or "").strip()
+                _dp_l = _dp_s.lower()
+                if not _dp_l or _dp_l in _kept_name_lows:
+                    continue
+                _dropped_full_lows.add(_dp_l)
+                for _tok in namegen.get_unique_person_tokens(_dp_s, peer_names=_peer_pool, min_len=3):
+                    _tok_l = str(_tok or "").strip().lower()
+                    if _tok_l and len(_tok_l) >= 3 and _tok_l not in _kept_tokens:
+                        _dropped_unique_tokens.add(_tok_l)
+
+            def _targets_dropped_partner(ch: dict[str, Any], lbl_low: str) -> bool:
+                if not _dropped_full_lows and not _dropped_unique_tokens:
+                    return False
+                _tgt_low = str(ch.get("target_npc") or "").strip().lower()
+                if _tgt_low and (_tgt_low in _dropped_full_lows or _tgt_low in _dropped_unique_tokens):
+                    return True
+                _cbt_tgt_low = str(ch.get("combat_target") or "").strip().lower()
+                if _cbt_tgt_low and (_cbt_tgt_low in _dropped_full_lows or _cbt_tgt_low in _dropped_unique_tokens):
+                    return True
+                for _df in _dropped_full_lows:
+                    if re.search(rf"\b{re.escape(_df)}\b", lbl_low):
+                        return True
+                for _dt in _dropped_unique_tokens:
+                    if re.search(rf"\b{re.escape(_dt)}\b", lbl_low):
+                        return True
+                return False
 
             def _keep_real_choice(ch: Any) -> bool:
                 if not isinstance(ch, dict):
                     return False
                 ch_int = str(ch.get("intent") or "").strip().lower()
                 ch_sub = str(ch.get("sub_intent") or "").strip().lower()
-                return not (
+                lbl_low = str(ch.get("label") or "").strip().lower()
+                if (
                     ch.get("is_combat_sim_choice")
                     or ch.get("is_desire_room_choice")
                     or ch_int in (COMBAT_SIM_INTENT, DESIRE_ROOM_INTENT)
                     or ch_sub in COMBAT_SIM_SUB_INTENTS
                     or ch_sub in DESIRE_ROOM_SUB_INTENTS
+                ):
+                    return False
+                if ch.get("_intimate_scene_choice") and not _restored_erotic:
+                    return False
+                if not _restored_has_enemies and (
+                    ch.get("_combat_deck_card")
+                    or ch.get("combat_target")
+                    or ch_int in ("combat", "combat_action")
+                ):
+                    return False
+                if not _restored_has_dlg and (
+                    ch.get("ends_dialogue")
+                    or ch_int == "dialogue_exit"
+                    or ch_sub in ("ask_partner_desire", "player_yielded", "slow_down", "round_two", "aftercare")
+                    or any(kw in lbl_low for kw in INTIMATE_EXIT_KEYWORDS)
+                ):
+                    return False
+                if _targets_dropped_partner(ch, lbl_low):
+                    return False
+                return True
+
+            def _is_authored_non_fallback_choice(ch: Any) -> bool:
+                return (
+                    isinstance(ch, dict)
+                    and not ch.get("is_fallback")
+                    and not ch.get("_tactical_cover_choice")
+                    and not ch.get("_auto_injected_bystander")
+                    and not ch.get("_companion_speak_choice")
                 )
 
             raw_exit_c = outcome.get("next_choices") if outcome.get("next_choices") is not None else outcome.get("choices")
             filtered_c = [ch for ch in (raw_exit_c or []) if _keep_real_choice(ch)]
-            if filtered_c:
+            if filtered_c and any(_is_authored_non_fallback_choice(ch) for ch in filtered_c):
                 outcome["choices"] = filtered_c
                 outcome["next_choices"] = list(filtered_c)
                 outcome.pop("_hybrid_choices_built", None)
                 return
 
-            eff_sess = target_sess if isinstance(target_sess, dict) else session
             restored_c = [
                 ch for ch in ((eff_sess or {}).get("choices") or []) if _keep_real_choice(ch)
             ]
+            if not restored_c and filtered_c:
+                restored_c = filtered_c
             if not restored_c and hasattr(game_engine, "build_hybrid_turn_choices"):
                 try:
                     rebuilt = game_engine.build_hybrid_turn_choices(
@@ -2669,28 +2777,64 @@ async def _resolve_action_inner(
                 outcome.pop("_hybrid_choices_built", None)
 
         if _is_sim_exit_res and _is_in_sim_res(session):
+            _pre_exit_sim_names: list[str] = []
+            for _sim_e_src in (
+                (session.get("nearby_enemies") or ()) if isinstance(session, dict) else (),
+                (outcome.get("nearby_enemies") or ()) if isinstance(outcome, dict) else (),
+            ):
+                for _se_pre in _sim_e_src:
+                    if isinstance(_se_pre, dict):
+                        _se_pre_nm = str(_se_pre.get("name") or "").strip()
+                        if _se_pre_nm:
+                            _pre_exit_sim_names.append(_se_pre_nm)
+            _dropped_sim_enemy_names = tuple(dict.fromkeys(_pre_exit_sim_names))
+
             _exit_sim_out = _exit_sim_room_res(session_id, conn=uow_conn)
             _reloaded_after_sim = db.get_session(session_id)
+            _restored_phys_sim = db.get_session_physical_state(session_id) or {}
+            _origin_rep_sim = _exit_sim_out.get("origin_latest_combat_report")
             if isinstance(_reloaded_after_sim, dict):
                 f_sess = _reloaded_after_sim
                 if isinstance(session, dict):
                     session["current_node_id"] = _reloaded_after_sim.get("current_node_id", "")
                     session["current_location"] = _reloaded_after_sim.get("current_location", "")
+                    session["current_day"] = _reloaded_after_sim.get("current_day", session.get("current_day", 1))
+                    session["current_minute"] = _reloaded_after_sim.get("current_minute", session.get("current_minute", 480))
+                    session["scene_image_url"] = _reloaded_after_sim.get("scene_image_url")
+                    session["current_npcs"] = copy.deepcopy(_reloaded_after_sim.get("current_npcs") or [])
+                    session["party_npcs"] = copy.deepcopy(_reloaded_after_sim.get("party_npcs") or [])
+                    session["dialogue_partners"] = list(_reloaded_after_sim.get("dialogue_partners") or [])
+                    session["dialogue_partner"] = _reloaded_after_sim.get("dialogue_partner")
+                    session["nearby_enemies"] = []
+                    session["physical_state"] = copy.deepcopy(_restored_phys_sim)
+                    session.pop("_physical_state", None)
                     session["in_combat_sim"] = False
+                    session["latest_combat_report"] = copy.deepcopy(_origin_rep_sim) if isinstance(_origin_rep_sim, dict) else None
                     if isinstance(session.get("extra"), dict):
                         session["extra"]["in_combat_sim"] = False
                         session["extra"]["combat_sim_entered_turn"] = None
+                        session["extra"]["dialogue_partners"] = _reloaded_after_sim.get("dialogue_partners")
+                        session["extra"]["latest_combat_report"] = copy.deepcopy(_origin_rep_sim) if isinstance(_origin_rep_sim, dict) else None
             if isinstance(outcome, dict):
                 outcome["location"] = _exit_sim_out.get("origin_location") or ""
                 outcome["current_node_id"] = _exit_sim_out.get("origin_node_id") or ""
                 outcome["focal_point"] = (f_sess or {}).get("focal_point") or ""
                 outcome["nearby_enemies"] = []
                 outcome["npcs_present"] = copy.deepcopy((f_sess or {}).get("current_npcs") or [])
-                outcome["dialogue_partners"] = (f_sess or {}).get("dialogue_partner")
+                outcome["dialogue_partners"] = list((f_sess or {}).get("dialogue_partners") or [])
                 outcome["dialogue_partner"] = (f_sess or {}).get("dialogue_partner")
                 outcome["combat_threat_ledger"] = {}
                 outcome["combat_boss_telegraph"] = {}
-                _refresh_post_exit_room_choices(f_sess)
+                outcome["combat_report"] = None
+                outcome["combat_log"] = []
+                outcome.pop("_combat_log", None)
+                outcome["_physical_state"] = copy.deepcopy(_restored_phys_sim)
+                outcome.pop("_exited_partners", None)
+                _refresh_post_exit_room_choices(
+                    f_sess,
+                    dropped_partner_names=_dropped_sim_enemy_names,
+                    restored_phys=_restored_phys_sim,
+                )
             for _drop_k in (
                 "nearby_enemies",
                 "current_npcs",
@@ -2700,18 +2844,44 @@ async def _resolve_action_inner(
                 "focal_point",
                 "party_npcs",
                 "merchant",
+                "choices",
+                "scene_image_url",
+                "current_day",
+                "current_minute",
             ):
                 _merged_sess_kwargs.pop(_drop_k, None)
             _merged_sess_extra["in_combat_sim"] = False
             _merged_sess_extra["combat_sim_entered_turn"] = None
+            _merged_sess_extra["dialogue_partners"] = (f_sess or {}).get("dialogue_partners")
+            _merged_sess_extra["latest_combat_report"] = copy.deepcopy(_origin_rep_sim) if isinstance(_origin_rep_sim, dict) else None
             n_char = db.get_character(user_id, session_id=session_id)
             xp_l_gained = 0
             lvls_l_gained = []
             xp_by_u = {}
             levels_by_u = {}
         elif _is_des_exit_res and _is_in_desire_res(session):
+            from mechanics.intimacy.desire_room import get_desire_room_state as _get_des_st_exit
+
+            _pre_exit_des_st = _get_des_st_exit(session_id, session=session, conn=uow_conn)
+            _pre_exit_des_names: list[str] = [
+                str(nm).strip()
+                for nm in ((_pre_exit_des_st or {}).get("partner_names") or ())
+                if str(nm or "").strip()
+            ]
+            for _cn_pre_des in (session.get("current_npcs") or ()) if isinstance(session, dict) else ():
+                if isinstance(_cn_pre_des, dict) and (
+                    _cn_pre_des.get("is_desire_room_partner")
+                    or _cn_pre_des.get("is_desire_room_bystander")
+                    or str(_cn_pre_des.get("npc_id") or "").strip().lower().startswith("desire_")
+                ):
+                    _cn_pre_nm = str(_cn_pre_des.get("name") or "").strip()
+                    if _cn_pre_nm:
+                        _pre_exit_des_names.append(_cn_pre_nm)
+            _pre_exit_des_names = list(dict.fromkeys(_pre_exit_des_names))
+
             _exit_des_out = _exit_desire_room_res(session_id, conn=uow_conn)
             _reloaded_after_des = db.get_session(session_id)
+            _restored_phys_des = db.get_session_physical_state(session_id) or {}
             if isinstance(_reloaded_after_des, dict):
                 f_sess = _reloaded_after_des
                 if isinstance(session, dict):
@@ -2720,22 +2890,50 @@ async def _resolve_action_inner(
                     session["current_day"] = _reloaded_after_des.get("current_day", session.get("current_day", 1))
                     session["current_minute"] = _reloaded_after_des.get("current_minute", session.get("current_minute", 480))
                     session["scene_image_url"] = _reloaded_after_des.get("scene_image_url")
+                    session["current_npcs"] = copy.deepcopy(_reloaded_after_des.get("current_npcs") or [])
+                    session["dialogue_partners"] = list(_reloaded_after_des.get("dialogue_partners") or [])
+                    session["dialogue_partner"] = _reloaded_after_des.get("dialogue_partner")
+                    session["physical_state"] = copy.deepcopy(_restored_phys_des)
+                    session.pop("_physical_state", None)
                     session["in_desire_room"] = False
                     session["desire_room_state"] = None
                     if isinstance(session.get("extra"), dict):
                         session["extra"]["in_desire_room"] = False
                         session["extra"]["desire_room_entered_turn"] = None
                         session["extra"]["desire_room_state"] = None
+                        session["extra"]["dialogue_partners"] = _reloaded_after_des.get("dialogue_partners")
+            _restored_present_lows: set[str] = set()
+            for _rn_des in (
+                list((f_sess or {}).get("current_npcs") or ())
+                + list((f_sess or {}).get("party_npcs") or ())
+            ):
+                _rn_nm = game_engine._get_npc_name(_rn_des).strip().lower()
+                if _rn_nm:
+                    _restored_present_lows.add(_rn_nm)
+            for _rdp_des in ((f_sess or {}).get("dialogue_partners") or ()):
+                _rdp_nm = str(_rdp_des or "").strip().lower()
+                if _rdp_nm:
+                    _restored_present_lows.add(_rdp_nm)
+            _dropped_des_names = tuple(
+                nm for nm in _pre_exit_des_names if nm.strip().lower() not in _restored_present_lows
+            )
             if isinstance(outcome, dict):
                 outcome["location"] = _exit_des_out.get("origin_location") or ""
                 outcome["current_node_id"] = _exit_des_out.get("origin_node_id") or ""
                 outcome["focal_point"] = (f_sess or {}).get("focal_point") or ""
                 outcome["nearby_enemies"] = []
                 outcome["npcs_present"] = copy.deepcopy((f_sess or {}).get("current_npcs") or [])
-                outcome["dialogue_partners"] = (f_sess or {}).get("dialogue_partners") or []
+                outcome["dialogue_partners"] = list((f_sess or {}).get("dialogue_partners") or [])
                 outcome["dialogue_partner"] = (f_sess or {}).get("dialogue_partner")
+                outcome["_physical_state"] = copy.deepcopy(_restored_phys_des)
+                outcome["intimate_update"] = None
+                outcome.pop("_exited_partners", None)
                 outcome["_skip_auto_scene_image"] = True
-                _refresh_post_exit_room_choices(f_sess)
+                _refresh_post_exit_room_choices(
+                    f_sess,
+                    dropped_partner_names=_dropped_des_names,
+                    restored_phys=_restored_phys_des,
+                )
             for _drop_k in (
                 "nearby_enemies",
                 "current_npcs",
@@ -3012,8 +3210,10 @@ async def _resolve_action_inner(
             history_entry["combat_log"] = combat_log
         combat_report = outcome.get("combat_report") if isinstance(outcome.get("combat_report"), dict) else None
         if combat_report is not None:
+            if _is_sim_turn_res and not _is_sim_exit_res:
+                combat_report["is_combat_sim"] = True
             _rep_outcome = str(combat_report.get("outcome") or "").strip()
-            if _rep_outcome and _rep_outcome != "ongoing" and not outcome.get("_combat_ended_event_persisted"):
+            if _rep_outcome and _rep_outcome != "ongoing" and not _is_sim_turn_res and not outcome.get("_combat_ended_event_persisted"):
                 try:
                     from mechanics.combat.bridge import emit_combat_event
                     from mechanics.narrative.scene.events import CombatEndedEvent

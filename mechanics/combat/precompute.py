@@ -1838,7 +1838,9 @@ def precompute_combat_turn(session: dict, party: list, actions: list, *, persist
         round_log=round_log_rows,
     )
     combat_report = scenario_adapter.enrich_combat_report(combat_ctx_obj, combat_report)
-    if combat_over:
+    if in_sim_room and isinstance(combat_report, dict):
+        combat_report["is_combat_sim"] = True
+    if combat_over and not in_sim_room:
         scenario_adapter.on_combat_end(combat_ctx_obj, combat_report)
         from mechanics.narrative.scene.events import CombatEndedEvent
         party_uids_ev = [

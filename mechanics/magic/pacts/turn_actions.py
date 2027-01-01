@@ -468,6 +468,10 @@ def build_contextual_pact_scene_choices(
     scen_key = str(scenario_or_key or session.get("scenario") or "")
     if not is_entity_contracts_scenario(scen_key):
         return []
+    from mechanics.combat.simulation_room import is_session_in_combat_sim
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
+    if is_session_in_combat_sim(dict(session)) or is_session_in_desire_room(dict(session)):
+        return []
     enemies = [e for e in (session.get("nearby_enemies") or ()) if isinstance(e, Mapping) and int(e.get("hp", 0) or 0) > 0]
     if enemies:
         return []
@@ -574,6 +578,10 @@ def build_deaths_door_combat_choice(
 ) -> Optional[Dict[str, Any]]:
     """Inject a single active-combat Death's-Door Whisper choice when HP <= 20% with an open slot."""
     if not isinstance(session, Mapping) or not isinstance(char, Mapping):
+        return None
+    from mechanics.combat.simulation_room import is_session_in_combat_sim
+    from mechanics.intimacy.desire_room import is_session_in_desire_room
+    if is_session_in_combat_sim(dict(session)) or is_session_in_desire_room(dict(session)):
         return None
     enemies = [e for e in (session.get("nearby_enemies") or ()) if isinstance(e, Mapping) and int(e.get("hp", 0) or 0) > 0]
     if not enemies:

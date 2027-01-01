@@ -1827,6 +1827,19 @@ class PhoneMediaGenerateRequest(BaseModel):
     force_regenerate: bool = False
 
 
+class PhoneNotificationAckRequest(BaseModel):
+    user_id: int
+    contact_npc_id: Optional[str] = None
+    mark_feed_read: bool = False
+    acks: Optional[dict[str, str]] = None
+
+
+class PhoneGiftRequest(BaseModel):
+    user_id: int
+    item_id: int
+    note: Optional[str] = None
+
+
 class CalendarPinCreateRequest(BaseModel):
     user_id: Optional[int] = None
     year: int

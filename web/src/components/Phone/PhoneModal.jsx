@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import {
-  X, Camera, MessageSquare, Rss, Wifi,
+  X, Camera, MessageSquare, Rss, Signal, WifiOff,
   Calendar, ChevronLeft, ShoppingBag, ShieldAlert, Home,
   Settings, PanelRightClose, PanelRightOpen,
 } from 'lucide-react';
@@ -22,6 +22,7 @@ import PhoneShopApp from './PhoneShopApp';
 import PhoneBountiesApp from './PhoneBountiesApp';
 import PhoneSettingsApp from './PhoneSettingsApp';
 import PhonePhotoLightbox from './PhonePhotoLightbox';
+import { isAutomatedDispatchChannel } from './phoneHelpers';
 import {
   FOCAL_OBJECT_CLASS,
   isImageGenModeActive,
@@ -51,6 +52,9 @@ const PhoneModal = ({
   onRefreshCodex,
   onRefreshCharacter,
   onSessionPatch = null,
+  inventoryItems = [],
+  onEquipItem = null,
+  onToggleQuickBeltPin = null,
 }) => {
   const { t } = useTranslation();
   const {
@@ -97,6 +101,11 @@ const PhoneModal = ({
     commsStatus = { available: true },
     spiritRelayStaticActive = false,
     spiritRelayStaticNote = '',
+    unreadDmCounts = {},
+    unreadGossipCount = 0,
+    notificationAcks = {},
+    ackNotifications = null,
+    sendGift = null,
     refreshPhone,
     loadChatMessages,
     loadOlderMessages = null,
@@ -113,6 +122,16 @@ const PhoneModal = ({
       commsStatus?.spirit_relay_active ||
       session?.realm_hud?.supports_spirit_relay
   );
+  const signalState =
+    commsOffline && supportsSpiritRelay
+      ? 'spirit_relay'
+      : commsOffline
+        ? 'no_signal'
+        : 'connected';
+  const signalReason =
+    session?.realm_hud?.signal_reason ||
+    commsStatus?.reason ||
+    t('phone.no_signal_banner', 'No Signal — Isolated or jammed area (cached logs remain readable)');
 
   const resolvedProfile = phonePlayerProfile || codexHook?.playerProfile || session?.player_profile || null;
   const isStudentOrigin = Boolean(
@@ -155,12 +174,25 @@ const PhoneModal = ({
     onRefreshCodex,
     onSessionPatch,
     commsOffline,
+    bountyBoardLockedReason:
+      codexHook?.bountyBoardLockedReason || session?.bounty_board_locked_reason || null,
     t,
   });
 
+  useEffect(() => {
+    if (isOpen && activeApp === 'feed' && unreadGossipCount > 0 && ackNotifications) {
+      ackNotifications({ markFeedRead: true });
+    }
+  }, [isOpen, activeApp, unreadGossipCount, ackNotifications]);
+
+  const playerAgeGroup = String(
+    resolvedProfile?.age_group || session?.player_profile?.age_group || ''
+  ).toLowerCase();
+  const allowIntimateFilter = playerAgeGroup !== 'child' && session?.nsfw_enabled !== false;
+
   const wasOpenRef = useRef(false);
   const prevSessionIdRef = useRef(session?.id ?? null);
-  const realmHudRefreshKey = `${session?.id ?? ''}:${session?.realm_hud?.realm_id ?? ''}:${String(session?.realm_hud?.comms_isolated ?? '')}`;
+  const realmHudRefreshKey = `${session?.id ?? ''}:${session?.current_node_id ?? ''}:${session?.realm_hud?.realm_id ?? ''}:${String(session?.realm_hud?.comms_isolated ?? '')}`;
   const prevRealmHudKeyRef = useRef(realmHudRefreshKey);
   const refreshPhoneRef = useRef(refreshPhone);
   refreshPhoneRef.current = refreshPhone;
@@ -252,6 +284,8 @@ const PhoneModal = ({
   onClearInitialChatNpcRef.current = onClearInitialChatNpc;
   const socialSettersRef = useRef(null);
   socialSettersRef.current = social;
+  const ackNotificationsRef = useRef(ackNotifications);
+  ackNotificationsRef.current = ackNotifications;
 
   // Open requested DM thread (or home screen on false -> true transition) when modal opens
   useEffect(() => {
@@ -268,8 +302,9 @@ const PhoneModal = ({
       s.setSelectedPhoto(null);
       s.setPhotoActionError(null);
       setActiveAppRef.current?.('dms');
-      s.setMessagesSubTab('contacts');
+      s.setMessagesSubTab(isAutomatedDispatchChannel(initialChatNpc) ? 'dispatch' : 'contacts');
       s.setDmOutcomeBanner(null);
+      ackNotificationsRef.current?.({ contactNpcId: initialChatNpc });
       if (loadChatMessagesRef.current) {
         loadChatMessagesRef.current(initialChatNpc);
       }
@@ -288,12 +323,12 @@ const PhoneModal = ({
     displayTime = formatClockTime(session.current_minute, clockFormat);
   }
 
-  const apps = [
+    const unreadDmSum = Object.values(unreadDmCounts || {}).reduce((acc, n) => acc + (Number(n) || 0), 0);
+    const apps = [
     {
       id: 'photos',
       name: branding.gallery_app_name || t('phone.apps.photos', 'Photo Vault'),
       shortName: t('phone.apps.photos_short', 'Photos'),
-      subtitle: t('phone.apps.photos_sub', 'Vault & Media'),
       icon: Camera,
       gradient: 'from-pink-500 via-rose-500 to-pink-600',
       badge: (mediaGallery || []).length > 0 ? mediaGallery.length : null,
@@ -303,10 +338,9 @@ const PhoneModal = ({
       id: 'dms',
       name: branding.dm_app_name || t('phone.apps.dms', 'Messages'),
       shortName: t('phone.apps.dms_short', 'Messages'),
-      subtitle: t('phone.apps.dms_sub', 'Chats & Meetups'),
       icon: MessageSquare,
       gradient: 'from-emerald-500 via-teal-500 to-cyan-600',
-      badge: (appointments || []).length > 0 ? appointments.length : null,
+      badge: unreadDmSum > 0 ? unreadDmSum : null,
       badgeColor: 'bg-emerald-500',
     },
     {
@@ -316,10 +350,16 @@ const PhoneModal = ({
         branding.feed_app_name && branding.feed_app_name.length <= 10
           ? branding.feed_app_name
           : t('phone.apps.feed_short', 'Social'),
-      subtitle: t('phone.apps.feed_sub', 'Radar & Social'),
       icon: Rss,
       gradient: 'from-violet-500 via-purple-600 to-indigo-600',
-      badge: (gossipFeed || []).length > 0 ? (gossipHasMore ? `${gossipFeed.length}+` : gossipFeed.length) : null,
+      badge:
+        unreadGossipCount > 0
+          ? unreadGossipCount
+          : (gossipFeed || []).length > 0
+            ? gossipHasMore
+              ? `${gossipFeed.length}+`
+              : gossipFeed.length
+            : null,
       badgeColor: 'bg-purple-500',
     },
     {
@@ -414,8 +454,8 @@ const PhoneModal = ({
   }
 
   const scenarioKey = session?.scenario || 'fantasy';
-  const uiStyle = phonePrefs?.uiStyle === 'glass' ? 'glass' : 'classic';
-  const isGlass = uiStyle === 'glass';
+  const uiStyle = 'glass';
+  const phoneSize = phonePrefs?.phoneSize === 'compact' ? 'compact' : 'large';
   const focalCls = FOCAL_OBJECT_CLASS[phonePrefs?.wallpaperFocal || 'center'] || 'object-center';
   const dimAlpha = Math.max(0, Math.min(0.7, (phonePrefs?.wallpaperDim ?? 25) / 100));
   const timePhase = resolveTimeOfDayPhase(displayTime, session?.current_minute);
@@ -432,8 +472,7 @@ const PhoneModal = ({
     [phonePrefs, session, mediaGallery, social.activeCarouselEntry]
   );
 
-  const showWallpaperBackdrop = isGlass || activeApp === 'home';
-  const blurWallpaperNow = isGlass && activeApp !== 'home' && phonePrefs?.blurInApps !== false;
+  const blurWallpaperNow = activeApp !== 'home' && phonePrefs?.blurInApps !== false;
 
   const handleDockToggleClick = () => {
     if (onToggleDock) {
@@ -443,59 +482,74 @@ const PhoneModal = ({
     }
   };
 
+  const handleAckNotification = (notifKey, signature) => {
+    if (!ackNotifications || !notifKey) return;
+    ackNotifications({ acks: { [notifKey]: signature } });
+  };
+
+  const handleOpenChatWithAck = (npcId) => {
+    if (!npcId) return;
+    social.handleOpenChatWithContact(npcId);
+    ackNotifications?.({ contactNpcId: npcId });
+  };
+
   const phoneDeviceName = resolveLocalizedDeviceName(t, branding, session);
   const isDockedNow = Boolean(docked || phonePrefs?.docked);
+  const sizeShellCls =
+    phoneSize === 'compact'
+      ? 'md:h-[min(860px,calc(var(--app-height,100dvh)-3rem))] md:aspect-[9/19.5] md:w-auto md:max-w-[calc(100vw-2rem)] md:rounded-[44px]'
+      : 'md:h-[min(1120px,calc(var(--app-height,100dvh)-2rem))] md:aspect-[9/19.5] md:w-auto md:max-w-[calc(100vw-2rem)] md:rounded-[48px]';
 
   const phoneBody = (
     <>
-            {/* Full-Bleed Wallpaper Layer */}
-            {showWallpaperBackdrop && (
-              <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none">
-                <div
-                  className={`w-full h-full transition-all duration-300 ${
-                    blurWallpaperNow ? 'blur-[14px] scale-[1.06]' : 'scale-100'
-                  }`}
-                >
-                  {activeWallpaper?.url ? (
-                    <img
-                      key={activeWallpaper.url}
-                      src={activeWallpaper.url}
-                      alt=""
-                      className={`w-full h-full object-cover ${focalCls}`}
-                    />
-                  ) : (
-                    <div className="w-full h-full hk-phone-wp-iphone" />
-                  )}
-                </div>
-
-                {phonePrefs?.dynamicTimeTint && timeGrade !== 'none' && (
-                  <div
-                    className="absolute inset-0 pointer-events-none"
-                    style={{ backgroundImage: timeGrade }}
+            {/* Full-Bleed Edge-to-Edge Wallpaper Layer */}
+            <div className="absolute inset-0 z-0 overflow-hidden pointer-events-none">
+              <div
+                className={`w-full h-full transition-all duration-300 ${
+                  blurWallpaperNow ? 'scale-[1.06]' : 'scale-100'
+                }`}
+              >
+                {activeWallpaper?.url ? (
+                  <img
+                    key={activeWallpaper.url}
+                    src={activeWallpaper.url}
+                    alt=""
+                    className={`w-full h-full object-cover ${focalCls}`}
                   />
+                ) : (
+                  <div className="w-full h-full hk-phone-wp-iphone" />
                 )}
-                <div
-                  className="absolute inset-0 pointer-events-none transition-opacity duration-200"
-                  style={{ backgroundColor: `rgba(0, 0, 0, ${dimAlpha})` }}
-                />
               </div>
+
+              {phonePrefs?.dynamicTimeTint && timeGrade !== 'none' && (
+                <div
+                  className="absolute inset-0 pointer-events-none"
+                  style={{ backgroundImage: timeGrade }}
+                />
+              )}
+              <div
+                className="absolute inset-0 pointer-events-none transition-opacity duration-200"
+                style={{ backgroundColor: `rgba(0, 0, 0, ${dimAlpha})` }}
+              />
+            </div>
+
+            {/* Single Outer Frosted-Glass App Sheet (zero per-card blur stacking) */}
+            {activeApp !== 'home' && (
+              <div
+                aria-hidden="true"
+                className={`absolute inset-0 z-[1] pointer-events-none transition-opacity duration-200 ${
+                  blurWallpaperNow ? 'hk-phone-app-surface' : 'hk-phone-app-surface-unblurred'
+                }`}
+              />
             )}
 
-            {/* Dynamic Island / Speaker Notch & Status Bar */}
-            <div
-              className={`${docked ? 'flex' : 'hidden md:flex'} relative px-5 pt-2.5 pb-2 justify-between items-center text-xs font-semibold z-20 shrink-0 ${
-                isGlass
-                  ? 'hk-phone-chrome border-b text-gray-100'
-                  : activeApp === 'home'
-                    ? 'bg-transparent hk-phone-home-text'
-                    : 'text-gray-200 bg-neutral-950/90'
-              }`}
-            >
-              <span className="font-mono tabular-nums text-[11px] tracking-tight select-none">{displayTime}</span>
+            {/* Borderless Dynamic Island Status Overlay (zero border-b) */}
+            <div className={`${docked ? 'flex' : 'hidden md:flex'} relative px-6 pt-3 pb-2 justify-between items-center text-xs font-semibold z-20 shrink-0 hk-phone-home-text`}>
+              <span className="font-mono tabular-nums text-xs tracking-tight select-none">{displayTime}</span>
 
-              <div className="absolute left-1/2 -translate-x-1/2 top-1/2 -translate-y-1/2 w-20 h-3.5 bg-black rounded-full flex items-center justify-center gap-1.5 border border-neutral-800/80 shadow-inner pointer-events-none">
+              <div className="hk-phone-camera-island absolute left-1/2 -translate-x-1/2 top-2.5 w-[96px] h-[22px] rounded-full flex items-center justify-end pr-2.5 gap-1.5 pointer-events-none">
                 <span className="w-1.5 h-1.5 rounded-full bg-neutral-800" />
-                <span className="w-1.5 h-1.5 rounded-full bg-cyan-950/80" />
+                <span className="hk-phone-camera-lens w-2.5 h-2.5 rounded-full" />
               </div>
 
               <div className="flex items-center gap-1.5 select-none">
@@ -514,67 +568,65 @@ const PhoneModal = ({
                       ? t('phone.undock_title', 'Undock to Floating Modal')
                       : t('phone.dock_title', 'Dock Phone beside Story')
                   }
-                  className="hidden xl:inline-flex items-center justify-center p-1 rounded-full bg-black/35 hover:bg-black/60 text-gray-200 hover:text-fantasy-accent border border-white/15 transition-colors cursor-pointer"
+                  className="hidden xl:inline-flex items-center justify-center p-1 rounded-full bg-black/35 hover:bg-black/55 text-gray-100 hover:text-fantasy-accent border border-white/15 transition-colors cursor-pointer"
                 >
                   {isDockedNow ? <PanelRightClose size={12} /> : <PanelRightOpen size={12} />}
                 </button>
-                <Wifi size={12} />
-                <span className="text-[10px] font-mono">{t('phone.status_bar.network', '5G')}</span>
+                <span
+                  data-testid="phone-signal-status"
+                  data-signal-state={signalState}
+                  title={
+                    signalState === 'spirit_relay'
+                      ? t('phone.dms.spirit_relay_banner', 'Spirit Relay Active')
+                      : signalState === 'no_signal'
+                        ? signalReason
+                        : t('phone.status_bar.connected_title', 'Connected — Full Signal')
+                  }
+                  className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-mono leading-none ${
+                    signalState === 'no_signal'
+                      ? 'bg-rose-950/75 text-rose-200 border border-rose-500/45 font-bold'
+                      : signalState === 'spirit_relay'
+                        ? 'bg-amber-950/75 text-amber-200 border border-amber-400/45 font-bold'
+                        : 'text-gray-100'
+                  }`}
+                >
+                  {signalState === 'no_signal' ? (
+                    <>
+                      <WifiOff size={11} aria-hidden="true" />
+                      <span>{t('phone.status_bar.no_signal', 'No Signal')}</span>
+                    </>
+                  ) : signalState === 'spirit_relay' ? (
+                    <>
+                      <span aria-hidden="true">⛩</span>
+                      <span>{t('phone.status_bar.relay', 'Relay')}</span>
+                    </>
+                  ) : (
+                    <>
+                      <Signal size={12} aria-hidden="true" />
+                      <span>{t('phone.status_bar.network', '5G')}</span>
+                    </>
+                  )}
+                </span>
                 <div
                   className="flex items-center gap-[1px]"
                   title={t('phone.status_bar.battery_title', 'Battery: 88%', { percent: 88 })}
                 >
-                  <div className="w-[18px] h-[9.5px] rounded-[3px] border border-emerald-400/90 p-[1px] flex items-center bg-black/40">
-                    <div className="h-full w-[88%] bg-emerald-400 rounded-[1px]" />
+                  <div className="w-[20px] h-[10.5px] rounded-[3px] border border-emerald-400/90 p-[1.5px] flex items-center bg-black/35">
+                    <div className="h-full w-[88%] bg-emerald-400 rounded-[1.5px]" />
                   </div>
                   <div className="w-[1.5px] h-[4px] bg-emerald-400/90 rounded-r-[1px]" />
                 </div>
               </div>
             </div>
 
-            {/* In-App Header */}
-            {activeApp !== 'home' && (
-              <div
-                className={`relative z-10 px-4 py-2 flex items-center justify-between border-b shrink-0 select-none ${
-                  isGlass
-                    ? 'hk-phone-chrome'
-                    : 'border-neutral-900 bg-neutral-950/95'
-                }`}
-              >
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveApp('home');
-                    social.setSelectedPhoto(null);
-                    if (closeChat) closeChat();
-                  }}
-                  className="hk-phone-header-accent flex items-center gap-1 text-xs font-semibold text-pink-400 hover:text-pink-300 transition-colors cursor-pointer"
-                >
-                  <ChevronLeft size={16} />
-                  <span>{t('phone.nav.back_to_apps', 'Back to Apps')}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="p-1.5 rounded-full text-gray-400 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer"
-                  title={t('phone.nav.close', 'Close Phone')}
-                >
-                  <X size={18} />
-                </button>
-              </div>
-            )}
-
-            {/* Screen Canvas */}
+            {/* Screen Canvas (zero redundant top Back/Close bar) */}
             <div
               data-phone-app={activeApp}
-              className={`hk-phone-canvas flex-1 overflow-y-auto custom-scrollbar px-3.5 py-2.5 relative z-10 flex flex-col min-h-0 ${
-                !isGlass && activeApp !== 'home' ? 'bg-gradient-to-b from-neutral-900/40 to-black' : ''
-              }`}
+              className="hk-phone-canvas flex-1 overflow-y-auto custom-scrollbar px-4 pt-1 pb-3 relative z-10 flex flex-col min-h-0"
             >
-              {commsOffline && supportsSpiritRelay && activeApp === 'dms' ? (
-                <div className="mb-2.5 px-3 py-2 rounded-xl bg-amber-950/60 border border-amber-600/50 text-amber-200 text-[11px] font-semibold flex items-center gap-2 shrink-0">
-                  <span aria-hidden="true">⛩️</span>
+              {signalState === 'spirit_relay' && activeApp === 'dms' ? (
+                <div className="mb-2.5 px-3 py-2 rounded-xl bg-amber-950/60 border border-amber-500/45 text-amber-100 text-xs font-medium flex items-center gap-2 shrink-0">
+                  <span aria-hidden="true">⛩</span>
                   <span>
                     {t(
                       'phone.dms.spirit_relay_banner',
@@ -582,12 +634,10 @@ const PhoneModal = ({
                     )}
                   </span>
                 </div>
-              ) : commsOffline ? (
-                <div className="mb-2.5 px-3 py-2 rounded-xl bg-rose-950/75 border border-rose-700/60 text-rose-200 text-[11px] font-semibold flex items-center gap-2 shrink-0">
-                  <span aria-hidden="true">📵</span>
-                  <span>
-                    {t('phone.no_signal_banner', 'No Signal — Isolated Realm (cached logs remain readable)')}
-                  </span>
+              ) : commsOffline && activeApp !== 'home' && activeApp !== 'settings' ? (
+                <div className="mb-2.5 px-3 py-2 rounded-xl bg-rose-950/65 border border-rose-500/45 text-rose-100 text-xs font-medium flex items-center gap-2 shrink-0">
+                  <WifiOff size={13} aria-hidden="true" className="text-rose-300 shrink-0" />
+                  <span>{signalReason}</span>
                 </div>
               ) : null}
               {activeApp === 'home' && (
@@ -595,18 +645,32 @@ const PhoneModal = ({
                   displayTime={displayTime}
                   session={session}
                   appointments={appointments}
-                  availableBounties={[
-                    ...(showGeneralBounties ? commerce.generalAvailableBounties : []),
-                    ...(showSchoolBounties ? commerce.schoolAvailableBounties : []),
-                  ]}
+                  unreadDmCounts={unreadDmCounts}
+                  unreadGossipCount={unreadGossipCount}
+                  notificationAcks={notificationAcks}
+                  onAckNotification={handleAckNotification}
+                  availableBounties={
+                    (codexHook?.bountyBoardLockedReason || session?.bounty_board_locked_reason) === 'prologue'
+                      ? []
+                      : [
+                          ...(showGeneralBounties ? commerce.generalAvailableBounties : []),
+                          ...(showSchoolBounties ? commerce.schoolAvailableBounties : []),
+                        ]
+                  }
                   mediaGallery={mediaGallery}
                   apps={apps}
-                  onSelectApp={(appId) => {
-                    setActiveApp(appId);
+                  onSelectApp={(appId, opts = {}) => {
+                    if (appId === 'feed') {
+                      ackNotifications?.({ markFeedRead: true });
+                    }
+                    if (opts?.npcId) {
+                      handleOpenChatWithAck(opts.npcId);
+                    } else {
+                      setActiveApp(appId);
+                    }
                     social.setSelectedPhoto(null);
                   }}
                   clockStyle={phonePrefs?.clockStyle || 'modern'}
-                  uiStyle={uiStyle}
                   t={t}
                 />
               )}
@@ -657,8 +721,11 @@ const PhoneModal = ({
                   plannerItems={social.plannerItems}
                   cancellingCommitmentId={social.cancellingCommitmentId}
                   onCancelPlannerItem={social.handleCancelPlannerItem}
+                  plannerError={social.plannerError}
+                  onClearPlannerError={() => social.setPlannerError(null)}
                   onOpenMessages={() => setActiveApp('dms')}
-                  onOpenChatWithContact={social.handleOpenChatWithContact}
+                  onOpenChatWithContact={handleOpenChatWithAck}
+                  dmDirectory={social.dmDirectory}
                   commsOffline={commsOffline}
                   clockFormat={clockFormat}
                   t={t}
@@ -679,6 +746,7 @@ const PhoneModal = ({
                     social.setPhotoActionError(null);
                     social.setSelectedPhoto(photo);
                   }}
+                  allowIntimateFilter={allowIntimateFilter}
                   clockFormat={clockFormat}
                   t={t}
                 />
@@ -708,14 +776,25 @@ const PhoneModal = ({
                   onChangeDmInput={social.setDmInput}
                   onSendDm={social.handleSendDm}
                   onCloseChat={closeChat}
-                  appointments={appointments}
                   showDispatchTab={social.showDispatchTab}
                   messagesSubTab={social.messagesSubTab}
                   onChangeMessagesSubTab={social.setMessagesSubTab}
                   dmDirectory={social.dmDirectory}
                   dispatchDirectory={social.dispatchDirectory}
-                  onLoadChatMessages={loadChatMessages}
+                  onLoadChatMessages={(npcId) => {
+                    ackNotifications?.({ contactNpcId: npcId });
+                    loadChatMessages(npcId);
+                  }}
                   mediaGallery={mediaGallery}
+                  unreadDmCounts={unreadDmCounts}
+                  inventoryItems={inventoryItems}
+                  onSendGift={async (npcId, itemId, note) => {
+                    if (!sendGift) return null;
+                    const res = await sendGift(npcId, itemId, note);
+                    if (onRefreshInventory) onRefreshInventory();
+                    if (onRefreshCodex) onRefreshCodex();
+                    return res;
+                  }}
                   imageGenEnabled={effectiveImageGenMode}
                   onSelectPhoto={(photo) => {
                     social.setPhotoActionError(null);
@@ -760,7 +839,7 @@ const PhoneModal = ({
                   suggestedPeers={suggestedPeers}
                   contacts={contacts}
                   isStudentOrigin={isStudentOrigin}
-                  onOpenChatWithContact={social.handleOpenChatWithContact}
+                  onOpenChatWithContact={handleOpenChatWithAck}
                   commsOffline={commsOffline}
                   t={t}
                 />
@@ -776,6 +855,8 @@ const PhoneModal = ({
                   shopFeedback={commerce.shopFeedback}
                   onClearFeedback={() => commerce.setShopFeedback(null)}
                   onBuyDeliveryItem={commerce.handleBuyDeliveryItem}
+                  onEquipItem={onEquipItem}
+                  onToggleQuickBeltPin={onToggleQuickBeltPin}
                   inCombat={activeCombat}
                   commsOffline={commsOffline}
                   scenario={scenarioKey}
@@ -794,12 +875,13 @@ const PhoneModal = ({
                   bountySourceTab={commerce.bountySourceTab}
                   onChangeBountySourceTab={(tab) => {
                     commerce.setBountySourceTab(tab);
-                    if (tab === 'generic') commerce.setSelectedFactionFilter('all');
+                    if (tab !== 'faction') commerce.setSelectedFactionFilter('all');
                   }}
                   allAvailableBounties={commerce.allAvailableBounties}
                   availableBounties={commerce.availableBounties}
                   activeBounties={commerce.activeBounties}
-                  factionsList={commerce.factionsList}
+                  factionsList={commerce.eligibleFactionsList}
+                  boardMeta={commerce.generalBoardMeta}
                   selectedFactionFilter={commerce.selectedFactionFilter}
                   onSelectFactionFilter={commerce.setSelectedFactionFilter}
                   bountyActionBanner={commerce.bountyActionBanner}
@@ -807,6 +889,7 @@ const PhoneModal = ({
                   onAcceptBounty={commerce.handleAcceptBounty}
                   onAbandonBounty={commerce.handleAbandonBounty}
                   busyBountyId={commerce.busyBountyId}
+                  bountyBoardLockedReason={codexHook?.bountyBoardLockedReason || session?.bounty_board_locked_reason || null}
                   commsOffline={commsOffline}
                   scenario={scenarioKey}
                   t={t}
@@ -833,14 +916,8 @@ const PhoneModal = ({
               t={t}
             />
 
-            {/* Gesture Navigation Bar */}
-            <div
-              className={`relative z-10 px-5 py-2.5 border-t flex items-center justify-between shrink-0 select-none ${
-                isGlass
-                  ? 'hk-phone-chrome'
-                  : 'bg-neutral-950/95 border-neutral-800/70'
-              }`}
-            >
+            {/* Borderless Floating Bottom Gesture Area */}
+            <div className="hk-phone-gesture-scrim relative z-20 px-4 pt-2.5 pb-3 flex items-center justify-between gap-2 shrink-0 select-none">
               <button
                 type="button"
                 onClick={() => {
@@ -856,11 +933,17 @@ const PhoneModal = ({
                     onClose();
                   }
                 }}
-                className="flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold text-gray-400 hover:text-white hover:bg-neutral-800/70 transition-all active:scale-95 cursor-pointer"
+                className={`min-h-[40px] px-3.5 py-2 rounded-full bg-white/[0.09] hover:bg-white/[0.17] border border-white/15 flex items-center gap-1.5 text-sm font-semibold text-gray-100 hover:text-white transition-colors active:scale-95 cursor-pointer shrink-0 ${
+                  activeApp === 'home' && !social.selectedPhoto ? 'invisible pointer-events-none' : ''
+                }`}
                 title={t('phone.nav.back_tooltip', 'Back / Previous Screen')}
               >
-                <ChevronLeft size={16} />
-                <span className="text-[11px]">{t('phone.nav.back', 'Back')}</span>
+                <ChevronLeft size={16} aria-hidden="true" />
+                <span>
+                  {activeApp === 'dms' && activeChatNpc
+                    ? branding.dm_app_name || t('phone.apps.dms', 'Messages')
+                    : t('phone.nav.home', 'Home')}
+                </span>
               </button>
 
               <button
@@ -876,20 +959,21 @@ const PhoneModal = ({
                     onClose();
                   }
                 }}
-                className="group py-2 px-6 flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/80 rounded-full"
+                className="group min-h-[40px] min-w-[88px] px-4 py-2.5 rounded-full hover:bg-white/[0.1] flex items-center justify-center cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400/80 transition-colors"
+                aria-label={activeApp !== 'home' ? t('phone.nav.tap_home', 'Tap for Home') : t('phone.nav.tap_lock', 'Tap to Lock Phone')}
                 title={activeApp !== 'home' ? t('phone.nav.tap_home', 'Tap for Home') : t('phone.nav.tap_lock', 'Tap to Lock Phone')}
               >
-                <div className="w-28 h-1.5 bg-neutral-600 group-hover:bg-neutral-300 rounded-full transition-all group-active:scale-95 group-hover:h-2" />
+                <div className="w-20 sm:w-24 h-2 bg-white/65 group-hover:bg-white rounded-full transition-all group-active:scale-95" />
               </button>
 
               <button
                 type="button"
                 onClick={onClose}
-                className="flex items-center gap-1 px-3 py-1 rounded-full text-xs font-semibold text-gray-400 hover:text-white hover:bg-neutral-800/70 transition-all active:scale-95 cursor-pointer"
+                className="min-h-[40px] px-3.5 py-2 rounded-full bg-white/[0.09] hover:bg-white/[0.17] border border-white/15 flex items-center gap-1.5 text-sm font-semibold text-gray-100 hover:text-white transition-colors active:scale-95 cursor-pointer shrink-0"
                 title={t('phone.nav.lock_tooltip', 'Lock & Sleep Phone')}
               >
-                <span className="text-[11px]">{t('phone.nav.lock', 'Lock')}</span>
-                <X size={14} />
+                <span>{t('phone.nav.lock', 'Lock')}</span>
+                <X size={16} aria-hidden="true" />
               </button>
             </div>
     </>
@@ -903,7 +987,7 @@ const PhoneModal = ({
         aria-label={phoneDeviceName}
         data-phone-docked="true"
         data-phone-style={uiStyle}
-        className="hk-phone-shell w-full h-full min-h-0 rounded-[24px] border-[3px] border-neutral-800 shadow-[0_12px_36px_rgba(0,0,0,0.65)] ring-1 ring-neutral-700/50 flex flex-col bg-neutral-950 text-gray-100 select-none overflow-hidden relative focus:outline-none"
+        className={`hk-phone-shell w-full h-full min-h-0 rounded-[24px] border-[3px] shadow-[0_12px_36px_rgba(0,0,0,0.65)] flex flex-col text-gray-100 select-none overflow-hidden relative focus:outline-none`}
       >
         {phoneBody}
       </div>
@@ -936,7 +1020,7 @@ const PhoneModal = ({
             animate={reduced ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
             exit={reduced ? { opacity: 0 } : { opacity: 0, y: 14, scale: 0.96 }}
             transition={reduced ? { duration: 0.14 } : SPRING_PANEL}
-            className="hk-phone-shell w-full h-full md:max-w-[420px] md:h-[840px] md:max-h-[calc(var(--app-height,100dvh)-1.5rem)] md:rounded-[44px] md:border-[6px] md:border-neutral-800 md:shadow-[0_0_50px_rgba(0,0,0,0.85)] md:ring-1 md:ring-neutral-700/50 flex flex-col bg-neutral-950 overflow-hidden relative pb-[max(0.6rem,env(safe-area-inset-bottom))] md:pb-0 focus:outline-none"
+            className={`hk-phone-shell w-full h-full ${sizeShellCls} md:border-[5px] md:shadow-[0_0_50px_rgba(0,0,0,0.85)] flex flex-col overflow-hidden relative pb-[max(0.6rem,env(safe-area-inset-bottom))] md:pb-0 focus:outline-none`}
           >
             {phoneBody}
           </motion.div>

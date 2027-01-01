@@ -416,6 +416,9 @@ COMBAT_SIM_STRINGS = {
     "spawn_elite_multi": "Przyzwij grupę elitarnych wrogów (2–3)",
     "blocked_travel": "Sala Symulacji Bojowej jest zapieczętowana. Użyj opcji Opuść Salę Symulacji, aby wyjść.",
     "blocked_commerce": "Sklepy i transakcje nieruchomości są wyłączone w Sali Symulacji Bojowej.",
+    "clear_bout_label": "Resetuj walkę",
+    "clear_bout_notice": "⚡ Walka symulacyjna wyczyszczona — wrogowie usunięci, a siły życiowe i czasy odnowienia drużyny przywrócone.",
+    "instant_spawn_notice": "⚡ Projekcja holodeku aktywna — {enemies} zmaterializowali się na siatce.",
 }
 
 DESIRE_ROOM_STRINGS = {
@@ -472,6 +475,7 @@ LIVING_WORLD_MESSAGES = {
     "storm_wilderness_headsup_dm": "Nad {location} nadciąga burza — uważaj na siebie, jeśli mimo wszystko ruszysz, albo przełóżmy to na spokojniejszy czas.",
     "storm_wilderness_note": "Ostrzeżenie burzowe dla spotkania z {npc} przy {location} (brak schronienia w pobliżu; bezpieczny powrót lub przełożenie bez kary).",
     "storm_deadline_raincheck_dm": "Burza przy {location} stała się zbyt gwałtowna — przełóżmy spotkanie i zobaczmy się, gdy pogoda się poprawi!",
+    "appointment_reminder_dm": "Idziesz jeszcze? Czekam przy {location}.",
     "gossip_festival_sighting": "Widziano {a} i {b}, jak razem bawili się na wydarzeniu {festival} w pobliżu {venue}.",
     "gossip_snowed_in": "{a} i {b} schronili się razem przed zimnem w pobliżu {venue}.",
     "gossip_birthday_toast": "Widziano {a} i {b} wznoszących urodzinowy toast w pobliżu {venue}.",

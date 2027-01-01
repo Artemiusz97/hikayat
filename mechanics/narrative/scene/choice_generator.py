@@ -1468,20 +1468,23 @@ def generate_categorized_combat_actions(
             _kin_match = None
 
     if is_anom_combat and isinstance(session, dict):
-        try:
-            from mechanics.magic.pacts import build_deaths_door_combat_choice
-            _dd_choice = build_deaths_door_combat_choice(
-                char,
-                session,
-                active_pacts,
-                scenario_or_key=scenario or "anomalous_incursions",
-            )
-            if _dd_choice:
-                tactics.append(_sync_deck_card_fields(_dd_choice))
-        except (NameError, UnboundLocalError, ImportError):
-            raise
-        except Exception:
-            pass
+        from mechanics.combat.simulation_room import is_session_in_combat_sim
+        from mechanics.intimacy.desire_room import is_session_in_desire_room
+        if not is_session_in_combat_sim(session) and not is_session_in_desire_room(session):
+            try:
+                from mechanics.magic.pacts import build_deaths_door_combat_choice
+                _dd_choice = build_deaths_door_combat_choice(
+                    char,
+                    session,
+                    active_pacts,
+                    scenario_or_key=scenario or "anomalous_incursions",
+                )
+                if _dd_choice:
+                    tactics.append(_sync_deck_card_fields(_dd_choice))
+            except (NameError, UnboundLocalError, ImportError):
+                raise
+            except Exception:
+                pass
 
     # Non-Hostile Agitated Entity Containment Tactics (Persuade/Calm at any HP + Subdue at <= 35% HP)
     if monster.get("requires_non_lethal_subdue") or monster.get("is_anomalous_manifestation"):

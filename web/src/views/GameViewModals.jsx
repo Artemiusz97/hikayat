@@ -77,7 +77,7 @@ const GameViewModals = ({
   setSavesModalOpen,
   settingsModalOpen,
   setSettingsModalOpen,
-  settingsInitialTab = 'preferences',
+  settingsInitialTab = 'gameplay',
   examineModalOpen,
   setExamineModalOpen,
   quickBeltModalOpen,
@@ -239,6 +239,9 @@ const GameViewModals = ({
           onRefreshCodex={codex.refreshCodex}
           onRefreshCharacter={refreshCharacter}
           onSessionPatch={onSessionPatch}
+          inventoryItems={inventory.items}
+          onEquipItem={inventory.equipItem}
+          onToggleQuickBeltPin={inventory.toggleQuickBeltPin}
         />
       </LazyMount>
 

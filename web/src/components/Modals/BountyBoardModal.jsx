@@ -18,6 +18,13 @@ import {
   formatFullLocationPath,
 } from '../../utils/locationFormat';
 import { formatScenarioCurrency, getScenarioCurrency } from '../../utils/currency';
+import {
+  getFactionBoardPillLabel,
+  isFactionBountyItem,
+  isSchoolBountyItem,
+  matchesFactionFilter,
+  resolveGeneralBoardMeta,
+} from '../../utils/bountyScope';
 
 const BountyBoardModal = ({
   isOpen,
@@ -50,6 +57,7 @@ const BountyBoardModal = ({
   );
 
   const [scopeFilter, setScopeFilter] = useState('all'); // 'all' | 'generic' | 'faction' | 'school'
+  const [selectedFactionId, setSelectedFactionId] = useState('all');
   const [expandedMap, setExpandedMap] = useState({});
   const [busyAction, setBusyAction] = useState(null);
   const [feedback, setFeedback] = useState(null);
@@ -57,9 +65,25 @@ const BountyBoardModal = ({
   useEffect(() => {
     if (isOpen) {
       setScopeFilter('all');
+      setSelectedFactionId('all');
       setFeedback(null);
     }
   }, [isOpen, factionId, session?.id]);
+
+  const boardMeta = useMemo(
+    () => resolveGeneralBoardMeta({ factions, t }),
+    [factions, t]
+  );
+
+  useEffect(() => {
+    if (selectedFactionId === 'all') return;
+    const stillEligible = boardMeta.eligibleFactions.some(
+      (f) => (f?.faction_id || f?.name) === selectedFactionId
+    );
+    if (!stillEligible) {
+      setSelectedFactionId('all');
+    }
+  }, [boardMeta.eligibleFactions, selectedFactionId]);
 
   const targetFaction = useMemo(() => {
     if (!factionId) return null;
@@ -79,7 +103,7 @@ const BountyBoardModal = ({
   const filteredBounties = useMemo(() => {
     return (availableBounties || []).filter((b) => {
       if (!b) return false;
-      const isSchoolB = Boolean(b?.bounty_scope === 'school' || b?.is_school_bounty);
+      const isSchoolB = isSchoolBountyItem(b);
       if (!isStudentOrigin && isSchoolB) return false;
       if (targetFaction) {
         const bFac = String(b?.faction_id || b?.faction_name || b?.faction || '').toLowerCase();
@@ -93,24 +117,28 @@ const BountyBoardModal = ({
             (tArch && bSrc === tArch)
         );
       }
-      const isFactionB = Boolean(
-        b?.bounty_scope === 'faction' ||
-          b?.faction_id ||
-          b?.faction_name ||
-          (b?.board_source && String(b.board_source).toLowerCase() !== 'general') ||
-          String(b?.quest_id || '').startsWith('FBNT-')
-      );
+      const isFactionB = isFactionBountyItem(b);
       if (scopeFilter === 'school') return isSchoolB;
       if (scopeFilter === 'generic') return !isSchoolB && !isFactionB;
-      if (scopeFilter === 'faction') return !isSchoolB && isFactionB;
+      if (scopeFilter === 'faction') {
+        if (isSchoolB || !isFactionB) return false;
+        if (selectedFactionId !== 'all') {
+          return matchesFactionFilter(b, selectedFactionId, boardMeta.eligibleFactions);
+        }
+        return true;
+      }
       return true;
     });
-  }, [availableBounties, isStudentOrigin, targetFaction, scopeFilter]);
+  }, [availableBounties, isStudentOrigin, targetFaction, scopeFilter, selectedFactionId, boardMeta.eligibleFactions]);
 
   const scopePills = [
     { id: 'all', label: t('phone.bounties.tab_all', 'All') },
-    { id: 'generic', label: t('phone.bounties.tab_generic', 'Generic') },
-    { id: 'faction', label: t('phone.bounties.tab_faction', 'Faction') },
+    { id: 'generic', label: t('phone.bounties.tab_generic', 'Commissions') },
+    {
+      id: 'faction',
+      label: boardMeta.factionTabLabel,
+      title: boardMeta.factionTabTitle,
+    },
     ...(isStudentOrigin
       ? [{ id: 'school', label: t('phone.bounties.tab_campus', 'Campus') }]
       : []),
@@ -121,12 +149,19 @@ const BountyBoardModal = ({
     setBusyAction('generate');
     setFeedback(null);
     try {
+      const resolvedFactionId = targetFaction
+        ? targetFaction.faction_id || null
+        : scopeFilter === 'faction'
+          ? selectedFactionId !== 'all'
+            ? selectedFactionId
+            : boardMeta.defaultFactionTarget?.faction_id || null
+          : null;
       const boardScope = targetFaction
         ? null
         : scopeFilter !== 'all'
           ? scopeFilter
           : null;
-      await generateBounties(true, targetFaction?.faction_id || null, boardScope);
+      await generateBounties(true, resolvedFactionId, boardScope);
       setFeedback({
         type: 'ok',
         text: t('quests.board_refreshed', {
@@ -225,25 +260,67 @@ const BountyBoardModal = ({
       {/* Body */}
       <div className="flex-initial min-h-0 overflow-y-auto overscroll-contain custom-scrollbar p-4 space-y-3">
         {!isPrologueLocked && !targetFaction && (
-          <div className="flex flex-wrap items-center gap-1.5 pb-2 border-b border-white/[0.08]">
-            {scopePills.map((pill) => {
-              const active = scopeFilter === pill.id;
-              return (
+          <div className="space-y-2 pb-2 border-b border-white/[0.08]">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {scopePills.map((pill) => {
+                const active = scopeFilter === pill.id;
+                return (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    title={pill.title}
+                    aria-pressed={active}
+                    onClick={() => {
+                      setScopeFilter(pill.id);
+                      if (pill.id !== 'faction') setSelectedFactionId('all');
+                    }}
+                    className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-fantasy-accent/20 text-fantasy-accent border-fantasy-accent/55'
+                        : 'bg-gray-500/10 text-gray-300 border-white/[0.1] hover:text-gray-100'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                );
+              })}
+            </div>
+            {scopeFilter === 'faction' && boardMeta.eligibleFactions.length > 1 && (
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
-                  key={pill.id}
                   type="button"
-                  aria-pressed={active}
-                  onClick={() => setScopeFilter(pill.id)}
+                  aria-pressed={selectedFactionId === 'all'}
+                  onClick={() => setSelectedFactionId('all')}
                   className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
-                    active
-                      ? 'bg-fantasy-accent/20 text-fantasy-accent border-fantasy-accent/55'
+                    selectedFactionId === 'all'
+                      ? 'bg-purple-500/25 text-purple-100 border-purple-400/50'
                       : 'bg-gray-500/10 text-gray-300 border-white/[0.1] hover:text-gray-100'
                   }`}
                 >
-                  {pill.label}
+                  {t('phone.bounties.tab_all', 'All')}
                 </button>
-              );
-            })}
+                {boardMeta.eligibleFactions.map((fac) => {
+                  const fKey = fac.faction_id || fac.name;
+                  const active = selectedFactionId === fKey;
+                  return (
+                    <button
+                      key={fKey}
+                      type="button"
+                      title={fac.name}
+                      aria-pressed={active}
+                      onClick={() => setSelectedFactionId(fKey)}
+                      className={`px-2.5 py-1 rounded-full text-xs font-semibold border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-purple-500/25 text-purple-100 border-purple-400/50'
+                          : 'bg-gray-500/10 text-gray-300 border-white/[0.1] hover:text-gray-100'
+                      }`}
+                    >
+                      {getFactionBoardPillLabel(fac, t)}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 

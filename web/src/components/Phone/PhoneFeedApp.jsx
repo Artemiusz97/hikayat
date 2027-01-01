@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import {
   ChevronLeft,
   Heart,
@@ -9,10 +10,54 @@ import {
   Sparkles,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import { formatCleanLocation } from '../../utils/locationFormat';
 import { getAvatarInitial } from './phoneHelpers';
 import AnomalousTagBadge from '../Common/AnomalousTagBadge';
+
+const formatFeedTag = (rawTag, t) => {
+  const clean = String(rawTag || '').trim();
+  const key = clean.toLowerCase();
+  if (!key) return '';
+  if (key === '#verifiedlead' || key === 'verified_lead') {
+    return t('phone.feed.tag_verified_lead', 'Verified Lead');
+  }
+  if (key === '#campuschat' || key === 'campus_chat') {
+    return t('phone.feed.tag_campus_chat', 'Campus Chat');
+  }
+  if (key === '#metrowatch' || key === 'metro_watch') {
+    return t('phone.feed.tag_metro_watch', 'Metro Watch');
+  }
+  if (key === '#citychatter' || key === 'city_chatter') {
+    return t('phone.feed.tag_city_chatter', 'City Chatter');
+  }
+  if (key === '#noise' || key === 'noise') {
+    return t('phone.feed.tag_noise', 'Chatter');
+  }
+  if (key === 'rank_one') {
+    return t('phone.feed.tag_rank_one', 'Top Rank');
+  }
+  if (key === 'bottom_three') {
+    return t('phone.feed.tag_bottom_three', 'Probation Watch');
+  }
+  if (key === 'report_card') {
+    return t('phone.feed.tag_report_card', 'Grades');
+  }
+  if (key === 'snow_closure') {
+    return t('phone.feed.tag_snow_closure', 'Closure');
+  }
+  if (key === 'arc_scar') {
+    return t('phone.feed.tag_arc_scar', 'Aftermath');
+  }
+  if (key === 'combat_notable') {
+    return t('phone.feed.tag_combat_notable', 'Eyewitness');
+  }
+  if (key === 'combat_extraction') {
+    return t('phone.feed.tag_combat_extraction', 'Extraction');
+  }
+  return clean;
+};
 
 const PhoneFeedApp = ({
   branding,
@@ -45,6 +90,7 @@ const PhoneFeedApp = ({
   commsOffline = false,
   t,
 }) => {
+  const tabRefs = useRef({});
   const showSchoolCopy = Boolean(
     isStudentOrigin || branding?.show_school_bounties || branding?.show_school_shop
   );
@@ -53,43 +99,80 @@ const PhoneFeedApp = ({
     (showSchoolCopy
       ? t('phone.feed.peerpulse_graph', 'PeerPulse Graph')
       : t('phone.feed.network_graph', 'Network'));
+  const rumorCharges = socialState?.charges ?? 3;
+
+  const isPeerConnected = (peer) => {
+    if (!peer) return false;
+    if (peer.is_already_contact) return true;
+    const peerNpcId = String(peer.npc_id || '').trim().toLowerCase();
+    const peerName = String(peer.name || '').trim().toLowerCase();
+    return (contacts || []).some((c) => {
+      if (!c) return false;
+      const cNpcId = String(c.npc_id || '').trim().toLowerCase();
+      if (peerNpcId && cNpcId && cNpcId === peerNpcId) return true;
+      const cName = String(c.name || '').trim().toLowerCase();
+      return Boolean(peerName && cName && cName === peerName);
+    });
+  };
+
   return (
-    <div className="space-y-2.5">
-      {/* Header + Rumor Charges */}
-      <div className="flex items-center justify-between pb-1 border-b border-neutral-800/80">
-        <h4 className="font-bold text-sm text-gray-100 flex items-center gap-1.5">
-          <Rss size={15} className="text-purple-400" />
-          <span>{branding.feed_app_name || 'NetWire Feed'}</span>
+    <div className="space-y-2.5 flex-1 flex flex-col min-h-0">
+      {/* Clean Single Header (rumor count lives inside Scour button only) */}
+      <div className="flex items-center justify-between pb-1.5 border-b border-white/10 shrink-0">
+        <h4 className="font-bold text-base text-gray-100 flex items-center gap-1.5">
+          <Rss size={16} className="text-purple-300" aria-hidden="true" />
+          <span>{branding.feed_app_name || t('phone.apps.feed', 'PeerPulse')}</span>
         </h4>
-        <span className="text-[10px] font-mono tabular-nums px-2 py-0.5 rounded-full bg-purple-950/50 text-purple-300 border border-purple-700/50 font-semibold">
-          ⚡ {socialState?.charges ?? 3}/3 Rumors
-        </span>
       </div>
 
-      {/* Sub-view Switcher: Timeline vs PeerPulse People Discovery */}
-      <div className="flex bg-neutral-900 p-1 rounded-xl border border-neutral-800 gap-1">
+      {/* Sub-view Switcher */}
+      <div
+        role="tablist"
+        aria-label={t('phone.feed.tabs_aria', 'Feed sections')}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+            e.preventDefault();
+            const next = feedSubTab === 'timeline' ? 'peerpulse' : 'timeline';
+            onChangeFeedSubTab(next);
+            tabRefs.current[next]?.focus();
+          }
+        }}
+        className="flex bg-white/[0.06] p-1 rounded-xl gap-1 shrink-0"
+      >
         <button
+          ref={(el) => {
+            tabRefs.current.timeline = el;
+          }}
           type="button"
+          role="tab"
+          aria-selected={feedSubTab === 'timeline'}
+          tabIndex={feedSubTab === 'timeline' ? 0 : -1}
           onClick={() => onChangeFeedSubTab('timeline')}
-          className={`flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
+          className={`flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
             feedSubTab === 'timeline'
-              ? 'bg-purple-600/30 text-purple-200 border border-purple-500/50'
-              : 'text-gray-400 hover:text-gray-200'
+              ? 'bg-purple-500/25 text-purple-100 border border-purple-400/50'
+              : 'text-gray-300 hover:text-white border border-transparent'
           }`}
         >
-          <Rss size={12} />
+          <Rss size={13} aria-hidden="true" />
           <span>{t('phone.feed.timeline_and_rumors', 'Timeline & Rumors')}</span>
         </button>
         <button
+          ref={(el) => {
+            tabRefs.current.peerpulse = el;
+          }}
           type="button"
+          role="tab"
+          aria-selected={feedSubTab === 'peerpulse'}
+          tabIndex={feedSubTab === 'peerpulse' ? 0 : -1}
           onClick={() => onChangeFeedSubTab('peerpulse')}
-          className={`flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg text-[11px] font-bold transition-colors ${
+          className={`flex-1 flex items-center justify-center gap-1 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
             feedSubTab === 'peerpulse'
-              ? 'bg-cyan-600/30 text-cyan-200 border border-cyan-500/50'
-              : 'text-gray-400 hover:text-gray-200'
+              ? 'bg-cyan-500/25 text-cyan-100 border border-cyan-400/50'
+              : 'text-gray-300 hover:text-white border border-transparent'
           }`}
         >
-          <Users size={12} />
+          <Users size={13} aria-hidden="true" />
           <span>{peopleTabLabel}</span>
         </button>
       </div>
@@ -97,164 +180,207 @@ const PhoneFeedApp = ({
       {/* SUB-VIEW A: TIMELINE & SCOUR RUMORS */}
       {feedSubTab === 'timeline' && (
         <div className="space-y-2.5">
-          {/* Action Bar */}
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              disabled={feedBusy || commsOffline || (socialState?.charges ?? 3) <= 0}
+              disabled={feedBusy || commsOffline || rumorCharges <= 0}
               onClick={onScourRumor}
-              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-xl text-[11px] font-bold border transition-all ${
-                (socialState?.charges ?? 3) > 0 && !commsOffline
-                  ? 'bg-purple-950/60 hover:bg-purple-900/70 text-purple-200 border-purple-600/50'
-                  : 'bg-neutral-900 text-gray-600 border-neutral-800 cursor-not-allowed'
+              className={`flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl text-xs font-semibold border transition-colors ${
+                rumorCharges > 0 && !commsOffline && !feedBusy
+                  ? 'bg-purple-500/25 hover:bg-purple-500/35 text-purple-100 border-purple-400/50 cursor-pointer'
+                  : 'bg-white/[0.03] text-gray-400 border-white/10 cursor-not-allowed'
               }`}
             >
-              <Sparkles size={12} className="text-purple-400" />
-              <span>{feedBusy ? 'Investigating...' : `Scour Rumors (${socialState?.charges ?? 3}/3)`}</span>
+              <Sparkles size={13} className="text-purple-300" aria-hidden="true" />
+              <span>
+                {feedBusy
+                  ? t('phone.feed.investigating', 'Investigating...')
+                  : t('phone.feed.scour_rumors_btn', 'Scour Rumors ({{count}}/3)', {
+                      count: rumorCharges,
+                    })}
+              </span>
             </button>
 
             <button
               type="button"
               disabled={feedBusy || commsOffline}
               onClick={onRefreshFeed}
-              className="p-1.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-gray-300 border border-neutral-800 transition-colors"
+              aria-label={t('phone.feed.refresh_timeline', 'Refresh Timeline')}
               title={t('phone.feed.refresh_timeline', 'Refresh Timeline')}
+              className="p-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-gray-200 border border-white/15 transition-colors cursor-pointer disabled:text-gray-400 disabled:bg-white/[0.03] disabled:cursor-not-allowed"
             >
-              <RefreshCw size={13} className={feedBusy ? 'animate-spin text-purple-400' : ''} />
+              <RefreshCw
+                size={14}
+                className={feedBusy ? 'animate-spin text-purple-300' : ''}
+                aria-hidden="true"
+              />
             </button>
           </div>
 
-          {/* Rumor Scour Result Banner */}
           {feedBanner && (
             <div
+              role={feedBanner.type === 'error' ? 'alert' : 'status'}
               className={`p-2.5 rounded-xl text-xs border space-y-1 ${
                 feedBanner.type === 'ok'
-                  ? 'bg-emerald-950/50 border-emerald-700/60 text-emerald-200'
+                  ? 'bg-emerald-950/50 border-emerald-500/45 text-emerald-100'
                   : feedBanner.type === 'error'
-                    ? 'bg-red-950/50 border-red-800/60 text-red-200'
-                    : 'bg-amber-950/40 border-amber-700/50 text-amber-200'
+                    ? 'bg-rose-950/50 border-rose-500/45 text-rose-100'
+                    : 'bg-amber-950/45 border-amber-500/45 text-amber-100'
               }`}
             >
               {feedBanner.title && (
-                <div className="font-bold text-[11px] flex justify-between items-center">
+                <div className="font-semibold flex justify-between items-center gap-2">
                   <span>{feedBanner.title}</span>
-                  <button type="button" onClick={onClearFeedBanner} className="text-[10px] opacity-70">
-                    ✕
+                  <button
+                    type="button"
+                    onClick={onClearFeedBanner}
+                    aria-label={t('common.dismiss', 'Dismiss')}
+                    className="text-gray-300 hover:text-white cursor-pointer"
+                  >
+                    <X size={13} aria-hidden="true" />
                   </button>
                 </div>
               )}
-              <p className="text-[11px] leading-snug">{feedBanner.text}</p>
+              <p className="leading-snug">{feedBanner.text}</p>
             </div>
           )}
 
           {gossipFeed.length === 0 ? (
-            <div className="text-center py-12 px-4 text-gray-500 border border-dashed border-neutral-800 rounded-2xl">
-              <Rss size={28} className="mx-auto opacity-30 text-purple-400 mb-1" />
-              <p className="text-xs">{t('phone.feed.quiet_title', 'Feed is quiet right now.')}</p>
-              <p className="text-[10px] text-gray-500 mt-1">
+            <div className="text-center py-12 px-4 text-gray-300 space-y-1.5">
+              <Rss size={28} className="mx-auto text-purple-300" aria-hidden="true" />
+              <p className="text-xs font-medium text-gray-200">
+                {t('phone.feed.quiet_title', 'Feed is quiet right now.')}
+              </p>
+              <p className="text-xs text-gray-300">
                 {t('phone.feed.quiet_desc', 'Click Refresh or Scour Rumors to pull live whispers.')}
               </p>
             </div>
           ) : (
-            <div className="space-y-2">
+            <div>
               {gossipFeed.map((post, idx) => {
-                const isLead = post.is_lead || post.tag === '#VerifiedLead';
-                const isNoise = post.is_noise || post.tag === '#CampusChat' || post.tag === '#Noise';
+                const isLead = Boolean(post.is_lead || post.tag === '#VerifiedLead');
+                const tagLabel = formatFeedTag(post.tag, t);
+                const sightings = Array.isArray(post.bestiary_sightings)
+                  ? post.bestiary_sightings
+                  : [];
+
                 return (
-                  <div
+                  <article
                     key={post.id || idx}
-                    className={`rounded-xl p-3 space-y-1.5 transition-all ${
-                      isLead
-                        ? 'bg-emerald-950/40 border border-emerald-500/60 shadow-[0_0_15px_rgba(16,185,129,0.15)] ring-1 ring-emerald-500/30'
-                        : isNoise
-                          ? 'bg-neutral-900/80 border border-neutral-700/60'
-                          : 'bg-neutral-900/70 border border-neutral-800'
+                    className={`hk-phone-row py-3 px-1 space-y-1.5 ${
+                      isLead ? 'bg-emerald-500/[0.06] rounded-lg px-2' : ''
                     }`}
                   >
-                    <div className="flex justify-between items-start">
-                      <div className="flex items-center gap-2">
+                    <div className="flex justify-between items-start gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
                         <div
-                          className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs ${
+                          className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs shrink-0 border ${
                             isLead
-                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                              : 'bg-purple-900/30 text-purple-300 border border-purple-700/40'
+                              ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/45'
+                              : 'bg-purple-500/20 text-purple-200 border-purple-400/40'
                           }`}
                         >
                           {isLead ? '⚡' : getAvatarInitial(post.author_name)}
                         </div>
-                        <div>
-                          <div className="flex items-center gap-1.5">
-                            <span className={`font-bold text-xs ${isLead ? 'text-emerald-300' : 'text-gray-200'}`}>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              title={post.author_name}
+                              className={`font-semibold text-xs truncate ${
+                                isLead ? 'text-emerald-200' : 'text-gray-100'
+                              }`}
+                            >
                               {post.author_name}
                             </span>
                             {isLead && (
-                              <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-bold">
-                                VERIFIED LEAD
+                              <span className="text-[11px] font-mono px-1.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 border border-emerald-400/45 font-semibold leading-none shrink-0">
+                                {t('phone.feed.verified_lead', 'Verified Lead')}
                               </span>
                             )}
                           </div>
                           {post.author_handle && (
-                            <span className="text-[10px] text-purple-400 font-mono block">
-                              {post.author_handle.startsWith('@') ? post.author_handle : `@${post.author_handle}`}
+                            <span className="text-[11px] text-purple-200 font-mono block truncate">
+                              {post.author_handle.startsWith('@')
+                                ? post.author_handle
+                                : `@${post.author_handle}`}
                             </span>
                           )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        {post.tag && (
-                          <span
-                            className={`text-[9px] font-mono px-1.5 py-0.5 rounded ${
-                              isLead
-                                ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-700/60 font-semibold'
-                                : 'bg-purple-950/60 text-purple-300 border border-purple-800/40'
-                            }`}
-                          >
-                            {post.tag}
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {tagLabel && !isLead && (
+                          <span className="text-[11px] font-mono px-1.5 py-0.5 rounded-full bg-purple-950/60 text-purple-200 border border-purple-400/35 leading-none">
+                            {tagLabel}
                           </span>
                         )}
                         {post.time_ago && (
-                          <span className="text-[9px] font-mono text-gray-500">{post.time_ago}</span>
+                          <span className="text-[11px] font-mono text-gray-300">
+                            {post.time_ago}
+                          </span>
                         )}
                       </div>
                     </div>
 
-                    <p className={`text-xs leading-snug ${isLead ? 'text-emerald-100 font-medium' : 'text-gray-300'}`}>
+                    <p
+                      className={`text-xs leading-snug ${
+                        isLead ? 'text-emerald-100 font-medium' : 'text-gray-200'
+                      }`}
+                    >
                       {post.content}
                     </p>
 
-                    <div className="flex items-center justify-between pt-1">
-                      {post.clue_hook ? (
-                        <div className="text-[10px] text-cyan-300 flex items-center gap-1 font-medium bg-cyan-950/40 px-2 py-0.5 rounded-lg border border-cyan-800/40">
-                          <Sparkles size={11} className="text-cyan-400" />
-                          <span>Lead: {post.clue_hook}</span>
+                    {(post.clue_hook || sightings.length > 0 || post.likes !== undefined) && (
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 pt-0.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {post.clue_hook && (
+                            <span className="text-[11px] text-cyan-200 inline-flex items-center gap-1 font-medium bg-cyan-950/50 px-2 py-0.5 rounded-full border border-cyan-500/35 leading-none">
+                              <Sparkles size={11} className="text-cyan-300" aria-hidden="true" />
+                              <span>
+                                {t('phone.feed.lead_prefix', 'Lead: {{lead}}', {
+                                  lead: post.clue_hook,
+                                })}
+                              </span>
+                            </span>
+                          )}
+                          {sightings.map((st, sIdx) => (
+                            <span
+                              key={st.id || st.name || sIdx}
+                              className="text-[11px] text-amber-200 inline-flex items-center gap-1 font-medium bg-amber-950/50 px-2 py-0.5 rounded-full border border-amber-500/35 leading-none"
+                            >
+                              {t('phone.feed.bestiary_chip', 'Bestiary Sighting: {{name}}', {
+                                name: st.name || st,
+                              })}
+                            </span>
+                          ))}
                         </div>
-                      ) : (
-                        <span />
-                      )}
-                      {post.likes !== undefined && (
-                        <span className="text-[10px] font-mono tabular-nums text-pink-400 flex items-center gap-1">
-                          <Heart size={10} /> {post.likes}
-                        </span>
-                      )}
-                    </div>
-                  </div>
+                        {post.likes !== undefined && (
+                          <span className="text-[11px] font-mono tabular-nums text-pink-200 flex items-center gap-1 ml-auto">
+                            <Heart size={11} aria-hidden="true" /> {post.likes}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </article>
                 );
               })}
+
               {gossipHasMore && onLoadOlderGossip && (
-                <div className="space-y-1">
+                <div className="pt-2 space-y-1">
                   <button
                     type="button"
                     disabled={loadingOlderFeed}
                     onClick={() => {
                       if (!loadingOlderFeed) onLoadOlderGossip();
                     }}
-                    className="w-full py-2 px-3 rounded-xl bg-neutral-900/90 hover:bg-neutral-800 border border-neutral-700/80 text-[11px] font-semibold text-purple-300 disabled:opacity-50 flex items-center justify-center gap-1.5 whitespace-normal break-words leading-snug text-center cursor-pointer transition-colors"
+                    className="w-full py-2 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-xs font-semibold text-purple-200 disabled:text-gray-400 flex items-center justify-center gap-1.5 whitespace-normal break-words leading-snug text-center cursor-pointer transition-colors"
                   >
-                    {loadingOlderFeed && <Loader2 size={12} className="animate-spin shrink-0" />}
+                    {loadingOlderFeed && (
+                      <Loader2 size={12} className="animate-spin shrink-0" aria-hidden="true" />
+                    )}
                     <span>{t('phone.load_older_posts', 'Load older posts')}</span>
                   </button>
                   {loadOlderFeedError && (
-                    <p role="alert" className="text-[11px] text-rose-300 text-center px-2 break-words">
+                    <p role="alert" className="text-xs text-rose-200 text-center px-2 break-words">
                       {t('phone.load_older_failed', 'Could not load older items. Try again.')}
                     </p>
                   )}
@@ -265,10 +391,9 @@ const PhoneFeedApp = ({
         </div>
       )}
 
-      {/* SUB-VIEW B: PEERPULSE PEOPLE DISCOVERY & FRIEND REQUESTS */}
+      {/* SUB-VIEW B: PEERPULSE PEOPLE DISCOVERY */}
       {feedSubTab === 'peerpulse' && (
         <div className="space-y-3">
-          {/* Search & Suggested Peer Controls */}
           <div className="flex gap-1.5">
             <div className="relative flex-1">
               <Search
@@ -280,8 +405,13 @@ const PhoneFeedApp = ({
                 type="text"
                 value={peerQuery}
                 maxLength={120}
+                disabled={commsOffline}
                 onChange={(e) => onChangePeerQuery(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && onDiscoverPeer(peerQuery)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !commsOffline && !peerBusy) {
+                    onDiscoverPeer(peerQuery);
+                  }
+                }}
                 placeholder={t('phone.peers.search_placeholder', 'Search name or @handle...')}
                 className="hk-search-input"
               />
@@ -290,9 +420,9 @@ const PhoneFeedApp = ({
               type="button"
               disabled={peerBusy || commsOffline}
               onClick={() => onDiscoverPeer(peerQuery)}
-              className="px-2.5 py-1.5 rounded-xl bg-cyan-600/30 hover:bg-cyan-600/40 text-cyan-200 border border-cyan-500/50 text-[11px] font-bold transition-colors shrink-0 disabled:opacity-45"
+              className="px-3 py-1.5 rounded-xl bg-cyan-500/25 hover:bg-cyan-500/35 text-cyan-100 border border-cyan-400/50 text-xs font-semibold transition-colors shrink-0 cursor-pointer disabled:text-gray-400 disabled:bg-white/[0.03] disabled:border-white/10 disabled:cursor-not-allowed"
             >
-              Lookup
+              {t('phone.peers.lookup', 'Lookup')}
             </button>
           </div>
 
@@ -300,9 +430,9 @@ const PhoneFeedApp = ({
             type="button"
             disabled={peerBusy || commsOffline}
             onClick={() => onDiscoverPeer('')}
-            className="w-full py-1.5 px-3 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-xs font-semibold text-cyan-300 flex items-center justify-center gap-1.5 transition-colors"
+            className="w-full py-2 px-3 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/15 text-xs font-semibold text-cyan-200 flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:text-gray-400 disabled:bg-white/[0.03] disabled:cursor-not-allowed"
           >
-            <Sparkles size={12} />
+            <Sparkles size={13} aria-hidden="true" />
             <span>
               {peerBusy
                 ? t('phone.peers.scanning', 'Scanning Directory...')
@@ -314,130 +444,161 @@ const PhoneFeedApp = ({
 
           {peerFeedback && (
             <div
+              role={peerFeedback.type === 'error' ? 'alert' : 'status'}
               className={`p-2.5 rounded-xl text-xs border ${
                 peerFeedback.type === 'ok'
-                  ? 'bg-emerald-950/50 border-emerald-700/60 text-emerald-200'
+                  ? 'bg-emerald-950/50 border-emerald-500/45 text-emerald-100'
                   : peerFeedback.type === 'error'
-                    ? 'bg-red-950/50 border-red-800/60 text-red-200'
-                    : 'bg-amber-950/50 border-amber-700/60 text-amber-200'
+                    ? 'bg-rose-950/50 border-rose-500/45 text-rose-100'
+                    : 'bg-amber-950/45 border-amber-500/45 text-amber-100'
               }`}
             >
-              <p className="text-[11px] leading-snug">{peerFeedback.text}</p>
+              <p className="leading-snug">{peerFeedback.text}</p>
             </div>
           )}
 
-          {/* Discovered Profile Card */}
           {peerProfile ? (
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <button
                 type="button"
                 onClick={() => {
                   onSelectPeerProfile(null);
                   onClearPeerFeedback();
                 }}
-                className="text-xs text-cyan-400 hover:text-cyan-300 flex items-center gap-1 font-semibold cursor-pointer transition-colors"
+                className="text-xs text-cyan-200 hover:text-white flex items-center gap-1 font-semibold cursor-pointer transition-colors"
               >
-                <ChevronLeft size={14} />
+                <ChevronLeft size={14} aria-hidden="true" />
                 <span>{t('phone.peers.back_to_suggestions', 'Back to Suggestions')}</span>
               </button>
 
-              <div className="bg-neutral-900/90 border border-neutral-800 rounded-2xl p-3.5 space-y-2.5">
+              <div className="space-y-2.5 pt-2 border-t border-white/10">
                 <div className="flex items-start justify-between gap-2">
-                  <div>
+                  <div className="min-w-0">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <h5 className="font-bold text-xs text-gray-100">{peerProfile.name}</h5>
                       {(peerProfile.anomalous_npc_tag === 'special_agent' ||
                         peerProfile.anomalous_npc_tag === 'folklore_local' ||
                         peerProfile.anomalous_npc_tag === 'civilian') && (
-                        <AnomalousTagBadge tag={peerProfile.anomalous_npc_tag} t={t} />
+                        <AnomalousTagBadge
+                          tag={peerProfile.anomalous_npc_tag}
+                          tier={peerProfile.tier}
+                          t={t}
+                        />
                       )}
                     </div>
-                    <span className="text-[10px] font-mono text-cyan-400 block">{peerProfile.handle}</span>
+                    <span className="text-[11px] font-mono text-cyan-200 block">
+                      {peerProfile.handle}
+                    </span>
                   </div>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-neutral-800 text-gray-300 border border-neutral-700 font-semibold">
-                    {peerProfile.grade || peerProfile.role}
-                  </span>
+                  {(peerProfile.grade || peerProfile.role) && (
+                    <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/[0.08] text-gray-200 border border-white/15 font-semibold shrink-0 leading-none">
+                      {peerProfile.grade || peerProfile.role}
+                    </span>
+                  )}
                 </div>
 
                 {peerProfile.personality && (
-                  <p className="text-[11px] text-gray-300 leading-snug italic bg-neutral-950/80 p-2.5 rounded-xl border border-neutral-800/80">
-                    "{peerProfile.personality}"
+                  <p className="text-xs text-gray-200 leading-snug italic border-l-2 border-cyan-400/45 pl-2.5">
+                    &ldquo;{peerProfile.personality}&rdquo;
                   </p>
                 )}
 
-                <div className="flex flex-wrap gap-1.5 text-[10px]">
+                <div className="flex flex-wrap gap-1.5 text-[11px]">
                   {peerProfile.role && (
-                    <span className="px-2 py-0.5 rounded-lg bg-neutral-950 text-gray-300 border border-neutral-800">
-                      Role: {peerProfile.role}
+                    <span className="px-2 py-0.5 rounded-full bg-white/[0.06] text-gray-200 border border-white/10 leading-none">
+                      {t('phone.peers.role_prefix', 'Role: {{role}}', { role: peerProfile.role })}
                     </span>
                   )}
                   {peerProfile.club && peerProfile.club !== 'None' && (
-                    <span className="px-2 py-0.5 rounded-lg bg-purple-950/50 text-purple-300 border border-purple-800/50">
-                      Club: {peerProfile.club}
+                    <span className="px-2 py-0.5 rounded-full bg-purple-950/55 text-purple-200 border border-purple-400/35 leading-none">
+                      {t('phone.peers.club_prefix', 'Club: {{club}}', { club: peerProfile.club })}
                     </span>
                   )}
                   {peerProfile.facility && (
-                    <span className="px-2 py-0.5 rounded-lg bg-neutral-950 text-gray-400 border border-neutral-800">
-                      📍 {formatCleanLocation(peerProfile.facility, { includeZone: false })}
+                    <span className="px-2 py-0.5 rounded-full bg-white/[0.06] text-gray-200 border border-white/10 leading-none">
+                      {formatCleanLocation(peerProfile.facility, { includeZone: false })}
                     </span>
                   )}
                 </div>
 
-                {/* Social Graph Ties & Mutual Friends */}
                 {(peerProfile.is_sibling_friend ||
                   peerProfile.shared_club ||
                   (peerProfile.mutual_friends && peerProfile.mutual_friends.length > 0)) && (
-                  <div className="pt-1.5 border-t border-neutral-800 space-y-1 text-[10px]">
-                    <span className="font-bold uppercase tracking-wider text-cyan-400 block">
-                      Social Graph Synergies (CHA Bonus)
+                  <div className="pt-2 border-t border-white/10 space-y-1 text-xs">
+                    <span className="text-[11px] font-semibold uppercase tracking-wider text-cyan-200 block">
+                      {t('phone.peers.synergies_title', 'Social Connections')}
                     </span>
                     {peerProfile.is_sibling_friend && (
-                      <p className="text-emerald-300">
-                        • +4 CHA: Sibling of your contact {peerProfile.sibling_name}
+                      <p className="text-emerald-200">
+                        {t('phone.peers.sibling_bonus', '+4 CHA: Sibling of {{name}}', {
+                          name: peerProfile.sibling_name,
+                        })}
                       </p>
                     )}
                     {peerProfile.shared_club && (
-                      <p className="text-purple-300">
-                        • +2 CHA: Shared affiliation ({peerProfile.shared_club})
+                      <p className="text-purple-200">
+                        {t('phone.peers.club_bonus', '+2 CHA: Shared affiliation ({{club}})', {
+                          club: peerProfile.shared_club,
+                        })}
                       </p>
                     )}
                     {peerProfile.mutual_friends?.length > 0 && (
-                      <p className="text-cyan-300">• Mutual Friends: {peerProfile.mutual_friends.join(', ')}</p>
+                      <p className="text-cyan-200">
+                        {t('phone.peers.mutual_list', 'Mutual Friends: {{names}}', {
+                          names: peerProfile.mutual_friends.join(', '),
+                        })}
+                      </p>
                     )}
                   </div>
                 )}
 
-                {/* Friend Request Action */}
                 <div className="pt-1">
-                  {peerProfile.is_already_contact ? (
+                  {isPeerConnected(peerProfile) ? (
                     <button
                       type="button"
                       onClick={() => onOpenChatWithContact(peerProfile.npc_id || peerProfile.name)}
-                      className="w-full py-2 rounded-xl bg-emerald-950/60 hover:bg-emerald-900/60 text-emerald-300 border border-emerald-700/60 text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                      className="w-full py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-100 border border-emerald-400/50 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                     >
-                      <MessageSquare size={13} />
-                      <span>{t('phone.peers.connected_open_dm', 'Connected — Open Direct Message')}</span>
+                      <MessageSquare size={13} aria-hidden="true" />
+                      <span>
+                        {t('phone.peers.connected_open_dm', 'Connected — Open Direct Message')}
+                      </span>
                     </button>
-                  ) : peerProfile.is_faculty ? (
-                    <div className="text-center py-1.5 px-2 rounded-xl bg-neutral-950 border border-neutral-800 text-[10px] text-gray-500">
-                      🔒 Faculty/Staff accounts cannot be added to student friend circles
+                  ) : peerProfile.is_faculty || peerProfile.is_blocked_or_deceased ? (
+                    <div className="text-center py-2 px-3 rounded-xl bg-white/[0.04] border border-white/10 text-xs text-gray-300">
+                      {peerProfile.is_blocked_or_deceased
+                        ? t(
+                            'phone.peers.unavailable_account',
+                            'This contact is unavailable right now.'
+                          )
+                        : showSchoolCopy
+                          ? t(
+                              'phone.peers.faculty_restricted',
+                              'Faculty accounts cannot be added to student circles.'
+                            )
+                          : t(
+                              'phone.peers.restricted_account',
+                              'This contact cannot be added via directory.'
+                            )}
                     </div>
                   ) : (
                     <button
                       type="button"
-                      disabled={peerBusy || commsOffline || (peerProfile.cooldown_turns_left || 0) > 0}
+                      disabled={
+                        peerBusy || commsOffline || (peerProfile.cooldown_turns_left || 0) > 0
+                      }
                       onClick={() => onSendFriendRequest(peerProfile)}
-                      className={`w-full py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 border transition-all ${
-                        (peerProfile.cooldown_turns_left || 0) > 0
-                          ? 'bg-neutral-950 text-gray-600 border-neutral-800 cursor-not-allowed'
-                          : 'bg-cyan-600/30 hover:bg-cyan-600/45 text-cyan-200 border-cyan-500/60'
+                      className={`w-full py-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 border transition-colors ${
+                        (peerProfile.cooldown_turns_left || 0) > 0 || commsOffline || peerBusy
+                          ? 'bg-white/[0.03] text-gray-400 border-white/10 cursor-not-allowed'
+                          : 'bg-cyan-500/25 hover:bg-cyan-500/35 text-cyan-100 border-cyan-400/55 cursor-pointer'
                       }`}
                     >
-                      <UserPlus size={13} />
+                      <UserPlus size={13} aria-hidden="true" />
                       <span>
                         {(peerProfile.cooldown_turns_left || 0) > 0
-                          ? `Cooldown (${peerProfile.cooldown_turns_left} turns left)`
-                          : 'Send Friend Request (CHA Check)'}
+                          ? t('phone.peers.try_tomorrow', 'Try tomorrow')
+                          : t('phone.peers.send_friend_request', 'Send Friend Request')}
                       </span>
                     </button>
                   )}
@@ -445,144 +606,159 @@ const PhoneFeedApp = ({
               </div>
             </div>
           ) : (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between pb-1 border-b border-neutral-800">
-                <div>
-                  <h5 className="font-bold text-xs text-gray-200 flex items-center gap-1.5">
-                    <Users size={14} className="text-cyan-400" />
-                    <span>
-                      {showSchoolCopy
-                        ? t('phone.peers.suggested_peers', 'Suggested Peers & Classmates')
-                        : t('phone.peers.suggested_contacts', 'Suggested Contacts & Allies')}
-                    </span>
-                  </h5>
-                  <p className="text-[10px] text-gray-500">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between pb-1 border-b border-white/10">
+                <h5 className="font-bold text-xs text-gray-100 flex items-center gap-1.5">
+                  <Users size={14} className="text-cyan-300" aria-hidden="true" />
+                  <span>
                     {showSchoolCopy
-                      ? 'Classmates and mutual peers eligible for friend requests.'
-                      : t('phone.peers.suggested_contacts_sub', 'Local contacts and operatives available to connect with.')}
-                  </p>
-                </div>
+                      ? t('phone.peers.suggested_peers', 'Suggested Peers')
+                      : t('phone.peers.suggested_contacts', 'Suggested Contacts')}
+                  </span>
+                </h5>
                 {suggestedPeers.length > 0 && (
-                  <span className="text-[10px] font-mono tabular-nums px-2 py-0.5 rounded-full bg-cyan-950/60 text-cyan-300 border border-cyan-800/50">
-                    {suggestedPeers.length} eligible
+                  <span className="text-[11px] font-mono tabular-nums px-2 py-0.5 rounded-full bg-cyan-950/60 text-cyan-200 border border-cyan-400/40 leading-none">
+                    {suggestedPeers.length}
                   </span>
                 )}
               </div>
 
               {suggestedPeers.length === 0 ? (
-                <div className="text-center py-10 px-4 text-gray-500 border border-dashed border-neutral-800 rounded-2xl space-y-1">
-                  <Users size={26} className="mx-auto opacity-30 text-cyan-400" />
-                  <p className="text-xs text-gray-400">
+                <div className="text-center py-10 px-4 text-gray-300 space-y-1.5">
+                  <Users size={26} className="mx-auto text-cyan-300" aria-hidden="true" />
+                  <p className="text-xs text-gray-200 font-medium">
                     {showSchoolCopy
                       ? t('phone.peers.discover_peers', 'Discover Peers & Mutual Connections')
                       : t('phone.peers.discover_contacts', 'Discover Local Contacts & Operatives')}
                   </p>
-                  <p className="text-[10px] text-gray-500">
-                    {showSchoolCopy
-                      ? 'Search by name or click "Discover Suggested Peer" to view social profiles and send Friend Requests.'
-                      : t('phone.peers.discover_contacts_hint', 'Search by name or click "Discover Local Contact" to view profiles and connect.')}
-                  </p>
                 </div>
               ) : (
-                <div className="space-y-2 max-h-[360px] overflow-y-auto pr-0.5 custom-scrollbar">
+                <div>
                   {suggestedPeers.map((peer, idx) => {
-                    const isConnected =
-                      peer.is_already_contact ||
-                      contacts.some((c) => c.name === peer.name || c.id === peer.npc_id);
+                    const isConnected = isPeerConnected(peer);
                     const cooldownLeft = peer.cooldown_turns_left || 0;
+                    const isRestricted = Boolean(
+                      peer.is_faculty || peer.is_blocked_or_deceased
+                    );
                     return (
                       <div
                         key={peer.handle || peer.name || idx}
-                        className="bg-neutral-900/90 hover:bg-neutral-900 border border-neutral-800 hover:border-neutral-700/80 rounded-2xl p-3 transition-colors space-y-2"
+                        className="hk-phone-row py-2.5 px-1 space-y-2"
                       >
                         <div className="flex items-start justify-between gap-2">
                           <div className="flex items-center gap-2.5 min-w-0">
-                            <div className="w-8 h-8 rounded-full bg-gradient-to-br from-cyan-900/50 to-blue-900/50 border border-cyan-700/40 flex items-center justify-center font-bold text-xs text-cyan-200 shrink-0">
+                            <div className="w-8 h-8 rounded-full bg-cyan-500/20 border border-cyan-400/40 flex items-center justify-center font-bold text-xs text-cyan-100 shrink-0">
                               {getAvatarInitial(peer.name)}
                             </div>
                             <div className="min-w-0">
                               <div className="flex items-center gap-1.5 flex-wrap">
-                                <h6 className="font-bold text-xs text-gray-100 truncate">{peer.name}</h6>
+                                <h6
+                                  title={peer.name}
+                                  className="font-semibold text-xs text-gray-100 truncate"
+                                >
+                                  {peer.name}
+                                </h6>
                                 {(peer.anomalous_npc_tag === 'special_agent' ||
                                   peer.anomalous_npc_tag === 'folklore_local' ||
                                   peer.anomalous_npc_tag === 'civilian') && (
-                                  <AnomalousTagBadge tag={peer.anomalous_npc_tag} t={t} />
+                                  <AnomalousTagBadge
+                                    tag={peer.anomalous_npc_tag}
+                                    tier={peer.tier}
+                                    t={t}
+                                  />
                                 )}
                               </div>
-                              <span className="text-[10px] font-mono text-cyan-400/90 block truncate">
+                              <span
+                                title={peer.handle}
+                                className="text-[11px] font-mono text-cyan-200 block truncate"
+                              >
                                 {peer.handle}
                               </span>
                             </div>
                           </div>
-                          <span className="text-[9px] px-2 py-0.5 rounded-full bg-neutral-800 text-gray-300 border border-neutral-700 font-semibold shrink-0">
-                            {peer.grade || peer.role}
-                          </span>
+                          {(peer.grade || peer.role) && (
+                            <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/[0.08] text-gray-200 border border-white/15 font-semibold shrink-0 leading-none">
+                              {peer.grade || peer.role}
+                            </span>
+                          )}
                         </div>
 
                         {peer.personality && (
-                          <p className="text-[10px] text-gray-400 italic line-clamp-1">
-                            "{peer.personality}"
+                          <p className="text-xs text-gray-300 italic line-clamp-1">
+                            &ldquo;{peer.personality}&rdquo;
                           </p>
                         )}
 
-                        {/* Synergies */}
-                        <div className="flex flex-wrap gap-1 text-[9px]">
-                          {peer.shared_club && (
-                            <span className="px-1.5 py-0.5 rounded bg-purple-950/60 text-purple-300 border border-purple-800/50">
-                              ★ Shared: {peer.shared_club} (+2 CHA)
-                            </span>
-                          )}
-                          {peer.is_sibling_friend && (
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-950/60 text-emerald-300 border border-emerald-800/50">
-                              ★ Sibling Contact (+4 CHA)
-                            </span>
-                          )}
-                          {peer.mutual_friends?.length > 0 && (
-                            <span className="px-1.5 py-0.5 rounded bg-cyan-950/60 text-cyan-300 border border-cyan-800/50">
-                              ★ {peer.mutual_friends.length} Mutual{peer.mutual_friends.length > 1 ? 's' : ''}
-                            </span>
-                          )}
-                        </div>
+                        {(peer.shared_club ||
+                          peer.is_sibling_friend ||
+                          peer.mutual_friends?.length > 0) && (
+                          <div className="flex flex-wrap gap-1 text-[11px]">
+                            {peer.shared_club && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-purple-950/60 text-purple-200 border border-purple-400/35 leading-none">
+                                {peer.shared_club} (+2 CHA)
+                              </span>
+                            )}
+                            {peer.is_sibling_friend && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-emerald-950/60 text-emerald-200 border border-emerald-400/35 leading-none">
+                                {t('phone.peers.sibling_chip', 'Sibling (+4 CHA)')}
+                              </span>
+                            )}
+                            {peer.mutual_friends?.length > 0 && (
+                              <span className="px-1.5 py-0.5 rounded-full bg-cyan-950/60 text-cyan-200 border border-cyan-400/35 leading-none">
+                                {t('phone.peers.mutual_count', '{{count}} Mutual', {
+                                  count: peer.mutual_friends.length,
+                                })}
+                              </span>
+                            )}
+                          </div>
+                        )}
 
-                        {/* Action Buttons */}
-                        <div className="flex items-center gap-1.5 pt-1">
+                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
                             onClick={() => {
                               onSelectPeerProfile(peer);
                               onClearPeerFeedback();
                             }}
-                            className="flex-1 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700/80 text-gray-300 border border-neutral-700 text-[11px] font-medium transition-colors"
+                            className="flex-1 py-1.5 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-gray-200 border border-white/15 text-xs font-medium transition-colors cursor-pointer"
                           >
-                            View Bio
+                            {t('phone.peers.view_bio', 'View Bio')}
                           </button>
                           {isConnected ? (
                             <button
                               type="button"
                               onClick={() => onOpenChatWithContact(peer.npc_id || peer.name)}
-                              className="flex-1 py-1.5 rounded-xl bg-emerald-950/60 hover:bg-emerald-900/60 text-emerald-300 border border-emerald-700/60 text-[11px] font-bold flex items-center justify-center gap-1 transition-colors"
+                              className="flex-1 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-100 border border-emerald-400/50 text-xs font-semibold flex items-center justify-center gap-1 transition-colors cursor-pointer"
                             >
-                              <MessageSquare size={12} />
+                              <MessageSquare size={12} aria-hidden="true" />
                               <span>{t('phone.peers.message', 'Message')}</span>
                             </button>
                           ) : (
                             <button
                               type="button"
-                              disabled={peerBusy || cooldownLeft > 0}
+                              disabled={
+                                peerBusy || commsOffline || cooldownLeft > 0 || isRestricted
+                              }
                               onClick={() => onSendFriendRequest(peer)}
-                              className={`flex-1 py-1.5 rounded-xl text-[11px] font-bold flex items-center justify-center gap-1 border transition-all ${
-                                cooldownLeft > 0
-                                  ? 'bg-neutral-950 text-gray-600 border-neutral-800 cursor-not-allowed'
-                                  : 'bg-cyan-600/30 hover:bg-cyan-600/50 text-cyan-200 border-cyan-500/60'
+                              className={`flex-1 py-1.5 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 border transition-colors ${
+                                cooldownLeft > 0 || commsOffline || isRestricted || peerBusy
+                                  ? 'bg-white/[0.03] text-gray-400 border-white/10 cursor-not-allowed'
+                                  : 'bg-cyan-500/25 hover:bg-cyan-500/35 text-cyan-100 border-cyan-400/55 cursor-pointer'
                               }`}
                               title={
                                 cooldownLeft > 0
-                                  ? `Wait ${cooldownLeft} turns before re-attempting`
-                                  : 'Send a friend request (CHA check)'
+                                  ? t('phone.peers.try_tomorrow', 'Try tomorrow')
+                                  : commsOffline
+                                    ? t('phone.no_signal_banner', 'No Signal')
+                                    : undefined
                               }
                             >
-                              <UserPlus size={12} />
-                              <span>{cooldownLeft > 0 ? `Wait (${cooldownLeft}t)` : 'Add Friend'}</span>
+                              <UserPlus size={12} aria-hidden="true" />
+                              <span>
+                                {cooldownLeft > 0
+                                  ? t('phone.peers.try_tomorrow', 'Try tomorrow')
+                                  : t('phone.peers.add_friend', 'Add Friend')}
+                              </span>
                             </button>
                           )}
                         </div>

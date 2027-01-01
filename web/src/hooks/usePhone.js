@@ -102,6 +102,7 @@ export const usePhone = (sessionId, user) => {
   const [loading, setLoading] = useState(true);
   const [activeChatNpc, setActiveChatNpc] = useState(null);
   const [chatMessages, setChatMessages] = useState([]);
+  const [chatReadOnly, setChatReadOnly] = useState(false);
   const [dailyLimits, setDailyLimits] = useState(null);
   const [loadingChat, setLoadingChat] = useState(false);
   const [sendingChat, setSendingChat] = useState(false);
@@ -376,6 +377,7 @@ export const usePhone = (sessionId, user) => {
     setLoading(true);
     setActiveChatNpc(null);
     setChatMessages([]);
+    setChatReadOnly(false);
     setDailyLimits(null);
     setLoadingChat(false);
     setSendingChat(false);
@@ -464,6 +466,7 @@ export const usePhone = (sessionId, user) => {
     chatAbortRef.current = controller;
     activeChatNpcRef.current = npcId;
     setActiveChatNpc(npcId);
+    setChatReadOnly(false);
     if (!isSameThread) {
       setDmLoadOlderError(null);
     }
@@ -505,6 +508,7 @@ export const usePhone = (sessionId, user) => {
       if (data.daily_limits) {
         setDailyLimits(data.daily_limits);
       }
+      setChatReadOnly(Boolean(data?.read_only || data?.is_dispatch_channel));
     } catch (err) {
       if (
         err?.isUserAbort ||
@@ -898,6 +902,7 @@ export const usePhone = (sessionId, user) => {
       }),
     });
     if (String(activeSessionIdRef.current) !== reqSid) return data;
+    const cooldownVal = data?.turns_cooldown ?? data?.cooldown_turns ?? 0;
     if (data?.accepted) {
       setPhoneData(prev => ({
         ...(prev || {}),
@@ -908,12 +913,12 @@ export const usePhone = (sessionId, user) => {
             : p
         )
       }));
-    } else if (data?.cooldown_turns) {
+    } else if (cooldownVal > 0) {
       setPhoneData(prev => ({
         ...(prev || {}),
         suggested_peers: (prev?.suggested_peers || []).map(p =>
           (p.name === profile.name || p.handle === profile.handle)
-            ? { ...p, cooldown_turns_left: data.cooldown_turns }
+            ? { ...p, cooldown_turns_left: cooldownVal }
             : p
         )
       }));
@@ -922,6 +927,84 @@ export const usePhone = (sessionId, user) => {
         ...(prev || {}),
         contacts: data.contacts,
       }));
+    }
+    return data;
+  };
+
+  const ackNotifications = useCallback(async ({ contactNpcId = null, markFeedRead = false, acks = null } = {}) => {
+    if (!isValidSessionId(sessionId) || !user?.user_id) return null;
+    if (!contactNpcId && !markFeedRead && (!acks || Object.keys(acks).length === 0)) return null;
+    const reqSid = String(sessionId);
+    setPhoneData((prev) => {
+      if (!prev) return prev;
+      const nextUnreadDms = { ...(prev.unread_dm_counts || {}) };
+      if (contactNpcId) {
+        const normKey = normalizeNpcKey(contactNpcId);
+        delete nextUnreadDms[normKey];
+        delete nextUnreadDms[String(contactNpcId).trim().toLowerCase()];
+      }
+      const nextAcks = acks
+        ? { ...(prev.notification_acks || {}), ...acks }
+        : prev.notification_acks || {};
+      return {
+        ...prev,
+        unread_dm_counts: nextUnreadDms,
+        unread_gossip_count: markFeedRead ? 0 : (prev.unread_gossip_count ?? 0),
+        notification_acks: nextAcks,
+      };
+    });
+    try {
+      const data = await apiCall(`/api/phone/${sessionId}/notifications/ack`, {
+        method: 'POST',
+        body: JSON.stringify({
+          user_id: user.user_id,
+          ...(contactNpcId ? { contact_npc_id: contactNpcId } : {}),
+          ...(markFeedRead ? { mark_feed_read: true } : {}),
+          ...(acks ? { acks } : {}),
+        }),
+      });
+      if (data && String(activeSessionIdRef.current) === reqSid) {
+        setPhoneData((prev) => ({
+          ...(prev || {}),
+          unread_dm_counts: data.unread_dm_counts ?? prev?.unread_dm_counts ?? {},
+          unread_gossip_count: data.unread_gossip_count ?? prev?.unread_gossip_count ?? 0,
+          notification_acks: data.notification_acks ?? prev?.notification_acks ?? {},
+        }));
+      }
+      return data;
+    } catch {
+      return null;
+    }
+  }, [sessionId, user?.user_id]);
+
+  const sendGift = async (npcId, itemId, note = '') => {
+    if (!isValidSessionId(sessionId) || !user?.user_id || !npcId || !itemId) return null;
+    const reqSid = String(sessionId);
+    const data = await apiCall(`/api/phone/${sessionId}/messages/${encodeURIComponent(npcId)}/gift`, {
+      method: 'POST',
+      body: JSON.stringify({
+        user_id: user.user_id,
+        item_id: Number(itemId),
+        ...(note ? { note } : {}),
+      }),
+    });
+    if (data && String(activeSessionIdRef.current) === reqSid) {
+      if (Array.isArray(data.messages)) {
+        const npcKey = normalizeNpcKey(npcId);
+        chatMessagesRef.current = data.messages;
+        setChatMessages(data.messages);
+        if (npcKey) {
+          setNpcPagination(npcKey, {
+            hasMore: Boolean(data.has_more),
+            nextBeforeId: data.next_before_id ?? null,
+            loadingOlder: false,
+          });
+        }
+      }
+      if (data.daily_limits) setDailyLimits(data.daily_limits);
+      if (data.unread_dm_counts) {
+        setPhoneData((prev) => ({ ...(prev || {}), unread_dm_counts: data.unread_dm_counts }));
+      }
     }
     return data;
   };
@@ -1025,6 +1108,9 @@ export const usePhone = (sessionId, user) => {
     loadingOlderFeed,
     feedLoadOlderError,
     recentIncomingDms: phoneData?.recent_incoming_dms || [],
+    unreadDmCounts: phoneData?.unread_dm_counts || {},
+    unreadGossipCount: Number(phoneData?.unread_gossip_count || 0),
+    notificationAcks: phoneData?.notification_acks || {},
     mediaGallery: phoneData?.media_gallery || [],
     contacts: phoneData?.contacts || [],
     dispatchChannels: phoneData?.dispatch_channels || [],
@@ -1042,9 +1128,12 @@ export const usePhone = (sessionId, user) => {
     discoverPeer,
     sendFriendRequest,
     cancelCommitment,
+    ackNotifications,
+    sendGift,
     generateMediaPhoto,
     activeChatNpc,
     chatMessages,
+    chatReadOnly,
     dailyLimits,
     loadingChat,
     sendingChat,
@@ -1079,6 +1168,7 @@ export const usePhone = (sessionId, user) => {
       setLoadingChat(false);
       setActiveChatNpc(null);
       setChatMessages([]);
+      setChatReadOnly(false);
       setDailyLimits(null);
       setDmLoadOlderError(null);
     }

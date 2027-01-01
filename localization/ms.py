@@ -415,6 +415,9 @@ COMBAT_SIM_STRINGS = {
     "spawn_elite_multi": "Munculkan Beberapa Musuh Elit (2–3)",
     "blocked_travel": "Bilik Simulasi Tempur terkunci rapat. Gunakan Keluar dari Bilik Simulasi untuk beredar.",
     "blocked_commerce": "Kedai dan transaksi hartanah dilumpuhkan di dalam Bilik Simulasi Tempur.",
+    "clear_bout_label": "Tetap Semula Pertarungan",
+    "clear_bout_notice": "⚡ Pertarungan simulasi dikosongkan — musuh disingkirkan dan vital serta tempoh rehat pasukan dipulihkan.",
+    "instant_spawn_notice": "⚡ Unjuran holodek aktif — {enemies} menjelma di atas grid.",
 }
 
 DESIRE_ROOM_STRINGS = {
@@ -471,6 +474,7 @@ LIVING_WORLD_MESSAGES = {
     "storm_wilderness_headsup_dm": "Amaran ribut menuju ke arah {location} — berhati-hati jika masih mahu ke sana, atau kita tangguhkan dulu.",
     "storm_wilderness_note": "Amaran ribut untuk perjumpaan luar dengan {npc} di {location} (tiada tempat berteduh berhampiran; persediaan rapi atau tangguh).",
     "storm_deadline_raincheck_dm": "Ribut di luar berhampiran {location} terlalu teruk — mari tangguhkan dulu dan berjumpa apabila cuaca reda!",
+    "appointment_reminder_dm": "Awak masih dalam perjalanan? Saya sedang menunggu di {location}.",
     "gossip_festival_sighting": "{a} dan {b} kelihatan menikmati {festival} bersama-sama berhampiran {venue}.",
     "gossip_snowed_in": "{a} dan {b} berteduh bersama daripada kesejukan berhampiran {venue}.",
     "gossip_birthday_toast": "Kelihatan {a} dan {b} meraikan hari jadi bersama berhampiran {venue}.",

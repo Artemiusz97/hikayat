@@ -1,5 +1,11 @@
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { apiCall, createIdempotencyKey } from '../../api/client';
+import {
+  isSchoolBountyItem,
+  isFactionBountyItem,
+  resolveGeneralBoardMeta,
+  matchesFactionFilter,
+} from '../../utils/bountyScope';
 
 export function usePhoneCommerceControllers({
   isOpen,
@@ -12,6 +18,7 @@ export function usePhoneCommerceControllers({
   onRefreshCodex,
   onSessionPatch = null,
   commsOffline = false,
+  bountyBoardLockedReason = null,
   t,
 }) {
   // Online Shop state
@@ -171,11 +178,28 @@ export function usePhoneCommerceControllers({
         onSessionPatchRef.current?.(data);
       }
       if (storeModeRef.current === reqStoreMode) {
+        const purchasedId = Array.isArray(data.purchased_item_ids)
+          ? data.purchased_item_ids[0] ?? null
+          : null;
         setShopFeedback({
           type: 'ok',
           text:
             data.message ||
             (qty > 1 ? `Ordered ${qty}× ${item.name}!` : `Ordered ${item.name}!`),
+          ...(purchasedId != null ? { purchasedItemId: purchasedId } : {}),
+          ...(data.quick_equip_eligible
+            ? {
+                quickEquipEligible: true,
+                quickEquipSlot: data.quick_equip_slot || null,
+                quickEquipIsSwap: Boolean(data.quick_equip_is_swap),
+              }
+            : {}),
+          ...(data.quick_belt_eligible
+            ? {
+                quickBeltEligible: true,
+                quickBeltPinKey: data.quick_belt_pin_key || null,
+              }
+            : {}),
         });
         if (shopSeqRef.current === reqSeq) {
           setShopData((prev) =>
@@ -194,6 +218,9 @@ export function usePhoneCommerceControllers({
       }
       if (onRefreshInventory) onRefreshInventory();
       if (onRefreshCharacter) onRefreshCharacter();
+      if (Array.isArray(data.quest_updates) && data.quest_updates.length > 0 && onRefreshCodex) {
+        onRefreshCodex();
+      }
     } catch (err) {
       if ((sessionRef.current?.id ?? null) !== reqSid) return;
       if (storeModeRef.current === reqStoreMode) {
@@ -219,8 +246,12 @@ export function usePhoneCommerceControllers({
       const targetFaction =
         factionId !== undefined
           ? factionId
-          : bountySourceTab !== 'generic' && selectedFactionFilter !== 'all'
-            ? selectedFactionFilter
+          : bountySourceTab === 'faction'
+            ? selectedFactionFilter !== 'all'
+              ? selectedFactionFilter
+              : boardMode === 'general'
+                ? generalBoardMeta.defaultFactionTarget?.faction_id || null
+                : null
             : null;
       let boardScope = 'general';
       if (boardMode === 'school') {
@@ -298,53 +329,60 @@ export function usePhoneCommerceControllers({
     }
   };
 
-  const isSchoolBountyItem = (b) =>
-    Boolean(b?.bounty_scope === 'school' || b?.is_school_bounty);
-  const isFactionBountyItem = (b) =>
-    Boolean(
-      b?.bounty_scope === 'faction' ||
-        b?.faction_id ||
-        b?.faction_name ||
-        (b?.board_source && String(b.board_source).toLowerCase() !== 'general') ||
-        String(b?.quest_id || '').startsWith('FBNT-')
-    );
-
   const rawAvailableBounties = codexHook?.availableBounties || [];
   const generalAvailableBounties = rawAvailableBounties.filter((b) => !isSchoolBountyItem(b));
   const schoolAvailableBounties = rawAvailableBounties.filter((b) => isSchoolBountyItem(b));
   const allAvailableBounties =
     boardMode === 'school' ? schoolAvailableBounties : generalAvailableBounties;
 
-  const rawFactions = codexHook?.factions || [];
-  const factionsList = rawFactions.filter((f) =>
-    boardMode === 'school' ? Boolean(f?.is_school_club) : !f?.is_school_club
+  const rawFactions = useMemo(() => codexHook?.factions || [], [codexHook?.factions]);
+  const factionsList = useMemo(
+    () =>
+      rawFactions.filter((f) =>
+        boardMode === 'school' ? Boolean(f?.is_school_club) : !f?.is_school_club
+      ),
+    [rawFactions, boardMode]
   );
+
+  const generalBoardMeta = useMemo(
+    () => resolveGeneralBoardMeta({ factions: factionsList, t }),
+    [factionsList, t]
+  );
+
+  const eligibleFactionsList = useMemo(
+    () =>
+      boardMode === 'school'
+        ? factionsList.filter((f) => f && f.bounty_board_eligible !== false)
+        : generalBoardMeta.eligibleFactions,
+    [boardMode, factionsList, generalBoardMeta.eligibleFactions]
+  );
+
+  useEffect(() => {
+    if (selectedFactionFilter === 'all') return;
+    const stillEligible = eligibleFactionsList.some(
+      (f) => (f?.faction_id || f?.name) === selectedFactionFilter
+    );
+    if (!stillEligible) {
+      setSelectedFactionFilter('all');
+    }
+  }, [eligibleFactionsList, selectedFactionFilter]);
 
   const availableBounties = allAvailableBounties.filter((b) => {
     if (bountySourceTab === 'generic' && isFactionBountyItem(b)) return false;
     if (bountySourceTab === 'faction' && !isFactionBountyItem(b)) return false;
-    if (selectedFactionFilter === 'all' || bountySourceTab === 'generic') return true;
-    const bFaction = String(b.faction_id || b.faction_name || b.faction || '').toLowerCase();
-    const bSource = String(b.board_source || '').toLowerCase();
-    const targetF = factionsList.find(
-      (f) => f.faction_id === selectedFactionFilter || f.name === selectedFactionFilter
-    );
-    const targetId = String(targetF?.faction_id || selectedFactionFilter || '').toLowerCase();
-    const targetName = String(targetF?.name || '').toLowerCase();
-    const targetArch = String(targetF?.archetype_key || '').toLowerCase();
-    return (
-      (targetArch && bSource === targetArch) ||
-      bFaction === targetId ||
-      (targetName && bFaction.includes(targetName)) ||
-      (b.title && targetName && b.title.toLowerCase().includes(targetName)) ||
-      (b.objective && targetName && b.objective.toLowerCase().includes(targetName))
-    );
+    if (bountySourceTab !== 'faction' || selectedFactionFilter === 'all') return true;
+    return matchesFactionFilter(b, selectedFactionFilter, eligibleFactionsList);
   });
 
   const activeBounties = (codexHook?.quests || []).filter(
     (q) =>
       q.status === 'Active' &&
-      ((q.quest_id && (q.quest_id.startsWith('BNT-') || q.quest_id.startsWith('FBNT-'))) ||
+      ((q.quest_id &&
+        (q.quest_id.startsWith('BNT-') ||
+          q.quest_id.startsWith('FBNT-') ||
+          q.quest_id.startsWith('EVT-SPC-') ||
+          q.quest_id.startsWith('SCAR-') ||
+          q.quest_id.startsWith('MAND-'))) ||
         (q.quest_type &&
           (q.quest_type.includes('Bounty') ||
             q.quest_type.includes('Request') ||
@@ -356,9 +394,11 @@ export function usePhoneCommerceControllers({
   const codexGenerateBountiesRef = useRef(codexHook?.generateBounties);
   codexGenerateBountiesRef.current = codexHook?.generateBounties;
   const isBountyApp = activeApp === 'bounties' || activeApp === 'school_bounties';
+  const effectiveLockedReason = bountyBoardLockedReason || codexHook?.bountyBoardLockedReason || session?.bounty_board_locked_reason || null;
+  const isPrologueLocked = effectiveLockedReason === 'prologue';
 
   useEffect(() => {
-    if (!isOpen || !isBountyApp || commsOffline) {
+    if (!isOpen || !isBountyApp || commsOffline || isPrologueLocked) {
       autoBountiesAttemptedRef.current = { general: false, school: false };
       return;
     }
@@ -380,7 +420,7 @@ export function usePhoneCommerceControllers({
           }
         });
     }
-  }, [isOpen, isBountyApp, commsOffline, boardMode, allAvailableBounties.length, generatingBounties]);
+  }, [isOpen, isBountyApp, commsOffline, isPrologueLocked, boardMode, allAvailableBounties.length, generatingBounties]);
 
   const fetchRealty = useCallback(async () => {
     if (!session?.id) return;
@@ -442,55 +482,65 @@ export function usePhoneCommerceControllers({
   }, [session?.realty]);
 
   const handleBuyProperty = async (propertyId) => {
-    if (!session?.id || realtyBusy) return;
+    const reqSid = session?.id;
+    if (!reqSid || realtyBusy) return;
     setRealtyBusy(true);
     setRealtyBanner(null);
     try {
-      const res = await apiCall(`/api/realty/${session.id}/purchase`, {
+      const res = await apiCall(`/api/realty/${reqSid}/purchase`, {
         method: 'POST',
         idempotencyKey: createIdempotencyKey(),
         body: JSON.stringify({ user_id: user?.user_id, property_id: propertyId }),
       });
+      if ((sessionRef.current?.id ?? null) !== reqSid) return;
       setRealtyData(res);
       setRealtyBanner({ type: 'success', text: res.message || t('realty.purchased_ok', 'Deed purchased!') });
       if (onRefreshInventory) onRefreshInventory();
       if (onRefreshCharacter) onRefreshCharacter();
       if (onRefreshCodex) onRefreshCodex();
     } catch (err) {
+      if ((sessionRef.current?.id ?? null) !== reqSid) return;
       setRealtyBanner({ type: 'error', text: err.message || t('realty.purchase_failed', 'Purchase failed.') });
     } finally {
-      setRealtyBusy(false);
+      if ((sessionRef.current?.id ?? null) === reqSid) setRealtyBusy(false);
     }
   };
 
   const handleSetPrimaryProperty = async (propertyId) => {
-    if (!session?.id || realtyBusy) return;
+    const reqSid = session?.id;
+    if (!reqSid || realtyBusy) return;
     setRealtyBusy(true);
     setRealtyBanner(null);
     try {
-      const res = await apiCall(`/api/realty/${session.id}/primary`, {
+      const res = await apiCall(`/api/realty/${reqSid}/primary`, {
         method: 'POST',
+        idempotencyKey: createIdempotencyKey(),
         body: JSON.stringify({ user_id: user?.user_id, property_id: propertyId }),
       });
+      if ((sessionRef.current?.id ?? null) !== reqSid) return;
       setRealtyData(res);
       setRealtyBanner({ type: 'success', text: res.message || t('realty.primary_updated', 'Primary Home updated.') });
       if (onRefreshCodex) onRefreshCodex();
     } catch (err) {
+      if ((sessionRef.current?.id ?? null) !== reqSid) return;
       setRealtyBanner({ type: 'error', text: err.message || 'Failed to update Primary Home.' });
     } finally {
-      setRealtyBusy(false);
+      if ((sessionRef.current?.id ?? null) === reqSid) setRealtyBusy(false);
     }
   };
 
   const handleManageSpareKey = async (propertyId, npcId, revoke = false) => {
-    if (!session?.id || !npcId || realtyBusy) return;
+    const reqSid = session?.id;
+    if (!reqSid || !npcId || realtyBusy) return;
     setRealtyBusy(true);
     setRealtyBanner(null);
     try {
-      const res = await apiCall(`/api/realty/${session.id}/spare-key`, {
+      const res = await apiCall(`/api/realty/${reqSid}/spare-key`, {
         method: 'POST',
+        idempotencyKey: createIdempotencyKey(),
         body: JSON.stringify({ user_id: user?.user_id, property_id: propertyId, npc_id: npcId, revoke }),
       });
+      if ((sessionRef.current?.id ?? null) !== reqSid) return;
       setRealtyData(res);
       setRealtyBanner({
         type: 'success',
@@ -499,9 +549,10 @@ export function usePhoneCommerceControllers({
           (revoke ? t('realty.key_revoked', 'Spare key revoked.') : t('realty.key_granted', 'Spare key granted!')),
       });
     } catch (err) {
+      if ((sessionRef.current?.id ?? null) !== reqSid) return;
       setRealtyBanner({ type: 'error', text: err.message || 'Failed to update spare key.' });
     } finally {
-      setRealtyBusy(false);
+      if ((sessionRef.current?.id ?? null) === reqSid) setRealtyBusy(false);
     }
   };
 
@@ -529,6 +580,8 @@ export function usePhoneCommerceControllers({
     generalAvailableBounties,
     schoolAvailableBounties,
     factionsList,
+    eligibleFactionsList,
+    generalBoardMeta,
     availableBounties,
     activeBounties,
     handleRefreshBounties,

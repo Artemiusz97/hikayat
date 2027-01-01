@@ -198,6 +198,10 @@ def world_context_provider(
     """Hook 1 provider supplying Tactical Intel, face concealment, and authority stand-down state."""
     _ = (scenario_key, rng)
     sess = session if isinstance(session, dict) else {}
+    from mechanics.combat.simulation_room import is_session_in_combat_sim
+
+    if is_session_in_combat_sim(sess):
+        return
     sid = _safe_int(sess.get("id") or sess.get("session_id"), 0)
     lang = _session_language(sess)
 
@@ -377,6 +381,14 @@ def handle_world_combat_ended(event: CombatEndedEvent) -> None:
         or ""
     ).strip()
     enemies_snap = _resolve_enemies_snapshot(report)
+    from mechanics.combat.simulation_room import is_session_in_combat_sim
+
+    if (
+        report.get("is_combat_sim")
+        or is_session_in_combat_sim(sess)
+        or (enemies_snap and all(isinstance(e, Mapping) and e.get("is_combat_sim_enemy") for e in enemies_snap))
+    ):
+        return
     pre_ext_day = _safe_int(report.get("_combat_pre_ext_day"), _safe_int(sess.get("current_day"), 1))
     pre_ext_minute_raw = report.get("_combat_pre_ext_minute")
     pre_ext_minute = _safe_int(

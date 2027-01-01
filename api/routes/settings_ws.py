@@ -12,10 +12,16 @@ from services.turn_service import get_recent_turn_waterfalls
 import config
 import db
 from db import adb
+import game_engine
 import llm_client
 from content import scenario_data
 from mechanics.characters.rosters.origin_mode import is_adult_ahs_operative_fail_closed
 from mechanics.combat.enemies import generate_scenario_enemy
+from mechanics.combat.simulation_room import (
+    COMBAT_SIM_SPAWN_SUB_INTENTS,
+    clear_combat_sim_bout,
+    spawn_combat_sim_bout_instant,
+)
 from mechanics.narrative.quests.festival_bounties import (
     sync_festival_bounties_for_session,
     sync_seasonal_apex_contract_for_session,
@@ -412,6 +418,77 @@ async def save_debug_settings(user_id: int, req: DebugUpdateRequest, request: Re
                     extra_payload["enemy_spawned"] = enemy
                     extra_payload["nearby_enemies"] = enemies
                     extra_payload["session"] = updated_session
+    elif req.action == "combat_sim_clear_bout":
+        debug_sid = req.session_id or await adb(db.get_active_session_id_for_user, user_id)
+        if not debug_sid:
+            raise HTTPException(status_code=404, detail="No active session found")
+        if req.session_id is None:
+            await verify_session_participant(request, debug_sid, user_id)
+
+        def _apply_sim_clear_bout() -> tuple[dict[str, Any], dict[str, Any]]:
+            with db.UnitOfWork() as _sim_c_conn:
+                cleared = clear_combat_sim_bout(debug_sid, conn=_sim_c_conn)
+            fresh = db.get_session(debug_sid)
+            return (dict(fresh) if isinstance(fresh, dict) else {}), cleared
+
+        async with distributed_session_lock(debug_sid, owner_id=f"debug:{user_id}"):
+            try:
+                updated_raw, cleared_meta = await adb(_apply_sim_clear_bout)
+            except LookupError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            extra_payload["cleared_enemies"] = cleared_meta.get("cleared_enemies", 0)
+            extra_payload["nearby_enemies"] = []
+            extra_payload["session"] = await _finalize_debug_session_update(
+                debug_sid,
+                user_id,
+                updated_raw,
+                eff_dbg_reveal,
+            )
+    elif req.action in COMBAT_SIM_SPAWN_SUB_INTENTS:
+        debug_sid = req.session_id or await adb(db.get_active_session_id_for_user, user_id)
+        if not debug_sid:
+            raise HTTPException(status_code=404, detail="No active session found")
+        if req.session_id is None:
+            await verify_session_participant(request, debug_sid, user_id)
+
+        def _apply_sim_instant_spawn() -> tuple[dict[str, Any], list[dict[str, Any]]]:
+            with db.UnitOfWork() as _sim_s_conn:
+                spawned_meta = spawn_combat_sim_bout_instant(debug_sid, req.action, conn=_sim_s_conn)
+            enemies_out = list(spawned_meta.get("enemies") or [])
+            fresh_sess = db.get_session(debug_sid)
+            if isinstance(fresh_sess, dict):
+                lead_ch = db.get_character(user_id, session_id=debug_sid)
+                party_arg: list[Any] = []
+                if isinstance(lead_ch, dict):
+                    lead_inv = db.get_inventory(user_id, lead_ch, session_id=debug_sid) or []
+                    party_arg.append((lead_ch, lead_inv))
+                deck_choices = game_engine.build_hybrid_turn_choices(
+                    [],
+                    session=fresh_sess,
+                    party=party_arg,
+                    result={"nearby_enemies": enemies_out},
+                )
+                db.update_session(debug_sid, choices=deck_choices)
+                fresh_sess = db.get_session(debug_sid) or fresh_sess
+            return (dict(fresh_sess) if isinstance(fresh_sess, dict) else {}), enemies_out
+
+        async with distributed_session_lock(debug_sid, owner_id=f"debug:{user_id}"):
+            try:
+                updated_raw, spawned_enemies = await adb(_apply_sim_instant_spawn)
+            except LookupError as exc:
+                raise HTTPException(status_code=404, detail=str(exc)) from exc
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            extra_payload["enemy_spawned"] = spawned_enemies
+            extra_payload["nearby_enemies"] = spawned_enemies
+            extra_payload["session"] = await _finalize_debug_session_update(
+                debug_sid,
+                user_id,
+                updated_raw,
+                eff_dbg_reveal,
+            )
     elif req.action in ("set_calendar_date", "jump_to_festival", "set_weather_override", "reset_weather_override"):
         debug_sid = req.session_id or await adb(db.get_active_session_id_for_user, user_id)
         if not debug_sid:

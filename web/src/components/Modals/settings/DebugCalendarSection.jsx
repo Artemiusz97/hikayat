@@ -51,7 +51,7 @@ const DebugCalendarSection = ({
               value={sbYear}
               data-testid="sandbox-year-input"
               onChange={(e) => setSbYear(Math.max(1, Math.min(9999, Number(e.target.value) || 1)))}
-              className="w-full px-2 py-1 rounded-lg bg-fantasy-panel/70 border border-fantasy-border/45 text-xs text-gray-100 tabular-nums"
+              className="hk-input h-8 px-2 text-xs bg-fantasy-panel text-gray-100 tabular-nums"
             />
           </label>
           <label className="block space-y-1 text-[11px] text-gray-300">
@@ -60,7 +60,7 @@ const DebugCalendarSection = ({
               value={sbSeason}
               data-testid="sandbox-season-select"
               onChange={(e) => setSbSeason(e.target.value)}
-              className="w-full px-2 py-1 rounded-lg bg-fantasy-panel/70 border border-fantasy-border/45 text-xs text-gray-100"
+              className="hk-input h-8 px-2 text-xs bg-fantasy-panel text-gray-100"
             >
               {SEASONS_ORDER.map((s) => (
                 <option key={s} value={s}>
@@ -81,7 +81,7 @@ const DebugCalendarSection = ({
                 const maxD = normalizeSeasonLength(session?.season_length);
                 setSbDay(Math.max(1, Math.min(maxD, Number(e.target.value) || 1)));
               }}
-              className="w-full px-2 py-1 rounded-lg bg-fantasy-panel/70 border border-fantasy-border/45 text-xs text-gray-100 tabular-nums"
+              className="hk-input h-8 px-2 text-xs bg-fantasy-panel text-gray-100 tabular-nums"
             />
           </label>
           <MotionButton
@@ -125,7 +125,7 @@ const DebugCalendarSection = ({
             aria-label={t('settings.sandbox_jump_festival_label', 'Jump to Festival')}
             disabled={!session?.id || availableFestivals.length === 0}
             onChange={(e) => setSbFestivalId(e.target.value)}
-            className="w-full px-2 py-1 rounded-lg bg-fantasy-panel/70 border border-fantasy-border/45 text-xs text-gray-100 disabled:opacity-50"
+            className="hk-input h-8 px-2 text-xs bg-fantasy-panel text-gray-100 disabled:opacity-60"
           >
             {availableFestivals.length === 0 ? (
               <option value="">
@@ -194,7 +194,7 @@ const DebugCalendarSection = ({
             data-testid="sandbox-weather-select"
             aria-label={t('settings.sandbox_weather_label', 'Weather Override')}
             onChange={(e) => setSbWeather(e.target.value)}
-            className="w-full px-2 py-1 rounded-lg bg-fantasy-panel/70 border border-fantasy-border/45 text-xs text-gray-100"
+            className="hk-input h-8 px-2 text-xs bg-fantasy-panel text-gray-100"
           >
             {WEATHER_ARCHETYPES.map((arch) => (
               <option key={arch} value={arch}>

@@ -401,6 +401,9 @@ COMBAT_SIM_STRINGS = {
     "spawn_elite_multi": "Spawn Multiple Elite Enemies (2–3)",
     "blocked_travel": "The Combat Simulation Room is sealed. Use Leave Simulation Room to exit.",
     "blocked_commerce": "Shops and real estate transactions are disabled inside the Combat Simulation Room.",
+    "clear_bout_label": "Reset Bout",
+    "clear_bout_notice": "⚡ Simulation bout cleared — hostiles dismissed and party vitals & cooldowns restored.",
+    "instant_spawn_notice": "⚡ Holodeck projection active — {enemies} materialized on the grid.",
 }
 
 DESIRE_ROOM_STRINGS = {
@@ -457,6 +460,7 @@ LIVING_WORLD_MESSAGES = {
     "storm_wilderness_headsup_dm": "Storm warning out toward {location} — stay safe if you still want to brave it, or we can take a raincheck.",
     "storm_wilderness_note": "Storm warning for outdoor meetup with {npc} at {location} (no indoor shelter nearby; prepared travel or raincheck).",
     "storm_deadline_raincheck_dm": "The storm outside near {location} got brutal — let's take a raincheck and meet up when the weather clears!",
+    "appointment_reminder_dm": "Are you still coming? I'm waiting at {location}.",
     "gossip_festival_sighting": "{a} and {b} were spotted enjoying {festival} together near {venue}.",
     "gossip_snowed_in": "{a} and {b} ducked out of the cold together near {venue}.",
     "gossip_birthday_toast": "Spotted {a} and {b} raising a birthday toast near {venue}.",

@@ -590,6 +590,13 @@ def sync_downed_deceased_loot_redress_restraints(pctx: _PhysicalReductionContext
 
 def reconcile_post_turn_choices(pctx: _PhysicalReductionContext) -> None:
     """Reconcile post-turn player choices and aftercare memories against updated physical state."""
+    for _exit_a in (pctx.actions or ()):
+        if not isinstance(_exit_a, dict):
+            continue
+        _exit_ri = _exit_a.get("resolved_intent") if isinstance(_exit_a.get("resolved_intent"), dict) else {}
+        _exit_sub = str(_exit_a.get("sub_intent") or _exit_ri.get("sub_intent") or "").strip().lower()
+        if _exit_sub in ("desire_room_exit", "combat_sim_exit"):
+            return
     # 12. Post-turn choice reconciliation against updated_phys
     try:
         _upd_ic_str = str(pctx.updated_phys.get("intimate_contact", ""))

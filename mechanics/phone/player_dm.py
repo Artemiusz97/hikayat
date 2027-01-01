@@ -5,6 +5,7 @@ import re
 import db
 from content import scenario_data
 import mechanics.phone
+from game_engine.prompts.narration_contract import resolve_protagonist_voice
 from game_engine.prompts.prompt_layout import build_side_channel_language_directive
 from typing import Any, Dict, List, Optional
 from mechanics.characters.rosters.roster_tags import is_child_record
@@ -364,6 +365,14 @@ async def generate_player_chat_message(
         )
         user_prompt = f"Generate {char_name}'s opening message to {contact_name}:"
 
+    _pc_voice = resolve_protagonist_voice(session)
+    if _pc_voice == "silent":
+        _voice_dir = "- PROTAGONIST VOICE (Silent): Keep the message terse, minimal, and understated — one brief line, zero chatty filler.\n"
+    elif _pc_voice == "voiced":
+        _voice_dir = "- PROTAGONIST VOICE (Voiced): Give the message distinctive, expressive personality fitting the protagonist and relationship.\n"
+    else:
+        _voice_dir = "- PROTAGONIST VOICE (Balanced): Keep the message natural, clear, and concise (1-2 sentences).\n"
+
     llm_player_msg: Optional[str] = None
     try:
         _out_dir = build_side_channel_language_directive(
@@ -373,8 +382,9 @@ async def generate_player_chat_message(
             speaker_gender=str(player_char.get("gender") or session.get("lead_character_gender") or ""),
             recipient_gender=str(contact.get("gender") or basic.get("gender") or ""),
         )
+        _full_sys_prompt = f"{system_prompt}\n{_voice_dir}"
         result = await mechanics.phone.call_llm_json(
-            f"{system_prompt}\n\n{_out_dir}" if _out_dir else system_prompt,
+            f"{_full_sys_prompt}\n\n{_out_dir}" if _out_dir else _full_sys_prompt,
 
             user_prompt,
             temperature=0.85,

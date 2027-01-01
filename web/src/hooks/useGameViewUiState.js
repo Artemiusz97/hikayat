@@ -35,7 +35,7 @@ export function useGameViewUiState({
   const [bountyBoardFactionId, setBountyBoardFactionId] = useState(null);
   const [savesModalOpen, setSavesModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
-  const [settingsInitialTab, setSettingsInitialTab] = useState('preferences');
+  const [settingsInitialTab, setSettingsInitialTab] = useState('gameplay');
   const [timeSkipModalOpen, setTimeSkipModalOpen] = useState(false);
   const [calendarModalOpen, setCalendarModalOpen] = useState(false);
   const [weatherModalOpen, setWeatherModalOpen] = useState(false);
@@ -65,7 +65,7 @@ export function useGameViewUiState({
   const [prefillActionText, setPrefillActionText] = useState('');
   const [prefillActionPulse, setPrefillActionPulse] = useState(0);
 
-  const openSettings = useCallback((tab = 'preferences') => {
+  const openSettings = useCallback((tab = 'gameplay') => {
     setSettingsInitialTab(tab);
     setSettingsModalOpen(true);
   }, []);

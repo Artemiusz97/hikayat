@@ -2,17 +2,17 @@
 
 <img src="web/public/icon-512.png" alt="Hikayat" width="84" />
 
-# Hikayat (v0.5.2)
+# Hikayat (v0.5.3)
 
 **A real RPG engine owns the world. Your LLM writes the story.**
 
-[![Version](https://img.shields.io/badge/version-0.5.2-blue.svg)](releases/CHANGELOG-v0.5.2.md)
+[![Version](https://img.shields.io/badge/version-0.5.3-blue.svg)](releases/CHANGELOG-v0.5.3.md)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-3776ab.svg)](https://www.python.org/)
 [![React 18 PWA](https://img.shields.io/badge/react-18.2%20PWA-61dafb.svg)](web/)
 [![BYO LLM](https://img.shields.io/badge/LLM-OpenAI%20%7C%20OpenRouter%20%7C%20Ollama%20%7C%20llama.cpp-7c3aed.svg)](#60-second-quickstart)
 [![5 Languages](https://img.shields.io/badge/languages-EN%20%C2%B7%20PL%20%C2%B7%20MS%20%C2%B7%20DE%20%C2%B7%20ZH-10b981.svg)](#five-pillars-of-rpg-depth)
 
-[Why It's Different](#why-hikayat-plays-differently) · [See It In Action](#see-it-in-action) · [Five Pillars](#five-pillars-of-rpg-depth) · [60-Second Quickstart](#60-second-quickstart) · [Architecture](#project-architecture) · [Changelog](releases/CHANGELOG-v0.5.2.md)
+[Why It's Different](#why-hikayat-plays-differently) · [See It In Action](#see-it-in-action) · [Five Pillars](#five-pillars-of-rpg-depth) · [60-Second Quickstart](#60-second-quickstart) · [Architecture](#project-architecture) · [Changelog](releases/CHANGELOG-v0.5.3.md)
 
 <br />
 
@@ -259,5 +259,5 @@ hikayat/
 
 Hikayat uses **pre-1.0 Semantic Versioning (`0.Y.Z`)** while under active development — `1.0.0` is reserved for when the game is considered feature-complete.
 
-- Latest release notes: [`releases/CHANGELOG-v0.5.2.md`](releases/CHANGELOG-v0.5.2.md)
+- Latest release notes: [`releases/CHANGELOG-v0.5.3.md`](releases/CHANGELOG-v0.5.3.md)
 - Full version history & versioning rules: [`releases/CHANGELOG.md`](releases/CHANGELOG.md)

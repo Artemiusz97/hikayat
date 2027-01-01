@@ -2050,11 +2050,20 @@ def audit_and_expire_commitments(
                                 preloaded_contacts_loaded=p_loaded,
                             )
                             msg_npc_id = (c_row.get("npc_id") if c_row else None) or npc_id
+                            eff_lang_r = str(
+                                eff_sess_r.get("narration_language")
+                                or eff_sess_r.get("language")
+                                or "en"
+                            )
                             db.save_phone_message(
                                 session_id=session_id,
                                 contact_npc_id=msg_npc_id,
                                 sender="npc",
-                                message=f"Are you still coming? I'm waiting at {short_loc}.",
+                                message=get_living_world_message(
+                                    "appointment_reminder_dm",
+                                    eff_lang_r,
+                                    location=short_loc,
+                                ),
                                 intent="reminder"
                             )
                         except Exception:

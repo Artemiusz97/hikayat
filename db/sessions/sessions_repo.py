@@ -3092,6 +3092,7 @@ def rollback_session_normalized_state_after_turn(
         "shops_restored": shop_rb.get("shops_restored", 0),
         "shops_deleted": shop_rb.get("shops_deleted", 0),
         "shop_snapshots_deleted": shop_rb.get("shop_snapshots_deleted", 0),
+        "phone_notification_acks_deleted": simple_counts.get("phone_notification_acks_deleted", 0),
     }
 
 

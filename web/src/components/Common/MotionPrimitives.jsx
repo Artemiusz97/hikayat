@@ -252,6 +252,7 @@ export const AcrylicModal = ({
   zIndexClass = 'z-50',
   children,
   className = '',
+  frameClassName = '',
   closeOnBackdrop = true,
 }) => {
   const reduced = useReducedMotion();
@@ -337,7 +338,7 @@ export const AcrylicModal = ({
             }
             transition={reduced ? { duration: 0.14 } : SPRING_PANEL}
             onClick={(e) => e.stopPropagation()}
-            className={`hk-modal-scrim-frame relative z-10 w-full min-w-0 ${maxWidthClass} max-h-[calc(var(--app-height,100dvh)-2rem)] flex flex-col outline-none`}
+            className={`hk-modal-scrim-frame relative z-10 w-full min-w-0 ${maxWidthClass} max-h-[calc(var(--app-height,100dvh)-2rem)] ${frameClassName} flex flex-col outline-none`.trim()}
           >
             <div
               className={`hk-acrylic hk-modal-surface flex-1 min-h-0 flex flex-col overflow-hidden overscroll-contain ${className}`.trim()}

@@ -475,7 +475,8 @@ CREATE TABLE IF NOT EXISTS phone_messages (
     sender              TEXT NOT NULL,   -- 'player' or 'npc'
     message             TEXT NOT NULL,
     intent              TEXT DEFAULT 'chat',
-    timestamp           REAL NOT NULL
+    timestamp           REAL NOT NULL,
+    is_read             INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS session_clues (
@@ -509,7 +510,8 @@ CREATE TABLE IF NOT EXISTS phone_gossip_feed (
     tag                 TEXT DEFAULT '',
     clue_hook           TEXT DEFAULT '',
     time_ago            TEXT DEFAULT 'Just now',
-    created_at          REAL NOT NULL
+    created_at          REAL NOT NULL,
+    is_read             INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS phone_daily_interactions (
@@ -527,6 +529,17 @@ CREATE TABLE IF NOT EXISTS phone_daily_interactions (
     UNIQUE(session_id, npc_id, current_day, intent)
 );
 CREATE INDEX IF NOT EXISTS idx_phone_daily_lookup ON phone_daily_interactions(session_id, npc_id, current_day);
+
+CREATE TABLE IF NOT EXISTS phone_notification_acks (
+    session_id      INTEGER NOT NULL,
+    notif_key       TEXT NOT NULL,
+    ack_signature   TEXT NOT NULL DEFAULT '',
+    updated_turn    INTEGER NOT NULL DEFAULT 0,
+    updated_at      REAL NOT NULL DEFAULT 0,
+    PRIMARY KEY (session_id, notif_key)
+);
+CREATE INDEX IF NOT EXISTS idx_phone_notification_acks_session
+    ON phone_notification_acks(session_id);
 
 CREATE TABLE IF NOT EXISTS school_directory (
     id                  INTEGER PRIMARY KEY AUTOINCREMENT,

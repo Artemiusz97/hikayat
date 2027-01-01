@@ -367,6 +367,7 @@ def enter_desire_room(
             "origin_awake_minutes": int(sess.get("consecutive_days_awake") or 0),
             "origin_calendar_state_json": sess.get("calendar_state_json"),
             "origin_current_npcs": origin_current_npcs,
+            "origin_choices": _parse_json_field(sess.get("choices_json"), []),
             "origin_dialogue_partner": sess.get("dialogue_partner"),
             "origin_party_npcs": origin_party_npcs,
             "origin_temporary_companions": origin_temp_comps,
@@ -1681,6 +1682,10 @@ def exit_desire_room(
         }
         if origin_cal_json is not None:
             sess_kwargs["calendar_state_json"] = origin_cal_json
+        has_origin_choices = "origin_choices" in snapshot and isinstance(snapshot.get("origin_choices"), list)
+        origin_choices = copy.deepcopy(snapshot.get("origin_choices") or []) if has_origin_choices else []
+        if has_origin_choices:
+            sess_kwargs["choices"] = copy.deepcopy(origin_choices)
 
         db.update_session(eff_sid, **sess_kwargs)
         db.update_session_time(eff_sid, origin_day, origin_min, origin_awake)
@@ -1692,6 +1697,7 @@ def exit_desire_room(
             "origin_day": origin_day,
             "origin_minute": origin_min,
             "origin_scene_image_url": origin_img,
+            "origin_choices": origin_choices,
         }
 
     if conn is not None:

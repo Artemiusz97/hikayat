@@ -102,6 +102,7 @@ def _build_quests_payload(
         for f in factions_qp
         if isinstance(f, dict) and f.get("faction_id")
     }
+    faction_map_lower_qp = {k.lower(): v for k, v in faction_map_qp.items()}
 
     is_anom_qp = _sd_qp.is_anomalous_incursions_scenario(scen_key)
     target_uid_qp = eff_uid
@@ -321,6 +322,19 @@ def _build_quests_payload(
             is_spirit_court_quest,
         )
         _sc_kv = _parse_notes_kv(q_notes_raw)
+        _q_fid = str(q.get("faction_id") or _sc_kv.get("faction") or "").strip()
+        if _q_fid:
+            q["faction_id"] = _q_fid
+            _matched_fac = faction_map_qp.get(_q_fid) or faction_map_lower_qp.get(_q_fid.lower())
+            if _matched_fac and not q.get("faction_name"):
+                q["faction_name"] = str(_matched_fac.get("name") or "")
+        if not q.get("faction_rep_reward") and _sc_kv.get("rep_reward"):
+            try:
+                q["faction_rep_reward"] = int(_sc_kv["rep_reward"])
+            except (TypeError, ValueError):
+                pass
+        if not q.get("board_source") and _sc_kv.get("board_source"):
+            q["board_source"] = str(_sc_kv["board_source"]).strip()
         _is_fest_q = is_festival_bounty_quest(scope_probe)
         q["is_festival_bounty"] = bool(_is_fest_q)
         q["festival_id"] = str(_sc_kv.get("festival_id") or "") if _is_fest_q else ""
@@ -362,6 +376,7 @@ def _build_quests_payload(
                     elig_probe, session_id=session_id
                 )
                 q["anomalous_eligible"] = bool(elig.get("allowed", True))
+                q["is_contract_work"] = bool(elig.get("is_contract_work", False))
                 q["anomalous_lock_reason"] = str(elig.get("reason") or "")
             except Exception:
                 pass

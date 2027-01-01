@@ -29,7 +29,8 @@
     "character": "角色",
     "hp": "生命值",
     "alert": "提示",
-    "update": "更新"
+    "update": "更新",
+    "dismiss": "关闭"
   },
   "nav": {
     "title": "Hikayat",
@@ -1749,7 +1750,26 @@
     "voice_voiced_label": "🎭 鲜明",
     "voice_voiced_desc": "富有表现力的角色对白",
     "reduced_effects_title": "减弱视觉效果",
-    "reduced_effects_desc": "关闭毛玻璃模糊、粒子效果与界面动画，提升流畅度并减少动态刺激。"
+    "reduced_effects_desc": "关闭毛玻璃模糊、粒子效果与界面动画，提升流畅度并减少动态刺激。",
+    "tab_gameplay": "玩法",
+    "tab_appearance": "外观",
+    "tab_data": "数据与提醒",
+    "tab_developer": "开发者",
+    "nav_group_experience": "体验",
+    "nav_group_system": "系统",
+    "group_world_time": "世界与时间",
+    "group_hud_combat": "界面与战斗",
+    "group_checkpoints": "检查点",
+    "group_reading_delivery": "阅读与输出",
+    "group_window_scale": "窗口与缩放",
+    "group_visual_effects": "视觉效果",
+    "window_style": "窗口样式",
+    "timeskip_control": "时间跳转控件",
+    "timeskip_slider": "滑块",
+    "timeskip_dial": "时钟表盘",
+    "season_days_short": "{{days}}天",
+    "audio_sfx_group": "音效",
+    "audio_voice_group": "语音朗读"
   },
   "dashboard": {
     "welcome": "欢迎归来，",
@@ -2350,7 +2370,10 @@
     "blocked_notice": "由于敌对关系，该联系人已拉黑你的号码。请先当面和解。",
     "status_bar": {
       "network": "5G",
-      "battery_title": "电量：{{percent}}%"
+      "battery_title": "电量：{{percent}}%",
+      "connected_title": "已连接 — 信号满格",
+      "no_signal": "无信号",
+      "relay": "灵媒中继"
     },
     "nav": {
       "back_to_apps": "返回应用",
@@ -2360,7 +2383,8 @@
       "lock": "锁屏",
       "lock_tooltip": "锁屏并休眠手机",
       "tap_home": "轻触返回主屏幕",
-      "tap_lock": "轻触锁屏"
+      "tap_lock": "轻触锁屏",
+      "home": "主屏"
     },
     "home": {
       "applications": "应用程序",
@@ -2375,9 +2399,17 @@
       "latest_from": "最新来自 {{name}}",
       "tap_to_view_photos": "点击查看照片与壁纸",
       "visit_bounty_board": "前往悬赏任务板查看可接委托",
+      "visit_bounty_app": "前往 {{app}} 查看可接委托",
       "birthday_highlight_title": "生日：{{names}}",
       "festival_active_sub": "今日时令庆典",
-      "birthday_highlight_sub": "今天送上诚挚祝福最让人开心"
+      "birthday_highlight_sub": "今天送上诚挚祝福最让人开心",
+      "dismiss_notification": "关闭通知",
+      "open_feed_sub": "点击查看最新动态",
+      "open_planner_sub": "打开日程查看安排",
+      "pact_breach": "契约违背警报",
+      "tithe_due_soon": "契约贡品即将到期",
+      "unread_dms": "{{count}} 条未读消息",
+      "unread_feed": "{{count}} 条新动态"
     },
     "apps": {
       "photos": "照片保险库",
@@ -2421,7 +2453,9 @@
       "deleting": "正在删除...",
       "delete_media": "🗑️ 删除媒体",
       "generate_failed": "无法生成照片。",
-      "delete_failed": "无法删除媒体文件。"
+      "delete_failed": "无法删除媒体文件。",
+      "filter_contact_aria": "按联系人筛选",
+      "preview_aria": "媒体预览"
     },
     "dms": {
       "spirit_relay_badge": "灵界传讯",
@@ -2459,7 +2493,26 @@
       "attached_video": "视频附件",
       "attached_photo": "照片附件",
       "send_failed": "发送消息失败。",
-      "turn_in_progress": "等待当前回合结算完成..."
+      "turn_in_progress": "等待当前回合结算完成...",
+      "affinity_label": "好感",
+      "arrived_badge": "已抵达",
+      "bonus_badge": "+奖励",
+      "composer_placeholder": "发消息给 {{name}}...",
+      "courier_gift_title": "快递送礼",
+      "deceased_notice": "该联系人已离世，历史消息仍可查看。",
+      "empty_thread": "选择下方话题给 {{name}} 发消息。",
+      "gift_delivered": "已送达：{{item}}",
+      "gift_failed": "送礼失败。",
+      "gift_note_placeholder": "附言（可选）...",
+      "gift_offline": "快递送礼需要信号",
+      "no_giftable_items": "没有可发送的未装备物品。",
+      "pending_badge": "待定",
+      "rendezvous_short": "约会",
+      "select_gift_item": "选择要赠送的物品",
+      "send_gift_btn": "送礼",
+      "send_gift_confirm": "发送",
+      "typing_reply": "正在输入...",
+      "unread_count": "{{count}} 条未读"
     },
     "feed": {
       "timeline_and_rumors": "动态与传闻",
@@ -2467,7 +2520,29 @@
       "refresh_timeline": "刷新动态",
       "quiet_title": "动态流目前很安静。",
       "quiet_desc": "点击刷新或搜集传闻以获取最新耳语。",
-      "network_graph": "人脉网"
+      "network_graph": "人脉网",
+      "bestiary_chip": "图鉴目击：{{name}}",
+      "bestiary_sighted": "已记录图鉴目击：{{name}}",
+      "investigating": "调查中...",
+      "lead_prefix": "线索：{{lead}}",
+      "no_new_leads": "暂无新线索",
+      "noise_fallback": "这次只发现了普通闲聊。",
+      "scour_failed": "搜集传闻失败。",
+      "scour_rumors_btn": "搜集传闻 ({{count}}/3)",
+      "tabs_aria": "动态分区",
+      "tag_arc_scar": "余波",
+      "tag_bottom_three": "学业预警",
+      "tag_campus_chat": "校园闲聊",
+      "tag_city_chatter": "都市闲谈",
+      "tag_combat_extraction": "撤离",
+      "tag_combat_notable": "目击",
+      "tag_metro_watch": "都会监察",
+      "tag_noise": "闲聊",
+      "tag_rank_one": "榜首",
+      "tag_report_card": "成绩",
+      "tag_snow_closure": "停课",
+      "tag_verified_lead": "已核实线索",
+      "verified_lead": "已核实线索"
     },
     "peers": {
       "search_placeholder": "搜索姓名或 @账号...",
@@ -2482,7 +2557,25 @@
       "suggested_contacts": "推荐联系人与盟友",
       "suggested_contacts_sub": "可建立联系的本地联系人与特工。",
       "discover_contacts": "发现本地联系人与特工",
-      "discover_contacts_hint": "按姓名搜索或点击“发现本地联系人”查看档案并建立联系。"
+      "discover_contacts_hint": "按姓名搜索或点击“发现本地联系人”查看档案并建立联系。",
+      "accepted": "好友请求已接受！",
+      "add_friend": "添加好友",
+      "club_bonus": "+2 魅力：共同社团（{{club}}）",
+      "club_prefix": "社团：{{club}}",
+      "faculty_restricted": "教职工账号无法添加到学生圈子。",
+      "lookup": "查找",
+      "mutual_count": "{{count}} 位共同好友",
+      "mutual_list": "共同好友：{{names}}",
+      "pending": "请求待处理。",
+      "restricted_account": "无法通过目录添加此联系人。",
+      "role_prefix": "身份：{{role}}",
+      "send_friend_request": "发送好友请求",
+      "sibling_bonus": "+4 魅力：{{name}} 的亲属",
+      "sibling_chip": "亲属 (+4 CHA)",
+      "synergies_title": "社交关联",
+      "try_tomorrow": "明天再试",
+      "unavailable_account": "该联系人当前不可用。",
+      "view_bio": "查看简介"
     },
     "shop": {
       "connecting": "正在连接跑腿网络...",
@@ -2526,7 +2619,10 @@
       "cat_bags": "背包",
       "cat_consumables": "消耗品",
       "cat_spellbooks": "法术书",
-      "cat_misc": "杂物"
+      "cat_misc": "杂物",
+      "default_item_desc": "快递配送物品",
+      "offline_catalog": "离线时无法连接快递网络。",
+      "slots_bonus": "+{{count}} 格"
     },
     "bounties": {
       "refresh_title": "刷新公告栏委托",
@@ -2535,8 +2631,12 @@
       "locked_faction_desc": "法外干员已被官方合约列入黑名单；私营内部派遣板仅限本派正式成员访问。",
       "locked_faction_btn": "🔒 任务板受限",
       "tab_all": "全部",
-      "tab_generic": "通用",
+      "tab_generic": "委托",
       "tab_faction": "派系",
+      "tab_public": "公共",
+      "public_board_tooltip": "{{name}}（公共委托）",
+      "no_board_tasks": "暂无 {{board}} 委托",
+      "request_board_tasks_btn": "获取 {{board}} 委托",
       "tab_campus": "校园",
       "tab_campus_errands": "校园跑腿",
       "tab_club_commissions": "社团",
@@ -2544,10 +2644,51 @@
       "refresh_failed": "刷新委托失败。",
       "request_faction_desc": "直接向该派系申请委托。",
       "generate_campus_desc": "生成实时校园委托与社团任务。",
-      "generate_general_desc": "在任务公告栏生成最新合约。"
+      "generate_general_desc": "在任务公告栏生成最新合约。",
+      "abandon_btn": "放弃任务",
+      "accept_btn": "接受",
+      "all_count": "全部 ({{count}})",
+      "apex_badge": "巅峰",
+      "default_type": "委托",
+      "empty_active_hint": "切换到“可用”并接受委托即可在此追踪。",
+      "festival_badge": "庆典",
+      "generate_btn": "生成新委托",
+      "generating": "生成中...",
+      "mandatory_badge": "强制",
+      "no_faction_tasks": "当前暂无派系任务",
+      "progress_label": "进度：{{progress}}",
+      "prologue_locked_desc": "完成开场剧情以解锁公告板悬赏与委托。",
+      "prologue_locked_title": "公告板将于序章后开放",
+      "quiet_title": "公告板当前暂无消息",
+      "rep_short": "声望",
+      "request_faction_btn": "请求派系任务",
+      "tab_active": "进行中 ({{count}})",
+      "tab_available": "可用 ({{count}})",
+      "tabs_aria": "悬赏板视图"
     },
     "planner": {
-      "no_active_tasks": "当前没有进行中的任务"
+      "no_active_tasks": "当前没有进行中的任务",
+      "academics_label": "学业",
+      "active_count": "{{count}} 项进行中",
+      "calendar_pins": "日历标记",
+      "cancel_btn": "取消",
+      "cancel_failed": "无法取消约定。",
+      "default_contact": "联系人",
+      "empty_hint": "给联系人发消息或在对话中约定计划即可在此追踪。",
+      "enrolled_chip": "在读",
+      "exam_day": "考试日",
+      "grade_chip": "等级 {{grade}}",
+      "message_btn": "发消息",
+      "open_messages": "打开消息",
+      "open_obligation": "待履约事项",
+      "overlap_badge": "时间冲突",
+      "pact_breach": "违约中",
+      "pact_reminder": "实体契约",
+      "private_badge": "私密",
+      "status_active": "进行中",
+      "status_arrived": "已抵达",
+      "status_scheduled": "已安排",
+      "tithe_due": "贡品到期"
     },
     "shop_load_failed": "无法加载商店目录。",
     "wallpapers": {
@@ -2605,7 +2746,11 @@
       "clock_style": "时钟字体",
       "clock_modern": "现代极简",
       "clock_serif": "奇幻衬线",
-      "clock_format": "时间制式"
+      "clock_format": "时间制式",
+      "display_size": "屏幕尺寸",
+      "ratio_badge": "19.5:9",
+      "size_compact": "紧凑",
+      "size_large": "大屏"
     },
     "devices": {
       "smartphone": "智能手机",
@@ -3106,7 +3251,9 @@
     "twin_moon_fair_badge": "双月集市（-15%）",
     "drifting_lanterns_badge": "流灯潮",
     "curio_auction_badge": "古玩拍卖进行中",
-    "bulk_sell_max_limit": "单次批量出售最多选择 {{max}} 件物品。"
+    "bulk_sell_max_limit": "单次批量出售最多选择 {{max}} 件物品。",
+    "quick_belt_pin": "固定到快捷腰带",
+    "quick_equip_slot": "装备 ({{slot}})"
   },
   "feed": {
     "resolving": "结算中",
@@ -3273,7 +3420,13 @@
     "slots_bonus": "格容量",
     "slot_bonus_tooltip": "安全屋背包容量加成",
     "refresh": "刷新",
-    "loading": "正在加载城市房产登记册..."
+    "loading": "正在加载城市房产登记册...",
+    "affinity_perk": "+{{bonus}} 好感",
+    "insufficient_funds": "资金不足",
+    "insufficient_funds_short": "资金不足",
+    "invite_dc_perk": "{{mod}} 邀请检定",
+    "rest_perk": "{{mult}}x 休息",
+    "tabs_aria": "房产视图"
   },
   "social": {
     "mood_prefix": "心境",
@@ -4108,7 +4261,20 @@
   "combat_sim": {
     "badge": "模拟",
     "enter_action_label": "传送至战斗模拟室",
-    "exit_action_label": "离开模拟室"
+    "exit_action_label": "离开模拟室",
+    "quick_spawn_label": "快捷生成",
+    "quick_weak_1": "1 弱敌",
+    "quick_elite_1": "1 精英",
+    "quick_boss_1": "1 首领",
+    "quick_random_multi": "3–4 混编",
+    "quick_elite_multi": "2–3 精英",
+    "reset_bout": "重置战斗",
+    "notice_bout_reset": "模拟战斗已清空！",
+    "notice_spawned": "敌人已生成！",
+    "reveal_enemy_info": "👁️ 敌方信息",
+    "enemy_info_revealed": "👁️ 信息已揭露",
+    "notice_enemy_revealed": "已揭露敌方信息！",
+    "notice_enemy_locked": "已恢复敌方信息隐藏"
   },
   "desire_room": {
     "badge": "欲望",

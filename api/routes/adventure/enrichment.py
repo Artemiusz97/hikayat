@@ -1441,8 +1441,13 @@ def _enrich_session_for_client_body(
             hist_entries = session.get("history") or []
             last_intimate = None
             if not _explicit_s0_cleared:
+                from mechanics.intimacy.desire_room import is_session_in_desire_room as _is_in_desire_npc_enr
+
+                _in_desire_npc_enr = _is_in_desire_npc_enr(session)
                 for h_entry in reversed(hist_entries[-3:]):
                     if isinstance(h_entry, dict):
+                        if not _in_desire_npc_enr and h_entry.get("is_desire_room"):
+                            continue
                         cand_iu = h_entry.get("intimate_update") or (
                             (h_entry.get("outcome") or {}).get("intimate_update")
                             if isinstance(h_entry.get("outcome"), dict)
@@ -2129,10 +2134,15 @@ def _enrich_session_for_client_body(
                 if _m_exc_pk and isinstance(_hud_exc_actors.get(_m_exc_pk), dict):
                     _hud_p_exc = _hud_exc_actors[_m_exc_pk]
 
+            from mechanics.intimacy.desire_room import is_session_in_desire_room as _is_in_desire_hud_enr
+
+            _in_desire_hud_enr = _is_in_desire_hud_enr(session)
             _hud_last_iu: dict[str, Any] | None = None
             _hud_raw_hist = session.get("history") or []
             for _h_i in reversed(_hud_raw_hist[-3:]):
                 if isinstance(_h_i, dict):
+                    if not _in_desire_hud_enr and _h_i.get("is_desire_room"):
+                        continue
                     _c_iu = _h_i.get("intimate_update") or (
                         (_h_i.get("outcome") or {}).get("intimate_update")
                         if isinstance(_h_i.get("outcome"), dict)
@@ -2923,13 +2933,28 @@ def _enrich_session_for_client_body(
 
         # Realm HUD (only surfaces badge when 2+ visible realms or player is outside primary realm)
         try:
-            from mechanics.world.locations.realms import build_session_realm_summary
+            from mechanics.world.locations.realms import (
+                build_session_realm_summary,
+                check_realm_comms_available,
+            )
             r_sum = build_session_realm_summary(int(session["id"]), session.get("current_node_id"))
+            comms_snap = check_realm_comms_available(int(session["id"]), session.get("current_node_id"))
             curr_r = r_sum.get("current_realm")
             _curr_exit_mode = str((curr_r or {}).get("exit_mode") or "open")
             _curr_pacified = bool((curr_r or {}).get("pacified"))
             _lockdown_active = bool(_curr_exit_mode == "lockdown_until_cleared" and not _curr_pacified)
             session["lockdown_until_cleared"] = _lockdown_active
+            _rh_isolated = bool(comms_snap.get("comms_isolated") or (curr_r or {}).get("comms_isolated"))
+            _rh_spirit_relay = bool(
+                comms_snap.get("supports_spirit_relay")
+                or (curr_r or {}).get("supports_spirit_relay")
+                or str((curr_r or {}).get("realm_id") or "") == "realm_veiled_spirit_world"
+            )
+            _rh_sig_state = (
+                "spirit_relay"
+                if (_rh_isolated and _rh_spirit_relay)
+                else ("no_signal" if _rh_isolated else "connected")
+            )
             session["realm_hud"] = {
                 "show_realm_badge": bool(r_sum.get("show_realm_badge")),
                 "visible_realm_count": int(r_sum.get("visible_realm_count") or 0),
@@ -2937,11 +2962,11 @@ def _enrich_session_for_client_body(
                 "realm_name": str((curr_r or {}).get("name") or ""),
                 "realm_kind": str((curr_r or {}).get("realm_kind") or "world"),
                 "portal_icon": str((curr_r or {}).get("portal_icon") or ""),
-                "comms_isolated": bool((curr_r or {}).get("comms_isolated")),
-                "supports_spirit_relay": bool(
-                    (curr_r or {}).get("supports_spirit_relay")
-                    or str((curr_r or {}).get("realm_id") or "") == "realm_veiled_spirit_world"
-                ),
+                "comms_isolated": _rh_isolated,
+                "supports_spirit_relay": _rh_spirit_relay,
+                "signal_state": _rh_sig_state,
+                "signal_source": str(comms_snap.get("signal_source") or "none"),
+                "signal_reason": str(comms_snap.get("reason") or ""),
                 "time_scale": float((curr_r or {}).get("time_scale", 1.0)),
                 "is_mobile_vessel": bool((curr_r or {}).get("is_mobile_vessel")),
                 "docked_realm_id": str((curr_r or {}).get("docked_realm_id") or ""),
@@ -3420,6 +3445,8 @@ def _enrich_session_for_client_body(
                     latest_report = parsed_ex["latest_combat_report"]
             except (json.JSONDecodeError, TypeError, ValueError):
                 latest_report = None
+    if not session["in_combat_sim"] and isinstance(latest_report, dict) and latest_report.get("is_combat_sim"):
+        latest_report = None
     session["latest_combat_report"] = latest_report if isinstance(latest_report, dict) else None
 
     if in_combat:

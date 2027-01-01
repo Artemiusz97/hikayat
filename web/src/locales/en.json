@@ -29,7 +29,8 @@
     "character": "Character",
     "hp": "HP",
     "alert": "Alert",
-    "update": "Update"
+    "update": "Update",
+    "dismiss": "Dismiss"
   },
   "nav": {
     "title": "Hikayat",
@@ -1749,7 +1750,26 @@
     "voice_voiced_label": "🎭 Voiced",
     "voice_voiced_desc": "Expressive in-character dialogue",
     "reduced_effects_title": "Reduced Effects",
-    "reduced_effects_desc": "Disable frosted-glass blur, particle overlays, and UI animations for smoother performance or lower motion."
+    "reduced_effects_desc": "Disable frosted-glass blur, particle overlays, and UI animations for smoother performance or lower motion.",
+    "tab_gameplay": "Gameplay",
+    "tab_appearance": "Appearance",
+    "tab_data": "Data & Alerts",
+    "tab_developer": "Developer",
+    "nav_group_experience": "Experience",
+    "nav_group_system": "System",
+    "group_world_time": "World & Time",
+    "group_hud_combat": "HUD & Combat",
+    "group_checkpoints": "Checkpoints",
+    "group_reading_delivery": "Reading & Delivery",
+    "group_window_scale": "Window & Scale",
+    "group_visual_effects": "Visual Effects",
+    "window_style": "Window Style",
+    "timeskip_control": "Time Skip Control",
+    "timeskip_slider": "Slider",
+    "timeskip_dial": "Clock Dial",
+    "season_days_short": "{{days}}d",
+    "audio_sfx_group": "Sound Effects",
+    "audio_voice_group": "Voice Narration"
   },
   "dashboard": {
     "welcome": "Welcome back,",
@@ -2350,7 +2370,10 @@
     "blocked_notice": "This contact has blocked your number due to hostility. Reconcile with them in person first.",
     "status_bar": {
       "network": "5G",
-      "battery_title": "Battery: {{percent}}%"
+      "battery_title": "Battery: {{percent}}%",
+      "connected_title": "Connected — Full Signal",
+      "no_signal": "No Signal",
+      "relay": "Relay"
     },
     "nav": {
       "back_to_apps": "Back to Apps",
@@ -2360,7 +2383,8 @@
       "lock": "Lock",
       "lock_tooltip": "Lock & Sleep Phone",
       "tap_home": "Tap for Home",
-      "tap_lock": "Tap to Lock Phone"
+      "tap_lock": "Tap to Lock Phone",
+      "home": "Home"
     },
     "home": {
       "applications": "Applications",
@@ -2375,9 +2399,17 @@
       "latest_from": "Latest from {{name}}",
       "tap_to_view_photos": "Tap to view photos & wallpapers",
       "visit_bounty_board": "Visit Bounty Board for active contracts",
+      "visit_bounty_app": "Visit {{app}} for active contracts",
       "birthday_highlight_title": "Birthday: {{names}}",
       "festival_active_sub": "Today's seasonal celebration",
-      "birthday_highlight_sub": "Warm wishes are fondly remembered today"
+      "birthday_highlight_sub": "Warm wishes are fondly remembered today",
+      "dismiss_notification": "Dismiss notification",
+      "open_feed_sub": "Tap to view latest posts",
+      "open_planner_sub": "Open Planner for schedule",
+      "pact_breach": "Pact Breach Alert",
+      "tithe_due_soon": "Pact Tithe Due Soon",
+      "unread_dms": "{{count}} Unread Messages",
+      "unread_feed": "{{count}} New Feed Posts"
     },
     "apps": {
       "photos": "Photo Vault",
@@ -2421,7 +2453,9 @@
       "deleting": "Deleting...",
       "delete_media": "🗑️ Delete Media",
       "generate_failed": "Could not generate photo.",
-      "delete_failed": "Could not delete media."
+      "delete_failed": "Could not delete media.",
+      "filter_contact_aria": "Filter by contact",
+      "preview_aria": "Media preview"
     },
     "dms": {
       "spirit_relay_badge": "Spirit Relay",
@@ -2459,7 +2493,26 @@
       "attached_video": "Video Attachment",
       "attached_photo": "Photo Attachment",
       "send_failed": "Failed to send message.",
-      "turn_in_progress": "Waiting for scene turn to finish..."
+      "turn_in_progress": "Waiting for scene turn to finish...",
+      "affinity_label": "Affinity",
+      "arrived_badge": "Arrived",
+      "bonus_badge": "+Bonus",
+      "composer_placeholder": "Message {{name}}...",
+      "courier_gift_title": "Send Courier Gift",
+      "deceased_notice": "This contact has passed away. Past messages remain readable.",
+      "empty_thread": "Pick a topic below to text {{name}}.",
+      "gift_delivered": "Delivered {{item}}",
+      "gift_failed": "Could not send gift.",
+      "gift_note_placeholder": "Optional note...",
+      "gift_offline": "Courier delivery requires signal",
+      "no_giftable_items": "No unequipped items available to send.",
+      "pending_badge": "Pending",
+      "rendezvous_short": "Rendezvous",
+      "select_gift_item": "Choose item to send",
+      "send_gift_btn": "Send Gift",
+      "send_gift_confirm": "Send",
+      "typing_reply": "Typing reply...",
+      "unread_count": "{{count}} unread"
     },
     "feed": {
       "timeline_and_rumors": "Timeline & Rumors",
@@ -2467,7 +2520,29 @@
       "refresh_timeline": "Refresh Timeline",
       "quiet_title": "Feed is quiet right now.",
       "quiet_desc": "Click Refresh or Scour Rumors to pull live whispers.",
-      "network_graph": "Network"
+      "network_graph": "Network",
+      "bestiary_chip": "Bestiary Sighting: {{name}}",
+      "bestiary_sighted": "Bestiary sighted: {{name}}",
+      "investigating": "Investigating...",
+      "lead_prefix": "Lead: {{lead}}",
+      "no_new_leads": "No New Leads",
+      "noise_fallback": "Only background chatter surfaced this time.",
+      "scour_failed": "Failed to scour rumors.",
+      "scour_rumors_btn": "Scour Rumors ({{count}}/3)",
+      "tabs_aria": "Feed sections",
+      "tag_arc_scar": "Aftermath",
+      "tag_bottom_three": "Probation Watch",
+      "tag_campus_chat": "Campus Chat",
+      "tag_city_chatter": "City Chatter",
+      "tag_combat_extraction": "Extraction",
+      "tag_combat_notable": "Eyewitness",
+      "tag_metro_watch": "Metro Watch",
+      "tag_noise": "Chatter",
+      "tag_rank_one": "Top Rank",
+      "tag_report_card": "Grades",
+      "tag_snow_closure": "Closure",
+      "tag_verified_lead": "Verified Lead",
+      "verified_lead": "Verified Lead"
     },
     "peers": {
       "search_placeholder": "Search name or @handle...",
@@ -2482,7 +2557,25 @@
       "suggested_contacts": "Suggested Contacts & Allies",
       "suggested_contacts_sub": "Local contacts and operatives available to connect with.",
       "discover_contacts": "Discover Local Contacts & Operatives",
-      "discover_contacts_hint": "Search by name or click \"Discover Local Contact\" to view profiles and connect."
+      "discover_contacts_hint": "Search by name or click \"Discover Local Contact\" to view profiles and connect.",
+      "accepted": "Friend request accepted!",
+      "add_friend": "Add Friend",
+      "club_bonus": "+2 CHA: Shared affiliation ({{club}})",
+      "club_prefix": "Club: {{club}}",
+      "faculty_restricted": "Faculty accounts cannot be added to student circles.",
+      "lookup": "Lookup",
+      "mutual_count": "{{count}} Mutual",
+      "mutual_list": "Mutual Friends: {{names}}",
+      "pending": "Request pending.",
+      "restricted_account": "This contact cannot be added via directory.",
+      "role_prefix": "Role: {{role}}",
+      "send_friend_request": "Send Friend Request",
+      "sibling_bonus": "+4 CHA: Sibling of {{name}}",
+      "sibling_chip": "Sibling (+4 CHA)",
+      "synergies_title": "Social Connections",
+      "try_tomorrow": "Try tomorrow",
+      "unavailable_account": "This contact is unavailable right now.",
+      "view_bio": "View Bio"
     },
     "shop": {
       "connecting": "Connecting to courier network...",
@@ -2526,7 +2619,10 @@
       "cat_bags": "Bags",
       "cat_consumables": "Consumables",
       "cat_spellbooks": "Spellbooks",
-      "cat_misc": "Misc"
+      "cat_misc": "Misc",
+      "default_item_desc": "Courier delivery item",
+      "offline_catalog": "Courier network unavailable while offline.",
+      "slots_bonus": "+{{count}} Slots"
     },
     "bounties": {
       "refresh_title": "Refresh Bulletin Requests",
@@ -2535,8 +2631,12 @@
       "locked_faction_desc": "Outlaw operatives are blacklisted from Bureau contracts; private internal boards are restricted to enlisted members.",
       "locked_faction_btn": "🔒 Board Restricted",
       "tab_all": "All",
-      "tab_generic": "Generic",
+      "tab_generic": "Commissions",
       "tab_faction": "Faction",
+      "tab_public": "Public",
+      "public_board_tooltip": "{{name}} (Public Commissions)",
+      "no_board_tasks": "No {{board}} commissions posted yet",
+      "request_board_tasks_btn": "Request {{board}} Commissions",
       "tab_campus": "Campus",
       "tab_campus_errands": "Campus Errands",
       "tab_club_commissions": "Clubs",
@@ -2544,10 +2644,51 @@
       "refresh_failed": "Failed to refresh requests.",
       "request_faction_desc": "Request contracts directly from this faction.",
       "generate_campus_desc": "Generate live campus requests and club tasks.",
-      "generate_general_desc": "Generate live contracts on the bulletin board."
+      "generate_general_desc": "Generate live contracts on the bulletin board.",
+      "abandon_btn": "Abandon Task",
+      "accept_btn": "Accept",
+      "all_count": "All ({{count}})",
+      "apex_badge": "Apex",
+      "default_type": "Request",
+      "empty_active_hint": "Switch to Available and accept requests to track them here.",
+      "festival_badge": "Festival",
+      "generate_btn": "Generate New Requests",
+      "generating": "Generating...",
+      "mandatory_badge": "Mandatory",
+      "no_faction_tasks": "No faction tasks currently posted",
+      "progress_label": "Progress: {{progress}}",
+      "prologue_locked_desc": "Complete your opening scene to unlock bulletin contracts and guild commissions.",
+      "prologue_locked_title": "Board opens after the Prologue",
+      "quiet_title": "Bulletin is quiet right now",
+      "rep_short": "Rep",
+      "request_faction_btn": "Request Faction Tasks",
+      "tab_active": "Active ({{count}})",
+      "tab_available": "Available ({{count}})",
+      "tabs_aria": "Bounty board views"
     },
     "planner": {
-      "no_active_tasks": "No active tasks in progress"
+      "no_active_tasks": "No active tasks in progress",
+      "academics_label": "Academics",
+      "active_count": "{{count}} Active",
+      "calendar_pins": "Calendar Pins",
+      "cancel_btn": "Cancel",
+      "cancel_failed": "Could not cancel commitment.",
+      "default_contact": "Contact",
+      "empty_hint": "Message a contact or agree on plans in conversation to track them here.",
+      "enrolled_chip": "Enrolled",
+      "exam_day": "Exam Day",
+      "grade_chip": "Grade {{grade}}",
+      "message_btn": "Message",
+      "open_messages": "Open Messages",
+      "open_obligation": "Open Obligation",
+      "overlap_badge": "Overlap",
+      "pact_breach": "Breach Active",
+      "pact_reminder": "Entity Pact",
+      "private_badge": "Private",
+      "status_active": "Active",
+      "status_arrived": "Arrived",
+      "status_scheduled": "Scheduled",
+      "tithe_due": "Tithe Due"
     },
     "shop_load_failed": "Failed to load shop catalogue.",
     "wallpapers": {
@@ -2605,7 +2746,11 @@
       "clock_style": "Clock Style",
       "clock_modern": "Modern",
       "clock_serif": "RPG Serif",
-      "clock_format": "Clock Format"
+      "clock_format": "Clock Format",
+      "display_size": "Display Size",
+      "ratio_badge": "19.5:9",
+      "size_compact": "Compact",
+      "size_large": "Large"
     },
     "devices": {
       "smartphone": "Smartphone",
@@ -3106,7 +3251,9 @@
     "twin_moon_fair_badge": "Twin-Moon Fair (-15%)",
     "drifting_lanterns_badge": "Drifting Lanterns Tide",
     "curio_auction_badge": "Curio Auction Active",
-    "bulk_sell_max_limit": "Bulk sell is capped at {{max}} items per transaction."
+    "bulk_sell_max_limit": "Bulk sell is capped at {{max}} items per transaction.",
+    "quick_belt_pin": "Pin to Quick-Belt",
+    "quick_equip_slot": "Equip ({{slot}})"
   },
   "feed": {
     "resolving": "Resolving",
@@ -3273,7 +3420,13 @@
     "slots_bonus": "Slots",
     "slot_bonus_tooltip": "Safehouse Storage Bonus",
     "refresh": "Refresh",
-    "loading": "Loading urban property registry..."
+    "loading": "Loading urban property registry...",
+    "affinity_perk": "+{{bonus}} Affinity",
+    "insufficient_funds": "Insufficient funds",
+    "insufficient_funds_short": "Funds",
+    "invite_dc_perk": "{{mod}} Invite DC",
+    "rest_perk": "{{mult}}x Rest",
+    "tabs_aria": "Property views"
   },
   "social": {
     "mood_prefix": "Mood",
@@ -4108,7 +4261,20 @@
   "combat_sim": {
     "badge": "Simulation",
     "enter_action_label": "Teleport into Combat Simulation Room",
-    "exit_action_label": "Leave Simulation Room"
+    "exit_action_label": "Leave Simulation Room",
+    "quick_spawn_label": "Quick Spawn",
+    "quick_weak_1": "1 Weak",
+    "quick_elite_1": "1 Elite",
+    "quick_boss_1": "1 Boss",
+    "quick_random_multi": "3–4 Mix",
+    "quick_elite_multi": "2–3 Elite",
+    "reset_bout": "Reset Bout",
+    "notice_bout_reset": "Simulation bout cleared!",
+    "notice_spawned": "Enemies spawned!",
+    "reveal_enemy_info": "👁️ Enemy Info",
+    "enemy_info_revealed": "👁️ Info Revealed",
+    "notice_enemy_revealed": "Enemy info revealed!",
+    "notice_enemy_locked": "Enemy info lock restored"
   },
   "desire_room": {
     "badge": "Desire",

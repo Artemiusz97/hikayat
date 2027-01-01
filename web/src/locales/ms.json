@@ -29,7 +29,8 @@
     "character": "Watak",
     "hp": "HP",
     "alert": "Amaran",
-    "update": "Kemas Kini"
+    "update": "Kemas Kini",
+    "dismiss": "Tutup"
   },
   "nav": {
     "title": "Hikayat",
@@ -1749,7 +1750,26 @@
     "voice_voiced_label": "🎭 Bersuara",
     "voice_voiced_desc": "Dialog ekspresif mengikut perwatakan",
     "reduced_effects_title": "Kurangkan Kesan Visual",
-    "reduced_effects_desc": "Matikan kabur kaca, partikel latar, dan animasi UI untuk prestasi lebih lancar atau kurangkan pergerakan."
+    "reduced_effects_desc": "Matikan kabur kaca, partikel latar, dan animasi UI untuk prestasi lebih lancar atau kurangkan pergerakan.",
+    "tab_gameplay": "Permainan",
+    "tab_appearance": "Penampilan",
+    "tab_data": "Data & Makluman",
+    "tab_developer": "Pembangun",
+    "nav_group_experience": "Pengalaman",
+    "nav_group_system": "Sistem",
+    "group_world_time": "Dunia & Masa",
+    "group_hud_combat": "HUD & Pertempuran",
+    "group_checkpoints": "Titik Semak",
+    "group_reading_delivery": "Bacaan & Aliran",
+    "group_window_scale": "Tetingkap & Skala",
+    "group_visual_effects": "Kesan Visual",
+    "window_style": "Gaya Tetingkap",
+    "timeskip_control": "Kawalan Langkau Masa",
+    "timeskip_slider": "Gelangsar",
+    "timeskip_dial": "Dail Jam",
+    "season_days_short": "{{days}}h",
+    "audio_sfx_group": "Kesan Bunyi",
+    "audio_voice_group": "Penceritaan Suara"
   },
   "dashboard": {
     "welcome": "Selamat kembali,",
@@ -2350,7 +2370,10 @@
     "blocked_notice": "Kenalan ini telah menyekat nombor anda kerana permusuhan. Berdamai secara bersemuka dahulu.",
     "status_bar": {
       "network": "5G",
-      "battery_title": "Bateri: {{percent}}%"
+      "battery_title": "Bateri: {{percent}}%",
+      "connected_title": "Disambung — Isyarat Penuh",
+      "no_signal": "Tiada Isyarat",
+      "relay": "Geganti"
     },
     "nav": {
       "back_to_apps": "Kembali ke Aplikasi",
@@ -2360,7 +2383,8 @@
       "lock": "Kunci",
       "lock_tooltip": "Kunci & Rehatkan Telefon",
       "tap_home": "Ketik untuk Laman Utama",
-      "tap_lock": "Ketik untuk Kunci Telefon"
+      "tap_lock": "Ketik untuk Kunci Telefon",
+      "home": "Utama"
     },
     "home": {
       "applications": "Aplikasi",
@@ -2375,9 +2399,17 @@
       "latest_from": "Terbaharu daripada {{name}}",
       "tap_to_view_photos": "Ketik untuk lihat foto & hias latar",
       "visit_bounty_board": "Lawati Papan Tugasan untuk kontrak aktif",
+      "visit_bounty_app": "Lawati {{app}} untuk kontrak aktif",
       "birthday_highlight_title": "Hari Lahir: {{names}}",
       "festival_active_sub": "Sambutan perayaan hari ini",
-      "birthday_highlight_sub": "Ucapan mesra amat dihargai hari ini"
+      "birthday_highlight_sub": "Ucapan mesra amat dihargai hari ini",
+      "dismiss_notification": "Tutup pemberitahuan",
+      "open_feed_sub": "Tekan untuk melihat siaran terkini",
+      "open_planner_sub": "Buka Perancang untuk jadual",
+      "pact_breach": "Amaran Pelanggaran Pakatan",
+      "tithe_due_soon": "Ufti Pakatan Hampir Tiba",
+      "unread_dms": "{{count}} Mesej Belum Dibaca",
+      "unread_feed": "{{count}} Siaran Baharu"
     },
     "apps": {
       "photos": "Peti Foto",
@@ -2421,7 +2453,9 @@
       "deleting": "Memadam...",
       "delete_media": "🗑️ Padam Media",
       "generate_failed": "Gagal menjana foto.",
-      "delete_failed": "Gagal memadam media."
+      "delete_failed": "Gagal memadam media.",
+      "filter_contact_aria": "Tapis mengikut kenalan",
+      "preview_aria": "Pratonton media"
     },
     "dms": {
       "spirit_relay_badge": "Geganti Rohani",
@@ -2459,7 +2493,26 @@
       "attached_video": "Lampiran Video",
       "attached_photo": "Lampiran Foto",
       "send_failed": "Gagal menghantar mesej.",
-      "turn_in_progress": "Menunggu giliran babak selesai..."
+      "turn_in_progress": "Menunggu giliran babak selesai...",
+      "affinity_label": "Keserasian",
+      "arrived_badge": "Telah Tiba",
+      "bonus_badge": "+Bonus",
+      "composer_placeholder": "Mesej {{name}}...",
+      "courier_gift_title": "Hantar Hadiah Kurier",
+      "deceased_notice": "Kenalan ini telah meninggal dunia. Mesej lalu masih boleh dibaca.",
+      "empty_thread": "Pilih topik di bawah untuk mesej {{name}}.",
+      "gift_delivered": "Dihantar: {{item}}",
+      "gift_failed": "Gagal menghantar hadiah.",
+      "gift_note_placeholder": "Nota pilihan...",
+      "gift_offline": "Penghantaran kurier memerlukan isyarat",
+      "no_giftable_items": "Tiada barangan tidak dipakai untuk dihantar.",
+      "pending_badge": "Menunggu",
+      "rendezvous_short": "Pertemuan",
+      "select_gift_item": "Pilih barangan untuk dihantar",
+      "send_gift_btn": "Hantar Hadiah",
+      "send_gift_confirm": "Hantar",
+      "typing_reply": "Sedang menaip...",
+      "unread_count": "{{count}} belum dibaca"
     },
     "feed": {
       "timeline_and_rumors": "Garis Masa & Khabar Angin",
@@ -2467,7 +2520,29 @@
       "refresh_timeline": "Segarkan Garis Masa",
       "quiet_title": "Suapan tenang buat masa ini.",
       "quiet_desc": "Klik Segarkan atau Selongkar Khabar Angin untuk bisikan terkini.",
-      "network_graph": "Rangkaian"
+      "network_graph": "Rangkaian",
+      "bestiary_chip": "Catatan Bestiari: {{name}}",
+      "bestiary_sighted": "Dikesan dalam bestiari: {{name}}",
+      "investigating": "Menyiasat...",
+      "lead_prefix": "Petunjuk: {{lead}}",
+      "no_new_leads": "Tiada Petunjuk Baharu",
+      "noise_fallback": "Hanya bual kosong muncul kali ini.",
+      "scour_failed": "Gagal meninjau khabar angin.",
+      "scour_rumors_btn": "Cari Khabar Angin ({{count}}/3)",
+      "tabs_aria": "Bahagian suapan",
+      "tag_arc_scar": "Kesan",
+      "tag_bottom_three": "Amaran Akademik",
+      "tag_campus_chat": "Bual Kampus",
+      "tag_city_chatter": "Bual Kota",
+      "tag_combat_extraction": "Penyelamatan",
+      "tag_combat_notable": "Saksi",
+      "tag_metro_watch": "Pengawasan Metro",
+      "tag_noise": "Bual Kosong",
+      "tag_rank_one": "Tempat Teratas",
+      "tag_report_card": "Gred",
+      "tag_snow_closure": "Penutupan",
+      "tag_verified_lead": "Petunjuk Disahkan",
+      "verified_lead": "Petunjuk Disahkan"
     },
     "peers": {
       "search_placeholder": "Cari nama atau @pemegang...",
@@ -2482,7 +2557,25 @@
       "suggested_contacts": "Cadangan Kenalan & Sekutu",
       "suggested_contacts_sub": "Kenalan tempatan dan ejen yang boleh dihubungi.",
       "discover_contacts": "Temui Kenalan & Ejen Tempatan",
-      "discover_contacts_hint": "Cari mengikut nama atau klik \"Temui Kenalan Tempatan\" untuk berhubung."
+      "discover_contacts_hint": "Cari mengikut nama atau klik \"Temui Kenalan Tempatan\" untuk berhubung.",
+      "accepted": "Permintaan rakan diterima!",
+      "add_friend": "Tambah Rakan",
+      "club_bonus": "+2 CHA: Kelab sama ({{club}})",
+      "club_prefix": "Kelab: {{club}}",
+      "faculty_restricted": "Akaun fakulti tidak boleh ditambah ke kumpulan pelajar.",
+      "lookup": "Cari",
+      "mutual_count": "{{count}} Bersama",
+      "mutual_list": "Rakan Bersama: {{names}}",
+      "pending": "Permintaan menunggu.",
+      "restricted_account": "Kenalan ini tidak boleh ditambah melalui direktori.",
+      "role_prefix": "Peranan: {{role}}",
+      "send_friend_request": "Hantar Permintaan Rakan",
+      "sibling_bonus": "+4 CHA: Adik-beradik {{name}}",
+      "sibling_chip": "Keluarga (+4 CHA)",
+      "synergies_title": "Hubungan Sosial",
+      "try_tomorrow": "Cuba esok",
+      "unavailable_account": "Kenalan ini tidak tersedia buat masa ini.",
+      "view_bio": "Lihat Bio"
     },
     "shop": {
       "connecting": "Menyambung ke rangkaian kurier...",
@@ -2526,7 +2619,10 @@
       "cat_bags": "Beg",
       "cat_consumables": "Guna Habis",
       "cat_spellbooks": "Buku Sihir",
-      "cat_misc": "Lain-lain"
+      "cat_misc": "Lain-lain",
+      "default_item_desc": "Barangan penghantaran kurier",
+      "offline_catalog": "Rangkaian kurier tidak tersedia di luar talian.",
+      "slots_bonus": "+{{count}} Slot"
     },
     "bounties": {
       "refresh_title": "Segarkan Permintaan Buletin",
@@ -2535,8 +2631,12 @@
       "locked_faction_desc": "Operatif haram disenarai hitam daripada kontrak Biro; papan dalaman swasta terhad kepada ahli berdaftar.",
       "locked_faction_btn": "🔒 Papan Disekat",
       "tab_all": "Semua",
-      "tab_generic": "Umum",
+      "tab_generic": "Komisen",
       "tab_faction": "Puak",
+      "tab_public": "Awam",
+      "public_board_tooltip": "{{name}} (Komisen Awam)",
+      "no_board_tasks": "Belum ada komisen {{board}} disiarkan",
+      "request_board_tasks_btn": "Minta Komisen {{board}}",
       "tab_campus": "Kampus",
       "tab_campus_errands": "Tugasan Kampus",
       "tab_club_commissions": "Kelab",
@@ -2544,10 +2644,51 @@
       "refresh_failed": "Gagal menyegarkan permintaan.",
       "request_faction_desc": "Minta kontrak terus daripada puak ini.",
       "generate_campus_desc": "Jana permintaan kampus dan tugasan kelab baharu.",
-      "generate_general_desc": "Jana kontrak baharu di papan buletin."
+      "generate_general_desc": "Jana kontrak baharu di papan buletin.",
+      "abandon_btn": "Tinggalkan Tugas",
+      "accept_btn": "Terima",
+      "all_count": "Semua ({{count}})",
+      "apex_badge": "Puncak",
+      "default_type": "Permintaan",
+      "empty_active_hint": "Beralih ke Tersedia dan terima permintaan untuk menjejakinya di sini.",
+      "festival_badge": "Festival",
+      "generate_btn": "Jana Permintaan Baharu",
+      "generating": "Menjana...",
+      "mandatory_badge": "Wajib",
+      "no_faction_tasks": "Tiada tugas puak buat masa ini",
+      "progress_label": "Kemajuan: {{progress}}",
+      "prologue_locked_desc": "Selesaikan babak pembukaan untuk membuka kontrak dan komisen papan buletin.",
+      "prologue_locked_title": "Papan dibuka selepas Prolog",
+      "quiet_title": "Papan buletin lengang buat masa ini",
+      "rep_short": "Rep",
+      "request_faction_btn": "Minta Tugas Puak",
+      "tab_active": "Aktif ({{count}})",
+      "tab_available": "Tersedia ({{count}})",
+      "tabs_aria": "Paparan papan buruan"
     },
     "planner": {
-      "no_active_tasks": "Tiada tugas aktif yang sedang berjalan"
+      "no_active_tasks": "Tiada tugas aktif yang sedang berjalan",
+      "academics_label": "Akademik",
+      "active_count": "{{count}} Aktif",
+      "calendar_pins": "Pin Kalendar",
+      "cancel_btn": "Batal",
+      "cancel_failed": "Gagal membatalkan janji temu.",
+      "default_contact": "Kenalan",
+      "empty_hint": "Mesej kenalan atau rancang pertemuan untuk menjejakinya di sini.",
+      "enrolled_chip": "Berdaftar",
+      "exam_day": "Hari Peperiksaan",
+      "grade_chip": "Gred {{grade}}",
+      "message_btn": "Mesej",
+      "open_messages": "Buka Mesej",
+      "open_obligation": "Komitmen Terbuka",
+      "overlap_badge": "Bertindih",
+      "pact_breach": "Pelanggaran Aktif",
+      "pact_reminder": "Pakatan Entiti",
+      "private_badge": "Peribadi",
+      "status_active": "Aktif",
+      "status_arrived": "Telah Tiba",
+      "status_scheduled": "Dijadualkan",
+      "tithe_due": "Ufti Perlu Dibayar"
     },
     "shop_load_failed": "Gagal memuatkan katalog kedai.",
     "wallpapers": {
@@ -2605,7 +2746,11 @@
       "clock_style": "Gaya Jam",
       "clock_modern": "Moden",
       "clock_serif": "RPG Serif",
-      "clock_format": "Format Jam"
+      "clock_format": "Format Jam",
+      "display_size": "Saiz Paparan",
+      "ratio_badge": "19.5:9",
+      "size_compact": "Kompak",
+      "size_large": "Besar"
     },
     "devices": {
       "smartphone": "Telefon Pintar",
@@ -3106,7 +3251,9 @@
     "twin_moon_fair_badge": "Pesta Bulan Kembar (-15%)",
     "drifting_lanterns_badge": "Arus Tanglung Hanyut",
     "curio_auction_badge": "Lelongan Antik Aktif",
-    "bulk_sell_max_limit": "Jualan pukal dihadkan kepada {{max}} item setiap transaksi."
+    "bulk_sell_max_limit": "Jualan pukal dihadkan kepada {{max}} item setiap transaksi.",
+    "quick_belt_pin": "Semat ke Tali Pinggang",
+    "quick_equip_slot": "Pakai ({{slot}})"
   },
   "feed": {
     "resolving": "Menyelesaikan",
@@ -3273,7 +3420,13 @@
     "slots_bonus": "Ruang",
     "slot_bonus_tooltip": "Bonus Simpanan Rumah Selamat",
     "refresh": "Muat Semula",
-    "loading": "Memuatkan daftar hartanah bandar..."
+    "loading": "Memuatkan daftar hartanah bandar...",
+    "affinity_perk": "+{{bonus}} Keserasian",
+    "insufficient_funds": "Dana tidak mencukupi",
+    "insufficient_funds_short": "Dana",
+    "invite_dc_perk": "{{mod}} DC Jemputan",
+    "rest_perk": "{{mult}}x Rehat",
+    "tabs_aria": "Paparan hartanah"
   },
   "social": {
     "mood_prefix": "Suasana Hati",
@@ -4108,7 +4261,20 @@
   "combat_sim": {
     "badge": "Simulasi",
     "enter_action_label": "Teleport ke Bilik Simulasi Tempur",
-    "exit_action_label": "Keluar dari Bilik Simulasi"
+    "exit_action_label": "Keluar dari Bilik Simulasi",
+    "quick_spawn_label": "Muncul Pantas",
+    "quick_weak_1": "1 Lemah",
+    "quick_elite_1": "1 Elit",
+    "quick_boss_1": "1 Bos",
+    "quick_random_multi": "3–4 Rawak",
+    "quick_elite_multi": "2–3 Elit",
+    "reset_bout": "Reset Lawan",
+    "notice_bout_reset": "Pertarungan simulasi dikosongkan!",
+    "notice_spawned": "Musuh dimunculkan!",
+    "reveal_enemy_info": "👁️ Info Musuh",
+    "enemy_info_revealed": "👁️ Info Terdedah",
+    "notice_enemy_revealed": "Info musuh didedahkan!",
+    "notice_enemy_locked": "Kunci info musuh dipulihkan"
   },
   "desire_room": {
     "badge": "Keinginan",

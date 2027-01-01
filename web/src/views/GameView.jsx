@@ -573,15 +573,28 @@ const GameView = ({
   const npcCount = Array.isArray(session?.current_npcs)
     ? session.current_npcs.length
     : 0;
-  const hasPhoneAlerts = Boolean(
-    phone.appointments?.length > 0 || phone.mediaGallery?.length > 0
-  );
   const isSmartphoneAvailable = Boolean(
     session?.smartphone_available ?? phone.phoneData?.is_supported ?? phone.phoneData?.supported ?? false
   );
   const cleanDeviceName = resolveLocalizedDeviceName(t, phone.branding, session);
-  const phoneAlertCount =
-    (phone.appointments?.length || 0) + (phone.mediaGallery?.length || 0);
+  const unreadDmTotal = Object.values(phone.unreadDmCounts || {}).reduce(
+    (sum, n) => sum + (Number(n) || 0),
+    0
+  );
+  const unreadGossipTotal = Number(phone.unreadGossipCount || 0);
+  const phoneAcks = phone.notificationAcks || {};
+  const unackedApptCount =
+    (phone.appointments?.length || 0) > 0 &&
+    phoneAcks.rendezvous !== `appt:${phone.appointments.map((a) => a?.commitment_id || a?.id || '').join(',')}`
+      ? phone.appointments.length
+      : 0;
+  const unackedTitheCount =
+    (session?.contracts_hud?.has_breach || session?.contracts_hud?.tithe_due_soon) &&
+    phoneAcks.tithe !== `tithe:${session?.contracts_hud?.has_breach ? 'breach' : 'soon'}:${session?.current_day ?? 1}`
+      ? 1
+      : 0;
+  const phoneAlertCount = unreadDmTotal + unreadGossipTotal + unackedApptCount + unackedTitheCount;
+  const hasPhoneAlerts = phoneAlertCount > 0;
   const hasUtilityAlert = Boolean(
     character?.pending_stat_points ||
       (isAnomalous &&
@@ -1043,7 +1056,7 @@ const GameView = ({
       id: 'settings',
       label: t('nav.settings'),
       icon: Sliders,
-      onClick: () => ui.openSettings('preferences'),
+      onClick: () => ui.openSettings('gameplay'),
     },
     { id: 'div', divider: true },
     {
@@ -1193,6 +1206,9 @@ const GameView = ({
         onRefreshCodex={codex.refreshCodex}
         onRefreshCharacter={refreshCharacter}
         onSessionPatch={handleSessionComfortPatch}
+        inventoryItems={inventory.items}
+        onEquipItem={inventory.equipItem}
+        onToggleQuickBeltPin={inventory.toggleQuickBeltPin}
       />
     </LazyMount>
   );
@@ -1498,7 +1514,7 @@ const GameView = ({
             <aside
               data-testid="docked-phone-rail"
               aria-label={cleanDeviceName}
-              className="w-[22rem] shrink-0 h-full min-h-0 flex flex-col pointer-events-auto"
+              className="w-[25.5rem] shrink-0 h-full min-h-0 flex flex-col pointer-events-auto"
             >
               {renderDockedPhoneContent()}
             </aside>
@@ -1968,7 +1984,7 @@ const GameView = ({
           },
           onOpenCalendar: () => ui.setCalendarModalOpen(true),
           onOpenWeather: () => ui.setWeatherModalOpen(true),
-          onOpenSettings: () => ui.openSettings('preferences'),
+          onOpenSettings: () => ui.openSettings('gameplay'),
           onOpenHotkeys: () => ui.openSettings('shortcuts'),
           onInspectNpc: ui.handleInspectNpcFromPalette,
           onOpenLocation: (locName) => ui.openWorldMap(locName),
@@ -2191,7 +2207,7 @@ const GameView = ({
         onDismiss={dismissPhoneToast}
         onOpenChat={(npcId) => {
           if (inCombat) return;
-          ui.setPreservePhoneAppOnOpen(false);
+          ui.setPreservePhoneAppOnOpen(true);
           ui.setPhoneActiveApp('dms');
           if (npcId) ui.setPhoneInitialNpc(npcId);
           ui.setPhoneModalOpen(true);
@@ -2199,7 +2215,7 @@ const GameView = ({
         }}
         onOpenFeed={() => {
           if (inCombat) return;
-          ui.setPreservePhoneAppOnOpen(false);
+          ui.setPreservePhoneAppOnOpen(true);
           ui.setPhoneActiveApp('feed');
           ui.setPhoneModalOpen(true);
           if (phonePrefs?.docked) ui.setRightRailTab('phone');

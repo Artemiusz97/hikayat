@@ -413,6 +413,9 @@ COMBAT_SIM_STRINGS = {
     "spawn_elite_multi": "Mehrere Elite-Gegner beschwören (2–3)",
     "blocked_travel": "Der Kampfsimulationsraum ist versiegelt. Nutze „Simulationsraum verlassen“, um ihn zu verlassen.",
     "blocked_commerce": "Läden und Immobilientransaktionen sind im Kampfsimulationsraum deaktiviert.",
+    "clear_bout_label": "Kampf zurücksetzen",
+    "clear_bout_notice": "⚡ Simulationskampf geleert — Gegner entfernt und Vitalwerte & Abklingzeiten der Gruppe wiederhergestellt.",
+    "instant_spawn_notice": "⚡ Holodeck-Projektion aktiv — {enemies} materialisierten auf dem Raster.",
 }
 
 DESIRE_ROOM_STRINGS = {
@@ -469,6 +472,7 @@ LIVING_WORLD_MESSAGES = {
     "storm_wilderness_headsup_dm": "Sturmwarnung draußen Richtung {location} — pass auf dich auf, falls du trotzdem losziehst, oder wir verschieben es.",
     "storm_wilderness_note": "Sturmwarnung für das Treffen mit {npc} bei {location} (keine Schutzhütte in der Nähe; vorbereitet reisen oder verschieben).",
     "storm_deadline_raincheck_dm": "Der Sturm draußen bei {location} ist zu heftig geworden — lass uns das Treffen verschieben, bis sich das Wetter beruhigt!",
+    "appointment_reminder_dm": "Kommst du noch? Ich warte bei {location}.",
     "gossip_festival_sighting": "{a} und {b} wurden zusammen bei {festival} in der Nähe von {venue} gesehen.",
     "gossip_snowed_in": "{a} und {b} haben bei {venue} gemeinsam Schutz vor der Kälte gesucht.",
     "gossip_birthday_toast": "{a} und {b} wurden bei einem Geburtstagstrunk nahe {venue} gesehen.",
